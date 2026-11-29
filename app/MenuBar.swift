@@ -354,7 +354,7 @@ struct PanelPorts: View {
     let ports: [ServerPort]
     let server: String
     private var items: [(String, String)] {
-        ["openvpn", "wireguard", "ipsec", "ssh"].compactMap { v in ports.text(v).map { (portLabel(v), $0) } }
+        ["openvpn", "wireguard", "ipsec", "reality", "ssh"].compactMap { v in ports.text(v).map { (portLabel(v), $0) } }
     }
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -413,7 +413,7 @@ func openSheetPreviewIfRequested(_ m: Model) {
         case "edit": m.editServer = m.server
         case "add": m.showAddDevice = true
         case "batch": m.showBatchAdd = true
-        case "qr": m.qrDevice = m.devices.first { $0.qr != nil }
+        case "qr": m.qrDevice = m.devices.first { $0.hasQR }
         case "ports": m.portsTarget = PortsTarget(server: m.server)
         case "install": m.installServer = m.server
         case "limit":

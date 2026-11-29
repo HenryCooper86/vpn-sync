@@ -698,6 +698,7 @@ struct ServicesBar: View {
                     serviceMenu("wireguard", "WireGuard", port: ports)
                     // only where IPsec/IKEv2 is installed (older server tools don't report it)
                     if let s = m.services["ipsec"], s.state != "missing" { serviceMenu("ipsec", "IPsec", port: ports) }
+                    if let s = m.services["reality"], s.state != "missing" { serviceMenu("reality", "Reality", port: ports) }
                 }
             }
             Spacer(minLength: 8)
@@ -983,7 +984,7 @@ struct PortsMenu: View {
                 if m.ports.isEmpty {
                     Text(m.monitoring ? "Waiting for the server…" : "Turn on Live to see them")
                 } else {
-                    ForEach(["openvpn", "wireguard", "ipsec", "ssh"], id: \.self) { vpn in
+                    ForEach(["openvpn", "wireguard", "ipsec", "reality", "ssh"], id: \.self) { vpn in
                         if let p = m.ports.text(vpn) { Text("\(portLabel(vpn))   \(p)") }
                     }
                 }
@@ -1002,7 +1003,7 @@ struct PortsMenu: View {
                 Button("Change Ports…") { m.portsTarget = PortsTarget(server: m.server) }
                     .disabled(!m.ports.contains { $0.vpn == "openvpn" || $0.vpn == "wireguard" })
                 Button("Copy Ports") {
-                    let text = ["openvpn", "wireguard", "ipsec", "ssh"].compactMap { v in m.ports.text(v).map { "\(portLabel(v)): \($0)" } }
+                    let text = ["openvpn", "wireguard", "ipsec", "reality", "ssh"].compactMap { v in m.ports.text(v).map { "\(portLabel(v)): \($0)" } }
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text.joined(separator: "\n"), forType: .string)
                 }

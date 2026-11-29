@@ -14,6 +14,7 @@ struct ProfileFile: Identifiable, Hashable {
         case "mobileconfig": return String(localized: "IKEv2 for iPhone, iPad and Mac")
         case "sswan": return String(localized: "IKEv2 for Android (strongSwan)")
         case "p12": return String(localized: "IKEv2 for Windows")
+        case "txt": return String(localized: "VLESS + Reality link")
         default: return url.pathExtension
         }
     }
@@ -24,6 +25,7 @@ struct ProfileFile: Identifiable, Hashable {
         case "mobileconfig": return "apple.logo"
         case "sswan": return "candybarphone"
         case "p12": return "pc"
+        case "txt": return "link"
         default: return "doc"
         }
     }
@@ -50,7 +52,7 @@ enum Profiles {
             try data.write(to: url, options: [.atomic, .completeFileProtection])
             out.append(ProfileFile(url: url))
         }
-        let order = ["conf", "ovpn", "mobileconfig", "sswan", "p12"]
+        let order = ["conf", "ovpn", "txt", "mobileconfig", "sswan", "p12"]
         return out.sorted { (order.firstIndex(of: $0.url.pathExtension) ?? 9) < (order.firstIndex(of: $1.url.pathExtension) ?? 9) }
     }
 

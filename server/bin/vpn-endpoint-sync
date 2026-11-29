@@ -65,6 +65,10 @@ done
 if [[ -f "$WG_CONF" ]] && grep -q '^# ENDPOINT ' "$WG_CONF" && ! grep -qx "# ENDPOINT $new_ip" "$WG_CONF"; then
 	changed+=("$WG_CONF")
 fi
+reality_changed=0
+if have_reality; then
+	while IFS= read -r f; do grep -q "@$re_ip:" "$f" || { reality_changed=1; break; }; done < <(reality_profiles)
+fi
 ike_changed=0
 if have_ikev2; then
 	ike_addr=$(awk -F= '/^[[:space:]]*leftcert=/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' "$IKEV2_CONF")
@@ -80,15 +84,16 @@ if command -v qrencode >/dev/null; then
 	done
 fi
 
-if [[ ${#changed[@]} -eq 0 && $ike_changed -eq 0 ]]; then
+if [[ ${#changed[@]} -eq 0 && $ike_changed -eq 0 && $reality_changed -eq 0 ]]; then
 	echo "up to date: all configs use $new_ip"
 else
-	echo "public IP is $new_ip; $(( ${#changed[@]} + ike_changed )) file(s) need updating:"
+	echo "public IP is $new_ip; $(( ${#changed[@]} + ike_changed + reality_changed )) file(s) need updating:"
 	[[ ${#changed[@]} -gt 0 ]] && printf '  %s\n' "${changed[@]}"
+	[[ $reality_changed -eq 1 ]] && echo "  the VLESS + Reality links in $REALITY_DIR"
 	[[ $ike_changed -eq 1 ]] && echo "  $IKEV2_CONF (IKEv2 server address $ike_addr) and the IKEv2 profiles"
 fi
 if [[ $dry_run -eq 1 ]]; then
-	[[ ${#changed[@]} -gt 0 || $ike_changed -eq 1 ]] && echo "(dry run, nothing written)"
+	[[ ${#changed[@]} -gt 0 || $ike_changed -eq 1 || $reality_changed -eq 1 ]] && echo "(dry run, nothing written)"
 	echo "ENDPOINT=$new_ip"; exit 0
 fi
 
@@ -138,4 +143,7 @@ if [[ $ike_changed -eq 1 ]]; then
 	echo "IKEv2 now uses $new_ip; exported $n profile(s) again (install them again on each device)"
 fi
 mkdir -p /var/lib/vpn-sync && echo "$new_ip" > /var/lib/vpn-sync/endpoint
+if [[ $reality_changed -eq 1 ]]; then
+	/usr/local/sbin/vpn-reality profiles "$new_ip" && echo "VLESS + Reality links now use $new_ip"
+fi
 echo "ENDPOINT=$new_ip"

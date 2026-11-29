@@ -63,6 +63,10 @@ for name in "$@"; do
 		fi
 		what+=("IKEv2")
 	fi
+	if have_reality; then
+		/usr/local/sbin/vpn-reality add "$name" >>"$log" 2>&1 && what+=("Reality") \
+			|| echo "Reality: creating '$name' failed (log: $log); its other profiles were kept" >&2
+	fi
 	chmod 600 "$log"
 	created+=("$name")
 	echo "created $name (${what[*]})"

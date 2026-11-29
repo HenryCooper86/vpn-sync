@@ -15,6 +15,7 @@ unit_for() {
 		openvpn) echo "openvpn-server@server.service" ;;
 		wireguard) echo "wg-quick@wg0.service" ;;
 		ipsec) echo "ipsec.service" ;;
+		reality) echo "xray.service" ;;
 	esac
 }
 installed() {
@@ -22,6 +23,7 @@ installed() {
 		openvpn) [[ -f "$OVPN_SERVER_CONF" ]] ;;
 		wireguard) [[ -f "$WG_CONF" ]] ;;
 		ipsec) [[ -f "$IKEV2_CONF" ]] ;;
+		reality) have_reality ;;
 	esac
 }
 status_line() {
@@ -44,8 +46,8 @@ if [[ "${1:-}" == reboot ]]; then
 fi
 
 target="${1:-}" action="${2:-}"
-case "$target" in openvpn|wireguard|ipsec) vpns=("$target") ;; all) vpns=(openvpn wireguard); [[ -f "$IKEV2_CONF" ]] && vpns+=(ipsec) ;; *)
-	echo "usage: vpn-service <openvpn|wireguard|ipsec|all> <start|stop|restart|status> | vpn-service reboot" >&2; exit 64 ;; esac
+case "$target" in openvpn|wireguard|ipsec|reality) vpns=("$target") ;; all) vpns=(openvpn wireguard); [[ -f "$IKEV2_CONF" ]] && vpns+=(ipsec); have_reality && vpns+=(reality) ;; *)
+	echo "usage: vpn-service <openvpn|wireguard|ipsec|reality|all> <start|stop|restart|status> | vpn-service reboot" >&2; exit 64 ;; esac
 case "$action" in start|stop|restart|status) ;; *) echo "action must be start, stop, restart or status" >&2; exit 64 ;; esac
 
 rc=0

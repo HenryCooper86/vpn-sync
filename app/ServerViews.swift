@@ -569,6 +569,8 @@ struct InstallPanel: View {
     @State private var wgPort = "443"
     @State private var dns = 3
     @State private var installIPsec = false
+    @State private var installReality = false
+    @State private var realityPort = "8443"
     @State private var client = "client"
     // ports of VPNs that are already installed (from the probe); changed after setup if edited
     @State private var curOVPNProto = "tcp"
@@ -583,6 +585,8 @@ struct InstallPanel: View {
     /// nil when the server's tools are too old to report it
     private var hasIPsec: Bool? { probe["IPSEC"].map { $0 != "none" } }
     private var willInstallIPsec: Bool { hasIPsec == false && installIPsec }
+    private var hasReality: Bool { (probe["REALITY"] ?? "none") != "none" }
+    private var willInstallReality: Bool { !hasReality && installReality && probe["REALITY"] != nil }
     private var hasTools: Bool { probe["TOOLS"] == "installed" }
     private var willInstallVPN: Bool { (!hasOVPN && installOVPN) || (!hasWG && installWG) }
 
@@ -615,6 +619,11 @@ struct InstallPanel: View {
             if let o = finalOVPN, o.proto == "udp", o.port == "500" || o.port == "4500" { return String(localized: "UDP \(o.port) is IKEv2's; pick another OpenVPN port.") }
         }
         if let o = finalOVPN, o.proto == "tcp", o.port == "22" { return String(localized: "TCP 22 is SSH's port.") }
+        if willInstallReality {
+            if !ok(realityPort) { return String(localized: "Reality port must be 1–65535.") }
+            if realityPort == "22" { return String(localized: "TCP 22 is SSH's port.") }
+            if let o = finalOVPN, o.proto == "tcp", o.port == realityPort { return String(localized: "OpenVPN already uses TCP \(realityPort); pick another Reality port.") }
+        }
         if willInstallVPN && nameProblem(client, existing: []) != nil { return String(localized: "First device name: 1–15 letters, numbers, - or _.") }
         if !hasOVPN && !hasWG && !installOVPN && !installWG { return String(localized: "Choose at least one VPN to install.") }
         return nil
@@ -660,6 +669,8 @@ struct InstallPanel: View {
         if let o = finalOVPN { parts.append("\(o.proto.uppercased()) \(o.port)") }
         if let w = finalWG { parts.append("UDP \(w)") }
         if hasIPsec == true || willInstallIPsec { parts.append(String(localized: "UDP 500 and 4500 for IKEv2")) }
+        if hasReality, let p = probe["REALITY"]?.split(separator: " ").last { parts.append(String(localized: "TCP \(String(p)) for Reality")) }
+        else if willInstallReality { parts.append(String(localized: "TCP \(realityPort) for Reality")) }
         return parts.joined(separator: clauseSep)
     }
 
@@ -672,6 +683,9 @@ struct InstallPanel: View {
                 GridRow {
                     Text("IPsec/IKEv2").foregroundStyle(.secondary)
                     Text(hasIPsec == true ? "installed (\(probe["IPSEC"]!.replacingOccurrences(of: "ikev2", with: "IKEv2, Libreswan"))), will be kept" : "not installed")
+                }
+                if probe["REALITY"] != nil {
+                    GridRow { Text("VLESS + Reality").foregroundStyle(.secondary); Text(hasReality ? "installed (\(probe["REALITY"]!.uppercased())), will be kept" : "not installed") }
                 }
                 GridRow { Text("Server tools").foregroundStyle(.secondary); Text(hasTools ? "installed (will be updated)" : "will be installed") }
             }
@@ -760,11 +774,26 @@ struct InstallPanel: View {
                 .padding(14)
                 .glassPanel(18)
             }
+            if probe["REALITY"] != nil && !hasReality {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Toggle("Also install VLESS + Reality", isOn: $installReality)
+                        if installReality {
+                            Text("TCP").foregroundStyle(.secondary)
+                            TextField("Port", text: $realityPort).textFieldStyle(.roundedBorder).frame(width: 80)
+                        }
+                    }
+                    Text("Looks like a visit to a real HTTPS site, so it's the hardest for a national firewall to block. Uses Xray; every device gets a vless:// link and QR code for V2Box, Streisand, FoXray or Shadowrocket.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(14)
+                .glassPanel(18)
+            }
             if let problem { Text(problem).font(.callout).foregroundStyle(.red) }
             HStack {
                 Spacer()
                 Button("Cancel") { onDone() }.keyboardShortcut(.cancelAction)
-                Button(willInstallVPN || willInstallIPsec ? "Install" : (ovpnPortChanged || wgPortChanged) ? "Set Up and Move" : (hasTools ? "Update Tools" : "Set Up")) { Task { await install() } }
+                Button(willInstallVPN || willInstallIPsec || willInstallReality ? "Install" : (ovpnPortChanged || wgPortChanged) ? "Set Up and Move" : (hasTools ? "Update Tools" : "Set Up")) { Task { await install() } }
                     .keyboardShortcut(.defaultAction).glassButton(prominent: true)
                     .disabled(problem != nil || probe["PKG"] == "unsupported")
             }
@@ -795,6 +824,7 @@ struct InstallPanel: View {
             if installWG { args += ["--wireguard-port", wgPort] } else { args.append("--no-wireguard") }
         }
         if willInstallIPsec { args.append("--ipsec") }
+        if willInstallReality { args += ["--reality", "--reality-port", realityPort] }
         let (code, out) = await m.cli(args, label: String(localized: "Setting up \(name)…"))
         if code == 0 && out.contains("install finished") {
             // then move installed VPNs whose port was changed here

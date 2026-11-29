@@ -57,6 +57,9 @@ for name in "$@"; do
 		"$IKEV2_DIR/$name.mobileconfig" "$IKEV2_DIR/$name.sswan" "$IKEV2_DIR/$name.p12"; do
 		[[ -e "$f" ]] && mv "$f" "$trash/"
 	done
+	if have_reality; then
+		/usr/local/sbin/vpn-reality remove "$name" >/dev/null && echo "Reality: removed $name" || echo "Reality: removing '$name' failed" >&2
+	fi
 	# drop its usage limit and any pause
 	[[ -x /usr/local/sbin/vpn-usage ]] && /usr/local/sbin/vpn-usage forget "$name" >/dev/null 2>&1 || true
 	echo "REMOVED=$name"

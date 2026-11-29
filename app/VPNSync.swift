@@ -68,7 +68,11 @@ struct Device: Identifiable, Hashable {
     /// IKEv2: .mobileconfig (macOS, iOS); `ikeFiles` also holds .sswan (Android) and .p12 (Windows)
     var ike: URL?
     var ikeFiles: [URL] = []
+    /// VLESS + Reality: a vless:// link and its QR code
+    var reality: URL?
+    var realityQR: URL?
     var id: String { name }
+    var hasQR: Bool { qr != nil || realityQR != nil }
 }
 
 enum SyncStatus: Equatable {
@@ -267,6 +271,14 @@ final class Model: ObservableObject {
             if f.pathExtension == "mobileconfig" { byName[n, default: Device(name: n)].ike = f }
             byName[n, default: Device(name: n)].ikeFiles.append(f)
         }
+        let rlDir = folder.appendingPathComponent("Reality")
+        for f in ((try? fm.contentsOfDirectory(at: rlDir, includingPropertiesForKeys: nil)) ?? [])
+            where f.pathExtension == "txt" {
+            let n = f.deletingPathExtension().lastPathComponent
+            byName[n, default: Device(name: n)].reality = f
+            let qr = rlDir.appendingPathComponent("\(n)-reality-qr.png")
+            if fm.fileExists(atPath: qr.path) { byName[n]?.realityQR = qr }
+        }
         return byName.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
@@ -322,7 +334,7 @@ final class Model: ObservableObject {
             notices.insert(adding ? String(localized: "Added \(done.joined(separator: listSep)).") : String(localized: "Removed \(done.joined(separator: listSep)).")  , at: 0)
         }
         if code == 0 && done.count == names.count {
-            if adding && names.count == 1 { pendingQR = devices.first { $0.name == names[0] && $0.qr != nil } }
+            if adding && names.count == 1 { pendingQR = devices.first { $0.name == names[0] && $0.hasQR } }
             return nil
         }
         if case .unreachable = status { return String(localized: "Couldn't reach \(server). Press Sync Now first, or enter its IP.") }
@@ -631,10 +643,10 @@ struct DeviceRow: View {
                 .labelStyle(TightLabel())
                 .help("Download and upload speed of this device")
             }
-            if device.qr != nil && !m.selecting {
+            if device.hasQR && !m.selecting {
                 Button { m.qrDevice = device } label: { LucideIcon("qr-code") }
                     .glassButton()
-                    .help("Show the WireGuard QR code to scan on a phone or TV")
+                    .help(device.realityQR != nil ? "Show the WireGuard and Reality QR codes to scan on a phone or TV" : "Show the WireGuard QR code to scan on a phone or TV")
                     .accessibilityLabel("Show QR code for \(device.name)")
             }
             if !m.selecting {
@@ -642,6 +654,12 @@ struct DeviceRow: View {
                     if let u = device.ovpn { Button("Import OpenVPN Profile on This Mac") { m.importOnThisMac(u) } }
                     if let u = device.wg { Button("Import WireGuard Profile on This Mac") { m.importOnThisMac(u) } }
                     if let u = device.ike { Button("Install IKEv2 Profile on This Mac") { m.importOnThisMac(u) } }
+                    if let u = device.reality, let link = try? String(contentsOf: u, encoding: .utf8) {
+                        Button("Copy Reality Link") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(link.trimmingCharacters(in: .whitespacesAndNewlines), forType: .string)
+                        }
+                    }
                     Divider()
                     Menu("Device Type") {
                         Toggle("Automatic (\(autoKind.label))", isOn: Binding(
@@ -659,7 +677,7 @@ struct DeviceRow: View {
                     LimitMenuItems(m: m, server: m.server, name: device.name)
                     Divider()
                     Button("Show in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([device.ovpn, device.wg].compactMap { $0 } + device.ikeFiles)
+                        NSWorkspace.shared.activateFileViewerSelecting([device.ovpn, device.wg, device.reality].compactMap { $0 } + device.ikeFiles)
                     }
                     Divider()
                     Button("Remove Device…", role: .destructive) { m.confirmRemoval = [device.name] }
@@ -682,11 +700,17 @@ struct DeviceRow: View {
 struct QRSheet: View {
     let device: Device
     @Environment(\.dismiss) private var dismiss
+    @State private var reality = false
+    private var showReality: Bool { device.realityQR != nil && (reality || device.qr == nil) }
     var body: some View {
         VStack(spacing: 14) {
-            Text("Scan with the WireGuard app").font(.system(.headline, design: .rounded))
+            if device.qr != nil && device.realityQR != nil {
+                Picker("", selection: $reality) { Text("WireGuard").tag(false); Text("Reality").tag(true) }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 240)
+            }
+            Text(showReality ? "Scan with V2Box, Streisand or Shadowrocket" : "Scan with the WireGuard app").font(.system(.headline, design: .rounded))
             Text(device.name).font(.system(size: 24, weight: .bold, design: .rounded))
-            if let qr = device.qr, let img = NSImage(contentsOf: qr) {
+            if let qr = showReality ? device.realityQR : device.qr, let img = NSImage(contentsOf: qr) {
                 Image(nsImage: img)
                     .interpolation(.none)
                     .resizable()
@@ -696,7 +720,8 @@ struct QRSheet: View {
                     .padding(10)
                     .glassPanel(24)
             }
-            Text("In WireGuard tap + → Create from QR code.\nThis code contains the device's private key; don't share it.")
+            Text(showReality ? "In V2Box or Streisand tap + → Scan QR code (VLESS + Reality).\nThis code lets anyone use the VPN as this device; don't share it."
+                             : "In WireGuard tap + → Create from QR code.\nThis code contains the device's private key; don't share it.")
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).glassButton(prominent: true)
         }

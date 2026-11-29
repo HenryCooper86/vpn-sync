@@ -94,6 +94,10 @@ ports() { # what each VPN and SSH listen on (from their configs; the cloud firew
 		[[ -n "$p" ]] && printf 'PORT\twireguard\tudp\t%s\n' "$p"
 	fi
 	if have_ikev2 2>/dev/null; then printf 'PORT\tipsec\tudp\t500\nPORT\tipsec\tudp\t4500\n'; fi
+	if have_reality 2>/dev/null; then
+		p=$(awk '$1=="port" {print $2; exit}' /usr/local/etc/xray/vpn-sync-keys 2>/dev/null)
+		[[ -n "$p" ]] && printf 'PORT\treality\ttcp\t%s\n' "$p"
+	fi
 	for p in $(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | sort -un); do printf 'PORT\tssh\ttcp\t%s\n' "$p"; done
 	return 0
 }

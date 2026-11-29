@@ -3,8 +3,9 @@
 #   vpn-export-profiles                 a tar.gz of all of them on stdout:
 #     OpenVPN/<name>.ovpn   WireGuard/<name>.conf   WireGuard/<name>-wireguard-qr.png
 #     IKEv2/<name>.mobileconfig (macOS, iOS)   IKEv2/<name>.sswan (Android)   IKEv2/<name>.p12 (Windows)
+#     Reality/<name>.txt (a vless:// link)   Reality/<name>-reality-qr.png
 #   vpn-export-profiles --list          one line per device (tab separated):
-#                                       DEVICE <name> <openvpn 0|1> <wireguard 0|1> <ikev2 0|1>
+#                                       DEVICE <name> <openvpn 0|1> <wireguard 0|1> <ikev2 0|1> <reality 0|1>
 #   vpn-export-profiles --device NAME   that device's files as an uncompressed tar (same layout)
 #   vpn-export-profiles --hashes        a fingerprint of each device's profiles, so an app can tell
 #                                       what changed since it last looked (no file contents):
@@ -29,8 +30,9 @@ if [[ $mode == list ]]; then
 		while IFS= read -r f; do n=${f##*/}; echo "${n%.ovpn}	o"; done < <(ovpn_profiles)
 		while IFS= read -r f; do n=${f##*/}; echo "${n%.conf}	w"; done < <(wg_profiles)
 		while IFS= read -r f; do n=${f##*/}; echo "${n%.mobileconfig}	i"; done < <(ikev2_profiles)
+		while IFS= read -r f; do n=${f##*/}; echo "${n%.txt}	r"; done < <(reality_profiles)
 	} | awk -F'\t' '{ seen[$1]=1; has[$1, $2]=1 }
-		END { for (n in seen) printf "DEVICE\t%s\t%d\t%d\t%d\n", n, has[n, "o"], has[n, "w"], has[n, "i"] }' | sort
+		END { for (n in seen) printf "DEVICE\t%s\t%d\t%d\t%d\t%d\n", n, has[n, "o"], has[n, "w"], has[n, "i"], has[n, "r"] }' | sort
 	exit 0
 fi
 
@@ -39,13 +41,14 @@ if [[ $mode == hashes ]]; then
 	while IFS= read -r f; do n=${f##*/}; printf 'FILE\t%s\topenvpn\t%s\n' "${n%.ovpn}" "$(h "$f")"; done < <(ovpn_profiles)
 	while IFS= read -r f; do n=${f##*/}; printf 'FILE\t%s\twireguard\t%s\n' "${n%.conf}" "$(h "$f")"; done < <(wg_profiles)
 	while IFS= read -r f; do n=${f##*/}; printf 'FILE\t%s\tikev2\t%s\n' "${n%.mobileconfig}" "$(h "$f")"; done < <(ikev2_profiles)
+	while IFS= read -r f; do n=${f##*/}; printf 'FILE\t%s\treality\t%s\n' "${n%.txt}" "$(h "$f")"; done < <(reality_profiles)
 	exit 0
 fi
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 chmod 700 "$stage"
-mkdir -p "$stage/OpenVPN" "$stage/WireGuard" "$stage/IKEv2"
+mkdir -p "$stage/OpenVPN" "$stage/WireGuard" "$stage/IKEv2" "$stage/Reality"
 mine() { [[ $mode == all ]] && return 0; local n=${1##*/}; [[ "${n%.*}" == "$device" ]]; }
 while IFS= read -r f; do mine "$f" && cp -p "$f" "$stage/OpenVPN/"; done < <(ovpn_profiles)
 while IFS= read -r f; do
@@ -59,9 +62,15 @@ while IFS= read -r f; do
 	b="${f%.mobileconfig}"
 	for x in "$f" "$b.sswan" "$b.p12"; do [[ -f "$x" ]] && cp -p "$x" "$stage/IKEv2/"; done
 done < <(ikev2_profiles)
+while IFS= read -r f; do
+	mine "$f" || continue
+	cp -p "$f" "$stage/Reality/"
+	qr="${f%.txt}-reality-qr.png"
+	[[ -f "$qr" ]] && cp -p "$qr" "$stage/Reality/"
+done < <(reality_profiles)
 if [[ $mode == device ]]; then
-	[[ -n "$(ls -A "$stage/OpenVPN" "$stage/WireGuard" "$stage/IKEv2")" ]] || { echo "no device named '$device'" >&2; exit 66; }
-	tar cf - -C "$stage" OpenVPN WireGuard IKEv2
+	[[ -n "$(ls -A "$stage/OpenVPN" "$stage/WireGuard" "$stage/IKEv2" "$stage/Reality")" ]] || { echo "no device named '$device'" >&2; exit 66; }
+	tar cf - -C "$stage" OpenVPN WireGuard IKEv2 Reality
 else
-	tar czf - -C "$stage" OpenVPN WireGuard IKEv2
+	tar czf - -C "$stage" OpenVPN WireGuard IKEv2 Reality
 fi

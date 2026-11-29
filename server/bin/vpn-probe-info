@@ -46,3 +46,8 @@ if [[ -f "$WG" ]] && command -v wg >/dev/null && ip link show wg0 >/dev/null 2>&
 	echo "WG_SERVER $(wg show wg0 public-key)"
 	echo "WG_PROBE $(cat "$PROBE_KEY")"
 fi
+
+# VLESS + Reality: the site it imitates (the probe sends a TLS hello for it)
+if have_reality; then
+	echo "REALITY_SNI $(awk '$1=="sni" {print $2; exit}' /usr/local/etc/xray/vpn-sync-keys)"
+fi

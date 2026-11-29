@@ -215,12 +215,19 @@ struct DeviceSheet: View {
                         Button { qr = text } label: { Image(systemName: "qrcode") }.buttonStyle(.borderless)
                             .accessibilityLabel("Show WireGuard QR code")
                     }
+                    if f.url.pathExtension == "txt", let text = try? String(contentsOf: f.url, encoding: .utf8) {
+                        let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        Button { qr = link } label: { Image(systemName: "qrcode") }.buttonStyle(.borderless)
+                            .accessibilityLabel("Show Reality QR code")
+                        Button { UIPasteboard.general.string = link; store.show(String(localized: "Reality link copied")) } label: { Image(systemName: "doc.on.doc") }
+                            .buttonStyle(.borderless).accessibilityLabel("Copy Reality link")
+                    }
                     ShareLink(item: f.url) { Image(systemName: "square.and.arrow.up") }.buttonStyle(.borderless)
                         .accessibilityLabel("Share \(f.name)")
                 }
             }
         } header: { Text("Profiles") } footer: {
-            Text("Share a profile to the device that uses it. For IKEv2 on this iPhone: share the iPhone profile, choose Save to Files, open it in Files, then install it in Settings → General → VPN & Device Management. The QR code is for the WireGuard app.")
+            Text("Share a profile to the device that uses it. For IKEv2 on this iPhone: share the iPhone profile, choose Save to Files, open it in Files, then install it in Settings → General → VPN & Device Management. The WireGuard QR code is for the WireGuard app; the Reality link or QR code is for V2Box, Streisand, FoXray or Shadowrocket.")
         }
     }
 
@@ -279,7 +286,7 @@ struct QRView: View {
     let text: String
     var body: some View {
         VStack(spacing: 20) {
-            Text("Scan with the WireGuard app").font(.headline)
+            Text(text.hasPrefix("vless://") ? "Scan with V2Box, Streisand or Shadowrocket" : "Scan with the WireGuard app").font(.headline)
             Text(name).font(.largeTitle.weight(.bold))
             if let img = qrImage(text) {
                 Image(uiImage: img).interpolation(.none).resizable().scaledToFit()

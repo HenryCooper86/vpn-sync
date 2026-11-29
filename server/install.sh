@@ -8,10 +8,12 @@
 # - IPsec/IKEv2 (--ipsec): installs hwdsl2's setup-ipsec-vpn (Libreswan) in IKEv2-only mode
 #   (IPsec/L2TP and Cisco IPsec are turned off) and gives every existing device an IKEv2
 #   profile. Already installed: kept as it is. It is never installed without --ipsec.
+# - VLESS + Reality (--reality [--reality-port N], default TCP 8443): Xray, checked against its
+#   release's SHA-256; every existing device gets a vless:// link. Never without --reality.
 #
 # Usage: install.sh [--public-ip IP] [--openvpn-proto tcp|udp] [--openvpn-port N]
 #                   [--wireguard-port N] [--dns N] [--client NAME]
-#                   [--no-openvpn] [--no-wireguard] [--ipsec]
+#                   [--no-openvpn] [--no-wireguard] [--ipsec] [--reality [--reality-port N]]
 #   --dns: Nyr menu number: 1 system, 2 Google, 3 1.1.1.1 (default), 4 OpenDNS, 5 Quad9,
 #          6 Gcore, 7 AdGuard
 # Prints "SETUP_OK" as its last line on success.
@@ -22,7 +24,7 @@ OVPN_URL=https://raw.githubusercontent.com/Nyr/openvpn-install/master/openvpn-in
 WG_URL=https://raw.githubusercontent.com/Nyr/wireguard-install/master/wireguard-install.sh
 IPSEC_URL=https://raw.githubusercontent.com/hwdsl2/setup-ipsec-vpn/master/vpnsetup.sh
 
-public_ip="" ovpn_proto=tcp ovpn_port=443 wg_port=443 dns=3 client=client want_ovpn=1 want_wg=1 want_ipsec=0
+public_ip="" ovpn_proto=tcp ovpn_port=443 wg_port=443 dns=3 client=client want_ovpn=1 want_wg=1 want_ipsec=0 want_reality=0 reality_port=8443
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--public-ip) public_ip="$2"; shift ;;
@@ -34,7 +36,9 @@ while [[ $# -gt 0 ]]; do
 		--no-openvpn) want_ovpn=0 ;;
 		--no-wireguard) want_wg=0 ;;
 		--ipsec) want_ipsec=1 ;;
-		-h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+		--reality) want_reality=1 ;;
+		--reality-port) reality_port="$2"; shift ;;
+		-h|--help) sed -n '2,22p' "$0"; exit 0 ;;
 		*) echo "unknown option: $1" >&2; exit 64 ;;
 	esac
 	shift
@@ -249,4 +253,17 @@ systemctl enable --now vpn-usage.timer >/dev/null 2>&1
 # traffic totals per day/month for the Traffic view (keeps counting while the app is closed)
 systemctl enable --now vnstat >/dev/null 2>&1 || true
 /usr/local/sbin/vpn-endpoint-sync
+# ---- 7. VLESS + Reality (after the endpoint is known: the links carry the IP)
+# shellcheck source=lib/common.sh
+. /usr/local/lib/vpn-sync/common.sh
+if have_reality; then
+	/usr/local/sbin/vpn-reality profiles >/dev/null 2>&1 || true
+	echo "RESULT_REALITY=existing"
+elif [[ $want_reality -eq 1 ]]; then
+	say "Installing VLESS + Reality (Xray) on TCP $reality_port"
+	/usr/local/sbin/vpn-reality install --port "$reality_port" || die "VLESS + Reality install failed"
+	echo "RESULT_REALITY=installed"
+else
+	echo "RESULT_REALITY=skipped"
+fi
 echo "SETUP_OK"

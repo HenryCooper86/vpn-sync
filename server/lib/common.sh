@@ -32,6 +32,11 @@ have_ikev2()     { [[ -f "$IKEV2_CONF" && -f "$IKEV2_HELPER" ]]; }
 # Client profile lists (skip backups and server configs)
 ovpn_profiles() { local f; for f in "$OVPN_DIR"/*.ovpn; do [[ -f "$f" ]] && grep -q '^remote ' "$f" && echo "$f"; done; }
 wg_profiles()   { local f; for f in "$WG_DIR"/*.conf; do [[ -f "$f" ]] && grep -q '^\[Peer\]' "$f" && grep -q '^Endpoint' "$f" && echo "$f"; done; }
+# VLESS + Reality (vpn-reality): Xray's config and one vless:// link per device
+XRAY_CONF=${XRAY_CONF:-/usr/local/etc/xray/config.json}
+REALITY_DIR=${REALITY_DIR:-$OVPN_DIR/reality}
+have_reality() { [[ -f "$XRAY_CONF" ]] && grep -q '"reality"' "$XRAY_CONF"; }
+reality_profiles() { local f; for f in "$REALITY_DIR"/*.txt; do [[ -s "$f" ]] && echo "$f"; done; }
 ikev2_profiles() { local f; for f in "$IKEV2_DIR"/*.mobileconfig; do [[ -s "$f" ]] && echo "$f"; done; }
 
 # ---- IKEv2 clients (hwdsl2's ikev2.sh helper)

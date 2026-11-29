@@ -33,6 +33,7 @@ func portLabel(_ vpn: String) -> String {
     case "openvpn": return "OpenVPN"
     case "wireguard": return "WireGuard"
     case "ipsec": return "IKEv2"
+    case "reality": return "Reality"
     case "ssh": return "SSH"
     default: return vpn
     }
@@ -69,6 +70,7 @@ struct ServiceAction: Identifiable, Equatable {
         case "openvpn": return "OpenVPN"
         case "wireguard": return "WireGuard"
         case "ipsec": return "IPsec"
+        case "reality": return "Reality"
         default: return String(localized: "all VPNs")
         }
     }

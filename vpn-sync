@@ -655,7 +655,7 @@ check_profiles() {
 	remote "${sudo}/usr/local/sbin/vpn-export-profiles" </dev/null | tar xzf - -C "$stage" \
 		|| { info "  ! could not download profiles to compare"; return 1; }
 	# one line per profile file: "<kind>/<file>" (QR images are made from the .conf, so they're skipped)
-	files() { ( cd "$1" 2>/dev/null && find OpenVPN WireGuard IKEv2 -type f \( -name '*.ovpn' -o -name '*.conf' -o -name '*.mobileconfig' -o -name '*.sswan' -o -name '*.p12' \) 2>/dev/null | sort ); }
+	files() { ( cd "$1" 2>/dev/null && find OpenVPN WireGuard IKEv2 Reality -type f \( -name '*.ovpn' -o -name '*.conf' -o -name '*.mobileconfig' -o -name '*.sswan' -o -name '*.p12' -o -name '*.txt' \) 2>/dev/null | sort ); }
 	dev() { local b="${1##*/}"; printf '%s' "${b%.*}"; }
 	local f added="" removed="" changed="" n=0
 	local srv loc; srv=$(files "$stage"); loc=$(files "$dir")
@@ -671,7 +671,7 @@ check_profiles() {
 		kinds=""
 		for f in $(printf '%s\n' "$srv" "$loc" | grep -E "/$d\.[a-z0-9]+$" | sort -u); do
 			if ! cmp -s "$stage/$f" "$dir/$f"; then
-				case "$f" in OpenVPN/*) k=OpenVPN ;; WireGuard/*) k=WireGuard ;; *) k=IKEv2 ;; esac
+				case "$f" in OpenVPN/*) k=OpenVPN ;; WireGuard/*) k=WireGuard ;; Reality/*) k=Reality ;; *) k=IKEv2 ;; esac
 				case " $kinds " in *" $k "*) ;; *) kinds="$kinds $k" ;; esac
 			fi
 		done
@@ -731,22 +731,24 @@ sync_server() {
 	local stage; stage=$(mktemp -d "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); STAGES="$STAGES $stage"
 	remote "${sudo}/usr/local/sbin/vpn-export-profiles" </dev/null | tar xzf - -C "$stage" \
 		|| { info "  ! could not download profiles"; return 1; }
-	mkdir -p "$stage/OpenVPN" "$stage/WireGuard" "$stage/IKEv2"
-	local n_ovpn n_wg n_ike
+	mkdir -p "$stage/OpenVPN" "$stage/WireGuard" "$stage/IKEv2" "$stage/Reality"
+	local n_ovpn n_wg n_ike n_rl
 	n_ovpn=$(ls "$stage/OpenVPN" | grep -c '\.ovpn$' || true)
 	n_wg=$(ls "$stage/WireGuard" | grep -c '\.conf$' || true)
 	n_ike=$(ls "$stage/IKEv2" | grep -c '\.mobileconfig$' || true)
+	n_rl=$(ls "$stage/Reality" | grep -c '\.txt$' || true)
 
 	if [ -n "$old_dir" ] && [ ! -e "$dest" ]; then
 		mv "$old_dir" "$dest"; info "  renamed ${old_dir##*/} -> ${dest##*/}"
 	fi
 	mkdir -p "$dest"; chmod 700 "$dest"
-	rm -rf "$dest/OpenVPN" "$dest/WireGuard" "$dest/IKEv2"
+	rm -rf "$dest/OpenVPN" "$dest/WireGuard" "$dest/IKEv2" "$dest/Reality"
 	mv "$stage/OpenVPN" "$stage/WireGuard" "$dest/"
 	if [ "$n_ike" -gt 0 ]; then mv "$stage/IKEv2" "$dest/"; fi
+	if [ "$n_rl" -gt 0 ]; then mv "$stage/Reality" "$dest/"; fi
 	chmod 600 "$dest"/OpenVPN/* "$dest"/WireGuard/* 2>/dev/null || true
-	chmod 600 "$dest"/IKEv2/* 2>/dev/null || true
-	info "  profiles: $n_ovpn OpenVPN, $n_wg WireGuard$([ "$n_ike" -gt 0 ] && echo ", $n_ike IKEv2") -> $dest"
+	chmod 600 "$dest"/IKEv2/* "$dest"/Reality/* 2>/dev/null || true
+	info "  profiles: $n_ovpn OpenVPN, $n_wg WireGuard$([ "$n_ike" -gt 0 ] && echo ", $n_ike IKEv2")$([ "$n_rl" -gt 0 ] && echo ", $n_rl Reality") -> $dest"
 
 	if [ $opt_apps -eq 1 ] && [ -n "$old_ip" ] && [ "$old_ip" != "$ip" ] && [ -d "$OVPN_CONNECT_PROFILES" ]; then
 		local f bdir="$CONFIG_DIR/backups/$(date +%Y%m%d-%H%M%S)" old_re="${old_ip//./\\.}"
@@ -934,6 +936,8 @@ if [ -f /etc/wireguard/wg0.conf ]; then
 else echo "WIREGUARD=none"; fi
 if [ -f /etc/ipsec.d/ikev2.conf ]; then echo "IPSEC=ikev2 $(ipsec --version 2>/dev/null | awk "{print \$2; exit}")"
 else echo "IPSEC=none"; fi
+if [ -f /usr/local/etc/xray/vpn-sync-keys ]; then echo "REALITY=tcp $(awk "\$1==\"port\" {print \$2; exit}" /usr/local/etc/xray/vpn-sync-keys)"
+else echo "REALITY=none"; fi
 if [ -x /usr/local/sbin/vpn-export-profiles ] && [ -f /usr/local/lib/vpn-sync/common.sh ] && [ -f /etc/vpn-sync.conf ]; then echo "TOOLS=installed"; else echo "TOOLS=none"; fi
 command -v apt-get >/dev/null && echo "PKG=apt" || { command -v dnf >/dev/null && echo "PKG=dnf" || echo "PKG=unsupported"; }
 echo "PUBLIC_IP=$(curl -4 -fsS -m 6 https://checkip.amazonaws.com 2>/dev/null | tr -d "[:space:]")"
@@ -958,7 +962,8 @@ server_install() {
 			--openvpn-port|--wireguard-port) [[ "${2:-}" =~ ^[0-9]{1,5}$ ]] || die "$1: invalid port"; args="$args $1 $2"; shift ;;
 			--dns) [[ "${2:-}" =~ ^[1-7]$ ]] || die "--dns: 1-7"; args="$args $1 $2"; shift ;;
 			--client) [[ "${2:-}" =~ $NAME_RE ]] || die "--client: 1-15 letters, digits, _ or -"; args="$args $1 $2"; shift ;;
-			--no-openvpn|--no-wireguard|--ipsec) args="$args $1" ;;
+			--no-openvpn|--no-wireguard|--ipsec|--reality) args="$args $1" ;;
+			--reality-port) [[ "${2:-}" =~ ^[0-9]{1,5}$ ]] || die "$1: invalid port"; args="$args $1 $2"; shift ;;
 			--no-snapshot) export VPNSYNC_NO_SNAPSHOT=1 ;;
 			*) die "unknown option: $1" ;;
 		esac
@@ -1103,7 +1108,7 @@ fw_open_all() {
 		P=$(echo "$proto" | tr a-z A-Z)
 		rule=$(fw_rule "$states" "$proto" "$port")
 		case "$rule" in
-			closed*) if fw_change Open "${rule#closed }"; then info "  Lightsail firewall: opened $P $port ($(case $vpn in openvpn) echo OpenVPN;; wireguard) echo WireGuard;; *) echo IKEv2;; esac))"
+			closed*) if fw_change Open "${rule#closed }"; then info "  Lightsail firewall: opened $P $port ($(fw_vpn_label "$vpn"))"
 				else info "  ! couldn't open $P $port in the Lightsail firewall; allow it on the instance's Networking tab"; fi ;;
 			*) info "  Lightsail firewall: $P $port already allowed" ;;
 		esac
@@ -1148,7 +1153,7 @@ fw_stop_plan() {
 	printf '%s' "$plan" | awk '!seen[$0]++'
 }
 
-fw_vpn_label() { case "$1" in openvpn) echo OpenVPN ;; wireguard) echo WireGuard ;; ipsec) echo IKEv2 ;; *) echo "$1" ;; esac; }
+fw_vpn_label() { case "$1" in openvpn) echo OpenVPN ;; wireguard) echo WireGuard ;; ipsec) echo IKEv2 ;; reality) echo Reality ;; *) echo "$1" ;; esac; }
 
 # fw_plan_labels PLAN -> "TCP 443 (OpenVPN), UDP 443 (WireGuard)"
 fw_plan_labels() {

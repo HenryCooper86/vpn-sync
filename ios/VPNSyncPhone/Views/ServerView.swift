@@ -280,7 +280,7 @@ struct ServerView: View {
 
     /// What the server listens on: the ports its cloud firewall has to allow.
     @ViewBuilder private var portsCard: some View {
-        let vpns = ["openvpn", "wireguard", "ipsec", "ssh"].filter { live.ports.text($0) != nil }
+        let vpns = ["openvpn", "wireguard", "ipsec", "reality", "ssh"].filter { live.ports.text($0) != nil }
         if !vpns.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Ports", systemImage: "network").font(.subheadline.weight(.semibold))
