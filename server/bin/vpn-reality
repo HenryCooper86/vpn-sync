@@ -40,8 +40,7 @@ public_ip() {
 # every device that has a profile for another VPN
 devices() {
 	{ ovpn_profiles | sed 's#.*/##; s#\.ovpn$##'
-	  wg_profiles | sed 's#.*/##; s#\.conf$##'
-	  ikev2_profiles | sed 's#.*/##; s#\.mobileconfig$##'; } | sort -u | grep -E "$NAME_RE" || true
+	  wg_profiles | sed 's#.*/##; s#\.conf$##'; } | sort -u | grep -E "$NAME_RE" || true
 }
 
 # edit the clients in config.json: clients add|remove NAME...

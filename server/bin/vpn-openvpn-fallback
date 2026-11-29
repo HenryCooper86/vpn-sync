@@ -86,7 +86,6 @@ enable)
 	fi
 	[[ "$proto" == "$mproto" && "$port" == "$mport" ]] && die "that's the first port"
 	# free?
-	[[ $proto == udp ]] && have_ikev2 && [[ $port == 500 || $port == 4500 ]] && die "UDP $port is used by IKEv2"
 	[[ $proto == tcp ]] && sshd -T 2>/dev/null | awk -v p="$port" '$1=="port" && $2==p {f=1} END {exit !f}' && die "TCP $port is SSH's"
 	if [[ $proto == udp && -f "$WG_CONF" ]] && [[ "$(awk -F'=' '/^[[:space:]]*ListenPort/{gsub(/[[:space:]]/,"",$2); print $2; exit}' "$WG_CONF")" == "$port" ]]; then
 		die "UDP $port is used by WireGuard"
@@ -99,7 +98,7 @@ enable)
 	[[ -n "${net:-}" ]] || die "can't read the OpenVPN subnet"
 	IFS=. read -r a b c _ <<< "$net"
 	nb=$((b + 1))
-	while ip route 2>/dev/null | grep -q "^$a\.$nb\.$c\." || grep -rqs "$a\.$nb\.$c\.0" /etc/wireguard/ /etc/ipsec.d/*.conf; do
+	while ip route 2>/dev/null | grep -q "^$a\.$nb\.$c\." || grep -rqs "$a\.$nb\.$c\.0" /etc/wireguard/; do
 		nb=$((nb + 1)); (( nb < 255 )) || die "no free subnet for the second listener"
 	done
 	fbnet="$a.$nb.$c.0"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # AdGuard Home as every VPN's DNS: blocks ads, trackers and malware for each connected device.
-# DNS from the VPN subnets (WireGuard, OpenVPN and its second port, IKEv2) is redirected to it on
+# DNS from the VPN subnets (WireGuard, OpenVPN and its second port) is redirected to it on
 # the server, so no profile changes. Its web panel listens only on a VPN address.
 set -euo pipefail
 . /usr/local/lib/vpn-sync/common.sh
@@ -20,7 +20,6 @@ dns_ip() {
 subnets() {
 	awk -F'[ =,]+' '/^Address/ { for (i=2; i<=NF; i++) if ($i ~ /^[0-9.]+\/[0-9]+$/) { split($i, p, "/"); split(p[1], o, "."); print o[1]"."o[2]"."o[3]".0/"p[2] } }' "$WG_CONF" 2>/dev/null || true
 	for f in "$OVPN_SERVER_CONF" "$OVPN_FALLBACK_CONF"; do awk '$1=="server" { print $2"/24" }' "$f" 2>/dev/null || true; done
-	awk -F= '/rightaddresspool/ { split($2, r, "-"); gsub(/[ \t]/, "", r[1]); split(r[1], o, "."); print o[1]"."o[2]"."o[3]".0/24" }' "$IKEV2_CONF" 2>/dev/null || true
 }
 
 panel() { local p; p=$(cat "$STATE/web-port" 2>/dev/null || echo 80); [[ $p == 80 ]] && echo "http://$(dns_ip)" || echo "http://$(dns_ip):$p"; }

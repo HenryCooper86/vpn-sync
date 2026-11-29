@@ -1,11 +1,11 @@
 #!/bin/bash
-# vpn-sync — manage OpenVPN + WireGuard servers (Nyr road-warrior installs), optionally with
-# IPsec/IKEv2 (hwdsl2's setup-ipsec-vpn), from this Mac.
+# vpn-sync — manage OpenVPN + WireGuard servers (Nyr road-warrior installs), with
+# VLESS + Reality and add-on VPNs, from this Mac.
 #
 # Sync and devices:
 #   vpn-sync [server...]                  find each server, fix its IP in the profiles,
 #                                         copy profiles to ~/Desktop/<server>-<ip>/
-#                                         (OpenVPN/, WireGuard/, and IKEv2/ where installed)
+#                                         (OpenVPN/, WireGuard/, Reality/ and Links/)
 #   vpn-sync --check [server...]          report what would change; touch nothing
 #   vpn-sync --ip A.B.C.D <server>        use this address for the server
 #   vpn-sync --add NAMES <server>         create devices (comma separated), then sync
@@ -43,7 +43,7 @@
 #                                         does this too)
 #
 # Services:
-#   vpn-sync service <server> <openvpn|wireguard|ipsec|all> <start|stop|restart|status>
+#   vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 #   vpn-sync reboot <server>              reboot the whole server
 #
 # Data usage and limits (counted on the server every minute; sizes like 500MB, 5GB, 1.5TB):
@@ -100,10 +100,10 @@
 #   vpn-sync server probe NAME            what's installed (KEY=VALUE lines)
 #   vpn-sync server install NAME [--openvpn-proto tcp|udp] [--openvpn-port N]
 #                           [--wireguard-port N] [--dns 1-7] [--client NAME]
-#                           [--no-openvpn] [--no-wireguard] [--ipsec]
+#                           [--no-openvpn] [--no-wireguard] [--reality [--reality-port N]]
 #       installs OpenVPN/WireGuard if missing (keeps existing installs), plus the
-#       server tools; then syncs. --ipsec also installs IPsec/IKEv2 (IKEv2 only; UDP 500
-#       and 4500) and gives every device an IKEv2 profile; once installed it's kept.
+#       server tools; then syncs. --reality also installs VLESS + Reality (TCP 8443) and gives
+#       every device a link; once installed it's kept.
 #
 # Servers are found via --ip, the AWS CLI (if set up), the last known IP, the
 # configured host, a jump server, then VPN tunnel addresses. Every server's SSH host
@@ -665,7 +665,7 @@ check_profiles() {
 	remote "${sudo}/usr/local/sbin/vpn-export-profiles" </dev/null | tar xzf - -C "$stage" \
 		|| { info "  ! could not download profiles to compare"; return 1; }
 	# one line per profile file: "<kind>/<file>" (QR images are made from the .conf, so they're skipped)
-	files() { ( cd "$1" 2>/dev/null && find OpenVPN WireGuard IKEv2 Reality Links -type f \( -name '*.ovpn' -o -name '*.conf' -o -name '*.mobileconfig' -o -name '*.sswan' -o -name '*.p12' -o -name '*.txt' \) 2>/dev/null | sort ); }
+	files() { ( cd "$1" 2>/dev/null && find OpenVPN WireGuard Reality Links -type f \( -name '*.ovpn' -o -name '*.conf' -o -name '*.txt' \) 2>/dev/null | sort ); }
 	dev() { local b="${1##*/}"; printf '%s' "${b%.*}"; }
 	local f added="" removed="" changed="" n=0
 	local srv loc; srv=$(files "$stage"); loc=$(files "$dir")
@@ -681,7 +681,7 @@ check_profiles() {
 		kinds=""
 		for f in $(printf '%s\n' "$srv" "$loc" | grep -E "/$d\.[a-z0-9]+$" | sort -u); do
 			if ! cmp -s "$stage/$f" "$dir/$f"; then
-				case "$f" in OpenVPN/*) k=OpenVPN ;; WireGuard/*) k=WireGuard ;; Reality/*) k=Reality ;; Links/*) k=${f#Links/}; k=${k%%/*} ;; *) k=IKEv2 ;; esac
+				case "$f" in OpenVPN/*) k=OpenVPN ;; WireGuard/*) k=WireGuard ;; Reality/*) k=Reality ;; *) k=${f#Links/}; k=${k%%/*} ;; esac
 				case " $kinds " in *" $k "*) ;; *) kinds="$kinds $k" ;; esac
 			fi
 		done
@@ -741,11 +741,10 @@ sync_server() {
 	local stage; stage=$(mktemp -d "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); STAGES="$STAGES $stage"
 	remote "${sudo}/usr/local/sbin/vpn-export-profiles" </dev/null | tar xzf - -C "$stage" \
 		|| { info "  ! could not download profiles"; return 1; }
-	mkdir -p "$stage/OpenVPN" "$stage/WireGuard" "$stage/IKEv2" "$stage/Reality" "$stage/Links"
-	local n_ovpn n_wg n_ike n_rl n_ln
+	mkdir -p "$stage/OpenVPN" "$stage/WireGuard" "$stage/Reality" "$stage/Links"
+	local n_ovpn n_wg n_rl n_ln
 	n_ovpn=$(ls "$stage/OpenVPN" | grep -c '\.ovpn$' || true)
 	n_wg=$(ls "$stage/WireGuard" | grep -c '\.conf$' || true)
-	n_ike=$(ls "$stage/IKEv2" | grep -c '\.mobileconfig$' || true)
 	n_rl=$(ls "$stage/Reality" | grep -c '\.txt$' || true)
 	n_ln=$(find "$stage/Links" -name '*.txt' | wc -l | tr -d ' ')
 
@@ -753,14 +752,13 @@ sync_server() {
 		mv "$old_dir" "$dest"; info "  renamed ${old_dir##*/} -> ${dest##*/}"
 	fi
 	mkdir -p "$dest"; chmod 700 "$dest"
-	rm -rf "$dest/OpenVPN" "$dest/WireGuard" "$dest/IKEv2" "$dest/Reality" "$dest/Links"
+	rm -rf "$dest/OpenVPN" "$dest/WireGuard" "$dest/Reality" "$dest/Links"
 	mv "$stage/OpenVPN" "$stage/WireGuard" "$dest/"
-	if [ "$n_ike" -gt 0 ]; then mv "$stage/IKEv2" "$dest/"; fi
 	if [ "$n_rl" -gt 0 ]; then mv "$stage/Reality" "$dest/"; fi
 	if [ "$n_ln" -gt 0 ]; then mv "$stage/Links" "$dest/"; chmod -R go-rwx "$dest/Links"; fi
 	chmod 600 "$dest"/OpenVPN/* "$dest"/WireGuard/* 2>/dev/null || true
-	chmod 600 "$dest"/IKEv2/* "$dest"/Reality/* 2>/dev/null || true
-	info "  profiles: $n_ovpn OpenVPN, $n_wg WireGuard$([ "$n_ike" -gt 0 ] && echo ", $n_ike IKEv2")$([ "$n_rl" -gt 0 ] && echo ", $n_rl Reality")$([ "$n_ln" -gt 0 ] && echo ", $n_ln add-on links") -> $dest"
+	chmod 600 "$dest"/Reality/* 2>/dev/null || true
+	info "  profiles: $n_ovpn OpenVPN, $n_wg WireGuard$([ "$n_rl" -gt 0 ] && echo ", $n_rl Reality")$([ "$n_ln" -gt 0 ] && echo ", $n_ln add-on links") -> $dest"
 
 	if [ $opt_apps -eq 1 ] && [ -n "$old_ip" ] && [ "$old_ip" != "$ip" ] && [ -d "$OVPN_CONNECT_PROFILES" ]; then
 		local f bdir="$CONFIG_DIR/backups/$(date +%Y%m%d-%H%M%S)" old_re="${old_ip//./\\.}"
@@ -775,7 +773,6 @@ sync_server() {
 	fi
 	if [ -n "$old_ip" ] && [ "$old_ip" != "$ip" ]; then
 		info "  IP changed $old_ip -> $ip: re-import the WireGuard profiles (or edit Endpoint) on each device."
-		[ "$n_ike" -gt 0 ] && info "  IKEv2 profiles were made again for $ip: install them again on each IKEv2 device."
 	fi
 	echo "$ip" > "$S_STATE"
 	[ "$opt_failed" -eq 0 ]
@@ -946,8 +943,6 @@ else echo "OPENVPN=none"; fi
 if [ -f /etc/wireguard/wg0.conf ]; then
   echo "WIREGUARD=udp $(awk -F" = " "/^ListenPort/{print \$2}" /etc/wireguard/wg0.conf)"
 else echo "WIREGUARD=none"; fi
-if [ -f /etc/ipsec.d/ikev2.conf ]; then echo "IPSEC=ikev2 $(ipsec --version 2>/dev/null | awk "{print \$2; exit}")"
-else echo "IPSEC=none"; fi
 if [ -f /usr/local/etc/xray/vpn-sync-keys ]; then echo "REALITY=tcp $(awk "\$1==\"port\" {print \$2; exit}" /usr/local/etc/xray/vpn-sync-keys)"
 else echo "REALITY=none"; fi
 if [ -x /usr/local/sbin/vpn-export-profiles ] && [ -f /usr/local/lib/vpn-sync/common.sh ] && [ -f /etc/vpn-sync.conf ]; then echo "TOOLS=installed"; else echo "TOOLS=none"; fi
@@ -974,7 +969,7 @@ server_install() {
 			--openvpn-port|--wireguard-port) [[ "${2:-}" =~ ^[0-9]{1,5}$ ]] || die "$1: invalid port"; args="$args $1 $2"; shift ;;
 			--dns) [[ "${2:-}" =~ ^[1-7]$ ]] || die "--dns: 1-7"; args="$args $1 $2"; shift ;;
 			--client) [[ "${2:-}" =~ $NAME_RE ]] || die "--client: 1-15 letters, digits, _ or -"; args="$args $1 $2"; shift ;;
-			--no-openvpn|--no-wireguard|--ipsec|--reality) args="$args $1" ;;
+			--no-openvpn|--no-wireguard|--reality) args="$args $1" ;;
 			--reality-port) [[ "${2:-}" =~ ^[0-9]{1,5}$ ]] || die "$1: invalid port"; args="$args $1 $2"; shift ;;
 			--no-snapshot) export VPNSYNC_NO_SNAPSHOT=1 ;;
 			*) die "unknown option: $1" ;;
@@ -991,7 +986,7 @@ server_install() {
 	info "  uploading tools"
 	COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf - -C "$BUNDLE_DIR" . | remote "rm -rf /tmp/vpn-sync-bundle && mkdir -m 700 /tmp/vpn-sync-bundle && tar xzf - -C /tmp/vpn-sync-bundle" \
 		|| die "upload failed"
-	info "  running installer (a fresh OpenVPN or IPsec install takes a few minutes)"
+	info "  running installer (a fresh OpenVPN install takes a few minutes)"
 	local rc=0
 	remote "${sudo}bash /tmp/vpn-sync-bundle/install.sh$args; rc=\$?; rm -rf /tmp/vpn-sync-bundle; exit \$rc" </dev/null 2>&1 | prefix_stream || rc=1
 	[ $rc -eq 0 ] || die "install failed on $name"
@@ -1034,8 +1029,8 @@ service_cmd() { # service_cmd SERVER VPN ACTION | reboot SERVER
 		return 0
 	fi
 	local name="${1:-}" vpn="${2:-}" action="${3:-}"
-	[ -n "$name" ] || die "usage: vpn-sync service <server> <openvpn|wireguard|ipsec|all> <start|stop|restart|status>"
-	[[ "$vpn" =~ ^(openvpn|wireguard|ipsec|reality|all)$ || "$vpn" =~ ^[a-z][a-z0-9-]{1,23}$ ]] || die "VPN must be openvpn, wireguard, ipsec, reality, an add-on or all"
+	[ -n "$name" ] || die "usage: vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>"
+	[[ "$vpn" =~ ^(openvpn|wireguard|reality|all)$ || "$vpn" =~ ^[a-z][a-z0-9-]{1,23}$ ]] || die "VPN must be openvpn, wireguard, reality, an add-on or all"
 	[[ "$action" =~ ^(start|stop|restart|status)$ ]] || die "action must be start, stop, restart or status"
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	remote "$(sudo_prefix)/usr/local/sbin/vpn-service $vpn $action" </dev/null 2>&1
@@ -1048,17 +1043,16 @@ ports_server() {
 	snap=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-status" </dev/null) || die "$name: couldn't read its status"
 	grep -q "^PORT	" <<< "$snap" || die "$name's server tools don't report ports yet (run: vpn-sync server install $name)"
 	awk -F'\t' -v wgwin=180 '
-		function label(v) { return v=="openvpn" ? "OpenVPN" : v=="wireguard" ? "WireGuard" : v=="ipsec" ? "IKEv2" : v=="ssh" ? "SSH" : v }
+		function label(v) { return v=="openvpn" ? "OpenVPN" : v=="wireguard" ? "WireGuard" : v=="reality" ? "Reality" : v=="ssh" ? "SSH" : v }
 		function addr(ip, p) { if (ip=="" || ip=="-") return "unknown"; if (index(ip, ":")) ip="[" ip "]"; return (p=="" || p=="-") ? ip : ip ":" p }
 		$1=="SNAPSHOT" { now=$2 }
 		$1=="PORT" { k=$2 SUBSEP toupper($3); if (!(k in pl)) { ko[++nk]=k; pv[k]=$2; pp[k]=toupper($3) } pl[k]=(k in pl) ? pl[k] ", " $4 : $4 }
 		$1=="OVPN" { row[++nr]=$2 "\topenvpn\t" addr($3, $8) }
 		$1=="WG" && $7>0 && now-$7 < wgwin { row[++nr]=$2 "\twireguard\t" addr($3, $8) }
-		$1=="IKE" { row[++nr]=$2 "\tipsec\t" addr($3, $8) }
 		END {
 			for (i=1; i<=nk; i++) { k=ko[i]; t=pp[k] " " pl[k]; srv[pv[k]]=(pv[k] in srv) ? srv[pv[k]] ", " t : t }
 			printf "%-10s %s\n", "LISTENS", "PORT"
-			split("openvpn wireguard ipsec ssh", order, " ")
+			split("openvpn wireguard reality ssh", order, " ")
 			for (i=1; i<=4; i++) if (order[i] in srv) printf "%-10s %s\n", label(order[i]), srv[order[i]]
 			print ""
 			if (nr == 0) { print "no devices connected"; exit }
@@ -1217,7 +1211,7 @@ print(json.dumps({k: r[k] for k in ("fromPort", "toPort", "protocol", "cidrs", "
 	printf '%s' "$plan" | awk '!seen[$0]++'
 }
 
-fw_vpn_label() { case "$1" in openvpn) echo OpenVPN ;; wireguard) echo WireGuard ;; ipsec) echo IKEv2 ;; reality) echo Reality ;; *) echo "$1" ;; esac; }
+fw_vpn_label() { case "$1" in openvpn) echo OpenVPN ;; wireguard) echo WireGuard ;; reality) echo Reality ;; *) echo "$1" ;; esac; }
 
 # fw_plan_labels PLAN -> "TCP 443 (OpenVPN), UDP 443 (WireGuard)"
 fw_plan_labels() {
@@ -1284,7 +1278,7 @@ ports_set() {
 			*) die "unknown option: $a" ;;
 		esac
 	done
-	[[ "$vpn" == openvpn || "$vpn" == wireguard ]] || die "which VPN: openvpn or wireguard (IKEv2 always uses UDP 500 and 4500)"
+	[[ "$vpn" == openvpn || "$vpn" == wireguard ]] || die "which VPN: openvpn or wireguard"
 	[[ "$port" =~ ^[0-9]{1,5}$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "port must be 1-65535"
 	[ "$vpn" = wireguard ] && { [ -z "$proto" ] || [ "$proto" = udp ] || die "WireGuard only uses UDP"; proto=udp; }
 	load_server "$name"
@@ -1723,7 +1717,7 @@ speed_cmd() {
 	for t in $S_TUNNELS; do
 		local net="${t%.*}."
 		printf '%s\n' "$mine" | grep -q "^${net//./\\.}" || continue
-		case "$t" in 10.8.*) vpn=openvpn ;; 10.7.*) vpn=wireguard ;; 192.168.43.*) vpn=ipsec ;; *) vpn=vpn ;; esac
+		case "$t" in 10.8.*) vpn=openvpn ;; 10.7.*) vpn=wireguard ;; *) vpn=vpn ;; esac
 		if ssh_run direct "$t" -o ConnectTimeout=3 true </dev/null 2>/dev/null; then
 			speed_path direct "$t" "$vpn" "$down" "$up" || true
 		fi

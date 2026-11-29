@@ -61,11 +61,10 @@ fi
 
 # ---- is the new port free?
 reserved() { # other services' ports on this server
-	[[ $1 == udp ]] && have_ikev2 && [[ $2 == 500 || $2 == 4500 ]] && return 0
 	[[ $1 == tcp ]] && sshd -T 2>/dev/null | awk -v p="$2" '$1=="port" && $2==p {f=1} END {exit !f}' && return 0
 	return 1
 }
-reserved "$proto" "$port" && die "${proto^^} $port is used by $( [[ $proto == udp ]] && echo IKEv2 || echo SSH )"
+reserved "$proto" "$port" && die "${proto^^} $port is used by SSH"
 if [[ $vpn == openvpn && $proto == udp && -f "$WG_CONF" ]] \
 	&& [[ "$(awk -F'=' '/^[[:space:]]*ListenPort/{gsub(/[[:space:]]/,"",$2); print $2; exit}' "$WG_CONF")" == "$port" ]]; then
 	die "UDP $port is used by WireGuard"

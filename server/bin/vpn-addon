@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# vpn-addon — extra VPNs and services beyond OpenVPN, WireGuard, IKEv2 and Reality.
+# vpn-addon — extra VPNs and services beyond OpenVPN, WireGuard and Reality.
 #   vpn-addon catalog                 CATALOG <id> <vpn|service> <installed 0|1> <default ports> <name>\t<description>
 #   vpn-addon list                    ADDON <id> <vpn|service> <active|inactive|failed|none> <catalog|custom> <name>\t<ports>
 #   vpn-addon install ID [--port N]   one from the catalog (scripts in /usr/local/lib/vpn-sync/addons)
