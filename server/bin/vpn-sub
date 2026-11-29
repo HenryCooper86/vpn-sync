@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# vpn-sub — one link per device that stays current: its Reality, Hysteria2, Shadowsocks and TUIC
+# servers, here and on the other servers, served over HTTPS with Chinese sites going direct.
+#   vpn-sub status                  SUB on <port> <ip> <certificate end epoch> | SUB off
+#   vpn-sub enable LABEL --accept-tos [--port N]
+#                                   a Let's Encrypt certificate for this server's IP (needs TCP 80
+#                                   for its checks, every few days) and the file server (TCP 8446).
+#                                   --accept-tos: you accept Let's Encrypt's terms; an account is made
+#   vpn-sub disable                 everything off and deleted, every link dead
+#   vpn-sub link NAME               the device's address (made on first use)
+#   vpn-sub rotate NAME             a new address; the old one stops working
+#   vpn-sub put SERVER < tar        another server's links (<name>.txt each), from VPN Sync on the Mac
+#   vpn-sub render | renew          files again | the certificate, when it's due (timers do both)
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
+require_root
+ST=/etc/vpn-sync/sub; WWW=/var/lib/vpn-sync-sub; LEGO=/usr/local/bin/lego
+UNIT=/etc/systemd/system/vpnsync-sub.service
+die() { echo "vpn-sub: $*" >&2; exit 1; }
+get() { awk -F= -v k="$1" '$1==k { sub(/^[^=]*=/, ""); print; exit }' "$ST/conf" 2>/dev/null || true; }
+on() { [[ -f "$ST/conf" ]]; }
+cert() { echo "$ST/lego/certificates/$(get ip).crt"; }
+ends() { date -d "$(openssl x509 -enddate -noout -in "$(cert)" 2>/dev/null | cut -d= -f2)" +%s 2>/dev/null || echo 0; }
+
+names() { { all_devices; reality_profiles | sed 's#.*/##; s#\.txt$##'; } | sort -u | grep -E "$NAME_RE" || true; }
+token() { # token NAME: from tokens.tsv, made when missing
+	local t; t=$(awk -F'\t' -v n="$1" '$1==n {print $2; exit}' "$ST/tokens.tsv" 2>/dev/null || true)
+	if [[ -z "$t" ]]; then
+		t=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+		( umask 077; printf '%s\t%s\n' "$1" "$t" >> "$ST/tokens.tsv" )
+	fi
+	echo "$t"
+}
+
+render() {
+	on || return 0
+	local new n t h own args p
+	new=$(mktemp -d "$WWW/.new.XXXX")
+	for n in $(names); do
+		own=$(mktemp)
+		{ [[ -s "$REALITY_DIR/$n.txt" ]] && cat "$REALITY_DIR/$n.txt"; cat "$LINKS_DIR"/*/"$n.txt" 2>/dev/null; } > "$own" || true
+		args=("$(get label)=$own")
+		for p in "$ST"/peers/*/"$n.txt"; do [[ -s "$p" ]] && args+=("$(basename "$(dirname "$p")")=$p"); done
+		t=$(token "$n"); h=$(printf %s "$t" | sha256sum | cut -d' ' -f1)
+		python3 -I /usr/local/lib/vpn-sync/subrender.py "$new/$h" "${args[@]}" 2>/dev/null || true   # no usable links: no file
+		rm -f "$own"
+	done
+	chown -R root:vpnsync-sub "$new"; find "$new" -type d -exec chmod 750 {} +
+	rm -rf "$WWW/old"; [[ -d "$WWW/www" ]] && mv "$WWW/www" "$WWW/old"
+	mv "$new" "$WWW/www"; rm -rf "$WWW/old"
+}
+
+lego_run() { # issue, or renew when due (lego 5: `run` does both); short-lived is the only profile for IPs
+	"$LEGO" run --accept-tos --path "$ST/lego" --domains "$(get ip)" --http --profile shortlived --renew-days 3 \
+		--server https://acme-v02.api.letsencrypt.org/directory
+}
+restart() { systemctl restart vpnsync-sub; for _ in 1 2 3 4 5 6; do ss -Hltn "sport = :$(get port)" | grep -q . && return 0; sleep 1; done; return 1; }
+
+case "${1:-status}" in
+status) if on; then printf 'SUB\ton\t%s\t%s\t%s\n' "$(get port)" "$(get ip)" "$(ends)"; else printf 'SUB\toff\n'; fi ;;
+enable)
+	label="${2:-}"; port=8446
+	[[ "$label" =~ ^[A-Za-z0-9_.-]{1,40}$ ]] || die "usage: vpn-sub enable LABEL [--port N]"
+	shift 2; tos=0
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+			--accept-tos) tos=1 ;;
+			--port) port="${2:-}"; [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( port >= 1 && port <= 65535 )) || die "--port: 1-65535"; shift ;;
+			*) die "unknown option: $1" ;;
+		esac
+		shift
+	done
+	[[ $tos -eq 1 ]] || die "needs --accept-tos: read https://letsencrypt.org/repository/ first"
+	on && { echo "already on"; exit 0; }
+	for p in 80 "$port"; do ss -Hltn "sport = :$p" | grep -q . && die "TCP $p is already in use"; done
+	undo() { local rc=$?; [[ $rc -eq 0 ]] || { echo "vpn-sub: not enabled; taking it back out" >&2; "$0" disable >/dev/null 2>&1 || true; }; }
+	trap undo EXIT
+	id vpnsync-sub >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin vpnsync-sub
+	install -d -m 700 "$ST" "$ST/peers"; install -d -m 750 -g vpnsync-sub "$WWW"
+	ip=$(public_ipv4)
+	printf 'label=%s\nport=%s\nip=%s\n' "$label" "$port" "$ip" > "$ST/conf"; chmod 600 "$ST/conf"
+	if [[ ! -x "$LEGO" ]]; then
+		case "$(uname -m)" in x86_64) a=amd64 ;; aarch64) a=arm64 ;; *) die "unsupported CPU" ;; esac
+		t=$(mktemp -d); tag=$(gh_download go-acme/lego "lego_v[0-9.]+_linux_$a\.tar\.gz" "$t/l.tgz") || die "couldn't get lego"
+		tar xzf "$t/l.tgz" -C "$t" lego; install -m 755 "$t/lego" "$LEGO"; rm -rf "$t"; echo "installed lego $tag"
+	fi
+	lego_run || die "Let's Encrypt didn't give a certificate for $ip (is TCP 80 open?)"
+	cat > "$UNIT" <<U
+[Unit]
+Description=Device subscriptions (vpn-sync)
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=vpnsync-sub
+LoadCredential=cert:$(cert)
+LoadCredential=key:$ST/lego/certificates/$ip.key
+ExecStart=/usr/bin/python3 -I /usr/local/lib/vpn-sync/subserve.py $WWW/www $port
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+MemoryMax=64M
+[Install]
+WantedBy=multi-user.target
+U
+	printf '[Unit]\nDescription=Subscription certificate and files (vpn-sync)\n[Service]\nType=oneshot\nExecStart=/usr/local/sbin/vpn-sub renew\n' > /etc/systemd/system/vpnsync-sub-renew.service
+	printf '[Unit]\nDescription=Subscription certificate and files (vpn-sync)\n[Timer]\nOnCalendar=*-*-* 00/6:00:00\nRandomizedDelaySec=45m\nPersistent=true\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/vpnsync-sub-renew.timer
+	systemctl daemon-reload; render
+	systemctl enable vpnsync-sub >/dev/null 2>&1; restart || die "the file server didn't start"
+	systemctl enable --now vpnsync-sub-renew.timer >/dev/null 2>&1
+	echo "subscriptions are served on https://$ip:$port"; "$0" status ;;
+disable)
+	systemctl disable --now vpnsync-sub vpnsync-sub-renew.timer >/dev/null 2>&1 || true
+	rm -f "$UNIT" /etc/systemd/system/vpnsync-sub-renew.service /etc/systemd/system/vpnsync-sub-renew.timer "$LEGO"
+	systemctl daemon-reload; rm -rf "$ST" "$WWW"; userdel vpnsync-sub >/dev/null 2>&1 || true
+	echo "subscriptions are off"; printf 'SUB\toff\n' ;;
+link|rotate)
+	on || die "subscriptions are off"
+	n="${2:-}"; [[ "$n" =~ $NAME_RE ]] && names | grep -qxF "$n" || die "no device named '$n'"
+	if [[ "$1" == rotate && -f "$ST/tokens.tsv" ]]; then awk -F'\t' -v n="$n" '$1!=n' "$ST/tokens.tsv" > "$ST/.t"; chmod 600 "$ST/.t"; mv "$ST/.t" "$ST/tokens.tsv"; render; fi
+	t=$(token "$n")
+	[[ -d "$WWW/www/$(printf %s "$t" | sha256sum | cut -d' ' -f1)" ]] || render
+	echo "https://$(get ip):$(get port)/s/$t" ;;
+put)
+	on || die "subscriptions are off"
+	s="${2:-}"; [[ "$s" =~ ^[A-Za-z0-9_.-]{1,40}$ && "$s" != .* ]] || die "bad server name"
+	t=$(mktemp -d "$ST/.put.XXXX")
+	# plain <name>.txt files only: no folders, links or odd names out of the archive
+	python3 -I -c '
+import re, sys, tarfile, os
+with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as a:
+    for m in a:
+        n = os.path.basename(m.name)
+        if m.isfile() and m.size < 20000 and re.fullmatch(r"[A-Za-z0-9_-]{1,15}\.txt", n):
+            open(os.path.join(sys.argv[1], n), "ab").write(a.extractfile(m).read() + b"\n")' "$t" || { rm -rf "$t"; die "couldn't read the archive"; }
+	rm -rf "$ST/peers/$s"; mv "$t" "$ST/peers/$s"; render; echo "links from $s: $(ls "$ST/peers/$s" | wc -l)" ;;
+render) render ;;
+renew)
+	on || exit 0
+	now=$(public_ipv4)
+	if [[ "$now" =~ ^[0-9.]+$ && "$now" != "$(get ip)" ]]; then      # new IP: a new certificate, same tokens
+		sed -i "s/^ip=.*/ip=$now/" "$ST/conf"
+		lego_run && sed -i -E "s#^LoadCredential=cert:.*#LoadCredential=cert:$(cert)#; s#^LoadCredential=key:.*#LoadCredential=key:$ST/lego/certificates/$now.key#" "$UNIT" && systemctl daemon-reload
+	elif (( $(ends) - $(date +%s) < 3 * 86400 )); then lego_run || true; fi
+	render; restart ;;
+*) sed -n '2,12p' "$0" >&2; exit 64 ;;
+esac

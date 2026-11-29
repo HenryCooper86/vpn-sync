@@ -69,7 +69,7 @@ fi
 # ---- 2. tools
 say "Installing vpn-sync tools"
 install -d -m 755 /usr/local/lib/vpn-sync
-install -m 644 "$here/lib/common.sh" "$here/lib/singbox.sh" /usr/local/lib/vpn-sync/
+install -m 644 "$here/lib/common.sh" "$here/lib/singbox.sh" "$here"/lib/sub*.py /usr/local/lib/vpn-sync/
 install -d -m 755 /usr/local/lib/vpn-sync/addons
 install -m 755 "$here"/addons/*.sh /usr/local/lib/vpn-sync/addons/
 install -m 755 "$here"/lib/*.exp /usr/local/lib/vpn-sync/
