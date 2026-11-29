@@ -26,6 +26,11 @@
 #                                         (fail2ban, security updates, BBR, AdGuard Home, Netdata)
 #   vpn-sync addon <server> custom ID --name N --kind vpn|service [--ports "udp 1 tcp 2"]
 #                           [--unit U] (--file F | --url https://…)   your own install script
+#   vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE
+#                                         one https address per device with its Reality, Hysteria2,
+#                                         Shadowsocks and TUIC servers
+#   vpn-sync sub <server> push DEVICE OTHER_SERVER [NAME_THERE]   add this device's servers to the same
+#                                         person's address on another server
 #   vpn-sync speed <server> [--mb N]      latency, download and upload to it, and through its VPN
 #                                         when this Mac is connected to one
 #   vpn-sync ports set <server> openvpn <port> [tcp|udp]
@@ -1631,6 +1636,56 @@ addon_cmd() {
 	esac
 }
 
+# fw_open_port PROTO PORT: allow it in the Lightsail firewall; prints the rule when it wasn't before
+fw_open_port() {
+	local states rule; states=$(fw_states) || return 1
+	rule=$(fw_rule "$states" "$1" "$2")
+	case "$rule" in closed*) fw_change Open "${rule#closed }" && echo "${rule#closed }" ;; esac
+}
+
+# sub_cmd SERVER on --accept-tos | off | status | link DEVICE | rotate DEVICE
+#         | push DEVICE OTHER_SERVER [NAME_THERE]
+# Subscriptions (vpn-sub): one https address per device with all its link VPNs.
+sub_cmd() {
+	local name="${1:-}" sub="${2:-}" dev="${3:-}" sudo p
+	case "$sub" in on|off|status|link|rotate|push) ;; *) die "usage: vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE | push DEVICE OTHER_SERVER [NAME_THERE]" ;; esac
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	sudo=$(sudo_prefix)
+	remote "test -x /usr/local/sbin/vpn-sub" </dev/null || die "$name's server tools are too old (run: vpn-sync server install $name)"
+	case "$sub" in
+		status) remote "${sudo}/usr/local/sbin/vpn-sub status" </dev/null ;;
+		link|rotate) [[ "$dev" =~ $NAME_RE ]] || die "which device?"; remote "${sudo}/usr/local/sbin/vpn-sub $sub $dev" </dev/null ;;
+		on)
+			[ "$dev" = --accept-tos ] || die "this makes a Let's Encrypt account and accepts its terms (https://letsencrypt.org/repository/): add --accept-tos"
+			if [ -n "$S_REGION" ]; then
+				for p in 80 8446; do
+					[ -n "$(fw_open_port tcp $p)" ] && info "  Lightsail firewall: opened TCP $p" || info "  Lightsail firewall: TCP $p was already allowed (or couldn't be changed)"
+				done
+			else info "  allow TCP 80 and 8446 in $name's provider firewall first"; fi
+			if ! remote "${sudo}/usr/local/sbin/vpn-sub enable $name --accept-tos" </dev/null 2>&1 | prefix_stream; then
+				if [ -n "$S_REGION" ]; then fw_close_port tcp 80 || true; fw_close_port tcp 8446 || true; fi
+				die "subscriptions aren't on for $name"
+			fi ;;
+		off)
+			remote "${sudo}/usr/local/sbin/vpn-sub disable" </dev/null 2>&1 | prefix_stream || die "couldn't turn it off"
+			if [ -n "$S_REGION" ]; then fw_close_port tcp 80 || true; fw_close_port tcp 8446 || true; fi ;;
+		push)
+			# one device's links here, to a device on another server, only when you say they're the same
+			# person's: whoever holds that device's address there can then use this server as well
+			local other="${4:-}" dest="${5:-$dev}" stage
+			[[ "$dev" =~ $NAME_RE && "$dest" =~ $NAME_RE ]] && [ -f "$CONFIG_DIR/$other.conf" ] && [ "$other" != "$name" ] \
+				|| die "usage: vpn-sync sub <server> push DEVICE OTHER_SERVER [NAME_THERE]"
+			stage=$(mktemp -d "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); chmod 700 "$stage"; STAGES="$STAGES $stage"
+			remote "${sudo}/usr/local/sbin/vpn-export-profiles --device $dev" </dev/null | tar xf - -C "$stage" || die "no device $dev on $name"
+			cat "$stage"/Reality/"$dev".txt "$stage"/Links/*/"$dev".txt > "$stage/$dest.txt" 2>/dev/null || true
+			[ -s "$stage/$dest.txt" ] || die "$dev has no Reality or add-on links on $name"
+			tar cf "$stage/one.tar" -C "$stage" "$dest.txt"
+			( load_server "$other"; VIA_MODE="" VIA_ADDR=""; connect "" >&2 || die "can't reach $other"
+			  remote "$(sudo_prefix)/usr/local/sbin/vpn-sub put $name" < "$stage/one.tar" ) || die "couldn't share it"
+			info "$dest on $other now also has $name's servers for $dev" ;;
+	esac
+}
+
 # speed_path MODE ADDR LABEL DOWN_BYTES UP_BYTES: latency, download and upload over one path
 speed_path() {
 	local mode="$1" addr="$2" label="$3" down="$4" up="$5" t0 t1 rtt got dms ums
@@ -1678,6 +1733,7 @@ speed_cmd() {
 
 case "${1:-}" in
 	addon) shift; addon_cmd "$@"; exit ;;
+	sub) shift; sub_cmd "$@"; exit ;;
 	speed) shift; speed_cmd "$@"; exit ;;
 	probe-info) shift; probe_info "$@"; exit ;;
 	status|watch) monitor "$@"; exit ;;

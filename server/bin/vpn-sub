@@ -9,7 +9,8 @@
 #   vpn-sub disable                 everything off and deleted, every link dead
 #   vpn-sub link NAME               the device's address (made on first use)
 #   vpn-sub rotate NAME             a new address; the old one stops working
-#   vpn-sub put SERVER < tar        another server's links (<name>.txt each), from VPN Sync on the Mac
+#   vpn-sub put SERVER < tar        links on another server for named devices here (<name>.txt each);
+#                                   VPN Sync sends only the ones you say belong to the same person
 #   vpn-sub render | renew          files again | the certificate, when it's due (timers do both)
 set -euo pipefail
 # shellcheck source=../lib/common.sh
@@ -35,7 +36,9 @@ token() { # token NAME: from tokens.tsv, made when missing
 
 render() {
 	on || return 0
-	local new n t h own args p
+	local new n t h own args p f
+	for f in "$ST"/peers/*/*.txt; do [[ -f "$f" ]] && ! names | grep -qxF "$(basename "$f" .txt)" && rm -f "$f"; done
+	if [[ -f "$ST/tokens.tsv" ]]; then awk -F'\t' 'NR==FNR {ok[$1]=1; next} ($1 in ok)' <(names) "$ST/tokens.tsv" > "$ST/.t"; chmod 600 "$ST/.t"; mv "$ST/.t" "$ST/tokens.tsv"; fi
 	new=$(mktemp -d "$WWW/.new.XXXX")
 	for n in $(names); do
 		own=$(mktemp)
@@ -136,8 +139,9 @@ with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as a:
     for m in a:
         n = os.path.basename(m.name)
         if m.isfile() and m.size < 20000 and re.fullmatch(r"[A-Za-z0-9_-]{1,15}\.txt", n):
-            open(os.path.join(sys.argv[1], n), "ab").write(a.extractfile(m).read() + b"\n")' "$t" || { rm -rf "$t"; die "couldn't read the archive"; }
-	rm -rf "$ST/peers/$s"; mv "$t" "$ST/peers/$s"; render; echo "links from $s: $(ls "$ST/peers/$s" | wc -l)" ;;
+            open(os.path.join(sys.argv[1], n), "wb").write(a.extractfile(m).read() + b"\n")' "$t" || { rm -rf "$t"; die "couldn't read the archive"; }
+	install -d -m 700 "$ST/peers/$s"; n=$(ls "$t" | wc -l)
+	cp "$t"/*.txt "$ST/peers/$s/" 2>/dev/null || true; rm -rf "$t"; render; echo "links from $s for $n device(s)" ;;
 render) render ;;
 renew)
 	on || exit 0
