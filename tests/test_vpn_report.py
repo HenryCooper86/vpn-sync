@@ -457,6 +457,37 @@ class Report(unittest.TestCase):
         self.collect(T0 + 60)                                    # and it doesn't come back
         self.assertEqual(self.segs(self.show(), "laptop"), [])
 
+    def test_a_busy_log_takes_little_memory(self):
+        # a real server: 100,000 lines a day. Read all at once they took 300 MB, on a server with 400
+        pad = "VERIFY KU OK " + "x" * 120
+        with open(self.p("journal"), "w") as f:
+            for i in range(120000):
+                t = T0 - 86000 + i // 2
+                msg = "203.0.113.7:5000 [laptop] Peer Connection Initiated with [AF_INET]203.0.113.7:5000" if i == 5 else \
+                    "laptop/203.0.113.7:5000 Connection reset, restarting [0]" if i == 119000 else "198.51.%d.9:5000 %s" % (i % 250, pad)
+                f.write(json.dumps({"__REALTIME_TIMESTAMP": str(t * 1000000), "MESSAGE": msg, "_SYSTEMD_UNIT": A,
+                                    "_CMDLINE": "y" * 600}) + "\n")
+        code = "import resource, runpy, sys\nsys.argv = ['vpn-report', 'collect']\ntry:\n runpy.run_path(%r, run_name='__main__')\n" \
+               "except SystemExit:\n pass\nprint(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)" % TOOL
+        r = subprocess.run([sys.executable, "-c", code], env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(r.stderr.decode(), "")
+        mb = int(r.stdout) / (1024 * 1024 if sys.platform == "darwin" else 1024)
+        self.assertLess(mb, 60)
+        self.assertEqual(self.segs(self.show(), "laptop"), [(T0 - 86000 + 2, T0 - 86000 + 59500, "openvpn", "closed", "203.0.113.0")])
+
+    def test_a_backlog_is_read_over_several_runs(self):
+        os.environ["VPN_REPORT_READ_LIMIT"] = "0"                # one line a run
+        self.addCleanup(os.environ.pop, "VPN_REPORT_READ_LIMIT")
+        self.connect(T0 - 5000, "laptop", "203.0.113.7:5000")
+        self.log(T0 - 4000, "laptop/203.0.113.7:5000 Connection reset, restarting [0]")
+        self.connect(T0 - 3000, "laptop", "203.0.113.7:6000")
+        # who's on now isn't mixed into the old log
+        self.put("status", "TIME,x,%d\nCLIENT_LIST,laptop,203.0.113.7:6000,10.8.0.2,,1,1,x,%d\n" % (T0, T0 - 3000))
+        for i in range(5):
+            self.collect(T0 + i)
+        self.assertEqual([s[:2] for s in self.segs(self.show(), "laptop")][0], (T0 - 5000, T0 - 4000))
+        self.assertEqual(len(self.segs(self.show(), "laptop")), 2)
+
     def test_text_and_arguments(self):
         self.connect(T0 - 500, "laptop", "203.0.113.7:5000")
         self.log(T0 - 100, "laptop/203.0.113.7:5000 Connection reset, restarting [0]")

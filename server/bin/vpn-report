@@ -30,14 +30,16 @@
 # Drop reasons: left (the device said goodbye), closed (TCP, closed in the ordinary way), timeout,
 # reset, tls, replaced (it connected again),
 # server (its VPN or the server stopped), quiet (WireGuard went silent), unknown.
-import fcntl, glob, json, os, re, subprocess, sys, time
+import fcntl, glob, json, os, re, resource, subprocess, sys, time
 
 DIR = os.environ.get("VPN_REPORT_DIR", "/var/lib/vpn-sync/report")
 KEEP_DAYS = 7
 WG_WINDOW = 180          # a peer is connected this long after its last handshake
 INTERRUPTION = 600       # offline this long or less, then back: an interruption, not "away"
 MAX_HOURS = 168
-DAY_LIMIT = 2 * 1024 * 1024   # bytes of failed-attempt lines a day, so a scan can't fill the disk
+DAY_LIMIT = 512 * 1024   # bytes a day, after which failed attempts are only added up (a scan can't fill the disk)
+READ_LIMIT = float(os.environ.get("VPN_REPORT_READ_LIMIT", 20))          # seconds to read new log lines for; what's left waits for the next minute
+MEMORY_LIMIT = 200 * 1024 * 1024
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,15}$")
 OVPN_UNITS = ["openvpn-server@server.service", "openvpn-server@server-b.service"]
 STATUS = {OVPN_UNITS[0]: ["/run/openvpn-server/status-server.log", "/var/log/openvpn/openvpn-status.log",
@@ -97,28 +99,65 @@ def clean(s):
 
 
 def journal(args, cursor_name, state, first_since):
-    """New journal entries as dicts, oldest first, remembering where reading stopped."""
-    cmd = [os.environ.get("JOURNALCTL", "journalctl")] + args + ["-o", "json", "--no-pager", "-q"]
+    """New journal entries as dicts, oldest first, remembering where reading stopped. One at a time:
+    a busy server logs 100,000 lines a day, and some servers have little memory. After READ_LIMIT
+    seconds it stops; the rest is read next time (journal.behind says so)."""
+    cmd = [os.environ.get("JOURNALCTL", "journalctl")] + args + [
+        "-o", "json", "--output-fields=MESSAGE,MESSAGE_ID,UNIT,_SYSTEMD_UNIT", "--no-pager", "-q"]
     cur = state["cursors"].get(cursor_name)
     cmd += ["--after-cursor=" + cur] if cur else ["--since", "@%d" % first_since]
-    out = []
-    for line in run(cmd).splitlines():
-        try:
-            e = json.loads(line)
-        except ValueError:
-            continue
-        msg = e.get("MESSAGE")
-        if isinstance(msg, list):            # not valid text: the journal gives bytes
-            msg = bytes(b for b in msg if isinstance(b, int) and 0 <= b < 256).decode("utf-8", "replace")
-        e["MESSAGE"] = msg or ""
-        try:
-            e["t"] = int(e["__REALTIME_TIMESTAMP"]) // 1000000
-        except (KeyError, ValueError):
-            continue
-        if e.get("__CURSOR"):
-            state["cursors"][cursor_name] = e["__CURSOR"]
-        out.append(e)
-    return out
+    stop = time.time() + READ_LIMIT
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, preexec_fn=unlimited)
+    except (OSError, subprocess.SubprocessError):
+        return
+    try:
+        for line in p.stdout:
+            try:
+                e = json.loads(line.decode("utf-8", "replace"))
+                e["t"] = int(e["__REALTIME_TIMESTAMP"]) // 1000000
+            except (KeyError, TypeError, ValueError):
+                continue
+            msg = e.get("MESSAGE")
+            if isinstance(msg, list):            # not valid text: the journal gives bytes
+                msg = bytes(b for b in msg if isinstance(b, int) and 0 <= b < 256).decode("utf-8", "replace")
+            e["MESSAGE"] = msg if isinstance(msg, str) else ""
+            yield e
+            if e.get("__CURSOR"):
+                state["cursors"][cursor_name] = e["__CURSOR"]
+            if time.time() > stop:
+                journal.behind = True
+                break
+    finally:
+        p.stdout.close()
+        if p.poll() is None and journal.behind:
+            p.kill()
+        p.wait()
+
+
+journal.behind = False
+
+
+def unlimited():
+    """In a child: without this program's own memory limit (journalctl maps whole journal files)."""
+    try:
+        resource.setrlimit(resource.RLIMIT_AS, (resource.getrlimit(resource.RLIMIT_AS)[1],) * 2)
+    except (OSError, ValueError):
+        pass
+
+
+def stay_small():
+    """Never at the VPNs' cost: the first to go when memory runs out, and stopped well before that."""
+    try:
+        with open("/proc/self/oom_score_adj", "w") as f:
+            f.write("1000")
+    except OSError:
+        pass
+    try:
+        os.nice(10)
+        resource.setrlimit(resource.RLIMIT_AS, (MEMORY_LIMIT, resource.getrlimit(resource.RLIMIT_AS)[1]))
+    except (OSError, ValueError):
+        pass
 
 
 def service_units():
@@ -253,12 +292,17 @@ class Recorder:
         self.failed(errors, k[0], k[1], k[2], t)
 
     def failed(self, errors, dev, code, net, t):
+        if len(errors) > 5000 and (dev, code, net) not in errors:
+            net = "-"
         n, _ = errors.get((dev, code, net), (0, 0))
         errors[(dev, code, net)] = (n + 1, t)
 
-    def openvpn(self, entries):
-        errors = {}
+    def log(self, entries):
+        """The VPNs' log: OpenVPN's lines, and every VPN's starts, stops and failures (returned)."""
+        errors, units = {}, []
         for e in entries:
+            if e.get("UNIT") and e.get("MESSAGE_ID") in (M_STARTED, M_STOPPED) + M_FAILED:
+                units.append({"t": e["t"], "UNIT": e["UNIT"], "MESSAGE_ID": e["MESSAGE_ID"]})
             unit = e.get("_SYSTEMD_UNIT", "")
             if unit in OVPN_UNITS:
                 self.openvpn_line(e["t"], unit, e["MESSAGE"], errors)
@@ -272,16 +316,16 @@ class Recorder:
         except OSError:
             pass
         rows = sorted(errors.items(), key=lambda x: -x[1][0])
-        if size > DAY_LIMIT:
-            rows = [r for r in rows if r[0][0] != "-"]
+        keep = 0 if size > DAY_LIMIT else 60
         rest = {}
-        for (dev, code, net), (n, t) in rows[60:]:
+        for (dev, code, net), (n, t) in rows[keep:]:
             a, b = rest.get((dev, code), (0, 0))
             rest[(dev, code)] = (a + n, max(b, t))
-        for (dev, code, net), (n, t) in rows[:60]:
+        for (dev, code, net), (n, t) in rows[:keep]:
             self.add(t, "err", dev, "openvpn", code, net, n)
         for (dev, code), (n, t) in rest.items():
             self.add(t, "err", dev, "openvpn", code, "-", n)
+        return units
 
     def openvpn_status(self):
         """The status files say who is connected: put right what the log missed."""
@@ -380,7 +424,7 @@ class Recorder:
                 self.add(e["t"], "svc", ids[u], "fail", u)
                 self.s["svc"][u] = "failed"
         # what they are now, in case the journal missed it
-        if ids:
+        if ids and not journal.behind:
             order = sorted(ids)
             states = run([os.environ.get("SYSTEMCTL", "systemctl"), "is-active"] + order).split("\n")
             for u, st in zip(order, states):
@@ -465,9 +509,9 @@ class Recorder:
         args = []
         for u in OVPN_UNITS + [u for us in self.units.values() for u in us if u not in OVPN_UNITS]:
             args += ["-u", u]
-        entries = journal(args, "units", self.s, since)
-        self.openvpn(entries)
-        self.openvpn_status()
+        entries = self.log(journal(args, "units", self.s, since))
+        if not journal.behind:                     # an older log mustn't be checked against who's on now
+            self.openvpn_status()
         self.wireguard(gap)
         self.services(entries)
         self.pauses(since)
@@ -476,13 +520,19 @@ class Recorder:
 
 # ---------------------------------------------------------------- analysis
 
-def load_events():
+def load_events(start):
+    """What was recorded since start, and every pause and resume (line by line: a week can be long)."""
     ev = []
-    for f in sorted(glob.glob(os.path.join(DIR, "day-*.tsv"))):
-        for line in read(f).splitlines():
-            x = line.split("\t")
-            if len(x) >= 3 and x[0].isdigit():
-                ev.append([int(x[0])] + x[1:])
+    for path in sorted(glob.glob(os.path.join(DIR, "day-*.tsv"))):
+        try:
+            f = open(path, encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with f:
+            for line in f:
+                x = line.rstrip("\n").split("\t")
+                if len(x) >= 3 and x[0].isdigit() and (int(x[0]) >= start or x[1] in ("pause", "resume")):
+                    ev.append([int(x[0])] + x[1:])
     ev.sort(key=lambda e: e[0])
     return ev
 
@@ -516,7 +566,7 @@ def analyse(hours):
     start = now - hours * 3600
     last, since = st.get("last", 0), st.get("since", 0)
     end = min(now, last + 120) if last else now           # nothing is known after the last look
-    ev = load_events()
+    ev = load_events(start)
     segs = {}                                             # device -> [(a, b, vpn, reason, net)]
     for e in ev:
         if e[1] == "down" and len(e) >= 7:
@@ -821,6 +871,8 @@ def main(argv):
             os.environ["TZ"] = tz
             time.tzset()
     os.umask(0o077)
+    if cmd in ("collect", "show", "text"):
+        stay_small()
     if cmd == "collect" and not rest:
         with locked():
             Recorder().collect()
