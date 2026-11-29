@@ -9,10 +9,17 @@ the phone to a VPN stays in the WireGuard / OpenVPN apps and iOS Settings (IKEv2
 - **Servers:** every imported server with its services (OpenVPN, WireGuard, IPsec), how many
   devices are online, a 15-minute speed sparkline and limit attention (paused / near a limit).
 - **Server:** Devices · Traffic · Activity, like the Mac.
-  - Above the tabs: the server's ports (OpenVPN, WireGuard, IKEv2, SSH) and the Check Profiles
+  - Above the tabs: the server's ports (OpenVPN, WireGuard, IKEv2, Reality, SSH) and the Check Profiles
     card: whether the profiles use the server's current IP (Update Profiles runs
     `vpn-endpoint-sync`), and the devices added, removed or given new profiles since the last
     check (from `vpn-export-profiles --hashes`; the fingerprints are kept on the phone).
+  - Each port has a dot: green when that VPN answers a real handshake from the phone's Wi-Fi or
+    cellular (not through a VPN), orange when it doesn't while the server's other ports do
+    (probably blocked on this network), grey when the VPN isn't running. The keys the
+    handshakes need come from `vpn-probe-info` and stay in memory.
+  - With the Lightsail key: this month's data against the plan's allowance. And a speed test
+    (latency, 10 MB down and 5 MB up over the SSH connection).
+  - A device's VLESS + Reality link (from `vpn-reality`) shows as a QR code and can be copied.
   - Devices: who's online (live, from `vpn-status --watch`), how and from where (address and
     port), speed, usage today / this month, the limit meter, Paused badge.
   - Device sheet: its connection on each VPN (the server port, its own address and port, its VPN

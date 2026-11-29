@@ -34,14 +34,18 @@ It can also set up a fresh server for you.
 |---|---|
 | **Every server in one place** | Switch between servers, or see all of them at once in the menu bar. Servers behind a firewall are reached through another server over a private network. |
 | **Live view** | Who's connected right now, on which VPN, from which country and port, since when and how fast, with a log of connects and disconnects and a notification for each. |
-| **Ports** | The ports each server listens on (OpenVPN, WireGuard, IKEv2, SSH) and the address and port each connected device comes from. Move OpenVPN or WireGuard to another port: the server, its firewall rule, every profile and, on Lightsail, the cloud firewall are changed together. |
-| **Traffic** | Speed over time, data per device and per protocol, the server's traffic per day for a month. |
+| **Ports** | The ports each server listens on (OpenVPN, WireGuard, IKEv2, Reality, SSH) and the address and port each connected device comes from. Move OpenVPN or WireGuard to another port: the server, its firewall rule, every profile and, on Lightsail, the cloud firewall are changed together. Give OpenVPN a **second port** (UDP 1194 next to TCP 443, say) and every profile carries both: when one is blocked, devices switch to the other on their own. |
+| **Blocking alerts** | Every few minutes, and whenever your network changes, the Mac sends a real handshake to each VPN port over your Wi-Fi or Ethernet, not through the VPN. When a port stops answering while the server's other ports still do, it tells you which VPN is blocked and which still gets through. The iPhone checks when you open a server. |
+| **VLESS + Reality** | A fourth VPN that looks like a visit to a real HTTPS site, the hardest kind for a national firewall to block. Xray, installed from its release and checked against its checksum; every device gets a vless:// link and QR code for V2Box, Streisand, FoXray or Shadowrocket. |
+| **Traffic** | Speed over time, data per device and per protocol, the server's traffic per day for a month. A **speed test** measures latency, download and upload to each server, over your network and through the VPN you're on. |
+| **Lightsail data allowance** | This month's data in and out against the plan's allowance, where the month is heading at the current rate, and an alert when a server is about to go over. |
 | **Usage limits** | A daily or monthly limit per device that alerts you at 80% and 100%, or also pauses it. Pause or resume any device's internet by hand; it stays connected and nothing is revoked. |
 | **Devices and profiles** | Add, batch add, remove and batch remove devices on every VPN at once. WireGuard QR codes for phones and TVs, IKEv2 profiles that install natively on iPhone, Mac, Android and Windows. **Check** compares the server's profiles with your copies and lists what a sync would add, remove or update. |
 | **IP changes handled** | Each server rewrites its own profiles when its address changes; the Mac pulls fresh copies, fixes OpenVPN Connect and, with a Lightsail key, finds a stopped-and-started server's new IP on its own. |
-| **Start and stop servers** | Stop a Lightsail server you don't need and start it again from the Mac, the menu bar or the iPhone; VPN Sync shows it as stopped instead of unreachable, and after a start it finds the new IP and resyncs. Stopping also closes its VPN ports in the Lightsail firewall (SSH stays open) and starting opens them again. |
-| **Install or adopt** | Install OpenVPN and/or WireGuard (Nyr) and optionally IPsec/IKEv2 (hwdsl2, IKEv2-only) with your choice of ports and DNS, or keep what's already there. |
-| **iPhone app** | The same servers on your phone over SSH, without the Mac: live view, ports, limits, devices and their profiles, services, stop and start. Check Profiles says whether the profiles use the server's current IP (and updates them if not) and which devices were added, removed or given new profiles since the last check. |
+| **Start and stop servers** | Stop a Lightsail server you don't need and start it again from the Mac, the menu bar or the iPhone; VPN Sync shows it as stopped instead of unreachable, and after a start it finds the new IP and resyncs. Stopping also closes its VPN ports in the Lightsail firewall (SSH stays open) and starting opens them again. **Make IP Static** gives a server a Lightsail static IP in one click, so a stop and start keeps its address. |
+| **Snapshots** | Before it installs on a Lightsail server or changes a port, VPN Sync takes a snapshot and keeps only the newest finished one, so a change that goes wrong can be rolled back. |
+| **Install or adopt** | Install OpenVPN and/or WireGuard (Nyr) and optionally IPsec/IKEv2 (hwdsl2, IKEv2-only) and VLESS + Reality (Xray) with your choice of ports and DNS, or keep what's already there. |
+| **iPhone app** | The same servers on your phone over SSH, without the Mac: live view, ports and whether each VPN gets through from where you are, Lightsail data allowance, speed test, limits, devices and their profiles (Reality links too), services, stop and start. Check Profiles says whether the profiles use the server's current IP (and updates them if not) and which devices were added, removed or given new profiles since the last check. |
 | **Quick from far away** | One SSH connection per server is kept open and shared, so a check, sync or usage report takes about a second even to a server on another continent, and the live view starts in under one. |
 | **Command line** | Everything the apps do, as `vpn-sync` on the Mac and small tools on each server. |
 
@@ -121,9 +125,10 @@ Mac installs the tools; nothing to do on the server yourself.
 Settings (the gear, or ⌘,) also has notifications, usage-limit alerts and the warning level,
 the appearance, and a Lightsail key: with it VPN Sync finds a server's new IP after a stop and
 start, **Power → Stop Server / Start Server** work (a stopped server's VPN ports are closed in the
-Lightsail firewall until it starts again), and installing or changing ports opens them in
-the Lightsail firewall (the policy it shows allows only reading, stopping and starting instances
-and opening or closing their ports). To use them on the iPhone, tick **Include the Lightsail key**
+Lightsail firewall until it starts again), installing or changing ports opens them in the Lightsail
+firewall, and the data allowance, **Make IP Static** and snapshots work (the policy it shows allows
+reading instances and their data use, stopping and starting them, opening and closing their ports,
+attaching a static IP, and taking and deleting snapshots; it can't create or delete instances). To use them on the iPhone, tick **Include the Lightsail key**
 when exporting.
 
 Both apps are in English and Simplified Chinese, following your system language. To choose one
