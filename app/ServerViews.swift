@@ -762,7 +762,7 @@ struct InstallPanel: View {
                             TextField("Port", text: $realityPort).textFieldStyle(.roundedBorder).frame(width: 80)
                         }
                     }
-                    Text("Looks like a visit to a real HTTPS site, so it's the hardest for a national firewall to block. Uses Xray; every device gets a vless:// link and QR code for V2Box, Streisand, FoXray or Shadowrocket.")
+                    Text("Looks like a visit to an ordinary HTTPS site, which makes it hard to block. Uses Xray; every device gets a vless:// link and QR code for V2Box, Streisand, FoXray or Shadowrocket.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(14)

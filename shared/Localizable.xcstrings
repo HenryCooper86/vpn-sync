@@ -5205,12 +5205,12 @@
         }
       }
     },
-    "Looks like a visit to a real HTTPS site, so it's the hardest for a national firewall to block. Uses Xray; every device gets a vless:// link and QR code for V2Box, Streisand, FoXray or Shadowrocket.": {
+    "Looks like a visit to an ordinary HTTPS site, which makes it hard to block. Uses Xray; every device gets a vless:// link and QR code for V2Box, Streisand, FoXray or Shadowrocket.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "看起来就像在访问一个真实的 HTTPS 网站，所以最难被国家级防火墙封锁。使用 Xray；每台设备都会得到一个 vless:// 链接和二维码，可用于 V2Box、Streisand、FoXray 或 Shadowrocket。"
+            "value": "看起来像在访问普通的 HTTPS 网站，因此很难被封锁。使用 Xray；每台设备都会得到一个 vless:// 链接和二维码，可用于 V2Box、Streisand、FoXray 或 Shadowrocket。"
           }
         }
       }
