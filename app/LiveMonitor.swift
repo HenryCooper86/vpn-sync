@@ -681,24 +681,30 @@ struct ServicesBar: View {
     @Environment(\.theme) private var t
     var body: some View {
         // ports next to each service when the window is wide enough; otherwise in the Ports menu only
+        // narrower and narrower: without the ports, then without "running" (the dot still shows it),
+        // then Power as an icon; never wider than the window (it scrolls as a last resort)
         ViewThatFits(in: .horizontal) {
             bar(ports: true, compactPorts: false)
             bar(ports: false, compactPorts: false)
             bar(ports: false, compactPorts: true)
+            bar(ports: false, compactPorts: true, state: false)
+            bar(ports: false, compactPorts: true, state: false, compactPower: true)
+            ScrollView(.horizontal) { bar(ports: false, compactPorts: true, state: false, compactPower: true) }
+                .scrollIndicators(.never)
         }
         .disabled(m.busy || m.server.isEmpty)
         .task(id: m.server) { await m.refreshInstanceState(m.server) }
     }
 
-    private func bar(ports: Bool, compactPorts: Bool) -> some View {
+    private func bar(ports: Bool, compactPorts: Bool, state: Bool = true, compactPower: Bool = false) -> some View {
         HStack(spacing: 10) {
             GlassGroup(spacing: 8) {
                 HStack(spacing: 8) {
-                    serviceMenu("openvpn", "OpenVPN", port: ports)
-                    serviceMenu("wireguard", "WireGuard", port: ports)
+                    serviceMenu("openvpn", "OpenVPN", port: ports, state: state)
+                    serviceMenu("wireguard", "WireGuard", port: ports, state: state)
                     // only where IPsec/IKEv2 is installed (older server tools don't report it)
-                    if let s = m.services["ipsec"], s.state != "missing" { serviceMenu("ipsec", "IPsec", port: ports) }
-                    if let s = m.services["reality"], s.state != "missing" { serviceMenu("reality", "Reality", port: ports) }
+                    if let s = m.services["ipsec"], s.state != "missing" { serviceMenu("ipsec", "IPsec", port: ports, state: state) }
+                    if let s = m.services["reality"], s.state != "missing" { serviceMenu("reality", "Reality", port: ports, state: state) }
                 }
             }
             Spacer(minLength: 8)
@@ -724,7 +730,8 @@ struct ServicesBar: View {
                     }
                 }
             } label: {
-                Label("Power", lucide: "power").font(.system(.callout, design: .rounded).weight(.medium))
+                if compactPower { LucideIcon("power").accessibilityLabel("Power") }
+                else { Label("Power", lucide: "power").font(.system(.callout, design: .rounded).weight(.medium)) }
             }
             .fullLabelMenu()
             .padding(.horizontal, 12).padding(.vertical, 7)
@@ -736,7 +743,7 @@ struct ServicesBar: View {
 
     private var hasIPsec: Bool { (m.services["ipsec"]?.state).map { $0 != "missing" } ?? false }
 
-    @ViewBuilder private func serviceMenu(_ vpn: String, _ label: String, port: Bool) -> some View {
+    @ViewBuilder private func serviceMenu(_ vpn: String, _ label: String, port: Bool, state: Bool = true) -> some View {
         let s = m.services[vpn]
         if s?.state != "missing" {
             Menu {
@@ -752,7 +759,7 @@ struct ServicesBar: View {
                     Circle().fill(dotColor(s)).frame(width: 8, height: 8)
                         .shadow(color: s?.state == "active" ? t.online.opacity(0.8) : .clear, radius: 3)
                     Text(label).font(.system(.callout, design: .rounded).weight(.semibold))
-                    Text(stateText(s)).font(.system(.callout, design: .rounded)).foregroundStyle(.secondary)
+                    if state { Text(stateText(s)).font(.system(.callout, design: .rounded)).foregroundStyle(.secondary) }
                     if port, let p = m.ports.text(vpn) {
                         Text(p).font(.system(.caption, design: .rounded).weight(.medium)).monospacedDigit()
                             .foregroundStyle(.secondary)
@@ -765,6 +772,7 @@ struct ServicesBar: View {
             .padding(.horizontal, 12).padding(.vertical, 7)
             .glassCapsule(tint: s?.state == "failed" ? .red : nil)
             .help(serviceHelp(vpn, label, s))
+            .accessibilityValue(stateText(s))
         }
     }
 

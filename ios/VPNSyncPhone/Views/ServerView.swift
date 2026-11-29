@@ -346,40 +346,41 @@ struct ServerView: View {
     }
 
     /// The Lightsail plan's data allowance this month (with the Lightsail key).
-    @ViewBuilder private var allowanceCard: some View {
-        if store.canPower(name) || store.demo {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label("Lightsail data this month", systemImage: "chart.bar.xaxis").font(.subheadline.weight(.semibold))
-                    Spacer()
-                    if let a = store.allowances[name] {
-                        Text("\(formatBytes(a.used)) of \(a.allowanceText)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                    }
-                }
+    private var allowanceCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Lightsail data this month", systemImage: "chart.bar.xaxis").font(.subheadline.weight(.semibold))
+                Spacer()
                 if let a = store.allowances[name] {
-                    GeometryReader { g in
-                        let scale = max(1, a.projectedFraction, a.fraction)
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color.primary.opacity(0.08))
-                            Capsule().fill(Color.primary.opacity(0.14)).frame(width: g.size.width * a.projectedFraction / scale)
-                            Capsule().fill(a.level == .over ? Color.red : a.level == .heading ? Color.orange : Color.accentColor)
-                                .frame(width: g.size.width * a.fraction / scale)
-                        }
-                    }
-                    .frame(height: 8)
-                    Text(a.summary).font(.footnote).foregroundStyle(a.level == .fine ? Color.secondary : (a.level == .over ? .red : .orange))
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if let e = store.allowanceErrors[name] {
-                    Text(e).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text("Reading from Lightsail…").font(.footnote).foregroundStyle(.secondary)
+                    Text("\(formatBytes(a.used)) of \(a.allowanceText)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .card(18, padding: 14)
-            .accessibilityElement(children: .combine)
-            .task(id: name) { await store.refreshAllowance(name) }
+            if let a = store.allowances[name] {
+                GeometryReader { g in
+                    let scale = max(1, a.projectedFraction, a.fraction)
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.primary.opacity(0.08))
+                        Capsule().fill(Color.primary.opacity(0.14)).frame(width: g.size.width * a.projectedFraction / scale)
+                        Capsule().fill(a.level == .over ? Color.red : a.level == .heading ? Color.orange : Color.accentColor)
+                            .frame(width: g.size.width * a.fraction / scale)
+                    }
+                }
+                .frame(height: 8)
+                Text(a.summary).font(.footnote).foregroundStyle(a.level == .fine ? Color.secondary : (a.level == .over ? .red : .orange))
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if !store.canPower(name) && !store.demo {
+                // without the key (or the server's Lightsail details) say how to get it
+                Text(powerHelpText).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if let e = store.allowanceErrors[name] {
+                Text(e).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Reading from Lightsail…").font(.footnote).foregroundStyle(.secondary)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card(18, padding: 14)
+        .accessibilityElement(children: .combine)
+        .task(id: name) { await store.refreshAllowance(name) }
     }
 
     /// Green: every port of this VPN answered from here. Orange: one didn't. Grey: not running.
