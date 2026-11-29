@@ -106,6 +106,20 @@ final class Store: ObservableObject {
                                    privateIP: e.privateIP, lastIP: e.lastIP, hostKey: e.hostKey,
                                    region: e.region, instance: e.instance)
             disconnect(e.name)
+            // the same server under an old name (renamed on the Mac): same host key and the same
+            // Lightsail instance or address. It's replaced, not kept next to the new name.
+            for old in servers where old.name != e.name && old.hostKey == e.hostKey
+                && ((old.instance != nil && old.instance == e.instance) || old.host == e.host) {
+                live[old.name]?.stop(); live[old.name] = nil
+                disconnect(old.name)
+                Keychain.deleteKey(for: old.name)
+                for k in ["profileHashes.", "ports.", "closedPorts."] {
+                    let d = UserDefaults.standard
+                    if let v = d.object(forKey: k + old.name), d.object(forKey: k + e.name) == nil { d.set(v, forKey: k + e.name) }
+                    d.removeObject(forKey: k + old.name)
+                }
+                servers.removeAll { $0.name == old.name }
+            }
             if let i = servers.firstIndex(where: { $0.name == e.name }) { servers[i] = cfg } else { servers.append(cfg) }
         }
         if let k = payload.aws { try Keychain.setAWS(k) }
