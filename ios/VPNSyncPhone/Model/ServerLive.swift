@@ -262,6 +262,38 @@ final class ServerLive: ObservableObject, Identifiable {
         reach = await Prober.run(host: host, ports: list, keys: probeKeys)
     }
 
+    // MARK: speed test (over SSH: latency, then 10 MB down and 5 MB up)
+
+    struct Speed: Equatable { var rtt: Int; var down: Double; var up: Double; var time = Date() }
+    @Published private(set) var speed: Speed?
+    @Published private(set) var speedRunning = false
+    @Published private(set) var speedError: String?
+
+    func runSpeed() async {
+        guard let store, !speedRunning else { return }
+        speedRunning = true; speedError = nil; defer { speedRunning = false }
+        if store.demo {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            speed = Speed(rtt: 84, down: 11_400_000, up: 4_100_000); return
+        }
+        do {
+            var best = Int.max
+            for _ in 0..<3 {
+                let t0 = Date(); _ = try await store.run(name, "true", timeout: 20)
+                best = min(best, Int(Date().timeIntervalSince(t0) * 1000))
+            }
+            let rtt = Double(best) / 1000
+            let down = 10_000_000, up = 5_000_000
+            var t0 = Date()
+            let r = try await store.run(name, "head -c \(down) /dev/zero", timeout: 120)
+            let dSecs = max(Date().timeIntervalSince(t0) - rtt, 0.001)
+            t0 = Date()
+            _ = try await store.run(name, "cat > /dev/null", stdin: Data(count: up), timeout: 120)
+            let uSecs = max(Date().timeIntervalSince(t0) - rtt, 0.001)
+            speed = Speed(rtt: best, down: Double(r.stdout.count) / dSecs, up: Double(up) / uSecs)
+        } catch { speedError = error.localizedDescription }
+    }
+
     /// A VPN that isn't running doesn't count as blocked.
     func notRunning(_ vpn: String) -> Bool { services[vpn].map { $0.state != "active" } ?? false }
 

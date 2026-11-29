@@ -36,6 +36,7 @@ struct ServerView: View {
                 checkCard
                 portsCard
                 allowanceCard
+                speedCard
                 Picker("Section", selection: $tab) {
                     ForEach(Tab.allCases, id: \.self) { t in
                         Text(t == .activity && activityCount > 0 ? String(localized: "Activity (\(activityCount))") : t.title).tag(t)
@@ -306,6 +307,42 @@ struct ServerView: View {
                 }
             }
         }
+    }
+
+    /// Latency, download and upload between this iPhone and the server (over SSH).
+    @ViewBuilder private var speedCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Speed test", systemImage: "speedometer").font(.subheadline.weight(.semibold))
+                Spacer()
+                if live.speedRunning { ProgressView().controlSize(.small) }
+                Button(live.speed == nil ? "Run" : "Again") { Task { await live.runSpeed() } }
+                    .font(.subheadline.weight(.semibold)).disabled(live.speedRunning)
+            }
+            if let sp = live.speed {
+                HStack(spacing: 0) {
+                    speedFigure("Latency", "\(sp.rtt) ms")
+                    speedFigure("Download", String(format: "%.0f Mbit/s", sp.down * 8 / 1_000_000))
+                    speedFigure("Upload", String(format: "%.0f Mbit/s", sp.up * 8 / 1_000_000))
+                }
+            }
+            Text(live.speedError ?? (live.speed == nil
+                 ? String(localized: "From this iPhone to \(name) over its current connection (through the VPN if one is on). Uses about 10 MB down and 5 MB up.")
+                 : String(localized: "Over one SSH connection, so a VPN app can do somewhat better.")))
+                .font(.caption).foregroundStyle(live.speedError == nil ? Color.secondary : Color.red)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card(18, padding: 14)
+    }
+
+    private func speedFigure(_ title: LocalizedStringKey, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.subheadline.weight(.semibold)).monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     /// The Lightsail plan's data allowance this month (with the Lightsail key).

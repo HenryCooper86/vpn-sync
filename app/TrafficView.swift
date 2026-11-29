@@ -61,6 +61,7 @@ struct TrafficView: View {
                 }
                 usageSection
                 AllowanceCard(server: m.server)
+                SpeedCard(server: m.server)
                 Text("Today's figures count from when VPN Sync started watching \(m.server) and reset at midnight. Server totals, usage and limits come from the server itself.")
                     .font(.caption).foregroundStyle(.secondary)
                     .id("bottom")

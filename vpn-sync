@@ -18,6 +18,8 @@
 #   vpn-sync ports [server...]            the ports each server listens on (VPNs and SSH; the cloud
 #                                         firewall must allow them) and, for each connected device,
 #                                         its VPN, the server port and its own address and port
+#   vpn-sync speed <server> [--mb N]      latency, download and upload to it, and through its VPN
+#                                         when this Mac is connected to one
 #   vpn-sync ports set <server> openvpn <port> [tcp|udp]
 #   vpn-sync ports set <server> wireguard <port>
 #                                         move a VPN to another port: the server's config, firewall
@@ -173,7 +175,7 @@ import_key() { # import_key SERVER FILE -> prints stored path
 # The sockets live in a folder only this user can open; VPNSYNC_NO_MUX=1 turns sharing off.
 mux_dir() {
 	[ "${VPNSYNC_NO_MUX:-0}" = 1 ] && return 1
-	# short: a socket path (this + 40 + the 17 characters ssh adds while creating it) must fit in 104
+	# short: a socket path (this + up to 21 + 40 + the 17 characters ssh adds while creating it) must fit in 104
 	local d="/tmp/vpnsync-$(id -u)"
 	if [ ! -d "$d" ]; then mkdir -m 700 "$d" 2>/dev/null || return 1; fi
 	[ -O "$d" ] && [ "$(stat -f %Lp "$d" 2>/dev/null)" = 700 ] || return 1
@@ -185,7 +187,9 @@ base_ssh_opts() { # for the loaded server; prints nothing, sets SSH_OPTS array
 	SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=7 -o IdentitiesOnly=yes -i "$S_KEY" -p "$S_PORT"
 		-o HostKeyAlias="$S_ALIAS" -o UserKnownHostsFile="$KNOWN_HOSTS" -o StrictHostKeyChecking=yes
 		-o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o LogLevel=ERROR)
-	[ -n "$MUX_DIR" ] && SSH_OPTS+=(-o ControlMaster=auto -o ControlPath="$MUX_DIR/%C" -o ControlPersist=120)
+	# per server, not only per address: servers share tunnel addresses (10.7.0.1 on every one), and
+	# a shared connection to the wrong one would skip its host key check
+	[ -n "$MUX_DIR" ] && SSH_OPTS+=(-o ControlMaster=auto -o ControlPath="$MUX_DIR/${S_ALIAS:0:20}-%C" -o ControlPersist=120)
 	return 0
 }
 
@@ -195,7 +199,7 @@ jump_proxy() { # jump_proxy JUMPSERVER -> ProxyCommand string through that serve
 	  addr="$S_LAST"; [ -n "$addr" ] || addr="$S_HOST"
 	  [ -n "$addr" ] || exit 1
 	  # reuses the jump server's shared connection when there is one (never starts one: -W can't)
-	  local mux=""; [ -n "$MUX_DIR" ] && mux="-o ControlMaster=no -o ControlPath=$MUX_DIR/%%C "   # %% : ProxyCommand expands % itself
+	  local mux=""; [ -n "$MUX_DIR" ] && mux="-o ControlMaster=no -o ControlPath=$MUX_DIR/${S_ALIAS:0:20}-%%C "   # %% : ProxyCommand expands % itself
 	  printf 'ssh -o BatchMode=yes -o ConnectTimeout=7 -o IdentitiesOnly=yes -i %s -p %s -o HostKeyAlias=%s -o UserKnownHostsFile=%s -o StrictHostKeyChecking=yes -o LogLevel=ERROR %s-W %%h:%%p %s@%s' \
 		"$S_KEY" "$S_PORT" "$S_ALIAS" "$KNOWN_HOSTS" "$mux" "$S_USER" "$addr" )
 }
@@ -1428,7 +1432,53 @@ probe_info() {
 	cat "$f"
 }
 
+# speed_path MODE ADDR LABEL DOWN_BYTES UP_BYTES: latency, download and upload over one path
+speed_path() {
+	local mode="$1" addr="$2" label="$3" down="$4" up="$5" t0 t1 rtt got dms ums
+	now_ms() { /usr/bin/python3 -c 'import time; print(int(time.time() * 1000))'; }
+	ssh_run "$mode" "$addr" true </dev/null 2>/dev/null || return 1    # opens the shared connection
+	local best=999999 i
+	for i in 1 2 3; do
+		t0=$(now_ms); ssh_run "$mode" "$addr" true </dev/null 2>/dev/null || return 1; t1=$(now_ms)
+		[ $((t1 - t0)) -lt $best ] && best=$((t1 - t0))
+	done
+	rtt=$best
+	t0=$(now_ms); got=$(ssh_run "$mode" "$addr" "head -c $down /dev/zero" </dev/null 2>/dev/null | wc -c | tr -d ' '); t1=$(now_ms)
+	dms=$(( t1 - t0 - rtt )); [ $dms -gt 0 ] || dms=1
+	t0=$(now_ms); head -c "$up" /dev/zero | ssh_run "$mode" "$addr" "cat > /dev/null" 2>/dev/null; t1=$(now_ms)
+	ums=$(( t1 - t0 - rtt )); [ $ums -gt 0 ] || ums=1
+	printf 'SPEED\t%s\t%s\t%s\t%s\n' "$label" "$rtt" "$(( got * 1000 / dms ))" "$(( up * 1000 / ums ))"
+	info "  $label: $rtt ms, down $(( got * 8 / dms / 1000 )) Mbit/s, up $(( up * 8 / ums / 1000 )) Mbit/s"
+}
+
+# speed SERVER [--mb N]: latency, download and upload over the network (or the jump), and through
+# each of the server's VPNs this Mac is connected to. One "SPEED label rtt_ms down_Bps up_Bps" each.
+speed_cmd() {
+	local name="${1:-}" mb=20
+	[ -n "$name" ] || die "usage: vpn-sync speed <server> [--mb N]"
+	[ "${2:-}" = --mb ] && { [[ "${3:-}" =~ ^[0-9]{1,3}$ ]] && [ "$3" -ge 1 ] || die "--mb: 1-999"; mb="$3"; }
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	local down=$(( mb * 1000000 )) up=$(( mb * 1000000 / 2 )) t vpn
+	info "$name: $mb MB down and $((mb / 2)) MB up per path"
+	local first="network"; [ "$VIA_MODE" = jump ] && first="jump"
+	for t in $S_TUNNELS; do [ "$VIA_ADDR" = "$t" ] && first="tunnel"; done
+	[ "$first" != tunnel ] && speed_path "$VIA_MODE" "$VIA_ADDR" "$first" "$down" "$up"
+	# through the VPN this Mac is on: its own tunnel address says which (every tunnel address of
+	# the server answers through whichever tunnel is up, so only that one is tested)
+	local mine; mine=$(ifconfig 2>/dev/null | awk '$1=="inet" {print $2}')
+	for t in $S_TUNNELS; do
+		local net="${t%.*}."
+		printf '%s\n' "$mine" | grep -q "^${net//./\\.}" || continue
+		case "$t" in 10.8.*) vpn=openvpn ;; 10.7.*) vpn=wireguard ;; 192.168.43.*) vpn=ipsec ;; *) vpn=vpn ;; esac
+		if ssh_run direct "$t" -o ConnectTimeout=3 true </dev/null 2>/dev/null; then
+			speed_path direct "$t" "$vpn" "$down" "$up" || true
+		fi
+	done
+	return 0
+}
+
 case "${1:-}" in
+	speed) shift; speed_cmd "$@"; exit ;;
 	probe-info) shift; probe_info "$@"; exit ;;
 	status|watch) monitor "$@"; exit ;;
 	ports) shift; ports_cmd "$@"; exit ;;

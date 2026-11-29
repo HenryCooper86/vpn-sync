@@ -153,3 +153,86 @@ struct ReachBanner: View {
         }
     }
 }
+
+/// Speed test (vpn-sync speed): latency, download and upload over the network (or the jump) and
+/// through the VPN this Mac is on, with each VPN's handshake time from the reachability check.
+struct SpeedCard: View {
+    @EnvironmentObject var m: Model
+    let server: String
+    @State private var rows: [Row] = []
+    @State private var running = false
+    @State private var error: String?
+    @State private var when: Date?
+
+    struct Row: Hashable { var label: String; var rtt: Int; var down: Double; var up: Double }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Speed test").font(.system(.callout, design: .rounded).weight(.semibold))
+                Spacer()
+                if running { ProgressView().controlSize(.small) }
+                Button(running ? "Testing…" : rows.isEmpty ? "Run" : "Run Again") { Task { await run() } }
+                    .disabled(running)
+            }
+            if !rows.isEmpty {
+                Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
+                    GridRow {
+                        Text("Path"); Text("Latency"); Text("Download"); Text("Upload")
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                    ForEach(rows, id: \.self) { r in
+                        GridRow {
+                            Text(pathLabel(r.label))
+                            Text("\(r.rtt) ms").monospacedDigit()
+                            Text(mbit(r.down)).monospacedDigit()
+                            Text(mbit(r.up)).monospacedDigit()
+                        }
+                        .font(.callout)
+                    }
+                }
+            }
+            if let r = m.reach[server], r.anyAnswered {
+                let vpns = r.probes.filter { $0.vpn != "ssh" }
+                Text(String(localized: "Handshake from \(r.network): ") + vpns.map { p -> String in
+                    if case .answered(let ms) = p.result { return "\(portLabel(p.vpn)) \(p.proto.uppercased()) \(p.port) \(ms) ms" }
+                    return String(localized: "\(portLabel(p.vpn)) \(p.proto.uppercased()) \(p.port) no answer")
+                }.joined(separator: ", "))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if let error { Text(error).font(.callout).foregroundStyle(.red) }
+            Text(rows.isEmpty
+                 ? String(localized: "Measures the way to \(server) from this Mac: over your network, and through its VPN when this Mac is connected to one. Uses about 20 MB down and 10 MB up per path.")
+                 : String(localized: "Over SSH, one connection, so a VPN app with several connections can do better. \(when?.formatted(date: .omitted, time: .shortened) ?? "")"))
+                .font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassPanel(20)
+        .onChange(of: server) { rows = []; error = nil }
+    }
+
+    private func pathLabel(_ l: String) -> String {
+        switch l {
+        case "network": return String(localized: "Your network")
+        case "jump": return String(localized: "Through \(configValue("JUMP", server: server) ?? "the jump server")")
+        default: return String(localized: "Through \(portLabel(l))")
+        }
+    }
+
+    private func mbit(_ bps: Double) -> String { String(format: "%.0f Mbit/s", bps * 8 / 1_000_000) }
+
+    private func run() async {
+        running = true; error = nil
+        defer { running = false }
+        let (code, out) = await m.runCLI(["speed", server, "--mb", "20"], quiet: true)
+        rows = out.split(separator: "\n").compactMap { l in
+            let f = l.split(separator: "\t").map(String.init)
+            guard f.count == 5, f[0] == "SPEED", let rtt = Int(f[2]), let d = Double(f[3]), let u = Double(f[4]) else { return nil }
+            return Row(label: f[1], rtt: rtt, down: d, up: u)
+        }
+        when = Date()
+        if code != 0 || rows.isEmpty { error = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "") }
+        await m.checkReach(server)
+    }
+}
