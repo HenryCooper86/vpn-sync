@@ -3994,12 +3994,12 @@
         }
       }
     },
-    "Every OpenVPN profile also gets this port: when the first one is blocked, devices switch to it on their own. Profiles from before keep working.": {
+    "Every OpenVPN profile also gets this port, so a client can try it when the first one doesn't answer. Profiles from before keep working.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "每个 OpenVPN 配置文件都会加上这个端口：第一个端口被封锁时，设备会自动切换过去。之前的配置文件仍然可用。"
+            "value": "每个 OpenVPN 配置文件都会加上这个端口，第一个端口没有响应时，客户端可以尝试它。之前的配置文件仍然可用。"
           }
         }
       }
@@ -6486,12 +6486,12 @@
         }
       }
     },
-    "Port 443 looks like ordinary web traffic, so it's the hardest for a national firewall to block. Moving away from it can make the VPN easier to block.": {
+    "Port 443 is the one ordinary web traffic uses, which makes it harder to block. Moving away from it can make the VPN easier to block.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "443 端口看起来像普通网页流量，所以最难被国家级防火墙封锁。换掉它可能让 VPN 更容易被封锁。"
+            "value": "443 是普通网页流量使用的端口，因此较难被封锁。换掉它可能让 VPN 更容易被封锁。"
           }
         }
       }

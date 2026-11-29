@@ -93,7 +93,7 @@ struct ChangePortsSheet: View {
                         }
                     }
                     if hasOVPN {
-                        FormRow(label: "Second port", hint: "Every OpenVPN profile also gets this port: when the first one is blocked, devices switch to it on their own. Profiles from before keep working.") {
+                        FormRow(label: "Second port", hint: "Every OpenVPN profile also gets this port, so a client can try it when the first one doesn't answer. Profiles from before keep working.") {
                             HStack {
                                 Toggle("", isOn: $fbOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
                                     .onChange(of: fbOn) { if fbOn && fbPort.isEmpty { fbProto = ovpnProto == "tcp" ? "udp" : "tcp"; fbPort = fbProto == "udp" ? "1194" : "443" } }
@@ -125,7 +125,7 @@ struct ChangePortsSheet: View {
                               lucide: "circle-alert", size: 13)
                     }
                     if (ovpnChanged && current("openvpn")?.port == 443) || (wgChanged && current("wireguard")?.port == 443) {
-                        Label(String(localized: "Port 443 looks like ordinary web traffic, so it's the hardest for a national firewall to block. Moving away from it can make the VPN easier to block."),
+                        Label(String(localized: "Port 443 is the one ordinary web traffic uses, which makes it harder to block. Moving away from it can make the VPN easier to block."),
                               lucide: "shield-off", size: 13)
                     }
                     Label(lightsail ? String(localized: "VPN Sync opens the new port in the Lightsail firewall first and closes the old one afterwards. The Lightsail key needs the port permissions (Settings → Lightsail shows the policy).")
