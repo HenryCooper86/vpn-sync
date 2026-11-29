@@ -180,3 +180,19 @@ link_write() {
 	if command -v qrencode >/dev/null; then qrencode -t PNG -s 8 -o "$d/$2-qr.png" < "$d/$2.txt" && chmod 600 "$d/$2-qr.png"; fi
 }
 link_files() { local f; for f in "$LINKS_DIR"/*/*.txt; do [[ -s "$f" ]] && echo "$f"; done; }
+
+# nonlocal_on FILE / nonlocal_off FILE: let a service bind a VPN address that isn't up yet at boot.
+# The value from before the first add-on is kept, and put back when the last one using it goes.
+nonlocal_on() {
+	mkdir -p "$ADDON_DIR"
+	[[ -f "$ADDON_DIR/.nonlocal-before" ]] || sysctl -n net.ipv4.ip_nonlocal_bind > "$ADDON_DIR/.nonlocal-before"
+	printf 'net.ipv4.ip_nonlocal_bind = 1\n' > "$1"; sysctl -q -p "$1"
+}
+nonlocal_off() {
+	rm -f "$1"
+	ls /etc/sysctl.d/99-vpn-sync-adguard.conf /etc/sysctl.d/99-vpn-sync-netdata.conf >/dev/null 2>&1 && return 0
+	compgen -G '/etc/sysctl.d/99-vpn-sync-*' | grep -qE 'adguard|netdata' && return 0
+	local v; v=$(cat "$ADDON_DIR/.nonlocal-before" 2>/dev/null || echo 0)
+	sysctl -q -w net.ipv4.ip_nonlocal_bind="$v" || true
+	rm -f "$ADDON_DIR/.nonlocal-before"
+}

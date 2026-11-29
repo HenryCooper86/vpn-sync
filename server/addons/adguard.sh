@@ -37,7 +37,7 @@ install)
 	tar xzf "$tmp/agh.tgz" -C /opt
 	echo "installed AdGuard Home $tag"
 	# answer on a VPN address that may not exist yet at boot
-	printf 'net.ipv4.ip_nonlocal_bind = 1\n' > "$SYS"; sysctl -q -p "$SYS"
+	nonlocal_on "$SYS"
 	mkdir -p "$STATE"; chmod 700 "$STATE"
 	"$D/AdGuardHome" -s install >/dev/null 2>&1
 	for _ in $(seq 20); do curl -fs -m 2 http://127.0.0.1:3000/control/install/get_addresses >/dev/null && break; sleep 1; done
@@ -48,7 +48,7 @@ install)
 	echo "$web" > "$STATE/web-port"
 	curl -fsS -m 20 -H 'Content-Type: application/json' -X POST http://127.0.0.1:3000/control/install/configure \
 		-d "{\"web\":{\"ip\":\"$ip\",\"port\":$web},\"dns\":{\"ip\":\"$ip\",\"port\":53},\"username\":\"admin\",\"password\":\"$pass\"}" >/dev/null \
-		|| { "$D/AdGuardHome" -s uninstall >/dev/null 2>&1 || true; rm -rf "$D" "$STATE" "$SYS"; echo "AdGuard Home's setup failed" >&2; exit 1; }
+		|| { "$D/AdGuardHome" -s uninstall >/dev/null 2>&1 || true; rm -rf "$D" "$STATE"; nonlocal_off "$SYS"; echo "AdGuard Home's setup failed" >&2; exit 1; }
 	# send the VPNs' DNS to it
 	{
 		printf '[Unit]\nDescription=DNS from the VPNs to AdGuard Home (vpn-sync)\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=oneshot\nRemainAfterExit=yes\n'
@@ -68,7 +68,7 @@ uninstall)
 	systemctl disable --now vpnsync-adguard-dnat.service >/dev/null 2>&1 || true
 	rm -f "$NAT"; systemctl daemon-reload
 	[[ -x "$D/AdGuardHome" ]] && "$D/AdGuardHome" -s uninstall >/dev/null 2>&1 || true
-	rm -rf "$D" "$STATE" "$SYS"
+	rm -rf "$D" "$STATE"; nonlocal_off "$SYS"
 	echo "AdGuard Home removed; the VPNs use their own DNS again" ;;
 info)
 	require_root

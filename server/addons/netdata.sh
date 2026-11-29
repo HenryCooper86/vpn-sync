@@ -16,7 +16,7 @@ meta) printf 'NAME=Netdata\nKIND=service\nPORTS=\nUNITS=netdata.service\nLINKS=0
 install)
 	require_root
 	ip=$(vpn_ip); [[ -n "$ip" ]] || { echo "needs WireGuard or OpenVPN on this server" >&2; exit 1; }
-	printf 'net.ipv4.ip_nonlocal_bind = 1\n' > /etc/sysctl.d/99-vpn-sync-netdata.conf; sysctl -q -p /etc/sysctl.d/99-vpn-sync-netdata.conf
+	nonlocal_on /etc/sysctl.d/99-vpn-sync-netdata.conf
 	if command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get install -y -qq netdata >/dev/null
 	else dnf install -y -q epel-release >/dev/null 2>&1 || true; dnf install -y -q netdata >/dev/null; fi
 	mkdir -p /etc/netdata
@@ -32,7 +32,7 @@ uninstall)
 	systemctl disable --now netdata >/dev/null 2>&1 || true
 	if command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq netdata netdata-core netdata-web netdata-plugins-bash >/dev/null 2>&1 || true
 	else dnf remove -y -q netdata >/dev/null 2>&1 || true; fi
-	rm -f /etc/sysctl.d/99-vpn-sync-netdata.conf
+	nonlocal_off /etc/sysctl.d/99-vpn-sync-netdata.conf
 	echo "Netdata removed" ;;
 info) echo "PANEL=http://$(vpn_ip):19999"; echo "NOTE=Open the dashboard while connected to this server's VPN." ;;
 users|profiles) ;;
