@@ -11,6 +11,10 @@
 - **流量：** 速度曲线、每台设备和每种协议的流量，以及服务器每天的流量。
 - **服务器状态：** CPU、内存、磁盘和负载。内存或磁盘超过 90% 时提醒。
 - **测速：** 经过你的网络以及你正在使用的 VPN 的延迟、下载和上传速度。
+- **24 小时报告**（动态 → **24 小时报告…**，或设备菜单中的**最近 24 小时…**）：每台设备何时在线、掉线几次及原因、被拒绝的证书、VPN 和服务器故障，以及从你的 Mac 的网络没有响应的 VPN 端口。每台设备都有一个结论：良好、不稳定、有问题、已暂停或未连接。
+  - 由服务器每分钟记录，应用关闭时也会记录，保留 7 天。
+  - OpenVPN 掉线时通常会说明原因；WireGuard 不会，最近一次握手 3 分钟后即视为断开。Reality 和附加组件只显示是否在运行。
+  - 被网络封锁的设备到不了服务器，因此服务器看不到。“可能被封锁”来自 Mac 或 iPhone 在其所在网络上的检查。
 
 ## 控制
 
@@ -62,7 +66,7 @@
 
 ## iPhone
 
-无需 Mac，通过 SSH 管理同样的服务器：实时视图、端口、流量额度、服务器状态、测速、限额、设备与配置文件、服务、启动与停止。**Check Profiles（检查配置文件）** 会告诉你配置文件是否使用当前 IP，以及自上次以来有什么变化。
+无需 Mac，通过 SSH 管理同样的服务器：实时视图、24 小时报告、端口、流量额度、服务器状态、测速、限额、设备与配置文件、服务、启动与停止。**Check Profiles（检查配置文件）** 会告诉你配置文件是否使用当前 IP，以及自上次以来有什么变化。
 
 在 Mac 上通过 **Settings → iPhone → Export for iPhone…** 完成设置。要使用 Lightsail 功能，请勾选 **Include the Lightsail key**。更多内容见 [iPhone 说明（英文）](ios-app.md)。
 
@@ -87,6 +91,7 @@ vpn-sync ports [server...]                 ports, and each device's port
 vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port>
 vpn-sync ports fallback <server> on | off  OpenVPN's second port
 vpn-sync speed <server>                    latency, download, upload
+vpn-sync report <server> [device]          the last 24 hours: connects, drops and why, faults
 vpn-sync addon <server> catalog | install <id> | uninstall <id>
 vpn-sync sub <server> on --accept-tos | off | link <device>
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
@@ -120,6 +125,7 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具。�
 - **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥保存在钥匙串。在 iPhone 上保存在钥匙串，并由 Face ID 锁定。
 - **iPhone 导出**经过加密（AES-GCM），口令只显示一次。
 - **封锁提醒**会在每台服务器上使用一个专用的 WireGuard 对端。它不是设备，也不传输流量。
+- **24 小时报告**在服务器上保留 7 天，仅 root 可读。设备地址只保留所在网段（203.0.113.0，而不是完整地址）。移除设备时，它的记录也会删除。
 - **订阅地址**包含设备的 VPN 密钥，请像密码一样对待；`vpn-sync sub <server> rotate <device>` 可以更换。
 
 ## 需要知道的限制

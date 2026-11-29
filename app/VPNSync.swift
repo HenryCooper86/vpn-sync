@@ -102,6 +102,7 @@ final class Model: ObservableObject {
     @Published var showBatchAdd = false
     @Published var portsTarget: PortsTarget?
     @Published var addonsTarget: PortsTarget?
+    @Published var reportTarget: ReportTarget?
     @Published var selecting = false
     @Published var selection: Set<String> = []
     @Published var confirmRemoval: [String]?
@@ -681,6 +682,7 @@ struct DeviceRow: View {
                     Divider()
                     LimitMenuItems(m: m, server: m.server, name: device.name)
                     Divider()
+                    Button("Last 24 Hours…") { m.reportTarget = ReportTarget(server: m.server, device: device.name) }
                     Button("Show in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([device.ovpn, device.wg, device.reality].compactMap { $0 } + device.links.map(\.file))
                     }
@@ -976,6 +978,7 @@ struct ContentView: View {
         .background(Color.clear.sheet(item: $m.limitTarget) { LimitSheet(target: $0).environmentObject(m) })
         .background(Color.clear.sheet(item: $m.portsTarget) { ChangePortsSheet(server: $0.server).environmentObject(m) })
         .background(Color.clear.sheet(item: $m.addonsTarget) { AddonsSheet(server: $0.server).environmentObject(m) })
+        .background(Color.clear.sheet(item: $m.reportTarget) { ReportSheet(target: $0).environmentObject(m) })
         // demo mode only (VPNSYNC_HOME): switch tabs from outside, for screenshots without clicking
         .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("local.vpnsync.demo.tab"))) { n in
             guard ProcessInfo.processInfo.environment["VPNSYNC_HOME"] != nil, let t = n.object as? String else { return }

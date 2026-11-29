@@ -59,6 +59,11 @@
 #   vpn-sync pause <server> <device>      block its traffic (it stays connected; nothing is revoked)
 #   vpn-sync resume <server> <device>     unblock it (a limit pause stays lifted until the period ends)
 #
+# The last 24 hours (recorded on the server every minute, kept 7 days):
+#   vpn-sync report <server> [device] [--hours N]
+#                                         connects, drops and why, VPN and server faults; N up to 168
+#   vpn-sync report <server> --raw [--hours N]   the server's report as is, for the apps
+#
 # Device locations (offline country lookup; no IP address leaves this Mac):
 #   vpn-sync geo update                   download the latest IP-to-country table (ip-location-db
 #                                         user-country, public domain, daily) to ~/.config/vpn-sync/geo/
@@ -1548,6 +1553,42 @@ usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|pause|resume 
 	remote "${sudo}/usr/local/sbin/vpn-usage report" </dev/null | usage_table 0 "$dev" || true
 }
 
+# report_cmd SERVER [DEVICE] [--hours N] [--raw]: what vpn-report on the server found. --raw adds a
+# "FW <vpn> <proto> <port> open|closed" line per VPN port on Lightsail, when a key may read them.
+report_cmd() {
+	local name="${1:-}" dev="" raw=0 hours=24
+	[ -n "$name" ] || die "usage: vpn-sync report <server> [device] [--hours N] [--raw]"
+	shift
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--raw) raw=1 ;;
+			--hours) [[ "${2:-}" =~ ^[0-9]{1,3}$ ]] && [ "$2" -ge 1 ] && [ "$2" -le 168 ] || die "--hours: 1 to 168"; hours="$2"; shift ;;
+			-*) die "unknown option: $1" ;;
+			*) [[ "$1" =~ $NAME_RE ]] || die "device name: letters, digits, - and _ (max 15)"; dev="$1" ;;
+		esac
+		shift
+	done
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	local sudo out states ports vpn proto port rule; sudo=$(sudo_prefix)
+	remote "test -x /usr/local/sbin/vpn-report" </dev/null || die "$name's server tools are too old for the report (run: vpn-sync server install $name)"
+	if [ $raw -eq 0 ]; then
+		remote "${sudo}/usr/local/sbin/vpn-report text $dev --hours $hours" </dev/null
+		return
+	fi
+	out=$(remote "${sudo}/usr/local/sbin/vpn-report show --hours $hours" </dev/null) || die "$name: couldn't read the report"
+	printf '%s\n' "$out" | grep -v '^END$' || true
+	if [ -n "$S_REGION" ] && states=$(fw_states 2>/dev/null); then
+		ports=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null | awk -F'\t' '$1=="PORT" && $2!="ssh" {print $2, $3, $4}' || true)
+		while read -r vpn proto port; do
+			[ -n "$port" ] || continue
+			rule=$(fw_rule "$states" "$proto" "$port") || continue
+			case "$rule" in closed*) rule=closed ;; *) rule=open ;; esac
+			printf 'FW\t%s\t%s\t%s\t%s\n' "$vpn" "$proto" "$port" "$rule"
+		done <<< "$ports"
+	fi
+	printf '%s\n' "$out" | grep '^END$' || true
+}
+
 # probe_info SERVER: the keys the apps' reachability probes need (vpn-probe-info on the server),
 # cached in CONFIG_DIR/NAME.probe (mode 600) with the server's ports and address
 probe_info() {
@@ -1730,6 +1771,7 @@ case "${1:-}" in
 	sub) shift; sub_cmd "$@"; exit ;;
 	speed) shift; speed_cmd "$@"; exit ;;
 	probe-info) shift; probe_info "$@"; exit ;;
+	report) shift; report_cmd "$@"; exit ;;
 	status|watch) monitor "$@"; exit ;;
 	ports) shift; ports_cmd "$@"; exit ;;
 	usage|limits|limit|pause|resume) usage_cmd "$@"; exit ;;

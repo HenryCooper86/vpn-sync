@@ -88,9 +88,9 @@ snapshot() {
 	fi
 }
 
-events_since() { # OpenVPN connect/disconnect lines from the journal after epoch $1
+events_since() { # OpenVPN connect/disconnect lines (both ports) from the journal after epoch $1
 	command -v journalctl >/dev/null || return 0
-	journalctl -u openvpn-server@server --since "@$1" -o short-unix --no-pager -q 2>/dev/null | awk -v since="$1" '
+	journalctl -u openvpn-server@server -u openvpn-server@server-b --since "@$1" -o short-unix --no-pager -q 2>/dev/null | awk -v since="$1" '
 		{ t=$1; if (t+0 <= since+0) next; sub(/\..*/,"",t) }
 		/Peer Connection Initiated/ && match($0, /\[[^]]+\] Peer Connection/) {
 			n=substr($0, RSTART+1, RLENGTH-18); ip=$0; sub(/.*\]/,"",ip); sub(/:[0-9]+$/,"",ip)
@@ -165,7 +165,7 @@ devinfo() { # platform/app each OpenVPN client reported (IV_PLAT / IV_GUI_VER), 
 		flock -w 20 9 || exit 0
 		local since=(--since -30d)
 		[[ -s "$cur" && -f "$cache" ]] && since=() || { rm -f "$cur"; : > "$cache"; }
-		journalctl -u openvpn-server@server "${since[@]}" --cursor-file="$cur" -o cat --no-pager -q 2>/dev/null \
+		journalctl -u openvpn-server@server -u openvpn-server@server-b "${since[@]}" --cursor-file="$cur" -o cat --no-pager -q 2>/dev/null \
 			| grep -E "peer info: IV_(PLAT|GUI_VER)=|Peer Connection Initiated" \
 			| awk -F'\t' -v cachefile="$cache" '
 			BEGIN {   # what earlier runs found, and peer info still waiting for its connection line

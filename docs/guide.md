@@ -16,6 +16,15 @@ English | [简体中文](guide.zh-CN.md)
 - **Traffic:** speed over time, data per device and protocol, and the server's traffic per day.
 - **Server health:** CPU, memory, disk and load. An alert when memory or disk passes 90%.
 - **Speed test:** latency, download and upload over your network, and through the VPN you're on.
+- **24-hour report** (Activity → **24-Hour Report…**, or **Last 24 Hours…** in a device's menu): when
+  each device was connected, how often it dropped and why, refused certificates, VPN and server
+  faults, and VPN ports that didn't answer from your Mac's network. Each device gets a verdict:
+  good, unstable, problem, paused or not connected.
+  - The server records it every minute, also while the apps are closed, and keeps 7 days.
+  - A dropped OpenVPN connection often says why. WireGuard never does: a device counts as gone 3
+    minutes after its last handshake. Reality and add-ons only show whether they were running.
+  - A device that a network blocks never reaches the server, so the server can't see that. "Probably
+    blocked" comes from the Mac's or iPhone's own checks, on the network it was on.
 
 ## Control
 
@@ -84,7 +93,7 @@ attach a static IP, and take and delete snapshots. It can't create or delete ins
 
 ## iPhone
 
-The same servers over SSH, without the Mac: live view, ports, data allowance, server health, speed
+The same servers over SSH, without the Mac: live view, the 24-hour report, ports, data allowance, server health, speed
 test, limits, devices and profiles, services, start and stop. **Check Profiles** says whether the
 profiles use the current IP and what changed since last time.
 
@@ -115,6 +124,7 @@ vpn-sync ports [server...]                 ports, and each device's port
 vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port>
 vpn-sync ports fallback <server> on | off  OpenVPN's second port
 vpn-sync speed <server>                    latency, download, upload
+vpn-sync report <server> [device]          the last 24 hours: connects, drops and why, faults
 vpn-sync addon <server> catalog | install <id> | uninstall <id>
 vpn-sync sub <server> on --accept-tos | off | link <device>
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
@@ -154,6 +164,8 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
 - **iPhone export:** encrypted (AES-GCM) with a passphrase shown once.
 - **Blocking alerts** use a WireGuard peer made only for them on each server. It isn't a device and
   carries no traffic.
+- **The 24-hour report** keeps 7 days on the server, readable by root. Of a device's address it keeps
+  only the network (203.0.113.0, not the full address). Removing a device removes its record.
 - **Subscription addresses** hold a device's VPN secrets. Treat them like passwords;
   `vpn-sync sub <server> rotate <device>` replaces one.
 

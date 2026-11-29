@@ -1,0 +1,475 @@
+#!/usr/bin/env python3
+"""Tests for server/bin/vpn-report: python3 tests/test_vpn_report.py
+
+Runs the tool itself, with stand-ins for journalctl, wg and systemctl, minute by minute.
+"""
+import json, os, stat, subprocess, sys, tempfile, unittest
+
+TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "server", "bin", "vpn-report")
+A, B = "openvpn-server@server.service", "openvpn-server@server-b.service"
+T0 = 1764000000
+STARTED, STOPPED, FAILED = ("39f53479d3a045ac8e11786248231fbf", "9d1aaa27d60140bd96365438aad20286",
+                            "be02cf6855d2428ba40df7e9d022f03d")
+
+JOURNALCTL = r'''#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[1:]
+units = [a[i + 1] for i, x in enumerate(a) if x == "-u"]
+tag = a[a.index("-t") + 1] if "-t" in a else None
+cur = next((int(x.split("=")[1]) for x in a if x.startswith("--after-cursor=")), -1)
+since = int(a[a.index("--since") + 1][1:]) if "--since" in a else 0
+for i, l in enumerate(open(os.environ["FAKE_JOURNAL"])):
+    e = json.loads(l)
+    if i <= cur or int(e["__REALTIME_TIMESTAMP"]) / 1e6 < since: continue
+    if tag: ok = e.get("SYSLOG_IDENTIFIER") == tag
+    elif "-k" in a: ok = e.get("_TRANSPORT") == "kernel"
+    else: ok = e.get("_SYSTEMD_UNIT") in units or e.get("UNIT") in units
+    if ok:
+        e["__CURSOR"] = str(i)
+        print(json.dumps(e))
+'''
+
+
+class Report(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = self.tmp.name
+        self.now = T0
+        self.handshakes = {}                  # name -> (handshake, endpoint)
+        self.wg_up = True
+        self.states = {}                      # unit -> state
+        p = lambda n: os.path.join(self.d, n)
+        self.p = p
+        self.exe("journalctl", JOURNALCTL)
+        self.exe("wg", "#!/bin/sh\ncat '%s'\n" % p("wgdump"))
+        self.exe("systemctl", "#!/bin/sh\ncat '%s'\n" % p("states"))
+        self.put("journal", ""); self.put("boot", "boot-1"); self.put("stat", "btime %d\n" % (T0 - 900000))
+        self.put("endpoint", "198.51.100.24"); self.put("server.conf", "port 443\n"); self.put("paused", "")
+        self.put("wg0.conf", "".join("# BEGIN_PEER %s\n[Peer]\nPublicKey = KEY-%s\nAllowedIPs = 10.7.0.2/32\n# END_PEER %s\n" % (n, n, n)
+                                     for n in ("phone", "tv")))
+        os.mkdir(p("addons")); os.mkdir(p("pki"))
+        self.put("pki/index.txt", "V\t350101000000Z\t\t01\tunknown\t/CN=server\nV\t350101000000Z\t\t02\tunknown\t/CN=laptop\nV\t350101000000Z\t\t03\tunknown\t/CN=pixel\n"
+                                  "R\t350101000000Z\t250101000000Z\t04\tunknown\t/CN=gone\n")
+        self.put("status", "")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def read(self, *name):
+        with open(os.path.join(self.d, *name)) as f:
+            return f.read()
+
+    def put(self, name, text):
+        with open(self.p(name), "w") as f:
+            f.write(text)
+
+    def exe(self, name, text):
+        self.put(name, text)
+        os.chmod(self.p(name), 0o755)
+
+    def env(self):
+        e = dict(os.environ, VPN_REPORT_DIR=self.p("report"), VPN_REPORT_NOW=str(self.now), FAKE_JOURNAL=self.p("journal"),
+                 JOURNALCTL=self.p("journalctl"), WG=self.p("wg"), SYSTEMCTL=self.p("systemctl"),
+                 VPN_REPORT_BOOT_ID=self.p("boot"), VPN_REPORT_STAT=self.p("stat"), VPN_REPORT_ENDPOINT=self.p("endpoint"),
+                 VPN_REPORT_STATUS=self.p("status"), VPN_REPORT_STATUS_B="", VPN_REPORT_PAUSED=self.p("paused"),
+                 OVPN_SERVER_CONF=self.p("server.conf"), WG_CONF=self.p("wg0.conf"), XRAY_CONF=self.p("none"),
+                 ADDON_DIR=self.p("addons"), OVPN_PKI=self.p("pki"), VPN_SYNC_CONF=self.p("none"), TZ="UTC")
+        return e
+
+    def tool(self, *args):
+        r = subprocess.run([sys.executable, TOOL] + list(args), env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(r.stderr.decode(), "")
+        return r.returncode, r.stdout.decode()
+
+    def collect(self, at=None):
+        if at is not None:
+            self.now = at
+        dump = "PRIV\tPUB\t51820\toff\n" + "".join("KEY-%s\tPSK\t%s\t10.7.0.2/32\t%d\t1\t1\t25\n" % (n, ep, hs) for n, (hs, ep) in self.handshakes.items())
+        self.put("wgdump", dump if self.wg_up else "")
+        units = sorted([A, "wg-quick@wg0.service"])
+        self.put("states", "\n".join(self.states.get(u, "active") for u in units) + "\n")
+        self.assertEqual(self.tool("collect")[0], 0)
+
+    def log(self, t, msg, unit=A, **extra):
+        e = {"__REALTIME_TIMESTAMP": str(t * 1000000), "MESSAGE": msg}
+        if unit:
+            e["_SYSTEMD_UNIT"] = unit
+        e.update(extra)
+        with open(self.p("journal"), "a") as f:
+            f.write(json.dumps(e) + "\n")
+
+    def connect(self, t, name, src, unit=A):
+        self.log(t, "%s [%s] Peer Connection Initiated with [AF_INET]%s" % (src, name, src), unit)
+
+    def svc(self, t, unit, mid):
+        self.log(t, "x", None, UNIT=unit, MESSAGE_ID=mid, _SYSTEMD_UNIT="init.scope")
+
+    def show(self, hours=24):
+        code, out = self.tool("show", "--hours", str(hours))
+        self.assertEqual(code, 0)
+        rows = [l.split("\t") for l in out.splitlines()]
+        self.assertEqual(rows[-1], ["END"])
+        return rows
+
+    def dev(self, rows, name):
+        r = next(r for r in rows if r[0] == "DEV" and r[1] == name)
+        return dict(zip(("verdict", "online", "connects", "drops", "inter", "longest", "nets", "live"), [r[2]] + [int(x) for x in r[3:]]))
+
+    def segs(self, rows, name):
+        return [(int(r[3]), int(r[4]), r[2], r[5], r[6]) for r in rows if r[0] == "SEG" and r[1] == name]
+
+    def issues(self, rows, name):
+        return {r[3]: r[4:] for r in rows if r[0] == "ISSUE" and r[1] == name}
+
+    # ------------------------------------------------------------ OpenVPN
+
+    def test_openvpn_reasons(self):
+        self.collect()
+        t, src = T0 + 60, "203.0.113.7:5000"
+        for i, (msg, reason) in enumerate([
+                ("[laptop] Inactivity timeout (--ping-restart), restarting", "timeout"),
+                ("Connection reset, restarting [-1]", "reset"),
+                ("SIGTERM[soft,remote-exit] received, client-instance exiting", "left"),
+                ("TLS Error: TLS handshake failed", "tls"),
+                ("SIGUSR1[soft,something] received, client-instance restarting", "unknown")]):
+            self.connect(t, "laptop", src)
+            self.log(t + 100, "laptop/%s %s" % (src, msg))
+            # the line that always follows must not count as a second drop
+            self.log(t + 100, "laptop/%s SIGUSR1[soft,ping-restart] received, client-instance restarting" % src)
+            t += 200
+        self.collect(t)
+        rows = self.show()
+        self.assertEqual([s[3] for s in self.segs(rows, "laptop")], ["timeout", "reset", "left", "tls", "unknown"])
+        d = self.dev(rows, "laptop")
+        self.assertEqual((d["connects"], d["drops"], d["online"], d["inter"], d["live"]), (5, 5, 500, 3, 0))
+        self.assertEqual(d["verdict"], "unstable")           # timeout, reset, tls, then back each time
+        self.assertEqual(self.issues(rows, "laptop")["interrupted"], ["3"])
+
+    def test_lines_from_a_real_server(self):
+        """As OpenVPN 2.6.19 wrote them (addresses changed)."""
+        self.collect()
+        self.connect(T0 + 10, "laptop", "203.0.113.7:54562")
+        # ordinary lines after connecting, full of words that also end connections
+        for line in ("SENT CONTROL [laptop]: 'PUSH_REPLY,route-gateway 10.8.0.1,topology subnet,ping 10,ping-restart 120,explicit-exit-notify,peer-id 0' (status=1)",
+                     "Timers: ping 10, ping-restart 240", "Protocol options: explicit-exit-notify 1, protocol-flags cc-exit tls-ekm dyn-tls-crypt",
+                     "MULTI: Learn: 10.8.0.2 -> laptop/203.0.113.7:54562"):
+            self.log(T0 + 11, "laptop/203.0.113.7:54562 " + line)
+        self.log(T0 + 70, "laptop/203.0.113.7:54562 CC-EEN exit message received by peer")
+        self.log(T0 + 70, "laptop/203.0.113.7:54562 Delayed exit in 5 seconds")
+        self.log(T0 + 75, "laptop/203.0.113.7:54562 SIGTERM[soft,delayed-exit] received, client-instance exiting")
+        self.connect(T0 + 100, "pixel", "203.0.113.8:44664")
+        self.log(T0 + 160, "pixel/203.0.113.8:44664 Connection reset, restarting [0]")
+        self.log(T0 + 160, "pixel/203.0.113.8:44664 SIGUSR1[soft,connection-reset] received, client-instance restarting")
+        self.log(T0 + 200, "tls-crypt unwrap error: packet authentication failed")                # UDP: no client in front
+        self.log(T0 + 200, "TLS Error: tls-crypt unwrapping failed from [AF_INET]192.0.2.5:60729")
+        self.log(T0 + 201, "192.0.2.6:54170 tls-crypt unwrap error: packet authentication failed")   # TCP
+        self.log(T0 + 201, "192.0.2.6:54170 TLS Error: tls-crypt unwrapping failed from [AF_INET]192.0.2.6:54170")
+        self.log(T0 + 201, "192.0.2.6:54170 Fatal TLS error (check_tls_errors_co), restarting")
+        self.log(T0 + 202, "192.0.2.7:57861 [UNDEF] Inactivity timeout (--ping-restart), restarting")
+        self.log(T0 + 203, "192.0.2.8:41394 WARNING: Bad encapsulated packet length from peer (27253), which must be > 0")
+        self.put("status", "TIME,x,%d\nCLIENT_LIST,UNDEF,192.0.2.9:36502,,,409,6145,x,%d,UNDEF,5,0,BF-CBC\n" % (T0 + 230, T0 + 220))
+        self.collect(T0 + 240)
+        rows = self.show()
+        self.assertEqual([(s[1] - s[0], s[3]) for s in self.segs(rows, "laptop")], [(60, "left")])
+        self.assertEqual([(s[1] - s[0], s[3]) for s in self.segs(rows, "pixel")], [(60, "closed")])
+        self.assertEqual(self.issues(rows, "-")["strangers"], ["4"])
+        self.assertNotIn("UNDEF", [r[1] for r in rows if r[0] == "DEV"])
+
+    def test_ordinary_disconnects_are_not_faults(self):
+        self.collect()
+        for k in range(6):
+            self.connect(T0 + 10 + k * 120, "laptop", "203.0.113.7:%d" % (5000 + k))
+            self.log(T0 + 70 + k * 120, "laptop/203.0.113.7:%d Connection reset, restarting [0]" % (5000 + k))
+        self.collect(T0 + 900)
+        rows = self.show()
+        self.assertEqual(self.dev(rows, "laptop")["verdict"], "good")
+        self.assertEqual(self.issues(rows, "laptop"), {})
+
+    def test_only_the_network_is_kept(self):
+        self.collect()
+        self.connect(T0 + 10, "laptop", "203.0.113.77:5000")
+        self.log(T0 + 20, "198.51.100.99:333 TLS Error: TLS key negotiation failed to occur within 60 seconds (check your network connectivity)")
+        self.handshakes["phone"] = (T0 + 30, "192.0.2.55:4000")
+        self.collect(T0 + 60)
+        self.log(T0 + 70, "laptop/203.0.113.77:5000 Connection reset, restarting [0]")
+        self.collect(T0 + 120)
+        for f in os.listdir(self.p("report")):
+            if f.startswith("day-"):
+                text = self.read("report", f)
+                for ip in ("203.0.113.77", "198.51.100.99", "192.0.2.55"):
+                    self.assertNotIn(ip, text)
+                self.assertIn("203.0.113.0", text)
+                self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.p("report"), f)).st_mode), 0o600)
+
+    def test_second_port_counts(self):
+        self.collect()
+        self.connect(T0 + 10, "pixel", "203.0.113.7:5000", B)
+        self.log(T0 + 70, "pixel/203.0.113.7:5000 Connection reset, restarting [0]", B)
+        self.collect(T0 + 120)
+        self.assertEqual(self.dev(self.show(), "pixel")["connects"], 1)
+
+    def test_renegotiation_is_one_connection(self):
+        self.collect()
+        for k in range(3):
+            self.connect(T0 + 10 + k * 3600, "laptop", "203.0.113.7:5000")
+        self.collect(T0 + 3 * 3600)
+        d = self.dev(self.show(), "laptop")
+        self.assertEqual((d["connects"], d["drops"], d["live"]), (1, 0, 1))
+
+    def test_replaced_and_shared_profile(self):
+        self.collect()
+        for k in range(6):
+            self.connect(T0 + 10 + k * 60, "laptop", "203.0.113.7:%d" % (5000 + k) if k % 2 else "198.51.100.8:%d" % (6000 + k))
+        self.collect(T0 + 400)
+        rows = self.show()
+        self.assertEqual([s[3] for s in self.segs(rows, "laptop")], ["replaced"] * 5 + ["open"])
+        self.assertEqual(self.issues(rows, "laptop")["shared"], ["5"])
+        self.assertEqual(self.dev(rows, "laptop")["nets"], 2)
+
+    def test_float_keeps_the_connection(self):
+        self.collect()
+        self.connect(T0 + 10, "laptop", "203.0.113.7:5000")
+        self.log(T0 + 100, "laptop/203.0.113.7:5000 peer 0 (laptop) floated from 203.0.113.7:5000 to [AF_INET]192.0.2.9:7000")
+        self.log(T0 + 200, "laptop/192.0.2.9:7000 SIGTERM[soft,remote-exit] received, client-instance exiting")
+        self.collect(T0 + 240)
+        rows = self.show()
+        self.assertEqual([(s[0], s[1], s[3]) for s in self.segs(rows, "laptop")], [(T0 + 10, T0 + 200, "left")])
+        self.assertEqual(self.dev(rows, "laptop")["nets"], 2)
+
+    def test_status_file_repairs_the_log(self):
+        self.put("status", "TIME,x,%d\nCLIENT_LIST,laptop,203.0.113.7:5000,10.8.0.2,,1,1,x,%d,UNDEF,0,0\n" % (T0, T0 - 7200))
+        self.collect()
+        rows = self.show()
+        self.assertEqual(self.dev(rows, "laptop")["live"], 1)
+        self.assertEqual(self.segs(rows, "laptop")[0][0], T0 - 7200)
+        self.put("status", "TIME,x,%d\n" % (T0 + 300))           # gone, with nothing in the log
+        self.collect(T0 + 60 * 5)
+        self.assertEqual(self.segs(self.show(), "laptop")[0][3], "unknown")
+        self.put("status", "TIME,x,%d\nCLIENT_LIST,pixel,203.0.113.7:5001,10.8.0.2,,1,1,x,%d,UNDEF,0,0\n" % (T0 + 300, T0 + 200))
+        self.collect(T0 + 3000)                                  # a stale file proves nothing
+        self.assertEqual(self.dev(self.show(), "pixel")["live"], 0)
+
+    def test_status_lag_does_not_reopen(self):
+        self.collect()
+        self.connect(T0 + 10, "laptop", "203.0.113.7:5000")
+        self.collect(T0 + 30)
+        self.log(T0 + 58, "laptop/203.0.113.7:5000 Connection reset, restarting [0]")
+        self.put("status", "TIME,x,%d\nCLIENT_LIST,laptop,203.0.113.7:5000,10.8.0.2,,1,1,x,%d,UNDEF,0,0\n" % (T0 + 50, T0 + 10))
+        self.collect(T0 + 60)
+        self.assertEqual([s[3] for s in self.segs(self.show(), "laptop")], ["closed"])
+
+    def test_new_connection_not_in_the_status_file_yet(self):
+        self.collect()
+        self.put("status", "TIME,x,%d\n" % (T0 + 30))
+        self.connect(T0 + 40, "laptop", "203.0.113.7:5000")
+        self.collect(T0 + 60)
+        self.assertEqual(self.dev(self.show(), "laptop")["live"], 1)
+
+    def test_certificates(self):
+        self.collect()
+        self.log(T0 + 5, "203.0.113.7:1 VERIFY ERROR: depth=0, error=certificate has expired: CN=laptop, serial=5")
+        self.log(T0 + 6, "203.0.113.7:2 VERIFY ERROR: depth=0, error=certificate revoked: CN=gone, serial=4")
+        self.log(T0 + 7, "203.0.113.7:3 VERIFY ERROR: depth=0, error=CRL has expired: CN=pixel, serial=6")
+        self.collect(T0 + 60)
+        rows = self.show()
+        self.assertEqual(self.dev(rows, "laptop")["verdict"], "problem")
+        self.assertIn("expired", self.issues(rows, "laptop"))
+        self.assertIn("revoked", self.issues(rows, "gone"))
+        self.assertIn("crl", self.issues(rows, "-"))
+        self.assertEqual(self.issues(rows, "pixel"), {})
+
+    def test_handshakes_from_a_known_network(self):
+        self.collect()
+        self.connect(T0 + 5, "laptop", "203.0.113.7:5000")
+        self.log(T0 + 65, "laptop/203.0.113.7:5000 Connection reset, restarting [0]")
+        for k in range(4):
+            self.log(T0 + 100 + k * 60, "203.0.113.%d:9%d TLS Error: TLS key negotiation failed to occur within 60 seconds" % (20 + k, k))
+        self.log(T0 + 400, "192.0.2.1:99 TLS Error: tls-crypt unwrapping failed from [AF_INET]192.0.2.1:99")
+        self.collect(T0 + 460)
+        rows = self.show()
+        self.assertEqual(self.issues(rows, "laptop")["handshake"], ["4"])
+        self.assertEqual(self.issues(rows, "-")["strangers"], ["5"])
+        self.assertEqual(self.issues(rows, "pixel"), {})
+
+    def test_a_scan_stays_small(self):
+        self.collect()
+        for k in range(3000):
+            self.log(T0 + 5, "%d.%d.0.1:99 TLS Error: tls-crypt unwrapping failed from [AF_INET]1.1.1.1:99" % (k // 250 + 1, k % 250))
+        self.collect(T0 + 60)
+        rows = self.show()
+        self.assertEqual(self.issues(rows, "-")["strangers"], ["3000"])
+        lines = sum(len(self.read("report", f).splitlines()) for f in os.listdir(self.p("report")) if f.startswith("day-"))
+        self.assertLess(lines, 70)
+
+    def test_hostile_names_and_text(self):
+        self.collect()
+        self.log(T0 + 5, "203.0.113.7:1 [../../etc/passwd] Peer Connection Initiated with [AF_INET]203.0.113.7:1")
+        self.log(T0 + 5, "203.0.113.7:1 [a\tb\tc] Peer Connection Initiated with [AF_INET]203.0.113.7:1")
+        self.log(T0 + 5, "203.0.113.7:1 VERIFY ERROR: depth=0, error=bad\tthing\nEND: CN=x" + "y" * 40)
+        self.log(T0 + 5, [104, 105, 255])
+        self.log(T0 + 5, None)
+        self.collect(T0 + 60)
+        rows = self.show()
+        self.assertEqual(sorted(r[1] for r in rows if r[0] == "DEV"), ["laptop", "pixel"])
+
+    # ------------------------------------------------------------ WireGuard
+
+    def test_wireguard_session(self):
+        self.collect()
+        for m in range(1, 11):                                  # handshakes every 2 minutes for 10 minutes
+            self.handshakes["phone"] = (T0 + (m // 2) * 120 + 5, "203.0.113.7:4000")
+            self.collect(T0 + m * 60 + 10)
+        for m in range(11, 20):
+            self.collect(T0 + m * 60 + 10)
+        rows = self.show()
+        s = self.segs(rows, "phone")
+        self.assertEqual(len(s), 1)
+        self.assertEqual((s[0][1], s[0][3]), (T0 + 5 * 120 + 5 + 180, "quiet"))
+        self.assertEqual(self.dev(rows, "phone")["verdict"], "good")
+
+    def test_wireguard_gone_and_back_between_looks(self):
+        self.handshakes["phone"] = (T0 - 100, "203.0.113.7:4000")
+        self.collect()
+        self.collect(T0 + 60)
+        self.handshakes["phone"] = (T0 + 115, "203.0.113.7:4000")
+        self.collect(T0 + 120)
+        s = self.segs(self.show(), "phone")
+        self.assertEqual([x[3] for x in s], ["quiet", "open"])
+        self.assertEqual((s[0][1], s[1][0]), (T0 + 80, T0 + 115))
+
+    def test_wireguard_roams(self):
+        self.handshakes["phone"] = (T0 - 5, "203.0.113.7:4000")
+        self.collect()
+        self.handshakes["phone"] = (T0 + 50, "192.0.2.7:4000")
+        self.collect(T0 + 60)
+        d = self.dev(self.show(), "phone")
+        self.assertEqual((d["drops"], d["nets"]), (0, 2))
+
+    def test_wireguard_restart_is_the_servers(self):
+        self.handshakes["phone"] = (T0 - 5, "203.0.113.7:4000")
+        self.collect()
+        self.handshakes["phone"] = (0, "(none)")
+        self.svc(T0 + 20, "wg-quick@wg0.service", STOPPED)
+        self.svc(T0 + 25, "wg-quick@wg0.service", STARTED)
+        self.collect(T0 + 60)
+        rows = self.show()
+        self.assertEqual([s[3] for s in self.segs(rows, "phone")], ["server"])
+        self.assertEqual([r for r in rows if r[0] == "SVC" and r[1] == "wireguard"], [["SVC", "wireguard", "1", "0", "5", "active"]])
+        self.assertIn("server", self.issues(rows, "phone"))
+
+    def test_wireguard_interface_down(self):
+        self.handshakes["phone"] = (T0 - 5, "203.0.113.7:4000")
+        self.collect()
+        self.wg_up = False
+        self.collect(T0 + 60)
+        self.assertEqual([s[3] for s in self.segs(self.show(), "phone")], ["server"])
+
+    # ------------------------------------------------------------ the server
+
+    def test_service_stop_closes_openvpn(self):
+        self.collect()
+        self.connect(T0 + 5, "laptop", "203.0.113.7:5000")
+        self.svc(T0 + 65, A, STOPPED)
+        self.states[A] = "inactive"
+        self.collect(T0 + 120)
+        rows = self.show()
+        self.assertEqual([s[3] for s in self.segs(rows, "laptop")], ["server"])
+        self.assertEqual(self.issues(rows, "-")["svcdown"], ["openvpn", "inactive"])
+        self.assertEqual(self.dev(rows, "laptop")["verdict"], "good")       # not the device's fault
+
+    def test_reboot(self):
+        self.handshakes["phone"] = (T0 - 5, "203.0.113.7:4000")
+        self.connect(T0 - 50, "laptop", "203.0.113.7:5000")
+        self.collect()
+        self.put("boot", "boot-2"); self.put("stat", "btime %d\n" % (T0 + 200))
+        self.handshakes["phone"] = (T0 + 260, "203.0.113.7:4000")
+        self.connect(T0 + 250, "laptop", "203.0.113.7:5001")
+        self.collect(T0 + 300)
+        rows = self.show()
+        self.assertEqual([s[3] for s in self.segs(rows, "laptop")], ["server", "open"])
+        self.assertEqual([s[3] for s in self.segs(rows, "phone")], ["server", "open"])
+        self.assertEqual(self.issues(rows, "-")["reboot"], [str(T0 + 200), "200"])
+        self.assertNotIn("notrecording", self.issues(rows, "-"))
+
+    def test_failure_seen_once(self):
+        self.collect()
+        self.svc(T0 + 10, A, FAILED); self.svc(T0 + 10, A, "d9b373ed55a64feb8242e02dbe79a49c")
+        self.svc(T0 + 12, A, STARTED)
+        self.collect(T0 + 60)
+        rows = self.show()
+        self.assertEqual([r for r in rows if r[0] == "SVC" and r[1] == "openvpn"], [["SVC", "openvpn", "1", "1", "2", "active"]])
+        self.assertIn("svcfail", self.issues(rows, "-"))
+
+    def test_ip_change_pause_and_memory(self):
+        self.collect()
+        self.put("endpoint", "198.51.100.25")
+        self.log(T0 + 5, "laptop paused by hand", None, SYSLOG_IDENTIFIER="vpn-usage")
+        self.log(T0 + 6, "laptop limit set: 1 GB a day, alerts only", None, SYSLOG_IDENTIFIER="vpn-usage")
+        self.log(T0 + 7, "Out of memory: Killed process 77 (openvpn) total-vm:1kB", None, _TRANSPORT="kernel")
+        self.collect(T0 + 60)
+        rows = self.show()
+        i = self.issues(rows, "-")
+        self.assertEqual((i["ipchange"], i["oom"]), (["1"], ["1"]))
+        self.assertEqual(self.dev(rows, "laptop")["verdict"], "paused")
+        self.assertEqual(self.issues(rows, "laptop")["paused"], ["hand"])
+
+    def test_nothing_new_is_read_twice(self):
+        self.connect(T0 - 500, "laptop", "203.0.113.7:5000")
+        self.log(T0 - 400, "laptop/203.0.113.7:5000 Connection reset, restarting [0]")
+        for k in range(4):
+            self.collect(T0 + k * 60)
+        self.assertEqual(self.dev(self.show(), "laptop")["connects"], 1)
+
+    def test_not_recording(self):
+        self.assertIn("notrecording", self.issues(self.show(), "-"))
+        self.collect()
+        self.assertNotIn("notrecording", self.issues(self.show(), "-"))
+        self.now = T0 + 3600
+        self.assertEqual(self.issues(self.show(), "-")["notrecording"], ["3600"])
+
+    def test_an_open_connection_stops_at_the_last_look(self):
+        self.connect(T0 - 100, "laptop", "203.0.113.7:5000")
+        self.collect()
+        self.now = T0 + 7200
+        self.assertEqual(self.segs(self.show(), "laptop")[0][1], T0 + 120)
+
+    def test_old_days_go(self):
+        self.collect()
+        self.connect(T0 + 10, "laptop", "203.0.113.7:5000")
+        self.collect(T0 + 60)
+        self.collect(T0 + 9 * 86400)
+        self.assertTrue(all(f >= "day-2025-12-02" for f in os.listdir(self.p("report")) if f.startswith("day-")))
+
+    def test_clipped_to_the_window(self):
+        self.connect(T0 - 50000, "laptop", "203.0.113.7:5000")
+        self.collect()
+        self.assertEqual(self.dev(self.show(1), "laptop")["online"], 3600)
+        self.assertEqual(self.dev(self.show(1), "laptop")["connects"], 0)
+
+    def test_forget(self):
+        self.connect(T0 - 500, "laptop", "203.0.113.7:5000")
+        self.connect(T0 - 500, "pixel", "203.0.113.8:5000")
+        self.collect()
+        self.assertEqual(self.tool("forget", "laptop")[0], 0)
+        rows = self.show()
+        self.assertEqual(self.segs(rows, "laptop"), [])
+        self.assertEqual(len(self.segs(rows, "pixel")), 1)
+        self.collect(T0 + 60)                                    # and it doesn't come back
+        self.assertEqual(self.segs(self.show(), "laptop"), [])
+
+    def test_text_and_arguments(self):
+        self.connect(T0 - 500, "laptop", "203.0.113.7:5000")
+        self.log(T0 - 100, "laptop/203.0.113.7:5000 Connection reset, restarting [0]")
+        self.collect()
+        self.assertIn("laptop", self.tool("text")[1])
+        self.assertIn("1 x closed", self.tool("text", "laptop")[1])
+        self.assertEqual(self.tool("text", "nobody")[0], 66)
+        for bad in (["show", "--hours", "0"], ["show", "--hours", "999"], ["show", "--hours"], ["nonsense"], []):
+            r = subprocess.run([sys.executable, TOOL] + bad, env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(r.returncode, 64, bad)
+        r = subprocess.run([sys.executable, TOOL, "text", "../x"], env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(r.returncode, 64)
+
+
+if __name__ == "__main__":
+    unittest.main()

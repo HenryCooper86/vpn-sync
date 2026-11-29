@@ -112,6 +112,32 @@
         }
       }
     },
+    "%@ failed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 出现故障"
+          }
+        }
+      }
+    },
+    "%@ failed %@ and was started again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ failed %2$@ and was started again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 出现故障 %2$@，之后已重新启动。"
+          }
+        }
+      }
+    },
     "%@ get through.": {
       "localizations": {
         "zh-Hans": {
@@ -128,6 +154,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 可以连接。"
+          }
+        }
+      }
+    },
+    "%@ has failed and isn't running.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 出现故障，没有运行。"
+          }
+        }
+      }
+    },
+    "%@ has internet again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已恢复上网"
+          }
+        }
+      }
+    },
+    "%@ has no record yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 还没有记录。"
           }
         }
       }
@@ -188,6 +244,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 正在运行。每台设备都有它的链接和二维码（每台设备旁的二维码按钮）。"
+          }
+        }
+      }
+    },
+    "%@ isn't running.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有运行。"
           }
         }
       }
@@ -268,6 +334,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "从%3$@无法连接 %2$@ 上的 %1$@"
+          }
+        }
+      }
+    },
+    "%@ on %@: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ on %2$@: %3$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ 上的 %1$@：%3$@"
           }
         }
       }
@@ -898,6 +980,16 @@
         }
       }
     },
+    "%@ started": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已启动"
+          }
+        }
+      }
+    },
     "%@ stop failed: %@": {
       "localizations": {
         "en": {
@@ -910,6 +1002,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 停止失败：%2$@"
+          }
+        }
+      }
+    },
+    "%@ stopped": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已停止"
           }
         }
       }
@@ -952,6 +1054,48 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 到 %2$@，来自 %3$@"
+          }
+        }
+      }
+    },
+    "%@ to %@: %@ didn't answer from %@. It was probably blocked there.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ to %2$@: %3$@ didn't answer from %4$@. It was probably blocked there."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 至 %2$@：在 %4$@ 上，%3$@ 没有响应，很可能被该网络封锁。"
+          }
+        }
+      }
+    },
+    "%@ to %@: %@ didn't answer from %@. It was probably blocked there; %@ answered.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ to %2$@: %3$@ didn't answer from %4$@. It was probably blocked there; %5$@ answered."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 至 %2$@：在 %4$@ 上，%3$@ 没有响应，很可能被该网络封锁；%5$@ 有响应。"
+          }
+        }
+      }
+    },
+    "%@ to now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 至今"
           }
         }
       }
@@ -1082,6 +1226,16 @@
         }
       }
     },
+    "%@ was paused": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已暂停"
+          }
+        }
+      }
+    },
     "%@ wasn't installed: %@": {
       "localizations": {
         "zh-Hans": {
@@ -1124,6 +1278,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 的服务器工具版本较旧。请为 %2$@ 运行一次“设置”（会保留所有内容），然后再试。"
+          }
+        }
+      }
+    },
+    "%@'s server tools don't record reports yet. Open Set Up… for %@ to update them; the report fills up over the next 24 hours.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@'s server tools don't record reports yet. Open Set Up… for %2$@ to update them; the report fills up over the next 24 hours."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 的服务器工具还不支持记录报告。请为 %2$@ 打开“设置…”来更新，报告会在接下来的 24 小时内逐渐完整。"
           }
         }
       }
@@ -1607,6 +1777,16 @@
         }
       }
     },
+    "%lld OpenVPN handshakes from this device or its network started but never finished: packets may be dropped on the way.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来自这台设备或其网络的 %lld 次 OpenVPN 握手开始后没有完成，数据包可能在途中被丢弃。"
+          }
+        }
+      }
+    },
     "%lld paused": {
       "localizations": {
         "zh-Hans": {
@@ -1659,6 +1839,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 台服务器"
+          }
+        }
+      }
+    },
+    "%lld times": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 次"
           }
         }
       }
@@ -1849,6 +2039,16 @@
     },
     "203.0.113.10": {},
     "22": {},
+    "24-Hour Report…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "24 小时报告…"
+          }
+        }
+      }
+    },
     "3. Open the user → Security credentials → Create access key → \"Other\", then paste the two values above.": {
       "localizations": {
         "zh-Hans": {
@@ -1896,6 +2096,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "已经有名为“%@”的服务器。"
+          }
+        }
+      }
+    },
+    "A VPN port was probably blocked": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "某个 VPN 端口可能被封锁"
           }
         }
       }
@@ -2268,6 +2478,16 @@
         }
       }
     },
+    "All devices": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有设备"
+          }
+        }
+      }
+    },
     "All devices on %@, last 15 minutes": {
       "localizations": {
         "zh-Hans": {
@@ -2300,6 +2520,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "服务器每天的全部网络流量，由 vnstat 统计"
+          }
+        }
+      }
+    },
+    "Allow it on the instance's Networking tab.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在实例的“网络”标签页中放行。"
           }
         }
       }
@@ -2961,6 +3191,16 @@
         }
       }
     },
+    "connected again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新连接"
+          }
+        }
+      }
+    },
     "Connected devices": {
       "localizations": {
         "zh-Hans": {
@@ -3021,6 +3261,36 @@
         }
       }
     },
+    "connection closed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接已关闭"
+          }
+        }
+      }
+    },
+    "connection reset": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接被重置"
+          }
+        }
+      }
+    },
+    "Connections": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接记录"
+          }
+        }
+      }
+    },
     "Connections today": {
       "localizations": {
         "zh-Hans": {
@@ -3071,6 +3341,16 @@
         }
       }
     },
+    "Connects, drops and why, for every device on %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 上每台设备的连接、掉线及原因"
+          }
+        }
+      }
+    },
     "Contacting %@…": {
       "localizations": {
         "zh-Hans": {
@@ -3087,6 +3367,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在联系服务器…"
+          }
+        }
+      }
+    },
+    "Copied": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制"
           }
         }
       }
@@ -3157,6 +3447,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "拷贝 Reality 链接"
+          }
+        }
+      }
+    },
+    "Copy Report": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制报告"
           }
         }
       }
@@ -3499,6 +3799,16 @@
         }
       }
     },
+    "disconnected by the device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备主动断开"
+          }
+        }
+      }
+    },
     "Disk": {
       "localizations": {
         "zh-Hans": {
@@ -3766,6 +4076,16 @@
         }
       }
     },
+    "down for %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停机 %@"
+          }
+        }
+      }
+    },
     "Download": {
       "localizations": {
         "zh-Hans": {
@@ -3818,6 +4138,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "本月下载"
+          }
+        }
+      }
+    },
+    "Drops": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "掉线次数"
           }
         }
       }
@@ -4054,6 +4384,26 @@
         }
       }
     },
+    "failed %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "故障 %@"
+          }
+        }
+      }
+    },
+    "Failed OpenVPN attempts from addresses that never said who they were: %lld. Most are scans.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来自未表明身份的地址的 OpenVPN 失败尝试：%lld 次。多数是扫描。"
+          }
+        }
+      }
+    },
     "Fetch New Host Key…": {
       "localizations": {
         "zh-Hans": {
@@ -4180,6 +4530,26 @@
         }
       }
     },
+    "From this iPhone's network": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这台 iPhone 的网络"
+          }
+        }
+      }
+    },
+    "From this Mac's network": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这台 Mac 的网络"
+          }
+        }
+      }
+    },
     "From this network": {
       "localizations": {
         "zh-Hans": {
@@ -4280,6 +4650,16 @@
         }
       }
     },
+    "Give each device its own profile.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请给每台设备单独的配置文件。"
+          }
+        }
+      }
+    },
     "Give it a longer name.": {
       "localizations": {
         "zh-Hans": {
@@ -4306,6 +4686,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在为 %@ 分配静态 IP…"
+          }
+        }
+      }
+    },
+    "Good": {
+      "comment": "A device's connection over the last 24 hours",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "良好"
           }
         }
       }
@@ -4456,6 +4847,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "安装在 %@ 上，与现有内容并存。VPN 会为每台设备生成链接和二维码；在 Lightsail 上，会先创建快照，再为你开放端口。"
+          }
+        }
+      }
+    },
+    "Interruptions": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中断次数"
           }
         }
       }
@@ -4696,6 +5097,46 @@
         }
       }
     },
+    "It was dropped %@ because its VPN or the server stopped.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "因 VPN 或服务器停止而掉线 %@。"
+          }
+        }
+      }
+    },
+    "It was paused at its daily limit.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "达到每日限额时被暂停。"
+          }
+        }
+      }
+    },
+    "It was paused at its monthly limit.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "达到每月限额时被暂停。"
+          }
+        }
+      }
+    },
+    "It was paused by hand.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "被手动暂停。"
+          }
+        }
+      }
+    },
     "It will be paused at 100%.": {
       "localizations": {
         "zh-Hans": {
@@ -4752,6 +5193,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "它的桌面文件夹也会改名。设备和服务器本身不受影响。"
+          }
+        }
+      }
+    },
+    "Its OpenVPN certificate has expired; it was refused %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的 OpenVPN 证书已过期，被拒绝 %@。"
+          }
+        }
+      }
+    },
+    "Its OpenVPN certificate is revoked; it was refused %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的 OpenVPN 证书已吊销，被拒绝 %@。"
+          }
+        }
+      }
+    },
+    "Its OpenVPN certificate was refused %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的 OpenVPN 证书被拒绝 %@。"
           }
         }
       }
@@ -4888,6 +5359,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "最近 15 分钟。下载（蓝色，上方）峰值 %1$@；上传（橙色，下方）峰值 %2$@。"
+          }
+        }
+      }
+    },
+    "Last 24 Hours": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近 24 小时"
+          }
+        }
+      }
+    },
+    "Last 24 hours": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近 24 小时"
+          }
+        }
+      }
+    },
+    "Last 24 Hours…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近 24 小时…"
           }
         }
       }
@@ -5205,6 +5706,16 @@
         }
       }
     },
+    "Longest offline": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最长离线"
+          }
+        }
+      }
+    },
     "Looks like a visit to an ordinary HTTPS site, which makes it hard to block. Uses Xray; every device gets a vless:// link and QR code for V2Box, Streisand, FoXray or Shadowrocket.": {
       "localizations": {
         "zh-Hans": {
@@ -5397,6 +5908,16 @@
         }
       }
     },
+    "Networks used": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用过的网络"
+          }
+        }
+      }
+    },
     "New fingerprint: %@. It's saved when you press Save.": {
       "localizations": {
         "zh-Hans": {
@@ -5477,12 +5998,52 @@
         }
       }
     },
+    "No blocked VPN port (checks: %lld).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有发现被封锁的 VPN 端口（检查 %lld 次）。"
+          }
+        }
+      }
+    },
+    "No blocked VPN port was seen from this device's network.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从本设备的网络没有发现被封锁的 VPN 端口。"
+          }
+        }
+      }
+    },
     "no check for this VPN": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "这种 VPN 无法检查"
+          }
+        }
+      }
+    },
+    "No checks yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有检查。"
+          }
+        }
+      }
+    },
+    "No checks yet. VPN Sync checks every VPN port every 5 minutes while it's open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有检查。VPN Sync 打开时每 5 分钟检查一次所有 VPN 端口。"
           }
         }
       }
@@ -5717,6 +6278,16 @@
         }
       }
     },
+    "None in this time.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这段时间内没有。"
+          }
+        }
+      }
+    },
     "Not added: %@": {
       "localizations": {
         "zh-Hans": {
@@ -5767,12 +6338,32 @@
         }
       }
     },
+    "Not connected in this time.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这段时间内没有连接。"
+          }
+        }
+      }
+    },
     "Not exported: %@": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "未导出：%@"
+          }
+        }
+      }
+    },
+    "not known": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知"
           }
         }
       }
@@ -5843,6 +6434,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "从%2$@无法连接 %1$@ 上的任何服务。服务器可能已关闭，或者它的地址在这里被封锁。"
+          }
+        }
+      }
+    },
+    "Nothing unusual.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有异常。"
+          }
+        }
+      }
+    },
+    "Nothing was recorded before this": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在此之前没有记录"
           }
         }
       }
@@ -6025,6 +6636,16 @@
         }
       }
     },
+    "once": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 次"
+          }
+        }
+      }
+    },
     "One name per line (or separated by commas). Each device gets a profile for every VPN on %@.": {
       "localizations": {
         "zh-Hans": {
@@ -6051,6 +6672,32 @@
           "stringUnit": {
             "state": "translated",
             "value": "在线"
+          }
+        }
+      }
+    },
+    "Online %@, connected %@, dropped %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Online %1$@, connected %2$@, dropped %3$@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在线 %1$@，连接 %2$@，掉线 %3$@。"
+          }
+        }
+      }
+    },
+    "Online %@, no drops.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在线 %@，没有掉线。"
           }
         }
       }
@@ -6111,6 +6758,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开 Lightsail 控制台"
+          }
+        }
+      }
+    },
+    "Open Set Up… for the server to update its tools.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请为这台服务器打开“设置…”来更新工具。"
+          }
+        }
+      }
+    },
+    "Open Set Up… for the server, or renew the list on it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请为这台服务器打开“设置…”，或在服务器上更新吊销列表。"
           }
         }
       }
@@ -6226,6 +6893,36 @@
         }
       }
     },
+    "OpenVPN timed out %lld times: the device lost its network, or the connection was dropped on the way.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenVPN 超时 %lld 次：设备断网，或连接在途中中断。"
+          }
+        }
+      }
+    },
+    "OpenVPN's connection was reset %lld times, by the device or on the way.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenVPN 连接被重置 %lld 次，可能由设备或途中网络造成。"
+          }
+        }
+      }
+    },
+    "OpenVPN's revocation list has expired, so it refuses every device.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenVPN 的吊销列表已过期，因此会拒绝所有设备。"
+          }
+        }
+      }
+    },
     "OpenVPN's second port is off.": {
       "localizations": {
         "zh-Hans": {
@@ -6272,6 +6969,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "出站 %@"
+          }
+        }
+      }
+    },
+    "Out of memory: %@ was stopped": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内存不足：%@ 被终止"
           }
         }
       }
@@ -6576,6 +7283,17 @@
         }
       }
     },
+    "Problem": {
+      "comment": "A device's connection over the last 24 hours",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有问题"
+          }
+        }
+      }
+    },
     "Profiles": {
       "localizations": {
         "zh-Hans": {
@@ -6676,6 +7394,16 @@
         }
       }
     },
+    "Reading %@'s last 24 hours…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取 %@ 最近 24 小时的记录…"
+          }
+        }
+      }
+    },
     "Reading from Lightsail…": {
       "localizations": {
         "zh-Hans": {
@@ -6722,6 +7450,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reality 端口必须在 1–65535 之间。"
+          }
+        }
+      }
+    },
+    "reason unknown": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原因不明"
           }
         }
       }
@@ -6782,6 +7520,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在重新连接"
+          }
+        }
+      }
+    },
+    "Recording began %@. Earlier than that, only OpenVPN is known, from its log.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 %@ 开始记录。在此之前只有 OpenVPN 日志中的信息。"
           }
         }
       }
@@ -6902,6 +7650,16 @@
         }
       }
     },
+    "Remove an add-on, or move to a plan with more memory.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请移除一个附加组件，或换用内存更大的套餐。"
+          }
+        }
+      }
+    },
     "Remove Device…": {
       "localizations": {
         "zh-Hans": {
@@ -6948,6 +7706,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "从 VPN Sync 中移除"
+          }
+        }
+      }
+    },
+    "Remove the device and add it again for a new profile.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请移除该设备再重新添加，以获得新的配置文件。"
           }
         }
       }
@@ -7214,6 +7982,16 @@
         }
       }
     },
+    "Restart it from the services bar.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在服务栏中重新启动它。"
+          }
+        }
+      }
+    },
     "Restart Now": {
       "localizations": {
         "zh-Hans": {
@@ -7230,6 +8008,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新启动 VPN Sync 以使用新语言。"
+          }
+        }
+      }
+    },
+    "restarted %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重启 %@"
           }
         }
       }
@@ -7410,6 +8198,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "服务器状态"
+          }
+        }
+      }
+    },
+    "Server log": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器日志"
           }
         }
       }
@@ -8250,6 +9048,16 @@
         }
       }
     },
+    "still connected": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仍在连接"
+          }
+        }
+      }
+    },
     "Stop": {
       "localizations": {
         "zh-Hans": {
@@ -8567,6 +9375,16 @@
         }
       }
     },
+    "The connection was interrupted %lld times and came back within 10 minutes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接中断 %lld 次，均在 10 分钟内恢复。"
+          }
+        }
+      }
+    },
     "the disk is %lld%% full": {
       "localizations": {
         "zh-Hans": {
@@ -8593,6 +9411,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "密钥需要快照权限（下面的策略中已包含）。"
+          }
+        }
+      }
+    },
+    "The Lightsail firewall closes %@ (%@).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "The Lightsail firewall closes %1$@ (%2$@)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lightsail 防火墙没有放行 %1$@（%2$@）。"
           }
         }
       }
@@ -8647,6 +9481,26 @@
         }
       }
     },
+    "The report couldn't be read.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取报告。"
+          }
+        }
+      }
+    },
+    "The same profile may be in use on two devices: they replaced each other %lld times.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同一个配置文件可能在两台设备上使用：它们互相顶替了 %lld 次。"
+          }
+        }
+      }
+    },
     "The second OpenVPN port must be 1–65535.": {
       "localizations": {
         "zh-Hans": {
@@ -8667,12 +9521,108 @@
         }
       }
     },
+    "The server hasn't recorded anything for %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器已有 %@没有记录。"
+          }
+        }
+      }
+    },
+    "The server hasn't recorded anything yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器还没有任何记录。"
+          }
+        }
+      }
+    },
+    "The server ran out of memory %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器内存不足 %@。"
+          }
+        }
+      }
+    },
+    "The server restarted": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器已重启"
+          }
+        }
+      }
+    },
+    "The server restarted at %@, and nothing is known about the %@ before.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "The server restarted at %1$@, and nothing is known about the %2$@ before."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器在 %1$@ 重启，之前的 %2$@没有记录。"
+          }
+        }
+      }
+    },
+    "The server's IP address changed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器的 IP 地址已变化"
+          }
+        }
+      }
+    },
+    "The server's IP address changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器的 IP 地址变化过。"
+          }
+        }
+      }
+    },
+    "the VPN or server stopped": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 或服务器停止"
+          }
+        }
+      }
+    },
     "This AWS key isn't allowed to call lightsail:%@. Add it to the key's policy (VPN Sync on the Mac: Settings → Lightsail).": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "这个 AWS 密钥没有权限调用 lightsail:%@。请把它添加到密钥的策略中（在 Mac 上的 VPN Sync：设置 → Lightsail）。"
+          }
+        }
+      }
+    },
+    "This iPhone checks when you open a server. The Mac checks every 5 minutes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPhone 在你打开服务器时检查，Mac 每 5 分钟检查一次。"
           }
         }
       }
@@ -8737,12 +9687,52 @@
         }
       }
     },
+    "timed out": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超时"
+          }
+        }
+      }
+    },
+    "Times it dropped": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "掉线次数"
+          }
+        }
+      }
+    },
+    "TLS error": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TLS 错误"
+          }
+        }
+      }
+    },
     "Try Again": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "重试"
+          }
+        }
+      }
+    },
+    "Try another VPN on that network, or OpenVPN's second port.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在该网络上尝试其他 VPN，或 OpenVPN 的第二个端口。"
           }
         }
       }
@@ -9443,6 +10433,17 @@
         }
       }
     },
+    "Unstable": {
+      "comment": "A device's connection over the last 24 hours",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不稳定"
+          }
+        }
+      }
+    },
     "Up to date": {
       "localizations": {
         "zh-Hans": {
@@ -9609,6 +10610,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "所有服务器上的流量限额；每台服务器的卡片中都有列出"
+          }
+        }
+      }
+    },
+    "Usage of Reality and add-on VPNs isn't recorded. A WireGuard device counts as connected until 3 minutes after its last handshake, and WireGuard gives no reason when it stops.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不记录 Reality 和附加 VPN 的使用情况。WireGuard 设备在最近一次握手后 3 分钟内视为已连接，断开时 WireGuard 不提供原因。"
           }
         }
       }
@@ -9876,12 +10887,52 @@
         }
       }
     },
+    "Warning": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "警告"
+          }
+        }
+      }
+    },
+    "went quiet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有响应"
+          }
+        }
+      }
+    },
+    "What happened": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发生了什么"
+          }
+        }
+      }
+    },
     "When it reaches the limit": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "达到限额时"
+          }
+        }
+      }
+    },
+    "Why it dropped": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "掉线原因"
           }
         }
       }
@@ -9923,6 +10974,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "WireGuard 端口必须在 1–65535 之间。"
+          }
+        }
+      }
+    },
+    "WireGuard went quiet %lld times and came back within 10 minutes. A sleeping phone does this too.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WireGuard 有 %lld 次没有响应，并在 10 分钟内恢复。手机休眠时也会这样。"
           }
         }
       }

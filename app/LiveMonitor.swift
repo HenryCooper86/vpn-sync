@@ -848,12 +848,15 @@ struct ActivityView: View {
 
     var body: some View {
         if m.activityCount == 0 {
-            Text(m.monitoring ? "Connects, disconnects and usage-limit alerts show up here while VPN Sync is running." : "Turn on Live to see connects, disconnects and usage-limit alerts.")
-                .font(.callout).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(m.monitoring ? "Connects, disconnects and usage-limit alerts show up here while VPN Sync is running." : "Turn on Live to see connects, disconnects and usage-limit alerts.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if tall { reportButton }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                if tall { lastHour }
+                if tall { HStack(spacing: 12) { lastHour; reportButton } }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 5) {
                         let latest = latestEventIDs, latestLimit = latestLimitIDs
@@ -869,6 +872,13 @@ struct ActivityView: View {
                 .frame(maxHeight: tall ? .infinity : 104)
             }
         }
+    }
+
+    /// What's recorded on the server, also while VPN Sync was closed.
+    private var reportButton: some View {
+        Button("24-Hour Report…") { m.reportTarget = ReportTarget(server: m.server) }
+            .controlSize(.small).glassButton().fixedSize()
+            .help("Connects, drops and why, for every device on \(m.server)")
     }
 
     private func timeText(_ d: Date) -> some View {

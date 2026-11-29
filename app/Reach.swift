@@ -36,6 +36,7 @@ extension Model {
               !host.isEmpty, let (keys, ports) = await probeSetup(s), !ports.isEmpty else { return }
         let r = await Prober.run(host: host, ports: ports, keys: keys)
         reach[s] = r
+        reachLog(s).append(r) { self.reachStopped(s, $0) }     // for the 24-hour report
         alertReach(s, r)
     }
 

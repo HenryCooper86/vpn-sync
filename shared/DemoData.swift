@@ -179,6 +179,45 @@ enum DemoData {
         return out
     }
 
+    /// vpn-report show: an ordinary day, with one unstable device.
+    static func report(_ name: String, at now: Date = Date()) -> [String] {
+        guard let s = server(name) else { return [] }
+        let t = Int(now.timeIntervalSince1970), from = t - 86_400
+        var out = ["REPORT\t\(t)\t\(from)\t\(t - 5 * 86_400)\t\(t - 20)"]
+        for (i, d) in s.devices.enumerated() {
+            let v = d.vpn.lowercased(), net = d.ip.split(separator: ".").dropLast().joined(separator: ".") + ".0"
+            // (start, end, why it ended) in minutes from the start of the day shown
+            var segs: [(Int, Int, String)]
+            var verdict = "good", issues: [String] = [], networks = 1
+            switch (d.presence, d.vpn) {
+            case _ where paused(s, d): segs = [(0, 412, "left")]; verdict = "paused"; issues = ["info\tpaused\tmonthly"]
+            case (0, _): segs = []; verdict = "unused"
+            case (6, "OpenVPN") where s.name == "Tokyo":
+                segs = [(0, 203, "timeout"), (207, 391, "timeout"), (394, 640, "server"), (641, 702, "timeout"), (754, 931, "reset"),
+                        (936, 1_120, "timeout"), (1_123, 1_440, "open")]
+                verdict = "unstable"; networks = 3
+                issues = ["warn\tinterrupted\t4", "warn\ttimeouts\t4", "info\tserver\t1"]
+            case (6, "WireGuard"): segs = i % 2 == 0 ? [(0, 1_440, "open")] : [(0, 488, "quiet"), (521, 1_440, "open")]; networks = 2 - i % 2
+            case (6, _): segs = [(0, 640, "server"), (641, 1_440, "open")]; issues = ["info\tserver\t1"]
+            default: segs = [(0, 95, "quiet"), (610, 702, "quiet"), (1_090, 1_440, online(d, at: Double(t)) ? "open" : "quiet")]
+                if segs[2].2 == "quiet" { segs[2].1 = 1_434 }
+            }
+            let online = segs.reduce(0) { $0 + ($1.1 - $1.0) * 60 }
+            let gaps = zip(segs, segs.dropFirst()).map { ($1.0 - $0.1) * 60 }
+            let drops = segs.filter { $0.2 != "open" }
+            out.append("DEV\t\(d.name)\t\(verdict)\t\(online)\t\(max(0, segs.count - 1))\t\(drops.count)\t\(gaps.filter { $0 <= 600 }.count)\t\(gaps.max() ?? 0)\t\(segs.isEmpty ? 0 : networks)\t\(segs.last?.2 == "open" ? 1 : 0)")
+            for g in segs { out.append("SEG\t\(d.name)\t\(v)\t\(from + g.0 * 60)\t\(from + g.1 * 60)\t\(g.2)\t\(net)") }
+            for (r, n) in Dictionary(grouping: drops, by: \.2).mapValues(\.count).sorted(by: { ($1.value, $0.key) < ($0.value, $1.key) }) { out.append("REASON\t\(d.name)\t\(r)\t\(n)") }
+            for x in issues { out.append("ISSUE\t\(d.name)\t\(x)") }
+        }
+        out += ["ISSUE\t-\tinfo\tstrangers\t214", "SVC\topenvpn\t1\t0\t41\tactive", "SVC\twireguard\t0\t0\t0\tactive"]
+        if s.name == "Tokyo" { out += ["SVC\treality\t0\t0\t0\tactive", "SVC\thysteria2\t0\t0\t0\tactive"] }
+        out += ["EV\t\(from + 640 * 60)\tsvc\topenvpn\tstop", "EV\t\(from + 640 * 60 + 41)\tsvc\topenvpn\tstart"]
+        for p in s.paused { out.append("EV\t\(from + 412 * 60)\tpause\t\(p.name)\t\(p.reason)") }
+        return out + ["END"]
+    }
+    private static func paused(_ s: Server, _ d: Device) -> Bool { s.paused.contains { $0.name == d.name } }
+
     /// vpn-export-profiles --list
     static func deviceList(_ name: String) -> [String] {
         guard let s = server(name) else { return [] }

@@ -25,6 +25,7 @@ struct ServerView: View {
     @State private var selection: Set<String> = []
     @State private var removing: [String]?
     @State private var powerHelp = false
+    @State private var reporting = false
     @State private var confirmUpdate = false
 
     var body: some View {
@@ -74,6 +75,7 @@ struct ServerView: View {
                     Button("Refresh", systemImage: "arrow.clockwise") { live.restart() }
                     Button("Check Profiles", systemImage: "checklist") { runCheck() }
                         .disabled(live.checking)
+                    Button("Last 24 Hours", systemImage: "chart.bar.doc.horizontal") { reporting = true }
                     Divider()
                     Button("Restart All VPNs…", systemImage: "arrow.triangle.2.circlepath") { confirm = ServiceAction(server: name, vpn: "all", action: "restart") }
                     Button("Reboot Server…", systemImage: "power", role: .destructive) { confirm = ServiceAction(server: name, vpn: "reboot", action: "reboot") }
@@ -120,6 +122,7 @@ struct ServerView: View {
         .refreshable { live.restart() }
         .sheet(item: $selected) { d in DeviceSheet(server: name, device: d, live: live) }
         .sheet(isPresented: $adding) { AddDeviceSheet(server: name, live: live) }
+        .sheet(isPresented: $reporting) { ServerReportSheet(server: name, live: live) }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
             if let a = confirm {
                 Button(confirmButtonTitle(a), role: a.action == "start" ? nil : .destructive) { run(a) }
@@ -640,9 +643,10 @@ struct ServerView: View {
         }
     }
 
-    /// Test hook (DEBUG): -tab traffic|activity, -device NAME.
+    /// Test hook (DEBUG): -tab traffic|activity, -device NAME, -report YES.
     private func openRequestedTab() {
         #if DEBUG
+        if UserDefaults.standard.bool(forKey: "report") { Task { try? await Task.sleep(nanoseconds: 2_500_000_000); reporting = true } }
         if let t = UserDefaults.standard.string(forKey: "tab"), let v = Tab(rawValue: t.capitalized) { tab = v }
         if let d = UserDefaults.standard.string(forKey: "device"), selected == nil {
             Task { try? await Task.sleep(nanoseconds: 2_500_000_000); selected = live.allDevices.first { $0.name == d } }

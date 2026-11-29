@@ -256,7 +256,9 @@ final class ServerLive: ObservableObject, Identifiable {
         var list = ports.isEmpty ? Self.cachedPorts(name) : ports
         if store.server(name)?.jump != nil { list.removeAll { $0.vpn == "ssh" } }
         guard !list.isEmpty else { return }
-        reach = await Prober.run(host: host, ports: list, keys: probeKeys)
+        let r = await Prober.run(host: host, ports: list, keys: probeKeys)
+        reach = r
+        store.reachLog(name).append(r) { self.notRunning($0) }     // for the 24-hour report
     }
 
     // MARK: speed test (over SSH: latency, then 10 MB down and 5 MB up)

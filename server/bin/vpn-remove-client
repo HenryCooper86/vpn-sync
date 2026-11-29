@@ -53,6 +53,7 @@ for name in "$@"; do
 	fi
 	# drop its usage limit and any pause
 	[[ -x /usr/local/sbin/vpn-usage ]] && /usr/local/sbin/vpn-usage forget "$name" >/dev/null 2>&1 || true
+	[[ -x /usr/local/sbin/vpn-report ]] && /usr/local/sbin/vpn-report forget "$name" >/dev/null 2>&1 || true
 	warn_ikev2 "$name"
 	echo "REMOVED=$name"
 done

@@ -32,7 +32,7 @@ the install you have, or makes a new one, and puts every server and device in on
 
 | | |
 |---|---|
-| **See** | Who's online, on which VPN, from which country, how fast, and how much data each device used |
+| **See** | Who's online, on which VPN, from which country, how fast, and how much data each device used. A 24-hour report of connects, drops and why |
 | **Control** | Add and remove devices on every VPN at once, set data limits, pause a device, restart a VPN |
 | **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes |
 | **Blocked networks** | Finds out which VPN your network blocks, and which one still works. Adds VLESS + Reality, Hysteria2, Shadowsocks 2022 or TUIC |

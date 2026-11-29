@@ -135,6 +135,7 @@ struct DeviceSheet: View {
                 }
                 connectionSection(n)
                 usageSection(n)
+                DeviceReportSection(server: server, name: n, live: live)
                 profilesSection
                 Section {
                     Button("Remove Device…", role: .destructive) { confirmRemove = true }

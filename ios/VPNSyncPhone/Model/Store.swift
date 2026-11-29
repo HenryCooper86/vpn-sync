@@ -211,6 +211,7 @@ final class Store: ObservableObject {
         let ip = DemoData.server(name)?.ip ?? "198.51.100.1"
         if command.contains("vpn-export-profiles --list") { lines = DemoData.deviceList(name) }
         else if command.contains("vpn-usage report") { lines = DemoData.usage(name) }
+        else if command.contains("vpn-report show") { lines = DemoData.report(name) }
         else if command.contains("vpn-endpoint-sync") { lines = ["up to date: all configs use \(ip)", "ENDPOINT=\(ip)"] }
         else if command.contains("vpn-export-profiles --hashes") {
             // the first device's WireGuard profile looks changed on every other check

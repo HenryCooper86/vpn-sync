@@ -5,3 +5,5 @@ After=openvpn-server@server.service wg-quick@wg0.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/vpn-usage collect
+# connects, drops and faults for the 24-hour report; a failure here never stops the limits
+ExecStart=-/usr/local/sbin/vpn-report collect

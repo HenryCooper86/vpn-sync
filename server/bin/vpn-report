@@ -1,0 +1,858 @@
+#!/usr/bin/env python3
+# vpn-report — what happened to each device's connection in the last 24 hours.
+#
+#   vpn-report collect                (run every minute by vpn-usage.timer) record what's new:
+#                                     connects and drops with their reason, VPN and server faults
+#   vpn-report show [--hours N]       the analysis, tab separated (see below); N = 1 to 168
+#   vpn-report text [DEVICE] [--hours N]   the same, to read
+#   vpn-report forget DEVICE          drop what was recorded about a removed device
+#
+# Where it comes from:
+#   OpenVPN    its log in the journal (both ports), checked against its status files
+#   WireGuard  it keeps no log: a device counts as connected until 3 minutes after its last
+#              handshake, as everywhere in VPN Sync, and a drop has no known reason
+#   Reality and add-ons: only whether their service was up
+# Kept in /var/lib/vpn-sync/report/ for 7 days, readable by root. Of a device's address only the
+# network (a /24, or a /48 for IPv6) is kept: enough for the country and to tell networks apart.
+# A device a network blocks never reaches the server, so that can't be seen here; the apps add it.
+#
+# show prints:
+#   REPORT <now> <from> <recording since> <last collect, 0 = never>
+#   DEV  <name> <good|unstable|problem|paused|unused> <online s> <connects> <drops>
+#        <interruptions> <longest offline s> <networks> <online now 0|1>
+#   SEG  <name> <vpn> <start> <end> <reason, or open> <network|->     each connection
+#   REASON <name> <reason> <count>
+#   ERR  <name|-> <vpn> <code> <count> <last> <own|near>       near: from a network the device used
+#   ISSUE <name|-> <bad|warn|info> <code> <value> [<value>]
+#   SVC  <id> <restarts> <failures> <down s> <active|inactive|failed|unknown>
+#   EV   <time> <reboot|ipchange|oom|gap|svc|pause|resume> <device|id|-> <detail>
+#   END
+# Drop reasons: left (the device said goodbye), closed (TCP, closed in the ordinary way), timeout,
+# reset, tls, replaced (it connected again),
+# server (its VPN or the server stopped), quiet (WireGuard went silent), unknown.
+import fcntl, glob, json, os, re, subprocess, sys, time
+
+DIR = os.environ.get("VPN_REPORT_DIR", "/var/lib/vpn-sync/report")
+KEEP_DAYS = 7
+WG_WINDOW = 180          # a peer is connected this long after its last handshake
+INTERRUPTION = 600       # offline this long or less, then back: an interruption, not "away"
+MAX_HOURS = 168
+DAY_LIMIT = 2 * 1024 * 1024   # bytes of failed-attempt lines a day, so a scan can't fill the disk
+NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,15}$")
+OVPN_UNITS = ["openvpn-server@server.service", "openvpn-server@server-b.service"]
+STATUS = {OVPN_UNITS[0]: ["/run/openvpn-server/status-server.log", "/var/log/openvpn/openvpn-status.log",
+                          "/etc/openvpn/server/openvpn-status.log"],
+          OVPN_UNITS[1]: ["/run/openvpn-server/status-server-b.log"]}
+WG_UNIT = "wg-quick@wg0.service"
+M_STARTED = "39f53479d3a045ac8e11786248231fbf"
+M_STOPPED = "9d1aaa27d60140bd96365438aad20286"
+M_FAILED = ("be02cf6855d2428ba40df7e9d022f03d", "d9b373ed55a64feb8242e02dbe79a49c")
+
+
+# ---------------------------------------------------------------- small helpers
+
+def run(cmd):
+    try:
+        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=50)
+        return p.stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def conf(key, default):
+    """A setting from the environment or /etc/vpn-sync.conf."""
+    if os.environ.get(key):
+        return os.environ[key]
+    m = re.search(r"^%s=(.*)$" % key, read(os.environ.get("VPN_SYNC_CONF", "/etc/vpn-sync.conf")), re.M)
+    return m.group(1).strip().strip('"') if m else default
+
+
+def network(addr):
+    """203.0.113.0 for 203.0.113.7:51820 (a /24); 2001:db8:1:: for IPv6 (a /48); - if unknown."""
+    if not addr or addr.startswith("("):
+        return "-"
+    a = addr.strip()
+    if a.startswith("["):
+        a = a[1:].split("]")[0]
+    elif a.count(":") == 1:
+        a = a.split(":")[0]
+    if re.match(r"^\d{1,3}(\.\d{1,3}){3}$", a):
+        return a.rsplit(".", 1)[0] + ".0"
+    if ":" in a:
+        parts = a.split("%")[0].split("::")[0].split(":")[:3]
+        return ":".join(p or "0" for p in parts) + "::"
+    return "-"
+
+
+def clean(s):
+    return re.sub(r"[\t\r\n]+", " ", str(s))
+
+
+def journal(args, cursor_name, state, first_since):
+    """New journal entries as dicts, oldest first, remembering where reading stopped."""
+    cmd = [os.environ.get("JOURNALCTL", "journalctl")] + args + ["-o", "json", "--no-pager", "-q"]
+    cur = state["cursors"].get(cursor_name)
+    cmd += ["--after-cursor=" + cur] if cur else ["--since", "@%d" % first_since]
+    out = []
+    for line in run(cmd).splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        msg = e.get("MESSAGE")
+        if isinstance(msg, list):            # not valid text: the journal gives bytes
+            msg = bytes(b for b in msg if isinstance(b, int) and 0 <= b < 256).decode("utf-8", "replace")
+        e["MESSAGE"] = msg or ""
+        try:
+            e["t"] = int(e["__REALTIME_TIMESTAMP"]) // 1000000
+        except (KeyError, ValueError):
+            continue
+        if e.get("__CURSOR"):
+            state["cursors"][cursor_name] = e["__CURSOR"]
+        out.append(e)
+    return out
+
+
+def service_units():
+    """id -> systemd units of every VPN here."""
+    u = {}
+    if os.path.exists(conf("OVPN_SERVER_CONF", "/etc/openvpn/server/server.conf")):
+        u["openvpn"] = [OVPN_UNITS[0]]
+        if os.path.exists(conf("OVPN_FALLBACK_CONF", os.path.join(
+                os.path.dirname(conf("OVPN_SERVER_CONF", "/etc/openvpn/server/server.conf")), "server-b.conf"))):
+            u["openvpn"].append(OVPN_UNITS[1])
+    if os.path.exists(conf("WG_CONF", "/etc/wireguard/wg0.conf")):
+        u["wireguard"] = [WG_UNIT]
+    if '"reality"' in read(conf("XRAY_CONF", "/usr/local/etc/xray/config.json")):
+        u["reality"] = ["xray.service"]
+    for f in sorted(glob.glob(os.path.join(conf("ADDON_DIR", "/etc/vpn-sync/addons"), "*.conf"))):
+        text = read(f)
+        kind = re.search(r"^KIND=\"?(\w+)", text, re.M)
+        units = re.search(r"^UNITS=\"?([^\"\n]*)", text, re.M)
+        if kind and kind.group(1) == "vpn" and units and units.group(1).split():
+            u[os.path.basename(f)[:-5]] = [x if "." in x else x + ".service" for x in units.group(1).split()]
+    return u
+
+
+# ---------------------------------------------------------------- recording
+
+class Recorder:
+    def __init__(self):
+        os.makedirs(DIR, exist_ok=True)
+        os.chmod(DIR, 0o700)
+        self.now = int(os.environ.get("VPN_REPORT_NOW", time.time()))
+        try:
+            self.s = json.loads(read(os.path.join(DIR, "state.json")) or "{}")
+        except ValueError:
+            self.s = {}
+        for k in ("cursors", "ovpn", "closed", "wg", "svc"):
+            if not isinstance(self.s.get(k), dict):
+                self.s[k] = {}
+        self.first = not self.s.get("since")
+        self.out = []
+
+    def add(self, t, *fields):
+        self.out.append((int(t), "\t".join([str(int(t))] + [clean(f) for f in fields])))
+
+    # -- OpenVPN
+
+    def up(self, t, unit, name, src):
+        key = "%s|%s|%s" % (unit, name, src)
+        # the same device again: its earlier connection on this port is over
+        for k in [k for k in self.s["ovpn"] if k.startswith("%s|%s|" % (unit, name)) and k != key]:
+            self.down(t, k, "replaced")
+        if key in self.s["ovpn"]:
+            return                                # a renegotiation of the same connection
+        self.s["ovpn"][key] = {"t": int(t), "net": network(src)}
+        self.add(t, "up", name, "openvpn", network(src))
+
+    def down(self, t, key, reason):
+        c = self.s["ovpn"].pop(key, None)
+        if c is None:
+            return
+        self.s["closed"][key] = int(t)
+        self.add(max(t, c["t"]), "down", key.split("|")[1], "openvpn", reason, c["t"], c["net"])
+
+    def openvpn_line(self, t, unit, msg, errors):
+        # "name/1.2.3.4:5678 text" or "1.2.3.4:5678 text" (newer versions put udp4: or tcp4-server: first)
+        m = re.match(r"^(?:([A-Za-z0-9_.-]+)/)?((?:[a-z]+[46]?(?:-server)?:)?(?:\[[0-9A-Fa-f:.%]+\]|[0-9A-Fa-f.:]+):\d+) (.*)$", msg)
+        if not m:
+            # over UDP a wrong key has no client in front: "TLS Error: tls-crypt unwrapping failed from [AF_INET]1.2.3.4:5"
+            u = re.match(r"^TLS Error: (tls-crypt|incoming packet|cannot locate HMAC).* from \[AF_INET6?\](\S+)", msg)
+            if u:
+                self.failed(errors, "-", "key", network(u.group(2)), t)
+                return
+            if re.search(r"process exiting", msg):
+                for k in [k for k in self.s["ovpn"] if k.startswith(unit + "|")]:
+                    self.down(t, k, "server")
+            return
+        name, src, text = m.group(1), m.group(2), m.group(3)
+        src = re.sub(r"^[a-z]+[46]?(-server)?:(?=[\[0-9A-Fa-f])", "", src) if re.match(r"^(udp|tcp)", src) else src
+        c = re.search(r"\[([^\]]+)\] Peer Connection Initiated", text)
+        if c:
+            if NAME_RE.match(c.group(1)):
+                self.up(t, unit, c.group(1), src)
+            return
+        key = "%s|%s|%s" % (unit, name, src)
+        fl = re.search(r"floated from .* to (?:\[AF_INET6?\])?(\S+)$", text)
+        if fl and key in self.s["ovpn"]:          # the same connection, from another address
+            c = self.s["ovpn"].pop(key)
+            self.s["closed"][key] = int(t)
+            if network(fl.group(1)) != c["net"]:
+                c["net"] = network(fl.group(1))
+                self.add(t, "roam", name, "openvpn", c["net"])
+            self.s["ovpn"]["%s|%s|%s" % (unit, name, fl.group(1))] = c
+            return
+        if name and key in self.s["ovpn"]:
+            # whole phrases only: "ping-restart" and the like also appear in what the server pushes
+            sig = re.match(r"^SIG[A-Z0-9]+\[(?:soft|hard),([a-z-]*)\] received, client-instance (?:exiting|restarting)", text)
+            reason = None
+            if re.match(r"^\[[^\]]*\] Inactivity timeout", text):
+                reason = "timeout"
+            elif text.startswith("Connection reset, restarting [0]"):
+                reason = "closed"                 # TCP: closed in the ordinary way (a disconnect looks like this)
+            elif text.startswith("Connection reset, restarting"):
+                reason = "reset"
+            elif re.match(r"^(CC-)?EEN exit message received", text) or text.startswith("EXIT message received"):
+                reason = "left"
+            elif text.startswith("TLS Error: TLS handshake failed"):
+                reason = "tls"
+            elif sig:
+                reason = {"ping-restart": "timeout", "connection-reset": "reset", "remote-exit": "left", "delayed-exit": "left",
+                          "tls-error": "tls"}.get(sig.group(1), "unknown")
+            if reason:
+                self.down(t, key, reason)
+                return
+        v = re.search(r"VERIFY ERROR: .*?error=([^:]+)(?::.*?CN=([A-Za-z0-9_-]+))?", text)
+        if v:
+            what = v.group(1).lower()
+            code = "revoked" if "revoked" in what else "expired" if "expired" in what and "crl" not in what else "cert"
+            if "crl has expired" in what:
+                code = "crl"
+            dev = v.group(2) if v.group(2) and NAME_RE.match(v.group(2)) else (name or "-")
+            k = (dev if code != "crl" else "-", code, network(src))
+        elif "TLS key negotiation failed" in text:
+            k = (name or "-", "handshake", network(src))
+        elif "[UNDEF] Inactivity timeout" in text:
+            k = ("-", "handshake", network(src))
+        elif re.match(r"^TLS Error: (tls-crypt unwrapping failed|incoming packet authentication failed|cannot locate HMAC)", text):
+            # (the line before it says the same thing again)
+            k = (name or "-", "key", network(src))
+        elif "Bad encapsulated packet length" in text:
+            k = (name or "-", "garbage", network(src))
+        else:
+            return
+        self.failed(errors, k[0], k[1], k[2], t)
+
+    def failed(self, errors, dev, code, net, t):
+        n, _ = errors.get((dev, code, net), (0, 0))
+        errors[(dev, code, net)] = (n + 1, t)
+
+    def openvpn(self, entries):
+        errors = {}
+        for e in entries:
+            unit = e.get("_SYSTEMD_UNIT", "")
+            if unit in OVPN_UNITS:
+                self.openvpn_line(e["t"], unit, e["MESSAGE"], errors)
+            elif e.get("UNIT") in OVPN_UNITS and e.get("MESSAGE_ID") == M_STOPPED:
+                for k in [k for k in self.s["ovpn"] if k.startswith(e["UNIT"] + "|")]:
+                    self.down(e["t"], k, "server")
+        # a scan can bring thousands of addresses: keep the biggest, add up the rest
+        size = 0
+        try:
+            size = os.path.getsize(self.dayfile(self.now))
+        except OSError:
+            pass
+        rows = sorted(errors.items(), key=lambda x: -x[1][0])
+        if size > DAY_LIMIT:
+            rows = [r for r in rows if r[0][0] != "-"]
+        rest = {}
+        for (dev, code, net), (n, t) in rows[60:]:
+            a, b = rest.get((dev, code), (0, 0))
+            rest[(dev, code)] = (a + n, max(b, t))
+        for (dev, code, net), (n, t) in rows[:60]:
+            self.add(t, "err", dev, "openvpn", code, net, n)
+        for (dev, code), (n, t) in rest.items():
+            self.add(t, "err", dev, "openvpn", code, "-", n)
+
+    def openvpn_status(self):
+        """The status files say who is connected: put right what the log missed."""
+        for unit, files in STATUS.items():
+            override = os.environ.get("VPN_REPORT_STATUS_B" if unit == OVPN_UNITS[1] else "VPN_REPORT_STATUS")
+            path = override if override is not None else next((f for f in files if os.path.exists(f)), "")
+            text = read(path) if path else ""
+            m = re.search(r"^TIME,[^,]*,(\d+)", text, re.M)
+            if not m:
+                continue
+            at = int(m.group(1))
+            if self.now - at > 180:               # an old file says nothing about now
+                continue
+            seen = set()
+            for line in text.splitlines():
+                f = line.split(",")
+                if f[0] != "CLIENT_LIST" or len(f) < 9 or f[1] == "UNDEF" or not NAME_RE.match(f[1]) or not f[8].isdigit():
+                    continue
+                src = re.sub(r"^(udp|tcp)[46]?(-server)?:", "", f[2])
+                key = "%s|%s|%s" % (unit, f[1], src)
+                seen.add(key)
+                if key not in self.s["ovpn"] and self.s["closed"].get(key, 0) < at - 60 \
+                        and self.s["closed"].get(key, 0) < int(f[8]):
+                    # connected before recording began, or its log line is gone
+                    self.up(int(f[8]), unit, f[1], src)
+            for key in [k for k in self.s["ovpn"] if k.startswith(unit + "|")]:
+                if key not in seen and self.s["ovpn"][key]["t"] < at - 5:
+                    self.down(at, key, "unknown")
+
+    # -- WireGuard
+
+    def wireguard(self, gap):
+        if "wireguard" not in self.units:
+            return
+        names, n = {}, ""
+        for line in read(conf("WG_CONF", "/etc/wireguard/wg0.conf")).splitlines():
+            if line.startswith("# BEGIN_PEER "):
+                n = line.split()[2]
+            elif line.startswith("PublicKey") and n:
+                names[line.split("=", 1)[1].strip()] = n
+                n = ""
+        dump = run([os.environ.get("WG", "wg"), "show", "wg0", "dump"])
+        if not dump:
+            # the interface is down: everyone on it is off
+            for name, p in self.s["wg"].items():
+                if p.get("on"):
+                    self.wg_down(name, p, self.now, "server")
+            return
+        for line in dump.splitlines()[1:]:
+            f = line.split("\t")
+            if len(f) < 5 or f[0] not in names or not NAME_RE.match(names[f[0]]):
+                continue
+            name, net, hs = names[f[0]], network(f[2]), int(f[4]) if f[4].isdigit() else 0
+            p = self.s["wg"].setdefault(name, {"hs": 0, "on": False, "t": 0, "net": "-"})
+            if p["on"]:
+                if hs < p["hs"]:                    # the interface was restarted: counters begin again
+                    self.wg_down(name, p, self.now if not hs else min(self.now, hs), "server")
+                elif hs - p["hs"] > WG_WINDOW and not gap:
+                    self.wg_down(name, p, p["hs"] + WG_WINDOW, "quiet")   # gone and back between two looks
+                elif self.now - hs > WG_WINDOW:
+                    p["hs"] = hs
+                    self.wg_down(name, p, hs + WG_WINDOW, "quiet")
+            if not p["on"] and hs and self.now - hs <= WG_WINDOW:
+                # back, at its first handshake (or this one, if it's the first we see)
+                p.update(on=True, t=hs, net=net)
+                self.add(hs, "up", name, "wireguard", net)
+            elif p["on"] and net != "-" and net != p["net"]:
+                self.add(self.now, "roam", name, "wireguard", net)
+                p["net"] = net
+            p["hs"] = hs
+        for name in [x for x in self.s["wg"] if x not in names.values()]:
+            p = self.s["wg"].pop(name)
+            if p.get("on"):
+                self.add(self.now, "down", name, "wireguard", "unknown", p["t"], p["net"])
+
+    def wg_down(self, name, p, t, reason):
+        t = max(int(t), p["t"])
+        self.add(t, "down", name, "wireguard", reason, p["t"], p["net"])
+        p["on"] = False
+
+    # -- the server and its services
+
+    def services(self, entries):
+        ids = {u: i for i, us in self.units.items() for u in us}
+        for e in entries:
+            u, mid = e.get("UNIT"), e.get("MESSAGE_ID")
+            if u not in ids:
+                continue
+            if mid == M_STARTED:
+                self.add(e["t"], "svc", ids[u], "start", u)
+                self.s["svc"][u] = "active"
+            elif mid == M_STOPPED:
+                self.add(e["t"], "svc", ids[u], "stop", u)
+                self.s["svc"][u] = "inactive"
+            elif mid in M_FAILED and self.s["svc"].get(u) != "failed":
+                self.add(e["t"], "svc", ids[u], "fail", u)
+                self.s["svc"][u] = "failed"
+        # what they are now, in case the journal missed it
+        if ids:
+            order = sorted(ids)
+            states = run([os.environ.get("SYSTEMCTL", "systemctl"), "is-active"] + order).split("\n")
+            for u, st in zip(order, states):
+                st = "active" if st == "active" else "failed" if st == "failed" else "inactive" if st in ("inactive", "unknown") else None
+                if st is None:
+                    continue                       # starting or stopping: the next run knows
+                was = self.s["svc"].get(u)
+                if was is not None and was != st:
+                    self.add(self.now, "svc", ids[u], {"active": "start", "failed": "fail"}.get(st, "stop"), u)
+                self.s["svc"][u] = st
+
+    def server(self, gap):
+        boot = read(os.environ.get("VPN_REPORT_BOOT_ID", "/proc/sys/kernel/random/boot_id")).strip()
+        m = re.search(r"^btime (\d+)", read(os.environ.get("VPN_REPORT_STAT", "/proc/stat")), re.M)
+        last = self.s.get("last", 0)
+        if boot and self.s.get("boot") and boot != self.s["boot"]:
+            at = min(int(m.group(1)) if m else self.now, self.now)
+            off = min(last, at) if last else at
+            self.add(at, "reboot", "-", off)
+            for k in list(self.s["ovpn"]):
+                self.down(off, k, "server")
+            for name, p in self.s["wg"].items():
+                if p.get("on"):
+                    self.wg_down(name, p, off, "server")
+                p["hs"] = 0
+            for u in self.s["svc"]:
+                self.s["svc"][u] = None
+        elif gap:
+            self.add(self.now, "gap", "-", last)
+        self.s["boot"] = boot or self.s.get("boot")
+        ip = read(os.environ.get("VPN_REPORT_ENDPOINT", "/var/lib/vpn-sync/endpoint")).strip()
+        if ip and self.s.get("ip") and ip != self.s["ip"]:
+            self.add(self.now, "ipchange", "-", "")
+        if ip:
+            self.s["ip"] = ip
+
+    def pauses(self, since):
+        for e in journal(["-t", "vpn-usage"], "usage", self.s, since):
+            m = re.match(r"^([A-Za-z0-9_-]{1,15}) (paused by hand|paused: daily|paused: monthly|resumed by hand|has internet again)", e["MESSAGE"])
+            if not m:
+                continue
+            kind = "pause" if m.group(2).startswith("paused") else "resume"
+            why = "hand" if "hand" in m.group(2) else "daily" if "daily" in m.group(2) else "monthly" if "monthly" in m.group(2) else "period"
+            self.add(e["t"], kind, m.group(1), why)
+        for e in journal(["-k"], "kernel", self.s, since):
+            m = re.search(r"Out of memory: Killed process \d+ \(([^)]{1,30})\)", e["MESSAGE"])
+            if m:
+                self.add(e["t"], "oom", "-", m.group(1))
+
+    # -- files
+
+    def dayfile(self, t):
+        return os.path.join(DIR, time.strftime("day-%Y-%m-%d.tsv", time.gmtime(t)))
+
+    def save(self):
+        days = {}
+        for t, line in sorted(self.out, key=lambda x: x[0]):
+            if t >= self.now - KEEP_DAYS * 86400:
+                days.setdefault(self.dayfile(t), []).append(line)
+        for f, lines in days.items():
+            with open(os.open(f, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as h:
+                h.write("\n".join(lines) + "\n")
+        oldest = self.dayfile(self.now - KEEP_DAYS * 86400)
+        for f in glob.glob(os.path.join(DIR, "day-*.tsv")):
+            if f < oldest:
+                os.unlink(f)
+        self.s["closed"] = {k: t for k, t in self.s["closed"].items() if t > self.now - 900}
+        self.s["last"] = self.now
+        if self.first:
+            self.s["since"] = self.now
+        tmp = os.path.join(DIR, "state.json.new")
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as h:
+            json.dump(self.s, h)
+        os.replace(tmp, os.path.join(DIR, "state.json"))
+
+    def collect(self):
+        self.units = service_units()
+        since = self.now - 86400                   # the first time, as far back as a report goes
+        last = self.s.get("last", 0)
+        gap = bool(last) and self.now - last > 300
+        self.server(gap)
+        args = []
+        for u in OVPN_UNITS + [u for us in self.units.values() for u in us if u not in OVPN_UNITS]:
+            args += ["-u", u]
+        entries = journal(args, "units", self.s, since)
+        self.openvpn(entries)
+        self.openvpn_status()
+        self.wireguard(gap)
+        self.services(entries)
+        self.pauses(since)
+        self.save()
+
+
+# ---------------------------------------------------------------- analysis
+
+def load_events():
+    ev = []
+    for f in sorted(glob.glob(os.path.join(DIR, "day-*.tsv"))):
+        for line in read(f).splitlines():
+            x = line.split("\t")
+            if len(x) >= 3 and x[0].isdigit():
+                ev.append([int(x[0])] + x[1:])
+    ev.sort(key=lambda e: e[0])
+    return ev
+
+
+def device_names(state):
+    names = set(state.get("wg", {}))
+    idx = os.path.join(conf("OVPN_PKI", "/etc/openvpn/server/easy-rsa/pki"), "index.txt")
+    for line in read(idx).splitlines():
+        m = re.match(r"^V.*/CN=([A-Za-z0-9_-]{1,15})$", line)
+        if m and m.group(1) != "server":
+            names.add(m.group(1))
+    return names
+
+
+def merged(spans):
+    out = []
+    for a, b in sorted(spans):
+        if out and a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
+def analyse(hours):
+    try:
+        st = json.loads(read(os.path.join(DIR, "state.json")) or "{}")
+    except ValueError:
+        st = {}
+    now = int(os.environ.get("VPN_REPORT_NOW", time.time()))
+    start = now - hours * 3600
+    last, since = st.get("last", 0), st.get("since", 0)
+    end = min(now, last + 120) if last else now           # nothing is known after the last look
+    ev = load_events()
+    segs = {}                                             # device -> [(a, b, vpn, reason, net)]
+    for e in ev:
+        if e[1] == "down" and len(e) >= 7:
+            a, b = int(e[5]), e[0]
+            if b >= start:
+                segs.setdefault(e[2], []).append((a, b, e[3], e[4], e[6]))
+    for key, c in st.get("ovpn", {}).items():
+        segs.setdefault(key.split("|")[1], []).append((c["t"], end, "openvpn", "open", c["net"]))
+    for name, p in st.get("wg", {}).items():
+        if p.get("on"):
+            segs.setdefault(name, []).append((p["t"], end, "wireguard", "open", p["net"]))
+    win = [e for e in ev if e[0] >= start]
+    reboots = [(int(e[3]) if e[3].isdigit() else e[0], e[0]) for e in win if e[1] == "reboot" and len(e) > 3]
+    # networks each device used, for failed attempts that don't say who they were
+    nets = {}
+    for d, ss in segs.items():
+        nets[d] = set(s[4] for s in ss if s[4] != "-")
+    for e in win:
+        if e[1] in ("up", "roam") and len(e) > 4 and e[4] != "-":
+            nets.setdefault(e[2], set()).add(e[4])
+    errs = {}                                             # (dev, vpn, code, own|near) -> [n, last]
+    for e in win:
+        if e[1] != "err" or len(e) < 7:
+            continue
+        n = int(e[6]) if e[6].isdigit() else 1
+        if e[2] != "-":
+            who = [(e[2], "own")]
+        else:
+            who = [("-", "own")]
+            if e[4] in ("handshake", "key") and e[5] != "-":
+                who += [(d, "near") for d, s in nets.items() if e[5] in s]
+        for d, how in who:
+            x = errs.setdefault((d, e[3], e[4], how), [0, 0])
+            x[0] += n
+            x[1] = max(x[1], e[0])
+    paused, pause_ev = {}, {}
+    for e in ev:
+        if e[1] in ("pause", "resume") and len(e) > 3:
+            paused[e[2]] = e[1] == "pause"
+            if e[0] >= start:
+                pause_ev.setdefault(e[2], []).append(e)
+    try:
+        for line in open("/var/lib/vpn-sync/usage/paused.tsv" if "VPN_REPORT_PAUSED" not in os.environ else os.environ["VPN_REPORT_PAUSED"]):
+            paused[line.split("\t")[0]] = True
+    except OSError:
+        pass
+
+    # services
+    svc, svc_events = {}, {}
+    for e in win:
+        if e[1] == "svc" and len(e) > 3:
+            svc_events.setdefault(e[2], []).append(e)
+    for i in sorted(set(service_units()) | set(svc_events)):
+        units = service_units().get(i, [])
+        states = [st.get("svc", {}).get(u) for u in units]
+        state = "failed" if "failed" in states else "inactive" if "inactive" in states else "active" if states and all(s == "active" for s in states) else "unknown"
+        restarts = fails = down = 0
+        opened = {}
+        for e in svc_events.get(i, []):
+            u = e[4] if len(e) > 4 else "-"
+            if e[3] == "fail":
+                fails += 1
+            if e[3] in ("stop", "fail"):
+                opened.setdefault(u, e[0])
+            elif e[3] == "start":
+                if u in opened:
+                    down += e[0] - opened.pop(u)
+                    restarts += 1
+        for u, t in opened.items():
+            down += max(0, end - t)
+        svc[i] = (restarts, fails, down, state)
+
+    out, issues = [], []
+    devs = []
+    for d in sorted(set(device_names(st)) | set(segs) | set(k[0] for k in errs if k[0] != "-")):
+        ss = sorted((max(a, start), b, v, r, n) for a, b, v, r, n in segs.get(d, []) if b >= start)
+        spans = merged([(a, b) for a, b, _, _, _ in ss])
+        online = sum(b - a for a, b in spans)
+        connects = sum(1 for e in win if e[1] == "up" and e[2] == d)
+        drops = [s for s in ss if s[3] != "open"]
+        inter = faults = quiet = 0
+        longest = 0
+        for x, y in zip(spans, spans[1:]):
+            gap = y[0] - x[1]
+            longest = max(longest, gap)
+            if 0 < gap <= INTERRUPTION:
+                ended = set(s[3] for s in ss if s[1] == x[1])
+                if ended - {"left", "closed", "replaced"}:      # not one the device chose
+                    inter += 1
+                if ended & {"timeout", "reset", "tls", "unknown"} and "server" not in ended:
+                    faults += 1
+                elif ended == {"quiet"}:
+                    quiet += 1
+        reasons = {}
+        for s in drops:
+            reasons[s[3]] = reasons.get(s[3], 0) + 1
+        live = any(s[3] == "open" for s in ss)
+        own = {k[2]: v for k, v in errs.items() if k[0] == d and k[3] == "own"}
+        near = {k[2]: v for k, v in errs.items() if k[0] == d and k[3] == "near"}
+        iss = []
+        for code in ("revoked", "expired", "cert"):
+            if code in own:
+                iss.append(("bad", code, own[code][0]))
+        # one profile on two devices: it keeps being replaced from another network within minutes
+        o = [s for s in ss if s[2] == "openvpn"]
+        swaps = sum(1 for s, t in zip(o, o[1:]) if s[3] == "replaced" and t[4] != s[4] and s[1] - s[0] < 900)
+        if swaps >= 4:
+            iss.append(("warn", "shared", swaps))
+        if faults >= 3:
+            iss.append(("warn", "interrupted", faults))
+        if quiet >= 3:
+            iss.append(("warn" if quiet >= 6 else "info", "quiet", quiet))
+        if reasons.get("timeout", 0) >= 3:
+            iss.append(("warn" if faults else "info", "timeouts", reasons["timeout"]))
+        if reasons.get("reset", 0) >= 3:
+            iss.append(("warn" if faults else "info", "resets", reasons["reset"]))
+        hand = own.get("handshake", [0, 0])[0] + near.get("handshake", [0, 0])[0]
+        if hand >= 3:
+            iss.append(("warn", "handshake", hand))
+        if reasons.get("server", 0):
+            iss.append(("info", "server", reasons["server"]))
+        for e in pause_ev.get(d, []):
+            if e[1] == "pause":
+                iss.append(("info", "paused", e[3]))
+                break
+        if paused.get(d):
+            verdict = "paused"
+        elif any(i[0] == "bad" for i in iss):
+            verdict = "problem"
+        elif not ss and hand >= 3:
+            verdict = "problem"
+        elif faults >= 3 or quiet >= 6 or swaps >= 4:
+            verdict = "unstable"
+        elif not ss:
+            verdict = "unused"
+        else:
+            verdict = "good"
+        devs.append((d, verdict, online, connects, len(drops), inter, longest, len(nets.get(d, ())), int(live), ss, reasons, iss))
+
+    out.append(("REPORT", now, start, since, last))
+    for d, verdict, online, connects, nd, inter, longest, nn, live, ss, reasons, iss in devs:
+        out.append(("DEV", d, verdict, online, connects, nd, inter, longest, nn, live))
+        for a, b, v, r, n in ss:
+            out.append(("SEG", d, v, a, b, r, n))
+        for r, n in sorted(reasons.items(), key=lambda x: -x[1]):
+            out.append(("REASON", d, r, n))
+        for i in iss:
+            out.append(("ISSUE", d) + i)
+    for (d, v, code, how), (n, t) in sorted(errs.items()):
+        out.append(("ERR", d, v, code, n, t, how))
+    if not last or now - last > 600:
+        issues.append(("bad", "notrecording", max(0, now - last) if last else 0))
+    if since and since > start:
+        issues.append(("info", "since", since))
+    for i, (restarts, fails, down, state) in svc.items():
+        if state in ("failed", "inactive"):
+            issues.append(("bad", "svcdown", i, state))
+        elif fails:
+            issues.append(("warn", "svcfail", i, fails))
+    for off, on in reboots:
+        issues.append(("info", "reboot", on, max(0, on - off)))
+    oom = sum(1 for e in win if e[1] == "oom")
+    if oom:
+        issues.append(("warn", "oom", oom))
+    if any(e[1] == "ipchange" for e in win):
+        issues.append(("info", "ipchange", sum(1 for e in win if e[1] == "ipchange")))
+    if any(k[2] == "crl" for k in errs):
+        issues.append(("bad", "crl", sum(v[0] for k, v in errs.items() if k[2] == "crl")))
+    strangers = sum(v[0] for k, v in errs.items() if k[0] == "-" and k[2] in ("handshake", "key", "garbage"))
+    if strangers:
+        issues.append(("info", "strangers", strangers))
+    for i in issues:
+        out.append(("ISSUE", "-") + i)
+    for i, s in svc.items():
+        out.append(("SVC", i) + s)
+    for e in win:
+        if e[1] in ("reboot", "ipchange", "oom", "gap", "svc", "pause", "resume"):
+            out.append(("EV", e[0], e[1], e[2], e[3] if len(e) > 3 else ""))
+    out.append(("END",))
+    return out
+
+
+# ---------------------------------------------------------------- to read
+
+def span(s):
+    s = int(s)
+    if s < 60:
+        return "%d s" % s
+    if s < 3600:
+        return "%d min" % (s // 60)
+    return "%d h %d min" % (s // 3600, s % 3600 // 60) if s % 3600 >= 60 else "%d h" % (s // 3600)
+
+
+def times(n):
+    return "once" if str(n) == "1" else "%s times" % n
+
+
+VPN = {"openvpn": "OpenVPN", "wireguard": "WireGuard", "reality": "Reality"}
+VERDICT = {"good": "good", "unstable": "unstable", "problem": "problem", "paused": "paused", "unused": "not connected"}
+REASON = {"left": "disconnected by the device", "closed": "closed", "timeout": "timed out", "reset": "connection reset", "tls": "TLS error",
+          "replaced": "replaced by a new connection", "server": "VPN or server stopped", "quiet": "went quiet (WireGuard gives no reason)",
+          "unknown": "unknown"}
+
+
+def issue_text(code, a, b=""):
+    n = int(a) if str(a).isdigit() else 0
+    return {
+        "revoked": "Its OpenVPN certificate is revoked; it was refused %s. It needs a new profile." % times(a),
+        "expired": "Its OpenVPN certificate has expired; it was refused %s. It needs a new profile." % times(a),
+        "cert": "Its OpenVPN certificate was refused %s." % times(a),
+        "shared": "The same profile may be in use on two devices: they replaced each other %s times." % a,
+        "interrupted": "The connection was interrupted %s times and came back within 10 minutes." % a,
+        "quiet": "WireGuard went quiet and came back within 10 minutes, %s times. A sleeping phone does this too." % a,
+        "timeouts": "OpenVPN timed out %s times: the device lost its network, or the connection was dropped on the way." % a,
+        "resets": "OpenVPN's connection was reset %s times, by the device or on the way." % a,
+        "handshake": "%s OpenVPN handshakes from this device or its network started but never finished: packets may be dropped on the way." % a,
+        "server": "It was dropped %s because its VPN or the server stopped." % times(a),
+        "paused": "It was paused (%s)." % {"hand": "by hand", "daily": "daily limit", "monthly": "monthly limit"}.get(str(a), a),
+        "notrecording": "Nothing has been recorded for %s." % span(n) if n else "Nothing has been recorded yet.",
+        "since": "Recording began %s; the report covers less than it asks for. OpenVPN before that comes from its log." % time.strftime("%F %H:%M", time.localtime(n)),
+        "svcdown": "%s isn't running (%s)." % (VPN.get(str(a), a), b),
+        "svcfail": "%s failed %s." % (VPN.get(str(a), a), times(b or 0)),
+        "reboot": "The server restarted at %s (no data for %s)." % (time.strftime("%H:%M", time.localtime(n)), span(b or 0)),
+        "oom": "The server ran out of memory %s." % times(a),
+        "ipchange": "The server's IP address changed.",
+        "crl": "OpenVPN's revocation list has expired: it refuses every device.",
+        "strangers": "%s failed OpenVPN attempts from addresses that never said who they were (mostly scans)." % a,
+    }.get(code, code)
+
+
+def text(rows, only):
+    by = {}
+    for r in rows:
+        by.setdefault(r[0], []).append(r)
+    _, now, start, since, last = by["REPORT"][0]
+    print("%s to %s" % (time.strftime("%F %H:%M", time.localtime(start)), time.strftime("%F %H:%M", time.localtime(now))))
+    devs = [d for d in by.get("DEV", []) if not only or d[1] == only]
+    if only and not devs:
+        print("%s: nothing recorded" % only)
+        return 66
+    if not only:
+        for i in by.get("ISSUE", []):
+            if i[1] == "-":
+                print("%s %s" % ({"bad": "!!", "warn": "! "}.get(i[2], "  "), issue_text(i[3], *i[4:6])))
+        for s in by.get("SVC", []):
+            print("   %-12s %s, %d restarts, %d failures%s" % (VPN.get(s[1], s[1]), s[5], s[2], s[3], ", down %s" % span(s[4]) if s[4] else ""))
+        print()
+        print("%-16s %-14s %12s %9s %6s %13s" % ("DEVICE", "STATE", "ONLINE", "CONNECTS", "DROPS", "INTERRUPTIONS"))
+    for d in devs:
+        print("%-16s %-14s %12s %9d %6d %13d" % (d[1], VERDICT[d[2]], span(d[3]), d[4], d[5], d[6]) if not only else
+              "%s: %s. Online %s, connected %s, dropped %s, longest offline %s." % (d[1], VERDICT[d[2]], span(d[3]), times(d[4]), times(d[5]), span(d[7])))
+        if only:
+            for r in by.get("REASON", []):
+                if r[1] == only:
+                    print("  %3d x %s" % (r[3], REASON.get(r[2], r[2])))
+            for i in by.get("ISSUE", []):
+                if i[1] == only:
+                    print("%s %s" % ({"bad": "!!", "warn": "! "}.get(i[2], "  "), issue_text(i[3], *i[4:6])))
+            for s in by.get("SEG", []):
+                if s[1] == only:
+                    print("  %s to %s  %s  %s" % (time.strftime("%H:%M", time.localtime(s[3])), "now  " if s[5] == "open" else time.strftime("%H:%M", time.localtime(s[4])),
+                                                  VPN.get(s[2], s[2]), "" if s[5] == "open" else REASON.get(s[5], s[5])))
+    return 0
+
+
+def usage():
+    for line in read(__file__).splitlines()[1:]:
+        if not line.startswith("#"):
+            break
+        print(line[2:])
+    return 64
+
+
+def locked():
+    os.makedirs(DIR, exist_ok=True)
+    f = open(os.path.join(DIR, "lock"), "w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX)
+    except OSError:
+        pass
+    return f
+
+
+def main(argv):
+    if os.geteuid() != 0 and "VPN_REPORT_DIR" not in os.environ:
+        sys.stderr.write("must run as root\n")
+        return 77
+    cmd, rest, hours = (argv[0] if argv else ""), argv[1:], 24
+    if "--hours" in rest:
+        i = rest.index("--hours")
+        if i + 1 >= len(rest) or not rest[i + 1].isdigit() or not 1 <= int(rest[i + 1]) <= MAX_HOURS:
+            sys.stderr.write("--hours: 1 to %d\n" % MAX_HOURS)
+            return 64
+        hours = int(rest[i + 1])
+        rest = rest[:i] + rest[i + 2:]
+    if rest and (len(rest) > 1 or not NAME_RE.match(rest[0])):
+        sys.stderr.write("invalid device name\n")
+        return 64
+    if cmd in ("show", "text"):
+        tz = read("/var/lib/vpn-sync/usage/tz").strip()     # the owner's time zone, as vpn-usage
+        if re.match(r"^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$", tz):
+            os.environ["TZ"] = tz
+            time.tzset()
+    os.umask(0o077)
+    if cmd == "collect" and not rest:
+        with locked():
+            Recorder().collect()
+        return 0
+    if cmd == "show" and not rest:
+        with locked():
+            rows = analyse(hours)
+        for r in rows:
+            print("\t".join(clean(x) for x in r))
+        return 0
+    if cmd == "text":
+        with locked():
+            rows = analyse(hours)
+        return text(rows, rest[0] if rest else "")
+    if cmd == "forget" and rest:
+        with locked():
+            for f in glob.glob(os.path.join(DIR, "day-*.tsv")):
+                keep = [l for l in read(f).splitlines() if len(l.split("\t")) < 3 or l.split("\t")[2] != rest[0]]
+                with open(f, "w", encoding="utf-8") as h:
+                    h.write("".join(l + "\n" for l in keep))
+            r = Recorder()
+            r.s["ovpn"] = {k: v for k, v in r.s["ovpn"].items() if k.split("|")[1] != rest[0]}
+            r.s["wg"].pop(rest[0], None)
+            if not r.first:
+                with open(os.path.join(DIR, "state.json"), "w", encoding="utf-8") as h:
+                    json.dump(r.s, h)
+        return 0
+    return usage()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except BrokenPipeError:
+        sys.exit(0)
