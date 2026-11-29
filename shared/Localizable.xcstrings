@@ -1186,16 +1186,6 @@
         }
       }
     },
-    "%@, fixed by the protocol": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@，由协议固定"
-          }
-        }
-      }
-    },
     "%@, pauses at 100%%": {
       "localizations": {
         "zh-Hans": {
@@ -2324,16 +2314,6 @@
         }
       }
     },
-    "Also install IPsec/IKEv2": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "同时安装 IPsec/IKEv2"
-          }
-        }
-      }
-    },
     "Also install VLESS + Reality": {
       "localizations": {
         "zh-Hans": {
@@ -2561,16 +2541,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "根据服务器自己的计数器逐日累计。"
-          }
-        }
-      }
-    },
-    "Built into macOS, iOS, Windows and Android, no app needed. Uses hwdsl2's setup-ipsec-vpn in IKEv2-only mode; every device gets an IKEv2 profile. Open UDP 500 and 4500 in the server's firewall.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "macOS、iOS、Windows 和 Android 内置支持，无需安装应用。使用 hwdsl2 的 setup-ipsec-vpn（仅 IKEv2 模式）；每台设备都会得到一个 IKEv2 配置文件。请在服务器防火墙中开放 UDP 500 和 4500。"
           }
         }
       }
@@ -4410,37 +4380,6 @@
         }
       }
     },
-    "IKEv2": {},
-    "IKEv2 for Android (strongSwan)": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "适用于 Android 的 IKEv2（strongSwan）"
-          }
-        }
-      }
-    },
-    "IKEv2 for Windows": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "适用于 Windows 的 IKEv2"
-          }
-        }
-      }
-    },
-    "IKEv2 for iPhone, iPad and Mac": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "适用于 iPhone、iPad 和 Mac 的 IKEv2"
-          }
-        }
-      }
-    },
     "In %@": {
       "localizations": {
         "zh-Hans": {
@@ -4501,6 +4440,16 @@
         }
       }
     },
+    "Installing… a fresh OpenVPN install takes a few minutes. Keep this window open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在安装… 全新安装 OpenVPN 需要几分钟。请保持此窗口打开。"
+          }
+        }
+      }
+    },
     "Installs on %@ next to what's there. VPNs get a link and QR code for every device; on Lightsail their ports are opened for you, after a snapshot.": {
       "localizations": {
         "zh-Hans": {
@@ -4521,7 +4470,6 @@
         }
       }
     },
-    "IPsec/IKEv2": {},
     "If it was stopped and started, its IP may have changed. Add Lightsail access in VPN Sync Settings so it's found automatically, or enter the new IP in VPN Sync.": {
       "localizations": {
         "zh-Hans": {
@@ -4678,16 +4626,6 @@
         }
       }
     },
-    "Install IKEv2 Profile on This Mac": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在这台 Mac 上安装 IKEv2 配置文件"
-          }
-        }
-      }
-    },
     "Install OpenVPN": {
       "localizations": {
         "zh-Hans": {
@@ -4734,16 +4672,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "用免费 Apple ID 安装时，VPN Sync 每 7 天需要用 Xcode 重新安装一次。"
-          }
-        }
-      }
-    },
-    "Installing… a fresh OpenVPN or IPsec install takes a few minutes. Keep this window open.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在安装…全新安装 OpenVPN 或 IPsec 需要几分钟。请保持这个窗口打开。"
           }
         }
       }
@@ -6107,16 +6035,6 @@
         }
       }
     },
-    "One or more names, separated by commas, spaces or new lines. Each device gets a profile for every VPN on %@: OpenVPN, WireGuard and IKEv2.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "一个或多个名称，用逗号、空格或换行分隔。每台设备都会得到 %@ 上每种 VPN 的配置文件：OpenVPN、WireGuard 和 IKEv2。"
-          }
-        }
-      }
-    },
     "One or more names, separated by commas, spaces or new lines. Each device gets a profile for every VPN on %@: OpenVPN, WireGuard.": {
       "localizations": {
         "zh-Hans": {
@@ -6193,16 +6111,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开 Lightsail 控制台"
-          }
-        }
-      }
-    },
-    "Open System Settings → General → Device Management (Profiles) and install “%@”. Then connect from System Settings → VPN.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打开“系统设置 → 通用 → 设备管理（描述文件）”并安装“%@”。然后在“系统设置 → VPN”中连接。"
           }
         }
       }
@@ -7376,12 +7284,12 @@
         }
       }
     },
-    "Revokes its OpenVPN certificate, removes its WireGuard peer and revokes its IKEv2 certificate on %@. This can't be undone.": {
+    "Revokes its OpenVPN certificate, removes its WireGuard peer on %@. This can't be undone.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 %@ 上吊销它的 OpenVPN 证书、移除它的 WireGuard 对端并吊销它的 IKEv2 证书。此操作无法撤销。"
+            "value": "在 %@ 上吊销它的 OpenVPN 证书并移除它的 WireGuard 对端。此操作无法撤销。"
           }
         }
       }
@@ -7536,12 +7444,12 @@
         }
       }
     },
-    "Share a profile to the device that uses it. For IKEv2 on this iPhone: share the iPhone profile, choose Save to Files, open it in Files, then install it in Settings → General → VPN & Device Management. The WireGuard QR code is for the WireGuard app; the Reality link or QR code is for V2Box, Streisand, FoXray or Shadowrocket.": {
+    "Share a profile to the device that uses it. The WireGuard QR code is for the WireGuard app; the Reality link or QR code is for V2Box, Streisand, FoXray or Shadowrocket.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "把配置文件分享到使用它的设备。在这部 iPhone 上使用 IKEv2：分享 iPhone 配置文件，选择“存储到文件”，在“文件”中打开它，然后在“设置 → 通用 → VPN 与设备管理”中安装。WireGuard 二维码用于 WireGuard 应用；Reality 链接或二维码用于 V2Box、Streisand、FoXray 或 Shadowrocket。"
+            "value": "把配置文件分享到使用它的设备。WireGuard 二维码用于 WireGuard 应用；Reality 链接或二维码用于 V2Box、Streisand、FoXray 或 Shadowrocket。"
           }
         }
       }
@@ -8052,16 +7960,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "分享 %@"
-          }
-        }
-      }
-    },
-    "Share a profile to the device that uses it. For IKEv2 on this iPhone: share the iPhone profile, choose Save to Files, open it in Files, then install it in Settings → General → VPN & Device Management. The QR code is for the WireGuard app.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "把配置文件分享给使用它的设备。在这台 iPhone 上使用 IKEv2：分享 iPhone 配置文件，选择“存储到文件”，在“文件”中打开，然后在“设置 → 通用 → VPN 与设备管理”中安装。二维码用于 WireGuard 应用。"
           }
         }
       }
@@ -8709,6 +8607,16 @@
         }
       }
     },
+    "The Lightsail instance shuts down: every device is disconnected until you start it again. Without a static IP it gets a new address when it starts; phones and TVs then need their WireGuard profiles again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lightsail 实例会关机：在你重新启动之前，所有设备都会断开。没有静态 IP 时，它启动后会拿到新地址；手机和电视需要重新导入 WireGuard 配置文件。"
+          }
+        }
+      }
+    },
     "The Lightsail key needs lightsail:GetInstanceMetricData to read this (Settings → Lightsail shows the policy).": {
       "localizations": {
         "zh-Hans": {
@@ -8925,16 +8833,6 @@
         }
       }
     },
-    "The Lightsail instance shuts down: every device is disconnected until you start it again. Without a static IP it gets a new address when it starts; phones and TVs then need their WireGuard and IKEv2 profiles again.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lightsail 实例会关机：在你重新启动之前，所有设备都会断开。没有静态 IP 时，它启动后会拿到新地址；手机和电视需要重新导入 WireGuard 和 IKEv2 配置文件。"
-          }
-        }
-      }
-    },
     "The Mac showed it when it exported the file.": {
       "localizations": {
         "zh-Hans": {
@@ -9095,16 +8993,6 @@
         }
       }
     },
-    "The server rewrites its profiles for %@ and restarts IPsec with a new certificate. Every device then needs its new profile: open it here and share it, or scan its QR code.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "服务器会按 %@ 重写配置文件，并用新证书重新启动 IPsec。之后每台设备都需要新的配置文件：在这里打开并分享，或扫描它的二维码。"
-          }
-        }
-      }
-    },
     "The server rewrites its profiles for %@. Every device then needs its new profile: open it here and share it, or scan its QR code.": {
       "localizations": {
         "zh-Hans": {
@@ -9161,16 +9049,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "这台服务器的可信主机密钥缺失或已损坏；请从 Mac 重新导出服务器。"
-          }
-        }
-      }
-    },
-    "Their OpenVPN certificates are revoked, WireGuard peers removed and IKEv2 certificates revoked. Their profiles stop working. This can't be undone.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "它们的 OpenVPN 证书会被吊销，WireGuard 对端会被移除，IKEv2 证书也会被吊销。它们的配置文件将失效。此操作无法撤销。"
           }
         }
       }
@@ -9465,46 +9343,6 @@
       }
     },
     "UDP": {},
-    "UDP %@ is IKEv2's; pick another OpenVPN port.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDP %@ 是 IKEv2 的端口；请为 OpenVPN 选择其他端口。"
-          }
-        }
-      }
-    },
-    "UDP %@ is IKEv2's; pick another WireGuard port.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDP %@ 是 IKEv2 的端口；请为 WireGuard 选择其他端口。"
-          }
-        }
-      }
-    },
-    "UDP %@ is used by IKEv2.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "UDP %@ 已被 IKEv2 使用。"
-          }
-        }
-      }
-    },
-    "UDP 500 and 4500 for IKEv2": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "IKEv2 使用 UDP 500 和 4500"
-          }
-        }
-      }
-    },
     "udp 51820 tcp 8080 (opened on Lightsail)": {
       "localizations": {
         "zh-Hans": {
@@ -10099,12 +9937,12 @@
         }
       }
     },
-    "Without a static IP it gets a new address when it starts: VPN Sync finds it and updates the profiles, but phones and TVs need their WireGuard and IKEv2 profiles again. A Lightsail static IP avoids this.": {
+    "Without a static IP it gets a new address when it starts: VPN Sync finds it and updates the profiles, but phones and TVs need their WireGuard profiles again. A Lightsail static IP avoids this.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有静态 IP 时，它启动后会拿到新地址：VPN Sync 会找到它并更新配置文件，但手机和电视需要重新导入 WireGuard 和 IKEv2 配置文件。使用 Lightsail 静态 IP 可以避免这个问题。"
+            "value": "没有静态 IP 时，它启动后会拿到新地址：VPN Sync 会找到它并更新配置文件，但手机和电视需要重新导入 WireGuard 配置文件。使用 Lightsail 静态 IP 可以避免这种情况。"
           }
         }
       }

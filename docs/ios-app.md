@@ -2,14 +2,14 @@
 
 A manager for the same servers the Mac app manages. It talks to each server over SSH itself
 (no Mac needed once it's set up) and runs the same server tools the Mac CLI runs. Connecting
-the phone to a VPN stays in the WireGuard / OpenVPN apps and iOS Settings (IKEv2).
+the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
 
 ## Scope (v1)
 
-- **Servers:** every imported server with its services (OpenVPN, WireGuard, IPsec), how many
+- **Servers:** every imported server with its services (OpenVPN, WireGuard, Reality), how many
   devices are online, a 15-minute speed sparkline and limit attention (paused / near a limit).
 - **Server:** Devices · Traffic · Activity, like the Mac.
-  - Above the tabs: the server's ports (OpenVPN, WireGuard, IKEv2, Reality, SSH) and the Check Profiles
+  - Above the tabs: the server's ports (OpenVPN, WireGuard, Reality, SSH) and the Check Profiles
     card: whether the profiles use the server's current IP (Update Profiles runs
     `vpn-endpoint-sync`), and the devices added, removed or given new profiles since the last
     check (from `vpn-export-profiles --hashes`; the fingerprints are kept on the phone).

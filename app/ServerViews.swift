@@ -568,7 +568,6 @@ struct InstallPanel: View {
     @State private var installWG = true
     @State private var wgPort = "443"
     @State private var dns = 3
-    @State private var installIPsec = false
     @State private var installReality = false
     @State private var realityPort = "8443"
     @State private var client = "client"
@@ -583,8 +582,6 @@ struct InstallPanel: View {
     private var hasOVPN: Bool { (probe["OPENVPN"] ?? "none") != "none" }
     private var hasWG: Bool { (probe["WIREGUARD"] ?? "none") != "none" }
     /// nil when the server's tools are too old to report it
-    private var hasIPsec: Bool? { probe["IPSEC"].map { $0 != "none" } }
-    private var willInstallIPsec: Bool { hasIPsec == false && installIPsec }
     private var hasReality: Bool { (probe["REALITY"] ?? "none") != "none" }
     private var willInstallReality: Bool { !hasReality && installReality && probe["REALITY"] != nil }
     private var hasTools: Bool { probe["TOOLS"] == "installed" }
@@ -614,10 +611,6 @@ struct InstallPanel: View {
         if let o = finalOVPN, let w = finalWG, o.proto == "udp", o.port == w {
             return String(localized: "OpenVPN (UDP) and WireGuard can't share a UDP port.")
         }
-        if hasIPsec == true || willInstallIPsec {
-            if let w = finalWG, w == "500" || w == "4500" { return String(localized: "UDP \(w) is IKEv2's; pick another WireGuard port.") }
-            if let o = finalOVPN, o.proto == "udp", o.port == "500" || o.port == "4500" { return String(localized: "UDP \(o.port) is IKEv2's; pick another OpenVPN port.") }
-        }
         if let o = finalOVPN, o.proto == "tcp", o.port == "22" { return String(localized: "TCP 22 is SSH's port.") }
         if willInstallReality {
             if !ok(realityPort) { return String(localized: "Reality port must be 1–65535.") }
@@ -638,7 +631,7 @@ struct InstallPanel: View {
             case .ready:
                 options
             case .installing:
-                Text(willInstallVPN || willInstallIPsec ? "Installing… a fresh OpenVPN or IPsec install takes a few minutes. Keep this window open." : "Setting up…")
+                Text(willInstallVPN || willInstallReality ? "Installing… a fresh OpenVPN install takes a few minutes. Keep this window open." : "Setting up…")
                     .font(.callout)
                 OutputView(text: m.opLog, height: 260)
             case .finished:
@@ -668,7 +661,6 @@ struct InstallPanel: View {
         var parts: [String] = []
         if let o = finalOVPN { parts.append("\(o.proto.uppercased()) \(o.port)") }
         if let w = finalWG { parts.append("UDP \(w)") }
-        if hasIPsec == true || willInstallIPsec { parts.append(String(localized: "UDP 500 and 4500 for IKEv2")) }
         if hasReality, let p = probe["REALITY"]?.split(separator: " ").last { parts.append(String(localized: "TCP \(String(p)) for Reality")) }
         else if willInstallReality { parts.append(String(localized: "TCP \(realityPort) for Reality")) }
         return parts.joined(separator: clauseSep)
@@ -680,10 +672,6 @@ struct InstallPanel: View {
                 GridRow { Text("System").foregroundStyle(.secondary); Text(probe["OS"] ?? String(localized: "unknown")) }
                 GridRow { Text("OpenVPN").foregroundStyle(.secondary); Text(hasOVPN ? "installed (\(probe["OPENVPN"]!.uppercased())), devices kept" : "not installed") }
                 GridRow { Text("WireGuard").foregroundStyle(.secondary); Text(hasWG ? "installed (\(probe["WIREGUARD"]!.uppercased())), devices kept" : "not installed") }
-                GridRow {
-                    Text("IPsec/IKEv2").foregroundStyle(.secondary)
-                    Text(hasIPsec == true ? "installed (\(probe["IPSEC"]!.replacingOccurrences(of: "ikev2", with: "IKEv2, Libreswan"))), will be kept" : "not installed")
-                }
                 if probe["REALITY"] != nil {
                     GridRow { Text("VLESS + Reality").foregroundStyle(.secondary); Text(hasReality ? "installed (\(probe["REALITY"]!.uppercased())), will be kept" : "not installed") }
                 }
@@ -765,15 +753,6 @@ struct InstallPanel: View {
                               : "Both VPNs are installed. Setup adds the server tools and keeps all VPN settings and devices.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            if hasIPsec != true {
-                VStack(alignment: .leading, spacing: 6) {
-                    Toggle("Also install IPsec/IKEv2", isOn: $installIPsec)
-                    Text("Built into macOS, iOS, Windows and Android, no app needed. Uses hwdsl2's setup-ipsec-vpn in IKEv2-only mode; every device gets an IKEv2 profile. Open UDP 500 and 4500 in the server's firewall.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(14)
-                .glassPanel(18)
-            }
             if probe["REALITY"] != nil && !hasReality {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -793,7 +772,7 @@ struct InstallPanel: View {
             HStack {
                 Spacer()
                 Button("Cancel") { onDone() }.keyboardShortcut(.cancelAction)
-                Button(willInstallVPN || willInstallIPsec || willInstallReality ? "Install" : (ovpnPortChanged || wgPortChanged) ? "Set Up and Move" : (hasTools ? "Update Tools" : "Set Up")) { Task { await install() } }
+                Button(willInstallVPN || willInstallReality ? "Install" : (ovpnPortChanged || wgPortChanged) ? "Set Up and Move" : (hasTools ? "Update Tools" : "Set Up")) { Task { await install() } }
                     .keyboardShortcut(.defaultAction).glassButton(prominent: true)
                     .disabled(problem != nil || probe["PKG"] == "unsupported")
             }
@@ -823,7 +802,6 @@ struct InstallPanel: View {
         if !hasWG {
             if installWG { args += ["--wireguard-port", wgPort] } else { args.append("--no-wireguard") }
         }
-        if willInstallIPsec { args.append("--ipsec") }
         if willInstallReality { args += ["--reality", "--reality-port", realityPort] }
         let (code, out) = await m.cli(args, label: String(localized: "Setting up \(name)…"))
         if code == 0 && out.contains("install finished") {

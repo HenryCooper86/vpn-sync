@@ -132,12 +132,12 @@ struct ServerCard: View {
     }
 }
 
-/// OpenVPN · WireGuard · IPsec dots.
+/// OpenVPN · WireGuard · Reality dots.
 struct ServicesStrip: View {
     @ObservedObject var live: ServerLive
     var body: some View {
         HStack(spacing: 12) {
-            ForEach([("openvpn", "OpenVPN"), ("wireguard", "WireGuard"), ("ipsec", "IPsec")], id: \.0) { key, label in
+            ForEach([("openvpn", "OpenVPN"), ("wireguard", "WireGuard"), ("reality", "Reality")], id: \.0) { key, label in
                 if let s = live.services[key], s.state != "missing" {
                     HStack(spacing: 5) {
                         StatusDot(color: s.state == "active" ? Palette.online : s.state == "failed" ? .red : .secondary,

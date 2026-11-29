@@ -6,10 +6,8 @@ import Foundation
 /// `port` is the device's own (source) port, as the server sees it; nil from older server tools.
 struct OVPNConn: Equatable { var realIP: String; var vpnIP: String; var rx: Int64; var tx: Int64; var since: Date; var port: Int? = nil }
 struct WGPeer: Equatable { var endpoint: String?; var vpnIP: String; var rx: Int64; var tx: Int64; var handshake: Date?; var port: Int? = nil }
-/// An IKEv2 device connected now (all its tunnels added up).
-struct IKEConn: Equatable { var realIP: String; var vpnIP: String; var rx: Int64; var tx: Int64; var since: Date; var port: Int? = nil }
 
-/// A port the server listens on (PORT lines). vpn: openvpn, wireguard, ipsec or ssh.
+/// A port the server listens on (PORT lines). vpn: openvpn, wireguard, reality, an add-on or ssh.
 struct ServerPort: Hashable {
     var vpn: String
     var proto: String      // tcp or udp
@@ -65,7 +63,6 @@ func portLabel(_ vpn: String) -> String {
     switch vpn {
     case "openvpn": return "OpenVPN"
     case "wireguard": return "WireGuard"
-    case "ipsec": return "IKEv2"
     case "reality": return "Reality"
     case "ssh": return "SSH"
     default: return AddonNames.get(vpn) ?? vpn
@@ -87,12 +84,12 @@ struct LiveEvent: Identifiable, Equatable {
     let id = UUID()
     let time: Date
     let device: String
-    let vpn: String        // "OpenVPN" / "WireGuard" / "IKEv2"
+    let vpn: String        // "OpenVPN" / "WireGuard"
     let connected: Bool
     let ip: String
 }
 
-/// A service action waiting for confirmation. vpn: "openvpn", "wireguard", "ipsec", "all" or "reboot".
+/// A service action waiting for confirmation. vpn: "openvpn", "wireguard", "reality", an add-on, "all" or "reboot".
 struct ServiceAction: Identifiable, Equatable {
     let server: String
     let vpn: String
@@ -102,7 +99,6 @@ struct ServiceAction: Identifiable, Equatable {
         switch vpn {
         case "openvpn": return "OpenVPN"
         case "wireguard": return "WireGuard"
-        case "ipsec": return "IPsec"
         case "reality": return "Reality"
         default: return String(localized: "all VPNs")
         }

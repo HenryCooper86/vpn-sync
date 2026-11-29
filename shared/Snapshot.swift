@@ -10,7 +10,6 @@ struct ServerSnapshot {
     var ovpn: [String: OVPNConn] = [:]
     var ovpnFileTime = 0                   // when OpenVPN last wrote its status file
     var wg: [String: WGPeer] = [:]
-    var ike: [String: IKEConn] = [:]
     /// What the server listens on (empty in snapshots without PORT lines)
     var ports: [ServerPort] = []
     /// OpenVPN connects/disconnects from its log (instant, unlike the status file)
@@ -47,8 +46,6 @@ struct SnapshotParser {
         case "WG" where f.count >= 7:
             cur.wg[f[1]] = WGPeer(endpoint: f[2] == "-" ? nil : f[2], vpnIP: f[3], rx: i64(4), tx: i64(5),
                                   handshake: i(6) > 0 ? date(6) : nil, port: portField(f))
-        case "IKE" where f.count >= 7:
-            cur.ike[f[1]] = IKEConn(realIP: f[2], vpnIP: f[3], rx: i64(4), tx: i64(5), since: date(6), port: portField(f))
         case "ADDON" where f.count >= 4:
             cur.addons.append(AddonInfo(id: f[1], kind: f[2], name: f[3]))
             AddonNames.set(f[1], f[3])

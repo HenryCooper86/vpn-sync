@@ -4,7 +4,6 @@
 // answers SSH but not the VPN is being blocked on the way (or the VPN isn't running).
 //   OpenVPN    P_CONTROL_HARD_RESET_CLIENT_V2 wrapped in tls-crypt (the server only answers that)
 //   WireGuard  a handshake initiation from VPN Sync's probe peer (vpn-probe-info), never a device's
-//   IKEv2      IKE_SA_INIT on UDP 500, and on 4500 with the non-ESP marker
 //   SSH        the server's banner
 import Foundation
 import Network
@@ -53,7 +52,7 @@ enum ProbeResult: Equatable {
 }
 
 struct PortProbe: Equatable, Identifiable {
-    var vpn: String               // openvpn, wireguard, ipsec, ssh, reality
+    var vpn: String               // openvpn, wireguard, reality, ssh or an add-on
     var proto: String             // tcp, udp
     var port: Int
     var result: ProbeResult
@@ -91,7 +90,7 @@ enum Prober {
             }
             for await r in g { out.append(r) }
         }
-        let order = ["ssh", "openvpn", "wireguard", "ipsec", "reality"]
+        let order = ["ssh", "openvpn", "wireguard", "reality"]
         out.sort { (order.firstIndex(of: $0.vpn) ?? 9, $0.port) < (order.firstIndex(of: $1.vpn) ?? 9, $1.port) }
         let name: String
         switch iface?.type {
@@ -123,10 +122,6 @@ enum Prober {
                 return .failed("no key")
             }
             return await udp(host, p.port, iface, timeout, send: pkt) { $0.first == 2 || $0.first == 3 }
-        case ("ipsec", _):
-            var pkt = IKEProbe.saInit()
-            if p.port == 4500 { pkt = Data(count: 4) + pkt }
-            return await udp(host, p.port, iface, timeout, send: pkt) { !$0.isEmpty }
         case ("reality", _):
             return await tcp(host, p.port, iface, timeout, send: TLSProbe.clientHello(sni: keys?.realitySNI ?? "www.microsoft.com")) { $0.first == 0x16 }
         default:
@@ -370,33 +365,6 @@ enum OpenVPNProbe {
             CCCryptorUpdate(ref, d.baseAddress, data.count, o.baseAddress, data.count, &moved)
         } }
         return out
-    }
-}
-
-// MARK: - IKEv2 IKE_SA_INIT
-
-enum IKEProbe {
-    /// A plain IKE_SA_INIT (AES-CBC-256, SHA-256, MODP-2048). Any answer, even NO_PROPOSAL_CHOSEN
-    /// or INVALID_KE_PAYLOAD, shows the port is reachable both ways.
-    static func saInit() -> Data {
-        func u16(_ v: Int) -> Data { Data([UInt8(v >> 8 & 0xff), UInt8(v & 0xff)]) }
-        func transform(_ type: UInt8, _ id: Int, last: Bool, attr: Data = Data()) -> Data {
-            Data([last ? 0 : 3, 0]) + u16(8 + attr.count) + Data([type, 0]) + u16(id) + attr
-        }
-        let ts = transform(1, 12, last: false, attr: Data([0x80, 0x0e, 0x01, 0x00]))   // AES-CBC, 256-bit key
-            + transform(2, 5, last: false)        // PRF HMAC-SHA256
-            + transform(3, 12, last: false)       // HMAC-SHA256-128
-            + transform(4, 14, last: true)        // MODP-2048
-        let proposal = Data([0, 0]) + u16(8 + ts.count) + Data([1, 1, 0, 4]) + ts
-        let sa = Data([34, 0]) + u16(4 + proposal.count) + proposal                       // next: KE
-        let ke = Data([40, 0]) + u16(8 + 256) + u16(14) + Data([0, 0]) + Data((0..<256).map { _ in UInt8.random(in: 0...255) })
-        let nonce = Data([0, 0]) + u16(4 + 32) + Data((0..<32).map { _ in UInt8.random(in: 0...255) })
-        let body = sa + ke + nonce
-        var hdr = Data((0..<8).map { _ in UInt8.random(in: 0...255) }) + Data(count: 8)  // SPIs
-        hdr += Data([33, 0x20, 34, 0x08]) + Data(count: 4)                                // SA, v2.0, IKE_SA_INIT, initiator, msg 0
-        var len = UInt32(28 + body.count).bigEndian
-        hdr += Data(bytes: &len, count: 4)
-        return hdr + body
     }
 }
 

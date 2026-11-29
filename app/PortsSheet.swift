@@ -50,20 +50,16 @@ struct ChangePortsSheet: View {
         if hasOVPN && valid(ovpnPort) == nil { return String(localized: "OpenVPN port must be 1–65535.") }
         if hasWG && valid(wgPort) == nil { return String(localized: "WireGuard port must be 1–65535.") }
         let ssh = Set(ports.filter { $0.vpn == "ssh" }.map(\.port))
-        let ike = ports.contains { $0.vpn == "ipsec" }
         if hasOVPN, let p = valid(ovpnPort) {
             if ovpnProto == "tcp" && ssh.contains(p) { return String(localized: "TCP \(String(p)) is SSH's port.") }
-            if ovpnProto == "udp" && ike && (p == 500 || p == 4500) { return String(localized: "UDP \(String(p)) is used by IKEv2.") }
         }
         if fbOn {
             guard let p = valid(fbPort) else { return String(localized: "The second OpenVPN port must be 1–65535.") }
             if fbProto == ovpnProto && String(p) == ovpnPort { return String(localized: "The second port can't be the same as the first.") }
             if fbProto == "tcp" && ssh.contains(p) { return String(localized: "TCP \(String(p)) is SSH's port.") }
-            if fbProto == "udp" && ike && (p == 500 || p == 4500) { return String(localized: "UDP \(String(p)) is used by IKEv2.") }
             if fbProto == "udp" && hasWG && valid(wgPort) == p { return String(localized: "OpenVPN and WireGuard can't both use UDP \(String(p)).") }
         }
         if hasWG, let p = valid(wgPort) {
-            if ike && (p == 500 || p == 4500) { return String(localized: "UDP \(String(p)) is used by IKEv2.") }
             if hasOVPN && ovpnProto == "udp" && valid(ovpnPort) == p { return String(localized: "OpenVPN and WireGuard can't both use UDP \(String(p)).") }
         }
         return nil
@@ -113,9 +109,6 @@ struct ChangePortsSheet: View {
                         FormRow(label: "WireGuard", hint: "Now UDP \(String(c.port)). WireGuard always uses UDP.") {
                             TextField("Port", text: $wgPort).textFieldStyle(.roundedBorder).frame(width: 90)
                         }
-                    }
-                    if let ike = ports.text("ipsec") {
-                        FormRow(label: "IKEv2") { Text(String(localized: "\(ike), fixed by the protocol")).foregroundStyle(.secondary) }
                     }
                 }
                 .disabled(working)

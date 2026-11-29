@@ -354,7 +354,7 @@ struct PanelPorts: View {
     let ports: [ServerPort]
     let server: String
     private var items: [(String, String)] {
-        ["openvpn", "wireguard", "ipsec", "reality", "ssh"].compactMap { v in ports.text(v).map { (portLabel(v), $0) } }
+        ["openvpn", "wireguard", "reality", "ssh"].compactMap { v in ports.text(v).map { (portLabel(v), $0) } }
     }
     var body: some View {
         ViewThatFits(in: .horizontal) {

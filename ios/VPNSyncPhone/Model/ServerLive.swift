@@ -5,7 +5,7 @@ import SwiftUI
 /// A device on the server, from its profiles (vpn-export-profiles --list).
 struct DeviceInfo: Identifiable, Hashable {
     let name: String
-    var openvpn = false, wireguard = false, ikev2 = false
+    var openvpn = false, wireguard = false
     var id: String { name }
 }
 
@@ -53,7 +53,6 @@ final class ServerLive: ObservableObject, Identifiable {
     @Published private(set) var services: [String: ServiceState] = [:]
     @Published private(set) var ovpn: [String: OVPNConn] = [:]
     @Published private(set) var wg: [String: WGPeer] = [:]
-    @Published private(set) var ike: [String: IKEConn] = [:]
     @Published private(set) var rates: [String: Rate] = [:]
     @Published private(set) var history: [TrafficPoint] = []          // all devices, last 15 minutes
     @Published private(set) var events: [LiveEvent] = []
@@ -94,7 +93,7 @@ final class ServerLive: ObservableObject, Identifiable {
         guard let hs = wg[n]?.handshake else { return false }
         return (lastSnapshot ?? Date()).timeIntervalSince(hs) < wgOnlineWindow
     }
-    var onlineNames: Set<String> { Set(ovpn.keys).union(wg.keys.filter { wgOnline($0) }).union(ike.keys) }
+    var onlineNames: Set<String> { Set(ovpn.keys).union(wg.keys.filter { wgOnline($0) }) }
     func isOnline(_ n: String) -> Bool { onlineNames.contains(n) }
 
     /// Every device: its profiles, anyone connected, anyone with usage or a limit.
@@ -111,15 +110,13 @@ final class ServerLive: ObservableObject, Identifiable {
 
     func kind(_ n: String) -> DeviceKind { DeviceKind.of(n, platform: devInfo[n]?.platform) }
 
-    /// "WireGuard from 203.0.113.5", "OpenVPN and IKEv2 from …", or nil when offline.
+    /// "WireGuard from 203.0.113.5", "OpenVPN and WireGuard from …", or nil when offline.
     func via(_ n: String) -> String? {
         var vpns: [String] = []
         if ovpn[n] != nil { vpns.append("OpenVPN") }
         if wgOnline(n) { vpns.append("WireGuard") }
-        if ike[n] != nil { vpns.append("IKEv2") }
         guard !vpns.isEmpty else { return nil }
         let from = ovpn[n].map { addressWithPort($0.realIP, $0.port) }
-            ?? ike[n].flatMap { $0.realIP == "-" ? nil : addressWithPort($0.realIP, $0.port) }
             ?? wg[n]?.endpoint.map { addressWithPort($0, wg[n]?.port) }
         let names = ListFormatter.localizedString(byJoining: vpns)
         return from.map { String(localized: "\(names) from \($0)") } ?? names
@@ -134,7 +131,6 @@ final class ServerLive: ObservableObject, Identifiable {
         }
         if let o = ovpn[n] { out.append(("OpenVPN", ports.text("openvpn"), from(o.realIP, o.port), o.vpnIP.isEmpty ? nil : o.vpnIP)) }
         if wgOnline(n), let w = wg[n] { out.append(("WireGuard", ports.text("wireguard"), from(w.endpoint, w.port), w.vpnIP)) }
-        if let k = ike[n] { out.append(("IKEv2", ports.text("ipsec"), from(k.realIP, k.port), k.vpnIP == "-" ? nil : k.vpnIP)) }
         return out
     }
 
@@ -153,7 +149,6 @@ final class ServerLive: ObservableObject, Identifiable {
         return (u.paused.count, near)
     }
 
-    var hasIPsec: Bool { (services["ipsec"]?.state).map { $0 != "missing" } ?? false }
 
     // MARK: running
 
@@ -245,9 +240,7 @@ final class ServerLive: ObservableObject, Identifiable {
             try? await Task.sleep(nanoseconds: 700_000_000)
             reach = ProbeReport(probes: [
                 PortProbe(vpn: "openvpn", proto: "tcp", port: 443, result: .answered(ms: 92)),
-                PortProbe(vpn: "wireguard", proto: "udp", port: 51820, result: .noAnswer),
-                PortProbe(vpn: "ipsec", proto: "udp", port: 500, result: .answered(ms: 88)),
-                PortProbe(vpn: "ipsec", proto: "udp", port: 4500, result: .answered(ms: 90))], network: String(localized: "Wi-Fi"))
+                PortProbe(vpn: "wireguard", proto: "udp", port: 51820, result: .noAnswer)], network: String(localized: "Wi-Fi"))
             return
         }
         if probeKeys == nil { probeKeys = (try? await store.tool(name, "/usr/local/sbin/vpn-probe-info", timeout: 30)).map(ProbeKeys.init(text:)) }
@@ -328,7 +321,7 @@ final class ServerLive: ObservableObject, Identifiable {
             guard f.count == 4, f[0] == "FILE" else { continue }
             now[f[1], default: [:]][f[2]] = f[3]
         }
-        let label = ["openvpn": "OpenVPN", "wireguard": "WireGuard", "ikev2": "IKEv2"]
+        let label = ["openvpn": "OpenVPN", "wireguard": "WireGuard"]
         if let data = UserDefaults.standard.data(forKey: hashKey),
            let before = try? JSONDecoder().decode([String: [String: String]].self, from: data) {
             r.added = now.keys.filter { before[$0] == nil }.sorted(by: Self.order)
@@ -362,7 +355,7 @@ final class ServerLive: ObservableObject, Identifiable {
         devices = out.split(separator: "\n").compactMap { l in
             let f = l.split(separator: "\t").map(String.init)
             guard f.count >= 5, f[0] == "DEVICE" else { return nil }
-            return DeviceInfo(name: f[1], openvpn: f[2] == "1", wireguard: f[3] == "1", ikev2: f[4] == "1")
+            return DeviceInfo(name: f[1], openvpn: f[2] == "1", wireguard: f[3] == "1")
         }
     }
 
@@ -411,20 +404,17 @@ final class ServerLive: ObservableObject, Identifiable {
             else { o[n] = nil }
         }
 
-        // WireGuard (handshake age) and IKEv2 (tunnels): connects and disconnects by comparison
-        let wasWG = Set(wg.keys.filter { wgOnline($0) }), wasIKE = Set(ike.keys)
+        // WireGuard (handshake age): connects and disconnects by comparison
+        let wasWG = Set(wg.keys.filter { wgOnline($0) })
         wg = s.wg
-        let isWG = Set(wg.keys.filter { wgOnline($0) }), isIKE = Set(s.ike.keys)
+        let isWG = Set(wg.keys.filter { wgOnline($0) })
         if !first {
             for n in isWG.subtracting(wasWG).sorted() { addEvent(LiveEvent(time: now, device: n, vpn: "WireGuard", connected: true, ip: s.wg[n]?.endpoint ?? "-")) }
             for n in wasWG.subtracting(isWG).sorted() { addEvent(LiveEvent(time: now, device: n, vpn: "WireGuard", connected: false, ip: wg[n]?.endpoint ?? "-")) }
-            for n in isIKE.subtracting(wasIKE).sorted() { addEvent(LiveEvent(time: now, device: n, vpn: "IKEv2", connected: true, ip: s.ike[n]?.realIP ?? "-")) }
-            for n in wasIKE.subtracting(isIKE).sorted() { addEvent(LiveEvent(time: now, device: n, vpn: "IKEv2", connected: false, ip: ike[n]?.realIP ?? "-")) }
         }
-        ike = s.ike
         ovpn = o
 
-        // speeds: WireGuard and IKEv2 counters are live; OpenVPN's move when its file is rewritten
+        // speeds: WireGuard counters are live; OpenVPN's move when its file is rewritten
         let t = Int(now.timeIntervalSince1970)
         func rate(_ key: String, rx: Int64, tx: Int64, time: Int) -> Rate? {
             defer { prevCounters[key] = (rx, tx, time) }
@@ -438,7 +428,6 @@ final class ServerLive: ObservableObject, Identifiable {
             r[n] = Rate(down: (r[n]?.down ?? 0) + x.down, up: (r[n]?.up ?? 0) + x.up)
         }
         for (n, w) in s.wg where isWG.contains(n) { add(n, rate("wg:\(n)", rx: w.rx, tx: w.tx, time: t)) }
-        for (n, k) in s.ike { add(n, rate("ike:\(n)", rx: k.rx, tx: k.tx, time: t)) }
         if s.ovpnFileTime != prevOVPNFileTime {
             ovpnRates = [:]
             for (n, c) in s.ovpn { if let x = rate("ovpn:\(n)", rx: c.rx, tx: c.tx, time: s.ovpnFileTime) { ovpnRates[n] = x } }

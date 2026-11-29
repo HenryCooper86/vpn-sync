@@ -6,11 +6,11 @@ enum Palette {
     static let online = Color(red: 0.11, green: 0.69, blue: 0.48)
     static let openvpn = Color(red: 0.96, green: 0.69, blue: 0.30)
     static let wireguard = Color.cyan
-    static let ikev2 = Color(red: 0.65, green: 0.55, blue: 0.98)
+    static let other = Color(red: 0.65, green: 0.55, blue: 0.98)
     static let download = Color.blue
     static let upload = Color.orange
     static func vpn(_ name: String) -> Color {
-        switch name { case "OpenVPN", "openvpn": return openvpn; case "WireGuard", "wireguard": return wireguard; default: return ikev2 }
+        switch name { case "OpenVPN", "openvpn": return openvpn; case "WireGuard", "wireguard": return wireguard; default: return other }
     }
 }
 

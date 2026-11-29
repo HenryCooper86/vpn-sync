@@ -18,7 +18,6 @@ final class ServerWatcher {
     private(set) var link: LiveLink = .off { didSet { changed() } }
     private(set) var ovpnLive: [String: OVPNConn] = [:]
     private(set) var wgLive: [String: WGPeer] = [:]
-    private(set) var ikeLive: [String: IKEConn] = [:]
     private(set) var rates: [String: Rate] = [:]
     private(set) var services: [String: ServiceState] = [:]
     /// What the server listens on (PORT lines, every ~30 s); kept across reconnects.
@@ -45,7 +44,6 @@ final class ServerWatcher {
     private var lineBuffer = ""
     private var snapOVPN: [String: OVPNConn] = [:]
     private var snapWG: [String: WGPeer] = [:]
-    private var snapIKE: [String: IKEConn] = [:]
     private var snapServices: [String: ServiceState] = [:]
     private var snapPorts: [ServerPort] = []
     private var snapTime = 0
@@ -70,9 +68,9 @@ final class ServerWatcher {
         guard let hs = wgLive[name]?.handshake else { return false }
         return (lastSnapshot ?? Date()).timeIntervalSince(hs) < wgOnlineWindow
     }
-    func isOnline(_ name: String) -> Bool { ovpnLive[name] != nil || wgOnline(name) || ikeLive[name] != nil }
+    func isOnline(_ name: String) -> Bool { ovpnLive[name] != nil || wgOnline(name) }
     /// Everyone connected now, on any VPN.
-    var onlineNames: Set<String> { Set(ovpnLive.keys).union(wgLive.keys.filter { wgOnline($0) }).union(ikeLive.keys) }
+    var onlineNames: Set<String> { Set(ovpnLive.keys).union(wgLive.keys.filter { wgOnline($0) }) }
 
     /// Every server's changes refresh the UI: the menu bar shows all servers.
     private func changed() { model?.objectWillChange.send() }
@@ -81,14 +79,12 @@ final class ServerWatcher {
     var onlineDevices: [(name: String, via: String, rate: Rate?)] {
         let names = onlineNames.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         return names.map { n in
-            let o = ovpnLive[n], w = wgOnline(n) ? wgLive[n] : nil, k = ikeLive[n]
+            let o = ovpnLive[n], w = wgOnline(n) ? wgLive[n] : nil
             var vpns: [String] = []
             if o != nil { vpns.append("OpenVPN") }
             if w != nil { vpns.append("WireGuard") }
-            if k != nil { vpns.append("IKEv2") }
             // the first connection's address, with the device's own port when the server reports it
             let first: (ip: String, port: Int?)? = o.map { ($0.realIP, $0.port) }
-                ?? k.flatMap { $0.realIP == "-" ? nil : ($0.realIP, $0.port) }
                 ?? w.flatMap { p in p.endpoint.map { ($0, p.port) } }
             let list: String
             switch vpns.count {
@@ -144,8 +140,8 @@ final class ServerWatcher {
     }
 
     private func resetState() {
-        ovpnLive = [:]; wgLive = [:]; ikeLive = [:]; rates = [:]; services = [:]; lastSnapshot = nil
-        snapOVPN = [:]; snapWG = [:]; snapIKE = [:]; snapServices = [:]; ovpnOverride = [:]; prevCounters = [:]
+        ovpnLive = [:]; wgLive = [:]; rates = [:]; services = [:]; lastSnapshot = nil
+        snapOVPN = [:]; snapWG = [:]; snapServices = [:]; ovpnOverride = [:]; prevCounters = [:]
         ovpnFileTime = 0; prevOVPNFileTime = 0; lineBuffer = ""; firstSnapshot = true
     }
 
@@ -189,7 +185,7 @@ final class ServerWatcher {
             link = .live
         case "SNAPSHOT":
             snapTime = Int(f[safe: 1] ?? "") ?? Int(Date().timeIntervalSince1970)
-            snapOVPN = [:]; snapWG = [:]; snapIKE = [:]; snapServices = [:]; snapPorts = []; snapAddons = []
+            snapOVPN = [:]; snapWG = [:]; snapServices = [:]; snapPorts = []; snapAddons = []
         case "PORT" where f.count >= 4:
             if let p = Int(f[3]) { snapPorts.append(ServerPort(vpn: f[1], proto: f[2], port: p)) }
         case "ADDON" where f.count >= 4:
@@ -224,9 +220,6 @@ final class ServerWatcher {
             snapWG[f[1]] = WGPeer(endpoint: f[2] == "-" ? nil : f[2], vpnIP: f[3], rx: Int64(f[4]) ?? 0,
                                   tx: Int64(f[5]) ?? 0, handshake: hs > 0 ? Date(timeIntervalSince1970: TimeInterval(hs)) : nil,
                                   port: portField(f))
-        case "IKE" where f.count >= 7:
-            snapIKE[f[1]] = IKEConn(realIP: f[2], vpnIP: f[3], rx: Int64(f[4]) ?? 0, tx: Int64(f[5]) ?? 0,
-                                    since: Date(timeIntervalSince1970: TimeInterval(Int(f[6]) ?? 0)), port: portField(f))
         case "EVENT" where f.count >= 6:
             let t = Int(f[1]) ?? snapTime
             let connected = f[4] == "connected"
@@ -272,17 +265,6 @@ final class ServerWatcher {
                 addEvent(LiveEvent(time: now, device: n, vpn: "WireGuard", connected: false, ip: snapWG[n]?.endpoint ?? "-"))
             }
         }
-        // IKEv2: connect/disconnect from who has a tunnel in this snapshot
-        if !firstSnapshot {
-            let was = Set(ikeLive.keys), now2 = Set(snapIKE.keys)
-            for n in now2.subtracting(was).sorted() {
-                addEvent(LiveEvent(time: now, device: n, vpn: "IKEv2", connected: true, ip: snapIKE[n]?.realIP ?? "-"))
-            }
-            for n in was.subtracting(now2).sorted() {
-                addEvent(LiveEvent(time: now, device: n, vpn: "IKEv2", connected: false, ip: ikeLive[n]?.realIP ?? "-"))
-            }
-        }
-        ikeLive = snapIKE
         ovpnLive = ovpn
         services = snapServices
 
@@ -303,11 +285,6 @@ final class ServerWatcher {
                     newRates[n] = Rate(down: (newRates[n]?.down ?? 0) + r.down, up: (newRates[n]?.up ?? 0) + r.up)
                 }
             } else if let r = rates[n], ovpn[n] != nil {
-                newRates[n] = Rate(down: (newRates[n]?.down ?? 0) + r.down, up: (newRates[n]?.up ?? 0) + r.up)
-            }
-        }
-        for (n, k) in snapIKE {
-            if let r = rate("ike:\(n)", rx: k.rx, tx: k.tx, time: snapTime) {
                 newRates[n] = Rate(down: (newRates[n]?.down ?? 0) + r.down, up: (newRates[n]?.up ?? 0) + r.up)
             }
         }
@@ -359,7 +336,6 @@ final class ServerWatcher {
         }
         for (n, w) in snapWG { add("wg:\(n)", device: n, proto: "WireGuard", rx: w.rx, tx: w.tx) }
         for (n, o) in snapOVPN { add("ovpn:\(n)", device: n, proto: "OpenVPN", rx: o.rx, tx: o.tx) }
-        for (n, k) in snapIKE { add("ike:\(n)", device: n, proto: "IKEv2", rx: k.rx, tx: k.tx) }
 
         let down = rates.values.reduce(0) { $0 + $1.down }
         let up = rates.values.reduce(0) { $0 + $1.up }
@@ -390,10 +366,10 @@ final class ServerWatcher {
         guard let dir = ProcessInfo.processInfo.environment["VPNSYNC_DEBUG_DIR"] else { return }
         var out = "server=\(server) link=\(link) snapshot=\(snapTime) online=\(onlineNames.count)\n"
         for (k, s) in services.sorted(by: { $0.key < $1.key }) { out += "SERVICE \(k) \(s.state)\n" }
-        let names = Set(ovpnLive.keys).union(wgLive.keys).union(ikeLive.keys).sorted()
+        let names = Set(ovpnLive.keys).union(wgLive.keys).sorted()
         for n in names {
             let r = rates[n].map { "down=\(Int($0.down)) up=\(Int($0.up))" } ?? "-"
-            out += "\(n)\tonline=\(isOnline(n))\tovpn=\(ovpnLive[n]?.realIP ?? "-")\twg=\(wgOnline(n) ? (wgLive[n]?.endpoint ?? "?") : "-")\tike=\(ikeLive[n].map { "\($0.realIP) \($0.vpnIP)" } ?? "-")\trate=\(r)\n"
+            out += "\(n)\tonline=\(isOnline(n))\tovpn=\(ovpnLive[n]?.realIP ?? "-")\twg=\(wgOnline(n) ? (wgLive[n]?.endpoint ?? "?") : "-")\trate=\(r)\n"
         }
         for e in events.prefix(10) { out += "EVENT \(Int(e.time.timeIntervalSince1970)) \(e.device) \(e.vpn) \(e.connected ? "connected" : "disconnected") \(e.ip)\n" }
         out += "NOTIFY \(model?.notify ?? false) auth=\(Notifier.shared.authStatus)\n"
@@ -469,7 +445,6 @@ extension Model {
     var liveState: LiveLink { live?.link ?? .off }
     var ovpnLive: [String: OVPNConn] { live?.ovpnLive ?? [:] }
     var wgLive: [String: WGPeer] { live?.wgLive ?? [:] }
-    var ikeLive: [String: IKEConn] { live?.ikeLive ?? [:] }
     var rates: [String: Rate] { live?.rates ?? [:] }
     var events: [LiveEvent] { live?.events ?? [] }
     var lastSnapshot: Date? { live?.lastSnapshot }
@@ -484,7 +459,7 @@ extension Model {
     /// Profile devices plus any device only seen live (e.g. created outside VPN Sync).
     var allDeviceNames: [String] {
         var names = devices.map(\.name)
-        for n in Set(ovpnLive.keys).union(wgLive.keys).union(ikeLive.keys) where !names.contains(n) { names.append(n) }
+        for n in Set(ovpnLive.keys).union(wgLive.keys) where !names.contains(n) { names.append(n) }
         return names
     }
     /// Devices online on any server, for the menu-free summary.
@@ -589,7 +564,6 @@ struct LiveLine: View {
 
     private var location: String? {
         if let o = m.ovpnLive[name] { return countryOf(o.realIP) }
-        if let k = m.ikeLive[name], k.realIP != "-" { return countryOf(k.realIP) }
         if m.wgOnline(name), let ep = m.wgLive[name]?.endpoint { return countryOf(ep) }
         return nil
     }
@@ -605,7 +579,6 @@ struct LiveLine: View {
         }
         if let o = m.ovpnLive[name] { line("openvpn", "OpenVPN", o.realIP, o.port) }
         if m.wgOnline(name), let w = m.wgLive[name] { line("wireguard", "WireGuard", w.endpoint, w.port) }
-        if let k = m.ikeLive[name] { line("ipsec", "IKEv2", k.realIP, k.port) }
         if lines.isEmpty, let loc = location { return String(localized: "Connecting from \(loc)") }
         return lines.joined(separator: "\n")
     }
@@ -631,9 +604,6 @@ struct LiveLine: View {
         }
         if m.wgOnline(name), let w = m.wgLive[name] {
             parts.append(conn("WireGuard", from(w.endpoint, w.port), since: nil))
-        }
-        if let k = m.ikeLive[name] {
-            parts.append(conn("IKEv2", from(k.realIP, k.port), since: k.since))
         }
         if !parts.isEmpty { return parts.joined(separator: clauseSep) }
         if let hs = m.wgLive[name]?.handshake {
@@ -689,7 +659,7 @@ struct LiveToggle: View {
     }
 }
 
-/// OpenVPN / WireGuard (and IPsec where installed) service state with start, stop, restart, and a server reboot.
+/// OpenVPN / WireGuard (and Reality and add-on VPNs) service state with start, stop, restart, and a server reboot.
 struct ServicesBar: View {
     @EnvironmentObject var m: Model
     @Environment(\.theme) private var t
@@ -714,7 +684,6 @@ struct ServicesBar: View {
     /// Every VPN service on the server, in order: the built-in ones, then add-on VPNs.
     private var allServices: [(id: String, label: String)] {
         var out: [(String, String)] = [("openvpn", "OpenVPN"), ("wireguard", "WireGuard")]
-        if let s = m.services["ipsec"], s.state != "missing" { out.append(("ipsec", "IPsec")) }
         if let s = m.services["reality"], s.state != "missing" { out.append(("reality", "Reality")) }
         for a in m.addons where a.isVPN { out.append((a.id, a.name)) }
         return out.filter { m.services[$0.0]?.state != "missing" }
@@ -761,8 +730,6 @@ struct ServicesBar: View {
                   } else {
                     serviceMenu("openvpn", "OpenVPN", port: ports, state: state)
                     serviceMenu("wireguard", "WireGuard", port: ports, state: state)
-                    // only where IPsec/IKEv2 is installed (older server tools don't report it)
-                    if let s = m.services["ipsec"], s.state != "missing" { serviceMenu("ipsec", "IPsec", port: ports, state: state) }
                     if let s = m.services["reality"], s.state != "missing" { serviceMenu("reality", "Reality", port: ports, state: state) }
                     ForEach(m.addons.filter(\.isVPN)) { a in serviceMenu(a.id, a.name, port: ports, state: state) }
                   }
@@ -774,7 +741,7 @@ struct ServicesBar: View {
             Spacer(minLength: 8)
             PortsMenu(compact: compactPorts)
             Menu {
-                let all = hasIPsec ? "All VPNs" : "Both VPNs"
+                let all = allServices.count > 2 ? "All VPNs" : "Both VPNs"
                 Button("Restart \(all)…") { m.confirmService = ServiceAction(server: m.server, vpn: "all", action: "restart") }
                 Button("Stop \(all)…") { m.confirmService = ServiceAction(server: m.server, vpn: "all", action: "stop") }
                 Button("Start \(all)") { Task { await m.runService(ServiceAction(server: m.server, vpn: "all", action: "start")) } }
@@ -805,7 +772,6 @@ struct ServicesBar: View {
         }
     }
 
-    private var hasIPsec: Bool { (m.services["ipsec"]?.state).map { $0 != "missing" } ?? false }
 
     @ViewBuilder private func serviceMenu(_ vpn: String, _ label: String, port: Bool, state: Bool = true) -> some View {
         let s = m.services[vpn]
@@ -1056,7 +1022,7 @@ struct PortsMenu: View {
                 if m.ports.isEmpty {
                     Text(m.monitoring ? "Waiting for the server…" : "Turn on Live to see them")
                 } else {
-                    ForEach(["openvpn", "wireguard", "ipsec", "reality", "ssh"], id: \.self) { vpn in
+                    ForEach(["openvpn", "wireguard", "reality", "ssh"], id: \.self) { vpn in
                         if let p = m.ports.text(vpn) { Text("\(portLabel(vpn))   \(p)") }
                     }
                 }
@@ -1075,7 +1041,7 @@ struct PortsMenu: View {
                 Button("Change Ports…") { m.portsTarget = PortsTarget(server: m.server) }
                     .disabled(!m.ports.contains { $0.vpn == "openvpn" || $0.vpn == "wireguard" })
                 Button("Copy Ports") {
-                    let text = ["openvpn", "wireguard", "ipsec", "reality", "ssh"].compactMap { v in m.ports.text(v).map { "\(portLabel(v)): \($0)" } }
+                    let text = ["openvpn", "wireguard", "reality", "ssh"].compactMap { v in m.ports.text(v).map { "\(portLabel(v)): \($0)" } }
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text.joined(separator: "\n"), forType: .string)
                 }
@@ -1107,7 +1073,6 @@ struct PortsMenu: View {
             }
             if let o = m.ovpnLive[n] { add("openvpn", o.realIP, o.port) }
             if m.wgOnline(n), let w = m.wgLive[n] { add("wireguard", w.endpoint, w.port) }
-            if let k = m.ikeLive[n] { add("ipsec", k.realIP, k.port) }
             return out
         }
     }

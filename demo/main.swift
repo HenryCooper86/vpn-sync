@@ -38,13 +38,13 @@ func setup(_ dir: String) throws {
         try s.ip.write(to: cfg.appendingPathComponent("\(s.name).last-ip"), atomically: true, encoding: .utf8)
         known += "\(s.name.lowercased()) ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoDemoDemoDemoDemoDemoDemoDemoDemoDemo\n"
         let folder = home.appendingPathComponent("Desktop/\(s.name)-\(s.ip)")
-        for sub in ["OpenVPN", "WireGuard", "IKEv2"] where sub != "IKEv2" || s.ipsec {
+        for sub in ["OpenVPN", "WireGuard"] {
             try fm.createDirectory(at: folder.appendingPathComponent(sub), withIntermediateDirectories: true)
         }
         for d in s.devices {
             for p in DemoData.profiles(d.name, server: s.name) {
                 let ext = (p.file as NSString).pathExtension
-                let sub = ext == "conf" ? "WireGuard" : ext == "ovpn" ? "OpenVPN" : "IKEv2"
+                let sub = ext == "conf" ? "WireGuard" : "OpenVPN"
                 let url = folder.appendingPathComponent("\(sub)/\(p.file)")
                 try p.text.write(to: url, atomically: true, encoding: .utf8)
                 if ext == "conf", let png = qrPNG(p.text) {
@@ -108,7 +108,7 @@ case "server":
     if server(after: 1) == "list" { for s in DemoData.servers { say("\(s.name)\t\(s.ip)") } }
     if server(after: 1) == "probe", let s = server(after: 2).flatMap(DemoData.server) {
         for l in ["SUDO=ok", "OS=Ubuntu 24.04 LTS", "PKG=apt", "OPENVPN=tcp 443", "WIREGUARD=udp 51820",
-                  "IPSEC=\(s.ipsec ? "ikev2" : "none")", "TOOLS=installed"] { say(l) }
+                  "TOOLS=installed"] { say(l) }
     }
 default:
     // a sync or check: report the server as up to date
@@ -123,12 +123,12 @@ default:
             if ProcessInfo.processInfo.environment["VPNSYNC_DEMO_CHANGES"] != nil, let a = d.devices.first, let b = d.devices.last {
                 say("  current IP: \(d.ip)")
                 say("  would add: kitchen-ipad")
-                say("  would update: \(a.name) (WireGuard), \(b.name) (OpenVPN, IKEv2)")
+                say("  would update: \(a.name) (WireGuard), \(b.name) (OpenVPN)")
             } else {
                 say("  up to date: the profiles in \(s)-\(d.ip) match the server")
             }
             continue
         }
-        say("  profiles: \(d.devices.count) OpenVPN, \(d.devices.count) WireGuard\(d.ipsec ? ", \(d.devices.count) IKEv2" : "")")
+        say("  profiles: \(d.devices.count) OpenVPN, \(d.devices.count) WireGuard")
     }
 }

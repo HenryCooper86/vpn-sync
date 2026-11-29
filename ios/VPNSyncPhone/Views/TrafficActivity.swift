@@ -127,7 +127,7 @@ struct TrafficSection: View {
             Text("Server traffic per day").font(.headline)
             Chart(live.days) { d in
                 BarMark(x: .value("Day", d.date, unit: .day), y: .value("Data", d.total))
-                    .foregroundStyle(Palette.ikev2.gradient).cornerRadius(3)
+                    .foregroundStyle(Palette.other.gradient).cornerRadius(3)
             }
             .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) { v in
                 AxisGridLine().foregroundStyle(.secondary.opacity(0.15))

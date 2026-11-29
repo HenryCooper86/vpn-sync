@@ -59,15 +59,12 @@ final class OutputBuffer: @unchecked Sendable {
 
 // MARK: - Model
 
-/// One device = an OpenVPN profile, a WireGuard profile and/or IKEv2 profiles with the same name.
+/// One device = an OpenVPN profile, a WireGuard profile and/or links with the same name.
 struct Device: Identifiable, Hashable {
     let name: String
     var ovpn: URL?
     var wg: URL?
     var qr: URL?
-    /// IKEv2: .mobileconfig (macOS, iOS); `ikeFiles` also holds .sswan (Android) and .p12 (Windows)
-    var ike: URL?
-    var ikeFiles: [URL] = []
     /// VLESS + Reality: a vless:// link and its QR code
     var reality: URL?
     var realityQR: URL?
@@ -76,7 +73,7 @@ struct Device: Identifiable, Hashable {
     var id: String { name }
     var hasQR: Bool { qr != nil || realityQR != nil || links.contains { $0.qr != nil } }
     static func == (a: Device, b: Device) -> Bool {
-        a.name == b.name && a.ovpn == b.ovpn && a.wg == b.wg && a.qr == b.qr && a.ike == b.ike && a.ikeFiles == b.ikeFiles
+        a.name == b.name && a.ovpn == b.ovpn && a.wg == b.wg && a.qr == b.qr
             && a.reality == b.reality && a.realityQR == b.realityQR && a.links.map(\.file) == b.links.map(\.file)
     }
     func hash(into h: inout Hasher) { h.combine(name) }
@@ -271,13 +268,6 @@ final class Model: ObservableObject {
             let qr = wgDir.appendingPathComponent("\(n)-wireguard-qr.png")
             byName[n, default: Device(name: n)].wg = f
             if fm.fileExists(atPath: qr.path) { byName[n]?.qr = qr }
-        }
-        let ikeDir = folder.appendingPathComponent("IKEv2")
-        for f in ((try? fm.contentsOfDirectory(at: ikeDir, includingPropertiesForKeys: nil)) ?? [])
-            where ["mobileconfig", "sswan", "p12"].contains(f.pathExtension) {
-            let n = f.deletingPathExtension().lastPathComponent
-            if f.pathExtension == "mobileconfig" { byName[n, default: Device(name: n)].ike = f }
-            byName[n, default: Device(name: n)].ikeFiles.append(f)
         }
         let rlDir = folder.appendingPathComponent("Reality")
         for f in ((try? fm.contentsOfDirectory(at: rlDir, includingPropertiesForKeys: nil)) ?? [])
@@ -517,12 +507,6 @@ final class Model: ObservableObject {
     // MARK: files
 
     func importOnThisMac(_ url: URL) {
-        // IKEv2: macOS installs .mobileconfig profiles itself (System Settings → Profiles asks to install)
-        if url.pathExtension == "mobileconfig" {
-            NSWorkspace.shared.open(url)
-            notices = [String(localized: "Open System Settings → General → Device Management (Profiles) and install “\(url.deletingPathExtension().lastPathComponent)”. Then connect from System Settings → VPN.")]
-            return
-        }
         let candidates: [String] = url.pathExtension == "ovpn"
             ? ["/Applications/OpenVPN Connect/OpenVPN Connect.app", "/Applications/OpenVPN Connect.app"]
             : ["/Applications/WireGuard.app"]
@@ -574,7 +558,6 @@ struct Badge: View {
 }
 
 let openVPNColor = Color(hex: 0xF5B14C)
-let ikev2Color = Color(hex: 0xA78BFA)
 
 struct DeviceRow: View {
     @EnvironmentObject var m: Model
@@ -591,13 +574,12 @@ struct DeviceRow: View {
     }
 
     /// Most devices have a profile for every VPN on the server; only the exceptions get a badge:
-    /// "OpenVPN only", "no IKEv2", "no profile file".
+    /// "OpenVPN only", "no WireGuard", "no profile file".
     private var profileBadge: (text: String, color: Color)? {
-        let has = [("OpenVPN", device.ovpn != nil, openVPNColor), ("WireGuard", device.wg != nil, Color.cyan),
-                   ("IKEv2", device.ike != nil, ikev2Color)]
+        let has = [("OpenVPN", device.ovpn != nil, openVPNColor), ("WireGuard", device.wg != nil, Color.cyan)]
         // the VPNs this server offers: any device has a profile for it
         let offered = has.filter { kind in m.devices.contains { d in
-            kind.0 == "OpenVPN" ? d.ovpn != nil : kind.0 == "WireGuard" ? d.wg != nil : d.ike != nil } }
+            kind.0 == "OpenVPN" ? d.ovpn != nil : d.wg != nil } }
         let present = offered.filter { $0.1 }
         if present.isEmpty { return (String(localized: "no profile file"), .secondary) }
         if present.count == offered.count { return nil }
@@ -669,7 +651,6 @@ struct DeviceRow: View {
                 Menu {
                     if let u = device.ovpn { Button("Import OpenVPN Profile on This Mac") { m.importOnThisMac(u) } }
                     if let u = device.wg { Button("Import WireGuard Profile on This Mac") { m.importOnThisMac(u) } }
-                    if let u = device.ike { Button("Install IKEv2 Profile on This Mac") { m.importOnThisMac(u) } }
                     if let u = device.reality, let link = try? String(contentsOf: u, encoding: .utf8) {
                         Button("Copy Reality Link") {
                             NSPasteboard.general.clearContents()
@@ -701,7 +682,7 @@ struct DeviceRow: View {
                     LimitMenuItems(m: m, server: m.server, name: device.name)
                     Divider()
                     Button("Show in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([device.ovpn, device.wg, device.reality].compactMap { $0 } + device.ikeFiles + device.links.map(\.file))
+                        NSWorkspace.shared.activateFileViewerSelecting([device.ovpn, device.wg, device.reality].compactMap { $0 } + device.links.map(\.file))
                     }
                     Divider()
                     Button("Remove Device…", role: .destructive) { m.confirmRemoval = [device.name] }
@@ -1073,7 +1054,7 @@ struct ContentView: View {
             let st = m.instanceStates[a.server]
             let ip = st?.staticIP == true
                 ? String(localized: "Its static IP stays the same.")
-                : String(localized: "Without a static IP it gets a new address when it starts: VPN Sync finds it and updates the profiles, but phones and TVs need their WireGuard and IKEv2 profiles again. A Lightsail static IP avoids this.")
+                : String(localized: "Without a static IP it gets a new address when it starts: VPN Sync finds it and updates the profiles, but phones and TVs need their WireGuard profiles again. A Lightsail static IP avoids this.")
             let fw = String(localized: "Its VPN ports are closed in the Lightsail firewall while it's stopped and opened again when you start it; SSH stays open.")
             return String(localized: "The Lightsail instance is shut down: every device is disconnected, and nothing reconnects until you start it again (Power → Start Server). \(ip) \(mac)") + " " + fw
         }

@@ -8,7 +8,7 @@ import Foundation
 enum DemoData {
     struct Device {
         let name: String
-        let vpn: String            // OpenVPN, WireGuard, IKEv2
+        let vpn: String            // OpenVPN, WireGuard
         let ip: String             // where it connects from
         let platform: String?      // what an OpenVPN client reports
         let app: String?
@@ -22,7 +22,6 @@ enum DemoData {
     struct Server {
         let name: String
         let ip: String
-        let ipsec: Bool
         let jump: String?
         let devices: [Device]
         let limits: [(name: String, daily: Int64, monthly: Int64, pause: Bool)]
@@ -30,9 +29,9 @@ enum DemoData {
     }
 
     static let servers: [Server] = [
-        Server(name: "Tokyo", ip: "198.51.100.24", ipsec: true, jump: nil, devices: [
+        Server(name: "Tokyo", ip: "198.51.100.24", jump: nil, devices: [
             Device(name: "macbook-pro", vpn: "WireGuard", ip: "89.160.20.112", platform: nil, app: nil, down: 2_400_000, up: 310_000, phase: 0.0, presence: 6, monthMB: 41_000),
-            Device(name: "alex-iphone", vpn: "IKEv2", ip: "81.2.69.142", platform: nil, app: nil, down: 640_000, up: 90_000, phase: 1.3, presence: 6, monthMB: 12_800),
+            Device(name: "alex-iphone", vpn: "WireGuard", ip: "81.2.69.142", platform: nil, app: nil, down: 640_000, up: 90_000, phase: 1.3, presence: 6, monthMB: 12_800),
             Device(name: "pixel-8", vpn: "OpenVPN", ip: "216.160.83.56", platform: "android", app: "OpenVPN Connect 3.4.2", down: 380_000, up: 60_000, phase: 2.1, presence: 6, monthMB: 6_900),
             Device(name: "living-room-tv", vpn: "WireGuard", ip: "2.125.160.216", platform: nil, app: nil, down: 3_100_000, up: 45_000, phase: 0.7, presence: 4, monthMB: 58_000),
             Device(name: "ipad", vpn: "WireGuard", ip: "81.2.69.160", platform: nil, app: nil, down: 150_000, up: 20_000, phase: 3.0, presence: 0, monthMB: 2_100),
@@ -40,12 +39,12 @@ enum DemoData {
             Device(name: "guest", vpn: "WireGuard", ip: "216.160.83.61", platform: nil, app: nil, down: 90_000, up: 12_000, phase: 4.2, presence: 2, monthMB: 650),
         ], limits: [("work-laptop", 0, 20 * 1_073_741_824, true), ("guest", 1_073_741_824, 0, false)],
            paused: [("work-laptop", "monthly")]),
-        Server(name: "Frankfurt", ip: "198.51.100.77", ipsec: false, jump: nil, devices: [
+        Server(name: "Frankfurt", ip: "198.51.100.77", jump: nil, devices: [
             Device(name: "office-pc", vpn: "OpenVPN", ip: "89.160.20.115", platform: "win", app: "OpenVPN Connect 3.5.0", down: 820_000, up: 240_000, phase: 0.4, presence: 6, monthMB: 22_400),
             Device(name: "nas", vpn: "WireGuard", ip: "2.125.160.218", platform: nil, app: nil, down: 120_000, up: 1_400_000, phase: 1.9, presence: 6, monthMB: 96_000),
             Device(name: "router", vpn: "WireGuard", ip: "81.2.69.150", platform: nil, app: nil, down: 0, up: 0, phase: 0, presence: 0, monthMB: 0),
         ], limits: [], paused: []),
-        Server(name: "Oregon", ip: "198.51.100.140", ipsec: false, jump: "Tokyo", devices: [
+        Server(name: "Oregon", ip: "198.51.100.140", jump: "Tokyo", devices: [
             Device(name: "dev-box", vpn: "WireGuard", ip: "216.160.83.58", platform: nil, app: nil, down: 510_000, up: 160_000, phase: 2.6, presence: 6, monthMB: 8_300),
             Device(name: "kids-tablet", vpn: "WireGuard", ip: "216.160.83.62", platform: nil, app: nil, down: 900_000, up: 40_000, phase: 1.1, presence: 5, monthMB: 6_550),
         ], limits: [("kids-tablet", 0, 8 * 1_073_741_824, true)], paused: []),
@@ -105,7 +104,6 @@ enum DemoData {
     static func vpnIP(_ s: Server, _ i: Int, _ d: Device) -> String {
         switch d.vpn {
         case "OpenVPN": return "10.8.0.\(i + 2)"
-        case "IKEv2": return "192.168.43.\(i + 10)"
         default: return "10.7.0.\(i + 2)"
         }
     }
@@ -116,8 +114,7 @@ enum DemoData {
         let t = now.timeIntervalSince1970, ti = Int(t)
         let up = ti - 12 * 86_400 - 3_700
         var out = ["SNAPSHOT\t\(ti)",
-                   "SERVICE\topenvpn\tactive\t\(up)", "SERVICE\twireguard\tactive\t\(up)",
-                   "SERVICE\tipsec\t\(s.ipsec ? "active\t\(up + 40)" : "missing\t0")"]
+                   "SERVICE\topenvpn\tactive\t\(up)", "SERVICE\twireguard\tactive\t\(up)"]
         let fileTime = ti - ti % 10
         out.append("OVPNTIME\t\(fileTime)")
         for (i, d) in s.devices.enumerated() {
@@ -131,14 +128,11 @@ enum DemoData {
                 // offline peers keep their last handshake (minutes or days ago)
                 let hs = on ? ti - 20 - i * 7 : (d.presence > 0 ? ti - 200 - i * 30 : ti - 3 * 86_400 - i * 3_600)
                 out.append("WG\t\(d.name)\t\(on ? d.ip : "-")\t\(vpnIP(s, i, d))\t\(rx)\t\(tx)\t\(hs)\t\(on ? String(demoPort(i)) : "-")")
-            case "IKEv2" where on:
-                out.append("IKE\t\(d.name)\t\(d.ip)\t\(vpnIP(s, i, d))\t\(rx)\t\(tx)\t\(ti - 2_700)\t4500")
             default: break
             }
         }
         if full {
             out += ["PORT\topenvpn\ttcp\t443", "PORT\twireguard\tudp\t51820"]
-            if s.ipsec { out += ["PORT\tipsec\tudp\t500", "PORT\tipsec\tudp\t4500"] }
             out.append("PORT\tssh\ttcp\t22")
             out += usage(name, at: now)
             let today = s.devices.reduce(0.0) { $0 + Double(deviceCounter($1, up: false, at: t) + deviceCounter($1, up: true, at: t)) } + 7.2e9
@@ -182,7 +176,7 @@ enum DemoData {
     /// vpn-export-profiles --list
     static func deviceList(_ name: String) -> [String] {
         guard let s = server(name) else { return [] }
-        return s.devices.map { "DEVICE\t\($0.name)\t1\t1\t\(s.ipsec ? 1 : 0)" }
+        return s.devices.map { "DEVICE\t\($0.name)\t1\t1\t0" }
     }
 
     /// Fake profile files for a device (no real keys).
@@ -226,11 +220,6 @@ enum DemoData {
 
             """),
         ]
-        if s.ipsec {
-            out.append(("\(device).mobileconfig", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- demo IKEv2 profile for \(device) on \(s.ip) -->\n<plist version=\"1.0\"><dict/></plist>\n"))
-            out.append(("\(device).sswan", "{\"uuid\":\"demo\",\"name\":\"\(s.ip)\",\"type\":\"ikev2-cert\",\"remote\":{\"addr\":\"\(s.ip)\"}}\n"))
-            out.append(("\(device).p12", "demo"))
-        }
         return out
     }
 }

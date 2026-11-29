@@ -115,9 +115,7 @@ struct ServerView: View {
                 Button(r.count == 1 ? String(localized: "Remove \(r[0])") : String(localized: "Remove \(r.count) Devices"), role: .destructive) { remove(r) }
             }
         } message: {
-            Text(live.hasIPsec
-                 ? String(localized: "Their OpenVPN certificates are revoked, WireGuard peers removed and IKEv2 certificates revoked. Their profiles stop working. This can't be undone.")
-                 : String(localized: "Their OpenVPN certificates are revoked, WireGuard peers removed. Their profiles stop working. This can't be undone."))
+            Text("Their OpenVPN certificates are revoked, WireGuard peers removed. Their profiles stop working. This can't be undone.")
         }
         .refreshable { live.restart() }
         .sheet(item: $selected) { d in DeviceSheet(server: name, device: d, live: live) }
@@ -175,7 +173,7 @@ struct ServerView: View {
 
     /// The built-in VPNs, Reality, then add-on VPNs (Hysteria2, TUIC…), as the server reports them.
     private var serviceList: [(String, String)] {
-        [("openvpn", "OpenVPN"), ("wireguard", "WireGuard"), ("ipsec", "IPsec"), ("reality", "Reality")]
+        [("openvpn", "OpenVPN"), ("wireguard", "WireGuard"), ("reality", "Reality")]
             + live.addons.filter(\.isVPN).map { ($0.id, $0.name) }
     }
 
@@ -291,7 +289,7 @@ struct ServerView: View {
 
     /// What the server listens on: the ports its cloud firewall has to allow.
     @ViewBuilder private var portsCard: some View {
-        let vpns = (["openvpn", "wireguard", "ipsec", "reality"] + live.addons.map(\.id) + ["ssh"]).filter { live.ports.text($0) != nil }
+        let vpns = (["openvpn", "wireguard", "reality"] + live.addons.map(\.id) + ["ssh"]).filter { live.ports.text($0) != nil }
         if !vpns.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Ports", systemImage: "network").font(.subheadline.weight(.semibold))
@@ -510,16 +508,14 @@ struct ServerView: View {
             let fw = String(localized: "Its VPN ports are closed in the Lightsail firewall while it's stopped and opened again when you start it; SSH stays open.")
             return (store.instances[name]?.staticIP == true
                 ? String(localized: "The Lightsail instance shuts down: every device is disconnected until you start it again.")
-                : String(localized: "The Lightsail instance shuts down: every device is disconnected until you start it again. Without a static IP it gets a new address when it starts; phones and TVs then need their WireGuard and IKEv2 profiles again.")) + " " + fw
+                : String(localized: "The Lightsail instance shuts down: every device is disconnected until you start it again. Without a static IP it gets a new address when it starts; phones and TVs then need their WireGuard profiles again.")) + " " + fw
         }
         return confirm?.action == "reboot" ? String(localized: "Every device is disconnected for about a minute.") : String(localized: "Devices on it reconnect on their own.")
     }
 
     private var updateMessage: String {
         let ip = live.lastCheck?.ip ?? String(localized: "its current IP")
-        return live.hasIPsec
-            ? String(localized: "The server rewrites its profiles for \(ip) and restarts IPsec with a new certificate. Every device then needs its new profile: open it here and share it, or scan its QR code.")
-            : String(localized: "The server rewrites its profiles for \(ip). Every device then needs its new profile: open it here and share it, or scan its QR code.")
+        return String(localized: "The server rewrites its profiles for \(ip). Every device then needs its new profile: open it here and share it, or scan its QR code.")
     }
 
     private func staleText(_ c: ServerLive.CheckResult) -> String {

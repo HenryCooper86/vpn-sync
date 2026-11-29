@@ -8,14 +8,11 @@ struct ProfileFile: Identifiable, Hashable {
     var addon: String? = nil
     var id: URL { url }
     var name: String { url.lastPathComponent }
-    /// "WireGuard", "OpenVPN", "IKEv2 (iPhone, iPad, Mac)", …
+    /// "WireGuard", "OpenVPN", "Hysteria2 link"…
     var label: String {
         switch url.pathExtension {
         case "conf": return "WireGuard"
         case "ovpn": return "OpenVPN"
-        case "mobileconfig": return String(localized: "IKEv2 for iPhone, iPad and Mac")
-        case "sswan": return String(localized: "IKEv2 for Android (strongSwan)")
-        case "p12": return String(localized: "IKEv2 for Windows")
         case "txt": return addon.map { String(localized: "\(portLabel($0)) link") } ?? String(localized: "VLESS + Reality link")
         default: return url.pathExtension
         }
@@ -24,9 +21,6 @@ struct ProfileFile: Identifiable, Hashable {
         switch url.pathExtension {
         case "conf": return "bolt.horizontal.circle"
         case "ovpn": return "lock.shield"
-        case "mobileconfig": return "apple.logo"
-        case "sswan": return "candybarphone"
-        case "p12": return "pc"
         case "txt": return "link"
         default: return "doc"
         }
@@ -58,7 +52,7 @@ enum Profiles {
             try data.write(to: url, options: [.atomic, .completeFileProtection])
             out.append(ProfileFile(url: url, addon: addon))
         }
-        let order = ["conf", "ovpn", "txt", "mobileconfig", "sswan", "p12"]
+        let order = ["conf", "ovpn", "txt"]
         return out.sorted { (order.firstIndex(of: $0.url.pathExtension) ?? 9) < (order.firstIndex(of: $1.url.pathExtension) ?? 9) }
     }
 

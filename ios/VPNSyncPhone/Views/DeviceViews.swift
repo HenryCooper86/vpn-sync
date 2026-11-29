@@ -139,7 +139,7 @@ struct DeviceSheet: View {
                 Section {
                     Button("Remove Device…", role: .destructive) { confirmRemove = true }
                 } footer: {
-                    Text("Revokes its OpenVPN certificate, removes its WireGuard peer and revokes its IKEv2 certificate on \(server). This can't be undone.")
+                    Text("Revokes its OpenVPN certificate, removes its WireGuard peer on \(server). This can't be undone.")
                 }
             }
             .navigationTitle(n)
@@ -227,7 +227,7 @@ struct DeviceSheet: View {
                 }
             }
         } header: { Text("Profiles") } footer: {
-            Text("Share a profile to the device that uses it. For IKEv2 on this iPhone: share the iPhone profile, choose Save to Files, open it in Files, then install it in Settings → General → VPN & Device Management. The WireGuard QR code is for the WireGuard app; the Reality link or QR code is for V2Box, Streisand, FoXray or Shadowrocket.")
+            Text("Share a profile to the device that uses it. The WireGuard QR code is for the WireGuard app; the Reality link or QR code is for V2Box, Streisand, FoXray or Shadowrocket.")
         }
     }
 
@@ -449,7 +449,6 @@ struct AddDeviceSheet: View {
                         .focused($focused)
                 } footer: {
                     if let p = problems.first { Text(p).foregroundStyle(.red) }
-                    else if live.hasIPsec { Text("One or more names, separated by commas, spaces or new lines. Each device gets a profile for every VPN on \(server): OpenVPN, WireGuard and IKEv2.") }
                     else { Text("One or more names, separated by commas, spaces or new lines. Each device gets a profile for every VPN on \(server): OpenVPN, WireGuard.") }
                 }
                 Section {
