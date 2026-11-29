@@ -1123,6 +1123,43 @@ fw_open_all() {
 }
 
 fw_states() { lightsail_call "$S_REGION" GetInstancePortStates "$(printf '{"instanceName":"%s"}' "$S_INSTANCE")"; }
+
+# fw_split STATES_JSON PROTO PORT: Lightsail merges neighbouring rules (UDP 8444 and 8445 become
+# 8444-8445). For a port inside such a range of its protocol: "CLOSE <range>" and one
+# "OPEN <rest>" line for each part of the range left over, with the same sources. Nothing otherwise.
+fw_split() {
+	/usr/bin/python3 -c '
+import json, sys
+states = json.load(sys.stdin).get("portStates", [])
+proto, port = sys.argv[1], int(sys.argv[2])
+for r in states:
+    if r.get("state", "open") != "open" or r["protocol"] != proto or r["fromPort"] == r["toPort"]: continue
+    if not (r["fromPort"] <= port <= r["toPort"]): continue
+    src = {k: r[k] for k in ("cidrs", "ipv6Cidrs", "cidrListAliases") if r.get(k)}
+    print("CLOSE", json.dumps({"fromPort": r["fromPort"], "toPort": r["toPort"], "protocol": proto}))
+    for a, b in ((r["fromPort"], port - 1), (port + 1, r["toPort"])):
+        if a <= b: print("OPEN", json.dumps(dict({"fromPort": a, "toPort": b, "protocol": proto}, **src)))
+    break
+' "$2" "$3" <<< "$1"
+}
+
+# fw_close_port PROTO PORT: no longer allowed through the Lightsail firewall (a rule for exactly
+# that port, or its share of a merged range). Says what it did.
+fw_close_port() {
+	local states rule P; P=$(echo "$1" | tr a-z A-Z)
+	states=$(fw_states 2>/dev/null) || { info "  ! couldn't reach Lightsail to close $P $2; close it on the instance's Networking tab"; return 1; }
+	rule=$(fw_rule "$states" "$1" "$2")
+	case "$rule" in
+		exact*) fw_change Close "$(printf '{"fromPort":%s,"toPort":%s,"protocol":"%s"}' "$2" "$2" "$1")" && info "  Lightsail firewall: closed $P $2"; return ;;
+		closed*) return 0 ;;
+	esac
+	local split op json; split=$(fw_split "$states" "$1" "$2")
+	if [ -z "$split" ]; then info "  Lightsail firewall: $P $2 is part of a wider rule; left as it is"; return 0; fi
+	while read -r op json; do
+		case "$op" in CLOSE) fw_change Close "$json" || return 1 ;; OPEN) fw_change Open "$json" || info "  ! couldn't open $(fw_port_label "$json") again" ;; esac
+	done <<< "$split"
+	info "  Lightsail firewall: closed $P $2"
+}
 fw_change() { # fw_change Open|Close PORTINFO_JSON
 	lightsail_call "$S_REGION" "$1InstancePublicPorts" "$(printf '{"instanceName":"%s","portInfo":%s}' "$S_INSTANCE" "$2")" >/dev/null
 }
@@ -1154,7 +1191,22 @@ fw_stop_plan() {
 		rule=$(fw_rule "$states" "$proto" "$port")
 		case "$rule" in
 			exact*) plan="$plan$vpn	${rule#exact }"$'\n' ;;
-			covered) info "  Lightsail firewall: $(echo "$proto" | tr a-z A-Z) $port is part of a wider rule; left open" >&2 ;;
+			covered)
+				local rng; rng=$(fw_split "$states" "$proto" "$port" | awk '$1=="CLOSE" {sub(/^CLOSE /, ""); print}')
+				if [ -n "$rng" ] && /usr/bin/python3 -c '
+import json, sys
+r = json.loads(sys.argv[1]); want = set(sys.argv[2].split())
+sys.exit(0 if all(f"{r["protocol"]}/{p}" in want for p in range(r["fromPort"], r["toPort"] + 1)) else 1)' "$rng" "$(awk '{printf "%s/%s ", $2, $3}' <<< "$want")"; then
+					# the full rule, with its sources, so a start opens it again as it was
+					local full; full=$(/usr/bin/python3 -c '
+import json, sys
+c = json.loads(sys.argv[1]); s = json.load(sys.stdin)["portStates"]
+r = next(x for x in s if x["protocol"] == c["protocol"] and x["fromPort"] == c["fromPort"] and x["toPort"] == c["toPort"])
+print(json.dumps({k: r[k] for k in ("fromPort", "toPort", "protocol", "cidrs", "ipv6Cidrs", "cidrListAliases") if r.get(k)}))' "$rng" <<< "$states")
+					plan="$plan$vpn	$full"$'\n'
+				else
+					info "  Lightsail firewall: $(echo "$proto" | tr a-z A-Z) $port is part of a wider rule; left open" >&2
+				fi ;;
 		esac
 	done <<< "$want"
 	printf '%s' "$plan" | awk '!seen[$0]++'
@@ -1279,16 +1331,8 @@ ports_set() {
 		snap=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null || true)
 		if awk -F'\t' -v p="$old_proto" -v n="$old_port" '$1=="PORT" && $3==p && $4==n {f=1} END {exit !f}' <<< "$snap"; then
 			info "  Lightsail firewall: $OP $old_port stays open (still in use)"
-		elif states=$(fw_states 2>/dev/null); then
-			rule=$(fw_rule "$states" "$old_proto" "$old_port")
-			case "$rule" in
-				exact*) if fw_change Close "${rule#exact }"; then info "  Lightsail firewall: closed $OP $old_port"
-					else info "  ! couldn't close $OP $old_port in the Lightsail firewall; close it on the instance's Networking tab"; fi ;;
-				covered) info "  Lightsail firewall: $OP $old_port is part of a wider rule; left as it is" ;;
-				*) ;;
-			esac
 		else
-			info "  ! couldn't reach Lightsail to close $OP $old_port (this Mac may have been using that VPN); close it on the instance's Networking tab"
+			fw_close_port "$old_proto" "$old_port" || info "    (this Mac may have been using that VPN; close $OP $old_port on the instance's Networking tab)"
 		fi
 	fi
 	echo "CHANGED=$vpn $proto $port"
@@ -1357,8 +1401,7 @@ ports_fallback() {
 		if [ -n "$S_REGION" ] && states=$(fw_states 2>/dev/null); then
 			local snap; snap=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null || true)
 			if ! awk -F'\t' -v p="$proto" -v n="$port" '$1=="PORT" && $3==p && $4==n {f=1} END {exit !f}' <<< "$snap"; then
-				rule=$(fw_rule "$states" "$proto" "$port")
-				case "$rule" in exact*) fw_change Close "$(printf '{"fromPort":%s,"toPort":%s,"protocol":"%s"}' "$port" "$port" "$proto")" && info "  Lightsail firewall: closed $P $port" ;; esac
+				fw_close_port "$proto" "$port" || true
 			fi
 		fi
 		echo "FALLBACK=off"
@@ -1549,13 +1592,9 @@ addon_cmd() {
 			local before; before=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null | awk -F'\t' -v id="$id" '$1=="PORT" && $2==id {print $3, $4}')
 			remote "${sudo}/usr/local/sbin/vpn-addon uninstall $id" </dev/null 2>&1 | prefix_stream || rc=1
 			[ $rc -eq 0 ] || die "$id wasn't removed from $name"
-			if [ -n "$before" ] && [ -n "$S_REGION" ] && states=$(fw_states 2>/dev/null); then
-				local proto port rule
-				while read -r proto port; do
-					rule=$(fw_rule "$states" "$proto" "$port")
-					case "$rule" in exact*) fw_change Close "$(printf '{"fromPort":%s,"toPort":%s,"protocol":"%s"}' "$port" "$port" "$proto")" \
-						&& info "  Lightsail firewall: closed $(echo "$proto" | tr a-z A-Z) $port" ;; esac
-				done <<< "$before"
+			if [ -n "$before" ] && [ -n "$S_REGION" ]; then
+				local proto port
+				while read -r proto port; do fw_close_port "$proto" "$port" || true; done <<< "$before"
 			fi
 			"$0" "$name" >/dev/null 2>&1 || true
 			echo "REMOVED=$id"

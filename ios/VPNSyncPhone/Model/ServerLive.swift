@@ -65,6 +65,9 @@ final class ServerLive: ObservableObject, Identifiable {
     @Published private(set) var devices: [DeviceInfo] = []
     /// What the server listens on (PORT lines, every ~30 s)
     @Published private(set) var ports: [ServerPort] = []
+    /// Add-ons (extra VPNs and services) and the server's CPU, memory and disk
+    @Published private(set) var addons: [AddonInfo] = []
+    @Published private(set) var health: ServerHealth?
 
     private var task: Task<Void, Never>?
     private var parser = SnapshotParser()
@@ -388,6 +391,8 @@ final class ServerLive: ObservableObject, Identifiable {
         link = .live
         lastSnapshot = now
         services = s.services
+        if s.addons != addons { addons = s.addons }
+        if let h = s.health, h != health { health = h }
         if !s.ports.isEmpty, s.ports != ports {
             ports = s.ports
             UserDefaults.standard.set(ports.map { "\($0.vpn) \($0.proto) \($0.port)" }, forKey: "ports.\(name)")

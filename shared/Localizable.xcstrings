@@ -62,6 +62,16 @@
         }
       }
     },
+    "%@ / %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ / %2$@"
+          }
+        }
+      }
+    },
     "%@ A paused device stays connected but gets no internet until midnight (daily) or the 1st (monthly); you can resume it early from its menu. Days follow this Mac's time zone.": {
       "localizations": {
         "zh-Hans": {
@@ -128,6 +138,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 已超出 Lightsail 流量额度"
+          }
+        }
+      }
+    },
+    "%@ is removed and the server goes back to how it was before.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 会被移除，服务器恢复到安装之前的状态。"
+          }
+        }
+      }
+    },
+    "%@ is removed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已移除。"
+          }
+        }
+      }
+    },
+    "%@ is running low": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 资源不足"
+          }
+        }
+      }
+    },
+    "%@ is running.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 正在运行。"
+          }
+        }
+      }
+    },
+    "%@ is running. Every device has a link and QR code for it (the QR button on each device).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 正在运行。每台设备都有它的链接和二维码（每台设备旁的二维码按钮）。"
+          }
+        }
+      }
+    },
+    "%@ link": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 链接"
+          }
+        }
+      }
+    },
+    "%@ link copied": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拷贝 %@ 链接"
           }
         }
       }
@@ -1002,6 +1082,16 @@
         }
       }
     },
+    "%@ wasn't installed: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 未安装：%2$@"
+          }
+        }
+      }
+    },
     "%@ will stop working right away on both OpenVPN and WireGuard. Revoking the OpenVPN certificate can't be undone; the profile files are kept in a backup on the server.": {
       "localizations": {
         "zh-Hans": {
@@ -1024,6 +1114,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 上的服务器工具比这个应用旧。请在 Mac 上为 %2$@ 打开“配置…”来更新。"
+          }
+        }
+      }
+    },
+    "%@'s server tools are older than this. Run Set Up for %@ once (it keeps everything), then try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 的服务器工具版本较旧。请为 %2$@ 运行一次“设置”（会保留所有内容），然后再试。"
           }
         }
       }
@@ -1455,6 +1555,16 @@
         }
       }
     },
+    "%lld of %lld running": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld / %2$lld 个在运行"
+          }
+        }
+      }
+    },
     "%lld online": {
       "localizations": {
         "zh-Hans": {
@@ -1800,12 +1910,42 @@
         }
       }
     },
+    "Add a VPN or service": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加 VPN 或服务"
+          }
+        }
+      }
+    },
+    "Add a VPN or service to %@: Hysteria2, Shadowsocks 2022, TUIC, AdGuard Home, fail2ban, your own script…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为 %@ 添加 VPN 或服务：Hysteria2、Shadowsocks 2022、TUIC、AdGuard Home、fail2ban、你自己的脚本…"
+          }
+        }
+      }
+    },
     "Adding OpenVPN's second port on %@…": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "正在为 %@ 添加 OpenVPN 第二个端口…"
+          }
+        }
+      }
+    },
+    "Addresses banned right now: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前封禁的地址：%@"
           }
         }
       }
@@ -2691,6 +2831,16 @@
         }
       }
     },
+    "Choose a script file or download one first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先选择或下载一个脚本。"
+          }
+        }
+      }
+    },
     "Choose a server to go through and its private IPv4.": {
       "localizations": {
         "zh-Hans": {
@@ -2717,6 +2867,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "选择要移除的设备"
+          }
+        }
+      }
+    },
+    "Choose File…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择文件…"
           }
         }
       }
@@ -2971,6 +3131,16 @@
         }
       }
     },
+    "Copy %@ Link": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝 %@ 链接"
+          }
+        }
+      }
+    },
     "Copy IP": {
       "localizations": {
         "zh-Hans": {
@@ -3021,6 +3191,16 @@
         }
       }
     },
+    "Copy the password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝密码"
+          }
+        }
+      }
+    },
     "Couldn't check the profiles": {
       "localizations": {
         "zh-Hans": {
@@ -3047,6 +3227,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法在 Lightsail 防火墙中关闭 %@。请在“设置 → Lightsail”中检查密钥的策略。"
+          }
+        }
+      }
+    },
+    "Couldn't download a text script from that address.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从这个地址下载文本脚本。"
           }
         }
       }
@@ -3179,6 +3369,16 @@
         }
       }
     },
+    "CPU": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CPU"
+          }
+        }
+      }
+    },
     "Create": {
       "localizations": {
         "zh-Hans": {
@@ -3289,12 +3489,52 @@
         }
       }
     },
+    "Custom script": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义脚本"
+          }
+        }
+      }
+    },
+    "Custom Script…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义脚本…"
+          }
+        }
+      }
+    },
     "Data out over the allowance is billed per GB until %@.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "到 %@ 之前，超出额度的出站流量按 GB 收费。"
+          }
+        }
+      }
+    },
+    "Devices using %@ lose it, and its ports are closed. The other VPNs aren't touched.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 %@ 的设备将无法再用它，它的端口也会关闭。其他 VPN 不受影响。"
+          }
+        }
+      }
+    },
+    "Disk": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁盘"
           }
         }
       }
@@ -3546,6 +3786,16 @@
         }
       }
     },
+    "Done. It shows in Add a VPN or service, and in the services bar if it's a VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成。它会显示在“添加 VPN 或服务”中；如果是 VPN，也会显示在服务栏中。"
+          }
+        }
+      }
+    },
     "Download": {
       "localizations": {
         "zh-Hans": {
@@ -3598,6 +3848,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "本月下载"
+          }
+        }
+      }
+    },
+    "e.g. Outline": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如 Outline"
           }
         }
       }
@@ -3980,6 +4240,16 @@
         }
       }
     },
+    "Get": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取"
+          }
+        }
+      }
+    },
     "Get your servers from the Mac": {
       "localizations": {
         "zh-Hans": {
@@ -3996,6 +4266,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在获取配置文件…"
+          }
+        }
+      }
+    },
+    "Getting…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取中…"
           }
         }
       }
@@ -4026,6 +4306,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "用桌面文件夹里的文件或二维码，把新配置文件发给每台设备。"
+          }
+        }
+      }
+    },
+    "Give it a longer name.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请起个更长的名字。"
+          }
+        }
+      }
+    },
+    "Give it a name (up to 40 characters).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请起个名字（最多 40 个字符）。"
           }
         }
       }
@@ -4090,6 +4390,26 @@
         }
       }
     },
+    "https://… address of the script": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "脚本的 https://… 地址"
+          }
+        }
+      }
+    },
+    "I've read this script and want it to run on %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我已阅读这个脚本，并希望在 %@ 上运行它"
+          }
+        }
+      }
+    },
     "IKEv2": {},
     "IKEv2 for Android (strongSwan)": {
       "localizations": {
@@ -4131,12 +4451,62 @@
         }
       }
     },
+    "In Shadowrocket, Streisand, V2Box or Hiddify tap + → Scan QR code (%@).\nThis code lets anyone use the VPN as this device; don't share it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Shadowrocket、Streisand、V2Box 或 Hiddify 中轻点 + → 扫描二维码（%@）。\n任何人都可以用这个二维码以这台设备的身份使用 VPN；请勿分享。"
+          }
+        }
+      }
+    },
     "In V2Box or Streisand tap + → Scan QR code (VLESS + Reality).\nThis code lets anyone use the VPN as this device; don't share it.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "在 V2Box 或 Streisand 中轻点 + → 扫描二维码（VLESS + Reality）。\n任何人都可以用这个二维码以这台设备的身份使用 VPN；请勿分享。"
+          }
+        }
+      }
+    },
+    "installed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安装"
+          }
+        }
+      }
+    },
+    "Installing %@ on %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在 %2$@ 上安装 %1$@…"
+          }
+        }
+      }
+    },
+    "Installing…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装中…"
+          }
+        }
+      }
+    },
+    "Installs on %@ next to what's there. VPNs get a link and QR code for every device; on Lightsail their ports are opened for you, after a snapshot.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装在 %@ 上，与现有内容并存。VPN 会为每台设备生成链接和二维码；在 Lightsail 上，会先创建快照，再为你开放端口。"
           }
         }
       }
@@ -4388,12 +4758,32 @@
         }
       }
     },
+    "It runs on %@ as root, so only use a script you trust. VPN Sync takes a Lightsail snapshot first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它会以 root 身份在 %@ 上运行，所以只使用你信任的脚本。VPN Sync 会先创建 Lightsail 快照。"
+          }
+        }
+      }
+    },
     "It will be paused at 100%.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "达到 100% 时会暂停。"
+          }
+        }
+      }
+    },
+    "It's a": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "类型"
           }
         }
       }
@@ -4474,6 +4864,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "它的静态 IP 保持不变。"
+          }
+        }
+      }
+    },
+    "its systemd unit, e.g. outline.service (found on its own if empty)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的 systemd 单元，例如 outline.service（留空则自动查找）"
           }
         }
       }
@@ -4837,6 +5237,16 @@
         }
       }
     },
+    "load %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "负载 %@"
+          }
+        }
+      }
+    },
     "Loading devices…": {
       "localizations": {
         "zh-Hans": {
@@ -4853,6 +5263,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "用面容 ID 锁定"
+          }
+        }
+      }
+    },
+    "Login": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录"
           }
         }
       }
@@ -4925,6 +5345,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "测量这台 Mac 到 %@ 的连接：经过你的网络，以及这台 Mac 连着它的 VPN 时经过 VPN。每条路径约下载 20 MB、上传 10 MB。"
+          }
+        }
+      }
+    },
+    "Memory": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内存"
+          }
+        }
+      }
+    },
+    "memory is %lld%% used": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内存已用 %lld%%"
           }
         }
       }
@@ -5105,6 +5545,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "从当前网络无响应"
+          }
+        }
+      }
+    },
+    "no check for this VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这种 VPN 无法检查"
           }
         }
       }
@@ -5888,6 +6338,16 @@
         }
       }
     },
+    "or": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "或"
+          }
+        }
+      }
+    },
     "Or generate names": {
       "localizations": {
         "zh-Hans": {
@@ -5924,6 +6384,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "通过 SSH 单个连接测量，所以使用多个连接的 VPN 应用可能更快。%@"
+          }
+        }
+      }
+    },
+    "Panel": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "面板"
           }
         }
       }
@@ -6138,6 +6608,16 @@
         }
       }
     },
+    "Ports look like: udp 51820 tcp 8080": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口格式如：udp 51820 tcp 8080"
+          }
+        }
+      }
+    },
     "Ports: %@": {
       "localizations": {
         "zh-Hans": {
@@ -6254,6 +6734,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "范围"
+          }
+        }
+      }
+    },
+    "Read the script, then tick that you have.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先阅读脚本，然后勾选确认。"
+          }
+        }
+      }
+    },
+    "Reading %@'s catalog…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取 %@ 的可用项目…"
           }
         }
       }
@@ -6614,6 +7114,16 @@
         }
       }
     },
+    "Removing %@ from %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在从 %2$@ 移除 %1$@…"
+          }
+        }
+      }
+    },
     "Removing %@…": {
       "localizations": {
         "zh-Hans": {
@@ -6896,6 +7406,76 @@
         }
       }
     },
+    "Run on %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 上运行"
+          }
+        }
+      }
+    },
+    "Run your own install script on %@: a VPN or service VPN Sync doesn't know. You see the script before it runs; afterwards its services and ports show here like the others.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 上运行你自己的安装脚本：用于 VPN Sync 不认识的 VPN 或服务。运行前你会先看到脚本内容；之后它的服务和端口会像其他项目一样显示在这里。"
+          }
+        }
+      }
+    },
+    "Running %@ on %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在 %2$@ 上运行 %1$@…"
+          }
+        }
+      }
+    },
+    "Running low: %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "资源不足：%@。"
+          }
+        }
+      }
+    },
+    "Running low: %@. Remove what you don't need, or move to a bigger Lightsail plan.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "资源不足：%@。请移除不需要的内容，或换用更大的 Lightsail 套餐。"
+          }
+        }
+      }
+    },
+    "Running the script…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在运行脚本…"
+          }
+        }
+      }
+    },
+    "Scan with Shadowrocket, Streisand or V2Box": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 Shadowrocket、Streisand 或 V2Box 扫描"
+          }
+        }
+      }
+    },
     "Scan with V2Box, Streisand or Shadowrocket": {
       "localizations": {
         "zh-Hans": {
@@ -6916,12 +7496,62 @@
         }
       }
     },
+    "Server health": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器状态"
+          }
+        }
+      }
+    },
+    "Service": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务"
+          }
+        }
+      }
+    },
+    "Service from your script, %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来自你的脚本的服务，%@"
+          }
+        }
+      }
+    },
+    "Services": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务"
+          }
+        }
+      }
+    },
     "Share a profile to the device that uses it. For IKEv2 on this iPhone: share the iPhone profile, choose Save to Files, open it in Files, then install it in Settings → General → VPN & Device Management. The WireGuard QR code is for the WireGuard app; the Reality link or QR code is for V2Box, Streisand, FoXray or Shadowrocket.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "把配置文件分享到使用它的设备。在这部 iPhone 上使用 IKEv2：分享 iPhone 配置文件，选择“存储到文件”，在“文件”中打开它，然后在“设置 → 通用 → VPN 与设备管理”中安装。WireGuard 二维码用于 WireGuard 应用；Reality 链接或二维码用于 V2Box、Streisand、FoXray 或 Shadowrocket。"
+          }
+        }
+      }
+    },
+    "Show %@ QR code": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示 %@ 二维码"
           }
         }
       }
@@ -8019,12 +8649,32 @@
         }
       }
     },
+    "TCP congestion control: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TCP 拥塞控制：%@"
+          }
+        }
+      }
+    },
     "Testing…": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "测试中…"
+          }
+        }
+      }
+    },
+    "the disk is %lld%% full": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁盘已满 %lld%%"
           }
         }
       }
@@ -8065,6 +8715,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lightsail 密钥需要 lightsail:GetInstanceMetricData 权限才能读取（“设置 → Lightsail”中有策略）。"
+          }
+        }
+      }
+    },
+    "The name can have letters, digits, spaces and . _ + ( ) -": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名字可以包含字母、数字、空格和 . _ + ( ) -"
           }
         }
       }
@@ -8845,6 +9505,16 @@
         }
       }
     },
+    "udp 51820 tcp 8080 (opened on Lightsail)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "udp 51820 tcp 8080（会在 Lightsail 上开放）"
+          }
+        }
+      }
+    },
     "UDP port": {
       "localizations": {
         "zh-Hans": {
@@ -9165,6 +9835,26 @@
         }
       }
     },
+    "VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN"
+          }
+        }
+      }
+    },
+    "VPN from your script, %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来自你的脚本的 VPN，%@"
+          }
+        }
+      }
+    },
     "VPN Sync": {},
     "VPN Sync is locked": {
       "localizations": {
@@ -9268,6 +9958,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "经由"
+          }
+        }
+      }
+    },
+    "VPNs": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN"
           }
         }
       }
@@ -9409,6 +10109,16 @@
         }
       }
     },
+    "Working… a few minutes for some": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "处理中… 有些需要几分钟"
+          }
+        }
+      }
+    },
     "XXXX-XXXX-XXXX-XXXX": {},
     "You're notified at %lld%% and 100%%.": {
       "localizations": {
@@ -9436,6 +10146,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "你的网络"
+          }
+        }
+      }
+    },
+    "Your own": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你自己的"
           }
         }
       }

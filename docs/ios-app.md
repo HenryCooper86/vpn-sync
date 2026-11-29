@@ -19,7 +19,11 @@ the phone to a VPN stays in the WireGuard / OpenVPN apps and iOS Settings (IKEv2
     handshakes need come from `vpn-probe-info` and stay in memory.
   - With the Lightsail key: this month's data against the plan's allowance. And a speed test
     (latency, 10 MB down and 5 MB up over the SSH connection).
-  - A device's VLESS + Reality link (from `vpn-reality`) shows as a QR code and can be copied.
+  - A device's VLESS + Reality link (from `vpn-reality`) and its add-on links (Hysteria2,
+    Shadowsocks 2022, TUIC: `vpn-export-profiles` puts them in Links/<add-on>/) show as QR
+    codes and can be copied.
+  - Add-on VPNs join the services row (it scrolls); Server health shows CPU, memory and disk
+    with the add-on services underneath. Add-ons are installed from the Mac or the CLI.
   - Devices: who's online (live, from `vpn-status --watch`), how and from where (address and
     port), speed, usage today / this month, the limit meter, Paused badge.
   - Device sheet: its connection on each VPN (the server port, its own address and port, its VPN

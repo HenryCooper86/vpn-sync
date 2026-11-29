@@ -4,6 +4,8 @@ import Foundation
 
 struct ProfileFile: Identifiable, Hashable {
     let url: URL
+    /// the add-on a Links/<add-on>/… file belongs to
+    var addon: String? = nil
     var id: URL { url }
     var name: String { url.lastPathComponent }
     /// "WireGuard", "OpenVPN", "IKEv2 (iPhone, iPad, Mac)", …
@@ -14,7 +16,7 @@ struct ProfileFile: Identifiable, Hashable {
         case "mobileconfig": return String(localized: "IKEv2 for iPhone, iPad and Mac")
         case "sswan": return String(localized: "IKEv2 for Android (strongSwan)")
         case "p12": return String(localized: "IKEv2 for Windows")
-        case "txt": return String(localized: "VLESS + Reality link")
+        case "txt": return addon.map { String(localized: "\(portLabel($0)) link") } ?? String(localized: "VLESS + Reality link")
         default: return url.pathExtension
         }
     }
@@ -48,9 +50,13 @@ enum Profiles {
         }
         var out: [ProfileFile] = []
         for (path, data) in files where !path.hasSuffix("/") && !path.hasSuffix(".png") {
-            let url = dir.appendingPathComponent((path as NSString).lastPathComponent)
+            // Links/<add-on>/<name>.txt: kept apart per add-on (they share the device's name)
+            let parts = path.split(separator: "/").map(String.init)
+            let addon = parts.count >= 3 && parts[parts.count - 3] == "Links" ? parts[parts.count - 2] : nil
+            let file = addon.map { "\($0)-\(parts.last!)" } ?? (path as NSString).lastPathComponent
+            let url = dir.appendingPathComponent(file)
             try data.write(to: url, options: [.atomic, .completeFileProtection])
-            out.append(ProfileFile(url: url))
+            out.append(ProfileFile(url: url, addon: addon))
         }
         let order = ["conf", "ovpn", "txt", "mobileconfig", "sswan", "p12"]
         return out.sorted { (order.firstIndex(of: $0.url.pathExtension) ?? 9) < (order.firstIndex(of: $1.url.pathExtension) ?? 9) }

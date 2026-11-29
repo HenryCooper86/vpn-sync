@@ -36,6 +36,7 @@ struct ServerView: View {
                 checkCard
                 portsCard
                 allowanceCard
+                healthCard
                 speedCard
                 Picker("Section", selection: $tab) {
                     ForEach(Tab.allCases, id: \.self) { t in
@@ -172,10 +173,17 @@ struct ServerView: View {
         }
     }
 
+    /// The built-in VPNs, Reality, then add-on VPNs (Hysteria2, TUIC…), as the server reports them.
+    private var serviceList: [(String, String)] {
+        [("openvpn", "OpenVPN"), ("wireguard", "WireGuard"), ("ipsec", "IPsec"), ("reality", "Reality")]
+            + live.addons.filter(\.isVPN).map { ($0.id, $0.name) }
+    }
+
     private var servicesRow: some View {
+        ScrollView(.horizontal) {
         HStack(spacing: 8) {
             Group {
-                ForEach([("openvpn", "OpenVPN"), ("wireguard", "WireGuard"), ("ipsec", "IPsec")], id: \.0) { key, label in
+                ForEach(serviceList, id: \.0) { key, label in
                     if let s = live.services[key], s.state != "missing" {
                         Menu {
                             if s.state == "active" {
@@ -200,6 +208,9 @@ struct ServerView: View {
                 }
             }
         }
+        .padding(.vertical, 2)
+        }
+        .scrollIndicators(.never)
     }
 
     /// The result of Check Profiles: up to date, or what changed since the last check.
@@ -280,7 +291,7 @@ struct ServerView: View {
 
     /// What the server listens on: the ports its cloud firewall has to allow.
     @ViewBuilder private var portsCard: some View {
-        let vpns = ["openvpn", "wireguard", "ipsec", "reality", "ssh"].filter { live.ports.text($0) != nil }
+        let vpns = (["openvpn", "wireguard", "ipsec", "reality"] + live.addons.map(\.id) + ["ssh"]).filter { live.ports.text($0) != nil }
         if !vpns.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Ports", systemImage: "network").font(.subheadline.weight(.semibold))
@@ -307,6 +318,45 @@ struct ServerView: View {
                 }
             }
         }
+    }
+
+    /// CPU, memory and disk, from the live stream; add-on services listed underneath.
+    @ViewBuilder private var healthCard: some View {
+        if let h = live.health {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("Server health", systemImage: "cpu").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text("load \(String(format: "%.2f", h.load))").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                }
+                HStack(spacing: 12) {
+                    healthMeter("CPU", Double(h.cpu) / 100, "\(h.cpu)%")
+                    healthMeter("Memory", h.memFraction, "\(Int(h.memFraction * 100))%")
+                    healthMeter("Disk", h.diskFraction, "\(Int(h.diskFraction * 100))%")
+                }
+                if !h.warnings.isEmpty {
+                    Text(String(localized: "Running low: \(ListFormatter.localizedString(byJoining: h.warnings)).")).font(.footnote).foregroundStyle(.orange)
+                }
+                let svc = live.addons.filter { !$0.isVPN }
+                if !svc.isEmpty {
+                    Text(svc.map { a in "\(a.name) \(live.services[a.id]?.state == "active" ? "✓" : "·")" }.joined(separator: "   "))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card(18, padding: 14)
+        }
+    }
+
+    private func healthMeter(_ title: LocalizedStringKey, _ f: Double, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Gauge(value: min(max(f, 0), 1)) { EmptyView() }.gaugeStyle(.accessoryLinearCapacity)
+                .tint(f >= 0.9 ? .red : f >= 0.75 ? .orange : .accentColor)
+            Text(value).font(.caption.weight(.medium)).monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     /// Latency, download and upload between this iPhone and the server (over SSH).
