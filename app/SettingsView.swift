@@ -482,6 +482,9 @@ struct LightsailSettings: View {
                     }
                 }
             }
+            if !lightsailServers.isEmpty && savedKey != nil {
+                SnapshotsSection(servers: lightsailServers)
+            }
             if let message {
                 Text(message.text).foregroundStyle(message.ok ? .green : .red)
             }
@@ -490,7 +493,7 @@ struct LightsailSettings: View {
                     Text("1. In the AWS console open IAM → Users → Create user (e.g. vpn-sync), without console access.")
                     Text("2. Permissions: Attach policies directly → Create policy → JSON, paste the policy below, and attach it.")
                     Text("3. Open the user → Security credentials → Create access key → \"Other\", then paste the two values above.")
-                    Text("The key can read instance details and stop or start instances; it can't create, change or delete anything. To limit it to your VPN servers, replace * with their instance ARNs. Without the stop and start permissions, only the IP lookup works.")
+                    Text("The key can read instance details and data use, stop and start instances, open and close their firewall ports, attach a static IP, and take and delete snapshots; it can't create or delete instances. To limit it to your VPN servers, replace * with their instance ARNs. Without the other permissions, only the IP lookup works.")
                         .foregroundStyle(.secondary)
                 }
                 .font(.callout)
@@ -576,5 +579,71 @@ struct MonitoredServerRow: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+/// VPN Sync's Lightsail snapshots: one is taken before each install and port change, and only the
+/// newest finished one is kept.
+struct SnapshotsSection: View {
+    @EnvironmentObject var m: Model
+    let servers: [String]
+    @State private var snaps: [String: [Snap]] = [:]
+    @State private var errors: [String: String] = [:]
+    @State private var taking: Set<String> = []
+
+    struct Snap: Hashable { var name, state, reason: String; var created: Date; var sizeGB: String }
+
+    var body: some View {
+        Section {
+            ForEach(servers, id: \.self) { s in
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s)
+                        Text(line(s)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(taking.contains(s) ? "Taking…" : "Take Snapshot") { Task { await take(s) } }
+                        .disabled(taking.contains(s))
+                }
+            }
+            Text("VPN Sync takes a snapshot before it installs on a server or changes a port, and keeps only the newest finished one (Lightsail bills about $0.05 per GB a month). To roll back: in the Lightsail console open Snapshots, choose Create new instance from the snapshot, move the static IP to the new instance (or update the server's address in VPN Sync), then delete the old instance.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } header: { Text("Snapshots") }
+        .task { for s in servers { await load(s) } }
+    }
+
+    private func line(_ s: String) -> String {
+        if let e = errors[s] { return e }
+        guard let list = snaps[s] else { return String(localized: "Reading…") }
+        guard let n = list.first else { return String(localized: "No snapshot yet") }
+        let when = n.created.formatted(.relative(presentation: .named))
+        let why = n.reason == "install" ? String(localized: "before an install") : n.reason == "ports" ? String(localized: "before a port change") : String(localized: "taken by hand")
+        return n.state == "available"
+            ? String(localized: "Newest: \(when), \(why), \(n.sizeGB) GB disk")
+            : String(localized: "Newest: \(when), \(why), still being made")
+    }
+
+    private func load(_ s: String) async {
+        let (code, out) = await m.runCLI(["aws", "snapshots", s], quiet: true)
+        guard code == 0 else {
+            errors[s] = out.contains("not allowed") || out.contains("GetInstanceSnapshots")
+                ? String(localized: "The key needs the snapshot permissions (the policy below has them).")
+                : lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "")
+            return
+        }
+        errors[s] = nil
+        snaps[s] = out.split(separator: "\n").compactMap { l in
+            let f = l.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard f.count >= 6, f[0] == "SNAPSHOT", let t = TimeInterval(f[3]) else { return nil }
+            return Snap(name: f[1], state: f[2], reason: f[5], created: Date(timeIntervalSince1970: t), sizeGB: f[4])
+        }
+    }
+
+    private func take(_ s: String) async {
+        taking.insert(s)
+        let (code, out) = await m.runCLI(["aws", "snapshot", s, "manual"], quiet: true)
+        if code != 0 { errors[s] = lastLines(out, 1).replacingOccurrences(of: "  ! ", with: "") }
+        await load(s)
+        taking.remove(s)
     }
 }

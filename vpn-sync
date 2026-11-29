@@ -56,6 +56,10 @@
 #   vpn-sync aws state <server>           running, stopped, stopping or pending (and the IP)
 #   vpn-sync aws static-ip <server>       give it a static IP (free while attached), so stops and
 #                                         starts keep the address; syncs the new address once
+#   vpn-sync aws snapshot <server> [reason]  take a Lightsail snapshot now (installs and port
+#                                         changes take one first; only the newest finished one is
+#                                         kept; --no-snapshot on those skips it)
+#   vpn-sync aws snapshots <server>       VPN Sync's snapshots of it, newest first
 #   vpn-sync aws allowance <server>       this month's data in and out against the plan's allowance
 #                                         (needs lightsail:GetInstanceMetricData)
 #   vpn-sync aws stop <server>            stop the Lightsail instance (every device disconnects) and
@@ -356,6 +360,71 @@ lightsail_static_ip() {
 	info "Every device needs its profile again once (the address is in it): scan the new QR code or import the new file."
 }
 
+# lightsail_snapshots list|prune: VPN Sync's snapshots of the loaded server (named
+# vpnsync-INSTANCE-YYYYMMDD-HHMMSS-REASON), newest first, one "SNAPSHOT name state created
+# size reason" line each. prune deletes all but the newest finished one (and any still in progress).
+lightsail_snapshots() {
+	local all="" page="" out tok
+	while :; do
+		out=$(lightsail_call "$S_REGION" GetInstanceSnapshots "$([ -n "$page" ] && printf '{"pageToken":"%s"}' "$page" || echo '{}')") || return 1
+		all="$all$out"$'\n'
+		tok=$(printf '%s' "$out" | plutil -extract nextPageToken raw -o - - 2>/dev/null || true)
+		[ -n "$tok" ] && [ "$tok" != "$page" ] || break
+		page="$tok"
+	done
+	local list; list=$(/usr/bin/python3 -c '
+import json, sys
+inst, prefix = sys.argv[1], "vpnsync-%s-" % sys.argv[1]
+snaps = []
+for line in sys.stdin.read().splitlines():
+    if not line.strip(): continue
+    for s in json.loads(line).get("instanceSnapshots", []):
+        if s.get("fromInstanceName") == inst and s["name"].startswith(prefix): snaps.append(s)
+snaps.sort(key=lambda s: s.get("createdAt", 0), reverse=True)
+for s in snaps:
+    rest = s["name"][len(prefix):].split("-", 2)
+    print("SNAPSHOT\t%s\t%s\t%d\t%s\t%s" % (s["name"], s.get("state", "?"), int(float(s.get("createdAt", 0))), s.get("sizeInGb", "?"), rest[2] if len(rest) > 2 else ""))
+' "$S_INSTANCE" <<< "$all")
+	if [ "$1" = list ]; then
+		[ -n "$list" ] && printf '%s\n' "$list" || info "no VPN Sync snapshots of $S_NAME"
+		return 0
+	fi
+	local keep="" name state
+	while IFS=$'\t' read -r _ name state _; do
+		[ -n "$name" ] || continue
+		if [ "$state" != available ]; then continue; fi
+		if [ -z "$keep" ]; then keep="$name"; continue; fi
+		if lightsail_call "$S_REGION" DeleteInstanceSnapshot "$(printf '{"instanceSnapshotName":"%s"}' "$name")" >/dev/null; then
+			info "  deleted the older snapshot $name"
+		fi
+	done <<< "$list"
+}
+
+# lightsail_snapshot REASON: snapshot the loaded server before a risky change (an install, a port
+# change), then drop older VPN Sync snapshots, keeping the newest finished one. Snapshots cost
+# about \$0.05 per GB a month. Returns non-zero (after saying why) when it couldn't take one.
+lightsail_snapshot() {
+	local reason; reason=$(printf '%s' "${1:-manual}" | tr -c 'a-zA-Z0-9-' '-' | cut -c1-20)
+	local name; name="vpnsync-$S_INSTANCE-$(date -u +%Y%m%d-%H%M%S)-$reason"
+	local err
+	if ! err=$(lightsail_call "$S_REGION" CreateInstanceSnapshot "$(printf '{"instanceName":"%s","instanceSnapshotName":"%s"}' "$S_INSTANCE" "$name")" 2>&1 >/dev/null); then
+		info "  ! no snapshot of $S_NAME: ${err#lightsail: }"
+		return 1
+	fi
+	info "  snapshot $name started (Lightsail finishes it in the background; to roll back, create an instance from it in the Lightsail console)"
+	echo "SNAPSHOT_TAKEN=$name"
+	lightsail_snapshots prune || true
+}
+
+# snapshot_before REASON: lightsail_snapshot when the server is on Lightsail and a key is saved
+# (VPNSYNC_NO_SNAPSHOT=1 or --no-snapshot skips it); never stops the change that follows.
+snapshot_before() {
+	[ -n "$S_REGION" ] && [ "${VPNSYNC_NO_SNAPSHOT:-}" != 1 ] || return 0
+	[ -n "$(aws_key_id)" ] || { command -v aws >/dev/null 2>&1 && aws configure get aws_access_key_id >/dev/null 2>&1; } || return 0
+	lightsail_snapshot "$1" || info "    (going ahead without one)"
+	return 0
+}
+
 aws_cmd() {
 	case "${1:-}" in
 		set)
@@ -395,6 +464,12 @@ aws_cmd() {
 			load_server "$2"
 			[ -n "$S_REGION" ] || die "$2 isn't a Lightsail server"
 			lightsail_static_ip "${3:-}"
+			;;
+		snapshot|snapshots)
+			[ -n "${2:-}" ] || die "usage: vpn-sync aws snapshot <server> [reason] | snapshots <server>"
+			load_server "$2"
+			[ -n "$S_REGION" ] || die "$2 isn't a Lightsail server"
+			if [ "$1" = snapshot ]; then lightsail_snapshot "${3:-manual}" || exit 1; else lightsail_snapshots list; fi
 			;;
 		allowance)
 			[ -n "${2:-}" ] || die "usage: vpn-sync aws allowance <server>"
@@ -454,7 +529,7 @@ aws_cmd() {
 			fi
 			return 0
 			;;
-		*) die "usage: vpn-sync aws set | status | remove | ip | state | allowance | static-ip | stop | start <server> [--wait] [--keep-ports]" ;;
+		*) die "usage: vpn-sync aws set | status | remove | ip | state | allowance | static-ip | snapshot | snapshots | stop | start <server> [--wait] [--keep-ports]" ;;
 	esac
 }
 
@@ -877,6 +952,7 @@ server_install() {
 			--dns) [[ "${2:-}" =~ ^[1-7]$ ]] || die "--dns: 1-7"; args="$args $1 $2"; shift ;;
 			--client) [[ "${2:-}" =~ $NAME_RE ]] || die "--client: 1-15 letters, digits, _ or -"; args="$args $1 $2"; shift ;;
 			--no-openvpn|--no-wireguard|--ipsec) args="$args $1" ;;
+			--no-snapshot) export VPNSYNC_NO_SNAPSHOT=1 ;;
 			*) die "unknown option: $1" ;;
 		esac
 		shift
@@ -887,6 +963,7 @@ server_install() {
 	connect "" || die "can't reach $name"
 	local sudo; sudo=$(sudo_prefix)
 	remote "${sudo}true" </dev/null 2>/dev/null || die "$S_USER can't use sudo without a password"
+	snapshot_before "install"
 	info "  uploading tools"
 	COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf - -C "$BUNDLE_DIR" . | remote "rm -rf /tmp/vpn-sync-bundle && mkdir -m 700 /tmp/vpn-sync-bundle && tar xzf - -C /tmp/vpn-sync-bundle" \
 		|| die "upload failed"
@@ -1121,12 +1198,13 @@ fw_reopen_saved() {
 
 # ports_set SERVER openvpn|wireguard PORT [tcp|udp] [--no-firewall]
 ports_set() {
-	local name="${1:-}" vpn="${2:-}" port="${3:-}" proto="" fw=1 a
-	shift 3 2>/dev/null || die "usage: vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port> [--no-firewall]"
+	local name="${1:-}" vpn="${2:-}" port="${3:-}" proto="" fw=1 snap_ok=1 a
+	shift 3 2>/dev/null || die "usage: vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port> [--no-firewall] [--no-snapshot]"
 	for a in "$@"; do
 		case "$a" in
 			tcp|udp) proto="$a" ;;
 			--no-firewall) fw=0 ;;
+			--no-snapshot) snap_ok=0 ;;
 			*) die "unknown option: $a" ;;
 		esac
 	done
@@ -1148,6 +1226,7 @@ ports_set() {
 	[ -n "$proto" ] || proto="$old_proto"
 	if [ "$proto" = "$old_proto" ] && [ "$port" = "$old_port" ]; then info "$vpn on $name already uses $(echo "$proto" | tr a-z A-Z) $port"; return 0; fi
 	local P; P=$(echo "$proto" | tr a-z A-Z)
+	[ $snap_ok -eq 1 ] && snapshot_before "ports"
 
 	# 1. the Lightsail firewall: open the new port first (nothing changes on the server if this fails)
 	local use_fw=0 states rule opened=""
