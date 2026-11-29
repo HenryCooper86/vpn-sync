@@ -931,7 +931,7 @@ struct ContentView: View {
         .alert(serviceTitle, isPresented: Binding(
             get: { m.confirmService != nil },
             set: { if !$0 { m.confirmService = nil } }), presenting: m.confirmService) { a in
-            Button(a.vpn == "instance" ? "Stop Server" : a.action == "reboot" ? "Reboot" : a.action == "stop" ? "Stop" : "Restart", role: .destructive) {
+            Button(a.vpn == "staticip" ? "Make IP Static" : a.vpn == "instance" ? "Stop Server" : a.action == "reboot" ? "Reboot" : a.action == "stop" ? "Stop" : "Restart", role: .destructive) {
                 Task { await m.runService(a) }
             }
             Button("Cancel", role: .cancel) {}
@@ -988,11 +988,15 @@ struct ContentView: View {
         guard let a = m.confirmService else { return "" }
         if a.action == "reboot" { return String(localized: "Reboot \(a.server)?") }
         if a.vpn == "instance" { return String(localized: "Stop the server \(a.server)?") }
+        if a.vpn == "staticip" { return String(localized: "Give \(a.server) a static IP?") }
         return a.action == "stop" ? String(localized: "Stop \(a.vpnLabel) on \(a.server)?") : String(localized: "Restart \(a.vpnLabel) on \(a.server)?")
     }
 
     private func serviceMessage(_ a: ServiceAction) -> String {
         let mac = String(localized: "If this Mac is connected through it, it loses internet until the VPN is back (or you disconnect the VPN app).")
+        if a.vpn == "staticip" {
+            return String(localized: "Lightsail attaches a static IP to \(a.server). Its address changes once, now, and then stays the same when the server is stopped and started. A static IP is free while it's attached. Every device is disconnected until it gets its new profile: VPN Sync updates the Desktop folder and OpenVPN Connect, phones and TVs need the new QR code or file.") + " " + mac
+        }
         if a.vpn == "instance" {
             let st = m.instanceStates[a.server]
             let ip = st?.staticIP == true

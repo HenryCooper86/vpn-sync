@@ -54,6 +54,8 @@
 #                                         (asks, or reads "ID<newline>SECRET" from stdin)
 #   vpn-sync aws status | remove | ip <server>
 #   vpn-sync aws state <server>           running, stopped, stopping or pending (and the IP)
+#   vpn-sync aws static-ip <server>       give it a static IP (free while attached), so stops and
+#                                         starts keep the address; syncs the new address once
 #   vpn-sync aws allowance <server>       this month's data in and out against the plan's allowance
 #                                         (needs lightsail:GetInstanceMetricData)
 #   vpn-sync aws stop <server>            stop the Lightsail instance (every device disconnects) and
@@ -316,6 +318,44 @@ print("%.1f GB of %s GB used this month%s; at this rate about %.0f GB by the mon
 PY
 }
 
+# lightsail_static_ip [--dry-run]: give the loaded server a Lightsail static IP (free while it's
+# attached to an instance), so a stop and start keeps its address; then sync, so every profile
+# uses it. The server's address changes once, now: phones and TVs need their profiles again.
+lightsail_static_ip() {
+	local dry="${1:-}" out ip old name="vpnsync-$S_INSTANCE" sip attached
+	out=$(lightsail_call "$S_REGION" GetInstance "$(printf '{"instanceName":"%s"}' "$S_INSTANCE")") || die "couldn't read $S_NAME from Lightsail"
+	old=$(printf '%s' "$out" | plutil -extract instance.publicIpAddress raw -o - - 2>/dev/null || true)
+	if printf '%s' "$out" | plutil -extract instance.isStaticIp raw -o - - 2>/dev/null | grep -q true; then
+		info "$S_NAME already has a static IP ($old)"; echo "STATIC_IP=$old"; echo "CHANGED=no"; return 0
+	fi
+	# a static IP left over from an earlier try, not attached to anything, is used again
+	sip=$(lightsail_call "$S_REGION" GetStaticIp "$(printf '{"staticIpName":"%s"}' "$name")" 2>/dev/null || true)
+	attached=$(printf '%s' "$sip" | plutil -extract staticIp.attachedTo raw -o - - 2>/dev/null || true)
+	[ -n "$attached" ] && [ "$attached" != "$S_INSTANCE" ] && die "the static IP $name is attached to $attached"
+	if [ "$dry" = --dry-run ]; then
+		info "would $([ -n "$sip" ] && echo "attach the static IP $name" || echo "allocate the static IP $name and attach it") to $S_INSTANCE (now $old), then sync $S_NAME"
+		return 0
+	fi
+	if [ -z "$sip" ]; then
+		lightsail_call "$S_REGION" AllocateStaticIp "$(printf '{"staticIpName":"%s"}' "$name")" >/dev/null || die "couldn't allocate a static IP"
+		info "  allocated the static IP $name"
+	fi
+	lightsail_call "$S_REGION" AttachStaticIp "$(printf '{"staticIpName":"%s","instanceName":"%s"}' "$name" "$S_INSTANCE")" >/dev/null \
+		|| die "couldn't attach $name to $S_INSTANCE (it stays allocated, unattached static IPs are billed: release it in the Lightsail console or try again)"
+	local t; for t in 1 2 3 4 5 6; do
+		ip=$(lightsail_call "$S_REGION" GetStaticIp "$(printf '{"staticIpName":"%s"}' "$name")" | plutil -extract staticIp.ipAddress raw -o - - 2>/dev/null || true)
+		[[ "$ip" =~ $IPV4_RE ]] && break; sleep 2
+	done
+	[[ "$ip" =~ $IPV4_RE ]] || die "attached, but Lightsail didn't report the address yet; run: vpn-sync $S_NAME"
+	info "  $S_NAME's address is now $ip (was $old) and stays the same across stops and starts"
+	echo "STATIC_IP=$ip"; echo "OLD_IP=$old"; echo "CHANGED=yes"
+	info ""
+	sleep 5   # the new address takes a moment to route
+	"$0" "$S_NAME" || info "  ! couldn't sync $S_NAME yet; run: vpn-sync $S_NAME"
+	info ""
+	info "Every device needs its profile again once (the address is in it): scan the new QR code or import the new file."
+}
+
 aws_cmd() {
 	case "${1:-}" in
 		set)
@@ -349,6 +389,12 @@ aws_cmd() {
 			[ -n "$S_REGION" ] || die "$2 has no Lightsail region set (vpn-sync server edit $2 --region …)"
 			local ip; ip=$(lightsail_ip "$S_REGION" "$S_INSTANCE") || die "lookup failed"
 			echo "IP=$ip"
+			;;
+		static-ip)
+			[ -n "${2:-}" ] || die "usage: vpn-sync aws static-ip <server> [--dry-run]"
+			load_server "$2"
+			[ -n "$S_REGION" ] || die "$2 isn't a Lightsail server"
+			lightsail_static_ip "${3:-}"
 			;;
 		allowance)
 			[ -n "${2:-}" ] || die "usage: vpn-sync aws allowance <server>"
@@ -408,7 +454,7 @@ aws_cmd() {
 			fi
 			return 0
 			;;
-		*) die "usage: vpn-sync aws set | status | remove | ip | state | allowance | stop | start <server> [--wait] [--keep-ports]" ;;
+		*) die "usage: vpn-sync aws set | status | remove | ip | state | allowance | static-ip | stop | start <server> [--wait] [--keep-ports]" ;;
 	esac
 }
 

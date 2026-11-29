@@ -521,6 +521,7 @@ extension Model {
     /// Runs a confirmed service action.
     func runService(_ a: ServiceAction) async {
         if a.vpn == "instance" { await powerServer(a.server, start: a.action == "start"); return }
+        if a.vpn == "staticip" { await makeStaticIP(a.server); return }
         let args = a.action == "reboot" ? ["reboot", a.server] : ["service", a.server, a.vpn, a.action]
         let label = a.action == "reboot" ? String(localized: "Rebooting \(a.server)…")
             : a.action == "stop" ? String(localized: "Stopping \(a.vpnLabel)…")
@@ -713,6 +714,11 @@ struct ServicesBar: View {
                         .disabled(st?.isDown == true || st?.state == "pending")
                     Button("Start Server") { Task { await m.powerServer(m.server, start: true) } }
                         .disabled(st?.isRunning == true || st?.state == "pending" || st?.state == "stopping")
+                    if st?.staticIP == false {
+                        Divider()
+                        Button("Make IP Static…") { m.confirmService = ServiceAction(server: m.server, vpn: "staticip", action: "static") }
+                            .disabled(st?.isRunning != true)
+                    }
                 }
             } label: {
                 Label("Power", lucide: "power").font(.system(.callout, design: .rounded).weight(.medium))

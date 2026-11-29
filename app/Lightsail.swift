@@ -52,6 +52,25 @@ extension Model {
         return n
     }
 
+    /// Gives a Lightsail server a static IP (vpn-sync aws static-ip): its address changes once,
+    /// now, then stays across stops and starts. The CLI syncs the new address into the profiles.
+    func makeStaticIP(_ s: String) async {
+        let (code, out) = await cli(["aws", "static-ip", s], label: String(localized: "Giving \(s) a static IP…"))
+        let kv = parseKV(out)
+        guard code == 0, let ip = kv["STATIC_IP"] else {
+            status = .failed(String(localized: "Static IP failed: \(lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: ""))"))
+            return
+        }
+        await refreshInstanceState(s)
+        unreachableNotified.remove(s)
+        if s == server { await reloadAsync(); serverIP = lastIP; status = .upToDate }
+        restartWatcher(s)
+        notices = kv["CHANGED"] == "yes"
+            ? [String(localized: "\(s) now has the static IP \(ip), and it stays the same when the server is stopped and started."),
+               String(localized: "The profiles on the Desktop use it now. Give every phone and TV its new profile once (QR code or file).")]
+            : [String(localized: "\(s) already has the static IP \(ip).")]
+    }
+
     /// Stops or starts a Lightsail server. Starting waits until it's running and reachable again,
     /// then resyncs (a new IP is found and the profiles updated) and reconnects live monitoring.
     func powerServer(_ s: String, start: Bool) async {
