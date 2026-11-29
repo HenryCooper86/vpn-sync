@@ -1,0 +1,136 @@
+[English](guide.md) | 简体中文
+
+# VPN Sync 指南
+
+[查看](#查看) · [控制](#控制) · [配置文件](#配置文件与-ip-变化) · [被封锁的网络](#被封锁的网络) · [附加组件](#附加组件) · [Lightsail](#aws-lightsail) · [iPhone](#iphone) · [设置](#设置) · [命令行](#命令行) · [工作原理](#工作原理) · [隐私](#隐私与安全) · [限制](#需要知道的限制)
+
+## 查看
+
+- **所有服务器：** 可以切换，也可以在菜单栏中同时查看。防火墙后面的服务器可通过另一台服务器，经由私有网络访问。
+- **实时视图：** 谁在连接、使用哪种 VPN、来自哪个国家和端口、连接了多久、速度多快；每次连接和断开都有日志和通知。
+- **流量：** 速度曲线、每台设备和每种协议的流量，以及服务器每天的流量。
+- **服务器状态：** CPU、内存、磁盘和负载。内存或磁盘超过 90% 时提醒。
+- **测速：** 经过你的网络以及你正在使用的 VPN 的延迟、下载和上传速度。
+
+## 控制
+
+- **设备：** 在所有 VPN 上一次添加或删除一台或多台设备，会先检查名称。
+- **用量限额：** 为每台设备设置每日或每月限额，用量达到 80% 和 100% 时提醒，也可以同时暂停。还可以手动暂停：设备保持连接，不会吊销任何东西。
+- **服务：** 启动、停止或重启每种 VPN，或重启服务器。每次都会先询问。
+- **端口：** 将 OpenVPN 或 WireGuard 换到其他端口。服务器、防火墙、所有配置文件和 Lightsail 防火墙会一并修改。
+- **OpenVPN 第二个端口：** 例如在 TCP 443 之外再加 UDP 1194。新的配置文件会同时列出两个端口，第一个没有响应时，客户端可以尝试第二个。旧的配置文件仍然可用。
+
+## 配置文件与 IP 变化
+
+- **文件：** `.ovpn`，以及带二维码的 WireGuard `.conf`。Reality 和附加 VPN 提供链接和二维码。它们保存在 `~/Desktop/<server>-<ip>/`。
+- **Check（检查）** 会对比服务器上的配置文件与你的副本，并列出同步会改动什么。
+- **新 IP：** 服务器会在开机时以及每 15 分钟自行重写配置文件。Mac 会拉取新副本并修复 OpenVPN Connect。配置了 Lightsail 密钥时，它会自动找到新 IP。
+- **每台设备一个地址（早期功能）：** `vpn-sync sub` 通过 HTTPS 提供设备的 Reality 和附加 VPN 服务器，适用于支持订阅的应用。能读取 Clash 配置的应用还会得到让中国网站直连的规则。目前只能通过命令行使用；它会开放 TCP 80 和 8446。
+
+## 被封锁的网络
+
+- **封锁提醒：** Mac 每隔几分钟以及网络变化时，会通过 Wi-Fi 或以太网（而不是经过 VPN）向每个 VPN 端口发送真实的握手。如果某个端口没有响应，而同一服务器的其他端口有响应，它会告诉你哪个可能被封锁、哪个可用。iPhone 会在打开服务器时检查。Hysteria2 和 TUIC 无法用这种方式检查。
+- **VLESS + Reality：** 看起来像在访问普通的 HTTPS 网站，因此很难被封锁。Xray 从官方发布版下载并校验其校验和。可用于 V2Box、Streisand、FoXray 或 Shadowrocket。
+
+## 附加组件
+
+服务旁的 **+** 可以在服务器上安装更多内容：
+
+| VPN | 服务 |
+|---|---|
+| Hysteria2 | AdGuard Home，作为 VPN 的去广告 DNS |
+| Shadowsocks 2022 | 用于 SSH 的 fail2ban |
+| TUIC v5 | 自动安全更新 |
+| | TCP BBR |
+| | Netdata |
+
+- 这些 VPN 由 sing-box 运行，每台设备都有链接和二维码。Hysteria2 和 TUIC 的链接会跳过证书检查。
+- **你自己的脚本：** 以 root 身份运行之前会先给你看。之后 VPN Sync 会管理它添加的服务和端口。
+- 移除附加组件会删除它安装的内容，并恢复它改过的设置。它带来的软件包可能会留下，自定义脚本的文件也会保留。
+
+## AWS Lightsail
+
+使用 Lightsail 密钥后（所需策略见 **Settings → Lightsail**）：
+
+- **启动和停止：** 在 Mac、菜单栏或 iPhone 上操作。停止时会在 Lightsail 防火墙中关闭它的 VPN 端口（SSH 保持开放），启动时再开放。
+- **Make IP Static（设为静态 IP）：** 一键完成。地址会变一次，之后不再变。
+- **流量额度：** 本月流量与套餐的对比，以及到月底的预计用量。
+- **快照：** 安装或更改端口之前创建一个，只保留最新完成的。回滚需要在 Lightsail 控制台手动操作。Lightsail 会对快照收费。
+- **防火墙：** 安装、迁移或移除 VPN 时，端口会随之开放和关闭。
+
+这个密钥可以读取实例及其流量、启动和停止实例、更改防火墙端口、绑定静态 IP，以及创建和删除快照。它不能创建或删除实例。
+
+## iPhone
+
+无需 Mac，通过 SSH 管理同样的服务器：实时视图、端口、流量额度、服务器状态、测速、限额、设备与配置文件、服务、启动与停止。**Check Profiles（检查配置文件）** 会告诉你配置文件是否使用当前 IP，以及自上次以来有什么变化。
+
+在 Mac 上通过 **Settings → iPhone → Export for iPhone…** 完成设置。要使用 Lightsail 功能，请勾选 **Include the Lightsail key**。更多内容见 [iPhone 说明（英文）](ios-app.md)。
+
+如需使用 Mac 应用的图标（`app/logo.local.png`），请在 `ios/` 中运行 `swift make-local-icon.swift`，并在 `ios/Local.xcconfig` 中添加 `VPNSYNC_APP_ICON = AppIconLocal`。
+
+## 设置
+
+点击齿轮或按 ⌘, 打开，包括通知、限额提醒、外观、Lightsail 密钥和 iPhone 导出。两个应用都支持英文和简体中文。单独选择语言：在 Mac 上打开**设置 → 外观 → 语言**；在 iPhone 上打开**设置 → 语言**。
+
+## 命令行
+
+```
+vpn-sync [server...]                       sync profiles to the Desktop
+vpn-sync --check [server]                  what a sync would change (changes nothing)
+vpn-sync --add a,b,c <server>              add devices
+vpn-sync --remove a,b <server>             remove devices
+vpn-sync status | watch <server>           who's connected, once or live
+vpn-sync usage | limits [server...]        data per device; only those with a limit
+vpn-sync limit <server> <device> --daily 2GB --monthly 50GB --action alert|pause
+vpn-sync pause | resume <server> <device>
+vpn-sync ports [server...]                 ports, and each device's port
+vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port>
+vpn-sync ports fallback <server> on | off  OpenVPN's second port
+vpn-sync speed <server>                    latency, download, upload
+vpn-sync addon <server> catalog | install <id> | uninstall <id>
+vpn-sync sub <server> on --accept-tos | off | link <device>
+vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
+vpn-sync server add | edit | install | list | remove | rename
+vpn-sync server install <server> --reality also install VLESS + Reality
+vpn-sync aws state | stop | start | allowance | static-ip | snapshot <server>
+vpn-sync reboot <server>
+```
+
+`vpn-sync --help` 会列出全部命令。`install-mac.sh` 会把它安装到 `~/.local/bin`，请将其加入 `PATH`。
+
+## 工作原理
+
+| 位置 | 作用 |
+|---|---|
+| `vpn-sync` | Mac 上的命令。查找每台服务器，并使用固定的主机密钥通过 SSH 连接；共享一个连接，多数操作约需一秒 |
+| `app/` | Mac 应用（SwiftUI）。调用 `vpn-sync`，命令记录在 `~/.config/vpn-sync/history.log` |
+| `ios/` | iPhone 应用（SwiftUI），自带基于 swift-nio-ssh 的 SSH 客户端 |
+| `shared/` | 两个应用共用的代码：实时数据、探测、Lightsail、加密导出 |
+| `server/install.sh` | 安装工具，以及缺少的 VPN |
+| `server/bin/` | 服务器上的小工具：状态、用量、设备、配置文件、端口、附加组件 |
+| `server/addons/` | 每个附加组件一个脚本 |
+
+VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具。被删除的配置文件保存在服务器的 `/root/vpn-sync-backups/`。
+
+## 隐私与安全
+
+- **只连接你的服务器：** 使用固定主机密钥的 SSH。VPN Sync 没有账号，没有自己的服务器，也没有遥测。
+- **它还会连接：** 添加密钥后的 Lightsail。服务器会向公共服务查询自己的 IP（checkip.amazonaws.com，其次是 ipify.org 或 no-ip.com），并从其开发者和 GitHub 下载你安装的软件。订阅使用 Let's Encrypt。Mac 大约每月从 GitHub 更新一次国家数据表。
+- **国旗**来自这个离线数据表，不会在线查询任何设备地址。
+- **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥保存在钥匙串。在 iPhone 上保存在钥匙串，并由 Face ID 锁定。
+- **iPhone 导出**经过加密（AES-GCM），口令只显示一次。
+- **封锁提醒**会在每台服务器上使用一个专用的 WireGuard 对端。它不是设备，也不传输流量。
+- **订阅地址**包含设备的 VPN 密钥，请像密码一样对待；`vpn-sync sub <server> rotate <device>` 可以更换。
+
+## 需要知道的限制
+
+- **用量、限额和暂停**只适用于 OpenVPN 和 WireGuard。被暂停的设备仍可使用 Reality 或附加 VPN；要完全切断，请删除该设备。
+- **删除设备**会吊销它的 OpenVPN 证书，无法撤销。
+- **OpenVPN 速度**随状态文件每分钟更新一次，连接则在几秒内显示。
+- **WireGuard 设备**最近一次握手距今不到 3 分钟时，视为已连接。
+- **手机和电视**无法远程更新：IP 变化后需要重新导入配置文件。
+- **macOS** 会请求一次访问桌面文件夹和发送通知的权限。
+
+### IKEv2（IPsec）
+
+支持截至 2026 年 11 月。仍在运行 IKEv2 的服务器会保留它，但 VPN Sync 不再管理：在那里删除设备不会吊销它的 IKEv2 证书。VPN Sync 会提醒你，并给出相应的命令。

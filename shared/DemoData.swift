@@ -115,6 +115,11 @@ enum DemoData {
         let up = ti - 12 * 86_400 - 3_700
         var out = ["SNAPSHOT\t\(ti)",
                    "SERVICE\topenvpn\tactive\t\(up)", "SERVICE\twireguard\tactive\t\(up)"]
+        if s.name == "Tokyo" {
+            out += ["SERVICE\treality\tactive\t\(up)", "ADDON\thysteria2\tvpn\tHysteria2", "SERVICE\thysteria2\tactive\t\(up)",
+                    "ADDON\tadguard\tservice\tAdGuard Home", "SERVICE\tadguard\tactive\t\(up)"]
+        }
+        out.append("HEALTH\t\(7 + ti % 9)\t\(412 * 1_048_576)\t\(909 * 1_048_576)\t\(Int64(7.4 * 1_073_741_824))\t\(Int64(38.6 * 1_073_741_824))\t0.14")
         let fileTime = ti - ti % 10
         out.append("OVPNTIME\t\(fileTime)")
         for (i, d) in s.devices.enumerated() {
@@ -133,6 +138,7 @@ enum DemoData {
         }
         if full {
             out += ["PORT\topenvpn\ttcp\t443", "PORT\twireguard\tudp\t51820"]
+            if s.name == "Tokyo" { out += ["PORT\treality\ttcp\t8443", "PORT\thysteria2\tudp\t8444"] }
             out.append("PORT\tssh\ttcp\t22")
             out += usage(name, at: now)
             let today = s.devices.reduce(0.0) { $0 + Double(deviceCounter($1, up: false, at: t) + deviceCounter($1, up: true, at: t)) } + 7.2e9
@@ -190,7 +196,7 @@ enum DemoData {
             return Data(bytes).base64EncodedString()
         }
         let d = s.devices[i]
-        var out: [(String, String)] = [
+        let out: [(String, String)] = [
             ("\(device).conf", """
             [Interface]
             Address = 10.7.0.\(i + 2)/24, fddd:2c4:2c4:2c4::\(i + 2)/64

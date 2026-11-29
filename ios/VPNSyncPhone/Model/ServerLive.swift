@@ -240,7 +240,8 @@ final class ServerLive: ObservableObject, Identifiable {
             try? await Task.sleep(nanoseconds: 700_000_000)
             reach = ProbeReport(probes: [
                 PortProbe(vpn: "openvpn", proto: "tcp", port: 443, result: .answered(ms: 92)),
-                PortProbe(vpn: "wireguard", proto: "udp", port: 51820, result: .noAnswer)], network: String(localized: "Wi-Fi"))
+                PortProbe(vpn: "wireguard", proto: "udp", port: 51820, result: .noAnswer),
+                PortProbe(vpn: "reality", proto: "tcp", port: 8443, result: .answered(ms: 96))], network: String(localized: "Wi-Fi"))
             return
         }
         if probeKeys == nil { probeKeys = (try? await store.tool(name, "/usr/local/sbin/vpn-probe-info", timeout: 30)).map(ProbeKeys.init(text:)) }

@@ -106,7 +106,7 @@ case "aws":
     } else { say("KEY=none") }
 case "server":
     if server(after: 1) == "list" { for s in DemoData.servers { say("\(s.name)\t\(s.ip)") } }
-    if server(after: 1) == "probe", let s = server(after: 2).flatMap(DemoData.server) {
+    if server(after: 1) == "probe", server(after: 2).flatMap(DemoData.server) != nil {
         for l in ["SUDO=ok", "OS=Ubuntu 24.04 LTS", "PKG=apt", "OPENVPN=tcp 443", "WIREGUARD=udp 51820",
                   "TOOLS=installed"] { say(l) }
     }

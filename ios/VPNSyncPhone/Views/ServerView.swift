@@ -209,6 +209,7 @@ struct ServerView: View {
         .padding(.vertical, 2)
         }
         .scrollIndicators(.never)
+        .scrollClipDisabled()          // the buttons' shadows reach past the row
     }
 
     /// The result of Check Profiles: up to date, or what changed since the last check.
