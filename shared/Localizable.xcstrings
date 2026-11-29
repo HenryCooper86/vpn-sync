@@ -2565,6 +2565,16 @@
         }
       }
     },
+    "Another device from the same network range stayed connected, so the cause is probably on this one. Import its profile again, or try another VPN on it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同一网段的其他设备一直保持连接，问题很可能出在这台设备上。请重新导入它的配置，或在它上面换一种 VPN 试试。"
+          }
+        }
+      }
+    },
     "Another operation is still running.": {
       "localizations": {
         "zh-Hans": {
@@ -5137,6 +5147,22 @@
         }
       }
     },
+    "It was stuck reconnecting: %lld connections lasted under a minute, and it was back within a minute (last at %@).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "It was stuck reconnecting: %1$lld connections lasted under a minute, and it was back within a minute (last at %2$@)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它一直在反复重连：有 %1$lld 次连接不到一分钟就断开，又在一分钟内重新连上（最近一次在 %2$@）。"
+          }
+        }
+      }
+    },
     "It will be paused at 100%.": {
       "localizations": {
         "zh-Hans": {
@@ -5273,6 +5299,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "它的 systemd 单元，例如 outline.service（留空则自动查找）"
+          }
+        }
+      }
+    },
+    "kept reconnecting": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "反复重连"
+          }
+        }
+      }
+    },
+    "kept reconnecting (%@)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "反复重连（%@）"
           }
         }
       }
@@ -9551,6 +9597,22 @@
         }
       }
     },
+    "The server ran out of memory %@; %@ was stopped most.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "The server ran out of memory %1$@; %2$@ was stopped most."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器内存不足 %1$@，被终止最多的是 %2$@。"
+          }
+        }
+      }
+    },
     "The server restarted": {
       "localizations": {
         "zh-Hans": {
@@ -9723,6 +9785,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "重试"
+          }
+        }
+      }
+    },
+    "Try another VPN on it. If that one stays connected, import its OpenVPN profile again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在它上面换一种 VPN 试试。如果能保持连接，请重新导入它的 OpenVPN 配置。"
           }
         }
       }
@@ -11293,6 +11365,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "来自"
+          }
+        }
+      }
+    },
+    "fwupd updates hardware firmware, which a virtual server doesn't need. It can be turned off.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fwupd 用于更新硬件固件，虚拟服务器用不到，可以关闭。"
           }
         }
       }

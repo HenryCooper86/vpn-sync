@@ -160,7 +160,7 @@ struct DeviceReportView: View {
                                 Text(portLabel(s.vpn)).foregroundStyle(.secondary)
                             }
                             .font(.subheadline)
-                            Text(verbatim: "\(reportSpan(s.end.timeIntervalSince(s.start)))\(clauseSep)\(reportReason(s.reason))").font(.caption).foregroundStyle(.secondary)
+                            Text(verbatim: "\(reportSpan(s.end.timeIntervalSince(s.start)))\(clauseSep)\(s.ending)").font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 } header: { Text("Connections") } footer: {
@@ -286,7 +286,7 @@ struct ReportTimeline: View {
                 RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.1)).frame(height: height)
                 ForEach(segments) { s in
                     let x = pos(s.start, g.size.width)
-                    RoundedRectangle(cornerRadius: 3).fill(Palette.online)
+                    RoundedRectangle(cornerRadius: 3).fill(Palette.online.opacity(s.count > 1 ? 0.45 : 1))   // paler while it kept reconnecting
                         .frame(width: max(2, pos(s.end, g.size.width) - x), height: height).offset(x: x)
                 }
                 ForEach(blocked) { b in

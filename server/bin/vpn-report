@@ -20,7 +20,8 @@
 #   REPORT <now> <from> <recording since> <last collect, 0 = never>
 #   DEV  <name> <good|unstable|problem|paused|unused> <online s> <connects> <drops>
 #        <interruptions> <longest offline s> <networks> <online now 0|1>
-#   SEG  <name> <vpn> <start> <end> <reason, or open> <network|->     each connection
+#   SEG  <name> <vpn> <start> <end> <reason, or open> <network|-> <count>   each connection; a run
+#        of short ones is one line with the reason loop and how many there were
 #   REASON <name> <reason> <count>
 #   ERR  <name|-> <vpn> <code> <count> <last> <own|near>       near: from a network the device used
 #   ISSUE <name|-> <bad|warn|info> <code> <value> [<value>]
@@ -36,6 +37,7 @@ DIR = os.environ.get("VPN_REPORT_DIR", "/var/lib/vpn-sync/report")
 KEEP_DAYS = 7
 WG_WINDOW = 180          # a peer is connected this long after its last handshake
 INTERRUPTION = 600       # offline this long or less, then back: an interruption, not "away"
+LOOP = 60                # connected for less than this and back within this: stuck reconnecting
 MAX_HOURS = 168
 DAY_LIMIT = 512 * 1024   # bytes a day, after which failed attempts are only added up (a scan can't fill the disk)
 READ_LIMIT = float(os.environ.get("VPN_REPORT_READ_LIMIT", 20))          # seconds to read new log lines for; what's left waits for the next minute
@@ -557,6 +559,47 @@ def merged(spans):
     return out
 
 
+def short(s, t):
+    """s ended within a minute and t, the next on the same VPN, began within another."""
+    return s[2] == t[2] and s[3] not in ("open", "server", "replaced") and s[1] - s[0] < LOOP and 0 <= t[0] - s[1] <= LOOP
+
+
+def looping(ss):
+    """How often a device was connected for under a minute and then came right back, and when last."""
+    n = at = 0
+    for v in set(s[2] for s in ss):
+        x = [s for s in ss if s[2] == v]
+        for s, t in zip(x, x[1:]):
+            if short(s, t):
+                n, at = n + 1, max(at, s[1])
+    return n, at
+
+
+def joined(ss):
+    """The connections, with each run of 5 or more short ones as one (reason loop)."""
+    out, run = [], []
+    def flush():
+        if len(run) >= 5:
+            net = run[0][4] if len(set(s[4] for s in run)) == 1 else "-"
+            out.append((run[0][0], run[-1][1], run[0][2], "loop", net, len(run)))
+        else:
+            out.extend(s + (1,) for s in run)
+        del run[:]
+    for v in sorted(set(s[2] for s in ss)):
+        x = [s for s in ss if s[2] == v]
+        for k, s in enumerate(x):
+            if run and not short(run[-1], s):
+                flush()
+            # the one that stayed isn't part of the run
+            if not (k + 1 < len(x) and short(s, x[k + 1])) and s[1] - s[0] >= LOOP or s[3] == "open":
+                flush()
+                out.append(s + (1,))
+            else:
+                run.append(s)
+        flush()
+    return sorted(out)
+
+
 def analyse(hours):
     try:
         st = json.loads(read(os.path.join(DIR, "state.json")) or "{}")
@@ -623,20 +666,34 @@ def analyse(hours):
         units = service_units().get(i, [])
         states = [st.get("svc", {}).get(u) for u in units]
         state = "failed" if "failed" in states else "inactive" if "inactive" in states else "active" if states and all(s == "active" for s in states) else "unknown"
+        # down only while all of it is (OpenVPN's second port may be off, or be added later)
+        mine = svc_events.get(i, [])
+        first = {}
+        for e in mine:
+            first.setdefault(e[4] if len(e) > 4 else "-", e[3])
+        up = set(u for u in units if first.get(u) != "start") | set(u for u, x in first.items() if x != "start")
         restarts = fails = down = 0
-        opened = {}
-        for e in svc_events.get(i, []):
+        off, stopped = None, set()
+        for e in mine:
             u = e[4] if len(e) > 4 else "-"
             if e[3] == "fail":
                 fails += 1
             if e[3] in ("stop", "fail"):
-                opened.setdefault(u, e[0])
+                stopped.add(u)
+                if up and not up - {u} and off is None:
+                    off = e[0]
+                up.discard(u)
             elif e[3] == "start":
-                if u in opened:
-                    down += e[0] - opened.pop(u)
+                if off is not None:
+                    down += e[0] - off
+                    off = None
                     restarts += 1
-        for u, t in opened.items():
-            down += max(0, end - t)
+                elif u in stopped and u == (units or ["-"])[0]:
+                    restarts += 1
+                stopped.discard(u)
+                up.add(u)
+        if off is not None:
+            down += max(0, end - off)
         svc[i] = (restarts, fails, down, state)
 
     out, issues = [], []
@@ -675,6 +732,12 @@ def analyse(hours):
         swaps = sum(1 for s, t in zip(o, o[1:]) if s[3] == "replaced" and t[4] != s[4] and s[1] - s[0] < 900)
         if swaps >= 4:
             iss.append(("warn", "shared", swaps))
+        loops, seen = looping(ss)
+        if loops >= 10:
+            # devices from the same network range that stayed connected point to this device
+            near_ok = sum(1 for x, xs in segs.items() if x != d and any(
+                q[4] in nets.get(d, ()) and q[1] - max(q[0], start) >= 3600 for q in xs if q[1] >= start))
+            iss.append(("bad" if loops >= 50 else "warn", "loop", loops, seen, near_ok))
         if faults >= 3:
             iss.append(("warn", "interrupted", faults))
         if quiet >= 3:
@@ -698,7 +761,7 @@ def analyse(hours):
             verdict = "problem"
         elif not ss and hand >= 3:
             verdict = "problem"
-        elif faults >= 3 or quiet >= 6 or swaps >= 4:
+        elif faults >= 3 or quiet >= 6 or swaps >= 4 or loops >= 10:
             verdict = "unstable"
         elif not ss:
             verdict = "unused"
@@ -709,8 +772,8 @@ def analyse(hours):
     out.append(("REPORT", now, start, since, last))
     for d, verdict, online, connects, nd, inter, longest, nn, live, ss, reasons, iss in devs:
         out.append(("DEV", d, verdict, online, connects, nd, inter, longest, nn, live))
-        for a, b, v, r, n in ss:
-            out.append(("SEG", d, v, a, b, r, n))
+        for a, b, v, r, n, c in joined(ss):
+            out.append(("SEG", d, v, a, b, r, n, c))
         for r, n in sorted(reasons.items(), key=lambda x: -x[1]):
             out.append(("REASON", d, r, n))
         for i in iss:
@@ -728,9 +791,9 @@ def analyse(hours):
             issues.append(("warn", "svcfail", i, fails))
     for off, on in reboots:
         issues.append(("info", "reboot", on, max(0, on - off)))
-    oom = sum(1 for e in win if e[1] == "oom")
+    oom = [e[3] if len(e) > 3 else "" for e in win if e[1] == "oom"]
     if oom:
-        issues.append(("warn", "oom", oom))
+        issues.append(("warn", "oom", len(oom), max(sorted(set(oom)), key=oom.count)))
     if any(e[1] == "ipchange" for e in win):
         issues.append(("info", "ipchange", sum(1 for e in win if e[1] == "ipchange")))
     if any(k[2] == "crl" for k in errs):
@@ -768,16 +831,19 @@ VPN = {"openvpn": "OpenVPN", "wireguard": "WireGuard", "reality": "Reality"}
 VERDICT = {"good": "good", "unstable": "unstable", "problem": "problem", "paused": "paused", "unused": "not connected"}
 REASON = {"left": "disconnected by the device", "closed": "closed", "timeout": "timed out", "reset": "connection reset", "tls": "TLS error",
           "replaced": "replaced by a new connection", "server": "VPN or server stopped", "quiet": "went quiet (WireGuard gives no reason)",
-          "unknown": "unknown"}
+          "loop": "kept reconnecting", "unknown": "unknown"}
 
 
-def issue_text(code, a, b=""):
-    n = int(a) if str(a).isdigit() else 0
+def issue_text(code, a, b="", c=""):
+    n, m = (int(x) if str(x).isdigit() else 0 for x in (a, b))     # every sentence is built, so any value must do
     return {
         "revoked": "Its OpenVPN certificate is revoked; it was refused %s. It needs a new profile." % times(a),
         "expired": "Its OpenVPN certificate has expired; it was refused %s. It needs a new profile." % times(a),
         "cert": "Its OpenVPN certificate was refused %s." % times(a),
         "shared": "The same profile may be in use on two devices: they replaced each other %s times." % a,
+        "loop": "It was stuck reconnecting: %s connections lasted under a minute, and it was back within a minute (last at %s). %s" % (
+            a, time.strftime("%H:%M", time.localtime(m)),
+            "Another device from the same network range stayed connected, so the cause is probably on this one." if str(c) not in ("", "0") else ""),
         "interrupted": "The connection was interrupted %s times and came back within 10 minutes." % a,
         "quiet": "WireGuard went quiet and came back within 10 minutes, %s times. A sleeping phone does this too." % a,
         "timeouts": "OpenVPN timed out %s times: the device lost its network, or the connection was dropped on the way." % a,
@@ -789,8 +855,8 @@ def issue_text(code, a, b=""):
         "since": "Recording began %s; the report covers less than it asks for. OpenVPN before that comes from its log." % time.strftime("%F %H:%M", time.localtime(n)),
         "svcdown": "%s isn't running (%s)." % (VPN.get(str(a), a), b),
         "svcfail": "%s failed %s." % (VPN.get(str(a), a), times(b or 0)),
-        "reboot": "The server restarted at %s (no data for %s)." % (time.strftime("%H:%M", time.localtime(n)), span(b or 0)),
-        "oom": "The server ran out of memory %s." % times(a),
+        "reboot": "The server restarted at %s (no data for %s)." % (time.strftime("%H:%M", time.localtime(n)), span(m)),
+        "oom": "The server ran out of memory %s%s." % (times(a), "; %s was stopped most" % b if b else ""),
         "ipchange": "The server's IP address changed.",
         "crl": "OpenVPN's revocation list has expired: it refuses every device.",
         "strangers": "%s failed OpenVPN attempts from addresses that never said who they were (mostly scans)." % a,
@@ -810,7 +876,7 @@ def text(rows, only):
     if not only:
         for i in by.get("ISSUE", []):
             if i[1] == "-":
-                print("%s %s" % ({"bad": "!!", "warn": "! "}.get(i[2], "  "), issue_text(i[3], *i[4:6])))
+                print("%s %s" % ({"bad": "!!", "warn": "! "}.get(i[2], "  "), issue_text(i[3], *i[4:7]).rstrip()))
         for s in by.get("SVC", []):
             print("   %-12s %s, %d restarts, %d failures%s" % (VPN.get(s[1], s[1]), s[5], s[2], s[3], ", down %s" % span(s[4]) if s[4] else ""))
         print()
@@ -824,11 +890,11 @@ def text(rows, only):
                     print("  %3d x %s" % (r[3], REASON.get(r[2], r[2])))
             for i in by.get("ISSUE", []):
                 if i[1] == only:
-                    print("%s %s" % ({"bad": "!!", "warn": "! "}.get(i[2], "  "), issue_text(i[3], *i[4:6])))
+                    print("%s %s" % ({"bad": "!!", "warn": "! "}.get(i[2], "  "), issue_text(i[3], *i[4:7]).rstrip()))
             for s in by.get("SEG", []):
                 if s[1] == only:
                     print("  %s to %s  %s  %s" % (time.strftime("%H:%M", time.localtime(s[3])), "now  " if s[5] == "open" else time.strftime("%H:%M", time.localtime(s[4])),
-                                                  VPN.get(s[2], s[2]), "" if s[5] == "open" else REASON.get(s[5], s[5])))
+                                                  VPN.get(s[2], s[2]), "" if s[5] == "open" else REASON.get(s[5], s[5]) + (" (%d times)" % s[7] if s[7] > 1 else "")))
     return 0
 
 

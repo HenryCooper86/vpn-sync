@@ -131,7 +131,7 @@ struct ReportSheet: View {
             section("Why it dropped") {
                 ForEach(d.reasons, id: \.code) { x in
                     HStack {
-                        Text("\(x.count)").font(.system(.callout, design: .rounded).weight(.semibold)).monospacedDigit().frame(width: 34, alignment: .trailing)
+                        Text("\(x.count)").font(.system(.callout, design: .rounded).weight(.semibold)).monospacedDigit().frame(width: 44, alignment: .trailing)
                         Text(reportReason(x.code))
                         Spacer()
                     }
@@ -152,7 +152,7 @@ struct ReportSheet: View {
                     Text(times(s)).monospacedDigit().frame(width: 130, alignment: .leading)
                     Text(portLabel(s.vpn)).frame(width: 80, alignment: .leading)
                     Text(reportSpan(s.end.timeIntervalSince(s.start))).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
-                    Text(reportReason(s.reason)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(s.ending).foregroundStyle(.secondary).lineLimit(1)
                     Spacer()
                     if let n = s.network, let cc = GeoDB.shared.country(n) { Text(flagEmoji(cc)).help(countryName(cc)) }
                 }
@@ -177,7 +177,7 @@ struct ReportSheet: View {
                     HStack(spacing: 10) {
                         Text(d.name).font(.system(.callout, design: .rounded).weight(.semibold)).lineLimit(1).frame(width: 118, alignment: .leading)
                         ReportTimeline(segments: d.segments, blocked: [], from: r.from, to: r.now, height: 12)
-                        Text("\(d.drops)").font(.caption).monospacedDigit().foregroundStyle(.secondary).frame(width: 28, alignment: .trailing)
+                        Text("\(d.drops)").font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).frame(width: 34, alignment: .trailing)
                             .help("Times it dropped")
                         VerdictBadge(verdict: d.verdict).frame(width: 130, alignment: .leading)
                         LucideIcon("chevron-right", size: 12).foregroundStyle(.tertiary)
@@ -190,7 +190,7 @@ struct ReportSheet: View {
             HStack(spacing: 10) {
                 Color.clear.frame(width: 118, height: 1)
                 ReportAxis(from: r.from, to: r.now)
-                Color.clear.frame(width: 28 + 130 + 12 + 20, height: 1)
+                Color.clear.frame(width: 34 + 130 + 12 + 20, height: 1)
             }
         }
         section("What happened") {
@@ -320,7 +320,7 @@ struct ReportTimeline: View {
                 RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.1)).frame(height: height)
                 ForEach(segments) { s in
                     let x = pos(s.start, g.size.width)
-                    RoundedRectangle(cornerRadius: 3).fill(TrafficColor.online(t.dark))
+                    RoundedRectangle(cornerRadius: 3).fill(TrafficColor.online(t.dark).opacity(s.count > 1 ? 0.45 : 1))   // paler while it kept reconnecting
                         .frame(width: max(2, pos(s.end, g.size.width) - x), height: height)
                         .offset(x: x)
                         .help(tip(s))
@@ -342,7 +342,7 @@ struct ReportTimeline: View {
         return w * CGFloat(min(1, max(0, f)))
     }
     private func tip(_ s: ReportSegment) -> String {
-        "\(portLabel(s.vpn)), \(s.start.formatted(date: .omitted, time: .shortened)) – \(s.end.formatted(date: .omitted, time: .shortened))\(clauseSep)\(reportReason(s.reason))"
+        "\(portLabel(s.vpn)), \(s.start.formatted(date: .omitted, time: .shortened)) – \(s.end.formatted(date: .omitted, time: .shortened))\(clauseSep)\(s.ending)"
     }
 }
 

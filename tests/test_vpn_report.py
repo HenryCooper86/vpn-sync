@@ -86,7 +86,7 @@ class Report(unittest.TestCase):
             self.now = at
         dump = "PRIV\tPUB\t51820\toff\n" + "".join("KEY-%s\tPSK\t%s\t10.7.0.2/32\t%d\t1\t1\t25\n" % (n, ep, hs) for n, (hs, ep) in self.handshakes.items())
         self.put("wgdump", dump if self.wg_up else "")
-        units = sorted([A, "wg-quick@wg0.service"])
+        units = sorted([A, "wg-quick@wg0.service"] + ([B] if os.path.exists(self.p("server-b.conf")) else []))
         self.put("states", "\n".join(self.states.get(u, "active") for u in units) + "\n")
         self.assertEqual(self.tool("collect")[0], 0)
 
@@ -409,7 +409,8 @@ class Report(unittest.TestCase):
         self.collect(T0 + 60)
         rows = self.show()
         i = self.issues(rows, "-")
-        self.assertEqual((i["ipchange"], i["oom"]), (["1"], ["1"]))
+        self.assertIn("ran out of memory once; openvpn was stopped most.", self.tool("text")[1])
+        self.assertEqual((i["ipchange"], i["oom"]), (["1"], ["1", "openvpn"]))
         self.assertEqual(self.dev(rows, "laptop")["verdict"], "paused")
         self.assertEqual(self.issues(rows, "laptop")["paused"], ["hand"])
 
@@ -456,6 +457,47 @@ class Report(unittest.TestCase):
         self.assertEqual(len(self.segs(rows, "pixel")), 1)
         self.collect(T0 + 60)                                    # and it doesn't come back
         self.assertEqual(self.segs(self.show(), "laptop"), [])
+
+    def loop(self, start, n, name="pixel", port=5000):
+        """n connections of 25 s, 5 s apart"""
+        for i in range(n):
+            self.connect(start + i * 30, name, "203.0.113.8:%d" % (port + i))
+            self.log(start + i * 30 + 25, "%s/203.0.113.8:%d Connection reset, restarting [0]" % (name, port + i))
+
+    def test_stuck_reconnecting(self):
+        self.loop(T0 - 20000, 60)
+        self.connect(T0 - 18200, "pixel", "203.0.113.8:7000")        # and then it stayed
+        self.connect(T0 - 9000, "laptop", "203.0.113.7:5000")        # from the same network, no trouble
+        self.collect()
+        rows = self.show()
+        d = self.dev(rows, "pixel")
+        self.assertEqual((d["verdict"], d["connects"], d["drops"]), ("problem", 61, 60))
+        self.assertEqual(self.issues(rows, "pixel")["loop"], ["60", str(T0 - 18205), "1"])
+        self.assertEqual([r[3:] for r in rows if r[0] == "SEG" and r[1] == "pixel"],
+                         [[str(T0 - 20000), str(T0 - 18205), "loop", "203.0.113.0", "60"],
+                          [str(T0 - 18200), str(T0), "open", "203.0.113.0", "1"]])
+        self.assertEqual(self.dev(rows, "laptop")["verdict"], "good")
+        self.assertNotIn("loop", self.issues(rows, "laptop"))
+        self.assertIn("stuck reconnecting: 60 connections", self.tool("text", "pixel")[1])
+        self.assertIn("kept reconnecting (60 times)", self.tool("text", "pixel")[1])
+
+    def test_a_few_short_connections_are_not_a_loop(self):
+        self.loop(T0 - 20000, 4)
+        self.loop(T0 - 10000, 9, "laptop")
+        self.collect()
+        rows = self.show()
+        self.assertEqual((self.dev(rows, "pixel")["verdict"], len(self.segs(rows, "pixel"))), ("good", 4))
+        self.assertEqual((self.dev(rows, "laptop")["verdict"], len(self.segs(rows, "laptop"))), ("good", 1))
+
+    def test_the_second_port_off_is_not_down(self):
+        self.put("server-b.conf", "port 1194\n")
+        self.svc(T0 - 5000, B, STARTED); self.svc(T0 - 4000, B, STOPPED); self.svc(T0 - 2000, B, STARTED)
+        self.states[B] = "active"
+        self.collect()
+        self.assertEqual([r for r in self.show() if r[0] == "SVC" and r[1] == "openvpn"], [["SVC", "openvpn", "0", "0", "0", "active"]])
+        self.svc(T0 + 10, A, STOPPED); self.svc(T0 + 20, B, STOPPED); self.svc(T0 + 50, A, STARTED); self.svc(T0 + 55, B, STARTED)
+        self.collect(T0 + 60)
+        self.assertEqual([r for r in self.show() if r[0] == "SVC" and r[1] == "openvpn"], [["SVC", "openvpn", "1", "0", "30", "active"]])
 
     def test_a_busy_log_takes_little_memory(self):
         # a real server: 100,000 lines a day. Read all at once they took 300 MB, on a server with 400

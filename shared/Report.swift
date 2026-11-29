@@ -24,8 +24,11 @@ struct ReportSegment: Equatable, Identifiable {
     var start: Date, end: Date
     var reason: String            // or "open": still connected
     var network: String?          // 203.0.113.0: only the network is kept
+    var count = 1                 // a run of short connections (reason loop): how many
     var id: String { "\(vpn)/\(start.timeIntervalSince1970)/\(end.timeIntervalSince1970)" }
     var isOpen: Bool { reason == "open" }
+    /// How it ended, or that it kept reconnecting.
+    var ending: String { count > 1 ? String(localized: "kept reconnecting (\(reportTimes(count)))") : reportReason(reason) }
 }
 
 struct ReportIssue: Equatable, Identifiable {
@@ -43,6 +46,9 @@ struct ReportIssue: Equatable, Identifiable {
         case "expired": return String(localized: "Its OpenVPN certificate has expired; it was refused \(reportTimes(n)).")
         case "cert": return String(localized: "Its OpenVPN certificate was refused \(reportTimes(n)).")
         case "shared": return String(localized: "The same profile may be in use on two devices: they replaced each other \(n) times.")
+        case "loop":
+            let d = Date(timeIntervalSince1970: TimeInterval(values[safe: 1] ?? "") ?? 0).formatted(date: .omitted, time: .shortened)
+            return String(localized: "It was stuck reconnecting: \(n) connections lasted under a minute, and it was back within a minute (last at \(d)).")
         case "interrupted": return String(localized: "The connection was interrupted \(n) times and came back within 10 minutes.")
         case "quiet": return String(localized: "WireGuard went quiet \(n) times and came back within 10 minutes. A sleeping phone does this too.")
         case "timeouts": return String(localized: "OpenVPN timed out \(n) times: the device lost its network, or the connection was dropped on the way.")
@@ -68,7 +74,9 @@ struct ReportIssue: Equatable, Identifiable {
         case "reboot":
             let d = Date(timeIntervalSince1970: TimeInterval(n)).formatted(date: .omitted, time: .shortened)
             return String(localized: "The server restarted at \(d), and nothing is known about the \(reportSpan(Double(values.count > 1 ? values[1] : "") ?? 0)) before.")
-        case "oom": return String(localized: "The server ran out of memory \(reportTimes(n)).")
+        case "oom":
+            if let p = values[safe: 1], !p.isEmpty { return String(localized: "The server ran out of memory \(reportTimes(n)); \(p) was stopped most.") }
+            return String(localized: "The server ran out of memory \(reportTimes(n)).")
         case "ipchange": return String(localized: "The server's IP address changed.")
         case "crl": return String(localized: "OpenVPN's revocation list has expired, so it refuses every device.")
         case "strangers": return String(localized: "Failed OpenVPN attempts from addresses that never said who they were: \(n). Most are scans.")
@@ -87,6 +95,12 @@ struct ReportIssue: Equatable, Identifiable {
         case "handshake": return String(localized: "Try another VPN on that network, or OpenVPN's second port.")
         case "svcdown", "svcfail": return String(localized: "Restart it from the services bar.")
         case "crl": return String(localized: "Open Set Up… for the server, or renew the list on it.")
+        case "loop":
+            return (Int(values[safe: 2] ?? "") ?? 0) > 0
+                ? String(localized: "Another device from the same network range stayed connected, so the cause is probably on this one. Import its profile again, or try another VPN on it.")
+                : String(localized: "Try another VPN on it. If that one stays connected, import its OpenVPN profile again.")
+        case "oom" where values[safe: 1] == "fwupd":
+            return String(localized: "fwupd updates hardware firmware, which a virtual server doesn't need. It can be turned off.")
         case "oom": return String(localized: "Remove an add-on, or move to a plan with more memory.")
         case "fwclosed": return String(localized: "Allow it on the instance's Networking tab.")
         case "notrecording": return String(localized: "Open Set Up… for the server to update its tools.")
@@ -173,7 +187,8 @@ struct ConnectionReport: Equatable {
                                               drops: n(5), interruptions: n(6), longestOffline: TimeInterval(n(7)), networks: n(8), isOnline: n(9) == 1))
             case "SEG" where f.count >= 7:
                 if let i = index[f[1]] {
-                    r.devices[i].segments.append(ReportSegment(vpn: f[2], start: date(3), end: date(4), reason: f[5], network: f[6] == "-" ? nil : f[6]))
+                    r.devices[i].segments.append(ReportSegment(vpn: f[2], start: date(3), end: date(4), reason: f[5], network: f[6] == "-" ? nil : f[6],
+                                                                         count: max(1, Int(f[safe: 7] ?? "") ?? 1)))
                 }
             case "REASON" where f.count >= 4:
                 if let i = index[f[1]] { r.devices[i].reasons.append((f[2], n(3))) }
@@ -221,6 +236,7 @@ func reportReason(_ code: String) -> String {
     case "replaced": return String(localized: "connected again")
     case "server": return String(localized: "the VPN or server stopped")
     case "quiet": return String(localized: "went quiet")
+    case "loop": return String(localized: "kept reconnecting")
     default: return String(localized: "reason unknown")
     }
 }

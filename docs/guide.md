@@ -21,6 +21,7 @@ English | [简体中文](guide.zh-CN.md)
   faults, and VPN ports that didn't answer from your Mac's network. Each device gets a verdict:
   good, unstable, problem, paused or not connected.
   - The server records it every minute, also while the apps are closed, and keeps 7 days.
+  - A device stuck reconnecting is named as a problem, with whether others near it stayed connected.
   - A dropped OpenVPN connection often says why. WireGuard never does: a device counts as gone 3
     minutes after its last handshake. Reality and add-ons only show whether they were running.
   - A device that a network blocks never reaches the server, so the server can't see that. "Probably
