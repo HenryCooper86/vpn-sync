@@ -25,10 +25,12 @@ require_root
 interval=0
 [[ "${1:-}" == --watch ]] && { interval="${2:-5}"; [[ "$interval" =~ ^[0-9]+$ && $interval -ge 1 ]] || interval=5; }
 
-OVPN_STATUS=""
+OVPN_STATUS=()
 for f in /run/openvpn-server/status-server.log /var/log/openvpn/openvpn-status.log /etc/openvpn/server/openvpn-status.log; do
-	[[ -f "$f" ]] && { OVPN_STATUS="$f"; break; }
+	[[ -f "$f" ]] && { OVPN_STATUS=("$f"); break; }
 done
+# the second listener's clients (vpn-openvpn-fallback)
+[[ -f /run/openvpn-server/status-server-b.log ]] && OVPN_STATUS+=(/run/openvpn-server/status-server-b.log)
 
 wg_names() { # pubkey<TAB>name<TAB>vpn ip, from wg0.conf comments
 	[[ -f "$WG_CONF" ]] || return 0
@@ -39,12 +41,12 @@ snapshot() {
 	local now; now=$(date +%s)
 	printf 'SNAPSHOT\t%s\n' "$now"
 	/usr/local/sbin/vpn-service all status 2>/dev/null || true
-	if [[ -n "$OVPN_STATUS" ]]; then
+	if [[ ${#OVPN_STATUS[@]} -gt 0 ]]; then
 		awk -F, '
-			$1=="TIME" {print "OVPNTIME\t"$3}
+			$1=="TIME" && FNR==NR {print "OVPNTIME\t"$3}
 			$1=="CLIENT_LIST" && $2!="UNDEF" {ip=$3; p="-"; if (match(ip, /:[0-9]+$/)) { p=substr(ip, RSTART+1); ip=substr(ip, 1, RSTART-1) }
 				print "OVPN\t"$2"\t"ip"\t"$4"\t"$6"\t"$7"\t"$9"\t"p}
-		' "$OVPN_STATUS"
+		' "${OVPN_STATUS[@]}"
 	fi
 	if [[ -f "$WG_CONF" ]] && command -v wg >/dev/null; then
 		local names; names=$(wg_names)
@@ -79,6 +81,11 @@ ports() { # what each VPN and SSH listen on (from their configs; the cloud firew
 	local p proto
 	if [[ -f "$OVPN_SERVER_CONF" ]]; then
 		p=$(awk '$1=="port"{print $2; exit}' "$OVPN_SERVER_CONF"); proto=$(awk '$1=="proto"{print $2; exit}' "$OVPN_SERVER_CONF")
+		case "$proto" in tcp*) proto=tcp ;; *) proto=udp ;; esac
+		printf 'PORT\topenvpn\t%s\t%s\n' "$proto" "${p:-1194}"
+	fi
+	if [[ -f "$OVPN_FALLBACK_CONF" ]]; then
+		p=$(awk '$1=="port"{print $2; exit}' "$OVPN_FALLBACK_CONF"); proto=$(awk '$1=="proto"{print $2; exit}' "$OVPN_FALLBACK_CONF")
 		case "$proto" in tcp*) proto=tcp ;; *) proto=udp ;; esac
 		printf 'PORT\topenvpn\t%s\t%s\n' "$proto" "${p:-1194}"
 	fi

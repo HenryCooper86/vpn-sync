@@ -44,10 +44,11 @@ if [[ -s "$DIR/tz" ]]; then TZ=$(cat "$DIR/tz"); export TZ; fi
 TODAY=$(date +%F); MONTH=$(date +%Y-%m)
 DAYFILE="$DIR/day-$TODAY.tsv"; touch "$DAYFILE"
 
-OVPN_STATUS=""
+OVPN_STATUS=()
 for f in /run/openvpn-server/status-server.log /var/log/openvpn/openvpn-status.log; do
-	[[ -f "$f" ]] && { OVPN_STATUS="$f"; break; }
+	[[ -f "$f" ]] && { OVPN_STATUS=("$f"); break; }
 done
+[[ -f /run/openvpn-server/status-server-b.log ]] && OVPN_STATUS+=(/run/openvpn-server/status-server-b.log)
 
 known_device() { # a device that exists on this server (either VPN)
 	local n="$1"
@@ -96,8 +97,8 @@ current_counters() { # key name rx tx since    (server view: rx = from device, t
 			<(awk '/^# BEGIN_PEER /{n=$3} /^PublicKey/{if(n!=""){print $3"\t"n; n=""}}' "$WG_CONF") \
 			<(wg show wg0 dump 2>/dev/null)
 	fi
-	if [[ -n "$OVPN_STATUS" ]]; then
-		awk -F, '$1=="CLIENT_LIST" && $2!="UNDEF" { print "ovpn:"$2":"$9"\t"$2"\t"$6"\t"$7"\t"$9 }' "$OVPN_STATUS"
+	if [[ ${#OVPN_STATUS[@]} -gt 0 ]]; then
+		awk -F, '$1=="CLIENT_LIST" && $2!="UNDEF" { print "ovpn:"$2":"$9"\t"$2"\t"$6"\t"$7"\t"$9 }' "${OVPN_STATUS[@]}"
 	fi
 	# IKEv2: one counter pair per tunnel, keyed by when it was added
 	ikev2_sas | awk -F'\t' '{ print "ike:"$1":"$6"\t"$1"\t"$4"\t"$5"\t"$6 }'
@@ -174,7 +175,7 @@ device_addresses() { # all VPN addresses (v4 and v6) of a device, one per line
 			| tr ',' '\n' | sed 's#/.*##'
 	fi
 	[[ -f /etc/openvpn/server/ipp.txt ]] && awk -F, -v n="$n" '$1==n {print $2; if ($3!="") print $3}' /etc/openvpn/server/ipp.txt
-	[[ -n "$OVPN_STATUS" ]] && awk -F, -v n="$n" '$1=="CLIENT_LIST" && $2==n {print $4; if ($5!="") print $5}' "$OVPN_STATUS"
+	[[ ${#OVPN_STATUS[@]} -gt 0 ]] && awk -F, -v n="$n" '$1=="CLIENT_LIST" && $2==n {print $4; if ($5!="") print $5}' "${OVPN_STATUS[@]}"
 	# IKEv2 addresses are leased per connection: block the current ones (re-checked every minute)
 	ikev2_sas | awk -F'\t' -v n="$n" '$1==n && $7!="-" {k=split($7, a, ","); for (i=1; i<=k; i++) print a[i]}'
 	return 0

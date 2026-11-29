@@ -75,6 +75,11 @@ if [[ $vpn == wireguard && -f "$OVPN_SERVER_CONF" ]] \
 	&& awk '$1=="proto" && $2 ~ /^udp/ {f=1} END {exit !f}' "$OVPN_SERVER_CONF"; then
 	die "UDP $port is used by OpenVPN"
 fi
+# the second OpenVPN listener (vpn-openvpn-fallback)
+if [[ -f "$OVPN_FALLBACK_CONF" ]]; then
+	fb_port=$(awk '$1=="port"{print $2; exit}' "$OVPN_FALLBACK_CONF"); fb_proto=$(awk '$1=="proto"{print $2; exit}' "$OVPN_FALLBACK_CONF")
+	[[ "$fb_proto" == "$proto"* && "$fb_port" == "$port" ]] && die "${proto^^} $port is OpenVPN's second port"
+fi
 # anything else listening there (the VPN itself, when only the protocol changes, doesn't count)
 if [[ $proto == tcp ]]; then flag=-Hltnp; else flag=-Hlunp; fi
 users=$(ss $flag "sport = :$port" 2>/dev/null | grep -oE '\("[^"]+"' | tr -d '("' | sort -u | grep -vxE 'openvpn' || true)
@@ -131,7 +136,8 @@ if [[ $vpn == openvpn ]]; then
 	elif ! grep -q '^explicit-exit-notify' "$OVPN_SERVER_CONF"; then echo "explicit-exit-notify" >> "$OVPN_SERVER_CONF"; fi
 	for f in "$OVPN_TEMPLATE" $(ovpn_profiles); do
 		[[ -f "$f" ]] || continue
-		sed -i -E "s/^remote ([^ ]+) [0-9]+(.*)$/remote \1 $port\2/; s/^proto (tcp|udp)([0-9]?)(-client)?$/proto $proto\2\3/" "$f"
+		# only the first remote: a second one is the fallback listener's (vpn-openvpn-fallback)
+		sed -i -E "0,/^remote /s/^remote ([^ ]+) [0-9]+(.*)$/remote \1 $port\2/; s/^proto (tcp|udp)([0-9]?)(-client)?$/proto $proto\2\3/" "$f"
 		[[ "$f" == "$OVPN_TEMPLATE" ]] || n=$((n + 1))
 	done
 else

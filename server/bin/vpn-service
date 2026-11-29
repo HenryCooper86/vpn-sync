@@ -56,7 +56,9 @@ for vpn in "${vpns[@]}"; do
 			echo "$vpn is not installed on this server" >&2; exit 66
 		fi
 		[[ "$vpn" == ipsec ]] && mkdir -p /run/pluto
-		if systemctl "$action" "$(unit_for "$vpn")"; then
+		units=("$(unit_for "$vpn")")
+		[[ "$vpn" == openvpn && -f "$OVPN_FALLBACK_CONF" ]] && units+=(openvpn-server@server-b.service)
+		if systemctl "$action" "${units[@]}"; then
 			echo "$vpn: ${action/stop/stopp}ed"
 		else
 			echo "$vpn: $action failed" >&2; rc=70

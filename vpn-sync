@@ -18,6 +18,9 @@
 #   vpn-sync ports [server...]            the ports each server listens on (VPNs and SSH; the cloud
 #                                         firewall must allow them) and, for each connected device,
 #                                         its VPN, the server port and its own address and port
+#   vpn-sync ports fallback <server> on [tcp|udp] [port] | off
+#                                         a second OpenVPN port (default UDP 1194 next to TCP 443)
+#                                         in every profile: clients switch when the first is blocked
 #   vpn-sync speed <server> [--mb N]      latency, download and upload to it, and through its VPN
 #                                         when this Mac is connected to one
 #   vpn-sync ports set <server> openvpn <port> [tcp|udp]
@@ -1285,8 +1288,81 @@ ports_set() {
 	info "Devices on $vpn need their new profile (the port is in it): scan the new QR code or import the new file."
 }
 
-ports_cmd() { # ports_cmd [server...] | set SERVER VPN PORT [PROTO] | open SERVER
+# ports_fallback SERVER on [tcp|udp] [PORT] [--no-profiles] | off [--no-profiles]: OpenVPN's second
+# listener (vpn-openvpn-fallback). On Lightsail the port is opened first and closed after "off".
+ports_fallback() {
+	local name="${1:-}" what="${2:-}" proto="" port="" extra="" a
+	[ -n "$name" ] && [[ "$what" =~ ^(on|off)$ ]] || die "usage: vpn-sync ports fallback <server> on [tcp|udp] [port] | off"
+	shift 2
+	for a in "$@"; do
+		case "$a" in
+			tcp|udp) proto="$a" ;;
+			--no-profiles) extra="--no-profiles" ;;
+			--no-snapshot) export VPNSYNC_NO_SNAPSHOT=1 ;;
+			*) [[ "$a" =~ ^[0-9]{1,5}$ ]] && [ "$a" -ge 1 ] && [ "$a" -le 65535 ] || die "unknown option: $a"; port="$a" ;;
+		esac
+	done
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	local sudo; sudo=$(sudo_prefix)
+	remote "test -x /usr/local/sbin/vpn-openvpn-fallback" </dev/null || die "$name's server tools can't do this yet (run: vpn-sync server install $name)"
+	local st; st=$(remote "${sudo}/usr/local/sbin/vpn-openvpn-fallback status" </dev/null) || die "$name: OpenVPN isn't installed"
+	local out rc=0 P
+	if [ "$what" = on ]; then
+		if [[ "$st" == FALLBACK$'\t'on* ]]; then info "$name already has a second OpenVPN port: $(cut -f3,4 <<< "$st" | tr '\t' ' ' | tr a-z A-Z)"; return 0; fi
+		local mproto mport
+		read -r mproto mport < <(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null | awk -F'\t' '$1=="PORT" && $2=="openvpn" {print $3, $4; exit}')
+		[ -n "$proto" ] || { [ "$mproto" = tcp ] && proto=udp || proto=tcp; }
+		if [ -z "$port" ]; then
+			if [ "$proto" = udp ]; then port=1194; else port=443; fi
+			[ "$proto" = "$mproto" ] && [ "$port" = "$mport" ] && port=8443
+		fi
+		P=$(echo "$proto" | tr a-z A-Z)
+		snapshot_before "fallback"
+		local opened="" states rule
+		if [ -n "$S_REGION" ]; then
+			states=$(fw_states) || die "couldn't read $name's Lightsail firewall; nothing changed"
+			rule=$(fw_rule "$states" "$proto" "$port")
+			case "$rule" in
+				closed*) fw_change Open "${rule#closed }" || die "couldn't open $P $port in the Lightsail firewall; nothing changed"
+					opened="${rule#closed }"; info "  Lightsail firewall: opened $P $port" ;;
+				*) info "  Lightsail firewall: $P $port is already allowed" ;;
+			esac
+		else
+			info "  not a Lightsail server: allow $P $port in its provider's firewall"
+		fi
+		out=$(remote "${sudo}/usr/local/sbin/vpn-openvpn-fallback enable $proto $port $extra" </dev/null 2>&1) || rc=$?
+		printf '%s\n' "$out" | grep -vE '^(FALLBACK|PROFILES)	' | sed 's/^/  server: /'
+		if [ $rc -ne 0 ]; then
+			[ -n "$opened" ] && fw_change Close "$(printf '{"fromPort":%s,"toPort":%s,"protocol":"%s"}' "$port" "$port" "$proto")" && info "  Lightsail firewall: closed $P $port again"
+			die "no second OpenVPN port on $name"
+		fi
+		echo "FALLBACK=$proto $port"
+	else
+		if [[ "$st" != FALLBACK$'\t'on* ]]; then info "$name has no second OpenVPN port"; return 0; fi
+		proto=$(cut -f3 <<< "$st"); port=$(cut -f4 <<< "$st"); P=$(echo "$proto" | tr a-z A-Z)
+		out=$(remote "${sudo}/usr/local/sbin/vpn-openvpn-fallback disable $extra" </dev/null 2>&1) || die "$name: $(tail -1 <<< "$out")"
+		printf '%s\n' "$out" | grep -vE '^(FALLBACK|PROFILES)	' | sed 's/^/  server: /'
+		if [ -n "$S_REGION" ] && states=$(fw_states 2>/dev/null); then
+			local snap; snap=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null || true)
+			if ! awk -F'\t' -v p="$proto" -v n="$port" '$1=="PORT" && $3==p && $4==n {f=1} END {exit !f}' <<< "$snap"; then
+				rule=$(fw_rule "$states" "$proto" "$port")
+				case "$rule" in exact*) fw_change Close "$(printf '{"fromPort":%s,"toPort":%s,"protocol":"%s"}' "$port" "$port" "$proto")" && info "  Lightsail firewall: closed $P $port" ;; esac
+			fi
+		fi
+		echo "FALLBACK=off"
+	fi
+	local n; n=$(awk -F'\t' '$1=="PROFILES" {print $2}' <<< "$out")
+	if [ "${n:-0}" -gt 0 ]; then
+		info ""
+		"$0" "$name" || info "  ! couldn't sync $name's profiles; run: vpn-sync $name"
+		info ""
+		info "$n OpenVPN profiles changed. Devices keep working with their old profile; give them the new one to $([ "$what" = on ] && echo "get the second port" || echo "drop the second port")."
+	fi
+}
+
+ports_cmd() { # ports_cmd [server...] | set SERVER VPN PORT [PROTO] | open SERVER | fallback SERVER on|off
 	[ "${1:-}" = set ] && { shift; ports_set "$@"; return; }
+	[ "${1:-}" = fallback ] && { shift; ports_fallback "$@"; return; }
 	if [ "${1:-}" = open ]; then
 		[ -n "${2:-}" ] || die "usage: vpn-sync ports open <server>"
 		load_server "$2"; [ -n "$S_REGION" ] || die "$2 isn't a Lightsail server"

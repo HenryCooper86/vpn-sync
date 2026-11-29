@@ -14,6 +14,8 @@ DNS_CHOICE=${DNS_CHOICE:-3}
 LIB_DIR=${LIB_DIR:-/usr/local/lib/vpn-sync}
 BACKUP_DIR=${BACKUP_DIR:-/root/vpn-sync-backups}
 OVPN_SERVER_CONF=${OVPN_SERVER_CONF:-/etc/openvpn/server/server.conf}
+# the second OpenVPN listener (vpn-openvpn-fallback): same certificates, another port
+OVPN_FALLBACK_CONF=${OVPN_FALLBACK_CONF:-$(dirname "$OVPN_SERVER_CONF")/server-b.conf}
 OVPN_TEMPLATE=${OVPN_TEMPLATE:-/etc/openvpn/server/client-common.txt}
 OVPN_PKI=${OVPN_PKI:-/etc/openvpn/server/easy-rsa/pki}
 WG_CONF=${WG_CONF:-/etc/wireguard/wg0.conf}
