@@ -372,15 +372,19 @@ struct ServerView: View {
                 // without the key (or the server's Lightsail details) say how to get it
                 Text(powerHelpText).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if let e = store.allowanceErrors[name] {
-                Text(e).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .top) {
+                    Text(e).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button("Try Again") { Task { await store.refreshAllowance(name) } }.font(.footnote.weight(.semibold))
+                }
             } else {
                 Text("Reading from Lightsail…").font(.footnote).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(18, padding: 14)
-        .accessibilityElement(children: .combine)
-        .task(id: name) { await store.refreshAllowance(name) }
+        .accessibilityElement(children: .contain)
+        .task(id: "\(name)/\(store.canPower(name))") { await store.refreshAllowance(name) }
     }
 
     /// Green: every port of this VPN answered from here. Orange: one didn't. Grey: not running.

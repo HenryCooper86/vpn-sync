@@ -238,10 +238,23 @@ final class Store: ObservableObject {
                                              rate: 2_100_000_000, monthEnd: DataAllowance.month().end)
             return
         }
-        guard let s = server(name), let region = s.region, let key = awsKey else { return }
+        guard let s = server(name), let region = s.region, let key = awsKey else {
+            allowanceErrors[name] = String(localized: "This iPhone doesn't have the Lightsail key or \(name)'s Lightsail details.")
+            return
+        }
+        allowanceErrors[name] = nil
+        let instance = s.instance ?? name
         do {
-            allowances[name] = try await Lightsail.allowance(s.instance ?? name, region: region, key: key)
-            allowanceErrors[name] = nil
+            // never "Reading…" forever: give up after 40 seconds and say so
+            let a = try await withThrowingTaskGroup(of: DataAllowance?.self) { g in
+                g.addTask { try await Lightsail.allowance(instance, region: region, key: key) }
+                g.addTask { try await Task.sleep(nanoseconds: 40_000_000_000); throw StoreError.failed(String(localized: "Lightsail didn't answer within 40 seconds.")) }
+                let first = try await g.next()!
+                g.cancelAll()
+                return first
+            }
+            if let a { allowances[name] = a }
+            else { allowanceErrors[name] = String(localized: "Lightsail didn't report a data allowance for the instance \(instance).") }
         } catch { allowanceErrors[name] = error.localizedDescription }
     }
 

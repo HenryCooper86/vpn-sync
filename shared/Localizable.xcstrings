@@ -4661,12 +4661,32 @@
         }
       }
     },
+    "Lightsail didn't answer within 40 seconds.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lightsail 在 40 秒内没有响应。"
+          }
+        }
+      }
+    },
     "Lightsail didn't give a reachable address; the server may be stopped. VPN Sync keeps trying.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "Lightsail 没有给出可连接的地址，服务器可能已停止。VPN Sync 会继续尝试。"
+          }
+        }
+      }
+    },
+    "Lightsail didn't report a data allowance for the instance %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lightsail 没有返回实例 %@ 的流量额度。"
           }
         }
       }
@@ -8089,6 +8109,16 @@
         }
       }
     },
+    "This iPhone doesn't have the Lightsail key or %@'s Lightsail details.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这部 iPhone 没有 Lightsail 密钥或 %@ 的 Lightsail 信息。"
+          }
+        }
+      }
+    },
     "this network": {
       "localizations": {
         "zh-Hans": {
@@ -8135,6 +8165,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "经过 %@"
+          }
+        }
+      }
+    },
+    "Try Again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试"
           }
         }
       }
