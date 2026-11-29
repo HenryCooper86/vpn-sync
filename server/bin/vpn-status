@@ -48,9 +48,10 @@ snapshot() {
 	fi
 	if [[ -f "$WG_CONF" ]] && command -v wg >/dev/null; then
 		local names; names=$(wg_names)
-		wg show wg0 dump 2>/dev/null | awk -F'\t' -v names="$names" '
+		local probe=""; [[ -f /var/lib/vpn-sync/probe-wg.pub ]] && probe=$(cat /var/lib/vpn-sync/probe-wg.pub)
+		wg show wg0 dump 2>/dev/null | awk -F'\t' -v names="$names" -v probe="$probe" '
 			BEGIN { n=split(names, L, "\n"); for(i=1;i<=n;i++){ split(L[i], f, "\t"); nm[f[1]]=f[2]; vip[f[1]]=f[3] } }
-			NR>1 { ep=$3; p="-"; if(ep=="(none)") ep="-"; else if (match(ep, /:[0-9]+$/)) { p=substr(ep, RSTART+1); ep=substr(ep, 1, RSTART-1) }
+			NR>1 && $1 != probe { ep=$3; p="-"; if(ep=="(none)") ep="-"; else if (match(ep, /:[0-9]+$/)) { p=substr(ep, RSTART+1); ep=substr(ep, 1, RSTART-1) }
 			       gsub(/^\[|\]$/,"",ep)
 			       name=($1 in nm)?nm[$1]:substr($1,1,8)
 			       print "WG\t"name"\t"ep"\t"vip[$1]"\t"$6"\t"$7"\t"$5"\t"p }'

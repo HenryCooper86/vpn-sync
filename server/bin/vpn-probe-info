@@ -1,0 +1,48 @@
+#!/bin/bash
+# vpn-probe-info: what VPN Sync's reachability check needs to send real handshakes from outside:
+#   TLSCRYPT <base64 of the OpenVPN tls-crypt key>      (the same key every OpenVPN profile has)
+#   WG_SERVER <server public key>
+#   WG_PROBE <private key>                                a WireGuard peer used only for probing
+# The probe peer is created on first use: a [Peer] in wg0.conf between "# VPNSYNC_PROBE" lines,
+# with the address .254 of the WireGuard subnet. It isn't a device: no profile, no traffic, and
+# vpn-status, vpn-usage and the device list skip it.
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. /usr/local/lib/vpn-sync/common.sh
+require_root
+
+STATE=/var/lib/vpn-sync
+PROBE_KEY="$STATE/probe-wg.key"
+PROBE_PUB="$STATE/probe-wg.pub"
+WG=/etc/wireguard/wg0.conf
+
+# OpenVPN: the tls-crypt key named in server.conf (Nyr: tc.key)
+for conf in /etc/openvpn/server/server.conf; do
+	[[ -f "$conf" ]] || continue
+	key=$(awk '$1=="tls-crypt" {print $2; exit}' "$conf")
+	[[ -n "$key" ]] || continue
+	[[ "$key" = /* ]] || key="$(dirname "$conf")/$key"
+	[[ -f "$key" ]] && echo "TLSCRYPT $(base64 -w0 "$key")"
+done
+
+# WireGuard
+if [[ -f "$WG" ]] && command -v wg >/dev/null && ip link show wg0 >/dev/null 2>&1; then
+	mkdir -p "$STATE"; chmod 755 "$STATE"
+	if [[ ! -s "$PROBE_KEY" ]]; then
+		(umask 077; wg genkey > "$PROBE_KEY")
+	fi
+	wg pubkey < "$PROBE_KEY" > "$PROBE_PUB"
+	pub=$(cat "$PROBE_PUB")
+	if ! grep -q "^# VPNSYNC_PROBE$" "$WG"; then
+		# the subnet's .254, or the highest free address below it
+		base=$(awk -F'[ =,/]+' '/^Address/ { for (i=2; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { split($i, o, "."); print o[1]"."o[2]"."o[3]; exit } }' "$WG")
+		[[ -n "$base" ]] || { echo "can't read wg0's address" >&2; exit 1; }
+		octet=254
+		while grep -qE "^AllowedIPs = $base\.$octet/32" "$WG"; do octet=$((octet - 1)); [[ $octet -gt 1 ]] || { echo "no free WireGuard address" >&2; exit 1; }; done
+		cp -p "$WG" "$WG.vpnsync-probe.bak"
+		printf '\n# VPNSYNC_PROBE\n[Peer]\nPublicKey = %s\nAllowedIPs = %s.%s/32\n# VPNSYNC_PROBE_END\n' "$pub" "$base" "$octet" >> "$WG"
+		wg set wg0 peer "$pub" allowed-ips "$base.$octet/32"
+	fi
+	echo "WG_SERVER $(wg show wg0 public-key)"
+	echo "WG_PROBE $(cat "$PROBE_KEY")"
+fi

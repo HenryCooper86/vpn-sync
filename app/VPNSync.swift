@@ -1,6 +1,7 @@
 // VPN Sync — a small macOS front end for ~/.local/bin/vpn-sync.
 // Build with ./build.sh (needs Xcode or the Command Line Tools).
 import SwiftUI
+import Network
 import AppKit
 
 // MARK: - Paths and helpers
@@ -121,6 +122,13 @@ final class Model: ObservableObject {
     @Published var allowances: [String: DataAllowance] = [:]
     @Published var allowanceErrors: [String: String] = [:]
     var allowanceTask: Task<Void, Never>?
+    /// Reachability from this network per server (Reach.swift).
+    @Published var reach: [String: ProbeReport] = [:]
+    @Published var reachAlerted: [String: Set<String>] = [:]
+    var reachMisses: [String: [String: Int]] = [:]
+    var reachRunning: Set<String> = []
+    var reachTask: Task<Void, Never>?
+    var pathMonitor: NWPathMonitor?
     /// Latest usage report per server (Usage.swift).
     @Published var usageByServer: [String: UsageState] = [:]
     /// Banners for usage limits (warning level and 100%), separate from connect/disconnect banners.
@@ -161,6 +169,7 @@ final class Model: ObservableObject {
         reloadServers(select: UserDefaults.standard.string(forKey: "selectedServer"))
         Model.shared = self
         watchAllowances()
+        watchReach()
     }
 
     /// Re-reads the server configs; selects `select` if given, else keeps the current one.
@@ -1111,6 +1120,7 @@ struct ContentView: View {
 
     @ViewBuilder private var hints: some View {
         StoppedBanner(server: m.server)
+        ReachBanner(server: m.server)
         switch m.status {
         case .unreachable:
             VStack(alignment: .leading, spacing: 8) {

@@ -288,11 +288,15 @@ struct ServerView: View {
                     ForEach(vpns, id: \.self) { v in
                         VStack(alignment: .leading, spacing: 1) {
                             Text(portLabel(v)).font(.caption).foregroundStyle(.secondary)
-                            Text(live.ports.text(v) ?? "").font(.subheadline.weight(.medium)).monospacedDigit()
+                            HStack(spacing: 6) {
+                                Text(live.ports.text(v) ?? "").font(.subheadline.weight(.medium)).monospacedDigit()
+                                reachDot(v)
+                            }
                         }
                         .accessibilityElement(children: .combine)
                     }
                 }
+                reachLine
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .card(18, padding: 14)
@@ -339,6 +343,51 @@ struct ServerView: View {
             .accessibilityElement(children: .combine)
             .task(id: name) { await store.refreshAllowance(name) }
         }
+    }
+
+    /// Green: every port of this VPN answered from here. Orange: one didn't. Grey: not running.
+    @ViewBuilder private func reachDot(_ vpn: String) -> some View {
+        let probes = live.reach?.probes.filter { $0.vpn == vpn } ?? []
+        if !probes.isEmpty {
+            let ok = probes.allSatisfy { $0.result.ok }
+            let off = vpn != "ssh" && live.notRunning(vpn)
+            Circle().fill(ok ? Color.green : off ? Color.gray : Color.orange).frame(width: 7, height: 7)
+                .accessibilityLabel(ok ? String(localized: "answers from this network") : off ? String(localized: "not running") : String(localized: "no answer from this network"))
+        }
+    }
+
+    /// "Checked from Wi-Fi: WireGuard doesn't answer…"
+    @ViewBuilder private var reachLine: some View {
+        HStack(alignment: .top, spacing: 8) {
+            if live.reaching { ProgressView().controlSize(.mini) }
+            Text(reachText).font(.caption).foregroundStyle(reachBlocked.isEmpty ? Color.secondary : Color.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(live.reach == nil ? "Check" : "Again") { Task { await live.checkReach() } }
+                .font(.caption.weight(.semibold)).disabled(live.reaching)
+        }
+        .padding(.top, 4)
+        .task(id: live.ports.isEmpty) { if live.reach == nil && !live.ports.isEmpty { await live.checkReach() } }
+    }
+
+    private var reachBlocked: [PortProbe] { (live.reach?.silent ?? []).filter { !live.notRunning($0.vpn) } }
+
+    private var reachText: String {
+        guard let r = live.reach else {
+            return live.reaching ? String(localized: "Checking each VPN from this network…") : String(localized: "Check whether each VPN gets through from this network.")
+        }
+        let blocked = reachBlocked
+        if blocked.isEmpty {
+            return r.anyAnswered ? String(localized: "Every running VPN answers from \(r.network).")
+                                 : String(localized: "Nothing on \(name) answers from \(r.network). The server may be down, or its address blocked here.")
+        }
+        let names = ListFormatter.localizedString(byJoining: blocked.map { "\(portLabel($0.vpn)) \($0.proto.uppercased()) \($0.port)" })
+        let working = r.probes.filter { $0.vpn != "ssh" && $0.result.ok }.map { portLabel($0.vpn) }
+        let ok = Array(Set(working)).sorted()
+        let head = String(localized: "\(names) doesn't answer from \(r.network); this network may be blocking it.")
+        if ok.isEmpty { return head }
+        let list = ListFormatter.localizedString(byJoining: ok)
+        return head + " " + (ok.count == 1 ? String(localized: "\(list) gets through.") : String(localized: "\(list) get through."))
     }
 
     private var powerHelpText: String {

@@ -385,6 +385,8 @@ final class ServerWatcher {
         }
         for e in events.prefix(10) { out += "EVENT \(Int(e.time.timeIntervalSince1970)) \(e.device) \(e.vpn) \(e.connected ? "connected" : "disconnected") \(e.ip)\n" }
         out += "NOTIFY \(model?.notify ?? false) auth=\(Notifier.shared.authStatus)\n"
+        for p in model?.reach[server]?.probes ?? [] { out += "REACH \(p.vpn) \(p.proto) \(p.port) \(p.result) alerted=\(model?.reachAlerted[server]?.contains(p.id) ?? false)\n" }
+        if let a = model?.allowances[server] { out += "ALLOWANCE \(a.used) of \(Int64(a.allowanceBytes)) level=\(a.level.rawValue)\n" }
         try? out.write(toFile: dir + "/live-state.txt", atomically: true, encoding: .utf8)
     }
 }
@@ -986,6 +988,10 @@ struct PortsMenu: View {
                     }
                 }
             }
+            Section(reachTitle) {
+                ReachRows(server: m.server)
+                Button("Check Now") { Task { await m.checkReach(m.server) } }
+            }
             Section("Connected devices") {
                 let rows = deviceRows
                 if rows.isEmpty { Text(m.lastSnapshot == nil ? "Not known yet" : "None connected") }
@@ -1009,6 +1015,11 @@ struct PortsMenu: View {
         .padding(.horizontal, 12).padding(.vertical, 7)
         .glassCapsule()
         .help("The ports \(m.server) listens on, and where each connected device comes from")
+    }
+
+    private var reachTitle: String {
+        guard let r = m.reach[m.server] else { return String(localized: "From this network") }
+        return String(localized: "From \(r.network), \(r.time.formatted(.relative(presentation: .named)))")
     }
 
     /// "laptop: WireGuard (UDP 443) from 203.0.113.5:51234"

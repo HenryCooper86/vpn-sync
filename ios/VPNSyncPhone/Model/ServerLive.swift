@@ -227,6 +227,44 @@ final class ServerLive: ObservableObject, Identifiable {
         var changed: Bool { staleFiles > 0 || !added.isEmpty || !removed.isEmpty || !updated.isEmpty }
         static func == (a: CheckResult, b: CheckResult) -> Bool { a.time == b.time }
     }
+    // MARK: reachability from this network (Probe.swift)
+
+    @Published private(set) var reach: ProbeReport?
+    @Published private(set) var reaching = false
+    private var probeKeys: ProbeKeys?
+    private var probeHost: String?
+
+    /// Sends a real handshake to each VPN port over Wi-Fi or cellular (not through a connected VPN).
+    func checkReach() async {
+        guard let store, !reaching else { return }
+        reaching = true; defer { reaching = false }
+        if store.demo {
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            reach = ProbeReport(probes: [
+                PortProbe(vpn: "openvpn", proto: "tcp", port: 443, result: .answered(ms: 92)),
+                PortProbe(vpn: "wireguard", proto: "udp", port: 51820, result: .noAnswer),
+                PortProbe(vpn: "ipsec", proto: "udp", port: 500, result: .answered(ms: 88)),
+                PortProbe(vpn: "ipsec", proto: "udp", port: 4500, result: .answered(ms: 90))], network: String(localized: "Wi-Fi"))
+            return
+        }
+        if probeKeys == nil { probeKeys = (try? await store.tool(name, "/usr/local/sbin/vpn-probe-info", timeout: 30)).map(ProbeKeys.init(text:)) }
+        if probeHost == nil {
+            probeHost = lastCheck?.ip
+            if probeHost == nil, let out = try? await store.tool(name, "/usr/local/sbin/vpn-endpoint-sync --dry-run", timeout: 60) {
+                probeHost = out.split(separator: "\n").first { $0.hasPrefix("ENDPOINT=") }.map { String($0.dropFirst(9)) }
+            }
+            if probeHost == nil, store.server(name)?.jump == nil { probeHost = store.server(name)?.address }
+        }
+        guard let host = probeHost else { return }
+        var list = ports.isEmpty ? Self.cachedPorts(name) : ports
+        if store.server(name)?.jump != nil { list.removeAll { $0.vpn == "ssh" } }
+        guard !list.isEmpty else { return }
+        reach = await Prober.run(host: host, ports: list, keys: probeKeys)
+    }
+
+    /// A VPN that isn't running doesn't count as blocked.
+    func notRunning(_ vpn: String) -> Bool { services[vpn].map { $0.state != "active" } ?? false }
+
     @Published var lastCheck: CheckResult?
     @Published var checking = false
     @Published var checkError: String?

@@ -1,0 +1,418 @@
+// Shared by the Mac and iPhone apps. Reachability probes: real handshakes to each VPN port, sent
+// over the physical network (Wi-Fi, Ethernet or cellular), not through a VPN that's connected, so
+// they show what this network lets through. A reply proves the path works both ways; a port that
+// answers SSH but not the VPN is being blocked on the way (or the VPN isn't running).
+//   OpenVPN    P_CONTROL_HARD_RESET_CLIENT_V2 wrapped in tls-crypt (the server only answers that)
+//   WireGuard  a handshake initiation from VPN Sync's probe peer (vpn-probe-info), never a device's
+//   IKEv2      IKE_SA_INIT on UDP 500, and on 4500 with the non-ESP marker
+//   SSH        the server's banner
+import Foundation
+import Network
+import CryptoKit
+import CommonCrypto
+
+/// What vpn-probe-info printed: the keys the handshakes need.
+struct ProbeKeys: Codable, Equatable {
+    var tlsCrypt: Data?          // the OpenVPN static key file's 256 bytes
+    var wgServer: Data?          // 32 bytes
+    var wgProbe: Data?           // the probe peer's private key, 32 bytes
+    var realitySNI: String?      // the site VLESS + Reality imitates
+
+    init(text: String) {
+        for line in text.split(separator: "\n") {
+            let f = line.split(separator: " ", maxSplits: 1).map(String.init)
+            guard f.count == 2 else { continue }
+            switch f[0] {
+            case "TLSCRYPT": tlsCrypt = Data(base64Encoded: f[1]).flatMap(ProbeKeys.staticKey)
+            case "WG_SERVER": wgServer = Data(base64Encoded: f[1])
+            case "WG_PROBE": wgProbe = Data(base64Encoded: f[1])
+            case "REALITY_SNI": realitySNI = f[1]
+            default: break
+            }
+        }
+    }
+
+    /// "-----BEGIN OpenVPN Static key V1-----" hex lines -> 256 bytes.
+    static func staticKey(_ file: Data) -> Data? {
+        guard let text = String(data: file, encoding: .utf8) else { return nil }
+        let hex = text.split(separator: "\n").filter { !$0.hasPrefix("#") && !$0.hasPrefix("-----") }.joined()
+        var out = Data(); var i = hex.startIndex
+        while i < hex.endIndex, let j = hex.index(i, offsetBy: 2, limitedBy: hex.endIndex), let b = UInt8(hex[i..<j], radix: 16) {
+            out.append(b); i = j
+        }
+        return out.count == 256 ? out : nil
+    }
+}
+
+enum ProbeResult: Equatable {
+    case answered(ms: Int)
+    case noAnswer                 // sent, nothing came back
+    case refused                  // TCP: the server (or something on the way) refused
+    case failed(String)           // couldn't send: no network, bad keys…
+    var ok: Bool { if case .answered = self { return true }; return false }
+}
+
+struct PortProbe: Equatable, Identifiable {
+    var vpn: String               // openvpn, wireguard, ipsec, ssh, reality
+    var proto: String             // tcp, udp
+    var port: Int
+    var result: ProbeResult
+    var id: String { "\(vpn)/\(proto)/\(port)" }
+}
+
+struct ProbeReport: Equatable {
+    var probes: [PortProbe]
+    var time = Date()
+    var network: String           // "Wi-Fi", "Ethernet", "cellular"
+    /// Something on the server answered: it's up and its address isn't blocked from here.
+    var anyAnswered: Bool { probes.contains { $0.result.ok } }
+    /// VPN ports that didn't answer while another port did: blocked on the way, or that VPN is
+    /// stopped. (A server reached only through another one has no public SSH to compare with.)
+    var silent: [PortProbe] { anyAnswered ? probes.filter { $0.vpn != "ssh" && !$0.result.ok } : [] }
+    func result(_ vpn: String, _ port: Int) -> ProbeResult? { probes.first { $0.vpn == vpn && $0.port == port }?.result }
+}
+
+enum Prober {
+    /// Probes each port (SSH too) of a server at `host`. `ports` as the server reports them.
+    static func run(host: String, ports: [ServerPort], keys: ProbeKeys?, timeout: Double = 4) async -> ProbeReport {
+        let iface = await physicalInterface()
+        var out: [PortProbe] = []
+        await withTaskGroup(of: PortProbe.self) { g in
+            for p in ports {
+                g.addTask {
+                    let r = await probe(host: host, port: p, keys: keys, iface: iface, timeout: timeout)
+                    return PortProbe(vpn: p.vpn, proto: p.proto, port: p.port, result: r)
+                }
+            }
+            for await r in g { out.append(r) }
+        }
+        let order = ["ssh", "openvpn", "wireguard", "ipsec", "reality"]
+        out.sort { (order.firstIndex(of: $0.vpn) ?? 9, $0.port) < (order.firstIndex(of: $1.vpn) ?? 9, $1.port) }
+        let name: String
+        switch iface?.type {
+        case .wifi: name = String(localized: "Wi-Fi")
+        case .wiredEthernet: name = String(localized: "Ethernet")
+        case .cellular: name = String(localized: "cellular")
+        default: name = String(localized: "this network")
+        }
+        return ProbeReport(probes: out, network: name)
+    }
+
+    static func probe(host: String, port p: ServerPort, keys: ProbeKeys?, iface: NWInterface?, timeout: Double) async -> ProbeResult {
+        switch (p.vpn, p.proto) {
+        case ("ssh", _):
+            return await tcp(host, p.port, iface, timeout, send: nil) { $0.starts(with: Data("SSH-".utf8)) }
+        case ("openvpn", let proto):
+            guard let k = keys?.tlsCrypt else {
+                // without the key only the TCP connection itself can be checked
+                return proto == "tcp" ? await tcp(host, p.port, iface, timeout, send: nil, connectOnly: true) { _ in true } : .failed("no key")
+            }
+            let pkt = OpenVPNProbe.hardReset(key: k)
+            if proto == "tcp" {
+                var framed = Data([UInt8(pkt.count >> 8), UInt8(pkt.count & 0xff)]); framed.append(pkt)
+                return await tcp(host, p.port, iface, timeout, send: framed) { $0.count >= 3 }
+            }
+            return await udp(host, p.port, iface, timeout, send: pkt) { !$0.isEmpty }
+        case ("wireguard", _):
+            guard let s = keys?.wgServer, let c = keys?.wgProbe, let pkt = try? WireGuardProbe.initiation(serverPublic: s, probePrivate: c) else {
+                return .failed("no key")
+            }
+            return await udp(host, p.port, iface, timeout, send: pkt) { $0.first == 2 || $0.first == 3 }
+        case ("ipsec", _):
+            var pkt = IKEProbe.saInit()
+            if p.port == 4500 { pkt = Data(count: 4) + pkt }
+            return await udp(host, p.port, iface, timeout, send: pkt) { !$0.isEmpty }
+        case ("reality", _):
+            return await tcp(host, p.port, iface, timeout, send: TLSProbe.clientHello(sni: keys?.realitySNI ?? "www.microsoft.com")) { $0.first == 0x16 }
+        default:
+            return p.proto == "tcp" ? await tcp(host, p.port, iface, timeout, send: nil, connectOnly: true) { _ in true } : .failed("unknown")
+        }
+    }
+
+    // MARK: transport
+
+    /// The Wi-Fi, Ethernet or cellular interface in use (not a VPN's utun).
+    static func physicalInterface() async -> NWInterface? {
+        await withCheckedContinuation { (c: CheckedContinuation<NWInterface?, Never>) in
+            let m = NWPathMonitor(prohibitedInterfaceTypes: [.other, .loopback])
+            let q = DispatchQueue(label: "probe.path")
+            let once = Once()
+            m.pathUpdateHandler = { path in
+                once.run { m.cancel(); c.resume(returning: path.availableInterfaces.first { [.wifi, .wiredEthernet, .cellular].contains($0.type) }) }
+            }
+            m.start(queue: q)
+            q.asyncAfter(deadline: .now() + 2) { once.run { m.cancel(); c.resume(returning: nil) } }
+        }
+    }
+
+    private static func params(_ tcp: Bool, _ iface: NWInterface?) -> NWParameters {
+        let p: NWParameters
+        if tcp {
+            let t = NWProtocolTCP.Options(); t.connectionTimeout = 4; t.noDelay = true
+            p = NWParameters(tls: nil, tcp: t)
+        } else { p = .udp }
+        if let iface { p.requiredInterface = iface }
+        p.prohibitedInterfaceTypes = [.other]
+        p.preferNoProxies = true
+        return p
+    }
+
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock(); private var fired = false
+        func run(_ f: () -> Void) { lock.lock(); defer { lock.unlock() }; if !fired { fired = true; f() } }
+    }
+
+    private static func tcp(_ host: String, _ port: Int, _ iface: NWInterface?, _ timeout: Double, send: Data?,
+                            connectOnly: Bool = false, accept: @escaping @Sendable (Data) -> Bool) async -> ProbeResult {
+        await exchange(host, port, params(true, iface), timeout, send: send, connectOnly: connectOnly, accept: accept)
+    }
+
+    private static func udp(_ host: String, _ port: Int, _ iface: NWInterface?, _ timeout: Double, send: Data,
+                            accept: @escaping @Sendable (Data) -> Bool) async -> ProbeResult {
+        await exchange(host, port, params(false, iface), timeout, send: send, connectOnly: false, accept: accept)
+    }
+
+    private static func exchange(_ host: String, _ port: Int, _ params: NWParameters, _ timeout: Double, send: Data?,
+                                 connectOnly: Bool, accept: @escaping @Sendable (Data) -> Bool) async -> ProbeResult {
+        guard let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return .failed("port") }
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
+        let q = DispatchQueue(label: "probe.\(port)")
+        let start = Date()
+        return await withCheckedContinuation { (c: CheckedContinuation<ProbeResult, Never>) in
+            let once = Once()
+            func finish(_ r: ProbeResult) { once.run { conn.cancel(); c.resume(returning: r) } }
+            func ms() -> Int { Int(Date().timeIntervalSince(start) * 1000) }
+            func receive() {
+                conn.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, _, err in
+                    if let data, !data.isEmpty { finish(accept(data) ? .answered(ms: ms()) : .noAnswer); return }
+                    if err != nil { finish(.noAnswer) } else { receive() }
+                }
+            }
+            conn.stateUpdateHandler = { st in
+                switch st {
+                case .ready:
+                    if connectOnly { finish(.answered(ms: ms())); return }
+                    if let send { conn.send(content: send, completion: .contentProcessed { e in if let e { finish(.failed("\(e)")) } }) }
+                    receive()
+                case .waiting(let e), .failed(let e):
+                    if case .posix(let code) = e, code == .ECONNREFUSED { finish(.refused) }
+                    else if case .posix(let code) = e, code == .ENETUNREACH || code == .ENETDOWN { finish(.failed(String(localized: "no network"))) }
+                    else { finish(.noAnswer) }
+                default: break
+                }
+            }
+            conn.start(queue: q)
+            q.asyncAfter(deadline: .now() + timeout) { finish(.noAnswer) }
+        }
+    }
+}
+
+// MARK: - BLAKE2s (RFC 7693), for WireGuard
+
+struct BLAKE2s {
+    private static let iv: [UInt32] = [0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19]
+    private static let sigma: [[Int]] = [
+        [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
+        [11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4], [7, 9, 3, 1, 13, 12, 11, 14, 2, 6, 5, 10, 4, 0, 15, 8],
+        [9, 0, 5, 7, 2, 4, 10, 15, 14, 1, 11, 12, 6, 8, 3, 13], [2, 12, 6, 10, 0, 11, 8, 3, 4, 13, 7, 5, 15, 14, 1, 9],
+        [12, 5, 1, 15, 14, 13, 4, 10, 0, 7, 6, 3, 9, 2, 8, 11], [13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10],
+        [6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5], [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0]]
+
+    static func hash(_ data: Data, key: Data = Data(), outLen: Int = 32) -> Data {
+        var h = iv
+        h[0] ^= 0x01010000 ^ (UInt32(key.count) << 8) ^ UInt32(outLen)
+        var buf = [UInt8]()
+        if !key.isEmpty { buf = [UInt8](key) + [UInt8](repeating: 0, count: 64 - key.count) }
+        buf += [UInt8](data)
+        var t: UInt64 = 0
+        if buf.isEmpty { buf = [UInt8](repeating: 0, count: 64) }
+        let blocks = (buf.count + 63) / 64
+        let totalLen = UInt64(buf.count)
+        buf += [UInt8](repeating: 0, count: blocks * 64 - buf.count)
+        for b in 0..<blocks {
+            let last = b == blocks - 1
+            t = last ? totalLen : t + 64
+            if (key.isEmpty && data.isEmpty) { t = 0 }
+            compress(&h, Array(buf[(b * 64)..<(b * 64 + 64)]), t, last)
+        }
+        var out = Data()
+        for w in h { withUnsafeBytes(of: w.littleEndian) { out.append(contentsOf: $0) } }
+        return out.prefix(outLen)
+    }
+
+    private static func compress(_ h: inout [UInt32], _ block: [UInt8], _ t: UInt64, _ last: Bool) {
+        var m = [UInt32](repeating: 0, count: 16)
+        for i in 0..<16 { m[i] = UInt32(block[i*4]) | UInt32(block[i*4+1]) << 8 | UInt32(block[i*4+2]) << 16 | UInt32(block[i*4+3]) << 24 }
+        var v = h + iv
+        v[12] ^= UInt32(truncatingIfNeeded: t); v[13] ^= UInt32(truncatingIfNeeded: t >> 32)
+        if last { v[14] = ~v[14] }
+        func rotr(_ x: UInt32, _ n: UInt32) -> UInt32 { (x >> n) | (x << (32 - n)) }
+        func g(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ x: UInt32, _ y: UInt32) {
+            v[a] = v[a] &+ v[b] &+ x; v[d] = rotr(v[d] ^ v[a], 16)
+            v[c] = v[c] &+ v[d]; v[b] = rotr(v[b] ^ v[c], 12)
+            v[a] = v[a] &+ v[b] &+ y; v[d] = rotr(v[d] ^ v[a], 8)
+            v[c] = v[c] &+ v[d]; v[b] = rotr(v[b] ^ v[c], 7)
+        }
+        for r in 0..<10 {
+            let s = sigma[r]
+            g(0, 4, 8, 12, m[s[0]], m[s[1]]); g(1, 5, 9, 13, m[s[2]], m[s[3]])
+            g(2, 6, 10, 14, m[s[4]], m[s[5]]); g(3, 7, 11, 15, m[s[6]], m[s[7]])
+            g(0, 5, 10, 15, m[s[8]], m[s[9]]); g(1, 6, 11, 12, m[s[10]], m[s[11]])
+            g(2, 7, 8, 13, m[s[12]], m[s[13]]); g(3, 4, 9, 14, m[s[14]], m[s[15]])
+        }
+        for i in 0..<8 { h[i] ^= v[i] ^ v[i + 8] }
+    }
+
+    /// HMAC with BLAKE2s-256 (block 64 bytes), as WireGuard's KDF uses it.
+    static func hmac(_ key: Data, _ msg: Data) -> Data {
+        var k = key.count > 64 ? hash(key) : key
+        k += Data(count: 64 - k.count)
+        let ipad = Data(k.map { $0 ^ 0x36 }), opad = Data(k.map { $0 ^ 0x5c })
+        return hash(opad + hash(ipad + msg))
+    }
+}
+
+// MARK: - WireGuard handshake initiation (Noise_IKpsk2)
+
+enum WireGuardProbe {
+    static func initiation(serverPublic: Data, probePrivate: Data) throws -> Data {
+        let construction = Data("Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s".utf8)
+        let identifier = Data("WireGuard v1 zx2c4 Jason@zx2c4.com".utf8)
+        let sPriv = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: probePrivate)
+        let rPub = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: serverPublic)
+        let ePriv = Curve25519.KeyAgreement.PrivateKey()
+        let ePub = ePriv.publicKey.rawRepresentation
+
+        var ck = BLAKE2s.hash(construction)
+        var h = BLAKE2s.hash(ck + identifier)
+        h = BLAKE2s.hash(h + serverPublic)
+        // ephemeral
+        ck = kdf(ck, ePub, 1)[0]
+        h = BLAKE2s.hash(h + ePub)
+        // static
+        var k = kdf(ck, dh(ePriv, rPub), 2); ck = k[0]
+        let encStatic = try aead(k[1], sPriv.publicKey.rawRepresentation, h)
+        h = BLAKE2s.hash(h + encStatic)
+        // timestamp
+        k = kdf(ck, dh(sPriv, rPub), 2); ck = k[0]
+        let encTime = try aead(k[1], tai64n(), h)
+
+        var msg = Data([1, 0, 0, 0])
+        var sender = UInt32.random(in: 1...UInt32.max).littleEndian
+        msg.append(Data(bytes: &sender, count: 4))
+        msg += ePub + encStatic + encTime
+        let mac1Key = BLAKE2s.hash(Data("mac1----".utf8) + serverPublic)
+        msg += BLAKE2s.hash(msg, key: mac1Key, outLen: 16)
+        msg += Data(count: 16)                       // mac2: no cookie
+        return msg
+    }
+
+    private static func dh(_ a: Curve25519.KeyAgreement.PrivateKey, _ b: Curve25519.KeyAgreement.PublicKey) -> Data {
+        guard let s = try? a.sharedSecretFromKeyAgreement(with: b) else { return Data(count: 32) }
+        return s.withUnsafeBytes { Data($0) }
+    }
+
+    private static func kdf(_ key: Data, _ input: Data, _ n: Int) -> [Data] {
+        let t0 = BLAKE2s.hmac(key, input)
+        let t1 = BLAKE2s.hmac(t0, Data([1]))
+        if n == 1 { return [t1] }
+        return [t1, BLAKE2s.hmac(t0, t1 + Data([2]))]
+    }
+
+    private static func aead(_ key: Data, _ plain: Data, _ ad: Data) throws -> Data {
+        let box = try ChaChaPoly.seal(plain, using: SymmetricKey(data: key), nonce: ChaChaPoly.Nonce(data: Data(count: 12)), authenticating: ad)
+        return box.ciphertext + box.tag
+    }
+
+    private static func tai64n() -> Data {
+        let now = Date().timeIntervalSince1970
+        var secs = (UInt64(0x400000000000000a) + UInt64(now)).bigEndian
+        var nanos = UInt32((now - floor(now)) * 1e9).bigEndian
+        return Data(bytes: &secs, count: 8) + Data(bytes: &nanos, count: 4)
+    }
+}
+
+// MARK: - OpenVPN tls-crypt hard reset
+
+enum OpenVPNProbe {
+    /// P_CONTROL_HARD_RESET_CLIENT_V2 wrapped with the client's half of the tls-crypt key.
+    static func hardReset(key: Data, clientDirection: Bool = true) -> Data {
+        // the static key is two halves of (cipher 64, hmac 64); the client sends with the second
+        let base = clientDirection ? 128 : 0
+        let ke = key.subdata(in: base..<(base + 32))
+        let ka = key.subdata(in: (base + 64)..<(base + 96))
+        var header = Data([7 << 3])                               // opcode 7, key id 0
+        header += Data((0..<8).map { _ in UInt8.random(in: 0...255) })   // session id
+        var pid = UInt32(1).bigEndian, time = UInt32(Date().timeIntervalSince1970).bigEndian
+        header += Data(bytes: &pid, count: 4) + Data(bytes: &time, count: 4)
+        let plain = Data([0, 0, 0, 0, 0])                         // no acks, message packet id 0
+        let tag = Data(HMAC<SHA256>.authenticationCode(for: header + plain, using: SymmetricKey(data: ka)))
+        return header + tag + aesCTR(ke, iv: tag.prefix(16), plain)
+    }
+
+    private static func aesCTR(_ key: Data, iv: Data, _ data: Data) -> Data {
+        var ref: CCCryptorRef?
+        let st = key.withUnsafeBytes { k in iv.withUnsafeBytes { i in
+            CCCryptorCreateWithMode(CCOperation(kCCEncrypt), CCMode(kCCModeCTR), CCAlgorithm(kCCAlgorithmAES), CCPadding(ccNoPadding),
+                                    i.baseAddress, k.baseAddress, key.count, nil, 0, 0, CCModeOptions(kCCModeOptionCTR_BE), &ref)
+        } }
+        guard st == kCCSuccess, let ref else { return Data(count: data.count) }
+        defer { CCCryptorRelease(ref) }
+        var out = Data(count: data.count); var moved = 0
+        _ = out.withUnsafeMutableBytes { o in data.withUnsafeBytes { d in
+            CCCryptorUpdate(ref, d.baseAddress, data.count, o.baseAddress, data.count, &moved)
+        } }
+        return out
+    }
+}
+
+// MARK: - IKEv2 IKE_SA_INIT
+
+enum IKEProbe {
+    /// A plain IKE_SA_INIT (AES-CBC-256, SHA-256, MODP-2048). Any answer, even NO_PROPOSAL_CHOSEN
+    /// or INVALID_KE_PAYLOAD, shows the port is reachable both ways.
+    static func saInit() -> Data {
+        func u16(_ v: Int) -> Data { Data([UInt8(v >> 8 & 0xff), UInt8(v & 0xff)]) }
+        func transform(_ type: UInt8, _ id: Int, last: Bool, attr: Data = Data()) -> Data {
+            Data([last ? 0 : 3, 0]) + u16(8 + attr.count) + Data([type, 0]) + u16(id) + attr
+        }
+        let ts = transform(1, 12, last: false, attr: Data([0x80, 0x0e, 0x01, 0x00]))   // AES-CBC, 256-bit key
+            + transform(2, 5, last: false)        // PRF HMAC-SHA256
+            + transform(3, 12, last: false)       // HMAC-SHA256-128
+            + transform(4, 14, last: true)        // MODP-2048
+        let proposal = Data([0, 0]) + u16(8 + ts.count) + Data([1, 1, 0, 4]) + ts
+        let sa = Data([34, 0]) + u16(4 + proposal.count) + proposal                       // next: KE
+        let ke = Data([40, 0]) + u16(8 + 256) + u16(14) + Data([0, 0]) + Data((0..<256).map { _ in UInt8.random(in: 0...255) })
+        let nonce = Data([0, 0]) + u16(4 + 32) + Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+        let body = sa + ke + nonce
+        var hdr = Data((0..<8).map { _ in UInt8.random(in: 0...255) }) + Data(count: 8)  // SPIs
+        hdr += Data([33, 0x20, 34, 0x08]) + Data(count: 4)                                // SA, v2.0, IKE_SA_INIT, initiator, msg 0
+        var len = UInt32(28 + body.count).bigEndian
+        hdr += Data(bytes: &len, count: 4)
+        return hdr + body
+    }
+}
+
+// MARK: - TLS ClientHello (VLESS + Reality looks like a TLS server)
+
+enum TLSProbe {
+    /// A TLS 1.3 ClientHello for `sni`; a server that answers with a handshake record is reachable.
+    static func clientHello(sni: String) -> Data {
+        func u16(_ v: Int) -> Data { Data([UInt8(v >> 8 & 0xff), UInt8(v & 0xff)]) }
+        func ext(_ type: Int, _ body: Data) -> Data { u16(type) + u16(body.count) + body }
+        let name = Data(sni.utf8)
+        let sniExt = ext(0, u16(name.count + 3) + Data([0]) + u16(name.count) + name)
+        let groups = ext(10, u16(2) + u16(0x001d))
+        let sigs = ext(13, u16(8) + u16(0x0403) + u16(0x0804) + u16(0x0401) + u16(0x0807))
+        let versions = ext(43, Data([2]) + u16(0x0304))
+        let keyShare = ext(51, u16(36) + u16(0x001d) + u16(32) + Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation)
+        let alpn = ext(16, u16(9) + Data([8]) + Data("http/1.1".utf8))
+        let exts = sniExt + groups + sigs + versions + keyShare + alpn
+        var hello = u16(0x0303) + Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+        hello += Data([32]) + Data((0..<32).map { _ in UInt8.random(in: 0...255) })    // session id
+        hello += u16(6) + u16(0x1301) + u16(0x1302) + u16(0x1303) + Data([1, 0])         // suites, no compression
+        hello += u16(exts.count) + exts
+        let hs = Data([1]) + Data([0]) + u16(hello.count) + hello
+        return Data([0x16, 0x03, 0x01]) + u16(hs.count) + hs
+    }
+}

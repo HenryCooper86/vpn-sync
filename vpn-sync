@@ -1414,7 +1414,22 @@ usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|pause|resume 
 	remote "${sudo}/usr/local/sbin/vpn-usage report" </dev/null | usage_table 0 "$dev" || true
 }
 
+# probe_info SERVER: the keys the apps' reachability probes need (vpn-probe-info on the server),
+# cached in CONFIG_DIR/NAME.probe (mode 600) with the server's ports and address
+probe_info() {
+	[ -n "${1:-}" ] || die "usage: vpn-sync probe-info <server>"
+	load_server "$1"; connect "" >&2 || die "can't reach $1"
+	local sudo out snap; sudo=$(sudo_prefix)
+	remote "test -x /usr/local/sbin/vpn-probe-info" </dev/null || die "$1's server tools are too old for the reachability check (run: vpn-sync server install $1)"
+	out=$(remote "${sudo}/usr/local/sbin/vpn-probe-info" </dev/null) || die "$1: vpn-probe-info failed"
+	snap=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null | grep "^PORT	" || true)
+	local f="$CONFIG_DIR/$1.probe"
+	( umask 077; { printf '%s\n' "$out"; printf '%s\n' "$snap"; } > "$f" )
+	cat "$f"
+}
+
 case "${1:-}" in
+	probe-info) shift; probe_info "$@"; exit ;;
 	status|watch) monitor "$@"; exit ;;
 	ports) shift; ports_cmd "$@"; exit ;;
 	usage|limits|limit|pause|resume) usage_cmd "$@"; exit ;;
