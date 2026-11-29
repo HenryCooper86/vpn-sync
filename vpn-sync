@@ -21,6 +21,11 @@
 #   vpn-sync ports fallback <server> on [tcp|udp] [port] | off
 #                                         a second OpenVPN port (default UDP 1194 next to TCP 443)
 #                                         in every profile: clients switch when the first is blocked
+#   vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID
+#                                         extra VPNs (Hysteria2, Shadowsocks 2022, TUIC) and services
+#                                         (fail2ban, security updates, BBR, AdGuard Home, Netdata)
+#   vpn-sync addon <server> custom ID --name N --kind vpn|service [--ports "udp 1 tcp 2"]
+#                           [--unit U] (--file F | --url https://…)   your own install script
 #   vpn-sync speed <server> [--mb N]      latency, download and upload to it, and through its VPN
 #                                         when this Mac is connected to one
 #   vpn-sync ports set <server> openvpn <port> [tcp|udp]
@@ -655,7 +660,7 @@ check_profiles() {
 	remote "${sudo}/usr/local/sbin/vpn-export-profiles" </dev/null | tar xzf - -C "$stage" \
 		|| { info "  ! could not download profiles to compare"; return 1; }
 	# one line per profile file: "<kind>/<file>" (QR images are made from the .conf, so they're skipped)
-	files() { ( cd "$1" 2>/dev/null && find OpenVPN WireGuard IKEv2 Reality -type f \( -name '*.ovpn' -o -name '*.conf' -o -name '*.mobileconfig' -o -name '*.sswan' -o -name '*.p12' -o -name '*.txt' \) 2>/dev/null | sort ); }
+	files() { ( cd "$1" 2>/dev/null && find OpenVPN WireGuard IKEv2 Reality Links -type f \( -name '*.ovpn' -o -name '*.conf' -o -name '*.mobileconfig' -o -name '*.sswan' -o -name '*.p12' -o -name '*.txt' \) 2>/dev/null | sort ); }
 	dev() { local b="${1##*/}"; printf '%s' "${b%.*}"; }
 	local f added="" removed="" changed="" n=0
 	local srv loc; srv=$(files "$stage"); loc=$(files "$dir")
@@ -671,7 +676,7 @@ check_profiles() {
 		kinds=""
 		for f in $(printf '%s\n' "$srv" "$loc" | grep -E "/$d\.[a-z0-9]+$" | sort -u); do
 			if ! cmp -s "$stage/$f" "$dir/$f"; then
-				case "$f" in OpenVPN/*) k=OpenVPN ;; WireGuard/*) k=WireGuard ;; Reality/*) k=Reality ;; *) k=IKEv2 ;; esac
+				case "$f" in OpenVPN/*) k=OpenVPN ;; WireGuard/*) k=WireGuard ;; Reality/*) k=Reality ;; Links/*) k=${f#Links/}; k=${k%%/*} ;; *) k=IKEv2 ;; esac
 				case " $kinds " in *" $k "*) ;; *) kinds="$kinds $k" ;; esac
 			fi
 		done
@@ -731,24 +736,26 @@ sync_server() {
 	local stage; stage=$(mktemp -d "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); STAGES="$STAGES $stage"
 	remote "${sudo}/usr/local/sbin/vpn-export-profiles" </dev/null | tar xzf - -C "$stage" \
 		|| { info "  ! could not download profiles"; return 1; }
-	mkdir -p "$stage/OpenVPN" "$stage/WireGuard" "$stage/IKEv2" "$stage/Reality"
-	local n_ovpn n_wg n_ike n_rl
+	mkdir -p "$stage/OpenVPN" "$stage/WireGuard" "$stage/IKEv2" "$stage/Reality" "$stage/Links"
+	local n_ovpn n_wg n_ike n_rl n_ln
 	n_ovpn=$(ls "$stage/OpenVPN" | grep -c '\.ovpn$' || true)
 	n_wg=$(ls "$stage/WireGuard" | grep -c '\.conf$' || true)
 	n_ike=$(ls "$stage/IKEv2" | grep -c '\.mobileconfig$' || true)
 	n_rl=$(ls "$stage/Reality" | grep -c '\.txt$' || true)
+	n_ln=$(find "$stage/Links" -name '*.txt' | wc -l | tr -d ' ')
 
 	if [ -n "$old_dir" ] && [ ! -e "$dest" ]; then
 		mv "$old_dir" "$dest"; info "  renamed ${old_dir##*/} -> ${dest##*/}"
 	fi
 	mkdir -p "$dest"; chmod 700 "$dest"
-	rm -rf "$dest/OpenVPN" "$dest/WireGuard" "$dest/IKEv2" "$dest/Reality"
+	rm -rf "$dest/OpenVPN" "$dest/WireGuard" "$dest/IKEv2" "$dest/Reality" "$dest/Links"
 	mv "$stage/OpenVPN" "$stage/WireGuard" "$dest/"
 	if [ "$n_ike" -gt 0 ]; then mv "$stage/IKEv2" "$dest/"; fi
 	if [ "$n_rl" -gt 0 ]; then mv "$stage/Reality" "$dest/"; fi
+	if [ "$n_ln" -gt 0 ]; then mv "$stage/Links" "$dest/"; chmod -R go-rwx "$dest/Links"; fi
 	chmod 600 "$dest"/OpenVPN/* "$dest"/WireGuard/* 2>/dev/null || true
 	chmod 600 "$dest"/IKEv2/* "$dest"/Reality/* 2>/dev/null || true
-	info "  profiles: $n_ovpn OpenVPN, $n_wg WireGuard$([ "$n_ike" -gt 0 ] && echo ", $n_ike IKEv2")$([ "$n_rl" -gt 0 ] && echo ", $n_rl Reality") -> $dest"
+	info "  profiles: $n_ovpn OpenVPN, $n_wg WireGuard$([ "$n_ike" -gt 0 ] && echo ", $n_ike IKEv2")$([ "$n_rl" -gt 0 ] && echo ", $n_rl Reality")$([ "$n_ln" -gt 0 ] && echo ", $n_ln add-on links") -> $dest"
 
 	if [ $opt_apps -eq 1 ] && [ -n "$old_ip" ] && [ "$old_ip" != "$ip" ] && [ -d "$OVPN_CONNECT_PROFILES" ]; then
 		local f bdir="$CONFIG_DIR/backups/$(date +%Y%m%d-%H%M%S)" old_re="${old_ip//./\\.}"
@@ -1023,7 +1030,7 @@ service_cmd() { # service_cmd SERVER VPN ACTION | reboot SERVER
 	fi
 	local name="${1:-}" vpn="${2:-}" action="${3:-}"
 	[ -n "$name" ] || die "usage: vpn-sync service <server> <openvpn|wireguard|ipsec|all> <start|stop|restart|status>"
-	[[ "$vpn" =~ ^(openvpn|wireguard|ipsec|all)$ ]] || die "VPN must be openvpn, wireguard, ipsec or all"
+	[[ "$vpn" =~ ^(openvpn|wireguard|ipsec|reality|all)$ || "$vpn" =~ ^[a-z][a-z0-9-]{1,23}$ ]] || die "VPN must be openvpn, wireguard, ipsec, reality, an add-on or all"
 	[[ "$action" =~ ^(start|stop|restart|status)$ ]] || die "action must be start, stop, restart or status"
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	remote "$(sudo_prefix)/usr/local/sbin/vpn-service $vpn $action" </dev/null 2>&1
@@ -1513,6 +1520,78 @@ probe_info() {
 	cat "$f"
 }
 
+# addon_cmd SERVER catalog | list | install ID [--port N] | uninstall ID | info ID
+#           | custom ID --name N --kind vpn|service [--ports "udp 1 tcp 2"] [--unit U]... (--file F | --url U)
+addon_cmd() {
+	local name="${1:-}" sub="${2:-}"
+	[ -n "$name" ] && [ -n "$sub" ] || die "usage: vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID | custom ID --name N --kind vpn|service [--ports \"udp 1 tcp 2\"] [--unit U] (--file F | --url U)"
+	shift 2
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	local sudo; sudo=$(sudo_prefix)
+	remote "test -x /usr/local/sbin/vpn-addon" </dev/null || die "$name's server tools can't install add-ons yet (run: vpn-sync server install $name)"
+	local id="${1:-}" out rc=0
+	case "$sub" in
+		catalog|list) remote "${sudo}/usr/local/sbin/vpn-addon $sub" </dev/null ;;
+		info) [[ "$id" =~ ^[a-z][a-z0-9-]{1,23}$ ]] || die "which add-on?"; remote "${sudo}/usr/local/sbin/vpn-addon info $id" </dev/null ;;
+		install)
+			[[ "$id" =~ ^[a-z][a-z0-9-]{1,23}$ ]] || die "which add-on? (vpn-sync addon $name catalog)"
+			local args="install $id"
+			if [ "${2:-}" = --port ]; then [[ "${3:-}" =~ ^[0-9]{1,5}$ ]] || die "--port: a number"; args="$args --port $3"; fi
+			snapshot_before "addon"
+			remote "${sudo}/usr/local/sbin/vpn-addon $args" </dev/null 2>&1 | prefix_stream || rc=1
+			[ $rc -eq 0 ] || die "$id wasn't installed on $name"
+			fw_open_all
+			"$0" "$name" >/dev/null 2>&1 || true     # its device links to the Desktop
+			echo "INSTALLED=$id"
+			;;
+		uninstall)
+			[[ "$id" =~ ^[a-z][a-z0-9-]{1,23}$ ]] || die "which add-on?"
+			local before; before=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null | awk -F'\t' -v id="$id" '$1=="PORT" && $2==id {print $3, $4}')
+			remote "${sudo}/usr/local/sbin/vpn-addon uninstall $id" </dev/null 2>&1 | prefix_stream || rc=1
+			[ $rc -eq 0 ] || die "$id wasn't removed from $name"
+			if [ -n "$before" ] && [ -n "$S_REGION" ] && states=$(fw_states 2>/dev/null); then
+				local proto port rule
+				while read -r proto port; do
+					rule=$(fw_rule "$states" "$proto" "$port")
+					case "$rule" in exact*) fw_change Close "$(printf '{"fromPort":%s,"toPort":%s,"protocol":"%s"}' "$port" "$port" "$proto")" \
+						&& info "  Lightsail firewall: closed $(echo "$proto" | tr a-z A-Z) $port" ;; esac
+				done <<< "$before"
+			fi
+			"$0" "$name" >/dev/null 2>&1 || true
+			echo "REMOVED=$id"
+			;;
+		custom)
+			[[ "$id" =~ ^[a-z][a-z0-9-]{1,23}$ ]] || die "id: 2-24 of a-z 0-9 -, starting with a letter"
+			shift
+			local file="" url="" opts="" a
+			while [ $# -gt 0 ]; do
+				case "$1" in
+					--file) file="${2:-}"; shift ;;
+					--url) url="${2:-}"; shift ;;
+					--name) [[ "${2:-}" =~ ^[A-Za-z0-9\ ._+()-]{1,40}$ ]] || die "--name: up to 40 letters, digits, spaces, . _ + ( ) -"; opts="$opts --name '$2'"; shift ;;
+					--kind) [[ "${2:-}" =~ ^(vpn|service)$ ]] || die "--kind: vpn or service"; opts="$opts --kind $2"; shift ;;
+					--ports) [[ "${2:-}" =~ ^((tcp|udp)\ [0-9]{1,5}\ ?)+$ ]] || die "--ports: like \"udp 51820 tcp 8080\""; opts="$opts --ports '$2'"; shift ;;
+					--unit) [[ "${2:-}" =~ ^[A-Za-z0-9@_.:-]+$ ]] || die "--unit: a systemd unit name"; opts="$opts --unit $2"; shift ;;
+					*) die "unknown option: $1" ;;
+				esac
+				shift
+			done
+			local stage; stage=$(mktemp "${TMPDIR:-/tmp}/vpn-sync-script.XXXXXX"); STAGES="$STAGES $stage"
+			if [ -n "$file" ]; then cp "$file" "$stage" || die "can't read $file"
+			elif [[ "$url" =~ ^https:// ]]; then curl -fsSL -m 60 -o "$stage" "$url" || die "couldn't download $url"
+			else die "give the script with --file or an https:// --url"; fi
+			[ -s "$stage" ] || die "the script is empty"
+			info "  script: $(wc -c < "$stage" | tr -d ' ') bytes, sha256 $(shasum -a 256 "$stage" | cut -c1-16)"
+			snapshot_before "custom"
+			remote "${sudo}/usr/local/sbin/vpn-addon custom $id$opts" < "$stage" 2>&1 | prefix_stream || rc=1
+			[ $rc -eq 0 ] || die "the script didn't finish on $name"
+			fw_open_all
+			echo "INSTALLED=$id"
+			;;
+		*) die "unknown: $sub (catalog, list, install, uninstall, info, custom)" ;;
+	esac
+}
+
 # speed_path MODE ADDR LABEL DOWN_BYTES UP_BYTES: latency, download and upload over one path
 speed_path() {
 	local mode="$1" addr="$2" label="$3" down="$4" up="$5" t0 t1 rtt got dms ums
@@ -1559,6 +1638,7 @@ speed_cmd() {
 }
 
 case "${1:-}" in
+	addon) shift; addon_cmd "$@"; exit ;;
 	speed) shift; speed_cmd "$@"; exit ;;
 	probe-info) shift; probe_info "$@"; exit ;;
 	status|watch) monitor "$@"; exit ;;

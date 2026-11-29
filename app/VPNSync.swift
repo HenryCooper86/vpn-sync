@@ -71,8 +71,15 @@ struct Device: Identifiable, Hashable {
     /// VLESS + Reality: a vless:// link and its QR code
     var reality: URL?
     var realityQR: URL?
+    /// add-on VPN links (Links/<add-on>/<name>.txt): add-on id, link file, QR code
+    var links: [(addon: String, file: URL, qr: URL?)] = []
     var id: String { name }
-    var hasQR: Bool { qr != nil || realityQR != nil }
+    var hasQR: Bool { qr != nil || realityQR != nil || links.contains { $0.qr != nil } }
+    static func == (a: Device, b: Device) -> Bool {
+        a.name == b.name && a.ovpn == b.ovpn && a.wg == b.wg && a.qr == b.qr && a.ike == b.ike && a.ikeFiles == b.ikeFiles
+            && a.reality == b.reality && a.realityQR == b.realityQR && a.links.map(\.file) == b.links.map(\.file)
+    }
+    func hash(into h: inout Hasher) { h.combine(name) }
 }
 
 enum SyncStatus: Equatable {
@@ -97,6 +104,7 @@ final class Model: ObservableObject {
     @Published var showAddDevice = false
     @Published var showBatchAdd = false
     @Published var portsTarget: PortsTarget?
+    @Published var addonsTarget: PortsTarget?
     @Published var selecting = false
     @Published var selection: Set<String> = []
     @Published var confirmRemoval: [String]?
@@ -278,6 +286,14 @@ final class Model: ObservableObject {
             byName[n, default: Device(name: n)].reality = f
             let qr = rlDir.appendingPathComponent("\(n)-reality-qr.png")
             if fm.fileExists(atPath: qr.path) { byName[n]?.realityQR = qr }
+        }
+        let linksDir = folder.appendingPathComponent("Links")
+        for addon in ((try? fm.contentsOfDirectory(at: linksDir, includingPropertiesForKeys: nil)) ?? []).sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            for f in ((try? fm.contentsOfDirectory(at: addon, includingPropertiesForKeys: nil)) ?? []) where f.pathExtension == "txt" {
+                let n = f.deletingPathExtension().lastPathComponent
+                let qr = addon.appendingPathComponent("\(n)-qr.png")
+                byName[n, default: Device(name: n)].links.append((addon.lastPathComponent, f, fm.fileExists(atPath: qr.path) ? qr : nil))
+            }
         }
         return byName.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
@@ -660,6 +676,14 @@ struct DeviceRow: View {
                             NSPasteboard.general.setString(link.trimmingCharacters(in: .whitespacesAndNewlines), forType: .string)
                         }
                     }
+                    ForEach(device.links, id: \.file) { l in
+                        if let link = try? String(contentsOf: l.file, encoding: .utf8) {
+                            Button("Copy \(portLabel(l.addon)) Link") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(link.trimmingCharacters(in: .whitespacesAndNewlines), forType: .string)
+                            }
+                        }
+                    }
                     Divider()
                     Menu("Device Type") {
                         Toggle("Automatic (\(autoKind.label))", isOn: Binding(
@@ -677,7 +701,7 @@ struct DeviceRow: View {
                     LimitMenuItems(m: m, server: m.server, name: device.name)
                     Divider()
                     Button("Show in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([device.ovpn, device.wg, device.reality].compactMap { $0 } + device.ikeFiles)
+                        NSWorkspace.shared.activateFileViewerSelecting([device.ovpn, device.wg, device.reality].compactMap { $0 } + device.ikeFiles + device.links.map(\.file))
                     }
                     Divider()
                     Button("Remove Device…", role: .destructive) { m.confirmRemoval = [device.name] }
@@ -700,17 +724,29 @@ struct DeviceRow: View {
 struct QRSheet: View {
     let device: Device
     @Environment(\.dismiss) private var dismiss
-    @State private var reality = false
-    private var showReality: Bool { device.realityQR != nil && (reality || device.qr == nil) }
+    @State private var pick = ""
+
+    /// Every QR code the device has: WireGuard, Reality, then each add-on VPN.
+    private var codes: [(key: String, label: String, qr: URL)] {
+        var c: [(String, String, URL)] = []
+        if let q = device.qr { c.append(("wireguard", "WireGuard", q)) }
+        if let q = device.realityQR { c.append(("reality", "Reality", q)) }
+        for l in device.links { if let q = l.qr { c.append((l.addon, portLabel(l.addon), q)) } }
+        return c
+    }
+    private var current: (key: String, label: String, qr: URL)? { codes.first { $0.key == pick } ?? codes.first }
+
     var body: some View {
         VStack(spacing: 14) {
-            if device.qr != nil && device.realityQR != nil {
-                Picker("", selection: $reality) { Text("WireGuard").tag(false); Text("Reality").tag(true) }
-                    .pickerStyle(.segmented).labelsHidden().frame(width: 240)
+            if codes.count > 1 {
+                Picker("", selection: Binding(get: { current?.key ?? "" }, set: { pick = $0 })) {
+                    ForEach(codes, id: \.key) { Text($0.label).tag($0.key) }
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 520)
             }
-            Text(showReality ? "Scan with V2Box, Streisand or Shadowrocket" : "Scan with the WireGuard app").font(.system(.headline, design: .rounded))
+            Text(current?.key == "wireguard" ? "Scan with the WireGuard app" : "Scan with V2Box, Streisand or Shadowrocket").font(.system(.headline, design: .rounded))
             Text(device.name).font(.system(size: 24, weight: .bold, design: .rounded))
-            if let qr = showReality ? device.realityQR : device.qr, let img = NSImage(contentsOf: qr) {
+            if let qr = current?.qr, let img = NSImage(contentsOf: qr) {
                 Image(nsImage: img)
                     .interpolation(.none)
                     .resizable()
@@ -720,8 +756,9 @@ struct QRSheet: View {
                     .padding(10)
                     .glassPanel(24)
             }
-            Text(showReality ? "In V2Box or Streisand tap + → Scan QR code (VLESS + Reality).\nThis code lets anyone use the VPN as this device; don't share it."
-                             : "In WireGuard tap + → Create from QR code.\nThis code contains the device's private key; don't share it.")
+            Text(current?.key == "wireguard" ? "In WireGuard tap + → Create from QR code.\nThis code contains the device's private key; don't share it."
+                 : current?.key == "reality" ? "In V2Box or Streisand tap + → Scan QR code (VLESS + Reality).\nThis code lets anyone use the VPN as this device; don't share it."
+                 : String(localized: "In Shadowrocket, Streisand, V2Box or Hiddify tap + → Scan QR code (\(current?.label ?? "")).\nThis code lets anyone use the VPN as this device; don't share it."))
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).glassButton(prominent: true)
         }
@@ -957,6 +994,7 @@ struct ContentView: View {
         // on its own view: many .sheet modifiers on one view don't all present
         .background(Color.clear.sheet(item: $m.limitTarget) { LimitSheet(target: $0).environmentObject(m) })
         .background(Color.clear.sheet(item: $m.portsTarget) { ChangePortsSheet(server: $0.server).environmentObject(m) })
+        .background(Color.clear.sheet(item: $m.addonsTarget) { AddonsSheet(server: $0.server).environmentObject(m) })
         // demo mode only (VPNSYNC_HOME): switch tabs from outside, for screenshots without clicking
         .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("local.vpnsync.demo.tab"))) { n in
             guard ProcessInfo.processInfo.environment["VPNSYNC_HOME"] != nil, let t = n.object as? String else { return }

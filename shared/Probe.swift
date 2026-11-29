@@ -68,7 +68,12 @@ struct ProbeReport: Equatable {
     var anyAnswered: Bool { probes.contains { $0.result.ok } }
     /// VPN ports that didn't answer while another port did: blocked on the way, or that VPN is
     /// stopped. (A server reached only through another one has no public SSH to compare with.)
-    var silent: [PortProbe] { anyAnswered ? probes.filter { $0.vpn != "ssh" && !$0.result.ok } : [] }
+    var silent: [PortProbe] {
+        anyAnswered ? probes.filter { p in
+            guard p.vpn != "ssh" else { return false }
+            switch p.result { case .noAnswer, .refused: return true; default: return false }   // "not checked" isn't blocked
+        } : []
+    }
     func result(_ vpn: String, _ port: Int) -> ProbeResult? { probes.first { $0.vpn == vpn && $0.port == port }?.result }
 }
 
@@ -125,7 +130,9 @@ enum Prober {
         case ("reality", _):
             return await tcp(host, p.port, iface, timeout, send: TLSProbe.clientHello(sni: keys?.realitySNI ?? "www.microsoft.com")) { $0.first == 0x16 }
         default:
-            return p.proto == "tcp" ? await tcp(host, p.port, iface, timeout, send: nil, connectOnly: true) { _ in true } : .failed("unknown")
+            // add-ons: TCP ones are checked by connecting; QUIC/UDP ones have no handshake check here
+            return p.proto == "tcp" ? await tcp(host, p.port, iface, timeout, send: nil, connectOnly: true) { _ in true }
+                                    : .failed(String(localized: "no check for this VPN"))
         }
     }
 

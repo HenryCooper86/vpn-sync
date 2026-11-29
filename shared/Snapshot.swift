@@ -19,6 +19,9 @@ struct ServerSnapshot {
     var days: [DayTraffic] = []
     var devInfo: [String: (platform: String, app: String)] = [:]
     var usage: UsageState?
+    /// Add-ons (vpn-addon): extra VPNs and services, by id
+    var addons: [AddonInfo] = []
+    var health: ServerHealth?
 }
 
 /// Feed it lines; it returns a snapshot at each END.
@@ -46,6 +49,11 @@ struct SnapshotParser {
                                   handshake: i(6) > 0 ? date(6) : nil, port: portField(f))
         case "IKE" where f.count >= 7:
             cur.ike[f[1]] = IKEConn(realIP: f[2], vpnIP: f[3], rx: i64(4), tx: i64(5), since: date(6), port: portField(f))
+        case "ADDON" where f.count >= 4:
+            cur.addons.append(AddonInfo(id: f[1], kind: f[2], name: f[3]))
+            AddonNames.set(f[1], f[3])
+        case "HEALTH" where f.count >= 7:
+            cur.health = ServerHealth(cpu: i(1), memUsed: i64(2), memTotal: i64(3), diskUsed: i64(4), diskTotal: i64(5), load: Double(f[6]) ?? 0)
         case "PORT" where f.count >= 4:
             if let p = Int(f[3]) { cur.ports.append(ServerPort(vpn: f[1], proto: f[2], port: p)) }
         case "EVENT" where f.count >= 6:

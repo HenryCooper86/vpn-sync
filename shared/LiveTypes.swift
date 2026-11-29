@@ -27,6 +27,39 @@ extension Array where Element == ServerPort {
     }
 }
 
+/// An add-on on a server (vpn-addon): an extra VPN (Hysteria2, TUIC…) or a service (fail2ban…).
+struct AddonInfo: Hashable, Identifiable {
+    var id: String
+    var kind: String       // vpn or service
+    var name: String
+    var isVPN: Bool { kind == "vpn" }
+}
+
+/// Add-on names as servers report them, so an add-on's ports and links read "Hysteria2", not "hysteria2".
+enum AddonNames {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var names: [String: String] = ["hysteria2": "Hysteria2", "shadowsocks": "Shadowsocks 2022", "tuic": "TUIC v5"]
+    static func set(_ id: String, _ name: String) { lock.lock(); names[id] = name; lock.unlock() }
+    static func get(_ id: String) -> String? { lock.lock(); defer { lock.unlock() }; return names[id] }
+}
+
+/// The server's CPU, memory and disk (HEALTH lines).
+struct ServerHealth: Equatable {
+    var cpu: Int
+    var memUsed: Int64, memTotal: Int64
+    var diskUsed: Int64, diskTotal: Int64
+    var load: Double
+    var memFraction: Double { memTotal > 0 ? Double(memUsed) / Double(memTotal) : 0 }
+    var diskFraction: Double { diskTotal > 0 ? Double(diskUsed) / Double(diskTotal) : 0 }
+    /// What's running low, if anything: memory or disk past 90%.
+    var warnings: [String] {
+        var w: [String] = []
+        if memFraction >= 0.9 { w.append(String(localized: "memory is \(Int(memFraction * 100))% used")) }
+        if diskFraction >= 0.9 { w.append(String(localized: "the disk is \(Int(diskFraction * 100))% full")) }
+        return w
+    }
+}
+
 /// The name people know a PORT line's vpn by.
 func portLabel(_ vpn: String) -> String {
     switch vpn {
@@ -35,7 +68,7 @@ func portLabel(_ vpn: String) -> String {
     case "ipsec": return "IKEv2"
     case "reality": return "Reality"
     case "ssh": return "SSH"
-    default: return vpn
+    default: return AddonNames.get(vpn) ?? vpn
     }
 }
 

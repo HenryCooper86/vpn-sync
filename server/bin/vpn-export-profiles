@@ -42,13 +42,14 @@ if [[ $mode == hashes ]]; then
 	while IFS= read -r f; do n=${f##*/}; printf 'FILE\t%s\twireguard\t%s\n' "${n%.conf}" "$(h "$f")"; done < <(wg_profiles)
 	while IFS= read -r f; do n=${f##*/}; printf 'FILE\t%s\tikev2\t%s\n' "${n%.mobileconfig}" "$(h "$f")"; done < <(ikev2_profiles)
 	while IFS= read -r f; do n=${f##*/}; printf 'FILE\t%s\treality\t%s\n' "${n%.txt}" "$(h "$f")"; done < <(reality_profiles)
+	while IFS= read -r f; do n=${f##*/}; d=${f%/*}; printf 'FILE\t%s\t%s\t%s\n' "${n%.txt}" "${d##*/}" "$(h "$f")"; done < <(link_files)
 	exit 0
 fi
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 chmod 700 "$stage"
-mkdir -p "$stage/OpenVPN" "$stage/WireGuard" "$stage/IKEv2" "$stage/Reality"
+mkdir -p "$stage/OpenVPN" "$stage/WireGuard" "$stage/IKEv2" "$stage/Reality" "$stage/Links"
 mine() { [[ $mode == all ]] && return 0; local n=${1##*/}; [[ "${n%.*}" == "$device" ]]; }
 while IFS= read -r f; do mine "$f" && cp -p "$f" "$stage/OpenVPN/"; done < <(ovpn_profiles)
 while IFS= read -r f; do
@@ -68,9 +69,17 @@ while IFS= read -r f; do
 	qr="${f%.txt}-reality-qr.png"
 	[[ -f "$qr" ]] && cp -p "$qr" "$stage/Reality/"
 done < <(reality_profiles)
+# add-on links: Links/<add-on>/<name>.txt and <name>-qr.png
+while IFS= read -r f; do
+	mine "$f" || continue
+	a=${f%/*}; a=${a##*/}
+	mkdir -p "$stage/Links/$a"
+	cp -p "$f" "$stage/Links/$a/"
+	[[ -f "${f%.txt}-qr.png" ]] && cp -p "${f%.txt}-qr.png" "$stage/Links/$a/"
+done < <(link_files)
 if [[ $mode == device ]]; then
-	[[ -n "$(ls -A "$stage/OpenVPN" "$stage/WireGuard" "$stage/IKEv2" "$stage/Reality")" ]] || { echo "no device named '$device'" >&2; exit 66; }
-	tar cf - -C "$stage" OpenVPN WireGuard IKEv2 Reality
+	[[ -n "$(ls -A "$stage/OpenVPN" "$stage/WireGuard" "$stage/IKEv2" "$stage/Reality" "$stage/Links")" ]] || { echo "no device named '$device'" >&2; exit 66; }
+	tar cf - -C "$stage" OpenVPN WireGuard IKEv2 Reality Links
 else
-	tar czf - -C "$stage" OpenVPN WireGuard IKEv2 Reality
+	tar czf - -C "$stage" OpenVPN WireGuard IKEv2 Reality Links
 fi

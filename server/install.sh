@@ -69,7 +69,9 @@ fi
 # ---- 2. tools
 say "Installing vpn-sync tools"
 install -d -m 755 /usr/local/lib/vpn-sync
-install -m 644 "$here/lib/common.sh" /usr/local/lib/vpn-sync/
+install -m 644 "$here/lib/common.sh" "$here/lib/singbox.sh" /usr/local/lib/vpn-sync/
+install -d -m 755 /usr/local/lib/vpn-sync/addons
+install -m 755 "$here"/addons/*.sh /usr/local/lib/vpn-sync/addons/
 install -m 755 "$here"/lib/*.exp /usr/local/lib/vpn-sync/
 install -m 755 "$here"/bin/* /usr/local/sbin/
 install -m 644 "$here"/systemd/vpn-endpoint-sync.service "$here"/systemd/vpn-endpoint-sync.timer \

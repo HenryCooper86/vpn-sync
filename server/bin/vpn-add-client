@@ -63,6 +63,7 @@ for name in "$@"; do
 		fi
 		what+=("IKEv2")
 	fi
+	[[ -n "$(addon_ids)" ]] && { /usr/local/sbin/vpn-addon users add "$name" >>"$log" 2>&1 || echo "add-ons: couldn't make links for '$name' (log: $log)" >&2; }
 	if have_reality; then
 		/usr/local/sbin/vpn-reality add "$name" >>"$log" 2>&1 && what+=("Reality") \
 			|| echo "Reality: creating '$name' failed (log: $log); its other profiles were kept" >&2

@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# vpn-addon — extra VPNs and services beyond OpenVPN, WireGuard, IKEv2 and Reality.
+#   vpn-addon catalog                 CATALOG <id> <vpn|service> <installed 0|1> <default ports> <name>\t<description>
+#   vpn-addon list                    ADDON <id> <vpn|service> <active|inactive|failed|none> <catalog|custom> <name>\t<ports>
+#   vpn-addon install ID [--port N]   one from the catalog (scripts in /usr/local/lib/vpn-sync/addons)
+#   vpn-addon uninstall ID            catalog: removed; custom: its services stopped and forgotten
+#   vpn-addon info ID                 what to show about it (a panel address, a login…) as KEY=value
+#   vpn-addon custom ID --name N --kind vpn|service [--ports "udp 1 tcp 2"] [--unit U]... < script
+#                                     runs your own install script as root, then manages the systemd
+#                                     units it added (or the ones named) and its ports
+#   vpn-addon service ID start|stop|restart
+#   vpn-addon users add|remove NAME...   (vpn-add-client / vpn-remove-client: per-device links)
+#   vpn-addon profiles                (vpn-endpoint-sync: links again after an IP change)
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
+require_root
+
+die() { echo "vpn-addon: $*" >&2; exit 1; }
+script_of() { echo "$ADDON_LIB/$1.sh"; }
+meta() { bash "$(script_of "$1")" meta 2>/dev/null | awk -F= -v k="$2" '$1==k { sub(/^[^=]*=/, ""); print; exit }'; }
+
+write_conf() { # write_conf ID NAME KIND SOURCE UNITS PORTS LINKS
+	mkdir -p "$ADDON_DIR"; chmod 755 "$ADDON_DIR"
+	printf 'ID=%s\nNAME="%s"\nKIND=%s\nSOURCE=%s\nUNITS="%s"\nPORTS="%s"\nLINKS=%s\nINSTALLED=%s\n' \
+		"$1" "$2" "$3" "$4" "$5" "$6" "$7" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$ADDON_DIR/$1.conf"
+	chmod 644 "$ADDON_DIR/$1.conf"
+}
+
+# ports already used by the main VPNs, SSH and other add-ons: "udp 443 tcp 22 …"
+used_ports() {
+	/usr/local/sbin/vpn-status 2>/dev/null | awk -F'\t' '$1=="PORT" {printf "%s %s ", $3, $4}'
+}
+check_ports() { # check_ports "udp 8444 tcp 8388" [ID being replaced]
+	local used p proto port; used=" $(used_ports) "
+	set -- $1
+	while [[ $# -ge 2 ]]; do
+		proto="$1" port="$2"; shift 2
+		[[ "$proto" =~ ^(tcp|udp)$ && "$port" =~ ^[0-9]{1,5}$ ]] && (( port >= 1 && port <= 65535 )) || die "bad port: $proto $port"
+		[[ "$used" == *" $proto $port "* ]] && die "${proto^^} $port is already used on this server"
+		if [[ $proto == tcp ]]; then p=-Hltn; else p=-Hlun; fi
+		ss $p "sport = :$port" 2>/dev/null | grep -q . && die "${proto^^} $port is already in use"
+	done
+	return 0
+}
+
+case "${1:-list}" in
+catalog)
+	for f in "$ADDON_LIB"/*.sh; do
+		[[ -f "$f" ]] || continue
+		id=$(basename "$f" .sh)
+		inst=0; [[ -f "$ADDON_DIR/$id.conf" ]] && inst=1
+		printf 'CATALOG\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$(meta "$id" KIND)" "$inst" "$(meta "$id" PORTS)" "$(meta "$id" NAME)" "$(meta "$id" DESC)"
+	done
+	;;
+
+list)
+	for id in $(addon_ids); do
+		printf 'ADDON\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$(addon_get "$id" KIND)" "$(addon_state "$id")" "$(addon_get "$id" SOURCE)" \
+			"$(addon_get "$id" NAME)" "$(addon_get "$id" PORTS)"
+	done
+	;;
+
+install)
+	id="${2:-}"; shift 2 || true
+	[[ "$id" =~ $ADDON_ID_RE && -f "$(script_of "$id")" ]] || die "no add-on '$id' in the catalog (vpn-addon catalog)"
+	[[ -f "$ADDON_DIR/$id.conf" ]] && { echo "$(meta "$id" NAME) is installed already"; exit 0; }
+	ports=$(meta "$id" PORTS)
+	if [[ "${1:-}" == --port ]]; then
+		[[ "${2:-}" =~ ^[0-9]{1,5}$ ]] || die "--port: a number"
+		ports=$(awk -v n="$2" '{ for (i = 2; i <= NF; i += 2) $i = n; print }' <<< "$ports")
+	fi
+	[[ -n "$ports" ]] && check_ports "$ports"
+	out=$(bash "$(script_of "$id")" install $ports 2>&1 | tee /dev/stderr) || die "$(meta "$id" NAME) didn't install"
+	final=$(awk -F= '$1=="PORTS" { sub(/^[^=]*=/, ""); p=$0 } END { print p }' <<< "$out")
+	write_conf "$id" "$(meta "$id" NAME)" "$(meta "$id" KIND)" catalog "$(meta "$id" UNITS)" "${final:-$ports}" "$(meta "$id" LINKS)"
+	if [[ "$(meta "$id" LINKS)" == 1 ]]; then
+		mapfile -t names < <(all_devices)
+		[[ ${#names[@]} -gt 0 ]] && bash "$(script_of "$id")" users add "${names[@]}"
+		echo "links for ${#names[@]} device(s) in $LINKS_DIR/$id"
+	fi
+	echo "INSTALLED=$id"
+	;;
+
+uninstall)
+	id="${2:-}"
+	[[ -f "$ADDON_DIR/$id.conf" ]] || die "'$id' isn't installed"
+	if [[ "$(addon_get "$id" SOURCE)" == catalog ]]; then
+		bash "$(script_of "$id")" uninstall || die "$(addon_get "$id" NAME) didn't uninstall cleanly"
+	else
+		for u in $(addon_get "$id" UNITS); do systemctl disable --now "$u" >/dev/null 2>&1 || true; done
+		echo "stopped and disabled $(addon_get "$id" UNITS); the files your script installed are still there"
+		rm -f "$CUSTOM_LIB/$id.sh"
+	fi
+	rm -rf "${LINKS_DIR:?}/$id"
+	rm -f "$ADDON_DIR/$id.conf"
+	echo "REMOVED=$id"
+	;;
+
+info)
+	id="${2:-}"
+	[[ -f "$ADDON_DIR/$id.conf" ]] || die "'$id' isn't installed"
+	if [[ "$(addon_get "$id" SOURCE)" == catalog ]]; then bash "$(script_of "$id")" info 2>/dev/null || true; fi
+	;;
+
+custom)
+	id="${2:-}"; shift 2 || true
+	[[ "$id" =~ $ADDON_ID_RE ]] || die "id: 2-24 of a-z 0-9 -, starting with a letter"
+	[[ -f "$ADDON_DIR/$id.conf" ]] && die "'$id' is installed already"
+	[[ -f "$(script_of "$id")" ]] && die "'$id' is a catalog add-on's id"
+	name="" kind="" ports="" units=()
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+			--name) name="${2:-}"; shift ;;
+			--kind) kind="${2:-}"; shift ;;
+			--ports) ports="${2:-}"; shift ;;
+			--unit) [[ "${2:-}" =~ ^[A-Za-z0-9@_.:-]+$ ]] || die "--unit: a systemd unit name"; units+=("$2"); shift ;;
+			*) die "unknown option: $1" ;;
+		esac
+		shift
+	done
+	[[ -n "$name" && ${#name} -le 40 && "$name" != *[\"\$\`\\]* ]] || die "--name: up to 40 characters"
+	[[ "$kind" =~ ^(vpn|service)$ ]] || die "--kind: vpn or service"
+	[[ -n "$ports" ]] && check_ports "$ports"
+	mkdir -p "$CUSTOM_LIB"; chmod 700 "$CUSTOM_LIB"
+	cat > "$CUSTOM_LIB/$id.sh"; chmod 700 "$CUSTOM_LIB/$id.sh"
+	[[ -s "$CUSTOM_LIB/$id.sh" ]] || { rm -f "$CUSTOM_LIB/$id.sh"; die "the script is empty"; }
+	before=$(systemctl list-unit-files --type=service --type=timer --no-legend 2>/dev/null | awk '{print $1}' | sort)
+	echo "running $name's script ($(wc -c < "$CUSTOM_LIB/$id.sh") bytes, sha256 $(sha256sum "$CUSTOM_LIB/$id.sh" | cut -c1-16))…"
+	work=$(mktemp -d); rc=0
+	( cd "$work" && DEBIAN_FRONTEND=noninteractive bash "$CUSTOM_LIB/$id.sh" </dev/null ) || rc=$?
+	rm -rf "$work"
+	[[ $rc -eq 0 ]] || { rm -f "$CUSTOM_LIB/$id.sh"; die "the script failed (exit $rc); nothing was registered"; }
+	after=$(systemctl list-unit-files --type=service --type=timer --no-legend 2>/dev/null | awk '{print $1}' | sort)
+	if [[ ${#units[@]} -eq 0 ]]; then
+		mapfile -t units < <(comm -13 <(echo "$before") <(echo "$after") | grep -vE '^(vpnsync|vpn-|apt-|snap|systemd-|user@|getty)' | grep -v '@\.' || true)
+	fi
+	write_conf "$id" "$name" "$kind" custom "${units[*]:-}" "$ports" 0
+	echo "services: ${units[*]:-none found}"
+	echo "INSTALLED=$id"
+	;;
+
+service)
+	id="${2:-}" action="${3:-}"
+	[[ -f "$ADDON_DIR/$id.conf" ]] || die "'$id' isn't installed"
+	[[ "$action" =~ ^(start|stop|restart)$ ]] || die "start, stop or restart"
+	units=$(addon_get "$id" UNITS)
+	[[ -n "$units" ]] || die "$(addon_get "$id" NAME) has no service to $action"
+	# shellcheck disable=SC2086
+	systemctl "$action" $units
+	echo "$(addon_get "$id" NAME): ${action/stop/stopp}ed"
+	;;
+
+users)
+	op="${2:-}"; shift 2 || true
+	[[ "$op" =~ ^(add|remove)$ && $# -gt 0 ]] || die "usage: vpn-addon users add|remove NAME..."
+	for id in $(addon_ids); do
+		[[ "$(addon_get "$id" LINKS)" == 1 && -f "$(script_of "$id")" ]] || continue
+		bash "$(script_of "$id")" users "$op" "$@" || echo "$(addon_get "$id" NAME): couldn't $op $*" >&2
+	done
+	;;
+
+profiles)
+	for id in $(addon_ids); do
+		[[ "$(addon_get "$id" LINKS)" == 1 && -f "$(script_of "$id")" ]] || continue
+		bash "$(script_of "$id")" profiles || echo "$(addon_get "$id" NAME): couldn't write its links" >&2
+	done
+	;;
+
+*) sed -n '2,15p' "$0" >&2; exit 64 ;;
+esac

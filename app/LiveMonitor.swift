@@ -23,6 +23,10 @@ final class ServerWatcher {
     private(set) var services: [String: ServiceState] = [:]
     /// What the server listens on (PORT lines, every ~30 s); kept across reconnects.
     private(set) var ports: [ServerPort] = []
+    /// Add-ons (vpn-addon) and the server's CPU/memory/disk, from every snapshot
+    private(set) var addons: [AddonInfo] = []
+    private(set) var health: ServerHealth?
+    private var snapAddons: [AddonInfo] = []
     private(set) var events: [LiveEvent] = []
     private(set) var lastSnapshot: Date?
 
@@ -185,9 +189,16 @@ final class ServerWatcher {
             link = .live
         case "SNAPSHOT":
             snapTime = Int(f[safe: 1] ?? "") ?? Int(Date().timeIntervalSince1970)
-            snapOVPN = [:]; snapWG = [:]; snapIKE = [:]; snapServices = [:]; snapPorts = []
+            snapOVPN = [:]; snapWG = [:]; snapIKE = [:]; snapServices = [:]; snapPorts = []; snapAddons = []
         case "PORT" where f.count >= 4:
             if let p = Int(f[3]) { snapPorts.append(ServerPort(vpn: f[1], proto: f[2], port: p)) }
+        case "ADDON" where f.count >= 4:
+            snapAddons.append(AddonInfo(id: f[1], kind: f[2], name: f[3]))
+            AddonNames.set(f[1], f[3])
+        case "HEALTH" where f.count >= 7:
+            let h = ServerHealth(cpu: Int(f[1]) ?? 0, memUsed: Int64(f[2]) ?? 0, memTotal: Int64(f[3]) ?? 0,
+                                 diskUsed: Int64(f[4]) ?? 0, diskTotal: Int64(f[5]) ?? 0, load: Double(f[6]) ?? 0)
+            if h != health { health = h; model?.healthChanged(server, h) }
         case "USAGEAT":
             snapUsage = UsageState()
             _ = snapUsage?.apply(f)
@@ -227,6 +238,7 @@ final class ServerWatcher {
         case "END":
             if let u = snapUsage { snapUsage = nil; model?.setUsage(u, server: server) }
             if !snapPorts.isEmpty, snapPorts != ports { ports = snapPorts }
+            if snapAddons != addons { addons = snapAddons }
             commitSnapshot()
         default:
             break
@@ -463,6 +475,8 @@ extension Model {
     var lastSnapshot: Date? { live?.lastSnapshot }
     var services: [String: ServiceState] { live?.services ?? [:] }
     var ports: [ServerPort] { live?.ports ?? [] }
+    var addons: [AddonInfo] { live?.addons ?? [] }
+    var health: ServerHealth? { live?.health }
 
     func isOnline(_ name: String) -> Bool { live?.isOnline(name) ?? false }
     func wgOnline(_ name: String) -> Bool { live?.wgOnline(name) ?? false }
@@ -689,22 +703,72 @@ struct ServicesBar: View {
             bar(ports: false, compactPorts: true)
             bar(ports: false, compactPorts: true, state: false)
             bar(ports: false, compactPorts: true, state: false, compactPower: true)
-            ScrollView(.horizontal) { bar(ports: false, compactPorts: true, state: false, compactPower: true) }
+            bar(ports: false, compactPorts: true, state: false, compactPower: true, collapsed: true)
+            ScrollView(.horizontal) { bar(ports: false, compactPorts: true, state: false, compactPower: true, collapsed: true) }
                 .scrollIndicators(.never)
         }
         .disabled(m.busy || m.server.isEmpty)
         .task(id: m.server) { await m.refreshInstanceState(m.server) }
     }
 
-    private func bar(ports: Bool, compactPorts: Bool, state: Bool = true, compactPower: Bool = false) -> some View {
+    /// Every VPN service on the server, in order: the built-in ones, then add-on VPNs.
+    private var allServices: [(id: String, label: String)] {
+        var out: [(String, String)] = [("openvpn", "OpenVPN"), ("wireguard", "WireGuard")]
+        if let s = m.services["ipsec"], s.state != "missing" { out.append(("ipsec", "IPsec")) }
+        if let s = m.services["reality"], s.state != "missing" { out.append(("reality", "Reality")) }
+        for a in m.addons where a.isVPN { out.append((a.id, a.name)) }
+        return out.filter { m.services[$0.0]?.state != "missing" }
+    }
+
+    /// All services as one menu: a dot each, and a submenu each to start, stop or restart it.
+    private var collapsedServices: some View {
+        let list = allServices
+        let running = list.filter { m.services[$0.id]?.state == "active" }.count
+        return Menu {
+            ForEach(list, id: \.id) { sv in
+                let st = m.services[sv.id]
+                Menu("\(sv.label): \(stateText(st))") { serviceActions(sv.id, sv.label, st) }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                ForEach(list, id: \.id) { sv in Circle().fill(dotColor(m.services[sv.id])).frame(width: 7, height: 7) }
+                Text("VPNs").font(.system(.callout, design: .rounded).weight(.semibold)).padding(.leading, 3)
+                Text("\(running) of \(list.count) running").font(.system(.callout, design: .rounded)).foregroundStyle(.secondary)
+            }
+        }
+        .fullLabelMenu()
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .glassCapsule()
+        .help(list.map { "\($0.label): \(stateText(m.services[$0.id]))" }.joined(separator: "\n"))
+    }
+
+    @ViewBuilder private func serviceActions(_ vpn: String, _ label: String, _ s: ServiceState?) -> some View {
+        if s?.state == "active" {
+            Button("Restart \(label)…") { m.confirmService = ServiceAction(server: m.server, vpn: vpn, action: "restart") }
+            Button("Stop \(label)…") { m.confirmService = ServiceAction(server: m.server, vpn: vpn, action: "stop") }
+        } else {
+            Button("Start \(label)") { Task { await m.runService(ServiceAction(server: m.server, vpn: vpn, action: "start")) } }
+            Button("Restart \(label)…") { m.confirmService = ServiceAction(server: m.server, vpn: vpn, action: "restart") }
+        }
+    }
+
+    private func bar(ports: Bool, compactPorts: Bool, state: Bool = true, compactPower: Bool = false, collapsed: Bool = false) -> some View {
         HStack(spacing: 10) {
             GlassGroup(spacing: 8) {
                 HStack(spacing: 8) {
+                  if collapsed {
+                    collapsedServices
+                  } else {
                     serviceMenu("openvpn", "OpenVPN", port: ports, state: state)
                     serviceMenu("wireguard", "WireGuard", port: ports, state: state)
                     // only where IPsec/IKEv2 is installed (older server tools don't report it)
                     if let s = m.services["ipsec"], s.state != "missing" { serviceMenu("ipsec", "IPsec", port: ports, state: state) }
                     if let s = m.services["reality"], s.state != "missing" { serviceMenu("reality", "Reality", port: ports, state: state) }
+                    ForEach(m.addons.filter(\.isVPN)) { a in serviceMenu(a.id, a.name, port: ports, state: state) }
+                  }
+                    Button { m.addonsTarget = PortsTarget(server: m.server) } label: { LucideIcon("plus").accessibilityLabel("Add a VPN or service") }
+                        .glassButton()
+                        .help("Add a VPN or service to \(m.server): Hysteria2, Shadowsocks 2022, TUIC, AdGuard Home, fail2ban, your own script…")
                 }
             }
             Spacer(minLength: 8)

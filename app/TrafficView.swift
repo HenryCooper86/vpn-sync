@@ -51,6 +51,7 @@ struct TrafficView: View {
                 }
                 figures
                 AllowanceCard(server: m.server)
+                HealthCard()
                 HStack(alignment: .top, spacing: 12) {
                     onlineChart
                     dailyChart

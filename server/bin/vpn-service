@@ -46,6 +46,8 @@ if [[ "${1:-}" == reboot ]]; then
 fi
 
 target="${1:-}" action="${2:-}"
+# an add-on's services (vpn-addon) go through it
+if [[ -f "$ADDON_DIR/$target.conf" ]] && [[ "$action" =~ ^(start|stop|restart)$ ]]; then exec /usr/local/sbin/vpn-addon service "$target" "$action"; fi
 case "$target" in openvpn|wireguard|ipsec|reality) vpns=("$target") ;; all) vpns=(openvpn wireguard); [[ -f "$IKEV2_CONF" ]] && vpns+=(ipsec); have_reality && vpns+=(reality) ;; *)
 	echo "usage: vpn-service <openvpn|wireguard|ipsec|reality|all> <start|stop|restart|status> | vpn-service reboot" >&2; exit 64 ;; esac
 case "$action" in start|stop|restart|status) ;; *) echo "action must be start, stop, restart or status" >&2; exit 64 ;; esac

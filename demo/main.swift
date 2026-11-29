@@ -83,6 +83,20 @@ case "status":
 case "usage", "limits":
     guard let s = server(after: 1) else { exit(1) }
     for line in DemoData.usage(s) { say(line) }
+case "addon":
+    // a catalog with one VPN and one service installed (for screenshots)
+    if args.count > 2 && args[2] == "catalog" {
+        for l in ["CATALOG\tadguard\tservice\t1\t\tAdGuard Home\tBlocks ads, trackers and malware for every device on the VPN, with no profile changes. Its panel opens only through the VPN.",
+                  "CATALOG\tauto-updates\tservice\t0\t\tSecurity updates\tInstalls security updates every day on its own. The server isn't rebooted.",
+                  "CATALOG\tbbr\tservice\t0\t\tTCP BBR\tA faster TCP congestion control for long, lossy links.",
+                  "CATALOG\tfail2ban\tservice\t0\t\tfail2ban\tBans addresses that keep failing SSH logins for 10 minutes.",
+                  "CATALOG\thysteria2\tvpn\t1\tudp 8444\tHysteria2\tQUIC with obfuscation, fast on long or lossy connections.",
+                  "CATALOG\tnetdata\tservice\t0\t\tNetdata\tDetailed live charts of CPU, memory, disk, network and services.",
+                  "CATALOG\tshadowsocks\tvpn\t0\ttcp 8388 udp 8388\tShadowsocks 2022\tLight and widely supported; the 2022 edition resists replay and probing.",
+                  "CATALOG\ttuic\tvpn\t0\tudp 8445\tTUIC v5\tQUIC with BBR congestion control, low latency."] { say(l) }
+    } else if args.count > 3 && args[2] == "info" {
+        for l in ["PANEL=http://10.7.0.1", "USER=admin", "PASSWORD=demo-password", "NOTE=Open the panel while connected to this server's VPN."] { say(l) }
+    }
 case "aws":
     if server(after: 1) == "allowance" {
         // about 1.3 TB of 2 TB used by the 29th, heading for ~1.9 TB

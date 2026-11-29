@@ -416,6 +416,7 @@ func openSheetPreviewIfRequested(_ m: Model) {
         case "qr": m.qrDevice = m.devices.first { $0.hasQR }
         case "ports": m.portsTarget = PortsTarget(server: m.server)
         case "install": m.installServer = m.server
+        case "addons": m.addonsTarget = PortsTarget(server: m.server)
         case "limit":
             if let d = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_DEVICE"] ?? m.devices.first?.name {
                 m.limitTarget = LimitTarget(server: m.server, device: d)
