@@ -109,6 +109,27 @@ enum Lightsail {
         _ = try await call("StartInstance", instance: name, region: region, key: key)
     }
 
+    // MARK: data allowance
+
+    /// This month's data in and out against the plan's allowance (needs GetInstanceMetricData).
+    static func allowance(_ name: String, region: String, key: AWSKey, now: Date = Date()) async throws -> DataAllowance? {
+        let j = try await call("GetInstance", instance: name, region: region, key: key)
+        let net = (j["instance"] as? [String: Any])?["networking"] as? [String: Any]
+        let gb = ((net?["monthlyTransfer"] as? [String: Any])?["gbPerMonthAllocated"] as? NSNumber)?.doubleValue ?? 0
+        guard gb > 0 else { return nil }
+        let start = DataAllowance.month(now).start
+        func points(_ metric: String) async throws -> [(Date, Double)] {
+            let r = try await call("GetInstanceMetricData", instance: name, region: region, key: key, extra: [
+                "metricName": metric, "period": 3600, "unit": "Bytes", "statistics": ["Sum"],
+                "startTime": Int(start.timeIntervalSince1970), "endTime": Int(now.timeIntervalSince1970)])
+            return (r["metricData"] as? [[String: Any]] ?? []).compactMap { p in
+                guard let t = (p["timestamp"] as? NSNumber)?.doubleValue, let v = (p["sum"] as? NSNumber)?.doubleValue else { return nil }
+                return (Date(timeIntervalSince1970: t), v)
+            }
+        }
+        return DataAllowance.from(allowanceGB: gb, inPoints: try await points("NetworkIn"), outPoints: try await points("NetworkOut"), now: now)
+    }
+
     // MARK: firewall
 
     /// The open rules of the instance's public firewall.

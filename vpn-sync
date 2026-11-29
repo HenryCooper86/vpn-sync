@@ -54,6 +54,8 @@
 #                                         (asks, or reads "ID<newline>SECRET" from stdin)
 #   vpn-sync aws status | remove | ip <server>
 #   vpn-sync aws state <server>           running, stopped, stopping or pending (and the IP)
+#   vpn-sync aws allowance <server>       this month's data in and out against the plan's allowance
+#                                         (needs lightsail:GetInstanceMetricData)
 #   vpn-sync aws stop <server>            stop the Lightsail instance (every device disconnects) and
 #                                         close its VPN ports in the Lightsail firewall (SSH stays
 #                                         open); --keep-ports leaves the firewall alone, --dry-run
@@ -244,15 +246,9 @@ lightsail_call() {
 	id=$(aws_key_id); secret=$(aws_secret)
 	if [ -z "$id" ] || [ -z "$secret" ]; then
 		if command -v aws >/dev/null 2>&1 && aws configure get aws_access_key_id >/dev/null 2>&1; then
-			local inst; inst=$(printf '%s' "$body" | plutil -extract instanceName raw -o - - 2>/dev/null)
-			case "$action" in
-				GetInstance) aws lightsail get-instance --region "$region" --instance-name "$inst" --output json ;;
-				StopInstance) aws lightsail stop-instance --region "$region" --instance-name "$inst" --output json ;;
-				StartInstance) aws lightsail start-instance --region "$region" --instance-name "$inst" --output json ;;
-				GetInstancePortStates) aws lightsail get-instance-port-states --region "$region" --instance-name "$inst" --output json ;;
-				OpenInstancePublicPorts) aws lightsail open-instance-public-ports --region "$region" --cli-input-json "$body" --output json ;;
-				CloseInstancePublicPorts) aws lightsail close-instance-public-ports --region "$region" --cli-input-json "$body" --output json ;;
-			esac
+			# GetInstancePortStates -> get-instance-port-states; the body is the same JSON
+			local sub; sub=$(printf '%s' "$action" | sed -E 's/([a-z0-9])([A-Z])/\1-\2/g' | tr 'A-Z' 'a-z')
+			aws lightsail "$sub" --region "$region" --cli-input-json "$body" --output json
 			return
 		fi
 		echo "no Lightsail key saved (vpn-sync aws set)" >&2; return 1
@@ -262,10 +258,9 @@ lightsail_call() {
 		-H "X-Amz-Target: Lightsail_20161128.$action" -H "Content-Type: application/x-amz-json-1.1" \
 		--data "$body" "https://lightsail.$region.amazonaws.com/" 2>&1) || { echo "lightsail: $out" >&2; return 1; }
 	msg=$(printf '%s' "$out" | plutil -extract message raw -o - - 2>/dev/null || printf '%s' "$out" | plutil -extract Message raw -o - - 2>/dev/null || true)
-	local ok=0 k
-	for k in operations operation instance portStates; do
-		printf '%s' "$out" | plutil -extract "$k" raw -o - - >/dev/null 2>&1 && ok=1
-	done
+	# an answer has a key besides an error's message (operations, instance, portStates, metricData…)
+	local ok=0
+	/usr/bin/python3 -c 'import json,sys; d=json.loads(sys.stdin.read() or "{}"); sys.exit(0 if isinstance(d, dict) and set(d) - {"message", "Message", "__type", "code"} else 1)' <<< "$out" 2>/dev/null && ok=1
 	if printf '%s' "$out" | plutil -extract __type raw -o - - >/dev/null 2>&1 || { [ -n "$msg" ] && [ $ok -eq 0 ]; }; then
 		[ -n "$msg" ] || msg=$(printf '%s' "$out" | plutil -extract __type raw -o - - 2>/dev/null)
 		case "$msg" in
@@ -276,6 +271,49 @@ lightsail_call() {
 		return 1
 	fi
 	printf '%s' "$out"
+}
+
+# lightsail_allowance: the plan's monthly data allowance and this month's data in and out (both
+# count against it; only data out over it is billed), with where this month is heading.
+#   ALLOWANCE_GB  IN  OUT  USED (bytes)  RATE (bytes an hour, the last 7 days)  PROJECTED (bytes)
+#   MONTH_START  MONTH_END (epoch, UTC calendar month)  and a readable line
+lightsail_allowance() {
+	local body inst m_in m_out now start end
+	body=$(printf '{"instanceName":"%s"}' "$S_INSTANCE")
+	inst=$(lightsail_call "$S_REGION" GetInstance "$body") || die "couldn't read $S_NAME from Lightsail"
+	read -r now start end < <(/usr/bin/python3 -c '
+import datetime as d, calendar
+n = d.datetime.now(d.timezone.utc)
+s = n.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+e = (s + d.timedelta(days=32)).replace(day=1)
+print(int(n.timestamp()), calendar.timegm(s.timetuple()), calendar.timegm(e.timetuple()))')
+	local q='{"instanceName":"%s","metricName":"%s","period":3600,"startTime":%s,"endTime":%s,"unit":"Bytes","statistics":["Sum"]}'
+	m_in=$(lightsail_call "$S_REGION" GetInstanceMetricData "$(printf "$q" "$S_INSTANCE" NetworkIn "$start" "$now")") || die "couldn't read $S_NAME's data use from Lightsail"
+	m_out=$(lightsail_call "$S_REGION" GetInstanceMetricData "$(printf "$q" "$S_INSTANCE" NetworkOut "$start" "$now")") || die "couldn't read $S_NAME's data use from Lightsail"
+	/usr/bin/python3 - "$inst" "$m_in" "$m_out" "$now" "$start" "$end" <<'PY'
+import json, sys, datetime
+inst, m_in, m_out = (json.loads(a) for a in sys.argv[1:4])
+now, start, end = (int(a) for a in sys.argv[4:7])
+gb = inst["instance"].get("networking", {}).get("monthlyTransfer", {}).get("gbPerMonthAllocated", 0)
+def ts(t):
+    if isinstance(t, (int, float)): return float(t)
+    return datetime.datetime.fromisoformat(str(t).replace("Z", "+00:00")).timestamp()
+def pts(m): return [(ts(p["timestamp"]), float(p.get("sum", 0))) for p in m.get("metricData", [])]
+pin, pout = pts(m_in), pts(m_out)
+used_in, used_out = sum(v for _, v in pin), sum(v for _, v in pout)
+used = used_in + used_out
+since = max(start, now - 7 * 86400)
+recent = sum(v for t, v in pin + pout if t >= since)
+hours = max((now - since) / 3600, 1)
+rate = recent / hours
+projected = used + rate * (end - now) / 3600
+print("ALLOWANCE_GB=%s" % gb)
+print("IN=%d\nOUT=%d\nUSED=%d\nRATE=%d\nPROJECTED=%d" % (used_in, used_out, used, rate, projected))
+print("MONTH_START=%d\nMONTH_END=%d" % (start, end))
+G = 1024 ** 3
+pct = " (%d%%)" % round(100 * used / (gb * G)) if gb else ""
+print("%.1f GB of %s GB used this month%s; at this rate about %.0f GB by the month's end" % (used / G, gb or "?", pct, projected / G))
+PY
 }
 
 aws_cmd() {
@@ -311,6 +349,12 @@ aws_cmd() {
 			[ -n "$S_REGION" ] || die "$2 has no Lightsail region set (vpn-sync server edit $2 --region …)"
 			local ip; ip=$(lightsail_ip "$S_REGION" "$S_INSTANCE") || die "lookup failed"
 			echo "IP=$ip"
+			;;
+		allowance)
+			[ -n "${2:-}" ] || die "usage: vpn-sync aws allowance <server>"
+			load_server "$2"
+			[ -n "$S_REGION" ] || die "$2 isn't a Lightsail server"
+			lightsail_allowance
 			;;
 		state|stop|start)
 			local cmd="$1" name="${2:-}" wait=0 keep=0 dry=0 out state ip a
@@ -364,7 +408,7 @@ aws_cmd() {
 			fi
 			return 0
 			;;
-		*) die "usage: vpn-sync aws set | status | remove | ip | state | stop | start <server> [--wait] [--keep-ports]" ;;
+		*) die "usage: vpn-sync aws set | status | remove | ip | state | allowance | stop | start <server> [--wait] [--keep-ports]" ;;
 	esac
 }
 

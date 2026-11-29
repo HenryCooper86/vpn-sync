@@ -48,6 +48,9 @@ final class Store: ObservableObject {
     @Published var toast: String?
     /// Lightsail instance state per server (when the export included a Lightsail key).
     @Published var instances: [String: LightsailInstance] = [:]
+    /// The Lightsail plan's data allowance per server, and why it couldn't be read.
+    @Published var allowances: [String: DataAllowance] = [:]
+    @Published var allowanceErrors: [String: String] = [:]
 
     private var connections: [String: SSHConnection] = [:]
     private var connecting: [String: Task<SSHConnection, Error>] = [:]
@@ -229,6 +232,19 @@ final class Store: ObservableObject {
 
     /// Stops or starts the server's Lightsail instance; starting waits until it's running, then
     /// reconnects the live view.
+    func refreshAllowance(_ name: String) async {
+        if demo {
+            allowances[name] = DataAllowance(allowanceGB: 2048, inBytes: 640_000_000_000, outBytes: 760_000_000_000,
+                                             rate: 2_100_000_000, monthEnd: DataAllowance.month().end)
+            return
+        }
+        guard let s = server(name), let region = s.region, let key = awsKey else { return }
+        do {
+            allowances[name] = try await Lightsail.allowance(s.instance ?? name, region: region, key: key)
+            allowanceErrors[name] = nil
+        } catch { allowanceErrors[name] = error.localizedDescription }
+    }
+
     /// Stopping closes the server's VPN ports in the Lightsail firewall (SSH stays open) and
     /// starting opens them again. Returns what happened in the firewall, as sentences.
     @discardableResult

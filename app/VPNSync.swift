@@ -117,6 +117,10 @@ final class Model: ObservableObject {
     @Published var confirmService: ServiceAction?
     /// Lightsail instance state per server (running, stopped…), when a key is saved.
     @Published var instanceStates: [String: InstanceState] = [:]
+    /// The Lightsail plan's data allowance per server (Allowance.swift), and why it couldn't be read.
+    @Published var allowances: [String: DataAllowance] = [:]
+    @Published var allowanceErrors: [String: String] = [:]
+    var allowanceTask: Task<Void, Never>?
     /// Latest usage report per server (Usage.swift).
     @Published var usageByServer: [String: UsageState] = [:]
     /// Banners for usage limits (warning level and 100%), separate from connect/disconnect banners.
@@ -156,6 +160,7 @@ final class Model: ObservableObject {
     init() {
         reloadServers(select: UserDefaults.standard.string(forKey: "selectedServer"))
         Model.shared = self
+        watchAllowances()
     }
 
     /// Re-reads the server configs; selects `select` if given, else keeps the current one.

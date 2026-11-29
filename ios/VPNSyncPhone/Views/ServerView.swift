@@ -35,6 +35,7 @@ struct ServerView: View {
                 servicesRow
                 checkCard
                 portsCard
+                allowanceCard
                 Picker("Section", selection: $tab) {
                     ForEach(Tab.allCases, id: \.self) { t in
                         Text(t == .activity && activityCount > 0 ? String(localized: "Activity (\(activityCount))") : t.title).tag(t)
@@ -300,6 +301,43 @@ struct ServerView: View {
                     UIPasteboard.general.string = vpns.map { "\(portLabel($0)): \(live.ports.text($0) ?? "")" }.joined(separator: "\n")
                 }
             }
+        }
+    }
+
+    /// The Lightsail plan's data allowance this month (with the Lightsail key).
+    @ViewBuilder private var allowanceCard: some View {
+        if store.canPower(name) || store.demo {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("Lightsail data this month", systemImage: "chart.bar.xaxis").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    if let a = store.allowances[name] {
+                        Text("\(formatBytes(a.used)) of \(a.allowanceText)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                }
+                if let a = store.allowances[name] {
+                    GeometryReader { g in
+                        let scale = max(1, a.projectedFraction, a.fraction)
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.primary.opacity(0.08))
+                            Capsule().fill(Color.primary.opacity(0.14)).frame(width: g.size.width * a.projectedFraction / scale)
+                            Capsule().fill(a.level == .over ? Color.red : a.level == .heading ? Color.orange : Color.accentColor)
+                                .frame(width: g.size.width * a.fraction / scale)
+                        }
+                    }
+                    .frame(height: 8)
+                    Text(a.summary).font(.footnote).foregroundStyle(a.level == .fine ? Color.secondary : (a.level == .over ? .red : .orange))
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let e = store.allowanceErrors[name] {
+                    Text(e).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("Reading from Lightsail…").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card(18, padding: 14)
+            .accessibilityElement(children: .combine)
+            .task(id: name) { await store.refreshAllowance(name) }
         }
     }
 

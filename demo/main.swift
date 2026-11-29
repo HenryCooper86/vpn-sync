@@ -33,7 +33,7 @@ func setup(_ dir: String) throws {
     for s in DemoData.servers {
         var conf = "HOST=\(s.ip)\nSSH_USER=ubuntu\nSSH_KEY=\(cfg.path)/keys/demo.pem\nSSH_PORT=22\nHOST_ALIAS=\(s.name.lowercased())\n"
         if let j = s.jump { conf += "JUMP=\(j)\nPRIVATE_IP=172.31.0.\(20 + s.name.count)\n" }
-        conf += "DEST_PARENT=\(home.path)/Desktop\n"
+        conf += "DEST_PARENT=\(home.path)/Desktop\nLIGHTSAIL_REGION=ap-northeast-1\n"
         try conf.write(to: cfg.appendingPathComponent("\(s.name).conf"), atomically: true, encoding: .utf8)
         try s.ip.write(to: cfg.appendingPathComponent("\(s.name).last-ip"), atomically: true, encoding: .utf8)
         known += "\(s.name.lowercased()) ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoDemoDemoDemoDemoDemoDemoDemoDemoDemo\n"
@@ -84,7 +84,12 @@ case "usage", "limits":
     guard let s = server(after: 1) else { exit(1) }
     for line in DemoData.usage(s) { say(line) }
 case "aws":
-    say("KEY=none")
+    if server(after: 1) == "allowance" {
+        // about 1.3 TB of 2 TB used by the 29th, heading for ~1.9 TB
+        let end = Calendar.current.date(byAdding: .month, value: 1, to: Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: Date()))!)!
+        for l in ["ALLOWANCE_GB=2048", "IN=640000000000", "OUT=760000000000", "RATE=2100000000",
+                  "MONTH_END=\(Int(end.timeIntervalSince1970))"] { say(l) }
+    } else { say("KEY=none") }
 case "server":
     if server(after: 1) == "list" { for s in DemoData.servers { say("\(s.name)\t\(s.ip)") } }
     if server(after: 1) == "probe", let s = server(after: 2).flatMap(DemoData.server) {

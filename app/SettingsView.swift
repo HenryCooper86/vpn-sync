@@ -10,7 +10,10 @@ let lightsailPolicy = """
     { "Effect": "Allow",
       "Action": ["lightsail:GetInstance", "lightsail:StopInstance", "lightsail:StartInstance",
                  "lightsail:GetInstancePortStates", "lightsail:OpenInstancePublicPorts",
-                 "lightsail:CloseInstancePublicPorts"],
+                 "lightsail:CloseInstancePublicPorts", "lightsail:GetInstanceMetricData",
+                 "lightsail:GetStaticIp", "lightsail:AllocateStaticIp", "lightsail:AttachStaticIp",
+                 "lightsail:GetInstanceSnapshots", "lightsail:CreateInstanceSnapshot",
+                 "lightsail:DeleteInstanceSnapshot"],
       "Resource": "*" }
   ]
 }
