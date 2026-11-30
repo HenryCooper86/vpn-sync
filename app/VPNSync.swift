@@ -1593,7 +1593,7 @@ struct VPNSyncApp: App {
         }
 
         MenuBarExtra {
-            Themed { MenuBarPanel(m: model) }
+            Themed { MenuBarPanel(m: model).environmentObject(model) }
         } label: {
             MenuBarLabel(m: model)
         }
