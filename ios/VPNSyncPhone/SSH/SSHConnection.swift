@@ -128,6 +128,7 @@ final class SSHConnection: @unchecked Sendable {
         let c = SSHConnection(channel: ch, jump: jump, checks: checks)
         do {
             let r = try await c.run("true", timeout: timeout)
+            if r.code < 0 { throw SSHError.closed }          // it went away after the login
             if r.code != 0 { throw SSHError.authFailed }
             return c
         } catch { c.close(); throw error }

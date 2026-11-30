@@ -84,6 +84,34 @@ The **+** next to the services installs more on a server:
 - Removing an add-on takes out what it installed and restores the settings it changed. Packages it
   pulled in may stay. A custom script's files stay too.
 
+## Backup and migration
+
+From the terminal:
+
+```
+vpn-sync backup tokyo ~/tokyo.vpnbackup
+vpn-sync restore osaka ~/tokyo.vpnbackup
+```
+
+- **In it:** OpenVPN's certificates, WireGuard's peers, the devices' profiles, Reality, Hysteria2,
+  Shadowsocks 2022 and TUIC with their users, and the limits, last days, pauses and usage. Security
+  updates, fail2ban and BBR are installed again.
+- **Not in it:** subscription addresses (they have the server's IP in them), server alerts, AdGuard Home,
+  Netdata, your own scripts and the 24-hour report. It says what you had, so you can set it up again.
+- **The passphrase** isn't kept anywhere. Without it, the file can't be opened. A changed file or a wrong
+  passphrase is refused before anything is decrypted.
+- **Restore** needs a server you've added to VPN Sync. It installs the same VPNs on the same ports, puts the
+  keys and devices in, and writes the new IP into every profile. If a VPN doesn't start, the server is put
+  back as it was.
+- **Devices just reconnect** if the new server gets the old static IP (as on Lightsail or EC2), or their
+  profiles have a host name that you point at it (within a week). Otherwise they need their new profiles.
+  If the IP is set on the server's own network interface, move it before you restore.
+- **A server that has VPNs** is left alone unless you add `--replace`. Its devices then are those in the
+  backup: ones added since stop working, and ones removed since work again. Reality and add-ons that
+  aren't in the backup keep the users they have. What was there is kept in
+  `/root/vpn-sync-backups/before-restore-….tar.gz` (not encrypted, readable by root; `vpn-backup restore` on the server takes it).
+- Turn the old server off once the new one works. While both run, the same keys open both.
+
 ## AWS Lightsail
 
 With a Lightsail key (**Settings → Lightsail** shows the policy it needs):
@@ -135,6 +163,9 @@ vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port>
 vpn-sync ports fallback <server> on | off  OpenVPN's second port
 vpn-sync speed <server>                    latency, download, upload
 vpn-sync report <server> [device]          the last 24 hours: connects, drops and why, faults
+vpn-sync backup <server> <file>            an encrypted backup: keys, devices, limits
+vpn-sync backup --show <file>              when it was made, and what's in it
+vpn-sync restore <server> <file> [--replace]    set up a server from it
 vpn-sync addon <server> catalog | install <id> | uninstall <id>
 vpn-sync sub <server> on --accept-tos | off | link <device>
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
@@ -172,10 +203,12 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
 - **Keys:** on the Mac in `~/.config/vpn-sync/`, readable by you; the Lightsail key is in the Keychain.
   On the iPhone in its Keychain, on that device only; Face ID locks the app, not the Keychain items.
 - **iPhone export:** encrypted (AES-GCM) with a passphrase shown once.
+- **Backups** are encrypted on the Mac (AES-256, with HMAC-SHA256 and PBKDF2) and hold every key of the server.
 - **Blocking alerts** use a WireGuard peer made only for them on each server. It isn't a device and
   carries no traffic.
 - **The 24-hour report** keeps 7 days on the server, readable by root. Of a device's address it keeps
-  only the network (203.0.113.0, not the full address). Removing a device removes its record.
+  only the network (203.0.113.0); the full one only while an OpenVPN connection is open, and for 15 minutes
+  after. Removing a device removes its record.
 - **Alerts from the server** go through the service you choose, which can read them: they name the
   server and the device, never where it connects from. The address is kept on the server, readable by
   root, and not on the Mac.

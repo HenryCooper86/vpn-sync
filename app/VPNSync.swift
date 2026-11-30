@@ -312,7 +312,13 @@ final class Model: ObservableObject {
         return isIPv4(ip) ? ["--ip", ip] : []
     }
 
+    /// Waits for a background sync of this server: two syncs would write the same Desktop folder.
+    private func recovered(_ s: String) async {
+        for _ in 0..<480 where recovering.contains(s) { try? await Task.sleep(nanoseconds: 250_000_000) }
+    }
+
     private func run(check: Bool) async {
+        await recovered(server)
         guard !busy, !server.isEmpty else { return }
         guard cliInstalled else { status = .failed(String(localized: "vpn-sync is not installed at \(cliURL.path)")); return }
         let ip = manualIP.trimmingCharacters(in: .whitespaces)
@@ -338,6 +344,7 @@ final class Model: ObservableObject {
 
     /// Adds (or removes) devices on every VPN, then syncs. Returns an error message, or nil on success.
     func changeDevices(adding: Bool, _ names: [String]) async -> String? {
+        await recovered(server)
         guard !busy else { return String(localized: "Another operation is still running. Try again in a moment.") }
         guard cliInstalled else { return String(localized: "vpn-sync is not installed at \(cliURL.path)") }
         guard !names.isEmpty else { return String(localized: "No device names given.") }
@@ -447,6 +454,7 @@ final class Model: ObservableObject {
                 : .failed(output.split(separator: "\n").last.map(String.init) ?? String(localized: "vpn-sync exited with \(code)"))
             return
         }
+        if !check, let last = lastIP, isIPv4(last) { serverIP = last }     // a sync writes it; it doesn't always print it
         status = (check && needs) ? .needsSync : .upToDate
     }
 
@@ -461,6 +469,12 @@ final class Model: ObservableObject {
     /// Appends one line per command to ~/.config/vpn-sync/history.log.
     private func appendHistory(_ line: String) {
         let url = configDir.appendingPathComponent("history.log")
+        // background commands add lines all day: past 2 MB the older half goes
+        if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, size > 2_000_000,
+           let d = try? Data(contentsOf: url) {
+            let half = d.suffix(1_000_000)
+            try? Data(half.drop { $0 != UInt8(ascii: "\n") }.dropFirst()).write(to: url, options: .atomic)
+        }
         let stamp = ISO8601DateFormatter().string(from: Date())
         let data = Data("\(stamp) \(line)\n".utf8)
         if let h = try? FileHandle(forWritingTo: url) {
@@ -474,7 +488,7 @@ final class Model: ObservableObject {
     /// process arguments or logs). `quiet` keeps background runs out of the window's output panes.
     func runCLI(_ args: [String], input: String? = nil, quiet: Bool = false) async -> (Int32, String) {
         let cmd = "vpn-sync \(args.joined(separator: " "))"
-        if !quiet { log += "$ \(cmd)\n"; opLog = "" }
+        if !quiet { log = String(log.suffix(200_000)) + "$ \(cmd)\n"; opLog = "" }
         appendHistory("start \(cmd)\(quiet ? " (background)" : "")")
         defer { appendHistory("end \(cmd)") }
         let buffer = OutputBuffer()

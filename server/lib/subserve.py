@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Serves pre-made subscription files over HTTPS, as an unprivileged user.
 
-GET /s/TOKEN -> WWW/<sha256 of TOKEN>/{clash.yaml,links}. The token is never stored or logged, only
-its hash is on disk. Everything else is a plain 404; there's no listing and nothing is written.
+GET /s/TOKEN -> WWW/<sha256 of TOKEN>/{clash.yaml,links}. The token is never logged, and only its
+hash is here (vpn-sub keeps the tokens, readable by root). Everything else is a plain 404; there's no listing and nothing is written.
 """
 import hashlib, http.server, os, re, socket, socketserver, ssl, sys, threading
 

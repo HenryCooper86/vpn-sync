@@ -65,6 +65,7 @@ final class Store: ObservableObject {
     let demo = UserDefaults.standard.bool(forKey: "demo")
 
     init() {
+        Profiles.clear()          // what a killed app left
         if demo {
             servers = DemoData.servers.map {
                 ServerConfig(name: $0.name, host: $0.ip, user: "ubuntu", port: 22, jump: $0.jump,
@@ -142,7 +143,8 @@ final class Store: ObservableObject {
             disconnect(e.name)
             // the same server under an old name (renamed on the Mac): same host key and the same
             // Lightsail instance or address. It's replaced, not kept next to the new name.
-            for old in servers where old.name != e.name && old.hostKey == e.hostKey
+            // (not one that's in the file itself: one machine may be there twice)
+            for old in servers where old.name != e.name && old.hostKey == e.hostKey && !payload.servers.contains(where: { $0.name == old.name })
                 && ((old.instance != nil && old.instance == e.instance) || old.host == e.host) {
                 live[old.name]?.stop(); live[old.name] = nil
                 disconnect(old.name)
@@ -155,6 +157,7 @@ final class Store: ObservableObject {
                 let log = reachLog(old.name).file
                 try? FileManager.default.moveItem(at: log, to: reachLog(e.name).file)
                 try? FileManager.default.removeItem(at: log)
+                instances[old.name] = nil; allowances[old.name] = nil; allowanceErrors[old.name] = nil
                 servers.removeAll { $0.name == old.name }
             }
             if let i = servers.firstIndex(where: { $0.name == e.name }) { servers[i] = cfg } else { servers.append(cfg) }
@@ -190,6 +193,7 @@ final class Store: ObservableObject {
     /// Mac: such servers usually don't answer SSH from outside), then its last known IP, then its
     /// configured host. A host key that doesn't match the pinned one stops right there.
     func connection(_ name: String) async throws -> SSHConnection {
+        guard !locked else { throw SSHError.closed }
         if let c = connections[name], c.isActive { return c }
         if let t = connecting[name] { return try await t.value }
         let t = Task { try await self.open(name) }
@@ -236,9 +240,10 @@ final class Store: ObservableObject {
     /// Runs one of the server tools (as root via sudo unless the login is root). A dropped
     /// connection is reopened once, but only while the command hasn't been sent: once it may have
     /// run (a timeout, a reboot), running it again would do it twice.
-    func run(_ name: String, _ command: String, stdin: Data? = nil, timeout: Int = 120) async throws -> CommandResult {
+    /// `root: false` for what needs no rights (a speed test shouldn't time sudo).
+    func run(_ name: String, _ command: String, stdin: Data? = nil, timeout: Int = 120, root: Bool = true) async throws -> CommandResult {
         if demo { return demoRun(name, command) }
-        let line = sudo(name) + command
+        let line = root ? sudo(name) + command : command
         let c = try await connection(name)
         do {
             return try await c.run(line, stdin: stdin, timeout: .seconds(Int64(timeout)))
@@ -409,8 +414,8 @@ final class Store: ObservableObject {
             catch { failed.append(r.label) }
         }
         var notes: [String] = []
-        if !closed.isEmpty { notes.append(String(localized: "Its VPN ports are closed in the Lightsail firewall until it starts again: \(closed.joined(separator: ", ")). SSH stays open.")) }
-        if !failed.isEmpty { notes.append(String(localized: "Couldn't close \(failed.joined(separator: ", ")) in the Lightsail firewall. Check the key's policy (VPN Sync on the Mac: Settings → Lightsail).")) }
+        if !closed.isEmpty { notes.append(String(localized: "Its VPN ports are closed in the Lightsail firewall until it starts again: \(closed.joined(separator: listSep)). SSH stays open.")) }
+        if !failed.isEmpty { notes.append(String(localized: "Couldn't close \(failed.joined(separator: listSep)) in the Lightsail firewall. Check the key's policy (VPN Sync on the Mac: Settings → Lightsail).")) }
         return notes
     }
 
@@ -419,7 +424,7 @@ final class Store: ObservableObject {
     private func reopenPorts(_ name: String, instance: String, region: String, key: AWSKey) async -> [String] {
         let saved = closedRules(name)
         guard let rules = try? await Lightsail.portRules(instance, region: region, key: key) else {
-            return saved.isEmpty ? [] : [String(localized: "Couldn't open \(saved.map(\.label).joined(separator: ", ")) in the Lightsail firewall. Open them on the instance's Networking tab, or check the key's policy (VPN Sync on the Mac: Settings → Lightsail).")]
+            return saved.isEmpty ? [] : [String(localized: "Couldn't open \(saved.map(\.label).joined(separator: listSep)) in the Lightsail firewall. Open them on the instance's Networking tab, or check the key's policy (VPN Sync on the Mac: Settings → Lightsail).")]
         }
         let want = saved.isEmpty
             ? vpnPorts(name).filter { p in !rules.contains { $0.covers(p) } }.map { PortRule.opening($0, like: rules) }
@@ -431,8 +436,8 @@ final class Store: ObservableObject {
         }
         if !saved.isEmpty { saveClosed(saved.filter { left.contains($0) }, name) }
         var notes: [String] = []
-        if !opened.isEmpty { notes.append(String(localized: "Its VPN ports are open again in the Lightsail firewall: \(opened.joined(separator: ", ")).")) }
-        if !left.isEmpty { notes.append(String(localized: "Couldn't open \(left.map(\.label).joined(separator: ", ")) in the Lightsail firewall. Open them on the instance's Networking tab, or check the key's policy (VPN Sync on the Mac: Settings → Lightsail).")) }
+        if !opened.isEmpty { notes.append(String(localized: "Its VPN ports are open again in the Lightsail firewall: \(opened.joined(separator: listSep)).")) }
+        if !left.isEmpty { notes.append(String(localized: "Couldn't open \(left.map(\.label).joined(separator: listSep)) in the Lightsail firewall. Open them on the instance's Networking tab, or check the key's policy (VPN Sync on the Mac: Settings → Lightsail).")) }
         return notes
     }
 
@@ -441,6 +446,7 @@ final class Store: ObservableObject {
     /// Runs a tool and turns a non-zero exit into an error with its last lines.
     func tool(_ name: String, _ command: String, timeout: Int = 120) async throws -> String {
         let r = try await run(name, command, timeout: timeout)
+        guard r.code >= 0 else { throw SSHError.closed }       // it ended without saying how
         guard r.code == 0 else {
             let msg = (r.stderr.isEmpty ? r.text : r.stderr).split(separator: "\n").suffix(2).joined(separator: " ")
             throw StoreError.failed(msg.isEmpty ? String(localized: "The server said no (exit \(r.code)).") : msg)

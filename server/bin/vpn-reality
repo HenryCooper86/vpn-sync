@@ -107,6 +107,7 @@ install)
 	# anything failing once files are being written takes the install back out
 	undo() {
 		local rc=$?
+		trap '' PIPE          # (the caller may be gone)
 		rm -rf "${tmp:?}"
 		[[ $rc -eq 0 || $written -eq 0 ]] && return
 		echo "vpn-reality: install failed; removing what was set up" >&2

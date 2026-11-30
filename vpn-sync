@@ -77,6 +77,16 @@
 #                                         token, then the chat id. webhook: an https address
 #   vpn-sync alerts <server> status | test | off
 #
+# Backup and migration (OpenVPN and WireGuard keys and devices, Reality and the sing-box add-ons with their
+# users, limits, last days, pauses and usage; asks for a passphrase, or reads it as one line from stdin):
+#   vpn-sync backup <server> FILE         save it all in an encrypted file. The passphrase isn't kept
+#                                         anywhere: without it the file is of no use
+#   vpn-sync backup --show FILE           when it was made, and what's in it
+#   vpn-sync restore <server> FILE [--replace] [--no-snapshot]
+#                                         set up a fresh server from it: the same VPNs on the same ports,
+#                                         and profiles with the new address. --replace: on a server that
+#                                         already has VPNs, whose devices then are those in the backup
+#
 # Device locations (offline country lookup; no IP address leaves this Mac):
 #   vpn-sync geo update                   download the latest IP-to-country table (ip-location-db
 #                                         user-country, public domain, daily) to ~/.config/vpn-sync/geo/
@@ -140,7 +150,7 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" addon alerts sub speed probe-info report status watch ports usage limits limit expire pause resume service aws geo reboot server "
+COMMANDS=" addon alerts backup restore sub speed probe-info report status watch ports usage limits limit expire pause resume service aws geo reboot server "
 SIDE_FILES="last-ip ports closed-ports probe sub-ports"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
@@ -151,7 +161,15 @@ upper() { printf '%s' "$1" | tr 'a-z' 'A-Z'; }
 
 STAGES=()
 VIA_MODE="" VIA_ADDR=""
-cleanup() { local s; for s in ${STAGES[@]+"${STAGES[@]}"}; do rm -rf "$s"; done; }
+TTY_WAS=""
+# ask_hidden VAR PROMPT: from the terminal, with echo off before the prompt shows (read -s turns it off
+# after, and shows what's typed or pasted until then)
+ask_hidden() {
+	TTY_WAS=$(stty -g); stty -echo
+	printf '%s' "$2" >&2; IFS= read -r "$1" || true
+	stty "$TTY_WAS"; TTY_WAS=""; echo >&2
+}
+cleanup() { [ -z "$TTY_WAS" ] || stty "$TTY_WAS" 2>/dev/null || true; local s; for s in ${STAGES[@]+"${STAGES[@]}"}; do rm -rf "$s"; done; }
 trap cleanup EXIT
 mkdir -p "$CONFIG_DIR" "$KEYS_DIR"; chmod 700 "$CONFIG_DIR" "$KEYS_DIR"
 touch "$KNOWN_HOSTS"; chmod 600 "$KNOWN_HOSTS"
@@ -231,7 +249,7 @@ MUX_DIR=$(mux_dir || true)
 
 base_ssh_opts() { # for the loaded server; prints nothing, sets SSH_OPTS array
 	SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=7 -o IdentitiesOnly=yes -i "$S_KEY" -p "$S_PORT"
-		-o HostKeyAlias="$S_ALIAS" -o UserKnownHostsFile="$KNOWN_HOSTS" -o StrictHostKeyChecking=yes
+		-o HostKeyAlias="$S_ALIAS" -o UserKnownHostsFile="\"$KNOWN_HOSTS\"" -o StrictHostKeyChecking=yes
 		-o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o LogLevel=ERROR)
 	# per server, not only per address: servers share tunnel addresses (10.7.0.1 on every one), and
 	# a shared connection to the wrong one would skip its host key check
@@ -246,8 +264,10 @@ jump_proxy() { # jump_proxy JUMPSERVER -> ProxyCommand string through that serve
 	  [ -n "$addr" ] || exit 1
 	  # reuses the jump server's shared connection when there is one (never starts one: -W can't)
 	  local mux=""; [ -n "$MUX_DIR" ] && mux="-o ControlMaster=no -o ControlPath=$MUX_DIR/$S_MUX-%%C "   # %% : ProxyCommand expands % itself
-	  printf 'ssh -o BatchMode=yes -o ConnectTimeout=7 -o IdentitiesOnly=yes -i %s -p %s -o HostKeyAlias=%s -o UserKnownHostsFile=%s -o StrictHostKeyChecking=yes -o LogLevel=ERROR %s-W %%h:%%p %s@%s' \
-		"$S_KEY" "$S_PORT" "$S_ALIAS" "$KNOWN_HOSTS" "$mux" "$S_USER" "$addr" )
+	  # (quoted for the shell ssh runs it with, and the list of files also for ssh itself)
+  q() { printf '%q' "$1" | sed 's/%/%%/g'; }
+  printf 'ssh -o BatchMode=yes -o ConnectTimeout=7 -o IdentitiesOnly=yes -i %s -p %s -o HostKeyAlias=%s -o UserKnownHostsFile=%s -o StrictHostKeyChecking=yes -o LogLevel=ERROR %s-W %%h:%%p %s@%s' \
+		"$(q "$S_KEY")" "$S_PORT" "$S_ALIAS" "$(q "\"$KNOWN_HOSTS\"")" "$mux" "$S_USER" "$addr" )
 }
 
 # ssh_run MODE ADDR CMD...   MODE: direct | jump
@@ -477,8 +497,8 @@ aws_cmd() {
 		set)
 			local id secret
 			if [ -t 0 ]; then
-				printf 'Access key ID: '; read -r id
-				printf 'Secret access key: '; stty -echo; read -r secret; stty echo; echo
+				printf 'Access key ID: '; IFS= read -r id || true
+				ask_hidden secret 'Secret access key: '
 			else
 				IFS= read -r id || true; IFS= read -r secret || true   # the last line may lack its newline
 			fi
@@ -533,9 +553,9 @@ aws_cmd() {
 			shift 2
 			for a in "$@"; do
 				case "$a" in
-					--wait) wait=1 ;;
-					--keep-ports) keep=1 ;;
-					--dry-run) dry=1 ;;
+					--wait) [ "$cmd" = start ] || die "--wait is only for start"; wait=1 ;;
+					--keep-ports) [ "$cmd" != state ] || die "--keep-ports is for stop and start"; keep=1 ;;
+					--dry-run) [ "$cmd" = stop ] || die "--dry-run is only for stop"; dry=1 ;;
 					*) die "unknown option: $a" ;;
 				esac
 			done
@@ -547,6 +567,7 @@ aws_cmd() {
 					local plan=""
 					[ $keep -eq 1 ] || plan=$(fw_stop_plan)
 					if [ $dry -eq 1 ]; then
+						if [ $keep -eq 1 ]; then info "would leave the Lightsail firewall as it is"; return 0; fi
 						[ -n "$plan" ] && info "would close in the Lightsail firewall: $(fw_plan_labels "$plan")" || info "no VPN ports to close"
 						return 0
 					fi
@@ -554,7 +575,6 @@ aws_cmd() {
 					info "stopping $name (Lightsail instance $S_INSTANCE)"; echo "REQUESTED=stop"
 					[ -n "$plan" ] && fw_close_plan "$plan" ;;
 				start)
-					[ $dry -eq 1 ] && die "--dry-run is only for stop"
 					lightsail_call "$S_REGION" StartInstance "$body" >/dev/null || die "start failed"
 					info "starting $name (Lightsail instance $S_INSTANCE)"; echo "REQUESTED=start"
 					[ $keep -eq 1 ] || fw_reopen_saved ;;
@@ -564,7 +584,7 @@ aws_cmd() {
 				out=$(lightsail_call "$S_REGION" GetInstance "$body") || die "couldn't read the instance's state"
 				state=$(printf '%s' "$out" | plutil -extract instance.state.name raw -o - - 2>/dev/null || echo unknown)
 				ip=$(printf '%s' "$out" | plutil -extract instance.publicIpAddress raw -o - - 2>/dev/null || true)
-				[ $wait -eq 1 ] && [ "$cmd" = start ] && [ "$state" != running ] && [ $tries -lt 40 ] || break
+				[ $wait -eq 1 ] && [ "$state" != running ] && [ $tries -lt 40 ] || break
 				tries=$((tries + 1)); sleep 5
 			done
 			echo "STATE=$state"
@@ -921,6 +941,7 @@ alias_used() {
 new_server_name() { # dies unless $1 can name a server
 	[[ "$1" =~ $SERVER_RE ]] || die "server name: use 1-40 letters, digits, _ or - (not starting with -)"
 	case "$COMMANDS" in *" $1 "*) die "'$1' is a vpn-sync command; pick another server name" ;; esac
+	case "$1" in set|open|fallback) die "'$1' means something else in \"vpn-sync ports $1\"; pick another server name" ;; esac
 }
 
 pin_hostkey() { # pin_hostkey ALIAS "type key"
@@ -1066,9 +1087,15 @@ server_probe() {
 	printf '%s' "$PROBE_SCRIPT" | remote "${sudo}bash -s"
 }
 
+upload_bundle() {
+	info "  uploading tools"
+	COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf - -C "$BUNDLE_DIR" . | remote "rm -rf /tmp/vpn-sync-bundle && mkdir -m 700 /tmp/vpn-sync-bundle && tar xzf - -C /tmp/vpn-sync-bundle" \
+		|| die "upload failed"
+}
+
 server_install() {
 	local name="$1"; shift
-	local args="" a
+	local args=""
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			--openvpn-proto) [[ "${2:-}" =~ ^(tcp|udp)$ ]] || die "--openvpn-proto: tcp or udp"; args="$args $1 $2"; shift ;;
@@ -1089,9 +1116,7 @@ server_install() {
 	local sudo; sudo=$(sudo_prefix)
 	remote "${sudo}true" </dev/null 2>/dev/null || die "$S_USER can't use sudo without a password"
 	snapshot_before "install"
-	info "  uploading tools"
-	COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf - -C "$BUNDLE_DIR" . | remote "rm -rf /tmp/vpn-sync-bundle && mkdir -m 700 /tmp/vpn-sync-bundle && tar xzf - -C /tmp/vpn-sync-bundle" \
-		|| die "upload failed"
+	upload_bundle
 	info "  running installer (a fresh OpenVPN install takes a few minutes)"
 	local rc=0
 	remote "${sudo}bash /tmp/vpn-sync-bundle/install.sh$args; rc=\$?; rm -rf /tmp/vpn-sync-bundle; exit \$rc" </dev/null 2>&1 | prefix_stream || rc=1
@@ -1516,7 +1541,8 @@ ports_fallback() {
 	if [ "$what" = on ]; then
 		if [[ "$st" == FALLBACK$'\t'on* ]]; then info "$name already has a second OpenVPN port: $(cut -f3,4 <<< "$st" | tr '\t' ' ' | tr a-z A-Z)"; return 0; fi
 		local mproto mport
-		read -r mproto mport < <(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null | awk -F'\t' '$1=="PORT" && $2=="openvpn" {print $3, $4; exit}')
+		read -r mproto mport < <(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null | awk -F'\t' '$1=="PORT" && $2=="openvpn" {print $3, $4; exit}') \
+			|| die "couldn't read OpenVPN's port on $name"
 		[ -n "$proto" ] || { [ "$mproto" = tcp ] && proto=udp || proto=tcp; }
 		if [ -z "$port" ]; then
 			if [ "$proto" = udp ]; then port=1194; else port=443; fi
@@ -1780,7 +1806,7 @@ addon_cmd() {
 			;;
 		uninstall)
 			[[ "$id" =~ $ADDON_RE ]] || die "which add-on?"
-			local before; before=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null | awk -F'\t' -v id="$id" '$1=="PORT" && $2==id {print $3, $4}')
+			local before; before=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null | awk -F'\t' -v id="$id" '$1=="PORT" && $2==id {print $3, $4}') || true
 			remote "${sudo}/usr/local/sbin/vpn-addon uninstall $id" </dev/null 2>&1 | prefix_stream || rc=1
 			[ $rc -eq 0 ] || die "$id wasn't removed from $name"
 			if [ -n "$before" ] && [ -n "$S_REGION" ]; then
@@ -1793,7 +1819,7 @@ addon_cmd() {
 		custom)
 			[[ "$id" =~ $ADDON_RE ]] || die "id: 2-24 of a-z 0-9 -, starting with a letter"
 			shift
-			local file="" url="" opts="" a
+			local file="" url="" opts=""
 			while [ $# -gt 0 ]; do
 				if [ "$1" = --no-snapshot ]; then export VPNSYNC_NO_SNAPSHOT=1; shift; continue; fi
 				[ $# -ge 2 ] || die "$1 needs a value"
@@ -1909,9 +1935,10 @@ alerts_cmd() {
 	local sudo; sudo=$(sudo_prefix)
 	if [ "$sub" != set ]; then remote "${sudo}/usr/local/sbin/vpn-notify $sub" </dev/null; return; fi
 	ask() { if [ -t 0 ]; then printf '%s: ' "$1" >&2; fi; IFS= read -r "$2" || true; }
+	secret() { if [ -t 0 ]; then ask_hidden "$2" "$1: "; else IFS= read -r "$2" || true; fi; }
 	case "$kind" in
-		ntfy) ask "ntfy address (https://ntfy.sh/your-topic)" a; ask "access token (empty for none)" b ;;
-		telegram) ask "bot token" a; ask "chat id" b ;;
+		ntfy) ask "ntfy address (https://ntfy.sh/your-topic)" a; secret "access token (empty for none)" b ;;
+		telegram) secret "bot token" a; ask "chat id" b ;;
 		webhook) ask "https address" a ;;
 	esac
 	# printf is part of bash, so nothing shows up in the list of processes
@@ -1921,6 +1948,160 @@ kind, a, b, name, lang = [x.rstrip("\n") for x in sys.stdin.readlines()]
 d = {"kind": kind, "label": name, "lang": lang}
 d.update({"token": a, "chat": b} if kind == "telegram" else {"url": a, "token": b} if kind == "ntfy" else {"url": a})
 print(json.dumps(d))' | remote "${sudo}/usr/local/sbin/vpn-notify set"
+}
+
+# ---------------------------------------------------------------- backup and migration
+
+# backup_crypt seal|open|manifest: stdin to stdout, with the passphrase in PASS (it goes in over a pipe of its
+# own, so it's in no argument or environment). The file: a line of magic, the salt (16 bytes), what openssl
+# made of the tar.gz (AES-256-CTR) and an HMAC-SHA256 of all that. Both keys come from PBKDF2. Nothing is
+# decrypted before the HMAC is right, and nothing is sealed or opened that isn't a whole backup.
+BACKUP_PY='
+import hashlib, hmac, io, os, subprocess, sys, tarfile
+MAGIC, ROUNDS = b"VPNSYNC-BACKUP 1\n", 600000
+op = sys.argv[1]
+def die(why): sys.stderr.write("vpn-sync: " + why + "\n"); sys.exit(1)
+pw = os.fdopen(3, "rb").read().rstrip(b"\n")
+data = sys.stdin.buffer.read()
+def keys(salt):
+    k = hashlib.pbkdf2_hmac("sha256", pw, salt, ROUNDS, 64)
+    return k[:32].hex().encode(), k[32:]
+def openssl(mode, key, text):
+    r, w = os.pipe(); os.write(w, key + b"\n"); os.close(w)
+    p = subprocess.run(["/usr/bin/openssl", "enc", mode, "-aes-256-ctr", "-pbkdf2", "-md", "sha256", "-pass", "fd:%d" % r],
+                       input=text, stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds=(r,))
+    os.close(r)
+    if p.returncode: die("openssl: " + p.stderr.decode("utf-8", "replace").strip())
+    return p.stdout
+def whole(tgz, why):
+    try:
+        with tarfile.open(fileobj=io.BytesIO(tgz), mode="r:gz") as t:
+            first = t.next()
+            if first is None or first.name != "manifest": raise ValueError
+            text = t.extractfile(first).read()
+            for m in t: pass
+    except Exception: die(why)
+    return text
+if op == "seal":
+    whole(data, "the server did not send a whole backup")
+    salt = os.urandom(16); ek, mk = keys(salt)
+    body = MAGIC + salt + openssl("-e", ek, data)
+    out = body + hmac.new(mk, body, hashlib.sha256).digest()
+else:
+    n = len(MAGIC)
+    if not data.startswith(MAGIC) or len(data) < n + 48: die("that is not a VPN Sync backup")
+    body, tag = data[:-32], data[-32:]
+    ek, mk = keys(body[n:n + 16])
+    if not hmac.compare_digest(hmac.new(mk, body, hashlib.sha256).digest(), tag): die("wrong passphrase, or the file was changed or damaged")
+    out = openssl("-d", ek, body[n + 16:])
+    text = whole(out, "the backup is damaged")
+    if op == "manifest": out = text
+sys.stdout.buffer.write(out)
+'
+backup_crypt() { /usr/bin/python3 -c "$BACKUP_PY" "$1" 3< <(printf '%s\n' "$PASS"); }
+
+PASS=""
+ask_passphrase() { # ask_passphrase [new]: sets PASS
+	local again=""
+	if [ -t 0 ]; then
+		if [ "${1:-}" = new ]; then ask_hidden PASS 'passphrase for this backup (at least 10 characters): '; else ask_hidden PASS 'passphrase: '; fi
+		if [ "${1:-}" = new ]; then
+			ask_hidden again 'again: '
+			[ "$PASS" = "$again" ] || die "the passphrases differ"
+		fi
+	else IFS= read -r PASS || true; fi
+	[ -n "$PASS" ] || die "no passphrase"
+	if [ "${1:-}" = new ]; then [ ${#PASS} -ge 10 ] || die "use a passphrase of at least 10 characters"; fi
+}
+
+backup_show() { # a manifest on stdin, as readable lines
+	awk '$1=="created" {print "  made " $2} $1=="endpoint" && $2 {print "  server address " $2}
+		$1=="openvpn" {print "  OpenVPN on " toupper($2) " " $3} $1=="second" {print "  OpenVPN second port " toupper($2) " " $3}
+		$1=="wireguard" {print "  WireGuard on UDP " $2} $1=="reality" {print "  VLESS + Reality on TCP " $2}
+		$1=="addon" {print "  add-on " $2 ($3 ? " on port " $3 : "")} $1=="device" {d = d (d ? ", " : "") $2}
+		$1=="left-out" {$1=""; l = l (l ? "," : "") $0}
+		END {if (d) print "  devices: " d; if (l) print "  not in it:" l}'
+}
+
+backup_cmd() {
+	local name="${1:-}" file="${2:-}" sudo new m
+	[ $# -eq 2 ] || die "usage: vpn-sync backup <server> FILE   or   vpn-sync backup --show FILE"
+	if [ "$name" = --show ]; then
+		[ -f "$file" ] || die "no file $file"
+		ask_passphrase; m=$(backup_crypt manifest < "$file") || exit 1
+		backup_show <<< "$m"; return 0
+	fi
+	[ ! -e "$file" ] || die "$file exists already; pick another name"
+	[ -d "$(dirname "$file")" ] || die "no folder $(dirname "$file")"
+	load_server "$name"
+	ask_passphrase new
+	info "== backing up $name"
+	connect "" </dev/null || die "can't reach $name"
+	need_tool "$name" vpn-backup "can't make backups yet: its server tools are too old"
+	sudo=$(sudo_prefix)
+	# made next to its place and moved there when it's whole, and can be opened again
+	new="$file.new.$$"; STAGES+=("$new")
+	( umask 077; remote "${sudo}/usr/local/sbin/vpn-backup create" </dev/null | backup_crypt seal > "$new" ) || die "no backup was made"
+	m=$(backup_crypt manifest < "$new") || die "the backup can't be read back; nothing was saved"
+	mv -n "$new" "$file"; [ ! -e "$new" ] || die "$file exists already"
+	backup_show <<< "$m"
+	info "  saved $file ($(($(wc -c < "$file") / 1024 + 1)) KB)"
+	info "  keep the passphrase: the file can't be opened without it"
+}
+
+restore_cmd() {
+	local name="" file="" replace=0 m sudo have args="" rc=0 out
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--replace) replace=1 ;;
+			--no-snapshot) export VPNSYNC_NO_SNAPSHOT=1 ;;
+			-*) die "unknown option: $1" ;;
+			*) if [ -z "$name" ]; then name="$1"; elif [ -z "$file" ]; then file="$1"; else die "unexpected: $1"; fi ;;
+		esac
+		shift
+	done
+	[ -n "$file" ] || die "usage: vpn-sync restore <server> FILE [--replace] [--no-snapshot]"
+	[ -f "$file" ] || die "no file $file"
+	[ -f "$BUNDLE_DIR/install.sh" ] || die "server bundle missing at $BUNDLE_DIR"
+	load_server "$name"
+	ask_passphrase
+	m=$(backup_crypt manifest < "$file") || exit 1
+	info "== restoring $name from $(basename "$file")"
+	backup_show <<< "$m"
+	# the installer's options, each checked: they end up in a command on the server
+	local kind a b dns=""
+	local ovpn="--no-openvpn" wg="--no-wireguard"
+	while read -r kind a b _; do
+		case "$kind" in
+			format) [ "$a" = 1 ] || die "this backup was made by a newer VPN Sync" ;;
+			openvpn) [[ "$a" =~ ^(tcp|udp)$ && "$b" =~ ^[0-9]{1,5}$ ]] || die "bad OpenVPN port in the backup"; ovpn="--openvpn-proto $a --openvpn-port $b" ;;
+			wireguard) [[ "$a" =~ ^[0-9]{1,5}$ ]] || die "bad WireGuard port in the backup"; wg="--wireguard-port $a" ;;
+			dns) if [[ "$a" =~ ^[1-7]$ ]]; then dns=" --dns $a"; fi ;;
+		esac
+	done <<< "$m"
+	args="$ovpn $wg$dns --client restoring"
+	connect "" </dev/null || die "can't reach $name"
+	sudo=$(sudo_prefix)
+	remote "${sudo}true" </dev/null 2>/dev/null || die "$S_USER can't use sudo without a password"
+	have=$(remote "${sudo}sh -c 'for f in /etc/openvpn/server/server.conf /etc/wireguard/wg0.conf /usr/local/etc/xray/vpn-sync-keys /etc/vpn-sync/addons/*.conf; do test ! -e \"\$f\" || echo \"\$f\"; done; echo checked'" </dev/null) || true
+	[[ "$have" == *checked ]] || die "couldn't check what's on $name"
+	if [ "$have" != checked ] && [ $replace -eq 0 ]; then
+		die "$name already has VPNs. With --replace, its devices become those in the backup: ones added since stop working, and ones removed since work again"
+	fi
+	snapshot_before "restore"
+	upload_bundle
+	info "  installing what the backup needs (a fresh OpenVPN install takes a few minutes)"
+	remote "${sudo}bash /tmp/vpn-sync-bundle/install.sh $args; rc=\$?; rm -rf /tmp/vpn-sync-bundle; exit \$rc" </dev/null 2>&1 | prefix_stream || rc=1
+	[ $rc -eq 0 ] || die "install failed on $name"
+	info "  putting the backup there"
+	out=$(mktemp "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); STAGES+=("$out")
+	backup_crypt open < "$file" | remote "${sudo}/usr/local/sbin/vpn-backup restore" 2>&1 | tee "$out" | prefix_stream || rc=1
+	[ $rc -eq 0 ] && grep -q '^RESTORED=' "$out" || die "the restore didn't finish on $name (once that's fixed: vpn-sync restore $name FILE --replace)"
+	if [ -f "$CONFIG_DIR/$name.probe" ]; then ( probe_info "$name" ) >/dev/null 2>&1 || true; fi     # the keys the checks use are others now
+	fw_open_all
+	sync_server "$name" || die "restored, but the profiles couldn't be copied here (run: vpn-sync $name)"
+	info "  restored. Devices whose profiles have a host name, or whose server kept its address, just reconnect;"
+	info "  the others need their new profiles"
 }
 
 # speed_path MODE ADDR LABEL DOWN_BYTES UP_BYTES: latency, download and upload over one path
@@ -1964,7 +2145,7 @@ speed_cmd() {
 		local net="${t%.*}."
 		printf '%s\n' "$mine" | grep -q "^${net//./\\.}" || continue
 		case "$t" in 10.8.*) vpn=openvpn ;; 10.7.*) vpn=wireguard ;; *) vpn=vpn ;; esac
-		if ssh_run direct "$t" -o ConnectTimeout=3 true </dev/null 2>/dev/null; then
+		if ssh_run direct "$t" true </dev/null 2>/dev/null; then
 			speed_path direct "$t" "$vpn" "$down" "$up" || true
 		fi
 	done
@@ -1975,6 +2156,8 @@ case "${1:-}" in
 	addon) shift; addon_cmd "$@"; exit ;;
 	sub) shift; sub_cmd "$@"; exit ;;
 	alerts) shift; alerts_cmd "$@"; exit ;;
+	backup) shift; backup_cmd "$@"; exit ;;
+	restore) shift; restore_cmd "$@"; exit ;;
 	speed) shift; speed_cmd "$@"; exit ;;
 	probe-info) shift; probe_info "$@"; exit ;;
 	report) shift; report_cmd "$@"; exit ;;

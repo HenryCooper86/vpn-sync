@@ -154,4 +154,89 @@ X
 a=$(vpn-probe-info); b=$(vpn-probe-info iphone); ok "one probe peer per app, made once" "$(vpn-probe-info mac | diff - <(echo "$a") && vpn-probe-info iphone | diff - <(echo "$b") && grep -c 'pub' /etc/wireguard/wg0.conf)" 2
 ok "with its own key and address" "$([[ "$a" != "$b" ]] && grep -cE '10.7.0.25[34]/32' /etc/wireguard/wg0.conf)" 2
 vpn-probe-info x 2>/dev/null; ok "no other app" $? 64
+
+# ---- backup and restore
+touch /run/listening; vpn-endpoint-sync --ip 203.0.113.9 >/dev/null; echo '#!/bin/sh' | bin wg
+bin ss <<'X'
+#!/bin/bash
+[ -e /run/listening ] && echo "LISTEN 0 1 0.0.0.0:1194 0.0.0.0:*"
+X
+printf 'local 10.0.0.4\nport 1194\nproto udp\nserver 10.8.0.0 255.255.255.0\nuser nobody\ngroup nogroup\n' > $O/server.conf
+rm -f $P/*-qr.png; vpn-add-client kept >/dev/null; vpn-usage limit kept --daily 1GB --action pause >/dev/null; vpn-usage expire kept 2099-01-01 >/dev/null
+vpn-backup create > /run/b.tgz; ok "makes a backup" "$?,$(tar tzf /run/b.tgz | head -1)" 0,manifest
+ok "what's not in it is listed" "$(tar xzOf /run/b.tgz manifest | grep left-out)" "left-out TUIC v5"
+before=$(sha256sum < $P/kept.conf)
+vpn-add-client extra >/dev/null; vpn-usage limit kept --clear >/dev/null; rm $P/kept.ovpn; printf 'kept\t5\t6\n' > /var/lib/vpn-sync/usage/day-2020-01-01.tsv
+vpn-backup restore --ip 203.0.113.50 < /run/b.tgz > /run/r 2>&1; ok "restores it" "$?,$(grep -c '^RESTORED=' /run/r)" 0,1
+ok "a device made since is gone" "$(cert extra),$(grep -c 'PEER extra' /etc/wireguard/wg0.conf),$(ls $P | grep -c '^extra')" ",0,0"
+ok "the devices in it are back, with the new address" "$(cert kept),$(cat $P/kept.ovpn),$(sed s/203.0.113.50/203.0.113.9/ $P/kept.conf | sha256sum)" "V,remote 203.0.113.50 1194,$before"
+ok "and their limits and dates" "$(vpn-usage report | grep -cE '^(LIMIT	kept	1073741824|EXPIRY	kept	2099)')" 2
+ok "a day counted since stays" "$(cat /var/lib/vpn-sync/usage/day-2020-01-01.tsv)" "kept	5	6"
+ok "only root reads what was there before" "$(stat -c %a /root/vpn-sync-backups/before-restore-*.tar.gz)" 600
+state() { find $O /etc/wireguard $P /var/lib/vpn-sync/usage /usr/local/etc/xray -type f ! -name last.tsv ! -name lastrun ! -name 'day-*' ! -name .lock -exec sha256sum {} + 2>/dev/null | sort; }
+vpn-add-client mine >/dev/null; a=$(state); rm /run/listening; vpn-backup restore --ip 203.0.113.51 < /run/b.tgz > /run/r 2>&1; rc=$?; touch /run/listening
+ok "put back when a VPN doesn't start" "$rc,$(grep -c 'as it was before' /run/r),$([[ "$a" == "$(state)" ]] && echo same)" 1,1,same
+ok "nothing left behind" "$(ls -A /root/vpn-sync-backups | grep -c '^\.')" 0
+mkdir /run/m; tar xzf /run/b.tgz -C /run/m; sed -i 's/^local.*/local 10.9.9.9/; s/^group.*/group nobody/' /run/m/openvpn/server.conf
+tar czf /run/m.tgz -C /run/m manifest $(ls /run/m | grep -v manifest); vpn-backup restore --ip 203.0.113.9 < /run/m.tgz >/dev/null 2>&1
+ok "the machine's own lines stay" "$(grep -E '^(local|group)' $O/server.conf | paste -sd,)" "local 10.0.0.4,group nogroup"
+a=$(state); sed -i 's/^wireguard 51820/wireguard 51821/' /run/m/manifest; tar czf /run/m.tgz -C /run/m manifest wireguard openvpn; vpn-backup restore < /run/m.tgz >/dev/null 2>&1; ok "other ports are refused" "$?,$([[ "$a" == "$(state)" ]] && echo same)" 1,same
+head -c 1000 /run/b.tgz > /run/t.tgz; ok "a cut file is refused" "$(vpn-backup restore < /run/t.tgz 2>&1 | tail -1)" "vpn-backup: can't read that backup"
+python3 - <<'X'
+import io, tarfile
+for i, (n, kind) in enumerate([("../../etc/evil", b"0"), ("openvpn/../../../etc/evil", b"0"), ("/etc/evil", b"0"), ("openvpn/ca.crt", b"2"), ("openvpn/ca.crt", b"1"), ("systemd/evil.service", b"0")]):
+    with tarfile.open("/run/h%d.tgz" % i, "w:gz") as t:
+        m = tarfile.TarInfo("manifest"); m.size = 9; t.addfile(m, io.BytesIO(b"format 1\n"))
+        e = tarfile.TarInfo(n); e.type = kind; e.linkname = "/etc/shadow"; t.addfile(e)
+X
+for i in 0 1 2 3 4 5; do vpn-backup restore < /run/h$i.tgz >/dev/null 2>&1 && ok "hostile file $i" taken refused; done; ok "nothing escaped, all as it was" "$(ls /etc/evil 2>/dev/null)$([[ "$a" == "$(state)" ]] && echo same)" same
+echo '203.0.113.60 vpn.example.test' >> /etc/hosts; sed -i 's/^remote .*/remote vpn.example.test 1194/' $P/kept.ovpn
+echo 203.0.113.60 > /var/lib/vpn-sync/moved-from; vpn-endpoint-sync --ip 203.0.113.61 >/dev/null; vpn-endpoint-sync --ip 203.0.113.61 >/dev/null; ok "a name that still leads to the old server stays" "$(cat $P/kept.ovpn)" "remote vpn.example.test 1194"
+touch -d '8 days ago' /var/lib/vpn-sync/moved-from; vpn-endpoint-sync --ip 203.0.113.61 >/dev/null; ok "for a week" "$(cat $P/kept.ovpn)" "remote 203.0.113.61 1194"
+
+# ---- restore: what can go wrong on the way
+# a cp that stops half way (a full disk) when its target matches
+bin cp <<'X'
+#!/bin/bash
+for t in "$@"; do :; done
+if [ -s /run/cp-fails ] && [[ "$t" == $(cat /run/cp-fails) ]]; then mkdir -p "$t" 2>/dev/null; echo half > "$t/half" 2>/dev/null; echo "cp: No space left on device" >&2; exit 1; fi
+exec /bin/cp "$@"
+X
+echo key > $O/ca.key; mkdir -p $O/ccd; chmod 755 $O/ccd; echo x > $O/ccd/kept; printf '# caf\xe9\n' >> $O/server.conf
+vpn-backup create > /run/c.tgz; vpn-add-client since >/dev/null
+a=$(state); echo '*/.restore-*/1' > /run/cp-fails; vpn-backup restore --ip 203.0.113.9 < /run/c.tgz > /run/r 2>&1; ok "no room for the copies: nothing is touched" "$?,$([[ "$a" == "$(state)" ]] && echo same)" 1,same
+echo '*/.restore-*/1' > /run/cp-fails; touch /run/never; echo '*.vpnsync-old' > /run/cp-fails; rm /run/listening; vpn-backup restore --ip 203.0.113.9 < /run/c.tgz > /run/r 2>&1; touch /run/listening; : > /run/cp-fails
+ok "no room to put back: it says so and keeps the copies" "$(grep -c 'not everything is as it was' /run/r),$(grep -c 'as it was before' /run/r),$(cat /root/vpn-sync-backups/.restore-*/1/ca.key)" 1,0,key
+k=$(ls -d /root/vpn-sync-backups/.restore-*); rm -rf $O; /bin/cp -a "$k/1" $O; for f in "$k"/*.path; do n=${f%.path}; [[ -e "$n.had" && "$(cat "$f")" != $O ]] && { rm -rf "$(cat "$f")"; /bin/cp -a "$n" "$(cat "$f")"; }; done; rm -r "$k"
+ok "and they're whole" "$([[ "$a" == "$(state)" ]] && echo same)" same
+mkdir $O.vpnsync-new; echo stale > $O.vpnsync-new/ca.key
+vpn-backup restore --ip 203.0.113.9 < /run/c.tgz > /run/r 2>&1; ok "what an earlier one left isn't used" "$?,$(cat $O/ca.key),$(ls -d $O.vpnsync-new $O/openvpn 2>/dev/null)" "0,key,"
+ok "a folder OpenVPN reads keeps its mode" "$(stat -c %a $O/ccd)" 755
+ok "any bytes in server.conf" "$(grep -c $'caf\xe9' $O/server.conf)" 1
+touch "$O/server.conf~" "$O/a b"; vpn-backup create 2>/run/e > /run/d.tgz; ok "a stray file is left out and named" "$?,$(grep -c 'because of its name' /run/e),$(tar tzf /run/d.tgz | grep -c '~')" 0,2,0; rm "$O/server.conf~" "$O/a b"
+for f in /root/vpn-sync-backups/before-restore-*.tar.gz; do :; done; vpn-backup restore --ip 203.0.113.9 < "$f" >/dev/null 2>&1; ok "the copy it made can be restored" $? 0
+vpn-backup create > /run/c.tgz; vpn-remove-client kept >/dev/null; echo 'remote 192.0.2.9 1194' > $P/kept.ovpn; vpn-backup restore --ip 203.0.113.9 < /run/c.tgz >/dev/null 2>&1
+ok "another server's profile by the same name is kept" "$(cat /root/vpn-sync-backups/replaced-*/kept.ovpn | grep -c 192.0.2.9)" 1
+# Reality is here and wasn't in the backup: who is paused there follows the restored pauses
+vpn-add-client pad >/dev/null; vpn-usage pause kept >/dev/null; vpn-backup create > /run/c.tgz; vpn-usage resume kept >/dev/null
+/bin/cp /run/x $X; printf 'port 1194\nsni a.example\npublic k\nshortid s\n' > /usr/local/etc/xray/vpn-sync-keys; vpn-reality add kept pad; vpn-usage pause pad >/dev/null
+vpn-backup restore --ip 203.0.113.9 < /run/c.tgz >/dev/null 2>&1; ok "paused on Reality, as restored" "$?,$(grep -c '"kept"' $X),$(grep -c '"pad"' $X),$(grep -c kept /usr/local/etc/xray/vpn-sync-held)" 0,0,1,2
+# one that this installed goes again when the rest fails
+mkdir /run/sbin; for t in /usr/local/sbin/*; do ln -s "$t" /run/sbin/; done; rm /run/sbin/vpn-reality; vpn-reality uninstall >/dev/null
+cat > /run/sbin/vpn-reality <<'X'
+#!/bin/bash
+echo "$1" >> /run/reality-calls
+X
+chmod +x /run/sbin/vpn-reality; rm -rf /run/m; mkdir /run/m; tar xzf /run/c.tgz -C /run/m; echo 'reality 8443 a.example' >> /run/m/manifest; mkdir /run/m/reality; echo x > /run/m/reality/keys; tar czf /run/m.tgz -C /run/m manifest $(ls /run/m | grep -v manifest)
+rm /run/listening; VPNSYNC_SBIN=/run/sbin vpn-backup restore --ip 203.0.113.9 < /run/m.tgz > /run/r 2>&1; touch /run/listening; ok "what it installed goes again" "$(paste -sd, /run/reality-calls)" install,uninstall
+
+# ---- moving a port: put back whatever stops it
+bin sed <<'X'
+#!/bin/bash
+[ -e /run/sed-fails ] && [[ "$*" == *kept.ovpn* ]] && exit 4
+exec /bin/sed "$@"
+X
+a=$(state); touch /run/sed-fails; vpn-set-port openvpn 2222 >/dev/null 2>&1; ok "a failure half way" "$?,$([[ "$a" == "$(state)" ]] && echo same)" 4,same; rm /run/sed-fails
+rm /run/listening; vpn-set-port openvpn 2222 2>&1 | head -1 >/dev/null; touch /run/listening; ok "with the caller gone" "$([[ "$a" == "$(state)" ]] && echo same)" same
+vpn-set-port openvpn 2222 >/dev/null 2>&1; ok "and it works" "$?,$(grep -c '^port 2222' $O/server.conf)" 0,1
 [[ $fails -eq 0 ]] && echo "all passed" || { echo "$fails failed"; exit 1; }

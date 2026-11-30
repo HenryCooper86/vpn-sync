@@ -66,7 +66,7 @@ extension Model {
         let s = s ?? server
         guard !s.isEmpty else { return false }
         let (code, out) = await runCLI(["usage", s, "--raw"], quiet: true)
-        guard code == 0, let u = UsageState.parse(out) else { return false }
+        guard code == 0, servers.contains(s), let u = UsageState.parse(out) else { return false }
         setUsage(u, server: s)
         return true
     }
@@ -77,7 +77,6 @@ extension Model {
         if code == 0 {
             notices = [pause ? String(localized: "\(name) is paused: it stays connected but gets no internet until you resume it.")
                              : String(localized: "\(name) is back online.")]
-            status = .upToDate
         } else {
             setFailed(code, pause ? String(localized: "Pause failed: \(lastLines(out, 2))") : String(localized: "Resume failed: \(lastLines(out, 2))"))
         }
@@ -95,7 +94,6 @@ extension Model {
         let (code, out) = await cli(args, label: limit == nil ? String(localized: "Removing the limit…") : String(localized: "Saving the limit…"))
         await refreshUsage(s)
         if code != 0 { return lastLines(out, 2) }
-        status = .upToDate
         return nil
     }
 
@@ -104,7 +102,6 @@ extension Model {
         let (code, out) = await cli(["expire", s, name, day ?? "never"], label: String(localized: "Saving the last day…"))
         await refreshUsage(s)
         if code != 0 { return lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: "") }
-        status = .upToDate
         return nil
     }
 
@@ -126,7 +123,7 @@ extension Model {
                 guard !sent.contains(key) else { continue }
                 sent.append(key); changed = true
                 // 100% replaces the warning of the same period
-                if level == 100, usageWarnAt > 0 { sent.append(key.replacingOccurrences(of: "/100", with: "/\(usageWarnAt)")) }
+                if level == 100, usageWarnAt > 0 { sent.append(key.dropLast("100".count) + "\(usageWarnAt)") }
                 guard limitAlerts else { continue }
                 let isDay = period == "day"
                 let title: String, body: String

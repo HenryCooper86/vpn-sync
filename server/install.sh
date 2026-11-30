@@ -152,13 +152,14 @@ WG_DIR=${WG_DIR:-/root/vpn-setup}
 # ---- 6. config, permissions, timer
 cat > /etc/vpn-sync.conf <<EOF
 # written by vpn-sync install.sh on $(date -u +%Y-%m-%dT%H:%M:%SZ)
-OVPN_DIR=$OVPN_DIR
-WG_DIR=$WG_DIR
+OVPN_DIR=$(printf %q "$OVPN_DIR")
+WG_DIR=$(printf %q "$WG_DIR")
 DNS_CHOICE=$DNS_CHOICE
 EOF
 chmod 644 /etc/vpn-sync.conf
 for d in "$OVPN_DIR" "$WG_DIR"; do
-	chmod 700 "$d"
+	# (not a folder that has others' things in it: an installer found in /opt or someone's home)
+	[[ "$d" =~ ^/(opt|home|home/[^/]+|srv|usr/local)?$ ]] || chmod 700 "$d"
 	find "$d" -maxdepth 1 -type f \( -name '*.ovpn' -o -name '*.conf' -o -name '*.png' -o -name '*.log' \) -exec chmod 600 {} +
 done
 

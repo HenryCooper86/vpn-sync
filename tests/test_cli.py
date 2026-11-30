@@ -17,6 +17,8 @@ while i < len(a) and a[i].startswith("-"):
     opts.append(a[i + 1]); i += 2
 target, cmd = a[i], " ".join(a[i + 1:])
 if cmd.endswith("vpn-notify set"): open(d + "/stdin", "w").write(sys.stdin.read())
+if cmd.endswith("vpn-backup restore"): open(d + "/restored", "wb").write(sys.stdin.buffer.read())
+if "tar xzf - -C /tmp/vpn-sync-bundle" in cmd: sys.stdin.buffer.read()
 with open(d + "/ssh.log", "a") as f: f.write(json.dumps([target, opts, cmd]) + "\n")
 for rule in json.load(open(d + "/ssh.json")):
     pat, rc, out = rule[:3]
@@ -384,6 +386,152 @@ class Other(CLI_):
         os.makedirs(self.conf + "/geo"); self.put(self.conf + "/geo/ipv4-num.csv", "16909056,16909311,AU\n")
         self.assertEqual(self.run_cli("geo", "lookup", "1.2.3.08"), (0, "COUNTRY=AU\n"))
         rc, out = self.run_cli("geo", "lookup", "1.2.3.999"); self.assertNotEqual(rc, 0); self.assertNotIn("no server named", out)
+
+
+class Found(CLI_):
+    def test_a_jump_server_with_spaces_in_its_paths(self):
+        self.server("osaka", host="203.0.113.5"); self.server("tokyo", extra='JUMP=osaka\nPRIVATE_IP=10.0.0.2\n')
+        self.run_cli("status", "tokyo")
+        opts = [o for l in self.log("ssh") for o in json.loads(l)[1]]
+        proxy = next(o for o in opts if o.startswith("ProxyCommand="))[13:]
+        words = subprocess.run(["/bin/sh", "-c", "printf '%s\\n' " + proxy], stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout.splitlines()
+        self.assertIn(self.conf + "/keys/osaka.pem", words); self.assertIn('UserKnownHostsFile="%s/known_hosts"' % self.conf, words)
+        # what ssh itself makes of the list of files
+        mine = next(o for o in opts if o.startswith("UserKnownHostsFile="))
+        g = subprocess.run(["/usr/bin/ssh", "-F", "/dev/null", "-G", "-o", mine, "x"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True).stdout
+        self.assertIn("userknownhostsfile %s/known_hosts\n" % self.conf, g)
+
+    def test_an_addon_goes_when_the_ports_cant_be_read(self):
+        self.server("tokyo"); self.ssh([["vpn-status", 1, ""], ["vpn-addon uninstall", 0, "REMOVED=tuic\n"]])
+        rc, out = self.run_cli("addon", "tokyo", "uninstall", "tuic"); self.assertEqual(rc, 0, out); self.assertIn("REMOVED=tuic", out)
+
+    def test_a_second_port_without_the_first_says_why(self):
+        self.server("tokyo"); self.ssh([["vpn-openvpn-fallback status", 0, "FALLBACK\toff\n"], ["vpn-status", 0, "SNAPSHOT\n"]])
+        rc, out = self.run_cli("ports", "fallback", "tokyo", "on", "--no-snapshot"); self.assertNotEqual(rc, 0); self.assertIn("couldn't read OpenVPN's port", out)
+
+    def test_names_that_mean_something_to_ports(self):
+        for n in ("set", "open", "fallback"):
+            rc, out = self.run_cli("server", "add", n, "--host", "203.0.113.1", "--key", self.key, "--hostkey-line", HOSTKEY % "x")
+            self.assertNotEqual(rc, 0); self.assertIn("pick another", out)
+
+    def test_aws_options_that_dont_apply(self):
+        self.server("tokyo", region="ap-northeast-1")
+        for bad in (("state", "tokyo", "--dry-run"), ("stop", "tokyo", "--wait"), ("start", "tokyo", "--dry-run"), ("state", "tokyo", "--wait")):
+            rc, out = self.run_cli("aws", *bad); self.assertNotEqual(rc, 0, bad); self.assertIn("for s", out)
+        rc, out = self.run_cli("aws", "stop", "tokyo", "--keep-ports", "--dry-run"); self.assertEqual(rc, 0, out); self.assertIn("leave the Lightsail firewall", out)
+        self.assertEqual(self.log("aws"), [])
+
+
+class Backup(CLI_):
+    PW = "correct horse battery"
+    MANIFEST = ("format 1\ncreated 2026-11-30T00:00:00Z\nendpoint 203.0.113.1\ndns 3\nopenvpn tcp 443 10.8.0.0\nsecond udp 1194\n"
+                "wireguard 51820 10.7.0\naddon hysteria2 8444\nleft-out AdGuard Home\ndevice phone\ndevice tv\n")
+
+    def archive(self, manifest=MANIFEST, first="manifest"):
+        d = tempfile.mkdtemp(dir=self.tmp.name)
+        for n, text in (("manifest", manifest), ("secret", "-----BEGIN PRIVATE KEY-----\n" * 50)): self.put(os.path.join(d, n), text)
+        tgz = os.path.join(self.tmp.name, "b.tgz")
+        subprocess.run(["tar", "--format", "ustar", "-czf", tgz, "-C", d, first, "secret" if first == "manifest" else "manifest"],
+                       check=True, env={"COPYFILE_DISABLE": "1", "PATH": "/usr/bin:/bin"})
+        return tgz
+
+    def make(self, **kw):
+        tgz = self.archive(**kw); self.server("tokyo"); self.ssh([["vpn-backup create", 0, "@" + tgz]])
+        f = os.path.join(self.home, "my backup")
+        rc, out = self.run_cli("backup", "tokyo", f, stdin=self.PW + "\n")
+        return f, rc, out
+
+    def bundle(self):
+        d = self.home + "/.local/share/vpn-sync/server"; os.makedirs(d); self.put(d + "/install.sh", "")
+
+    def restore_rules(self, have="checked\n", result="RESTORED=x\n", rc=0):
+        self.ssh([["echo checked", 0, have], ["install.sh", 0, "SETUP_OK\n"], ["vpn-backup restore", rc, result]] + self.profiles({"phone": "x"}))
+
+    def test_a_backup_is_encrypted_and_private(self):
+        f, rc, out = self.make(); self.assertEqual(rc, 0, out)
+        self.assertIn("devices: phone, tv", out); self.assertIn("not in it: AdGuard Home", out)
+        with open(f, "rb") as h: data = h.read()
+        self.assertTrue(data.startswith(b"VPNSYNC-BACKUP 1\n")); self.assertNotIn(b"PRIVATE KEY", data); self.assertNotIn(b"manifest", data)
+        self.assertEqual(os.stat(f).st_mode & 0o777, 0o600)
+        self.assertEqual([n for n in os.listdir(self.home) if ".new." in n], [])
+        self.assertNotIn(self.PW, out + "".join(self.log("ssh")))
+        rc, out = self.run_cli("backup", "--show", f, stdin=self.PW + "\n"); self.assertEqual(rc, 0, out); self.assertIn("OpenVPN on TCP 443", out)
+
+    def test_wrong_passphrase_or_changed_file(self):
+        f, rc, out = self.make()
+        rc, out = self.run_cli("backup", "--show", f, stdin="wrong horse battery\n"); self.assertNotEqual(rc, 0); self.assertIn("wrong passphrase", out)
+        with open(f, "rb") as h: data = h.read()
+        for at in (20, 40, len(data) // 2, len(data) - 1):      # the salt, openssl's salt, the text, the HMAC
+            bad = bytearray(data); bad[at] ^= 1
+            with open(f + "2", "wb") as h: h.write(bad)
+            rc, out = self.run_cli("backup", "--show", f + "2", stdin=self.PW + "\n"); self.assertNotEqual(rc, 0, at)
+        with open(f + "2", "wb") as h: h.write(data[:-10])
+        rc, out = self.run_cli("backup", "--show", f + "2", stdin=self.PW + "\n"); self.assertNotEqual(rc, 0)
+        self.put(f + "3", "hello"); rc, out = self.run_cli("backup", "--show", f + "3", stdin=self.PW + "\n"); self.assertIn("not a VPN Sync backup", out)
+
+    def test_an_incomplete_backup_is_not_kept(self):
+        tgz = self.archive()
+        with open(tgz, "rb") as h: data = h.read()
+        with open(tgz, "wb") as h: h.write(data[:-40])
+        self.server("tokyo"); f = self.home + "/b"
+        for rule in (["vpn-backup create", 0, "@" + tgz], ["vpn-backup create", 1, ""], ["vpn-backup create", 255, "@" + self.archive(first="secret")]):
+            self.ssh([rule]); rc, out = self.run_cli("backup", "tokyo", f, stdin=self.PW + "\n")
+            self.assertNotEqual(rc, 0, out); self.assertFalse(os.path.exists(f)); self.assertEqual([n for n in os.listdir(self.home) if n.startswith("b.")], [])
+
+    def test_a_backup_never_replaces_a_file(self):
+        self.server("tokyo"); f = self.home + "/b"; self.put(f, "mine")
+        rc, out = self.run_cli("backup", "tokyo", f, stdin=self.PW + "\n"); self.assertNotEqual(rc, 0); self.assertEqual(self.get(f), "mine"); self.assertEqual(self.log("ssh"), [])
+
+    def test_passphrase_rules(self):
+        self.server("tokyo")
+        for pw in ("", "short\n"):
+            rc, out = self.run_cli("backup", "tokyo", self.home + "/b", stdin=pw); self.assertNotEqual(rc, 0, pw); self.assertIn("passphrase", out)
+        self.assertEqual(self.log("ssh"), [])
+
+    def test_restore_sets_up_a_fresh_server(self):
+        f, rc, out = self.make(); self.bundle(); self.restore_rules(); self.put(self.fake + "/ssh.log", "")
+        rc, out = self.run_cli("restore", "tokyo", f, stdin=self.PW + "\n"); self.assertEqual(rc, 0, out)
+        cmds = [json.loads(l)[2] for l in self.log("ssh")]
+        self.assertTrue(any("install.sh --openvpn-proto tcp --openvpn-port 443 --wireguard-port 51820 --dns 3 --client restoring;" in c for c in cmds), cmds)
+        with open(self.fake + "/restored", "rb") as a, open(os.path.join(self.tmp.name, "b.tgz"), "rb") as b: self.assertEqual(a.read(), b.read())
+        self.assertNotIn(self.PW, out + "".join(cmds)); self.assertEqual(os.listdir(self.home + "/tmp"), [])
+
+    def test_restore_leaves_a_server_with_vpns_alone(self):
+        f, rc, out = self.make(); self.bundle(); self.restore_rules(have="/etc/wireguard/wg0.conf\nchecked\n")
+        rc, out = self.run_cli("restore", "tokyo", f, stdin=self.PW + "\n"); self.assertNotEqual(rc, 0); self.assertIn("--replace", out)
+        self.assertFalse(any("install.sh" in l or "vpn-backup restore" in l for l in self.log("ssh")))
+        rc, out = self.run_cli("restore", "tokyo", f, "--replace", stdin=self.PW + "\n"); self.assertEqual(rc, 0, out)
+        self.restore_rules(have=""); rc, out = self.run_cli("restore", "tokyo", f, stdin=self.PW + "\n"); self.assertNotEqual(rc, 0); self.assertIn("couldn't check", out)
+
+    def test_a_restore_that_stops_is_reported(self):
+        f, rc, out = self.make(); self.bundle()
+        for result, code in (("OpenVPN: 2 device(s)\n", 0), ("RESTORED=x\n", 255)):
+            self.restore_rules(result=result, rc=code); rc, out = self.run_cli("restore", "tokyo", f, stdin=self.PW + "\n")
+            self.assertNotEqual(rc, 0, out); self.assertIn("didn't finish", out)
+
+    def test_a_manifest_cant_run_commands(self):
+        for line in ("openvpn tcp 443;id 10.8.0.0", "openvpn $(id) 443 x", "wireguard 1;id x"):
+            f, rc, out = self.make(manifest="format 1\n" + line + "\n"); self.assertEqual(rc, 0, out)
+            if not os.path.isdir(self.home + "/.local"): self.bundle()
+            self.restore_rules(); rc, out = self.run_cli("restore", "tokyo", f, stdin=self.PW + "\n"); self.assertNotEqual(rc, 0, out)
+            self.assertFalse(any("install.sh" in l for l in self.log("ssh"))); os.remove(f)
+
+    def test_asks_twice_on_a_terminal(self):
+        import pty, select
+        self.server("tokyo"); self.ssh([["vpn-backup create", 0, "@" + self.archive()]])
+        env = {"PATH": FAKE + ":/usr/bin:/bin:/usr/sbin:/sbin", "HOME": self.home, "TMPDIR": self.home + "/tmp", "FAKE": self.fake, "VPNSYNC_NO_MUX": "1", "VPNSYNC_RETRY": "0"}
+        for second, good in ((self.PW, True), ("something else", False)):
+            f = self.home + "/tty%d" % good; m, s = pty.openpty()
+            p = subprocess.Popen(["/bin/bash", CLI, "backup", "tokyo", f], stdin=s, stdout=s, stderr=s, env=env, close_fds=True, start_new_session=True); os.close(s)
+            text, answers = "", [("characters): ", self.PW), ("again: ", second)]
+            while True:
+                if not select.select([m], [], [], 30)[0]: break
+                try: b = os.read(m, 4096)
+                except OSError: break
+                if not b: break
+                text += b.decode("utf-8", "replace")
+                if answers and text.endswith(answers[0][0]): os.write(m, (answers.pop(0)[1] + "\n").encode())
+            os.close(m); self.assertEqual(p.wait(30) == 0, good, text); self.assertEqual(os.path.exists(f), good); self.assertNotIn(self.PW, text)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,8 @@ After=openvpn-server@server.service wg-quick@wg0.service
 
 [Service]
 Type=oneshot
+# one that hangs would stop the counting, and the limits, for good
+TimeoutStartSec=300
 # each runs whatever becomes of the one before it ("-"); what went wrong is in the journal
 ExecStart=-/usr/local/sbin/vpn-usage collect
 # connects, drops and faults for the 24-hour report

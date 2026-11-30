@@ -403,7 +403,7 @@ struct LastDaySheet: View {
             defer { working = false }
             do {
                 let r = try await store.run(server, "/usr/local/sbin/vpn-usage expire \(shellQuoted(device)) \(d ?? "never")\(d == nil ? "" : timeZoneArg)")
-                if r.code == 64 {          // vpn-usage doesn't know the command
+                if r.code == 64, r.text.contains("vpn-usage collect") {          // its usage: it doesn't know the command
                     error = String(localized: "\(server)'s tools are too old for this. Run Set Up for it on the Mac.")
                     return
                 }
@@ -448,7 +448,7 @@ struct LimitSheet: View {
                     }
                     .pickerStyle(.inline).labelsHidden()
                 } header: { Text("When it reaches the limit") } footer: {
-                    Text("Alerts appear on your Mac. A paused device stays connected but gets no internet until midnight (daily) or the 1st (monthly); you can resume it early.")
+                    Text("Alerts appear on your Mac, and where the server sends its own alerts. A paused device stays connected but gets no internet until midnight (daily) or the 1st (monthly); you can resume it early.")
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }

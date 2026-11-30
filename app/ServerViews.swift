@@ -36,9 +36,13 @@ func lastLines(_ text: String, _ n: Int = 3) -> String {
         .filter { !$0.isEmpty && !$0.hasPrefix("trying ") }.suffix(n).joined(separator: "\n")
 }
 
+/// What vpn-sync takes: no leading "-", and none of its own commands.
 func isValidServerName(_ s: String) -> Bool {
-    !s.isEmpty && s.count <= 40 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    !s.isEmpty && s.count <= 40 && !s.hasPrefix("-") && !cliCommands.contains(s) && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
 }
+/// COMMANDS in vpn-sync: "vpn-sync status" can't also mean a server named status.
+let cliCommands: Set<String> = ["addon", "alerts", "backup", "restore", "sub", "speed", "probe-info", "report", "status", "watch", "ports",
+                                "usage", "limits", "limit", "expire", "pause", "resume", "service", "aws", "geo", "reboot", "server"]
 func isValidHost(_ s: String) -> Bool {
     !s.isEmpty && s.count <= 253 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
 }
@@ -58,11 +62,16 @@ func chooseKeyFile() -> String? {
 extension Model {
     /// Runs a vpn-sync command for a sheet, waiting for any running operation first.
     func cli(_ args: [String], label: String) async -> (Int32, String) {
-        for _ in 0..<240 where busy { try? await Task.sleep(nanoseconds: 250_000_000) }
+        // (a background sync of the same server counts)
+        for _ in 0..<240 where busy || args.contains(where: recovering.contains) { try? await Task.sleep(nanoseconds: 250_000_000) }
         guard !busy else { return (-2, String(localized: "Another operation is still running.")) }
+        let before = status
         status = .working(label)
         let r = await runCLI(args)
-        if case .working = status { status = .idle }
+        // what's known of the server stays: pausing a device doesn't make an unreachable one up to date
+        if case .working = status {
+            if case .failed = before, r.0 == 0 { status = .idle } else { status = before }
+        }
         return r
     }
 
@@ -90,12 +99,16 @@ extension Model {
             d.set(Dictionary(kinds.map { (renamed($0.key), $0.value) }, uniquingKeysWith: { a, _ in a }), forKey: "deviceKinds")
         }
         if let sent = d.stringArray(forKey: "usageAlertsSent") { d.set(sent.map(renamed), forKey: "usageAlertsSent") }
-        // what's held in memory under the old name is read again under the new one
-        instanceStates[old] = nil; allowances[old] = nil; allowanceErrors[old] = nil; reach[old] = nil
-        reachAlerted[old] = nil; reachMisses[old] = nil; usageByServer[old] = nil; usageEvents[old] = nil
-        unreachableNotified.remove(old)
+        forget(old)      // it's read again under the new name
         reloadServers(select: server == old ? new : nil)
         return nil
+    }
+
+    /// Drops what's held in memory about a server.
+    private func forget(_ s: String) {
+        instanceStates[s] = nil; allowances[s] = nil; allowanceErrors[s] = nil; reach[s] = nil
+        reachAlerted[s] = nil; reachMisses[s] = nil; usageByServer[s] = nil; usageEvents[s] = nil
+        unreachableNotified.remove(s)
     }
 
     /// Removes a server from VPN Sync (the Servers sheet and the menu bar share this). Returns why
@@ -112,6 +125,11 @@ extension Model {
             return why.isEmpty ? String(localized: "unknown error") : why
         }
         let wasSelected = server == s
+        forget(s)
+        // a server added later under this name starts anew (pinned devices and their types are the user's own choices)
+        let d = UserDefaults.standard
+        d.removeObject(forKey: "allowanceAlert.\(s)"); d.removeObject(forKey: "healthAlert.\(s)")
+        if let sent = d.stringArray(forKey: "usageAlertsSent") { d.set(sent.filter { !$0.hasPrefix("\(s)/") }, forKey: "usageAlertsSent") }
         reloadServers()
         if wasSelected && !server.isEmpty { await check() }
         return nil
@@ -172,7 +190,7 @@ struct ServerListSheet: View {
     private func renameProblem(_ old: String) -> String? {
         if newName.isEmpty { return String(localized: "Enter a name.") }
         if !isValidServerName(newName) { return String(localized: "Use letters, numbers, - and _ (no spaces), up to 40.") }
-        if newName != old && m.servers.contains(newName) { return String(localized: "“\(newName)” already exists.") }
+        if newName != old && m.servers.contains(where: { $0 != old && $0.lowercased() == newName.lowercased() }) { return String(localized: "“\(newName)” already exists.") }
         return nil
     }
 
@@ -316,7 +334,7 @@ struct AddServerSheet: View {
 
     private var problem: String? {
         if !name.isEmpty && !isValidServerName(name) { return String(localized: "Name: use letters, numbers, - and _ (no spaces).") }
-        if m.servers.contains(name) { return String(localized: "A server named “\(name)” already exists.") }
+        if m.servers.contains(where: { $0.lowercased() == name.lowercased() }) { return String(localized: "A server named “\(name)” already exists.") }
         if !host.isEmpty && !isValidHost(host) { return String(localized: "Address: an IP address or hostname.") }
         if Int(port).map({ !(1...65535).contains($0) }) ?? true { return String(localized: "SSH port must be 1–65535.") }
         if useJump && !privateIP.isEmpty && !isIPv4(privateIP) { return String(localized: "Private IP must be an IPv4 address.") }
@@ -446,8 +464,8 @@ struct AddServerSheet: View {
         if useJump { args += ["--jump", jump, "--private-ip", privateIP] }
         if !region.isEmpty { args += ["--region", region] }
         let (code, out) = await m.cli(args, label: String(localized: "Adding \(name)…"))
-        let saved = FileManager.default.fileExists(atPath: configDir.appendingPathComponent("\(name).conf").path)
-        if !saved {
+        // (a file by that name may have been there before)
+        if code != 0 && !out.contains("added server \(name)") {
             error = String(localized: "Not added: \(lastLines(out, 2))")
             return
         }
@@ -868,7 +886,7 @@ struct InstallPanel: View {
             }
             m.opLog = log
             phase = .finished
-            if m.server == name { m.reload() }
+            if m.server == name { m.reload(); if !m.busy { m.status = .upToDate } }      // an install ends with a sync
         } else {
             error = lastLines(out, 3)
             phase = .failed

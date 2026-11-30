@@ -36,7 +36,7 @@ the install you have, or makes a new one, and puts every server and device in on
 | **Control** | Add and remove devices on every VPN at once, set data limits and a last day, pause a device, restart a VPN |
 | **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes |
 | **Blocked networks** | Finds out which VPN your network blocks, and which one still works. Adds VLESS + Reality, Hysteria2, Shadowsocks 2022 or TUIC |
-| **Server care** | CPU, memory and disk, with alerts, also sent by the server itself. One-click add-ons: AdGuard Home, fail2ban, security updates |
+| **Server care** | CPU, memory and disk, with alerts, also sent by the server itself. Encrypted backups, and moving to another server (from the terminal). One-click add-ons: AdGuard Home, fail2ban, security updates |
 | **AWS Lightsail** | Start, stop, snapshots, static IP, firewall ports and the monthly data allowance |
 | **iPhone** | The same servers over SSH, with the Mac switched off |
 | **Terminal** | The `vpn-sync` command, for scripts |

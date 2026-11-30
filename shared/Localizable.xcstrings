@@ -2060,26 +2060,6 @@
         }
       }
     },
-    "A banner when a device connects or disconnects, when a server gets a new IP, or when it can't be reached.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "设备连接或断开、服务器换了新 IP 或无法连接时，显示横幅通知。"
-          }
-        }
-      }
-    },
-    "A banner when a device reaches the warning level or its limit, on any server. Separate from the connect and disconnect banners in General.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "任何服务器上的设备达到警告水平或限额时，显示横幅通知。与“通用”里的连接和断开通知分开设置。"
-          }
-        }
-      }
-    },
     "A server named “%@” already exists.": {
       "localizations": {
         "zh-Hans": {
@@ -2454,16 +2434,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "提醒"
-          }
-        }
-      }
-    },
-    "Alerts appear on your Mac. A paused device stays connected but gets no internet until midnight (daily) or the 1st (monthly); you can resume it early.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "提醒会显示在你的 Mac 上。暂停的设备保持连接，但在午夜（每日）或下月 1 日（每月）之前无法上网；你可以提前恢复。"
           }
         }
       }
@@ -12870,6 +12840,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "已更新 OpenVPN Connect 中的 %@。"
+          }
+        }
+      }
+    },
+    "A banner when a device connects or disconnects, when a server gets a new IP, can't be reached or runs low on memory or disk, and when a VPN port seems blocked.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备连接或断开，服务器更换 IP、无法连接、内存或磁盘不足，以及 VPN 端口疑似被封锁时，显示横幅通知。"
+          }
+        }
+      }
+    },
+    "A banner when a device reaches the warning level or its limit, on any server, or a Lightsail server its data allowance. Separate from the banners in General.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任何服务器上的设备达到警告水平或限额，或 Lightsail 服务器接近流量额度时，显示横幅通知。与“通用”里的通知分开设置。"
+          }
+        }
+      }
+    },
+    "Alerts appear on your Mac, and where the server sends its own alerts. A paused device stays connected but gets no internet until midnight (daily) or the 1st (monthly); you can resume it early.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提醒会显示在你的 Mac 上，以及服务器自行发送提醒的地方。暂停的设备保持连接，但在午夜（每日）或下月 1 日（每月）之前无法上网；你可以提前恢复。"
+          }
+        }
+      }
+    },
+    "Couldn't read that file.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取该文件。"
           }
         }
       }

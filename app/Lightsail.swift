@@ -31,7 +31,7 @@ extension Model {
     func refreshInstanceState(_ s: String) async -> InstanceState? {
         guard isLightsail(s) else { return nil }
         let (code, out) = await runCLI(["aws", "state", s], quiet: true)
-        guard code == 0 else { return nil }
+        guard code == 0, servers.contains(s) else { return nil }      // (renamed or removed meanwhile)
         let kv = parseKV(out)
         guard let st = kv["STATE"] else { return nil }
         let state = InstanceState(state: st, ip: kv["IP"], staticIP: kv["STATIC_IP"] == "yes")
@@ -105,7 +105,6 @@ extension Model {
             }
             instanceStates[s] = InstanceState(state: "stopping", ip: nil, staticIP: instanceStates[s]?.staticIP ?? false)
             notices = [String(localized: "\(s) is stopping. Every device is disconnected until you start it again.")] + portNotices(out, start: false)
-            status = .upToDate
             // follow it until Lightsail says stopped
             Task { @MainActor in
                 for _ in 0..<24 {

@@ -72,7 +72,7 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.vpnSyncServers, .data]) { result in
-                if case .success(let url) = result { store.pendingImport = readImport(url) }
+                if case .success(let url) = result { store.startImport(url) }
             }
             .confirmationDialog("Remove \(removing ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
                 Button("Remove from This iPhone", role: .destructive) { if let r = removing { store.remove(r) }; removing = nil }
@@ -91,6 +91,13 @@ func readImport(_ url: URL) -> Data? {
     let home = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path + "/"
     if url.resolvingSymlinksInPath().path.hasPrefix(home) { try? FileManager.default.removeItem(at: url) }
     return data
+}
+
+extension Store {
+    func startImport(_ url: URL) {
+        pendingImport = readImport(url)
+        if pendingImport == nil { show(String(localized: "Couldn't read that file.")) }
+    }
 }
 
 struct ImportSheet: View {
@@ -119,12 +126,13 @@ struct ImportSheet: View {
             .navigationTitle("Import Servers")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(working) }
                 ToolbarItem(placement: .confirmationAction) { Button("Import", action: open).disabled(passphrase.isEmpty || working) }
             }
             .onAppear { focused = true }
         }
         .presentationDetents([.medium])
+        .interactiveDismissDisabled(working)
     }
 
     private func open() {
@@ -172,7 +180,7 @@ struct WelcomeView: View {
         }
         .background(Backdrop())
         .fileImporter(isPresented: $picking, allowedContentTypes: [.vpnSyncServers, .data]) { result in
-            if case .success(let url) = result { store.pendingImport = readImport(url) }
+            if case .success(let url) = result { store.startImport(url) }
         }
     }
     private func step(_ n: Int, _ text: LocalizedStringKey) -> some View {

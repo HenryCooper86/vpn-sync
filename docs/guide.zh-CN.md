@@ -56,6 +56,23 @@
 - **你自己的脚本：** 以 root 身份运行之前会先给你看。之后 VPN Sync 会管理它添加的服务和端口。
 - 移除附加组件会删除它安装的内容，并恢复它改过的设置。它带来的软件包可能会留下，自定义脚本的文件也会保留。
 
+## 备份与迁移
+
+在终端中操作：
+
+```
+vpn-sync backup tokyo ~/tokyo.vpnbackup
+vpn-sync restore osaka ~/tokyo.vpnbackup
+```
+
+- **包含：** OpenVPN 证书、WireGuard 对端、设备的配置文件，Reality、Hysteria2、Shadowsocks 2022 和 TUIC 及其用户，以及限额、最后一天、暂停状态和用量。安全更新、fail2ban 和 BBR 会重新安装。
+- **不包含：** 订阅地址（其中带有服务器的 IP）、服务器提醒、AdGuard Home、Netdata、你自己的脚本和 24 小时报告。它会列出你原来用过哪些，方便重新设置。
+- **口令**不会保存在任何地方，没有它就无法打开文件。如果文件被改动或口令错误，会在解密之前就拒绝。
+- **恢复**需要一台已添加到 VPN Sync 的服务器。它会在相同端口上安装相同的 VPN，放回密钥和设备，并把新 IP 写入每个配置文件。如果有 VPN 无法启动，服务器会恢复原状。
+- **设备会自动重连**的情况：新服务器接管了原来的静态 IP（如 Lightsail 或 EC2），或配置文件使用域名并且你在一周内将它指向新服务器。否则设备需要新的配置文件。如果 IP 直接设在服务器自己的网卡上，请在恢复之前先迁移 IP。
+- **已有 VPN 的服务器**不会被改动，除非加上 `--replace`。之后它的设备以备份为准：备份之后添加的设备会失效，之后删除的设备会重新可用。备份中没有的 Reality 和附加组件会保留现有用户。原有内容保存在 `/root/vpn-sync-backups/before-restore-….tar.gz`（未加密，仅 root 可读；可在服务器上用 `vpn-backup restore` 恢复）。
+- 新服务器正常后，请关闭旧服务器。两台同时运行时，同一组密钥对两台都有效。
+
 ## AWS Lightsail
 
 使用 Lightsail 密钥后（所需策略见 **Settings → Lightsail**）：
@@ -98,6 +115,9 @@ vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port>
 vpn-sync ports fallback <server> on | off  OpenVPN's second port
 vpn-sync speed <server>                    latency, download, upload
 vpn-sync report <server> [device]          the last 24 hours: connects, drops and why, faults
+vpn-sync backup <server> <file>            an encrypted backup: keys, devices, limits
+vpn-sync backup --show <file>              when it was made, and what's in it
+vpn-sync restore <server> <file> [--replace]    set up a server from it
 vpn-sync addon <server> catalog | install <id> | uninstall <id>
 vpn-sync sub <server> on --accept-tos | off | link <device>
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
@@ -130,8 +150,9 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具。�
 - **国旗**来自这个离线数据表，不会在线查询任何设备地址。
 - **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥保存在钥匙串。在 iPhone 上保存在钥匙串，仅限该设备；Face ID 锁定的是应用，而不是钥匙串中的项目。
 - **iPhone 导出**经过加密（AES-GCM），口令只显示一次。
+- **备份**在 Mac 上加密（AES-256，配合 HMAC-SHA256 和 PBKDF2），其中包含服务器的全部密钥。
 - **封锁提醒**会在每台服务器上使用一个专用的 WireGuard 对端。它不是设备，也不传输流量。
-- **24 小时报告**在服务器上保留 7 天，仅 root 可读。设备地址只保留所在网段（203.0.113.0，而不是完整地址）。移除设备时，它的记录也会删除。
+- **24 小时报告**在服务器上保留 7 天，仅 root 可读。设备地址只保留所在网段（203.0.113.0）；完整地址只在 OpenVPN 连接期间及断开后 15 分钟内保留。移除设备时，它的记录也会删除。
 - **服务器提醒**通过你选择的服务发送，该服务可以读到内容：其中有服务器和设备的名称，但没有设备的连接位置。地址保存在服务器上，仅 root 可读，不保存在 Mac 上。
 - **订阅地址**包含设备的 VPN 密钥，请像密码一样对待；`vpn-sync sub <server> rotate <device>` 可以更换。
 

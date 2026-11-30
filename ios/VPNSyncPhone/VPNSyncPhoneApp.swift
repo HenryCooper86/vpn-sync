@@ -10,7 +10,7 @@ struct VPNSyncPhoneApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
-                .onOpenURL { url in store.pendingImport = readImport(url) }
+                .onOpenURL { url in store.startImport(url) }
                 .onChange(of: phase) { _, p in
                     switch p {
                     case .active: store.becameActive()

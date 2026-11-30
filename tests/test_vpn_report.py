@@ -275,6 +275,16 @@ class Report(unittest.TestCase):
         self.collect(T0 + 60)
         self.assertEqual(self.dev(self.show(), "laptop")["live"], 1)
 
+    def test_names_in_certificates_nobody_signed(self):
+        self.collect()
+        for i in range(300):
+            self.log(T0 + 5, "203.0.113.7:%d VERIFY ERROR: depth=0, error=certificate has expired: CN=r%d, serial=5" % (i + 1, i))
+        self.log(T0 + 6, "203.0.113.7:2 VERIFY ERROR: depth=0, error=unable to get local issuer certificate: CN=laptop, serial=4")
+        self.collect(T0 + 60)
+        rows = self.show()
+        self.assertEqual([r for r in rows if r[0] == "DEV" and r[1].startswith("r")], [])
+        self.assertEqual([r for r in rows if r[0] == "ERR" and r[1] == "laptop"], [])
+
     def test_certificates(self):
         self.collect()
         self.log(T0 + 5, "203.0.113.7:1 VERIFY ERROR: depth=0, error=certificate has expired: CN=laptop, serial=5")

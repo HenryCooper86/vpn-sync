@@ -426,7 +426,6 @@ extension Model {
                        : a.action == "stop" ? String(localized: "\(a.vpnLabel) on \(a.server): stopped.")
                        : a.action == "start" ? String(localized: "\(a.vpnLabel) on \(a.server): started.")
                        : String(localized: "\(a.vpnLabel) on \(a.server): restarted.")]
-            status = .upToDate
         } else {
             let err = lastLines(out, 2)
             setFailed(code, a.action == "stop" ? String(localized: "\(a.vpnLabel) stop failed: \(err)")

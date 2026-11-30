@@ -151,7 +151,7 @@ struct GeneralSettings: View {
                 }
                 Toggle("Notifications", isOn: Binding(get: { m.notify }, set: { m.setNotify($0) }))
                     .disabled(!m.monitoring)
-                Text("A banner when a device connects or disconnects, when a server gets a new IP, or when it can't be reached.")
+                Text("A banner when a device connects or disconnects, when a server gets a new IP, can't be reached or runs low on memory or disk, and when a VPN port seems blocked.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -172,7 +172,7 @@ struct LimitsSettings: View {
         Form {
             Section("Alerts") {
                 Toggle("Usage-limit notifications", isOn: $m.limitAlerts)
-                Text("A banner when a device reaches the warning level or its limit, on any server. Separate from the connect and disconnect banners in General.")
+                Text("A banner when a device reaches the warning level or its limit, on any server, or a Lightsail server its data allowance. Separate from the banners in General.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Toggle("Show in the menu bar", isOn: $m.menuBarLimits)
                 Text("Next to the device count: a pause mark with how many devices are paused, or a gauge when one is at the warning level.")

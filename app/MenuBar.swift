@@ -289,7 +289,7 @@ struct MenuBarPanel: View {
     private func renameProblem(_ s: String) -> String? {
         if newName.isEmpty { return String(localized: "Enter a name.") }
         if !isValidServerName(newName) { return String(localized: "Use letters, numbers, - and _ (no spaces), up to 40.") }
-        if newName != s && m.servers.contains(newName) { return String(localized: "“\(newName)” already exists.") }
+        if newName != s && m.servers.contains(where: { $0 != s && $0.lowercased() == newName.lowercased() }) { return String(localized: "“\(newName)” already exists.") }
         return nil
     }
 

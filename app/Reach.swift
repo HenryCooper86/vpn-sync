@@ -35,6 +35,7 @@ extension Model {
         guard let host = (try? String(contentsOf: ipFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines),
               !host.isEmpty, let (keys, ports) = await probeSetup(s), !ports.isEmpty else { return }
         let r = await Prober.run(host: host, ports: ports, keys: keys)
+        guard servers.contains(s) else { return }        // renamed or removed meanwhile
         reach[s] = r
         reachLog(s).append(r) { self.reachStopped(s, $0) }     // for the 24-hour report
         alertReach(s, r)
@@ -83,7 +84,7 @@ extension Model {
         let blocked = Set(counts.filter { $0.value >= 2 }.keys)
         let before = reachAlerted[s] ?? []
         reachAlerted[s] = blocked
-        guard limitAlerts || notify else { return }
+        guard notify else { return }
         let working = Array(Set(r.probes.filter { $0.vpn != "ssh" && $0.result.ok }.map { portLabel($0.vpn) })).sorted()
         let newly = r.probes.filter { blocked.contains($0.id) && !before.contains($0.id) }
         if !newly.isEmpty {

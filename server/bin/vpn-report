@@ -13,7 +13,8 @@
 #              handshake, as everywhere in VPN Sync, and a drop has no known reason
 #   Reality and add-ons: only whether their service was up
 # Kept in /var/lib/vpn-sync/report/ for 7 days, readable by root. Of a device's address only the
-# network (a /24, or a /48 for IPv6) is kept: enough for the country and to tell networks apart.
+# network (a /24, or a /48 for IPv6) is kept: enough for the country and to tell networks apart. (The whole
+# address of an OpenVPN connection is in state.json while it's open, and for 15 minutes after.)
 # A device a network blocks never reaches the server, so that can't be seen here; the apps add it.
 #
 # show prints:
@@ -214,6 +215,7 @@ class Recorder:
             if not isinstance(self.s.get(k), dict):
                 self.s[k] = {}
         self.first = not self.s.get("since")
+        self.known = None
         self.out = []
 
     def add(self, t, *fields):
@@ -294,7 +296,10 @@ class Recorder:
             code = "revoked" if "revoked" in what else "expired" if "expired" in what and "crl" not in what else "cert"
             if "crl has expired" in what:
                 code = "crl"
-            dev = v.group(2) if v.group(2) and NAME_RE.match(v.group(2)) else (name or "-")
+            # the name in a certificate nobody signed for proves nothing, and only a device's own is kept
+            if self.known is None:
+                self.known = cert_names()
+            dev = v.group(2) if v.group(2) in self.known and code != "cert" else (name or "-")
             k = (dev if code != "crl" else "-", code, network(src))
         elif "TLS key negotiation failed" in text:
             k = (name or "-", "handshake", network(src))
@@ -556,6 +561,12 @@ def load_events(start):
                     ev.append([int(x[0])] + x[1:])
     ev.sort(key=lambda e: e[0])
     return ev
+
+
+def cert_names():
+    """Every device that has or had a certificate: a removed one may still try."""
+    idx = os.path.join(conf("OVPN_PKI", "/etc/openvpn/server/easy-rsa/pki"), "index.txt")
+    return set(m.group(1) for m in (re.match(r"^[VRE]\t.*/CN=([A-Za-z0-9_-]{1,15})$", l) for l in read(idx).splitlines()) if m)
 
 
 def device_names(state):

@@ -60,11 +60,13 @@ if [[ -f "$WG_CONF" ]]; then files+=("$WG_CONF"); fi
 
 # host names that resolve to this server stay (one that still has its last address is being updated)
 edits=() last_ip=$(cat /var/lib/vpn-sync/endpoint 2>/dev/null || true)
+# after vpn-backup put another server's devices here: names that still lead to that one, for a week
+moved_ip=$(find /var/lib/vpn-sync/moved-from -mtime -7 -exec cat {} + 2>/dev/null || true)
 if [[ ${#files[@]} -gt 0 ]]; then
 	while IFS= read -r h; do
 		[[ "$h" =~ ^[A-Za-z0-9.-]+$ && ! "$h" =~ $ipv4_re ]] || continue
 		at=$(getent ahostsv4 "$h" 2>/dev/null | awk '{print $1}') || continue
-		has_line "$new_ip" "$at" || has_line "$last_ip" "$at" || continue
+		has_line "$new_ip" "$at" || has_line "$last_ip" "$at" || has_line "$moved_ip" "$at" || continue
 		edits+=(-e "/^(remote |Endpoint *= *|# ENDPOINT )${h//./\\.}([: ]|$)/b")
 	done < <(sed -nE 's/^(remote |# ENDPOINT |Endpoint *= *)([^: ]+)([: ].*)?$/\2/p' "${files[@]}" | sort -u)
 fi

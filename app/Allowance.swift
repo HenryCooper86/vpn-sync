@@ -8,6 +8,7 @@ extension Model {
     func refreshAllowance(_ s: String) async {
         guard isLightsail(s) else { return }
         let (code, out) = await runCLI(["aws", "allowance", s], quiet: true)
+        guard servers.contains(s) else { return }
         if code == 0, let a = DataAllowance(kv: parseKV(out)) {
             allowances[s] = a
             allowanceErrors[s] = nil

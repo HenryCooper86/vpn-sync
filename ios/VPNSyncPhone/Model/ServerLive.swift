@@ -5,7 +5,6 @@ import SwiftUI
 /// A device on the server, from its profiles (vpn-export-profiles --list).
 struct DeviceInfo: Identifiable, Hashable {
     let name: String
-    var openvpn = false, wireguard = false
     var id: String { name }
 }
 
@@ -140,6 +139,7 @@ final class ServerLive: ObservableObject, Identifiable {
 
     func stop() {
         task?.cancel(); task = nil
+        devicesTask?.cancel()
         confirmTask?.cancel(); settleTask?.cancel()
         if link != .off { link = .off }
     }
@@ -155,7 +155,8 @@ final class ServerLive: ObservableObject, Identifiable {
             do {
                 let conn = try await store.connection(name)
                 // the device list comes alongside the live stream, not before it
-                Task { await self.refreshDevices() }
+                if Task.isCancelled { return }
+                devicesTask = Task { await self.refreshDevices() }
                 parser = SnapshotParser()
                 // a line every 3 seconds; its device scan may wait 20 for another one
                 for try await line in conn.lines(store.sudo(name) + "/usr/local/sbin/vpn-status --watch 3", idle: .seconds(25)) {
@@ -219,6 +220,7 @@ final class ServerLive: ObservableObject, Identifiable {
     private var askIP = false
     private var confirmTask: Task<Void, Never>?
     private var settleTask: Task<Void, Never>?
+    private var devicesTask: Task<Void, Never>?
 
     /// Another network: forgets what the last one let through and checks again once it has settled.
     func networkChanged() {
@@ -301,16 +303,16 @@ final class ServerLive: ObservableObject, Identifiable {
         do {
             var best = Int.max
             for _ in 0..<3 {
-                let t0 = Date(); _ = try await store.run(name, "true", timeout: 20)
+                let t0 = Date(); _ = try await store.run(name, "true", timeout: 20, root: false)
                 best = min(best, Int(Date().timeIntervalSince(t0) * 1000))
             }
             let rtt = Double(best) / 1000
             let down = 10_000_000, up = 5_000_000
             var t0 = Date()
-            let r = try await store.run(name, "head -c \(down) /dev/zero", timeout: 120)
+            let r = try await store.run(name, "head -c \(down) /dev/zero", timeout: 120, root: false)
             let dSecs = max(Date().timeIntervalSince(t0) - rtt, 0.001)
             t0 = Date()
-            _ = try await store.run(name, "cat > /dev/null", stdin: Data(count: up), timeout: 120)
+            _ = try await store.run(name, "cat > /dev/null", stdin: Data(count: up), timeout: 120, root: false)
             let uSecs = max(Date().timeIntervalSince(t0) - rtt, 0.001)
             speed = Speed(rtt: best, down: Double(r.stdout.count) / dSecs, up: Double(up) / uSecs)
         } catch { speedError = error.localizedDescription }
@@ -347,14 +349,13 @@ final class ServerLive: ObservableObject, Identifiable {
             guard f.count == 4, f[0] == "FILE" else { continue }
             now[f[1], default: [:]][f[2]] = f[3]
         }
-        let label = ["openvpn": "OpenVPN", "wireguard": "WireGuard"]
         if let data = UserDefaults.standard.data(forKey: hashKey),
            let before = try? JSONDecoder().decode([String: [String: String]].self, from: data) {
             r.added = now.keys.filter { before[$0] == nil }.sorted(by: Self.order)
             r.removed = before.keys.filter { now[$0] == nil }.sorted(by: Self.order)
             for n in now.keys.sorted(by: Self.order) {
                 guard let b = before[n], let a = now[n] else { continue }
-                let vpns = Set(a.keys).union(b.keys).filter { a[$0] != b[$0] }.sorted().map { label[$0] ?? $0 }
+                let vpns = Set(a.keys).union(b.keys).filter { a[$0] != b[$0] }.sorted().map(portLabel)
                 if !vpns.isEmpty { r.updated.append((n, vpns)) }
             }
         } else {
@@ -366,11 +367,10 @@ final class ServerLive: ObservableObject, Identifiable {
     }
 
     /// The server rewrites its profiles for its current IP (the server half of the Mac's Sync).
-    func updateProfiles() async throws -> String {
-        guard let store else { return "" }
-        let out = try await store.tool(name, "/usr/local/sbin/vpn-endpoint-sync", timeout: 180)
+    func updateProfiles() async throws {
+        guard let store else { return }
+        _ = try await store.tool(name, "/usr/local/sbin/vpn-endpoint-sync", timeout: 180)
         try await check()
-        return out.split(separator: "\n").filter { !$0.hasPrefix("ENDPOINT=") }.joined(separator: " ")
     }
 
     private static func order(_ a: String, _ b: String) -> Bool { a.localizedStandardCompare(b) == .orderedAscending }
@@ -381,7 +381,7 @@ final class ServerLive: ObservableObject, Identifiable {
         devices = out.split(separator: "\n").compactMap { l in
             let f = l.split(separator: "\t").map(String.init)
             guard f.count >= 5, f[0] == "DEVICE" else { return nil }
-            return DeviceInfo(name: f[1], openvpn: f[2] == "1", wireguard: f[3] == "1")
+            return DeviceInfo(name: f[1])
         }
     }
 

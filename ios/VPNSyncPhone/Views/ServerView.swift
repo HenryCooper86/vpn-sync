@@ -143,7 +143,7 @@ struct ServerView: View {
         }
         .onAppear { openRequestedTab() }
         // like the Mac at launch: check once when the server is first opened
-        .task { if live.lastCheck == nil && !live.checking && live.checkError == nil { runCheck(quiet: true) } }
+        .task { if live.lastCheck == nil && !live.checking && live.checkError == nil { runCheck() } }
         .confirmationDialog("Update \(name)'s profiles?", isPresented: $confirmUpdate, titleVisibility: .visible) {
             Button("Update Profiles") { updateProfiles() }
         } message: {
@@ -229,6 +229,7 @@ struct ServerView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Label("Couldn't check the profiles", systemImage: "exclamationmark.triangle").font(.subheadline.weight(.semibold))
                 Text(e).font(.footnote).foregroundStyle(.secondary)
+                Button("Check again", systemImage: "arrow.clockwise") { runCheck() }.font(.footnote).disabled(live.checking)
             }
             .frame(maxWidth: .infinity, alignment: .leading).card(18, padding: 14)
         } else if let c = live.lastCheck {
@@ -273,7 +274,7 @@ struct ServerView: View {
         (Text("\(title): ").fontWeight(.semibold) + Text(value)).font(.footnote)
     }
 
-    private func runCheck(quiet: Bool = false) {
+    private func runCheck() {
         Task {
             do { try await live.check() }
             catch {
@@ -290,8 +291,8 @@ struct ServerView: View {
         Task {
             defer { busy = nil }
             do {
-                let out = try await live.updateProfiles()
-                store.show(out.isEmpty ? String(localized: "Profiles updated.") : out)
+                try await live.updateProfiles()
+                store.show(String(localized: "Profiles updated."))
             } catch { store.show(error.localizedDescription) }
         }
     }

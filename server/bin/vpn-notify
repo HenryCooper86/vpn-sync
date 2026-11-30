@@ -252,6 +252,9 @@ def main(a):
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     with open(os.open(STATE + ".lock", os.O_WRONLY | os.O_CREAT, 0o600), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        c = load(CONF)                  # (it may have been changed while this waited)
+        if cmd == "check" and not c:
+            return 0
         if cmd == "set":
             try:
                 given = json.loads(sys.stdin.read(5000))

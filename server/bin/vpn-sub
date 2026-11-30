@@ -119,12 +119,15 @@ enable)
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
 			--accept-tos) tos=1 ;;
-			--port) port="${2:-}"; valid_port "$port" || die "--port: 1-65535"; shift ;;
+			--port) port="${2:-}"; valid_port "$port" && (( port >= 1024 )) || die "--port: 1024-65535"; shift ;;
 			*) die "unknown option: $1" ;;
 		esac
 		shift
 	done
 	[[ $tos -eq 1 ]] || die "needs --accept-tos: read https://letsencrypt.org/repository/ first"
+	# (it's how the file server gets its certificate)
+	v=$(systemctl --version 2>/dev/null | awk 'NR==1 {print $2}'); v=${v%%[!0-9]*}
+	[[ -z "$v" ]] || (( v >= 247 )) || die "this needs systemd 247 or newer, and the server has $v (RHEL 8 and Ubuntu 20.04 are too old)"
 	take_lock
 	on && { echo "already on"; exit 0; }
 	if addon_on adguard && [[ "$(cat "$ADDON_DIR/adguard/web-port" 2>/dev/null)" == 80 ]]; then
@@ -182,18 +185,18 @@ forget)
 put)
 	on || die "subscriptions are off"
 	s="${2:-}"; [[ "$s" =~ ^[A-Za-z0-9_.-]{1,40}$ && "$s" != .* ]] || die "bad server name"
-	t=$(mktemp -d "$ST/.put.XXXX")
+	take_lock
+	t=$(mktemp -d "$ST/.put.XXXX"); trap 'rm -rf "${t:?}"' EXIT
 	# plain <name>.txt files only: no folders, links or odd names out of the archive
-	python3 -I -c '
+	head -c 5000000 | python3 -I -c '
 import re, sys, tarfile, os
 with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as a:
     for m in a:
         n = os.path.basename(m.name)
         if m.isfile() and m.size < 20000 and re.fullmatch(r"[A-Za-z0-9_-]{1,15}\.txt", n):
-            open(os.path.join(sys.argv[1], n), "wb").write(a.extractfile(m).read() + b"\n")' "$t" || { rm -rf "$t"; die "couldn't read the archive"; }
-	take_lock
+            open(os.path.join(sys.argv[1], n), "wb").write(a.extractfile(m).read() + b"\n")' "$t" || die "couldn't read the archive"
 	install -d -m 700 "$ST/peers/$s"; n=$(ls "$t" | wc -l)
-	cp "$t"/*.txt "$ST/peers/$s/" 2>/dev/null || true; rm -rf "$t"; render; echo "links from $s for $n device(s)" ;;
+	cp "$t"/*.txt "$ST/peers/$s/" 2>/dev/null || true; render; echo "links from $s for $n device(s)" ;;
 render) take_lock; render ;;
 renew)
 	on || exit 0

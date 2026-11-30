@@ -7,11 +7,11 @@
 #   OVPNTIME <epoch the OpenVPN status file was written>      (OpenVPN refreshes it every 60 s)
 #   OVPN  <name> <real ip> <vpn ip> <bytes rx> <bytes tx> <connected since> <device port|->
 #   WG    <name> <endpoint ip|-> <vpn ip> <bytes rx> <bytes tx> <latest handshake, 0 = never> <device port|->
-#   PORT  <openvpn|wireguard|reality|add-on|ssh> <tcp|udp> <port>   (what the server listens on; every ~30 s)
+#   PORT  <openvpn|wireguard|reality|add-on id|ssh> <tcp|udp> <port>   (what the server listens on; every ~30 s)
 #   EVENT <epoch> openvpn <name> connected|disconnected <ip|->   (from the OpenVPN log, instant)
-#   SERVICE <openvpn|wireguard|reality|add-on> <active|inactive|failed|missing> <active since epoch|0>
+#   SERVICE <openvpn|wireguard|reality|add-on id> <active|inactive|failed|missing> <active since epoch|0>
 #   TOTALS <iface> <today rx> <today tx> <month rx> <month tx>   (bytes, from vnstat; every ~30 s)
-#   DEVINFO <name> <platform> <app>   (what OpenVPN clients report, last 30 days; every ~5 min)
+#   DEVINFO <name> <platform> <app>   (what OpenVPN clients reported last; every ~5 min)
 #   DAY   <yyyy-mm-dd> <rx> <tx>       (server traffic per day, last 30 days, from vnstat; every ~5 min)
 #   USAGE / LIMIT / PAUSED             (per-device usage, limits and pauses from vpn-usage; every ~30 s)
 #   END
@@ -144,13 +144,16 @@ devinfo() { # platform/app each OpenVPN client reported (IV_PLAT / IV_GUI_VER), 
 	# /var/lib/vpn-sync/devinfo.tsv with a journal cursor; later calls read only what's new.
 	command -v journalctl >/dev/null || return 0
 	local dir=/var/lib/vpn-sync cache cur
+	local keep=() v; v=$(systemctl --version 2>/dev/null | awk 'NR==1 {print $2}'); v=${v%%[!0-9]*}
 	cache=$dir/devinfo.tsv cur=$dir/devinfo.cursor
 	mkdir -p "$dir"
 	(
 		flock -w 20 9 || exit 0
 		local since=(--since -30d)
 		[[ -s "$cur" && -f "$cache" ]] && since=() || { rm -f "$cur"; : > "$cache"; }
-		journalctl -u openvpn-server@server -u openvpn-server@server-b "${since[@]}" --cursor-file="$cur" -o cat --no-pager -q 2>/dev/null \
+		# (before systemd 242 there's no cursor file, and all of it is read each time)
+		[[ -n "$v" ]] && (( v < 242 )) || keep=(--cursor-file="$cur")
+		journalctl -u openvpn-server@server -u openvpn-server@server-b ${since[@]+"${since[@]}"} ${keep[@]+"${keep[@]}"} -o cat --no-pager -q 2>/dev/null \
 			| grep -E "peer info: IV_(PLAT|GUI_VER)=|Peer Connection Initiated" \
 			| awk -F'\t' -v cachefile="$cache" '
 			BEGIN {   # what earlier runs found, and peer info still waiting for its connection line

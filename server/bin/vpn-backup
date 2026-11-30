@@ -1,0 +1,427 @@
+#!/usr/bin/env bash
+# vpn-backup — everything this server's devices connect with, to put on another server (or back here).
+#   vpn-backup create > FILE          a tar.gz on stdout. It has every private key: "vpn-sync backup" on
+#                                     the Mac encrypts it
+#   vpn-backup restore [--ip A.B.C.D] < FILE
+#                                     on a server that has the backup's VPNs on the same ports ("vpn-sync
+#                                     restore" installs them first): the keys, devices, limits and dates
+#                                     in it replace the ones here. Needs no network but to add Reality
+#                                     or an add-on that's missing; when something doesn't start,
+#                                     everything is put back.
+#                                     --ip: this server's public address (else it's looked up)
+#   vpn-backup present                what's set up here: openvpn wireguard reality and add-on ids
+# In it: OpenVPN's certificates and settings, WireGuard's peers, the devices' profiles, Reality and the
+# sing-box add-ons with their users, and the usage, limits, last days and pauses.
+# Not in it: subscriptions (their addresses have the server's in them), alerts, AdGuard Home, Netdata,
+# custom add-ons, and the 24-hour report.
+# VPNs and add-ons here that the backup doesn't have stay as they are, with their users.
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
+require_root
+
+USAGE=/var/lib/vpn-sync/usage
+ODIR=$(dirname "$OVPN_SERVER_CONF")
+SBIN=${VPNSYNC_SBIN:-/usr/local/sbin}
+LINK_ADDONS="hysteria2 shadowsocks tuic"        # the ones with users; their folder is all they have
+PLAIN_ADDONS="bbr fail2ban auto-updates"        # nothing to carry over: installed again
+die() { echo "vpn-backup: $*" >&2; exit 1; }
+
+work=""
+tidy() { [[ -z "$work" ]] || rm -rf "${work:?}"; }
+workdir() { ensure_backup_dir; work=$(mktemp -d "$BACKUP_DIR/.vpn-backup-XXXXXX"); }
+
+# vpn-usage's own lock comes before the tools' lock, as in vpn-usage
+usage_lock() { mkdir -p "$USAGE"; chmod 700 "$USAGE"; exec 8> "$USAGE/.lock"; flock -w 60 8 || die "vpn-usage is busy; try again"; }
+usage_unlock() { flock -u 8; exec 8>&-; }
+
+subnet4() { awk '$1=="server" {print $2; exit}' "$1"; }
+wg_subnet() { awk -F'[ =,/]+' '/^Address/ { for (i=2; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { split($i, o, "."); print o[1]"."o[2]"."o[3]; exit } }' "$1"; }
+present() {
+	[[ ! -f "$OVPN_SERVER_CONF" ]] || echo openvpn
+	[[ ! -f "$WG_CONF" ]] || echo wireguard
+	! have_reality || echo reality
+	addon_ids
+}
+
+# ---------------------------------------------------------------- create
+
+# collect DIR: the backup's files. The caller holds both locks.
+PART_RE='^[A-Za-z0-9_@+=,.-]{1,120}$'          # what a name in a backup can be (unpack)
+fits() { # fits PATH: it can be in a backup; says so when not
+	local x; local IFS=/
+	for x in $1; do [[ "$x" == . || "$x" =~ $PART_RE ]] || { echo "! not in the backup, because of its name: $1" >&2; return 1; }; done
+}
+collect() {
+	local d="$1" f id n
+	mkdir -p "$d"
+	if [[ -f "$OVPN_SERVER_CONF" ]]; then
+		mkdir -p "$d/openvpn" "$d/profiles/openvpn" "$d/scripts"
+		# (the second listener is made again; its file has this server's subnets)
+		( cd "$ODIR" && find . -type f ! -name '*.log' ! -name 'ipp-b.txt' ! -name "${OVPN_FALLBACK_CONF##*/}" ! -name '*.vpnsync-new' -print0 \
+			| while IFS= read -r -d '' f; do fits "$f" || continue; mkdir -p "$d/openvpn/${f%/*}"; cp -p "$f" "$d/openvpn/$f"; done
+		# (a client-config-dir is read by OpenVPN after it has dropped its rights)
+		cd "$d/openvpn" && find . -mindepth 1 -type d -print0 | while IFS= read -r -d '' f; do chmod --reference="$ODIR/$f" "$f"; done )
+		[[ ! -f "$OVPN_DIR/openvpn-install.sh" ]] || cp "$OVPN_DIR/openvpn-install.sh" "$d/scripts/"
+		while IFS= read -r f; do fits "${f##*/}" || continue; cp "$f" "$d/profiles/openvpn/"; done < <(ovpn_profiles)
+	fi
+	if [[ -f "$WG_CONF" ]]; then
+		mkdir -p "$d/wireguard" "$d/profiles/wireguard" "$d/scripts"
+		cp "$WG_CONF" "$d/wireguard/wg0.conf"
+		[[ ! -f "$WG_DIR/wireguard-install.sh" ]] || cp "$WG_DIR/wireguard-install.sh" "$d/scripts/"
+		while IFS= read -r f; do fits "${f##*/}" || continue; cp "$f" "$d/profiles/wireguard/"; done < <(wg_profiles)
+	fi
+	if have_reality; then
+		mkdir -p "$d/reality"
+		cp "$XRAY_CONF" "$d/reality/config.json"; cp "$REALITY_KEYS" "$d/reality/keys"
+		[[ ! -s "$REALITY_HELD" ]] || cp "$REALITY_HELD" "$d/reality/held"
+	fi
+	for id in $LINK_ADDONS; do
+		[[ -f "$ADDON_DIR/$id.conf" && -f "$ADDON_DIR/$id/config.json" ]] || continue
+		mkdir -p "$d/addons/$id"
+		for n in config.json cert.pem key.pem; do [[ ! -f "$ADDON_DIR/$id/$n" ]] || cp "$ADDON_DIR/$id/$n" "$d/addons/$id/"; done
+		[[ ! -s "$ADDON_DIR/$id.held" ]] || cp "$ADDON_DIR/$id.held" "$d/addons/$id/held"
+	done
+	mkdir -p "$d/usage"
+	for f in limits.tsv paused.tsv expiry.tsv allow.tsv tz; do [[ ! -s "$USAGE/$f" ]] || cp "$USAGE/$f" "$d/usage/"; done
+	for f in "$USAGE"/day-*.tsv; do [[ ! -s "$f" ]] || cp "$f" "$d/usage/"; done
+
+	# what it was, for the server it goes to
+	{
+		echo "format 1"
+		echo "created $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+		echo "endpoint $(public_ipv4 2>/dev/null || true)"
+		echo "dns $DNS_CHOICE"
+		if [[ -f "$OVPN_SERVER_CONF" ]]; then
+			echo "openvpn $(ovpn_proto "$OVPN_SERVER_CONF") $(ovpn_port "$OVPN_SERVER_CONF") $(subnet4 "$OVPN_SERVER_CONF")"
+			[[ ! -f "$OVPN_FALLBACK_CONF" ]] || echo "second $(ovpn_proto "$OVPN_FALLBACK_CONF") $(ovpn_port "$OVPN_FALLBACK_CONF")"
+		fi
+		[[ ! -f "$WG_CONF" ]] || echo "wireguard $(wg_port) $(wg_subnet "$WG_CONF")"
+		! have_reality || echo "reality $(reality_key port) $(reality_key sni)"
+		for id in $(addon_ids); do
+			if [[ -d "$d/addons/$id" ]]; then n=$(addon_get "$id" PORTS); echo "addon $id ${n##* }"
+			elif [[ " $PLAIN_ADDONS " == *" $id "* && "$(addon_get "$id" SOURCE)" == catalog ]]; then echo "addon $id 0"
+			else echo "left-out $(addon_get "$id" NAME)"; fi
+		done
+		! sub_on || echo "left-out subscription addresses"
+		[[ ! -f /etc/vpn-sync/notify.json ]] || echo "left-out alerts"
+		{ ovpn_certs; wg_peers; } | sort -u | sed 's/^/device /'
+	} > "$d/manifest"
+}
+
+create() {
+	[[ -f "$OVPN_SERVER_CONF" || -f "$WG_CONF" ]] || die "there's no OpenVPN or WireGuard here to back up"
+	workdir; trap tidy EXIT
+	usage_lock; take_lock
+	collect "$work/b"
+	drop_lock; usage_unlock
+	# the manifest first: it can be read without unpacking the rest
+	mapfile -t parts < <(cd "$work/b" && ls -d openvpn wireguard scripts profiles reality addons usage 2>/dev/null)
+	tar -C "$work/b" --owner=0 --group=0 --numeric-owner -czf "$work/out" manifest "${parts[@]}"
+	mkdir "$work/try"; unpack "$work/out" "$work/try" || die "that can't be put in a backup"      # (a restore would say so too late)
+	cat "$work/out"
+}
+
+# ---------------------------------------------------------------- restore
+
+# unpack FILE DIR: only plain files, only where a backup has them
+unpack() {
+	python3 - "$1" "$2" <<'PY'
+import os, re, sys, tarfile, zlib
+src, dest = sys.argv[1:3]
+os.umask(0o077)
+NAME = r"[A-Za-z0-9_@+=,.-]{1,120}"
+OK = re.compile(r"manifest|openvpn/(?:%s/){0,8}%s|wireguard/wg0\.conf|scripts/(?:openvpn|wireguard)-install\.sh"
+                r"|profiles/openvpn/%s\.ovpn|profiles/wireguard/%s\.conf|reality/(?:config\.json|keys|held)"
+                r"|addons/(?:hysteria2|shadowsocks|tuic)/(?:config\.json|cert\.pem|key\.pem|held)"
+                r"|usage/(?:(?:limits|paused|expiry|allow|held|day-\d{4}-\d\d-\d\d)\.tsv|tz)" % (NAME, NAME, NAME, NAME))
+total, modes = 0, {}
+try:
+    with tarfile.open(src, "r:gz") as t:
+        for m in t:
+            n = m.name[2:] if m.name.startswith("./") else m.name
+            if m.isdir():
+                if n.startswith("openvpn/") and OK.fullmatch(n) and not {".", ".."} & set(n.split("/")): modes[n] = m.mode & 0o755
+                continue
+            parts = n.split("/")
+            if not m.isreg() or not OK.fullmatch(n) or "." in parts or ".." in parts: sys.exit("not a VPN Sync backup: " + repr(m.name))
+            total += m.size
+            if total > 500 << 20: sys.exit("the backup is too big")
+            p = os.path.join(dest, n)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as f, t.extractfile(m) as r:
+                while True:
+                    b = r.read(1 << 20)
+                    if not b: break
+                    f.write(b)
+            os.chmod(p, m.mode & 0o755)
+    for n, mode in modes.items():
+        if os.path.isdir(os.path.join(dest, n)): os.chmod(os.path.join(dest, n), mode | 0o700)
+except (tarfile.TarError, EOFError, OSError, zlib.error) as e: sys.exit("damaged: " + str(e))
+PY
+}
+m_get() { awk -v k="$1" -v i="$2" '$1==k {print $i; exit}' "$work/b/manifest"; }
+m_has() { grep -q "^$1 " "$work/b/manifest"; }
+
+# server.conf: the backup's, with the lines that belong to the machine from the one that's here
+merge_conf() { # merge_conf BACKUP HERE
+	python3 - "$1" "$2" <<'PY'
+import sys
+old, here = [open(p, encoding="utf-8", errors="surrogateescape").read().splitlines() for p in sys.argv[1:3]]
+MINE = ("local", "user", "group", "server-ipv6")
+key = lambda l: (l.split() or [""])[0]
+gw = lambda l: l.startswith('push "redirect-gateway')
+marks = [l for l in here if l == "# vpn-sync: labelled for SELinux"]
+out = [l for l in old if key(l) not in MINE and l not in marks and l != "# vpn-sync: labelled for SELinux"]
+mine = [l for l in here if key(l) in MINE]
+g = next((l for l in here if gw(l)), None)
+if g: out = [g if gw(l) else l for l in out]
+i = 1 + next((i for i, l in enumerate(out) if key(l) == "server"), len(out) - 1)
+v6 = [l for l in mine if key(l) == "server-ipv6"]
+out = [l for l in mine if key(l) == "local"] + out[:i] + v6 + out[i:] + [l for l in mine if key(l) in ("user", "group")] + marks
+sys.stdout.buffer.write(("\n".join(out) + "\n").encode("utf-8", "surrogateescape"))
+PY
+}
+
+saved=0
+save() { # save PATH...: as it is now, for the undo. Only a path with a whole copy (or none to copy) is put back
+	local p
+	for p in "$@"; do
+		saved=$((saved + 1))
+		if [[ -e "$p" ]]; then cp -a "$p" "$bk/$saved"; touch "$bk/$saved.had"; fi
+		printf '%s\n' "$p" > "$bk/$saved.path"
+	done
+}
+put_back() { # put_back N: the copy whole next to its place first, so that a full disk can't take both
+	local p; p=$(cat "$bk/$1.path")
+	[[ "$p" == /*/* ]] || return 1
+	if [[ -e "$bk/$1.had" ]]; then
+		rm -rf "${p:?}.vpnsync-old"
+		cp -a "$bk/$1" "$p.vpnsync-old" || { rm -rf "${p:?}.vpnsync-old"; return 1; }
+		rm -rf "${p:?}" && mv "$p.vpnsync-old" "$p"
+	else rm -rf "${p:?}"; fi
+}
+restart_all() {
+	systemctl daemon-reload || true
+	systemctl reset-failed openvpn-server@server.service openvpn-server@server-b.service wg-quick@wg0.service xray.service 'vpnsync-*' || true      # (one that kept crashing until now would be refused)
+	[[ ! -f "$OVPN_SERVER_CONF" ]] || systemctl restart openvpn-server@server.service || true
+	[[ ! -f "$OVPN_FALLBACK_CONF" ]] || systemctl restart openvpn-server@server-b.service || true
+	[[ ! -f "$WG_CONF" ]] || systemctl restart wg-quick@wg0.service || true
+	! have_reality || systemctl restart xray.service || true
+	local id; for id in $LINK_ADDONS; do if addon_on "$id"; then systemctl restart "vpnsync-$id.service" || true; fi; done
+}
+timers() { systemctl "$1" vpn-usage.timer vpn-endpoint-sync.timer >/dev/null 2>&1 || true; }
+
+swapping=0 added=()
+on_exit() {
+	local rc=$? i bad=0
+	set +e; trap '' PIPE INT TERM HUP
+	rm -rf "${ODIR:?}.vpnsync-new"
+	if [[ $rc -ne 0 && ( $swapping -eq 1 || ${#added[@]} -gt 0 ) ]]; then
+		echo "vpn-backup: restore failed; putting everything back" >&2
+		if [[ $swapping -eq 1 ]]; then
+			for ((i = saved; i >= 1; i--)); do
+				[[ -f "$bk/$i.path" ]] || continue          # it wasn't touched yet
+				put_back "$i" || { bad=1; echo "vpn-backup: couldn't put $(cat "$bk/$i.path") back" >&2; }
+			done
+		fi
+		for i in ${added[@]+"${added[@]}"}; do
+			if [[ $i == reality ]]; then "$SBIN/vpn-reality" uninstall; else "$SBIN/vpn-addon" uninstall "$i"; fi >/dev/null 2>&1 </dev/null \
+				|| { bad=1; echo "vpn-backup: couldn't take $i out again" >&2; }
+		done
+		[[ $swapping -eq 0 ]] || restart_all >/dev/null 2>&1
+		if [[ $bad -eq 0 ]]; then echo "vpn-backup: this server is as it was before" >&2
+		else echo "vpn-backup: not everything is as it was; the copies are in $bk" >&2; fi
+	fi
+	[[ ${stopped:-0} -eq 0 ]] || timers start
+	tidy
+	[[ -z "${bk:-}" || $bad -eq 1 ]] || rm -rf "${bk:?}"
+	exit $rc
+}
+
+restore() {
+	local ip="" f id n p port here out ts profs
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+			--ip) ip="${2:-}"; [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "--ip: an IPv4 address"; shift ;;
+			*) die "unknown option: $1" ;;
+		esac
+		shift
+	done
+	workdir; bk=""; stopped=0; trap on_exit EXIT
+	trap 'exit 130' INT TERM HUP PIPE      # (PIPE: the connection broke)
+	cat > "$work/in"
+	mkdir "$work/b"; unpack "$work/in" "$work/b" || die "can't read that backup"
+	[[ "$(m_get format 2)" == 1 ]] || die "this backup needs newer server tools"
+
+	# ---- does it fit this server? Nothing has changed up to here
+	if m_has openvpn; then
+		[[ -f "$OVPN_SERVER_CONF" && -f "$work/b/openvpn/server.conf" ]] || die "the backup has OpenVPN, and it isn't installed here"
+		here="$(ovpn_proto "$OVPN_SERVER_CONF") $(ovpn_port "$OVPN_SERVER_CONF")"; p="$(m_get openvpn 2) $(m_get openvpn 3)"
+		[[ "$here" == "$p" ]] || die "OpenVPN uses $here here and $p in the backup; move it first (vpn-sync ports set)"
+		[[ "$(subnet4 "$OVPN_SERVER_CONF")" == "$(m_get openvpn 4)" ]] || die "OpenVPN's subnet is $(subnet4 "$OVPN_SERVER_CONF") here and $(m_get openvpn 4) in the backup"
+	fi
+	if m_has wireguard; then
+		[[ -f "$WG_CONF" && -f "$work/b/wireguard/wg0.conf" ]] || die "the backup has WireGuard, and it isn't installed here"
+		[[ "$(wg_port)" == "$(m_get wireguard 2)" ]] || die "WireGuard uses port $(wg_port) here and $(m_get wireguard 2) in the backup; move it first (vpn-sync ports set)"
+		[[ "$(wg_subnet "$WG_CONF")" == "$(m_get wireguard 3)" ]] || die "WireGuard's subnet is $(wg_subnet "$WG_CONF") here and $(m_get wireguard 3) in the backup"
+	fi
+	if m_has reality; then
+		port=$(m_get reality 2)
+		valid_port "$port" || die "bad Reality port in the backup"
+		if have_reality; then [[ "$(reality_key port)" == "$port" ]] || die "Reality uses TCP $(reality_key port) here and $port in the backup; uninstall it here first"; fi
+	fi
+	while read -r _ id port; do
+		[[ " $LINK_ADDONS $PLAIN_ADDONS " == *" $id "* ]] || die "unknown add-on in the backup: $id"
+		[[ "$port" == 0 ]] || valid_port "$port" || die "bad port for $id in the backup"
+		if [[ "$port" != 0 ]] && addon_on "$id"; then
+			n=$(addon_get "$id" PORTS); [[ "${n##* }" == "$port" ]] || die "$id uses port ${n##* } here and $port in the backup; uninstall it here first"
+		fi
+	done < <(grep '^addon ' "$work/b/manifest" || true)
+
+	# ---- what's missing that has to be downloaded, before anything is replaced
+	stopped=1; timers stop
+	usage_lock
+	take_lock 120
+	if m_has reality && ! have_reality; then
+		"$SBIN/vpn-reality" install --port "$(m_get reality 2)" --sni "$(m_get reality 3)" || die "couldn't install VLESS + Reality"
+		added+=(reality)
+	fi
+	out=""
+	while read -r _ id port; do
+		addon_on "$id" && continue
+		if [[ "$port" == 0 ]]; then "$SBIN/vpn-addon" install "$id" </dev/null || { out+="${out:+, }$id"; continue; }
+		else "$SBIN/vpn-addon" install "$id" --port "$port" </dev/null || die "couldn't install $id"; fi
+		added+=("$id")
+	done < <(grep '^addon ' "$work/b/manifest" || true)
+	[[ -z "$out" ]] || echo "! couldn't install $out; add it later"
+
+	# ---- what's here now: kept as a backup of its own, and for the undo
+	ts=$(date +%Y%m%d-%H%M%S)
+	collect "$work/before"
+	( umask 077; tar -C "$work/before" -czf "$BACKUP_DIR/before-restore-$ts.tar.gz" . )
+	echo "this server as it was: $BACKUP_DIR/before-restore-$ts.tar.gz"
+	bk=$(mktemp -d "$BACKUP_DIR/.restore-XXXXXX")
+	swapping=1
+	# keep_other FILE: another server's profile by the same name in this folder isn't in that copy
+	keep_other() { [[ ! -f "$1" ]] || { mkdir -p "$BACKUP_DIR/replaced-$ts"; chmod 700 "$BACKUP_DIR/replaced-$ts"; cp -p "$1" "$BACKUP_DIR/replaced-$ts/"; }; }
+
+	# ---- OpenVPN
+	if m_has openvpn; then
+		save "$ODIR"
+		mapfile -t profs < <(ovpn_profiles)
+		merge_conf "$work/b/openvpn/server.conf" "$OVPN_SERVER_CONF" > "$work/server.conf"
+		rm -rf "${ODIR:?}.vpnsync-new"
+		cp -a "$work/b/openvpn" "$ODIR.vpnsync-new"
+		cat "$work/server.conf" > "$ODIR.vpnsync-new/server.conf"; chmod 644 "$ODIR.vpnsync-new/server.conf"
+		[[ ! -f "$OVPN_FALLBACK_CONF" ]] || cp -p "$OVPN_FALLBACK_CONF" "$ODIR.vpnsync-new/"
+		chown --reference="$ODIR" "$ODIR.vpnsync-new"; chmod --reference="$ODIR" "$ODIR.vpnsync-new"
+		# OpenVPN reads it after it has dropped its rights
+		if [[ -f "$ODIR.vpnsync-new/crl.pem" ]]; then chown "nobody:$(nobody_group)" "$ODIR.vpnsync-new/crl.pem"; fi
+		save ${profs[@]+"${profs[@]}"}
+		rm -rf "${ODIR:?}"; mv "$ODIR.vpnsync-new" "$ODIR"
+		! command -v restorecon >/dev/null || restorecon -RF "$ODIR" 2>/dev/null || true
+		[[ ${#profs[@]} -eq 0 ]] || rm -f "${profs[@]}"
+		for f in "$work"/b/profiles/openvpn/*.ovpn; do [[ -f "$f" ]] || continue; n="$OVPN_DIR/${f##*/}"; keep_other "$n"; save "$n"; install -m 600 "$f" "$OVPN_DIR/"; done
+		if [[ -f "$work/b/scripts/openvpn-install.sh" ]]; then save "$OVPN_DIR/openvpn-install.sh"; install -m 700 "$work/b/scripts/openvpn-install.sh" "$OVPN_DIR/"; fi
+		systemctl restart openvpn-server@server.service && wait_listening "$(m_get openvpn 2)" "$(m_get openvpn 3)" || die "OpenVPN didn't start with the backup's settings"
+		[[ ! -f "$OVPN_FALLBACK_CONF" ]] || systemctl restart openvpn-server@server-b.service || true
+		echo "OpenVPN: $(ovpn_certs | wc -l) device(s)"
+	fi
+
+	# ---- WireGuard
+	if m_has wireguard; then
+		mapfile -t profs < <(wg_profiles)
+		save "$WG_CONF" ${profs[@]+"${profs[@]}"}
+		for f in ${profs[@]+"${profs[@]}"}; do
+			save "${f%.conf}-wireguard-qr.png"; rm -f "${f:?}" "${f%.conf}-wireguard-qr.png"
+		done
+		if [[ "$(cat /proc/sys/net/ipv6/conf/default/disable_ipv6 2>/dev/null || echo 1)" == 0 ]]; then cat "$work/b/wireguard/wg0.conf" > "$WG_CONF"
+		else      # no IPv6 at all here: wg-quick would stop at the first IPv6 address
+			sed -E '/^(Address|AllowedIPs)[[:space:]]*=/ s/,[[:space:]]*[0-9A-Fa-f]*:[0-9A-Fa-f:]*\/[0-9]+//g' "$work/b/wireguard/wg0.conf" > "$WG_CONF"
+			echo "! this server has no IPv6; the devices' IPv6 addresses were left out"
+		fi
+		chmod 600 "$WG_CONF"
+		for f in "$work"/b/profiles/wireguard/*.conf; do
+			[[ -f "$f" ]] || continue
+			n="$WG_DIR/${f##*/}"; keep_other "$n"; save "$n" "${n%.conf}-wireguard-qr.png"; install -m 600 "$f" "$n"
+		done
+		if [[ -f "$work/b/scripts/wireguard-install.sh" ]]; then save "$WG_DIR/wireguard-install.sh"; install -m 700 "$work/b/scripts/wireguard-install.sh" "$WG_DIR/"; fi
+		systemctl restart wg-quick@wg0.service && wait_listening udp "$(m_get wireguard 2)" || die "WireGuard didn't start with the backup's settings"
+		echo "WireGuard: $(wg_peers | wc -l) device(s)"
+	fi
+
+	# ---- Reality and the add-ons: their keys and users
+	if m_has reality; then
+		save "$XRAY_CONF" "$REALITY_KEYS" "$REALITY_HELD"
+		n=$(reality_key version)
+		{ grep -v '^version ' "$work/b/reality/keys"; echo "version $n"; } > "$REALITY_KEYS"; chmod 600 "$REALITY_KEYS"
+		cat "$work/b/reality/config.json" > "$XRAY_CONF"; chmod 640 "$XRAY_CONF"; chgrp "$(nobody_group)" "$XRAY_CONF"
+		rm -f "${REALITY_HELD:?}"; [[ ! -f "$work/b/reality/held" ]] || install -m 600 "$work/b/reality/held" "$REALITY_HELD"
+		systemctl reset-failed xray.service 2>/dev/null || true
+		systemctl restart xray.service && wait_listening tcp "$(m_get reality 2)" || die "Reality didn't start with the backup's settings"
+		echo "VLESS + Reality: restored"
+	fi
+	for id in $LINK_ADDONS; do
+		m_has "addon $id" || continue
+		save "$ADDON_DIR/$id" "$ADDON_DIR/$id.held"
+		for f in "$work/b/addons/$id"/*; do
+			[[ "${f##*/}" != held ]] || continue
+			cat "$f" > "$ADDON_DIR/$id/${f##*/}"
+		done
+		chgrp -R "$(nobody_group)" "$ADDON_DIR/$id"; chmod 750 "$ADDON_DIR/$id"; chmod 640 "$ADDON_DIR/$id"/*
+		rm -f "$ADDON_DIR/$id.held"; [[ ! -f "$work/b/addons/$id/held" ]] || install -m 600 "$work/b/addons/$id/held" "$ADDON_DIR/$id.held"
+		systemctl reset-failed "vpnsync-$id.service" 2>/dev/null || true
+		n=$(addon_get "$id" PORTS)
+		systemctl restart "vpnsync-$id.service" && wait_listening "${n%% *}" "${n##* }" || die "$id didn't start with the backup's settings"
+		echo "$(addon_get "$id" NAME): restored"
+	done
+
+	# ---- limits, last days, pauses and usage (a day that's counted here already stays)
+	for f in limits.tsv paused.tsv expiry.tsv allow.tsv tz; do
+		save "$USAGE/$f"; rm -f "${USAGE:?}/$f"
+		[[ ! -f "$work/b/usage/$f" ]] || install -m 600 "$work/b/usage/$f" "$USAGE/$f"
+	done
+	for f in "$work"/b/usage/day-*.tsv; do
+		[[ -f "$f" && ! -s "$USAGE/${f##*/}" ]] || continue
+		save "$USAGE/${f##*/}"; install -m 600 "$f" "$USAGE/${f##*/}"
+	done
+
+	# who has been taken out of Reality and the add-ons: those that are and aren't paused are put back by the
+	# next count, and the paused ones taken out again (of a VPN that's here and wasn't in the backup, too)
+	save "$USAGE/held.tsv"; touch "$USAGE/paused.tsv"
+	comm -23 <(held_names) <(cut -f1 "$USAGE/paused.tsv" | sort -u) > "$work/held"; install -m 600 "$work/held" "$USAGE/held.tsv"
+
+	# ---- it's all in place: the rest can be done again, and a failure only says so
+	swapping=0; trap - INT TERM HUP; trap '' PIPE; set +e
+	here=""
+	if [[ -f "$OVPN_FALLBACK_CONF" ]]; then here="$(ovpn_proto "$OVPN_FALLBACK_CONF") $(ovpn_port "$OVPN_FALLBACK_CONF")"; fi
+	p=""; ! m_has second || p="$(m_get second 2) $(m_get second 3)"
+	drop_lock; usage_unlock                       # (what follows takes the locks itself)
+	if m_has openvpn && [[ "$here" != "$p" ]]; then
+		[[ -z "$here" ]] || "$SBIN/vpn-openvpn-fallback" disable --no-profiles >/dev/null || echo "! couldn't turn off OpenVPN's second port"
+		# shellcheck disable=SC2086
+		[[ -z "$p" ]] || "$SBIN/vpn-openvpn-fallback" enable $p --no-profiles >/dev/null || echo "! OpenVPN's second port ($p) isn't on; turn it on again later"
+	fi
+	# the address the profiles have, so that a host name which still leads to the old server stays in them
+	n=$(m_get endpoint 2)
+	if [[ "$n" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then mkdir -p /var/lib/vpn-sync; echo "$n" > /var/lib/vpn-sync/moved-from; chmod 644 /var/lib/vpn-sync/moved-from; fi
+	"$SBIN/vpn-endpoint-sync" ${ip:+--ip "$ip"} >/dev/null || echo "! couldn't look up this server's address; the profiles still have the old one (sync again)"
+	! have_reality || "$SBIN/vpn-reality" profiles || echo "! the Reality links weren't written"
+	"$SBIN/vpn-addon" profiles || echo "! the add-on links weren't written"
+	timers start; stopped=0
+	"$SBIN/vpn-usage" collect || echo "! limits and pauses start with the next count"
+	! sub_on || "$SBIN/vpn-sub" render || echo "! the subscriptions weren't updated"
+	echo "devices: $(grep '^device ' "$work/b/manifest" | cut -d' ' -f2 | paste -sd, - | sed 's/,/, /g')"
+	while read -r _ n; do echo "! not in the backup, set up again: $n"; done < <(grep '^left-out ' "$work/b/manifest" || true)
+	echo "RESTORED=$(m_get created 2)"
+	exit 0
+}
+
+case "${1:-}" in
+create) [[ $# -eq 1 ]] || { show_usage >&2; exit 64; }; create ;;
+restore) shift; restore "$@" ;;
+present) present ;;
+-h|--help) show_usage ;;
+*) show_usage >&2; exit 64 ;;
+esac

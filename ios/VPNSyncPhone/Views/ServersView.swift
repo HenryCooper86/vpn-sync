@@ -30,6 +30,7 @@ struct ServersView: View {
             }
             .navigationDestination(for: String.self) { name in
                 if let live = store.live[name] { ServerView(name: name, live: live) }
+                else { GoneView() }          // removed, or renamed by an import, while it was open
             }
             .sheet(isPresented: $settings) { SettingsView() }
             .onChange(of: store.pendingImport) { _, d in if d != nil { settings = false } }     // the import sheet is next
@@ -149,4 +150,9 @@ struct ServicesStrip: View {
             }
         }
     }
+}
+
+private struct GoneView: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View { Color.clear.onAppear { dismiss() } }
 }

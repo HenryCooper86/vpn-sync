@@ -27,12 +27,13 @@ the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
   - Devices: who's online (live, from `vpn-status --watch`), how and from where (address and
     port), speed, usage today / this month, the limit meter, Paused badge.
   - Device sheet: its connection on each VPN (the server port, its own address and port, its VPN
-    address), Pause/Resume Internet, Set/Edit/Remove Usage Limit, profiles (WireGuard QR
-    full screen; share or save the `.conf`, `.ovpn`, `.mobileconfig`, `.sswan`, `.p12`),
+    address), Pause/Resume Internet, Set/Edit/Remove Usage Limit, its last day, profiles (WireGuard QR
+    full screen; share or save the `.conf`, `.ovpn` and links),
     Remove Device (confirm).
   - Traffic: speed chart (download above, upload below), today's VPN data, server traffic per
     day (vnstat), data per device this month (server-side counts).
-  - Activity: connects/disconnects and limit events while the app is open.
+  - Activity: connects/disconnects and limit events while the app is open, and the 24-hour report
+    the server keeps (`vpn-report`).
   - Toolbar: Add Device; services menu (start/stop/restart each VPN, reboot, with confirmation;
     Stop/Start Server on Lightsail when the export included the Lightsail key; stopping closes the
     server's VPN ports in the Lightsail firewall and starting opens them again, SSH stays open).
@@ -55,7 +56,7 @@ or a Mac sync updates it.
   host. One connection per server is shared by the live stream and every command.
 - **Commands:** exactly the Mac CLI's remote commands, with `sudo -n` when the user isn't root:
   `vpn-status --watch 3` (one stream per server while the app is open), `vpn-usage report |
-  limit | pause | resume`, `vpn-service`, `vpn-add-client`, `vpn-remove-client`,
+  limit | expire | pause | resume`, `vpn-report`, `vpn-probe-info iphone`, `vpn-service`, `vpn-add-client`, `vpn-remove-client`,
   `vpn-endpoint-sync [--dry-run]`, `vpn-export-profiles --device NAME` (one device's files as an
   uncompressed tar) and `vpn-export-profiles --hashes`.
 
@@ -71,7 +72,7 @@ import replaces servers with the same name.
 
 ## Code layout
 
-- `shared/` — Foundation-only code compiled into both apps: live types (OVPN/WG/IKE
+- `shared/` — Foundation-only code compiled into both apps: live types (OpenVPN/WireGuard
   connections, rates, services, events, traffic points), the usage/limit model and its
   parsing, byte/speed formatting.
 - `ios/` — `VPNSyncPhone.xcodeproj` (synchronized folder, Swift packages above) and the app:

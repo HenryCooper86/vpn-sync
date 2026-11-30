@@ -96,7 +96,11 @@ echo "backed up ${#files[@]} files to $bk"
 firewalld=0
 [[ $DRY == 0 ]] && firewalld_on && firewalld=1
 
+# whatever stops this from here on: everything is put back
 restore() {
+	local rc=$?
+	set +e; trap '' PIPE INT TERM HUP EXIT          # (the caller may be gone, with the VPN it came through)
+	[[ $rc -ne 0 ]] || return 0
 	echo "putting the old port back" >&2
 	[[ -f "$unit_file" ]] && sysd stop "$fw_unit" >/dev/null 2>&1 || true
 	for f in "${files[@]}"; do cp -p "$bk$f" "$f"; done
@@ -108,7 +112,9 @@ restore() {
 	[[ -f "$unit_file" ]] && sysd start "$fw_unit" || true
 	sysd restart "$unit" || true
 	drop_lock; usage_collect
+	exit $rc
 }
+trap restore EXIT; trap 'exit 130' INT TERM HUP PIPE
 
 # ---- change it
 # the firewall unit's ExecStop removes the rules it added, so stop it while it still has the old port
@@ -144,11 +150,12 @@ if [[ $DRY == 0 && $vpn == openvpn ]] && selinux_on; then
 	semanage port -a -t openvpn_port_t -p "$proto" "$port" 2>/dev/null || true
 fi
 sysd daemon-reload
-[[ -f "$unit_file" ]] && { sysd start "$fw_unit" || { restore; die "the firewall rules didn't load; nothing changed"; }; }
-sysd restart "$unit" || { restore; die "$vpn didn't start on ${proto^^} $port; it's back on ${old_proto^^} $old_port"; }
+[[ -f "$unit_file" ]] && { sysd start "$fw_unit" || die "the firewall rules didn't load; nothing changed"; }
+sysd restart "$unit" || die "$vpn didn't start on ${proto^^} $port; it goes back to ${old_proto^^} $old_port"
 
 # ---- is it listening?
-[[ $DRY == 1 ]] || wait_listening "$proto" "$port" || { restore; die "$vpn isn't listening on ${proto^^} $port; it's back on ${old_proto^^} $old_port"; }
+[[ $DRY == 1 ]] || wait_listening "$proto" "$port" || die "$vpn isn't listening on ${proto^^} $port; it goes back to ${old_proto^^} $old_port"
+trap - EXIT INT TERM HUP PIPE
 
 if [[ $firewalld == 1 && "$port/$proto" != "$old_port/$old_proto" ]]; then
 	firewall-cmd -q --remove-port="$old_port/$old_proto" 2>/dev/null || true

@@ -17,7 +17,7 @@ extension Model {
     /// Memory or disk past 90%: a notification, at most once every 6 hours per server.
     func healthChanged(_ s: String, _ h: ServerHealth) {
         let w = h.warnings
-        guard !w.isEmpty, limitAlerts else { return }
+        guard !w.isEmpty, notify else { return }
         let key = "healthAlert.\(s)"
         let last = UserDefaults.standard.double(forKey: key)
         guard Date().timeIntervalSince1970 - last > 6 * 3600 else { return }
