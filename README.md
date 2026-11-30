@@ -34,7 +34,7 @@ the install you have, or makes a new one, and puts every server and device in on
 |---|---|
 | **See** | Who's online, on which VPN, from which country, how fast, and how much data each device used. A 24-hour report of connects, drops and why |
 | **Control** | Add and remove devices on every VPN at once, set data limits and a last day, pause a device, restart a VPN |
-| **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes |
+| **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes. One subscription address per device for the link VPNs |
 | **Blocked networks** | Finds out which VPN your network blocks, and which one still works. Adds VLESS + Reality, Hysteria2, Shadowsocks 2022 or TUIC |
 | **Server care** | CPU, memory and disk, with alerts, also sent by the server itself. Encrypted backups, and moving to another server (from the terminal). One-click add-ons: AdGuard Home, fail2ban, security updates |
 | **AWS Lightsail** | Start, stop, snapshots, static IP, firewall ports and the monthly data allowance |

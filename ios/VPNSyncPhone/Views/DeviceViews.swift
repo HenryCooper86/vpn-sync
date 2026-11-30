@@ -123,6 +123,7 @@ struct DeviceSheet: View {
     @State private var confirmClear = false
     @State private var qr: String?
     @State private var busy = false
+    @StateObject private var sub = DeviceSubscription()
 
     var body: some View {
         let n = device.name
@@ -144,6 +145,7 @@ struct DeviceSheet: View {
                 usageSection(n)
                 DeviceReportSection(server: server, name: n, live: live)
                 profilesSection
+                SubscriptionSection(sub: sub, server: server, device: n, qr: $qr)
                 Section {
                     Button("Remove Device…", role: .destructive) { confirmRemove = true }
                 } footer: {
@@ -162,6 +164,7 @@ struct DeviceSheet: View {
                 Button("Remove \(n)", role: .destructive) { remove() }
             } message: { Text("Its profiles stop working on every VPN.") }
             .task { await loadFiles() }
+            .task { await sub.load(device.name, server: server, store: store) }
             // the files are deleted in the background (they hold private keys)
             .onChange(of: phase == .active && !store.locked) { _, ready in
                 if ready, !loadingFiles, !files.allSatisfy({ FileManager.default.fileExists(atPath: $0.url.path) }) || files.isEmpty { Task { await loadFiles() } }
@@ -257,12 +260,6 @@ struct DeviceSheet: View {
         [platform == "-" || platform.isEmpty ? nil : clientPlatformName(platform), prettyClientApp(app)].compactMap { $0 }.joined(separator: clauseSep)
     }
 
-    /// A link holds the device's key: it stays off the other devices' clipboards, and goes after 2 minutes.
-    private func copySecret(_ text: String) {
-        UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: text]],
-                                      options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
-    }
-
     private func loadFiles() async {
         loadingFiles = true; filesError = nil
         defer { loadingFiles = false }
@@ -299,6 +296,100 @@ struct DeviceSheet: View {
     }
 }
 
+/// A link holds the device's key: it stays off the other devices' clipboards, and goes after 2 minutes.
+private func copySecret(_ text: String) {
+    UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: text]],
+                                  options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
+}
+
+/// The device's subscription address (vpn-sub), or why it has none. Loaded by the sheet, not by its
+/// section: a list's rows come and go as it scrolls.
+@MainActor
+final class DeviceSubscription: ObservableObject {
+    @Published private(set) var state: Subscription?
+    @Published private(set) var address: String?
+    @Published private(set) var note: String?
+    @Published private(set) var loading = false
+
+    func load(_ device: String, server: String, store: Store) async {
+        await work {
+            let r = try await store.run(server, "/usr/local/sbin/vpn-sub status", timeout: 30)
+            guard r.code == 0, let s = Subscription.parse(r.text) else {
+                self.note = r.stderr.contains("not found") || r.code == 127
+                    ? String(localized: "\(server)'s tools are too old for this. Run Set Up for it on the Mac.") : self.reason(r)
+                return
+            }
+            self.state = s
+            guard s.on else {
+                self.note = String(localized: "Subscriptions are off on \(server). Turn them on in VPN Sync on the Mac: the + next to its services.")
+                return
+            }
+            try await self.fetch("link", device, server, store)
+        }
+    }
+
+    /// A new address; the old one stops working.
+    func rotate(_ device: String, server: String, store: Store) async {
+        await work { try await self.fetch("rotate", device, server, store) }
+    }
+
+    private func work(_ what: () async throws -> Void) async {
+        guard !loading else { return }
+        loading = true; note = nil
+        defer { loading = false }
+        do { try await what() } catch { if !Task.isCancelled { note = error.localizedDescription } }
+    }
+
+    private func fetch(_ what: String, _ device: String, _ server: String, _ store: Store) async throws {
+        let r = try await store.run(server, "/usr/local/sbin/vpn-sub \(what) \(shellQuoted(device))", timeout: 60)
+        if r.code == 0, let a = Subscription.address(in: r.text) { address = a }
+        else if r.code == Subscription.noLinks { address = nil; note = Subscription.noLinksText(device, server) }
+        else { note = reason(r) }
+    }
+
+    private func reason(_ r: CommandResult) -> String {
+        let t = (r.stderr.isEmpty ? r.text : r.stderr).split(separator: "\n").last.map(String.init) ?? ""
+        return r.code < 0 ? SSHError.closed.localizedDescription
+            : t.isEmpty ? String(localized: "The server said no (exit \(r.code)).") : t.replacingOccurrences(of: "vpn-sub: ", with: "")
+    }
+}
+
+/// Turning subscriptions on is for the Mac.
+struct SubscriptionSection: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject var sub: DeviceSubscription
+    let server: String
+    let device: String
+    @Binding var qr: String?
+    @State private var confirmNew = false
+
+    var body: some View {
+        Section {
+            if sub.loading { HStack { ProgressView(); Text("Getting the address…").foregroundStyle(.secondary) } }
+            if let address = sub.address {
+                HStack {
+                    Label("Subscription address", systemImage: "link.badge.plus")
+                    Spacer()
+                    Button { qr = address } label: { Image(systemName: "qrcode") }.buttonStyle(.borderless)
+                        .accessibilityLabel("QR code of the subscription address")
+                    Button { copySecret(address); store.show(String(localized: "Subscription address copied")) } label: { Image(systemName: "doc.on.doc") }
+                        .buttonStyle(.borderless).accessibilityLabel("Copy Address")
+                    ShareLink(item: address) { Image(systemName: "square.and.arrow.up") }.buttonStyle(.borderless)
+                        .accessibilityLabel("Share the subscription address")
+                }
+                Button("New Address…", systemImage: "arrow.triangle.2.circlepath") { confirmNew = true }.disabled(sub.loading)
+                    .confirmationDialog("Make a new address for \(device)?", isPresented: $confirmNew, titleVisibility: .visible) {
+                        Button("Make New Address", role: .destructive) { Task { await sub.rotate(device, server: server, store: store) } }
+                    } message: { Text("The old address stops working at once. Apps that use it need the new one; what they already loaded keeps working.") }
+            }
+            if let p = sub.state?.certificateProblem() { Text(p).font(.footnote).foregroundStyle(.orange) }
+            if let note = sub.note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+        } header: { Text("Subscription") } footer: {
+            if sub.address != nil { Text(Subscription.about + "\n" + Subscription.secret) }
+        }
+    }
+}
+
 private struct QRText: Identifiable { let text: String; var id: String { text } }
 
 /// A full-screen WireGuard QR code, bright for scanning.
@@ -310,13 +401,15 @@ struct QRView: View {
     @State private var before: CGFloat?
     var body: some View {
         VStack(spacing: 20) {
-            Text(text.hasPrefix("[Interface]") ? "Scan with the WireGuard app" : "Scan with Shadowrocket, Streisand or V2Box").font(.headline)
+            Text(text.hasPrefix("[Interface]") ? "Scan with the WireGuard app"
+                 : text.hasPrefix("https://") ? "Scan to add the subscription" : "Scan with Shadowrocket, Streisand or V2Box").font(.headline)
             Text(name).font(.largeTitle.weight(.bold))
             if let img = qrImage(text) {
                 Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
                     .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 20)).padding(.horizontal, 24)
             }
-            Text("This code holds the device's private key. Don't share it.").font(.footnote).foregroundStyle(.secondary)
+            Text(text.hasPrefix("https://") ? "Anyone with this code can use the VPN as this device. Don't share it."
+                 : "This code holds the device's private key. Don't share it.").font(.footnote).foregroundStyle(.secondary)
             Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
         }
         .padding()

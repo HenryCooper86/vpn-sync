@@ -84,6 +84,20 @@ The **+** next to the services installs more on a server:
 - Removing an add-on takes out what it installed and restores the settings it changed. Packages it
   pulled in may stay. A custom script's files stay too.
 
+## Subscriptions
+
+One https address per device, with its Reality, Hysteria2, Shadowsocks and TUIC servers. Shadowrocket,
+Stash, Hiddify, Streisand or V2Box reads it again by itself, so new servers and changed links arrive
+without sending anything. Apps that read Clash profiles also get Chinese sites going direct.
+
+- **Turn on** per server: the **+** next to its services, **Subscriptions** → **Turn On…**. The server makes a
+  Let's Encrypt account and gets a certificate for its IP. It needs TCP 80 and 8446, opened for you on Lightsail.
+- **A device's address:** **Subscription Address…** in its menu on the Mac, or its page on the iPhone: QR code,
+  copy, and **New Address…**, which makes the old one useless.
+- The address has the server's IP in it. With a static IP it stays; otherwise a new IP means a new address.
+- **Several servers in one address** is for the terminal, as it gives the holder those servers too:
+  `vpn-sync sub <server> push <device> <other server>`.
+
 ## Backup and migration
 
 From the terminal:
@@ -213,7 +227,7 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   server and the device, never where it connects from. The address is kept on the server, readable by
   root, and not on the Mac.
 - **Subscription addresses** hold a device's VPN secrets. Treat them like passwords;
-  `vpn-sync sub <server> rotate <device>` replaces one.
+  **New Address…**, or `vpn-sync sub <server> rotate <device>`, replaces one.
 
 ## Limits worth knowing
 

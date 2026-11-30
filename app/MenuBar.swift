@@ -384,7 +384,7 @@ func openPanelPreviewIfRequested(_ m: Model) {
 }
 @MainActor var panelPreviewWindow: NSWindow?
 
-/// Test hook: VPNSYNC_PREVIEW=settings|servers|addserver|edit|add|batch|qr|limit|report opens that window or
+/// Test hook: VPNSYNC_PREVIEW=settings|servers|addserver|edit|add|batch|qr|limit|report|subscription opens that window or
 /// sheet a few seconds after launch, for screenshots without clicking.
 @MainActor
 func openSheetPreviewIfRequested(_ m: Model) {
@@ -402,6 +402,8 @@ func openSheetPreviewIfRequested(_ m: Model) {
         case "qr": m.qrDevice = m.devices.first { $0.hasQR }
         case "ports": m.portsTarget = PortsTarget(server: m.server)
         case "install": m.installServer = m.server
+        case "subscription":
+            if let d = m.devices.first?.name { m.subscriptionTarget = SubscriptionTarget(server: m.server, device: d) }
         case "addons": m.addonsTarget = PortsTarget(server: m.server)
         case "report": m.reportTarget = ReportTarget(server: m.server, device: ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_DEVICE"])
         case "limit":

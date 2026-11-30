@@ -134,6 +134,7 @@ X
 served() { ls "/var/lib/vpn-sync-sub/www/$(printf %s "$1" | sha256sum | cut -d' ' -f1)" 2>/dev/null | wc -l; }
 ok "a device's files are served" "$(served "$t")" 2
 rm $P/reality/one.txt; vpn-remove-client one >/dev/null; ok "a removed device's address is dead" "$(served "$t")" 0
+vpn-add-client bare >/dev/null; vpn-sub link bare >/dev/null 2>&1; ok "a device without links has no address" $? 66; vpn-sub rotate bare >/dev/null 2>&1; ok "nor a new one" $? 66; vpn-remove-client bare >/dev/null
 vpn-add-client one >/dev/null; v one; ok "and stays dead" "$([[ "$(vpn-sub link one)" == *"$t" ]] && echo same || echo new)" new
 t=$(vpn-sub link two); t=${t##*/}; miss=0; ( for _ in 1 2 3 4 5 6; do vpn-sub render & done; wait ) & p=$!
 while kill -0 $p 2>/dev/null; do [[ "$(served "$t")" == 2 ]] || miss=1; done; ok "always something to serve" $miss 0

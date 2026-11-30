@@ -12883,6 +12883,327 @@
           }
         }
       }
+    },
+    "%@ has no Reality, Hysteria2, Shadowsocks or TUIC link on %@, so there's nothing to put in its address. Install one of them on %@ first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 在 %2$@ 上没有 Reality、Hysteria2、Shadowsocks 或 TUIC 链接，地址里没有内容可放。请先在 %3$@ 上安装其中一种。"
+          }
+        }
+      }
+    },
+    "Accept and Turn On": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接受并开启"
+          }
+        }
+      }
+    },
+    "Anyone with this address can use the VPN as this device. Send it only to whoever uses the device.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任何拿到这个地址的人都能以这台设备的身份使用 VPN。只发给使用这台设备的人。"
+          }
+        }
+      }
+    },
+    "Anyone with this code can use the VPN as this device. Don't share it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任何拿到这个二维码的人都能以这台设备的身份使用 VPN。请勿分享。"
+          }
+        }
+      }
+    },
+    "Copy Address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制地址"
+          }
+        }
+      }
+    },
+    "Every subscription address on %@ stops working. Turning them on again makes new ones. The devices' links and profiles stay.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 上的所有订阅地址都会失效。再次开启会生成新地址。设备的链接和配置文件不受影响。"
+          }
+        }
+      }
+    },
+    "Getting the address…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在获取地址…"
+          }
+        }
+      }
+    },
+    "Make New Address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生成新地址"
+          }
+        }
+      }
+    },
+    "Make a new address for %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为 %@ 生成新地址？"
+          }
+        }
+      }
+    },
+    "New Address…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新地址…"
+          }
+        }
+      }
+    },
+    "One address with the device's Reality, Hysteria2, Shadowsocks and TUIC servers. Add it as a subscription in Shadowrocket, Stash, Hiddify, Streisand or V2Box: the app picks up new and changed servers by itself. The address has this server's IP in it, so a new IP means a new address.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一个地址包含这台设备的 Reality、Hysteria2、Shadowsocks 和 TUIC 服务器。在 Shadowrocket、Stash、Hiddify、Streisand 或 V2Box 中添加为订阅后，应用会自动获取新增和更改的服务器。地址中带有这台服务器的 IP，IP 变化后地址也会改变。"
+          }
+        }
+      }
+    },
+    "QR code of the subscription address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅地址的二维码"
+          }
+        }
+      }
+    },
+    "Scan to add the subscription": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描以添加订阅"
+          }
+        }
+      }
+    },
+    "Share the subscription address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享订阅地址"
+          }
+        }
+      }
+    },
+    "Subscription": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅"
+          }
+        }
+      }
+    },
+    "Subscription Address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅地址"
+          }
+        }
+      }
+    },
+    "Subscription Address…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅地址…"
+          }
+        }
+      }
+    },
+    "Subscription address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅地址"
+          }
+        }
+      }
+    },
+    "Subscription address copied": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制订阅地址"
+          }
+        }
+      }
+    },
+    "Subscriptions": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅"
+          }
+        }
+      }
+    },
+    "Subscriptions are off on %@. Turn them on in VPN Sync on the Mac: the + next to its services.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的订阅未开启。请在 Mac 上的 VPN Sync 中开启：点按其服务旁边的 +。"
+          }
+        }
+      }
+    },
+    "The certificate ends within a day and hasn't been renewed. TCP 80 has to be open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书将在一天内到期，且尚未续期。TCP 80 必须开放。"
+          }
+        }
+      }
+    },
+    "The certificate has ended, so apps can't update from the address. The server tries again every 6 hours; TCP 80 has to be open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书已到期，应用无法通过该地址更新。服务器每 6 小时重试一次；TCP 80 必须开放。"
+          }
+        }
+      }
+    },
+    "The old address stops working at once. Apps that use it need the new one; what they already loaded keeps working.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧地址会立即失效。使用它的应用需要新地址；已加载的内容仍可使用。"
+          }
+        }
+      }
+    },
+    "The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its IP address. It needs TCP 80 and 8446: on Lightsail they're opened for you, elsewhere allow them in the provider's firewall first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器会创建一个 Let's Encrypt 账户（即接受其条款：letsencrypt.org/repository），并为其 IP 地址获取证书。需要 TCP 80 和 8446：在 Lightsail 上会自动开放，其他服务商请先在其防火墙中放行。"
+          }
+        }
+      }
+    },
+    "Turn Off…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭…"
+          }
+        }
+      }
+    },
+    "Turn On…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启…"
+          }
+        }
+      }
+    },
+    "Turn off subscriptions for %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭 %@ 的订阅？"
+          }
+        }
+      }
+    },
+    "Turn on subscriptions for %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启 %@ 的订阅？"
+          }
+        }
+      }
+    },
+    "Turning off subscriptions on %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在关闭 %@ 的订阅…"
+          }
+        }
+      }
+    },
+    "Turning on subscriptions on %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在开启 %@ 的订阅…"
+          }
+        }
+      }
+    },
+    "on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已开启"
+          }
+        }
+      },
+      "comment": "subscriptions are on"
     }
   },
   "version": "1.0"

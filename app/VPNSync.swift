@@ -106,6 +106,7 @@ final class Model: ObservableObject {
     @Published var portsTarget: PortsTarget?
     @Published var addonsTarget: PortsTarget?
     @Published var reportTarget: ReportTarget?
+    @Published var subscriptionTarget: SubscriptionTarget?
     @Published var selecting = false
     @Published var selection: Set<String> = []
     @Published var confirmRemoval: [String]?
@@ -744,6 +745,7 @@ struct DeviceRow: View {
                             }
                         }
                     }
+                    Button("Subscription Address…") { m.subscriptionTarget = SubscriptionTarget(server: m.server, device: device.name) }
                     Divider()
                     Menu("Device Type") {
                         Toggle("Automatic (\(autoKind.label))", isOn: Binding(
@@ -1051,6 +1053,7 @@ struct ContentView: View {
             if m.monitoring { m.startMonitoring() }
         }
         .sheet(item: $m.qrDevice) { QRSheet(device: $0) }
+        .sheet(item: $m.subscriptionTarget) { SubscriptionSheet(target: $0).environmentObject(m) }
         // on its own view: many .sheet modifiers on one view don't all present
         .background(Color.clear.sheet(item: $m.limitTarget) { LimitSheet(target: $0).environmentObject(m) })
         .background(Color.clear.sheet(item: $m.portsTarget) { ChangePortsSheet(server: $0.server).environmentObject(m) })

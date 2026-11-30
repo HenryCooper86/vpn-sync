@@ -29,7 +29,7 @@ the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
   - Device sheet: its connection on each VPN (the server port, its own address and port, its VPN
     address), Pause/Resume Internet, Set/Edit/Remove Usage Limit, its last day, profiles (WireGuard QR
     full screen; share or save the `.conf`, `.ovpn` and links),
-    Remove Device (confirm).
+    its subscription address (`vpn-sub`; turned on from the Mac), Remove Device (confirm).
   - Traffic: speed chart (download above, upload below), today's VPN data, server traffic per
     day (vnstat), data per device this month (server-side counts).
   - Activity: connects/disconnects and limit events while the app is open, and the 24-hour report

@@ -7,7 +7,7 @@
 #                                   for its checks, every few days) and the file server (TCP 8446).
 #                                   --accept-tos: you accept Let's Encrypt's terms; an account is made
 #   vpn-sub disable                 everything off and deleted, every link dead
-#   vpn-sub link NAME               the device's address (made on first use)
+#   vpn-sub link NAME               the device's address (made on first use); 66: it has no links to put in it
 #   vpn-sub rotate NAME             a new address; the old one stops working
 #   vpn-sub put SERVER < tar        links on another server for named devices here (<name>.txt each);
 #                                   VPN Sync sends only the ones you say belong to the same person
@@ -171,7 +171,9 @@ link|rotate)
 	n="${2:-}"; [[ "$n" =~ $NAME_RE ]] && has_line "$n" "$(names)" || die "no device named '$n'"
 	if [[ "$1" == rotate ]]; then drop_tokens "$n"; render; fi
 	t=$(token "$n")
-	[[ -d "$WWW/www/$(printf %s "$t" | sha256sum | cut -d' ' -f1)" ]] || render
+	d="$WWW/www/$(printf %s "$t" | sha256sum | cut -d' ' -f1)"
+	[[ -d "$d" ]] || render
+	[[ -d "$d" ]] || { echo "vpn-sub: $n has no Reality, Hysteria2, Shadowsocks or TUIC link on this server yet" >&2; exit 66; }
 	echo "https://$(get ip):$(get port)/s/$t" ;;
 forget)
 	shift

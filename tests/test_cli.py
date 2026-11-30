@@ -314,6 +314,13 @@ class Firewall(CLI_):
         rc, out = self.run_cli("sub", "tokyo", "off"); self.assertEqual(rc, 0, out)
         self.assertEqual(self.changes()[-2:], [("close", "tcp", 80, 80), ("close", "tcp", 8446, 8446)])
 
+    def test_sub_link_and_its_exit_codes(self):
+        a = "https://203.0.113.1:8446/s/" + "a" * 43
+        self.ssh([["vpn-sub link tv", 0, a + "\n"], ["vpn-sub rotate tv", 0, a + "\n"], ["vpn-sub link pc", 66, "vpn-sub: pc has no link\n"], ["test -x", 0, ""]])
+        for what in ("link", "rotate"):
+            rc, out = self.run_cli("sub", "tokyo", what, "tv"); self.assertEqual(rc, 0, out); self.assertEqual(out.splitlines()[-1], a)
+        rc, out = self.run_cli("sub", "tokyo", "link", "pc"); self.assertEqual(rc, 66, out)         # the apps tell it by the code
+
     def test_a_lost_connection_after_the_port_moved(self):
         self.aws({"get-instance-port-states": OPEN})
         self.ssh([["vpn-set-port", 255, "", "once"], ["vpn-status", 0, STATUS, "once"],

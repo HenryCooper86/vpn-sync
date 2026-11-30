@@ -220,6 +220,14 @@ enum DemoData {
     }
     private static func paused(_ s: Server, _ d: Device) -> Bool { s.paused.contains { $0.name == d.name } }
 
+    /// vpn-sub's answers: subscriptions are on, and every device has an address.
+    static func subscription(_ what: String, _ device: String, server: String) -> [String] {
+        let ip = DemoData.server(server)?.ip ?? "198.51.100.1"
+        if what == "status" { return ["SUB\ton\t8446\t\(ip)\t\(Int(Date().timeIntervalSince1970) + 5 * 86400)"] }
+        let mark = (device + "-" + what + "-demo-demo-demo-demo-demo-demo-demo-demo-demo").filter { $0.isLetter || $0.isNumber || $0 == "-" }
+        return ["https://\(ip):8446/s/" + String(mark.prefix(43))]
+    }
+
     /// vpn-export-profiles --list
     static func deviceList(_ name: String) -> [String] {
         guard let s = server(name) else { return [] }

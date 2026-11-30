@@ -47,6 +47,7 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         liveState()
         deviceKinds()
         report()
+        subscriptions()
         print(failed == 0 ? "all passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
     }
 
@@ -140,6 +141,26 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         // what the Mac saved as the user's choice
         check("saved kinds", ["mac", "iphone", "ipad", "androidPhone", "androidTV", "appleTV", "windows", "linux", "laptop"].allSatisfy { DeviceKind(rawValue: $0) != nil }, true)
         check("app", prettyClientApp("net.openvpn.connect.ios_3.7.4-7008"), "OpenVPN Connect 3.7.4"); check("no app", prettyClientApp("-"), nil)
+    }
+
+    // MARK: subscriptions
+
+    static func subscriptions() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let on = Subscription.parse("  trying 203.0.113.1  ok\nSUB\ton\t8446\t203.0.113.1\t1600000\n")!
+        check("on", [on.on, on.certificateProblem(now: now) == nil], [true, true])
+        check("off", Subscription.parse("SUB\toff\n"), Subscription())
+        check("neither", Subscription.parse("vpn-sync: can't reach tokyo\n") == nil, true)
+        check("no certificate", Subscription.parse("SUB\ton\t8446\t203.0.113.1\t0")!.certificateProblem(now: now) != nil, true)
+        check("ended", Subscription(on: true, certificateEnds: now).certificateProblem(now: now) != nil, true)
+        check("ends soon", Subscription(on: true, certificateEnds: now.addingTimeInterval(3600)).certificateProblem(now: now) != nil, true)
+        check("off has no problem", Subscription().certificateProblem(now: now) == nil, true)
+        let a = "https://203.0.113.1:8446/s/" + String(repeating: "aB3_-x9", count: 6) + "z"
+        check("address", Subscription.address(in: "  trying 203.0.113.1  ok\n\(a)\n"), a)
+        check("another address isn't one", [Subscription.address(in: "https://evil.example:8446/s/" + String(repeating: "a", count: 43)) == nil,
+                                            Subscription.address(in: "https://203.0.113.1:8446/s/short") == nil, Subscription.address(in: "see \(a)") == nil], [true, true, true])
+        check("the demo's are addresses", Subscription.address(in: DemoData.subscription("link", "tv", server: "Tokyo").joined()) != nil, true)
+        check("and change", DemoData.subscription("link", "tv", server: "Tokyo") == DemoData.subscription("rotate", "tv", server: "Tokyo"), false)
     }
 
     // MARK: the report's timeline

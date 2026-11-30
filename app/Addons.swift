@@ -62,6 +62,7 @@ struct AddonsSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         section("VPNs", vpns)
+                        SubscriptionSwitch(server: server)
                         section("Services", services)
                         customSection
                     }
