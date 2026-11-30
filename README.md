@@ -33,7 +33,7 @@ the install you have, or makes a new one, and puts every server and device in on
 | | |
 |---|---|
 | **See** | Who's online, on which VPN, from which country, how fast, and how much data each device used. A 24-hour report of connects, drops and why |
-| **Control** | Add and remove devices on every VPN at once, set data limits, a last day, internet hours and a speed cap per device or person, pause a device, restart a VPN |
+| **Control** | Add and remove devices on every VPN at once, set data limits and a last day per device or person, internet hours and a speed cap per device, pause a device, restart a VPN |
 | **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes. One subscription address per device for the link VPNs, a one-time setup link, and profiles with Chinese sites direct |
 | **Blocked networks** | Finds out which VPN your network blocks, and which one still works. Remembers what worked on each network. Adds VLESS + Reality, AmneziaWG, Hysteria2, Shadowsocks 2022 or TUIC |
 | **Server care** | CPU, memory and disk, with alerts, also sent by the server itself. Updates Xray and sing-box. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, fail2ban, security updates |

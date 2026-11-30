@@ -177,6 +177,9 @@ systemctl enable --now vnstat >/dev/null 2>&1 || true
 # shellcheck source=lib/common.sh
 . /usr/local/lib/vpn-sync/common.sh
 warn_ikev2
+# shellcheck source=lib/singbox.sh
+. /usr/local/lib/vpn-sync/singbox.sh
+sb_adopt
 if have_reality; then
 	/usr/local/sbin/vpn-reality profiles >/dev/null 2>&1 || true
 	echo "RESULT_REALITY=existing"

@@ -240,4 +240,12 @@ X
 a=$(state); touch /run/sed-fails; vpn-set-port openvpn 2222 >/dev/null 2>&1; ok "a failure half way" "$?,$([[ "$a" == "$(state)" ]] && echo same)" 4,same; rm /run/sed-fails
 rm /run/listening; vpn-set-port openvpn 2222 2>&1 | head -1 >/dev/null; touch /run/listening; ok "with the caller gone" "$([[ "$a" == "$(state)" ]] && echo same)" same
 vpn-set-port openvpn 2222 >/dev/null 2>&1; ok "and it works" "$?,$(grep -c '^port 2222' $O/server.conf)" 0,1
+# ---- a sing-box from before its mark was kept
+adopt() { ( set +u; . $L/common.sh; . $L/singbox.sh; sb_adopt; [[ -f "$SB_OURS" ]] && echo ours || echo theirs ); }
+D=/etc/vpn-sync/addons; mkdir -p $D; rm -f $D/.sing-box; echo x > /usr/local/bin/sing-box; chmod +x /usr/local/bin/sing-box; echo 'ExecStart=/usr/local/bin/sing-box run -c x' > /etc/systemd/system/vpnsync-hysteria2.service
+conf() { printf 'ID=hysteria2\nNAME="Hysteria2"\nKIND=vpn\nSOURCE=catalog\nUNITS="vpnsync-hysteria2.service"\nPORTS="udp 8444"\nLINKS=0\nINSTALLED=%s\n' "$(date -u -d "$1" +%Y-%m-%dT%H:%M:%SZ)" > $D/hysteria2.conf; }
+conf '+1 day'; ok "one that was there long before isn't taken" "$(adopt)" theirs
+conf '-1 day'; ok "nor one that's newer" "$(adopt)" theirs
+conf '+1 minute'; rm /etc/systemd/system/vpnsync-hysteria2.service; ok "nor one we don't run" "$(adopt)" theirs
+echo 'ExecStart=/usr/local/bin/sing-box run -c x' > /etc/systemd/system/vpnsync-hysteria2.service; ok "ours is" "$(adopt)" ours
 [[ $fails -eq 0 ]] && echo "all passed" || { echo "$fails failed"; exit 1; }

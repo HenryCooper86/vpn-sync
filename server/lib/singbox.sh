@@ -29,6 +29,23 @@ sb_install() {
 	echo "installed sing-box $tag"
 }
 
+# a binary from before SB_OURS was kept: it's ours when no package has it, an add-on of ours runs it, and it
+# was written in the 15 minutes before that add-on was registered
+sb_adopt() {
+	local f id at bin
+	[[ ! -f "$SB_OURS" && -x "$SB_BIN" ]] || return 0
+	if command -v dpkg >/dev/null && dpkg -S "$SB_BIN" >/dev/null 2>&1; then return 0; fi
+	if command -v rpm >/dev/null && rpm -qf "$SB_BIN" >/dev/null 2>&1; then return 0; fi
+	bin=$(stat -c %Y "$SB_BIN")
+	for f in "$ADDON_DIR"/*.conf; do
+		id=${f##*/}; id=${id%.conf}
+		[[ -f "$f" ]] && grep -qsF "ExecStart=$SB_BIN " "/etc/systemd/system/vpnsync-$id.service" || continue
+		at=$(date -d "$(addon_get "$id" INSTALLED)" +%s 2>/dev/null) || continue
+		if (( at >= bin && at - bin <= 900 )); then touch "$SB_OURS"; return 0; fi
+	done
+	return 0
+}
+
 # a self-signed certificate for the QUIC add-ons (clients skip the check and pin nothing else)
 sb_cert() { # sb_cert ID SNI
 	local d; d=$(sb_dir "$1")
