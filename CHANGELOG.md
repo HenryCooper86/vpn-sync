@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.1.1 (30 November 2026)
+
+- Mac: opening the menu bar panel no longer crashes the app.
+
+The iPhone app, the command and the server tools are the same as in 1.1.0.
+
 ## 1.1.0 (30 November 2026)
 
 **Devices and people**
