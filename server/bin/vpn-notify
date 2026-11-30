@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""vpn-notify: alerts the server sends by itself, also while the apps are closed.
+
+  vpn-notify set < JSON      {"kind": "ntfy", "url": "https://ntfy.sh/topic", "token": ""}
+                             {"kind": "telegram", "token": "123:abc", "chat": "42"}
+                             {"kind": "webhook", "url": "https://…"}
+                             each with "label" (the server's name) and "lang" (en or zh-Hans)
+  vpn-notify status          NOTIFY on <kind> <label> <last sent epoch|0> <last error|-> | NOTIFY off
+  vpn-notify test            sends a test now
+  vpn-notify off             forgets the address
+  vpn-notify check           (every minute, with vpn-usage) sends what's new
+
+Off until it's set up. It tells: a VPN or add-on that failed or works again, a restart, a new IP
+address, memory or disk over 90%, and devices paused at a limit, expired, or about to. Nothing about
+where devices connect from. What can't be sent is tried again for a day.
+"""
+import fcntl, json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+
+CONF = os.environ.get("VPN_NOTIFY_CONF", "/etc/vpn-sync/notify.json")
+STATE = os.environ.get("VPN_NOTIFY_STATE", "/var/lib/vpn-sync/notify-state.json")
+USAGE = os.environ.get("VPN_NOTIFY_USAGE", "/var/lib/vpn-sync/usage")
+ADDONS = os.environ.get("ADDON_DIR", "/etc/vpn-sync/addons")
+TELEGRAM = os.environ.get("VPN_NOTIFY_TELEGRAM", "https://api.telegram.org")
+HIGH, LOW = 90, 85                  # percent: tell at one, and only again after being under the other
+SOON = 3                            # days before a device's last day
+QUEUE, KEEP = 30, 86400
+
+TEXT = {
+    "test": ("This is a test: alerts from this server arrive here.", "测试消息：这台服务器的提醒会发到这里。"),
+    "fail": ("{0} stopped working.", "{0} 已停止工作。"),
+    "back": ("{0} works again.", "{0} 已恢复工作。"),
+    "reboot": ("The server was restarted.", "服务器已重启。"),
+    "ip": ("The server has a new IP address: {1} (was {0}). Devices need their new profiles.", "服务器的 IP 地址已变为 {1}（原为 {0}），设备需要新的配置文件。"),
+    "memory": ("Memory is {0}% full.", "内存已用 {0}%。"),
+    "disk": ("The disk is {0}% full.", "磁盘已用 {0}%。"),
+    "daily": ("{0} reached its daily limit and is paused until midnight.", "{0} 已达到每日上限，暂停至午夜。"),
+    "monthly": ("{0} reached its monthly limit and is paused until the 1st.", "{0} 已达到每月上限，暂停至下月 1 日。"),
+    "expired": ("{0} expired and is paused.", "{0} 已到期并暂停。"),
+    "soon": ("{0} has internet until {1}.", "{0} 的联网权限到 {1} 为止。"),
+}
+UNITS = {"OpenVPN": ["openvpn-server@server.service", "openvpn-server@server-b.service"], "WireGuard": ["wg-quick@wg0.service"], "Reality": ["xray.service"]}
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def load(path):
+    try:
+        d = json.loads(read(path) or "{}")
+    except ValueError:
+        d = {}
+    return d if isinstance(d, dict) else {}
+
+
+def save(path, d):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        json.dump(d, f)
+    os.replace(path + ".new", path)
+
+
+def check_conf(c):
+    """The settings worth keeping, or the reason they can't be used."""
+    def text(k, most=300):
+        v = c.get(k, "")
+        return v if isinstance(v, str) and len(v) <= most and not re.search(r"[\x00-\x20\x7f]", v) else None
+    kind = c.get("kind")
+    out = {"kind": kind, "label": c.get("label", ""), "lang": "zh-Hans" if c.get("lang") == "zh-Hans" else "en"}
+    if not isinstance(out["label"], str) or not re.match(r"^[A-Za-z0-9_-]{1,40}$", out["label"]):
+        return None, "label: the server's name"
+    if kind in ("ntfy", "webhook"):
+        out["url"] = text("url")
+        if not out["url"] or not re.match(r"^https://[^/@]+\.?[^/@]*(/|$)", out["url"]):
+            return None, "an https:// address is needed"
+    if kind == "ntfy":
+        if not urllib.parse.urlparse(out["url"]).path.strip("/"):
+            return None, "the ntfy address needs its topic: https://ntfy.sh/your-topic"
+        out["token"] = text("token")
+        if out["token"] is None:
+            return None, "that isn't an ntfy access token"
+    elif kind == "telegram":
+        out["token"], out["chat"] = text("token"), text("chat")
+        if not out["token"] or not re.match(r"^\d{5,}:[A-Za-z0-9_-]{20,}$", out["token"]):
+            return None, "that isn't a Telegram bot token (123456:ABC…)"
+        if not out["chat"] or not re.match(r"^(-?\d+|@[A-Za-z0-9_]{4,})$", out["chat"]):
+            return None, "that isn't a Telegram chat id"
+    elif kind != "webhook":
+        return None, "kind: ntfy, telegram or webhook"
+    return out, ""
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):      # the address holds a secret: it goes nowhere else
+    def redirect_request(self, *a):
+        return None
+
+
+def send(c, event, text):
+    """None when it arrived, else the reason (never the address: it may hold a secret)."""
+    title = "VPN Sync: " + c["label"]
+    if c["kind"] == "ntfy":
+        head = {"Title": title}
+        if c.get("token"):
+            head["Authorization"] = "Bearer " + c["token"]
+        req = urllib.request.Request(c["url"], text.encode(), head)
+    elif c["kind"] == "telegram":
+        req = urllib.request.Request("%s/bot%s/sendMessage" % (TELEGRAM, c["token"]),
+                                     json.dumps({"chat_id": c["chat"], "text": title + "\n" + text}).encode(), {"Content-Type": "application/json"})
+    else:
+        body = {"server": c["label"], "event": event, "message": text, "time": int(time.time()),
+                "text": title + ": " + text, "content": title + ": " + text}       # Slack and Discord read these
+        req = urllib.request.Request(c["url"], json.dumps(body).encode(), {"Content-Type": "application/json"})
+    req.add_header("User-Agent", "vpn-notify")
+    try:
+        with urllib.request.build_opener(NoRedirect).open(req, timeout=15):
+            return None
+    except urllib.error.HTTPError as e:
+        return "the service answered %d" % e.code
+    except Exception as e:
+        return "couldn't reach it (%s)" % type(getattr(e, "reason", e)).__name__
+
+
+def run(cmd):
+    try:
+        return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def units():
+    u = {k: list(v) for k, v in UNITS.items()}
+    try:
+        files = [f for f in os.listdir(ADDONS) if f.endswith(".conf")]
+    except OSError:
+        files = []
+    for f in files:
+        text = read(os.path.join(ADDONS, f))
+        m, n = re.search(r'^UNITS="?([^"\n]*)', text, re.M), re.search(r'^NAME="?([^"\n]*)', text, re.M)
+        if m and m.group(1).split():
+            u[(n.group(1) if n else f[:-5])[:40]] = [x if "." in x else x + ".service" for x in m.group(1).split()]
+    return u
+
+
+def failing():
+    """{name: True} for each VPN or add-on with a unit that failed. One that was stopped didn't fail."""
+    u = units()
+    flat = sorted(set(x for v in u.values() for x in v))
+    out = run([os.environ.get("SYSTEMCTL", "systemctl"), "show", "-p", "Id,ActiveState,SubState"] + flat)
+    bad = set()
+    for block in out.split("\n\n"):
+        d = dict(l.split("=", 1) for l in block.splitlines() if "=" in l)
+        if d.get("ActiveState") == "failed" or d.get("SubState") == "auto-restart":
+            bad.add(d.get("Id"))
+    return {k: True for k, v in u.items() if bad & set(v)} if out else None
+
+
+def percent():
+    m = dict((l.split(":")[0], int(l.split()[1])) for l in read(os.environ.get("VPN_NOTIFY_MEMINFO", "/proc/meminfo")).splitlines() if l.split()[1:2] and l.split()[1].isdigit())
+    v = os.statvfs("/")
+    return {"memory": 100 - 100 * m.get("MemAvailable", 0) // m["MemTotal"] if m.get("MemTotal") else 0,
+            "disk": 100 - 100 * v.f_bavail // max(v.f_blocks, 1)}
+
+
+def rows(name):
+    return [l.split("\t") for l in read(os.path.join(USAGE, name)).splitlines() if "\t" in l]
+
+
+def look(s):
+    """What's new since s (the state, updated here), as (event, values) pairs."""
+    new, first = [], not s.get("seen")
+    s["seen"] = True
+    # a unit has to be failing two looks in a row: one that's restarting isn't worth a message
+    now = failing()
+    if now is not None:
+        was, told = s.get("failing", {}), s.get("told", {})
+        for k in sorted(now):
+            if k in was and k not in told:
+                new.append(("fail", [k])); told[k] = True
+        for k in sorted(told):
+            if k not in now:
+                new.append(("back", [k]))
+        s["failing"], s["told"] = now, {k: True for k in told if k in now}
+    boot = read(os.environ.get("VPN_REPORT_BOOT_ID", "/proc/sys/kernel/random/boot_id")).strip()
+    if s.get("boot") and boot and boot != s["boot"]:
+        new.append(("reboot", []))
+    s["boot"] = boot or s.get("boot")
+    ip = read(os.environ.get("VPN_REPORT_ENDPOINT", "/var/lib/vpn-sync/endpoint")).strip()
+    if ip and s.get("ip") and ip != s["ip"]:
+        new.append(("ip", [s["ip"], ip]))
+    s["ip"] = ip or s.get("ip")
+    high = s.setdefault("high", {})
+    for k, v in sorted(percent().items()):
+        if v >= HIGH and not high.get(k):
+            new.append((k, [v])); high[k] = True
+        elif v < LOW:
+            high[k] = False
+    paused = {r[0]: r[1] for r in rows("paused.tsv")}
+    for n, why in sorted(paused.items()):
+        if why in ("daily", "monthly", "expired") and s.get("paused", {}).get(n) != why and not first:
+            new.append((why, [n]))
+    s["paused"] = paused
+    tz = read(os.path.join(USAGE, "tz")).strip()
+    if tz:
+        os.environ["TZ"] = tz; time.tzset()
+    today, soon = time.strftime("%Y-%m-%d"), time.strftime("%Y-%m-%d", time.localtime(time.time() + SOON * 86400))
+    told = s.get("soon", {})
+    dates = {r[0]: r[1] for r in rows("expiry.tsv")}
+    for n, d in sorted(dates.items()):
+        if today <= d <= soon and told.get(n) != d:
+            new.append(("soon", [n, d])); told[n] = d
+    s["soon"] = {n: d for n, d in told.items() if dates.get(n) == d}
+    return new
+
+
+def say(c, event, values):
+    return TEXT[event][1 if c.get("lang") == "zh-Hans" else 0].format(*values)
+
+
+def deliver(c, s):
+    left, now = [], time.time()
+    for q in s.get("queue", [])[-QUEUE:]:
+        if now - q["t"] > KEEP:
+            continue
+        if not left:                    # in order: one that can't go holds the rest
+            s["error"] = send(c, q["event"], q["text"])
+            if not s["error"]:
+                s["sent"] = int(now)
+                continue
+        left.append(q)
+    s["queue"] = left
+
+
+def main(a):
+    cmd = a[0] if len(a) == 1 else ""
+    if cmd not in ("set", "status", "test", "off", "check"):
+        print(__doc__.strip(), file=sys.stderr)
+        return 64
+    if os.geteuid() != 0 and "VPN_NOTIFY_CONF" not in os.environ:
+        print("must run as root", file=sys.stderr)
+        return 77
+    c = load(CONF)
+    if cmd == "status":
+        s = load(STATE)
+        print("NOTIFY\ton\t%s\t%s\t%d\t%s" % (c["kind"], c["label"], s.get("sent", 0), s.get("error") or "-") if c else "NOTIFY\toff")
+        return 0
+    if cmd == "check" and not c:
+        return 0
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(os.open(STATE + ".lock", os.O_WRONLY | os.O_CREAT, 0o600), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if cmd == "set":
+            try:
+                given = json.loads(sys.stdin.read(5000))
+            except ValueError:
+                given = None
+            c, why = check_conf(given) if isinstance(given, dict) else (None, "no settings given")
+            if not c:
+                print(why, file=sys.stderr)
+                return 64
+            save(CONF, c)
+            s = {}
+            look(s)                     # from here on: what's already so isn't news
+            save(STATE, s)
+            print("alerts go to %s" % c["kind"])
+        elif cmd == "off":
+            save(CONF, {}); save(STATE, {})
+            print("alerts are off")
+        elif cmd == "test":
+            if not c:
+                print("alerts aren't set up", file=sys.stderr)
+                return 66
+            why = send(c, "test", say(c, "test", []))
+            if why:
+                print("the test couldn't be sent: " + why, file=sys.stderr)
+                return 70
+            print("sent a test")
+        else:
+            s = load(STATE)
+            for event, values in look(s):
+                s.setdefault("queue", []).append({"t": time.time(), "event": event, "text": say(c, event, values)})
+            save(STATE, s)              # before sending: a slow service can't lose it
+            deliver(c, s)
+            save(STATE, s)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

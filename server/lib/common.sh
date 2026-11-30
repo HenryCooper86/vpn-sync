@@ -22,14 +22,45 @@ NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 have_openvpn()   { [[ -f "$OVPN_SERVER_CONF" && -f "$OVPN_DIR/openvpn-install.sh" ]]; }
 have_wireguard() { [[ -f "$WG_CONF" && -f "$WG_DIR/wireguard-install.sh" ]]; }
 
-# Client profile lists (skip backups and server configs)
-ovpn_profiles() { local f; for f in "$OVPN_DIR"/*.ovpn; do [[ -f "$f" ]] && grep -q '^remote ' "$f" && echo "$f"; done; }
-wg_profiles()   { local f; for f in "$WG_DIR"/*.conf; do [[ -f "$f" ]] && grep -q '^\[Peer\]' "$f" && grep -q '^Endpoint' "$f" && echo "$f"; done; }
-# VLESS + Reality (vpn-reality): Xray's config and one vless:// link per device
+# has_line NAME TEXT: NAME is a whole line of TEXT, exactly. (No pipe into "grep -q": with pipefail, grep
+# leaving before it has read everything looks like a failure, and only once there's a lot to read.)
+has_line() { [[ -n "$1" && "$1" != *$'\n'* && $'\n'"$2"$'\n' == *$'\n'"$1"$'\n'* ]]; }
+# the devices with a valid OpenVPN certificate (the first in the index is the server's own), and the WireGuard peers
+ovpn_certs() { [[ -f "$OVPN_PKI/index.txt" ]] && awk -F'\t' 'NR>1 && $1=="V" { n=$NF; sub(/.*\/CN=/, "", n); print n }' "$OVPN_PKI/index.txt"; return 0; }
+# public key <TAB> name <TAB> VPN addresses (10.7.0.2/32,fddd::2/128) of each device
+wg_table()   { [[ -f "$WG_CONF" ]] && awk '/^# BEGIN_PEER /{n=$3; k=""} /^PublicKey/{k=$3} /^AllowedIPs/{if (n!="" && k!="") {a=$0; sub(/^AllowedIPs *= */,"",a); gsub(/ /,"",a); print k"\t"n"\t"a; n=""}}' "$WG_CONF"; return 0; }
+wg_peers()   { [[ -f "$WG_CONF" ]] && awk '/^# BEGIN_PEER /{ print $3 }' "$WG_CONF"; return 0; }
+
+# Client profile lists: this server's devices only (not backups, server configs, or profiles of some
+# other server kept in the same folder)
+ovpn_profiles() {
+	local f n certs; certs=$(ovpn_certs)
+	for f in "$OVPN_DIR"/*.ovpn; do
+		n=${f##*/}
+		[[ -f "$f" ]] && grep -q '^remote ' "$f" || continue
+		# (without an index there's nothing to compare with)
+		[[ ! -f "$OVPN_PKI/index.txt" ]] || has_line "${n%.ovpn}" "$certs" || continue
+		echo "$f"
+	done
+	return 0
+}
+wg_profiles() {
+	local f n peers; peers=$(wg_peers)
+	for f in "$WG_DIR"/*.conf; do
+		n=${f##*/}
+		[[ -f "$f" ]] && has_line "${n%.conf}" "$peers" && grep -q '^\[Peer\]' "$f" && grep -q '^Endpoint' "$f" && echo "$f"
+	done
+	return 0
+}
+# VLESS + Reality (vpn-reality): Xray's config and one vless:// link per device. The keys file is
+# what tells it from an Xray someone set up otherwise.
 XRAY_CONF=${XRAY_CONF:-/usr/local/etc/xray/config.json}
+REALITY_KEYS=${REALITY_KEYS:-/usr/local/etc/xray/vpn-sync-keys}     # private, public, shortid, sni, port
+REALITY_HELD=${REALITY_HELD:-/usr/local/etc/xray/vpn-sync-held}     # suspended users (vpn-reality suspend)
 REALITY_DIR=${REALITY_DIR:-$OVPN_DIR/reality}
-have_reality() { [[ -f "$XRAY_CONF" ]] && grep -q '"reality"' "$XRAY_CONF"; }
-reality_profiles() { local f; for f in "$REALITY_DIR"/*.txt; do [[ -s "$f" ]] && echo "$f"; done; }
+have_reality() { [[ -f "$XRAY_CONF" && -f "$REALITY_KEYS" ]] && grep -q '"reality"' "$XRAY_CONF"; }
+reality_key() { awk -v k="$1" '$1==k {print $2; exit}' "$REALITY_KEYS"; }
+reality_profiles() { local f; for f in "$REALITY_DIR"/*.txt; do [[ -s "$f" ]] && echo "$f"; done; return 0; }
 # IKEv2 was supported until November 2026. A server that still runs it keeps it, unmanaged.
 warn_ikev2() {
 	[[ -f /etc/ipsec.d/ikev2.conf ]] || return 0
@@ -38,6 +69,118 @@ warn_ikev2() {
 
 ensure_backup_dir() { mkdir -p "$BACKUP_DIR"; chmod 700 "$BACKUP_DIR"; }
 require_root() { [[ $EUID -eq 0 ]] || { echo "must run as root" >&2; exit 77; }; }
+# the comment at the top of the tool, as its usage
+show_usage() { awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; }
+
+# ---- one change at a time
+# take_lock [SECONDS TO WAIT]: the tools that change the server hold this lock; the tools they call
+# in turn run under it (VPNSYNC_LOCKED). Exits 75 when another change is still under way.
+# vpn-usage has its own lock and calls tools that take this one, so nothing may call vpn-usage while
+# holding it: drop_lock first.
+VPNSYNC_LOCK=${VPNSYNC_LOCK:-/run/vpn-sync.lock}
+take_lock() {
+	[[ -z "${VPNSYNC_LOCKED:-}" ]] || return 0
+	exec 9> "$VPNSYNC_LOCK"
+	flock -w "${1:-60}" 9 || { echo "another change to this server is under way; try again in a minute" >&2; exit 75; }
+	export VPNSYNC_LOCKED=$$
+}
+outermost() { [[ "${VPNSYNC_LOCKED:-}" == "$$" ]]; }     # this process took the lock, not a tool that called it
+drop_lock() {
+	outermost || return 0
+	flock -u 9; exec 9>&-; unset VPNSYNC_LOCKED
+}
+# vpn-usage puts its pause rules first in the firewall again, after others were added
+usage_collect() { if [[ -x /usr/local/sbin/vpn-usage ]]; then /usr/local/sbin/vpn-usage collect >/dev/null 2>&1 9>&- || true; fi; }
+
+# pkg_install NAME...: from the system's packages (none of their services keep the lock)
+pkg_install() {
+	if command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@" >/dev/null 9>&-
+	else dnf install -y -q "$@" >/dev/null 9>&-; fi
+}
+# EPEL has what the RHEL family leaves out; Fedora has it all itself
+epel() { if command -v dnf >/dev/null && [[ ! -f /etc/fedora-release ]]; then dnf install -y -q epel-release >/dev/null 2>&1 9>&- || true; fi; }
+nobody_group() { if getent group nogroup >/dev/null; then echo nogroup; else echo nobody; fi; }
+selinux_on() { local s; s=$(sestatus 2>/dev/null) || return 1; [[ "$s" == *"Current mode:"*enforcing* ]] && command -v semanage >/dev/null; }
+
+# ---- ports
+ovpn_port()  { local p; p=$(awk '$1=="port" {print $2; exit}' "$1"); echo "${p:-1194}"; }          # of a server config
+ovpn_proto() { case "$(awk '$1=="proto" {print $2; exit}' "$1")" in tcp*) echo tcp ;; *) echo udp ;; esac; }
+wg_port()    { awk -F'=' '/^[[:space:]]*ListenPort/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' "$WG_CONF"; }
+valid_port() { [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && (( $1 <= 65535 )); }
+listening() { # listening PROTO PORT [ADDRESS]
+	local f=-Hlun s; [[ $1 == tcp ]] && f=-Hltn
+	s=$(ss $f "sport = :$2" 2>/dev/null) || return 1
+	[[ -n "$s" && ( -z "${3:-}" || "$s" == *[[:space:]]"${3:-}:$2"[[:space:]]* ) ]]
+}
+wait_listening() { for _ in 1 2 3 4 5 6 7 8 9 10; do listening "$1" "$2" && return 0; sleep 1; done; return 1; }
+# port_owner PROTO PORT: what on this server is set up to use it, running or not (nothing: free)
+port_owner() {
+	local p="$1 $2" id
+	if [[ $1 == tcp ]] && sshd -T 2>/dev/null | awk -v p="$2" '$1=="port" && $2==p {f=1} END {exit !f}'; then echo SSH
+	elif [[ -f "$OVPN_SERVER_CONF" && "$(ovpn_proto "$OVPN_SERVER_CONF") $(ovpn_port "$OVPN_SERVER_CONF")" == "$p" ]]; then echo OpenVPN
+	elif [[ -f "$OVPN_FALLBACK_CONF" && "$(ovpn_proto "$OVPN_FALLBACK_CONF") $(ovpn_port "$OVPN_FALLBACK_CONF")" == "$p" ]]; then echo "OpenVPN's second port"
+	elif [[ -f "$WG_CONF" && "udp $(wg_port)" == "$p" ]]; then echo WireGuard
+	elif have_reality && [[ "tcp $(reality_key port)" == "$p" ]]; then echo "VLESS + Reality"
+	elif sub_on && [[ "$p" == "tcp 80" || "$p" == "tcp $(sub_get port)" ]]; then echo subscriptions
+	else
+		for id in $(addon_ids); do
+			[[ " $(addon_get "$id" PORTS) " == *" $p "* ]] && { addon_get "$id" NAME; return 0; }
+		done
+	fi
+	return 0
+}
+
+# ---- the server's own firewall (the provider's is another one)
+# fw_open ID "udp 8444 tcp 80": let the ports in, now and after a restart: in firewalld when that runs,
+# else with a small service that adds iptables rules, like the VPN installers' own. fw_close ID undoes it
+# (only what was closed before). "fw_close ID PORTS": ports opened in firewalld before this kept track.
+FW_DIR=${FW_DIR:-/etc/vpn-sync/firewall}
+fw_unit() { echo "/etc/systemd/system/vpn-${1:?}-iptables.service"; }
+firewalld_on() { systemctl is-active --quiet firewalld.service 2>/dev/null; }
+fw_open() {
+	local id="$1" ipt rules="" u
+	u=$(fw_unit "$id")
+	# shellcheck disable=SC2086
+	set -- $2
+	if firewalld_on; then
+		mkdir -p "$FW_DIR"; touch "$FW_DIR/$id"
+		while [[ $# -ge 2 ]]; do
+			if ! firewall-cmd -q --permanent --query-port="$2/$1"; then
+				firewall-cmd -q --permanent --add-port="$2/$1" || return 1
+				echo "$1 $2" >> "$FW_DIR/$id"
+			fi
+			firewall-cmd -q --query-port="$2/$1" || firewall-cmd -q --add-port="$2/$1" || return 1
+			shift 2
+		done
+	elif ipt=$(command -v iptables); then
+		while [[ $# -ge 2 ]]; do
+			rules+="ExecStart=$ipt -w 5 -I INPUT -p $1 --dport $2 -j ACCEPT"$'\n'"ExecStop=$ipt -w 5 -D INPUT -p $1 --dport $2 -j ACCEPT"$'\n'
+			shift 2
+		done
+		printf '[Unit]\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=oneshot\n%sRemainAfterExit=yes\n[Install]\nWantedBy=multi-user.target\n' "$rules" > "$u"
+		systemctl daemon-reload
+		systemctl enable --now "${u##*/}" >/dev/null 2>&1 || return 1
+	fi
+}
+fw_close() {
+	local id="$1" u proto port list="${2:-}"
+	u=$(fw_unit "$id")
+	if [[ -f "$u" ]]; then
+		systemctl disable --now "${u##*/}" >/dev/null 2>&1 || true
+		rm -f "${u:?}"; systemctl daemon-reload
+	fi
+	[[ -f "$FW_DIR/$id" ]] && list=$(cat "$FW_DIR/$id")
+	if firewalld_on; then
+		# shellcheck disable=SC2086
+		set -- $list
+		while [[ $# -ge 2 ]]; do
+			proto="$1" port="$2"; shift 2
+			firewall-cmd -q --remove-port="$port/$proto" 2>/dev/null || true
+			firewall-cmd -q --permanent --remove-port="$port/$proto" 2>/dev/null || true
+		done
+	fi
+	rm -f "${FW_DIR:?}/${id:?}"
+}
 
 # ---- add-ons (vpn-addon): extra VPNs and services from the catalog or a custom script
 # /etc/vpn-sync/addons/<id>.conf holds ID NAME KIND (vpn|service) SOURCE (catalog|custom)
@@ -48,9 +191,10 @@ CUSTOM_LIB=${CUSTOM_LIB:-$LIB_DIR/custom}
 LINKS_DIR=${LINKS_DIR:-$OVPN_DIR/addons}
 ADDON_ID_RE='^[a-z][a-z0-9-]{1,23}$'
 
-addon_ids() { local f; for f in "$ADDON_DIR"/*.conf; do [[ -f "$f" ]] && basename "$f" .conf; done; }
+addon_ids() { local f; for f in "$ADDON_DIR"/*.conf; do f=${f##*/}; f=${f%.conf}; addon_on "$f" && echo "$f"; done; return 0; }
+addon_on() { [[ "$1" =~ $ADDON_ID_RE && -f "$ADDON_DIR/$1.conf" ]]; }     # an add-on that's installed (its id is safe in a path)
 addon_get() { # addon_get ID KEY
-	[[ -f "$ADDON_DIR/$1.conf" ]] || return 1
+	addon_on "$1" || return 1
 	awk -F= -v k="$2" '$1==k { sub(/^[^=]*=/, ""); gsub(/^"|"$/, ""); print; exit }' "$ADDON_DIR/$1.conf"
 }
 addon_state() { # active | inactive | failed | none (no units)
@@ -72,8 +216,34 @@ all_devices() {
 	  wg_profiles | sed 's#.*/##; s#\.conf$##'; } | sort -u | grep -E "$NAME_RE" || true
 }
 
-# the server's public IPv4 (as vpn-endpoint-sync last saw it)
+# the OpenVPN status files: the main listener's, and the second port's (vpn-openvpn-fallback)
+ovpn_status_files() {
+	local f
+	for f in /run/openvpn-server/status-server.log /var/log/openvpn/openvpn-status.log /etc/openvpn/server/openvpn-status.log; do
+		[[ -f "$f" ]] && { echo "$f"; break; }
+	done
+	[[ -f /run/openvpn-server/status-server-b.log ]] && echo /run/openvpn-server/status-server-b.log
+	return 0
+}
+
+# the server's address inside its VPNs: WireGuard's, else OpenVPN's
+vpn_ip() {
+	local a
+	a=$(awk -F'[ =,/]+' '/^Address/ { for (i=2; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { print $i; exit } }' "$WG_CONF" 2>/dev/null || true)
+	[[ -n "$a" ]] || a=$(awk '$1=="server" { split($2, o, "."); print o[1]"."o[2]"."o[3]".1"; exit }' "$OVPN_SERVER_CONF" 2>/dev/null || true)
+	echo "$a"
+}
+
+# subscriptions (vpn-sub)
+SUB_DIR=${SUB_DIR:-/etc/vpn-sync/sub}
+sub_on() { [[ -f "$SUB_DIR/conf" ]]; }
+sub_get() { awk -F= -v k="$1" '$1==k { sub(/^[^=]*=/, ""); print; exit }' "$SUB_DIR/conf" 2>/dev/null || true; }
+# after links changed: the subscriptions again. The tool that was called first does it, once, at its end.
+sub_refresh() { if outermost && sub_on; then /usr/local/sbin/vpn-sub render || echo "! the subscriptions weren't updated" >&2; fi; return 0; }
+
+# the server's public IPv4 (as vpn-endpoint-sync last saw it), or the one given
 public_ipv4() {
+	[[ -z "${1:-}" ]] || { echo "$1"; return; }
 	local ip; ip=$(cat /var/lib/vpn-sync/endpoint 2>/dev/null || true)
 	[[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || ip=$(/usr/local/sbin/vpn-endpoint-sync --print-ip | sed -n 's/^ENDPOINT=//p')
 	echo "$ip"
@@ -95,7 +265,7 @@ def get(url):
     with urllib.request.urlopen(url, timeout=180) as r: return r.read()
 data = get(a["browser_download_url"])
 have = hashlib.sha256(data).hexdigest()
-want = (a.get("digest") or "").removeprefix("sha256:")
+want = re.sub("^sha256:", "", a.get("digest") or "")
 if not want:
     for c in assets:
         n = c["name"].lower()
@@ -119,10 +289,97 @@ PY
 link_write() {
 	local d="$LINKS_DIR/$1"
 	mkdir -p "$d"; chmod 700 "$LINKS_DIR" "$d"
-	printf '%s\n' "$3" > "$d/$2.txt"; chmod 600 "$d/$2.txt"
-	if command -v qrencode >/dev/null; then qrencode -t PNG -s 8 -o "$d/$2-qr.png" < "$d/$2.txt" && chmod 600 "$d/$2-qr.png"; fi
+	save_link "$d/$2.txt" "$d/$2-qr.png" "$3"
 }
-link_files() { local f; for f in "$LINKS_DIR"/*/*.txt; do [[ -s "$f" ]] && echo "$f"; done; }
+save_link() ( # save_link FILE QR URL
+	umask 077
+	printf '%s\n' "$3" > "$1"; chmod 600 "$1"
+	if command -v qrencode >/dev/null; then qrencode -t PNG -s 8 -o "$2" < "$1" && chmod 600 "$2"; fi
+)
+link_files() { local f; for f in "$LINKS_DIR"/*/*.txt; do [[ -s "$f" ]] && echo "$f"; done; return 0; }
+
+# ---- the users of Xray and of the sing-box add-ons
+# link_users CONFIG HELD xray|singbox NEW_USER OP NAME...: edits CONFIG, and prints "changed" when the
+# service has to be restarted for it.
+#   add, remove        NEW_USER: a python expression for one user, with n = the name
+#   suspend, unsuspend takes the users out of CONFIG into HELD (only root reads it), and back as they were
+#   list               one JSON user a line, the held ones too
+# A sing-box config never has no users at all: Shadowsocks would then let in anyone with the server's
+# key, which is in every link.
+link_users() {
+	python3 - "$@" <<'PY'
+import json, os, sys, uuid, base64, secrets
+path, held_path, kind, gen, op, names = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], list(dict.fromkeys(sys.argv[6:]))
+os.umask(0o077)
+NOBODY = "(nobody)"
+new = lambda n: eval(gen, {"uuid": uuid, "base64": base64, "secrets": secrets, "n": n})
+c = json.load(open(path))
+if kind == "xray":
+    s, field, key = next(i for i in c["inbounds"] if i.get("protocol") == "vless")["settings"], "clients", "email"
+else:
+    s, field, key = c["inbounds"][0], "users", "name"
+was = s.get(field) or []
+users = [u for u in was if u[key] != NOBODY]
+held = json.load(open(held_path)) if os.path.exists(held_path) else {}
+held_was = dict(held)
+have = {u[key] for u in users}
+if op == "list":
+    for u in users + [u for n, u in held.items() if n not in have]: print(json.dumps(u))
+    sys.exit()
+if op == "add":
+    bad = [n for n in names if n in held]
+    if bad: sys.exit(", ".join(bad) + ": suspended, so it has a user already (unsuspend it)")
+    users += [new(n) for n in names if n not in have]
+elif op == "remove":
+    users = [u for u in users if u[key] not in names]
+    for n in names: held.pop(n, None)
+elif op == "suspend":
+    held.update({u[key]: u for u in users if u[key] in names})
+    users = [u for u in users if u[key] not in names]
+elif op == "unsuspend":
+    for n in names:
+        u = held.pop(n, None)
+        if u and n not in have: users.append(u)
+if kind != "xray" and not users:
+    users = was if was and was[0][key] == NOBODY else [new(NOBODY)]
+s[field] = users
+def save_conf():
+    if users == was: return
+    st = os.stat(path)
+    with open(path + ".new", "w") as f: json.dump(c, f, indent=2)
+    os.chmod(path + ".new", 0o640); os.chown(path + ".new", st.st_uid, st.st_gid)   # the service reads it by group
+    os.replace(path + ".new", path)
+def save_held():
+    if held == held_was: return
+    if not held: return os.unlink(held_path)
+    with open(held_path + ".new", "w") as f: json.dump(held, f, indent=2)
+    os.replace(held_path + ".new", held_path)
+# in this order a user is never in neither
+for save in ([save_held, save_conf] if op == "suspend" else [save_conf, save_held]): save()
+if users != was: print("changed")
+PY
+}
+# change_users RESTART CONFIG HELD KIND NEW_USER OP NAME...: that, then RESTART (a command) when the service
+# needs it; when that fails, everything is put back.
+change_users() {
+	local restart="$1" conf="$2" held="$3" bk out rc=0; shift
+	bk=$(mktemp -d); cp -p "$conf" "$bk/conf"; [[ ! -f "$held" ]] || cp -p "$held" "$bk/held"
+	if ! out=$(link_users "$@"); then rc=1
+	elif [[ "$out" == changed ]] && ! $restart; then
+		cp -p "$bk/conf" "$conf"
+		if [[ -f "$bk/held" ]]; then cp -p "$bk/held" "$held"; else rm -f "${held:?}"; fi
+		$restart || true
+		echo "its users are back as they were" >&2; rc=1
+	fi
+	rm -f "${bk:?}/conf" "${bk:?}/held"; rmdir "$bk"; return $rc
+}
+# every suspended device
+held_names() {
+	local f
+	for f in "$REALITY_HELD" "$ADDON_DIR"/*.held; do
+		[[ ! -s "$f" ]] || python3 -c 'import json, sys; print("\n".join(json.load(open(sys.argv[1]))))' "$f"
+	done | sort -u
+}
 
 # nonlocal_on FILE / nonlocal_off FILE: let a service bind a VPN address that isn't up yet at boot.
 # The value from before the first add-on is kept, and put back when the last one using it goes.
@@ -133,8 +390,7 @@ nonlocal_on() {
 }
 nonlocal_off() {
 	rm -f "$1"
-	ls /etc/sysctl.d/99-vpn-sync-adguard.conf /etc/sysctl.d/99-vpn-sync-netdata.conf >/dev/null 2>&1 && return 0
-	compgen -G '/etc/sysctl.d/99-vpn-sync-*' | grep -qE 'adguard|netdata' && return 0
+	[[ -e /etc/sysctl.d/99-vpn-sync-adguard.conf || -e /etc/sysctl.d/99-vpn-sync-netdata.conf ]] && return 0
 	local v; v=$(cat "$ADDON_DIR/.nonlocal-before" 2>/dev/null || echo 0)
 	sysctl -q -w net.ipv4.ip_nonlocal_bind="$v" || true
 	rm -f "$ADDON_DIR/.nonlocal-before"

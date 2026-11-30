@@ -4,7 +4,7 @@
 GET /s/TOKEN -> WWW/<sha256 of TOKEN>/{clash.yaml,links}. The token is never stored or logged, only
 its hash is on disk. Everything else is a plain 404; there's no listing and nothing is written.
 """
-import hashlib, http.server, os, re, socket, socketserver, ssl, sys
+import hashlib, http.server, os, re, socket, socketserver, ssl, sys, threading
 
 WWW, PORT = sys.argv[1], int(sys.argv[2])
 CRED = os.environ["CREDENTIALS_DIRECTORY"]
@@ -42,19 +42,55 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
+DEADLINE = 20          # seconds for a whole request
+
+
+def hang_up(sock):
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:      # it was done already
+        pass
+
+
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads, request_queue_size = True, 32
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    slots = threading.BoundedSemaphore(48)       # a few dozen devices at once; more is an attack on a small server
+
+    def process_request(self, request, addr):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, addr)
+        except BaseException:                    # no thread was started to give it back
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, addr):
+        try:
+            super().process_request_thread(request, addr)
+        finally:
+            self.slots.release()
 
     def finish_request(self, request, addr):     # the TLS handshake in the thread: a slow client can't block others
         request.settimeout(15)
-        with self.ctx.wrap_socket(request, server_side=True) as s:
-            self.RequestHandlerClass(s, addr, self)
+        # the timeout is per read, so a client that sends a byte now and then would stay: cut it off
+        own = request.dup()
+        cut = threading.Timer(DEADLINE, hang_up, [own])
+        cut.daemon = True
+        cut.start()
+        try:
+            with self.ctx.wrap_socket(request, server_side=True) as s:
+                self.RequestHandlerClass(s, addr, self)
+        finally:
+            cut.cancel()
+            own.close()
 
     def handle_error(self, request, addr):
         pass
 
 
-Server.ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+Server.ctx.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1      # (minimum_version needs Python 3.7; RHEL 8 has 3.6)
 Server.ctx.load_cert_chain(os.path.join(CRED, "cert"), os.path.join(CRED, "key"))
 Server(("0.0.0.0", PORT), Handler).serve_forever()

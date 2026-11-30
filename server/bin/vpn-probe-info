@@ -1,46 +1,59 @@
-#!/bin/bash
-# vpn-probe-info: what VPN Sync's reachability check needs to send real handshakes from outside:
+#!/usr/bin/env bash
+# vpn-probe-info [mac|iphone]: what VPN Sync's reachability check needs to send real handshakes from outside:
 #   TLSCRYPT <base64 of the OpenVPN tls-crypt key>      (the same key every OpenVPN profile has)
 #   WG_SERVER <server public key>
 #   WG_PROBE <private key>                                a WireGuard peer used only for probing
 # The probe peer is created on first use: a [Peer] in wg0.conf between "# VPNSYNC_PROBE" lines,
 # with the address .254 of the WireGuard subnet. It isn't a device: no profile, no traffic, and
-# vpn-status, vpn-usage and the device list skip it.
+# vpn-status, vpn-usage and the device list skip it. "iphone" is a second one with its own key
+# ("# VPNSYNC_PROBE_IPHONE"): WireGuard ignores a handshake that isn't newer than the last one from the
+# same peer, so an app with a fast clock would silence another app's checks. Without an argument: mac.
 set -euo pipefail
 # shellcheck source=../lib/common.sh
-. /usr/local/lib/vpn-sync/common.sh
+. "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
 require_root
 
 STATE=/var/lib/vpn-sync
-PROBE_KEY="$STATE/probe-wg.key"
-PROBE_PUB="$STATE/probe-wg.pub"
-WG=/etc/wireguard/wg0.conf
+case "${1:-mac}" in
+	mac) probe=probe-wg MARK=VPNSYNC_PROBE ;;
+	iphone) probe=probe-wg-iphone MARK=VPNSYNC_PROBE_IPHONE ;;
+	*) echo "usage: vpn-probe-info [mac|iphone]" >&2; exit 64 ;;
+esac
+PROBE_KEY="$STATE/$probe.key"
+PROBE_PUB="$STATE/$probe.pub"
+WG="$WG_CONF"
 
 # OpenVPN: the tls-crypt key named in server.conf (Nyr: tc.key)
-for conf in /etc/openvpn/server/server.conf; do
-	[[ -f "$conf" ]] || continue
-	key=$(awk '$1=="tls-crypt" {print $2; exit}' "$conf")
-	[[ -n "$key" ]] || continue
-	[[ "$key" = /* ]] || key="$(dirname "$conf")/$key"
+if [[ -f "$OVPN_SERVER_CONF" ]]; then
+	key=$(awk '$1=="tls-crypt" {print $2; exit}' "$OVPN_SERVER_CONF")
+	[[ -z "$key" || "$key" = /* ]] || key="$(dirname "$OVPN_SERVER_CONF")/$key"
 	[[ -f "$key" ]] && echo "TLSCRYPT $(base64 -w0 "$key")"
-done
+fi
 
 # WireGuard
 if [[ -f "$WG" ]] && command -v wg >/dev/null && ip link show wg0 >/dev/null 2>&1; then
 	mkdir -p "$STATE"; chmod 755 "$STATE"
+	# only the first use changes anything
+	[[ -s "$PROBE_KEY" ]] && grep -qxF "PublicKey = $(wg pubkey < "$PROBE_KEY")" "$WG" || take_lock
 	if [[ ! -s "$PROBE_KEY" ]]; then
 		(umask 077; wg genkey > "$PROBE_KEY")
 	fi
 	wg pubkey < "$PROBE_KEY" > "$PROBE_PUB"
 	pub=$(cat "$PROBE_PUB")
-	if ! grep -q "^# VPNSYNC_PROBE$" "$WG"; then
+	if ! grep -qxF "PublicKey = $pub" "$WG"; then
+		# one with another key: it was made before the key file was lost
+		old=$(awk -v m="# $MARK" '$0==m {on=1} on && /^PublicKey/ {print $3; exit}' "$WG")
+		if [[ -n "$old" ]]; then
+			sed -i "/^# $MARK\$/,/^# ${MARK}_END\$/d" "$WG"
+			wg set wg0 peer "$old" remove
+		fi
 		# the subnet's .254, or the highest free address below it
 		base=$(awk -F'[ =,/]+' '/^Address/ { for (i=2; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { split($i, o, "."); print o[1]"."o[2]"."o[3]; exit } }' "$WG")
 		[[ -n "$base" ]] || { echo "can't read wg0's address" >&2; exit 1; }
 		octet=254
-		while grep -qE "^AllowedIPs = $base\.$octet/32" "$WG"; do octet=$((octet - 1)); [[ $octet -gt 1 ]] || { echo "no free WireGuard address" >&2; exit 1; }; done
+		while grep -qE "^AllowedIPs = ${base//./\\.}\.$octet/32" "$WG"; do octet=$((octet - 1)); [[ $octet -gt 1 ]] || { echo "no free WireGuard address" >&2; exit 1; }; done
 		cp -p "$WG" "$WG.vpnsync-probe.bak"
-		printf '\n# VPNSYNC_PROBE\n[Peer]\nPublicKey = %s\nAllowedIPs = %s.%s/32\n# VPNSYNC_PROBE_END\n' "$pub" "$base" "$octet" >> "$WG"
+		printf '\n# %s\n[Peer]\nPublicKey = %s\nAllowedIPs = %s.%s/32\n# %s_END\n' "$MARK" "$pub" "$base" "$octet" "$MARK" >> "$WG"
 		wg set wg0 peer "$pub" allowed-ips "$base.$octet/32"
 	fi
 	echo "WG_SERVER $(wg show wg0 public-key)"
@@ -49,5 +62,5 @@ fi
 
 # VLESS + Reality: the site it imitates (the probe sends a TLS hello for it)
 if have_reality; then
-	echo "REALITY_SNI $(awk '$1=="sni" {print $2; exit}' /usr/local/etc/xray/vpn-sync-keys)"
+	echo "REALITY_SNI $(reality_key sni)"
 fi

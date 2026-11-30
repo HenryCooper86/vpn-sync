@@ -9,32 +9,15 @@ struct DeviceInfo: Identifiable, Hashable {
     var id: String { name }
 }
 
-/// What a device is (from what its OpenVPN client reported, else its name) for the icon.
-enum DeviceKind {
-    case phone, tablet, laptop, desktop, tv, unknown
-    static func of(_ name: String, platform: String?) -> DeviceKind {
-        switch (platform ?? "").lowercased() {
-        case "ios": return name.lowercased().contains("ipad") ? .tablet : .phone
-        case "android": return .phone
-        case "mac", "win", "windows": return .laptop
-        case "linux": return .desktop
-        default: break
-        }
-        let n = name.lowercased()
-        if n.contains("tv") || n.contains("apple-tv") { return .tv }
-        if n.contains("ipad") || n.contains("tab") { return .tablet }
-        if n.contains("phone") || n.contains("iphone") || n.contains("android") || n.contains("pixel") { return .phone }
-        if n.contains("mac") || n.contains("laptop") || n.contains("book") { return .laptop }
-        if n.contains("pc") || n.contains("desktop") || n.contains("imac") { return .desktop }
-        return .unknown
-    }
+/// The icons here; the rules are in shared/DeviceKinds.swift.
+extension DeviceKind {
     var symbol: String {
         switch self {
-        case .phone: return "iphone"
-        case .tablet: return "ipad"
-        case .laptop: return "laptopcomputer"
-        case .desktop: return "desktopcomputer"
-        case .tv: return "tv"
+        case .iphone, .androidPhone, .phone: return "iphone"
+        case .ipad, .tablet: return "ipad"
+        case .mac, .laptop: return "laptopcomputer"
+        case .windows, .linux: return "desktopcomputer"
+        case .tv, .androidTV, .appleTV: return "tv"
         case .unknown: return "questionmark.circle"
         }
     }
@@ -49,11 +32,13 @@ final class ServerLive: ObservableObject, Identifiable {
     nonisolated var id: String { name }
 
     @Published private(set) var link: Link = .off
-    @Published private(set) var lastSnapshot: Date?
-    @Published private(set) var services: [String: ServiceState] = [:]
-    @Published private(set) var ovpn: [String: OVPNConn] = [:]
-    @Published private(set) var wg: [String: WGPeer] = [:]
-    @Published private(set) var rates: [String: Rate] = [:]
+    /// Connections, speeds and services (the same logic as the Mac's)
+    @Published private var state = LiveState()
+    var lastSnapshot: Date? { state.lastSnapshot }
+    var services: [String: ServiceState] { state.services }
+    var ovpn: [String: OVPNConn] { state.ovpn }
+    var wg: [String: WGPeer] { state.wg }
+    var rates: [String: Rate] { state.rates }
     @Published private(set) var history: [TrafficPoint] = []          // all devices, last 15 minutes
     @Published private(set) var events: [LiveEvent] = []
     @Published private(set) var usage: UsageState?
@@ -70,11 +55,7 @@ final class ServerLive: ObservableObject, Identifiable {
 
     private var task: Task<Void, Never>?
     private var parser = SnapshotParser()
-    private var prevCounters: [String: (rx: Int64, tx: Int64, time: Int)] = [:]
-    private var ovpnRates: [String: Rate] = [:]
-    private var prevOVPNFileTime = 0
-    private var ovpnOverride: [String: (connected: Bool, time: Date, ip: String)] = [:]
-    private var first = true
+    private var instanceAsked = Date.distantPast
 
     init(name: String, store: Store) { self.name = name; self.store = store }
 
@@ -89,12 +70,9 @@ final class ServerLive: ObservableObject, Identifiable {
 
     // MARK: derived
 
-    func wgOnline(_ n: String) -> Bool {
-        guard let hs = wg[n]?.handshake else { return false }
-        return (lastSnapshot ?? Date()).timeIntervalSince(hs) < wgOnlineWindow
-    }
-    var onlineNames: Set<String> { Set(ovpn.keys).union(wg.keys.filter { wgOnline($0) }) }
-    func isOnline(_ n: String) -> Bool { onlineNames.contains(n) }
+    func wgOnline(_ n: String) -> Bool { state.wgOnline(n) }
+    var onlineNames: Set<String> { state.onlineNames }
+    func isOnline(_ n: String) -> Bool { state.isOnline(n) }
 
     /// Every device: its profiles, anyone connected, anyone with usage or a limit.
     var allDevices: [DeviceInfo] {
@@ -154,15 +132,19 @@ final class ServerLive: ObservableObject, Identifiable {
 
     func start() {
         guard task == nil, store?.locked == false else { return }
+        state.newBaseline()
+        // the iPhone may be on another network now
+        network += 1; reach = nil; recheck += 1
         task = Task { await self.loop() }
     }
 
     func stop() {
         task?.cancel(); task = nil
+        confirmTask?.cancel(); settleTask?.cancel()
         if link != .off { link = .off }
     }
 
-    func restart() { stop(); first = true; start() }
+    func restart() { stop(); start() }
 
     private func loop() async {
         if store?.demo == true { await demoLoop(); return }
@@ -175,7 +157,8 @@ final class ServerLive: ObservableObject, Identifiable {
                 // the device list comes alongside the live stream, not before it
                 Task { await self.refreshDevices() }
                 parser = SnapshotParser()
-                for try await line in conn.lines(store.sudo(name) + "/usr/local/sbin/vpn-status --watch 3") {
+                // a line every 3 seconds; its device scan may wait 20 for another one
+                for try await line in conn.lines(store.sudo(name) + "/usr/local/sbin/vpn-status --watch 3", idle: .seconds(25)) {
                     if let snap = parser.feed(line) {
                         apply(snap)
                         delay = 2
@@ -185,10 +168,9 @@ final class ServerLive: ObservableObject, Identifiable {
                 link = .retrying(String(localized: "The live view stopped."))
             } catch {
                 if Task.isCancelled { return }
-                store.disconnect(name)
                 link = .retrying(error.localizedDescription)
                 // stopped in Lightsail, or back with a new IP (taken from Lightsail)?
-                if let i = await store.refreshInstance(name), i.isDown {
+                if let i = await store.refreshInstance(name), i.isDown, !Task.isCancelled {
                     link = .retrying(String(localized: "The server is \(i.label)."))
                     delay = 30
                 }
@@ -229,12 +211,45 @@ final class ServerLive: ObservableObject, Identifiable {
 
     @Published private(set) var reach: ProbeReport?
     @Published private(set) var reaching = false
-    private var probeKeys: ProbeKeys?
-    private var probeHost: String?
+    private var probeKeys: ProbeKeys?       // nil: fetched at the next check
+    /// Counts the networks (and pauses) so far: a check begun on another one isn't shown or recorded.
+    private var network = 0
+    /// Goes up when an open server's ports should be checked again.
+    @Published private(set) var recheck = 0
+    private var askIP = false
+    private var confirmTask: Task<Void, Never>?
+    private var settleTask: Task<Void, Never>?
+
+    /// Another network: forgets what the last one let through and checks again once it has settled.
+    func networkChanged() {
+        network += 1; reach = nil
+        confirmTask?.cancel(); settleTask?.cancel()
+        settleTask = Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if !Task.isCancelled { recheck += 1 }
+        }
+    }
+
+    /// The server's public IP now: what it or Lightsail last reported, asked again after a check
+    /// that nothing answered.
+    private func reachHost() async -> String? {
+        guard let store, let s = store.server(name) else { return nil }
+        if let ip = s.lastIP, !(askIP && link == .live) { return ip }
+        if let out = try? await store.tool(name, "/usr/local/sbin/vpn-endpoint-sync --dry-run", timeout: 60),
+           let l = out.split(separator: "\n").first(where: { $0.hasPrefix("ENDPOINT=") }) {
+            let ip = String(l.dropFirst(9))
+            askIP = false
+            store.noteIP(name, ip)
+            return ip
+        }
+        return s.lastIP ?? (s.jump == nil ? s.host : nil)
+    }
 
     /// Sends a real handshake to each VPN port over Wi-Fi or cellular (not through a connected VPN).
-    func checkReach() async {
-        guard let store, !reaching else { return }
+    /// A VPN that stays silent is checked once more after 30 seconds: one lost packet isn't blocking,
+    /// and the record counts a port as blocked from the second check on.
+    func checkReach(confirm: Bool = true) async {
+        guard let store, !store.locked, !reaching else { return }
         reaching = true; defer { reaching = false }
         if store.demo {
             try? await Task.sleep(nanoseconds: 700_000_000)
@@ -244,21 +259,29 @@ final class ServerLive: ObservableObject, Identifiable {
                 PortProbe(vpn: "reality", proto: "tcp", port: 8443, result: .answered(ms: 96))], network: String(localized: "Wi-Fi"))
             return
         }
-        if probeKeys == nil { probeKeys = (try? await store.tool(name, "/usr/local/sbin/vpn-probe-info", timeout: 30)).map(ProbeKeys.init(text:)) }
-        if probeHost == nil {
-            probeHost = lastCheck?.ip
-            if probeHost == nil, let out = try? await store.tool(name, "/usr/local/sbin/vpn-endpoint-sync --dry-run", timeout: 60) {
-                probeHost = out.split(separator: "\n").first { $0.hasPrefix("ENDPOINT=") }.map { String($0.dropFirst(9)) }
-            }
-            if probeHost == nil, store.server(name)?.jump == nil { probeHost = store.server(name)?.address }
-        }
-        guard let host = probeHost else { return }
-        var list = ports.isEmpty ? Self.cachedPorts(name) : ports
-        if store.server(name)?.jump != nil { list.removeAll { $0.vpn == "ssh" } }
-        guard !list.isEmpty else { return }
-        let r = await Prober.run(host: host, ports: list, keys: probeKeys)
+        var r: ProbeReport, from: Int
+        repeat {
+            from = network
+            // the iPhone's own probe peer; older tools ignore the argument and give the Mac's
+            if probeKeys == nil { probeKeys = (try? await store.tool(name, "/usr/local/sbin/vpn-probe-info iphone", timeout: 30)).map(ProbeKeys.init(text:)) }
+            guard let host = await reachHost() else { return }
+            var list = ports.isEmpty ? Self.cachedPorts(name) : ports
+            if store.server(name)?.jump != nil { list.removeAll { $0.vpn == "ssh" } }
+            guard !list.isEmpty, !store.locked else { return }
+            r = await Prober.run(host: host, ports: list, keys: probeKeys)
+        } while from != network
         reach = r
         store.reachLog(name).append(r) { self.notRunning($0) }     // for the 24-hour report
+        let silent = r.silent.contains { !notRunning($0.vpn) }
+        if silent || !r.anyAnswered { probeKeys = nil }            // the server may have new ones
+        if !r.anyAnswered { askIP = true }
+        if silent, confirm {
+            confirmTask?.cancel()
+            confirmTask = Task {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                if !Task.isCancelled { await checkReach(confirm: false) }
+            }
+        }
     }
 
     // MARK: speed test (over SSH: latency, then 10 MB down and 5 MB up)
@@ -369,6 +392,31 @@ final class ServerLive: ObservableObject, Identifiable {
         setUsage(u)
     }
 
+    // MARK: what the device list and a device's page both do; the result is a toast
+
+    func setPaused(_ device: String, _ on: Bool) async {
+        guard let store else { return }
+        do {
+            _ = try await store.tool(name, "/usr/local/sbin/vpn-usage \(on ? "pause" : "resume") \(shellQuoted(device))")
+            await refreshUsage()
+            store.show(on ? String(localized: "\(device) is paused: connected, but no internet.") : String(localized: "\(device) is back online."))
+        } catch { store.show(error.localizedDescription) }
+    }
+
+    /// Removes devices; true when all are gone. What's left is read again either way: some may have
+    /// been removed before a failure, with their usage and limits.
+    func remove(_ names: [String]) async -> Bool {
+        guard let store else { return false }
+        var failure: String?
+        do { _ = try await store.tool(name, "/usr/local/sbin/vpn-remove-client \(names.map(shellQuoted).joined(separator: " "))", timeout: 140 + 40 * names.count) }
+        catch { failure = error.localizedDescription }
+        await refreshDevices()
+        await refreshUsage()
+        store.show(failure ?? (names.count == 1 ? String(localized: "Removed \(names[0]). Sync on the Mac to update its Desktop folder.")
+                                                : String(localized: "Removed \(names.count) devices.")))
+        return failure == nil
+    }
+
     private func setUsage(_ u: UsageState) {
         if let old = usage, old != u {
             let new = UsageEvent.changes(from: old, to: u)
@@ -385,8 +433,11 @@ final class ServerLive: ObservableObject, Identifiable {
     private func apply(_ s: ServerSnapshot) {
         let now = s.time
         link = .live
-        lastSnapshot = now
-        services = s.services
+        // it's up, whatever Lightsail last said ("stopped" stays on screen otherwise)
+        if let i = store?.instances[name], !i.isRunning, now.timeIntervalSince(instanceAsked) > 15 {
+            instanceAsked = now
+            Task { await store?.refreshInstance(name) }
+        }
         if s.addons != addons { addons = s.addons }
         if let h = s.health, h != health { health = h }
         if !s.ports.isEmpty, s.ports != ports {
@@ -394,52 +445,9 @@ final class ServerLive: ObservableObject, Identifiable {
             UserDefaults.standard.set(ports.map { "\($0.vpn) \($0.proto) \($0.port)" }, forKey: "ports.\(name)")
         }
 
-        // OpenVPN: the status file is up to a minute old; its log events are instant
-        for e in s.ovpnEvents {
-            if let o = ovpnOverride[e.name], o.connected == e.connected, abs(o.time.timeIntervalSince(e.time)) < 5 { continue }
-            ovpnOverride[e.name] = (e.connected, e.time, e.ip)
-            addEvent(LiveEvent(time: e.time, device: e.name, vpn: "OpenVPN", connected: e.connected, ip: e.ip))
-        }
-        var o = s.ovpn
-        let fileTime = Date(timeIntervalSince1970: TimeInterval(s.ovpnFileTime))
-        for (n, v) in ovpnOverride where v.time >= fileTime {
-            if v.connected { if o[n] == nil { o[n] = OVPNConn(realIP: v.ip, vpnIP: "", rx: 0, tx: 0, since: v.time) } }
-            else { o[n] = nil }
-        }
+        for e in state.apply(s) { addEvent(e) }
 
-        // WireGuard (handshake age): connects and disconnects by comparison
-        let wasWG = Set(wg.keys.filter { wgOnline($0) })
-        wg = s.wg
-        let isWG = Set(wg.keys.filter { wgOnline($0) })
-        if !first {
-            for n in isWG.subtracting(wasWG).sorted() { addEvent(LiveEvent(time: now, device: n, vpn: "WireGuard", connected: true, ip: s.wg[n]?.endpoint ?? "-")) }
-            for n in wasWG.subtracting(isWG).sorted() { addEvent(LiveEvent(time: now, device: n, vpn: "WireGuard", connected: false, ip: wg[n]?.endpoint ?? "-")) }
-        }
-        ovpn = o
-
-        // speeds: WireGuard counters are live; OpenVPN's move when its file is rewritten
-        let t = Int(now.timeIntervalSince1970)
-        func rate(_ key: String, rx: Int64, tx: Int64, time: Int) -> Rate? {
-            defer { prevCounters[key] = (rx, tx, time) }
-            guard let p = prevCounters[key], time > p.time, rx >= p.rx, tx >= p.tx else { return nil }
-            let dt = Double(time - p.time)
-            return Rate(down: Double(tx - p.tx) / dt, up: Double(rx - p.rx) / dt)
-        }
-        var r: [String: Rate] = [:]
-        func add(_ n: String, _ x: Rate?) {
-            guard let x else { return }
-            r[n] = Rate(down: (r[n]?.down ?? 0) + x.down, up: (r[n]?.up ?? 0) + x.up)
-        }
-        for (n, w) in s.wg where isWG.contains(n) { add(n, rate("wg:\(n)", rx: w.rx, tx: w.tx, time: t)) }
-        if s.ovpnFileTime != prevOVPNFileTime {
-            ovpnRates = [:]
-            for (n, c) in s.ovpn { if let x = rate("ovpn:\(n)", rx: c.rx, tx: c.tx, time: s.ovpnFileTime) { ovpnRates[n] = x } }
-            prevOVPNFileTime = s.ovpnFileTime
-        }
-        for (n, x) in ovpnRates where o[n] != nil { add(n, x) }
-        rates = r
-
-        let down = r.values.reduce(0) { $0 + $1.down }, up = r.values.reduce(0) { $0 + $1.up }
+        let down = rates.values.reduce(0) { $0 + $1.down }, up = rates.values.reduce(0) { $0 + $1.up }
         history.append(TrafficPoint(time: now, down: down, up: up, online: onlineNames.count))
         if let i = history.firstIndex(where: { $0.time >= now.addingTimeInterval(-900) }), i > 0 { history.removeFirst(i) }
 
@@ -447,7 +455,6 @@ final class ServerLive: ObservableObject, Identifiable {
         if let tt = s.totals { totals = tt }
         if !s.days.isEmpty { days = s.days.sorted { $0.day < $1.day } }
         for (n, v) in s.devInfo { devInfo[n] = v }
-        first = false
         store?.objectWillChange.send()      // the home screen's totals cover every server
     }
 }

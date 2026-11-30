@@ -1,6 +1,6 @@
 // Shared by the Mac and iPhone apps (Foundation only).
-// Data usage, limits and pauses as each server reports them (vpn-usage: USAGEAT / USAGE / LIMIT /
-// PAUSED lines), and the limit events that follow from two reports.
+// Data usage, limits, last days and pauses as each server reports them (vpn-usage: USAGEAT / USAGE /
+// LIMIT / EXPIRY / PAUSED lines), and the limit events that follow from two reports.
 import Foundation
 
 /// The early-warning level in percent (Settings → Limits); 0 turns it off.
@@ -41,14 +41,55 @@ struct UsageLimit: Equatable {
     }
 }
 struct PauseInfo: Equatable {
-    var reason: String            // manual, daily, monthly
+    var reason: String            // manual, daily, monthly, expired
     var since: String             // yyyy-mm-dd
     var label: String {
         switch reason {
         case "daily": String(localized: "Paused: daily limit reached. Back at midnight.")
         case "monthly": String(localized: "Paused: monthly limit reached. Back on the 1st.")
+        case "expired": String(localized: "Expired. Change its last day to bring it back.")
         default: String(localized: "Paused by you")
         }
+    }
+}
+
+/// A calendar day as the server writes it (yyyy-mm-dd), whatever the calendar set on this device.
+enum ServerDay {
+    private static var calendar: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = .current; return c }
+    /// Noon, so the day stays the day across clock changes; nil when it isn't one.
+    static func date(_ s: String) -> Date? {
+        let p = s.split(separator: "-").compactMap { Int($0) }
+        guard p.count == 3, s.count == 10 else { return nil }
+        return calendar.date(from: DateComponents(year: p[0], month: p[1], day: p[2], hour: 12))
+    }
+    static func string(_ d: Date) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+    static func days(from a: String, to b: String) -> Int? {
+        guard let x = date(a), let y = date(b) else { return nil }
+        return calendar.dateComponents([.day], from: calendar.startOfDay(for: x), to: calendar.startOfDay(for: y)).day
+    }
+    /// "31 Dec 2026"
+    static func label(_ s: String) -> String { date(s).map { $0.formatted(date: .abbreviated, time: .omitted) } ?? s }
+}
+
+/// A usage limit's size as typed: "1.5" and GB.
+enum LimitSize {
+    enum Unit: String, CaseIterable, Identifiable { case mb = "MB", gb = "GB"; var id: String { rawValue } }
+
+    /// nil when it isn't a usable number (or is under a byte, or too large to mean anything).
+    static func bytes(_ text: String, _ unit: Unit) -> Int64? {
+        guard let d = Double(text.replacingOccurrences(of: ",", with: ".")), d > 0, d < 1_000_000 else { return nil }
+        let b = Int64(d * (unit == .gb ? 1_073_741_824 : 1_048_576))
+        return b >= 1 ? b : nil
+    }
+    static func split(_ b: Int64) -> (text: String, unit: Unit) {
+        let gb = Double(b) / 1_073_741_824
+        return gb >= 1 ? (trim(gb), .gb) : (trim(Double(b) / 1_048_576), .mb)
+    }
+    private static func trim(_ d: Double) -> String {
+        d == d.rounded() ? String(Int(d)) : String(format: "%.2f", d).replacingOccurrences(of: #"\.?0+$"#, with: "", options: .regularExpression)
     }
 }
 
@@ -71,6 +112,7 @@ struct UsageEvent: Identifiable, Equatable {
         }
         let sameDay = old.day == new.day, sameMonth = old.day.prefix(7) == new.day.prefix(7)
         let names = Set(old.limits.keys).union(new.limits.keys).union(old.paused.keys).union(new.paused.keys)
+            .union(old.expiry.keys).union(new.expiry.keys)
         for n in names.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
             let ol = old.limits[n], nl = new.limits[n], op = old.paused[n], np = new.paused[n]
             let ou = old.usage[n] ?? DeviceUsage(), nu = new.usage[n] ?? DeviceUsage()
@@ -93,7 +135,15 @@ struct UsageEvent: Identifiable, Equatable {
                     }
                 }
             }
-            if op == nil, let np {
+            if old.expiry[n] != new.expiry[n] {
+                if let d = new.expiry[n] { add(n, .limitSet, String(localized: "has internet until \(ServerDay.label(d))")) }
+                else { add(n, .limitRemoved, String(localized: "has no last day now")) }
+            }
+            if np?.reason == "expired", op?.reason != "expired" {
+                add(n, .paused, String(localized: "expired and was paused"), new.expiry[n].map { String(localized: "its last day was \(ServerDay.label($0))") } ?? "")
+            } else if op?.reason == "expired", np == nil {
+                add(n, .resumed, String(localized: "has internet again"), String(localized: "its last day was changed"))
+            } else if op == nil, let np {
                 switch np.reason {
                 case "daily":
                     add(n, .paused, String(localized: "was paused at its daily limit"),
@@ -124,6 +174,15 @@ struct UsageState: Equatable {
     var usage: [String: DeviceUsage] = [:]
     var limits: [String: UsageLimit] = [:]
     var paused: [String: PauseInfo] = [:]
+    var expiry: [String: String] = [:]   // the last day a device has internet, yyyy-mm-dd
+
+    /// "until 31 Dec 2026", "last day today", "expired"; nil when it has no last day. Soon: 3 days or fewer.
+    func expiryNote(_ name: String) -> (text: String, soon: Bool)? {
+        guard let last = expiry[name], let left = ServerDay.days(from: day, to: last) else { return nil }
+        if left < 0 { return (String(localized: "expired after \(ServerDay.label(last))"), true) }
+        if left == 0 { return (String(localized: "last day today"), true) }
+        return (String(localized: "until \(ServerDay.label(last))"), left <= 3)
+    }
 
     /// Feeds one report line; returns false for lines that aren't part of a report.
     mutating func apply(_ f: [String]) -> Bool {
@@ -137,6 +196,8 @@ struct UsageState: Equatable {
             limits[f[1]] = UsageLimit(daily: n(2), monthly: n(3), pauses: f[4] == "pause")
         case "PAUSED" where f.count >= 4:
             paused[f[1]] = PauseInfo(reason: f[2], since: f[3])
+        case "EXPIRY" where f.count >= 3:
+            expiry[f[1]] = f[2]
         default:
             return false
         }

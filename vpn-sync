@@ -21,6 +21,7 @@
 #   vpn-sync ports fallback <server> on [tcp|udp] [port] | off
 #                                         a second OpenVPN port (default UDP 1194 next to TCP 443)
 #                                         in every profile: clients switch when the first is blocked
+#                                         (--no-profiles: change only the server; --no-snapshot)
 #   vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID
 #                                         extra VPNs (Hysteria2, Shadowsocks 2022, TUIC) and services
 #                                         (fail2ban, security updates, BBR, AdGuard Home, Netdata)
@@ -44,6 +45,7 @@
 #
 # Services:
 #   vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
+#   vpn-sync service <server> ADDON_ID <start|stop|restart|status>
 #   vpn-sync reboot <server>              reboot the whole server
 #
 # Data usage and limits (counted on the server every minute; sizes like 500MB, 5GB, 1.5TB):
@@ -56,6 +58,9 @@
 #   vpn-sync limit <server> <device> [--daily SIZE] [--monthly SIZE] [--action alert|pause]
 #                                         set or change it (options left out keep their value)
 #   vpn-sync limit <server> <device> --clear
+#   vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>
+#                                         the last day it has internet (30d: 30 days from today); it's
+#                                         paused after that, and a later date or never brings it back
 #   vpn-sync pause <server> <device>      block its traffic (it stays connected; nothing is revoked)
 #   vpn-sync resume <server> <device>     unblock it (a limit pause stays lifted until the period ends)
 #
@@ -64,18 +69,26 @@
 #                                         connects, drops and why, VPN and server faults; N up to 168
 #   vpn-sync report <server> --raw [--hours N]   the server's report as is, for the apps
 #
+# Alerts the server sends by itself, also while the apps are closed (off until you set them up):
+#   vpn-sync alerts <server> set ntfy|telegram|webhook [--lang en|zh-Hans]
+#                                         asks for the address and its secrets, or reads them from
+#                                         stdin, a line each. ntfy: its https address with the topic,
+#                                         then an access token or an empty line. telegram: the bot's
+#                                         token, then the chat id. webhook: an https address
+#   vpn-sync alerts <server> status | test | off
+#
 # Device locations (offline country lookup; no IP address leaves this Mac):
 #   vpn-sync geo update                   download the latest IP-to-country table (ip-location-db
 #                                         user-country, public domain, daily) to ~/.config/vpn-sync/geo/
 #   vpn-sync geo lookup <ip>              country code for an IPv4 address
 #
 # Lightsail lookup (finds a server's new IP after a stop/start):
-#   vpn-sync aws set                      save a read-only AWS key in the Keychain
+#   vpn-sync aws set                      save an AWS key in the Keychain
 #                                         (asks, or reads "ID<newline>SECRET" from stdin)
 #   vpn-sync aws status | remove | ip <server>
 #   vpn-sync aws state <server>           running, stopped, stopping or pending (and the IP)
-#   vpn-sync aws static-ip <server>       give it a static IP (free while attached), so stops and
-#                                         starts keep the address; syncs the new address once
+#   vpn-sync aws static-ip <server> [--dry-run]  give it a static IP (free while attached), so stops
+#                                         and starts keep the address; syncs the new address once
 #   vpn-sync aws snapshot <server> [reason]  take a Lightsail snapshot now (installs and port
 #                                         changes take one first; only the newest finished one is
 #                                         kept; --no-snapshot on those skips it)
@@ -99,7 +112,7 @@
 #   vpn-sync server add NAME --host H [--user U] [--key FILE.pem] [--port N]
 #                           [--jump SERVER --private-ip IP] [--region R] [--hostkey-line LINE]
 #   vpn-sync server edit NAME [--host H] [--user U] [--key FILE.pem] [--port N]
-#                           [--jump SERVER|none] [--private-ip IP] [--region R]
+#                           [--jump SERVER|none] [--private-ip IP] [--region R|none]
 #   vpn-sync server remove NAME
 #   vpn-sync server rename OLD NEW        (also renames its Desktop folder)
 #   vpn-sync server probe NAME            what's installed (KEY=VALUE lines)
@@ -110,8 +123,8 @@
 #       server tools; then syncs. --reality also installs VLESS + Reality (TCP 8443) and gives
 #       every device a link; once installed it's kept.
 #
-# Servers are found via --ip, the AWS CLI (if set up), the last known IP, the
-# configured host, a jump server, then VPN tunnel addresses. Every server's SSH host
+# Servers are found via --ip, else a jump server, the last known IP, the configured host,
+# Lightsail (with a key or the AWS CLI), then VPN tunnel addresses. Every server's SSH host
 # key is pinned in ~/.config/vpn-sync/known_hosts. Written for macOS /bin/bash 3.2.
 set -euo pipefail
 
@@ -122,35 +135,48 @@ BUNDLE_DIR="${VPN_SYNC_BUNDLE:-$HOME/.local/share/vpn-sync/server}"
 OVPN_CONNECT_PROFILES="$HOME/Library/Application Support/OpenVPN Connect/profiles"
 IPV4_RE='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
 HOST_RE='^[A-Za-z0-9.-]{1,253}$'
-SERVER_RE='^[A-Za-z0-9_-]{1,40}$'
+SERVER_RE='^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$'
+ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
+SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
+DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
+# words that start a command, so a server can't have them as its name
+COMMANDS=" addon alerts sub speed probe-info report status watch ports usage limits limit expire pause resume service aws geo reboot server "
+SIDE_FILES="last-ip ports closed-ports probe sub-ports"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
 die()  { printf 'vpn-sync: %s\n' "$*" >&2; exit 1; }
 info() { printf '%s\n' "$*"; }
 slug() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
+upper() { printf '%s' "$1" | tr 'a-z' 'A-Z'; }
 
-STAGES=""
+STAGES=()
 VIA_MODE="" VIA_ADDR=""
-cleanup() { local s; for s in $STAGES; do rm -rf "$s"; done; }
+cleanup() { local s; for s in ${STAGES[@]+"${STAGES[@]}"}; do rm -rf "$s"; done; }
 trap cleanup EXIT
 mkdir -p "$CONFIG_DIR" "$KEYS_DIR"; chmod 700 "$CONFIG_DIR" "$KEYS_DIR"
 touch "$KNOWN_HOSTS"; chmod 600 "$KNOWN_HOSTS"
 
 # ---------------------------------------------------------------- server config
 
-load_server() { # sets S_* globals for server $1
+read_server() { # sets S_* globals for server $1; its key file may be missing
 	local cfg="$CONFIG_DIR/$1.conf"
 	[ -f "$cfg" ] || die "no server named '$1' (see: vpn-sync server list)"
 	HOST="" SSH_USER=ubuntu SSH_KEY="" SSH_PORT=22 HOST_ALIAS="" JUMP="" PRIVATE_IP=""
-	TUNNEL_IPS="10.8.0.1 10.7.0.1" DEST_PARENT="$HOME/Desktop" LIGHTSAIL_REGION="" LIGHTSAIL_INSTANCE="$1"
+	TUNNEL_IPS="$DEFAULT_TUNNELS" DEST_PARENT="$HOME/Desktop" LIGHTSAIL_REGION="" LIGHTSAIL_INSTANCE="$1"
 	# shellcheck disable=SC1090
 	. "$cfg"
 	S_NAME="$1" S_HOST="$HOST" S_USER="$SSH_USER" S_KEY="$SSH_KEY" S_PORT="$SSH_PORT"
 	S_ALIAS="${HOST_ALIAS:-$(slug "$1")}" S_JUMP="$JUMP" S_PRIVATE_IP="$PRIVATE_IP"
 	S_TUNNELS="$TUNNEL_IPS" S_DEST="$DEST_PARENT" S_REGION="$LIGHTSAIL_REGION" S_INSTANCE="$LIGHTSAIL_INSTANCE"
 	S_STATE="$CONFIG_DIR/$1.last-ip"
+	S_MUX=$(/sbin/md5 -qs "$S_ALIAS" | cut -c1-16)
 	S_LAST=""; [ -f "$S_STATE" ] && S_LAST=$(cat "$S_STATE")
-	[ -n "$S_KEY" ] || die "$cfg: SSH_KEY is not set"
+	return 0
+}
+
+load_server() { # sets S_* globals for server $1, whose key must be there
+	read_server "$1"
+	[ -n "$S_KEY" ] || die "$CONFIG_DIR/$1.conf: SSH_KEY is not set"
 	[ -f "$S_KEY" ] || die "SSH key for $1 not found: $S_KEY"
 	return 0
 }
@@ -167,7 +193,7 @@ write_server() { # write_server NAME (uses W_* globals)
 		echo "HOST_ALIAS=$W_ALIAS"
 		[ -n "$W_JUMP" ] && echo "JUMP=$W_JUMP"
 		[ -n "$W_PRIVATE_IP" ] && echo "PRIVATE_IP=$W_PRIVATE_IP"
-		[ -n "$W_TUNNELS" ] && echo "TUNNEL_IPS=\"$W_TUNNELS\""
+		echo "TUNNEL_IPS=\"$W_TUNNELS\""
 		echo "DEST_PARENT=\"$W_DEST\""
 		[ -n "$W_REGION" ] && echo "LIGHTSAIL_REGION=$W_REGION"
 		echo "LIGHTSAIL_INSTANCE=$W_INSTANCE"
@@ -175,13 +201,15 @@ write_server() { # write_server NAME (uses W_* globals)
 	chmod 600 "$tmp"; mv "$tmp" "$cfg"
 }
 
-import_key() { # import_key SERVER FILE -> prints stored path
-	local src="$1" dest="$KEYS_DIR/$2.pem"
+import_key() { # import_key FILE SERVER -> prints stored path (a bad key leaves the stored one alone)
+	local src="$1" dest="$KEYS_DIR/$2.pem" tmp
 	[ -f "$src" ] || die "key file not found: $src"
 	grep -q "PRIVATE KEY" "$src" || die "$src doesn't look like a private key (.pem / OpenSSH)"
-	if [ "$src" != "$dest" ]; then cp "$src" "$dest"; fi
-	chmod 600 "$dest"
-	ssh-keygen -y -f "$dest" >/dev/null 2>&1 || die "$src can't be read (passphrase-protected keys aren't supported)"
+	tmp=$(mktemp "$KEYS_DIR/.key.XXXXXX")          # mktemp makes it readable by this user only
+	if ! cat "$src" > "$tmp" || ! ssh-keygen -y -P '' -f "$tmp" </dev/null >/dev/null 2>&1; then
+		rm -f "$tmp"; die "$src can't be read (passphrase-protected keys aren't supported)"
+	fi
+	mv "$tmp" "$dest"
 	printf '%s' "$dest"
 }
 
@@ -193,7 +221,7 @@ import_key() { # import_key SERVER FILE -> prints stored path
 # The sockets live in a folder only this user can open; VPNSYNC_NO_MUX=1 turns sharing off.
 mux_dir() {
 	[ "${VPNSYNC_NO_MUX:-0}" = 1 ] && return 1
-	# short: a socket path (this + up to 21 + 40 + the 17 characters ssh adds while creating it) must fit in 104
+	# short: a socket path (this + 18 + 40 + the 17 characters ssh adds while creating it) must fit in 104
 	local d="/tmp/vpnsync-$(id -u)"
 	if [ ! -d "$d" ]; then mkdir -m 700 "$d" 2>/dev/null || return 1; fi
 	[ -O "$d" ] && [ "$(stat -f %Lp "$d" 2>/dev/null)" = 700 ] || return 1
@@ -207,7 +235,7 @@ base_ssh_opts() { # for the loaded server; prints nothing, sets SSH_OPTS array
 		-o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o LogLevel=ERROR)
 	# per server, not only per address: servers share tunnel addresses (10.7.0.1 on every one), and
 	# a shared connection to the wrong one would skip its host key check
-	[ -n "$MUX_DIR" ] && SSH_OPTS+=(-o ControlMaster=auto -o ControlPath="$MUX_DIR/${S_ALIAS:0:20}-%C" -o ControlPersist=120)
+	[ -n "$MUX_DIR" ] && SSH_OPTS+=(-o ControlMaster=auto -o ControlPath="$MUX_DIR/$S_MUX-%C" -o ControlPersist=120)
 	return 0
 }
 
@@ -217,7 +245,7 @@ jump_proxy() { # jump_proxy JUMPSERVER -> ProxyCommand string through that serve
 	  addr="$S_LAST"; [ -n "$addr" ] || addr="$S_HOST"
 	  [ -n "$addr" ] || exit 1
 	  # reuses the jump server's shared connection when there is one (never starts one: -W can't)
-	  local mux=""; [ -n "$MUX_DIR" ] && mux="-o ControlMaster=no -o ControlPath=$MUX_DIR/${S_ALIAS:0:20}-%%C "   # %% : ProxyCommand expands % itself
+	  local mux=""; [ -n "$MUX_DIR" ] && mux="-o ControlMaster=no -o ControlPath=$MUX_DIR/$S_MUX-%%C "   # %% : ProxyCommand expands % itself
 	  printf 'ssh -o BatchMode=yes -o ConnectTimeout=7 -o IdentitiesOnly=yes -i %s -p %s -o HostKeyAlias=%s -o UserKnownHostsFile=%s -o StrictHostKeyChecking=yes -o LogLevel=ERROR %s-W %%h:%%p %s@%s' \
 		"$S_KEY" "$S_PORT" "$S_ALIAS" "$KNOWN_HOSTS" "$mux" "$S_USER" "$addr" )
 }
@@ -239,31 +267,23 @@ ssh_run() {
 sudo_prefix() { [ "$S_USER" = root ] && echo "" || echo "sudo -n "; }
 
 # ---------------------------------------------------------------- Lightsail API (current IP)
-# A read-only AWS key (lightsail:GetInstance) lets vpn-sync look up a server's current public
-# IP after a stop/start. It lives in the login Keychain, never in files or process arguments.
+# An AWS key lets vpn-sync look up a server's current public IP after a stop/start, and manage the
+# instance (aws state, stop, start…). It lives in the login Keychain, never in files or process arguments.
 KC_SERVICE="vpn-sync-lightsail"
 
 aws_key_id() { security find-generic-password -s "$KC_SERVICE" 2>/dev/null | sed -n 's/^ *"acct"<blob>="\(.*\)"$/\1/p' || true; }
 aws_secret() { security find-generic-password -s "$KC_SERVICE" -w 2>/dev/null || true; }
 
-# lightsail_ip REGION INSTANCE -> current public IPv4 (empty on failure; reason on stderr)
+aws_cli_ready() { command -v aws >/dev/null 2>&1 && aws configure get aws_access_key_id >/dev/null 2>&1; }
+have_lightsail() { [ -n "$(aws_key_id)" ] || aws_cli_ready; }
+
+# lightsail_ip REGION INSTANCE -> current public IPv4 (non-zero exit, with the reason on stderr, on failure)
 lightsail_ip() {
-	local region="$1" inst="$2" id secret out ip
-	if command -v aws >/dev/null 2>&1 && aws configure get aws_access_key_id >/dev/null 2>&1; then
-		ip=$(aws lightsail get-instance --region "$region" --instance-name "$inst" \
-			--query 'instance.publicIpAddress' --output text 2>/dev/null || true)
-		[[ "$ip" =~ $IPV4_RE ]] && { echo "$ip"; return 0; }
-	fi
-	id=$(aws_key_id); [ -n "$id" ] || return 1
-	secret=$(aws_secret); [ -n "$secret" ] || return 1
-	out=$(printf 'user = "%s:%s"\n' "$id" "$secret" | curl -sS -m 15 -K - \
-		--aws-sigv4 "aws:amz:$region:lightsail" \
-		-H "X-Amz-Target: Lightsail_20161128.GetInstance" -H "Content-Type: application/x-amz-json-1.1" \
-		--data "{\"instanceName\":\"$inst\"}" "https://lightsail.$region.amazonaws.com/" 2>&1) || { echo "lightsail: $out" >&2; return 1; }
+	local out ip
+	out=$(lightsail_call "$1" GetInstance "$(printf '{"instanceName":"%s"}' "$2")") || return 1
 	ip=$(printf '%s' "$out" | plutil -extract instance.publicIpAddress raw -o - - 2>/dev/null || true)
-	if [[ "$ip" =~ $IPV4_RE ]]; then echo "$ip"; return 0; fi
-	echo "lightsail: $(printf '%s' "$out" | plutil -extract message raw -o - - 2>/dev/null || printf '%s' "$out" | head -c 200)" >&2
-	return 1
+	[[ "$ip" =~ $IPV4_RE ]] || { echo "lightsail: $2 has no public address right now" >&2; return 1; }
+	echo "$ip"
 }
 
 # lightsail_call REGION ACTION JSON -> the API's JSON answer (non-zero exit and the reason on
@@ -273,7 +293,7 @@ lightsail_call() {
 	local region="$1" action="$2" body="$3" id secret out msg
 	id=$(aws_key_id); secret=$(aws_secret)
 	if [ -z "$id" ] || [ -z "$secret" ]; then
-		if command -v aws >/dev/null 2>&1 && aws configure get aws_access_key_id >/dev/null 2>&1; then
+		if aws_cli_ready; then
 			# GetInstancePortStates -> get-instance-port-states; the body is the same JSON
 			local sub; sub=$(printf '%s' "$action" | sed -E 's/([a-z0-9])([A-Z])/\1-\2/g' | tr 'A-Z' 'a-z')
 			aws lightsail "$sub" --region "$region" --cli-input-json "$body" --output json
@@ -395,17 +415,22 @@ lightsail_snapshots() {
 		page="$tok"
 	done
 	local list; list=$(/usr/bin/python3 -c '
-import json, sys
+import datetime, json, sys
 inst, prefix = sys.argv[1], "vpnsync-%s-" % sys.argv[1]
-snaps = []
-for line in sys.stdin.read().splitlines():
-    if not line.strip(): continue
-    for s in json.loads(line).get("instanceSnapshots", []):
+def ts(t):      # the API answers with a number, the AWS CLI with a date
+    if isinstance(t, (int, float)): return float(t)
+    try: return datetime.datetime.fromisoformat(str(t).replace("Z", "+00:00")).timestamp()
+    except ValueError: return 0.0
+snaps, text, dec = [], sys.stdin.read().strip(), json.JSONDecoder()
+while text:     # one JSON object a page, on one line (the API) or several (the AWS CLI)
+    page, end = dec.raw_decode(text)
+    text = text[end:].strip()
+    for s in page.get("instanceSnapshots", []):
         if s.get("fromInstanceName") == inst and s["name"].startswith(prefix): snaps.append(s)
-snaps.sort(key=lambda s: s.get("createdAt", 0), reverse=True)
+snaps.sort(key=lambda s: ts(s.get("createdAt", 0)), reverse=True)
 for s in snaps:
     rest = s["name"][len(prefix):].split("-", 2)
-    print("SNAPSHOT\t%s\t%s\t%d\t%s\t%s" % (s["name"], s.get("state", "?"), int(float(s.get("createdAt", 0))), s.get("sizeInGb", "?"), rest[2] if len(rest) > 2 else ""))
+    print("SNAPSHOT\t%s\t%s\t%d\t%s\t%s" % (s["name"], s.get("state", "?"), int(ts(s.get("createdAt", 0))), s.get("sizeInGb", "?"), rest[2] if len(rest) > 2 else ""))
 ' "$S_INSTANCE" <<< "$all")
 	if [ "$1" = list ]; then
 		[ -n "$list" ] && printf '%s\n' "$list" || info "no VPN Sync snapshots of $S_NAME"
@@ -442,7 +467,7 @@ lightsail_snapshot() {
 # (VPNSYNC_NO_SNAPSHOT=1 or --no-snapshot skips it); never stops the change that follows.
 snapshot_before() {
 	[ -n "$S_REGION" ] && [ "${VPNSYNC_NO_SNAPSHOT:-}" != 1 ] || return 0
-	[ -n "$(aws_key_id)" ] || { command -v aws >/dev/null 2>&1 && aws configure get aws_access_key_id >/dev/null 2>&1; } || return 0
+	have_lightsail || return 0
 	lightsail_snapshot "$1" || info "    (going ahead without one)"
 	return 0
 }
@@ -455,7 +480,7 @@ aws_cmd() {
 				printf 'Access key ID: '; read -r id
 				printf 'Secret access key: '; stty -echo; read -r secret; stty echo; echo
 			else
-				IFS= read -r id; IFS= read -r secret
+				IFS= read -r id || true; IFS= read -r secret || true   # the last line may lack its newline
 			fi
 			[[ "$id" =~ ^A[KS]IA[A-Z0-9]{12,20}$ ]] || die "that doesn't look like an AWS access key ID (AKIA…)"
 			[[ "$secret" =~ ^[A-Za-z0-9/+=]{30,60}$ ]] || die "that doesn't look like an AWS secret access key"
@@ -468,11 +493,13 @@ aws_cmd() {
 		status)
 			local id; id=$(aws_key_id)
 			if [ -n "$id" ]; then echo "KEY=$id"; else echo "KEY=none"; fi
-			command -v aws >/dev/null 2>&1 && aws configure get aws_access_key_id >/dev/null 2>&1 && echo "AWS_CLI=configured"
+			aws_cli_ready && echo "AWS_CLI=configured"
 			return 0
 			;;
 		remove)
-			security delete-generic-password -s "$KC_SERVICE" >/dev/null 2>&1 && info "removed the Lightsail key from the Keychain" || info "no Lightsail key saved"
+			[ -n "$(aws_key_id)" ] || { info "no Lightsail key saved"; return 0; }
+			security delete-generic-password -s "$KC_SERVICE" >/dev/null 2>&1 || die "couldn't remove the key from the Keychain"
+			info "removed the Lightsail key from the Keychain"
 			;;
 		ip)
 			[ -n "${2:-}" ] || die "usage: vpn-sync aws ip <server>"
@@ -485,6 +512,7 @@ aws_cmd() {
 			[ -n "${2:-}" ] || die "usage: vpn-sync aws static-ip <server> [--dry-run]"
 			load_server "$2"
 			[ -n "$S_REGION" ] || die "$2 isn't a Lightsail server"
+			[ $# -le 2 ] || { [ $# -eq 3 ] && [ "$3" = --dry-run ]; } || die "unknown option: $3 (only --dry-run)"
 			lightsail_static_ip "${3:-}"
 			;;
 		snapshot|snapshots)
@@ -566,7 +594,7 @@ geo_cmd() {
 	case "${1:-}" in
 		update)
 			mkdir -p "$GEO_DIR"
-			local tmp; tmp=$(mktemp -d "$GEO_DIR/.dl.XXXXXX"); STAGES="$STAGES $tmp"
+			local tmp; tmp=$(mktemp -d "$GEO_DIR/.dl.XXXXXX"); STAGES+=("$tmp")
 			info "downloading the latest IP-to-country table (ip-location-db user-country, about 8 MB)"
 			curl -fsSL -m 600 -o "$tmp/table.csv" "$GEO_BASE/latest/$GEO_FILE" || die "download failed; kept the old table"
 			curl -fsSL -m 60 -o "$tmp/table.sha256" "$GEO_BASE/checksum/$GEO_FILE.sha256" || die "couldn't get the checksum; kept the old table"
@@ -586,12 +614,13 @@ geo_cmd() {
 				info "saved $rows ranges to $GEO_DIR/ipv4-num.csv"
 			fi
 			printf 'ip-location-db user-country (PDDL)\nsha256 %s\nchecked %s\n' "$got" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$GEO_DIR/VERSION"
-			rm -f "$GEO_DIR/package.json"
 			;;
 		lookup)
 			local ip="${2:-}"; [[ "$ip" =~ $IPV4_RE ]] || die "usage: vpn-sync geo lookup <ipv4>"
 			[ -s "$GEO_DIR/ipv4-num.csv" ] || die "no table yet: run vpn-sync geo update"
 			local IFS=. a b c d; read -r a b c d <<< "$ip"
+			a=$((10#$a)) b=$((10#$b)) c=$((10#$c)) d=$((10#$d))
+			[ "$a" -le 255 ] && [ "$b" -le 255 ] && [ "$c" -le 255 ] && [ "$d" -le 255 ] || die "not an IPv4 address: $ip"
 			local n=$(( (a << 24) + (b << 16) + (c << 8) + d ))
 			awk -F, -v n="$n" '$1 <= n && n <= $2 { print "COUNTRY=" $3; found=1; exit } END { if (!found) print "COUNTRY=" }' "$GEO_DIR/ipv4-num.csv"
 			;;
@@ -636,6 +665,24 @@ connect() {
 
 remote() { ssh_run "$VIA_MODE" "$VIA_ADDR" "$@"; }
 
+# need_tool SERVER TOOL WHAT: dies unless the server has that tool (a dropped connection says so)
+need_tool() {
+	local rc=0
+	remote "test -x /usr/local/sbin/$2" </dev/null || rc=$?
+	[ $rc -ne 255 ] || die "lost the connection to $1"
+	[ $rc -eq 0 ] || die "$1 $3 (run: vpn-sync server install $1)"
+}
+
+# server_names [NAME...]: fills LIST with those servers, or all of them
+server_names() {
+	local f s; LIST=()
+	for s in "$@"; do [[ "$s" =~ $SERVER_RE ]] || die "invalid server name: $s"; LIST+=("$s"); done
+	if [ ${#LIST[@]} -eq 0 ]; then
+		for f in "$CONFIG_DIR"/*.conf; do [ -f "$f" ] && LIST+=("$(basename "$f" .conf)"); done
+	fi
+	[ ${#LIST[@]} -gt 0 ] || die "no servers configured (see: vpn-sync server add)"
+}
+
 prefix_stream() { # prefix server output; turn ADDED=/REMOVED= markers into readable lines
 	local line
 	while IFS= read -r line; do
@@ -655,24 +702,29 @@ add_names() { # add_names <var> <list>
 	local var="$1" n list
 	list=$(printf '%s' "$2" | tr ', \n' '   ')
 	[ -n "${list// /}" ] || die "--add/--remove needs at least one name"
+	case "$list" in *[*?[]*) die "device names can't have wildcards: use 1-15 letters, digits, _ or -" ;; esac
 	for n in $list; do
 		[[ "$n" =~ $NAME_RE ]] || die "invalid device name '$n': use 1-15 letters, digits, _ or -"
 		eval "$var=\"\$$var $n\""
 	done
 }
 
+# fetch_profiles: the server's profiles in a new temporary folder (FETCHED)
+fetch_profiles() {
+	FETCHED=$(mktemp -d "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); STAGES+=("$FETCHED")
+	remote "$(sudo_prefix)/usr/local/sbin/vpn-export-profiles" </dev/null | tar xzf - -C "$FETCHED"
+}
+
 # check_profiles DIR: download the server's profiles to a temporary folder and say what a sync
 # would change in DIR: devices it would add or remove, and devices whose profiles differ.
 check_profiles() {
-	local dir="$1" sudo stage
-	sudo=$(sudo_prefix)
-	stage=$(mktemp -d "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); STAGES="$STAGES $stage"
-	remote "${sudo}/usr/local/sbin/vpn-export-profiles" </dev/null | tar xzf - -C "$stage" \
-		|| { info "  ! could not download profiles to compare"; return 1; }
+	local dir="$1" stage
+	fetch_profiles || { info "  ! could not download profiles to compare"; return 1; }
+	stage="$FETCHED"
 	# one line per profile file: "<kind>/<file>" (QR images are made from the .conf, so they're skipped)
 	files() { ( cd "$1" 2>/dev/null && find OpenVPN WireGuard Reality Links -type f \( -name '*.ovpn' -o -name '*.conf' -o -name '*.txt' \) 2>/dev/null | sort ); }
 	dev() { local b="${1##*/}"; printf '%s' "${b%.*}"; }
-	local f added="" removed="" changed="" n=0
+	local f k added="" removed="" changed="" n=0
 	local srv loc; srv=$(files "$stage"); loc=$(files "$dir")
 	# devices only on the server, only on this Mac, and in both with different files
 	local sdev ldev
@@ -687,12 +739,11 @@ check_profiles() {
 		for f in $(printf '%s\n' "$srv" "$loc" | grep -E "/$d\.[a-z0-9]+$" | sort -u); do
 			if ! cmp -s "$stage/$f" "$dir/$f"; then
 				case "$f" in OpenVPN/*) k=OpenVPN ;; WireGuard/*) k=WireGuard ;; Reality/*) k=Reality ;; *) k=${f#Links/}; k=${k%%/*} ;; esac
-				case " $kinds " in *" $k "*) ;; *) kinds="$kinds $k" ;; esac
+				case ", $kinds, " in *", $k, "*) ;; *) kinds="$kinds${kinds:+, }$k" ;; esac
 			fi
 		done
-		[ -n "$kinds" ] && changed="$changed${changed:+, }$d (${kinds# })"
+		[ -n "$kinds" ] && changed="$changed${changed:+, }$d ($kinds)"
 	done
-	changed=$(printf '%s' "$changed" | sed 's/ \([A-Za-z]*\) \([A-Za-z]*\))/ \1, \2)/g')
 	[ -n "$added" ] && { info "  would add: $added"; n=$((n + 1)); }
 	[ -n "$removed" ] && { info "  would remove: $removed"; n=$((n + 1)); }
 	[ -n "$changed" ] && { info "  would update: $changed"; n=$((n + 1)); }
@@ -719,11 +770,15 @@ sync_server() {
 	local ip; ip=$(printf '%s\n' "$out" | sed -n 's/^ENDPOINT=//p' | tail -1)
 	[[ "$ip" =~ $IPV4_RE ]] || { info "  ! server did not report its IP"; return 1; }
 
-	local dest="$S_DEST/$S_NAME-$ip" old_dir="" d
-	for d in "$S_DEST/$S_NAME"-*; do
-		[ -d "$d" ] && [ "$d" != "$dest" ] && [[ "${d##*/$S_NAME-}" =~ $IPV4_RE ]] && old_dir="$d"
-	done
-	local old_ip="${old_dir##*/$S_NAME-}"
+	# the folder to rename: only when there's none for this IP yet (a leftover one beside it isn't a change)
+	local dest="$S_DEST/$S_NAME-$ip" old_dir="" old_ip="" d
+	if [ ! -d "$dest" ]; then
+		for d in "$S_DEST/$S_NAME"-*; do
+			[ -d "$d" ] && [[ "${d##*/$S_NAME-}" =~ $IPV4_RE ]] && old_dir="$d"
+		done
+		[ -n "$S_LAST" ] && [ -d "$S_DEST/$S_NAME-$S_LAST" ] && old_dir="$S_DEST/$S_NAME-$S_LAST"
+		[ -n "$old_dir" ] && old_ip="${old_dir##*/$S_NAME-}"
+	fi
 	[ -z "$old_ip" ] && [ -n "$S_LAST" ] && [ "$S_LAST" != "$ip" ] && old_ip="$S_LAST"
 
 	if [ $opt_check -eq 1 ]; then
@@ -743,9 +798,8 @@ sync_server() {
 		fi
 	fi
 
-	local stage; stage=$(mktemp -d "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); STAGES="$STAGES $stage"
-	remote "${sudo}/usr/local/sbin/vpn-export-profiles" </dev/null | tar xzf - -C "$stage" \
-		|| { info "  ! could not download profiles"; return 1; }
+	fetch_profiles || { info "  ! could not download profiles"; return 1; }
+	local stage="$FETCHED"
 	mkdir -p "$stage/OpenVPN" "$stage/WireGuard" "$stage/Reality" "$stage/Links"
 	local n_ovpn n_wg n_rl n_ln
 	n_ovpn=$(ls "$stage/OpenVPN" | grep -c '\.ovpn$' || true)
@@ -754,15 +808,27 @@ sync_server() {
 	n_ln=$(find "$stage/Links" -name '*.txt' | wc -l | tr -d ' ')
 
 	if [ -n "$old_dir" ] && [ ! -e "$dest" ]; then
-		mv "$old_dir" "$dest"; info "  renamed ${old_dir##*/} -> ${dest##*/}"
+		mv "$old_dir" "$dest" || { info "  ! couldn't rename ${old_dir##*/}; nothing saved"; return 1; }
+		info "  renamed ${old_dir##*/} -> ${dest##*/}"
 	fi
-	mkdir -p "$dest"; chmod 700 "$dest"
-	rm -rf "$dest/OpenVPN" "$dest/WireGuard" "$dest/Reality" "$dest/Links"
-	mv "$stage/OpenVPN" "$stage/WireGuard" "$dest/"
-	if [ "$n_rl" -gt 0 ]; then mv "$stage/Reality" "$dest/"; fi
-	if [ "$n_ln" -gt 0 ]; then mv "$stage/Links" "$dest/"; chmod -R go-rwx "$dest/Links"; fi
-	chmod 600 "$dest"/OpenVPN/* "$dest"/WireGuard/* 2>/dev/null || true
-	chmod 600 "$dest"/Reality/* 2>/dev/null || true
+	# everything lands next to the old profiles first, so a full disk or a folder macOS keeps
+	# closed doesn't cost the copies that are there
+	local fresh="$dest/.new.$$" k
+	if ! { mkdir -p "$dest" && chmod 700 "$dest" && rm -rf "$fresh" && mkdir "$fresh" \
+		&& mv "$stage/OpenVPN" "$stage/WireGuard" "$fresh/" \
+		&& { [ "$n_rl" -eq 0 ] || mv "$stage/Reality" "$fresh/"; } \
+		&& { [ "$n_ln" -eq 0 ] || mv "$stage/Links" "$fresh/"; } \
+		&& chmod -R go-rwx "$fresh"; } 2>/dev/null; then
+		rm -rf "$fresh" 2>/dev/null || true
+		info "  ! couldn't save the profiles in $dest (is there space, and may VPN Sync use that folder?); the old ones are kept"
+		return 1
+	fi
+	for k in OpenVPN WireGuard Reality Links; do
+		if ! { rm -rf "${dest:?}/$k" && { [ ! -d "$fresh/$k" ] || mv "$fresh/$k" "$dest/"; }; }; then
+			info "  ! couldn't replace $dest/$k; the new files are in $fresh"; return 1
+		fi
+	done
+	rmdir "$fresh" 2>/dev/null || true
 	info "  profiles: $n_ovpn OpenVPN, $n_wg WireGuard$([ "$n_rl" -gt 0 ] && echo ", $n_rl Reality")$([ "$n_ln" -gt 0 ] && echo ", $n_ln add-on links") -> $dest"
 
 	if [ $opt_apps -eq 1 ] && [ -n "$old_ip" ] && [ "$old_ip" != "$ip" ] && [ -d "$OVPN_CONNECT_PROFILES" ]; then
@@ -790,25 +856,27 @@ server_list() {
 	for f in "$CONFIG_DIR"/*.conf; do
 		[ -f "$f" ] || continue
 		n=$(basename "$f" .conf)
-		( load_server "$n" 2>/dev/null || true
+		( read_server "$n"
 		  printf '%s\thost=%s\tlast_ip=%s\tuser=%s\tjump=%s\n' "$n" "${S_HOST:-}" "${S_LAST:-}" "${S_USER:-}" "${S_JUMP:-}" )
 	done
 }
 
-parse_server_opts() { # fills O_* from args; returns remaining positional in O_REST
-	O_HOST="" O_USER="" O_KEY="" O_PORT="" O_JUMP="-" O_PRIVATE_IP="" O_REGION="" O_HOSTKEY="" O_REST=""
+parse_server_opts() { # fills O_* from args; O_JUMP and O_REGION are "-" when not given
+	O_HOST="" O_USER="" O_KEY="" O_PORT="" O_JUMP="-" O_PRIVATE_IP="" O_REGION="-" O_HOSTKEY=""
 	while [ $# -gt 0 ]; do
+		case "$1" in --*) [ $# -ge 2 ] || die "$1 needs a value" ;; esac
 		case "$1" in
 			--host) O_HOST="${2:-}"; [[ "$O_HOST" =~ $HOST_RE ]] || die "--host: not a hostname or IP"; shift ;;
 			--user) O_USER="${2:-}"; [[ "$O_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "--user: invalid user name"; shift ;;
 			--key) O_KEY="${2:-}"; shift ;;
-			--port) O_PORT="${2:-}"; [[ "$O_PORT" =~ ^[0-9]{1,5}$ ]] || die "--port: invalid"; shift ;;
+			--port) O_PORT="${2:-}"; [[ "$O_PORT" =~ ^[0-9]{1,5}$ ]] && [ "$O_PORT" -ge 1 ] && [ "$O_PORT" -le 65535 ] || die "--port: 1-65535"; shift ;;
 			--jump) O_JUMP="${2:-}"; shift ;;
 			--private-ip) O_PRIVATE_IP="${2:-}"; [[ "$O_PRIVATE_IP" =~ $IPV4_RE ]] || die "--private-ip: not an IPv4 address"; shift ;;
-			--region) O_REGION="${2:-}"; [[ "$O_REGION" =~ ^[a-z0-9-]{0,30}$ ]] || die "--region: invalid"; shift ;;
+			--region) O_REGION="$2"; [ "$O_REGION" = none ] && O_REGION=""   # none or "": not on Lightsail
+				[[ "$O_REGION" =~ ^([a-z0-9][a-z0-9-]{0,29})?$ ]] || die "--region: invalid"; shift ;;
 			--hostkey-line) O_HOSTKEY="${2:-}"; shift ;;
 			-*) die "unknown option: $1" ;;
-			*) O_REST="$O_REST $1" ;;
+			*) die "unexpected: $1" ;;
 		esac
 		shift
 	done
@@ -821,10 +889,10 @@ server_hostkey() {
 	if [ "$O_JUMP" != "-" ] && [ -n "$O_JUMP" ]; then
 		[ -n "$O_PRIVATE_IP" ] || die "--jump needs --private-ip"
 		load_server "$O_JUMP"; connect "" >/dev/null || die "can't reach jump server $O_JUMP"
-		line=$(remote "ssh-keyscan -T 8 -t ed25519 -p $port $O_PRIVATE_IP 2>/dev/null" </dev/null | grep -v '^#' | head -1)
+		line=$(remote "ssh-keyscan -T 8 -t ed25519 -p $port $O_PRIVATE_IP 2>/dev/null" </dev/null | grep -v '^#' | head -1 || true)
 	else
 		[ -n "$O_HOST" ] || die "need --host (or --jump with --private-ip)"
-		line=$(ssh-keyscan -T 8 -t ed25519 -p "$port" "$O_HOST" 2>/dev/null | grep -v '^#' | head -1)
+		line=$(ssh-keyscan -T 8 -t ed25519 -p "$port" "$O_HOST" 2>/dev/null | grep -v '^#' | head -1 || true)
 	fi
 	[ -n "$line" ] || die "no SSH host key received (is port $port open and the address right?)"
 	local key="${line#* }"
@@ -832,21 +900,43 @@ server_hostkey() {
 	printf 'FINGERPRINT=%s\n' "$(printf 'x %s\n' "$key" | ssh-keygen -lf - | awk '{print $2}')"
 }
 
+unpin_hostkey() { # forget the pinned key of alias $1
+	local tmp; tmp=$(mktemp "$CONFIG_DIR/.kh.XXXXXX")
+	grep -v "^$1 " "$KNOWN_HOSTS" > "$tmp" || true
+	mv "$tmp" "$KNOWN_HOSTS"
+}
+
+# alias_used ALIAS [EXCEPT]: another server pins its host key under that alias
+alias_used() {
+	local f n a
+	for f in "$CONFIG_DIR"/*.conf; do
+		[ -f "$f" ] || continue
+		n=$(basename "$f" .conf); [ "$n" != "${2:-}" ] || continue
+		a=$( read_server "$n"; printf '%s' "$S_ALIAS" )
+		[ "$a" = "$1" ] && return 0
+	done
+	return 1
+}
+
+new_server_name() { # dies unless $1 can name a server
+	[[ "$1" =~ $SERVER_RE ]] || die "server name: use 1-40 letters, digits, _ or - (not starting with -)"
+	case "$COMMANDS" in *" $1 "*) die "'$1' is a vpn-sync command; pick another server name" ;; esac
+}
+
 pin_hostkey() { # pin_hostkey ALIAS "type key"
-	local alias="$1" key="$2" tmp
+	local alias="$1" key="$2"
 	[[ "$key" =~ ^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa)\ [A-Za-z0-9+/=]+$ ]] || die "malformed host key"
-	tmp=$(mktemp "$CONFIG_DIR/.kh.XXXXXX")
-	grep -v "^$alias " "$KNOWN_HOSTS" > "$tmp" || true
-	echo "$alias $key" >> "$tmp"
-	chmod 600 "$tmp"; mv "$tmp" "$KNOWN_HOSTS"
+	unpin_hostkey "$alias"
+	echo "$alias $key" >> "$KNOWN_HOSTS"
 }
 
 server_add() {
 	local name="$1"; shift
-	[[ "$name" =~ $SERVER_RE ]] || die "server name: use 1-40 letters, digits, _ or -"
+	new_server_name "$name"
 	[ -f "$CONFIG_DIR/$name.conf" ] && die "server '$name' already exists (use: vpn-sync server edit $name)"
 	parse_server_opts "$@"
 	[ "$O_JUMP" = "-" ] && O_JUMP=""
+	[ "$O_REGION" = "-" ] && O_REGION=""
 	[ -n "$O_HOST$O_PRIVATE_IP" ] || die "need --host (public IP or hostname)"
 	[ -z "$O_JUMP" ] || [ -n "$O_PRIVATE_IP" ] || die "--jump needs --private-ip"
 	[ -z "$O_JUMP" ] || [ -f "$CONFIG_DIR/$O_JUMP.conf" ] || die "jump server '$O_JUMP' isn't configured"
@@ -867,8 +957,10 @@ server_add() {
 	fi
 	W_KEY=$(import_key "$O_KEY" "$name")
 	W_HOST="$O_HOST" W_USER="${O_USER:-ubuntu}" W_PORT="${O_PORT:-22}" W_ALIAS=$(slug "$name")
-	W_JUMP="$O_JUMP" W_PRIVATE_IP="$O_PRIVATE_IP" W_TUNNELS="" W_DEST="$HOME/Desktop"
+	W_JUMP="$O_JUMP" W_PRIVATE_IP="$O_PRIVATE_IP" W_TUNNELS="$DEFAULT_TUNNELS" W_DEST="$HOME/Desktop"
 	W_REGION="$O_REGION" W_INSTANCE="$name"
+	# a renamed server keeps its alias, so this name's may be taken
+	local i=2; while alias_used "$W_ALIAS"; do W_ALIAS="$(slug "$name")-$i"; i=$((i + 1)); done
 	pin_hostkey "$W_ALIAS" "$hk"
 	write_server "$name"
 	[[ "$O_HOST" =~ $IPV4_RE ]] && echo "$O_HOST" > "$CONFIG_DIR/$name.last-ip"
@@ -881,18 +973,21 @@ server_add() {
 
 server_edit() {
 	local name="$1"; shift
-	load_server "$name"
+	read_server "$name"                    # its key may be missing: --key brings it back
 	parse_server_opts "$@"
 	W_HOST="${O_HOST:-$S_HOST}" W_USER="${O_USER:-$S_USER}" W_PORT="${O_PORT:-$S_PORT}" W_ALIAS="$S_ALIAS"
 	W_JUMP="$S_JUMP"; [ "$O_JUMP" != "-" ] && W_JUMP="$O_JUMP"; [ "$W_JUMP" = none ] && W_JUMP=""
 	[ -z "$W_JUMP" ] || [ -f "$CONFIG_DIR/$W_JUMP.conf" ] || die "jump server '$W_JUMP' isn't configured"
 	[ "$W_JUMP" != "$name" ] || die "a server can't jump through itself"
 	W_PRIVATE_IP="${O_PRIVATE_IP:-$S_PRIVATE_IP}"
-	W_TUNNELS="$S_TUNNELS" W_DEST="$S_DEST" W_REGION="${O_REGION:-$S_REGION}" W_INSTANCE="$S_INSTANCE"
+	[ -z "$W_JUMP" ] || [ -n "$W_PRIVATE_IP" ] || die "--jump needs --private-ip"
+	W_TUNNELS="$S_TUNNELS" W_DEST="$S_DEST" W_REGION="$S_REGION" W_INSTANCE="$S_INSTANCE"
+	[ "$O_REGION" = "-" ] || W_REGION="$O_REGION"
 	W_KEY="$S_KEY"; [ -n "$O_KEY" ] && W_KEY=$(import_key "$O_KEY" "$name")
 	[ -n "$O_HOSTKEY" ] && pin_hostkey "$W_ALIAS" "$O_HOSTKEY"
 	write_server "$name"
-	if [ -n "$O_HOST" ] && [[ "$O_HOST" =~ $IPV4_RE ]]; then echo "$O_HOST" > "$CONFIG_DIR/$name.last-ip"; fi
+	# only a new address: the last one it answered on stays when the host didn't change
+	if [[ "$O_HOST" =~ $IPV4_RE ]] && [ "$O_HOST" != "$S_HOST" ]; then echo "$O_HOST" > "$CONFIG_DIR/$name.last-ip"; fi
 	info "updated server $name"
 }
 
@@ -904,37 +999,43 @@ server_remove() {
 		[ "$f" = "$CONFIG_DIR/$name.conf" ] && continue
 		grep -qx "JUMP=$name" "$f" && die "$(basename "$f" .conf) connects through $name; change that first"
 	done
-	load_server "$name" 2>/dev/null || true
-	local alias="${S_ALIAS:-$(slug "$name")}" tmp
-	tmp=$(mktemp "$CONFIG_DIR/.kh.XXXXXX"); grep -v "^$alias " "$KNOWN_HOSTS" > "$tmp" || true
-	chmod 600 "$tmp"; mv "$tmp" "$KNOWN_HOSTS"
-	rm -f "$CONFIG_DIR/$name.conf" "$CONFIG_DIR/$name.last-ip" "$KEYS_DIR/$name.pem"
+	read_server "$name"
+	alias_used "$S_ALIAS" "$name" || unpin_hostkey "$S_ALIAS"
+	rm -f "$CONFIG_DIR/$name.conf" "$KEYS_DIR/$name.pem"
+	for f in $SIDE_FILES; do rm -f "$CONFIG_DIR/$name.$f"; done
 	info "removed server $name from this Mac (the server itself and its Desktop folder are untouched)"
 }
 
 server_rename() { # server_rename OLD NEW: display name only; host key pin and Lightsail instance name stay
 	local old="$1" new="$2" f d
 	[ -f "$CONFIG_DIR/$old.conf" ] || die "no server named '$old'"
-	[[ "$new" =~ $SERVER_RE ]] || die "new name: use 1-40 letters, digits, _ or -"
+	new_server_name "$new"
 	[ "$old" != "$new" ] || die "that's already its name"
-	[ ! -e "$CONFIG_DIR/$new.conf" ] || die "a server named '$new' already exists"
-	load_server "$old"
+	# only the capitals change: on this Mac's disk both names are the same file
+	local same=0; [ "$(slug "$old")" = "$(slug "$new")" ] && [ "$CONFIG_DIR/$old.conf" -ef "$CONFIG_DIR/$new.conf" ] && same=1
+	[ $same -eq 1 ] || [ ! -e "$CONFIG_DIR/$new.conf" ] || die "a server named '$new' already exists"
+	read_server "$old"
 	W_HOST="$S_HOST" W_USER="$S_USER" W_PORT="$S_PORT" W_ALIAS="$S_ALIAS" W_JUMP="$S_JUMP"
 	W_PRIVATE_IP="$S_PRIVATE_IP" W_TUNNELS="$S_TUNNELS" W_DEST="$S_DEST" W_REGION="$S_REGION" W_INSTANCE="$S_INSTANCE"
 	W_KEY="$S_KEY"
-	if [ "$S_KEY" = "$KEYS_DIR/$old.pem" ]; then           # our own copy of the key follows the name
+	if [ "$S_KEY" = "$KEYS_DIR/$old.pem" ] && [ -f "$S_KEY" ]; then   # our own copy of the key follows the name
 		mv "$KEYS_DIR/$old.pem" "$KEYS_DIR/$new.pem"; W_KEY="$KEYS_DIR/$new.pem"
 	fi
 	write_server "$new"
-	[ -f "$CONFIG_DIR/$old.last-ip" ] && mv "$CONFIG_DIR/$old.last-ip" "$CONFIG_DIR/$new.last-ip"
-	rm -f "$CONFIG_DIR/$old.conf"
+	if [ $same -eq 1 ]; then mv "$CONFIG_DIR/$old.conf" "$CONFIG_DIR/$new.conf"; else rm -f "$CONFIG_DIR/$old.conf"; fi
+	for f in $SIDE_FILES; do
+		if [ -f "$CONFIG_DIR/$old.$f" ]; then mv "$CONFIG_DIR/$old.$f" "$CONFIG_DIR/$new.$f"; fi
+	done
+	for f in json reach.tsv; do                           # the Mac app's history of it
+		if [ -f "$CONFIG_DIR/stats/$old.$f" ]; then mv "$CONFIG_DIR/stats/$old.$f" "$CONFIG_DIR/stats/$new.$f"; fi
+	done
 	for f in "$CONFIG_DIR"/*.conf; do                     # servers that connect through this one
 		[ -f "$f" ] && grep -qx "JUMP=$old" "$f" && sed -i '' "s/^JUMP=$old\$/JUMP=$new/" "$f" \
 			&& info "  $(basename "$f" .conf) now connects through $new"
 	done
 	for d in "$S_DEST/$old"-*; do                         # Desktop folder <name>-<ip>
 		[ -d "$d" ] && [[ "${d##*/$old-}" =~ $IPV4_RE ]] || continue
-		if [ -e "$S_DEST/$new-${d##*/$old-}" ]; then info "  ! kept ${d##*/}: ${new}-${d##*/$old-} already exists"
+		if [ $same -eq 0 ] && [ -e "$S_DEST/$new-${d##*/$old-}" ]; then info "  ! kept ${d##*/}: ${new}-${d##*/$old-} already exists"
 		else mv "$d" "$S_DEST/$new-${d##*/$old-}" && info "  renamed folder ${d##*/} -> $new-${d##*/$old-}"; fi
 	done
 	info "renamed server $old -> $new"
@@ -1035,7 +1136,7 @@ service_cmd() { # service_cmd SERVER VPN ACTION | reboot SERVER
 	fi
 	local name="${1:-}" vpn="${2:-}" action="${3:-}"
 	[ -n "$name" ] || die "usage: vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>"
-	[[ "$vpn" =~ ^(openvpn|wireguard|reality|all)$ || "$vpn" =~ ^[a-z][a-z0-9-]{1,23}$ ]] || die "VPN must be openvpn, wireguard, reality, an add-on or all"
+	[[ "$vpn" =~ ^(openvpn|wireguard|reality|all)$ || "$vpn" =~ $ADDON_RE ]] || die "VPN must be openvpn, wireguard, reality, an add-on or all"
 	[[ "$action" =~ ^(start|stop|restart|status)$ ]] || die "action must be start, stop, restart or status"
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	remote "$(sudo_prefix)/usr/local/sbin/vpn-service $vpn $action" </dev/null 2>&1
@@ -1058,7 +1159,8 @@ ports_server() {
 			for (i=1; i<=nk; i++) { k=ko[i]; t=pp[k] " " pl[k]; srv[pv[k]]=(pv[k] in srv) ? srv[pv[k]] ", " t : t }
 			printf "%-10s %s\n", "LISTENS", "PORT"
 			split("openvpn wireguard reality ssh", order, " ")
-			for (i=1; i<=4; i++) if (order[i] in srv) printf "%-10s %s\n", label(order[i]), srv[order[i]]
+			for (i=1; i<=4; i++) if (order[i] in srv) { printf "%-10s %s\n", label(order[i]), srv[order[i]]; shown[order[i]]=1 }
+			for (i=1; i<=nk; i++) { t=pv[ko[i]]; if (!(t in shown)) { printf "%-10s %s\n", label(t), srv[t]; shown[t]=1 } }   # add-ons
 			print ""
 			if (nr == 0) { print "no devices connected"; exit }
 			printf "%-16s %-10s %-14s %s\n", "DEVICE", "VPN", "SERVER PORT", "FROM"
@@ -1100,24 +1202,24 @@ print("closed", json.dumps(d))
 # fw_open_all: on Lightsail, allow every VPN port the loaded (and connected) server listens on.
 # Never fails: without a key or permission it says what to open by hand.
 fw_open_all() {
-	local snap line vpn proto port rule states P
+	local snap vpn proto port rule P
 	[ -n "$S_REGION" ] || return 0
 	snap=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-status" </dev/null 2>/dev/null) || return 0
 	local want; want=$(awk -F'\t' '$1=="PORT" && $2!="ssh" {print $2, $3, $4}' <<< "$snap")
 	[ -n "$want" ] || return 0
 	printf '%s\n' "$want" > "$CONFIG_DIR/$S_NAME.ports"
-	if [ -z "$(aws_key_id)" ] && ! { command -v aws >/dev/null 2>&1 && aws configure get aws_access_key_id >/dev/null 2>&1; }; then
+	if ! have_lightsail; then
 		info "  Lightsail firewall: no key saved; allow these on the instance's Networking tab: $(awk '{printf "%s%s %s", (NR>1?", ":""), toupper($2), $3}' <<< "$want")"
 		return 0
 	fi
-	if ! states=$(fw_states 2>&1); then
-		info "  ! Lightsail firewall: ${states#lightsail: }"
+	if ! fw_read; then
+		info "  ! Lightsail firewall: $FW_ERR"
 		info "    allow these on the instance's Networking tab: $(awk '{printf "%s%s %s", (NR>1?", ":""), toupper($2), $3}' <<< "$want")"
 		return 0
 	fi
 	while read -r vpn proto port; do
-		P=$(echo "$proto" | tr a-z A-Z)
-		rule=$(fw_rule "$states" "$proto" "$port")
+		P=$(upper "$proto")
+		rule=$(fw_rule "$FW_STATES" "$proto" "$port")
 		case "$rule" in
 			closed*) if fw_change Open "${rule#closed }"; then info "  Lightsail firewall: opened $P $port ($(fw_vpn_label "$vpn"))"
 				else info "  ! couldn't open $P $port in the Lightsail firewall; allow it on the instance's Networking tab"; fi ;;
@@ -1127,6 +1229,23 @@ fw_open_all() {
 }
 
 fw_states() { lightsail_call "$S_REGION" GetInstancePortStates "$(printf '{"instanceName":"%s"}' "$S_INSTANCE")"; }
+
+fw_read() { # sets FW_STATES, or fails with the reason in FW_ERR (the AWS CLI's warnings stay out of the JSON)
+	FW_ERR=""
+	FW_STATES=$(fw_states 2>/dev/null) && return 0
+	FW_ERR=$(fw_states 2>&1 >/dev/null | tail -1 || true); FW_ERR="${FW_ERR#lightsail: }"
+	return 1
+}
+
+# fw_allows STATES_JSON PORTINFO_JSON: every port of that rule is allowed already
+fw_allows() {
+	/usr/bin/python3 -c '
+import json, sys
+states = [r for r in json.load(sys.stdin).get("portStates", []) if r.get("state", "open") == "open"]
+w = json.loads(sys.argv[1])
+def allowed(p): return any(r["protocol"] in (w["protocol"], "all") and r["fromPort"] <= p <= r["toPort"] for r in states)
+sys.exit(0 if all(allowed(p) for p in range(w["fromPort"], w["toPort"] + 1)) else 1)' "$2" <<< "$1"
+}
 
 # fw_split STATES_JSON PROTO PORT: Lightsail merges neighbouring rules (UDP 8444 and 8445 become
 # 8444-8445). For a port inside such a range of its protocol: "CLOSE <range>" and one
@@ -1150,7 +1269,7 @@ for r in states:
 # fw_close_port PROTO PORT: no longer allowed through the Lightsail firewall (a rule for exactly
 # that port, or its share of a merged range). Says what it did.
 fw_close_port() {
-	local states rule P; P=$(echo "$1" | tr a-z A-Z)
+	local states rule P; P=$(upper "$1")
 	states=$(fw_states 2>/dev/null) || { info "  ! couldn't reach Lightsail to close $P $2; close it on the instance's Networking tab"; return 1; }
 	rule=$(fw_rule "$states" "$1" "$2")
 	case "$rule" in
@@ -1183,33 +1302,31 @@ fw_vpn_ports() {
 
 # fw_stop_plan: the Lightsail firewall rules to close when the server stops, one "vpn<TAB>portInfo"
 # a line: each rule for exactly one VPN port. SSH stays open, so the apps can reach the server
-# once it's started again. Rules wider than one port are left alone. Notes go to stdout as info.
+# once it's started again. Rules wider than the VPNs' ports are left alone. Notes go to stderr.
 fw_stop_plan() {
-	local want states vpn proto port rule plan=""
+	local want vpn proto port rule plan=""
 	want=$(fw_vpn_ports)
 	if [ -z "$want" ]; then info "  ! couldn't tell which ports $S_NAME's VPNs use; the Lightsail firewall is left as it is" >&2; return 0; fi
-	if ! states=$(fw_states 2>&1); then
-		info "  ! Lightsail firewall left open: ${states#lightsail: }" >&2; return 0
-	fi
+	if ! fw_read; then info "  ! Lightsail firewall left open: $FW_ERR" >&2; return 0; fi
 	while read -r vpn proto port; do
-		rule=$(fw_rule "$states" "$proto" "$port")
+		rule=$(fw_rule "$FW_STATES" "$proto" "$port")
 		case "$rule" in
 			exact*) plan="$plan$vpn	${rule#exact }"$'\n' ;;
 			covered)
-				local rng; rng=$(fw_split "$states" "$proto" "$port" | awk '$1=="CLOSE" {sub(/^CLOSE /, ""); print}')
+				local rng; rng=$(fw_split "$FW_STATES" "$proto" "$port" | awk '$1=="CLOSE" {sub(/^CLOSE /, ""); print}')
 				if [ -n "$rng" ] && /usr/bin/python3 -c '
 import json, sys
 r = json.loads(sys.argv[1]); want = set(sys.argv[2].split())
-sys.exit(0 if all(f"{r["protocol"]}/{p}" in want for p in range(r["fromPort"], r["toPort"] + 1)) else 1)' "$rng" "$(awk '{printf "%s/%s ", $2, $3}' <<< "$want")"; then
+sys.exit(0 if all("%s/%d" % (r["protocol"], p) in want for p in range(r["fromPort"], r["toPort"] + 1)) else 1)' "$rng" "$(awk '{printf "%s/%s ", $2, $3}' <<< "$want")"; then
 					# the full rule, with its sources, so a start opens it again as it was
 					local full; full=$(/usr/bin/python3 -c '
 import json, sys
 c = json.loads(sys.argv[1]); s = json.load(sys.stdin)["portStates"]
 r = next(x for x in s if x["protocol"] == c["protocol"] and x["fromPort"] == c["fromPort"] and x["toPort"] == c["toPort"])
-print(json.dumps({k: r[k] for k in ("fromPort", "toPort", "protocol", "cidrs", "ipv6Cidrs", "cidrListAliases") if r.get(k)}))' "$rng" <<< "$states")
+print(json.dumps({k: r[k] for k in ("fromPort", "toPort", "protocol", "cidrs", "ipv6Cidrs", "cidrListAliases") if r.get(k)}))' "$rng" <<< "$FW_STATES")
 					plan="$plan$vpn	$full"$'\n'
 				else
-					info "  Lightsail firewall: $(echo "$proto" | tr a-z A-Z) $port is part of a wider rule; left open" >&2
+					info "  Lightsail firewall: $(upper "$proto") $port is part of a wider rule; left open" >&2
 				fi ;;
 		esac
 	done <<< "$want"
@@ -1251,17 +1368,13 @@ fw_close_plan() {
 # fw_reopen_saved: open the rules the last stop closed. Sets FW_REOPENED when there were any.
 FW_REOPENED=""
 fw_reopen_saved() {
-	local saved="$CONFIG_DIR/$S_NAME.closed-ports" vpn json opened="" failed="" left="" err states rule
+	local saved="$CONFIG_DIR/$S_NAME.closed-ports" vpn json opened="" failed="" left="" err states
 	[ -s "$saved" ] || return 0
 	FW_REOPENED=1
 	states=$(fw_states 2>/dev/null || true)
 	while IFS=$'\t' read -r vpn json; do
 		[ -n "$json" ] || continue
-		if [ -n "$states" ]; then
-			read -r _ p n < <(/usr/bin/python3 -c 'import json,sys; r=json.loads(sys.argv[1]); print("x", r["protocol"], r["fromPort"])' "$json")
-			rule=$(fw_rule "$states" "$p" "$n")
-			case "$rule" in exact*|covered) opened="$opened${opened:+, }$(fw_port_label "$json")"; continue ;; esac
-		fi
+		if [ -n "$states" ] && fw_allows "$states" "$json"; then opened="$opened${opened:+, }$(fw_port_label "$json")"; continue; fi
 		if err=$(fw_change Open "$json" 2>&1); then opened="$opened${opened:+, }$(fw_port_label "$json")"
 		else failed="$failed${failed:+, }$(fw_port_label "$json")"; left="$left$vpn	$json"$'\n'; info "  ! ${err#lightsail: }"; fi
 	done < "$saved"
@@ -1269,6 +1382,39 @@ fw_reopen_saved() {
 	[ -n "$opened" ] && { info "  Lightsail firewall: opened $opened again"; echo "PORTS_OPENED=$opened"; }
 	[ -n "$failed" ] && { info "  ! couldn't open $failed in the Lightsail firewall; open them on the instance's Networking tab"; echo "PORTS_FAILED=$failed"; }
 	return 0
+}
+
+# fw_open_for NAME PROTO PORT: before a change on the server, allow its new port (dies when that
+# fails, with nothing changed). Sets FW_OPENED to the rule when it wasn't allowed before.
+fw_open_for() {
+	local P rule; P=$(upper "$2"); FW_OPENED=""
+	fw_read || die "couldn't read $1's Lightsail firewall ($FW_ERR); nothing changed"
+	rule=$(fw_rule "$FW_STATES" "$2" "$3")
+	case "$rule" in
+		closed*) fw_change Open "${rule#closed }" || die "couldn't open $P $3 in $1's Lightsail firewall; nothing changed"
+			FW_OPENED="${rule#closed }"; info "  Lightsail firewall: opened $P $3" ;;
+		*) info "  Lightsail firewall: $P $3 is already allowed" ;;
+	esac
+}
+
+fw_undo_open() { # fw_undo_open PROTO PORT: close what fw_open_for opened
+	[ -n "$FW_OPENED" ] && fw_change Close "$(printf '{"fromPort":%s,"toPort":%s,"protocol":"%s"}' "$2" "$2" "$1")" \
+		&& info "  Lightsail firewall: closed $(upper "$1") $2 again"
+	return 0
+}
+
+# server_listens VPN PROTO PORT: after a lost connection, whether the server made the change after
+# all. 0 yes, 1 no, 2 it doesn't answer.
+server_listens() {
+	local t snap rc=2
+	for t in 1 2 3; do
+		sleep "${VPNSYNC_RETRY:-10}"
+		connect "" >/dev/null 2>&1 || continue
+		snap=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-status" </dev/null 2>/dev/null) || continue
+		awk -F'\t' -v v="$1" -v p="$2" -v n="$3" '$1=="PORT" && $2==v && $3==p && $4==n {f=1} END {exit !f}' <<< "$snap" && return 0
+		rc=1
+	done
+	return $rc
 }
 
 # ports_set SERVER openvpn|wireguard PORT [tcp|udp] [--no-firewall]
@@ -1285,6 +1431,7 @@ ports_set() {
 	done
 	[[ "$vpn" == openvpn || "$vpn" == wireguard ]] || die "which VPN: openvpn or wireguard"
 	[[ "$port" =~ ^[0-9]{1,5}$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "port must be 1-65535"
+	port=$((10#$port))
 	[ "$vpn" = wireguard ] && { [ -z "$proto" ] || [ "$proto" = udp ] || die "WireGuard only uses UDP"; proto=udp; }
 	load_server "$name"
 	connect "" >&2 || die "can't reach $name"
@@ -1292,28 +1439,22 @@ ports_set() {
 		[ "$VIA_ADDR" = "$t" ] && die "$name is reachable only through its own VPN right now; changing a port would cut this connection"
 	done
 	local sudo; sudo=$(sudo_prefix)
-	remote "test -x /usr/local/sbin/vpn-set-port" </dev/null || die "$name's server tools can't change ports yet (run: vpn-sync server install $name)"
+	need_tool "$name" vpn-set-port "can't change ports yet: its server tools are too old"
 	local snap old_proto old_port
 	snap=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null) || die "$name: couldn't read its status"
 	old_proto="" old_port=""
 	read -r old_proto old_port < <(awk -F'\t' -v v="$vpn" '$1=="PORT" && $2==v {print $3, $4; exit}' <<< "$snap") || true
 	[ -n "$old_port" ] || die "$vpn isn't installed on $name"
 	[ -n "$proto" ] || proto="$old_proto"
-	if [ "$proto" = "$old_proto" ] && [ "$port" = "$old_port" ]; then info "$vpn on $name already uses $(echo "$proto" | tr a-z A-Z) $port"; return 0; fi
-	local P; P=$(echo "$proto" | tr a-z A-Z)
+	if [ "$proto" = "$old_proto" ] && [ "$port" = "$old_port" ]; then info "$vpn on $name already uses $(upper "$proto") $port"; return 0; fi
+	local P; P=$(upper "$proto")
 	[ $snap_ok -eq 1 ] && snapshot_before "ports"
 
 	# 1. the Lightsail firewall: open the new port first (nothing changes on the server if this fails)
-	local use_fw=0 states rule opened=""
+	local use_fw=0; FW_OPENED=""
 	if [ $fw -eq 1 ] && [ -n "$S_REGION" ]; then
 		use_fw=1
-		states=$(fw_states) || die "couldn't read $name's Lightsail firewall; nothing changed (or use --no-firewall and open $P $port yourself)"
-		rule=$(fw_rule "$states" "$proto" "$port")
-		case "$rule" in
-			closed*) fw_change Open "${rule#closed }" || die "couldn't open $P $port in $name's Lightsail firewall; nothing changed"
-				opened="${rule#closed }"; info "  Lightsail firewall: opened $P $port" ;;
-			*) info "  Lightsail firewall: $P $port is already allowed" ;;
-		esac
+		fw_open_for "$name" "$proto" "$port"
 	elif [ -n "$S_REGION" ]; then
 		info "  Lightsail firewall left alone (--no-firewall): open $P $port on the instance's Networking tab"
 	else
@@ -1324,14 +1465,19 @@ ports_set() {
 	local out rc=0
 	out=$(remote "${sudo}/usr/local/sbin/vpn-set-port $vpn $port $proto" </dev/null 2>&1) || rc=$?
 	printf '%s\n' "$out" | grep -vE '^(PORT_OLD|PORT_NEW|PROFILES)	' | sed 's/^/  server: /'
+	if [ $rc -eq 255 ]; then       # the connection broke, which says nothing about the server
+		info "  lost the connection to $name; checking whether it changed"
+		rc=0; server_listens "$vpn" "$proto" "$port" || rc=$?
+		[ $rc -ne 2 ] || die "$name doesn't answer, so it isn't known whether $vpn moved; both ports are left open. When it answers, run: vpn-sync ports $name, then vpn-sync $name"
+	fi
 	if [ $rc -ne 0 ]; then
-		[ -n "$opened" ] && fw_change Close "$opened" && info "  Lightsail firewall: closed $P $port again"
+		fw_undo_open "$proto" "$port"
 		die "$vpn on $name wasn't changed"
 	fi
 
 	# 3. close the old port in the Lightsail firewall unless something else still uses it
 	if [ $use_fw -eq 1 ]; then
-		local OP; OP=$(echo "$old_proto" | tr a-z A-Z)
+		local OP; OP=$(upper "$old_proto")
 		snap=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null || true)
 		if awk -F'\t' -v p="$old_proto" -v n="$old_port" '$1=="PORT" && $3==p && $4==n {f=1} END {exit !f}' <<< "$snap"; then
 			info "  Lightsail firewall: $OP $old_port stays open (still in use)"
@@ -1341,7 +1487,7 @@ ports_set() {
 	fi
 	echo "CHANGED=$vpn $proto $port"
 
-	# 4. the new profiles to the Desktop (and OpenVPN Connect)
+	# 4. the new profiles to the Desktop
 	info ""
 	"$0" "$name" || info "  ! couldn't sync $name's profiles; run: vpn-sync $name"
 	info ""
@@ -1359,12 +1505,12 @@ ports_fallback() {
 			tcp|udp) proto="$a" ;;
 			--no-profiles) extra="--no-profiles" ;;
 			--no-snapshot) export VPNSYNC_NO_SNAPSHOT=1 ;;
-			*) [[ "$a" =~ ^[0-9]{1,5}$ ]] && [ "$a" -ge 1 ] && [ "$a" -le 65535 ] || die "unknown option: $a"; port="$a" ;;
+			*) [[ "$a" =~ ^[0-9]{1,5}$ ]] && [ "$a" -ge 1 ] && [ "$a" -le 65535 ] || die "unknown option: $a"; port=$((10#$a)) ;;
 		esac
 	done
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	local sudo; sudo=$(sudo_prefix)
-	remote "test -x /usr/local/sbin/vpn-openvpn-fallback" </dev/null || die "$name's server tools can't do this yet (run: vpn-sync server install $name)"
+	need_tool "$name" vpn-openvpn-fallback "can't do this yet: its server tools are too old"
 	local st; st=$(remote "${sudo}/usr/local/sbin/vpn-openvpn-fallback status" </dev/null) || die "$name: OpenVPN isn't installed"
 	local out rc=0 P
 	if [ "$what" = on ]; then
@@ -1376,33 +1522,32 @@ ports_fallback() {
 			if [ "$proto" = udp ]; then port=1194; else port=443; fi
 			[ "$proto" = "$mproto" ] && [ "$port" = "$mport" ] && port=8443
 		fi
-		P=$(echo "$proto" | tr a-z A-Z)
+		P=$(upper "$proto"); FW_OPENED=""
 		snapshot_before "fallback"
-		local opened="" states rule
 		if [ -n "$S_REGION" ]; then
-			states=$(fw_states) || die "couldn't read $name's Lightsail firewall; nothing changed"
-			rule=$(fw_rule "$states" "$proto" "$port")
-			case "$rule" in
-				closed*) fw_change Open "${rule#closed }" || die "couldn't open $P $port in the Lightsail firewall; nothing changed"
-					opened="${rule#closed }"; info "  Lightsail firewall: opened $P $port" ;;
-				*) info "  Lightsail firewall: $P $port is already allowed" ;;
-			esac
+			fw_open_for "$name" "$proto" "$port"
 		else
 			info "  not a Lightsail server: allow $P $port in its provider's firewall"
 		fi
 		out=$(remote "${sudo}/usr/local/sbin/vpn-openvpn-fallback enable $proto $port $extra" </dev/null 2>&1) || rc=$?
 		printf '%s\n' "$out" | grep -vE '^(FALLBACK|PROFILES)	' | sed 's/^/  server: /'
+		if [ $rc -eq 255 ]; then
+			info "  lost the connection to $name; checking whether it changed"
+			rc=0; server_listens openvpn "$proto" "$port" || rc=$?
+			[ $rc -ne 2 ] || die "$name doesn't answer, so it isn't known whether it has the second port; $P $port is left open. When it answers, run: vpn-sync ports $name, then vpn-sync $name"
+			[ $rc -ne 0 ] || "$0" "$name" || true      # the profile count was lost with the connection
+		fi
 		if [ $rc -ne 0 ]; then
-			[ -n "$opened" ] && fw_change Close "$(printf '{"fromPort":%s,"toPort":%s,"protocol":"%s"}' "$port" "$port" "$proto")" && info "  Lightsail firewall: closed $P $port again"
+			fw_undo_open "$proto" "$port"
 			die "no second OpenVPN port on $name"
 		fi
 		echo "FALLBACK=$proto $port"
 	else
 		if [[ "$st" != FALLBACK$'\t'on* ]]; then info "$name has no second OpenVPN port"; return 0; fi
-		proto=$(cut -f3 <<< "$st"); port=$(cut -f4 <<< "$st"); P=$(echo "$proto" | tr a-z A-Z)
+		proto=$(cut -f3 <<< "$st"); port=$(cut -f4 <<< "$st")
 		out=$(remote "${sudo}/usr/local/sbin/vpn-openvpn-fallback disable $extra" </dev/null 2>&1) || die "$name: $(tail -1 <<< "$out")"
 		printf '%s\n' "$out" | grep -vE '^(FALLBACK|PROFILES)	' | sed 's/^/  server: /'
-		if [ -n "$S_REGION" ] && states=$(fw_states 2>/dev/null); then
+		if [ -n "$S_REGION" ]; then
 			local snap; snap=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null || true)
 			if ! awk -F'\t' -v p="$proto" -v n="$port" '$1=="PORT" && $3==p && $4==n {f=1} END {exit !f}' <<< "$snap"; then
 				fw_close_port "$proto" "$port" || true
@@ -1428,36 +1573,33 @@ ports_cmd() { # ports_cmd [server...] | set SERVER VPN PORT [PROTO] | open SERVE
 		connect "" >&2 || die "can't reach $2"
 		fw_open_all; return
 	fi
-	local list=() f s rc=0
-	for s in "$@"; do [[ "$s" =~ $SERVER_RE ]] || die "invalid server name: $s"; list+=("$s"); done
-	if [ ${#list[@]} -eq 0 ]; then
-		for f in "$CONFIG_DIR"/*.conf; do [ -f "$f" ] && list+=("$(basename "$f" .conf)"); done
-	fi
-	[ ${#list[@]} -gt 0 ] || die "no servers configured (see: vpn-sync server add)"
-	for s in "${list[@]}"; do
-		[ "$s" = "${list[0]}" ] || echo
+	local s rc=0
+	server_names "$@"
+	for s in "${LIST[@]}"; do
+		[ "$s" = "${LIST[0]}" ] || echo
 		info "$s"
 		( ports_server "$s" ) || rc=1
 	done
 	return $rc
 }
 
-SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 # usage_table [only-limited] [device]: the report on stdin as a table, paused devices first,
 # then closest to a limit, then most data this month. Prints nothing when no device matches.
+# awk: a size in bytes as "1.5 GB"
+AWK_SZ='function sz(b,  u, i, t) { split("B KB MB GB TB", u, " "); i=1; while (b >= 1024 && i < 5) { b/=1024; i++ }
+	if (i==1) return sprintf("%d B", b)
+	t=sprintf("%.1f", b); sub(/\.0$/, "", t); return t " " u[i] }'
 usage_table() {
 	local rows
-	rows=$(awk -F'\t' -v only="${1:-0}" -v dev="${2:-}" '
-		function sz(b,  u, i, t) { split("B KB MB GB TB", u, " "); i=1; while (b >= 1024 && i < 5) { b/=1024; i++ }
-			if (i==1) return sprintf("%d B", b)
-			t=sprintf("%.1f", b); sub(/\.0$/, "", t); return t " " u[i] }
+	rows=$(awk -F'\t' -v only="${1:-0}" -v dev="${2:-}" "$AWK_SZ"'
 		$1=="USAGE" { n[$2]=1; td[$2]=$3+$4; md[$2]=$5+$6 }
 		$1=="LIMIT" { n[$2]=1; ld[$2]=$3; lm[$2]=$4; la[$2]=$5 }
 		$1=="PAUSED" { n[$2]=1; p[$2]=$3 }
+		$1=="EXPIRY" { n[$2]=1; ex[$2]=$3 }
 		END {
 			for (d in n) {
 				if (dev != "" && d != dev) continue
-				if (only && !(d in ld) && !(d in p)) continue
+				if (only && !(d in ld) && !(d in p) && !(d in ex)) continue
 				lim="-"; used="-"; f=0
 				if (d in ld) {
 					lim=""
@@ -1467,7 +1609,8 @@ usage_table() {
 					lim=lim (la[d]=="pause" ? ", pause" : ", alert")
 				}
 				st="active"
-				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : "paused by you"
+				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : "paused by you"
+				if (d in ex) st=st (p[d]=="expired" ? " after " : ", until ") ex[d]
 				printf "%d\t%d\t%.0f\t%s\t%-16s %9s %9s  %-32s %-13s %s\n", (d in p) ? 0 : 1, f*1000, md[d], d,
 					d, sz(td[d]), sz(md[d]), lim, used, st
 			}
@@ -1481,7 +1624,7 @@ usage_table() {
 usage_server() {
 	local cmd="$1" name="$2" extra="${3:-}" report
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
-	remote "test -x /usr/local/sbin/vpn-usage" </dev/null || die "$name doesn't have usage tracking yet (run: vpn-sync server install $name)"
+	need_tool "$name" vpn-usage "doesn't have usage tracking yet"
 	report=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-usage report" </dev/null) || die "$name: couldn't read usage"
 	case "$cmd" in
 		usage) if [ "$extra" = raw ]; then printf '%s\n' "$report"; else printf '%s\n' "$report" | usage_table 0 || info "no data yet"; fi ;;
@@ -1490,26 +1633,22 @@ usage_server() {
 	esac
 }
 
-SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
-usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|pause|resume SERVER DEVICE [options]
+usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|expire|pause|resume SERVER DEVICE [options]
 	local cmd="$1"; shift
 	if [ "$cmd" = usage ] || [ "$cmd" = limits ]; then
-		local raw="" list=() s f rc=0
+		local raw="" list=() s rc=0
 		while [ $# -gt 0 ]; do
 			case "$1" in
 				--raw) [ "$cmd" = usage ] || die "--raw works with usage"; raw=raw ;;
 				-*) die "unknown option: $1" ;;
-				*) [[ "$1" =~ $SERVER_RE ]] || die "invalid server name: $1"; list+=("$1") ;;
+				*) list+=("$1") ;;
 			esac
 			shift
 		done
-		if [ ${#list[@]} -eq 0 ]; then
-			for f in "$CONFIG_DIR"/*.conf; do [ -f "$f" ] && list+=("$(basename "$f" .conf)"); done
-		fi
-		[ ${#list[@]} -gt 0 ] || die "no servers configured (see: vpn-sync server add)"
-		[ -z "$raw" ] || [ ${#list[@]} -eq 1 ] || die "--raw needs exactly one server name"
-		for s in "${list[@]}"; do
-			if [ ${#list[@]} -gt 1 ]; then [ "$s" = "${list[0]}" ] || echo; info "$s"; fi
+		server_names ${list[@]+"${list[@]}"}
+		[ -z "$raw" ] || [ ${#LIST[@]} -eq 1 ] || die "--raw needs exactly one server name"
+		for s in "${LIST[@]}"; do
+			if [ ${#LIST[@]} -gt 1 ]; then [ "$s" = "${LIST[0]}" ] || echo; info "$s"; fi
 			( usage_server "$cmd" "$s" "$raw" ) || rc=1
 		done
 		return $rc
@@ -1531,19 +1670,23 @@ usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|pause|resume 
 			shift
 		done
 	fi
+	if [ "$cmd" = expire ]; then
+		[[ "${3:-}" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,4}d|never)$ ]] && [ $# -eq 3 ] || die "usage: vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>"
+		args="$args $3"
+	fi
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	local sudo out; sudo=$(sudo_prefix)
-	remote "test -x /usr/local/sbin/vpn-usage" </dev/null || die "$name doesn't have usage tracking yet (run: vpn-sync server install $name)"
-	if [ "$cmd" = limit ] && [[ "$args" != *--clear* ]]; then # days follow this Mac's time zone
+	need_tool "$name" vpn-usage "doesn't have usage tracking yet"
+	if [ "$cmd" = expire ]; then
+		remote "grep -q 'vpn-usage expire' /usr/local/sbin/vpn-usage" </dev/null || die "$name can't let a device expire yet: its server tools are too old (run: vpn-sync server install $name)"
+	fi
+	if { [ "$cmd" = limit ] && [[ "$args" != *--clear* ]]; } || { [ "$cmd" = expire ] && [[ "$args" != *never ]]; }; then # days follow this Mac's time zone
 		local tz; tz=$(readlink /etc/localtime 2>/dev/null | sed -n 's#.*/zoneinfo/##p')
 		[[ "$tz" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] && args="$args --tz $tz"
 	fi
 	out=$(remote "${sudo}/usr/local/sbin/vpn-usage $cmd $args" </dev/null 2>&1) || { printf '%s\n' "$out" >&2; exit 1; }
 	# "limit for tv: daily 1073741824, monthly 0, action pause" -> "tv: 1 GB a day, pauses at 100%"
-	printf '%s\n' "$out" | awk '
-		function sz(b,  u, i, t) { split("B KB MB GB TB", u, " "); i=1; while (b >= 1024 && i < 5) { b/=1024; i++ }
-			if (i==1) return sprintf("%d B", b)
-			t=sprintf("%.1f", b); sub(/\.0$/, "", t); return t " " u[i] }
+	printf '%s\n' "$out" | awk "$AWK_SZ"'
 		/^limit for [^:]+: daily [0-9]+, monthly [0-9]+, action (alert|pause)$/ {
 			name=$3; sub(/:$/, "", name); d=$5; sub(/,$/, "", d); m=$7; sub(/,$/, "", m)
 			l=""; if (d > 0) l=sz(d) " a day"; if (m > 0) l=l (l=="" ? "" : " and ") sz(m) " a month"
@@ -1568,9 +1711,10 @@ report_cmd() {
 		esac
 		shift
 	done
+	[ $raw -eq 0 ] || [ -z "$dev" ] || die "--raw is the whole server's report; leave out the device"
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	local sudo out states ports vpn proto port rule; sudo=$(sudo_prefix)
-	remote "test -x /usr/local/sbin/vpn-report" </dev/null || die "$name's server tools are too old for the report (run: vpn-sync server install $name)"
+	need_tool "$name" vpn-report "can't make the report yet: its server tools are too old"
 	if [ $raw -eq 0 ]; then
 		remote "${sudo}/usr/local/sbin/vpn-report text $dev --hours $hours" </dev/null
 		return
@@ -1595,7 +1739,7 @@ probe_info() {
 	[ -n "${1:-}" ] || die "usage: vpn-sync probe-info <server>"
 	load_server "$1"; connect "" >&2 || die "can't reach $1"
 	local sudo out snap; sudo=$(sudo_prefix)
-	remote "test -x /usr/local/sbin/vpn-probe-info" </dev/null || die "$1's server tools are too old for the reachability check (run: vpn-sync server install $1)"
+	need_tool "$1" vpn-probe-info "can't be checked from here yet: its server tools are too old"
 	out=$(remote "${sudo}/usr/local/sbin/vpn-probe-info" </dev/null) || die "$1: vpn-probe-info failed"
 	snap=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null | grep "^PORT	" || true)
 	local f="$CONFIG_DIR/$1.probe"
@@ -1611,15 +1755,22 @@ addon_cmd() {
 	shift 2
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	local sudo; sudo=$(sudo_prefix)
-	remote "test -x /usr/local/sbin/vpn-addon" </dev/null || die "$name's server tools can't install add-ons yet (run: vpn-sync server install $name)"
+	need_tool "$name" vpn-addon "can't install add-ons yet: its server tools are too old"
 	local id="${1:-}" out rc=0
 	case "$sub" in
 		catalog|list) remote "${sudo}/usr/local/sbin/vpn-addon $sub" </dev/null ;;
-		info) [[ "$id" =~ ^[a-z][a-z0-9-]{1,23}$ ]] || die "which add-on?"; remote "${sudo}/usr/local/sbin/vpn-addon info $id" </dev/null ;;
+		info) [[ "$id" =~ $ADDON_RE ]] || die "which add-on?"; remote "${sudo}/usr/local/sbin/vpn-addon info $id" </dev/null ;;
 		install)
-			[[ "$id" =~ ^[a-z][a-z0-9-]{1,23}$ ]] || die "which add-on? (vpn-sync addon $name catalog)"
-			local args="install $id"
-			if [ "${2:-}" = --port ]; then [[ "${3:-}" =~ ^[0-9]{1,5}$ ]] || die "--port: a number"; args="$args --port $3"; fi
+			[[ "$id" =~ $ADDON_RE ]] || die "which add-on? (vpn-sync addon $name catalog)"
+			local args="install $id"; shift
+			while [ $# -gt 0 ]; do
+				case "$1" in
+					--port) [[ "${2:-}" =~ ^[0-9]{1,5}$ ]] && [ "$2" -ge 1 ] && [ "$2" -le 65535 ] || die "--port: 1-65535"; args="$args --port $((10#$2))"; shift ;;
+					--no-snapshot) export VPNSYNC_NO_SNAPSHOT=1 ;;
+					*) die "unknown option: $1" ;;
+				esac
+				shift
+			done
 			snapshot_before "addon"
 			remote "${sudo}/usr/local/sbin/vpn-addon $args" </dev/null 2>&1 | prefix_stream || rc=1
 			[ $rc -eq 0 ] || die "$id wasn't installed on $name"
@@ -1628,7 +1779,7 @@ addon_cmd() {
 			echo "INSTALLED=$id"
 			;;
 		uninstall)
-			[[ "$id" =~ ^[a-z][a-z0-9-]{1,23}$ ]] || die "which add-on?"
+			[[ "$id" =~ $ADDON_RE ]] || die "which add-on?"
 			local before; before=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null | awk -F'\t' -v id="$id" '$1=="PORT" && $2==id {print $3, $4}')
 			remote "${sudo}/usr/local/sbin/vpn-addon uninstall $id" </dev/null 2>&1 | prefix_stream || rc=1
 			[ $rc -eq 0 ] || die "$id wasn't removed from $name"
@@ -1640,10 +1791,12 @@ addon_cmd() {
 			echo "REMOVED=$id"
 			;;
 		custom)
-			[[ "$id" =~ ^[a-z][a-z0-9-]{1,23}$ ]] || die "id: 2-24 of a-z 0-9 -, starting with a letter"
+			[[ "$id" =~ $ADDON_RE ]] || die "id: 2-24 of a-z 0-9 -, starting with a letter"
 			shift
 			local file="" url="" opts="" a
 			while [ $# -gt 0 ]; do
+				if [ "$1" = --no-snapshot ]; then export VPNSYNC_NO_SNAPSHOT=1; shift; continue; fi
+				[ $# -ge 2 ] || die "$1 needs a value"
 				case "$1" in
 					--file) file="${2:-}"; shift ;;
 					--url) url="${2:-}"; shift ;;
@@ -1655,7 +1808,7 @@ addon_cmd() {
 				esac
 				shift
 			done
-			local stage; stage=$(mktemp "${TMPDIR:-/tmp}/vpn-sync-script.XXXXXX"); STAGES="$STAGES $stage"
+			local stage; stage=$(mktemp "${TMPDIR:-/tmp}/vpn-sync-script.XXXXXX"); STAGES+=("$stage")
 			if [ -n "$file" ]; then cp "$file" "$stage" || die "can't read $file"
 			elif [[ "$url" =~ ^https:// ]]; then curl -fsSL -m 60 -o "$stage" "$url" || die "couldn't download $url"
 			else die "give the script with --file or an https:// --url"; fi
@@ -1686,31 +1839,49 @@ sub_cmd() {
 	case "$sub" in on|off|status|link|rotate|push) ;; *) die "usage: vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE | push DEVICE OTHER_SERVER [NAME_THERE]" ;; esac
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	sudo=$(sudo_prefix)
-	remote "test -x /usr/local/sbin/vpn-sub" </dev/null || die "$name's server tools are too old (run: vpn-sync server install $name)"
+	need_tool "$name" vpn-sub "can't serve subscriptions yet: its server tools are too old"
 	case "$sub" in
 		status) remote "${sudo}/usr/local/sbin/vpn-sub status" </dev/null ;;
 		link|rotate) [[ "$dev" =~ $NAME_RE ]] || die "which device?"; remote "${sudo}/usr/local/sbin/vpn-sub $sub $dev" </dev/null ;;
 		on)
 			[ "$dev" = --accept-tos ] || die "this makes a Let's Encrypt account and accepts its terms (https://letsencrypt.org/repository/): add --accept-tos"
+			case "$(remote "${sudo}/usr/local/sbin/vpn-sub status" </dev/null)" in
+				SUB$'\t'on*) info "subscriptions are already on for $name"; return 0 ;;
+				SUB$'\t'off*) ;;
+				*) die "couldn't read $name's subscription status" ;;
+			esac
+			# only the ports opened here are closed again: TCP 80 may serve something else
+			local mine=""
 			if [ -n "$S_REGION" ]; then
 				for p in 80 8446; do
-					[ -n "$(fw_open_port tcp $p)" ] && info "  Lightsail firewall: opened TCP $p" || info "  Lightsail firewall: TCP $p was already allowed (or couldn't be changed)"
+					if [ -n "$(fw_open_port tcp $p)" ]; then mine="$mine $p"; info "  Lightsail firewall: opened TCP $p"
+					else info "  Lightsail firewall: TCP $p was already allowed (or couldn't be changed)"; fi
 				done
 			else info "  allow TCP 80 and 8446 in $name's provider firewall first"; fi
 			if ! remote "${sudo}/usr/local/sbin/vpn-sub enable $name --accept-tos" </dev/null 2>&1 | prefix_stream; then
-				if [ -n "$S_REGION" ]; then fw_close_port tcp 80 || true; fw_close_port tcp 8446 || true; fi
+				for p in $mine; do fw_close_port tcp "$p" || true; done
 				die "subscriptions aren't on for $name"
-			fi ;;
+			fi
+			printf '%s\n' "$mine" > "$CONFIG_DIR/$name.sub-ports" ;;
 		off)
+			local was record="$CONFIG_DIR/$name.sub-ports"
+			was=$(remote "${sudo}/usr/local/sbin/vpn-sub status" </dev/null) || die "couldn't read $name's subscription status"
+			if [[ "$was" == SUB$'\t'off* ]]; then info "subscriptions are already off for $name"; return 0; fi
 			remote "${sudo}/usr/local/sbin/vpn-sub disable" </dev/null 2>&1 | prefix_stream || die "couldn't turn it off"
-			if [ -n "$S_REGION" ]; then fw_close_port tcp 80 || true; fw_close_port tcp 8446 || true; fi ;;
+			if [ -n "$S_REGION" ]; then
+				local ports="8446"
+				if [ -s "$record" ]; then ports=$(cat "$record")
+				else info "  Lightsail firewall: close TCP 80 on the instance's Networking tab if nothing else uses it"; fi
+				for p in $ports; do fw_close_port tcp "$p" || true; done
+			fi
+			: > "$record" ;;      # empty: nothing open that this opened
 		push)
 			# one device's links here, to a device on another server, only when you say they're the same
 			# person's: whoever holds that device's address there can then use this server as well
 			local other="${4:-}" dest="${5:-$dev}" stage
 			[[ "$dev" =~ $NAME_RE && "$dest" =~ $NAME_RE ]] && [ -f "$CONFIG_DIR/$other.conf" ] && [ "$other" != "$name" ] \
 				|| die "usage: vpn-sync sub <server> push DEVICE OTHER_SERVER [NAME_THERE]"
-			stage=$(mktemp -d "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); chmod 700 "$stage"; STAGES="$STAGES $stage"
+			stage=$(mktemp -d "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); chmod 700 "$stage"; STAGES+=("$stage")
 			remote "${sudo}/usr/local/sbin/vpn-export-profiles --device $dev" </dev/null | tar xf - -C "$stage" || die "no device $dev on $name"
 			cat "$stage"/Reality/"$dev".txt "$stage"/Links/*/"$dev".txt > "$stage/$dest.txt" 2>/dev/null || true
 			[ -s "$stage/$dest.txt" ] || die "$dev has no Reality or add-on links on $name"
@@ -1719,6 +1890,37 @@ sub_cmd() {
 			  remote "$(sudo_prefix)/usr/local/sbin/vpn-sub put $name" < "$stage/one.tar" ) || die "couldn't share it"
 			info "$dest on $other now also has $name's servers for $dev" ;;
 	esac
+}
+
+# alerts_cmd SERVER set KIND [--lang L] | status | test | off: vpn-notify on the server. The secrets
+# only travel over stdin: never in arguments, which other programs on this Mac and the server can see.
+alerts_cmd() {
+	local name="${1:-}" sub="${2:-}" kind="${3:-}" lang=en a="" b=""
+	case "$sub" in set|status|test|off) ;; *) die "usage: vpn-sync alerts <server> set ntfy|telegram|webhook [--lang en|zh-Hans] | status | test | off" ;; esac
+	if [ "$sub" = set ]; then
+		case "$kind" in ntfy|telegram|webhook) ;; *) die "which service: ntfy, telegram or webhook" ;; esac
+		if [ $# -gt 3 ]; then
+			[ $# -eq 5 ] && [ "$4" = --lang ] && [[ "$5" =~ ^(en|zh-Hans)$ ]] || die "--lang: en or zh-Hans"
+			lang="$5"
+		fi
+	else [ $# -eq 2 ] || die "unexpected: $3"; fi
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	need_tool "$name" vpn-notify "can't send alerts yet: its server tools are too old"
+	local sudo; sudo=$(sudo_prefix)
+	if [ "$sub" != set ]; then remote "${sudo}/usr/local/sbin/vpn-notify $sub" </dev/null; return; fi
+	ask() { if [ -t 0 ]; then printf '%s: ' "$1" >&2; fi; IFS= read -r "$2" || true; }
+	case "$kind" in
+		ntfy) ask "ntfy address (https://ntfy.sh/your-topic)" a; ask "access token (empty for none)" b ;;
+		telegram) ask "bot token" a; ask "chat id" b ;;
+		webhook) ask "https address" a ;;
+	esac
+	# printf is part of bash, so nothing shows up in the list of processes
+	printf '%s\n' "$kind" "$a" "$b" "$name" "$lang" | /usr/bin/python3 -c '
+import json, sys
+kind, a, b, name, lang = [x.rstrip("\n") for x in sys.stdin.readlines()]
+d = {"kind": kind, "label": name, "lang": lang}
+d.update({"token": a, "chat": b} if kind == "telegram" else {"url": a, "token": b} if kind == "ntfy" else {"url": a})
+print(json.dumps(d))' | remote "${sudo}/usr/local/sbin/vpn-notify set"
 }
 
 # speed_path MODE ADDR LABEL DOWN_BYTES UP_BYTES: latency, download and upload over one path
@@ -1745,7 +1947,10 @@ speed_path() {
 speed_cmd() {
 	local name="${1:-}" mb=20
 	[ -n "$name" ] || die "usage: vpn-sync speed <server> [--mb N]"
-	[ "${2:-}" = --mb ] && { [[ "${3:-}" =~ ^[0-9]{1,3}$ ]] && [ "$3" -ge 1 ] || die "--mb: 1-999"; mb="$3"; }
+	if [ $# -gt 1 ]; then
+		[ "$2" = --mb ] && [ $# -eq 3 ] && [[ "$3" =~ ^[0-9]{1,3}$ ]] && [ "$3" -ge 1 ] || die "usage: vpn-sync speed <server> [--mb 1-999]"
+		mb=$((10#$3))
+	fi
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	local down=$(( mb * 1000000 )) up=$(( mb * 1000000 / 2 )) t vpn
 	info "$name: $mb MB down and $((mb / 2)) MB up per path"
@@ -1769,12 +1974,13 @@ speed_cmd() {
 case "${1:-}" in
 	addon) shift; addon_cmd "$@"; exit ;;
 	sub) shift; sub_cmd "$@"; exit ;;
+	alerts) shift; alerts_cmd "$@"; exit ;;
 	speed) shift; speed_cmd "$@"; exit ;;
 	probe-info) shift; probe_info "$@"; exit ;;
 	report) shift; report_cmd "$@"; exit ;;
 	status|watch) monitor "$@"; exit ;;
 	ports) shift; ports_cmd "$@"; exit ;;
-	usage|limits|limit|pause|resume) usage_cmd "$@"; exit ;;
+	usage|limits|limit|expire|pause|resume) usage_cmd "$@"; exit ;;
 	service) shift; service_cmd "$@"; exit ;;
 	aws) shift; aws_cmd "$@"; exit ;;
 	geo) shift; geo_cmd "$@"; exit ;;
@@ -1812,11 +2018,8 @@ while [ $# -gt 0 ]; do
 	esac
 	shift
 done
-if [ ${#servers[@]} -eq 0 ]; then
-	for f in "$CONFIG_DIR"/*.conf; do [ -f "$f" ] && servers+=("$(basename "$f" .conf)"); done
-	[ ${#servers[@]} -gt 0 ] || die "no servers configured (see: vpn-sync server add)"
-fi
-if [ ${#servers[@]} -gt 1 ]; then
+server_names ${servers[@]+"${servers[@]}"}
+if [ ${#LIST[@]} -gt 1 ]; then
 	[ -n "$opt_ip" ] && die "--ip needs exactly one server name"
 	[ -n "$opt_add$opt_remove" ] && die "--add/--remove need exactly one server name"
 fi
@@ -1825,5 +2028,5 @@ if [ -n "$opt_add$opt_remove" ]; then
 	[ -n "$opt_add" ] && [ -n "$opt_remove" ] && die "use --add and --remove in separate runs"
 fi
 rc=0
-for s in "${servers[@]}"; do sync_server "$s" || rc=1; done
+for s in "${LIST[@]}"; do sync_server "$s" || rc=1; done
 exit $rc

@@ -176,6 +176,8 @@ enum DemoData {
         }
         for l in s.limits { out.append("LIMIT\t\(l.name)\t\(l.daily)\t\(l.monthly)\t\(l.pause ? "pause" : "alert")") }
         for p in s.paused { out.append("PAUSED\t\(p.name)\t\(p.reason)\t\(f.string(from: now))") }
+        // the last device is a guest's
+        if !s.paused.isEmpty, let d = s.devices.last { out.append("EXPIRY\t\(d.name)\t\(f.string(from: now.addingTimeInterval(12 * 86_400)))") }
         return out
     }
 

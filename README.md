@@ -33,10 +33,10 @@ the install you have, or makes a new one, and puts every server and device in on
 | | |
 |---|---|
 | **See** | Who's online, on which VPN, from which country, how fast, and how much data each device used. A 24-hour report of connects, drops and why |
-| **Control** | Add and remove devices on every VPN at once, set data limits, pause a device, restart a VPN |
+| **Control** | Add and remove devices on every VPN at once, set data limits and a last day, pause a device, restart a VPN |
 | **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes |
 | **Blocked networks** | Finds out which VPN your network blocks, and which one still works. Adds VLESS + Reality, Hysteria2, Shadowsocks 2022 or TUIC |
-| **Server care** | CPU, memory and disk, with alerts. One-click add-ons: AdGuard Home, fail2ban, security updates |
+| **Server care** | CPU, memory and disk, with alerts, also sent by the server itself. One-click add-ons: AdGuard Home, fail2ban, security updates |
 | **AWS Lightsail** | Start, stop, snapshots, static IP, firewall ports and the monthly data allowance |
 | **iPhone** | The same servers over SSH, with the Mac switched off |
 | **Terminal** | The `vpn-sync` command, for scripts |
@@ -127,7 +127,7 @@ installs what's needed.
 
 - **Private:** it talks to your servers over SSH with pinned host keys. No account with us, no
   telemetry. [What else it contacts](docs/guide.md#privacy-and-security)
-- **Limits and Pause** cover OpenVPN and WireGuard, not Reality or add-on VPNs.
+- **Limits** count OpenVPN and WireGuard data. Pause covers Reality and the add-on VPNs too.
 - **After an IP change,** phones and TVs need their profile again. A static IP avoids that.
 - **Removing a device** revokes its OpenVPN certificate, which can't be undone. The apps ask first.
 - **IKEv2 (IPsec)** is no longer supported. [If your server still runs it](docs/guide.md#ikev2-ipsec)

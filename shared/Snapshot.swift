@@ -36,7 +36,7 @@ struct SnapshotParser {
         switch f.first ?? "" {
         case "SNAPSHOT":
             cur = ServerSnapshot(); usage = nil
-            cur.time = date(1)
+            if i(1) > 0 { cur.time = date(1) }
         case "SERVICE" where f.count >= 4:
             cur.services[f[1]] = ServiceState(state: f[2], since: i(3) > 0 ? date(3) : nil)
         case "OVPNTIME":
@@ -54,7 +54,7 @@ struct SnapshotParser {
         case "PORT" where f.count >= 4:
             if let p = Int(f[3]) { cur.ports.append(ServerPort(vpn: f[1], proto: f[2], port: p)) }
         case "EVENT" where f.count >= 6:
-            cur.ovpnEvents.append((date(1), f[3], f[4] == "connected", f[5]))
+            cur.ovpnEvents.append((i(1) > 0 ? date(1) : cur.time,f[3], f[4] == "connected", f[5]))
         case "TOTALS" where f.count >= 6:
             cur.totals = ServerTotals(iface: f[1], todayRx: i64(2), todayTx: i64(3), monthRx: i64(4), monthTx: i64(5))
         case "DAY" where f.count >= 4:
@@ -63,7 +63,7 @@ struct SnapshotParser {
             cur.devInfo[f[1]] = (f[2], f[3])
         case "USAGEAT":
             usage = UsageState(); _ = usage?.apply(f)
-        case "USAGE", "LIMIT", "PAUSED":
+        case "USAGE", "LIMIT", "PAUSED", "EXPIRY":
             _ = usage?.apply(f)
         case "END":
             cur.usage = usage

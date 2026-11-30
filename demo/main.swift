@@ -86,6 +86,8 @@ case "usage", "limits":
 case "report":
     guard let s = server(after: 1) else { exit(1) }
     for line in DemoData.report(s) { say(line) }
+case "alerts":
+    say(args.count > 2 && args[2] == "status" ? "NOTIFY\toff" : "alerts are off")
 case "addon":
     // a catalog with one VPN and one service installed (for screenshots)
     if args.count > 2 && args[2] == "catalog" {

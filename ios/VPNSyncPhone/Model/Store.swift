@@ -3,6 +3,7 @@
 // a live view per server, the Face ID lock and a few settings.
 import SwiftUI
 import LocalAuthentication
+import Network
 import Security
 
 struct ServerConfig: Codable, Identifiable, Hashable {
@@ -32,11 +33,16 @@ enum StoreError: LocalizedError {
     }
 }
 
+/// A name as one word of a remote command, whatever is in it.
+func shellQuoted(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+
 @MainActor
 final class Store: ObservableObject {
     @Published var servers: [ServerConfig] = []
     @Published private(set) var live: [String: ServerLive] = [:]
     @Published var locked = false
+    /// Ask for Face ID by itself at launch and after the background, not after its own Cancel.
+    private var promptOnActive = true
     @Published var lockEnabled = UserDefaults.standard.object(forKey: "lockEnabled") as? Bool ?? true {
         didSet { UserDefaults.standard.set(lockEnabled, forKey: "lockEnabled") }
     }
@@ -69,6 +75,26 @@ final class Store: ObservableObject {
         }
         locked = lockEnabled && !servers.isEmpty && !demo
         for s in servers { live[s.name] = ServerLive(name: s.name, store: self) }
+        if !demo { watchNetwork() }
+    }
+
+    // MARK: this iPhone's network
+
+    private let pathMonitor = NWPathMonitor(prohibitedInterfaceTypes: [.other, .loopback])     // not a VPN's
+    private var network: String?
+
+    /// What a blocking check found holds for one network: another Wi-Fi, or cellular, means checking again.
+    private func watchNetwork() {
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let now = "\(path.status) \(path.availableInterfaces.first?.name ?? "") \(path.gateways.first.map { "\($0)" } ?? "")"
+            Task { @MainActor in
+                guard let self, self.network != now else { return }
+                let known = self.network != nil
+                self.network = now
+                if known { for l in self.live.values { l.networkChanged() } }
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "store.path"))
     }
 
     // MARK: persistence
@@ -95,13 +121,21 @@ final class Store: ObservableObject {
 
     // MARK: import
 
-    /// Opens an exported file; returns how many servers were added or updated.
+    /// Takes over an exported file's servers, all or none; returns how many were added or updated.
     @discardableResult
-    func importBundle(_ data: Data, passphrase: String) throws -> Int {
-        let payload = try ServerBundle.open(data, passphrase: passphrase)
+    func importBundle(_ payload: ServerBundle.Payload) throws -> Int {
+        for e in payload.servers { _ = try OpenSSHKey.ed25519(fromPEM: e.key) }     // refuse keys the phone can't use
+        let before = payload.servers.map { ($0.name, Keychain.key(for: $0.name)) }
+        do {
+            for e in payload.servers { try Keychain.setKey(e.key, for: e.name) }
+            if let k = payload.aws { try Keychain.setAWS(k) }
+        } catch {
+            for (n, k) in before {
+                if let k { try? Keychain.setKey(k, for: n) } else { Keychain.deleteKey(for: n) }
+            }
+            throw error
+        }
         for e in payload.servers {
-            _ = try OpenSSHKey.ed25519(fromPEM: e.key)          // refuse keys the phone can't use
-            try Keychain.setKey(e.key, for: e.name)
             let cfg = ServerConfig(name: e.name, host: e.host, user: e.user, port: e.port, jump: e.jump,
                                    privateIP: e.privateIP, lastIP: e.lastIP, hostKey: e.hostKey,
                                    region: e.region, instance: e.instance)
@@ -118,11 +152,13 @@ final class Store: ObservableObject {
                     if let v = d.object(forKey: k + old.name), d.object(forKey: k + e.name) == nil { d.set(v, forKey: k + e.name) }
                     d.removeObject(forKey: k + old.name)
                 }
+                let log = reachLog(old.name).file
+                try? FileManager.default.moveItem(at: log, to: reachLog(e.name).file)
+                try? FileManager.default.removeItem(at: log)
                 servers.removeAll { $0.name == old.name }
             }
             if let i = servers.firstIndex(where: { $0.name == e.name }) { servers[i] = cfg } else { servers.append(cfg) }
         }
-        if let k = payload.aws { try Keychain.setAWS(k) }
         servers.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         save()
         for s in servers where live[s.name] == nil { live[s.name] = ServerLive(name: s.name, store: self) }
@@ -135,7 +171,17 @@ final class Store: ObservableObject {
         disconnect(name)
         servers.removeAll { $0.name == name }
         Keychain.deleteKey(for: name)
+        for k in ["profileHashes.", "ports.", "closedPorts."] { UserDefaults.standard.removeObject(forKey: k + name) }
+        try? FileManager.default.removeItem(at: reachLog(name).file)
+        instances[name] = nil; allowances[name] = nil; allowanceErrors[name] = nil
+        if servers.isEmpty { removeLightsailKey() }
         save()
+    }
+
+    /// Forgets the Lightsail key, and what it told about the servers.
+    func removeLightsailKey() {
+        Keychain.deleteAWS()
+        instances = [:]; allowances = [:]; allowanceErrors = [:]
     }
 
     // MARK: connections
@@ -148,14 +194,17 @@ final class Store: ObservableObject {
         if let t = connecting[name] { return try await t.value }
         let t = Task { try await self.open(name) }
         connecting[name] = t
-        defer { connecting[name] = nil }
+        defer { if connecting[name] == t { connecting[name] = nil } }
         let c = try await t.value
+        guard connecting[name] == t else { c.close(); throw SSHError.closed }      // disconnected meanwhile
         connections[name] = c
         return c
     }
 
+    /// Closes a server's connection, and gives up on one still being made.
     func disconnect(_ name: String) {
         connections[name]?.close(); connections[name] = nil
+        connecting[name]?.cancel(); connecting[name] = nil
     }
 
     private func open(_ name: String) async throws -> SSHConnection {
@@ -174,6 +223,7 @@ final class Store: ObservableObject {
             } catch { lastError = error }
         }
         for h in hosts {
+            try Task.checkCancellation()
             do {
                 return try await SSHConnection.connect(SSHEndpoint(host: h, port: s.port, user: s.user, key: key, hostKey: s.hostKey))
             } catch SSHError.hostKeyMismatch {
@@ -184,16 +234,16 @@ final class Store: ObservableObject {
     }
 
     /// Runs one of the server tools (as root via sudo unless the login is root). A dropped
-    /// connection is reopened once.
+    /// connection is reopened once, but only while the command hasn't been sent: once it may have
+    /// run (a timeout, a reboot), running it again would do it twice.
     func run(_ name: String, _ command: String, stdin: Data? = nil, timeout: Int = 120) async throws -> CommandResult {
         if demo { return demoRun(name, command) }
         let line = sudo(name) + command
+        let c = try await connection(name)
         do {
-            return try await connection(name).run(line, stdin: stdin, timeout: .seconds(Int64(timeout)))
-        } catch SSHError.hostKeyMismatch {
-            throw SSHError.hostKeyMismatch
-        } catch {
-            disconnect(name)
+            return try await c.run(line, stdin: stdin, timeout: .seconds(Int64(timeout)))
+        } catch let e as NotSent {
+            guard !c.isActive else { throw e }       // refused, not dropped; the live view still uses it
             return try await connection(name).run(line, stdin: stdin, timeout: .seconds(Int64(timeout)))
         }
     }
@@ -245,8 +295,7 @@ final class Store: ObservableObject {
         return i
     }
 
-    /// Stops or starts the server's Lightsail instance; starting waits until it's running, then
-    /// reconnects the live view.
+    /// Reads the plan's data allowance and how much of it is used.
     func refreshAllowance(_ name: String) async {
         if demo {
             allowances[name] = DataAllowance(allowanceGB: 2048, inBytes: 640_000_000_000, outBytes: 760_000_000_000,
@@ -273,8 +322,10 @@ final class Store: ObservableObject {
         } catch { allowanceErrors[name] = error.localizedDescription }
     }
 
-    /// Stopping closes the server's VPN ports in the Lightsail firewall (SSH stays open) and
-    /// starting opens them again. Returns what happened in the firewall, as sentences.
+    /// Stops or starts the server's Lightsail instance; starting waits until it's running, then
+    /// reconnects the live view. Stopping closes the server's VPN ports in the Lightsail firewall
+    /// (SSH stays open) and starting opens them again. Returns what happened in the firewall, as
+    /// sentences; throws when the instance isn't running in the end.
     @discardableResult
     func power(_ name: String, start: Bool) async throws -> [String] {
         guard let s = server(name), let region = s.region, let key = awsKey else { return [] }
@@ -284,9 +335,15 @@ final class Store: ObservableObject {
             try await Lightsail.start(inst, region: region, key: key)
             instances[name] = LightsailInstance(state: "pending", ip: nil, staticIP: instances[name]?.staticIP ?? false)
             notes = await reopenPorts(name, instance: inst, region: region, key: key)
-            for _ in 0..<40 {
+            var running = false
+            for _ in 0..<40 where !running {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
-                if let i = await refreshInstance(name), i.isRunning { break }
+                running = await refreshInstance(name)?.isRunning ?? false
+            }
+            guard running else {
+                live[name]?.restart()
+                let why = String(localized: "\(name) isn't running 3 minutes after the start. Look at it in the Lightsail console.")
+                throw StoreError.failed(([why] + notes).joined(separator: " "))
             }
             try? await Task.sleep(nanoseconds: 20_000_000_000)    // the VPNs and SSH need a moment
             live[name]?.restart()
@@ -394,13 +451,15 @@ final class Store: ObservableObject {
     // MARK: lifecycle and lock
 
     func becameActive() {
-        if locked { unlock() }
+        if locked, promptOnActive { unlock() }
+        promptOnActive = false
         for l in live.values { l.start() }
     }
 
     func wentToBackground() {
         for l in live.values { l.stop() }
-        for n in Array(connections.keys) { disconnect(n) }
+        for n in Set(connections.keys).union(connecting.keys) { disconnect(n) }
+        promptOnActive = true
         if lockEnabled && !servers.isEmpty { locked = true }
     }
 
@@ -471,6 +530,12 @@ enum Keychain {
         var out: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
         return try? JSONDecoder().decode(AWSKey.self, from: d)
+    }
+
+    static func deleteAWS() {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: awsService,
+                                kSecAttrAccount as String: "lightsail"]
+        SecItemDelete(q as CFDictionary)
     }
 
     static func deleteKey(for server: String) {

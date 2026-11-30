@@ -21,9 +21,12 @@
 
 - **设备：** 在所有 VPN 上一次添加或删除一台或多台设备，会先检查名称。
 - **用量限额：** 为每台设备设置每日或每月限额，用量达到 80% 和 100% 时提醒，也可以同时暂停。还可以手动暂停：设备保持连接，不会吊销任何东西。
+- **最后一天：** 设备可以上网的最后一天，适合访客或试用。过后设备会在所有 VPN 上暂停，直到你更改日期；不会吊销任何东西，配置文件也不变。
 - **服务：** 启动、停止或重启每种 VPN，或重启服务器。每次都会先询问。
 - **端口：** 将 OpenVPN 或 WireGuard 换到其他端口。服务器、防火墙、所有配置文件和 Lightsail 防火墙会一并修改。
 - **OpenVPN 第二个端口：** 例如在 TCP 443 之外再加 UDP 1194。新的配置文件会同时列出两个端口，第一个没有响应时，客户端可以尝试第二个。旧的配置文件仍然可用。
+
+- **服务器提醒**（设置 → 提醒）：每台服务器可以自行通过 ntfy、Telegram 或 Webhook 给你发消息，Mac 和 iPhone 关机时也可以：VPN 故障或恢复、服务器重启、IP 变化、内存或磁盘超过 90%，以及设备达到限额或最后一天。设置之前保持关闭。
 
 ## 配置文件与 IP 变化
 
@@ -87,7 +90,9 @@ vpn-sync --remove a,b <server>             remove devices
 vpn-sync status | watch <server>           who's connected, once or live
 vpn-sync usage | limits [server...]        data per device; only those with a limit
 vpn-sync limit <server> <device> --daily 2GB --monthly 50GB --action alert|pause
+vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>    its last day with internet
 vpn-sync pause | resume <server> <device>
+vpn-sync alerts <server> set ntfy|telegram|webhook | status | test | off
 vpn-sync ports [server...]                 ports, and each device's port
 vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port>
 vpn-sync ports fallback <server> on | off  OpenVPN's second port
@@ -123,16 +128,19 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具。�
 - **只连接你的服务器：** 使用固定主机密钥的 SSH。VPN Sync 没有账号，没有自己的服务器，也没有遥测。
 - **它还会连接：** 添加密钥后的 Lightsail。服务器会向公共服务查询自己的 IP（checkip.amazonaws.com，其次是 ipify.org 或 no-ip.com），并从其开发者和 GitHub 下载你安装的软件。订阅使用 Let's Encrypt。Mac 大约每月从 GitHub 更新一次国家数据表。
 - **国旗**来自这个离线数据表，不会在线查询任何设备地址。
-- **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥保存在钥匙串。在 iPhone 上保存在钥匙串，并由 Face ID 锁定。
+- **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥保存在钥匙串。在 iPhone 上保存在钥匙串，仅限该设备；Face ID 锁定的是应用，而不是钥匙串中的项目。
 - **iPhone 导出**经过加密（AES-GCM），口令只显示一次。
 - **封锁提醒**会在每台服务器上使用一个专用的 WireGuard 对端。它不是设备，也不传输流量。
 - **24 小时报告**在服务器上保留 7 天，仅 root 可读。设备地址只保留所在网段（203.0.113.0，而不是完整地址）。移除设备时，它的记录也会删除。
+- **服务器提醒**通过你选择的服务发送，该服务可以读到内容：其中有服务器和设备的名称，但没有设备的连接位置。地址保存在服务器上，仅 root 可读，不保存在 Mac 上。
 - **订阅地址**包含设备的 VPN 密钥，请像密码一样对待；`vpn-sync sub <server> rotate <device>` 可以更换。
 
 ## 需要知道的限制
 
-- **用量、限额和暂停**只适用于 OpenVPN 和 WireGuard。被暂停的设备仍可使用 Reality 或附加 VPN；要完全切断，请删除该设备。
-- **删除设备**会吊销它的 OpenVPN 证书，无法撤销。
+- **用量和限额**只统计 OpenVPN 和 WireGuard 的流量。暂停（手动、达到限额或过了最后一天）也会把设备从 Reality 和附加 VPN 中移出，这会让它们短暂重启。你自己的脚本安装的 VPN 不受影响；要切断它，请删除该设备。
+- **删除设备**会吊销它的 OpenVPN 证书，无法撤销，并立即停用它的订阅地址。如果它正通过 OpenVPN 连接，OpenVPN 会重启几秒以立即切断它；其他设备会自动重连。
+- **原有的内容保持不变：** 不是由 VPN Sync 安装的 Xray 或 AdGuard Home，以及同一文件夹中其他服务器的配置文件，都不会改动。
+- **订阅**需要 TCP 80。如果被 AdGuard Home 占用，请先移除它，开启订阅后再重新安装（面板会改用 3001 端口）。
 - **OpenVPN 速度**随状态文件每分钟更新一次，连接则在几秒内显示。
 - **WireGuard 设备**最近一次握手距今不到 3 分钟时，视为已连接。
 - **手机和电视**无法远程更新：IP 变化后需要重新导入配置文件。

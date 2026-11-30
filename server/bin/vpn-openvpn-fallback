@@ -6,6 +6,8 @@
 # Usage: vpn-openvpn-fallback status
 #        vpn-openvpn-fallback enable [tcp|udp] [port] [--no-profiles]
 #        vpn-openvpn-fallback disable [--no-profiles]
+#        vpn-openvpn-fallback repair       (install.sh runs it) takes the line back out of other servers'
+#                                          .ovpn files in the same folder, which older versions added it to
 # Output: FALLBACK on <proto> <port> | FALLBACK off, and PROFILES <n changed>.
 # Default second port: UDP 1194 when the first is TCP; TCP 443 (or 8443) when the first is UDP.
 # --no-profiles leaves client-common.txt and the profiles alone (to try the listener first).
@@ -20,27 +22,18 @@ UNIT=openvpn-server@server-b.service
 FWUNIT=/etc/systemd/system/openvpn-b-iptables.service
 MAINFW=/etc/systemd/system/openvpn-iptables.service
 MARK="# vpn-sync: second port"
+SEMARK="# vpn-sync: labelled for SELinux"
 
 die() { echo "vpn-openvpn-fallback: $*" >&2; exit 1; }
 [[ -f "$MAIN" ]] || die "OpenVPN isn't installed (no $MAIN)"
 
-conf() { awk -v k="$1" '$1==k {print $2; exit}' "$2"; }
-proto_of() { case "$(conf proto "$1")" in tcp*) echo tcp ;; *) echo udp ;; esac; }
-
 status() {
-	if [[ -f "$FB" ]]; then printf 'FALLBACK\ton\t%s\t%s\n' "$(proto_of "$FB")" "$(conf port "$FB")"
+	if [[ -f "$FB" ]]; then printf 'FALLBACK\ton\t%s\t%s\n' "$(ovpn_proto "$FB")" "$(ovpn_port "$FB")"
 	else printf 'FALLBACK\toff\n'; fi
 }
 
 # the profiles: client-common.txt (for new devices) and every .ovpn VPN Sync exports
-profile_files() {
-	[[ -f "$DIR/client-common.txt" ]] && echo "$DIR/client-common.txt"
-	local d
-	for d in "${OVPN_DIR:-}" /root; do
-		[[ -n "$d" && -d "$d" ]] || continue
-		find "$d" -maxdepth 1 -name '*.ovpn' -type f 2>/dev/null
-	done | sort -u
-}
+profile_files() { [[ -f "$OVPN_TEMPLATE" ]] && echo "$OVPN_TEMPLATE"; ovpn_profiles; }
 
 # add_remote FILE PROTO PORT: after the first "remote" line, the second one
 add_remote() {
@@ -58,7 +51,58 @@ del_remote() {
 	cat "$f.vpnsync-new" > "$f"; rm -f "$f.vpnsync-new"
 }
 
-firewalld_on() { systemctl is-active --quiet firewalld.service 2>/dev/null; }
+# files with our marker that aren't this server's profiles
+stray_files() {
+	local d f own; own=$(profile_files)
+	for d in "$OVPN_DIR" /root; do
+		for f in "$d"/*.ovpn; do
+			[[ -f "$f" ]] && ! has_line "$f" "$own" && grep -qxF "$MARK" "$f" && echo "$f"
+		done
+	done | sort -u
+	return 0
+}
+
+# what firewalld needs besides the port, for the second listener's subnets: fwd_rules add|remove V4NET [V6NET]
+# (trusted, and NAT to the same address as the first listener's; the same rules Nyr's installer makes)
+fwd_rules() {
+	local op="$1" fam net first to w rc=0
+	for fam in ipv4 ipv6; do
+		if [[ $fam == ipv4 ]]; then net="$2" first=$(subnet4 "$MAIN"); else net="${3:-}" first=$(subnet6 "$MAIN"); fi
+		[[ -n "$net" ]] || continue
+		if [[ $op == add ]]; then to=$(snat_of "$fam" "$first"); else to=$(snat_of "$fam" "$net"); fi
+		[[ $fam == ipv6 || -n "$to" || $op == remove ]] || to=$(awk '$1=="local" {print $2; exit}' "$MAIN")
+		for w in "" --permanent; do
+			# shellcheck disable=SC2086
+			firewall-cmd -q $w --zone=trusted --$op-source="$net" || rc=1
+			# shellcheck disable=SC2086
+			[[ -z "$to" ]] || firewall-cmd -q $w --direct --$op-rule $fam nat POSTROUTING 0 -s "$net" ! -d "$net" -j SNAT --to "$to" || rc=1
+		done
+		[[ $op == remove || $fam == ipv6 || -n "$to" ]] || rc=1          # no NAT, no internet
+	done
+	return $rc
+}
+# the address firewalld's rule for this subnet turns into
+snat_of() { firewall-cmd --direct --get-rules "$1" nat POSTROUTING 2>/dev/null | awk -v net="$2" '{ for (i=1; i<NF; i++) if ($i=="-s" && $(i+1)==net) to=$NF } END { print to }'; }
+subnet4() { awk '$1=="server" {print $2 "/24"; exit}' "$1"; }
+subnet6() { awk '$1=="server-ipv6" {print $2; exit}' "$1"; }
+
+# take_out PROTO PORT [PORTS for fw_close]: the listener, its firewall rules and its files
+take_out() {
+	local proto="$1" port="$2"
+	systemctl disable --now "$UNIT" >/dev/null 2>&1 || true
+	if [[ -f "$FWUNIT" ]]; then
+		systemctl disable --now openvpn-b-iptables.service >/dev/null 2>&1 || true
+		rm -f "$FWUNIT"; systemctl daemon-reload
+	elif firewalld_on; then
+		fwd_rules remove "$(subnet4 "$FB")" "$(subnet6 "$FB")" 2>/dev/null || true
+		fw_close openvpn-b "${3:-}"
+	fi
+	if grep -qsxF "$SEMARK" "$FB"; then semanage port -d -p "$proto" "$port" 2>/dev/null || true; fi
+	rm -f "$FB" "$DIR/ipp-b.txt"
+	adguard_dnat
+}
+# AdGuard Home's redirect covers the subnets there are
+adguard_dnat() { if addon_on adguard; then bash "$ADDON_LIB/adguard.sh" dnat || echo "! AdGuard Home's redirect wasn't updated" >&2; fi; }
 
 case "${1:-status}" in
 status) status; exit 0 ;;
@@ -70,13 +114,15 @@ enable)
 		case "$a" in
 			tcp|udp) proto="$a" ;;
 			--no-profiles) profiles=0 ;;
-			*) [[ "$a" =~ ^[0-9]{1,5}$ ]] && (( a >= 1 && a <= 65535 )) || die "unknown option: $a"; port="$a" ;;
+			*) valid_port "$a" || die "unknown option: $a"; port="$a" ;;
 		esac
 	done
-	mproto=$(proto_of "$MAIN") mport=$(conf port "$MAIN")
+	take_lock
+	mproto=$(ovpn_proto "$MAIN") mport=$(ovpn_port "$MAIN")
 	if [[ -f "$FB" ]]; then
-		[[ -n "$proto" && "$proto" != "$(proto_of "$FB")" ]] || [[ -n "$port" && "$port" != "$(conf port "$FB")" ]] \
-			&& die "the second port is on already ($(proto_of "$FB" | tr a-z A-Z) $(conf port "$FB")); turn it off first to move it"
+		fproto=$(ovpn_proto "$FB") fport=$(ovpn_port "$FB")
+		[[ -n "$proto" && "$proto" != "$fproto" ]] || [[ -n "$port" && "$port" != "$fport" ]] \
+			&& die "the second port is on already (${fproto^^} $fport); turn it off first to move it"
 		status; printf 'PROFILES\t0\n'; exit 0
 	fi
 	[[ -n "$proto" ]] || { [[ $mproto == tcp ]] && proto=udp || proto=tcp; }
@@ -86,23 +132,20 @@ enable)
 	fi
 	[[ "$proto" == "$mproto" && "$port" == "$mport" ]] && die "that's the first port"
 	# free?
-	[[ $proto == tcp ]] && sshd -T 2>/dev/null | awk -v p="$port" '$1=="port" && $2==p {f=1} END {exit !f}' && die "TCP $port is SSH's"
-	if [[ $proto == udp && -f "$WG_CONF" ]] && [[ "$(awk -F'=' '/^[[:space:]]*ListenPort/{gsub(/[[:space:]]/,"",$2); print $2; exit}' "$WG_CONF")" == "$port" ]]; then
-		die "UDP $port is used by WireGuard"
-	fi
-	if [[ $proto == tcp ]]; then flag=-Hltn; else flag=-Hlun; fi
-	ss $flag "sport = :$port" 2>/dev/null | grep -q . && die "${proto^^} $port is already in use"
+	owner=$(port_owner "$proto" "$port"); [[ -z "$owner" ]] || die "${proto^^} $port is used by $owner"
+	listening "$proto" "$port" && die "${proto^^} $port is already in use"
 
 	# a subnet next to the first one: 10.8.0.0 -> 10.9.0.0 (the first free one after it)
-	read -r net mask < <(awk '$1=="server" {print $2, $3; exit}' "$MAIN")
-	[[ -n "${net:-}" ]] || die "can't read the OpenVPN subnet"
+	net=$(subnet4 "$MAIN"); net=${net%/24}
+	[[ -n "$net" ]] || die "can't read the OpenVPN subnet"
 	IFS=. read -r a b c _ <<< "$net"
 	nb=$((b + 1))
-	while ip route 2>/dev/null | grep -q "^$a\.$nb\.$c\." || grep -rqs "$a\.$nb\.$c\.0" /etc/wireguard/; do
+	routes=$'\n'$(ip route 2>/dev/null || true)
+	while [[ "$routes" == *$'\n'"$a.$nb.$c."* ]] || grep -rqs "$a\.$nb\.$c\.0" /etc/wireguard/; do
 		nb=$((nb + 1)); (( nb < 255 )) || die "no free subnet for the second listener"
 	done
 	fbnet="$a.$nb.$c.0"
-	v6=$(awk '$1=="server-ipv6" {print $2; exit}' "$MAIN")
+	v6=$(subnet6 "$MAIN")
 	fbv6=""
 	if [[ "$v6" =~ ^([0-9a-fA-F:]*:)([0-9a-fA-F]{1,4})::/64$ ]]; then        # fddd:1194:1194:1194::/64 -> …:1195::/64
 		fbv6="${BASH_REMATCH[1]}$(printf '%x' $(( 16#${BASH_REMATCH[2]} + 1 )))::/64"
@@ -110,12 +153,16 @@ enable)
 
 	ensure_backup_dir
 	bk=$(mktemp -d "$BACKUP_DIR/openvpn-fallback-$(date +%Y%m%d-%H%M%S)-XXXX")
-	rollback() {
-		systemctl disable --now "$UNIT" >/dev/null 2>&1 || true
-		[[ -f "$FWUNIT" ]] && { systemctl disable --now openvpn-b-iptables.service >/dev/null 2>&1 || true; rm -f "$FWUNIT"; systemctl daemon-reload; }
-		rm -f "$FB"
-		die "$1 (nothing changed)"
+	# a failure from here on takes it all back out
+	undo() {
+		local rc=$? i
+		[[ $rc -ne 0 ]] || return 0
+		set +e
+		take_out "$proto" "$port"
+		for i in "$bk"/files/*.path; do [[ -f "$i" ]] && cat "${i%.path}" > "$(cat "$i")"; done
+		echo "vpn-openvpn-fallback: nothing changed" >&2
 	}
+	trap undo EXIT
 
 	# the server config: the first one's, with the other port, protocol, subnet and pool file
 	sed -E -e "s/^port .*/port $port/" -e "s/^proto .*/proto $proto/" \
@@ -126,33 +173,21 @@ enable)
 	[[ $proto == udp ]] && echo "explicit-exit-notify" >> "$FB"
 	chmod 644 "$FB"
 
-	# its firewall: the first listener's rules for the new subnet and port
+	# its firewall: the first listener's rules for the new subnets and port
 	if [[ -f "$MAINFW" ]]; then
 		exprs=(-e "s#${net//./\\.}/24#$fbnet/24#g" -e "s#-p (tcp|udp) --dport [0-9]+#-p $proto --dport $port#g")
-		[[ -n "$v6" && -n "$fbv6" ]] && exprs+=(-e "s#$v6#$fbv6#g")
+		if [[ -n "$fbv6" ]]; then exprs+=(-e "s#$v6#$fbv6#g"); else exprs+=(-e '/ip6tables/d'); fi      # (the first one's own IPv6 rules once only)
 		sed -E "${exprs[@]}" "$MAINFW" > "$FWUNIT"
 		systemctl daemon-reload
-		systemctl enable --now openvpn-b-iptables.service >/dev/null 2>&1 || rollback "the firewall rules didn't load"
+		systemctl enable --now openvpn-b-iptables.service >/dev/null 2>&1 || die "the firewall rules didn't load"
 	elif firewalld_on; then
-		ip4=$(awk '$1=="local" {print $2; exit}' "$MAIN")
-		firewall-cmd -q --add-port="$port/$proto" && firewall-cmd -q --permanent --add-port="$port/$proto"
-		firewall-cmd -q --zone=trusted --add-source="$fbnet/24" && firewall-cmd -q --permanent --zone=trusted --add-source="$fbnet/24"
-		if [[ -n "$ip4" ]]; then
-			firewall-cmd -q --direct --add-rule ipv4 nat POSTROUTING 0 -s "$fbnet/24" ! -d "$fbnet/24" -j SNAT --to "$ip4"
-			firewall-cmd -q --permanent --direct --add-rule ipv4 nat POSTROUTING 0 -s "$fbnet/24" ! -d "$fbnet/24" -j SNAT --to "$ip4"
-		fi
+		fw_open openvpn-b "$proto $port" || die "firewalld didn't open ${proto^^} $port"
+		fwd_rules add "$fbnet/24" "$fbv6" || die "firewalld didn't take the rules for $fbnet/24"
 	fi
-	if command -v sestatus >/dev/null && sestatus 2>/dev/null | grep -q "Current mode:.*enforcing" && command -v semanage >/dev/null; then
-		semanage port -a -t openvpn_port_t -p "$proto" "$port" 2>/dev/null || true
-	fi
+	if selinux_on && semanage port -a -t openvpn_port_t -p "$proto" "$port" 2>/dev/null; then echo "$SEMARK" >> "$FB"; fi
 
-	systemctl enable --now "$UNIT" >/dev/null 2>&1 || rollback "OpenVPN's second listener didn't start"
-	ok=0
-	for _ in 1 2 3 4 5 6 7 8 9 10; do
-		if [[ $proto == tcp ]]; then ss -Hltn "sport = :$port" | grep -q . && ok=1; else ss -Hlun "sport = :$port" | grep -q . && ok=1; fi
-		[[ $ok -eq 1 ]] && break; sleep 1
-	done
-	[[ $ok -eq 1 ]] || rollback "OpenVPN's second listener isn't listening on ${proto^^} $port"
+	systemctl enable --now "$UNIT" >/dev/null 2>&1 || die "OpenVPN's second listener didn't start"
+	wait_listening "$proto" "$port" || die "OpenVPN's second listener isn't listening on ${proto^^} $port"
 
 	n=0
 	if [[ $profiles -eq 1 ]]; then
@@ -162,6 +197,10 @@ enable)
 			add_remote "$f" "$proto" "$port" && n=$((n + 1))
 		done < <(profile_files)
 	fi
+	trap - EXIT
+	adguard_dnat
+	# the new rules are above the pause rules in the firewall: those first again
+	drop_lock; usage_collect
 	echo "OpenVPN also listens on ${proto^^} $port now"
 	status; printf 'PROFILES\t%s\n' "$n"
 	;;
@@ -169,25 +208,25 @@ enable)
 disable)
 	shift
 	profiles=1; [[ "${1:-}" == --no-profiles ]] && profiles=0
+	take_lock
 	[[ -f "$FB" ]] || { status; printf 'PROFILES\t0\n'; exit 0; }
-	proto=$(proto_of "$FB") port=$(conf port "$FB")
-	systemctl disable --now "$UNIT" >/dev/null 2>&1 || true
-	if [[ -f "$FWUNIT" ]]; then
-		systemctl disable --now openvpn-b-iptables.service >/dev/null 2>&1 || true
-		rm -f "$FWUNIT"; systemctl daemon-reload
-	elif firewalld_on; then
-		fbnet=$(awk '$1=="server" {print $2; exit}' "$FB")
-		firewall-cmd -q --remove-port="$port/$proto" 2>/dev/null || true; firewall-cmd -q --permanent --remove-port="$port/$proto" 2>/dev/null || true
-		firewall-cmd -q --zone=trusted --remove-source="$fbnet/24" 2>/dev/null || true
-		firewall-cmd -q --permanent --zone=trusted --remove-source="$fbnet/24" 2>/dev/null || true
-	fi
-	rm -f "$FB" "$DIR/ipp-b.txt"
+	proto=$(ovpn_proto "$FB") port=$(ovpn_port "$FB")
+	take_out "$proto" "$port" "$proto $port"
 	n=0
 	if [[ $profiles -eq 1 ]]; then
 		while IFS= read -r f; do del_remote "$f" && n=$((n + 1)); done < <(profile_files)
 	fi
 	echo "OpenVPN's second port (${proto^^} $port) is off"
 	status; printf 'PROFILES\t%s\n' "$n"
+	;;
+
+repair)
+	take_lock
+	while IFS= read -r f; do
+		ensure_backup_dir
+		cp -p "$f" "$BACKUP_DIR/${f##*/}.$(date +%Y%m%d-%H%M%S)"
+		del_remote "$f" && echo "took this server's second port out of $f (not one of its profiles)"
+	done < <(stray_files)
 	;;
 
 *) echo "usage: vpn-openvpn-fallback status | enable [tcp|udp] [port] [--no-profiles] | disable [--no-profiles]" >&2; exit 64 ;;

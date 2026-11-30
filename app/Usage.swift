@@ -79,7 +79,7 @@ extension Model {
                              : String(localized: "\(name) is back online.")]
             status = .upToDate
         } else {
-            status = .failed(pause ? String(localized: "Pause failed: \(lastLines(out, 2))") : String(localized: "Resume failed: \(lastLines(out, 2))"))
+            setFailed(code, pause ? String(localized: "Pause failed: \(lastLines(out, 2))") : String(localized: "Resume failed: \(lastLines(out, 2))"))
         }
         await refreshUsage(s)
     }
@@ -95,6 +95,15 @@ extension Model {
         let (code, out) = await cli(args, label: limit == nil ? String(localized: "Removing the limit…") : String(localized: "Saving the limit…"))
         await refreshUsage(s)
         if code != 0 { return lastLines(out, 2) }
+        status = .upToDate
+        return nil
+    }
+
+    /// Sets the last day a device has internet (nil: none). Returns an error message, or nil.
+    func saveExpiry(_ name: String, server s: String, _ day: String?) async -> String? {
+        let (code, out) = await cli(["expire", s, name, day ?? "never"], label: String(localized: "Saving the last day…"))
+        await refreshUsage(s)
+        if code != 0 { return lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: "") }
         status = .upToDate
         return nil
     }
@@ -159,11 +168,15 @@ struct UsageLine: View {
 
     var body: some View {
         let u = m.deviceUsage(name), limit = m.usageLimit(name)
-        if u != nil || limit != nil {
+        let last = m.usage?.expiryNote(name)
+        if u != nil || limit != nil || last != nil {
             HStack(spacing: 8) {
                 Text(summary(u ?? DeviceUsage()))
                     .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     .lineLimit(1)
+                if let last {
+                    Text(last.text).font(.caption).foregroundStyle(last.soon ? Color.orange : .secondary).lineLimit(1)
+                }
                 if let limit, let (frac, text) = limit.tightest(u ?? DeviceUsage()) {
                     UsageMeter(fraction: frac)
                         .help(text)
@@ -188,14 +201,18 @@ struct LimitMenuItems: View {
     var onEdit: ((LimitTarget) -> Void)? = nil
     var body: some View {
         let u = m.usageByServer[server]
-        if u?.paused[name] != nil {
+        if u?.paused[name]?.reason == "expired" {
+            EmptyView()            // only a later last day brings it back
+        } else if u?.paused[name] != nil {
             Button("Resume Internet") { Task { await m.setPaused(name, false, server: server) } }.disabled(m.busy)
         } else {
             Button("Pause Internet") { Task { await m.setPaused(name, true, server: server) } }.disabled(m.busy)
         }
         Button(u?.limits[name] == nil ? "Set Usage Limit…" : "Edit Usage Limit…") {
-            let t = LimitTarget(server: server, device: name)
-            if let onEdit { onEdit(t) } else { beforeEdit(); m.limitTarget = t }
+            open(LimitTarget(server: server, device: name))
+        }
+        Button(u?.expiry[name] == nil ? "Set Last Day…" : "Change Last Day…") {
+            open(LimitTarget(server: server, device: name, lastDay: true))
         }
         if u?.limits[name] != nil {
             Button("Remove Limit") { Task { _ = await m.saveLimit(name, server: server, nil) } }.disabled(m.busy)
@@ -203,17 +220,34 @@ struct LimitMenuItems: View {
     }
 }
 
+private extension LimitMenuItems {
+    func open(_ t: LimitTarget) { if let onEdit { onEdit(t) } else { beforeEdit(); m.limitTarget = t } }
+}
+
 /// "Paused" capsule; the tooltip says why and until when.
 struct PausedBadge: View {
     let info: PauseInfo
     var body: some View {
-        Label("Paused", lucide: "pause", size: 10)
+        Label(info.reason == "expired" ? "Expired" : "Paused", lucide: "pause", size: 10)
             .labelStyle(TightLabel())
             .font(.system(size: 11, weight: .semibold, design: .rounded))
             .foregroundStyle(.orange)
             .padding(.horizontal, 7).padding(.vertical, 2)
             .background(Color.orange.opacity(0.16), in: Capsule())
             .help(info.label)
+    }
+}
+
+extension UsageState {
+    /// Devices with a limit, a last day or a pause: paused first, then the closest to its limit.
+    var limitedNames: [String] {
+        func frac(_ n: String) -> Double { limits[n]?.tightest(usage[n] ?? DeviceUsage())?.fraction ?? 0 }
+        return Set(limits.keys).union(paused.keys).union(expiry.keys).sorted {
+            let p0 = paused[$0] != nil, p1 = paused[$1] != nil
+            if p0 != p1 { return p0 }
+            if frac($0) != frac($1) { return frac($0) > frac($1) }
+            return $0.localizedStandardCompare($1) == .orderedAscending
+        }
     }
 }
 
@@ -224,18 +258,7 @@ struct PanelLimits: View {
     let server: String
     let openMain: () -> Void
 
-    private var names: [String] {
-        guard let u = m.usageByServer[server] else { return [] }
-        func frac(_ n: String) -> Double {
-            u.limits[n]?.tightest(u.usage[n] ?? DeviceUsage())?.fraction ?? 0
-        }
-        return Set(u.limits.keys).union(u.paused.keys).sorted {
-            let p0 = u.paused[$0] != nil, p1 = u.paused[$1] != nil
-            if p0 != p1 { return p0 }
-            if frac($0) != frac($1) { return frac($0) > frac($1) }
-            return $0.localizedStandardCompare($1) == .orderedAscending
-        }
-    }
+    private var names: [String] { m.usageByServer[server]?.limitedNames ?? [] }
 
     var body: some View {
         let list = names
@@ -258,6 +281,8 @@ struct PanelLimits: View {
             if let (f, text) = limit?.tightest(used) {
                 Text(text).font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
                 UsageMeter(fraction: f, width: 44)
+            } else if let last = u.expiryNote(n) {
+                Text(last.text).font(.caption).foregroundStyle(last.soon ? Color.orange : .secondary).lineLimit(1)
             } else {
                 Text("\(formatBytes(used.today)) today").font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
@@ -290,14 +315,84 @@ struct UsageMeter: View {
     }
 }
 
-struct LimitTarget: Identifiable { let server: String; let device: String; var id: String { server + "/" + device } }
+struct LimitTarget: Identifiable {
+    let server: String
+    let device: String
+    var lastDay = false           // the sheet for its last day instead of its data limit
+    var id: String { "\(server)/\(device)/\(lastDay)" }
+}
 
 struct LimitSheet: View {
+    let target: LimitTarget
+    var body: some View {
+        if target.lastDay { LastDaySheet(target: target) } else { DataLimitSheet(target: target) }
+    }
+}
+
+/// The last day a device has internet (vpn-usage expire).
+struct LastDaySheet: View {
+    @EnvironmentObject var m: Model
+    @Environment(\.dismiss) private var dismiss
+    let target: LimitTarget
+    @State private var day = Date()
+    @State private var working = false
+    @State private var error: String?
+
+    private var current: String? { m.usageByServer[target.server]?.expiry[target.device] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Last Day for \(target.device)").font(.system(size: 22, weight: .bold, design: .rounded))
+            Text("It has internet through this day. After that it's paused on every VPN on \(target.server) until you change the day. Nothing is revoked, and its profiles stay the same.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            DatePicker("Last day", selection: $day, in: Calendar.current.startOfDay(for: Date())..., displayedComponents: .date)
+                .datePickerStyle(.graphical).labelsHidden()
+                .frame(maxWidth: .infinity)
+                .padding(10).glassPanel(16)
+            HStack(spacing: 8) {
+                ForEach([7, 30, 90], id: \.self) { n in
+                    Button("\(n) days") { day = Calendar.current.date(byAdding: .day, value: n, to: Date()) ?? day }
+                }
+            }
+            Text("Days follow this Mac's time zone.").font(.caption).foregroundStyle(.secondary)
+            if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                if current != nil {
+                    Button("No Last Day", role: .destructive) { save(nil) }.glassButton().disabled(working)
+                }
+                if working { ProgressView().controlSize(.small).padding(.leading, 4) }
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
+                Button("Save") { save(ServerDay.string(day)) }
+                    .keyboardShortcut(.defaultAction).glassButton(prominent: true).disabled(working)
+            }
+        }
+        .padding(24)
+        .frame(width: 420)
+        .glassSheet()
+        .onAppear {
+            let month = Calendar.current.date(byAdding: .day, value: 30, to: Date()) ?? Date()
+            day = max(current.flatMap(ServerDay.date) ?? month, Calendar.current.startOfDay(for: Date()))
+        }
+    }
+
+    private func save(_ d: String?) {
+        guard !working else { return }
+        working = true; error = nil
+        Task {
+            error = await m.saveExpiry(target.device, server: target.server, d)
+            working = false
+            if error == nil { dismiss() }
+        }
+    }
+}
+
+struct DataLimitSheet: View {
     @EnvironmentObject var m: Model
     @Environment(\.dismiss) private var dismiss
     let target: LimitTarget
 
-    enum Unit: String, CaseIterable, Identifiable { case mb = "MB", gb = "GB"; var id: String { rawValue } }
+    typealias Unit = LimitSize.Unit
 
     private var alertText: String {
         guard m.limitAlerts else { return String(localized: "Notifications for limits are off (Settings → Limits).") }
@@ -318,10 +413,7 @@ struct LimitSheet: View {
     private var existing: UsageLimit? { m.usageByServer[target.server]?.limits[target.device] }
     private var used: DeviceUsage { m.usageByServer[target.server]?.usage[target.device] ?? DeviceUsage() }
 
-    private func bytes(_ v: String, _ u: Unit) -> Int64? {
-        guard let d = Double(v.replacingOccurrences(of: ",", with: ".")), d > 0, d < 1_000_000 else { return nil }
-        return Int64(d * (u == .gb ? 1_073_741_824 : 1_048_576))
-    }
+    private func bytes(_ v: String, _ u: Unit) -> Int64? { LimitSize.bytes(v, u) }
     private var problem: String? {
         if !dailyOn && !monthlyOn { return String(localized: "Turn on a daily or a monthly limit.") }
         if dailyOn && bytes(dailyValue, dailyUnit) == nil { return String(localized: "Enter the daily limit as a number, e.g. 2 or 1.5.") }
@@ -415,14 +507,8 @@ struct LimitSheet: View {
     private func load() {
         guard let l = existing else { return }
         loaded = true
-        func split(_ b: Int64) -> (String, Unit) {
-            let gb = Double(b) / 1_073_741_824
-            if gb >= 1 { return (trim(gb), .gb) }
-            return (trim(Double(b) / 1_048_576), .mb)
-        }
-        func trim(_ d: Double) -> String { d == d.rounded() ? String(Int(d)) : String(format: "%.2f", d).replacingOccurrences(of: #"0+$"#, with: "", options: .regularExpression) }
-        if l.daily > 0 { dailyOn = true; (dailyValue, dailyUnit) = split(l.daily) }
-        if l.monthly > 0 { monthlyOn = true; (monthlyValue, monthlyUnit) = split(l.monthly) }
+        if l.daily > 0 { dailyOn = true; (dailyValue, dailyUnit) = LimitSize.split(l.daily) }
+        if l.monthly > 0 { monthlyOn = true; (monthlyValue, monthlyUnit) = LimitSize.split(l.monthly) }
         pauses = l.pauses
     }
 

@@ -59,6 +59,7 @@ struct ReportIssue: Equatable, Identifiable {
             switch values.first ?? "" {
             case "daily": return String(localized: "It was paused at its daily limit.")
             case "monthly": return String(localized: "It was paused at its monthly limit.")
+            case "expired": return String(localized: "It was paused after its last day.")
             default: return String(localized: "It was paused by hand.")
             }
         case "notrecording":

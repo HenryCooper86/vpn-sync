@@ -11,7 +11,7 @@ expect {
   -re {Option: $}                        { send "1\r"; exp_continue }
   -re {Name: $}                          { send "$client\r"; exp_continue }
   -re {DNS server \[1\]: $}              { send "$dns\r"; exp_continue }
-  -re {invalid|already exists|Invalid}   { puts "\n!! prompt rejected an answer"; exit 2 }
+  -re {: invalid (name|selection)\.}     { puts "\n!! prompt rejected an answer"; exit 2 }
   timeout                                { puts "\n!! timed out"; exit 3 }
   eof
 }

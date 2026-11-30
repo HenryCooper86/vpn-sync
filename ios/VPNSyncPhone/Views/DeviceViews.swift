@@ -2,6 +2,7 @@
 // editor, adding a device, and the WireGuard QR code.
 import SwiftUI
 import CoreImage.CIFilterBuiltins
+import UniformTypeIdentifiers
 
 struct DevicesList: View {
     @ObservedObject var live: ServerLive
@@ -96,6 +97,9 @@ struct DeviceRow: View {
                     .font(.caption2).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
                 if let l, let t = l.tightest(u ?? DeviceUsage()) { UsageMeter(fraction: t.fraction, width: 40) }
             }
+            if let last = live.usage?.expiryNote(n) {
+                Text(last.text).font(.caption2).foregroundStyle(last.soon ? Color.orange : .secondary)
+            }
         }
     }
 }
@@ -105,6 +109,7 @@ struct DeviceRow: View {
 struct DeviceSheet: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     let server: String
     let device: DeviceInfo
     @ObservedObject var live: ServerLive
@@ -113,7 +118,9 @@ struct DeviceSheet: View {
     @State private var loadingFiles = false
     @State private var filesError: String?
     @State private var editingLimit = false
+    @State private var editingLastDay = false
     @State private var confirmRemove = false
+    @State private var confirmClear = false
     @State private var qr: String?
     @State private var busy = false
 
@@ -126,7 +133,7 @@ struct DeviceSheet: View {
                         DeviceAvatar(kind: live.kind(n), online: live.isOnline(n), size: 52)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(live.via(n) ?? String(localized: "Not connected")).font(.subheadline)
-                            if let info = live.devInfo[n] { Text("\(clientPlatformName(info.platform)), \(info.app)").font(.caption).foregroundStyle(.secondary) }
+                            if let info = live.devInfo[n] { Text(clientLine(info.platform, info.app)).font(.caption).foregroundStyle(.secondary) }
                             if live.isOnline(n), let r = live.rates[n] {
                                 Text("↓ \(formatRate(r.down))   ↑ \(formatRate(r.up))").font(.caption).monospacedDigit().foregroundStyle(.secondary)
                             }
@@ -149,11 +156,17 @@ struct DeviceSheet: View {
             .disabled(busy)
             .overlay { if busy { ProgressView() } }
             .sheet(isPresented: $editingLimit) { LimitSheet(server: server, device: n, live: live) }
+            .sheet(isPresented: $editingLastDay) { LastDaySheet(server: server, device: n, live: live) }
             .fullScreenCover(item: Binding(get: { qr.map(QRText.init) }, set: { qr = $0?.text })) { QRView(name: n, text: $0.text) }
             .confirmationDialog("Remove \(n)?", isPresented: $confirmRemove, titleVisibility: .visible) {
                 Button("Remove \(n)", role: .destructive) { remove() }
             } message: { Text("Its profiles stop working on every VPN.") }
             .task { await loadFiles() }
+            // the files are deleted in the background (they hold private keys)
+            .onChange(of: phase == .active && !store.locked) { _, ready in
+                if ready, !loadingFiles, !files.allSatisfy({ FileManager.default.fileExists(atPath: $0.url.path) }) || files.isEmpty { Task { await loadFiles() } }
+            }
+            .onChange(of: store.pendingImport) { _, d in if d != nil { editingLimit = false; qr = nil } }
             .onDisappear { Profiles.clear() }
         }
         .toasts()
@@ -196,10 +209,17 @@ struct DeviceSheet: View {
                 }
             }
             if let pause { Label(pause.label, systemImage: "pause.circle.fill").foregroundStyle(.orange) }
-            Button(pause == nil ? String(localized: "Pause Internet") : String(localized: "Resume Internet"), systemImage: pause == nil ? "pause" : "play") { setPaused(pause == nil) }
+            if let last = live.usage?.expiryNote(n) { LabeledContent("Internet", value: last.text) }
+            if pause?.reason != "expired" {        // only a later last day brings that one back
+                Button(pause == nil ? String(localized: "Pause Internet") : String(localized: "Resume Internet"), systemImage: pause == nil ? "pause" : "play") { setPaused(pause == nil) }
+            }
+            Button(live.usage?.expiry[n] == nil ? String(localized: "Set Last Day…") : String(localized: "Change Last Day…"), systemImage: "calendar") { editingLastDay = true }
             Button(limit == nil ? String(localized: "Set Usage Limit…") : String(localized: "Edit Usage Limit…"), systemImage: "gauge.with.dots.needle.50percent") { editingLimit = true }
             if limit != nil {
-                Button("Remove Limit", systemImage: "xmark.circle", role: .destructive) { clearLimit() }
+                Button("Remove Limit", systemImage: "xmark.circle", role: .destructive) { confirmClear = true }
+                    .confirmationDialog("Remove the usage limit for \(n)?", isPresented: $confirmClear, titleVisibility: .visible) {
+                        Button("Remove Limit", role: .destructive) { clearLimit() }
+                    } message: { Text("Its data use isn't limited any more. If this limit paused it, it gets internet again.") }
             }
         }
     }
@@ -220,8 +240,8 @@ struct DeviceSheet: View {
                         let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
                         Button { qr = link } label: { Image(systemName: "qrcode") }.buttonStyle(.borderless)
                             .accessibilityLabel(f.addon.map { String(localized: "Show \(portLabel($0)) QR code") } ?? String(localized: "Show Reality QR code"))
-                        Button { UIPasteboard.general.string = link; store.show(f.addon.map { String(localized: "\(portLabel($0)) link copied") } ?? String(localized: "Reality link copied")) } label: { Image(systemName: "doc.on.doc") }
-                            .buttonStyle(.borderless).accessibilityLabel("Copy Reality link")
+                        Button { copySecret(link); store.show(f.addon.map { String(localized: "\(portLabel($0)) link copied") } ?? String(localized: "Reality link copied")) } label: { Image(systemName: "doc.on.doc") }
+                            .buttonStyle(.borderless).accessibilityLabel(f.addon.map { String(localized: "Copy \(portLabel($0)) link") } ?? String(localized: "Copy Reality link"))
                     }
                     ShareLink(item: f.url) { Image(systemName: "square.and.arrow.up") }.buttonStyle(.borderless)
                         .accessibilityLabel("Share \(f.name)")
@@ -230,6 +250,17 @@ struct DeviceSheet: View {
         } header: { Text("Profiles") } footer: {
             Text("Share a profile to the device that uses it. The WireGuard QR code is for the WireGuard app; the Reality link or QR code is for V2Box, Streisand, FoXray or Shadowrocket.")
         }
+    }
+
+    /// "iOS, OpenVPN Connect 3.7.4", as far as the OpenVPN client said.
+    private func clientLine(_ platform: String, _ app: String) -> String {
+        [platform == "-" || platform.isEmpty ? nil : clientPlatformName(platform), prettyClientApp(app)].compactMap { $0 }.joined(separator: clauseSep)
+    }
+
+    /// A link holds the device's key: it stays off the other devices' clipboards, and goes after 2 minutes.
+    private func copySecret(_ text: String) {
+        UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: text]],
+                                      options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
     }
 
     private func loadFiles() async {
@@ -243,11 +274,7 @@ struct DeviceSheet: View {
         busy = true
         Task {
             defer { busy = false }
-            do {
-                _ = try await store.tool(server, "/usr/local/sbin/vpn-usage \(pause ? "pause" : "resume") \(device.name)")
-                await live.refreshUsage()
-                store.show(pause ? String(localized: "\(device.name) is paused: connected, but no internet.") : String(localized: "\(device.name) is back online."))
-            } catch { store.show(error.localizedDescription) }
+            await live.setPaused(device.name, pause)
         }
     }
 
@@ -256,7 +283,7 @@ struct DeviceSheet: View {
         Task {
             defer { busy = false }
             do {
-                _ = try await store.tool(server, "/usr/local/sbin/vpn-usage limit \(device.name) --clear")
+                _ = try await store.tool(server, "/usr/local/sbin/vpn-usage limit \(shellQuoted(device.name)) --clear")
                 await live.refreshUsage()
                 store.show(String(localized: "\(device.name) has no usage limit now."))
             } catch { store.show(error.localizedDescription) }
@@ -267,13 +294,7 @@ struct DeviceSheet: View {
         busy = true
         Task {
             defer { busy = false }
-            do {
-                _ = try await store.tool(server, "/usr/local/sbin/vpn-remove-client \(device.name)", timeout: 180)
-                await live.refreshDevices()
-                await live.refreshUsage()          // its usage and limit are gone too
-                store.show(String(localized: "Removed \(device.name). Sync on the Mac to update its Desktop folder."))
-                dismiss()
-            } catch { store.show(error.localizedDescription) }
+            if await live.remove([device.name]) { dismiss() }
         }
     }
 }
@@ -285,6 +306,8 @@ struct QRView: View {
     @Environment(\.dismiss) private var dismiss
     let name: String
     let text: String
+    @Environment(\.scenePhase) private var phase
+    @State private var before: CGFloat?
     var body: some View {
         VStack(spacing: 20) {
             Text(text.hasPrefix("[Interface]") ? "Scan with the WireGuard app" : "Scan with Shadowrocket, Streisand or V2Box").font(.headline)
@@ -297,7 +320,19 @@ struct QRView: View {
             Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
         }
         .padding()
-        .onAppear { UIScreen.main.brightness = max(UIScreen.main.brightness, 0.9) }
+        .onAppear { bright(true) }
+        .onDisappear { bright(false) }
+        .onChange(of: phase) { _, p in bright(p == .active) }      // the brightness is the iPhone's, not the app's
+    }
+
+    private func bright(_ on: Bool) {
+        if on, before == nil {
+            before = UIScreen.main.brightness
+            UIScreen.main.brightness = max(UIScreen.main.brightness, 0.9)
+        } else if !on, let b = before {
+            UIScreen.main.brightness = b
+            before = nil
+        }
     }
 
     private func qrImage(_ s: String) -> UIImage? {
@@ -311,6 +346,76 @@ struct QRView: View {
 
 // MARK: - Limit editor
 
+/// " --tz Area/City" for vpn-usage, so days follow this iPhone; empty when its name is odd.
+private var timeZoneArg: String {
+    let tz = TimeZone.current.identifier
+    return tz.range(of: #"^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$"#, options: .regularExpression) != nil ? " --tz \(tz)" : ""
+}
+
+/// The last day a device has internet (vpn-usage expire).
+struct LastDaySheet: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let server: String
+    let device: String
+    @ObservedObject var live: ServerLive
+    @State private var day = Date()
+    @State private var working = false
+    @State private var error: String?
+
+    private var current: String? { live.usage?.expiry[device] }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    DatePicker("Last day", selection: $day, in: Calendar.current.startOfDay(for: Date())..., displayedComponents: .date)
+                        .datePickerStyle(.graphical).labelsHidden()
+                    ForEach([7, 30, 90], id: \.self) { n in
+                        Button("\(n) days") { day = Calendar.current.date(byAdding: .day, value: n, to: Date()) ?? day }
+                    }
+                } footer: {
+                    Text("It has internet through this day. After that it's paused on every VPN on \(server) until you change the day. Nothing is revoked, and its profiles stay the same.")
+                }
+                if current != nil {
+                    Button("No Last Day", role: .destructive) { save(nil) }
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+            }
+            .navigationTitle("Last Day for \(device)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { save(ServerDay.string(day)) } }
+            }
+            .disabled(working)
+            .onAppear {
+                let month = Calendar.current.date(byAdding: .day, value: 30, to: Date()) ?? Date()
+                day = max(current.flatMap(ServerDay.date) ?? month, Calendar.current.startOfDay(for: Date()))
+            }
+        }
+        .presentationDetents([.large])
+    }
+
+    private func save(_ d: String?) {
+        working = true; error = nil
+        Task {
+            defer { working = false }
+            do {
+                let r = try await store.run(server, "/usr/local/sbin/vpn-usage expire \(shellQuoted(device)) \(d ?? "never")\(d == nil ? "" : timeZoneArg)")
+                if r.code == 64 {          // vpn-usage doesn't know the command
+                    error = String(localized: "\(server)'s tools are too old for this. Run Set Up for it on the Mac.")
+                    return
+                }
+                guard r.code == 0 else { error = r.stderr.isEmpty ? r.text : r.stderr; return }
+                await live.refreshUsage()
+                store.show(d.map { String(localized: "\(device) has internet until \(ServerDay.label($0)).") } ?? String(localized: "\(device) has no last day now."))
+                dismiss()
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
 struct LimitSheet: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -318,7 +423,7 @@ struct LimitSheet: View {
     let device: String
     @ObservedObject var live: ServerLive
 
-    enum Unit: String, CaseIterable { case mb = "MB", gb = "GB" }
+    typealias Unit = LimitSize.Unit
     @State private var dailyOn = false
     @State private var dailyValue = "2"
     @State private var dailyUnit = Unit.gb
@@ -374,31 +479,23 @@ struct LimitSheet: View {
 
     /// 0 when off, nil when the number isn't valid.
     private func bytes(_ on: Bool, _ v: String, _ u: Unit) -> Int64? {
-        guard on else { return 0 }
-        guard let d = Double(v.replacingOccurrences(of: ",", with: ".")), d > 0 else { return nil }
-        return Int64(d * (u == .gb ? 1_073_741_824 : 1_048_576))
+        on ? LimitSize.bytes(v, u) : 0
     }
 
     private func load() {
         guard let l = live.usage?.limits[device] else { return }
-        func split(_ b: Int64) -> (String, Unit) {
-            b >= 1_073_741_824 ? (trim(Double(b) / 1_073_741_824), .gb) : (trim(Double(b) / 1_048_576), .mb)
-        }
-        func trim(_ d: Double) -> String { d == d.rounded() ? String(Int(d)) : String(format: "%.2f", d) }
-        if l.daily > 0 { dailyOn = true; (dailyValue, dailyUnit) = split(l.daily) }
-        if l.monthly > 0 { monthlyOn = true; (monthlyValue, monthlyUnit) = split(l.monthly) }
+        if l.daily > 0 { dailyOn = true; (dailyValue, dailyUnit) = LimitSize.split(l.daily) }
+        if l.monthly > 0 { monthlyOn = true; (monthlyValue, monthlyUnit) = LimitSize.split(l.monthly) }
         pauses = l.pauses
     }
 
     private func save() {
         guard let d = bytes(dailyOn, dailyValue, dailyUnit), let m = bytes(monthlyOn, monthlyValue, monthlyUnit) else { return }
         working = true; error = nil
-        let tz = TimeZone.current.identifier
-        let tzArg = tz.range(of: #"^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$"#, options: .regularExpression) != nil ? " --tz \(tz)" : ""
         Task {
             defer { working = false }
             do {
-                _ = try await store.tool(server, "/usr/local/sbin/vpn-usage limit \(device) --daily \(d) --monthly \(m) --action \(pauses ? "pause" : "alert")\(tzArg)")
+                _ = try await store.tool(server, "/usr/local/sbin/vpn-usage limit \(shellQuoted(device)) --daily \(d) --monthly \(m) --action \(pauses ? "pause" : "alert")\(timeZoneArg)")
                 await live.refreshUsage()
                 store.show(String(localized: "Saved the limit for \(device)."))
                 dismiss()
@@ -484,7 +581,7 @@ struct AddDeviceSheet: View {
         Task {
             defer { working = false }
             do {
-                _ = try await store.tool(server, "/usr/local/sbin/vpn-add-client \(list.joined(separator: " "))", timeout: 120 + 60 * list.count)
+                _ = try await store.tool(server, "/usr/local/sbin/vpn-add-client \(list.map(shellQuoted).joined(separator: " "))", timeout: 120 + 60 * list.count)
                 await live.refreshDevices()
                 store.show(list.count == 1 ? String(localized: "Created \(list[0]). Sync on the Mac to copy its profiles to the Desktop.")
                                            : String(localized: "Created \(list.count) devices. Sync on the Mac to copy their profiles to the Desktop."))

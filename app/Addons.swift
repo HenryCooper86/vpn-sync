@@ -101,6 +101,13 @@ struct AddonsSheet: View {
         }
     }
 
+    /// The port field's text: what was typed, else the add-on's default.
+    private func portText(_ a: CatalogItem) -> String { ports[a.id] ?? String(a.ports.split(separator: " ").dropFirst().first ?? "") }
+    /// A VPN's port field holds something that isn't a port.
+    private func portBad(_ a: CatalogItem) -> Bool {
+        a.kind == "vpn" && !a.ports.isEmpty && !(Int(portText(a)).map { (1...65535).contains($0) } ?? false)
+    }
+
     private func row(_ a: CatalogItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
@@ -120,14 +127,14 @@ struct AddonsSheet: View {
                 } else {
                     if a.kind == "vpn", let proto = a.ports.split(separator: " ").first {
                         Text(proto.uppercased()).font(.caption).foregroundStyle(.secondary)
-                        TextField("Port", text: Binding(get: { ports[a.id] ?? String(a.ports.split(separator: " ").dropFirst().first ?? "") },
-                                                        set: { ports[a.id] = $0 }))
+                        TextField("Port", text: Binding(get: { portText(a) }, set: { ports[a.id] = $0 }))
                             .textFieldStyle(.roundedBorder).frame(width: 70)
                     }
                     Button(working == a.id ? "Installing…" : "Install") { Task { await install(a) } }
-                        .glassButton(prominent: true).disabled(working != nil)
+                        .glassButton(prominent: true).disabled(working != nil || portBad(a))
                 }
             }
+            if !a.installed && portBad(a) { Text("The port must be 1–65535.").font(.caption).foregroundStyle(.red) }
             if a.installed, let i = info[a.id], !i.isEmpty { infoBlock(i) }
         }
         .padding(12)
@@ -204,7 +211,7 @@ struct AddonsSheet: View {
         catalog = out.split(separator: "\n").compactMap { l in
             let f = l.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             guard f.count >= 7, f[0] == "CATALOG" else { return nil }
-            return CatalogItem(id: f[1], kind: f[2], installed: f[3] == "1", ports: f[4], name: f[5], desc: f[6])
+            return CatalogItem(id: f[1], kind: f[2], installed: f[3] == "1", ports: f[4], name: AddonText.name(f[1], f[5]), desc: AddonText.about(f[1], f[6]))
         }
     }
 
@@ -216,7 +223,7 @@ struct AddonsSheet: View {
     private func install(_ a: CatalogItem) async {
         working = a.id; error = nil; done = nil
         var args = ["addon", server, "install", a.id]
-        if let p = ports[a.id], let n = Int(p), (1...65535).contains(n) { args += ["--port", String(n)] }
+        if ports[a.id] != nil, !portBad(a) { args += ["--port", portText(a)] }
         let (code, out) = await m.cli(args, label: String(localized: "Installing \(a.name) on \(server)…"))
         working = nil
         if code == 0 {
@@ -249,7 +256,6 @@ struct CustomScriptSheet: View {
     let onDone: () -> Void
 
     @State private var url = ""
-    @State private var file: URL?
     @State private var script = ""
     @State private var name = ""
     @State private var kind = "vpn"
@@ -337,7 +343,7 @@ struct CustomScriptSheet: View {
         p.allowsMultipleSelection = false; p.canChooseDirectories = false
         p.allowedContentTypes = [.shellScript, .plainText, .text, .data]
         guard p.runModal() == .OK, let u = p.url, let text = try? String(contentsOf: u, encoding: .utf8) else { return }
-        file = u; script = text; reviewed = false; error = nil
+        script = text; reviewed = false; error = nil
         if name.isEmpty { name = u.deletingPathExtension().lastPathComponent }
     }
 
@@ -349,7 +355,7 @@ struct CustomScriptSheet: View {
             guard (r as? HTTPURLResponse)?.statusCode == 200, let text = String(data: d, encoding: .utf8) else {
                 error = String(localized: "Couldn't download a text script from that address."); return
             }
-            script = text; file = nil; reviewed = false
+            script = text; reviewed = false
             if name.isEmpty { name = (u.deletingPathExtension().lastPathComponent).replacingOccurrences(of: "-", with: " ") }
         } catch { self.error = error.localizedDescription }
     }

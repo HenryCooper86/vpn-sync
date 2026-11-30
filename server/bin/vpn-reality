@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# vpn-reality — VLESS + Reality (Xray): a VPN that looks like a visit to a real HTTPS site, the
-# hardest kind for a national firewall to tell apart. Each device gets its own ID and a vless://
+# vpn-reality — VLESS + Reality (Xray): a VPN that looks like a visit to a real HTTPS site, so
+# it's hard for a national firewall to tell apart. Each device gets its own ID and a vless://
 # link (REALITY_DIR/<name>.txt) with a QR code (<name>-reality-qr.png); phones use V2Box,
 # Streisand, FoXray or Shadowrocket, Macs V2Box or FoXray.
 # Usage: vpn-reality status                      REALITY on|off [port sni]
 #        vpn-reality install [--port N] [--sni HOST]   default TCP 8443, www.microsoft.com;
 #                                                  every device that exists gets a profile
 #        vpn-reality add NAME...  |  remove NAME...    (vpn-add-client / vpn-remove-client call these)
+#        vpn-reality suspend NAME...  |  unsuspend NAME...   take a device out of the running Xray and put
+#                                                  it back with the same ID; its link stays (vpn-usage)
 #        vpn-reality profiles [IP]                 write every link again (vpn-endpoint-sync: new IP)
 #        vpn-reality uninstall
+# An Xray that was set up some other way is left alone (there's no vpn-sync-keys next to its config).
 set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
@@ -18,90 +21,60 @@ BIN=/usr/local/bin/xray
 SHARE=/usr/local/share/xray
 CONF_DIR=/usr/local/etc/xray
 CONF="$XRAY_CONF"
-KEYS="$CONF_DIR/vpn-sync-keys"          # private key, public key, short id, sni, port
+KEYS="$REALITY_KEYS"
 UNIT=/etc/systemd/system/xray.service
-FWUNIT=/etc/systemd/system/vpn-reality-iptables.service
 
 die() { echo "vpn-reality: $*" >&2; exit 1; }
 
-key() { awk -v k="$1" '$1==k {print $2; exit}' "$KEYS"; }
-
 status() {
-	if have_reality; then printf 'REALITY\ton\t%s\t%s\n' "$(key port)" "$(key sni)"; else printf 'REALITY\toff\n'; fi
+	if have_reality; then printf 'REALITY\ton\t%s\t%s\n' "$(reality_key port)" "$(reality_key sni)"; else printf 'REALITY\toff\n'; fi
 }
 
-public_ip() {
-	[[ -n "${1:-}" ]] && { echo "$1"; return; }
-	local ip; ip=$(cat /var/lib/vpn-sync/endpoint 2>/dev/null || true)
-	[[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || ip=$(/usr/local/sbin/vpn-endpoint-sync --print-ip | sed -n 's/^ENDPOINT=//p')
-	echo "$ip"
+# an Xray here that isn't ours
+foreign() {
+	[[ ! -f "$KEYS" ]] || return 1
+	[[ -e "$CONF" || -e "$UNIT" || -d "$UNIT.d" || -e /usr/lib/systemd/system/xray.service || -e /lib/systemd/system/xray.service ]]
 }
 
-# every device that has a profile for another VPN
-devices() {
-	{ ovpn_profiles | sed 's#.*/##; s#\.ovpn$##'
-	  wg_profiles | sed 's#.*/##; s#\.conf$##'; } | sort -u | grep -E "$NAME_RE" || true
-}
+# edit the users in config.json: users add|remove|suspend|unsuspend|list NAME...
+NEW_USER='{"id": str(uuid.uuid4()), "flow": "xtls-rprx-vision", "email": n}'
+users() { local op="$1"; shift; link_users "$CONF" "$REALITY_HELD" xray "$NEW_USER" "$op" "$@"; }
 
-# edit the clients in config.json: clients add|remove NAME...
-clients() {
-	local op="$1"; shift
-	python3 - "$CONF" "$op" "$@" <<'PY'
-import json, sys, uuid, os
-path, op, names = sys.argv[1], sys.argv[2], sys.argv[3:]
-c = json.load(open(path))
-inb = next(i for i in c["inbounds"] if i.get("protocol") == "vless")
-cl = inb["settings"]["clients"]
-have = {x["email"] for x in cl}
-if op == "add":
-    for n in names:
-        if n not in have: cl.append({"id": str(uuid.uuid4()), "flow": "xtls-rprx-vision", "email": n})
-else:
-    inb["settings"]["clients"] = [x for x in cl if x["email"] not in names]
-tmp = path + ".new"
-st = os.stat(path)
-with open(tmp, "w") as f: json.dump(c, f, indent=2)
-os.chmod(tmp, 0o640); os.chown(tmp, st.st_uid, st.st_gid)   # Xray runs as nobody and reads it by group
-os.replace(tmp, path)
-PY
-}
-
-# write the vless:// link and QR for each device (all with no names)
+# write the vless:// link and QR for each device (all with no names), suspended or not
 write_profiles() {
-	local ip="$1"; shift
+	local ip="$1" port sni pub sid name id f all; shift
 	[[ -n "$ip" ]] || die "can't tell this server's public IP"
 	mkdir -p "$REALITY_DIR"; chmod 700 "$REALITY_DIR"
-	local port sni pub sid
-	port=$(key port) sni=$(key sni) pub=$(key public) sid=$(key shortid)
+	port=$(reality_key port) sni=$(reality_key sni) pub=$(reality_key public) sid=$(reality_key shortid)
+	all=$(users list | python3 -c 'import json,sys
+for l in sys.stdin: x = json.loads(l); print(x["email"] + "\t" + x["id"])')
 	while IFS=$'\t' read -r name id; do
-		[[ $# -eq 0 ]] || printf '%s\n' "$@" | grep -qx "$name" || continue
-		f="$REALITY_DIR/$name.txt"
-		printf 'vless://%s@%s:%s?encryption=none&flow=xtls-rprx-vision&security=reality&sni=%s&fp=chrome&pbk=%s&sid=%s&type=tcp&headerType=none#%s\n' \
-			"$id" "$ip" "$port" "$sni" "$pub" "$sid" "$name" > "$f"
-		chmod 600 "$f"
-		if command -v qrencode >/dev/null; then
-			qrencode -t PNG -s 8 -o "$REALITY_DIR/$name-reality-qr.png" < "$f" && chmod 600 "$REALITY_DIR/$name-reality-qr.png"
-		fi
-	done < <(python3 -c 'import json,sys
-c = json.load(open(sys.argv[1]))
-inb = next(i for i in c["inbounds"] if i.get("protocol") == "vless")
-for x in inb["settings"]["clients"]: print(x["email"] + "\t" + x["id"])' "$CONF")
+		[[ -n "$name" ]] || continue
+		[[ $# -eq 0 || " $* " == *" $name "* ]] || continue
+		save_link "$REALITY_DIR/$name.txt" "$REALITY_DIR/$name-reality-qr.png" \
+			"vless://$id@$ip:$port?encryption=none&flow=xtls-rprx-vision&security=reality&sni=$sni&fp=chrome&pbk=$pub&sid=$sid&type=tcp&headerType=none#$name"
+	done <<< "$all"
 	# links of devices that are gone
-	local f n
 	for f in "$REALITY_DIR"/*.txt; do
 		[[ -f "$f" ]] || continue
-		n=${f##*/}; n=${n%.txt}
-		python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); i=next(i for i in c["inbounds"] if i.get("protocol")=="vless"); sys.exit(0 if any(x["email"]==sys.argv[2] for x in i["settings"]["clients"]) else 1)' "$CONF" "$n" \
-			|| rm -f "$f" "$REALITY_DIR/$n-reality-qr.png"
+		name=${f##*/}; name=${name%.txt}
+		has_line "$name" "$(cut -f1 <<< "$all")" || drop_profile "$name"
 	done
+}
+drop_profile() { rm -f "${REALITY_DIR:?}/${1:?}.txt" "${REALITY_DIR:?}/${1:?}-reality-qr.png"; }
+
+take_out() { # [PORTS for fw_close]
+	systemctl disable --now xray.service >/dev/null 2>&1 || true
+	fw_close reality "${1:-}"
+	rm -f "${UNIT:?}" "${CONF:?}" "${KEYS:?}" "${REALITY_HELD:?}"; systemctl daemon-reload || true
+	rm -rf "${REALITY_DIR:?}"
 }
 
 restart() {
-	systemctl restart xray.service
-	local p; p=$(key port)
-	for _ in 1 2 3 4 5 6 7 8; do ss -Hltn "sport = :$p" | grep -q . && return 0; sleep 1; done
+	systemctl reset-failed xray.service 2>/dev/null || true      # several restarts in a row aren't a crash loop
+	systemctl restart xray.service && wait_listening tcp "$(reality_key port)" && return 0
 	journalctl -u xray -n 5 --no-pager >&2 || true
-	die "Xray isn't listening on TCP $p"
+	echo "vpn-reality: Xray isn't listening on TCP $(reality_key port)" >&2; return 1
 }
 
 case "${1:-status}" in
@@ -112,32 +85,32 @@ install)
 	port=8443 sni=www.microsoft.com
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
-			--port) port="${2:-}"; [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( port >= 1 && port <= 65535 )) || die "--port: 1-65535"; shift ;;
+			--port) port="${2:-}"; valid_port "$port" || die "--port: 1-65535"; shift ;;
 			--sni) sni="${2:-}"; [[ "$sni" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "--sni: a host name like www.microsoft.com"; shift ;;
 			*) die "unknown option: $1" ;;
 		esac
 		shift
 	done
+	take_lock
 	have_reality && { echo "VLESS + Reality is installed already"; status; exit 0; }
-	sshd -T 2>/dev/null | awk -v p="$port" '$1=="port" && $2==p {f=1} END {exit !f}' && die "TCP $port is SSH's"
-	ss -Hltn "sport = :$port" 2>/dev/null | grep -q . && die "TCP $port is already in use"
-	command -v unzip >/dev/null || { if command -v apt-get >/dev/null; then apt-get install -y -q unzip >/dev/null; else dnf install -y -q unzip >/dev/null; fi; }
+	foreign && die "this server has an Xray that vpn-sync didn't set up ($CONF or xray.service); leaving it alone"
+	owner=$(port_owner tcp "$port"); [[ -z "$owner" ]] || die "TCP $port is used by $owner"
+	listening tcp "$port" && die "TCP $port is already in use"
+	command -v unzip >/dev/null || pkg_install unzip
 
 	# Xray from its GitHub release, checked against the release's SHA-256
 	case "$(uname -m)" in x86_64) asset=Xray-linux-64.zip ;; aarch64) asset=Xray-linux-arm64-v8a.zip ;; *) die "unsupported CPU $(uname -m)" ;; esac
 	tag=$(curl -fsSL -m 20 https://api.github.com/repos/XTLS/Xray-core/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])') \
 		|| die "couldn't ask GitHub for the latest Xray release"
 	[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "unexpected Xray release name: $tag"
-	tmp=$(mktemp -d)
-	# anything failing from here on takes the install back out
+	tmp=$(mktemp -d); written=0
+	# anything failing once files are being written takes the install back out
 	undo() {
 		local rc=$?
-		rm -rf "$tmp"
-		[[ $rc -eq 0 ]] && return
+		rm -rf "${tmp:?}"
+		[[ $rc -eq 0 || $written -eq 0 ]] && return
 		echo "vpn-reality: install failed; removing what was set up" >&2
-		systemctl disable --now xray.service >/dev/null 2>&1 || true
-		[[ -f "$FWUNIT" ]] && { systemctl disable --now vpn-reality-iptables.service >/dev/null 2>&1 || true; rm -f "$FWUNIT"; }
-		rm -f "$UNIT" "$CONF" "$KEYS"; rm -rf "$REALITY_DIR"; systemctl daemon-reload || true
+		take_out
 	}
 	trap undo EXIT
 	base="https://github.com/XTLS/Xray-core/releases/download/$tag"
@@ -147,6 +120,7 @@ install)
 	have=$(sha256sum "$tmp/x.zip" | cut -d' ' -f1)
 	[[ -n "$want" && "$want" == "$have" ]] || die "Xray $tag's checksum doesn't match"
 	unzip -q -o "$tmp/x.zip" -d "$tmp/x"
+	written=1
 	install -m 755 "$tmp/x/xray" "$BIN"
 	install -d -m 755 "$SHARE" "$CONF_DIR"
 	for g in geoip.dat geosite.dat; do [[ -f "$tmp/x/$g" ]] && install -m 644 "$tmp/x/$g" "$SHARE/"; done
@@ -162,6 +136,7 @@ install)
 	( umask 077; printf 'private %s\npublic %s\nshortid %s\nsni %s\nport %s\nversion %s\n' "$priv" "$pub" "$sid" "$sni" "$port" "$tag" > "$KEYS" )
 	python3 - "$CONF" "$port" "$sni" "$priv" "$sid" <<'PY'
 import json, sys, os
+os.umask(0o077)          # the private key is in it
 path, port, sni, priv, sid = sys.argv[1:6]
 c = {
   "log": {"loglevel": "warning"},
@@ -177,7 +152,7 @@ c = {
 with open(path, "w") as f: json.dump(c, f, indent=2)
 os.chmod(path, 0o640)
 PY
-	chgrp nogroup "$CONF" 2>/dev/null || chgrp nobody "$CONF" 2>/dev/null || true
+	chgrp "$(nobody_group)" "$CONF"
 	cat > "$UNIT" <<EOF
 [Unit]
 Description=Xray (VLESS + Reality, set up by vpn-sync)
@@ -196,50 +171,51 @@ LimitNOFILE=1000000
 [Install]
 WantedBy=multi-user.target
 EOF
-	if [[ -f /etc/systemd/system/openvpn-iptables.service || -f /etc/systemd/system/wg-iptables.service ]]; then
-		printf '[Unit]\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=oneshot\nExecStart=/usr/sbin/iptables -w 5 -I INPUT -p tcp --dport %s -j ACCEPT\nExecStop=/usr/sbin/iptables -w 5 -D INPUT -p tcp --dport %s -j ACCEPT\nRemainAfterExit=yes\n[Install]\nWantedBy=multi-user.target\n' "$port" "$port" > "$FWUNIT"
-	elif systemctl is-active --quiet firewalld 2>/dev/null; then
-		firewall-cmd -q --add-port="$port/tcp" && firewall-cmd -q --permanent --add-port="$port/tcp"
-	fi
-	mapfile -t names < <(devices)
-	[[ ${#names[@]} -gt 0 ]] && clients add "${names[@]}"
+	fw_open reality "tcp $port" || echo "! couldn't open TCP $port in this server's firewall" >&2
+	mapfile -t names < <(all_devices)
+	[[ ${#names[@]} -eq 0 ]] || users add "${names[@]}" >/dev/null
+	# a device that's suspended on the add-ons is here too
+	mapfile -t held < <(held_names)
+	[[ ${#held[@]} -eq 0 ]] || users suspend "${held[@]}" >/dev/null
 	systemctl daemon-reload
-	[[ -f "$FWUNIT" ]] && systemctl enable --now vpn-reality-iptables.service >/dev/null 2>&1
 	systemctl enable xray.service >/dev/null 2>&1
-	restart
-	write_profiles "$(public_ip "")"
+	restart || die "Xray didn't start"
+	write_profiles "$(public_ipv4)"
+	sub_refresh
 	echo "VLESS + Reality listens on TCP $port, looking like $sni; ${#names[@]} device profile(s)"
 	status
 	;;
 
-add|remove)
+add|remove|suspend|unsuspend)
 	op="$1"; shift
 	have_reality || exit 0
 	[[ $# -gt 0 ]] || die "usage: vpn-reality $op NAME..."
 	for n in "$@"; do [[ "$n" =~ $NAME_RE ]] || die "invalid name '$n'"; done
-	clients "$op" "$@"
-	restart
-	if [[ $op == add ]]; then write_profiles "$(public_ip "")" "$@"
-	else for n in "$@"; do rm -f "$REALITY_DIR/$n.txt" "$REALITY_DIR/$n-reality-qr.png"; done; fi
+	case "$op" in suspend|unsuspend) take_lock 20 ;; *) take_lock ;; esac      # (vpn-usage has its own lock while it waits)
+	before=$(cat "$CONF" "$REALITY_HELD" 2>/dev/null || true)
+	change_users restart "$CONF" "$REALITY_HELD" xray "$NEW_USER" "$op" "$@" || die "couldn't $op $*"
+	case "$op" in
+		add) write_profiles "$(public_ipv4)" "$@"; sub_refresh ;;
+		remove) for n in "$@"; do drop_profile "$n"; done; sub_refresh ;;
+		*) [[ "$before" == "$(cat "$CONF" "$REALITY_HELD" 2>/dev/null || true)" ]] || echo "Reality: ${op}ed $*" ;;
+	esac
 	;;
 
 profiles)
 	have_reality || exit 0
-	write_profiles "$(public_ip "${2:-}")"
+	take_lock
+	write_profiles "$(public_ipv4 "${2:-}")"
+	sub_refresh
 	;;
 
 uninstall)
-	systemctl disable --now xray.service >/dev/null 2>&1 || true
-	if [[ -f "$FWUNIT" ]]; then systemctl disable --now vpn-reality-iptables.service >/dev/null 2>&1 || true; rm -f "$FWUNIT"; fi
-	if systemctl is-active --quiet firewalld 2>/dev/null && [[ -f "$KEYS" ]]; then
-		firewall-cmd -q --remove-port="$(key port)/tcp" 2>/dev/null || true
-		firewall-cmd -q --permanent --remove-port="$(key port)/tcp" 2>/dev/null || true
-	fi
-	rm -f "$UNIT" "$CONF" "$KEYS"; systemctl daemon-reload
-	rm -rf "$REALITY_DIR"
+	take_lock
+	foreign && die "this server's Xray wasn't set up by vpn-sync; leaving it alone"
+	take_out "$([[ ! -f "$KEYS" ]] || echo "tcp $(reality_key port)")"
 	echo "VLESS + Reality removed"
+	sub_refresh
 	status
 	;;
 
-*) echo "usage: vpn-reality status | install [--port N] [--sni HOST] | add NAME... | remove NAME... | profiles [IP] | uninstall" >&2; exit 64 ;;
+*) echo "usage: vpn-reality status | install [--port N] [--sni HOST] | add|remove|suspend|unsuspend NAME... | profiles [IP] | uninstall" >&2; exit 64 ;;
 esac

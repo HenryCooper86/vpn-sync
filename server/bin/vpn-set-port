@@ -27,20 +27,24 @@ DRY=0
 if [[ -n "${VPNSYNC_DRYRUN:-}" ]]; then
 	t="$VPNSYNC_DRYRUN"
 	[[ "$t" == /tmp/* && -d "$t" && -f "$t/server.conf" && -f "$t/wg0.conf" ]] || die "VPNSYNC_DRYRUN must be a test folder in /tmp with server.conf and wg0.conf"
-	DRY=1 OVPN_SERVER_CONF="$t/server.conf" OVPN_TEMPLATE="$t/client-common.txt" OVPN_DIR="$t/ovpn"
-	WG_CONF="$t/wg0.conf" WG_DIR="$t/wg" BACKUP_DIR="$t/backups" SYSTEMD_DIR="$t/systemd"
+	# shellcheck disable=SC2034 # (common.sh's functions use them)
+	{
+		DRY=1 OVPN_SERVER_CONF="$t/server.conf" OVPN_TEMPLATE="$t/client-common.txt" OVPN_DIR="$t/ovpn"
+		WG_CONF="$t/wg0.conf" WG_DIR="$t/wg" BACKUP_DIR="$t/backups" SYSTEMD_DIR="$t/systemd"
+		OVPN_PKI="$t/pki" OVPN_FALLBACK_CONF="$t/server-b.conf" ADDON_DIR="$t/addons" XRAY_CONF="$t/xray/config.json"
+		REALITY_KEYS="$t/xray/vpn-sync-keys" SUB_DIR="$t/sub"
+	}
 fi
 sysd() { if [[ $DRY == 1 ]]; then echo "(dry run) systemctl $*"; else systemctl "$@"; fi; }
 vpn="${1:-}" port="${2:-}" proto="${3:-}"
 [[ "$vpn" == openvpn || "$vpn" == wireguard ]] || die "usage: vpn-set-port openvpn <port> [tcp|udp] | wireguard <port>"
-[[ "$port" =~ ^[0-9]{1,5}$ ]] && (( port >= 1 && port <= 65535 )) || die "port must be 1-65535"
+valid_port "$port" || die "port must be 1-65535"
+[[ $DRY == 1 ]] || take_lock
 
 # ---- what it is now
 if [[ $vpn == openvpn ]]; then
 	have_openvpn || [[ -f "$OVPN_SERVER_CONF" ]] || die "OpenVPN isn't installed"
-	old_port=$(awk '$1=="port"{print $2; exit}' "$OVPN_SERVER_CONF"); old_port=${old_port:-1194}
-	old_proto=$(awk '$1=="proto"{print $2; exit}' "$OVPN_SERVER_CONF")
-	case "$old_proto" in tcp*) old_proto=tcp ;; *) old_proto=udp ;; esac
+	old_port=$(ovpn_port "$OVPN_SERVER_CONF") old_proto=$(ovpn_proto "$OVPN_SERVER_CONF")
 	[[ -n "$proto" ]] || proto=$old_proto
 	[[ "$proto" == tcp || "$proto" == udp ]] || die "protocol must be tcp or udp"
 	unit=openvpn-server@server.service fw_unit=openvpn-iptables.service
@@ -48,7 +52,7 @@ else
 	[[ -f "$WG_CONF" ]] || die "WireGuard isn't installed"
 	[[ -z "$proto" || "$proto" == udp ]] || die "WireGuard only uses UDP"
 	proto=udp old_proto=udp
-	old_port=$(awk -F'=' '/^[[:space:]]*ListenPort/{gsub(/[[:space:]]/,"",$2); print $2; exit}' "$WG_CONF")
+	old_port=$(wg_port)
 	[[ -n "$old_port" ]] || die "no ListenPort in $WG_CONF"
 	unit=wg-quick@wg0.service fw_unit=wg-iptables.service
 fi
@@ -60,29 +64,12 @@ if [[ "$port" == "$old_port" && "$proto" == "$old_proto" ]]; then
 fi
 
 # ---- is the new port free?
-reserved() { # other services' ports on this server
-	[[ $1 == tcp ]] && sshd -T 2>/dev/null | awk -v p="$2" '$1=="port" && $2==p {f=1} END {exit !f}' && return 0
-	return 1
-}
-reserved "$proto" "$port" && die "${proto^^} $port is used by SSH"
-if [[ $vpn == openvpn && $proto == udp && -f "$WG_CONF" ]] \
-	&& [[ "$(awk -F'=' '/^[[:space:]]*ListenPort/{gsub(/[[:space:]]/,"",$2); print $2; exit}' "$WG_CONF")" == "$port" ]]; then
-	die "UDP $port is used by WireGuard"
-fi
-if [[ $vpn == wireguard && -f "$OVPN_SERVER_CONF" ]] \
-	&& [[ "$(awk '$1=="port"{print $2; exit}' "$OVPN_SERVER_CONF")" == "$port" ]] \
-	&& awk '$1=="proto" && $2 ~ /^udp/ {f=1} END {exit !f}' "$OVPN_SERVER_CONF"; then
-	die "UDP $port is used by OpenVPN"
-fi
-# the second OpenVPN listener (vpn-openvpn-fallback)
-if [[ -f "$OVPN_FALLBACK_CONF" ]]; then
-	fb_port=$(awk '$1=="port"{print $2; exit}' "$OVPN_FALLBACK_CONF"); fb_proto=$(awk '$1=="proto"{print $2; exit}' "$OVPN_FALLBACK_CONF")
-	[[ "$fb_proto" == "$proto"* && "$fb_port" == "$port" ]] && die "${proto^^} $port is OpenVPN's second port"
-fi
+owner=$(port_owner "$proto" "$port")
+[[ -z "$owner" ]] || die "${proto^^} $port is used by $owner"
 # anything else listening there (the VPN itself, when only the protocol changes, doesn't count)
 if [[ $proto == tcp ]]; then flag=-Hltnp; else flag=-Hlunp; fi
 users=$(ss $flag "sport = :$port" 2>/dev/null | grep -oE '\("[^"]+"' | tr -d '("' | sort -u | grep -vxE 'openvpn' || true)
-[[ $vpn == wireguard && -z "$users" ]] && ss -Hlun "sport = :$port" 2>/dev/null | grep -q . && [[ "$port" != "$old_port" ]] \
+[[ $vpn == wireguard && -z "$users" ]] && listening udp "$port" && [[ "$port" != "$old_port" ]] \
 	&& users="another program"
 [[ -z "$users" ]] || die "${proto^^} $port is already in use ($(printf '%s\n' "$users" | paste -sd, - | sed 's/,/, /g'))"
 
@@ -107,7 +94,7 @@ done
 echo "backed up ${#files[@]} files to $bk"
 
 firewalld=0
-[[ $DRY == 0 ]] && systemctl is-active --quiet firewalld 2>/dev/null && firewalld=1
+[[ $DRY == 0 ]] && firewalld_on && firewalld=1
 
 restore() {
 	echo "putting the old port back" >&2
@@ -120,7 +107,7 @@ restore() {
 	sysd daemon-reload
 	[[ -f "$unit_file" ]] && sysd start "$fw_unit" || true
 	sysd restart "$unit" || true
-	[[ -x /usr/local/sbin/vpn-usage ]] && /usr/local/sbin/vpn-usage collect >/dev/null 2>&1 || true
+	drop_lock; usage_collect
 }
 
 # ---- change it
@@ -153,7 +140,7 @@ if [[ $firewalld == 1 ]]; then
 	firewall-cmd -q --add-port="$port/$proto" && firewall-cmd -q --permanent --add-port="$port/$proto" || true
 fi
 # SELinux (RHEL family): OpenVPN may only bind to its labelled ports
-if [[ $DRY == 0 && $vpn == openvpn ]] && command -v semanage >/dev/null && sestatus 2>/dev/null | grep -q 'enforcing'; then
+if [[ $DRY == 0 && $vpn == openvpn ]] && selinux_on; then
 	semanage port -a -t openvpn_port_t -p "$proto" "$port" 2>/dev/null || true
 fi
 sysd daemon-reload
@@ -161,22 +148,14 @@ sysd daemon-reload
 sysd restart "$unit" || { restore; die "$vpn didn't start on ${proto^^} $port; it's back on ${old_proto^^} $old_port"; }
 
 # ---- is it listening?
-ok=0
-[[ $DRY == 1 ]] && ok=1
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-	if [[ $proto == tcp ]]; then ss -Hltn "sport = :$port" | grep -q . && ok=1
-	else ss -Hlun "sport = :$port" | grep -q . && ok=1; fi
-	[[ $ok == 1 ]] && break
-	sleep 1
-done
-[[ $ok == 1 ]] || { restore; die "$vpn isn't listening on ${proto^^} $port; it's back on ${old_proto^^} $old_port"; }
+[[ $DRY == 1 ]] || wait_listening "$proto" "$port" || { restore; die "$vpn isn't listening on ${proto^^} $port; it's back on ${old_proto^^} $old_port"; }
 
 if [[ $firewalld == 1 && "$port/$proto" != "$old_port/$old_proto" ]]; then
 	firewall-cmd -q --remove-port="$old_port/$old_proto" 2>/dev/null || true
 	firewall-cmd -q --permanent --remove-port="$old_port/$old_proto" 2>/dev/null || true
 fi
 # the firewall unit inserted its FORWARD rules on top: put the pause chain first again
-[[ $DRY == 1 ]] || { [[ -x /usr/local/sbin/vpn-usage ]] && /usr/local/sbin/vpn-usage collect >/dev/null 2>&1; } || true
+[[ $DRY == 1 ]] || { drop_lock; usage_collect; }
 
 [[ $DRY == 1 ]] || logger -t vpn-sync "$vpn moved from ${old_proto^^} $old_port to ${proto^^} $port ($n profiles rewritten; backup $bk)"
 echo "$vpn now listens on ${proto^^} $port (was ${old_proto^^} $old_port); rewrote $n client profile(s)"

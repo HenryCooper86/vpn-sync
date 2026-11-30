@@ -16,18 +16,19 @@ final class ServerWatcher {
     weak var model: Model?
 
     private(set) var link: LiveLink = .off { didSet { changed() } }
-    private(set) var ovpnLive: [String: OVPNConn] = [:]
-    private(set) var wgLive: [String: WGPeer] = [:]
-    private(set) var rates: [String: Rate] = [:]
-    private(set) var services: [String: ServiceState] = [:]
+    /// Connections, speeds and services (the same logic as the iPhone's)
+    private var state = LiveState()
+    var ovpnLive: [String: OVPNConn] { state.ovpn }
+    var wgLive: [String: WGPeer] { state.wg }
+    var rates: [String: Rate] { state.rates }
+    var services: [String: ServiceState] { state.services }
+    var lastSnapshot: Date? { state.lastSnapshot }
     /// What the server listens on (PORT lines, every ~30 s); kept across reconnects.
     private(set) var ports: [ServerPort] = []
     /// Add-ons (vpn-addon) and the server's CPU/memory/disk, from every snapshot
     private(set) var addons: [AddonInfo] = []
     private(set) var health: ServerHealth?
-    private var snapAddons: [AddonInfo] = []
     private(set) var events: [LiveEvent] = []
-    private(set) var lastSnapshot: Date?
 
     // Traffic statistics (see TrafficStats below; today's figures are saved per day)
     private(set) var history: [TrafficPoint] = []          // total speed, last hour
@@ -42,16 +43,8 @@ final class ServerWatcher {
 
     private var process: Process?
     private var lineBuffer = ""
-    private var snapOVPN: [String: OVPNConn] = [:]
-    private var snapWG: [String: WGPeer] = [:]
-    private var snapServices: [String: ServiceState] = [:]
-    private var snapPorts: [ServerPort] = []
-    private var snapTime = 0
-    private var snapUsage: UsageState?
-    private var ovpnFileTime = 0
-    private var prevOVPNFileTime = 0
-    private var ovpnOverride: [String: (connected: Bool, time: Int, ip: String)] = [:]
-    private var prevCounters: [String: (rx: Int64, tx: Int64, time: Int)] = [:]
+    private var parser = SnapshotParser()
+    private var stateCheck = Date.distantPast
     private var firstSnapshot = true
     private var failures = 0
     private var retryTask: Task<Void, Never>?
@@ -64,13 +57,10 @@ final class ServerWatcher {
         self.stats = TrafficStats.load(server: server)
     }
 
-    func wgOnline(_ name: String) -> Bool {
-        guard let hs = wgLive[name]?.handshake else { return false }
-        return (lastSnapshot ?? Date()).timeIntervalSince(hs) < wgOnlineWindow
-    }
-    func isOnline(_ name: String) -> Bool { ovpnLive[name] != nil || wgOnline(name) }
+    func wgOnline(_ name: String) -> Bool { state.wgOnline(name) }
+    func isOnline(_ name: String) -> Bool { state.isOnline(name) }
     /// Everyone connected now, on any VPN.
-    var onlineNames: Set<String> { Set(ovpnLive.keys).union(wgLive.keys.filter { wgOnline($0) }) }
+    var onlineNames: Set<String> { state.onlineNames }
 
     /// Every server's changes refresh the UI: the menu bar shows all servers.
     private func changed() { model?.objectWillChange.send() }
@@ -140,9 +130,8 @@ final class ServerWatcher {
     }
 
     private func resetState() {
-        ovpnLive = [:]; wgLive = [:]; rates = [:]; services = [:]; lastSnapshot = nil
-        snapOVPN = [:]; snapWG = [:]; snapServices = [:]; ovpnOverride = [:]; prevCounters = [:]
-        ovpnFileTime = 0; prevOVPNFileTime = 0; lineBuffer = ""; firstSnapshot = true
+        state = LiveState(); parser = SnapshotParser()
+        lineBuffer = ""; firstSnapshot = true
     }
 
     private func ended(_ proc: Process) {
@@ -179,118 +168,30 @@ final class ServerWatcher {
     }
 
     private func handle(_ line: String) {
-        let f = line.components(separatedBy: "\t")
-        switch f.first ?? "" {
-        case "WATCHING":
-            link = .live
-        case "SNAPSHOT":
-            snapTime = Int(f[safe: 1] ?? "") ?? Int(Date().timeIntervalSince1970)
-            snapOVPN = [:]; snapWG = [:]; snapServices = [:]; snapPorts = []; snapAddons = []
-        case "PORT" where f.count >= 4:
-            if let p = Int(f[3]) { snapPorts.append(ServerPort(vpn: f[1], proto: f[2], port: p)) }
-        case "ADDON" where f.count >= 4:
-            snapAddons.append(AddonInfo(id: f[1], kind: f[2], name: f[3]))
-            AddonNames.set(f[1], f[3])
-        case "HEALTH" where f.count >= 7:
-            let h = ServerHealth(cpu: Int(f[1]) ?? 0, memUsed: Int64(f[2]) ?? 0, memTotal: Int64(f[3]) ?? 0,
-                                 diskUsed: Int64(f[4]) ?? 0, diskTotal: Int64(f[5]) ?? 0, load: Double(f[6]) ?? 0)
-            if h != health { health = h; model?.healthChanged(server, h) }
-        case "USAGEAT":
-            snapUsage = UsageState()
-            _ = snapUsage?.apply(f)
-        case "USAGE", "LIMIT", "PAUSED":
-            _ = snapUsage?.apply(f)
-        case "OVPNTIME":
-            ovpnFileTime = Int(f[safe: 1] ?? "") ?? 0
-        case "DEVINFO" where f.count >= 4:
-            devInfo[f[1]] = (f[2], f[3])
-        case "DAY" where f.count >= 4:
-            serverDaily[f[1]] = DayTraffic(day: f[1], rx: Int64(f[2]) ?? 0, tx: Int64(f[3]) ?? 0)
-        case "TOTALS" where f.count >= 6:
-            serverTotals = ServerTotals(iface: f[1], todayRx: Int64(f[2]) ?? 0, todayTx: Int64(f[3]) ?? 0,
-                                        monthRx: Int64(f[4]) ?? 0, monthTx: Int64(f[5]) ?? 0)
-        case "SERVICE" where f.count >= 4:
-            let since = Int(f[3]) ?? 0
-            snapServices[f[1]] = ServiceState(state: f[2], since: since > 0 ? Date(timeIntervalSince1970: TimeInterval(since)) : nil)
-        case "OVPN" where f.count >= 7:
-            snapOVPN[f[1]] = OVPNConn(realIP: f[2], vpnIP: f[3], rx: Int64(f[4]) ?? 0, tx: Int64(f[5]) ?? 0,
-                                      since: Date(timeIntervalSince1970: TimeInterval(Int(f[6]) ?? 0)), port: portField(f))
-        case "WG" where f.count >= 7:
-            let hs = Int(f[6]) ?? 0
-            snapWG[f[1]] = WGPeer(endpoint: f[2] == "-" ? nil : f[2], vpnIP: f[3], rx: Int64(f[4]) ?? 0,
-                                  tx: Int64(f[5]) ?? 0, handshake: hs > 0 ? Date(timeIntervalSince1970: TimeInterval(hs)) : nil,
-                                  port: portField(f))
-        case "EVENT" where f.count >= 6:
-            let t = Int(f[1]) ?? snapTime
-            let connected = f[4] == "connected"
-            let name = f[3], ip = f[5]
-            if let o = ovpnOverride[name], o.connected == connected, abs(o.time - t) < 5 { break }  // duplicate log line
-            ovpnOverride[name] = (connected, t, ip)
-            addEvent(LiveEvent(time: Date(timeIntervalSince1970: TimeInterval(t)), device: name, vpn: "OpenVPN",
-                               connected: connected, ip: ip))
-        case "END":
-            if let u = snapUsage { snapUsage = nil; model?.setUsage(u, server: server) }
-            if !snapPorts.isEmpty, snapPorts != ports { ports = snapPorts }
-            if snapAddons != addons { addons = snapAddons }
-            commitSnapshot()
-        default:
-            break
-        }
+        if line.hasPrefix("WATCHING\t") { link = .live }
+        else if let s = parser.feed(line) { commit(s) }
     }
 
-    private func commitSnapshot() {
+    private func commit(_ s: ServerSnapshot) {
         failures = 0
-        let now = Date(timeIntervalSince1970: TimeInterval(snapTime))
-        // OpenVPN: the status file is up to 60 s old; newer log events win.
-        var ovpn = snapOVPN
-        for (name, o) in ovpnOverride where o.time >= ovpnFileTime {
-            if o.connected {
-                if ovpn[name] == nil {
-                    ovpn[name] = OVPNConn(realIP: o.ip, vpnIP: "", rx: 0, tx: 0, since: Date(timeIntervalSince1970: TimeInterval(o.time)))
-                }
-            } else {
-                ovpn[name] = nil
+        // a snapshot means the server answers: an earlier "unreachable" is over, and a "stopped"
+        // banner (Lightsail state) that's still up is out of date
+        if let m = model {
+            m.unreachableNotified.remove(server)
+            if let st = m.instanceStates[server], !st.isRunning, Date().timeIntervalSince(stateCheck) > 20 {
+                stateCheck = Date()
+                Task { await m.refreshInstanceState(server) }
             }
         }
-        // WireGuard: connect/disconnect from handshake age
-        let wasWG = Set(wgLive.keys.filter { wgOnline($0) })
-        lastSnapshot = now
-        wgLive = snapWG
-        let isWG = Set(snapWG.keys.filter { wgOnline($0) })
-        if !firstSnapshot {
-            for n in isWG.subtracting(wasWG).sorted() {
-                addEvent(LiveEvent(time: now, device: n, vpn: "WireGuard", connected: true, ip: snapWG[n]?.endpoint ?? "-"))
-            }
-            for n in wasWG.subtracting(isWG).sorted() {
-                addEvent(LiveEvent(time: now, device: n, vpn: "WireGuard", connected: false, ip: snapWG[n]?.endpoint ?? "-"))
-            }
-        }
-        ovpnLive = ovpn
-        services = snapServices
-
-        // Rates. WireGuard counters are live; OpenVPN's only move when its status file is rewritten.
-        var newRates: [String: Rate] = [:]
-        func rate(_ key: String, rx: Int64, tx: Int64, time: Int) -> Rate? {
-            defer { prevCounters[key] = (rx, tx, time) }
-            guard let p = prevCounters[key], time > p.time, rx >= p.rx, tx >= p.tx else { return nil }
-            let dt = Double(time - p.time)
-            return Rate(down: Double(tx - p.tx) / dt, up: Double(rx - p.rx) / dt)
-        }
-        for (n, w) in snapWG where isWG.contains(n) {
-            if let r = rate("wg:\(n)", rx: w.rx, tx: w.tx, time: snapTime) { newRates[n] = r }
-        }
-        for (n, o) in snapOVPN {
-            if ovpnFileTime != prevOVPNFileTime || prevCounters["ovpn:\(n)"] == nil {
-                if let r = rate("ovpn:\(n)", rx: o.rx, tx: o.tx, time: ovpnFileTime) {
-                    newRates[n] = Rate(down: (newRates[n]?.down ?? 0) + r.down, up: (newRates[n]?.up ?? 0) + r.up)
-                }
-            } else if let r = rates[n], ovpn[n] != nil {
-                newRates[n] = Rate(down: (newRates[n]?.down ?? 0) + r.down, up: (newRates[n]?.up ?? 0) + r.up)
-            }
-        }
-        prevOVPNFileTime = ovpnFileTime
-        rates = newRates
-        accumulate(now: now)
+        if let h = s.health, h != health { health = h; model?.healthChanged(server, h) }
+        for (n, v) in s.devInfo { devInfo[n] = v }
+        for d in s.days { serverDaily[d.day] = d }
+        if let t = s.totals { serverTotals = t }
+        if let u = s.usage { model?.setUsage(u, server: server) }
+        if !s.ports.isEmpty, s.ports != ports { ports = s.ports }
+        if s.addons != addons { addons = s.addons }
+        for e in state.apply(s) { addEvent(e) }
+        accumulate(s)
         if firstSnapshot { injectSampleEventsIfRequested() }
         firstSnapshot = false
         changed()
@@ -323,7 +224,8 @@ final class ServerWatcher {
     }
 
     /// Adds this snapshot's byte counts to today's totals and the speed history.
-    private func accumulate(now: Date) {
+    private func accumulate(_ s: ServerSnapshot) {
+        let now = s.time
         stats.rollDay()
         func add(_ key: String, device: String, proto: String, rx: Int64, tx: Int64) {
             defer { prevBytes[key] = (rx, tx) }
@@ -334,8 +236,8 @@ final class ServerWatcher {
             guard dRx > 0 || dTx > 0 else { return }
             stats.add(device: device, proto: proto, down: dTx, up: dRx)   // server tx = device download
         }
-        for (n, w) in snapWG { add("wg:\(n)", device: n, proto: "WireGuard", rx: w.rx, tx: w.tx) }
-        for (n, o) in snapOVPN { add("ovpn:\(n)", device: n, proto: "OpenVPN", rx: o.rx, tx: o.tx) }
+        for (n, w) in s.wg { add("wg:\(n)", device: n, proto: "WireGuard", rx: w.rx, tx: w.tx) }
+        for (n, o) in s.ovpn { add("ovpn:\(n)", device: n, proto: "OpenVPN", rx: o.rx, tx: o.tx) }
 
         let down = rates.values.reduce(0) { $0 + $1.down }
         let up = rates.values.reduce(0) { $0 + $1.up }
@@ -364,7 +266,7 @@ final class ServerWatcher {
     /// Test hook: with VPNSYNC_DEBUG_DIR set, write the selected server's live state after every snapshot.
     private func writeDebugState() {
         guard let dir = ProcessInfo.processInfo.environment["VPNSYNC_DEBUG_DIR"] else { return }
-        var out = "server=\(server) link=\(link) snapshot=\(snapTime) online=\(onlineNames.count)\n"
+        var out = "server=\(server) link=\(link) snapshot=\(Int(lastSnapshot?.timeIntervalSince1970 ?? 0)) online=\(onlineNames.count)\n"
         for (k, s) in services.sorted(by: { $0.key < $1.key }) { out += "SERVICE \(k) \(s.state)\n" }
         let names = Set(ovpnLive.keys).union(wgLive.keys).sorted()
         for n in names {
@@ -473,7 +375,7 @@ extension Model {
             w.stop(); watchers[name] = nil
         }
         guard monitoring else { return }
-        for s in servers {
+        for s in servers where !parkedServers.contains(s) {
             let w = watchers[s] ?? ServerWatcher(server: s, model: self)
             watchers[s] = w
             if !w.running { w.start() }
@@ -527,7 +429,7 @@ extension Model {
             status = .upToDate
         } else {
             let err = lastLines(out, 2)
-            status = .failed(a.action == "stop" ? String(localized: "\(a.vpnLabel) stop failed: \(err)")
+            setFailed(code, a.action == "stop" ? String(localized: "\(a.vpnLabel) stop failed: \(err)")
                              : a.action == "start" ? String(localized: "\(a.vpnLabel) start failed: \(err)")
                              : a.action == "restart" ? String(localized: "\(a.vpnLabel) restart failed: \(err)")
                              : a.action == "reboot" ? String(localized: "\(a.vpnLabel) reboot failed: \(err)")
@@ -538,17 +440,6 @@ extension Model {
 
 
 // MARK: - Formatting and views
-
-struct LiveDot: View {
-    let online: Bool
-    var body: some View {
-        Circle()
-            .fill(online ? Color.green : Color.secondary.opacity(0.35))
-            .frame(width: 10, height: 10)
-            .overlay(Circle().stroke(online ? Color.green.opacity(0.35) : .clear, lineWidth: 4))
-            .help(online ? "Connected" : "Not connected")
-    }
-}
 
 /// One line describing a device's live connection.
 struct LiveLine: View {
@@ -741,7 +632,7 @@ struct ServicesBar: View {
             Spacer(minLength: 8)
             PortsMenu(compact: compactPorts)
             Menu {
-                let all = allServices.count > 2 ? "All VPNs" : "Both VPNs"
+                let all = allServices.count > 2 ? String(localized: "All VPNs") : String(localized: "Both VPNs")
                 Button("Restart \(all)…") { m.confirmService = ServiceAction(server: m.server, vpn: "all", action: "restart") }
                 Button("Stop \(all)…") { m.confirmService = ServiceAction(server: m.server, vpn: "all", action: "stop") }
                 Button("Start \(all)") { Task { await m.runService(ServiceAction(server: m.server, vpn: "all", action: "start")) } }
@@ -777,13 +668,7 @@ struct ServicesBar: View {
         let s = m.services[vpn]
         if s?.state != "missing" {
             Menu {
-                if s?.state == "active" {
-                    Button("Restart \(label)…") { m.confirmService = ServiceAction(server: m.server, vpn: vpn, action: "restart") }
-                    Button("Stop \(label)…") { m.confirmService = ServiceAction(server: m.server, vpn: vpn, action: "stop") }
-                } else {
-                    Button("Start \(label)") { Task { await m.runService(ServiceAction(server: m.server, vpn: vpn, action: "start")) } }
-                    Button("Restart \(label)…") { m.confirmService = ServiceAction(server: m.server, vpn: vpn, action: "restart") }
-                }
+                serviceActions(vpn, label, s)
             } label: {
                 HStack(spacing: 7) {
                     Circle().fill(dotColor(s)).frame(width: 8, height: 8)
@@ -1022,6 +907,15 @@ struct ActivityView: View {
     }
 }
 
+extension Array where Element == ServerPort {
+    /// The VPNs to list: OpenVPN, WireGuard and Reality, then the add-on VPNs found in the ports, then SSH.
+    var listed: [String] {
+        let builtin = ["openvpn", "wireguard", "reality"]
+        let addons = Set(map(\.vpn)).subtracting(builtin + ["ssh"]).sorted { portLabel($0).localizedStandardCompare(portLabel($1)) == .orderedAscending }
+        return builtin + addons + ["ssh"]
+    }
+}
+
 /// Every port the server listens on, and the address and port each connected device comes from.
 struct PortsMenu: View {
     @EnvironmentObject var m: Model
@@ -1032,7 +926,7 @@ struct PortsMenu: View {
                 if m.ports.isEmpty {
                     Text(m.monitoring ? "Waiting for the server…" : "Turn on Live to see them")
                 } else {
-                    ForEach(["openvpn", "wireguard", "reality", "ssh"], id: \.self) { vpn in
+                    ForEach(m.ports.listed, id: \.self) { vpn in
                         if let p = m.ports.text(vpn) { Text("\(portLabel(vpn))   \(p)") }
                     }
                 }
@@ -1051,7 +945,7 @@ struct PortsMenu: View {
                 Button("Change Ports…") { m.portsTarget = PortsTarget(server: m.server) }
                     .disabled(!m.ports.contains { $0.vpn == "openvpn" || $0.vpn == "wireguard" })
                 Button("Copy Ports") {
-                    let text = ["openvpn", "wireguard", "reality", "ssh"].compactMap { v in m.ports.text(v).map { "\(portLabel(v)): \($0)" } }
+                    let text = m.ports.listed.compactMap { v in m.ports.text(v).map { "\(portLabel(v)): \($0)" } }
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text.joined(separator: "\n"), forType: .string)
                 }

@@ -12,6 +12,8 @@ let home = ProcessInfo.processInfo.environment["VPNSYNC_HOME"].map { URL(fileURL
 let configDir = home.appendingPathComponent(".config/vpn-sync")
 let cliURL = home.appendingPathComponent(".local/bin/vpn-sync")
 let desktopDir = home.appendingPathComponent("Desktop")
+/// A demo home: the real user's saved choices and Keychain are left alone.
+let isDemo = ProcessInfo.processInfo.environment["VPNSYNC_HOME"] != nil
 
 func isIPv4(_ s: String) -> Bool {
     let parts = s.split(separator: ".", omittingEmptySubsequences: false)
@@ -31,7 +33,8 @@ func nameProblem(_ name: String, existing: Set<String>) -> String? {
     if !name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) {
         return String(localized: "“\(name)”: use only letters, numbers, - and _.")
     }
-    if existing.contains(name) { return String(localized: "“\(name)” already exists.") }
+    // the CLI and the Desktop folders treat names that differ only in case as one
+    if existing.contains(where: { $0.lowercased() == name.lowercased() }) { return String(localized: "“\(name)” already exists.") }
     return nil
 }
 
@@ -160,6 +163,8 @@ final class Model: ObservableObject {
     @Published var desktopWaiting = false
     var recovering: Set<String> = []
     var unreachableNotified: Set<String> = []
+    /// Servers whose watcher is stopped on purpose while the CLI renames or removes them.
+    var parkedServers: Set<String> = []
     static weak var shared: Model?
 
     // live progress for add/remove
@@ -168,6 +173,11 @@ final class Model: ObservableObject {
     private var progressDone = 0
 
     var busy: Bool { if case .working = status { return true }; return false }
+    /// Shows a failure, unless it's only "another operation is still running" (-2 from cli()):
+    /// that one belongs to the running operation's status, which stays.
+    func setFailed(_ code: Int32, _ message: String) { if code != -2 { status = .failed(message) } }
+    /// A command that shouldn't be cut off by quitting (background syncs have no status).
+    var operationRunning: Bool { busy || !recovering.isEmpty }
     var cliInstalled: Bool { FileManager.default.isExecutableFile(atPath: cliURL.path) }
     var deviceNames: Set<String> { Set(devices.map(\.name)) }
     var consoleURL: URL? {
@@ -189,8 +199,10 @@ final class Model: ObservableObject {
             .map { String($0.dropLast(5)) }
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         let want = select ?? server
+        let before = server
         server = servers.contains(want) ? want : (servers.first ?? "")
-        UserDefaults.standard.set(server, forKey: "selectedServer")
+        if server != before { manualIP = "" }     // an IP typed for one server isn't another's
+        if !isDemo { UserDefaults.standard.set(server, forKey: "selectedServer") }
         serverIP = nil
         selecting = false
         selection = []
@@ -201,6 +213,7 @@ final class Model: ObservableObject {
     func selectServer(_ name: String) {
         guard name != server || serverIP == nil else { return }
         reloadServers(select: name)
+        guard !busy else { return }       // a running operation keeps its status
         status = .idle
         notices = []
         Task { await check() }
@@ -306,10 +319,19 @@ final class Model: ObservableObject {
         if !ip.isEmpty && !isIPv4(ip) { status = .failed(String(localized: "“\(ip)” is not an IPv4 address")); return }
         status = .working(check ? String(localized: "Checking…") : String(localized: "Syncing…"))
         notices = []
-        let (code, output) = await runCLI((check ? ["--check"] : []) + ipArgs + [server])
+        let srv = server
+        let (code, output) = await runCLI((check ? ["--check"] : []) + ipArgs + [srv])
+        guard srv == server else { switchedAway(); return }
         apply(output: output, code: code, check: check)
         await reloadAsync()
         if case .upToDate = status, !check { manualIP = "" }
+    }
+
+    /// The user picked another server while a command ran: its result isn't for the one on screen.
+    private func switchedAway() {
+        status = .idle
+        notices = []
+        Task { await check() }
     }
 
     // MARK: add / remove
@@ -328,29 +350,42 @@ final class Model: ObservableObject {
             status = .working(adding ? String(localized: "Adding 0 of \(names.count)…") : String(localized: "Removing 0 of \(names.count)…"))
         }
         notices = []
-        let (code, output) = await runCLI([adding ? "--add" : "--remove", names.joined(separator: ",")] + ipArgs + [server])
+        let srv = server
+        let (code, output) = await runCLI([adding ? "--add" : "--remove", names.joined(separator: ",")] + ipArgs + [srv])
         progressTotal = 0
-        apply(output: output, code: code, check: false)
-        await reloadAsync()
+        let here = srv == server      // the user may have switched servers meanwhile
+        if here { apply(output: output, code: code, check: false); await reloadAsync() } else { switchedAway() }
 
         let lines = output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
         let marker = adding ? "added device: " : "removed device: "
         let done = lines.filter { $0.hasPrefix(marker) }.map { String($0.dropFirst(marker.count)) }
-        selection.subtract(done)
-        if !done.isEmpty {
-            notices.insert(adding ? String(localized: "Added \(done.joined(separator: listSep)).") : String(localized: "Removed \(done.joined(separator: listSep)).")  , at: 0)
+        // the server's own warnings: a step that failed, or the IKEv2 leftover that can't be revoked from here
+        let warnings = lines.filter { l in l.hasPrefix("server: ") && ["failed", "couldn't", "IKEv2"].contains { l.contains($0) } }
+            .map { String($0.dropFirst(8).drop { $0 == "!" || $0 == " " }) }
+        if here {
+            selection.subtract(done)
+            if !done.isEmpty {
+                notices.insert(adding ? String(localized: "Added \(done.joined(separator: listSep)).") : String(localized: "Removed \(done.joined(separator: listSep))."), at: 0)
+            }
+            notices += warnings
         }
         if code == 0 && done.count == names.count {
-            if adding && names.count == 1 { pendingQR = devices.first { $0.name == names[0] && $0.hasQR } }
+            if here {
+                if adding && names.count == 1 { pendingQR = devices.first { $0.name == names[0] && $0.hasQR } }
+                // not a green "up to date" when a step failed (the IKEv2 line is only a warning)
+                if warnings.contains(where: { $0.contains("failed") || $0.contains("couldn't") }) {
+                    status = .failed(String(localized: "Done, but some steps failed. See Details for the log."))
+                }
+            }
             return nil
         }
-        if case .unreachable = status { return String(localized: "Couldn't reach \(server). Press Sync Now first, or enter its IP.") }
+        if here, case .unreachable = status { return String(localized: "Couldn't reach \(server). Press Sync Now first, or enter its IP.") }
         let keys = ["already used", "invalid", "failed", "no device named", "listed twice"]
         let reasons = lines.filter { l in l.hasPrefix("server: ") && keys.contains { l.contains($0) } }
             .map { String($0.dropFirst(8)) }
         var msg = reasons.isEmpty ? (adding ? String(localized: "Adding devices failed. See Details for the log.") : String(localized: "Removing devices failed. See Details for the log.")) : reasons.joined(separator: "\n")
         if !done.isEmpty { msg += "\n" + (adding ? String(localized: "Added anyway: \(done.joined(separator: listSep))") : String(localized: "Removed anyway: \(done.joined(separator: listSep))")) }
-        status = .failed(msg)
+        if here { status = .failed(msg) }
         return msg
     }
 
@@ -361,6 +396,26 @@ final class Model: ObservableObject {
     }
 
     // MARK: output handling
+
+    /// What a sync changed, from the CLI's own line; nil for lines that aren't news.
+    static func syncNotice(_ line: String) -> String? {
+        func parts(_ s: Substring) -> (String, String)? {
+            let p = s.components(separatedBy: " -> ")
+            return p.count == 2 ? (p[0], p[1]) : nil
+        }
+        // "renamed A -> B"
+        if line.hasPrefix("renamed "), let (a, b) = parts(line.dropFirst(8)) { return String(localized: "Renamed the folder \(a) to \(b).") }
+        // "IP changed A -> B: re-import …"
+        if line.hasPrefix("IP changed "), let (a, rest) = parts(line.dropFirst(11)) {
+            return String(localized: "The IP changed from \(a) to \(rest.components(separatedBy: ":")[0]). Import the WireGuard profiles again on each device.")
+        }
+        // "OpenVPN Connect: updated FILE (A -> B; backup in DIR)"
+        if line.hasPrefix("OpenVPN Connect: updated ") {
+            let file = line.dropFirst(25).components(separatedBy: " (")[0]
+            return String(localized: "Updated \(file) in OpenVPN Connect.")
+        }
+        return nil
+    }
 
     private func apply(output: String, code: Int32, check: Bool) {
         var ip: String?
@@ -384,9 +439,7 @@ final class Model: ObservableObject {
             }
             if line.hasPrefix("! could not reach") { unreachable = true }
             if line.contains("server tools aren't installed") { status = .needsInstall; return }
-            if line.hasPrefix("OpenVPN Connect: updated") || line.hasPrefix("IP changed") || line.hasPrefix("renamed") {
-                notices.append(line)
-            }
+            if let n = Self.syncNotice(line) { notices.append(n) }
         }
         if let ip, isIPv4(ip) { serverIP = ip }
         if code != 0 {
@@ -476,33 +529,47 @@ final class Model: ObservableObject {
 
     /// A server's live connection keeps failing: run a background sync, which looks up its
     /// current IP (Lightsail, last IP, tunnels), rewrites its profiles and the Desktop folder.
-    func recover(_ s: String) async {
-        guard servers.contains(s), !recovering.contains(s) else { return }
+    /// Waits for a running operation first. Returns true when the sync worked.
+    @discardableResult
+    func recover(_ s: String) async -> Bool {
+        guard servers.contains(s), !recovering.contains(s) else { return false }
         recovering.insert(s)
         defer { recovering.remove(s) }
+        for _ in 0..<240 where busy { try? await Task.sleep(nanoseconds: 250_000_000) }
+        guard !busy else { return false }
         let (code, out) = await runCLI([s], quiet: true)
         if code == 0 {
             unreachableNotified.remove(s)
             if let line = out.split(separator: "\n").map({ $0.trimmingCharacters(in: .whitespaces) })
-                .first(where: { $0.hasPrefix("IP changed ") }) {
+                .first(where: { $0.hasPrefix("IP changed ") }), notify {
                 // "IP changed A -> B: re-import …"
                 let parts = line.dropFirst("IP changed ".count).components(separatedBy: ":")[0].components(separatedBy: " -> ")
                 Notifier.shared.postInfo(id: "\(s)/ip", title: String(localized: "\(s) has a new IP"),
                     body: String(localized: "Now \(parts.last ?? "?") (was \(parts.first ?? "?")). Profiles on the Desktop are updated; re-import them on phones and TVs."))
             }
-            if s == server { await reloadAsync(); serverIP = lastIP; status = .upToDate }
+            if s == server {
+                await reloadAsync(); serverIP = lastIP
+                if !busy { status = .upToDate }     // not over an operation started meanwhile
+            }
             restartWatcher(s)
-        } else if let st = await refreshInstanceState(s), st.isDown {
+            return true
+        }
+        // another kind of failure (the tools, the profiles) isn't "unreachable"
+        guard out.contains("! could not reach") else { return false }
+        if let st = await refreshInstanceState(s), st.isDown {
             // stopped on purpose (here or in the Lightsail console): no "unreachable" alarm
             unreachableNotified.insert(s)
         } else if !unreachableNotified.contains(s) {
             unreachableNotified.insert(s)
             let (_, st) = await runCLI(["aws", "status"], quiet: true)
             let hasKey = !st.contains("KEY=none") || st.contains("AWS_CLI=configured")
-            Notifier.shared.postInfo(id: "\(s)/down", title: String(localized: "\(s) is unreachable"),
-                body: hasKey ? String(localized: "Lightsail didn't give a reachable address; the server may be stopped. VPN Sync keeps trying.")
-                             : String(localized: "If it was stopped and started, its IP may have changed. Add Lightsail access in VPN Sync Settings so it's found automatically, or enter the new IP in VPN Sync."))
+            if notify {
+                Notifier.shared.postInfo(id: "\(s)/down", title: String(localized: "\(s) is unreachable"),
+                    body: hasKey ? String(localized: "Lightsail didn't give a reachable address; the server may be stopped. VPN Sync keeps trying.")
+                                 : String(localized: "If it was stopped and started, its IP may have changed. Add Lightsail access in VPN Sync Settings so it's found automatically, or enter the new IP in VPN Sync."))
+            }
         }
+        return false
     }
 
     // MARK: files
@@ -590,10 +657,7 @@ struct DeviceRow: View {
     }
 
     /// What Automatic would pick, ignoring the user's choice.
-    private var autoKind: DeviceKind {
-        if let info = m.live?.devInfo[device.name], let k = DeviceKind.from(platform: info.platform, name: device.name) { return k }
-        return DeviceKind.guess(name: device.name)
-    }
+    private var autoKind: DeviceKind { DeviceKind.of(device.name, platform: m.live?.devInfo[device.name]?.platform) }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -727,7 +791,7 @@ struct QRSheet: View {
                 }
                 .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 520)
             }
-            Text(current?.key == "wireguard" ? "Scan with the WireGuard app" : "Scan with V2Box, Streisand or Shadowrocket").font(.system(.headline, design: .rounded))
+            Text(current?.key == "wireguard" ? String(localized: "Scan with the WireGuard app") : String(localized: "Scan with V2Box, Streisand or Shadowrocket")).font(.system(.headline, design: .rounded))
             Text(device.name).font(.system(size: 24, weight: .bold, design: .rounded))
             if let qr = current?.qr, let img = NSImage(contentsOf: qr) {
                 Image(nsImage: img)
@@ -739,8 +803,8 @@ struct QRSheet: View {
                     .padding(10)
                     .glassPanel(24)
             }
-            Text(current?.key == "wireguard" ? "In WireGuard tap + → Create from QR code.\nThis code contains the device's private key; don't share it."
-                 : current?.key == "reality" ? "In V2Box or Streisand tap + → Scan QR code (VLESS + Reality).\nThis code lets anyone use the VPN as this device; don't share it."
+            Text(current?.key == "wireguard" ? String(localized: "In WireGuard tap + → Create from QR code.\nThis code contains the device's private key; don't share it.")
+                 : current?.key == "reality" ? String(localized: "In V2Box or Streisand tap + → Scan QR code (VLESS + Reality).\nThis code lets anyone use the VPN as this device; don't share it.")
                  : String(localized: "In Shadowrocket, Streisand, V2Box or Hiddify tap + → Scan QR code (\(current?.label ?? "")).\nThis code lets anyone use the VPN as this device; don't share it."))
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).glassButton(prominent: true)
@@ -817,8 +881,8 @@ struct BatchAddSheet: View {
     private var problems: [String] {
         var seen = Set<String>(), out: [String] = []
         for n in names {
-            if seen.contains(n) { out.append(String(localized: "“\(n)” is listed twice.")) }
-            seen.insert(n)
+            if seen.contains(n.lowercased()) { out.append(String(localized: "“\(n)” is listed twice.")) }
+            seen.insert(n.lowercased())
             if let p = nameProblem(n, existing: m.deviceNames) { out.append(p) }
         }
         if names.count > 50 { out.append(String(localized: "At most 50 devices at a time.")) }
@@ -921,7 +985,6 @@ enum MainTab: Hashable { case devices, traffic, activity }
 struct ContentView: View {
     @EnvironmentObject var m: Model
     @Environment(\.theme) private var theme
-    @State private var showActivity = true
     /// Devices tab: show only devices with a usage limit or a pause.
     @State private var limitedOnly = ProcessInfo.processInfo.environment["VPNSYNC_LIMITED_ONLY"] != nil
     /// Starting tab (test hook VPNSYNC_TAB=traffic|activity, for screenshots).
@@ -943,7 +1006,7 @@ struct ContentView: View {
             DisclosureGroup(isExpanded: $showDetails) {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        Text(m.log.isEmpty ? "No output yet." : m.log)
+                        Text(m.log.isEmpty ? String(localized: "No output yet.") : m.log)
                             .font(.system(.caption, design: .monospaced))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1012,7 +1075,7 @@ struct ContentView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { names in
-            Text("\(names.joined(separator: listSep)) will stop working right away on both OpenVPN and WireGuard. Revoking the OpenVPN certificate can't be undone; the profile files are kept in a backup on the server.")
+            Text("\(names.joined(separator: listSep)) will stop working right away on every VPN. Revoking the OpenVPN certificate can't be undone; the profile files are kept in a backup on the server.")
         }
     }
 
@@ -1111,7 +1174,7 @@ struct ContentView: View {
                         .help("Manage servers")
                 }
                 HStack(spacing: 6) {
-                    Text(m.serverIP ?? m.lastIP ?? "No address yet")
+                    Text(m.serverIP ?? m.lastIP ?? String(localized: "No address yet"))
                         .font(.system(size: 13, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
@@ -1401,26 +1464,6 @@ struct ContentView: View {
         }
         .glassPanel(24)
     }
-
-    private var activitySection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(.snappy) { showActivity.toggle() } } label: {
-                HStack(spacing: 6) {
-                    Text("Activity").font(.system(size: 16, weight: .semibold, design: .rounded))
-                    if m.activityCount > 0 {
-                        Text("\(m.activityCount)").font(.system(.caption, design: .rounded)).foregroundStyle(.secondary)
-                    }
-                    LucideIcon("chevron-right")
-                        .font(.system(size: 10, weight: .bold))
-                        .rotationEffect(.degrees(showActivity ? 90 : 0))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(showActivity ? "Hide activity" : "Show activity")
-            if showActivity { ActivityView().padding(.leading, 2) }
-        }
-    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -1435,6 +1478,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if Model.shared?.notify ?? true { Notifier.shared.requestPermission() }  // macOS asks only once
             if let m = Model.shared { openPanelPreviewIfRequested(m); openSheetPreviewIfRequested(m) }
         }
+    }
+    /// Quitting mid-operation would cut a sync, add or remove off halfway: ask first. This covers
+    /// ⌘Q, the menu bar's Quit and Settings' language restart.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard MainActor.assumeIsolated({ Model.shared?.operationRunning ?? false }) else { return .terminateNow }
+        let a = NSAlert()
+        a.messageText = String(localized: "Quit while VPN Sync is working?")
+        a.informativeText = String(localized: "A command is still running on a server. Quitting now stops it halfway, which can leave profiles or the server half-changed.")
+        a.addButton(withTitle: String(localized: "Keep Working"))
+        a.addButton(withTitle: String(localized: "Quit Anyway"))
+        return a.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated { Model.shared?.stopMonitoring() }   // don't leave the SSH watcher running

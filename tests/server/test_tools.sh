@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Tests for the server's bash tools, in a throwaway container with a made-up server:
+#   tests/server/test_tools.sh            (needs docker)
+# Inside the container the tools themselves run, with stand-ins for systemctl, curl, wg, the VPN
+# installers and lego; nothing is downloaded but Debian's packages.
+set -euo pipefail
+if [[ "${1:-}" != --inside ]]; then
+	cd "$(dirname "$0")/../.."
+	exec docker run --rm -v "$PWD:/repo:ro" debian:12 bash -c \
+		'(apt-get update && apt-get install -y python3 iproute2 openssl procps) >/dev/null 2>&1 || { echo "no packages"; exit 1; }; bash /repo/tests/server/test_tools.sh --inside'
+fi
+set +e
+fails=0
+ok() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: expected [$3] got [$2]"; fails=$((fails + 1)); fi; }
+bin() { cat > "/usr/local/bin/$1"; chmod +x "/usr/local/bin/$1"; }
+install -d /usr/local/lib/vpn-sync/addons /usr/local/sbin /var/lib/vpn-sync /root/vpn-setup /etc/wireguard /run/openvpn-server
+cp /repo/server/lib/* /usr/local/lib/vpn-sync/; cp /repo/server/addons/*.sh /usr/local/lib/vpn-sync/addons/; install -m 755 /repo/server/bin/* /usr/local/sbin/
+L=/usr/local/lib/vpn-sync P=/root/vpn-setup O=/etc/openvpn/server PKI=/etc/openvpn/server/easy-rsa/pki
+install -d $PKI/issued
+bin systemctl <<'X'
+#!/bin/bash
+echo "$*" >> /run/calls
+case "$*" in *firewalld*|is-active*) exit 3 ;; "restart xray.service") [ ! -e /run/no-xray ] ;; esac
+X
+bin ss <<'X'
+#!/bin/bash
+[ -e /run/listening ] && echo "LISTEN 0 1 0.0.0.0:8443 0.0.0.0:*"
+X
+bin curl <<'X'
+#!/bin/bash
+case "$*" in *api.github*) echo '{"tag_name": "v1.2.3"}' ;; *checkip*) cat /run/ip ;; *) exit 22 ;; esac
+X
+bin sleep < <(echo '#!/bin/sh'; echo 'case "$1" in 0.*|3) exec /bin/sleep "$1" ;; esac')
+bin qrencode <<'X'
+#!/bin/bash
+while [ $# -gt 0 ]; do [ "$1" = -o ] && touch "$2"; shift; done
+X
+for c in logger journalctl wg unzip; do echo '#!/bin/sh' | bin $c; done
+echo 203.0.113.9 | tee /run/ip > /var/lib/vpn-sync/endpoint; touch $P/openvpn-install.sh $P/wireguard-install.sh
+# what the installers' menus do, without the menus
+cat > $L/nyr-addclient.exp <<'X'
+#!/bin/bash
+/bin/sleep 0.3
+case "$1" in
+	*openvpn*) printf 'V\t33\t\t09\tunknown\t/CN=%s\n' "$2" >> /etc/openvpn/server/easy-rsa/pki/index.txt; echo 'remote 203.0.113.9 1194' > "/root/vpn-setup/$2.ovpn" ;;
+	*) n=$(grep -c AllowedIPs /etc/wireguard/wg0.conf); /bin/sleep 0.2
+		printf '# BEGIN_PEER %s\n[Peer]\nPublicKey = P\nAllowedIPs = 10.7.0.%s/32\n# END_PEER %s\n' "$2" $((n + 2)) "$2" >> /etc/wireguard/wg0.conf
+		printf '[Peer]\nEndpoint = 203.0.113.9:51820\n' > "/root/vpn-setup/$2.conf" ;;
+esac
+X
+cat > $L/nyr-remove.exp <<'X'
+#!/bin/bash
+case "$1" in
+	*openvpn*) n="$2" awk -F'\t' -v OFS='\t' '$NF == "/CN=" ENVIRON["n"] {$1="R"} {print}' /etc/openvpn/server/easy-rsa/pki/index.txt > /run/i; cat /run/i > /etc/openvpn/server/easy-rsa/pki/index.txt ;;
+	*) sed -i "/^# BEGIN_PEER $2\$/,/^# END_PEER $2\$/d" /etc/wireguard/wg0.conf ;;
+esac
+X
+chmod +x $L/*.exp
+printf '# ENDPOINT 203.0.113.9\n[Interface]\nAddress = 10.7.0.1/24\nListenPort = 51820\n' > /etc/wireguard/wg0.conf
+printf 'port 1194\nproto udp\nserver 10.8.0.0 255.255.255.0\n' > $O/server.conf; printf 'remote 203.0.113.9 1194\n' > $O/client-common.txt
+printf 'V\t33\t\t01\tunknown\t/CN=server\n' > $PKI/index.txt
+cert() { awk -F'\t' -v n="/CN=$1" '$NF==n {print $1}' $PKI/index.txt | paste -sd ''; }
+
+# ---- devices
+vpn-add-client phone tablet tv axb >/dev/null; ok "adds devices" "$(vpn-export-profiles --list | wc -l)" 4
+vpn-add-client one >/dev/null & vpn-add-client two >/dev/null & wait
+ok "two at once get their own addresses" "$(grep AllowedIPs /etc/wireguard/wg0.conf | sort | uniq -d)" ""
+( vpn-add-client same; echo $? ) > /run/a 2>/dev/null & ( vpn-add-client same; echo $? ) > /run/b 2>/dev/null & wait
+ok "the same name twice: one wins" "$(tail -qn1 /run/a /run/b | sort | paste -sd,)" 0,65
+( flock 9; /bin/sleep 3 ) 9>/run/vpn-sync.lock & /bin/sleep 0.3; VPNSYNC_LOCK=/run/vpn-sync.lock vpn-add-client late >/dev/null; ok "waits for another change" $? 0; wait
+vpn-remove-client a.b 2>/dev/null; ok "a name isn't a pattern" "$?,$(cert axb)" "64,V"
+printf 'V\t33\t\t08\tunknown\t/CN=a.b\n' >> $PKI/index.txt; vpn-remove-client a.b >/dev/null; ok "an odd name that exists goes, and only it" "$?,$(cert a.b),$(cert axb)" "0,R,V"
+for i in $(seq 20000); do printf 'V\t33\t\t%s\tunknown\t/CN=d%s\n' "$i" "$i"; done >> $PKI/index.txt
+vpn-remove-client tv >/dev/null; ok "revoked on a server with many certificates" "$(cert tv)" R
+sed -i '/CN=d[0-9]/d' $PKI/index.txt
+printf 'CLIENT_LIST,late,1.2.3.4:5,10.8.0.2,,1,2,x,1,UNDEF,0,0\nEND\n' > /run/openvpn-server/status-server.log
+: > /run/calls; vpn-remove-client same >/dev/null; ok "nobody connected: no restart" "$(grep -c 'restart openvpn' /run/calls)" 0
+vpn-remove-client late >/dev/null; ok "a connected device's session ends" "$(grep 'restart openvpn' /run/calls)" "restart openvpn-server@server.service"
+
+# ---- the public IP
+printf 'remote 192.0.2.50 1194\n' > $P/other.ovpn; printf '[Peer]\nEndpoint = 192.0.2.50:1\n' > $P/foreign.conf
+sed -i 's/^Endpoint.*/Endpoint = [2001:db8::5]:51820/' $P/tablet.conf
+echo "203.0.113.10 me.example" >> /etc/hosts; sed -i 's/203.0.113.9/me.example/' $P/tablet.ovpn
+echo 203.0.113.10 > /run/ip; vpn-endpoint-sync >/dev/null; n=$(find /root/vpn-sync-backups -name 'endpoint-*' | wc -l); vpn-endpoint-sync >/dev/null
+ok "a device's profile follows the IP" "$(cat $P/phone.ovpn)" "remote 203.0.113.10 1194"
+ok "other servers' profiles don't" "$(grep -c 192.0.2.50 $P/other.ovpn $P/foreign.conf | cut -d: -f2 | paste -sd,)" 1,1
+ok "nor a host name of this server" "$(cat $P/tablet.ovpn)" "remote me.example 1194"
+ok "and nothing is left to do" "$(find /root/vpn-sync-backups -name 'endpoint-*' | wc -l)" "$n"
+ok "other servers' profiles aren't devices" "$(vpn-export-profiles --list | grep -cE 'other|foreign')" 0
+
+# ---- an Xray that isn't ours
+mkdir -p /usr/local/etc/xray; X=/usr/local/etc/xray/config.json
+echo '{"inbounds":[{"protocol":"vless","settings":{"clients":[]},"streamSettings":{"security":"reality"}}]}' > $X; cp $X /run/x; echo theirs > /etc/systemd/system/xray.service
+vpn-reality install >/dev/null 2>&1; vpn-reality add phone; vpn-reality uninstall >/dev/null 2>&1
+ok "someone else's Xray is left alone" "$(cmp $X /run/x && cat /etc/systemd/system/xray.service)" theirs
+rm $X /etc/systemd/system/xray.service; vpn-reality install >/dev/null 2>&1; ok "a failed download leaves nothing" "$(find /usr/local/etc/xray -type f)" ""
+
+# ---- Reality users
+cp /run/x $X; printf 'port 8443\nsni a.example\npublic k\nshortid s\n' > /usr/local/etc/xray/vpn-sync-keys; touch /run/listening
+vpn-reality add phone tablet; link=$(cat $P/reality/phone.txt); : > /run/calls
+ok "suspend" "$(vpn-reality suspend phone)" "Reality: suspended phone"
+ok "out of the config" "$(grep -c phone $X)" 0
+vpn-reality suspend phone; vpn-reality suspend nobody-here; ok "again, or no such device: no restart" "$?,$(grep -c 'restart xray' /run/calls)" 0,1
+ok "only root reads it" "$(stat -c %a /usr/local/etc/xray/vpn-sync-held)" 600
+vpn-reality add phone 2>/dev/null; ok "add refuses a suspended name" $? 1
+vpn-reality profiles; ok "its link stays" "$(cat $P/reality/phone.txt)" "$link"
+vpn-reality unsuspend phone >/dev/null; ok "and back, the same" "$(grep -c "$(cut -d/ -f3 <<< "$link" | cut -d@ -f1)" $X),$(find /usr/local/etc/xray -name "*held" | wc -l)" 1,0
+cp $X /run/x2; touch /run/no-xray; vpn-reality add laptop 2>/dev/null; ok "put back when Xray doesn't restart" "$?,$(cmp $X /run/x2 && echo same)" 1,same
+vpn-remove-client phone > /run/o 2>/dev/null; ok "a device still on Reality is an error" "$?,$(grep -c REMOVED=phone /run/o)" 70,1; rm /run/no-xray
+vpn-reality suspend tablet >/dev/null; vpn-reality remove tablet; ok "remove drops a suspended one" "$(find /usr/local/etc/xray -name "*held" | wc -l)" 0
+
+# ---- sing-box users
+. $L/common.sh; echo '{"inbounds":[{"type":"shadowsocks","users":[]}]}' > /run/s.json; G='{"name": n, "password": secrets.token_hex(4)}'
+u() { link_users /run/s.json /run/s.held singbox "$G" "$@"; }
+u add a b >/dev/null; cp /run/s.json /run/s0; u suspend a b >/dev/null; ok "never without any user" "$(grep -c '"name": "(nobody)"' /run/s.json)" 1
+ok "suspending again changes nothing" "$(u suspend a b)" ""; ok "still listed" "$(u list | wc -l)" 2
+u unsuspend a b >/dev/null; ok "the same users again" "$(cmp /run/s.json /run/s0 && echo same)" same
+
+# ---- subscriptions
+bin lego <<'X'
+#!/bin/bash
+[ -e /run/no-lego ] && exit 1
+while [ $# -gt 0 ]; do case "$1" in --path) p=$2 ;; --domains) d=$2 ;; esac; shift; done
+mkdir -p "$p/certificates"; openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 6 -keyout "$p/certificates/$d.key" -out "$p/certificates/$d.crt" -subj /CN=x 2>/dev/null
+X
+rm /run/listening; vpn-reality uninstall >/dev/null; mkdir -p $P/reality
+v() { echo "vless://$1@203.0.113.10:8443?flow=f&sni=a&pbk=k&sid=s#x" > "$P/reality/$1.txt"; }
+v one; v two
+bin ss <<'X'
+#!/bin/bash
+grep -q 'restart vpnsync-sub' /run/calls && case "$*" in *8446*) echo "LISTEN 0 1 0.0.0.0:8446 0.0.0.0:*" ;; esac
+X
+: > /run/calls; vpn-sub enable lab --accept-tos >/dev/null; t=$(vpn-sub link one); t=${t##*/}
+served() { ls "/var/lib/vpn-sync-sub/www/$(printf %s "$1" | sha256sum | cut -d' ' -f1)" 2>/dev/null | wc -l; }
+ok "a device's files are served" "$(served "$t")" 2
+rm $P/reality/one.txt; vpn-remove-client one >/dev/null; ok "a removed device's address is dead" "$(served "$t")" 0
+vpn-add-client one >/dev/null; v one; ok "and stays dead" "$([[ "$(vpn-sub link one)" == *"$t" ]] && echo same || echo new)" new
+t=$(vpn-sub link two); t=${t##*/}; miss=0; ( for _ in 1 2 3 4 5 6; do vpn-sub render & done; wait ) & p=$!
+while kill -0 $p 2>/dev/null; do [[ "$(served "$t")" == 2 ]] || miss=1; done; ok "always something to serve" $miss 0
+echo 203.0.113.11 > /var/lib/vpn-sync/endpoint; touch /run/no-lego; vpn-sub renew >/dev/null 2>&1; ok "a new IP without a certificate fails" "$?,$(vpn-sub status | cut -f4)" 1,203.0.113.10
+rm /run/no-lego; vpn-sub renew; ok "and is tried again" "$?,$(vpn-sub status | cut -f4),$(grep -c 203.0.113.11.crt /etc/systemd/system/vpnsync-sub.service)" 0,203.0.113.11,1
+vpn-sub disable >/dev/null; ok "a lego that was there stays" "$(ls /usr/local/bin/lego)" /usr/local/bin/lego
+
+# ---- ports, add-on ids, the probes' peers
+mkdir -p /etc/vpn-sync/addons; printf 'ID=tuic\nNAME="TUIC v5"\nPORTS="udp 8445"\nUNITS="x.service"\n' > /etc/vpn-sync/addons/tuic.conf
+ok "a stopped add-on keeps its port" "$(vpn-set-port wireguard 8445 2>&1 | grep -c 'used by TUIC v5')" 1
+ok "an add-on's status" "$(vpn-service tuic status | cut -f1,2)" "SERVICE	tuic"
+for id in openvpn wireguard reality all ssh bbr; do echo true | vpn-addon custom $id --name X --kind service >/dev/null 2>&1 && ok "reserved id $id" taken refused; done
+vpn-addon uninstall ../addons/tuic 2>/dev/null; ok "an id isn't a path" "$?,$(ls /etc/vpn-sync/addons)" 1,tuic.conf
+echo '#!/bin/sh' | bin ip; bin wg <<'X'
+#!/bin/bash
+case "$1" in genkey) head -c9 /dev/urandom | base64 ;; pubkey) echo "pub$(cat)" ;; show) echo SRV ;; esac
+X
+a=$(vpn-probe-info); b=$(vpn-probe-info iphone); ok "one probe peer per app, made once" "$(vpn-probe-info mac | diff - <(echo "$a") && vpn-probe-info iphone | diff - <(echo "$b") && grep -c 'pub' /etc/wireguard/wg0.conf)" 2
+ok "with its own key and address" "$([[ "$a" != "$b" ]] && grep -cE '10.7.0.25[34]/32' /etc/wireguard/wg0.conf)" 2
+vpn-probe-info x 2>/dev/null; ok "no other app" $? 64
+[[ $fails -eq 0 ]] && echo "all passed" || { echo "$fails failed"; exit 1; }

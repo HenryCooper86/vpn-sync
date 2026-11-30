@@ -149,7 +149,7 @@ struct ReportSheet: View {
             if d.segments.isEmpty { Text("None in this time.").font(.callout).foregroundStyle(.secondary) }
             ForEach(d.segments.reversed()) { s in
                 HStack(spacing: 8) {
-                    Text(times(s)).monospacedDigit().frame(width: 130, alignment: .leading)
+                    Text(s.times).monospacedDigit().frame(width: 130, alignment: .leading)
                     Text(portLabel(s.vpn)).frame(width: 80, alignment: .leading)
                     Text(reportSpan(s.end.timeIntervalSince(s.start))).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
                     Text(s.ending).foregroundStyle(.secondary).lineLimit(1)
@@ -161,11 +161,6 @@ struct ReportSheet: View {
         }
         Text("Usage of Reality and add-on VPNs isn't recorded. A WireGuard device counts as connected until 3 minutes after its last handshake, and WireGuard gives no reason when it stops.")
             .font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func times(_ s: ReportSegment) -> String {
-        let a = s.start.formatted(date: .omitted, time: .shortened)
-        return s.isOpen ? String(localized: "\(a) to now") : "\(a) – \(s.end.formatted(date: .omitted, time: .shortened))"
     }
 
     // MARK: the server
@@ -203,7 +198,7 @@ struct ReportSheet: View {
                 HStack(spacing: 8) {
                     Circle().fill(s.state == "active" ? Color.green : s.state == "unknown" ? .secondary : .red).frame(width: 7, height: 7)
                     Text(portLabel(s.id)).frame(width: 130, alignment: .leading)
-                    Text(serviceText(s)).foregroundStyle(.secondary)
+                    Text(s.text).foregroundStyle(.secondary)
                     Spacer()
                 }
                 .font(.callout)
@@ -221,14 +216,6 @@ struct ReportSheet: View {
                 }
             }
         }
-    }
-
-    private func serviceText(_ s: ServiceReport) -> String {
-        var t = [s.state == "active" ? String(localized: "running") : s.state == "failed" ? String(localized: "failed") : s.state == "inactive" ? String(localized: "not running") : String(localized: "not known")]
-        if s.restarts > 0 { t.append(String(localized: "restarted \(reportTimes(s.restarts))")) }
-        if s.failures > 0 { t.append(String(localized: "failed \(reportTimes(s.failures))")) }
-        if s.down > 0 { t.append(String(localized: "down for \(reportSpan(s.down))")) }
-        return t.joined(separator: clauseSep)
     }
 
     // MARK: pieces
@@ -271,10 +258,10 @@ struct IssueRow: View {
     let issue: ReportIssue
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            switch issue.level {
-            case .bad: LucideIcon("octagon-x", size: 13).foregroundStyle(.red).accessibilityLabel("Problem")
-            case .warn: LucideIcon("triangle-alert", size: 13).foregroundStyle(.orange).accessibilityLabel("Warning")
-            case .info: LucideIcon("circle-dashed", size: 13).foregroundStyle(.secondary)
+            if let said = issue.mark.spoken {
+                LucideIcon(issue.mark.icon, size: 13).foregroundStyle(issue.mark.color).accessibilityLabel(said)
+            } else {
+                LucideIcon(issue.mark.icon, size: 13).foregroundStyle(issue.mark.color)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(issue.text).font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -284,25 +271,36 @@ struct IssueRow: View {
     }
 }
 
-struct VerdictBadge: View {
-    let verdict: ReportVerdict
-    private var look: (String, Color) {
-        switch verdict {
-        case .good: return ("circle-check", .green)
-        case .unstable: return ("triangle-alert", .orange)
-        case .problem: return ("octagon-x", .red)
-        case .paused: return ("pause", .orange)
-        case .unused: return ("circle-dashed", .secondary)
+extension ReportMark {
+    var icon: String {
+        switch self {
+        case .good: return "circle-check"
+        case .warning: return "triangle-alert"
+        case .problem: return "octagon-x"
+        case .paused: return "pause"
+        case .unused, .info: return "circle-dashed"
         }
     }
+    var color: Color {
+        switch self {
+        case .good: return .green
+        case .warning, .paused: return .orange
+        case .problem: return .red
+        case .unused, .info: return .secondary
+        }
+    }
+}
+
+struct VerdictBadge: View {
+    let verdict: ReportVerdict
     var body: some View {
-        Label(verdict.label, lucide: look.0, size: 11)
+        Label(verdict.label, lucide: verdict.mark.icon, size: 11)
             .labelStyle(TightLabel())
             .font(.system(size: 12, weight: .semibold, design: .rounded))
-            .foregroundStyle(look.1)
+            .foregroundStyle(verdict.mark.color)
             .lineLimit(1)
             .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(look.1.opacity(0.15), in: Capsule())
+            .background(verdict.mark.color.opacity(0.15), in: Capsule())
     }
 }
 
@@ -316,30 +314,27 @@ struct ReportTimeline: View {
 
     var body: some View {
         GeometryReader { g in
+            let scale = TimelineScale(from: from, to: to, width: g.size.width)
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.1)).frame(height: height)
                 ForEach(segments) { s in
-                    let x = pos(s.start, g.size.width)
-                    RoundedRectangle(cornerRadius: 3).fill(TrafficColor.online(t.dark).opacity(s.count > 1 ? 0.45 : 1))   // paler while it kept reconnecting
-                        .frame(width: max(2, pos(s.end, g.size.width) - x), height: height)
-                        .offset(x: x)
+                    let p = scale.span(s)
+                    RoundedRectangle(cornerRadius: 3).fill(TrafficColor.online(t.dark).opacity(TimelineScale.opacity(s)))
+                        .frame(width: p.width, height: height)
+                        .offset(x: p.x)
                         .help(tip(s))
                 }
                 ForEach(blocked) { b in
-                    let x = pos(b.from, g.size.width)
+                    let p = scale.span(b)
                     RoundedRectangle(cornerRadius: 2).fill(Color.orange)
-                        .frame(width: max(4, pos(b.to, g.size.width) - x), height: 5)
-                        .offset(x: x, y: height + 3)
+                        .frame(width: p.width, height: 5)
+                        .offset(x: p.x, y: height + 3)
                         .help(b.text)
                 }
             }
         }
         .frame(height: blocked.isEmpty ? height : height + 8)
         .accessibilityHidden(true)
-    }
-    private func pos(_ d: Date, _ w: CGFloat) -> CGFloat {
-        let f = d.timeIntervalSince(from) / max(1, to.timeIntervalSince(from))
-        return w * CGFloat(min(1, max(0, f)))
     }
     private func tip(_ s: ReportSegment) -> String {
         "\(portLabel(s.vpn)), \(s.start.formatted(date: .omitted, time: .shortened)) – \(s.end.formatted(date: .omitted, time: .shortened))\(clauseSep)\(s.ending)"
@@ -350,9 +345,9 @@ struct ReportAxis: View {
     let from: Date, to: Date
     var body: some View {
         HStack {
-            ForEach(0..<5, id: \.self) { i in
+            ForEach(Array(TimelineScale.axis(from: from, to: to).enumerated()), id: \.offset) { i, time in
                 if i > 0 { Spacer() }
-                Text(from.addingTimeInterval(to.timeIntervalSince(from) * Double(i) / 4).formatted(date: .omitted, time: .shortened))
+                Text(time)
             }
         }
         .font(.caption2).foregroundStyle(.secondary).monospacedDigit()

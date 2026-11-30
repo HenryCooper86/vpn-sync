@@ -34,6 +34,9 @@ struct SettingsView: View {
             LimitsSettings()
                 .tabItem { Label { Text("Limits") } icon: { Lucide.image("gauge", size: 18) } }
                 .tag("limits")
+            AlertsSettings()
+                .tabItem { Label { Text("Alerts") } icon: { Lucide.image("bell", size: 18) } }
+                .tag("alerts")
             PhoneSettings()
                 .tabItem { Label { Text("iPhone") } icon: { Lucide.image("smartphone", size: 18) } }
                 .tag("iphone")
@@ -41,7 +44,7 @@ struct SettingsView: View {
                 .tabItem { Label { Text("Lightsail") } icon: { Lucide.image("cloud", size: 18) } }
                 .tag("lightsail")
         }
-        .task {   // test hook: VPNSYNC_SETTINGS_TAB=general|limits|iphone|lightsail, for screenshots
+        .task {   // test hook: VPNSYNC_SETTINGS_TAB=general|limits|alerts|iphone|lightsail, for screenshots
             if let t = ProcessInfo.processInfo.environment["VPNSYNC_SETTINGS_TAB"] { tab = t }
         }
         .frame(width: 560)
@@ -209,17 +212,6 @@ struct LimitsSettings: View {
         }
     }
 
-    /// Devices worth listing: with a limit or a pause, closest to its limit first.
-    private func limited(_ u: UsageState) -> [String] {
-        func frac(_ n: String) -> Double { u.limits[n]?.tightest(u.usage[n] ?? DeviceUsage())?.fraction ?? 0 }
-        return Set(u.limits.keys).union(u.paused.keys).sorted {
-            let p0 = u.paused[$0] != nil, p1 = u.paused[$1] != nil
-            if p0 != p1 { return p0 }
-            if frac($0) != frac($1) { return frac($0) > frac($1) }
-            return $0.localizedStandardCompare($1) == .orderedAscending
-        }
-    }
-
     /// Devices that could get a limit: every device the server reported, plus the selected
     /// server's own device list.
     private func candidates(_ s: String, _ u: UsageState) -> [String] {
@@ -231,7 +223,7 @@ struct LimitsSettings: View {
     @ViewBuilder private func serverSection(_ s: String) -> some View {
         Section {
             if let u = m.usageByServer[s] {
-                let list = limited(u)
+                let list = u.limitedNames
                 if list.isEmpty {
                     Text("No limits on \(s).").foregroundStyle(.secondary)
                 }
@@ -326,7 +318,7 @@ struct PhoneSettings: View {
                     Text("Includes each server's private key. Anyone with the file and the passphrase can log in to these servers.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button("Export for iPhone…") { export() }
+                    Button("Export for iPhone…") { Task { await export() } }
                         .glassButton(prominent: true)
                         .disabled(chosen.isEmpty)
                 }
@@ -355,12 +347,18 @@ struct PhoneSettings: View {
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .frame(height: 460)
-        .onAppear { check(); hasAWS = PhoneSettings.lightsailKey() != nil }
+        .onAppear { check() }
+        .task { hasAWS = await PhoneSettings.lightsailKey() != nil }
     }
 
     /// The Lightsail key the vpn-sync command saved in the Keychain (read with /usr/bin/security,
-    /// which created the item, so macOS doesn't ask).
-    static func lightsailKey() -> AWSKey? {
+    /// which created the item, so macOS doesn't ask). Read off the main thread; a demo home has none.
+    static func lightsailKey() async -> AWSKey? {
+        guard !isDemo else { return nil }
+        return await Task.detached { readLightsailKey() }.value
+    }
+
+    nonisolated private static func readLightsailKey() -> AWSKey? {
         func run(_ args: [String]) -> String? {
             let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/security"); p.arguments = args
             let out = Pipe(); p.standardOutput = out; p.standardError = Pipe()
@@ -410,15 +408,15 @@ struct PhoneSettings: View {
                               region: v("LIGHTSAIL_REGION"), instance: v("LIGHTSAIL_REGION") == nil ? nil : (v("LIGHTSAIL_INSTANCE") ?? s))
     }
 
-    private func export() {
+    private func export() async {
         error = nil
+        let aws = includeAWS ? await PhoneSettings.lightsailKey() : nil
         do {
             // a jump server travels with the servers that need it
             var names = chosen
             for s in chosen { if let j = configValue("JUMP", server: s), !j.isEmpty { names.insert(j) } }
             let list = try m.servers.filter { names.contains($0) }.map(exported)
             let phrase = ServerBundle.makePassphrase()
-            let aws = includeAWS ? PhoneSettings.lightsailKey() : nil
             let data = try ServerBundle.seal(list, aws: aws, passphrase: phrase)
             let url = desktopDir.appendingPathComponent("VPN Sync servers.vpnsync")
             try data.write(to: url, options: .atomic)
@@ -439,6 +437,7 @@ struct LightsailSettings: View {
     @State private var working = false
     @State private var tests: [String: String] = [:]
     @State private var testOK: Set<String> = []
+    @State private var confirmRemove = false
 
     private var lightsailServers: [String] {
         m.servers.filter { !(configValue("LIGHTSAIL_REGION", server: $0) ?? "").isEmpty }
@@ -453,7 +452,7 @@ struct LightsailSettings: View {
                     LabeledContent("Saved key", value: savedKey)
                     HStack {
                         Spacer()
-                        Button("Remove Key", role: .destructive) { Task { await removeKey() } }.disabled(working)
+                        Button("Remove Key", role: .destructive) { confirmRemove = true }.disabled(working)
                     }
                 } else {
                     Text("No key saved yet.").foregroundStyle(.secondary)
@@ -512,6 +511,12 @@ struct LightsailSettings: View {
         .scrollContentBackground(.hidden)
         .frame(height: 560)
         .task { await refresh() }
+        .alert("Remove the Lightsail key?", isPresented: $confirmRemove) {
+            Button("Remove Key", role: .destructive) { Task { await removeKey() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("VPN Sync can't stop, start or look up your Lightsail servers until you save a key again.")
+        }
     }
 
     private func refresh() async {
@@ -538,10 +543,16 @@ struct LightsailSettings: View {
 
     private func removeKey() async {
         working = true; defer { working = false }
-        _ = await m.runCLI(["aws", "remove"], quiet: true)
-        tests = [:]; testOK = []
-        message = (String(localized: "Key removed from the Keychain."), true)
+        let (_, out) = await m.runCLI(["aws", "remove"], quiet: true)
         await refresh()
+        // the CLI exits non-zero when the Keychain delete fails: believe what's saved, not the click
+        if savedKey == nil {
+            tests = [:]; testOK = []
+            message = (String(localized: "Key removed from the Keychain."), true)
+        } else {
+            let why = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "")
+            message = (String(localized: "The key is still in the Keychain. \(why)"), false)
+        }
     }
 
     private func test(_ s: String) async {
@@ -642,8 +653,8 @@ struct SnapshotsSection: View {
     private func take(_ s: String) async {
         taking.insert(s)
         let (code, out) = await m.runCLI(["aws", "snapshot", s, "manual"], quiet: true)
+        await load(s)       // clears the error, so the failure is set after
         if code != 0 { errors[s] = lastLines(out, 1).replacingOccurrences(of: "  ! ", with: "") }
-        await load(s)
         taking.remove(s)
     }
 }

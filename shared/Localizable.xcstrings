@@ -1246,16 +1246,6 @@
         }
       }
     },
-    "%@ will stop working right away on both OpenVPN and WireGuard. Revoking the OpenVPN certificate can't be undone; the profile files are kept in a backup on the server.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ 会立即在 OpenVPN 和 WireGuard 上停止工作。吊销 OpenVPN 证书无法撤销；配置文件会备份保存在服务器上。"
-          }
-        }
-      }
-    },
     "%@'s server tools are older than this app. On the Mac, open Set Up… for %@ to update them.": {
       "localizations": {
         "en": {
@@ -4721,16 +4711,6 @@
         }
       }
     },
-    "Hide activity": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "隐藏动态"
-          }
-        }
-      }
-    },
     "Host key": {
       "localizations": {
         "zh-Hans": {
@@ -6444,16 +6424,6 @@
         }
       }
     },
-    "Not renamed: %@.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未改名：%@。"
-          }
-        }
-      }
-    },
     "not running": {
       "localizations": {
         "zh-Hans": {
@@ -7912,16 +7882,6 @@
         }
       }
     },
-    "Removing server…": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在移除服务器…"
-          }
-        }
-      }
-    },
     "Removing the limit…": {
       "localizations": {
         "zh-Hans": {
@@ -8844,16 +8804,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "显示 WireGuard 二维码"
-          }
-        }
-      }
-    },
-    "Show activity": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "显示动态"
           }
         }
       }
@@ -9931,16 +9881,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "连接已关闭。"
-          }
-        }
-      }
-    },
-    "The key can read instance details and stop or start instances; it can't create, change or delete anything. To limit it to your VPN servers, replace * with their instance ARNs. Without the stop and start permissions, only the IP lookup works.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这个密钥可以读取实例信息、停止或启动实例；不能创建、更改或删除任何东西。如果只想让它管理你的 VPN 服务器，把 * 换成它们的实例 ARN。没有停止和启动权限时，只能查找 IP。"
           }
         }
       }
@@ -12030,6 +11970,906 @@
           "stringUnit": {
             "state": "new",
             "value": "↓ %1$@   ↑ %2$@"
+          }
+        }
+      }
+    },
+    "%@ %@ %lld not checked": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ %2$@ %3$lld 未检查"
+          }
+        }
+      }
+    },
+    "%@ has internet until %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 可上网至 %2$@。"
+          }
+        }
+      }
+    },
+    "%@ has no last day now.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 现在没有最后一天的限制。"
+          }
+        }
+      }
+    },
+    "%@ is running, but VPN Sync can't reach it yet. It keeps trying; Sync Now tries again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已在运行，但 VPN Sync 暂时连不上它。它会继续尝试；也可以点“立即同步”再试。"
+          }
+        }
+      }
+    },
+    "%@ isn't running 3 minutes after the start. Look at it in the Lightsail console.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 启动 3 分钟后仍未运行。请到 Lightsail 控制台查看。"
+          }
+        }
+      }
+    },
+    "%@ will stop working right away on every VPN. Revoking the OpenVPN certificate can't be undone; the profile files are kept in a backup on the server.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 将立即在所有 VPN 上失效。吊销 OpenVPN 证书后无法撤销；配置文件会备份保留在服务器上。"
+          }
+        }
+      }
+    },
+    "%@'s tools are too old for this. Run Set Up for it on the Mac.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的工具版本过旧，不支持此功能。请在 Mac 上为它运行“设置”。"
+          }
+        }
+      }
+    },
+    "%lld days": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 天"
+          }
+        }
+      }
+    },
+    "A command is still running on a server. Quitting now stops it halfway, which can leave profiles or the server half-changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器上仍有命令在运行。现在退出会让它中途停止，可能使配置文件或服务器处于改到一半的状态。"
+          }
+        }
+      }
+    },
+    "A server can message you by itself, also while this Mac and your iPhone are off: when a VPN stops working, the server restarts or gets a new IP, memory or disk passes 90%, or a device reaches its limit or last day.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器可以自行给你发消息，这台 Mac 和 iPhone 关机时也可以：VPN 停止工作、服务器重启或 IP 变化、内存或磁盘超过 90%，以及设备达到限额或最后一天时。"
+          }
+        }
+      }
+    },
+    "Access token (if it needs one)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访问令牌（如果需要）"
+          }
+        }
+      }
+    },
+    "All VPNs": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有 VPN"
+          }
+        }
+      }
+    },
+    "Both VPNs": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两种 VPN"
+          }
+        }
+      }
+    },
+    "Bot token": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "机器人令牌"
+          }
+        }
+      }
+    },
+    "Change Last Day…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改最后一天…"
+          }
+        }
+      }
+    },
+    "Chat ID": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聊天 ID"
+          }
+        }
+      }
+    },
+    "Copy %@ link": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝 %@ 链接"
+          }
+        }
+      }
+    },
+    "Days follow this Mac's time zone.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日期按这台 Mac 的时区计算。"
+          }
+        }
+      }
+    },
+    "Devices on it are disconnected and can't connect until you start it again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用它的设备会断开，在你重新启动它之前无法连接。"
+          }
+        }
+      }
+    },
+    "Done, but some steps failed. See Details for the log.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成，但有些步骤失败了。详见“详细信息”中的日志。"
+          }
+        }
+      }
+    },
+    "Every VPN that could be checked answers from %@. Not checked: %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从%1$@可以连接每个能检查的 VPN。未检查：%2$@。"
+          }
+        }
+      }
+    },
+    "Expired": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已到期"
+          }
+        }
+      }
+    },
+    "Expired. Change its last day to bring it back.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已到期。更改最后一天即可恢复。"
+          }
+        }
+      }
+    },
+    "Gets a POST with JSON. Slack and Discord webhook addresses work.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会收到 JSON 格式的 POST 请求。可以使用 Slack 和 Discord 的 Webhook 地址。"
+          }
+        }
+      }
+    },
+    "Imported from the Mac, for stopping and starting servers. It's in this iPhone's Keychain.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 Mac 导入，用于停止和启动服务器。保存在这台 iPhone 的钥匙串中。"
+          }
+        }
+      }
+    },
+    "Install the ntfy app and subscribe to a topic with a name nobody can guess: anyone who knows it can read it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装 ntfy 应用，并订阅一个别人猜不到名称的主题：知道名称的人都能读到内容。"
+          }
+        }
+      }
+    },
+    "Internet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上网"
+          }
+        }
+      }
+    },
+    "It has internet through this day. After that it's paused on every VPN on %@ until you change the day. Nothing is revoked, and its profiles stay the same.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这一天结束前它可以上网。之后它会在 %@ 的所有 VPN 上暂停，直到你更改日期。不会吊销任何东西，配置文件也不变。"
+          }
+        }
+      }
+    },
+    "It was paused after its last day.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它在最后一天之后被暂停。"
+          }
+        }
+      }
+    },
+    "Its data use isn't limited any more. If this limit paused it, it gets internet again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的流量不再受限。如果它是因为这个限额被暂停的，会恢复上网。"
+          }
+        }
+      }
+    },
+    "Keep Working": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续工作"
+          }
+        }
+      }
+    },
+    "Kept on the server, readable by root.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存在服务器上，仅 root 可读。"
+          }
+        }
+      }
+    },
+    "Last Day for %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的最后一天"
+          }
+        }
+      }
+    },
+    "Last day": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最后一天"
+          }
+        }
+      }
+    },
+    "Make a bot with @BotFather and send it a message first, or it can't write to you.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 @BotFather 创建一个机器人，并先给它发一条消息，否则它无法给你发消息。"
+          }
+        }
+      }
+    },
+    "No Last Day": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不设最后一天"
+          }
+        }
+      }
+    },
+    "No address yet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无地址"
+          }
+        }
+      }
+    },
+    "No output yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无输出。"
+          }
+        }
+      }
+    },
+    "Not checked from %@: %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能从%1$@检查：%2$@。"
+          }
+        }
+      }
+    },
+    "On": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已开启"
+          }
+        }
+      }
+    },
+    "Quit Anyway": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仍然退出"
+          }
+        }
+      }
+    },
+    "Quit while VPN Sync is working?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 正在工作，仍要退出吗？"
+          }
+        }
+      }
+    },
+    "Remove Lightsail Key…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除 Lightsail 密钥…"
+          }
+        }
+      }
+    },
+    "Remove the Lightsail key from this iPhone?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这台 iPhone 中删除 Lightsail 密钥？"
+          }
+        }
+      }
+    },
+    "Remove the Lightsail key?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除 Lightsail 密钥？"
+          }
+        }
+      }
+    },
+    "Remove the usage limit for %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消 %@ 的用量限额？"
+          }
+        }
+      }
+    },
+    "Replace": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更换"
+          }
+        }
+      }
+    },
+    "SSH port must be 1–65535.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 端口必须在 1–65535 之间。"
+          }
+        }
+      }
+    },
+    "Save and Send a Test": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存并发送测试"
+          }
+        }
+      }
+    },
+    "Saving the last day…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在保存最后一天…"
+          }
+        }
+      }
+    },
+    "Send a Test": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送测试"
+          }
+        }
+      }
+    },
+    "Send with": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送方式"
+          }
+        }
+      }
+    },
+    "Sent a test. If it doesn't arrive, check the address.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发送测试消息。如果没有收到，请检查地址。"
+          }
+        }
+      }
+    },
+    "Server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器"
+          }
+        }
+      }
+    },
+    "Set Last Day…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置最后一天…"
+          }
+        }
+      }
+    },
+    "Set up": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置"
+          }
+        }
+      }
+    },
+    "Tablet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "平板电脑"
+          }
+        }
+      }
+    },
+    "The key is still in the Keychain. %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密钥仍在钥匙串中。%@"
+          }
+        }
+      }
+    },
+    "The last message couldn't be sent: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一条消息未能发送：%@"
+          }
+        }
+      }
+    },
+    "The messages name the server and the device, and go through the service you choose. Off until you set it up.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "消息中会有服务器和设备的名称，并通过你选择的服务发送。设置之前保持关闭。"
+          }
+        }
+      }
+    },
+    "The port must be 1–65535.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口必须在 1–65535 之间。"
+          }
+        }
+      }
+    },
+    "The server forgets the address. To turn them on again, enter it again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器会忘记这个地址。要再次开启，需要重新输入。"
+          }
+        }
+      }
+    },
+    "This iPhone can't stop and start servers or read their data allowance until you import the key again. The key itself keeps working; delete it in AWS if it shouldn't.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新导入密钥之前，这台 iPhone 无法停止和启动服务器，也无法读取流量额度。密钥本身仍然有效；如不再需要，请在 AWS 中删除。"
+          }
+        }
+      }
+    },
+    "Turn Off": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        }
+      }
+    },
+    "Turn off alerts from %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭 %@ 的提醒？"
+          }
+        }
+      }
+    },
+    "VPN Sync can't stop, start or look up your Lightsail servers until you save a key again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你重新保存密钥之前，VPN Sync 无法停止、启动或查询你的 Lightsail 服务器。"
+          }
+        }
+      }
+    },
+    "Webhook": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webhook"
+          }
+        }
+      }
+    },
+    "expired after %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已于 %@ 之后到期"
+          }
+        }
+      }
+    },
+    "expired and was paused": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已到期并暂停"
+          }
+        }
+      }
+    },
+    "has internet until %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可上网至 %@"
+          }
+        }
+      }
+    },
+    "has no last day now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在没有最后一天的限制"
+          }
+        }
+      }
+    },
+    "its last day was %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最后一天是 %@"
+          }
+        }
+      }
+    },
+    "its last day was changed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最后一天已更改"
+          }
+        }
+      }
+    },
+    "last day today": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天是最后一天"
+          }
+        }
+      }
+    },
+    "no key": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有密钥"
+          }
+        }
+      }
+    },
+    "until %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "至 %@"
+          }
+        }
+      }
+    },
+    "ntfy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ntfy"
+          }
+        }
+      }
+    },
+    "Telegram": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram"
+          }
+        }
+      }
+    },
+    "A faster TCP congestion control for long, lossy links: helps OpenVPN over TCP and Reality. Takes effect at once.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更快的 TCP 拥塞控制，适合距离远、易丢包的线路：有助于基于 TCP 的 OpenVPN 和 Reality。立即生效。"
+          }
+        }
+      }
+    },
+    "Detailed live charts of CPU, memory, disk, network and services. The dashboard opens only through the VPN. Uses 100-200 MB of memory.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CPU、内存、磁盘、网络和服务的详细实时图表。面板只能通过 VPN 打开。占用 100–200 MB 内存。"
+          }
+        }
+      }
+    },
+    "Light and widely supported; the 2022 edition resists replay and probing. A link per device for Shadowrocket, Streisand, V2Box or Outline-style apps.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻量且支持广泛；2022 版可抵御重放和探测。每台设备一个链接，可用于 Shadowrocket、Streisand、V2Box 或 Outline 类应用。"
+          }
+        }
+      }
+    },
+    "Installs security updates every day on its own. The server isn't rebooted; VPN Sync's Reboot does that when you choose.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每天自动安装安全更新。服务器不会重启；需要时可用 VPN Sync 的“重启”。"
+          }
+        }
+      }
+    },
+    "Blocks ads, trackers and malware for every device on the VPN, with no profile changes. Its panel opens only through the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为 VPN 上的每台设备拦截广告、跟踪器和恶意软件，无需更改配置文件。管理面板只能通过 VPN 打开。"
+          }
+        }
+      }
+    },
+    "QUIC with obfuscation, fast on long or lossy connections. A link per device for Shadowrocket, Streisand, V2Box or Hiddify.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "基于 QUIC 并带混淆，在距离远或易丢包的连接上速度快。每台设备一个链接，可用于 Shadowrocket、Streisand、V2Box 或 Hiddify。"
+          }
+        }
+      }
+    },
+    "QUIC with BBR congestion control, low latency. A link per device for Shadowrocket, Streisand, V2Box or Hiddify.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "基于 QUIC，使用 BBR 拥塞控制，延迟低。每台设备一个链接，可用于 Shadowrocket、Streisand、V2Box 或 Hiddify。"
+          }
+        }
+      }
+    },
+    "Bans addresses that keep failing SSH logins for 10 minutes. VPN Sync's own connections use keys and aren't affected.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 登录多次失败的地址会被封禁 10 分钟。VPN Sync 自己的连接使用密钥，不受影响。"
+          }
+        }
+      }
+    },
+    "Security updates": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全更新"
+          }
+        }
+      }
+    },
+    "Renamed the folder %@ to %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹 %1$@ 已重命名为 %2$@。"
+          }
+        }
+      }
+    },
+    "The IP changed from %@ to %@. Import the WireGuard profiles again on each device.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IP 已从 %1$@ 变为 %2$@。请在每台设备上重新导入 WireGuard 配置文件。"
+          }
+        }
+      }
+    },
+    "Updated %@ in OpenVPN Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已更新 OpenVPN Connect 中的 %@。"
           }
         }
       }

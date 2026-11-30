@@ -58,12 +58,12 @@ extension Model {
         let (code, out) = await cli(["aws", "static-ip", s], label: String(localized: "Giving \(s) a static IP…"))
         let kv = parseKV(out)
         guard code == 0, let ip = kv["STATIC_IP"] else {
-            status = .failed(String(localized: "Static IP failed: \(lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: ""))"))
+            setFailed(code, String(localized: "Static IP failed: \(lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: ""))"))
             return
         }
         await refreshInstanceState(s)
         unreachableNotified.remove(s)
-        if s == server { await reloadAsync(); serverIP = lastIP; status = .upToDate }
+        if s == server { await reloadAsync(); serverIP = lastIP; if !busy { status = .upToDate } }
         restartWatcher(s)
         notices = kv["CHANGED"] == "yes"
             ? [String(localized: "\(s) now has the static IP \(ip), and it stays the same when the server is stopped and started."),
@@ -78,7 +78,7 @@ extension Model {
             instanceStates[s] = InstanceState(state: "pending", ip: nil, staticIP: instanceStates[s]?.staticIP ?? false)
             let (code, out) = await cli(["aws", "start", s, "--wait"], label: String(localized: "Starting \(s)…"))
             guard code == 0 else {
-                status = .failed(String(localized: "Start failed: \(lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: ""))"))
+                setFailed(code, String(localized: "Start failed: \(lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: ""))"))
                 await refreshInstanceState(s)
                 return
             }
@@ -92,14 +92,15 @@ extension Model {
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
             }
             unreachableNotified.remove(s)
-            await recover(s)
-            notices = [instanceStates[s]?.staticIP == false
+            let back = await recover(s)
+            notices = [!back ? String(localized: "\(s) is running, but VPN Sync can't reach it yet. It keeps trying; Sync Now tries again.")
+                : instanceStates[s]?.staticIP == false
                 ? String(localized: "\(s) is back. If its IP changed, the profiles on the Desktop are updated; phones and TVs need them again.")
                 : String(localized: "\(s) is back.")] + fw
         } else {
             let (code, out) = await cli(["aws", "stop", s], label: String(localized: "Stopping \(s)…"))
             guard code == 0 else {
-                status = .failed(String(localized: "Stop failed: \(lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: ""))"))
+                setFailed(code, String(localized: "Stop failed: \(lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: ""))"))
                 return
             }
             instanceStates[s] = InstanceState(state: "stopping", ip: nil, staticIP: instanceStates[s]?.staticIP ?? false)

@@ -10,10 +10,13 @@
 #   vpn-usage limit <name> --clear    (SIZE: bytes, or 500MB, 5GB, 1.5TB; options left out keep
 #                                     their value; --tz Area/City sets the time zone days and
 #                                     months follow)
+#   vpn-usage expire <name> <yyyy-mm-dd | Nd | never> [--tz Area/City]
+#                                     the last day it has internet (Nd: N days from today); it's
+#                                     paused after that, and a later date or "never" brings it back
 #   vpn-usage pause <name>            block the device's traffic (nothing is revoked)
 #   vpn-usage resume <name>           unblock it; if it was paused by a limit, it stays allowed
 #                                     for the rest of that day/month
-#   vpn-usage forget <name>           drop a removed device's limit, pause and allowance
+#   vpn-usage forget <name>           drop a removed device's limit, date, pause and allowance
 #   vpn-usage log [N]                 the last N limit events (default 20): pauses, resumes,
 #                                     limit changes; they're in the journal as "vpn-usage"
 #
@@ -21,11 +24,13 @@
 #   USAGEAT <epoch> <today yyyy-mm-dd>   (first line; the lines below are the complete state)
 #   USAGE  <name> <today down> <today up> <month down> <month up>
 #   LIMIT  <name> <daily|0> <monthly|0> <alert|pause>
-#   PAUSED <name> <manual|daily|monthly> <since yyyy-mm-dd>
+#   PAUSED <name> <manual|daily|monthly|expired> <since yyyy-mm-dd>
+#   EXPIRY <name> <yyyy-mm-dd>           (the last day it has internet)
 #
 # Pausing drops the device's VPN addresses (IPv4 and IPv6) in the VPNSYNC-BLOCK chain, which is
-# the first rule of FORWARD: it can still connect but gets no internet. Data lives in
-# /var/lib/vpn-sync/usage/ (one file per day).
+# the first rule of FORWARD: it can still connect but gets no internet. On Reality and the sing-box
+# add-ons the device is taken out until it's resumed. Data lives in /var/lib/vpn-sync/usage/ (one
+# file per day).
 set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
@@ -34,27 +39,37 @@ require_root
 DIR=/var/lib/vpn-sync/usage
 LIMITS="$DIR/limits.tsv"        # name daily monthly action
 PAUSED="$DIR/paused.tsv"        # name reason since
+EXPIRY="$DIR/expiry.tsv"        # name date     (the last day it has internet)
+HELD="$DIR/held.tsv"            # name          (taken out of Reality and the add-ons)
 ALLOW="$DIR/allow.tsv"          # name period   (resumed until that day/month ends)
 LAST="$DIR/last.tsv"            # key rx tx     (counters at the previous run)
 mkdir -p "$DIR"; chmod 700 "$DIR"
-touch "$LIMITS" "$PAUSED" "$ALLOW" "$LAST"
+# the timer and a command by hand change the same files: one at a time (reading needs no lock)
+case "${1:-}" in
+	""|report|show|log) ;;
+	*) exec 9> "$DIR/.lock"; flock -w 50 9 || { echo "vpn-usage is busy; try again" >&2; exit 75; } ;;
+esac
+touch "$LIMITS" "$PAUSED" "$ALLOW" "$EXPIRY" "$HELD" "$LAST"
 # days and months follow the owner's time zone (set by "limit --tz", e.g. from the Mac)
 if [[ -s "$DIR/tz" ]]; then TZ=$(cat "$DIR/tz"); export TZ; fi
 
 TODAY=$(date +%F); MONTH=$(date +%Y-%m)
+rc_enforce=0
 DAYFILE="$DIR/day-$TODAY.tsv"; touch "$DAYFILE"
 
-OVPN_STATUS=()
-for f in /run/openvpn-server/status-server.log /var/log/openvpn/openvpn-status.log; do
-	[[ -f "$f" ]] && { OVPN_STATUS=("$f"); break; }
-done
-[[ -f /run/openvpn-server/status-server-b.log ]] && OVPN_STATUS+=(/run/openvpn-server/status-server-b.log)
+mapfile -t OVPN_STATUS < <(ovpn_status_files)
 
 known_device() { # a device that exists on this server (either VPN)
-	local n="$1"
-	[[ -f "$OVPN_PKI/index.txt" ]] && grep -qE "^V.*/CN=$n\$" "$OVPN_PKI/index.txt" && return 0
-	[[ -f "$WG_CONF" ]] && grep -qx "# BEGIN_PEER $n" "$WG_CONF" && return 0
-	return 1
+	has_line "$1" "$(ovpn_certs)" || has_line "$1" "$(wg_peers)"
+}
+
+# allow_add NAME PERIOD: not paused again by a limit until that day or month ends (one of each can hold)
+allow_add() { grep -qxF "$1	$2" "$ALLOW" || printf '%s\t%s\n' "$1" "$2" >> "$ALLOW"; }
+
+# unpause NAME: drop a pause that a limit caused (one by hand, or an expired device's, stays)
+unpause() {
+	local tmp; tmp=$(mktemp "$DIR/.tmp.XXXXXX")
+	awk -F'\t' -v n="$1" '!($1==n && ($2=="daily" || $2=="monthly"))' "$PAUSED" > "$tmp"; chmod 600 "$tmp"; mv "$tmp" "$PAUSED"
 }
 
 # set_line FILE NAME LINE: replace NAME's line (first field) with LINE ("" removes it)
@@ -87,25 +102,52 @@ month_totals() { # name down up, this month
 
 # ---------------------------------------------------------------- counting
 
+# ovpn_clients: the CLIENT_LIST lines. OpenVPN rewrites its status file in place once a minute, so
+# one caught half written (no END line) is read again; fails when it stays that way.
+ovpn_clients() {
+	local f text t rc=0
+	for f in ${OVPN_STATUS[@]+"${OVPN_STATUS[@]}"}; do
+		for t in 1 2 3 4; do
+			text=$(cat "$f" 2>/dev/null || true)
+			[[ "$text" == *END ]] && break
+			sleep 0.3
+		done
+		if [[ "$text" == *END ]]; then awk -F, '$1=="CLIENT_LIST" && $2!="UNDEF"' <<< "$text"; else rc=1; fi
+	done
+	return $rc
+}
+
 current_counters() { # key name rx tx since    (server view: rx = from device, tx = to device)
+	local wgsince="${1:-0}"
 	if [[ -f "$WG_CONF" ]] && command -v wg >/dev/null; then
 		# public key → name from wg0.conf, then the live counters
-		awk -F'\t' '
+		awk -F'\t' -v since="$wgsince" '
 			FILENAME==ARGV[1] { nm[$1]=$2; next }
-			NF>=8 && ($1 in nm) { print "wg:"nm[$1]"\t"nm[$1]"\t"$6"\t"$7"\t0" }' \
-			<(awk '/^# BEGIN_PEER /{n=$3} /^PublicKey/{if(n!=""){print $3"\t"n; n=""}}' "$WG_CONF") \
+			NF>=8 && ($1 in nm) { print "wg:"nm[$1]"\t"nm[$1]"\t"$6"\t"$7"\t"since }' \
+			<(wg_table) \
 			<(wg show wg0 dump 2>/dev/null)
 	fi
-	if [[ ${#OVPN_STATUS[@]} -gt 0 ]]; then
-		awk -F, '$1=="CLIENT_LIST" && $2!="UNDEF" { print "ovpn:"$2":"$9"\t"$2"\t"$6"\t"$7"\t"$9 }' "${OVPN_STATUS[@]}"
-	fi
+	ovpn_clients | awk -F, '{ print "ovpn:"$2":"$9"\t"$2"\t"$6"\t"$7"\t"$9 }'      # its failure is this function's
 }
+
+# wg_created: changes whenever the WireGuard interface is made anew, which starts its counters at 0
+wg_created() { [[ -e /sys/class/net/wg0/ifindex ]] && echo "$(cat /proc/sys/kernel/random/boot_id) $(cat /sys/class/net/wg0/ifindex)"; return 0; }
 
 collect_traffic() {
 	local lastrun=0
 	[[ -f "$DIR/lastrun" ]] && lastrun=$(cat "$DIR/lastrun")
 	local now; now=$(date +%s)
-	local cur; cur=$(current_counters)
+	# a WireGuard interface made since the last run: everything on its counters is new, and what's
+	# remembered of the old one no longer counts (it may be the smaller number)
+	local wg wgsince=0; wg=$(wg_created)
+	if [[ -n "$wg" ]]; then
+		if [[ -s "$DIR/wg-created" && "$(cat "$DIR/wg-created")" != "$wg" ]]; then
+			wgsince="$now"
+			sed -i '/^wg:/d' "$LAST"
+		fi
+		printf '%s\n' "$wg" > "$DIR/wg-created"
+	fi
+	local cur whole=1; cur=$(current_counters "$wgsince") || whole=0
 	# deltas since the last run; a counter that went down is a new session (count from zero);
 	# a session seen for the first time counts in full only if it started after the last run
 	local deltas
@@ -121,7 +163,10 @@ collect_traffic() {
 			if (drx > 0 || dtx > 0) printf "%s\t%.0f\t%.0f\n", name, dtx, drx
 		}' "$LAST" <(printf '%s\n' "$cur"))
 	# remember counters for next time
-	printf '%s\n' "$cur" | awk -F'\t' 'NF>=4 {print $1"\t"$3"\t"$4}' > "$LAST.new" && mv "$LAST.new" "$LAST"
+	# (a session missing only because the status file couldn't be read keeps what it had)
+	{ printf '%s\n' "$cur" | awk -F'\t' 'NF>=4 {print $1"\t"$3"\t"$4}'
+	  [[ $whole -eq 1 ]] || awk -F'\t' 'FILENAME==ARGV[1] {seen[$1]=1; next} /^ovpn:/ && !($1 in seen)' <(printf '%s\n' "$cur") "$LAST"
+	} > "$LAST.new" && mv "$LAST.new" "$LAST"
 	echo "$now" > "$DIR/lastrun"
 	[[ -n "$deltas" ]] || return 0
 	# add to today's totals
@@ -136,29 +181,40 @@ apply_limits() {
 	# lift limit pauses whose period is over, and old resume allowances
 	local tmp lifted n r; tmp=$(mktemp "$DIR/.tmp.XXXXXX")
 	awk -F'\t' -v d="$TODAY" -v m="$MONTH" '
+		FILENAME==ARGV[1] { if ($2 < d) over[$1]=1; next }
 		$2=="manual" {print; next}
+		$2=="expired" && ($1 in over) {print; next}
 		$2=="daily" && $3==d {print; next}
-		$2=="monthly" && substr($3,1,7)==m {print}' "$PAUSED" > "$tmp"
+		$2=="monthly" && substr($3,1,7)==m {print}' "$EXPIRY" "$PAUSED" > "$tmp"
 	lifted=$(awk -F'\t' 'FILENAME==ARGV[1] {keep[$1]=1; next} !($1 in keep) {print $1"\t"$2}' "$tmp" "$PAUSED")
 	mv "$tmp" "$PAUSED"
 	while IFS=$'\t' read -r n r; do
-		[[ -n "$n" ]] && log_event "$n has internet again: a new $([[ "$r" == daily ]] && echo day || echo month) started"
+		case "$r" in
+			daily|monthly) log_event "$n has internet again: a new $([[ "$r" == daily ]] && echo day || echo month) started" ;;
+			expired) log_event "$n has internet again: its last day was changed" ;;
+		esac
 	done <<< "$lifted"
 	tmp=$(mktemp "$DIR/.tmp.XXXXXX")
 	awk -F'\t' -v d="$TODAY" -v m="$MONTH" '$2==d || $2==m' "$ALLOW" > "$tmp"; mv "$tmp" "$ALLOW"
 	chmod 600 "$PAUSED" "$ALLOW"
 
-	local months name daily monthly action; months=$(month_totals)
+	local months name daily monthly action last; months=$(month_totals)
+	while IFS=$'\t' read -r name last; do
+		[[ -n "$name" && "$last" < "$TODAY" ]] || continue
+		grep -qE "^$name	(manual|expired)	" "$PAUSED" && continue
+		set_line "$PAUSED" "$name" "$(printf '%s\texpired\t%s' "$name" "$TODAY")"
+		log_event "$name paused: expired (its last day was $last)"
+	done < "$EXPIRY"
 	while IFS=$'\t' read -r name daily monthly action; do
 		[[ -n "$name" && "$action" == pause ]] || continue
-		grep -qP "^\Q$name\E\t" "$PAUSED" && continue
+		grep -q "^$name	" "$PAUSED" && continue
 		local day_used month_used
 		day_used=$(awk -F'\t' -v n="$name" '$1==n {printf "%.0f\n", $2+$3}' "$DAYFILE"); day_used=${day_used:-0}
 		month_used=$(awk -F'\t' -v n="$name" '$1==n {printf "%.0f\n", $2+$3}' <<< "$months"); month_used=${month_used:-0}
-		if (( daily > 0 && day_used >= daily )) && ! grep -qP "^\Q$name\E\t$TODAY$" "$ALLOW"; then
+		if (( daily > 0 && day_used >= daily )) && ! grep -qxF "$name	$TODAY" "$ALLOW"; then
 			printf '%s\tdaily\t%s\n' "$name" "$TODAY" >> "$PAUSED"
 			log_event "$name paused: daily limit reached ($(size "$day_used") of $(size "$daily") today), back at midnight"
-		elif (( monthly > 0 && month_used >= monthly )) && ! grep -qP "^\Q$name\E\t$MONTH$" "$ALLOW"; then
+		elif (( monthly > 0 && month_used >= monthly )) && ! grep -qxF "$name	$MONTH" "$ALLOW"; then
 			printf '%s\tmonthly\t%s\n' "$name" "$TODAY" >> "$PAUSED"
 			log_event "$name paused: monthly limit reached ($(size "$month_used") of $(size "$monthly") this month), back on the 1st"
 		fi
@@ -168,36 +224,73 @@ apply_limits() {
 device_addresses() { # all VPN addresses (v4 and v6) of a device, one per line
 	local n="$1"
 	if [[ -f "$WG_CONF" ]]; then
-		awk -v n="$n" '/^# BEGIN_PEER /{on=($3==n)} on && /^AllowedIPs/ {sub(/^AllowedIPs *= */,""); gsub(/ /,""); print; on=0}' "$WG_CONF" \
-			| tr ',' '\n' | sed 's#/.*##'
+		wg_table | awk -F'\t' -v n="$n" '$2==n {print $3}' | tr ',' '\n' | sed 's#/.*##'
 	fi
 	[[ -f /etc/openvpn/server/ipp.txt ]] && awk -F, -v n="$n" '$1==n {print $2; if ($3!="") print $3}' /etc/openvpn/server/ipp.txt
-	[[ ${#OVPN_STATUS[@]} -gt 0 ]] && awk -F, -v n="$n" '$1=="CLIENT_LIST" && $2==n {print $4; if ($5!="") print $5}' "${OVPN_STATUS[@]}"
-	return 0
+	ovpn_clients | awk -F, -v n="$n" '$2==n {print $4; if ($5!="") print $5}' || true
 }
 
 enforce() { # rebuild the VPNSYNC-BLOCK chains from paused.tsv
-	local ipt
+	local name ipt n all="" restore
+	while IFS=$'\t' read -r name _; do
+		[[ -n "$name" ]] && all+=$(device_addresses "$name")$'\n'
+	done < "$PAUSED"
 	for ipt in iptables ip6tables; do
-		command -v "$ipt" >/dev/null || continue
-		"$ipt" -N VPNSYNC-BLOCK 2>/dev/null || true
-		"$ipt" -F VPNSYNC-BLOCK
+		command -v "$ipt" >/dev/null && command -v "$ipt-restore" >/dev/null || continue
+		# the whole chain in one step, so a paused device never gets a moment of internet in between
+		restore=$(sort -u <<< "$all" | awk -v v6="$([[ $ipt == ip6tables ]] && echo 1 || echo 0)" '
+			BEGIN { print "*filter"; print ":VPNSYNC-BLOCK - [0:0]" }
+			(v6 ? /^[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*$/ : /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {
+				print "-A VPNSYNC-BLOCK -s " $0 " -j DROP"; print "-A VPNSYNC-BLOCK -d " $0 " -j DROP" }
+			END { print "COMMIT" }')
+		if ! "$ipt-restore" --noflush <<< "$restore" 2>/dev/null; then
+			# no IPv6 tables on this server is fine; failing to block a paused device isn't
+			[[ $ipt == iptables ]] && { echo "couldn't set the firewall rules for paused devices" >&2; rc_enforce=70; }
+			continue
+		fi
 		# keep the jump first in FORWARD (the VPN installers insert their own ACCEPT rules on restart)
 		if [[ "$("$ipt" -S FORWARD | sed -n 2p)" != "-A FORWARD -j VPNSYNC-BLOCK" ]]; then
-			while "$ipt" -D FORWARD -j VPNSYNC-BLOCK 2>/dev/null; do :; done
 			"$ipt" -I FORWARD 1 -j VPNSYNC-BLOCK
+			# the old one, now lower down, goes after: there's always one
+			while read -r n < <("$ipt" -S FORWARD | awk '$0=="-A FORWARD -j VPNSYNC-BLOCK" {n=NR-1} END {if (n > 1) print n}'); do
+				"$ipt" -D FORWARD "$n" || break
+			done
 		fi
 	done
-	local name addr
-	while IFS=$'\t' read -r name _; do
+	return 0
+}
+
+# hold: Reality and the sing-box add-ons have no address to block, so a paused device is taken out
+# of their settings, and put back when it's resumed (same link, same keys). Only what changed is
+# touched, as each change restarts that VPN. Called last, without the lock above: those tools have
+# their own, which a tool that calls this one may be holding.
+hold() {
+	flock -u 9
+	exec 8> "$DIR/.held.lock"
+	# another run is at it (it, or the next one in a minute, does this): a command by hand waits a little
+	flock -w "${1:-0}" 8 || return 0
+	local name ok rc=0 want; want=$(cut -f1 "$PAUSED" | sort -u)
+	change() { # change suspend|unsuspend NAME
+		ok=1
+		if have_reality && [[ -x /usr/local/sbin/vpn-reality ]]; then /usr/local/sbin/vpn-reality "$1" "$2" >/dev/null 2>&1 || ok=0; fi
+		if [[ -n "$(addon_ids)" && -x /usr/local/sbin/vpn-addon ]]; then /usr/local/sbin/vpn-addon users "$1" "$2" >/dev/null 2>&1 || ok=0; fi
+		[[ $ok -eq 1 ]]
+	}
+	while read -r name; do
 		[[ -n "$name" ]] || continue
-		while read -r addr; do
-			[[ -n "$addr" ]] || continue
-			if [[ "$addr" == *:* ]]; then ipt=ip6tables; else ipt=iptables; fi
-			"$ipt" -A VPNSYNC-BLOCK -s "$addr" -j DROP 2>/dev/null || true
-			"$ipt" -A VPNSYNC-BLOCK -d "$addr" -j DROP 2>/dev/null || true
-		done < <(device_addresses "$name" | sort -u)
-	done < "$PAUSED"
+		if change suspend "$name"; then set_line "$HELD" "$name" "$name"; else echo "couldn't pause $name on Reality or an add-on" >&2; rc=70; fi
+	done < <(comm -23 <(printf '%s\n' "$want") <(sort -u "$HELD"))
+	while read -r name; do
+		[[ -n "$name" ]] || continue
+		if change unsuspend "$name"; then set_line "$HELD" "$name" ""; else echo "couldn't resume $name on Reality or an add-on" >&2; rc=70; fi
+	done < <(comm -13 <(printf '%s\n' "$want") <(sort -u "$HELD"))
+	return $rc
+}
+
+set_tz() { # set_tz Area/City: days and months follow it from now on
+	if [[ "$1" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ && -f "/usr/share/zoneinfo/$1" ]]; then
+		printf '%s\n' "$1" > "$DIR/tz"; TZ="$1"; export TZ; TODAY=$(date +%F); MONTH=$(date +%Y-%m); DAYFILE="$DIR/day-$TODAY.tsv"; touch "$DAYFILE"
+	else echo "unknown time zone '$1' (ignored)" >&2; fi
 }
 
 # ---------------------------------------------------------------- commands
@@ -218,6 +311,7 @@ report() { # the machine-readable report (see the top)
 		END { for (n in seen) printf "USAGE\t%s\t%.0f\t%.0f\t%.0f\t%.0f\n", n, td[n], tu[n], md[n], mu[n] }' "$DAYFILE" <(printf '%s\n' "$months")
 	awk -F'\t' -v OFS='\t' 'NF>=4 {print "LIMIT", $1, $2, $3, $4}' "$LIMITS"
 	awk -F'\t' -v OFS='\t' 'NF>=3 {print "PAUSED", $1, $2, $3}' "$PAUSED"
+	if [[ -f "$EXPIRY" ]]; then awk -F'\t' -v OFS='\t' 'NF>=2 {print "EXPIRY", $1, $2}' "$EXPIRY"; fi
 }
 
 show_table() { # show_table [name]: the report as a table, paused first, then closest to a limit
@@ -229,6 +323,7 @@ show_table() { # show_table [name]: the report as a table, paused first, then cl
 		$1=="USAGE" { n[$2]=1; td[$2]=$3+$4; md[$2]=$5+$6 }
 		$1=="LIMIT" { n[$2]=1; ld[$2]=$3; lm[$2]=$4; la[$2]=$5 }
 		$1=="PAUSED" { n[$2]=1; p[$2]=$3 }
+		$1=="EXPIRY" { n[$2]=1; ex[$2]=$3 }
 		END {
 			for (d in n) {
 				if (dev != "" && d != dev) continue
@@ -241,7 +336,8 @@ show_table() { # show_table [name]: the report as a table, paused first, then cl
 					lim=lim (la[d]=="pause" ? ", pause" : ", alert")
 				}
 				st="active"
-				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : "paused by hand"
+				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : "paused by hand"
+				if (d in ex) st=st (p[d]=="expired" ? " after " : ", until ") ex[d]
 				printf "%d\t%d\t%.0f\t%s\t%-16s %9s %9s  %-32s %-13s %s\n", (d in p) ? 0 : 1, f*1000, md[d], d,
 					d, sz(td[d]), sz(md[d]), lim, used, st
 			}
@@ -261,6 +357,7 @@ case "$cmd" in
 		collect_traffic
 		apply_limits
 		enforce
+		hold || rc_enforce=$?
 		find "$DIR" -name 'day-*.tsv' -mtime +400 -delete 2>/dev/null || true
 		;;
 	report)
@@ -283,12 +380,10 @@ case "$cmd" in
 		name="${1:-}"; shift || true
 		[[ "$name" =~ $NAME_RE ]] || { echo "invalid device name" >&2; exit 64; }
 		known_device "$name" || { echo "no device named '$name' on this server" >&2; exit 66; }
-		[[ "${1:-}" == --tz ]] && shift 2   # only meaningful together with a limit
 		if [[ "${1:-}" == --clear ]]; then
 			set_line "$LIMITS" "$name" ""
-			# a pause caused by the limit goes away with it
-			tmp=$(mktemp "$DIR/.tmp.XXXXXX"); awk -F'\t' -v n="$name" '!($1==n && $2!="manual")' "$PAUSED" > "$tmp"; mv "$tmp" "$PAUSED"
-			enforce; log_event "$name has no usage limit now"; echo "cleared the limit for $name"; exit 0
+			unpause "$name"                # a pause caused by the limit goes away with it
+			enforce; log_event "$name has no usage limit now"; hold 20 || rc_enforce=$?; echo "cleared the limit for $name"; exit $rc_enforce
 		fi
 		daily=0 monthly=0 action=alert
 		old=$(awk -F'\t' -v n="$name" '$1==n' "$LIMITS")
@@ -298,10 +393,7 @@ case "$cmd" in
 				--daily) daily=$(parse_bytes "${2:-}"); shift ;;
 				--monthly) monthly=$(parse_bytes "${2:-}"); shift ;;
 				--action) action="${2:-}"; [[ "$action" =~ ^(alert|pause)$ ]] || { echo "--action: alert or pause" >&2; exit 64; }; shift ;;
-				--tz) tz="${2:-}"; shift
-					if [[ "$tz" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ && -f "/usr/share/zoneinfo/$tz" ]]; then
-						printf '%s\n' "$tz" > "$DIR/tz"
-					else echo "unknown time zone '$tz' (ignored)" >&2; fi ;;
+				--tz) set_tz "${2:-}"; shift ;;
 				*) echo "unknown option: $1" >&2; exit 64 ;;
 			esac
 			shift
@@ -309,9 +401,9 @@ case "$cmd" in
 		(( daily > 0 || monthly > 0 )) || { echo "give --daily and/or --monthly (or --clear)" >&2; exit 64; }
 		set_line "$LIMITS" "$name" "$(printf '%s\t%s\t%s\t%s' "$name" "$daily" "$monthly" "$action")"
 		# a stricter or looser limit takes effect now
-		tmp=$(mktemp "$DIR/.tmp.XXXXXX"); awk -F'\t' -v n="$name" '!($1==n && $2!="manual")' "$PAUSED" > "$tmp"; mv "$tmp" "$PAUSED"
+		unpause "$name"
 		log_event "$name limit $([[ -n "$old" ]] && echo changed || echo set): $(limit_text "$daily" "$monthly" "$action")"
-		apply_limits; enforce
+		apply_limits; enforce; hold 20 || rc_enforce=$?
 		echo "limit for $name: daily $daily, monthly $monthly, action $action"
 		;;
 	pause)
@@ -319,31 +411,49 @@ case "$cmd" in
 		[[ "$name" =~ $NAME_RE ]] || { echo "invalid device name" >&2; exit 64; }
 		known_device "$name" || { echo "no device named '$name' on this server" >&2; exit 66; }
 		set_line "$PAUSED" "$name" "$(printf '%s\tmanual\t%s' "$name" "$TODAY")"
-		enforce; log_event "$name paused by hand"; echo "paused $name"
+		enforce; log_event "$name paused by hand"; hold 20 || rc_enforce=$?; echo "paused $name"
+		;;
+	expire)
+		name="${1:-}" day="${2:-}"
+		[[ "$name" =~ $NAME_RE ]] || { echo "invalid device name" >&2; exit 64; }
+		known_device "$name" || { echo "no device named '$name' on this server" >&2; exit 66; }
+		case "${3:-}" in --tz) set_tz "${4:-}" ;; "") ;; *) echo "unknown option: $3" >&2; exit 64 ;; esac
+		if [[ "$day" =~ ^[0-9]{1,4}d$ ]]; then day=$(date -d "$TODAY + ${day%d} days" +%F); fi
+		if [[ "$day" == never ]]; then
+			set_line "$EXPIRY" "$name" ""
+			log_event "$name has no last day now"; what="$name doesn't expire"
+		elif [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && "$(date -d "$day" +%F 2>/dev/null)" == "$day" ]]; then
+			set_line "$EXPIRY" "$name" "$(printf '%s\t%s' "$name" "$day")"
+			log_event "$name has internet until $day"; what="$name expires after $day"
+		else echo "give a date (yyyy-mm-dd), a number of days (30d) or never" >&2; exit 64; fi
+		apply_limits; enforce; hold 20 || rc_enforce=$?; echo "$what"
 		;;
 	forget)
 		name="${1:-}"
 		[[ "$name" =~ $NAME_RE ]] || { echo "invalid device name" >&2; exit 64; }
-		had=$(awk -F'\t' -v n="$name" '$1==n' "$LIMITS" "$PAUSED" | head -n 1)
-		for f in "$LIMITS" "$PAUSED" "$ALLOW"; do set_line "$f" "$name" ""; done
-		[[ -n "$had" ]] && log_event "$name removed: its limit and pause are gone"
+		had=$(awk -F'\t' -v n="$name" '$1==n' "$LIMITS" "$PAUSED" "$EXPIRY" | head -n 1)
+		for f in "$LIMITS" "$PAUSED" "$ALLOW" "$EXPIRY" "$HELD"; do set_line "$f" "$name" ""; done
+		[[ -n "$had" ]] && log_event "$name removed: its limit, last day and pause are gone"
 		enforce
 		;;
 	resume)
 		name="${1:-}"
 		[[ "$name" =~ $NAME_RE ]] || { echo "invalid device name" >&2; exit 64; }
 		reason=$(awk -F'\t' -v n="$name" '$1==n {print $2}' "$PAUSED")
+		last=$(awk -F'\t' -v n="$name" '$1==n {print $2}' "$EXPIRY")
+		if [[ -n "$last" && "$last" < "$TODAY" ]]; then echo "$name expired after $last: give it a later last day (or none) first" >&2; exit 66; fi
 		set_line "$PAUSED" "$name" ""
 		# resumed from a limit pause: stay allowed until that day/month ends
-		[[ "$reason" == daily ]] && set_line "$ALLOW" "$name" "$(printf '%s\t%s' "$name" "$TODAY")"
-		[[ "$reason" == monthly ]] && set_line "$ALLOW" "$name" "$(printf '%s\t%s' "$name" "$MONTH")"
+		[[ "$reason" == daily ]] && allow_add "$name" "$TODAY"
+		[[ "$reason" == monthly ]] && allow_add "$name" "$MONTH"
 		case "$reason" in
 			manual) log_event "$name resumed by hand" ;;
 			daily) log_event "$name resumed by hand; not paused again today" ;;
 			monthly) log_event "$name resumed by hand; not paused again this month" ;;
 		esac
-		enforce; echo "resumed $name"
+		apply_limits; enforce; hold 20 || rc_enforce=$?; echo "resumed $name"
 		;;
 	*)
 		awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; exit 64 ;;
 esac
+exit $rc_enforce

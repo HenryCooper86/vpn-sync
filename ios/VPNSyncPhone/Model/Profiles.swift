@@ -38,7 +38,7 @@ enum Profiles {
         if store.demo {
             files = DemoData.profiles(device, server: server).map { ($0.file, Data($0.text.utf8)) }
         } else {
-            let r = try await store.run(server, "/usr/local/sbin/vpn-export-profiles --device \(device)", timeout: 60)
+            let r = try await store.run(server, "/usr/local/sbin/vpn-export-profiles --device \(shellQuoted(device))", timeout: 60)
             guard r.code == 0 else { throw StoreError.failed(r.stderr.isEmpty ? String(localized: "Couldn't get \(device)'s profiles.") : r.stderr) }
             files = try untar(r.stdout)
         }

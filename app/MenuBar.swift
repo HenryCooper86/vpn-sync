@@ -190,7 +190,7 @@ struct MenuBarPanel: View {
                     if renaming == s { renaming = nil } else { renaming = s; newName = s; nameFocused = true }
                 } label: { LucideIcon("pencil") }
                     .buttonStyle(.borderless).foregroundStyle(.secondary)
-                    .disabled(removing)
+                    .disabled(removing || m.busy)
                     .help("Rename \(s)")
                     .accessibilityLabel("Rename \(s)")
                 Button {
@@ -198,7 +198,7 @@ struct MenuBarPanel: View {
                     confirmRemove = (confirmRemove == s ? nil : s)
                 } label: { LucideIcon("trash-2") }
                     .buttonStyle(.borderless).foregroundStyle(.secondary)
-                    .disabled(removing)
+                    .disabled(removing || m.busy)
                     .help("Remove \(s) from VPN Sync")
                     .accessibilityLabel("Remove \(s)")
             }
@@ -214,7 +214,7 @@ struct MenuBarPanel: View {
                         Button("Cancel") { renaming = nil }.glassButton().disabled(removing)
                         Button("Rename") { rename(s) }
                             .glassButton(prominent: true)
-                            .disabled(removing || renameProblem(s) != nil || newName == s)
+                            .disabled(removing || m.busy || renameProblem(s) != nil || newName == s)
                     }
                     if let p = renameProblem(s), !newName.isEmpty {
                         Text(p).font(.caption).foregroundStyle(.red)
@@ -236,7 +236,7 @@ struct MenuBarPanel: View {
                         Spacer()
                         Button("Cancel") { confirmRemove = nil }.glassButton().disabled(removing)
                         Button("Remove", role: .destructive) { remove(s) }
-                            .tint(.red).glassButton(prominent: true).disabled(removing)
+                            .tint(.red).glassButton(prominent: true).disabled(removing || m.busy)
                     }
                 }
                 .padding(10)
@@ -298,34 +298,20 @@ struct MenuBarPanel: View {
         removing = true
         let to = newName
         Task {
-            let (code, out) = await m.cli(["server", "rename", s, to], label: String(localized: "Renaming \(s)…"))
+            let err = await m.renameServer(s, to: to)
             removing = false
             renaming = nil
-            if code == 0 {
-                m.reloadServers(select: m.server == s ? to : nil)
-            } else {
-                let msg = out.split(separator: "\n").last.map { String($0).replacingOccurrences(of: "vpn-sync: ", with: "") }
-                removeError = (s, String(localized: "Not renamed: \(msg ?? String(localized: "unknown error"))."))
-            }
+            if let err { removeError = (s, err) }
         }
     }
 
     private func remove(_ s: String) {
         removing = true
         Task {
-            let (code, out) = await m.cli(["server", "remove", s], label: String(localized: "Removing \(s)…"))
+            let err = await m.removeServer(s)
             removing = false
-            if code == 0 {
-                confirmRemove = nil
-                let wasSelected = m.server == s
-                m.reloadServers()
-                if wasSelected && !m.server.isEmpty { await m.check() }
-            } else {
-                confirmRemove = nil
-                // e.g. "edge-2 connects through edge-1; change that first"
-                let msg = out.split(separator: "\n").last.map { String($0).replacingOccurrences(of: "vpn-sync: ", with: "") }
-                removeError = (s, String(localized: "Not removed: \(msg ?? String(localized: "unknown error"))."))
-            }
+            confirmRemove = nil
+            if let err { removeError = (s, String(localized: "Not removed: \(err).")) }
         }
     }
 
@@ -354,7 +340,7 @@ struct PanelPorts: View {
     let ports: [ServerPort]
     let server: String
     private var items: [(String, String)] {
-        ["openvpn", "wireguard", "reality", "ssh"].compactMap { v in ports.text(v).map { (portLabel(v), $0) } }
+        ports.listed.compactMap { v in ports.text(v).map { (portLabel(v), $0) } }
     }
     var body: some View {
         ViewThatFits(in: .horizontal) {

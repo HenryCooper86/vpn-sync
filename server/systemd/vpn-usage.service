@@ -4,6 +4,9 @@ After=openvpn-server@server.service wg-quick@wg0.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/vpn-usage collect
-# connects, drops and faults for the 24-hour report; a failure here never stops the limits
+# each runs whatever becomes of the one before it ("-"); what went wrong is in the journal
+ExecStart=-/usr/local/sbin/vpn-usage collect
+# connects, drops and faults for the 24-hour report
 ExecStart=-/usr/local/sbin/vpn-report collect
+# alerts the server sends by itself (nothing until they're set up)
+ExecStart=-/usr/local/sbin/vpn-notify check

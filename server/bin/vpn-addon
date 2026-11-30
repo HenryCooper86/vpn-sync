@@ -10,6 +10,8 @@
 #                                     units it added (or the ones named) and its ports
 #   vpn-addon service ID start|stop|restart
 #   vpn-addon users add|remove NAME...   (vpn-add-client / vpn-remove-client: per-device links)
+#   vpn-addon users suspend|unsuspend NAME...   take a device out of the running add-ons and put it back with
+#                                     the same credentials; its links stay (vpn-usage)
 #   vpn-addon profiles                (vpn-endpoint-sync: links again after an IP change)
 set -euo pipefail
 # shellcheck source=../lib/common.sh
@@ -18,7 +20,10 @@ require_root
 
 die() { echo "vpn-addon: $*" >&2; exit 1; }
 script_of() { echo "$ADDON_LIB/$1.sh"; }
-meta() { bash "$(script_of "$1")" meta 2>/dev/null | awk -F= -v k="$2" '$1==k { sub(/^[^=]*=/, ""); print; exit }'; }
+meta() { bash "$(script_of "$1")" meta 2>/dev/null | awk -F= -v k="$2" '$1==k && !f { sub(/^[^=]*=/, ""); print; f=1 }'; }
+need() { addon_on "$1" || die "'$1' isn't installed"; }
+# the installed add-ons with a link per device
+link_ids() { local id; for id in $(addon_ids); do [[ "$(addon_get "$id" LINKS)" == 1 && -f "$(script_of "$id")" ]] && echo "$id"; done; return 0; }
 
 write_conf() { # write_conf ID NAME KIND SOURCE UNITS PORTS LINKS
 	mkdir -p "$ADDON_DIR"; chmod 755 "$ADDON_DIR"
@@ -27,19 +32,16 @@ write_conf() { # write_conf ID NAME KIND SOURCE UNITS PORTS LINKS
 	chmod 644 "$ADDON_DIR/$1.conf"
 }
 
-# ports already used by the main VPNs, SSH and other add-ons: "udp 443 tcp 22 …"
-used_ports() {
-	/usr/local/sbin/vpn-status 2>/dev/null | awk -F'\t' '$1=="PORT" {printf "%s %s ", $3, $4}'
-}
-check_ports() { # check_ports "udp 8444 tcp 8388" [ID being replaced]
-	local used p proto port; used=" $(used_ports) "
+check_ports() { # check_ports "udp 8444 tcp 8388": all free, by what's set up here and what's running
+	local proto port owner
+	# shellcheck disable=SC2086
 	set -- $1
 	while [[ $# -ge 2 ]]; do
 		proto="$1" port="$2"; shift 2
-		[[ "$proto" =~ ^(tcp|udp)$ && "$port" =~ ^[0-9]{1,5}$ ]] && (( port >= 1 && port <= 65535 )) || die "bad port: $proto $port"
-		[[ "$used" == *" $proto $port "* ]] && die "${proto^^} $port is already used on this server"
-		if [[ $proto == tcp ]]; then p=-Hltn; else p=-Hlun; fi
-		ss $p "sport = :$port" 2>/dev/null | grep -q . && die "${proto^^} $port is already in use"
+		[[ "$proto" =~ ^(tcp|udp)$ ]] && valid_port "$port" || die "bad port: $proto $port"
+		owner=$(port_owner "$proto" "$port")
+		[[ -z "$owner" ]] || die "${proto^^} $port is used by $owner"
+		listening "$proto" "$port" && die "${proto^^} $port is already in use"
 	done
 	return 0
 }
@@ -64,27 +66,37 @@ list)
 install)
 	id="${2:-}"; shift 2 || true
 	[[ "$id" =~ $ADDON_ID_RE && -f "$(script_of "$id")" ]] || die "no add-on '$id' in the catalog (vpn-addon catalog)"
-	[[ -f "$ADDON_DIR/$id.conf" ]] && { echo "$(meta "$id" NAME) is installed already"; exit 0; }
+	take_lock
+	addon_on "$id" && { echo "$(meta "$id" NAME) is installed already"; exit 0; }
 	ports=$(meta "$id" PORTS)
 	if [[ "${1:-}" == --port ]]; then
-		[[ "${2:-}" =~ ^[0-9]{1,5}$ ]] || die "--port: a number"
+		valid_port "${2:-}" || die "--port: 1-65535"
 		ports=$(awk -v n="$2" '{ for (i = 2; i <= NF; i += 2) $i = n; print }' <<< "$ports")
 	fi
 	[[ -n "$ports" ]] && check_ports "$ports"
-	out=$(bash "$(script_of "$id")" install $ports 2>&1 | tee /dev/stderr) || die "$(meta "$id" NAME) didn't install"
+	# shellcheck disable=SC2086
+	if ! out=$(bash "$(script_of "$id")" install $ports 2>&1 | tee /dev/stderr); then
+		# what it had set up goes again (each script makes its folder before it changes anything)
+		[[ ! -d "$ADDON_DIR/$id" ]] || bash "$(script_of "$id")" uninstall >/dev/null 2>&1 || true
+		die "$(meta "$id" NAME) didn't install"
+	fi
 	final=$(awk -F= '$1=="PORTS" { sub(/^[^=]*=/, ""); p=$0 } END { print p }' <<< "$out")
 	write_conf "$id" "$(meta "$id" NAME)" "$(meta "$id" KIND)" catalog "$(meta "$id" UNITS)" "${final:-$ports}" "$(meta "$id" LINKS)"
 	if [[ "$(meta "$id" LINKS)" == 1 ]]; then
 		mapfile -t names < <(all_devices)
-		[[ ${#names[@]} -gt 0 ]] && bash "$(script_of "$id")" users add "${names[@]}"
+		# a device that's suspended elsewhere on this server is here too
+		mapfile -t held < <(held_names)
+		[[ ${#names[@]} -eq 0 ]] || bash "$(script_of "$id")" users add "${names[@]}"
+		[[ ${#held[@]} -eq 0 ]] || bash "$(script_of "$id")" users suspend "${held[@]}"
 		echo "links for ${#names[@]} device(s) in $LINKS_DIR/$id"
+		sub_refresh
 	fi
 	echo "INSTALLED=$id"
 	;;
 
 uninstall)
 	id="${2:-}"
-	[[ -f "$ADDON_DIR/$id.conf" ]] || die "'$id' isn't installed"
+	need "$id"; take_lock; need "$id"
 	if [[ "$(addon_get "$id" SOURCE)" == catalog ]]; then
 		bash "$(script_of "$id")" uninstall || die "$(addon_get "$id" NAME) didn't uninstall cleanly"
 	else
@@ -92,21 +104,23 @@ uninstall)
 		echo "stopped and disabled $(addon_get "$id" UNITS); the files your script installed are still there"
 		rm -f "$CUSTOM_LIB/$id.sh"
 	fi
-	rm -rf "${LINKS_DIR:?}/$id"
-	rm -f "$ADDON_DIR/$id.conf"
+	rm -rf "${LINKS_DIR:?}/${id:?}"
+	rm -f "${ADDON_DIR:?}/${id:?}.conf"
+	sub_refresh
 	echo "REMOVED=$id"
 	;;
 
 info)
 	id="${2:-}"
-	[[ -f "$ADDON_DIR/$id.conf" ]] || die "'$id' isn't installed"
+	need "$id"
 	if [[ "$(addon_get "$id" SOURCE)" == catalog ]]; then bash "$(script_of "$id")" info 2>/dev/null || true; fi
 	;;
 
 custom)
 	id="${2:-}"; shift 2 || true
 	[[ "$id" =~ $ADDON_ID_RE ]] || die "id: 2-24 of a-z 0-9 -, starting with a letter"
-	[[ -f "$ADDON_DIR/$id.conf" ]] && die "'$id' is installed already"
+	case "$id" in openvpn|wireguard|reality|all|ssh|reboot) die "'$id' means something else here; pick another id" ;; esac
+	addon_on "$id" && die "'$id' is installed already"
 	[[ -f "$(script_of "$id")" ]] && die "'$id' is a catalog add-on's id"
 	name="" kind="" ports="" units=()
 	while [[ $# -gt 0 ]]; do
@@ -121,15 +135,19 @@ custom)
 	done
 	[[ -n "$name" && ${#name} -le 40 && "$name" != *[\"\$\`\\]* ]] || die "--name: up to 40 characters"
 	[[ "$kind" =~ ^(vpn|service)$ ]] || die "--kind: vpn or service"
+	take_lock
 	[[ -n "$ports" ]] && check_ports "$ports"
 	mkdir -p "$CUSTOM_LIB"; chmod 700 "$CUSTOM_LIB"
 	cat > "$CUSTOM_LIB/$id.sh"; chmod 700 "$CUSTOM_LIB/$id.sh"
 	[[ -s "$CUSTOM_LIB/$id.sh" ]] || { rm -f "$CUSTOM_LIB/$id.sh"; die "the script is empty"; }
 	before=$(systemctl list-unit-files --type=service --type=timer --no-legend 2>/dev/null | awk '{print $1}' | sort)
 	echo "running $name's script ($(wc -c < "$CUSTOM_LIB/$id.sh") bytes, sha256 $(sha256sum "$CUSTOM_LIB/$id.sh" | cut -c1-16))…"
+	# the script can take long, start programs of its own and call these tools: it runs without the lock
+	drop_lock
 	work=$(mktemp -d); rc=0
 	( cd "$work" && DEBIAN_FRONTEND=noninteractive bash "$CUSTOM_LIB/$id.sh" </dev/null ) || rc=$?
-	rm -rf "$work"
+	rm -rf "${work:?}"
+	take_lock 300
 	[[ $rc -eq 0 ]] || { rm -f "$CUSTOM_LIB/$id.sh"; die "the script failed (exit $rc); nothing was registered"; }
 	after=$(systemctl list-unit-files --type=service --type=timer --no-legend 2>/dev/null | awk '{print $1}' | sort)
 	if [[ ${#units[@]} -eq 0 ]]; then
@@ -142,7 +160,7 @@ custom)
 
 service)
 	id="${2:-}" action="${3:-}"
-	[[ -f "$ADDON_DIR/$id.conf" ]] || die "'$id' isn't installed"
+	need "$id"
 	[[ "$action" =~ ^(start|stop|restart)$ ]] || die "start, stop or restart"
 	units=$(addon_get "$id" UNITS)
 	[[ -n "$units" ]] || die "$(addon_get "$id" NAME) has no service to $action"
@@ -153,19 +171,31 @@ service)
 
 users)
 	op="${2:-}"; shift 2 || true
-	[[ "$op" =~ ^(add|remove)$ && $# -gt 0 ]] || die "usage: vpn-addon users add|remove NAME..."
-	for id in $(addon_ids); do
-		[[ "$(addon_get "$id" LINKS)" == 1 && -f "$(script_of "$id")" ]] || continue
-		bash "$(script_of "$id")" users "$op" "$@" || echo "$(addon_get "$id" NAME): couldn't $op $*" >&2
+	[[ "$op" =~ ^(add|remove|suspend|unsuspend)$ && $# -gt 0 ]] || die "usage: vpn-addon users add|remove|suspend|unsuspend NAME..."
+	for n in "$@"; do [[ "$n" =~ $NAME_RE ]] || die "invalid name '$n'"; done
+	case "$op" in suspend|unsuspend) take_lock 20 ;; *) take_lock ;; esac      # (vpn-usage has its own lock while it waits)
+	rc=0 did=""
+	for id in $(link_ids); do
+		before=$(cat "$ADDON_DIR/$id.held" 2>/dev/null || true)
+		bash "$(script_of "$id")" users "$op" "$@" || { echo "$(addon_get "$id" NAME): couldn't $op $*" >&2; rc=1; continue; }
+		[[ "$before" == "$(cat "$ADDON_DIR/$id.held" 2>/dev/null || true)" ]] || did+="${did:+, }$(addon_get "$id" NAME)"
 	done
+	case "$op" in
+		add|remove) sub_refresh ;;
+		*) [[ -z "$did" ]] || echo "$did: ${op}ed $*" ;;
+	esac
+	exit $rc
 	;;
 
 profiles)
-	for id in $(addon_ids); do
-		[[ "$(addon_get "$id" LINKS)" == 1 && -f "$(script_of "$id")" ]] || continue
-		bash "$(script_of "$id")" profiles || echo "$(addon_get "$id" NAME): couldn't write its links" >&2
+	take_lock
+	rc=0
+	for id in $(link_ids); do
+		bash "$(script_of "$id")" profiles || { echo "$(addon_get "$id" NAME): couldn't write its links" >&2; rc=1; }
 	done
+	sub_refresh
+	exit $rc
 	;;
 
-*) sed -n '2,15p' "$0" >&2; exit 64 ;;
+*) show_usage >&2; exit 64 ;;
 esac

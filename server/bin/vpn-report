@@ -55,12 +55,12 @@ M_FAILED = ("be02cf6855d2428ba40df7e9d022f03d", "d9b373ed55a64feb8242e02dbe79a49
 
 # ---------------------------------------------------------------- small helpers
 
-def run(cmd):
+def run(cmd, failed=""):
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=50)
         return p.stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
-        return ""
+        return failed
 
 
 def read(path):
@@ -69,6 +69,23 @@ def read(path):
             return f.read()
     except OSError:
         return ""
+
+
+def write(path, text):
+    """Replaces a file, all or nothing, and on the disk before it counts (a power cut is one of the things recorded)."""
+    with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as h:
+        h.write(text)
+        h.flush()
+        os.fsync(h.fileno())
+    os.replace(path + ".new", path)
+
+
+def load_state():
+    try:
+        s = json.loads(read(os.path.join(DIR, "state.json")) or "{}")
+    except ValueError:
+        s = {}
+    return s if isinstance(s, dict) else {}
 
 
 def conf(key, default):
@@ -86,7 +103,9 @@ def network(addr):
     a = addr.strip()
     if a.startswith("["):
         a = a[1:].split("]")[0]
-    elif a.count(":") == 1:
+    if a.lower().startswith("::ffff:") and "." in a:     # IPv4 on an IPv6 socket
+        a = a[7:]
+    if a.count(":") == 1:
         a = a.split(":")[0]
     if re.match(r"^\d{1,3}(\.\d{1,3}){3}$", a):
         return a.rsplit(".", 1)[0] + ".0"
@@ -190,10 +209,7 @@ class Recorder:
         os.makedirs(DIR, exist_ok=True)
         os.chmod(DIR, 0o700)
         self.now = int(os.environ.get("VPN_REPORT_NOW", time.time()))
-        try:
-            self.s = json.loads(read(os.path.join(DIR, "state.json")) or "{}")
-        except ValueError:
-            self.s = {}
+        self.s = load_state()
         for k in ("cursors", "ovpn", "closed", "wg", "svc"):
             if not isinstance(self.s.get(k), dict):
                 self.s[k] = {}
@@ -369,7 +385,9 @@ class Recorder:
             elif line.startswith("PublicKey") and n:
                 names[line.split("=", 1)[1].strip()] = n
                 n = ""
-        dump = run([os.environ.get("WG", "wg"), "show", "wg0", "dump"])
+        dump = run([os.environ.get("WG", "wg"), "show", "wg0", "dump"], None)
+        if dump is None:                        # it couldn't be asked (a busy server): not the same as off
+            return
         if not dump:
             # the interface is down: everyone on it is off
             for name, p in self.s["wg"].items():
@@ -465,14 +483,14 @@ class Recorder:
 
     def pauses(self, since):
         for e in journal(["-t", "vpn-usage"], "usage", self.s, since):
-            m = re.match(r"^([A-Za-z0-9_-]{1,15}) (paused by hand|paused: daily|paused: monthly|resumed by hand|has internet again)", e["MESSAGE"])
+            m = re.match(r"^([A-Za-z0-9_-]{1,15}) (paused by hand|paused: daily|paused: monthly|paused: expired|resumed by hand|has internet again)", e["MESSAGE"])
             if not m:
                 continue
             kind = "pause" if m.group(2).startswith("paused") else "resume"
-            why = "hand" if "hand" in m.group(2) else "daily" if "daily" in m.group(2) else "monthly" if "monthly" in m.group(2) else "period"
+            why = "hand" if "hand" in m.group(2) else "daily" if "daily" in m.group(2) else "monthly" if "monthly" in m.group(2) else "expired" if "expired" in m.group(2) else "period"
             self.add(e["t"], kind, m.group(1), why)
         for e in journal(["-k"], "kernel", self.s, since):
-            m = re.search(r"Out of memory: Killed process \d+ \(([^)]{1,30})\)", e["MESSAGE"])
+            m = re.search(r"out of memory: Killed process \d+ \(([^)]{1,30})\)", e["MESSAGE"], re.I)
             if m:
                 self.add(e["t"], "oom", "-", m.group(1))
 
@@ -497,10 +515,7 @@ class Recorder:
         self.s["last"] = self.now
         if self.first:
             self.s["since"] = self.now
-        tmp = os.path.join(DIR, "state.json.new")
-        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as h:
-            json.dump(self.s, h)
-        os.replace(tmp, os.path.join(DIR, "state.json"))
+        write(os.path.join(DIR, "state.json"), json.dumps(self.s))
 
     def collect(self):
         self.units = service_units()
@@ -524,7 +539,7 @@ class Recorder:
 
 def load_events(start):
     """What was recorded since start, and every pause and resume (line by line: a week can be long)."""
-    ev = []
+    ev, seen = [], set()
     for path in sorted(glob.glob(os.path.join(DIR, "day-*.tsv"))):
         try:
             f = open(path, encoding="utf-8", errors="replace")
@@ -533,7 +548,11 @@ def load_events(start):
         with f:
             for line in f:
                 x = line.rstrip("\n").split("\t")
-                if len(x) >= 3 and x[0].isdigit() and (int(x[0]) >= start or x[1] in ("pause", "resume")):
+                if line.endswith("\n") and len(x) >= 3 and x[0].isdigit() and (int(x[0]) >= start or x[1] in ("pause", "resume")):
+                    # a run that couldn't save its place wrote these lines, and the next one again
+                    if line in seen:
+                        continue
+                    seen.add(line)
                     ev.append([int(x[0])] + x[1:])
     ev.sort(key=lambda e: e[0])
     return ev
@@ -601,10 +620,7 @@ def joined(ss):
 
 
 def analyse(hours):
-    try:
-        st = json.loads(read(os.path.join(DIR, "state.json")) or "{}")
-    except ValueError:
-        st = {}
+    st = load_state()
     now = int(os.environ.get("VPN_REPORT_NOW", time.time()))
     start = now - hours * 3600
     last, since = st.get("last", 0), st.get("since", 0)
@@ -651,19 +667,17 @@ def analyse(hours):
             paused[e[2]] = e[1] == "pause"
             if e[0] >= start:
                 pause_ev.setdefault(e[2], []).append(e)
-    try:
-        for line in open("/var/lib/vpn-sync/usage/paused.tsv" if "VPN_REPORT_PAUSED" not in os.environ else os.environ["VPN_REPORT_PAUSED"]):
-            paused[line.split("\t")[0]] = True
-    except OSError:
-        pass
+    for line in read(os.environ.get("VPN_REPORT_PAUSED", "/var/lib/vpn-sync/usage/paused.tsv")).splitlines():
+        paused[line.split("\t")[0]] = True
 
     # services
     svc, svc_events = {}, {}
     for e in win:
         if e[1] == "svc" and len(e) > 3:
             svc_events.setdefault(e[2], []).append(e)
-    for i in sorted(set(service_units()) | set(svc_events)):
-        units = service_units().get(i, [])
+    known = service_units()
+    for i in sorted(set(known) | set(svc_events)):
+        units = known.get(i, [])
         states = [st.get("svc", {}).get(u) for u in units]
         state = "failed" if "failed" in states else "inactive" if "inactive" in states else "active" if states and all(s == "active" for s in states) else "unknown"
         # down only while all of it is (OpenVPN's second port may be off, or be added later)
@@ -944,27 +958,23 @@ def main(argv):
             Recorder().collect()
         return 0
     if cmd == "show" and not rest:
-        with locked():
-            rows = analyse(hours)
+        rows = analyse(hours)        # reading needs no lock: the state is replaced whole, the rest only added to
         for r in rows:
             print("\t".join(clean(x) for x in r))
         return 0
     if cmd == "text":
-        with locked():
-            rows = analyse(hours)
+        rows = analyse(hours)
         return text(rows, rest[0] if rest else "")
     if cmd == "forget" and rest:
         with locked():
             for f in glob.glob(os.path.join(DIR, "day-*.tsv")):
                 keep = [l for l in read(f).splitlines() if len(l.split("\t")) < 3 or l.split("\t")[2] != rest[0]]
-                with open(f, "w", encoding="utf-8") as h:
-                    h.write("".join(l + "\n" for l in keep))
+                write(f, "".join(l + "\n" for l in keep))
             r = Recorder()
             r.s["ovpn"] = {k: v for k, v in r.s["ovpn"].items() if k.split("|")[1] != rest[0]}
             r.s["wg"].pop(rest[0], None)
             if not r.first:
-                with open(os.path.join(DIR, "state.json"), "w", encoding="utf-8") as h:
-                    json.dump(r.s, h)
+                write(os.path.join(DIR, "state.json"), json.dumps(r.s))
         return 0
     return usage()
 

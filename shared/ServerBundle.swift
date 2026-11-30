@@ -45,13 +45,15 @@ enum ServerBundle {
     private struct Envelope: Codable { var format: String; var version: Int; var kdf: String; var rounds: Int; var salt: String; var box: String }
 
     static let rounds = 600_000
+    /// What a file may ask for: fewer would be weak, and a made-up huge number would never finish.
+    private static let roundsAllowed = 100_000...5_000_000
 
     static func seal(_ servers: [ExportedServer], aws: AWSKey? = nil, passphrase: String) throws -> Data {
         var salt = Data(count: 16)
         _ = salt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
         let plain = try enc.encode(Payload(exported: Date(), servers: servers, aws: aws))
-        let box = try AES.GCM.seal(plain, using: key(passphrase, salt: salt, rounds: rounds))
+        let box = try AES.GCM.seal(plain, using: try key(passphrase, salt: salt, rounds: rounds))
         let env = Envelope(format: "vpnsync-servers", version: 1, kdf: "pbkdf2-sha256", rounds: rounds,
                            salt: salt.base64EncodedString(), box: box.combined!.base64EncodedString())
         let out = JSONEncoder(); out.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -59,13 +61,16 @@ enum ServerBundle {
     }
 
     static func open(_ data: Data, passphrase: String) throws -> Payload {
-        guard let env = try? JSONDecoder().decode(Envelope.self, from: data), env.format == "vpnsync-servers",
-              env.kdf == "pbkdf2-sha256", let salt = Data(base64Encoded: env.salt), let box = Data(base64Encoded: env.box)
+        // the version first: a newer file may not have the rest
+        struct Header: Codable { var format: String; var version: Int }
+        guard let h = try? JSONDecoder().decode(Header.self, from: data), h.format == "vpnsync-servers" else { throw ServerBundleError.notABundle }
+        guard h.version <= 1 else { throw ServerBundleError.newerVersion }
+        guard let env = try? JSONDecoder().decode(Envelope.self, from: data), env.kdf == "pbkdf2-sha256",
+              roundsAllowed.contains(env.rounds), let salt = Data(base64Encoded: env.salt), let box = Data(base64Encoded: env.box)
         else { throw ServerBundleError.notABundle }
-        guard env.version <= 1 else { throw ServerBundleError.newerVersion }
         let plain: Data
         do {
-            plain = try AES.GCM.open(try AES.GCM.SealedBox(combined: box), using: key(passphrase, salt: salt, rounds: env.rounds))
+            plain = try AES.GCM.open(try AES.GCM.SealedBox(combined: box), using: try key(passphrase, salt: salt, rounds: env.rounds))
         } catch { throw ServerBundleError.wrongPassphrase }
         let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
         return try dec.decode(Payload.self, from: plain)
@@ -88,14 +93,15 @@ enum ServerBundle {
         p.uppercased().filter { $0.isLetter || $0.isNumber }
     }
 
-    private static func key(_ passphrase: String, salt: Data, rounds: Int) -> SymmetricKey {
+    private static func key(_ passphrase: String, salt: Data, rounds: Int) throws -> SymmetricKey {
         let pw = Array(normalized(passphrase).utf8)
         var out = [UInt8](repeating: 0, count: 32)
-        salt.withUnsafeBytes { s in
-            _ = CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), pw.map { Int8(bitPattern: $0) }, pw.count,
-                                     s.bindMemory(to: UInt8.self).baseAddress, salt.count,
-                                     CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), UInt32(rounds), &out, out.count)
+        let st = salt.withUnsafeBytes { s in
+            CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), pw.map { Int8(bitPattern: $0) }, pw.count,
+                                 s.bindMemory(to: UInt8.self).baseAddress, salt.count,
+                                 CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), UInt32(rounds), &out, out.count)
         }
+        guard st == kCCSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(st)) }     // never a key of zeros
         return SymmetricKey(data: out)
     }
 

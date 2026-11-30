@@ -3,12 +3,15 @@
 # Usage: nyr-remove.exp <script> <name>
 set script [lindex $argv 0]
 set name   [lindex $argv 1]
+# the name as plain text in a pattern, and room for a long list of clients
+regsub -all {[^A-Za-z0-9_]} $name {\\&} name_re
+match_max 200000
 set timeout 120
 set num ""
 spawn bash $script
 expect {
   -re {Option: $}                              { send "2\r"; exp_continue }
-  -re "\[\r\n\] *(\[0-9\]+)\\) $name\[\r\n\]"  { set num $expect_out(1,string); exp_continue }
+  -re "\[\r\n\] *(\[0-9\]+)\\) $name_re\[\r\n\]"  { set num $expect_out(1,string); exp_continue }
   -re {Client: $}                              { if {$num eq ""} { puts "\n!! $name not listed"; exit 2 }; send "$num\r"; exp_continue }
   -re {\[y/N\]: $}                             { send "y\r"; exp_continue }
   -re {no existing clients}                    { puts "\n!! no clients"; exit 2 }

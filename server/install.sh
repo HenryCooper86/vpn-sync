@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # install.sh — set up a server for vpn-sync. Run as root from the unpacked bundle.
 #
-# - Installs the vpn-sync tools (and expect, qrencode, curl).
+# - Installs the vpn-sync tools (and expect, qrencode, python3, vnstat; curl when it's missing).
 # - OpenVPN / WireGuard already installed (Nyr or compatible): keeps them as they are
 #   and only records where their client profiles live.
 # - Not installed: installs them with Nyr's road-warrior scripts using the options below.
@@ -33,7 +33,7 @@ while [[ $# -gt 0 ]]; do
 		--no-wireguard) want_wg=0 ;;
 		--reality) want_reality=1 ;;
 		--reality-port) reality_port="$2"; shift ;;
-		-h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+		-h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; exit 0 ;;
 		*) echo "unknown option: $1" >&2; exit 64 ;;
 	esac
 	shift
@@ -48,15 +48,20 @@ for p in "$ovpn_port" "$wg_port"; do [[ "$p" =~ ^[0-9]+$ && $p -ge 1 && $p -le 6
 [[ "$client" =~ ^[A-Za-z0-9_-]{1,15}$ ]] || die "--client: use 1-15 letters, digits, _ or -"
 
 # ---- 1. packages
-say "Installing helper packages (expect, qrencode, curl, vnstat)"
+say "Installing helper packages (expect, qrencode, python3, vnstat)"
+need=(expect python3)
+# the RHEL family's curl-minimal does the job, and can't be installed next to curl
+command -v curl >/dev/null || need+=(curl)
 if command -v apt-get >/dev/null; then
 	export DEBIAN_FRONTEND=noninteractive
 	apt-get update -qq
-	apt-get install -y -qq expect qrencode curl vnstat >/dev/null
+	apt-get install -y -qq "${need[@]}" qrencode vnstat >/dev/null
 elif command -v dnf >/dev/null; then
-	dnf install -y -q expect curl >/dev/null
+	dnf install -y -q "${need[@]}" >/dev/null
+	# qrencode and vnstat are in EPEL on the RHEL family; Fedora has them itself
+	[[ -f /etc/fedora-release ]] || dnf install -y -q epel-release >/dev/null 2>&1 || true
+	dnf install -y -q qrencode >/dev/null
 	dnf install -y -q vnstat >/dev/null 2>&1 || true
-	dnf install -y -q qrencode >/dev/null 2>&1 || { dnf install -y -q epel-release >/dev/null && dnf install -y -q qrencode >/dev/null; }
 else
 	die "unsupported system: need apt-get or dnf (Ubuntu, Debian, AlmaLinux, Rocky, CentOS, Fedora)"
 fi
@@ -178,4 +183,5 @@ elif [[ $want_reality -eq 1 ]]; then
 else
 	echo "RESULT_REALITY=skipped"
 fi
+if [[ -f /etc/openvpn/server/server.conf ]]; then /usr/local/sbin/vpn-openvpn-fallback repair || true; fi
 echo "SETUP_OK"

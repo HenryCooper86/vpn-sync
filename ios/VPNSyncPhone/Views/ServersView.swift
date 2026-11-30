@@ -32,6 +32,7 @@ struct ServersView: View {
                 if let live = store.live[name] { ServerView(name: name, live: live) }
             }
             .sheet(isPresented: $settings) { SettingsView() }
+            .onChange(of: store.pendingImport) { _, d in if d != nil { settings = false } }     // the import sheet is next
             .refreshable { for l in store.live.values { l.restart() } }
             .onAppear { openRequestedScreen() }
         }

@@ -75,7 +75,7 @@ func addressWithPort(_ ip: String, _ port: Int?) -> String {
     return ip.contains(":") ? "[\(ip)]:\(port)" : "\(ip):\(port)"
 }
 
-/// The 8th field of an OVPN / WG / IKE line: the device's port, or nil ("-" or older tools).
+/// The 8th field of an OVPN / WG line: the device's port, or nil ("-" or older tools).
 func portField(_ f: [String]) -> Int? { f.count > 7 ? Int(f[7]) : nil }
 /// Bytes per second as seen from the device: down = server→device, up = device→server.
 struct Rate: Equatable { var down: Double; var up: Double }
@@ -97,10 +97,8 @@ struct ServiceAction: Identifiable, Equatable {
     var id: String { "\(server)/\(vpn)/\(action)" }
     var vpnLabel: String {
         switch vpn {
-        case "openvpn": return "OpenVPN"
-        case "wireguard": return "WireGuard"
-        case "reality": return "Reality"
-        default: return String(localized: "all VPNs")
+        case "all", "reboot": return String(localized: "all VPNs")
+        default: return portLabel(vpn)          // an add-on by its name
         }
     }
 }
@@ -126,12 +124,32 @@ struct DayTraffic: Identifiable, Equatable {
     var id: String { day }
     var total: Int64 { rx + tx }
     var date: Date {
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
-        return f.date(from: day) ?? Date()
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH"; f.locale = Locale(identifier: "en_US_POSIX")
+        // by way of noon: where summer time starts at midnight, that day has no 00:00
+        return f.date(from: day + " 12").map { Calendar.current.startOfDay(for: $0) } ?? Date()
     }
 }
 
 struct ServerTotals: Equatable {
     let iface: String
     let todayRx: Int64, todayTx: Int64, monthRx: Int64, monthTx: Int64
+}
+
+/// An add-on's name and description in the app's language. The server's own words (English) are for
+/// add-ons this app doesn't know: newer ones, and your own scripts.
+enum AddonText {
+    static func name(_ id: String, _ given: String) -> String { id == "auto-updates" ? String(localized: "Security updates") : given }
+    static func about(_ id: String, _ given: String) -> String {
+        switch id {
+        case "adguard": String(localized: "Blocks ads, trackers and malware for every device on the VPN, with no profile changes. Its panel opens only through the VPN.")
+        case "auto-updates": String(localized: "Installs security updates every day on its own. The server isn't rebooted; VPN Sync's Reboot does that when you choose.")
+        case "bbr": String(localized: "A faster TCP congestion control for long, lossy links: helps OpenVPN over TCP and Reality. Takes effect at once.")
+        case "fail2ban": String(localized: "Bans addresses that keep failing SSH logins for 10 minutes. VPN Sync's own connections use keys and aren't affected.")
+        case "hysteria2": String(localized: "QUIC with obfuscation, fast on long or lossy connections. A link per device for Shadowrocket, Streisand, V2Box or Hiddify.")
+        case "netdata": String(localized: "Detailed live charts of CPU, memory, disk, network and services. The dashboard opens only through the VPN. Uses 100-200 MB of memory.")
+        case "shadowsocks": String(localized: "Light and widely supported; the 2022 edition resists replay and probing. A link per device for Shadowrocket, Streisand, V2Box or Outline-style apps.")
+        case "tuic": String(localized: "QUIC with BBR congestion control, low latency. A link per device for Shadowrocket, Streisand, V2Box or Hiddify.")
+        default: given
+        }
+    }
 }

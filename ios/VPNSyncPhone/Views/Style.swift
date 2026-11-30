@@ -1,17 +1,12 @@
-// Shared look: glass cards (Liquid Glass on iOS 26, material before), colours per VPN and for
+// Shared look: glass cards (Liquid Glass on iOS 26, material before), colours for online and
 // download/upload (the same as the Mac app), small reusable pieces.
 import SwiftUI
 
 enum Palette {
     static let online = Color(red: 0.11, green: 0.69, blue: 0.48)
-    static let openvpn = Color(red: 0.96, green: 0.69, blue: 0.30)
-    static let wireguard = Color.cyan
     static let other = Color(red: 0.65, green: 0.55, blue: 0.98)
     static let download = Color.blue
     static let upload = Color.orange
-    static func vpn(_ name: String) -> Color {
-        switch name { case "OpenVPN", "openvpn": return openvpn; case "WireGuard", "wireguard": return wireguard; default: return other }
-    }
 }
 
 extension View {
@@ -75,7 +70,7 @@ struct DeviceAvatar: View {
 struct PausedBadge: View {
     let info: PauseInfo
     var body: some View {
-        Label("Paused", systemImage: "pause.fill")
+        Label(info.reason == "expired" ? "Expired" : "Paused", systemImage: "pause.fill")
             .font(.caption2.weight(.semibold))
             .foregroundStyle(.orange)
             .padding(.horizontal, 7).padding(.vertical, 2)

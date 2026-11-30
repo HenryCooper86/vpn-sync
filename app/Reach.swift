@@ -46,6 +46,10 @@ extension Model {
         return st != "active"
     }
 
+    /// The server itself says the VPN is running. Without that (Live off, not connected yet) a
+    /// silent port may just be a stopped VPN, so it isn't called blocked.
+    private func reachRunning(_ s: String, _ vpn: String) -> Bool { watchers[s]?.services[vpn]?.state == "active" }
+
     /// Every server now, every 5 minutes, and on every network change.
     func watchReach() {
         guard reachTask == nil, ProcessInfo.processInfo.environment["VPNSYNC_HOME"] == nil else { return }
@@ -72,7 +76,7 @@ extension Model {
 
     /// A notification when a VPN port stops answering twice in a row (and when it's back).
     private func alertReach(_ s: String, _ r: ProbeReport) {
-        let silentNow = Set(r.silent.filter { !reachStopped(s, $0.vpn) }.map(\.id))
+        let silentNow = Set(r.silent.filter { reachRunning(s, $0.vpn) }.map(\.id))
         var counts = reachMisses[s] ?? [:]
         for p in r.probes where p.vpn != "ssh" { counts[p.id] = silentNow.contains(p.id) ? (counts[p.id] ?? 0) + 1 : 0 }
         reachMisses[s] = counts
@@ -196,8 +200,11 @@ struct SpeedCard: View {
             if let r = m.reach[server], r.anyAnswered {
                 let vpns = r.probes.filter { $0.vpn != "ssh" }
                 Text(String(localized: "Handshake from \(r.network): ") + vpns.map { p -> String in
-                    if case .answered(let ms) = p.result { return "\(portLabel(p.vpn)) \(p.proto.uppercased()) \(p.port) \(ms) ms" }
-                    return String(localized: "\(portLabel(p.vpn)) \(p.proto.uppercased()) \(p.port) no answer")
+                    switch p.result {
+                    case .answered(let ms): return "\(portLabel(p.vpn)) \(p.proto.uppercased()) \(p.port) \(ms) ms"
+                    case .failed: return String(localized: "\(portLabel(p.vpn)) \(p.proto.uppercased()) \(p.port) not checked")
+                    default: return String(localized: "\(portLabel(p.vpn)) \(p.proto.uppercased()) \(p.port) no answer")
+                    }
                 }.joined(separator: ", "))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -226,7 +233,9 @@ struct SpeedCard: View {
     private func run() async {
         running = true; error = nil
         defer { running = false }
-        let (code, out) = await m.runCLI(["speed", server, "--mb", "20"], quiet: true)
+        let srv = server       // the card may be shown for another server by the time it finishes
+        let (code, out) = await m.runCLI(["speed", srv, "--mb", "20"], quiet: true)
+        guard srv == server else { return }
         rows = out.split(separator: "\n").compactMap { l in
             let f = l.split(separator: "\t").map(String.init)
             guard f.count == 5, f[0] == "SPEED", let rtt = Int(f[2]), let d = Double(f[3]), let u = Double(f[4]) else { return nil }
@@ -234,6 +243,6 @@ struct SpeedCard: View {
         }
         when = Date()
         if code != 0 || rows.isEmpty { error = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "") }
-        await m.checkReach(server)
+        await m.checkReach(srv)
     }
 }

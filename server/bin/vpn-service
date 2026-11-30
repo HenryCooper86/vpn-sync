@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # vpn-service — start, stop, restart or show the VPN services.
-# Usage: vpn-service <openvpn|wireguard|reality|all> <start|stop|restart|status>
+# Usage: vpn-service <openvpn|wireguard|reality|all|an add-on's id> <start|stop|restart|status>
 #        vpn-service reboot            reboot the whole server
-# Status lines (tab separated): SERVICE <openvpn|wireguard|reality> <active|inactive|failed|missing> <active since epoch|0>
+# Status lines (tab separated): SERVICE <openvpn|wireguard|reality|add-on> <active|inactive|failed|missing> <active since epoch|0>
 # Stopping doesn't disable the service: it starts again at the next boot.
 set -euo pipefail
 # shellcheck source=../lib/common.sh
@@ -25,10 +25,15 @@ installed() {
 }
 status_line() {
 	local vpn="$1" unit state since=0
-	unit=$(unit_for "$vpn")
-	if ! installed "$vpn"; then printf 'SERVICE\t%s\tmissing\t0\n' "$vpn"; return; fi
-	state=$(systemctl is-active "$unit" 2>/dev/null || true)
-	[[ -n "$state" ]] || state=unknown
+	if addon_on "$vpn"; then
+		unit=$(addon_get "$vpn" UNITS); unit=${unit%% *} state=$(addon_state "$vpn")
+		[[ "$state" != none ]] || state=missing          # it has no service of its own
+	else
+		unit=$(unit_for "$vpn")
+		if ! installed "$vpn"; then printf 'SERVICE\t%s\tmissing\t0\n' "$vpn"; return; fi
+		state=$(systemctl is-active "$unit" 2>/dev/null || true)
+		[[ -n "$state" ]] || state=unknown
+	fi
 	if [[ "$state" == active ]]; then
 		since=$(systemctl show -p ActiveEnterTimestamp --value "$unit" 2>/dev/null)
 		since=$( [[ -n "$since" ]] && date -d "$since" +%s 2>/dev/null || echo 0)
@@ -44,9 +49,14 @@ fi
 
 target="${1:-}" action="${2:-}"
 # an add-on's services (vpn-addon) go through it
-if [[ -f "$ADDON_DIR/$target.conf" ]] && [[ "$action" =~ ^(start|stop|restart)$ ]]; then exec /usr/local/sbin/vpn-addon service "$target" "$action"; fi
+if addon_on "$target"; then
+	case "$action" in
+		start|stop|restart) exec /usr/local/sbin/vpn-addon service "$target" "$action" ;;
+		status) status_line "$target"; exit 0 ;;
+	esac
+fi
 case "$target" in openvpn|wireguard|reality) vpns=("$target") ;; all) vpns=(openvpn wireguard); have_reality && vpns+=(reality) ;; *)
-	echo "usage: vpn-service <openvpn|wireguard|reality|all> <start|stop|restart|status> | vpn-service reboot" >&2; exit 64 ;; esac
+	echo "usage: vpn-service <openvpn|wireguard|reality|all|an add-on's id> <start|stop|restart|status> | vpn-service reboot" >&2; exit 64 ;; esac
 case "$action" in start|stop|restart|status) ;; *) echo "action must be start, stop, restart or status" >&2; exit 64 ;; esac
 
 rc=0

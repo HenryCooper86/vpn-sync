@@ -8,7 +8,6 @@ import AppKit
 
 struct Theme: Identifiable, Equatable {
     let id: String
-    let name: String
     let dark: Bool
     let deep: Color       // backdrop base
     let glowA: Color      // soft glow, one corner
@@ -16,10 +15,10 @@ struct Theme: Identifiable, Equatable {
     let online: Color     // "connected" (Apple system green)
     var scheme: ColorScheme { dark ? .dark : .light }
 
-    static let light = Theme(id: "light", name: "Light", dark: false,
+    static let light = Theme(id: "light", dark: false,
         deep: Color(hex: 0xEEF0F4), glowA: Color(hex: 0xD8E3F1), glowB: Color(hex: 0xE5E1EE),
         online: Color(hex: 0x28A745))
-    static let dark = Theme(id: "dark", name: "Dark", dark: true,
+    static let dark = Theme(id: "dark", dark: true,
         deep: Color(hex: 0x16181D), glowA: Color(hex: 0x27303D), glowB: Color(hex: 0x2E2A3C),
         online: Color(hex: 0x30D158))
 }

@@ -32,11 +32,18 @@ English | [简体中文](guide.zh-CN.md)
 - **Devices:** add or remove one or many, on every VPN at once. Names are checked first.
 - **Usage limits:** a daily or monthly limit per device that alerts at 80% and 100%, or also pauses
   it. Pause by hand too: the device stays connected, and nothing is revoked.
+- **Last day:** the last day a device has internet, for a guest or a trial. After it the device is
+  paused on every VPN until you change the day; nothing is revoked, and its profiles stay the same.
 - **Services:** start, stop or restart each VPN, or reboot the server. Each asks first.
 - **Ports:** move OpenVPN or WireGuard to another port. The server, its firewall, every profile and
   the Lightsail firewall change together.
 - **A second OpenVPN port:** for example UDP 1194 next to TCP 443. New profiles list both, so a
   client can try the second when the first doesn't answer. Older profiles keep working.
+
+- **Alerts from the server** (Settings → Alerts): each server can message you by itself through ntfy,
+  Telegram or a webhook, also while your Mac and iPhone are off: a VPN that failed or works again, a
+  restart, a new IP, memory or disk over 90%, and devices that reached a limit or their last day. Off
+  until you set it up.
 
 ## Profiles and IP changes
 
@@ -120,7 +127,9 @@ vpn-sync --remove a,b <server>             remove devices
 vpn-sync status | watch <server>           who's connected, once or live
 vpn-sync usage | limits [server...]        data per device; only those with a limit
 vpn-sync limit <server> <device> --daily 2GB --monthly 50GB --action alert|pause
+vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>    its last day with internet
 vpn-sync pause | resume <server> <device>
+vpn-sync alerts <server> set ntfy|telegram|webhook | status | test | off
 vpn-sync ports [server...]                 ports, and each device's port
 vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port>
 vpn-sync ports fallback <server> on | off  OpenVPN's second port
@@ -161,20 +170,30 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   and GitHub. Subscriptions use Let's Encrypt. The Mac refreshes the country table from GitHub about once a month.
 - **Country flags** come from that offline table; no device address is looked up online.
 - **Keys:** on the Mac in `~/.config/vpn-sync/`, readable by you; the Lightsail key is in the Keychain.
-  On the iPhone in its Keychain, with Face ID.
+  On the iPhone in its Keychain, on that device only; Face ID locks the app, not the Keychain items.
 - **iPhone export:** encrypted (AES-GCM) with a passphrase shown once.
 - **Blocking alerts** use a WireGuard peer made only for them on each server. It isn't a device and
   carries no traffic.
 - **The 24-hour report** keeps 7 days on the server, readable by root. Of a device's address it keeps
   only the network (203.0.113.0, not the full address). Removing a device removes its record.
+- **Alerts from the server** go through the service you choose, which can read them: they name the
+  server and the device, never where it connects from. The address is kept on the server, readable by
+  root, and not on the Mac.
 - **Subscription addresses** hold a device's VPN secrets. Treat them like passwords;
   `vpn-sync sub <server> rotate <device>` replaces one.
 
 ## Limits worth knowing
 
-- **Usage, limits and Pause** cover OpenVPN and WireGuard. A paused device can still use Reality or an
-  add-on VPN; remove the device to cut those off.
-- **Removing a device** revokes its OpenVPN certificate, which can't be undone.
+- **Usage and limits** count OpenVPN and WireGuard data. A pause (by hand, at a limit or after a last
+  day) also takes the device out of Reality and the add-on VPNs, which restarts them for a moment. A
+  VPN from your own script isn't covered; remove the device to cut that off.
+- **Removing a device** revokes its OpenVPN certificate, which can't be undone, and ends its
+  subscription address at once. If it's connected over OpenVPN, that restarts for a few seconds so it's
+  cut off now; the others reconnect by themselves.
+- **What was there stays:** an Xray or AdGuard Home that VPN Sync didn't set up, and profiles of other
+  servers in the same folder, are left alone.
+- **Subscriptions** need TCP 80. With AdGuard Home on it, remove that, turn subscriptions on and install
+  it again (its panel is then on port 3001).
 - **OpenVPN speeds** update once a minute, with its status file. Connects show within seconds.
 - **A WireGuard device** counts as connected while its last handshake is under 3 minutes old.
 - **Phones and TVs** can't be updated remotely: after an IP change they need their profile again.

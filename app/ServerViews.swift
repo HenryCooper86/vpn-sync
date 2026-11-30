@@ -65,6 +65,57 @@ extension Model {
         if case .working = status { status = .idle }
         return r
     }
+
+    /// Renames a server (the Servers sheet and the menu bar share this). The CLI moves its stats
+    /// files, so its watcher is saved and stopped first; the Mac's own per-server settings follow
+    /// the new name. Returns an error message, or nil.
+    func renameServer(_ old: String, to new: String) async -> String? {
+        let w = watchers[old]
+        w?.stop(); watchers[old] = nil; parkedServers.insert(old)
+        let (code, out) = await cli(["server", "rename", old, new], label: String(localized: "Renaming \(old)…"))
+        parkedServers.remove(old)
+        guard code == 0 else {
+            if let w { watchers[old] = w; if monitoring { w.start() } }
+            return String(localized: "Not renamed: \(lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: ""))")
+        }
+        let d = UserDefaults.standard
+        func move(_ key: String) { if let v = d.object(forKey: "\(key)\(old)") { d.set(v, forKey: "\(key)\(new)"); d.removeObject(forKey: "\(key)\(old)") } }
+        move("allowanceAlert."); move("healthAlert.")
+        // "server/…" keys: pinned devices, chosen device types, usage alerts already sent
+        func renamed(_ k: String) -> String { k.hasPrefix("\(old)/") ? "\(new)/" + k.dropFirst(old.count + 1) : k }
+        if let pinned = d.string(forKey: "pinned") {
+            d.set(pinned.split(separator: "\n").map { renamed(String($0)) }.joined(separator: "\n"), forKey: "pinned")
+        }
+        if let kinds = d.dictionary(forKey: "deviceKinds") as? [String: String] {
+            d.set(Dictionary(kinds.map { (renamed($0.key), $0.value) }, uniquingKeysWith: { a, _ in a }), forKey: "deviceKinds")
+        }
+        if let sent = d.stringArray(forKey: "usageAlertsSent") { d.set(sent.map(renamed), forKey: "usageAlertsSent") }
+        // what's held in memory under the old name is read again under the new one
+        instanceStates[old] = nil; allowances[old] = nil; allowanceErrors[old] = nil; reach[old] = nil
+        reachAlerted[old] = nil; reachMisses[old] = nil; usageByServer[old] = nil; usageEvents[old] = nil
+        unreachableNotified.remove(old)
+        reloadServers(select: server == old ? new : nil)
+        return nil
+    }
+
+    /// Removes a server from VPN Sync (the Servers sheet and the menu bar share this). Returns why
+    /// the CLI refused, or nil.
+    func removeServer(_ s: String) async -> String? {
+        let w = watchers[s]
+        w?.stop(); watchers[s] = nil; parkedServers.insert(s)       // its stats are saved before the files go
+        let (code, out) = await cli(["server", "remove", s], label: String(localized: "Removing \(s)…"))
+        parkedServers.remove(s)
+        guard code == 0 else {
+            if let w { watchers[s] = w; if monitoring { w.start() } }
+            // e.g. "edge-2 connects through edge-1; change that first"
+            let why = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "")
+            return why.isEmpty ? String(localized: "unknown error") : why
+        }
+        let wasSelected = server == s
+        reloadServers()
+        if wasSelected && !server.isEmpty { await check() }
+        return nil
+    }
 }
 
 /// Live command output, for sheets.
@@ -146,14 +197,10 @@ struct ServerListSheet: View {
         renameBusy = true
         let to = newName
         Task {
-            let (code, out) = await m.cli(["server", "rename", old, to], label: String(localized: "Renaming \(old)…"))
+            let err = await m.renameServer(old, to: to)
             renameBusy = false
-            if code == 0 {
-                renaming = nil; error = nil
-                m.reloadServers(select: m.server == old ? to : nil)
-            } else {
-                error = String(localized: "Not renamed: \(lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: ""))")
-            }
+            if err == nil { renaming = nil }
+            error = err
         }
     }
 
@@ -236,12 +283,7 @@ struct ServerListSheet: View {
         .alert("Remove “\(removing?.name ?? "")” from VPN Sync?", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { ref in
             Button("Remove", role: .destructive) {
-                Task {
-                    let (code, out) = await m.cli(["server", "remove", ref.name], label: String(localized: "Removing server…"))
-                    error = code == 0 ? nil : lastLines(out)
-                    m.reloadServers()
-                    if !m.server.isEmpty { await m.check() }
-                }
+                Task { error = await m.removeServer(ref.name) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
@@ -275,8 +317,8 @@ struct AddServerSheet: View {
     private var problem: String? {
         if !name.isEmpty && !isValidServerName(name) { return String(localized: "Name: use letters, numbers, - and _ (no spaces).") }
         if m.servers.contains(name) { return String(localized: "A server named “\(name)” already exists.") }
-        if !host.isEmpty && !isValidHost(host) { return "Address: an IP address or hostname." }
-        if Int(port).map({ !(1...65535).contains($0) }) ?? true { return "SSH port must be 1–65535." }
+        if !host.isEmpty && !isValidHost(host) { return String(localized: "Address: an IP address or hostname.") }
+        if Int(port).map({ !(1...65535).contains($0) }) ?? true { return String(localized: "SSH port must be 1–65535.") }
         if useJump && !privateIP.isEmpty && !isIPv4(privateIP) { return String(localized: "Private IP must be an IPv4 address.") }
         return nil
     }
@@ -436,7 +478,7 @@ struct EditServerSheet: View {
     private var problem: String? {
         if !isValidHost(info.host) { return String(localized: "Address: an IP address or hostname.") }
         if info.user.isEmpty { return String(localized: "SSH user is required.") }
-        if Int(info.port).map({ !(1...65535).contains($0) }) ?? true { return "SSH port must be 1–65535." }
+        if Int(info.port).map({ !(1...65535).contains($0) }) ?? true { return String(localized: "SSH port must be 1–65535.") }
         if useJump && (info.jump.isEmpty || !isIPv4(info.privateIP)) { return String(localized: "Choose a server to go through and its private IPv4.") }
         return nil
     }
@@ -526,7 +568,7 @@ struct EditServerSheet: View {
         var args = ["server", "edit", name, "--host", info.host, "--user", info.user, "--port", info.port,
                     "--jump", useJump ? info.jump : "none"]
         if useJump { args += ["--private-ip", info.privateIP] }
-        if !info.region.isEmpty { args += ["--region", info.region] }
+        args += ["--region", info.region.trimmingCharacters(in: .whitespaces)]     // empty clears it
         if !newKey.isEmpty { args += ["--key", newKey] }
         if !newHostKey.isEmpty { args += ["--hostkey-line", newHostKey] }
         let (code, out) = await m.cli(args, label: String(localized: "Saving \(name)…"))

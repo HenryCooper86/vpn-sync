@@ -8,7 +8,7 @@ servers, the fastest one that answers picked automatically, and the routing: pri
 destinations direct, everything else through the VPN). YAML is written as JSON, which YAML
 includes, so no value can break out of its quotes.
 """
-import base64, json, os, sys, urllib.parse as u
+import base64, json, os, re, sys, urllib.parse as u
 
 
 def node(link, label):
@@ -18,13 +18,14 @@ def node(link, label):
         raise ValueError("not a link this can use")
     base = {"server": l.hostname, "port": l.port, "udp": True}
     if l.scheme == "vless":
+        flow = {"flow": q["flow"]} if q.get("flow") else {}
         return dict(base, name=f"{label} Reality", type="vless", uuid=l.username, network="tcp", tls=True,
-                    flow=q["flow"], servername=q["sni"], **{"client-fingerprint": q.get("fp", "chrome"),
+                    servername=q["sni"], **flow, **{"client-fingerprint": q.get("fp", "chrome"),
                     "reality-opts": {"public-key": q["pbk"], "short-id": q["sid"]}})
     if l.scheme == "hysteria2":
+        obfs = {"obfs": q["obfs"], "obfs-password": q["obfs-password"]} if q.get("obfs") else {}
         return dict(base, name=f"{label} Hysteria2", type="hysteria2", password=u.unquote(l.username),
-                    obfs=q["obfs"], sni=q["sni"], alpn=["h3"], **{"obfs-password": q["obfs-password"],
-                    "skip-cert-verify": q.get("insecure") == "1"})
+                    sni=q["sni"], alpn=["h3"], **obfs, **{"skip-cert-verify": q.get("insecure") == "1"})
     if l.scheme == "ss":
         pad = l.username + "=" * (-len(l.username) % 4)
         method, pw = base64.urlsafe_b64decode(pad).decode().split(":", 1)
@@ -32,6 +33,11 @@ def node(link, label):
     return dict(base, name=f"{label} TUIC", type="tuic", uuid=l.username, password=u.unquote(l.password or ""),
                 sni=q["sni"], alpn=["h3"], **{"congestion-controller": q.get("congestion_control", "bbr"),
                 "udp-relay-mode": q.get("udp_relay_mode", "native"), "skip-cert-verify": q.get("allow_insecure") == "1"})
+
+
+def yaml(conf):
+    """JSON, with what JSON allows as is but YAML doesn't written as escapes."""
+    return re.sub("[\x7f-\x9f\u2028\u2029\ufeff]", lambda m: "\\u%04x" % ord(m.group()), json.dumps(conf, indent=1, ensure_ascii=False))
 
 
 def render(sources):
@@ -42,8 +48,9 @@ def render(sources):
                 continue
             try:
                 n = node(link, label)
-            except (KeyError, ValueError, TypeError):
-                continue                       # one bad link doesn't take the rest down
+            except (KeyError, ValueError, TypeError) as e:      # one bad link doesn't take the rest down
+                print("%s: left out a %s link (%s)" % (label, link.split(":")[0][:12], type(e).__name__), file=sys.stderr)
+                continue
             if n["name"] in names:
                 continue
             names.add(n["name"]); nodes.append(n)
@@ -63,7 +70,7 @@ def render(sources):
              "url": "https://www.gstatic.com/generate_204"}],
         "rules": ["GEOSITE,private,DIRECT", "GEOIP,private,DIRECT,no-resolve", "GEOSITE,cn,DIRECT", "GEOIP,CN,DIRECT", "MATCH,VPN"],
     }
-    return base64.b64encode(("\n".join(links) + "\n").encode()).decode(), json.dumps(conf, indent=1, ensure_ascii=False)
+    return base64.b64encode(("\n".join(links) + "\n").encode()).decode(), yaml(conf)
 
 
 def main():
@@ -72,7 +79,7 @@ def main():
     for a in sys.argv[2:]:
         label, path = a.split("=", 1)
         if os.path.isfile(path):
-            src.append((label, open(path, encoding="utf-8").read()))
+            src.append((label, open(path, encoding="utf-8", errors="replace").read()))
     links, clash = render(src)
     os.makedirs(out, exist_ok=True)
     for name, text in (("links", links), ("clash.yaml", clash)):

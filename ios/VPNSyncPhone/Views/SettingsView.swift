@@ -11,6 +11,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var picking = false
     @State private var removing: String?
+    @State private var removingKey = false
 
     var body: some View {
         NavigationStack {
@@ -26,6 +27,19 @@ struct SettingsView: View {
                     Button("Import Servers…", systemImage: "square.and.arrow.down") { picking = true }
                 } header: { Text("Servers") } footer: {
                     Text("On the Mac: VPN Sync Settings → iPhone → Export for iPhone…, then AirDrop the file here and open it with VPN Sync. Importing again updates the servers.")
+                }
+                if store.awsKey != nil {
+                    Section {
+                        Button("Remove Lightsail Key…", role: .destructive) { removingKey = true }
+                            .confirmationDialog("Remove the Lightsail key from this iPhone?", isPresented: $removingKey, titleVisibility: .visible) {
+                                Button("Remove Key", role: .destructive) {
+                                    store.removeLightsailKey()
+                                    store.show(String(localized: "Key removed from the Keychain."))
+                                }
+                            } message: { Text("This iPhone can't stop and start servers or read their data allowance until you import the key again. The key itself keeps working; delete it in AWS if it shouldn't.") }
+                    } header: { Text("Lightsail") } footer: {
+                        Text("Imported from the Mac, for stopping and starting servers. It's in this iPhone's Keychain.")
+                    }
                 }
                 Section {
                     Toggle("Lock with Face ID", isOn: $store.lockEnabled)
@@ -68,11 +82,15 @@ struct SettingsView: View {
     }
 }
 
-/// Reads a picked or opened file (they may need security-scoped access).
+/// Reads a picked or opened file (they may need security-scoped access). A file opened from AirDrop
+/// or Mail arrives as a copy in the app's own folders, where nothing would ever delete it.
 func readImport(_ url: URL) -> Data? {
     let scoped = url.startAccessingSecurityScopedResource()
     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-    return try? Data(contentsOf: url)
+    guard let data = try? Data(contentsOf: url) else { return nil }
+    let home = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path + "/"
+    if url.resolvingSymlinksInPath().path.hasPrefix(home) { try? FileManager.default.removeItem(at: url) }
+    return data
 }
 
 struct ImportSheet: View {
@@ -119,9 +137,9 @@ struct ImportSheet: View {
             working = false
             switch result {
             case .failure(let e): error = e.localizedDescription
-            case .success:
+            case .success(let payload):
                 do {
-                    let n = try store.importBundle(data, passphrase: phrase)
+                    let n = try store.importBundle(payload)
                     store.show(n == 1 ? String(localized: "Imported 1 server.") : String(localized: "Imported \(n) servers."))
                     dismiss()
                 } catch { self.error = error.localizedDescription }

@@ -1,9 +1,12 @@
 # sing-box, the engine behind the catalog's Hysteria2, Shadowsocks 2022 and TUIC add-ons. Sourced
 # by their scripts (after common.sh). Each add-on runs its own sing-box (vpnsync-<id>.service,
-# as nobody) with its config in /etc/vpn-sync/addons/<id>/config.json; one user per device.
+# as nobody) with its config in /etc/vpn-sync/addons/<id>/config.json; one user per device. Suspended
+# users are kept in /etc/vpn-sync/addons/<id>.held.
 SB_BIN=/usr/local/bin/sing-box
+SB_OURS="$ADDON_DIR/.sing-box"          # there when this installed the binary
 
-sb_dir() { echo "$ADDON_DIR/$1"; }
+sb_dir() { echo "$ADDON_DIR/${1:?}"; }
+sb_held() { echo "$ADDON_DIR/${1:?}.held"; }
 
 # the binary, from SagerNet/sing-box's newest release (checked against GitHub's SHA-256)
 sb_install() {
@@ -13,7 +16,8 @@ sb_install() {
 	tmp=$(mktemp -d)
 	tag=$(gh_download SagerNet/sing-box "sing-box-[0-9.]+-linux-$arch\.tar\.gz" "$tmp/sb.tgz") || { rm -rf "$tmp"; return 1; }
 	tar xzf "$tmp/sb.tgz" -C "$tmp"
-	install -m 755 "$(find "$tmp" -type f -name sing-box | head -1)" "$SB_BIN"
+	install -m 755 "$(find "$tmp" -type f -name sing-box -print -quit)" "$SB_BIN"
+	mkdir -p "$ADDON_DIR"; touch "$SB_OURS"
 	rm -rf "$tmp"
 	echo "installed sing-box $tag"
 }
@@ -34,7 +38,7 @@ After=network-online.target
 Wants=network-online.target
 [Service]
 User=nobody
-Group=nogroup
+Group=$(nobody_group)
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
@@ -47,68 +51,52 @@ EOF
 	systemctl daemon-reload
 }
 
-# files readable by the service (nobody, group nogroup) and nobody else
-sb_perms() { local d; d=$(sb_dir "$1"); chgrp -R nogroup "$d" 2>/dev/null || chgrp -R nobody "$d"; chmod 750 "$d"; chmod 640 "$d"/*; }
+# files readable by the service (nobody and its group) and nobody else
+sb_perms() { local d; d=$(sb_dir "$1"); chgrp -R "$(nobody_group)" "$d"; chmod 750 "$d"; chmod 640 "$d"/*; }
 
 sb_restart() { # sb_restart ID PROTO PORT
 	"$SB_BIN" check -c "$(sb_dir "$1")/config.json" || { echo "sing-box says the config is wrong" >&2; return 1; }
 	systemctl enable "vpnsync-$1.service" >/dev/null 2>&1
-	systemctl restart "vpnsync-$1.service"
-	local f; [[ $2 == tcp ]] && f=-Hltn || f=-Hlun
-	for _ in 1 2 3 4 5 6 7 8; do ss $f "sport = :$3" | grep -q . && return 0; sleep 1; done
+	systemctl reset-failed "vpnsync-$1.service" 2>/dev/null || true      # several restarts in a row aren't a crash loop
+	systemctl restart "vpnsync-$1.service" && wait_listening "$2" "$3" && return 0
 	journalctl -u "vpnsync-$1" -n 5 --no-pager >&2 || true
 	echo "$1 isn't listening on ${2^^} $3" >&2; return 1
 }
 
 sb_remove() { # sb_remove ID
 	systemctl disable --now "vpnsync-$1.service" >/dev/null 2>&1 || true
-	rm -f "/etc/systemd/system/vpnsync-$1.service"; systemctl daemon-reload
-	rm -rf "$(sb_dir "$1")"
+	fw_close "$1"
+	rm -f "/etc/systemd/system/vpnsync-${1:?}.service" "$(sb_held "$1")"; systemctl daemon-reload
+	rm -rf "${ADDON_DIR:?}/${1:?}"
 	# the binary goes with the last sing-box add-on
-	ls /etc/systemd/system/vpnsync-*.service >/dev/null 2>&1 || rm -f "$SB_BIN"
+	if [[ -f "$SB_OURS" ]] && ! grep -qsF "ExecStart=$SB_BIN " /etc/systemd/system/vpnsync-*.service; then rm -f "$SB_BIN" "$SB_OURS"; fi
 }
 
-# sb_users ID add|remove|list NAME...: edits the inbound's users. New users get credentials from
-# the add-on's sb_new_user (python expression for one user, with n = the name).
-sb_users() {
-	local id="$1" op="$2"; shift 2
-	python3 - "$(sb_dir "$id")/config.json" "$op" "${SB_NEW_USER:-}" "$@" <<'PY'
-import json, os, sys, uuid, base64, secrets
-path, op, gen, names = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
-c = json.load(open(path)); inb = c["inbounds"][0]; users = inb.setdefault("users", [])
-have = {u["name"] for u in users}
-if op == "add":
-    for n in names:
-        if n not in have: users.append(eval(gen, {"uuid": uuid, "base64": base64, "secrets": secrets, "n": n}))
-elif op == "remove":
-    inb["users"] = [u for u in users if u["name"] not in names]
-elif op == "list":
-    for u in users: print(json.dumps(u))
-    sys.exit()
-st = os.stat(path); tmp = path + ".new"
-with open(tmp, "w") as f: json.dump(c, f, indent=2)
-os.chmod(tmp, 0o640); os.chown(tmp, st.st_uid, st.st_gid); os.replace(tmp, path)
-PY
-}
+# sb_users ID add|remove|suspend|unsuspend|list NAME...: the inbound's users (link_users). New users get
+# credentials from the add-on's SB_NEW_USER.
+sb_users() { local id="$1" op="$2"; shift 2; link_users "$(sb_dir "$id")/config.json" "$(sb_held "$id")" singbox "${SB_NEW_USER:-}" "$op" "$@"; }
 
 # sb_links ID [NAME...]: writes each user's link with sb_link (a function of the add-on: prints
 # the link for one user JSON on stdin); without names, all of them, and drops links of gone users
 sb_links() {
 	local id="$1"; shift
 	local ip; ip=$(public_ipv4)
-	local u n
+	local u n f all have=""
+	all=$(sb_users "$id" list) || return 1
 	while IFS= read -r u; do
+		[[ -n "$u" ]] || continue
 		n=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["name"])' "$u")
-		[[ $# -eq 0 ]] || printf '%s\n' "$@" | grep -qx "$n" || continue
+		have+="$n"$'\n'
+		[[ $# -eq 0 || " $* " == *" $n "* ]] || continue
 		link_write "$id" "$n" "$(sb_link "$ip" "$u")"
-	done < <(sb_users "$id" list)
-	local f
+	done <<< "$all"
 	for f in "$LINKS_DIR/$id"/*.txt; do
 		[[ -f "$f" ]] || continue
 		n=$(basename "$f" .txt)
-		sb_users "$id" list | grep -q "\"name\": \"$n\"" || rm -f "$f" "$LINKS_DIR/$id/$n-qr.png"
+		has_line "$n" "$have" || sb_drop "$id" "$n"
 	done
 }
+sb_drop() { rm -f "${LINKS_DIR:?}/${1:?}/${2:?}.txt" "${LINKS_DIR:?}/${1:?}/${2:?}-qr.png"; }
 
 # the common actions, for an add-on script that defines ID, NAME, PROTO, PORT, sb_config and sb_link
 sb_main() {
@@ -117,22 +105,27 @@ sb_main() {
 		install)
 			[[ $# -ge 2 ]] && PORT="$2"
 			sb_install
-			mkdir -p "$(sb_dir "$ID")"
-			sb_config > "$(sb_dir "$ID")/config.json"
+			mkdir -p "$(sb_dir "$ID")"; chmod 700 "$(sb_dir "$ID")"
+			( umask 077; sb_config > "$(sb_dir "$ID")/config.json" )
+			sb_users "$ID" remove >/dev/null          # (no devices yet, and nobody let in)
 			sb_perms "$ID"; sb_unit "$ID"
 			if ! sb_restart "$ID" "$PROTO" "$PORT"; then sb_remove "$ID"; return 1; fi
+			fw_open "$ID" "$(sb_ports)" || echo "! couldn't open $(sb_ports) in this server's firewall" >&2
 			echo "$NAME listens on ${PROTO^^} $PORT"
 			echo "PORTS=$(sb_ports)"
 			;;
 		uninstall) sb_remove "$ID"; echo "$NAME removed" ;;
 		users)
-			local op="$1"; shift
-			sb_users "$ID" "$op" "$@"; sb_perms "$ID"
-			systemctl restart "vpnsync-$ID.service"
-			if [[ $op == add ]]; then sb_links "$ID" "$@"; else for n in "$@"; do rm -f "$LINKS_DIR/$ID/$n.txt" "$LINKS_DIR/$ID/$n-qr.png"; done; fi
+			local op="$1" n port; shift
+			port=$(sb_ports)          # "udp 8444", or "tcp 8388 udp 8388"
+			change_users "sb_restart $ID ${port%% *} ${port##* }" "$(sb_dir "$ID")/config.json" "$(sb_held "$ID")" singbox "$SB_NEW_USER" "$op" "$@" || return 1
+			case "$op" in
+				add) sb_links "$ID" "$@" ;;
+				remove) for n in "$@"; do sb_drop "$ID" "$n"; done ;;
+			esac
 			;;
 		profiles) sb_links "$ID" ;;
 		info) echo "PORTS=$(sb_ports)" ;;
-		*) echo "usage: $0 meta | install [proto port] | uninstall | users add|remove NAME... | profiles | info" >&2; return 64 ;;
+		*) echo "usage: $0 meta | install [proto port] | uninstall | users add|remove|suspend|unsuspend NAME... | profiles | info" >&2; return 64 ;;
 	esac
 }

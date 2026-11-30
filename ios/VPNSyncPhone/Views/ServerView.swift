@@ -48,7 +48,7 @@ struct ServerView: View {
                 switch tab {
                 case .devices:
                     DevicesList(live: live, selected: $selected, selecting: selecting, selection: $selection,
-                                onPause: { n, p in pause(n, p) }, onRemove: { removing = $0 })
+                                onPause: { n, p in Task { await live.setPaused(n, p) } }, onRemove: { removing = $0 })
                 case .traffic: TrafficSection(live: live)
                 case .activity: ActivitySection(live: live)
                 }
@@ -120,6 +120,11 @@ struct ServerView: View {
             Text("Their OpenVPN certificates are revoked, WireGuard peers removed. Their profiles stop working. This can't be undone.")
         }
         .refreshable { live.restart() }
+        // the import sheet is next: it can't be shown while one of these is
+        .onChange(of: store.pendingImport) { _, d in
+            guard d != nil else { return }
+            selected = nil; adding = false; reporting = false; removing = nil; confirm = nil; powerHelp = false; confirmUpdate = false
+        }
         .sheet(item: $selected) { d in DeviceSheet(server: name, device: d, live: live) }
         .sheet(isPresented: $adding) { AddDeviceSheet(server: name, live: live) }
         .sheet(isPresented: $reporting) { ServerReportSheet(server: name, live: live) }
@@ -439,14 +444,17 @@ struct ServerView: View {
         .task(id: "\(name)/\(store.canPower(name))") { await store.refreshAllowance(name) }
     }
 
-    /// Green: every port of this VPN answered from here. Orange: one didn't. Grey: not running.
+    /// Green: every port of this VPN answered from here. Orange: one didn't. Grey: not running, or
+    /// one couldn't be checked.
     @ViewBuilder private func reachDot(_ vpn: String) -> some View {
         let probes = live.reach?.probes.filter { $0.vpn == vpn } ?? []
         if !probes.isEmpty {
             let ok = probes.allSatisfy { $0.result.ok }
             let off = vpn != "ssh" && live.notRunning(vpn)
-            Circle().fill(ok ? Color.green : off ? Color.gray : Color.orange).frame(width: 7, height: 7)
-                .accessibilityLabel(ok ? String(localized: "answers from this network") : off ? String(localized: "not running") : String(localized: "no answer from this network"))
+            let silent = probes.contains { $0.result == .noAnswer || $0.result == .refused }
+            Circle().fill(ok ? Color.green : off || !silent ? Color.gray : Color.orange).frame(width: 7, height: 7)
+                .accessibilityLabel(ok ? String(localized: "answers from this network") : off ? String(localized: "not running")
+                                    : silent ? String(localized: "no answer from this network") : String(localized: "Not checked"))
         }
     }
 
@@ -461,7 +469,8 @@ struct ServerView: View {
                 .font(.caption.weight(.semibold)).disabled(live.reaching)
         }
         .padding(.top, 4)
-        .task(id: live.ports.isEmpty) { if live.reach == nil && !live.ports.isEmpty { await live.checkReach() } }
+        // each time the server is opened, and again on another network
+        .task(id: "\(live.recheck)/\(live.ports.isEmpty)") { if !live.ports.isEmpty { await live.checkReach() } }
     }
 
     private var reachBlocked: [PortProbe] { (live.reach?.silent ?? []).filter { !live.notRunning($0.vpn) } }
@@ -471,6 +480,20 @@ struct ServerView: View {
             return live.reaching ? String(localized: "Checking each VPN from this network…") : String(localized: "Check whether each VPN gets through from this network.")
         }
         let blocked = reachBlocked
+        // ports with no check (or no key for it): nothing is known about them
+        let unchecked = r.probes.filter { p in
+            if case .failed = p.result { return p.vpn != "ssh" && !live.notRunning(p.vpn) }
+            return false
+        }
+        if blocked.isEmpty, !unchecked.isEmpty {
+            let list = ListFormatter.localizedString(byJoining: unchecked.map { "\(portLabel($0.vpn)) \($0.proto.uppercased()) \($0.port)" })
+            if r.probes.contains(where: { $0.vpn != "ssh" && $0.result.ok }) {
+                return String(localized: "Every VPN that could be checked answers from \(r.network). Not checked: \(list).")
+            }
+            if r.anyAnswered || r.probes.allSatisfy({ if case .failed = $0.result { return true }; return false }) {
+                return String(localized: "Not checked from \(r.network): \(list).")
+            }
+        }
         if blocked.isEmpty {
             return r.anyAnswered ? String(localized: "Every running VPN answers from \(r.network).")
                                  : String(localized: "Nothing on \(name) answers from \(r.network). The server may be down, or its address blocked here.")
@@ -514,7 +537,9 @@ struct ServerView: View {
                 ? String(localized: "The Lightsail instance shuts down: every device is disconnected until you start it again.")
                 : String(localized: "The Lightsail instance shuts down: every device is disconnected until you start it again. Without a static IP it gets a new address when it starts; phones and TVs then need their WireGuard profiles again.")) + " " + fw
         }
-        return confirm?.action == "reboot" ? String(localized: "Every device is disconnected for about a minute.") : String(localized: "Devices on it reconnect on their own.")
+        return confirm?.action == "reboot" ? String(localized: "Every device is disconnected for about a minute.")
+            : confirm?.action == "stop" ? String(localized: "Devices on it are disconnected and can't connect until you start it again.")
+            : String(localized: "Devices on it reconnect on their own.")
     }
 
     private var updateMessage: String {
@@ -541,6 +566,9 @@ struct ServerView: View {
         case "inactive": return String(localized: "stopped")
         case "failed": return String(localized: "failed")
         case "active": return String(localized: "running")
+        case "activating": return String(localized: "starting…")
+        case "deactivating": return String(localized: "stopping…")
+        case "unknown": return String(localized: "unknown")
         default: return state
         }
     }
@@ -556,23 +584,7 @@ struct ServerView: View {
         busy = names.count == 1 ? String(localized: "Removing \(names[0])…") : String(localized: "Removing \(names.count) devices…")
         Task {
             defer { busy = nil }
-            do {
-                _ = try await store.tool(name, "/usr/local/sbin/vpn-remove-client \(names.joined(separator: " "))", timeout: 120 + 40 * names.count)
-                store.show(names.count == 1 ? String(localized: "Removed \(names[0]).") : String(localized: "Removed \(names.count) devices."))
-                selecting = false; selection = []
-            } catch { store.show(error.localizedDescription) }
-            await live.refreshDevices()
-            await live.refreshUsage()
-        }
-    }
-
-    private func pause(_ device: String, _ on: Bool) {
-        Task {
-            do {
-                _ = try await store.tool(name, "/usr/local/sbin/vpn-usage \(on ? "pause" : "resume") \(device)")
-                await live.refreshUsage()
-                store.show(on ? String(localized: "\(device) is paused: connected, but no internet.") : String(localized: "\(device) is back online."))
-            } catch { store.show(error.localizedDescription) }
+            if await live.remove(names) { selecting = false; selection = [] }
         }
     }
 
@@ -636,7 +648,7 @@ struct ServerView: View {
                     _ = try await store.tool(name, "/usr/local/sbin/vpn-service reboot", timeout: 30)
                     store.show(String(localized: "\(name) is rebooting. It's usually back within a minute."))
                 } else {
-                    _ = try await store.tool(name, "/usr/local/sbin/vpn-service \(a.vpn) \(a.action)", timeout: 90)
+                    _ = try await store.tool(name, "/usr/local/sbin/vpn-service \(shellQuoted(a.vpn)) \(a.action)", timeout: 90)
                     store.show(a.action == "stop" ? String(localized: "\(a.vpnLabel): stopped.") : a.action == "start" ? String(localized: "\(a.vpnLabel): started.") : String(localized: "\(a.vpnLabel): restarted."))
                 }
             } catch { store.show(error.localizedDescription) }

@@ -23,12 +23,7 @@ require_root
 interval=0
 [[ "${1:-}" == --watch ]] && { interval="${2:-5}"; [[ "$interval" =~ ^[0-9]+$ && $interval -ge 1 ]] || interval=5; }
 
-OVPN_STATUS=()
-for f in /run/openvpn-server/status-server.log /var/log/openvpn/openvpn-status.log /etc/openvpn/server/openvpn-status.log; do
-	[[ -f "$f" ]] && { OVPN_STATUS=("$f"); break; }
-done
-# the second listener's clients (vpn-openvpn-fallback)
-[[ -f /run/openvpn-server/status-server-b.log ]] && OVPN_STATUS+=(/run/openvpn-server/status-server-b.log)
+mapfile -t OVPN_STATUS < <(ovpn_status_files)
 
 # ADDON <id> <vpn|service> <name>, and a SERVICE line for each add-on with a service
 addons() {
@@ -49,18 +44,13 @@ addons() {
 HEALTH_PREV=""
 health() {
 	local cpu=0 now
-	now=$(awk '/^cpu / {idle=$5+$6; t=0; for (i=2; i<=NF; i++) t+=$i; print t, idle; exit}' /proc/stat)
-	if [[ -z "$HEALTH_PREV" ]]; then sleep 0.3; HEALTH_PREV="$now"; now=$(awk '/^cpu / {idle=$5+$6; t=0; for (i=2; i<=NF; i++) t+=$i; print t, idle; exit}' /proc/stat); fi
+	now=$(awk '/^cpu / {idle=$5+$6; t=0; for (i=2; i<=NF; i++) t+=$i; printf "%.0f %.0f\n", t, idle; exit}' /proc/stat)
+	if [[ -z "$HEALTH_PREV" ]]; then sleep 0.3; HEALTH_PREV="$now"; now=$(awk '/^cpu / {idle=$5+$6; t=0; for (i=2; i<=NF; i++) t+=$i; printf "%.0f %.0f\n", t, idle; exit}' /proc/stat); fi
 	cpu=$(awk -v a="$HEALTH_PREV" -v b="$now" 'BEGIN { split(a, x, " "); split(b, y, " "); dt=y[1]-x[1]; di=y[2]-x[2]; printf "%.0f", (dt > 0 ? 100 * (dt - di) / dt : 0) }')
 	HEALTH_PREV="$now"
-	read -r mt ma < <(awk '/^MemTotal/ {t=$2} /^MemAvailable/ {a=$2} END {print t*1024, a*1024}' /proc/meminfo)
+	read -r mt ma < <(awk '/^MemTotal/ {t=$2} /^MemAvailable/ {a=$2} END {printf "%.0f %.0f\n", t*1024, a*1024}' /proc/meminfo)
 	read -r dt du < <(df -B1 --output=size,used / | awk 'NR==2 {print $1, $2}')
 	printf 'HEALTH\t%s\t%s\t%s\t%s\t%s\t%s\n' "$cpu" "$((mt - ma))" "$mt" "$du" "$dt" "$(cut -d' ' -f1 /proc/loadavg)"
-}
-
-wg_names() { # pubkey<TAB>name<TAB>vpn ip, from wg0.conf comments
-	[[ -f "$WG_CONF" ]] || return 0
-	awk '/^# BEGIN_PEER /{n=$3} /^PublicKey/{k=$3} /^AllowedIPs/{split($3,a,","); sub("/32","",a[1]); if(n!=""){print k"\t"n"\t"a[1]; n=""}}' "$WG_CONF"
 }
 
 snapshot() {
@@ -72,16 +62,18 @@ snapshot() {
 	if [[ ${#OVPN_STATUS[@]} -gt 0 ]]; then
 		awk -F, '
 			$1=="TIME" && FNR==NR {print "OVPNTIME\t"$3}
-			$1=="CLIENT_LIST" && $2!="UNDEF" {ip=$3; p="-"; if (match(ip, /:[0-9]+$/)) { p=substr(ip, RSTART+1); ip=substr(ip, 1, RSTART-1) }
+			$1=="CLIENT_LIST" && $2!="UNDEF" {ip=$3; p="-"; sub(/^(udp|tcp)[46]?(-server)?:/, "", ip)
+				if (match(ip, /:[0-9]+$/)) { p=substr(ip, RSTART+1); ip=substr(ip, 1, RSTART-1) }
+				gsub(/^\[|\]$/, "", ip)
 				print "OVPN\t"$2"\t"ip"\t"$4"\t"$6"\t"$7"\t"$9"\t"p}
 		' "${OVPN_STATUS[@]}"
 	fi
 	if [[ -f "$WG_CONF" ]] && command -v wg >/dev/null; then
-		local names; names=$(wg_names)
-		local probe=""; [[ -f /var/lib/vpn-sync/probe-wg.pub ]] && probe=$(cat /var/lib/vpn-sync/probe-wg.pub)
+		local names; names=$(wg_table)
+		local probe; probe=$(cat /var/lib/vpn-sync/probe-wg*.pub 2>/dev/null | tr '\n' ' ' || true)   # the apps' check peers aren't devices
 		wg show wg0 dump 2>/dev/null | awk -F'\t' -v names="$names" -v probe="$probe" '
-			BEGIN { n=split(names, L, "\n"); for(i=1;i<=n;i++){ split(L[i], f, "\t"); nm[f[1]]=f[2]; vip[f[1]]=f[3] } }
-			NR>1 && $1 != probe { ep=$3; p="-"; if(ep=="(none)") ep="-"; else if (match(ep, /:[0-9]+$/)) { p=substr(ep, RSTART+1); ep=substr(ep, 1, RSTART-1) }
+			BEGIN { n=split(names, L, "\n"); for(i=1;i<=n;i++){ split(L[i], f, "\t"); nm[f[1]]=f[2]; split(f[3], a, "[,/]"); vip[f[1]]=a[1] } }
+			NR>1 && !index(" " probe, " " $1 " ") { ep=$3; p="-"; if(ep=="(none)") ep="-"; else if (match(ep, /:[0-9]+$/)) { p=substr(ep, RSTART+1); ep=substr(ep, 1, RSTART-1) }
 			       gsub(/^\[|\]$/,"",ep)
 			       name=($1 in nm)?nm[$1]:substr($1,1,8)
 			       print "WG\t"name"\t"ep"\t"vip[$1]"\t"$6"\t"$7"\t"$5"\t"p }'
@@ -102,23 +94,16 @@ events_since() { # OpenVPN connect/disconnect lines (both ports) from the journa
 }
 
 ports() { # what each VPN and SSH listen on (from their configs; the cloud firewall must allow these)
-	local p proto
-	if [[ -f "$OVPN_SERVER_CONF" ]]; then
-		p=$(awk '$1=="port"{print $2; exit}' "$OVPN_SERVER_CONF"); proto=$(awk '$1=="proto"{print $2; exit}' "$OVPN_SERVER_CONF")
-		case "$proto" in tcp*) proto=tcp ;; *) proto=udp ;; esac
-		printf 'PORT\topenvpn\t%s\t%s\n' "$proto" "${p:-1194}"
-	fi
-	if [[ -f "$OVPN_FALLBACK_CONF" ]]; then
-		p=$(awk '$1=="port"{print $2; exit}' "$OVPN_FALLBACK_CONF"); proto=$(awk '$1=="proto"{print $2; exit}' "$OVPN_FALLBACK_CONF")
-		case "$proto" in tcp*) proto=tcp ;; *) proto=udp ;; esac
-		printf 'PORT\topenvpn\t%s\t%s\n' "$proto" "${p:-1194}"
-	fi
+	local p f
+	for f in "$OVPN_SERVER_CONF" "$OVPN_FALLBACK_CONF"; do
+		[[ -f "$f" ]] && printf 'PORT\topenvpn\t%s\t%s\n' "$(ovpn_proto "$f")" "$(ovpn_port "$f")"
+	done
 	if [[ -f "$WG_CONF" ]]; then
-		p=$(awk -F'=' '/^[[:space:]]*ListenPort/{gsub(/[[:space:]]/,"",$2); print $2; exit}' "$WG_CONF")
+		p=$(wg_port)
 		[[ -n "$p" ]] && printf 'PORT\twireguard\tudp\t%s\n' "$p"
 	fi
 	if have_reality 2>/dev/null; then
-		p=$(awk '$1=="port" {print $2; exit}' /usr/local/etc/xray/vpn-sync-keys 2>/dev/null)
+		p=$(reality_key port)
 		[[ -n "$p" ]] && printf 'PORT\treality\ttcp\t%s\n' "$p"
 	fi
 	local id
@@ -179,7 +164,7 @@ devinfo() { # platform/app each OpenVPN client reported (IV_PLAT / IV_GUI_VER), 
 			/peer info: IV_/ {
 				src=$1; val=$0; sub(/.*peer info: /,"",val); split(val, kv, "=")
 				if (index(src, "/")) { split(src, p, "/"); nm=p[1]; if (kv[1]=="IV_PLAT") plat[nm]=kv[2]; else app[nm]=kv[2] }
-				else { if (kv[1]=="IV_PLAT") pp[src]=kv[2]; else pa[src]=kv[2] }
+				else { fresh[src]=1; if (kv[1]=="IV_PLAT") pp[src]=kv[2]; else pa[src]=kv[2] }
 				next }
 			# "1.2.3.4:5678 [name] Peer Connection Initiated with ..."
 			/Peer Connection Initiated/ && match($0, /\[[^]]+\] Peer Connection/) {
@@ -188,8 +173,9 @@ devinfo() { # platform/app each OpenVPN client reported (IV_PLAT / IV_GUI_VER), 
 				if (src in pa) { app[nm]=pa[src]; delete pa[src] } }
 			END {
 				for (n in plat) print "DEVINFO\t"n"\t"plat[n]"\t"(n in app ? app[n] : "-")
-				for (s in pp) print "PEND\t"s"\tP\t"pp[s]
-				for (s in pa) print "PEND\t"s"\tA\t"pa[s]
+				# a handshake still under way is at most a moment old: only what this run read is kept
+				for (s in pp) if (s in fresh) print "PEND\t"s"\tP\t"pp[s]
+				for (s in pa) if (s in fresh) print "PEND\t"s"\tA\t"pa[s]
 			}' > "$cache.new" || true   # grep finds nothing when there's nothing new: awk still wrote the cache
 		mv -f "$cache.new" "$cache"
 		grep '^DEVINFO' "$cache" || true

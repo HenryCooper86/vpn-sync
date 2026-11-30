@@ -63,6 +63,9 @@ struct LightsailInstance: Equatable {
         switch state {
         case "stopping": return String(localized: "stopping…")
         case "pending": return String(localized: "starting…")
+        case "running": return String(localized: "running")
+        case "stopped": return String(localized: "stopped")
+        case "unknown": return String(localized: "unknown")
         default: return state
         }
     }

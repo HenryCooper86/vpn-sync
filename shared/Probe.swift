@@ -11,7 +11,7 @@ import CryptoKit
 import CommonCrypto
 
 /// What vpn-probe-info printed: the keys the handshakes need.
-struct ProbeKeys: Codable, Equatable {
+struct ProbeKeys: Equatable {
     var tlsCrypt: Data?          // the OpenVPN static key file's 256 bytes
     var wgServer: Data?          // 32 bytes
     var wgProbe: Data?           // the probe peer's private key, 32 bytes
@@ -109,21 +109,23 @@ enum Prober {
         case ("openvpn", let proto):
             guard let k = keys?.tlsCrypt else {
                 // without the key only the TCP connection itself can be checked
-                return proto == "tcp" ? await tcp(host, p.port, iface, timeout, send: nil, connectOnly: true) { _ in true } : .failed("no key")
+                return proto == "tcp" ? await tcp(host, p.port, iface, timeout, send: nil, connectOnly: true) { _ in true } : .failed(String(localized: "no key"))
             }
-            let pkt = OpenVPNProbe.hardReset(key: k)
             if proto == "tcp" {
+                let pkt = OpenVPNProbe.hardReset(key: k)
                 var framed = Data([UInt8(pkt.count >> 8), UInt8(pkt.count & 0xff)]); framed.append(pkt)
                 return await tcp(host, p.port, iface, timeout, send: framed) { $0.count >= 3 }
             }
-            return await udp(host, p.port, iface, timeout, send: pkt) { !$0.isEmpty }
+            return await udp(host, p.port, iface, timeout, send: { OpenVPNProbe.hardReset(key: k) }) { !$0.isEmpty }
         case ("wireguard", _):
-            guard let s = keys?.wgServer, let c = keys?.wgProbe, let pkt = try? WireGuardProbe.initiation(serverPublic: s, probePrivate: c) else {
-                return .failed("no key")
+            guard let s = keys?.wgServer, let c = keys?.wgProbe, (try? WireGuardProbe.initiation(serverPublic: s, probePrivate: c)) != nil else {
+                return .failed(String(localized: "no key"))
             }
-            return await udp(host, p.port, iface, timeout, send: pkt) { $0.first == 2 || $0.first == 3 }
+            // a new one each time: the server ignores an initiation it has seen
+            return await udp(host, p.port, iface, timeout, send: { try? WireGuardProbe.initiation(serverPublic: s, probePrivate: c) }) { $0.first == 2 || $0.first == 3 }
         case ("reality", _):
-            return await tcp(host, p.port, iface, timeout, send: TLSProbe.clientHello(sni: keys?.realitySNI ?? "www.microsoft.com")) { $0.first == 0x16 }
+            // a handshake record, or an alert: refusing this hello is an answer too
+            return await tcp(host, p.port, iface, timeout, send: TLSProbe.clientHello(sni: keys?.realitySNI ?? "www.microsoft.com")) { $0.first == 0x16 || $0.first == 0x15 }
         default:
             // add-ons: TCP ones are checked by connecting; QUIC/UDP ones have no handshake check here
             return p.proto == "tcp" ? await tcp(host, p.port, iface, timeout, send: nil, connectOnly: true) { _ in true }
@@ -161,27 +163,29 @@ enum Prober {
 
     private final class Once: @unchecked Sendable {
         private let lock = NSLock(); private var fired = false
+        var done: Bool { lock.lock(); defer { lock.unlock() }; return fired }
         func run(_ f: () -> Void) { lock.lock(); defer { lock.unlock() }; if !fired { fired = true; f() } }
     }
 
     private static func tcp(_ host: String, _ port: Int, _ iface: NWInterface?, _ timeout: Double, send: Data?,
                             connectOnly: Bool = false, accept: @escaping @Sendable (Data) -> Bool) async -> ProbeResult {
-        await exchange(host, port, params(true, iface), timeout, send: send, connectOnly: connectOnly, accept: accept)
+        await exchange(host, port, params(true, iface), timeout, send: send.map { d in { @Sendable in d } }, connectOnly: connectOnly, accept: accept)
     }
 
-    private static func udp(_ host: String, _ port: Int, _ iface: NWInterface?, _ timeout: Double, send: Data,
+    /// Sent again after 1 and 2 seconds: one lost packet isn't a blocked port.
+    private static func udp(_ host: String, _ port: Int, _ iface: NWInterface?, _ timeout: Double, send: @escaping @Sendable () -> Data?,
                             accept: @escaping @Sendable (Data) -> Bool) async -> ProbeResult {
-        await exchange(host, port, params(false, iface), timeout, send: send, connectOnly: false, accept: accept)
+        await exchange(host, port, params(false, iface), timeout, send: send, again: [1, 2], connectOnly: false, accept: accept)
     }
 
-    private static func exchange(_ host: String, _ port: Int, _ params: NWParameters, _ timeout: Double, send: Data?,
-                                 connectOnly: Bool, accept: @escaping @Sendable (Data) -> Bool) async -> ProbeResult {
+    private static func exchange(_ host: String, _ port: Int, _ params: NWParameters, _ timeout: Double, send: (@Sendable () -> Data?)?,
+                                 again: [Double] = [], connectOnly: Bool, accept: @escaping @Sendable (Data) -> Bool) async -> ProbeResult {
         guard let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return .failed("port") }
         let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
         let q = DispatchQueue(label: "probe.\(port)")
-        let start = Date()
         return await withCheckedContinuation { (c: CheckedContinuation<ProbeResult, Never>) in
             let once = Once()
+            var start = Date()               // of the last packet, on q
             func finish(_ r: ProbeResult) { once.run { conn.cancel(); c.resume(returning: r) } }
             func ms() -> Int { Int(Date().timeIntervalSince(start) * 1000) }
             func receive() {
@@ -190,12 +194,17 @@ enum Prober {
                     if err != nil { finish(.noAnswer) } else { receive() }
                 }
             }
+            @Sendable func transmit() {
+                guard let data = send?() else { return }
+                conn.send(content: data, completion: .contentProcessed { e in if let e { finish(.failed(e.localizedDescription)) } })
+            }
             conn.stateUpdateHandler = { st in
                 switch st {
                 case .ready:
                     if connectOnly { finish(.answered(ms: ms())); return }
-                    if let send { conn.send(content: send, completion: .contentProcessed { e in if let e { finish(.failed("\(e)")) } }) }
+                    transmit()
                     receive()
+                    for s in again { q.asyncAfter(deadline: .now() + s) { if !once.done { start = Date(); transmit() } } }
                 case .waiting(let e), .failed(let e):
                     if case .posix(let code) = e, code == .ECONNREFUSED { finish(.refused) }
                     else if case .posix(let code) = e, code == .ENETUNREACH || code == .ENETDOWN { finish(.failed(String(localized: "no network"))) }
@@ -338,9 +347,9 @@ enum WireGuardProbe {
 
 enum OpenVPNProbe {
     /// P_CONTROL_HARD_RESET_CLIENT_V2 wrapped with the client's half of the tls-crypt key.
-    static func hardReset(key: Data, clientDirection: Bool = true) -> Data {
+    static func hardReset(key: Data) -> Data {
         // the static key is two halves of (cipher 64, hmac 64); the client sends with the second
-        let base = clientDirection ? 128 : 0
+        let base = 128
         let ke = key.subdata(in: base..<(base + 32))
         let ka = key.subdata(in: (base + 64)..<(base + 96))
         var header = Data([7 << 3])                               // opcode 7, key id 0

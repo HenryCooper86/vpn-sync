@@ -3,7 +3,7 @@
 
 Runs the tool itself, with stand-ins for journalctl, wg and systemctl, minute by minute.
 """
-import json, os, stat, subprocess, sys, tempfile, unittest
+import json, os, shutil, stat, subprocess, sys, tempfile, unittest
 
 TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "server", "bin", "vpn-report")
 A, B = "openvpn-server@server.service", "openvpn-server@server-b.service"
@@ -30,6 +30,22 @@ for i, l in enumerate(open(os.environ["FAKE_JOURNAL"])):
 '''
 
 
+FAKE = tempfile.mkdtemp(prefix="vpn-report-fake.")
+
+
+def setUpModule():
+    for n, text in (("journalctl", JOURNALCTL), ("wg", '#!/bin/sh\n[ -n "$FAKE_WG_FAILS" ] && sleep 60\ncat "$FAKE_WG"\n'),
+                    ("systemctl", '#!/bin/sh\ncat "$FAKE_STATES"\n')):
+        p = os.path.join(FAKE, n)
+        with open(p, "w") as f:
+            f.write(text)
+        os.chmod(p, 0o755)
+
+
+def tearDownModule():
+    shutil.rmtree(FAKE, ignore_errors=True)
+
+
 class Report(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -40,9 +56,6 @@ class Report(unittest.TestCase):
         self.states = {}                      # unit -> state
         p = lambda n: os.path.join(self.d, n)
         self.p = p
-        self.exe("journalctl", JOURNALCTL)
-        self.exe("wg", "#!/bin/sh\ncat '%s'\n" % p("wgdump"))
-        self.exe("systemctl", "#!/bin/sh\ncat '%s'\n" % p("states"))
         self.put("journal", ""); self.put("boot", "boot-1"); self.put("stat", "btime %d\n" % (T0 - 900000))
         self.put("endpoint", "198.51.100.24"); self.put("server.conf", "port 443\n"); self.put("paused", "")
         self.put("wg0.conf", "".join("# BEGIN_PEER %s\n[Peer]\nPublicKey = KEY-%s\nAllowedIPs = 10.7.0.2/32\n# END_PEER %s\n" % (n, n, n)
@@ -63,13 +76,10 @@ class Report(unittest.TestCase):
         with open(self.p(name), "w") as f:
             f.write(text)
 
-    def exe(self, name, text):
-        self.put(name, text)
-        os.chmod(self.p(name), 0o755)
-
     def env(self):
         e = dict(os.environ, VPN_REPORT_DIR=self.p("report"), VPN_REPORT_NOW=str(self.now), FAKE_JOURNAL=self.p("journal"),
-                 JOURNALCTL=self.p("journalctl"), WG=self.p("wg"), SYSTEMCTL=self.p("systemctl"),
+                 JOURNALCTL=FAKE + "/journalctl", WG=FAKE + "/wg", SYSTEMCTL=FAKE + "/systemctl",
+                 FAKE_WG=self.p("wgdump"), FAKE_STATES=self.p("states"),
                  VPN_REPORT_BOOT_ID=self.p("boot"), VPN_REPORT_STAT=self.p("stat"), VPN_REPORT_ENDPOINT=self.p("endpoint"),
                  VPN_REPORT_STATUS=self.p("status"), VPN_REPORT_STATUS_B="", VPN_REPORT_PAUSED=self.p("paused"),
                  OVPN_SERVER_CONF=self.p("server.conf"), WG_CONF=self.p("wg0.conf"), XRAY_CONF=self.p("none"),
@@ -529,6 +539,36 @@ class Report(unittest.TestCase):
             self.collect(T0 + i)
         self.assertEqual([s[:2] for s in self.segs(self.show(), "laptop")][0], (T0 - 5000, T0 - 4000))
         self.assertEqual(len(self.segs(self.show(), "laptop")), 2)
+
+    def test_a_lost_place_counts_nothing_twice(self):
+        self.collect()
+        before = self.read("report", "state.json")
+        self.connect(T0 + 5, "laptop", "203.0.113.7:5000")
+        self.log(T0 + 30, "laptop/203.0.113.7:5000 Connection reset, restarting [0]")
+        self.collect(T0 + 60)
+        self.put("report/state.json", before)                    # its save was lost (full disk, power cut)
+        self.collect(T0 + 61)
+        self.assertEqual(len(self.segs(self.show(), "laptop")), 1)
+
+    def test_a_broken_state_file_starts_over(self):
+        self.collect()
+        for bad in ("null", "[]", "", "{"):
+            self.put("report/state.json", bad)
+            self.collect(self.now + 60)
+            self.show()
+
+    def test_a_container_killed_for_memory(self):
+        self.collect()
+        self.log(T0 + 7, "Memory cgroup out of memory: Killed process 77 (xray) total-vm:1kB", None, _TRANSPORT="kernel")
+        self.collect(T0 + 60)
+        self.assertEqual(self.issues(self.show(), "-")["oom"], ["1", "xray"])
+
+    def test_forget_keeps_the_rest(self):
+        self.connect(T0 - 500, "laptop", "203.0.113.7:5000"); self.connect(T0 - 400, "pixel", "203.0.113.8:5000")
+        self.collect()
+        self.assertEqual(self.tool("forget", "laptop")[0], 0)
+        days = "".join(self.read("report", f) for f in os.listdir(self.p("report")) if f.startswith("day-"))
+        self.assertIn("pixel", days); self.assertNotIn("laptop", days)
 
     def test_text_and_arguments(self):
         self.connect(T0 - 500, "laptop", "203.0.113.7:5000")
