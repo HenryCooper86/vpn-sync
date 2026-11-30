@@ -119,6 +119,7 @@ enum DemoData {
             out += ["SERVICE\treality\tactive\t\(up)", "ADDON\thysteria2\tvpn\tHysteria2", "SERVICE\thysteria2\tactive\t\(up)",
                     "ADDON\tadguard\tservice\tAdGuard Home", "SERVICE\tadguard\tactive\t\(up)"]
         }
+        if full { out.append("UPKEEP\t0\t2\t1") }
         out.append("HEALTH\t\(7 + ti % 9)\t\(412 * 1_048_576)\t\(909 * 1_048_576)\t\(Int64(7.4 * 1_073_741_824))\t\(Int64(38.6 * 1_073_741_824))\t0.14")
         let fileTime = ti - ti % 10
         out.append("OVPNTIME\t\(fileTime)")
@@ -177,6 +178,12 @@ enum DemoData {
         for l in s.limits { out.append("LIMIT\t\(l.name)\t\(l.daily)\t\(l.monthly)\t\(l.pause ? "pause" : "alert")") }
         for p in s.paused { out.append("PAUSED\t\(p.name)\t\(p.reason)\t\(f.string(from: now))") }
         // the last device is a guest's
+        if s.devices.count >= 4 {
+            // two of them belong to one person, with a limit together; one has a label, a cap and hours
+            let a = s.devices[0].name, b = s.devices[1].name, c = s.devices[3].name
+            out += ["PERSON\t\(a)\tAlex", "PERSON\t\(b)\tAlex", "PLIMIT\tAlex\t0\t\(107_374_182_400)\talert",
+                    "LABEL\t\(c)\tLiving room", "CAP\t\(c)\t20000\t5000", "HOURS\t\(c)\t1-5 07:00-22:00;6-7 08:00-23:30"]
+        }
         if !s.paused.isEmpty, let d = s.devices.last { out.append("EXPIRY\t\(d.name)\t\(f.string(from: now.addingTimeInterval(12 * 86_400)))") }
         return out
     }
@@ -219,6 +226,21 @@ enum DemoData {
         return out + ["END"]
     }
     private static func paused(_ s: Server, _ d: Device) -> Bool { s.paused.contains { $0.name == d.name } }
+
+    /// vpn-update's answers.
+    static func upkeep() -> [String] {
+        ["REBOOT\t0", "SECURITY\t2", "UPTIME\t\(9 * 86_400)", "UPDATE\txray\tXray (Reality)\t26.10.2\t26.11.9\t1", "UPDATE\tsing-box\tsing-box (Hysteria2)\t1.14.6\t1.14.6\t0"]
+    }
+    /// vpn-report networks: one network that cuts WireGuard.
+    static func networks(now: Date = Date()) -> [String] {
+        let t = Int(now.timeIntervalSince1970)
+        return ["HERE\t203.0.113.0", "NET\t203.0.113.0\twireguard\t5\t4\t900\t\(t - 600)\tcuts", "NET\t203.0.113.0\topenvpn\t3\t0\t14000\t\(t - 4000)\tworks",
+                "NET\t198.51.100.0\twireguard\t12\t0\t86000\t\(t - 90000)\tworks", "END"]
+    }
+    /// vpn-sub invite's answer.
+    static func setupLink(_ device: String, server: String) -> String {
+        "https://\(DemoData.server(server)?.ip ?? "198.51.100.1"):8446/p/" + String((device + "-setup-demo-demo-demo-demo-demo-demo-demo-demo-demo").filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(43))
+    }
 
     /// vpn-sub's answers: subscriptions are on, and every device has an address.
     static func subscription(_ what: String, _ device: String, server: String) -> [String] {

@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# vpn-rekey — new keys for a device, under the same name, on every VPN of this server.
+# Usage: vpn-rekey <name>      Prints "REKEYED=<name>" as its last line.
+# Its old profile stops working everywhere, and its subscription address and setup page with it (as with
+# vpn-remove-client; that can't be undone). What vpn-usage knows about it stays: its usage, limit, last day,
+# pause and so on. When it's connected over OpenVPN, OpenVPN is restarted, as on removing it: the others
+# reconnect on their own.
+# Exit codes: 0 ok, 64 bad name, 66 no such device, 69 this server's address isn't known, 71 no VPN, 75 busy,
+# 70 something failed: what's left is said. Its settings are kept even when the device is gone; adding it
+# again with the same name (vpn-add-client) gives them back.
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
+require_root
+SBIN=${VPNSYNC_SBIN:-/usr/local/sbin}
+[[ $# -eq 1 ]] || { show_usage >&2; exit 64; }
+name="$1"
+case "$name" in -h|--help) show_usage; exit 0 ;; esac
+[[ "$name" =~ $NAME_RE ]] || { echo "invalid name '$name'" >&2; exit 64; }
+have_openvpn || have_wireguard || { echo "no VPN is installed" >&2; exit 71; }
+on_ovpn() { has_line "$name" "$(ovpn_certs)"; }
+on_wg()   { has_line "$name" "$(wg_peers)"; }
+exists()  { on_ovpn || on_wg || [[ -e "$OVPN_DIR/$name.ovpn" || -e "$WG_DIR/$name.conf" ]]; }
+
+take_lock
+exists || { echo "no device named '$name'" >&2; exit 66; }
+# what adding it needs, before anything goes: a new profile has this server's address in it
+[[ -x "$LIB_DIR/nyr-addclient.exp" ]] && command -v expect >/dev/null || { echo "expect isn't installed; nothing was changed" >&2; exit 70; }
+"$SBIN/vpn-endpoint-sync" >/dev/null || { echo "this server's public IP isn't known right now; nothing was changed" >&2; exit 69; }
+[[ "$(df -P "$OVPN_DIR" 2>/dev/null | awk 'NR==2 {print $4}')" -ge 5120 ]] || { echo "the disk is full; nothing was changed" >&2; exit 70; }
+
+# From here on it goes through to the end, whatever becomes of whoever called this: they may have come
+# through the very VPN that's restarted. So what's said goes to a file, and is shown at the end.
+trap '' HUP PIPE INT TERM
+out=$(mktemp); rc=0
+tell() { printf '%s\n' "$*" >> "$out"; }
+finish() {
+	local code=$?
+	set +e
+	sub_refresh >> "$out" 2>&1
+	drop_lock
+	if [[ ${started:-0} -eq 1 ]]; then
+		# pauses follow it to its new addresses, caps too; and it's taken out of Reality and the add-ons again
+		usage_collect
+		logger -t vpn-sync "$name: $([[ $code -eq 0 ]] && echo "new keys" || echo "new keys failed half way")" 2>/dev/null
+	fi
+	grep -vE '^(REMOVED|ADDED)=' "$out" 2>/dev/null
+	rm -f "$out"
+	[[ $code -ne 0 ]] || printf 'REKEYED=%s\n' "$name" 2>/dev/null
+	exit "$code"
+}
+trap finish EXIT
+
+# each link there is now, to see afterwards that none of them still works
+links() { local f; for f in "$REALITY_DIR/$name.txt" "$LINKS_DIR"/*/"$name.txt" "$LINKS_DIR"/*/"$name.conf"; do [[ ! -s "$f" ]] || printf '%s\t%s\n' "$f" "$(sha256sum < "$f" | cut -d' ' -f1)"; done; return 0; }
+old_links=$(links)
+started=1
+"$SBIN/vpn-remove-client" --keep-settings "$name" >> "$out" 2>&1 < /dev/null 9>&- || rc=70
+if exists; then
+	tell "$name couldn't be taken off everything, so it has no new keys:"
+	if have_openvpn || [[ -f "$OVPN_PKI/index.txt" ]]; then if on_ovpn; then tell "  OpenVPN: its old profile still works"; else tell "  OpenVPN: its old profile no longer works"; fi; fi
+	if [[ -f "$WG_CONF" ]]; then if on_wg; then tell "  WireGuard: its old profile still works"; else tell "  WireGuard: its old profile no longer works"; fi; fi
+	tell "Its settings are kept. Run this again to go on."
+	exit 70
+fi
+# (a moment without network, and it's tried again)
+added=0
+for wait in 0 5 15; do
+	[[ $wait -eq 0 ]] || { exists && break; sleep "$wait"; }
+	if "$SBIN/vpn-add-client" "$name" >> "$out" 2>&1 < /dev/null 9>&-; then added=1; break; fi
+done
+if [[ $added -eq 0 ]]; then
+	tell "$name is off every VPN (its old profile no longer works), and adding it again failed:"
+	if have_openvpn; then if on_ovpn; then tell "  OpenVPN: it has a new profile"; else tell "  OpenVPN: it has none"; fi; fi
+	if have_wireguard; then if on_wg; then tell "  WireGuard: it has a new profile"; else tell "  WireGuard: it has none"; fi; fi
+	if exists; then tell "Its settings are kept. Run this again to go on."
+	else tell "Its settings are kept. Add it again with the same name (vpn-add-client $name) to get them back."; fi
+	exit 70
+fi
+# one that's paused stays so on the VPNs that have no address to block
+if has_line "$name" "$(paused_names)"; then
+	if have_reality; then "$SBIN/vpn-reality" suspend "$name" >> "$out" 2>&1 9>&- || { tell "! Reality: $name is paused, and couldn't be paused there"; rc=70; }; fi
+	if [[ -n "$(addon_ids)" ]]; then "$SBIN/vpn-addon" users suspend "$name" >> "$out" 2>&1 9>&- || { tell "! add-ons: $name is paused, and couldn't be paused there"; rc=70; }; fi
+fi
+while IFS=$'\t' read -r f sum; do
+	[[ -n "$f" ]] || continue
+	if [[ ! -s "$f" ]]; then tell "! it has no new link on $(basename "$(dirname "$f")")"; rc=70
+	elif [[ "$(sha256sum < "$f" | cut -d' ' -f1)" == "$sum" ]]; then tell "! its old link on $(basename "$(dirname "$f")") still works"; rc=70; fi
+done <<< "$old_links"
+[[ $rc -eq 0 ]] || tell "$name has new keys, but not everything went right (see above)"
+exit $rc

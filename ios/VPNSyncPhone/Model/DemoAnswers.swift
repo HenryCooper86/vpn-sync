@@ -1,0 +1,75 @@
+// What the made-up servers answer (launch argument -demo YES): from DemoData, and everything else
+// just succeeds. A few switches are kept while the app runs, so turning them on shows.
+import Foundation
+
+@MainActor
+enum DemoAnswers {
+    private static var secondPort: [String: Int] = ["Frankfurt": SSHPort.usual]
+    private static var invites: [String: [String: Date]] = [:]         // server: device: until
+    private static var updated: Set<String> = []
+
+    static func run(_ name: String, _ command: String) -> CommandResult {
+        var lines: [String] = []
+        let ip = DemoData.server(name)?.ip ?? "198.51.100.1"
+        /// The words after a tool's name, without their quotes.
+        func words(_ tool: String) -> [String]? {
+            guard let r = command.range(of: tool + " ") else { return nil }
+            return command[r.upperBound...].split(separator: " ").map { String($0).replacingOccurrences(of: "'", with: "") }
+        }
+        if command.contains("vpn-export-profiles --list") { lines = DemoData.deviceList(name) }
+        else if command.contains("vpn-usage report") { lines = DemoData.usage(name) }
+        else if let f = words("vpn-sub") {
+            let device = f[safe: 1] ?? ""
+            switch f.first {
+            case "invite":
+                let hours = Double(f.last ?? "") ?? 24
+                invites[name, default: [:]][device] = Date().addingTimeInterval(hours * 3600)
+                lines = [DemoData.setupLink(device, server: name)]
+            case "uninvite": invites[name]?[device] = nil
+            case "invites":
+                lines = (invites[name] ?? [:]).map { "INVITE\t\($0.key)\t\(Int($0.value.timeIntervalSince1970))\t0" }
+            default: lines = DemoData.subscription(f.first ?? "", device, server: name)
+            }
+        }
+        else if let f = words("vpn-update") {
+            if f.first == "apply" {
+                updated.insert(name)
+                lines = ["UPDATED\txray\t26.10.2\t26.11.9"]
+            } else {
+                lines = updated.contains(name) ? DemoData.upkeep().map { $0.replacingOccurrences(of: "26.10.2", with: "26.11.9").replacingOccurrences(of: "26.11.9\t1", with: "26.11.9\t0") }
+                                               : DemoData.upkeep()
+            }
+        }
+        else if let f = words("vpn-ssh-port") {
+            switch f.first {
+            case "on": secondPort[name] = f[safe: 1].flatMap { Int($0) } ?? SSHPort.usual
+            case "off": secondPort[name] = nil
+            default: break
+            }
+            lines = [secondPort[name].map { "SSHPORT\ton\t\($0)" } ?? "SSHPORT\toff"]
+        }
+        else if command.hasSuffix("/vpn-status") { lines = DemoData.snapshot(name) }
+        else if let f = words("vpn-rekey") { lines = ["REKEYED=\(f.first ?? "")"] }
+        else if command.contains("vpn-report networks") { lines = DemoData.networks() }
+        else if command.contains("vpn-report show") { lines = DemoData.report(name) }
+        else if command.contains("vpn-endpoint-sync") { lines = ["up to date: all configs use \(ip)", "ENDPOINT=\(ip)"] }
+        else if command.contains("vpn-export-profiles --hashes") {
+            // the first device's WireGuard profile looks changed on every other check
+            let flip = UserDefaults.standard.bool(forKey: "demoFlip"); UserDefaults.standard.set(!flip, forKey: "demoFlip")
+            lines = DemoData.deviceList(name).enumerated().flatMap { i, l -> [String] in
+                let n = l.split(separator: "\t").dropFirst().first.map(String.init) ?? "device"
+                return ["FILE\t\(n)\topenvpn\to-\(n)",
+                        "FILE\t\(n)\twireguard\t\(i == 0 && flip ? "changed" : "same")\(n)"]
+            }
+        }
+        return CommandResult(code: 0, stdout: Data(lines.joined(separator: "\n").utf8), stderr: "")
+    }
+
+    /// An AmneziaWG profile on the first server, made from the WireGuard one.
+    static func profiles(_ device: String, server: String) -> [(file: String, text: String)] {
+        guard server == "Tokyo", let wg = DemoData.profiles(device, server: server).first(where: { $0.file.hasSuffix(".conf") }) else { return [] }
+        let text = wg.text.replacingOccurrences(of: "10.7.0.", with: "10.66.0.").replacingOccurrences(of: ":443", with: ":51821")
+            .replacingOccurrences(of: "[Peer]", with: "Jc = 5\nJmin = 50\nJmax = 120\nS1 = 71\nS2 = 33\nH1 = 1148210391\nH2 = 730229114\nH3 = 1893221077\nH4 = 402117663\n\n[Peer]")
+        return [("Links/amneziawg/\(device).conf", text)]
+    }
+}

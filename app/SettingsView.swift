@@ -43,8 +43,11 @@ struct SettingsView: View {
             LightsailSettings()
                 .tabItem { Label { Text("Lightsail") } icon: { Lucide.image("cloud", size: 18) } }
                 .tag("lightsail")
+            BackupSettings()
+                .tabItem { Label { Text("Backups") } icon: { Lucide.image("archive", size: 18) } }
+                .tag("backups")
         }
-        .task {   // test hook: VPNSYNC_SETTINGS_TAB=general|limits|alerts|iphone|lightsail, for screenshots
+        .task {   // test hook: VPNSYNC_SETTINGS_TAB=general|limits|alerts|iphone|lightsail|backups, for screenshots
             if let t = ProcessInfo.processInfo.environment["VPNSYNC_SETTINGS_TAB"] { tab = t }
         }
         .frame(width: 560)
@@ -242,7 +245,7 @@ struct LimitsSettings: View {
                     let c = candidates(s, u)
                     Menu("Add a Limit") {
                         ForEach(c, id: \.self) { n in
-                            Button(n) { editing = LimitTarget(server: s, device: n) }
+                            Button(u.labels[n].map { "\($0) (\(n))" } ?? n) { editing = LimitTarget(server: s, device: n) }
                         }
                     }
                     .fixedSize()
@@ -259,10 +262,10 @@ struct LimitsSettings: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(n).font(.system(.body, design: .rounded).weight(.semibold))
+                    DeviceTitle(name: n, label: u.labels[n], size: 13)
                     if let p = u.paused[n] { PausedBadge(info: p) }
                 }
-                Text(limit?.summary ?? String(localized: "No limit, paused by you"))
+                Text(limit?.summary ?? u.paused[n]?.label ?? u.expiryNote(n)?.text ?? String(localized: "No limit, paused by you"))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
@@ -405,6 +408,7 @@ struct PhoneSettings: View {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return ExportedServer(name: s, host: host, user: v("SSH_USER") ?? "ubuntu", port: Int(v("SSH_PORT") ?? "22") ?? 22,
                               jump: v("JUMP"), privateIP: v("PRIVATE_IP"), lastIP: last, hostKey: pin, key: key,
+                              altPort: v("ALT_PORT").flatMap { Int($0) }.flatMap { (1...65535).contains($0) ? $0 : nil },
                               region: v("LIGHTSAIL_REGION"), instance: v("LIGHTSAIL_REGION") == nil ? nil : (v("LIGHTSAIL_INSTANCE") ?? s))
     }
 

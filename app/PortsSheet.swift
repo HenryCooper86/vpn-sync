@@ -49,7 +49,7 @@ struct ChangePortsSheet: View {
     private var problem: String? {
         if hasOVPN && valid(ovpnPort) == nil { return String(localized: "OpenVPN port must be 1–65535.") }
         if hasWG && valid(wgPort) == nil { return String(localized: "WireGuard port must be 1–65535.") }
-        let ssh = Set(ports.filter { $0.vpn == "ssh" }.map(\.port))
+        let ssh = Set(ports.filter { $0.vpn == "ssh" || $0.vpn == "ssh2" }.map(\.port))
         if hasOVPN, let p = valid(ovpnPort) {
             if ovpnProto == "tcp" && ssh.contains(p) { return String(localized: "TCP \(String(p)) is SSH's port.") }
         }

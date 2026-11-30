@@ -48,6 +48,7 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         deviceKinds()
         report()
         subscriptions()
+        rules()
         print(failed == 0 ? "all passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
     }
 
@@ -141,6 +142,41 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         // what the Mac saved as the user's choice
         check("saved kinds", ["mac", "iphone", "ipad", "androidPhone", "androidTV", "appleTV", "windows", "linux", "laptop"].allSatisfy { DeviceKind(rawValue: $0) != nil }, true)
         check("app", prettyClientApp("net.openvpn.connect.ios_3.7.4-7008"), "OpenVPN Connect 3.7.4"); check("no app", prettyClientApp("-"), nil)
+    }
+
+    // MARK: people, labels, caps, hours, upkeep, networks
+
+    static func rules() {
+        let t = "USAGEAT\t1764500000\t2026-11-30\nUSAGE\ta\t1\t2\t3\t4\nUSAGE\tb\t10\t20\t30\t40\nPERSON\ta\tAnna B.\nPERSON\tb\tAnna B.\nPLIMIT\tAnna B.\t100\t0\tpause\nPEXPIRY\tAnna B.\t2026-12-02\nEXPIRY\ta\t2026-12-31\nLABEL\ta\t客厅\nCAP\ta\t20000\t0\nHOURS\ta\t1-5 07:00-22:00;6 22:00-02:00\nPAUSED\tb\tdaily\t2026-11-30\tAnna B.\nPAUSED\ta\thours\t2026-11-30\n"
+        let u = UsageState.parse(t)!
+        check("people", u.people.map { "\($0.name): \($0.devices.joined(separator: " "))" }, ["Anna B.: a b"])
+        check("their data together", u.usage(ofPerson: "Anna B."), DeviceUsage(todayDown: 11, todayUp: 22, monthDown: 33, monthUp: 44))
+        check("the earlier last day counts", u.expiryNote("a")!.soon, true)
+        check("a device without its own", u.expiryNote("b") != nil, true)
+        check("label", [u.title("a"), u.title("b")], ["客厅", "b"])
+        check("cap", u.caps["a"], SpeedCap(down: 20000, up: 0))
+        check("paused with the person", u.paused["b"]?.person, "Anna B.")
+        check("outside its hours", u.paused["a"]?.person == nil && u.paused["a"]?.reason == "hours", true)
+        check("an old pause line", UsageState.parse("USAGEAT\t1\t2026-11-30\nPAUSED\tx\tmanual\t2026-11-30")!.paused["x"], PauseInfo(reason: "manual", since: "2026-11-30"))
+        check("hours round trip", u.hours["a"]?.spec, "1-5 07:00-22:00;6 22:00-02:00")
+        for bad in ["", "8 07:00-22:00", "5-1 07:00-22:00", "1 7:00-22:00", "1 07:60-22:00", "1 24:00-24:00", "1 07:00-24:01", "1 07:00-22:00;", String(repeating: "1 07:00-22:00;", count: 7) + "1 07:00-22:00"] {
+            check("not hours: \(bad.prefix(16))", InternetHours(spec: bad) == nil, true)
+        }
+        check("until midnight", InternetHours(spec: "1-7 00:00-24:00")?.spec, "1-7 00:00-24:00")
+        check("speeds", ["", "20", "0,5", "abc", "0.01", "20000"].map(SpeedCap.argument), ["0", "20", "0.5", nil, nil, nil])
+        check("ten stays ten", SpeedCap.argument("10"), "10")
+        check("texts", ["  Anna ", "-x", "@x", "none", "", "a\tb", String(repeating: "x", count: 41)].map(ServerText.clean), ["Anna", nil, nil, nil, nil, nil, nil])
+        let k = ServerUpkeep.parse("REBOOT\t1\nSECURITY\t-\nUPTIME\t60\nUPDATE\txray\tXray\t1\t2\t1\nUPDATE\tsing-box\tsing-box\t1\t-\t0\n")!
+        check("upkeep", [k.reboot, k.security == nil, k.updates == 1, k.programs[1].latest == nil, k.wantsAttention], [true, true, true, true, true])
+        check("upkeep from older tools", ServerUpkeep.parse("vpn-update: command not found") == nil, true)
+        check("live upkeep", ServerUpkeep.live(["UPKEEP", "0", "3", "1"]), ServerUpkeep(reboot: false, security: 3, updates: 1))
+        check("ssh port", [SSHPort.parse("x\nSSHPORT\ton\t8447") == .some(8447), SSHPort.parse("SSHPORT\toff") == .some(nil), SSHPort.parse("no") == nil], [true, true, true])
+        let h = NetworkHistory.parse("HERE\t203.0.113.0\nNET\t203.0.113.0\twireguard\t5\t4\t900\t100\tcuts\nNET\t203.0.113.0\topenvpn\t3\t0\t900\t90\tworks\nNET\t198.51.100.0\twireguard\t1\t0\t9\t200\tfew\nNET\tx\ty\t1\t1\t1\t1\tnew\nEND\n")!
+        check("networks, newest first", h.networks.map(\.name), ["198.51.100.0", "203.0.113.0"])
+        check("advice only where one is cut", [h.advice("203.0.113.0") != nil, h.advice("198.51.100.0") == nil], [true, true])
+        check("half an answer", NetworkHistory.parse("HERE\t-\nNET\ta\tb\t1\t1\t1\t1\tworks\n") == nil, true)
+        check("setup links", [SetupLink.address(in: "  trying x ok\n" + DemoData.setupLink("tv", server: "Tokyo")) != nil, SetupLink.address(in: "https://1.2.3.4:8446/s/" + String(repeating: "a", count: 43)) == nil], [true, true])
+        check("the demo's answers", [ServerUpkeep.parse(DemoData.upkeep().joined(separator: "\n")) != nil, NetworkHistory.parse(DemoData.networks().joined(separator: "\n")) != nil], [true, true])
     }
 
     // MARK: subscriptions

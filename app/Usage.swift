@@ -15,7 +15,7 @@ extension Model {
         var p = 0, n = 0
         for s in servers {
             guard let u = usageByServer[s] else { continue }
-            p += u.paused.count
+            p += u.paused.filter { $0.value.reason != "hours" }.count      // outside its hours is nothing to look at
             n += u.limits.filter { name, l in
                 u.paused[name] == nil && (l.tightest(u.usage[name] ?? DeviceUsage())?.fraction ?? 0) >= (usageWarnFraction ?? .infinity)
             }.count
@@ -73,9 +73,11 @@ extension Model {
 
     func setPaused(_ name: String, _ pause: Bool, server: String? = nil) async {
         let s = server ?? self.server
+        let wasHours = usageByServer[s]?.paused[name]?.reason == "hours"
         let (code, out) = await cli([pause ? "pause" : "resume", s, name], label: pause ? String(localized: "Pausing \(name)…") : String(localized: "Resuming \(name)…"))
         if code == 0 {
             notices = [pause ? String(localized: "\(name) is paused: it stays connected but gets no internet until you resume it.")
+                       : wasHours ? String(localized: "\(name) has internet until its next hours begin.")
                              : String(localized: "\(name) is back online.")]
         } else {
             setFailed(code, pause ? String(localized: "Pause failed: \(lastLines(out, 2))") : String(localized: "Resume failed: \(lastLines(out, 2))"))
@@ -84,8 +86,8 @@ extension Model {
     }
 
     /// Saves a limit (nil clears it). Returns an error message, or nil.
-    func saveLimit(_ name: String, server s: String, _ limit: UsageLimit?) async -> String? {
-        var args = ["limit", s, name]
+    func saveLimit(_ name: String, server s: String, _ limit: UsageLimit?, person: Bool = false) async -> String? {
+        var args = person ? ["person", s, "limit", name] : ["limit", s, name]
         if let l = limit {
             args += ["--daily", String(l.daily), "--monthly", String(l.monthly), "--action", l.pauses ? "pause" : "alert"]
         } else {
@@ -93,16 +95,14 @@ extension Model {
         }
         let (code, out) = await cli(args, label: limit == nil ? String(localized: "Removing the limit…") : String(localized: "Saving the limit…"))
         await refreshUsage(s)
-        if code != 0 { return lastLines(out, 2) }
-        return nil
+        return code == 0 ? nil : toolError(s, out)
     }
 
     /// Sets the last day a device has internet (nil: none). Returns an error message, or nil.
-    func saveExpiry(_ name: String, server s: String, _ day: String?) async -> String? {
-        let (code, out) = await cli(["expire", s, name, day ?? "never"], label: String(localized: "Saving the last day…"))
+    func saveExpiry(_ name: String, server s: String, _ day: String?, person: Bool = false) async -> String? {
+        let (code, out) = await cli((person ? ["person", s, "expire", name] : ["expire", s, name]) + [day ?? "never"], label: String(localized: "Saving the last day…"))
         await refreshUsage(s)
-        if code != 0 { return lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: "") }
-        return nil
+        return code == 0 ? nil : toolError(s, out)
     }
 
     // MARK: alerts
@@ -113,13 +113,15 @@ extension Model {
         var sent = UserDefaults.standard.stringArray(forKey: Self.alertKey) ?? []
         let month = String(u.day.prefix(7))
         var changed = false
-        for (name, limit) in u.limits {
-            let used = u.usage[name] ?? DeviceUsage()
+        // devices, then people (their devices together); no device can be called "@…"
+        let subjects = u.limits.map { (id: $0.key, name: deviceTitle($0.key, server: s), limit: $0.value, used: u.usage[$0.key] ?? DeviceUsage(), person: false) }
+            + u.personLimits.map { (id: "@\($0.key)", name: $0.key, limit: $0.value, used: u.usage(ofPerson: $0.key), person: true) }
+        for (id, name, limit, used, person) in subjects {
             for (period, cap, value) in [("day", limit.daily, used.today), ("month", limit.monthly, used.month)] where cap > 0 {
                 let pct = Double(value) / Double(cap)
                 guard pct >= (usageWarnFraction ?? 1) else { continue }
                 let level = pct >= 1 ? 100 : usageWarnAt
-                let key = "\(s)/\(name)/\(period == "day" ? u.day : month)/\(period)/\(level)"
+                let key = "\(s)/\(id)/\(period == "day" ? u.day : month)/\(period)/\(level)"
                 guard !sent.contains(key) else { continue }
                 sent.append(key); changed = true
                 // 100% replaces the warning of the same period
@@ -128,8 +130,14 @@ extension Model {
                 let isDay = period == "day"
                 let title: String, body: String
                 if level == 100 {
-                    title = isDay ? String(localized: "\(name) reached its daily limit") : String(localized: "\(name) reached its monthly limit")
-                    if limit.pauses {
+                    title = person
+                        ? (isDay ? String(localized: "\(name)'s devices reached their daily limit") : String(localized: "\(name)'s devices reached their monthly limit"))
+                        : (isDay ? String(localized: "\(name) reached its daily limit") : String(localized: "\(name) reached its monthly limit"))
+                    if limit.pauses, person {
+                        body = isDay
+                            ? String(localized: "\(formatBytes(value)) used today on \(s). They're paused until midnight; you can resume them in VPN Sync.")
+                            : String(localized: "\(formatBytes(value)) used this month on \(s). They're paused until the 1st; you can resume them in VPN Sync.")
+                    } else if limit.pauses {
                         body = isDay
                             ? String(localized: "\(formatBytes(value)) used today on \(s). Its internet is paused until midnight; you can resume it in VPN Sync.")
                             : String(localized: "\(formatBytes(value)) used this month on \(s). Its internet is paused until the 1st; you can resume it in VPN Sync.")
@@ -140,13 +148,15 @@ extension Model {
                     }
                 } else {
                     let pctInt = Int(pct * 100)
-                    title = isDay ? String(localized: "\(name) used \(pctInt)% of its daily limit") : String(localized: "\(name) used \(pctInt)% of its monthly limit")
+                    title = person
+                        ? (isDay ? String(localized: "\(name)'s devices used \(pctInt)% of their daily limit") : String(localized: "\(name)'s devices used \(pctInt)% of their monthly limit"))
+                        : (isDay ? String(localized: "\(name) used \(pctInt)% of its daily limit") : String(localized: "\(name) used \(pctInt)% of its monthly limit"))
                     let base = isDay
                         ? String(localized: "\(formatBytes(value)) of \(formatBytes(cap)) today on \(s).")
                         : String(localized: "\(formatBytes(value)) of \(formatBytes(cap)) this month on \(s).")
-                    body = limit.pauses ? base + " " + String(localized: "It will be paused at 100%.") : base
+                    body = !limit.pauses ? base : base + " " + (person ? String(localized: "They'll be paused at 100%.") : String(localized: "It will be paused at 100%."))
                 }
-                Notifier.shared.postInfo(id: "\(s)/usage/\(name)/\(period)", title: title, body: body)
+                Notifier.shared.postInfo(id: "\(s)/usage/\(id)/\(period)", title: title, body: body)
             }
         }
         if changed {
@@ -201,7 +211,7 @@ struct LimitMenuItems: View {
         if u?.paused[name]?.reason == "expired" {
             EmptyView()            // only a later last day brings it back
         } else if u?.paused[name] != nil {
-            Button("Resume Internet") { Task { await m.setPaused(name, false, server: server) } }.disabled(m.busy)
+            Button("Resume Internet") { Task { if let p = u?.paused[name] { await m.resume(name, p, server: server) } } }.disabled(m.busy)
         } else {
             Button("Pause Internet") { Task { await m.setPaused(name, true, server: server) } }.disabled(m.busy)
         }
@@ -225,7 +235,7 @@ private extension LimitMenuItems {
 struct PausedBadge: View {
     let info: PauseInfo
     var body: some View {
-        Label(info.reason == "expired" ? "Expired" : "Paused", lucide: "pause", size: 10)
+        Label(info.reason == "expired" ? "Expired" : info.reason == "hours" ? "Off hours" : "Paused", lucide: info.reason == "hours" ? "clock" : "pause", size: 10)
             .labelStyle(TightLabel())
             .font(.system(size: 11, weight: .semibold, design: .rounded))
             .foregroundStyle(.orange)
@@ -272,7 +282,7 @@ struct PanelLimits: View {
         let used = u.usage[n] ?? DeviceUsage()
         let limit = u.limits[n]
         HStack(spacing: 8) {
-            Text(n).font(.system(size: 12, weight: .semibold, design: .rounded)).lineLimit(1)
+            DeviceTitle(name: n, label: u.labels[n], size: 12)
             if let p = u.paused[n] { PausedBadge(info: p) }
             Spacer(minLength: 6)
             if let (f, text) = limit?.tightest(used) {
@@ -316,7 +326,8 @@ struct LimitTarget: Identifiable {
     let server: String
     let device: String
     var lastDay = false           // the sheet for its last day instead of its data limit
-    var id: String { "\(server)/\(device)/\(lastDay)" }
+    var person = false            // "device" is a person: their devices together
+    var id: String { "\(server)/\(device)/\(lastDay)/\(person)" }
 }
 
 struct LimitSheet: View {
@@ -335,12 +346,16 @@ struct LastDaySheet: View {
     @State private var working = false
     @State private var error: String?
 
-    private var current: String? { m.usageByServer[target.server]?.expiry[target.device] }
+    private var current: String? {
+        let u = m.usageByServer[target.server]
+        return target.person ? u?.personExpiry[target.device] : u?.expiry[target.device]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Last Day for \(target.device)").font(.system(size: 22, weight: .bold, design: .rounded))
-            Text("It has internet through this day. After that it's paused on every VPN on \(target.server) until you change the day. Nothing is revoked, and its profiles stay the same.")
+            Text("Last Day for \(target.person ? target.device : m.fullTitle(target.device, server: target.server))").font(.system(size: 22, weight: .bold, design: .rounded))
+            Text(target.person ? "All of \(target.device)'s devices have internet through this day. After that they're paused on every VPN on \(target.server) until you change the day. A device with an earlier last day of its own keeps that one."
+                 : "It has internet through this day. After that it's paused on every VPN on \(target.server) until you change the day. Nothing is revoked, and its profiles stay the same.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             DatePicker("Last day", selection: $day, in: Calendar.current.startOfDay(for: Date())..., displayedComponents: .date)
                 .datePickerStyle(.graphical).labelsHidden()
@@ -377,7 +392,7 @@ struct LastDaySheet: View {
         guard !working else { return }
         working = true; error = nil
         Task {
-            error = await m.saveExpiry(target.device, server: target.server, d)
+            error = await m.saveExpiry(target.device, server: target.server, d, person: target.person)
             working = false
             if error == nil { dismiss() }
         }
@@ -407,8 +422,14 @@ struct DataLimitSheet: View {
     @State private var error: String?
     @State private var loaded = false
 
-    private var existing: UsageLimit? { m.usageByServer[target.server]?.limits[target.device] }
-    private var used: DeviceUsage { m.usageByServer[target.server]?.usage[target.device] ?? DeviceUsage() }
+    private var existing: UsageLimit? {
+        let u = m.usageByServer[target.server]
+        return target.person ? u?.personLimits[target.device] : u?.limits[target.device]
+    }
+    private var used: DeviceUsage {
+        let u = m.usageByServer[target.server]
+        return (target.person ? u?.usage(ofPerson: target.device) : u?.usage[target.device]) ?? DeviceUsage()
+    }
 
     private func bytes(_ v: String, _ u: Unit) -> Int64? { LimitSize.bytes(v, u) }
     private var problem: String? {
@@ -422,7 +443,7 @@ struct DataLimitSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 LucideIcon("gauge", size: 20).foregroundStyle(.secondary)
-                Text("Usage Limit for \(target.device)").font(.system(size: 22, weight: .bold, design: .rounded))
+                Text("Usage Limit for \(target.person ? target.device : m.fullTitle(target.device, server: target.server))").font(.system(size: 22, weight: .bold, design: .rounded))
             }
             Text("\(formatBytes(used.today)) used today, \(formatBytes(used.month)) this month on \(target.server). Counted on the server every minute, in both directions.")
                 .foregroundStyle(.secondary)
@@ -439,11 +460,12 @@ struct DataLimitSheet: View {
                 Text("When it reaches the limit").font(.headline)
                 Picker("When it reaches the limit", selection: $pauses) {
                     Text("Notify me").tag(false)
-                    Text("Notify me and pause its internet").tag(true)
+                    Text(target.person ? "Notify me and pause all their devices" : "Notify me and pause its internet").tag(true)
                 }
                 .pickerStyle(.radioGroup)
                 .labelsHidden()
-                Text("\(alertText) A paused device stays connected but gets no internet until midnight (daily) or the 1st (monthly); you can resume it early from its menu. Days follow this Mac's time zone.")
+                Text(target.person ? "\(alertText) Their devices count together. When they're paused they stay connected but get no internet until midnight (daily) or the 1st (monthly). Days follow this Mac's time zone."
+                     : "\(alertText) A paused device stays connected but gets no internet until midnight (daily) or the 1st (monthly); you can resume it early from its menu. Days follow this Mac's time zone.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -513,7 +535,7 @@ struct DataLimitSheet: View {
         guard !working else { return }
         working = true; error = nil
         Task {
-            let err = await m.saveLimit(target.device, server: target.server, l)
+            let err = await m.saveLimit(target.device, server: target.server, l, person: target.person)
             working = false
             if let err { error = err } else { dismiss() }
         }

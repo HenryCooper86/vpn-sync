@@ -7,13 +7,14 @@
 #   OVPNTIME <epoch the OpenVPN status file was written>      (OpenVPN refreshes it every 60 s)
 #   OVPN  <name> <real ip> <vpn ip> <bytes rx> <bytes tx> <connected since> <device port|->
 #   WG    <name> <endpoint ip|-> <vpn ip> <bytes rx> <bytes tx> <latest handshake, 0 = never> <device port|->
-#   PORT  <openvpn|wireguard|reality|add-on id|ssh> <tcp|udp> <port>   (what the server listens on; every ~30 s)
+#   PORT  <openvpn|wireguard|reality|add-on id|ssh|ssh2> <tcp|udp> <port>   (what the server listens on; every ~30 s)
 #   EVENT <epoch> openvpn <name> connected|disconnected <ip|->   (from the OpenVPN log, instant)
 #   SERVICE <openvpn|wireguard|reality|add-on id> <active|inactive|failed|missing> <active since epoch|0>
 #   TOTALS <iface> <today rx> <today tx> <month rx> <month tx>   (bytes, from vnstat; every ~30 s)
 #   DEVINFO <name> <platform> <app>   (what OpenVPN clients reported last; every ~5 min)
 #   DAY   <yyyy-mm-dd> <rx> <tx>       (server traffic per day, last 30 days, from vnstat; every ~5 min)
 #   USAGE / LIMIT / PAUSED             (per-device usage, limits and pauses from vpn-usage; every ~30 s)
+#   UPKEEP <reboot needed 0|1> <security updates|-> <newer versions known>   (as vpn-update last found; every ~5 min)
 #   END
 set -euo pipefail
 # shellcheck source=../lib/common.sh
@@ -108,10 +109,13 @@ ports() { # what each VPN and SSH listen on (from their configs; the cloud firew
 	fi
 	local id
 	for id in $(addon_ids); do
+		# shellcheck disable=SC2046
 		set -- $(addon_get "$id" PORTS)
 		while [[ $# -ge 2 ]]; do printf 'PORT\t%s\t%s\t%s\n' "$id" "$1" "$2"; shift 2; done
 	done
 	for p in $(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | sort -un); do printf 'PORT\tssh\ttcp\t%s\n' "$p"; done
+	p=$(ssh2_port)
+	[[ -z "$p" ]] || printf 'PORT\tssh2\ttcp\t%s\n' "$p"
 	return 0
 }
 
@@ -188,7 +192,7 @@ devinfo() { # platform/app each OpenVPN client reported (IV_PLAT / IV_GUI_VER), 
 usage() { [[ -x /usr/local/sbin/vpn-usage ]] && /usr/local/sbin/vpn-usage report 2>/dev/null; return 0; }
 
 if [[ $interval -eq 0 ]]; then
-	snapshot; ports; totals; devinfo; daily; usage; echo "END"; exit 0
+	snapshot; ports; totals; devinfo; daily; upkeep_line; usage; echo "END"; exit 0
 fi
 last=$(date +%s.%N)
 n=0
@@ -198,7 +202,7 @@ while :; do
 	events_since "$last"
 	last=$now
 	(( n % 10 == 0 )) && { ports; totals; usage; }
-	(( n % 100 == 0 )) && { devinfo; daily; }
+	(( n % 100 == 0 )) && { devinfo; daily; upkeep_line; }
 	n=$((n + 1))
 	echo "END"
 	sleep "$interval"

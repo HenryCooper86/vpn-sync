@@ -10,6 +10,8 @@
 - **实时视图：** 谁在连接、使用哪种 VPN、来自哪个国家和端口、连接了多久、速度多快；每次连接和断开都有日志和通知。
 - **流量：** 速度曲线、每台设备和每种协议的流量，以及服务器每天的流量。
 - **服务器状态：** CPU、内存、磁盘和负载。内存或磁盘超过 90% 时提醒。
+- **维护**（流量标签页）：服务器是否需要重启、待安装的安全更新，以及 Xray 和 sing-box 的新版本。**更新**会下载新版本、校验其校验和，用它测试你的设置，如果 VPN 没有恢复就退回旧版本。不会自动更新。
+- **网络**（24 小时报告）：最近 7 天在每个网络上哪些 VPN 可用。如果某个 VPN 多次在连接后 5 分钟内没有响应，会指出它在那里很可能被封锁，并说明哪些可用。只保留网段（203.0.113.0）。Reality 和附加组件不在记录之内。
 - **测速：** 经过你的网络以及你正在使用的 VPN 的延迟、下载和上传速度。
 - **24 小时报告**（动态 → **24 小时报告…**，或设备菜单中的**最近 24 小时…**）：每台设备何时在线、掉线几次及原因、被拒绝的证书、VPN 和服务器故障，以及从你的 Mac 的网络没有响应的 VPN 端口。每台设备都有一个结论：良好、不稳定、有问题、已暂停或未连接。
   - 由服务器每分钟记录，应用关闭时也会记录，保留 7 天。
@@ -22,6 +24,11 @@
 - **设备：** 在所有 VPN 上一次添加或删除一台或多台设备，会先检查名称。
 - **用量限额：** 为每台设备设置每日或每月限额，用量达到 80% 和 100% 时提醒，也可以同时暂停。还可以手动暂停：设备保持连接，不会吊销任何东西。
 - **最后一天：** 设备可以上网的最后一天，适合访客或试用。过后设备会在所有 VPN 上暂停，直到你更改日期；不会吊销任何东西，配置文件也不变。
+- **人员：** 把设备分给一个人。这些设备合并计算，共用一个限额和最后一天，可一键暂停。设备自己的限额仍然有效。
+- **标签：** 为设备起一个自己的名字。设备的真实名称和配置文件不变。
+- **限速：** 设备在 WireGuard 和 OpenVPN 上的最高下载和上传速度。
+- **上网时段：** 设备可以上网的时间，每周最多 7 段。时段之外会暂停，到时间自动恢复。**恢复**可让它上网到下一个时段开始。
+- **更换密钥：** 手机丢失时使用。旧配置文件、订阅地址和设置链接会立即在所有 VPN 上失效；限额、人员、标签等保留。
 - **服务：** 启动、停止或重启每种 VPN，或重启服务器。每次都会先询问。
 - **端口：** 将 OpenVPN 或 WireGuard 换到其他端口。服务器、防火墙、所有配置文件和 Lightsail 防火墙会一并修改。
 - **OpenVPN 第二个端口：** 例如在 TCP 443 之外再加 UDP 1194。新的配置文件会同时列出两个端口，第一个没有响应时，客户端可以尝试第二个。旧的配置文件仍然可用。
@@ -33,12 +40,15 @@
 - **文件：** `.ovpn`，以及带二维码的 WireGuard `.conf`。Reality 和附加 VPN 提供链接和二维码。它们保存在 `~/Desktop/<server>-<ip>/`。
 - **Check（检查）** 会对比服务器上的配置文件与你的副本，并列出同步会改动什么。
 - **新 IP：** 服务器会在开机时以及每 15 分钟自行重写配置文件。Mac 会拉取新副本并修复 OpenVPN Connect。配置了 Lightsail 密钥时，它会自动找到新 IP。
-- **每台设备一个地址（早期功能）：** `vpn-sync sub` 通过 HTTPS 提供设备的 Reality 和附加 VPN 服务器，适用于支持订阅的应用。能读取 Clash 配置的应用还会得到让中国网站直连的规则。目前只能通过命令行使用；它会开放 TCP 80 和 8446。
+- **中国直连**（设备菜单中的**生成中国直连配置文件…**，或 `vpn-sync split`）：生成一份 WireGuard 和一份 OpenVPN 配置，让大部分中国地址（约 90%）不经过 VPN，依据 Mac 上的国家数据表。它们是文件，内容太大，无法用二维码；同步时会自动更新。使用其中的 WireGuard 配置时，无法通过 VPN 访问其他私有网络。
+- **每台设备一个地址：** 见[订阅](#订阅)。
 
 ## 被封锁的网络
 
 - **封锁提醒：** Mac 每隔几分钟以及网络变化时，会通过 Wi-Fi 或以太网（而不是经过 VPN）向每个 VPN 端口发送真实的握手。如果某个端口没有响应，而同一服务器的其他端口有响应，它会告诉你哪个可能被封锁、哪个可用。iPhone 会在打开服务器时检查。Hysteria2 和 TUIC 无法用这种方式检查。
 - **VLESS + Reality：** 看起来像在访问普通的 HTTPS 网站，因此很难被封锁。Xray 从官方发布版下载并校验其校验和。可用于 V2Box、Streisand、FoXray 或 Shadowrocket。
+
+- **SSH 第二端口**（Mac 上的**编辑服务器…**，iPhone 上的服务器页面）：网络切断 SSH 时，应用会改用这个端口，并记住哪个可用。默认关闭，因为它会向互联网多开放一个端口（TCP 8447）。只接受密钥登录，与服务器自己的 SSH 分开运行，不会改动后者。
 
 ## 附加组件
 
@@ -49,10 +59,11 @@
 | Hysteria2 | AdGuard Home，作为 VPN 的去广告 DNS |
 | Shadowsocks 2022 | 用于 SSH 的 fail2ban |
 | TUIC v5 | 自动安全更新 |
-| | TCP BBR |
+| AmneziaWG | TCP BBR |
 | | Netdata |
 
-- 这些 VPN 由 sing-box 运行，每台设备都有链接和二维码。Hysteria2 和 TUIC 的链接会跳过证书检查。
+- **AmneziaWG** 是更难被识别的 WireGuard，每台设备有用于 AmneziaWG 应用的配置文件和二维码。需要 Ubuntu 22.04 或更新版本、900 MB 内存（含交换空间），且未启用 Secure Boot。安装时会编译内核模块，约需 5 分钟，期间对该服务器的其他更改会等待或提示稍后再试。
+- Hysteria2、Shadowsocks 和 TUIC 由 sing-box 运行，每台设备都有链接和二维码。Hysteria2 和 TUIC 的链接会跳过证书检查。
 - **你自己的脚本：** 以 root 身份运行之前会先给你看。之后 VPN Sync 会管理它添加的服务和端口。
 - 移除附加组件会删除它安装的内容，并恢复它改过的设置。它带来的软件包可能会留下，自定义脚本的文件也会保留。
 
@@ -63,11 +74,12 @@
 - **开启**（每台服务器）：点按服务旁边的 **+**，选择**订阅** → **开启…**。服务器会创建 Let's Encrypt 账户并为其 IP 获取证书。需要 TCP 80 和 8446，在 Lightsail 上会自动开放。
 - **设备的地址：** 在 Mac 上选择设备菜单中的**订阅地址…**，或在 iPhone 上打开设备页面：二维码、复制，以及**新地址…**（旧地址随即失效）。
 - 地址中带有服务器的 IP。使用静态 IP 时保持不变；否则 IP 变化后地址也会改变。
+- **一次性设置链接**（Mac 上与地址在一起，iPhone 上在设备页面）：一个包含设备配置文件、二维码和所需应用的页面，支持中英文。在 1 小时到 7 天内可以打开一次，打开后保留 15 分钟。打开需要点按，因此聊天应用的预览不会用掉它。**收回**会使其失效。
 - **一个地址包含多台服务器**需在终端操作，因为持有者也能使用那些服务器：`vpn-sync sub <server> push <device> <other server>`。
 
 ## 备份与迁移
 
-在终端中操作：
+在 Mac 应用的**设置 → 备份**中选择文件夹、口令（保存在这台 Mac 的钥匙串中）、每天或每周，以及保留几份。应用打开时运行，错过的会在下次补上。**恢复…**也在那里。也可以在终端中操作：
 
 ```
 vpn-sync backup tokyo ~/tokyo.vpnbackup
@@ -75,8 +87,8 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 ```
 
 - **包含：** OpenVPN 证书、WireGuard 对端、设备的配置文件，Reality、Hysteria2、Shadowsocks 2022 和 TUIC 及其用户，以及限额、最后一天、暂停状态和用量。安全更新、fail2ban 和 BBR 会重新安装。
-- **不包含：** 订阅地址（其中带有服务器的 IP）、服务器提醒、AdGuard Home、Netdata、你自己的脚本和 24 小时报告。它会列出你原来用过哪些，方便重新设置。
-- **口令**不会保存在任何地方，没有它就无法打开文件。如果文件被改动或口令错误，会在解密之前就拒绝。
+- **不包含：** 订阅地址（其中带有服务器的 IP）、服务器提醒、AdGuard Home、Netdata、AmneziaWG、你自己的脚本和 24 小时报告。它会列出你原来用过哪些，方便重新设置。
+- **口令**不会保存在服务器或文件中（如果在“设置”里使用，Mac 的钥匙串中有一份），没有它就无法打开文件。如果文件被改动或口令错误，会在解密之前就拒绝。
 - **恢复**需要一台已添加到 VPN Sync 的服务器。它会在相同端口上安装相同的 VPN，放回密钥和设备，并把新 IP 写入每个配置文件。如果有 VPN 无法启动，服务器会恢复原状。
 - **设备会自动重连**的情况：新服务器接管了原来的静态 IP（如 Lightsail 或 EC2），或配置文件使用域名并且你在一周内将它指向新服务器。否则设备需要新的配置文件。如果 IP 直接设在服务器自己的网卡上，请在恢复之前先迁移 IP。
 - **已有 VPN 的服务器**不会被改动，除非加上 `--replace`。之后它的设备以备份为准：备份之后添加的设备会失效，之后删除的设备会重新可用。备份中没有的 Reality 和附加组件会保留现有用户。原有内容保存在 `/root/vpn-sync-backups/before-restore-….tar.gz`（未加密，仅 root 可读；可在服务器上用 `vpn-backup restore` 恢复）。
@@ -97,6 +109,8 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 ## iPhone
 
 无需 Mac，通过 SSH 管理同样的服务器：实时视图、24 小时报告、端口、流量额度、服务器状态、测速、限额、设备与配置文件、服务、启动与停止。**Check Profiles（检查配置文件）** 会告诉你配置文件是否使用当前 IP，以及自上次以来有什么变化。
+
+**快捷指令和 Siri：** “谁在线”“暂停设备”“恢复设备”和“打开服务器”。应用锁开启时会要求 Face ID，暂停前会先询问。没有小组件：它们需要付费的 Apple 账户。
 
 在 Mac 上通过 **Settings → iPhone → Export for iPhone…** 完成设置。要使用 Lightsail 功能，请勾选 **Include the Lightsail key**。更多内容见 [iPhone 说明（英文）](ios-app.md)。
 
@@ -119,6 +133,16 @@ vpn-sync limit <server> <device> --daily 2GB --monthly 50GB --action alert|pause
 vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>    its last day with internet
 vpn-sync pause | resume <server> <device>
 vpn-sync alerts <server> set ntfy|telegram|webhook | status | test | off
+vpn-sync label <server> <device> <text> | --clear         the name shown for it
+vpn-sync person <server> list | set | limit | expire | pause | resume …
+vpn-sync cap <server> <device> --down 20 --up 5 | --clear    Mbit/s
+vpn-sync hours <server> <device> "1-5 07:00-22:00" | always  when it has internet
+vpn-sync rekey <server> <device>           new keys on every VPN, settings kept
+vpn-sync networks <server>                 what worked on each network, 7 days
+vpn-sync split <server> <device>           profiles with Chinese addresses direct
+vpn-sync update <server> status | check | apply xray|sing-box|all
+vpn-sync ssh-port <server> status | on [port] | off
+vpn-sync sub <server> invite <device> [--hours N] | uninvite <device> | invites
 vpn-sync ports [server...]                 ports, and each device's port
 vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port>
 vpn-sync ports fallback <server> on | off  OpenVPN's second port
@@ -160,6 +184,9 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具。�
 - **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥保存在钥匙串。在 iPhone 上保存在钥匙串，仅限该设备；Face ID 锁定的是应用，而不是钥匙串中的项目。
 - **iPhone 导出**经过加密（AES-GCM），口令只显示一次。
 - **备份**在 Mac 上加密（AES-256，配合 HMAC-SHA256 和 PBKDF2），其中包含服务器的全部密钥。
+- **标签和人员姓名**只保存在你的服务器和应用中。
+- **设置链接**包含设备的 VPN 密钥：先打开的人就能得到。服务器只保存链接的哈希，页面不会从其他地方加载任何内容。
+- **更新**：Xray 和 sing-box 来自其 GitHub 发布版。服务器每天查询一次最新版本。
 - **封锁提醒**会在每台服务器上使用一个专用的 WireGuard 对端。它不是设备，也不传输流量。
 - **24 小时报告**在服务器上保留 7 天，仅 root 可读。设备地址只保留所在网段（203.0.113.0）；完整地址只在 OpenVPN 连接期间及断开后 15 分钟内保留。移除设备时，它的记录也会删除。
 - **服务器提醒**通过你选择的服务发送，该服务可以读到内容：其中有服务器和设备的名称，但没有设备的连接位置。地址保存在服务器上，仅 root 可读，不保存在 Mac 上。
@@ -168,6 +195,7 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具。�
 ## 需要知道的限制
 
 - **用量和限额**只统计 OpenVPN 和 WireGuard 的流量。暂停（手动、达到限额或过了最后一天）也会把设备从 Reality 和附加 VPN 中移出，这会让它们短暂重启。你自己的脚本安装的 VPN 不受影响；要切断它，请删除该设备。
+- **限速**只适用于 WireGuard 和 OpenVPN。**AmneziaWG** 不计流量、不限速，也不经 AdGuard Home 过滤；暂停对它有效。
 - **删除设备**会吊销它的 OpenVPN 证书，无法撤销，并立即停用它的订阅地址。如果它正通过 OpenVPN 连接，OpenVPN 会重启几秒以立即切断它；其他设备会自动重连。
 - **原有的内容保持不变：** 不是由 VPN Sync 安装的 Xray 或 AdGuard Home，以及同一文件夹中其他服务器的配置文件，都不会改动。
 - **订阅**需要 TCP 80。如果被 AdGuard Home 占用，请先移除它，开启订阅后再重新安装（面板会改用 3001 端口）。

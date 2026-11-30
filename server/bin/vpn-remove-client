@@ -2,7 +2,9 @@
 # vpn-remove-client — remove one or more devices: revoke the OpenVPN certificate, remove the
 # WireGuard peer (the Nyr installers' own menus), and drop its Reality and add-on users and its
 # subscription address. Profile files are moved to $BACKUP_DIR/removed-<timestamp>/.
-# Usage: vpn-remove-client <name> [name...]      Prints "REMOVED=<name>" per device.
+# Usage: vpn-remove-client [--keep-settings] <name> [name...]      Prints "REMOVED=<name>" per device.
+#   --keep-settings: its limit, last day, pause and the rest of what vpn-usage knows about it stay, for a
+#   device that gets the same name again (vpn-rekey); so does its part of the 24-hour report
 # Exit codes: 0 ok, 64 bad name, 66 a name doesn't exist, 75 busy, 70 installer failed, or the
 # device is still on Reality or an add-on.
 # Revoking an OpenVPN certificate can't be undone.
@@ -16,7 +18,8 @@ set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
 require_root
-[[ $# -gt 0 ]] || { echo "usage: vpn-remove-client <name> [name...]" >&2; exit 64; }
+keep=0; [[ "${1:-}" != --keep-settings ]] || { keep=1; shift; }
+[[ $# -gt 0 ]] || { echo "usage: vpn-remove-client [--keep-settings] <name> [name...]" >&2; exit 64; }
 
 has_ovpn()  { has_line "$1" "$(ovpn_certs)"; }
 has_wg()    { has_line "$1" "$(wg_peers)"; }
@@ -59,6 +62,10 @@ finish() {
 	if [[ ${#gone[@]} -gt 0 ]] && sub_on; then /usr/local/sbin/vpn-sub forget "${gone[@]}" >/dev/null || { echo "subscriptions: couldn't drop ${gone[*]}" >&2; code=70; }; fi
 	# the usage limit and any pause, and the report (vpn-usage has its own lock: not under this one)
 	drop_lock
+	if [[ $keep -eq 1 ]]; then
+		[[ -n "${VPNSYNC_LOCKED:-}" ]] || usage_collect          # (the address it had isn't blocked for the next device to get it)
+		exit "$code"
+	fi
 	for n in ${gone[@]+"${gone[@]}"}; do
 		[[ ! -x /usr/local/sbin/vpn-usage ]] || /usr/local/sbin/vpn-usage forget "$n" >/dev/null 2>&1
 		[[ ! -x /usr/local/sbin/vpn-report ]] || /usr/local/sbin/vpn-report forget "$n" >/dev/null 2>&1

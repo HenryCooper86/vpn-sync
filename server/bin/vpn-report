@@ -6,6 +6,7 @@
 #   vpn-report show [--hours N]       the analysis, tab separated (see below); N = 1 to 168
 #   vpn-report text [DEVICE] [--hours N]   the same, to read
 #   vpn-report forget DEVICE          drop what was recorded about a removed device
+#   vpn-report networks [--at IP]     how connections fared on each network in the last 7 days (below)
 #
 # Where it comes from:
 #   OpenVPN    its log in the journal (both ports), checked against its status files
@@ -29,6 +30,19 @@
 #   SVC  <id> <restarts> <failures> <down s> <active|inactive|failed|unknown>
 #   EV   <time> <reboot|ipchange|oom|gap|svc|pause|resume> <device|id|-> <detail>
 #   END
+#   (ISSUE <name> warn cuts <vpn> <network> <cut> <sessions> is added for a device whose newest network
+#   cuts connections: the counts are the network's, over all devices, as in networks)
+#
+# networks prints, from the last 7 days (reads only, like show):
+#   HERE <network|->      only with --at: the /24 (IPv6: /48) of IP; - if it is private or not an address
+#   NET  <network> <openvpn|wireguard> <sessions> <cut> <online s> <last epoch> <works|cuts|few>
+#        at most 60, newest first. A session is one connection that has ended (one still open doesn't
+#        count yet, though its time does); it belongs to the network it started on until it roams.
+#        cut: ended quiet or timeout (a network or a firewall dropped it) within 5 minutes of the
+#        recorded start. Verdict: cuts when 3 or more sessions and 60% or more of them cut; few when under 3
+#        and one was cut; else works.
+#   ISSUE <name> warn cuts <vpn> <network> <cut> <sessions>   as above, per device
+#   END
 # Drop reasons: left (the device said goodbye), closed (TCP, closed in the ordinary way), timeout,
 # reset, tls, replaced (it connected again),
 # server (its VPN or the server stopped), quiet (WireGuard went silent), unknown.
@@ -40,6 +54,10 @@ WG_WINDOW = 180          # a peer is connected this long after its last handshak
 INTERRUPTION = 600       # offline this long or less, then back: an interruption, not "away"
 LOOP = 60                # connected for less than this and back within this: stuck reconnecting
 MAX_HOURS = 168
+NET_DAYS = 7
+NET_LINES = 60           # networks listed (and cut issues given)
+CUT = 300                # a connection that ends silently within this long of its start was cut
+CUT_REASONS = ("quiet", "timeout")
 DAY_LIMIT = 512 * 1024   # bytes a day, after which failed attempts are only added up (a scan can't fill the disk)
 READ_LIMIT = float(os.environ.get("VPN_REPORT_READ_LIMIT", 20))          # seconds to read new log lines for; what's left waits for the next minute
 MEMORY_LIMIT = 200 * 1024 * 1024
@@ -488,11 +506,11 @@ class Recorder:
 
     def pauses(self, since):
         for e in journal(["-t", "vpn-usage"], "usage", self.s, since):
-            m = re.match(r"^([A-Za-z0-9_-]{1,15}) (paused by hand|paused: daily|paused: monthly|paused: expired|resumed by hand|has internet again)", e["MESSAGE"])
+            m = re.match(r"^([A-Za-z0-9_-]{1,15}) (paused by hand|paused: daily|paused: monthly|paused: expired|paused: hours|resumed by hand|has internet again)", e["MESSAGE"])
             if not m:
                 continue
             kind = "pause" if m.group(2).startswith("paused") else "resume"
-            why = "hand" if "hand" in m.group(2) else "daily" if "daily" in m.group(2) else "monthly" if "monthly" in m.group(2) else "expired" if "expired" in m.group(2) else "period"
+            why = "hand" if "hand" in m.group(2) else "daily" if "daily" in m.group(2) else "monthly" if "monthly" in m.group(2) else "expired" if "expired" in m.group(2) else "hours" if "hours" in m.group(2) and "paused" in m.group(2) else "period"
             self.add(e["t"], kind, m.group(1), why)
         for e in journal(["-k"], "kernel", self.s, since):
             m = re.search(r"out of memory: Killed process \d+ \(([^)]{1,30})\)", e["MESSAGE"], re.I)
@@ -629,6 +647,133 @@ def joined(ss):
         flush()
     return sorted(out)
 
+def paused_now():
+    """device -> when it was paused (epoch; 0 if that can't be told), from paused.tsv: name, reason, since yyyy-mm-dd."""
+    out = {}
+    for line in read(os.environ.get("VPN_REPORT_PAUSED", "/var/lib/vpn-sync/usage/paused.tsv")).splitlines():
+        f = line.split("\t")
+        if f[0]:
+            try:
+                out[f[0]] = int(time.mktime(time.strptime(f[2], "%Y-%m-%d"))) - 86400
+            except (IndexError, ValueError, OverflowError):
+                out[f[0]] = 0
+    return out
+
+
+def net_verdict(sessions, cut):
+    if sessions >= 3 and cut * 10 >= sessions * 6:
+        return "cuts"
+    return "few" if sessions < 3 and cut else "works"
+
+
+def net_stats(ev, st, now, end):
+    """How connections fared per (network, vpn): [sessions, cut, online s, last], and each device's newest
+    (vpn, network). From what is recorded (ev: events, st: state, for the connections still open).
+
+    What a cut is. OpenVPN says why a connection ended; a network that drops it shows as timeout.
+    WireGuard has no disconnect: a drop is recorded WG_WINDOW (3 minutes) after the last handshake, reason
+    quiet, and its start is the first handshake seen. So the recorded end minus the recorded start is
+    3 minutes for a connection of one handshake, and 5 minutes (CUT) leaves room for one more, 2 minutes
+    later: the connection died right after it began. From a real server:
+      up 07:04:41  down 07:11:42 quiet   (7 min: the handshakes went on, not cut)
+      up 07:13:12  down 07:16:12 quiet   (3 min: one handshake, cut)
+      up 07:22:42  down 07:25:42 quiet   (3 min: cut)
+    A phone going to sleep after a long session also ends quiet, but long after its start: not cut.
+    Not cut either: connections still open, ones the device paused or ended (left, closed, reset, tls), and
+    ones the server or VPN ended or a new connection replaced (server, replaced). A paused device isn't cut
+    off by the network: any pause around the end excludes it. A connection belongs to the network it
+    started on, up to a roam; the time after it goes to the network it roamed to."""
+    start = now - NET_DAYS * 86400
+    ups, roams, pev = {}, {}, {}
+    for e in ev:
+        if e[1] == "up" and len(e) > 4:
+            ups[(e[2], e[3], e[0])] = e[4]
+        elif e[1] == "roam" and len(e) > 4:
+            roams.setdefault((e[2], e[3]), []).append((e[0], e[4]))
+        elif e[1] in ("pause", "resume") and len(e) > 3:
+            pev.setdefault(e[2], []).append((e[0], e[1] == "pause"))
+    cur = paused_now()
+
+    def paused(dev, a, b):
+        state = False
+        for t, p in pev.get(dev, []):
+            if t <= b:
+                state = p
+            if p and a - 60 <= t <= b + WG_WINDOW:
+                return True
+        return state or (dev in cur and b >= cur[dev])
+
+    sess = []                                  # (device, vpn, start, end, reason, network at start, network)
+    for e in ev:
+        if e[1] == "down" and len(e) >= 7 and e[5].isdigit() and e[0] >= start:
+            sess.append((e[2], e[3], int(e[5]), e[0], e[4], e[6]))
+    for key, c in st.get("ovpn", {}).items():
+        sess.append((key.split("|")[1], "openvpn", c["t"], end, "open", c["net"]))
+    for name, p in st.get("wg", {}).items():
+        if p.get("on"):
+            sess.append((name, "wireguard", p["t"], end, "open", p["net"]))
+    stats, newest, when = {}, {}, {}
+    for dev, vpn, a, b, reason, last_net in sess:
+        r = sorted(x for x in roams.get((dev, vpn), []) if a < x[0] <= b)
+        first = ups.get((dev, vpn, a), last_net if not r else "-")   # roamed and no record of the start: unknown
+        pieces, at, net = [], a, first
+        for t, n in r + [(b, None)]:
+            pieces.append((net, at, t))
+            at, net = t, n
+        if not NET_RE.match(first):
+            continue
+        s = stats.setdefault((first, vpn), [0, 0, 0, 0])
+        if reason != "open":
+            s[0] += 1
+            if reason in CUT_REASONS and b - a <= CUT and not paused(dev, a, b):
+                s[1] += 1
+        for n, x, y in pieces:
+            if NET_RE.match(n or ""):
+                p = stats.setdefault((n, vpn), [0, 0, 0, 0])
+                p[2] += max(0, y - max(x, start))
+                p[3] = max(p[3], y)
+        lastn = next((p[0] for p in reversed(pieces) if NET_RE.match(p[0] or "")), None)
+        if lastn and (dev not in when or a >= when[dev]):
+            newest[dev], when[dev] = (vpn, lastn), a
+    return stats, newest
+
+
+NET_RE = re.compile(r"^(\d{1,3}(\.\d{1,3}){3}|[0-9A-Fa-f:]+::)$")      # what network() gives, never "-"
+
+
+def here(ip):
+    """The network of an address a client connects from; - for a private, local or unreadable one."""
+    try:
+        import ipaddress
+        a = ipaddress.ip_address(ip.strip().split("%")[0])
+    except (ImportError, ValueError):
+        return "-"
+    if getattr(a, "ipv4_mapped", None):
+        a = a.ipv4_mapped
+    # (not is_private: Python counts the documentation ranges too, which are real in examples and tests)
+    local = ("0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16",
+             "224.0.0.0/3") if a.version == 4 else ("::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8")
+    if any(a in ipaddress.ip_network(n) for n in local):
+        return "-"
+    return network(str(a))
+
+
+def networks(at):
+    st = load_state()
+    now = int(os.environ.get("VPN_REPORT_NOW", time.time()))
+    last = st.get("last", 0)
+    end = min(now, last + 120) if last else now
+    stats, newest = net_stats(load_events(now - NET_DAYS * 86400), st, now, end)
+    out = [("HERE", here(at))] if at is not None else []
+    for (net, vpn), (n, cut, online, at_) in sorted(stats.items(), key=lambda x: (-x[1][3], x[0]))[:NET_LINES]:
+        out.append(("NET", net, vpn, n, cut, online, at_, net_verdict(n, cut)))
+    bad = sorted((d, v, n) for d, (v, n) in newest.items() if net_verdict(*stats[(n, v)][:2]) == "cuts")
+    for d, v, n in bad[:NET_LINES]:
+        x = stats[(n, v)]
+        out.append(("ISSUE", d, "warn", "cuts", v, n, x[1], x[0]))
+    out.append(("END",))
+    return out
+
 
 def analyse(hours):
     st = load_state()
@@ -636,7 +781,8 @@ def analyse(hours):
     start = now - hours * 3600
     last, since = st.get("last", 0), st.get("since", 0)
     end = min(now, last + 120) if last else now           # nothing is known after the last look
-    ev = load_events(start)
+    ev = load_events(min(start, now - NET_DAYS * 86400))
+    nstat, newest = net_stats(ev, st, now, end)
     segs = {}                                             # device -> [(a, b, vpn, reason, net)]
     for e in ev:
         if e[1] == "down" and len(e) >= 7:
@@ -763,6 +909,11 @@ def analyse(hours):
             near_ok = sum(1 for x, xs in segs.items() if x != d and any(
                 q[4] in nets.get(d, ()) and q[1] - max(q[0], start) >= 3600 for q in xs if q[1] >= start))
             iss.append(("bad" if loops >= 50 else "warn", "loop", loops, seen, near_ok))
+        if d in newest:
+            vpn_, net_ = newest[d]
+            x = nstat[(net_, vpn_)]
+            if net_verdict(x[0], x[1]) == "cuts":
+                iss.append(("warn", "cuts", vpn_, net_, x[1], x[0]))
         if faults >= 3:
             iss.append(("warn", "interrupted", faults))
         if quiet >= 3:
@@ -859,7 +1010,7 @@ REASON = {"left": "disconnected by the device", "closed": "closed", "timeout": "
           "loop": "kept reconnecting", "unknown": "unknown"}
 
 
-def issue_text(code, a, b="", c=""):
+def issue_text(code, a, b="", c="", d=""):
     n, m = (int(x) if str(x).isdigit() else 0 for x in (a, b))     # every sentence is built, so any value must do
     return {
         "revoked": "Its OpenVPN certificate is revoked; it was refused %s. It needs a new profile." % times(a),
@@ -869,6 +1020,7 @@ def issue_text(code, a, b="", c=""):
         "loop": "It was stuck reconnecting: %s connections lasted under a minute, and it was back within a minute (last at %s). %s" % (
             a, time.strftime("%H:%M", time.localtime(m)),
             "Another device from the same network range stayed connected, so the cause is probably on this one." if str(c) not in ("", "0") else ""),
+        "cuts": "Connections on one network (%s, %s) keep being cut: %s of %s ended in silence within 5 minutes." % (b, VPN.get(str(a), a), c, d),
         "interrupted": "The connection was interrupted %s times and came back within 10 minutes." % a,
         "quiet": "WireGuard went quiet and came back within 10 minutes, %s times. A sleeping phone does this too." % a,
         "timeouts": "OpenVPN timed out %s times: the device lost its network, or the connection was dropped on the way." % a,
@@ -901,7 +1053,7 @@ def text(rows, only):
     if not only:
         for i in by.get("ISSUE", []):
             if i[1] == "-":
-                print("%s %s" % ({"bad": "!!", "warn": "! "}.get(i[2], "  "), issue_text(i[3], *i[4:7]).rstrip()))
+                print("%s %s" % ({"bad": "!!", "warn": "! "}.get(i[2], "  "), issue_text(i[3], *i[4:8]).rstrip()))
         for s in by.get("SVC", []):
             print("   %-12s %s, %d restarts, %d failures%s" % (VPN.get(s[1], s[1]), s[5], s[2], s[3], ", down %s" % span(s[4]) if s[4] else ""))
         print()
@@ -915,7 +1067,7 @@ def text(rows, only):
                     print("  %3d x %s" % (r[3], REASON.get(r[2], r[2])))
             for i in by.get("ISSUE", []):
                 if i[1] == only:
-                    print("%s %s" % ({"bad": "!!", "warn": "! "}.get(i[2], "  "), issue_text(i[3], *i[4:7]).rstrip()))
+                    print("%s %s" % ({"bad": "!!", "warn": "! "}.get(i[2], "  "), issue_text(i[3], *i[4:8]).rstrip()))
             for s in by.get("SEG", []):
                 if s[1] == only:
                     print("  %s to %s  %s  %s" % (time.strftime("%H:%M", time.localtime(s[3])), "now  " if s[5] == "open" else time.strftime("%H:%M", time.localtime(s[4])),
@@ -953,9 +1105,17 @@ def main(argv):
             return 64
         hours = int(rest[i + 1])
         rest = rest[:i] + rest[i + 2:]
-    if rest and (len(rest) > 1 or not NAME_RE.match(rest[0])):
+    if cmd == "networks":
+        pass
+    elif rest and (len(rest) > 1 or not NAME_RE.match(rest[0])):
         sys.stderr.write("invalid device name\n")
         return 64
+    if cmd == "networks":
+        if rest and not (len(rest) == 2 and rest[0] == "--at"):
+            return usage()
+        for r in networks(rest[1] if rest else None):
+            print("\t".join(clean(x) for x in r))
+        return 0
     if cmd in ("show", "text"):
         tz = read("/var/lib/vpn-sync/usage/tz").strip()     # the owner's time zone, as vpn-usage
         if re.match(r"^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$", tz):

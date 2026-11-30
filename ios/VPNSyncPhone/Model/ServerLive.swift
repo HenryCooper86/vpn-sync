@@ -51,10 +51,13 @@ final class ServerLive: ObservableObject, Identifiable {
     /// Add-ons (extra VPNs and services) and the server's CPU, memory and disk
     @Published private(set) var addons: [AddonInfo] = []
     @Published private(set) var health: ServerHealth?
+    /// Restart needed, security updates, newer versions (UPKEEP lines, every ~5 min)
+    @Published private(set) var upkeep: ServerUpkeep?
 
     private var task: Task<Void, Never>?
     private var parser = SnapshotParser()
     private var instanceAsked = Date.distantPast
+    private var altAsked = false
 
     init(name: String, store: Store) { self.name = name; self.store = store }
 
@@ -86,6 +89,9 @@ final class ServerLive: ObservableObject, Identifiable {
     }
 
     func kind(_ n: String) -> DeviceKind { DeviceKind.of(n, platform: devInfo[n]?.platform) }
+
+    /// What to call a device: its label, else its name.
+    func title(_ n: String) -> String { usage?.title(n) ?? n }
 
     /// "WireGuard from 203.0.113.5", "OpenVPN and WireGuard from …", or nil when offline.
     func via(_ n: String) -> String? {
@@ -123,7 +129,10 @@ final class ServerLive: ObservableObject, Identifiable {
         let near = u.limits.filter { n, l in
             u.paused[n] == nil && (l.tightest(u.usage[n] ?? DeviceUsage())?.fraction ?? 0) >= (usageWarnFraction ?? .infinity)
         }.count
-        return (u.paused.count, near)
+        let people = u.personLimits.filter { p, l in
+            !l.pauses || !u.paused.values.contains { $0.person == p }
+        }.filter { p, l in (l.tightest(u.usage(ofPerson: p))?.fraction ?? 0) >= (usageWarnFraction ?? .infinity) }.count
+        return (u.paused.values.filter { $0.reason != "hours" }.count, near + people)
     }
 
 
@@ -149,17 +158,21 @@ final class ServerLive: ObservableObject, Identifiable {
     private func loop() async {
         if store?.demo == true { await demoLoop(); return }
         var delay: UInt64 = 2
+        altAsked = false
         while !Task.isCancelled {
             guard let store else { return }
             link = .connecting
+            var open: SSHConnection?
             do {
                 let conn = try await store.connection(name)
+                open = conn
                 // the device list comes alongside the live stream, not before it
                 if Task.isCancelled { return }
                 devicesTask = Task { await self.refreshDevices() }
                 parser = SnapshotParser()
-                // a line every 3 seconds; its device scan may wait 20 for another one
-                for try await line in conn.lines(store.sudo(name) + "/usr/local/sbin/vpn-status --watch 3", idle: .seconds(25)) {
+                // a line every 3 seconds; its device scan may wait 20 for another one, but the server
+                // itself answers meanwhile
+                for try await line in conn.lines(store.sudo(name) + "/usr/local/sbin/vpn-status --watch 3", idle: .seconds(25), ask: .seconds(9)) {
                     if let snap = parser.feed(line) {
                         apply(snap)
                         delay = 2
@@ -170,6 +183,10 @@ final class ServerLive: ObservableObject, Identifiable {
             } catch {
                 if Task.isCancelled { return }
                 link = .retrying(error.localizedDescription)
+                if let open, !open.isActive || open.lookedBlocked {
+                    await store.lost(name, open)          // the next one may use the other SSH port
+                    if Task.isCancelled { return }
+                }
                 // stopped in Lightsail, or back with a new IP (taken from Lightsail)?
                 if let i = await store.refreshInstance(name), i.isDown, !Task.isCancelled {
                     link = .retrying(String(localized: "The server is \(i.label)."))
@@ -268,7 +285,7 @@ final class ServerLive: ObservableObject, Identifiable {
             if probeKeys == nil { probeKeys = (try? await store.tool(name, "/usr/local/sbin/vpn-probe-info iphone", timeout: 30)).map(ProbeKeys.init(text:)) }
             guard let host = await reachHost() else { return }
             var list = ports.isEmpty ? Self.cachedPorts(name) : ports
-            if store.server(name)?.jump != nil { list.removeAll { $0.vpn == "ssh" } }
+            list.removeAll { $0.vpn == "ssh2" || ($0.vpn == "ssh" && store.server(name)?.jump != nil) }
             guard !list.isEmpty, !store.locked else { return }
             r = await Prober.run(host: host, ports: list, keys: probeKeys)
         } while from != network
@@ -383,6 +400,7 @@ final class ServerLive: ObservableObject, Identifiable {
             guard f.count >= 5, f[0] == "DEVICE" else { return nil }
             return DeviceInfo(name: f[1])
         }
+        if store?.demo == false { UserDefaults.standard.set(devices.map(\.name), forKey: "devices.\(name)") }     // for shortcuts
     }
 
     /// The usage report right now (after a limit or pause change).
@@ -399,7 +417,7 @@ final class ServerLive: ObservableObject, Identifiable {
         do {
             _ = try await store.tool(name, "/usr/local/sbin/vpn-usage \(on ? "pause" : "resume") \(shellQuoted(device))")
             await refreshUsage()
-            store.show(on ? String(localized: "\(device) is paused: connected, but no internet.") : String(localized: "\(device) is back online."))
+            store.show(on ? String(localized: "\(title(device)) is paused: connected, but no internet.") : String(localized: "\(title(device)) is back online."))
         } catch { store.show(error.localizedDescription) }
     }
 
@@ -422,7 +440,24 @@ final class ServerLive: ObservableObject, Identifiable {
             let new = UsageEvent.changes(from: old, to: u)
             if !new.isEmpty { usageEvents = Array((new.reversed() + usageEvents).prefix(200)) }
         }
+        if store?.demo == false, usage?.labels != u.labels { UserDefaults.standard.set(u.labels, forKey: "labels.\(name)") }
         usage = u
+    }
+
+    /// The second SSH port is used when the normal one doesn't get through. It's forgotten when the
+    /// server itself says it's off, not for a list without it.
+    private func noteSecondPort(_ ports: [ServerPort]) {
+        guard let store else { return }
+        if let p = ports.first(where: { $0.vpn == "ssh2" })?.port {
+            store.noteAltPort(name, p); altAsked = false
+        } else if store.server(name)?.altPort != nil, !altAsked {
+            altAsked = true
+            Task {
+                guard let r = try? await store.run(name, "/usr/local/sbin/vpn-ssh-port status", timeout: 30), r.code == 0,
+                      let on = SSHPort.parse(r.text) else { return }
+                store.noteAltPort(name, on)
+            }
+        }
     }
 
     private func addEvent(_ e: LiveEvent) {
@@ -444,6 +479,8 @@ final class ServerLive: ObservableObject, Identifiable {
             ports = s.ports
             UserDefaults.standard.set(ports.map { "\($0.vpn) \($0.proto) \($0.port)" }, forKey: "ports.\(name)")
         }
+        if !s.ports.isEmpty { noteSecondPort(s.ports) }
+        if let k = s.upkeep, k != upkeep { upkeep = k }
 
         for e in state.apply(s) { addEvent(e) }
 

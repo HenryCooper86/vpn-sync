@@ -209,6 +209,11 @@ def look(s):
     today, soon = time.strftime("%Y-%m-%d"), time.strftime("%Y-%m-%d", time.localtime(time.time() + SOON * 86400))
     told = s.get("soon", {})
     dates = {r[0]: r[1] for r in rows("expiry.tsv")}
+    # a device goes with its person's last day when that's earlier
+    people = {r[0]: r[1] for r in rows("pexpiry.tsv")}
+    for r in rows("people.tsv"):
+        if r[1] in people:
+            dates[r[0]] = min(dates.get(r[0], people[r[1]]), people[r[1]])
     for n, d in sorted(dates.items()):
         if today <= d <= soon and told.get(n) != d:
             new.append(("soon", [n, d])); told[n] = d

@@ -200,7 +200,7 @@ enable)
 	trap - EXIT
 	adguard_dnat
 	# the new rules are above the pause rules in the firewall: those first again
-	drop_lock; usage_collect
+	sub_refresh; drop_lock; usage_collect
 	echo "OpenVPN also listens on ${proto^^} $port now"
 	status; printf 'PROFILES\t%s\n' "$n"
 	;;
@@ -216,6 +216,7 @@ disable)
 	if [[ $profiles -eq 1 ]]; then
 		while IFS= read -r f; do del_remote "$f" && n=$((n + 1)); done < <(profile_files)
 	fi
+	sub_refresh
 	echo "OpenVPN's second port (${proto^^} $port) is off"
 	status; printf 'PROFILES\t%s\n' "$n"
 	;;

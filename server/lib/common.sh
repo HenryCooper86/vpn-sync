@@ -60,6 +60,8 @@ REALITY_HELD=${REALITY_HELD:-/usr/local/etc/xray/vpn-sync-held}     # suspended 
 REALITY_DIR=${REALITY_DIR:-$OVPN_DIR/reality}
 have_reality() { [[ -f "$XRAY_CONF" && -f "$REALITY_KEYS" ]] && grep -q '"reality"' "$XRAY_CONF"; }
 reality_key() { awk -v k="$1" '$1==k {print $2; exit}' "$REALITY_KEYS"; }
+XRAY_BIN=${XRAY_BIN:-/usr/local/bin/xray}
+XRAY_SHARE=${XRAY_SHARE:-/usr/local/share/xray}
 reality_profiles() { local f; for f in "$REALITY_DIR"/*.txt; do [[ -s "$f" ]] && echo "$f"; done; return 0; }
 # IKEv2 was supported until November 2026. A server that still runs it keeps it, unmanaged.
 warn_ikev2() {
@@ -97,6 +99,8 @@ pkg_install() {
 	if command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@" >/dev/null 9>&-
 	else dnf install -y -q "$@" >/dev/null 9>&-; fi
 }
+# what vpn-usage has paused (a device added to a VPN while it's paused starts out suspended there)
+paused_names() { cut -f1 /var/lib/vpn-sync/usage/paused.tsv 2>/dev/null | sort -u || true; }
 # EPEL has what the RHEL family leaves out; Fedora has it all itself
 epel() { if command -v dnf >/dev/null && [[ ! -f /etc/fedora-release ]]; then dnf install -y -q epel-release >/dev/null 2>&1 9>&- || true; fi; }
 nobody_group() { if getent group nogroup >/dev/null; then echo nogroup; else echo nobody; fi; }
@@ -113,6 +117,9 @@ listening() { # listening PROTO PORT [ADDRESS]
 	[[ -n "$s" && ( -z "${3:-}" || "$s" == *[[:space:]]"${3:-}:$2"[[:space:]]* ) ]]
 }
 wait_listening() { for _ in 1 2 3 4 5 6 7 8 9 10; do listening "$1" "$2" && return 0; sleep 1; done; return 1; }
+# SSH's second port (vpn-ssh-port); nothing when it's off
+SSH2_DIR=${SSH2_DIR:-/etc/vpn-sync/ssh}
+ssh2_port() { cat "$SSH2_DIR/port" 2>/dev/null || true; }
 # port_owner PROTO PORT: what on this server is set up to use it, running or not (nothing: free)
 port_owner() {
 	local p="$1 $2" id
@@ -121,6 +128,7 @@ port_owner() {
 	elif [[ -f "$OVPN_FALLBACK_CONF" && "$(ovpn_proto "$OVPN_FALLBACK_CONF") $(ovpn_port "$OVPN_FALLBACK_CONF")" == "$p" ]]; then echo "OpenVPN's second port"
 	elif [[ -f "$WG_CONF" && "udp $(wg_port)" == "$p" ]]; then echo WireGuard
 	elif have_reality && [[ "tcp $(reality_key port)" == "$p" ]]; then echo "VLESS + Reality"
+	elif [[ "$p" == "tcp $(ssh2_port)" ]]; then echo "SSH's second port"
 	elif sub_on && [[ "$p" == "tcp 80" || "$p" == "tcp $(sub_get port)" ]]; then echo subscriptions
 	else
 		for id in $(addon_ids); do
@@ -157,7 +165,8 @@ fw_open() {
 			rules+="ExecStart=$ipt -w 5 -I INPUT -p $1 --dport $2 -j ACCEPT"$'\n'"ExecStop=$ipt -w 5 -D INPUT -p $1 --dport $2 -j ACCEPT"$'\n'
 			shift 2
 		done
-		printf '[Unit]\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=oneshot\n%sRemainAfterExit=yes\n[Install]\nWantedBy=multi-user.target\n' "$rules" > "$u"
+		# (fail2ban's own rules have to come out above these)
+		printf '[Unit]\nAfter=network-online.target\nBefore=fail2ban.service\nWants=network-online.target\n[Service]\nType=oneshot\n%sRemainAfterExit=yes\n[Install]\nWantedBy=multi-user.target\n' "$rules" > "$u"
 		systemctl daemon-reload
 		systemctl enable --now "${u##*/}" >/dev/null 2>&1 || return 1
 	fi
@@ -249,6 +258,70 @@ public_ipv4() {
 	echo "$ip"
 }
 
+# gh_latest REPO: the newest release's tag
+gh_latest() {
+	local rel tag
+	rel=$(curl -fsSL -m 20 "https://api.github.com/repos/$1/releases/latest") \
+		&& tag=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])' <<< "$rel" 2>/dev/null) \
+		|| { echo "couldn't ask GitHub about $1" >&2; return 1; }
+	[[ "$tag" =~ ^v?[0-9]+(\.[0-9]+)+$ ]] || { echo "unexpected release name for $1: $tag" >&2; return 1; }
+	echo "$tag"
+}
+
+# xray_download DIR: Xray's newest release, checked against the release's SHA-256 and unpacked in DIR/x.
+# Prints the tag.
+xray_download() {
+	local asset tag base want have
+	case "$(uname -m)" in x86_64) asset=Xray-linux-64.zip ;; aarch64) asset=Xray-linux-arm64-v8a.zip ;; *) echo "unsupported CPU $(uname -m)" >&2; return 1 ;; esac
+	command -v unzip >/dev/null || pkg_install unzip || { echo "couldn't install unzip" >&2; return 1; }
+	tag=$(gh_latest XTLS/Xray-core) || return 1
+	base="https://github.com/XTLS/Xray-core/releases/download/$tag"
+	curl -fsSL -m 120 -o "$1/x.zip" "$base/$asset" || { echo "couldn't download Xray $tag" >&2; return 1; }
+	curl -fsSL -m 30 -o "$1/x.dgst" "$base/$asset.dgst" || { echo "couldn't download Xray's checksum" >&2; return 1; }
+	want=$(awk -F'= ' 'toupper($1) ~ /SHA2-256|SHA256/ {print tolower($2); exit}' "$1/x.dgst")
+	have=$(sha256sum "$1/x.zip" | cut -d' ' -f1)
+	[[ -n "$want" && "$want" == "$have" ]] || { echo "Xray $tag's checksum doesn't match" >&2; return 1; }
+	unzip -q -o "$1/x.zip" -d "$1/x" || { echo "couldn't unpack Xray $tag" >&2; return 1; }
+	echo "$tag"
+}
+
+# ---- upkeep (vpn-update): what it last found, kept for the live view. Tab separated lines:
+#   CHECKED <epoch>   LOCAL <epoch> <reboot 0|1> <security n|->   UPDATE <id> <name> <installed|-> <latest|-> <0|1>
+UPKEEP=${UPKEEP:-/var/lib/vpn-sync/upkeep.tsv}
+# upkeep_put KEY [LINE]: the line that starts with KEY (its tabs included) becomes LINE, or goes
+upkeep_put() (
+	umask 077; mkdir -p "${UPKEEP%/*}"; exec 8> "$UPKEEP.lock"; flock -w 10 8 || exit 1
+	touch "$UPKEEP"
+	k="$1"$'\t' awk 'index($0, ENVIRON["k"]) != 1' "$UPKEEP" > "$UPKEEP.new"
+	[[ -z "${2:-}" ]] || printf '%s\n' "$2" >> "$UPKEEP.new"
+	mv -f "$UPKEEP.new" "$UPKEEP"
+)
+# a kernel of the running one's kind that's newer than it
+kernel_newer() {
+	local kind='s/^[0-9.-]*//; s/^rc[0-9]+[.-]*//; s/(el[0-9]+)_[0-9]+/\1/; s/fc[0-9]+/fc/' run f best=""
+	run=$(uname -r)
+	for f in /boot/vmlinuz-*; do
+		f=${f#/boot/vmlinuz-}
+		[[ "$(sed -E "$kind" <<< "$f")" == "$(sed -E "$kind" <<< "$run")" ]] && best+="$f"$'\n'
+	done
+	[[ -n "$best" ]] && best=$(sort -V <<< "$best$run" | tail -n 1) && [[ "$best" != "$run" ]]
+}
+reboot_needed() { # nothing slow: what the packages left, the kernels, and what vpn-update found since the server started
+	[[ ! -e /run/reboot-required && ! -e /var/run/reboot-required ]] || return 0
+	! kernel_newer || return 0
+	local boot; boot=$(awk -v n="$(date +%s)" '{printf "%.0f\n", n - $1}' /proc/uptime)
+	[[ "$(awk -F'\t' -v b="$boot" '$1=="LOCAL" && $2 > b {print $3}' "$UPKEEP" 2>/dev/null)" == 1 ]]
+}
+upkeep_line() { # UPKEEP <reboot> <security|-> <updates>, for vpn-status
+	local r=0; ! reboot_needed || r=1
+	[[ -f "$UPKEEP" ]] || { printf 'UPKEEP\t%s\t-\t0\n' $r; return; }
+	# (a count from days ago says nothing; nor does a newer version of what's no longer here)
+	awk -F'\t' -v r=$r -v now="$(date +%s)" -v x="$(have_reality && echo 1)" -v s="$([[ -f "$ADDON_DIR/.sing-box" ]] && echo 1)" '
+		$1=="LOCAL" && now - $2 < 2*86400 { sec=$4 }
+		$1=="UPDATE" && $6==1 && (($2=="xray" && x) || ($2=="sing-box" && s)) { n++ }
+		END { printf "UPKEEP\t%s\t%s\t%d\n", r, (sec == "" ? "-" : sec), n }' "$UPKEEP"
+}
+
 # gh_download REPO ASSET_REGEX OUT: the newest release's asset whose name matches, checked
 # against the SHA-256 GitHub records for it (or a checksum file in the release). Prints the tag.
 gh_download() {
@@ -301,13 +374,14 @@ link_files() { local f; for f in "$LINKS_DIR"/*/*.txt; do [[ -s "$f" ]] && echo 
 # ---- the users of Xray and of the sing-box add-ons
 # link_users CONFIG HELD xray|singbox NEW_USER OP NAME...: edits CONFIG, and prints "changed" when the
 # service has to be restarted for it.
-#   add, remove        NEW_USER: a python expression for one user, with n = the name
+#   add, remove        NEW_USER: a python expression for one user, with n = the name. One that's paused
+#                      (paused_names) starts out in HELD.
 #   suspend, unsuspend takes the users out of CONFIG into HELD (only root reads it), and back as they were
 #   list               one JSON user a line, the held ones too
 # A sing-box config never has no users at all: Shadowsocks would then let in anyone with the server's
 # key, which is in every link.
 link_users() {
-	python3 - "$@" <<'PY'
+	VPNSYNC_PAUSED="$([[ "${5:-}" != add ]] || paused_names)" python3 - "$@" <<'PY'
 import json, os, sys, uuid, base64, secrets
 path, held_path, kind, gen, op, names = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], list(dict.fromkeys(sys.argv[6:]))
 os.umask(0o077)
@@ -329,7 +403,11 @@ if op == "list":
 if op == "add":
     bad = [n for n in names if n in held]
     if bad: sys.exit(", ".join(bad) + ": suspended, so it has a user already (unsuspend it)")
-    users += [new(n) for n in names if n not in have]
+    paused = os.environ.get("VPNSYNC_PAUSED", "").split()
+    for n in names:
+        if n in have: continue
+        if n in paused: held[n] = new(n)
+        else: users.append(new(n))
 elif op == "remove":
     users = [u for u in users if u[key] not in names]
     for n in names: held.pop(n, None)

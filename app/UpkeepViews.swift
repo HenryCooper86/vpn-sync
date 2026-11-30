@@ -1,0 +1,248 @@
+// A server's upkeep: whether it wants a restart, pending security updates, and the versions of Xray and
+// sing-box with a button that updates them (vpn-sync update). Plus its second SSH port (vpn-sync ssh-port).
+import SwiftUI
+
+struct UpkeepRead: Equatable {
+    var upkeep: ServerUpkeep?
+    var error: String?
+    var old = false               // the server's tools don't have this yet
+    var time = Date()
+}
+
+extension Model {
+    /// What's known of a server's upkeep: the live stream's numbers, or the last reading when that's newer.
+    func upkeep(_ s: String) -> ServerUpkeep? {
+        let read = upkeepReads[s]
+        guard let w = watchers[s], var u = w.upkeep, w.upkeepTime > read?.time ?? .distantPast else { return read?.upkeep ?? watchers[s]?.upkeep }
+        u.programs = read?.upkeep?.programs ?? []
+        u.uptime = read?.upkeep?.uptime
+        return u
+    }
+
+    /// check: the server asks GitHub for newer versions first.
+    func readUpkeep(_ s: String, check: Bool = false) async {
+        let (code, out) = await runCLI(["update", s, check ? "check" : "status"], quiet: true)
+        guard servers.contains(s) else { return }
+        if let u = ServerUpkeep.parse(out) {
+            // "check" may answer with the versions alone
+            var u = u
+            if check, !out.contains("REBOOT\t"), let old = upkeep(s) { u.reboot = old.reboot; u.security = old.security; u.uptime = old.uptime }
+            upkeepReads[s] = UpkeepRead(upkeep: u, error: code == 0 ? nil : toolError(s, out))
+        } else {
+            upkeepReads[s] = UpkeepRead(upkeep: upkeepReads[s]?.upkeep, error: code == 0 ? nil : toolError(s, out), old: out.contains("server install"))
+        }
+    }
+
+    /// Updates Xray or sing-box. What it did, and whether it worked.
+    func applyUpdate(_ s: String, _ p: ServerUpkeep.Program) async -> (text: String, ok: Bool) {
+        let (code, out) = await cli(["update", s, "apply", p.id], label: String(localized: "Updating \(p.name) on \(s)…"))
+        if code == -2 { return (out, false) }
+        let words = out.split(separator: "\n").map { $0.split(whereSeparator: { " \t:".contains($0) }).map(String.init) }
+        let done = words.compactMap { w -> (String, String)? in
+            guard let i = w.firstIndex(of: "UPDATED"), w.count > i + 3, w[i + 1] == p.id else { return nil }
+            return (w[i + 2], w[i + 3])
+        }.last
+        await readUpkeep(s)
+        guard code == 0 else { return (String(localized: "\(p.name) wasn't updated; the old version is back: \(toolError(s, out))"), false) }
+        guard let done else { return (String(localized: "\(p.name) is already the newest version."), true) }
+        return (String(localized: "\(p.name) is now \(done.1) (it was \(done.0))."), true)
+    }
+}
+
+/// Next to a server's name when something wants doing.
+struct UpkeepBadge: View {
+    @EnvironmentObject var m: Model
+    let server: String
+    var size: CGFloat = 15
+    var open: (() -> Void)?
+    var body: some View {
+        if let u = m.upkeep(server), u.wantsAttention, let text = u.summary {
+            if let open {
+                Button(action: open) { icon }.buttonStyle(.borderless).help(text).accessibilityLabel(text)
+            } else {
+                icon.help(text).accessibilityElement().accessibilityLabel(text)
+            }
+        }
+    }
+    private var icon: some View { LucideIcon("wrench", size: size).foregroundStyle(.orange) }
+}
+
+/// On the Traffic tab, under the server's health.
+struct UpkeepCard: View {
+    @EnvironmentObject var m: Model
+    let server: String
+    @State private var checking = false
+    @State private var confirm: ServerUpkeep.Program?
+    @State private var updating: String?
+    @State private var result: (text: String, ok: Bool)?
+
+    private var read: UpkeepRead? { m.upkeepReads[server] }
+    private var hasAutoUpdates: Bool { m.watchers[server]?.addons.contains { $0.id == "auto-updates" } ?? false }
+
+    var body: some View {
+        let u = m.upkeep(server)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Upkeep").font(.system(.callout, design: .rounded).weight(.semibold))
+                if let up = u?.uptime { Text("running for \(reportSpan(up))").font(.caption).foregroundStyle(.secondary) }
+                Spacer()
+                if checking { ProgressView().controlSize(.small) }
+                if u != nil {
+                    Button("Check for Updates") { Task { await check(asking: true) } }
+                        .controlSize(.small).disabled(checking || updating != nil)
+                }
+            }
+            if let u {
+                if u.reboot {
+                    row("power", .orange, String(localized: "An update needs a restart to take effect.")) {
+                        Button("Reboot…") { m.confirmService = ServiceAction(server: server, vpn: "reboot", action: "reboot") }
+                            .controlSize(.small).disabled(m.busy)
+                    }
+                }
+                if let n = u.security, n > 0 {
+                    row("shield-alert", .orange, securityText(n)) {
+                        if !hasAutoUpdates {
+                            Button("Add VPN or Service…") { m.addonsTarget = PortsTarget(server: server) }.controlSize(.small)
+                        }
+                    }
+                }
+                ForEach(u.programs.filter { $0.installed != nil }) { p in program(p) }
+                if u.programs.isEmpty, u.updates > 0 {
+                    row("wrench", .orange, u.updates == 1 ? String(localized: "1 newer version") : String(localized: "\(u.updates) newer versions")) { EmptyView() }
+                }
+                if !u.wantsAttention { row("circle-check", .green, String(localized: "Nothing to do.")) { EmptyView() } }
+            } else if let e = read?.error {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(e).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    if read?.old == true { Button("Set Up…") { m.installServer = server }.controlSize(.small) }
+                }
+            } else {
+                Text("Checking \(server)…").font(.callout).foregroundStyle(.secondary)
+            }
+            if u != nil, let e = read?.error { Text(e).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+            if let updating {
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Updating \(updating)… it's tested first, and put back if it doesn't work.").font(.caption).foregroundStyle(.secondary) }
+            }
+            if let result { Text(result.text).font(.callout).foregroundStyle(result.ok ? Color.green : .red).fixedSize(horizontal: false, vertical: true) }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassPanel(20)
+        .task(id: server) {
+            result = nil
+            if read == nil || Date().timeIntervalSince(read!.time) > 600 { await check(asking: false) }
+        }
+        .alert("Update \(confirm?.name ?? "") on \(server)?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { p in
+            Button("Update") { Task { await update(p) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { p in
+            Text("From \(p.installed ?? "?") to \(p.latest ?? "?"). The new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; if it doesn't start, the old version is put back.")
+        }
+    }
+
+    private func securityText(_ n: Int) -> String {
+        let what = n == 1 ? String(localized: "1 security update") : String(localized: "\(n) security updates")
+        return what + clauseSep + (hasAutoUpdates ? String(localized: "which the Security updates add-on installs every day.")
+                                                  : String(localized: "which the Security updates add-on would install."))
+    }
+
+    private func row<B: View>(_ icon: String, _ color: Color, _ text: String, @ViewBuilder _ button: () -> B) -> some View {
+        HStack(spacing: 8) {
+            LucideIcon(icon, size: 14).foregroundStyle(color)
+            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            button()
+        }
+    }
+
+    private func program(_ p: ServerUpkeep.Program) -> some View {
+        row(p.newer ? "wrench" : "circle-check", p.newer ? .orange : .green,
+            p.newer ? String(localized: "\(p.name) \(p.installed ?? "?"), newest \(p.latest ?? "?")")
+                : p.latest == nil ? String(localized: "\(p.name) \(p.installed ?? "?"), not checked for a newer one") : String(localized: "\(p.name) \(p.installed ?? "?"), the newest")) {
+            if p.newer {
+                Button("Update…") { confirm = p }.controlSize(.small).disabled(m.busy || updating != nil)
+            }
+        }
+    }
+
+    private func check(asking: Bool) async {
+        checking = true
+        await m.readUpkeep(server, check: asking)
+        checking = false
+    }
+
+    private func update(_ p: ServerUpkeep.Program) async {
+        updating = p.name; result = nil
+        result = await m.applyUpdate(server, p)
+        updating = nil
+    }
+}
+
+/// The second SSH port in Edit Server: on or off, and where.
+struct SSHPortRow: View {
+    @EnvironmentObject var m: Model
+    let server: String
+    @State private var state: Int??          // nil: not read yet; .some(nil): off
+    @State private var port = String(SSHPort.usual)
+    @State private var working = true
+    @State private var error: String?
+    @State private var note: String?
+
+    private var typed: Int? { Int(port).flatMap { (1024...65535).contains($0) ? $0 : nil } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                switch state {
+                case .some(.some(let p)):
+                    Text("on, TCP \(String(p))").foregroundStyle(.green)
+                    if configValue("ALT_PORT", server: server) != String(p) {      // turned on from another Mac
+                        Button("Use It on This Mac") { Task { await use(p) } }.disabled(working)
+                    }
+                    Button("Turn Off") { Task { await change(["off"], String(localized: "Turning off SSH's second port…")) } }.disabled(working)
+                case .some(.none):
+                    Text("off", comment: "the second SSH port is off").foregroundStyle(.secondary)
+                    Text("TCP").foregroundStyle(.secondary)
+                    TextField("8447", text: $port).textFieldStyle(.roundedBorder).frame(width: 64).accessibilityLabel("Second SSH port")
+                    Button("Turn On") { Task { await change(["on", port], String(localized: "Turning on SSH's second port…")) } }
+                        .disabled(working || typed == nil)
+                case .none:
+                    if !working, error == nil { Text("Not known yet").foregroundStyle(.secondary) }
+                }
+                if working { ProgressView().controlSize(.small) }
+            }
+            if case .some(.none) = state {
+                if typed == nil { Text("The port must be 1024–65535.").font(.caption).foregroundStyle(.red) }
+                else if !m.isLightsail(server) { Text("Allow it in the server's firewall first.").font(.caption).foregroundStyle(.secondary) }
+            }
+            if let note { Text(note).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
+            if let error { Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        working = true
+        let (code, out) = await m.runCLI(["ssh-port", server, "status"], quiet: true)
+        working = false
+        if code == 0, let s = SSHPort.parse(out) { state = .some(s); if let p = s { port = String(p) } }
+        else if code != 0 { error = m.toolError(server, out) }
+    }
+
+    private func change(_ args: [String], _ label: String) async {
+        working = true; error = nil; note = nil
+        let (code, out) = await m.cli(["ssh-port", server] + args, label: label)
+        if out.contains("doesn't answer from this network") {
+            note = String(localized: "It's on, but doesn't answer from this network. Allow the port in the server's firewall.")
+        }
+        if code == 0 { await load() } else { working = false; error = m.toolError(server, out) }
+    }
+
+    private func use(_ p: Int) async {
+        working = true; error = nil
+        let (code, out) = await m.cli(["server", "edit", server, "--alt-port", String(p)], label: String(localized: "Saving \(server)…"))
+        working = false
+        if code != 0 { error = m.toolError(server, out) }
+    }
+}

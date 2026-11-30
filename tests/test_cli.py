@@ -4,7 +4,7 @@
 Runs it under /bin/bash with a made-up home and stand-ins for ssh, aws, security and curl, so no
 server, key or account is touched. VPNSYNC_CLI=/path/to/vpn-sync tests another copy.
 """
-import json, os, shutil, subprocess, tempfile, unittest
+import bisect, ipaddress, json, os, random, re, shutil, subprocess, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CLI = os.environ.get("VPNSYNC_CLI", os.path.join(HERE, "..", "vpn-sync"))
@@ -20,6 +20,11 @@ if cmd.endswith("vpn-notify set"): open(d + "/stdin", "w").write(sys.stdin.read(
 if cmd.endswith("vpn-backup restore"): open(d + "/restored", "wb").write(sys.stdin.buffer.read())
 if "tar xzf - -C /tmp/vpn-sync-bundle" in cmd: sys.stdin.buffer.read()
 with open(d + "/ssh.log", "a") as f: f.write(json.dumps([target, opts, cmd]) + "\n")
+if os.path.exists(d + "/blocked"):       # "address:port" a line that no answer comes from; a jump server's counts too
+    blocked, proxy = open(d + "/blocked").read().split(), [o for o in opts if o.startswith("ProxyCommand=")]
+    if proxy: way = re.search(r"@(\S+)$", proxy[0]).group(1) + ":" + re.search(r" -p (\d+) ", proxy[0]).group(1)
+    else: way = target.split("@")[-1] + ":" + a[a.index("-p") + 1]
+    if way in blocked: sys.exit(255)
 for rule in json.load(open(d + "/ssh.json")):
     pat, rc, out = rule[:3]
     if re.search(pat, target + " " + cmd):
@@ -80,13 +85,16 @@ class CLI_(unittest.TestCase):
         self.tmp.cleanup()
 
     def put(self, path, text):
-        with open(path, "w") as f: f.write(text)
+        with open(path, "w", encoding="utf-8") as f: f.write(text)
 
     def get(self, path):
-        with open(path) as f: return f.read()
+        with open(path, encoding="utf-8", errors="replace") as f: return f.read()
 
     def ssh(self, rules):
         self.put(self.fake + "/ssh.json", json.dumps(rules))
+
+    def blocked(self, *ways):
+        self.put(self.fake + "/blocked", "\n".join(ways))
 
     def aws(self, answers):
         self.put(self.fake + "/aws.json", json.dumps(answers))
@@ -97,11 +105,11 @@ class CLI_(unittest.TestCase):
 
     def run_cli(self, *args, stdin="", cwd=None):
         env = {"PATH": FAKE + ":/usr/bin:/bin:/usr/sbin:/sbin", "HOME": self.home, "TMPDIR": self.home + "/tmp", "FAKE": self.fake,
-               "VPNSYNC_NO_MUX": self.no_mux, "VPNSYNC_RETRY": "0", "LANG": "en_US.UTF-8"}
+               "VPNSYNC_NO_MUX": self.no_mux, "VPNSYNC_RETRY": "0", "LANG": self.lang}
         r = subprocess.run(["/bin/bash", CLI, *args], input=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           universal_newlines=True, env=env, cwd=cwd or self.home, timeout=60)
+                           universal_newlines=True, encoding="utf-8", env=env, cwd=cwd or self.home, timeout=60)
         return r.returncode, r.stdout
-    no_mux = "1"
+    no_mux, lang = "1", "en_US.UTF-8"
 
     def server(self, name, alias=None, host="203.0.113.1", region="", extra=""):
         shutil.copy(self.key, self.conf + "/keys/%s.pem" % name)
@@ -539,6 +547,607 @@ class Backup(CLI_):
                 text += b.decode("utf-8", "replace")
                 if answers and text.endswith(answers[0][0]): os.write(m, (answers.pop(0)[1] + "\n").encode())
             os.close(m); self.assertEqual(p.wait(30) == 0, good, text); self.assertEqual(os.path.exists(f), good); self.assertNotIn(self.PW, text)
+
+
+OLD_HELP = "vpn-usage — per-device data usage, limits and pausing.\n\n  vpn-usage collect   x\n  vpn-usage show [name]   x\n  vpn-usage report\n"
+NASTY = "A's \"TV\" $HOME `id` $(id);id&|>x \\ *! 客厅"
+
+
+class Calls(CLI_):
+    def setUp(self):
+        super().setUp()
+        self.server("tokyo")
+
+    def cmds(self, part=""):
+        return [c for c in (json.loads(l)[2] for l in self.log("ssh")) if part in c]
+
+    def words(self, cmd, tool):
+        """what the server's shell makes of it"""
+        assert tool in cmd, cmd
+        out = []
+        for sh in ("/bin/sh", "/bin/bash", "/bin/zsh"):
+            out.append(subprocess.run([sh, "-c", cmd.replace("/usr/local/sbin/" + tool, "printf '%s\\0'")], stdout=subprocess.PIPE, check=True, env={"PATH": "/usr/bin:/bin"}).stdout.decode().split("\0")[:-1])
+        self.assertEqual(out[0], out[1]); self.assertEqual(out[0], out[2])
+        return out[0]
+
+
+class Devices(Calls):
+    def test_text_reaches_the_server_as_it_is(self):
+        rc, out = self.run_cli("label", "tokyo", "tv", NASTY); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.words(self.cmds("vpn-usage label")[0], "vpn-usage"), ["label", "tv", NASTY])
+        rc, out = self.run_cli("person", "tokyo", "set", "tv", NASTY); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.words(self.cmds("vpn-usage person")[0], "vpn-usage"), ["person", "tv", NASTY])
+        for args, want in ((("limit", NASTY, "--daily", "5GB", "--action", "pause"), ["person-limit", NASTY, "--daily", "5GB", "--action", "pause"]),
+                           (("expire", NASTY, "30d"), ["person-expire", NASTY, "30d"]), (("expire", NASTY, "never"), ["person-expire", NASTY, "never"]),
+                           (("limit", NASTY, "--clear"), ["person-limit", NASTY, "--clear"]),
+                           (("pause", NASTY), ["person-pause", NASTY]), (("resume", NASTY), ["person-resume", NASTY])):
+            self.put(self.fake + "/ssh.log", "")
+            rc, out = self.run_cli("person", "tokyo", *args); self.assertEqual(rc, 0, out)
+            got = self.words(self.cmds("vpn-usage person-")[0], "vpn-usage")
+            if "--daily" in args or "30d" in args: self.assertEqual(got[-2], "--tz"); got = got[:-2]
+            self.assertEqual(got, want)
+
+    def test_single_quotes_and_c_locale(self):
+        for t in ("'", "''''", "'; id; '", "a'b'c", "-x"[1:], "\\'"):
+            self.put(self.fake + "/ssh.log", ""); rc, out = self.run_cli("label", "tokyo", "tv", t); self.assertEqual(rc, 0, out)
+            self.assertEqual(self.words(self.cmds("vpn-usage label")[0], "vpn-usage"), ["label", "tv", t])
+        self.lang = "C"; self.put(self.fake + "/ssh.log", "")
+        rc, out = self.run_cli("label", "tokyo", "tv", "客厅" * 20); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.words(self.cmds("vpn-usage label")[0], "vpn-usage"), ["label", "tv", "客厅" * 20])
+
+    def test_text_is_trimmed_and_checked_here(self):
+        rc, out = self.run_cli("label", "tokyo", "tv", "  Living room "); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.words(self.cmds("vpn-usage label")[0], "vpn-usage")[2], "Living room")
+        self.put(self.fake + "/ssh.log", "")
+        for bad in ("", "   ", "-x", "@x", " @x", "a\tb", "a\nb", "a\x1b[31m", "x" * 41, "客" * 41, "a b", b"\xff\xfe"):
+            for args in (("label", "tokyo", "tv", bad), ("person", "tokyo", "set", "tv", bad), ("person", "tokyo", "pause", bad)):
+                rc, out = self.run_cli(*args); self.assertNotEqual(rc, 0, (args, out)); self.assertIn("1 to 40", out)
+        for bad in (("label", "tokyo", "tv"), ("label", "tokyo", "tv", "Living", "room"), ("label", "tokyo", "t v", "x"), ("person", "tokyo", "set", "tv"),
+                    ("person", "tokyo", "set", "$(id)", "x"), ("person", "tokyo", "limit", "Al"), ("person", "tokyo", "limit", "Al", "--daily", "x;id"),
+                    ("person", "tokyo", "expire", "Al", "soon"), ("person", "tokyo", "what"), ("person", "tokyo", "list", "x"), ("person",), ("label",)):
+            rc, out = self.run_cli(*bad); self.assertNotEqual(rc, 0, bad)
+        self.assertEqual(self.log("ssh"), [])
+
+    def test_label_and_person_can_be_taken_away(self):
+        self.run_cli("label", "tokyo", "tv", "--clear"); self.assertEqual(self.words(self.cmds("vpn-usage label")[0], "vpn-usage"), ["label", "tv", "--clear"])
+        self.run_cli("person", "tokyo", "set", "tv", "none"); self.assertEqual(self.words(self.cmds("vpn-usage person")[0], "vpn-usage"), ["person", "tv", "none"])
+
+    def test_cap(self):
+        rc, out = self.run_cli("cap", "tokyo", "tv", "--down", "20", "--up", "0.5"); self.assertEqual(rc, 0, out)
+        self.assertIn("/usr/local/sbin/vpn-usage cap tv --down 20 --up 0.5", self.cmds())
+        rc, out = self.run_cli("cap", "tokyo", "tv", "--clear"); self.assertIn("/usr/local/sbin/vpn-usage cap tv --clear", self.cmds())
+        self.put(self.fake + "/ssh.log", "")
+        for bad in ((), ("--down",), ("--down", "0.05"), ("--down", "10001"), ("--down", "-1"), ("--down", "1;id"), ("--clear", "--down", "1"), ("20",), ("--down", "1", "x")):
+            rc, out = self.run_cli("cap", "tokyo", "tv", *bad); self.assertNotEqual(rc, 0, bad)
+        self.assertEqual(self.log("ssh"), [])
+
+    def test_hours(self):
+        for given, want in (("1-5 07:00-22:00;6-7 08:00-23:30", None), (" 1-5 07:00 - 22:00 ; 6 - 7 08:00-24:00 ", "1-5 07:00-22:00;6-7 08:00-24:00"), ("7 22:00-06:00", None),
+                            (";".join(["1 00:00-01:00"] * 7), None)):
+            self.put(self.fake + "/ssh.log", ""); rc, out = self.run_cli("hours", "tokyo", "tv", given); self.assertEqual(rc, 0, out)
+            got = self.words(self.cmds("vpn-usage hours")[0], "vpn-usage"); self.assertEqual(got[:3], ["hours", "tv", want or given]); self.assertEqual(got[3], "--tz")
+        self.run_cli("hours", "tokyo", "tv", "always"); self.assertIn("/usr/local/sbin/vpn-usage hours tv always", self.cmds())
+        self.put(self.fake + "/ssh.log", "")
+        for bad in ("", "0 07:00-08:00", "8 07:00-08:00", "1 7:00-8:00", "1 24:00-08:00", "1 07:00-24:30", "1 07:60-08:00", "1-5", "Always", "1 07:00-08:00;", "1 07:00-08:00; id",
+                    ";".join(["1 00:00-01:00"] * 8), "1 07:00-08:00\n2 07:00-08:00"):
+            rc, out = self.run_cli("hours", "tokyo", "tv", bad); self.assertNotEqual(rc, 0, bad)
+        self.assertEqual(self.log("ssh"), [])
+
+    def test_old_tools_say_so_and_other_errors_keep_their_code(self):
+        self.ssh([["test -x", 0, ""], ["vpn-usage (label|person|cap|hours)", 64, OLD_HELP]])
+        for a in (("label", "tokyo", "tv", "x"), ("cap", "tokyo", "tv", "--clear"), ("hours", "tokyo", "tv", "always"), ("person", "tokyo", "pause", "Al")):
+            rc, out = self.run_cli(*a); self.assertEqual(rc, 1, out); self.assertIn("too old", out); self.assertNotIn("vpn-usage collect", out)
+        for code, text in ((64, "usage: vpn-usage label <device> <text>\n"), (66, "no device named tv\n"), (70, "this kernel can't\n"), (75, "busy\n")):
+            self.ssh([["test -x", 0, ""], ["vpn-usage label", code, text]]); rc, out = self.run_cli("label", "tokyo", "tv", "x"); self.assertEqual(rc, code); self.assertIn(text, out)
+        self.ssh([["test -x", 0, ""], ["vpn-usage label", 255, ""]]); rc, out = self.run_cli("label", "tokyo", "tv", "x"); self.assertIn("lost the connection", out)
+
+    REPORT = ("USAGEAT\t1\t2026-11-30\nUSAGE\ttv\t1073741824\t0\t1073741824\t0\nUSAGE\tphone\t0\t0\t0\t0\nUSAGE\tpc\t1\t1\t1\t1\nUSAGE\told\t1\t1\t1\t1\nPERSON\ttv\tAlex 陈\nPERSON\tphone\tAlex 陈\n"
+              "PLIMIT\tAlex 陈\t2147483648\t0\tpause\nPEXPIRY\tAlex 陈\t2026-12-31\nEXPIRY\tphone\t2026-12-01\nLABEL\ttv\tLiving room\nLABEL\tpc\tDesk\nCAP\tphone\t20000\t500\nHOURS\tpc\t1-5 07:00-22:00\n"
+              "PAUSED\tpc\thours\t2026-11-30\nPAUSED\ttv\tdaily\t2026-11-30\tAlex 陈\n")
+
+    def test_the_usage_table(self):
+        self.ssh([["vpn-usage report", 0, self.REPORT]])
+        for self.lang in ("en_US.UTF-8", "C"):
+            rc, out = self.run_cli("usage", "tokyo"); self.assertEqual(rc, 0, out)
+            row = {l.split()[0]: l for l in out.splitlines()}
+            self.assertIn("paused until midnight (Alex 陈), until 2026-12-31 (Alex 陈)  [Living room, Alex 陈]", row["tv"])
+            self.assertIn("active, until 2026-12-01, at most 20 down 0.5 up Mbit/s  [Alex 陈]", row["phone"])
+            self.assertIn("outside its hours, hours 1-5 07:00-22:00  [Desk]", row["pc"]); self.assertTrue(row["old"].endswith("active"), row["old"])
+        rc, out = self.run_cli("limits", "tokyo"); self.assertNotIn("old ", out); self.assertIn("pc ", out)
+        rc, raw = self.run_cli("usage", "tokyo", "--raw"); self.assertIn(self.REPORT.strip(), raw)
+
+    def test_the_list_of_people(self):
+        self.ssh([["vpn-usage report", 0, self.REPORT]])
+        for a in (("person", "tokyo"), ("person", "tokyo", "list")):
+            rc, out = self.run_cli(*a); self.assertEqual(rc, 0, out)
+            self.assertRegex(out.splitlines()[-1], r"1 GB +1 GB +2 GB/day, pause +50% of day +2026-12-31 +Alex 陈: tv, phone")
+        self.ssh([["vpn-usage report", 0, "USAGEAT\t1\t2026-11-30\n"]]); rc, out = self.run_cli("person", "tokyo"); self.assertEqual(rc, 0); self.assertIn("no people yet", out)
+
+
+class Upkeep(Calls):
+    def test_status_and_check(self):
+        text = "REBOOT\t1\nSECURITY\t2\nUPTIME\t99\nUPDATE\txray\tXray\t26.1\t26.2\t1\nUPDATE\tsing-box\tsing-box\t1.1\t1.1\t0\n"
+        self.ssh([["vpn-update (status|check)", 0, text], ["test -x", 0, ""]])
+        for a, cmd in (((), "status"), (("status",), "status"), (("check",), "check"), (("check", "--now"), "check --now")):
+            rc, out = self.run_cli("update", "tokyo", *a); self.assertEqual(rc, 0, out); self.assertIn(text, out); self.assertIn("/usr/local/sbin/vpn-update " + cmd, self.cmds())
+            self.assertIn("apply xray", out); self.assertNotIn("apply sing-box", out); self.assertIn("2 security updates", out)
+
+    def test_apply(self):
+        self.ssh([["vpn-update apply", 0, "downloading\nUPDATED\txray\t1\t2\nCURRENT\tsing-box\t3\n"], ["test -x", 0, ""]])
+        rc, out = self.run_cli("update", "tokyo", "apply", "all"); self.assertEqual(rc, 0, out)
+        self.assertIn("\nUPDATED\txray\t1\t2\n", out); self.assertIn("\nCURRENT\tsing-box\t3\n", out); self.assertIn("  server: downloading", out)
+        for code in (1, 70, 75):
+            self.ssh([["vpn-update apply", code, "put back\n"], ["test -x", 0, ""]]); rc, out = self.run_cli("update", "tokyo", "apply", "xray"); self.assertEqual(rc, code, out); self.assertIn("put back", out)
+        self.ssh([["vpn-update apply", 255, ""], ["test -x", 0, ""]]); rc, out = self.run_cli("update", "tokyo", "apply", "xray"); self.assertIn("lost the connection", out)
+
+    def test_bad_arguments_and_old_tools(self):
+        for bad in (("apply",), ("apply", "nginx"), ("apply", "xray;id"), ("status", "x"), ("check", "x"), ("nope",)):
+            rc, out = self.run_cli("update", "tokyo", *bad); self.assertNotEqual(rc, 0, bad)
+        self.assertEqual(self.log("ssh"), [])
+        self.ssh([["test -x", 1, ""]])
+        for a in (("update", "tokyo"), ("rekey", "tokyo", "tv"), ("ssh-port", "tokyo", "status"), ("networks", "tokyo")):
+            rc, out = self.run_cli(*a); self.assertNotEqual(rc, 0); self.assertIn("too old", out)
+
+
+class Rekey(Calls):
+    def test_new_keys_then_a_sync(self):
+        self.ssh([["test -x", 0, ""], ["vpn-rekey tv", 0, "removed\nREKEYED=tv\n"]] + self.profiles({"tv": "new"}))
+        rc, out = self.run_cli("rekey", "tokyo", "tv"); self.assertEqual(rc, 0, out); self.assertEqual(out.splitlines()[-1], "REKEYED=tv")
+        self.assertIn("new", self.get(self.home + "/Desktop/tokyo-203.0.113.1/WireGuard/tv.conf"))
+        c = self.cmds(); self.assertLess(c.index("/usr/local/sbin/vpn-rekey tv"), c.index("/usr/local/sbin/vpn-export-profiles"))
+
+    def test_the_name_exactly(self):
+        for bad in ((), ("tv", "x"), ("t v",), ("tv ",), ("*",), ("--all",), ("",), ("tv;id",)):
+            rc, out = self.run_cli("rekey", "tokyo", *bad); self.assertNotEqual(rc, 0, bad)
+        self.assertEqual(self.cmds("vpn-rekey"), [])
+
+    def test_half_way_still_syncs_and_fails(self):
+        self.ssh([["test -x", 0, ""], ["vpn-rekey tv", 70, "tv was removed but couldn't be added again\n"]] + self.profiles({"pc": "x"}))
+        rc, out = self.run_cli("rekey", "tokyo", "tv"); self.assertEqual(rc, 70, out); self.assertIn("couldn't be added again", out); self.assertNotIn("REKEYED", out)
+        self.assertEqual(os.listdir(self.home + "/Desktop/tokyo-203.0.113.1/WireGuard"), ["pc.conf"])
+        self.put(self.fake + "/ssh.log", ""); self.ssh([["test -x", 0, ""], ["vpn-rekey tv", 66, "no device named tv\n"]] + self.profiles({"pc": "x"})); rc, out = self.run_cli("rekey", "tokyo", "tv"); self.assertEqual(rc, 66); self.assertEqual(self.cmds("vpn-export"), [])
+        self.ssh([["test -x", 0, ""], ["vpn-rekey tv", 0, ""]] + self.profiles({"pc": "x"})); rc, out = self.run_cli("rekey", "tokyo", "tv"); self.assertEqual(rc, 1, out)
+
+    def test_a_lost_connection(self):
+        self.ssh([["test -x", 0, ""], ["vpn-rekey tv", 255, ""]]); rc, out = self.run_cli("rekey", "tokyo", "tv"); self.assertNotEqual(rc, 0); self.assertIn("isn't known", out)
+
+
+class SSHPort(Firewall):
+    def ports(self, opened=()):
+        self.aws({"get-instance-port-states": {"portStates": [rule("tcp", 22)] + [rule("tcp", p) for p in opened]}})
+
+    def setUp(self):
+        super().setUp(); self.ports(); self.record = self.conf + "/tokyo.ssh-port"
+
+    def note(self):
+        return self.get(self.record).split() if os.path.exists(self.record) else []
+
+    def on(self, *args, rc=0, text="SSHPORT on 8447\n", more=()):
+        self.ssh([["test -x", 0, ""], ["vpn-ssh-port status", 0, "SSHPORT\toff\n", "once"], ["vpn-ssh-port on", rc, text], *more])
+        return self.run_cli("ssh-port", "tokyo", "on", *args)
+
+    def test_on_opens_the_port_first(self):
+        rc, out = self.on(); self.assertEqual(rc, 0, out); self.assertIn("\nSSHPORT\ton\t8447\n", "\n" + out); self.assertIn("answers on port 8447", out)
+        self.assertEqual(self.changes(), [("open", "tcp", 8447, 8447)]); self.assertEqual(self.note(), ["8447"])
+        self.assertIn("ALT_PORT=8447\n", self.get(self.conf + "/tokyo.conf")); self.assertTrue(any(json.loads(l)[2].endswith("vpn-ssh-port on 8447") for l in self.log("ssh")))
+
+    def test_a_refusal_closes_it_again(self):
+        self.ports([])
+        rc, out = self.on("9000", rc=1, text="port 9000 is in use\n"); self.assertNotEqual(rc, 0); self.assertIn("in use", out)
+        self.assertEqual(self.changes()[0], ("open", "tcp", 9000, 9000)); self.assertNotIn("ALT_PORT", self.get(self.conf + "/tokyo.conf"))
+
+    def test_a_refusal_closes_it_out_of_a_merged_range(self):
+        # Lightsail merges 8447 with the 8446 that was there, so the answer to reading it changes
+        self.aws({"get-instance-port-states": {"portStates": [rule("tcp", 22), rule("tcp", 8446)]}})
+        fake = self.fake + "/aws.json"
+        merged = json.dumps({"get-instance-port-states": {"portStates": [rule("tcp", 22), rule("tcp", 8446, 8447)]}})
+        self.ssh([["test -x", 0, ""], ["vpn-ssh-port status", 0, "SSHPORT\toff\n"], ["vpn-ssh-port on", 1, "no\n"]])
+        real = os.path.join(FAKE, "ssh"); was = self.get(real)
+        self.put(real, was.replace("sys.exit(rc)", "if 'vpn-ssh-port on' in cmd: open(%r, 'w').write(%r)\n        sys.exit(rc)" % (fake, merged)))
+        try: rc, out = self.run_cli("ssh-port", "tokyo", "on")
+        finally: self.put(real, was)
+        self.assertNotEqual(rc, 0, out)
+        self.assertEqual(self.changes(), [("open", "tcp", 8447, 8447), ("close", "tcp", 8446, 8447), ("open", "tcp", 8446, 8446)]); self.assertEqual(self.note(), [])
+
+    def test_a_port_that_was_open_stays(self):
+        self.ports([8447]); rc, out = self.on(); self.assertEqual(rc, 0, out); self.assertEqual(self.note(), [])
+        rc, out = self.off(); self.assertEqual(rc, 0, out); self.assertEqual(self.changes(), []); self.assertNotIn("ALT_PORT", self.get(self.conf + "/tokyo.conf"))
+
+    def off(self, rc=0, more=(), status="SSHPORT\ton\t8447\n"):
+        self.ssh([["test -x", 0, ""], ["vpn-ssh-port status", 0, status], ["vpn-ssh-port off", rc, "done\n"], *more])
+        return self.run_cli("ssh-port", "tokyo", "off")
+
+    def test_off_closes_what_on_opened(self):
+        self.on(); self.ports([8447]); self.put(self.fake + "/aws.log", "")
+        rc, out = self.off(); self.assertEqual(rc, 0, out); self.assertEqual(self.changes(), [("close", "tcp", 8447, 8447)]); self.assertEqual(self.note(), [])
+        self.assertNotIn("ALT_PORT", self.get(self.conf + "/tokyo.conf")); self.assertTrue(os.path.exists(self.record))
+
+    def test_off_that_fails_changes_nothing(self):
+        self.on(); self.ports([8447]); self.put(self.fake + "/aws.log", "")
+        rc, out = self.off(rc=1); self.assertNotEqual(rc, 0); self.assertEqual(self.changes(), []); self.assertEqual(self.note(), ["8447"]); self.assertIn("ALT_PORT=8447", self.get(self.conf + "/tokyo.conf"))
+
+    def test_off_when_it_is_off_already_still_tidies_up(self):
+        self.on(); self.ports([8447]); self.put(self.fake + "/aws.log", "")
+        rc, out = self.off(status="SSHPORT\toff\n"); self.assertEqual(rc, 0, out); self.assertEqual(self.changes(), [("close", "tcp", 8447, 8447)]); self.assertNotIn("ALT_PORT", self.get(self.conf + "/tokyo.conf"))
+
+    def test_off_keeps_a_port_something_else_uses(self):
+        self.on(); self.ports([8447]); self.put(self.fake + "/aws.log", "")
+        rc, out = self.off(more=[["vpn-status", 0, "PORT\tcustom\ttcp\t8447\n"]]); self.assertEqual(rc, 0, out); self.assertEqual(self.changes(), [])
+
+    def test_off_closes_every_port_it_noted(self):
+        self.put(self.record, "9001\n9002\n8447\n"); self.ports([8447, 9001, 9002])
+        rc, out = self.off(more=[["vpn-status", 0, "PORT\tcustom\ttcp\t9001\n"]]); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.changes(), [("close", "tcp", 9002, 9002), ("close", "tcp", 8447, 8447)]); self.assertEqual(self.note(), [])
+        self.put(self.record, "9001\n9002\n"); self.server("tokyo")                     # not on Lightsail anymore: nothing to close
+        rc, out = self.off(); self.assertEqual(rc, 0, out); self.assertEqual(self.note(), ["9001", "9002"])
+
+    def test_a_refusal_keeps_the_notes_of_others(self):
+        self.put(self.record, "9001\n9002\n"); real = os.path.join(FAKE, "ssh"); was = self.get(real)
+        self.put(real, was.replace("sys.exit(rc)", "if 'vpn-ssh-port on' in cmd: open(%r, 'w').write(%r)\n        sys.exit(rc)" % (self.fake + "/aws.json", json.dumps({"get-instance-port-states": {"portStates": [rule("tcp", 8447)]}}))))
+        try: rc, out = self.on(rc=1, text="no\n")
+        finally: self.put(real, was)
+        self.assertNotEqual(rc, 0); self.assertEqual(self.note(), ["9001", "9002"]); self.assertEqual(self.changes()[-1], ("close", "tcp", 8447, 8447))
+
+    def test_off_not_over_the_port_itself(self):
+        self.on(); self.blocked("203.0.113.1:22")
+        rc, out = self.off(); self.assertNotEqual(rc, 0); self.assertIn("answers only on port 8447", out); self.assertFalse(any("vpn-ssh-port off" in l for l in self.log("ssh")))
+
+    def test_on_again_repairs(self):
+        self.ssh([["test -x", 0, ""], ["vpn-ssh-port status", 0, "SSHPORT\ton\t9001\n"]])
+        rc, out = self.run_cli("ssh-port", "tokyo", "on"); self.assertEqual(rc, 0, out); self.assertIn("ALT_PORT=9001", self.get(self.conf + "/tokyo.conf")); self.assertEqual(self.changes(), [("open", "tcp", 9001, 9001)])
+        self.assertFalse(any("vpn-ssh-port on" in l for l in self.log("ssh")))
+        rc, out = self.run_cli("ssh-port", "tokyo", "on", "9002"); self.assertNotEqual(rc, 0); self.assertIn("turn it off first", out)
+
+    def test_a_lost_connection(self):
+        rc, out = self.on(rc=255, text="", more=[["vpn-ssh-port status", 0, "SSHPORT\ton\t8447\n"]]); self.assertEqual(rc, 0, out); self.assertIn("ALT_PORT=8447", self.get(self.conf + "/tokyo.conf"))
+        os.remove(self.conf + "/tokyo.conf"); self.server("tokyo", region="ap-northeast-1"); self.put(self.fake + "/aws.log", "")
+        for f in os.listdir(self.fake):
+            if f.startswith("once-"): os.remove(self.fake + "/" + f)
+        rc, out = self.on(rc=255, text="", more=[["vpn-ssh-port status", 0, "SSHPORT\toff\n"]]); self.assertNotEqual(rc, 0); self.assertNotIn("ALT_PORT", self.get(self.conf + "/tokyo.conf"))
+
+    def test_without_a_lightsail_key_or_region(self):
+        self.server("osaka"); self.ssh([["test -x", 0, ""], ["vpn-ssh-port status", 0, "SSHPORT\toff\n"]])
+        rc, out = self.run_cli("ssh-port", "osaka", "on"); self.assertEqual(rc, 0, out); self.assertIn("provider's firewall", out); self.assertEqual(self.log("aws"), [])
+
+    def test_status_and_bad_arguments(self):
+        self.ssh([["test -x", 0, ""], ["vpn-ssh-port status", 0, "SSHPORT on 8447\n"]])
+        rc, out = self.run_cli("ssh-port", "tokyo", "status"); self.assertEqual(rc, 0, out); self.assertIn("SSHPORT\ton\t8447\n", out); self.assertIn("--alt-port 8447", out)
+        self.put(self.fake + "/ssh.log", "")
+        for bad in ((), ("on", "22"), ("on", "70000"), ("on", "x"), ("on", "8447", "x"), ("off", "x"), ("status", "x")):
+            rc, out = self.run_cli("ssh-port", "tokyo", *bad); self.assertNotEqual(rc, 0, bad)
+        self.assertEqual(self.log("ssh"), []); self.assertEqual(self.changes(), [])
+        self.ssh([["test -x", 0, ""], ["vpn-ssh-port status", 1, "broken\n"]])
+        rc, out = self.run_cli("ssh-port", "tokyo", "on"); self.assertNotEqual(rc, 0); self.assertEqual(self.changes(), [])
+
+    def test_the_second_port_isnt_a_vpn_port(self):
+        self.ssh([["vpn-status", 0, STATUS + "PORT\tssh2\ttcp\t8447\n"], ["vpn-report show", 0, "REPORT\t1\nEND\n"]])
+        self.aws({"get-instance-port-states": {"portStates": [rule("tcp", 443), rule("tcp", 8447), rule("tcp", 22)]}, "get-instance": {"instance": {"state": {"name": "stopping"}}}})
+        rc, out = self.run_cli("aws", "stop", "tokyo"); self.assertEqual(rc, 0, out); self.assertEqual(self.changes(), [("close", "tcp", 443, 443)])
+        rc, out = self.run_cli("report", "tokyo", "--raw"); self.assertNotIn("8447", out)
+        rc, out = self.run_cli("ports", "open", "tokyo"); self.assertNotIn("8447", out)
+        rc, out = self.run_cli("ports", "tokyo"); self.assertRegex(out, r"SSH 2nd +TCP 8447")
+
+
+class AltPort(Calls):
+    def tried(self):
+        return [(json.loads(l)[0].split("@")[1], json.loads(l)[1][json.loads(l)[1].index(self.conf + "/keys/tokyo.pem") + 1]) for l in self.log("ssh") if json.loads(l)[2] == "true"]
+
+    def test_the_order(self):
+        self.server("tokyo", extra="ALT_PORT=8447\n"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.9\n")
+        self.blocked("203.0.113.9:22", "203.0.113.9:8447", "203.0.113.1:22")
+        rc, out = self.run_cli("status", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("203.0.113.1 (port 8447)", out)
+        self.assertEqual(self.tried(), [("203.0.113.9", "22"), ("203.0.113.9", "8447"), ("203.0.113.1", "22"), ("203.0.113.1", "8447")])
+        opts = json.loads(self.log("ssh")[-1])[1]; self.assertIn("8447", opts); self.assertIn("HostKeyAlias=tokyo", opts)      # what follows uses it too
+        self.assertIn("vpn-status", json.loads(self.log("ssh")[-1])[2])
+
+    def test_none_without_one(self):
+        self.blocked("203.0.113.1:22"); self.run_cli("status", "tokyo"); self.assertNotIn("8447", "".join(self.log("ssh")))
+        self.assertEqual(self.tried(), [("203.0.113.1", "22"), ("10.8.0.1", "22")])
+
+    def test_two_servers_in_one_run(self):
+        self.server("tokyo", extra="ALT_PORT=8447\n"); self.server("osaka", host="203.0.113.5"); self.blocked("203.0.113.1:22"); self.ssh(self.profiles({"tv": "1"}))
+        rc, out = self.run_cli("tokyo", "osaka"); self.assertEqual(rc, 0, out)
+        self.assertEqual({o for l in self.log("ssh") for t, opts, c in [json.loads(l)] if "203.0.113.5" in t for o in opts if o in ("22", "8447")}, {"22"})
+
+    def test_a_jump_server_that_is_blocked(self):
+        self.server("osaka", host="203.0.113.5", extra="ALT_PORT=8500\n"); self.server("tokyo", host="", extra="JUMP=osaka\nPRIVATE_IP=10.0.0.2\nALT_PORT=8447\n"); self.blocked("203.0.113.5:22")
+        rc, out = self.run_cli("status", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("10.0.0.2 via osaka (port 8500)", out)
+        for l in self.log("ssh")[1:]:
+            t, opts, cmd = json.loads(l); proxy = next(o for o in opts if o.startswith("ProxyCommand="))
+            self.assertIn(" -p 8500 ", proxy); self.assertIn("HostKeyAlias=osaka", proxy); self.assertIn("22", opts)
+        self.assertEqual(len(self.log("ssh")), 3)
+
+    def test_connections_arent_shared_across_ports(self):
+        self.no_mux = "0"; self.server("tokyo", extra="ALT_PORT=8447\n"); self.blocked("203.0.113.1:22"); self.run_cli("status", "tokyo")
+        seen = set()
+        for l in self.log("ssh")[:2]:
+            t, opts, _ = json.loads(l); path = next(o for o in opts if o.startswith("ControlPath=")); port = "22" if "22" in opts else "8447"
+            g = subprocess.run(["/usr/bin/ssh", "-F", "/dev/null", "-G", "-p", port, "-o", path, t], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True).stdout
+            seen.add(next(x for x in g.splitlines() if x.startswith("controlpath")))
+        self.assertEqual(len(seen), 2, seen)
+
+    def test_edit_rename_remove(self):
+        rc, out = self.run_cli("server", "edit", "tokyo", "--alt-port", "08447"); self.assertEqual(rc, 0, out); self.assertIn("ALT_PORT=8447\n", self.get(self.conf + "/tokyo.conf"))
+        self.run_cli("server", "edit", "tokyo", "--user", "ubuntu"); self.assertIn("ALT_PORT=8447\n", self.get(self.conf + "/tokyo.conf"))
+        self.put(self.conf + "/tokyo.ssh-port", "8447\n")
+        self.run_cli("server", "rename", "tokyo", "osaka"); self.assertIn("ALT_PORT=8447\n", self.get(self.conf + "/osaka.conf")); self.assertEqual(self.get(self.conf + "/osaka.ssh-port"), "8447\n")
+        for bad in ("0", "70000", "x", "8447x", ""):
+            before = self.get(self.conf + "/osaka.conf"); rc, out = self.run_cli("server", "edit", "osaka", "--alt-port", bad)
+            if bad: self.assertNotEqual(rc, 0, bad); self.assertEqual(self.get(self.conf + "/osaka.conf"), before)
+        self.run_cli("server", "edit", "osaka", "--alt-port", "8447")
+        self.run_cli("server", "edit", "osaka", "--alt-port", "none"); self.assertNotIn("ALT_PORT", self.get(self.conf + "/osaka.conf"))
+        self.run_cli("server", "remove", "osaka"); self.assertEqual([f for f in os.listdir(self.conf) if f.startswith("osaka")], [])
+        rc, out = self.run_cli("server", "add", "seoul", "--host", "203.0.113.2", "--key", self.key, "--hostkey-line", HOSTKEY % "x", "--alt-port", "8447"); self.assertEqual(rc, 0, out); self.assertIn("ALT_PORT=8447", self.get(self.conf + "/seoul.conf"))
+
+    def test_the_new_words_arent_server_names(self):
+        for n in ("update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split"):
+            rc, out = self.run_cli("server", "add", n, "--host", "203.0.113.1", "--key", self.key, "--hostkey-line", HOSTKEY % "x"); self.assertNotEqual(rc, 0, n); self.assertIn("pick another", out)
+            rc, out = self.run_cli("--help"); self.assertIn("vpn-sync %s <server>" % n, out)
+
+
+class Networks(Calls):
+    TEXT = "HERE\t203.0.113.0/24\nNET\t203.0.113.0/24\twireguard\t5\t4\t900\t1795996800\tcuts\nNET\t198.51.100.0/24\topenvpn\t1\t1\t9\t1795996800\tfew\nEND\n"
+
+    def test_networks(self):
+        self.ssh([["test -x", 0, ""], ["vpn-report networks", 0, self.TEXT]])
+        rc, out = self.run_cli("networks", "tokyo", "--raw"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(self.TEXT), out)
+        rc, out = self.run_cli("networks", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertRegex(out, r"203\.0\.113\.0/24 +WireGuard +5 +4 .*then goes silent +<- this network"); self.assertRegex(out, r"198.*OpenVPN.*too few to tell\n")
+
+    def test_the_address_is_the_one_the_server_sees(self):
+        self.ssh([["test -x", 0, ""], ["vpn-report networks", 0, self.TEXT]]); self.run_cli("networks", "tokyo")
+        cmd = self.cmds("vpn-report networks")[0].replace("/usr/local/sbin/vpn-report", "printf '%s '")
+        for client, want in (("198.51.100.7 5022 22", "198.51.100.7"), ("2001:db8::1 1 22", "2001:db8::1"), (None, "x")):
+            for sh in ("/bin/sh", "/bin/bash", "/bin/zsh"):
+                env = {"PATH": "/usr/bin:/bin"}
+                if client: env["SSH_CLIENT"] = client
+                self.assertEqual(subprocess.run([sh, "-c", cmd], stdout=subprocess.PIPE, universal_newlines=True, env=env).stdout, "networks --at %s " % want)
+
+    def test_old_tools_and_cut_answers(self):
+        self.ssh([["test -x", 0, ""], ["vpn-report networks", 64, "invalid device name\n"]]); rc, out = self.run_cli("networks", "tokyo"); self.assertNotEqual(rc, 0); self.assertIn("too old", out)
+        self.ssh([["test -x", 0, ""], ["vpn-report networks", 0, "HERE\t-\n"]]); rc, out = self.run_cli("networks", "tokyo", "--raw"); self.assertNotEqual(rc, 0)
+        self.ssh([["test -x", 0, ""], ["vpn-report networks", 0, "HERE\t-\nEND\n"]]); rc, out = self.run_cli("networks", "tokyo"); self.assertEqual(rc, 0); self.assertIn("no connections", out)
+        for bad in ((), ("tokyo", "--x"), ("tokyo", "--raw", "x")): self.assertNotEqual(self.run_cli("networks", *bad)[0], 0)
+
+
+class Invite(Calls):
+    URL = "https://203.0.113.1:8446/p/" + "a_-B" * 10
+
+    def test_only_the_address(self):
+        self.ssh([["test -x", 0, ""], ["vpn-sub invite", 0, "made a page for tv\n" + self.URL + "\n"]])
+        rc, out = self.run_cli("sub", "tokyo", "invite", "tv"); self.assertEqual(rc, 0, out); self.assertEqual(out.splitlines()[-1], self.URL); self.assertNotIn("made a page", out)
+        self.assertIn("/usr/local/sbin/vpn-sub invite tv --hours 24", self.cmds())
+        self.run_cli("sub", "tokyo", "invite", "tv", "--hours", "048"); self.assertIn("/usr/local/sbin/vpn-sub invite tv --hours 48", self.cmds())
+        for d, _, files in os.walk(self.home):
+            for f in files: self.assertNotIn(self.URL, self.get(os.path.join(d, f)), f)
+        self.assertNotIn(self.URL, "".join(self.log("ssh")))
+
+    def test_the_others(self):
+        self.ssh([["test -x", 0, ""], ["vpn-sub invites", 0, "INVITE\ttv\t1\t0\n"], ["vpn-sub uninvite tv", 0, "gone\n"]])
+        rc, out = self.run_cli("sub", "tokyo", "invites"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("INVITE\ttv\t1\t0\n"))
+        rc, out = self.run_cli("sub", "tokyo", "uninvite", "tv"); self.assertEqual(rc, 0, out); self.assertIn("gone", out)
+        self.ssh([["test -x", 0, ""]]); rc, out = self.run_cli("sub", "tokyo", "invites"); self.assertEqual(rc, 0, out)
+
+    def test_errors(self):
+        for bad in (("invite",), ("invite", "t v"), ("invite", "tv", "--hours"), ("invite", "tv", "--hours", "0"), ("invite", "tv", "--hours", "169"), ("invite", "tv", "--hours", "1", "x"), ("invite", "tv", "48"),
+                    ("uninvite",), ("uninvite", "$(id)"), ("uninvite", "tv", "x"), ("invites", "x")):
+            rc, out = self.run_cli("sub", "tokyo", *bad); self.assertNotEqual(rc, 0, bad)
+        self.assertEqual(self.log("ssh"), [])
+        self.ssh([["test -x", 0, ""], ["vpn-sub invite", 64, "vpn-sub — one link\n  vpn-sub status\n  vpn-sub enable\n  vpn-sub disable\n"]])
+        for a in (("invite", "tv"), ("invites",)): rc, out = self.run_cli("sub", "tokyo", *a); self.assertNotEqual(rc, 0); self.assertIn("too old", out)
+        self.ssh([["test -x", 0, ""], ["vpn-sub invite", 66, "no device named tv\n"]]); rc, out = self.run_cli("sub", "tokyo", "invite", "tv"); self.assertEqual(rc, 66); self.assertIn("no device", out)
+        self.ssh([["test -x", 0, ""], ["vpn-sub invite", 0, "https://evil/x\n"]]); rc, out = self.run_cli("sub", "tokyo", "invite", "tv"); self.assertNotEqual(rc, 0)
+
+
+WG = "[Interface]\nAddress = 10.7.0.2/24, fddd:2c4::2/64\nDNS = %s\nPrivateKey = KEY%s\n\n[Peer]\nPublicKey = P\nPresharedKey = S\nAllowedIPs = %s\nEndpoint = %s:51820\nPersistentKeepalive = 25\n"
+LOCAL = [ipaddress.ip_network(n) for n in ("0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4")]
+
+
+def num(a): return int(ipaddress.ip_address(a))
+
+
+def spans(nets):
+    """sorted, joined (first, last) of some networks; they must not overlap"""
+    out = []
+    for n in sorted(nets, key=lambda n: int(n.network_address)):
+        a, b = int(n.network_address), int(n.broadcast_address)
+        assert not out or a > out[-1][1], "overlap at %s" % n
+        if out and a == out[-1][1] + 1: out[-1][1] = b
+        else: out.append([a, b])
+    return [tuple(x) for x in out]
+
+
+def joined(ranges):
+    out = []
+    for a, b in sorted(ranges):
+        if out and a <= out[-1][1] + 1: out[-1][1] = max(out[-1][1], b)
+        else: out.append([a, b])
+    return [tuple(x) for x in out]
+
+
+def inverse(ranges):
+    out, p = [], 0
+    for a, b in joined(ranges):
+        if a > p: out.append((p, a - 1))
+        p = b + 1
+    if p < 1 << 32: out.append((p, (1 << 32) - 1))
+    return out
+
+
+def inside(addr, sp):
+    i = bisect.bisect_right(sp, (addr, 1 << 33)) - 1
+    return i >= 0 and sp[i][0] <= addr <= sp[i][1]
+
+
+class Split(Calls):
+    # some ranges in China, of all sizes and not on CIDR borders, next to each other and next to private ones
+    CN = [(num("1.0.1.0"), num("1.0.3.255")), (num("1.0.4.0"), num("1.0.7.200")), (num("14.0.0.0"), num("14.15.255.255")), (num("36.1.2.3"), num("36.9.8.7")),
+          (num("114.114.0.0"), num("114.114.255.255")), (num("223.5.0.0"), num("223.5.255.255")), (num("223.255.0.0"), num("223.255.255.255")),
+          (num("9.255.0.0"), num("10.0.255.255")), (num("203.0.112.0"), num("203.0.115.255"))]
+    big = False
+
+    def setUp(self):
+        super().setUp(); self.put(self.conf + "/tokyo.last-ip", "203.0.113.1\n"); self.table(self.CN)
+        self.dir = self.home + "/Desktop/tokyo-203.0.113.1"
+
+    def table(self, cn):
+        os.makedirs(self.conf + "/geo", exist_ok=True)
+        rows = [(a, b, "CN") for a, b in cn] + [(num("8.8.8.0"), num("8.8.8.255"), "US"), (num("101.0.0.0"), num("101.0.0.255"), "HK")]
+        self.put(self.conf + "/geo/ipv4-num.csv", "".join("%d,%d,%s\n" % r for r in sorted(rows)))
+
+    def wg(self, n="1", dns="8.8.8.8, 8.8.4.4", allowed="0.0.0.0/0, ::/0", endpoint="203.0.113.1"):
+        return WG % (dns, n, allowed, endpoint)
+
+    def make(self, text, dev="tv", ovpn=True):
+        for d in ("WireGuard", "OpenVPN"): os.makedirs(self.dir + "/" + d, exist_ok=True)
+        self.put(self.dir + "/WireGuard/%s.conf" % dev, text)
+        if ovpn: self.put(self.dir + "/OpenVPN/%s.ovpn" % dev, "client\nremote 203.0.113.1 443\n<ca>\nCERT\n</ca>\n")
+        rc, out = self.run_cli("split", "tokyo", dev); self.assertEqual(rc, 0, out)
+        return out
+
+    def allowed(self, dev="tv"):
+        line = [l for l in self.get(self.dir + "/Split/%s.conf" % dev).splitlines() if l.startswith("AllowedIPs")]
+        self.assertEqual(len(line), 1); self.all = [w.strip() for w in line[0].split("=")[1].split(",")]
+        self.assertLessEqual(len(self.all), 800); self.assertEqual(len(self.all), len(set(self.all)))
+        return spans([ipaddress.ip_network(w) for w in self.all if ":" not in w])     # (strict: no host bits)
+
+    def routes(self, dev="tv"):
+        out = {"net_gateway": [], "vpn_gateway": []}; n = 0
+        for l in self.get(self.dir + "/Split/%s.ovpn" % dev).splitlines():
+            if l.startswith("route "): _, net, mask, gw = l.split(); out[gw].append(ipaddress.ip_network(net + "/" + mask)); n += 1
+        self.assertLessEqual(n, 800)
+        return spans(out["net_gateway"]), [str(x) for x in out["vpn_gateway"]]
+
+    def test_exactly_everything_else(self):
+        out = self.make(self.wg()); sp = self.allowed()
+        local = [(int(n.network_address), int(n.broadcast_address)) for n in LOCAL]
+        # everything but China, private ranges and the server; with the VPN's own network and the other tunnel's end
+        want = inverse(self.CN + local + [(num("203.0.113.1"),) * 2]) + [(num("10.7.0.0"), num("10.7.0.255")), (num("10.8.0.1"),) * 2]
+        self.assertEqual(sp, joined(want)); self.assertEqual(self.all[-1], "::/0")
+        net, vpn = self.routes(); self.assertEqual(vpn, [])
+        self.assertEqual(net, joined([(a, b) if b < num("10.0.0.0") or a >= num("11.0.0.0") else (a, num("9.255.255.255")) for a, b in self.CN]))
+        self.assertIn("100% of China", out); self.assertIn("SPLIT=%s/Split/tv.conf\n" % self.dir, out); self.assertIn("SPLIT=%s/Split/tv.ovpn\n" % self.dir, out)
+
+    def test_addresses_one_by_one(self):
+        self.make(self.wg()); sp = self.allowed()
+        for a, vpn in (("8.8.8.8", 1), ("8.8.4.4", 1), ("101.0.0.1", 1), ("1.0.0.255", 1), ("1.0.1.0", 0), ("1.0.7.200", 0), ("1.0.7.201", 1), ("36.1.2.2", 1), ("36.1.2.3", 0), ("36.9.8.7", 0), ("36.9.8.8", 1),
+                       ("203.0.113.1", 0), ("203.0.111.255", 1), ("203.0.116.0", 1), ("10.7.0.1", 1), ("10.7.0.77", 1), ("10.8.0.1", 1), ("10.8.0.2", 0), ("10.0.0.1", 0), ("192.168.1.1", 0), ("172.16.0.1", 0),
+                       ("172.15.255.255", 1), ("172.32.0.0", 1), ("127.0.0.1", 0), ("169.254.1.1", 0), ("100.64.0.1", 0), ("100.128.0.0", 1), ("224.0.0.251", 0), ("255.255.255.255", 0), ("223.254.0.1", 1), ("223.255.1.1", 0)):
+            self.assertEqual(inside(num(a), sp), bool(vpn), a)
+
+    def test_the_vpns_dns_stays_in_the_vpn(self):
+        self.make(self.wg(dns="223.5.5.5, 10.0.0.53, 8.8.8.8, 2001:4860::1, lan")); sp = self.allowed()
+        for a in ("223.5.5.5", "10.0.0.53", "8.8.8.8"): self.assertTrue(inside(num(a), sp), a)
+        for a in ("223.5.5.4", "223.5.5.6", "10.0.0.52"): self.assertFalse(inside(num(a), sp), a)
+        self.assertEqual(self.routes()[1], ["223.5.5.5/32"])
+        os.remove(self.dir + "/WireGuard/tv.conf"); self.put(self.dir + "/OpenVPN/tv.ovpn", "client\ndhcp-option DNS 114.114.114.114\ndhcp-option DNS 8.8.8.8")     # no newline at its end
+        rc, out = self.run_cli("split", "tokyo", "tv"); self.assertEqual(rc, 0, out); self.assertEqual(self.routes()[1], ["114.114.114.114/32"]); self.assertIn("8.8.8.8\nroute ", self.get(self.dir + "/Split/tv.ovpn"))
+
+    def test_the_rest_of_the_profile_stays(self):
+        self.make(self.wg()); a = self.get(self.dir + "/WireGuard/tv.conf").splitlines(); b = self.get(self.dir + "/Split/tv.conf").splitlines()
+        self.assertEqual([l for l in a if not l.startswith("AllowedIPs")], [l for l in b if not l.startswith("AllowedIPs")]); self.assertEqual(len(a), len(b))
+        o = self.get(self.dir + "/OpenVPN/tv.ovpn"); s = self.get(self.dir + "/Split/tv.ovpn"); self.assertTrue(s.startswith(o + "route "), s[:200])
+        for f in ("tv.conf", "tv.ovpn"): self.assertEqual(os.stat(self.dir + "/Split/" + f).st_mode & 0o777, 0o600)
+        self.assertEqual(os.stat(self.dir + "/Split").st_mode & 0o777, 0o700); self.assertEqual(sorted(os.listdir(self.dir + "/Split")), ["tv.conf", "tv.ovpn"])
+
+    def test_other_kinds_of_profile(self):
+        self.make(self.wg(allowed="0.0.0.0/0")); self.allowed(); self.assertNotIn("::/0", self.all)
+        self.make(self.wg(allowed="0.0.0.0/1, 128.0.0.0/1")); self.assertFalse(inside(num("14.0.0.1"), self.allowed())); self.assertTrue(inside(num("8.8.8.8"), self.allowed()))
+        self.make(self.wg(allowed="10.0.0.0/8, 14.0.0.0/8", dns="10.0.0.53")); self.assertEqual(self.allowed(), joined([(num("10.0.0.0"), num("10.255.255.255")), (num("14.16.0.0"), num("14.255.255.255"))]))
+        self.make(self.wg(endpoint="vpn.example.com")); self.assertFalse(inside(num("203.0.113.1"), self.allowed()))
+        self.make(self.wg(endpoint="198.51.100.9")); sp = self.allowed(); self.assertFalse(inside(num("198.51.100.9"), sp)); self.assertTrue(inside(num("198.51.100.10"), sp))
+        self.make(self.wg(), dev="pc", ovpn=False); self.assertIn("pc.conf", os.listdir(self.dir + "/Split")); self.assertNotIn("pc.ovpn", os.listdir(self.dir + "/Split"))
+
+    def big_table(self, seed=1, n=6000):
+        rnd = random.Random(seed); out, p = [], num("1.0.0.0")
+        while p < num("223.0.0.0") and len(out) < n:
+            p += rnd.choice([1, 256, 1024]) * rnd.randint(1, 400); size = rnd.choice([rnd.randint(1, 300), 256 * rnd.randint(1, 64), 1024 * rnd.randint(1, 300), 1024 * rnd.randint(1, 1000)])
+            if rnd.random() < .9: p += -p % 1024
+            out.append((p, p + size - 1)); p += size
+            if rnd.random() < .2: out.append((p, p + 255)); p += 256          # the next one touches it
+        return out
+
+    def test_a_big_table(self):
+        for seed in (1, 2, 3):
+            cn = self.big_table(seed); self.table(cn); out = self.make(self.wg()); ranges = [r for r in inverse([(int(n.network_address), int(n.broadcast_address)) for n in LOCAL])]
+            whole = []                                                       # China's joined ranges without private addresses
+            for a, b in joined(cn):
+                for x, y in ranges:
+                    if max(a, x) <= min(b, y): whole.append((max(a, x), min(b, y)))
+            for kind, cut in re.findall(r"tv\.(conf|ovpn): .*ranges of (\d+) addresses", out):
+                cut = int(cut); kept = [r for r in whole if r[1] - r[0] + 1 >= cut]; self.assertGreater(len(kept), 20); self.assertLess(len(kept), len(whole))
+                if kind == "ovpn": self.assertEqual(self.routes()[0], joined(kept)); continue
+                sp = self.allowed(); self.assertGreater(len(self.all), 600)
+                server = (num("203.0.113.1"),) * 2
+                want = inverse(kept + [(int(n.network_address), int(n.broadcast_address)) for n in LOCAL] + [server]) + [(num("10.7.0.0"), num("10.7.0.255")), (num("10.8.0.1"),) * 2] + \
+                       [(num(d),) * 2 for d in ("8.8.8.8", "8.8.4.4")]
+                self.assertEqual(sp, joined(want))
+                for a, b in kept:                                            # none of a block from the cutoff up goes through the VPN
+                    for x in (a, (a + b) // 2, b): self.assertFalse(inside(x, sp) and x not in (num("8.8.8.8"), num("8.8.4.4")))
+                # one size smaller wouldn't have fitted
+                smaller = max(r[1] - r[0] + 1 for r in whole if r[1] - r[0] + 1 < cut); more = [r for r in whole if r[1] - r[0] + 1 >= smaller]
+                w = inverse(more + [(int(n.network_address), int(n.broadcast_address)) for n in LOCAL] + [server])
+                self.assertGreater(sum(len(list(ipaddress.summarize_address_range(ipaddress.ip_address(a), ipaddress.ip_address(b)))) for a, b in w) + 3, 800)
+
+    def test_without_a_table_or_a_device(self):
+        os.makedirs(self.dir + "/WireGuard"); self.put(self.dir + "/WireGuard/tv.conf", self.wg()); t = self.conf + "/geo/ipv4-num.csv"
+        for text in ("1,2,US\n", "5,1,CN\n", "1,99999999999,CN\n", "x,1,CN\n"):
+            self.put(t, text); rc, out = self.run_cli("split", "tokyo", "tv"); self.assertNotEqual(rc, 0, text); self.assertNotIn("Traceback", out, text); self.assertFalse(os.path.exists(self.dir + "/Split"))
+        self.put(t, ""); rc, out = self.run_cli("split", "tokyo", "tv"); self.assertNotEqual(rc, 0); self.assertIn("geo update", out)
+        for bad in ((), ("tokyo",), ("tokyo", "../x"), ("tokyo", "tv", "x"), ("nope", "tv")): self.assertNotEqual(self.run_cli("split", *bad)[0], 0)
+        self.table(self.CN); self.put(self.dir + "/WireGuard/tv.conf", "[Peer]\nAllowedIPs = what\n"); rc, out = self.run_cli("split", "tokyo", "tv"); self.assertNotEqual(rc, 0); self.assertNotIn("Traceback", out)
+        self.assertEqual(self.log("ssh"), [])
+        os.remove(self.dir + "/WireGuard/tv.conf"); self.ssh(self.profiles({"pc": "x"})); rc, out = self.run_cli("split", "tokyo", "tv"); self.assertNotEqual(rc, 0); self.assertIn("no device named tv", out)
+
+    def test_it_gets_the_profiles_first(self):
+        self.ssh(self.profiles({"tv": self.wg()})); rc, out = self.run_cli("split", "tokyo", "tv"); self.assertEqual(rc, 0, out); self.allowed()
+        n = len(self.log("ssh")); rc, out = self.run_cli("split", "tokyo", "tv"); self.assertEqual(rc, 0, out); self.assertEqual(len(self.log("ssh")), n)     # and needs no server then
+
+    def synced(self, devices, ip="203.0.113.1", rc=0):
+        rules = self.profiles(devices); rules[0][2] = "ENDPOINT=%s\n" % ip; self.ssh(rules)
+        got, out = self.run_cli("tokyo"); self.assertEqual(got, rc, out)
+        return out
+
+    def test_a_sync_makes_them_again(self):
+        self.synced({"tv": self.wg("1"), "pc": self.wg("1"), "guest": self.wg("1")})
+        for d in ("tv", "guest"): self.assertEqual(self.run_cli("split", "tokyo", d)[0], 0)
+        os.remove(self.dir + "/Split/guest.ovpn")
+        out = self.synced({"tv": self.wg("2", endpoint="203.0.113.1"), "pc": self.wg("2"), "guest": self.wg("2")}); self.assertIn("3 profiles made again", out)
+        self.assertEqual(sorted(os.listdir(self.dir + "/Split")), ["guest.conf", "tv.conf", "tv.ovpn"]); self.assertIn("KEY2", self.get(self.dir + "/Split/tv.conf")); self.allowed()
+        self.assertEqual(os.stat(self.dir + "/Split/tv.conf").st_mode & 0o777, 0o600); self.assertEqual(os.stat(self.dir + "/Split").st_mode & 0o777, 0o700)
+        # a removed device's go, a new address comes in
+        out = self.synced({"tv": self.wg("3", endpoint="203.0.113.50")}, ip="203.0.113.50"); self.dir = self.home + "/Desktop/tokyo-203.0.113.50"
+        self.assertEqual(sorted(os.listdir(self.dir + "/Split")), ["tv.conf", "tv.ovpn"]); sp = self.allowed(); self.assertFalse(inside(num("203.0.113.50"), sp)); self.assertIn("KEY3", self.get(self.dir + "/Split/tv.conf"))
+        self.assertEqual(sorted(os.listdir(self.dir)), ["OpenVPN", "Split", "WireGuard"])
+        self.synced({"pc": self.wg("3")}, ip="203.0.113.50"); self.assertEqual(sorted(os.listdir(self.dir)), ["OpenVPN", "WireGuard"])
+        rc, out = self.run_cli("--check", "tokyo"); self.assertIn("up to date", out)
+
+    def test_a_sync_without_the_table_keeps_them_and_says_so(self):
+        self.synced({"tv": self.wg("1"), "pc": self.wg("1")})
+        for d in ("tv", "pc"): self.run_cli("split", "tokyo", d)
+        os.remove(self.conf + "/geo/ipv4-num.csv"); out = self.synced({"tv": self.wg("2")}); self.assertIn("weren't made again", out); self.assertIn("geo update", out)
+        self.assertEqual(sorted(os.listdir(self.dir + "/Split")), ["tv.conf", "tv.ovpn"]); self.assertIn("KEY1", self.get(self.dir + "/Split/tv.conf")); self.assertIn("KEY2", self.get(self.dir + "/WireGuard/tv.conf"))
+
+    def test_a_failed_save_keeps_them(self):
+        self.synced({"tv": self.wg("1")}); self.run_cli("split", "tokyo", "tv")
+        fake_mv = os.path.join(FAKE, "mv"); self.put(fake_mv, '#!/bin/sh\ncase "$*" in *"/.new."*) exit 1 ;; esac\nexec /bin/mv "$@"\n'); os.chmod(fake_mv, 0o755)
+        try: self.synced({"tv": self.wg("2")}, rc=1)
+        finally: os.remove(fake_mv)
+        self.assertIn("KEY1", self.get(self.dir + "/Split/tv.conf")); self.assertIn("KEY1", self.get(self.dir + "/WireGuard/tv.conf"))
+        self.assertEqual([f for f in os.listdir(self.dir) if f.startswith(".new")], [])
+
+    def test_no_python_in_a_sync_without_them(self):
+        os.remove(self.conf + "/geo/ipv4-num.csv"); out = self.synced({"tv": self.wg("1")}); self.assertNotIn("China", out); self.assertEqual(sorted(os.listdir(self.dir)), ["OpenVPN", "WireGuard"])
+
+    def test_amneziawg_files(self):
+        src = os.path.join(self.tmp.name, "awg"); os.makedirs(src + "/Links/amneziawg")
+        for d in ("OpenVPN", "WireGuard"): os.makedirs(src + "/" + d)
+        self.put(src + "/Links/amneziawg/tv.conf", "a"); self.put(src + "/Links/amneziawg/tv-qr.png", "q"); tar = os.path.join(self.tmp.name, "awg.tgz")
+        subprocess.run(["tar", "czf", tar, "-C", src, "."], check=True, env={"COPYFILE_DISABLE": "1", "PATH": "/usr/bin:/bin"})
+        self.ssh([["vpn-endpoint-sync", 0, "ENDPOINT=203.0.113.1\n"], ["vpn-export-profiles", 0, "@" + tar]])
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out); self.assertIn("1 add-on links", out); f = self.dir + "/Links/amneziawg/tv.conf"
+        self.assertEqual(self.get(f), "a"); self.assertEqual(os.stat(f).st_mode & 0o777, 0o600)
+        rc, out = self.run_cli("--check", "tokyo"); self.assertIn("up to date", out); self.put(f, "b"); rc, out = self.run_cli("--check", "tokyo"); self.assertIn("would update: tv (amneziawg)", out)
 
 
 if __name__ == "__main__":

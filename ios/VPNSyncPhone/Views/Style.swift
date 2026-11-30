@@ -70,7 +70,7 @@ struct DeviceAvatar: View {
 struct PausedBadge: View {
     let info: PauseInfo
     var body: some View {
-        Label(info.reason == "expired" ? "Expired" : "Paused", systemImage: "pause.fill")
+        Label(info.reason == "expired" ? "Expired" : info.reason == "hours" ? "Off hours" : "Paused", systemImage: info.reason == "hours" ? "clock" : "pause.fill")
             .font(.caption2.weight(.semibold))
             .foregroundStyle(.orange)
             .padding(.horizontal, 7).padding(.vertical, 2)

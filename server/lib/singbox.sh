@@ -8,16 +8,23 @@ SB_OURS="$ADDON_DIR/.sing-box"          # there when this installed the binary
 sb_dir() { echo "$ADDON_DIR/${1:?}"; }
 sb_held() { echo "$ADDON_DIR/${1:?}.held"; }
 
-# the binary, from SagerNet/sing-box's newest release (checked against GitHub's SHA-256)
+# sb_download DIR: SagerNet/sing-box's newest release (checked against GitHub's SHA-256) as DIR/sing-box.
+# Prints the tag.
+sb_download() {
+	local arch tag f
+	case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; *) echo "unsupported CPU $(uname -m)" >&2; return 1 ;; esac
+	tag=$(gh_download SagerNet/sing-box "sing-box-[0-9.]+-linux-$arch\.tar\.gz" "$1/sb.tgz") || return 1
+	mkdir "$1/sb" && tar xzf "$1/sb.tgz" -C "$1/sb" && f=$(find "$1/sb" -type f -name sing-box -print -quit) && [[ -n "$f" ]] && mv "$f" "$1/sing-box" \
+		|| { echo "couldn't unpack sing-box $tag" >&2; return 1; }
+	echo "$tag"
+}
 sb_install() {
 	[[ -x "$SB_BIN" ]] && return 0
-	local arch tmp tag
-	case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; *) echo "unsupported CPU $(uname -m)" >&2; return 1 ;; esac
+	local tmp tag
 	tmp=$(mktemp -d)
-	tag=$(gh_download SagerNet/sing-box "sing-box-[0-9.]+-linux-$arch\.tar\.gz" "$tmp/sb.tgz") || { rm -rf "$tmp"; return 1; }
-	tar xzf "$tmp/sb.tgz" -C "$tmp"
-	install -m 755 "$(find "$tmp" -type f -name sing-box -print -quit)" "$SB_BIN"
+	tag=$(sb_download "$tmp") && install -m 755 "$tmp/sing-box" "$SB_BIN" || { rm -rf "$tmp"; return 1; }
 	mkdir -p "$ADDON_DIR"; touch "$SB_OURS"
+	upkeep_put $'UPDATE\tsing-box' || true          # (said about an earlier one)
 	rm -rf "$tmp"
 	echo "installed sing-box $tag"
 }

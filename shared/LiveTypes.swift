@@ -36,7 +36,7 @@ struct AddonInfo: Hashable, Identifiable {
 /// Add-on names as servers report them, so an add-on's ports and links read "Hysteria2", not "hysteria2".
 enum AddonNames {
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var names: [String: String] = ["hysteria2": "Hysteria2", "shadowsocks": "Shadowsocks 2022", "tuic": "TUIC v5"]
+    nonisolated(unsafe) private static var names: [String: String] = ["hysteria2": "Hysteria2", "shadowsocks": "Shadowsocks 2022", "tuic": "TUIC v5", "amneziawg": "AmneziaWG"]
     static func set(_ id: String, _ name: String) { lock.lock(); names[id] = name; lock.unlock() }
     static func get(_ id: String) -> String? { lock.lock(); defer { lock.unlock() }; return names[id] }
 }
@@ -65,6 +65,7 @@ func portLabel(_ vpn: String) -> String {
     case "wireguard": return "WireGuard"
     case "reality": return "Reality"
     case "ssh": return "SSH"
+    case "ssh2": return String(localized: "SSH's second port")
     default: return AddonNames.get(vpn) ?? vpn
     }
 }
@@ -141,6 +142,7 @@ enum AddonText {
     static func name(_ id: String, _ given: String) -> String { id == "auto-updates" ? String(localized: "Security updates") : given }
     static func about(_ id: String, _ given: String) -> String {
         switch id {
+        case "amneziawg": String(localized: "WireGuard that's harder to recognise and block. A profile and QR code per device for the AmneziaWG app. Ubuntu only; needs 900 MB of memory.")
         case "adguard": String(localized: "Blocks ads, trackers and malware for every device on the VPN, with no profile changes. Its panel opens only through the VPN.")
         case "auto-updates": String(localized: "Installs security updates every day on its own. The server isn't rebooted; VPN Sync's Reboot does that when you choose.")
         case "bbr": String(localized: "A faster TCP congestion control for long, lossy links: helps OpenVPN over TCP and Reality. Takes effect at once.")

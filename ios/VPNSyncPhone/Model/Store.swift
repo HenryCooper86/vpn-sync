@@ -2,9 +2,9 @@
 // Keychain), one SSH connection per server (reused; through the jump server when needed),
 // a live view per server, the Face ID lock and a few settings.
 import SwiftUI
+import CryptoKit
 import LocalAuthentication
 import Network
-import Security
 
 struct ServerConfig: Codable, Identifiable, Hashable {
     var name: String
@@ -17,6 +17,7 @@ struct ServerConfig: Codable, Identifiable, Hashable {
     var hostKey: String
     var region: String? = nil      // Lightsail, for Start/Stop Server
     var instance: String? = nil
+    var altPort: Int? = nil        // SSH's second port (vpn-ssh-port)
     var id: String { name }
     /// Shown under the name: the address the phone connects to.
     var address: String { lastIP ?? host }
@@ -35,6 +36,23 @@ enum StoreError: LocalizedError {
 
 /// A name as one word of a remote command, whatever is in it.
 func shellQuoted(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+
+extension CommandResult {
+    /// The tool isn't on the server, or is older than this command of it and answered with its own usage.
+    func tooOld(_ tool: String, _ command: String) -> Bool {
+        let all = stderr + "\n" + text
+        if code == 127 || all.contains("command not found") || all.contains("/usr/local/sbin/\(tool): No such file") { return true }
+        return code == 64 && all.contains(tool + " ") && !all.contains("\(tool) \(command)")
+    }
+    /// What a tool said when it failed, without its own name in front.
+    func reason(_ tool: String) -> String {
+        let t = (stderr.isEmpty ? text : stderr).split(separator: "\n").suffix(2).joined(separator: " ")
+        return code < 0 ? SSHError.closed.localizedDescription
+            : t.isEmpty ? String(localized: "The server said no (exit \(code)).") : t.replacingOccurrences(of: "\(tool): ", with: "")
+    }
+}
+
+func toolsTooOld(_ server: String) -> String { String(localized: "\(server)'s tools are too old for this. Run Set Up for it on the Mac.") }
 
 @MainActor
 final class Store: ObservableObject {
@@ -60,29 +78,48 @@ final class Store: ObservableObject {
 
     private var connections: [String: SSHConnection] = [:]
     private var connecting: [String: Task<SSHConnection, Error>] = [:]
+    /// The network each connection was opened on.
+    private var openedOn: [String: String] = [:]
+    /// The app's store; nil while only a shortcut is running.
+    static weak var current: Store?
+    /// For one shortcut: no live views, and nothing is saved (the app's own store may be there too).
+    let light: Bool
 
     /// Made-up servers and devices instead of SSH (launch argument -demo YES; for screenshots).
     let demo = UserDefaults.standard.bool(forKey: "demo")
 
-    init() {
-        Profiles.clear()          // what a killed app left
+    init(light: Bool = false) {
+        self.light = light
+        if !light { Profiles.clear() }          // what a killed app left
         if demo {
             servers = DemoData.servers.map {
                 ServerConfig(name: $0.name, host: $0.ip, user: "ubuntu", port: 22, jump: $0.jump,
                              privateIP: $0.jump == nil ? nil : "172.31.0.20", lastIP: $0.ip, hostKey: "")
             }
         } else {
-            load()
+            servers = Self.stored()
         }
-        locked = lockEnabled && !servers.isEmpty && !demo
-        for s in servers { live[s.name] = ServerLive(name: s.name, store: self) }
+        if !light {
+            locked = lockEnabled && !servers.isEmpty && !demo
+            for s in servers { live[s.name] = ServerLive(name: s.name, store: self) }
+            Self.current = self
+        }
         if !demo { watchNetwork() }
+    }
+
+    /// Closes everything a light store opened.
+    func end() {
+        for n in Set(connections.keys).union(connecting.keys) { disconnect(n) }
+        pathMonitor.cancel(); vpnMonitor.cancel()
     }
 
     // MARK: this iPhone's network
 
     private let pathMonitor = NWPathMonitor(prohibitedInterfaceTypes: [.other, .loopback])     // not a VPN's
     private var network: String?
+    /// All interfaces, a VPN's too.
+    private let vpnMonitor = NWPathMonitor()
+    var vpnOn: Bool { vpnMonitor.currentPath.usesInterfaceType(.other) }
 
     /// What a blocking check found holds for one network: another Wi-Fi, or cellular, means checking again.
     private func watchNetwork() {
@@ -96,29 +133,40 @@ final class Store: ObservableObject {
             }
         }
         pathMonitor.start(queue: DispatchQueue(label: "store.path"))
+        vpnMonitor.start(queue: DispatchQueue(label: "store.vpn"))
+    }
+
+    /// This network, as what's remembered about it is kept by; the first answer takes a moment.
+    func networkName() async -> String {
+        for _ in 0..<20 where network == nil && !demo { try? await Task.sleep(nanoseconds: 25_000_000) }
+        return network ?? ""
     }
 
     // MARK: persistence
 
-    private var fileURL: URL {
+    private static var fileURL: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("servers.json")
     }
 
-    private func load() {
-        guard let d = try? Data(contentsOf: fileURL), let s = try? JSONDecoder().decode([ServerConfig].self, from: d) else { return }
-        servers = s
+    /// The servers as they were saved last.
+    static func stored() -> [ServerConfig] {
+        guard let d = try? Data(contentsOf: fileURL), let s = try? JSONDecoder().decode([ServerConfig].self, from: d) else { return [] }
+        return s
     }
 
     private func save() {
-        guard !demo else { return }
+        guard !demo, !light else { return }
         if let d = try? JSONEncoder().encode(servers) {
-            try? d.write(to: fileURL, options: [.atomic, .completeFileProtection])
+            try? d.write(to: Self.fileURL, options: [.atomic, .completeFileProtection])
         }
     }
 
     func server(_ name: String) -> ServerConfig? { servers.first { $0.name == name } }
+
+    /// What's kept about each server in UserDefaults.
+    private static let perServer = ["profileHashes.", "ports.", "closedPorts.", "sshPort.", "here.", "devices.", "labels."]
 
     // MARK: import
 
@@ -139,7 +187,8 @@ final class Store: ObservableObject {
         for e in payload.servers {
             let cfg = ServerConfig(name: e.name, host: e.host, user: e.user, port: e.port, jump: e.jump,
                                    privateIP: e.privateIP, lastIP: e.lastIP, hostKey: e.hostKey,
-                                   region: e.region, instance: e.instance)
+                                   region: e.region, instance: e.instance,
+                                   altPort: e.altPort ?? servers.first { $0.name == e.name && $0.hostKey == e.hostKey }?.altPort)
             disconnect(e.name)
             // the same server under an old name (renamed on the Mac): same host key and the same
             // Lightsail instance or address. It's replaced, not kept next to the new name.
@@ -149,7 +198,7 @@ final class Store: ObservableObject {
                 live[old.name]?.stop(); live[old.name] = nil
                 disconnect(old.name)
                 Keychain.deleteKey(for: old.name)
-                for k in ["profileHashes.", "ports.", "closedPorts."] {
+                for k in Self.perServer {
                     let d = UserDefaults.standard
                     if let v = d.object(forKey: k + old.name), d.object(forKey: k + e.name) == nil { d.set(v, forKey: k + e.name) }
                     d.removeObject(forKey: k + old.name)
@@ -166,6 +215,7 @@ final class Store: ObservableObject {
         save()
         for s in servers where live[s.name] == nil { live[s.name] = ServerLive(name: s.name, store: self) }
         for s in payload.servers { live[s.name]?.restart() }
+        serversChanged()
         return payload.servers.count
     }
 
@@ -174,11 +224,12 @@ final class Store: ObservableObject {
         disconnect(name)
         servers.removeAll { $0.name == name }
         Keychain.deleteKey(for: name)
-        for k in ["profileHashes.", "ports.", "closedPorts."] { UserDefaults.standard.removeObject(forKey: k + name) }
+        for k in Self.perServer { UserDefaults.standard.removeObject(forKey: k + name) }
         try? FileManager.default.removeItem(at: reachLog(name).file)
         instances[name] = nil; allowances[name] = nil; allowanceErrors[name] = nil
         if servers.isEmpty { removeLightsailKey() }
         save()
+        serversChanged()
     }
 
     /// Forgets the Lightsail key, and what it told about the servers.
@@ -191,7 +242,8 @@ final class Store: ObservableObject {
 
     /// The open connection to a server: through its jump server first when it has one (like the
     /// Mac: such servers usually don't answer SSH from outside), then its last known IP, then its
-    /// configured host. A host key that doesn't match the pinned one stops right there.
+    /// configured host; at each of them the normal SSH port, then the second one (the one that worked
+    /// last on this network first). A host key that doesn't match the pinned one stops right there.
     func connection(_ name: String) async throws -> SSHConnection {
         guard !locked else { throw SSHError.closed }
         if let c = connections[name], c.isActive { return c }
@@ -216,25 +268,80 @@ final class Store: ObservableObject {
         guard let pem = Keychain.key(for: name) else { throw StoreError.noKey(name) }
         let key = try OpenSSHKey.ed25519(fromPEM: pem)
         var lastError: Error = SSHError.closed
+        if let j = s.jump, j != name, let ip = s.privateIP, server(j) != nil {
+            for again in [false, true] {
+                do {
+                    let via = try await connection(j)
+                    do {
+                        return try await dial(s, [ip], PortMemory.ports(normal: s.port, alt: s.altPort, first: nil), key, through: via)
+                    } catch {
+                        // the jump server's own connection may be what died: then again over a new one
+                        guard !again, PortMemory.silence(error), !Task.isCancelled, await isGone(via) else { throw error }
+                        await lost(j, via)
+                    }
+                } catch SSHError.hostKeyMismatch {
+                    throw SSHError.hostKeyMismatch
+                } catch { lastError = error; break }
+            }
+        }
+        let net = await networkName()
         var hosts: [String] = []
         for h in [s.lastIP, s.host].compactMap({ $0 }) where !hosts.contains(h) { hosts.append(h) }
-        if let j = s.jump, j != name, let ip = s.privateIP, server(j) != nil {
-            do {
-                let via = try await connection(j)
-                return try await SSHConnection.connect(SSHEndpoint(host: ip, port: s.port, user: s.user, key: key, hostKey: s.hostKey), through: via)
-            } catch SSHError.hostKeyMismatch {
-                throw SSHError.hostKeyMismatch
-            } catch { lastError = error }
-        }
-        for h in hosts {
-            try Task.checkCancellation()
-            do {
-                return try await SSHConnection.connect(SSHEndpoint(host: h, port: s.port, user: s.user, key: key, hostKey: s.hostKey))
-            } catch SSHError.hostKeyMismatch {
-                throw SSHError.hostKeyMismatch
-            } catch { lastError = error }
+        guard !hosts.isEmpty else { throw lastError }
+        let c = try await dial(s, hosts, PortMemory.ports(normal: s.port, alt: s.altPort, first: PortMemory.port(name, net)), key, through: nil)
+        openedOn[name] = net
+        if s.altPort != nil { PortMemory.set(c.port, name, net) }
+        return c
+    }
+
+    private func dial(_ s: ServerConfig, _ hosts: [String], _ ports: [Int], _ key: Curve25519.Signing.PrivateKey,
+                      through jump: SSHConnection?) async throws -> SSHConnection {
+        var lastError: Error = SSHError.closed
+        hosts: for h in hosts {
+            for p in ports {
+                try Task.checkCancellation()
+                let e = SSHEndpoint(host: h, port: p, user: s.user, key: key, hostKey: s.hostKey)
+                do {
+                    if let jump { return try await SSHConnection.connect(e, through: jump) }
+                    return try await SSHConnection.connect(e)
+                } catch SSHError.hostKeyMismatch {
+                    throw SSHError.hostKeyMismatch
+                } catch {
+                    lastError = error
+                    // it answered and said no: so would its other port
+                    if !PortMemory.silence(error) { continue hosts }
+                }
+            }
         }
         throw lastError
+    }
+
+    private func isGone(_ c: SSHConnection) async -> Bool {
+        guard c.isActive else { return true }
+        return (try? await c.run("true", timeout: .seconds(5))) == nil
+    }
+
+    /// A connection went silent or was cut off. When that's what a network blocking its port looks like,
+    /// the next one tries the other port first.
+    func lost(_ name: String, _ c: SSHConnection) async {
+        if let via = c.jump, let j = server(name)?.jump {
+            if await isGone(via) { await lost(j, via) }
+        } else if c.lookedBlocked, let s = server(name), let alt = s.altPort, openedOn[name] == network {
+            PortMemory.set(c.port == alt ? s.port : alt, name, network ?? "")
+        }
+        c.close()
+        if connections[name] === c { connections[name] = nil }
+    }
+
+    /// The port the open connection to a server uses.
+    func portInUse(_ name: String) -> Int? { connections[name].flatMap { $0.isActive && $0.jump == nil ? $0.port : nil } }
+
+    /// The server's second SSH port, as it or a check reported it; nil: it has none.
+    func noteAltPort(_ name: String, _ port: Int?) {
+        guard !light, let i = servers.firstIndex(where: { $0.name == name }), servers[i].altPort != port else { return }
+        servers[i].altPort = port
+        if port == nil { UserDefaults.standard.removeObject(forKey: PortMemory.key(name)) }
+        save()
     }
 
     /// Runs one of the server tools (as root via sudo unless the login is root). A dropped
@@ -242,46 +349,23 @@ final class Store: ObservableObject {
     /// run (a timeout, a reboot), running it again would do it twice.
     /// `root: false` for what needs no rights (a speed test shouldn't time sudo).
     func run(_ name: String, _ command: String, stdin: Data? = nil, timeout: Int = 120, root: Bool = true) async throws -> CommandResult {
-        if demo { return demoRun(name, command) }
+        if demo { return DemoAnswers.run(name, command) }
         let line = root ? sudo(name) + command : command
         let c = try await connection(name)
         do {
             return try await c.run(line, stdin: stdin, timeout: .seconds(Int64(timeout)))
         } catch let e as NotSent {
             guard !c.isActive else { throw e }       // refused, not dropped; the live view still uses it
+            await lost(name, c)
             return try await connection(name).run(line, stdin: stdin, timeout: .seconds(Int64(timeout)))
         }
     }
 
     /// The server reported its current public IP: connect there next time.
     func noteIP(_ name: String, _ ip: String) {
-        guard let i = servers.firstIndex(where: { $0.name == name }), servers[i].lastIP != ip else { return }
+        guard !light, let i = servers.firstIndex(where: { $0.name == name }), servers[i].lastIP != ip else { return }
         servers[i].lastIP = ip
         save()
-    }
-
-    /// Demo answers: device list and usage from DemoData, everything else just succeeds.
-    private func demoRun(_ name: String, _ command: String) -> CommandResult {
-        var lines: [String] = []
-        let ip = DemoData.server(name)?.ip ?? "198.51.100.1"
-        if command.contains("vpn-export-profiles --list") { lines = DemoData.deviceList(name) }
-        else if command.contains("vpn-usage report") { lines = DemoData.usage(name) }
-        else if let r = command.range(of: "vpn-sub ") {
-            let f = command[r.upperBound...].split(separator: " ").map { String($0).replacingOccurrences(of: "'", with: "") }
-            lines = DemoData.subscription(f[0], f.count > 1 ? f[1] : "", server: name)
-        }
-        else if command.contains("vpn-report show") { lines = DemoData.report(name) }
-        else if command.contains("vpn-endpoint-sync") { lines = ["up to date: all configs use \(ip)", "ENDPOINT=\(ip)"] }
-        else if command.contains("vpn-export-profiles --hashes") {
-            // the first device's WireGuard profile looks changed on every other check
-            let flip = UserDefaults.standard.bool(forKey: "demoFlip"); UserDefaults.standard.set(!flip, forKey: "demoFlip")
-            lines = DemoData.deviceList(name).enumerated().flatMap { i, l -> [String] in
-                let n = l.split(separator: "\t").dropFirst().first.map(String.init) ?? "device"
-                return ["FILE\t\(n)\topenvpn\to-\(n)",
-                        "FILE\t\(n)\twireguard\t\(i == 0 && flip ? "changed" : "same")\(n)"]
-            }
-        }
-        return CommandResult(code: 0, stdout: Data(lines.joined(separator: "\n").utf8), stderr: "")
     }
 
     // MARK: Lightsail (stop and start)
@@ -386,10 +470,10 @@ final class Store: ObservableObject {
         else if let d = try? JSONEncoder().encode(rules) { UserDefaults.standard.set(d, forKey: closedKey(name)) }
     }
 
-    /// The server's VPN ports (not SSH): live, else the last ones it reported to this phone.
+    /// The server's VPN ports (not SSH's): live, else the last ones it reported to this phone.
     private func vpnPorts(_ name: String) -> [ServerPort] {
         let p = live[name]?.ports ?? []
-        return (p.isEmpty ? ServerLive.cachedPorts(name) : p).filter { $0.vpn != "ssh" }
+        return (p.isEmpty ? ServerLive.cachedPorts(name) : p).filter { $0.vpn != "ssh" && $0.vpn != "ssh2" }
     }
 
     /// The firewall rules for exactly one VPN port each; rules wider than that are left alone.
@@ -458,6 +542,14 @@ final class Store: ObservableObject {
         return r.text
     }
 
+    /// The same for a command that older server tools don't have: it says so then.
+    func newTool(_ name: String, _ tool: String, _ command: String, _ args: String = "", timeout: Int = 120) async throws -> String {
+        let r = try await run(name, "/usr/local/sbin/\(tool) " + [command, args].filter { !$0.isEmpty }.joined(separator: " "), timeout: timeout)
+        guard r.code >= 0 else { throw SSHError.closed }
+        guard r.code != 0 else { return r.text }
+        throw StoreError.failed(r.tooOld(tool, command) ? toolsTooOld(name) : r.reason(tool))
+    }
+
     // MARK: lifecycle and lock
 
     func becameActive() {
@@ -497,60 +589,5 @@ final class Store: ObservableObject {
             let a = l.limitAttention
             return (acc.0 + a.paused, acc.1 + a.near)
         }
-    }
-}
-
-/// Private keys live in the Keychain, readable only on this device while it's unlocked.
-enum Keychain {
-    private static let service = "local.vpnsync.phone.key"
-
-    static func setKey(_ pem: String, for server: String) throws {
-        deleteKey(for: server)
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                kSecAttrAccount as String: server, kSecValueData as String: Data(pem.utf8),
-                                kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-        let st = SecItemAdd(q as CFDictionary, nil)
-        guard st == errSecSuccess else { throw StoreError.failed(String(localized: "Couldn't save the key for \(server) (\(st)).")) }
-    }
-
-    static func key(for server: String) -> String? {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                kSecAttrAccount as String: server, kSecReturnData as String: true]
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
-    }
-
-    private static let awsService = "local.vpnsync.phone.aws"
-
-    static func setAWS(_ k: AWSKey) throws {
-        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: awsService,
-                                   kSecAttrAccount as String: "lightsail"]
-        SecItemDelete(base as CFDictionary)
-        var q = base
-        q[kSecValueData as String] = try JSONEncoder().encode(k)
-        q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        let st = SecItemAdd(q as CFDictionary, nil)
-        guard st == errSecSuccess else { throw StoreError.failed(String(localized: "Couldn't save the Lightsail key (\(st)).")) }
-    }
-
-    static func aws() -> AWSKey? {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: awsService,
-                                kSecAttrAccount as String: "lightsail", kSecReturnData as String: true]
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return try? JSONDecoder().decode(AWSKey.self, from: d)
-    }
-
-    static func deleteAWS() {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: awsService,
-                                kSecAttrAccount as String: "lightsail"]
-        SecItemDelete(q as CFDictionary)
-    }
-
-    static func deleteKey(for server: String) {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                kSecAttrAccount as String: server]
-        SecItemDelete(q as CFDictionary)
     }
 }

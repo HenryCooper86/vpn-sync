@@ -1,9 +1,51 @@
 #!/usr/bin/env python3
 """Tests for the subscription server and files: python3 tests/test_subserve.py"""
-import hashlib, json, os, socket, ssl, subprocess, sys, tempfile, time, unittest
+import base64, hashlib, html.parser, json, os, re, socket, ssl, subprocess, sys, tempfile, threading, time, unittest
 
 LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "server", "lib")
+sys.dont_write_bytecode = True
+sys.path.append(LIB)
+import subinvite
+
 TOKEN = "A" * 43
+
+
+def exchange(port, data, then=b""):
+    """What the server answers to these bytes, whole."""
+    c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); c.check_hostname = False; c.verify_mode = ssl.CERT_NONE
+    out = b""
+    with c.wrap_socket(socket.create_connection(("127.0.0.1", port), 30)) as s:
+        try:
+            s.sendall(data)
+            if then: time.sleep(0.5); s.sendall(then)
+        except OSError: pass
+        while True:
+            try: x = s.recv(65536)
+            except OSError: break
+            if not x: break
+            out += x
+    return out
+
+
+def undated(raw): return re.sub(rb"Date: [^\r]*\r\n", b"", raw)
+
+
+def start(d, *more):
+    """A server on the certificate in d, with d/www."""
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+    log = open(os.path.join(d, "log"), "ab")
+    p = subprocess.Popen([sys.executable, "-I", os.path.join(LIB, "subserve.py"), os.path.join(d, "www"), str(port)] + list(more),
+                         env=dict(os.environ, CREDENTIALS_DIRECTORY=d), stdout=log, stderr=log)
+    log.close()
+    for _ in range(100):
+        try: socket.create_connection(("127.0.0.1", port), 1).close(); break
+        except OSError: time.sleep(0.1)
+    return p, port
+
+
+def certificate(d):
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", d + "/key", "-out", d + "/cert", "-days", "2", "-subj", "/CN=x"],
+                   check=True, stderr=subprocess.DEVNULL)
 
 
 class Serve(unittest.TestCase):
@@ -11,17 +53,12 @@ class Serve(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         d = cls.tmp.name
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", d + "/key", "-out", d + "/cert", "-days", "2", "-subj", "/CN=x"],
-                       check=True, stderr=subprocess.DEVNULL)
+        certificate(d)
         www = os.path.join(d, "www", hashlib.sha256(TOKEN.encode()).hexdigest())
         os.makedirs(www)
         for n in ("links", "clash.yaml"):
             with open(os.path.join(www, n), "w") as f: f.write(n)
-        s = socket.socket(); s.bind(("127.0.0.1", 0)); cls.port = s.getsockname()[1]; s.close()
-        cls.p = subprocess.Popen([sys.executable, os.path.join(LIB, "subserve.py"), os.path.join(d, "www"), str(cls.port)], env=dict(os.environ, CREDENTIALS_DIRECTORY=d))
-        for _ in range(100):
-            try: socket.create_connection(("127.0.0.1", cls.port), 1).close(); break
-            except OSError: time.sleep(0.1)
+        cls.p, cls.port = start(d)
 
     @classmethod
     def tearDownClass(cls):
@@ -68,6 +105,237 @@ class Serve(unittest.TestCase):
         for h in held: h.close()
         time.sleep(1)
         self.assertEqual(self.get("/s/" + TOKEN)[0], 200)
+
+
+    def test_answers_byte_for_byte(self):
+        """As before there were setup pages (this server has none: an earlier version's unit)."""
+        ask = lambda m, path: undated(exchange(self.port, ("%s %s HTTP/1.1\r\nHost: x\r\n\r\n" % (m, path)).encode()))
+        head = b"HTTP/1.1 %s\r\nServer: srv \r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %d\r\nCache-Control: no-store\r\nProfile-Update-Interval: 6\r\nConnection: close\r\n\r\n%s"
+        self.assertEqual(ask("GET", "/s/" + TOKEN), head % (b"200 OK", 5, b"links"))
+        for path in ("/", "/s/" + "B" * 43, "/p/" + TOKEN, "/p/"):
+            self.assertEqual(ask("GET", path), head % (b"404 Not Found", 10, b"not found\n"), path)
+        for m in ("POST", "PUT"):
+            r = ask(m, "/s/" + TOKEN)
+            self.assertTrue(r.startswith(b"HTTP/1.1 501 Unsupported method ('%s')\r\n" % m.encode()), r)
+            # (a method the server knows nothing about gets the same)
+            plain = lambda x, name: re.sub(rb"Content-Length: \d+", b"", x.replace(name, b""))
+            self.assertEqual(plain(r, m.encode()), plain(ask("BREW", "/s/" + TOKEN), b"BREW"))
+        self.assertIn(b" 404 ", ask("POST", "/p/" + TOKEN).split(b"\r\n")[0])
+
+
+class Setup(unittest.TestCase):
+    """One-time setup pages."""
+    LINK = "vless://u@h:1?x=</code><script>alert(1)</script>&y='\"#n"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(); cls.d = cls.tmp.name
+        certificate(cls.d)
+        for n in ("pages", "opened", "www"): os.mkdir(os.path.join(cls.d, n))
+        for n, t in (("w", "[Interface]\nPrivateKey = secret\xff\n"), ("o", "remote x\n"), ("l", cls.LINK + "\n\nhy2://two\n")):
+            with open(os.path.join(cls.d, n), "w", encoding="latin-1") as f: f.write(t)
+        cls.p, cls.port = start(cls.d, cls.d)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.p.kill(); cls.p.wait()
+        with open(os.path.join(cls.d, "log")) as f: log = f.read()
+        cls.tmp.cleanup()
+        assert "/p/" not in log and "Traceback" not in log, log
+
+    def setUp(self):
+        self.token = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
+        self.hash = hashlib.sha256(self.token.encode()).hexdigest()
+        self.file = os.path.join(self.d, "pages", self.hash + ".json"); self.mark = os.path.join(self.d, "opened", self.hash)
+
+    def make(self, seconds="3600", made=None, items=(("wireguard", "-", "w"), ("openvpn", "-", "o"), ("link", 'A "b" <c>', "l")), address="https://h:1/s/t", opened=None):
+        items = [(k, l, os.path.join(self.d, f)) for k, l, f in items]
+        rc = subinvite.render(self.file, "pad_7", "tokyo", seconds, items, address)
+        if made:
+            with open(self.file) as f: p = json.load(f)
+            p["made"] = made
+            with open(self.file, "w") as f: json.dump(p, f)
+        if opened: os.symlink("%d,%d,%s" % tuple(opened), self.mark)
+        return rc
+
+    def raw(self, method="GET", query="", head="", body=b"", port=None, path=None):
+        return exchange(port or self.port, ("%s %s%s HTTP/1.1\r\nHost: x\r\n%s\r\n" % (method, path or "/p/" + self.token, query, head)).encode() + body)
+
+    def ask(self, *a, **k):
+        head, body = self.raw(*a, **k).split(b"\r\n\r\n", 1)
+        lines = head.decode().split("\r\n")
+        return int(lines[0].split()[1]), dict(x.split(": ", 1) for x in lines[1:]), body.decode("utf-8", "surrogateescape")
+
+    def gone(self, *a, **k): return undated(self.raw(*a, **k))
+
+    def nothing(self): return undated(exchange(self.port, b"GET /nothing HTTP/1.1\r\nHost: x\r\n\r\n"))
+
+    def test_looking_doesnt_use_it_up_and_pressing_does(self):
+        self.make()
+        for _ in range(3):
+            code, h, body = self.ask()
+            self.assertEqual(code, 200)
+            for secret in ("secret", "pad_7", "tokyo", "vless", "/s/"): self.assertNotIn(secret, body)
+            self.assertEqual(self.gone(query="?file=wireguard"), self.nothing())
+        self.assertFalse(os.path.lexists(self.mark))
+        code, h, body = self.ask("POST", head="Content-Length: 0\r\n")
+        self.assertEqual(code, 200)
+        self.assertIn("https://h:1/s/t", body); self.assertIn("?file=openvpn", body); self.assertNotIn(self.token, body)
+        self.assertEqual(self.ask("POST")[0], 200); self.assertEqual(self.ask()[0], 200)
+        os.unlink(self.mark); os.symlink("%d,0,-" % (time.time() - 901), self.mark)
+        for a in (("GET",), ("POST",), ("GET", "?file=wireguard"), ("GET", "?lang=zh")): self.assertEqual(self.gone(*a), self.nothing())
+
+    def test_files(self):
+        self.make(); self.ask("POST")
+        code, h, body = self.ask(query="?file=wireguard")
+        self.assertEqual((code, body.encode("utf-8", "surrogateescape")), (200, b"[Interface]\nPrivateKey = secret\xff\n"))
+        self.assertEqual((h["Content-Disposition"], h["Content-Type"], h["X-Content-Type-Options"]), ('attachment; filename="pad_7.conf"', "application/octet-stream", "nosniff"))
+        self.assertEqual(self.ask(query="?file=openvpn")[1]["Content-Disposition"], 'attachment; filename="pad_7.ovpn"')
+        for q in ("?file=amneziawg", "?file=../w", "?file=wireguard/"): self.assertNotIn(b"secret", self.raw(query=q), q)
+        self.assertEqual(self.gone(query="?file=amneziawg"), self.nothing())
+        self.assertEqual(self.gone("POST", "?file=wireguard"), self.nothing())
+        # a name that isn't one of ours never reaches a header
+        with open(self.file) as f: p = json.load(f)
+        for bad in ('a"\r\nX: y.conf', "a.conf\n", "../a.conf", 5):
+            p["files"]["wireguard"][0] = bad
+            with open(self.file, "w") as f: json.dump(p, f)
+            self.assertEqual(self.gone(query="?file=wireguard"), self.nothing())
+
+    def test_one_answer_for_unknown_over_and_used(self):
+        want = self.nothing()
+        self.assertTrue(want.endswith(b"\r\n\r\nnot found\n"))
+        self.assertEqual(self.gone(), want); self.assertEqual(self.gone("POST"), want)
+        t = subinvite.now()
+        for made, opened in (([t[0] - 3601] + t[1:], None), (t, [t[0] - 901, 0, "-"]), ([t[0] + 7200, 0, "-"], None), (t, [t[0] + 7200, 0, "-"])):
+            self.setUp(); self.make(made=made, opened=opened)
+            for m in ("GET", "POST"): self.assertEqual(self.gone(m), want)
+            self.assertEqual(os.path.lexists(self.mark), bool(opened))
+        self.setUp(); self.make(); os.symlink("rubbish", self.mark); self.assertEqual(self.gone(), want)
+        self.setUp(); self.make(); os.mkdir(self.mark); self.assertEqual(self.gone("POST"), want)
+        for broken in ("", "[]", "{}", '{"made": 5, "seconds": 9}', '"x"', "\x00"):
+            self.setUp()
+            with open(self.file, "w") as f: f.write(broken)
+            for m in ("GET", "POST"): self.assertEqual(self.gone(m), want, broken)
+        for path in ("/p/", "/p", "/p/" + self.token[:-1], "/p/" + self.token + "A", "/p/" + self.hash, "/p/../p/" + self.token, "/p/%s/" % self.token, "/p/%s.json" % self.hash, "/pages/%s.json" % self.hash):
+            self.assertEqual(self.gone(path=path), want, path)
+
+    def test_the_end_of_its_hours_is_the_end_of_the_window_too(self):
+        t = subinvite.now(); self.make(made=[t[0] - 3597, 0, "-"]); self.assertEqual(self.ask("POST")[0], 200)
+        time.sleep(4); self.assertEqual(self.gone("POST"), self.nothing())
+
+    def test_two_at_once(self):
+        self.make(); got = []
+        ts = [threading.Thread(target=lambda: got.append(self.ask("POST")[0])) for _ in range(20)]
+        for x in ts: x.start()
+        for x in ts: x.join()
+        self.assertEqual(got, [200] * 20)
+        was = os.readlink(self.mark); time.sleep(1.1); self.ask("POST"); self.assertEqual(os.readlink(self.mark), was)     # the first one's time
+
+    def test_a_restart_remembers(self):
+        self.make(); self.ask("POST"); os.unlink(self.mark); os.symlink("%d,0,-" % (time.time() - 892), self.mark)
+        p, port = start(self.d, self.d)
+        try:
+            self.assertEqual(self.ask("POST", port=port)[0], 200); time.sleep(9); self.assertEqual(self.gone("POST", port=port), self.nothing())
+        finally: p.kill(); p.wait()
+
+    def test_shut_when_it_cant_be_written_down(self):
+        self.make(); other = os.path.join(self.d, "b"); os.makedirs(other, exist_ok=True)
+        if not os.path.lexists(other + "/pages"): os.symlink(self.d + "/pages", other + "/pages")
+        p, port = start(self.d, other)          # (no folder for the marks there)
+        try:
+            self.assertEqual(self.ask(port=port)[0], 200); self.assertEqual(self.gone("POST", port=port), self.nothing())
+        finally: p.kill(); p.wait()
+
+    def test_methods_and_bodies(self):
+        self.make()
+        for m in ("HEAD", "PUT", "DELETE", "OPTIONS", "PROPFIND", "post"):
+            known = self.gone(m); self.assertIn(b" 501 ", known.split(b"\r\n")[0])
+            self.assertEqual(known, self.gone(m, path="/p/" + "B" * 43))
+        for head, body in (("Content-Length: 1025\r\n", b""), ("Content-Length: -1\r\n", b""), ("Content-Length: +0\r\n", b""), ("Content-Length: 99999999999999999999\r\n", b""),
+                           ("Content-Length: 0\r\nContent-Length: 5\r\n", b"abcde"), ("Content-Length: 0, 0\r\n", b""), ("Content-Length: \r\n", b""), ("Content-Length: \u0661\r\n", b""),
+                           ("Transfer-Encoding: chunked\r\n", b"0\r\n\r\n"), ("Content-Length: 0\r\nTransfer-Encoding: x\r\n", b"")):
+            self.assertIn(self.gone("POST", head=head, body=body), (self.nothing(), b""), head)
+            self.assertFalse(os.path.lexists(self.mark), head)
+        # a body that never comes, and one that does in pieces
+        t = time.time(); self.raw("POST", head="Content-Length: 10\r\n", body=b"abc"); self.assertLess(time.time() - t, 25); self.assertFalse(os.path.lexists(self.mark))
+        r = exchange(self.port, ("POST /p/%s HTTP/1.1\r\nHost: x\r\nContent-Length: 1024\r\n\r\n" % self.token).encode() + b"a" * 24, b"b" * 1000)
+        self.assertIn(b" 200 ", r.split(b"\r\n")[0])
+
+    def test_headers(self):
+        self.make()
+        for m in ("GET", "POST"):
+            code, h, body = self.ask(m)
+            self.assertEqual((h["Cache-Control"], h["Referrer-Policy"], h["X-Robots-Tag"], h["X-Content-Type-Options"], h["X-Frame-Options"], h["Content-Type"], h["Connection"]),
+                             ("no-store", "no-referrer", "noindex, nofollow", "nosniff", "DENY", "text/html; charset=utf-8", "close"))
+            self.assertEqual(int(h["Content-Length"]), len(body.encode()))
+            csp = dict(x.strip().split(" ", 1) for x in h["Content-Security-Policy"].split(";"))
+            script = csp.pop("script-src")
+            self.assertEqual(csp, {"default-src": "'none'", "img-src": "data:", "style-src": "'unsafe-inline'", "form-action": "'self'", "base-uri": "'none'", "frame-ancestors": "'none'"})
+            found = re.findall("<script>(.*?)</script>", body, re.S)
+            self.assertEqual(found, [subinvite.SCRIPT] if m == "POST" else [])
+            self.assertEqual(script, "'sha256-%s'" % base64.b64encode(hashlib.sha256(subinvite.SCRIPT.encode()).digest()).decode())
+
+    def test_nothing_gets_out_of_its_place(self):
+        self.make()
+        for lang in ("en", "zh"):
+            tags, texts = [], []
+            class P(html.parser.HTMLParser):
+                def handle_starttag(self, tag, attrs): tags.append((tag, dict(attrs)))
+                def handle_data(self, data): texts.append(data)
+            body = self.ask("POST", "?lang=" + lang)[2]
+            P().feed(body)
+            self.assertIn(self.LINK, texts); self.assertIn('A "b" <c>', texts)
+            self.assertEqual([t for t, _ in tags].count("script"), 1)
+            for t, a in tags:
+                self.assertFalse([k for k in a if k.startswith("on")])
+                self.assertIn(t, "html head meta title style body main div b form button h1 h2 p nav a section code details summary ol li figure img figcaption script".split())
+                for k in ("src", "href", "action"):
+                    if k in a: self.assertRegex(a[k], r"^(\?(lang|file)=[a-z]+|#[a-z]+|data:image/png;base64,[A-Za-z0-9+/=]+|https://(www\.wireguard\.com/install|openvpn\.net/client|hiddify\.com))$")
+                if a.get("href", "").startswith("https:"): self.assertEqual(a["rel"], "noopener noreferrer")
+
+    def test_language(self):
+        self.make()
+        zh = lambda **k: 'lang="zh-Hans"' in self.ask(**k)[2]
+        for header, want in (("", False), ("zh-CN,zh;q=0.9,en;q=0.8", True), ("en-GB,en;q=0.9,zh;q=0.8", False), ("fr, zh-Hans;q=0.3", True), ("ZH", True), ("*", False),
+                             ("en;q=0.1,zh;q=0", False), ("zhx", False), ("en;q=9,zh;q=0.5", True), ("," * 400 + "zh", True), ("a" * 600 + ",zh", False)):
+            self.assertEqual(zh(head="Accept-Language: %s\r\n" % header), want, header)
+        self.assertTrue(zh(query="?lang=zh")); self.assertFalse(zh(query="?lang=en", head="Accept-Language: zh\r\n"))
+        self.assertTrue(zh(query="?fbclid=x&lang=zh&y")); self.assertEqual(self.ask(query="?from=singlemessage")[0], 200); self.assertEqual(self.ask(query="?lang=../x")[0], 200)
+
+    def test_only_what_there_is(self):
+        self.assertEqual(self.make(items=(), address=""), 66); self.assertFalse(os.path.exists(self.file))
+        self.make(items=(("wireguard", "-", "w"),), address=""); body = self.ask("POST")[2]
+        for x in ("?file=openvpn", "?file=amneziawg", 'id="sub"', 'id="links"', "<nav"): self.assertNotIn(x, body)
+        self.make(items=(("amneziawg", "-", "w"),), address=""); self.assertIn("?file=amneziawg", self.ask("POST")[2])
+        self.assertEqual(self.ask(query="?file=amneziawg")[1]["Content-Disposition"], 'attachment; filename="pad_7.conf"')
+
+    def test_updating_keeps_its_time(self):
+        t = subinvite.now(); self.make(made=[t[0] - 100, 5, "b"]); self.make(seconds="keep", address="https://h:1/s/new")
+        with open(self.file) as f: p = json.load(f)
+        self.assertEqual((p["made"], p["seconds"]), ([t[0] - 100, 5, "b"], 3600)); self.assertIn("/s/new", self.ask("POST")[2])
+        self.assertEqual(os.stat(self.file).st_mode & 0o777, 0o640); self.assertEqual([x for x in os.listdir(self.d + "/pages") if x.startswith(".")], [])
+        self.assertNotIn(self.token, json.dumps(p))
+
+    def test_list(self):
+        t = subinvite.now(); self.make(opened=[t[0] - 5, 0, "-"]); h = self.hash
+        self.setUp(); self.make(made=[t[0] - 4000, 0, "-"]); over = self.hash
+        out = subprocess.run([sys.executable, "-I", os.path.join(LIB, "subinvite.py"), "list", self.d + "/pages", self.d + "/opened"], stdout=subprocess.PIPE, check=True).stdout.decode()
+        line = next(x for x in out.splitlines() if x.startswith(h)).split("\t")
+        self.assertEqual((line[1], line[3]), ("pad_7", str(t[0] - 5))); self.assertAlmostEqual(int(line[2]), t[0] + 3600, delta=2); self.assertNotIn(over, out)
+
+
+class Clock(unittest.TestCase):
+    def test_age(self):
+        age, gone = subinvite.age, float("inf")
+        self.assertEqual(age([1000, 50, "a"], [1100, 150, "a"]), 100)
+        self.assertEqual(age([1000, 50, "a"], [100, 150, "a"]), 100)          # set back: the time since boot counts
+        self.assertEqual(age([1000, 50, "a"], [9000, 150, "a"]), 8000)        # set forward: over sooner
+        self.assertEqual(age([1000, 50, "a"], [1100, 5, "b"]), 100)           # another boot: the clock
+        self.assertEqual(age([1000, 50, "a"], [100, 5, "b"]), gone)           # and set back: over
+        self.assertEqual(age([1000, 50, "a"], [1100, 5, "a"]), 100)           # a container's uptime starts again
+        self.assertEqual(age([1000, 50, "a"], [100, 5, "a"]), gone)
+        self.assertEqual(age([1000, 0, "-"], [970, 0, "-"]), 0)               # a little off is nothing
+        self.assertEqual(age([1000, 0, "-"], [100, 900, "-"]), gone)
 
 
 class Render(unittest.TestCase):

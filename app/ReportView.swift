@@ -64,7 +64,7 @@ struct ReportSheet: View {
                 if report != nil {
                     Button(copied ? "Copied" : "Copy Report") { copy() }.glassButton()
                 }
-                Button("Refresh") { Task { await load() } }.glassButton().disabled(loading)
+                Button("Refresh") { Task { await load(); await m.readNetworks(target.server, always: true) } }.glassButton().disabled(loading)
                 if loading && report != nil { ProgressView().controlSize(.small) }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -103,7 +103,7 @@ struct ReportSheet: View {
                     .buttonStyle(.borderless).accessibilityLabel("All devices")
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(selected ?? target.server).font(.system(size: 22, weight: .bold, design: .rounded))
+                DeviceTitle(name: selected ?? target.server, label: selected.flatMap { m.deviceLabel($0, server: target.server) }, size: 22, weight: .bold)
                 Text("Last 24 hours").font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
@@ -170,7 +170,12 @@ struct ReportSheet: View {
             ForEach(r.devices) { d in
                 Button { selected = d.name } label: {
                     HStack(spacing: 10) {
-                        Text(d.name).font(.system(.callout, design: .rounded).weight(.semibold)).lineLimit(1).frame(width: 118, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 0) {
+                            let label = m.deviceLabel(d.name, server: target.server)
+                            Text(verbatim: label ?? d.name).font(.system(.callout, design: .rounded).weight(.semibold)).lineLimit(1)
+                            if label != nil { Text(verbatim: d.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                        }
+                        .frame(width: 118, alignment: .leading)
                         ReportTimeline(segments: d.segments, blocked: [], from: r.from, to: r.now, height: 12)
                         Text("\(d.drops)").font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).frame(width: 34, alignment: .trailing)
                             .help("Times it dropped")
@@ -180,7 +185,7 @@ struct ReportSheet: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(Text(verbatim: "\(d.name): \(d.verdict.label). \(d.summary)"))
+                .accessibilityLabel(Text(verbatim: "\(m.fullTitle(d.name, server: target.server)): \(d.verdict.label). \(d.summary)"))
             }
             HStack(spacing: 10) {
                 Color.clear.frame(width: 118, height: 1)
@@ -193,6 +198,7 @@ struct ReportSheet: View {
             ForEach(r.issues) { IssueRow(issue: $0) }
         }
         section("From this Mac's network") { reachRows(blocked) }
+        NetworksSection(server: target.server)
         section("Services") {
             ForEach(r.services) { s in
                 HStack(spacing: 8) {

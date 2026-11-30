@@ -1,0 +1,11 @@
+[Unit]
+Description=Look for newer versions of what VPN Sync installed, and what the server wants doing
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=600
+Nice=10
+# (GitHub out of reach isn't a fault of this server)
+ExecStart=-/usr/local/sbin/vpn-update check

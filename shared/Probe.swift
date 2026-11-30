@@ -82,7 +82,7 @@ enum Prober {
         let iface = await physicalInterface()
         var out: [PortProbe] = []
         await withTaskGroup(of: PortProbe.self) { g in
-            for p in ports {
+            for p in ports where p.vpn != "ssh2" {          // the way in for the apps, not a VPN
                 g.addTask {
                     let r = await probe(host: host, port: p, keys: keys, iface: iface, timeout: timeout)
                     return PortProbe(vpn: p.vpn, proto: p.proto, port: p.port, result: r)

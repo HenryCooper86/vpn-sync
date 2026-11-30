@@ -1,0 +1,257 @@
+#!/usr/bin/env bash
+# vpn-ssh-port — SSH on a second port, for networks that block the usual one.
+#   vpn-ssh-port status        SSHPORT on <port> | SSHPORT off      (tab separated)
+#   vpn-ssh-port on [PORT]     default 8447 (1024-65535)
+#   vpn-ssh-port off           (sessions that came through it stay until they end)
+#   vpn-ssh-port refresh       (vpnsync-ssh-watch.path runs this)
+# Exit codes: 0 ok, 64 usage, 65 the port isn't free, 70 it didn't work (taken out again), 75 busy.
+#
+# It's a separate sshd (vpnsync-ssh.service): the server's own sshd, its settings, its socket and its port
+# aren't touched, whatever happens to this one. It takes keys only, with the same host keys, users and
+# restrictions: its settings are a copy of the server's, in which every way to log in without a key says
+# no, "PermitRootLogin yes" becomes prohibit-password, and the ports are this one. The copy is made again
+# when it starts and when the server's settings change.
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
+require_root
+SSHD=$(command -v sshd || echo /usr/sbin/sshd)
+MAIN_CONF=${VPNSYNC_SSHD_CONF:-/etc/ssh/sshd_config}
+UNITS=/etc/systemd/system
+UNIT=$UNITS/vpnsync-ssh.service WATCH=$UNITS/vpnsync-ssh-watch.path WATCHER=$UNITS/vpnsync-ssh-watch.service
+KEYS_ONLY=(-o PidFile=none -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o ChallengeResponseAuthentication=no)
+die() { echo "vpn-ssh-port: $*" >&2; exit "${RC:-70}"; }
+say() { printf '%s\n' "$*" 2>/dev/null || true; }
+
+status() { local p; p=$(ssh2_port); if [[ -n "$p" ]]; then printf 'SSHPORT\ton\t%s\n' "$p"; else printf 'SSHPORT\toff\n'; fi; }
+
+# sshd won't run without this folder, and on Debian and Ubuntu it goes when the server's own sshd stops.
+# (RuntimeDirectory= isn't for this: it would take the folder from the server's own sshd.)
+run_dir() { if command -v apt-get >/dev/null && [[ ! -d /run/sshd ]]; then install -d -m 755 /run/sshd; fi; }
+
+# settings DIR PORT: the copy of the server's settings, as DIR/sshd_config. Fails on what it can't read.
+settings() {
+	python3 -I - "$MAIN_CONF" "$1" "$2" <<'PY'
+import glob, hashlib, os, re, shlex, sys
+main, out, port = sys.argv[1:4]
+os.umask(0o077)
+NO = {"passwordauthentication", "kbdinteractiveauthentication", "challengeresponseauthentication", "skeyauthentication",
+      "permitemptypasswords", "hostbasedauthentication", "rhostsrsaauthentication", "gssapiauthentication", "kerberosauthentication"}
+files = []          # the text of each; DIR/sshd_config is the first
+
+def listen(value):
+    """address, address:port, [address]:port, with "rdomain x" after it or not: the same on our port"""
+    m = re.match(r'"?([^" \t]+)"?(.*)$', value)
+    a, rest = m.group(1), m.group(2)
+    if a.startswith("["):
+        host = a[:a.index("]") + 1]
+    elif a.count(":") == 1:
+        host = a.split(":")[0]
+    else:
+        host = "[%s]" % a if ":" in a else a
+    return "%s:%s%s" % (host, port, rest)
+
+def copy(path, depth):
+    if depth > 16: sys.exit("too many Includes in " + path)
+    me = len(files); files.append(""); text = []
+    with open(path, encoding="latin-1", newline="\n") as f: lines = f.read().split("\n")
+    for line in lines:
+        line = line.strip(" \t\r\f")
+        if not line or line.startswith("#"): continue
+        m = re.match(r'"?([A-Za-z0-9]+)"?(?:[ \t]*=[ \t]*|[ \t]+)(.*)$', line)
+        if not m: sys.exit("can't read this line of %s: %s" % (path, line))
+        word, value = m.group(1), m.group(2)
+        key = word.lower()
+        if key in ("port", "pidfile"): continue
+        if key in NO: value = "no"
+        elif key == "permitrootlogin" and value.split("#")[0].strip(' \t"').lower() == "yes": value = "prohibit-password"
+        elif key == "listenaddress": value = listen(value)
+        elif key == "include":
+            named = []
+            for pattern in shlex.split(value, comments=True):
+                if not pattern.startswith("/"): pattern = os.path.join("/etc/ssh", pattern)
+                named += [copy(f, depth + 1) for f in sorted(glob.glob(pattern)) if os.path.isfile(f)]
+            if not named: continue
+            value = " ".join("@DIR@/%d.conf" % n for n in named)
+        text.append("%s %s" % (word, value))
+    files[me] = "\n".join(text) + "\n"
+    return me
+
+copy(main, 0)
+d = os.path.join(out, "conf-" + hashlib.sha256("\0".join([port] + files).encode("latin-1")).hexdigest()[:16])
+os.makedirs(d, exist_ok=True)
+for n, text in enumerate(files):
+    with open(os.path.join(d, "sshd_config" if n == 0 else "%d.conf" % n), "w", encoding="latin-1", newline="\n") as f:
+        f.write(text.replace("@DIR@", d))
+print(d)
+PY
+}
+# check DIR PORT: sshd accepts it, it's keys only, and it's on that port and no other
+check() {
+	local t
+	t=$("$SSHD" -t -f "$1/sshd_config" -p "$2" "${KEYS_ONLY[@]}" 2>&1) || { echo "$t" >&2; return 1; }
+	t=$("$SSHD" -T -f "$1/sshd_config" -p "$2" "${KEYS_ONLY[@]}" -C "user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport=$2" 2>/dev/null) \
+		|| t=$("$SSHD" -T -f "$1/sshd_config" -p "$2" "${KEYS_ONLY[@]}" 2>/dev/null) || { echo "sshd can't say what its settings are" >&2; return 1; }
+	awk -v p="$2" '
+		$1=="passwordauthentication" || $1=="kbdinteractiveauthentication" || $1=="challengeresponseauthentication" { if ($2 != "no") bad = $1 }
+		$1=="permitrootlogin" && $2=="yes" { bad = $1 }
+		$1=="pubkeyauthentication" && $2!="yes" { bad = "keys are turned off here" }
+		$1=="listenaddress" { n++; a = $2; sub(/.*:/, "", a); if (a != p) bad = "it would listen on " $2 }
+		END { if (!n) bad = "it would listen nowhere"; if (bad != "") { print "not safe: " bad > "/dev/stderr"; exit 1 } }' <<< "$t"
+}
+# renew PORT: the copy again. Prints "changed" when sshd has to be restarted for it; what was there stays
+# when the server's settings can't be used.
+renew() (
+	umask 077; exec 8> "$SSH2_DIR/.lock"; flock -w 20 8 || exit 1
+	run_dir
+	new=$(settings "$SSH2_DIR" "$1") || exit 1
+	old=$(readlink "$SSH2_DIR/conf" 2>/dev/null || true)
+	if [[ "$new" != "$old" ]]; then
+		check "$new" "$1" || { rm -rf "${new:?}"; exit 1; }
+		ln -sfn "$new" "$SSH2_DIR/conf.new" && mv -T "$SSH2_DIR/conf.new" "$SSH2_DIR/conf" || exit 1
+		[[ -z "$old" ]] || rm -rf "${old:?}"
+		echo changed
+	fi
+)
+
+banner() { # banner PORT: the SSH that answers on it
+	local a; a=$("$SSHD" -T -f "$SSH2_DIR/conf/sshd_config" -p "$1" "${KEYS_ONLY[@]}" -C "user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport=$1" 2>/dev/null \
+		| awk '$1=="listenaddress" { a = $2; sub(/:[0-9]+$/, "", a); gsub(/[][]/, "", a); if (a == "0.0.0.0") a = "127.0.0.1"; if (a == "::") a = "::1"; if (!f || a == "127.0.0.1") f = a } END { print f }')
+	for _ in 1 2 3 4 5; do
+		if timeout 5 bash -c 'exec 3<> "/dev/tcp/$1/$2" && IFS= read -r l <&3 && [[ "$l" == SSH-2.0-* ]]' _ "${a:-127.0.0.1}" "$1" 2>/dev/null; then return 0; fi
+		sleep 1
+	done
+	return 1
+}
+fail2ban() { # its jail watches the ports there are
+	[[ ! -f "$ADDON_DIR/fail2ban.conf" || ! -f "$ADDON_LIB/fail2ban.sh" ]] || bash "$ADDON_LIB/fail2ban.sh" ports >/dev/null || echo "! fail2ban doesn't watch the right ports now: install that add-on again" >&2
+}
+# SELinux has the ports sshd may use
+label() {
+	[[ "$(getenforce 2>/dev/null || true)" == Enforcing ]] || return 0
+	command -v semanage >/dev/null || pkg_install policycoreutils-python-utils || true
+	command -v semanage >/dev/null || { echo "SELinux doesn't let SSH use another port, and there's no semanage to change that" >&2; return 1; }
+	awk -v p="$1" '$1=="ssh_port_t" && $2=="tcp" { for (i = 3; i <= NF; i++) { gsub(/,/, "", $i); if ($i == p) f = 1 } } END { exit !f }' <<< "$(semanage port -l 2>/dev/null)" && return 0
+	semanage port -a -t ssh_port_t -p tcp "$1" || { echo "SELinux has TCP $1 for something else" >&2; return 1; }
+	echo "$1" > "$SSH2_DIR/selinux"
+}
+take_out() {
+	systemctl disable --now vpnsync-ssh-watch.path >/dev/null 2>&1 || true
+	systemctl disable --now vpnsync-ssh.service >/dev/null 2>&1 || true
+	fw_close ssh2
+	rm -f "${UNIT:?}" "${WATCH:?}" "${WATCHER:?}"
+	systemctl daemon-reload || true
+	systemctl reset-failed vpnsync-ssh.service vpnsync-ssh-watch.service >/dev/null 2>&1 || true
+	if [[ -s "$SSH2_DIR/selinux" ]]; then semanage port -d -t ssh_port_t -p tcp "$(cat "$SSH2_DIR/selinux")" >/dev/null 2>&1 || true; fi
+	rm -rf "${SSH2_DIR:?}"
+}
+put_in() { # put_in PORT
+	local port="$1" crypto=""
+	install -d -m 700 "$SSH2_DIR" && echo "$port" > "$SSH2_DIR/port" || return 1
+	renew "$port" >/dev/null || { echo "there can't be a second SSH port with this server's SSH settings" >&2; return 1; }
+	label "$port" || return 1
+	# (RHEL 8 gives sshd its ciphers this way; later it's in the settings)
+	if grep -qs '^CRYPTO_POLICY=' /etc/crypto-policies/back-ends/opensshserver.config; then crypto=/etc/crypto-policies/back-ends/opensshserver.config; fi
+	# After: at boot the server's own sshd comes first, always
+	cat > "$UNIT" <<U || return 1
+[Unit]
+Description=SSH on a second port, keys only (set up by vpn-sync)
+After=network-online.target sshd-keygen.target ssh.socket ssh.service sshd.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+[Service]
+${crypto:+EnvironmentFile=-$crypto
+}ExecStartPre=-/usr/local/sbin/vpn-ssh-port settings
+ExecStart=$SSHD -D -f $SSH2_DIR/conf/sshd_config -p $port ${KEYS_ONLY[*]}${crypto:+ \$CRYPTO_POLICY}
+KillMode=process
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
+U
+	cat > "$WATCH" <<U || return 1
+[Unit]
+Description=SSH's second port follows the server's SSH (vpn-sync)
+[Path]
+PathChanged=$MAIN_CONF
+PathChanged=$(dirname "$MAIN_CONF")/sshd_config.d
+PathChanged=$SSHD
+PathChanged=/run/sshd
+[Install]
+WantedBy=multi-user.target
+U
+	printf '[Unit]\nDescription=SSH'"'"'s second port follows the server'"'"'s SSH (vpn-sync)\nStartLimitIntervalSec=0\n[Service]\nType=oneshot\nExecStart=/usr/local/sbin/vpn-ssh-port refresh\n' > "$WATCHER" || return 1
+	systemctl daemon-reload || return 1
+	systemctl enable vpnsync-ssh.service >/dev/null 2>&1 && systemctl restart vpnsync-ssh.service || { journalctl -u vpnsync-ssh -n 5 --no-pager >&2 || true; echo "it didn't start" >&2; return 1; }
+	wait_listening tcp "$port" && systemctl is-active --quiet vpnsync-ssh.service || { journalctl -u vpnsync-ssh -n 5 --no-pager >&2 || true; echo "it isn't listening on TCP $port" >&2; return 1; }
+	banner "$port" || { echo "no SSH answers on TCP $port" >&2; return 1; }
+	fw_open ssh2 "tcp $port" || { echo "couldn't open TCP $port in this server's firewall" >&2; return 1; }
+	systemctl enable --now vpnsync-ssh-watch.path >/dev/null 2>&1 || { echo "couldn't have it follow this server's SSH settings" >&2; return 1; }
+}
+
+case "${1:-status}" in
+status) status ;;
+
+on)
+	[[ $# -le 2 ]] || { show_usage >&2; exit 64; }
+	port="${2:-8447}"
+	valid_port "$port" && (( port >= 1024 )) || RC=64 die "the port: 1024-65535"
+	take_lock
+	was=$(ssh2_port)
+	if [[ "$was" == "$port" ]] && systemctl is-active --quiet vpnsync-ssh.service && listening tcp "$port"; then status; exit 0; fi
+	[[ -x "$SSHD" && -f "$MAIN_CONF" ]] || die "there's no OpenSSH server here"
+	if [[ "$was" != "$port" ]]; then
+		owner=$(port_owner tcp "$port"); [[ -z "$owner" ]] || RC=65 die "TCP $port is used by $owner"
+		! listening tcp "$port" || RC=65 die "TCP $port is already in use"
+	fi
+	# what the server's own sshd is started with can restrict it too, and isn't in its settings
+	opts=$(sed -nE 's/^[[:space:]]*(SSHD_OPTS|OPTIONS)=(.*)$/\2/p' /etc/default/ssh /etc/sysconfig/sshd 2>/dev/null || true)
+	[[ ! "$opts" =~ (^|[[:space:]\"\'])-(o|f|c|h) ]] || die "this server's SSH is started with options of its own ($opts), which a second port wouldn't have"
+	undo() {
+		local rc=$?
+		set +e; trap '' PIPE HUP INT TERM EXIT
+		[[ $rc -ne 0 ]] || return 0
+		echo "taking it out again" >&2
+		take_out
+		if [[ -n "$was" && "$was" != "$port" ]]; then
+			if put_in "$was"; then echo "SSH's second port is $was, as before" >&2; else take_out; echo "! nor did $was, where it was before: SSH has no second port now" >&2; fi
+		fi
+		fail2ban
+		exit $rc
+	}
+	trap undo EXIT; trap 'exit 130' INT TERM HUP; trap '' PIPE
+	[[ -z "$was" ]] || take_out
+	put_in "$port" || die "SSH has no second port on TCP $port"
+	trap - EXIT; trap '' INT TERM HUP
+	fail2ban
+	logger -t vpn-sync "SSH also listens on TCP $port (keys only)" 2>/dev/null || true
+	say "SSH also listens on TCP $port, with keys only"
+	status
+	;;
+
+off)
+	[[ $# -eq 1 ]] || { show_usage >&2; exit 64; }
+	take_lock
+	trap '' PIPE HUP INT TERM          # (the caller may have come through it)
+	was=$(ssh2_port)
+	take_out
+	if [[ -n "$was" ]]; then fail2ban; logger -t vpn-sync "SSH no longer listens on TCP $was" 2>/dev/null || true; fi
+	status
+	;;
+
+settings)          # (vpnsync-ssh.service, before it starts)
+	p=$(ssh2_port); [[ -z "$p" ]] || renew "$p" >/dev/null
+	;;
+
+refresh)          # the server's SSH settings changed, its sshd was updated, or the folder sshd needs is gone
+	p=$(ssh2_port); [[ -n "$p" ]] || exit 0
+	run_dir
+	changed=$(renew "$p") || echo "the second port keeps the settings it has" >&2
+	pid=$(systemctl show -p MainPID --value vpnsync-ssh.service 2>/dev/null || true)
+	if [[ "$changed" == changed || ( "${pid:-0}" != 0 && "$(readlink "/proc/$pid/exe" 2>/dev/null)" == *" (deleted)" ) ]]; then
+		systemctl try-restart vpnsync-ssh.service
+	fi
+	;;
+
+*) show_usage >&2; exit 64 ;;
+esac

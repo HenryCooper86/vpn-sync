@@ -75,7 +75,8 @@ install -m 755 "$here"/addons/*.sh /usr/local/lib/vpn-sync/addons/
 install -m 755 "$here"/lib/*.exp /usr/local/lib/vpn-sync/
 install -m 755 "$here"/bin/* /usr/local/sbin/
 install -m 644 "$here"/systemd/vpn-endpoint-sync.service "$here"/systemd/vpn-endpoint-sync.timer \
-	"$here"/systemd/vpn-usage.service "$here"/systemd/vpn-usage.timer /etc/systemd/system/
+	"$here"/systemd/vpn-usage.service "$here"/systemd/vpn-usage.timer \
+	"$here"/systemd/vpn-upkeep.service "$here"/systemd/vpn-upkeep.timer /etc/systemd/system/
 
 # ---- 3. existing layout, if any
 OVPN_DIR="" WG_DIR="" DNS_CHOICE="$dns"
@@ -167,6 +168,8 @@ systemctl daemon-reload
 systemctl enable --now vpn-endpoint-sync.timer >/dev/null 2>&1
 # per-device usage, limits and pauses (counts every minute)
 systemctl enable --now vpn-usage.timer >/dev/null 2>&1
+# newer versions of Xray and sing-box, and security updates (looks once a day, changes nothing)
+systemctl enable --now vpn-upkeep.timer >/dev/null 2>&1
 # traffic totals per day/month for the Traffic view (keeps counting while the app is closed)
 systemctl enable --now vnstat >/dev/null 2>&1 || true
 /usr/local/sbin/vpn-endpoint-sync
@@ -185,4 +188,5 @@ else
 	echo "RESULT_REALITY=skipped"
 fi
 if [[ -f /etc/openvpn/server/server.conf ]]; then /usr/local/sbin/vpn-openvpn-fallback repair || true; fi
+systemctl start --no-block vpn-upkeep.service >/dev/null 2>&1 || true
 echo "SETUP_OK"

@@ -51,16 +51,30 @@ final class SSHConnection: @unchecked Sendable {
     static let group = MultiThreadedEventLoopGroup.singleton
 
     private let channel: Channel           // a TCP socket, or a direct-tcpip channel through `jump`
-    private let jump: SSHConnection?       // kept open while this connection lives
+    let jump: SSHConnection?               // kept open while this connection lives
+    /// The SSH port it's connected to.
+    let port: Int
     private let checks: Checks
+    private let ear: Ear
     /// close() was called: a channel through a jump server stays "active" until the other side agrees.
     private let closed = OSAllocatedUnfairLock(initialState: false)
+    private let silent = OSAllocatedUnfairLock(initialState: false)
+    private let opened = Date()
 
-    private init(channel: Channel, jump: SSHConnection?, checks: Checks) {
-        self.channel = channel; self.jump = jump; self.checks = checks
+    private init(channel: Channel, jump: SSHConnection?, port: Int, checks: Checks, ear: Ear) {
+        self.channel = channel; self.jump = jump; self.port = port; self.checks = checks; self.ear = ear
     }
 
     var isActive: Bool { !closed.withLock { $0 } && channel.isActive && (jump?.isActive ?? true) }
+
+    /// It stopped answering while it was open, or was cut off within a minute: what a network that
+    /// blocks it looks like.
+    var lookedBlocked: Bool { silent.withLock { $0 } || (!isActive && Date().timeIntervalSince(opened) < 60) }
+
+    private func closeSilent() {
+        silent.withLock { $0 = true }
+        close()
+    }
 
     /// Closes this session only; a jump server's connection may be shared and stays open.
     func close() {
@@ -99,32 +113,32 @@ final class SSHConnection: @unchecked Sendable {
 
     static func connect(_ e: SSHEndpoint, timeout: TimeAmount = .seconds(8)) async throws -> SSHConnection {
         let checks = Checks()
-        let handler = try sshHandler(e, checks: checks)
+        let handler = try sshHandler(e, checks: checks), ear = Ear()
         let bootstrap = ClientBootstrap(group: group)
             .connectTimeout(timeout)
             .channelOption(ChannelOptions.socketOption(.so_keepalive), value: 1)
             .channelInitializer { ch in
                 ch.eventLoop.makeCompletedFuture {
-                    try ch.pipeline.syncOperations.addHandlers([handler(ch.allocator), ErrorSink()])
+                    try ch.pipeline.syncOperations.addHandlers([ear, handler(ch.allocator), ErrorSink()])
                 }
             }
         do {
-            return try await ready(bootstrap.connect(host: e.host, port: e.port).get(), jump: nil, checks: checks, timeout: timeout)
+            return try await ready(bootstrap.connect(host: e.host, port: e.port).get(), jump: nil, port: e.port, checks: checks, ear: ear, timeout: timeout)
         } catch { throw checks.explain(error) }
     }
 
     /// Connects to `e` (a private address) through an open connection to a jump server.
     static func connect(_ e: SSHEndpoint, through jump: SSHConnection, timeout: TimeAmount = .seconds(8)) async throws -> SSHConnection {
         let checks = Checks()
-        let handler = try sshHandler(e, checks: checks)
+        let handler = try sshHandler(e, checks: checks), ear = Ear()
         let target = SSHChannelType.DirectTCPIP(targetHost: e.host, targetPort: e.port,
                                                 originatorAddress: try SocketAddress(ipAddress: "127.0.0.1", port: 22))
         do {
             // the jump server's own connection is shared, so a target that doesn't answer leaves it open
             let ch = try await jump.openChannel(.directTCPIP(target), timeout: timeout, closing: false) { ch in
-                try ch.pipeline.syncOperations.addHandlers([DataToBuffer(), handler(ch.allocator), ErrorSink()])
+                try ch.pipeline.syncOperations.addHandlers([DataToBuffer(), ear, handler(ch.allocator), ErrorSink()])
             }
-            return try await ready(ch, jump: jump, checks: checks, timeout: timeout)
+            return try await ready(ch, jump: jump, port: e.port, checks: checks, ear: ear, timeout: timeout)
         } catch { throw checks.explain(error) }
     }
 
@@ -139,8 +153,8 @@ final class SSHConnection: @unchecked Sendable {
     }
 
     /// Waits until the session is authenticated (an exec of `true` succeeds); closes it otherwise.
-    private static func ready(_ ch: Channel, jump: SSHConnection?, checks: Checks, timeout: TimeAmount) async throws -> SSHConnection {
-        let c = SSHConnection(channel: ch, jump: jump, checks: checks)
+    private static func ready(_ ch: Channel, jump: SSHConnection?, port: Int, checks: Checks, ear: Ear, timeout: TimeAmount) async throws -> SSHConnection {
+        let c = SSHConnection(channel: ch, jump: jump, port: port, checks: checks, ear: ear)
         do {
             let r = try await c.run("true", timeout: timeout)
             if r.code < 0 { throw SSHError.closed }          // it went away after the login
@@ -151,21 +165,31 @@ final class SSHConnection: @unchecked Sendable {
 
     // MARK: channels
 
+    /// How long a channel may take to open with nothing at all coming from the server.
+    private static let openPatience = TimeAmount.seconds(15)
+
     /// Opens a channel. That waits for the login, which a server that goes quiet never finishes, so
-    /// after `timeout` it gives up, and closes this connection too if `closing`.
+    /// after `timeout` (or `openPatience` of silence) it gives up, and closes this connection too if
+    /// `closing` and nothing came from the server meanwhile.
     private func openChannel(_ type: SSHChannelType, timeout: TimeAmount, closing: Bool = true,
                              _ setUp: @escaping (Channel) throws -> Void) async throws -> Channel {
         let ch = channel, loop = ch.eventLoop
         let promise = loop.makePromise(of: Channel.self), result = loop.makePromise(of: Channel.self)
         loop.execute {
-            var finished = false
-            let timer = loop.scheduleTask(in: timeout) {
-                finished = true
-                result.fail(SSHError.timeout)
-                if closing { self.close() }
+            let start = NIODeadline.now(), deadline = start + timeout
+            var finished = false, timer: Scheduled<Void>?
+            func arm(_ at: NIODeadline) {
+                timer = loop.scheduleTask(deadline: at) {
+                    // still hearing from it: busy (a big upload), not gone
+                    if at < deadline, self.ear.last > at - Self.openPatience { arm(min(deadline, at + Self.openPatience)); return }
+                    finished = true
+                    result.fail(SSHError.timeout)
+                    if closing, self.ear.last <= start { self.closeSilent() }
+                }
             }
+            arm(min(deadline, start + Self.openPatience))
             promise.futureResult.whenComplete { r in
-                timer.cancel()
+                timer?.cancel()
                 if !finished { result.completeWith(r) }
                 else if case .success(let late) = r { late.close(promise: nil) }
             }
@@ -189,16 +213,19 @@ final class SSHConnection: @unchecked Sendable {
 
     /// Runs a long command and yields its output line by line until it ends or the task is cancelled.
     /// With no output for `idle` the connection is taken for dead (a network that went away without
-    /// closing it) and closed.
-    func lines(_ command: String, idle: TimeAmount) -> AsyncThrowingStream<String, Error> {
+    /// closing it, or began to swallow it) and closed. With nothing at all from the server for `ask`, it's
+    /// asked whether it's still there, and not answering is the same.
+    func lines(_ command: String, idle: TimeAmount, ask: TimeAmount? = nil) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { cont in
             let splitter = LineSplitter(), end = Collector()
             let task = Task {
                 do {
-                    try await self.exec(command, stdin: nil, timeout: nil, idle: idle, onOut: { bytes in
+                    try await self.exec(command, stdin: nil, timeout: nil, idle: idle, ask: ask, onOut: { bytes in
                         for line in splitter.feed(bytes) { cont.yield(line) }
                     }, onErr: { if end.err.count < 4096 { end.err.append($0) } }, onExit: { end.code = $0 })
-                    if let code = end.code, code != 0 { throw SSHError.command(code, String(decoding: end.err, as: UTF8.self)) }
+                    // it was cut off
+                    guard let code = end.code else { throw self.silent.withLock({ $0 }) ? SSHError.timeout : SSHError.closed }
+                    if code != 0 { throw SSHError.command(code, String(decoding: end.err, as: UTF8.self)) }
                     cont.finish()
                 } catch { cont.finish(throwing: error) }
             }
@@ -208,7 +235,7 @@ final class SSHConnection: @unchecked Sendable {
 
     private final class Collector: @unchecked Sendable { var out = Data(); var err = Data(); var code: Int? }
 
-    private func exec(_ command: String, stdin: Data?, timeout: TimeAmount?, idle: TimeAmount? = nil,
+    private func exec(_ command: String, stdin: Data?, timeout: TimeAmount?, idle: TimeAmount? = nil, ask: TimeAmount? = nil,
                       onOut: @escaping (Data) -> Void, onErr: @escaping (Data) -> Void,
                       onExit: @escaping (Int) -> Void) async throws {
         let loop = channel.eventLoop
@@ -224,7 +251,10 @@ final class SSHConnection: @unchecked Sendable {
         } catch {
             loop.execute { done.fail(error) }     // complete it on its loop, never leave it pending
             let e = checks.explain(error)
-            throw e is SSHError ? e : NotSent(error: e)
+            switch e {
+            case SSHError.hostKeyMismatch, SSHError.authFailed: throw e
+            default: throw NotSent(error: e)
+            }
         }
         let timer = deadline.map {
             loop.scheduleTask(deadline: $0) {
@@ -234,8 +264,20 @@ final class SSHConnection: @unchecked Sendable {
             }
         }
         let watch = idle.map { limit in
-            loop.scheduleRepeatedTask(initialDelay: limit, delay: .seconds(2)) { _ in
-                if NIODeadline.now() - state.last > limit { done.fail(SSHError.timeout); self.close() }
+            loop.scheduleRepeatedTask(initialDelay: min(limit, ask ?? limit), delay: .seconds(2)) { _ in
+                let now = NIODeadline.now()
+                if now - state.last > limit { done.fail(SSHError.timeout); self.closeSilent() }
+                else if let ask, !state.asking, now - state.last > ask, now - self.ear.last > ask {
+                    state.asking = true
+                    Task {
+                        let answer = try? await self.run("true", timeout: .seconds(6))
+                        loop.execute {
+                            state.asking = false
+                            guard answer == nil, self.ear.last < now else { return }
+                            done.fail(SSHError.timeout); self.closeSilent()
+                        }
+                    }
+                }
             }
         }
         defer { timer?.cancel(); watch?.cancel() }
@@ -263,7 +305,17 @@ final class SSHConnection: @unchecked Sendable {
     }
 
     /// One command's progress. Used on the channel's event loop only.
-    private final class ExecState: @unchecked Sendable { var sent = false; var last = NIODeadline.now() }
+    private final class ExecState: @unchecked Sendable { var sent = false; var asking = false; var last = NIODeadline.now() }
+}
+
+/// When the server last sent anything on a connection. Used on the channel's event loop only.
+private final class Ear: ChannelInboundHandler, @unchecked Sendable {
+    typealias InboundIn = NIOAny
+    private(set) var last = NIODeadline.now()
+    func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+        last = .now()
+        context.fireChannelRead(data)
+    }
 }
 
 // MARK: - Handlers

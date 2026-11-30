@@ -2,7 +2,6 @@
 // code. The address is a secret: it's read quietly (not into the output pane) and kept only while shown.
 import SwiftUI
 import AppKit
-import CoreImage.CIFilterBuiltins
 
 struct SubscriptionTarget: Identifiable, Equatable {
     let server: String
@@ -19,9 +18,7 @@ extension Model {
     }
 
     func subscriptionError(_ s: String, _ out: String) -> String {
-        out.contains("can't serve subscriptions yet")
-            ? String(localized: "\(s)'s server tools are older than this. Run Set Up for \(s) once (it keeps everything), then try again.")
-            : lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "").replacingOccurrences(of: "vpn-sub: ", with: "")
+        toolError(s, out)
     }
 }
 
@@ -114,13 +111,14 @@ struct SubscriptionSheet: View {
     @State private var working = false
     @State private var copied = false
     @State private var confirmNew = false
+    @State private var setupLink = false
 
     var body: some View {
         VStack(spacing: 14) {
             Text("Subscription Address").font(.system(.headline, design: .rounded))
-            Text(target.device).font(.system(size: 24, weight: .bold, design: .rounded))
+            DeviceTitle(name: target.device, label: m.deviceLabel(target.device, server: target.server), size: 24, weight: .bold)
             if let address {
-                if let img = qr(address) {
+                if let img = qrImage(address) {
                     Image(nsImage: img).interpolation(.none).resizable().frame(width: 260, height: 260)
                         .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .padding(10).glassPanel(24)
@@ -132,6 +130,7 @@ struct SubscriptionSheet: View {
                     Button { copy(address) } label: { Label(copied ? String(localized: "Copied") : String(localized: "Copy Address"), lucide: "copy", size: 12) }
                         .glassButton(prominent: true)
                     Button("New Address…") { confirmNew = true }.disabled(working)
+                    Button("One-Time Setup Link…") { setupLink = true }.disabled(working)
                 }
                 Text(Subscription.secret).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             } else if working {
@@ -150,6 +149,7 @@ struct SubscriptionSheet: View {
         .padding(24)
         .frame(width: 500)
         .glassSheet()
+        .sheet(isPresented: $setupLink) { SetupLinkSheet(server: target.server, device: target.device).environmentObject(m) }
         .alert("Make a new address for \(target.device)?", isPresented: $confirmNew) {
             Button("Make New Address", role: .destructive) { Task { await load("rotate") } }
             Button("Cancel", role: .cancel) {}
@@ -170,13 +170,5 @@ struct SubscriptionSheet: View {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(a, forType: .string)
         copied = true
-    }
-
-    private func qr(_ s: String) -> NSImage? {
-        let f = CIFilter.qrCodeGenerator()
-        f.message = Data(s.utf8); f.correctionLevel = "M"
-        guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
-              let cg = CIContext().createCGImage(out, from: out.extent) else { return nil }
-        return NSImage(cgImage: cg, size: NSSize(width: 260, height: 260))
     }
 }

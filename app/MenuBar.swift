@@ -177,6 +177,7 @@ struct MenuBarPanel: View {
                     Text(linkText(w, count: online.count))
                         .font(.system(.caption, design: .rounded)).foregroundStyle(.secondary)
                 }
+                UpkeepBadge(server: s, size: 12) { m.selectServer(s); showMainWindow(openWindow) }
                 Spacer()
                 if m.instanceStates[s]?.state == "stopped" {
                     Button("Start") { Task { await m.powerServer(s, start: true) } }
@@ -255,7 +256,7 @@ struct MenuBarPanel: View {
                                 DeviceAvatar(name: d.name, online: true, size: 26, kind: m.deviceKind(d.name))
                                 VStack(alignment: .leading, spacing: 1) {
                                     HStack(spacing: 6) {
-                                        Text(d.name).font(.system(size: 13, weight: .semibold, design: .rounded))
+                                        DeviceTitle(name: d.name, label: m.deviceLabel(d.name, server: s), size: 13)
                                         if let p = m.usageByServer[s]?.paused[d.name] { PausedBadge(info: p) }
                                     }
                                     // shortened in the middle, so the device's port at the end stays visible
@@ -384,8 +385,8 @@ func openPanelPreviewIfRequested(_ m: Model) {
 }
 @MainActor var panelPreviewWindow: NSWindow?
 
-/// Test hook: VPNSYNC_PREVIEW=settings|servers|addserver|edit|add|batch|qr|limit|report|subscription opens that window or
-/// sheet a few seconds after launch, for screenshots without clicking.
+/// Test hook: VPNSYNC_PREVIEW=settings|servers|addserver|edit|add|batch|qr|limit|report|subscription|people|label|person|cap|hours|
+/// setuplink|split|rekey|backups|restore opens that window or sheet a few seconds after launch, for screenshots without clicking.
 @MainActor
 func openSheetPreviewIfRequested(_ m: Model) {
     guard let what = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW"] else { return }
@@ -404,6 +405,13 @@ func openSheetPreviewIfRequested(_ m: Model) {
         case "install": m.installServer = m.server
         case "subscription":
             if let d = m.devices.first?.name { m.subscriptionTarget = SubscriptionTarget(server: m.server, device: d) }
+        case "label", "person", "cap", "hours", "setuplink", "split":
+            let kinds: [String: DeviceSheetTarget.Kind] = ["label": .label, "person": .person, "cap": .cap, "hours": .hours, "setuplink": .setupLink, "split": .split]
+            if let d = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_DEVICE"] ?? m.devices.first?.name { m.open(kinds[what] ?? .label, d) }
+        case "people": m.open(.people)
+        case "rekey": m.confirmRekey = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_DEVICE"] ?? m.devices.first?.name
+        case "backups", "restore":      // with VPNSYNC_SETTINGS_TAB=backups
+            NotificationCenter.default.post(name: .vpnSyncOpenSettings, object: nil)
         case "addons": m.addonsTarget = PortsTarget(server: m.server)
         case "report": m.reportTarget = ReportTarget(server: m.server, device: ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_DEVICE"])
         case "limit":

@@ -1,0 +1,283 @@
+// Shortcuts and Siri: who's online, pause and resume a device, open a server. They work while the app
+// isn't running: each opens its own SSH connection and closes it. With the app lock on they ask for
+// Face ID or the passcode first, like opening the app.
+import AppIntents
+import LocalAuthentication
+import SwiftUI
+
+// MARK: - Servers and devices as parameters
+
+struct ServerEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Server"
+    static let defaultQuery = ServerQuery()
+    let id: String
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(id)") }
+}
+
+struct ServerQuery: EntityStringQuery {
+    func entities(for ids: [String]) async throws -> [ServerEntity] { await all().filter { ids.contains($0.id) } }
+    func entities(matching s: String) async throws -> [ServerEntity] { await all().filter { $0.id.localizedCaseInsensitiveContains(s) } }
+    func suggestedEntities() async throws -> [ServerEntity] { await all() }
+    func defaultResult() async -> ServerEntity? { let a = await all(); return a.count == 1 ? a[0] : nil }
+    private func all() async -> [ServerEntity] { await ShortcutRunner.serverNames().map { ServerEntity(id: $0) } }
+}
+
+struct DeviceEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Device"
+    static let defaultQuery = DeviceQuery()
+    let server: String
+    let name: String
+    let label: String?
+    /// A server's name may hold anything, a device's has no slash.
+    var id: String { name + "/" + server }
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(label ?? name)", subtitle: label == nil ? nil : "\(name)")
+    }
+}
+
+struct DeviceQuery: EntityStringQuery {
+    @IntentParameterDependency<PauseDeviceIntent>(\.$server) var pausing
+    @IntentParameterDependency<ResumeDeviceIntent>(\.$server) var resuming
+
+    func entities(for ids: [String]) async throws -> [DeviceEntity] {
+        await ShortcutRunner.devices(nil).filter { ids.contains($0.id) }
+    }
+    func entities(matching s: String) async throws -> [DeviceEntity] {
+        try await suggestedEntities().filter { $0.name.localizedCaseInsensitiveContains(s) || $0.label?.localizedCaseInsensitiveContains(s) == true }
+    }
+    func suggestedEntities() async throws -> [DeviceEntity] {
+        await ShortcutRunner.devices(pausing?.server.id ?? resuming?.server.id)
+    }
+}
+
+// MARK: - What they do
+
+struct WhosOnlineIntent: AppIntent, ForegroundContinuableIntent {
+    static let title: LocalizedStringResource = "Who's Online"
+    static let description = IntentDescription("Says which devices are connected to your VPN servers.")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @Parameter(title: "Server", description: "Leave it empty for every server.")
+    var server: ServerEntity?
+
+    static var parameterSummary: some ParameterSummary { Summary("Who's online on \(\.$server)") }
+
+    init() {}
+    init(server: ServerEntity?) { self.server = server }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        try await ShortcutRunner.unlock(self)
+        let text = try await ShortcutRunner.whosOnline(server?.id)
+        return .result(value: text, dialog: "\(text)")
+    }
+}
+
+struct PauseDeviceIntent: AppIntent, ForegroundContinuableIntent {
+    static let title: LocalizedStringResource = "Pause Device"
+    static let description = IntentDescription("Pauses a device's internet. It stays connected to the VPN.")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @Parameter(title: "Server") var server: ServerEntity
+    @Parameter(title: "Device") var device: DeviceEntity
+
+    static var parameterSummary: some ParameterSummary { Summary("Pause \(\.$device) on \(\.$server)") }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        try await ShortcutRunner.unlock(self)
+        let title = device.label ?? device.name
+        let ask: IntentDialog = "Pause \(title) on \(server.id)? It stays connected, but has no internet."
+        if #available(iOS 18.0, *) { try await requestConfirmation(dialog: ask) }
+        else if try await !$device.requestConfirmation(for: device, dialog: ask) { throw ShortcutFailure(String(localized: "Nothing was changed.")) }
+        let text = try await ShortcutRunner.setPaused(device.name, on: server.id, true, title)
+        return .result(value: text, dialog: "\(text)")
+    }
+}
+
+struct ResumeDeviceIntent: AppIntent, ForegroundContinuableIntent {
+    static let title: LocalizedStringResource = "Resume Device"
+    static let description = IntentDescription("Gives a paused device its internet back.")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @Parameter(title: "Server") var server: ServerEntity
+    @Parameter(title: "Device") var device: DeviceEntity
+
+    static var parameterSummary: some ParameterSummary { Summary("Resume \(\.$device) on \(\.$server)") }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        try await ShortcutRunner.unlock(self)
+        let text = try await ShortcutRunner.setPaused(device.name, on: server.id, false, device.label ?? device.name)
+        return .result(value: text, dialog: "\(text)")
+    }
+}
+
+struct OpenServerIntent: AppIntent {
+    static let title: LocalizedStringResource = "Open Server"
+    static let description = IntentDescription("Opens a server's page in VPN Sync.")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "Server") var server: ServerEntity
+
+    static var parameterSummary: some ParameterSummary { Summary("Open \(\.$server)") }
+
+    init() {}
+
+    /// The app's own lock covers the page until it's unlocked.
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard ShortcutRunner.serverNames().contains(server.id) else { throw ShortcutFailure(StoreError.unknownServer(server.id)) }
+        Router.shared.server = server.id
+        return .result()
+    }
+}
+
+struct VPNSyncShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: WhosOnlineIntent(), phrases: [
+            "Who's online in \(.applicationName)",
+            "Who's online on \(\.$server) in \(.applicationName)",
+        ], shortTitle: "Who's Online", systemImageName: "person.2.wave.2")
+        AppShortcut(intent: PauseDeviceIntent(), phrases: [
+            "Pause a device in \(.applicationName)",
+            "Pause a device on \(\.$server) in \(.applicationName)",
+        ], shortTitle: "Pause Device", systemImageName: "pause.circle")
+        AppShortcut(intent: ResumeDeviceIntent(), phrases: [
+            "Resume a device in \(.applicationName)",
+            "Resume a device on \(\.$server) in \(.applicationName)",
+        ], shortTitle: "Resume Device", systemImageName: "play.circle")
+        AppShortcut(intent: OpenServerIntent(), phrases: [
+            "Open a server in \(.applicationName)",
+            "Open \(\.$server) in \(.applicationName)",
+        ], shortTitle: "Open Server", systemImageName: "server.rack")
+    }
+}
+
+/// The server a shortcut asked for; the home screen opens it.
+@MainActor
+final class Router: ObservableObject {
+    static let shared = Router()
+    @Published var server: String?
+}
+
+/// Plain words for Siri and Shortcuts.
+struct ShortcutFailure: Error, CustomLocalizedStringResourceConvertible {
+    let message: String
+    init(_ e: Error) { message = e.localizedDescription }
+    init(_ m: String) { message = m }
+    var localizedStringResource: LocalizedStringResource { "\(message)" }
+}
+
+// MARK: - Running them
+
+@MainActor
+enum ShortcutRunner {
+    /// Siri gives up after half a minute.
+    static var patience: UInt64 = 24
+
+    static func serverNames() -> [String] {
+        if let s = Store.current { return s.servers.map(\.name) }
+        return UserDefaults.standard.bool(forKey: "demo") ? DemoData.servers.map(\.name) : Store.stored().map(\.name)
+    }
+
+    /// The devices the app saw last; nil: on every server.
+    static func devices(_ server: String?) -> [DeviceEntity] {
+        let demo = UserDefaults.standard.bool(forKey: "demo")
+        return serverNames().filter { server == nil || $0 == server }.flatMap { s -> [DeviceEntity] in
+            let names = demo ? DemoData.server(s)?.devices.map(\.name) ?? [] : UserDefaults.standard.stringArray(forKey: "devices.\(s)") ?? []
+            let labels = labels(s)
+            return names.map { DeviceEntity(server: s, name: $0, label: labels[$0]) }
+        }
+    }
+
+    private static func labels(_ s: String) -> [String: String] {
+        UserDefaults.standard.bool(forKey: "demo") ? UsageState.parse(DemoData.usage(s).joined(separator: "\n"))?.labels ?? [:]
+            : UserDefaults.standard.dictionary(forKey: "labels.\(s)") as? [String: String] ?? [:]
+    }
+
+    /// With the app lock on: Face ID or the passcode, as for the app. Where those can't be asked for
+    /// from the background, the app comes to the front and asks itself.
+    static func unlock(_ intent: some ForegroundContinuableIntent) async throws {
+        let d = UserDefaults.standard
+        guard d.object(forKey: "lockEnabled") as? Bool ?? true, !d.bool(forKey: "demo"), !serverNames().isEmpty else { return }
+        if let s = Store.current, !s.locked, UIApplication.shared.applicationState == .active { return }
+        let ctx = LAContext()
+        do {
+            if try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Unlock your servers")) { return }
+        } catch let e as LAError {
+            switch e.code {
+            case .passcodeNotSet: return                  // the app can't ask either
+            case .notInteractive, .systemCancel, .appCancel, .invalidContext: break
+            default: throw ShortcutFailure(String(localized: "VPN Sync is locked"))
+            }
+        }
+        try await intent.requestToContinueInForeground("VPN Sync is locked. Continue in the app?")
+        for _ in 0..<240 {
+            if let s = Store.current, !s.locked { return }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        throw ShortcutFailure(String(localized: "VPN Sync is locked"))
+    }
+
+    /// Runs with connections of its own, which are closed whatever happens.
+    private static func with<T: Sendable>(_ what: @escaping @MainActor (Store) async throws -> T) async throws -> T {
+        let store = Store(light: true)
+        defer { store.end() }
+        let patience = patience
+        do {
+            return try await withThrowingTaskGroup(of: T.self) { g in
+                g.addTask { try await what(store) }
+                g.addTask { try await Task.sleep(nanoseconds: patience * 1_000_000_000); throw SSHError.timeout }
+                defer { g.cancelAll(); store.end() }          // ends what's still waiting for the server
+                return try await g.next()!
+            }
+        } catch { throw ShortcutFailure(error) }
+    }
+
+    static func whosOnline(_ server: String?) async throws -> String {
+        let names = server.map { [$0] } ?? serverNames()
+        guard !names.isEmpty else { throw ShortcutFailure(String(localized: "There are no servers on this iPhone yet. Open VPN Sync to import them.")) }
+        return try await with { store in
+            var out: [String: Result<String, Error>] = [:]
+            await withTaskGroup(of: (String, Result<String, Error>).self) { g in
+                for n in names {
+                    g.addTask { do { return (n, .success(try await online(n, store))) } catch { return (n, .failure(error)) } }
+                }
+                for await (n, r) in g { out[n] = r }
+            }
+            if names.count == 1, case .failure(let e) = out[names[0]]! { throw e }
+            return names.map { n in
+                switch out[n]! {
+                case .success(let t): t
+                case .failure(let e): String(localized: "\(n): \(e.localizedDescription)")
+                }
+            }.joined(separator: "\n")
+        }
+    }
+
+    private static func online(_ name: String, _ store: Store) async throws -> String {
+        let out = try await store.tool(name, "/usr/local/sbin/vpn-status", timeout: 20)
+        var p = SnapshotParser(), snap: ServerSnapshot?
+        for l in (out + "\n").split(separator: "\n") { if let s = p.feed(String(l)) { snap = s } }
+        guard let snap else { throw StoreError.failed(String(localized: "The server's answer couldn't be read.")) }
+        var state = LiveState()
+        _ = state.apply(snap)
+        let labels = snap.usage?.labels ?? labels(name)
+        let who = state.onlineNames.map { labels[$0] ?? $0 }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        return who.isEmpty ? String(localized: "\(name): no one is online.") : String(localized: "\(name): \(ListFormatter.localizedString(byJoining: who)).")
+    }
+
+    static func setPaused(_ device: String, on server: String, _ pause: Bool, _ title: String) async throws -> String {
+        try await with { store in
+            _ = try await store.newTool(server, "vpn-usage", pause ? "pause" : "resume", shellQuoted(device), timeout: 20)
+        }
+        if let l = Store.current?.live[server], l.link == .live { Task { await l.refreshUsage() } }
+        return pause ? String(localized: "\(title) is paused: connected, but no internet.") : String(localized: "\(title) is back online.")
+    }
+}
+
+extension Store {
+    /// Shortcuts' phrases and choices name the servers.
+    func serversChanged() { if !light { VPNSyncShortcuts.updateAppShortcutParameters() } }
+}

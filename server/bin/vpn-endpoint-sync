@@ -85,6 +85,10 @@ if have_reality; then
 fi
 links_changed=0
 while IFS= read -r f; do grep -q "@$re_ip:" "$f" || { links_changed=1; break; }; done < <(link_files)
+# (AmneziaWG's are profiles, not links)
+if addon_on amneziawg; then
+	for f in "$LINKS_DIR"/amneziawg/*.conf; do [[ ! -f "$f" ]] || grep -q "^Endpoint = $re_ip:" "$f" || links_changed=1; done
+fi
 # QR codes that are missing or older than their profile
 stale_qr=()
 if command -v qrencode >/dev/null; then

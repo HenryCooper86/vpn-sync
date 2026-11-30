@@ -41,8 +41,9 @@ func isValidServerName(_ s: String) -> Bool {
     !s.isEmpty && s.count <= 40 && !s.hasPrefix("-") && !cliCommands.contains(s) && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
 }
 /// COMMANDS in vpn-sync: "vpn-sync status" can't also mean a server named status.
-let cliCommands: Set<String> = ["addon", "alerts", "backup", "restore", "sub", "speed", "probe-info", "report", "status", "watch", "ports",
-                                "usage", "limits", "limit", "expire", "pause", "resume", "service", "aws", "geo", "reboot", "server"]
+let cliCommands: Set<String> = ["addon", "alerts", "backup", "restore", "sub", "speed", "probe-info", "report", "status", "watch", "ports", "update", "ssh-port", "rekey",
+                                "usage", "limits", "limit", "expire", "pause", "resume", "label", "person", "cap", "hours", "networks", "split",
+                                "service", "aws", "geo", "reboot", "server"]
 func isValidHost(_ s: String) -> Bool {
     !s.isEmpty && s.count <= 253 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
 }
@@ -61,13 +62,13 @@ func chooseKeyFile() -> String? {
 
 extension Model {
     /// Runs a vpn-sync command for a sheet, waiting for any running operation first.
-    func cli(_ args: [String], label: String) async -> (Int32, String) {
+    func cli(_ args: [String], label: String, input: String? = nil) async -> (Int32, String) {
         // (a background sync of the same server counts)
         for _ in 0..<240 where busy || args.contains(where: recovering.contains) { try? await Task.sleep(nanoseconds: 250_000_000) }
         guard !busy else { return (-2, String(localized: "Another operation is still running.")) }
         let before = status
         status = .working(label)
-        let r = await runCLI(args)
+        let r = await runCLI(args, input: input)
         // what's known of the server stays: pausing a device doesn't make an unreachable one up to date
         if case .working = status {
             if case .failed = before, r.0 == 0 { status = .idle } else { status = before }
@@ -99,6 +100,7 @@ extension Model {
             d.set(Dictionary(kinds.map { (renamed($0.key), $0.value) }, uniquingKeysWith: { a, _ in a }), forKey: "deviceKinds")
         }
         if let sent = d.stringArray(forKey: "usageAlertsSent") { d.set(sent.map(renamed), forKey: "usageAlertsSent") }
+        BackupKeeper.shared.renamed(old, new)
         forget(old)      // it's read again under the new name
         reloadServers(select: server == old ? new : nil)
         return nil
@@ -109,6 +111,7 @@ extension Model {
         instanceStates[s] = nil; allowances[s] = nil; allowanceErrors[s] = nil; reach[s] = nil
         reachAlerted[s] = nil; reachMisses[s] = nil; usageByServer[s] = nil; usageEvents[s] = nil
         unreachableNotified.remove(s)
+        upkeepReads[s] = nil; networkReads[s] = nil
     }
 
     /// Removes a server from VPN Sync (the Servers sheet and the menu bar share this). Returns why
@@ -130,6 +133,7 @@ extension Model {
         let d = UserDefaults.standard
         d.removeObject(forKey: "allowanceAlert.\(s)"); d.removeObject(forKey: "healthAlert.\(s)")
         if let sent = d.stringArray(forKey: "usageAlertsSent") { d.set(sent.filter { !$0.hasPrefix("\(s)/") }, forKey: "usageAlertsSent") }
+        BackupKeeper.shared.removed(s)
         reloadServers()
         if wasSelected && !server.isEmpty { await check() }
         return nil
@@ -255,6 +259,7 @@ struct ServerListSheet: View {
                                     Text(name).font(.system(.body, design: .rounded).weight(.semibold))
                                         .lineLimit(1).fixedSize()
                                     serverActivity(name)
+                                    UpkeepBadge(server: name, size: 13)
                                 }
                                 Text(info.jump.isEmpty ? "\(info.user)@\(info.address.isEmpty ? "?" : info.address)"
                                      : String(localized: "\(info.user)@\(info.address.isEmpty ? "?" : info.address), through \(info.jump) at \(info.privateIP)"))
@@ -544,6 +549,9 @@ struct EditServerSheet: View {
             Divider()
             FormRow(label: "Host key", hint: newFingerprint.isEmpty ? "If the server was rebuilt it has a new SSH key and VPN Sync will refuse to connect. Fetch and trust the new one here." : "New fingerprint: \(newFingerprint). It's saved when you press Save.") {
                 Button("Fetch New Host Key…") { Task { await fetchHostKey() } }.disabled(working)
+            }
+            FormRow(label: "Second SSH port", hint: "Another way in for VPN Sync when a network blocks the usual SSH port. Keys only, next to the server's own SSH, which isn't changed. VPN Sync tries it when the first doesn't answer.") {
+                SSHPortRow(server: name)
             }
             if let problem { Text(problem).font(.callout).foregroundStyle(.red) }
             if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }

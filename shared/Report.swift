@@ -50,6 +50,8 @@ struct ReportIssue: Equatable, Identifiable {
             let d = Date(timeIntervalSince1970: TimeInterval(values[safe: 1] ?? "") ?? 0).formatted(date: .omitted, time: .shortened)
             return String(localized: "It was stuck reconnecting: \(n) connections lasted under a minute, and it was back within a minute (last at \(d)).")
         case "interrupted": return String(localized: "The connection was interrupted \(n) times and came back within 10 minutes.")
+        case "cuts":
+            return String(localized: "On its newest network \(portLabel(values.first ?? "")) connects and then goes silent (\(values[safe: 2] ?? "?") of \(values[safe: 3] ?? "?") times): it's probably blocked there.")
         case "quiet": return String(localized: "WireGuard went quiet \(n) times and came back within 10 minutes. A sleeping phone does this too.")
         case "timeouts": return String(localized: "OpenVPN timed out \(n) times: the device lost its network, or the connection was dropped on the way.")
         case "resets": return String(localized: "OpenVPN's connection was reset \(n) times, by the device or on the way.")
@@ -93,7 +95,7 @@ struct ReportIssue: Equatable, Identifiable {
         switch code {
         case "revoked", "expired", "cert": return String(localized: "Remove the device and add it again for a new profile.")
         case "shared": return String(localized: "Give each device its own profile.")
-        case "handshake": return String(localized: "Try another VPN on that network, or OpenVPN's second port.")
+        case "handshake", "cuts": return String(localized: "Try another VPN on that network, or OpenVPN's second port.")
         case "svcdown", "svcfail": return String(localized: "Restart it from the services bar.")
         case "crl": return String(localized: "Open Set Up… for the server, or renew the list on it.")
         case "loop":

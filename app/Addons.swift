@@ -228,7 +228,8 @@ struct AddonsSheet: View {
         let (code, out) = await m.cli(args, label: String(localized: "Installing \(a.name) on \(server)…"))
         working = nil
         if code == 0 {
-            done = a.kind == "vpn" ? String(localized: "\(a.name) is running. Every device has a link and QR code for it (the QR button on each device).")
+            done = a.id == Device.amnezia ? String(localized: "\(a.name) is running. Every device has a profile and QR code for it (the QR button on each device).")
+                : a.kind == "vpn" ? String(localized: "\(a.name) is running. Every device has a link and QR code for it (the QR button on each device).")
                                    : String(localized: "\(a.name) is running.")
             m.restartWatcher(server)
             await m.reloadAsync()

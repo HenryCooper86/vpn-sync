@@ -9,10 +9,18 @@
 #   vpn-sub disable                 everything off and deleted, every link dead
 #   vpn-sub link NAME               the device's address (made on first use); 66: it has no links to put in it
 #   vpn-sub rotate NAME             a new address; the old one stops working
+#   vpn-sub invite NAME [--hours N] a setup page for the device, for N hours (1-168, default 24): the last
+#                                   line is its address. Press its button and it shows the device's
+#                                   profiles, address and links, for 15 minutes. Once. One per device:
+#                                   a new one replaces it
+#   vpn-sub uninvite NAME           its setup page is gone
+#   vpn-sub invites                 INVITE <name> <expires epoch> <first opened epoch | 0>: the ones that work
 #   vpn-sub put SERVER < tar        links on another server for named devices here (<name>.txt each);
 #                                   VPN Sync sends only the ones you say belong to the same person
-#   vpn-sub forget NAME...          drop removed devices: their addresses stop working (vpn-remove-client)
-#   vpn-sub render | renew          files again | the certificate, when it's due (timers do both)
+#   vpn-sub forget NAME...          drop removed devices: their addresses and setup pages stop working
+#                                   (vpn-remove-client)
+#   vpn-sub render | renew          files again | the certificate, when it's due, and the file server as this
+#                                   version has it (timers do both)
 set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
@@ -27,7 +35,6 @@ ends() { # when the certificate stops being good (0: there's none)
 	local e; e=$(openssl x509 -enddate -noout -in "$(cert)" 2>/dev/null) || { echo 0; return; }
 	date -d "${e#*=}" +%s
 }
-cert_id() { 2>/dev/null sha256sum < "$(cert)" | cut -d' ' -f1 || true; }
 fail() { echo "vpn-sub: $*" >&2; logger -t vpn-sync -p user.err -- "subscriptions: $*" 2>/dev/null || true; }
 
 names() { { all_devices; reality_profiles | sed 's#.*/##; s#\.txt$##'; } | sort -u | grep -E "$NAME_RE" || true; }
@@ -44,6 +51,54 @@ drop_tokens() { # drop_tokens NAME...
 	[[ -f "$ST/tokens.tsv" ]] || return 0
 	( umask 077; awk -F'\t' 'BEGIN { for (i=2; i<ARGC; i++) { gone[ARGV[i]]=1; ARGV[i]="" } } !($1 in gone)' "$ST/tokens.tsv" "$@" > "$ST/.t" )
 	mv "$ST/.t" "$ST/tokens.tsv"
+}
+
+# ---- setup pages (subserve.py shows them): pages/<sha256 of the token>.json, and in opened/, which the
+# file server writes, when each was first opened. The token itself is in no file.
+PAGES="$WWW/pages" OPENED="$WWW/opened"
+page_dirs() {
+	[[ -d "$OPENED" ]] || rm -f "$ST/loaded"          # (one that's made while the file server runs is none of its own: bring_up)
+	install -d -m 2750 -g vpnsync-sub "$PAGES"; install -d -m 700 -o vpnsync-sub -g vpnsync-sub "$OPENED"
+}
+pages() { [[ ! -d "$PAGES" ]] || python3 -I "$LIB_DIR/subinvite.py" list "$PAGES" "$OPENED"; }     # hash, name, expires, opened
+drop_page() { rm -f "${PAGES:?}/$1.json" "${OPENED:?}/$1"; }     # (the page first: without its mark it would open again)
+page_write() { # page_write NAME HASH SECONDS|keep; 66: the device has nothing to show
+	local n="$1" f a addr="" t items=()
+	f="$WG_DIR/$n.conf"; ! has_line "$f" "$(wg_profiles)" || items+=(wireguard - "$f")
+	f="$OVPN_DIR/$n.ovpn"; ! has_line "$f" "$(ovpn_profiles)" || items+=(openvpn - "$f")
+	f="$LINKS_DIR/amneziawg/$n.conf"; [[ ! -s "$f" ]] || items+=(amneziawg - "$f")
+	f="$REALITY_DIR/$n.txt"; [[ ! -s "$f" ]] || items+=(link "VLESS + Reality" "$f")
+	for f in "$LINKS_DIR"/*/"$n.txt"; do
+		[[ -s "$f" ]] || continue
+		a=${f%/*}; a=${a##*/}; t=$(addon_get "$a" NAME || true); items+=(link "${t:-$a}" "$f")
+	done
+	t=$(token "$n")
+	if [[ -d "$WWW/www/$(printf %s "$t" | sha256sum | cut -d' ' -f1)" ]]; then addr="https://$(get ip):$(get port)/s/$t"; fi
+	python3 -I "$LIB_DIR/subinvite.py" render "$PAGES/$2.json" "$n" "$(get label)" "$3" ${items[@]+"${items[@]}"} <<< "$addr"
+}
+# pages that are over, or of devices that are gone, go; the others get what's in the profiles now
+tidy_pages() { # tidy_pages "DEVICE NAMES, A LINE EACH"
+	local list h n f keep="" rc
+	page_dirs
+	list=$(pages)
+	while IFS=$'\t' read -r h n _; do
+		[[ -n "$h" ]] && has_line "$n" "$1" || continue
+		rc=0; page_write "$n" "$h" keep || rc=$?
+		case $rc in 0) ;; 66) continue ;; *) echo "! $n's setup page wasn't updated" >&2 ;; esac
+		keep+="$h"$'\n'
+	done <<< "$list"
+	for f in "$PAGES"/* "$PAGES"/.new-* "$OPENED"/*; do
+		[[ -e "$f" || -L "$f" ]] || continue
+		h=${f##*/}; has_line "${h%.json}" "$keep" || rm -rf "$f"
+	done
+}
+drop_pages() { # drop_pages NAME...: prints how many
+	local list h n d c=0
+	list=$(pages)
+	while IFS=$'\t' read -r h n _; do
+		for d in "$@"; do if [[ -n "$h" && "$n" == "$d" ]]; then drop_page "$h"; c=$((c + 1)); fi; done
+	done <<< "$list"
+	echo $c
 }
 
 # the files of every device. Each is replaced in one step, so there's always something to serve.
@@ -75,18 +130,21 @@ render() {
 		has_line "${f##*/}" "$keep" || rm -rf "${WWW:?}/www/${f##*/}"
 	done
 	rm -rf "${WWW:?}/old" "${WWW:?}"/.new.*          # (what earlier versions could leave)
+	tidy_pages "$all"
 }
 
 lego_run() { # lego_run IP: issue, or renew when due (lego 5: `run` does both); short-lived is the only profile for IPs
 	"$LEGO" run --accept-tos --path "$ST/lego" --domains "$1" --http --profile shortlived --renew-days 3 \
 		--server https://acme-v02.api.letsencrypt.org/directory
 }
-restart() { # and remember which certificate it was started with
+# what the file server was started with: the certificate, its unit and its code
+started_with() { cat "$(cert)" "$UNIT" "$LIB_DIR/subserve.py" "$LIB_DIR/subinvite.py" 2>/dev/null | sha256sum | cut -d' ' -f1; }
+restart() { # and remember that
 	systemctl reset-failed vpnsync-sub 2>/dev/null || true
-	systemctl restart vpnsync-sub && wait_listening tcp "$(get port)" && cert_id > "$ST/loaded"
+	systemctl restart vpnsync-sub && wait_listening tcp "$(get port)" && started_with > "$ST/loaded"
 }
-unit() { # unit IP
-	cat > "$UNIT" <<U
+unit_text() { # unit_text IP
+	cat <<U
 [Unit]
 Description=Device subscriptions (vpn-sync)
 After=network-online.target
@@ -95,10 +153,11 @@ Wants=network-online.target
 User=vpnsync-sub
 LoadCredential=cert:$(cert "$1")
 LoadCredential=key:$ST/lego/certificates/$1.key
-ExecStart=/usr/bin/python3 -I $LIB_DIR/subserve.py $WWW/www $(get port)
+ExecStart=/usr/bin/python3 -I $LIB_DIR/subserve.py $WWW/www $(get port) $WWW
 Restart=on-failure
 NoNewPrivileges=true
 ProtectSystem=strict
+ReadWritePaths=-$OPENED
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true
@@ -107,7 +166,22 @@ MemoryMax=64M
 [Install]
 WantedBy=multi-user.target
 U
-	systemctl daemon-reload
+}
+unit() { unit_text "$1" > "$UNIT"; systemctl daemon-reload; } # unit IP
+# The file server as this version has it, restarted only when something it was started with changed (a
+# unit of an earlier version serves subscriptions until then, and no setup pages). When it doesn't come up
+# with the new unit, the one it had is back.
+bring_up() {
+	local was=""
+	[[ -s "$(cert)" ]] || return 0
+	if [[ "$(unit_text "$(get ip)")" != "$(cat "$UNIT" 2>/dev/null)" ]]; then was=$(cat "$UNIT" 2>/dev/null || true); unit "$(get ip)"; fi
+	if systemctl is-active --quiet vpnsync-sub && [[ "$(started_with)" == "$(cat "$ST/loaded" 2>/dev/null)" ]]; then return 0; fi
+	restart && return 0
+	if [[ -n "$was" ]]; then
+		echo "$was" > "$UNIT"; systemctl daemon-reload
+		systemctl reset-failed vpnsync-sub 2>/dev/null || true; systemctl restart vpnsync-sub || true
+	fi
+	return 1
 }
 
 case "${1:-status}" in
@@ -181,9 +255,48 @@ forget)
 	for n in "$@"; do [[ "$n" =~ $NAME_RE ]] || die "invalid name '$n'"; done
 	on || exit 0
 	take_lock
+	drop_pages "$@" >/dev/null
 	drop_tokens "$@"
 	for n in "$@"; do rm -f "$ST"/peers/*/"$n.txt"; done
 	render ;;
+invite)
+	n="${2:-}" hours=24
+	[[ $# -ge 2 ]] || die "usage: vpn-sub invite NAME [--hours N]"
+	shift 2
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+			--hours) hours="${2:-}"; [[ "$hours" =~ ^[1-9][0-9]{0,2}$ ]] && (( hours <= 168 )) || die "--hours: 1-168"; shift ;;
+			*) die "unknown option: $1" ;;
+		esac
+		shift
+	done
+	take_lock
+	on || die "subscriptions are off, and a setup page is served with them: turn them on first"
+	all=$(names)
+	[[ "$n" =~ $NAME_RE ]] && has_line "$n" "$all" || die "no device named '$n'"
+	(( $(ends) > $(date +%s) )) || die "the certificate has ended, so browsers would refuse the page (see vpn-sub renew)"
+	render
+	before=$(pages)
+	t=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))'); h=$(printf %s "$t" | sha256sum | cut -d' ' -f1)
+	# anything that stops this takes the new page back; the one there was stays
+	undo() { local rc=$?; trap '' PIPE INT TERM HUP; [[ $rc -eq 0 ]] || { drop_page "$h"; rm -f "$PAGES/.new-$h.json"; }; }
+	trap undo EXIT; trap 'exit 130' INT TERM HUP PIPE
+	rc=0; page_write "$n" "$h" $((hours * 3600)) || rc=$?
+	[[ $rc -ne 66 ]] || { echo "vpn-sub: $n has no profile or link on this server to show" >&2; exit 66; }
+	[[ $rc -eq 0 ]] || die "couldn't make the page"
+	bring_up || die "the file server didn't start"
+	echo "https://$(get ip):$(get port)/p/$t"
+	trap - EXIT; trap '' INT TERM HUP PIPE          # (it's been given out: the one before goes, whatever happens)
+	while IFS=$'\t' read -r old d _; do [[ "$d" != "$n" || -z "$old" ]] || drop_page "$old"; done <<< "$before" ;;
+uninvite)
+	n="${2:-}"; [[ "$n" =~ $NAME_RE ]] || die "usage: vpn-sub uninvite NAME"
+	on || die "subscriptions are off"
+	take_lock
+	if [[ "$(drop_pages "$n")" == 0 ]]; then echo "$n has no setup page"; else echo "$n's setup page is gone"; fi ;;
+invites)
+	on || exit 0
+	list=$(pages)
+	while IFS=$'\t' read -r h n e o; do [[ -z "$h" ]] || printf 'INVITE\t%s\t%s\t%s\n' "$n" "$e" "$o"; done <<< "$list" ;;
 put)
 	on || die "subscriptions are off"
 	s="${2:-}"; [[ "$s" =~ ^[A-Za-z0-9_.-]{1,40}$ && "$s" != .* ]] || die "bad server name"
@@ -212,13 +325,9 @@ renew)
 		if (( $(ends) - $(date +%s) < 3 * 86400 )) && ! lego_run "$(get ip)"; then
 			fail "the certificate wasn't renewed; $([[ $(ends) == 0 ]] && echo "there's none" || date -d "@$(ends)" '+it ends %F %H:%M')"; rc=1
 		fi
-		grep -qsF ":$(cert)" "$UNIT" || unit "$(get ip)"          # (it still named an old address's)
 	fi
 	render
-	# the service has the certificate it was started with
-	if [[ -s "$(cert)" ]] && { ! systemctl is-active --quiet vpnsync-sub || [[ "$(cert_id)" != "$(cat "$ST/loaded" 2>/dev/null)" ]]; }; then
-		restart || { fail "the file server didn't start"; rc=1; }
-	fi
+	bring_up || { fail "the file server didn't start"; rc=1; }
 	exit $rc ;;
 *) show_usage >&2; exit 64 ;;
 esac

@@ -28,6 +28,9 @@ final class ServerWatcher {
     /// Add-ons (vpn-addon) and the server's CPU/memory/disk, from every snapshot
     private(set) var addons: [AddonInfo] = []
     private(set) var health: ServerHealth?
+    /// Restart needed, security updates, newer versions (UPKEEP lines, every ~5 min)
+    private(set) var upkeep: ServerUpkeep?
+    private(set) var upkeepTime = Date.distantPast
     private(set) var events: [LiveEvent] = []
 
     // Traffic statistics (see TrafficStats below; today's figures are saved per day)
@@ -184,6 +187,7 @@ final class ServerWatcher {
             }
         }
         if let h = s.health, h != health { health = h; model?.healthChanged(server, h) }
+        if let u = s.upkeep { upkeep = u; upkeepTime = Date() }
         for (n, v) in s.devInfo { devInfo[n] = v }
         for d in s.days { serverDaily[d.day] = d }
         if let t = s.totals { serverTotals = t }
@@ -324,7 +328,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     func post(_ e: LiveEvent, server: String) {
         let c = UNMutableNotificationContent()
-        c.title = e.connected ? String(localized: "\(e.device) connected") : String(localized: "\(e.device) disconnected")
+        let name = Model.shared?.deviceTitle(e.device, server: server) ?? e.device
+        c.title = e.connected ? String(localized: "\(name) connected") : String(localized: "\(name) disconnected")
         c.subtitle = server
         c.body = e.ip == "-" ? e.vpn : (e.connected ? String(localized: "\(e.vpn) from \(e.ip)") : e.vpn + " · " + e.ip)
         c.threadIdentifier = server
@@ -777,7 +782,7 @@ struct ActivityView: View {
             timeText(e.time)
             Circle().fill(e.connected ? t.online : Color.secondary.opacity(0.6)).frame(width: 7, height: 7)
                 .frame(width: 12)
-            Text(e.device).font(.system(.callout, design: .rounded).weight(.semibold))
+            DeviceTitle(name: e.device, label: m.deviceLabel(e.device), size: 13)
             Text(e.connected ? "connected" : "disconnected").font(.callout)
             Text(e.ip == "-" ? String(localized: "on \(e.vpn)") : String(localized: "on \(e.vpn) from \(withFlag(e.ip))")).font(.callout).foregroundStyle(.secondary)
                 .help(countryOf(e.ip) ?? "")
@@ -805,7 +810,7 @@ struct ActivityView: View {
         return HStack(spacing: 10) {
             timeText(e.time)
             LucideIcon(icon, size: 11).foregroundStyle(color).frame(width: 12)
-            Text(e.device).font(.system(.callout, design: .rounded).weight(.semibold))
+            DeviceTitle(name: e.device, label: m.deviceLabel(e.device), size: 13)
             Text(e.text).font(.callout).lineLimit(1).layoutPriority(1)
             if !e.detail.isEmpty {
                 Text(e.detail).font(.callout).foregroundStyle(.secondary).monospacedDigit()
@@ -910,8 +915,8 @@ extension Array where Element == ServerPort {
     /// The VPNs to list: OpenVPN, WireGuard and Reality, then the add-on VPNs found in the ports, then SSH.
     var listed: [String] {
         let builtin = ["openvpn", "wireguard", "reality"]
-        let addons = Set(map(\.vpn)).subtracting(builtin + ["ssh"]).sorted { portLabel($0).localizedStandardCompare(portLabel($1)) == .orderedAscending }
-        return builtin + addons + ["ssh"]
+        let addons = Set(map(\.vpn)).subtracting(builtin + ["ssh", "ssh2"]).sorted { portLabel($0).localizedStandardCompare(portLabel($1)) == .orderedAscending }
+        return builtin + addons + ["ssh", "ssh2"]
     }
 }
 
@@ -969,10 +974,11 @@ struct PortsMenu: View {
         let ports = m.ports
         return m.allDeviceNames.filter { m.isOnline($0) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.flatMap { n -> [String] in
             var out: [String] = []
+            let who = m.fullTitle(n)
             func add(_ vpn: String, _ ip: String?, _ port: Int?) {
                 let from = ip.flatMap { $0 == "-" ? nil : addressWithPort($0, port) } ?? unknownAddressText()
-                out.append(ports.text(vpn).map { String(localized: "\(n): \(portLabel(vpn)) (\($0)) from \(from)") }
-                           ?? String(localized: "\(n): \(portLabel(vpn)) from \(from)"))
+                out.append(ports.text(vpn).map { String(localized: "\(who): \(portLabel(vpn)) (\($0)) from \(from)") }
+                           ?? String(localized: "\(who): \(portLabel(vpn)) from \(from)"))
             }
             if let o = m.ovpnLive[n] { add("openvpn", o.realIP, o.port) }
             if m.wgOnline(n), let w = m.wgLive[n] { add("wireguard", w.endpoint, w.port) }

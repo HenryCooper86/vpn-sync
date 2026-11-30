@@ -31,12 +31,12 @@
 | | |
 |---|---|
 | **查看** | 谁在线、用哪种 VPN、来自哪个国家、速度多快，以及每台设备用了多少流量。24 小时报告：连接、掉线及原因 |
-| **控制** | 在所有 VPN 上一次添加或删除设备，设置流量限额和最后一天，暂停设备，重启 VPN |
-| **配置文件** | 每台设备的二维码和文件；服务器 IP 变化时由服务器自行重写。每台设备一个订阅地址，用于基于链接的 VPN |
-| **被封锁的网络** | 查出你的网络封锁了哪种 VPN、哪种仍然可用。可添加 VLESS + Reality、Hysteria2、Shadowsocks 2022 或 TUIC |
-| **服务器维护** | CPU、内存和磁盘状态及提醒，也可由服务器自行发送。加密备份，并可迁移到另一台服务器（在终端中操作）。一键附加组件：AdGuard Home、fail2ban、安全更新 |
+| **控制** | 在所有 VPN 上一次添加或删除设备，为设备或人员设置流量限额、最后一天、上网时段和限速，暂停设备，重启 VPN |
+| **配置文件** | 每台设备的二维码和文件；服务器 IP 变化时由服务器自行重写。每台设备一个订阅地址，用于基于链接的 VPN；还有一次性设置链接，以及中国网站直连的配置 |
+| **被封锁的网络** | 查出你的网络封锁了哪种 VPN、哪种仍然可用。记住每个网络上哪些可用。可添加 VLESS + Reality、AmneziaWG、Hysteria2、Shadowsocks 2022 或 TUIC |
+| **服务器维护** | CPU、内存和磁盘状态及提醒，也可由服务器自行发送。更新 Xray 和 sing-box。定时加密备份，并可迁移到另一台服务器。一键附加组件：AdGuard Home、fail2ban、安全更新 |
 | **AWS Lightsail** | 启动、停止、快照、静态 IP、防火墙端口和每月流量额度 |
-| **iPhone** | 通过 SSH 管理同样的服务器，Mac 可以关机 |
+| **iPhone** | 通过 SSH 管理同样的服务器，Mac 可以关机。支持快捷指令和 Siri |
 | **终端** | `vpn-sync` 命令，可用于脚本 |
 
 每项功能的详细说明见**[指南](docs/guide.zh-CN.md)**。
@@ -60,6 +60,8 @@
   <img src="docs/images/iphone-server.png" alt="iPhone 上的服务器" width="250">
   &nbsp;
   <img src="docs/images/iphone-device.png" alt="iPhone 上的设备" width="250">
+  &nbsp;
+  <img src="docs/images/iphone-networks.png" alt="每个网络上哪些可用" width="250">
 </p>
 
 <details>
@@ -89,6 +91,10 @@
   <tr>
     <td align="center"><b>活动</b>：连接、断开和限额</td>
     <td></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/mac-people.png" alt="人员"></td>
+    <td><img src="docs/images/mac-report.png" alt="24 小时报告"></td>
   </tr>
 </table>
 </details>

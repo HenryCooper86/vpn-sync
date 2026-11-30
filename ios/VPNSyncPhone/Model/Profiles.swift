@@ -11,7 +11,7 @@ struct ProfileFile: Identifiable, Hashable {
     /// "WireGuard", "OpenVPN", "Hysteria2 link"…
     var label: String {
         switch url.pathExtension {
-        case "conf": return "WireGuard"
+        case "conf": return addon.map(portLabel) ?? "WireGuard"
         case "ovpn": return "OpenVPN"
         case "txt": return addon.map { String(localized: "\(portLabel($0)) link") } ?? String(localized: "VLESS + Reality link")
         default: return url.pathExtension
@@ -36,7 +36,7 @@ enum Profiles {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let files: [(String, Data)]
         if store.demo {
-            files = DemoData.profiles(device, server: server).map { ($0.file, Data($0.text.utf8)) }
+            files = (DemoData.profiles(device, server: server) + DemoAnswers.profiles(device, server: server)).map { ($0.file, Data($0.text.utf8)) }
         } else {
             let r = try await store.run(server, "/usr/local/sbin/vpn-export-profiles --device \(shellQuoted(device))", timeout: 60)
             guard r.code == 0 else { throw StoreError.failed(r.stderr.isEmpty ? String(localized: "Couldn't get \(device)'s profiles.") : r.stderr) }
@@ -52,8 +52,9 @@ enum Profiles {
             try data.write(to: url, options: [.atomic, .completeFileProtection])
             out.append(ProfileFile(url: url, addon: addon))
         }
-        let order = ["conf", "ovpn", "txt"]
-        return out.sorted { (order.firstIndex(of: $0.url.pathExtension) ?? 9) < (order.firstIndex(of: $1.url.pathExtension) ?? 9) }
+        // WireGuard, OpenVPN, the add-ons' profiles (AmneziaWG), then the links
+        func rank(_ f: ProfileFile) -> Int { ["conf", "ovpn", "", "txt"].firstIndex(of: f.addon != nil && f.url.pathExtension == "conf" ? "" : f.url.pathExtension) ?? 9 }
+        return out.sorted { rank($0) < rank($1) }
     }
 
     /// Deletes downloaded profiles (they hold private keys).

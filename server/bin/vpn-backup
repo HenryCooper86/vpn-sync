@@ -11,7 +11,8 @@
 #                                     --ip: this server's public address (else it's looked up)
 #   vpn-backup present                what's set up here: openvpn wireguard reality and add-on ids
 # In it: OpenVPN's certificates and settings, WireGuard's peers, the devices' profiles, Reality and the
-# sing-box add-ons with their users, and the usage, limits, last days and pauses.
+# sing-box add-ons with their users, and the usage, limits, last days, hours, speed caps, pauses, labels and
+# whose device is whose.
 # Not in it: subscriptions (their addresses have the server's in them), alerts, AdGuard Home, Netdata,
 # custom add-ons, and the 24-hour report.
 # VPNs and add-ons here that the backup doesn't have stay as they are, with their users.
@@ -24,6 +25,7 @@ USAGE=/var/lib/vpn-sync/usage
 ODIR=$(dirname "$OVPN_SERVER_CONF")
 SBIN=${VPNSYNC_SBIN:-/usr/local/sbin}
 LINK_ADDONS="hysteria2 shadowsocks tuic"        # the ones with users; their folder is all they have
+USAGE_FILES="limits.tsv paused.tsv expiry.tsv allow.tsv people.tsv plimits.tsv pexpiry.tsv labels.tsv caps.tsv hours.tsv tz"
 PLAIN_ADDONS="bbr fail2ban auto-updates"        # nothing to carry over: installed again
 die() { echo "vpn-backup: $*" >&2; exit 1; }
 
@@ -83,7 +85,7 @@ collect() {
 		[[ ! -s "$ADDON_DIR/$id.held" ]] || cp "$ADDON_DIR/$id.held" "$d/addons/$id/held"
 	done
 	mkdir -p "$d/usage"
-	for f in limits.tsv paused.tsv expiry.tsv allow.tsv tz; do [[ ! -s "$USAGE/$f" ]] || cp "$USAGE/$f" "$d/usage/"; done
+	for f in $USAGE_FILES; do [[ ! -s "$USAGE/$f" ]] || cp "$USAGE/$f" "$d/usage/"; done
 	for f in "$USAGE"/day-*.tsv; do [[ ! -s "$f" ]] || cp "$f" "$d/usage/"; done
 
 	# what it was, for the server it goes to
@@ -134,7 +136,7 @@ NAME = r"[A-Za-z0-9_@+=,.-]{1,120}"
 OK = re.compile(r"manifest|openvpn/(?:%s/){0,8}%s|wireguard/wg0\.conf|scripts/(?:openvpn|wireguard)-install\.sh"
                 r"|profiles/openvpn/%s\.ovpn|profiles/wireguard/%s\.conf|reality/(?:config\.json|keys|held)"
                 r"|addons/(?:hysteria2|shadowsocks|tuic)/(?:config\.json|cert\.pem|key\.pem|held)"
-                r"|usage/(?:(?:limits|paused|expiry|allow|held|day-\d{4}-\d\d-\d\d)\.tsv|tz)" % (NAME, NAME, NAME, NAME))
+                r"|usage/(?:(?:limits|paused|expiry|allow|people|plimits|pexpiry|labels|caps|hours|held|day-\d{4}-\d\d-\d\d)\.tsv|tz)" % (NAME, NAME, NAME, NAME))
 total, modes = 0, {}
 try:
     with tarfile.open(src, "r:gz") as t:
@@ -378,7 +380,7 @@ restore() {
 	done
 
 	# ---- limits, last days, pauses and usage (a day that's counted here already stays)
-	for f in limits.tsv paused.tsv expiry.tsv allow.tsv tz; do
+	for f in $USAGE_FILES; do
 		save "$USAGE/$f"; rm -f "${USAGE:?}/$f"
 		[[ ! -f "$work/b/usage/$f" ]] || install -m 600 "$work/b/usage/$f" "$USAGE/$f"
 	done
@@ -387,10 +389,10 @@ restore() {
 		save "$USAGE/${f##*/}"; install -m 600 "$f" "$USAGE/${f##*/}"
 	done
 
-	# who has been taken out of Reality and the add-ons: those that are and aren't paused are put back by the
-	# next count, and the paused ones taken out again (of a VPN that's here and wasn't in the backup, too)
+	# who has been taken out of Reality and the add-ons, on some of them at least ("?"): the next count puts back
+	# those that aren't paused, and takes the paused ones out again (of a VPN that wasn't in the backup, too)
 	save "$USAGE/held.tsv"; touch "$USAGE/paused.tsv"
-	comm -23 <(held_names) <(cut -f1 "$USAGE/paused.tsv" | sort -u) > "$work/held"; install -m 600 "$work/held" "$USAGE/held.tsv"
+	held_names | sed 's/$/	?/' > "$work/held"; install -m 600 "$work/held" "$USAGE/held.tsv"
 
 	# ---- it's all in place: the rest can be done again, and a failure only says so
 	swapping=0; trap - INT TERM HUP; trap '' PIPE; set +e

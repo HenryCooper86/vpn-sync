@@ -15,6 +15,12 @@ English | [简体中文](guide.zh-CN.md)
   fast, with a log and a notification for each connect and disconnect.
 - **Traffic:** speed over time, data per device and protocol, and the server's traffic per day.
 - **Server health:** CPU, memory, disk and load. An alert when memory or disk passes 90%.
+- **Upkeep** (Traffic tab): whether the server wants a restart, its pending security updates, and newer
+  versions of Xray and sing-box. **Update** downloads the new one, checks it against its checksum, tests your
+  settings with it, and goes back to the old one if a VPN doesn't come up. Nothing updates by itself.
+- **Networks** (24-hour report): what worked on each network in the last 7 days. A VPN that connects and
+  goes silent within 5 minutes, most times, is named as probably blocked there, with what works instead.
+  Only networks are kept (203.0.113.0). Reality and add-ons aren't recorded.
 - **Speed test:** latency, download and upload over your network, and through the VPN you're on.
 - **24-hour report** (Activity → **24-Hour Report…**, or **Last 24 Hours…** in a device's menu): when
   each device was connected, how often it dropped and why, refused certificates, VPN and server
@@ -34,6 +40,14 @@ English | [简体中文](guide.zh-CN.md)
   it. Pause by hand too: the device stays connected, and nothing is revoked.
 - **Last day:** the last day a device has internet, for a guest or a trial. After it the device is
   paused on every VPN until you change the day; nothing is revoked, and its profiles stay the same.
+- **People:** give devices to a person. They count together for one limit and one last day, and pause with
+  one button. A device keeps its own limits too.
+- **Labels:** a name of your own for a device. Its real name and its profiles stay.
+- **Speed cap:** the most a device gets, down and up, on WireGuard and OpenVPN.
+- **Internet hours:** when a device has internet, up to 7 times a week. Outside them it's paused, and back by
+  itself. **Resume** gives it internet until its next hours begin.
+- **Replace Keys:** for a lost phone. The old profile stops working on every VPN at once, as do its
+  subscription address and setup link; the limit, person, label and the rest stay.
 - **Services:** start, stop or restart each VPN, or reboot the server. Each asks first.
 - **Ports:** move OpenVPN or WireGuard to another port. The server, its firewall, every profile and
   the Lightsail firewall change together.
@@ -52,9 +66,11 @@ English | [简体中文](guide.zh-CN.md)
 - **Check** compares the server's profiles with your copies and lists what a sync would change.
 - **A new IP:** the server rewrites its own profiles at boot and every 15 minutes. The Mac pulls
   fresh copies and fixes OpenVPN Connect. With a Lightsail key, it finds the new IP by itself.
-- **One address per device (early):** `vpn-sync sub` serves a device's Reality and add-on servers
-  over HTTPS, for apps that take a subscription. Apps that read Clash profiles also get rules that
-  send Chinese sites direct. Command line only for now; it opens TCP 80 and 8446.
+- **China direct** (**Make China-Direct Profiles…** in a device's menu, or `vpn-sync split`): a WireGuard and
+  an OpenVPN profile that send most Chinese addresses (about 90%) past the VPN, from the Mac's country table.
+  They're files, too big for a QR code, and a sync keeps them current. With the WireGuard one, other private
+  networks aren't reached through the VPN.
+- **One address per device:** see [Subscriptions](#subscriptions).
 
 ## Blocked networks
 
@@ -66,6 +82,10 @@ English | [简体中文](guide.zh-CN.md)
   downloaded from its release and checked against its checksum. Use it with V2Box, Streisand,
   FoXray or Shadowrocket.
 
+- **A second SSH port** (**Edit Server…** on the Mac, the server's page on the iPhone): when a network cuts SSH,
+  the apps try this port next, and remember which one worked. Off until you turn it on, as it opens another port
+  (TCP 8447) to the internet. It takes keys only and runs apart from the server's own SSH, which isn't touched.
+
 ## Add-ons
 
 The **+** next to the services installs more on a server:
@@ -75,11 +95,14 @@ The **+** next to the services installs more on a server:
 | Hysteria2 | AdGuard Home, as the VPNs' ad-blocking DNS |
 | Shadowsocks 2022 | fail2ban for SSH |
 | TUIC v5 | Automatic security updates |
-| | TCP BBR |
+| AmneziaWG | TCP BBR |
 | | Netdata |
 
-- The VPNs run on sing-box. Each device gets a link and a QR code. Hysteria2 and TUIC links skip the
-  certificate check.
+- Hysteria2, Shadowsocks and TUIC run on sing-box. Each device gets a link and a QR code. Hysteria2 and TUIC
+  links skip the certificate check.
+- **AmneziaWG** is WireGuard that's harder to recognise. Each device gets a profile and QR code for the AmneziaWG
+  app. It needs Ubuntu 22.04 or newer, 900 MB of memory with swap, and no Secure Boot. Installing builds a kernel
+  module: about 5 minutes, during which other changes to that server wait or ask you to try again.
 - **Your own script:** you see it before it runs, as root. VPN Sync then manages the services and ports it added.
 - Removing an add-on takes out what it installed and restores the settings it changed. Packages it
   pulled in may stay. A custom script's files stay too.
@@ -95,12 +118,18 @@ without sending anything. Apps that read Clash profiles also get Chinese sites g
 - **A device's address:** **Subscription Address…** in its menu on the Mac, or its page on the iPhone: QR code,
   copy, and **New Address…**, which makes the old one useless.
 - The address has the server's IP in it. With a static IP it stays; otherwise a new IP means a new address.
+- **One-time setup link** (on the Mac with the address, on the iPhone on the device's page): a page with the
+  device's profiles, QR codes and which app to install, in English or Chinese. It can be opened once, within 1 hour
+  to 7 days, and stays for 15 minutes after that. Opening it takes a press, so a chat app's preview doesn't use it
+  up. **Take Back** ends it.
 - **Several servers in one address** is for the terminal, as it gives the holder those servers too:
   `vpn-sync sub <server> push <device> <other server>`.
 
 ## Backup and migration
 
-From the terminal:
+In the Mac app, **Settings → Backups**: a folder, a passphrase (kept in this Mac's Keychain), every day or week,
+and how many to keep. It runs while the app is open, and a missed one runs the next time. **Restore…** is there
+too. Or from the terminal:
 
 ```
 vpn-sync backup tokyo ~/tokyo.vpnbackup
@@ -111,8 +140,8 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
   Shadowsocks 2022 and TUIC with their users, and the limits, last days, pauses and usage. Security
   updates, fail2ban and BBR are installed again.
 - **Not in it:** subscription addresses (they have the server's IP in them), server alerts, AdGuard Home,
-  Netdata, your own scripts and the 24-hour report. It says what you had, so you can set it up again.
-- **The passphrase** isn't kept anywhere. Without it, the file can't be opened. A changed file or a wrong
+  Netdata, AmneziaWG, your own scripts and the 24-hour report. It says what you had, so you can set it up again.
+- **The passphrase** isn't kept on the server or in the file (the Mac's Keychain has it if you use Settings). Without it, the file can't be opened. A changed file or a wrong
   passphrase is refused before anything is decrypted.
 - **Restore** needs a server you've added to VPN Sync. It installs the same VPNs on the same ports, puts the
   keys and devices in, and writes the new IP into every profile. If a VPN doesn't start, the server is put
@@ -147,6 +176,9 @@ The same servers over SSH, without the Mac: live view, the 24-hour report, ports
 test, limits, devices and profiles, services, start and stop. **Check Profiles** says whether the
 profiles use the current IP and what changed since last time.
 
+**Shortcuts and Siri:** "Who's online", "Pause device", "Resume device" and "Open server". With the app's lock on
+they ask for Face ID, and pausing asks first. There are no widgets: they need a paid Apple account.
+
 Set it up with **Settings → iPhone → Export for iPhone…** on the Mac. Tick **Include the Lightsail
 key** for the Lightsail features. More in [the iPhone notes](ios-app.md).
 
@@ -172,6 +204,16 @@ vpn-sync limit <server> <device> --daily 2GB --monthly 50GB --action alert|pause
 vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>    its last day with internet
 vpn-sync pause | resume <server> <device>
 vpn-sync alerts <server> set ntfy|telegram|webhook | status | test | off
+vpn-sync label <server> <device> <text> | --clear         the name shown for it
+vpn-sync person <server> list | set | limit | expire | pause | resume …
+vpn-sync cap <server> <device> --down 20 --up 5 | --clear    Mbit/s
+vpn-sync hours <server> <device> "1-5 07:00-22:00" | always  when it has internet
+vpn-sync rekey <server> <device>           new keys on every VPN, settings kept
+vpn-sync networks <server>                 what worked on each network, 7 days
+vpn-sync split <server> <device>           profiles with Chinese addresses direct
+vpn-sync update <server> status | check | apply xray|sing-box|all
+vpn-sync ssh-port <server> status | on [port] | off
+vpn-sync sub <server> invite <device> [--hours N] | uninvite <device> | invites
 vpn-sync ports [server...]                 ports, and each device's port
 vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port>
 vpn-sync ports fallback <server> on | off  OpenVPN's second port
@@ -218,6 +260,10 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   On the iPhone in its Keychain, on that device only; Face ID locks the app, not the Keychain items.
 - **iPhone export:** encrypted (AES-GCM) with a passphrase shown once.
 - **Backups** are encrypted on the Mac (AES-256, with HMAC-SHA256 and PBKDF2) and hold every key of the server.
+- **Labels and people's names** stay on your servers and in your apps.
+- **A setup link** holds a device's VPN keys: whoever opens it first gets them. The server keeps only a hash of
+  the link, and the page loads nothing from anywhere else.
+- **Updates** of Xray and sing-box come from their GitHub releases. A server asks for the newest versions once a day.
 - **Blocking alerts** use a WireGuard peer made only for them on each server. It isn't a device and
   carries no traffic.
 - **The 24-hour report** keeps 7 days on the server, readable by root. Of a device's address it keeps
@@ -234,6 +280,8 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
 - **Usage and limits** count OpenVPN and WireGuard data. A pause (by hand, at a limit or after a last
   day) also takes the device out of Reality and the add-on VPNs, which restarts them for a moment. A
   VPN from your own script isn't covered; remove the device to cut that off.
+- **Speed caps** cover WireGuard and OpenVPN only. **AmneziaWG** isn't counted, capped or filtered by AdGuard Home;
+  a pause does stop it.
 - **Removing a device** revokes its OpenVPN certificate, which can't be undone, and ends its
   subscription address at once. If it's connected over OpenVPN, that restarts for a few seconds so it's
   cut off now; the others reconnect by themselves.

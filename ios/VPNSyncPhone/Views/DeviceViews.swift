@@ -13,46 +13,86 @@ struct DevicesList: View {
     var onPause: (String, Bool) -> Void = { _, _ in }
     var onRemove: ([String]) -> Void = { _ in }
 
-    var body: some View {
+    /// Devices under the person who uses them.
+    @AppStorage("groupByPerson") private var grouped = false
+
+    private var people: [(name: String, devices: [String])] { live.usage?.people ?? [] }
+    private var isGrouped: Bool { grouped && !people.isEmpty && !selecting }
+
+    /// Everyone's devices, then those that are no one's.
+    private var groups: [(person: String?, devices: [DeviceInfo])] {
         let list = live.allDevices
-        if list.isEmpty {
+        guard isGrouped else { return [(nil, list)] }
+        let of = live.usage?.person ?? [:]
+        return people.map { p in (p.name, list.filter { of[$0.name] == p.name }) }.filter { !$0.devices.isEmpty }
+            + [(nil, list.filter { of[$0.name] == nil })].filter { !$0.devices.isEmpty }
+    }
+
+    var body: some View {
+        if live.allDevices.isEmpty {
             Text(live.link == .live ? String(localized: "No devices on this server yet.") : String(localized: "Loading devices…"))
                 .foregroundStyle(.secondary).card()
         } else {
-            VStack(spacing: 0) {
-                ForEach(Array(list.enumerated()), id: \.element.id) { i, d in
-                    Button {
-                        if selecting {
-                            if selection.contains(d.name) { selection.remove(d.name) } else { selection.insert(d.name) }
-                        } else { selected = d }
-                    } label: {
-                        HStack(spacing: 0) {
-                            if selecting {
-                                Image(systemName: selection.contains(d.name) ? "checkmark.circle.fill" : "circle")
-                                    .font(.title3).foregroundStyle(selection.contains(d.name) ? Color.accentColor : .secondary)
-                                    .padding(.leading, 8)
-                                    .accessibilityLabel(selection.contains(d.name) ? String(localized: "Selected") : String(localized: "Not selected"))
-                            }
-                            DeviceRow(device: d, live: live, showChevron: !selecting)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        if !selecting {
-                            Button("Open", systemImage: "info.circle") { selected = d }
-                            if live.usage?.paused[d.name] != nil {
-                                Button("Resume Internet", systemImage: "play") { onPause(d.name, false) }
-                            } else {
-                                Button("Pause Internet", systemImage: "pause") { onPause(d.name, true) }
-                            }
-                            Divider()
-                            Button("Remove \(d.name)…", systemImage: "trash", role: .destructive) { onRemove([d.name]) }
-                        }
-                    }
-                    if i < list.count - 1 { Divider().padding(.leading, 56) }
-                }
+            if !people.isEmpty, !selecting {
+                Toggle("Group by person", isOn: $grouped).font(.subheadline).padding(.horizontal, 8)
             }
-            .card(22, padding: 8)
+            ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
+                VStack(alignment: .leading, spacing: 0) {
+                    if isGrouped { header(g.person) }
+                    rows(g.devices)
+                }
+                .card(22, padding: 8)
+            }
+        }
+    }
+
+    @ViewBuilder private func header(_ person: String?) -> some View {
+        HStack(spacing: 8) {
+            Text(person ?? String(localized: "No person")).font(.subheadline.weight(.semibold))
+            Spacer()
+            if let person, let u = live.usage {
+                let sum = u.usage(ofPerson: person)
+                Text("\(formatBytes(sum.month)) this month").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                if let t = u.personLimits[person]?.tightest(sum) { UsageMeter(fraction: t.fraction, width: 40) }
+            }
+        }
+        .padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 4)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+    }
+
+    private func rows(_ list: [DeviceInfo]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(list.enumerated()), id: \.element.id) { i, d in
+                Button {
+                    if selecting {
+                        if selection.contains(d.name) { selection.remove(d.name) } else { selection.insert(d.name) }
+                    } else { selected = d }
+                } label: {
+                    HStack(spacing: 0) {
+                        if selecting {
+                            Image(systemName: selection.contains(d.name) ? "checkmark.circle.fill" : "circle")
+                                .font(.title3).foregroundStyle(selection.contains(d.name) ? Color.accentColor : .secondary)
+                                .padding(.leading, 8)
+                                .accessibilityLabel(selection.contains(d.name) ? String(localized: "Selected") : String(localized: "Not selected"))
+                        }
+                        DeviceRow(device: d, live: live, showChevron: !selecting, showPerson: !isGrouped)
+                    }
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    if !selecting {
+                        Button("Open", systemImage: "info.circle") { selected = d }
+                        if live.usage?.paused[d.name] != nil {
+                            Button("Resume Internet", systemImage: "play") { onPause(d.name, false) }
+                        } else {
+                            Button("Pause Internet", systemImage: "pause") { onPause(d.name, true) }
+                        }
+                        Divider()
+                        Button("Remove \(d.name)…", systemImage: "trash", role: .destructive) { onRemove([d.name]) }
+                    }
+                }
+                if i < list.count - 1 { Divider().padding(.leading, 56) }
+            }
         }
     }
 }
@@ -61,6 +101,7 @@ struct DeviceRow: View {
     let device: DeviceInfo
     @ObservedObject var live: ServerLive
     var showChevron = true
+    var showPerson = false
 
     var body: some View {
         let n = device.name, online = live.isOnline(n)
@@ -68,12 +109,14 @@ struct DeviceRow: View {
             DeviceAvatar(kind: live.kind(n), online: online)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(n).font(.body.weight(.semibold))
+                    Text(live.title(n)).font(.body.weight(.semibold)).lineLimit(1).layoutPriority(1)
+                    if live.title(n) != n { Text(n).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     if let p = live.usage?.paused[n] { PausedBadge(info: p) }
                 }
                 Text(live.via(n) ?? live.lastSeen(n).map { String(localized: "Last seen \(relative($0))") } ?? String(localized: "Not connected"))
                     .font(.caption).foregroundStyle(online ? .primary : .secondary).lineLimit(1).minimumScaleFactor(0.8)
                 usageLine(n)
+                rulesLine(n)
             }
             Spacer(minLength: 6)
             if online, let r = live.rates[n] {
@@ -104,6 +147,26 @@ struct DeviceRow: View {
     }
 }
 
+extension DeviceRow {
+    /// Who uses it, its speed cap and its internet hours.
+    @ViewBuilder private func rulesLine(_ n: String) -> some View {
+        let person = showPerson ? live.usage?.person[n] : nil, cap = live.usage?.caps[n], hours = live.usage?.hours[n]
+        if person != nil || cap != nil {
+            HStack(spacing: 10) {
+                if let person { small(person, "person") }
+                if let cap { small(cap.summary, "speedometer") }
+            }
+        }
+        if let hours { small(hours.summary, "clock") }
+    }
+
+    private func small(_ text: String, _ symbol: String) -> some View {
+        HStack(spacing: 4) { Image(systemName: symbol); Text(text).lineLimit(1) }
+            .font(.caption2).foregroundStyle(.secondary)
+            .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - Device sheet
 
 struct DeviceSheet: View {
@@ -123,7 +186,12 @@ struct DeviceSheet: View {
     @State private var confirmClear = false
     @State private var qr: String?
     @State private var busy = false
+    @State private var editing: DeviceRule?
+    @State private var confirmRekey = false
+    @State private var rekeying = false
+    @State private var problem: String?
     @StateObject private var sub = DeviceSubscription()
+    @StateObject private var setup = DeviceSetupLink()
 
     var body: some View {
         let n = device.name
@@ -133,6 +201,7 @@ struct DeviceSheet: View {
                     HStack(spacing: 14) {
                         DeviceAvatar(kind: live.kind(n), online: live.isOnline(n), size: 52)
                         VStack(alignment: .leading, spacing: 4) {
+                            if live.title(n) != n { Text(n).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
                             Text(live.via(n) ?? String(localized: "Not connected")).font(.subheadline)
                             if let info = live.devInfo[n] { Text(clientLine(info.platform, info.app)).font(.caption).foregroundStyle(.secondary) }
                             if live.isOnline(n), let r = live.rates[n] {
@@ -143,33 +212,53 @@ struct DeviceSheet: View {
                 }
                 connectionSection(n)
                 usageSection(n)
+                DeviceRulesSection(device: n, live: live, editing: $editing)
                 DeviceReportSection(server: server, name: n, live: live)
                 profilesSection
                 SubscriptionSection(sub: sub, server: server, device: n, qr: $qr)
+                SetupLinkSection(setup: setup, sub: sub, server: server, device: n, title: live.title(n), qr: $qr)
+                Section {
+                    if rekeying { HStack { ProgressView(); Text("Replacing the keys… this takes up to 3 minutes.").foregroundStyle(.secondary) } }
+                    Button("Replace Keys…", systemImage: "key", role: .destructive) { confirmRekey = true }
+                        .confirmationDialog("Replace the keys of \(live.title(n))?", isPresented: $confirmRekey, titleVisibility: .visible) {
+                            Button("Replace Keys", role: .destructive) { rekey() }
+                        } message: { Text("Its profiles, links, subscription address and setup link stop working at once, on every VPN. The device has no VPN until it gets its new profile. Its usage, limits and settings stay. This can't be undone.") }
+                } footer: {
+                    Text("For a lost device or a profile that got out: new keys on every VPN, with the same name and settings.")
+                }
                 Section {
                     Button("Remove Device…", role: .destructive) { confirmRemove = true }
                 } footer: {
                     Text("Revokes its OpenVPN certificate, removes its WireGuard peer on \(server). This can't be undone.")
                 }
             }
-            .navigationTitle(n)
+            .navigationTitle(live.title(n))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .disabled(busy)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(rekeying) } }
+            .disabled(busy || rekeying)
+            .interactiveDismissDisabled(rekeying)
             .overlay { if busy { ProgressView() } }
-            .sheet(isPresented: $editingLimit) { LimitSheet(server: server, device: n, live: live) }
-            .sheet(isPresented: $editingLastDay) { LastDaySheet(server: server, device: n, live: live) }
+            .sheet(isPresented: $editingLimit) { LimitSheet(server: server, target: .device(n), live: live) }
+            .sheet(isPresented: $editingLastDay) { LastDaySheet(server: server, target: .device(n), live: live) }
+            .sheet(item: $editing) { DeviceRuleSheet(rule: $0, server: server, device: n, live: live) }
+            .alert("The keys weren't replaced", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(problem ?? "") }
             .fullScreenCover(item: Binding(get: { qr.map(QRText.init) }, set: { qr = $0?.text })) { QRView(name: n, text: $0.text) }
             .confirmationDialog("Remove \(n)?", isPresented: $confirmRemove, titleVisibility: .visible) {
                 Button("Remove \(n)", role: .destructive) { remove() }
             } message: { Text("Its profiles stop working on every VPN.") }
             .task { await loadFiles() }
-            .task { await sub.load(device.name, server: server, store: store) }
+            .task {
+                await sub.load(device.name, server: server, store: store)
+                if sub.state?.on == true { await setup.load(device.name, server: server, store: store) }
+            }
+            .task { openRequestedRule() }
             // the files are deleted in the background (they hold private keys)
             .onChange(of: phase == .active && !store.locked) { _, ready in
                 if ready, !loadingFiles, !files.allSatisfy({ FileManager.default.fileExists(atPath: $0.url.path) }) || files.isEmpty { Task { await loadFiles() } }
             }
-            .onChange(of: store.pendingImport) { _, d in if d != nil { editingLimit = false; qr = nil } }
+            .onChange(of: store.pendingImport) { _, d in if d != nil { editingLimit = false; editingLastDay = false; editing = nil; qr = nil } }
             .onDisappear { Profiles.clear() }
         }
         .toasts()
@@ -237,7 +326,7 @@ struct DeviceSheet: View {
                     Spacer()
                     if f.url.pathExtension == "conf", let text = try? String(contentsOf: f.url, encoding: .utf8) {
                         Button { qr = text } label: { Image(systemName: "qrcode") }.buttonStyle(.borderless)
-                            .accessibilityLabel("Show WireGuard QR code")
+                            .accessibilityLabel(f.addon.map { String(localized: "Show \(portLabel($0)) QR code") } ?? String(localized: "Show WireGuard QR code"))
                     }
                     if f.url.pathExtension == "txt", let text = try? String(contentsOf: f.url, encoding: .utf8) {
                         let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -287,6 +376,33 @@ struct DeviceSheet: View {
         }
     }
 
+    private func rekey() {
+        rekeying = true
+        Task {
+            defer { rekeying = false }
+            do {
+                _ = try await store.newTool(server, "vpn-rekey", shellQuoted(device.name), timeout: 180)
+                store.show(String(localized: "\(live.title(device.name)) has new keys. Give it its new profile."))
+            } catch { problem = error.localizedDescription }
+            // what's there now, whichever way it went
+            await live.refreshDevices()
+            await live.refreshUsage()
+            files = []
+            await loadFiles()
+            await sub.load(device.name, server: server, store: store)
+            if sub.state?.on == true { await setup.load(device.name, server: server, store: store) }
+        }
+    }
+
+    /// Test hook (DEBUG): -rule label|person|cap|hours opens that editor.
+    private func openRequestedRule() {
+        #if DEBUG
+        if let x = UserDefaults.standard.string(forKey: "rule").flatMap(DeviceRule.init) {
+            Task { try? await Task.sleep(nanoseconds: 1_500_000_000); editing = x }
+        }
+        #endif
+    }
+
     private func remove() {
         busy = true
         Task {
@@ -297,7 +413,7 @@ struct DeviceSheet: View {
 }
 
 /// A link holds the device's key: it stays off the other devices' clipboards, and goes after 2 minutes.
-private func copySecret(_ text: String) {
+func copySecret(_ text: String) {
     UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: text]],
                                   options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
 }
@@ -315,8 +431,7 @@ final class DeviceSubscription: ObservableObject {
         await work {
             let r = try await store.run(server, "/usr/local/sbin/vpn-sub status", timeout: 30)
             guard r.code == 0, let s = Subscription.parse(r.text) else {
-                self.note = r.stderr.contains("not found") || r.code == 127
-                    ? String(localized: "\(server)'s tools are too old for this. Run Set Up for it on the Mac.") : self.reason(r)
+                self.note = r.tooOld("vpn-sub", "status") ? toolsTooOld(server) : r.reason("vpn-sub")
                 return
             }
             self.state = s
@@ -344,13 +459,7 @@ final class DeviceSubscription: ObservableObject {
         let r = try await store.run(server, "/usr/local/sbin/vpn-sub \(what) \(shellQuoted(device))", timeout: 60)
         if r.code == 0, let a = Subscription.address(in: r.text) { address = a }
         else if r.code == Subscription.noLinks { address = nil; note = Subscription.noLinksText(device, server) }
-        else { note = reason(r) }
-    }
-
-    private func reason(_ r: CommandResult) -> String {
-        let t = (r.stderr.isEmpty ? r.text : r.stderr).split(separator: "\n").last.map(String.init) ?? ""
-        return r.code < 0 ? SSHError.closed.localizedDescription
-            : t.isEmpty ? String(localized: "The server said no (exit \(r.code)).") : t.replacingOccurrences(of: "vpn-sub: ", with: "")
+        else { note = r.reason("vpn-sub") }
     }
 }
 
@@ -392,7 +501,7 @@ struct SubscriptionSection: View {
 
 private struct QRText: Identifiable { let text: String; var id: String { text } }
 
-/// A full-screen WireGuard QR code, bright for scanning.
+/// A full-screen QR code of a profile, a link or an address, bright for scanning.
 struct QRView: View {
     @Environment(\.dismiss) private var dismiss
     let name: String
@@ -401,14 +510,16 @@ struct QRView: View {
     @State private var before: CGFloat?
     var body: some View {
         VStack(spacing: 20) {
-            Text(text.hasPrefix("[Interface]") ? "Scan with the WireGuard app"
+            Text(text.hasPrefix("[Interface]") ? (isAmnezia ? "Scan with the AmneziaWG app" : "Scan with the WireGuard app")
+                 : isSetup ? "Scan with the device's camera"
                  : text.hasPrefix("https://") ? "Scan to add the subscription" : "Scan with Shadowrocket, Streisand or V2Box").font(.headline)
             Text(name).font(.largeTitle.weight(.bold))
             if let img = qrImage(text) {
                 Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
                     .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 20)).padding(.horizontal, 24)
             }
-            Text(text.hasPrefix("https://") ? "Anyone with this code can use the VPN as this device. Don't share it."
+            Text(isSetup ? "Whoever opens this first gets the device's profiles. Show it only to whoever uses the device."
+                 : text.hasPrefix("https://") ? "Anyone with this code can use the VPN as this device. Don't share it."
                  : "This code holds the device's private key. Don't share it.").font(.footnote).foregroundStyle(.secondary)
             Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
         }
@@ -417,6 +528,10 @@ struct QRView: View {
         .onDisappear { bright(false) }
         .onChange(of: phase) { _, p in bright(p == .active) }      // the brightness is the iPhone's, not the app's
     }
+
+    /// AmneziaWG's files are WireGuard's with the junk-packet settings added.
+    private var isAmnezia: Bool { text.range(of: #"(?m)^Jc\s*="#, options: .regularExpression) != nil }
+    private var isSetup: Bool { SetupLink.address(in: text) != nil }
 
     private func bright(_ on: Bool) {
         if on, before == nil {
@@ -440,23 +555,39 @@ struct QRView: View {
 // MARK: - Limit editor
 
 /// " --tz Area/City" for vpn-usage, so days follow this iPhone; empty when its name is odd.
-private var timeZoneArg: String {
+var timeZoneArg: String {
     let tz = TimeZone.current.identifier
     return tz.range(of: #"^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$"#, options: .regularExpression) != nil ? " --tz \(tz)" : ""
 }
 
-/// The last day a device has internet (vpn-usage expire).
+/// What a limit or a last day is for: one device, or all of a person's together.
+enum UsageTarget: Hashable {
+    case device(String), person(String)
+    @MainActor func title(_ live: ServerLive) -> String {
+        switch self { case .device(let n): live.title(n); case .person(let p): p }
+    }
+    var arg: String { switch self { case .device(let n): shellQuoted(n); case .person(let p): shellQuoted(p) } }
+    func command(_ c: String) -> String { if case .person = self { "person-" + c } else { c } }
+}
+
+/// The last day a device or a person has internet (vpn-usage expire, person-expire).
 struct LastDaySheet: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     let server: String
-    let device: String
+    let target: UsageTarget
     @ObservedObject var live: ServerLive
     @State private var day = Date()
     @State private var working = false
     @State private var error: String?
 
-    private var current: String? { live.usage?.expiry[device] }
+    private var device: String { target.title(live) }
+    private var current: String? {
+        switch target {
+        case .device(let n): live.usage?.expiry[n]
+        case .person(let p): live.usage?.personExpiry[p]
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -468,7 +599,11 @@ struct LastDaySheet: View {
                         Button("\(n) days") { day = Calendar.current.date(byAdding: .day, value: n, to: Date()) ?? day }
                     }
                 } footer: {
-                    Text("It has internet through this day. After that it's paused on every VPN on \(server) until you change the day. Nothing is revoked, and its profiles stay the same.")
+                    if case .person = target {
+                        Text("All of \(device)'s devices have internet through this day. After that they're paused on every VPN on \(server) until you change the day.")
+                    } else {
+                        Text("It has internet through this day. After that it's paused on every VPN on \(server) until you change the day. Nothing is revoked, and its profiles stay the same.")
+                    }
                 }
                 if current != nil {
                     Button("No Last Day", role: .destructive) { save(nil) }
@@ -495,12 +630,7 @@ struct LastDaySheet: View {
         Task {
             defer { working = false }
             do {
-                let r = try await store.run(server, "/usr/local/sbin/vpn-usage expire \(shellQuoted(device)) \(d ?? "never")\(d == nil ? "" : timeZoneArg)")
-                if r.code == 64, r.text.contains("vpn-usage collect") {          // its usage: it doesn't know the command
-                    error = String(localized: "\(server)'s tools are too old for this. Run Set Up for it on the Mac.")
-                    return
-                }
-                guard r.code == 0 else { error = r.stderr.isEmpty ? r.text : r.stderr; return }
+                _ = try await store.newTool(server, "vpn-usage", target.command("expire"), "\(target.arg) \(d ?? "never")\(d == nil ? "" : timeZoneArg)")
                 await live.refreshUsage()
                 store.show(d.map { String(localized: "\(device) has internet until \(ServerDay.label($0)).") } ?? String(localized: "\(device) has no last day now."))
                 dismiss()
@@ -513,8 +643,9 @@ struct LimitSheet: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     let server: String
-    let device: String
+    let target: UsageTarget
     @ObservedObject var live: ServerLive
+    private var device: String { target.title(live) }
 
     typealias Unit = LimitSize.Unit
     @State private var dailyOn = false
@@ -576,7 +707,11 @@ struct LimitSheet: View {
     }
 
     private func load() {
-        guard let l = live.usage?.limits[device] else { return }
+        let current = switch target {
+        case .device(let n): live.usage?.limits[n]
+        case .person(let p): live.usage?.personLimits[p]
+        }
+        guard let l = current else { return }
         if l.daily > 0 { dailyOn = true; (dailyValue, dailyUnit) = LimitSize.split(l.daily) }
         if l.monthly > 0 { monthlyOn = true; (monthlyValue, monthlyUnit) = LimitSize.split(l.monthly) }
         pauses = l.pauses
@@ -588,7 +723,7 @@ struct LimitSheet: View {
         Task {
             defer { working = false }
             do {
-                _ = try await store.tool(server, "/usr/local/sbin/vpn-usage limit \(shellQuoted(device)) --daily \(d) --monthly \(m) --action \(pauses ? "pause" : "alert")\(timeZoneArg)")
+                _ = try await store.newTool(server, "vpn-usage", target.command("limit"), "\(target.arg) --daily \(d) --monthly \(m) --action \(pauses ? "pause" : "alert")\(timeZoneArg)")
                 await live.refreshUsage()
                 store.show(String(localized: "Saved the limit for \(device)."))
                 dismiss()

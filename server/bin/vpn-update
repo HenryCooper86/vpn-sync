@@ -1,0 +1,256 @@
+#!/usr/bin/env bash
+# vpn-update — what this server wants doing to it, and newer versions of Xray and sing-box.
+#   vpn-update status            quick, no network (tab separated):
+#                                  REBOOT <0|1>           it wants a restart
+#                                  SECURITY <n|->         security updates waiting, by its own package lists
+#                                                         (looked at once an hour at most; -: it can't say)
+#                                  UPTIME <seconds>
+#                                  UPDATE …               as check last found
+#   vpn-update check [--now]     asks GitHub, every 6 hours at most (--now: in any case):
+#                                  UPDATE <xray|sing-box> <name> <installed|-> <newest|-> <newer 0|1>
+#                                only for what VPN Sync installed
+#   vpn-update apply xray|sing-box|all
+#                                the newest release, checked against its SHA-256: tries our settings with it
+#                                first, then swaps it in, restarts what uses it and sees that it listens.
+#                                When anything goes wrong the old one is put back. Prints
+#                                  UPDATED <id> <old> <new>   or   CURRENT <id> <version>
+# Exit codes: 64 usage, 66 VPN Sync didn't install it here, 69 GitHub couldn't be asked,
+# 70 not updated (as it was before), 75 busy.
+# vpn-upkeep.timer runs check once a day. The system's own packages are left to the system
+# (the auto-updates add-on).
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
+# shellcheck source=../lib/singbox.sh
+. "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/singbox.sh"
+require_root
+SETTLE=${VPNSYNC_SETTLE:-3}          # seconds a restarted service has to stay up
+die() { echo "vpn-update: $*" >&2; exit "${RC:-70}"; }
+# (the caller may have come through the very VPN that's restarted: not being able to tell it isn't a failure)
+say() { printf '%s\n' "$*" 2>/dev/null || true; }
+
+ours() { case "$1" in xray) have_reality ;; sing-box) [[ -f "$SB_OURS" ]] ;; *) return 1 ;; esac; }
+bin_of() { if [[ $1 == xray ]]; then echo "$XRAY_BIN"; else echo "$SB_BIN"; fi; }
+name_of() { if [[ $1 == xray ]]; then echo Xray; else echo sing-box; fi; }
+repo_of() { if [[ $1 == xray ]]; then echo XTLS/Xray-core; else echo SagerNet/sing-box; fi; }
+version_of() { # version_of ID [BINARY]: nothing when it doesn't run
+	local out; out=$(timeout 20 "${2:-$(bin_of "$1")}" version 2>/dev/null) || return 0
+	awk -v id="$1" 'NR==1 { v = (id == "xray" && $1 == "Xray") ? $2 : (id == "sing-box" && $1 == "sing-box") ? $3 : ""; sub(/^v/, "", v); if (v ~ /^[0-9][0-9A-Za-z.+-]*$/) print v }' <<< "$out"
+}
+newer() { # newer OLD NEW (a beta comes before its release)
+	[[ -n "$2" && "$2" != - && "${1//-/\~}" != "${2//-/\~}" ]] || return 1
+	[[ -z "$1" || "$1" == - || "$(printf '%s\n%s\n' "${1//-/\~}" "${2//-/\~}" | sort -V | tail -n 1)" == "${2//-/\~}" ]]
+}
+known() { awk -F'\t' -v i="$1" '$1=="UPDATE" && $2==i {print $5; exit}' "$UPKEEP" 2>/dev/null || true; }     # the newest one, as last found
+line() { # line ID NEWEST
+	local v n=0; v=$(version_of "$1")
+	newer "$v" "$2" && n=1
+	printf 'UPDATE\t%s\t%s\t%s\t%s\t%s\n' "$1" "$(name_of "$1")" "${v:--}" "${2:--}" "$n"
+}
+remember() { upkeep_put $'UPDATE\t'"$1" "$(line "$1" "$2")" || true; }     # for the live view
+
+# ---- the system
+security() { # how many packages have a security update, by the lists that are here
+	local out
+	if command -v apt-get >/dev/null; then
+		compgen -G '/var/lib/apt/lists/*_Packages*' >/dev/null || { echo -; return; }
+		out=$(LC_ALL=C timeout 60 apt-get -s -o Debug::NoLocking=true dist-upgrade 2>/dev/null) || { echo -; return; }
+		awk '/^Inst / { sub(/^[^(]*/, ""); if (tolower($0) ~ /security/) n++ } END { print n + 0 }' <<< "$out"
+	elif command -v dnf >/dev/null; then
+		# (some systems' packages don't say what's a security update)
+		compgen -G '/var/cache/dnf/*/repodata/*updateinfo*' >/dev/null || compgen -G '/var/cache/libdnf5/*/repodata/*updateinfo*' >/dev/null || { echo -; return; }
+		out=$(LC_ALL=C timeout 90 dnf -C -q updateinfo list --security 2>/dev/null) || { echo -; return; }
+		awk '{ for (i = 2; i <= NF; i++) if ($i ~ /\.(x86_64|aarch64|noarch|i686)$/) { sub(/-[^-]*-[^-]*$/, "", $i); if (!($i in s)) { s[$i]; n++ } } } END { print n + 0 }' <<< "$out"
+	else echo -; fi
+}
+wants_restart() { # by the packages' own word, where there's a slow command for it
+	local out
+	if ! command -v apt-get >/dev/null && command -v dnf >/dev/null; then
+		out=$(LC_ALL=C timeout 60 dnf -C -q needs-restarting -r 2>/dev/null || true)
+		[[ "$out" == *"Reboot is required"* ]] && { echo 1; return; }
+	fi
+	echo 0
+}
+look() { # at most once an hour
+	local at now; now=$(date +%s)
+	at=$(awk -F'\t' '$1=="LOCAL" {print $2}' "$UPKEEP" 2>/dev/null || true)
+	if [[ "$at" =~ ^[0-9]+$ ]] && (( at <= now && now - at < 3600 && at > now - $(cut -d. -f1 /proc/uptime) )); then return 0; fi
+	upkeep_put LOCAL "$(printf 'LOCAL\t%s\t%s\t%s' "$now" "$(wants_restart)" "$(security)")" || true
+}
+
+# ---- an update, one program at a time
+services() { # unit <TAB> what it is <TAB> "tcp 8443 udp 1"
+	local u id
+	if [[ $1 == xray ]]; then printf 'xray.service\tReality\ttcp %s\n' "$(reality_key port)"; return; fi
+	for u in /etc/systemd/system/vpnsync-*.service; do
+		grep -qsF "ExecStart=$SB_BIN " "$u" || continue
+		id=${u##*/vpnsync-}; id=${id%.service}
+		printf 'vpnsync-%s.service\t%s\t%s\n' "$id" "$(addon_get "$id" NAME || echo "$id")" "$(addon_get "$id" PORTS || true)"
+	done
+}
+try_settings() { # try_settings ID BINARY ASSETS: every config of ours
+	local c id out
+	if [[ $1 == xray ]]; then
+		out=$(XRAY_LOCATION_ASSET="$3" timeout 60 "$2" run -test -config "$XRAY_CONF" 2>&1) || { tail -n 3 <<< "$out" >&2; echo "Reality's settings don't work with it" >&2; return 1; }
+		return 0
+	fi
+	for c in "$ADDON_DIR"/*/config.json; do
+		id=${c%/config.json}; id=${id##*/}
+		grep -qsF "ExecStart=$SB_BIN " "/etc/systemd/system/vpnsync-$id.service" || continue
+		out=$(timeout 60 "$2" check -c "$c" 2>&1) || { tail -n 3 <<< "$out" >&2; echo "the settings of $id don't work with it" >&2; return 1; }
+	done
+}
+restart_unit() { systemctl reset-failed "$1" 2>/dev/null || true; timeout 120 systemctl restart "$1" 9>&-; }
+up() { # up UNIT "PORTS": running, and on its ports
+	local u="$1"
+	# shellcheck disable=SC2086
+	set -- $2
+	systemctl is-active --quiet "$u" || return 1
+	while [[ $# -ge 2 ]]; do listening "$1" "$2" || return 1; shift 2; done
+}
+came_up() { # came_up UNIT "PORTS": soon, and it stays so
+	local u="$1" ports="$2"
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		if up "$u" "$ports"; then sleep "$SETTLE"; up "$u" "$ports" && return 0; return 1; fi
+		sleep 1
+	done
+	return 1
+}
+
+id="" bin="" old="" new="" work="" running="" swapped=0 geo=0
+put_back() {
+	local rc=$? unit what ports
+	set +e; trap '' PIPE HUP INT TERM EXIT
+	if [[ $swapped -eq 1 ]]; then
+		[[ $rc -ne 0 ]] || rc=70
+		echo "putting $(name_of "$id") ${old:-(none)} back" >&2
+		if [[ -e "$bin.vpnsync-old" ]]; then mv -f "$bin.vpnsync-old" "$bin"; fi
+		if [[ $geo -eq 1 ]]; then
+			for f in geoip.dat geosite.dat; do [[ ! -f "$XRAY_SHARE/$f.vpnsync-old" ]] || mv -f "$XRAY_SHARE/$f.vpnsync-old" "$XRAY_SHARE/$f"; done
+		fi
+		while IFS=$'\t' read -r unit what ports; do
+			[[ -n "$unit" ]] || continue
+			restart_unit "$unit"
+			if came_up "$unit" "$ports"; then echo "$what runs again, as before" >&2
+			else echo "! $what doesn't run with the old version either: journalctl -u $unit" >&2; fi
+		done <<< "$running"
+		remember "$id" "$(known "$id")"
+	fi
+	[[ -z "$bin" ]] || rm -f "$bin.vpnsync-new"
+	[[ -z "$work" ]] || rm -rf "${work:?}"
+	exit "$rc"
+}
+apply() {
+	id="$1"
+	local unit what ports newest broken=""
+	ours "$id" || RC=66 die "VPN Sync didn't install $(name_of "$id") on this server"
+	bin=$(bin_of "$id"); trap put_back EXIT; trap 'exit 130' INT TERM; trap '' HUP PIPE
+	old=$(version_of "$id")
+	newest=$(gh_latest "$(repo_of "$id")") || RC=69 die "no newer $(name_of "$id") looked for"
+	if [[ ! -e "$bin.vpnsync-old" ]] && ! newer "$old" "${newest#v}"; then
+		remember "$id" "${newest#v}"
+		say "$(printf 'CURRENT\t%s\t%s' "$id" "${old:--}")"; return 0
+	fi
+	# (not in /tmp: it's small, or nothing can be run from it, on some servers)
+	work=$(mktemp -d /var/tmp/vpn-update.XXXXXX)
+	if [[ $id == xray ]]; then xray_download "$work" >/dev/null || RC=69 die "Xray wasn't updated"; new="$work/x/xray"
+	else sb_download "$work" >/dev/null || RC=69 die "sing-box wasn't updated"; new="$work/sing-box"; fi
+	[[ -f "$new" ]] || die "there's no $(name_of "$id") in that release"
+
+	take_lock 120
+	ours "$id" || RC=66 die "$(name_of "$id") was removed meanwhile"
+	# one that was cut off half way (a power cut) first goes back to where it was
+	if [[ -e "$bin.vpnsync-old" ]]; then
+		mv -f "$bin.vpnsync-old" "$bin"
+		for f in geoip.dat geosite.dat; do [[ $id != xray || ! -f "$XRAY_SHARE/$f.vpnsync-old" ]] || mv -f "$XRAY_SHARE/$f.vpnsync-old" "$XRAY_SHARE/$f"; done
+	fi
+	old=$(version_of "$id")
+	install -m 755 "$new" "$bin.vpnsync-new"
+	newest=$(version_of "$id" "$bin.vpnsync-new")
+	[[ -n "$newest" ]] || die "the new $(name_of "$id") doesn't run on this server; nothing was changed"
+	newer "$old" "$newest" || { remember "$id" "$newest"; say "$(printf 'CURRENT\t%s\t%s' "$id" "${old:--}")"; return 0; }
+	try_settings "$id" "$bin.vpnsync-new" "$work/x" || die "$(name_of "$id") $newest wasn't put in; nothing was changed"
+	# what was stopped stays stopped, and what didn't run before doesn't have to now
+	while IFS=$'\t' read -r unit what ports; do
+		[[ -n "$unit" ]] || continue
+		case "$(systemctl is-active "$unit" 2>/dev/null || true)" in
+			active|activating|reloading) if up "$unit" "$ports"; then running+="$unit	$what	$ports"$'\n'; else broken+="$unit	$what"$'\n'; fi ;;
+			failed) broken+="$unit	$what"$'\n' ;;
+		esac
+	done < <(services "$id")
+
+	# a second name for the old one costs no space
+	[[ ! -e "$bin" ]] || ln -f "$bin" "$bin.vpnsync-old"
+	swapped=1
+	if [[ $id == xray ]]; then
+		geo=1
+		for f in geoip.dat geosite.dat; do
+			[[ -f "$work/x/$f" ]] || continue
+			install -m 644 "$work/x/$f" "$XRAY_SHARE/$f.vpnsync-new"
+			[[ ! -f "$XRAY_SHARE/$f" ]] || ln -f "$XRAY_SHARE/$f" "$XRAY_SHARE/$f.vpnsync-old"
+			mv -f "$XRAY_SHARE/$f.vpnsync-new" "$XRAY_SHARE/$f"
+		done
+	fi
+	mv -f "$bin.vpnsync-new" "$bin"
+	while IFS=$'\t' read -r unit what ports; do
+		[[ -n "$unit" ]] || continue
+		restart_unit "$unit" && came_up "$unit" "$ports" || { journalctl -u "$unit" -n 5 --no-pager >&2 || true; die "$what doesn't run with $(name_of "$id") $newest"; }
+	done <<< "$running"
+	swapped=0
+	rm -f "$bin.vpnsync-old" "$XRAY_SHARE"/geo*.dat.vpnsync-old
+	while IFS=$'\t' read -r unit what; do
+		[[ -n "$unit" ]] || continue
+		restart_unit "$unit" || true
+		say "! $what wasn't running before; see whether it does now"
+	done <<< "$broken"
+	[[ $id != xray ]] || sed -i "s/^version .*/version v$newest/" "$REALITY_KEYS" || true
+	remember "$id" "$newest"
+	logger -t vpn-sync "$(name_of "$id") updated from ${old:-?} to $newest" 2>/dev/null || true
+	say "$(printf 'UPDATED\t%s\t%s\t%s' "$id" "${old:--}" "$newest")"
+}
+
+case "${1:-}" in
+status)
+	[[ $# -eq 1 ]] || { show_usage >&2; exit 64; }
+	look
+	r=0; ! reboot_needed || r=1
+	printf 'REBOOT\t%s\nSECURITY\t%s\nUPTIME\t%s\n' "$r" "$(awk -F'\t' '$1=="LOCAL" {s=$4} END {print s == "" ? "-" : s}' "$UPKEEP" 2>/dev/null || echo -)" "$(cut -d. -f1 /proc/uptime)"
+	for id in xray sing-box; do
+		ours "$id" || continue
+		n=$(known "$id"); [[ -z "$n" ]] || line "$id" "$n"
+	done
+	;;
+check)
+	[[ $# -eq 1 || ( $# -eq 2 && $2 == --now ) ]] || { show_usage >&2; exit 64; }
+	look
+	now=$(date +%s); rc=0
+	at=$(awk -F'\t' '$1=="CHECKED" {print $2}' "$UPKEEP" 2>/dev/null || true)
+	fresh=0; if [[ $# -eq 1 && "$at" =~ ^[0-9]+$ ]] && (( at <= now && now - at < 6 * 3600 )); then fresh=1; fi
+	for id in xray sing-box; do
+		if ! ours "$id"; then upkeep_put $'UPDATE\t'"$id" || true; continue; fi
+		n=$(known "$id")
+		if [[ $fresh -eq 0 || -z "$n" || "$n" == - ]]; then
+			if t=$(gh_latest "$(repo_of "$id")"); then n=${t#v}; else rc=69; fi
+		fi
+		remember "$id" "$n"; line "$id" "$n"
+	done
+	if [[ $fresh -eq 0 && $rc -eq 0 ]]; then upkeep_put CHECKED $'CHECKED\t'"$now" || true; fi
+	exit $rc
+	;;
+apply)
+	[[ $# -eq 2 ]] || { show_usage >&2; exit 64; }
+	case "$2" in
+	xray|sing-box) apply "$2" ;;
+	all)
+		rc=0 any=0
+		for id in xray sing-box; do
+			ours "$id" || continue
+			any=1; "$0" apply "$id" || rc=$?
+		done
+		[[ $any -eq 1 ]] || echo "neither Xray nor sing-box was installed by VPN Sync here"
+		id="" ; exit $rc ;;
+	*) show_usage >&2; exit 64 ;;
+	esac
+	;;
+*) show_usage >&2; exit 64 ;;
+esac

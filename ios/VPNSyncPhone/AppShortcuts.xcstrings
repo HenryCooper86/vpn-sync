@@ -1,0 +1,94 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Who's online in ${applicationName}": {
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Who's online in ${applicationName}",
+              "Who's online on ${server} in ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}里谁在线",
+              "${applicationName}的${server}上谁在线"
+            ]
+          }
+        }
+      }
+    },
+    "Pause a device in ${applicationName}": {
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Pause a device in ${applicationName}",
+              "Pause a device on ${server} in ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "用${applicationName}暂停设备",
+              "用${applicationName}暂停${server}上的设备"
+            ]
+          }
+        }
+      }
+    },
+    "Resume a device in ${applicationName}": {
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Resume a device in ${applicationName}",
+              "Resume a device on ${server} in ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "用${applicationName}恢复设备",
+              "用${applicationName}恢复${server}上的设备"
+            ]
+          }
+        }
+      }
+    },
+    "Open a server in ${applicationName}": {
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Open a server in ${applicationName}",
+              "Open ${server} in ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "在${applicationName}里打开服务器",
+              "在${applicationName}里打开${server}"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

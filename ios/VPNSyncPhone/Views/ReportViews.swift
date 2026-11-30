@@ -63,7 +63,7 @@ struct ServerReportSheet: View {
                         ForEach(r.devices) { d in
                             NavigationLink { DeviceReportView(server: server, name: d.name, loader: loader) } label: {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    HStack { Text(d.name).font(.body.weight(.medium)); Spacer(); VerdictBadge(verdict: d.verdict) }
+                                    HStack { Text(live.title(d.name)).font(.body.weight(.medium)); Spacer(); VerdictBadge(verdict: d.verdict) }
                                     ReportTimeline(segments: d.segments, blocked: [], from: r.from, to: r.now, height: 10)
                                     Text(d.summary).font(.caption).foregroundStyle(.secondary)
                                 }

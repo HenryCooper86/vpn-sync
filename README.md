@@ -33,12 +33,12 @@ the install you have, or makes a new one, and puts every server and device in on
 | | |
 |---|---|
 | **See** | Who's online, on which VPN, from which country, how fast, and how much data each device used. A 24-hour report of connects, drops and why |
-| **Control** | Add and remove devices on every VPN at once, set data limits and a last day, pause a device, restart a VPN |
-| **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes. One subscription address per device for the link VPNs |
-| **Blocked networks** | Finds out which VPN your network blocks, and which one still works. Adds VLESS + Reality, Hysteria2, Shadowsocks 2022 or TUIC |
-| **Server care** | CPU, memory and disk, with alerts, also sent by the server itself. Encrypted backups, and moving to another server (from the terminal). One-click add-ons: AdGuard Home, fail2ban, security updates |
+| **Control** | Add and remove devices on every VPN at once, set data limits, a last day, internet hours and a speed cap per device or person, pause a device, restart a VPN |
+| **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes. One subscription address per device for the link VPNs, a one-time setup link, and profiles with Chinese sites direct |
+| **Blocked networks** | Finds out which VPN your network blocks, and which one still works. Remembers what worked on each network. Adds VLESS + Reality, AmneziaWG, Hysteria2, Shadowsocks 2022 or TUIC |
+| **Server care** | CPU, memory and disk, with alerts, also sent by the server itself. Updates Xray and sing-box. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, fail2ban, security updates |
 | **AWS Lightsail** | Start, stop, snapshots, static IP, firewall ports and the monthly data allowance |
-| **iPhone** | The same servers over SSH, with the Mac switched off |
+| **iPhone** | The same servers over SSH, with the Mac switched off. Shortcuts and Siri |
 | **Terminal** | The `vpn-sync` command, for scripts |
 
 Every feature in detail: **[the guide](docs/guide.md)**.
@@ -62,6 +62,8 @@ Every feature in detail: **[the guide](docs/guide.md)**.
   <img src="docs/images/iphone-server.png" alt="A server on the iPhone" width="250">
   &nbsp;
   <img src="docs/images/iphone-device.png" alt="A device on the iPhone" width="250">
+  &nbsp;
+  <img src="docs/images/iphone-networks.png" alt="What works on each network" width="250">
 </p>
 
 <details>
@@ -91,6 +93,10 @@ Every feature in detail: **[the guide](docs/guide.md)**.
   <tr>
     <td align="center"><b>Activity</b>: connects, disconnects, limits</td>
     <td></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/mac-people.png" alt="People"></td>
+    <td><img src="docs/images/mac-report.png" alt="The 24-hour report"></td>
   </tr>
 </table>
 </details>

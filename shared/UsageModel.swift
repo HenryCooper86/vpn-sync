@@ -41,10 +41,20 @@ struct UsageLimit: Equatable {
     }
 }
 struct PauseInfo: Equatable {
-    var reason: String            // manual, daily, monthly, expired
+    var reason: String            // manual, daily, monthly, expired, hours
     var since: String             // yyyy-mm-dd
+    var person: String? = nil     // the pause is the person's, not only this device's
     var label: String {
-        switch reason {
+        if let p = person {
+            switch reason {
+            case "daily": return String(localized: "Paused: \(p)'s daily limit is reached. Back at midnight.")
+            case "monthly": return String(localized: "Paused: \(p)'s monthly limit is reached. Back on the 1st.")
+            case "expired": return String(localized: "Expired with \(p)'s last day. Change it to bring it back.")
+            default: return String(localized: "Paused with \(p)'s devices")
+            }
+        }
+        return switch reason {
+        case "hours": String(localized: "Outside its internet hours")
         case "daily": String(localized: "Paused: daily limit reached. Back at midnight.")
         case "monthly": String(localized: "Paused: monthly limit reached. Back on the 1st.")
         case "expired": String(localized: "Expired. Change its last day to bring it back.")
@@ -145,6 +155,8 @@ struct UsageEvent: Identifiable, Equatable {
                 add(n, .resumed, String(localized: "has internet again"), String(localized: "its last day was changed"))
             } else if op == nil, let np {
                 switch np.reason {
+                case "hours":
+                    add(n, .paused, String(localized: "is outside its internet hours"), "")
                 case "daily":
                     add(n, .paused, String(localized: "was paused at its daily limit"),
                         String(localized: "\(formatBytes(nu.today)) today, back at midnight"))
@@ -155,9 +167,10 @@ struct UsageEvent: Identifiable, Equatable {
                     add(n, .paused, String(localized: "was paused by you"), String(localized: "stays connected, no internet"))
                 }
             } else if let op, np == nil {
-                let lifted = (op.reason == "daily" && !sameDay) || (op.reason == "monthly" && !sameMonth)
+                let lifted = (op.reason == "daily" && !sameDay) || (op.reason == "monthly" && !sameMonth) || op.reason == "hours"
                 let resumedDetail: String
-                if lifted { resumedDetail = op.reason == "daily" ? String(localized: "a new day started") : String(localized: "a new month started") }
+                if op.reason == "hours" { resumedDetail = String(localized: "its internet hours began") }
+                else if lifted { resumedDetail = op.reason == "daily" ? String(localized: "a new day started") : String(localized: "a new month started") }
                 else if op.reason == "manual" { resumedDetail = "" }
                 else { resumedDetail = op.reason == "daily" ? String(localized: "won't be paused again today") : String(localized: "won't be paused again this month") }
                 add(n, .resumed, lifted ? String(localized: "has internet again") : String(localized: "was resumed"), resumedDetail)
@@ -175,10 +188,38 @@ struct UsageState: Equatable {
     var limits: [String: UsageLimit] = [:]
     var paused: [String: PauseInfo] = [:]
     var expiry: [String: String] = [:]   // the last day a device has internet, yyyy-mm-dd
+    var person: [String: String] = [:]           // device -> who uses it
+    var personLimits: [String: UsageLimit] = [:]
+    var personExpiry: [String: String] = [:]
+    var labels: [String: String] = [:]           // device -> the name shown for it
+    var caps: [String: SpeedCap] = [:]
+    var hours: [String: InternetHours] = [:]
+
+    /// What to call a device: its label, else its name.
+    func title(_ device: String) -> String { labels[device] ?? device }
+    /// Everyone with a device here, with their devices.
+    var people: [(name: String, devices: [String])] {
+        Dictionary(grouping: person.keys, by: { person[$0] ?? "" })
+            .map { (name: $0.key, devices: $0.value.sorted { $0.localizedStandardCompare($1) == .orderedAscending }) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+    /// A person's data: that of their devices together.
+    func usage(ofPerson p: String) -> DeviceUsage {
+        person.filter { $0.value == p }.keys.reduce(into: DeviceUsage()) { sum, d in
+            let u = usage[d] ?? DeviceUsage()
+            sum.todayDown += u.todayDown; sum.todayUp += u.todayUp; sum.monthDown += u.monthDown; sum.monthUp += u.monthUp
+        }
+    }
+    /// "until 31 Dec 2026" for a person's last day.
+    func expiryNote(ofPerson p: String) -> (text: String, soon: Bool)? { personExpiry[p].flatMap(dayNote) }
 
     /// "until 31 Dec 2026", "last day today", "expired"; nil when it has no last day. Soon: 3 days or fewer.
     func expiryNote(_ name: String) -> (text: String, soon: Bool)? {
-        guard let last = expiry[name], let left = ServerDay.days(from: day, to: last) else { return nil }
+        // its own last day or its person's, whichever comes first
+        [expiry[name], person[name].flatMap { personExpiry[$0] }].compactMap { $0 }.min().flatMap(dayNote)
+    }
+    private func dayNote(_ last: String) -> (text: String, soon: Bool)? {
+        guard let left = ServerDay.days(from: day, to: last) else { return nil }
         if left < 0 { return (String(localized: "expired after \(ServerDay.label(last))"), true) }
         if left == 0 { return (String(localized: "last day today"), true) }
         return (String(localized: "until \(ServerDay.label(last))"), left <= 3)
@@ -195,9 +236,21 @@ struct UsageState: Equatable {
         case "LIMIT" where f.count >= 5:
             limits[f[1]] = UsageLimit(daily: n(2), monthly: n(3), pauses: f[4] == "pause")
         case "PAUSED" where f.count >= 4:
-            paused[f[1]] = PauseInfo(reason: f[2], since: f[3])
+            paused[f[1]] = PauseInfo(reason: f[2], since: f[3], person: f[safe: 4].flatMap { $0.isEmpty ? nil : $0 })
         case "EXPIRY" where f.count >= 3:
             expiry[f[1]] = f[2]
+        case "PERSON" where f.count >= 3:
+            person[f[1]] = f[2]
+        case "PLIMIT" where f.count >= 5:
+            personLimits[f[1]] = UsageLimit(daily: n(2), monthly: n(3), pauses: f[4] == "pause")
+        case "PEXPIRY" where f.count >= 3:
+            personExpiry[f[1]] = f[2]
+        case "LABEL" where f.count >= 3:
+            labels[f[1]] = f[2]
+        case "CAP" where f.count >= 4:
+            caps[f[1]] = SpeedCap(down: Int(n(2)), up: Int(n(3)))
+        case "HOURS" where f.count >= 3:
+            if let h = InternetHours(spec: f[2]) { hours[f[1]] = h }
         default:
             return false
         }

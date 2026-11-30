@@ -20,6 +20,7 @@ struct ExportedServer: Codable, Hashable {
     var lastIP: String?
     var hostKey: String        // "ssh-ed25519 AAAA…"
     var key: String            // OpenSSH private key (PEM text)
+    var altPort: Int? = nil    // SSH's second port (vpn-ssh-port)
     var region: String? = nil  // Lightsail region and instance name, for Start/Stop Server
     var instance: String? = nil
 }

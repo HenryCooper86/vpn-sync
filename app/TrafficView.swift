@@ -52,6 +52,7 @@ struct TrafficView: View {
                 figures
                 AllowanceCard(server: m.server)
                 HealthCard()
+                UpkeepCard(server: m.server)
                 HStack(alignment: .top, spacing: 12) {
                     onlineChart
                     dailyChart
@@ -472,7 +473,7 @@ struct TrafficView: View {
             DeviceAvatar(name: name, online: m.lastSnapshot == nil ? nil : m.isOnline(name), size: 24, kind: m.deviceKind(name))
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
-                    Text(name).font(.system(size: 13, weight: .medium, design: .rounded)).lineLimit(1)
+                    DeviceTitle(name: name, label: m.deviceLabel(name), size: 13, weight: .medium)
                     if let pause { PausedBadge(info: pause) }
                     Spacer()
                     Text("\(formatBytes(u.today)) today").font(.caption).foregroundStyle(.secondary).monospacedDigit()
@@ -532,7 +533,7 @@ struct TrafficView: View {
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(row.key).font(.system(size: 13, weight: .medium, design: .rounded)).lineLimit(1)
+                            DeviceTitle(name: row.key, label: pinnable ? m.deviceLabel(row.key) : nil, size: 13, weight: .medium)
                             Spacer()
                             if pinnable { sparkline(row.key) }
                             Text(formatBytes(row.value.total)).font(.system(.caption, design: .rounded).weight(.medium)).monospacedDigit()

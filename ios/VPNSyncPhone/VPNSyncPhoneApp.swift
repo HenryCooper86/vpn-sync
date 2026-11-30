@@ -18,7 +18,7 @@ struct VPNSyncPhoneApp: App {
                     default: break
                     }
                 }
-                .task { debugImport() }
+                .task { debugImport(); store.serversChanged() }
                 .task { await debugLater() }
         }
     }

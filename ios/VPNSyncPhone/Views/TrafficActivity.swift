@@ -98,7 +98,7 @@ struct TrafficSection: View {
             ForEach(rows, id: \.key) { n, u in
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Text(n).font(.subheadline.weight(.medium))
+                        Text(live.title(n)).font(.subheadline.weight(.medium))
                         if live.usage?.paused[n] != nil { Image(systemName: "pause.circle.fill").foregroundStyle(.orange).font(.caption) }
                         Spacer()
                         Text(formatBytes(u.month)).font(.subheadline).monospacedDigit()
@@ -172,13 +172,13 @@ struct ActivitySection: View {
             case .conn(let e):
                 StatusDot(color: e.connected ? Palette.online : .secondary, on: e.connected, size: 7)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(Text(e.device).bold()) \(e.connected ? String(localized: "connected") : String(localized: "disconnected"))")
+                    Text("\(Text(live.title(e.device)).bold()) \(e.connected ? String(localized: "connected") : String(localized: "disconnected"))")
                     Text(e.ip == "-" ? e.vpn : String(localized: "\(e.vpn) from \(e.ip)")).font(.caption).foregroundStyle(.secondary)
                 }
             case .limit(let e):
                 Image(systemName: icon(e.kind)).font(.caption).foregroundStyle(color(e.kind))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(Text(e.device).bold()) \(e.text)")
+                    Text("\(Text(live.title(e.device)).bold()) \(e.text)")
                     if !e.detail.isEmpty { Text(e.detail).font(.caption).foregroundStyle(.secondary) }
                 }
             }

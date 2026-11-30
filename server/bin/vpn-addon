@@ -9,7 +9,7 @@
 #                                     runs your own install script as root, then manages the systemd
 #                                     units it added (or the ones named) and its ports
 #   vpn-addon service ID start|stop|restart
-#   vpn-addon users add|remove NAME...   (vpn-add-client / vpn-remove-client: per-device links)
+#   vpn-addon users add|remove NAME...   (vpn-add-client / vpn-remove-client: per-device links, or profiles)
 #   vpn-addon users suspend|unsuspend NAME...   take a device out of the running add-ons and put it back with
 #                                     the same credentials; its links stay (vpn-usage)
 #   vpn-addon profiles                (vpn-endpoint-sync: links again after an IP change)
@@ -68,18 +68,27 @@ install)
 	[[ "$id" =~ $ADDON_ID_RE && -f "$(script_of "$id")" ]] || die "no add-on '$id' in the catalog (vpn-addon catalog)"
 	take_lock
 	addon_on "$id" && { echo "$(meta "$id" NAME) is installed already"; exit 0; }
+	# what an install that was cut off (killed, no power) left behind
+	if [[ -d "$ADDON_DIR/$id" && "$(meta "$id" LINKS)" == 1 ]]; then
+		bash "$(script_of "$id")" uninstall >/dev/null || die "what an earlier install of $(meta "$id" NAME) left couldn't be taken out; try again in a few minutes"
+	fi
 	ports=$(meta "$id" PORTS)
 	if [[ "${1:-}" == --port ]]; then
 		valid_port "${2:-}" || die "--port: 1-65535"
 		ports=$(awk -v n="$2" '{ for (i = 2; i <= NF; i += 2) $i = n; print }' <<< "$ports")
 	fi
 	[[ -n "$ports" ]] && check_ports "$ports"
+	# a failure, a signal or a caller that's gone: what it had set up goes again (each script makes its folder
+	# before it changes anything)
+	undo_install() {
+		trap '' INT TERM HUP PIPE; trap - EXIT; set +e
+		[[ ! -d "$ADDON_DIR/$id" ]] || bash "$(script_of "$id")" uninstall >/dev/null 2>&1 || echo "some of it is still there" >&2
+		rm -rf "${LINKS_DIR:?}/${id:?}"; rm -f "${ADDON_DIR:?}/${id:?}.conf"
+	}
+	done_install() { trap - EXIT; trap '' INT TERM HUP PIPE; }          # (what's left is done with the caller gone, too)
+	trap undo_install EXIT; trap 'exit 130' INT TERM HUP PIPE
 	# shellcheck disable=SC2086
-	if ! out=$(bash "$(script_of "$id")" install $ports 2>&1 | tee /dev/stderr); then
-		# what it had set up goes again (each script makes its folder before it changes anything)
-		[[ ! -d "$ADDON_DIR/$id" ]] || bash "$(script_of "$id")" uninstall >/dev/null 2>&1 || true
-		die "$(meta "$id" NAME) didn't install"
-	fi
+	out=$(bash "$(script_of "$id")" install $ports 2>&1 | tee /dev/stderr) || die "$(meta "$id" NAME) didn't install"
 	final=$(awk -F= '$1=="PORTS" { sub(/^[^=]*=/, ""); p=$0 } END { print p }' <<< "$out")
 	write_conf "$id" "$(meta "$id" NAME)" "$(meta "$id" KIND)" catalog "$(meta "$id" UNITS)" "${final:-$ports}" "$(meta "$id" LINKS)"
 	if [[ "$(meta "$id" LINKS)" == 1 ]]; then
@@ -88,9 +97,11 @@ install)
 		mapfile -t held < <(held_names)
 		[[ ${#names[@]} -eq 0 ]] || bash "$(script_of "$id")" users add "${names[@]}"
 		[[ ${#held[@]} -eq 0 ]] || bash "$(script_of "$id")" users suspend "${held[@]}"
-		echo "links for ${#names[@]} device(s) in $LINKS_DIR/$id"
+		done_install
+		echo "links for ${#names[@]} device(s) in $LINKS_DIR/$id" || true
 		sub_refresh
 	fi
+	done_install
 	echo "INSTALLED=$id"
 	;;
 
@@ -119,7 +130,7 @@ info)
 custom)
 	id="${2:-}"; shift 2 || true
 	[[ "$id" =~ $ADDON_ID_RE ]] || die "id: 2-24 of a-z 0-9 -, starting with a letter"
-	case "$id" in openvpn|wireguard|reality|all|ssh|reboot) die "'$id' means something else here; pick another id" ;; esac
+	case "$id" in openvpn|wireguard|reality|all|ssh|ssh2|reboot) die "'$id' means something else here; pick another id" ;; esac
 	addon_on "$id" && die "'$id' is installed already"
 	[[ -f "$(script_of "$id")" ]] && die "'$id' is a catalog add-on's id"
 	name="" kind="" ports="" units=()
@@ -162,10 +173,10 @@ service)
 	id="${2:-}" action="${3:-}"
 	need "$id"
 	[[ "$action" =~ ^(start|stop|restart)$ ]] || die "start, stop or restart"
-	units=$(addon_get "$id" UNITS)
-	[[ -n "$units" ]] || die "$(addon_get "$id" NAME) has no service to $action"
+	list=$(addon_get "$id" UNITS)
+	[[ -n "$list" ]] || die "$(addon_get "$id" NAME) has no service to $action"
 	# shellcheck disable=SC2086
-	systemctl "$action" $units
+	systemctl "$action" $list
 	echo "$(addon_get "$id" NAME): ${action/stop/stopp}ed"
 	;;
 

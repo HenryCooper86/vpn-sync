@@ -162,7 +162,8 @@ if [[ $firewalld == 1 && "$port/$proto" != "$old_port/$old_proto" ]]; then
 	firewall-cmd -q --permanent --remove-port="$old_port/$old_proto" 2>/dev/null || true
 fi
 # the firewall unit inserted its FORWARD rules on top: put the pause chain first again
-[[ $DRY == 1 ]] || { drop_lock; usage_collect; }
+# (and open setup pages show the new port)
+[[ $DRY == 1 ]] || { sub_refresh; drop_lock; usage_collect; }
 
 [[ $DRY == 1 ]] || logger -t vpn-sync "$vpn moved from ${old_proto^^} $old_port to ${proto^^} $port ($n profiles rewritten; backup $bk)"
 echo "$vpn now listens on ${proto^^} $port (was ${old_proto^^} $old_port); rewrote $n client profile(s)"

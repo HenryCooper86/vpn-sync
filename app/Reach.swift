@@ -22,6 +22,7 @@ extension Model {
             return ServerPort(vpn: String(x[1]), proto: String(x[2]), port: n)
         }
         if let live = watchers[s]?.ports, !live.isEmpty { ports = live }
+        ports.removeAll { $0.vpn == "ssh2" }       // not a VPN: nothing to say about it when it's closed
         // a server reached through another one has no public SSH
         if !(configValue("JUMP", server: s) ?? "").isEmpty { ports.removeAll { $0.vpn == "ssh" } }
         return (ProbeKeys(text: text), ports)
@@ -150,6 +151,7 @@ struct ReachBanner: View {
                         .font(.callout.weight(.semibold))
                     Text(m.getsThrough(working, server: server))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    NetworkHint(server: server)
                 }
                 Spacer()
                 Button("Check Again") { Task { await m.checkReach(server) } }

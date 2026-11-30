@@ -5,6 +5,7 @@ struct ServersView: View {
     @EnvironmentObject var store: Store
     @State private var path = NavigationPath()
     @State private var settings = false
+    @ObservedObject private var router = Router.shared
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -36,6 +37,13 @@ struct ServersView: View {
             .onChange(of: store.pendingImport) { _, d in if d != nil { settings = false } }     // the import sheet is next
             .refreshable { for l in store.live.values { l.restart() } }
             .onAppear { openRequestedScreen() }
+            .onChange(of: router.server, initial: true) { _, name in
+                guard let name else { return }
+                router.server = nil
+                guard store.server(name) != nil else { return }
+                settings = false
+                path = NavigationPath(); path.append(name)
+            }
         }
     }
 
@@ -107,13 +115,16 @@ struct ServerCard: View {
             }
             let names = live.onlineNames.sorted()
             if !names.isEmpty {
-                Text(names.prefix(4).joined(separator: listSep) + (names.count > 4 ? String(localized: " and \(names.count - 4) more") : ""))
+                Text(names.prefix(4).map(live.title).joined(separator: listSep) + (names.count > 4 ? String(localized: " and \(names.count - 4) more") : ""))
                     .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
             }
             let a = live.limitAttention
             if a.paused + a.near > 0 {
                 Text([a.paused > 0 ? String(localized: "\(a.paused) paused") : nil, a.near > 0 ? String(localized: "\(a.near) near a limit") : nil].compactMap { $0 }.joined(separator: clauseSep))
                     .font(.footnote.weight(.medium)).foregroundStyle(.orange)
+            }
+            if let k = live.upkeep?.summary {
+                Label(k, systemImage: "wrench.and.screwdriver.fill").font(.footnote.weight(.medium)).foregroundStyle(.orange)
             }
         }
         .card()

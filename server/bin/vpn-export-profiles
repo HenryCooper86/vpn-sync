@@ -3,6 +3,7 @@
 #   vpn-export-profiles                 a tar.gz of all of them on stdout:
 #     OpenVPN/<name>.ovpn   WireGuard/<name>.conf   WireGuard/<name>-wireguard-qr.png
 #     Reality/<name>.txt (a vless:// link)   Reality/<name>-reality-qr.png
+#     Links/<add-on>/<name>.txt   Links/<add-on>/<name>-qr.png   (AmneziaWG: Links/amneziawg/<name>.conf)
 #   vpn-export-profiles --list          one line per device (tab separated):
 #                                       DEVICE <name> <openvpn 0|1> <wireguard 0|1> <always 0, was IKEv2> <reality 0|1>
 #   vpn-export-profiles --device NAME   that device's files as an uncompressed tar (same layout)
@@ -13,6 +14,14 @@ set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
 require_root
+
+# AmneziaWG's per-device files: profiles, so not among link_files
+awg_profiles() {
+	local f
+	addon_on amneziawg || return 0
+	for f in "$LINKS_DIR"/amneziawg/*.conf; do [[ -s "$f" ]] && echo "$f"; done
+	return 0
+}
 
 mode=all device=""
 case "${1:-}" in
@@ -40,6 +49,7 @@ if [[ $mode == hashes ]]; then
 	while IFS= read -r f; do n=${f##*/}; printf 'FILE\t%s\twireguard\t%s\n' "${n%.conf}" "$(h "$f")"; done < <(wg_profiles)
 	while IFS= read -r f; do n=${f##*/}; printf 'FILE\t%s\treality\t%s\n' "${n%.txt}" "$(h "$f")"; done < <(reality_profiles)
 	while IFS= read -r f; do n=${f##*/}; d=${f%/*}; printf 'FILE\t%s\t%s\t%s\n' "${n%.txt}" "${d##*/}" "$(h "$f")"; done < <(link_files)
+	while IFS= read -r f; do n=${f##*/}; printf 'FILE\t%s\tamneziawg\t%s\n' "${n%.conf}" "$(h "$f")"; done < <(awg_profiles)
 	exit 0
 fi
 
@@ -61,14 +71,14 @@ while IFS= read -r f; do
 	qr="${f%.txt}-reality-qr.png"
 	[[ -f "$qr" ]] && cp -p "$qr" "$stage/Reality/"
 done < <(reality_profiles)
-# add-on links: Links/<add-on>/<name>.txt and <name>-qr.png
+# add-on links: Links/<add-on>/<name>.txt (or .conf) and <name>-qr.png
 while IFS= read -r f; do
 	mine "$f" || continue
 	a=${f%/*}; a=${a##*/}
 	mkdir -p "$stage/Links/$a"
 	cp -p "$f" "$stage/Links/$a/"
-	[[ -f "${f%.txt}-qr.png" ]] && cp -p "${f%.txt}-qr.png" "$stage/Links/$a/"
-done < <(link_files)
+	[[ -f "${f%.*}-qr.png" ]] && cp -p "${f%.*}-qr.png" "$stage/Links/$a/"
+done < <(link_files; awg_profiles)
 if [[ $mode == device ]]; then
 	[[ -n "$(ls -A "$stage/OpenVPN" "$stage/WireGuard" "$stage/Reality" "$stage/Links")" ]] || { echo "no device named '$device'" >&2; exit 66; }
 	tar cf - -C "$stage" OpenVPN WireGuard Reality Links

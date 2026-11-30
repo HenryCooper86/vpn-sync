@@ -32,6 +32,10 @@
 #                                         Shadowsocks and TUIC servers
 #   vpn-sync sub <server> push DEVICE OTHER_SERVER [NAME_THERE]   add this device's servers to the same
 #                                         person's address on another server
+#   vpn-sync sub <server> invite DEVICE [--hours N] | uninvite DEVICE | invites
+#                                         a one-time page that sets the device up (its profiles, links and
+#                                         QR codes), to send to whoever has it: good for N hours (24), and
+#                                         15 minutes once opened. Whoever opens it first gets its keys
 #   vpn-sync speed <server> [--mb N]      latency, download and upload to it, and through its VPN
 #                                         when this Mac is connected to one
 #   vpn-sync ports set <server> openvpn <port> [tcp|udp]
@@ -43,10 +47,26 @@
 #   vpn-sync ports open <server>          allow every VPN port in the Lightsail firewall (install
 #                                         does this too)
 #
+#   vpn-sync ssh-port <server> status | on [port] | off
+#                                         a second SSH port (default 8447, keys only), for networks that
+#                                         block the first; on Lightsail its port is opened and closed too.
+#                                         VPN Sync then tries it when the first doesn't answer
+#   vpn-sync networks <server> [--raw]    which VPN works from which network, and which is cut off there
+#                                         (the last 7 days; the one you're on is marked)
+#   vpn-sync split <server> <device>      copies of its profiles that send China's addresses directly and
+#                                         the rest through the VPN, in Split/ next to the others; a sync
+#                                         keeps them current. Needs the table of "geo update"
+#
 # Services:
 #   vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 #   vpn-sync service <server> ADDON_ID <start|stop|restart|status>
 #   vpn-sync reboot <server>              reboot the whole server
+#   vpn-sync update <server> [status | check [--now] | apply xray|sing-box|all]
+#                                         whether it needs a reboot, its security updates, and newer
+#                                         versions of what VPN Sync installed; apply installs those
+#                                         (a version that doesn't start is taken back)
+#   vpn-sync rekey <server> <device>      new keys for a device on every VPN (its old profiles stop
+#                                         working; its usage, limit and settings stay), then syncs
 #
 # Data usage and limits (counted on the server every minute; sizes like 500MB, 5GB, 1.5TB):
 #   vpn-sync usage [server...]            today's and this month's usage per device, its limit,
@@ -63,6 +83,17 @@
 #                                         paused after that, and a later date or never brings it back
 #   vpn-sync pause <server> <device>      block its traffic (it stays connected; nothing is revoked)
 #   vpn-sync resume <server> <device>     unblock it (a limit pause stays lifted until the period ends)
+#   vpn-sync label <server> <device> <text> | --clear       what to call it (its name stays)
+#   vpn-sync cap <server> <device> [--down MBIT] [--up MBIT] | --clear
+#                                         its top speed on OpenVPN and WireGuard, in Mbit/s (0: none)
+#   vpn-sync hours <server> <device> <spec | always>
+#                                         when it has internet: "1-5 07:00-22:00;6-7 08:00-23:30"
+#                                         (1 is Monday; 22:00-06:00 runs past midnight)
+#   vpn-sync person <server> [list]       who has which devices, and their data together
+#   vpn-sync person <server> set <device> <person | none>
+#   vpn-sync person <server> limit <person> [--daily SIZE] [--monthly SIZE] [--action alert|pause] | --clear
+#   vpn-sync person <server> expire <person> <yyyy-mm-dd | 30d | never>
+#   vpn-sync person <server> pause|resume <person>          all of their devices
 #
 # The last 24 hours (recorded on the server every minute, kept 7 days):
 #   vpn-sync report <server> [device] [--hours N]
@@ -123,6 +154,7 @@
 #                           [--jump SERVER --private-ip IP] [--region R] [--hostkey-line LINE]
 #   vpn-sync server edit NAME [--host H] [--user U] [--key FILE.pem] [--port N]
 #                           [--jump SERVER|none] [--private-ip IP] [--region R|none]
+#                           [--alt-port N|none]   (SSH's second port; "ssh-port on" sets it)
 #   vpn-sync server remove NAME
 #   vpn-sync server rename OLD NEW        (also renames its Desktop folder)
 #   vpn-sync server probe NAME            what's installed (KEY=VALUE lines)
@@ -150,8 +182,8 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" addon alerts backup restore sub speed probe-info report status watch ports usage limits limit expire pause resume service aws geo reboot server "
-SIDE_FILES="last-ip ports closed-ports probe sub-ports"      # kept per server next to NAME.conf
+COMMANDS=" addon alerts backup restore sub speed probe-info report status watch ports usage limits limit expire pause resume service aws geo reboot server update ssh-port rekey label person cap hours networks split "
+SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
 die()  { printf 'vpn-sync: %s\n' "$*" >&2; exit 1; }
@@ -161,6 +193,7 @@ upper() { printf '%s' "$1" | tr 'a-z' 'A-Z'; }
 
 STAGES=()
 VIA_MODE="" VIA_ADDR=""
+VIA_PORT="" VIA_JPORT=""        # the port that answered, and the jump server's when it isn't its usual one
 TTY_WAS=""
 # ask_hidden VAR PROMPT: from the terminal, with echo off before the prompt shows (read -s turns it off
 # after, and shows what's typed or pasted until then)
@@ -181,11 +214,14 @@ read_server() { # sets S_* globals for server $1; its key file may be missing
 	[ -f "$cfg" ] || die "no server named '$1' (see: vpn-sync server list)"
 	HOST="" SSH_USER=ubuntu SSH_KEY="" SSH_PORT=22 HOST_ALIAS="" JUMP="" PRIVATE_IP=""
 	TUNNEL_IPS="$DEFAULT_TUNNELS" DEST_PARENT="$HOME/Desktop" LIGHTSAIL_REGION="" LIGHTSAIL_INSTANCE="$1"
+	ALT_PORT=""
 	# shellcheck disable=SC1090
 	. "$cfg"
 	S_NAME="$1" S_HOST="$HOST" S_USER="$SSH_USER" S_KEY="$SSH_KEY" S_PORT="$SSH_PORT"
 	S_ALIAS="${HOST_ALIAS:-$(slug "$1")}" S_JUMP="$JUMP" S_PRIVATE_IP="$PRIVATE_IP"
 	S_TUNNELS="$TUNNEL_IPS" S_DEST="$DEST_PARENT" S_REGION="$LIGHTSAIL_REGION" S_INSTANCE="$LIGHTSAIL_INSTANCE"
+	S_ALT=""; [[ "$ALT_PORT" =~ ^[0-9]{1,5}$ ]] && [ "$ALT_PORT" != "$SSH_PORT" ] && S_ALT="$ALT_PORT"
+	VIA_PORT="$S_PORT" VIA_JPORT=""
 	S_STATE="$CONFIG_DIR/$1.last-ip"
 	S_MUX=$(/sbin/md5 -qs "$S_ALIAS" | cut -c1-16)
 	S_LAST=""; [ -f "$S_STATE" ] && S_LAST=$(cat "$S_STATE")
@@ -208,6 +244,7 @@ write_server() { # write_server NAME (uses W_* globals)
 		echo "SSH_USER=$W_USER"
 		echo "SSH_KEY=\"$W_KEY\""
 		echo "SSH_PORT=$W_PORT"
+		[ -n "$W_ALT" ] && echo "ALT_PORT=$W_ALT"
 		echo "HOST_ALIAS=$W_ALIAS"
 		[ -n "$W_JUMP" ] && echo "JUMP=$W_JUMP"
 		[ -n "$W_PRIVATE_IP" ] && echo "PRIVATE_IP=$W_PRIVATE_IP"
@@ -217,6 +254,11 @@ write_server() { # write_server NAME (uses W_* globals)
 		echo "LIGHTSAIL_INSTANCE=$W_INSTANCE"
 	} > "$tmp"
 	chmod 600 "$tmp"; mv "$tmp" "$cfg"
+}
+
+keep_server() { # W_* from the loaded server: what an edit leaves as it is
+	W_HOST="$S_HOST" W_USER="$S_USER" W_PORT="$S_PORT" W_ALT="$S_ALT" W_ALIAS="$S_ALIAS" W_JUMP="$S_JUMP" W_KEY="$S_KEY"
+	W_PRIVATE_IP="$S_PRIVATE_IP" W_TUNNELS="$S_TUNNELS" W_DEST="$S_DEST" W_REGION="$S_REGION" W_INSTANCE="$S_INSTANCE"
 }
 
 import_key() { # import_key FILE SERVER -> prints stored path (a bad key leaves the stored one alone)
@@ -248,7 +290,7 @@ mux_dir() {
 MUX_DIR=$(mux_dir || true)
 
 base_ssh_opts() { # for the loaded server; prints nothing, sets SSH_OPTS array
-	SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=7 -o IdentitiesOnly=yes -i "$S_KEY" -p "$S_PORT"
+	SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=7 -o IdentitiesOnly=yes -i "$S_KEY" -p "${VIA_PORT:-$S_PORT}"
 		-o HostKeyAlias="$S_ALIAS" -o UserKnownHostsFile="\"$KNOWN_HOSTS\"" -o StrictHostKeyChecking=yes
 		-o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o LogLevel=ERROR)
 	# per server, not only per address: servers share tunnel addresses (10.7.0.1 on every one), and
@@ -257,9 +299,9 @@ base_ssh_opts() { # for the loaded server; prints nothing, sets SSH_OPTS array
 	return 0
 }
 
-jump_proxy() { # jump_proxy JUMPSERVER -> ProxyCommand string through that server's best address
-	local j="$1" addr
-	( load_server "$j"
+jump_proxy() { # jump_proxy JUMPSERVER [PORT] -> ProxyCommand string through that server's best address
+	local j="$1" port="${2:-}" addr
+	( load_server "$j"; port="${port:-$S_PORT}"
 	  addr="$S_LAST"; [ -n "$addr" ] || addr="$S_HOST"
 	  [ -n "$addr" ] || exit 1
 	  # reuses the jump server's shared connection when there is one (never starts one: -W can't)
@@ -267,7 +309,7 @@ jump_proxy() { # jump_proxy JUMPSERVER -> ProxyCommand string through that serve
 	  # (quoted for the shell ssh runs it with, and the list of files also for ssh itself)
   q() { printf '%q' "$1" | sed 's/%/%%/g'; }
   printf 'ssh -o BatchMode=yes -o ConnectTimeout=7 -o IdentitiesOnly=yes -i %s -p %s -o HostKeyAlias=%s -o UserKnownHostsFile=%s -o StrictHostKeyChecking=yes -o LogLevel=ERROR %s-W %%h:%%p %s@%s' \
-		"$(q "$S_KEY")" "$S_PORT" "$S_ALIAS" "$(q "\"$KNOWN_HOSTS\"")" "$mux" "$S_USER" "$addr" )
+		"$(q "$S_KEY")" "$port" "$S_ALIAS" "$(q "\"$KNOWN_HOSTS\"")" "$mux" "$S_USER" "$addr" )
 }
 
 # ssh_run MODE ADDR CMD...   MODE: direct | jump
@@ -277,12 +319,16 @@ ssh_run() {
 	# SSH_EXEC=1 replaces this process with ssh, so stopping vpn-sync stops the connection
 	local ex=""; [ "${SSH_EXEC:-0}" = 1 ] && ex=exec
 	if [ "$mode" = jump ]; then
-		local proxy; proxy=$(jump_proxy "$S_JUMP") || return 255
+		local proxy; proxy=$(jump_proxy "$S_JUMP" "$VIA_JPORT") || return 255
 		$ex ssh "${SSH_OPTS[@]}" -o ProxyCommand="$proxy" "$S_USER@$addr" "$@"
 	else
 		$ex ssh "${SSH_OPTS[@]}" "$S_USER@$addr" "$@"
 	fi
 }
+
+# rq TEXT: quoted for the server's shell, whatever is in it. Every text that isn't checked against a narrow
+# pattern goes through this.
+rq() { printf "'%s'" "$(printf '%s' "$1" | LC_ALL=C sed "s/'/'\\\\''/g")"; }
 
 sudo_prefix() { [ "$S_USER" = root ] && echo "" || echo "sudo -n "; }
 
@@ -648,9 +694,10 @@ geo_cmd() {
 	esac
 }
 
-# connect: sets VIA_MODE/VIA_ADDR to the first route that answers with the pinned key
+# connect: sets VIA_MODE/VIA_ADDR (and VIA_PORT, VIA_JPORT) to the first route that answers with the pinned
+# key. Each address is tried on the usual SSH port and then, when there's one, on the second.
 connect() {
-	local forced="$1" cands="" c mode addr tried="" aws_ip=""
+	local forced="$1" cands="" c mode addr tried="" aws_ip="" jalt="" p ports what
 	if [ -n "$forced" ]; then
 		cands="direct:$forced"
 	else
@@ -663,6 +710,7 @@ connect() {
 		for c in $S_TUNNELS; do cands="$cands direct:$c"; done
 	fi
 	VIA_MODE="" VIA_ADDR=""
+	[ -z "$S_JUMP" ] || jalt=$( read_server "$S_JUMP" 2>/dev/null; printf '%s' "$S_ALT" ) || jalt=""
 	for c in $cands; do
 		if [ "$c" = lightsail ]; then
 			[ -n "$S_REGION" ] && [ -z "$S_JUMP" ] || continue
@@ -674,12 +722,21 @@ connect() {
 		case " $tried " in *" $c "*) continue ;; esac
 		tried="$tried $c"
 		mode="${c%%:*}" addr="${c#*:}"
-		if [ "$mode" = jump ]; then printf '  trying %-16s ' "$addr via $S_JUMP"; else printf '  trying %-16s ' "$addr"; fi
-		if ssh_run "$mode" "$addr" true </dev/null 2>/dev/null; then
-			info "ok"; VIA_MODE="$mode" VIA_ADDR="$addr"; return 0
-		fi
-		info "no answer"
+		# through a jump server it's the jump server's port that a network may block
+		if [ "$mode" = jump ]; then ports="usual $jalt"; else ports="usual $S_ALT"; fi
+		for p in $ports; do
+			what="$addr"; [ "$mode" != jump ] || what="$addr via $S_JUMP"
+			[ "$p" = usual ] || what="$what (port $p)"
+			VIA_PORT="$S_PORT" VIA_JPORT=""
+			if [ "$p" != usual ]; then if [ "$mode" = jump ]; then VIA_JPORT="$p"; else VIA_PORT="$p"; fi; fi
+			printf '  trying %-16s ' "$what"
+			if ssh_run "$mode" "$addr" true </dev/null 2>/dev/null; then
+				info "ok"; VIA_MODE="$mode" VIA_ADDR="$addr"; return 0
+			fi
+			info "no answer"
+		done
 	done
+	VIA_PORT="$S_PORT" VIA_JPORT=""
 	return 1
 }
 
@@ -691,6 +748,41 @@ need_tool() {
 	remote "test -x /usr/local/sbin/$2" </dev/null || rc=$?
 	[ $rc -ne 255 ] || die "lost the connection to $1"
 	[ $rc -eq 0 ] || die "$1 $3 (run: vpn-sync server install $1)"
+}
+
+# tool_run SERVER TOOL ARGS: the answer of a tool on the server, in OUT. When it fails, what it said goes to
+# stderr and its exit code is ours.
+tool_run() {
+	local rc=0
+	OUT=$(remote "$(sudo_prefix)/usr/local/sbin/$2 $3" </dev/null 2>&1) || rc=$?
+	[ $rc -ne 0 ] || return 0
+	[ $rc -ne 255 ] || die "lost the connection to $1"
+	# an older tool doesn't know the command, and answers with all of its help
+	if [ $rc -eq 64 ] && [ "$(grep -c "^ *$2 " <<< "$OUT" || true)" -ge 3 ]; then too_old "$1"; fi
+	printf '%s\n' "$OUT" >&2
+	exit $rc
+}
+too_old() { die "$1 can't do this yet: its server tools are too old (run: vpn-sync server install $1)"; }
+
+device_name() { # dies unless $1 is a device name that can't be taken for an option
+	[[ "$1" =~ $NAME_RE && "$1" != -* ]] || die "device name: letters, digits, - and _ (max 15)"
+}
+
+# clean_text WHAT TEXT: the text without the spaces around it; dies when the server wouldn't take it
+clean_text() {
+	/usr/bin/python3 -I -c '
+import os, sys, unicodedata
+what = sys.argv[1]
+try: t = os.fsencode(sys.argv[2]).decode("utf-8").strip()
+except UnicodeDecodeError: t = ""
+if not 1 <= len(t) <= 40 or t[0] in "-@" or any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in t):
+    sys.exit("vpn-sync: " + what + ": 1 to 40 characters, not starting with - or @")
+sys.stdout.buffer.write(t.encode("utf-8"))' "$1" "$2"
+}
+
+mac_tz() { # " --tz AREA/CITY" of this Mac, whose days and hours limits follow; nothing when unknown
+	local tz; tz=$(readlink /etc/localtime 2>/dev/null | sed -n 's#.*/zoneinfo/##p')
+	if [[ "$tz" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]]; then printf ' --tz %s' "$tz"; fi
 }
 
 # server_names [NAME...]: fills LIST with those servers, or all of them
@@ -825,7 +917,7 @@ sync_server() {
 	n_ovpn=$(ls "$stage/OpenVPN" | grep -c '\.ovpn$' || true)
 	n_wg=$(ls "$stage/WireGuard" | grep -c '\.conf$' || true)
 	n_rl=$(ls "$stage/Reality" | grep -c '\.txt$' || true)
-	n_ln=$(find "$stage/Links" -name '*.txt' | wc -l | tr -d ' ')
+	n_ln=$(find "$stage/Links" \( -name '*.txt' -o -name '*.conf' \) | wc -l | tr -d ' ')     # AmneziaWG has .conf files
 
 	if [ -n "$old_dir" ] && [ ! -e "$dest" ]; then
 		mv "$old_dir" "$dest" || { info "  ! couldn't rename ${old_dir##*/}; nothing saved"; return 1; }
@@ -843,7 +935,11 @@ sync_server() {
 		info "  ! couldn't save the profiles in $dest (is there space, and may VPN Sync use that folder?); the old ones are kept"
 		return 1
 	fi
-	for k in OpenVPN WireGuard Reality Links; do
+	if [ -d "$dest/Split" ] && ! split_again "$dest/Split" "$fresh" "$ip"; then
+		rm -rf "$fresh" 2>/dev/null || true
+		info "  ! couldn't save the profiles in $dest; the old ones are kept"; return 1
+	fi
+	for k in OpenVPN WireGuard Reality Links Split; do
 		if ! { rm -rf "${dest:?}/$k" && { [ ! -d "$fresh/$k" ] || mv "$fresh/$k" "$dest/"; }; }; then
 			info "  ! couldn't replace $dest/$k; the new files are in $fresh"; return 1
 		fi
@@ -881,8 +977,8 @@ server_list() {
 	done
 }
 
-parse_server_opts() { # fills O_* from args; O_JUMP and O_REGION are "-" when not given
-	O_HOST="" O_USER="" O_KEY="" O_PORT="" O_JUMP="-" O_PRIVATE_IP="" O_REGION="-" O_HOSTKEY=""
+parse_server_opts() { # fills O_* from args; O_JUMP, O_REGION and O_ALT are "-" when not given
+	O_HOST="" O_USER="" O_KEY="" O_PORT="" O_JUMP="-" O_PRIVATE_IP="" O_REGION="-" O_HOSTKEY="" O_ALT="-"
 	while [ $# -gt 0 ]; do
 		case "$1" in --*) [ $# -ge 2 ] || die "$1 needs a value" ;; esac
 		case "$1" in
@@ -890,6 +986,8 @@ parse_server_opts() { # fills O_* from args; O_JUMP and O_REGION are "-" when no
 			--user) O_USER="${2:-}"; [[ "$O_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "--user: invalid user name"; shift ;;
 			--key) O_KEY="${2:-}"; shift ;;
 			--port) O_PORT="${2:-}"; [[ "$O_PORT" =~ ^[0-9]{1,5}$ ]] && [ "$O_PORT" -ge 1 ] && [ "$O_PORT" -le 65535 ] || die "--port: 1-65535"; shift ;;
+			--alt-port) O_ALT="$2"; [ "$O_ALT" = none ] && O_ALT=""
+				[ -z "$O_ALT" ] || { [[ "$O_ALT" =~ ^[0-9]{1,5}$ ]] && O_ALT=$((10#$O_ALT)) && [ "$O_ALT" -ge 1 ] && [ "$O_ALT" -le 65535 ]; } || die "--alt-port: 1-65535 or none"; shift ;;
 			--jump) O_JUMP="${2:-}"; shift ;;
 			--private-ip) O_PRIVATE_IP="${2:-}"; [[ "$O_PRIVATE_IP" =~ $IPV4_RE ]] || die "--private-ip: not an IPv4 address"; shift ;;
 			--region) O_REGION="$2"; [ "$O_REGION" = none ] && O_REGION=""   # none or "": not on Lightsail
@@ -979,7 +1077,7 @@ server_add() {
 	W_KEY=$(import_key "$O_KEY" "$name")
 	W_HOST="$O_HOST" W_USER="${O_USER:-ubuntu}" W_PORT="${O_PORT:-22}" W_ALIAS=$(slug "$name")
 	W_JUMP="$O_JUMP" W_PRIVATE_IP="$O_PRIVATE_IP" W_TUNNELS="$DEFAULT_TUNNELS" W_DEST="$HOME/Desktop"
-	W_REGION="$O_REGION" W_INSTANCE="$name"
+	W_REGION="$O_REGION" W_INSTANCE="$name" W_ALT=""; [ "$O_ALT" = "-" ] || W_ALT="$O_ALT"
 	# a renamed server keeps its alias, so this name's may be taken
 	local i=2; while alias_used "$W_ALIAS"; do W_ALIAS="$(slug "$name")-$i"; i=$((i + 1)); done
 	pin_hostkey "$W_ALIAS" "$hk"
@@ -996,15 +1094,16 @@ server_edit() {
 	local name="$1"; shift
 	read_server "$name"                    # its key may be missing: --key brings it back
 	parse_server_opts "$@"
-	W_HOST="${O_HOST:-$S_HOST}" W_USER="${O_USER:-$S_USER}" W_PORT="${O_PORT:-$S_PORT}" W_ALIAS="$S_ALIAS"
-	W_JUMP="$S_JUMP"; [ "$O_JUMP" != "-" ] && W_JUMP="$O_JUMP"; [ "$W_JUMP" = none ] && W_JUMP=""
+	keep_server
+	W_HOST="${O_HOST:-$S_HOST}" W_USER="${O_USER:-$S_USER}" W_PORT="${O_PORT:-$S_PORT}"
+	[ "$O_ALT" = "-" ] || W_ALT="$O_ALT"
+	[ "$O_JUMP" != "-" ] && W_JUMP="$O_JUMP"; [ "$W_JUMP" = none ] && W_JUMP=""
 	[ -z "$W_JUMP" ] || [ -f "$CONFIG_DIR/$W_JUMP.conf" ] || die "jump server '$W_JUMP' isn't configured"
 	[ "$W_JUMP" != "$name" ] || die "a server can't jump through itself"
 	W_PRIVATE_IP="${O_PRIVATE_IP:-$S_PRIVATE_IP}"
 	[ -z "$W_JUMP" ] || [ -n "$W_PRIVATE_IP" ] || die "--jump needs --private-ip"
-	W_TUNNELS="$S_TUNNELS" W_DEST="$S_DEST" W_REGION="$S_REGION" W_INSTANCE="$S_INSTANCE"
 	[ "$O_REGION" = "-" ] || W_REGION="$O_REGION"
-	W_KEY="$S_KEY"; [ -n "$O_KEY" ] && W_KEY=$(import_key "$O_KEY" "$name")
+	[ -n "$O_KEY" ] && W_KEY=$(import_key "$O_KEY" "$name")
 	[ -n "$O_HOSTKEY" ] && pin_hostkey "$W_ALIAS" "$O_HOSTKEY"
 	write_server "$name"
 	# only a new address: the last one it answered on stays when the host didn't change
@@ -1036,9 +1135,7 @@ server_rename() { # server_rename OLD NEW: display name only; host key pin and L
 	local same=0; [ "$(slug "$old")" = "$(slug "$new")" ] && [ "$CONFIG_DIR/$old.conf" -ef "$CONFIG_DIR/$new.conf" ] && same=1
 	[ $same -eq 1 ] || [ ! -e "$CONFIG_DIR/$new.conf" ] || die "a server named '$new' already exists"
 	read_server "$old"
-	W_HOST="$S_HOST" W_USER="$S_USER" W_PORT="$S_PORT" W_ALIAS="$S_ALIAS" W_JUMP="$S_JUMP"
-	W_PRIVATE_IP="$S_PRIVATE_IP" W_TUNNELS="$S_TUNNELS" W_DEST="$S_DEST" W_REGION="$S_REGION" W_INSTANCE="$S_INSTANCE"
-	W_KEY="$S_KEY"
+	keep_server
 	if [ "$S_KEY" = "$KEYS_DIR/$old.pem" ] && [ -f "$S_KEY" ]; then   # our own copy of the key follows the name
 		mv "$KEYS_DIR/$old.pem" "$KEYS_DIR/$new.pem"; W_KEY="$KEYS_DIR/$new.pem"
 	fi
@@ -1174,7 +1271,7 @@ ports_server() {
 	snap=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-status" </dev/null) || die "$name: couldn't read its status"
 	grep -q "^PORT	" <<< "$snap" || die "$name's server tools don't report ports yet (run: vpn-sync server install $name)"
 	awk -F'\t' -v wgwin=180 '
-		function label(v) { return v=="openvpn" ? "OpenVPN" : v=="wireguard" ? "WireGuard" : v=="reality" ? "Reality" : v=="ssh" ? "SSH" : v }
+		function label(v) { return v=="openvpn" ? "OpenVPN" : v=="wireguard" ? "WireGuard" : v=="reality" ? "Reality" : v=="ssh" ? "SSH" : v=="ssh2" ? "SSH 2nd" : v }
 		function addr(ip, p) { if (ip=="" || ip=="-") return "unknown"; if (index(ip, ":")) ip="[" ip "]"; return (p=="" || p=="-") ? ip : ip ":" p }
 		$1=="SNAPSHOT" { now=$2 }
 		$1=="PORT" { k=$2 SUBSEP toupper($3); if (!(k in pl)) { ko[++nk]=k; pv[k]=$2; pp[k]=toupper($3) } pl[k]=(k in pl) ? pl[k] ", " $4 : $4 }
@@ -1183,8 +1280,8 @@ ports_server() {
 		END {
 			for (i=1; i<=nk; i++) { k=ko[i]; t=pp[k] " " pl[k]; srv[pv[k]]=(pv[k] in srv) ? srv[pv[k]] ", " t : t }
 			printf "%-10s %s\n", "LISTENS", "PORT"
-			split("openvpn wireguard reality ssh", order, " ")
-			for (i=1; i<=4; i++) if (order[i] in srv) { printf "%-10s %s\n", label(order[i]), srv[order[i]]; shown[order[i]]=1 }
+			split("openvpn wireguard reality ssh ssh2", order, " ")
+			for (i=1; i<=5; i++) if (order[i] in srv) { printf "%-10s %s\n", label(order[i]), srv[order[i]]; shown[order[i]]=1 }
 			for (i=1; i<=nk; i++) { t=pv[ko[i]]; if (!(t in shown)) { printf "%-10s %s\n", label(t), srv[t]; shown[t]=1 } }   # add-ons
 			print ""
 			if (nr == 0) { print "no devices connected"; exit }
@@ -1230,7 +1327,7 @@ fw_open_all() {
 	local snap vpn proto port rule P
 	[ -n "$S_REGION" ] || return 0
 	snap=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-status" </dev/null 2>/dev/null) || return 0
-	local want; want=$(awk -F'\t' '$1=="PORT" && $2!="ssh" {print $2, $3, $4}' <<< "$snap")
+	local want; want=$(awk -F'\t' '$1=="PORT" && $2!="ssh" && $2!="ssh2" {print $2, $3, $4}' <<< "$snap")
 	[ -n "$want" ] || return 0
 	printf '%s\n' "$want" > "$CONFIG_DIR/$S_NAME.ports"
 	if ! have_lightsail; then
@@ -1318,7 +1415,7 @@ fw_vpn_ports() {
 	local cache="$CONFIG_DIR/$S_NAME.ports" snap="" want=""
 	if [ -n "$VIA_MODE" ] || connect "" >/dev/null 2>&1; then
 		snap=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-status" </dev/null 2>/dev/null) || snap=""
-		want=$(awk -F'\t' '$1=="PORT" && $2!="ssh" {print $2, $3, $4}' <<< "$snap")
+		want=$(awk -F'\t' '$1=="PORT" && $2!="ssh" && $2!="ssh2" {print $2, $3, $4}' <<< "$snap")
 	fi
 	if [ -n "$want" ]; then printf '%s\n' "$want" > "$cache"
 	elif [ -f "$cache" ]; then want=$(cat "$cache"); fi
@@ -1620,12 +1717,20 @@ usage_table() {
 	rows=$(awk -F'\t' -v only="${1:-0}" -v dev="${2:-}" "$AWK_SZ"'
 		$1=="USAGE" { n[$2]=1; td[$2]=$3+$4; md[$2]=$5+$6 }
 		$1=="LIMIT" { n[$2]=1; ld[$2]=$3; lm[$2]=$4; la[$2]=$5 }
-		$1=="PAUSED" { n[$2]=1; p[$2]=$3 }
+		$1=="PAUSED" { n[$2]=1; p[$2]=$3; by[$2]=$5 }
 		$1=="EXPIRY" { n[$2]=1; ex[$2]=$3 }
+		$1=="PERSON" { n[$2]=1; who[$2]=$3 }
+		$1=="PEXPIRY" { pex[$2]=$3 }
+		$1=="LABEL" { n[$2]=1; lb[$2]=$3 }
+		$1=="HOURS" { n[$2]=1; hr[$2]=$3 }
+		$1=="CAP" { n[$2]=1; cap[$2]=($3 > 0 ? " " $3/1000 " down" : "") ($4 > 0 ? " " $4/1000 " up" : "") }
 		END {
 			for (d in n) {
 				if (dev != "" && d != dev) continue
-				if (only && !(d in ld) && !(d in p) && !(d in ex)) continue
+				# the last day is its own or its person'"'"'s, whichever comes first
+				of=""; w=who[d]
+				if (w != "" && (w in pex) && (!(d in ex) || pex[w] < ex[d])) { ex[d]=pex[w]; of=" (" w ")" }
+				if (only && !(d in ld) && !(d in p) && !(d in ex) && !(d in hr) && !(d in cap)) continue
 				lim="-"; used="-"; f=0
 				if (d in ld) {
 					lim=""
@@ -1635,8 +1740,13 @@ usage_table() {
 					lim=lim (la[d]=="pause" ? ", pause" : ", alert")
 				}
 				st="active"
-				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : "paused by you"
-				if (d in ex) st=st (p[d]=="expired" ? " after " : ", until ") ex[d]
+				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : (p[d]=="hours") ? "outside its hours" : "paused by you"
+				if (by[d] != "" && p[d] != "expired") st=st " (" by[d] ")"
+				if (d in ex) st=st (p[d]=="expired" ? " after " : ", until ") ex[d] of
+				if (d in hr) st=st ", hours " hr[d]
+				if (cap[d] != "") st=st ", at most" cap[d] " Mbit/s"
+				t=lb[d]; if (w != "") t=t (t=="" ? "" : ", ") w
+				if (t != "") st=st "  [" t "]"
 				printf "%d\t%d\t%.0f\t%s\t%-16s %9s %9s  %-32s %-13s %s\n", (d in p) ? 0 : 1, f*1000, md[d], d,
 					d, sz(td[d]), sz(md[d]), lim, used, st
 			}
@@ -1644,6 +1754,19 @@ usage_table() {
 	[ -n "$rows" ] || return 1
 	printf '%-16s %9s %9s  %-32s %-13s %s\n' DEVICE TODAY MONTH LIMIT USED STATE
 	printf '%s\n' "$rows"
+}
+
+limit_opts() { # sets L_ARGS from --daily, --monthly, --action and --clear
+	L_ARGS=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--clear) L_ARGS="$L_ARGS --clear" ;;
+			--daily|--monthly) [[ "${2:-}" =~ $SIZE_RE ]] || die "$1: a size like 500MB or 5GB (0 = none)"; L_ARGS="$L_ARGS $1 $2"; shift ;;
+			--action) [[ "${2:-}" =~ ^(alert|pause)$ ]] || die "--action: alert or pause"; L_ARGS="$L_ARGS --action $2"; shift ;;
+			*) die "unknown option: $1" ;;
+		esac
+		shift
+	done
 }
 
 # usage_server usage|limits|show SERVER [raw|DEVICE]: one server's table (or raw report).
@@ -1686,15 +1809,7 @@ usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|expire|pause|
 	if [ "$cmd" = limit ]; then
 		shift 2
 		if [ $# -eq 0 ]; then usage_server show "$name" "$dev"; return; fi
-		while [ $# -gt 0 ]; do
-			case "$1" in
-				--clear) args="$args --clear" ;;
-				--daily|--monthly) [[ "${2:-}" =~ $SIZE_RE ]] || die "$1: a size like 500MB or 5GB (0 = none)"; args="$args $1 $2"; shift ;;
-				--action) [[ "${2:-}" =~ ^(alert|pause)$ ]] || die "--action: alert or pause"; args="$args --action $2"; shift ;;
-				*) die "unknown option: $1" ;;
-			esac
-			shift
-		done
+		limit_opts "$@"; args="$args$L_ARGS"
 	fi
 	if [ "$cmd" = expire ]; then
 		[[ "${3:-}" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,4}d|never)$ ]] && [ $# -eq 3 ] || die "usage: vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>"
@@ -1707,8 +1822,7 @@ usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|expire|pause|
 		remote "grep -q 'vpn-usage expire' /usr/local/sbin/vpn-usage" </dev/null || die "$name can't let a device expire yet: its server tools are too old (run: vpn-sync server install $name)"
 	fi
 	if { [ "$cmd" = limit ] && [[ "$args" != *--clear* ]]; } || { [ "$cmd" = expire ] && [[ "$args" != *never ]]; }; then # days follow this Mac's time zone
-		local tz; tz=$(readlink /etc/localtime 2>/dev/null | sed -n 's#.*/zoneinfo/##p')
-		[[ "$tz" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] && args="$args --tz $tz"
+		args="$args$(mac_tz)"
 	fi
 	out=$(remote "${sudo}/usr/local/sbin/vpn-usage $cmd $args" </dev/null 2>&1) || { printf '%s\n' "$out" >&2; exit 1; }
 	# "limit for tv: daily 1073741824, monthly 0, action pause" -> "tv: 1 GB a day, pauses at 100%"
@@ -1748,7 +1862,7 @@ report_cmd() {
 	out=$(remote "${sudo}/usr/local/sbin/vpn-report show --hours $hours" </dev/null) || die "$name: couldn't read the report"
 	printf '%s\n' "$out" | grep -v '^END$' || true
 	if [ -n "$S_REGION" ] && states=$(fw_states 2>/dev/null); then
-		ports=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null | awk -F'\t' '$1=="PORT" && $2!="ssh" {print $2, $3, $4}' || true)
+		ports=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null | awk -F'\t' '$1=="PORT" && $2!="ssh" && $2!="ssh2" {print $2, $3, $4}' || true)
 		while read -r vpn proto port; do
 			[ -n "$port" ] || continue
 			rule=$(fw_rule "$states" "$proto" "$port") || continue
@@ -1858,16 +1972,33 @@ fw_open_port() {
 }
 
 # sub_cmd SERVER on --accept-tos | off | status | link DEVICE | rotate DEVICE
-#         | push DEVICE OTHER_SERVER [NAME_THERE]
+#         | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites
 # Subscriptions (vpn-sub): one https address per device with all its link VPNs.
 sub_cmd() {
 	local name="${1:-}" sub="${2:-}" dev="${3:-}" sudo p
-	case "$sub" in on|off|status|link|rotate|push) ;; *) die "usage: vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE | push DEVICE OTHER_SERVER [NAME_THERE]" ;; esac
+	case "$sub" in on|off|status|link|rotate|push|invite|uninvite|invites) ;; *) die "usage: vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites" ;; esac
+	local hours=24
+	case "$sub" in
+		invite)
+			device_name "$dev"
+			if [ $# -gt 3 ]; then
+				[ $# -eq 5 ] && [ "$4" = --hours ] && [[ "$5" =~ ^[0-9]{1,3}$ ]] || die "--hours: 1 to 168"
+				hours=$((10#$5)); [ "$hours" -ge 1 ] && [ "$hours" -le 168 ] || die "--hours: 1 to 168"
+			fi ;;
+		uninvite) [ $# -eq 3 ] || die "which device?"; device_name "$dev" ;;
+		invites) [ $# -eq 2 ] || die "unexpected: $3" ;;
+	esac
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	sudo=$(sudo_prefix)
 	need_tool "$name" vpn-sub "can't serve subscriptions yet: its server tools are too old"
 	case "$sub" in
 		status) remote "${sudo}/usr/local/sbin/vpn-sub status" </dev/null ;;
+		invite)         # whoever has the address gets the device's keys, so it's printed and kept nowhere
+			tool_run "$name" vpn-sub "invite $dev --hours $hours"
+			local url; url=$(grep -E '^https://[^ /]+/p/[A-Za-z0-9_-]+$' <<< "$OUT" | tail -1 || true)
+			[ -n "$url" ] || die "$name didn't give an address for $dev's set-up page"
+			printf '%s\n' "$url" ;;
+		uninvite|invites) tool_run "$name" vpn-sub "$sub${dev:+ $dev}"; [ -z "$OUT" ] || printf '%s\n' "$OUT" ;;
 		link|rotate) [[ "$dev" =~ $NAME_RE ]] || die "which device?"; remote "${sudo}/usr/local/sbin/vpn-sub $sub $dev" </dev/null ;;
 		on)
 			[ "$dev" = --accept-tos ] || die "this makes a Let's Encrypt account and accepts its terms (https://letsencrypt.org/repository/): add --accept-tos"
@@ -2152,6 +2283,509 @@ speed_cmd() {
 	return 0
 }
 
+# ---------------------------------------------------------------- people, labels, speeds and hours
+
+# usage_run SERVER DEVICE ARGS: a vpn-usage command on the server, then where the device stands (none: "")
+usage_run() {
+	load_server "$1"; connect "" >&2 || die "can't reach $1"
+	need_tool "$1" vpn-usage "doesn't have usage tracking yet"
+	tool_run "$1" vpn-usage "$3"
+	[ -z "$OUT" ] || printf '%s\n' "$OUT"
+	if [ -n "$2" ]; then remote "$(sudo_prefix)/usr/local/sbin/vpn-usage report" </dev/null | usage_table 0 "$2" || true; fi
+}
+
+# device_cmd label SERVER DEVICE TEXT|--clear | cap SERVER DEVICE [--down M] [--up M] | --clear
+#            | hours SERVER DEVICE SPEC|always
+device_cmd() {
+	local cmd="$1" name="${2:-}" dev="${3:-}" args text
+	case "$cmd" in
+		label) text="<text> | --clear" ;;
+		cap) text="[--down MBIT] [--up MBIT] | --clear" ;;
+		*) text="\"1-5 07:00-22:00;6-7 08:00-23:30\" | always   (1 is Monday)" ;;
+	esac
+	[ -n "$name" ] && [ $# -ge 4 ] || die "usage: vpn-sync $cmd <server> <device> $text"
+	device_name "$dev"
+	shift 3
+	args="$cmd $dev"
+	case "$cmd" in
+		label)
+			[ $# -eq 1 ] || die "put the label in quotes"
+			if [ "$1" = --clear ]; then args="$args --clear"
+			else text=$(clean_text "label" "$1") || exit 1; args="$args $(rq "$text")"; fi ;;
+		cap)
+			if [ "$*" = --clear ]; then args="$args --clear"; set --; fi
+			while [ $# -gt 0 ]; do
+				case "$1" in --down|--up) ;; *) die "unknown option: $1" ;; esac
+				[[ "${2:-}" =~ ^[0-9]{1,5}(\.[0-9]{1,3})?$ ]] && awk -v m="$2" 'BEGIN { exit !(m == 0 || (m >= 0.1 && m <= 10000)) }' \
+					|| die "$1: 0.1 to 10000 Mbit/s (0: none)"
+				args="$args $1 $2"; shift 2
+			done ;;
+		hours)
+			[ $# -eq 1 ] || die "put the hours in quotes"
+			if [ "$1" = always ]; then args="$args always"
+			else
+				text=$(hours_spec "$1") || die "hours are like \"1-5 07:00-22:00;6-7 08:00-23:30\": days (1 is Monday), then from-to, up to 7 of them with ; between"
+				args="$args $(rq "$text")$(mac_tz)"
+			fi ;;
+	esac
+	usage_run "$name" "$dev" "$args"
+}
+
+hours_spec() { # hours_spec TEXT: as the server wants it, or fails
+	local s; s=$(printf '%s' "$1" | sed -E 's/ *([;-]) */\1/g; s/^ +//; s/ +$//; s/  +/ /g')
+	local t='([01][0-9]|2[0-3]):[0-5][0-9]' day='[1-7](-[1-7])?'
+	local re="^$day $t-($t|24:00)(;$day $t-($t|24:00)){0,6}\$"
+	[[ "$s" =~ $re ]] || return 1
+	printf '%s' "$s"
+}
+
+# person_cmd SERVER [list] | set DEVICE PERSON|none | limit PERSON [options] | expire PERSON DATE
+#            | pause|resume PERSON
+person_cmd() {
+	local name="${1:-}" sub="${2:-list}" p="${3:-}" args
+	local use="usage: vpn-sync person <server> [list] | set <device> <person|none> | limit <person> [--daily SIZE] [--monthly SIZE] [--action alert|pause] | limit <person> --clear | expire <person> <yyyy-mm-dd|30d|never> | pause|resume <person>"
+	[ -n "$name" ] || die "$use"
+	case "$sub" in
+		list) [ $# -le 2 ] || die "$use"; person_list "$name"; return ;;
+		set) [ $# -eq 4 ] || die "$use"
+			device_name "$p"
+			args="$4"
+			if [ "$args" != none ]; then args=$(clean_text "person" "$4") || exit 1; fi
+			usage_run "$name" "$p" "person $p $(rq "$args")"; return ;;
+		limit) [ $# -ge 4 ] || die "$use" ;;
+		expire) [ $# -eq 4 ] && [[ "$4" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,4}d|never)$ ]] || die "$use" ;;
+		pause|resume) [ $# -eq 3 ] || die "$use" ;;
+		*) die "$use" ;;
+	esac
+	p=$(clean_text "person" "$p") || exit 1
+	args="person-$sub $(rq "$p")"
+	case "$sub" in
+		limit) shift 3; limit_opts "$@"; args="$args$L_ARGS"; [[ "$L_ARGS" == *--clear* ]] || args="$args$(mac_tz)" ;;
+		expire) args="$args $4"; [ "$4" = never ] || args="$args$(mac_tz)" ;;
+	esac
+	usage_run "$name" "" "$args"
+}
+
+person_list() { # who has which devices, and their data together
+	local rows
+	load_server "$1"; connect "" >&2 || die "can't reach $1"
+	need_tool "$1" vpn-usage "doesn't have usage tracking yet"
+	tool_run "$1" vpn-usage report
+	rows=$(awk -F'\t' "$AWK_SZ"'
+		$1=="USAGE" { td[$2]=$3+$4; md[$2]=$5+$6 }
+		$1=="PERSON" { dev[++n]=$2; who[n]=$3 }
+		$1=="PLIMIT" { ld[$2]=$3; lm[$2]=$4; la[$2]=$5 }
+		$1=="PEXPIRY" { ex[$2]=$3 }
+		END {
+			for (i=1; i<=n; i++) { w=who[i]; has[w]=has[w] (has[w]=="" ? "" : ", ") dev[i]; t[w]+=td[dev[i]]; m[w]+=md[dev[i]] }
+			for (w in has) {
+				lim="-"; used="-"; f=0
+				if (w in ld) {
+					lim=""
+					if (ld[w] > 0) { lim=sz(ld[w]) "/day"; f=t[w]/ld[w]; used=sprintf("%d%% of day", f*100) }
+					if (lm[w] > 0) { lim=lim (lim=="" ? "" : ", ") sz(lm[w]) "/month"; g=m[w]/lm[w]
+						if (g > f || used == "-") used=sprintf("%d%% of month", g*100) }
+					lim=lim (la[w]=="pause" ? ", pause" : ", alert")
+				}
+				printf "%s\t%9s %9s  %-32s %-13s %-10s  %s: %s\n", w, sz(t[w]), sz(m[w]), lim, used, (w in ex) ? ex[w] : "-", w, has[w]
+			}
+		}' <<< "$OUT" | LC_ALL=C sort | cut -f2-)
+	[ -n "$rows" ] || { info "no people yet (vpn-sync person $1 set <device> <person>)"; return 0; }
+	printf '%9s %9s  %-32s %-13s %-10s  %s\n' TODAY MONTH LIMIT USED "LAST DAY" "PERSON: DEVICES"
+	printf '%s\n' "$rows"
+}
+
+# ---------------------------------------------------------------- upkeep
+
+# update_cmd SERVER [status | check [--now] | apply xray|sing-box|all]: vpn-update on the server. Its lines
+# as they are (for the apps), and what they mean.
+update_cmd() {
+	local name="${1:-}" sub="${2:-status}" what="${3:-}" rc=0 line
+	local use="usage: vpn-sync update <server> [status | check [--now] | apply xray|sing-box|all]"
+	[ -n "$name" ] || die "$use"
+	case "$sub" in
+		status) [ $# -le 2 ] || die "$use" ;;
+		check) [ $# -le 2 ] || { [ $# -eq 3 ] && [ "$what" = --now ]; } || die "$use" ;;
+		apply) [ $# -eq 3 ] && [[ "$what" =~ ^(xray|sing-box|all)$ ]] || die "$use" ;;
+		*) die "$use" ;;
+	esac
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	need_tool "$name" vpn-update "can't update itself yet: its server tools are too old"
+	if [ "$sub" = apply ]; then
+		remote "$(sudo_prefix)/usr/local/sbin/vpn-update apply $what" </dev/null 2>&1 | while IFS= read -r line; do
+			case "$line" in UPDATED[[:space:]]*|CURRENT[[:space:]]*) printf '%s\n' "$line" ;; *) info "  server: $line" ;; esac
+		done || rc=$?
+		[ $rc -ne 255 ] || die "lost the connection to $name; see: vpn-sync update $name check"
+		[ $rc -eq 0 ] || { info "vpn-sync: not everything was updated on $name" >&2; exit $rc; }
+		return 0
+	fi
+	tool_run "$name" vpn-update "$sub${what:+ $what}"
+	printf '%s\n' "$OUT"
+	awk -F'\t' '
+		$1=="REBOOT" && $2==1 { print "  needs a reboot to finish an update (vpn-sync reboot '"$name"')" }
+		$1=="SECURITY" && $2+0 > 0 { print "  " $2 " security update" ($2==1 ? "" : "s") " to install" }
+		$1=="UPDATE" && $6==1 { print "  " $3 ": " $5 " is out (this is " $4 "): vpn-sync update '"$name"' apply " $2 }' <<< "$OUT"
+}
+
+# rekey_cmd SERVER DEVICE: new keys on every VPN, then the new profiles to the Desktop
+rekey_cmd() {
+	local name="${1:-}" dev="${2:-}" rc=0 out
+	[ -n "$name" ] && [ $# -eq 2 ] || die "usage: vpn-sync rekey <server> <device>"
+	device_name "$dev"
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	need_tool "$name" vpn-rekey "can't make new keys yet: its server tools are too old"
+	out=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-rekey $dev" </dev/null 2>&1) || rc=$?
+	[ -z "$out" ] || printf '%s\n' "$out" | grep -v '^REKEYED=' | sed 's/^/  server: /' || true
+	if [ $rc -eq 255 ]; then die "lost the connection to $name, so it isn't known whether $dev has new keys; when it answers, run: vpn-sync $name, then vpn-sync rekey $name $dev again if its profiles didn't change"; fi
+	grep -qx "REKEYED=$dev" <<< "$out" || [ $rc -ne 0 ] || rc=1
+	if [ $rc -eq 0 ]; then info "  $dev has new keys; its old profiles don't work anymore"; fi
+	case $rc in
+		64|66|69|71|75) ;;          # nothing was changed
+		*) "$0" "$name" || info "  ! couldn't sync $name's profiles; run: vpn-sync $name" ;;   # also when it stopped half way: the old profiles may be dead
+	esac
+	if [ $rc -ne 0 ]; then info "vpn-sync: no new keys for $dev on $name" >&2; exit $rc; fi
+	echo "REKEYED=$dev"
+}
+
+# save_alt_port PORT|"": SSH's second port of the loaded server, in its config
+save_alt_port() { keep_server; W_ALT="$1"; write_server "$S_NAME"; S_ALT="$1"; }
+
+# ssh2_port: the second SSH port the connected server has, nothing when off; fails when it can't be read
+ssh2_port() {
+	local out st port
+	out=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-ssh-port status" </dev/null 2>/dev/null) || return $?
+	read -r _ st port _ <<< "$(grep '^SSHPORT' <<< "$out" | tail -1)" || true
+	case "$st" in
+		on) [[ "$port" =~ ^[0-9]{1,5}$ ]] || return 1; echo "$port" ;;
+		off) ;;
+		*) return 1 ;;
+	esac
+}
+
+# ssh_port_after WANT: after a lost connection, whether the second port is WANT ("" is off) after all.
+# 0 yes, 1 no, 2 it doesn't answer.
+ssh_port_after() {
+	local t got
+	for t in 1 2 3; do
+		sleep "${VPNSYNC_RETRY:-10}"
+		connect "" >/dev/null 2>&1 || continue
+		got=$(ssh2_port) || continue
+		[ "$got" = "$1" ] && return 0 || return 1
+	done
+	return 2
+}
+
+# The port "ssh-port on" opened in the Lightsail firewall is noted in NAME.ssh-port (more than one line when
+# an earlier one couldn't be closed), so "off" closes no port that was open before.
+ssh_port_note() { # ssh_port_note add|drop PORT
+	local f="$CONFIG_DIR/$S_NAME.ssh-port" left
+	if [ "$1" = add ]; then grep -qxF "$2" "$f" 2>/dev/null || printf '%s\n' "$2" >> "$f"; return 0; fi
+	left=$(grep -vxF "$2" "$f" 2>/dev/null || true)
+	if [ -n "$left" ]; then printf '%s\n' "$left" > "$f"; else : > "$f"; fi
+}
+
+# ssh_port_cmd SERVER status | on [PORT] | off: vpn-ssh-port, a second SSH port
+ssh_port_cmd() {
+	local name="${1:-}" sub="${2:-}" port="${3:-8447}" rc=0 now record snap t ok=0
+	case "$sub" in
+		on) [ $# -le 3 ] && [[ "$port" =~ ^[0-9]{1,5}$ ]] && port=$((10#$port)) && [ "$port" -ge 1024 ] && [ "$port" -le 65535 ] || die "usage: vpn-sync ssh-port <server> on [port, 1024-65535]" ;;
+		status|off) [ $# -eq 2 ] || die "unexpected: $3" ;;
+		*) die "usage: vpn-sync ssh-port <server> status | on [port] | off" ;;
+	esac
+	load_server "$name"
+	[ "$sub" != on ] || [ "$port" != "$S_PORT" ] || die "$port is already $name's SSH port"
+	connect "" >&2 || die "can't reach $name"
+	need_tool "$name" vpn-ssh-port "can't have a second SSH port yet: its server tools are too old"
+	now=$(ssh2_port) || die "$name: couldn't read its second SSH port"
+	record="$CONFIG_DIR/$name.ssh-port"
+	if [ "$sub" = status ]; then
+		if [ -n "$now" ]; then printf 'SSHPORT\ton\t%s\n' "$now"; else printf 'SSHPORT\toff\n'; fi
+		if [ -n "$now" ] && [ "$S_ALT" != "$now" ]; then info "  this Mac doesn't use it yet: vpn-sync server edit $name --alt-port $now"; fi
+		return 0
+	fi
+	local sudo; sudo=$(sudo_prefix)
+	if [ "$sub" = on ]; then
+		if [ -n "$now" ] && [ "$now" != "$port" ]; then
+			[ $# -eq 2 ] || die "$name's second SSH port is $now; turn it off first"
+			port="$now"
+		fi
+		FW_OPENED=""
+		if [ -z "$S_REGION" ]; then info "  not a Lightsail server: allow TCP $port in its provider's firewall"
+		elif ! have_lightsail; then info "  Lightsail firewall: no key saved; allow TCP $port on the instance's Networking tab"
+		else fw_open_for "$name" tcp "$port"; fi
+		# noted before the server is asked: an interrupted run leaves a port that "off" knows to close
+		if [ -n "$FW_OPENED" ]; then ssh_port_note add "$port"; fi
+		if [ -z "$now" ]; then
+			OUT=$(remote "${sudo}/usr/local/sbin/vpn-ssh-port on $port" </dev/null 2>&1) || rc=$?
+			[ -z "$OUT" ] || printf '%s\n' "$OUT" | grep -v '^SSHPORT' | sed 's/^/  server: /' || true
+			if [ $rc -eq 255 ]; then
+				info "  lost the connection to $name; checking whether it changed"
+				rc=0; ssh_port_after "$port" || rc=$?
+				[ $rc -ne 2 ] || die "$name doesn't answer, so it isn't known whether it has the second port; TCP $port is left open. When it answers, run: vpn-sync ssh-port $name on $port"
+			fi
+			if [ $rc -ne 0 ]; then
+				if [ -n "$FW_OPENED" ] && fw_close_port tcp "$port"; then ssh_port_note drop "$port"; fi
+				die "no second SSH port on $name"
+			fi
+		fi
+		save_alt_port "$port"
+		printf 'SSHPORT\ton\t%s\n' "$port"
+		if [ "$VIA_MODE" = direct ]; then
+			for t in 1 2 3; do         # (a new firewall rule takes a moment)
+				[ $t -eq 1 ] || sleep "${VPNSYNC_RETRY:-3}"
+				if ( VIA_PORT="$port"; ssh_run direct "$VIA_ADDR" true </dev/null 2>/dev/null ); then ok=1; break; fi
+			done
+			if [ $ok -eq 1 ]; then info "  it answers on port $port"
+			else info "  ! port $port doesn't answer from this network; is it allowed in the firewall of $name's provider?"; fi
+		fi
+		return 0
+	fi
+	# off. Only reached this way (the first port is tried before it): without it there'd be no way in from here
+	if [ -n "$now" ] && [ "$VIA_MODE" = direct ] && [ "$VIA_PORT" = "$now" ]; then
+		die "$name answers only on port $now here; turn it off from a network where port $S_PORT works"
+	fi
+	if [ -n "$now" ]; then
+		OUT=$(remote "${sudo}/usr/local/sbin/vpn-ssh-port off" </dev/null 2>&1) || rc=$?
+		[ -z "$OUT" ] || printf '%s\n' "$OUT" | grep -v '^SSHPORT' | sed 's/^/  server: /' || true
+		if [ $rc -eq 255 ]; then
+			info "  lost the connection to $name; checking whether it changed"
+			rc=0; ssh_port_after "" || rc=$?
+		fi
+		[ $rc -eq 0 ] || die "$name's second SSH port is still on (or it doesn't answer)"
+	else info "$name has no second SSH port"; fi
+	if [ -s "$record" ] && [ -n "$S_REGION" ]; then
+		snap=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null || true)
+		for port in $(grep -E '^[0-9]{1,5}$' "$record"); do
+			if awk -F'\t' -v n="$port" '$1=="PORT" && $3=="tcp" && $4==n {f=1} END {exit !f}' <<< "$snap"; then
+				info "  Lightsail firewall: TCP $port stays open (still in use)"; ssh_port_note drop "$port"
+			elif fw_close_port tcp "$port"; then ssh_port_note drop "$port"; fi      # (one that couldn't be closed: off again tries again)
+		done
+	fi
+	if [ -n "$ALT_PORT" ]; then save_alt_port ""; fi
+	printf 'SSHPORT\toff\n'
+}
+
+# networks_cmd SERVER [--raw]: from which network each VPN works (vpn-report networks). The server sees the
+# address this connection comes from, so it can say which of them this is.
+networks_cmd() {
+	local name="${1:-}" raw=0 rc=0
+	[ -n "$name" ] && [ $# -le 2 ] || die "usage: vpn-sync networks <server> [--raw]"
+	if [ $# -eq 2 ]; then [ "$2" = --raw ] || die "unknown option: $2"; raw=1; fi
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	need_tool "$name" vpn-report "can't make the report yet: its server tools are too old"
+	# (the $ are for the server's shell)
+	# shellcheck disable=SC2016
+	OUT=$(remote 'a="${SSH_CLIENT:-x}"; '"$(sudo_prefix)"'/usr/local/sbin/vpn-report networks --at "${a%% *}"' </dev/null 2>&1) || rc=$?
+	[ $rc -ne 255 ] || die "lost the connection to $name"
+	[ $rc -ne 64 ] || too_old "$name"
+	[ $rc -eq 0 ] || { printf '%s\n' "$OUT" >&2; exit $rc; }
+	grep -q '^END$' <<< "$OUT" || die "$name: couldn't read the networks"
+	if [ $raw -eq 1 ]; then printf '%s\n' "$OUT"; return 0; fi
+	/usr/bin/python3 -I -c '
+import sys, time
+rows, here = [], "-"
+for l in sys.stdin.buffer.read().decode("utf-8", "replace").splitlines():
+    f = l.split("\t")
+    if f[0] == "HERE" and len(f) > 1: here = f[1]
+    if f[0] == "NET" and len(f) >= 8: rows.append(f)
+if not rows: print("no connections in the last 7 days"); sys.exit()
+name = {"openvpn": "OpenVPN", "wireguard": "WireGuard"}
+verdict = {"works": "works", "cuts": "connects, then goes silent", "few": "too few to tell"}
+print("%-22s %-10s %11s %9s %-17s %s" % ("NETWORK", "VPN", "CONNECTIONS", "CUT OFF", "LAST", "VERDICT"))
+for f in rows:
+    last = time.strftime("%Y-%m-%d %H:%M", time.localtime(int(f[6]))) if f[6].isdigit() else f[6]
+    print("%-22s %-10s %11s %9s %-17s %s" % (f[1], name.get(f[2], f[2]), f[3], f[4], last,
+          verdict.get(f[7], f[7]) + ("   <- this network" if f[1] == here else "")))' <<< "$OUT"
+}
+
+# ---------------------------------------------------------------- China's addresses directly
+
+# SPLIT_PY TABLE SERVER_IP TUNNEL_IPS BASE OUT [BASE OUT]...: copies of profiles in which China's IPv4
+# addresses go directly. Not all of them: an app takes some hundreds of routes, so it's the biggest ranges
+# that fit in 800 (the rest goes through the VPN and works, only slower). Every profile is worked out before
+# any is written. One "OUT routes smallest-range share-in-percent" line each.
+SPLIT_PY='
+import ipaddress, os, re, sys, tempfile
+MAX = 800
+TOP = (1 << 32) - 1
+def die(why): sys.exit("vpn-sync: " + why)
+table, server, tunnels, jobs = sys.argv[1], sys.argv[2], sys.argv[3].split(), sys.argv[4:]
+num = lambda a: int(ipaddress.IPv4Address(a))
+def span(text):                          # "10.0.0.0/8" -> (first, last)
+    n = ipaddress.ip_network(text, strict=False)
+    return int(n.network_address), int(n.broadcast_address)
+def merged(ranges):
+    out = []
+    for a, b in sorted(ranges):
+        if out and a <= out[-1][1] + 1: out[-1][1] = max(out[-1][1], b)
+        else: out.append([a, b])
+    return [(a, b) for a, b in out]
+def minus(ranges, cut):                  # both merged
+    out, cut = [], list(cut)
+    for a, b in ranges:
+        for x, y in cut:
+            if y < a: continue
+            if x > b: break
+            if x > a: out.append((a, x - 1))
+            a = y + 1
+            if a > b: break
+        if a <= b: out.append((a, b))
+    return out
+def cidrs(ranges):
+    out = []
+    for a, b in ranges:
+        while a <= b:
+            size = a & -a if a else 1 << 32
+            while size > b - a + 1: size >>= 1
+            out.append((a, size)); a += size
+    return out
+text = lambda c: "%s/%d" % (ipaddress.IPv4Address(c[0]), 33 - c[1].bit_length())
+def within(addr, ranges): return any(a <= addr <= b for a, b in ranges)
+def v4(words):
+    out = []
+    for w in words:
+        try: out.append(str(ipaddress.IPv4Address(w.strip())))
+        except ValueError: pass
+    return out
+# never a question for the VPN or for China: private, shared, link-local, multicast and reserved addresses
+LOCAL = merged(map(span, ("0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/3").split()))
+
+china = []
+with open(table, "rb") as f:
+    for l in f:
+        if l.rstrip().endswith(b",CN"):
+            m = re.match(rb"(\d{1,10}),(\d{1,10}),CN\s*$", l)
+            a, b = map(int, m.groups()) if m else (1, 0)
+            if not a <= b <= TOP: die("the IP-to-country table is damaged; run: vpn-sync geo update")
+            china.append((a, b))
+china = minus(merged(china), LOCAL)
+if not china: die("the IP-to-country table has nothing about China; run: vpn-sync geo update")
+total = sum(b - a + 1 for a, b in china)
+sizes = sorted({b - a + 1 for a, b in china}, reverse=True)
+def biggest(make):                       # make(ranges) -> routes; the most ranges that fit
+    best = None
+    lo, hi = 0, len(sizes) - 1
+    while lo <= hi:
+        m = (lo + hi) // 2
+        direct = [r for r in china if r[1] - r[0] + 1 >= sizes[m]]
+        routes = make(direct)
+        if len(routes) <= MAX: best = (routes, sizes[m], sum(b - a + 1 for a, b in direct)); lo = m + 1
+        else: hi = m - 1
+    return best or die("these profiles and the ranges in China need more than %d routes" % MAX)
+
+def wireguard(lines):
+    key = lambda l: l.split("=", 1)[0].strip().lower() if "=" in l and not l.lstrip().startswith("#") else ""
+    words = lambda k: [w.strip() for l in lines if key(l) == k for w in l.split("=", 1)[1].split(",") if w.strip()]
+    allowed = words("allowedips")
+    if not allowed: die("a WireGuard profile without AllowedIPs")
+    six = [w for w in allowed if ":" in w]
+    base = merged(span(w) for w in allowed if ":" not in w)
+    endpoint = v4(w.rsplit(":", 1)[0] for w in words("endpoint"))
+    # the address of the server itself never goes into its own tunnel
+    out = {num(a) for a in endpoint + v4([server])}
+    back = []
+    if base == [(0, TOP)]:
+        # LAN addresses stay on the LAN, but what is reached inside the VPN stays inside: its network, its
+        # DNS and the addresses of the server in it
+        base = minus(base, LOCAL)
+        back = [span(w) for w in words("address") if ":" not in w]
+        back += [span(a) for a in v4(tunnels)]
+    back += [span(a) for a in v4(words("dns"))]
+    back = minus(merged(back), merged((a, a) for a in out))
+    out = merged((a, a) for a in out)
+    make = lambda direct: [text(c) for c in cidrs(merged(minus(minus(base, merged(direct)), out) + back))] + six
+    found = biggest(make)
+    new, done = [], False
+    for l in lines:
+        if key(l) == "allowedips":
+            if not done: new.append("AllowedIPs = " + ", ".join(found[0]))
+            done = True
+        else: new.append(l)
+    return new, found
+def openvpn(lines, dns):
+    dns = {num(a) for a in dns + v4(l.split()[2] for l in lines if re.match(r"dhcp-option +DNS +\S", l.strip()))}
+    def line(addr, size, gateway): return "route %s %s %s" % (ipaddress.IPv4Address(addr), ipaddress.IPv4Address(TOP + 1 - size), gateway)
+    # the DNS of the VPN stays in the VPN, also when it is an address in China
+    make = lambda direct: [line(a, s, "net_gateway") for a, s in cidrs(direct)] + [line(d, 1, "vpn_gateway") for d in sorted(dns) if within(d, direct)]
+    found = biggest(make)
+    while lines and not lines[-1].strip(): lines = lines[:-1]
+    return lines + found[0], found
+
+made = []
+for base, out in zip(jobs[::2], jobs[1::2]):
+    with open(base, encoding="utf-8", errors="surrogateescape") as f: lines = f.read().splitlines()
+    try:
+        if out.endswith(".conf"): new, found = wireguard(lines)
+        else:
+            # what DNS the VPN gives is in the WireGuard profile of the device, when it has one
+            wg = os.path.join(os.path.dirname(os.path.dirname(base)), "WireGuard", os.path.basename(base)[:-5] + ".conf")
+            dns = []
+            if os.path.isfile(wg):
+                with open(wg, encoding="utf-8", errors="surrogateescape") as f:
+                    for l in f:
+                        if l.split("=")[0].strip().lower() == "dns" and "=" in l: dns += v4(l.split("=", 1)[1].split(","))
+            new, found = openvpn(lines, dns)
+    except ValueError as e: die("%s: %s" % (os.path.basename(base), e))
+    made.append((out, "\n".join(new) + "\n", found))
+for out, body, found in made:
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(out))        # readable by this user only
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as f: f.write(body)
+        os.replace(tmp, out)
+    except OSError:
+        os.unlink(tmp); raise
+    print("%s\t%d\t%d\t%d" % (os.path.basename(out), len(found[0]), found[1], 100 * found[2] // total))
+'
+split_make() { # split_make SERVER_IP BASE OUT [BASE OUT]...
+	local ip="$1"; shift
+	[ -s "$GEO_DIR/ipv4-num.csv" ] || { echo "vpn-sync: no IP-to-country table yet (run: vpn-sync geo update)" >&2; return 1; }
+	/usr/bin/python3 -I -c "$SPLIT_PY" "$GEO_DIR/ipv4-num.csv" "$ip" "$S_TUNNELS" "$@"
+}
+
+# split_again OLD_DIR FRESH IP: in a sync, the China-direct profiles there are, from the new profiles in
+# FRESH, in FRESH/Split. Those of devices that are gone stay out. Fails only when nothing can be written.
+split_again() {
+	local f b base n=0 jobs=() err
+	mkdir -m 700 "$2/Split" || return 1
+	for f in "$1"/*.conf "$1"/*.ovpn; do
+		[ -f "$f" ] || continue
+		b="${f##*/}"
+		case "$b" in *.conf) base="$2/WireGuard/$b" ;; *) base="$2/OpenVPN/$b" ;; esac
+		if [ -f "$base" ]; then jobs+=("$base" "$2/Split/$b"); n=$((n + 1)); fi
+	done
+	if [ $n -eq 0 ]; then rmdir "$2/Split"; return 0; fi
+	if err=$(split_make "$3" "${jobs[@]}" 2>&1); then info "  China direct: $n profile$([ $n -eq 1 ] || echo s) made again"; return 0; fi
+	info "  ! the China-direct profiles in Split weren't made again, so they may have an old address or old keys: ${err##*vpn-sync: }"
+	for f in "$1"/*.conf "$1"/*.ovpn; do
+		b="${f##*/}"
+		case "$b" in *.conf) base="$2/WireGuard/$b" ;; *) base="$2/OpenVPN/$b" ;; esac
+		if [ -f "$f" ] && [ -f "$base" ]; then cp -p "$f" "$2/Split/$b" || return 1; fi
+	done
+}
+
+# split_cmd SERVER DEVICE: from the profiles on the Desktop (synced first when they aren't there)
+split_cmd() {
+	local name="${1:-}" dev="${2:-}" dir="" jobs=() out f routes size share
+	[ -n "$name" ] && [ $# -eq 2 ] || die "usage: vpn-sync split <server> <device>"
+	device_name "$dev"
+	read_server "$name"
+	[ -s "$GEO_DIR/ipv4-num.csv" ] || die "no IP-to-country table yet (run: vpn-sync geo update)"
+	has() { [ -n "$S_LAST" ] && dir="$S_DEST/$name-$S_LAST" && { [ -f "$dir/WireGuard/$dev.conf" ] || [ -f "$dir/OpenVPN/$dev.ovpn" ]; }; }
+	if ! has; then
+		"$0" "$name" >&2 || die "couldn't get $name's profiles"
+		read_server "$name"
+		has || die "no device named $dev with a WireGuard or OpenVPN profile on $name"
+	fi
+	mkdir -p "$dir/Split" && chmod 700 "$dir/Split" || die "can't write in $dir"
+	if [ -f "$dir/WireGuard/$dev.conf" ]; then jobs+=("$dir/WireGuard/$dev.conf" "$dir/Split/$dev.conf"); fi
+	if [ -f "$dir/OpenVPN/$dev.ovpn" ]; then jobs+=("$dir/OpenVPN/$dev.ovpn" "$dir/Split/$dev.ovpn"); fi
+	out=$(split_make "$S_LAST" "${jobs[@]}") || { rmdir "$dir/Split" 2>/dev/null || true; exit 1; }
+	while IFS=$'\t' read -r f routes size share; do
+		info "  $f: $share% of China's addresses go directly ($routes routes; ranges of $size addresses and more)"
+	done <<< "$out"
+	while IFS=$'\t' read -r f _; do echo "SPLIT=$dir/Split/$f"; done <<< "$out"
+}
+
 case "${1:-}" in
 	addon) shift; addon_cmd "$@"; exit ;;
 	sub) shift; sub_cmd "$@"; exit ;;
@@ -2168,6 +2802,13 @@ case "${1:-}" in
 	aws) shift; aws_cmd "$@"; exit ;;
 	geo) shift; geo_cmd "$@"; exit ;;
 	reboot) service_cmd "$@"; exit ;;
+	update) shift; update_cmd "$@"; exit ;;
+	ssh-port) shift; ssh_port_cmd "$@"; exit ;;
+	rekey) shift; rekey_cmd "$@"; exit ;;
+	label|cap|hours) device_cmd "$@"; exit ;;
+	person) shift; person_cmd "$@"; exit ;;
+	networks) shift; networks_cmd "$@"; exit ;;
+	split) shift; split_cmd "$@"; exit ;;
 esac
 
 if [ "${1:-}" = server ]; then

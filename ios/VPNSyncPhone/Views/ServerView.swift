@@ -27,6 +27,9 @@ struct ServerView: View {
     @State private var powerHelp = false
     @State private var reporting = false
     @State private var confirmUpdate = false
+    @State private var people = false
+    @State private var networks = false
+    @StateObject private var extras = ServerExtras()
 
     var body: some View {
         ScrollView {
@@ -34,6 +37,8 @@ struct ServerView: View {
                 header
                 stoppedBanner
                 servicesRow
+                NetworkAdviceCard(extras: extras) { networks = true }
+                UpkeepCard(server: name, live: live, extras: extras, busy: $busy) { confirm = ServiceAction(server: name, vpn: "reboot", action: "reboot") }
                 checkCard
                 portsCard
                 allowanceCard
@@ -76,6 +81,8 @@ struct ServerView: View {
                     Button("Check Profiles", systemImage: "checklist") { runCheck() }
                         .disabled(live.checking)
                     Button("Last 24 Hours", systemImage: "chart.bar.doc.horizontal") { reporting = true }
+                    Button("People", systemImage: "person.2") { people = true }
+                    Button("Networks", systemImage: "wifi") { networks = true }
                     Divider()
                     Button("Restart All VPNs…", systemImage: "arrow.triangle.2.circlepath") { confirm = ServiceAction(server: name, vpn: "all", action: "restart") }
                     Button("Reboot Server…", systemImage: "power", role: .destructive) { confirm = ServiceAction(server: name, vpn: "reboot", action: "reboot") }
@@ -123,11 +130,13 @@ struct ServerView: View {
         // the import sheet is next: it can't be shown while one of these is
         .onChange(of: store.pendingImport) { _, d in
             guard d != nil else { return }
-            selected = nil; adding = false; reporting = false; removing = nil; confirm = nil; powerHelp = false; confirmUpdate = false
+            selected = nil; adding = false; reporting = false; people = false; networks = false; removing = nil; confirm = nil; powerHelp = false; confirmUpdate = false
         }
         .sheet(item: $selected) { d in DeviceSheet(server: name, device: d, live: live) }
         .sheet(isPresented: $adding) { AddDeviceSheet(server: name, live: live) }
         .sheet(isPresented: $reporting) { ServerReportSheet(server: name, live: live) }
+        .sheet(isPresented: $people) { PeopleSheet(server: name, live: live) }
+        .sheet(isPresented: $networks) { NetworksSheet(server: name, extras: extras) }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
             if let a = confirm {
                 Button(confirmButtonTitle(a), role: a.action == "start" ? nil : .destructive) { run(a) }
@@ -150,6 +159,8 @@ struct ServerView: View {
             Text(updateMessage)
         }
         .task { await store.refreshInstance(name) }
+        // once it answers, again on another network, and when its stream says something else
+        .task(id: "\(live.link == .live)/\(live.recheck)/\(live.upkeep?.summary ?? "")") { if live.link == .live { await extras.load(name, store) } }
     }
 
     private var activityCount: Int { live.events.count + live.usageEvents.count }
@@ -299,7 +310,7 @@ struct ServerView: View {
 
     /// What the server listens on: the ports its cloud firewall has to allow.
     @ViewBuilder private var portsCard: some View {
-        let vpns = (["openvpn", "wireguard", "reality"] + live.addons.map(\.id) + ["ssh"]).filter { live.ports.text($0) != nil }
+        let vpns = (["openvpn", "wireguard", "reality"] + live.addons.map(\.id) + ["ssh", "ssh2"]).filter { live.ports.text($0) != nil }
         if !vpns.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Ports", systemImage: "network").font(.subheadline.weight(.semibold))
@@ -317,6 +328,7 @@ struct ServerView: View {
                     }
                 }
                 reachLine
+                SecondPortRow(server: name, extras: extras, busy: $busy)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .card(18, padding: 14)
@@ -659,6 +671,9 @@ struct ServerView: View {
     /// Test hook (DEBUG): -tab traffic|activity, -device NAME, -report YES.
     private func openRequestedTab() {
         #if DEBUG
+        if let x = UserDefaults.standard.string(forKey: "open") {        // -open people|networks
+            Task { try? await Task.sleep(nanoseconds: 2_500_000_000); people = x == "people"; networks = x == "networks" }
+        }
         if UserDefaults.standard.bool(forKey: "report") { Task { try? await Task.sleep(nanoseconds: 2_500_000_000); reporting = true } }
         if let t = UserDefaults.standard.string(forKey: "tab"), let v = Tab(rawValue: t.capitalized) { tab = v }
         if let d = UserDefaults.standard.string(forKey: "device"), selected == nil {

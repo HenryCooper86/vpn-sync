@@ -86,6 +86,14 @@ case "usage", "limits":
 case "report":
     guard let s = server(after: 1) else { exit(1) }
     for line in DemoData.report(s) { say(line) }
+case "update":
+    for line in DemoData.upkeep() { say(line) }
+case "ssh-port":
+    say("SSHPORT\toff")
+case "networks":
+    for line in DemoData.networks() { say(line) }
+case "sub" where args.count > 3 && args[2] == "invite":
+    say(DemoData.setupLink(args[3], server: args[1]))
 case "sub":
     guard let s = server(after: 1), args.count > 2 else { exit(1) }
     for line in DemoData.subscription(args[2], args.count > 3 ? args[3] : "", server: s) { say(line) }

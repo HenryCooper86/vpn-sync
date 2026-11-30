@@ -1,22 +1,55 @@
 #!/usr/bin/env python3
 """Serves pre-made subscription files over HTTPS, as an unprivileged user.
 
+  subserve.py WWW PORT [BASE]          (without BASE, as an earlier version's unit starts it: no setup pages)
+
 GET /s/TOKEN -> WWW/<sha256 of TOKEN>/{clash.yaml,links}. The token is never logged, and only its
-hash is here (vpn-sub keeps the tokens, readable by root). Everything else is a plain 404; there's no listing and nothing is written.
+hash is here (vpn-sub keeps the tokens, readable by root). Everything else is a plain 404; there's no listing.
+
+/p/TOKEN -> a one-time setup page, BASE/pages/<sha256 of TOKEN>.json (subinvite.py): GET shows a button,
+POST opens it. The first time leaves a mark in BASE/opened, the one thing written here; without a mark
+nothing is shown, so a folder that can't be written keeps the pages shut. While it's open,
+GET ?file=KIND is the device's profile. An address that's unknown, over or used up is the same 404.
 """
-import hashlib, http.server, os, re, socket, socketserver, ssl, sys, threading
+import base64, hashlib, http.server, os, re, socket, socketserver, ssl, sys, threading
+
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))          # (-I leaves it out)
+try:
+    import subinvite
+except ImportError:          # half installed: the subscriptions go on
+    subinvite = None
 
 WWW, PORT = sys.argv[1], int(sys.argv[2])
+PAGES, OPENED = (os.path.join(sys.argv[3], d) for d in ("pages", "opened")) if len(sys.argv) > 3 and subinvite else (None, None)
 CRED = os.environ["CREDENTIALS_DIRECTORY"]
 PATH = re.compile(r"/s/([A-Za-z0-9_-]{43})(?:\?format=(links|clash))?")
 # apps that read a Clash profile (and so get the China-direct rules); the rest get the link list
 CLASH = re.compile(r"clash|mihomo|stash|shadowrocket|hiddify|meta", re.I)
+# (what chat apps add to a link's end doesn't matter)
+PAGE = re.compile(r"/p/([A-Za-z0-9_-]{43})(?:\?([!-~]{0,300}))?")
+ASKED = re.compile(r"(?:^|&)(?:lang=(en|zh)|file=(wireguard|openvpn|amneziawg))(?=&|$)")
+FILE = re.compile(r"[A-Za-z0-9_-]{1,15}\.(?:conf|ovpn)")
+BODY = 1024          # bytes a POST may have; the button's has none
+
+
+def language(header):
+    """en or zh, whichever the browser likes better."""
+    best = {"en": 0.0, "zh": 0.0}
+    for part in header[:500].lower().split(","):
+        tag, _, rest = part.strip().partition(";")
+        q = re.fullmatch(r"\s*q=([01](?:\.[0-9]{0,3})?)\s*", rest)
+        q = float(q.group(1)) if q else (0.0 if rest else 1.0)
+        if tag[:2] in best and tag[2:3] in ("", "-"):
+            best[tag[:2]] = max(best[tag[:2]], q)
+    return "zh" if best["zh"] > best["en"] else "en"
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version, sys_version, protocol_version, timeout = "srv", "", "HTTP/1.1", 15
 
     def do_GET(self):
+        if self.path.startswith("/p/"):
+            return self.setup_page(False)
         m = PATH.fullmatch(self.path)
         body = None
         if m:
@@ -27,12 +60,62 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     body = h.read()
             except OSError:
                 pass
+        self.answer(body)
+
+    def do_POST(self):
+        if not self.path.startswith("/p/"):
+            return self.send_error(http.HTTPStatus.NOT_IMPLEMENTED, "Unsupported method (%r)" % self.command)
+        # the whole body first, whatever the address: one that's too long, or of unknown length, isn't from the button
+        n = self.headers.get_all("Content-Length") or ["0"]
+        if len(n) > 1 or not re.fullmatch("[0-9]{1,4}", n[0]) or int(n[0]) > BODY or "Transfer-Encoding" in self.headers:
+            return self.answer(None)
+        if len(self.rfile.read(int(n[0]))) < int(n[0]):          # it went away
+            self.close_connection = True
+            return
+        self.setup_page(True)
+
+    def setup_page(self, press):
+        """A setup page: press is the button."""
+        m = PAGE.fullmatch(self.path)
+        if not m or not PAGES:
+            return self.answer(None)
+        asked = ASKED.findall(m.group(2) or "")
+        lang = next((x[0] for x in asked if x[0]), None) or language(self.headers.get("Accept-Language", ""))
+        kind = next((x[1] for x in asked if x[1]), None)
+        h = hashlib.sha256(m.group(1).encode()).hexdigest()
+        path = os.path.join(OPENED, h)
+        page, first = subinvite.load(PAGES, h), subinvite.opened(path)
+        if press and kind is None and subinvite.works(page, first):
+            try:
+                first = subinvite.mark(path)
+            except OSError as e:
+                print("a setup page couldn't be opened: nothing can be written in %s (%s)" % (OPENED, e.strerror), file=sys.stderr, flush=True)
+                return self.answer(None)
+            page = subinvite.load(PAGES, h)          # (one taken back in the meantime isn't shown)
+        if not subinvite.works(page, first) or (kind and (press or first is None)):
+            return self.answer(None)
+        headers = subinvite.HEADERS
+        try:
+            if kind:
+                name, data = page["files"][kind]
+                body, what = base64.b64decode(data), "application/x-openvpn-profile" if kind == "openvpn" else "application/octet-stream"
+                headers += (("Content-Disposition", 'attachment; filename="%s"' % FILE.fullmatch(name).group()),)
+            else:
+                body, what = page["page" if press else "ask"][lang].encode(), "text/html; charset=utf-8"
+        except (KeyError, TypeError, ValueError, AttributeError):          # it has no such file
+            return self.answer(None)
+        self.answer(body, what, headers)
+
+    def answer(self, body, kind=None, headers=()):
+        """A setup page or its file when kind is given, else a subscription; no body: 404."""
         self.send_response(200 if body is not None else 404)
         body = body if body is not None else b"not found\n"
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        if not kind:
+            kind, headers = "text/plain; charset=utf-8", (("Cache-Control", "no-store"), ("Profile-Update-Interval", "6"))
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Profile-Update-Interval", "6")
+        for k, v in headers:
+            self.send_header(k, v)
         self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(body)

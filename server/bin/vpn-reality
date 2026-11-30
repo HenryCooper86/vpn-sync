@@ -17,8 +17,8 @@ set -euo pipefail
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
 require_root
 
-BIN=/usr/local/bin/xray
-SHARE=/usr/local/share/xray
+BIN="$XRAY_BIN"
+SHARE="$XRAY_SHARE"
 CONF_DIR=/usr/local/etc/xray
 CONF="$XRAY_CONF"
 KEYS="$REALITY_KEYS"
@@ -96,13 +96,6 @@ install)
 	foreign && die "this server has an Xray that vpn-sync didn't set up ($CONF or xray.service); leaving it alone"
 	owner=$(port_owner tcp "$port"); [[ -z "$owner" ]] || die "TCP $port is used by $owner"
 	listening tcp "$port" && die "TCP $port is already in use"
-	command -v unzip >/dev/null || pkg_install unzip
-
-	# Xray from its GitHub release, checked against the release's SHA-256
-	case "$(uname -m)" in x86_64) asset=Xray-linux-64.zip ;; aarch64) asset=Xray-linux-arm64-v8a.zip ;; *) die "unsupported CPU $(uname -m)" ;; esac
-	tag=$(curl -fsSL -m 20 https://api.github.com/repos/XTLS/Xray-core/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])') \
-		|| die "couldn't ask GitHub for the latest Xray release"
-	[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "unexpected Xray release name: $tag"
 	tmp=$(mktemp -d); written=0
 	# anything failing once files are being written takes the install back out
 	undo() {
@@ -114,14 +107,9 @@ install)
 		take_out
 	}
 	trap undo EXIT
-	base="https://github.com/XTLS/Xray-core/releases/download/$tag"
-	curl -fsSL -m 120 -o "$tmp/x.zip" "$base/$asset" || die "couldn't download Xray $tag"
-	curl -fsSL -m 30 -o "$tmp/x.dgst" "$base/$asset.dgst" || die "couldn't download Xray's checksum"
-	want=$(awk -F'= ' 'toupper($1) ~ /SHA2-256|SHA256/ {print tolower($2); exit}' "$tmp/x.dgst")
-	have=$(sha256sum "$tmp/x.zip" | cut -d' ' -f1)
-	[[ -n "$want" && "$want" == "$have" ]] || die "Xray $tag's checksum doesn't match"
-	unzip -q -o "$tmp/x.zip" -d "$tmp/x"
+	tag=$(xray_download "$tmp") || die "couldn't get Xray"
 	written=1
+	upkeep_put $'UPDATE\txray' || true          # (said about an earlier one)
 	install -m 755 "$tmp/x/xray" "$BIN"
 	install -d -m 755 "$SHARE" "$CONF_DIR"
 	for g in geoip.dat geosite.dat; do [[ -f "$tmp/x/$g" ]] && install -m 644 "$tmp/x/$g" "$SHARE/"; done

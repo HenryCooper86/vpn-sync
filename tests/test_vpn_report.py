@@ -3,7 +3,7 @@
 
 Runs the tool itself, with stand-ins for journalctl, wg and systemctl, minute by minute.
 """
-import json, os, shutil, stat, subprocess, sys, tempfile, unittest
+import json, os, shutil, stat, subprocess, sys, tempfile, time, unittest
 
 TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "server", "bin", "vpn-report")
 A, B = "openvpn-server@server.service", "openvpn-server@server-b.service"
@@ -592,6 +592,126 @@ class Report(unittest.TestCase):
             self.assertEqual(r.returncode, 64, bad)
         r = subprocess.run([sys.executable, TOOL, "text", "../x"], env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.assertEqual(r.returncode, 64)
+
+    # ------------------------------------------------------------ networks
+
+    def events(self, *lines, partial=""):
+        """Writes what collect would have recorded: each line is a tuple of fields."""
+        os.makedirs(self.p("report"), exist_ok=True)
+        with open(os.path.join(self.p("report"), time.strftime("day-%Y-%m-%d.tsv", time.gmtime(T0))), "a") as f:
+            for l in lines:
+                f.write("\t".join(str(x) for x in l) + "\n")
+            f.write(partial)
+
+    def nets(self, *args):
+        code, out = self.tool("networks", *args)
+        self.assertEqual(code, 0)
+        rows = [l.split("\t") for l in out.splitlines()]
+        self.assertEqual(rows[-1], ["END"])
+        return rows[:-1]
+
+    def cut(self, name, a, length, net, reason="quiet", vpn="wireguard"):
+        self.events((a, "up", name, vpn, net), (a + length, "down", name, vpn, reason, a, net))
+
+    def test_networks_wireguard_cuts(self):
+        # a real server: a connection that lasted, then two of a single handshake each (3 minutes of silence)
+        h = 7 * 3600
+        self.cut("phone", T0 - h, 421, "203.0.113.0")
+        self.cut("phone", T0 - h + 510, 180, "203.0.113.0")
+        self.cut("phone", T0 - h + 1080, 180, "203.0.113.0")
+        rows = self.nets()
+        self.assertEqual(rows[0], ["NET", "203.0.113.0", "wireguard", "3", "2", str(421 + 360), str(T0 - h + 1260), "cuts"])
+        self.assertEqual(rows[1], ["ISSUE", "phone", "warn", "cuts", "wireguard", "203.0.113.0", "2", "3"])
+        self.assertEqual(self.nets("--at", "203.0.113.99")[0], ["HERE", "203.0.113.0"])
+
+    def test_networks_what_is_not_a_cut(self):
+        n = "198.51.100.0"
+        self.cut("phone", T0 - 90000, 4000, n)                       # a phone going to sleep after a long session
+        self.cut("phone", T0 - 80000, 100, n, "server")
+        self.cut("phone", T0 - 70000, 100, n, "replaced", "openvpn")
+        self.cut("phone", T0 - 60000, 100, n, "left", "wireguard")
+        self.cut("phone", T0 - 50000, 301, n)                         # just over
+        self.cut("laptop", T0 - 40000, 300, n)                        # exactly five minutes
+        self.events((T0 - 300, "up", "tv", "wireguard", n))           # still open: not counted yet
+        self.put("report/state.json", json.dumps({"last": T0, "wg": {"tv": {"on": True, "t": T0 - 300, "hs": T0 - 20, "net": n}}}))
+        rows = self.nets()
+        wg = [r for r in rows if r[:3] == ["NET", n, "wireguard"]][0]
+        self.assertEqual(wg[3:5], ["5", "1"])                         # 5 ended, one cut
+        self.assertEqual(wg[7], "works")
+        self.assertEqual([r[7] for r in rows if r[2] == "openvpn"], ["works"])
+
+    def test_networks_openvpn_timeouts_and_verdicts(self):
+        for i in range(2):
+            self.cut("laptop", T0 - 5000 + i * 1000, 200, "192.0.2.0", "timeout", "openvpn")
+        self.assertEqual(self.nets()[0][3:], ["2", "2", "400", str(T0 - 5000 + 1000 + 200), "few"])
+        self.cut("laptop", T0 - 3000, 3000, "192.0.2.0", "timeout", "openvpn")    # long: fine
+        self.cut("laptop", T0 - 2000, 3000, "192.0.2.0", "left", "openvpn")
+        self.assertEqual(self.nets()[0][7], "works")                              # 2 of 4 is under 60%
+        self.cut("laptop", T0 - 100, 50, "192.0.2.0", "timeout", "openvpn")
+        r = self.nets()[0]
+        self.assertEqual((r[3], r[4], r[7]), ("5", "3", "cuts"))
+
+    def test_networks_roaming_belongs_to_where_it_started(self):
+        a, b = "203.0.113.0", "192.0.2.0"
+        for i in range(3):
+            t = T0 - 9000 + i * 1000
+            self.events((t, "up", "phone", "wireguard", a), (t + 100, "roam", "phone", "wireguard", b),
+                        (t + 180, "down", "phone", "wireguard", "quiet", t, b))
+        rows = {r[1]: r for r in self.nets()}
+        self.assertEqual(rows[a][3:5], ["3", "3"])
+        self.assertEqual(rows[a][5], "300")                       # 100 s each, until the roam
+        self.assertEqual(rows[b][3:6], ["0", "0", "240"])         # its time, no sessions
+        self.assertEqual(rows[b][7], "works")
+
+    def test_networks_paused_and_restarts_are_not_cuts(self):
+        n = "203.0.113.0"
+        for i, who in enumerate(("a1", "a2", "a3", "a4")):
+            self.cut(who, T0 - 9000 + i * 1000, 180, n)
+        self.events((T0 - 9000 - 5, "pause", "a1", "hand"), (T0 - 8000 + 100, "pause", "a2", "daily"),
+                    (T0 - 8000 + 150, "resume", "a2", "period"))
+        self.put("paused", "a3\tmanual\t%s\n" % time.strftime("%Y-%m-%d", time.gmtime(T0 - 86400)))
+        self.assertEqual(self.nets()[0][3:5], ["4", "1"])
+        self.cut("a5", T0 - 500, 180, n, "server")
+        self.assertEqual(self.nets()[0][3:5], ["5", "1"])
+
+    def test_networks_issue_for_a_device_on_a_cutting_network(self):
+        n = "203.0.113.0"
+        for i in range(4):
+            self.cut("phone", T0 - 20000 + i * 1000, 180, n)
+        self.cut("tv", T0 - 30000, 180, "192.0.2.0", "quiet")
+        self.cut("tv", T0 - 20000, 4000, "192.0.2.0")
+        rows = self.nets()
+        self.assertEqual([r for r in rows if r[0] == "ISSUE"], [["ISSUE", "phone", "warn", "cuts", "wireguard", n, "4", "4"]])
+        self.collect(T0 + 10)
+        self.assertEqual(self.issues(self.show(), "phone")["cuts"], ["wireguard", n, "4", "4"])
+        self.assertNotIn("cuts", self.issues(self.show(), "tv"))
+        self.assertIn("cut", self.tool("text", "phone")[1])
+        # a newer network that is fine: no issue
+        self.cut("phone", T0 - 100, 3000, "192.0.2.0")
+        self.assertEqual([r for r in self.nets() if r[0] == "ISSUE"], [])
+
+    def test_networks_here(self):
+        for ip, want in (("203.0.113.77", "203.0.113.0"), ("10.1.2.3", "-"), ("192.168.1.1", "-"), ("127.0.0.1", "-"), ("100.64.0.9", "-"),
+                         ("nonsense", "-"), ("", "-"), ("2001:db8:1:2::5", "2001:db8:1::"), ("fe80::1", "-"), ("::ffff:203.0.113.9", "203.0.113.0")):
+            self.assertEqual(self.nets("--at", ip)[0], ["HERE", want], ip)
+        for bad in (["--at"], ["x"], ["--at", "1.2.3.4", "x"]):
+            r = subprocess.run([sys.executable, TOOL, "networks"] + bad, env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(r.returncode, 64, bad)
+
+    def test_networks_nothing_and_bounded_and_damaged(self):
+        self.assertEqual(self.nets(), [])                         # no directory at all
+        for i in range(90):
+            self.cut("phone", T0 - 1000 - i, 100, "203.0.%d.0" % i, "left")
+        self.events((T0 - 5, "up", "phone", "wireguard", "198.51.100.0"), partial="%d\tdown\tphone\twirega" % T0)   # half-written
+        self.put("report/state.json", '{"last": 12, "wg": {"phone": {"on": tr')                                  # half-written
+        rows = self.nets()
+        self.assertEqual(len([r for r in rows if r[0] == "NET"]), 60)
+        self.assertEqual(rows[0][1], "203.0.0.0")                 # newest first
+
+    def test_networks_hostile_data(self):
+        self.events((T0 - 300, "up", "x\ty", "wireguard", "1.2.3.0\tNET"), (T0 - 100, "down", "x", "wireguard", "quiet", T0 - 300, "bad net; $(x)"),
+                    (T0 - 90, "up", "ok", "wireguard", ".*"), (T0 - 10, "down", "ok", "wireguard", "quiet", T0 - 90, ".*"))
+        self.assertEqual(self.nets(), [])
 
 
 if __name__ == "__main__":

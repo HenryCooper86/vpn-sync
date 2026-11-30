@@ -71,9 +71,10 @@ struct Device: Identifiable, Hashable {
     /// VLESS + Reality: a vless:// link and its QR code
     var reality: URL?
     var realityQR: URL?
-    /// add-on VPN links (Links/<add-on>/<name>.txt): add-on id, link file, QR code
+    /// add-on VPN links (Links/<add-on>/<name>.txt, AmneziaWG's are .conf): add-on id, file, QR code
     var links: [(addon: String, file: URL, qr: URL?)] = []
     var id: String { name }
+    static let amnezia = "amneziawg"
     var hasQR: Bool { qr != nil || realityQR != nil || links.contains { $0.qr != nil } }
     static func == (a: Device, b: Device) -> Bool {
         a.name == b.name && a.ovpn == b.ovpn && a.wg == b.wg && a.qr == b.qr
@@ -107,6 +108,13 @@ final class Model: ObservableObject {
     @Published var addonsTarget: PortsTarget?
     @Published var reportTarget: ReportTarget?
     @Published var subscriptionTarget: SubscriptionTarget?
+    /// A device's or a server's sheet: label, person, speed cap… (DeviceSettings.swift)
+    @Published var deviceSheet: DeviceSheetTarget?
+    @Published var confirmRekey: String?
+    /// What each server's upkeep was when it was last read (Upkeep.swift).
+    @Published var upkeepReads: [String: UpkeepRead] = [:]
+    /// What worked on each network, per server (Networks.swift).
+    @Published var networkReads: [String: NetworkRead] = [:]
     @Published var selecting = false
     @Published var selection: Set<String> = []
     @Published var confirmRemoval: [String]?
@@ -191,6 +199,7 @@ final class Model: ObservableObject {
         Model.shared = self
         watchAllowances()
         watchReach()
+        BackupKeeper.shared.watch(self)
     }
 
     /// Re-reads the server configs; selects `select` if given, else keeps the current one.
@@ -294,7 +303,9 @@ final class Model: ObservableObject {
         }
         let linksDir = folder.appendingPathComponent("Links")
         for addon in ((try? fm.contentsOfDirectory(at: linksDir, includingPropertiesForKeys: nil)) ?? []).sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-            for f in ((try? fm.contentsOfDirectory(at: addon, includingPropertiesForKeys: nil)) ?? []) where f.pathExtension == "txt" {
+            // AmneziaWG has profiles, not links
+            let kind = addon.lastPathComponent == Device.amnezia ? "conf" : "txt"
+            for f in ((try? fm.contentsOfDirectory(at: addon, includingPropertiesForKeys: nil)) ?? []) where f.pathExtension == kind {
                 let n = f.deletingPathExtension().lastPathComponent
                 let qr = addon.appendingPathComponent("\(n)-qr.png")
                 byName[n, default: Device(name: n)].links.append((addon.lastPathComponent, f, fm.fileExists(atPath: qr.path) ? qr : nil))
@@ -488,6 +499,7 @@ final class Model: ObservableObject {
     /// Runs vpn-sync. `input` is written to its stdin (used for secrets, so they never appear in
     /// process arguments or logs). `quiet` keeps background runs out of the window's output panes.
     func runCLI(_ args: [String], input: String? = nil, quiet: Bool = false) async -> (Int32, String) {
+        guard cliKnows(args.first ?? "") else { return (-3, Self.oldCLI) }
         let cmd = "vpn-sync \(args.joined(separator: " "))"
         if !quiet { log = String(log.suffix(200_000)) + "$ \(cmd)\n"; opLog = "" }
         appendHistory("start \(cmd)\(quiet ? " (background)" : "")")
@@ -687,7 +699,7 @@ struct DeviceRow: View {
                 .help(m.deviceKind(device.name).label)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(device.name).font(.system(size: 14, weight: .semibold, design: .rounded))
+                    DeviceTitle(name: device.name, label: m.deviceLabel(device.name), size: 14)
                     // Most devices have both; only the exceptions are worth a badge.
                     if let b = profileBadge { Badge(text: b.text, color: b.color) }
                     if m.isPinned(device.name) { LucideIcon("star", size: 11).foregroundStyle(.yellow).help("Pinned") }
@@ -696,13 +708,16 @@ struct DeviceRow: View {
                 Text(kindLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 LiveLine(name: device.name)
                 UsageLine(name: device.name)
+                RulesLine(name: device.name)
                 if let p = m.pauseInfo(device.name) {
                     HStack(spacing: 8) {
                         Text(p.label).font(.caption).foregroundStyle(.orange).lineLimit(1)
-                        Button("Resume") { Task { await m.setPaused(device.name, false) } }
-                            .controlSize(.small).glassButton()
-                            .disabled(m.busy)
-                            .help("Give \(device.name) its internet back")
+                        if p.reason != "expired" {       // only a later last day brings it back
+                            Button("Resume") { Task { await m.resume(device.name, p) } }
+                                .controlSize(.small).glassButton()
+                                .disabled(m.busy)
+                                .help(p.reason == "hours" ? "Give \(device.name) internet until its next hours begin" : "Give \(device.name) its internet back")
+                        }
                     }
                 }
             }
@@ -738,7 +753,9 @@ struct DeviceRow: View {
                         }
                     }
                     ForEach(device.links, id: \.file) { l in
-                        if let link = try? String(contentsOf: l.file, encoding: .utf8) {
+                        if l.addon == Device.amnezia {
+                            Button("Show AmneziaWG Profile in Finder") { NSWorkspace.shared.activateFileViewerSelecting([l.file]) }
+                        } else if let link = try? String(contentsOf: l.file, encoding: .utf8) {
                             Button("Copy \(portLabel(l.addon)) Link") {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(link.trimmingCharacters(in: .whitespacesAndNewlines), forType: .string)
@@ -746,7 +763,13 @@ struct DeviceRow: View {
                         }
                     }
                     Button("Subscription Address…") { m.subscriptionTarget = SubscriptionTarget(server: m.server, device: device.name) }
+                    Button("One-Time Setup Link…") { m.open(.setupLink, device.name) }
+                    if device.ovpn != nil || device.wg != nil {
+                        Button("Make China-Direct Profiles…") { m.open(.split, device.name) }
+                    }
                     Divider()
+                    Button("Label…") { m.open(.label, device.name) }
+                    Button("Person…") { m.open(.person, device.name) }
                     Menu("Device Type") {
                         Toggle("Automatic (\(autoKind.label))", isOn: Binding(
                             get: { !m.deviceKindIsManual(device.name) },
@@ -761,12 +784,16 @@ struct DeviceRow: View {
                     Button(m.isPinned(device.name) ? "Unpin" : "Pin to Top") { m.togglePin(device.name) }
                     Divider()
                     LimitMenuItems(m: m, server: m.server, name: device.name)
+                    Button("Speed Cap…") { m.open(.cap, device.name) }
+                    Button("Internet Hours…") { m.open(.hours, device.name) }
                     Divider()
                     Button("Last 24 Hours…") { m.reportTarget = ReportTarget(server: m.server, device: device.name) }
                     Button("Show in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([device.ovpn, device.wg, device.reality].compactMap { $0 } + device.links.map(\.file))
                     }
                     Divider()
+                    Button("Replace Keys…") { m.confirmRekey = device.name }
+                        .disabled(m.busy)
                     Button("Remove Device…", role: .destructive) { m.confirmRemoval = [device.name] }
                         .disabled(m.busy)
                 } label: { LucideIcon("ellipsis").foregroundStyle(.secondary).frame(width: 22, height: 22) }
@@ -786,6 +813,7 @@ struct DeviceRow: View {
 
 struct QRSheet: View {
     let device: Device
+    @EnvironmentObject var m: Model
     @Environment(\.dismiss) private var dismiss
     @State private var pick = ""
 
@@ -807,8 +835,9 @@ struct QRSheet: View {
                 }
                 .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 520)
             }
-            Text(current?.key == "wireguard" ? String(localized: "Scan with the WireGuard app") : String(localized: "Scan with V2Box, Streisand or Shadowrocket")).font(.system(.headline, design: .rounded))
-            Text(device.name).font(.system(size: 24, weight: .bold, design: .rounded))
+            Text(current?.key == "wireguard" ? String(localized: "Scan with the WireGuard app")
+                 : current?.key == Device.amnezia ? String(localized: "Scan with the AmneziaWG app") : String(localized: "Scan with V2Box, Streisand or Shadowrocket")).font(.system(.headline, design: .rounded))
+            DeviceTitle(name: device.name, label: m.deviceLabel(device.name), size: 24, weight: .bold)
             if let qr = current?.qr, let img = NSImage(contentsOf: qr) {
                 Image(nsImage: img)
                     .interpolation(.none)
@@ -820,6 +849,7 @@ struct QRSheet: View {
                     .glassPanel(24)
             }
             Text(current?.key == "wireguard" ? String(localized: "In WireGuard tap + → Create from QR code.\nThis code contains the device's private key; don't share it.")
+                 : current?.key == Device.amnezia ? String(localized: "In AmneziaWG tap + → Create from QR code.\nThis code contains the device's private key; don't share it.")
                  : current?.key == "reality" ? String(localized: "In V2Box or Streisand tap + → Scan QR code (VLESS + Reality).\nThis code lets anyone use the VPN as this device; don't share it.")
                  : String(localized: "In Shadowrocket, Streisand, V2Box or Hiddify tap + → Scan QR code (\(current?.label ?? "")).\nThis code lets anyone use the VPN as this device; don't share it."))
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -1012,6 +1042,7 @@ struct ContentView: View {
         }
     }()
     @State private var showDetails = false
+    @AppStorage("groupByPerson") private var groupByPerson = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -1052,13 +1083,21 @@ struct ContentView: View {
             await m.check()
             if m.monitoring { m.startMonitoring() }
         }
-        .sheet(item: $m.qrDevice) { QRSheet(device: $0) }
+        .sheet(item: $m.qrDevice) { QRSheet(device: $0).environmentObject(m) }
         .sheet(item: $m.subscriptionTarget) { SubscriptionSheet(target: $0).environmentObject(m) }
         // on its own view: many .sheet modifiers on one view don't all present
         .background(Color.clear.sheet(item: $m.limitTarget) { LimitSheet(target: $0).environmentObject(m) })
         .background(Color.clear.sheet(item: $m.portsTarget) { ChangePortsSheet(server: $0.server).environmentObject(m) })
         .background(Color.clear.sheet(item: $m.addonsTarget) { AddonsSheet(server: $0.server).environmentObject(m) })
         .background(Color.clear.sheet(item: $m.reportTarget) { ReportSheet(target: $0).environmentObject(m) })
+        .background(Color.clear.sheet(item: $m.deviceSheet) { DeviceSheet(target: $0).environmentObject(m) })
+        .background(Color.clear.alert("Replace the keys of “\(m.confirmRekey.map(m.fullTitle) ?? "")”?", isPresented: Binding(
+            get: { m.confirmRekey != nil }, set: { if !$0 { m.confirmRekey = nil } }), presenting: m.confirmRekey) { n in
+            Button("Replace Keys", role: .destructive) { Task { await m.rekey(n) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { n in
+            Text("\(n) gets new keys on every VPN on \(m.server). Its old profile, links, subscription address and setup link stop working at once, everywhere, and can't be brought back. The device is offline until it gets its new profile. Its data, limits and other settings stay.")
+        })
         // demo mode only (VPNSYNC_HOME): switch tabs from outside, for screenshots without clicking
         .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("local.vpnsync.demo.tab"))) { n in
             guard ProcessInfo.processInfo.environment["VPNSYNC_HOME"] != nil, let t = n.object as? String else { return }
@@ -1153,7 +1192,7 @@ struct ContentView: View {
 
     private var removalTitle: String {
         guard let names = m.confirmRemoval else { return "" }
-        return names.count == 1 ? String(localized: "Remove “\(names[0])”?") : String(localized: "Remove \(names.count) devices?")
+        return names.count == 1 ? String(localized: "Remove “\(m.fullTitle(names[0]))”?") : String(localized: "Remove \(names.count) devices?")
     }
 
     private var header: some View {
@@ -1189,6 +1228,8 @@ struct ContentView: View {
                         .buttonStyle(.borderless)
                         .foregroundStyle(.secondary)
                         .help("Manage servers")
+                        .accessibilityLabel("Manage servers")
+                    UpkeepBadge(server: m.server) { tab = .traffic }
                 }
                 HStack(spacing: 6) {
                     Text(m.serverIP ?? m.lastIP ?? String(localized: "No address yet"))
@@ -1341,6 +1382,7 @@ struct ContentView: View {
                             .labelStyle(.iconOnly).glassButton()
                             .disabled(m.devices.isEmpty)
                             .help("Choose devices to remove")
+                        PeopleMenu()
                         if let f = m.folder {
                             Button { NSWorkspace.shared.open(f) } label: { Label("Open Folder", lucide: "folder") }
                                 .labelStyle(.iconOnly).glassButton()
@@ -1432,6 +1474,26 @@ struct ContentView: View {
         }
     }
 
+    /// The rows, under their people when they're grouped (each person's in the list's own order).
+    @ViewBuilder private var deviceRows: some View {
+        if groupByPerson, let u = m.usage, !u.person.isEmpty {
+            ForEach(u.people, id: \.name) { p in
+                let mine = visibleRows.filter { u.person[$0.name] == p.name }
+                if !mine.isEmpty {
+                    PersonHeader(person: p.name)
+                    ForEach(mine) { d in DeviceRow(device: d) }
+                }
+            }
+            let others = visibleRows.filter { u.person[$0.name] == nil }
+            if !others.isEmpty {
+                PersonHeader(person: nil)
+                ForEach(others) { d in DeviceRow(device: d) }
+            }
+        } else {
+            ForEach(visibleRows) { d in DeviceRow(device: d) }
+        }
+    }
+
     @ViewBuilder private var devicesList: some View {
         VStack(spacing: 0) {
             limitBar
@@ -1460,19 +1522,17 @@ struct ContentView: View {
                     // A short list hugs its rows instead of leaving an empty glass expanse, and
                     // scrolls when it doesn't fit (a banner above, or a short window).
                     ViewThatFits(in: .vertical) {
-                        VStack(spacing: 2) { ForEach(visibleRows) { d in DeviceRow(device: d) } }
+                        VStack(spacing: 2) { deviceRows }
                             .padding(6)
                         ScrollView {
-                            VStack(spacing: 2) { ForEach(visibleRows) { d in DeviceRow(device: d) } }
+                            VStack(spacing: 2) { deviceRows }
                                 .padding(6)
                         }
                         .frame(maxHeight: .infinity)
                     }
                 } else {
                     ScrollView {
-                        LazyVStack(spacing: 2) {
-                            ForEach(visibleRows) { d in DeviceRow(device: d) }
-                        }
+                        LazyVStack(spacing: 2) { deviceRows }
                         .padding(6)
                     }
                     .frame(maxHeight: .infinity)

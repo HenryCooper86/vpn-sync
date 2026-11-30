@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
 # Tests for server/bin/vpn-usage, in a throwaway container with a made-up server:
 #   tests/test_vpn_usage.sh            (needs docker)
-# Inside the container it runs the tool itself with stand-ins for wg and logger, and real iptables.
+# Inside the container it runs the tool itself with stand-ins for wg, logger and (where it matters) the clock,
+# and real iptables. All of it once with mawk and once with gawk.
 set -euo pipefail
 if [[ "${1:-}" != --inside ]]; then
 	cd "$(dirname "$0")/.."
-	exec docker run --rm --cap-add NET_ADMIN -v "$PWD:/repo:ro" debian:12 bash -c \
-		'(apt-get update && apt-get install -y iptables iproute2 procps python3 tzdata) >/dev/null 2>&1 || { echo "no packages"; exit 1; }; bash /repo/tests/test_vpn_usage.sh --inside'
+	exec docker run --rm --name "vpnsync-feat-usage-$$" --cap-add NET_ADMIN -v "$PWD:/repo:ro" debian:12 bash -c \
+		'(apt-get update && apt-get install -y iptables iproute2 procps python3 tzdata gawk) >/dev/null 2>&1 || { echo "no packages"; exit 1; }; bash /repo/tests/test_vpn_usage.sh --inside'
+fi
+if [[ -z "${2:-}" ]]; then
+	rc=0
+	for a in mawk gawk; do
+		echo "---- $a"; command -v $a >/dev/null || { echo "skip $a"; continue; }
+		mkdir -p /t-$a/bin; ln -s "$(command -v $a)" /t-$a/bin/awk; ln -sfn /t-$a /t
+		bash "$0" --inside $a || rc=1
+	done
+	exit $rc
 fi
 fails=0
 ok() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: expected [$3] got [$2]"; fails=$((fails + 1)); fi; }
@@ -73,6 +83,136 @@ fresh; : > /t/held; $U pause phone >/dev/null; $U collect; $U collect; ok "taken
 : > /t/held; touch /t/broken; $U pause phone >/dev/null 2>&1 && r=0 || r=$?; ok "a failure is reported" "$r" 70
 rm /t/broken; $U collect; ok "and tried again" "$(wc -l < /t/held)" 2
 ok "a held lock doesn't hang the timer" "$( (flock 8; timeout 20 $U collect && echo fine) 8>$D/.held.lock)" fine
+
+# several at once are one change; one that fails half way is known to be out somewhere
+fresh; : > /t/held; : > /run/vpn-sync-held.sum; $U person phone Ann >/dev/null; $U person tv Ann >/dev/null; $U person-pause Ann >/dev/null; $U collect
+ok "devices paused together are one change" "$(cat /t/held)" "reality suspend phone tv"
+: > /t/held; $U person-resume Ann >/dev/null; ok "and one to put them back" "$(cat /t/held)" "reality unsuspend phone tv"
+: > /t/held; touch /t/broken; $U pause phone >/dev/null 2>&1 || true; rm /t/broken; $U resume phone >/dev/null; $U collect
+ok "resumed before it was out everywhere: put back" "$(tail -n1 /t/held)" "reality unsuspend phone"; ok "and done with" "$(cat $D/held.tsv)" ""
+$U pause phone >/dev/null; : > /t/held; mkdir -p /etc/vpn-sync/addons; echo '{}' > /etc/vpn-sync/addons/x.held; $U collect
+ok "when those lists change, paused devices are taken out again" "$(cat /t/held)" "reality suspend phone"
+: > /t/held; $U collect; ok "once" "$(cat /t/held)" ""; rm /etc/vpn-sync/addons/x.held; $U resume phone >/dev/null
+$U pause phone >/dev/null; printf 'phone\t?\n' > $D/held.tsv; : > /t/held; $U resume phone >/dev/null; ok "an uncertain one is put back" "$(cat /t/held)" "reality unsuspend phone"
+( flock 9; sleep 2 ) 9>/run/vpn-sync.lock & sleep 0.3; $U pause phone >/dev/null; ok "waits for another change to the server" "$(tail -n1 /t/held)" "reality suspend phone"; wait; $U resume phone >/dev/null
+rm /usr/local/etc/xray/vpn-sync-keys
+
+# ---- people
+who() { awk -F'\t' -v n="$1" '$1==n {print $2 "/" $4}' $D/paused.tsv; }
+use() { wg "$1" 0; status "$2" 0 $'END\n'; $U collect; }
+rc() { "$@" >/dev/null 2>/t/err && echo 0 || echo $?; }
+wg 0 0; fresh; $U person phone "Ann Lee" >/dev/null; $U person tv "Ann Lee" >/dev/null
+$U person-limit "Ann Lee" --daily 1000 --action pause >/dev/null
+use 600 0; ok "under the limit together" "$(who phone)$(who tv)" ""
+use 600 600; ok "the devices' sum reaches it: all paused" "$(who phone),$(who tv)" "daily/Ann Lee,daily/Ann Lee"
+ok "reported" "$($U report | grep -E '^(P[A-Z]+|LABEL|CAP|HOURS)	' | sort | paste -sd'|')" "PAUSED	phone	daily	$(day today)	Ann Lee|PAUSED	tv	daily	$(day today)	Ann Lee|PERSON	phone	Ann Lee|PERSON	tv	Ann Lee|PLIMIT	Ann Lee	1000	0	pause"
+ok "logged so that the report knows it" "$(grep -cE '^-t vpn-usage -- (phone|tv) paused: daily' /t/log)" 2
+a=$(stat -c %i $D/paused.tsv); $U collect; $U collect; ok "nothing new: nothing written or said" "$(stat -c %i $D/paused.tsv),$(grep -c 'paused: daily' /t/log)" "$a,2"
+$U person-limit "Ann Lee" --daily 2000 >/dev/null; ok "a higher limit lifts them" "$(who phone)$(who tv)" ""
+$U person-limit "Ann Lee" --daily 1000 >/dev/null; ok "a lower one pauses them" "$(who phone),$(who tv)" "daily/Ann Lee,daily/Ann Lee"
+$U person-limit "Ann Lee" --action alert >/dev/null; ok "alerts only: lifted" "$(who phone)$(who tv)" ""
+$U person-limit "Ann Lee" --action pause >/dev/null; $U person-limit "Ann Lee" --clear >/dev/null; ok "cleared: lifted" "$(who phone)$(who tv)$(cat $D/plimits.tsv)" ""
+$U person-limit "Ann Lee" --daily 1000 --action pause >/dev/null; $U person tv none >/dev/null; ok "a device that leaves is lifted, and so are the rest when it's less" "$(who phone)$(who tv)" ""
+$U person tv "Ann Lee" >/dev/null; $U person tv Bob >/dev/null; ok "also when it goes to someone else" "$(who tv)" ""
+$U person tv "Ann Lee" >/dev/null; ok "and joining counts at once" "$(who phone),$(who tv)" "daily/Ann Lee,daily/Ann Lee"
+$U resume tv >/dev/null; $U collect; ok "one device resumed: only that one" "$(who phone),$(who tv)" "daily/Ann Lee,"
+$U person-resume "Ann Lee" >/dev/null; $U collect; ok "the person resumed" "$(who phone)$(who tv),$(grep -c '^@Ann Lee	' $D/allow.tsv)" ",1"
+$U limit phone --daily 500 --action pause >/dev/null; ok "a device's own limit still holds then" "$(who phone)" "daily/"
+$U person-resume "Ann Lee" >/dev/null; ok "and isn't lifted with the person" "$(who phone)" "daily/"
+$U limit phone --clear >/dev/null; ok "cleared, it's back" "$(who phone)" ""
+wg 0 0; fresh; $U person phone Ann >/dev/null; $U person tv Ann >/dev/null; $U limit phone --daily 100 --action pause >/dev/null; $U person-limit Ann --daily 1000 --monthly 1500 --action pause >/dev/null
+use 200 0; use 200 2000; ok "its own limit first; one line each" "$(who phone),$(who tv),$(wc -l < $D/paused.tsv)" "daily/,daily/Ann,2"
+$U limit phone --clear >/dev/null; ok "then the person's" "$(who phone)" "daily/Ann"
+$U person-resume Ann >/dev/null; ok "then their monthly one" "$(who phone),$(who tv)" "monthly/Ann,monthly/Ann"
+$U person-resume Ann >/dev/null; $U collect; ok "resumed from both" "$(who phone)$(who tv)" ""
+$U forget phone >/dev/null; ok "a person keeps the limit with a device left" "$(cut -f1 $D/plimits.tsv)" Ann
+$U person-expire Ann 30d >/dev/null; $U label tv TV >/dev/null; $U hours tv "1-7 00:00-24:00" >/dev/null; $U cap tv --down 5 >/dev/null 2>&1 || true
+$U forget tv >/dev/null; $U collect; ok "and loses everything with the last one" "$(cat $D/{people,plimits,pexpiry,labels,caps,hours,paused,allow}.tsv)" ""
+ok "unknown then" "$(rc $U person-limit Ann --daily 1GB)" 66
+# by hand
+wg 0 0; fresh; $U person phone Ann >/dev/null; $U person tv Ann >/dev/null; $U pause tv >/dev/null; $U person-pause Ann >/dev/null; ok "a person paused by hand" "$(who phone),$(who tv)" "manual/Ann,manual/"
+ok "blocked" "$(iptables -S VPNSYNC-BLOCK | grep -c DROP)" 4
+$U person-resume Ann >/dev/null; ok "resumed, but for the one paused itself" "$(who phone),$(who tv)" ",manual/"
+$U person-pause Ann >/dev/null; $U pause phone >/dev/null; ok "pausing it again makes it its own" "$(who phone)" "manual/"
+$U resume phone >/dev/null; $U person-pause Ann >/dev/null; $U person phone none >/dev/null; ok "a pause with a person ends when it leaves" "$(who phone)" ""
+$U resume tv >/dev/null; $U person phone Ann >/dev/null; $U person-pause Ann >/dev/null; $U expire phone "$(day yesterday)" >/dev/null; $U person-expire Ann "$(day yesterday)" >/dev/null
+ok "by hand before a last day" "$(who phone),$(who tv)" "manual/Ann,manual/Ann"; ok "person-resume says the day is over" "$(rc $U person-resume Ann)" 66
+# last days
+wg 0 0; fresh; $U person phone Ann >/dev/null; $U person tv Ann >/dev/null; $U person-expire Ann "$(day yesterday)" >/dev/null
+ok "a person's last day" "$(who phone),$(who tv)" "expired/Ann,expired/Ann"; ok "reported" "$($U report | grep PEXPIRY)" "PEXPIRY	Ann	$(day yesterday)"
+$U expire phone 30d >/dev/null; ok "the earlier one counts" "$(who phone)" "expired/Ann"
+$U expire phone "$(day '2 days ago')" >/dev/null; ok "also the device's" "$(who phone)" "expired/"
+$U expire phone never >/dev/null; ok "resume says whose" "$(rc $U resume tv),$(grep -c 'of Ann' /t/err)" "66,1"
+$U person-expire Ann 3d >/dev/null; ok "a later one brings them back" "$(who phone)$(who tv)" ""
+$U person-expire Ann "$(day yesterday)" >/dev/null; $U person tv none >/dev/null; ok "and so does leaving" "$(who phone),$(who tv)" "expired/Ann,"
+$U person-expire Ann never >/dev/null; ok "and never" "$(who phone)$(cat $D/pexpiry.tsv)" ""
+# names are text
+wg 0 0; fresh; odd='O\tB.* "x" $(id) %s & 李雷 🙂'
+$U person phone "  $odd " >/dev/null; $U person-limit "$odd" --daily 1000 --action pause >/dev/null; use 5000 0
+ok "any characters in a person's name" "$($U report | grep '^PAUSED' | cut -f5)" "$odd"; ok "in the report as typed" "$($U report | grep '^PERSON' | cut -f3)" "$odd"
+ok "another one that a pattern would match isn't it" "$(rc $U person-limit 'O\tBxx "x" $(id) %s & 李雷 🙂' --daily 1)" 66
+$U person-resume "$odd" >/dev/null; $U collect; ok "resumes" "$(who phone)" ""; $U show > /t/show; ok "shown" "$(grep -cF "$odd:" /t/show)" 1
+$U label phone "$odd" >/dev/null; ok "a label too" "$($U report | grep '^LABEL' | cut -f3)" "$odd"; $U label phone --clear >/dev/null; ok "cleared" "$(cat $D/labels.tsv)" ""
+long=$(printf '李%.0s' $(seq 40)); ok "40 characters, whatever the bytes" "$(rc env LC_ALL=C $U label phone "$long"),$(rc $U label phone "${long}x")" 0,64
+$U label phone "$(printf 'Ame\xcc\x81lie')" >/dev/null; ok "one spelling of an accent" "$($U report | grep '^LABEL' | cut -f3)" "$(printf 'Am\xc3\xa9lie')"
+for bad in "" " " $'a\tb' $'a\nb' $'a\x1bb' "-x" "@x" $'a\xc2\x85b' $'a\xe2\x80\xa8b' $'\xff' $'a\xe2\x80\xaeb'; do ok "refuses the name $(printf %q "$bad")" "$(rc $U label phone "$bad"),$(rc $U person phone "$bad")" 64,64; done
+ok "nor two words without quotes" "$(rc $U label phone two words)" 64; ok "nor an unknown device" "$(rc $U label nobody x),$(rc $U person nobody x),$(rc $U hours nobody always),$(rc $U cap nobody --down 1)" 66,66,66,66
+$U person phone none >/dev/null; ok "none is nobody" "$(cat $D/people.tsv)" ""
+printf '# BEGIN_PEER 7\n[Peer]\nPublicKey = P7\nAllowedIPs = 10.7.0.7/32\n# BEGIN_PEER 007\n[Peer]\nPublicKey = P007\nAllowedIPs = 10.7.0.8/32\n# BEGIN_PEER 1e1\n[Peer]\nPublicKey = P10\nAllowedIPs = 10.7.0.9/32\n' >> $WG_CONF
+for n in 7 007 1e1; do $U person $n $n >/dev/null; done; $U person-limit 7 --daily 1GB >/dev/null; $U pause 7 >/dev/null
+ok "7, 007 and 10 aren't the same" "$(wc -l < $D/people.tsv),$(cut -f1 $D/plimits.tsv),$(iptables -S VPNSYNC-BLOCK | grep -c DROP),$($U show 007 | wc -l)" "3,7,2,2"
+$U forget 7 >/dev/null; ok "forgotten alone" "$(cut -f1 $D/people.tsv | paste -sd,),$(cat $D/plimits.tsv)" "007,1e1,"
+
+# ---- hours, at made-up times
+cat > /t/bin/date <<'X'
+#!/bin/sh
+for a in "$@"; do [ "$a" = -d ] && exec /bin/date "$@"; done
+[ -s /t/now ] && exec /bin/date -d "@$(cat /t/now)" "$@"
+exec /bin/date "$@"
+X
+chmod +x /t/bin/date
+at() { TZ=${zone:-UTC} /bin/date -d "$1" +%s > /t/now; $U collect; }
+inside() { at "$1"; [[ -z "$(paused phone)" ]] && echo in || paused phone; }
+wg 0 0; echo 0 > /t/now; fresh; zone=UTC; echo UTC > $D/tz; at "2026-03-02 12:00"          # a Monday
+$U hours phone "1-5 16:00-21:30; 6-7 9:00-24:00" >/dev/null; ok "kept in one form" "$($U report | grep HOURS)" "HOURS	phone	1-5 16:00-21:30;6-7 09:00-24:00"
+ok "outside them" "$(paused phone)" hours; ok "blocked" "$(iptables -S VPNSYNC-BLOCK | grep -c 10.7.0.2)" 2; ok "logged" "$(grep -c 'phone paused: hours' /t/log)" 1
+ok "to the minute" "$(inside '2026-03-02 15:59'),$(inside '2026-03-02 16:00'),$(inside '2026-03-02 21:29'),$(inside '2026-03-02 21:30')" "hours,in,in,hours"
+ok "the weekend, up to 24:00" "$(inside '2026-03-07 08:59'),$(inside '2026-03-07 23:59'),$(inside '2026-03-08 00:00'),$(inside '2026-03-08 23:59'),$(inside '2026-03-09 00:00')" "hours,in,hours,in,hours"
+$U hours phone "5 22:00-02:00;7 23:00-00:30" >/dev/null
+ok "past midnight" "$(inside '2026-03-06 01:00'),$(inside '2026-03-06 21:59'),$(inside '2026-03-06 23:00'),$(inside '2026-03-07 01:59'),$(inside '2026-03-07 02:00'),$(inside '2026-03-07 22:30')" "hours,hours,in,in,hours,hours"
+ok "Sunday into Monday" "$(inside '2026-03-08 23:30'),$(inside '2026-03-09 00:29'),$(inside '2026-03-09 00:30'),$(inside '2026-03-08 00:10')" "in,in,hours,hours"
+$U hours phone "3 08:00-08:00" >/dev/null; ok "the same start and end is a day" "$(inside '2026-03-04 07:59'),$(inside '2026-03-04 08:00'),$(inside '2026-03-05 07:59'),$(inside '2026-03-05 08:00')" "hours,in,in,hours"
+$U hours phone "6-1 00:00-24:00" >/dev/null; ok "over the week's end" "$(cut -f2 $D/hours.tsv),$(inside '2026-03-06 12:00'),$(inside '2026-03-09 12:00')" "6-7 00:00-24:00;1 00:00-24:00,hours,in"
+for bad in "" "1" "8 10:00-11:00" "0 10:00-11:00" "1 24:00-25:00" "1 10:00-24:01" "1 10:60-11:00" "1 10:00" "1-5 10:00-11:00,6 1:00-2:00" "x" ";" "1 1:00-2:00;1 1:00-2:00;1 1:00-2:00;1 1:00-2:00;1 1:00-2:00;1 1:00-2:00;1 1:00-2:00;1 1:00-2:00"; do ok "refuses hours '$bad'" "$(rc $U hours phone "$bad")" 64; done
+# time zones and clock changes: New York goes from 02:00 to 03:00 on 8 March 2026 (a Sunday), and back on 1 November
+zone=America/New_York; at "2026-03-08 01:30"; $U hours phone "7 01:00-03:30" --tz America/New_York >/dev/null; ok "in the owner's time zone" "$(cat $D/tz),$(paused phone)" "America/New_York,"
+ok "over a skipped hour" "$(inside '2026-03-08 00:59'),$(inside '2026-03-08 01:59'),$(inside '2026-03-08 03:29'),$(inside '2026-03-08 03:30')" "hours,in,in,hours"
+ok "over an hour that comes twice" "$(inside '2026-11-01 01:30 EDT'),$(inside '2026-11-01 01:30 EST'),$(inside '2026-11-01 03:30 EST')" "in,in,hours"
+$U hours phone "7 02:30-04:00" >/dev/null; at "2026-03-07 20:00"; $U resume phone >/dev/null; ok "resumed until hours that begin in a skipped hour" "$(paused phone),$(( $(awk '$2=="hours" {print $3}' $D/allow.tsv) - $(TZ=$zone /bin/date -d '2026-03-08 03:00' +%s) ))" ",1800"
+echo UTC > $D/tz; zone=UTC
+# resume
+$U hours phone "1-5 16:00-18:00" >/dev/null; at "2026-03-06 20:00"; ok "Friday evening" "$(paused phone)" hours
+$U resume phone >/dev/null; ok "resumed until Monday's" "$(paused phone),$(/bin/date -u -d "@$(awk '$2=="hours" {print $3}' $D/allow.tsv)" +%F_%R)" ",2026-03-09_16:00"
+ok "over the weekend" "$(inside '2026-03-07 12:00'),$(inside '2026-03-09 15:59'),$(inside '2026-03-09 16:30'),$(inside '2026-03-09 18:00')" "in,in,in,hours"
+$U resume phone >/dev/null; ok "also when the server was off during them" "$(inside '2026-03-10 18:30')" hours
+$U resume phone >/dev/null; $U hours phone "1-5 16:00-18:30" >/dev/null; ok "other hours end it" "$(paused phone)$(cat $D/allow.tsv)" hours
+$U resume phone >/dev/null; $U hours phone always >/dev/null; ok "always" "$(paused phone)$(cat $D/hours.tsv $D/allow.tsv)" ""
+# what comes first
+$U hours phone "1-5 16:00-18:00" >/dev/null; ok "outside" "$(paused phone)" hours
+$U limit phone --daily 1000 --action pause >/dev/null; wg 5000 0; $U collect; ok "a limit before hours" "$(paused phone)" daily
+$U expire phone 2026-03-01 >/dev/null; ok "a last day before a limit" "$(paused phone)" expired; $U pause phone >/dev/null; ok "by hand before all" "$(paused phone),$(wc -l < $D/paused.tsv)" manual,1
+$U resume phone >/dev/null 2>&1 || true; ok "(expired: not resumed)" "$(paused phone)" manual; $U expire phone never >/dev/null
+ok "resumed by hand, the limit is next" "$($U resume phone | tail -n1)" "phone is paused now: daily limit reached"
+ok "then the hours" "$($U resume phone | tail -n1),$(paused phone)" "phone is paused now: it's outside its hours,hours"
+$U resume phone >/dev/null; ok "then nothing" "$(paused phone)" ""
+$U hours phone always >/dev/null; at "2026-03-10 23:59"; wg 15000 0; at "2026-03-11 00:00"; ok "midnight: traffic since is the new day's" "$(paused phone)" daily
+at "2026-03-12 00:01"; ok "over at the next one" "$(paused phone)" ""; ok "said once" "$(grep -c 'phone has internet again: a new day' /t/log)" 1
+rm /t/now
+
+# an older version's files, and one without any of this
+wg 0 0; fresh; for f in people plimits pexpiry labels caps hours; do rm "${D:?}/$f.tsv"; done; printf 'tv\n' > $D/held.tsv; printf 'phone\tmanual\t2026-01-01\n' > $D/paused.tsv; $U collect
+ok "an older version's pause stays" "$(cat $D/paused.tsv),$($U report | grep PAUSED)" "phone	manual	2026-01-01,PAUSED	phone	manual	2026-01-01"; ok "no other lines" "$($U report | grep -cE '^(PERSON|PLIMIT|PEXPIRY|LABEL|CAP|HOURS)')" 0
+ok "only root reads what's kept" "$(find $D -name '*.tsv' ! -name 'day-*' ! -name last.tsv ! -perm 600 | wc -l)" 0
 
 # the timer and commands by hand at the same time
 fresh; $U limit phone --daily 1GB --action pause >/dev/null; bad=0

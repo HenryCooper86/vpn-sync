@@ -21,6 +21,7 @@ struct ServerSnapshot {
     /// Add-ons (vpn-addon): extra VPNs and services, by id
     var addons: [AddonInfo] = []
     var health: ServerHealth?
+    var upkeep: ServerUpkeep?
 }
 
 /// Feed it lines; it returns a snapshot at each END.
@@ -51,6 +52,8 @@ struct SnapshotParser {
             AddonNames.set(f[1], f[3])
         case "HEALTH" where f.count >= 7:
             cur.health = ServerHealth(cpu: i(1), memUsed: i64(2), memTotal: i64(3), diskUsed: i64(4), diskTotal: i64(5), load: Double(f[6]) ?? 0)
+        case "UPKEEP":
+            cur.upkeep = ServerUpkeep.live(f)
         case "PORT" where f.count >= 4:
             if let p = Int(f[3]) { cur.ports.append(ServerPort(vpn: f[1], proto: f[2], port: p)) }
         case "EVENT" where f.count >= 6:
@@ -63,7 +66,7 @@ struct SnapshotParser {
             cur.devInfo[f[1]] = (f[2], f[3])
         case "USAGEAT":
             usage = UsageState(); _ = usage?.apply(f)
-        case "USAGE", "LIMIT", "PAUSED", "EXPIRY":
+        case "USAGE", "LIMIT", "PAUSED", "EXPIRY", "PERSON", "PLIMIT", "PEXPIRY", "LABEL", "CAP", "HOURS":
             _ = usage?.apply(f)
         case "END":
             cur.usage = usage
