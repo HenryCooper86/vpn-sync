@@ -78,7 +78,22 @@ final class SSHConnection: @unchecked Sendable {
         func explain(_ error: Error) -> Error {
             if hostKeyMismatch { return SSHError.hostKeyMismatch }
             if authExhausted { return SSHError.authFailed }
-            return (error as? NotSent)?.error ?? error
+            let e = (error as? NotSent)?.error ?? error
+            // swift-nio's own errors have no words: "NIOCore.ChannelError error 0"
+            switch e as? ChannelError {
+            case .connectTimeout: return SSHError.timeout
+            case .ioOnClosedChannel, .alreadyClosed, .outputClosed, .inputClosed, .eof: return SSHError.closed
+            default: break
+            }
+            if let c = e as? NIOConnectionError {
+                let timedOut = c.connectionErrors.contains { if case ChannelError.connectTimeout = $0.error { return true }; return false }
+                return timedOut ? SSHError.timeout : c.connectionErrors.first.map { Self.system($0.error) } ?? SSHError.closed
+            }
+            return Self.system(e)
+        }
+        /// "Connection refused" instead of "NIOCore.IOError error 1".
+        private static func system(_ e: Error) -> Error {
+            (e as? IOError).flatMap { POSIXErrorCode(rawValue: $0.errnoCode) }.map { POSIXError($0) } ?? e
         }
     }
 
