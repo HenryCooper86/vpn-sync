@@ -462,6 +462,7 @@ final class Model: ObservableObject {
         }
         if let ip, isIPv4(ip) { serverIP = ip }
         if code != 0 {
+            if unreachable { let s = server; Task { await refreshInstanceState(s) } }     // has it moved, or does it only not answer?
             status = unreachable ? .unreachable
                 : .failed(output.split(separator: "\n").last.map(String.init) ?? String(localized: "vpn-sync exited with \(code)"))
             return
@@ -592,7 +593,8 @@ final class Model: ObservableObject {
             let hasKey = !st.contains("KEY=none") || st.contains("AWS_CLI=configured")
             if notify {
                 Notifier.shared.postInfo(id: "\(s)/down", title: String(localized: "\(s) is unreachable"),
-                    body: hasKey ? String(localized: "Lightsail didn't give a reachable address; the server may be stopped. VPN Sync keeps trying.")
+                    body: runsAtSameAddress(s) ? String(localized: "It's running at the same address, but doesn't answer. It may be overloaded. VPN Sync keeps trying.")
+                                 : hasKey ? String(localized: "Lightsail didn't give a reachable address; the server may be stopped. VPN Sync keeps trying.")
                                  : String(localized: "If it was stopped and started, its IP may have changed. Add Lightsail access in VPN Sync Settings so it's found automatically, or enter the new IP in VPN Sync."))
             }
         }
@@ -1127,7 +1129,7 @@ struct ContentView: View {
         .alert(serviceTitle, isPresented: Binding(
             get: { m.confirmService != nil },
             set: { if !$0 { m.confirmService = nil } }), presenting: m.confirmService) { a in
-            Button(a.vpn == "staticip" ? "Make IP Static" : a.vpn == "instance" ? "Stop Server" : a.action == "reboot" ? "Reboot" : a.action == "stop" ? "Stop" : "Restart", role: .destructive) {
+            Button(a.vpn == "staticip" ? "Make IP Static" : a.vpn == "instance" ? (a.action == "restart" ? "Restart Server" : "Stop Server") : a.action == "reboot" ? "Reboot" : a.action == "stop" ? "Stop" : "Restart", role: .destructive) {
                 Task { await m.runService(a) }
             }
             Button("Cancel", role: .cancel) {}
@@ -1183,6 +1185,7 @@ struct ContentView: View {
     private var serviceTitle: String {
         guard let a = m.confirmService else { return "" }
         if a.action == "reboot" { return String(localized: "Reboot \(a.server)?") }
+        if a.vpn == "instance", a.action == "restart" { return String(localized: "Restart the server \(a.server)?") }
         if a.vpn == "instance" { return String(localized: "Stop the server \(a.server)?") }
         if a.vpn == "staticip" { return String(localized: "Give \(a.server) a static IP?") }
         return a.action == "stop" ? String(localized: "Stop \(a.vpnLabel) on \(a.server)?") : String(localized: "Restart \(a.vpnLabel) on \(a.server)?")
@@ -1192,6 +1195,12 @@ struct ContentView: View {
         let mac = String(localized: "If this Mac is connected through it, it loses internet until the VPN is back (or you disconnect the VPN app).")
         if a.vpn == "staticip" {
             return String(localized: "Lightsail attaches a static IP to \(a.server). Its address changes once, now, and then stays the same when the server is stopped and started. A static IP is free while it's attached. Every device is disconnected until it gets its new profile: VPN Sync updates the Desktop folder and OpenVPN Connect, phones and TVs need the new QR code or file.") + " " + mac
+        }
+        if a.vpn == "instance", a.action == "restart" {
+            let ip = m.instanceStates[a.server]?.staticIP == true
+                ? String(localized: "Its static IP stays the same.")
+                : String(localized: "Without a static IP it gets a new address when it starts: VPN Sync finds it and updates the profiles, but phones and TVs need their WireGuard profiles again. A Lightsail static IP avoids this.")
+            return String(localized: "Lightsail stops it and starts it again. Every device on it is disconnected for a few minutes, and an update that is being installed is interrupted. Keep VPN Sync open until it's back. \(ip) \(mac)")
         }
         if a.vpn == "instance" {
             let st = m.instanceStates[a.server]
@@ -1311,6 +1320,22 @@ struct ContentView: View {
         StoppedBanner(server: m.server)
         ReachBanner(server: m.server)
         switch m.status {
+        case .unreachable where m.instanceStates[m.server]?.isRunning == false:
+            EmptyView()          // the banner above says that it's stopped
+        case .unreachable where m.runsAtSameAddress(m.server):
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(m.server) is running but doesn't answer.")
+                        .font(.system(.callout, design: .rounded).weight(.semibold))
+                    Text("Its address is the same, so no profile has to change. It may be overloaded or still starting, or this network blocks SSH. VPN Sync keeps trying. If nobody can use it after some minutes, restart it.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Button("Restart Server…") { m.confirmService = ServiceAction(server: m.server, vpn: "instance", action: "restart") }
+                    .glassButton().disabled(m.busy)
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .glassPanel(16, tint: .orange)
         case .unreachable:
             VStack(alignment: .leading, spacing: 8) {
                 Text("Can't reach \(m.server). Its IP has probably changed.")

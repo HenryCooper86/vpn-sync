@@ -1,5 +1,13 @@
 # Release notes
 
+## 1.2.2 (1 December 2026)
+
+- Mac: a Lightsail server that runs at the same address but doesn't answer is called that, with **Restart Server…**,
+  instead of "Its IP has probably changed".
+- Server: the 24-hour report doesn't start Xray's own program every minute while nobody uses Reality.
+
+After updating the apps, update each server's tools (Traffic tab → Upkeep, or `vpn-sync update <server> tools`).
+
 ## 1.2.1 (1 December 2026)
 
 **Mac**

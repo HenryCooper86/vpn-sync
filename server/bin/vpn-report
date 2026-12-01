@@ -51,7 +51,7 @@
 # reset, tls, replaced (it connected again),
 # server (its VPN or the server stopped), quiet (WireGuard or AmneziaWG went silent), idle (Reality: not in use any
 # more), unknown.
-import fcntl, glob, json, os, re, resource, subprocess, sys, time
+import fcntl, glob, hashlib, json, os, re, resource, subprocess, sys, time
 
 DIR = os.environ.get("VPN_REPORT_DIR", "/var/lib/vpn-sync/report")
 KEEP_DAYS = 7
@@ -483,6 +483,20 @@ class Recorder:
             d = None
         return d if isinstance(d, dict) else None
 
+    def reality_moved(self):
+        """Whether Reality carried data since the last run; True when that isn't known."""
+        path = os.environ.get("VPN_REPORT_USAGE_LAST", "/var/lib/vpn-sync/usage/last.tsv")
+        was, self.s["reality_data"] = self.s.get("reality_data"), None
+        try:
+            if abs(self.now - os.stat(path).st_mtime) > 150:
+                return True                          # vpn-usage doesn't count now
+            with open(path, encoding="utf-8", errors="replace") as f:
+                rows = sorted(l for l in f if l.startswith("reality:"))
+        except OSError:
+            return True
+        self.s["reality_data"] = hashlib.sha256("".join(rows).encode()).hexdigest()
+        return self.s["reality_data"] != was
+
     def reality(self):
         state = self.s["reality"]
         if "reality" not in self.units or '"vpnsync-api-in"' not in read(conf("XRAY_CONF", "/usr/local/etc/xray/config.json")):
@@ -490,8 +504,13 @@ class Recorder:
                 if p.get("on"):
                     self.peer_down("reality", name, p, self.now, "server")
             return
+        # asking starts Xray's own program, which a small server notices: not while nobody is on it and
+        # vpn-usage, which ran just before, counted nothing new
+        if not self.reality_moved() and not any(p.get("on") for p in state.values()):
+            return
         on = self.xray("statsgetallonlineusers")
         if on is None:
+            self.s["reality_data"] = None            # ask again next time, whatever was counted
             # stopped, or an older Xray that can't say
             for name, p in state.items():
                 if p.get("on") and self.now - p["seen"] > WG_WINDOW:

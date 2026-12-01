@@ -32,6 +32,7 @@ for i, l in enumerate(open(os.environ["FAKE_JOURNAL"])):
 
 XRAY = r'''#!/usr/bin/env python3
 import json, os, sys
+open(os.environ["FAKE_XRAY"] + ".asked", "a").write(sys.argv[2] + "\n")
 on = json.load(open(os.environ["FAKE_XRAY"]))
 if on is None: sys.exit(1)
 if sys.argv[2] == "statsgetallonlineusers": print(json.dumps({"users": ["user>>>%s>>>online" % n for n in on]} if on else {}))
@@ -89,7 +90,7 @@ class Report(unittest.TestCase):
                  JOURNALCTL=FAKE + "/journalctl", WG=FAKE + "/wg", SYSTEMCTL=FAKE + "/systemctl",
                  FAKE_WG=self.p("wgdump"), FAKE_STATES=self.p("states"),
                  VPN_REPORT_BOOT_ID=self.p("boot"), VPN_REPORT_STAT=self.p("stat"), VPN_REPORT_ENDPOINT=self.p("endpoint"),
-                 VPN_REPORT_STATUS=self.p("status"), VPN_REPORT_STATUS_B="", VPN_REPORT_PAUSED=self.p("paused"),
+                 VPN_REPORT_STATUS=self.p("status"), VPN_REPORT_STATUS_B="", VPN_REPORT_PAUSED=self.p("paused"), VPN_REPORT_USAGE_LAST=self.p("last"),
                  OVPN_SERVER_CONF=self.p("server.conf"), WG_CONF=self.p("wg0.conf"), XRAY_CONF=self.p("xray.json"),
                  AWG=FAKE + "/awg", FAKE_AWG=self.p("awgdump"), XRAY_BIN=FAKE + "/xray", XRAY_API="/none", FAKE_XRAY=self.p("online"), ADDON_DIR=self.p("addons"), OVPN_PKI=self.p("pki"), VPN_SYNC_CONF=self.p("none"), TZ="UTC")
         return e
@@ -623,6 +624,47 @@ class Report(unittest.TestCase):
         self.assertEqual([s[2:4] + (s[1],) for s in self.segs(rows, "phone")], [("reality", "idle", T0 + 780)])
         d = self.dev(rows, "phone")
         self.assertEqual((d["verdict"], d["drops"], d["inter"], d["live"]), ("good", 0, 0, 0))
+
+    def counted(self, at, *rows):
+        """What vpn-usage counted just before."""
+        self.put("last", "".join(r + "\n" for r in rows))
+        os.utime(self.p("last"), (at, at))
+
+    def asked(self):
+        n = len(self.read("online.asked").splitlines()) if os.path.exists(self.p("online.asked")) else 0
+        if n: os.remove(self.p("online.asked"))
+        return n
+
+    def test_reality_is_not_asked_while_nothing_moves(self):
+        a = "reality:phone\tphone\t10\t20"
+        self.counted(T0, a); self.reality(T0); self.assertEqual(self.asked(), 1)        # the first time, anyway
+        for k in (1, 2, 3):
+            self.counted(T0 + k * 60, a, "wg:x\tx\t%d\t1" % k); self.reality(T0 + k * 60)
+        self.assertEqual(self.asked(), 0)
+        t = T0 + 240                                                                  # data: it's on at once
+        b = "reality:phone\tphone\t900\t20"
+        self.counted(t, b); self.reality(t, phone="203.0.113.9"); self.assertGreater(self.asked(), 0)
+        for k in range(1, 4):                                                         # and asked while it's on, data or not
+            self.counted(t + k * 60, b); self.reality(t + k * 60, phone="203.0.113.9"); self.assertGreater(self.asked(), 0)
+        self.assertEqual(self.segs(self.show(), "phone"), [(t, t + 180, "reality", "open", "203.0.113.0")])
+        for k in range(4, 12):
+            self.counted(t + k * 60, b); self.reality(t + k * 60)
+        self.asked(); self.counted(t + 720, b); self.reality(t + 720); self.assertEqual(self.asked(), 0)
+        self.assertEqual(self.segs(self.show(), "phone")[0][3], "idle")
+
+    def test_reality_is_asked_when_nothing_is_counted(self):
+        a = "reality:phone\tphone\t10\t20"
+        self.counted(T0, a); self.reality(T0); self.asked()
+        self.reality(T0 + 600); self.assertEqual(self.asked(), 1)                     # an old count says nothing
+        self.counted(T0 + 660, a); self.reality(T0 + 660); self.assertEqual(self.asked(), 1)
+        os.remove(self.p("last")); self.reality(T0 + 720); self.assertEqual(self.asked(), 1)
+
+    def test_reality_is_asked_again_after_no_answer(self):
+        a = "reality:phone\tphone\t10\t20"
+        self.counted(T0, a); self.reality(T0)
+        os.remove(self.p("online")); self.counted(T0 + 60, a + "0"); self.collect(T0 + 60); self.asked()
+        self.counted(T0 + 120, a + "0"); self.reality(T0 + 120, phone="203.0.113.9")
+        self.assertEqual(self.segs(self.show(), "phone")[0][0], T0 + 120)
 
     def test_reality_in_use_now_and_then_is_no_trouble(self):
         for k in range(120):

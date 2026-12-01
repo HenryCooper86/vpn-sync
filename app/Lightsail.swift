@@ -39,6 +39,35 @@ extension Model {
         return state
     }
 
+    /// Lightsail says it runs at the address it had: one that doesn't answer hasn't moved.
+    func runsAtSameAddress(_ s: String) -> Bool {
+        guard let st = instanceStates[s], st.isRunning, let ip = st.ip else { return false }
+        let last = try? String(contentsOf: configDir.appendingPathComponent("\(s).last-ip"), encoding: .utf8)
+        return last?.trimmingCharacters(in: .whitespacesAndNewlines) == ip
+    }
+
+    /// Stops and starts a server that doesn't answer, through Lightsail. The firewall is left as it is.
+    func restartInstance(_ s: String) async {
+        let (code, out) = await cli(["aws", "stop", s, "--keep-ports"], label: String(localized: "Restarting \(s)…"))
+        guard code == 0 else {
+            setFailed(code, String(localized: "Stop failed: \(lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: ""))"))
+            return
+        }
+        instanceStates[s] = InstanceState(state: "stopping", ip: nil, staticIP: instanceStates[s]?.staticIP ?? false)
+        notices = [String(localized: "\(s) is restarting. An overloaded server can take 5 minutes to stop.")]
+        for _ in 0..<120 {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard servers.contains(s) else { return }
+            if let st = await refreshInstanceState(s) {
+                if st.state == "stopped" { await powerServer(s, start: true, keepPorts: true); return }
+                if st.isRunning { break }          // someone else started it
+            }
+        }
+        if instanceStates[s]?.isRunning != true {
+            notices = [String(localized: "\(s) is still stopping. Start it when it has stopped (Power → Start Server).")]
+        }
+    }
+
     /// What `aws stop` / `aws start` did in the Lightsail firewall, as notices.
     private func portNotices(_ out: String, start: Bool) -> [String] {
         let kv = parseKV(out)
@@ -73,10 +102,10 @@ extension Model {
 
     /// Stops or starts a Lightsail server. Starting waits until it's running and reachable again,
     /// then resyncs (a new IP is found and the profiles updated) and reconnects live monitoring.
-    func powerServer(_ s: String, start: Bool) async {
+    func powerServer(_ s: String, start: Bool, keepPorts: Bool = false) async {
         if start {
             instanceStates[s] = InstanceState(state: "pending", ip: nil, staticIP: instanceStates[s]?.staticIP ?? false)
-            let (code, out) = await cli(["aws", "start", s, "--wait"], label: String(localized: "Starting \(s)…"))
+            let (code, out) = await cli(["aws", "start", s, "--wait"] + (keepPorts ? ["--keep-ports"] : []), label: String(localized: "Starting \(s)…"))
             guard code == 0 else {
                 setFailed(code, String(localized: "Start failed: \(lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: ""))"))
                 await refreshInstanceState(s)

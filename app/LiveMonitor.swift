@@ -418,6 +418,7 @@ extension Model {
 
     /// Runs a confirmed service action.
     func runService(_ a: ServiceAction) async {
+        if a.vpn == "instance", a.action == "restart" { await restartInstance(a.server); return }
         if a.vpn == "instance" { await powerServer(a.server, start: a.action == "start"); return }
         if a.vpn == "staticip" { await makeStaticIP(a.server); return }
         let args = a.action == "reboot" ? ["reboot", a.server] : ["service", a.server, a.vpn, a.action]

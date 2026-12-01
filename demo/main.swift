@@ -61,6 +61,9 @@ func setup(_ dir: String) throws {
     say("demo home ready: \(home.path)")
 }
 
+/// VPNSYNC_DEMO_DOWN=1: the first server runs but doesn't answer (for screenshots)
+let demoDown = ProcessInfo.processInfo.environment["VPNSYNC_DEMO_DOWN"] != nil
+
 func server(after i: Int) -> String? { args.count > i ? args[i] : nil }
 
 switch args.first ?? "" {
@@ -68,6 +71,7 @@ case "setup":
     do { try setup(server(after: 1) ?? "demo-home") } catch { FileHandle.standardError.write(Data("\(error)\n".utf8)); exit(1) }
 case "watch":
     guard let s = server(after: 1), DemoData.server(s) != nil else { exit(1) }
+    if demoDown, s == DemoData.servers[0].name { exit(1) }
     var interval: UInt32 = 3
     if let i = args.firstIndex(of: "--interval"), args.count > i + 1, let n = UInt32(args[i + 1]) { interval = max(1, n) }
     say("WATCHING\t\(s)\t\(interval)")
@@ -123,6 +127,8 @@ case "aws":
         let end = Calendar.current.date(byAdding: .month, value: 1, to: Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: Date()))!)!
         for l in ["ALLOWANCE_GB=2048", "IN=640000000000", "OUT=760000000000", "RATE=2100000000",
                   "MONTH_END=\(Int(end.timeIntervalSince1970))"] { say(l) }
+    } else if server(after: 1) == "state", demoDown, let s = server(after: 2).flatMap(DemoData.server) {
+        for l in ["STATE=running", "IP=\(s.ip)", "STATIC_IP=yes"] { say(l) }
     } else { say("KEY=none") }
 case "server":
     if server(after: 1) == "list" { for s in DemoData.servers { say("\(s.name)\t\(s.ip)") } }
@@ -136,6 +142,11 @@ default:
     for s in names.isEmpty ? DemoData.servers.map(\.name) : names {
         guard let d = DemoData.server(s) else { continue }
         say("== \(s)")
+        if demoDown, s == DemoData.servers[0].name {
+            say("  trying \(d.ip)    no answer")
+            say("! could not reach \(s)")
+            exit(1)
+        }
         say("  trying \(d.ip)    ok")
         say("  server: up to date: all configs use \(d.ip)")
         // VPNSYNC_DEMO_CHANGES=1: Check finds profiles the Desktop doesn't have yet (for screenshots)

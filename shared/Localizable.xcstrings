@@ -17005,6 +17005,96 @@
           }
         }
       }
+    },
+    "%@ is restarting. An overloaded server can take 5 minutes to stop.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 正在重启。负载过高的服务器可能需要 5 分钟才能停止。"
+          }
+        }
+      }
+    },
+    "%@ is still stopping. Start it when it has stopped (Power → Start Server).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 仍在停止。停止后请启动它（电源 → 启动服务器）。"
+          }
+        }
+      }
+    },
+    "It's running at the same address, but doesn't answer. It may be overloaded. VPN Sync keeps trying.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它在原来的地址上运行，但没有响应，可能负载过高。VPN Sync 会继续尝试。"
+          }
+        }
+      }
+    },
+    "Restart the server %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要重启服务器 %@ 吗？"
+          }
+        }
+      }
+    },
+    "Restart Server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重启服务器"
+          }
+        }
+      }
+    },
+    "Restart Server…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重启服务器…"
+          }
+        }
+      }
+    },
+    "Lightsail stops it and starts it again. Every device on it is disconnected for a few minutes, and an update that is being installed is interrupted. Keep VPN Sync open until it's back. %@ %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lightsail 会先停止它再启动。上面的所有设备会断开几分钟，正在安装的更新会中断。在它恢复之前请保持 VPN Sync 打开。%1$@ %2$@"
+          }
+        }
+      }
+    },
+    "%@ is running but doesn't answer.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 正在运行，但没有响应。"
+          }
+        }
+      }
+    },
+    "Its address is the same, so no profile has to change. It may be overloaded or still starting, or this network blocks SSH. VPN Sync keeps trying. If nobody can use it after some minutes, restart it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的地址没有变，所以不需要更换配置文件。它可能负载过高、仍在启动，或者这个网络封锁了 SSH。VPN Sync 会继续尝试。如果几分钟后仍然没人能用，请重启它。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

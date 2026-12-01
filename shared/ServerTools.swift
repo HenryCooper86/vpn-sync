@@ -3,7 +3,7 @@ import Foundation
 
 /// The server tools that belong to these apps (server/lib/VERSION; a test compares them).
 enum ServerTools {
-    static let version = "1.2.0"
+    static let version = "1.2.2"
     enum State: Equatable { case current, older, newer }
 
     /// `theirs` as the server says it; "": it doesn't, so they're from before 1.2.0.
