@@ -10596,16 +10596,6 @@
         }
       }
     },
-    "Usage of Reality and add-on VPNs isn't recorded. A WireGuard device counts as connected until 3 minutes after its last handshake, and WireGuard gives no reason when it stops.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "不记录 Reality 和附加 VPN 的使用情况。WireGuard 设备在最近一次握手后 3 分钟内视为已连接，断开时 WireGuard 不提供原因。"
-          }
-        }
-      }
-    },
     "Usage-limit notifications": {
       "localizations": {
         "zh-Hans": {
@@ -14485,16 +14475,6 @@
         }
       }
     },
-    "The networks devices connected from in the last 7 days, with all devices counted together. Cut: it went silent within 5 minutes of connecting. Reality and the add-on VPNs aren't recorded.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最近 7 天设备所用的网络，所有设备合并统计。没有响应是指连接后 5 分钟内中断。Reality 和附加 VPN 不在记录之内。"
-          }
-        }
-      }
-    },
     "The second SSH port is off.": {
       "localizations": {
         "zh-Hans": {
@@ -15735,16 +15715,6 @@
         }
       }
     },
-    "OpenVPN and WireGuard connections from all devices. A network is only kept as the first part of its address, so neighbours can share one.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "所有设备的 OpenVPN 和 WireGuard 连接。网络只保留地址的前一部分，因此相邻的网络可能合在一起。"
-          }
-        }
-      }
-    },
     "Opened %@. It stays for 15 minutes.": {
       "localizations": {
         "zh-Hans": {
@@ -16674,7 +16644,388 @@
           }
         }
       }
-    }
+    },
+    "A WireGuard or AmneziaWG device counts as connected until 3 minutes after its last handshake, and neither gives a reason when it stops. Reality only shows while it's in use. The other add-on VPNs aren't recorded.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WireGuard 或 AmneziaWG 设备在最后一次握手后的 3 分钟内视为已连接，两者断开时都不说明原因。Reality 只在使用时显示。其他附加 VPN 不做记录。"
+          }
+        }
+      }
+    },
+    "A range of 10 to 1000 ports from 1024 up, like 20000-20199.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 1024 起的 10 到 1000 个端口，例如 20000-20199。"
+          }
+        }
+      }
+    },
+    "A range of UDP ports that all lead to it, named in its links, for networks that slow one port down. Devices need their new link to use it; the old one keeps working.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一段都通向它的 UDP 端口，写在它的链接里，适合会对单个端口限速的网络。设备需要新链接才能使用；旧链接仍然可用。"
+          }
+        }
+      }
+    },
+    "A second Reality link for every device, over HTTP requests instead of one long connection, for networks that cut the first. It needs an app that knows XHTTP.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每台设备的第二个 Reality 链接，用 HTTP 请求代替一条长连接，适合会切断第一个的网络。需要支持 XHTTP 的应用。"
+          }
+        }
+      }
+    },
+    "Changing Reality on %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在更改 %@ 上的 Reality…"
+          }
+        }
+      }
+    },
+    "Connections over OpenVPN, WireGuard, AmneziaWG and Reality from all devices. A network is only kept as the first part of its address, so neighbours can share one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有设备通过 OpenVPN、WireGuard、AmneziaWG 和 Reality 的连接。只保留网络地址的前一部分，因此相邻的网络可能合为一个。"
+          }
+        }
+      }
+    },
+    "Data on %@ isn't counted here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的流量不计算在内。"
+          }
+        }
+      }
+    },
+    "Every device has a second Reality link, over XHTTP (TCP %@).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每台设备都有了第二个 Reality 链接，通过 XHTTP（TCP %@）。"
+          }
+        }
+      }
+    },
+    "Hysteria2 hops between UDP %@. Give each device its new link.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hysteria2 现在在 UDP %@ 之间跳跃。请把新链接发给每台设备。"
+          }
+        }
+      }
+    },
+    "Looks like": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伪装成"
+          }
+        }
+      }
+    },
+    "Now TCP %@. Reality always uses TCP.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前为 TCP %@。Reality 始终使用 TCP。"
+          }
+        }
+      }
+    },
+    "OpenVPN and Reality can't both use TCP %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenVPN 和 Reality 不能同时使用 TCP %@。"
+          }
+        }
+      }
+    },
+    "Port hopping": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口跳跃"
+          }
+        }
+      }
+    },
+    "Port hopping is off. Give each device its new link.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口跳跃已关闭。请把新链接发给每台设备。"
+          }
+        }
+      }
+    },
+    "Range of UDP ports": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDP 端口范围"
+          }
+        }
+      }
+    },
+    "Reality looks like %@ now.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reality 现在伪装成 %@。"
+          }
+        }
+      }
+    },
+    "Reality's port must be 1–65535.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reality 的端口必须为 1–65535。"
+          }
+        }
+      }
+    },
+    "Server tools %@, newest %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Server tools %1$@, newest %2$@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器工具 %1$@，最新为 %2$@。"
+          }
+        }
+      }
+    },
+    "Server tools to update": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器工具待更新"
+          }
+        }
+      }
+    },
+    "The networks devices connected from in the last 7 days, with all devices counted together. Cut: it went silent within 5 minutes of connecting. Of the add-on VPNs, only AmneziaWG is recorded.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "过去 7 天设备连接时所在的网络，所有设备合并计算。切断：连接后 5 分钟内没有响应。附加 VPN 中只记录 AmneziaWG。"
+          }
+        }
+      }
+    },
+    "The server tools (%@) are newer than this app (%@). Update VPN Sync.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "The server tools (%1$@) are newer than this app (%2$@). Update VPN Sync."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器工具（%1$@）比此应用（%2$@）新。请更新 VPN Sync。"
+          }
+        }
+      }
+    },
+    "The server tools are from an earlier version.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器工具来自较早的版本。"
+          }
+        }
+      }
+    },
+    "The server tools on %@ are now %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "The server tools on %1$@ are now %2$@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 上的服务器工具现在是 %2$@。"
+          }
+        }
+      }
+    },
+    "The site Reality looks like to a network. The server checks that it can be used (TLS 1.3 and HTTP/2).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reality 在网络看来所伪装的网站。服务器会检查它是否可用（TLS 1.3 和 HTTP/2）。"
+          }
+        }
+      }
+    },
+    "The site must be a host name like www.microsoft.com.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站必须是主机名，例如 www.microsoft.com。"
+          }
+        }
+      }
+    },
+    "Turning off port hopping on %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在关闭 %@ 上的端口跳跃…"
+          }
+        }
+      }
+    },
+    "Turning on port hopping on %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在开启 %@ 上的端口跳跃…"
+          }
+        }
+      }
+    },
+    "UDP %@": {},
+    "Update the server tools on %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新 %@ 上的服务器工具？"
+          }
+        }
+      }
+    },
+    "Update them from the Mac.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 Mac 上更新。"
+          }
+        }
+      }
+    },
+    "Updating the server tools on %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在更新 %@ 上的服务器工具…"
+          }
+        }
+      }
+    },
+    "Updating the server tools… about a minute": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在更新服务器工具… 约一分钟"
+          }
+        }
+      }
+    },
+    "VPN Sync's own programs on the server are replaced; the VPNs, devices and settings stay. On Lightsail a snapshot is taken first. If Reality is there, devices on it may drop for a few seconds.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会替换服务器上 VPN Sync 自己的程序；VPN、设备和设置保持不变。在 Lightsail 上会先创建快照。如果装有 Reality，使用它的设备可能会断开几秒。"
+          }
+        }
+      }
+    },
+    "XHTTP": {},
+    "XHTTP is off.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "XHTTP 已关闭。"
+          }
+        }
+      }
+    },
+    "XHTTP needs a port of its own.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "XHTTP 需要自己的端口。"
+          }
+        }
+      }
+    },
+    "XHTTP's port must be 1–65535.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "XHTTP 的端口必须为 1–65535。"
+          }
+        }
+      }
+    },
+    "not in use any more": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不再使用"
+          }
+        }
+      }
+    },
+    "www.microsoft.com": {}
   },
   "version": "1.0"
 }

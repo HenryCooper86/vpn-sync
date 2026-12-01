@@ -126,7 +126,7 @@ struct DeviceReport: Equatable, Identifiable {
     var id: String { name }
     static func == (a: DeviceReport, b: DeviceReport) -> Bool { a.name == b.name && a.verdict == b.verdict && a.segments == b.segments && a.issues == b.issues }
     /// The VPNs it used, in the order people know them.
-    var vpns: [String] { ["openvpn", "wireguard"].filter { v in segments.contains { $0.vpn == v } } }
+    var vpns: [String] { ["openvpn", "wireguard", "reality", "amneziawg"].filter { v in segments.contains { $0.vpn == v } } }
     var summary: String {
         if segments.isEmpty { return String(localized: "Not connected in this time.") }
         if connects == 0 && drops == 0 { return String(localized: "Online \(reportSpan(online)), no drops.") }
@@ -239,6 +239,7 @@ func reportReason(_ code: String) -> String {
     case "replaced": return String(localized: "connected again")
     case "server": return String(localized: "the VPN or server stopped")
     case "quiet": return String(localized: "went quiet")
+    case "idle": return String(localized: "not in use any more")
     case "loop": return String(localized: "kept reconnecting")
     default: return String(localized: "reason unknown")
     }

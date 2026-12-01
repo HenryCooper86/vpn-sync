@@ -664,7 +664,10 @@ struct LimitSheet: View {
                 Section {
                     limitRow("Daily", on: $dailyOn, value: $dailyValue, unit: $dailyUnit)
                     limitRow("Monthly", on: $monthlyOn, value: $monthlyValue, unit: $monthlyUnit)
-                } footer: { Text("Days follow this iPhone's time zone (\(TimeZone.current.identifier)).") }
+                } footer: {
+                    let days = String(localized: "Days follow this iPhone's time zone (\(TimeZone.current.identifier)).")
+                    Text(verbatim: [days, live.usage?.uncountedNote].compactMap { $0 }.joined(separator: " "))
+                }
                 Section {
                     Picker("Action", selection: $pauses) {
                         Text("Alert only").tag(false)

@@ -1,5 +1,26 @@
 # Release notes
 
+## 1.2.0 (1 December 2026)
+
+**Limits that hold**
+- Data on Reality and AmneziaWG counts: in usage, towards limits, and for people. Hysteria2, Shadowsocks 2022 and
+  TUIC still don't, and the apps and the command say so.
+- The 24-hour report and Networks have Reality and AmneziaWG too.
+
+**Blocked networks**
+- Reality: another port, and another site to look like, without new IDs for the devices.
+- XHTTP: a second Reality link for every device, for networks that cut the first.
+- Hysteria2: port hopping.
+
+**Upkeep**
+- The apps and the command say when a server's tools are older than they are, and update them.
+- Alerts from the server: subscriptions that stopped, and a certificate that isn't renewed.
+- Tests run on GitHub for each change.
+
+After updating the apps, update each server's tools (Traffic tab → Upkeep, or `vpn-sync update <server> tools`). Reality
+restarts once then, so that it counts. It uses a little more CPU than before: data that the kernel moved by itself
+could only be counted when a connection ended.
+
 ## 1.1.1 (30 November 2026)
 
 - Mac: opening the menu bar panel no longer crashes the app.

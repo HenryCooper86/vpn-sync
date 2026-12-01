@@ -2,6 +2,7 @@
 # vpn-set-port — move OpenVPN or WireGuard to another port.
 # Usage: vpn-set-port openvpn <port> [tcp|udp]     (protocol left out: keeps the current one)
 #        vpn-set-port wireguard <port>              (always UDP)
+#        vpn-set-port reality <port>                (always TCP; vpn-reality set does it)
 #
 # Changes the port everywhere it's set: the VPN's own config, the firewall rule Nyr's installer
 # made (openvpn-iptables / wg-iptables service, or firewalld), the template new clients are made
@@ -37,8 +38,13 @@ if [[ -n "${VPNSYNC_DRYRUN:-}" ]]; then
 fi
 sysd() { if [[ $DRY == 1 ]]; then echo "(dry run) systemctl $*"; else systemctl "$@"; fi; }
 vpn="${1:-}" port="${2:-}" proto="${3:-}"
-[[ "$vpn" == openvpn || "$vpn" == wireguard ]] || die "usage: vpn-set-port openvpn <port> [tcp|udp] | wireguard <port>"
+[[ "$vpn" == openvpn || "$vpn" == wireguard || "$vpn" == reality ]] || die "usage: vpn-set-port openvpn <port> [tcp|udp] | wireguard <port> | reality <port>"
 valid_port "$port" || die "port must be 1-65535"
+if [[ $vpn == reality ]]; then
+	[[ -z "$proto" || "$proto" == tcp ]] || die "Reality only uses TCP"
+	[[ $DRY == 0 ]] || die "Reality can't be moved in a test"
+	exec /usr/local/sbin/vpn-reality set --port "$port"
+fi
 [[ $DRY == 1 ]] || take_lock
 
 # ---- what it is now

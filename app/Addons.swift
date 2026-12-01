@@ -39,6 +39,7 @@ struct AddonsSheet: View {
     @State private var error: String?
     @State private var working: String?
     @State private var ports: [String: String] = [:]
+    @State private var hopRange = "20000-20199"
     @State private var info: [String: [String: String]] = [:]
     @State private var confirmRemove: CatalogItem?
     @State private var custom = false
@@ -136,11 +137,52 @@ struct AddonsSheet: View {
                 }
             }
             if !a.installed && portBad(a) { Text("The port must be 1–65535.").font(.caption).foregroundStyle(.red) }
-            if a.installed, let i = info[a.id], !i.isEmpty { infoBlock(i) }
+            if a.installed, a.id == "hysteria2" { hopRow }
+            else if a.installed, let i = info[a.id], !i.isEmpty { infoBlock(i) }
         }
         .padding(12)
         .glassPanel(14)
-        .task(id: a.installed) { if a.installed && a.kind == "service" { await loadInfo(a.id) } }
+        .task(id: a.installed) { if a.installed && (a.kind == "service" || a.id == "hysteria2") { await loadInfo(a.id) } }
+    }
+
+    /// Hysteria2's port hopping: off, or the range.
+    @ViewBuilder private var hopRow: some View {
+        if let i = info["hysteria2"] {
+            let on = i["HOP"]
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Port hopping").font(.callout)
+                    Text("A range of UDP ports that all lead to it, named in its links, for networks that slow one port down. Devices need their new link to use it; the old one keeps working.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 10)
+                if let on {
+                    Text("UDP \(on)").font(.caption).foregroundStyle(.green).monospacedDigit()
+                    Button("Turn Off") { Task { await hop(nil) } }.disabled(working != nil)
+                } else {
+                    TextField("Ports", text: $hopRange).textFieldStyle(.roundedBorder).frame(width: 110).accessibilityLabel("Range of UDP ports")
+                    Button("Turn On") { Task { await hop(hopRange) } }.disabled(working != nil || !hopValid)
+                }
+            }
+            if on == nil, !hopValid { Text("A range of 10 to 1000 ports from 1024 up, like 20000-20199.").font(.caption).foregroundStyle(.red) }
+        }
+    }
+    private var hopValid: Bool {
+        let p = hopRange.split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
+        guard p.count == 2, let a = p[0], let b = p[1] else { return false }
+        return a >= 1024 && b <= 65535 && (9...999).contains(b - a)
+    }
+    private func hop(_ range: String?) async {
+        working = "hop"; error = nil; done = nil
+        let args = ["addon", server, "hop", "hysteria2"] + (range.map { ["on", $0] } ?? ["off"])
+        let (code, out) = await m.cli(args, label: range == nil ? String(localized: "Turning off port hopping on \(server)…") : String(localized: "Turning on port hopping on \(server)…"))
+        working = nil
+        if code == 0 {
+            done = range.map { String(localized: "Hysteria2 hops between UDP \($0). Give each device its new link.") } ?? String(localized: "Port hopping is off. Give each device its new link.")
+            m.restartWatcher(server)
+            await m.reloadAsync()
+        } else { error = m.toolError(server, out) }
+        await loadInfo("hysteria2")
     }
 
     /// The panel address and login of a service (AdGuard Home, Netdata).

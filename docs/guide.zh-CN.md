@@ -10,13 +10,13 @@
 - **实时视图：** 谁在连接、使用哪种 VPN、来自哪个国家和端口、连接了多久、速度多快；每次连接和断开都有日志和通知。
 - **流量：** 速度曲线、每台设备和每种协议的流量，以及服务器每天的流量。
 - **服务器状态：** CPU、内存、磁盘和负载。内存或磁盘超过 90% 时提醒。
-- **维护**（流量标签页）：服务器是否需要重启、待安装的安全更新，以及 Xray 和 sing-box 的新版本。**更新**会下载新版本、校验其校验和，用它测试你的设置，如果 VPN 没有恢复就退回旧版本。不会自动更新。
-- **网络**（24 小时报告）：最近 7 天在每个网络上哪些 VPN 可用。如果某个 VPN 多次在连接后 5 分钟内没有响应，会指出它在那里很可能被封锁，并说明哪些可用。只保留网段（203.0.113.0）。Reality 和附加组件不在记录之内。
+- **维护**（流量标签页）：服务器是否需要重启、待安装的安全更新，以及 Xray 和 sing-box 的新版本。**更新**会下载新版本、校验其校验和，用它测试你的设置，如果 VPN 没有恢复就退回旧版本。不会自动更新。服务器自带的工具比应用旧时也会提示；在那里点**更新**会替换它们，VPN 保持不变。
+- **网络**（24 小时报告）：最近 7 天在每个网络上哪些 VPN 可用。如果某个 VPN 多次在连接后 5 分钟内没有响应，会指出它在那里很可能被封锁，并说明哪些可用。只保留网段（203.0.113.0）。Reality 在一次连接持续 5 分钟后才算可用，且从不判为切断：它看不出为什么停下来。附加组件中只记录 AmneziaWG。
 - **测速：** 经过你的网络以及你正在使用的 VPN 的延迟、下载和上传速度。
 - **24 小时报告**（动态 → **24 小时报告…**，或设备菜单中的**最近 24 小时…**）：每台设备何时在线、掉线几次及原因、被拒绝的证书、VPN 和服务器故障，以及从你的 Mac 的网络没有响应的 VPN 端口。每台设备都有一个结论：良好、不稳定、有问题、已暂停或未连接。
   - 由服务器每分钟记录，应用关闭时也会记录，保留 7 天。
   - 反复重连的设备会标为有问题，并说明附近的其他设备是否一直保持连接。
-  - OpenVPN 掉线时通常会说明原因；WireGuard 不会，最近一次握手 3 分钟后即视为断开。Reality 和附加组件只显示是否在运行。
+  - OpenVPN 掉线时通常会说明原因；WireGuard 不会，最近一次握手 3 分钟后即视为断开，AmneziaWG 也一样。Reality 只在使用时显示，所以闲置的手机不算掉线。其他附加组件只显示是否在运行。
   - 被网络封锁的设备到不了服务器，因此服务器看不到。“可能被封锁”来自 Mac 或 iPhone 在其所在网络上的检查。
 
 ## 控制
@@ -30,10 +30,10 @@
 - **上网时段：** 设备可以上网的时间，每周最多 7 段。时段之外会暂停，到时间自动恢复。**恢复**可让它上网到下一个时段开始。
 - **更换密钥：** 手机丢失时使用。旧配置文件、订阅地址和设置链接会立即在所有 VPN 上失效；限额、人员、标签等保留。
 - **服务：** 启动、停止或重启每种 VPN，或重启服务器。每次都会先询问。
-- **端口：** 将 OpenVPN 或 WireGuard 换到其他端口。服务器、防火墙、所有配置文件和 Lightsail 防火墙会一并修改。
+- **端口：** 将 OpenVPN、WireGuard 或 Reality 换到其他端口。服务器、防火墙、所有配置文件和 Lightsail 防火墙会一并修改。
 - **OpenVPN 第二个端口：** 例如在 TCP 443 之外再加 UDP 1194。新的配置文件会同时列出两个端口，第一个没有响应时，客户端可以尝试第二个。旧的配置文件仍然可用。
 
-- **服务器提醒**（设置 → 提醒）：每台服务器可以自行通过 ntfy、Telegram 或 Webhook 给你发消息，Mac 和 iPhone 关机时也可以：VPN 故障或恢复、服务器重启、IP 变化、内存或磁盘超过 90%，以及设备达到限额或最后一天。设置之前保持关闭。
+- **服务器提醒**（设置 → 提醒）：每台服务器可以自行通过 ntfy、Telegram 或 Webhook 给你发消息，Mac 和 iPhone 关机时也可以：VPN 故障或恢复、服务器重启、IP 变化、内存或磁盘超过 90%、设备达到限额或最后一天，以及订阅停止或其证书未能续期。设置之前保持关闭。
 
 ## 配置文件与 IP 变化
 
@@ -46,7 +46,7 @@
 ## 被封锁的网络
 
 - **封锁提醒：** Mac 每隔几分钟以及网络变化时，会通过 Wi-Fi 或以太网（而不是经过 VPN）向每个 VPN 端口发送真实的握手。如果某个端口没有响应，而同一服务器的其他端口有响应，它会告诉你哪个可能被封锁、哪个可用。iPhone 会在打开服务器时检查。Hysteria2 和 TUIC 无法用这种方式检查。
-- **VLESS + Reality：** 看起来像在访问普通的 HTTPS 网站，因此很难被封锁。Xray 从官方发布版下载并校验其校验和。可用于 V2Box、Streisand、FoXray 或 Shadowrocket。
+- **VLESS + Reality：** 看起来像在访问普通的 HTTPS 网站，因此很难被封锁。Xray 从官方发布版下载并校验其校验和。可用于 V2Box、Streisand、FoXray 或 Shadowrocket。**更改端口…** 中还可以选择它伪装的网站，以及开启 XHTTP：每台设备的第二个链接，用 HTTP 请求代替一条长连接，适合会切断第一个的网络（TCP 8448）。不是所有应用都支持 XHTTP；Clash 配置中不包含它。
 
 - **SSH 第二端口**（Mac 上的**编辑服务器…**，iPhone 上的服务器页面）：网络切断 SSH 时，应用会改用这个端口，并记住哪个可用。默认关闭，因为它会向互联网多开放一个端口（TCP 8447）。只接受密钥登录，与服务器自己的 SSH 分开运行，不会改动后者。
 
@@ -64,6 +64,7 @@
 
 - **AmneziaWG** 是更难被识别的 WireGuard，每台设备有用于 AmneziaWG 应用的配置文件和二维码。需要 Ubuntu 22.04 或更新版本、900 MB 内存（含交换空间），且未启用 Secure Boot。安装时会编译内核模块，约需 5 分钟，期间对该服务器的其他更改会等待或提示稍后再试。
 - Hysteria2、Shadowsocks 和 TUIC 由 sing-box 运行，每台设备都有链接和二维码。Hysteria2 和 TUIC 的链接会跳过证书检查。
+- **端口跳跃**（**+** 中 Hysteria2 一栏）：一段 UDP 端口（默认 20000-20199）都通向 Hysteria2 自己的端口，并写在它的链接里，适合会对单个端口限速的网络。开启之前保持关闭。不在 Lightsail 上时，请在服务商的防火墙中开放这段端口。
 - **你自己的脚本：** 以 root 身份运行之前会先给你看。之后 VPN Sync 会管理它添加的服务和端口。
 - 移除附加组件会删除它安装的内容，并恢复它改过的设置。它带来的软件包可能会留下，自定义脚本的文件也会保留。
 
@@ -140,11 +141,12 @@ vpn-sync hours <server> <device> "1-5 07:00-22:00" | always  when it has interne
 vpn-sync rekey <server> <device>           new keys on every VPN, settings kept
 vpn-sync networks <server>                 what worked on each network, 7 days
 vpn-sync split <server> <device>           profiles with Chinese addresses direct
-vpn-sync update <server> status | check | apply xray|sing-box|all
+vpn-sync update <server> status | check | apply xray|sing-box|all | tools
+vpn-sync reality <server> status | site HOST | xhttp on [port] | off
 vpn-sync ssh-port <server> status | on [port] | off
 vpn-sync sub <server> invite <device> [--hours N] | uninvite <device> | invites
 vpn-sync ports [server...]                 ports, and each device's port
-vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port>
+vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port> | reality <port>
 vpn-sync ports fallback <server> on | off  OpenVPN's second port
 vpn-sync speed <server>                    latency, download, upload
 vpn-sync report <server> [device]          the last 24 hours: connects, drops and why, faults
@@ -152,6 +154,7 @@ vpn-sync backup <server> <file>            an encrypted backup: keys, devices, l
 vpn-sync backup --show <file>              when it was made, and what's in it
 vpn-sync restore <server> <file> [--replace]    set up a server from it
 vpn-sync addon <server> catalog | install <id> | uninstall <id>
+vpn-sync addon <server> hop hysteria2 on [from-to] | off
 vpn-sync sub <server> on --accept-tos | off | link <device>
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 vpn-sync server add | edit | install | list | remove | rename
@@ -194,8 +197,8 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具。�
 
 ## 需要知道的限制
 
-- **用量和限额**只统计 OpenVPN 和 WireGuard 的流量。暂停（手动、达到限额或过了最后一天）也会把设备从 Reality 和附加 VPN 中移出，这会让它们短暂重启。你自己的脚本安装的 VPN 不受影响；要切断它，请删除该设备。
-- **限速**只适用于 WireGuard 和 OpenVPN。**AmneziaWG** 不计流量、不限速，也不经 AdGuard Home 过滤；暂停对它有效。
+- **用量和限额**统计 OpenVPN、WireGuard、Reality 和 AmneziaWG 的流量。Hysteria2、Shadowsocks、TUIC 和你自己脚本安装的 VPN 不计算在内；设置限额的窗口会列出服务器上的这些 VPN。Xray 重启时（添加或删除设备、暂停），Reality 上最多一分钟的流量不会计入。暂停（手动、达到限额或过了最后一天）也会把设备从 Reality 和附加 VPN 中移出，这会让它们短暂重启。你自己的脚本安装的 VPN 不受影响；要切断它，请删除该设备。
+- **限速**只适用于 WireGuard 和 OpenVPN。**AmneziaWG** 不限速，也不经 AdGuard Home 过滤；暂停对它有效。
 - **删除设备**会吊销它的 OpenVPN 证书，无法撤销，并立即停用它的订阅地址。如果它正通过 OpenVPN 连接，OpenVPN 会重启几秒以立即切断它；其他设备会自动重连。
 - **原有的内容保持不变：** 不是由 VPN Sync 安装的 Xray 或 AdGuard Home，以及同一文件夹中其他服务器的配置文件，都不会改动。
 - **订阅**需要 TCP 80。如果被 AdGuard Home 占用，请先移除它，开启订阅后再重新安装（面板会改用 3001 端口）。

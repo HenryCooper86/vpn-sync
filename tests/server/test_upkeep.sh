@@ -167,6 +167,7 @@ if [[ $mode == --ssh-rebooted ]]; then
 fi
 
 # ------------------------------------------------------------------ a made-up server
+VER=$(cat /repo/server/lib/VERSION)
 if [[ $mode == --inside ]]; then
 	tools; P=/root/vpn-setup O=/etc/openvpn/server PKI=/etc/openvpn/server/easy-rsa/pki L=/usr/local/lib/vpn-sync
 	case "$(uname -m)" in x86_64) XA=Xray-linux-64.zip SA=amd64 ;; *) XA=Xray-linux-arm64-v8a.zip SA=arm64 ;; esac
@@ -234,15 +235,16 @@ X
 	have xray 1.0.0; echo "geo 1.0.0" | tee /usr/local/share/xray/geoip.dat > /usr/local/share/xray/geosite.dat; systemctl restart xray.service
 	rm -f /run/calls; ok "check" "$(vpn-update check)" "UPDATE	xray	Xray	1.0.0	2.0.0	1"
 	: > /run/calls; vpn-update check >/dev/null; ok "GitHub is asked every 6 hours" "$(grep -c curl /run/calls)" 0; vpn-update check --now >/dev/null; ok "or when told to" "$(grep -c curl /run/calls)" 1
-	: > /run/calls; ok "status needs no network" "$(vpn-update status | sed 's/^UPTIME.*/UPTIME/' | paste -sd' '),$(grep -c curl /run/calls)" "REBOOT	0 SECURITY	2 UPTIME UPDATE	xray	Xray	1.0.0	2.0.0	1,0"
-	ok "the live view has it" "$(vpn-status | grep UPKEEP)" "UPKEEP	0	2	1"; ok "asking nobody" "$(grep -c curl /run/calls)" 0
-	touch /run/reboot-required; ok "a restart that's due" "$(vpn-status | grep UPKEEP),$(vpn-update status | head -1)" "UPKEEP	1	2	1,REBOOT	1"; rm /run/reboot-required
+	: > /run/calls; ok "status needs no network" "$(vpn-update status | sed 's/^UPTIME.*/UPTIME/' | paste -sd' '),$(grep -c curl /run/calls)" "REBOOT	0 SECURITY	2 UPTIME TOOLS	$VER UPDATE	xray	Xray	1.0.0	2.0.0	1,0"
+	V=/usr/local/lib/vpn-sync/VERSION; mv $V /run/v; ok "tools that don't know their version" "$(vpn-update status | grep TOOLS),$(vpn-status | grep UPKEEP | cut -f5)" "TOOLS	-,-"; echo 'x; y' > $V; ok "nor one that isn't" "$(vpn-update status | grep TOOLS)" "TOOLS	-"; mv /run/v $V
+	ok "the live view has it" "$(vpn-status | grep UPKEEP)" "UPKEEP	0	2	1	$VER"; ok "asking nobody" "$(grep -c curl /run/calls)" 0
+	touch /run/reboot-required; ok "a restart that's due" "$(vpn-status | grep UPKEEP),$(vpn-update status | head -1)" "UPKEEP	1	2	1	$VER,REBOOT	1"; rm /run/reboot-required
 	touch /run/offline; vpn-update check --now > $T 2>/dev/null; ok "GitHub out of reach: what was known stays" "$?,$(cat $T)" "69,UPDATE	xray	Xray	1.0.0	2.0.0	1"
 	vpn-update apply xray >/dev/null 2>&1; ok "and nothing is updated" "$?,$(ver xray),$(left)" 69,1.0.0,0; rm /run/offline
-	sed -i 's/^LOCAL.*/LOCAL\t1\t1\t7/' /var/lib/vpn-sync/upkeep.tsv; ok "what was found before the last start doesn't count" "$(vpn-status | grep UPKEEP)" "UPKEEP	0	-	1"
+	sed -i 's/^LOCAL.*/LOCAL\t1\t1\t7/' /var/lib/vpn-sync/upkeep.tsv; ok "what was found before the last start doesn't count" "$(vpn-status | grep UPKEEP)" "UPKEEP	0	-	1	$VER"
 	ok "updates" "$(vpn-update apply xray)" "UPDATED	xray	1.0.0	2.0.0"
 	ok "with its files, and nothing left" "$(ver xray),$(cat /usr/local/share/xray/geoip.dat),$(left),$(stat -c %a /usr/local/bin/xray)" "2.0.0,geo 2.0.0,0,755"
-	ok "said so everywhere" "$(grep version /usr/local/etc/xray/vpn-sync-keys),$(stat -c %a /usr/local/etc/xray/vpn-sync-keys),$(vpn-status | grep UPKEEP)" "version v2.0.0,600,UPKEEP	0	-	0"
+	ok "said so everywhere" "$(grep version /usr/local/etc/xray/vpn-sync-keys),$(stat -c %a /usr/local/etc/xray/vpn-sync-keys),$(vpn-status | grep UPKEEP)" "version v2.0.0,600,UPKEEP	0	-	0	$VER"
 	: > /run/calls; ok "the newest already" "$(vpn-update apply xray),$(grep -c restart /run/calls)" "CURRENT	xray	2.0.0,0"
 	release xray 1.9.0; ok "never an older one" "$(vpn-update apply xray),$(vpn-update check --now | cut -f5,6)" "CURRENT	xray	2.0.0,1.9.0	0"
 	release xray 2.10.0; ok "2.10 is newer than 2.9" "$(have xray 2.9.0; vpn-update check --now | cut -f6)" 1

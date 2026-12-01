@@ -14,7 +14,9 @@
 #   DEVINFO <name> <platform> <app>   (what OpenVPN clients reported last; every ~5 min)
 #   DAY   <yyyy-mm-dd> <rx> <tx>       (server traffic per day, last 30 days, from vnstat; every ~5 min)
 #   USAGE / LIMIT / PAUSED             (per-device usage, limits and pauses from vpn-usage; every ~30 s)
-#   UPKEEP <reboot needed 0|1> <security updates|-> <newer versions known>   (as vpn-update last found; every ~5 min)
+#   PORTRANGE <add-on id> udp <from> <to>   (ports led to an add-on's own: Hysteria2's port hopping; with PORT)
+#   UPKEEP <reboot needed 0|1> <security updates|-> <newer versions known> <these tools' version|->   (as vpn-update
+#          last found; every ~5 min)
 #   END
 set -euo pipefail
 # shellcheck source=../lib/common.sh
@@ -104,14 +106,14 @@ ports() { # what each VPN and SSH listen on (from their configs; the cloud firew
 		[[ -n "$p" ]] && printf 'PORT\twireguard\tudp\t%s\n' "$p"
 	fi
 	if have_reality 2>/dev/null; then
-		p=$(reality_key port)
-		[[ -n "$p" ]] && printf 'PORT\treality\ttcp\t%s\n' "$p"
+		for p in $(reality_key port) $(reality_key xhttp); do printf 'PORT\treality\ttcp\t%s\n' "$p"; done
 	fi
 	local id
 	for id in $(addon_ids); do
 		# shellcheck disable=SC2046
 		set -- $(addon_get "$id" PORTS)
 		while [[ $# -ge 2 ]]; do printf 'PORT\t%s\t%s\t%s\n' "$id" "$1" "$2"; shift 2; done
+		p=$(addon_hop "$id"); [[ -z "$p" ]] || printf 'PORTRANGE\t%s\tudp\t%s\t%s\n' "$id" "${p%-*}" "${p#*-}"
 	done
 	for p in $(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | sort -un); do printf 'PORT\tssh\ttcp\t%s\n' "$p"; done
 	p=$(ssh2_port)

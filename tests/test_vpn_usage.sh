@@ -97,6 +97,34 @@ $U pause phone >/dev/null; printf 'phone\t?\n' > $D/held.tsv; : > /t/held; $U re
 ( flock 9; sleep 2 ) 9>/run/vpn-sync.lock & sleep 0.3; $U pause phone >/dev/null; ok "waits for another change to the server" "$(tail -n1 /t/held)" "reality suspend phone"; wait; $U resume phone >/dev/null
 rm /usr/local/etc/xray/vpn-sync-keys
 
+# ---- Reality and AmneziaWG are counted
+echo "port 1" > /usr/local/etc/xray/vpn-sync-keys; echo '"reality" "vpnsync-api-in"' > /t/xray.json; export XRAY_BIN=/t/bin/xray ADDON_DIR=/t/addons
+printf '#!/bin/sh\n[ ! -e /t/xray-fails ] && cat /t/xstats\n' > /t/bin/xray; printf '#!/bin/sh\n[ "$1" = show ] && cat /t/inv\nexit 0\n' > /t/bin/systemctl
+printf '#!/bin/sh\n[ ! -e /t/awg-fails ] && cat /t/awgdump\n' > /t/bin/awg; chmod +x /t/bin/*
+xs() { printf '{"stat":[{"name":"user>>>phone>>>traffic>>>uplink","value":%s},{"name":"user>>>phone>>>traffic>>>downlink","value":%s},{"name":"inbound>>>x>>>traffic>>>uplink","value":9}]}' "$1" "$2" > /t/xstats; }
+echo one > /t/inv; echo '{}' > /t/xstats; fresh; wg 0 0; $U collect
+xs 100 50; $U collect; ok "a first byte on Reality counts" "$(used phone)" 150
+xs 300 100; $U collect; $U collect; ok "and what follows, once" "$(used phone)" 400
+touch /t/xray-fails; $U collect; rm /t/xray-fails; xs 400 100; $U collect; ok "one look that failed loses nothing and counts nothing twice" "$(used phone)" 500
+echo broken > /t/xstats; $U collect; xs 400 200; $U collect; ok "nor does an answer that isn't one" "$(used phone)" 600
+echo two > /t/inv; xs 1000 1000; $U collect; ok "Xray started again: all of it is new" "$(used phone)" 2600
+$U limit phone --daily 2600 --action pause >/dev/null; ok "and it counts towards a limit" "$(paused phone)" daily; $U limit phone --clear >/dev/null
+ok "all counted" "$($U report | grep -c UNCOUNTED)" 0
+echo '"reality"' > /t/xray.json; ok "one that doesn't count says so" "$($U report | grep UNCOUNTED)" "UNCOUNTED	reality"
+mkdir -p $ADDON_DIR/amneziawg; for a in "tuic vpn" "fail2ban service" "amneziawg vpn"; do printf 'ID=%s\nNAME="x"\nKIND=%s\n' $a > $ADDON_DIR/${a% *}.conf; done
+ok "and so does an add-on VPN, but AmneziaWG" "$($U report | grep UNCOUNTED | cut -f2 | paste -sd,)" reality,tuic; ok "in the table too" "$($U show | grep 'not counted')" "(not counted: reality, tuic)"
+rm /usr/local/etc/xray/vpn-sync-keys $ADDON_DIR/tuic.conf $ADDON_DIR/fail2ban.conf
+if ip link add awg0 type dummy 2>/dev/null || ip link add awg0 type veth peer name awg0p 2>/dev/null; then
+	echo '{"users":[{"name":"phone","public":"APK"}]}' > $ADDON_DIR/amneziawg/config.json
+	adump() { printf 'PRIV\tPUB\t51821\t4\t40\t80\t20\t30\t0\t0\t1\t2\t3\t4\toff\nAPK\tPSK\t1.2.3.4:5\t10.66.0.2/32\t1\t%s\t%s\t25\nOTHER\tPSK\t(none)\t10.66.0.3/32\t0\t77\t77\toff\n' "$1" "$2" > /t/awgdump; }
+	fresh; adump 1000 1000; $U collect; ok "AmneziaWG: what was there before isn't new" "$(used phone)" ""
+	adump 1100 1050; $U collect; ok "what comes is" "$(used phone)" 150
+	touch /t/awg-fails; $U collect; rm /t/awg-fails; adump 1200 1050; $U collect; ok "a failed look loses nothing" "$(used phone)" 250
+	ip link del awg0; $U collect; ip link add awg0 type dummy 2>/dev/null || ip link add awg0 type veth peer name awg0p 2>/dev/null
+	adump 2000 2000; $U collect; ok "a new interface counts in full" "$(used phone)" 4250; ip link del awg0
+else echo "skip AmneziaWG (can't make an interface here)"; fi
+rm -rf $ADDON_DIR /t/bin/systemctl /t/bin/xray /t/bin/awg; unset ADDON_DIR; echo '"reality"' > /t/xray.json
+
 # ---- people
 who() { awk -F'\t' -v n="$1" '$1==n {print $2 "/" $4}' $D/paused.tsv; }
 use() { wg "$1" 0; status "$2" 0 $'END\n'; $U collect; }

@@ -30,11 +30,19 @@ for i, l in enumerate(open(os.environ["FAKE_JOURNAL"])):
 '''
 
 
+XRAY = r'''#!/usr/bin/env python3
+import json, os, sys
+on = json.load(open(os.environ["FAKE_XRAY"]))
+if on is None: sys.exit(1)
+if sys.argv[2] == "statsgetallonlineusers": print(json.dumps({"users": ["user>>>%s>>>online" % n for n in on]} if on else {}))
+else: print(json.dumps({"ips": on[sys.argv[sys.argv.index("-email") + 1]], "name": "x"}))
+'''
+
 FAKE = tempfile.mkdtemp(prefix="vpn-report-fake.")
 
 
 def setUpModule():
-    for n, text in (("journalctl", JOURNALCTL), ("wg", '#!/bin/sh\n[ -n "$FAKE_WG_FAILS" ] && sleep 60\ncat "$FAKE_WG"\n'),
+    for n, text in (("awg", '#!/bin/sh\n[ -n "$FAKE_AWG" ] && cat "$FAKE_AWG"\n'), ("xray", XRAY), ("journalctl", JOURNALCTL), ("wg", '#!/bin/sh\n[ -n "$FAKE_WG_FAILS" ] && sleep 60\ncat "$FAKE_WG"\n'),
                     ("systemctl", '#!/bin/sh\ncat "$FAKE_STATES"\n')):
         p = os.path.join(FAKE, n)
         with open(p, "w") as f:
@@ -82,8 +90,8 @@ class Report(unittest.TestCase):
                  FAKE_WG=self.p("wgdump"), FAKE_STATES=self.p("states"),
                  VPN_REPORT_BOOT_ID=self.p("boot"), VPN_REPORT_STAT=self.p("stat"), VPN_REPORT_ENDPOINT=self.p("endpoint"),
                  VPN_REPORT_STATUS=self.p("status"), VPN_REPORT_STATUS_B="", VPN_REPORT_PAUSED=self.p("paused"),
-                 OVPN_SERVER_CONF=self.p("server.conf"), WG_CONF=self.p("wg0.conf"), XRAY_CONF=self.p("none"),
-                 ADDON_DIR=self.p("addons"), OVPN_PKI=self.p("pki"), VPN_SYNC_CONF=self.p("none"), TZ="UTC")
+                 OVPN_SERVER_CONF=self.p("server.conf"), WG_CONF=self.p("wg0.conf"), XRAY_CONF=self.p("xray.json"),
+                 AWG=FAKE + "/awg", FAKE_AWG=self.p("awgdump"), XRAY_BIN=FAKE + "/xray", XRAY_API="/none", FAKE_XRAY=self.p("online"), ADDON_DIR=self.p("addons"), OVPN_PKI=self.p("pki"), VPN_SYNC_CONF=self.p("none"), TZ="UTC")
         return e
 
     def tool(self, *args):
@@ -96,7 +104,8 @@ class Report(unittest.TestCase):
             self.now = at
         dump = "PRIV\tPUB\t51820\toff\n" + "".join("KEY-%s\tPSK\t%s\t10.7.0.2/32\t%d\t1\t1\t25\n" % (n, ep, hs) for n, (hs, ep) in self.handshakes.items())
         self.put("wgdump", dump if self.wg_up else "")
-        units = sorted([A, "wg-quick@wg0.service"] + ([B] if os.path.exists(self.p("server-b.conf")) else []))
+        units = sorted([A, "wg-quick@wg0.service"] + ([B] if os.path.exists(self.p("server-b.conf")) else [])
+                       + (["xray.service"] if os.path.exists(self.p("xray.json")) else []) + (["vpnsync-amneziawg.service"] if os.path.exists(self.p("addons/amneziawg.conf")) else []))
         self.put("states", "\n".join(self.states.get(u, "active") for u in units) + "\n")
         self.assertEqual(self.tool("collect")[0], 0)
 
@@ -592,6 +601,86 @@ class Report(unittest.TestCase):
             self.assertEqual(r.returncode, 64, bad)
         r = subprocess.run([sys.executable, TOOL, "text", "../x"], env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.assertEqual(r.returncode, 64)
+
+    # ------------------------------------------------------------ AmneziaWG and Reality
+
+    def reality(self, at, **on):
+        """A look with these on Reality: name -> address."""
+        self.put("xray.json", '{"security": "reality", "tag": "vpnsync-api-in"}')
+        self.put("online", json.dumps({n: {a: 5} for n, a in on.items()}))
+        self.collect(at)
+
+    def test_reality(self):
+        for k in range(10):
+            self.reality(T0 + k * 60, phone="203.0.113.9")
+        self.assertEqual(self.segs(self.show(), "phone"), [(T0, T0 + 540, "reality", "open", "203.0.113.0")])
+        self.reality(T0 + 600); self.reality(T0 + 660)                          # a moment without a connection is still it
+        self.reality(T0 + 720, phone="198.51.100.4")                            # and from elsewhere it's the same device
+        self.assertEqual(len(self.segs(self.show(), "phone")), 1)
+        for k in range(13, 20):
+            self.reality(T0 + k * 60)
+        rows = self.show()
+        self.assertEqual([s[2:4] + (s[1],) for s in self.segs(rows, "phone")], [("reality", "idle", T0 + 780)])
+        d = self.dev(rows, "phone")
+        self.assertEqual((d["verdict"], d["drops"], d["inter"], d["live"]), ("good", 0, 0, 0))
+
+    def test_reality_in_use_now_and_then_is_no_trouble(self):
+        for k in range(120):
+            self.reality(T0 + k * 60, **({"phone": "203.0.113.9"} if k % 6 == 0 else {}))
+        rows = self.show()
+        d = self.dev(rows, "phone")
+        self.assertEqual((d["verdict"], d["drops"], d["inter"], self.issues(rows, "phone")), ("good", 0, 0, {}))
+        self.assertGreater(d["connects"], 10)
+        self.assertEqual([r[7] for r in self.nets() if r[0] == "NET"], ["few"])            # short ones: it can't be said to work
+
+    def test_reality_network_works_after_a_long_one(self):
+        for k in range(8):
+            self.reality(T0 + k * 60, phone="203.0.113.9")
+        self.assertEqual([r[1:4] + [r[7]] for r in self.nets() if r[0] == "NET"], [["203.0.113.0", "reality", "0", "works"]])
+
+    def test_reality_that_cant_be_asked(self):
+        self.reality(T0, phone="203.0.113.9")
+        self.put("online", "null")
+        self.collect(T0 + 60); self.assertEqual(self.segs(self.show(), "phone")[0][3], "open")
+        self.collect(T0 + 300); self.assertEqual(self.segs(self.show(), "phone")[0][1:4], (T0 + 60, "reality", "server"))
+        self.put("xray.json", '{"security": "reality"}')                        # one that doesn't count
+        self.collect(T0 + 360); self.assertEqual(len(self.segs(self.show(), "phone")), 1)
+
+    def test_reality_odd_answers(self):
+        self.reality(T0, **{"../x": "203.0.113.9"})
+        for text in ('{"a": "b"}', '{"phone": {"x": null}}', '{"phone": {"not an address": 5}}', '{"phone": []}'):
+            self.put("online", text); self.collect(T0 + 60)
+        self.assertNotIn("../x", self.read("report", "state.json"))
+
+    def amnezia(self, hs, ep="203.0.113.9:4000", name="phone"):
+        self.put("addons/amneziawg.conf", 'ID=amneziawg\nNAME="AmneziaWG"\nKIND=vpn\nUNITS="vpnsync-amneziawg.service"\n')
+        os.makedirs(self.p("addons/amneziawg"), exist_ok=True)
+        self.put("addons/amneziawg/config.json", json.dumps({"users": [{"name": name, "public": "K"}]}))
+        self.put("awgdump", "PRIV\tPUB\t51821\t4\t40\t80\toff\nK\tPSK\t%s\t10.66.0.2/32\t%d\t1\t1\t25\n" % (ep, hs))
+
+    def test_amneziawg_is_like_wireguard(self):
+        self.handshakes = {"phone": (T0 - 10, "198.51.100.7:1")}
+        self.amnezia(T0 - 5); self.collect(T0)
+        self.assertEqual(sorted(s[2:] for s in self.segs(self.show(), "phone")), [("amneziawg", "open", "203.0.113.0"), ("wireguard", "open", "198.51.100.0")])
+        self.handshakes = {"phone": (T0 + 590, "198.51.100.7:1")}; self.collect(T0 + 120); self.collect(T0 + 240)
+        rows = self.show()
+        self.assertEqual([s[1:4] for s in self.segs(rows, "phone") if s[2] == "amneziawg"], [(T0 - 5 + 180, "amneziawg", "quiet")])
+        self.assertEqual([r[2] for r in rows if r[0] == "SEG" and r[5] == "open"], ["wireguard"])
+
+    def test_amneziawg_cut_restart_and_removal(self):
+        for k in range(4):
+            self.amnezia(T0 + k * 600); self.collect(T0 + k * 600 + 1); self.collect(T0 + k * 600 + 300)
+        self.assertEqual([r[2:5] + [r[7]] for r in self.nets() if r[0] == "NET"], [["amneziawg", "4", "4", "cuts"]])
+        self.assertEqual(self.issues(self.show(), "phone")["cuts"], ["amneziawg", "203.0.113.0", "4", "4"])
+        self.amnezia(T0 + 3000); self.collect(T0 + 3001); self.put("boot", "boot-2"); self.collect(T0 + 3060)
+        self.assertEqual([s[3] for s in self.segs(self.show(), "phone")][-2:], ["server", "open"])
+        os.unlink(self.p("addons/amneziawg.conf")); self.collect(T0 + 3120)
+        self.assertEqual([s[3] for s in self.segs(self.show(), "phone")][-1], "server")
+
+    def test_forget_reality_and_amneziawg(self):
+        self.amnezia(T0); self.reality(T0 + 1, phone="203.0.113.9")
+        self.assertEqual(self.tool("forget", "phone")[0], 0)
+        self.assertNotIn("phone", self.read("report", "state.json"))
 
     # ------------------------------------------------------------ networks
 

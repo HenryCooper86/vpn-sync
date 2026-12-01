@@ -88,6 +88,8 @@ case "report":
     for line in DemoData.report(s) { say(line) }
 case "update":
     for line in DemoData.upkeep() { say(line) }
+case "reality":
+    say(args.count > 2 && args[2] == "status" ? "REALITY\ton\t8443\twww.microsoft.com" : "")
 case "ssh-port":
     say("SSHPORT\toff")
 case "networks":
@@ -110,6 +112,8 @@ case "addon":
                   "CATALOG\tnetdata\tservice\t0\t\tNetdata\tDetailed live charts of CPU, memory, disk, network and services.",
                   "CATALOG\tshadowsocks\tvpn\t0\ttcp 8388 udp 8388\tShadowsocks 2022\tLight and widely supported; the 2022 edition resists replay and probing.",
                   "CATALOG\ttuic\tvpn\t0\tudp 8445\tTUIC v5\tQUIC with BBR congestion control, low latency."] { say(l) }
+    } else if args.count > 3 && args[2] == "info" && args[3] == "hysteria2" {
+        say("PORTS=udp 8444")
     } else if args.count > 3 && args[2] == "info" {
         for l in ["PANEL=http://10.7.0.1", "USER=admin", "PASSWORD=demo-password", "NOTE=Open the panel while connected to this server's VPN."] { say(l) }
     }

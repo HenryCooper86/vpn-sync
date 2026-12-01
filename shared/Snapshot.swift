@@ -66,7 +66,7 @@ struct SnapshotParser {
             cur.devInfo[f[1]] = (f[2], f[3])
         case "USAGEAT":
             usage = UsageState(); _ = usage?.apply(f)
-        case "USAGE", "LIMIT", "PAUSED", "EXPIRY", "PERSON", "PLIMIT", "PEXPIRY", "LABEL", "CAP", "HOURS":
+        case "USAGE", "LIMIT", "PAUSED", "EXPIRY", "PERSON", "PLIMIT", "PEXPIRY", "LABEL", "CAP", "HOURS", "UNCOUNTED":
             _ = usage?.apply(f)
         case "END":
             cur.usage = usage

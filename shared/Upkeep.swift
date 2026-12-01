@@ -15,11 +15,14 @@ struct ServerUpkeep: Equatable {
     var programs: [Program] = []
     /// Newer versions known; from the live stream, which doesn't name them.
     var updates = 0
+    /// The version of the server's tools; "" when they're from before they said, nil when it wasn't asked.
+    var tools: String?
 
-    /// "UPKEEP <reboot> <security|-> <updates>" in the live stream.
+    /// "UPKEEP <reboot> <security|-> <updates> <tools|->" in the live stream.
     static func live(_ f: [String]) -> ServerUpkeep? {
         guard f.first == "UPKEEP", f.count >= 4 else { return nil }
-        return ServerUpkeep(reboot: f[1] == "1", security: Int(f[2]), updates: Int(f[3]) ?? 0)
+        return ServerUpkeep(reboot: f[1] == "1", security: Int(f[2]), updates: Int(f[3]) ?? 0,
+                            tools: f[safe: 4].map { $0 == "-" ? "" : $0 } ?? "")
     }
     /// What "vpn-update status" or "check" prints; nil when there's none of it (older server tools).
     static func parse(_ out: String) -> ServerUpkeep? {
@@ -28,7 +31,8 @@ struct ServerUpkeep: Equatable {
             let f = line.components(separatedBy: "\t")
             func v(_ i: Int) -> String? { f[safe: i].flatMap { $0 == "-" || $0.isEmpty ? nil : $0 } }
             switch f.first ?? "" {
-            case "REBOOT": u.reboot = f[safe: 1] == "1"; seen = true
+            case "REBOOT": u.reboot = f[safe: 1] == "1"; u.tools = u.tools ?? ""; seen = true
+            case "TOOLS": u.tools = v(1) ?? ""
             case "SECURITY": u.security = v(1).flatMap { Int($0) }; seen = true
             case "UPTIME": u.uptime = v(1).flatMap { TimeInterval($0) }
             case "UPDATE" where f.count >= 6:
@@ -39,14 +43,26 @@ struct ServerUpkeep: Equatable {
         u.updates = u.programs.filter(\.newer).count
         return seen ? u : nil
     }
-    var wantsAttention: Bool { reboot || (security ?? 0) > 0 || updates > 0 }
+    var toolsState: ServerTools.State { tools.map { ServerTools.state($0) } ?? .current }
+    var wantsAttention: Bool { reboot || (security ?? 0) > 0 || updates > 0 || toolsState == .older }
     /// "Restart needed, 3 security updates, 1 newer version"; nil when there's nothing to do.
     var summary: String? {
         var p: [String] = []
         if reboot { p.append(String(localized: "Restart needed")) }
         if let s = security, s > 0 { p.append(s == 1 ? String(localized: "1 security update") : String(localized: "\(s) security updates")) }
         if updates > 0 { p.append(updates == 1 ? String(localized: "1 newer version") : String(localized: "\(updates) newer versions")) }
+        if toolsState == .older { p.append(String(localized: "Server tools to update")) }
         return p.isEmpty ? nil : p.joined(separator: clauseSep)
+    }
+    /// "Server tools 1.1.1, newest 1.2.0"; nil when they're this version's.
+    var toolsText: String? {
+        guard let tools else { return nil }
+        switch toolsState {
+        case .current: return nil
+        case .older: return tools.isEmpty ? String(localized: "The server tools are from an earlier version.")
+                                          : String(localized: "Server tools \(tools), newest \(ServerTools.version).")
+        case .newer: return String(localized: "The server tools (\(tools)) are newer than this app (\(ServerTools.version)). Update VPN Sync.")
+        }
     }
 }
 

@@ -81,7 +81,7 @@ collect() {
 	for id in $LINK_ADDONS; do
 		[[ -f "$ADDON_DIR/$id.conf" && -f "$ADDON_DIR/$id/config.json" ]] || continue
 		mkdir -p "$d/addons/$id"
-		for n in config.json cert.pem key.pem; do [[ ! -f "$ADDON_DIR/$id/$n" ]] || cp "$ADDON_DIR/$id/$n" "$d/addons/$id/"; done
+		for n in config.json cert.pem key.pem hop; do [[ ! -f "$ADDON_DIR/$id/$n" ]] || cp "$ADDON_DIR/$id/$n" "$d/addons/$id/"; done
 		[[ ! -s "$ADDON_DIR/$id.held" ]] || cp "$ADDON_DIR/$id.held" "$d/addons/$id/held"
 	done
 	mkdir -p "$d/usage"
@@ -135,7 +135,7 @@ os.umask(0o077)
 NAME = r"[A-Za-z0-9_@+=,.-]{1,120}"
 OK = re.compile(r"manifest|openvpn/(?:%s/){0,8}%s|wireguard/wg0\.conf|scripts/(?:openvpn|wireguard)-install\.sh"
                 r"|profiles/openvpn/%s\.ovpn|profiles/wireguard/%s\.conf|reality/(?:config\.json|keys|held)"
-                r"|addons/(?:hysteria2|shadowsocks|tuic)/(?:config\.json|cert\.pem|key\.pem|held)"
+                r"|addons/(?:hysteria2|shadowsocks|tuic)/(?:config\.json|cert\.pem|key\.pem|held|hop)"
                 r"|usage/(?:(?:limits|paused|expiry|allow|people|plimits|pexpiry|labels|caps|hours|held|day-\d{4}-\d\d-\d\d)\.tsv|tz)" % (NAME, NAME, NAME, NAME))
 total, modes = 0, {}
 try:
@@ -367,6 +367,7 @@ restore() {
 	for id in $LINK_ADDONS; do
 		m_has "addon $id" || continue
 		save "$ADDON_DIR/$id" "$ADDON_DIR/$id.held"
+		rm -f "${ADDON_DIR:?}/$id/hop"          # (not the one here: the backup's, or none)
 		for f in "$work/b/addons/$id"/*; do
 			[[ "${f##*/}" != held ]] || continue
 			cat "$f" > "$ADDON_DIR/$id/${f##*/}"
@@ -409,7 +410,9 @@ restore() {
 	n=$(m_get endpoint 2)
 	if [[ "$n" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then mkdir -p /var/lib/vpn-sync; echo "$n" > /var/lib/vpn-sync/moved-from; chmod 644 /var/lib/vpn-sync/moved-from; fi
 	"$SBIN/vpn-endpoint-sync" ${ip:+--ip "$ip"} >/dev/null || echo "! couldn't look up this server's address; the profiles still have the old one (sync again)"
+	! have_reality || "$SBIN/vpn-reality" repair || true
 	! have_reality || "$SBIN/vpn-reality" profiles || echo "! the Reality links weren't written"
+	! m_has "addon hysteria2" || "$SBIN/vpn-addon" hop hysteria2 again || echo "! Hysteria2's port hopping isn't on; turn it on again later"
 	"$SBIN/vpn-addon" profiles || echo "! the add-on links weren't written"
 	timers start; stopped=0
 	"$SBIN/vpn-usage" collect || echo "! limits and pauses start with the next count"

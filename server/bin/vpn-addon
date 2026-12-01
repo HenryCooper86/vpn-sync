@@ -12,6 +12,8 @@
 #   vpn-addon users add|remove NAME...   (vpn-add-client / vpn-remove-client: per-device links, or profiles)
 #   vpn-addon users suspend|unsuspend NAME...   take a device out of the running add-ons and put it back with
 #                                     the same credentials; its links stay (vpn-usage)
+#   vpn-addon hop hysteria2 on FROM-TO | off      port hopping: a range of UDP ports led to its own, named in
+#                                     the links (again: as it was, after a restore). Prints HOP <id> <range|off>
 #   vpn-addon profiles                (vpn-endpoint-sync: links again after an IP change)
 set -euo pipefail
 # shellcheck source=../lib/common.sh
@@ -125,12 +127,13 @@ info)
 	id="${2:-}"
 	need "$id"
 	if [[ "$(addon_get "$id" SOURCE)" == catalog ]]; then bash "$(script_of "$id")" info 2>/dev/null || true; fi
+	h=$(addon_hop "$id"); [[ -z "$h" ]] || echo "HOP=$h"
 	;;
 
 custom)
 	id="${2:-}"; shift 2 || true
 	[[ "$id" =~ $ADDON_ID_RE ]] || die "id: 2-24 of a-z 0-9 -, starting with a letter"
-	case "$id" in openvpn|wireguard|reality|all|ssh|ssh2|reboot) die "'$id' means something else here; pick another id" ;; esac
+	case "$id" in openvpn|wireguard|reality|reality-xhttp|all|ssh|ssh2|reboot) die "'$id' means something else here; pick another id" ;; esac
 	addon_on "$id" && die "'$id' is installed already"
 	[[ -f "$(script_of "$id")" ]] && die "'$id' is a catalog add-on's id"
 	name="" kind="" ports="" units=()
@@ -196,6 +199,18 @@ users)
 		*) [[ -z "$did" ]] || echo "$did: ${op}ed $*" ;;
 	esac
 	exit $rc
+	;;
+
+hop)
+	id="${2:-}" op="${3:-}" range="${4:-}"
+	[[ "$id" == hysteria2 ]] && [[ ( "$op" == on && $# -eq 4 ) || ( "$op" =~ ^(off|again)$ && $# -eq 3 ) ]] || die "usage: vpn-addon hop hysteria2 on FROM-TO | off"
+	need "$id"; take_lock; need "$id"
+	before=$(addon_hop "$id")
+	# shellcheck disable=SC2086
+	bash "$(script_of "$id")" hop "$op" $range || die "$(addon_get "$id" NAME): port hopping is as it was"
+	h=$(addon_hop "$id")
+	if [[ "$h" != "$before" ]]; then bash "$(script_of "$id")" profiles || die "its links weren't written"; sub_refresh; fi
+	printf 'HOP\t%s\t%s\n' "$id" "${h:-off}"
 	;;
 
 profiles)

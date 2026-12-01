@@ -119,7 +119,7 @@ enum DemoData {
             out += ["SERVICE\treality\tactive\t\(up)", "ADDON\thysteria2\tvpn\tHysteria2", "SERVICE\thysteria2\tactive\t\(up)",
                     "ADDON\tadguard\tservice\tAdGuard Home", "SERVICE\tadguard\tactive\t\(up)"]
         }
-        if full { out.append("UPKEEP\t0\t2\t1") }
+        if full { out.append("UPKEEP\t0\t2\t1\t\(ServerTools.version)") }
         out.append("HEALTH\t\(7 + ti % 9)\t\(412 * 1_048_576)\t\(909 * 1_048_576)\t\(Int64(7.4 * 1_073_741_824))\t\(Int64(38.6 * 1_073_741_824))\t0.14")
         let fileTime = ti - ti % 10
         out.append("OVPNTIME\t\(fileTime)")
@@ -229,12 +229,13 @@ enum DemoData {
 
     /// vpn-update's answers.
     static func upkeep() -> [String] {
-        ["REBOOT\t0", "SECURITY\t2", "UPTIME\t\(9 * 86_400)", "UPDATE\txray\tXray (Reality)\t26.10.2\t26.11.9\t1", "UPDATE\tsing-box\tsing-box (Hysteria2)\t1.14.6\t1.14.6\t0"]
+        ["REBOOT\t0", "SECURITY\t2", "UPTIME\t\(9 * 86_400)", "TOOLS\t\(ServerTools.version)", "UPDATE\txray\tXray (Reality)\t26.10.2\t26.11.9\t1", "UPDATE\tsing-box\tsing-box (Hysteria2)\t1.14.6\t1.14.6\t0"]
     }
     /// vpn-report networks: one network that cuts WireGuard.
     static func networks(now: Date = Date()) -> [String] {
         let t = Int(now.timeIntervalSince1970)
         return ["HERE\t203.0.113.0", "NET\t203.0.113.0\twireguard\t5\t4\t900\t\(t - 600)\tcuts", "NET\t203.0.113.0\topenvpn\t3\t0\t14000\t\(t - 4000)\tworks",
+                "NET\t203.0.113.0\treality\t9\t0\t21000\t\(t - 1200)\tworks",
                 "NET\t198.51.100.0\twireguard\t12\t0\t86000\t\(t - 90000)\tworks", "END"]
     }
     /// vpn-sub invite's answer.

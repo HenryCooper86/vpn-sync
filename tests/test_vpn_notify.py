@@ -31,7 +31,7 @@ class Notify(unittest.TestCase):
         with open(d + "/systemctl", "w") as f: f.write('#!/bin/sh\ncat "%s/units"\n' % d)
         os.chmod(d + "/systemctl", 0o755)
         os.environ.update(VPN_NOTIFY_CONF=d + "/notify.json", VPN_NOTIFY_STATE=d + "/state.json", VPN_NOTIFY_USAGE=d + "/usage", ADDON_DIR=d + "/addons",
-                          SYSTEMCTL=d + "/systemctl", VPN_REPORT_BOOT_ID=d + "/boot", VPN_REPORT_ENDPOINT=d + "/endpoint", VPN_NOTIFY_MEMINFO=d + "/mem")
+                          SYSTEMCTL=d + "/systemctl", VPN_REPORT_BOOT_ID=d + "/boot", VPN_REPORT_ENDPOINT=d + "/endpoint", VPN_NOTIFY_MEMINFO=d + "/mem", SUB_DIR=d + "/sub")
         self.srv = http.server.HTTPServer(("127.0.0.1", 0), Service); threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         Service.got.clear(); Service.answer = 200
         self.url = "http://127.0.0.1:%d" % self.srv.server_port
@@ -85,6 +85,23 @@ class Notify(unittest.TestCase):
         self.put("usage/paused.tsv", "tv\texpired\tx\nkid\tmanual\tx\npad\tmonthly\tx\n"); self.put("usage/expiry.tsv", "guest\t%s\nlater\t%s\n" % (day(2), day(20)))
         self.assertEqual(self.check(), ["pad reached its monthly limit and is paused until the 1st.", "tv expired and is paused.", "guest has internet until %s." % day(2)])
         self.assertEqual(self.check(), [])
+
+    def test_subscriptions(self):
+        self.check(); end = [None]
+        real = self.m.cert_end; self.m.cert_end = lambda: end[0] and time.time() + end[0]
+        hour, out = 3600, []
+        for left in (None, 100 * hour, 37 * hour, 35 * hour, 20 * hour, -1, -hour, 150 * hour, 100 * hour):
+            end[0] = left; out.append([m.split(" ends ")[0].split(".")[0] for m in self.check()])
+        self.assertEqual(out, [[], [], [], ["The subscriptions' certificate"], [], ["The subscriptions' certificate has ended"], [], ["The subscriptions' certificate is renewed"], []])
+        self.m.cert_end = real
+        self.assertIsNone(self.m.cert_end())
+        os.makedirs(self.d + "/sub/lego/certificates"); self.put("sub/conf", "label=x\nport=8446\nip=203.0.113.1\n")
+        self.assertIsNone(self.m.cert_end())                    # none yet
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "6", "-keyout", "/dev/null", "-subj", "/CN=x",
+                        "-out", self.d + "/sub/lego/certificates/203.0.113.1.crt"], check=True, stderr=subprocess.DEVNULL)
+        self.assertAlmostEqual(self.m.cert_end(), time.time() + 6 * 86400, delta=120)
+        self.assertIn("Subscriptions", self.m.units())
+        os.unlink(self.d + "/sub/conf"); self.assertNotIn("Subscriptions", self.m.units())
 
     def test_what_cant_be_sent_waits_in_order(self):
         self.check(); Service.answer = 500; self.put("boot", "b"); self.check()

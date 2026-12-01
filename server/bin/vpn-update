@@ -5,6 +5,7 @@
 #                                  SECURITY <n|->         security updates waiting, by its own package lists
 #                                                         (looked at once an hour at most; -: it can't say)
 #                                  UPTIME <seconds>
+#                                  TOOLS <version|->      of these tools
 #                                  UPDATE …               as check last found
 #   vpn-update check [--now]     asks GitHub, every 6 hours at most (--now: in any case):
 #                                  UPDATE <xray|sing-box> <name> <installed|-> <newest|-> <newer 0|1>
@@ -81,7 +82,7 @@ look() { # at most once an hour
 # ---- an update, one program at a time
 services() { # unit <TAB> what it is <TAB> "tcp 8443 udp 1"
 	local u id
-	if [[ $1 == xray ]]; then printf 'xray.service\tReality\ttcp %s\n' "$(reality_key port)"; return; fi
+	if [[ $1 == xray ]]; then printf 'xray.service\tReality\t%s\n' "$(reality_ports)"; return; fi
 	for u in /etc/systemd/system/vpnsync-*.service; do
 		grep -qsF "ExecStart=$SB_BIN " "$u" || continue
 		id=${u##*/vpnsync-}; id=${id%.service}
@@ -214,7 +215,7 @@ status)
 	[[ $# -eq 1 ]] || { show_usage >&2; exit 64; }
 	look
 	r=0; ! reboot_needed || r=1
-	printf 'REBOOT\t%s\nSECURITY\t%s\nUPTIME\t%s\n' "$r" "$(awk -F'\t' '$1=="LOCAL" {s=$4} END {print s == "" ? "-" : s}' "$UPKEEP" 2>/dev/null || echo -)" "$(cut -d. -f1 /proc/uptime)"
+	printf 'REBOOT\t%s\nSECURITY\t%s\nUPTIME\t%s\nTOOLS\t%s\n' "$r" "$(awk -F'\t' '$1=="LOCAL" {s=$4} END {print s == "" ? "-" : s}' "$UPKEEP" 2>/dev/null || echo -)" "$(cut -d. -f1 /proc/uptime)" "$(tools_version)"
 	for id in xray sing-box; do
 		ours "$id" || continue
 		n=$(known "$id"); [[ -z "$n" ]] || line "$id" "$n"

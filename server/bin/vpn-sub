@@ -70,7 +70,7 @@ page_write() { # page_write NAME HASH SECONDS|keep; 66: the device has nothing t
 	f="$REALITY_DIR/$n.txt"; [[ ! -s "$f" ]] || items+=(link "VLESS + Reality" "$f")
 	for f in "$LINKS_DIR"/*/"$n.txt"; do
 		[[ -s "$f" ]] || continue
-		a=${f%/*}; a=${a##*/}; t=$(addon_get "$a" NAME || true); items+=(link "${t:-$a}" "$f")
+		a=${f%/*}; a=${a##*/}; t=$(addon_get "$a" NAME || true); [[ "$a" != reality-xhttp ]] || t="Reality XHTTP"; items+=(link "${t:-$a}" "$f")
 	done
 	t=$(token "$n")
 	if [[ -d "$WWW/www/$(printf %s "$t" | sha256sum | cut -d' ' -f1)" ]]; then addr="https://$(get ip):$(get port)/s/$t"; fi

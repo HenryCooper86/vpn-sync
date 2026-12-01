@@ -17,6 +17,10 @@ def node(link, label):
     if l.scheme not in ("vless", "hysteria2", "ss", "tuic") or not l.hostname or not l.port:
         raise ValueError("not a link this can use")
     base = {"server": l.hostname, "port": l.port, "udp": True}
+    if l.scheme == "vless" and q.get("type") == "xhttp":
+        # for the list of links only: a Clash app that doesn't know it would refuse the whole profile
+        q["pbk"], q["sid"], q["sni"], q["path"]
+        return {"name": f"{label} Reality XHTTP", "type": None}
     if l.scheme == "vless":
         flow = {"flow": q["flow"]} if q.get("flow") else {}
         return dict(base, name=f"{label} Reality", type="vless", uuid=l.username, network="tcp", tls=True,
@@ -24,8 +28,10 @@ def node(link, label):
                     "reality-opts": {"public-key": q["pbk"], "short-id": q["sid"]}})
     if l.scheme == "hysteria2":
         obfs = {"obfs": q["obfs"], "obfs-password": q["obfs-password"]} if q.get("obfs") else {}
+        # (port hopping; an app that doesn't know it uses the port)
+        hop = {"ports": q["mport"], "hop-interval": 30} if re.fullmatch(r"[0-9]{4,5}-[0-9]{4,5}", q.get("mport", "")) else {}
         return dict(base, name=f"{label} Hysteria2", type="hysteria2", password=u.unquote(l.username),
-                    sni=q["sni"], alpn=["h3"], **obfs, **{"skip-cert-verify": q.get("insecure") == "1"})
+                    sni=q["sni"], alpn=["h3"], **obfs, **hop, **{"skip-cert-verify": q.get("insecure") == "1"})
     if l.scheme == "ss":
         pad = l.username + "=" * (-len(l.username) % 4)
         method, pw = base64.urlsafe_b64decode(pad).decode().split(":", 1)
@@ -53,7 +59,9 @@ def render(sources):
                 continue
             if n["name"] in names:
                 continue
-            names.add(n["name"]); nodes.append(n)
+            names.add(n["name"])
+            if n["type"]:
+                nodes.append(n)
             links.append(link.split("#")[0] + "#" + u.quote(n["name"]))
     if not nodes:
         raise SystemExit("no usable links")

@@ -39,7 +39,7 @@ struct NetworksSection: View {
                 if let here = h.here, !h.rows.isEmpty, !h.rows.contains(where: { $0.network == here }) {
                     Text("Nothing recorded from the network this Mac is on (\(m.networkTitle(here))).").font(.caption).foregroundStyle(.secondary)
                 }
-                Text("OpenVPN and WireGuard connections from all devices. A network is only kept as the first part of its address, so neighbours can share one.")
+                Text("Connections over OpenVPN, WireGuard, AmneziaWG and Reality from all devices. A network is only kept as the first part of its address, so neighbours can share one.")
                     .font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
             } else if let e = r?.error {
                 Text(e).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

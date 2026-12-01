@@ -51,6 +51,9 @@
 #   LABEL  <name> <text>
 #   CAP    <name> <down kbit|0> <up kbit|0>
 #   HOURS  <name> <spec>
+#   UNCOUNTED <reality|add-on id>        (a VPN here whose data isn't in any of these numbers)
+#
+# Counted are OpenVPN, WireGuard, Reality (Xray's statistics) and AmneziaWG.
 #
 # Pausing drops the device's VPN addresses (IPv4 and IPv6) in the VPNSYNC-BLOCK chain, which is
 # the first rule of FORWARD: it can still connect but gets no internet. On Reality and the sing-box
@@ -77,13 +80,14 @@ HELD="$DIR/held.tsv"            # name [?]      (taken out of Reality and the ad
 ALLOW="$DIR/allow.tsv"          # name period   (resumed until that day/month ends; @person too)
                                 # name "hours" epoch  (until its next hours begin)
 LAST="$DIR/last.tsv"            # key rx tx     (counters at the previous run)
+MARKS="$DIR/marks.tsv"          # reality|amneziawg mark   (changes when its counters begin again)
 mkdir -p "$DIR"; chmod 700 "$DIR"
 # the timer and a command by hand change the same files: one at a time (reading needs no lock)
 case "${1:-}" in
 	""|report|show|log) ;;
 	*) exec 9> "$DIR/.lock"; flock -w 50 9 || { echo "vpn-usage is busy; try again" >&2; exit 75; } ;;
 esac
-(umask 077; touch "$LIMITS" "$PAUSED" "$ALLOW" "$EXPIRY" "$HELD" "$LAST" "$PEOPLE" "$PLIMITS" "$PEXPIRY" "$LABELS" "$CAPS" "$HOURS")
+(umask 077; touch "$LIMITS" "$PAUSED" "$ALLOW" "$EXPIRY" "$HELD" "$LAST" "$PEOPLE" "$PLIMITS" "$PEXPIRY" "$LABELS" "$CAPS" "$HOURS" "$MARKS")
 # days and months follow the owner's time zone (set by "limit --tz", e.g. from the Mac)
 if [[ -s "$DIR/tz" ]]; then TZ=$(cat "$DIR/tz"); export TZ; fi
 
@@ -180,6 +184,54 @@ current_counters() { # key name rx tx since    (server view: rx = from device, t
 # wg_created: changes whenever the WireGuard interface is made anew, which starts its counters at 0
 wg_created() { [[ -e /sys/class/net/wg0/ifindex ]] && echo "$(cat /proc/sys/kernel/random/boot_id) $(cat /sys/class/net/wg0/ifindex)"; return 0; }
 
+# Reality and AmneziaWG. Their counters begin again with Xray, or with the interface: "mark" says which start
+# of it they're from. Once there was a run with the same or an earlier mark, what's new on them is all new,
+# also a device's that wasn't there before (a user has no counter until the first byte).
+# read_more sets MORE (lines as above) and SKIPPED, the ones that couldn't be read now: those keep what they had.
+MORE="" SKIPPED=""
+more_mark() {
+	case "$1" in
+		reality) if reality_counts; then systemctl show -p InvocationID --value xray.service 2>/dev/null || true; fi ;;
+		amneziawg) if addon_on amneziawg && [[ -e /sys/class/net/awg0/ifindex ]]; then echo "$(cat /proc/sys/kernel/random/boot_id) $(cat /sys/class/net/awg0/ifindex)"; fi ;;
+	esac
+}
+more_counters() { # name rx tx
+	case "$1" in
+		reality) xray_api statsquery | python3 -I -c '
+import json, sys
+t = {}
+for s in json.load(sys.stdin).get("stat") or []:
+    f = s["name"].split(">>>")
+    if len(f) == 4 and f[0] == "user" and f[2] == "traffic" and "\t" not in f[1]:
+        t.setdefault(f[1], {})[f[3]] = int(s.get("value", 0))
+for n, v in t.items(): print("%s\t%d\t%d" % (n, v.get("uplink", 0), v.get("downlink", 0)))' 2>/dev/null ;;
+		amneziawg)
+			local dump; dump=$(awg show awg0 dump 2>/dev/null) || return 1
+			awk -F'\t' 'FILENAME==ARGV[1] { nm[$1]=$2; next } NF>=8 && ($1 in nm) { print nm[$1] "\t" $6 "\t" $7 }' <(awg_table) <(printf '%s\n' "$dump") ;;
+	esac
+}
+read_more() {
+	local id mark was out since
+	for id in reality amneziawg; do
+		mark=$(more_mark "$id")
+		if [[ -z "$mark" ]] || ! out=$(more_counters "$id") || [[ "$(more_mark "$id")" != "$mark" ]]; then SKIPPED+=" $id"; continue; fi
+		was=$(get "$MARKS" "$id" 2); since=0
+		[[ -z "$was" ]] || since="$1"
+		if [[ "$was" != "$mark" ]]; then
+			sed -i "/^$id:/d" "$LAST"
+			set_line "$MARKS" "$id" "$id	$mark"
+		fi
+		[[ -z "$out" ]] || MORE+=$(awk -F'\t' -v id="$id" -v s="$since" '{ print id ":" $1 "\t" $1 "\t" $2 "\t" $3 "\t" s }' <<< "$out")$'\n'
+	done
+}
+# the VPNs here whose data isn't counted
+uncounted() {
+	local id
+	if have_reality && ! reality_counts; then echo reality; fi
+	for id in $(addon_ids); do [[ "$(addon_get "$id" KIND)" != vpn || "$id" == amneziawg ]] || echo "$id"; done
+	return 0
+}
+
 collect_traffic() {
 	local lastrun=0
 	[[ -f "$DIR/lastrun" ]] && lastrun=$(cat "$DIR/lastrun")
@@ -195,7 +247,8 @@ collect_traffic() {
 		printf '%s\n' "$wg" > "$DIR/wg-created"
 	fi
 	local cur whole; read_status; whole=$STATUS_OK
-	cur=$(current_counters "$wgsince")
+	read_more "$now"
+	cur=$(current_counters "$wgsince"; printf '%s' "$MORE")
 	# deltas since the last run; a counter that went down is a new session (count from zero);
 	# a session seen for the first time counts in full only if it started after the last run
 	local deltas
@@ -211,9 +264,10 @@ collect_traffic() {
 			if (drx > 0 || dtx > 0) printf "%s\t%.0f\t%.0f\n", name, dtx, drx
 		}' "$LAST" <(printf '%s\n' "$cur"))
 	# remember counters for next time
-	# (a session missing only because the status file couldn't be read keeps what it had)
+	# (what's missing only because it couldn't be read keeps what it had)
 	{ printf '%s\n' "$cur" | awk -F'\t' 'NF>=4 {print $1"\t"$3"\t"$4}'
-	  [[ $whole -eq 1 ]] || awk -F'\t' 'FILENAME==ARGV[1] {seen[$1]=1; next} /^ovpn:/ && !($1 in seen)' <(printf '%s\n' "$cur") "$LAST"
+	  [[ $whole -eq 1 ]] || SKIPPED+=" ovpn"
+	  awk -F'\t' -v skipped="$SKIPPED " 'FILENAME==ARGV[1] {seen[$1]=1; next} index(skipped, " " substr($1, 1, index($1, ":") - 1) " ") && !($1 in seen)' <(printf '%s\n' "$cur") "$LAST"
 	} > "$LAST.new" && mv "$LAST.new" "$LAST"
 	echo "$now" > "$DIR/lastrun"
 	[[ -n "$deltas" ]] || return 0
@@ -641,6 +695,7 @@ report() { # the machine-readable report (see the top)
 		f=="CAP" { if (NF>=3) print f, $1, $2, $3; next }
 		NF>=2 { print f, $1, $2 }' f=LIMIT "$LIMITS" f=PAUSED "$PAUSED" f=EXPIRY "$EXPIRY" f=PERSON "$PEOPLE" f=PLIMIT "$PLIMITS" \
 			f=PEXPIRY "$PEXPIRY" f=LABEL "$LABELS" f=CAP "$CAPS" f=HOURS "$HOURS"
+	uncounted | sed 's/^/UNCOUNTED\t/'
 }
 
 show_table() { # show_table [name]: the report as a table, paused first, then closest to a limit
@@ -704,6 +759,8 @@ show_table() { # show_table [name]: the report as a table, paused first, then cl
 			}
 		}' <<< "$rep" | sort)
 	[[ -z "$people" ]] || printf '\n%s\n' "$people"
+	local no; no=$(uncounted | paste -sd, - | sed 's/,/, /g')
+	[[ -z "$no" ]] || echo "(not counted: $no)"
 	echo "(days follow the ${TZ:-server} time zone)"
 }
 

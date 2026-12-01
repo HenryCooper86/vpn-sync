@@ -1,0 +1,66 @@
+# Every test that needs no server of anyone's. The ones with real Xray, sing-box, AmneziaWG and SSH download
+# programs and take longer: "Run workflow" with "real" ticked.
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      real:
+        description: Also with real Xray, sing-box, AmneziaWG and SSH
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: ShellCheck
+        run: shellcheck -S error vpn-sync install-mac.sh app/build.sh server/install.sh server/bin/vpn-{add-client,addon,backup,endpoint-sync,export-profiles,openvpn-fallback,probe-info,reality,rekey,remove-client,service,set-port,ssh-port,status,sub,update,usage} server/addons/*.sh tests/*.sh tests/server/*.sh
+      - name: Report, alerts, subscriptions, version
+        run: for t in version vpn_report vpn_notify subserve; do python3 tests/test_$t.py; done
+      - name: Server tools, in containers
+        run: |
+          rc=0
+          for t in tests/test_vpn_usage.sh tests/test_vpn_status.sh tests/server/test_tools.sh tests/server/test_upkeep.sh tests/server/test_invite.sh tests/server/test_usage.sh; do
+            echo "== $t"; "$t" > out.txt 2>&1 && grep -vE '^ok' out.txt || { grep -vE '^ok' out.txt; rc=1; }
+          done
+          exit $rc
+
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: The newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"; xcodebuild -version
+      - name: The command
+        run: python3 tests/test_cli.py
+      - name: What both apps share
+        run: tests/test_shared.sh
+      - name: The Mac app
+        run: app/build.sh
+      - name: The iPhone app
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/VPNSyncPhone.xcodeproj -scheme VPNSyncPhone -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | grep -E 'error:|warning: unre|BUILD'
+
+  real:
+    if: inputs.real
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [test_reality.sh, test_amneziawg.sh 24.04, test_upkeep.sh --ssh, test_upkeep.sh --real]
+    steps:
+      - uses: actions/checkout@v4
+      - run: tests/server/${{ matrix.test }}

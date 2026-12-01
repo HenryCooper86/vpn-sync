@@ -38,6 +38,10 @@ struct UpkeepCard: View {
                         Button("Update") { update(p) }
                     } message: { Text("It's tried with every configuration first, and put back if anything fails. Devices on it reconnect on their own.") }
                 }
+                if let t = u.toolsText {
+                    Text(u.toolsState == .older ? t + " " + String(localized: "Update them from the Mac.") : t).font(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if u.reboot {
                     HStack {
                         Text("An update needs a restart of the server.").font(.footnote).foregroundStyle(.secondary)
@@ -170,7 +174,7 @@ struct NetworksSheet: View {
                     HStack { ProgressView(); Text("Reading…").foregroundStyle(.secondary) }
                 }
                 if extras.networks != nil {
-                    Section {} footer: { Text("The networks devices connected from in the last 7 days, with all devices counted together. Cut: it went silent within 5 minutes of connecting. Reality and the add-on VPNs aren't recorded.") }
+                    Section {} footer: { Text("The networks devices connected from in the last 7 days, with all devices counted together. Cut: it went silent within 5 minutes of connecting. Of the add-on VPNs, only AmneziaWG is recorded.") }
                 }
             }
             .navigationTitle("Networks")

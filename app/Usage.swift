@@ -455,6 +455,10 @@ struct DataLimitSheet: View {
             }
             .padding(14)
             .glassPanel(16)
+            if let note = m.usageByServer[target.server]?.uncountedNote {
+                Label(note, lucide: "circle-alert", size: 13)
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("When it reaches the limit").font(.headline)

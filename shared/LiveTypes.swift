@@ -36,7 +36,7 @@ struct AddonInfo: Hashable, Identifiable {
 /// Add-on names as servers report them, so an add-on's ports and links read "Hysteria2", not "hysteria2".
 enum AddonNames {
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var names: [String: String] = ["hysteria2": "Hysteria2", "shadowsocks": "Shadowsocks 2022", "tuic": "TUIC v5", "amneziawg": "AmneziaWG"]
+    nonisolated(unsafe) private static var names: [String: String] = ["hysteria2": "Hysteria2", "shadowsocks": "Shadowsocks 2022", "tuic": "TUIC v5", "amneziawg": "AmneziaWG", "reality-xhttp": "Reality XHTTP"]
     static func set(_ id: String, _ name: String) { lock.lock(); names[id] = name; lock.unlock() }
     static func get(_ id: String) -> String? { lock.lock(); defer { lock.unlock() }; return names[id] }
 }

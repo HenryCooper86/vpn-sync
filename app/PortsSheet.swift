@@ -1,5 +1,6 @@
-// Change Ports: move OpenVPN (port, TCP or UDP) and WireGuard to other ports with
-// `vpn-sync ports set`, and turn OpenVPN's second port on or off (`vpn-sync ports fallback`).
+// Change Ports: move OpenVPN (port, TCP or UDP), WireGuard and Reality to other ports with
+// `vpn-sync ports set`, turn OpenVPN's second port on or off (`vpn-sync ports fallback`), and choose the
+// site Reality looks like and its second way in, XHTTP (`vpn-sync reality`).
 // On Lightsail it also opens the new port and closes the old one.
 import SwiftUI
 
@@ -13,6 +14,11 @@ struct ChangePortsSheet: View {
     @State private var ovpnPort = ""
     @State private var ovpnProto = "tcp"
     @State private var wgPort = ""
+    @State private var realityPort = ""
+    @State private var site = ""
+    @State private var siteNow: String?          // nil: not read yet, or older server tools
+    @State private var xhOn = false
+    @State private var xhPort = "8448"
     @State private var fbOn = false
     @State private var fbPort = ""
     @State private var fbProto = "udp"
@@ -25,13 +31,24 @@ struct ChangePortsSheet: View {
     private func current(_ vpn: String) -> ServerPort? { ports.first { $0.vpn == vpn } }
     private var hasOVPN: Bool { current("openvpn") != nil }
     private var hasWG: Bool { current("wireguard") != nil }
+    private var hasReality: Bool { current("reality") != nil }
+    /// Reality's XHTTP port: the server reports it after the first.
+    private var xhttp: ServerPort? { ports.filter { $0.vpn == "reality" }.dropFirst().first }
+    private var realityChanged: Bool { current("reality").map { String($0.port) != realityPort } ?? false }
+    private var siteChanged: Bool { hasReality && siteNow != nil && siteTyped != siteNow }
+    private var siteTyped: String { site.trimmingCharacters(in: .whitespaces).lowercased() }
+    private var xhChanged: Bool {
+        guard hasReality else { return false }
+        guard let x = xhttp else { return xhOn }
+        return !xhOn || String(x.port) != xhPort
+    }
     /// OpenVPN's second listener: the server reports it after the first.
     private var fallback: ServerPort? { ports.filter { $0.vpn == "openvpn" }.dropFirst().first }
     private var fbChanged: Bool {
         guard let f = fallback else { return fbOn }
         return !fbOn || String(f.port) != fbPort || f.proto != fbProto
     }
-    private var anyChange: Bool { ovpnChanged || wgChanged || fbChanged }
+    private var anyChange: Bool { ovpnChanged || wgChanged || fbChanged || realityChanged || siteChanged || xhChanged }
     private var lightsail: Bool { m.isLightsail(server) }
 
     private var ovpnChanged: Bool {
@@ -62,12 +79,24 @@ struct ChangePortsSheet: View {
         if hasWG, let p = valid(wgPort) {
             if hasOVPN && ovpnProto == "udp" && valid(ovpnPort) == p { return String(localized: "OpenVPN and WireGuard can't both use UDP \(String(p)).") }
         }
+        if hasReality {
+            guard let p = valid(realityPort) else { return String(localized: "Reality's port must be 1–65535.") }
+            if ssh.contains(p) { return String(localized: "TCP \(String(p)) is SSH's port.") }
+            if hasOVPN && ovpnProto == "tcp" && valid(ovpnPort) == p || fbOn && fbProto == "tcp" && valid(fbPort) == p { return String(localized: "OpenVPN and Reality can't both use TCP \(String(p)).") }
+            if siteNow != nil, siteTyped.range(of: #"^[a-z0-9.-]+\.[a-z]{2,}$"#, options: .regularExpression) == nil { return String(localized: "The site must be a host name like www.microsoft.com.") }
+            if xhOn {
+                guard let x = valid(xhPort) else { return String(localized: "XHTTP's port must be 1–65535.") }
+                if x == p { return String(localized: "XHTTP needs a port of its own.") }
+                if ssh.contains(x) { return String(localized: "TCP \(String(x)) is SSH's port.") }
+                if hasOVPN && ovpnProto == "tcp" && valid(ovpnPort) == x { return String(localized: "OpenVPN and Reality can't both use TCP \(String(x)).") }
+            }
+        }
         return nil
     }
 
     /// Devices with a profile for a VPN whose port changes: they lose the connection until updated.
     private var affected: [String] {
-        m.devices.filter { (ovpnChanged && $0.ovpn != nil) || (wgChanged && $0.wg != nil) }.map(\.name)
+        m.devices.filter { (ovpnChanged && $0.ovpn != nil) || (wgChanged && $0.wg != nil) || ((realityChanged || siteChanged) && $0.reality != nil) }.map(\.name)
     }
 
     var body: some View {
@@ -110,13 +139,29 @@ struct ChangePortsSheet: View {
                             TextField("Port", text: $wgPort).textFieldStyle(.roundedBorder).frame(width: 90)
                         }
                     }
+                    if let c = current("reality") {
+                        FormRow(label: "Reality", hint: "Now TCP \(String(c.port)). Reality always uses TCP.") {
+                            TextField("Port", text: $realityPort).textFieldStyle(.roundedBorder).frame(width: 90)
+                        }
+                        if siteNow != nil {
+                            FormRow(label: "Looks like", hint: "The site Reality looks like to a network. The server checks that it can be used (TLS 1.3 and HTTP/2).") {
+                                TextField("www.microsoft.com", text: $site).textFieldStyle(.roundedBorder).frame(width: 220)
+                            }
+                            FormRow(label: "XHTTP", hint: "A second Reality link for every device, over HTTP requests instead of one long connection, for networks that cut the first. It needs an app that knows XHTTP.") {
+                                HStack {
+                                    Toggle("", isOn: $xhOn).labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityLabel("XHTTP")
+                                    if xhOn { TextField("Port", text: $xhPort).textFieldStyle(.roundedBorder).frame(width: 90) }
+                                }
+                            }
+                        }
+                    }
                 }
                 .disabled(working)
 
                 if let problem { Text(problem).font(.callout).foregroundStyle(.red) }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    if ovpnChanged || wgChanged {
+                    if ovpnChanged || wgChanged || realityChanged || siteChanged {
                         let n = affected.count
                         let names = affected.prefix(5).joined(separator: listSep) + (n > 5 ? "…" : "")
                         Label(n == 0 ? String(localized: "Devices on this VPN disconnect until they get their new profile.")
@@ -159,6 +204,7 @@ struct ChangePortsSheet: View {
         .frame(width: 520)
         .glassSheet()
         .onAppear(perform: load)
+        .task { await loadSite() }
         .onChange(of: ports) { if !loaded { load() } }
     }
 
@@ -167,25 +213,40 @@ struct ChangePortsSheet: View {
         if let c = current("openvpn") { ovpnPort = String(c.port); ovpnProto = c.proto }
         if let c = current("wireguard") { wgPort = String(c.port) }
         if let f = fallback { fbOn = true; fbPort = String(f.port); fbProto = f.proto }
+        if let c = current("reality") { realityPort = String(c.port) }
+        if let x = xhttp { xhOn = true; xhPort = String(x.port) }
         loaded = true
+    }
+
+    private func loadSite() async {
+        guard m.upkeep(server)?.toolsState != .older else { return }
+        let (code, out) = await m.runCLI(["reality", server, "status"], quiet: true)
+        let f = out.split(separator: "\n").last { $0.hasPrefix("REALITY\ton\t") }?.components(separatedBy: "\t") ?? []
+        guard code == 0, f.count >= 4, siteNow == nil else { return }
+        siteNow = f[3]; site = f[3]
     }
 
     private func apply() {
         guard problem == nil, !working else { return }
         working = true; error = nil
         var steps: [[String]] = []
+        // (what moves away first: its port may be the next one's)
+        if xhChanged, !xhOn { steps.append(["reality", server, "xhttp", "off"]) }
+        if realityChanged { steps.append(["ports", "set", server, "reality", realityPort]) }
         if ovpnChanged { steps.append(["ports", "set", server, "openvpn", ovpnPort, ovpnProto]) }
         if wgChanged { steps.append(["ports", "set", server, "wireguard", wgPort]) }
         if fbChanged {
             if fallback != nil { steps.append(["ports", "fallback", server, "off"]) }
             if fbOn { steps.append(["ports", "fallback", server, "on", fbProto, fbPort]) }
         }
+        if siteChanged { steps.append(["reality", server, "site", siteTyped]) }
+        if xhChanged, xhOn { steps.append(["reality", server, "xhttp", "on", xhPort]) }
         Task {
             var log = ""
             for args in steps {
-                let label = args[1] == "fallback"
+                let label = args[0] == "reality" ? String(localized: "Changing Reality on \(server)…") : args[1] == "fallback"
                     ? (args[3] == "on" ? String(localized: "Adding OpenVPN's second port on \(server)…") : String(localized: "Removing OpenVPN's second port on \(server)…"))
-                    : String(localized: "Changing \(args[3] == "openvpn" ? "OpenVPN" : "WireGuard")'s port on \(server)…")
+                    : String(localized: "Changing \(portLabel(args[3]))'s port on \(server)…")
                 let (code, out) = await m.cli(args, label: label)
                 log += out
                 if code != 0 {
@@ -198,8 +259,10 @@ struct ChangePortsSheet: View {
                 }
                 let kv = parseKV(out)
                 if let c = kv["CHANGED"]?.split(separator: " "), c.count == 3 {
-                    done.append(String(localized: "\(c[0] == "openvpn" ? "OpenVPN" : "WireGuard") now uses \(c[1].uppercased()) \(c[2])."))
+                    done.append(String(localized: "\(portLabel(String(c[0]))) now uses \(c[1].uppercased()) \(c[2])."))
                 }
+                if let s = kv["SITE"] { done.append(String(localized: "Reality looks like \(s) now.")) }
+                if let x = kv["XHTTP"] { done.append(x == "off" ? String(localized: "XHTTP is off.") : String(localized: "Every device has a second Reality link, over XHTTP (TCP \(x)).")) }
                 if let f = kv["FALLBACK"] {
                     let x = f.split(separator: " ")
                     done.append(x.count == 2 ? String(localized: "OpenVPN also listens on \(x[0].uppercased()) \(x[1]) now.") : String(localized: "OpenVPN's second port is off."))

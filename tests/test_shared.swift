@@ -169,7 +169,19 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         let k = ServerUpkeep.parse("REBOOT\t1\nSECURITY\t-\nUPTIME\t60\nUPDATE\txray\tXray\t1\t2\t1\nUPDATE\tsing-box\tsing-box\t1\t-\t0\n")!
         check("upkeep", [k.reboot, k.security == nil, k.updates == 1, k.programs[1].latest == nil, k.wantsAttention], [true, true, true, true, true])
         check("upkeep from older tools", ServerUpkeep.parse("vpn-update: command not found") == nil, true)
-        check("live upkeep", ServerUpkeep.live(["UPKEEP", "0", "3", "1"]), ServerUpkeep(reboot: false, security: 3, updates: 1))
+        check("live upkeep", ServerUpkeep.live(["UPKEEP", "0", "3", "1"]), ServerUpkeep(reboot: false, security: 3, updates: 1, tools: ""))
+        check("with the tools' version", ServerUpkeep.live(["UPKEEP", "0", "-", "0", ServerTools.version])!.wantsAttention, false)
+        check("older tools want attention", ServerUpkeep.live(["UPKEEP", "0", "-", "0", "1.1.9"])!.toolsState, .older)
+        check("tools that don't say are older", [ServerUpkeep.live(["UPKEEP", "0", "-", "0", "-"])!.toolsState, ServerUpkeep.parse("REBOOT\t0\n")!.toolsState], [.older, .older])
+        check("not asked, not said", ServerUpkeep.parse("UPDATE\txray\tXray\t1\t2\t1\n")!.tools == nil, true)
+        check("asked", ServerUpkeep.parse("REBOOT\t0\nTOOLS\t\(ServerTools.version)\n")!.toolsText == nil, true)
+        for (a, b, want) in [("1.2", "1.2.0", ServerTools.State.current), ("1.10.0", "1.9.9", .newer), ("1.9.9", "1.10", .older), ("", "0.1", .older), ("2", "1.9", .newer)] {
+            check("\(a) against \(b)", ServerTools.state(a, mine: b), want)
+        }
+        check("newer tools ask for the app", ServerUpkeep.live(["UPKEEP", "0", "-", "0", "99.0"])!.toolsText?.contains("99.0"), true)
+        let un = UsageState.parse("USAGEAT\t1\t2026-11-30\nUNCOUNTED\treality\nUNCOUNTED\thysteria2\n")!
+        check("what isn't counted is named", un.uncountedNote, "Data on Reality and Hysteria2 isn't counted here.")
+        check("nothing to name", UsageState.parse("USAGEAT\t1\t2026-11-30\n")!.uncountedNote == nil, true)
         check("ssh port", [SSHPort.parse("x\nSSHPORT\ton\t8447") == .some(8447), SSHPort.parse("SSHPORT\toff") == .some(nil), SSHPort.parse("no") == nil], [true, true, true])
         let h = NetworkHistory.parse("HERE\t203.0.113.0\nNET\t203.0.113.0\twireguard\t5\t4\t900\t100\tcuts\nNET\t203.0.113.0\topenvpn\t3\t0\t900\t90\tworks\nNET\t198.51.100.0\twireguard\t1\t0\t9\t200\tfew\nNET\tx\ty\t1\t1\t1\t1\tnew\nEND\n")!
         check("networks, newest first", h.networks.map(\.name), ["198.51.100.0", "203.0.113.0"])

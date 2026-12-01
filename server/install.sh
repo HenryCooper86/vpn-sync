@@ -181,6 +181,7 @@ warn_ikev2
 . /usr/local/lib/vpn-sync/singbox.sh
 sb_adopt
 if have_reality; then
+	/usr/local/sbin/vpn-reality repair || true
 	/usr/local/sbin/vpn-reality profiles >/dev/null 2>&1 || true
 	echo "RESULT_REALITY=existing"
 elif [[ $want_reality -eq 1 ]]; then
@@ -191,5 +192,7 @@ else
 	echo "RESULT_REALITY=skipped"
 fi
 if [[ -f /etc/openvpn/server/server.conf ]]; then /usr/local/sbin/vpn-openvpn-fallback repair || true; fi
+# last: a run that stopped on the way still counts as the tools from before
+install -m 644 "$here/lib/VERSION" /usr/local/lib/vpn-sync/VERSION
 systemctl start --no-block vpn-upkeep.service >/dev/null 2>&1 || true
 echo "SETUP_OK"

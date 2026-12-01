@@ -344,6 +344,85 @@ class Firewall(CLI_):
         rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999"); self.assertNotEqual(rc, 0)
         self.assertEqual(self.changes(), [("open", "udp", 51999, 51999), ("close", "udp", 51999, 51999)])
 
+    REALITY = "PORT\treality\ttcp\t8443\n"
+
+    def test_reality_moves(self):
+        self.aws({"get-instance-port-states": {"portStates": [rule("tcp", 8443)]}})
+        self.ssh([["test -x|grep -q", 0, ""], ["vpn-set-port reality 9443 tcp", 0, "PORT_OLD\treality\ttcp\t8443\nPORT_NEW\treality\ttcp\t9443\n"],
+                  ["vpn-status", 0, STATUS + self.REALITY, "once"], ["vpn-status", 0, STATUS + self.REALITY.replace("8443", "9443")], *self.profiles({"tv": "1"})])
+        rc, out = self.run_cli("ports", "set", "tokyo", "reality", "9443"); self.assertEqual(rc, 0, out)
+        self.assertIn("CHANGED=reality tcp 9443", out); self.assertEqual(self.changes(), [("open", "tcp", 9443, 9443), ("close", "tcp", 8443, 8443)])
+        for bad in (("reality", "9443", "udp"), ("reality", "0"), ("tuic", "9443")):
+            self.assertNotEqual(self.run_cli("ports", "set", "tokyo", *bad)[0], 0)
+
+    def test_reality_on_older_tools(self):
+        self.aws({"get-instance-port-states": OPEN})
+        self.ssh([["grep -q", 1, ""], ["vpn-status", 0, STATUS + self.REALITY], ["vpn-reality status", 0, "REALITY\ton\t8443\twww.microsoft.com\n"]])
+        for a in (("ports", "set", "tokyo", "reality", "9443"), ("reality", "tokyo", "site", "www.apple.com"), ("reality", "tokyo", "xhttp", "on"), ("addon", "tokyo", "hop", "hysteria2", "on")):
+            rc, out = self.run_cli(*a); self.assertNotEqual(rc, 0); self.assertIn("too old", out)
+        self.assertEqual(self.changes(), [])
+
+    def reality(self, xhttp="", rc=0):
+        self.put(self.fake + "/aws.log", "")
+        self.ssh([["test -x|grep -q", 0, ""], ["vpn-reality status", 0, "REALITY\ton\t8443\twww.microsoft.com" + ("\t" + xhttp if xhttp else "") + "\n"],
+                  ["vpn-reality (set|xhttp)", rc, "said\nREALITY\ton\n"], ["vpn-status", 0, STATUS + self.REALITY], *self.profiles({"tv": "1"})])
+
+    def test_xhttp(self):
+        self.aws({"get-instance-port-states": {"portStates": [rule("tcp", 8443)]}})
+        self.reality(); rc, out = self.run_cli("reality", "tokyo", "xhttp", "on"); self.assertEqual(rc, 0, out)
+        self.assertIn("XHTTP=8448", out); self.assertEqual(self.changes(), [("open", "tcp", 8448, 8448)]); self.assertIn("vpn-reality xhttp on --port 8448", "\n".join(self.log("ssh")))
+        self.reality(rc=1); rc, out = self.run_cli("reality", "tokyo", "xhttp", "on", "9000"); self.assertNotEqual(rc, 0); self.assertIn("server: said", out)
+        self.assertEqual(self.changes(), [("open", "tcp", 9000, 9000), ("close", "tcp", 9000, 9000)])
+        self.aws({"get-instance-port-states": {"portStates": [rule("tcp", 8443), rule("tcp", 8448)]}})
+        self.reality("8448"); rc, out = self.run_cli("reality", "tokyo", "xhttp", "on"); self.assertEqual(rc, 0); self.assertIn("already", out); self.assertEqual(self.changes(), [])
+        self.reality("8448"); rc, out = self.run_cli("reality", "tokyo", "xhttp", "off"); self.assertEqual(rc, 0, out); self.assertIn("XHTTP=off", out); self.assertEqual(self.changes(), [("close", "tcp", 8448, 8448)])
+        self.reality(); rc, out = self.run_cli("reality", "tokyo", "xhttp", "off"); self.assertEqual(rc, 0); self.assertEqual(self.changes(), [])
+
+    def test_site(self):
+        self.reality(); rc, out = self.run_cli("reality", "tokyo", "site", "www.apple.com"); self.assertEqual(rc, 0, out)
+        self.assertIn("SITE=www.apple.com", out); self.assertEqual(self.changes(), []); self.assertIn("vpn-reality set --sni www.apple.com", "\n".join(self.log("ssh")))
+        self.reality(rc=1); rc, out = self.run_cli("reality", "tokyo", "site", "www.apple.com"); self.assertNotEqual(rc, 0); self.assertIn("wasn't changed", out)
+        self.put(self.fake + "/ssh.log", "")
+        for bad in (("site",), ("site", "a b"), ("site", "x;id.com"), ("site", "localhost"), ("xhttp",), ("xhttp", "on", "0"), ("xhttp", "on", "x"), ("xhttp", "off", "8448"), ("status", "x"), ()):
+            self.assertNotEqual(self.run_cli("reality", "tokyo", *bad)[0], 0, bad)
+        self.assertEqual(self.log("ssh"), [])
+
+    def hop(self, was="", rc=0):
+        self.put(self.fake + "/aws.log", "")
+        self.ssh([["test -x|grep -q", 0, ""], ["vpn-addon hop", rc, "HOP\thysteria2\tx\n"], ["vpn-status", 0, STATUS + (("PORTRANGE\thysteria2\tudp\t%s\t%s\n" % tuple(was.split("-"))) if was else "")],
+                  *self.profiles({"tv": "1"})])
+
+    def test_hopping_opens_and_closes_its_range(self):
+        self.aws({"get-instance-port-states": {"portStates": [rule("udp", 8444)]}})
+        self.hop(); rc, out = self.run_cli("addon", "tokyo", "hop", "hysteria2", "on"); self.assertEqual(rc, 0, out); self.assertIn("HOP=20000-20199", out)
+        self.assertEqual(self.changes(), [("open", "udp", 20000, 20199)])
+        self.hop(rc=1); rc, out = self.run_cli("addon", "tokyo", "hop", "hysteria2", "on", "30000-30099"); self.assertNotEqual(rc, 0)
+        self.assertEqual(self.changes(), [("open", "udp", 30000, 30099), ("close", "udp", 30000, 30099)])
+        self.aws({"get-instance-port-states": {"portStates": [rule("udp", 8444), rule("udp", 20000, 20199)]}})
+        self.hop("20000-20199"); rc, out = self.run_cli("addon", "tokyo", "hop", "hysteria2", "on", "30000-30099"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.changes(), [("open", "udp", 30000, 30099), ("close", "udp", 20000, 20199)])
+        self.hop("20000-20199"); rc, out = self.run_cli("addon", "tokyo", "hop", "hysteria2", "off"); self.assertEqual(self.changes(), [("close", "udp", 20000, 20199)], out)
+        self.hop("20000-20199"); rc, out = self.run_cli("addon", "tokyo", "uninstall", "hysteria2"); self.assertEqual(rc, 0, out); self.assertIn(("close", "udp", 20000, 20199), self.changes())
+        self.hop("20000-20199"); rc, out = self.run_cli("ports", "tokyo"); self.assertRegex(out, r"hysteria2 +UDP 844\d, 20000-20199")
+        for bad in (("tuic", "on"), ("hysteria2",), ("hysteria2", "on", "1-2"), ("hysteria2", "on", "x;id"), ("hysteria2", "off", "20000-20199")):
+            self.assertNotEqual(self.run_cli("addon", "tokyo", "hop", *bad)[0], 0, bad)
+
+    def test_a_range_comes_out_of_a_wider_rule(self):
+        self.aws({"get-instance-port-states": {"portStates": [rule("udp", 19990, 20250)]}})
+        self.hop("20000-20199"); self.run_cli("addon", "tokyo", "hop", "hysteria2", "off")
+        self.assertEqual(self.changes(), [("close", "udp", 19990, 20250), ("open", "udp", 19990, 19999), ("open", "udp", 20200, 20250)])
+
+    def test_stop_closes_the_range_too(self):
+        self.hop("20000-20199")
+        self.aws({"get-instance-port-states": {"portStates": [rule("udp", 20000, 20199), rule("tcp", 443), rule("tcp", 22)]}, "get-instance": {"instance": {"state": {"name": "stopping"}}}})
+        rc, out = self.run_cli("aws", "stop", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn(("close", "udp", 20000, 20199), self.changes())
+        # (a rule that has more in it than the VPNs' ports stays)
+        self.hop("20000-20199"); self.aws({"get-instance-port-states": {"portStates": [rule("udp", 20000, 20300)]}, "get-instance": {"instance": {"state": {"name": "stopping"}}}})
+        self.run_cli("aws", "stop", "tokyo"); self.assertEqual(self.changes(), [])
+
+    def test_open_all_has_the_range(self):
+        self.hop("20000-20199"); self.aws({"get-instance-port-states": OPEN}); self.run_cli("ports", "open", "tokyo"); self.assertIn(("open", "udp", 20000, 20199), self.changes())
+
     def test_stop_closes_a_merged_range_and_start_reopens_it(self):
         self.ssh([["vpn-status", 0, STATUS]])
         self.aws({"get-instance-port-states": {"portStates": [rule("udp", 8444, 8445), rule("tcp", 443), rule("udp", 51820), rule("tcp", 22)]},
@@ -679,6 +758,24 @@ class Upkeep(Calls):
         for code in (1, 70, 75):
             self.ssh([["vpn-update apply", code, "put back\n"], ["test -x", 0, ""]]); rc, out = self.run_cli("update", "tokyo", "apply", "xray"); self.assertEqual(rc, code, out); self.assertIn("put back", out)
         self.ssh([["vpn-update apply", 255, ""], ["test -x", 0, ""]]); rc, out = self.run_cli("update", "tokyo", "apply", "xray"); self.assertIn("lost the connection", out)
+
+    def test_the_tools_version(self):
+        lib = self.home + "/.local/share/vpn-sync/server/lib"; os.makedirs(lib); self.put(lib + "/VERSION", "1.10.0\n")
+        for theirs, said in (("1.10.0", None), ("1.9.3", "server tools: 1.9.3, this Mac has 1.10.0"), ("-", "server tools: -"), (None, "from before 1.2.0"), ("1.10.1", "newer than this Mac's")):
+            self.ssh([["vpn-update status", 0, "REBOOT\t0\n" + ("TOOLS\t%s\n" % theirs if theirs else "")], ["test -x", 0, ""]])
+            rc, out = self.run_cli("update", "tokyo"); self.assertEqual(rc, 0, out)
+            if said: self.assertIn(said, out)
+            else: self.assertNotIn("server tools", out)
+
+    def test_updating_the_tools_keeps_the_vpns(self):
+        b = self.home + "/.local/share/vpn-sync/server"; os.makedirs(b); self.put(b + "/install.sh", "")
+        self.ssh(self.profiles({"tv": "1"})); rc, out = self.run_cli("update", "tokyo", "tools"); self.assertEqual(rc, 0, out)
+        self.assertIn("install.sh --no-openvpn --no-wireguard;", "\n".join(self.log("ssh")))
+        self.assertNotEqual(self.run_cli("update", "tokyo", "tools", "x")[0], 0)
+
+    def test_what_isnt_counted_is_said(self):
+        self.ssh([["vpn-usage report", 0, "USAGEAT\t1\t2026-11-30\nUSAGE\ttv\t1\t1\t1\t1\nUNCOUNTED\ttuic\nUNCOUNTED\thysteria2\n"], ["test -x", 0, ""]])
+        rc, out = self.run_cli("usage", "tokyo"); self.assertIn("(not counted: tuic, hysteria2)", out)
 
     def test_bad_arguments_and_old_tools(self):
         for bad in (("apply",), ("apply", "nginx"), ("apply", "xray;id"), ("status", "x"), ("check", "x"), ("nope",)):

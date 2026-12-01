@@ -130,6 +130,14 @@ P
 )" True
 	ok "no secrets in a process list" "$(s "sed -n 's/^PrivateKey = //p' $A/amneziawg/awg0.conf > /run/k; cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' ' ' | grep -acF -f /run/k")" 0
 	tunnel phone; ok "a tunnel, and through it" "$(reach),$(c 'awg show t0 latest-handshakes | awk "{print (\$2 > 0)}"')" 1,1
+	# counted, and in the report
+	s 'vpn-usage collect; vpn-report collect' >/dev/null 2>&1; c "ping -c20 -i0.05 -s1000 -q $WEB >/dev/null"; s 'vpn-usage collect; vpn-report collect' >/dev/null 2>&1
+	used() { s 'vpn-usage report' | awk -F'\t' '$1=="USAGE" && $2=="phone" { print ($3 > 20000 && $4 > 20000 && $3 + $4 < 60000) }'; }
+	ok "its data is counted" "$(used),$(s 'vpn-usage report' | grep -c '^UNCOUNTED')" 1,0
+	ok "once" "$(s 'vpn-usage collect' >/dev/null 2>&1; used)" 1
+	ok "its connection is in the report" "$(s 'vpn-report show' | awk -F'\t' '$1=="SEG" && $2=="phone" { print $3, $6 }'),$(s 'vpn-report networks' | awk -F'\t' '$1=="NET" { print $3 }')" "amneziawg open,amneziawg"
+	s 'systemctl restart vpnsync-amneziawg'; tunnel phone; reach >/dev/null; c "ping -c20 -i0.05 -s1000 -q $WEB >/dev/null"
+	s 'vpn-usage collect' >/dev/null 2>&1; ok "a new interface's counters count in full" "$(s 'vpn-usage report' | awk -F'\t' '$1=="USAGE" && $2=="phone" { print ($3 > 40000) }')" 1
 	ok "and to the server itself" "$(c 'ip route replace 10.66.1.0/24 dev t0; ping -c1 -W2 10.66.1.1 >/dev/null && echo 1')" 1
 	ok "full-size packets" "$(c "ping -c2 -W2 -M do -s 1252 $WEB >/dev/null && echo 1")" 1
 	[[ $d != alma ]] || { s 'firewall-cmd -q --reload'; ok "firewalld reloaded" "$(reach)" 1; }

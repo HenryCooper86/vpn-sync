@@ -159,7 +159,7 @@ struct ReportSheet: View {
                 .font(.caption)
             }
         }
-        Text("Usage of Reality and add-on VPNs isn't recorded. A WireGuard device counts as connected until 3 minutes after its last handshake, and WireGuard gives no reason when it stops.")
+        Text("A WireGuard or AmneziaWG device counts as connected until 3 minutes after its last handshake, and neither gives a reason when it stops. Reality only shows while it's in use. The other add-on VPNs aren't recorded.")
             .font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
     }
 

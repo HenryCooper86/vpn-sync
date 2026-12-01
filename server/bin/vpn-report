@@ -12,7 +12,11 @@
 #   OpenVPN    its log in the journal (both ports), checked against its status files
 #   WireGuard  it keeps no log: a device counts as connected until 3 minutes after its last
 #              handshake, as everywhere in VPN Sync, and a drop has no known reason
-#   Reality and add-ons: only whether their service was up
+#   AmneziaWG  as WireGuard
+#   Reality    who Xray says is on it, looked at once a minute. A device that isn't using the internet has no
+#              connection there, so it counts as connected until 3 minutes after it was last seen, and the end
+#              (idle) is no drop: nothing can be said about why
+#   The other add-ons: only whether their service was up
 # Kept in /var/lib/vpn-sync/report/ for 7 days, readable by root. Of a device's address only the
 # network (a /24, or a /48 for IPv6) is kept: enough for the country and to tell networks apart. (The whole
 # address of an OpenVPN connection is in state.json while it's open, and for 15 minutes after.)
@@ -35,17 +39,18 @@
 #
 # networks prints, from the last 7 days (reads only, like show):
 #   HERE <network|->      only with --at: the /24 (IPv6: /48) of IP; - if it is private or not an address
-#   NET  <network> <openvpn|wireguard> <sessions> <cut> <online s> <last epoch> <works|cuts|few>
+#   NET  <network> <openvpn|wireguard|amneziawg|reality> <sessions> <cut> <online s> <last epoch> <works|cuts|few>
 #        at most 60, newest first. A session is one connection that has ended (one still open doesn't
 #        count yet, though its time does); it belongs to the network it started on until it roams.
 #        cut: ended quiet or timeout (a network or a firewall dropped it) within 5 minutes of the
 #        recorded start. Verdict: cuts when 3 or more sessions and 60% or more of them cut; few when under 3
-#        and one was cut; else works.
+#        and one was cut; else works. Reality is never cut (it ends idle); it's few until one connection lasted 5 minutes.
 #   ISSUE <name> warn cuts <vpn> <network> <cut> <sessions>   as above, per device
 #   END
 # Drop reasons: left (the device said goodbye), closed (TCP, closed in the ordinary way), timeout,
 # reset, tls, replaced (it connected again),
-# server (its VPN or the server stopped), quiet (WireGuard went silent), unknown.
+# server (its VPN or the server stopped), quiet (WireGuard or AmneziaWG went silent), idle (Reality: not in use any
+# more), unknown.
 import fcntl, glob, json, os, re, resource, subprocess, sys, time
 
 DIR = os.environ.get("VPN_REPORT_DIR", "/var/lib/vpn-sync/report")
@@ -67,6 +72,7 @@ STATUS = {OVPN_UNITS[0]: ["/run/openvpn-server/status-server.log", "/var/log/ope
                           "/etc/openvpn/server/openvpn-status.log"],
           OVPN_UNITS[1]: ["/run/openvpn-server/status-server-b.log"]}
 WG_UNIT = "wg-quick@wg0.service"
+PEERS = {"wg": "wireguard", "awg": "amneziawg"}          # where the state of each is -> the VPN
 M_STARTED = "39f53479d3a045ac8e11786248231fbf"
 M_STOPPED = "9d1aaa27d60140bd96365438aad20286"
 M_FAILED = ("be02cf6855d2428ba40df7e9d022f03d", "d9b373ed55a64feb8242e02dbe79a49c")
@@ -74,9 +80,9 @@ M_FAILED = ("be02cf6855d2428ba40df7e9d022f03d", "d9b373ed55a64feb8242e02dbe79a49
 
 # ---------------------------------------------------------------- small helpers
 
-def run(cmd, failed=""):
+def run(cmd, failed="", **more):
     try:
-        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=50)
+        p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=50, **more)
         return p.stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
         return failed
@@ -179,7 +185,7 @@ journal.behind = False
 
 
 def unlimited():
-    """In a child: without this program's own memory limit (journalctl maps whole journal files)."""
+    """In a child: without this program's own memory limit (journalctl maps whole journal files, and Xray wants room)."""
     try:
         resource.setrlimit(resource.RLIMIT_AS, (resource.getrlimit(resource.RLIMIT_AS)[1],) * 2)
     except (OSError, ValueError):
@@ -229,7 +235,7 @@ class Recorder:
         os.chmod(DIR, 0o700)
         self.now = int(os.environ.get("VPN_REPORT_NOW", time.time()))
         self.s = load_state()
-        for k in ("cursors", "ovpn", "closed", "wg", "svc"):
+        for k in ("cursors", "ovpn", "closed", "wg", "awg", "reality", "svc"):
             if not isinstance(self.s.get(k), dict):
                 self.s[k] = {}
         self.first = not self.s.get("since")
@@ -396,11 +402,9 @@ class Recorder:
                 if key not in seen and self.s["ovpn"][key]["t"] < at - 5:
                     self.down(at, key, "unknown")
 
-    # -- WireGuard
+    # -- WireGuard and AmneziaWG
 
     def wireguard(self, gap):
-        if "wireguard" not in self.units:
-            return
         names, n = {}, ""
         for line in read(conf("WG_CONF", "/etc/wireguard/wg0.conf")).splitlines():
             if line.startswith("# BEGIN_PEER "):
@@ -408,46 +412,111 @@ class Recorder:
             elif line.startswith("PublicKey") and n:
                 names[line.split("=", 1)[1].strip()] = n
                 n = ""
-        dump = run([os.environ.get("WG", "wg"), "show", "wg0", "dump"], None)
+        self.peers("wg", names, [os.environ.get("WG", "wg"), "show", "wg0", "dump"], gap)
+
+    def amneziawg(self, gap):
+        try:
+            users = json.loads(read(os.path.join(conf("ADDON_DIR", "/etc/vpn-sync/addons"), "amneziawg", "config.json")) or "{}").get("users", [])
+            names = {u["public"]: u["name"] for u in users}
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return
+        self.peers("awg", names, [os.environ.get("AWG", "awg"), "show", "awg0", "dump"], gap)
+
+    def peers(self, kind, names, cmd, gap):
+        vpn, state = PEERS[kind], self.s[kind]
+        if vpn not in self.units:
+            # it was removed
+            for name, p in state.items():
+                if p.get("on"):
+                    self.peer_down(vpn, name, p, self.now, "server")
+            return
+        dump = run(cmd, None)
         if dump is None:                        # it couldn't be asked (a busy server): not the same as off
             return
         if not dump:
             # the interface is down: everyone on it is off
-            for name, p in self.s["wg"].items():
+            for name, p in state.items():
                 if p.get("on"):
-                    self.wg_down(name, p, self.now, "server")
+                    self.peer_down(vpn, name, p, self.now, "server")
             return
         for line in dump.splitlines()[1:]:
             f = line.split("\t")
             if len(f) < 5 or f[0] not in names or not NAME_RE.match(names[f[0]]):
                 continue
             name, net, hs = names[f[0]], network(f[2]), int(f[4]) if f[4].isdigit() else 0
-            p = self.s["wg"].setdefault(name, {"hs": 0, "on": False, "t": 0, "net": "-"})
+            p = state.setdefault(name, {"hs": 0, "on": False, "t": 0, "net": "-"})
             if p["on"]:
                 if hs < p["hs"]:                    # the interface was restarted: counters begin again
-                    self.wg_down(name, p, self.now if not hs else min(self.now, hs), "server")
+                    self.peer_down(vpn, name, p, self.now if not hs else min(self.now, hs), "server")
                 elif hs - p["hs"] > WG_WINDOW and not gap:
-                    self.wg_down(name, p, p["hs"] + WG_WINDOW, "quiet")   # gone and back between two looks
+                    self.peer_down(vpn, name, p, p["hs"] + WG_WINDOW, "quiet")   # gone and back between two looks
                 elif self.now - hs > WG_WINDOW:
                     p["hs"] = hs
-                    self.wg_down(name, p, hs + WG_WINDOW, "quiet")
+                    self.peer_down(vpn, name, p, hs + WG_WINDOW, "quiet")
             if not p["on"] and hs and self.now - hs <= WG_WINDOW:
                 # back, at its first handshake (or this one, if it's the first we see)
                 p.update(on=True, t=hs, net=net)
-                self.add(hs, "up", name, "wireguard", net)
+                self.add(hs, "up", name, vpn, net)
             elif p["on"] and net != "-" and net != p["net"]:
-                self.add(self.now, "roam", name, "wireguard", net)
+                self.add(self.now, "roam", name, vpn, net)
                 p["net"] = net
             p["hs"] = hs
-        for name in [x for x in self.s["wg"] if x not in names.values()]:
-            p = self.s["wg"].pop(name)
+        for name in [x for x in state if x not in names.values()]:
+            p = state.pop(name)
             if p.get("on"):
-                self.add(self.now, "down", name, "wireguard", "unknown", p["t"], p["net"])
+                self.add(self.now, "down", name, vpn, "unknown", p["t"], p["net"])
 
-    def wg_down(self, name, p, t, reason):
+    def peer_down(self, vpn, name, p, t, reason):
         t = max(int(t), p["t"])
-        self.add(t, "down", name, "wireguard", reason, p["t"], p["net"])
+        self.add(t, "down", name, vpn, reason, p["t"], p["net"])
         p["on"] = False
+
+    # -- Reality
+
+    def xray(self, what, *args):
+        """What Xray's statistics say; None when it couldn't be asked."""
+        out = run(["timeout", "15", os.environ.get("XRAY_BIN", "/usr/local/bin/xray"), "api", what,
+                   "--server=unix://" + os.environ.get("XRAY_API", "/run/vpnsync-xray/api.sock")] + list(args), None, preexec_fn=unlimited)
+        try:
+            d = json.loads(out) if out else None
+        except ValueError:
+            d = None
+        return d if isinstance(d, dict) else None
+
+    def reality(self):
+        state = self.s["reality"]
+        if "reality" not in self.units or '"vpnsync-api-in"' not in read(conf("XRAY_CONF", "/usr/local/etc/xray/config.json")):
+            for name, p in state.items():
+                if p.get("on"):
+                    self.peer_down("reality", name, p, self.now, "server")
+            return
+        on = self.xray("statsgetallonlineusers")
+        if on is None:
+            # stopped, or an older Xray that can't say
+            for name, p in state.items():
+                if p.get("on") and self.now - p["seen"] > WG_WINDOW:
+                    self.peer_down("reality", name, p, p["seen"] + 60, "server")
+            return
+        for u in on.get("users") or []:
+            f = str(u).split(">>>")                  # user>>>phone>>>online
+            name = f[1] if len(f) == 3 else ""
+            if not NAME_RE.match(name):
+                continue
+            ips = (self.xray("statsonlineiplist", "-email", name) or {}).get("ips")
+            # where it came from last, as it may be on two networks for a moment
+            ips = sorted((t, a) for a, t in ips.items() if isinstance(t, int)) if isinstance(ips, dict) else []
+            net = network(ips[-1][1]) if ips else "-"
+            p = state.setdefault(name, {"on": False, "t": 0, "net": "-", "seen": 0})
+            if not p["on"]:
+                p.update(on=True, t=self.now, net=net)
+                self.add(self.now, "up", name, "reality", net)
+            elif net != "-" and net != p["net"]:
+                self.add(self.now, "roam", name, "reality", net)
+                p["net"] = net
+            p["seen"] = self.now
+        for name, p in state.items():
+            if p.get("on") and self.now - p["seen"] > WG_WINDOW:
+                self.peer_down("reality", name, p, p["seen"] + 60, "idle")
 
     # -- the server and its services
 
@@ -489,10 +558,11 @@ class Recorder:
             self.add(at, "reboot", "-", off)
             for k in list(self.s["ovpn"]):
                 self.down(off, k, "server")
-            for name, p in self.s["wg"].items():
-                if p.get("on"):
-                    self.wg_down(name, p, off, "server")
-                p["hs"] = 0
+            for kind, vpn in (("wg", "wireguard"), ("awg", "amneziawg"), ("reality", "reality")):
+                for name, p in self.s[kind].items():
+                    if p.get("on"):
+                        self.peer_down(vpn, name, p, off, "server")
+                    p["hs"] = 0
             for u in self.s["svc"]:
                 self.s["svc"][u] = None
         elif gap:
@@ -553,6 +623,8 @@ class Recorder:
         if not journal.behind:                     # an older log mustn't be checked against who's on now
             self.openvpn_status()
         self.wireguard(gap)
+        self.amneziawg(gap)
+        self.reality()
         self.services(entries)
         self.pauses(since)
         self.save()
@@ -588,7 +660,7 @@ def cert_names():
 
 
 def device_names(state):
-    names = set(state.get("wg", {}))
+    names = set(state.get("wg", {})) | set(state.get("awg", {})) | set(state.get("reality", {}))
     idx = os.path.join(conf("OVPN_PKI", "/etc/openvpn/server/easy-rsa/pki"), "index.txt")
     for line in read(idx).splitlines():
         m = re.match(r"^V.*/CN=([A-Za-z0-9_-]{1,15})$", line)
@@ -609,7 +681,7 @@ def merged(spans):
 
 def short(s, t):
     """s ended within a minute and t, the next on the same VPN, began within another."""
-    return s[2] == t[2] and s[3] not in ("open", "server", "replaced") and s[1] - s[0] < LOOP and 0 <= t[0] - s[1] <= LOOP
+    return s[2] == t[2] and s[3] not in ("open", "server", "replaced", "idle") and s[1] - s[0] < LOOP and 0 <= t[0] - s[1] <= LOOP
 
 
 def looping(ss):
@@ -660,14 +732,26 @@ def paused_now():
     return out
 
 
-def net_verdict(sessions, cut):
+def open_now(st):
+    """(device, vpn, start, network) of every connection that's open."""
+    for key, c in st.get("ovpn", {}).items():
+        yield key.split("|")[1], "openvpn", c["t"], c["net"]
+    for kind, vpn in (("wg", "wireguard"), ("awg", "amneziawg"), ("reality", "reality")):
+        for name, p in st.get(kind, {}).items():
+            if p.get("on"):
+                yield name, vpn, p["t"], p["net"]
+
+
+def net_verdict(sessions, cut, vpn="", longest=0):
+    if vpn == "reality":                       # it says nothing about being cut, only that it carried something
+        return "works" if longest > CUT else "few"
     if sessions >= 3 and cut * 10 >= sessions * 6:
         return "cuts"
     return "few" if sessions < 3 and cut else "works"
 
 
 def net_stats(ev, st, now, end):
-    """How connections fared per (network, vpn): [sessions, cut, online s, last], and each device's newest
+    """How connections fared per (network, vpn): [sessions, cut, online s, last, longest s], and each device's newest
     (vpn, network). From what is recorded (ev: events, st: state, for the connections still open).
 
     What a cut is. OpenVPN says why a connection ended; a network that drops it shows as timeout.
@@ -707,11 +791,8 @@ def net_stats(ev, st, now, end):
     for e in ev:
         if e[1] == "down" and len(e) >= 7 and e[5].isdigit() and e[0] >= start:
             sess.append((e[2], e[3], int(e[5]), e[0], e[4], e[6]))
-    for key, c in st.get("ovpn", {}).items():
-        sess.append((key.split("|")[1], "openvpn", c["t"], end, "open", c["net"]))
-    for name, p in st.get("wg", {}).items():
-        if p.get("on"):
-            sess.append((name, "wireguard", p["t"], end, "open", p["net"]))
+    for dev, vpn, t, net in open_now(st):
+        sess.append((dev, vpn, t, end, "open", net))
     stats, newest, when = {}, {}, {}
     for dev, vpn, a, b, reason, last_net in sess:
         r = sorted(x for x in roams.get((dev, vpn), []) if a < x[0] <= b)
@@ -722,14 +803,15 @@ def net_stats(ev, st, now, end):
             at, net = t, n
         if not NET_RE.match(first):
             continue
-        s = stats.setdefault((first, vpn), [0, 0, 0, 0])
+        s = stats.setdefault((first, vpn), [0, 0, 0, 0, 0])
         if reason != "open":
             s[0] += 1
             if reason in CUT_REASONS and b - a <= CUT and not paused(dev, a, b):
                 s[1] += 1
         for n, x, y in pieces:
             if NET_RE.match(n or ""):
-                p = stats.setdefault((n, vpn), [0, 0, 0, 0])
+                p = stats.setdefault((n, vpn), [0, 0, 0, 0, 0])
+                p[4] = max(p[4], y - x)
                 p[2] += max(0, y - max(x, start))
                 p[3] = max(p[3], y)
         lastn = next((p[0] for p in reversed(pieces) if NET_RE.match(p[0] or "")), None)
@@ -765,9 +847,9 @@ def networks(at):
     end = min(now, last + 120) if last else now
     stats, newest = net_stats(load_events(now - NET_DAYS * 86400), st, now, end)
     out = [("HERE", here(at))] if at is not None else []
-    for (net, vpn), (n, cut, online, at_) in sorted(stats.items(), key=lambda x: (-x[1][3], x[0]))[:NET_LINES]:
-        out.append(("NET", net, vpn, n, cut, online, at_, net_verdict(n, cut)))
-    bad = sorted((d, v, n) for d, (v, n) in newest.items() if net_verdict(*stats[(n, v)][:2]) == "cuts")
+    for (net, vpn), (n, cut, online, at_, longest) in sorted(stats.items(), key=lambda x: (-x[1][3], x[0]))[:NET_LINES]:
+        out.append(("NET", net, vpn, n, cut, online, at_, net_verdict(n, cut, vpn, longest)))
+    bad = sorted((d, v, n) for d, (v, n) in newest.items() if net_verdict(stats[(n, v)][0], stats[(n, v)][1], v) == "cuts")
     for d, v, n in bad[:NET_LINES]:
         x = stats[(n, v)]
         out.append(("ISSUE", d, "warn", "cuts", v, n, x[1], x[0]))
@@ -789,11 +871,8 @@ def analyse(hours):
             a, b = int(e[5]), e[0]
             if b >= start:
                 segs.setdefault(e[2], []).append((a, b, e[3], e[4], e[6]))
-    for key, c in st.get("ovpn", {}).items():
-        segs.setdefault(key.split("|")[1], []).append((c["t"], end, "openvpn", "open", c["net"]))
-    for name, p in st.get("wg", {}).items():
-        if p.get("on"):
-            segs.setdefault(name, []).append((p["t"], end, "wireguard", "open", p["net"]))
+    for dev, vpn, t, net in open_now(st):
+        segs.setdefault(dev, []).append((t, end, vpn, "open", net))
     win = [e for e in ev if e[0] >= start]
     reboots = [(int(e[3]) if e[3].isdigit() else e[0], e[0]) for e in win if e[1] == "reboot" and len(e) > 3]
     # networks each device used, for failed attempts that don't say who they were
@@ -874,7 +953,7 @@ def analyse(hours):
         spans = merged([(a, b) for a, b, _, _, _ in ss])
         online = sum(b - a for a, b in spans)
         connects = sum(1 for e in win if e[1] == "up" and e[2] == d)
-        drops = [s for s in ss if s[3] != "open"]
+        drops = [s for s in ss if s[3] not in ("open", "idle")]
         inter = faults = quiet = 0
         longest = 0
         for x, y in zip(spans, spans[1:]):
@@ -882,14 +961,14 @@ def analyse(hours):
             longest = max(longest, gap)
             if 0 < gap <= INTERRUPTION:
                 ended = set(s[3] for s in ss if s[1] == x[1])
-                if ended - {"left", "closed", "replaced"}:      # not one the device chose
+                if ended - {"left", "closed", "replaced", "idle"}:      # not one the device chose
                     inter += 1
                 if ended & {"timeout", "reset", "tls", "unknown"} and "server" not in ended:
                     faults += 1
                 elif ended == {"quiet"}:
                     quiet += 1
         reasons = {}
-        for s in drops:
+        for s in (s for s in ss if s[3] != "open"):
             reasons[s[3]] = reasons.get(s[3], 0) + 1
         live = any(s[3] == "open" for s in ss)
         own = {k[2]: v for k, v in errs.items() if k[0] == d and k[3] == "own"}
@@ -912,7 +991,7 @@ def analyse(hours):
         if d in newest:
             vpn_, net_ = newest[d]
             x = nstat[(net_, vpn_)]
-            if net_verdict(x[0], x[1]) == "cuts":
+            if net_verdict(x[0], x[1], vpn_) == "cuts":
                 iss.append(("warn", "cuts", vpn_, net_, x[1], x[0]))
         if faults >= 3:
             iss.append(("warn", "interrupted", faults))
@@ -1003,11 +1082,11 @@ def times(n):
     return "once" if str(n) == "1" else "%s times" % n
 
 
-VPN = {"openvpn": "OpenVPN", "wireguard": "WireGuard", "reality": "Reality"}
+VPN = {"openvpn": "OpenVPN", "wireguard": "WireGuard", "reality": "Reality", "amneziawg": "AmneziaWG"}
 VERDICT = {"good": "good", "unstable": "unstable", "problem": "problem", "paused": "paused", "unused": "not connected"}
 REASON = {"left": "disconnected by the device", "closed": "closed", "timeout": "timed out", "reset": "connection reset", "tls": "TLS error",
           "replaced": "replaced by a new connection", "server": "VPN or server stopped", "quiet": "went quiet (WireGuard gives no reason)",
-          "loop": "kept reconnecting", "unknown": "unknown"}
+          "idle": "not in use any more", "loop": "kept reconnecting", "unknown": "unknown"}
 
 
 def issue_text(code, a, b="", c="", d=""):
@@ -1143,7 +1222,8 @@ def main(argv):
                 write(f, "".join(l + "\n" for l in keep))
             r = Recorder()
             r.s["ovpn"] = {k: v for k, v in r.s["ovpn"].items() if k.split("|")[1] != rest[0]}
-            r.s["wg"].pop(rest[0], None)
+            for kind in ("wg", "awg", "reality"):
+                r.s[kind].pop(rest[0], None)
             if not r.first:
                 write(os.path.join(DIR, "state.json"), json.dumps(r.s))
         return 0

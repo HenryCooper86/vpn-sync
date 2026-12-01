@@ -339,6 +339,29 @@ class Clock(unittest.TestCase):
 
 
 class Render(unittest.TestCase):
+    def rendered(self, *links):
+        with tempfile.TemporaryDirectory() as d:
+            with open(d + "/l", "w") as f: f.write("\n".join(links) + "\n")
+            subprocess.run([sys.executable, os.path.join(LIB, "subrender.py"), d + "/o", "T=" + d + "/l"], check=True)
+            with open(d + "/o/links") as f: got = base64.b64decode(f.read()).decode().split()
+            with open(d + "/o/clash.yaml") as f: return got, json.load(f)["proxies"]
+
+    REALITY = "vless://u@203.0.113.1:8443?flow=xtls-rprx-vision&security=reality&sni=a.example&fp=chrome&pbk=k&sid=s&type=tcp#x"
+    XHTTP = "vless://u@203.0.113.1:8448?security=reality&sni=a.example&fp=chrome&pbk=k&sid=s&type=xhttp&path=%2Fab&mode=auto#x"
+    HY2 = "hysteria2://pw@203.0.113.1:8444/?obfs=salamander&obfs-password=o&sni=b.example&insecure=1"
+
+    def test_xhttp_is_a_link_but_no_clash_server(self):
+        links, nodes = self.rendered(self.REALITY, self.XHTTP)
+        self.assertEqual(links, [self.REALITY.replace("#x", "#T%20Reality"), self.XHTTP.replace("#x", "#T%20Reality%20XHTTP")])
+        self.assertEqual([n["name"] for n in nodes], ["T Reality"])
+
+    def test_port_hopping(self):
+        links, nodes = self.rendered(self.HY2 + "&mport=20000-20199#x")
+        self.assertIn("mport=20000-20199", links[0])
+        self.assertEqual((nodes[0]["port"], nodes[0]["ports"], nodes[0]["hop-interval"]), (8444, "20000-20199", 30))
+        for bad in ("&mport=1%2C2", "&mport=x", ""):
+            self.assertNotIn("ports", self.rendered(self.HY2 + bad + "#x")[1][0])
+
     def test_odd_characters_stay_in_the_yaml(self):
         with tempfile.TemporaryDirectory() as d:
             pw = "a%7F%C2%85%E2%80%A8%1B%22%27%F0%9F%98%80"

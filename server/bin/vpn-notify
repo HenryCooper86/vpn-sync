@@ -11,18 +11,20 @@
   vpn-notify check           (every minute, with vpn-usage) sends what's new
 
 Off until it's set up. It tells: a VPN or add-on that failed or works again, a restart, a new IP
-address, memory or disk over 90%, and devices paused at a limit, expired, or about to. Nothing about
-where devices connect from. What can't be sent is tried again for a day.
+address, memory or disk over 90%, devices paused at a limit, expired, or about to, and subscriptions whose
+certificate isn't renewed. Nothing about where devices connect from. What can't be sent is tried again for a day.
 """
-import fcntl, json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import calendar, fcntl, json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 CONF = os.environ.get("VPN_NOTIFY_CONF", "/etc/vpn-sync/notify.json")
 STATE = os.environ.get("VPN_NOTIFY_STATE", "/var/lib/vpn-sync/notify-state.json")
 USAGE = os.environ.get("VPN_NOTIFY_USAGE", "/var/lib/vpn-sync/usage")
 ADDONS = os.environ.get("ADDON_DIR", "/etc/vpn-sync/addons")
+SUB = os.environ.get("SUB_DIR", "/etc/vpn-sync/sub")
 TELEGRAM = os.environ.get("VPN_NOTIFY_TELEGRAM", "https://api.telegram.org")
 HIGH, LOW = 90, 85                  # percent: tell at one, and only again after being under the other
 SOON = 3                            # days before a device's last day
+CERT = 36 * 3600                    # a certificate that ends this soon: it's renewed 3 days before, and tried every 6 hours
 QUEUE, KEEP = 30, 86400
 
 TEXT = {
@@ -36,6 +38,9 @@ TEXT = {
     "daily": ("{0} reached its daily limit and is paused until midnight.", "{0} 已达到每日上限，暂停至午夜。"),
     "monthly": ("{0} reached its monthly limit and is paused until the 1st.", "{0} 已达到每月上限，暂停至下月 1 日。"),
     "expired": ("{0} expired and is paused.", "{0} 已到期并暂停。"),
+    "cert": ("The subscriptions' certificate ends {0} UTC and couldn't be renewed. Is TCP 80 open? Devices can't update after that.", "订阅的证书将于 {0} UTC 到期且未能续期。TCP 80 是否开放？到期后设备将无法更新订阅。"),
+    "certend": ("The subscriptions' certificate has ended. Devices can't update until it's renewed (is TCP 80 open?).", "订阅的证书已到期，续期之前设备无法更新订阅（TCP 80 是否开放？）。"),
+    "certok": ("The subscriptions' certificate is renewed.", "订阅的证书已续期。"),
     "soon": ("{0} has internet until {1}.", "{0} 的联网权限到 {1} 为止。"),
 }
 UNITS = {"OpenVPN": ["openvpn-server@server.service", "openvpn-server@server-b.service"], "WireGuard": ["wg-quick@wg0.service"], "Reality": ["xray.service"]}
@@ -137,6 +142,8 @@ def units():
         files = [f for f in os.listdir(ADDONS) if f.endswith(".conf")]
     except OSError:
         files = []
+    if os.path.exists(os.path.join(SUB, "conf")):
+        u["Subscriptions"] = ["vpnsync-sub.service"]
     for f in files:
         text = read(os.path.join(ADDONS, f))
         m, n = re.search(r'^UNITS="?([^"\n]*)', text, re.M), re.search(r'^NAME="?([^"\n]*)', text, re.M)
@@ -156,6 +163,18 @@ def failing():
         if d.get("ActiveState") == "failed" or d.get("SubState") == "auto-restart":
             bad.add(d.get("Id"))
     return {k: True for k, v in u.items() if bad & set(v)} if out else None
+
+
+def cert_end():
+    """When the subscriptions' certificate ends (epoch); None when they're off or it can't be read."""
+    m = re.search(r"^ip=([0-9.]+)$", read(os.path.join(SUB, "conf")), re.M)
+    if not m:
+        return None
+    out = run(["openssl", "x509", "-enddate", "-noout", "-in", os.path.join(SUB, "lego/certificates", m.group(1) + ".crt")])
+    try:
+        return calendar.timegm(time.strptime(" ".join(out.split("=", 1)[1].split()), "%b %d %H:%M:%S %Y GMT"))
+    except (IndexError, ValueError):
+        return None
 
 
 def percent():
@@ -198,6 +217,15 @@ def look(s):
             new.append((k, [v])); high[k] = True
         elif v < LOW:
             high[k] = False
+    end, was = cert_end(), s.get("cert", "")
+    if end is not None:
+        left = end - time.time()
+        now = "certend" if left <= 0 else "cert" if left < CERT else ""
+        if now and now != was:
+            new.append((now, [time.strftime("%Y-%m-%d %H:%M", time.gmtime(end))]))
+        elif was and not now:
+            new.append(("certok", []))
+        s["cert"] = now
     paused = {r[0]: r[1] for r in rows("paused.tsv")}
     for n, why in sorted(paused.items()):
         if why in ("daily", "monthly", "expired") and s.get("paused", {}).get(n) != why and not first:

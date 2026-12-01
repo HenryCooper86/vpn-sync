@@ -10,7 +10,16 @@
 #        vpn-reality suspend NAME...  |  unsuspend NAME...   take a device out of the running Xray and put
 #                                                  it back with the same ID; its link stays (vpn-usage)
 #        vpn-reality profiles [IP]                 write every link again (vpn-endpoint-sync: new IP)
+#        vpn-reality set [--port N] [--sni HOST]   another port, or another site to look like (checked first: it
+#                                                  has to speak TLS 1.3 and HTTP/2). Every link changes; the
+#                                                  devices' IDs stay. Prints PORT_NEW reality tcp N, PROFILES n
+#        vpn-reality xhttp on [--port N] | off     a second way in, over HTTP requests instead of one connection
+#                                                  (XHTTP, default TCP 8448), for networks that cut the first;
+#                                                  its links are in LINKS_DIR/reality-xhttp
+#        vpn-reality repair                        settings of an earlier version brought up to this one's: Xray
+#                                                  counts each device's data. Xray restarts only for a change
 #        vpn-reality uninstall
+# status ends with the XHTTP port when that's on: REALITY on <port> <sni> <xhttp port>
 # An Xray that was set up some other way is left alone (there's no vpn-sync-keys next to its config).
 set -euo pipefail
 # shellcheck source=../lib/common.sh
@@ -27,7 +36,146 @@ UNIT=/etc/systemd/system/xray.service
 die() { echo "vpn-reality: $*" >&2; exit 1; }
 
 status() {
-	if have_reality; then printf 'REALITY\ton\t%s\t%s\n' "$(reality_key port)" "$(reality_key sni)"; else printf 'REALITY\toff\n'; fi
+	local x
+	if have_reality; then x=$(reality_key xhttp); printf 'REALITY\ton\t%s\t%s%s\n' "$(reality_key port)" "$(reality_key sni)" "${x:+	$x}"; else printf 'REALITY\toff\n'; fi
+}
+
+# conf_edit count | port N | sni HOST | xhttp PORT PATH | xhttp off ...: config.json changed, each in turn.
+# Prints "changed" when it's different from before.
+conf_edit() {
+	python3 - "$CONF" "$XRAY_API" "$@" <<'PY'
+import json, os, sys
+path, api, a = sys.argv[1], sys.argv[2], sys.argv[3:]
+c = json.load(open(path))
+was = json.dumps(c)
+vless = [i for i in c["inbounds"] if i.get("protocol") == "vless"]
+main = vless[0]
+def count():
+    # what each user sent and received, for vpn-usage; asked for on a socket (no port: what goes through a VPN
+    # here could reach that)
+    c["stats"] = {}
+    c["api"] = {"tag": "vpnsync-api", "services": ["StatsService"]}
+    level = c.setdefault("policy", {}).setdefault("levels", {}).setdefault("0", {})
+    level.update(statsUserUplink=True, statsUserDownlink=True, statsUserOnline=True)
+    c["inbounds"] = [i for i in c["inbounds"] if i.get("tag") != "vpnsync-api-in"]
+    c["inbounds"].append({"tag": "vpnsync-api-in", "listen": api + ",0600", "protocol": "dokodemo-door", "settings": {"address": "127.0.0.1"}})
+    r = c.setdefault("routing", {}).setdefault("rules", [])
+    r[:] = [x for x in r if x.get("outboundTag") != "vpnsync-api"]
+    r.insert(0, {"type": "field", "inboundTag": ["vpnsync-api-in"], "outboundTag": "vpnsync-api"})
+def sni(host):
+    for i in vless:
+        s = i["streamSettings"]["realitySettings"]
+        s.pop("target", None)
+        s["dest"], s["serverNames"] = host + ":443", [host]
+def xhttp(port, at=None):
+    c["inbounds"] = [i for i in c["inbounds"] if i.get("tag") != "vpnsync-xhttp"]
+    if port == "off": return
+    users = [{k: v for k, v in u.items() if k != "flow"} for u in main["settings"]["clients"]]
+    c["inbounds"].insert(1, {"tag": "vpnsync-xhttp", "listen": main.get("listen", "0.0.0.0"), "port": int(port), "protocol": "vless",
+        "settings": {"clients": users, "decryption": "none"},
+        "streamSettings": {"network": "xhttp", "xhttpSettings": {"path": at}, "security": "reality",
+                           "realitySettings": main["streamSettings"]["realitySettings"]},
+        "sniffing": main.get("sniffing", {"enabled": False})})
+while a:
+    op = a.pop(0)
+    if op == "count": count()
+    elif op == "port": main["port"] = int(a.pop(0))
+    elif op == "sni": sni(a.pop(0))
+    elif op == "xhttp":
+        p = a.pop(0)
+        if p == "off": xhttp(p)
+        else: xhttp(p, a.pop(0))
+if json.dumps(c) != was:
+    st = os.stat(path)
+    os.umask(0o077)          # the private key is in it
+    with open(path + ".new", "w") as f: json.dump(c, f, indent=2)
+    os.chmod(path + ".new", 0o640); os.chown(path + ".new", st.st_uid, st.st_gid)
+    os.replace(path + ".new", path)
+    print("changed")
+PY
+}
+keys_set() { # keys_set KEY VALUE: in the keys file ("" takes it out)
+	( umask 077; awk -v k="$1" '$1 != k' "$KEYS" > "$KEYS.new"; [[ -z "$2" ]] || printf '%s %s\n' "$1" "$2" >> "$KEYS.new" )
+	chmod 600 "$KEYS.new"; mv -f "$KEYS.new" "$KEYS"
+}
+
+# Splice (the kernel moving the data by itself) is off: what goes that way is only counted when the connection
+# ends, so a long download would be over a limit before anyone knew.
+unit_text() {
+	cat <<EOF
+[Unit]
+Description=Xray (VLESS + Reality, set up by vpn-sync)
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=nobody
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+RuntimeDirectory=$(basename "$(dirname "$XRAY_API")")
+RuntimeDirectoryMode=0700
+Environment=XRAY_LOCATION_ASSET=$SHARE
+Environment=XRAY_BUF_SPLICE=disable
+ExecStart=$BIN run -config $CONF
+Restart=on-failure
+RestartPreventExitStatus=23
+LimitNOFILE=1000000
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+settings_ok() { # what Xray itself says about config.json
+	local out
+	out=$(XRAY_LOCATION_ASSET="$SHARE" timeout 60 "$BIN" run -test -config "$CONF" 2>&1) || { tail -n 3 <<< "$out" >&2; return 1; }
+}
+# the server's own firewall, for the ports as they are now
+fw_again() { fw_close reality "${1:-}"; fw_open reality "$(reality_ports)" || echo "! couldn't open $(reality_ports) in this server's firewall" >&2; }
+port_free() { # port_free PORT
+	local owner; owner=$(port_owner tcp "$1")
+	[[ -z "$owner" ]] || die "TCP $1 is used by $owner"
+	! listening tcp "$1" || die "TCP $1 is already in use"
+}
+# site_ok HOST: what Reality needs of a site to look like
+site_ok() {
+	local out
+	out=$(timeout 20 openssl s_client -connect "$1:443" -servername "$1" -tls1_3 -alpn h2 </dev/null 2>/dev/null) || true
+	[[ "$out" == *"TLSv1.3"* && "$out" == *"ALPN protocol: h2"* && "$out" == *"Verify return code: 0 "* ]] \
+		|| die "$1 can't be used: from this server it has to answer on TCP 443 with TLS 1.3, HTTP/2 and a valid certificate"
+}
+
+# A change: save_now, then the files, then apply_conf, which puts everything back when Xray doesn't take it.
+BK="" OLD_PORTS="" RUNS=0
+save_now() {
+	RUNS=0; ! systemctl is-active --quiet xray.service || RUNS=1          # (a stopped one stays stopped)
+	BK=$(mktemp -d); cp -p "$CONF" "$BK/conf"; cp -p "$KEYS" "$BK/keys"; [[ ! -f "$UNIT" ]] || cp -p "$UNIT" "$BK/unit"
+	OLD_PORTS=$(reality_ports)
+	trap stopped EXIT
+}
+# anything else that stops a change on the way (a full disk)
+stopped() {
+	local rc=$? now
+	[[ -z "$BK" ]] && exit $rc
+	set +e; now=$(reality_ports)
+	echo "vpn-reality: stopped half way; Reality is as it was" >&2
+	put_back
+	[[ "$now" == "$(reality_ports)" ]] || fw_again "$now"
+	[[ $RUNS -eq 0 ]] || restart
+	exit $rc
+}
+drop_saved() { [[ -z "$BK" ]] || rm -rf "${BK:?}"; BK=""; }
+put_back() {
+	cp -p "$BK/conf" "$CONF"; cp -p "$BK/keys" "$KEYS"
+	if [[ -f "$BK/unit" ]]; then cp -p "$BK/unit" "$UNIT"; fi
+	systemctl daemon-reload || true
+	drop_saved
+}
+apply_conf() {
+	settings_ok || { echo "Xray says these settings are wrong; nothing was changed" >&2; put_back; return 1; }
+	[[ $RUNS -eq 1 ]] || return 0
+	restart && return 0
+	echo "Xray doesn't run with the new settings; they're as they were" >&2
+	put_back; restart || true
+	return 1
 }
 
 # an Xray here that isn't ours
@@ -42,10 +190,10 @@ users() { local op="$1"; shift; link_users "$CONF" "$REALITY_HELD" xray "$NEW_US
 
 # write the vless:// link and QR for each device (all with no names), suspended or not
 write_profiles() {
-	local ip="$1" port sni pub sid name id f all; shift
+	local ip="$1" port sni pub sid name id f all x at; shift
 	[[ -n "$ip" ]] || die "can't tell this server's public IP"
 	mkdir -p "$REALITY_DIR"; chmod 700 "$REALITY_DIR"
-	port=$(reality_key port) sni=$(reality_key sni) pub=$(reality_key public) sid=$(reality_key shortid)
+	port=$(reality_key port) sni=$(reality_key sni) pub=$(reality_key public) sid=$(reality_key shortid) x=$(reality_key xhttp) at=$(reality_key path)
 	all=$(users list | python3 -c 'import json,sys
 for l in sys.stdin: x = json.loads(l); print(x["email"] + "\t" + x["id"])')
 	while IFS=$'\t' read -r name id; do
@@ -53,28 +201,35 @@ for l in sys.stdin: x = json.loads(l); print(x["email"] + "\t" + x["id"])')
 		[[ $# -eq 0 || " $* " == *" $name "* ]] || continue
 		save_link "$REALITY_DIR/$name.txt" "$REALITY_DIR/$name-reality-qr.png" \
 			"vless://$id@$ip:$port?encryption=none&flow=xtls-rprx-vision&security=reality&sni=$sni&fp=chrome&pbk=$pub&sid=$sid&type=tcp&headerType=none#$name"
+		[[ -z "$x" ]] || link_write reality-xhttp "$name" \
+			"vless://$id@$ip:$x?encryption=none&security=reality&sni=$sni&fp=chrome&pbk=$pub&sid=$sid&type=xhttp&path=%2F${at#/}&mode=auto#$name"
 	done <<< "$all"
+	[[ -n "$x" ]] || rm -rf "${LINKS_DIR:?}/reality-xhttp"
 	# links of devices that are gone
-	for f in "$REALITY_DIR"/*.txt; do
+	for f in "$REALITY_DIR"/*.txt "$LINKS_DIR"/reality-xhttp/*.txt; do
 		[[ -f "$f" ]] || continue
 		name=${f##*/}; name=${name%.txt}
 		has_line "$name" "$(cut -f1 <<< "$all")" || drop_profile "$name"
 	done
 }
-drop_profile() { rm -f "${REALITY_DIR:?}/${1:?}.txt" "${REALITY_DIR:?}/${1:?}-reality-qr.png"; }
+drop_profile() {
+	rm -f "${REALITY_DIR:?}/${1:?}.txt" "${REALITY_DIR:?}/${1:?}-reality-qr.png"
+	rm -f "${LINKS_DIR:?}/reality-xhttp/${1:?}.txt" "${LINKS_DIR:?}/reality-xhttp/${1:?}-qr.png"
+}
 
 take_out() { # [PORTS for fw_close]
 	systemctl disable --now xray.service >/dev/null 2>&1 || true
 	fw_close reality "${1:-}"
 	rm -f "${UNIT:?}" "${CONF:?}" "${KEYS:?}" "${REALITY_HELD:?}"; systemctl daemon-reload || true
-	rm -rf "${REALITY_DIR:?}"
+	rm -rf "${REALITY_DIR:?}" "${LINKS_DIR:?}/reality-xhttp"
 }
 
 restart() {
+	local x; x=$(reality_key xhttp)
 	systemctl reset-failed xray.service 2>/dev/null || true      # several restarts in a row aren't a crash loop
-	systemctl restart xray.service && wait_listening tcp "$(reality_key port)" && return 0
+	systemctl restart xray.service && wait_listening tcp "$(reality_key port)" && { [[ -z "$x" ]] || wait_listening tcp "$x"; } && return 0
 	journalctl -u xray -n 5 --no-pager >&2 || true
-	echo "vpn-reality: Xray isn't listening on TCP $(reality_key port)" >&2; return 1
+	echo "vpn-reality: Xray isn't listening on TCP $(reality_key port)${x:+ and $x}" >&2; return 1
 }
 
 case "${1:-status}" in
@@ -142,24 +297,8 @@ with open(path, "w") as f: json.dump(c, f, indent=2)
 os.chmod(path, 0o640)
 PY
 	chgrp "$(nobody_group)" "$CONF"
-	cat > "$UNIT" <<EOF
-[Unit]
-Description=Xray (VLESS + Reality, set up by vpn-sync)
-After=network-online.target
-Wants=network-online.target
-[Service]
-User=nobody
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE
-AmbientCapabilities=CAP_NET_BIND_SERVICE
-NoNewPrivileges=true
-Environment=XRAY_LOCATION_ASSET=$SHARE
-ExecStart=$BIN run -config $CONF
-Restart=on-failure
-RestartPreventExitStatus=23
-LimitNOFILE=1000000
-[Install]
-WantedBy=multi-user.target
-EOF
+	conf_edit count >/dev/null
+	unit_text > "$UNIT"
 	fw_open reality "tcp $port" || echo "! couldn't open TCP $port in this server's firewall" >&2
 	mapfile -t names < <(all_devices)
 	[[ ${#names[@]} -eq 0 ]] || users add "${names[@]}" >/dev/null
@@ -197,14 +336,100 @@ profiles)
 	sub_refresh
 	;;
 
+set)
+	shift
+	new_port="" new_sni=""
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+			--port) new_port="${2:-}"; valid_port "$new_port" || die "--port: 1-65535"; shift ;;
+			--sni) new_sni="${2:-}"; [[ "$new_sni" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "--sni: a host name like www.microsoft.com"; shift ;;
+			*) die "unknown option: $1" ;;
+		esac
+		shift
+	done
+	[[ -n "$new_port$new_sni" ]] || die "usage: vpn-reality set [--port N] [--sni HOST]"
+	take_lock
+	have_reality || die "VLESS + Reality isn't installed"
+	printf 'PORT_OLD\treality\ttcp\t%s\n' "$(reality_key port)"
+	[[ "$new_port" != "$(reality_key port)" ]] || new_port=""
+	[[ "$new_sni" != "$(reality_key sni)" ]] || new_sni=""
+	if [[ -z "$new_port$new_sni" ]]; then
+		printf 'PORT_NEW\treality\ttcp\t%s\nPROFILES\t0\n' "$(reality_key port)"; status; exit 0
+	fi
+	[[ -z "$new_port" ]] || port_free "$new_port"
+	[[ -z "$new_sni" ]] || site_ok "$new_sni"
+	save_now
+	trap '' HUP PIPE INT TERM          # (whoever called may be coming through the very VPN that's changed)
+	# shellcheck disable=SC2086
+	conf_edit ${new_port:+port $new_port} ${new_sni:+sni $new_sni} >/dev/null || { put_back; die "couldn't change its settings"; }
+	[[ -z "$new_port" ]] || keys_set port "$new_port"
+	[[ -z "$new_sni" ]] || keys_set sni "$new_sni"
+	[[ -z "$new_port" ]] || fw_again "$OLD_PORTS"
+	if ! apply_conf; then [[ -z "$new_port" ]] || fw_again "tcp $new_port"; die "Reality wasn't changed"; fi
+	drop_saved
+	write_profiles "$(public_ipv4)"
+	sub_refresh
+	printf 'PORT_NEW\treality\ttcp\t%s\nPROFILES\t%s\n' "$(reality_key port)" "$(reality_profiles | wc -l)"
+	status
+	;;
+
+xhttp)
+	op="${2:-}" x=8448
+	shift 2 || die "usage: vpn-reality xhttp on [--port N] | off"
+	case "$op" in
+		on) if [[ $# -gt 0 ]]; then [[ "$1" == --port && $# -eq 2 ]] && valid_port "$2" || die "--port: 1-65535"; x="$2"; fi ;;
+		off) [[ $# -eq 0 ]] || die "unknown option: $1" ;;
+		*) die "usage: vpn-reality xhttp on [--port N] | off" ;;
+	esac
+	take_lock
+	have_reality || die "VLESS + Reality isn't installed"
+	was=$(reality_key xhttp)
+	if [[ "$op" == off && -z "$was" ]] || [[ "$op" == on && "$was" == "$x" ]]; then status; exit 0; fi
+	[[ "$op" == off ]] || port_free "$x"
+	save_now
+	trap '' HUP PIPE INT TERM
+	if [[ "$op" == on ]]; then
+		at=$(reality_key path); at=${at:-/$(openssl rand -hex 8)}
+		conf_edit xhttp "$x" "$at" >/dev/null || { put_back; die "couldn't change its settings"; }
+		keys_set xhttp "$x"; keys_set path "$at"
+	else
+		conf_edit xhttp off >/dev/null || { put_back; die "couldn't change its settings"; }
+		keys_set xhttp ""; keys_set path ""
+	fi
+	fw_again "$OLD_PORTS"
+	if ! apply_conf; then fw_again "$(reality_ports) tcp $x"; die "XHTTP wasn't changed"; fi
+	drop_saved
+	write_profiles "$(public_ipv4)"
+	sub_refresh
+	status
+	;;
+
+repair)
+	have_reality || exit 0
+	take_lock
+	# (a unit that no version wrote is someone's own)
+	if ! grep -qs 'set up by vpn-sync' "$UNIT"; then echo "! xray.service isn't VPN Sync's: Reality's data isn't counted" >&2; exit 0; fi
+	save_now
+	changed=$(conf_edit count) || { put_back; die "couldn't read its settings"; }
+	if [[ "$(unit_text)" != "$(cat "$UNIT")" ]]; then changed=changed; unit_text > "$UNIT"; systemctl daemon-reload || true; fi
+	if [[ "$changed" == changed ]]; then
+		apply_conf || die "Reality is as it was: its data isn't counted"
+		echo "Reality counts each device's data"
+	fi
+	drop_saved
+	# (a port that a restored backup brought with it)
+	x=$(reality_key xhttp)
+	[[ -z "$x" ]] || grep -qs -- "--dport $x " "$(fw_unit reality)" || grep -qsx "tcp $x" "$FW_DIR/reality" || fw_again "tcp $(reality_key port)"
+	;;
+
 uninstall)
 	take_lock
 	foreign && die "this server's Xray wasn't set up by vpn-sync; leaving it alone"
-	take_out "$([[ ! -f "$KEYS" ]] || echo "tcp $(reality_key port)")"
+	take_out "$([[ ! -f "$KEYS" ]] || reality_ports)"
 	echo "VLESS + Reality removed"
 	sub_refresh
 	status
 	;;
 
-*) echo "usage: vpn-reality status | install [--port N] [--sni HOST] | add|remove|suspend|unsuspend NAME... | profiles [IP] | uninstall" >&2; exit 64 ;;
+*) echo "usage: vpn-reality status | install [--port N] [--sni HOST] | add|remove|suspend|unsuspend NAME... | set [--port N] [--sni HOST] | xhttp on [--port N]|off | profiles [IP] | repair | uninstall" >&2; exit 64 ;;
 esac

@@ -164,6 +164,8 @@ bin ss <<'X'
 X
 printf 'local 10.0.0.4\nport 1194\nproto udp\nserver 10.8.0.0 255.255.255.0\nuser nobody\ngroup nogroup\n' > $O/server.conf
 rm -f $P/*-qr.png; vpn-add-client kept >/dev/null; vpn-usage limit kept --daily 1GB --action pause >/dev/null; vpn-usage expire kept 2099-01-01 >/dev/null
+mkdir -p /etc/vpn-sync/addons/hysteria2; printf 'ID=hysteria2\nNAME="Hysteria2"\nKIND=vpn\nSOURCE=catalog\nUNITS=""\nPORTS="udp 8444"\nLINKS=0\n' > /etc/vpn-sync/addons/hysteria2.conf; echo '{}' > /etc/vpn-sync/addons/hysteria2/config.json; echo 20000-20199 > /etc/vpn-sync/addons/hysteria2/hop
+vpn-backup create > /run/h.tgz; ok "Hysteria2's range is in a backup" "$?,$(tar xzOf /run/h.tgz addons/hysteria2/hop)" 0,20000-20199; rm -r /etc/vpn-sync/addons/hysteria2 /etc/vpn-sync/addons/hysteria2.conf
 vpn-backup create > /run/b.tgz; ok "makes a backup" "$?,$(tar tzf /run/b.tgz | head -1)" 0,manifest
 ok "what's not in it is listed" "$(tar xzOf /run/b.tgz manifest | grep left-out)" "left-out TUIC v5"
 before=$(sha256sum < $P/kept.conf)

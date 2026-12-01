@@ -26,11 +26,20 @@ extension Model {
         if let u = ServerUpkeep.parse(out) {
             // "check" may answer with the versions alone
             var u = u
-            if check, !out.contains("REBOOT\t"), let old = upkeep(s) { u.reboot = old.reboot; u.security = old.security; u.uptime = old.uptime }
+            if check, !out.contains("REBOOT\t"), let old = upkeep(s) { u.reboot = old.reboot; u.security = old.security; u.uptime = old.uptime; u.tools = old.tools }
             upkeepReads[s] = UpkeepRead(upkeep: u, error: code == 0 ? nil : toolError(s, out))
         } else {
             upkeepReads[s] = UpkeepRead(upkeep: upkeepReads[s]?.upkeep, error: code == 0 ? nil : toolError(s, out), old: out.contains("server install"))
         }
+    }
+
+    /// This version's server tools; the VPNs stay as they are.
+    func updateTools(_ s: String) async -> (text: String, ok: Bool) {
+        let (code, out) = await cli(["update", s, "tools"], label: String(localized: "Updating the server tools on \(s)…"))
+        if code == -2 { return (out, false) }
+        restartWatcher(s)
+        await readUpkeep(s)
+        return code == 0 ? (String(localized: "The server tools on \(s) are now \(ServerTools.version)."), true) : (toolError(s, out), false)
     }
 
     /// Updates Xray or sing-box. What it did, and whether it worked.
@@ -73,7 +82,9 @@ struct UpkeepCard: View {
     let server: String
     @State private var checking = false
     @State private var confirm: ServerUpkeep.Program?
+    @State private var confirmTools = false
     @State private var updating: String?
+    @State private var updatingTools = false
     @State private var result: (text: String, ok: Bool)?
 
     private var read: UpkeepRead? { m.upkeepReads[server] }
@@ -93,6 +104,13 @@ struct UpkeepCard: View {
                 }
             }
             if let u {
+                if let t = u.toolsText {
+                    row("wrench", .orange, t) {
+                        if u.toolsState == .older {
+                            Button("Update…") { confirmTools = true }.controlSize(.small).disabled(m.busy || updating != nil)
+                        }
+                    }
+                }
                 if u.reboot {
                     row("power", .orange, String(localized: "An update needs a restart to take effect.")) {
                         Button("Reboot…") { m.confirmService = ServiceAction(server: server, vpn: "reboot", action: "reboot") }
@@ -122,7 +140,7 @@ struct UpkeepCard: View {
             }
             if u != nil, let e = read?.error { Text(e).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             if let updating {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Updating \(updating)… it's tested first, and put back if it doesn't work.").font(.caption).foregroundStyle(.secondary) }
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(updatingTools ? "Updating the server tools… about a minute" : "Updating \(updating)… it's tested first, and put back if it doesn't work.").font(.caption).foregroundStyle(.secondary) }
             }
             if let result { Text(result.text).font(.callout).foregroundStyle(result.ok ? Color.green : .red).fixedSize(horizontal: false, vertical: true) }
         }
@@ -132,6 +150,12 @@ struct UpkeepCard: View {
         .task(id: server) {
             result = nil
             if read == nil || Date().timeIntervalSince(read!.time) > 600 { await check(asking: false) }
+        }
+        .alert("Update the server tools on \(server)?", isPresented: $confirmTools) {
+            Button("Update") { Task { await updateTools() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("VPN Sync's own programs on the server are replaced; the VPNs, devices and settings stay. On Lightsail a snapshot is taken first. If Reality is there, devices on it may drop for a few seconds.")
         }
         .alert("Update \(confirm?.name ?? "") on \(server)?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { p in
             Button("Update") { Task { await update(p) } }
@@ -170,6 +194,12 @@ struct UpkeepCard: View {
         checking = true
         await m.readUpkeep(server, check: asking)
         checking = false
+    }
+
+    private func updateTools() async {
+        updating = ""; updatingTools = true; result = nil
+        result = await m.updateTools(server)
+        updating = nil; updatingTools = false
     }
 
     private func update(_ p: ServerUpkeep.Program) async {

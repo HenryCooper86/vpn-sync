@@ -19,6 +19,13 @@ OVPN_PKI=${OVPN_PKI:-/etc/openvpn/server/easy-rsa/pki}
 WG_CONF=${WG_CONF:-/etc/wireguard/wg0.conf}
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
+# the version of these tools (nothing sorted or compared here: the apps know theirs); - when it isn't known
+tools_version() {
+	local v=""
+	{ read -r v < "$LIB_DIR/VERSION"; } 2>/dev/null || true
+	if [[ "$v" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then echo "$v"; else echo -; fi
+}
+
 have_openvpn()   { [[ -f "$OVPN_SERVER_CONF" && -f "$OVPN_DIR/openvpn-install.sh" ]]; }
 have_wireguard() { [[ -f "$WG_CONF" && -f "$WG_DIR/wireguard-install.sh" ]]; }
 
@@ -55,11 +62,17 @@ wg_profiles() {
 # VLESS + Reality (vpn-reality): Xray's config and one vless:// link per device. The keys file is
 # what tells it from an Xray someone set up otherwise.
 XRAY_CONF=${XRAY_CONF:-/usr/local/etc/xray/config.json}
-REALITY_KEYS=${REALITY_KEYS:-/usr/local/etc/xray/vpn-sync-keys}     # private, public, shortid, sni, port
+REALITY_KEYS=${REALITY_KEYS:-/usr/local/etc/xray/vpn-sync-keys}     # private, public, shortid, sni, port (and xhttp, path)
 REALITY_HELD=${REALITY_HELD:-/usr/local/etc/xray/vpn-sync-held}     # suspended users (vpn-reality suspend)
 REALITY_DIR=${REALITY_DIR:-$OVPN_DIR/reality}
 have_reality() { [[ -f "$XRAY_CONF" && -f "$REALITY_KEYS" ]] && grep -q '"reality"' "$XRAY_CONF"; }
 reality_key() { awk -v k="$1" '$1==k {print $2; exit}' "$REALITY_KEYS"; }
+reality_ports() { local x; x=$(reality_key xhttp); echo "tcp $(reality_key port)${x:+ tcp $x}"; }
+# Xray's statistics: what each user sent and received since Xray started, and who's on it. On a socket only
+# root and Xray's own user reach; no port, so nothing that goes through a VPN gets to it.
+XRAY_API=${XRAY_API:-/run/vpnsync-xray/api.sock}
+reality_counts() { have_reality && grep -q '"vpnsync-api-in"' "$XRAY_CONF"; }
+xray_api() { timeout 15 "$XRAY_BIN" api "$1" --server="unix://$XRAY_API" "${@:2}" 2>/dev/null </dev/null; }
 XRAY_BIN=${XRAY_BIN:-/usr/local/bin/xray}
 XRAY_SHARE=${XRAY_SHARE:-/usr/local/share/xray}
 reality_profiles() { local f; for f in "$REALITY_DIR"/*.txt; do [[ -s "$f" ]] && echo "$f"; done; return 0; }
@@ -127,7 +140,7 @@ port_owner() {
 	elif [[ -f "$OVPN_SERVER_CONF" && "$(ovpn_proto "$OVPN_SERVER_CONF") $(ovpn_port "$OVPN_SERVER_CONF")" == "$p" ]]; then echo OpenVPN
 	elif [[ -f "$OVPN_FALLBACK_CONF" && "$(ovpn_proto "$OVPN_FALLBACK_CONF") $(ovpn_port "$OVPN_FALLBACK_CONF")" == "$p" ]]; then echo "OpenVPN's second port"
 	elif [[ -f "$WG_CONF" && "udp $(wg_port)" == "$p" ]]; then echo WireGuard
-	elif have_reality && [[ "tcp $(reality_key port)" == "$p" ]]; then echo "VLESS + Reality"
+	elif have_reality && [[ " $(reality_ports) " == *" $p "* ]]; then echo "VLESS + Reality"
 	elif [[ "$p" == "tcp $(ssh2_port)" ]]; then echo "SSH's second port"
 	elif sub_on && [[ "$p" == "tcp 80" || "$p" == "tcp $(sub_get port)" ]]; then echo subscriptions
 	else
@@ -206,6 +219,8 @@ addon_get() { # addon_get ID KEY
 	addon_on "$1" || return 1
 	awk -F= -v k="$2" '$1==k { sub(/^[^=]*=/, ""); gsub(/^"|"$/, ""); print; exit }' "$ADDON_DIR/$1.conf"
 }
+# addon_hop ID: the range of UDP ports led to the add-on's own (Hysteria2's port hopping), "20000-20199"; nothing: none
+addon_hop() { local h=""; { read -r h < "$ADDON_DIR/$1/hop"; } 2>/dev/null || true; [[ ! "$h" =~ ^[0-9]{4,5}-[0-9]{4,5}$ ]] || echo "$h"; }
 addon_state() { # active | inactive | failed | none (no units)
 	local u units; units=$(addon_get "$1" UNITS)
 	[[ -n "$units" ]] || { echo none; return; }
@@ -312,14 +327,14 @@ reboot_needed() { # nothing slow: what the packages left, the kernels, and what 
 	local boot; boot=$(awk -v n="$(date +%s)" '{printf "%.0f\n", n - $1}' /proc/uptime)
 	[[ "$(awk -F'\t' -v b="$boot" '$1=="LOCAL" && $2 > b {print $3}' "$UPKEEP" 2>/dev/null)" == 1 ]]
 }
-upkeep_line() { # UPKEEP <reboot> <security|-> <updates>, for vpn-status
+upkeep_line() { # UPKEEP <reboot> <security|-> <updates> <tools' version|->, for vpn-status
 	local r=0; ! reboot_needed || r=1
-	[[ -f "$UPKEEP" ]] || { printf 'UPKEEP\t%s\t-\t0\n' $r; return; }
+	[[ -f "$UPKEEP" ]] || { printf 'UPKEEP\t%s\t-\t0\t%s\n' $r "$(tools_version)"; return; }
 	# (a count from days ago says nothing; nor does a newer version of what's no longer here)
-	awk -F'\t' -v r=$r -v now="$(date +%s)" -v x="$(have_reality && echo 1)" -v s="$([[ -f "$ADDON_DIR/.sing-box" ]] && echo 1)" '
+	awk -F'\t' -v r=$r -v tools="$(tools_version)" -v now="$(date +%s)" -v x="$(have_reality && echo 1)" -v s="$([[ -f "$ADDON_DIR/.sing-box" ]] && echo 1)" '
 		$1=="LOCAL" && now - $2 < 2*86400 { sec=$4 }
 		$1=="UPDATE" && $6==1 && (($2=="xray" && x) || ($2=="sing-box" && s)) { n++ }
-		END { printf "UPKEEP\t%s\t%s\t%d\n", r, (sec == "" ? "-" : sec), n }' "$UPKEEP"
+		END { printf "UPKEEP\t%s\t%s\t%d\t%s\n", r, (sec == "" ? "-" : sec), n, tools }' "$UPKEEP"
 }
 
 # gh_download REPO ASSET_REGEX OUT: the newest release's asset whose name matches, checked
@@ -421,6 +436,11 @@ elif op == "unsuspend":
 if kind != "xray" and not users:
     users = was if was and was[0][key] == NOBODY else [new(NOBODY)]
 s[field] = users
+# Reality's second way in (XHTTP) has the same users, without the flow it can't do
+if kind == "xray":
+    for i in c["inbounds"]:
+        if i.get("protocol") == "vless" and i["settings"] is not s:
+            i["settings"][field] = [{k: v for k, v in u.items() if k != "flow"} for u in users]
 def save_conf():
     if users == was: return
     st = os.stat(path)
@@ -450,6 +470,12 @@ change_users() {
 		echo "its users are back as they were" >&2; rc=1
 	fi
 	rm -f "${bk:?}/conf" "${bk:?}/held"; rmdir "$bk"; return $rc
+}
+# AmneziaWG's peers: public key <TAB> name
+awg_table() {
+	local f="$ADDON_DIR/amneziawg/config.json"
+	[[ ! -f "$f" ]] || python3 -I -c 'import json, sys
+for u in json.load(open(sys.argv[1]))["users"]: print(u["public"] + "\t" + u["name"])' "$f"
 }
 # every suspended device
 held_names() {

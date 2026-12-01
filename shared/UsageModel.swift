@@ -194,6 +194,13 @@ struct UsageState: Equatable {
     var labels: [String: String] = [:]           // device -> the name shown for it
     var caps: [String: SpeedCap] = [:]
     var hours: [String: InternetHours] = [:]
+    /// VPNs on this server whose data isn't in any of these numbers (reality, or an add-on).
+    var uncounted: [String] = []
+
+    /// "Data on Hysteria2 and TUIC v5 isn't counted."; nil when all is.
+    var uncountedNote: String? {
+        uncounted.isEmpty ? nil : String(localized: "Data on \(ListFormatter.localizedString(byJoining: uncounted.map(portLabel))) isn't counted here.")
+    }
 
     /// What to call a device: its label, else its name.
     func title(_ device: String) -> String { labels[device] ?? device }
@@ -251,6 +258,8 @@ struct UsageState: Equatable {
             caps[f[1]] = SpeedCap(down: Int(n(2)), up: Int(n(3)))
         case "HOURS" where f.count >= 3:
             if let h = InternetHours(spec: f[2]) { hours[f[1]] = h }
+        case "UNCOUNTED" where f.count >= 2:
+            uncounted.append(f[1])
         default:
             return false
         }

@@ -17,10 +17,12 @@ English | [简体中文](guide.zh-CN.md)
 - **Server health:** CPU, memory, disk and load. An alert when memory or disk passes 90%.
 - **Upkeep** (Traffic tab): whether the server wants a restart, its pending security updates, and newer
   versions of Xray and sing-box. **Update** downloads the new one, checks it against its checksum, tests your
-  settings with it, and goes back to the old one if a VPN doesn't come up. Nothing updates by itself.
+  settings with it, and goes back to the old one if a VPN doesn't come up. Nothing updates by itself. It also says
+  when the server's own tools are older than the app; **Update** there replaces them and leaves the VPNs as they are.
 - **Networks** (24-hour report): what worked on each network in the last 7 days. A VPN that connects and
   goes silent within 5 minutes, most times, is named as probably blocked there, with what works instead.
-  Only networks are kept (203.0.113.0). Reality and add-ons aren't recorded.
+  Only networks are kept (203.0.113.0). Reality is said to work once a connection lasted 5 minutes, and never to be
+  cut: it doesn't show why it went quiet. Of the add-ons only AmneziaWG is recorded.
 - **Speed test:** latency, download and upload over your network, and through the VPN you're on.
 - **24-hour report** (Activity → **24-Hour Report…**, or **Last 24 Hours…** in a device's menu): when
   each device was connected, how often it dropped and why, refused certificates, VPN and server
@@ -29,7 +31,8 @@ English | [简体中文](guide.zh-CN.md)
   - The server records it every minute, also while the apps are closed, and keeps 7 days.
   - A device stuck reconnecting is named as a problem, with whether others near it stayed connected.
   - A dropped OpenVPN connection often says why. WireGuard never does: a device counts as gone 3
-    minutes after its last handshake. Reality and add-ons only show whether they were running.
+    minutes after its last handshake; nor does AmneziaWG. Reality only shows while it's in use, so a phone doing
+    nothing isn't a drop. The other add-ons only show whether they were running.
   - A device that a network blocks never reaches the server, so the server can't see that. "Probably
     blocked" comes from the Mac's or iPhone's own checks, on the network it was on.
 
@@ -49,15 +52,15 @@ English | [简体中文](guide.zh-CN.md)
 - **Replace Keys:** for a lost phone. The old profile stops working on every VPN at once, as do its
   subscription address and setup link; the limit, person, label and the rest stay.
 - **Services:** start, stop or restart each VPN, or reboot the server. Each asks first.
-- **Ports:** move OpenVPN or WireGuard to another port. The server, its firewall, every profile and
+- **Ports:** move OpenVPN, WireGuard or Reality to another port. The server, its firewall, every profile and
   the Lightsail firewall change together.
 - **A second OpenVPN port:** for example UDP 1194 next to TCP 443. New profiles list both, so a
   client can try the second when the first doesn't answer. Older profiles keep working.
 
 - **Alerts from the server** (Settings → Alerts): each server can message you by itself through ntfy,
   Telegram or a webhook, also while your Mac and iPhone are off: a VPN that failed or works again, a
-  restart, a new IP, memory or disk over 90%, and devices that reached a limit or their last day. Off
-  until you set it up.
+  restart, a new IP, memory or disk over 90%, devices that reached a limit or their last day, and subscriptions that
+  stopped or whose certificate isn't renewed. Off until you set it up.
 
 ## Profiles and IP changes
 
@@ -80,7 +83,9 @@ English | [简体中文](guide.zh-CN.md)
   checks when you open a server. Hysteria2 and TUIC can't be checked this way.
 - **VLESS + Reality:** looks like a visit to an ordinary HTTPS site, which makes it hard to block. Xray is
   downloaded from its release and checked against its checksum. Use it with V2Box, Streisand,
-  FoXray or Shadowrocket.
+  FoXray or Shadowrocket. **Change Ports…** also has the site it looks like, and XHTTP: a second link for every device,
+  over HTTP requests instead of one long connection, for networks that cut the first (TCP 8448). Not every app knows
+  XHTTP; a Clash profile leaves it out.
 
 - **A second SSH port** (**Edit Server…** on the Mac, the server's page on the iPhone): when a network cuts SSH,
   the apps try this port next, and remember which one worked. Off until you turn it on, as it opens another port
@@ -100,6 +105,9 @@ The **+** next to the services installs more on a server:
 
 - Hysteria2, Shadowsocks and TUIC run on sing-box. Each device gets a link and a QR code. Hysteria2 and TUIC
   links skip the certificate check.
+- **Port hopping** (Hysteria2's entry in the **+**): a range of UDP ports, 20000-20199 unless you choose, leads to
+  Hysteria2's own and is named in its links, for networks that slow one port down. Off until you turn it on. On other
+  providers than Lightsail, open the range in their firewall.
 - **AmneziaWG** is WireGuard that's harder to recognise. Each device gets a profile and QR code for the AmneziaWG
   app. It needs Ubuntu 22.04 or newer, 900 MB of memory with swap, and no Secure Boot. Installing builds a kernel
   module: about 5 minutes, during which other changes to that server wait or ask you to try again.
@@ -211,11 +219,12 @@ vpn-sync hours <server> <device> "1-5 07:00-22:00" | always  when it has interne
 vpn-sync rekey <server> <device>           new keys on every VPN, settings kept
 vpn-sync networks <server>                 what worked on each network, 7 days
 vpn-sync split <server> <device>           profiles with Chinese addresses direct
-vpn-sync update <server> status | check | apply xray|sing-box|all
+vpn-sync update <server> status | check | apply xray|sing-box|all | tools
+vpn-sync reality <server> status | site HOST | xhttp on [port] | off
 vpn-sync ssh-port <server> status | on [port] | off
 vpn-sync sub <server> invite <device> [--hours N] | uninvite <device> | invites
 vpn-sync ports [server...]                 ports, and each device's port
-vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port>
+vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port> | reality <port>
 vpn-sync ports fallback <server> on | off  OpenVPN's second port
 vpn-sync speed <server>                    latency, download, upload
 vpn-sync report <server> [device]          the last 24 hours: connects, drops and why, faults
@@ -223,6 +232,7 @@ vpn-sync backup <server> <file>            an encrypted backup: keys, devices, l
 vpn-sync backup --show <file>              when it was made, and what's in it
 vpn-sync restore <server> <file> [--replace]    set up a server from it
 vpn-sync addon <server> catalog | install <id> | uninstall <id>
+vpn-sync addon <server> hop hysteria2 on [from-to] | off
 vpn-sync sub <server> on --accept-tos | off | link <device>
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 vpn-sync server add | edit | install | list | remove | rename
@@ -277,10 +287,12 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
 
 ## Limits worth knowing
 
-- **Usage and limits** count OpenVPN and WireGuard data. A pause (by hand, at a limit or after a last
+- **Usage and limits** count OpenVPN, WireGuard, Reality and AmneziaWG data. Hysteria2, Shadowsocks, TUIC and a VPN
+  from your own script aren't counted; the limit's window names those on the server. When Xray restarts (a device
+  added or removed, a pause), up to a minute on Reality isn't counted. A pause (by hand, at a limit or after a last
   day) also takes the device out of Reality and the add-on VPNs, which restarts them for a moment. A
   VPN from your own script isn't covered; remove the device to cut that off.
-- **Speed caps** cover WireGuard and OpenVPN only. **AmneziaWG** isn't counted, capped or filtered by AdGuard Home;
+- **Speed caps** cover WireGuard and OpenVPN only. **AmneziaWG** isn't capped or filtered by AdGuard Home;
   a pause does stop it.
 - **Removing a device** revokes its OpenVPN certificate, which can't be undone, and ends its
   subscription address at once. If it's connected over OpenVPN, that restarts for a few seconds so it's
