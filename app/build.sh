@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds "VPN Sync.app" and installs it to ~/Applications.
+# Builds "VPN Sync.app" and installs it to /Applications (~/Applications where that can't be written to).
 set -euo pipefail
 cd "$(dirname "$0")"
 APP="build/VPN Sync.app"
@@ -44,7 +44,15 @@ else
 	codesign --force --sign - "$APP"
 	echo "warning: no signing certificate found; signed ad hoc (macOS will re-ask permissions after each rebuild)"
 fi
-mkdir -p "$HOME/Applications"
-rm -rf "$HOME/Applications/VPN Sync.app"
-ditto "$APP" "$HOME/Applications/VPN Sync.app"
-echo "installed: $HOME/Applications/VPN Sync.app"
+DEST=/Applications
+[ -w "$DEST" ] || DEST="$HOME/Applications"
+mkdir -p "$DEST"
+rm -rf "$DEST/VPN Sync.app"
+ditto "$APP" "$DEST/VPN Sync.app"
+echo "installed: $DEST/VPN Sync.app"
+# one copy on this Mac: not the one just built, nor the one where it was installed until 1.2.1
+rm -rf "$APP"
+if [ "$DEST" = /Applications ] && [ -d "$HOME/Applications/VPN Sync.app" ]; then
+	rm -rf "$HOME/Applications/VPN Sync.app"
+	echo "removed the older one: $HOME/Applications/VPN Sync.app"
+fi

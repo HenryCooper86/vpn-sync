@@ -12,7 +12,8 @@ mkdir -p demo/build
 swiftc -swift-version 5 -O -o demo/build/vpn-sync-demo demo/main.swift shared/DemoData.swift shared/ServerTools.swift
 rm -rf "$DEMO_HOME"
 demo/build/vpn-sync-demo setup "$DEMO_HOME"
-APP="$HOME/Applications/VPN Sync.app"
+APP="/Applications/VPN Sync.app"
+[ -d "$APP" ] || APP="$HOME/Applications/VPN Sync.app"
 # (asked, not killed: it may be in the middle of something)
 osascript -e 'quit app "VPN Sync"' 2>/dev/null || true
 for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "VPN Sync.app/Contents/MacOS/VPNSync" >/dev/null || break; sleep 1; done

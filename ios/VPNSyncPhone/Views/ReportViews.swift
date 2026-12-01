@@ -304,12 +304,20 @@ struct ReportTimeline: View {
 struct ReportAxis: View {
     let from: Date, to: Date
     var body: some View {
-        HStack {
-            ForEach(Array(TimelineScale.axis(from: from, to: to).enumerated()), id: \.offset) { i, time in
-                if i > 0 { Spacer() }
-                Text(time)
-            }
+        let all = TimelineScale.axis(from: from, to: to)
+        // every other time when all five don't fit on a line
+        ViewThatFits(in: .horizontal) {
+            row(all)
+            row(all.enumerated().filter { $0.offset % 2 == 0 }.map(\.element))
         }
         .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+    }
+    private func row(_ times: [String]) -> some View {
+        HStack {
+            ForEach(Array(times.enumerated()), id: \.offset) { i, time in
+                if i > 0 { Spacer(minLength: 6) }
+                Text(time).lineLimit(1).fixedSize()
+            }
+        }
     }
 }

@@ -60,6 +60,7 @@ struct ServerView: View {
             }
             .padding(.horizontal, 16).padding(.bottom, 24)
         }
+        .scrollIndicators(.hidden)
         .background(Backdrop())
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.large)
@@ -512,7 +513,11 @@ struct ServerView: View {
                                  : String(localized: "Nothing on \(name) answers from \(r.network). The server may be down, or its address blocked here.")
         }
         let names = ListFormatter.localizedString(byJoining: blocked.map { "\(portLabel($0.vpn)) \($0.proto.uppercased()) \($0.port)" })
-        let working = r.probes.filter { $0.vpn != "ssh" && $0.result.ok }.map { portLabel($0.vpn) }
+        // a VPN that has another port blocked is named with the port that works
+        let partly = Set(blocked.map(\.vpn))
+        let working = r.probes.filter { $0.vpn != "ssh" && $0.result.ok }.map {
+            partly.contains($0.vpn) ? "\(portLabel($0.vpn)) \($0.proto.uppercased()) \($0.port)" : portLabel($0.vpn)
+        }
         let ok = Array(Set(working)).sorted()
         let head = String(localized: "\(names) doesn't answer from \(r.network); this network may be blocking it.")
         if ok.isEmpty { return head }

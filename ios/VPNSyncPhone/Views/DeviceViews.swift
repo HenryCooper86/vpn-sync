@@ -19,13 +19,23 @@ struct DevicesList: View {
     private var people: [(name: String, devices: [String])] { live.usage?.people ?? [] }
     private var isGrouped: Bool { grouped && !people.isEmpty && !selecting }
 
-    /// Everyone's devices, then those that are no one's.
-    private var groups: [(person: String?, devices: [DeviceInfo])] {
+    private struct DeviceGroup: Identifiable {
+        enum Kind: Hashable { case all, online, offline, person(String?) }
+        let id: Kind
+        let devices: [DeviceInfo]
+    }
+
+    /// Online, then offline; by person: everyone's devices, then those that are no one's.
+    private var groups: [DeviceGroup] {
         let list = live.allDevices
-        guard isGrouped else { return [(nil, list)] }
-        let of = live.usage?.person ?? [:]
-        return people.map { p in (p.name, list.filter { of[$0.name] == p.name }) }.filter { !$0.devices.isEmpty }
-            + [(nil, list.filter { of[$0.name] == nil })].filter { !$0.devices.isEmpty }
+        if isGrouped {
+            let of = live.usage?.person ?? [:]
+            return (people.map { p in DeviceGroup(id: .person(p.name), devices: list.filter { of[$0.name] == p.name }) }
+                    + [DeviceGroup(id: .person(nil), devices: list.filter { of[$0.name] == nil })]).filter { !$0.devices.isEmpty }
+        }
+        let on = list.filter { live.isOnline($0.name) }, off = list.filter { !live.isOnline($0.name) }
+        guard live.lastSnapshot != nil, !on.isEmpty, !off.isEmpty else { return [DeviceGroup(id: .all, devices: list)] }
+        return [DeviceGroup(id: .online, devices: on), DeviceGroup(id: .offline, devices: off)]
     }
 
     var body: some View {
@@ -36,14 +46,29 @@ struct DevicesList: View {
             if !people.isEmpty, !selecting {
                 Toggle("Group by person", isOn: $grouped).font(.subheadline).padding(.horizontal, 8)
             }
-            ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
+            ForEach(groups) { g in
                 VStack(alignment: .leading, spacing: 0) {
-                    if isGrouped { header(g.person) }
+                    switch g.id {
+                    case .all: EmptyView()
+                    case .online: header("Online", g.devices.count)
+                    case .offline: header("Offline", g.devices.count)
+                    case .person(let p): header(p)
+                    }
                     rows(g.devices)
                 }
                 .card(22, padding: 8)
             }
         }
+    }
+
+    private func header(_ title: LocalizedStringKey, _ count: Int) -> some View {
+        HStack(spacing: 6) {
+            Text(title).font(.footnote.weight(.semibold))
+            Text(verbatim: "\(count)").font(.footnote.weight(.medium)).monospacedDigit()
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 2)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder private func header(_ person: String?) -> some View {
@@ -105,11 +130,13 @@ struct DeviceRow: View {
 
     var body: some View {
         let n = device.name, online = live.isOnline(n)
+        let dimmed = !online && live.lastSnapshot != nil
         HStack(spacing: 12) {
             DeviceAvatar(kind: live.kind(n), online: online)
+                .opacity(dimmed ? 0.6 : 1)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(live.title(n)).font(.body.weight(.semibold)).lineLimit(1).layoutPriority(1)
+                    Text(live.title(n)).font(.body.weight(.semibold)).lineLimit(1).layoutPriority(1).opacity(dimmed ? 0.85 : 1)
                     if live.title(n) != n { Text(n).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     if let p = live.usage?.paused[n] { PausedBadge(info: p) }
                 }
@@ -121,10 +148,12 @@ struct DeviceRow: View {
             Spacer(minLength: 6)
             if online, let r = live.rates[n] {
                 VStack(alignment: .trailing, spacing: 1) {
-                    Label(formatRate(r.down), systemImage: "arrow.down").foregroundStyle(.primary)
-                    Label(formatRate(r.up), systemImage: "arrow.up").foregroundStyle(.secondary)
+                    speed(r.down, "arrow.down").foregroundStyle(.primary)
+                    speed(r.up, "arrow.up").foregroundStyle(.secondary)
                 }
-                .font(.caption2.weight(.medium)).monospacedDigit().labelStyle(.titleAndIcon)
+                .font(.caption2.weight(.medium)).monospacedDigit()
+                .lineLimit(1).fixedSize()
+                .frame(minWidth: 62, alignment: .trailing)
             }
             if showChevron { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary) }
         }
@@ -149,6 +178,11 @@ struct DeviceRow: View {
 
 extension DeviceRow {
     /// Who uses it, its speed cap and its internet hours.
+    private func speed(_ rate: Double, _ symbol: String) -> some View {
+        HStack(spacing: 2) { Image(systemName: symbol).imageScale(.small); Text(formatRate(rate)) }
+            .accessibilityElement(children: .combine)
+    }
+
     @ViewBuilder private func rulesLine(_ n: String) -> some View {
         let person = showPerson ? live.usage?.person[n] : nil, cap = live.usage?.caps[n], hours = live.usage?.hours[n]
         if person != nil || cap != nil {
@@ -161,7 +195,7 @@ extension DeviceRow {
     }
 
     private func small(_ text: String, _ symbol: String) -> some View {
-        HStack(spacing: 4) { Image(systemName: symbol); Text(text).lineLimit(1) }
+        HStack(alignment: .firstTextBaseline, spacing: 4) { Image(systemName: symbol); Text(text).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
             .font(.caption2).foregroundStyle(.secondary)
             .accessibilityElement(children: .combine)
     }

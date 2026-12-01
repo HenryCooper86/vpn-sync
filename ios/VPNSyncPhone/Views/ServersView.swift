@@ -21,6 +21,7 @@ struct ServersView: View {
                 }
                 .padding(.horizontal, 16).padding(.bottom, 24)
             }
+            .scrollIndicators(.hidden)
             .background(Backdrop())
             .navigationTitle("VPN Sync")
             .toolbar {
