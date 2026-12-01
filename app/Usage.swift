@@ -177,19 +177,25 @@ struct UsageLine: View {
         let u = m.deviceUsage(name), limit = m.usageLimit(name)
         let last = m.usage?.expiryNote(name)
         if u != nil || limit != nil || last != nil {
-            HStack(spacing: 8) {
-                Text(summary(u ?? DeviceUsage()))
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                    .lineLimit(1)
-                if let last {
-                    Text(last.text).font(.caption).foregroundStyle(last.soon ? Color.orange : .secondary).lineLimit(1)
-                }
-                if let limit, let (frac, text) = limit.tightest(u ?? DeviceUsage()) {
-                    UsageMeter(fraction: frac)
-                        .help(text)
-                    Text(text).font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+            let text = Text(summary(u ?? DeviceUsage())).font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+            if limit == nil && last == nil { text } else {
+                // on one line when it fits, the limit and the last day under it otherwise
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { text; extras(u, limit, last) }
+                    VStack(alignment: .leading, spacing: 4) { text; HStack(spacing: 8) { extras(u, limit, last) } }
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func extras(_ u: DeviceUsage?, _ limit: UsageLimit?, _ last: (text: String, soon: Bool)?) -> some View {
+        if let last {
+            Text(last.text).font(.caption).foregroundStyle(last.soon ? Color.orange : .secondary).lineLimit(1)
+        }
+        if let limit, let (frac, text) = limit.tightest(u ?? DeviceUsage()) {
+            UsageMeter(fraction: frac)
+                .help(text)
+            Text(text).font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
         }
     }
 

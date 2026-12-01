@@ -652,12 +652,11 @@ struct Badge: View {
     }
 }
 
-let openVPNColor = Color(hex: 0xF5B14C)
-
 struct DeviceRow: View {
     @EnvironmentObject var m: Model
     @Environment(\.theme) private var t
     let device: Device
+    @State private var hovering = false
 
     /// "iPhone, OpenVPN Connect 3.7.4" / "TV (guessed from the name)"
     private var kindLine: String {
@@ -671,17 +670,20 @@ struct DeviceRow: View {
     /// Most devices have a profile for every VPN on the server; only the exceptions get a badge:
     /// "OpenVPN only", "no WireGuard", "no profile file".
     private var profileBadge: (text: String, color: Color)? {
-        let has = [("OpenVPN", device.ovpn != nil, openVPNColor), ("WireGuard", device.wg != nil, Color.cyan)]
+        let has = [("OpenVPN", device.ovpn != nil), ("WireGuard", device.wg != nil)]
         // the VPNs this server offers: any device has a profile for it
         let offered = has.filter { kind in m.devices.contains { d in
             kind.0 == "OpenVPN" ? d.ovpn != nil : d.wg != nil } }
         let present = offered.filter { $0.1 }
         if present.isEmpty { return (String(localized: "no profile file"), .secondary) }
         if present.count == offered.count { return nil }
-        if present.count == 1 { return (String(localized: "\(present[0].0) only"), present[0].2) }
+        if present.count == 1 { return (String(localized: "\(present[0].0) only"), .secondary) }
         let missing = offered.filter { !$0.1 }.map(\.0).joined(separator: listSep)
         return (String(localized: "no \(missing)"), .secondary)
     }
+
+    @AppStorage("groupByPerson") private var groupByPerson = false
+    private var offline: Bool { m.lastSnapshot != nil && !m.isOnline(device.name) }
 
     /// What Automatic would pick, ignoring the user's choice.
     private var autoKind: DeviceKind { DeviceKind.of(device.name, platform: m.live?.devInfo[device.name]?.platform) }
@@ -696,19 +698,29 @@ struct DeviceRow: View {
             }
             DeviceAvatar(name: device.name, online: m.lastSnapshot == nil ? nil : m.isOnline(device.name),
                          kind: m.deviceKind(device.name))
-                .help(m.deviceKind(device.name).label)
+                .opacity(offline ? 0.6 : 1)
+                .help(kindLine)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     DeviceTitle(name: device.name, label: m.deviceLabel(device.name), size: 14)
+                        .opacity(offline ? 0.85 : 1)
+                        .help(kindLine)
+                        .accessibilityValue(kindLine)
                     // Most devices have both; only the exceptions are worth a badge.
                     if let b = profileBadge { Badge(text: b.text, color: b.color) }
                     if m.isPinned(device.name) { LucideIcon("star", size: 11).foregroundStyle(.yellow).help("Pinned") }
                     if let p = m.pauseInfo(device.name) { PausedBadge(info: p) }
                 }
-                Text(kindLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 LiveLine(name: device.name)
-                UsageLine(name: device.name)
-                RulesLine(name: device.name)
+                if RulesLine.shown(device.name, m.usage, grouped: groupByPerson) {
+                    // on one line when they fit, and never cut off
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { UsageLine(name: device.name); RulesLine(name: device.name) }
+                        VStack(alignment: .leading, spacing: 4) { UsageLine(name: device.name); RulesLine(name: device.name) }
+                    }
+                } else {
+                    UsageLine(name: device.name)
+                }
                 if let p = m.pauseInfo(device.name) {
                     HStack(spacing: 8) {
                         Text(p.label).font(.caption).foregroundStyle(.orange).lineLimit(1)
@@ -724,23 +736,30 @@ struct DeviceRow: View {
             Spacer(minLength: 8)
             if m.isOnline(device.name) {
                 // last 15 minutes: download above the line, upload below (same as Traffic and menu bar)
-                Sparkline(history: m.deviceHistory(device.name), name: device.name, width: 80, height: 24)
-            }
-            if let r = m.rates[device.name], m.isOnline(device.name) {
+                Sparkline(history: m.deviceHistory(device.name), name: device.name, width: 88, height: 24)
+                    .frame(width: 88)
                 VStack(alignment: .trailing, spacing: 1) {
-                    Label(formatRate(r.down), lucide: "arrow-down", size: 10)
-                    Label(formatRate(r.up), lucide: "arrow-up", size: 10).foregroundStyle(.secondary)
+                    if let r = m.rates[device.name] {
+                        Label(formatRate(r.down), lucide: "arrow-down", size: 10)
+                        Label(formatRate(r.up), lucide: "arrow-up", size: 10).foregroundStyle(.secondary)
+                    }
                 }
                 .font(.system(size: 11, weight: .medium, design: .rounded))
                 .monospacedDigit()
                 .labelStyle(TightLabel())
+                .lineLimit(1)
+                .frame(width: 74, alignment: .trailing)     // the same columns in every row
                 .help("Download and upload speed of this device")
             }
             if device.hasQR && !m.selecting {
-                Button { m.qrDevice = device } label: { LucideIcon("qr-code") }
-                    .glassButton()
+                Button { m.qrDevice = device } label: {
+                    LucideIcon("qr-code").foregroundStyle(hovering ? .primary : .secondary).frame(width: 28, height: 24).contentShape(Rectangle())
+                }
+                    .buttonStyle(.plain)
                     .help(device.realityQR != nil ? "Show the WireGuard and Reality QR codes to scan on a phone or TV" : "Show the WireGuard QR code to scan on a phone or TV")
                     .accessibilityLabel("Show QR code for \(device.name)")
+            } else if !m.selecting {
+                Color.clear.frame(width: 28, height: 24)
             }
             if !m.selecting {
                 Menu {
@@ -801,9 +820,11 @@ struct DeviceRow: View {
                     .accessibilityLabel("More for \(device.name)")
             }
         }
-        .padding(.vertical, 9)
+        .padding(.vertical, 8)
         .padding(.horizontal, 12)
+        .background(Color.primary.opacity(hovering ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .contentShape(Rectangle())
+        .onHover { hovering = $0 }
         .onTapGesture {
             guard m.selecting else { return }
             if m.selection.contains(device.name) { m.selection.remove(device.name) } else { m.selection.insert(device.name) }
@@ -1069,7 +1090,7 @@ struct ContentView: View {
             }
         }
         .padding(.horizontal, 22)
-        .padding(.top, 30)       // clear of the window buttons (hidden title bar)
+        .padding(.top, 8)        // under the window buttons (hidden title bar)
         .padding(.bottom, 18)
         .frame(minWidth: 660, minHeight: 720)
         .task {
@@ -1270,7 +1291,7 @@ struct ContentView: View {
             }
         }
         .padding(18)
-        .glassPanel(28)
+        .glassPanel(20)
     }
 
     /// Asks for an address only when the server can't be found on its own.
@@ -1305,7 +1326,7 @@ struct ContentView: View {
                 .font(.callout)
             }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .glassPanel(18, tint: .red)
+            .glassPanel(16, tint: .red)
         case .needsInstall:
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -1317,7 +1338,7 @@ struct ContentView: View {
                 Button("Set Up…") { m.installServer = m.server }.glassButton(prominent: true)
             }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .glassPanel(18, tint: .orange)
+            .glassPanel(16, tint: .orange)
         case .needsSync:
             VStack(alignment: .leading, spacing: 4) {
                 Text(m.notices.isEmpty ? "The server's IP changed. Sync to update the profiles on your Desktop."
@@ -1326,21 +1347,21 @@ struct ContentView: View {
                 ForEach(m.notices, id: \.self) { Text($0).font(.callout).fixedSize(horizontal: false, vertical: true) }
             }
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                .glassPanel(18, tint: .orange)
+                .glassPanel(16, tint: .orange)
         case .failed(let msg):
             VStack(alignment: .leading, spacing: 4) {
                 Text(msg).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                 ForEach(m.notices, id: \.self) { Text($0).font(.callout) }
             }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .glassPanel(18, tint: .red)
+            .glassPanel(16, tint: .red)
         default:
             if !m.notices.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(m.notices, id: \.self) { Text($0).font(.callout) }
                 }
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                .glassPanel(18, tint: theme.online)
+                .glassPanel(16, tint: theme.online)
             }
         }
     }
@@ -1375,19 +1396,7 @@ struct ContentView: View {
                                 .glassButton(prominent: true)
                                 .help("Add Device")
                         }
-                        Button { m.showBatchAdd = true } label: { Label("Batch Add", lucide: "copy-plus") }
-                            .labelStyle(.iconOnly).glassButton()
-                            .help("Add several devices at once")
-                        Button { m.selection = []; m.selecting = true } label: { Label("Batch Remove", lucide: "trash-2") }
-                            .labelStyle(.iconOnly).glassButton()
-                            .disabled(m.devices.isEmpty)
-                            .help("Choose devices to remove")
-                        PeopleMenu()
-                        if let f = m.folder {
-                            Button { NSWorkspace.shared.open(f) } label: { Label("Open Folder", lucide: "folder") }
-                                .labelStyle(.iconOnly).glassButton()
-                                .help("Open ~/Desktop/\(f.lastPathComponent)")
-                        }
+                        moreMenu
                     }
                 }
             }
@@ -1425,7 +1434,7 @@ struct ContentView: View {
                 ActivityView(tall: true)
                     .padding(14)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .glassPanel(24)
+                    .glassPanel(20)
             case .devices:
                 devicesList
             }
@@ -1490,8 +1499,38 @@ struct ContentView: View {
                 ForEach(others) { d in DeviceRow(device: d) }
             }
         } else {
-            ForEach(visibleRows) { d in DeviceRow(device: d) }
+            let list = visibleRows
+            let pinned = list.filter { m.isPinned($0.name) }, rest = list.filter { !m.isPinned($0.name) }
+            let groups: [(id: String, title: LocalizedStringKey, rows: [Device])] =
+                [("pinned", "Pinned", pinned), ("online", "Online", rest.filter { m.isOnline($0.name) }),
+                 ("offline", "Offline", rest.filter { !m.isOnline($0.name) })].filter { !$0.2.isEmpty }
+            if m.lastSnapshot == nil || groups.count < 2 {
+                ForEach(list) { d in DeviceRow(device: d) }
+            } else {
+                ForEach(groups, id: \.id) { g in
+                    RowsHeader(title: g.title, count: g.rows.count)
+                    ForEach(g.rows) { d in DeviceRow(device: d) }
+                }
+            }
         }
+    }
+
+    /// The rarer things: several devices at once, people, the folder.
+    private var moreMenu: some View {
+        Menu {
+            Button("Batch Add…") { m.showBatchAdd = true }
+            Button("Batch Remove…") { m.selection = []; m.selecting = true }
+                .disabled(m.devices.isEmpty)
+            Divider()
+            PeopleMenuItems()
+            if let f = m.folder {
+                Divider()
+                Button("Open Folder") { NSWorkspace.shared.open(f) }
+            }
+        } label: { LucideIcon("ellipsis") }
+            .menuStyle(.button).menuIndicator(.hidden).glassButton().fixedSize()
+            .help("Add or remove several devices, people, the profiles' folder")
+            .accessibilityLabel("More")
     }
 
     @ViewBuilder private var devicesList: some View {
@@ -1528,6 +1567,7 @@ struct ContentView: View {
                             VStack(spacing: 2) { deviceRows }
                                 .padding(6)
                         }
+                        .scrollFade()
                         .frame(maxHeight: .infinity)
                     }
                 } else {
@@ -1535,11 +1575,28 @@ struct ContentView: View {
                         LazyVStack(spacing: 2) { deviceRows }
                         .padding(6)
                     }
+                    .scrollFade()
                     .frame(maxHeight: .infinity)
                 }
             }
         }
-        .glassPanel(24)
+        .glassPanel(20)
+    }
+}
+
+/// "Online 4" over a part of the device list.
+struct RowsHeader: View {
+    let title: LocalizedStringKey
+    let count: Int
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            Text(verbatim: "\(count)").font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
+            VStack { Divider().opacity(0.5) }
+        }
+        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 

@@ -2272,16 +2272,6 @@
         }
       }
     },
-    "Add several devices at once": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "一次添加多台设备"
-          }
-        }
-      }
-    },
     "Added": {
       "localizations": {
         "zh-Hans": {
@@ -2675,32 +2665,12 @@
         }
       }
     },
-    "Batch Add": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "批量添加"
-          }
-        }
-      }
-    },
     "Batch Add Devices": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "批量添加设备"
-          }
-        }
-      }
-    },
-    "Batch Remove": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "批量移除"
           }
         }
       }
@@ -3027,16 +2997,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "请至少选择一种要安装的 VPN。"
-          }
-        }
-      }
-    },
-    "Choose devices to remove": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "选择要移除的设备"
           }
         }
       }
@@ -6794,16 +6754,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "用 VPN Sync 打开它，并输入 Mac 上显示的口令。"
-          }
-        }
-      }
-    },
-    "Open ~/Desktop/%@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打开 ~/Desktop/%@"
           }
         }
       }
@@ -15755,16 +15705,6 @@
         }
       }
     },
-    "People: devices that belong together, with one limit": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "人员：属于同一个人的设备，共用一个限额"
-          }
-        }
-      }
-    },
     "People…": {
       "localizations": {
         "zh-Hans": {
@@ -17025,7 +16965,47 @@
         }
       }
     },
-    "www.microsoft.com": {}
+    "www.microsoft.com": {},
+    "Batch Add…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "批量添加…"
+          }
+        }
+      }
+    },
+    "Batch Remove…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "批量移除…"
+          }
+        }
+      }
+    },
+    "More": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多"
+          }
+        }
+      }
+    },
+    "Add or remove several devices, people, the profiles' folder": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "批量添加或移除设备、人员、配置文件所在文件夹"
+          }
+        }
+      }
+    }
   },
   "version": "1.0"
 }

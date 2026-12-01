@@ -34,18 +34,13 @@ extension UsageState {
 }
 
 /// People and grouping, in the device toolbar.
-struct PeopleMenu: View {
+struct PeopleMenuItems: View {
     @EnvironmentObject var m: Model
     @AppStorage("groupByPerson") private var grouped = false
     var body: some View {
-        Menu {
-            Button("People…") { m.open(.people) }
-            Toggle("Group by Person", isOn: $grouped)
-                .disabled(m.usage?.person.isEmpty ?? true)
-        } label: { LucideIcon("users") }
-            .menuStyle(.button).menuIndicator(.hidden).glassButton().fixedSize()
-            .help("People: devices that belong together, with one limit")
-            .accessibilityLabel("People")
+        Button("People…") { m.open(.people) }
+        Toggle("Group by Person", isOn: $grouped)
+            .disabled(m.usage?.person.isEmpty ?? true)
     }
 }
 
@@ -146,7 +141,7 @@ struct PeopleSheet: View {
                 } else {
                     ViewThatFits(in: .vertical) {
                         cards(people, u)
-                        ScrollView { cards(people, u).padding(.trailing, 6) }
+                        ScrollView { cards(people, u) }
                     }
                     .frame(maxHeight: 420)
                 }

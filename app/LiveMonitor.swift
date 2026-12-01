@@ -758,6 +758,7 @@ struct ActivityView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .scrollFade(tall ? 28 : 14)
                 .frame(maxHeight: tall ? .infinity : 104)
             }
         }

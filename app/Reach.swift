@@ -86,18 +86,25 @@ extension Model {
         let before = reachAlerted[s] ?? []
         reachAlerted[s] = blocked
         guard notify else { return }
-        let working = Array(Set(r.probes.filter { $0.vpn != "ssh" && $0.result.ok }.map { portLabel($0.vpn) })).sorted()
         let newly = r.probes.filter { blocked.contains($0.id) && !before.contains($0.id) }
         if !newly.isEmpty {
             let names = ListFormatter.localizedString(byJoining: newly.map(label))
             Notifier.shared.postInfo(id: "\(s)/reach", title: String(localized: "\(names) on \(s) doesn't answer from \(r.network)"),
-                body: getsThrough(working, server: s))
+                body: getsThrough(working(r, blocked: blocked), server: s))
         }
         let back = r.probes.filter { before.contains($0.id) && $0.result.ok }
         if !back.isEmpty {
             Notifier.shared.postInfo(id: "\(s)/reach", title: String(localized: "\(ListFormatter.localizedString(byJoining: back.map(label))) on \(s) answers again"),
                                      body: String(localized: "From \(r.network)."))
         }
+    }
+
+    /// The VPNs that answer. One that has another port blocked is named with the port that works.
+    func working(_ r: ProbeReport, blocked: Set<String>) -> [String] {
+        let partly = Set(r.probes.filter { blocked.contains($0.id) }.map(\.vpn))
+        return Array(Set(r.probes.filter { $0.vpn != "ssh" && $0.result.ok }.map {
+            partly.contains($0.vpn) ? "\(portLabel($0.vpn)) \($0.proto.uppercased()) \($0.port)" : portLabel($0.vpn)
+        })).sorted()
     }
 
     /// "This network may be blocking it. OpenVPN still gets through: use that profile for now."
@@ -143,13 +150,12 @@ struct ReachBanner: View {
     var body: some View {
         let blocked = (m.reach[server]?.probes ?? []).filter { (m.reachAlerted[server] ?? []).contains($0.id) }
         if let r = m.reach[server], !blocked.isEmpty {
-            let working = Array(Set(r.probes.filter { $0.vpn != "ssh" && $0.result.ok }.map { portLabel($0.vpn) })).sorted()
             HStack(spacing: 12) {
                 LucideIcon("shield-alert", size: 16).foregroundStyle(.orange)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(ListFormatter.localizedString(byJoining: blocked.map(m.label))) doesn't answer from \(r.network)")
                         .font(.callout.weight(.semibold))
-                    Text(m.getsThrough(working, server: server))
+                    Text(m.getsThrough(m.working(r, blocked: Set(blocked.map(\.id))), server: server))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     NetworkHint(server: server)
                 }

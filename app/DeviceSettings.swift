@@ -127,6 +127,9 @@ struct RulesLine: View {
     @EnvironmentObject var m: Model
     let name: String
     @AppStorage("groupByPerson") private var grouped = false
+    static func shown(_ name: String, _ u: UsageState?, grouped: Bool) -> Bool {
+        (!grouped && u?.person[name] != nil) || u?.caps[name] != nil || u?.hours[name] != nil
+    }
     var body: some View {
         let u = m.usage
         let person = grouped ? nil : u?.person[name], cap = u?.caps[name], hours = u?.hours[name]

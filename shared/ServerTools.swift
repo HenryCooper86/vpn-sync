@@ -1,7 +1,7 @@
 // Shared by the Mac and iPhone apps, and the demo command (Foundation only).
 import Foundation
 
-/// The server tools that belong to this version of the apps (server/lib/VERSION; a test compares them).
+/// The server tools that belong to these apps (server/lib/VERSION; a test compares them).
 enum ServerTools {
     static let version = "1.2.0"
     enum State: Equatable { case current, older, newer }

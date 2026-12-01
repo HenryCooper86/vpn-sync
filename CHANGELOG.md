@@ -1,5 +1,17 @@
 # Release notes
 
+## 1.2.1 (1 December 2026)
+
+The Mac app's look:
+- Windows have a deeper background, so text is easier to read. No scroll bars; a list that goes on fades at its edge.
+- Devices: Pinned, Online and Offline apart, shorter rows, speeds in line. What kind of device it is shows when you
+  point at it. Batch Add, Batch Remove, People and Open Folder are in the **…** menu.
+- Light mode: buttons that were white on white can be read.
+- Times in the 24-hour report no longer break in the middle.
+- When one of a VPN's ports is blocked and another works, the message names the one that works.
+
+The iPhone app, the command and the server tools are the same as in 1.2.0.
+
 ## 1.2.0 (1 December 2026)
 
 **Limits that hold**

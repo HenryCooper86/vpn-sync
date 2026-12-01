@@ -777,7 +777,7 @@ struct InstallPanel: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(14)
-                .glassPanel(18)
+                .glassPanel(16)
             }
             if !hasOVPN || !hasWG {
                 VStack(alignment: .leading, spacing: 0) {
@@ -814,7 +814,7 @@ struct InstallPanel: View {
                     }
                     .padding(14)
                 }
-                .glassPanel(18)
+                .glassPanel(16)
             }
             if hasOVPN && hasWG {
                 Text(hasTools ? "Everything is installed. Running setup again updates the server tools and keeps all VPN settings and devices."
@@ -834,7 +834,7 @@ struct InstallPanel: View {
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(14)
-                .glassPanel(18)
+                .glassPanel(16)
             }
             if let problem { Text(problem).font(.callout).foregroundStyle(.red) }
             HStack {

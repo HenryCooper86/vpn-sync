@@ -107,7 +107,7 @@ struct MenuBarPanel: View {
                 Text("No servers yet. Open VPN Sync to add one.")
                     .font(.callout).foregroundStyle(.secondary)
                     .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                    .glassPanel(18)
+                    .glassPanel(16)
             } else {
                 ScrollView {
                     VStack(spacing: 10) {
@@ -284,7 +284,7 @@ struct MenuBarPanel: View {
             PanelLimits(m: m, server: s) { showMainWindow(openWindow) }
         }
         .padding(12)
-        .glassPanel(18)
+        .glassPanel(16)
     }
 
     private func renameProblem(_ s: String) -> String? {

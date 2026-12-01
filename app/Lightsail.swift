@@ -140,7 +140,7 @@ struct StoppedBanner: View {
                 }
             }
             .padding(14)
-            .glassPanel(18, tint: .orange)
+            .glassPanel(16, tint: .orange)
         }
     }
 }

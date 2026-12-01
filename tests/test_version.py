@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The version is the same wherever it's written: python3 tests/test_version.py"""
+"""The versions belong together: python3 tests/test_version.py"""
 import os, re, unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -10,16 +10,20 @@ def read(*p):
 
 
 class Version(unittest.TestCase):
-    def test_the_same_everywhere(self):
+    def test_they_belong_together(self):
         v = read("server", "lib", "VERSION").strip()
         self.assertRegex(v, r"^\d+(\.\d+){1,3}$")
         self.assertEqual(re.search(r'enum ServerTools \{\s+static let version = "([^"]+)"', read("shared", "ServerTools.swift")).group(1), v)
-        self.assertEqual(re.search(r"CFBundleShortVersionString</key><string>([^<]+)<", read("app", "Info.plist")).group(1), v)
-        self.assertEqual(set(re.findall(r"MARKETING_VERSION = ([^;]+);", read("ios", "VPNSyncPhone.xcodeproj", "project.pbxproj"))), {v})
+        mac = re.search(r"CFBundleShortVersionString</key><string>([^<]+)<", read("app", "Info.plist")).group(1)
+        phone = set(re.findall(r"MARKETING_VERSION = ([^;]+);", read("ios", "VPNSyncPhone.xcodeproj", "project.pbxproj")))
+        self.assertEqual(len(phone), 1)
+        # an app can have a fix (1.2.1) that the server tools (1.2.0) don't need, so nobody is asked to update those
+        num = lambda x: [int(n) for n in x.split(".")]
+        for app in (mac, *phone):
+            self.assertEqual(num(app)[:2], num(v)[:2])
+            self.assertGreaterEqual(num(app), num(v))
+            self.assertIn("## %s" % app, read("CHANGELOG.md"))
         self.assertIn("## %s" % v, read("CHANGELOG.md"))
-        # the build number is one for both apps
-        self.assertEqual(set(re.findall(r"CURRENT_PROJECT_VERSION = ([^;]+);", read("ios", "VPNSyncPhone.xcodeproj", "project.pbxproj"))),
-                         {re.search(r"CFBundleVersion</key><string>([^<]+)<", read("app", "Info.plist")).group(1)})
 
 
 if __name__ == "__main__":

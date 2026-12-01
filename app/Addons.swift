@@ -67,7 +67,6 @@ struct AddonsSheet: View {
                         section("Services", services)
                         customSection
                     }
-                    .padding(.trailing, 6)
                 }
                 .frame(maxHeight: 440)
             }

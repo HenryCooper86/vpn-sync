@@ -56,6 +56,7 @@ struct Themed<Content: View>: View {
     var body: some View {
         let t = resolved
         content
+            .scrollIndicators(.never)     // everything still scrolls; the bars are only drawn over the content
             .background { if backdrop { Backdrop().ignoresSafeArea() } }
             .environment(\.theme, t)      // outermost, so the backdrop sees it too
             .onAppear { apply() }
@@ -82,13 +83,13 @@ struct Themed<Content: View>: View {
 // MARK: - Backdrop
 
 /// What sits behind the glass: a live blur of whatever is behind the window (desktop, other
-/// windows), like macOS sidebars, with only a faint tint on top.
+/// windows), under a tint deep enough to read on.
 struct Backdrop: View {
     @Environment(\.theme) private var t
     var body: some View {
         ZStack {
             WindowBlur()
-            tint.opacity(t.dark ? 0.10 : 0.08)
+            tint.opacity(t.dark ? 0.72 : 0.60)
         }
     }
 
@@ -144,7 +145,7 @@ final class SeeThroughBlur: NSVisualEffectView {
 
 extension View {
     /// A Liquid Glass panel (macOS 26+), or a material panel with a hairline rim before that.
-    @ViewBuilder func glassPanel(_ radius: CGFloat = 22, tint: Color? = nil) -> some View {
+    @ViewBuilder func glassPanel(_ radius: CGFloat = 20, tint: Color? = nil) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if #available(macOS 26.0, *) {
             self.glassEffect(tint.map { Glass.regular.tint($0.opacity(0.22)) } ?? .regular, in: shape)
@@ -169,8 +170,7 @@ extension View {
     /// accent marks the one or two main actions on screen.
     @ViewBuilder func glassButton(prominent: Bool = false) -> some View {
         if #available(macOS 26.0, *) {
-            // .clear, not nil: a nil tint falls back to the system accent colour in active windows
-            if prominent { self.buttonStyle(.glassProminent).tint(.accentColor) } else { self.buttonStyle(.glass).tint(.clear) }
+            if prominent { self.buttonStyle(.glassProminent).tint(.accentColor) } else { self.buttonStyle(ClearGlassButtonStyle()) }
         } else {
             if prominent { self.buttonStyle(.borderedProminent).tint(.accentColor) } else { self.buttonStyle(.bordered) }
         }
@@ -184,9 +184,15 @@ extension View {
 
 /// Ordinary buttons in sheets and Settings: clear glass (macOS 26+), bordered before that.
 struct ClearGlassButtonStyle: PrimitiveButtonStyle {
+    @Environment(\.isEnabled) private var enabled
     @ViewBuilder func makeBody(configuration: Configuration) -> some View {
         if #available(macOS 26.0, *) {
-            Button(configuration).buttonStyle(.glass).tint(.clear)
+            // .clear, not nil: a nil tint falls back to the system accent colour in active windows.
+            // The label's colour is set because a clear tint makes it white, in light mode too.
+            Button(role: configuration.role, action: configuration.trigger) {
+                configuration.label.foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.7))
+            }
+            .buttonStyle(.glass).tint(.clear)
         } else {
             Button(configuration).buttonStyle(.bordered)
         }
@@ -198,7 +204,40 @@ extension View {
     /// the accent with glassButton(prominent: true)).
     func glassSheet() -> some View {
         self.buttonStyle(ClearGlassButtonStyle())
+            .scrollIndicators(.never)
             .background { Backdrop().ignoresSafeArea() }
+    }
+
+    /// Without scroll bars: the edge of a list that goes on fades out, so it's clear there is more (macOS 15+).
+    @ViewBuilder func scrollFade(_ height: CGFloat = 28) -> some View {
+        if #available(macOS 15.0, *) { modifier(ScrollFade(height: height)) } else { self }
+    }
+}
+
+@available(macOS 15.0, *)
+private struct ScrollFade: ViewModifier {
+    let height: CGFloat
+    @State private var above = false
+    @State private var below = false
+
+    private struct Edges: Equatable { var above: Bool, below: Bool }
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Edges.self) { g in
+                Edges(above: g.visibleRect.minY > 2, below: g.contentSize.height - g.visibleRect.maxY > 2)
+            } action: { _, e in
+                above = e.above; below = e.below
+            }
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.black.opacity(above ? 0 : 1), .black], startPoint: .top, endPoint: .bottom).frame(height: height)
+                    Color.black
+                    LinearGradient(colors: [.black, .black.opacity(below ? 0 : 1)], startPoint: .top, endPoint: .bottom).frame(height: height)
+                }
+                .animation(.easeOut(duration: 0.15), value: above)
+                .animation(.easeOut(duration: 0.15), value: below)
+            }
     }
 }
 
@@ -232,7 +271,7 @@ struct SignalOrb: View {
             Circle()
                 .fill(AngularGradient(colors: [Color.accentColor, Color.accentColor.opacity(0.35), t.glowB, Color.accentColor], center: .center))
                 .blur(radius: size * 0.18)
-                .opacity(live ? 0.6 : 0.15)
+                .opacity(live ? 0.35 : 0.10)
                 .scaleEffect(1.05)
             if ripple > 0 { RippleRing(color: t.online).id(ripple) }
             Circle()
@@ -285,8 +324,8 @@ struct DeviceAvatar: View {
 
     var body: some View {
         let h = Double(stableHash(name) % 1000) / 1000
-        let top = Color(hue: h, saturation: 0.30, brightness: t.dark ? 0.66 : 0.74)
-        let bottom = Color(hue: h, saturation: 0.40, brightness: t.dark ? 0.46 : 0.56)
+        let top = Color(hue: h, saturation: 0.26, brightness: t.dark ? 0.54 : 0.72)
+        let bottom = Color(hue: h, saturation: 0.34, brightness: t.dark ? 0.38 : 0.54)
         ZStack {
             Circle().fill(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom))
             Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1)
