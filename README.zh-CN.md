@@ -55,13 +55,13 @@
 </table>
 
 <p align="center">
-  <img src="docs/images/iphone-tour.gif" alt="iPhone 应用" width="250">
+  <img src="docs/images/iphone-tour.gif" alt="iPhone 应用" width="195">
   &nbsp;
-  <img src="docs/images/iphone-server.png" alt="iPhone 上的服务器" width="250">
+  <img src="docs/images/iphone-server.png" alt="iPhone 上的服务器" width="195">
   &nbsp;
-  <img src="docs/images/iphone-device.png" alt="iPhone 上的设备" width="250">
+  <img src="docs/images/iphone-device.png" alt="iPhone 上的设备" width="195">
   &nbsp;
-  <img src="docs/images/iphone-networks.png" alt="每个网络上哪些可用" width="250">
+  <img src="docs/images/iphone-networks.png" alt="每个网络上哪些可用" width="195">
 </p>
 
 <details>
