@@ -57,13 +57,13 @@ Every feature in detail: **[the guide](docs/guide.md)**.
 </table>
 
 <p align="center">
-  <img src="docs/images/iphone-tour.gif" alt="The iPhone app" width="250">
+  <img src="docs/images/iphone-tour.gif" alt="The iPhone app" width="195">
   &nbsp;
-  <img src="docs/images/iphone-server.png" alt="A server on the iPhone" width="250">
+  <img src="docs/images/iphone-server.png" alt="A server on the iPhone" width="195">
   &nbsp;
-  <img src="docs/images/iphone-device.png" alt="A device on the iPhone" width="250">
+  <img src="docs/images/iphone-device.png" alt="A device on the iPhone" width="195">
   &nbsp;
-  <img src="docs/images/iphone-networks.png" alt="What works on each network" width="250">
+  <img src="docs/images/iphone-networks.png" alt="What works on each network" width="195">
 </p>
 
 <details>

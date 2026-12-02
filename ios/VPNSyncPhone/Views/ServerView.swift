@@ -133,11 +133,11 @@ struct ServerView: View {
             guard d != nil else { return }
             selected = nil; adding = false; reporting = false; people = false; networks = false; removing = nil; confirm = nil; powerHelp = false; confirmUpdate = false
         }
-        .sheet(item: $selected) { d in DeviceSheet(server: name, device: d, live: live) }
+        .screenSheet(item: $selected) { d in DeviceSheet(server: name, device: d, live: live) }
         .sheet(isPresented: $adding) { AddDeviceSheet(server: name, live: live) }
         .sheet(isPresented: $reporting) { ServerReportSheet(server: name, live: live) }
-        .sheet(isPresented: $people) { PeopleSheet(server: name, live: live) }
-        .sheet(isPresented: $networks) { NetworksSheet(server: name, extras: extras) }
+        .screenSheet(isPresented: $people) { PeopleSheet(server: name, live: live) }
+        .screenSheet(isPresented: $networks) { NetworksSheet(server: name, extras: extras) }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
             if let a = confirm {
                 Button(confirmButtonTitle(a), role: a.action == "start" ? nil : .destructive) { run(a) }
@@ -690,4 +690,24 @@ struct ServerView: View {
         }
         #endif
     }
+}
+
+extension View {
+    /// Test hook (DEBUG): with -fullScreenSheets YES these sheets cover the whole screen, for
+    /// screenshots: a sheet's rounded bottom corners show the screen behind it.
+    @ViewBuilder func screenSheet<C: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> C) -> some View {
+        if fullScreenSheets { fullScreenCover(isPresented: isPresented, content: content) } else { sheet(isPresented: isPresented, content: content) }
+    }
+
+    @ViewBuilder func screenSheet<Item: Identifiable, C: View>(item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> C) -> some View {
+        if fullScreenSheets { fullScreenCover(item: item, content: content) } else { sheet(item: item, content: content) }
+    }
+}
+
+private var fullScreenSheets: Bool {
+    #if DEBUG
+    UserDefaults.standard.bool(forKey: "fullScreenSheets")
+    #else
+    false
+    #endif
 }
