@@ -1,5 +1,33 @@
 # Release notes
 
+## 1.2.3 (2 December 2026)
+
+Fixes from a review and a walk-through of both apps.
+
+**Mac**
+- The menu bar panel no longer cuts a device's address in half: when "WireGuard from…" doesn't fit, it shows the
+  flag and the whole address, and pointing at it shows the rest.
+- Remove mode's buttons are never cut off. Hidden password fields show where to type.
+- An add-on can't be installed on a port another VPN already uses: it says which one.
+- **Start All** and **Start Server** are greyed out while everything already runs.
+- A name that differs only in capital letters (IPAD and ipad, Alex and alex) is the same device or person.
+- A device name can't start with -, and a server can't be named after a vpn-sync command; both say why.
+- A report that fails to refresh keeps the last one. A backup made this minute counts as made.
+- VoiceOver reads the names of icon buttons and checkboxes.
+
+**iPhone**
+- Server cards show add-on VPNs such as Hysteria2, and as many online names as fit, then "and 2 more".
+- Adding a device lists the VPNs the server really has.
+- The same rules for capital letters in names as on the Mac.
+
+**Both**
+- "OpenVPN and Reality work", not "works", when a network blocks one VPN and several others work.
+
+**Server**
+- A subscription renewal no longer holds up other tools while it waits for its certificate.
+
+After updating the apps, update each server's tools (Traffic tab → Upkeep, or `vpn-sync update <server> tools`).
+
 ## 1.2.2 (1 December 2026)
 
 - Mac: a Lightsail server that runs at the same address but doesn't answer is called that, with **Restart Server…**,
