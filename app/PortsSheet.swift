@@ -34,33 +34,35 @@ struct ChangePortsSheet: View {
     private var hasReality: Bool { current("reality") != nil }
     /// Reality's XHTTP port: the server reports it after the first.
     private var xhttp: ServerPort? { ports.filter { $0.vpn == "reality" }.dropFirst().first }
-    private var realityChanged: Bool { current("reality").map { String($0.port) != realityPort } ?? false }
+    private var realityChanged: Bool { current("reality").map { $0.port != valid(realityPort) } ?? false }
     private var siteChanged: Bool { hasReality && siteNow != nil && siteTyped != siteNow }
     private var siteTyped: String { site.trimmingCharacters(in: .whitespaces).lowercased() }
     private var xhChanged: Bool {
         guard hasReality else { return false }
         guard let x = xhttp else { return xhOn }
-        return !xhOn || String(x.port) != xhPort
+        return !xhOn || x.port != valid(xhPort)
     }
     /// OpenVPN's second listener: the server reports it after the first.
     private var fallback: ServerPort? { ports.filter { $0.vpn == "openvpn" }.dropFirst().first }
     private var fbChanged: Bool {
         guard let f = fallback else { return fbOn }
-        return !fbOn || String(f.port) != fbPort || f.proto != fbProto
+        return !fbOn || f.port != valid(fbPort) || f.proto != fbProto
     }
     private var anyChange: Bool { ovpnChanged || wgChanged || fbChanged || realityChanged || siteChanged || xhChanged }
     private var lightsail: Bool { m.isLightsail(server) }
 
     private var ovpnChanged: Bool {
         guard let c = current("openvpn") else { return false }
-        return String(c.port) != ovpnPort || c.proto != ovpnProto
+        return c.port != valid(ovpnPort) || c.proto != ovpnProto
     }
     private var wgChanged: Bool {
         guard let c = current("wireguard") else { return false }
-        return String(c.port) != wgPort
+        return c.port != valid(wgPort)
     }
 
     private func valid(_ s: String) -> Int? { Int(s).flatMap { (1...65535).contains($0) ? $0 : nil } }
+    /// The port as the server takes it: "08443" and "+8443" are 8443.
+    private func arg(_ s: String) -> String { valid(s).map(String.init) ?? s }
 
     /// Why the ports as typed can't be used, or nil.
     private var problem: String? {
@@ -72,7 +74,7 @@ struct ChangePortsSheet: View {
         }
         if fbOn {
             guard let p = valid(fbPort) else { return String(localized: "The second OpenVPN port must be 1–65535.") }
-            if fbProto == ovpnProto && String(p) == ovpnPort { return String(localized: "The second port can't be the same as the first.") }
+            if fbProto == ovpnProto && p == valid(ovpnPort) { return String(localized: "The second port can't be the same as the first.") }
             if fbProto == "tcp" && ssh.contains(p) { return String(localized: "TCP \(String(p)) is SSH's port.") }
             if fbProto == "udp" && hasWG && valid(wgPort) == p { return String(localized: "OpenVPN and WireGuard can't both use UDP \(String(p)).") }
         }
@@ -88,7 +90,7 @@ struct ChangePortsSheet: View {
                 guard let x = valid(xhPort) else { return String(localized: "XHTTP's port must be 1–65535.") }
                 if x == p { return String(localized: "XHTTP needs a port of its own.") }
                 if ssh.contains(x) { return String(localized: "TCP \(String(x)) is SSH's port.") }
-                if hasOVPN && ovpnProto == "tcp" && valid(ovpnPort) == x { return String(localized: "OpenVPN and Reality can't both use TCP \(String(x)).") }
+                if hasOVPN && ovpnProto == "tcp" && valid(ovpnPort) == x || fbOn && fbProto == "tcp" && valid(fbPort) == x { return String(localized: "OpenVPN and Reality can't both use TCP \(String(x)).") }
             }
         }
         return nil
@@ -184,7 +186,8 @@ struct ChangePortsSheet: View {
 
             if working || !m.opLog.isEmpty && (error != nil || !done.isEmpty) { OutputView(text: m.opLog, height: 170) }
             if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
-            if !done.isEmpty && error == nil {
+            if !done.isEmpty {
+                // (also after a failure: what changed before it stays changed)
                 Text(done.joined(separator: " ")).font(.callout).foregroundStyle(.green).fixedSize(horizontal: false, vertical: true)
             }
 
@@ -232,15 +235,15 @@ struct ChangePortsSheet: View {
         var steps: [[String]] = []
         // (what moves away first: its port may be the next one's)
         if xhChanged, !xhOn { steps.append(["reality", server, "xhttp", "off"]) }
-        if realityChanged { steps.append(["ports", "set", server, "reality", realityPort]) }
-        if ovpnChanged { steps.append(["ports", "set", server, "openvpn", ovpnPort, ovpnProto]) }
-        if wgChanged { steps.append(["ports", "set", server, "wireguard", wgPort]) }
+        if realityChanged { steps.append(["ports", "set", server, "reality", arg(realityPort)]) }
+        if ovpnChanged { steps.append(["ports", "set", server, "openvpn", arg(ovpnPort), ovpnProto]) }
+        if wgChanged { steps.append(["ports", "set", server, "wireguard", arg(wgPort)]) }
         if fbChanged {
             if fallback != nil { steps.append(["ports", "fallback", server, "off"]) }
-            if fbOn { steps.append(["ports", "fallback", server, "on", fbProto, fbPort]) }
+            if fbOn { steps.append(["ports", "fallback", server, "on", fbProto, arg(fbPort)]) }
         }
         if siteChanged { steps.append(["reality", server, "site", siteTyped]) }
-        if xhChanged, xhOn { steps.append(["reality", server, "xhttp", "on", xhPort]) }
+        if xhChanged, xhOn { steps.append(["reality", server, "xhttp", "on", arg(xhPort)]) }
         Task {
             var log = ""
             for args in steps {

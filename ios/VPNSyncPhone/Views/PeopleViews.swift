@@ -153,7 +153,7 @@ private struct AssignSheet: View {
     @State private var error: String?
 
     private var who: String? { person ?? ServerText.clean(name) }
-    private var taken: Bool { person == nil && live.usage?.people.contains { $0.name == who } == true }
+    private var taken: Bool { person == nil && live.usage?.people.contains { $0.name.lowercased() == who?.lowercased() } == true }
 
     var body: some View {
         NavigationStack {

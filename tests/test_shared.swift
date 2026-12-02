@@ -46,6 +46,7 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         }
         liveState()
         deviceKinds()
+        utf8Pieces()
         report()
         subscriptions()
         rules()
@@ -130,13 +131,28 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
 
     // MARK: kinds of device
 
+    static func utf8Pieces() {
+        let text = "WG 客厅-tv 😀 ok\n", bytes = Array(text.utf8)
+        for cut in 0...bytes.count {          // split anywhere, even inside a character
+            let p = UTF8Pieces()
+            check("split at \(cut)", p.next(Data(bytes[..<cut])) + p.next(Data(bytes[cut...])) + p.rest(), text)
+        }
+        let p = UTF8Pieces()
+        check("one byte at a time", bytes.map { p.next(Data([$0])) }.joined() + p.rest(), text)
+        check("a damaged end", p.next(Data([0x61, 0xE5, 0xAE])) + p.rest(), "a\u{FFFD}")
+    }
+
     static func deviceKinds() {
         for (n, p, k) in [("tv", "android", DeviceKind.androidTV), ("pixel", "android", .androidPhone), ("galaxy-tab", "android", .tablet), ("my-ipad", "ios", .ipad),
-                          ("appletv", "ios", .appleTV), ("work-laptop", "win", .windows), ("nas", "linux", .linux), ("macbook-pro", "-", .mac)] {
+                          ("appletv", "ios", .appleTV), ("work-laptop", "win", .windows), ("nas", "linux", .linux), ("macbook-pro", "-", .mac),
+                          ("Matvey-android", "android", .androidPhone), ("Matvey-iphone", "ios", .iphone), ("SamsungTV", "android", .androidTV)] {
             check("\(n) on \(p)", DeviceKind.of(n, platform: p), k)
         }
         for (n, k) in [("alex-iphone", DeviceKind.iphone), ("kids-tablet", .tablet), ("tab2", .tablet), ("stable", .unknown), ("living-room-tv", .tv), ("shield", .androidTV), ("imac", .mac),
-                       ("office-pc", .windows), ("pc1", .windows), ("chromebook", .laptop), ("ubuntu-box", .linux), ("phone2", .phone), ("router", .unknown)] {
+                       ("office-pc", .windows), ("pc1", .windows), ("chromebook", .laptop), ("ubuntu-box", .linux), ("phone2", .phone), ("router", .unknown),
+                       ("Tvrtko-phone", .phone), ("Matvey-laptop", .laptop), ("Mackenzie-phone", .phone), ("henrys-mac", .mac), ("MacBookAir", .mac), ("tv2", .tv),
+                       ("workmac", .mac), ("mymac", .mac), ("macair", .mac), ("imacpro", .mac), ("macvm", .mac), ("mymacbook", .mac), ("mac-mini", .mac),
+                       ("tvroom", .tv), ("tvstick", .tv), ("mitvbox", .tv), ("TVBedroom", .tv), ("tvos", .tv), ("LGTV", .tv), ("samsung-tv", .tv)] {
             check("\(n)", DeviceKind.of(n, platform: nil), k)
         }
         // what the Mac saved as the user's choice

@@ -490,7 +490,7 @@ struct TrafficView: View {
                 }
             }
             Menu { LimitMenuItems(m: m, server: m.server, name: name) } label: {
-                LucideIcon("ellipsis", size: 13).foregroundStyle(.secondary).frame(width: 20, height: 20)
+                LucideIcon("ellipsis", size: 13, label: String(localized: "Limit options for \(name)")).foregroundStyle(.secondary).frame(width: 20, height: 20)
             }
             .fullLabelMenu()
             .disabled(m.busy)

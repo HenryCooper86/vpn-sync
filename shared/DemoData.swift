@@ -257,9 +257,10 @@ enum DemoData {
         return s.devices.map { "DEVICE\t\($0.name)\t1\t1\t0" }
     }
 
-    /// Fake profile files for a device (no real keys).
+    /// Fake profile files for a device (no real keys); also one added in the demo (vpn-sync --add).
     static func profiles(_ device: String, server name: String) -> [(file: String, text: String)] {
-        guard let s = server(name), let i = s.devices.firstIndex(where: { $0.name == device }) else { return [] }
+        guard let s = server(name) else { return [] }
+        let i = s.devices.firstIndex(where: { $0.name == device }) ?? s.devices.count
         func key(_ seed: String) -> String {
             var h: UInt64 = 1469598103934665603
             for b in (seed + device + name).utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }
@@ -267,7 +268,6 @@ enum DemoData {
             for _ in 0..<32 { h = h &* 6364136223846793005 &+ 1442695040888963407; bytes.append(UInt8(truncatingIfNeeded: h >> 33)) }
             return Data(bytes).base64EncodedString()
         }
-        let d = s.devices[i]
         let out: [(String, String)] = [
             ("\(device).conf", """
             [Interface]
@@ -294,7 +294,7 @@ enum DemoData {
             persist-tun
             remote-cert-tls server
             cipher AES-256-GCM
-            # demo profile for \(d.name): certificates and keys left out
+            # demo profile for \(device): certificates and keys left out
 
             """),
         ]

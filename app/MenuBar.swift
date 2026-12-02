@@ -189,7 +189,7 @@ struct MenuBarPanel: View {
                 Button {
                     removeError = nil; confirmRemove = nil
                     if renaming == s { renaming = nil } else { renaming = s; newName = s; nameFocused = true }
-                } label: { LucideIcon("pencil") }
+                } label: { LucideIcon("pencil", label: String(localized: "Rename \(s)")) }
                     .buttonStyle(.borderless).foregroundStyle(.secondary)
                     .disabled(removing || m.busy)
                     .help("Rename \(s)")
@@ -197,7 +197,7 @@ struct MenuBarPanel: View {
                 Button {
                     removeError = nil; renaming = nil
                     confirmRemove = (confirmRemove == s ? nil : s)
-                } label: { LucideIcon("trash-2") }
+                } label: { LucideIcon("trash-2", label: String(localized: "Remove \(s) from VPN Sync")) }
                     .buttonStyle(.borderless).foregroundStyle(.secondary)
                     .disabled(removing || m.busy)
                     .help("Remove \(s) from VPN Sync")
@@ -259,9 +259,13 @@ struct MenuBarPanel: View {
                                         DeviceTitle(name: d.name, label: m.deviceLabel(d.name, server: s), size: 13)
                                         if let p = m.usageByServer[s]?.paused[d.name] { PausedBadge(info: p) }
                                     }
-                                    // shortened in the middle, so the device's port at the end stays visible
-                                    Text(d.via).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                        .minimumScaleFactor(0.85).truncationMode(.middle).help(d.via)
+                                    // "WireGuard from 🇬🇧 1.2.3.4:5678" when it fits, else the flag and address
+                                    // (shortened in the middle, so the device's port at the end stays visible)
+                                    ViewThatFits(in: .horizontal) {
+                                        Text(d.via).lineLimit(1).fixedSize()
+                                        Text(d.from).lineLimit(1).truncationMode(.middle)
+                                    }
+                                    .font(.caption).foregroundStyle(.secondary).help(d.via)
                                 }
                                 Spacer(minLength: 6)
                                 Sparkline(history: w?.deviceHistory[d.name] ?? [], name: d.name, width: 56, height: 20)
@@ -273,6 +277,7 @@ struct MenuBarPanel: View {
                                     .font(.system(size: 10, weight: .medium, design: .rounded))
                                     .monospacedDigit()
                                     .labelStyle(TightLabel())
+                                    .frame(minWidth: 58, alignment: .trailing)   // (the graphs line up)
                                 }
                             }
                         }
@@ -287,12 +292,7 @@ struct MenuBarPanel: View {
         .glassPanel(16)
     }
 
-    private func renameProblem(_ s: String) -> String? {
-        if newName.isEmpty { return String(localized: "Enter a name.") }
-        if !isValidServerName(newName) { return String(localized: "Use letters, numbers, - and _ (no spaces), up to 40.") }
-        if newName != s && m.servers.contains(where: { $0 != s && $0.lowercased() == newName.lowercased() }) { return String(localized: "“\(newName)” already exists.") }
-        return nil
-    }
+    private func renameProblem(_ s: String) -> String? { serverRenameProblem(s, to: newName, servers: m.servers) }
 
     private func rename(_ s: String) {
         guard renameProblem(s) == nil, newName != s, !removing else { return }
@@ -431,7 +431,7 @@ extension Notification.Name {
 struct SettingsButton: View {
     @Environment(\.openSettings) private var openSettings
     var body: some View {
-        Button { NSApp.activate(ignoringOtherApps: true); openSettings() } label: { LucideIcon("settings") }
+        Button { NSApp.activate(ignoringOtherApps: true); openSettings() } label: { LucideIcon("settings", label: String(localized: "Settings")) }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
             .help("Settings (⌘,): notifications, usage limits, iPhone export, Lightsail")

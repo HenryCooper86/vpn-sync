@@ -135,7 +135,7 @@ SSH2_DIR=${SSH2_DIR:-/etc/vpn-sync/ssh}
 ssh2_port() { cat "$SSH2_DIR/port" 2>/dev/null || true; }
 # port_owner PROTO PORT: what on this server is set up to use it, running or not (nothing: free)
 port_owner() {
-	local p="$1 $2" id
+	local p="$1 $2" id h
 	if [[ $1 == tcp ]] && sshd -T 2>/dev/null | awk -v p="$2" '$1=="port" && $2==p {f=1} END {exit !f}'; then echo SSH
 	elif [[ -f "$OVPN_SERVER_CONF" && "$(ovpn_proto "$OVPN_SERVER_CONF") $(ovpn_port "$OVPN_SERVER_CONF")" == "$p" ]]; then echo OpenVPN
 	elif [[ -f "$OVPN_FALLBACK_CONF" && "$(ovpn_proto "$OVPN_FALLBACK_CONF") $(ovpn_port "$OVPN_FALLBACK_CONF")" == "$p" ]]; then echo "OpenVPN's second port"
@@ -143,6 +143,8 @@ port_owner() {
 	elif have_reality && [[ " $(reality_ports) " == *" $p "* ]]; then echo "VLESS + Reality"
 	elif [[ "$p" == "tcp $(ssh2_port)" ]]; then echo "SSH's second port"
 	elif sub_on && [[ "$p" == "tcp 80" || "$p" == "tcp $(sub_get port)" ]]; then echo subscriptions
+	# the UDP ports Hysteria2's port hopping leads to its own: another VPN there wouldn't get its packets
+	elif [[ $1 == udp && $2 =~ ^[0-9]+$ ]] && h=$(addon_hop hysteria2) && [[ -n "$h" ]] && (( $2 >= ${h%-*} && $2 <= ${h#*-} )); then echo "Hysteria2's port hopping"
 	else
 		for id in $(addon_ids); do
 			[[ " $(addon_get "$id" PORTS) " == *" $p "* ]] && { addon_get "$id" NAME; return 0; }

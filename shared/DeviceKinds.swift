@@ -18,11 +18,11 @@ enum DeviceKind: String, CaseIterable, Identifiable {
     static func from(platform: String, name: String) -> DeviceKind? {
         let n = name.lowercased()
         switch platform.lowercased() {
-        case "ios": return n.contains("ipad") ? .ipad : (n.contains("tv") ? .appleTV : .iphone)
-        case "android": return n.contains("tv") ? .androidTV : (isTablet(n) ? .tablet : .androidPhone)
+        case "ios": return n.contains("ipad") ? .ipad : (isTV(n) ? .appleTV : .iphone)
+        case "android": return isTV(n) ? .androidTV : (isTablet(n) ? .tablet : .androidPhone)
         case "mac": return .mac
         case "win", "windows": return .windows
-        case "linux": return n.contains("tv") ? .tv : .linux
+        case "linux": return isTV(n) ? .tv : .linux
         default: return nil
         }
     }
@@ -35,9 +35,9 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         if has("iphone") { return .iphone }
         if has("appletv", "apple-tv", "apple_tv") { return .appleTV }
         if has("androidtv", "android-tv", "android_tv", "firetv", "fire-tv", "shield") { return .androidTV }
-        if has("tv") { return .tv }
+        if isTV(n) { return .tv }
         if isTablet(n) { return .tablet }
-        if has("mac") { return .mac }
+        if isMac(n) { return .mac }
         if has("android", "pixel", "galaxy", "samsung", "xiaomi", "huawei", "oneplus") { return .androidPhone }
         if has("windows", "win10", "win11", "desktop") || words(n).contains("pc") { return .windows }
         if has("linux", "ubuntu") { return .linux }
@@ -48,6 +48,18 @@ enum DeviceKind: String, CaseIterable, Identifiable {
 
     /// "tab" only as a word ("galaxy-tab", "tab2"): it's in "stable" and "table" too.
     private static func isTablet(_ n: String) -> Bool { n.contains("tablet") || n.contains("galaxytab") || words(n).contains("tab") }
+    /// "tv" at a word's start or end ("living-room-tv", "tv2", "samsungtv", "tvroom", "mitvbox"): not inside
+    /// a name ("matvey"), nor the names that start with it ("tvrtko", "tvrdy").
+    private static func isTV(_ n: String) -> Bool {
+        words(n).contains { w in w.hasSuffix("tv") || w.hasPrefix("tv") && !w.hasPrefix("tvrt") && !w.hasPrefix("tvrd") || ["tvbox", "tvstick", "mitv"].contains { w.contains($0) } }
+    }
+    /// "mac" at a word's end ("henrys-mac", "workmac"), or a Mac's own name ("macbookair", "imacpro", "macvm"):
+    /// not a name that only starts with it ("mackenzie").
+    private static func isMac(_ n: String) -> Bool {
+        words(n).contains { w in
+            w.hasSuffix("mac") || w.hasPrefix("imac") || ["macbook", "macmini", "macpro", "macstudio", "macair", "macos"].contains { w.contains($0) } || w == "macvm"
+        }
+    }
     private static func words(_ n: String) -> Set<Substring> { Set(n.split { !$0.isLetter }) }
 }
 

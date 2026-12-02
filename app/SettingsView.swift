@@ -277,7 +277,7 @@ struct LimitsSettings: View {
             }
             Menu {
                 LimitMenuItems(m: m, server: s, name: n, onEdit: { editing = $0 })
-            } label: { LucideIcon("ellipsis", size: 13).foregroundStyle(.secondary).frame(width: 18, height: 18) }
+            } label: { LucideIcon("ellipsis", size: 13, label: String(localized: "Limit options for \(n) on \(s)")).foregroundStyle(.secondary).frame(width: 18, height: 18) }
                 .fullLabelMenu()
                 .disabled(m.busy)
                 .accessibilityLabel("Limit options for \(n) on \(s)")
@@ -304,13 +304,13 @@ struct PhoneSettings: View {
                 Text("The VPN Sync iPhone app connects to your servers over SSH itself, so it needs their addresses and keys. Export them to an encrypted file, AirDrop it to the iPhone, open it with VPN Sync and type the passphrase.")
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(m.servers, id: \.self) { s in
-                    HStack {
-                        Toggle(s, isOn: Binding(get: { chosen.contains(s) }, set: { if $0 { chosen.insert(s) } else { chosen.remove(s) } }))
-                            .disabled(problems[s] != nil)
-                        Spacer()
-                        if let p = problems[s] { Text(p).font(.caption).foregroundStyle(.red) }
-                        else if let j = configValue("JUMP", server: s), !j.isEmpty { Text("through \(j)").font(.caption).foregroundStyle(.secondary) }
+                    // why it can't go, or its jump server, under the name: the switches stay in one column
+                    Toggle(isOn: Binding(get: { chosen.contains(s) }, set: { if $0 { chosen.insert(s) } else { chosen.remove(s) } })) {
+                        Text(s)
+                        if let p = problems[s] { Text(p).foregroundStyle(.red) }
+                        else if let j = configValue("JUMP", server: s), !j.isEmpty { Text("through \(j)") }
                     }
+                    .disabled(problems[s] != nil)
                 }
                 Toggle("Include the Lightsail key", isOn: $includeAWS)
                     .disabled(!hasAWS)
@@ -391,8 +391,8 @@ struct PhoneSettings: View {
     private func exported(_ s: String) throws -> ExportedServer {
         func v(_ k: String) -> String? { configValue(k, server: s).flatMap { $0.isEmpty ? nil : $0 } }
         guard let host = v("HOST"), let keyPath = v("SSH_KEY") else { throw ExportError(errorDescription: String(localized: "incomplete settings")) }
-        let path = keyPath.replacingOccurrences(of: "$HOME", with: NSHomeDirectory())
-            .replacingOccurrences(of: "~", with: NSHomeDirectory())
+        var path = keyPath.replacingOccurrences(of: "$HOME", with: NSHomeDirectory())
+        if path.hasPrefix("~/") { path = NSHomeDirectory() + path.dropFirst() }
         guard let key = try? String(contentsOfFile: path, encoding: .utf8) else { throw ExportError(errorDescription: String(localized: "key file not found")) }
         do { _ = try OpenSSHKey.ed25519(fromPEM: key) } catch { throw ExportError(errorDescription: error.localizedDescription) }
         let alias = v("HOST_ALIAS") ?? s.lowercased()
@@ -415,6 +415,10 @@ struct PhoneSettings: View {
     private func export() async {
         error = nil
         let aws = includeAWS ? await PhoneSettings.lightsailKey() : nil
+        if includeAWS, aws == nil, !isDemo {
+            error = String(localized: "The Lightsail key couldn't be read from this Mac's Keychain. Export without it, or add it again in Settings → Lightsail.")
+            return
+        }
         do {
             // a jump server travels with the servers that need it
             var names = chosen
@@ -464,7 +468,7 @@ struct LightsailSettings: View {
             }
             Section(savedKey == nil ? "Add a key" : "Replace the key") {
                 TextField("Access key ID", text: $keyID, prompt: Text("AKIA…"))
-                SecureField("Secret access key", text: $secret)
+                SecureField("Secret access key", text: $secret, prompt: Text(verbatim: "••••••••"))
                 HStack {
                     Text("Stored in your login Keychain, never in a file.").font(.caption).foregroundStyle(.secondary)
                     Spacer()

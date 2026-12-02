@@ -116,8 +116,15 @@ struct ServerCard: View {
             }
             let names = live.onlineNames.sorted()
             if !names.isEmpty {
-                Text(names.prefix(4).map(live.title).joined(separator: listSep) + (names.count > 4 ? String(localized: " and \(names.count - 4) more") : ""))
-                    .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                // as many names as fit on the line (up to 4), and how many more: never "and 1…"
+                ViewThatFits(in: .horizontal) {
+                    ForEach((1...min(4, names.count)).reversed(), id: \.self) { n in
+                        Text(names.prefix(n).map(live.title).joined(separator: listSep) + (names.count > n ? String(localized: " and \(names.count - n) more") : ""))
+                            .fixedSize()
+                    }
+                    Text(names.map(live.title).joined(separator: listSep)).lineLimit(1)
+                }
+                .font(.footnote).foregroundStyle(.secondary)
             }
             let a = live.limitAttention
             if a.paused + a.near > 0 {
@@ -146,21 +153,36 @@ struct ServerCard: View {
     }
 }
 
-/// OpenVPN · WireGuard · Reality dots.
+/// OpenVPN · WireGuard · Reality dots, then the add-on VPNs (Hysteria2…): "+2" for those that don't fit.
 struct ServicesStrip: View {
     @ObservedObject var live: ServerLive
     var body: some View {
-        HStack(spacing: 12) {
-            ForEach([("openvpn", "OpenVPN"), ("wireguard", "WireGuard"), ("reality", "Reality")], id: \.0) { key, label in
-                if let s = live.services[key], s.state != "missing" {
-                    HStack(spacing: 5) {
-                        StatusDot(color: s.state == "active" ? Palette.online : s.state == "failed" ? .red : .secondary,
-                                  on: s.state == "active", size: 7)
-                        Text(label).font(.caption.weight(.medium))
-                    }
+        let all = live.vpns
+        ViewThatFits(in: .horizontal) {
+            ForEach((0...max(0, all.count - 1)).reversed(), id: \.self) { shown in
+                HStack(spacing: 12) {
+                    ForEach(all.prefix(shown + 1), id: \.key) { dot($0.key, $0.label) }
+                    if shown + 1 < all.count { Text(verbatim: "+\(all.count - shown - 1)").font(.caption.weight(.medium)).foregroundStyle(.secondary) }
                 }
+                .fixedSize()
             }
         }
+    }
+    private func dot(_ key: String, _ label: String) -> some View {
+        let s = live.services[key]
+        return HStack(spacing: 5) {
+            StatusDot(color: s?.state == "active" ? Palette.online : s?.state == "failed" ? .red : .secondary,
+                      on: s?.state == "active", size: 7)
+            Text(label).font(.caption.weight(.medium))
+        }
+    }
+}
+
+extension ServerLive {
+    /// The VPNs this server has (installed, running or not): OpenVPN, WireGuard, Reality, then the add-ons.
+    var vpns: [(key: String, label: String)] {
+        ([("openvpn", "OpenVPN"), ("wireguard", "WireGuard"), ("reality", "Reality")] + addons.filter(\.isVPN).map { ($0.id, $0.name) })
+            .filter { services[$0.0].map { $0.state != "missing" } ?? false }
     }
 }
 

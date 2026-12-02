@@ -13,7 +13,6 @@ struct Theme: Identifiable, Equatable {
     let glowA: Color      // soft glow, one corner
     let glowB: Color      // soft glow, the other corner
     let online: Color     // "connected" (Apple system green)
-    var scheme: ColorScheme { dark ? .dark : .light }
 
     static let light = Theme(id: "light", dark: false,
         deep: Color(hex: 0xEEF0F4), glowA: Color(hex: 0xD8E3F1), glowB: Color(hex: 0xE5E1EE),

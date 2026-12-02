@@ -160,6 +160,31 @@ default:
             }
             continue
         }
+        // --add / --remove: the profiles in the Desktop folder come and go, as with the real thing
+        let home = ProcessInfo.processInfo.environment["VPNSYNC_HOME"].map { URL(fileURLWithPath: $0) }
+            ?? URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let folder = home.appendingPathComponent("Desktop/\(s)-\(d.ip)")
+        for (flag, adding) in [("--add", true), ("--remove", false)] {
+            guard let at = args.firstIndex(of: flag), at + 1 < args.count else { continue }
+            for n in args[at + 1].split(separator: ",").map(String.init) {
+                if adding {
+                    for p in DemoData.profiles(n, server: s) {
+                        let wg = p.file.hasSuffix(".conf")
+                        try? p.text.write(to: folder.appendingPathComponent("\(wg ? "WireGuard" : "OpenVPN")/\(p.file)"), atomically: true, encoding: .utf8)
+                        if wg, let png = qrPNG(p.text) { try? png.write(to: folder.appendingPathComponent("WireGuard/\(n)-wireguard-qr.png")) }
+                    }
+                } else {
+                    for f in ["OpenVPN/\(n).ovpn", "WireGuard/\(n).conf", "WireGuard/\(n)-wireguard-qr.png"] {
+                        try? FileManager.default.removeItem(at: folder.appendingPathComponent(f))
+                    }
+                }
+                say("  \(adding ? "added" : "removed") device: \(n)")
+            }
+        }
         say("  profiles: \(d.devices.count) OpenVPN, \(d.devices.count) WireGuard")
+        // like vpn-sync: the time of the last sync is this file's ("Synced … ago"); only a sync's
+        // ("vpn-sync Tokyo", "vpn-sync --apps Tokyo"), not "service Tokyo …"
+        guard let w = args.first, w.hasPrefix("-") || DemoData.server(w) != nil else { continue }
+        try? d.ip.write(to: home.appendingPathComponent(".config/vpn-sync/\(s).last-ip"), atomically: true, encoding: .utf8)
     }
 }

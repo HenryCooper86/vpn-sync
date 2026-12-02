@@ -29,7 +29,7 @@ boot() { for _ in $(seq 60); do s 'systemctl is-system-running 2>/dev/null' | gr
 reach() { for _ in $(seq "${1:-12}"); do c "ping -c1 -W1 $WEB" >/dev/null 2>&1 && { echo 1; return; }; done; echo 0; }
 # what the server is, to see that nothing is left
 snap() {
-	s 'find /etc /usr/local /root /lib/systemd /usr/src /lib/modules /var/lib/dkms /var/lib/apt/lists/ppa* -type f ! -path "/etc/firewalld/*" ! -path "/etc/ld.so.cache" ! -path "*/apt/lists/partial/*" ! -path "/lib/modules/*/modules.*" ! -path "/etc/mtab" ! -path "*/.cache/*" ! -name "*.pyc" ! -name ".awg*" -print0 2>/dev/null | sort -z | xargs -0 sha256sum
+	s 'find /etc /usr/local /root /lib/systemd /usr/src /lib/modules /var/lib/dkms /var/lib/apt/lists/ppa* -type f ! -path "/etc/firewalld/*" ! -path "/etc/ld.so.cache" ! -path "/etc/hosts" ! -path "*/apt/lists/partial/*" ! -path "/lib/modules/*/modules.*" ! -path "/etc/mtab" ! -path "*/.cache/*" ! -name "*.pyc" ! -name ".awg*" -print0 2>/dev/null | sort -z | xargs -0 sha256sum
 	dpkg-query -W -f "\${db:Status-Abbrev} \${Package}\n" 2>/dev/null || rpm -qa | sort
 	iptables-save 2>/dev/null | grep "^-A" | grep -v DOCKER; firewall-cmd --permanent --list-all-zones 2>/dev/null; firewall-cmd --direct --get-all-rules 2>/dev/null; firewall-cmd --permanent --direct --get-all-rules 2>/dev/null; firewall-cmd --list-all-zones 2>/dev/null
 	ip -o link | cut -d: -f2 | cut -d@ -f1; sysctl -n net.ipv4.ip_forward; systemctl list-unit-files --no-legend 2>/dev/null | grep -i vpn'

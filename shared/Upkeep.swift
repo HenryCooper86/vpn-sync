@@ -139,9 +139,13 @@ struct NetworkHistory: Equatable {
         let mine = rows.filter { $0.network == network }
         let cut = mine.filter { $0.verdict == .cuts }.map { portLabel($0.vpn) }, good = mine.filter { $0.verdict == .works }.map { portLabel($0.vpn) }
         guard !cut.isEmpty else { return nil }
-        let c = ListFormatter.localizedString(byJoining: cut)
-        return good.isEmpty
-            ? String(localized: "\(c) connects on this network and then goes silent: it's probably blocked here. Try Reality or OpenVPN's second port.")
-            : String(localized: "\(c) connects on this network and then goes silent: it's probably blocked here. \(ListFormatter.localizedString(byJoining: good)) works.")
+        let c = ListFormatter.localizedString(byJoining: cut), g = ListFormatter.localizedString(byJoining: good)
+        // two sentences, each "works" or "work" by how many it names
+        let first = cut.count == 1
+            ? String(localized: "\(c) connects on this network and then goes silent: it's probably blocked here.")
+            : String(localized: "\(c) connect on this network and then go silent: they're probably blocked here.")
+        let then = good.isEmpty ? String(localized: "Try Reality or OpenVPN's second port.")
+            : good.count == 1 ? String(localized: "\(g) works.") : String(localized: "\(g) work.")
+        return first + (first.hasSuffix("。") ? "" : " ") + then
     }
 }

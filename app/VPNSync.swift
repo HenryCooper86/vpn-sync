@@ -33,6 +33,7 @@ func nameProblem(_ name: String, existing: Set<String>) -> String? {
     if !name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) {
         return String(localized: "“\(name)”: use only letters, numbers, - and _.")
     }
+    if name.hasPrefix("-") { return String(localized: "“\(name)” can't start with -.") }
     // the CLI and the Desktop folders treat names that differ only in case as one
     if existing.contains(where: { $0.lowercased() == name.lowercased() }) { return String(localized: "“\(name)” already exists.") }
     return nil
@@ -211,7 +212,10 @@ final class Model: ObservableObject {
         let want = select ?? server
         let before = server
         server = servers.contains(want) ? want : (servers.first ?? "")
-        if server != before { manualIP = "" }     // an IP typed for one server isn't another's
+        if server != before {
+            manualIP = ""                          // an IP typed for one server isn't another's
+            devices = []; folder = nil             // not the last server's, while this one's Desktop folder is read
+        }
         if !isDemo { UserDefaults.standard.set(server, forKey: "selectedServer") }
         serverIP = nil
         selecting = false
@@ -254,7 +258,7 @@ final class Model: ObservableObject {
         guard srv == server else { return }   // switched servers meanwhile
         folder = f
         devices = d
-        selection = selection.intersection(deviceNames)
+        selection = selection.intersection(allDeviceNames)      // (devices only seen live can be selected too)
     }
 
     nonisolated private static func findFolder(server: String, lastIP: String?) -> URL? {
@@ -519,19 +523,20 @@ final class Model: ObservableObject {
             let pipe = Pipe()
             p.standardOutput = pipe
             p.standardError = pipe
+            let text = UTF8Pieces()
             pipe.fileHandleForReading.readabilityHandler = { h in
                 let d = h.availableData
                 guard !d.isEmpty else { return }
                 buffer.append(d)
                 guard !quiet else { return }
-                let s = String(decoding: d, as: UTF8.self)
+                let s = text.next(d)
                 Task { @MainActor in self.log += s; self.opLog += s; self.noteProgress(s) }
             }
             p.terminationHandler = { proc in
                 pipe.fileHandleForReading.readabilityHandler = nil
                 let rest = pipe.fileHandleForReading.readDataToEndOfFile()
                 buffer.append(rest)
-                let s = String(decoding: rest, as: UTF8.self)
+                let s = quiet ? "" : text.next(rest) + text.rest()
                 let status = proc.terminationStatus
                 Task { @MainActor in
                     if !quiet { self.log += s; self.opLog += s }
@@ -656,7 +661,6 @@ struct Badge: View {
 
 struct DeviceRow: View {
     @EnvironmentObject var m: Model
-    @Environment(\.theme) private var t
     let device: Device
     @State private var hovering = false
 
@@ -693,10 +697,12 @@ struct DeviceRow: View {
     var body: some View {
         HStack(spacing: 12) {
             if m.selecting {
-                Toggle("", isOn: Binding(
+                Toggle(isOn: Binding(
                     get: { m.selection.contains(device.name) },
-                    set: { on in if on { m.selection.insert(device.name) } else { m.selection.remove(device.name) } }))
-                    .toggleStyle(.checkbox).labelsHidden()
+                    set: { on in if on { m.selection.insert(device.name) } else { m.selection.remove(device.name) } })) {
+                    Text(verbatim: device.name)        // (hidden; what VoiceOver says)
+                }
+                .toggleStyle(.checkbox).labelsHidden()
             }
             DeviceAvatar(name: device.name, online: m.lastSnapshot == nil ? nil : m.isOnline(device.name),
                          kind: m.deviceKind(device.name))
@@ -817,7 +823,7 @@ struct DeviceRow: View {
                         .disabled(m.busy)
                     Button("Remove Device…", role: .destructive) { m.confirmRemoval = [device.name] }
                         .disabled(m.busy)
-                } label: { LucideIcon("ellipsis").foregroundStyle(.secondary).frame(width: 22, height: 22) }
+                } label: { LucideIcon("ellipsis", label: String(localized: "More for \(device.name)")).foregroundStyle(.secondary).frame(width: 22, height: 22) }
                     .fullLabelMenu()
                     .accessibilityLabel("More for \(device.name)")
             }
@@ -961,7 +967,7 @@ struct BatchAddSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Batch Add Devices").font(.system(size: 22, weight: .bold, design: .rounded))
-            Text("One name per line (or separated by commas). Each device gets a profile for every VPN on \(m.server).")
+            Text("One name per line, or separated by commas or spaces. Each device gets a profile for every VPN on \(m.server).")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -991,10 +997,12 @@ struct BatchAddSheet: View {
                 .glassPanel(14)
                 .disabled(working)
 
-            Text(namesSummary)
-                .font(.caption).foregroundStyle(.secondary)
-            ForEach(Array(problems.prefix(4).enumerated()), id: \.offset) { _, p in
-                Text(p).font(.caption).foregroundStyle(.red)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(namesSummary)
+                    .font(.caption).foregroundStyle(.secondary)
+                ForEach(Array(problems.prefix(4).enumerated()), id: \.offset) { _, p in
+                    Text(p).font(.caption).foregroundStyle(.red)
+                }
             }
             if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
 
@@ -1022,7 +1030,10 @@ struct BatchAddSheet: View {
         return names.count == 1 ? String(localized: "1 device: \(list)") : String(localized: "\(names.count) devices: \(list)")
     }
 
-    private var generated: [String] { (0..<count).map { "\(prefix)\(start + $0)" } }
+    private var generated: [String] {
+        let first = min(max(start, 0), 999_999)       // (any number can be typed; a name has 15 characters)
+        return (0..<count).map { "\(prefix)\(first + $0)" }
+    }
     private var previewOfGenerator: String {
         let g = generated
         return g.count <= 3 ? g.joined(separator: listSep) : "\(g[0]), \(g[1]), … \(g[g.count - 1])"
@@ -1254,7 +1265,7 @@ struct ContentView: View {
                         .disabled(m.busy)
                         .help("Switch server")
                     }
-                    Button { m.showServers = true } label: { LucideIcon("server") }
+                    Button { m.showServers = true } label: { LucideIcon("server", label: String(localized: "Manage servers")) }
                         .buttonStyle(.borderless)
                         .foregroundStyle(.secondary)
                         .help("Manage servers")
@@ -1270,7 +1281,7 @@ struct ContentView: View {
                         Button {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(ip, forType: .string)
-                        } label: { LucideIcon("copy").font(.caption) }
+                        } label: { LucideIcon("copy", label: String(localized: "Copy IP")).font(.caption) }
                             .buttonStyle(.borderless).foregroundStyle(.secondary).help("Copy IP")
                     }
                 }
@@ -1394,18 +1405,26 @@ struct ContentView: View {
     @ViewBuilder private var deviceToolbar: some View {
         HStack(spacing: 8) {
             if m.selecting {
-                Text(m.selection.isEmpty ? "Select devices to remove" : "\(m.selection.count) selected")
-                    .font(.callout.weight(.medium))
-                Button(m.selection.count == m.devices.count ? "Select None" : "Select All") {
-                    m.selection = m.selection.count == m.devices.count ? [] : m.deviceNames
+                // the hint on one line when there's room, else none (the buttons are never squeezed;
+                // Remove says how many)
+                ViewThatFits(in: .horizontal) {
+                    Text(m.selection.isEmpty ? "Select devices to remove" : "\(m.selection.count) selected")
+                        .font(.callout.weight(.medium)).fixedSize()
+                    Color.clear.frame(width: 0, height: 0)
                 }
+                // (every row has a box: devices only seen live too)
+                Button(m.selection.count == rows.count ? "Select None" : "Select All") {
+                    m.selection = m.selection.count == rows.count ? [] : Set(rows.map(\.name))
+                }
+                .fixedSize()
                 .glassButton()
                 Button("Cancel") { m.selecting = false; m.selection = [] }
+                    .fixedSize()
                     .glassButton()
                 Button(role: .destructive) {
-                    m.confirmRemoval = m.devices.map(\.name).filter { m.selection.contains($0) }
+                    m.confirmRemoval = rows.map(\.name).filter { m.selection.contains($0) }
                 } label: {
-                    Label("Remove \(m.selection.count)…", lucide: "trash-2")
+                    Label("Remove \(m.selection.count)…", lucide: "trash-2").fixedSize()
                 }
                 .tint(.red)
                 .glassButton(prominent: true)
@@ -1552,7 +1571,7 @@ struct ContentView: View {
                 Divider()
                 Button("Open Folder") { NSWorkspace.shared.open(f) }
             }
-        } label: { LucideIcon("ellipsis") }
+        } label: { LucideIcon("ellipsis", label: String(localized: "More")) }
             .menuStyle(.button).menuIndicator(.hidden).glassButton().fixedSize()
             .help("Add or remove several devices, people, the profiles' folder")
             .accessibilityLabel("More")

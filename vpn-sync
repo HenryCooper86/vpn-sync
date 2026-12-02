@@ -826,6 +826,8 @@ add_names() { # add_names <var> <list>
 	case "$list" in *[*?[]*) die "device names can't have wildcards: use 1-15 letters, digits, _ or -" ;; esac
 	for n in $list; do
 		[[ "$n" =~ $NAME_RE ]] || die "invalid device name '$n': use 1-15 letters, digits, _ or -"
+		# a new one can't start with - (it would be taken for an option); one that's there can still go
+		[[ "$var" != opt_add || "$n" != -* ]] || die "invalid device name '$n': it can't start with -"
 		eval "$var=\"\$$var $n\""
 	done
 }
@@ -1780,7 +1782,7 @@ ports_cmd() { # ports_cmd [server...] | set SERVER VPN PORT [PROTO] | open SERVE
 	for s in "${LIST[@]}"; do
 		[ "$s" = "${LIST[0]}" ] || echo
 		info "$s"
-		( ports_server "$s" ) || rc=1
+		( STAGES=(); trap cleanup EXIT; ports_server "$s" ) || rc=1
 	done
 	return $rc
 }
@@ -1887,7 +1889,7 @@ usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|expire|pause|
 	fi
 	local name="${1:-}" dev="${2:-}" args=""
 	[ -n "$name" ] && [ -n "$dev" ] || die "usage: vpn-sync $cmd <server> <device>"
-	[[ "$dev" =~ $NAME_RE ]] || die "device name: letters, digits, - and _ (max 15)"
+	device_name "$dev"
 	args="$dev"
 	if [ "$cmd" = limit ]; then
 		shift 2
@@ -2061,7 +2063,7 @@ addon_cmd() {
 			done
 			local stage; stage=$(mktemp "${TMPDIR:-/tmp}/vpn-sync-script.XXXXXX"); STAGES+=("$stage")
 			if [ -n "$file" ]; then cp "$file" "$stage" || die "can't read $file"
-			elif [[ "$url" =~ ^https:// ]]; then curl -fsSL -m 60 -o "$stage" "$url" || die "couldn't download $url"
+			elif [[ "$url" =~ ^https:// ]]; then curl -fsSL -m 60 --proto =https --proto-redir =https -o "$stage" "$url" || die "couldn't download $url"
 			else die "give the script with --file or an https:// --url"; fi
 			[ -s "$stage" ] || die "the script is empty"
 			info "  script: $(wc -c < "$stage" | tr -d ' ') bytes, sha256 $(shasum -a 256 "$stage" | cut -c1-16)"
@@ -2110,7 +2112,7 @@ sub_cmd() {
 			[ -n "$url" ] || die "$name didn't give an address for $dev's set-up page"
 			printf '%s\n' "$url" ;;
 		uninvite|invites) tool_run "$name" vpn-sub "$sub${dev:+ $dev}"; [ -z "$OUT" ] || printf '%s\n' "$OUT" ;;
-		link|rotate) [[ "$dev" =~ $NAME_RE ]] || die "which device?"; remote "${sudo}/usr/local/sbin/vpn-sub $sub $dev" </dev/null ;;
+		link|rotate) [ -n "$dev" ] || die "which device?"; device_name "$dev"; remote "${sudo}/usr/local/sbin/vpn-sub $sub $dev" </dev/null ;;
 		on)
 			[ "$dev" = --accept-tos ] || die "this makes a Let's Encrypt account and accepts its terms (https://letsencrypt.org/repository/): add --accept-tos"
 			case "$(remote "${sudo}/usr/local/sbin/vpn-sub status" </dev/null)" in
@@ -2349,7 +2351,8 @@ restore_cmd() {
 # speed_path MODE ADDR LABEL DOWN_BYTES UP_BYTES: latency, download and upload over one path
 speed_path() {
 	local mode="$1" addr="$2" label="$3" down="$4" up="$5" t0 t1 rtt got dms ums
-	now_ms() { /usr/bin/python3 -c 'import time; print(int(time.time() * 1000))'; }
+	# (python's start-up would add some 20 ms to each latency; bash 5 needs no program at all)
+	now_ms() { if [ -n "${EPOCHREALTIME:-}" ]; then local t=${EPOCHREALTIME/[.,]/}; echo $(( t / 1000 )); else /usr/bin/perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000'; fi; }
 	ssh_run "$mode" "$addr" true </dev/null 2>/dev/null || return 1    # opens the shared connection
 	local best=999999 i
 	for i in 1 2 3; do
@@ -2379,7 +2382,7 @@ speed_cmd() {
 	info "$name: $mb MB down and $((mb / 2)) MB up per path"
 	local first="network"; [ "$VIA_MODE" = jump ] && first="jump"
 	for t in $S_TUNNELS; do [ "$VIA_ADDR" = "$t" ] && first="tunnel"; done
-	[ "$first" != tunnel ] && speed_path "$VIA_MODE" "$VIA_ADDR" "$first" "$down" "$up"
+	if [ "$first" != tunnel ]; then speed_path "$VIA_MODE" "$VIA_ADDR" "$first" "$down" "$up" || true; fi
 	# through the VPN this Mac is on: its own tunnel address says which (every tunnel address of
 	# the server answers through whichever tunnel is up, so only that one is tested)
 	local mine; mine=$(ifconfig 2>/dev/null | awk '$1=="inet" {print $2}')
@@ -2977,5 +2980,7 @@ if [ -n "$opt_add$opt_remove" ]; then
 	[ -n "$opt_add" ] && [ -n "$opt_remove" ] && die "use --add and --remove in separate runs"
 fi
 rc=0
-for s in "${LIST[@]}"; do sync_server "$s" || rc=1; done
+# a subshell per server, so one that dies leaves the others to sync; it cleans up after itself (a subshell
+# doesn't run the EXIT trap it inherited)
+for s in "${LIST[@]}"; do ( STAGES=(); trap cleanup EXIT; sync_server "$s" ) || rc=1; done
 exit $rc

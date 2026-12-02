@@ -31,13 +31,15 @@ enum Lucide {
 struct LucideIcon: View {
     let name: String
     var size: CGFloat = 15
-    nonisolated init(_ name: String, size: CGFloat = 15) { self.name = name; self.size = size }
+    /// What VoiceOver says when the icon is all there is (a menu's "⋯"); without it the icon is decoration.
+    var label: String?          // (localized already)
+    nonisolated init(_ name: String, size: CGFloat = 15, label: String? = nil) { self.name = name; self.size = size; self.label = label }
     var body: some View {
-        Lucide.image(name, size: size)
+        let image = Lucide.image(name, size: size)
             .resizable()
             .scaledToFit()
             .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        if let label { image.accessibilityLabel(Text(verbatim: label)) } else { image.accessibilityHidden(true) }
     }
 }
 

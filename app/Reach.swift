@@ -37,8 +37,13 @@ extension Model {
               !host.isEmpty, let (keys, ports) = await probeSetup(s), !ports.isEmpty else { return }
         let r = await Prober.run(host: host, ports: ports, keys: keys)
         guard servers.contains(s) else { return }        // renamed or removed meanwhile
+        let network = reach[s]?.network
         reach[s] = r
         reachLog(s).append(r) { self.reachStopped(s, $0) }     // for the 24-hour report
+        if let network, network != r.network {
+            // another network: what was silent on the old one says nothing about this one
+            reachMisses[s] = nil; reachAlerted[s] = nil
+        }
         alertReach(s, r)
     }
 

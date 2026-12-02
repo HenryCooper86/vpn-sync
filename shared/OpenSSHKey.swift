@@ -20,6 +20,7 @@ enum SSHKeyError: LocalizedError {
 enum OpenSSHKey {
     static func ed25519(fromPEM text: String) throws -> Curve25519.Signing.PrivateKey {
         let body = text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }       // (a pasted key may be indented)
             .filter { !$0.hasPrefix("-----") }
             .joined()
         guard text.contains("BEGIN OPENSSH PRIVATE KEY"), let data = Data(base64Encoded: body) else {

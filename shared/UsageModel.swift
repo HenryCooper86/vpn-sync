@@ -237,7 +237,7 @@ struct UsageState: Equatable {
         func n(_ i: Int) -> Int64 { Int64(f[safe: i] ?? "") ?? 0 }
         switch f.first ?? "" {
         case "USAGEAT":
-            time = Date(timeIntervalSince1970: TimeInterval(n(1))); day = f[safe: 2] ?? ""
+            if n(1) > 0 { time = Date(timeIntervalSince1970: TimeInterval(n(1))) }; day = f[safe: 2] ?? ""
         case "USAGE" where f.count >= 6:
             usage[f[1]] = DeviceUsage(todayDown: n(2), todayUp: n(3), monthDown: n(4), monthUp: n(5))
         case "LIMIT" where f.count >= 5:

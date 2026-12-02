@@ -49,3 +49,34 @@ func clientPlatformName(_ p: String) -> String {
 func parseNames(_ text: String) -> [String] {
     text.components(separatedBy: CharacterSet(charactersIn: ",;，、；\u{3000} \n\t")).filter { !$0.isEmpty }
 }
+
+/// Text that arrives in pieces (a pipe's reads): a character split between two pieces waits for its rest,
+/// instead of turning into two � (a Chinese device name in a watcher's line, say).
+final class UTF8Pieces: @unchecked Sendable {      // (locked: a pipe's last read and its end can overlap)
+    private var held: [UInt8] = []
+    private let lock = NSLock()
+    func next(_ d: Data) -> String {
+        lock.lock(); defer { lock.unlock() }
+        let b = held + [UInt8](d)
+        var cut = b.count
+        // the last character: from its first byte (not 10xxxxxx), at most 4 bytes back
+        var i = b.count - 1
+        while i >= 0 && i >= b.count - 4 {
+            let c = b[i]
+            if c & 0xC0 != 0x80 {
+                let need = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1
+                if b.count - i < need { cut = i }
+                break
+            }
+            i -= 1
+        }
+        held = Array(b[cut...])
+        return String(decoding: b[..<cut], as: UTF8.self)
+    }
+    /// What's still held at the end (a damaged last character).
+    func rest() -> String {
+        lock.lock(); defer { lock.unlock() }
+        defer { held = [] }
+        return String(decoding: held, as: UTF8.self)
+    }
+}

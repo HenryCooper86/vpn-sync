@@ -154,6 +154,10 @@ struct ServerView: View {
         .onAppear { openRequestedTab() }
         // like the Mac at launch: check once when the server is first opened
         .task { if live.lastCheck == nil && !live.checking && live.checkError == nil { runCheck() } }
+        // a first check that failed (just after waking, say): again once the connection is back
+        .onChange(of: live.link) { _, link in
+            if link == .live && live.lastCheck == nil && !live.checking && live.checkError != nil { runCheck() }
+        }
         .confirmationDialog("Update \(name)'s profiles?", isPresented: $confirmUpdate, titleVisibility: .visible) {
             Button("Update Profiles") { updateProfiles() }
         } message: {

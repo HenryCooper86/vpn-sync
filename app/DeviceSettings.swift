@@ -215,7 +215,7 @@ struct LabelSheet: View {
                      canSave: ServerText.clean(text) != nil,
                      save: { await m.deviceChange(["label", server, device, ServerText.clean(text) ?? ""], server: server, label: String(localized: "Saving the label…")) }) {
             TextField("Living room TV", text: $text).textFieldStyle(.roundedBorder).accessibilityLabel("Label")
-            if bad { Text("Up to 40 characters, not starting with - or @.").font(.caption).foregroundStyle(.red) }
+            if bad { Text("Up to 40 characters, not starting with - or @, and not “none”.").font(.caption).foregroundStyle(.red) }
         }
         .onAppear { text = now ?? "" }
     }

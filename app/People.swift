@@ -57,7 +57,7 @@ struct PersonHeader: View {
             Spacer(minLength: 6)
             if let person {
                 Menu { PersonMenuItems(m: m, server: m.server, person: person) } label: {
-                    LucideIcon("ellipsis", size: 13).foregroundStyle(.secondary).frame(width: 20, height: 18)
+                    LucideIcon("ellipsis", size: 13, label: String(localized: "More for \(person)")).foregroundStyle(.secondary).frame(width: 20, height: 18)
                 }
                 .fullLabelMenu().disabled(m.busy)
                 .accessibilityLabel("More for \(person)")
@@ -125,8 +125,9 @@ struct PeopleSheet: View {
     }
     private var nameProblem: String? {
         if newName.isEmpty { return nil }
-        guard let n = ServerText.clean(newName) else { return String(localized: "Up to 40 characters, not starting with - or @.") }
-        return usage?.people.contains { $0.name == n } == true ? String(localized: "“\(n)” already exists.") : nil
+        guard let n = ServerText.clean(newName) else { return String(localized: "Up to 40 characters, not starting with - or @, and not “none”.") }
+        // (the server would keep "Alex" and "alex" apart; two people who differ only in case are one too many)
+        return usage?.people.contains { $0.name.lowercased() == n.lowercased() } == true ? String(localized: "“\(n)” already exists.") : nil
     }
 
     var body: some View {
@@ -193,7 +194,7 @@ struct PeopleSheet: View {
                     PersonMenuItems(m: m, server: server, person: person, onEdit: { editing = $0 })
                     Divider()
                     Button("Remove \(person)…", role: .destructive) { removing = person }
-                } label: { LucideIcon("ellipsis", size: 13).foregroundStyle(.secondary).frame(width: 20, height: 18) }
+                } label: { LucideIcon("ellipsis", size: 13, label: String(localized: "More for \(person)")).foregroundStyle(.secondary).frame(width: 20, height: 18) }
                     .fullLabelMenu().accessibilityLabel("More for \(person)")
             }
             PersonData(person: person, usage: u)
@@ -276,12 +277,16 @@ struct PersonSheet: View {
     private var usage: UsageState? { m.usageByServer[server] }
     private var now: String? { usage?.person[device] }
     private static let new = "@new"       // no person can be called this
+    /// The new name; "alex" for an "Alex" who's there already is Alex, not a second person.
+    private var typed: String? {
+        ServerText.clean(name).map { n in usage?.people.first { $0.name.lowercased() == n.lowercased() }?.name ?? n }
+    }
 
     var body: some View {
         SettingSheet(title: String(localized: "Whose device is \(m.fullTitle(device, server: server))?"),
                      about: String(localized: "Devices that belong to one person count together: one limit, one last day, and one button to pause them all. A device keeps its own limits too."),
                      canSave: pick == Self.new ? ServerText.clean(name) != nil : pick != (now ?? ""),
-                     save: { await m.setPerson(device, pick == Self.new ? ServerText.clean(name) : pick.isEmpty ? nil : pick, server: server) }) {
+                     save: { await m.setPerson(device, pick == Self.new ? typed : pick.isEmpty ? nil : pick, server: server) }) {
             Picker("Person", selection: $pick) {
                 Text("Nobody's").tag("")
                 ForEach(usage?.people.map(\.name) ?? [], id: \.self) { Text(verbatim: $0).tag($0) }
@@ -291,7 +296,7 @@ struct PersonSheet: View {
             if pick == Self.new {
                 TextField("Name", text: $name).textFieldStyle(.roundedBorder)
                 if !name.isEmpty, ServerText.clean(name) == nil {
-                    Text("Up to 40 characters, not starting with - or @.").font(.caption).foregroundStyle(.red)
+                    Text("Up to 40 characters, not starting with - or @, and not “none”.").font(.caption).foregroundStyle(.red)
                 }
             }
             if let p = now, let u = usage, (u.personLimits[p] != nil || u.personExpiry[p] != nil), u.person.values.filter({ $0 == p }).count == 1 {

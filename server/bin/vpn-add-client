@@ -14,8 +14,8 @@ have_openvpn || have_wireguard || { echo "no VPN is installed" >&2; exit 71; }
 take_lock
 seen=" " bad=0
 for name in "$@"; do
-	if [[ ! "$name" =~ $NAME_RE ]]; then
-		echo "invalid name '$name': use 1-15 letters, digits, _ or -" >&2; bad=64; continue
+	if [[ ! "$name" =~ $NAME_RE || "$name" == -* ]]; then      # (the Mac takes a leading - for an option)
+		echo "invalid name '$name': use 1-15 letters, digits, _ or -, not starting with -" >&2; bad=64; continue
 	fi
 	case "$seen" in *" $name "*) echo "name '$name' is listed twice" >&2; bad=64; continue ;; esac
 	seen="$seen$name "

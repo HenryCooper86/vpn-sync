@@ -352,6 +352,9 @@ X
 	ok "a paused device is added paused" "$(grep -c '"new"' /run/s.json),$(grep -c '"other"' /run/s.json),$(grep -c '"other"' /run/s.held)" 1,0,2
 	mkdir -p /etc/vpn-sync/ssh; echo 8447 > /etc/vpn-sync/ssh/port; ok "the second SSH port" "$(vpn-status | grep ssh2),$(port_owner tcp 8447),$(vpn-ssh-port status)" "PORT	ssh2	tcp	8447,SSH's second port,SSHPORT	on	8447"
 	rm -r /etc/vpn-sync/ssh; ok "or none" "$(vpn-status | grep -c ssh2),$(port_owner tcp 8447)" 0,
+	mkdir -p /etc/vpn-sync/addons/hysteria2; echo 20000-20199 > /etc/vpn-sync/addons/hysteria2/hop
+	ok "Hysteria2's hop range is taken" "$(port_owner udp 20100),$(port_owner udp 20200),$(port_owner tcp 20100)" "Hysteria2's port hopping,,"
+	rm -r /etc/vpn-sync/addons/hysteria2
 	done_
 fi
 

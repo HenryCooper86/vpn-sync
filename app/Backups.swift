@@ -200,7 +200,7 @@ final class BackupKeeper: ObservableObject {
         let dir = to.deletingLastPathComponent()
         let (there, taken) = await Task.detached { (isDirectory(dir), FileManager.default.fileExists(atPath: to.path)) }.value
         guard there else { return (String(localized: "The folder for backups isn't there: \(dir.path)."), false) }
-        guard !taken else { return (String(localized: "There's a backup from this minute already."), false) }
+        guard !taken else { return (nil, false) }      // one from this minute (Back Up Now twice): that's the backup
         let (code, out) = await m.cli(["backup", s, to.path], label: String(localized: "Backing up \(s)…"), input: pass + "\n")
         if code == 0, FileManager.default.fileExists(atPath: to.path) { return (nil, false) }
         if code == -2 { return (out, true) }
@@ -267,8 +267,8 @@ struct BackupSettings: View {
                         Button("Remove", role: .destructive) { confirmForget = true }
                     }
                 } else {
-                    SecureField("Passphrase", text: $pass)
-                    SecureField("Repeat passphrase", text: $again)
+                    SecureField("Passphrase", text: $pass, prompt: Text(verbatim: "••••••••"))      // (a grouped form shows no box: where to type)
+                    SecureField("Repeat passphrase", text: $again, prompt: Text(verbatim: "••••••••"))
                     if let p = BackupPassphrase.problem(pass, again: again) { Text(p).font(.caption).foregroundStyle(.red) }
                     HStack {
                         Spacer()

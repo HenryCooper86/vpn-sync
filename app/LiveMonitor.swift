@@ -69,7 +69,8 @@ final class ServerWatcher {
     private func changed() { model?.objectWillChange.send() }
 
     /// Devices connected right now, by name: how each is connected and how fast.
-    var onlineDevices: [(name: String, via: String, rate: Rate?)] {
+    /// `from`: the flag and address alone, for where the whole line doesn't fit.
+    var onlineDevices: [(name: String, via: String, from: String, rate: Rate?)] {
         let names = onlineNames.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         return names.map { n in
             let o = ovpnLive[n], w = wgOnline(n) ? wgLive[n] : nil
@@ -88,7 +89,7 @@ final class ServerWatcher {
             }
             let from = first.map { f in (GeoDB.shared.country(f.ip).map { flagEmoji($0) + " " } ?? "") + addressWithPort(f.ip, f.port) }
             let via = String(localized: "\(list) from \(from ?? unknownAddressText())")
-            return (n, via, rates[n])
+            return (n, via, from ?? unknownAddressText(), rates[n])
         }
     }
 
@@ -109,10 +110,11 @@ final class ServerWatcher {
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = pipe
+        let text = UTF8Pieces()
         pipe.fileHandleForReading.readabilityHandler = { [weak self, weak p] h in
             let d = h.availableData
             guard !d.isEmpty, let p else { return }
-            let s = String(decoding: d, as: UTF8.self)
+            let s = text.next(d)
             Task { @MainActor in self?.consume(s, from: p) }
         }
         p.terminationHandler = { [weak self] proc in
@@ -135,6 +137,7 @@ final class ServerWatcher {
     private func resetState() {
         state = LiveState(); parser = SnapshotParser()
         lineBuffer = ""; firstSnapshot = true
+        prevBytes = [:]       // what was used while not watching isn't today's to count
     }
 
     private func ended(_ proc: Process) {
@@ -629,7 +632,7 @@ struct ServicesBar: View {
                     if let s = m.services["reality"], s.state != "missing" { serviceMenu("reality", "Reality", port: ports, state: state) }
                     ForEach(m.addons.filter(\.isVPN)) { a in serviceMenu(a.id, a.name, port: ports, state: state) }
                   }
-                    Button { m.addonsTarget = PortsTarget(server: m.server) } label: { LucideIcon("plus").accessibilityLabel("Add a VPN or service") }
+                    Button { m.addonsTarget = PortsTarget(server: m.server) } label: { LucideIcon("plus", label: String(localized: "Add a VPN or service")) }
                         .glassButton()
                         .help("Add a VPN or service to \(m.server): Hysteria2, Shadowsocks 2022, TUIC, AdGuard Home, fail2ban, your own script…")
                 }
@@ -641,6 +644,7 @@ struct ServicesBar: View {
                 Button("Restart \(all)…") { m.confirmService = ServiceAction(server: m.server, vpn: "all", action: "restart") }
                 Button("Stop \(all)…") { m.confirmService = ServiceAction(server: m.server, vpn: "all", action: "stop") }
                 Button("Start \(all)") { Task { await m.runService(ServiceAction(server: m.server, vpn: "all", action: "start")) } }
+                    .disabled(allServices.allSatisfy { m.services[$0.id]?.state == "active" })
                 Divider()
                 Button("Reboot Server…") { m.confirmService = ServiceAction(server: m.server, vpn: "reboot", action: "reboot") }
                 if m.isLightsail(m.server) {
@@ -649,7 +653,8 @@ struct ServicesBar: View {
                     Button("Stop Server…") { m.confirmService = ServiceAction(server: m.server, vpn: "instance", action: "stop") }
                         .disabled(st?.isDown == true || st?.state == "pending")
                     Button("Start Server") { Task { await m.powerServer(m.server, start: true) } }
-                        .disabled(st?.isRunning == true || st?.state == "pending" || st?.state == "stopping")
+                        // (without a Lightsail key the state isn't known, but a live connection says it's up)
+                        .disabled(st?.isRunning == true || st?.state == "pending" || st?.state == "stopping" || m.watchers[m.server]?.link == .live)
                     if st?.staticIP == false {
                         Divider()
                         Button("Make IP Static…") { m.confirmService = ServiceAction(server: m.server, vpn: "staticip", action: "static") }
@@ -657,7 +662,7 @@ struct ServicesBar: View {
                     }
                 }
             } label: {
-                if compactPower { LucideIcon("power").accessibilityLabel("Power") }
+                if compactPower { LucideIcon("power", label: String(localized: "Power")) }
                 else { Label("Power", lucide: "power").font(.system(.callout, design: .rounded).weight(.medium)) }
             }
             .fullLabelMenu()
@@ -825,7 +830,7 @@ struct ActivityView: View {
                 if let p = m.pauseInfo(e.device) { PausedBadge(info: p) }
                 Menu {
                     LimitMenuItems(m: m, server: m.server, name: e.device)
-                } label: { LucideIcon("ellipsis", size: 13).foregroundStyle(.secondary).frame(width: 18, height: 18) }
+                } label: { LucideIcon("ellipsis", size: 13, label: String(localized: "Limit options for \(e.device)")).foregroundStyle(.secondary).frame(width: 18, height: 18) }
                     .fullLabelMenu()
                     .disabled(m.busy)
                     .accessibilityLabel("Limit options for \(e.device)")
@@ -957,7 +962,7 @@ struct PortsMenu: View {
                 }
             }
         } label: {
-            if compact { LucideIcon("shield").accessibilityLabel("Ports") }
+            if compact { LucideIcon("shield", label: String(localized: "Ports")) }
             else { Label("Ports", lucide: "shield").font(.system(.callout, design: .rounded).weight(.medium)) }
         }
         .fullLabelMenu()

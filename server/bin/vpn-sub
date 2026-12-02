@@ -141,7 +141,8 @@ lego_run() { # lego_run IP: issue, or renew when due (lego 5: `run` does both); 
 started_with() { cat "$(cert)" "$UNIT" "$LIB_DIR/subserve.py" "$LIB_DIR/subinvite.py" 2>/dev/null | sha256sum | cut -d' ' -f1; }
 restart() { # and remember that
 	systemctl reset-failed vpnsync-sub 2>/dev/null || true
-	systemctl restart vpnsync-sub && wait_listening tcp "$(get port)" && started_with > "$ST/loaded"
+	# (the renewal's locks stay here: the file server runs for days)
+	systemctl restart vpnsync-sub 7>&- 8>&- && wait_listening tcp "$(get port)" && started_with > "$ST/loaded"
 }
 unit_text() { # unit_text IP
 	cat <<U
@@ -171,7 +172,16 @@ unit() { unit_text "$1" > "$UNIT"; systemctl daemon-reload; } # unit IP
 # The file server as this version has it, restarted only when something it was started with changed (a
 # unit of an earlier version serves subscriptions until then, and no setup pages). When it doesn't come up
 # with the new unit, the one it had is back.
+# bring_up: the file server with the certificate there is. Not while a renewal writes a new one (its
+# certificate and key are two files): it waits for that (renew's own lock, shared).
 bring_up() {
+	local rc=0
+	[[ ! -d "$ST" ]] || { exec 7>> "$ST/.renew.lock"; flock -s -w 600 7 || true; }
+	bring_up_ || rc=$?
+	exec 7>&-
+	return $rc
+}
+bring_up_() {
 	local was=""
 	[[ -s "$(cert)" ]] || return 0
 	if [[ "$(unit_text "$(get ip)")" != "$(cat "$UNIT" 2>/dev/null)" ]]; then was=$(cat "$UNIT" 2>/dev/null || true); unit "$(get ip)"; fi
@@ -179,7 +189,7 @@ bring_up() {
 	restart && return 0
 	if [[ -n "$was" ]]; then
 		echo "$was" > "$UNIT"; systemctl daemon-reload
-		systemctl reset-failed vpnsync-sub 2>/dev/null || true; systemctl restart vpnsync-sub || true
+		systemctl reset-failed vpnsync-sub 2>/dev/null || true; systemctl restart vpnsync-sub 7>&- 8>&- || true
 	fi
 	return 1
 }
@@ -315,16 +325,23 @@ with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as a:
 render) take_lock; render ;;
 renew)
 	on || exit 0
+	# the certificate first, outside the lock: Let's Encrypt can take minutes (TCP 80 closed), and every
+	# other change to the server would wait for it. One renewal at a time, by a lock of its own.
+	exec 8> "$ST/.renew.lock"; flock -w 600 8 || { echo "another renewal is under way" >&2; exit 75; }
+	rc=0 now=$(public_ipv4) old=$(get ip) got=""
+	moved=$([[ "$now" =~ ^[0-9.]+$ && "$now" != "$old" ]] && echo 1 || true)
+	if [[ -n "$moved" ]]; then      # new IP: a new certificate, same tokens
+		lego_run "$now" 8>&- && [[ -s "$(cert "$now")" ]] && got=1
+	elif (( $(ends) - $(date +%s) < 3 * 86400 )) && ! lego_run "$old" 8>&-; then
+		fail "the certificate wasn't renewed; $([[ $(ends) == 0 ]] && echo "there's none" || date -d "@$(ends)" '+it ends %F %H:%M')"; rc=1
+	fi
+	exec 8>&-         # (before the global lock: a tool holding that may be waiting in bring_up for this one)
 	take_lock 600
-	rc=0 now=$(public_ipv4)
-	if [[ "$now" =~ ^[0-9.]+$ && "$now" != "$(get ip)" ]]; then      # new IP: a new certificate, same tokens
+	on || { rm -rf "${ST:?}"; exit 0; }      # turned off meanwhile: what lego wrote since goes too
+	if [[ -n "$moved" ]]; then
 		# the old address stays in the settings until there is one, so this is tried again
-		if lego_run "$now" && [[ -s "$(cert "$now")" ]]; then sed -i "s/^ip=.*/ip=$now/" "$ST/conf"; unit "$now"
+		if [[ -n "$got" ]]; then sed -i "s/^ip=.*/ip=$now/" "$ST/conf"; unit "$now"
 		else fail "no certificate for this server's new address $now yet (is TCP 80 open?)"; rc=1; fi
-	else
-		if (( $(ends) - $(date +%s) < 3 * 86400 )) && ! lego_run "$(get ip)"; then
-			fail "the certificate wasn't renewed; $([[ $(ends) == 0 ]] && echo "there's none" || date -d "@$(ends)" '+it ends %F %H:%M')"; rc=1
-		fi
 	fi
 	render
 	bring_up || { fail "the file server didn't start"; rc=1; }

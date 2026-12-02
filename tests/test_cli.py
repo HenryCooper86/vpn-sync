@@ -224,6 +224,13 @@ class Servers(CLI_):
             rc, out = self.run_cli("server", "add", n, "--host", "203.0.113.1", "--key", self.key, "--hostkey-line", HOSTKEY % "x")
             self.assertNotEqual(rc, 0, n); self.assertFalse(os.path.exists(self.conf + "/%s.conf" % n))
 
+    def test_the_mac_app_knows_the_same_commands(self):
+        # the Add Server sheet refuses these names itself (app/ServerViews.swift)
+        cli = set(re.search(r'^COMMANDS="([^"]*)"', open(CLI).read(), re.M).group(1).split())
+        app = set(re.findall(r'"([a-z-]+)"', re.search(r"let cliCommands: Set<String> = \[([^\]]*)\]",
+                                                        open(os.path.join(HERE, "..", "app", "ServerViews.swift")).read()).group(1)))
+        self.assertEqual(cli, app)
+
     def test_no_tunnels_stays_no_tunnels(self):
         self.server("tokyo", extra='TUNNEL_IPS=""\n')
         self.run_cli("server", "edit", "tokyo", "--user", "ubuntu")
@@ -239,6 +246,17 @@ class Servers(CLI_):
 
 
 class Sync(CLI_):
+    def test_a_new_name_cant_start_with_a_dash(self):
+        self.server("tokyo")
+        rc, out = self.run_cli("tokyo", "--add", "-x"); self.assertNotEqual(rc, 0); self.assertIn("can't start with -", out)
+
+    def test_no_temporary_files_are_left(self):
+        # each server syncs in a subshell of its own: its fetched profiles (keys in them) go with it
+        self.server("tokyo"); self.ssh(self.profiles({"tv": "1"}))
+        for args in (("tokyo",), ("--check", "tokyo")):
+            rc, out = self.run_cli(*args); self.assertEqual(rc, 0, out)
+            self.assertEqual(os.listdir(self.home + "/tmp"), [], args)
+
     def test_sync_replaces_profiles(self):
         self.server("tokyo"); self.ssh(self.profiles({"tv": "1"})); dest = self.home + "/Desktop/tokyo-203.0.113.1"
         rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out)

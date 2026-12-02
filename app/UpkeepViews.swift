@@ -86,6 +86,7 @@ struct UpkeepCard: View {
     @State private var updating: String?
     @State private var updatingTools = false
     @State private var result: (text: String, ok: Bool)?
+    @State private var actingOn: String?          // the server the update and its result are about
 
     private var read: UpkeepRead? { m.upkeepReads[server] }
     private var hasAutoUpdates: Bool { m.watchers[server]?.addons.contains { $0.id == "auto-updates" } ?? false }
@@ -139,10 +140,10 @@ struct UpkeepCard: View {
                 Text("Checking \(server)…").font(.callout).foregroundStyle(.secondary)
             }
             if u != nil, let e = read?.error { Text(e).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
-            if let updating {
+            if let updating, actingOn == server {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text(updatingTools ? "Updating the server tools… about a minute" : "Updating \(updating)… it's tested first, and put back if it doesn't work.").font(.caption).foregroundStyle(.secondary) }
             }
-            if let result { Text(result.text).font(.callout).foregroundStyle(result.ok ? Color.green : .red).fixedSize(horizontal: false, vertical: true) }
+            if let result, actingOn == server { Text(result.text).font(.callout).foregroundStyle(result.ok ? Color.green : .red).fixedSize(horizontal: false, vertical: true) }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -197,13 +198,13 @@ struct UpkeepCard: View {
     }
 
     private func updateTools() async {
-        updating = ""; updatingTools = true; result = nil
+        updating = ""; updatingTools = true; result = nil; actingOn = server
         result = await m.updateTools(server)
         updating = nil; updatingTools = false
     }
 
     private func update(_ p: ServerUpkeep.Program) async {
-        updating = p.name; result = nil
+        updating = p.name; result = nil; actingOn = server
         result = await m.applyUpdate(server, p)
         updating = nil
     }

@@ -108,7 +108,10 @@ final class Store: ObservableObject {
     }
 
     /// Closes everything a light store opened.
+    /// Ended (a shortcut's own store, when it's done or out of time): no connection is made any more.
+    private(set) var ended = false
     func end() {
+        ended = true
         for n in Set(connections.keys).union(connecting.keys) { disconnect(n) }
         pathMonitor.cancel(); vpnMonitor.cancel()
     }
@@ -245,7 +248,7 @@ final class Store: ObservableObject {
     /// configured host; at each of them the normal SSH port, then the second one (the one that worked
     /// last on this network first). A host key that doesn't match the pinned one stops right there.
     func connection(_ name: String) async throws -> SSHConnection {
-        guard !locked else { throw SSHError.closed }
+        guard !locked, !ended else { throw SSHError.closed }
         if let c = connections[name], c.isActive { return c }
         if let t = connecting[name] { return try await t.value }
         let t = Task { try await self.open(name) }
@@ -263,12 +266,22 @@ final class Store: ObservableObject {
         connecting[name]?.cancel(); connecting[name] = nil
     }
 
+    /// A jump server that (through others) jumps back: each would wait for the other's connection forever.
+    private func jumpsInACircle(_ name: String) -> Bool {
+        var seen: Set<String> = [name], next = server(name)?.jump
+        while let j = next {
+            if seen.contains(j) { return true }
+            seen.insert(j); next = server(j)?.jump
+        }
+        return false
+    }
+
     private func open(_ name: String) async throws -> SSHConnection {
         guard let s = server(name) else { throw StoreError.unknownServer(name) }
         guard let pem = Keychain.key(for: name) else { throw StoreError.noKey(name) }
         let key = try OpenSSHKey.ed25519(fromPEM: pem)
         var lastError: Error = SSHError.closed
-        if let j = s.jump, j != name, let ip = s.privateIP, server(j) != nil {
+        if let j = s.jump, j != name, let ip = s.privateIP, server(j) != nil, !jumpsInACircle(name) {
             for again in [false, true] {
                 do {
                     let via = try await connection(j)

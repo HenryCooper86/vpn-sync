@@ -11,7 +11,8 @@ struct NetworkRead: Equatable {
 extension Model {
     /// Reads it again when it's older than 10 minutes.
     func readNetworks(_ s: String, always: Bool = false) async {
-        if !always, let r = networkReads[s], Date().timeIntervalSince(r.time) < 600 { return }
+        // (a failure is only kept for a minute: it may have been a moment without the server)
+        if !always, let r = networkReads[s], Date().timeIntervalSince(r.time) < (r.error == nil ? 600 : 60) { return }
         let (code, out) = await runCLI(["networks", s, "--raw"], quiet: true)
         guard servers.contains(s) else { return }
         let h = code == 0 ? NetworkHistory.parse(out) : nil

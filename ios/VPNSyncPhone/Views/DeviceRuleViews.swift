@@ -195,7 +195,11 @@ struct DeviceRuleSheet: View {
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         switch rule {
         case .label: return empty ? "--clear" : ServerText.clean(text).map(shellQuoted)
-        case .person: return empty ? "none" : ServerText.clean(text).map(shellQuoted)
+        case .person:
+            // "alex" for an "Alex" who's there already is Alex, not a second person
+            return empty ? "none" : ServerText.clean(text).map { n in
+                shellQuoted(live.usage?.people.first { $0.name.lowercased() == n.lowercased() }?.name ?? n)
+            }
         case .cap:
             guard let d = SpeedCap.argument(down), let u = SpeedCap.argument(up) else { return nil }
             return d == "0" && u == "0" ? "--clear" : "--down \(d) --up \(u)"

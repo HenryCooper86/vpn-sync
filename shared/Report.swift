@@ -124,7 +124,12 @@ struct DeviceReport: Equatable, Identifiable {
     var reasons: [(code: String, count: Int)] = []
     var issues: [ReportIssue] = []
     var id: String { name }
-    static func == (a: DeviceReport, b: DeviceReport) -> Bool { a.name == b.name && a.verdict == b.verdict && a.segments == b.segments && a.issues == b.issues }
+    static func == (a: DeviceReport, b: DeviceReport) -> Bool {
+        a.name == b.name && a.verdict == b.verdict && a.online == b.online && a.connects == b.connects && a.drops == b.drops
+            && a.interruptions == b.interruptions && a.longestOffline == b.longestOffline && a.networks == b.networks
+            && a.isOnline == b.isOnline && a.segments == b.segments && a.issues == b.issues
+            && a.reasons.map(\.code) == b.reasons.map(\.code) && a.reasons.map(\.count) == b.reasons.map(\.count)
+    }
     /// The VPNs it used, in the order people know them.
     var vpns: [String] { ["openvpn", "wireguard", "reality", "amneziawg"].filter { v in segments.contains { $0.vpn == v } } }
     var summary: String {

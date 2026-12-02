@@ -108,6 +108,11 @@ struct AddonsSheet: View {
     private func portBad(_ a: CatalogItem) -> Bool {
         a.kind == "vpn" && !a.ports.isEmpty && !(Int(portText(a)).map { (1...65535).contains($0) } ?? false)
     }
+    /// What already listens on the port typed, as the live view last saw it (the server checks again).
+    private func portUser(_ a: CatalogItem) -> String? {
+        guard a.kind == "vpn", let proto = a.ports.split(separator: " ").first.map({ $0.lowercased() }), let p = Int(portText(a)) else { return nil }
+        return m.watchers[server]?.ports.first { $0.proto == proto && $0.port == p }.map { portLabel($0.vpn) }
+    }
 
     private func row(_ a: CatalogItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -132,10 +137,11 @@ struct AddonsSheet: View {
                             .textFieldStyle(.roundedBorder).frame(width: 70)
                     }
                     Button(working == a.id ? "Installing…" : "Install") { Task { await install(a) } }
-                        .glassButton(prominent: true).disabled(working != nil || portBad(a))
+                        .glassButton(prominent: true).disabled(working != nil || portBad(a) || portUser(a) != nil)
                 }
             }
             if !a.installed && portBad(a) { Text("The port must be 1–65535.").font(.caption).foregroundStyle(.red) }
+            else if !a.installed, let u = portUser(a) { Text("\(u) uses this port already.").font(.caption).foregroundStyle(.red) }
             if a.installed, a.id == "hysteria2" { hopRow }
             else if a.installed, let i = info[a.id], !i.isEmpty { infoBlock(i) }
         }
@@ -194,7 +200,7 @@ struct AddonsSheet: View {
                 HStack(spacing: 6) {
                     Text("Login").foregroundStyle(.secondary)
                     Text("\(u) / \(pw)").textSelection(.enabled).font(.system(.callout, design: .monospaced))
-                    Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(pw, forType: .string) } label: { LucideIcon("copy", size: 12) }
+                    Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(pw, forType: .string) } label: { LucideIcon("copy", size: 12, label: String(localized: "Copy the password")) }
                         .buttonStyle(.borderless).help("Copy the password")
                 }
             }
@@ -314,14 +320,16 @@ struct CustomScriptSheet: View {
         let base = name.lowercased().map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
             .split(separator: "-").joined(separator: "-")
         let s = base.first?.isLetter == true ? base : "x-" + base
-        return String(s.prefix(24))
+        return String(String(s.prefix(24)).trimmingSuffix("-"))
     }
     private var portsValid: Bool { portsText.isEmpty || portsText.range(of: #"^((tcp|udp) [0-9]{1,5} ?)+$"#, options: .regularExpression) != nil }
     private var problem: String? {
         if script.isEmpty { return String(localized: "Choose a script file or download one first.") }
         if name.trimmingCharacters(in: .whitespaces).isEmpty || name.count > 40 { return String(localized: "Give it a name (up to 40 characters).") }
         if name.range(of: #"^[A-Za-z0-9 ._+()-]+$"#, options: .regularExpression) == nil { return String(localized: "The name can have letters, digits, spaces and . _ + ( ) -") }
-        if id.count < 2 { return String(localized: "Give it a longer name.") }
+        if id.count < 2 || name.filter({ $0.isLetter || $0.isNumber }).count < 2 { return String(localized: "Give it a longer name.") }
+        // what the server keeps for itself (vpn-addon)
+        if ["openvpn", "wireguard", "reality", "reality-xhttp", "all", "ssh", "ssh2", "reboot"].contains(id) { return String(localized: "“\(name)” means something else here; pick another name.") }
         if !portsValid { return String(localized: "Ports look like: udp 51820 tcp 8080") }
         if !reviewed { return String(localized: "Read the script, then tick that you have.") }
         return nil
@@ -457,5 +465,13 @@ struct HealthCard: View {
             Text(value).font(.caption).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private extension String {
+    func trimmingSuffix(_ c: Character) -> Substring {
+        var t = Substring(self)
+        while t.last == c { t = t.dropLast() }
+        return t
     }
 }

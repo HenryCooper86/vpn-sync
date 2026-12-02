@@ -358,15 +358,15 @@ struct DeviceSheet: View {
                 HStack {
                     Label(f.label, systemImage: f.symbol)
                     Spacer()
-                    if f.url.pathExtension == "conf", let text = try? String(contentsOf: f.url, encoding: .utf8) {
-                        Button { qr = text } label: { Image(systemName: "qrcode") }.buttonStyle(.borderless)
+                    // (read when tapped, not on every redraw: the files hold the keys)
+                    if f.url.pathExtension == "conf" {
+                        Button { qr = Self.text(f) } label: { Image(systemName: "qrcode") }.buttonStyle(.borderless)
                             .accessibilityLabel(f.addon.map { String(localized: "Show \(portLabel($0)) QR code") } ?? String(localized: "Show WireGuard QR code"))
                     }
-                    if f.url.pathExtension == "txt", let text = try? String(contentsOf: f.url, encoding: .utf8) {
-                        let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        Button { qr = link } label: { Image(systemName: "qrcode") }.buttonStyle(.borderless)
+                    if f.url.pathExtension == "txt" {
+                        Button { qr = Self.text(f) } label: { Image(systemName: "qrcode") }.buttonStyle(.borderless)
                             .accessibilityLabel(f.addon.map { String(localized: "Show \(portLabel($0)) QR code") } ?? String(localized: "Show Reality QR code"))
-                        Button { copySecret(link); store.show(f.addon.map { String(localized: "\(portLabel($0)) link copied") } ?? String(localized: "Reality link copied")) } label: { Image(systemName: "doc.on.doc") }
+                        Button { guard let link = Self.text(f) else { return }; copySecret(link); store.show(f.addon.map { String(localized: "\(portLabel($0)) link copied") } ?? String(localized: "Reality link copied")) } label: { Image(systemName: "doc.on.doc") }
                             .buttonStyle(.borderless).accessibilityLabel(f.addon.map { String(localized: "Copy \(portLabel($0)) link") } ?? String(localized: "Copy Reality link"))
                     }
                     ShareLink(item: f.url) { Image(systemName: "square.and.arrow.up") }.buttonStyle(.borderless)
@@ -381,6 +381,12 @@ struct DeviceSheet: View {
     /// "iOS, OpenVPN Connect 3.7.4", as far as the OpenVPN client said.
     private func clientLine(_ platform: String, _ app: String) -> String {
         [platform == "-" || platform.isEmpty ? nil : clientPlatformName(platform), prettyClientApp(app)].compactMap { $0 }.joined(separator: clauseSep)
+    }
+
+    /// A profile's text; a link without the line break around it.
+    private static func text(_ f: ProfileFile) -> String? {
+        guard let t = try? String(contentsOf: f.url, encoding: .utf8) else { return nil }
+        return f.url.pathExtension == "txt" ? t.trimmingCharacters(in: .whitespacesAndNewlines) : t
     }
 
     private func loadFiles() async {
@@ -788,13 +794,14 @@ struct AddDeviceSheet: View {
     private var names: [String] { parseNames(text) }
 
     private var problems: [String] {
-        let existing = Set(live.allDevices.map(\.name))
+        // names that differ only in case are one (as for vpn-sync and the Desktop folders)
+        let existing = Set(live.allDevices.map { $0.name.lowercased() })
         var seen = Set<String>(), out: [String] = []
         for n in names {
-            if seen.contains(n) { out.append(String(localized: "\(n) is listed twice.")) }
-            seen.insert(n)
-            if n.range(of: #"^[A-Za-z0-9_-]{1,15}$"#, options: .regularExpression) == nil { out.append(String(localized: "\(n): use 1–15 letters, numbers, - or _.")) }
-            else if existing.contains(n) { out.append(String(localized: "\(n) already exists.")) }
+            if seen.contains(n.lowercased()) { out.append(String(localized: "\(n) is listed twice.")) }
+            seen.insert(n.lowercased())
+            if n.range(of: #"^[A-Za-z0-9_][A-Za-z0-9_-]{0,14}$"#, options: .regularExpression) == nil { out.append(String(localized: "\(n): use 1–15 letters, numbers, - or _, not starting with -.")) }
+            else if existing.contains(n.lowercased()) { out.append(String(localized: "\(n) already exists.")) }
         }
         if names.count > 50 { out.append(String(localized: "At most 50 devices at a time.")) }
         return out
@@ -812,7 +819,7 @@ struct AddDeviceSheet: View {
                         .focused($focused)
                 } footer: {
                     if let p = problems.first { Text(p).foregroundStyle(.red) }
-                    else { Text("One or more names, separated by commas, spaces or new lines. Each device gets a profile for every VPN on \(server): OpenVPN, WireGuard.") }
+                    else { Text("One or more names, separated by commas, spaces or new lines. Each device gets a profile for every VPN on \(server): \(ListFormatter.localizedString(byJoining: (live.vpns.isEmpty ? [("", "OpenVPN"), ("", "WireGuard")] : live.vpns).map(\.label))).") }
                 }
                 Section {
                     TextField("Prefix", text: $prefix).keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()

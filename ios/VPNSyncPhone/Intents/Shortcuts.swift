@@ -86,6 +86,7 @@ struct PauseDeviceIntent: AppIntent, ForegroundContinuableIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         try await ShortcutRunner.unlock(self)
+        try ShortcutRunner.sameServer(device, server)
         let title = device.label ?? device.name
         let ask: IntentDialog = "Pause \(title) on \(server.id)? It stays connected, but has no internet."
         if #available(iOS 18.0, *) { try await requestConfirmation(dialog: ask) }
@@ -108,6 +109,7 @@ struct ResumeDeviceIntent: AppIntent, ForegroundContinuableIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         try await ShortcutRunner.unlock(self)
+        try ShortcutRunner.sameServer(device, server)
         let text = try await ShortcutRunner.setPaused(device.name, on: server.id, false, device.label ?? device.name)
         return .result(value: text, dialog: "\(text)")
     }
@@ -171,10 +173,25 @@ struct ShortcutFailure: Error, CustomLocalizedStringResourceConvertible {
 
 // MARK: - Running them
 
+/// Whichever of the work and the time limit is first answers the shortcut (once).
+@MainActor private final class FirstOnly {
+    private var taken = false
+    var timer: Task<Void, Never>?
+    func claim() -> Bool { defer { taken = true }; return !taken }
+}
+
 @MainActor
 enum ShortcutRunner {
     /// Siri gives up after half a minute.
     static var patience: UInt64 = 24
+
+    /// A saved shortcut keeps its device when its server is changed: a device of the same name on the
+    /// other server isn't the one that was chosen.
+    static func sameServer(_ device: DeviceEntity, _ server: ServerEntity) throws {
+        guard device.server == server.id else {
+            throw ShortcutFailure(String(localized: "\(device.name) was chosen from \(device.server), not \(server.id). Choose the device again."))
+        }
+    }
 
     static func serverNames() -> [String] {
         if let s = Store.current { return s.servers.map(\.name) }
@@ -220,17 +237,29 @@ enum ShortcutRunner {
         throw ShortcutFailure(String(localized: "VPN Sync is locked"))
     }
 
-    /// Runs with connections of its own, which are closed whatever happens.
+    /// Runs with connections of its own, which are closed whatever happens. When the time is up it answers
+    /// at once: a connection still being made doesn't stop for that, and Siri wouldn't wait for it.
     private static func with<T: Sendable>(_ what: @escaping @MainActor (Store) async throws -> T) async throws -> T {
         let store = Store(light: true)
-        defer { store.end() }
         let patience = patience
         do {
-            return try await withThrowingTaskGroup(of: T.self) { g in
-                g.addTask { try await what(store) }
-                g.addTask { try await Task.sleep(nanoseconds: patience * 1_000_000_000); throw SSHError.timeout }
-                defer { g.cancelAll(); store.end() }          // ends what's still waiting for the server
-                return try await g.next()!
+            return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<T, Error>) in
+                Task { @MainActor in
+                    let first = FirstOnly()
+                    let work = Task { @MainActor in
+                        let r: Result<T, Error>
+                        do { r = .success(try await what(store)) } catch { r = .failure(error) }
+                        store.end()          // also when the time ran out first: nothing more goes to the server
+                        first.timer?.cancel()
+                        if first.claim() { cont.resume(with: r) }
+                    }
+                    first.timer = Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: patience * 1_000_000_000)
+                        guard !Task.isCancelled, first.claim() else { return }
+                        work.cancel(); store.end()        // (ended: it can't connect again either)
+                        cont.resume(throwing: SSHError.timeout)
+                    }
+                }
             }
         } catch { throw ShortcutFailure(error) }
     }

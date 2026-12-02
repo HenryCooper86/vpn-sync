@@ -6,22 +6,8 @@
 // looks it up and resyncs.
 import SwiftUI
 
-struct InstanceState: Equatable {
-    var state: String          // running, stopped, stopping, pending, unknown
-    var ip: String?
-    var staticIP: Bool
-    var isRunning: Bool { state == "running" }
-    var isDown: Bool { state == "stopped" || state == "stopping" }
-    var label: String {
-        switch state {
-        case "running": return String(localized: "running", comment: "server state, lowercase, used in 'Tokyo is running'")
-        case "stopped": return String(localized: "stopped", comment: "server state, lowercase, used in 'Tokyo is stopped'")
-        case "stopping": return String(localized: "stopping…", comment: "server state, lowercase")
-        case "pending": return String(localized: "starting…", comment: "server state, lowercase")
-        default: return state
-        }
-    }
-}
+/// The Mac and the iPhone read the same instance state (shared/LightsailAPI.swift).
+typealias InstanceState = LightsailInstance
 
 extension Model {
     func isLightsail(_ s: String) -> Bool { !(configValue("LIGHTSAIL_REGION", server: s) ?? "").isEmpty }

@@ -66,12 +66,12 @@ struct AlertsSettings: View {
                 switch kind {
                 case "ntfy":
                     TextField("Address", text: $address, prompt: Text(verbatim: "https://ntfy.sh/your-topic"))
-                    SecureField("Access token (if it needs one)", text: $token)
+                    SecureField("Access token (if it needs one)", text: $token, prompt: Text(verbatim: "••••••••"))
                     Text("Install the ntfy app and subscribe to a topic with a name nobody can guess: anyone who knows it can read it.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 case "telegram":
-                    SecureField("Bot token", text: $token)
-                    TextField("Chat ID", text: $chat)
+                    SecureField("Bot token", text: $token, prompt: Text(verbatim: "••••••••"))
+                    TextField("Chat ID", text: $chat, prompt: Text(verbatim: "123456789"))
                     Text("Make a bot with @BotFather and send it a message first, or it can't write to you.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 default:

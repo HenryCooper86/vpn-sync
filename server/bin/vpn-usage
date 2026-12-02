@@ -426,17 +426,18 @@ enforce() { # rebuild the VPNSYNC-BLOCK chains from paused.tsv
 			(v6 ? /^[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*$/ : /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {
 				print "-A VPNSYNC-BLOCK -s " $0 " -j DROP"; print "-A VPNSYNC-BLOCK -d " $0 " -j DROP" }
 			END { print "COMMIT" }')
-		if ! "$ipt-restore" --noflush <<< "$restore" 2>/dev/null; then
+		if ! "$ipt-restore" -w 5 --noflush <<< "$restore" 2>/dev/null; then
 			# no IPv6 tables on this server is fine; failing to block a paused device isn't
 			[[ $ipt == iptables ]] && { echo "couldn't set the firewall rules for paused devices" >&2; rc_enforce=70; }
 			continue
 		fi
 		# keep the jump first in FORWARD (the VPN installers insert their own ACCEPT rules on restart)
-		if [[ "$("$ipt" -S FORWARD | sed -n 2p)" != "-A FORWARD -j VPNSYNC-BLOCK" ]]; then
-			"$ipt" -I FORWARD 1 -j VPNSYNC-BLOCK
+		# (-w: fail2ban or Docker may hold the firewall's lock for a moment)
+		if [[ "$("$ipt" -w 5 -S FORWARD | sed -n 2p)" != "-A FORWARD -j VPNSYNC-BLOCK" ]]; then
+			"$ipt" -w 5 -I FORWARD 1 -j VPNSYNC-BLOCK || { echo "couldn't put the block for paused devices first" >&2; rc_enforce=70; continue; }
 			# the old one, now lower down, goes after: there's always one
-			while read -r n < <("$ipt" -S FORWARD | awk '$0=="-A FORWARD -j VPNSYNC-BLOCK" {n=NR-1} END {if (n > 1) print n}'); do
-				"$ipt" -D FORWARD "$n" || break
+			while read -r n < <("$ipt" -w 5 -S FORWARD | awk '$0=="-A FORWARD -j VPNSYNC-BLOCK" {n=NR-1} END {if (n > 1) print n}'); do
+				"$ipt" -w 5 -D FORWARD "$n" || break
 			done
 		fi
 	done

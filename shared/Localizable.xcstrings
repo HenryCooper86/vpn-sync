@@ -92,6 +92,26 @@
         }
       }
     },
+    "%@ connect on this network and then go silent: they're probably blocked here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 在这个网络上能连上，然后就没有响应：很可能在这里被封锁了。"
+          }
+        }
+      }
+    },
+    "%@ connects on this network and then goes silent: it's probably blocked here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 在这个网络上能连上，然后就没有响应：很可能在这里被封锁了。"
+          }
+        }
+      }
+    },
     "%@ doesn't answer from %@": {
       "localizations": {
         "zh-Hans": {
@@ -1226,6 +1246,26 @@
         }
       }
     },
+    "%@ uses this port already.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已在使用这个端口。"
+          }
+        }
+      }
+    },
+    "%@ was chosen from %@, not %@. Choose the device again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 是从 %2$@ 选择的，而不是 %3$@。请重新选择设备。"
+          }
+        }
+      }
+    },
     "%@ was paused": {
       "localizations": {
         "zh-Hans": {
@@ -1242,6 +1282,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 未安装：%2$@"
+          }
+        }
+      }
+    },
+    "%@ work.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 可用。"
+          }
+        }
+      }
+    },
+    "%@ works.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 可用。"
           }
         }
       }
@@ -1520,12 +1580,12 @@
         }
       }
     },
-    "%@: use 1–15 letters, numbers, - or _.": {
+    "%@: use 1–15 letters, numbers, - or _, not starting with -.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@：请使用 1–15 个字母、数字、- 或 _。"
+            "value": "%@：请使用 1–15 个字母、数字、- 或 _，且不能以 - 开头。"
           }
         }
       }
@@ -6592,22 +6652,22 @@
         }
       }
     },
-    "One name per line (or separated by commas). Each device gets a profile for every VPN on %@.": {
+    "One name per line, or separated by commas or spaces. Each device gets a profile for every VPN on %@.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "每行一个名称（或用逗号分隔）。每台设备都会得到 %@ 上每种 VPN 的配置文件。"
+            "value": "每行一个名称，或用逗号或空格分隔。每台设备都会得到 %@ 上每种 VPN 的配置文件。"
           }
         }
       }
     },
-    "One or more names, separated by commas, spaces or new lines. Each device gets a profile for every VPN on %@: OpenVPN, WireGuard.": {
+    "One or more names, separated by commas, spaces or new lines. Each device gets a profile for every VPN on %@: %@.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "一个或多个名称，用逗号、空格或换行分隔。每台设备都会得到 %@ 上每种 VPN 的配置文件：OpenVPN、WireGuard。"
+            "value": "一个或多个名称，用逗号、空格或换行分隔。每台设备都会得到 %1$@ 上每种 VPN 的配置文件：%2$@。"
           }
         }
       }
@@ -9367,6 +9427,16 @@
         }
       }
     },
+    "The Lightsail key couldn't be read from this Mac's Keychain. Export without it, or add it again in Settings → Lightsail.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从这台 Mac 的钥匙串读取 Lightsail 密钥。请不带它导出，或在“设置 → Lightsail”中重新添加。"
+          }
+        }
+      }
+    },
     "The Lightsail key needs lightsail:GetInstanceMetricData to read this (Settings → Lightsail shows the policy).": {
       "localizations": {
         "zh-Hans": {
@@ -9675,6 +9745,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "请在该网络上尝试其他 VPN，或 OpenVPN 的第二个端口。"
+          }
+        }
+      }
+    },
+    "Try Reality or OpenVPN's second port.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "试试 Reality 或 OpenVPN 的第二个端口。"
           }
         }
       }
@@ -11824,6 +11904,26 @@
         }
       }
     },
+    "“%@” can't start with -.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”不能以 - 开头。"
+          }
+        }
+      }
+    },
+    "“%@” is a vpn-sync command; pick another name.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”是 vpn-sync 的命令，请换一个名称。"
+          }
+        }
+      }
+    },
     "“%@” is listed twice.": {
       "localizations": {
         "zh-Hans": {
@@ -11850,6 +11950,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%@”不是 IPv4 地址"
+          }
+        }
+      }
+    },
+    "“%@” means something else here; pick another name.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”在这里另有含义，请换一个名称。"
           }
         }
       }
@@ -13171,26 +13281,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "上行 %@ Mbit/s"
-          }
-        }
-      }
-    },
-    "%@ connects on this network and then goes silent: it's probably blocked here. %@ works.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ 在这个网络上能连上，然后就没有响应：很可能在这里被封锁了。%2$@ 可用。"
-          }
-        }
-      }
-    },
-    "%@ connects on this network and then goes silent: it's probably blocked here. Try Reality or OpenVPN's second port.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ 在这个网络上能连上，然后就没有响应：很可能在这里被封锁了。请试试 Reality 或 OpenVPN 的第二端口。"
           }
         }
       }
@@ -16245,16 +16335,6 @@
         }
       }
     },
-    "There's a backup from this minute already.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这一分钟已经有一个备份了。"
-          }
-        }
-      }
-    },
     "There's no passphrase in this Mac's Keychain. Set it in Settings → Backups.": {
       "localizations": {
         "zh-Hans": {
@@ -16325,12 +16405,12 @@
         }
       }
     },
-    "Up to 40 characters, not starting with - or @.": {
+    "Up to 40 characters, not starting with - or @, and not “none”.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "最多 40 个字符，不能以 - 或 @ 开头。"
+            "value": "最多 40 个字符，不能以 - 或 @ 开头，也不能是“none”。"
           }
         }
       }

@@ -45,11 +45,16 @@ struct ReportSheet: View {
             if loading && report == nil {
                 HStack { ProgressView().controlSize(.small); Text("Reading \(target.server)'s last 24 hours…").foregroundStyle(.secondary) }
                     .frame(maxWidth: .infinity, minHeight: 160)
-            } else if let error {
+            } else if let error, report == nil {
                 Label(error, lucide: "circle-alert").foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, minHeight: 120, alignment: .leading)
             } else if let report {
+                if let error {
+                    // a refresh that failed: the report below is the one read before
+                    Label(error, lucide: "circle-alert").font(.callout).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         if let selected {
@@ -80,7 +85,7 @@ struct ReportSheet: View {
         defer { loading = false }
         let (r, e) = await m.loadReport(target.server)
         report = r ?? report
-        error = r == nil && report == nil ? e : nil
+        error = r == nil ? e : nil
         checks = m.reachLog(target.server).checks(since: r?.from ?? Date().addingTimeInterval(-86_400))
         if checks.isEmpty, ProcessInfo.processInfo.environment["VPNSYNC_HOME"] != nil { checks = DemoReport.checks(target.server) }
     }
@@ -263,11 +268,7 @@ struct IssueRow: View {
     let issue: ReportIssue
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            if let said = issue.mark.spoken {
-                LucideIcon(issue.mark.icon, size: 13).foregroundStyle(issue.mark.color).accessibilityLabel(said)
-            } else {
-                LucideIcon(issue.mark.icon, size: 13).foregroundStyle(issue.mark.color)
-            }
+            LucideIcon(issue.mark.icon, size: 13, label: issue.mark.spoken).foregroundStyle(issue.mark.color)
             VStack(alignment: .leading, spacing: 1) {
                 Text(issue.text).font(.callout).fixedSize(horizontal: false, vertical: true)
                 if let a = issue.advice { Text(a).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }

@@ -14,11 +14,7 @@ extension Model {
     func subscription(_ s: String) async -> (state: Subscription?, why: String) {
         let (code, out) = await runCLI(["sub", s, "status"], quiet: true)
         if code == 0, let st = Subscription.parse(out) { return (st, "") }
-        return (nil, subscriptionError(s, out))
-    }
-
-    func subscriptionError(_ s: String, _ out: String) -> String {
-        toolError(s, out)
+        return (nil, toolError(s, out))
     }
 }
 
@@ -93,7 +89,7 @@ struct SubscriptionSwitch: View {
             let why = out.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
                 .last { $0.hasPrefix("server: vpn-sub: ") && !$0.contains("taking it back out") }
                 .map { String($0.dropFirst("server: vpn-sub: ".count)) }
-            error = why ?? m.subscriptionError(s, out)
+            error = why ?? m.toolError(s, out)
         } else if r.state == nil { error = r.why }
         changed(state)
     }
@@ -163,7 +159,7 @@ struct SubscriptionSheet: View {
         working = false
         if code == 0, let a = Subscription.address(in: out) { address = a; copied = false }
         else if Int(code) == Subscription.noLinks { address = nil; error = Subscription.noLinksText(target.device, target.server) }
-        else { error = m.subscriptionError(target.server, out) }
+        else { error = m.toolError(target.server, out) }
     }
 
     private func copy(_ a: String) {

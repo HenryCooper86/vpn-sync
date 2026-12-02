@@ -301,7 +301,7 @@ struct PanelLimits: View {
             }
             Menu {
                 LimitMenuItems(m: m, server: server, name: n, beforeEdit: openMain)
-            } label: { LucideIcon("ellipsis", size: 13).foregroundStyle(.secondary).frame(width: 18, height: 18) }
+            } label: { LucideIcon("ellipsis", size: 13, label: String(localized: "Limit options for \(n)")).foregroundStyle(.secondary).frame(width: 18, height: 18) }
                 .fullLabelMenu()
                 .disabled(m.busy)
                 .accessibilityLabel("Limit options for \(n)")

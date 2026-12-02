@@ -9,7 +9,6 @@ final class GeoDB: @unchecked Sendable {
     private var starts: [UInt32] = []
     private var ends: [UInt32] = []
     private var codes: [String] = []
-    private(set) var loaded = false
     var file: URL { configDir.appendingPathComponent("geo/ipv4-num.csv") }
     var available: Bool { FileManager.default.fileExists(atPath: file.path) }
 
@@ -25,7 +24,7 @@ final class GeoDB: @unchecked Sendable {
                     s.append(a); e.append(b); c.append(String(f[2]))
                 }
             }
-            self.lock.lock(); self.starts = s; self.ends = e; self.codes = c; self.loaded = !s.isEmpty; self.lock.unlock()
+            self.lock.lock(); self.starts = s; self.ends = e; self.codes = c; self.lock.unlock()
             Task { @MainActor in done() }
         }
     }

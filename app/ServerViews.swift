@@ -37,11 +37,19 @@ func lastLines(_ text: String, _ n: Int = 3) -> String {
 }
 
 /// What vpn-sync takes: no leading "-", and none of its own commands.
+/// Why a server can't be renamed to `new` (the Servers sheet and the menu bar), or nil.
+func serverRenameProblem(_ old: String, to new: String, servers: [String]) -> String? {
+    if new.isEmpty { return String(localized: "Enter a name.") }
+    if cliCommands.contains(new) { return String(localized: "“\(new)” is a vpn-sync command; pick another name.") }
+    if !isValidServerName(new) { return String(localized: "Use letters, numbers, - and _ (no spaces), up to 40.") }
+    if new != old && servers.contains(where: { $0 != old && $0.lowercased() == new.lowercased() }) { return String(localized: "“\(new)” already exists.") }
+    return nil
+}
 func isValidServerName(_ s: String) -> Bool {
     !s.isEmpty && s.count <= 40 && !s.hasPrefix("-") && !cliCommands.contains(s) && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
 }
 /// COMMANDS in vpn-sync: "vpn-sync status" can't also mean a server named status.
-let cliCommands: Set<String> = ["addon", "alerts", "backup", "restore", "sub", "speed", "probe-info", "report", "status", "watch", "ports", "update", "ssh-port", "rekey",
+let cliCommands: Set<String> = ["addon", "alerts", "backup", "restore", "sub", "reality", "speed", "probe-info", "report", "status", "watch", "ports", "update", "ssh-port", "rekey",
                                 "usage", "limits", "limit", "expire", "pause", "resume", "label", "person", "cap", "hours", "networks", "split",
                                 "service", "aws", "geo", "reboot", "server"]
 func isValidHost(_ s: String) -> Bool {
@@ -66,11 +74,15 @@ extension Model {
         // (a background sync of the same server counts)
         for _ in 0..<240 where busy || args.contains(where: recovering.contains) { try? await Task.sleep(nanoseconds: 250_000_000) }
         guard !busy else { return (-2, String(localized: "Another operation is still running.")) }
-        let before = status
+        let before = status, srv = server
         status = .working(label)
         let r = await runCLI(args, input: input)
-        // what's known of the server stays: pausing a device doesn't make an unreachable one up to date
-        if case .working = status {
+        if server != srv {
+            // another server was chosen meanwhile (the menu bar can): what was known is the old one's
+            status = .idle; notices = []
+            Task { await check() }
+        } else if case .working = status {
+            // what's known of the server stays: pausing a device doesn't make an unreachable one up to date
             if case .failed = before, r.0 == 0 { status = .idle } else { status = before }
         }
         return r
@@ -191,12 +203,7 @@ struct ServerListSheet: View {
     @State private var renameBusy = false
     @FocusState private var nameFocused: Bool
 
-    private func renameProblem(_ old: String) -> String? {
-        if newName.isEmpty { return String(localized: "Enter a name.") }
-        if !isValidServerName(newName) { return String(localized: "Use letters, numbers, - and _ (no spaces), up to 40.") }
-        if newName != old && m.servers.contains(where: { $0 != old && $0.lowercased() == newName.lowercased() }) { return String(localized: "“\(newName)” already exists.") }
-        return nil
-    }
+    private func renameProblem(_ old: String) -> String? { serverRenameProblem(old, to: newName, servers: m.servers) }
 
     /// The server's total speed over the last 15 minutes (all devices; download above the line,
     /// upload below) and how many devices are online, when live monitoring is on.
@@ -280,7 +287,7 @@ struct ServerListSheet: View {
                         Button("Edit…") { editing = ServerRef(name: name) }
                         Button("Set Up…") { installing = ServerRef(name: name) }
                             .help("Install or repair OpenVPN, WireGuard and the server tools")
-                        Button { removing = ServerRef(name: name) } label: { LucideIcon("trash-2") }
+                        Button { removing = ServerRef(name: name) } label: { LucideIcon("trash-2", label: String(localized: "Remove \(name) from VPN Sync")) }
                             .help("Remove from VPN Sync")
                     }
                     .controlSize(.small)
@@ -338,6 +345,7 @@ struct AddServerSheet: View {
     @State private var working = false
 
     private var problem: String? {
+        if cliCommands.contains(name) { return String(localized: "“\(name)” is a vpn-sync command; pick another name.") }
         if !name.isEmpty && !isValidServerName(name) { return String(localized: "Name: use letters, numbers, - and _ (no spaces).") }
         if m.servers.contains(where: { $0.lowercased() == name.lowercased() }) { return String(localized: "A server named “\(name)” already exists.") }
         if !host.isEmpty && !isValidHost(host) { return String(localized: "Address: an IP address or hostname.") }
@@ -685,7 +693,7 @@ struct InstallPanel: View {
             if realityPort == "22" { return String(localized: "TCP 22 is SSH's port.") }
             if let o = finalOVPN, o.proto == "tcp", o.port == realityPort { return String(localized: "OpenVPN already uses TCP \(realityPort); pick another Reality port.") }
         }
-        if willInstallVPN && nameProblem(client, existing: []) != nil { return String(localized: "First device name: 1–15 letters, numbers, - or _.") }
+        if willInstallVPN && (client.isEmpty || nameProblem(client, existing: []) != nil) { return String(localized: "First device name: 1–15 letters, numbers, - or _.") }
         if !hasOVPN && !hasWG && !installOVPN && !installWG { return String(localized: "Choose at least one VPN to install.") }
         return nil
     }
