@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/hero.jpg" alt="Mac 和 iPhone 上的 VPN Sync" width="820">
+  <img src="docs/images/zh/hero.jpg" alt="Mac 和 iPhone 上的 VPN Sync" width="820">
 </p>
 
 一键安装脚本几分钟就能把 VPN 跑起来。之后就只剩 SSH 和文本菜单：看不到谁在连接、用了多少流量，也不知道哪个配置文件已经过期。VPN Sync 保留你现有的安装，或者全新安装一套，并把所有服务器和设备放进一个窗口。
@@ -45,8 +45,8 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/mac-devices.png" alt="设备"></td>
-    <td width="50%"><img src="docs/images/mac-traffic.png" alt="流量"></td>
+    <td width="50%"><img src="docs/images/zh/mac-devices.png" alt="设备"></td>
+    <td width="50%"><img src="docs/images/zh/mac-traffic.png" alt="流量"></td>
   </tr>
   <tr>
     <td align="center"><b>设备</b>：谁在线、限额和暂停</td>
@@ -55,13 +55,13 @@
 </table>
 
 <p align="center">
-  <img src="docs/images/iphone-tour.gif" alt="iPhone 应用" width="195">
+  <img src="docs/images/zh/iphone-tour.gif" alt="iPhone 应用" width="195">
   &nbsp;
-  <img src="docs/images/iphone-server.png" alt="iPhone 上的服务器" width="195">
+  <img src="docs/images/zh/iphone-server.png" alt="iPhone 上的服务器" width="195">
   &nbsp;
-  <img src="docs/images/iphone-device.png" alt="iPhone 上的设备" width="195">
+  <img src="docs/images/zh/iphone-device.png" alt="iPhone 上的设备" width="195">
   &nbsp;
-  <img src="docs/images/iphone-networks.png" alt="每个网络上哪些可用" width="195">
+  <img src="docs/images/zh/iphone-networks.png" alt="每个网络上哪些可用" width="195">
 </p>
 
 <details>
@@ -69,23 +69,23 @@
 <br>
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/mac-addons.png" alt="添加 VPN 或服务"></td>
-    <td width="50%"><img src="docs/images/mac-menubar.png" alt="菜单栏"></td>
+    <td width="50%"><img src="docs/images/zh/mac-addons.png" alt="添加 VPN 或服务"></td>
+    <td width="50%"><img src="docs/images/zh/mac-menubar.png" alt="菜单栏"></td>
   </tr>
   <tr>
     <td align="center"><b>附加组件</b>：更多 VPN 和服务</td>
     <td align="center"><b>菜单栏</b>：一眼看到所有服务器</td>
   </tr>
   <tr>
-    <td><img src="docs/images/mac-ports.png" alt="更改端口"></td>
-    <td><img src="docs/images/mac-check.png" alt="检查"></td>
+    <td><img src="docs/images/zh/mac-ports.png" alt="更改端口"></td>
+    <td><img src="docs/images/zh/mac-check.png" alt="检查"></td>
   </tr>
   <tr>
     <td align="center"><b>更改端口</b>：配置文件和防火墙随之更新</td>
     <td align="center"><b>检查</b>：同步会改动什么</td>
   </tr>
   <tr>
-    <td><img src="docs/images/mac-activity.png" alt="活动"></td>
+    <td><img src="docs/images/zh/mac-activity.png" alt="活动"></td>
     <td></td>
   </tr>
   <tr>
@@ -93,8 +93,8 @@
     <td></td>
   </tr>
   <tr>
-    <td><img src="docs/images/mac-people.png" alt="人员"></td>
-    <td><img src="docs/images/mac-report.png" alt="24 小时报告"></td>
+    <td><img src="docs/images/zh/mac-people.png" alt="人员"></td>
+    <td><img src="docs/images/zh/mac-report.png" alt="24 小时报告"></td>
   </tr>
 </table>
 </details>
