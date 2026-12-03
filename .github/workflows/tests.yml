@@ -41,17 +41,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: The newest Xcode
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"; xcodebuild -version
+        run: ls -d /Applications/Xcode_*.app; sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"; xcodebuild -version
       - name: The command
         run: python3 tests/test_cli.py
       - name: What both apps share
         run: tests/test_shared.sh
+      - name: The Mac app's sources, also with the oldest Xcode 26 here
+        run: |
+          tests/test_mac_sources.sh
+          old=$(ls -d /Applications/Xcode_26*.app | sort -V | head -n 1); echo "$old"
+          DEVELOPER_DIR="$old/Contents/Developer" tests/test_mac_sources.sh
       - name: The Mac app
         run: app/build.sh
       - name: The iPhone app
         run: |
           set -o pipefail
-          xcodebuild -project ios/VPNSyncPhone.xcodeproj -scheme VPNSyncPhone -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | grep -E 'error:|warning: unre|BUILD'
+          cp tests/OlderXcode.swift ios/VPNSyncPhone/       # what only the newest Xcode takes shows as a warning
+          xcodebuild -project ios/VPNSyncPhone.xcodeproj -scheme VPNSyncPhone -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | grep -E 'error:|warning: unre|older Xcode|BUILD' | tee out.txt
+          ! grep -q 'older Xcode' out.txt
 
   real:
     if: inputs.real

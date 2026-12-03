@@ -107,7 +107,7 @@ Every feature in detail: **[the guide](docs/guide.md)**.
 
 ## Install
 
-**Mac**, macOS 14 or later, with Xcode or the Command Line Tools:
+**Mac**, macOS 14 or later. Building it needs Xcode 26 or later, or its Command Line Tools:
 
 ```bash
 git clone https://github.com/HenryCooper86/vpn-sync.git

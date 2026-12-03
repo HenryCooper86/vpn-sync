@@ -105,7 +105,7 @@
 
 ## 安装
 
-**Mac**：macOS 14 或更高版本，需要 Xcode 或 Command Line Tools：
+**Mac**：macOS 14 或更高版本。编译需要 Xcode 26 或更高版本，或其 Command Line Tools：
 
 ```bash
 git clone https://github.com/HenryCooper86/vpn-sync.git
