@@ -897,7 +897,7 @@ struct InstallPanel: View {
                     return
                 }
                 if let ch = parseKV(o)["CHANGED"]?.split(separator: " "), ch.count == 3 {
-                    portNotes.append(String(localized: "\(ch[0] == "openvpn" ? "OpenVPN" : "WireGuard") now uses \(ch[1].uppercased()) \(ch[2])."))
+                    portNotes.append(String(localized: "\(ch[0] == "openvpn" ? "OpenVPN" : "WireGuard") now uses \(ch[1].uppercased()) \(String(ch[2]))."))
                 }
             }
             m.opLog = log

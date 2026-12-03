@@ -262,13 +262,13 @@ struct ChangePortsSheet: View {
                 }
                 let kv = parseKV(out)
                 if let c = kv["CHANGED"]?.split(separator: " "), c.count == 3 {
-                    done.append(String(localized: "\(portLabel(String(c[0]))) now uses \(c[1].uppercased()) \(c[2])."))
+                    done.append(String(localized: "\(portLabel(String(c[0]))) now uses \(c[1].uppercased()) \(String(c[2]))."))
                 }
                 if let s = kv["SITE"] { done.append(String(localized: "Reality looks like \(s) now.")) }
                 if let x = kv["XHTTP"] { done.append(x == "off" ? String(localized: "XHTTP is off.") : String(localized: "Every device has a second Reality link, over XHTTP (TCP \(x)).")) }
                 if let f = kv["FALLBACK"] {
                     let x = f.split(separator: " ")
-                    done.append(x.count == 2 ? String(localized: "OpenVPN also listens on \(x[0].uppercased()) \(x[1]) now.") : String(localized: "OpenVPN's second port is off."))
+                    done.append(x.count == 2 ? String(localized: "OpenVPN also listens on \(x[0].uppercased()) \(String(x[1])) now.") : String(localized: "OpenVPN's second port is off."))
                 }
             }
             m.opLog = log
