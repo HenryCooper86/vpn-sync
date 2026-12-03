@@ -220,15 +220,26 @@ class Servers(CLI_):
         self.assertIn("Tokyo.pem", self.get(self.conf + "/Tokyo.conf"))
 
     def test_names_that_would_be_commands(self):
-        for n in ("status", "ports", "-x"):
+        for n in ("status", "ports", "help", "-x"):
             rc, out = self.run_cli("server", "add", n, "--host", "203.0.113.1", "--key", self.key, "--hostkey-line", HOSTKEY % "x")
             self.assertNotEqual(rc, 0, n); self.assertFalse(os.path.exists(self.conf + "/%s.conf" % n))
 
+    def test_help(self):
+        texts = [self.run_cli(a) for a in ("help", "--help", "-h")]
+        for rc, out in texts:
+            self.assertEqual(rc, 0, out); self.assertTrue(out.startswith("vpn-sync — manage"), out[:80])
+            self.assertIn("\nServers:\n", out); self.assertNotIn("set -euo", out); self.assertNotIn("#", out.split("\n")[0])
+        self.assertEqual(len({out for _, out in texts}), 1)
+        # every command word is in it
+        cli = re.search(r'^COMMANDS="([^"]*)"', self.get(CLI), re.M).group(1).split()
+        for c in cli:
+            if c != "probe-info": self.assertRegex(texts[0][1], r"(?m)^  vpn-sync (\S+ \| )?%s\b" % re.escape(c), c)
+
     def test_the_mac_app_knows_the_same_commands(self):
         # the Add Server sheet refuses these names itself (app/ServerViews.swift)
-        cli = set(re.search(r'^COMMANDS="([^"]*)"', open(CLI).read(), re.M).group(1).split())
+        cli = set(re.search(r'^COMMANDS="([^"]*)"', self.get(CLI), re.M).group(1).split())
         app = set(re.findall(r'"([a-z-]+)"', re.search(r"let cliCommands: Set<String> = \[([^\]]*)\]",
-                                                        open(os.path.join(HERE, "..", "app", "ServerViews.swift")).read()).group(1)))
+                                                        self.get(os.path.join(HERE, "..", "app", "ServerViews.swift"))).group(1)))
         self.assertEqual(cli, app)
 
     def test_no_tunnels_stays_no_tunnels(self):

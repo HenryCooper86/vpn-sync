@@ -14,6 +14,7 @@ rm -rf "$DEMO_HOME"
 demo/build/vpn-sync-demo setup "$DEMO_HOME"
 APP="/Applications/VPN Sync.app"
 [ -d "$APP" ] || APP="$HOME/Applications/VPN Sync.app"
+[ -d "$APP" ] || { echo "VPN Sync isn't installed yet: run ./install-mac.sh first" >&2; exit 1; }
 # (asked, not killed: it may be in the middle of something)
 osascript -e 'quit app "VPN Sync"' 2>/dev/null || true
 for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "VPN Sync.app/Contents/MacOS/VPNSync" >/dev/null || break; sleep 1; done

@@ -11,6 +11,12 @@
 #   vpn-sync --add NAMES <server>         create devices (comma separated), then sync
 #   vpn-sync --remove NAMES <server>      revoke/remove devices, then sync
 #   vpn-sync --no-apps ...                don't update OpenVPN Connect's saved profiles
+#   vpn-sync rekey <server> <device>      new keys for a device on every VPN (its old profiles stop
+#                                         working; its usage, limit and settings stay), then syncs
+#   vpn-sync split <server> <device>      copies of its profiles that send China's addresses directly and
+#                                         the rest through the VPN, in Split/ next to the others; a sync
+#                                         keeps them current. Needs the table of "geo update"
+#   vpn-sync help | --help                this text
 #
 # Live monitoring:
 #   vpn-sync status <server>              who is connected now (one snapshot)
@@ -18,33 +24,12 @@
 #   vpn-sync ports [server...]            the ports each server listens on (VPNs and SSH; the cloud
 #                                         firewall must allow them) and, for each connected device,
 #                                         its VPN, the server port and its own address and port
-#   vpn-sync ports fallback <server> on [tcp|udp] [port] | off
-#                                         a second OpenVPN port (default UDP 1194 next to TCP 443)
-#                                         in every profile: clients switch when the first is blocked
-#                                         (--no-profiles: change only the server; --no-snapshot)
-#   vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID
-#                                         extra VPNs (Hysteria2, Shadowsocks 2022, TUIC) and services
-#                                         (fail2ban, security updates, BBR, AdGuard Home, Netdata)
-#   vpn-sync addon <server> hop hysteria2 on [FROM-TO] | off
-#                                         port hopping: a range of UDP ports (20000-20199) led to Hysteria2's own
-#                                         and named in its links, for networks that slow one port down
-#   vpn-sync addon <server> custom ID --name N --kind vpn|service [--ports "udp 1 tcp 2"]
-#                           [--unit U] (--file F | --url https://…)   your own install script
-#   vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE
-#                                         one https address per device with its Reality, Hysteria2,
-#                                         Shadowsocks and TUIC servers
-#   vpn-sync sub <server> push DEVICE OTHER_SERVER [NAME_THERE]   add this device's servers to the same
-#                                         person's address on another server
-#   vpn-sync sub <server> invite DEVICE [--hours N] | uninvite DEVICE | invites
-#                                         a one-time page that sets the device up (its profiles, links and
-#                                         QR codes), to send to whoever has it: good for N hours (24), and
-#                                         15 minutes once opened. Whoever opens it first gets its keys
-#   vpn-sync reality <server> status | site HOST | xhttp on [port] | off
-#                                         the site Reality looks like (another one; devices need their new
-#                                         links), and XHTTP: a second way in, over HTTP requests, for networks
-#                                         that cut the first (default TCP 8448)
 #   vpn-sync speed <server> [--mb N]      latency, download and upload to it, and through its VPN
 #                                         when this Mac is connected to one
+#   vpn-sync networks <server> [--raw]    which VPN works from which network, and which is cut off there
+#                                         (the last 7 days; the one you're on is marked)
+#
+# Ports:
 #   vpn-sync ports set <server> openvpn <port> [tcp|udp]
 #   vpn-sync ports set <server> wireguard <port>
 #   vpn-sync ports set <server> reality <port>
@@ -54,18 +39,39 @@
 #                                         then syncs. Devices need their new profiles afterwards.
 #   vpn-sync ports open <server>          allow every VPN port in the Lightsail firewall (install
 #                                         does this too)
-#
+#   vpn-sync ports fallback <server> on [tcp|udp] [port] | off
+#                                         a second OpenVPN port (default UDP 1194 next to TCP 443)
+#                                         in every profile: clients switch when the first is blocked
+#                                         (--no-profiles: change only the server; --no-snapshot)
 #   vpn-sync ssh-port <server> status | on [port] | off
 #                                         a second SSH port (default 8447, keys only), for networks that
 #                                         block the first; on Lightsail its port is opened and closed too.
 #                                         VPN Sync then tries it when the first doesn't answer
-#   vpn-sync networks <server> [--raw]    which VPN works from which network, and which is cut off there
-#                                         (the last 7 days; the one you're on is marked)
-#   vpn-sync split <server> <device>      copies of its profiles that send China's addresses directly and
-#                                         the rest through the VPN, in Split/ next to the others; a sync
-#                                         keeps them current. Needs the table of "geo update"
 #
-# Services:
+# Add-ons, Reality and subscriptions:
+#   vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID
+#                                         extra VPNs (Hysteria2, Shadowsocks 2022, TUIC) and services
+#                                         (fail2ban, security updates, BBR, AdGuard Home, Netdata)
+#   vpn-sync addon <server> hop hysteria2 on [FROM-TO] | off
+#                                         port hopping: a range of UDP ports (20000-20199) led to Hysteria2's own
+#                                         and named in its links, for networks that slow one port down
+#   vpn-sync addon <server> custom ID --name N --kind vpn|service [--ports "udp 1 tcp 2"]
+#                           [--unit U] (--file F | --url https://…)   your own install script
+#   vpn-sync reality <server> status | site HOST | xhttp on [port] | off
+#                                         the site Reality looks like (another one; devices need their new
+#                                         links), and XHTTP: a second way in, over HTTP requests, for networks
+#                                         that cut the first (default TCP 8448)
+#   vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE
+#                                         one https address per device with its Reality, Hysteria2,
+#                                         Shadowsocks and TUIC servers
+#   vpn-sync sub <server> push DEVICE OTHER_SERVER [NAME_THERE]   add this device's servers to the same
+#                                         person's address on another server
+#   vpn-sync sub <server> invite DEVICE [--hours N] | uninvite DEVICE | invites
+#                                         a one-time page that sets the device up (its profiles, links and
+#                                         QR codes), to send to whoever has it: good for N hours (24), and
+#                                         15 minutes once opened. Whoever opens it first gets its keys
+#
+# Services and updates:
 #   vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 #   vpn-sync service <server> ADDON_ID <start|stop|restart|status>
 #   vpn-sync reboot <server>              reboot the whole server
@@ -74,8 +80,6 @@
 #                                         versions of what VPN Sync installed; apply installs those
 #                                         (a version that doesn't start is taken back)
 #   vpn-sync update <server> tools        this Mac's version of the server tools; the VPNs stay as they are
-#   vpn-sync rekey <server> <device>      new keys for a device on every VPN (its old profiles stop
-#                                         working; its usage, limit and settings stay), then syncs
 #
 # Data usage and limits (counted on the server every minute; sizes like 500MB, 5GB, 1.5TB):
 #   vpn-sync usage [server...]            today's and this month's usage per device, its limit,
@@ -132,7 +136,7 @@
 #                                         user-country, public domain, daily) to ~/.config/vpn-sync/geo/
 #   vpn-sync geo lookup <ip>              country code for an IPv4 address
 #
-# Lightsail lookup (finds a server's new IP after a stop/start):
+# Lightsail (with an AWS key: a server's new IP after a stop/start, its state, snapshots and data allowance):
 #   vpn-sync aws set                      save an AWS key in the Keychain
 #                                         (asks, or reads "ID<newline>SECRET" from stdin)
 #   vpn-sync aws status | remove | ip <server>
@@ -191,7 +195,7 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" addon alerts backup restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws geo reboot server update ssh-port rekey label person cap hours networks split "
+COMMANDS=" help addon alerts backup restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws geo reboot server update ssh-port rekey label person cap hours networks split "
 SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
@@ -2913,7 +2917,11 @@ split_cmd() {
 	while IFS=$'\t' read -r f _; do echo "SPLIT=$dir/Split/$f"; done <<< "$out"
 }
 
+# the comment at the top of this file is the help
+show_help() { awk 'NR>1 && /^#/{sub(/^# ?/,""); print; next} NR>1{exit}' "$0"; }
+
 case "${1:-}" in
+	help) show_help; exit 0 ;;
 	addon) shift; addon_cmd "$@"; exit ;;
 	sub) shift; sub_cmd "$@"; exit ;;
 	reality) shift; reality_cmd "$@"; exit ;;
@@ -2964,7 +2972,7 @@ while [ $# -gt 0 ]; do
 		--no-apps) opt_apps=0 ;;
 		--add) add_names opt_add "${2:-}"; shift ;;
 		--remove) add_names opt_remove "${2:-}"; shift ;;
-		-h|--help) awk 'NR>1 && /^#/{sub(/^# ?/,""); print; next} NR>1{exit}' "$0"; exit 0 ;;
+		-h|--help) show_help; exit 0 ;;
 		-*) die "unknown option: $1 (see --help)" ;;
 		*) servers+=("$1") ;;
 	esac

@@ -13,4 +13,9 @@ mv "$HOME/.local/share/vpn-sync/server.new" "$HOME/.local/share/vpn-sync/server"
 chmod 755 "$HOME/.local/share/vpn-sync/server/install.sh" "$HOME/.local/share/vpn-sync/server/bin/"* \
 	"$HOME/.local/share/vpn-sync/server/lib/"*.exp
 echo "installed: ~/.local/bin/vpn-sync and ~/.local/share/vpn-sync/server"
+case ":$PATH:" in
+	*":$HOME/.local/bin:"*) ;;
+	*) echo "note: ~/.local/bin isn't in your PATH. To use the vpn-sync command, add this to ~/.zshrc:"
+	   echo '  export PATH="$HOME/.local/bin:$PATH"' ;;
+esac
 if [ "${1:-}" != "--no-app" ]; then ./app/build.sh; fi

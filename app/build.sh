@@ -56,3 +56,5 @@ if [ "$DEST" = /Applications ] && [ -d "$HOME/Applications/VPN Sync.app" ]; then
 	rm -rf "$HOME/Applications/VPN Sync.app"
 	echo "removed the older one: $HOME/Applications/VPN Sync.app"
 fi
+# a copy that's open keeps running the old one
+if pgrep -f "VPN Sync.app/Contents/MacOS/VPNSync" >/dev/null; then echo "VPN Sync is open: quit and reopen it to use the new one"; fi
