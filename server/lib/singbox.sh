@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # sing-box, the engine behind the catalog's Hysteria2, Shadowsocks 2022 and TUIC add-ons. Sourced
 # by their scripts (after common.sh). Each add-on runs its own sing-box (vpnsync-<id>.service,
 # as nobody) with its config in /etc/vpn-sync/addons/<id>/config.json; one user per device. Suspended

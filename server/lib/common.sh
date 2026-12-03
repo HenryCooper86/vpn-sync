@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared settings for the vpn-sync server tools. Sourced, not executed.
 # Layout is described by /etc/vpn-sync.conf (written by install.sh):
 #   OVPN_DIR    folder holding openvpn-install.sh and the .ovpn client profiles

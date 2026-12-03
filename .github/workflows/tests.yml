@@ -24,9 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: ShellCheck
-        run: shellcheck -S error vpn-sync install-mac.sh app/build.sh server/install.sh server/bin/vpn-{add-client,addon,backup,endpoint-sync,export-profiles,openvpn-fallback,probe-info,reality,rekey,remove-client,service,set-port,ssh-port,status,sub,update,usage} server/addons/*.sh tests/*.sh tests/server/*.sh
-      - name: Report, alerts, subscriptions, version
-        run: for t in version vpn_report vpn_notify subserve; do python3 tests/test_$t.py; done
+        run: shellcheck -S error vpn-sync install-mac.sh app/build.sh server/install.sh server/bin/vpn-{add-client,addon,backup,endpoint-sync,export-profiles,openvpn-fallback,probe-info,reality,rekey,remove-client,service,set-port,ssh-port,status,sub,update,usage} server/addons/*.sh server/lib/*.sh demo/*.sh tests/*.sh tests/server/*.sh
+      - name: Report, alerts, subscriptions, version, docs
+        run: for t in version docs vpn_report vpn_notify subserve; do python3 tests/test_$t.py; done
       - name: Server tools, in containers
         run: |
           rc=0

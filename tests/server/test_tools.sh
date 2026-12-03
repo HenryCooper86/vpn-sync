@@ -136,8 +136,11 @@ ok "a device's files are served" "$(served "$t")" 2
 rm $P/reality/one.txt; vpn-remove-client one >/dev/null; ok "a removed device's address is dead" "$(served "$t")" 0
 vpn-add-client bare >/dev/null; vpn-sub link bare >/dev/null 2>&1; ok "a device without links has no address" $? 66; vpn-sub rotate bare >/dev/null 2>&1; ok "nor a new one" $? 66; vpn-remove-client bare >/dev/null
 vpn-add-client one >/dev/null; v one; ok "and stays dead" "$([[ "$(vpn-sub link one)" == *"$t" ]] && echo same || echo new)" new
-t=$(vpn-sub link two); t=${t##*/}; miss=0; ( for _ in 1 2 3 4 5 6; do vpn-sub render & done; wait ) & p=$!
-while kill -0 $p 2>/dev/null; do [[ "$(served "$t")" == 2 ]] || miss=1; done; ok "always something to serve" $miss 0
+# (read by name and to the end, as the file server does: a listing can miss a file for the moment it's replaced)
+t=$(vpn-sub link two); t=${t##*/}; d="/var/lib/vpn-sync-sub/www/$(printf %s "$t" | sha256sum | cut -d' ' -f1)"; miss=0
+( for _ in 1 2 3 4 5 6; do vpn-sub render & done; wait ) & p=$!
+while kill -0 $p 2>/dev/null; do [[ "$(base64 -d "$d/links" 2>/dev/null)" == vless://* ]] && grep -q 'MATCH,VPN' "$d/clash.yaml" 2>/dev/null || miss=1; done
+ok "always something to serve" $miss 0
 echo 203.0.113.11 > /var/lib/vpn-sync/endpoint; touch /run/no-lego; vpn-sub renew >/dev/null 2>&1; ok "a new IP without a certificate fails" "$?,$(vpn-sub status | cut -f4)" 1,203.0.113.10
 rm /run/no-lego; vpn-sub renew; ok "and is tried again" "$?,$(vpn-sub status | cut -f4),$(grep -c 203.0.113.11.crt /etc/systemd/system/vpnsync-sub.service)" 0,203.0.113.11,1
 vpn-sub disable >/dev/null; ok "a lego that was there stays" "$(ls /usr/local/bin/lego)" /usr/local/bin/lego

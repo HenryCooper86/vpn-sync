@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for server/bin/vpn-notify: python3 tests/test_vpn_notify.py (a local service, nothing is sent out)"""
-import http.server, importlib.machinery, importlib.util, json, os, subprocess, sys, tempfile, threading, time, unittest
+import contextlib, http.server, importlib.machinery, importlib.util, io, json, os, subprocess, sys, tempfile, threading, time, unittest
 
 TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "server", "bin", "vpn-notify")
 sys.dont_write_bytecode = True
@@ -109,8 +109,9 @@ class Notify(unittest.TestCase):
         self.assertEqual([m.split(" ")[1] for m in self.check()], ["server", "server"]); self.assertEqual(self.check(), [])
 
     def test_a_redirect_isnt_followed(self):
-        Service.answer = 307
-        self.assertEqual(self.m.main(["test"]), 70); self.assertEqual([g[0] for g in Service.got], ["/hook"])
+        Service.answer = 307; said = io.StringIO()
+        with contextlib.redirect_stderr(said): self.assertEqual(self.m.main(["test"]), 70)
+        self.assertEqual([g[0] for g in Service.got], ["/hook"]); self.assertIn("307", said.getvalue())
 
     def test_the_kinds(self):
         self.m.TELEGRAM = self.url

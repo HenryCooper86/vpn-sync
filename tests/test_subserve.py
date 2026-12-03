@@ -92,6 +92,7 @@ class Serve(unittest.TestCase):
             while time.time() - t < 45:
                 s.sendall(b"G"); time.sleep(1)
         except OSError: pass
+        finally: s.close()
         self.assertLess(time.time() - t, 30)
 
     def test_many_clients_dont_keep_others_out_for_long(self):
@@ -367,7 +368,8 @@ class Render(unittest.TestCase):
             pw = "a%7F%C2%85%E2%80%A8%1B%22%27%F0%9F%98%80"
             with open(d + "/l", "wb") as f:
                 f.write(("hysteria2://%s@203.0.113.1:8444?obfs=salamander&obfs-password=x&sni=s#n\n" % pw).encode() + b"\xff\xfe broken\n")
-            subprocess.run([sys.executable, os.path.join(LIB, "subrender.py"), d + "/o", "T=" + d + "/l"], check=True)
+            said = subprocess.run([sys.executable, os.path.join(LIB, "subrender.py"), d + "/o", "T=" + d + "/l"], check=True, stderr=subprocess.PIPE).stderr
+            self.assertIn(b"T: left out a ", said); self.assertEqual(said.count(b"\n"), 1, said)      # the broken line, and only that
             with open(d + "/o/clash.yaml", encoding="utf-8") as f: text = f.read()
             self.assertEqual([c for c in text if ord(c) in (0x7f, 0x85, 0x2028, 0x1b)], [])
             self.assertEqual(json.loads(text)["proxies"][0]["password"], "a\x7f\x85 \x1b\"'\U0001F600")

@@ -91,7 +91,7 @@ python3 - <<'X'
 import re, base64
 for i, x in enumerate(re.findall("base64,([^\"]+)", open("/run/page").read())): open("/run/qr%d.png" % i, "wb").write(base64.b64decode(x))
 X
-for i in 0 1 2; do zbarimg -q --raw /run/qr$i.png; done > /run/codes
+for i in 0 1 2; do zbarimg -q --nodbus --raw /run/qr$i.png; done > /run/codes
 ok "its codes are the profile, the address and the link" "$(sed '/^$/d' /run/codes)" "$(cat $P/full.conf; echo "$sub"; cat $P/reality/full.txt)"
 ok "the address on it works" "$(code "$(at "$sub")")" 200
 systemctl restart vpnsync-sub; sleep 1; ok "a restart remembers" "$(code -X POST "$A"),$(stat -c %U "$W/opened/$(hash "$u")")" 200,vpnsync-sub
