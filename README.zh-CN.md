@@ -39,7 +39,7 @@
 | **iPhone** | 通过 SSH 管理同样的服务器，Mac 可以关机。支持快捷指令和 Siri |
 | **终端** | `vpn-sync` 命令，可用于脚本 |
 
-每项功能的详细说明见**[指南](docs/guide.zh-CN.md)**。
+每项功能的详细说明见[**指南**](docs/guide.zh-CN.md)。
 
 ## 截图
 
@@ -65,7 +65,7 @@
 </p>
 
 <details>
-<summary><b>更多截图</b>：附加组件、菜单栏、端口、检查、活动</summary>
+<summary><b>更多截图</b>：附加组件、菜单栏、端口、检查、动态、人员、24 小时报告</summary>
 <br>
 <table>
   <tr>
@@ -85,16 +85,18 @@
     <td align="center"><b>检查</b>：同步会改动什么</td>
   </tr>
   <tr>
-    <td><img src="docs/images/zh/mac-activity.png" alt="活动"></td>
-    <td></td>
-  </tr>
-  <tr>
-    <td align="center"><b>活动</b>：连接、断开和限额</td>
-    <td></td>
-  </tr>
-  <tr>
+    <td><img src="docs/images/zh/mac-activity.png" alt="动态"></td>
     <td><img src="docs/images/zh/mac-people.png" alt="人员"></td>
-    <td><img src="docs/images/zh/mac-report.png" alt="24 小时报告"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>动态</b>：连接、断开和限额</td>
+    <td align="center"><b>人员</b>：一个人的所有设备共用一个限额</td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><img src="docs/images/zh/mac-report.png" alt="24 小时报告" width="50%"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><b>24 小时报告</b>：连接、掉线及原因</td>
   </tr>
 </table>
 </details>
@@ -115,14 +117,14 @@ cd vpn-sync
 
 **服务器**：Ubuntu、Debian、AlmaLinux、Rocky、CentOS 或 Fedora，需有 SSH 和 `sudo`。所需工具由 Mac 安装。
 
-**只想看看？** `demo/run-mac-demo.sh` 会用虚构的服务器运行应用，不会动你的设置。
+**只想看看？** `demo/run-mac-demo.sh` 会用虚构的服务器运行应用，不会碰你自己的服务器。
 
 ## 上手
 
-1. **Add Server…**（添加服务器）：填写地址、SSH 用户和密钥。
-2. **Set Up**（设置）：保留已有的 VPN，或安装新的。
-3. **Add Device**（添加设备）：扫描它的二维码，或从桌面导入它的文件。
-4. **iPhone**：在 Mac 上点击 **Settings → iPhone → Export for iPhone…**，然后在手机上打开该文件。
+1. **添加服务器…**：填写地址、SSH 用户和密钥。
+2. **配置…**：保留已有的 VPN，或安装新的。
+3. **添加设备**：扫描它的二维码，或从桌面导入它的文件。
+4. **iPhone**：在 Mac 上点击**设置 → iPhone → 为 iPhone 导出…**，然后在手机上打开该文件。
 
 ## 使用须知
 
@@ -130,7 +132,7 @@ cd vpn-sync
 - **限额**统计 OpenVPN、WireGuard、Reality 和 AmneziaWG 的流量，不含 Hysteria2、Shadowsocks 和 TUIC；暂停也适用于它们。
 - **IP 变化后，** 手机和电视需要重新导入配置文件。使用静态 IP 可以避免。
 - **删除设备**会吊销它的 OpenVPN 证书，无法撤销。应用会先询问。
-- **IKEv2（IPsec）**已不再支持。[如果你的服务器仍在运行它](docs/guide.zh-CN.md#ikev2ipsec)
+- **IKEv2（IPsec）** 已不再支持。[如果你的服务器仍在运行它](docs/guide.zh-CN.md#ikev2ipsec)
 
 ## 了解更多
 

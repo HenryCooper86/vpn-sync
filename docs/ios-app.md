@@ -4,7 +4,7 @@ A manager for the same servers the Mac app manages. It talks to each server over
 (no Mac needed once it's set up) and runs the same server tools the Mac CLI runs. Connecting
 the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
 
-## Scope (v1)
+## Scope
 
 - **Servers:** every imported server with its services (OpenVPN, WireGuard, Reality), how many
   devices are online, a 15-minute speed sparkline and limit attention (paused / near a limit).
@@ -40,9 +40,9 @@ the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
   - Toolbar: Add Device; services menu (start/stop/restart each VPN, reboot, with confirmation;
     Stop/Start Server on Lightsail when the export included the Lightsail key; stopping closes the
     server's VPN ports in the Lightsail firewall and starting opens them again, SSH stays open).
-- **Settings:** import servers, Face ID lock (on by default), warning level, remove a server.
+- **Settings:** import servers, Face ID lock (on by default), warning level, language, remove a server.
 
-Not in v1: background notifications (iOS gives no background time for a live SSH stream),
+Not in the app: background notifications (iOS gives no background time for a live SSH stream),
 setting up new servers (`server install`), changing ports, adding servers by hand. With the
 Lightsail key the phone finds a stopped-and-started server's new IP itself; without it, a check
 or a Mac sync updates it.
@@ -50,8 +50,8 @@ or a Mac sync updates it.
 ## Connection
 
 - **SSH:** Apple's swift-nio-ssh + swift-nio + swift-crypto only (no third-party SSH code: the
-  keys are root-capable). Ed25519 user keys (OpenSSH format) and Ed25519 host keys, which is
-  what both servers use; anything else is reported as unsupported.
+  keys are root-capable). Ed25519 user keys (OpenSSH format, no passphrase) and Ed25519 host keys;
+  anything else is reported as unsupported.
 - **Host keys are pinned:** the import carries each server's pinned key from
   `~/.config/vpn-sync/known_hosts`; a different key refuses the connection.
 - **Order:** through the jump server first when the server has one (a direct-tcpip channel to the
@@ -64,7 +64,8 @@ or a Mac sync updates it.
   connection and closes it. No widgets: they need App Groups, which a free Apple ID doesn't have.
 - **Commands:** exactly the Mac CLI's remote commands, with `sudo -n` when the user isn't root:
   `vpn-status --watch 3` (one stream per server while the app is open), `vpn-usage report |
-  limit | expire | person | label | cap | hours | pause | resume`, `vpn-report`, `vpn-probe-info iphone`, `vpn-service`, `vpn-add-client`, `vpn-remove-client`,
+  limit | expire | person | label | cap | hours | pause | resume`, `vpn-report`,
+  `vpn-probe-info iphone`, `vpn-service`, `vpn-add-client`, `vpn-remove-client`,
   `vpn-endpoint-sync [--dry-run]`, `vpn-export-profiles --device NAME` (one device's files as an
   uncompressed tar) and `vpn-export-profiles --hashes`.
 

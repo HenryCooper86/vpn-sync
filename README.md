@@ -67,7 +67,7 @@ Every feature in detail: **[the guide](docs/guide.md)**.
 </p>
 
 <details>
-<summary><b>More screenshots</b>: add-ons, menu bar, ports, check, activity</summary>
+<summary><b>More screenshots</b>: add-ons, menu bar, ports, check, activity, people, the 24-hour report</summary>
 <br>
 <table>
   <tr>
@@ -88,15 +88,17 @@ Every feature in detail: **[the guide](docs/guide.md)**.
   </tr>
   <tr>
     <td><img src="docs/images/mac-activity.png" alt="Activity"></td>
-    <td></td>
+    <td><img src="docs/images/mac-people.png" alt="People"></td>
   </tr>
   <tr>
     <td align="center"><b>Activity</b>: connects, disconnects, limits</td>
-    <td></td>
+    <td align="center"><b>People</b>: one limit for all of someone's devices</td>
   </tr>
   <tr>
-    <td><img src="docs/images/mac-people.png" alt="People"></td>
-    <td><img src="docs/images/mac-report.png" alt="The 24-hour report"></td>
+    <td colspan="2" align="center"><img src="docs/images/mac-report.png" alt="The 24-hour report" width="50%"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><b>24-hour report</b>: connects, drops and why</td>
   </tr>
 </table>
 </details>
@@ -120,12 +122,12 @@ every 7 days.
 **Server**: Ubuntu, Debian, AlmaLinux, Rocky, CentOS or Fedora, with SSH and `sudo`. The Mac
 installs what's needed.
 
-**Just looking?** `demo/run-mac-demo.sh` runs the app on made-up servers and leaves your settings alone.
+**Just looking?** `demo/run-mac-demo.sh` runs the app on made-up servers and leaves your own alone.
 
 ## First steps
 
 1. **Add Server…**: its address, SSH user and key.
-2. **Set Up**: keep the VPNs it has, or install new ones.
+2. **Set Up…**: keep the VPNs it has, or install new ones.
 3. **Add Device**: scan its QR code, or import its file from the Desktop.
 4. **iPhone**: on the Mac, **Settings → iPhone → Export for iPhone…**, then open the file on the phone.
 

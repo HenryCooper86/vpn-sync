@@ -3,9 +3,10 @@ English | [简体中文](guide.zh-CN.md)
 # VPN Sync guide
 
 [See](#see) · [Control](#control) · [Profiles](#profiles-and-ip-changes) ·
-[Blocked networks](#blocked-networks) · [Add-ons](#add-ons) · [Lightsail](#aws-lightsail) ·
-[iPhone](#iphone) · [Settings](#settings) · [Command line](#command-line) ·
-[How it works](#how-it-works) · [Privacy](#privacy-and-security) · [Limits](#limits-worth-knowing)
+[Blocked networks](#blocked-networks) · [Add-ons](#add-ons) · [Subscriptions](#subscriptions) ·
+[Backup](#backup-and-migration) · [Lightsail](#aws-lightsail) · [iPhone](#iphone) · [Settings](#settings) ·
+[Command line](#command-line) · [How it works](#how-it-works) · [Privacy](#privacy-and-security) ·
+[Limits](#limits-worth-knowing)
 
 ## See
 
@@ -56,7 +57,6 @@ English | [简体中文](guide.zh-CN.md)
   the Lightsail firewall change together.
 - **A second OpenVPN port:** for example UDP 1194 next to TCP 443. New profiles list both, so a
   client can try the second when the first doesn't answer. Older profiles keep working.
-
 - **Alerts from the server** (Settings → Alerts): each server can message you by itself through ntfy,
   Telegram or a webhook, also while your Mac and iPhone are off: a VPN that failed or works again, a
   restart, a new IP, memory or disk over 90%, devices that reached a limit or their last day, and subscriptions that
@@ -86,7 +86,6 @@ English | [简体中文](guide.zh-CN.md)
   FoXray or Shadowrocket. **Change Ports…** also has the site it looks like, and XHTTP: a second link for every device,
   over HTTP requests instead of one long connection, for networks that cut the first (TCP 8448). Not every app knows
   XHTTP; a Clash profile leaves it out.
-
 - **A second SSH port** (**Edit Server…** on the Mac, the server's page on the iPhone): when a network cuts SSH,
   the apps try this port next, and remember which one worked. Off until you turn it on, as it opens another port
   (TCP 8447) to the internet. It takes keys only and runs apart from the server's own SSH, which isn't touched.
@@ -149,8 +148,9 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
   updates, fail2ban and BBR are installed again.
 - **Not in it:** subscription addresses (they have the server's IP in them), server alerts, AdGuard Home,
   Netdata, AmneziaWG, your own scripts and the 24-hour report. It says what you had, so you can set it up again.
-- **The passphrase** isn't kept on the server or in the file (the Mac's Keychain has it if you use Settings). Without it, the file can't be opened. A changed file or a wrong
-  passphrase is refused before anything is decrypted.
+- **The passphrase** isn't kept on the server or in the file (the Mac's Keychain has it if you use Settings).
+  Without it, the file can't be opened. A changed file or a wrong passphrase is refused before anything is
+  decrypted.
 - **Restore** needs a server you've added to VPN Sync. It installs the same VPNs on the same ports, puts the
   keys and devices in, and writes the new IP into every profile. If a VPN doesn't start, the server is put
   back as it was.
@@ -160,7 +160,8 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 - **A server that has VPNs** is left alone unless you add `--replace`. Its devices then are those in the
   backup: ones added since stop working, and ones removed since work again. Reality and add-ons that
   aren't in the backup keep the users they have. What was there is kept in
-  `/root/vpn-sync-backups/before-restore-….tar.gz` (not encrypted, readable by root; `vpn-backup restore` on the server takes it).
+  `/root/vpn-sync-backups/before-restore-….tar.gz` (not encrypted, readable by root; `vpn-backup restore`
+  on the server takes it).
 - Turn the old server off once the new one works. While both run, the same keys open both.
 
 ## AWS Lightsail
