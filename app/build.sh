@@ -2,6 +2,18 @@
 # Builds "VPN Sync.app" and installs it to /Applications (~/Applications where that can't be written to).
 set -euo pipefail
 cd "$(dirname "$0")"
+# what the build needs, said before it starts (asked of xcode-select first: without the tools, swiftc only opens
+# a window that offers them)
+sdk=""
+if xcode-select -p >/dev/null 2>&1; then sdk=$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || true); fi
+case "${sdk%%.*}" in
+	""|*[!0-9]*) echo "building the app needs Xcode 26 or later, or its Command Line Tools: xcode-select --install" >&2
+	             echo "(the vpn-sync command works without the app: ./install-mac.sh --no-app)" >&2; exit 1 ;;
+esac
+if [ "${sdk%%.*}" -lt 26 ]; then
+	echo "building the app needs Xcode 26 or later, or its Command Line Tools; the ones here build for macOS $sdk. Update them in Software Update or the App Store." >&2
+	echo "(the vpn-sync command works without the app: ./install-mac.sh --no-app)" >&2; exit 1
+fi
 APP="build/VPN Sync.app"
 rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/AppIcon.iconset

@@ -207,6 +207,9 @@ struct AddonsSheet: View {
             if let n = i["NOTE"] { Text(n).foregroundStyle(.secondary) }
             if let b = i["BANNED"] { Text("Addresses banned right now: \(b.isEmpty ? "0" : b)").foregroundStyle(.secondary) }
             if let c = i["CONGESTION"] { Text("TCP congestion control: \(c)").foregroundStyle(.secondary) }
+            if let size = i["SWAP_SIZE"].flatMap({ Int64($0) }), let used = i["SWAP_USED"].flatMap({ Int64($0) }) {
+                Text("\(formatBytes(size)) of swap, \(formatBytes(used)) in use").foregroundStyle(.secondary)
+            }
         }
         .font(.callout)
     }

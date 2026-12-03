@@ -90,6 +90,8 @@ struct UpkeepCard: View {
 
     private var read: UpkeepRead? { m.upkeepReads[server] }
     private var hasAutoUpdates: Bool { m.watchers[server]?.addons.contains { $0.id == "auto-updates" } ?? false }
+    /// (the add-on's list is newer than the last reading here: the advice goes as soon as the swap file is there)
+    private var hasSwapFile: Bool { m.watchers[server]?.addons.contains { $0.id == "swap" } ?? false }
 
     var body: some View {
         let u = m.upkeep(server)
@@ -125,11 +127,16 @@ struct UpkeepCard: View {
                         }
                     }
                 }
+                if let t = u.memoryText, !hasSwapFile {
+                    row("triangle-alert", .orange, sentences(t, String(localized: "The Swap file add-on adds 1 GB."))) {
+                        Button("Add VPN or Service…") { m.addonsTarget = PortsTarget(server: server) }.controlSize(.small)
+                    }
+                }
                 ForEach(u.programs.filter { $0.installed != nil }) { p in program(p) }
                 if u.programs.isEmpty, u.updates > 0 {
                     row("wrench", .orange, u.updates == 1 ? String(localized: "1 newer version") : String(localized: "\(u.updates) newer versions")) { EmptyView() }
                 }
-                if !u.wantsAttention { row("circle-check", .green, String(localized: "Nothing to do.")) { EmptyView() } }
+                if !u.wantsAttention, !u.shortOfMemory || hasSwapFile { row("circle-check", .green, String(localized: "Nothing to do.")) { EmptyView() } }
             } else if let e = read?.error {
                 HStack(alignment: .firstTextBaseline) {
                     Text(e).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

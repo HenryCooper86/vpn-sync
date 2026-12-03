@@ -52,6 +52,10 @@ struct UpkeepCard: View {
                 if (u.security ?? 0) > 0, !live.addons.contains(where: { $0.id == "auto-updates" }) {
                     Text("The Security updates add-on installs them every day; add it from the Mac.").font(.caption).foregroundStyle(.secondary)
                 }
+                if let t = u.memoryText, !live.addons.contains(where: { $0.id == "swap" }) {
+                    Text(sentences(t, String(localized: "The Swap file add-on adds 1 GB; add it from the Mac."))).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let n = extras.upkeepNote { Text(n).font(.caption).foregroundStyle(.red) }
                 if let up = u.uptime { Text("Up for \(reportSpan(up))").font(.caption2).foregroundStyle(.tertiary) }
             }

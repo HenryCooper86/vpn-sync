@@ -104,7 +104,7 @@ check_system() {
 		refuse "Secure Boot is on: this server's kernel refuses a module that's built here"
 	fi
 	[[ $(awk '/^(MemTotal|SwapTotal):/ { n += $2 } END { print int(n / 1000) }' /proc/meminfo) -ge 900 ]] \
-		|| refuse "building the kernel module needs 900 MB of memory (with swap); this server has less"
+		|| refuse "building the kernel module needs 900 MB of memory (with swap); this server has less. The Swap file add-on adds 1 GB"
 	for f in /usr /var; do
 		[[ $(df -Pk "$f" | awk 'NR==2 { print int($4 / 1000) }') -ge 1000 ]] || refuse "the packages need 1 GB of free disk space"
 	done

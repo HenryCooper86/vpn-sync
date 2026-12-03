@@ -67,7 +67,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [test_reality.sh, test_amneziawg.sh 24.04, test_upkeep.sh --ssh, test_upkeep.sh --real]
+        test: [test_reality.sh, test_amneziawg.sh 24.04, test_upkeep.sh --ssh, test_upkeep.sh --real, test_swap.sh --here]
     steps:
       - uses: actions/checkout@v4
       - run: tests/server/${{ matrix.test }}

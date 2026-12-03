@@ -6,6 +6,7 @@
 #                                                         (looked at once an hour at most; -: it can't say)
 #                                  UPTIME <seconds>
 #                                  TOOLS <version|->      of these tools
+#                                  MEMORY <bytes> <bytes> the server's memory, and its swap (0: none)
 #                                  UPDATE …               as check last found
 #   vpn-update check [--now]     asks GitHub, every 6 hours at most (--now: in any case):
 #                                  UPDATE <xray|sing-box> <name> <installed|-> <newest|-> <newer 0|1>
@@ -216,6 +217,7 @@ status)
 	look
 	r=0; ! reboot_needed || r=1
 	printf 'REBOOT\t%s\nSECURITY\t%s\nUPTIME\t%s\nTOOLS\t%s\n' "$r" "$(awk -F'\t' '$1=="LOCAL" {s=$4} END {print s == "" ? "-" : s}' "$UPKEEP" 2>/dev/null || echo -)" "$(cut -d. -f1 /proc/uptime)" "$(tools_version)"
+	awk '/^MemTotal:/ { m = $2 } /^SwapTotal:/ { s = $2 } END { if (m > 0) printf "MEMORY\t%.0f\t%.0f\n", m * 1024, s * 1024 }' "${VPNSYNC_MEMINFO:-/proc/meminfo}" 2>/dev/null || true
 	for id in xray sing-box; do
 		ours "$id" || continue
 		n=$(known "$id"); [[ -z "$n" ]] || line "$id" "$n"

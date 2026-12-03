@@ -151,6 +151,42 @@ ok "a stopped add-on keeps its port" "$(vpn-set-port wireguard 8445 2>&1 | grep 
 ok "an add-on's status" "$(vpn-service tuic status | cut -f1,2)" "SERVICE	tuic"
 for id in openvpn wireguard reality all ssh bbr; do echo true | vpn-addon custom $id --name X --kind service >/dev/null 2>&1 && ok "reserved id $id" taken refused; done
 vpn-addon uninstall ../addons/tuic 2>/dev/null; ok "an id isn't a path" "$?,$(ls /etc/vpn-sync/addons)" 1,tuic.conf
+
+# ---- the swap file: stand-ins for swapon and swapoff, and files of its own for /proc/swaps and fstab
+export VPNSYNC_SWAPS=/run/swaps VPNSYNC_FSTAB=/run/fstab VPNSYNC_SWAPFILE=/run/swapfile VPNSYNC_SWAP_MB=8
+bin swapon <<'X'
+#!/bin/bash
+[ ! -e /run/no-swapon ] || exit 1
+printf '%s file %s 512 -2\n' "$1" "$(( $(stat -c %s "$1") / 1024 ))" >> /run/swaps
+X
+bin swapoff <<'X'
+#!/bin/bash
+[ ! -e /run/no-swapoff ] || exit 1
+grep -v "^$1 " /run/swaps > /run/swaps.new; cat /run/swaps.new > /run/swaps
+X
+swaps() { printf 'Filename Type Size Used Priority\n%s' "${1:-}" > /run/swaps; }
+A=/etc/vpn-sync/addons
+swaps; printf 'LABEL=root / ext4 defaults 0 1' > /run/fstab          # (no newline at its end)
+ok "the swap file is in the catalog" "$(vpn-addon catalog | awk -F'\t' '$2=="swap" {print $3, $4, $6}')" "service 0 Swap file"
+vpn-addon install swap >/dev/null 2>&1; ok "swap: installed" "$?,$(stat -c '%a %s' /run/swapfile),$(awk 'NR>1 {print $1}' /run/swaps)" "0,600 8388608,/run/swapfile"
+ok "a line of its own in fstab, the others as they were" "$(paste -sd'|' /run/fstab)" "LABEL=root / ext4 defaults 0 1|/run/swapfile none swap sw 0 0"
+ok "it's listed, with its size and what's used" "$(vpn-addon list | awk -F'\t' '$2=="swap" {print $3, $4, $5}'),$(vpn-addon info swap | paste -sd' ')" "service none catalog,SWAP_SIZE=8388608 SWAP_USED=524288"
+vpn-addon install swap >/dev/null 2>&1; ok "twice is once" "$?,$(grep -c swapfile /run/fstab)" 0,1
+# an install that was cut off after the swap went on: the next one keeps that swap, and finishes
+rm $A/swap.conf; sed -i '/swapfile/d' /run/fstab; touch /run/no-swapoff; i=$(stat -c %i /run/swapfile)
+vpn-addon install swap >/dev/null 2>&1; ok "after one that was cut off" "$?,$([[ $(stat -c %i /run/swapfile) == "$i" ]] && echo kept),$(grep -c swapfile /run/fstab),$(awk 'NR>1' /run/swaps | wc -l)" 0,kept,1,1
+rm /run/no-swapoff
+touch /run/no-swapoff; vpn-addon uninstall swap >/dev/null 2>&1; ok "no memory to do without it: it stays" "$?,$(ls $A/swap.conf),$(grep -c swapfile /run/fstab),$(ls /run/swapfile)" "1,$A/swap.conf,1,/run/swapfile"
+rm /run/no-swapoff; vpn-addon uninstall swap >/dev/null 2>&1; ok "swap: removed" "$?,$(ls /run/swapfile $A/swap.conf $A/swap 2>/dev/null | wc -l),$(awk 'NR>1' /run/swaps | wc -l),$(paste -sd'|' /run/fstab)" "0,0,0,LABEL=root / ext4 defaults 0 1"
+swaps '/swap.img file 1048576 0 -2
+'; before=$(cat /run/fstab); out=$(vpn-addon install swap 2>&1); rc=$?; ok "a server with swap of its own: nothing is added" "$rc,$(grep -c 'has swap already (/swap.img)' <<< "$out"),$(ls /run/swapfile $A/swap.conf 2>/dev/null | wc -l),$([[ "$(cat /run/fstab)" == "$before" ]] && echo same)" "1,1,0,same"
+swaps; touch /run/no-swapon; out=$(vpn-addon install swap 2>&1); rc=$?; ok "where a swap file can't be used: all of it goes again" "$rc,$(grep -c "can't use a swap file" <<< "$out"),$(ls /run/swapfile $A/swap.conf $A/swap 2>/dev/null | wc -l),$([[ "$(cat /run/fstab)" == "$before" ]] && echo same)" "1,1,0,same"
+rm /run/no-swapon; out=$(VPNSYNC_SWAP_MB=99999999 vpn-addon install swap 2>&1); rc=$?; ok "too little disk: refused" "$rc,$(grep -c 'of free disk' <<< "$out"),$(ls /run/swapfile $A/swap.conf 2>/dev/null | wc -l)" "1,1,0"
+# the real swapon, which a container isn't allowed to use
+mv "$(command -v swapon)" /run/swapon.standin; out=$(vpn-addon install swap 2>&1); rc=$?; ok "the real swapon, refused here: all of it goes again" "$rc,$(grep -c "can't use a swap file" <<< "$out"),$(ls /run/swapfile $A/swap.conf $A/swap 2>/dev/null | wc -l),$(awk 'NR>1' /proc/swaps | grep -c /run/swapfile)" "1,1,0,0"
+mv /run/swapon.standin "$(dirname "$(command -v swapoff)")/swapon"
+printf 'MemTotal:  421000 kB\nSwapTotal:  0 kB\n' > /run/meminfo; ok "the server says how much memory and swap it has" "$(VPNSYNC_MEMINFO=/run/meminfo vpn-update status | grep '^MEMORY')" "MEMORY	431104000	0"
+unset VPNSYNC_SWAPS VPNSYNC_FSTAB VPNSYNC_SWAPFILE VPNSYNC_SWAP_MB
 echo '#!/bin/sh' | bin ip; bin wg <<'X'
 #!/bin/bash
 case "$1" in genkey) head -c9 /dev/urandom | base64 ;; pubkey) echo "pub$(cat)" ;; show) echo SRV ;; esac

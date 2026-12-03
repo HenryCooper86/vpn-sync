@@ -101,12 +101,16 @@ The **+** next to the services installs more on a server:
 | TUIC v5 | Automatic security updates |
 | AmneziaWG | TCP BBR |
 | | Netdata |
+| | Swap file, for a server with 512 MB or 1 GB of memory |
 
 - Hysteria2, Shadowsocks and TUIC run on sing-box. Each device gets a link and a QR code. Hysteria2 and TUIC
   links skip the certificate check.
 - **Port hopping** (Hysteria2's entry in the **+**): a range of UDP ports, 20000-20199 unless you choose, leads to
   Hysteria2's own and is named in its links, for networks that slow one port down. Off until you turn it on. On other
   providers than Lightsail, open the range in their firewall.
+- **Swap file:** for a server with 512 MB or 1 GB of memory and no swap. 1 GB of its disk stands in for memory, so
+  an update of the server itself can't use all of it up and leave the server not answering. Upkeep says when a
+  server would do well with one. Swap that a server has already is never touched.
 - **AmneziaWG** is WireGuard that's harder to recognise. Each device gets a profile and QR code for the AmneziaWG
   app. It needs Ubuntu 22.04 or newer, 900 MB of memory with swap, and no Secure Boot. Installing builds a kernel
   module: about 5 minutes, during which other changes to that server wait or ask you to try again.
@@ -240,9 +244,20 @@ vpn-sync server add | edit | install | list | remove | rename
 vpn-sync server install <server> --reality also install VLESS + Reality
 vpn-sync aws state | stop | start | allowance | static-ip | snapshot <server>
 vpn-sync reboot <server>
+vpn-sync doctor [server...]                this Mac's setup and each server, checked
+vpn-sync completion zsh                    completion for zsh
+vpn-sync version
 ```
 
-`vpn-sync --help` lists everything. `install-mac.sh` puts it in `~/.local/bin`; add that to your `PATH`.
+`vpn-sync help` lists everything. `install-mac.sh` puts it in `~/.local/bin`; add that to your `PATH`.
+
+- **`vpn-sync doctor`** is where to start when something doesn't work. It checks this Mac (the command, the app,
+  the AWS key) and each server: its SSH key and pinned host key, whether it answers, the version of its tools,
+  services that have stopped, a full disk, a clock that's off, little memory without swap, and updates that wait.
+  A line marked `!!` is something to fix, and ends with the command that does it; `--` is advice. It changes
+  nothing.
+- **Completion:** with `source <(vpn-sync completion zsh)` in `~/.zshrc`, after `compinit`, a tab completes
+  commands, your servers, and a server's devices (those of its last sync).
 
 ## How it works
 

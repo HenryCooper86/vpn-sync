@@ -59,7 +59,9 @@
 | TUIC v5 | 自动安全更新 |
 | AmneziaWG | TCP BBR |
 | | Netdata |
+| | 交换文件，适合内存只有 512 MB 或 1 GB 的服务器 |
 
+- **交换文件：** 适合内存只有 512 MB 或 1 GB 且没有交换空间的服务器。用 1 GB 磁盘空间充当内存，服务器自身的更新就不会把内存用完而导致服务器停止响应。服务器需要它时，“维护”中会有提示。服务器原有的交换空间不会被改动。
 - **AmneziaWG** 是更难被识别的 WireGuard，每台设备有用于 AmneziaWG 应用的配置文件和二维码。需要 Ubuntu 22.04 或更新版本、900 MB 内存（含交换空间），且未启用 Secure Boot。安装时会编译内核模块，约需 5 分钟，期间对该服务器的其他更改会等待或提示稍后再试。
 - Hysteria2、Shadowsocks 和 TUIC 由 sing-box 运行，每台设备都有链接和二维码。Hysteria2 和 TUIC 的链接会跳过证书检查。
 - **端口跳跃**（**+** 中 Hysteria2 一栏）：一段 UDP 端口（默认 20000-20199）都通向 Hysteria2 自己的端口，并写在它的链接里，适合会对单个端口限速的网络。开启之前保持关闭。不在 Lightsail 上时，请在服务商的防火墙中开放这段端口。
@@ -159,9 +161,15 @@ vpn-sync server add | edit | install | list | remove | rename
 vpn-sync server install <server> --reality also install VLESS + Reality
 vpn-sync aws state | stop | start | allowance | static-ip | snapshot <server>
 vpn-sync reboot <server>
+vpn-sync doctor [server...]                this Mac's setup and each server, checked
+vpn-sync completion zsh                    completion for zsh
+vpn-sync version
 ```
 
-`vpn-sync --help` 会列出全部命令。`install-mac.sh` 会把它安装到 `~/.local/bin`，请将其加入 `PATH`。
+`vpn-sync help` 会列出全部命令。`install-mac.sh` 会把它安装到 `~/.local/bin`，请将其加入 `PATH`。
+
+- **`vpn-sync doctor`**：出问题时先运行它。它会检查这台 Mac（命令、应用、AWS 密钥）和每台服务器：SSH 密钥和已固定的主机密钥、是否有响应、服务器工具的版本、已停止的服务、磁盘是否已满、时钟是否偏差、内存小且没有交换空间，以及待安装的更新。标有 `!!` 的行需要处理，行尾给出对应的命令；`--` 是建议。它不会做任何更改。
+- **补全：** 在 `~/.zshrc` 的 `compinit` 之后加上 `source <(vpn-sync completion zsh)`，按 Tab 即可补全命令、你的服务器，以及服务器上的设备（以最近一次同步为准）。
 
 ## 工作原理
 

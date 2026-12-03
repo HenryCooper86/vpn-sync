@@ -17175,6 +17175,66 @@
           }
         }
       }
+    },
+    "Swap file": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交换文件"
+          }
+        }
+      }
+    },
+    "1 GB of disk that stands in for memory, so a server with 512 MB or 1 GB gets through its own updates. Not needed with 2 GB or more.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 1 GB 磁盘空间充当内存，让只有 512 MB 或 1 GB 内存的服务器能顺利完成自身的更新。内存有 2 GB 或更多时不需要。"
+          }
+        }
+      }
+    },
+    "%@ of memory and no swap: an update can use it all up, and the server stops answering.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内存只有 %@，且没有交换空间：一次更新就可能把内存用完，服务器随之停止响应。"
+          }
+        }
+      }
+    },
+    "The Swap file add-on adds 1 GB.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“交换文件”附加组件可增加 1 GB。"
+          }
+        }
+      }
+    },
+    "The Swap file add-on adds 1 GB; add it from the Mac.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“交换文件”附加组件可增加 1 GB；可在 Mac 上添加。"
+          }
+        }
+      }
+    },
+    "%@ of swap, %@ in use": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交换空间 %1$@，已用 %2$@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

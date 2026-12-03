@@ -4,7 +4,7 @@
 Runs it under /bin/bash with a made-up home and stand-ins for ssh, aws, security and curl, so no
 server, key or account is touched. VPNSYNC_CLI=/path/to/vpn-sync tests another copy.
 """
-import bisect, ipaddress, json, os, random, re, shutil, subprocess, tempfile, unittest
+import bisect, ipaddress, json, os, random, re, shutil, subprocess, tempfile, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CLI = os.environ.get("VPNSYNC_CLI", os.path.join(HERE, "..", "vpn-sync"))
@@ -103,9 +103,10 @@ class CLI_(unittest.TestCase):
         p = os.path.join(self.fake, name + ".log")
         return self.get(p).splitlines() if os.path.exists(p) else []
 
-    def run_cli(self, *args, stdin="", cwd=None):
+    def run_cli(self, *args, stdin="", cwd=None, more=None):
         env = {"PATH": FAKE + ":/usr/bin:/bin:/usr/sbin:/sbin", "HOME": self.home, "TMPDIR": self.home + "/tmp", "FAKE": self.fake,
-               "VPNSYNC_NO_MUX": self.no_mux, "VPNSYNC_RETRY": "0", "LANG": self.lang}
+               "VPNSYNC_NO_MUX": self.no_mux, "VPNSYNC_RETRY": "0", "LANG": self.lang, "VPN_SYNC_APP": self.home + "/no app"}
+        env.update(more or {})
         r = subprocess.run(["/bin/bash", CLI, *args], input=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            universal_newlines=True, encoding="utf-8", env=env, cwd=cwd or self.home, timeout=60)
         return r.returncode, r.stdout
@@ -234,6 +235,145 @@ class Servers(CLI_):
         cli = re.search(r'^COMMANDS="([^"]*)"', self.get(CLI), re.M).group(1).split()
         for c in cli:
             if c != "probe-info": self.assertRegex(texts[0][1], r"(?m)^  vpn-sync (\S+ \| )?%s\b" % re.escape(c), c)
+
+    def bundle(self, version="1.3.0"):
+        d = self.home + "/.local/share/vpn-sync/server/lib"; os.makedirs(d, exist_ok=True)
+        self.put(d + "/VERSION", version + "\n")
+
+    def test_version(self):
+        self.assertEqual(self.run_cli("--version"), (0, "vpn-sync of an unknown version (no server tools in %s/.local/share/vpn-sync/server)\n" % self.home))
+        self.bundle("1.3.0")
+        for a in ("version", "--version"): self.assertEqual(self.run_cli(a), (0, "vpn-sync 1.3.0\n"))
+
+    def answers(self, tools="1.3.0", disk="41%", off=0, memory="2032041984\t0", services=("openvpn\tactive", "wireguard\tactive", "reality\tmissing"), more=""):
+        """What a server says to the doctor's one question."""
+        return ["echo TIME", 0, "TIME %d\nDISK %s\nTOOLS %s\nSUDO\nREBOOT\t0\nSECURITY\t-\nUPTIME\t99\nTOOLS\t%s\nMEMORY\t%s\n%s%s"
+                % (time.time() + off, disk, tools, tools, memory, "".join("SERVICE\t%s\t0\n" % x for x in services), more)]
+
+    def test_doctor_with_nothing_to_fix(self):
+        self.bundle(); self.server("tokyo"); self.server("home", host="203.0.113.2")
+        self.ssh([self.answers(more="ADDON\thysteria2\tvpn\tactive\tcatalog\tHysteria2\tudp 8444\nADDON\tbbr\tservice\tnone\tcatalog\tTCP BBR\t\n")])
+        rc, out = self.run_cli("doctor")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out.count("  ok  answers at 203.0.113."), 2, out)
+        for line in ("This Mac\n  ok  vpn-sync 1.3.0\n", "  --  the Mac app isn't in /Applications", "  ok  python3", "  ok  an AWS key, for Lightsail", "\ntokyo\n  ok  its SSH key and pinned host key\n",
+                     "  ok  server tools 1.3.0\n  ok  running: openvpn wireguard hysteria2\n  ok  disk 41% used\n  ok  its clock agrees with this Mac's\n"):
+            self.assertIn(line, out)
+        self.assertTrue(out.endswith("\nNothing to fix.\n"), out); self.assertNotIn("!!", out)
+        # nothing was changed there: one look, and one question
+        self.assertEqual(len(self.log("ssh")), 4, self.log("ssh"))
+        # only the one that's named
+        rc, out = self.run_cli("doctor", "home")
+        self.assertEqual(rc, 0, out); self.assertNotIn("tokyo", out); self.assertIn("\nhome\n", out)
+
+    def test_doctor_says_what_to_fix_and_how(self):
+        self.bundle(); self.server("tokyo")
+        self.ssh([self.answers(tools="1.2.3", disk="95%", off=400, memory="431104000\t0", services=("openvpn\tactive", "wireguard\tfailed", "reality\tinactive"),
+                               more="REBOOT\t1\nSECURITY\t3\nUPDATE\txray\tXray (Reality)\t26.10.2\t26.11.9\t1\nADDON\ttuic\tvpn\tfailed\tcatalog\tTUIC v5\tudp 8445\n")])
+        rc, out = self.run_cli("doctor")
+        self.assertEqual(rc, 1, out)
+        for line in ("  !!  server tools 1.2.3, this Mac has 1.3.0: vpn-sync update tokyo tools\n", "  !!  wireguard has failed: vpn-sync service tokyo wireguard restart\n",
+                     "  !!  reality is stopped: vpn-sync service tokyo reality start\n", "  !!  tuic has failed: vpn-sync service tokyo tuic restart\n", "  ok  running: openvpn\n",
+                     "  !!  its disk is 95% full\n", "  --  needs a reboot to finish an update: vpn-sync reboot tokyo\n", "  --  3 security updates to install; the Security updates add-on would, every day: vpn-sync addon tokyo install auto-updates\n",
+                     "  --  411 MB of memory and no swap, so an update can use it all up: vpn-sync addon tokyo install swap\n",
+                     "  --  Xray (Reality) 26.11.9 is out (this is 26.10.2): vpn-sync update tokyo apply xray\n"):
+            self.assertIn(line, out)
+        self.assertRegex(out, r"  !!  its clock is (39\d|40\d) seconds from this Mac's")
+        self.assertTrue(out.endswith("\n6 things to fix: the lines marked !!\n"), out)
+        self.ssh([self.answers(more="SECURITY\t1\nADDON\tauto-updates\tservice\tnone\tcatalog\tSecurity updates\t\n")])
+        self.assertIn("  --  1 security update to install; the Security updates add-on does that every day\n", self.run_cli("doctor")[1])
+        # with swap, or enough memory, the memory isn't mentioned
+        self.ssh([self.answers(memory="431104000\t1073737728")]); self.assertNotIn("swap", self.run_cli("doctor")[1])
+        # tools newer than this Mac's, and a server without them
+        self.ssh([self.answers(tools="1.4.0")]); self.assertIn("  !!  server tools 1.4.0, newer than this Mac's 1.3.0: update VPN Sync on this Mac\n", self.run_cli("doctor")[1])
+        self.ssh([["echo TIME", 0, "TIME %d\nDISK 9%%\nTOOLS\nSUDO\n" % time.time()]])
+        rc, out = self.run_cli("doctor"); self.assertIn("  !!  no server tools yet: vpn-sync server install tokyo\n", out); self.assertTrue(out.endswith("\n1 thing to fix: the line marked !!\n"), out)
+
+    def test_doctor_when_a_server_cant_be_asked(self):
+        self.bundle(); self.server("tokyo", region="ap-northeast-1"); self.server("home", host="203.0.113.2"); self.server("usa", host="203.0.113.3"); self.server("far", host="203.0.113.4")
+        self.server("deaf", host="203.0.113.5")
+        os.remove(self.conf + "/keys/home.pem"); os.chmod(self.conf + "/keys/usa.pem", 0o644)
+        self.put(self.conf + "/known_hosts", "".join(l + "\n" for l in self.get(self.conf + "/known_hosts").splitlines() if not l.startswith("far ")))
+        self.blocked("203.0.113.1:22", "10.8.0.1:22", "10.7.0.1:22")
+        self.ssh([["@203.0.113.5 echo TIME", 0, "TIME 1\nDISK 1%\nTOOLS 1.3.0\n"]])
+        rc, out = self.run_cli("doctor")
+        self.assertEqual(rc, 1, out)
+        for line in ("tokyo\n  ok  its SSH key and pinned host key\n  !!  no answer over SSH; vpn-sync --check tokyo shows what was tried, and vpn-sync aws state tokyo whether it's running\n",
+                     "home\n  !!  its SSH key isn't there (%s/keys/home.pem): vpn-sync server edit home --key FILE.pem\n" % self.conf,
+                     "usa\n  !!  its SSH key can be read by others, and ssh refuses such a key: chmod 600 ", "far\n  !!  its host key isn't pinned. ",
+                     "  !!  root can't use sudo there without a password, which every change needs\n", "\n5 things to fix: the lines marked !!\n"):
+            self.assertIn(line, out)
+        # a name that isn't a server's
+        rc, out = self.run_cli("doctor", "nobody"); self.assertEqual(rc, 1, out); self.assertIn("no server named 'nobody'", out)
+        self.assertEqual(self.run_cli("doctor", "--fix")[0], 1)
+
+    def test_doctor_on_a_mac_that_isnt_set_up(self):
+        rc, out = self.run_cli("doctor", more={"PATH": FAKE + ":/usr/bin:/bin:/usr/sbin:/sbin"})
+        self.assertEqual(rc, 1, out)
+        self.assertIn("  !!  the server tools that vpn-sync uploads aren't in ", out); self.assertIn("  --  no servers yet: vpn-sync server add ", out); self.assertIn("  --  vpn-sync isn't in your PATH", out)
+        # the app and the command go together
+        app = self.home + "/VPN Sync.app"; os.makedirs(app + "/Contents")
+        self.put(app + "/Contents/Info.plist", '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>1.2.9</string></dict></plist>\n')
+        self.bundle("1.3.0"); rc, out = self.run_cli("doctor", more={"VPN_SYNC_APP": app})
+        self.assertEqual(rc, 1, out); self.assertIn("  !!  the Mac app is 1.2.9 and this command 1.3.0: run ./install-mac.sh again, which installs both\n", out)
+        self.bundle("1.2.3"); rc, out = self.run_cli("doctor", more={"VPN_SYNC_APP": app, "PATH": FAKE + ":/usr/bin:/bin:/usr/sbin:/sbin:" + self.home + "/.local/bin"})
+        self.assertEqual(rc, 0, out); self.assertIn("  ok  the Mac app, 1.2.9\n", out); self.assertNotIn("PATH", out)
+
+    def test_the_build_says_what_it_needs_before_it_starts(self):
+        # stand-ins for Apple's tools; a build that could start isn't tried here (it installs the app)
+        build = os.path.join(HERE, "..", "app", "build.sh"); bin = os.path.join(self.tmp.name, "tools"); os.makedirs(bin)
+        def tools(select, sdk):
+            for n, text in (("xcode-select", "#!/bin/sh\nexit %d\n" % select), ("xcrun", '#!/bin/sh\n[ "$*" = "--sdk macosx --show-sdk-version" ] || exit 9\n%s\n' % sdk)):
+                self.put(bin + "/" + n, text); os.chmod(bin + "/" + n, 0o755)
+            r = subprocess.run(["/bin/bash", build], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, env={"PATH": bin + ":/usr/bin:/bin", "HOME": self.home}, timeout=30)
+            return r.returncode, r.stdout
+        for select, sdk, said in ((1, "echo 26.0", "xcode-select --install"), (0, "exit 1", "xcode-select --install"), (0, "echo 15.5", "the ones here build for macOS 15.5")):
+            rc, out = tools(select, sdk)
+            self.assertEqual(rc, 1, out); self.assertIn("building the app needs Xcode 26 or later", out); self.assertIn(said, out); self.assertIn("./install-mac.sh --no-app", out)
+
+    def complete(self, *words):
+        """What zsh would offer after those words (the last one is being typed), with stand-ins for its own compadd and _files."""
+        bin = os.path.join(self.tmp.name, "bin"); os.makedirs(bin, exist_ok=True)
+        self.put(bin + "/vpn-sync", '#!/bin/sh\nexec /bin/bash "%s" "$@"\n' % CLI); os.chmod(bin + "/vpn-sync", 0o755)
+        script = r'''compadd() { local -a out; while [[ $# -gt 0 && $1 == -* ]]; do if [[ $1 == -a ]]; then out+=(${(P)2}); shift 2; elif [[ $1 == -- ]]; then shift; break; else shift; fi; done; (( $# + $#out )) && print -l -- $out "$@"; return 0 }
+_files() { print FILES }
+source <(vpn-sync completion zsh)
+words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
+        r = subprocess.run(["/bin/zsh", "-f", "-c", script, "zsh", *words], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, timeout=60,
+                           env={"PATH": bin + ":" + FAKE + ":/usr/bin:/bin:/usr/sbin:/sbin", "HOME": self.home, "FAKE": self.fake, "VPNSYNC_NO_MUX": "1", "TMPDIR": self.home + "/tmp"})
+        self.assertEqual(r.returncode, 0, r.stdout)
+        return r.stdout.split()
+
+    @unittest.skipUnless(os.path.exists("/bin/zsh"), "no zsh here")
+    def test_completion(self):
+        rc, out = self.run_cli("completion", "zsh"); self.assertEqual(rc, 0, out); self.assertTrue(out.startswith("#compdef vpn-sync\n"), out[:40])
+        self.assertEqual(subprocess.run(["/bin/zsh", "-n", "/dev/stdin"], input=out, universal_newlines=True).returncode, 0)
+        self.assertEqual(self.run_cli("completion")[0], 1); self.assertEqual(self.run_cli("completion", "fish")[0], 1)
+        self.server("tokyo"); self.server("home", host="203.0.113.2")
+        self.put(self.conf + "/tokyo.last-ip", "203.0.113.1")
+        for d, f in (("OpenVPN", "phone.ovpn"), ("OpenVPN", "laptop.ovpn"), ("WireGuard", "phone.conf"), ("WireGuard", "tv.conf"), ("Links", "other.txt")):
+            os.makedirs(self.home + "/Desktop/tokyo-203.0.113.1/" + d, exist_ok=True); self.put(self.home + "/Desktop/tokyo-203.0.113.1/%s/%s" % (d, f), "")
+        self.assertEqual(self.run_cli("completion", "devices", "tokyo"), (0, "laptop\nphone\ntv\n"))
+        for other in ("home", "nobody", "../tokyo"): self.assertEqual(self.run_cli("completion", "devices", other), (0, ""))
+        # every command word is offered first, and the servers
+        first = self.complete("")
+        cli = re.search(r'^COMMANDS="([^"]*)"', self.get(CLI), re.M).group(1).split()
+        self.assertEqual(sorted(set(cli) - {"probe-info"} - set(first)), []); self.assertLessEqual({"tokyo", "home", "--check", "--version"}, set(first))
+        for words, offered in ((("status", ""), ["home", "tokyo"]), (("tokyo", ""), ["home", "tokyo"]), (("--check", "tokyo", ""), ["home", "tokyo"]), (("doctor", "tokyo", ""), ["home", "tokyo"]),
+                               (("pause", "tokyo", ""), ["laptop", "phone", "tv"]), (("limit", "tokyo", "phone", ""), ["--action", "--clear", "--daily", "--monthly"]),
+                               (("update", "tokyo", ""), ["apply", "check", "status", "tools"]), (("update", "tokyo", "apply", ""), ["all", "sing-box", "xray"]),
+                               (("server", ""), ["add", "edit", "hostkey", "install", "list", "probe", "remove", "rename"]), (("server", "remove", ""), ["home", "tokyo"]),
+                               (("server", "add", "x", "--key", ""), ["FILES"]), (("backup", "tokyo", ""), ["FILES"]), (("restore", ""), ["home", "tokyo"]),
+                               (("ports", "set", "tokyo", ""), ["openvpn", "reality", "wireguard"]), (("aws", "stop", ""), ["home", "tokyo"]), (("aws", "set", ""), []),
+                               (("sub", "tokyo", "push", "phone", ""), ["home", "tokyo"]), (("service", "tokyo", "all", ""), ["restart", "start", "status", "stop"]),
+                               (("--ip", ""), []), (("help", ""), []), (("completion", ""), ["zsh"])):
+            self.assertEqual(sorted(self.complete(*words)), offered, words)
+        # the catalog's add-ons, from this Mac's copy of it; a tab asks nothing of a server
+        self.assertEqual(self.complete("addon", "tokyo", "install", ""), [])
+        os.makedirs(self.home + "/.local/share/vpn-sync/server/addons")
+        for n in ("bbr.sh", "swap.sh", "notes.txt"): self.put(self.home + "/.local/share/vpn-sync/server/addons/" + n, "")
+        self.assertEqual(self.complete("addon", "tokyo", "install", ""), ["bbr", "swap"]); self.assertEqual(self.complete("addon", "tokyo", "uninstall", ""), ["bbr", "swap"])
+        self.assertEqual(self.log("ssh"), [])
 
     def test_the_mac_app_knows_the_same_commands(self):
         # the Add Server sheet refuses these names itself (app/ServerViews.swift)

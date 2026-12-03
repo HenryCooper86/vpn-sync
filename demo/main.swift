@@ -115,6 +115,7 @@ case "addon":
                   "CATALOG\thysteria2\tvpn\t1\tudp 8444\tHysteria2\tQUIC with obfuscation, fast on long or lossy connections.",
                   "CATALOG\tnetdata\tservice\t0\t\tNetdata\tDetailed live charts of CPU, memory, disk, network and services.",
                   "CATALOG\tshadowsocks\tvpn\t0\ttcp 8388 udp 8388\tShadowsocks 2022\tLight and widely supported; the 2022 edition resists replay and probing.",
+                  "CATALOG\tswap\tservice\t0\t\tSwap file\t1 GB of disk that stands in for memory, so a server with 512 MB or 1 GB gets through its own updates. Not needed with 2 GB or more.",
                   "CATALOG\ttuic\tvpn\t0\tudp 8445\tTUIC v5\tQUIC with BBR congestion control, low latency."] { say(l) }
     } else if args.count > 3 && args[2] == "info" && args[3] == "hysteria2" {
         say("PORTS=udp 8444")

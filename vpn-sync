@@ -17,6 +17,13 @@
 #                                         the rest through the VPN, in Split/ next to the others; a sync
 #                                         keeps them current. Needs the table of "geo update"
 #   vpn-sync help | --help                this text
+#   vpn-sync version | --version          which VPN Sync this is
+#   vpn-sync doctor [server...]           checks this Mac's setup and every server (or those named): its key,
+#                                         whether it answers, its tools' version, services, disk, clock and
+#                                         memory. Each line marked !! comes with the command that puts it
+#                                         right; nothing is changed
+#   vpn-sync completion zsh               commands, servers and devices after a tab. In ~/.zshrc, after
+#                                         compinit:  source <(vpn-sync completion zsh)
 #
 # Live monitoring:
 #   vpn-sync status <server>              who is connected now (one snapshot)
@@ -51,7 +58,7 @@
 # Add-ons, Reality and subscriptions:
 #   vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID
 #                                         extra VPNs (Hysteria2, Shadowsocks 2022, TUIC) and services
-#                                         (fail2ban, security updates, BBR, AdGuard Home, Netdata)
+#                                         (fail2ban, security updates, BBR, AdGuard Home, Netdata, a swap file)
 #   vpn-sync addon <server> hop hysteria2 on [FROM-TO] | off
 #                                         port hopping: a range of UDP ports (20000-20199) led to Hysteria2's own
 #                                         and named in its links, for networks that slow one port down
@@ -195,7 +202,7 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help addon alerts backup restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws geo reboot server update ssh-port rekey label person cap hours networks split "
+COMMANDS=" help version doctor completion addon alerts backup restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws geo reboot server update ssh-port rekey label person cap hours networks split "
 SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
@@ -2546,6 +2553,7 @@ update_cmd() {
 	awk -F'\t' '
 		$1=="REBOOT" && $2==1 { print "  needs a reboot to finish an update (vpn-sync reboot '"$name"')" }
 		$1=="SECURITY" && $2+0 > 0 { print "  " $2 " security update" ($2==1 ? "" : "s") " to install" }
+		$1=="MEMORY" && $2+0 > 0 && $2+0 < 1200000000 && $3 == "0" { printf "  %d MB of memory and no swap: an update can use it all up (vpn-sync addon '"$name"' install swap)\n", $2 / 1048576 }
 		$1=="UPDATE" && $6==1 { print "  " $3 ": " $5 " is out (this is " $4 "): vpn-sync update '"$name"' apply " $2 }' <<< "$OUT"
 	mine=$(cat "$BUNDLE_DIR/lib/VERSION" 2>/dev/null || true)
 	if [ "$sub" = status ] && [ -n "$mine" ]; then
@@ -2917,11 +2925,280 @@ split_cmd() {
 	while IFS=$'\t' read -r f _; do echo "SPLIT=$dir/Split/$f"; done <<< "$out"
 }
 
+# ---------------------------------------------------------------- doctor, version, completion
+
+my_version() { # of this Mac's vpn-sync (the server tools it uploads carry it); nothing when they aren't there
+	local v=""
+	{ read -r v < "$BUNDLE_DIR/lib/VERSION"; } 2>/dev/null || true
+	if [[ "$v" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then printf '%s' "$v"; fi
+}
+
+DOC_BAD=0
+doc_ok()   { printf '  ok  %s\n' "$*"; }
+doc_bad()  { printf '  !!  %s\n' "$*"; DOC_BAD=$((DOC_BAD + 1)); }
+doc_note() { printf '  --  %s\n' "$*"; }
+
+doctor_mac() { # doctor_mac LIGHTSAIL-SERVERS
+	local mine theirs app="${VPN_SYNC_APP:-/Applications/VPN Sync.app}" dir
+	info "This Mac"
+	mine=$(my_version)
+	if [ -n "$mine" ]; then doc_ok "vpn-sync $mine"
+	else doc_bad "the server tools that vpn-sync uploads aren't in $BUNDLE_DIR: run ./install-mac.sh in VPN Sync's folder"; fi
+	if [ -f "$app/Contents/Info.plist" ]; then
+		theirs=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null || true)
+		# (the app and the command go together by their first two numbers)
+		if [ -z "$mine" ] || [ "$(cut -d. -f1,2 <<< "$theirs")" = "$(cut -d. -f1,2 <<< "$mine")" ]; then doc_ok "the Mac app, ${theirs:-of an unknown version}"
+		else doc_bad "the Mac app is $theirs and this command $mine: run ./install-mac.sh again, which installs both"; fi
+	else
+		doc_note "the Mac app isn't in /Applications (the command works without it)"
+	fi
+	dir=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P || true)
+	case ":$PATH:" in
+		*":$dir:"*|*":$HOME/.local/bin:"*) ;;
+		*) doc_note "vpn-sync isn't in your PATH; for ~/.zshrc: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
+	esac
+	# (asked of xcode-select first: without the tools, /usr/bin/python3 only opens a window that offers them)
+	if xcode-select -p >/dev/null 2>&1 && /usr/bin/python3 -I -c '' 2>/dev/null; then doc_ok "python3, from Apple's Command Line Tools"
+	else doc_bad "python3 is missing: xcode-select --install"; fi
+	if have_lightsail; then doc_ok "an AWS key, for Lightsail"
+	elif [ "$1" -gt 0 ]; then doc_note "no AWS key: a Lightsail server's new IP after a stop and start isn't found on its own (vpn-sync aws set)"; fi
+}
+
+doctor_server() {
+	local name="$1" mine="$2" perm out="" rc=0 t0 t1 v off pct n id state line running=""
+	info "$name"
+	read_server "$name"
+	if [ -z "$S_KEY" ] || [ ! -f "$S_KEY" ]; then
+		doc_bad "its SSH key isn't there (${S_KEY:-SSH_KEY is not set in $CONFIG_DIR/$name.conf}): vpn-sync server edit $name --key FILE.pem"; return 0
+	fi
+	perm=$(stat -f %Lp "$S_KEY" 2>/dev/null || true)
+	case "$perm" in
+		600|400) ;;
+		*) doc_bad "its SSH key can be read by others, and ssh refuses such a key: chmod 600 $(printf '%q' "$S_KEY")"; return 0 ;;
+	esac
+	if ! awk -v a="$S_ALIAS" '$1 == a { f = 1 } END { exit !f }' "$KNOWN_HOSTS" 2>/dev/null; then
+		doc_bad "its host key isn't pinned. \"vpn-sync server hostkey\" shows it; compare its fingerprint, then: vpn-sync server edit $name --hostkey-line 'ssh-ed25519 …'"; return 0
+	fi
+	if [ -n "$S_JUMP" ] && [ ! -f "$CONFIG_DIR/$S_JUMP.conf" ]; then doc_bad "its jump server $S_JUMP isn't a server here: vpn-sync server edit $name --jump SERVER"; return 0; fi
+	doc_ok "its SSH key and pinned host key"
+	if ! connect "" >/dev/null 2>&1; then
+		line="no answer over SSH; vpn-sync --check $name shows what was tried"
+		[ -z "$S_REGION" ] || line="$line, and vpn-sync aws state $name whether it's running"
+		doc_bad "$line"; return 0
+	fi
+	line="answers at $VIA_ADDR"; [ "$VIA_MODE" != jump ] || line="$line, through $S_JUMP"
+	[ "$VIA_PORT" = "$S_PORT" ] && [ -z "$VIA_JPORT" ] || line="$line, on SSH's second port (the usual one doesn't answer from this network)"
+	doc_ok "$line"
+	t0=$(date +%s)
+	out=$(remote "echo TIME \$(date +%s); echo DISK \$(df -P / | awk 'NR==2 {print \$5}'); echo TOOLS \$(cat /usr/local/lib/vpn-sync/VERSION 2>/dev/null)
+$(sudo_prefix)true 2>/dev/null || exit 0; echo SUDO
+for t in 'vpn-update status' 'vpn-service all status' 'vpn-addon list'; do if [ -x /usr/local/sbin/\${t%% *} ]; then $(sudo_prefix)/usr/local/sbin/\$t 2>/dev/null || true; fi; done" </dev/null 2>/dev/null) || rc=$?
+	t1=$(date +%s)
+	if [ $rc -ne 0 ]; then doc_bad "the connection was lost while it was asked"; return 0; fi
+	if ! grep -qx SUDO <<< "$out"; then
+		doc_bad "$S_USER can't use sudo there without a password, which every change needs"; return 0
+	fi
+	v=$(awk '$1=="TOOLS" {print $2; exit}' <<< "$out")
+	if [ -z "$v" ]; then doc_bad "no server tools yet: vpn-sync server install $name"
+	elif [ -z "$mine" ]; then doc_ok "server tools $v"
+	elif newer_version "$mine" "$v"; then doc_bad "server tools $v, this Mac has $mine: vpn-sync update $name tools"
+	elif newer_version "$v" "$mine"; then doc_bad "server tools $v, newer than this Mac's $mine: update VPN Sync on this Mac"
+	else doc_ok "server tools $v"; fi
+	while IFS=$'\t' read -r _ id state _; do
+		case "$state" in
+			active) running="$running $id" ;;
+			failed) doc_bad "$id has failed: vpn-sync service $name $id restart" ;;
+			inactive|unknown) doc_bad "$id is stopped: vpn-sync service $name $id start" ;;
+		esac
+	done < <(awk -F'\t' '$1=="SERVICE" {print "x\t" $2 "\t" $3 "\tx"} $1=="ADDON" {print "x\t" $2 "\t" $4 "\tx"}' <<< "$out")
+	[ -z "$running" ] || doc_ok "running:$running"
+	pct=$(awk '$1=="DISK" {sub(/%/, "", $2); print $2; exit}' <<< "$out")
+	if [[ "$pct" =~ ^[0-9]+$ ]]; then
+		if [ "$pct" -ge 90 ]; then doc_bad "its disk is $pct% full"; else doc_ok "disk $pct% used"; fi
+	fi
+	n=$(awk '$1=="TIME" {print $2; exit}' <<< "$out")
+	if [[ "$n" =~ ^[0-9]+$ ]]; then
+		off=$(( n - (t0 + t1) / 2 )); [ $off -ge 0 ] || off=$(( -off ))
+		if [ $off -gt 30 ]; then doc_bad "its clock is $off seconds from this Mac's; Shadowsocks 2022 refuses a device whose clock differs by more than 30"
+		else doc_ok "its clock agrees with this Mac's"; fi
+	fi
+	awk -F'\t' '
+		$1=="ADDON" && $2=="auto-updates" { auto = 1 }
+		$1=="SECURITY" && $2+0 > 0 { sec = $2 }
+		END { if (sec == "") exit
+		      printf "  --  %s security update%s to install; the Security updates add-on %s\n", sec, (sec==1 ? "" : "s"), (auto ? "does that every day" : "would, every day: vpn-sync addon '"$name"' install auto-updates") }' <<< "$out"
+	awk -F'\t' '
+		$1=="REBOOT" && $2==1 { print "  --  needs a reboot to finish an update: vpn-sync reboot '"$name"'" }
+		$1=="MEMORY" && $2+0 > 0 && $2+0 < 1200000000 && $3 == "0" { printf "  --  %d MB of memory and no swap, so an update can use it all up: vpn-sync addon '"$name"' install swap\n", $2 / 1048576 }
+		$1=="UPDATE" && $6==1 { print "  --  " $3 " " $5 " is out (this is " $4 "): vpn-sync update '"$name"' apply " $2 }' <<< "$out"
+	return 0
+}
+
+# doctor_cmd [SERVER...]: what's wrong with this Mac's setup and with each server, and the command that puts it
+# right. Changes nothing. Exits 1 when a line is marked !!
+doctor_cmd() {
+	local s bad=0 n regions=0 mine
+	case "${1:-}" in -*) die "usage: vpn-sync doctor [server...]" ;; esac
+	for s in "$CONFIG_DIR"/*.conf; do
+		[ -f "$s" ] || continue
+		if [ -n "$( read_server "$(basename "$s" .conf)" 2>/dev/null; printf '%s' "$S_REGION" )" ]; then regions=$((regions + 1)); fi
+	done
+	doctor_mac $regions; bad=$DOC_BAD
+	mine=$(my_version)
+	LIST=()
+	if [ $# -gt 0 ] || ls "$CONFIG_DIR"/*.conf >/dev/null 2>&1; then server_names "$@"; fi
+	[ ${#LIST[@]} -gt 0 ] || doc_note "no servers yet: vpn-sync server add NAME --host ADDRESS --key FILE.pem"
+	for s in ${LIST[@]+"${LIST[@]}"}; do
+		n=0; ( DOC_BAD=0; doctor_server "$s" "$mine"; exit $DOC_BAD ) || n=$?
+		bad=$((bad + n))
+	done
+	if [ $bad -eq 0 ]; then info "Nothing to fix."; return 0; fi
+	if [ $bad -eq 1 ]; then info "1 thing to fix: the line marked !!"; else info "$bad things to fix: the lines marked !!"; fi
+	return 1
+}
+
+# completion zsh: the commands, servers and devices after a tab.   completion devices SERVER: the devices in
+# the folder its last sync wrote.   completion addons: the catalog's ids.   (A tab asks nothing of a server.)
+completion_cmd() {
+	local d f
+	case "${1:-}" in
+	zsh) [ $# -eq 1 ] || die "usage: vpn-sync completion zsh"; completion_zsh ;;
+	addons)
+		for f in "$BUNDLE_DIR"/addons/*.sh; do
+			[ -f "$f" ] || continue
+			f=${f##*/}; printf '%s\n' "${f%.sh}"
+		done ;;
+	devices)
+		[ $# -eq 2 ] && [[ "$2" =~ $SERVER_RE ]] && [ -f "$CONFIG_DIR/$2.conf" ] || return 0
+		read_server "$2"
+		[ -n "$S_LAST" ] || return 0
+		d="$S_DEST/$S_NAME-$S_LAST"
+		for f in "$d"/OpenVPN/*.ovpn "$d"/WireGuard/*.conf; do
+			[ -f "$f" ] || continue
+			f=${f##*/}; printf '%s\n' "${f%.*}"
+		done | sort -u ;;
+	*) die "usage: vpn-sync completion zsh   (in ~/.zshrc, after compinit: source <(vpn-sync completion zsh))" ;;
+	esac
+}
+
+completion_zsh() {
+	cat <<'ZSH'
+#compdef vpn-sync
+# zsh completion for vpn-sync: its commands, your servers, and a server's devices.
+# In ~/.zshrc, after compinit:   source <(vpn-sync completion zsh)
+_vpn_sync() {
+	local cmd=$words[2] a=$words[3] b=$words[4]
+	local -a servers
+	servers=(${(f)"$(vpn-sync server list 2>/dev/null | cut -f1)"})
+	_vpn_sync_devices() { local -a d; d=(${(f)"$(vpn-sync completion devices "$1" 2>/dev/null)"}); compadd -a d }
+	if (( CURRENT == 2 )); then
+		compadd -a servers
+		compadd -- status watch ports speed networks usage limits limit expire pause resume label cap hours person report \
+			rekey split addon reality sub service reboot update ssh-port alerts backup restore geo aws server \
+			doctor completion version help --check --ip --add --remove --no-apps --help --version
+		return
+	fi
+	case $cmd in
+	help|version|--help|--version|-h) ;;
+	completion) (( CURRENT == 3 )) && compadd zsh ;;
+	geo) (( CURRENT == 3 )) && compadd update lookup ;;
+	server)
+		if (( CURRENT == 3 )); then compadd list hostkey add edit remove rename probe install
+		elif (( CURRENT == 4 )) && [[ $a == (edit|remove|rename|probe|install) ]]; then compadd -a servers
+		elif [[ $a == (add|edit|hostkey) && $words[CURRENT-1] == --key ]]; then _files
+		elif [[ $a == (add|edit|hostkey) && $words[CURRENT-1] == --jump ]]; then compadd -a servers
+		elif [[ $a == (add|edit) ]]; then compadd -- --host --user --key --port --jump --private-ip --region
+		elif [[ $a == hostkey ]]; then compadd -- --host --port --jump --private-ip
+		elif [[ $a == install ]]; then compadd -- --openvpn-proto --openvpn-port --wireguard-port --dns --client --no-openvpn --no-wireguard --reality --reality-port
+		fi ;;
+	aws)
+		if (( CURRENT == 3 )); then compadd set status remove ip state static-ip snapshot snapshots allowance stop start
+		elif (( CURRENT == 4 )) && [[ $a != (set|status|remove) ]]; then compadd -a servers
+		elif [[ $a == stop ]]; then compadd -- --keep-ports --dry-run
+		elif [[ $a == start ]]; then compadd -- --wait
+		elif [[ $a == static-ip ]]; then compadd -- --dry-run
+		fi ;;
+	ports)
+		if (( CURRENT == 3 )); then compadd set open fallback; compadd -a servers
+		elif [[ $a != (set|open|fallback) ]]; then compadd -a servers
+		elif (( CURRENT == 4 )); then compadd -a servers
+		elif (( CURRENT == 5 )) && [[ $a == set ]]; then compadd openvpn wireguard reality
+		elif (( CURRENT == 5 )) && [[ $a == fallback ]]; then compadd on off
+		elif (( CURRENT == 6 )) && [[ $a == fallback && $words[5] == on || $a == set && $words[5] == openvpn ]]; then compadd tcp udp
+		fi ;;
+	backup)
+		if (( CURRENT == 3 )); then compadd -- --show; compadd -a servers; else _files; fi ;;
+	restore)
+		if (( CURRENT == 3 )); then compadd -a servers
+		elif (( CURRENT == 4 )); then _files
+		else compadd -- --replace --no-snapshot; fi ;;
+	doctor|usage|limits|--check|--no-apps|--ip|--add|--remove)
+		if [[ $cmd == usage ]] && (( CURRENT == 4 )); then compadd -- --raw; fi
+		[[ $words[CURRENT-1] == (--ip|--add|--remove) ]] || compadd -a servers ;;
+	*)
+		# the rest name one server first; a server's own name starts a sync of several
+		if (( CURRENT == 3 )); then compadd -a servers; return; fi
+		case $cmd in
+		rekey|split|pause|resume) (( CURRENT == 4 )) && _vpn_sync_devices $a ;;
+		limit) if (( CURRENT == 4 )); then _vpn_sync_devices $a; else compadd -- --daily --monthly --action --clear; fi ;;
+		expire) if (( CURRENT == 4 )); then _vpn_sync_devices $a; else compadd never 30d; fi ;;
+		label|cap|hours)
+			if (( CURRENT == 4 )); then _vpn_sync_devices $a
+			elif [[ $cmd == cap ]]; then compadd -- --down --up --clear
+			elif [[ $cmd == label ]]; then compadd -- --clear
+			else compadd always; fi ;;
+		report) if (( CURRENT == 4 )); then _vpn_sync_devices $a; fi; compadd -- --raw --hours ;;
+		watch) compadd -- --interval ;;
+		speed) compadd -- --mb ;;
+		networks) compadd -- --raw ;;
+		status|reboot) ;;
+		addon)
+			if (( CURRENT == 4 )); then compadd catalog list install uninstall info hop custom
+			elif (( CURRENT == 5 )) && [[ $b == (install|uninstall|info) ]]; then compadd ${(f)"$(vpn-sync completion addons 2>/dev/null)"}
+			elif (( CURRENT == 5 )) && [[ $b == hop ]]; then compadd hysteria2
+			elif (( CURRENT == 6 )) && [[ $b == hop ]]; then compadd on off
+			elif [[ $b == install ]]; then compadd -- --port
+			elif [[ $b == custom ]]; then compadd -- --name --kind --ports --unit
+			fi ;;
+		reality) (( CURRENT == 4 )) && compadd status site xhttp off ;;
+		sub)
+			if (( CURRENT == 4 )); then compadd on off status link rotate push invite uninvite invites
+			elif (( CURRENT == 5 )) && [[ $b == (link|rotate|push|invite|uninvite) ]]; then _vpn_sync_devices $a
+			elif (( CURRENT == 5 )) && [[ $b == on ]]; then compadd -- --accept-tos
+			elif (( CURRENT == 6 )) && [[ $b == push ]]; then compadd -a servers
+			elif (( CURRENT == 6 )) && [[ $b == invite ]]; then compadd -- --hours
+			fi ;;
+		service)
+			if (( CURRENT == 4 )); then compadd openvpn wireguard reality all
+			elif (( CURRENT == 5 )); then compadd start stop restart status; fi ;;
+		update)
+			if (( CURRENT == 4 )); then compadd status check apply tools
+			elif (( CURRENT == 5 )) && [[ $b == apply ]]; then compadd xray sing-box all
+			elif (( CURRENT == 5 )) && [[ $b == check ]]; then compadd -- --now; fi ;;
+		ssh-port) (( CURRENT == 4 )) && compadd status on off ;;
+		alerts)
+			if (( CURRENT == 4 )); then compadd set status test off
+			elif (( CURRENT == 5 )) && [[ $b == set ]]; then compadd ntfy telegram webhook
+			elif [[ $b == set ]]; then compadd -- --lang; fi ;;
+		person)
+			if (( CURRENT == 4 )); then compadd list set limit expire pause resume
+			elif (( CURRENT == 5 )) && [[ $b == set ]]; then _vpn_sync_devices $a; fi ;;
+		*) compadd -a servers ;;
+		esac ;;
+	esac
+}
+if (( $+functions[compdef] )); then compdef _vpn_sync vpn-sync; fi
+ZSH
+}
+
 # the comment at the top of this file is the help
 show_help() { awk 'NR>1 && /^#/{sub(/^# ?/,""); print; next} NR>1{exit}' "$0"; }
 
 case "${1:-}" in
 	help) show_help; exit 0 ;;
+	version|--version) v=$(my_version); echo "vpn-sync ${v:-of an unknown version (no server tools in $BUNDLE_DIR)}"; exit 0 ;;
+	doctor) shift; doctor_cmd "$@"; exit ;;
+	completion) shift; completion_cmd "$@"; exit ;;
 	addon) shift; addon_cmd "$@"; exit ;;
 	sub) shift; sub_cmd "$@"; exit ;;
 	reality) shift; reality_cmd "$@"; exit ;;

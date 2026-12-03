@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# A swap file: 1 GB of disk that stands in for memory, so a small server (512 MB or 1 GB) gets through its
+# own updates. Without it, an update that needs more memory than there is stops the server answering.
+# Only where there is no swap yet; swap that was there is never touched.
+set -euo pipefail
+. /usr/local/lib/vpn-sync/common.sh
+FILE=${VPNSYNC_SWAPFILE:-/swapfile-vpn-sync}
+MB=${VPNSYNC_SWAP_MB:-1024}
+SWAPS=${VPNSYNC_SWAPS:-/proc/swaps} FSTAB=${VPNSYNC_FSTAB:-/etc/fstab}
+in_use() { awk 'NR>1 {print $1}' "$SWAPS" 2>/dev/null || true; }      # a line for each
+ours_on() { has_line "$FILE" "$(in_use)"; }
+case "${1:-}" in
+meta) printf 'NAME=Swap file\nKIND=service\nPORTS=\nUNITS=\nLINKS=0\nDESC=%s\n' \
+	"1 GB of disk that stands in for memory, so a server with 512 MB or 1 GB gets through its own updates. Not needed with 2 GB or more." ;;
+install)
+	require_root
+	others=$(in_use | grep -vxF "$FILE" | paste -sd' ' - || true)
+	[[ -z "$others" ]] || { echo "this server has swap already ($others); nothing was added" >&2; exit 1; }
+	free=$(df -Pm "$(dirname "$FILE")" | awk 'NR==2 {print $4}')
+	[[ "$free" =~ ^[0-9]+$ ]] && (( free >= MB + 1024 )) || { echo "a 1 GB swap file wants 2 GB of free disk; there's ${free:-?} MB" >&2; exit 1; }
+	# (from here vpn-addon runs uninstall when anything fails)
+	mkdir -p "$ADDON_DIR/swap"
+	# (one that an install which was cut off left on is kept: turning it off may need memory there isn't)
+	if ! ours_on; then
+		rm -f "$FILE"
+		# written out, not just reserved: a file with holes can't be swap on every file system
+		( umask 077; dd if=/dev/zero of="$FILE" bs=1M count="$MB" status=none ) || { echo "the swap file couldn't be written" >&2; exit 1; }
+		chmod 600 "$FILE"
+		mkswap "$FILE" >/dev/null
+		swapon "$FILE" 2>/dev/null || { echo "this server can't use a swap file (its file system, or it's a container)" >&2; exit 1; }
+	fi
+	# on again after a restart: a line of its own at the end of fstab, which stays as it is otherwise
+	if ! grep -qE "^${FILE}[[:space:]]" "$FSTAB" 2>/dev/null; then
+		[[ ! -s "$FSTAB" || -z "$(tail -c 1 "$FSTAB")" ]] || echo >> "$FSTAB"
+		printf '%s none swap sw 0 0\n' "$FILE" >> "$FSTAB"
+	fi
+	echo "1 GB of swap is on, and comes back after a restart" ;;
+uninstall)
+	require_root
+	if ours_on; then
+		swapoff "$FILE" || { echo "there isn't enough free memory to do without the swap right now; try again later" >&2; exit 1; }
+	fi
+	[[ ! -f "$FSTAB" ]] || sed -i --follow-symlinks "\\#^${FILE}[[:space:]]#d" "$FSTAB"
+	rm -f "$FILE"; rm -rf "$ADDON_DIR/swap"
+	echo "the swap file is gone" ;;
+info) awk -v f="$FILE" '$1==f { printf "SWAP_SIZE=%.0f\nSWAP_USED=%.0f\n", $3 * 1024, $4 * 1024 }' "$SWAPS" 2>/dev/null || true ;;
+users|profiles) ;;
+esac

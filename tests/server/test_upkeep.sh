@@ -235,7 +235,7 @@ X
 	have xray 1.0.0; echo "geo 1.0.0" | tee /usr/local/share/xray/geoip.dat > /usr/local/share/xray/geosite.dat; systemctl restart xray.service
 	rm -f /run/calls; ok "check" "$(vpn-update check)" "UPDATE	xray	Xray	1.0.0	2.0.0	1"
 	: > /run/calls; vpn-update check >/dev/null; ok "GitHub is asked every 6 hours" "$(grep -c curl /run/calls)" 0; vpn-update check --now >/dev/null; ok "or when told to" "$(grep -c curl /run/calls)" 1
-	: > /run/calls; ok "status needs no network" "$(vpn-update status | sed 's/^UPTIME.*/UPTIME/' | paste -sd' '),$(grep -c curl /run/calls)" "REBOOT	0 SECURITY	2 UPTIME TOOLS	$VER UPDATE	xray	Xray	1.0.0	2.0.0	1,0"
+	: > /run/calls; ok "status needs no network" "$(vpn-update status | sed -E 's/^UPTIME.*/UPTIME/; s/^MEMORY\t[0-9]+\t[0-9]+$/MEMORY/' | paste -sd' '),$(grep -c curl /run/calls)" "REBOOT	0 SECURITY	2 UPTIME TOOLS	$VER MEMORY UPDATE	xray	Xray	1.0.0	2.0.0	1,0"
 	V=/usr/local/lib/vpn-sync/VERSION; mv $V /run/v; ok "tools that don't know their version" "$(vpn-update status | grep TOOLS),$(vpn-status | grep UPKEEP | cut -f5)" "TOOLS	-,-"; echo 'x; y' > $V; ok "nor one that isn't" "$(vpn-update status | grep TOOLS)" "TOOLS	-"; mv /run/v $V
 	ok "the live view has it" "$(vpn-status | grep UPKEEP)" "UPKEEP	0	2	1	$VER"; ok "asking nobody" "$(grep -c curl /run/calls)" 0
 	touch /run/reboot-required; ok "a restart that's due" "$(vpn-status | grep UPKEEP),$(vpn-update status | head -1)" "UPKEEP	1	2	1	$VER,REBOOT	1"; rm /run/reboot-required

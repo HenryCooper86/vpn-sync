@@ -139,7 +139,13 @@ struct ServerTotals: Equatable {
 /// An add-on's name and description in the app's language. The server's own words (English) are for
 /// add-ons this app doesn't know: newer ones, and your own scripts.
 enum AddonText {
-    static func name(_ id: String, _ given: String) -> String { id == "auto-updates" ? String(localized: "Security updates") : given }
+    static func name(_ id: String, _ given: String) -> String {
+        switch id {
+        case "auto-updates": String(localized: "Security updates")
+        case "swap": String(localized: "Swap file")
+        default: given
+        }
+    }
     static func about(_ id: String, _ given: String) -> String {
         switch id {
         case "amneziawg": String(localized: "WireGuard that's harder to recognise and block. A profile and QR code per device for the AmneziaWG app. Ubuntu only; needs 900 MB of memory.")
@@ -150,6 +156,7 @@ enum AddonText {
         case "hysteria2": String(localized: "QUIC with obfuscation, fast on long or lossy connections. A link per device for Shadowrocket, Streisand, V2Box or Hiddify.")
         case "netdata": String(localized: "Detailed live charts of CPU, memory, disk, network and services. The dashboard opens only through the VPN. Uses 100-200 MB of memory.")
         case "shadowsocks": String(localized: "Light and widely supported; the 2022 edition resists replay and probing. A link per device for Shadowrocket, Streisand, V2Box or Outline-style apps.")
+        case "swap": String(localized: "1 GB of disk that stands in for memory, so a server with 512 MB or 1 GB gets through its own updates. Not needed with 2 GB or more.")
         case "tuic": String(localized: "QUIC with BBR congestion control, low latency. A link per device for Shadowrocket, Streisand, V2Box or Hiddify.")
         default: given
         }

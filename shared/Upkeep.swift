@@ -17,6 +17,8 @@ struct ServerUpkeep: Equatable {
     var updates = 0
     /// The version of the server's tools; "" when they're from before they said, nil when it wasn't asked.
     var tools: String?
+    /// The server's memory and its swap, in bytes; nil when its tools don't say (before 1.3.0).
+    var memory: Int64?, swap: Int64?
 
     /// "UPKEEP <reboot> <security|-> <updates> <tools|->" in the live stream.
     static func live(_ f: [String]) -> ServerUpkeep? {
@@ -35,6 +37,7 @@ struct ServerUpkeep: Equatable {
             case "TOOLS": u.tools = v(1) ?? ""
             case "SECURITY": u.security = v(1).flatMap { Int($0) }; seen = true
             case "UPTIME": u.uptime = v(1).flatMap { TimeInterval($0) }
+            case "MEMORY": u.memory = v(1).flatMap { Int64($0) }; u.swap = f[safe: 2].flatMap { Int64($0) }
             case "UPDATE" where f.count >= 6:
                 u.programs.append(Program(id: f[1], name: f[2], installed: v(3), latest: v(4), newer: f[5] == "1")); seen = true
             default: break
@@ -44,6 +47,14 @@ struct ServerUpkeep: Equatable {
         return seen ? u : nil
     }
     var toolsState: ServerTools.State { tools.map { ServerTools.state($0) } ?? .current }
+    /// A small server (512 MB or 1 GB) without swap: an update that needs more memory than there is stops it answering.
+    /// Advice, not something that's wrong now, so it isn't part of wantsAttention.
+    var shortOfMemory: Bool { memory.map { $0 > 0 && $0 < 1_200_000_000 } == true && swap == 0 }
+    /// "412 MB of memory and no swap: …"; nil when there's enough, or swap.
+    var memoryText: String? {
+        guard shortOfMemory, let memory else { return nil }
+        return String(localized: "\(formatBytes(memory)) of memory and no swap: an update can use it all up, and the server stops answering.")
+    }
     var wantsAttention: Bool { reboot || (security ?? 0) > 0 || updates > 0 || toolsState == .older }
     /// "Restart needed, 3 security updates, 1 newer version"; nil when there's nothing to do.
     var summary: String? {
@@ -146,6 +157,6 @@ struct NetworkHistory: Equatable {
             : String(localized: "\(c) connect on this network and then go silent: they're probably blocked here.")
         let then = good.isEmpty ? String(localized: "Try Reality or OpenVPN's second port.")
             : good.count == 1 ? String(localized: "\(g) works.") : String(localized: "\(g) work.")
-        return first + (first.hasSuffix("。") ? "" : " ") + then
+        return sentences(first, then)
     }
 }

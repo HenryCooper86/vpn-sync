@@ -1,5 +1,32 @@
 # Release notes
 
+## 1.3.0 (3 December 2026)
+
+A swap file for small servers, a check of the whole setup, and a command line that completes itself.
+
+**Server**
+- **Swap file**, a new add-on: 1 GB of disk that stands in for memory, so a server with 512 MB or 1 GB gets through
+  its own updates. Without it, an update that needs more memory than there is can leave the server not answering.
+  It's only added where there is no swap yet, and removing it takes away what it added.
+
+**Both**
+- Upkeep says when a server has little memory and no swap. On the Mac, the button next to it opens the add-ons.
+
+**Command line**
+- `vpn-sync doctor` checks this Mac's setup and every server: its key, whether it answers, the version of its
+  tools, services that have stopped, a full disk, a clock that's off, little memory. Each problem comes with the
+  command that puts it right. Nothing is changed.
+- `vpn-sync completion zsh` completes commands, servers and devices after a tab. In `~/.zshrc`, after `compinit`:
+  `source <(vpn-sync completion zsh)`
+- `vpn-sync version`, and `vpn-sync help` next to `--help`, with the help in clearer groups.
+- `vpn-sync update <server>` mentions little memory without swap too.
+
+**Mac**
+- The app builds with older Xcode 26 again. With tools that are too old, the build says so before it starts.
+- The install says when `~/.local/bin` isn't in your `PATH`.
+
+After updating the apps, update each server's tools (Traffic tab → Upkeep, or `vpn-sync update <server> tools`).
+
 ## 1.2.3 (2 December 2026)
 
 Fixes from a review and a walk-through of both apps.

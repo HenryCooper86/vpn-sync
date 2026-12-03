@@ -185,6 +185,12 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         let k = ServerUpkeep.parse("REBOOT\t1\nSECURITY\t-\nUPTIME\t60\nUPDATE\txray\tXray\t1\t2\t1\nUPDATE\tsing-box\tsing-box\t1\t-\t0\n")!
         check("upkeep", [k.reboot, k.security == nil, k.updates == 1, k.programs[1].latest == nil, k.wantsAttention], [true, true, true, true, true])
         check("upkeep from older tools", ServerUpkeep.parse("vpn-update: command not found") == nil, true)
+        let small = ServerUpkeep.parse("REBOOT\t0\nTOOLS\t\(ServerTools.version)\nMEMORY\t431104000\t0\n")!
+        check("a small server without swap", [small.shortOfMemory, small.memoryText?.contains("411") == true, small.wantsAttention], [true, true, false])
+        check("with swap, or enough memory, or tools that don't say", [ServerUpkeep.parse("REBOOT\t0\nMEMORY\t431104000\t1073737728\n")!.shortOfMemory,
+            ServerUpkeep.parse("REBOOT\t0\nMEMORY\t2032041984\t0\n")!.shortOfMemory, ServerUpkeep.parse("REBOOT\t0\n")!.shortOfMemory,
+            ServerUpkeep.parse("REBOOT\t0\nMEMORY\t-\t-\n")!.memoryText == nil], [false, false, false, true])
+        check("the swap file has a name here", [AddonText.name("swap", "x"), AddonText.name("mine", "Mine")], [String(localized: "Swap file"), "Mine"])
         check("live upkeep", ServerUpkeep.live(["UPKEEP", "0", "3", "1"]), ServerUpkeep(reboot: false, security: 3, updates: 1, tools: ""))
         check("with the tools' version", ServerUpkeep.live(["UPKEEP", "0", "-", "0", ServerTools.version])!.wantsAttention, false)
         check("older tools want attention", ServerUpkeep.live(["UPKEEP", "0", "-", "0", "1.1.9"])!.toolsState, .older)

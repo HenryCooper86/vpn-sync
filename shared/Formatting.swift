@@ -30,6 +30,8 @@ extension Array {
 /// Between items of a list of names shown to the user ("tv, laptop"): ", " in English, "、" in Chinese.
 var listSep: String { String(localized: "list-separator", defaultValue: ", ", comment: "between items of a list of names, e.g. 'tv, laptop'") }
 /// Between clauses of a summary ("1 paused, 2 near a limit"): ", " in English, "，" in Chinese.
+/// Two sentences, one after the other, with a space between them where the language has one.
+func sentences(_ a: String, _ b: String) -> String { a + (a.hasSuffix("。") ? "" : " ") + b }
 var clauseSep: String { String(localized: "clause-separator", defaultValue: ", ", comment: "between clauses, e.g. '1 paused, 2 near a limit'") }
 
 /// The platform an OpenVPN client reports (IV_PLAT), as people know it.

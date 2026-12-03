@@ -36,7 +36,7 @@ the install you have, or makes a new one, and puts every server and device in on
 | **Control** | Add and remove devices on every VPN at once, set data limits and a last day per device or person, internet hours and a speed cap per device, pause a device, restart a VPN |
 | **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes. One subscription address per device for the link VPNs, a one-time setup link, and profiles with Chinese sites direct |
 | **Blocked networks** | Finds out which VPN your network blocks, and which one still works. Remembers what worked on each network. Adds VLESS + Reality (with XHTTP), AmneziaWG, Hysteria2 (with port hopping), Shadowsocks 2022 or TUIC |
-| **Server care** | CPU, memory and disk, with alerts, also sent by the server itself. Updates its own tools, Xray and sing-box. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, fail2ban, security updates |
+| **Server care** | CPU, memory and disk, with alerts, also sent by the server itself. Updates its own tools, Xray and sing-box. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, fail2ban, security updates, a swap file for small servers. `vpn-sync doctor` checks the whole setup |
 | **AWS Lightsail** | Start, stop, snapshots, static IP, firewall ports and the monthly data allowance |
 | **iPhone** | The same servers over SSH, with the Mac switched off. Shortcuts and Siri |
 | **Terminal** | The `vpn-sync` command, for scripts |
@@ -138,6 +138,7 @@ installs what's needed.
 - **Limits** count OpenVPN, WireGuard, Reality and AmneziaWG data, not Hysteria2, Shadowsocks or TUIC. Pause covers those too.
 - **After an IP change,** phones and TVs need their profile again. A static IP avoids that.
 - **Removing a device** revokes its OpenVPN certificate, which can't be undone. The apps ask first.
+- **Something doesn't work?** `vpn-sync doctor` checks this Mac and every server, and says what to fix and how.
 - **IKEv2 (IPsec)** is no longer supported. [If your server still runs it](docs/guide.md#ikev2-ipsec)
 
 ## Learn more
