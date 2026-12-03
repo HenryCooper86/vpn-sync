@@ -2965,7 +2965,7 @@ doctor_mac() { # doctor_mac LIGHTSAIL-SERVERS
 }
 
 doctor_server() {
-	local name="$1" mine="$2" perm out="" rc=0 t0 t1 v off pct n id state line running=""
+	local name="$1" mine="$2" perm out="" rc=0 t1 v off pct n id state line running=""
 	info "$name"
 	read_server "$name"
 	if [ -z "$S_KEY" ] || [ ! -f "$S_KEY" ]; then
@@ -2973,7 +2973,7 @@ doctor_server() {
 	fi
 	perm=$(stat -f %Lp "$S_KEY" 2>/dev/null || true)
 	case "$perm" in
-		600|400) ;;
+		?00) ;;
 		*) doc_bad "its SSH key can be read by others, and ssh refuses such a key: chmod 600 $(printf '%q' "$S_KEY")"; return 0 ;;
 	esac
 	if ! awk -v a="$S_ALIAS" '$1 == a { f = 1 } END { exit !f }' "$KNOWN_HOSTS" 2>/dev/null; then
@@ -2989,17 +2989,22 @@ doctor_server() {
 	line="answers at $VIA_ADDR"; [ "$VIA_MODE" != jump ] || line="$line, through $S_JUMP"
 	[ "$VIA_PORT" = "$S_PORT" ] && [ -z "$VIA_JPORT" ] || line="$line, on SSH's second port (the usual one doesn't answer from this network)"
 	doc_ok "$line"
-	t0=$(date +%s)
-	out=$(remote "echo TIME \$(date +%s); echo DISK \$(df -P / | awk 'NR==2 {print \$5}'); echo TOOLS \$(cat /usr/local/lib/vpn-sync/VERSION 2>/dev/null)
+	# (its clock is read last, next to this Mac's: the look for updates before it can take a minute)
+	out=$(remote "echo DISK \$(df -P / | awk 'NR==2 {print \$5}'); echo TOOLS \$(cat /usr/local/lib/vpn-sync/VERSION 2>/dev/null)
+if [ -x /usr/local/sbin/vpn-status ]; then echo HASTOOLS; fi
 $(sudo_prefix)true 2>/dev/null || exit 0; echo SUDO
-for t in 'vpn-update status' 'vpn-service all status' 'vpn-addon list'; do if [ -x /usr/local/sbin/\${t%% *} ]; then $(sudo_prefix)/usr/local/sbin/\$t 2>/dev/null || true; fi; done" </dev/null 2>/dev/null) || rc=$?
+if [ -x /usr/local/sbin/vpn-update ]; then $(sudo_prefix)/usr/local/sbin/vpn-update status 2>/dev/null; fi
+if [ -x /usr/local/sbin/vpn-service ]; then $(sudo_prefix)/usr/local/sbin/vpn-service all status 2>/dev/null; fi
+if [ -x /usr/local/sbin/vpn-addon ]; then $(sudo_prefix)/usr/local/sbin/vpn-addon list 2>/dev/null; fi
+echo TIME \$(date +%s)" </dev/null 2>/dev/null) || rc=$?
 	t1=$(date +%s)
 	if [ $rc -ne 0 ]; then doc_bad "the connection was lost while it was asked"; return 0; fi
 	if ! grep -qx SUDO <<< "$out"; then
 		doc_bad "$S_USER can't use sudo there without a password, which every change needs"; return 0
 	fi
 	v=$(awk '$1=="TOOLS" {print $2; exit}' <<< "$out")
-	if [ -z "$v" ]; then doc_bad "no server tools yet: vpn-sync server install $name"
+	if [ -z "$v" ] && grep -qx HASTOOLS <<< "$out"; then doc_bad "server tools from before 1.2.0${mine:+, this Mac has $mine}: vpn-sync update $name tools"
+	elif [ -z "$v" ]; then doc_bad "no server tools yet: vpn-sync server install $name"
 	elif [ -z "$mine" ]; then doc_ok "server tools $v"
 	elif newer_version "$mine" "$v"; then doc_bad "server tools $v, this Mac has $mine: vpn-sync update $name tools"
 	elif newer_version "$v" "$mine"; then doc_bad "server tools $v, newer than this Mac's $mine: update VPN Sync on this Mac"
@@ -3018,7 +3023,7 @@ for t in 'vpn-update status' 'vpn-service all status' 'vpn-addon list'; do if [ 
 	fi
 	n=$(awk '$1=="TIME" {print $2; exit}' <<< "$out")
 	if [[ "$n" =~ ^[0-9]+$ ]]; then
-		off=$(( n - (t0 + t1) / 2 )); [ $off -ge 0 ] || off=$(( -off ))
+		off=$(( n - t1 )); [ $off -ge 0 ] || off=$(( -off ))
 		if [ $off -gt 30 ]; then doc_bad "its clock is $off seconds from this Mac's; Shadowsocks 2022 refuses a device whose clock differs by more than 30"
 		else doc_ok "its clock agrees with this Mac's"; fi
 	fi
@@ -3124,7 +3129,8 @@ _vpn_sync() {
 		elif (( CURRENT == 4 )); then compadd -a servers
 		elif (( CURRENT == 5 )) && [[ $a == set ]]; then compadd openvpn wireguard reality
 		elif (( CURRENT == 5 )) && [[ $a == fallback ]]; then compadd on off
-		elif (( CURRENT == 6 )) && [[ $a == fallback && $words[5] == on || $a == set && $words[5] == openvpn ]]; then compadd tcp udp
+		elif (( CURRENT == 6 )) && [[ $a == fallback && $words[5] == on ]]; then compadd tcp udp
+		elif (( CURRENT == 7 )) && [[ $a == set && $words[5] == openvpn ]]; then compadd tcp udp
 		fi ;;
 	backup)
 		if (( CURRENT == 3 )); then compadd -- --show; compadd -a servers; else _files; fi ;;

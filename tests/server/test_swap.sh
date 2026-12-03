@@ -6,7 +6,7 @@
 set -euo pipefail
 [[ "${1:-}" == --here && "$(uname)" == Linux ]] || { echo "usage: tests/server/test_swap.sh --here   (on a Linux machine that's thrown away afterwards)" >&2; exit 64; }
 cd "$(dirname "$0")/../.."
-if [[ $EUID -ne 0 ]]; then exec sudo bash "$0" "$@"; fi
+if [[ $EUID -ne 0 ]]; then exec sudo bash "$PWD/tests/server/test_swap.sh" "$@"; fi
 fail=0
 ok() { if [[ "$2" == "$3" ]]; then echo "ok $1"; else echo "FAIL $1: expected [$3] got [$2]"; fail=$((fail + 1)); fi; }
 F=/swapfile-vpn-sync
@@ -30,7 +30,7 @@ ok "its size, for the apps" "$(vpn-addon info swap | grep -c '^SWAP_SIZE=10[0-9]
 ok "a line in fstab" "$(grep -c "^$F none swap sw 0 0$" /etc/fstab)" 1
 # as at a restart: off, and on again from fstab alone
 swapoff $F; swapon -a; ok "fstab turns it on" "$(on)" 1
-vpn-addon install swap >/dev/null 2>&1; ok "twice is once" "$?,$(on),$(grep -c "^$F " /etc/fstab)" 0,1,1
+rc=0; vpn-addon install swap >/dev/null 2>&1 || rc=$?; ok "twice is once" "$rc,$(on),$(grep -c "^$F " /etc/fstab)" 0,1,1
 rc=0; vpn-addon uninstall swap >/dev/null 2>&1 || rc=$?
 ok "removed" "$rc,$(on),$(ls $F 2>/dev/null | wc -l)" 0,0,0
 ok "fstab as it was" "$(cat /etc/fstab)" "$fstab"

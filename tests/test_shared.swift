@@ -190,6 +190,8 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("with swap, or enough memory, or tools that don't say", [ServerUpkeep.parse("REBOOT\t0\nMEMORY\t431104000\t1073737728\n")!.shortOfMemory,
             ServerUpkeep.parse("REBOOT\t0\nMEMORY\t2032041984\t0\n")!.shortOfMemory, ServerUpkeep.parse("REBOOT\t0\n")!.shortOfMemory,
             ServerUpkeep.parse("REBOOT\t0\nMEMORY\t-\t-\n")!.memoryText == nil], [false, false, false, true])
+        let live = ServerUpkeep.live(["UPKEEP", "0", "-", "0", ServerTools.version])!
+        check("the live numbers keep what a reading said of the memory", [live.shortOfMemory, live.with(reading: small).shortOfMemory, live.with(reading: small).memoryText == small.memoryText, live.with(reading: nil).shortOfMemory], [false, true, true, false])
         check("the swap file has a name here", [AddonText.name("swap", "x"), AddonText.name("mine", "Mine")], [String(localized: "Swap file"), "Mine"])
         check("live upkeep", ServerUpkeep.live(["UPKEEP", "0", "3", "1"]), ServerUpkeep(reboot: false, security: 3, updates: 1, tools: ""))
         check("with the tools' version", ServerUpkeep.live(["UPKEEP", "0", "-", "0", ServerTools.version])!.wantsAttention, false)

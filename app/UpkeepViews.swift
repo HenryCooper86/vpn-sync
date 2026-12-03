@@ -13,10 +13,8 @@ extension Model {
     /// What's known of a server's upkeep: the live stream's numbers, or the last reading when that's newer.
     func upkeep(_ s: String) -> ServerUpkeep? {
         let read = upkeepReads[s]
-        guard let w = watchers[s], var u = w.upkeep, w.upkeepTime > read?.time ?? .distantPast else { return read?.upkeep ?? watchers[s]?.upkeep }
-        u.programs = read?.upkeep?.programs ?? []
-        u.uptime = read?.upkeep?.uptime
-        return u
+        guard let w = watchers[s], let u = w.upkeep, w.upkeepTime > read?.time ?? .distantPast else { return read?.upkeep ?? watchers[s]?.upkeep }
+        return u.with(reading: read?.upkeep)
     }
 
     /// check: the server asks GitHub for newer versions first.
@@ -26,7 +24,7 @@ extension Model {
         if let u = ServerUpkeep.parse(out) {
             // "check" may answer with the versions alone
             var u = u
-            if check, !out.contains("REBOOT\t"), let old = upkeep(s) { u.reboot = old.reboot; u.security = old.security; u.uptime = old.uptime; u.tools = old.tools }
+            if check, !out.contains("REBOOT\t"), let old = upkeep(s) { u.reboot = old.reboot; u.security = old.security; u.uptime = old.uptime; u.tools = old.tools; u.memory = old.memory; u.swap = old.swap }
             upkeepReads[s] = UpkeepRead(upkeep: u, error: code == 0 ? nil : toolError(s, out))
         } else {
             upkeepReads[s] = UpkeepRead(upkeep: upkeepReads[s]?.upkeep, error: code == 0 ? nil : toolError(s, out), old: out.contains("server install"))

@@ -16,8 +16,12 @@ install)
 	require_root
 	others=$(in_use | grep -vxF "$FILE" | paste -sd' ' - || true)
 	[[ -z "$others" ]] || { echo "this server has swap already ($others); nothing was added" >&2; exit 1; }
-	free=$(df -Pm "$(dirname "$FILE")" | awk 'NR==2 {print $4}')
-	[[ "$free" =~ ^[0-9]+$ ]] && (( free >= MB + 1024 )) || { echo "a 1 GB swap file wants 2 GB of free disk; there's ${free:-?} MB" >&2; exit 1; }
+	# (not asked when an install that was cut off left the file: on, it stays; off, it's written again in its own place)
+	if ! ours_on; then
+		free=$(df -Pm "$(dirname "$FILE")" | awk 'NR==2 {print $4}'); left=0
+		[[ ! -f "$FILE" ]] || left=$(( $(stat -c %s "$FILE") / 1048576 ))
+		[[ "$free" =~ ^[0-9]+$ ]] && (( free + left >= MB + 1024 )) || { echo "a 1 GB swap file wants 2 GB of free disk; there's ${free:-?} MB" >&2; exit 1; }
+	fi
 	# (from here vpn-addon runs uninstall when anything fails)
 	mkdir -p "$ADDON_DIR/swap"
 	# (one that an install which was cut off left on is kept: turning it off may need memory there isn't)
@@ -38,6 +42,10 @@ install)
 uninstall)
 	require_root
 	if ours_on; then
+		# what's in it has to fit in memory again: asked first, as a server that's short would stop programs instead
+		used=$(awk -v f="$FILE" '$1==f {print $4}' "$SWAPS"); avail=$(awk '/^MemAvailable:/ {print $2}' "${VPNSYNC_MEMINFO:-/proc/meminfo}" 2>/dev/null || true)
+		[[ ! "$used" =~ ^[0-9]+$ || ! "$avail" =~ ^[0-9]+$ ]] || (( used + 65536 <= avail )) \
+			|| { echo "there isn't enough free memory to do without the swap right now; try again later" >&2; exit 1; }
 		swapoff "$FILE" || { echo "there isn't enough free memory to do without the swap right now; try again later" >&2; exit 1; }
 	fi
 	[[ ! -f "$FSTAB" ]] || sed -i --follow-symlinks "\\#^${FILE}[[:space:]]#d" "$FSTAB"

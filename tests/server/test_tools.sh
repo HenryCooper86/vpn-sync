@@ -174,10 +174,12 @@ ok "it's listed, with its size and what's used" "$(vpn-addon list | awk -F'\t' '
 vpn-addon install swap >/dev/null 2>&1; ok "twice is once" "$?,$(grep -c swapfile /run/fstab)" 0,1
 # an install that was cut off after the swap went on: the next one keeps that swap, and finishes
 rm $A/swap.conf; sed -i '/swapfile/d' /run/fstab; touch /run/no-swapoff; i=$(stat -c %i /run/swapfile)
-vpn-addon install swap >/dev/null 2>&1; ok "after one that was cut off" "$?,$([[ $(stat -c %i /run/swapfile) == "$i" ]] && echo kept),$(grep -c swapfile /run/fstab),$(awk 'NR>1' /run/swaps | wc -l)" 0,kept,1,1
+VPNSYNC_SWAP_MB=99999999 vpn-addon install swap >/dev/null 2>&1; ok "after one that was cut off, whatever room the disk has now" "$?,$([[ $(stat -c %i /run/swapfile) == "$i" ]] && echo kept),$(grep -c swapfile /run/fstab),$(awk 'NR>1' /run/swaps | wc -l)" 0,kept,1,1
 rm /run/no-swapoff
 touch /run/no-swapoff; vpn-addon uninstall swap >/dev/null 2>&1; ok "no memory to do without it: it stays" "$?,$(ls $A/swap.conf),$(grep -c swapfile /run/fstab),$(ls /run/swapfile)" "1,$A/swap.conf,1,/run/swapfile"
-rm /run/no-swapoff; vpn-addon uninstall swap >/dev/null 2>&1; ok "swap: removed" "$?,$(ls /run/swapfile $A/swap.conf $A/swap 2>/dev/null | wc -l),$(awk 'NR>1' /run/swaps | wc -l),$(paste -sd'|' /run/fstab)" "0,0,0,LABEL=root / ext4 defaults 0 1"
+rm /run/no-swapoff; printf 'MemTotal: 421000 kB\nMemAvailable: 60000 kB\n' > /run/meminfo
+out=$(VPNSYNC_MEMINFO=/run/meminfo vpn-addon uninstall swap 2>&1); ok "what's in it wouldn't fit in memory: it isn't turned off" "$?,$(grep -c "enough free memory" <<< "$out"),$(awk 'NR>1' /run/swaps | wc -l),$(ls $A/swap.conf)" "1,1,1,$A/swap.conf"
+vpn-addon uninstall swap >/dev/null 2>&1; ok "swap: removed" "$?,$(ls /run/swapfile $A/swap.conf $A/swap 2>/dev/null | wc -l),$(awk 'NR>1' /run/swaps | wc -l),$(paste -sd'|' /run/fstab)" "0,0,0,LABEL=root / ext4 defaults 0 1"
 swaps '/swap.img file 1048576 0 -2
 '; before=$(cat /run/fstab); out=$(vpn-addon install swap 2>&1); rc=$?; ok "a server with swap of its own: nothing is added" "$rc,$(grep -c 'has swap already (/swap.img)' <<< "$out"),$(ls /run/swapfile $A/swap.conf 2>/dev/null | wc -l),$([[ "$(cat /run/fstab)" == "$before" ]] && echo same)" "1,1,0,same"
 swaps; touch /run/no-swapon; out=$(vpn-addon install swap 2>&1); rc=$?; ok "where a swap file can't be used: all of it goes again" "$rc,$(grep -c "can't use a swap file" <<< "$out"),$(ls /run/swapfile $A/swap.conf $A/swap 2>/dev/null | wc -l),$([[ "$(cat /run/fstab)" == "$before" ]] && echo same)" "1,1,0,same"

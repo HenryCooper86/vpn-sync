@@ -46,6 +46,12 @@ struct ServerUpkeep: Equatable {
         u.updates = u.programs.filter(\.newer).count
         return seen ? u : nil
     }
+    /// The live stream's numbers, with what only a reading says: the programs, the uptime, the memory.
+    func with(reading r: ServerUpkeep?) -> ServerUpkeep {
+        var u = self
+        u.programs = r?.programs ?? []; u.uptime = r?.uptime; u.memory = r?.memory; u.swap = r?.swap
+        return u
+    }
     var toolsState: ServerTools.State { tools.map { ServerTools.state($0) } ?? .current }
     /// A small server (512 MB or 1 GB) without swap: an update that needs more memory than there is stops it answering.
     /// Advice, not something that's wrong now, so it isn't part of wantsAttention.

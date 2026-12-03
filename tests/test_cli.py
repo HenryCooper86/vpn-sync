@@ -288,6 +288,11 @@ class Servers(CLI_):
         self.ssh([self.answers(tools="1.4.0")]); self.assertIn("  !!  server tools 1.4.0, newer than this Mac's 1.3.0: update VPN Sync on this Mac\n", self.run_cli("doctor")[1])
         self.ssh([["echo TIME", 0, "TIME %d\nDISK 9%%\nTOOLS\nSUDO\n" % time.time()]])
         rc, out = self.run_cli("doctor"); self.assertIn("  !!  no server tools yet: vpn-sync server install tokyo\n", out); self.assertTrue(out.endswith("\n1 thing to fix: the line marked !!\n"), out)
+        self.ssh([["echo TIME", 0, "DISK 9%%\nTOOLS\nHASTOOLS\nSUDO\nTIME %d\n" % time.time()]])
+        self.assertIn("  !!  server tools from before 1.2.0, this Mac has 1.3.0: vpn-sync update tokyo tools\n", self.run_cli("doctor")[1])
+        # a key only its owner can use is fine, whatever else its mode says; and nothing in the question needs a shell to split words
+        os.chmod(self.conf + "/keys/tokyo.pem", 0o700); self.ssh([self.answers()]); self.assertEqual(self.run_cli("doctor")[0], 0)
+        self.assertNotRegex(self.log("ssh")[-1], r"for t in")
 
     def test_doctor_when_a_server_cant_be_asked(self):
         self.bundle(); self.server("tokyo", region="ap-northeast-1"); self.server("home", host="203.0.113.2"); self.server("usa", host="203.0.113.3"); self.server("far", host="203.0.113.4")
@@ -295,7 +300,7 @@ class Servers(CLI_):
         os.remove(self.conf + "/keys/home.pem"); os.chmod(self.conf + "/keys/usa.pem", 0o644)
         self.put(self.conf + "/known_hosts", "".join(l + "\n" for l in self.get(self.conf + "/known_hosts").splitlines() if not l.startswith("far ")))
         self.blocked("203.0.113.1:22", "10.8.0.1:22", "10.7.0.1:22")
-        self.ssh([["@203.0.113.5 echo TIME", 0, "TIME 1\nDISK 1%\nTOOLS 1.3.0\n"]])
+        self.ssh([["@203.0.113.5 echo DISK", 0, "TIME 1\nDISK 1%\nTOOLS 1.3.0\n"]])
         rc, out = self.run_cli("doctor")
         self.assertEqual(rc, 1, out)
         for line in ("tokyo\n  ok  its SSH key and pinned host key\n  !!  no answer over SSH; vpn-sync --check tokyo shows what was tried, and vpn-sync aws state tokyo whether it's running\n",
@@ -364,7 +369,8 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
                                (("update", "tokyo", ""), ["apply", "check", "status", "tools"]), (("update", "tokyo", "apply", ""), ["all", "sing-box", "xray"]),
                                (("server", ""), ["add", "edit", "hostkey", "install", "list", "probe", "remove", "rename"]), (("server", "remove", ""), ["home", "tokyo"]),
                                (("server", "add", "x", "--key", ""), ["FILES"]), (("backup", "tokyo", ""), ["FILES"]), (("restore", ""), ["home", "tokyo"]),
-                               (("ports", "set", "tokyo", ""), ["openvpn", "reality", "wireguard"]), (("aws", "stop", ""), ["home", "tokyo"]), (("aws", "set", ""), []),
+                               (("ports", "set", "tokyo", ""), ["openvpn", "reality", "wireguard"]), (("ports", "set", "tokyo", "openvpn", ""), []), (("ports", "set", "tokyo", "openvpn", "443", ""), ["tcp", "udp"]),
+                               (("ports", "fallback", "tokyo", "on", ""), ["tcp", "udp"]), (("aws", "stop", ""), ["home", "tokyo"]), (("aws", "set", ""), []),
                                (("sub", "tokyo", "push", "phone", ""), ["home", "tokyo"]), (("service", "tokyo", "all", ""), ["restart", "start", "status", "stop"]),
                                (("--ip", ""), []), (("help", ""), []), (("completion", ""), ["zsh"])):
             self.assertEqual(sorted(self.complete(*words)), offered, words)
