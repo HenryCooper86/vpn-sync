@@ -489,11 +489,21 @@ func openSheetPreviewIfRequested(_ m: Model) {
                 list()
             }
             list()
+            // (what a step names may be on its way, a sheet that is opening or a row a command is still filling: looked for again for a while)
+            @MainActor func awaited<T>(_ find: () -> T?) async -> T? {
+                for _ in 0..<12 {
+                    if let found = find() { return found }
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    enhanced(false); enhanced(true)
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                }
+                return find()
+            }
             for step in (ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_PRESS"] ?? "").components(separatedBy: ";") where !step.isEmpty {
                 // "choose:Item" or "choose:Submenu > Item": that item of the menu the last press opened
                 if step.hasPrefix("choose:") {
                     let want = String(step.dropFirst(7))
-                    if let m = opened.menu, let it = items(m).first(where: { $0.name == want }) {
+                    if let it = await awaited({ opened.menu.flatMap { m in items(m).first { $0.name == want } } }), let m = opened.menu {
                         m.cancelTrackingWithoutAnimation(); try? await Task.sleep(nanoseconds: 300_000_000)
                         it.menu.performActionForItem(at: it.at); fputs("CHOSEN\t\(want)\n", stderr)
                     } else { opened.menu?.cancelTrackingWithoutAnimation(); fputs("NOITEM\t\(want)\n", stderr) }
@@ -517,7 +527,7 @@ func openSheetPreviewIfRequested(_ m: Model) {
                 let typed = step.components(separatedBy: "="), numbered = typed[0].components(separatedBy: "#")
                 let nth = numbered.count == 2 ? max((Int(numbered[1]) ?? 1) - 1, 0) : 0, name = numbered.count == 2 ? numbered[0] : typed[0]
                 if typed.count == 2 {
-                    if let c = controls().filter({ $0.name == name && $0.role == "AXTextField" }).dropFirst(nth).first {
+                    if let c = await awaited({ controls().filter({ $0.name == name && $0.role == "AXTextField" }).dropFirst(nth).first }) {
                         // (as typing does it: the field takes the keyboard, what is in it is selected, the text goes in)
                         if let field = (c.element as? NSCell)?.controlView as? NSTextField, let w = field.window, w.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView {
                             editor.selectAll(nil); editor.insertText(typed[1], replacementRange: editor.selectedRange())
@@ -526,8 +536,11 @@ func openSheetPreviewIfRequested(_ m: Model) {
                     } else { fputs("NOFIELD\t\(name)\n", stderr) }
                     try? await Task.sleep(nanoseconds: 800_000_000); continue
                 }
-                let all = controls().filter { $0.role != "AXTextField" }
-                if let c = all.filter({ $0.name == name }).dropFirst(nth).first ?? all.filter({ $0.name.hasPrefix(name) }).dropFirst(nth).first, c.element.responds(to: NSSelectorFromString("accessibilityPerformPress")) {
+                let found = await awaited { () -> (name: String, role: String, element: AnyObject)? in
+                    let all = controls().filter { $0.role != "AXTextField" && $0.element.responds(to: NSSelectorFromString("accessibilityPerformPress")) }
+                    return all.filter({ $0.name == name }).dropFirst(nth).first ?? all.filter({ $0.name.hasPrefix(name) }).dropFirst(nth).first
+                }
+                if let c = found {
                     _ = c.element.perform(NSSelectorFromString("accessibilityPerformPress")); fputs("PRESSED\t\(name)\n", stderr)
                 } else { fputs("NOCONTROL\t\(name)\n", stderr) }
                 await settle()

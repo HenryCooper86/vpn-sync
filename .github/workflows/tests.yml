@@ -11,6 +11,10 @@ on:
         description: Also with real Xray, sing-box, AmneziaWG and SSH
         type: boolean
         default: false
+      controls:
+        description: "Of the app's controls, only the lines with one of these words (apart with |); empty: all of them"
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -39,13 +43,17 @@ jobs:
   # tests/app-buttons.txt. A scratch copy's windows open on the runner's desktop; nothing is installed. About forty minutes.
   mac-controls:
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: The newest Xcode
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"; xcodebuild -version
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"; xcodebuild -version; sw_vers
       - name: What the Mac app's controls do
-        run: python3 tests/test_app_buttons.py
+        env:
+          ONLY: ${{ inputs.controls }}
+        run: |
+          words=(); [ -z "$ONLY" ] || IFS='|' read -ra words <<< "$ONLY"
+          python3 tests/test_app_buttons.py ${words[@]+"${words[@]}"}
 
   mac:
     runs-on: macos-26

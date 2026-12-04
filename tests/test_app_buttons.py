@@ -25,7 +25,7 @@ here reaches the clipboard or another app.
   tests/test_app_buttons.py Label Cap        the lines with one of these words in them
   tests/test_app_buttons.py --show 'Add Device'      press these and print what is there and what ran
 """
-import datetime, hashlib, json, os, re, signal, subprocess, sys, tempfile, time
+import datetime, glob, hashlib, json, os, re, signal, subprocess, sys, tempfile, time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOMAIN, CLI_DOMAIN = "local.vpn-sync.buttons", "local.vpn-sync.buttons-cli"
@@ -69,8 +69,10 @@ def demo_home(demo, home):
                 "all=$( IFS=$'\\x1f'; printf '%%s%%s' \"$env\" \"$*\" ); printf '%%s\\n' \"$all\" >> '%s/asked.log'\n"
                 # (and what it printed is kept, to compare with what the app's window shows of it; what goes on until it is stopped is left alone)
                 "[ \"${1:-}\" != watch ] || exec '%s/.local/bin/vpn-sync-demo' \"$@\"\n"
-                "'%s/.local/bin/vpn-sync-demo' \"$@\" 2>&1 | tee '%s/printed/'\"$(printf '%%s' \"$all\" | /sbin/md5 -q)\"\nexit \"${PIPESTATUS[0]}\"\n" % (home, home, home, home))
+                "'%s/.local/bin/vpn-sync-demo' \"$@\" 2>&1 | tee '%s/printed/'\"$(printf '%%s' \"$all\" | /sbin/md5 -q)\".$$\nexit \"${PIPESTATUS[0]}\"\n" % (home, home, home, home))
     os.makedirs(home + "/printed")
+    # (the demo borrows this Mac's table of countries when there is one: not here, so the copy is the same on any Mac)
+    if os.path.islink(home + "/.config/vpn-sync/geo"): os.remove(home + "/.config/vpn-sync/geo")
     os.chmod(home + "/.local/bin/vpn-sync", 0o755)
     # (a key of the kind the iPhone export takes, where the demo servers say theirs is)
     os.makedirs(home + "/.config/vpn-sync/keys", exist_ok=True)
@@ -80,7 +82,7 @@ def demo_home(demo, home):
     os.makedirs(home + "/Chosen")
 
 
-def press(binary, home, steps, wait=90):
+def press(binary, home, steps, wait=240, expected=()):
     """Starts the copy, has it press the steps, and returns (what it wrote about that, the command lines it ran)."""
     sh("defaults", "delete", DOMAIN)
     env = dict(os.environ, HOME=home, VPNSYNC_HOME=home, VPNSYNC_PREVIEW="press", VPNSYNC_PREVIEW_PRESS=steps,
@@ -92,6 +94,10 @@ def press(binary, home, steps, wait=90):
         until = time.time() + wait
         while time.time() < until and p.poll() is None and "\nDONE\n" not in "\n" + open(home + "/app.err").read(): time.sleep(0.3)
         left = p.poll()        # (None unless it left by itself: Quit)
+        # (what the last press started may still be on its way: a command after the one before it has ended)
+        until = time.time() + 30
+        while left is None and time.time() < until and not expected_all(home, expected): time.sleep(0.5)
+        time.sleep(1.5)
         time.sleep(0.5)
     finally:
         try: os.killpg(p.pid, signal.SIGTERM)
@@ -101,6 +107,11 @@ def press(binary, home, steps, wait=90):
     asked = open(home + "/asked.log").read().split("\n")[:-1] if os.path.exists(home + "/asked.log") else []
     if left is not None: said.append(["LEFT", str(left)])
     return said, asked
+
+
+def expected_all(home, expected):
+    asked = open(home + "/asked.log").read().split("\n")[:-1] if os.path.exists(home + "/asked.log") else []
+    return all(any(len(a.split(SEP)) == len(want) and all(w in ("*", x) for w, x in zip(want, a.split(SEP))) for a in asked) for want in expected)
 
 
 def quits(binary, home):
@@ -232,17 +243,21 @@ def run(args):
             home = os.path.realpath(home).replace("/private/var/", "/var/")
             here = lambda t: t.replace("{home}", home).replace("{file}", home + "/chosen.sh").replace("{folder}", home + "/Chosen")
             if entries is None: entries = plan(sorted(f[:-5] for f in os.listdir(home + "/.config/vpn-sync") if f.endswith(".conf")))
-            said, asked = press(binary, home, steps)
+            said, asked = press(binary, home, steps, expected=[words_of(here(c)) for c in cmds])
             wrong, menu = [], []
             missed = [" ".join(s) for s in said if s[0].startswith("NO")]
-            if missed: wrong.append("not there to press: " + "; ".join(missed))
+            if missed:
+                wrong.append("not there to press: " + "; ".join(missed))
+                at = [i for i, s in enumerate(said) if s[0].startswith("NO")][0]
+                wrong.append("there then: " + " | ".join(([s for s in said[:at + 1] if s[0] == "CONTROLS"] or [[""]])[-1][1:])[:6000])
             if ["DONE"] not in said and not any(mark == "LEFT" for mark, _ in does): wrong.append("the app didn't get through the steps")
             # what its window shows of a command is what the command printed, to the letter
             for line, text in shown(said).items():
-                kept = "%s/printed/%s" % (home, hashlib.md5(SEP.join(line.split(" ")[1:]).encode()).hexdigest())
-                if line.split(" ")[1:2] == ["watch"] or not os.path.exists(kept): continue
-                compared += 1
-                if open(kept).read() not in text: wrong.append("its window shows something else than %s printed" % line)
+                # (each time it ran it: one of them is what follows this line in the window; one still running at the end has its start there)
+                kept = [open(f).read() for f in glob.glob("%s/printed/%s.*" % (home, hashlib.md5(SEP.join(line.split(" ")[1:]).encode()).hexdigest()))]
+                if line.split(" ")[1:2] == ["watch"] or not kept: continue
+                if any(k in text for k in kept): compared += 1
+                elif not any(k.startswith(text) for k in kept): wrong.append("its window shows something else than %s printed" % line)
             for c in [same] if same else cmds:
                 found = [w for w, _, rx in entries if rx.match(SEP + SEP.join(words_of(here(c))))]
                 if found: menu.append(found[0])
