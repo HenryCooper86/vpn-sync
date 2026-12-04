@@ -200,7 +200,7 @@ struct AddonsSheet: View {
                 HStack(spacing: 6) {
                     Text("Login").foregroundStyle(.secondary)
                     Text("\(u) / \(pw)").textSelection(.enabled).font(.system(.callout, design: .monospaced))
-                    Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(pw, forType: .string) } label: { LucideIcon("copy", size: 12, label: String(localized: "Copy the password")) }
+                    Button { Outside.copy(pw) } label: { LucideIcon("copy", size: 12, label: String(localized: "Copy the password")) }
                         .buttonStyle(.borderless).help("Copy the password")
                 }
             }
@@ -396,7 +396,7 @@ struct CustomScriptSheet: View {
         let p = NSOpenPanel()
         p.allowsMultipleSelection = false; p.canChooseDirectories = false
         p.allowedContentTypes = [.shellScript, .plainText, .text, .data]
-        guard p.runModal() == .OK, let u = p.url, let text = try? String(contentsOf: u, encoding: .utf8) else { return }
+        guard let u = Outside.choose(p), let text = try? String(contentsOf: u, encoding: .utf8) else { return }
         script = text; reviewed = false; error = nil
         if name.isEmpty { name = u.deletingPathExtension().lastPathComponent }
     }

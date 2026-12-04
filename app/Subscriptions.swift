@@ -108,6 +108,9 @@ struct SubscriptionSheet: View {
     @State private var copied = false
     @State private var confirmNew = false
     @State private var setupLink = false
+    /// The server whose address for this device gets these servers too, while that's being confirmed
+    @State private var pushTo: String?
+    @State private var pushed: String?
 
     var body: some View {
         VStack(spacing: 14) {
@@ -129,6 +132,15 @@ struct SubscriptionSheet: View {
                     Button("One-Time Setup Link…") { setupLink = true }.disabled(working)
                 }
                 Text(Subscription.secret).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                let others = m.servers.filter { $0 != target.server }
+                if !others.isEmpty {
+                    Menu("Add These Servers to Its Address on…") {
+                        ForEach(others, id: \.self) { s in Button(s) { pushTo = s } }
+                    }
+                    .fixedSize().disabled(working || m.busy)
+                    .help("One address for a device that is on several servers: the address it has on another server lists these servers too")
+                }
+                if let pushed { Text(pushed).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
             } else if working {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Getting the address…").foregroundStyle(.secondary) }.padding(30)
             }
@@ -146,6 +158,12 @@ struct SubscriptionSheet: View {
         .frame(width: 500)
         .glassSheet()
         .sheet(isPresented: $setupLink) { SetupLinkSheet(server: target.server, device: target.device).environmentObject(m) }
+        .alert("Add \(target.server)'s servers to \(target.device)'s address on \(pushTo ?? "")?", isPresented: Binding(get: { pushTo != nil }, set: { if !$0 { pushTo = nil } }), presenting: pushTo) { s in
+            Button("Add Them") { Task { await push(to: s) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { s in
+            Text("Whoever has the address of \(target.device) on \(s) then gets \(target.server)'s servers in it too. Do this when both are the same person's device. \(s) needs subscriptions turned on and a device of the same name.")
+        }
         .alert("Make a new address for \(target.device)?", isPresented: $confirmNew) {
             Button("Make New Address", role: .destructive) { Task { await load("rotate") } }
             Button("Cancel", role: .cancel) {}
@@ -163,8 +181,16 @@ struct SubscriptionSheet: View {
     }
 
     private func copy(_ a: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(a, forType: .string)
+        Outside.copy(a)
         copied = true
+    }
+
+    /// vpn-sync sub push: this device's servers here, in the address it has on another server.
+    private func push(to other: String) async {
+        working = true; pushed = nil; error = nil
+        let (code, out) = await m.cli(["sub", target.server, "push", target.device, other], label: String(localized: "Adding \(target.server)'s servers to the address on \(other)…"))
+        working = false
+        if code == 0 { pushed = String(localized: "The address of \(target.device) on \(other) now has \(target.server)'s servers too.") }
+        else if code != -2 { error = m.toolError(target.server, out) }
     }
 }

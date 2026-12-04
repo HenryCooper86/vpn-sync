@@ -132,7 +132,8 @@ cd vpn-sync
 - **限额**统计 OpenVPN、WireGuard、Reality 和 AmneziaWG 的流量，不含 Hysteria2、Shadowsocks 和 TUIC；暂停也适用于它们。
 - **IP 变化后，** 手机和电视需要重新导入配置文件。使用静态 IP 可以避免。
 - **删除设备**会吊销它的 OpenVPN 证书，无法撤销。应用会先询问。
-- **遇到问题？** `vpn-sync doctor` 会检查这台 Mac 和每台服务器，并告诉你哪里需要处理、怎么处理。
+- **遇到问题？** `vpn-sync doctor`（在应用中：**工具 → 检查设置…**）会检查这台 Mac 和每台服务器，并告诉你哪里需要处理、怎么处理。
+- **应用、菜单或命令：** Mac 应用、`vpn-sync tui` 的终端菜单（有中文）和命令行能做同样的事。[各自在哪里](docs/guide.zh-CN.md#三种用法)
 - **IKEv2（IPsec）** 已不再支持。[如果你的服务器仍在运行它](docs/guide.zh-CN.md#ikev2ipsec)
 
 ## 了解更多

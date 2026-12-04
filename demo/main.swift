@@ -130,9 +130,33 @@ case "aws":
                   "MONTH_END=\(Int(end.timeIntervalSince1970))"] { say(l) }
     } else if server(after: 1) == "state", demoDown, let s = server(after: 2).flatMap(DemoData.server) {
         for l in ["STATE=running", "IP=\(s.ip)", "STATIC_IP=yes"] { say(l) }
-    } else { say("KEY=none") }
+    } else {
+        // a key that was set here is remembered by its ID alone (no secret is kept), so Settings → Lightsail has it as saved
+        let kept = (ProcessInfo.processInfo.environment["VPNSYNC_HOME"] ?? NSTemporaryDirectory()) + "/.config/vpn-sync/demo-aws-key"
+        switch server(after: 1) {
+        case "set": if let id = readLine(), !id.isEmpty { try? id.write(toFile: kept, atomically: true, encoding: .utf8); say("saved") }
+        case "remove": try? FileManager.default.removeItem(atPath: kept); say("removed")
+        default: say("KEY=" + ((try? String(contentsOfFile: kept, encoding: .utf8)) ?? "none"))
+        }
+    }
+case "backup":
+    // what a backup holds, or a backup of a demo server: a small file where it was asked for (the app looks for it there)
+    if server(after: 1) == "--show" {
+        for l in ["Made today on this Mac", "OpenVPN on TCP 443, WireGuard on UDP 51820, Reality on TCP 8443", "7 devices, their limits and people"] { say(l) }
+    } else if let s = server(after: 1), DemoData.server(s) != nil, let f = server(after: 2) {
+        guard FileManager.default.createFile(atPath: f, contents: Data("a demo backup of \(s)\n".utf8)) else { say("! can't write \(f)"); exit(1) }
+        say("backed up \(s)")
+    }
+case "restore":
+    guard let s = server(after: 1), DemoData.server(s) != nil else { exit(1) }
+    say("restored \(s)")
 case "server":
     if server(after: 1) == "list" { for s in DemoData.servers { say("\(s.name)\t\(s.ip)") } }
+    // (a new server's key, for the Add Server sheet's second step)
+    if server(after: 1) == "hostkey" {
+        say("HOSTKEY=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoDemoDemoDemoDemoDemoDemoDemoDemoDemo")
+        say("FINGERPRINT=SHA256:DemoDemoDemoDemoDemoDemoDemoDemoDemoDemoDem")
+    }
     if server(after: 1) == "probe", server(after: 2).flatMap(DemoData.server) != nil {
         for l in ["SUDO=ok", "OS=Ubuntu 24.04 LTS", "PKG=apt", "OPENVPN=tcp 443", "WIREGUARD=udp 51820",
                   "TOOLS=installed"] { say(l) }

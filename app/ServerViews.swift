@@ -49,14 +49,14 @@ func isValidServerName(_ s: String) -> Bool {
     !s.isEmpty && s.count <= 40 && !s.hasPrefix("-") && !cliCommands.contains(s) && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
 }
 /// COMMANDS in vpn-sync: "vpn-sync status" can't also mean a server named status.
-let cliCommands: Set<String> = ["help", "version", "doctor", "completion", "addon", "alerts", "backup", "restore", "sub", "reality", "speed", "probe-info", "report", "status", "watch", "ports", "update", "ssh-port", "rekey",
+let cliCommands: Set<String> = ["help", "version", "doctor", "completion", "prefs", "tui", "live", "events", "online", "reach", "iphone", "app", "traffic", "show", "history", "backups", "addon", "alerts", "backup", "restore", "sub", "reality", "speed", "probe-info", "report", "status", "watch", "ports", "update", "ssh-port", "rekey",
                                 "usage", "limits", "limit", "expire", "pause", "resume", "label", "person", "cap", "hours", "networks", "split",
                                 "service", "aws", "geo", "reboot", "server"]
 func isValidHost(_ s: String) -> Bool {
     !s.isEmpty && s.count <= 253 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
 }
 
-func chooseKeyFile() -> String? {
+@MainActor func chooseKeyFile() -> String? {
     let panel = NSOpenPanel()
     panel.title = String(localized: "Choose the server's private key")
     panel.message = String(localized: "Pick the SSH private key for this server (for Lightsail: the default key .pem you downloaded).")
@@ -65,7 +65,7 @@ func chooseKeyFile() -> String? {
     panel.allowsMultipleSelection = false
     panel.showsHiddenFiles = true
     panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
-    return panel.runModal() == .OK ? panel.url?.path : nil
+    return Outside.choose(panel)?.path
 }
 
 extension Model {

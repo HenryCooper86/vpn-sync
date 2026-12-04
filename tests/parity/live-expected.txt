@@ -1,0 +1,18 @@
+# What tests/parity/live.txt adds up to. The apps (shared/LiveState.swift, asked by tests/test_shared.swift) and
+# vpn-sync events and vpn-sync live (asked by tests/test_cli.py) must both say exactly this.
+events
+tv connected OpenVPN
+laptop disconnected OpenVPN
+old connected WireGuard
+guest disconnected OpenVPN
+phone disconnected WireGuard
+guest connected OpenVPN
+amy connected WireGuard
+zed connected WireGuard
+online
+laptop phone
+laptop phone tv
+old phone tv
+guest old phone tv
+old tv
+amy guest old tv zed

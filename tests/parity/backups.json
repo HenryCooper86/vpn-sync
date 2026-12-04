@@ -1,0 +1,182 @@
+{
+ "about": "When a backup is due and which older ones go: the Mac app (shared/BackupPlan.swift, asked by tests/test_shared.swift) and vpn-sync backups (asked by tests/test_cli.py) must both say exactly this. Times are seconds before now; a negative one is in the future.",
+ "due": [
+  {
+   "every": "day",
+   "folder": true,
+   "skipped": [
+    "usa"
+   ],
+   "servers": [
+    "never",
+    "fresh",
+    "almost",
+    "old",
+    "usa",
+    "failed",
+    "retry",
+    "ahead",
+    "failedahead"
+   ],
+   "results": {
+    "fresh": {
+     "made": 80000
+    },
+    "almost": {
+     "made": 85000
+    },
+    "old": {
+     "made": 86000
+    },
+    "usa": {
+     "made": 500000
+    },
+    "failed": {
+     "made": 200000,
+     "tried": 3600,
+     "error": "no answer"
+    },
+    "retry": {
+     "made": 200000,
+     "tried": 14400,
+     "error": "no answer"
+    },
+    "ahead": {
+     "made": -3600
+    },
+    "failedahead": {
+     "made": 200000,
+     "tried": -600,
+     "error": "no answer"
+    }
+   },
+   "due": [
+    "never",
+    "old",
+    "retry",
+    "ahead",
+    "failedahead"
+   ]
+  },
+  {
+   "every": "week",
+   "folder": true,
+   "skipped": [],
+   "servers": [
+    "never",
+    "sixdays",
+    "nearly",
+    "over"
+   ],
+   "results": {
+    "sixdays": {
+     "made": 518400
+    },
+    "nearly": {
+     "made": 604200
+    },
+    "over": {
+     "made": 700000
+    }
+   },
+   "due": [
+    "never",
+    "nearly",
+    "over"
+   ]
+  },
+  {
+   "every": "off",
+   "folder": true,
+   "skipped": [],
+   "servers": [
+    "never",
+    "old"
+   ],
+   "results": {
+    "old": {
+     "made": 900000
+    }
+   },
+   "due": []
+  },
+  {
+   "every": "day",
+   "folder": false,
+   "skipped": [],
+   "servers": [
+    "never",
+    "old"
+   ],
+   "results": {
+    "old": {
+     "made": 900000
+    }
+   },
+   "due": []
+  }
+ ],
+ "prune": [
+  {
+   "keep": 2,
+   "names": [
+    "VPNSync-tokyo-2026-01-01-0000.vpnbackup",
+    "VPNSync-tokyo-2026-02-01-0000.vpnbackup",
+    "VPNSync-tokyo-2026-03-01-0000.vpnbackup"
+   ],
+   "deleted": [
+    "VPNSync-tokyo-2026-01-01-0000.vpnbackup",
+    "VPNSync-tokyo-2026-02-01-0000.vpnbackup"
+   ]
+  },
+  {
+   "keep": 1,
+   "names": [
+    "VPNSync-tokyo-2099-01-01-0000.vpnbackup",
+    "VPNSync-tokyo-2026-03-01-0000.vpnbackup"
+   ],
+   "deleted": [
+    "VPNSync-tokyo-2026-03-01-0000.vpnbackup",
+    "VPNSync-tokyo-2099-01-01-0000.vpnbackup"
+   ]
+  },
+  {
+   "keep": 2,
+   "names": [
+    "VPNSync-tokyo-2099-01-01-0000.vpnbackup",
+    "VPNSync-tokyo-2026-03-01-0000.vpnbackup",
+    "VPNSync-tokyo-2026-02-01-0000.vpnbackup"
+   ],
+   "deleted": [
+    "VPNSync-tokyo-2026-02-01-0000.vpnbackup",
+    "VPNSync-tokyo-2026-03-01-0000.vpnbackup"
+   ]
+  },
+  {
+   "keep": 3,
+   "names": [
+    "VPNSync-tokyo-2026-01-01-0000.vpnbackup",
+    "VPNSync-tokyo-2026-01-02-0000.vpnbackup",
+    "VPNSync-tokyo-2026-01-03-0000.vpnbackup",
+    "VPNSync-tokyo-2026-01-04-0000.vpnbackup",
+    "VPNSync-usa-2020-01-01-0000.vpnbackup",
+    "VPNSync-tokyo2-2020-01-01-0000.vpnbackup",
+    "notes.txt",
+    "VPNSync-tokyo-2026-01-01-0000.vpnbackup.bak",
+    "VPNSync-tokyo-mine.vpnbackup"
+   ],
+   "deleted": [
+    "VPNSync-tokyo-2026-01-01-0000.vpnbackup",
+    "VPNSync-tokyo-2026-01-02-0000.vpnbackup"
+   ]
+  },
+  {
+   "keep": 5,
+   "names": [
+    "VPNSync-tokyo-2026-01-01-0000.vpnbackup",
+    "VPNSync-tokyo-2026-01-02-0000.vpnbackup"
+   ],
+   "deleted": []
+  }
+ ]
+}
