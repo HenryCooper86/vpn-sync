@@ -449,6 +449,8 @@ func openSheetPreviewIfRequested(_ m: Model) {
                     if depth > 0, e is NSWindow { continue }
                     let role = text(e, "accessibilityRole")
                     var name = [text(e, "accessibilityLabel"), text(e, "accessibilityTitle"), text(e, "accessibilityPlaceholderValue"), text(e, "accessibilityHelp")].first { !$0.isEmpty } ?? ""
+                    // (a menu button says what it is for where it has that: its own name is there on some versions of macOS only)
+                    if role == "AXMenuButton", !text(e, "accessibilityHelp").isEmpty { name = text(e, "accessibilityHelp") }
                     let unnamed = ["AXMenuButton": "Menu", "AXPopUpButton": "Choice", "AXCheckBox": "Switch", "AXTextField": "Field", "AXIncrementor": "Stepper"]
                     if role == "AXStaticText" { said = [text(e, "accessibilityValue"), text(e, "accessibilityLabel")].first { !$0.isEmpty } ?? "" }
                     if name.isEmpty, let kind = unnamed[role] {
@@ -524,10 +526,16 @@ func openSheetPreviewIfRequested(_ m: Model) {
                 }
                 // "Field=text": typed into that field
                 // (and "Name#2": the second control of that name)
-                let typed = step.components(separatedBy: "="), numbered = typed[0].components(separatedBy: "#")
-                let nth = numbered.count == 2 ? max((Int(numbered[1]) ?? 1) - 1, 0) : 0, name = numbered.count == 2 ? numbered[0] : typed[0]
+                // (and "This|That": whichever of the names is there, as a control goes by one name on one version of macOS and another on the next)
+                let typed = step.components(separatedBy: "="), name = typed[0]
+                let names: [(name: String, nth: Int)] = name.components(separatedBy: "|").map { a in
+                    let n = a.components(separatedBy: "#"); return n.count == 2 ? (n[0], max((Int(n[1]) ?? 1) - 1, 0)) : (a, 0)
+                }
                 if typed.count == 2 {
-                    if let c = await awaited({ controls().filter({ $0.name == name && $0.role == "AXTextField" }).dropFirst(nth).first }) {
+                    if let c = await awaited({ () -> (name: String, role: String, element: AnyObject)? in
+                        let all = controls().filter { $0.role == "AXTextField" }
+                        return names.lazy.compactMap { n in all.filter { $0.name == n.name }.dropFirst(n.nth).first }.first
+                    }) {
                         // (as typing does it: the field takes the keyboard, what is in it is selected, the text goes in)
                         if let field = (c.element as? NSCell)?.controlView as? NSTextField, let w = field.window, w.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView {
                             editor.selectAll(nil); editor.insertText(typed[1], replacementRange: editor.selectedRange())
@@ -538,7 +546,7 @@ func openSheetPreviewIfRequested(_ m: Model) {
                 }
                 let found = await awaited { () -> (name: String, role: String, element: AnyObject)? in
                     let all = controls().filter { $0.role != "AXTextField" && $0.element.responds(to: NSSelectorFromString("accessibilityPerformPress")) }
-                    return all.filter({ $0.name == name }).dropFirst(nth).first ?? all.filter({ $0.name.hasPrefix(name) }).dropFirst(nth).first
+                    return names.lazy.compactMap { n in all.filter { $0.name == n.name }.dropFirst(n.nth).first ?? all.filter { $0.name.hasPrefix(n.name) }.dropFirst(n.nth).first }.first
                 }
                 if let c = found {
                     _ = c.element.perform(NSSelectorFromString("accessibilityPerformPress")); fputs("PRESSED\t\(name)\n", stderr)

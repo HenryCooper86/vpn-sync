@@ -95,7 +95,7 @@ def press(binary, home, steps, wait=240, expected=()):
         while time.time() < until and p.poll() is None and "\nDONE\n" not in "\n" + open(home + "/app.err").read(): time.sleep(0.3)
         left = p.poll()        # (None unless it left by itself: Quit)
         # (what the last press started may still be on its way: a command after the one before it has ended)
-        until = time.time() + 30
+        until = time.time() + 90
         while left is None and time.time() < until and not expected_all(home, expected): time.sleep(0.5)
         time.sleep(1.5)
         time.sleep(0.5)

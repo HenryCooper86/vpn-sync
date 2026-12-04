@@ -21,6 +21,8 @@
 #   Menu after X    the menu button that comes after the control X (a device row's menu comes after its QR button)
 #   choose:Item     that item of the menu the press before it opened (Submenu > Item for one further in)
 #   bar:Menu > Item that item of the menu bar
+#   This|That       whichever of the two names is there: a menu's own name is not read on every version of macOS, and then it goes by
+#                   what it is for, or by "Menu after" the control before it, or by the words written before it
 #   panel           what the app's item in the menu bar shows, in a window of its own (the item answers only the real mouse)
 #   Field=text      typed into that field
 #   Name#2          the second control of that name
@@ -38,47 +40,47 @@ Traffic;Run	vpn-sync speed Tokyo --mb 20
 Traffic;Mbit/s	saves rateUnit=bits	menus: vpn-sync prefs units bits
 
 # a device's menu
-Menu after Show QR code for living-room-tv;choose:Pause Internet	vpn-sync pause Tokyo living-room-tv
-Menu after Show QR code for living-room-tv;choose:Label…;Label=Den;Save	vpn-sync label Tokyo living-room-tv Den
-Menu after Show QR code for living-room-tv;choose:Label…;Remove Label	vpn-sync label Tokyo living-room-tv --clear
-Menu after Show QR code for living-room-tv;choose:Person…;Alex;Save	vpn-sync person Tokyo set living-room-tv Alex
-Menu after Show QR code for living-room-tv;choose:Set Usage Limit…;Monthly limit;Monthly limit amount=50;Save Limit	vpn-sync limit Tokyo living-room-tv --daily 0 --monthly 53687091200 --action alert
-Menu after Show QR code for living-room-tv;choose:Set Last Day…;30 days;Save	vpn-sync expire Tokyo living-room-tv {+30d}
-Menu after Show QR code for living-room-tv;choose:Speed Cap…;Download=20;Save	vpn-sync cap Tokyo living-room-tv --down 20 --up 5
-Menu after Show QR code for living-room-tv;choose:Speed Cap…;No Cap	vpn-sync cap Tokyo living-room-tv --clear
-Menu after Show QR code for living-room-tv;choose:Internet Hours…;Save	vpn-sync hours Tokyo living-room-tv "1-5 07:00-22:00;6-7 08:00-23:30"
-Menu after Show QR code for living-room-tv;choose:Internet Hours…;Always On	vpn-sync hours Tokyo living-room-tv always
-Menu after Show QR code for living-room-tv;choose:Last 24 Hours…	vpn-sync report Tokyo --raw
-Menu after Show QR code for living-room-tv;choose:Replace Keys…;Replace Keys	vpn-sync rekey Tokyo living-room-tv
-Menu after Show QR code for living-room-tv;choose:Remove Device…;Remove	vpn-sync --remove living-room-tv Tokyo
-Menu after Show QR code for living-room-tv;choose:One-Time Setup Link…;Make Link	vpn-sync sub Tokyo invite living-room-tv --hours 24
-Menu after Show QR code for living-room-tv;choose:Subscription Address…	vpn-sync sub Tokyo link living-room-tv
-Menu after Show QR code for living-room-tv;choose:Make China-Direct Profiles…;Make Profiles	vpn-sync split Tokyo living-room-tv
-Menu after Show QR code for living-room-tv;choose:Device Type > Mac	saves deviceKinds={ "Tokyo/living-room-tv" = mac; }	menus: vpn-sync prefs kind Tokyo living-room-tv mac
-Menu after Show QR code for living-room-tv;choose:Pin to Top	saves pinned=Tokyo/living-room-tv	menus: vpn-sync prefs pin Tokyo living-room-tv
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Pause Internet	vpn-sync pause Tokyo living-room-tv
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Label…;Label=Den;Save	vpn-sync label Tokyo living-room-tv Den
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Label…;Remove Label	vpn-sync label Tokyo living-room-tv --clear
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Person…;Alex;Save	vpn-sync person Tokyo set living-room-tv Alex
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Set Usage Limit…;Monthly limit;Monthly limit amount=50;Save Limit	vpn-sync limit Tokyo living-room-tv --daily 0 --monthly 53687091200 --action alert
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Set Last Day…;30 days;Save	vpn-sync expire Tokyo living-room-tv {+30d}
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Speed Cap…;Download=20;Save	vpn-sync cap Tokyo living-room-tv --down 20 --up 5
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Speed Cap…;No Cap	vpn-sync cap Tokyo living-room-tv --clear
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Internet Hours…;Save	vpn-sync hours Tokyo living-room-tv "1-5 07:00-22:00;6-7 08:00-23:30"
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Internet Hours…;Always On	vpn-sync hours Tokyo living-room-tv always
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Last 24 Hours…	vpn-sync report Tokyo --raw
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Replace Keys…;Replace Keys	vpn-sync rekey Tokyo living-room-tv
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Remove Device…;Remove	vpn-sync --remove living-room-tv Tokyo
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:One-Time Setup Link…;Make Link	vpn-sync sub Tokyo invite living-room-tv --hours 24
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Subscription Address…	vpn-sync sub Tokyo link living-room-tv
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Make China-Direct Profiles…;Make Profiles	vpn-sync split Tokyo living-room-tv
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Device Type > Mac	saves deviceKinds={ "Tokyo/living-room-tv" = mac; }	menus: vpn-sync prefs kind Tokyo living-room-tv mac
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Pin to Top	saves pinned=Tokyo/living-room-tv	menus: vpn-sync prefs pin Tokyo living-room-tv
 
 # the VPNs, the add-ons and the server itself
-Start, stop or restart;choose:Restart All VPNs…;Restart	vpn-sync service Tokyo all restart
-Start, stop or restart;choose:Stop All VPNs…;Stop	vpn-sync service Tokyo all stop
-Start, stop or restart;choose:AdGuard Home: running > Restart AdGuard Home…;Restart	vpn-sync service Tokyo adguard restart
-Start, stop or restart;choose:Reboot Server…;Reboot	vpn-sync reboot Tokyo
-Start, stop or restart;choose:Stop Server…	vpn-sync aws stop Tokyo --dry-run
-Start, stop or restart;choose:Stop Server…;Stop Server	vpn-sync aws stop Tokyo
-OpenVPN running since;choose:Restart OpenVPN…;Restart	vpn-sync service Tokyo openvpn restart
+Start, stop or restart|Power;choose:Restart All VPNs…;Restart	vpn-sync service Tokyo all restart
+Start, stop or restart|Power;choose:Stop All VPNs…;Stop	vpn-sync service Tokyo all stop
+Start, stop or restart|Power;choose:AdGuard Home: running > Restart AdGuard Home…;Restart	vpn-sync service Tokyo adguard restart
+Start, stop or restart|Power;choose:Reboot Server…;Reboot	vpn-sync reboot Tokyo
+Start, stop or restart|Power;choose:Stop Server…	vpn-sync aws stop Tokyo --dry-run
+Start, stop or restart|Power;choose:Stop Server…;Stop Server	vpn-sync aws stop Tokyo
+OpenVPN running since|OpenVPN;choose:Restart OpenVPN…;Restart	vpn-sync service Tokyo openvpn restart
 Add a VPN or service;Install	vpn-sync addon Tokyo install shadowsocks
 Add a VPN or service;Turn On	vpn-sync addon Tokyo hop hysteria2 on 20000-20199
 Add a VPN or service;Remove;Remove	vpn-sync addon Tokyo uninstall hysteria2
 
 # ports
-The ports Tokyo listens on;choose:Check Now	vpn-sync probe-info Tokyo	menus: vpn-sync reach Tokyo
-The ports Tokyo listens on;choose:Change Ports…;Port=1194;Change Ports	vpn-sync ports set Tokyo openvpn 1194 tcp
-The ports Tokyo listens on;choose:Allow Them in the Lightsail Firewall	vpn-sync ports open Tokyo
+The ports Tokyo listens on|Ports;choose:Check Now	vpn-sync probe-info Tokyo	menus: vpn-sync reach Tokyo
+The ports Tokyo listens on|Ports;choose:Change Ports…;Port=1194;Change Ports	vpn-sync ports set Tokyo openvpn 1194 tcp
+The ports Tokyo listens on|Ports;choose:Allow Them in the Lightsail Firewall	vpn-sync ports open Tokyo
 
 # several devices, people
-Add or remove several devices;choose:Batch Add…;prefix=guest;Fill;Create	vpn-sync --add guest1,guest2,guest3,guest4,guest5 Tokyo
-Add or remove several devices;choose:People…;Pause All	vpn-sync person Tokyo pause Alex
-Add or remove several devices;choose:People…;Take alex-iphone away from Alex	vpn-sync person Tokyo set alex-iphone none
-Add or remove several devices;choose:Group by Person	saves groupByPerson=1	menus: vpn-sync prefs group on
+Add or remove several devices|More;choose:Batch Add…;prefix=guest;Fill;Create	vpn-sync --add guest1,guest2,guest3,guest4,guest5 Tokyo
+Add or remove several devices|More;choose:People…;Pause All	vpn-sync person Tokyo pause Alex
+Add or remove several devices|More;choose:People…;Take alex-iphone away from Alex	vpn-sync person Tokyo set alex-iphone none
+Add or remove several devices|More;choose:Group by Person	saves groupByPerson=1	menus: vpn-sync prefs group on
 
 # this Mac's list of servers
 Manage servers;Rename…;New name=Kyoto;Save	vpn-sync server rename Frankfurt Kyoto
@@ -96,18 +98,18 @@ bar:Tools > Set Up Tab Completion for zsh	vpn-sync completion install
 
 # what leaves the app (written down by the copy, and nothing leaves it); in a terminal a thing is copied from what the command prints
 Copy IP	copies 198.51.100.24	menus: vpn-sync server list
-The ports Tokyo listens on;choose:Copy Ports	copies OpenVPN: TCP 443\nWireGuard: UDP 51820\nReality: TCP 8443\nHysteria2: UDP 8444\nSSH: TCP 22	menus: vpn-sync ports Tokyo
+The ports Tokyo listens on|Ports;choose:Copy Ports	copies OpenVPN: TCP 443\nWireGuard: UDP 51820\nReality: TCP 8443\nHysteria2: UDP 8444\nSSH: TCP 22	menus: vpn-sync ports Tokyo
 Add a VPN or service;Copy the password	copies demo-password	menus: vpn-sync addon Tokyo info adguard
-Menu after Show QR code for living-room-tv;choose:Show in Finder	shows {home}/Desktop/Tokyo-198.51.100.24/OpenVPN/living-room-tv.ovpn {home}/Desktop/Tokyo-198.51.100.24/WireGuard/living-room-tv.conf	menus: vpn-sync show Tokyo living-room-tv --open
-Menu after Show QR code for living-room-tv;choose:Import WireGuard Profile on This Mac	opens {home}/Desktop/Tokyo-198.51.100.24/WireGuard/living-room-tv.conf	menus: vpn-sync show Tokyo living-room-tv --import wireguard
-Menu after Show QR code for living-room-tv;choose:Import OpenVPN Profile on This Mac	opens {home}/Desktop/Tokyo-198.51.100.24/OpenVPN/living-room-tv.ovpn	menus: vpn-sync show Tokyo living-room-tv --import openvpn
-Add or remove several devices;choose:Open Folder	opens {home}/Desktop/Tokyo-198.51.100.24	menus: vpn-sync show Tokyo living-room-tv --open
-Start, stop or restart;choose:Open the Lightsail Console	vpn-sync aws console Tokyo
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Show in Finder	shows {home}/Desktop/Tokyo-198.51.100.24/OpenVPN/living-room-tv.ovpn {home}/Desktop/Tokyo-198.51.100.24/WireGuard/living-room-tv.conf	menus: vpn-sync show Tokyo living-room-tv --open
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Import WireGuard Profile on This Mac	opens {home}/Desktop/Tokyo-198.51.100.24/WireGuard/living-room-tv.conf	menus: vpn-sync show Tokyo living-room-tv --import wireguard
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Import OpenVPN Profile on This Mac	opens {home}/Desktop/Tokyo-198.51.100.24/OpenVPN/living-room-tv.ovpn	menus: vpn-sync show Tokyo living-room-tv --import openvpn
+Add or remove several devices|More;choose:Open Folder	opens {home}/Desktop/Tokyo-198.51.100.24	menus: vpn-sync show Tokyo living-room-tv --open
+Start, stop or restart|Power;choose:Open the Lightsail Console	vpn-sync aws console Tokyo
 Turn notifications on	saves notify=1	asks notifications	menus: vpn-sync prefs notify on
 Live	saves monitoring=0	menus: vpn-sync prefs live off
 
 # several devices, a new server, an entry changed, a server set up, a script of one's own
-Add or remove several devices;choose:Batch Remove…;guest;ipad;Remove 2…;Remove	vpn-sync --remove guest,ipad Tokyo
+Add or remove several devices|More;choose:Batch Remove…;guest;ipad;Remove 2…;Remove	vpn-sync --remove guest,ipad Tokyo
 Manage servers;Add Server…;MyServer=Kobe;203.0.113.10=203.0.113.77;Choose…;Next;Trust and Add	vpn-sync server hostkey --port 22 --host 203.0.113.77	vpn-sync server add Kobe --host 203.0.113.77 --user ubuntu --port 22 --key {file} --hostkey-line "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoDemoDemoDemoDemoDemoDemoDemoDemoDemo"	menus: vpn-sync server add Kobe --host 203.0.113.77 --key {file} --user ubuntu --port 22
 Manage servers;Edit…;IP or hostname=203.0.113.88;Save	vpn-sync server edit Frankfurt --host 203.0.113.88 --user ubuntu --port 22 --jump none --region ap-northeast-1
 Manage servers;Edit…;Turn On	vpn-sync ssh-port Frankfurt on 8447
@@ -117,14 +119,14 @@ Add a VPN or service;Custom Script…;e.g. Outline=Mine;Choose File…;I've read
 
 # Settings: what the app passes along with a command, alerts, the Lightsail key, limits
 Settings;General;Download Table	vpn-sync geo update
-Settings;General;Snapshot before installs and port changes;The ports Tokyo listens on;choose:Change Ports…;Port=1194;Change Ports	VPNSYNC_NO_SNAPSHOT=1 vpn-sync ports set Tokyo openvpn 1194 tcp	menus: vpn-sync ports set Tokyo openvpn 1194 tcp --no-snapshot
+Settings;General;Snapshot before installs and port changes;The ports Tokyo listens on|Ports;choose:Change Ports…;Port=1194;Change Ports	VPNSYNC_NO_SNAPSHOT=1 vpn-sync ports set Tokyo openvpn 1194 tcp	menus: vpn-sync ports set Tokyo openvpn 1194 tcp --no-snapshot
 Settings;General;Update OpenVPN Connect on this Mac;Sync Now	VPNSYNC_NO_APPS=1 vpn-sync Tokyo	menus: vpn-sync --no-apps Tokyo
 Settings;简体中文	saves AppleLanguages=( "zh-Hans" )	menus: vpn-sync prefs language zh
 Settings;Alerts;https://ntfy.sh/your-topic=https://ntfy.sh/demo-topic;Save and Send a Test	vpn-sync alerts Tokyo set ntfy --lang en	vpn-sync alerts Tokyo test
 Settings;Lightsail;AKIA…=AKIAIOSFODNN7EXAMPLE;••••••••=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY;Save Key	vpn-sync aws set
 Settings;Lightsail;Test	vpn-sync aws status
 Settings;Lightsail;Copy Policy	copies =menus	menus: vpn-sync aws policy
-Settings;Limits;Set a usage limit for a device on Tokyo;choose:ipad;Monthly limit;Monthly limit amount=50;Save Limit	vpn-sync limit Tokyo ipad --daily 0 --monthly 53687091200 --action alert
+Settings;Limits;Set a usage limit for a device on Tokyo|Add a Limit#3;choose:ipad;Monthly limit;Monthly limit amount=50;Save Limit	vpn-sync limit Tokyo ipad --daily 0 --monthly 53687091200 --action alert
 
 # Settings → Backups: the plan is one file for the app and the command
 Settings;Backups;Choose…	plans folder="{folder}"	menus: vpn-sync backups set --folder {folder}
@@ -141,17 +143,17 @@ Live;Live off	vpn-sync watch Tokyo --interval 3	saves monitoring=1
 Show Only These	sees Show All Devices	menus: vpn-sync limits Tokyo
 Show QR code for living-room-tv	sees Done	menus: vpn-sync show Tokyo living-room-tv --qr
 Activity;24-Hour Report…	vpn-sync report Tokyo --raw
-Switch server;choose:Oregon	vpn-sync --check Oregon
+Switch server|Tokyo;choose:Oregon	vpn-sync --check Oregon
 Add a VPN or service;Turn Off…;Turn Off	vpn-sync sub Tokyo off
 2 security updates, 1 newer version;Update…;Update	vpn-sync update Tokyo apply xray
-The ports Tokyo listens on;choose:Change Ports…;Second port;Change Ports	vpn-sync ports fallback Tokyo on udp 1194
-The ports Tokyo listens on;choose:Change Ports…;Port=1194;Leave the Lightsail firewall to me;Change Ports	vpn-sync ports set Tokyo openvpn 1194 tcp --no-firewall
+The ports Tokyo listens on|Ports;choose:Change Ports…;Second port;Change Ports	vpn-sync ports fallback Tokyo on udp 1194
+The ports Tokyo listens on|Ports;choose:Change Ports…;Port=1194;Leave the Lightsail firewall to me;Change Ports	vpn-sync ports set Tokyo openvpn 1194 tcp --no-firewall
 
 # a person
-Add or remove several devices;choose:People…;Menu after Pause All;choose:Edit Usage Limit…;Remove Limit	vpn-sync person Tokyo limit Alex --clear
-Add or remove several devices;choose:People…;Menu after Pause All;choose:Set Last Day…;30 days;Save	vpn-sync person Tokyo expire Alex {+30d}
-Add or remove several devices;choose:People…;Menu after Pause All;choose:Remove Alex…;Remove	vpn-sync person Tokyo set alex-iphone none
-Add or remove several devices;choose:People…;Add Person…;Name=Sam;Device;choose:guest;Add	vpn-sync person Tokyo set guest Sam
+Add or remove several devices|More;choose:People…;Menu after Pause All|More for Alex;choose:Edit Usage Limit…;Remove Limit	vpn-sync person Tokyo limit Alex --clear
+Add or remove several devices|More;choose:People…;Menu after Pause All|More for Alex;choose:Set Last Day…;30 days;Save	vpn-sync person Tokyo expire Alex {+30d}
+Add or remove several devices|More;choose:People…;Menu after Pause All|More for Alex;choose:Remove Alex…;Remove	vpn-sync person Tokyo set alex-iphone none
+Add or remove several devices|More;choose:People…;Add Person…;Name=Sam;Device;choose:guest;Add	vpn-sync person Tokyo set guest Sam
 
 # what the app's item in the menu bar shows
 panel;Oregon	vpn-sync --check Oregon
@@ -170,9 +172,9 @@ Settings;Limits;Warn at;choose:70%	saves usageWarnAt=70	menus: vpn-sync prefs wa
 Settings;iPhone;Export for iPhone…;AirDrop…	shares {home}/Desktop/VPN Sync servers.vpnsync	menus: vpn-sync iphone --no-key --airdrop
 Settings;iPhone;Export for iPhone…;Show in Finder	shows {home}/Desktop/VPN Sync servers.vpnsync	menus: vpn-sync iphone --show
 Settings;iPhone;Export for iPhone…;Copy	copies *	menus: vpn-sync iphone --no-key
-panel;922.7 MB today;choose:Resume Internet	vpn-sync resume Tokyo work-laptop
-panel;922.7 MB today;choose:Remove Limit	vpn-sync limit Tokyo work-laptop --clear
-Settings;Limits;922.7 MB today;choose:Set Last Day…;30 days;Save	vpn-sync expire Tokyo work-laptop {+30d}
-Settings;Limits;Set a usage limit for a device on Tokyo;choose:pixel-8;Daily limit;Daily limit amount=2;Save Limit	vpn-sync limit Tokyo pixel-8 --daily 2147483648 --monthly 0 --action alert
+panel;922.7 MB today|Limit options for work-laptop;choose:Resume Internet	vpn-sync resume Tokyo work-laptop
+panel;922.7 MB today|Limit options for work-laptop;choose:Remove Limit	vpn-sync limit Tokyo work-laptop --clear
+Settings;Limits;922.7 MB today|Limit options for work-laptop;choose:Set Last Day…;30 days;Save	vpn-sync expire Tokyo work-laptop {+30d}
+Settings;Limits;Set a usage limit for a device on Tokyo|Add a Limit#3;choose:pixel-8;Daily limit;Daily limit amount=2;Save Limit	vpn-sync limit Tokyo pixel-8 --daily 2147483648 --monthly 0 --action alert
 panel;Quit	leaves 0	menus: vpn-sync app quit
 panel;Open VPN Sync	sees Sync Now	menus: vpn-sync app open
