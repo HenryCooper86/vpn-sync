@@ -40,10 +40,10 @@ jobs:
           exit $rc
 
   # The Mac app's own buttons, menus and sheets, pressed on the demo servers: what each must hand to vpn-sync, keep, copy or open is
-  # tests/app-buttons.txt. A scratch copy's windows open on the runner's desktop; nothing is installed. About forty minutes.
+  # tests/app-buttons.txt. A scratch copy's windows open on the runner's desktop; nothing is installed. About forty minutes on a fast Mac, well over an hour on the runner.
   mac-controls:
     runs-on: macos-26
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - name: The newest Xcode

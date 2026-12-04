@@ -461,10 +461,20 @@ func openSheetPreviewIfRequested(_ m: Model) {
                 }
                 return out
             }
-            // (VPNSYNC_PREVIEW_HEIGHT=500: the windows are made that short first, as on a small screen, where part of a list is out of view)
-            if let tall = Double(ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_HEIGHT"] ?? "") {
-                for w in NSApp.windows where w.isVisible && w.canBecomeMain { var f = w.frame; f.origin.y += f.height - tall; f.size.height = tall; w.setFrame(f, display: true) }
+            // (a window taller than the screen, as on the small one of a Mac nobody sits at, has its foot where nothing can be clicked: it is
+            // made to fit, and what it then has out of view is scrolled to. VPNSYNC_PREVIEW_HEIGHT=500: as if the screen were that tall)
+            @MainActor func fit() {
+                for w in NSApp.windows where w.isVisible && w.sheetParent == nil && w.styleMask.contains(.titled) {
+                    guard let room = w.screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { continue }
+                    let tall = min(Double(ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_HEIGHT"] ?? "") ?? room.height, room.height)
+                    var f = w.frame
+                    if f.height > tall { f.origin.y += f.height - tall; f.size.height = tall }
+                    if f.minY < room.minY { f.origin.y = room.minY }
+                    if f.maxY > room.maxY { f.origin.y = room.maxY - f.height }
+                    if f != w.frame { w.setFrame(f, display: true) }
+                }
             }
+            fit()
             // (the app's own accessibility, asked from inside it: SwiftUI builds its part once this is set)
             enhanced(true)
             try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -488,7 +498,9 @@ func openSheetPreviewIfRequested(_ m: Model) {
             }
             @MainActor func list() { fputs("CONTROLS\t" + controls().map { "\($0.name.replacingOccurrences(of: "\n", with: " ")) [\($0.role.dropFirst(2))]" }.joined(separator: "\t") + "\n", stderr) }
             @MainActor func settle() async {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                try? await Task.sleep(nanoseconds: 1_700_000_000)
+                fit()
+                try? await Task.sleep(nanoseconds: 300_000_000)
                 // (a window that opened since: asked for its part too)
                 enhanced(false)
                 enhanced(true)
@@ -606,7 +618,11 @@ func openSheetPreviewIfRequested(_ m: Model) {
                             let at = NSPoint(x: frame.midX, y: frame.midY)
                             guard let w = NSApp.windows.filter({ $0.isVisible && $0.frame.contains(at) }).max(by: { $0.orderedIndex > $1.orderedIndex }) else { break }
                             let front = "\(NSApp.isActive ? "the app in front" : "the app behind"), \(w.isKeyWindow ? "its window the one typed in" : "its window not the one typed in")"
-                            if !NSApp.isActive || !w.isKeyWindow { NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil); try? await Task.sleep(nanoseconds: 600_000_000) }
+                            if !NSApp.isActive || !w.isKeyWindow {
+                                NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil)
+                                for _ in 0..<25 where !(NSApp.isActive && w.isKeyWindow) { try? await Task.sleep(nanoseconds: 200_000_000) }
+                                try? await Task.sleep(nanoseconds: 400_000_000)
+                            }
                             func mouse(_ kind: NSEvent.EventType) -> NSEvent? {
                                 NSEvent.mouseEvent(with: kind, location: w.convertPoint(fromScreen: at), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
                                                    context: nil, eventNumber: 0, clickCount: 1, pressure: kind == .leftMouseDown ? 1 : 0)
