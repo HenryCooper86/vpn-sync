@@ -465,25 +465,12 @@ func openSheetPreviewIfRequested(_ m: Model) {
             enhanced(true)
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             // (a menu that opens, a button's or a row's: kept, so its items can be listed and chosen as a click chooses them)
-            final class Opened { var menu: NSMenu?; var closeAtOnce = false }
+            final class Opened { var menu: NSMenu? }
             let opened = Opened()
             // (told at once, where the menu opens: one opened by a click holds everything queued for later until it is closed)
             let watching = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in
                 guard let m = n.object as? NSMenu, m !== NSApp.mainMenu else { return }
                 opened.menu = m
-                // (one a click opened holds the app until it closes: closed again, its items are chosen as any other's)
-                // (told to close from the run loop it is held in, and again for a while with something for that loop to wake to: with no
-                // mouse about, as on a Mac nobody sits at, it otherwise waits for one)
-                if opened.closeAtOnce {
-                    let until = Date().addingTimeInterval(6)
-                    let again = Timer(timeInterval: 0.25, repeats: true) { t in
-                        m.cancelTrackingWithoutAnimation()
-                        if let wake = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                         windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(wake, atStart: true) }
-                        if Date() > until { t.invalidate() }
-                    }
-                    RunLoop.main.add(again, forMode: .common)
-                }
             }
             defer { NotificationCenter.default.removeObserver(watching) }
             @MainActor func items(_ m: NSMenu, _ under: String = "") -> [(name: String, menu: NSMenu, at: Int)] {
@@ -569,11 +556,18 @@ func openSheetPreviewIfRequested(_ m: Model) {
                     let how = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_OPEN"] ?? "press"       // (show, click: a menu is opened that way from the start)
                     let menu = c.role == "AXMenuButton"
                     if menu { opened.menu = nil }
+                    // (where the menu is the control's own, as AppKit's are, it is there without being opened)
+                    if menu, how == "press" {
+                        let view = (c.element as? NSView) ?? (c.element as? NSCell)?.controlView
+                        if let own = (c.element as? NSPopUpButtonCell)?.menu ?? (view as? NSPopUpButton)?.menu ?? view?.menu, !items(own).isEmpty {
+                            opened.menu = own; fputs("PRESSED\t\(name)\tits menu, as \(type(of: c.element)) has it\n", stderr)
+                        }
+                    }
                     @MainActor func there(_ seconds: Double) async -> Bool {
                         for _ in 0..<Int(seconds * 10) where opened.menu == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
                         return opened.menu != nil
                     }
-                    if !menu || how == "press" { _ = c.element.perform(NSSelectorFromString("accessibilityPerformPress")); fputs("PRESSED\t\(name)\n", stderr) }
+                    if !menu || (how == "press" && opened.menu == nil) { _ = c.element.perform(NSSelectorFromString("accessibilityPerformPress")); fputs("PRESSED\t\(name)\n", stderr) }
                     // (a menu that a press doesn't open, as some don't on macOS 26: asked for as a screen reader asks, then clicked where it is,
                     // with a click made here, so the Mac's own pointer stays where it was)
                     if menu, !(await there(how == "press" ? 2.5 : 0)), how != "click", c.element.responds(to: NSSelectorFromString("accessibilityPerformShowMenu")) {
@@ -587,10 +581,20 @@ func openSheetPreviewIfRequested(_ m: Model) {
                                 NSEvent.mouseEvent(with: kind, location: w.convertPoint(fromScreen: at), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
                                                    context: nil, eventNumber: 0, clickCount: 1, pressure: kind == .leftMouseDown ? 1 : 0)
                             }
-                            opened.closeAtOnce = true
+                            // (a menu opened by a click holds the app until it closes, and on a Mac nobody sits at it waits for a mouse: while
+                            // the click is held, the menu is told to close, the button is let go and Esc is pressed, again and again)
+                            let again = Timer(timeInterval: 0.3, repeats: true) { _ in
+                                opened.menu?.cancelTrackingWithoutAnimation()
+                                if let up = mouse(.leftMouseUp) { NSApp.postEvent(up, atStart: true) }
+                                if opened.menu != nil, let esc = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                                                                  context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) { NSApp.postEvent(esc, atStart: true) }
+                            }
+                            RunLoop.main.add(again, forMode: .common)
+                            let began = Date()
                             if let down = mouse(.leftMouseDown), let up = mouse(.leftMouseUp) { NSApp.postEvent(up, atStart: false); w.sendEvent(down) }
-                            opened.closeAtOnce = false
-                            fputs("PRESSED\t\(name)\tclicked\n", stderr)
+                            again.invalidate()
+                            let screen = w.screen?.frame ?? .zero
+                            fputs("PRESSED\t\(name)\tclicked a \(type(of: c.element)) at \(Int(at.x)),\(Int(at.y)) of a screen \(Int(screen.width))x\(Int(screen.height)), held \(String(format: "%.1f", Date().timeIntervalSince(began))) s, \(opened.menu == nil ? "no menu" : "its menu opened")\n", stderr)
                         }
                     }
                 } else { fputs("NOCONTROL\t\(name)\n", stderr) }
