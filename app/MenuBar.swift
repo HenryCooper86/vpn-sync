@@ -595,10 +595,18 @@ func openSheetPreviewIfRequested(_ m: Model) {
                     if menu, !(await there(how == "press" ? 2.5 : 0)), how != "click", c.element.responds(to: NSSelectorFromString("accessibilityPerformShowMenu")) {
                         _ = c.element.perform(NSSelectorFromString("accessibilityPerformShowMenu")); fputs("PRESSED\t\(name)\tasked for its menu\n", stderr)
                     }
-                    if menu, !(await there(how == "click" ? 0 : 2.5)), c.element.responds(to: NSSelectorFromString("accessibilityFrame")),
-                       let frame = ((c.element as? NSObject)?.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue, frame.width > 0 {
-                        let at = NSPoint(x: frame.midX, y: frame.midY)
-                        if let w = NSApp.windows.filter({ $0.isVisible && $0.frame.contains(at) }).max(by: { $0.orderedIndex > $1.orderedIndex }) {
+                    // (and that as many as three times, the control looked for afresh each time and its window brought to the front: a list that
+                    // has just been drawn again has moved it, and a window that isn't the front one takes the first click for itself)
+                    if menu, !(await there(how == "click" ? 0 : 2.5)) {
+                        var target = c
+                        for attempt in 1...3 where opened.menu == nil {
+                            if attempt > 1, let fresh = await look() { target = fresh }
+                            guard target.element.responds(to: NSSelectorFromString("accessibilityFrame")),
+                                  let frame = ((target.element as? NSObject)?.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue, frame.width > 0 else { break }
+                            let at = NSPoint(x: frame.midX, y: frame.midY)
+                            guard let w = NSApp.windows.filter({ $0.isVisible && $0.frame.contains(at) }).max(by: { $0.orderedIndex > $1.orderedIndex }) else { break }
+                            let front = "\(NSApp.isActive ? "the app in front" : "the app behind"), \(w.isKeyWindow ? "its window the one typed in" : "its window not the one typed in")"
+                            if !NSApp.isActive || !w.isKeyWindow { NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil); try? await Task.sleep(nanoseconds: 600_000_000) }
                             func mouse(_ kind: NSEvent.EventType) -> NSEvent? {
                                 NSEvent.mouseEvent(with: kind, location: w.convertPoint(fromScreen: at), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
                                                    context: nil, eventNumber: 0, clickCount: 1, pressure: kind == .leftMouseDown ? 1 : 0)
@@ -615,8 +623,9 @@ func openSheetPreviewIfRequested(_ m: Model) {
                             let began = Date()
                             if let down = mouse(.leftMouseDown), let up = mouse(.leftMouseUp) { NSApp.postEvent(up, atStart: false); w.sendEvent(down) }
                             again.invalidate()
+                            let came = await there(3)
                             let screen = w.screen?.frame ?? .zero
-                            fputs("PRESSED\t\(name)\tclicked a \(type(of: c.element)) at \(Int(at.x)),\(Int(at.y)) of a screen \(Int(screen.width))x\(Int(screen.height)), held \(String(format: "%.1f", Date().timeIntervalSince(began))) s, \(opened.menu == nil ? "no menu" : "its menu opened")\n", stderr)
+                            fputs("PRESSED\t\(name)\tclick \(attempt) on a \(type(of: target.element)) at \(Int(at.x)),\(Int(at.y)) of a screen \(Int(screen.width))x\(Int(screen.height)), \(front), held \(String(format: "%.1f", Date().timeIntervalSince(began))) s: \(came ? "its menu opened" : "no menu")\n", stderr)
                         }
                     }
                 } else { fputs("NOCONTROL\t\(name)\n", stderr) }

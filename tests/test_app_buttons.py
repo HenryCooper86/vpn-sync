@@ -308,8 +308,11 @@ def run(args):
             sh("defaults", "delete", CLI_DOMAIN)
             sh("defaults", "delete", DOMAIN)
             if wrong: bad += 1
+            # (how a menu was opened, where a press didn't open it: for reading a run on another Mac)
+            how = ["how: " + " ".join(s[2:])[:260] for s in said if s[0] == "PRESSED" and len(s) > 2]
+            if how and not wrong: menu = menu + how
             print("%s line %d: %s\n     %s%s" % ("FAIL" if wrong else "ok  ", n, steps, "\n     ".join(c for c in open(REPO + "/tests/app-buttons.txt").read().split("\n")[n - 1].split("\t")[1:]),
-                                                 "".join("\n     " + w for w in wrong) if wrong else "".join("\n     menus: " + m for m in menu)), flush=True)
+                                                 "".join("\n     " + w for w in wrong) if wrong else "".join("\n     " + (m if m.startswith("how: ") else "menus: " + m) for m in menu)), flush=True)
         print("%d of %d lines failed" % (bad, len(todo)) if bad else "all passed (%d lines; what the window shows compared with what the command printed %d times)" % (len(todo), compared))
         return 1 if bad else 0
 
