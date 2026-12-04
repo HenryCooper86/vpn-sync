@@ -472,7 +472,18 @@ func openSheetPreviewIfRequested(_ m: Model) {
                 guard let m = n.object as? NSMenu, m !== NSApp.mainMenu else { return }
                 opened.menu = m
                 // (one a click opened holds the app until it closes: closed again, its items are chosen as any other's)
-                if opened.closeAtOnce { RunLoop.main.perform(inModes: [.common, .eventTracking]) { m.cancelTrackingWithoutAnimation() } }
+                // (told to close from the run loop it is held in, and again for a while with something for that loop to wake to: with no
+                // mouse about, as on a Mac nobody sits at, it otherwise waits for one)
+                if opened.closeAtOnce {
+                    let until = Date().addingTimeInterval(6)
+                    let again = Timer(timeInterval: 0.25, repeats: true) { t in
+                        m.cancelTrackingWithoutAnimation()
+                        if let wake = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                         windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(wake, atStart: true) }
+                        if Date() > until { t.invalidate() }
+                    }
+                    RunLoop.main.add(again, forMode: .common)
+                }
             }
             defer { NotificationCenter.default.removeObserver(watching) }
             @MainActor func items(_ m: NSMenu, _ under: String = "") -> [(name: String, menu: NSMenu, at: Int)] {

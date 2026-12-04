@@ -124,7 +124,7 @@ Settings;General;Update OpenVPN Connect on this Mac;Sync Now	VPNSYNC_NO_APPS=1 v
 Settings;简体中文	saves AppleLanguages=( "zh-Hans" )	menus: vpn-sync prefs language zh
 Settings;Alerts;https://ntfy.sh/your-topic=https://ntfy.sh/demo-topic;Save and Send a Test	vpn-sync alerts Tokyo set ntfy --lang en	vpn-sync alerts Tokyo test
 Settings;Lightsail;AKIA…=AKIAIOSFODNN7EXAMPLE;••••••••=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY;Save Key	vpn-sync aws set
-Settings;Lightsail;Test	vpn-sync aws status
+Settings;Lightsail;AKIA…=AKIAIOSFODNN7EXAMPLE;••••••••=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY;Save Key;Test	vpn-sync aws status
 Settings;Lightsail;Copy Policy	copies =menus	menus: vpn-sync aws policy
 Settings;Limits;Set a usage limit for a device on Tokyo|Add a Limit#3;choose:ipad;Monthly limit;Monthly limit amount=50;Save Limit	vpn-sync limit Tokyo ipad --daily 0 --monthly 53687091200 --action alert
 

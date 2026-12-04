@@ -130,7 +130,15 @@ case "aws":
                   "MONTH_END=\(Int(end.timeIntervalSince1970))"] { say(l) }
     } else if server(after: 1) == "state", demoDown, let s = server(after: 2).flatMap(DemoData.server) {
         for l in ["STATE=running", "IP=\(s.ip)", "STATIC_IP=yes"] { say(l) }
-    } else { say("KEY=none") }
+    } else {
+        // a key that was set here is remembered by its ID alone (no secret is kept), so Settings → Lightsail has it as saved
+        let kept = (ProcessInfo.processInfo.environment["VPNSYNC_HOME"] ?? NSTemporaryDirectory()) + "/.config/vpn-sync/demo-aws-key"
+        switch server(after: 1) {
+        case "set": if let id = readLine(), !id.isEmpty { try? id.write(toFile: kept, atomically: true, encoding: .utf8); say("saved") }
+        case "remove": try? FileManager.default.removeItem(atPath: kept); say("removed")
+        default: say("KEY=" + ((try? String(contentsOfFile: kept, encoding: .utf8)) ?? "none"))
+        }
+    }
 case "backup":
     // what a backup holds, or a backup of a demo server: a small file where it was asked for (the app looks for it there)
     if server(after: 1) == "--show" {

@@ -244,6 +244,10 @@ def run(args):
             here = lambda t: t.replace("{home}", home).replace("{file}", home + "/chosen.sh").replace("{folder}", home + "/Chosen")
             if entries is None: entries = plan(sorted(f[:-5] for f in os.listdir(home + "/.config/vpn-sync") if f.endswith(".conf")))
             said, asked = press(binary, home, steps, expected=[words_of(here(c)) for c in cmds])
+            if steps and not any(s[0] in ("PRESSED", "CHOSEN", "TYPED") for s in said) and not any(mark == "LEFT" for mark, _ in does):
+                # (nothing of its window was there to press at all, as happens once in a long while when the copy starts: once more, from the start)
+                home = "%s/home-%d-again" % (work, i); demo_home(demo, home); home = os.path.realpath(home).replace("/private/var/", "/var/")
+                said, asked = press(binary, home, steps, expected=[words_of(here(c)) for c in cmds])
             wrong, menu = [], []
             missed = [" ".join(s) for s in said if s[0].startswith("NO")]
             if missed:
