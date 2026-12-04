@@ -481,6 +481,8 @@ func openSheetPreviewIfRequested(_ m: Model) {
             // (a menu that opens, a button's or a row's: kept, so its items can be listed and chosen as a click chooses them)
             final class Opened { var menu: NSMenu? }
             let opened = Opened()
+            final class PressOpens { var yes = true }
+            let pressOpens = PressOpens()
             // (told at once, where the menu opens: one opened by a click holds everything queued for later until it is closed)
             let watching = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in
                 guard let m = n.object as? NSMenu, m !== NSApp.mainMenu else { return }
@@ -601,11 +603,26 @@ func openSheetPreviewIfRequested(_ m: Model) {
                         for _ in 0..<Int(seconds * 10) where opened.menu == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
                         return opened.menu != nil
                     }
-                    if !menu || (how == "press" && opened.menu == nil) { _ = c.element.perform(NSSelectorFromString("accessibilityPerformPress")); fputs("PRESSED\t\(name)\n", stderr) }
+                    // (where a press has not opened a menu before, in this run, the next menu is asked for at once)
+                    let pressed = !menu || (how == "press" && opened.menu == nil && pressOpens.yes)
+                    if pressed { _ = c.element.perform(NSSelectorFromString("accessibilityPerformPress")); fputs("PRESSED\t\(name)\n", stderr) }
                     // (a menu that a press doesn't open, as some don't on macOS 26: asked for as a screen reader asks, then clicked where it is,
                     // with a click made here, so the Mac's own pointer stays where it was)
-                    if menu, !(await there(how == "press" ? 2.5 : 0)), how != "click", c.element.responds(to: NSSelectorFromString("accessibilityPerformShowMenu")) {
-                        _ = c.element.perform(NSSelectorFromString("accessibilityPerformShowMenu")); fputs("PRESSED\t\(name)\tasked for its menu\n", stderr)
+                    if menu, !(await there(pressed ? 2.5 : 0)), how != "click", c.element.responds(to: NSSelectorFromString("accessibilityPerformShowMenu")) {
+                        if pressed { pressOpens.yes = false }
+                        // (a menu opened this way holds the app until it closes, and on a Mac nobody sits at nothing closes it: while it is held,
+                        // it is told to close, with something for the loop it is held in to wake to)
+                        let closing = Timer(timeInterval: 0.25, repeats: true) { _ in
+                            guard let m = opened.menu else { return }
+                            m.cancelTrackingWithoutAnimation()
+                            if let wake = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                             windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(wake, atStart: true) }
+                        }
+                        RunLoop.main.add(closing, forMode: .common)
+                        let began = Date()
+                        _ = c.element.perform(NSSelectorFromString("accessibilityPerformShowMenu"))
+                        closing.invalidate()
+                        fputs("PRESSED\t\(name)\tasked for its menu, held \(String(format: "%.1f", Date().timeIntervalSince(began))) s\n", stderr)
                     }
                     // (and that as many as three times, the control looked for afresh each time and its window brought to the front: a list that
                     // has just been drawn again has moved it, and a window that isn't the front one takes the first click for itself)

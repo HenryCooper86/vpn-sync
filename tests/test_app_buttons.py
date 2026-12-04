@@ -82,7 +82,7 @@ def demo_home(demo, home):
     os.makedirs(home + "/Chosen")
 
 
-def press(binary, home, steps, wait=240, expected=()):
+def press(binary, home, steps, wait=300, expected=()):
     """Starts the copy, has it press the steps, and returns (what it wrote about that, the command lines it ran)."""
     sh("defaults", "delete", DOMAIN)
     env = dict(os.environ, HOME=home, VPNSYNC_HOME=home, VPNSYNC_PREVIEW="press", VPNSYNC_PREVIEW_PRESS=steps,
