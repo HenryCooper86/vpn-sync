@@ -461,6 +461,10 @@ func openSheetPreviewIfRequested(_ m: Model) {
                 }
                 return out
             }
+            // (VPNSYNC_PREVIEW_HEIGHT=500: the windows are made that short first, as on a small screen, where part of a list is out of view)
+            if let tall = Double(ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_HEIGHT"] ?? "") {
+                for w in NSApp.windows where w.isVisible && w.canBecomeMain { var f = w.frame; f.origin.y += f.height - tall; f.size.height = tall; w.setFrame(f, display: true) }
+            }
             // (the app's own accessibility, asked from inside it: SwiftUI builds its part once this is set)
             enhanced(true)
             try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -502,6 +506,22 @@ func openSheetPreviewIfRequested(_ m: Model) {
                     try? await Task.sleep(nanoseconds: 300_000_000)
                 }
                 return find()
+            }
+            // (a control further down a list than the window shows is scrolled to first, as a person scrolls to it: true when something moved)
+            @MainActor func reveal(_ e: AnyObject) async -> Bool {
+                guard e.responds(to: NSSelectorFromString("accessibilityFrame")), let f = ((e as? NSObject)?.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue, f.width > 0 else { return false }
+                func scrolls(_ v: NSView) -> [NSScrollView] { ((v as? NSScrollView).map { [$0] } ?? []) + v.subviews.flatMap(scrolls) }
+                var moved = false
+                for w in NSApp.windows where w.isVisible {
+                    for area in w.contentView.map(scrolls) ?? [] {
+                        guard let doc = area.documentView else { continue }
+                        let shown = w.convertToScreen(area.convert(area.bounds, to: nil)), there = doc.convert(w.convertFromScreen(f), from: nil)
+                        guard shown.minX <= f.midX, f.midX <= shown.maxX, doc.bounds.intersects(there), !area.documentVisibleRect.contains(there) else { continue }
+                        doc.scrollToVisible(there.insetBy(dx: 0, dy: -14)); moved = true
+                    }
+                }
+                if moved { try? await Task.sleep(nanoseconds: 700_000_000); enhanced(false); enhanced(true); try? await Task.sleep(nanoseconds: 400_000_000) }
+                return moved
             }
             for step in (ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_PRESS"] ?? "").components(separatedBy: ";") where !step.isEmpty {
                 // "choose:Item" or "choose:Submenu > Item": that item of the menu the last press opened
@@ -546,12 +566,14 @@ func openSheetPreviewIfRequested(_ m: Model) {
                     } else { fputs("NOFIELD\t\(name)\n", stderr) }
                     try? await Task.sleep(nanoseconds: 800_000_000); continue
                 }
-                let found = await awaited { () -> (name: String, role: String, element: AnyObject)? in
+                @MainActor func look() async -> (name: String, role: String, element: AnyObject)? { await awaited { () -> (name: String, role: String, element: AnyObject)? in
                     // (one that is greyed out is waited for, as a person waits)
                     let all = controls().filter { $0.role != "AXTextField" && $0.element.responds(to: NSSelectorFromString("accessibilityPerformPress"))
                         && (!$0.element.responds(to: NSSelectorFromString("isAccessibilityEnabled")) || (($0.element as? NSObject)?.value(forKey: "accessibilityEnabled") as? Bool ?? true)) }
                     return names.lazy.compactMap { n in all.filter { $0.name == n.name }.dropFirst(n.nth).first ?? all.filter { $0.name.hasPrefix(n.name) }.dropFirst(n.nth).first }.first
-                }
+                } }
+                var found = await look()
+                if let c = found, await reveal(c.element) { fputs("PRESSED\t\(name)\tscrolled to\n", stderr); found = await look() }
                 if let c = found {
                     let how = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_OPEN"] ?? "press"       // (show, click: a menu is opened that way from the start)
                     let menu = c.role == "AXMenuButton"
