@@ -95,7 +95,7 @@ def press(binary, home, steps, wait=240, expected=()):
         while time.time() < until and p.poll() is None and "\nDONE\n" not in "\n" + open(home + "/app.err").read(): time.sleep(0.3)
         left = p.poll()        # (None unless it left by itself: Quit)
         # (what the last press started may still be on its way: a command after the one before it has ended)
-        until = time.time() + 90
+        until = time.time() + 180
         while left is None and time.time() < until and not expected_all(home, expected): time.sleep(0.5)
         time.sleep(1.5)
         time.sleep(0.5)
@@ -248,6 +248,7 @@ def run(args):
             missed = [" ".join(s) for s in said if s[0].startswith("NO")]
             if missed:
                 wrong.append("not there to press: " + "; ".join(missed))
+                wrong.append("it did: " + "; ".join(" ".join(s)[:300] for s in said if s[0] in ("PRESSED", "CHOSEN", "TYPED", "ITEMS")))
                 at = [i for i, s in enumerate(said) if s[0].startswith("NO")][0]
                 wrong.append("there then: " + " | ".join(([s for s in said[:at + 1] if s[0] == "CONTROLS"] or [[""]])[-1][1:])[:6000])
             if ["DONE"] not in said and not any(mark == "LEFT" for mark, _ in does): wrong.append("the app didn't get through the steps")

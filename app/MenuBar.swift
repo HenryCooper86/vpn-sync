@@ -465,10 +465,14 @@ func openSheetPreviewIfRequested(_ m: Model) {
             enhanced(true)
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             // (a menu that opens, a button's or a row's: kept, so its items can be listed and chosen as a click chooses them)
-            final class Opened { var menu: NSMenu? }
+            final class Opened { var menu: NSMenu?; var closeAtOnce = false }
             let opened = Opened()
-            let watching = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { n in
-                if let m = n.object as? NSMenu, m !== NSApp.mainMenu { opened.menu = m }
+            // (told at once, where the menu opens: one opened by a click holds everything queued for later until it is closed)
+            let watching = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in
+                guard let m = n.object as? NSMenu, m !== NSApp.mainMenu else { return }
+                opened.menu = m
+                // (one a click opened holds the app until it closes: closed again, its items are chosen as any other's)
+                if opened.closeAtOnce { RunLoop.main.perform(inModes: [.common, .eventTracking]) { m.cancelTrackingWithoutAnimation() } }
             }
             defer { NotificationCenter.default.removeObserver(watching) }
             @MainActor func items(_ m: NSMenu, _ under: String = "") -> [(name: String, menu: NSMenu, at: Int)] {
@@ -545,11 +549,39 @@ func openSheetPreviewIfRequested(_ m: Model) {
                     try? await Task.sleep(nanoseconds: 800_000_000); continue
                 }
                 let found = await awaited { () -> (name: String, role: String, element: AnyObject)? in
-                    let all = controls().filter { $0.role != "AXTextField" && $0.element.responds(to: NSSelectorFromString("accessibilityPerformPress")) }
+                    // (one that is greyed out is waited for, as a person waits)
+                    let all = controls().filter { $0.role != "AXTextField" && $0.element.responds(to: NSSelectorFromString("accessibilityPerformPress"))
+                        && (!$0.element.responds(to: NSSelectorFromString("isAccessibilityEnabled")) || (($0.element as? NSObject)?.value(forKey: "accessibilityEnabled") as? Bool ?? true)) }
                     return names.lazy.compactMap { n in all.filter { $0.name == n.name }.dropFirst(n.nth).first ?? all.filter { $0.name.hasPrefix(n.name) }.dropFirst(n.nth).first }.first
                 }
                 if let c = found {
-                    _ = c.element.perform(NSSelectorFromString("accessibilityPerformPress")); fputs("PRESSED\t\(name)\n", stderr)
+                    let how = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_OPEN"] ?? "press"       // (show, click: a menu is opened that way from the start)
+                    let menu = c.role == "AXMenuButton"
+                    if menu { opened.menu = nil }
+                    @MainActor func there(_ seconds: Double) async -> Bool {
+                        for _ in 0..<Int(seconds * 10) where opened.menu == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+                        return opened.menu != nil
+                    }
+                    if !menu || how == "press" { _ = c.element.perform(NSSelectorFromString("accessibilityPerformPress")); fputs("PRESSED\t\(name)\n", stderr) }
+                    // (a menu that a press doesn't open, as some don't on macOS 26: asked for as a screen reader asks, then clicked where it is,
+                    // with a click made here, so the Mac's own pointer stays where it was)
+                    if menu, !(await there(how == "press" ? 2.5 : 0)), how != "click", c.element.responds(to: NSSelectorFromString("accessibilityPerformShowMenu")) {
+                        _ = c.element.perform(NSSelectorFromString("accessibilityPerformShowMenu")); fputs("PRESSED\t\(name)\tasked for its menu\n", stderr)
+                    }
+                    if menu, !(await there(how == "click" ? 0 : 2.5)), c.element.responds(to: NSSelectorFromString("accessibilityFrame")),
+                       let frame = ((c.element as? NSObject)?.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue, frame.width > 0 {
+                        let at = NSPoint(x: frame.midX, y: frame.midY)
+                        if let w = NSApp.windows.filter({ $0.isVisible && $0.frame.contains(at) }).max(by: { $0.orderedIndex > $1.orderedIndex }) {
+                            func mouse(_ kind: NSEvent.EventType) -> NSEvent? {
+                                NSEvent.mouseEvent(with: kind, location: w.convertPoint(fromScreen: at), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                                   context: nil, eventNumber: 0, clickCount: 1, pressure: kind == .leftMouseDown ? 1 : 0)
+                            }
+                            opened.closeAtOnce = true
+                            if let down = mouse(.leftMouseDown), let up = mouse(.leftMouseUp) { NSApp.postEvent(up, atStart: false); w.sendEvent(down) }
+                            opened.closeAtOnce = false
+                            fputs("PRESSED\t\(name)\tclicked\n", stderr)
+                        }
+                    }
                 } else { fputs("NOCONTROL\t\(name)\n", stderr) }
                 await settle()
             }
