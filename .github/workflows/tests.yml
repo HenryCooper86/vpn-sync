@@ -40,10 +40,14 @@ jobs:
           exit $rc
 
   # The Mac app's own buttons, menus and sheets, pressed on the demo servers: what each must hand to vpn-sync, keep, copy or open is
-  # tests/app-buttons.txt. A scratch copy's windows open on the runner's desktop; nothing is installed. About forty minutes on a fast Mac, well over an hour on the runner.
+  # tests/app-buttons.txt. A scratch copy's windows open on the runner's desktop; nothing is installed. In four parts side by side: about forty minutes each on the runner.
   mac-controls:
     runs-on: macos-26
-    timeout-minutes: 180
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - name: The newest Xcode
@@ -51,6 +55,7 @@ jobs:
       - name: What the Mac app's controls do
         env:
           ONLY: ${{ inputs.controls }}
+          VPNSYNC_BUTTONS_PART: ${{ matrix.part }}/4
         run: |
           words=(); [ -z "$ONLY" ] || IFS='|' read -ra words <<< "$ONLY"
           python3 tests/test_app_buttons.py ${words[@]+"${words[@]}"}

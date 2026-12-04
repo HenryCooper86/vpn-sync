@@ -608,7 +608,18 @@ func openSheetPreviewIfRequested(_ m: Model) {
                     if pressed { _ = c.element.perform(NSSelectorFromString("accessibilityPerformPress")); fputs("PRESSED\t\(name)\n", stderr) }
                     // (a menu that a press doesn't open, as some don't on macOS 26: asked for as a screen reader asks, then clicked where it is,
                     // with a click made here, so the Mac's own pointer stays where it was)
-                    if menu, !(await there(pressed ? 2.5 : 0)), how != "click", c.element.responds(to: NSSelectorFromString("accessibilityPerformShowMenu")) {
+                    var c = c
+                    if menu, !(await there(pressed ? 2.5 : 0)), !NSApp.isActive {
+                        // (such a menu opens for the app in front: one that is behind, as the copy sometimes is on a Mac nobody sits at, is
+                        // brought forward first, and the control is looked for again where it then is)
+                        NSApp.activate(ignoringOtherApps: true)
+                        NSApp.windows.first { $0.isVisible && $0.canBecomeKey && $0.sheetParent == nil && $0.attachedSheet == nil }?.makeKeyAndOrderFront(nil)
+                        for _ in 0..<40 where !NSApp.isActive { try? await Task.sleep(nanoseconds: 200_000_000) }
+                        fputs("PRESSED\t\(name)\tthe app brought to the front\(NSApp.isActive ? "" : ", which it didn't come to")\n", stderr)
+                        try? await Task.sleep(nanoseconds: 500_000_000)
+                        if let fresh = await look() { c = fresh; if await reveal(fresh.element), let again = await look() { c = again } }
+                    }
+                    if menu, opened.menu == nil, how != "click", c.element.responds(to: NSSelectorFromString("accessibilityPerformShowMenu")) {
                         if pressed { pressOpens.yes = false }
                         // (a menu opened this way holds the app until it closes, and on a Mac nobody sits at nothing closes it: while it is held,
                         // it is told to close, with something for the loop it is held in to wake to)
@@ -629,7 +640,7 @@ func openSheetPreviewIfRequested(_ m: Model) {
                     if menu, !(await there(how == "click" ? 0 : 2.5)) {
                         var target = c
                         for attempt in 1...3 where opened.menu == nil {
-                            if attempt > 1, let fresh = await look() { target = fresh }
+                            if attempt > 1, let fresh = await look() { target = fresh; if await reveal(fresh.element), let again = await look() { target = again } }
                             guard target.element.responds(to: NSSelectorFromString("accessibilityFrame")),
                                   let frame = ((target.element as? NSObject)?.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue, frame.width > 0 else { break }
                             let at = NSPoint(x: frame.midX, y: frame.midY)

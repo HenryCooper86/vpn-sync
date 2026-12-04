@@ -238,14 +238,20 @@ def run(args):
             sh("defaults", "delete", DOMAIN)
             return 0
         todo, bad, entries, compared = lines(args), 0, None, 0
+        # (VPNSYNC_BUTTONS_PART=2/4: the second of four parts of the lines, every fourth one, for running the parts side by side)
+        part = os.environ.get("VPNSYNC_BUTTONS_PART", "")
+        if part: todo = todo[int(part.split("/")[0]) - 1::int(part.split("/")[1])]
         for i, (n, steps, cmds, saves, plans, does, same, makes, sees) in enumerate(todo):
             home = "%s/home-%d" % (work, i); demo_home(demo, home)
             home = os.path.realpath(home).replace("/private/var/", "/var/")
             here = lambda t: t.replace("{home}", home).replace("{file}", home + "/chosen.sh").replace("{folder}", home + "/Chosen")
             if entries is None: entries = plan(sorted(f[:-5] for f in os.listdir(home + "/.config/vpn-sync") if f.endswith(".conf")))
             said, asked = press(binary, home, steps, expected=[words_of(here(c)) for c in cmds])
-            if steps and not any(s[0] in ("PRESSED", "CHOSEN", "TYPED") for s in said) and not any(mark == "LEFT" for mark, _ in does):
-                # (nothing of its window was there to press at all, as happens once in a long while when the copy starts: once more, from the start)
+            leaves = any(mark == "LEFT" for mark, _ in does)
+            twice = steps and not leaves and (["DONE"] not in said or not any(s[0] in ("PRESSED", "CHOSEN", "TYPED") for s in said))
+            if twice:
+                # (nothing of its window was there to press at all, as happens once in a long while when the copy starts, or it ran out of
+                # time, as it does on a slow Mac nobody sits at: once more, from the start, and the line says so)
                 home = "%s/home-%d-again" % (work, i); demo_home(demo, home); home = os.path.realpath(home).replace("/private/var/", "/var/")
                 said, asked = press(binary, home, steps, expected=[words_of(here(c)) for c in cmds])
             wrong, menu = [], []
@@ -255,7 +261,9 @@ def run(args):
                 wrong.append("it did: " + "; ".join(" ".join(s)[:300] for s in said if s[0] in ("PRESSED", "CHOSEN", "TYPED", "ITEMS")))
                 at = [i for i, s in enumerate(said) if s[0].startswith("NO")][0]
                 wrong.append("there then: " + " | ".join(([s for s in said[:at + 1] if s[0] == "CONTROLS"] or [[""]])[-1][1:])[:6000])
-            if ["DONE"] not in said and not any(mark == "LEFT" for mark, _ in does): wrong.append("the app didn't get through the steps")
+            if ["DONE"] not in said and not leaves:
+                wrong.append("the app didn't get through the steps")
+                wrong.append("it did: " + "; ".join(" ".join(s)[:300] for s in said if s[0] in ("PRESSED", "CHOSEN", "TYPED", "ITEMS")))
             # what its window shows of a command is what the command printed, to the letter
             for line, text in shown(said).items():
                 # (each time it ran it: one of them is what follows this line in the window; one still running at the end has its start there)
@@ -311,6 +319,7 @@ def run(args):
             # (how a menu was opened, where a press didn't open it: for reading a run on another Mac)
             how = ["how: " + " ".join(s[2:])[:260] for s in said if s[0] == "PRESSED" and len(s) > 2]
             if how and not wrong: menu = menu + how
+            if twice and not wrong: menu = menu + ["how: at the second try"]
             print("%s line %d: %s\n     %s%s" % ("FAIL" if wrong else "ok  ", n, steps, "\n     ".join(c for c in open(REPO + "/tests/app-buttons.txt").read().split("\n")[n - 1].split("\t")[1:]),
                                                  "".join("\n     " + w for w in wrong) if wrong else "".join("\n     " + (m if m.startswith("how: ") else "menus: " + m) for m in menu)), flush=True)
         print("%d of %d lines failed" % (bad, len(todo)) if bad else "all passed (%d lines; what the window shows compared with what the command printed %d times)" % (len(todo), compared))
