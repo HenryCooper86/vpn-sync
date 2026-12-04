@@ -35,6 +35,18 @@ jobs:
           done
           exit $rc
 
+  # The Mac app's own buttons, menus and sheets, pressed on the demo servers: what each must hand to vpn-sync, keep, copy or open is
+  # tests/app-buttons.txt. A scratch copy's windows open on the runner's desktop; nothing is installed. About forty minutes.
+  mac-controls:
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: The newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"; xcodebuild -version
+      - name: What the Mac app's controls do
+        run: python3 tests/test_app_buttons.py
+
   mac:
     runs-on: macos-26
     timeout-minutes: 60

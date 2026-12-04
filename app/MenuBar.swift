@@ -373,6 +373,11 @@ struct PanelPorts: View {
 @MainActor
 func openPanelPreviewIfRequested(_ m: Model) {
     guard ProcessInfo.processInfo.environment["VPNSYNC_PANEL_PREVIEW"] != nil else { return }
+    openPanelPreview(m)
+}
+
+@MainActor
+func openPanelPreview(_ m: Model) {
     let host = NSHostingView(rootView: Themed { MenuBarPanel(m: m).environmentObject(m) })
     let w = NSWindow(contentRect: NSRect(x: 80, y: 120, width: 410, height: 520),
                      styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -386,7 +391,13 @@ func openPanelPreviewIfRequested(_ m: Model) {
 @MainActor var panelPreviewWindow: NSWindow?
 
 /// Test hook: VPNSYNC_PREVIEW=settings|servers|addserver|edit|add|batch|qr|limit|report|subscription|people|label|person|cap|hours|
-/// setuplink|split|rekey|backups|restore opens that window or sheet a few seconds after launch, for screenshots without clicking.
+/// setuplink|split|rekey|backups|restore|doctor|history|reference|stop|static|completion opens that window or sheet (or asks that question, or
+/// does what that Tools item does) a few seconds after launch, for screenshots without clicking. VPNSYNC_PREVIEW_SECOND=PORT: Change Ports… with
+/// a second OpenVPN port as if typed. VPNSYNC_PREVIEW=menu with VPNSYNC_PREVIEW_MENU="Tools>Command Reference…": that item of the menu bar
+/// is chosen as a click chooses it, and the menu's items are written to stderr. VPNSYNC_PREVIEW=press with VPNSYNC_PREVIEW_PRESS="Check;Sync Now":
+/// each named control of the app's windows is pressed in turn, as a click presses it (through the app's own accessibility, so nothing else on the
+/// Mac is touched); the controls there are written to stderr first, and again after each press. A step "choose:Item" (or "choose:Submenu > Item")
+/// chooses that item of the menu the press before it opened, "bar:Tools > Item" one of the menu bar, "panel" opens what the app's item in the menu bar shows in a window of its own, "Field=text" types into a field, and "Name#2" is the second control of that name. tests/test_app_buttons.py runs on this.
 @MainActor
 func openSheetPreviewIfRequested(_ m: Model) {
     guard let what = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW"] else { return }
@@ -413,6 +424,126 @@ func openSheetPreviewIfRequested(_ m: Model) {
         case "backups", "restore":      // with VPNSYNC_SETTINGS_TAB=backups
             NotificationCenter.default.post(name: .vpnSyncOpenSettings, object: nil)
         case "addons": m.addonsTarget = PortsTarget(server: m.server)
+        case "doctor", "history", "reference": m.toolSheet = ToolSheet(rawValue: what)
+        case "stop": await m.askWithPlan(ServiceAction(server: m.server, vpn: "instance", action: "stop"))
+        case "static": await m.askWithPlan(ServiceAction(server: m.server, vpn: "staticip", action: "static"))
+        case "completion": await m.setUpCompletion()
+        case "press":
+            // (what a screen reader sets on an app it reads; asked by name, as the old call for it is on its way out)
+            @MainActor func enhanced(_ on: Bool) { _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: NSNumber(value: on), with: "AXEnhancedUserInterface") }
+            @MainActor func children(_ e: AnyObject) -> [AnyObject] {
+                guard e.responds(to: NSSelectorFromString("accessibilityChildren")) else { return [] }
+                return (e.perform(NSSelectorFromString("accessibilityChildren"))?.takeUnretainedValue() as? [AnyObject]) ?? []
+            }
+            @MainActor func text(_ e: AnyObject, _ what: String) -> String {
+                guard e.responds(to: NSSelectorFromString(what)) else { return "" }
+                return (e.perform(NSSelectorFromString(what))?.takeUnretainedValue() as? String) ?? ""
+            }
+            // (what is on top first, a question over a sheet over its window, and each in the order it is on screen; a menu button that
+            // (or a choice, switch or field) that doesn't say its name here has the words written before it, or is "Menu after" the control before it)
+            @MainActor func controls() -> [(name: String, role: String, element: AnyObject)] {
+                func above(_ w: NSWindow) -> Int { var n = 0, p = w.sheetParent; while let q = p { n += 1; p = q.sheetParent }; return n }
+                let windows = NSApp.windows.filter { $0.isVisible }.sorted { above($0) > above($1) }
+                var out: [(String, String, AnyObject)] = [], stack: [(AnyObject, Int)] = windows.reversed().map { ($0, 0) }, said = ""
+                while let (e, depth) = stack.popLast(), out.count < 4000 {
+                    if depth > 0, e is NSWindow { continue }
+                    let role = text(e, "accessibilityRole")
+                    var name = [text(e, "accessibilityLabel"), text(e, "accessibilityTitle"), text(e, "accessibilityPlaceholderValue"), text(e, "accessibilityHelp")].first { !$0.isEmpty } ?? ""
+                    let unnamed = ["AXMenuButton": "Menu", "AXPopUpButton": "Choice", "AXCheckBox": "Switch", "AXTextField": "Field", "AXIncrementor": "Stepper"]
+                    if role == "AXStaticText" { said = [text(e, "accessibilityValue"), text(e, "accessibilityLabel")].first { !$0.isEmpty } ?? "" }
+                    if name.isEmpty, let kind = unnamed[role] {
+                        if !said.isEmpty { name = said } else if let before = out.last { name = kind + " after " + before.0 }
+                    }
+                    if ["AXButton", "AXMenuButton", "AXCheckBox", "AXPopUpButton", "AXRadioButton", "AXMenuItem", "AXTextField", "AXDisclosureTriangle", "AXIncrementor"].contains(role), !name.isEmpty { out.append((name, role, e)); said = "" }
+                    if depth < 60 { stack += children(e).reversed().map { ($0, depth + 1) } }
+                }
+                return out
+            }
+            // (the app's own accessibility, asked from inside it: SwiftUI builds its part once this is set)
+            enhanced(true)
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            // (a menu that opens, a button's or a row's: kept, so its items can be listed and chosen as a click chooses them)
+            final class Opened { var menu: NSMenu? }
+            let opened = Opened()
+            let watching = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { n in
+                if let m = n.object as? NSMenu, m !== NSApp.mainMenu { opened.menu = m }
+            }
+            defer { NotificationCenter.default.removeObserver(watching) }
+            @MainActor func items(_ m: NSMenu, _ under: String = "") -> [(name: String, menu: NSMenu, at: Int)] {
+                m.update()
+                var out: [(String, NSMenu, Int)] = []
+                for (i, item) in m.items.enumerated() where !item.isSeparatorItem && !item.title.isEmpty {
+                    if let sub = item.submenu { out += items(sub, under + item.title + " > ") }
+                    else { out.append((under + item.title + (item.isEnabled ? "" : " (off)"), m, i)) }
+                }
+                return out
+            }
+            @MainActor func list() { fputs("CONTROLS\t" + controls().map { "\($0.name.replacingOccurrences(of: "\n", with: " ")) [\($0.role.dropFirst(2))]" }.joined(separator: "\t") + "\n", stderr) }
+            @MainActor func settle() async {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                // (a window that opened since: asked for its part too)
+                enhanced(false)
+                enhanced(true)
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                if let m = opened.menu { fputs("ITEMS\t" + items(m).map(\.name).joined(separator: "\t") + "\n", stderr) }
+                list()
+            }
+            list()
+            for step in (ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_PRESS"] ?? "").components(separatedBy: ";") where !step.isEmpty {
+                // "choose:Item" or "choose:Submenu > Item": that item of the menu the last press opened
+                if step.hasPrefix("choose:") {
+                    let want = String(step.dropFirst(7))
+                    if let m = opened.menu, let it = items(m).first(where: { $0.name == want }) {
+                        m.cancelTrackingWithoutAnimation(); try? await Task.sleep(nanoseconds: 300_000_000)
+                        it.menu.performActionForItem(at: it.at); fputs("CHOSEN\t\(want)\n", stderr)
+                    } else { opened.menu?.cancelTrackingWithoutAnimation(); fputs("NOITEM\t\(want)\n", stderr) }
+                    opened.menu = nil
+                    await settle(); continue
+                }
+                // "panel": what the app's item in the menu bar shows, in a window of its own (the item itself answers only the real mouse)
+                if step == "panel" { openPanelPreview(m); fputs("PRESSED\tpanel\n", stderr); await settle(); continue }
+                // "bar:Tools > Check Setup…": that item of the menu bar
+                if step.hasPrefix("bar:") {
+                    let path = step.dropFirst(4).components(separatedBy: " > ")
+                    if path.count == 2, let menu = NSApp.mainMenu?.items.first(where: { $0.title == path[0] })?.submenu {
+                        menu.update()
+                        if let i = menu.items.firstIndex(where: { $0.title == path[1] }) { menu.performActionForItem(at: i); fputs("CHOSEN\t\(path[1])\n", stderr) }
+                        else { fputs("NOITEM\t\(path[1])\n", stderr) }
+                    } else { fputs("NOMENU\t\(step)\n", stderr) }
+                    await settle(); continue
+                }
+                // "Field=text": typed into that field
+                // (and "Name#2": the second control of that name)
+                let typed = step.components(separatedBy: "="), numbered = typed[0].components(separatedBy: "#")
+                let nth = numbered.count == 2 ? max((Int(numbered[1]) ?? 1) - 1, 0) : 0, name = numbered.count == 2 ? numbered[0] : typed[0]
+                if typed.count == 2 {
+                    if let c = controls().filter({ $0.name == name && $0.role == "AXTextField" }).dropFirst(nth).first {
+                        // (as typing does it: the field takes the keyboard, what is in it is selected, the text goes in)
+                        if let field = (c.element as? NSCell)?.controlView as? NSTextField, let w = field.window, w.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView {
+                            editor.selectAll(nil); editor.insertText(typed[1], replacementRange: editor.selectedRange())
+                        } else { (c.element as? NSObject)?.setValue(typed[1], forKey: "accessibilityValue") }
+                        fputs("TYPED\t\(name)\t\(typed[1])\n", stderr)
+                    } else { fputs("NOFIELD\t\(name)\n", stderr) }
+                    try? await Task.sleep(nanoseconds: 800_000_000); continue
+                }
+                let all = controls().filter { $0.role != "AXTextField" }
+                if let c = all.filter({ $0.name == name }).dropFirst(nth).first ?? all.filter({ $0.name.hasPrefix(name) }).dropFirst(nth).first, c.element.responds(to: NSSelectorFromString("accessibilityPerformPress")) {
+                    _ = c.element.perform(NSSelectorFromString("accessibilityPerformPress")); fputs("PRESSED\t\(name)\n", stderr)
+                } else { fputs("NOCONTROL\t\(name)\n", stderr) }
+                await settle()
+            }
+            opened.menu?.cancelTrackingWithoutAnimation()
+            // (what the window shows of the commands it ran, to compare with what they printed)
+            fputs("LOG\t" + m.log.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "\t", with: "\\t") + "\n", stderr)
+            fputs("DONE\n", stderr)
+        case "menu":
+            let path = (ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_MENU"] ?? "").components(separatedBy: ">")
+            if let menu = NSApp.mainMenu?.items.first(where: { $0.title == path[0] })?.submenu {
+                menu.update()
+                fputs("MENU\t" + menu.items.map { $0.isSeparatorItem ? "-" : $0.title + ($0.isEnabled ? "" : " (off)") }.joined(separator: "\t") + "\n", stderr)
+                if path.count > 1, let i = menu.items.firstIndex(where: { $0.title == path[1] }) { menu.performActionForItem(at: i); fputs("CHOSEN\t\(path[1])\n", stderr) }
+                else if path.count > 1 { fputs("NOITEM\t\(path[1])\n", stderr) }
+            } else { fputs("NOMENU\t" + (NSApp.mainMenu?.items.map(\.title).joined(separator: ", ") ?? "no menu bar") + "\n", stderr) }
         case "report": m.reportTarget = ReportTarget(server: m.server, device: ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_DEVICE"])
         case "limit":
             if let d = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_DEVICE"] ?? m.devices.first?.name {

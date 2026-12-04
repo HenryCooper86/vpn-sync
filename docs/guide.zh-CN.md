@@ -2,7 +2,7 @@
 
 # VPN Sync 指南
 
-[查看](#查看) · [控制](#控制) · [配置文件](#配置文件与-ip-变化) · [被封锁的网络](#被封锁的网络) · [附加组件](#附加组件) · [订阅](#订阅) · [备份](#备份与迁移) · [Lightsail](#aws-lightsail) · [iPhone](#iphone) · [设置](#设置) · [命令行](#命令行) · [工作原理](#工作原理) · [隐私](#隐私与安全) · [限制](#需要知道的限制)
+[查看](#查看) · [控制](#控制) · [配置文件](#配置文件与-ip-变化) · [被封锁的网络](#被封锁的网络) · [附加组件](#附加组件) · [订阅](#订阅) · [备份](#备份与迁移) · [Lightsail](#aws-lightsail) · [iPhone](#iphone) · [设置](#设置) · [命令行](#命令行) · [三种用法](#三种用法) · [工作原理](#工作原理) · [隐私](#隐私与安全) · [限制](#需要知道的限制)
 
 ## 查看
 
@@ -119,7 +119,7 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 
 ## 设置
 
-点击齿轮或按 ⌘, 打开，包括通知、限额提醒、外观、Lightsail 密钥和 iPhone 导出。两个应用都支持英文和简体中文。单独选择语言：在 Mac 上打开**设置 → 外观 → 语言**；在 iPhone 上打开**设置 → 语言**。
+点击齿轮或按 ⌘, 打开，包括通知、限额提醒、外观、Lightsail 密钥和 iPhone 导出。**通用**中还有两个开关，决定更改时顺带做什么：更新这台 Mac 上 OpenVPN Connect 里保存的配置文件，以及在安装或更改端口前先创建 Lightsail 快照。那里还有一个输入框，可以查询某个地址属于哪个国家或地区。两个应用都支持英文和简体中文。单独选择语言：在 Mac 上打开**设置 → 外观 → 语言**；在 iPhone 上打开**设置 → 语言**。
 
 ## 命令行
 
@@ -141,7 +141,7 @@ vpn-sync hours <server> <device> "1-5 07:00-22:00" | always  when it has interne
 vpn-sync rekey <server> <device>           new keys on every VPN, settings kept
 vpn-sync networks <server>                 what worked on each network, 7 days
 vpn-sync split <server> <device>           profiles with Chinese addresses direct
-vpn-sync update <server> status | check | apply xray|sing-box|all | tools
+vpn-sync update <server> status | check [--now] | apply xray|sing-box|all | tools
 vpn-sync reality <server> status | site HOST | xhttp on [port] | off
 vpn-sync ssh-port <server> status | on [port] | off
 vpn-sync sub <server> invite <device> [--hours N] | uninvite <device> | invites
@@ -149,27 +149,100 @@ vpn-sync ports [server...]                 ports, and each device's port
 vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port> | reality <port>
 vpn-sync ports fallback <server> on | off  OpenVPN's second port
 vpn-sync speed <server>                    latency, download, upload
-vpn-sync report <server> [device]          the last 24 hours: connects, drops and why, faults
+vpn-sync report <server> [device] [--hours N]    the last 24 hours (up to 7 days): connects, drops and why, faults
 vpn-sync backup <server> <file>            an encrypted backup: keys, devices, limits
 vpn-sync backup --show <file>              when it was made, and what's in it
 vpn-sync restore <server> <file> [--replace]    set up a server from it
 vpn-sync addon <server> catalog | install <id> | uninstall <id>
 vpn-sync addon <server> hop hysteria2 on [from-to] | off
-vpn-sync sub <server> on --accept-tos | off | link <device>
+vpn-sync sub <server> on --accept-tos | off | link <device> | push <device> <other-server>
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 vpn-sync server add | edit | install | list | remove | rename
 vpn-sync server install <server> --reality also install VLESS + Reality
 vpn-sync aws state | stop | start | allowance | static-ip | snapshot <server>
+vpn-sync aws restart | console <server>    stop it and start it again; its page at Lightsail
+vpn-sync aws policy                        the permissions the Lightsail key needs
 vpn-sync reboot <server>
+vpn-sync tui                               every command here from menus, in the terminal
+vpn-sync live <server> [--once]            who's connected and how fast, as a table that updates
+vpn-sync traffic <server> [--days N]       data a day
+vpn-sync show <server> <device> [--open | --qr | --copy | --import]    its profiles, QR codes and links on this Mac
+vpn-sync history [N] [--all]               the commands that were run from this Mac, and when
+vpn-sync events <server> [--notify]        a line when a device connects or leaves, a VPN stops, memory runs low
+vpn-sync online [server...]                how many devices are connected, in one line
+vpn-sync reach [server...] [--interval SECONDS] [--notify]    which VPN ports answer from the network you're on
+vpn-sync backups | backups now [server...] every server into the backups folder
+vpn-sync backups set [--folder DIR] [--every day|week|off] [--keep N]    the plan
+vpn-sync backups passphrase | backups auto on|off    their passphrase; by themselves every hour
+vpn-sync iphone [server...] [--to FILE] [--airdrop] [--show]    the servers in a file for the iPhone app
+vpn-sync app [open|quit]                   is the Mac app running; open it; have it quit
+vpn-sync prefs [language|appearance|units|group|warn|notify|limit-notify|menubar|live|pin|kind ...]    the app's choices, here and in the app
 vpn-sync doctor [server...]                this Mac's setup and each server, checked
-vpn-sync completion zsh                    completion for zsh
+vpn-sync completion zsh | install          completion for zsh; install adds it to ~/.zshrc
 vpn-sync version
 ```
 
 `vpn-sync help` 会列出全部命令。`install-mac.sh` 会把它安装到 `~/.local/bin`，请将其加入 `PATH`。
 
 - **`vpn-sync doctor`**：出问题时先运行它。它会检查这台 Mac（命令、应用、AWS 密钥）和每台服务器：SSH 密钥和已固定的主机密钥、是否有响应、服务器工具的版本、已停止的服务、磁盘是否已满、时钟是否偏差、内存小且没有交换空间，以及待安装的更新。标有 `!!` 的行需要处理，行尾给出对应的命令；`--` 是建议。它不会做任何更改。
-- **补全：** 在 `~/.zshrc` 的 `compinit` 之后加上 `source <(vpn-sync completion zsh)`，按 Tab 即可补全命令、你的服务器，以及服务器上的设备（以最近一次同步为准）。
+- **补全：** 运行 `vpn-sync completion install`（在应用中：**工具 → 为 zsh 设置 Tab 补全**），它会把所需内容加入 `~/.zshrc`，只加一次。之后按 Tab 即可补全命令、你的服务器，以及服务器上的设备（以最近一次同步为准）。
+- **`vpn-sync live`**：终端里的实时视图。每台设备使用的 VPN、从哪里连接、连接了多久、当前速度，上方是服务器的状态。加 `--once` 只显示一次。
+- **`vpn-sync show`**：列出某台设备在桌面文件夹中的内容。只有一个链接时会直接复制；`--qr` 打开二维码，`--open` 打开文件夹，`--copy wireguard` 把配置文件放到剪贴板，`--import wireguard`（或 `openvpn`）在这台 Mac 上用对应的 App 打开配置文件。
+- **`vpn-sync history`**：这台 Mac 上运行过的命令，包括应用和终端运行的，最新的在最后。加 `--all` 还会显示应用自动进行的检查。
+- **`vpn-sync backups now`**：把每台服务器备份到**设置 → 备份**中选择的文件夹，使用这台 Mac 钥匙串中的密码（macOS 会先询问是否允许），并删除每台服务器超出保留数量的旧备份。没有应用时：加 `--folder DIR`，它会询问密码。
+- **不用应用也能自动备份：** `vpn-sync backups set --folder DIR --every day --keep 5` 设置的就是**设置 → 备份**中显示的计划，`backups passphrase` 把密码存入钥匙串，`backups auto on` 让这台 Mac 每小时完成到期的备份，应用关闭时也会进行（应用中的 **VPN Sync 关闭时也备份**）。应用和命令共用同一份计划，所以不会重复备份。
+- **`vpn-sync events <server>`**：设备连接或离开、VPN 停止或启动、内存或磁盘超过 90%、服务器无法连接时各显示一行，直到按 Ctrl-C。加 `--notify` 还会像应用一样发出通知。**`vpn-sync online`** 就是应用菜单栏里的数字：`4 devices online (tokyo 2, usa 2), 1 paused`。
+- **`vpn-sync reach`**：从你当前的网络对每个 VPN 端口做一次真实握手，告诉你哪些有应答、哪些在途中被拦截。加 `--interval 300 --notify` 会像应用每 5 分钟做的那样持续检查，并在有变化时告诉你。**`vpn-sync iphone`** 生成给 iPhone 应用用的文件；加 `--airdrop` 会像应用里的“隔空投送…”按钮那样为它打开隔空投送窗口，加 `--show` 会在访达中显示它。这两个命令借用 Mac 应用里的程序，所以需要先安装应用。
+- **`vpn-sync prefs`**：就是应用自己保存的选择：语言、外观、MB/s 或 Mbit/s、设备按人员归类、置顶的设备、设备类型、用到限额的多少时提醒（`prefs warn 70`；`vpn-sync usage` 会标出“near its limit”）、应用的通知、菜单栏图标里的限额、实时监控。在这里设置，应用里随之改变，反过来也一样。`vpn-sync live`、`vpn-sync usage` 和终端菜单都会遵循这些选择。浅色和深色也会给 `vpn-sync tui` 的菜单上色。`vpn-sync prefs kind <服务器> <设备>` 不带类型时，会说出这台设备显示为什么，以及是你指定的，还是像应用那样根据它的名称和 OpenVPN 应用推断出来的。
+
+## 三种用法
+
+所有事情都由同一个程序 `vpn-sync` 完成。Mac 应用替你运行它，终端菜单根据你的回答拼出命令，你也可以自己输入。所以三者能做的事情相同，并且有一项测试让它们保持一致：`vpn-sync help` 中的每个命令和选项都必须出现在菜单里，并且由 Mac 应用运行，或在应用中有明确对应的位置。
+
+**终端菜单：** 运行 `vpn-sync tui`，或在应用中选择**工具 → 在“终端”中打开菜单**。用方向键或 `j` `k` 移动，回车打开，`←` 或 Esc 返回，`/` 按名称查找，`q` 退出。最后一行显示这一项会运行的命令；运行之后，会显示替你输入的完整命令，所以菜单也能帮你学会命令。Ctrl-C 停止当前命令并回到菜单。菜单有英文和中文，跟随应用的语言（`vpn-sync prefs language`）；用 `/` 查找时，中文名和英文名都可以。命令输出的内容是英文。
+
+**应用中的“工具”菜单：** **检查设置…**（即 `vpn-sync doctor`，每一行都有标记）、**同步所有服务器**、**检查所有服务器**、**命令历史…**、**在“终端”中打开菜单**、**命令参考…**（即 `vpn-sync help` 的内容，可以查找词语）和**为 zsh 设置 Tab 补全**。
+
+| 要做的事 | Mac 应用 | 菜单（`vpn-sync tui`） | 命令 |
+|---|---|---|---|
+| 同步配置文件，或查看会有哪些变化 | **同步**；**工具 → 同步所有服务器**、**检查所有服务器** | *服务器* → 同步、检查 | `vpn-sync`、`vpn-sync --check` |
+| 谁在线、速度多快 | “设备”和“流量”标签页 | *服务器* → 实时 | `vpn-sync live`、`watch`、`status` |
+| 每天的流量 | “流量”标签页 | *服务器* → 流量 | `vpn-sync traffic` |
+| 添加、删除设备，更换密钥 | **+**、设备的菜单 | *服务器* → 设备、*设备* | `--add`、`--remove`、`rekey` |
+| 设备的二维码、链接和文件 | 设备卡片 | *设备* → 它的配置文件、链接和二维码 | `vpn-sync show` |
+| 限额、最后一天、上网时段、限速、暂停 | 设备的设置 | *设备* | `limit`、`expire`、`hours`、`cap`、`pause` |
+| 人员 | **人员…** | *服务器* → 人员 | `vpn-sync person` |
+| 连接报告，最长 7 天 | **24 小时报告…**，可选 24 小时、3 天或 7 天 | *服务器* → 报告 | `vpn-sync report --hours N` |
+| 端口和 Lightsail 防火墙 | **端口** → 更改端口…、在 Lightsail 防火墙中放行这些端口 | *服务器* → 端口 | `vpn-sync ports` |
+| 启动、停止、重启某个 VPN 或附加组件的服务 | VPN 的菜单；**电源** | *服务器* → 服务 | `vpn-sync service` |
+| 附加组件 | VPN 旁边的 **+** | *服务器* → 附加组件 | `vpn-sync addon` |
+| 订阅地址、设置链接、多台服务器共用一个地址 | **订阅地址…** | *设备* → 它的地址、把它加到另一台服务器上的地址里… | `vpn-sync sub` |
+| 更新：服务器工具、Xray、sing-box，或全部一起 | “流量”标签页 → **维护** | *服务器* → 更新 | `vpn-sync update` |
+| 备份与恢复 | **设置 → 备份** | 备份；*服务器* → 备份 | `backup`、`backups`、`restore` |
+| 自动备份 | **设置 → 备份**：自动备份、VPN Sync 关闭时也备份 | 备份 → 自动进行 | `backups set --every`、`backups auto on` |
+| 发生了什么，以通知的形式 | **设置 → 通用** → 通知 | *服务器* → 随时报告发生的事 | `vpn-sync events --notify` |
+| 一眼看到多少设备在线 | 菜单栏 | 多少设备在线 | `vpn-sync online` |
+| 当前网络下哪些端口可以连通 | **端口**，每 5 分钟检查一次 | 从这里能连上 VPN 端口吗？、持续检查端口… | `vpn-sync reach`、`--interval 300` |
+| 打开 Mac 应用、退出它 | 菜单栏图标 → 打开 VPN Sync、退出 | Mac 上的 App… | `vpn-sync app open`、`app quit` |
+| 给 iPhone 用的服务器文件 | **设置 → iPhone** → 为 iPhone 导出…，然后隔空投送…或在访达中显示 | 导出到 iPhone… | `vpn-sync iphone`、`--airdrop`、`--show` |
+| 语言、外观、单位、设备按人员归类 | **设置 → 外观**；图表的单位；按人员分组 | 显示方式 | `vpn-sync prefs` |
+| 何时提醒限额、通知、菜单栏里的限额、实时监控 | **设置 → 限额**和**通用** | 显示方式 | `prefs warn`、`prefs notify`、`prefs limit-notify`、`prefs menubar`、`prefs live` |
+| 把配置文件导入这台 Mac 上的 OpenVPN Connect 或 WireGuard | 设备菜单 → 在这台 Mac 上导入配置文件 | *设备* → 用对应的 App 打开配置文件… | `show <server> <device> --import` |
+| 置顶设备、指定设备类型 | 设备的菜单 | *设备* → 置顶、设备类型… | `prefs pin`、`prefs kind` |
+| 停止服务器或改用静态 IP 会做什么 | **停止服务器…** 和**设为静态 IP…** 的确认框里会说明 | *服务器* → Lightsail，勾选 `--dry-run` | `aws stop --dry-run` |
+| Tab 补全 | **工具 → 为 zsh 设置 Tab 补全** | 为 zsh 设置补全 | `vpn-sync completion install` |
+| 命令本身 | **工具 → 命令参考…** | 所有命令 | `vpn-sync help` |
+| 停止、启动、重启服务器；静态 IP；控制台 | **电源** | *服务器* → Lightsail | `vpn-sync aws`、`reboot` |
+| 检查整套配置 | **工具 → 检查设置…** | 体检 | `vpn-sync doctor` |
+| 运行过哪些命令 | **工具 → 命令历史…** | 历史记录 | `vpn-sync history` |
+| 添加、编辑、安装、重命名、删除服务器 | **管理服务器…** | 添加服务器…；*服务器* → 它在这台 Mac 上的条目 | `vpn-sync server` |
+
+三者的差别在于呈现方式，而不在于能做什么：
+
+- 应用里的图表，在终端里用字符画出：`vpn-sync traffic` 每天画一条横条，`vpn-sync live` 在每台设备的当前速度旁边画出它最近速度的小图。
+- 浅色或深色（`vpn-sync prefs appearance`）对应用的窗口和终端菜单同样生效。设为自动时，应用跟随这台 Mac，菜单跟随所在的终端。
+- `--raw`、`status`、`watch` 和 `probe-info` 输出的是应用读取的内容；在应用里，它们就是各个视图本身。
+- iPhone 应用用于查看和控制，不做任何安装设置。[它能做什么](ios-app.md)
 
 ## 工作原理
 

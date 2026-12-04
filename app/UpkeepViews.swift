@@ -19,7 +19,8 @@ extension Model {
 
     /// check: the server asks GitHub for newer versions first.
     func readUpkeep(_ s: String, check: Bool = false) async {
-        let (code, out) = await runCLI(["update", s, check ? "check" : "status"], quiet: true)
+        // (asked for by hand: --now, as the server otherwise asks for newer versions every 6 hours)
+        let (code, out) = await runCLI(["update", s] + (check ? ["check", "--now"] : ["status"]), quiet: true)
         guard servers.contains(s) else { return }
         if let u = ServerUpkeep.parse(out) {
             // "check" may answer with the versions alone
@@ -56,6 +57,18 @@ extension Model {
     }
 }
 
+extension Model {
+    /// Updates everything that has a newer version, one after the other.
+    func applyAllUpdates(_ s: String) async -> (text: String, ok: Bool) {
+        let (code, out) = await cli(["update", s, "apply", "all"], label: String(localized: "Updating everything on \(s)…"))
+        if code == -2 { return (out, false) }
+        let done = out.split(separator: "\n").filter { $0.contains("UPDATED") }.count
+        await readUpkeep(s)
+        guard code == 0 else { return (String(localized: "Not everything was updated; what wasn't has its old version back: \(toolError(s, out))"), false) }
+        return (done == 0 ? String(localized: "Everything is already the newest version.") : String(localized: "Everything is now the newest version."), true)
+    }
+}
+
 /// Next to a server's name when something wants doing.
 struct UpkeepBadge: View {
     @EnvironmentObject var m: Model
@@ -81,6 +94,7 @@ struct UpkeepCard: View {
     @State private var checking = false
     @State private var confirm: ServerUpkeep.Program?
     @State private var confirmTools = false
+    @State private var confirmAll = false
     @State private var updating: String?
     @State private var updatingTools = false
     @State private var result: (text: String, ok: Bool)?
@@ -131,6 +145,11 @@ struct UpkeepCard: View {
                     }
                 }
                 ForEach(u.programs.filter { $0.installed != nil }) { p in program(p) }
+                if u.programs.filter({ $0.installed != nil && $0.newer }).count > 1 {
+                    row("wrench", .orange, String(localized: "Or all of them, one after the other.")) {
+                        Button("Update All…") { confirmAll = true }.controlSize(.small).disabled(m.busy || updating != nil)
+                    }
+                }
                 if u.programs.isEmpty, u.updates > 0 {
                     row("wrench", .orange, u.updates == 1 ? String(localized: "1 newer version") : String(localized: "\(u.updates) newer versions")) { EmptyView() }
                 }
@@ -162,6 +181,12 @@ struct UpkeepCard: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("VPN Sync's own programs on the server are replaced; the VPNs, devices and settings stay. On Lightsail a snapshot is taken first. If Reality is there, devices on it may drop for a few seconds.")
+        }
+        .alert("Update everything on \(server)?", isPresented: $confirmAll) {
+            Button("Update All") { Task { await updateAll() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Each new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; one that doesn't start is put back.")
         }
         .alert("Update \(confirm?.name ?? "") on \(server)?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { p in
             Button("Update") { Task { await update(p) } }
@@ -206,6 +231,12 @@ struct UpkeepCard: View {
         updating = ""; updatingTools = true; result = nil; actingOn = server
         result = await m.updateTools(server)
         updating = nil; updatingTools = false
+    }
+
+    private func updateAll() async {
+        updating = String(localized: "everything"); result = nil; actingOn = server
+        result = await m.applyAllUpdates(server)
+        updating = nil
     }
 
     private func update(_ p: ServerUpkeep.Program) async {

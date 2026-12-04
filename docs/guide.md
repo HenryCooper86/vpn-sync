@@ -5,7 +5,7 @@ English | [简体中文](guide.zh-CN.md)
 [See](#see) · [Control](#control) · [Profiles](#profiles-and-ip-changes) ·
 [Blocked networks](#blocked-networks) · [Add-ons](#add-ons) · [Subscriptions](#subscriptions) ·
 [Backup](#backup-and-migration) · [Lightsail](#aws-lightsail) · [iPhone](#iphone) · [Settings](#settings) ·
-[Command line](#command-line) · [How it works](#how-it-works) · [Privacy](#privacy-and-security) ·
+[Command line](#command-line) · [Three ways in](#three-ways-in) · [How it works](#how-it-works) · [Privacy](#privacy-and-security) ·
 [Limits](#limits-worth-knowing)
 
 ## See
@@ -201,7 +201,9 @@ add `VPNSYNC_APP_ICON = AppIconLocal` to `ios/Local.xcconfig`.
 ## Settings
 
 Open with the gear or ⌘, for notifications, limit alerts, appearance, the Lightsail key and the
-iPhone export. Both apps are in English and Simplified Chinese. To choose one: on the Mac,
+iPhone export. **General** also has two switches for what a change does on the way: updating the profiles saved
+in OpenVPN Connect on this Mac, and taking a Lightsail snapshot before an install or a port change. A field
+there says which country an address is in. Both apps are in English and Simplified Chinese. To choose one: on the Mac,
 **Settings → Appearance → Language**; on the iPhone, **Settings → Language**.
 
 ## Command line
@@ -224,7 +226,7 @@ vpn-sync hours <server> <device> "1-5 07:00-22:00" | always  when it has interne
 vpn-sync rekey <server> <device>           new keys on every VPN, settings kept
 vpn-sync networks <server>                 what worked on each network, 7 days
 vpn-sync split <server> <device>           profiles with Chinese addresses direct
-vpn-sync update <server> status | check | apply xray|sing-box|all | tools
+vpn-sync update <server> status | check [--now] | apply xray|sing-box|all | tools
 vpn-sync reality <server> status | site HOST | xhttp on [port] | off
 vpn-sync ssh-port <server> status | on [port] | off
 vpn-sync sub <server> invite <device> [--hours N] | uninvite <device> | invites
@@ -232,20 +234,36 @@ vpn-sync ports [server...]                 ports, and each device's port
 vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port> | reality <port>
 vpn-sync ports fallback <server> on | off  OpenVPN's second port
 vpn-sync speed <server>                    latency, download, upload
-vpn-sync report <server> [device]          the last 24 hours: connects, drops and why, faults
+vpn-sync report <server> [device] [--hours N]    the last 24 hours (up to 7 days): connects, drops and why, faults
 vpn-sync backup <server> <file>            an encrypted backup: keys, devices, limits
 vpn-sync backup --show <file>              when it was made, and what's in it
 vpn-sync restore <server> <file> [--replace]    set up a server from it
 vpn-sync addon <server> catalog | install <id> | uninstall <id>
 vpn-sync addon <server> hop hysteria2 on [from-to] | off
-vpn-sync sub <server> on --accept-tos | off | link <device>
+vpn-sync sub <server> on --accept-tos | off | link <device> | push <device> <other-server>
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 vpn-sync server add | edit | install | list | remove | rename
 vpn-sync server install <server> --reality also install VLESS + Reality
 vpn-sync aws state | stop | start | allowance | static-ip | snapshot <server>
+vpn-sync aws restart | console <server>    stop it and start it again; its page at Lightsail
+vpn-sync aws policy                        the permissions the Lightsail key needs
 vpn-sync reboot <server>
+vpn-sync tui                               every command here from menus, in the terminal
+vpn-sync live <server> [--once]            who's connected and how fast, as a table that updates
+vpn-sync traffic <server> [--days N]       data a day
+vpn-sync show <server> <device> [--open | --qr | --copy | --import]    its profiles, QR codes and links on this Mac
+vpn-sync history [N] [--all]               the commands that were run from this Mac, and when
+vpn-sync events <server> [--notify]        a line when a device connects or leaves, a VPN stops, memory runs low
+vpn-sync online [server...]                how many devices are connected, in one line
+vpn-sync reach [server...] [--interval SECONDS] [--notify]    which VPN ports answer from the network you're on
+vpn-sync backups | backups now [server...] every server into the backups folder
+vpn-sync backups set [--folder DIR] [--every day|week|off] [--keep N]    the plan
+vpn-sync backups passphrase | backups auto on|off    their passphrase; by themselves every hour
+vpn-sync iphone [server...] [--to FILE] [--airdrop] [--show]    the servers in a file for the iPhone app
+vpn-sync app [open|quit]                   is the Mac app running; open it; have it quit
+vpn-sync prefs [language|appearance|units|group|warn|notify|limit-notify|menubar|live|pin|kind ...]    the app's choices, here and in the app
 vpn-sync doctor [server...]                this Mac's setup and each server, checked
-vpn-sync completion zsh                    completion for zsh
+vpn-sync completion zsh | install          completion for zsh; install adds it to ~/.zshrc
 vpn-sync version
 ```
 
@@ -256,8 +274,99 @@ vpn-sync version
   services that have stopped, a full disk, a clock that's off, little memory without swap, and updates that wait.
   A line marked `!!` is something to fix, and ends with the command that does it; `--` is advice. It changes
   nothing.
-- **Completion:** with `source <(vpn-sync completion zsh)` in `~/.zshrc`, after `compinit`, a tab completes
-  commands, your servers, and a server's devices (those of its last sync).
+- **Completion:** `vpn-sync completion install` (in the app: **Tools → Set Up Tab Completion for zsh**) adds the
+  lines to `~/.zshrc`, once. After that a tab completes commands, your servers, and a server's devices (those of
+  its last sync).
+- **`vpn-sync live`** is the Live view for a terminal: each device with its VPN, where it connects from, since
+  when, and how fast it's going now, with the server's health above. `--once` prints it and stops.
+- **`vpn-sync show`** lists what a device has in the Desktop folder. With one link it copies it; `--qr` opens the
+  QR codes, `--open` the folder, `--copy wireguard` puts a profile on the clipboard, `--import wireguard` (or `openvpn`) opens
+  the profile in that app on this Mac.
+- **`vpn-sync history`** is what was run from this Mac, by the app or in a terminal, newest last. `--all` adds
+  what the app checks by itself.
+- **`vpn-sync backups now`** backs up every server into the folder chosen in **Settings → Backups**, with the
+  passphrase from this Mac's Keychain (macOS asks before it hands it over), and removes each server's oldest
+  past the number to keep. Without the app: `--folder DIR`, and it asks for a passphrase.
+- **Backups without the app:** `vpn-sync backups set --folder DIR --every day --keep 5` is the plan that
+  **Settings → Backups** shows, `backups passphrase` puts the passphrase in the Keychain, and `backups auto on`
+  has this Mac make the backups that are due every hour, also while the app is closed (**Also while VPN Sync is
+  closed** in the app). The app and the command share one plan, so a backup is never made twice.
+- **`vpn-sync events <server>`** prints a line when a device connects or leaves, a VPN stops or starts, memory or
+  disk passes 90%, or the server can't be reached, until Ctrl-C. `--notify` also posts a notification, as the app
+  does. **`vpn-sync online`** is the number from the app's menu bar: `4 devices online (tokyo 2, usa 2), 1 paused`.
+- **`vpn-sync reach`** sends a real handshake to each VPN port from the network you're on, and says which answer
+  and which are blocked on the way. `--interval 300 --notify` keeps checking, as the app does every 5 minutes, and
+  says what changed. **`vpn-sync iphone`** writes the file for the iPhone app; with `--airdrop` AirDrop's window opens for it, as the
+  app's AirDrop… button does, and with `--show` the Finder shows it. Both borrow the Mac app's program,
+  so the app has to be installed.
+- **`vpn-sync prefs`** are the app's own saved choices: language, appearance, MB/s or Mbit/s, devices under their
+  person, pinned devices, what a device is, how full a limit is when it warns (`prefs warn 70`; `vpn-sync usage`
+  then says "near its limit"), its notifications, the limits in its menu bar item, and live monitoring. Set here
+  they change in the app, and the other way round.
+  Light and dark also color the menus of `vpn-sync tui`. `vpn-sync prefs kind <server> <device>` without a
+  kind says what the device is shown as, and whether you said so or it was worked out from its name and its
+  OpenVPN app, as the app does.
+  `vpn-sync live`, `vpn-sync usage` and the menus follow them.
+
+## Three ways in
+
+Everything is done by one program, `vpn-sync`. The Mac app runs it for you, the menus in the terminal build its
+commands from your answers, and you can type them yourself. So the three can do the same things, and a test
+keeps them in step: every command and option in `vpn-sync help` has to be in the menus, and has to be run by the
+Mac app or have a named place there.
+
+**Menus in the terminal:** `vpn-sync tui`, or **Tools → Open Menus in Terminal** in the app. Arrows or `j` `k`
+move, Return opens, `←` or Esc goes back, `/` finds an entry by name, `q` quits. The last line shows the command
+an entry runs, and after it has run, the command as it was typed for you, so the menus also teach the commands.
+Ctrl-C stops a command and returns to the menu. The menus are in English or Chinese, whichever the app is in
+(`vpn-sync prefs language`); `/` finds an entry by its name in either. What commands print is English.
+
+**Tools menu in the app:** **Check Setup…** (`vpn-sync doctor`, with a mark on each line), **Sync All Servers**,
+**Check All Servers**, **Command History…**, **Open Menus in Terminal**, **Command Reference…** (what
+`vpn-sync help` says, with a field to find a word) and **Set Up Tab Completion for zsh**.
+
+| To do | Mac app | Menus (`vpn-sync tui`) | Command |
+|---|---|---|---|
+| Sync profiles, or see what would change | **Sync**; **Tools → Sync All Servers**, **Check All Servers** | *server* → Sync, Check | `vpn-sync`, `vpn-sync --check` |
+| Who's connected, how fast | Devices and Traffic tabs | *server* → Live | `vpn-sync live`, `watch`, `status` |
+| Data a day | Traffic tab | *server* → Traffic | `vpn-sync traffic` |
+| Add, remove, rekey a device | **+**, the device's menu | *server* → Devices, *device* | `--add`, `--remove`, `rekey` |
+| A device's QR codes, links, files | the device's card | *device* → Its profiles, links and QR codes | `vpn-sync show` |
+| Limits, last day, hours, speed cap, pause | the device's settings | *device* | `limit`, `expire`, `hours`, `cap`, `pause` |
+| People | **People…** | *server* → People | `vpn-sync person` |
+| The connection report, up to 7 days | **24-Hour Report…**, with 24 hours, 3 days or 7 | *server* → Reports | `vpn-sync report --hours N` |
+| Ports, and the Lightsail firewall | **Ports** → Change Ports…, Allow Them in the Lightsail Firewall | *server* → Ports | `vpn-sync ports` |
+| Start, stop, restart a VPN or an add-on's service | the VPN's menu; **Power** | *server* → Services | `vpn-sync service` |
+| Add-ons | **+** next to the VPNs | *server* → Add-ons | `vpn-sync addon` |
+| Subscription address, setup link, one address for several servers | **Subscription Address…** | *device* → Its address, Add it to an address on another server… | `vpn-sync sub` |
+| Updates: tools, Xray, sing-box, all at once | Traffic tab → **Upkeep** | *server* → Updates | `vpn-sync update` |
+| Backups, restore | **Settings → Backups** | Backups; *server* → Backup | `backup`, `backups`, `restore` |
+| Backups by themselves | **Settings → Backups**: Back up, Also while VPN Sync is closed | Backups → By itself | `backups set --every`, `backups auto on` |
+| What happens, as a notification | **Settings → General** → Notifications | *server* → What happens, as it happens | `vpn-sync events --notify` |
+| How many are online, at a glance | the menu bar | How many are online | `vpn-sync online` |
+| Which ports answer from this network | **Ports**, checked every 5 minutes | Do the VPN ports answer from here?, Keep checking the ports… | `vpn-sync reach`, `--interval 300` |
+| Open the Mac app, quit it | the menu bar item → Open VPN Sync, Quit | The Mac app… | `vpn-sync app open`, `app quit` |
+| The servers for the iPhone | **Settings → iPhone** → Export for iPhone…, then AirDrop… or Show in Finder | Export for the iPhone… | `vpn-sync iphone`, `--airdrop`, `--show` |
+| Language, appearance, units, devices under their person | **Settings → Appearance**; the chart's Units; Group by Person | How things look | `vpn-sync prefs` |
+| Pin a device, say what it is | the device's menu | *device* → Pin it, What it is… | `prefs pin`, `prefs kind` |
+| When a limit warns, notifications, limits in the menu bar, live monitoring | **Settings → Limits** and **General** | How things look | `prefs warn`, `prefs notify`, `prefs limit-notify`, `prefs menubar`, `prefs live` |
+| A profile into OpenVPN Connect or WireGuard on this Mac | the device's menu → Import … Profile on This Mac | *device* → Open a profile in its app… | `show <server> <device> --import` |
+| What a stop or a static IP would do | said in the question of **Stop Server…** and **Make IP Static…** | *server* → Lightsail, with `--dry-run` ticked | `aws stop --dry-run` |
+| Tab completion | **Tools → Set Up Tab Completion for zsh** | Set up completion for zsh | `vpn-sync completion install` |
+| The commands themselves | **Tools → Command Reference…** | Every command | `vpn-sync help` |
+| Stop, start, restart the server; static IP; console | **Power** | *server* → Lightsail | `vpn-sync aws`, `reboot` |
+| Check the whole setup | **Tools → Check Setup…** | Doctor | `vpn-sync doctor` |
+| What was run | **Tools → Command History…** | History | `vpn-sync history` |
+| Add, edit, set up, rename, remove a server | **Manage Servers…** | Add a server…; *server* → Its entry on this Mac | `vpn-sync server` |
+
+Where they differ is in how a thing is shown, not in what can be done:
+
+- A chart in the app is drawn with characters in the terminal: `vpn-sync traffic` draws a bar a day, and
+  `vpn-sync live` a small chart of each device's last speeds next to its speed now.
+- Light or dark (`vpn-sync prefs appearance`) is the app's windows and the menus alike. On automatic the app
+  follows the Mac, and the menus the terminal they are in.
+- `--raw`, `status`, `watch` and `probe-info` print what the apps read. In the app they are the views themselves.
+- The iPhone app watches and controls; it sets up nothing. [What it does](ios-app.md)
 
 ## How it works
 

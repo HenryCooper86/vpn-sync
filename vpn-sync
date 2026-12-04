@@ -16,6 +16,16 @@
 #   vpn-sync split <server> <device>      copies of its profiles that send China's addresses directly and
 #                                         the rest through the VPN, in Split/ next to the others; a sync
 #                                         keeps them current. Needs the table of "geo update"
+#   vpn-sync show <server> <device>       its profiles, links and QR codes from the last sync, on this Mac
+#   vpn-sync show <server> <device> --open | --qr [VPN] | --copy [VPN] | --import openvpn|wireguard
+#                                         open their folder; open its QR codes to scan (or one VPN's); copy a
+#                                         link or a profile (wireguard, reality, hysteria2…) to the clipboard;
+#                                         open its OpenVPN or WireGuard profile in that app on this Mac
+#   vpn-sync history [N] [--all]          the last N (30) commands run from this Mac, by the app, the menus or
+#                                         in a terminal, with when. --all: also what the app checks by itself
+#   vpn-sync tui                          all of this from menus, in the terminal: arrows and Enter. Each entry
+#                                         is one of these commands, shown before it runs. In English or
+#                                         Chinese, as the app is (vpn-sync prefs language)
 #   vpn-sync help | --help                this text
 #   vpn-sync version | --version          which VPN Sync this is
 #   vpn-sync doctor [server...]           checks this Mac's setup and every server (or those named): its key,
@@ -24,10 +34,52 @@
 #                                         right; nothing is changed
 #   vpn-sync completion zsh               commands, servers and devices after a tab. In ~/.zshrc, after
 #                                         compinit:  source <(vpn-sync completion zsh)
+#   vpn-sync completion install           adds those lines to ~/.zshrc (once)
+#   vpn-sync app [open|quit]              whether the Mac app is running; open it; have it quit
+#   vpn-sync iphone [server...] [--no-key] [--to FILE] [--airdrop] [--show]
+#                                         the servers in one file for the iPhone app (on the Desktop), sealed
+#                                         with a passphrase that is printed; the Lightsail key goes along when
+#                                         one is saved, unless --no-key. Made by the Mac app, which must be installed.
+#                                         --airdrop: AirDrop's window opens for the file; --show: the Finder shows it
+#   vpn-sync prefs                        how things look, here and in the Mac app (they are the app's own
+#                                         saved choices: set here, they are set there)
+#   vpn-sync prefs language system|en|zh  the language of the app and of the menus (vpn-sync tui)
+#   vpn-sync prefs appearance auto|light|dark
+#                                         light or dark, in the app's windows and in the menus (vpn-sync
+#                                         tui); auto: the app follows the Mac, the menus the terminal
+#   vpn-sync prefs units bytes|bits       speeds in MB/s or Mbit/s, in vpn-sync live and the app's chart
+#   vpn-sync prefs group on|off           devices under the person they belong to, in vpn-sync usage and the app
+#   vpn-sync prefs warn off|50|70|80|90   how full a limit is when the app warns and vpn-sync usage says "near
+#                                         its limit" (80 until chosen)
+#   vpn-sync prefs notify on|off          the app's notifications on this Mac
+#   vpn-sync prefs limit-notify on|off    its notifications about usage limits
+#   vpn-sync prefs menubar on|off         limits in its menu bar item
+#   vpn-sync prefs live on|off            its live monitoring
+#   vpn-sync prefs pin <server> <device> [off]
+#                                         a device first in its server's lists
+#   vpn-sync prefs kind <server> <device> [mac|iphone|ipad|android|androidtv|appletv|windows|linux|laptop|auto]
+#                                         what a device is; auto: worked out from its name and VPN app again
 #
 # Live monitoring:
-#   vpn-sync status <server>              who is connected now (one snapshot)
+#   vpn-sync live <server> [--once] [--interval N]
+#                                         who is connected, from where and how fast, the server's CPU, memory
+#                                         and disk, and its services: again every N seconds (3) until Ctrl-C,
+#                                         with a small chart of each device's last speeds; or one time with --once
+#   vpn-sync status <server>              the same as the server writes it, for the apps (one snapshot)
 #   vpn-sync watch <server> [--interval N]  stream a snapshot every N seconds (default 3)
+#   vpn-sync events <server> [--notify] [--interval N]
+#                                         a line when a device connects or disconnects, a VPN stops or starts,
+#                                         memory or disk passes 90%, or the server can't be reached; with
+#                                         --notify also a notification of this Mac. Until Ctrl-C
+#   vpn-sync online [server...]           how many devices are connected, in one line (for a status bar)
+#   vpn-sync reach [server...] [--interval SECONDS] [--notify]
+#                                         a real handshake to each VPN port from the network this Mac is on:
+#                                         which answer, and which are blocked on the way. Sent by the Mac app,
+#                                         which must be installed. With --interval again and again (the app
+#                                         does it every 5 minutes): what changed is said, with --notify also
+#                                         in a notification of this Mac
+#   vpn-sync traffic <server> [--days N]  what went through the server today, this month, and on each of the
+#                                         last N days (30)
 #   vpn-sync ports [server...]            the ports each server listens on (VPNs and SSH; the cloud
 #                                         firewall must allow them) and, for each connected device,
 #                                         its VPN, the server port and its own address and port
@@ -133,6 +185,20 @@
 #   vpn-sync backup <server> FILE         save it all in an encrypted file. The passphrase isn't kept
 #                                         anywhere: without it the file is of no use
 #   vpn-sync backup --show FILE           when it was made, and what's in it
+#   vpn-sync backups                      where the backups of every server go, how often, and the newest of each
+#   vpn-sync backups set [--folder DIR] [--every day|week|off] [--keep N] [--skip NAMES] [--include NAMES]
+#                                         the folder, how often, how many of each server to keep, and servers to
+#                                         leave out or take in again, with commas (the same plan as Settings →
+#                                         Backups in the app)
+#   vpn-sync backups passphrase           the passphrase for these backups, into this Mac's Keychain
+#   vpn-sync backups now [server...] [--due] [--folder DIR] [--keep N]
+#                                         back up every server (or those named) into that folder now, with the
+#                                         passphrase from the Keychain (asked for when there is none), and remove
+#                                         a server's backups there past the newest N (5); --due: only those
+#                                         whose backup is due, and nothing is asked
+#   vpn-sync backups auto on | off | status
+#                                         have this Mac make the backups that are due every hour, also while the
+#                                         Mac app is closed (the app makes them while it's open)
 #   vpn-sync restore <server> FILE [--replace] [--no-snapshot]
 #                                         set up a fresh server from it: the same VPNs on the same ports,
 #                                         and profiles with the new address. --replace: on a server that
@@ -163,6 +229,11 @@
 #   vpn-sync aws start <server>           start it again and reopen the ports the stop closed; add
 #                                         --wait to wait until it's running (stopped elsewhere, it
 #                                         then opens the ports the server listens on)
+#   vpn-sync aws restart <server>         stop it and start it again, for a server that doesn't answer; the
+#                                         firewall stays as it is
+#   vpn-sync aws policy                   the IAM policy the key needs, to paste where you make the key
+#   vpn-sync aws console <server>         the address of Lightsail's page for its region (opened too, from a
+#                                         terminal)
 #       stop/start need a key allowed lightsail:StopInstance and lightsail:StartInstance, and for
 #       the firewall GetInstancePortStates, OpenInstancePublicPorts and CloseInstancePublicPorts; a
 #       server without a static IP comes back with a new IP (VPN Sync finds it and resyncs)
@@ -202,7 +273,7 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor completion addon alerts backup restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws geo reboot server update ssh-port rekey label person cap hours networks split "
+COMMANDS=" help version doctor completion prefs tui live events online reach iphone app traffic show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws geo reboot server update ssh-port rekey label person cap hours networks split "
 SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
@@ -222,7 +293,7 @@ ask_hidden() {
 	printf '%s' "$2" >&2; IFS= read -r "$1" || true
 	stty "$TTY_WAS"; TTY_WAS=""; echo >&2
 }
-cleanup() { [ -z "$TTY_WAS" ] || stty "$TTY_WAS" 2>/dev/null || true; local s; for s in ${STAGES[@]+"${STAGES[@]}"}; do rm -rf "$s"; done; }
+cleanup() { [ "${TUI_ON:-0}" = 0 ] || tui_leave; [ -z "${TUI_TTY:-}" ] || stty "$TUI_TTY" 2>/dev/null || true; [ -z "$TTY_WAS" ] || stty "$TTY_WAS" 2>/dev/null || true; local s; for s in ${STAGES[@]+"${STAGES[@]}"}; do rm -rf "$s"; done; [ "${BACKUPS_LOCKED:-0}" = 0 ] || rmdir "${BACKUPS_LOCK:?}" 2>/dev/null || true; }
 trap cleanup EXIT
 mkdir -p "$CONFIG_DIR" "$KEYS_DIR"; chmod 700 "$CONFIG_DIR" "$KEYS_DIR"
 touch "$KNOWN_HOSTS"; chmod 600 "$KNOWN_HOSTS"
@@ -665,7 +736,51 @@ aws_cmd() {
 			fi
 			return 0
 			;;
-		*) die "usage: vpn-sync aws set | status | remove | ip | state | allowance | static-ip | snapshot | snapshots | stop | start <server> [--wait] [--keep-ports]" ;;
+		restart)
+			local name="${2:-}" state="" i
+			[ -n "$name" ] && [ $# -eq 2 ] || die "usage: vpn-sync aws restart <server>"
+			state=$("$0" aws state "$name" 2>/dev/null | sed -n 's/^STATE=//p') || state=""
+			# (one that is stopped already is only started)
+			if [ "$state" != stopped ]; then
+				"$0" aws stop "$name" --keep-ports || die "couldn't stop $name"
+				info "waiting for $name to stop (an overloaded server can take 5 minutes)"
+				for ((i = 0; i < 120; i++)); do
+					sleep "${VPNSYNC_POLL:-5}"
+					state=$("$0" aws state "$name" 2>/dev/null | sed -n 's/^STATE=//p') || state=""
+					case "$state" in stopped) break ;; running) [ $i -lt 3 ] || break ;; esac      # running: started elsewhere
+				done
+			fi
+			if [ "$state" = running ]; then info "$name is running again"; return 0; fi
+			[ "$state" = stopped ] || die "$name is still ${state:-stopping}; start it when it has stopped: vpn-sync aws start $name --wait --keep-ports"
+			"$0" aws start "$name" --wait --keep-ports
+			;;
+		policy)
+			[ $# -eq 1 ] || die "usage: vpn-sync aws policy"
+			cat <<'JSON'
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow",
+      "Action": ["lightsail:GetInstance", "lightsail:StopInstance", "lightsail:StartInstance",
+                 "lightsail:GetInstancePortStates", "lightsail:OpenInstancePublicPorts",
+                 "lightsail:CloseInstancePublicPorts", "lightsail:GetInstanceMetricData",
+                 "lightsail:GetStaticIp", "lightsail:AllocateStaticIp", "lightsail:AttachStaticIp",
+                 "lightsail:GetInstanceSnapshots", "lightsail:CreateInstanceSnapshot",
+                 "lightsail:DeleteInstanceSnapshot"],
+      "Resource": "*" }
+  ]
+}
+JSON
+			;;
+		console)
+			[ -n "${2:-}" ] && [ $# -eq 2 ] || die "usage: vpn-sync aws console <server>"
+			read_server "$2"
+			[ -n "$S_REGION" ] || die "$2 isn't a Lightsail server (no region set: vpn-sync server edit $2 --region …)"
+			local url="https://$S_REGION.console.aws.amazon.com/lightsail/webapp/home/instances"
+			echo "$url"
+			if [ -t 1 ]; then open "$url"; fi
+			;;
+		*) die "usage: vpn-sync aws set | status | remove | policy | ip | state | allowance | static-ip | snapshot | snapshots | stop | start | restart | console <server> [--wait] [--keep-ports]" ;;
 	esac
 }
 
@@ -829,6 +944,7 @@ prefix_stream() { # prefix server output; turn ADDED=/REMOVED= markers into read
 # ---------------------------------------------------------------- sync
 
 opt_ip="" opt_check=0 opt_apps=1 opt_add="" opt_remove="" opt_failed=0
+[ "${VPNSYNC_NO_APPS:-}" != 1 ] || opt_apps=0        # what --no-apps does, for the syncs other commands end with (the app's setting)
 
 add_names() { # add_names <var> <list>
 	local var="$1" n list
@@ -1145,6 +1261,7 @@ server_remove() {
 	alias_used "$S_ALIAS" "$name" || unpin_hostkey "$S_ALIAS"
 	rm -f "$CONFIG_DIR/$name.conf" "$KEYS_DIR/$name.pem"
 	for f in $SIDE_FILES; do rm -f "$CONFIG_DIR/$name.$f"; done
+	prefs_renamed "$name" ""
 	info "removed server $name from this Mac (the server itself and its Desktop folder are untouched)"
 }
 
@@ -1178,6 +1295,7 @@ server_rename() { # server_rename OLD NEW: display name only; host key pin and L
 		if [ $same -eq 0 ] && [ -e "$S_DEST/$new-${d##*/$old-}" ]; then info "  ! kept ${d##*/}: ${new}-${d##*/$old-} already exists"
 		else mv "$d" "$S_DEST/$new-${d##*/$old-}" && info "  renamed folder ${d##*/} -> $new-${d##*/$old-}"; fi
 	done
+	prefs_renamed "$old" "$new"
 	info "renamed server $old -> $new"
 }
 
@@ -1804,9 +1922,62 @@ ports_cmd() { # ports_cmd [server...] | set SERVER VPN PORT [PROTO] | open SERVE
 AWK_SZ='function sz(b,  u, i, t) { split("B KB MB GB TB", u, " "); i=1; while (b >= 1024 && i < 5) { b/=1024; i++ }
 	if (i==1) return sprintf("%d B", b)
 	t=sprintf("%.1f", b); sub(/\.0$/, "", t); return t " " u[i] }'
+# What a device is when nobody said: from what its OpenVPN app reported, else from its name. The apps' rule
+# (shared/DeviceKinds.swift DeviceKind.of); tests/parity/kinds.txt is asked of both.
+AWK_KIND='function kword(n, x,   w, c, i) { c=split(n, w, /[^a-z]+/); for (i=1; i<=c; i++) if (w[i]==x) return 1; return 0 }
+function ktv(n,   w, c, i, x) { c=split(n, w, /[^a-z]+/); for (i=1; i<=c; i++) { x=w[i]; if (x=="") continue
+	if (x ~ /tv$/ || (x ~ /^tv/ && x !~ /^tvrt/ && x !~ /^tvrd/) || x ~ /tvbox|tvstick|mitv/) return 1 }
+	return 0 }
+function ktab(n) { return index(n, "tablet") || index(n, "galaxytab") || kword(n, "tab") }
+function kmac(n,   w, c, i, x) { c=split(n, w, /[^a-z]+/); for (i=1; i<=c; i++) { x=w[i]; if (x=="") continue
+	if (x ~ /mac$/ || x ~ /^imac/ || x ~ /macbook|macmini|macpro|macstudio|macair|macos/ || x=="macvm") return 1 }
+	return 0 }
+function kindof(name, plat,   n) {
+	n=tolower(name); plat=tolower(plat)
+	if (plat=="ios") return index(n, "ipad") ? "ipad" : (ktv(n) ? "appleTV" : "iphone")
+	if (plat=="android") return ktv(n) ? "androidTV" : (ktab(n) ? "tablet" : "androidPhone")
+	if (plat=="mac") return "mac"
+	if (plat=="win" || plat=="windows") return "windows"
+	if (plat=="linux") return ktv(n) ? "tv" : "linux"
+	if (index(n, "ipad")) return "ipad"
+	if (index(n, "iphone")) return "iphone"
+	if (n ~ /appletv|apple-tv|apple_tv/) return "appleTV"
+	if (n ~ /androidtv|android-tv|android_tv|firetv|fire-tv|shield/) return "androidTV"
+	if (ktv(n)) return "tv"
+	if (ktab(n)) return "tablet"
+	if (kmac(n)) return "mac"
+	if (n ~ /android|pixel|galaxy|samsung|xiaomi|huawei|oneplus/) return "androidPhone"
+	if (n ~ /windows|win10|win11|desktop/ || kword(n, "pc")) return "windows"
+	if (n ~ /linux|ubuntu/) return "linux"
+	if (n ~ /laptop|book/) return "laptop"
+	if (n ~ /phone|mobile/) return "phone"
+	return "unknown"
+}
+function kindlabel(k) {
+	return k=="mac" ? "Mac" : k=="iphone" ? "iPhone" : k=="ipad" ? "iPad" : k=="androidPhone" ? "Android phone" : k=="androidTV" ? "Android TV" \
+		: k=="appleTV" ? "Apple TV" : k=="windows" ? "Windows PC" : k=="linux" ? "Linux" : k=="phone" ? "Phone" : k=="tablet" ? "Tablet" \
+		: k=="tv" ? "TV" : k=="laptop" ? "Laptop" : ""
+}'
+# kinds_kept SERVER: the DEVINFO lines of its last report that had any (what each OpenVPN app said it runs on)
+kinds_kept() { cat "$CONFIG_DIR/$1.devinfo" 2>/dev/null || true; }
+# kinds_ask: those lines from the server that is connected, kept for the lists that are made without asking it
+kinds_ask() {
+	local lines
+	lines=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-status" </dev/null 2>/dev/null | grep '^DEVINFO' || true)
+	[ -z "$lines" ] || printf '%s\n' "$lines" > "$CONFIG_DIR/$S_NAME.devinfo"
+	kinds_kept "$S_NAME"
+}
+# kind_of SERVER DEVICE: the kind as the apps name it (mac, appleTV, tv, unknown…), worked out
+kind_of() { { kinds_kept "$1"; printf 'ASK\t%s\n' "$2"; } | awk -F'\t' "$AWK_KIND"'$1=="DEVINFO" { plat[$2]=$3 } $1=="ASK" { print kindof($2, plat[$2]) }'; }
 usage_table() {
 	local rows
-	rows=$(awk -F'\t' -v only="${1:-0}" -v dev="${2:-}" "$AWK_SZ"'
+	P_PINS="" P_KINDS="" P_GROUP=0 P_WARN=80
+	[ -z "${S_NAME:-}" ] || prefs_look "$S_NAME"
+	[ -z "${2:-}" ] || P_GROUP=0
+	rows=$(awk -F'\t' -v only="${1:-0}" -v dev="${2:-}" -v pins="$P_PINS" -v kinds="$P_KINDS" -v group="$P_GROUP" -v warn="$P_WARN" "$AWK_SZ$AWK_KIND"'
+		BEGIN { c=split(pins, a, " "); for (i=1; i<=c; i++) pin[a[i]]=1
+			c=split(kinds, a, "|"); for (i=1; i<=c; i++) if ((j=index(a[i], "=")) > 0) kind[substr(a[i], 1, j-1)]=substr(a[i], j+1) }
+		$1=="DEVINFO" { plat[$2]=$3 }
 		$1=="USAGE" { n[$2]=1; td[$2]=$3+$4; md[$2]=$5+$6 }
 		$1=="LIMIT" { n[$2]=1; ld[$2]=$3; lm[$2]=$4; la[$2]=$5 }
 		$1=="PAUSED" { n[$2]=1; p[$2]=$3; by[$2]=$5 }
@@ -1831,18 +2002,24 @@ usage_table() {
 						if (g > f || used == "-") { f=g; used=sprintf("%d%% of month", g*100) } }
 					lim=lim (la[d]=="pause" ? ", pause" : ", alert")
 				}
-				st="active"
+				# (near: at the part of a limit where the app warns, vpn-sync prefs warn)
+				st=(warn > 0 && f < 1 && f * 100 >= warn) ? "active, near its limit" : "active"
 				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : (p[d]=="hours") ? "outside its hours" : "paused by you"
 				if (by[d] != "" && p[d] != "expired") st=st " (" by[d] ")"
 				if (d in ex) st=st (p[d]=="expired" ? " after " : ", until ") ex[d] of
 				if (d in hr) st=st ", hours " hr[d]
 				if (cap[d] != "") st=st ", at most" cap[d] " Mbit/s"
-				t=lb[d]; if (w != "") t=t (t=="" ? "" : ", ") w
+				t=lb[d]; if (w != "" && !group) t=t (t=="" ? "" : ", ") w
+				# (what it is: as the user said, else as the apps work it out)
+				k=(d in kind) ? kind[d] : kindlabel(kindof(d, plat[d]))
+				if (k != "") t=t (t=="" ? "" : ", ") k
 				if (t != "") st=st "  [" t "]"
-				printf "%d\t%d\t%.0f\t%s\t%-16s %9s %9s  %-32s %-13s %s\n", (d in p) ? 0 : 1, f*1000, md[d], d,
-					d, sz(td[d]), sz(md[d]), lim, used, st
+				# (in order: its person when they are grouped, pinned ones, paused ones, the fullest, the most used)
+				printf "%s\t%d\t%d\t%d\t%.0f\t%s\t%-16s %9s %9s  %-32s %-13s %s\n", (group ? (w=="" ? "~" : w) : "-"), (d in pin) ? 0 : 1, (d in p) ? 0 : 1, f*1000, md[d], d,
+					d ((d in pin) ? "*" : ""), sz(td[d]), sz(md[d]), lim, used, st
 			}
-		}' | sort -t "$(printf '\t')" -k1,1n -k2,2nr -k3,3nr -k4,4 | cut -f5-)
+		}' | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2n -k3,3n -k4,4nr -k5,5nr -k6,6 \
+		| awk -F'\t' -v group="$P_GROUP" '{ if (group && $1 != last) { print ($1=="~" ? "nobody'"'"'s:" : $1 ":"); last=$1 } print $7 }')
 	[ -n "$rows" ] || return 1
 	printf '%-16s %9s %9s  %-32s %-13s %s\n' DEVICE TODAY MONTH LIMIT USED STATE
 	printf '%s\n' "$rows"
@@ -1867,6 +2044,8 @@ usage_server() {
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	need_tool "$name" vpn-usage "doesn't have usage tracking yet"
 	report=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-usage report" </dev/null) || die "$name: couldn't read usage"
+	# (with what each device's OpenVPN app said it runs on, for what it is shown as; the raw report stays as it is)
+	[ "$extra" = raw ] || report="$report"$'\n'"$(kinds_ask)"
 	case "$cmd" in
 		usage) if [ "$extra" = raw ]; then printf '%s\n' "$report"; else
 			printf '%s\n' "$report" | usage_table 0 || info "no data yet"
@@ -2428,6 +2607,8 @@ device_cmd() {
 		cap) text="[--down MBIT] [--up MBIT] | --clear" ;;
 		*) text="\"1-5 07:00-22:00;6-7 08:00-23:30\" | always   (1 is Monday)" ;;
 	esac
+	# (a cap with nothing said about it: the device as it is, which is what the menus run when every answer is left empty)
+	if [ "$cmd" = cap ] && [ -n "$name" ] && [ $# -eq 3 ]; then device_name "$dev"; "$0" limit "$name" "$dev"; return; fi
 	[ -n "$name" ] && [ $# -ge 4 ] || die "usage: vpn-sync $cmd <server> <device> $text"
 	device_name "$dev"
 	shift 3
@@ -2477,7 +2658,8 @@ person_cmd() {
 			args="$4"
 			if [ "$args" != none ]; then args=$(clean_text "person" "$4") || exit 1; fi
 			usage_run "$name" "$p" "person $p $(rq "$args")"; return ;;
-		limit) [ $# -ge 4 ] || die "$use" ;;
+		# (a person's limit with nothing said about it: the people as they are)
+		limit) [ $# -ge 3 ] && [ -n "$p" ] || die "$use"; if [ $# -eq 3 ]; then person_list "$name"; return; fi ;;
 		expire) [ $# -eq 4 ] && [[ "$4" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,4}d|never)$ ]] || die "$use" ;;
 		pause|resume) [ $# -eq 3 ] || die "$use" ;;
 		*) die "$use" ;;
@@ -2967,6 +3149,7 @@ doctor_mac() { # doctor_mac LIGHTSAIL-SERVERS
 doctor_server() {
 	local name="$1" mine="$2" perm out="" rc=0 t1 v off pct n id state line running=""
 	info "$name"
+	case "$COMMANDS" in *" $name "*) doc_bad "'$name' is a command of vpn-sync now, so that is what vpn-sync $name runs: vpn-sync server rename $name NEW_NAME" ;; esac
 	read_server "$name"
 	if [ -z "$S_KEY" ] || [ ! -f "$S_KEY" ]; then
 		doc_bad "its SSH key isn't there (${S_KEY:-SSH_KEY is not set in $CONFIG_DIR/$name.conf}): vpn-sync server edit $name --key FILE.pem"; return 0
@@ -3067,7 +3250,23 @@ doctor_cmd() {
 completion_cmd() {
 	local d f
 	case "${1:-}" in
-	zsh) [ $# -eq 1 ] || die "usage: vpn-sync completion zsh"; completion_zsh ;;
+	zsh) [ $# -eq 1 ] || die "usage: vpn-sync completion zsh | install"; completion_zsh ;;
+	install)
+		# the lines for ~/.zshrc, added once; what is there stays
+		[ $# -eq 1 ] || die "usage: vpn-sync completion zsh | install"
+		# (asked of zsh: a ZDOTDIR set in ~/.zshenv isn't in the app's surroundings)
+		f="${ZDOTDIR:-}"; [ -n "$f" ] || f=$(zsh -c 'print -r -- "${ZDOTDIR:-$HOME}"' 2>/dev/null) || f=""
+		[ -d "$f" ] || f="$HOME"
+		f="$f/.zshrc"
+		if grep -q 'vpn-sync completion zsh' "$f" 2>/dev/null; then info "zsh completes vpn-sync already (it's in $f)"; return 0; fi
+		{
+			[ ! -s "$f" ] || [ -z "$(tail -c 1 "$f")" ] || echo
+			echo; echo "# VPN Sync: its commands, your servers and their devices after a tab"
+			grep -qE '^[^#]*compinit' "$f" 2>/dev/null || echo 'autoload -Uz compinit && compinit'
+			echo 'command -v vpn-sync >/dev/null && source <(vpn-sync completion zsh)'
+		} >> "$f"
+		info "added to $f: a new terminal window completes vpn-sync after a tab"
+		command -v vpn-sync >/dev/null 2>&1 || info "(vpn-sync isn't in your PATH yet; for $f, above those lines: export PATH=\"\$HOME/.local/bin:\$PATH\")" ;;
 	addons)
 		for f in "$BUNDLE_DIR"/addons/*.sh; do
 			[ -f "$f" ] || continue
@@ -3082,7 +3281,7 @@ completion_cmd() {
 			[ -f "$f" ] || continue
 			f=${f##*/}; printf '%s\n' "${f%.*}"
 		done | sort -u ;;
-	*) die "usage: vpn-sync completion zsh   (in ~/.zshrc, after compinit: source <(vpn-sync completion zsh))" ;;
+	*) die "usage: vpn-sync completion zsh | install   (install adds to ~/.zshrc what zsh prints: source <(vpn-sync completion zsh), after compinit)" ;;
 	esac
 }
 
@@ -3094,17 +3293,18 @@ completion_zsh() {
 _vpn_sync() {
 	local cmd=$words[2] a=$words[3] b=$words[4]
 	local -a servers
-	servers=(${(f)"$(vpn-sync server list 2>/dev/null | cut -f1)"})
-	_vpn_sync_devices() { local -a d; d=(${(f)"$(vpn-sync completion devices "$1" 2>/dev/null)"}); compadd -a d }
+	servers=(${(f)"$(VPNSYNC_NESTED=1 vpn-sync server list 2>/dev/null </dev/null | cut -f1)"})
+	_vpn_sync_devices() { local -a d; d=(${(f)"$(vpn-sync completion devices "$1" 2>/dev/null </dev/null)"}); compadd -a d }
 	if (( CURRENT == 2 )); then
 		compadd -a servers
-		compadd -- status watch ports speed networks usage limits limit expire pause resume label cap hours person report \
+		compadd -- tui prefs live events online reach iphone app traffic show history backups status watch ports speed networks usage limits limit expire pause resume label cap hours person report \
 			rekey split addon reality sub service reboot update ssh-port alerts backup restore geo aws server \
 			doctor completion version help --check --ip --add --remove --no-apps --help --version
 		return
 	fi
 	case $cmd in
-	help|version|--help|--version|-h) ;;
+	help|version|tui|--help|--version|-h) ;;
+	history) compadd -- --all ;;
 	completion) (( CURRENT == 3 )) && compadd zsh ;;
 	geo) (( CURRENT == 3 )) && compadd update lookup ;;
 	server)
@@ -3117,8 +3317,8 @@ _vpn_sync() {
 		elif [[ $a == install ]]; then compadd -- --openvpn-proto --openvpn-port --wireguard-port --dns --client --no-openvpn --no-wireguard --reality --reality-port
 		fi ;;
 	aws)
-		if (( CURRENT == 3 )); then compadd set status remove ip state static-ip snapshot snapshots allowance stop start
-		elif (( CURRENT == 4 )) && [[ $a != (set|status|remove) ]]; then compadd -a servers
+		if (( CURRENT == 3 )); then compadd set status remove policy ip state static-ip snapshot snapshots allowance stop start restart console
+		elif (( CURRENT == 4 )) && [[ $a != (set|status|remove|policy) ]]; then compadd -a servers
 		elif [[ $a == stop ]]; then compadd -- --keep-ports --dry-run
 		elif [[ $a == start ]]; then compadd -- --wait
 		elif [[ $a == static-ip ]]; then compadd -- --dry-run
@@ -3134,6 +3334,30 @@ _vpn_sync() {
 		fi ;;
 	backup)
 		if (( CURRENT == 3 )); then compadd -- --show; compadd -a servers; else _files; fi ;;
+	backups)
+		if (( CURRENT == 3 )); then compadd status now set passphrase auto
+		elif [[ $words[CURRENT-1] == --folder ]]; then _files -/
+		elif [[ $words[CURRENT-1] == --every ]]; then compadd day week off
+		elif [[ $a == now ]]; then compadd -a servers; compadd -- --due --folder --keep
+		elif [[ $a == set ]]; then compadd -- --folder --every --keep --skip --include
+		elif [[ $a == auto ]]; then compadd on off status; fi ;;
+	events) if (( CURRENT == 3 )); then compadd -a servers; else compadd -- --notify --interval; fi ;;
+	online) compadd -a servers ;;
+	reach) compadd -a servers; compadd -- --interval --notify ;;
+	prefs)
+		if (( CURRENT == 3 )); then compadd language appearance units group warn notify limit-notify menubar live pin kind
+		elif [[ $a == warn ]]; then compadd off 50 70 80 90
+		elif [[ $a == notify || $a == limit-notify || $a == menubar || $a == live ]]; then compadd on off
+		elif [[ $a == language ]]; then compadd system en zh
+		elif [[ $a == appearance ]]; then compadd auto light dark
+		elif [[ $a == units ]]; then compadd bytes bits
+		elif [[ $a == group ]]; then compadd on off
+		elif (( CURRENT == 4 )); then compadd -a servers
+		elif (( CURRENT == 5 )); then _vpn_sync_devices $words[4]
+		elif [[ $a == pin ]]; then compadd off
+		elif [[ $a == kind ]]; then compadd mac iphone ipad android androidtv appletv windows linux laptop auto; fi ;;
+	app) (( CURRENT == 3 )) && compadd open quit ;;
+	iphone) if [[ $words[CURRENT-1] == --to ]]; then _files; else compadd -a servers; compadd -- --no-key --to --airdrop --show; fi ;;
 	restore)
 		if (( CURRENT == 3 )); then compadd -a servers
 		elif (( CURRENT == 4 )); then _files
@@ -3155,6 +3379,9 @@ _vpn_sync() {
 			else compadd always; fi ;;
 		report) if (( CURRENT == 4 )); then _vpn_sync_devices $a; fi; compadd -- --raw --hours ;;
 		watch) compadd -- --interval ;;
+		live) compadd -- --once --interval ;;
+		traffic) compadd -- --days ;;
+		show) if (( CURRENT == 4 )); then _vpn_sync_devices $a; else compadd -- --open --qr --copy --import; fi ;;
 		speed) compadd -- --mb ;;
 		networks) compadd -- --raw ;;
 		status|reboot) ;;
@@ -3198,12 +3425,2292 @@ ZSH
 }
 
 # the comment at the top of this file is the help
+# ---------------------------------------------------------------- live, traffic, show, history
+
+# live_show NAME CLEAR GEOFILE: vpn-status snapshots on stdin, each as a screen to read
+live_show() {
+	awk -F'\t' -v name="$1" -v clear="$2" -v geofile="$3" -v unit="${P_UNIT:-bytes}" -v pins="${P_PINS:-}" "$AWK_SZ"'
+		function label(v) { return v=="openvpn" ? "OpenVPN" : v=="wireguard" ? "WireGuard" : v=="reality" ? "Reality" : (v in aname) ? aname[v] : v }
+		function ago(s) { if (s < 0) s=0; if (s < 60) return s " s"; if (s < 3600) return int(s/60) " min"; if (s < 86400) return sprintf("%d h %02d min", s/3600, (s%3600)/60); return sprintf("%d d %d h", s/86400, (s%86400)/3600) }
+		# a speed as the apps write it (shared/Formatting.swift; tests/parity/rates.txt is asked of both)
+		function commas(s,   i, f, out) {
+			f=""; if ((i=index(s, ".")) > 0) { f=substr(s, i); s=substr(s, 1, i-1) }
+			out=""; while (length(s) > 3) { out="," substr(s, length(s)-2) out; s=substr(s, 1, length(s)-3) }
+			return s out f
+		}
+		function rate(b,   t) {
+			if (unit == "bits") {
+				b*=8; if (b < 1000) return int(b) " bit/s"; if (b < 1e6) return sprintf("%.0f kbit/s", b/1e3)
+				if (b < 1e9) return sprintf(b < 1e7 ? "%.1f Mbit/s" : "%.0f Mbit/s", b/1e6)
+				return sprintf("%.2f Gbit/s", b/1e9)
+			}
+			if (b < 1024) return int(b) " B/s"
+			b=int(b)
+			t=sprintf("%d", b/1024 + 0.5); if (t+0 < 1024) return commas(t) " KB/s"
+			t=sprintf("%.1f", int(b/1048576*10 + 0.5)/10); if (t+0 < 1024) { sub(/\.0$/, "", t); return commas(t) " MB/s" }
+			t=sprintf("%.2f", int(b/1073741824*100 + 0.5)/100); sub(/0$/, "", t); sub(/\.0?$/, "", t); return commas(t) " GB/s"
+		}
+		BEGIN { np0=split(pins, pp, " "); for (i=1; i<=np0; i++) pin[pp[i]]=1; split("▁ ▂ ▃ ▄ ▅ ▆ ▇ █", bar, " ") }
+		# the last speeds of a device as a small chart, the highest of them a full block (the app draws a line)
+		function spark(h,   a, n, i, mx, out) {
+			n=split(h, a, " "); if (n < 2) return ""
+			mx=1; for (i=1; i<=n; i++) if (a[i] > mx) mx=a[i]
+			out=""; for (i=1; i<=n; i++) out=out bar[int(a[i]*7/mx + 0.5) + 1]
+			return "  " out
+		}
+		function push(k, v,   a, n, i, out) {
+			n=split(hist[k], a, " "); out=""
+			for (i=(n >= 20 ? n-18 : 1); i<=n; i++) out=out a[i] " "
+			hist[k]=out int(v)
+		}
+		function country(a,   p, n, lo, hi, mid) {
+			if (!gn || a !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) return ""
+			split(a, p, "."); n=((p[1]*256+p[2])*256+p[3])*256+p[4]; lo=1; hi=gn
+			while (lo <= hi) { mid=int((lo+hi)/2); if (n < gs[mid]) hi=mid-1; else if (n > ge[mid]) lo=mid+1; else return gc[mid] }
+			return ""
+		}
+		geofile != "" && FILENAME == geofile { split($0, g, ","); gs[++gn]=g[1]+0; ge[gn]=g[2]+0; gc[gn]=g[3]; next }
+		$1=="SNAPSHOT" { now=$2; nr=0; ns=0; ft=0; ne=0; split("", orow); split("", skip); split("", fromlog) }
+		$1=="OVPNTIME" { otime=$2; ft=$2 }
+		# (OpenVPN as the app has it: what its log said counts until its status file is newer)
+		$1=="EVENT" && NF>=6 { ne++; en[ne]=$4; ec[ne]=($5=="connected"); et[ne]=($2+0 > 0 ? int($2) : now); ei[ne]=$6 }
+		$1=="ADDON" { aname[$2]=$4 }
+		$1=="SERVICE" && $3!="missing" { svc[++ns]=$2; sst[ns]=($3=="active" ? "running" : $3=="inactive" ? "stopped" : $3) }
+		$1=="HEALTH" { health=sprintf("CPU %d%%, load %s · memory %s of %s · disk %s of %s", $2, $7, sz($3), sz($4), sz($5), sz($6)) }
+		$1=="TOTALS" { totals=sprintf("Today %s, this month %s (through its %s)", sz($3+$4), sz($5+$6), $2) }
+		$1=="OVPN" { nr++; dev[nr]=$2; vpn[nr]="openvpn"; from[nr]=$3; rx[nr]=$5; tx[nr]=$6; since[nr]=$7; orow[$2]=nr }
+		$1=="WG" && $7>0 && now-$7 < 180 { nr++; dev[nr]=$2; vpn[nr]="wireguard"; from[nr]=$3; rx[nr]=$5; tx[nr]=$6; since[nr]=0 }
+		$1=="USAGEAT" { split("", paused); split("", lab); np=0 }
+		$1=="PAUSED" { pd[++np]=$2; paused[$2]=($3=="manual" ? "by you" : $3=="daily" ? "until midnight" : $3=="monthly" ? "until the 1st" : $3=="expired" ? "past its last day" : $3=="hours" ? "outside its hours" : $3) }
+		$1=="LABEL" { lab[$2]=$3 }
+		$1=="END" {
+			for (i=1; i<=ne; i++) {
+				n=en[i]; d=(n in ot) ? ot[n]-et[i] : 0; if (d < 0) d=-d
+				if ((n in oc) && oc[n]==ec[i] && d < 5) continue
+				oc[n]=ec[i]; ot[n]=et[i]; oi[n]=ei[i]
+			}
+			for (n in oc) if (ot[n] >= ft) {
+				if (!oc[n]) { if (n in orow) skip[orow[n]]=1 }
+				else if (!(n in orow)) { nr++; dev[nr]=n; vpn[nr]="openvpn"; from[nr]=oi[n]; rx[nr]=0; tx[nr]=0; since[nr]=ot[n]; fromlog[nr]=1 }
+			}
+			shown=0; for (i=1; i<=nr; i++) if (!(i in skip)) shown++
+			if (clear) printf "\033[H\033[J"; else if (frames++) print ""
+			print name (health != "" ? "  ·  " health : "")
+			line=""; for (i=1; i<=ns; i++) line=line (i>1 ? " · " : "") label(svc[i]) " " sst[i]
+			if (line != "") print line
+			if (totals != "") print totals
+			print ""
+			if (shown == 0) print "Nobody is connected."
+			else {
+				printf "%-16s %-10s %-22s %-12s %10s %10s%s\n", "DEVICE", "VPN", "FROM", "CONNECTED", "DOWN", "UP", (seen ? "   NOW" : "")
+				# (pinned devices first, with a star, as in the app)
+				for (pass=1; pass<=2; pass++) for (i=1; i<=nr; i++) {
+					if (((dev[i] in pin) ? 1 : 2) != pass || (i in skip)) continue
+					k=dev[i] SUBSEP vpn[i]
+					# OpenVPN writes its numbers once a minute: its speed is over that minute (and a row that is only
+					# from its log has no numbers yet)
+					t=(vpn[i]=="openvpn") ? otime : now
+					if (!(i in fromlog)) {
+						if ((k in pt) && t > pt[k] && tx[i] >= ptx[k] && rx[i] >= prx[k]) { rd[k]=(tx[i]-ptx[k])/(t-pt[k]); ru[k]=(rx[i]-prx[k])/(t-pt[k]); push(k, rd[k]+ru[k]) }
+						if (!(k in pt) || t > pt[k]) { pt[k]=t; ptx[k]=tx[i]; prx[k]=rx[i] }
+					}
+					c=country(from[i]); f=(from[i]=="" || from[i]=="-") ? "unknown" : from[i] (c != "" ? " " c : "")
+					printf "%-16s %-10s %-22s %-12s %10s %10s%s%s\n", dev[i] ((dev[i] in pin) ? "*" : ""), label(vpn[i]), f, (since[i] > 0 ? ago(now-since[i]) : "-"), sz(tx[i]), sz(rx[i]),
+						((k in rd) ? "   ↓ " rate(rd[k]) "  ↑ " rate(ru[k]) spark(hist[k]) : ""), ((dev[i] in lab) ? "   [" lab[dev[i]] "]" : "")
+				}
+			}
+			line=""; for (i=1; i<=np; i++) line=line (i>1 ? ", " : "") pd[i] " (" paused[pd[i]] ")"
+			if (line != "") print "\nPaused: " line
+			if (clear) print "\n(every few seconds, until Ctrl-C)"
+			seen=1; fflush()
+		}' ${3:+"$3"} -
+}
+
+# live SERVER [--once] [--interval N]: who is connected and how the server is, to read (status and watch are
+# the same snapshots as the server writes them, for the apps)
+live_cmd() {
+	local name="${1:-}" once=0 interval=3 sudo geo="" clear=0
+	[ -n "$name" ] || die "usage: vpn-sync live <server> [--once] [--interval N]"
+	shift
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--once) once=1 ;;
+			--interval) interval="${2:-}"; [[ "$interval" =~ ^[0-9]{1,3}$ ]] && [ "$interval" -ge 1 ] || die "--interval: 1-999 seconds"; shift ;;
+			*) die "unknown option: $1" ;;
+		esac
+		shift
+	done
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	sudo=$(sudo_prefix)
+	prefs_look "$name"
+	[ ! -s "$GEO_DIR/ipv4-num.csv" ] || geo="$GEO_DIR/ipv4-num.csv"
+	if [ $once -eq 1 ]; then
+		remote "${sudo}/usr/local/sbin/vpn-status" </dev/null | live_show "$name" 0 "$geo" || die "$name: couldn't read its status"
+	else
+		[ ! -t 1 ] || clear=1
+		remote "${sudo}/usr/local/sbin/vpn-status --watch $interval" </dev/null | live_show "$name" "$clear" "$geo" || true
+	fi
+}
+
+# traffic SERVER [--days N]: what went through the server, a line for each day
+traffic_cmd() {
+	local name="${1:-}" days=30 snap
+	[ -n "$name" ] || die "usage: vpn-sync traffic <server> [--days N]"
+	shift
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--days) days="${2:-}"; [[ "$days" =~ ^[0-9]{1,2}$ ]] && [ "$days" -ge 1 ] && [ "$days" -le 30 ] || die "--days: 1-30"; shift ;;
+			*) die "unknown option: $1" ;;
+		esac
+		shift
+	done
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	snap=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-status" </dev/null) || die "$name: couldn't read its status"
+	awk -F'\t' -v name="$name" -v days="$days" "$AWK_SZ"'
+		$1=="TOTALS" { tot=1; ifc=$2; tr=$3; tt=$4; mr=$5; mt=$6 }
+		$1=="DAY" { n++; day[n]=$2; r[n]=$3; t[n]=$4 }
+		END {
+			if (!tot && !n) { print name " has no numbers yet: vnstat counts them, and starts with the server tools (vpn-sync server install " name ")"; exit }
+			if (tot) {
+				printf "%s, through its %s\n", name, ifc
+				printf "%-12s %10s received %10s sent\n", "Today", sz(tr), sz(tt)
+				printf "%-12s %10s received %10s sent\n", "This month", sz(mr), sz(mt)
+			}
+			if (!n) exit
+			first=(n > days) ? n-days+1 : 1
+			for (i=first; i<=n; i++) if (r[i]+t[i] > top) top=r[i]+t[i]
+			printf "\n%-12s %10s %10s\n", "DAY", "RECEIVED", "SENT"
+			for (i=n; i>=first; i--) {
+				bar=""; w=(top > 0) ? int(30*(r[i]+t[i])/top + 0.5) : 0
+				for (j=0; j<w; j++) bar=bar "#"
+				printf "%-12s %10s %10s  %s\n", day[i], sz(r[i]), sz(t[i]), bar
+			}
+		}' <<< "$snap"
+}
+
+show_add() { # show_add ID FILE QR: one more thing the device has, when the file is there (ids, files and qrs are show_cmd's)
+	[ -f "$2" ] || return 0
+	ids+=("$1"); files+=("$2")
+	if [ -f "$3" ]; then qrs+=("$3"); else qrs+=(""); fi
+}
+
+VPN_APPS="${VPNSYNC_APPS_DIR:-/Applications}"      # where OpenVPN Connect and WireGuard are looked for
+
+# show SERVER DEVICE [--open | --qr [VPN] | --copy [VPN] | --import openvpn|wireguard]: what the last sync left on this Mac for a device:
+# its profiles, links and QR codes. Nothing is asked of the server.
+show_cmd() {
+	local name="${1:-}" dev="${2:-}" what="" which="" d f id qr n=0 ids=() files=() qrs=() i
+	[ -n "$name" ] && [ -n "$dev" ] || die "usage: vpn-sync show <server> <device> [--open | --qr [VPN] | --copy [VPN] | --import openvpn|wireguard]"
+	device_name "$dev"
+	shift 2
+	case "${1:-}" in
+		"") ;;
+		--open) [ $# -eq 1 ] || die "usage: vpn-sync show <server> <device> --open"; what=open ;;
+		--qr|--copy) [ $# -le 2 ] || die "usage: vpn-sync show <server> <device> $1 [VPN]"; what="${1#--}"; which=$(slug "${2:-}") ;;
+		--import)
+			what=import; which=$(slug "${2:-}")
+			[ $# -eq 2 ] && { [ "$which" = openvpn ] || [ "$which" = wireguard ]; } \
+				|| die "usage: vpn-sync show <server> <device> --import openvpn|wireguard   (the others are links to copy or QR codes to scan)" ;;
+		*) die "unknown option: $1" ;;
+	esac
+	read_server "$name"
+	d="$S_DEST/$S_NAME-$S_LAST"
+	[ -n "$S_LAST" ] && [ -d "$d" ] || die "no profiles of $name on this Mac yet (run: vpn-sync $name)"
+	show_add openvpn "$d/OpenVPN/$dev.ovpn" ""
+	show_add wireguard "$d/WireGuard/$dev.conf" "$d/WireGuard/$dev-wireguard-qr.png"
+	show_add reality "$d/Reality/$dev.txt" "$d/Reality/$dev-reality-qr.png"
+	for f in "$d"/Links/*/"$dev".txt "$d"/Links/*/"$dev".conf; do
+		[ -f "$f" ] || continue
+		id=${f%/*}; id=${id##*/}; show_add "$id" "$f" "${f%.*}-qr.png"
+	done
+	show_add split-wireguard "$d/Split/$dev.conf" ""
+	show_add split-openvpn "$d/Split/$dev.ovpn" ""
+	n=${#ids[@]}
+	[ "$n" -gt 0 ] || die "no device named $dev in $name's profiles on this Mac (a sync brings new ones: vpn-sync $name)"
+	if [ -n "$which" ]; then
+		for ((i = 0; i < n; i++)); do [ "${ids[$i]}" != "$which" ] || break; done
+		[ "$i" -lt "$n" ] || die "$dev has no $which here; it has: ${ids[*]}"
+	fi
+	case "$what" in
+		open) open "$d" || die "couldn't open $d"; info "opened $d" ;;
+		qr)
+			local shown=0
+			for ((i = 0; i < n; i++)); do
+				[ -z "$which" ] || [ "${ids[$i]}" = "$which" ] || continue
+				[ -n "${qrs[$i]}" ] || continue
+				open "${qrs[$i]}" || die "couldn't open ${qrs[$i]}"; info "opened ${qrs[$i]}"; shown=1
+			done
+			[ $shown -eq 1 ] || die "${which:-$dev} has no QR code here: OpenVPN and the China-direct profiles are files, too big for one" ;;
+		copy)
+			if [ -z "$which" ]; then
+				# the link, when there is just one thing that is a link
+				local links=0
+				for ((i = 0; i < n; i++)); do case "${files[$i]}" in *.txt) which="${ids[$i]}"; links=$((links + 1)) ;; esac; done
+				[ $links -eq 1 ] || die "which one? $dev has: ${ids[*]}"
+			fi
+			for ((i = 0; i < n; i++)); do [ "${ids[$i]}" != "$which" ] || break; done
+			pbcopy < "${files[$i]}" || die "couldn't copy it"
+			qr=profile; case "${files[$i]}" in *.txt) qr=link ;; esac
+			info "copied $dev's $which $qr" ;;
+		import)
+			# as the app's "Import … Profile on This Mac": in OpenVPN Connect or WireGuard when it is installed, else as macOS opens such a file
+			for ((i = 0; i < n; i++)); do [ "${ids[$i]}" != "$which" ] || break; done
+			qr=""
+			if [ "$which" = openvpn ]; then
+				for id in "$VPN_APPS/OpenVPN Connect/OpenVPN Connect.app" "$VPN_APPS/OpenVPN Connect.app"; do [ -n "$qr" ] || [ ! -d "$id" ] || qr="$id"; done
+			elif [ -d "$VPN_APPS/WireGuard.app" ]; then qr="$VPN_APPS/WireGuard.app"; fi
+			if [ -n "$qr" ]; then open -a "$qr" "${files[$i]}"; else open "${files[$i]}"; fi || die "couldn't open ${files[$i]}"
+			qr=${qr##*/}; info "opened $dev's $which profile${qr:+ in ${qr%.app}}" ;;
+		*)
+			info "$dev on $name: $d"
+			for ((i = 0; i < n; i++)); do
+				f="${files[$i]}"
+				case "$f" in
+					*.txt) while IFS= read -r qr || [ -n "$qr" ]; do [ -z "$qr" ] || printf '%-16s %s\n' "${ids[$i]}" "$qr"; done < "$f" ;;
+					*) printf '%-16s %s\n' "${ids[$i]}" "${f#"$d"/}" ;;
+				esac
+				[ -z "${qrs[$i]}" ] || printf '%-16s %s\n' "" "QR code: ${qrs[$i]#"$d"/}"
+			done ;;
+	esac
+}
+
+# backups [status] | now [SERVER...] [--due] [--folder DIR] [--keep N] | set … | passphrase | auto on|off|status:
+# every server into one folder. The plan (folder, how often, how many to keep, servers left out, and when each
+# was last backed up) is one file, backups.json, that this and the Mac app's Settings → Backups both read and
+# write; the passphrase is in this Mac's Keychain. The app makes the backups that are due while it's open;
+# backups auto has launchd make them every hour whether it's open or not.
+KC_BACKUPS="vpn-sync-backups"
+BACKUPS_PLAN="$CONFIG_DIR/backups.json"
+BACKUPS_AGENT="com.vpnsync.backups"
+plan_get() { plutil -extract "$1" raw -o - "$BACKUPS_PLAN" 2>/dev/null || true; }
+# keychain_secret SERVICE ACCOUNT: prints it. (Not with -w: that prints a secret with other than plain letters
+# as hex, and nothing tells it from a secret that reads like hex. -g says which it is.)
+keychain_secret() {
+	local out
+	out=$(security find-generic-password -s "$1" -a "$2" -g 2>&1 >/dev/null | sed -n 's/^password: //p') || return 1
+	case "$out" in
+		0x*) out=${out#0x}; printf '%s' "${out%% *}" | xxd -r -p ;;
+		\"*\") out=${out#\"}; printf '%s' "${out%\"}" ;;
+		*) return 1 ;;
+	esac
+}
+backups_newest() { # backups_newest FOLDER SERVER: its backups there by name, newest first
+	ls "$1" 2>/dev/null | grep -E "^VPNSync-$2-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}\.vpnbackup$" | sort -r || true
+}
+# backups_plan due NAME... | made NAME FILE | failed NAME WHY | set KEY=VALUE... | rename OLD NEW: the plan file, read and written
+# whole (what another version put in it stays). Dates as the app writes them.
+backups_plan() {
+	/usr/bin/python3 -I -c '
+import json, os, sys, time, calendar
+path, what, args = sys.argv[1], sys.argv[2], sys.argv[3:]
+try:
+    with open(path, encoding="utf-8") as f: plan = json.load(f)
+    if not isinstance(plan, dict): plan = {}
+except (OSError, ValueError): plan = {}
+results = plan.get("results") if isinstance(plan.get("results"), dict) else {}
+stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+def at(text):
+    try: return calendar.timegm(time.strptime(text, "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError): return None
+now = time.time()
+if what == "due":
+    every = plan.get("every"); skipped = plan.get("skipped") or []
+    if every in ("day", "week") and plan.get("folder"):
+        for s in args:
+            r = results.get(s) if isinstance(results.get(s), dict) else {}
+            tried, made = at(r.get("tried")), at(r.get("made"))
+            if s in skipped: continue
+            if r.get("error") and tried is not None and 0 <= now - tried < 3 * 3600: continue      # one that failed: again after 3 hours
+            if made is None or made > now or now - made >= (86400 if every == "day" else 7 * 86400) - 900: print(s)
+    sys.exit(0)
+if what in ("made", "failed"):
+    r = results.get(args[0]) if isinstance(results.get(args[0]), dict) else {}
+    r["tried"] = stamp(now)
+    if what == "made": r["made"] = stamp(now); r["file"] = args[1]; r.pop("error", None); r.pop("warned", None)
+    else: r["error"] = args[1]
+    results[args[0]] = r; plan["results"] = results
+if what == "rename":      # rename OLD NEW; NEW empty: the server is gone
+    old, new = args[0], args[1]
+    if old in results:
+        r = results.pop(old)
+        if new: results[new] = r
+    plan["results"] = results
+    sk = [x for x in (plan.get("skipped") or []) if x != old]
+    if new and old in (plan.get("skipped") or []): sk.append(new)
+    plan["skipped"] = sorted(set(sk))
+if what == "set":
+    for a in args:
+        k, _, v = a.partition("=")
+        if k == "keep": plan[k] = int(v)
+        elif k == "skip": plan["skipped"] = sorted(set(plan.get("skipped") or []) | set(v.split(",")))
+        elif k == "include": plan["skipped"] = sorted(set(plan.get("skipped") or []) - set(v.split(",")))
+        else: plan[k] = v
+plan.setdefault("folder", ""); plan.setdefault("every", "off"); plan.setdefault("keep", 5); plan.setdefault("skipped", []); plan.setdefault("results", {})
+new = path + ".new.%d" % os.getpid()
+with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f: json.dump(plan, f, indent=2, sort_keys=True, ensure_ascii=False)
+os.replace(new, path)
+' "$BACKUPS_PLAN" "$@"
+}
+# One backup at a time, of this command, of launchd's hourly run and of the Mac app: a folder that only one can
+# make. One that a program which died left behind is taken after an hour.
+BACKUPS_LOCK="$CONFIG_DIR/backups.lock" BACKUPS_LOCKED=0
+backups_lock() {
+	if mkdir "$BACKUPS_LOCK" 2>/dev/null; then BACKUPS_LOCKED=1; return 0; fi
+	[ -n "$(find "$BACKUPS_LOCK" -maxdepth 0 -mmin +60 2>/dev/null)" ] || return 1
+	# (taken by a name of its own first: of two that find it old, one renames it. And looked at again under that
+	# name: it may be the new one of whoever was quicker, which goes back)
+	local old="$BACKUPS_LOCK.old.$$"
+	mv "$BACKUPS_LOCK" "$old" 2>/dev/null || return 1
+	if [ -z "$(find "$old" -maxdepth 0 -mmin +60 2>/dev/null)" ]; then [ -e "$BACKUPS_LOCK" ] || mv "$old" "$BACKUPS_LOCK" 2>/dev/null || true; return 1; fi
+	rmdir "${old:?}" 2>/dev/null || true
+	mkdir "$BACKUPS_LOCK" 2>/dev/null || return 1
+	BACKUPS_LOCKED=1
+}
+backups_unlock() { [ "$BACKUPS_LOCKED" = 0 ] || rmdir "${BACKUPS_LOCK:?}" 2>/dev/null || true; BACKUPS_LOCKED=0; }
+backups_agent_file() { printf '%s' "$HOME/Library/LaunchAgents/$BACKUPS_AGENT.plist"; }
+backups_cmd() {
+	local use="usage: vpn-sync backups [status] | now [server...] [--due] [--folder DIR] [--keep N] | set [--folder DIR] [--every day|week|off] [--keep N] [--skip NAMES] [--include NAMES] | passphrase | auto on|off|status"
+	local sub="${1:-status}" folder keep every skipped s f n pass="" rc=0 named=0 due=0 names=() sets=() planned agent self hex job had tries
+	[ $# -eq 0 ] || shift
+	folder=$(plan_get folder); keep=$(plan_get keep); every=$(plan_get every); planned="$folder"
+	[[ "$keep" =~ ^[0-9]{1,3}$ ]] && keep=$((10#$keep)) && [ "$keep" -ge 1 ] || keep=5
+	skipped=" $(plutil -extract skipped json -o - "$BACKUPS_PLAN" 2>/dev/null | tr -d '[]"' | tr ',' ' ' || true) "
+	agent=$(backups_agent_file)
+	case "$sub" in
+	status)
+		[ $# -eq 0 ] || die "$use"
+		if [ -n "$folder" ]; then
+			case "$every" in day) every=", every day" ;; week) every=", every week" ;; *) every=", when you ask (vpn-sync backups set --every day)" ;; esac
+			info "Backups go to $folder$every; the newest $keep of each server are kept."
+		else info "No folder for backups yet: vpn-sync backups set --folder DIR (or Settings → Backups in the Mac app)"; fi
+		if security find-generic-password -s "$KC_BACKUPS" -a passphrase >/dev/null 2>&1; then info "Their passphrase is in this Mac's Keychain."
+		else info "No passphrase in the Keychain yet: vpn-sync backups passphrase"; fi
+		if [ -f "$agent" ]; then info "Those that are due are made every hour, also while the Mac app is closed (vpn-sync backups auto off stops that)."
+		else info "Those that are due are made while the Mac app is open; without it: vpn-sync backups auto on"; fi
+		LIST=(); if ls "$CONFIG_DIR"/*.conf >/dev/null 2>&1; then server_names; fi
+		for s in ${LIST[@]+"${LIST[@]}"}; do
+			f=""; [ -z "$folder" ] || f=$(backups_newest "$folder" "$s" | head -n 1)
+			case "$skipped" in *" $s "*) n="left out (vpn-sync backups set --include $s)" ;; *) n="${f:-no backup yet}" ;; esac
+			printf '%-16s %s\n' "$s" "$n"
+		done ;;
+	set)
+		# (nothing to set: the plan as it is)
+		if [ $# -eq 0 ]; then "$0" backups status; return; fi
+		while [ $# -gt 0 ]; do
+			[ $# -ge 2 ] || die "$1 needs a value"
+			case "$1" in
+				--folder) [ -d "$2" ] || die "no folder $2"; sets+=("folder=$(cd "$2" && pwd -P)") ;;
+				--every) [[ "$2" =~ ^(day|week|off)$ ]] || die "--every: day, week or off"; sets+=("every=$2") ;;
+				--keep) [[ "$2" =~ ^[0-9]{1,3}$ ]] && [ "$((10#$2))" -ge 1 ] || die "--keep: 1 or more"; sets+=("keep=$((10#$2))") ;;
+				--skip|--include)
+					for s in ${2//,/ }; do [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"; done
+					sets+=("${1#--}=$2") ;;
+				*) die "$use" ;;
+			esac
+			shift 2
+		done
+		backups_plan set "${sets[@]}" || die "couldn't write $BACKUPS_PLAN"
+		"$0" backups status ;;
+	passphrase)
+		[ $# -eq 0 ] || die "$use"
+		ask_passphrase new
+		case "$PASS" in *[[:cntrl:]]*) die "use a passphrase on one line" ;; esac
+		hex=$(printf '%s' "$PASS" | xxd -p | tr -d '\n')
+		# (as hex, so any writing is taken; over stdin, so it is in no program's arguments)
+		printf 'add-generic-password -U -s %s -a passphrase -l "VPN Sync backups" -X %s\n' "$KC_BACKUPS" "$hex" | security -i >/dev/null \
+			|| die "couldn't save it to the Keychain"
+		info "The passphrase for backups is in this Mac's Keychain. Keep it somewhere else too: a backup can't be opened without it."
+		info "(Backups made with another passphrase still need that one.)" ;;
+	auto)
+		[ $# -eq 1 ] || die "$use"
+		case "$1" in
+		status)
+			if [ -f "$agent" ]; then info "on: backups that are due are made every hour, also while the Mac app is closed"; else info "off"; fi ;;
+		off)
+			launchctl bootout "gui/$(id -u)/$BACKUPS_AGENT" >/dev/null 2>&1 || true
+			rm -f "${agent:?}"; info "off: backups are made while the Mac app is open, or with vpn-sync backups now" ;;
+		on)
+			[ -n "$folder" ] || die "no folder for backups yet: vpn-sync backups set --folder DIR"
+			[[ "$every" =~ ^(day|week)$ ]] || die "say how often first: vpn-sync backups set --every day (or week)"
+			security find-generic-password -s "$KC_BACKUPS" -a passphrase >/dev/null 2>&1 || die "no passphrase in the Keychain yet: vpn-sync backups passphrase"
+			self="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
+			case "$self$CONFIG_DIR" in *[\<\&]*) die "launchd can't be told about a folder with < or & in its name" ;; esac
+			job="<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
+<plist version=\"1.0\"><dict>
+	<key>Label</key><string>$BACKUPS_AGENT</string>
+	<key>ProgramArguments</key><array><string>$self</string><string>backups</string><string>now</string><string>--due</string></array>
+	<key>StartInterval</key><integer>3600</integer>
+	<key>RunAtLoad</key><true/>
+	<key>ProcessType</key><string>Background</string>
+	<key>StandardOutPath</key><string>$CONFIG_DIR/backups.log</string>
+	<key>StandardErrorPath</key><string>$CONFIG_DIR/backups.log</string>
+</dict></plist>"
+			# (on already, and the same: left alone. Taking it out would end a backup it is making)
+			if [ -f "$agent" ] && [ "$(cat "$agent")" = "$job" ] && launchctl print "gui/$(id -u)/$BACKUPS_AGENT" >/dev/null 2>&1; then
+				info "on already: every hour, the backups that are due are made (what it said last: $CONFIG_DIR/backups.log)."; return 0
+			fi
+			had=0; [ ! -f "$agent" ] || had=1
+			mkdir -p "$(dirname "$agent")"
+			printf '%s\n' "$job" > "$agent"
+			launchctl bootout "gui/$(id -u)/$BACKUPS_AGENT" >/dev/null 2>&1 || true
+			# (launchd may need a moment to let go of the one before)
+			tries=0
+			until launchctl bootstrap "gui/$(id -u)" "$agent" 2>/dev/null; do
+				tries=$((tries + 1))
+				if [ $tries -ge 5 ]; then
+					[ $had -eq 1 ] || rm -f "${agent:?}"
+					die "launchd didn't take it; try once more in a moment: vpn-sync backups auto on"
+				fi
+				sleep "${VPNSYNC_RETRY:-1}"
+			done
+			info "on: every hour, the backups that are due are made (what it said last: $CONFIG_DIR/backups.log)."
+			info "The first time, macOS may ask whether security may read the passphrase: choose Always Allow." ;;
+		*) die "$use" ;;
+		esac ;;
+	now)
+		while [ $# -gt 0 ]; do
+			case "$1" in
+				--due) due=1 ;;
+				--folder) folder="${2:-}"; [ -n "$folder" ] || die "--folder needs a folder"; shift ;;
+				--keep) keep="${2:-}"; [[ "$keep" =~ ^[0-9]{1,3}$ ]] && keep=$((10#$keep)) && [ "$keep" -ge 1 ] || die "--keep: 1 or more"; shift ;;
+				-*) die "unknown option: $1" ;;
+				*) names+=("$1"); named=1 ;;
+			esac
+			shift
+		done
+		[ -n "$folder" ] || die "no folder for backups yet: vpn-sync backups set --folder DIR, or add --folder DIR"
+		[ -d "$folder" ] || die "the folder for backups isn't there: $folder"
+		LIST=()
+		if [ $due -eq 0 ] || [ $named -eq 1 ] || ls "$CONFIG_DIR"/*.conf >/dev/null 2>&1; then server_names ${names[@]+"${names[@]}"}; fi
+		for s in ${LIST[@]+"${LIST[@]}"}; do [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"; done
+		if [ $due -eq 1 ]; then
+			# (only what the plan says is due, and nothing is asked: this is what launchd runs)
+			names=(); while IFS= read -r s; do [ -z "$s" ] || names+=("$s"); done < <(backups_plan due ${LIST[@]+"${LIST[@]}"})
+			[ ${#names[@]} -gt 0 ] || return 0
+			LIST=("${names[@]}"); named=1
+		fi
+		pass=$(keychain_secret "$KC_BACKUPS" passphrase) || pass=""
+		if [ -z "$pass" ]; then
+			[ $due -eq 0 ] || die "no passphrase for backups in this Mac's Keychain: vpn-sync backups passphrase"
+			info "no passphrase for backups in this Mac's Keychain (vpn-sync backups passphrase keeps one there)"
+			ask_passphrase new; pass="$PASS"
+		fi
+		for s in "${LIST[@]}"; do
+			# (a server that's left out is backed up when it's named)
+			if [ $named -eq 0 ]; then case "$skipped" in *" $s "*) continue ;; esac; fi
+			# one at a time. launchd's run leaves a server to whoever is at it (the app, or a terminal); asked for by
+			# hand, this waits for them
+			tries=0
+			until backups_lock; do
+				[ $due -eq 0 ] || continue 2
+				[ $tries -gt 0 ] || info "(another backup is being made: waiting for it)"
+				tries=$((tries + 1))
+				if [ $tries -gt 300 ]; then info "  ! no backup of $s was made: another one is still running"; rc=1; continue 2; fi
+				sleep "${VPNSYNC_RETRY:-2}"
+			done
+			if [ $due -eq 1 ]; then
+				# (asked again, now that nobody else is at it: the app may have made it meanwhile)
+				if [ -z "$(backups_plan due "$s")" ]; then backups_unlock; continue; fi
+				# (a Lightsail server that is stopped has nothing new, and is no failure: as the app has it)
+				if grep -q '^LIGHTSAIL_REGION=.' "$CONFIG_DIR/$s.conf" 2>/dev/null \
+					&& [ "$("$0" aws state "$s" 2>/dev/null | sed -n 's/^STATE=//p' || true)" = stopped ]; then backups_unlock; continue; fi
+			fi
+			n="VPNSync-$s-$(date +%Y-%m-%d-%H%M).vpnbackup"; f="$folder/$n"
+			if [ -e "$f" ]; then
+				# (that is the backup: the plan knows it, as the app has it)
+				info "== $s has a backup from this minute: $n"; [ "$folder" != "$planned" ] || backups_plan made "$s" "$n" || true
+				backups_unlock; continue
+			fi
+			if printf '%s\n' "$pass" | "$0" backup "$s" "$f"; then
+				# (the one just made always stays: after a journey its name may come before an older one's)
+				backups_newest "$folder" "$s" | { grep -vxF "$n" || true; } | tail -n +"$keep" | while IFS= read -r f; do rm -f "${folder:?}/${f:?}"; info "  removed the older $f"; done
+				# (in the plan's folder, the plan knows: the app then doesn't make the same backup again)
+				[ "$folder" != "$planned" ] || backups_plan made "$s" "$n" || true
+			else
+				rc=1; info "  ! no backup of $s was made"
+				[ "$folder" != "$planned" ] || backups_plan failed "$s" "vpn-sync backups now couldn't make it (see: vpn-sync doctor $s)" || true
+			fi
+			backups_unlock
+		done
+		return $rc ;;
+	*) die "$use" ;;
+	esac
+}
+
+# ---------------------------------------------------------------- what the Mac app does by itself, from a terminal
+
+# app_helper: the Mac app's program. What is Swift there (real handshakes, the iPhone's export) it does for
+# vpn-sync without a window. An older app would open instead, so its version is asked first.
+app_helper() {
+	local app v
+	for app in "${VPN_SYNC_APP:-/Applications/VPN Sync.app}" "${VPN_SYNC_APP:-$HOME/Applications/VPN Sync.app}"; do
+		[ -x "$app/Contents/MacOS/VPNSync" ] || continue
+		v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null || true)
+		[[ "$v" =~ ^([0-9]+)\.([0-9]+) ]] || continue
+		if [ "${BASH_REMATCH[1]}" -gt 1 ] || { [ "${BASH_REMATCH[1]}" -eq 1 ] && [ "${BASH_REMATCH[2]}" -ge 4 ]; }; then
+			printf '%s' "$app/Contents/MacOS/VPNSync"; return 0
+		fi
+		die "this needs the Mac app 1.4.0 or later, and $app is $v: run ./install-mac.sh in VPN Sync's folder"
+	done
+	die "this needs the Mac app, which isn't installed: run ./install-mac.sh in VPN Sync's folder"
+}
+
+# ---------------------------------------------------------------- prefs
+# prefs [language|appearance|units|group|pin|kind ...]: how things look, here and in the Mac app. They are the app's
+# own saved choices (its preferences on this Mac), so what is set here is set there, and the other way round.
+APP_DOMAIN="${VPNSYNC_APP_DOMAIN:-local.vpn-sync}"
+KINDS="mac iphone ipad android androidtv appletv windows linux laptop"
+pref_get() { defaults read "$APP_DOMAIN" "$1" 2>/dev/null || true; }
+pref_lang() { awk '{ gsub(/[ \t",()]/, "") } /^(zh|en)/ && !got { print substr($0, 1, 2); got=1 }'; }
+prefs_language() { # zh or en: the app's choice, else the first of this Mac's languages that VPN Sync speaks
+	local l
+	l=$(defaults read "$APP_DOMAIN" AppleLanguages 2>/dev/null | pref_lang) || l=""
+	[ -n "$l" ] || l=$(defaults read -g AppleLanguages 2>/dev/null | pref_lang) || l=""
+	printf '%s\n' "${l:-en}"
+}
+prefs_kinds() { # "server/device=kind" for each device whose kind was chosen
+	pref_get deviceKinds | sed -n 's/^ *"\{0,1\}\([A-Za-z0-9_/-]*\)"\{0,1\} = "\{0,1\}\([A-Za-z]*\)"\{0,1\};$/\1=\2/p'
+}
+kind_label() {
+	case "$1" in
+		mac) echo Mac ;; iphone) echo iPhone ;; ipad) echo iPad ;; androidPhone) echo "Android phone" ;; androidTV) echo "Android TV" ;;
+		appleTV) echo "Apple TV" ;; windows) echo "Windows PC" ;; linux) echo Linux ;; laptop) echo Laptop ;;
+		phone) echo Phone ;; tablet) echo Tablet ;; tv) echo TV ;; unknown) echo "" ;; *) echo "$1" ;;
+	esac
+}
+# prefs_look SERVER: for a list of its devices: P_PINS "a b " (pinned), P_KINDS "a=Apple TV|b=Mac|" (what the user
+# said they are), P_GROUP 1 (under their person), P_UNIT bytes|bits (MB/s, as the app has it until chosen, or Mbit/s),
+# P_WARN the percent of a limit at which the app warns (80 until chosen; 0: it doesn't)
+prefs_look() {
+	local line k
+	P_PINS=$(pref_get pinned | awk -F/ -v s="$1" 'NF==2 && $1==s { printf "%s ", $2 }'); P_KINDS=""; P_GROUP=0; P_UNIT=bytes
+	while IFS= read -r line; do
+		case "$line" in "$1"/*) k=${line#*/}; P_KINDS="$P_KINDS${k%%=*}=$(kind_label "${k#*=}")|" ;; esac
+	done <<< "$(prefs_kinds)"
+	[ "$(pref_get groupByPerson)" != 1 ] || P_GROUP=1
+	[ "$(pref_get rateUnit)" != bits ] || P_UNIT=bits
+	P_WARN=$(pref_get usageWarnAt); [[ "$P_WARN" =~ ^[0-9]{1,2}$ ]] || P_WARN=80
+}
+# pref_on KEY: on or off, for a choice of the app's that is on until it is turned off
+pref_on() { if [ "$(pref_get "$1")" = 0 ]; then printf 'off'; else printf 'on'; fi; }
+# prefs_renamed OLD NEW: a server's pins and device types follow its name, and go with it when NEW is empty; so
+# does its place in the plan for backups. (The app does the same when it renames.)
+prefs_renamed() {
+	local old="$1" new="$2" all line k
+	local -a pairs
+	[ ! -f "$BACKUPS_PLAN" ] || backups_plan rename "$old" "$new" 2>/dev/null || true
+	all=$(pref_get pinned)
+	case $'\n'"$all" in *$'\n'"$old/"*)
+		all=$(printf '%s\n' "$all" | awk -F/ -v o="$old" -v n="$new" 'NF==2 && $1==o { if (n != "") print n "/" $2; next } { print }' | grep -v '^$' | LC_ALL=C sort -u || true)
+		defaults write "$APP_DOMAIN" pinned -string "$all" 2>/dev/null || true ;;
+	esac
+	all=$(prefs_kinds)
+	case $'\n'"$all" in *$'\n'"$old/"*)
+		pairs=()
+		while IFS= read -r line; do
+			[ -n "$line" ] || continue
+			k="${line%%=*}"
+			case "$k" in "$old"/*) [ -n "$new" ] || continue; k="$new/${k#*/}" ;; esac
+			pairs+=("$k" "${line#*=}")
+		done <<< "$all"
+		defaults write "$APP_DOMAIN" deviceKinds -dict ${pairs[@]+"${pairs[@]}"} 2>/dev/null || true ;;
+	esac
+}
+prefs_device() { # prefs_device SERVER DEVICE: both are there to be named
+	[[ "${1:-}" =~ $SERVER_RE ]] && [ -f "$CONFIG_DIR/$1.conf" ] || die "no server named '${1:-}' (see: vpn-sync server list)"
+	[ -n "${2:-}" ] || die "which device?"
+	device_name "$2"
+}
+prefs_cmd() {
+	local what="${1:-status}" v="${2:-}" s d line all key
+	local -a pairs
+	case "$what" in
+	status)
+		[ $# -le 1 ] || die "usage: vpn-sync prefs"
+		v=$(defaults read "$APP_DOMAIN" AppleLanguages 2>/dev/null | pref_lang) || v=""
+		case "$v" in
+			zh) v="Chinese" ;; en) v="English" ;;
+			*) if [ "$(prefs_language)" = zh ]; then v="this Mac's (Chinese)"; else v="this Mac's (English)"; fi ;;
+		esac
+		info "Language     $v"
+		v=$(pref_get appearance); info "Appearance   ${v:-auto}"
+		if [ "$(pref_get rateUnit)" = bits ]; then info "Units        Mbit/s"; else info "Units        MB/s"; fi
+		if [ "$(pref_get groupByPerson)" = 1 ]; then info "Grouped      by person"; else info "Grouped      no"; fi
+		v=$(pref_get pinned | paste -sd' ' -); info "Pinned       ${v:-none}"
+		v=$(pref_get usageWarnAt); [[ "$v" =~ ^[0-9]{1,2}$ ]] || v=80
+		if [ "$v" = 0 ]; then info "Warns        only when a limit is reached"; else info "Warns        at $v% of a limit"; fi
+		info "Notifies     $(pref_on notify); about limits: $(pref_on limitAlerts)"
+		info "Menu bar     limits $(pref_on menuBarLimits)"
+		info "Live         $(pref_on monitoring)"
+		all=$(prefs_kinds)
+		if [ -z "$all" ]; then info "Device types worked out from each device's name and VPN app"
+		else while IFS= read -r line; do info "Device type  ${line%%=*}: $(kind_label "${line#*=}")"; done <<< "$all"; fi
+		info "(the Mac app's own choices on this Mac: set here, they are set there)" ;;
+	language)
+		case "$v" in
+			system) defaults delete "$APP_DOMAIN" AppleLanguages >/dev/null 2>&1 || true; info "Language: this Mac's." ;;
+			en) defaults write "$APP_DOMAIN" AppleLanguages -array en; info "Language: English." ;;
+			zh) defaults write "$APP_DOMAIN" AppleLanguages -array zh-Hans; info "Language: Chinese." ;;
+			*) die "usage: vpn-sync prefs language system|en|zh" ;;
+		esac
+		info "The menus (vpn-sync tui) have it from now, the app after it's opened again. What commands say stays English." ;;
+	appearance)
+		case "$v" in auto|light|dark) ;; *) die "usage: vpn-sync prefs appearance auto|light|dark" ;; esac
+		defaults write "$APP_DOMAIN" appearance -string "$v"
+		if [ "$v" = auto ]; then info "Appearance: the app follows this Mac, and the menus (vpn-sync tui) the terminal they are in."
+		else info "Appearance: $v, in the app's windows and in the menus (vpn-sync tui)."; fi ;;
+	units)
+		case "$v" in bytes|bits) ;; *) die "usage: vpn-sync prefs units bytes|bits" ;; esac
+		defaults write "$APP_DOMAIN" rateUnit -string "$v"
+		if [ "$v" = bits ]; then info "Speeds are in Mbit/s, in vpn-sync live and the app's chart."; else info "Speeds are in MB/s, in vpn-sync live and the app's chart."; fi ;;
+	group)
+		case "$v" in
+			on) defaults write "$APP_DOMAIN" groupByPerson -bool true; info "Devices are listed under the person they belong to, in vpn-sync usage and the app." ;;
+			off) defaults write "$APP_DOMAIN" groupByPerson -bool false; info "Devices are in one list, in vpn-sync usage and the app." ;;
+			*) die "usage: vpn-sync prefs group on|off" ;;
+		esac ;;
+	warn)
+		[ $# -eq 2 ] || die "usage: vpn-sync prefs warn off|50|70|80|90"
+		case "$v" in off) v=0 ;; 50|70|80|90) ;; *) die "usage: vpn-sync prefs warn off|50|70|80|90" ;; esac
+		defaults write "$APP_DOMAIN" usageWarnAt -int "$v"
+		if [ "$v" = 0 ]; then info "No warning before a limit is reached. The app has it after it's opened again."
+		else info "At $v% of a limit the app warns (after it's opened again), and vpn-sync usage says near its limit."; fi ;;
+	notify|limit-notify|menubar|live)
+		case "$what" in
+			notify) key=notify; line="The app's notifications" ;;
+			limit-notify) key=limitAlerts; line="The app's notifications about usage limits" ;;
+			menubar) key=menuBarLimits; line="Limits in the app's menu bar item" ;;
+			*) key=monitoring; line="The app's live monitoring" ;;
+		esac
+		[ $# -eq 2 ] || die "usage: vpn-sync prefs $what on|off"
+		case "$v" in
+			on) defaults write "$APP_DOMAIN" "$key" -bool true ;;
+			off) defaults write "$APP_DOMAIN" "$key" -bool false ;;
+			*) die "usage: vpn-sync prefs $what on|off" ;;
+		esac
+		info "$line: $v. The app has it after it's opened again." ;;
+	pin)
+		s="${2:-}"; d="${3:-}"; prefs_device "$s" "$d"
+		case "${4:-}" in ""|off) ;; *) die "usage: vpn-sync prefs pin <server> <device> [off]" ;; esac
+		[ $# -le 4 ] || die "usage: vpn-sync prefs pin <server> <device> [off]"
+		all=$(pref_get pinned | grep -vxF "$s/$d" || true)
+		if [ "${4:-}" = off ]; then info "$d is no longer pinned."
+		else all=$(printf '%s\n%s\n' "$all" "$s/$d"); info "$d is pinned: first in $s's lists, here and in the app."; fi
+		all=$(printf '%s\n' "$all" | grep -v '^$' | LC_ALL=C sort -u || true)
+		defaults write "$APP_DOMAIN" pinned -string "$all" ;;
+	kind)
+		s="${2:-}"; d="${3:-}"; prefs_device "$s" "$d"; v="${4:-}"
+		if [ $# -eq 3 ]; then      # what it is now, and who said so
+			key=$(prefs_kinds | sed -n "s|^$s/$d=||p")
+			if [ -n "$key" ]; then info "$d: $(kind_label "$key") (as you said)"
+			else key=$(kind_label "$(kind_of "$s" "$d")"); info "$d: ${key:-not known} (worked out from its name and VPN app)"; fi
+			return 0
+		fi
+		[ $# -eq 4 ] || die "usage: vpn-sync prefs kind <server> <device> $(printf '%s' "$KINDS" | tr ' ' '|')|auto"
+		case "$v" in
+			android) key=androidPhone ;; androidtv) key=androidTV ;; appletv) key=appleTV ;; auto) key="" ;;
+			mac|iphone|ipad|windows|linux|laptop) key=$v ;;
+			*) die "usage: vpn-sync prefs kind <server> <device> $(printf '%s' "$KINDS" | tr ' ' '|')|auto" ;;
+		esac
+		# (the whole list is written again: one entry can't be taken out of it otherwise)
+		pairs=()
+		while IFS= read -r line; do
+			[ -n "$line" ] && [ "${line%%=*}" != "$s/$d" ] || continue
+			pairs+=("${line%%=*}" "${line#*=}")
+		done <<< "$(prefs_kinds)"
+		[ -z "$key" ] || pairs+=("$s/$d" "$key")
+		defaults write "$APP_DOMAIN" deviceKinds -dict ${pairs[@]+"${pairs[@]}"}
+		if [ -z "$key" ]; then info "$d: what it is, is worked out from its name and VPN app again."
+		else info "$d is shown as: $(kind_label "$key"), here and in the app."; fi ;;
+	*) die "usage: vpn-sync prefs [language|appearance|units|group|warn|notify|limit-notify|menubar|live|pin|kind ...] (see: vpn-sync help)" ;;
+	esac
+}
+
+# reach [SERVER...] [--interval SECONDS] [--notify]: a real handshake to each VPN port, from the network this Mac is
+# on (not through a VPN it is connected to). A port that doesn't answer while the server's others do is blocked on
+# the way, or that VPN is stopped. With --interval again and again, as the app does every 5 minutes: what changed
+# is said, and with --notify in a notification too.
+reach_cmd() {
+	local interval="" notify=0 out rc now was="" round=0
+	local -a names
+	names=()
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--interval) interval="${2:-}"; [[ "$interval" =~ ^[0-9]{2,5}$ ]] && [ "$interval" -ge 30 ] || die "--interval: 30 seconds or more"; shift ;;
+			--notify) notify=1 ;;
+			-*) die "usage: vpn-sync reach [server...] [--interval SECONDS] [--notify]" ;;
+			*) names+=("$1") ;;
+		esac
+		shift
+	done
+	[ $notify -eq 0 ] || [ -n "$interval" ] || die "--notify goes with --interval"
+	if [ -z "$interval" ]; then reach_once ${names[@]+"${names[@]}"}; return; fi
+	app_helper >/dev/null || exit 1
+	while :; do
+		rc=0; out=$(reach_once ${names[@]+"${names[@]}"} 2>&1) || rc=$?
+		# (the same as last time says nothing: what changed, the milliseconds apart)
+		now=$(printf '%s\n' "$out" | sed 's/ [0-9]* ms$//')
+		if [ "$now" != "$was" ]; then
+			printf '%s\n%s\n\n' "$(date '+%Y-%m-%d %H:%M')" "$out"
+			if [ $notify -eq 1 ] && { [ -n "$was" ] || [ $rc -ne 0 ]; }; then
+				osascript -e 'on run a' -e 'display notification (item 1 of a) with title (item 2 of a)' -e 'end run' \
+					"$(printf '%s\n' "$out" | tail -1)" "VPN Sync: ports" >/dev/null 2>&1 || true
+			fi
+			was="$now"
+		fi
+		round=$((round + 1)); [ "${VPNSYNC_ROUNDS:-0}" -ne $round ] || return $rc      # (VPNSYNC_ROUNDS: for the tests)
+		sleep "${VPNSYNC_RETRY:-$interval}"
+	done
+}
+reach_once() {
+	local prog s f host flag out rc=0
+	prog=$(app_helper) || exit 1
+	server_names "$@"
+	for s in "${LIST[@]}"; do [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"; done
+	for s in "${LIST[@]}"; do
+		read_server "$s"
+		f="$CONFIG_DIR/$s.probe"
+		# (the ports and the keys the handshakes need are asked of the server each time: a VPN may have moved since.
+		# When it can't be asked, which is when this is wanted most, what it said last is used.)
+		"$0" probe-info "$s" >/dev/null 2>&1 || true
+		if [ ! -s "$f" ]; then info "$s"; info "  !!  couldn't be asked for its ports: vpn-sync probe-info $s"; rc=1; continue; fi
+		host="$S_LAST"; [ -n "$host" ] || host="$S_HOST"
+		flag=""; [ -z "$S_JUMP" ] || flag="--no-ssh"      # (reached through another server: no SSH of its own to compare with)
+		if ! out=$("$prog" --probe "$host" "$f" $flag 2>&1); then info "$s"; info "  !!  not checked: $out"; rc=1; continue; fi
+		awk -F'\t' -v name="$s" -v host="$host" '
+			function label(v) { return v=="openvpn" ? "OpenVPN" : v=="wireguard" ? "WireGuard" : v=="reality" ? "Reality" : v=="ssh" ? "SSH" : v }
+			$1=="NETWORK" { net=$2 }
+			$1=="PROBE" {
+				n++; what[n]=label($2) " (" toupper($3) " " $4 ")"; vpn[n]=$2; res[n]=$5; more[n]=$6
+				if ($5=="ok") { any=1; if ($2!="ssh") through=through (through!="" ? ", " : "") label($2) }
+			}
+			END {
+				if (!n) { print name; print "  !!  not checked"; exit 1 }
+				print name " (" host "), from " (net!="" ? net : "this network")
+				for (i=1; i<=n; i++) {
+					if (res[i]=="ok") printf "  ok  %-28s %s ms\n", what[i], more[i]
+					else if (res[i]=="failed") printf "  --  %-28s not checked: %s\n", what[i], more[i]
+					else if (!any || vpn[i]=="ssh") printf "  --  %-28s %s\n", what[i], (res[i]=="refused" ? "refused" : "no answer")
+					else { printf "  !!  %-28s %s\n", what[i], (res[i]=="refused" ? "refused" : "no answer"); silent=silent (silent!="" ? ", " : "") label(vpn[i]) }
+				}
+				if (!any) { print "Nothing answered: " name " is down, its address is blocked from this network, or this Mac is offline."; exit 1 }
+				if (silent!="") {
+					print silent " didn'"'"'t answer while the server did: blocked on the way from this network, or stopped (vpn-sync service " name " all status)." (through!="" ? " " through " gets through." : "")
+					exit 1
+				}
+				print "Every port answers."
+			}' <<< "$out" || rc=1
+	done
+	return $rc
+}
+
+# iphone [SERVER...] [--no-key] [--to FILE]: the servers in one file for the iPhone app, as Settings → iPhone →
+# Export for iPhone… makes it: their addresses, SSH keys and pinned host keys, sealed with a passphrase made here.
+iphone_cmd() {
+	local prog to="" key=1 names=() out phrase s air=0 show=0
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--no-key) key=0 ;;
+			--airdrop) air=1 ;;
+			--show) show=1 ;;
+			--to) to="${2:-}"; [ -n "$to" ] || die "--to needs a file"; shift ;;
+			-*) die "usage: vpn-sync iphone [server...] [--no-key] [--to FILE] [--airdrop] [--show]" ;;
+			*) names+=("$1") ;;
+		esac
+		shift
+	done
+	prog=$(app_helper) || exit 1
+	server_names ${names[@]+"${names[@]}"}
+	for s in "${LIST[@]}"; do [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"; done
+	[ -n "$to" ] || to="$HOME/Desktop/VPN Sync servers.vpnsync"
+	[ -d "$(dirname "$to")" ] || die "no folder $(dirname "$to")"
+	# (the Lightsail key goes along when one is saved: Start and Stop Server on the iPhone need it)
+	[ $key -eq 0 ] || [ -n "$(aws_key_id)" ] || key=0
+	names=(); [ $key -eq 0 ] || names=(--key)
+	out=$("$prog" --export "$to" ${names[@]+"${names[@]}"} "${LIST[@]}") || die "nothing was exported"
+	phrase=$(sed -n 's/^PASSPHRASE	//p' <<< "$out")
+	[ -n "$phrase" ] && [ -f "$to" ] || die "nothing was exported"
+	info "saved $to: ${LIST[*]}$([ $key -eq 1 ] && echo ", and the Lightsail key")"
+	info "Send it to the iPhone (AirDrop or Files) and open it there. It asks for this passphrase:"
+	printf '%s\n' "$phrase"
+	info "The file holds the servers' SSH keys: delete it from both when the iPhone has them."
+	if [ $show -eq 1 ]; then open -R "$to" && info "The Finder shows it."; fi
+	if [ $air -eq 1 ]; then
+		info "AirDrop's window is open: choose the iPhone there."
+		out=$("$prog" --airdrop "$to") || die "AirDrop didn't take it: send $to another way"
+		if [ "$out" = SENT ]; then info "Sent."; else info "Not sent: the file is still at $to"; fi
+	fi
+}
+
+# app [status|open|quit]: the Mac app itself, as its Quit button and Open VPN Sync in the menu bar do
+app_cmd() {
+	local prog out what="${1:-status}"
+	case "$what" in status|open|quit) ;; *) die "usage: vpn-sync app [open|quit]" ;; esac
+	[ $# -le 1 ] || die "usage: vpn-sync app [open|quit]"
+	prog=$(app_helper) || exit 1
+	case "$what" in
+		status)
+			out=$("$prog" --running) || die "the Mac app's program didn't say"
+			if [ "$out" = RUNNING ]; then info "The Mac app is running."; else info "The Mac app isn't running (vpn-sync app open)."; fi ;;
+		open) open "${prog%/Contents/MacOS/VPNSync}" || die "couldn't open ${prog%/Contents/MacOS/VPNSync}"; info "Opened the Mac app." ;;
+		quit)
+			out=$("$prog" --quit) || die "the Mac app's program didn't say"
+			case "$out" in
+				QUIT) info "The Mac app has quit." ;;
+				ASKED) info "The Mac app was asked to quit, and is still there: it may be asking something." ;;
+				*) info "The Mac app wasn't running." ;;
+			esac ;;
+	esac
+}
+
+# online [SERVER...]: how many devices are connected, in one line, as the Mac app's menu bar says it
+# (for a status bar or a prompt: tmux, SwiftBar…)
+online_cmd() {
+	local s n p total=0 paused=0 parts="" rc=0 out
+	case "${1:-}" in -*) die "usage: vpn-sync online [server...]" ;; esac
+	server_names "$@"
+	for s in "${LIST[@]}"; do [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"; done
+	for s in "${LIST[@]}"; do
+		out=$("$0" status "$s" 2>/dev/null | awk -F'\t' '
+			$1=="SNAPSHOT" { now=$2; ok=1 }
+			$1=="OVPN" { d[$2]=1 }
+			$1=="WG" && $7>0 && now-$7 < 180 { d[$2]=1 }
+			$1=="PAUSED" { p++ }
+			END { if (!ok) exit 1; n=0; for (k in d) n++; print n, p+0 }') || out=""
+		if [ -n "$out" ]; then
+			n=${out% *}; p=${out#* }; total=$((total + n)); paused=$((paused + p)); parts="$parts${parts:+, }$s $n"
+		else parts="$parts${parts:+, }$s can't be reached"; rc=1; fi
+	done
+	if [ $total -eq 1 ]; then out="1 device online"; else out="$total devices online"; fi
+	if [ ${#LIST[@]} -eq 1 ] && [ $rc -eq 0 ]; then out="$s: $out"; else out="$out ($parts)"; fi
+	[ $paused -eq 0 ] || out="$out, $paused paused"
+	info "$out"
+	return $rc
+}
+
+# events SERVER [--notify] [--interval N]: a line when a device connects or disconnects, a VPN stops or starts,
+# memory or disk passes 90%, and when the server can't be reached; with --notify a notification of this Mac too.
+# Who connects and disconnects is worked out as the apps do it (shared/LiveState.swift): OpenVPN from its log,
+# WireGuard from its handshakes; tests/parity/live.txt is asked of both.
+# What the Mac app's notifications say, for when it isn't open. Until Ctrl-C.
+events_say() { # events_say SERVER NOTIFY LINE
+	local text="$3" kind=EVENT
+	case "$text" in INFO$'\t'*) kind=INFO; text=${text#*$'\t'} ;; EVENT$'\t'*) text=${text#*$'\t'} ;; esac
+	printf '%s  %s\n' "$(date +%H:%M:%S)" "$text"
+	[ "$2" -eq 1 ] && [ $kind = EVENT ] || return 0
+	# (what is said goes in as arguments: nothing in a device's name or label is read as AppleScript)
+	osascript -e 'on run a' -e 'display notification (item 1 of a) with title (item 2 of a)' -e 'end run' "$text" "VPN Sync: $1" >/dev/null 2>&1 || true
+}
+events_cmd() {
+	local name="${1:-}" notify=0 interval=5 sudo line lost=0 tools=0 began=0
+	[ -n "$name" ] || die "usage: vpn-sync events <server> [--notify] [--interval N]"
+	shift
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--notify) notify=1 ;;
+			--interval) interval="${2:-}"; [[ "$interval" =~ ^[0-9]{1,3}$ ]] && [ "$interval" -ge 1 ] || die "--interval: 1-999 seconds"; shift ;;
+			*) die "unknown option: $1" ;;
+		esac
+		shift
+	done
+	load_server "$name"
+	while :; do
+		if connect "" >/dev/null 2>&1; then
+			[ $lost -eq 0 ] || events_say "$name" $notify "$name answers again"
+			lost=0; sudo=$(sudo_prefix)
+			# (asked once: a server without the tools has nothing to watch, and says so)
+			[ $tools -eq 1 ] || need_tool "$name" vpn-status "has no server tools yet"
+			tools=1; began=$(date +%s)
+			remote "${sudo}/usr/local/sbin/vpn-status --watch $interval" </dev/null 2>/dev/null | awk -F'\t' '
+				function label(v) { return v=="openvpn" ? "OpenVPN" : v=="wireguard" ? "WireGuard" : v=="reality" ? "Reality" : (v in aname) ? aname[v] : v }
+				function who(d) { return (d in lab) ? d " [" lab[d] "]" : d }
+				$1=="SNAPSHOT" { now=$2; ft=0; ne=0; split("", cur); split("", st); split("", orow) }
+				$1=="ADDON" { aname[$2]=$4 }
+				# OpenVPN as the app has it: its status file is up to a minute old and its log is instant, so the log says
+				# who connects and disconnects, once, and counts for who is connected until the file is newer
+				$1=="OVPNTIME" { ft=$2 }
+				$1=="OVPN" { orow[$2]=1 }
+				$1=="EVENT" && NF>=6 { ne++; en[ne]=$4; ec[ne]=($5=="connected"); et[ne]=($2+0 > 0 ? int($2) : now); ei[ne]=$6 }
+				$1=="WG" && $7>0 && now-$7 < 180 { k=$2 SUBSEP "wireguard"; cur[k]=1; from[k]=$3 }
+				$1=="SERVICE" && $3!="missing" { st[$2]=$3 }
+				$1=="HEALTH" { mem=($4>0 ? 100*$3/$4 : 0); disk=($6>0 ? 100*$5/$6 : 0) }
+				$1=="USAGEAT" { split("", lab) }
+				$1=="LABEL" { gsub(/[[:cntrl:]]/, "", $3); lab[$2]=$3 }
+				function sorted(set, out,   k, n, i, j, t) {
+					n=0; for (k in set) out[++n]=k
+					for (i=2; i<=n; i++) { t=out[i]; for (j=i-1; j>=1 && out[j] > t; j--) out[j+1]=out[j]; out[j+1]=t }
+					return n
+				}
+				$1=="END" {
+					nq=0
+					for (i=1; i<=ne; i++) {
+						n=en[i]; d=(n in ot) ? ot[n]-et[i] : 0; if (d < 0) d=-d
+						if ((n in oc) && oc[n]==ec[i] && d < 5) continue       # logged twice
+						oc[n]=ec[i]; ot[n]=et[i]
+						q[++nq]=who(n) (ec[i] ? " connected (OpenVPN" (ei[i]!="" && ei[i]!="-" ? ", from " ei[i] : "") ")" : " disconnected (OpenVPN)")
+					}
+					for (n in oc) if (ot[n] >= ft) { if (oc[n]) orow[n]=1; else delete orow[n] }
+					for (n in orow) cur[n SUBSEP "openvpn"]=1
+					if (!seen) {
+						split("", said); for (k in cur) { split(k, p, SUBSEP); said[p[1]]=1 }
+						n=sorted(said, o); list=""; for (i=1; i<=n; i++) list=list (i>1 ? ", " : "") o[i]
+						print "INFO\twatching " name ": " (n==0 ? "nobody is connected" : n " connected (" list ")")
+					}
+					for (i=1; i<=nq; i++) print "EVENT\t" q[i]
+					if (seen) {
+						# WireGuard by its handshakes: who is new since the snapshot before, and who is gone
+						split("", on); split("", off)
+						for (k in cur) { split(k, p, SUBSEP); if (p[2]=="wireguard" && !(k in was)) on[p[1]]=1 }
+						for (k in was) { split(k, p, SUBSEP); if (p[2]=="wireguard" && !(k in cur)) off[p[1]]=1 }
+						n=sorted(on, o); for (i=1; i<=n; i++) { k=o[i] SUBSEP "wireguard"; print "EVENT\t" who(o[i]) " connected (WireGuard" (from[k]!="" && from[k]!="-" ? ", from " from[k] : "") ")" }
+						n=sorted(off, o); for (i=1; i<=n; i++) print "EVENT\t" who(o[i]) " disconnected (WireGuard)"
+						for (s in st) if ((s in wst) && st[s]!=wst[s] && (st[s]=="active" || wst[s]=="active")) print "EVENT\t" label(s) (st[s]=="active" ? " is running again" : " has stopped")
+					}
+					if (mem >= 90 && !mlow) { print "EVENT\tmemory is " int(mem) "% used"; mlow=1 } else if (mem < 85) mlow=0
+					if (disk >= 90 && !dlow) { print "EVENT\tthe disk is " int(disk) "% full"; dlow=1 } else if (disk < 85) dlow=0
+					split("", was); for (k in cur) was[k]=1
+					split("", wst); for (s in st) wst[s]=st[s]
+					seen=1; fflush()
+				}' name="$name" - | while IFS= read -r line; do events_say "$name" $notify "$line"; done || true
+			# (the stream ended and the server still answers: that isn't "can't be reached". Watched again, after
+			# a wait when it ended at once)
+			if connect "" >/dev/null 2>&1; then
+				[ "${VPNSYNC_RETRY:-15}" != 0 ] || return 1
+				[ $(( $(date +%s) - began )) -ge 30 ] || sleep "${VPNSYNC_RETRY:-15}"
+				continue
+			fi
+		fi
+		[ $lost -eq 1 ] || events_say "$name" $notify "$name can't be reached; trying again until it answers"
+		lost=1
+		[ "${VPNSYNC_RETRY:-15}" != 0 ] || return 1
+		sleep "${VPNSYNC_RETRY:-15}"
+	done
+}
+
+# history_note WORD...: a line in history.log for a command typed in a terminal (the app writes its own),
+# which is kept to 2 MB
+HISTORY="$CONFIG_DIR/history.log"
+history_note() {
+	local size
+	size=$(stat -f %z "$HISTORY" 2>/dev/null || echo 0)
+	if [ "$size" -gt 2000000 ]; then tail -c 1000000 "$HISTORY" | sed 1d > "$HISTORY.new" && mv "$HISTORY.new" "$HISTORY"; fi
+	printf '%s start vpn-sync%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${*:+ $*}" >> "$HISTORY" 2>/dev/null || true
+}
+
+# history [N] [--all]: the last commands run from this Mac, by the app, the menus or a terminal, with when
+history_cmd() {
+	local n=30 all=0 stamp rest at
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--all) all=1 ;;
+			*) [[ "$1" =~ ^[0-9]{1,4}$ ]] && [ "$1" -ge 1 ] || die "usage: vpn-sync history [N] [--all]"; n=$((10#$1)) ;;
+		esac
+		shift
+	done
+	[ -s "$HISTORY" ] || { info "nothing yet"; return 0; }
+	# what the app does by itself all day (its checks, marked background) only with --all
+	awk -v all="$all" '$2=="start" && (all || $NF != "(background)")' "$HISTORY" | tail -n "$n" | while read -r stamp _ rest; do
+		at=$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$stamp" +%s 2>/dev/null) && at=$(date -r "$at" '+%Y-%m-%d %H:%M') || at="$stamp"
+		printf '%s  %s\n' "$at" "$rest"
+	done
+}
+
+# ---------------------------------------------------------------- vpn-sync tui: the commands, from menus
+# A menu is its entries: what each says (M_T), a detail shown dimmed (M_D), its kind (M_K; h: a heading,
+# t: a line of text, e: an entry that runs a command, s: one that opens another menu) and what choosing it does
+# (M_X). An entry puts one vpn-sync command together from the helpers below (cmd, lit, arg, opt, …, go) and runs
+# it, so the menus do what the commands do and nothing else; the command is shown before, and while it runs.
+# With TUI_PLAN=1 nothing is asked or run: the same helpers write the command's form instead ("limit tokyo
+# phone [--daily SIZE]"), for the line at the foot of a menu and for "vpn-sync tui --plan".
+
+TUI_ON=0 TUI_TTY="" TUI_PLAN=0 KEY="" ROWS=24 COLS=80 PLAN="" TUI_VER=""
+M_T=() M_D=() M_K=() M_X=() M_F=() M_W=() M_N=0 M_HEAD=""
+SRV="" DEV="" TUI_ADDONS=""
+TUI_SERVERS=() TUI_OTHERS=()
+ARGS=() GONE=0
+
+# The app's appearance, in the menus (vpn-sync prefs appearance): light and dark are colors of their own, set
+# again after everything that ends a bold or dimmed stretch; auto is the terminal's own, as it comes.
+TUI_BASE=""
+tui_look() {
+	case "$(pref_get appearance)" in
+		dark) TUI_BASE=$'\033[38;5;252;48;5;235m' ;;
+		light) TUI_BASE=$'\033[38;5;236;48;5;255m' ;;
+		*) TUI_BASE="" ;;
+	esac
+}
+# tui_put FORMAT WORD...: printf, in those colors. A terminal erases with its own color, not with the one that is
+# set (Terminal doesn't; some do): so the whole screen is painted before a frame is drawn on it, and nothing in
+# the frame erases.
+TUI_FILL="" TUI_FILLED=""
+tui_put() {
+	local x r=$'\033[0m' pad i home=$'\033[H' wrapped=$'\033[?7h\033[H' k=$'\033[K' j=$'\033[J' to
+	printf -v x "$@"
+	if [ -n "$TUI_BASE" ]; then
+		x="$TUI_BASE${x//"$r"/$r$TUI_BASE}"
+		case "$x" in *"$home"*)
+			tui_size
+			if [ "$TUI_FILLED" != "$ROWS $COLS" ]; then
+				printf -v pad '%*s' "$COLS" ''; TUI_FILL="$pad"
+				for ((i = 1; i < ROWS; i++)); do TUI_FILL+=$'\n'"$pad"; done
+				TUI_FILLED="$ROWS $COLS"
+			fi
+			# (painted with lines that don't wrap; a frame that wants its lines to wrap has that back)
+			to=$'\033[?7l\033[1;1H'"$TUI_FILL"$'\033[?7h\033[1;1H'; x=${x//"$wrapped"/$to}
+			to=$'\033[?7l\033[1;1H'"$TUI_FILL"$'\033[1;1H'; x=${x//"$home"/$to} ;;
+		esac
+		x=${x//"$k"/}; x=${x//"$j"/}
+	fi
+	printf '%s' "$x"
+}
+tui_enter() { printf '\033[?1049h\033[?25l%s\033[2J' "$TUI_BASE"; stty -echo -icanon min 1 time 0; TUI_ON=1; }
+tui_leave() {
+	[ "$TUI_ON" = 1 ] || return 0
+	printf '\033[0m\033[?7h\033[?25h\033[?1049l'; stty "$TUI_TTY" 2>/dev/null || true; TUI_ON=0
+}
+tui_size() {
+	local s; s=$(stty size 2>/dev/null) || s=""
+	ROWS=${s% *}; COLS=${s#* }
+	if ! [[ "$ROWS" =~ ^[0-9]+$ && "$COLS" =~ ^[0-9]+$ ]] || [ "$ROWS" -lt 8 ] || [ "$COLS" -lt 30 ]; then ROWS=24; COLS=80; fi
+}
+
+# tui_key: the key pressed, in KEY: up down left right pgup pgdn home end enter esc bs tab, quit when the
+# terminal is gone, or the character itself
+tui_key() {
+	local c="" rest=""
+	IFS= read -rsn1 c || { KEY=quit; return 0; }
+	case "$c" in
+		"") KEY=enter ;;
+		$'\033')
+			# an arrow's other bytes are there already; after Esc itself nothing comes (0.1 s is waited for it)
+			stty min 0 time 1; rest=$(dd bs=8 count=1 2>/dev/null || true); stty min 1 time 0
+			case "$rest" in
+				"[A"|"OA") KEY=up ;; "[B"|"OB") KEY=down ;; "[C"|"OC") KEY=right ;; "[D"|"OD") KEY=left ;;
+				"[5~") KEY=pgup ;; "[6~") KEY=pgdn ;; "[H"|"OH"|"[1~") KEY=home ;; "[F"|"OF"|"[4~") KEY=end ;;
+				"") KEY=esc ;; *) KEY=other ;;
+			esac ;;
+		$'\177'|$'\010') KEY=bs ;;
+		$'\t') KEY=tab ;;
+		$'\003'|$'\004') KEY=quit ;;
+		[[:cntrl:]]) KEY=other ;;
+		*) KEY="$c" ;;
+	esac
+}
+
+# The menus' language: English, or Chinese as the app has it (vpn-sync prefs language). What is shown is written
+# in English where it's used and looked up in tui_zh, at the end of the menus; what commands say stays English.
+TUI_LANG=en TUI_CHECK=0
+# tl ENGLISH: REPLY is that text in the menus' language (tui --plan says which have none)
+tl() {
+	REPLY="$1"
+	[ "$TUI_LANG" = zh ] && [ -n "$1" ] || return 0
+	tui_zh "$1" || { [ "$TUI_CHECK" != 1 ] || printf 'untranslated: %s\n' "$1" >&2; }
+}
+tq() { [ "$TUI_CHECK" != 1 ] || tl "$1"; }
+# tui_w TEXT: W is how many columns it takes: a Chinese character takes two
+tui_w() {
+	W=${#1}
+	[ "$TUI_LANG" = zh ] || return 0
+	local x="${1//[[:ascii:]]/}"
+	x="${x//…/}"; x="${x//›/}"; x="${x//·/}"; x="${x//→/}"; x="${x//★/}"; x="${x//↑/}"; x="${x//↓/}"; x="${x//⏎/}"
+	W=$((W + ${#x}))
+}
+# tui_head: M_HEAD in the menus' language, each part of it that isn't a name
+tui_head() {
+	[ "$TUI_LANG" = zh ] || return 0
+	local rest="$M_HEAD" out="" part
+	while :; do
+		part="${rest%% › *}"
+		# (a server's or a device's name is shown as it is, also when it reads like an entry)
+		case "$part" in
+			"VPN Sync"*|"$SRV"|"$SRV ("*|"$DEV") ;;
+			*) if tui_zh "$part"; then part="$REPLY"; elif [ "$TUI_CHECK" = 1 ]; then printf 'untranslated: %s\n' "$part" >&2; fi ;;
+		esac
+		out="$out${out:+ › }$part"
+		[ "$rest" != "${rest#* › }" ] || break
+		rest="${rest#* › }"
+	done
+	M_HEAD="$out"
+}
+tui_lang() { # the language asked for (VPNSYNC_LANG), else the app's, else this Mac's; Chinese needs its characters counted as one each
+	local l="${VPNSYNC_LANG:-}" x="中"
+	[ -n "$l" ] || l=$(prefs_language)
+	TUI_LANG=en
+	case "$l" in zh*) ;; *) return 0 ;; esac
+	[ ${#x} -eq 1 ] || LC_ALL=en_US.UTF-8
+	[ ${#x} -ne 1 ] || TUI_LANG=zh
+}
+M_ADD() { # M_ADD KIND TITLE DETAIL SNIPPET [name: the title is a server's or a device's name, shown as it is]
+	if [ "${5:-}" = name ]; then REPLY="$2"; else tl "$2"; fi
+	M_T[M_N]="$REPLY"; M_F[M_N]="$REPLY $2"; tui_w "$REPLY"; M_W[M_N]=$W
+	tl "$3"; M_D[M_N]="$REPLY"; M_K[M_N]=$1; M_X[M_N]="$4"; M_N=$((M_N + 1))
+}
+H() { M_ADD h "$1" "" ""; }
+T() { M_ADD t "$1" "" ""; }
+E() { M_ADD e "$1" "$2" "cmd $3; go"; }
+S() { M_ADD s "$1" "$2" "$3"; }
+SN() { M_ADD s "$1" "$2" "$3" name; }
+
+# tui_move STEP: the next entry that way that can be chosen (sel, V and nv are tui_menu's)
+tui_move() {
+	local s=$((sel + $1))
+	while [ $s -ge 0 ] && [ $s -lt $nv ]; do
+		case "${M_K[${V[$s]}]}" in e|s) sel=$s; return 0 ;; esac
+		s=$((s + $1))
+	done
+	return 0
+}
+
+# tui_menu BUILDER: the menu that function fills, until it's left. Built again after each entry that ran.
+tui_menu() {
+	if [ "$TUI_PLAN" = 1 ]; then tui_plan_menu "$1"; return 0; fi
+	local sel=-1 top=0 find="" finding=0 build=1 i k n h r line out pad sp tw t d w nv=0 hint="" hk=-1 was pre=-1
+	local -a V
+	while :; do
+		if [ $build = 1 ]; then M_T=() M_D=() M_K=() M_X=() M_F=() M_W=() M_N=0 M_HEAD=""; "$1"; tui_head; build=0; hk=-1; fi
+		# what's shown: everything, or the entries with what was typed after /
+		V=(); nv=0; tw=0; pre=-1
+		shopt -s nocasematch
+		for ((i = 0; i < M_N; i++)); do
+			if [ -n "$find" ]; then
+				case "${M_K[$i]}" in h|t) continue ;; esac
+				[[ "${M_F[$i]}" == *"$find"* ]] || continue      # (in either language)
+				# an entry that begins with it comes before one that has it somewhere
+				if [ $sel -lt 0 ] && [ $pre -lt 0 ] && [[ "${M_T[$i]}" == "$find"* ]]; then pre=$nv; fi
+			fi
+			V[nv]=$i; nv=$((nv + 1))
+			case "${M_K[$i]}" in e|s) if [ ${M_W[$i]} -gt $tw ] && [ ${M_W[$i]} -le 38 ]; then tw=${M_W[$i]}; fi ;; esac
+		done
+		shopt -u nocasematch
+		tw=$((tw + 2))
+		if [ $sel -ge $nv ]; then sel=$((nv - 1)); fi
+		if [ $sel -lt 0 ]; then sel=-1; [ $pre -lt 0 ] || sel=$((pre - 1)); tui_move 1
+		else case "${M_K[${V[$sel]}]}" in e|s) ;; *) was=$sel; tui_move 1; [ $sel -ne $was ] || tui_move -1 ;; esac; fi
+		tui_size; h=$((ROWS - 5))
+		if [ $sel -lt $top ]; then top=$sel; fi
+		if [ $sel -ge $((top + h)) ]; then top=$((sel - h + 1)); fi
+		if [ $top -lt 0 ]; then top=0; fi
+		# a heading right above the first entry stays in sight
+		while [ $top -gt 0 ] && [ $sel -lt $((top + h - 1)) ]; do
+			case "${M_K[${V[$((top - 1))]}]}" in h|t) top=$((top - 1)) ;; *) break ;; esac
+		done
+		out=$'\033[?7l\033[H \033[1m'"$M_HEAD"$'\033[0m\033[K\n\033[K\n'
+		for ((r = 0; r < h; r++)); do
+			i=$((top + r)); line=""
+			if [ $i -lt $nv ]; then
+				k=${V[$i]}; t="${M_T[$k]}"; d="${M_D[$k]}"
+				case "${M_K[$k]}" in
+					h) line=$' \033[1;2m'"$t"$'\033[0m' ;;
+					t) line=$'   \033[2m'"$t"$'\033[0m' ;;
+					*)	w=${M_W[$k]}
+						if [ "${M_K[$k]}" = s ]; then t="$t ›"; w=$((w + 2)); fi
+						pad=$((tw - w)); [ $pad -ge 0 ] || pad=0
+						printf -v sp '%*s' "$pad" ''
+						if [ $i -eq $sel ]; then line=$' \033[7m ▸ '"$t$sp"$'\033[0m  \033[2m'"$d"$'\033[0m'
+						else line="    $t$sp"$'  \033[2m'"$d"$'\033[0m'; fi ;;
+				esac
+			fi
+			out+="$line"$'\033[K\n'
+		done
+		# the command the entry runs, in the form it has before anything is asked
+		if [ $sel -ge 0 ] && [ $sel -lt $nv ]; then k=${V[$sel]}; else k=-1; fi
+		if [ $k -ne $hk ]; then
+			hint=""; hk=$k
+			if [ $k -ge 0 ] && [ "${M_K[$k]}" = e ]; then TUI_PLAN=1; PLAN=""; eval "${M_X[$k]}" || true; TUI_PLAN=0; hint="\$ vpn-sync $PLAN"; fi
+		fi
+		out+=$'\033[K\n \033[2m'"$hint"$'\033[0m\033[K\n'
+		if [ $finding = 1 ]; then out+=" / $find"$'\033[7m \033[0m\033[K'
+		elif [ -n "$find" ]; then tl "esc: everything again"; out+=$' \033[2m/ '"$find   $REPLY"$'\033[0m\033[K'
+		else tl "↑↓ choose · ⏎ open · ← back · / find · q quit"; out+=$' \033[2m'"$REPLY"$'\033[0m\033[K'; fi
+		tui_put '%s\033[J' "$out"
+		tui_key
+		if [ $finding = 1 ]; then
+			case "$KEY" in
+				enter) finding=0; continue ;;
+				esc) finding=0; find=""; continue ;;
+				bs) if [ -n "$find" ]; then find="${find%?}"; else finding=0; fi; sel=-1; top=0; continue ;;
+				quit) tui_leave; exit 0 ;;
+				up|down|pgup|pgdn|home|end) finding=0 ;;
+				left|right|tab|other) continue ;;
+				*) find+="$KEY"; sel=-1; top=0; continue ;;
+			esac
+		fi
+		case "$KEY" in
+			up|k) tui_move -1 ;;
+			down|j) tui_move 1 ;;
+			pgup) was=$sel; sel=$((sel - h)); [ $sel -ge 0 ] || sel=-1; tui_move 1; [ $sel -ge 0 ] || sel=$was ;;
+			pgdn) was=$sel; sel=$((sel + h)); [ $sel -lt $nv ] || sel=$nv; tui_move -1; [ $sel -lt $nv ] || sel=$was ;;
+			home|g) sel=-1; tui_move 1 ;;
+			end|G) sel=$nv; tui_move -1 ;;
+			enter|right|l)
+				# (what was looked for is found: everything is there again, with that entry still chosen)
+				if [ $k -ge 0 ]; then eval "${M_X[$k]}" || true; build=1; if [ -n "$find" ]; then find=""; sel=$k; fi; fi
+				# its server was renamed or removed: back to the first menu
+				if [ "$1" != menu_home ] && [ -n "$SRV" ] && [ ! -f "$CONFIG_DIR/$SRV.conf" ]; then return 0; fi ;;
+			left|h|bs|esc)
+				if [ -n "$find" ]; then find=""; sel=-1; top=0; else return 0; fi ;;
+			/) finding=1 ;;
+			q|quit) tui_leave; exit 0 ;;
+		esac
+	done
+}
+
+# tui_show WORD...: the words of a command as they'd be typed
+tui_show() {
+	local w out=""
+	for w in "$@"; do
+		case "$w" in *[!A-Za-z0-9_./:=@%+,-]*|"") w=$(rq "$w") ;; esac
+		out="$out $w"
+	done
+	tui_put '%s' "$out"
+}
+
+# tui_run WORD...: that vpn-sync command, on the terminal's ordinary screen, where what it said stays to scroll
+# back to. Ctrl-C ends the command, not the menus.
+tui_run() {
+	local rc=0
+	tui_leave
+	printf '\n\033[1m$ vpn-sync%s\033[0m\n' "$(tui_show "$@")"
+	trap : INT
+	"$0" "$@" || rc=$?
+	if [ $rc -eq 0 ]; then tl "(done; any key goes back to the menu)"; printf '\n\033[2m%s\033[0m' "$REPLY"
+	else tl "(it ended with an error, %s; any key goes back to the menu)"; printf '\n\033[2m'"$REPLY"'\033[0m' "$rc"; fi
+	stty -echo -icanon min 1 time 0
+	tui_key
+	printf '\n'
+	tui_look      # (the command may have been the one that changes it)
+	tui_enter
+	trap - INT      # (only now: Ctrl-C once more, while this waited for a key, is a key like any other)
+}
+
+# tui_top QUESTION: the screen a question is asked on: where we are, the command so far, the question
+tui_top() {
+	tl "$1"
+	tui_put '\033[?7h\033[H\033[J \033[1m%s\033[0m\n\n \033[2m$ vpn-sync%s …\033[0m\n\n %s\n\n' "$M_HEAD" "$(tui_show ${ARGS[@]+"${ARGS[@]}"})" "$REPLY"
+}
+
+# tui_ask QUESTION: a line typed, in REPLY; fails when it's left with Esc. A file dragged in arrives with
+# backslashes before its spaces, as it would on a command line: tui_path takes them out.
+tui_ask() {
+	local text=""
+	[ "$TUI_PLAN" = 0 ] || return 1
+	while :; do
+		tui_top "$1"
+		tl "⏎ go on · esc leave it"
+		tui_put ' > %s\0337\n\n \033[2m%s\033[0m\0338\033[?25h' "$text" "$REPLY"
+		tui_key
+		case "$KEY" in
+			enter) REPLY="$text"; tui_put '\033[?25l'; return 0 ;;
+			esc|quit) tui_put '\033[?25l'; return 1 ;;
+			bs) text="${text%?}" ;;
+			$'\025') text="" ;;
+			up|down|left|right|pgup|pgdn|home|end|tab|other) ;;
+			*) text+="$KEY" ;;
+		esac
+	done
+}
+tui_path() { # REPLY as a path: no backslashes or quotes around it, and ~ as the home folder
+	local p="$REPLY"
+	p="${p%"${p##*[! ]}"}"
+	case "$p" in \'*\') p="${p#\'}"; p="${p%\'}" ;; *) p="${p//\\/}" ;; esac
+	case "$p" in "~"|"~/"*) p="$HOME${p#\~}" ;; esac
+	REPLY="$p"
+}
+
+# tui_choose QUESTION WORD...: one of them, in REPLY; fails when left
+tui_choose() {
+	local q="$1" n at=0 i w; shift; n=$#
+	[ "$TUI_PLAN" = 0 ] || return 1
+	while :; do
+		tui_top "$q"
+		i=0
+		for w in "$@"; do
+			case "$w" in "("*) tl "$w"; w="$REPLY" ;; esac      # (the words of a command stay as they're typed)
+			if [ $i -eq $at ]; then tui_put ' \033[7m ▸ %s \033[0m\n' "$w"; else tui_put '    %s\n' "$w"; fi
+			i=$((i + 1))
+		done
+		tl "↑↓ choose · ⏎ take it · esc leave it"; tui_put '\n \033[2m%s\033[0m' "$REPLY"
+		tui_key
+		case "$KEY" in
+			up|k) [ $at -le 0 ] || at=$((at - 1)) ;;
+			down|j) [ $at -ge $((n - 1)) ] || at=$((at + 1)) ;;
+			enter|right|l) REPLY="${*:$((at + 1)):1}"; return 0 ;;
+			esc|left|h|q|bs|quit) return 1 ;;
+		esac
+	done
+}
+
+# tui_yes QUESTION: y or n; fails on n, Esc and anything else but y
+tui_yes() {
+	[ "$TUI_PLAN" = 0 ] || return 1
+	tui_top "$1"
+	tl "y: yes · n or esc: no"; tui_put ' \033[2m%s\033[0m' "$REPLY"
+	tui_key
+	case "$KEY" in y|Y) return 0 ;; esac
+	return 1
+}
+
+# What an entry is made of. Once a question was left (GONE=1) the rest does nothing, and nothing runs.
+cmd() { ARGS=(${@+"$@"}); GONE=0; }
+lit() { [ "$GONE" = 1 ] || ARGS+=("$@"); }
+arg() { # arg NAME QUESTION: a word that's asked for; nothing typed leaves the command
+	[ "$GONE" = 0 ] || return 0
+	if [ "$TUI_PLAN" = 1 ]; then tq "$2"; ARGS+=("<$1>"); return 0; fi
+	if tui_ask "$2" && [ -n "$REPLY" ]; then ARGS+=("$REPLY"); else GONE=1; fi
+}
+maybe() { # maybe NAME QUESTION: a word that may be left out
+	[ "$GONE" = 0 ] || return 0
+	if [ "$TUI_PLAN" = 1 ]; then tq "$2"; ARGS+=("[$1]"); return 0; fi
+	if tui_ask "$2"; then [ -z "$REPLY" ] || ARGS+=("$REPLY"); else GONE=1; fi
+}
+opt() { # opt --OPTION NAME QUESTION: an option with a value; nothing typed leaves the option out
+	[ "$GONE" = 0 ] || return 0
+	if [ "$TUI_PLAN" = 1 ]; then tq "$3"; ARGS+=("[$1 $2]"); return 0; fi
+	if tui_ask "$3"; then [ -z "$REPLY" ] || ARGS+=("$1" "$REPLY"); else GONE=1; fi
+}
+argfile() { # argfile NAME QUESTION: a file's path, typed or dragged in
+	[ "$GONE" = 0 ] || return 0
+	if [ "$TUI_PLAN" = 1 ]; then tq "$2"; ARGS+=("<$1>"); return 0; fi
+	if tui_ask "$2" && [ -n "$REPLY" ]; then tui_path; ARGS+=("$REPLY"); else GONE=1; fi
+}
+optfile() { # optfile --OPTION NAME QUESTION
+	[ "$GONE" = 0 ] || return 0
+	if [ "$TUI_PLAN" = 1 ]; then tq "$3"; ARGS+=("[$1 $2]"); return 0; fi
+	if tui_ask "$3"; then [ -z "$REPLY" ] || { tui_path; ARGS+=("$1" "$REPLY"); }; else GONE=1; fi
+}
+pick() { # pick QUESTION WORD...: one of these words
+	[ "$GONE" = 0 ] || return 0
+	local q="$1"; shift
+	if [ "$TUI_PLAN" = 1 ]; then tq "$q"; local IFS='|'; ARGS+=("$*"); return 0; fi
+	if tui_choose "$q" "$@"; then ARGS+=("$REPLY"); else GONE=1; fi
+}
+maybepick() { # maybepick QUESTION WORD...: one of these words, or none of them
+	[ "$GONE" = 0 ] || return 0
+	local q="$1"; shift
+	if [ "$TUI_PLAN" = 1 ]; then tq "$q"; local IFS='|'; ARGS+=("[$*]"); return 0; fi
+	if tui_choose "$q" "$@" "(as it is)"; then [ "$REPLY" = "(as it is)" ] || ARGS+=("$REPLY"); else GONE=1; fi
+}
+optpick() { # optpick --OPTION QUESTION WORD...: an option with one of these values, or left out
+	[ "$GONE" = 0 ] || return 0
+	local o="$1" q="$2"; shift 2
+	if [ "$TUI_PLAN" = 1 ]; then tq "$q"; local IFS='|'; ARGS+=("[$o $*]"); return 0; fi
+	if tui_choose "$q" "$@" "(as it is)"; then [ "$REPLY" = "(as it is)" ] || ARGS+=("$o" "$REPLY"); else GONE=1; fi
+}
+among() { # among NAME QUESTION WORD...: one of these words, or another that's typed
+	[ "$GONE" = 0 ] || return 0
+	local n="$1" q="$2"; shift 2
+	if [ "$TUI_PLAN" = 1 ]; then tq "$q"; ARGS+=("<$n>"); return 0; fi
+	if [ $# -gt 0 ]; then
+		tui_choose "$q" "$@" "(another)" || { GONE=1; return 0; }
+		if [ "$REPLY" != "(another)" ]; then ARGS+=("$REPLY"); return 0; fi
+	fi
+	if tui_ask "$q" && [ -n "$REPLY" ]; then ARGS+=("$REPLY"); else GONE=1; fi
+}
+flags() { # flags --OPTION MEANING ...: options that are there or not, ticked in one list
+	[ "$GONE" = 0 ] || return 0
+	local -a f m on; local i n=0 at=0 mark
+	while [ $# -ge 2 ]; do f[n]="$1"; m[n]="$2"; on[n]=0; n=$((n + 1)); shift 2; done
+	if [ "$TUI_PLAN" = 1 ]; then for ((i = 0; i < n; i++)); do tq "${m[$i]}"; ARGS+=("[${f[$i]}]"); done; return 0; fi
+	while :; do
+		tui_top "Anything else? Most times: no, and ⏎."
+		for ((i = 0; i < n; i++)); do
+			mark="[ ]"; [ "${on[$i]}" = 0 ] || mark="[x]"
+			tl "${m[$i]}"
+			if [ $i -eq $at ]; then tui_put ' \033[7m %s %s \033[0m  \033[2m%s\033[0m\n' "$mark" "${f[$i]}" "$REPLY"
+			else tui_put '  %s %s   \033[2m%s\033[0m\n' "$mark" "${f[$i]}" "$REPLY"; fi
+		done
+		tl "↑↓ choose · space tick · ⏎ go on · esc leave it"; tui_put '\n \033[2m%s\033[0m' "$REPLY"
+		tui_key
+		case "$KEY" in
+			up|k) [ $at -le 0 ] || at=$((at - 1)) ;;
+			down|j) [ $at -ge $((n - 1)) ] || at=$((at + 1)) ;;
+			" "|x) on[at]=$((1 - ${on[$at]})) ;;
+			enter) break ;;
+			esc|left|quit) GONE=1; return 0 ;;
+		esac
+	done
+	for ((i = 0; i < n; i++)); do [ "${on[$i]}" = 0 ] || ARGS+=("${f[$i]}"); done
+}
+sure() { # sure QUESTION: asked before a command that takes something away, or that devices notice
+	[ "$GONE" = 0 ] || return 0
+	[ "$TUI_PLAN" = 0 ] || { tq "$1"; return 0; }
+	tui_yes "$1" || GONE=1
+}
+go() { # runs the command, unless a question was left
+	[ "$GONE" = 0 ] || return 0
+	if [ "$TUI_PLAN" = 1 ]; then PLAN="${ARGS[*]-}"; return 0; fi
+	tui_run ${ARGS[@]+"${ARGS[@]}"}
+}
+
+# tui_plan_menu BUILDER: every entry of that menu and of those under it, as "MENU › ENTRY<TAB>vpn-sync …"
+tui_plan_menu() {
+	local i n head; local -a t k x
+	M_T=() M_D=() M_K=() M_X=() M_F=() M_W=() M_N=0 M_HEAD=""
+	"$1"; tui_head
+	[ $M_N -gt 0 ] || return 0
+	n=$M_N; head="$M_HEAD"; t=("${M_T[@]}"); k=("${M_K[@]}"); x=("${M_X[@]}")
+	for ((i = 0; i < n; i++)); do
+		case "${k[$i]}" in
+			e) PLAN=""; eval "${x[$i]}" || true; printf '%s › %s\tvpn-sync %s\n' "$head" "${t[$i]}" "$PLAN" ;;
+			s) eval "${x[$i]}" || true ;;
+		esac
+	done
+}
+
+tui_names() { # TUI_SERVERS: every server's name
+	local f; TUI_SERVERS=()
+	for f in "$CONFIG_DIR"/*.conf; do
+		[ -f "$f" ] || continue
+		# (only what a server can be called: a name becomes part of what its entry runs)
+		f=${f##*/}; f=${f%.conf}; [[ "$f" =~ $SERVER_RE ]] || continue
+		TUI_SERVERS+=("$f")
+	done
+}
+tui_addr() { # REPLY: where server $1 was last found, or the address it was added with
+	local l ip="" host=""
+	{ read -r ip < "$CONFIG_DIR/$1.last-ip"; } 2>/dev/null || true
+	{ while IFS= read -r l; do case "$l" in HOST=*) host="${l#HOST=}" ;; esac; done < "$CONFIG_DIR/$1.conf"; } 2>/dev/null || true
+	REPLY="${ip:-$host}"
+}
+
+menu_backups() {
+	M_HEAD="VPN Sync › Backups"
+	E "Where they go, and the newest of each" "" 'backups'
+	E "Back up every server now…" "into that folder, with the passphrase from the Keychain" 'backups now; optfile --folder DIR "Into which folder? Empty: the one that is set"; opt --keep N "How many backups of each server stay? Empty: as set, or 5"'
+	E "Make those that are due" "what this Mac does every hour when that is on; nothing is asked" 'backups now --due'
+	E "Folder, how often, how many…" "the plan, which Settings → Backups in the Mac app shows too" 'backups set; optfile --folder DIR "The folder for backups? Empty: as it is"; optpick --every "How often? (as it is: none of these)" day week off; opt --keep N "How many of each server stay? Empty: as it is"; opt --skip SERVERS "Servers to leave out, with commas? Empty: none more"; opt --include SERVERS "Servers to take in again, with commas? Empty: none"'
+	E "Their passphrase…" "into this Mac's Keychain; asked for twice, not shown" 'backups passphrase'
+	H "By itself"
+	E "Is that on?" "" 'backups auto status'
+	E "Every hour, also while the app is closed" "launchd makes the backups that are due" 'backups auto on'
+	E "Only while the app is open" "" 'backups auto off'
+}
+
+menu_home() {
+	local s
+	SRV="" DEV=""      # (no server's menu: those that follow aren't left when a server is gone)
+	M_HEAD="VPN Sync${TUI_VER:+ $TUI_VER}"
+	H "Servers"
+	if [ "$TUI_PLAN" = 1 ]; then SN "SERVER" "" 'SRV=SERVER; tui_menu menu_server'
+	else
+		tui_names
+		for s in ${TUI_SERVERS[@]+"${TUI_SERVERS[@]}"}; do tui_addr "$s"; SN "$s" "$REPLY" "SRV=$s; tui_menu menu_server"; done
+		[ ${#TUI_SERVERS[@]} -gt 0 ] || T "none yet: Add a server, below"
+	fi
+	H "All servers"
+	E "Sync" "each server's profiles to the Desktop, with its address as it is now" ''
+	E "Check" "what a sync would change; changes nothing" '--check'
+	E "Data usage" "today and this month, for each device" 'usage'
+	E "Limits and pauses" "only the devices that have one" 'limits'
+	E "Ports" "what each server listens on, and where its devices come from" 'ports'
+	E "Doctor" "this Mac's setup and every server, checked; changes nothing" 'doctor'
+	E "How many are online" "in one line, as the app's menu bar says it" 'online'
+	E "Do the VPN ports answer from here?" "a real handshake to each, from this network: what is blocked on the way" 'reach'
+	E "Keep checking the ports…" "again and again, as the app does: what changed is said. Until Ctrl-C" 'reach; opt --interval SECONDS "Every how many seconds? 300 is the app'"'"'s 5 minutes; 30 or more. Empty: one time"; flags --notify "also a notification of this Mac"'
+	S "Backups" "every server into one folder: where, how often, by itself" 'tui_menu menu_backups'
+	H "This Mac"
+	E "Add a server…" "" 'server add; arg NAME "A name for it: letters, digits, - and _"; opt --host HOST "Its address: an IP or a host name. Empty when it is only reached through another server"; lit --key; argfile FILE "Its private key, like the .pem from Lightsail: type the path, or drag the file here"; opt --user USER "The user to log in as. Empty: ubuntu"; opt --port PORT "Its SSH port. Empty: 22"; opt --jump SERVER "The server it is reached through. Empty: none, it is reached directly"; opt --private-ip IP "Its private IP, when it is reached through another server. Empty: none"; opt --region REGION "Its Lightsail region, like ap-northeast-1. Empty: it is not on Lightsail"'
+	E "Servers, listed" "name, address, user and the server each is reached through" 'server list'
+	E "A host key…" "the fingerprint a server shows, before it is added" 'server hostkey; opt --host HOST "The address of the server. Empty: it is reached through another server"; opt --port PORT "Its SSH port. Empty: 22"; opt --jump SERVER "The server it is reached through. Empty: none"; opt --private-ip IP "Its private IP, when it is reached through another server. Empty: none"'
+	S "Lightsail key" "for new addresses, start and stop, the firewall, snapshots" 'tui_menu menu_awskey'
+	S "Countries" "the table that says where a device connects from" 'tui_menu menu_geo'
+	S "How things look" "language, appearance, units, devices under their person: the app's own choices" 'tui_menu menu_prefs'
+	E "Export for the iPhone…" "the servers in one file for the iPhone app, sealed with a passphrase" 'iphone; flags --no-key "without the Lightsail key" --airdrop "open the AirDrop window for it" --show "show it in the Finder"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
+	E "The Mac app…" "is it running; open it; have it quit" 'app; pick "What of the Mac app?" status open quit'
+	E "Set up completion for zsh" "adds to ~/.zshrc what makes a tab complete commands, servers and devices" 'completion install'
+	E "Completion for zsh" "those lines themselves" 'completion zsh'
+	E "History" "the last commands run from this Mac, with when" 'history; maybe N "How many? Empty: 30"; flags --all "also what the app checks by itself"'
+	E "Every command" "what vpn-sync help says" 'help'
+	E "Version" "" 'version'
+}
+
+menu_prefs() {
+	M_HEAD="VPN Sync › How things look"
+	T "The app's own choices on this Mac: set here, they are set there."
+	E "As they are" "language, appearance, units, grouping, pinned devices, what devices are" 'prefs'
+	E "Language…" "of the app and of these menus" 'prefs language; pick "Which language?" system en zh'
+	E "Appearance…" "light or dark, in the app and in these menus; auto: as the Mac and the terminal are" 'prefs appearance; pick "Light or dark?" auto light dark'
+	E "Units…" "speeds in MB/s or Mbit/s" 'prefs units; pick "bytes: MB/s. bits: Mbit/s" bytes bits'
+	E "Devices under their person…" "in vpn-sync usage and the app's list" 'prefs group; pick "Under the person they belong to?" on off'
+	E "Warn before a limit…" "the app warns then, and vpn-sync usage says near its limit" 'prefs warn; pick "At how much of a limit, in percent?" off 50 70 80 90'
+	E "The app's notifications…" "on this Mac" 'prefs notify; pick "Notifications from the app?" on off'
+	E "Its notifications about limits…" "" 'prefs limit-notify; pick "Notifications about usage limits?" on off'
+	E "Limits in the menu bar…" "in the app's item there" 'prefs menubar; pick "Limits in the menu bar item?" on off'
+	E "Live monitoring in the app…" "" 'prefs live; pick "Live monitoring?" on off'
+}
+
+menu_awskey() {
+	M_HEAD="VPN Sync › Lightsail key"
+	E "Is a key saved?" "" 'aws status'
+	E "Save a key…" "asks for its ID and secret, and keeps them in the Keychain" 'aws set'
+	E "Remove the key" "" 'aws remove; sure "Remove the Lightsail key from the Keychain?"'
+	E "The policy a key needs" "to paste where you make the key, in AWS IAM" 'aws policy'
+}
+
+menu_geo() {
+	M_HEAD="VPN Sync › Countries"
+	E "Download the latest table" "public domain, about 10 MB; no address leaves this Mac" 'geo update'
+	E "Where is an address?…" "" 'geo lookup; arg IP "An IPv4 address"'
+}
+
+menu_server() {
+	tui_addr "$SRV"
+	M_HEAD="VPN Sync › $SRV${REPLY:+ ($REPLY)}"
+	H "Profiles"
+	E "Sync" "its profiles to the Desktop, with its address as it is now" '"$SRV"'
+	E "Check" "what a sync would change; changes nothing" '--check "$SRV"'
+	E "Sync with another address…" "when the server can not be found by itself" '--ip; arg ADDRESS "The IPv4 address of the server"; lit "$SRV"'
+	E "Sync, and leave OpenVPN Connect alone" "its saved profiles stay as they are" '--no-apps "$SRV"'
+	S "Devices" "add, remove, limits, hours, keys, links" 'tui_menu menu_devices'
+	S "People" "devices that count together" 'tui_menu menu_people'
+	H "Now"
+	E "Live" "who is connected, from where and how fast, and how the server is; until Ctrl-C" 'live "$SRV"; opt --interval SECONDS "Again every how many seconds? Empty: 3"'
+	E "Who is connected" "the same, one time" 'live "$SRV" --once'
+	E "What happens, as it happens" "a line when a device connects or leaves, a VPN stops, memory or disk runs low; until Ctrl-C" 'events "$SRV"; flags --notify "a notification of this Mac too"; opt --interval SECONDS "Looked at every how many seconds? Empty: 5"'
+	E "How many are online" "in one line" 'online "$SRV"'
+	E "Do its ports answer from here?" "a real handshake to each VPN port, from this network" 'reach "$SRV"'
+	E "Keep checking its ports…" "again and again: what changed is said. Until Ctrl-C" 'reach "$SRV"; opt --interval SECONDS "Every how many seconds? 300 is the app'"'"'s 5 minutes; 30 or more. Empty: one time"; flags --notify "also a notification of this Mac"'
+	E "Traffic" "what went through it today, this month and each day" 'traffic "$SRV"; opt --days N "How many days back, up to 30? Empty: 30"'
+	E "Data usage" "today and this month, for each device" 'usage "$SRV"'
+	E "Limits and pauses" "only the devices that have one" 'limits "$SRV"'
+	E "Data usage, as the server reports it" "" 'usage "$SRV" --raw'
+	E "A snapshot, as the server reports it" "what the apps read" 'status "$SRV"'
+	E "Snapshots, as the server reports them" "one every few seconds, until Ctrl-C" 'watch "$SRV"; opt --interval SECONDS "A snapshot every how many seconds? Empty: 3"'
+	S "Reports" "the last 24 hours, networks, speed" 'tui_menu menu_reports'
+	H "The server"
+	S "Services" "start, stop or restart a VPN; reboot" 'tui_menu menu_services'
+	S "Ports" "move a VPN, a second OpenVPN port, a second SSH port" 'tui_menu menu_ports'
+	S "Add-ons" "more VPNs and services" 'tui_menu menu_addons'
+	S "Reality" "the site it looks like, and XHTTP" 'tui_menu menu_reality'
+	S "Subscriptions" "one address for each device" 'tui_menu menu_sub'
+	S "Updates" "restarts, security updates, newer Xray and sing-box" 'tui_menu menu_update'
+	S "Alerts" "messages the server sends by itself" 'tui_menu menu_alerts'
+	S "Backup" "an encrypted file of its VPNs, and a server set up from one" 'tui_menu menu_backup'
+	S "Lightsail" "start, stop, static IP, snapshots, data allowance" 'tui_menu menu_aws'
+	S "Its entry on this Mac" "address, key, name; install; remove" 'tui_menu menu_entry'
+}
+
+menu_devices() {
+	local d list="" pass note k
+	M_HEAD="VPN Sync › $SRV › Devices"
+	if [ "$TUI_PLAN" = 1 ]; then SN "DEVICE" "" 'DEV=DEVICE; tui_menu menu_device'
+	else
+		list=$(completion_cmd devices "$SRV" 2>/dev/null) || list=""
+		# (a file in the Desktop folder with another kind of name is no device, and never part of what an entry runs)
+		prefs_look "$SRV"
+		# (what each is: as the user said, else as the apps work it out)
+		local worked; worked=$({ kinds_kept "$SRV"; printf '%s\n' "$list" | sed 's/^/ASK	/'; } | awk -F'\t' "$AWK_KIND"'$1=="DEVINFO" { plat[$2]=$3 } $1=="ASK" && $2!="" { k=kindlabel(kindof($2, plat[$2])); if (k != "") printf "%s=%s|", $2, k }')
+		for pass in 1 2; do
+			while IFS= read -r d; do
+				[[ "$d" =~ $NAME_RE ]] || continue
+				note=""; k="|$d="
+				case "|$P_KINDS" in *"$k"*) note="|$P_KINDS"; note=${note#*"$k"}; tl "${note%%|*}"; note="$REPLY" ;;
+				*) case "|$worked" in *"$k"*) note="|$worked"; note=${note#*"$k"}; tl "${note%%|*}"; note="$REPLY" ;; esac ;;
+				esac
+				case " $P_PINS" in *" $d "*) [ $pass = 1 ] || continue; note="★${note:+ · $note}" ;; *) [ $pass = 2 ] || continue ;; esac
+				SN "$d" "$note" "DEV=$d; tui_menu menu_device"
+			done <<< "$list"
+		done
+		[ -n "$list" ] || T "none known yet: a sync brings them"
+		S "A device that is not listed…" "" 'if tui_ask "The name of the device" && [[ "$REPLY" =~ $NAME_RE ]]; then DEV=$REPLY; tui_menu menu_device; fi'
+	fi
+	H "Change"
+	E "Add devices…" "on every VPN at once; then syncs" '--add; arg NAMES "Their names, with commas between them: letters, digits, - and _, up to 15"; lit "$SRV"'
+	E "Remove devices…" "revokes them on every VPN; then syncs" '--remove; arg NAMES "Their names, with commas between them"; lit "$SRV"; sure "Remove them from $SRV? Their profiles stop working."'
+}
+
+menu_device() {
+	local s
+	M_HEAD="VPN Sync › $SRV › $DEV"
+	TUI_OTHERS=()
+	for s in ${TUI_SERVERS[@]+"${TUI_SERVERS[@]}"}; do [ "$s" = "$SRV" ] || TUI_OTHERS+=("$s"); done
+	H "Data and time"
+	E "Its usage and limit" "" 'limit "$SRV" "$DEV"'
+	E "Set a limit…" "" 'limit "$SRV" "$DEV"; opt --daily SIZE "The most in a day, like 500MB or 2GB. 0: none. Empty: as it is"; opt --monthly SIZE "The most in a month, like 50GB. 0: none. Empty: as it is"; optpick --action "At the limit:" alert pause'
+	E "Remove its limit" "" 'limit "$SRV" "$DEV" --clear'
+	E "Pause" "its traffic is blocked; it stays connected, and nothing is revoked" 'pause "$SRV" "$DEV"'
+	E "Resume" "" 'resume "$SRV" "$DEV"'
+	E "Last day…" "the last day it has internet" 'expire "$SRV" "$DEV"; arg DAY "Its last day with internet: a date like 2027-01-31, 30d for 30 days from today, or never"'
+	E "Internet hours…" "when it has internet" 'hours "$SRV" "$DEV"; arg HOURS "When it has internet, like 1-5 07:00-22:00;6-7 08:00-23:30 (1 is Monday), or always"'
+	E "Speed cap…" "its top speed on OpenVPN and WireGuard" 'cap "$SRV" "$DEV"; opt --down MBIT "The most it downloads, in Mbit/s. 0: no cap. Empty: as it is"; opt --up MBIT "The most it uploads, in Mbit/s. 0: no cap. Empty: as it is"'
+	E "Remove its speed cap" "" 'cap "$SRV" "$DEV" --clear'
+	E "The last 24 hours" "connects, drops and why" 'report "$SRV" "$DEV"; opt --hours N "How many hours back, up to 168? Empty: 24"'
+	H "Who it is"
+	E "Label…" "what to call it; its name stays" 'label "$SRV" "$DEV"; arg TEXT "What to call it"'
+	E "Remove its label" "" 'label "$SRV" "$DEV" --clear'
+	E "Person…" "whose it is: their devices count together" 'person "$SRV" set "$DEV"; arg PERSON "Whose it is. none: nobody"'
+	E "What it is…" "a Mac, an iPhone, a TV: as the app shows it. auto: worked out from its name" 'prefs kind "$SRV" "$DEV"; pick "What is it?" '"$KINDS"' auto'
+	E "Pin it" "first in the lists of its server, here and in the app" 'prefs pin "$SRV" "$DEV"'
+	E "Take its pin off" "" 'prefs pin "$SRV" "$DEV" off'
+	H "Keys and profiles"
+	E "Its profiles, links and QR codes" "what the last sync left on this Mac" 'show "$SRV" "$DEV"'
+	E "Open their folder" "" 'show "$SRV" "$DEV" --open'
+	E "Show its QR codes…" "to scan with the phone" 'show "$SRV" "$DEV" --qr; maybe VPN "Of which VPN: wireguard, reality, hysteria2…? Empty: all it has"'
+	E "Open a profile in its app…" "OpenVPN Connect or WireGuard on this Mac takes it in" 'show "$SRV" "$DEV" --import; pick "Which profile?" openvpn wireguard'
+	E "Copy a link or a profile…" "to the clipboard" 'show "$SRV" "$DEV" --copy; maybe VPN "Of which VPN: openvpn, wireguard, reality, hysteria2…? Empty: its link, when it has one"'
+	E "Replace its keys…" "for a lost phone: new keys on every VPN, settings kept" 'rekey "$SRV" "$DEV"; sure "Replace the keys of $DEV? Its profiles, subscription address and setup link stop working until it has the new ones."'
+	E "China-direct profiles" "copies that send China's addresses past the VPN" 'split "$SRV" "$DEV"'
+	E "Remove it…" "revokes it on every VPN; then syncs" '--remove "$DEV" "$SRV"; sure "Remove $DEV from $SRV? Its profiles stop working."'
+	H "Subscription"
+	E "Its address" "one https address with its servers" 'sub "$SRV" link "$DEV"'
+	E "A new address…" "the old one stops working" 'sub "$SRV" rotate "$DEV"; sure "Give $DEV a new subscription address? The old one stops working."'
+	E "One-time setup link…" "a page with its profiles and QR codes, to send to whoever has it" 'sub "$SRV" invite "$DEV"; opt --hours N "Good for how many hours? Empty: 24"'
+	E "Take the setup link back" "" 'sub "$SRV" uninvite "$DEV"'
+	E "Add it to an address on another server…" "whoever has that address gets these servers too" 'sub "$SRV" push "$DEV"; among OTHER_SERVER "The other server" ${TUI_OTHERS[@]+"${TUI_OTHERS[@]}"}; maybe NAME_THERE "The name of the device there. Empty: the same"'
+}
+
+menu_people() {
+	M_HEAD="VPN Sync › $SRV › People"
+	E "Who has which devices" "and their data together" 'person "$SRV" list'
+	E "Give a device to a person…" "" 'person "$SRV" set; arg DEVICE "The name of the device"; arg PERSON "Whose it is. none: nobody"'
+	E "A limit for a person…" "all of their devices together" 'person "$SRV" limit; arg PERSON "The person"; opt --daily SIZE "The most in a day, like 2GB. 0: none. Empty: as it is"; opt --monthly SIZE "The most in a month, like 50GB. 0: none. Empty: as it is"; optpick --action "At the limit:" alert pause'
+	E "Remove a limit…" "" 'person "$SRV" limit; arg PERSON "The person"; lit --clear'
+	E "A last day for a person…" "" 'person "$SRV" expire; arg PERSON "The person"; arg DAY "Their last day with internet: a date like 2027-01-31, 30d, or never"'
+	E "Pause a person…" "all of their devices" 'person "$SRV" pause; arg PERSON "The person"'
+	E "Resume a person…" "" 'person "$SRV" resume; arg PERSON "The person"'
+}
+
+menu_reports() {
+	M_HEAD="VPN Sync › $SRV › Reports"
+	E "The last 24 hours" "connects, drops and why, VPN and server faults" 'report "$SRV"; opt --hours N "How many hours back, up to 168? Empty: 24"'
+	E "The report, as the server gives it" "" 'report "$SRV" --raw; opt --hours N "How many hours back, up to 168? Empty: 24"'
+	E "Networks" "which VPN works from which network, the last 7 days" 'networks "$SRV"'
+	E "Networks, as the server gives them" "" 'networks "$SRV" --raw'
+	E "Speed test" "latency, download and upload, and through the VPN this Mac is on" 'speed "$SRV"; opt --mb N "How many megabytes to send each way? Empty: 20"'
+}
+
+menu_services() {
+	M_HEAD="VPN Sync › $SRV › Services"
+	E "How each one is" "running, stopped or failed" 'service "$SRV" all status'
+	E "Start, stop or restart…" "a VPN, an add-on, or all of them" 'service "$SRV"; among VPN "Which one?" all openvpn wireguard reality $TUI_ADDONS; pick "And do what?" restart start stop status; case "${ARGS[3]-}" in stop|restart) sure "That disconnects its devices for a moment, or until it is started again. Go on?" ;; esac'
+	E "Reboot the server…" "back within a minute, most times" 'reboot "$SRV"; sure "Reboot $SRV? Every device disconnects until it is back."'
+}
+
+menu_ports() {
+	M_HEAD="VPN Sync › $SRV › Ports"
+	E "What it listens on" "and each connected device's VPN, port and address" 'ports "$SRV"'
+	H "Move a VPN"
+	E "OpenVPN to another port…" "server, firewall and every profile; devices need the new profiles" 'ports set "$SRV" openvpn; arg PORT "The new port, 1-65535"; maybepick "And its protocol:" tcp udp; flags --no-firewall "leave the Lightsail firewall to you" --no-snapshot "no Lightsail snapshot first"; sure "Move OpenVPN? Devices need their new profiles afterwards."'
+	E "WireGuard to another port…" "" 'ports set "$SRV" wireguard; arg PORT "The new port, 1-65535"; flags --no-firewall "leave the Lightsail firewall to you" --no-snapshot "no Lightsail snapshot first"; sure "Move WireGuard? Devices need their new profiles afterwards."'
+	E "Reality to another port…" "" 'ports set "$SRV" reality; arg PORT "The new port, 1-65535"; flags --no-firewall "leave the Lightsail firewall to you" --no-snapshot "no Lightsail snapshot first"; sure "Move Reality? Devices need their new links afterwards."'
+	H "More ways in"
+	E "A second OpenVPN port…" "clients switch to it when the first is blocked" 'ports fallback "$SRV" on; maybepick "Its protocol (as it is: the other one than the first port has):" tcp udp; maybe PORT "Its port. Empty: 1194 for UDP, 443 for TCP"; flags --no-profiles "change only the server, not the profiles" --no-snapshot "no Lightsail snapshot first"'
+	E "No second OpenVPN port" "" 'ports fallback "$SRV" off; flags --no-profiles "change only the server, not the profiles" --no-snapshot "no Lightsail snapshot first"'
+	E "The second SSH port: is it on?" "" 'ssh-port "$SRV" status'
+	E "A second SSH port…" "keys only, for networks that block the first" 'ssh-port "$SRV" on; maybe PORT "Its port, 1024-65535. Empty: 8447"'
+	E "No second SSH port" "" 'ssh-port "$SRV" off'
+	H "Lightsail"
+	E "Allow every VPN port in the Lightsail firewall" "" 'ports open "$SRV"'
+}
+
+menu_addons() {
+	M_HEAD="VPN Sync › $SRV › Add-ons"
+	E "What there is" "and what is installed" 'addon "$SRV" catalog'
+	E "What is installed" "" 'addon "$SRV" list'
+	E "Install…" "" 'addon "$SRV" install; among ID "Which one?" $TUI_ADDONS; opt --port N "Its port. Empty: the one it has by itself"'
+	E "Remove…" "takes out what it installed" 'addon "$SRV" uninstall; among ID "Which one?" $TUI_ADDONS; sure "Remove it? Devices that use it stop working on it."'
+	E "About an installed one…" "its port, its page and login, what it reports" 'addon "$SRV" info; among ID "Which one?" $TUI_ADDONS'
+	H "Hysteria2"
+	E "Port hopping…" "a range of UDP ports led to its own, named in its links" 'addon "$SRV" hop hysteria2 on; maybe FROM-TO "The range of UDP ports. Empty: 20000-20199"'
+	E "No port hopping" "" 'addon "$SRV" hop hysteria2 off'
+	H "Your own"
+	E "Install a script of your own…" "it runs as root; VPN Sync then manages its services and ports" 'addon "$SRV" custom; arg ID "An id for it: 2-24 of a-z, 0-9 and -, starting with a letter"; lit --name; arg NAME "Its name"; lit --kind; pick "What is it?" vpn service; opt --ports PORTS "The ports it listens on, like udp 51820 tcp 8080. Empty: none"; opt --unit UNIT "Its systemd unit. Empty: none"; optfile --file FILE "The script: type its path or drag the file here. Empty: it comes from an address"; opt --url URL "Or its https address. Empty when it is a file"; flags --no-snapshot "no Lightsail snapshot first"; sure "Run this script as root on $SRV?"'
+}
+
+menu_reality() {
+	M_HEAD="VPN Sync › $SRV › Reality"
+	E "How it is set" "its port, the site it looks like, XHTTP" 'reality "$SRV" status'
+	E "Look like another site…" "devices need their new links afterwards" 'reality "$SRV" site; arg HOST "The site, like www.example.com: one that answers on port 443 with TLS 1.3"; sure "Change the site? Devices need their new links afterwards."'
+	E "XHTTP on…" "a second way in, over HTTP requests, for networks that cut the first" 'reality "$SRV" xhttp on; maybe PORT "Its port. Empty: 8448"'
+	E "XHTTP off" "" 'reality "$SRV" xhttp off'
+}
+
+menu_sub() {
+	M_HEAD="VPN Sync › $SRV › Subscriptions"
+	E "Are they on?" "" 'sub "$SRV" status'
+	E "Turn them on…" "a Let's Encrypt certificate for the server's address; needs TCP 80 and 8446" 'sub "$SRV" on --accept-tos; sure "This makes a Let’s Encrypt account for $SRV, and you accept Let’s Encrypt’s terms of service. Go on?"'
+	E "Turn them off…" "every address stops working" 'sub "$SRV" off; sure "Turn subscriptions off on $SRV? Every address stops working."'
+	E "Setup links that are out" "" 'sub "$SRV" invites'
+	T "A device's address and setup link are on its own page, under Devices."
+}
+
+menu_update() {
+	M_HEAD="VPN Sync › $SRV › Updates"
+	E "What waits" "a restart, security updates, newer versions, as last found" 'update "$SRV" status'
+	E "Look for updates" "" 'update "$SRV" check'
+	E "Look for updates, and ask for versions now" "otherwise newer versions are asked for every 6 hours" 'update "$SRV" check --now'
+	E "Install a newer version…" "one that does not start is taken back" 'update "$SRV" apply; pick "Of what?" all xray sing-box'
+	E "Update the server tools" "to this Mac's version; the VPNs stay as they are" 'update "$SRV" tools'
+}
+
+menu_alerts() {
+	M_HEAD="VPN Sync › $SRV › Alerts"
+	E "Are they on?" "" 'alerts "$SRV" status'
+	E "Set them up…" "then asks for the address and its secrets" 'alerts "$SRV" set; pick "Where do they go?" ntfy telegram webhook; optpick --lang "In which language?" en zh-Hans'
+	E "Send a test" "" 'alerts "$SRV" test'
+	E "Turn them off" "" 'alerts "$SRV" off'
+}
+
+menu_backup() {
+	M_HEAD="VPN Sync › $SRV › Backup"
+	E "Back up…" "keys, devices, limits and usage, in an encrypted file; asks for a passphrase" 'backup "$SRV"; argfile FILE "The file to write, like ~/tokyo.vpnbackup"'
+	E "Back up into the backups folder" "with the passphrase from the Keychain; the older ones go" 'backups now "$SRV"'
+	E "What is in a backup?…" "" 'backup --show; argfile FILE "The backup: type its path or drag the file here"'
+	E "Set this server up from a backup…" "the same VPNs on the same ports, and profiles with its address" 'restore "$SRV"; argfile FILE "The backup: type its path or drag the file here"; flags --replace "also when this server has VPNs: its devices then are those in the backup" --no-snapshot "no Lightsail snapshot first"; sure "Set $SRV up from this backup?"'
+}
+
+menu_aws() {
+	M_HEAD="VPN Sync › $SRV › Lightsail"
+	E "Is it running?" "running, stopped, stopping or pending, and its address" 'aws state "$SRV"'
+	E "Its address, as Lightsail has it" "" 'aws ip "$SRV"'
+	E "Data allowance" "this month's data against the plan" 'aws allowance "$SRV"'
+	H "Power"
+	E "Start…" "and open the ports a stop closed" 'aws start "$SRV"; flags --wait "wait until it is running" --keep-ports "leave the firewall alone"'
+	E "Stop…" "every device disconnects; its VPN ports are closed in the firewall" 'aws stop "$SRV"; flags --keep-ports "leave the firewall alone" --dry-run "only say which rules it would close"; sure "Stop $SRV? Every device disconnects. Without a static IP it comes back with a new address."'
+	E "Restart…" "stop and start, for a server that does not answer; the firewall stays as it is" 'aws restart "$SRV"; sure "Stop $SRV and start it again? Every device disconnects until it is back."'
+	H "Address"
+	E "Give it a static IP…" "free while attached; the address changes once, then stays" 'aws static-ip "$SRV"; flags --dry-run "only say what it would do"; sure "Give $SRV a static IP? Its address changes once."'
+	H "Snapshots"
+	E "Take a snapshot…" "only the newest finished one is kept; Lightsail charges for them" 'aws snapshot "$SRV"; maybe REASON "A word to name it by. Empty: manual"'
+	E "Its snapshots" "" 'aws snapshots "$SRV"'
+	H "Lightsail itself"
+	E "Open the Lightsail console" "its region's page, in the browser" 'aws console "$SRV"'
+}
+
+menu_entry() {
+	M_HEAD="VPN Sync › $SRV › Its entry on this Mac"
+	E "Doctor" "its key, whether it answers, its tools, services, disk, clock, memory" 'doctor "$SRV"'
+	E "What is installed" "as KEY=VALUE lines" 'server probe "$SRV"'
+	E "Edit…" "what is left empty stays as it is" 'server edit "$SRV"; opt --host HOST "Its address: an IP or a host name. Empty: as it is"; opt --user USER "The user to log in as. Empty: as it is"; optfile --key FILE "Its private key: type the path or drag the file here. Empty: as it is"; opt --port PORT "Its SSH port. Empty: as it is"; opt --alt-port PORT "The second SSH port to try, or none. Empty: as it is"; opt --jump SERVER "The server it is reached through, or none. Empty: as it is"; opt --private-ip IP "Its private IP. Empty: as it is"; opt --region REGION "Its Lightsail region, or none. Empty: as it is"'
+	E "Rename…" "its Desktop folder too" 'server rename "$SRV"; arg NEW "Its new name: letters, digits, - and _"'
+	E "Install the VPNs and the server tools…" "what is installed already is kept; then syncs" 'server install "$SRV"; optpick --openvpn-proto "OpenVPN over:" tcp udp; opt --openvpn-port N "OpenVPN port. Empty: 443 for TCP, 1194 for UDP"; opt --wireguard-port N "WireGuard port. Empty: 51820"; opt --dns 1-7 "DNS for the devices: 1 what the server uses, 2 Google, 3 1.1.1.1, 4 OpenDNS, 5 Quad9, 6 Gcore, 7 AdGuard. Empty: 3"; opt --client NAME "The first device. Empty: client"; opt --reality-port N "Reality port, when it is installed. Empty: 8443"; flags --reality "also VLESS + Reality" --no-openvpn "without OpenVPN" --no-wireguard "without WireGuard" --no-snapshot "no Lightsail snapshot first"'
+	E "Export it for the iPhone…" "this server in a file for the iPhone app, sealed with a passphrase" 'iphone "$SRV"; flags --no-key "without the Lightsail key"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
+	E "Remove it from this Mac…" "the server itself is not touched" 'server remove "$SRV"; sure "Remove $SRV from this Mac? The server itself stays as it is."'
+}
+
+# tui_zh ENGLISH: REPLY is it in Chinese; fails when there is none. (A line for each text of the menus: the tests
+# say which is missing, and which is no longer used.)
+tui_zh() {
+	case "$1" in
+	'Servers') REPLY='服务器' ;;
+	'All servers') REPLY='所有服务器' ;;
+	'Sync') REPLY='同步' ;;
+	'each server'\''s profiles to the Desktop, with its address as it is now') REPLY='把每台服务器的配置文件放到桌面，并用上它现在的地址' ;;
+	'Check') REPLY='检查' ;;
+	'what a sync would change; changes nothing') REPLY='同步会改动什么；不做任何更改' ;;
+	'Data usage') REPLY='流量用量' ;;
+	'today and this month, for each device') REPLY='每台设备今天和本月的用量' ;;
+	'Limits and pauses') REPLY='限额与暂停' ;;
+	'only the devices that have one') REPLY='只列出有限额或暂停的设备' ;;
+	'Ports') REPLY='端口' ;;
+	'what each server listens on, and where its devices come from') REPLY='每台服务器监听的端口，以及它的设备从哪里连接' ;;
+	'Doctor') REPLY='体检' ;;
+	'this Mac'\''s setup and every server, checked; changes nothing') REPLY='检查这台 Mac 的设置和每台服务器；不做任何更改' ;;
+	'How many are online') REPLY='多少设备在线' ;;
+	'in one line, as the app'\''s menu bar says it') REPLY='一行文字，和 App 菜单栏里的数字一样' ;;
+	'Do the VPN ports answer from here?') REPLY='从这里能连上 VPN 端口吗？' ;;
+	'a real handshake to each, from this network: what is blocked on the way') REPLY='从当前网络对每个端口做一次真实握手：看哪些在途中被拦截' ;;
+	'Keep checking the ports…') REPLY='持续检查端口…' ;;
+	'again and again, as the app does: what changed is said. Until Ctrl-C') REPLY='像 App 那样一遍遍检查：有变化时才说。按 Ctrl-C 结束' ;;
+	'Backups') REPLY='备份' ;;
+	'every server into one folder: where, how often, by itself') REPLY='所有服务器备份到一个文件夹：放在哪里、多久一次、自动进行' ;;
+	'This Mac') REPLY='这台 Mac' ;;
+	'Add a server…') REPLY='添加服务器…' ;;
+	'Servers, listed') REPLY='服务器列表' ;;
+	'name, address, user and the server each is reached through') REPLY='名称、地址、用户，以及经由哪台服务器连接' ;;
+	'A host key…') REPLY='主机密钥…' ;;
+	'the fingerprint a server shows, before it is added') REPLY='添加服务器之前，查看它出示的指纹' ;;
+	'Lightsail key') REPLY='Lightsail 密钥' ;;
+	'for new addresses, start and stop, the firewall, snapshots') REPLY='用于新地址、启动和停止、防火墙、快照' ;;
+	'Countries') REPLY='国家和地区' ;;
+	'the table that says where a device connects from') REPLY='用来判断设备从哪里连接的表' ;;
+	'How things look') REPLY='显示方式' ;;
+	'language, appearance, units, devices under their person: the app'\''s own choices') REPLY='语言、外观、单位、设备按人员归类：都是 App 自己保存的选择' ;;
+	'Export for the iPhone…') REPLY='导出到 iPhone…' ;;
+	'the servers in one file for the iPhone app, sealed with a passphrase') REPLY='把服务器放进一个给 iPhone App 用的文件，用口令加密' ;;
+	'Set up completion for zsh') REPLY='为 zsh 设置补全' ;;
+	'adds to ~/.zshrc what makes a tab complete commands, servers and devices') REPLY='在 ~/.zshrc 中加入内容，让 Tab 补全命令、服务器和设备' ;;
+	'Completion for zsh') REPLY='zsh 补全脚本' ;;
+	'those lines themselves') REPLY='就是那些内容本身' ;;
+	'History') REPLY='历史记录' ;;
+	'the last commands run from this Mac, with when') REPLY='这台 Mac 最近运行过的命令及时间' ;;
+	'Every command') REPLY='所有命令' ;;
+	'what vpn-sync help says') REPLY='vpn-sync help 的内容' ;;
+	'Version') REPLY='版本' ;;
+	'Profiles') REPLY='配置文件' ;;
+	'its profiles to the Desktop, with its address as it is now') REPLY='把它的配置文件放到桌面，并用上它现在的地址' ;;
+	'Sync with another address…') REPLY='用另一个地址同步…' ;;
+	'when the server can not be found by itself') REPLY='在无法自动找到服务器时使用' ;;
+	'Sync, and leave OpenVPN Connect alone') REPLY='同步，但不改动 OpenVPN Connect' ;;
+	'its saved profiles stay as they are') REPLY='它保存的配置文件保持原样' ;;
+	'Devices') REPLY='设备' ;;
+	'add, remove, limits, hours, keys, links') REPLY='添加、移除、限额、时段、密钥、链接' ;;
+	'People') REPLY='人员' ;;
+	'devices that count together') REPLY='用量合并计算的设备' ;;
+	'Now') REPLY='现在' ;;
+	'Live') REPLY='实时' ;;
+	'who is connected, from where and how fast, and how the server is; until Ctrl-C') REPLY='谁在连接、来自哪里、速度多少，以及服务器状况；按 Ctrl-C 结束' ;;
+	'Who is connected') REPLY='谁在连接' ;;
+	'the same, one time') REPLY='同上，只看一次' ;;
+	'What happens, as it happens') REPLY='随时报告发生的事' ;;
+	'a line when a device connects or leaves, a VPN stops, memory or disk runs low; until Ctrl-C') REPLY='设备连接或离开、VPN 停止、内存或磁盘不足时各显示一行；按 Ctrl-C 结束' ;;
+	'in one line') REPLY='一行文字' ;;
+	'Do its ports answer from here?') REPLY='从这里能连上它的端口吗？' ;;
+	'a real handshake to each VPN port, from this network') REPLY='从当前网络对每个 VPN 端口做一次真实握手' ;;
+	'Keep checking its ports…') REPLY='持续检查它的端口…' ;;
+	'again and again: what changed is said. Until Ctrl-C') REPLY='一遍遍检查：有变化时才说。按 Ctrl-C 结束' ;;
+	'Traffic') REPLY='流量' ;;
+	'what went through it today, this month and each day') REPLY='今天、本月和每一天经过它的流量' ;;
+	'Data usage, as the server reports it') REPLY='流量用量（服务器的原始报告）' ;;
+	'A snapshot, as the server reports it') REPLY='一份快照（服务器的原始报告）' ;;
+	'what the apps read') REPLY='App 读取的内容' ;;
+	'Snapshots, as the server reports them') REPLY='连续快照（服务器的原始报告）' ;;
+	'one every few seconds, until Ctrl-C') REPLY='每隔几秒一份，按 Ctrl-C 结束' ;;
+	'Reports') REPLY='报告' ;;
+	'the last 24 hours, networks, speed') REPLY='最近 24 小时、网络、测速' ;;
+	'The server') REPLY='服务器' ;;
+	'Services') REPLY='服务' ;;
+	'start, stop or restart a VPN; reboot') REPLY='启动、停止或重新启动某个 VPN；重启服务器' ;;
+	'move a VPN, a second OpenVPN port, a second SSH port') REPLY='移动某个 VPN、第二个 OpenVPN 端口、第二个 SSH 端口' ;;
+	'Add-ons') REPLY='附加组件' ;;
+	'more VPNs and services') REPLY='更多 VPN 和服务' ;;
+	'Reality') REPLY='Reality' ;;
+	'the site it looks like, and XHTTP') REPLY='它伪装成的网站，以及 XHTTP' ;;
+	'Subscriptions') REPLY='订阅' ;;
+	'one address for each device') REPLY='每台设备一个地址' ;;
+	'Updates') REPLY='更新' ;;
+	'restarts, security updates, newer Xray and sing-box') REPLY='重启、安全更新、较新的 Xray 和 sing-box' ;;
+	'Alerts') REPLY='提醒' ;;
+	'messages the server sends by itself') REPLY='服务器自己发出的消息' ;;
+	'Backup') REPLY='备份' ;;
+	'an encrypted file of its VPNs, and a server set up from one') REPLY='把它的 VPN 存成加密文件，或用这样的文件设置一台服务器' ;;
+	'Lightsail') REPLY='Lightsail' ;;
+	'start, stop, static IP, snapshots, data allowance') REPLY='启动、停止、静态 IP、快照、流量配额' ;;
+	'Its entry on this Mac') REPLY='它在这台 Mac 上的条目' ;;
+	'address, key, name; install; remove') REPLY='地址、密钥、名称；安装；移除' ;;
+	'The IPv4 address of the server') REPLY='服务器的 IPv4 地址' ;;
+	'Change') REPLY='更改' ;;
+	'Add devices…') REPLY='添加设备…' ;;
+	'on every VPN at once; then syncs') REPLY='同时加到每个 VPN；然后同步' ;;
+	'Remove devices…') REPLY='移除设备…' ;;
+	'revokes them on every VPN; then syncs') REPLY='在每个 VPN 上吊销它们；然后同步' ;;
+	'Data and time') REPLY='流量和时间' ;;
+	'Its usage and limit') REPLY='它的用量和限额' ;;
+	'Set a limit…') REPLY='设置限额…' ;;
+	'Remove its limit') REPLY='移除它的限额' ;;
+	'Pause') REPLY='暂停' ;;
+	'its traffic is blocked; it stays connected, and nothing is revoked') REPLY='它的流量被拦截；连接保持，什么都不吊销' ;;
+	'Resume') REPLY='恢复' ;;
+	'Last day…') REPLY='最后一天…' ;;
+	'the last day it has internet') REPLY='它能上网的最后一天' ;;
+	'Internet hours…') REPLY='上网时段…' ;;
+	'when it has internet') REPLY='它什么时候能上网' ;;
+	'Speed cap…') REPLY='限速…' ;;
+	'its top speed on OpenVPN and WireGuard') REPLY='它在 OpenVPN 和 WireGuard 上的最高速度' ;;
+	'Remove its speed cap') REPLY='移除它的限速' ;;
+	'The last 24 hours') REPLY='最近 24 小时' ;;
+	'connects, drops and why') REPLY='连接、掉线及原因' ;;
+	'Who it is') REPLY='它是谁的' ;;
+	'Label…') REPLY='标签…' ;;
+	'what to call it; its name stays') REPLY='给它起个称呼；名称不变' ;;
+	'Remove its label') REPLY='移除它的标签' ;;
+	'Person…') REPLY='所属人员…' ;;
+	'whose it is: their devices count together') REPLY='它是谁的：同一个人的设备合并计算' ;;
+	'What it is…') REPLY='设备类型…' ;;
+	'a Mac, an iPhone, a TV: as the app shows it. auto: worked out from its name') REPLY='Mac、iPhone、电视等：和 App 中显示的一样。auto：重新根据名称判断' ;;
+	'Pin it') REPLY='置顶' ;;
+	'first in the lists of its server, here and in the app') REPLY='排在它所属服务器列表的最前面，这里和 App 中都是' ;;
+	'Take its pin off') REPLY='取消置顶' ;;
+	'Keys and profiles') REPLY='密钥和配置文件' ;;
+	'Its profiles, links and QR codes') REPLY='它的配置文件、链接和二维码' ;;
+	'what the last sync left on this Mac') REPLY='上次同步留在这台 Mac 上的内容' ;;
+	'Open their folder') REPLY='打开所在文件夹' ;;
+	'Show its QR codes…') REPLY='显示它的二维码…' ;;
+	'to scan with the phone') REPLY='用手机扫描' ;;
+	'Copy a link or a profile…') REPLY='拷贝链接或配置文件…' ;;
+	'to the clipboard') REPLY='到剪贴板' ;;
+	'Replace its keys…') REPLY='更换它的密钥…' ;;
+	'for a lost phone: new keys on every VPN, settings kept') REPLY='手机丢失时使用：每个 VPN 都换新密钥，设置保留' ;;
+	'China-direct profiles') REPLY='中国直连配置文件' ;;
+	'copies that send China'\''s addresses past the VPN') REPLY='让中国的地址不经过 VPN 的副本' ;;
+	'Remove it…') REPLY='移除它…' ;;
+	'revokes it on every VPN; then syncs') REPLY='在每个 VPN 上吊销它；然后同步' ;;
+	'Subscription') REPLY='订阅' ;;
+	'Its address') REPLY='它的地址' ;;
+	'one https address with its servers') REPLY='一个包含它所有服务器的 https 地址' ;;
+	'A new address…') REPLY='换一个新地址…' ;;
+	'the old one stops working') REPLY='旧地址随即失效' ;;
+	'One-time setup link…') REPLY='一次性设置链接…' ;;
+	'a page with its profiles and QR codes, to send to whoever has it') REPLY='一个带有它的配置文件和二维码的页面，可以发给使用它的人' ;;
+	'Take the setup link back') REPLY='收回设置链接' ;;
+	'Add it to an address on another server…') REPLY='把它加到另一台服务器上的地址里…' ;;
+	'whoever has that address gets these servers too') REPLY='拿到那个地址的人也能用这些服务器' ;;
+	'The most in a day, like 500MB or 2GB. 0: none. Empty: as it is') REPLY='每天最多多少，例如 500MB 或 2GB。0：不限。留空：保持不变' ;;
+	'The most in a month, like 50GB. 0: none. Empty: as it is') REPLY='每月最多多少，例如 50GB。0：不限。留空：保持不变' ;;
+	'At the limit:') REPLY='达到限额时：' ;;
+	'Its last day with internet: a date like 2027-01-31, 30d for 30 days from today, or never') REPLY='它能上网的最后一天：日期如 2027-01-31，30d 表示从今天起 30 天，或 never' ;;
+	'When it has internet, like 1-5 07:00-22:00;6-7 08:00-23:30 (1 is Monday), or always') REPLY='它什么时候能上网，例如 1-5 07:00-22:00;6-7 08:00-23:30（1 是星期一），或 always' ;;
+	'The most it downloads, in Mbit/s. 0: no cap. Empty: as it is') REPLY='最高下载速度，单位 Mbit/s。0：不限速。留空：保持不变' ;;
+	'The most it uploads, in Mbit/s. 0: no cap. Empty: as it is') REPLY='最高上传速度，单位 Mbit/s。0：不限速。留空：保持不变' ;;
+	'How many hours back, up to 168? Empty: 24') REPLY='往前看多少小时，最多 168？留空：24' ;;
+	'What to call it') REPLY='给它起的称呼' ;;
+	'Whose it is. none: nobody') REPLY='它是谁的。none：不属于任何人' ;;
+	'What is it?') REPLY='它是什么设备？' ;;
+	'Of which VPN: wireguard, reality, hysteria2…? Empty: all it has') REPLY='哪个 VPN 的：wireguard、reality、hysteria2…？留空：它有的全部' ;;
+	'Of which VPN: openvpn, wireguard, reality, hysteria2…? Empty: its link, when it has one') REPLY='哪个 VPN 的：openvpn、wireguard、reality、hysteria2…？留空：它的链接（如果有）' ;;
+	"Replace the keys of ${DEV}? Its profiles, subscription address and setup link stop working until it has the new ones.") REPLY="更换 ${DEV} 的密钥？在换上新的之前，它的配置文件、订阅地址和设置链接都会失效。" ;;
+	"Remove ${DEV} from ${SRV}? Its profiles stop working.") REPLY="把 ${DEV} 从 ${SRV} 移除？它的配置文件将失效。" ;;
+	"Give ${DEV} a new subscription address? The old one stops working.") REPLY="给 ${DEV} 换一个新的订阅地址？旧地址将失效。" ;;
+	'Good for how many hours? Empty: 24') REPLY='有效多少小时？留空：24' ;;
+	'The other server') REPLY='另一台服务器' ;;
+	'The name of the device there. Empty: the same') REPLY='那边的设备名称。留空：相同' ;;
+	'Their names, with commas between them: letters, digits, - and _, up to 15') REPLY='它们的名称，用逗号分隔：字母、数字、- 和 _，最多 15 个字符' ;;
+	'Their names, with commas between them') REPLY='它们的名称，用逗号分隔' ;;
+	"Remove them from ${SRV}? Their profiles stop working.") REPLY="把它们从 ${SRV} 移除？它们的配置文件将失效。" ;;
+	'Who has which devices') REPLY='谁有哪些设备' ;;
+	'and their data together') REPLY='以及他们合计的流量' ;;
+	'Give a device to a person…') REPLY='把设备归到某个人…' ;;
+	'A limit for a person…') REPLY='给某个人设置限额…' ;;
+	'all of their devices together') REPLY='这个人的所有设备合计' ;;
+	'Remove a limit…') REPLY='移除限额…' ;;
+	'A last day for a person…') REPLY='给某个人设置最后一天…' ;;
+	'Pause a person…') REPLY='暂停某个人…' ;;
+	'all of their devices') REPLY='这个人的所有设备' ;;
+	'Resume a person…') REPLY='恢复某个人…' ;;
+	'The name of the device') REPLY='设备的名称' ;;
+	'The person') REPLY='人员' ;;
+	'The most in a day, like 2GB. 0: none. Empty: as it is') REPLY='每天最多多少，例如 2GB。0：不限。留空：保持不变' ;;
+	'Their last day with internet: a date like 2027-01-31, 30d, or never') REPLY='他们能上网的最后一天：日期如 2027-01-31、30d，或 never' ;;
+	'Again every how many seconds? Empty: 3') REPLY='每隔多少秒刷新一次？留空：3' ;;
+	'a notification of this Mac too') REPLY='同时发一条这台 Mac 的通知' ;;
+	'Looked at every how many seconds? Empty: 5') REPLY='每隔多少秒查看一次？留空：5' ;;
+	'Every how many seconds? 300 is the app'\''s 5 minutes; 30 or more. Empty: one time') REPLY='每隔多少秒？300 就是 App 的 5 分钟；至少 30。留空：只检查一次' ;;
+	'also a notification of this Mac') REPLY='同时发一条这台 Mac 的通知' ;;
+	'How many days back, up to 30? Empty: 30') REPLY='往前看多少天，最多 30？留空：30' ;;
+	'A snapshot every how many seconds? Empty: 3') REPLY='每隔多少秒一份快照？留空：3' ;;
+	'connects, drops and why, VPN and server faults') REPLY='连接、掉线及原因，VPN 和服务器的故障' ;;
+	'The report, as the server gives it') REPLY='报告（服务器的原始输出）' ;;
+	'Networks') REPLY='网络' ;;
+	'which VPN works from which network, the last 7 days') REPLY='最近 7 天里，哪个 VPN 在哪个网络上可用' ;;
+	'Networks, as the server gives them') REPLY='网络（服务器的原始输出）' ;;
+	'Speed test') REPLY='测速' ;;
+	'latency, download and upload, and through the VPN this Mac is on') REPLY='延迟、下载和上传，以及经过这台 Mac 所连 VPN 的速度' ;;
+	'How many megabytes to send each way? Empty: 20') REPLY='每个方向发送多少 MB？留空：20' ;;
+	'How each one is') REPLY='各项服务的状态' ;;
+	'running, stopped or failed') REPLY='运行中、已停止或出错' ;;
+	'Start, stop or restart…') REPLY='启动、停止或重新启动…' ;;
+	'a VPN, an add-on, or all of them') REPLY='某个 VPN、某个附加组件，或全部' ;;
+	'Reboot the server…') REPLY='重启服务器…' ;;
+	'back within a minute, most times') REPLY='通常一分钟内恢复' ;;
+	'Which one?') REPLY='哪一个？' ;;
+	'And do what?') REPLY='做什么？' ;;
+	"Reboot ${SRV}? Every device disconnects until it is back.") REPLY="重启 ${SRV}？在它恢复之前，所有设备都会断开。" ;;
+	'What it listens on') REPLY='它监听的端口' ;;
+	'and each connected device'\''s VPN, port and address') REPLY='以及每台已连接设备的 VPN、端口和地址' ;;
+	'Move a VPN') REPLY='移动 VPN' ;;
+	'OpenVPN to another port…') REPLY='把 OpenVPN 换到另一个端口…' ;;
+	'server, firewall and every profile; devices need the new profiles') REPLY='服务器、防火墙和所有配置文件一起改；设备需要新的配置文件' ;;
+	'WireGuard to another port…') REPLY='把 WireGuard 换到另一个端口…' ;;
+	'Reality to another port…') REPLY='把 Reality 换到另一个端口…' ;;
+	'More ways in') REPLY='更多入口' ;;
+	'A second OpenVPN port…') REPLY='第二个 OpenVPN 端口…' ;;
+	'clients switch to it when the first is blocked') REPLY='第一个端口被封时，客户端会改用它' ;;
+	'No second OpenVPN port') REPLY='不要第二个 OpenVPN 端口' ;;
+	'The second SSH port: is it on?') REPLY='第二个 SSH 端口：开着吗？' ;;
+	'A second SSH port…') REPLY='第二个 SSH 端口…' ;;
+	'keys only, for networks that block the first') REPLY='只允许密钥登录，用于封锁第一个端口的网络' ;;
+	'No second SSH port') REPLY='不要第二个 SSH 端口' ;;
+	'Allow every VPN port in the Lightsail firewall') REPLY='在 Lightsail 防火墙中放行所有 VPN 端口' ;;
+	'The new port, 1-65535') REPLY='新端口，1-65535' ;;
+	'And its protocol:') REPLY='以及它的协议：' ;;
+	'leave the Lightsail firewall to you') REPLY='Lightsail 防火墙由你自己处理' ;;
+	'no Lightsail snapshot first') REPLY='不先做 Lightsail 快照' ;;
+	'Move OpenVPN? Devices need their new profiles afterwards.') REPLY='移动 OpenVPN？之后设备需要新的配置文件。' ;;
+	'Move WireGuard? Devices need their new profiles afterwards.') REPLY='移动 WireGuard？之后设备需要新的配置文件。' ;;
+	'Move Reality? Devices need their new links afterwards.') REPLY='移动 Reality？之后设备需要新的链接。' ;;
+	'Its protocol (as it is: the other one than the first port has):') REPLY='它的协议（保持不变：与第一个端口不同的那个）：' ;;
+	'Its port. Empty: 1194 for UDP, 443 for TCP') REPLY='它的端口。留空：UDP 用 1194，TCP 用 443' ;;
+	'change only the server, not the profiles') REPLY='只改服务器，不改配置文件' ;;
+	'Its port, 1024-65535. Empty: 8447') REPLY='它的端口，1024-65535。留空：8447' ;;
+	'What there is') REPLY='有哪些可用' ;;
+	'and what is installed') REPLY='以及哪些已安装' ;;
+	'What is installed') REPLY='已安装的' ;;
+	'Install…') REPLY='安装…' ;;
+	'Remove…') REPLY='移除…' ;;
+	'takes out what it installed') REPLY='把它安装的东西都拿掉' ;;
+	'About an installed one…') REPLY='查看已安装的某一个…' ;;
+	'its port, its page and login, what it reports') REPLY='它的端口、页面和登录信息，以及它报告的内容' ;;
+	'Hysteria2') REPLY='Hysteria2' ;;
+	'Port hopping…') REPLY='端口跳跃…' ;;
+	'a range of UDP ports led to its own, named in its links') REPLY='一段 UDP 端口转到它自己的端口，并写进它的链接' ;;
+	'No port hopping') REPLY='不要端口跳跃' ;;
+	'Your own') REPLY='你自己的' ;;
+	'Install a script of your own…') REPLY='安装你自己的脚本…' ;;
+	'it runs as root; VPN Sync then manages its services and ports') REPLY='它以 root 身份运行；之后由 VPN Sync 管理它的服务和端口' ;;
+	'Its port. Empty: the one it has by itself') REPLY='它的端口。留空：它默认的那个' ;;
+	'Remove it? Devices that use it stop working on it.') REPLY='移除它？用它的设备将无法再通过它连接。' ;;
+	'The range of UDP ports. Empty: 20000-20199') REPLY='UDP 端口范围。留空：20000-20199' ;;
+	'An id for it: 2-24 of a-z, 0-9 and -, starting with a letter') REPLY='它的 ID：2-24 个 a-z、0-9 和 -，以字母开头' ;;
+	'Its name') REPLY='它的名称' ;;
+	'The ports it listens on, like udp 51820 tcp 8080. Empty: none') REPLY='它监听的端口，例如 udp 51820 tcp 8080。留空：没有' ;;
+	'Its systemd unit. Empty: none') REPLY='它的 systemd 单元。留空：没有' ;;
+	'The script: type its path or drag the file here. Empty: it comes from an address') REPLY='脚本：输入路径，或把文件拖到这里。留空：从一个地址下载' ;;
+	'Or its https address. Empty when it is a file') REPLY='或者它的 https 地址。如果是文件则留空' ;;
+	"Run this script as root on ${SRV}?") REPLY="在 ${SRV} 上以 root 身份运行这个脚本？" ;;
+	'How it is set') REPLY='目前的设置' ;;
+	'its port, the site it looks like, XHTTP') REPLY='它的端口、伪装成的网站、XHTTP' ;;
+	'Look like another site…') REPLY='伪装成另一个网站…' ;;
+	'devices need their new links afterwards') REPLY='之后设备需要新的链接' ;;
+	'XHTTP on…') REPLY='打开 XHTTP…' ;;
+	'a second way in, over HTTP requests, for networks that cut the first') REPLY='第二个入口，通过 HTTP 请求传输，用于会切断第一个入口的网络' ;;
+	'XHTTP off') REPLY='关闭 XHTTP' ;;
+	'The site, like www.example.com: one that answers on port 443 with TLS 1.3') REPLY='网站，例如 www.example.com：要在 443 端口用 TLS 1.3 应答' ;;
+	'Change the site? Devices need their new links afterwards.') REPLY='更换网站？之后设备需要新的链接。' ;;
+	'Its port. Empty: 8448') REPLY='它的端口。留空：8448' ;;
+	'Are they on?') REPLY='开着吗？' ;;
+	'Turn them on…') REPLY='打开订阅…' ;;
+	'a Let'\''s Encrypt certificate for the server'\''s address; needs TCP 80 and 8446') REPLY='为服务器地址申请 Let'\''s Encrypt 证书；需要 TCP 80 和 8446' ;;
+	'Turn them off…') REPLY='关闭订阅…' ;;
+	'every address stops working') REPLY='所有地址都会失效' ;;
+	'Setup links that are out') REPLY='已发出的设置链接' ;;
+	'A device'\''s address and setup link are on its own page, under Devices.') REPLY='设备的地址和设置链接在它自己的页面里，位于「设备」下。' ;;
+	"This makes a Let’s Encrypt account for ${SRV}, and you accept Let’s Encrypt’s terms of service. Go on?") REPLY="这会为 ${SRV} 创建一个 Let’s Encrypt 账户，并表示你接受 Let’s Encrypt 的服务条款。继续吗？" ;;
+	"Turn subscriptions off on ${SRV}? Every address stops working.") REPLY="在 ${SRV} 上关闭订阅？所有地址都会失效。" ;;
+	'What waits') REPLY='有什么待处理' ;;
+	'a restart, security updates, newer versions, as last found') REPLY='重启、安全更新、较新的版本（上次查到的结果）' ;;
+	'Look for updates') REPLY='查找更新' ;;
+	'Look for updates, and ask for versions now') REPLY='查找更新，并立即查询新版本' ;;
+	'otherwise newer versions are asked for every 6 hours') REPLY='否则每 6 小时查询一次新版本' ;;
+	'Install a newer version…') REPLY='安装较新的版本…' ;;
+	'one that does not start is taken back') REPLY='无法启动的版本会被退回' ;;
+	'Update the server tools') REPLY='更新服务器工具' ;;
+	'to this Mac'\''s version; the VPNs stay as they are') REPLY='更新到这台 Mac 的版本；VPN 保持原样' ;;
+	'Of what?') REPLY='哪一个的？' ;;
+	'Set them up…') REPLY='设置提醒…' ;;
+	'then asks for the address and its secrets') REPLY='之后会询问地址和它的密钥' ;;
+	'Send a test') REPLY='发送测试消息' ;;
+	'Turn them off') REPLY='关闭提醒' ;;
+	'Where do they go?') REPLY='发到哪里？' ;;
+	'In which language?') REPLY='用哪种语言？' ;;
+	'Back up…') REPLY='备份…' ;;
+	'keys, devices, limits and usage, in an encrypted file; asks for a passphrase') REPLY='密钥、设备、限额和用量，存成加密文件；会询问口令' ;;
+	'Back up into the backups folder') REPLY='备份到备份文件夹' ;;
+	'with the passphrase from the Keychain; the older ones go') REPLY='使用钥匙串中的口令；较旧的备份会被清理' ;;
+	'What is in a backup?…') REPLY='备份里有什么？…' ;;
+	'Set this server up from a backup…') REPLY='用备份设置这台服务器…' ;;
+	'the same VPNs on the same ports, and profiles with its address') REPLY='同样的 VPN、同样的端口，配置文件用它的地址' ;;
+	'The file to write, like ~/tokyo.vpnbackup') REPLY='要写入的文件，例如 ~/tokyo.vpnbackup' ;;
+	'The backup: type its path or drag the file here') REPLY='备份文件：输入路径，或把文件拖到这里' ;;
+	'also when this server has VPNs: its devices then are those in the backup') REPLY='即使这台服务器已有 VPN 也照做：之后它的设备就是备份里的那些' ;;
+	"Set ${SRV} up from this backup?") REPLY="用这个备份设置 ${SRV}？" ;;
+	'Is it running?') REPLY='它在运行吗？' ;;
+	'running, stopped, stopping or pending, and its address') REPLY='运行中、已停止、正在停止或等待中，以及它的地址' ;;
+	'Its address, as Lightsail has it') REPLY='Lightsail 记录的它的地址' ;;
+	'Data allowance') REPLY='流量配额' ;;
+	'this month'\''s data against the plan') REPLY='本月流量与套餐的对比' ;;
+	'Power') REPLY='电源' ;;
+	'Start…') REPLY='启动…' ;;
+	'and open the ports a stop closed') REPLY='并打开停止时关闭的端口' ;;
+	'Stop…') REPLY='停止…' ;;
+	'every device disconnects; its VPN ports are closed in the firewall') REPLY='所有设备都会断开；它的 VPN 端口会在防火墙中关闭' ;;
+	'Restart…') REPLY='重新启动…' ;;
+	'stop and start, for a server that does not answer; the firewall stays as it is') REPLY='先停止再启动，用于没有响应的服务器；防火墙保持不变' ;;
+	'Address') REPLY='地址' ;;
+	'Give it a static IP…') REPLY='给它一个静态 IP…' ;;
+	'free while attached; the address changes once, then stays') REPLY='绑定期间免费；地址会变一次，之后固定' ;;
+	'Snapshots') REPLY='快照' ;;
+	'Take a snapshot…') REPLY='制作快照…' ;;
+	'only the newest finished one is kept; Lightsail charges for them') REPLY='只保留最新完成的那一份；Lightsail 对快照收费' ;;
+	'Its snapshots') REPLY='它的快照' ;;
+	'Lightsail itself') REPLY='Lightsail 本身' ;;
+	'Open the Lightsail console') REPLY='打开 Lightsail 控制台' ;;
+	'its region'\''s page, in the browser') REPLY='在浏览器中打开它所在地区的页面' ;;
+	'wait until it is running') REPLY='等到它运行起来' ;;
+	'leave the firewall alone') REPLY='不动防火墙' ;;
+	'only say which rules it would close') REPLY='只说明会关闭哪些规则' ;;
+	"Stop ${SRV}? Every device disconnects. Without a static IP it comes back with a new address.") REPLY="停止 ${SRV}？所有设备都会断开。没有静态 IP 的话，它回来时会换一个新地址。" ;;
+	"Stop ${SRV} and start it again? Every device disconnects until it is back.") REPLY="停止 ${SRV} 再启动？在它恢复之前，所有设备都会断开。" ;;
+	'only say what it would do') REPLY='只说明会做什么' ;;
+	"Give ${SRV} a static IP? Its address changes once.") REPLY="给 ${SRV} 一个静态 IP？它的地址会变一次。" ;;
+	'A word to name it by. Empty: manual') REPLY='给它起个名字。留空：manual' ;;
+	'its key, whether it answers, its tools, services, disk, clock, memory') REPLY='它的密钥、是否应答、工具、服务、磁盘、时钟、内存' ;;
+	'as KEY=VALUE lines') REPLY='以 KEY=VALUE 的形式逐行列出' ;;
+	'Edit…') REPLY='编辑…' ;;
+	'what is left empty stays as it is') REPLY='留空的项保持不变' ;;
+	'Rename…') REPLY='重命名…' ;;
+	'its Desktop folder too') REPLY='它在桌面上的文件夹也一起改' ;;
+	'Install the VPNs and the server tools…') REPLY='安装 VPN 和服务器工具…' ;;
+	'what is installed already is kept; then syncs') REPLY='已安装的会保留；然后同步' ;;
+	'Export it for the iPhone…') REPLY='把它导出到 iPhone…' ;;
+	'this server in a file for the iPhone app, sealed with a passphrase') REPLY='把这台服务器放进一个给 iPhone App 用的文件，用口令加密' ;;
+	'Remove it from this Mac…') REPLY='从这台 Mac 上移除它…' ;;
+	'the server itself is not touched') REPLY='服务器本身不受影响' ;;
+	'Its address: an IP or a host name. Empty: as it is') REPLY='它的地址：IP 或主机名。留空：保持不变' ;;
+	'The user to log in as. Empty: as it is') REPLY='登录用户。留空：保持不变' ;;
+	'Its private key: type the path or drag the file here. Empty: as it is') REPLY='它的私钥：输入路径，或把文件拖到这里。留空：保持不变' ;;
+	'Its SSH port. Empty: as it is') REPLY='它的 SSH 端口。留空：保持不变' ;;
+	'The second SSH port to try, or none. Empty: as it is') REPLY='要尝试的第二个 SSH 端口，或 none。留空：保持不变' ;;
+	'The server it is reached through, or none. Empty: as it is') REPLY='经由哪台服务器连接，或 none。留空：保持不变' ;;
+	'Its private IP. Empty: as it is') REPLY='它的内网 IP。留空：保持不变' ;;
+	'Its Lightsail region, or none. Empty: as it is') REPLY='它的 Lightsail 地区，或 none。留空：保持不变' ;;
+	'Its new name: letters, digits, - and _') REPLY='它的新名称：字母、数字、- 和 _' ;;
+	'OpenVPN over:') REPLY='OpenVPN 使用：' ;;
+	'OpenVPN port. Empty: 443 for TCP, 1194 for UDP') REPLY='OpenVPN 端口。留空：TCP 用 443，UDP 用 1194' ;;
+	'WireGuard port. Empty: 51820') REPLY='WireGuard 端口。留空：51820' ;;
+	'DNS for the devices: 1 what the server uses, 2 Google, 3 1.1.1.1, 4 OpenDNS, 5 Quad9, 6 Gcore, 7 AdGuard. Empty: 3') REPLY='设备使用的 DNS：1 服务器所用的，2 Google，3 1.1.1.1，4 OpenDNS，5 Quad9，6 Gcore，7 AdGuard。留空：3' ;;
+	'The first device. Empty: client') REPLY='第一台设备。留空：client' ;;
+	'Reality port, when it is installed. Empty: 8443') REPLY='Reality 端口（安装时使用）。留空：8443' ;;
+	'also VLESS + Reality') REPLY='同时安装 VLESS + Reality' ;;
+	'without OpenVPN') REPLY='不装 OpenVPN' ;;
+	'without WireGuard') REPLY='不装 WireGuard' ;;
+	'without the Lightsail key') REPLY='不带 Lightsail 密钥' ;;
+	'Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop') REPLY='保存到哪里？留空：桌面上的 VPN Sync servers.vpnsync' ;;
+	"Remove ${SRV} from this Mac? The server itself stays as it is.") REPLY="从这台 Mac 上移除 ${SRV}？服务器本身保持原样。" ;;
+	'Where they go, and the newest of each') REPLY='备份放在哪里，以及每台服务器最新的一份' ;;
+	'Back up every server now…') REPLY='现在备份所有服务器…' ;;
+	'into that folder, with the passphrase from the Keychain') REPLY='备份到那个文件夹，使用钥匙串中的口令' ;;
+	'Make those that are due') REPLY='只做到期的备份' ;;
+	'what this Mac does every hour when that is on; nothing is asked') REPLY='打开自动备份后，这台 Mac 每小时做的就是这件事；不会询问任何内容' ;;
+	'Folder, how often, how many…') REPLY='文件夹、多久一次、保留几份…' ;;
+	'the plan, which Settings → Backups in the Mac app shows too') REPLY='备份计划，Mac App 的「设置 → 备份」中显示的也是它' ;;
+	'Their passphrase…') REPLY='备份口令…' ;;
+	'into this Mac'\''s Keychain; asked for twice, not shown') REPLY='存入这台 Mac 的钥匙串；需要输入两次，不会显示' ;;
+	'By itself') REPLY='自动进行' ;;
+	'Is that on?') REPLY='开着吗？' ;;
+	'Every hour, also while the app is closed') REPLY='每小时一次，App 关闭时也进行' ;;
+	'launchd makes the backups that are due') REPLY='由 launchd 完成到期的备份' ;;
+	'Only while the app is open') REPLY='只在 App 打开时进行' ;;
+	'Into which folder? Empty: the one that is set') REPLY='备份到哪个文件夹？留空：已设置的那个' ;;
+	'How many backups of each server stay? Empty: as set, or 5') REPLY='每台服务器保留几份备份？留空：按已设置的，或 5' ;;
+	'The folder for backups? Empty: as it is') REPLY='备份文件夹？留空：保持不变' ;;
+	'How often? (as it is: none of these)') REPLY='多久一次？（保持不变：都不选）' ;;
+	'How many of each server stay? Empty: as it is') REPLY='每台服务器保留几份？留空：保持不变' ;;
+	'Servers to leave out, with commas? Empty: none more') REPLY='要排除的服务器，用逗号分隔？留空：不再增加' ;;
+	'Servers to take in again, with commas? Empty: none') REPLY='要重新纳入的服务器，用逗号分隔？留空：没有' ;;
+	'A name for it: letters, digits, - and _') REPLY='给它起个名称：字母、数字、- 和 _' ;;
+	'Its address: an IP or a host name. Empty when it is only reached through another server') REPLY='它的地址：IP 或主机名。只能经由另一台服务器连接时留空' ;;
+	'Its private key, like the .pem from Lightsail: type the path, or drag the file here') REPLY='它的私钥，例如 Lightsail 的 .pem：输入路径，或把文件拖到这里' ;;
+	'The user to log in as. Empty: ubuntu') REPLY='登录用户。留空：ubuntu' ;;
+	'Its SSH port. Empty: 22') REPLY='它的 SSH 端口。留空：22' ;;
+	'The server it is reached through. Empty: none, it is reached directly') REPLY='经由哪台服务器连接。留空：没有，直接连接' ;;
+	'Its private IP, when it is reached through another server. Empty: none') REPLY='它的内网 IP（经由另一台服务器连接时需要）。留空：没有' ;;
+	'Its Lightsail region, like ap-northeast-1. Empty: it is not on Lightsail') REPLY='它的 Lightsail 地区，例如 ap-northeast-1。留空：它不在 Lightsail 上' ;;
+	'The address of the server. Empty: it is reached through another server') REPLY='服务器的地址。留空：它经由另一台服务器连接' ;;
+	'The server it is reached through. Empty: none') REPLY='经由哪台服务器连接。留空：没有' ;;
+	'Is a key saved?') REPLY='保存了密钥吗？' ;;
+	'Save a key…') REPLY='保存密钥…' ;;
+	'asks for its ID and secret, and keeps them in the Keychain') REPLY='询问它的 ID 和私密密钥，并存入钥匙串' ;;
+	'Remove the key') REPLY='移除密钥' ;;
+	'The policy a key needs') REPLY='密钥需要的策略' ;;
+	'to paste where you make the key, in AWS IAM') REPLY='在 AWS IAM 中创建密钥时粘贴使用' ;;
+	'Remove the Lightsail key from the Keychain?') REPLY='从钥匙串中移除 Lightsail 密钥？' ;;
+	'Download the latest table') REPLY='下载最新的表' ;;
+	'public domain, about 10 MB; no address leaves this Mac') REPLY='公有领域，约 10 MB；不会有任何地址离开这台 Mac' ;;
+	'Where is an address?…') REPLY='某个地址在哪里？…' ;;
+	'An IPv4 address') REPLY='一个 IPv4 地址' ;;
+	'The app'\''s own choices on this Mac: set here, they are set there.') REPLY='这台 Mac 上 App 自己的选择：在这里设置，那边也随之改变。' ;;
+	'As they are') REPLY='目前的设置' ;;
+	'language, appearance, units, grouping, pinned devices, what devices are') REPLY='语言、外观、单位、分组、置顶的设备、设备类型' ;;
+	'Language…') REPLY='语言…' ;;
+	'of the app and of these menus') REPLY='App 和这些菜单的语言' ;;
+	'Appearance…') REPLY='外观…' ;;
+	'light or dark, in the app and in these menus; auto: as the Mac and the terminal are') REPLY='浅色或深色，App 和这些菜单都一样；auto：App 跟随这台 Mac，菜单跟随终端' ;;
+	'Units…') REPLY='单位…' ;;
+	'speeds in MB/s or Mbit/s') REPLY='速度用 MB/s 还是 Mbit/s' ;;
+	'Devices under their person…') REPLY='设备按人员归类…' ;;
+	'in vpn-sync usage and the app'\''s list') REPLY='用于 vpn-sync usage 和 App 的列表' ;;
+	'Which language?') REPLY='哪种语言？' ;;
+	'Light or dark?') REPLY='浅色还是深色？' ;;
+	'bytes: MB/s. bits: Mbit/s') REPLY='bytes：MB/s。bits：Mbit/s' ;;
+	'Under the person they belong to?') REPLY='归到所属人员名下？' ;;
+	'How many? Empty: 30') REPLY='多少条？留空：30' ;;
+	'also what the app checks by itself') REPLY='也包括 App 自动进行的检查' ;;
+	'none yet: Add a server, below') REPLY='还没有：用下面的「添加服务器」' ;;
+	'none known yet: a sync brings them') REPLY='还不知道有哪些：同步一次就有了' ;;
+	'A device that is not listed…') REPLY='不在列表里的设备…' ;;
+	'esc: everything again') REPLY='esc：显示全部' ;;
+	'↑↓ choose · ⏎ open · ← back · / find · q quit') REPLY='↑↓ 选择 · ⏎ 打开 · ← 返回 · / 查找 · q 退出' ;;
+	'(done; any key goes back to the menu)') REPLY='（完成；按任意键回到菜单）' ;;
+	'(it ended with an error, %s; any key goes back to the menu)') REPLY='（出错结束，%s；按任意键回到菜单）' ;;
+	'⏎ go on · esc leave it') REPLY='⏎ 继续 · esc 放弃' ;;
+	'↑↓ choose · ⏎ take it · esc leave it') REPLY='↑↓ 选择 · ⏎ 确定 · esc 放弃' ;;
+	'y: yes · n or esc: no') REPLY='y：是 · n 或 esc：否' ;;
+	'Anything else? Most times: no, and ⏎.') REPLY='还要别的吗？通常不需要，直接按 ⏎。' ;;
+	'↑↓ choose · space tick · ⏎ go on · esc leave it') REPLY='↑↓ 选择 · 空格 勾选 · ⏎ 继续 · esc 放弃' ;;
+	'(as it is)') REPLY='（保持不变）' ;;
+	'(another)') REPLY='（其他）' ;;
+	'Android phone') REPLY='Android 手机' ;;
+	'Windows PC') REPLY='Windows 电脑' ;;
+	'Laptop') REPLY='笔记本电脑' ;;
+	'Phone') REPLY='手机' ;;
+	'Tablet') REPLY='平板' ;;
+	'TV') REPLY='电视' ;;
+	'Open a profile in its app…') REPLY='用对应的 App 打开配置文件…' ;;
+	'OpenVPN Connect or WireGuard on this Mac takes it in') REPLY='由这台 Mac 上的 OpenVPN Connect 或 WireGuard 导入' ;;
+	'Which profile?') REPLY='哪一个配置文件？' ;;
+	'The Mac app…') REPLY='Mac 上的 App…' ;;
+	'is it running; open it; have it quit') REPLY='它在运行吗；打开它；让它退出' ;;
+	'What of the Mac app?') REPLY='对 Mac 上的 App 做什么？' ;;
+	'open the AirDrop window for it') REPLY='为它打开“隔空投送”窗口' ;;
+	'show it in the Finder') REPLY='在“访达”中显示它' ;;
+	'Warn before a limit…') REPLY='在达到限额之前提醒…' ;;
+	'the app warns then, and vpn-sync usage says near its limit') REPLY='这时 App 会提醒，vpn-sync usage 也会标出接近限额' ;;
+	'At how much of a limit, in percent?') REPLY='用到限额的百分之几时提醒？' ;;
+	'The app'\''s notifications…') REPLY='App 的通知…' ;;
+	'on this Mac') REPLY='在这台 Mac 上' ;;
+	'Notifications from the app?') REPLY='要 App 发通知吗？' ;;
+	'Its notifications about limits…') REPLY='关于限额的通知…' ;;
+	'Notifications about usage limits?') REPLY='要关于用量限额的通知吗？' ;;
+	'Limits in the menu bar…') REPLY='在菜单栏显示限额…' ;;
+	'in the app'\''s item there') REPLY='显示在 App 的菜单栏图标里' ;;
+	'Limits in the menu bar item?') REPLY='在菜单栏图标里显示限额吗？' ;;
+	'Live monitoring in the app…') REPLY='App 的实时监控…' ;;
+	'Live monitoring?') REPLY='要实时监控吗？' ;;
+	*) return 1 ;;
+	esac
+}
+
+tui_cmd() {
+	# (the plan is English unless a language is asked for: what tests and scripts read doesn't follow the app)
+	if [ "${1:-}" != --plan ] || [ -n "${VPNSYNC_LANG:-}" ]; then tui_lang; fi
+	if [ "${1:-}" = --plan ]; then
+		TUI_PLAN=1 TUI_CHECK=1 TUI_ADDONS="" SRV=SERVER DEV=DEVICE
+		tui_plan_menu menu_home
+		return 0
+	fi
+	[ $# -eq 0 ] || die "usage: vpn-sync tui"
+	[ -t 0 ] && [ -t 1 ] || die "vpn-sync tui needs a terminal (vpn-sync help lists the commands)"
+	TUI_VER=$(my_version); TUI_ADDONS=$(completion_cmd addons | tr '\n' ' ')
+	TUI_TTY=$(stty -g)
+	tui_names; tui_look
+	tui_enter
+	while :; do tui_menu menu_home; done
+}
+
 show_help() { awk 'NR>1 && /^#/{sub(/^# ?/,""); print; next} NR>1{exit}' "$0"; }
+
+# what's typed in a terminal goes in the history (the app writes its own lines there)
+# (what was typed, or chosen in the menus: not the commands a command runs inside itself, nor what a tab looks up)
+if [ -t 0 ] && [ -z "${VPNSYNC_NESTED:-}" ]; then case "${1:-}" in help|--help|-h|version|--version|completion|history|tui|probe-info) ;; *) history_note "$@" ;; esac; fi
+[ "${1:-}" = tui ] || export VPNSYNC_NESTED=1
 
 case "${1:-}" in
 	help) show_help; exit 0 ;;
 	version|--version) v=$(my_version); echo "vpn-sync ${v:-of an unknown version (no server tools in $BUNDLE_DIR)}"; exit 0 ;;
 	doctor) shift; doctor_cmd "$@"; exit ;;
+	tui) shift; tui_cmd "$@"; exit ;;
+	prefs) shift; prefs_cmd "$@"; exit ;;
+	live) shift; live_cmd "$@"; exit ;;
+	traffic) shift; traffic_cmd "$@"; exit ;;
+	show) shift; show_cmd "$@"; exit ;;
+	history) shift; history_cmd "$@"; exit ;;
+	backups) shift; backups_cmd "$@"; exit ;;
+	events) shift; events_cmd "$@"; exit ;;
+	online) shift; online_cmd "$@"; exit ;;
+	reach) shift; reach_cmd "$@"; exit ;;
+	iphone) shift; iphone_cmd "$@"; exit ;;
+	app) shift; app_cmd "$@"; exit ;;
 	completion) shift; completion_cmd "$@"; exit ;;
 	addon) shift; addon_cmd "$@"; exit ;;
 	sub) shift; sub_cmd "$@"; exit ;;

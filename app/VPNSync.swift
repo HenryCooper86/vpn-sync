@@ -15,6 +15,43 @@ let desktopDir = home.appendingPathComponent("Desktop")
 /// A demo home: the real user's saved choices and Keychain are left alone.
 let isDemo = ProcessInfo.processInfo.environment["VPNSYNC_HOME"] != nil
 
+/// What leaves the app: the clipboard, Finder, another app, a file the Mac's panel asks for, the system's question about notifications.
+/// One place for each, so that tests/test_app_buttons.py can press the buttons that do these: with VPNSYNC_PREVIEW=press nothing leaves, what
+/// would have is written to stderr, and a panel answers with VPNSYNC_PREVIEW_FILE (or VPNSYNC_PREVIEW_FOLDER, when it asks for a folder).
+enum Outside {
+    static let recorded = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW"] == "press"
+    private static func note(_ what: String, _ text: String) { fputs("\(what)\t\(text.replacingOccurrences(of: "\n", with: "\\n"))\n", stderr) }
+
+    static func copy(_ text: String) {
+        if recorded { note("COPIED", text); return }
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+    }
+    static func open(_ url: URL) {
+        if recorded { note("OPENED", url.isFileURL ? url.path : url.absoluteString); return }
+        NSWorkspace.shared.open(url)
+    }
+    static func reveal(_ files: [URL]) {
+        if recorded { note("SHOWN", files.map(\.path).joined(separator: " ")); return }
+        NSWorkspace.shared.activateFileViewerSelecting(files)
+    }
+    /// The panel's answer: what the person picked, or nil when they cancelled.
+    /// AirDrop's window for these files. False when this Mac has no AirDrop to offer them with.
+    @MainActor @discardableResult static func airdrop(_ files: [URL], delegate: NSSharingServiceDelegate? = nil) -> Bool {
+        if recorded { note("SHARED", files.map(\.path).joined(separator: " ")); return true }
+        guard let service = NSSharingService(named: .sendViaAirDrop), service.canPerform(withItems: files) else { return false }
+        service.delegate = delegate
+        service.perform(withItems: files)
+        return true
+    }
+    @MainActor static func choose(_ panel: NSOpenPanel) -> URL? {
+        if recorded {
+            let path = ProcessInfo.processInfo.environment[panel.canChooseFiles ? "VPNSYNC_PREVIEW_FILE" : "VPNSYNC_PREVIEW_FOLDER"]
+            note("CHOSE", path ?? "nothing"); return path.map { URL(fileURLWithPath: $0) }
+        }
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+}
+
 func isIPv4(_ s: String) -> Bool {
     let parts = s.split(separator: ".", omittingEmptySubsequences: false)
     return parts.count == 4 && parts.allSatisfy { p in
@@ -108,6 +145,10 @@ final class Model: ObservableObject {
     @Published var portsTarget: PortsTarget?
     @Published var addonsTarget: PortsTarget?
     @Published var reportTarget: ReportTarget?
+    /// Check Setup or Command History (the Tools menu)
+    @Published var toolSheet: ToolSheet?
+    /// What stopping a server, or giving it a static IP, would do at Lightsail (vpn-sync aws … --dry-run), for the question
+    @Published var servicePlan: String?
     @Published var subscriptionTarget: SubscriptionTarget?
     /// A device's or a server's sheet: label, person, speed cap… (DeviceSettings.swift)
     @Published var deviceSheet: DeviceSheetTarget?
@@ -516,6 +557,9 @@ final class Model: ObservableObject {
             p.arguments = args
             var env = ProcessInfo.processInfo.environment
             env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+            // Settings → General: what --no-apps and --no-snapshot do, for every command and the syncs they end with
+            if UserDefaults.standard.object(forKey: "updateOpenVPNConnect") as? Bool == false { env["VPNSYNC_NO_APPS"] = "1" }
+            if UserDefaults.standard.object(forKey: "snapshotFirst") as? Bool == false { env["VPNSYNC_NO_SNAPSHOT"] = "1" }
             p.environment = env
             var inPipe: Pipe?
             if input != nil { inPipe = Pipe(); p.standardInput = inPipe }
@@ -612,11 +656,11 @@ final class Model: ObservableObject {
         let candidates: [String] = url.pathExtension == "ovpn"
             ? ["/Applications/OpenVPN Connect/OpenVPN Connect.app", "/Applications/OpenVPN Connect.app"]
             : ["/Applications/WireGuard.app"]
-        if let app = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }) {
+        if let app = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }), !Outside.recorded {
             NSWorkspace.shared.open([url], withApplicationAt: URL(fileURLWithPath: app),
                                     configuration: NSWorkspace.OpenConfiguration())
         } else {
-            NSWorkspace.shared.open(url)
+            Outside.open(url)
         }
     }
 }
@@ -775,17 +819,15 @@ struct DeviceRow: View {
                     if let u = device.wg { Button("Import WireGuard Profile on This Mac") { m.importOnThisMac(u) } }
                     if let u = device.reality, let link = try? String(contentsOf: u, encoding: .utf8) {
                         Button("Copy Reality Link") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(link.trimmingCharacters(in: .whitespacesAndNewlines), forType: .string)
+                            Outside.copy(link.trimmingCharacters(in: .whitespacesAndNewlines))
                         }
                     }
                     ForEach(device.links, id: \.file) { l in
                         if l.addon == Device.amnezia {
-                            Button("Show AmneziaWG Profile in Finder") { NSWorkspace.shared.activateFileViewerSelecting([l.file]) }
+                            Button("Show AmneziaWG Profile in Finder") { Outside.reveal([l.file]) }
                         } else if let link = try? String(contentsOf: l.file, encoding: .utf8) {
                             Button("Copy \(portLabel(l.addon)) Link") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(link.trimmingCharacters(in: .whitespacesAndNewlines), forType: .string)
+                                Outside.copy(link.trimmingCharacters(in: .whitespacesAndNewlines))
                             }
                         }
                     }
@@ -816,7 +858,7 @@ struct DeviceRow: View {
                     Divider()
                     Button("Last 24 Hours…") { m.reportTarget = ReportTarget(server: m.server, device: device.name) }
                     Button("Show in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([device.ovpn, device.wg, device.reality].compactMap { $0 } + device.links.map(\.file))
+                        Outside.reveal([device.ovpn, device.wg, device.reality].compactMap { $0 } + device.links.map(\.file))
                     }
                     Divider()
                     Button("Replace Keys…") { m.confirmRekey = device.name }
@@ -1125,6 +1167,13 @@ struct ContentView: View {
         .background(Color.clear.sheet(item: $m.addonsTarget) { AddonsSheet(server: $0.server).environmentObject(m) })
         .background(Color.clear.sheet(item: $m.reportTarget) { ReportSheet(target: $0).environmentObject(m) })
         .background(Color.clear.sheet(item: $m.deviceSheet) { DeviceSheet(target: $0).environmentObject(m) })
+        .background(Color.clear.sheet(item: $m.toolSheet) { sheet in
+            switch sheet {
+            case .doctor: DoctorSheet().environmentObject(m)
+            case .history: HistorySheet().environmentObject(m)
+            case .reference: ReferenceSheet().environmentObject(m)
+            }
+        })
         .background(Color.clear.alert("Replace the keys of “\(m.confirmRekey.map(m.fullTitle) ?? "")”?", isPresented: Binding(
             get: { m.confirmRekey != nil }, set: { if !$0 { m.confirmRekey = nil } }), presenting: m.confirmRekey) { n in
             Button("Replace Keys", role: .destructive) { Task { await m.rekey(n) } }
@@ -1203,6 +1252,12 @@ struct ContentView: View {
     }
 
     private func serviceMessage(_ a: ServiceAction) -> String {
+        let text = serviceText(a)
+        guard a.vpn == "instance" && a.action == "stop" || a.vpn == "staticip", let plan = m.servicePlan else { return text }
+        return text + "\n\n" + String(localized: "Asked of Lightsail just now: \(plan).")
+    }
+
+    private func serviceText(_ a: ServiceAction) -> String {
         let mac = String(localized: "If this Mac is connected through it, it loses internet until the VPN is back (or you disconnect the VPN app).")
         if a.vpn == "staticip" {
             return String(localized: "Lightsail attaches a static IP to \(a.server). Its address changes once, now, and then stays the same when the server is stopped and started. A static IP is free while it's attached. Every device is disconnected until it gets its new profile: VPN Sync updates the Desktop folder and OpenVPN Connect, phones and TVs need the new QR code or file.") + " " + mac
@@ -1220,6 +1275,10 @@ struct ContentView: View {
                 : String(localized: "Without a static IP it gets a new address when it starts: VPN Sync finds it and updates the profiles, but phones and TVs need their WireGuard profiles again. A Lightsail static IP avoids this.")
             let fw = String(localized: "Its VPN ports are closed in the Lightsail firewall while it's stopped and opened again when you start it; SSH stays open.")
             return String(localized: "The Lightsail instance is shut down: every device is disconnected, and nothing reconnects until you start it again (Power → Start Server). \(ip) \(mac)") + " " + fw
+        }
+        if m.addons.contains(where: { $0.id == a.vpn && !$0.isVPN }) {
+            return a.action == "stop" ? String(localized: "\(a.vpnLabel) stops until you start it again, or the server reboots. The VPNs go on.")
+                                      : String(localized: "\(a.vpnLabel) is stopped and started again. The VPNs go on.")
         }
         switch a.action {
         case "reboot":
@@ -1279,8 +1338,7 @@ struct ContentView: View {
                         .textSelection(.enabled)
                     if let ip = m.serverIP ?? m.lastIP {
                         Button {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(ip, forType: .string)
+                            Outside.copy(ip)
                         } label: { LucideIcon("copy", label: String(localized: "Copy IP")).font(.caption) }
                             .buttonStyle(.borderless).foregroundStyle(.secondary).help("Copy IP")
                     }
@@ -1569,7 +1627,7 @@ struct ContentView: View {
             PeopleMenuItems()
             if let f = m.folder {
                 Divider()
-                Button("Open Folder") { NSWorkspace.shared.open(f) }
+                Button("Open Folder") { Outside.open(f) }
             }
         } label: { LucideIcon("ellipsis", label: String(localized: "More")) }
             .menuStyle(.button).menuIndicator(.hidden).glassButton().fixedSize()
@@ -1673,7 +1731,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// Where the program starts: the app, unless vpn-sync asked this program for something without a window (Headless.swift).
 @main
+enum Main {
+    static func main() { Headless.runIfAsked(); VPNSyncApp.main() }
+}
+
 struct VPNSyncApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject private var model = Model()
@@ -1685,7 +1748,10 @@ struct VPNSyncApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 700, height: 780)
-        .commands { CommandGroup(replacing: .newItem) {} }
+        .commands {
+            CommandGroup(replacing: .newItem) {}
+            CommandMenu("Tools") { ToolsMenu(m: model) }
+        }
 
         // Menu bar: devices online across all servers. Keeps monitoring and notifications
         // running after the window is closed; quit from here or with ⌘Q.

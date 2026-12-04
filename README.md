@@ -138,7 +138,8 @@ installs what's needed.
 - **Limits** count OpenVPN, WireGuard, Reality and AmneziaWG data, not Hysteria2, Shadowsocks or TUIC. Pause covers those too.
 - **After an IP change,** phones and TVs need their profile again. A static IP avoids that.
 - **Removing a device** revokes its OpenVPN certificate, which can't be undone. The apps ask first.
-- **Something doesn't work?** `vpn-sync doctor` checks this Mac and every server, and says what to fix and how.
+- **Something doesn't work?** `vpn-sync doctor` (in the app: **Tools → Check Setup…**) checks this Mac and every server, and says what to fix and how.
+- **App, menus or commands:** the Mac app, the menus of `vpn-sync tui` (in English or Chinese) and the command line do the same things. [Where each one is](docs/guide.md#three-ways-in)
 - **IKEv2 (IPsec)** is no longer supported. [If your server still runs it](docs/guide.md#ikev2-ipsec)
 
 ## Learn more

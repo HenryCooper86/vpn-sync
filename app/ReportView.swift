@@ -14,8 +14,8 @@ extension Model {
         ReachLog(file: configDir.appendingPathComponent("stats").appendingPathComponent("\(s).reach.tsv"))
     }
 
-    func loadReport(_ s: String) async -> (ConnectionReport?, String?) {
-        let (code, out) = await runCLI(["report", s, "--raw"], quiet: true)
+    func loadReport(_ s: String, hours: Int = 24) async -> (ConnectionReport?, String?) {
+        let (code, out) = await runCLI(["report", s, "--raw"] + (hours == 24 ? [] : ["--hours", String(hours)]), quiet: true)
         if code == 0, let r = ConnectionReport.parse(out) { return (r, nil) }
         if out.contains("server install") {
             return (nil, String(localized: "\(s)'s server tools don't record reports yet. Open Set Up… for \(s) to update them; the report fills up over the next 24 hours."))
@@ -35,6 +35,8 @@ struct ReportSheet: View {
     @State private var selected: String?
     @State private var checks: [ReachLog.Check] = []
     @State private var copied = false
+    /// How far back: the server keeps 7 days
+    @State private var hours = 24
 
     private var device: DeviceReport? { selected.flatMap { n in report?.devices.first { $0.name == n } } }
     private var blocked: [BlockedPeriod] { ReachLog.blocked(checks) }
@@ -43,7 +45,7 @@ struct ReportSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             header
             if loading && report == nil {
-                HStack { ProgressView().controlSize(.small); Text("Reading \(target.server)'s last 24 hours…").foregroundStyle(.secondary) }
+                HStack { ProgressView().controlSize(.small); Text(hours == 24 ? "Reading \(target.server)'s last 24 hours…" : "Reading \(target.server)'s last \(hours / 24) days…").foregroundStyle(.secondary) }
                     .frame(maxWidth: .infinity, minHeight: 160)
             } else if let error, report == nil {
                 Label(error, lucide: "circle-alert").foregroundStyle(.secondary)
@@ -77,13 +79,14 @@ struct ReportSheet: View {
         .padding(24)
         .frame(width: 620)
         .glassSheet()
-        .task { selected = target.device; await load() }
+        .task { selected = target.device }
+        .task(id: hours) { await load() }      // at first, and again when another range is chosen
     }
 
     private func load() async {
         loading = true
         defer { loading = false }
-        let (r, e) = await m.loadReport(target.server)
+        let (r, e) = await m.loadReport(target.server, hours: hours)
         report = r ?? report
         error = r == nil ? e : nil
         checks = m.reachLog(target.server).checks(since: r?.from ?? Date().addingTimeInterval(-86_400))
@@ -92,8 +95,7 @@ struct ReportSheet: View {
 
     private func copy() {
         guard let report else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(report.text(server: target.server, device: device, blocked: blocked, checked: checks.count), forType: .string)
+        Outside.copy(report.text(server: target.server, device: device, blocked: blocked, checked: checks.count))
         copied = true
         Task { try? await Task.sleep(nanoseconds: 1_600_000_000); copied = false }
     }
@@ -108,9 +110,15 @@ struct ReportSheet: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 DeviceTitle(name: selected ?? target.server, label: selected.flatMap { m.deviceLabel($0, server: target.server) }, size: 22, weight: .bold)
-                Text("Last 24 hours").font(.callout).foregroundStyle(.secondary)
+                Text(hours == 24 ? "Last 24 hours" : "Last \(hours / 24) days").font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
+            Picker("How far back", selection: $hours) {
+                Text("24 hours").tag(24)
+                Text("3 days").tag(72)
+                Text("7 days").tag(168)
+            }
+            .labelsHidden().fixedSize().disabled(loading)
             if let device { VerdictBadge(verdict: device.verdict) }
         }
     }

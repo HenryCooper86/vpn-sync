@@ -65,75 +65,74 @@ enum BackupPassphrase {
 
 // MARK: - Plan and schedule
 
-struct BackupPlan: Codable, Equatable {
-    enum Every: String, Codable, CaseIterable { case off, day, week }
-    struct Result: Codable, Equatable {
-        var tried: Date?, made: Date?
-        var file: String?           // the newest backup, by name
-        var error: String?          // of the last try; nil: it worked
-        var warned: Date?           // last notification
-    }
-    var folder = ""
-    var every = Every.off
-    var skipped: [String] = []      // servers left out; a new server is in
-    var keep = 5
-    var results: [String: Result] = [:]
-
-    init() {}
-    /// A file from another version keeps what can be read of it.
-    init(from d: Decoder) throws {
-        let c = try d.container(keyedBy: CodingKeys.self)
-        folder = (try? c.decode(String.self, forKey: .folder)) ?? ""
-        every = (try? c.decode(Every.self, forKey: .every)) ?? .off
-        skipped = (try? c.decode([String].self, forKey: .skipped)) ?? []
-        keep = max(1, (try? c.decode(Int.self, forKey: .keep)) ?? 5)
-        results = (try? c.decode([String: Result].self, forKey: .results)) ?? [:]
-    }
-
-    /// Whether a server's backup is overdue. One that failed is tried again after 3 hours.
-    func due(_ s: String, now: Date = Date()) -> Bool {
-        guard every != .off, !folder.isEmpty, !skipped.contains(s) else { return false }
-        let r = results[s] ?? Result()
-        if r.error != nil, let t = r.tried, t <= now, now.timeIntervalSince(t) < 3 * 3600 { return false }
-        guard let made = r.made, made <= now else { return true }
-        return now.timeIntervalSince(made) >= (every == .day ? 86_400 : 7 * 86_400) - 900
-    }
-
-    static func fileName(_ s: String, at d: Date = Date()) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX"); f.calendar = Calendar(identifier: .gregorian); f.timeZone = .current
-        f.dateFormat = "yyyy-MM-dd-HHmm"
-        return "VPNSync-\(s)-\(f.string(from: d)).vpnbackup"
-    }
-
-    /// Of the names in a folder, a server's backups past the newest `keep`: only names this feature makes.
-    static func outdated(_ names: [String], server s: String, keep: Int) -> [String] {
-        let pattern = "^VPNSync-\(NSRegularExpression.escapedPattern(for: s))-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}\\.vpnbackup$"
-        let mine = names.filter { $0.range(of: pattern, options: .regularExpression) != nil }
-        return Array(mine.sorted(by: >).dropFirst(max(1, keep)))
-    }
-}
+// (struct BackupPlan, the plan and its rules, is in shared/BackupPlan.swift: tests/parity/backups.json is asked of it and of vpn-sync)
 
 @MainActor
 final class BackupKeeper: ObservableObject {
     static let shared = BackupKeeper()
-    @Published var plan = BackupPlan() { didSet { if plan != oldValue { write() } } }
+    @Published var plan = BackupPlan() { didSet { if plan != oldValue, !reading { write() } } }
+    /// When the file was last read or written here: vpn-sync backups writes it too (the plan, and what it backed up).
+    private var stamp: Date?
+    private var reading = false
+    /// The plan as it was last read or written here: what differs from it in the file, vpn-sync backups set changed.
+    private var base = BackupPlan()
+    private var modified: Date? { (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date }
     /// The server being backed up now.
     @Published private(set) var running: String?
     private var task: Task<Void, Never>?
     private let file = configDir.appendingPathComponent("backups.json")
 
-    private init() {
-        guard let d = try? Data(contentsOf: file) else { return }
+    private init() { read() }
+
+    private func load() -> BackupPlan? {
+        guard let d = try? Data(contentsOf: file) else { return nil }
         let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
-        if let p = try? dec.decode(BackupPlan.self, from: d) { plan = p }
+        return try? dec.decode(BackupPlan.self, from: d)
     }
 
+    private func read() {
+        stamp = modified
+        if let p = load() { reading = true; plan = p; reading = false; base = p }
+    }
+
+    /// One backup at a time, of the app, of vpn-sync backups in a terminal and of launchd's hourly run: a folder that
+    /// only one can make (the command makes the same one). One that a program which died left is taken after an hour.
+    nonisolated private static var lockURL: URL { configDir.appendingPathComponent("backups.lock") }
+    nonisolated private static func lock() -> Bool {
+        let fm = FileManager.default
+        if (try? fm.createDirectory(at: lockURL, withIntermediateDirectories: false)) != nil { return true }
+        func old(_ u: URL) -> Bool { ((try? fm.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date).map { Date().timeIntervalSince($0) > 3600 } ?? false }
+        guard old(lockURL) else { return false }
+        // taken by a name of its own first: of two that find it old, one renames it. And looked at again under that
+        // name: it may be the new one of whoever was quicker, which goes back
+        let mine = configDir.appendingPathComponent("backups.lock.old.\(ProcessInfo.processInfo.processIdentifier)")
+        guard (try? fm.moveItem(at: lockURL, to: mine)) != nil else { return false }
+        guard old(mine) else { try? fm.moveItem(at: mine, to: lockURL); return false }
+        try? fm.removeItem(at: mine)
+        return (try? fm.createDirectory(at: lockURL, withIntermediateDirectories: false)) != nil
+    }
+    nonisolated private static func unlock() { try? FileManager.default.removeItem(at: lockURL) }
+
+    /// What vpn-sync backups changed since, before the plan is used or shown.
+    func refresh() { if modified != stamp { read() } }
+
     private func write() {
+        // what vpn-sync backups recorded since this was read stays: of a server's two results, the later one
+        if modified != stamp, let disk = load() {
+            var merged = plan
+            // (and what vpn-sync backups set changed, where this change is about something else)
+            if plan.folder == base.folder { merged.folder = disk.folder }
+            if plan.every == base.every { merged.every = disk.every }
+            if plan.keep == base.keep { merged.keep = disk.keep }
+            if plan.skipped == base.skipped { merged.skipped = disk.skipped }
+            for (s, theirs) in disk.results where (theirs.tried ?? .distantPast) > (plan.results[s]?.tried ?? .distantPast) { merged.results[s] = theirs }
+            if merged != plan { reading = true; plan = merged; reading = false }
+        }
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601; enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let d = try? enc.encode(plan), isDirectory(configDir) else { return }
         try? d.write(to: file, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        stamp = modified; base = plan
     }
 
     func renamed(_ old: String, _ new: String) {
@@ -157,6 +156,7 @@ final class BackupKeeper: ObservableObject {
 
     private func tick(_ m: Model) async {
         guard running == nil else { return }
+        refresh()
         for s in m.servers where plan.due(s) {
             if m.isLightsail(s) { await m.refreshInstanceState(s) }
             if m.instanceStates[s]?.isRunning == false { continue }       // stopped: not a failure
@@ -169,29 +169,44 @@ final class BackupKeeper: ObservableObject {
     /// The chosen servers, one at a time.
     func backUpNow(_ m: Model) async {
         guard running == nil else { return }
+        refresh()
         for s in m.servers where !plan.skipped.contains(s) { await backUp(s, m, byHand: true) }
     }
 
     private func backUp(_ s: String, _ m: Model, byHand: Bool = false) async {
         running = s
         defer { running = nil }
-        var r = plan.results[s] ?? BackupPlan.Result()
-        r.tried = Date()
+        // vpn-sync backups (launchd's hourly run, or in a terminal) is making one: by itself the next look gets it,
+        // asked for by hand this waits
+        var mine = Self.lock()
+        for _ in 0..<150 where !mine && byHand {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            mine = Self.lock()
+        }
+        guard mine else { return }
+        defer { Self.unlock() }
+        refresh()
+        guard byHand || plan.due(s) else { return }      // vpn-sync backups made it meanwhile
+        let tried = Date()
         let folder = URL(fileURLWithPath: plan.folder, isDirectory: true)
         let name = BackupPlan.fileName(s)
         let (error, waiting) = await make(s, folder.appendingPathComponent(name), m)
         guard m.servers.contains(s), byHand || !waiting else { return }      // something else is running: the next look gets it
-        r.error = error
-        if r.error == nil {
+        refresh()                                        // (the plan as it is now, changed here in one go)
+        var r = plan.results[s] ?? BackupPlan.Result()
+        r.tried = tried; r.error = error
+        if error == nil {
             r.made = Date(); r.file = name; r.warned = nil
-            let keep = plan.keep
-            await Task.detached { Self.prune(folder, s, keep) }.value
         } else if !byHand, r.warned.map({ Date().timeIntervalSince($0) > 86_400 }) ?? true {
             r.warned = Date()
             Notifier.shared.postInfo(id: "\(s)/backup", title: String(localized: "The backup of \(s) failed"),
                                      body: String(localized: "\(r.error ?? "")\nVPN Sync tries again in a few hours."))
         }
         plan.results[s] = r
+        if error == nil {
+            let keep = plan.keep
+            await Task.detached { Self.prune(folder, s, keep, made: name) }.value
+        }
     }
 
     /// Why no backup was made, or nil.
@@ -208,9 +223,9 @@ final class BackupKeeper: ObservableObject {
         return (m.toolError(s, out), false)
     }
 
-    nonisolated private static func prune(_ folder: URL, _ s: String, _ keep: Int) {
+    nonisolated private static func prune(_ folder: URL, _ s: String, _ keep: Int, made: String) {
         let fm = FileManager.default
-        for n in BackupPlan.outdated((try? fm.contentsOfDirectory(atPath: folder.path)) ?? [], server: s, keep: keep) {
+        for n in BackupPlan.outdated((try? fm.contentsOfDirectory(atPath: folder.path)) ?? [], server: s, keep: keep, made: made) {
             let u = folder.appendingPathComponent(n)
             guard (try? fm.attributesOfItem(atPath: u.path))?[.type] as? FileAttributeType == .typeRegular else { continue }
             try? fm.removeItem(at: u)
@@ -230,6 +245,9 @@ struct BackupSettings: View {
     @State private var message: (text: String, ok: Bool)?
     @State private var restoring = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW"] == "restore"
     @State private var confirmForget = false
+    /// launchd makes the backups that are due every hour, also while the app is closed (vpn-sync backups auto)
+    @State private var byItself = false
+    @State private var settingAuto = false
 
     private var ready: Bool { saved && !keeper.plan.folder.isEmpty }
     private var chosen: [String] { m.servers.filter { !keeper.plan.skipped.contains($0) } }
@@ -251,6 +269,12 @@ struct BackupSettings: View {
                 }
                 if keeper.plan.every != .off, !ready {
                     Text(keeper.plan.folder.isEmpty ? "Choose a folder first." : "Set a passphrase first.").font(.caption).foregroundStyle(.orange)
+                }
+                if m.cliKnows("backups") {
+                    Toggle("Also while VPN Sync is closed", isOn: Binding(get: { byItself }, set: { on in Task { await setAuto(on) } }))
+                        .disabled(settingAuto || (!byItself && (!ready || keeper.plan.every == .off)))
+                    Text("This Mac then makes the backups that are due every hour by itself. The first time, macOS may ask whether “security” may read the passphrase: choose Always Allow.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Picker("Keep of each server", selection: $keeper.plan.keep) {
                     ForEach([3, 5, 10], id: \.self) { Text("The newest \($0)").tag($0) }
@@ -296,8 +320,9 @@ struct BackupSettings: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        .frame(height: 560)
-        .task { saved = BackupPassphrase.exists() }
+        .frame(height: 620)
+        .task { saved = BackupPassphrase.exists(); keeper.refresh(); await readAuto() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in keeper.refresh() }
         .sheet(isPresented: $restoring) { RestoreSheet().environmentObject(m) }
         .alert("Remove the passphrase from the Keychain?", isPresented: $confirmForget) {
             Button("Remove", role: .destructive) { Task { await forget() } }
@@ -322,7 +347,7 @@ struct BackupSettings: View {
             }
             Spacer()
             if let f = r_file(s) {
-                Button { NSWorkspace.shared.activateFileViewerSelecting([f]) } label: { LucideIcon("folder", size: 13) }
+                Button { Outside.reveal([f]) } label: { LucideIcon("folder", size: 13) }
                     .help("Show in Finder").accessibilityLabel("Show \(s)'s newest backup in Finder")
             }
         }
@@ -336,11 +361,24 @@ struct BackupSettings: View {
 
     private func when(_ d: Date?) -> String { d?.formatted(.relative(presentation: .named)) ?? "" }
 
+    private func readAuto() async {
+        guard m.cliKnows("backups"), !isDemo else { return }
+        let (code, out) = await m.runCLI(["backups", "auto", "status"], quiet: true)
+        if code == 0 { byItself = out.split(separator: "\n").last?.hasPrefix("on") == true }
+    }
+
+    private func setAuto(_ on: Bool) async {
+        settingAuto = true; defer { settingAuto = false }
+        guard !isDemo || Outside.recorded else { byItself = on; return }      // (a demo home has no job; the test's demo command is asked, to see that it is)
+        let (code, out) = await m.runCLI(["backups", "auto", on ? "on" : "off"], quiet: true)
+        if code == 0 { byItself = on; message = nil } else { message = (m.toolError("", out), false) }
+    }
+
     private func choose() {
         let p = NSOpenPanel()
         p.canChooseFiles = false; p.canChooseDirectories = true; p.canCreateDirectories = true
         p.message = String(localized: "Choose where backups go. A folder that's also kept somewhere else, like iCloud Drive or an external disk, survives this Mac.")
-        if p.runModal() == .OK, let u = p.url { keeper.plan.folder = u.path }
+        if let u = Outside.choose(p) { keeper.plan.folder = u.path }
     }
 
     private func save() async {
@@ -445,7 +483,7 @@ struct RestoreSheet: View {
         p.canChooseDirectories = false; p.allowsMultipleSelection = false
         p.directoryURL = BackupKeeper.shared.plan.folder.isEmpty ? nil : URL(fileURLWithPath: BackupKeeper.shared.plan.folder)
         if let t = UTType(filenameExtension: "vpnbackup") { p.allowedContentTypes = [t, .data] }
-        if p.runModal() == .OK, let u = p.url { file = u; contents = ""; error = nil; done = false }
+        if let u = Outside.choose(p) { file = u; contents = ""; error = nil; done = false }
     }
 
     /// One line on vpn-sync's stdin.

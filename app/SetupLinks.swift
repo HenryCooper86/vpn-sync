@@ -126,8 +126,7 @@ struct SetupLinkSheet: View {
     private func keepError(_ f: () async -> Void) async { let e = error; await f(); error = e ?? error }
 
     private func copy(_ a: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(a, forType: .string)
+        Outside.copy(a)
         copied = true
     }
 }

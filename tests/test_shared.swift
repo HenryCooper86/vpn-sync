@@ -45,9 +45,11 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
             check("split \(b)", LimitSize.split(b).text, t); check("unit \(b)", LimitSize.split(b).unit, un)
         }
         liveState()
+        sameAsTheCommand()
         deviceKinds()
         utf8Pieces()
         report()
+        toolReports()
         subscriptions()
         rules()
         print(failed == 0 ? "all passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
@@ -66,6 +68,60 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
     static func ovpn(_ n: String, _ down: Int, up: Int = 0) -> String { "OVPN \(n) 5.6.7.8 10.8.0.2 \(up) \(down) \(t0) 6000" }
     static func file(_ dt: Int) -> String { "OVPNTIME \(t0 + dt)" }
     static func words(_ e: [LiveEvent]) -> [String] { e.map { "\($0.device) \($0.vpn) \($0.connected ? "connected" : "disconnected")" } }
+
+    /// One stream of snapshots, and what it adds up to, asked of the apps here and of vpn-sync events and vpn-sync live
+    /// in tests/test_cli.py: who connected and disconnected, and who is connected after each snapshot.
+    static func sameAsTheCommand() {
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("parity")
+        guard let stream = try? String(contentsOf: dir.appendingPathComponent("live.txt"), encoding: .utf8),
+              let expected = try? String(contentsOf: dir.appendingPathComponent("live-expected.txt"), encoding: .utf8) else { check("tests/parity is there", false, true); return }
+        var p = SnapshotParser(), s = LiveState(), said = ["events"], online = ["online"]
+        for l in stream.split(separator: "\n") {
+            guard let snap = p.feed(String(l)) else { continue }
+            said += s.apply(snap).map { "\($0.device) \($0.connected ? "connected" : "disconnected") \($0.vpn)" }
+            online.append(s.onlineNames.sorted().joined(separator: " "))
+        }
+        check("the same as vpn-sync events and live", said + online, expected.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") })
+
+        // a speed as text, in both units; and what a device is, from what its OpenVPN app said and its name
+        func lines(_ n: String) -> [[String]] {
+            ((try? String(contentsOf: dir.appendingPathComponent(n), encoding: .utf8)) ?? "").split(separator: "\n").filter { !$0.hasPrefix("#") }.map { $0.components(separatedBy: "\t") }
+        }
+        let rates = lines("rates.txt")
+        check("tests/parity/rates.txt is there", rates.count > 30, true)
+        for (unit, column) in [("bytes", 1), ("bits", 2)] {
+            UserDefaults.standard.register(defaults: ["rateUnit": unit])       // (for this run only: nothing is saved)
+            check("speeds in \(unit), the same as vpn-sync live", rates.map { formatRate(Double($0[0]) ?? -1) }, rates.map { $0[column] })
+        }
+        UserDefaults.standard.register(defaults: ["rateUnit": "bytes"])
+        let kinds = lines("kinds.txt")
+        check("tests/parity/kinds.txt is there", kinds.count > 40, true)
+        // when a backup is due, and which older ones go once a new one is there
+        if let data = try? Data(contentsOf: dir.appendingPathComponent("backups.json")), let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            let now = Date(timeIntervalSince1970: 1_800_000_000)
+            for (i, c) in ((j["due"] as? [[String: Any]]) ?? []).enumerated() {
+                var plan = BackupPlan()
+                plan.folder = (c["folder"] as? Bool) == true ? "/somewhere" : ""
+                plan.every = BackupPlan.Every(rawValue: c["every"] as? String ?? "") ?? .off
+                plan.skipped = c["skipped"] as? [String] ?? []
+                for (s, r) in (c["results"] as? [String: [String: Any]]) ?? [:] {
+                    var x = BackupPlan.Result()
+                    if let a = r["made"] as? Int { x.made = now.addingTimeInterval(TimeInterval(-a)) }
+                    if let a = r["tried"] as? Int { x.tried = now.addingTimeInterval(TimeInterval(-a)) }
+                    x.error = r["error"] as? String
+                    plan.results[s] = x
+                }
+                check("backups that are due, case \(i + 1), the same as vpn-sync", (c["servers"] as? [String] ?? []).filter { plan.due($0, now: now) }.sorted(), (c["due"] as? [String] ?? ["?"]).sorted())
+            }
+            for (i, c) in ((j["prune"] as? [[String: Any]]) ?? []).enumerated() {
+                let made = BackupPlan.fileName("tokyo")
+                check("older backups that go, case \(i + 1), the same as vpn-sync",
+                      BackupPlan.outdated((c["names"] as? [String] ?? []) + [made], server: "tokyo", keep: c["keep"] as? Int ?? 0, made: made).sorted(), c["deleted"] as? [String] ?? ["?"])
+            }
+            check("tests/parity/backups.json has its cases", (j["due"] as? [Any])?.count ?? 0 >= 4 && (j["prune"] as? [Any])?.count ?? 0 >= 5, true)
+        } else { check("tests/parity/backups.json is there", false, true) }
+        check("what a device is, the same as vpn-sync", kinds.map { DeviceKind.of($0[0], platform: $0[1] == "-" ? nil : $0[1]).rawValue }, lines("kinds-expected.txt").map { $0[0] })
+    }
 
     static func liveState() {
         // on both VPNs: WireGuard's speed is live, OpenVPN's only moves with its file and is kept between
@@ -246,5 +302,22 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("no range", TimelineScale(from: a, to: a, width: 200).x(a), 0)
         check("axis", TimelineScale.axis(from: a, to: z).count, 5)
         check("marks", [ReportVerdict.unstable.mark, ReportIssue(level: .bad, code: "x", values: []).mark], [.warning, .problem])
+    }
+
+    // MARK: vpn-sync doctor and history
+
+    static func toolReports() {
+        let out = "This Mac\n  ok  vpn-sync 1.4.0\n  !!  no SSH key for tokyo: vpn-sync server add tokyo\n\ntokyo\n  trying 203.0.113.1      ok\n  --  512 MB of memory and no swap\n\n1 thing to fix: the line marked !!\n"
+        let r = DoctorReport.parse(out)
+        check("doctor", r?.lines.map(\.kind), [.heading, .ok, .fix, .heading, .advice])
+        check("its words", r?.lines.map(\.text), ["This Mac", "vpn-sync 1.4.0", "no SSH key for tokyo: vpn-sync server add tokyo", "tokyo", "512 MB of memory and no swap"])
+        check("to fix", r?.toFix, 1)
+        check("nothing to fix", DoctorReport.parse("This Mac\n  ok  vpn-sync 1.4.0\n\nNothing to fix.\n")?.toFix, 0)
+        check("an older vpn-sync", DoctorReport.parse("vpn-sync: unknown command: doctor (see: vpn-sync help)\n") == nil, true)
+        check("nothing", DoctorReport.parse("") == nil, true)
+        let h = HistoryLine.parse("2026-12-01 08:00  vpn-sync label tokyo phone Mum\n2026-12-01 08:05  vpn-sync status tokyo  (background)\nNothing has been run yet.\n")
+        check("history", h, [HistoryLine(when: "2026-12-01 08:00", command: "vpn-sync label tokyo phone Mum"),
+                             HistoryLine(when: "2026-12-01 08:05", command: "vpn-sync status tokyo  (background)")])
+        check("no history", HistoryLine.parse("vpn-sync: unknown command: history\n"), [])
     }
 }

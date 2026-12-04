@@ -77,7 +77,7 @@ extension Model {
         Self.cliWords = (date, words, all)
         return all || words.contains(word)
     }
-    private static let newWords: Set<String> = ["update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split"]
+    private static let newWords: Set<String> = ["update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups"]
     private static var cliWords: (date: Date?, words: Set<String>, all: Bool)?
 
     /// Runs a command that changes a device's settings and reads the report again. Why it failed, or nil.
@@ -378,7 +378,7 @@ struct SplitSheet: View {
             if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 if !made.isEmpty {
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(made) }
+                    Button("Show in Finder") { Outside.reveal(made) }
                 }
                 if working { ProgressView().controlSize(.small) }
                 Spacer()
@@ -408,7 +408,7 @@ struct SplitSheet: View {
             let said = out.split(separator: "\n").filter { $0.hasPrefix("SPLIT=") }.map { URL(fileURLWithPath: String($0.dropFirst(6))) }
             let files = said.isEmpty ? made : said
             if files.isEmpty { error = String(localized: "No file was made: \(device) has no WireGuard or OpenVPN profile here. Press Sync Now first.") }
-            else { NSWorkspace.shared.activateFileViewerSelecting(files); dismiss() }
+            else { Outside.reveal(files); dismiss() }
         }
     }
 }

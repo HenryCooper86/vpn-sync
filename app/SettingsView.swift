@@ -123,6 +123,17 @@ struct GeneralSettings: View {
     @EnvironmentObject var m: Model
     @State private var geoStatus = ""
     @State private var updating = false
+    @State private var lookup = ""
+    @AppStorage("updateOpenVPNConnect") private var updateOpenVPNConnect = true
+    @AppStorage("snapshotFirst") private var snapshotFirst = true
+    /// Where the address typed under Device locations is.
+    private var lookedUp: String? {
+        let ip = lookup.trimmingCharacters(in: .whitespaces)
+        guard isIPv4(ip) else { return ip.isEmpty ? nil : String(localized: "An IPv4 address, like 203.0.113.5") }
+        guard GeoDB.shared.available else { return String(localized: "Download the table first.") }
+        guard let cc = GeoDB.shared.country(ip) else { return String(localized: "Not in the table: a private address, or one nobody has yet.") }
+        return "\(flagEmoji(cc)) \(countryName(cc))"
+    }
     var body: some View {
         Form {
             Section("Device locations") {
@@ -144,6 +155,16 @@ struct GeneralSettings: View {
                     }
                     .disabled(updating)
                 }
+                TextField("Look up an address", text: $lookup, prompt: Text(verbatim: "203.0.113.5"))
+                if let lookedUp { Text(lookedUp).font(.callout).foregroundStyle(.secondary) }
+            }
+            Section("Changes") {
+                Toggle("Update OpenVPN Connect on this Mac", isOn: $updateOpenVPNConnect)
+                Text("When a server's address changes, the profiles saved in OpenVPN Connect get the new one.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Toggle("Snapshot before installs and port changes", isOn: $snapshotFirst)
+                Text("On Lightsail, a snapshot to go back to is taken first. Only the newest is kept; Lightsail charges for them.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section {
                 Toggle("Live monitoring", isOn: Binding(get: { m.monitoring }, set: { m.setMonitoring($0) }))
@@ -160,7 +181,7 @@ struct GeneralSettings: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        .frame(height: 360)
+        .frame(height: 520)
     }
 }
 
@@ -331,15 +352,15 @@ struct PhoneSettings: View {
                     HStack {
                         Text(passphrase).font(.system(size: 22, weight: .semibold, design: .monospaced)).textSelection(.enabled)
                         Spacer()
-                        Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(passphrase, forType: .string) }
+                        Button("Copy") { Outside.copy(passphrase) }
                     }
                     Text("Type it on the iPhone when VPN Sync asks. It isn't saved anywhere; export again for a new one.")
                         .font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Text(file.lastPathComponent).font(.callout)
                         Spacer()
-                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
-                        Button("AirDrop…") { NSSharingService(named: .sendViaAirDrop)?.perform(withItems: [file]) }
+                        Button("Show in Finder") { Outside.reveal([file]) }
+                        Button("AirDrop…") { Outside.airdrop([file]) }
                             .glassButton(prominent: true)
                     }
                     Text("Delete the file after importing it.").font(.caption).foregroundStyle(.secondary)
@@ -381,35 +402,9 @@ struct PhoneSettings: View {
     private func check() {
         problems = [:]
         for s in m.servers {
-            do { _ = try exported(s) } catch { problems[s] = error.localizedDescription }
+            do { _ = try exportedServer(s) } catch { problems[s] = error.localizedDescription }
         }
         chosen = Set(m.servers.filter { problems[$0] == nil })
-    }
-
-    private struct ExportError: LocalizedError { let errorDescription: String? }
-
-    private func exported(_ s: String) throws -> ExportedServer {
-        func v(_ k: String) -> String? { configValue(k, server: s).flatMap { $0.isEmpty ? nil : $0 } }
-        guard let host = v("HOST"), let keyPath = v("SSH_KEY") else { throw ExportError(errorDescription: String(localized: "incomplete settings")) }
-        var path = keyPath.replacingOccurrences(of: "$HOME", with: NSHomeDirectory())
-        if path.hasPrefix("~/") { path = NSHomeDirectory() + path.dropFirst() }
-        guard let key = try? String(contentsOfFile: path, encoding: .utf8) else { throw ExportError(errorDescription: String(localized: "key file not found")) }
-        do { _ = try OpenSSHKey.ed25519(fromPEM: key) } catch { throw ExportError(errorDescription: error.localizedDescription) }
-        let alias = v("HOST_ALIAS") ?? s.lowercased()
-        let known = (try? String(contentsOf: configDir.appendingPathComponent("known_hosts"), encoding: .utf8)) ?? ""
-        let pin = known.split(separator: "\n").compactMap { line -> String? in
-            let f = line.split(separator: " ")
-            guard f.count >= 3, f[1] == "ssh-ed25519" else { return nil }
-            let names = f[0].split(separator: ",").map { $0.replacingOccurrences(of: "[", with: "").components(separatedBy: "]:")[0] }
-            return names.contains(alias) ? "\(f[1]) \(f[2])" : nil
-        }.first
-        guard let pin else { throw ExportError(errorDescription: String(localized: "no Ed25519 host key pinned")) }
-        let last = (try? String(contentsOf: configDir.appendingPathComponent("\(s).last-ip"), encoding: .utf8))?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return ExportedServer(name: s, host: host, user: v("SSH_USER") ?? "ubuntu", port: Int(v("SSH_PORT") ?? "22") ?? 22,
-                              jump: v("JUMP"), privateIP: v("PRIVATE_IP"), lastIP: last, hostKey: pin, key: key,
-                              altPort: v("ALT_PORT").flatMap { Int($0) }.flatMap { (1...65535).contains($0) ? $0 : nil },
-                              region: v("LIGHTSAIL_REGION"), instance: v("LIGHTSAIL_REGION") == nil ? nil : (v("LIGHTSAIL_INSTANCE") ?? s))
     }
 
     private func export() async {
@@ -423,7 +418,7 @@ struct PhoneSettings: View {
             // a jump server travels with the servers that need it
             var names = chosen
             for s in chosen { if let j = configValue("JUMP", server: s), !j.isEmpty { names.insert(j) } }
-            let list = try m.servers.filter { names.contains($0) }.map(exported)
+            let list = try m.servers.filter { names.contains($0) }.map(exportedServer)
             let phrase = ServerBundle.makePassphrase()
             let data = try ServerBundle.seal(list, aws: aws, passphrase: phrase)
             let url = desktopDir.appendingPathComponent("VPN Sync servers.vpnsync")
@@ -509,8 +504,7 @@ struct LightsailSettings: View {
                     Text(lightsailPolicy).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                     Spacer()
                     Button("Copy Policy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(lightsailPolicy, forType: .string)
+                        Outside.copy(lightsailPolicy)
                     }
                 }
             }
@@ -665,4 +659,31 @@ struct SnapshotsSection: View {
         if code != 0 { errors[s] = lastLines(out, 1).replacingOccurrences(of: "  ! ", with: "") }
         taking.remove(s)
     }
+}
+
+struct ExportError: LocalizedError { let errorDescription: String? }
+
+/// A server as the iPhone app gets it: its address, its key and its pinned host key.
+func exportedServer(_ s: String) throws -> ExportedServer {
+    func v(_ k: String) -> String? { configValue(k, server: s).flatMap { $0.isEmpty ? nil : $0 } }
+    guard let host = v("HOST"), let keyPath = v("SSH_KEY") else { throw ExportError(errorDescription: String(localized: "incomplete settings")) }
+    var path = keyPath.replacingOccurrences(of: "$HOME", with: NSHomeDirectory())
+    if path.hasPrefix("~/") { path = NSHomeDirectory() + path.dropFirst() }
+    guard let key = try? String(contentsOfFile: path, encoding: .utf8) else { throw ExportError(errorDescription: String(localized: "key file not found")) }
+    do { _ = try OpenSSHKey.ed25519(fromPEM: key) } catch { throw ExportError(errorDescription: error.localizedDescription) }
+    let alias = v("HOST_ALIAS") ?? s.lowercased()
+    let known = (try? String(contentsOf: configDir.appendingPathComponent("known_hosts"), encoding: .utf8)) ?? ""
+    let pin = known.split(separator: "\n").compactMap { line -> String? in
+        let f = line.split(separator: " ")
+        guard f.count >= 3, f[1] == "ssh-ed25519" else { return nil }
+        let names = f[0].split(separator: ",").map { $0.replacingOccurrences(of: "[", with: "").components(separatedBy: "]:")[0] }
+        return names.contains(alias) ? "\(f[1]) \(f[2])" : nil
+    }.first
+    guard let pin else { throw ExportError(errorDescription: String(localized: "no Ed25519 host key pinned")) }
+    let last = (try? String(contentsOf: configDir.appendingPathComponent("\(s).last-ip"), encoding: .utf8))?
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    return ExportedServer(name: s, host: host, user: v("SSH_USER") ?? "ubuntu", port: Int(v("SSH_PORT") ?? "22") ?? 22,
+                          jump: v("JUMP"), privateIP: v("PRIVATE_IP"), lastIP: last, hostKey: pin, key: key,
+                          altPort: v("ALT_PORT").flatMap { Int($0) }.flatMap { (1...65535).contains($0) ? $0 : nil },
+                          region: v("LIGHTSAIL_REGION"), instance: v("LIGHTSAIL_REGION") == nil ? nil : (v("LIGHTSAIL_INSTANCE") ?? s))
 }

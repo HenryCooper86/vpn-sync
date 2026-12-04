@@ -17235,6 +17235,746 @@
           }
         }
       }
+    },
+    "Opening %@'s ports in the Lightsail firewall…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在 Lightsail 防火墙中开放 %@ 的端口…"
+          }
+        }
+      }
+    },
+    "The Lightsail firewall allows every VPN port of %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lightsail 防火墙已放行 %@ 的所有 VPN 端口。"
+          }
+        }
+      }
+    },
+    "Open the Lightsail Console": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Lightsail 控制台"
+          }
+        }
+      }
+    },
+    "Allow Them in the Lightsail Firewall": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Lightsail 防火墙中放行这些端口"
+          }
+        }
+      }
+    },
+    "Leave the Lightsail firewall to me": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lightsail 防火墙由我自己管理"
+          }
+        }
+      }
+    },
+    "Last %lld days": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近 %lld 天"
+          }
+        }
+      }
+    },
+    "How far back": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "时间范围"
+          }
+        }
+      }
+    },
+    "An IPv4 address, like 203.0.113.5": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入 IPv4 地址，例如 203.0.113.5"
+          }
+        }
+      }
+    },
+    "Download the table first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先下载数据表。"
+          }
+        }
+      }
+    },
+    "Not in the table: a private address, or one nobody has yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数据表中没有：这是私有地址，或尚未分配的地址。"
+          }
+        }
+      }
+    },
+    "Changes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改"
+          }
+        }
+      }
+    },
+    "Update OpenVPN Connect on this Mac": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新这台 Mac 上的 OpenVPN Connect"
+          }
+        }
+      }
+    },
+    "When a server's address changes, the profiles saved in OpenVPN Connect get the new one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器地址变化时，OpenVPN Connect 中保存的配置文件会换成新地址。"
+          }
+        }
+      }
+    },
+    "Snapshot before installs and port changes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装和更改端口前先创建快照"
+          }
+        }
+      }
+    },
+    "On Lightsail, a snapshot to go back to is taken first. Only the newest is kept; Lightsail charges for them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Lightsail 上，会先创建一个可以恢复的快照。只保留最新的一个；Lightsail 会对快照收费。"
+          }
+        }
+      }
+    },
+    "Add These Servers to Its Address on…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把这些服务器加到它在另一台服务器的地址中…"
+          }
+        }
+      }
+    },
+    "One address for a device that is on several servers: the address it has on another server lists these servers too": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "让一台在多个服务器上的设备只用一个地址：它在另一台服务器上的地址也会列出这些服务器"
+          }
+        }
+      }
+    },
+    "Add %@'s servers to %@'s address on %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把 %1$@ 的服务器加到 %2$@ 在 %3$@ 上的地址中？"
+          }
+        }
+      }
+    },
+    "Add Them": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加"
+          }
+        }
+      }
+    },
+    "Whoever has the address of %@ on %@ then gets %@'s servers in it too. Do this when both are the same person's device. %@ needs subscriptions turned on and a device of the same name.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拿到 %1$@ 在 %2$@ 上的地址的人，也会从中得到 %3$@ 的服务器。只有两边是同一个人的设备时才这样做。%4$@ 需要已开启订阅，并且有同名的设备。"
+          }
+        }
+      }
+    },
+    "Adding %@'s servers to the address on %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在把 %1$@ 的服务器加到 %2$@ 上的地址中…"
+          }
+        }
+      }
+    },
+    "The address of %@ on %@ now has %@'s servers too.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 在 %2$@ 上的地址现在也包含 %3$@ 的服务器。"
+          }
+        }
+      }
+    },
+    "Updating everything on %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在更新 %@ 上的所有程序…"
+          }
+        }
+      }
+    },
+    "Not everything was updated; what wasn't has its old version back: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有全部更新；未更新的已恢复旧版本：%@"
+          }
+        }
+      }
+    },
+    "Everything is already the newest version.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有程序都已是最新版本。"
+          }
+        }
+      }
+    },
+    "Everything is now the newest version.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有程序现在都是最新版本。"
+          }
+        }
+      }
+    },
+    "Or all of them, one after the other.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也可以依次全部更新。"
+          }
+        }
+      }
+    },
+    "Update All…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部更新…"
+          }
+        }
+      }
+    },
+    "Update everything on %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新 %@ 上的所有程序？"
+          }
+        }
+      }
+    },
+    "Update All": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部更新"
+          }
+        }
+      }
+    },
+    "Each new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; one that doesn't start is put back.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个新版本都会先用服务器的设置测试。之后使用它的设备会断开几秒，然后自动重新连接；无法启动的会恢复旧版本。"
+          }
+        }
+      }
+    },
+    "everything": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有程序"
+          }
+        }
+      }
+    },
+    "%@ stops until you start it again, or the server reboots. The VPNs go on.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 会停止，直到你再次启动它或服务器重启。VPN 不受影响。"
+          }
+        }
+      }
+    },
+    "%@ is stopped and started again. The VPNs go on.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 会停止后重新启动。VPN 不受影响。"
+          }
+        }
+      }
+    },
+    "Tools": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具"
+          }
+        }
+      }
+    },
+    "Checking every server…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查所有服务器…"
+          }
+        }
+      }
+    },
+    "Syncing every server…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在同步所有服务器…"
+          }
+        }
+      }
+    },
+    "Every server is checked: what each said is under Command output.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有服务器都已检查：各自的结果在“命令输出”中。"
+          }
+        }
+      }
+    },
+    "Every server is synced.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有服务器都已同步。"
+          }
+        }
+      }
+    },
+    "Not every server answered: what each said is under Command output.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有服务器没有响应：各自的结果在“命令输出”中。"
+          }
+        }
+      }
+    },
+    "Couldn't open the menus in Terminal: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在“终端”中打开菜单：%@"
+          }
+        }
+      }
+    },
+    "Check Setup…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查设置…"
+          }
+        }
+      }
+    },
+    "Sync All Servers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步所有服务器"
+          }
+        }
+      }
+    },
+    "Check All Servers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查所有服务器"
+          }
+        }
+      }
+    },
+    "Command History…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令历史…"
+          }
+        }
+      }
+    },
+    "Open Menus in Terminal": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在“终端”中打开菜单"
+          }
+        }
+      }
+    },
+    "Check Setup": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查设置"
+          }
+        }
+      }
+    },
+    "This Mac's setup and each server: its key, whether it answers, its tools, services, disk, clock and memory. Nothing is changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 Mac 的设置和每台服务器：密钥、是否响应、工具、服务、磁盘、时钟和内存。不会更改任何内容。"
+          }
+        }
+      }
+    },
+    "Checking this Mac and %lld servers…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查这台 Mac 和 %lld 台服务器…"
+          }
+        }
+      }
+    },
+    "This Mac": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 Mac"
+          }
+        }
+      }
+    },
+    "Nothing to fix.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有需要修复的问题。"
+          }
+        }
+      }
+    },
+    "%lld to fix. Each of those lines ends with the command that does it, for a terminal.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有 %lld 项需要修复。这些行的末尾是用于修复的终端命令。"
+          }
+        }
+      }
+    },
+    "fine": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正常"
+          }
+        }
+      }
+    },
+    "to fix": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要修复"
+          }
+        }
+      }
+    },
+    "advice": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建议"
+          }
+        }
+      }
+    },
+    "Command History": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令历史"
+          }
+        }
+      }
+    },
+    "The last commands run from this Mac, by this app or in a terminal. Each is a vpn-sync command you could type.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 Mac 最近运行的命令，包括这个 App 和终端中运行的。每一条都是你可以自己输入的 vpn-sync 命令。"
+          }
+        }
+      }
+    },
+    "Nothing yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有记录。"
+          }
+        }
+      }
+    },
+    "Also what the app checks by itself": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也显示 App 自动进行的检查"
+          }
+        }
+      }
+    },
+    "Reading %@'s last %lld days…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取 %1$@ 最近 %2$lld 天的记录…"
+          }
+        }
+      }
+    },
+    "Also while VPN Sync is closed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 关闭时也备份"
+          }
+        }
+      }
+    },
+    "This Mac then makes the backups that are due every hour by itself. The first time, macOS may ask whether “security” may read the passphrase: choose Always Allow.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 Mac 会每小时自动完成到期的备份。第一次时，macOS 可能会询问是否允许“security”读取口令：请选择“始终允许”。"
+          }
+        }
+      }
+    },
+    "Look up an address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查询地址所在地"
+          }
+        }
+      }
+    },
+    "Asked of Lightsail just now: %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刚向 Lightsail 查询的结果：%@。"
+          }
+        }
+      }
+    },
+    "zsh completes vpn-sync already: the lines are in ~/.zshrc.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zsh 已经可以补全 vpn-sync：相关内容已在 ~/.zshrc 中。"
+          }
+        }
+      }
+    },
+    "Added to ~/.zshrc: in a new Terminal window, a tab completes vpn-sync's commands, your servers and their devices.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已添加到 ~/.zshrc：在新的“终端”窗口中，按 Tab 即可补全 vpn-sync 的命令、你的服务器及其设备。"
+          }
+        }
+      }
+    },
+    "Command Reference…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令参考…"
+          }
+        }
+      }
+    },
+    "Set Up Tab Completion for zsh": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为 zsh 设置 Tab 补全"
+          }
+        }
+      }
+    },
+    "Command Reference": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令参考"
+          }
+        }
+      }
+    },
+    "Everything the app does, it does with these commands. They work in a terminal too, and Tools → Open Menus in Terminal has them as menus.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 App 所做的一切都是通过这些命令完成的。它们也可以在终端中使用；“工具 → 在‘终端’中打开菜单”以菜单的形式提供这些命令。"
+          }
+        }
+      }
+    },
+    "Find": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找"
+          }
+        }
+      }
+    },
+    "Find a command or a word": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找命令或词语"
+          }
+        }
+      }
+    },
+    "Nothing has that word.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有包含这个词的内容。"
+          }
+        }
+      }
+    },
+    "Change the second port on the server only, not in the profiles": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只在服务器上更改第二个端口，不改配置文件"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

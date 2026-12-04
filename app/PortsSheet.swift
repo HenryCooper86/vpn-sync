@@ -26,6 +26,10 @@ struct ChangePortsSheet: View {
     @State private var working = false
     @State private var error: String?
     @State private var done: [String] = []
+    /// On Lightsail: the firewall is left as it is (vpn-sync ports set --no-firewall)
+    @State private var ownFirewall = false
+    /// The second OpenVPN port changes on the server and not in the profiles (vpn-sync ports fallback … --no-profiles)
+    @State private var serverOnly = false
 
     private var ports: [ServerPort] { m.watchers[server]?.ports ?? [] }
     private func current(_ vpn: String) -> ServerPort? { ports.first { $0.vpn == vpn } }
@@ -175,9 +179,15 @@ struct ChangePortsSheet: View {
                         Label(String(localized: "Port 443 is the one ordinary web traffic uses, which makes it harder to block. Moving away from it can make the VPN easier to block."),
                               lucide: "shield-off", size: 13)
                     }
-                    Label(lightsail ? String(localized: "VPN Sync opens the new port in the Lightsail firewall first and closes the old one afterwards. The Lightsail key needs the port permissions (Settings → Lightsail shows the policy).")
+                    Label(lightsail && !ownFirewall ? String(localized: "VPN Sync opens the new port in the Lightsail firewall first and closes the old one afterwards. The Lightsail key needs the port permissions (Settings → Lightsail shows the policy).")
                                     : String(localized: "Allow the new port in your provider's firewall before you change it."),
                           lucide: "shield", size: 13)
+                    if lightsail {
+                        Toggle("Leave the Lightsail firewall to me", isOn: $ownFirewall).toggleStyle(.checkbox).disabled(working)
+                    }
+                    if fbChanged {
+                        Toggle("Change the second port on the server only, not in the profiles", isOn: $serverOnly).toggleStyle(.checkbox).disabled(working)
+                    }
                 }
                 .font(.callout).foregroundStyle(.secondary)
                 .labelStyle(TightLabel())
@@ -216,6 +226,8 @@ struct ChangePortsSheet: View {
         if let c = current("openvpn") { ovpnPort = String(c.port); ovpnProto = c.proto }
         if let c = current("wireguard") { wgPort = String(c.port) }
         if let f = fallback { fbOn = true; fbPort = String(f.port); fbProto = f.proto }
+        // (test hook, for a screenshot without typing)
+        else if let p = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_SECOND"] { fbOn = true; fbPort = p }
         if let c = current("reality") { realityPort = String(c.port) }
         if let x = xhttp { xhOn = true; xhPort = String(x.port) }
         loaded = true
@@ -241,7 +253,10 @@ struct ChangePortsSheet: View {
         if fbChanged {
             if fallback != nil { steps.append(["ports", "fallback", server, "off"]) }
             if fbOn { steps.append(["ports", "fallback", server, "on", fbProto, arg(fbPort)]) }
+            // (only the server: the profiles keep what they have, to be changed with a later sync)
+            if serverOnly { steps = steps.map { $0.prefix(2) == ["ports", "fallback"] ? $0 + ["--no-profiles"] : $0 } }
         }
+        if ownFirewall { steps = steps.map { $0.prefix(2) == ["ports", "set"] ? $0 + ["--no-firewall"] : $0 } }
         if siteChanged { steps.append(["reality", server, "site", siteTyped]) }
         if xhChanged, xhOn { steps.append(["reality", server, "xhttp", "on", arg(xhPort)]) }
         Task {
