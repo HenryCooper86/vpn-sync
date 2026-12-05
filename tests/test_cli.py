@@ -3453,7 +3453,7 @@ class Taken(CLI_):
     VALUES = {"s": "tokyo", "server": "tokyo", "srv": "tokyo", "a.server": "tokyo", "target.server": "tokyo", "old": "tokyo", "new": "kyoto", "device": "tv", "target.device": "tv",
               "other": "osaka", "id": "hysteria2", "a.id": "hysteria2", "p.id": "xray", "kind": "ntfy", "lang": "en", "person": "Alex", 'person ?? "none"': "none", "String(p)": "2222",
               "String(hours)": "12", "String(watchInterval)": "5", "String(dns)": "1", "client": "tv", 'names.joined(separator: ",")': "tv9", "what": "status", "a.vpn": "openvpn",
-              "a.action": "restart", "arg(ovpnPort)": "1194", "ovpnProto": "udp", "arg(wgPort)": "51821", "arg(realityPort)": "8443", "fbProto": "udp", "arg(fbPort)": "1195",
+              "a.action": "restart", "action": "on", "arg(ovpnPort)": "1194", "ovpnProto": "udp", "arg(wgPort)": "51821", "arg(realityPort)": "8443", "fbProto": "udp", "arg(fbPort)": "1195",
               "arg(xhPort)": "8448", "siteTyped": "www.microsoft.com", "curOVPNPort": "1194", "curOVPNProto": "udp", "curWGPort": "51820", "info.port": "22", "port": "22",
               "a.down": "20", "a.up": "5", "InternetHours(rules: rules).spec": "1-5 07:00-22:00", 'ServerText.clean(text) ?? ""': "Desk",
               "name.trimmingCharacters(in: .whitespaces)": "Mine", "ip": "203.0.113.9"}
