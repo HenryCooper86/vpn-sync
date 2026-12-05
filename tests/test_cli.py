@@ -2091,6 +2091,20 @@ class Cloud(CLI_):
         rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 1, out)
         self.assertIn("couldn't read tokyo's Vultr firewall (an answer this doesn't understand); nothing changed", out); self.assertEqual(self.calls("POST"), [])
 
+    def test_uninstalls_yes_is_its_own_and_never_a_shared_firewalls(self):
+        """the apps and the menu always pass --yes to server uninstall: a firewall that guards others too keeps its ports, and says so"""
+        self.on("hetzner"); self.put(self.conf + "/tokyo.sub-ports", " 80 8446\n"); self.put(self.conf + "/tokyo.ssh-port", "8447\n")
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, "What goes:\n"], ["vpn-status", 0, "SNAPSHOT\t1\n"], ["vpn-uninstall", 0, "gone\n"]])
+        fw = hzfw([hzrule("tcp", 22), hzrule("tcp", 80, "VPN Sync: subscriptions"), hzrule("tcp", 8446, "VPN Sync: subscriptions"), hzrule("tcp", 8447, "VPN Sync: second SSH port")], servers=(42, 43))
+        self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": fw, "GET /servers?per_page=50&page=1": page("servers", [hz()["server"], dict(hz()["server"], id=43, name="web-1")]),
+                    "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}})
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.set_rules(), []); self.assertIn("FIREWALL_SHARED=7\tfw-7\tweb-1 (not on this Mac)\n", out)
+        self.assertIn("Hetzner firewall: TCP 8446 left open (close it in the Hetzner console if nothing else needs it)", out); self.assertNotIn("again with --yes", out)
+        # (VPNSYNC_YES, given on purpose, is a yes)
+        self.put(self.conf + "/tokyo.sub-ports", "8446\n")
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes", more={"VPNSYNC_YES": "1"}); self.assertEqual(rc, 0, out); self.assertEqual(len(self.set_rules()), 1)
+
     def test_a_firewall_given_to_tags_without_the_droplets_listed_guards_others(self):
         """CFW_PY itself: a firewall given to tags whose droplets weren't listed names them among the others"""
         code = re.search(r"\nCFW_PY='\n(.*?)\n'\n", self.get(CLI), re.S).group(1)

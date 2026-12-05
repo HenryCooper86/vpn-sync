@@ -450,7 +450,7 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
   sing-box's API), limits and report data, the second SSH port, the alert settings, WireGuard's peer for the port
   checks, and its settings. **Subscriptions go too: every subscription address stops working.** `--dry-run` lists
   what would go and what stays and changes nothing; in a terminal it shows that list and asks before it goes on
-  (`--yes` doesn't ask). `--with-addons` also removes Reality and the add-ons VPN Sync installed, each with its own
+  (`--yes` doesn't ask; a provider's firewall that guards other servers too still keeps the ports VPN Sync opened in it, unless its own question gets a yes). `--with-addons` also removes Reality and the add-ons VPN Sync installed, each with its own
   uninstall (never OpenVPN or WireGuard). Backups in `/root/vpn-sync-backups` stay. This Mac keeps the server's
   entry and profiles: `vpn-sync server remove` forgets it, and **Set Up…** or `vpn-sync server install` puts the
   tools back. It can be run again; if something couldn't be taken out it says so and the tool stays for another try.

@@ -323,7 +323,8 @@
 #       Paused and capped devices are free again. Nothing a device is connected through stops: OpenVPN and
 #       WireGuard stay as they are, with their profiles, and so do Reality and the add-ons (unmanaged),
 #       unless --with-addons takes those out too (never OpenVPN or WireGuard). --dry-run says what would
-#       go and what stays. From a terminal it asks first (--yes: it doesn't). The Mac keeps the server's
+#       go and what stays. From a terminal it asks first (--yes: it doesn't; a provider's firewall that guards
+#       other servers too keeps the ports it opened, unless its own question gets a yes). The Mac keeps the server's
 #       entry and profiles: server remove forgets it, server install puts the tools back.
 #   vpn-sync server rename OLD NEW        (also renames its Desktop folder)
 #   vpn-sync server probe NAME            what's installed (KEY=VALUE lines)
@@ -2276,6 +2277,9 @@ server_uninstall() {
 	rm -f "$CONFIG_DIR/$name.probe"
 	[ -z "$S_ALT" ] || save_alt_port ""
 	if [ -n "$S_PROVIDER" ]; then
+		# (--yes was uninstall's own: a firewall that guards other servers too keeps these ports, unless a yes is given
+		# to its own question in a terminal)
+		FW_AGAIN="close it $(fw_where) if nothing else needs it"
 		ports=$(cat "$CONFIG_DIR/$name.sub-ports" 2>/dev/null || true)
 		for p in $ports; do fw_close_port tcp "$p" || true; done
 		: > "$CONFIG_DIR/$name.sub-ports"
@@ -3176,7 +3180,7 @@ cfw_close_port() {
 	used=$(cfw_used_elsewhere "$1" "$2" "$fw")
 	if [ -n "$used" ]; then info "  $label: $P $2 stays open ($used, behind the same firewall, uses it too)"; return 0; fi
 	cfw_confirm "$fw" || rc=$?
-	if [ $rc -ne 0 ]; then info "  $label: $P $2 left open (run this again with --yes to close it for the others too)"; return 0; fi
+	if [ $rc -ne 0 ]; then info "  $label: $P $2 left open (${FW_AGAIN:-run this again with --yes to close it for the others too})"; return 0; fi
 	cfw_remove "$1" "$2" "$fw" || { info "  ! couldn't close $P $2 in the $label; close it $(fw_where)"; return 1; }
 	info "  $label: closed $P $2"
 }
@@ -8113,12 +8117,13 @@ if [ -t 0 ] && [ -z "${VPNSYNC_NESTED:-}" ]; then case "${1:-}" in help|--help|-
 [ "${1:-}" = tui ] || export VPNSYNC_NESTED=1
 
 # --yes, to the commands that may change a cloud firewall: a firewall that guards other servers too is changed
-# without asking (VPNSYNC_YES=1 is the same). server uninstall keeps it, as its own
+# without asking (VPNSYNC_YES=1 is the same). server uninstall keeps it as its own, and only: it answers uninstall's
+# question, which the apps and the menu always do, and never a shared firewall's
 case "${1:-}" in
 	ports|reality|addon|sub|ssh-port|restore|cloud|server)
 		yes_args=()
 		for a in "$@"; do
-			if [ "$a" = --yes ]; then export VPNSYNC_YES=1; [ "$1 ${2:-}" != "server uninstall" ] || yes_args+=("$a")
+			if [ "$a" = --yes ] && [ "$1 ${2:-}" != "server uninstall" ]; then export VPNSYNC_YES=1
 			else yes_args+=("$a"); fi
 		done
 		set -- ${yes_args[@]+"${yes_args[@]}"} ;;
