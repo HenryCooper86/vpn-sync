@@ -139,6 +139,7 @@ final class Model: ObservableObject {
     @Published var log = ""
     @Published var manualIP = ""
     @Published var notices: [String] = []
+    @Published var newVersion: String?            // a newer VPN Sync than this one, when the daily look (NewVersion.swift) found one
 
     @Published var qrDevice: Device?
     @Published var showAddDevice = false
@@ -564,6 +565,7 @@ final class Model: ObservableObject {
             // Settings → General: what --no-apps and --no-snapshot do, for every command and the syncs they end with
             if UserDefaults.standard.object(forKey: "updateOpenVPNConnect") as? Bool == false { env["VPNSYNC_NO_APPS"] = "1" }
             if UserDefaults.standard.object(forKey: "snapshotFirst") as? Bool == false { env["VPNSYNC_NO_SNAPSHOT"] = "1" }
+            if !VersionCheck.enabled { env["VPNSYNC_NO_LATEST"] = "1" }       // (Settings → General: no command asks GitHub for the newest version)
             p.environment = env
             var inPipe: Pipe?
             if input != nil { inPipe = Pipe(); p.standardInput = inPipe }
@@ -1716,7 +1718,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Notifier.shared.setup()
             // Device locations: load the offline country table; fetch it once if it's missing.
             GeoDB.shared.load { Model.shared?.objectWillChange.send() }
-            if let m = Model.shared { GeoDB.shared.keepFresh(m) }   // monthly, automatically
+            if let m = Model.shared { GeoDB.shared.keepFresh(m); m.keepVersionFresh() }   // monthly, automatically; and a look for a newer VPN Sync once a day
             if Model.shared?.notify ?? true { Notifier.shared.requestPermission() }  // macOS asks only once
             if let m = Model.shared { openPanelPreviewIfRequested(m); openSheetPreviewIfRequested(m) }
         }

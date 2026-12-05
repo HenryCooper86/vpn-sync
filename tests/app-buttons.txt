@@ -36,6 +36,7 @@ Sync Now	vpn-sync Tokyo
 Resume	vpn-sync resume Tokyo work-laptop
 Add Device;Device name, e.g. laptop=tv9;Create	vpn-sync --add tv9 Tokyo
 2 security updates, 1 newer version;Check for Updates	vpn-sync update Tokyo check --now
+2 security updates, 1 newer version;Release Page	opens https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.99.0	menus: vpn-sync version --latest
 Traffic;Run	vpn-sync speed Tokyo --mb 20
 Traffic;Mbit/s	saves rateUnit=bits	menus: vpn-sync prefs units bits
 
@@ -121,6 +122,8 @@ Add a VPN or service;Custom Script…;e.g. Outline=Mine;Choose File…;I've read
 
 # Settings: what the app passes along with a command, alerts, the Lightsail key, limits
 Settings;General;Download Table	vpn-sync geo update
+Settings;General;Release Page	opens https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.99.0	menus: vpn-sync version --latest
+Settings;General;Check for new versions	saves checkNewVersions=0	only the app: the command asks GitHub only when it is run, and a terminal has no daily look
 Settings;General;Snapshot before installs and port changes;The ports Tokyo listens on|Ports;choose:Change Ports…;Port=1194;Change Ports	VPNSYNC_NO_SNAPSHOT=1 vpn-sync ports set Tokyo openvpn 1194 tcp	menus: vpn-sync ports set Tokyo openvpn 1194 tcp --no-snapshot
 Settings;General;Update OpenVPN Connect on this Mac;Sync Now	VPNSYNC_NO_APPS=1 vpn-sync Tokyo	menus: vpn-sync --no-apps Tokyo
 Settings;简体中文	saves AppleLanguages=( "zh-Hans" )	menus: vpn-sync prefs language zh

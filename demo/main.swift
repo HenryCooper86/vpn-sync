@@ -93,6 +93,13 @@ case "usage", "limits":
 case "report":
     guard let s = server(after: 1) else { exit(1) }
     for line in DemoData.report(s) { say(line) }
+case "version":
+    // (made up, and no network: the demo says a newer VPN Sync is out)
+    if args.contains("--latest") {
+        let page = "https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.99.0"
+        if args.contains("--json") { say("{\"version\": \"\(ServerTools.version)\", \"latest\": \"1.99.0\", \"newer\": true, \"url\": \"\(page)\", \"error\": null}") }
+        else { say("vpn-sync \(ServerTools.version)"); say("  1.99.0 is out (this is \(ServerTools.version)): \(page)") }
+    } else { say(args.contains("--json") ? "{\"version\": \"\(ServerTools.version)\"}" : "vpn-sync \(ServerTools.version)") }
 case "update":
     // (security: installed, and remembered, so the next look says none wait)
     let secured = securedMark(args.count > 1 ? args[1] : "")

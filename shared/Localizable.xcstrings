@@ -18166,6 +18166,16 @@
         }
       }
     },
+    "Check for new versions": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查新版本"
+          }
+        }
+      }
+    },
     "Install Now…": {
       "localizations": {
         "zh-Hans": {
@@ -18296,6 +18306,26 @@
         }
       }
     },
+    "Once a day, while VPN Sync is open, it asks GitHub for the number of the newest release. Nothing else is sent. Off: it never asks.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 打开期间，每天向 GitHub 询问一次最新版本的编号，不会发送任何其他内容。关闭后，它不会再询问。"
+          }
+        }
+      }
+    },
+    "Release Page": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发布页面"
+          }
+        }
+      }
+    },
     "Take Off": {
       "localizations": {
         "zh-Hans": {
@@ -18372,6 +18402,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "服务器需要重启才能完成。"
+          }
+        }
+      }
+    },
+    "VPN Sync %@ is out (this is %@).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync %1$@ 已发布（当前是 %2$@）。"
           }
         }
       }

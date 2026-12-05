@@ -127,6 +127,7 @@ struct GeneralSettings: View {
     @State private var lookup = ""
     @AppStorage("updateOpenVPNConnect") private var updateOpenVPNConnect = true
     @AppStorage("snapshotFirst") private var snapshotFirst = true
+    @AppStorage("checkNewVersions") private var checkNewVersions = true
     /// Where the address typed under Device locations is.
     private var lookedUp: String? {
         let ip = lookup.trimmingCharacters(in: .whitespaces)
@@ -166,6 +167,13 @@ struct GeneralSettings: View {
                 Toggle("Snapshot before installs and port changes", isOn: $snapshotFirst)
                 Text("On Lightsail, a snapshot to go back to is taken first. Only the newest is kept; Lightsail charges for them.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Section {
+                Toggle("Check for new versions", isOn: $checkNewVersions)
+                    .onChange(of: checkNewVersions) { Task { await m.checkLatest() } }
+                Text("Once a day, while VPN Sync is open, it asks GitHub for the number of the newest release. Nothing else is sent. Off: it never asks.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                NewVersionNote()
             }
             Section {
                 Toggle("Live monitoring", isOn: Binding(get: { m.monitoring }, set: { m.setMonitoring($0) }))

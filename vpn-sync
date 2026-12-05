@@ -29,8 +29,10 @@
 #   vpn-sync help | --help                this text
 #   --json                                with server list, usage, limits, online, ports, doctor, version and
 #                                         update <server> status: one JSON document on stdout, for scripts
-#   vpn-sync version | --version          which VPN Sync this is
-#   vpn-sync doctor [server...]           checks this Mac's setup and every server (or those named): its key,
+#   vpn-sync version [--latest] | --version  which VPN Sync this is. --latest asks GitHub (its public list of
+#                                         releases: no account, nothing but the request) whether a newer one is out
+#   vpn-sync doctor [server...]           checks this Mac's setup (and whether a newer VPN Sync is out) and every
+#                                         server (or those named): its key,
 #                                         whether it answers, its tools' version, services, disk, clock and
 #                                         memory. Each line marked !! comes with the command that puts it
 #                                         right; nothing is changed
@@ -3382,13 +3384,53 @@ my_version() { # of this Mac's vpn-sync (the server tools it uploads carry it); 
 	if [[ "$v" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then printf '%s' "$v"; fi
 }
 
-# version [--json]: this Mac's version. --json: {"version"}, null when the server tools it carries aren't there
-version_cmd() {
+# latest_version SECONDS: the newest release of VPN Sync on GitHub, as a version number; fails when GitHub can't be asked.
+# What goes out is the request for GitHub's public list of releases: no token, no account, nothing of this Mac's.
+RELEASES="https://github.com/HenryCooper86/vpn-sync/releases"
+latest_version() {
 	local v
-	json_flag "$@"; [ ${#REST[@]} -eq 0 ] || die "usage: vpn-sync version [--json]"
+	v=$(curl -fsS --proto =https --connect-timeout "$1" -m "$1" -H 'Accept: application/vnd.github+json' https://api.github.com/repos/HenryCooper86/vpn-sync/releases/latest 2>/dev/null \
+		| /usr/bin/python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("tag_name") or "")' 2>/dev/null) || return 1
+	v=${v#v}
+	[[ "$v" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || return 1
+	printf '%s' "$v"
+}
+HOW_TO_UPDATE="git pull in VPN Sync's folder, then ./install-mac.sh"
+
+# version [--latest] [--json]: this Mac's version. --latest: and whether GitHub has a newer one (1 when it can't be asked).
+# --json: {"version"}, null when the server tools it carries aren't there; with --latest also latest, newer, url and error
+version_cmd() {
+	local v latest="" newer="" url="" err="" want=0 rc=0
+	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
+	if [ "${1:-}" = --latest ]; then want=1; shift; fi
+	[ $# -eq 0 ] || die "usage: vpn-sync version [--latest] [--json]"
 	v=$(my_version)
-	if [ $JSON = 1 ]; then /usr/bin/python3 -I -c 'import json, sys; print(json.dumps({"version": sys.argv[1] or None}, indent=2))' "$v"; return 0; fi
+	if [ $want = 1 ]; then
+		if latest=$(latest_version 6); then
+			if [ -n "$v" ] && newer_version "$latest" "$v"; then newer=true; url="$RELEASES/tag/v$latest"; elif [ -n "$v" ]; then newer=false; fi
+		else
+			latest=""; rc=1; err="couldn't ask GitHub for the newest version (is this Mac online?)"
+		fi
+	fi
+	if [ $JSON = 1 ]; then
+		/usr/bin/python3 -I -c '
+import json, sys
+v, want, latest, newer, url, err = sys.argv[1:]
+d = {"version": v or None}
+if want == "1": d.update({"latest": latest or None, "newer": {"true": True, "false": False}.get(newer), "url": url or None, "error": err or None})
+print(json.dumps(d, indent=2))' "$v" "$want" "$latest" "$newer" "$url" "$err"
+		[ -z "$err" ] || info "vpn-sync: $err" >&2
+		return $rc
+	fi
 	echo "vpn-sync ${v:-of an unknown version (no server tools in $BUNDLE_DIR)}"
+	[ $want = 1 ] || return 0
+	if [ -n "$err" ]; then info "vpn-sync: $err" >&2; return 1; fi
+	if [ "$newer" = true ]; then
+		info "  $latest is out (this is $v): $url"
+		info "  to update: $HOW_TO_UPDATE"
+	elif [ "$newer" = false ] && [ "$latest" = "$v" ]; then info "  this is the newest version"
+	elif [ "$newer" = false ]; then info "  this is newer than the newest release ($latest)"
+	else info "  the newest version is $latest"; fi
 }
 
 DOC_BAD=0
@@ -3397,7 +3439,7 @@ doc_bad()  { printf '  !!  %s\n' "$*"; DOC_BAD=$((DOC_BAD + 1)); }
 doc_note() { printf '  --  %s\n' "$*"; }
 
 doctor_mac() { # doctor_mac LIGHTSAIL-SERVERS
-	local mine theirs app="${VPN_SYNC_APP:-/Applications/VPN Sync.app}" dir
+	local mine theirs app="${VPN_SYNC_APP:-/Applications/VPN Sync.app}" dir latest
 	info "This Mac"
 	mine=$(my_version)
 	if [ -n "$mine" ]; then doc_ok "vpn-sync $mine"
@@ -3420,6 +3462,10 @@ doctor_mac() { # doctor_mac LIGHTSAIL-SERVERS
 	else doc_bad "python3 is missing: xcode-select --install"; fi
 	if have_lightsail; then doc_ok "an AWS key, for Lightsail"
 	elif [ "$1" -gt 0 ]; then doc_note "no AWS key: a Lightsail server's new IP after a stop and start isn't found on its own (vpn-sync aws set)"; fi
+	# a newer VPN Sync: asked of GitHub, for 3 seconds at most; not at all when the app's switch is off, and nothing is said when it can't be asked
+	if [ -n "$mine" ] && [ -z "${VPNSYNC_NO_LATEST:-}" ] && latest=$(latest_version 3) && newer_version "$latest" "$mine"; then
+		doc_note "vpn-sync $latest is out (this is $mine): $HOW_TO_UPDATE; $RELEASES/tag/v$latest"
+	fi
 }
 
 doctor_server() {
@@ -3619,7 +3665,7 @@ _vpn_sync() {
 		return
 	fi
 	case $cmd in
-	version) compadd -- --json ;;
+	version) compadd -- --latest --json ;;
 	help|tui|--help|--version|-h) ;;
 	history) compadd -- --all ;;
 	completion) (( CURRENT == 3 )) && compadd zsh ;;
@@ -5259,6 +5305,7 @@ menu_home() {
 	E "History" "the last commands run from this Mac, with when" 'history; maybe N "How many? Empty: 30"; flags --all "also what the app checks by itself"'
 	E "Every command" "what vpn-sync help says" 'help'
 	E "Version" "" 'version'
+	E "Is there a newer version?" "asks GitHub, once; nothing else is sent" 'version --latest'
 }
 
 menu_prefs() {
@@ -5580,6 +5627,8 @@ tui_zh() {
 	'Every command') REPLY='所有命令' ;;
 	'what vpn-sync help says') REPLY='vpn-sync help 的内容' ;;
 	'Version') REPLY='版本' ;;
+	'Is there a newer version?') REPLY='有新版本吗？' ;;
+	'asks GitHub, once; nothing else is sent') REPLY='向 GitHub 询问一次；不发送任何其他内容' ;;
 	'Profiles') REPLY='配置文件' ;;
 	'its profiles to the Desktop, with its address as it is now') REPLY='把它的配置文件放到桌面，并用上它现在的地址' ;;
 	'Sync with another address…') REPLY='用另一个地址同步…' ;;

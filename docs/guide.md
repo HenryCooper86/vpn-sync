@@ -281,7 +281,7 @@ vpn-sync app [open|quit]                   is the Mac app running; open it; have
 vpn-sync prefs [language|appearance|units|group|warn|notify|limit-notify|menubar|live|pin|kind ...]    the app's choices, here and in the app
 vpn-sync doctor [server...]                this Mac's setup and each server, checked
 vpn-sync completion zsh | install          completion for zsh; install adds it to ~/.zshrc
-vpn-sync version
+vpn-sync version [--latest]                this version; --latest: whether GitHub has a newer one
 vpn-sync server list | usage | limits | online | ports | doctor | version | update <server> status --json    one JSON document, for scripts
 ```
 
@@ -291,7 +291,12 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
   the AWS key) and each server: its SSH key and pinned host key, whether it answers, the version of its tools,
   services that have stopped, a full disk, a clock that's off, little memory without swap, and updates that wait.
   A line marked `!!` is something to fix, and ends with the command that does it; `--` is advice. It changes
-  nothing.
+  nothing. It also says, as advice, when a newer VPN Sync is out (see **What else it contacts**).
+- **`vpn-sync version --latest`** says whether this is the newest VPN Sync: it asks GitHub's public list of releases
+  for the newest one, with a 6 second limit, and says which version is out, its release page and how to update
+  (`git pull` in VPN Sync's folder, then `./install-mac.sh`). Offline it prints the version, says it couldn't ask,
+  and exits with 1. With `--json`: `{version, latest, newer, url, error}`; `newer` and `url` are `null` when it
+  is the newest, and `latest`, `newer` and `url` are `null` with an `error` when GitHub couldn't be asked.
 - **`vpn-sync server uninstall <server>`** takes VPN Sync off a server, and nothing a device is connected
   through stops. OpenVPN and WireGuard stay exactly as they are, with their profiles. So do VLESS + Reality and the
   add-ons VPN Sync installed: they keep running, but nothing manages them any more. What goes is what VPN Sync added
@@ -406,6 +411,7 @@ Ctrl-C stops a command and returns to the menu. The menus are in English or Chin
 | The commands themselves | **Tools → Command Reference…** | Every command | `vpn-sync help` |
 | Stop, start, restart the server; static IP; console | **Power** | *server* → Lightsail | `vpn-sync aws`, `reboot` |
 | Check the whole setup | **Tools → Check Setup…** | Doctor | `vpn-sync doctor` |
+| Whether a newer VPN Sync is out | **Settings → General** and a server's **Upkeep** card, with **Release Page**; **Check for new versions** turns it off | Is there a newer version? | `vpn-sync version --latest` |
 | What was run | **Tools → Command History…** | History | `vpn-sync history` |
 | Add, edit, set up, rename, remove a server; take VPN Sync off one | **Manage Servers…** (the ⋯ menu: Take VPN Sync Off…) | Add a server…; *server* → Its entry on this Mac | `vpn-sync server` |
 
@@ -442,6 +448,12 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   and GitHub. Subscriptions use Let's Encrypt. The Mac refreshes the country table from GitHub about once a month.
   A server you set up to watch another connects to that server's SSH port every minute (nothing is sent), and one
   with a heartbeat fetches the address you gave it every 5 minutes.
+- **A newer VPN Sync:** once a day while the Mac app is open, it asks GitHub's public list of releases
+  (api.github.com) for the number of the newest one, so that it can say when one is out. Nothing is sent but that
+  request: no account, no token, nothing about you or your servers. **Settings → General → Check for new versions**
+  turns it off: the app doesn't ask, and the commands it runs for you don't either. In a terminal,
+  `vpn-sync version --latest` and `vpn-sync doctor` ask when you run them; `doctor` gives up after 3 seconds, and
+  says nothing when it can't ask. The iPhone app never asks.
 - **Country flags** come from that offline table; no device address is looked up online.
 - **Keys:** on the Mac in `~/.config/vpn-sync/`, readable by you; the Lightsail key is in the Keychain.
   On the iPhone in its Keychain, on that device only; Face ID locks the app, not the Keychain items.
