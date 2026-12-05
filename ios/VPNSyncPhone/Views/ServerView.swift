@@ -281,6 +281,9 @@ struct ServerView: View {
                     Text(unchangedText(c))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                if let v6 = c.ipv6 {
+                    Text(ipv6Text(c, v6)).font(.footnote).foregroundStyle(.secondary)
+                }
                 Text("Checked \(c.time.formatted(date: .omitted, time: .shortened))").font(.caption2).foregroundStyle(.tertiary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -581,6 +584,11 @@ struct ServerView: View {
         return c.staleFiles == 1
             ? String(localized: "1 profile file on the server still uses an old address; the server is now \(ip).")
             : String(localized: "\(c.staleFiles) profile files on the server still use an old address; the server is now \(ip).")
+    }
+
+    private func ipv6Text(_ c: ServerLive.CheckResult, _ v6: String) -> String {
+        if let host = c.host { return String(localized: "Also reachable over IPv6 at \(v6): \(host) leads to both addresses.") }
+        return String(localized: "Also reachable over IPv6 at \(v6): OpenVPN profiles have it as a second address; WireGuard and the links stay on IPv4.")
     }
 
     private func unchangedText(_ c: ServerLive.CheckResult) -> String {

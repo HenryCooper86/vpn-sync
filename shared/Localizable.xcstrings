@@ -1326,12 +1326,42 @@
         }
       }
     },
+    "Also reachable over IPv6 at %@: %@ leads to both addresses.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也可通过 IPv6 访问，地址 %1$@：%2$@ 同时指向两个地址。"
+          }
+        }
+      }
+    },
+    "Also reachable over IPv6 at %@: OpenVPN profiles have it as a second address; WireGuard and the links stay on IPv4.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也可通过 IPv6 访问，地址 %@：OpenVPN 配置文件把它作为第二个地址；WireGuard 和链接仍只用 IPv4。"
+          }
+        }
+      }
+    },
     "Also tell me when %@ stops answering": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "%@ 停止响应时也通知我"
+          }
+        }
+      }
+    },
+    "Also Use IPv6": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时使用 IPv6"
           }
         }
       }
@@ -1352,6 +1382,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "心跳地址"
+          }
+        }
+      }
+    },
+    "IPv6": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPv6"
+          }
+        }
+      }
+    },
+    "Lets devices reach the server's VPNs over IPv6 as well, on the server's public IPv6 address. Off by default.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "让设备也能通过服务器的公网 IPv6 地址，用 IPv6 连接服务器上的 VPN。默认关闭。"
+          }
+        }
+      }
+    },
+    "OpenVPN profiles get the IPv6 address as a second address, tried after the IPv4 one; each device needs its new OpenVPN profile once. WireGuard profiles and the links stay on IPv4, unless dynamic DNS is on: its name then leads to both addresses.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenVPN 配置文件会多一个 IPv6 地址作为第二个地址，在 IPv4 地址之后尝试；每台设备需要换一次新的 OpenVPN 配置文件。WireGuard 配置文件和链接仍只用 IPv4；如果开启了动态 DNS，它的域名会同时指向两个地址。"
           }
         }
       }
@@ -9230,6 +9290,16 @@
         }
       }
     },
+    "Stop Using IPv6": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停用 IPv6"
+          }
+        }
+      }
+    },
     "Stopping %@…": {
       "localizations": {
         "zh-Hans": {
@@ -9809,6 +9879,16 @@
         }
       }
     },
+    "This server has no public IPv6 address.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台服务器没有公网 IPv6 地址。"
+          }
+        }
+      }
+    },
     "Through %@": {
       "localizations": {
         "zh-Hans": {
@@ -9885,6 +9965,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "试试 Reality 或 OpenVPN 的第二个端口。"
+          }
+        }
+      }
+    },
+    "Turning off IPv6…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在关闭 IPv6…"
+          }
+        }
+      }
+    },
+    "Turning on IPv6…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在开启 IPv6…"
           }
         }
       }

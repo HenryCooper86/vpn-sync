@@ -199,6 +199,8 @@ final class ServerLive: ObservableObject, Identifiable {
         var ip: String?
         /// With dynamic DNS on: the name the profiles have instead of the IP
         var host: String?
+        /// With IPv6 on: the server's IPv6 address
+        var ipv6: String?
         /// Profiles on the server that still use an old address (0 = up to date)
         var staleFiles = 0
         var firstCheck = false
@@ -335,7 +337,7 @@ final class ServerLive: ObservableObject, Identifiable {
         var r = CheckResult()
         let out = try await store.tool(name, "/usr/local/sbin/vpn-endpoint-sync --dry-run", timeout: 60)
         let e = ProfileCheck.endpoint(out)
-        (r.ip, r.host, r.staleFiles) = (e.ip, e.host, e.stale)
+        (r.ip, r.host, r.ipv6, r.staleFiles) = (e.ip, e.host, e.ipv6, e.stale)
         if let ip = r.ip { store.noteIP(name, ip) }
         // fingerprints now: device → VPN → hash
         let h = try await store.tool(name, "/usr/local/sbin/vpn-export-profiles --hashes", timeout: 30)

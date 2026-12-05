@@ -271,6 +271,13 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("dynamic DNS", [d??.name == "tokyo.duckdns.org", d??.leadsHere == true, d??.problem == nil], [true, true, true])
         check("dynamic DNS that failed", DynamicDNS.parse("DDNS\ton\tcloudflare\tvpn.example.com\t203.0.113.9\t-\t0\tno answer from Cloudflare")??.problem, "no answer from Cloudflare")
         check("dynamic DNS off, or neither", [DynamicDNS.parse("DDNS\toff") == .some(nil), DynamicDNS.parse("vpn-sync: can't reach tokyo") == nil], [true, true])
+        let v6 = ServerIPv6.parse("  IPv6 is on: 2001:db8::5\nIPV6\ton\t2001:db8::5\t2001:db8::5\t-\n")
+        check("IPv6 on", [v6?.on == true, v6?.address == "2001:db8::5", v6?.matches == true], [true, true, true])
+        let v6x = ServerIPv6.parse("IPV6\ton\t2001:db8::5\t2001:db8::9\tthe server has 2001:db8::9 now, not 2001:db8::5")
+        check("IPv6 that no longer matches", ["\(v6x?.matches == false)", v6x?.problem ?? ""], ["true", "the server has 2001:db8::9 now, not 2001:db8::5"])
+        check("IPv6 on, address changed, no problem text", ServerIPv6.parse("IPV6\ton\t2001:db8::5\t2001:db8::9\t-")?.matches == false, true)
+        check("IPv6 off with an address", [ServerIPv6.parse("IPV6\toff\t-\t2001:db8::5\t-")?.address ?? "", "\(ServerIPv6.parse("IPV6\toff\t-\t2001:db8::5\t-")?.on == false)"], ["2001:db8::5", "true"])
+        check("IPv6 off without one, or no line", [ServerIPv6.parse("IPV6\toff\t-\t-\t-")?.address == nil, ServerIPv6.parse("IPV6\toff\t-\t-\t-") != nil, ServerIPv6.parse("vpn-sync: can't reach tokyo") == nil], [true, true, true])
         check("ssh port", [SSHPort.parse("x\nSSHPORT\ton\t8447") == .some(8447), SSHPort.parse("SSHPORT\toff") == .some(nil), SSHPort.parse("no") == nil], [true, true, true])
         let h = NetworkHistory.parse("HERE\t203.0.113.0\nNET\t203.0.113.0\twireguard\t5\t4\t900\t100\tcuts\nNET\t203.0.113.0\topenvpn\t3\t0\t900\t90\tworks\nNET\t198.51.100.0\twireguard\t1\t0\t9\t200\tfew\nNET\tx\ty\t1\t1\t1\t1\tnew\nEND\n")!
         check("networks, newest first", h.networks.map(\.name), ["198.51.100.0", "203.0.113.0"])

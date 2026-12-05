@@ -130,6 +130,18 @@ case "ddns":
     if let f = try? String(contentsOfFile: mark, encoding: .utf8), case let p = f.components(separatedBy: "\t"), p.count == 2 {
         say("DDNS\ton\t\(p[0])\t\(p[1])\t\(ip)\t\(ip)\t\(Int(Date().timeIntervalSince1970))\t-")
     } else { say("DDNS\toff") }
+case "ipv6":
+    // on or off, kept in the demo home as the command keeps it on the server
+    guard let s = server(after: 1), args.count > 2 else { exit(1) }
+    let mark = (ProcessInfo.processInfo.environment["VPNSYNC_HOME"] ?? NSTemporaryDirectory()) + "/.config/vpn-sync/demo-ipv6-" + s
+    switch args[2] {
+    case "on": FileManager.default.createFile(atPath: mark, contents: nil)
+    case "off": try? FileManager.default.removeItem(atPath: mark)
+    default: break
+    }
+    if FileManager.default.fileExists(atPath: mark) {
+        say("  IPv6 is on: 2001:db8::10"); say("IPV6\ton\t2001:db8::10\t2001:db8::10\t-")
+    } else { say("IPV6\toff\t-\t2001:db8::10\t-") }
 case "networks":
     for line in DemoData.networks() { say(line) }
 case "sub" where args.count > 3 && args[2] == "invite":

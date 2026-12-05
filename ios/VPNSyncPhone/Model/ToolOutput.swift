@@ -33,15 +33,16 @@ struct DeviceInfo: Identifiable, Hashable {
 
 enum ProfileCheck {
     /// `vpn-endpoint-sync --dry-run`: the server's public IP, the name the profiles have instead when dynamic DNS
-    /// is on, and how many profiles still use another address.
-    static func endpoint(_ out: String) -> (ip: String?, host: String?, stale: Int) {
-        var ip: String?, host: String?, stale = 0
+    /// is on, the IPv6 address when IPv6 is on, and how many profiles still use another address.
+    static func endpoint(_ out: String) -> (ip: String?, host: String?, ipv6: String?, stale: Int) {
+        var ip: String?, host: String?, ipv6: String?, stale = 0
         for l in out.split(separator: "\n").map(String.init) {
             if l.hasPrefix("ENDPOINT=") { ip = String(l.dropFirst(9)) }
             if l.hasPrefix("HOST=") { host = String(l.dropFirst(5)) }
+            if l.hasPrefix("IPV6=") { ipv6 = String(l.dropFirst(5)) }
             if l.hasPrefix("public IP is "), let n = l.split(separator: ";").last?.split(separator: " ").first.flatMap({ Int($0) }) { stale = n }
         }
-        return (ip, host, stale)
+        return (ip, host, ipv6, stale)
     }
 
     /// `vpn-export-profiles --hashes`: device → VPN → fingerprint.

@@ -51,7 +51,7 @@ func isValidServerName(_ s: String) -> Bool {
 /// COMMANDS in vpn-sync: "vpn-sync status" can't also mean a server named status.
 let cliCommands: Set<String> = ["help", "version", "doctor", "completion", "prefs", "tui", "live", "events", "online", "reach", "iphone", "app", "traffic", "show", "history", "backups", "addon", "alerts", "backup", "restore", "sub", "reality", "speed", "probe-info", "report", "status", "watch", "ports", "update", "ssh-port", "rekey",
                                 "usage", "limits", "limit", "expire", "pause", "resume", "label", "person", "cap", "hours", "networks", "split",
-                                "service", "aws", "cloud", "geo", "reboot", "server", "ddns"]
+                                "service", "aws", "cloud", "geo", "reboot", "server", "ddns", "ipv6"]
 func isValidHost(_ s: String) -> Bool {
     !s.isEmpty && s.count <= 253 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
 }
@@ -598,6 +598,9 @@ struct EditServerSheet: View {
             }
             FormRow(label: "Dynamic DNS", hint: "Profiles and links get a name that follows the server's IP, so devices keep working after the IP changes. Each device needs its new profile once; until the IP changes, the one it has works.") {
                 DynamicDNSRow(server: name)
+            }
+            FormRow(label: "IPv6", hint: "Lets devices reach the server's VPNs over IPv6 as well, on the server's public IPv6 address. Off by default.") {
+                IPv6Row(server: name)
             }
             if let problem { Text(problem).font(.callout).foregroundStyle(.red) }
             if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
