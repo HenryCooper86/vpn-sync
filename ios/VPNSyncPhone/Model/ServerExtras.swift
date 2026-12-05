@@ -106,26 +106,37 @@ final class ServerExtras: ObservableObject {
 }
 
 extension Store {
-    /// Opens or closes the second SSH port in the Lightsail firewall, like the VPN ports. Returns what
+    /// Opens or closes the second SSH port in the provider's firewall, like the VPN ports. Returns what
     /// happened, or nil when there was nothing to do.
     func sshFirewall(_ name: String, _ port: Int, open: Bool) async -> String? {
-        guard !demo, let s = server(name) else { return nil }
+        guard !demo, server(name) != nil else { return nil }
         let manual = String(localized: "Open TCP \(String(port)) in the server's cloud firewall too, if it has one.")
-        guard let region = s.region, let key = awsKey else { return open ? manual : nil }
-        let inst = s.instance ?? name, p = ServerPort(vpn: "ssh2", proto: "tcp", port: port)
+        guard let c = cloud(name) else { return open ? manual : nil }
+        let label = c.provider.label
+        let p = ServerPort(vpn: "ssh2", proto: "tcp", port: port)
         do {
-            let rules = try await Lightsail.portRules(inst, region: region, key: key)
+            let fws = try await c.firewalls()
             if open {
-                guard !rules.contains(where: { $0.covers(p) }) else { return nil }
-                try await Lightsail.open(PortRule.opening(p, like: rules), instance: inst, region: region, key: key)
-                return String(localized: "TCP \(String(port)) is open in the Lightsail firewall.")
+                switch FirewallPlan.opening(p, in: fws) {
+                case .allowed, .noFirewall: return nil
+                case .shared(let f): return sharedFirewallNote(c.provider, f)
+                case .into(let f):
+                    try await c.open(PortRule.opening(p, like: f.rules), in: f, note: FirewallPlan.note(p.vpn))
+                    return String(localized: "TCP \(String(port)) is open in the \(label) firewall.")
+                }
             }
-            guard let r = rules.first(where: { $0.isExactly(p) }) else { return nil }
-            try await Lightsail.close(r, instance: inst, region: region, key: key)
-            return String(localized: "TCP \(String(port)) is closed in the Lightsail firewall.")
+            if c.provider == .digitalocean {
+                return String(localized: "The DigitalOcean firewall is left as it is: close TCP \(String(port)) in it yourself if you want to.")
+            }
+            guard let (f, r) = FirewallPlan.closable(p, provider: c.provider, in: fws) else {
+                if let f = sharedRule(p, c.provider, in: fws) { return sharedFirewallNote(c.provider, f) }
+                return nil
+            }
+            try await c.close(r, in: f)
+            return String(localized: "TCP \(String(port)) is closed in the \(label) firewall.")
         } catch {
-            return open ? String(localized: "Couldn't open TCP \(String(port)) in the Lightsail firewall: \(error.localizedDescription)")
-                        : String(localized: "Couldn't close TCP \(String(port)) in the Lightsail firewall: \(error.localizedDescription)")
+            return open ? String(localized: "Couldn't open TCP \(String(port)) in the \(label) firewall: \(error.localizedDescription)")
+                        : String(localized: "Couldn't close TCP \(String(port)) in the \(label) firewall: \(error.localizedDescription)")
         }
     }
 

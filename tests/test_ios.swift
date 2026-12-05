@@ -10,6 +10,7 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         ports()
         remembered()
         merging()
+        providers()
         order()
         toolOutput()
         profiles()
@@ -140,6 +141,41 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("the instance is the file's", [m.servers[0].instance, m.servers[0].region], ["i-9", "ap-northeast-1"])
         m = ServerList.merge([saved(exported("Tokyo", instance: "i-9"))], with: [tokyo])
         check("and gone when the file has none", m.servers[0].instance, nil)
+    }
+
+    // MARK: Hetzner, DigitalOcean and Vultr (ServerConfig, ServerList.merge)
+
+    static func providers() {
+        // a saved file from 1.6.0 has neither field
+        let old = """
+        [{"name":"Tokyo","host":"203.0.113.1","user":"ubuntu","port":22,"hostKey":"ssh-ed25519 AAAA1","region":"ap-northeast-1","instance":"i-1"}]
+        """
+        let cfg = try? JSONDecoder().decode([ServerConfig].self, from: Data(old.utf8))
+        check("a 1.6.0 file still decodes", cfg?.count, 1)
+        check("with no provider", [cfg?.first?.provider, cfg?.first?.providerID], [nil, nil])
+        check("and still Lightsail", CloudProvider.of(provider: cfg?.first?.provider, id: cfg?.first?.providerID, region: cfg?.first?.region), .lightsail)
+        // merge carries the provider and its id
+        var h = exported("Helsinki", host: "203.0.113.20", key: "ssh-ed25519 AAAAH")
+        h.provider = "hetzner"; h.providerID = "4711"
+        var m = ServerList.merge([], with: [h])
+        check("merge keeps the provider and id", [m.servers[0].provider, m.servers[0].providerID], ["hetzner", "4711"])
+        check("which says Hetzner", CloudProvider.of(provider: m.servers[0].provider, id: m.servers[0].providerID, region: m.servers[0].region), .hetzner)
+        // and the file's value wins, none included
+        m = ServerList.merge(m.servers, with: [exported("Helsinki", host: "203.0.113.20", key: "ssh-ed25519 AAAAH")])
+        check("a file without them clears them", [m.servers[0].provider, m.servers[0].providerID], [nil, nil])
+        // the same provider and id under a new name and a new address: renamed
+        let a = ServerList.merge([], with: [h]).servers[0]
+        var b = exported("Falkenstein", host: "203.0.113.99", key: "ssh-ed25519 AAAAH")
+        b.provider = "hetzner"; b.providerID = "4711"
+        m = ServerList.merge([a], with: [b])
+        check("the same provider id is the same server", [m.servers.map(\.name), m.renamed.map(\.old)], [["Falkenstein"], ["Helsinki"]])
+        // another id, or the same id at another provider, is another server
+        b.providerID = "4712"
+        m = ServerList.merge([a], with: [b])
+        check("another id is another server", m.servers.map(\.name), ["Falkenstein", "Helsinki"])
+        b.providerID = "4711"; b.provider = "digitalocean"
+        m = ServerList.merge([a], with: [b])
+        check("another provider is another server", m.servers.map(\.name), ["Falkenstein", "Helsinki"])
     }
 
     // MARK: the order connections are tried in (ServerList.jump, ServerConfig.hosts)

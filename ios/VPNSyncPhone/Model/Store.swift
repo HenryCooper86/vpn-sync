@@ -131,12 +131,23 @@ final class Store: ObservableObject {
     func importBundle(_ payload: ServerBundle.Payload) throws -> Int {
         for e in payload.servers { _ = try OpenSSHKey.ed25519(fromPEM: e.key) }     // refuse keys the phone can't use
         let before = payload.servers.map { ($0.name, Keychain.key(for: $0.name)) }
+        // only the providers' tokens this app knows, and no empty one
+        let tokens = CloudProvider.withTokens.compactMap { p in payload.tokens?[p.rawValue].flatMap { $0.isEmpty ? nil : $0 }.map { (p, $0) } }
+        let tokensBefore = tokens.map { ($0.0, Keychain.token(for: $0.0)) }
+        let awsBefore = Keychain.aws()
         do {
             for e in payload.servers { try Keychain.setKey(e.key, for: e.name) }
             if let k = payload.aws { try Keychain.setAWS(k) }
+            for (p, t) in tokens { try Keychain.setToken(t, for: p) }
         } catch {
             for (n, k) in before {
                 if let k { try? Keychain.setKey(k, for: n) } else { Keychain.deleteKey(for: n) }
+            }
+            if payload.aws != nil {
+                if let awsBefore { try? Keychain.setAWS(awsBefore) } else { Keychain.deleteAWS() }
+            }
+            for (p, t) in tokensBefore {
+                if let t { try? Keychain.setToken(t, for: p) } else { Keychain.deleteToken(for: p) }
             }
             throw error
         }
@@ -172,7 +183,7 @@ final class Store: ObservableObject {
         for k in Self.perServer { UserDefaults.standard.removeObject(forKey: k + name) }
         try? FileManager.default.removeItem(at: reachLog(name).file)
         instances[name] = nil; allowances[name] = nil; allowanceErrors[name] = nil
-        if servers.isEmpty { removeLightsailKey() }
+        if servers.isEmpty { removeLightsailKey(); for p in CloudProvider.withTokens { removeToken(p) } }
         save()
         serversChanged()
     }
@@ -181,6 +192,18 @@ final class Store: ObservableObject {
     func removeLightsailKey() {
         Keychain.deleteAWS()
         instances = [:]; allowances = [:]; allowanceErrors = [:]
+    }
+
+    /// Forgets a provider's API token, and what it told about the servers on that provider.
+    func removeToken(_ p: CloudProvider) {
+        let names = servers.filter { provider(of: $0.name) == p }.map(\.name)
+        Keychain.deleteToken(for: p)
+        for n in names { instances[n] = nil; allowances[n] = nil; allowanceErrors[n] = nil }
+    }
+
+    /// Whether this iPhone has the provider's token (the Lightsail key for Lightsail). Never reads it out loud.
+    func hasToken(_ p: CloudProvider) -> Bool {
+        demo ? false : (p == .lightsail ? Keychain.aws() != nil : Keychain.token(for: p) != nil)
     }
 
     // MARK: connections
@@ -320,17 +343,34 @@ final class Store: ObservableObject {
         save()
     }
 
-    // MARK: Lightsail (stop and start)
+    // MARK: the provider (stop and start)
 
     var awsKey: AWSKey? { demo ? nil : Keychain.aws() }
-    func canPower(_ name: String) -> Bool { server(name)?.region != nil && awsKey != nil }
 
-    /// Asks Lightsail for the instance's state; a new public IP (after a stop and start without a
-    /// static IP) becomes the address the phone connects to.
+    /// Where the server runs, when it is known: Hetzner, DigitalOcean or Vultr by its provider and id, Lightsail by its region.
+    func provider(of name: String) -> CloudProvider? {
+        guard let s = server(name) else { return nil }
+        return CloudProvider.of(provider: s.provider, id: s.providerID, region: s.region)
+    }
+
+    /// The provider's name for texts: Lightsail when the server's provider isn't known (as before there were others).
+    func providerLabel(_ name: String) -> String { (provider(of: name) ?? .lightsail).label }
+
+    /// The server at its provider, when this iPhone has what it takes (the AWS key or the provider's token). Never in demo mode.
+    func cloud(_ name: String) -> CloudServer? {
+        guard !demo, let s = server(name), let p = provider(of: name) else { return nil }
+        return CloudServers.make(p, id: p == .lightsail ? (s.instance ?? s.name) : s.providerID, region: s.region,
+                                 aws: p == .lightsail ? Keychain.aws() : nil,
+                                 token: p == .lightsail ? nil : Keychain.token(for: p))
+    }
+    func canPower(_ name: String) -> Bool { cloud(name) != nil }
+
+    /// Asks the provider for the server's state; a new public IP (Lightsail without a static IP, after a
+    /// stop and start) becomes the address the phone connects to.
     @discardableResult
-    func refreshInstance(_ name: String) async -> LightsailInstance? {
-        guard let s = server(name), let region = s.region, let key = awsKey else { return nil }
-        guard let i = try? await Lightsail.instance(s.instance ?? name, region: region, key: key) else { return nil }
+    func refreshInstance(_ name: String) async -> CloudInstance? {
+        guard let s = server(name), let c = cloud(name) else { return nil }
+        guard let i = try? await c.state() else { return nil }
         instances[name] = i
         if i.isRunning, let ip = i.ip, ip != s.lastIP, let idx = servers.firstIndex(where: { $0.name == name }) {
             servers[idx].lastIP = ip
@@ -347,39 +387,45 @@ final class Store: ObservableObject {
                                              rate: 2_100_000_000, monthEnd: DataAllowance.month().end)
             return
         }
-        guard let s = server(name), let region = s.region, let key = awsKey else {
-            allowanceErrors[name] = String(localized: "This iPhone doesn't have the Lightsail key or \(name)'s Lightsail details.")
+        let label = providerLabel(name)
+        if let p = provider(of: name), !p.hasAllowance { return }       // DigitalOcean: its API has none for one droplet
+        guard let s = server(name), let c = cloud(name) else {
+            allowanceErrors[name] = (provider(of: name) ?? .lightsail) == .lightsail
+                ? String(localized: "This iPhone doesn't have the Lightsail key or \(name)'s Lightsail details.")
+                : String(localized: "This iPhone doesn't have the \(label) token or \(name)'s \(label) details.")
             return
         }
         allowanceErrors[name] = nil
         let instance = s.instance ?? name
+        let isLightsail = c.provider == .lightsail
         do {
             // never "Reading…" forever: give up after 40 seconds and say so
             let a = try await withThrowingTaskGroup(of: DataAllowance?.self) { g in
-                g.addTask { try await Lightsail.allowance(instance, region: region, key: key) }
-                g.addTask { try await Task.sleep(nanoseconds: 40_000_000_000); throw StoreError.failed(String(localized: "Lightsail didn't answer within 40 seconds.")) }
+                g.addTask { try await c.allowance() }
+                g.addTask { try await Task.sleep(nanoseconds: 40_000_000_000); throw StoreError.failed(String(localized: "\(label) didn't answer within 40 seconds.")) }
                 let first = try await g.next()!
                 g.cancelAll()
                 return first
             }
             if let a { allowances[name] = a }
-            else { allowanceErrors[name] = String(localized: "Lightsail didn't report a data allowance for the instance \(instance).") }
+            else if isLightsail { allowanceErrors[name] = String(localized: "Lightsail didn't report a data allowance for the instance \(instance).") }
+            else { allowanceErrors[name] = String(localized: "\(label) didn't report a data allowance for this server.") }
         } catch { allowanceErrors[name] = error.localizedDescription }
     }
 
-    /// Stops or starts the server's Lightsail instance; starting waits until it's running, then
-    /// reconnects the live view. Stopping closes the server's VPN ports in the Lightsail firewall
-    /// (SSH stays open) and starting opens them again. Returns what happened in the firewall, as
-    /// sentences; throws when the instance isn't running in the end.
+    /// Stops or starts the server at its provider; starting waits until it's running, then
+    /// reconnects the live view. Stopping closes the server's VPN ports in the provider's firewall
+    /// where the phone may (SSH stays open) and starting opens them again. Returns what happened in
+    /// the firewall, as sentences; throws when the server isn't running in the end.
     @discardableResult
     func power(_ name: String, start: Bool) async throws -> [String] {
-        guard let s = server(name), let region = s.region, let key = awsKey else { return [] }
-        let inst = s.instance ?? name
+        guard let c = cloud(name) else { return [] }
+        let label = c.provider.label
         var notes: [String] = []
         if start {
-            try await Lightsail.start(inst, region: region, key: key)
-            instances[name] = LightsailInstance(state: "pending", ip: nil, staticIP: instances[name]?.staticIP ?? false)
-            notes = await reopenPorts(name, instance: inst, region: region, key: key)
+            try await c.start()
+            instances[name] = CloudInstance(state: "pending", ip: nil, staticIP: instances[name]?.staticIP ?? false)
+            notes = await reopenPorts(name, c)
             var running = false
             for _ in 0..<40 where !running {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
@@ -387,16 +433,16 @@ final class Store: ObservableObject {
             }
             guard running else {
                 live[name]?.restart()
-                let why = String(localized: "\(name) isn't running 3 minutes after the start. Look at it in the Lightsail console.")
+                let why = String(localized: "\(name) isn't running 3 minutes after the start. Look at it in the \(label) console.")
                 throw StoreError.failed(([why] + notes).joined(separator: " "))
             }
             try? await Task.sleep(nanoseconds: 20_000_000_000)    // the VPNs and SSH need a moment
             live[name]?.restart()
         } else {
-            let plan = await portsToClose(name, instance: inst, region: region, key: key, notes: &notes)
-            try await Lightsail.stop(inst, region: region, key: key)
-            notes += await closePorts(plan, name, instance: inst, region: region, key: key)
-            instances[name] = LightsailInstance(state: "stopping", ip: nil, staticIP: instances[name]?.staticIP ?? false)
+            let plan = await portsToClose(name, c, notes: &notes)
+            try await c.stop()
+            notes += await closePorts(plan, name, c)
+            instances[name] = CloudInstance(state: "stopping", ip: nil, staticIP: instances[name]?.staticIP ?? false)
             live[name]?.stop()
             disconnect(name)
             Task {
@@ -409,7 +455,7 @@ final class Store: ObservableObject {
         return notes
     }
 
-    // MARK: Lightsail firewall
+    // MARK: the provider's firewall
 
     private func closedKey(_ name: String) -> String { "closedPorts.\(name)" }
     /// The rules the last stop closed (on this phone), to open again on start.
@@ -428,56 +474,112 @@ final class Store: ObservableObject {
         return (p.isEmpty ? ServerLive.cachedPorts(name) : p).filter { $0.vpn != "ssh" && $0.vpn != "ssh2" }
     }
 
-    /// The firewall rules for exactly one VPN port each; rules wider than that are left alone.
-    private func portsToClose(_ name: String, instance: String, region: String, key: AWSKey, notes: inout [String]) async -> [PortRule] {
+    /// "The Hetzner firewall web also guards a and b. The iPhone leaves it as it is; VPN Sync on the Mac asks first."
+    func sharedFirewallNote(_ p: CloudProvider, _ f: CloudFirewall) -> String {
+        String(localized: "The \(p.label) firewall \(f.name) also guards \(f.others.joined(separator: listSep)). The iPhone leaves it as it is; VPN Sync on the Mac asks first.")
+    }
+
+    /// A firewall that guards other servers too and has a rule VPN Sync added for exactly this port.
+    func sharedRule(_ p: ServerPort, _ provider: CloudProvider, in fws: [CloudFirewall]) -> CloudFirewall? {
+        guard provider == .hetzner || provider == .vultr else { return nil }
+        return fws.first { f in !f.others.isEmpty && f.rules.contains { $0.isExactly(p) && $0.ours == true } }
+    }
+
+    /// The firewall rules for exactly one VPN port each (and the firewall they are in) that may be taken away;
+    /// rules wider than that, and firewalls the phone may not change, are left alone.
+    private func portsToClose(_ name: String, _ c: CloudServer, notes: inout [String]) async -> [(CloudFirewall, PortRule)] {
+        if c.provider == .digitalocean {
+            notes.append(String(localized: "The DigitalOcean firewall is left as it is: the iPhone can't tell which of its rules VPN Sync added."))
+            return []
+        }
         let ports = vpnPorts(name)
         guard !ports.isEmpty else { return [] }
         do {
-            let rules = try await Lightsail.portRules(instance, region: region, key: key)
-            var plan: [PortRule] = []
-            for p in ports { if let r = rules.first(where: { $0.isExactly(p) }), !plan.contains(r) { plan.append(r) } }
+            let fws = try await c.firewalls()
+            var plan: [(CloudFirewall, PortRule)] = []
+            var shared: [CloudFirewall] = []
+            for p in ports {
+                if let (f, r) = FirewallPlan.closable(p, provider: c.provider, in: fws) {
+                    if !plan.contains(where: { $0.0.id == f.id && $0.1 == r }) { plan.append((f, r)) }
+                } else if let f = sharedRule(p, c.provider, in: fws), !shared.contains(where: { $0.id == f.id }) {
+                    shared.append(f)
+                }
+            }
+            for f in shared { notes.append(sharedFirewallNote(c.provider, f)) }
             return plan
         } catch {
-            notes.append(String(localized: "The Lightsail firewall is left as it is: \(error.localizedDescription)"))
+            notes.append(String(localized: "The \(c.provider.label) firewall is left as it is: \(error.localizedDescription)"))
             return []
         }
     }
 
-    private func closePorts(_ plan: [PortRule], _ name: String, instance: String, region: String, key: AWSKey) async -> [String] {
+    private func closePorts(_ plan: [(CloudFirewall, PortRule)], _ name: String, _ c: CloudServer) async -> [String] {
         guard !plan.isEmpty else { return [] }
-        // remembered first: a rule closed but not remembered would stay closed after a start
+        let label = c.provider.label
+        // remembered first (with its firewall): a rule closed but not remembered would stay closed after a start
+        let rules = plan.map { f, r -> PortRule in var r = r; r.firewall = f.id; return r }
         let saved = closedRules(name)
-        saveClosed(saved + plan.filter { !saved.contains($0) }, name)
+        saveClosed(saved + rules.filter { !saved.contains($0) }, name)
         var closed: [String] = [], failed: [String] = []
-        for r in plan {
-            do { try await Lightsail.close(r, instance: instance, region: region, key: key); closed.append(r.label) }
+        for (f, r) in plan {
+            do { try await c.close(r, in: f); closed.append(r.label) }
             catch { failed.append(r.label) }
         }
         var notes: [String] = []
-        if !closed.isEmpty { notes.append(String(localized: "Its VPN ports are closed in the Lightsail firewall until it starts again: \(closed.joined(separator: listSep)). SSH stays open.")) }
-        if !failed.isEmpty { notes.append(String(localized: "Couldn't close \(failed.joined(separator: listSep)) in the Lightsail firewall. Check the key's policy (VPN Sync on the Mac: Settings → Lightsail).")) }
+        if !closed.isEmpty { notes.append(String(localized: "Its VPN ports are closed in the \(label) firewall until it starts again: \(closed.joined(separator: listSep)). SSH stays open.")) }
+        if !failed.isEmpty {
+            notes.append(c.provider == .lightsail
+                ? String(localized: "Couldn't close \(failed.joined(separator: listSep)) in the Lightsail firewall. Check the key's policy (VPN Sync on the Mac: Settings → Lightsail).")
+                : String(localized: "Couldn't close \(failed.joined(separator: listSep)) in the \(label) firewall. Check the token's permissions (VPN Sync on the Mac: Settings → Cloud)."))
+        }
         return notes
     }
 
-    /// Opens what the last stop closed; stopped elsewhere (the Mac, the Lightsail console), it
+    /// Opens what the last stop closed; stopped elsewhere (the Mac, the provider's console), it
     /// opens the ports the server last reported instead.
-    private func reopenPorts(_ name: String, instance: String, region: String, key: AWSKey) async -> [String] {
+    private func reopenPorts(_ name: String, _ c: CloudServer) async -> [String] {
+        let label = c.provider.label
         let saved = closedRules(name)
-        guard let rules = try? await Lightsail.portRules(instance, region: region, key: key) else {
-            return saved.isEmpty ? [] : [String(localized: "Couldn't open \(saved.map(\.label).joined(separator: listSep)) in the Lightsail firewall. Open them on the instance's Networking tab, or check the key's policy (VPN Sync on the Mac: Settings → Lightsail).")]
+        let help = c.provider == .lightsail
+            ? String(localized: "Open them on the instance's Networking tab, or check the key's policy (VPN Sync on the Mac: Settings → Lightsail).")
+            : String(localized: "Open them in the firewall at \(label), or check the token's permissions (VPN Sync on the Mac: Settings → Cloud).")
+        guard let fws = try? await c.firewalls() else {
+            return saved.isEmpty ? [] : [String(localized: "Couldn't open \(saved.map(\.label).joined(separator: listSep)) in the \(label) firewall.") + " " + help]
         }
-        let want = saved.isEmpty
-            ? vpnPorts(name).filter { p in !rules.contains { $0.covers(p) } }.map { PortRule.opening($0, like: rules) }
-            : saved.filter { r in !rules.contains { $0.fromPort == r.fromPort && $0.toPort == r.toPort && $0.protocol == r.protocol } }
+        let ports = vpnPorts(name)
+        func allowed(_ r: PortRule) -> Bool { fws.contains { f in f.rules.contains { $0.fromPort == r.fromPort && $0.toPort == r.toPort && $0.protocol == r.protocol } } }
+        // what to open, and in which firewall
+        var want: [(CloudFirewall, PortRule, String)] = []
+        var shared: [CloudFirewall] = []
+        func plan(_ p: ServerPort) {
+            switch FirewallPlan.opening(p, in: fws) {
+            case .into(let f): want.append((f, PortRule.opening(p, like: f.rules), FirewallPlan.note(p.vpn)))
+            case .shared(let f): if !shared.contains(where: { $0.id == f.id }) { shared.append(f) }
+            case .allowed, .noFirewall: break
+            }
+        }
+        if saved.isEmpty {
+            for p in ports { plan(p) }
+        } else if !fws.isEmpty {
+            for r in saved where !allowed(r) {
+                let vpn = ports.first { r.covers($0) }
+                // the same firewall, when it is still there and still guards only this server (Lightsail's one always is)
+                if let f = fws.first(where: { ($0.id == r.firewall || (r.firewall == nil && c.provider == .lightsail)) && $0.others.isEmpty }) {
+                    want.append((f, r, FirewallPlan.note(vpn?.vpn ?? "")))
+                } else if let vpn { plan(vpn) }
+                else if let f = fws.first(where: { $0.others.isEmpty }) { want.append((f, r, FirewallPlan.note(""))) }
+            }
+        }
         var opened: [String] = [], left: [PortRule] = []
-        for r in want {
-            do { try await Lightsail.open(r, instance: instance, region: region, key: key); opened.append(r.label) }
+        for (f, r, note) in want {
+            do { try await c.open(r, in: f, note: note); opened.append(r.label) }
             catch { left.append(r) }
         }
-        if !saved.isEmpty { saveClosed(saved.filter { left.contains($0) }, name) }
+        if !saved.isEmpty { saveClosed(saved.filter { r in left.contains { $0.fromPort == r.fromPort && $0.toPort == r.toPort && $0.protocol == r.protocol } }, name) }
         var notes: [String] = []
-        if !opened.isEmpty { notes.append(String(localized: "Its VPN ports are open again in the Lightsail firewall: \(opened.joined(separator: listSep)).")) }
-        if !left.isEmpty { notes.append(String(localized: "Couldn't open \(left.map(\.label).joined(separator: listSep)) in the Lightsail firewall. Open them on the instance's Networking tab, or check the key's policy (VPN Sync on the Mac: Settings → Lightsail).")) }
+        if !opened.isEmpty { notes.append(String(localized: "Its VPN ports are open again in the \(label) firewall: \(opened.joined(separator: listSep)).")) }
+        if !left.isEmpty { notes.append(String(localized: "Couldn't open \(left.map(\.label).joined(separator: listSep)) in the \(label) firewall.") + " " + help) }
+        for f in shared { notes.append(sharedFirewallNote(c.provider, f)) }
         return notes
     }
 

@@ -167,9 +167,9 @@ final class ServerLive: ObservableObject, Identifiable {
                     await store.lost(name, open)          // the next one may use the other SSH port
                     if Task.isCancelled { return }
                 }
-                // stopped in Lightsail, or back with a new IP (taken from Lightsail)?
+                // stopped at its provider, or back with a new IP (taken from the provider)?
                 if let i = await store.refreshInstance(name), i.isDown, !Task.isCancelled {
-                    Log.live.notice("\(self.name, privacy: .private) is \(i.state, privacy: .public) in Lightsail")
+                    Log.live.notice("\(self.name, privacy: .private) is \(i.state, privacy: .public) at its provider")
                     link = .retrying(String(localized: "The server is \(i.label)."))
                     delay = 30
                 }
@@ -432,7 +432,7 @@ final class ServerLive: ObservableObject, Identifiable {
     private func apply(_ s: ServerSnapshot) {
         let now = s.time
         link = .live
-        // it's up, whatever Lightsail last said ("stopped" stays on screen otherwise)
+        // it's up, whatever the provider last said ("stopped" stays on screen otherwise)
         if let i = store?.instances[name], !i.isRunning, now.timeIntervalSince(instanceAsked) > 15 {
             instanceAsked = now
             Task { await store?.refreshInstance(name) }

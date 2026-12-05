@@ -21,9 +21,8 @@ extension Store {
             throw error
         }
         guard var r = ConnectionReport.parse(text) else { throw StoreError.failed(String(localized: "The report couldn't be read.")) }
-        if let s = server(name), let region = s.region, let key = awsKey,
-           let rules = try? await Lightsail.portRules(s.instance ?? s.name, region: region, key: key) {
-            for p in ports where p.vpn != "ssh" && !rules.contains(where: { $0.covers(p) }) {
+        if let c = cloud(name), let fws = try? await c.firewalls() {
+            for p in ports where p.vpn != "ssh" && FirewallPlan.isClosed(p, in: fws) {
                 r.issues.insert(ReportIssue(level: .bad, code: "fwclosed", values: [p.vpn, p.proto, String(p.port)]), at: 0)
             }
         }

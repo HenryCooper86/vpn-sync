@@ -1,4 +1,4 @@
-// The Keychain: each server's private key, and the Lightsail key.
+// The Keychain: each server's private key, the Lightsail key and the API tokens of Hetzner, DigitalOcean and Vultr.
 import Foundation
 import Security
 
@@ -47,6 +47,34 @@ enum Keychain {
     static func deleteAWS() {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: awsService,
                                 kSecAttrAccount as String: "lightsail"]
+        SecItemDelete(q as CFDictionary)
+    }
+
+    // One API token per provider (account: the provider's name). It is never logged or shown.
+    private static let cloudService = "local.vpnsync.phone.cloud"
+
+    static func setToken(_ token: String, for p: CloudProvider) throws {
+        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: cloudService,
+                                   kSecAttrAccount as String: p.rawValue]
+        SecItemDelete(base as CFDictionary)
+        var q = base
+        q[kSecValueData as String] = Data(token.utf8)
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        let st = SecItemAdd(q as CFDictionary, nil)
+        guard st == errSecSuccess else { throw StoreError.failed(String(localized: "Couldn't save the \(p.label) token (\(st)).")) }
+    }
+
+    static func token(for p: CloudProvider) -> String? {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: cloudService,
+                                kSecAttrAccount as String: p.rawValue, kSecReturnData as String: true]
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+
+    static func deleteToken(for p: CloudProvider) {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: cloudService,
+                                kSecAttrAccount as String: p.rawValue]
         SecItemDelete(q as CFDictionary)
     }
 

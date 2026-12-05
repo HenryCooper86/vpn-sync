@@ -14,6 +14,8 @@ struct ServerConfig: Codable, Identifiable, Hashable {
     var region: String? = nil      // Lightsail, for Start/Stop Server
     var instance: String? = nil
     var altPort: Int? = nil        // SSH's second port (vpn-ssh-port)
+    var provider: String? = nil    // hetzner, digitalocean or vultr (none: Lightsail when there is a region)
+    var providerID: String? = nil  // the server's id at that provider
     var id: String { name }
     /// Shown under the name: the address the phone connects to.
     var address: String { lastIP ?? host }
@@ -52,12 +54,15 @@ enum ServerList {
             let cfg = ServerConfig(name: e.name, host: e.host, user: e.user, port: e.port, jump: e.jump,
                                    privateIP: e.privateIP, lastIP: e.lastIP, hostKey: e.hostKey,
                                    region: e.region, instance: e.instance,
-                                   altPort: e.altPort ?? servers.first { $0.name == e.name && $0.hostKey == e.hostKey }?.altPort)
+                                   altPort: e.altPort ?? servers.first { $0.name == e.name && $0.hostKey == e.hostKey }?.altPort,
+                                   provider: e.provider, providerID: e.providerID)
             // the same server under an old name (renamed on the Mac): same host key and the same
-            // Lightsail instance or address. It's replaced, not kept next to the new name.
+            // Lightsail instance, provider and provider id, or address. It's replaced, not kept next to the new name.
             // (not one that's in the file itself: one machine may be there twice)
             for old in servers where old.name != e.name && old.hostKey == e.hostKey && !imported.contains(where: { $0.name == old.name })
-                && ((old.instance != nil && old.instance == e.instance) || old.host == e.host) {
+                && ((old.instance != nil && old.instance == e.instance)
+                    || (old.provider != nil && old.provider == e.provider && old.providerID != nil && old.providerID == e.providerID)
+                    || old.host == e.host) {
                 renamed.append((old.name, e.name))
                 servers.removeAll { $0.name == old.name }
             }
