@@ -304,7 +304,9 @@
 #   vpn-sync cloud console <server>       the address of its page in the provider's console
 #       In a provider's firewall only the rules VPN Sync added are ever taken out, never one SSH gets in by,
 #       and a server that has none there gets none. A firewall that guards other servers too is changed only
-#       after they are named and you say yes; --yes (or VPNSYNC_YES=1) says yes before it is asked
+#       after they are named and you say yes; --yes (or VPNSYNC_YES=1) says yes before it is asked, to ports
+#       set, open and fallback, reality xhttp on, addon install, custom and hop, sub on, ssh-port on, restore,
+#       server install and cloud stop and start
 #
 # Servers:
 #   vpn-sync server list
@@ -5485,7 +5487,7 @@ _vpn_sync() {
 		elif [[ $a == hostkey ]]; then compadd -- --host --port --jump --private-ip
 		elif [[ $a == uninstall ]]; then compadd -- --dry-run --with-addons --yes
 		elif [[ $a == list ]]; then compadd -- --json
-		elif [[ $a == install ]]; then compadd -- --openvpn-proto --openvpn-port --wireguard-port --dns --client --no-openvpn --no-wireguard --reality --reality-port
+		elif [[ $a == install ]]; then compadd -- --openvpn-proto --openvpn-port --wireguard-port --dns --client --no-openvpn --no-wireguard --reality --reality-port --yes
 		fi ;;
 	aws)
 		if (( CURRENT == 3 )); then compadd set status remove policy ip state static-ip snapshot snapshots allowance stop start restart console
@@ -5508,8 +5510,9 @@ _vpn_sync() {
 		elif (( CURRENT == 4 )); then compadd -a servers
 		elif (( CURRENT == 5 )) && [[ $a == set ]]; then compadd openvpn wireguard reality
 		elif (( CURRENT == 5 )) && [[ $a == fallback ]]; then compadd on off
-		elif (( CURRENT == 6 )) && [[ $a == fallback && $words[5] == on ]]; then compadd tcp udp
-		elif (( CURRENT == 7 )) && [[ $a == set && $words[5] == openvpn ]]; then compadd tcp udp
+		elif (( CURRENT == 6 )) && [[ $a == fallback && $words[5] == on ]]; then compadd tcp udp; compadd -- --yes
+		elif (( CURRENT == 7 )) && [[ $a == set && $words[5] == openvpn ]]; then compadd tcp udp; compadd -- --yes
+		elif [[ $a == open ]] || { (( CURRENT >= 6 )) && [[ $a == fallback ]] } || { (( CURRENT >= 7 )) && [[ $a == set ]] }; then compadd -- --yes
 		fi ;;
 	backup)
 		if (( CURRENT == 3 )); then compadd -- --show; compadd -a servers; else _files; fi ;;
@@ -5540,7 +5543,7 @@ _vpn_sync() {
 	restore)
 		if (( CURRENT == 3 )); then compadd -a servers
 		elif (( CURRENT == 4 )); then _files
-		else compadd -- --replace --no-snapshot; fi ;;
+		else compadd -- --replace --no-snapshot --yes; fi ;;
 	doctor|usage|limits|--check|--no-apps|--ip|--add|--remove)
 		if [[ $cmd == usage ]] && (( CURRENT == 4 )); then compadd -- --raw; fi
 		if [[ $cmd == (doctor|usage|limits) ]]; then compadd -- --json; fi
@@ -5571,14 +5574,18 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )) && [[ $b == hop ]]; then compadd hysteria2
 			elif (( CURRENT == 6 )) && [[ $b == hop ]]; then compadd on off
 			elif (( CURRENT == 5 )) && [[ $b == count ]]; then compadd on off status
-			elif [[ $b == install ]]; then compadd -- --port
-			elif [[ $b == custom ]]; then compadd -- --name --kind --ports --unit
+			elif [[ $b == install ]]; then compadd -- --port --yes
+			elif [[ $b == custom ]]; then compadd -- --name --kind --ports --unit --file --url --yes
+			elif [[ $b == hop && $words[6] == on ]]; then compadd -- --yes
 			fi ;;
-		reality) (( CURRENT == 4 )) && compadd status site xhttp off ;;
+		reality)
+			if (( CURRENT == 4 )); then compadd status site xhttp off
+			elif (( CURRENT == 5 )) && [[ $b == xhttp ]]; then compadd on
+			elif [[ $b == xhttp && $words[5] == on ]]; then compadd -- --yes; fi ;;
 		sub)
 			if (( CURRENT == 4 )); then compadd on off status link rotate push invite uninvite invites
 			elif (( CURRENT == 5 )) && [[ $b == (link|rotate|push|invite|uninvite) ]]; then _vpn_sync_devices $a
-			elif (( CURRENT == 5 )) && [[ $b == on ]]; then compadd -- --accept-tos
+			elif [[ $b == on ]]; then compadd -- --accept-tos --yes
 			elif (( CURRENT == 6 )) && [[ $b == push ]]; then compadd -a servers
 			elif (( CURRENT == 6 )) && [[ $b == invite ]]; then compadd -- --hours
 			fi ;;
@@ -5590,7 +5597,9 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )) && [[ $b == apply ]]; then compadd xray sing-box all
 			elif (( CURRENT == 5 )) && [[ $b == check ]]; then compadd -- --now
 			elif (( CURRENT == 5 )) && [[ $b == status ]]; then compadd -- --json; fi ;;
-		ssh-port) (( CURRENT == 4 )) && compadd status on off ;;
+		ssh-port)
+			if (( CURRENT == 4 )); then compadd status on off
+			elif [[ $b == on ]]; then compadd -- --yes; fi ;;
 		ddns) (( CURRENT == 4 )) && compadd status duckdns cloudflare off ;;
 		ipv6) (( CURRENT == 4 )) && compadd status on off ;;
 		alerts)

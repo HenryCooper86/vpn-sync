@@ -705,14 +705,21 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
                                (("server", ""), ["add", "edit", "hostkey", "install", "list", "probe", "remove", "rename", "uninstall"]), (("server", "remove", ""), ["home", "tokyo"]), (("server", "uninstall", ""), ["home", "tokyo"]),
                                (("server", "uninstall", "tokyo", ""), ["--dry-run", "--with-addons", "--yes"]),
                                (("server", "add", "x", "--key", ""), ["FILES"]), (("backup", "tokyo", ""), ["FILES"]), (("restore", ""), ["home", "tokyo"]),
-                               (("ports", "set", "tokyo", ""), ["openvpn", "reality", "wireguard"]), (("ports", "set", "tokyo", "openvpn", ""), []), (("ports", "set", "tokyo", "openvpn", "443", ""), ["tcp", "udp"]),
-                               (("ports", "fallback", "tokyo", "on", ""), ["tcp", "udp"]), (("aws", "stop", ""), ["home", "tokyo"]), (("aws", "set", ""), []),
+                               (("ports", "set", "tokyo", ""), ["openvpn", "reality", "wireguard"]), (("ports", "set", "tokyo", "openvpn", ""), []), (("ports", "set", "tokyo", "openvpn", "443", ""), ["--yes", "tcp", "udp"]),
+                               (("ports", "fallback", "tokyo", "on", ""), ["--yes", "tcp", "udp"]), (("aws", "stop", ""), ["home", "tokyo"]), (("aws", "set", ""), []),
                                (("cloud", ""), ["allowance", "console", "firewall", "ip", "list", "policy", "restart", "snapshot", "snapshots", "start", "state", "static-ip", "stop", "token"]),
                                (("cloud", "token", ""), ["remove", "set", "status"]), (("cloud", "token", "set", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]),
                                (("cloud", "list", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]), (("cloud", "stop", ""), ["home", "tokyo"]), (("cloud", "stop", "tokyo", ""), ["--dry-run", "--keep-ports", "--yes"]),
                                (("server", "edit", "tokyo", "--provider", ""), ["digitalocean", "hetzner", "none", "vultr"]),
                                (("sub", "tokyo", "push", "phone", ""), ["home", "tokyo"]), (("service", "tokyo", "all", ""), ["restart", "start", "status", "stop"]),
-                               (("--ip", ""), []), (("help", ""), []), (("completion", ""), ["zsh"])):
+                               (("--ip", ""), []), (("help", ""), []), (("completion", ""), ["zsh"]),
+                               # (--yes wherever a command may change a provider's firewall that guards other servers too)
+                               (("ports", "open", "tokyo", ""), ["--yes"]), (("ports", "set", "tokyo", "wireguard", "51999", ""), ["--yes"]), (("ports", "fallback", "tokyo", "off", ""), ["--yes"]),
+                               (("reality", "tokyo", "xhttp", ""), ["on"]), (("reality", "tokyo", "xhttp", "on", ""), ["--yes"]),
+                               (("addon", "tokyo", "install", "bbr", ""), ["--port", "--yes"]), (("addon", "tokyo", "custom", "x", ""), ["--file", "--kind", "--name", "--ports", "--unit", "--url", "--yes"]),
+                               (("addon", "tokyo", "hop", "hysteria2", "on", ""), ["--yes"]), (("sub", "tokyo", "on", ""), ["--accept-tos", "--yes"]), (("ssh-port", "tokyo", "on", ""), ["--yes"]),
+                               (("restore", "tokyo", "f", ""), ["--no-snapshot", "--replace", "--yes"]), (("server", "install", "tokyo", ""), ["--client", "--dns", "--no-openvpn", "--no-wireguard",
+                                "--openvpn-port", "--openvpn-proto", "--reality", "--reality-port", "--wireguard-port", "--yes"])):
             self.assertEqual(sorted(self.complete(*words)), offered, words)
         # the catalog's add-ons, from this Mac's copy of it; a tab asks nothing of a server
         self.assertEqual(self.complete("addon", "tokyo", "install", ""), [])
