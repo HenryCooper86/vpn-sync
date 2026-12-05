@@ -2475,6 +2475,24 @@ fw_open_for() {
 	esac
 }
 
+# fw_check_for NAME PROTO PORT: what would make fw_open_for refuse, asked and checked now, with nothing changed:
+# before a snapshot, which costs money, is taken for a change that then never happens. Its firewall is read
+# (dies when it can't be), and the question for a firewall that guards other servers too is asked (exit 3 without
+# a yes, as fw_open_for); fw_open_for then reads it again and has its answer.
+fw_check_for() {
+	local rule rc=0 label
+	if [ "$S_PROVIDER" = lightsail ]; then fw_read || die "couldn't read $1's Lightsail firewall ($FW_ERR); nothing changed"; return 0; fi
+	label=$(fw_name)
+	cfw_read || die "couldn't read $1's $label ($CFW_ERR); nothing changed"
+	rule=$(cfw_rule "$2" "$3")
+	case "$rule" in
+		closed*)
+			cfw_confirm "${rule#closed }" || rc=$?
+			if [ $rc -ne 0 ]; then printf 'vpn-sync: %s\n' "the $label guards other servers too; nothing changed (run this again with --yes to change it for them as well, or with --no-firewall where there is one)" >&2; exit 3; fi ;;
+	esac
+	return 0
+}
+
 fw_undo_open() { # fw_undo_open PROTO PORT: close what fw_open_for opened
 	[ "$S_PROVIDER" = lightsail ] || { cfw_undo_open "$@"; return; }
 	[ -n "$FW_OPENED" ] && fw_change Close "$(printf '{"fromPort":%s,"toPort":%s,"protocol":"%s"}' "${2%-*}" "${2#*-}" "$1")" \
@@ -2983,6 +3001,8 @@ ports_set() {
 	[ -n "$proto" ] || proto="$old_proto"
 	if [ "$proto" = "$old_proto" ] && [ "$port" = "$old_port" ]; then info "$vpn on $name already uses $(upper "$proto") $port"; return 0; fi
 	local P; P=$(upper "$proto")
+	# (what could still refuse is asked first: no snapshot for a change that doesn't happen)
+	if [ $fw -eq 1 ] && [ -n "$S_PROVIDER" ]; then fw_check_for "$name" "$proto" "$port"; fi
 	[ $snap_ok -eq 1 ] && snapshot_before "ports"
 
 	# 1. the provider's firewall: open the new port first (nothing changes on the server if this fails)
@@ -3118,6 +3138,7 @@ ports_fallback() {
 			[ "$proto" = "$mproto" ] && [ "$port" = "$mport" ] && port=8443
 		fi
 		P=$(upper "$proto"); FW_OPENED=""
+		[ -z "$S_PROVIDER" ] || fw_check_for "$name" "$proto" "$port"
 		snapshot_before "fallback"
 		if [ -n "$S_PROVIDER" ]; then
 			fw_open_for "$name" "$proto" "$port" openvpn

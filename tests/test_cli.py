@@ -49,6 +49,7 @@ if isinstance(ans, list):                # one answer a call, and the last from 
     n = d + "/seq-" + sub; i = int(open(n).read()) if os.path.exists(n) else 0
     open(n, "w").write(str(i + 1)); ans = ans[min(i, len(ans) - 1)]
 print("a warning", file=sys.stderr)
+if isinstance(ans, dict) and set(ans) == {"fail"}: print(ans["fail"], file=sys.stderr); sys.exit(254)
 print(json.dumps(ans, indent=4))
 '''
 OPENER = '#!/bin/sh\necho "$@" >> "$FAKE/open.log"\n'
@@ -1153,6 +1154,22 @@ class Firewall(CLI_):
         rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999"); self.assertNotEqual(rc, 0)
         self.assertEqual(self.changes(), [("open", "udp", 51999, 51999), ("close", "udp", 51999, 51999)])
 
+    def test_no_snapshot_for_a_change_that_cant_be_made(self):
+        moves = [["test -x", 0, ""], ["vpn-set-port", 0, "PORT_OLD\twireguard\tudp\t51820\nPORT_NEW\twireguard\tudp\t51999\n"], ["vpn-status", 0, STATUS, "once"],
+                 ["vpn-status", 0, STATUS.replace("51820", "51999")], *self.profiles({"tv": "1"})]
+        self.ssh(moves); self.aws({"get-instance-port-states": {"fail": "An error occurred (AccessDeniedException): not allowed"}})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999"); self.assertEqual(rc, 1, out)
+        self.assertIn("couldn't read tokyo's Lightsail firewall", out); self.assertIn("nothing changed", out)
+        self.assertEqual({l.split()[0] for l in self.log("aws")}, {"get-instance-port-states"})      # (read twice: once more for the reason)
+        self.assertFalse(any("vpn-set-port wireguard" in l for l in self.log("ssh")))
+        # readable: the snapshot, then the firewall, then the server
+        for f in os.listdir(self.fake):
+            if f.startswith("once-"): os.remove(self.fake + "/" + f)
+        self.ssh(moves); self.put(self.fake + "/aws.log", ""); self.aws({"get-instance-port-states": OPEN})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999"); self.assertEqual(rc, 0, out)
+        subs = [l.split()[0] for l in self.log("aws")]
+        self.assertLess(subs.index("create-instance-snapshot"), subs.index("open-instance-public-ports")); self.assertIn("CHANGED=wireguard udp 51999", out)
+
     REALITY = "PORT\treality\ttcp\t8443\n"
 
     def test_reality_moves(self):
@@ -1610,6 +1627,46 @@ class Cloud(CLI_):
         self.assertIn("UDP 51820 stays open (osaka, behind the same firewall, uses it too)", out)
         rc, out = self.run_cli("cloud", "firewall", "tokyo"); self.assertEqual(rc, 0, out)
         self.assertEqual(out, "FIREWALL\t7\tfw-7\tosaka, seoul-1 (not on this Mac)\nRULE\t7\ttcp\t22\tother\nRULE\t7\tudp\t51820\tvpn-sync\n")
+
+    def test_no_snapshot_for_a_change_a_shared_firewall_refuses(self):
+        """the question comes before the snapshot: without a yes nothing but reads is asked of the provider, the server is
+        left as it was, and the exit is 3; with one, the snapshot, then the firewall, then the server"""
+        do_fw = {"id": "fb6045f1-cf1d-4ca3-bfac-18832663025b", "name": "vpn", "status": "succeeded", "droplet_ids": [], "tags": ["vpn"],
+                 "inbound_rules": [{"protocol": "tcp", "ports": "22", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}
+        vu_rule = {"id": 1, "ip_type": "v4", "action": "accept", "protocol": "tcp", "port": "22", "subnet": "0.0.0.0", "subnet_size": 0, "source": "", "notes": ""}
+        cases = (("hetzner", "42", {"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22)], selector=("env=vpn", (42, 44))),
+                                    "GET /servers?per_page=50&page=1": page("servers", [hz()["server"], dict(hz()["server"], id=44, name="seoul-1")]),
+                                    "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}},
+                                    "POST /servers/42/actions/create_image": {"status": 201, "body": {}}, "GET /images?type=snapshot&per_page=50&page=1": page("images", [])},
+                  "/servers/42/actions/create_image", "/firewalls/7/actions/set_rules"),
+                 ("digitalocean", "42", {"GET /droplets/42": do(tags=["vpn"]), "GET /firewalls?per_page=200&page=1": page("firewalls", [do_fw], None, "digitalocean"),
+                                         "GET /droplets?per_page=200&page=1": page("droplets", [do(tags=["vpn"])["droplet"], dict(do(tags=["vpn"])["droplet"], id=77, name="web-1")], None, "digitalocean"),
+                                         "POST /firewalls/%s/rules" % do_fw["id"]: {"status": 204, "body": None},
+                                         "POST /droplets/42/actions": {"status": 201, "body": {"action": {"id": 3}}},
+                                         "GET /droplets/42/snapshots?per_page=200&page=1": page("snapshots", [], None, "digitalocean")},
+                  "/droplets/42/actions", "/firewalls/%s/rules" % do_fw["id"]),
+                 ("vultr", VID, {"GET /instances/" + VID: vu(group="a1b2c3d4"),
+                                 "GET /firewalls/a1b2c3d4": {"firewall_group": {"id": "a1b2c3d4", "description": "vpn", "instance_count": 2, "rule_count": 1, "max_rule_count": 50}},
+                                 "GET /firewalls/a1b2c3d4/rules?per_page=500": page("firewall_rules", [vu_rule], None, "vultr"),
+                                 "GET /instances?per_page=500": page("instances", [vu(group="a1b2c3d4")["instance"], dict(vu(group="a1b2c3d4")["instance"], id="9c1d0e2f-0000-4000-8000-00000000000a", label="lab-1")], None, "vultr"),
+                                 "POST /firewalls/a1b2c3d4/rules": {"status": 201, "body": {"firewall_rule": {"id": 4}}},
+                                 "POST /snapshots": {"status": 201, "body": {"snapshot": {"id": "s9"}}}, "GET /snapshots?per_page=500": page("snapshots", [], None, "vultr")},
+                  "/snapshots", "/firewalls/a1b2c3d4/rules"))
+        moved = lambda: sum("vpn-set-port wireguard" in l for l in self.log("ssh"))
+        for p, pid, answers, snap, opens in cases:
+            self.on(p, pid); self.ports_moves(); self.cloud(answers); before = moved()
+            rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999"); self.assertEqual(rc, 3, (p, out))
+            self.assertIn("FIREWALL_SHARED=", out); self.assertEqual({c[0] for c in self.calls()}, {"GET"}, p); self.assertEqual(moved(), before, p)
+            self.assertNotIn("SNAPSHOT_TAKEN", out)
+            self.ports_moves(); self.cloud(answers)
+            rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--yes"); self.assertEqual(rc, 0, (p, out))
+            posts = [c[1] for c in self.calls("POST")]; self.assertEqual(posts[0], snap, p); self.assertIn(opens, posts[1:], p)
+            self.assertEqual(moved(), before + 1, p); self.assertIn("CHANGED=wireguard udp 51999", out)
+        # the same for the second OpenVPN port
+        self.on("hetzner"); self.cloud(cases[0][2])
+        self.ssh([["test -x", 0, ""], ["vpn-openvpn-fallback status", 0, "FALLBACK\toff\n"], ["vpn-status", 0, STATUS], ["vpn-openvpn-fallback enable", 0, ""]])
+        rc, out = self.run_cli("ports", "fallback", "tokyo", "on"); self.assertEqual(rc, 3, out)
+        self.assertEqual({c[0] for c in self.calls()}, {"GET"}); self.assertFalse(any("vpn-openvpn-fallback enable" in l for l in self.log("ssh")))
 
     def test_stop_closes_its_own_rules_and_start_opens_them_again(self):
         self.on("hetzner"); self.ssh([["vpn-status", 0, STATUS]])
