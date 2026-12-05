@@ -542,6 +542,10 @@ whether `~/.local/bin` is in your PATH. `./install-linux.sh --uninstall` takes a
   A file there is as protected as an SSH key or `~/.aws/credentials`, and no more: whoever can read your home folder can
   read it. A secret is never printed, and never in a command line that `ps` can show. `vpn-sync doctor` says which of
   the two is in use, and so does `vpn-sync aws status`. `VPNSYNC_SECRET_STORE=file` in the environment asks for the files.
+  The first secret saved records which of the two holds them, in `~/.config/vpn-sync/secret-store`, and from then on
+  that one is used: when the keyring is recorded and doesn't answer (locked, or no desktop session), a command that
+  needs a secret stops with one line that says so, rather than looking in the files. Unlock it, or run the command
+  once with `VPNSYNC_SECRET_STORE=file` (or `secret-tool`), which records that one from then on.
 - **Settings:** what the Mac keeps with the app (`vpn-sync prefs`: language, units, pinned devices…) is one file,
   `~/.config/vpn-sync/prefs`, of `key=value` lines. There is no Mac app to share it with.
 - **Backups by themselves:** `vpn-sync backups auto on` adds a systemd user timer and its service to

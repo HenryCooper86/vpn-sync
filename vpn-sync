@@ -592,26 +592,66 @@ sudo_prefix() { [ "$S_USER" = root ] && echo "" || echo "sudo -n "; }
 # process arguments or what is printed. These functions are the only way to them. On a Mac that is the login
 # Keychain. On Linux it is the desktop's keyring through secret-tool when that is there and answers (a session
 # bus, an unlocked keyring), else one file for each in ~/.config/vpn-sync/secrets: a folder only this user can
-# open, files only this user can read, as protected as an SSH key. VPNSYNC_SECRET_STORE=file asks for the files.
+# open, files only this user can read, as protected as an SSH key. The first one saved records which in
+# ~/.config/vpn-sync/secret-store, and from then on that one is used: a keyring that doesn't answer is then an
+# error, never a quiet turn to the files. VPNSYNC_SECRET_STORE=file or secret-tool asks for one, and records it.
+# Before anything is recorded, a secret is looked for in the keyring when it answers, then in the files.
 # (The backups' passphrase has its own, next to the backups: the Mac app reads the same item.)
-SECRETS_DIR="$CONFIG_DIR/secrets"
-SECRET_STORE="${VPNSYNC_SECRET_STORE_PICKED:-}" SECRET_IN="the Keychain" SECRET_MINE="this Mac's Keychain"
+SECRETS_DIR="$CONFIG_DIR/secrets" SECRET_RECORD="$CONFIG_DIR/secret-store"
+SECRET_STORE="${VPNSYNC_SECRET_STORE_PICKED:-}" SECRET_IN="the Keychain" SECRET_MINE="this Mac's Keychain" SECRET_ANSWERS=""
 
 # secret_tool ARGS: secret-tool, which doesn't wait for ever on a keyring that wants unlocking
 secret_tool() { timeout 30 secret-tool "$@"; }
-# secret_pick: sets SECRET_STORE (keychain, secret-tool or file) and the words for it; the first call decides, and what
-# vpn-sync runs inside itself is told
+# secret_pick: sets SECRET_STORE (keychain, secret-tool, file, or either: none recorded yet) and the words for it; the
+# first call decides, and what vpn-sync runs inside itself is told. Whether the keyring answers is asked once, here,
+# and only when it may be used
 secret_pick() {
 	if [ -z "$SECRET_STORE" ]; then
 		if [ $IS_MAC -eq 1 ]; then SECRET_STORE=keychain
-		elif [ "${VPNSYNC_SECRET_STORE:-}" != file ] && secret_tool_answers; then SECRET_STORE="secret-tool"
-		else SECRET_STORE="file"; fi
-		[ $IS_MAC -eq 1 ] || export VPNSYNC_SECRET_STORE_PICKED="$SECRET_STORE"
+		else
+			case "${VPNSYNC_SECRET_STORE:-}" in
+				file|secret-tool) SECRET_STORE="$VPNSYNC_SECRET_STORE"; secret_record ;;
+				"") SECRET_STORE=$(head -n 1 "$SECRET_RECORD" 2>/dev/null || true)
+					case "$SECRET_STORE" in file|secret-tool) ;; *) SECRET_STORE=either ;; esac ;;
+				*) die "VPNSYNC_SECRET_STORE is file or secret-tool" ;;
+			esac
+			export VPNSYNC_SECRET_STORE_PICKED="$SECRET_STORE"
+		fi
+	fi
+	if [ -z "$SECRET_ANSWERS" ] && [ "$SECRET_STORE" != keychain ] && [ "$SECRET_STORE" != file ]; then
+		if secret_tool_answers; then SECRET_ANSWERS=1; else SECRET_ANSWERS=0; fi
 	fi
 	case "$SECRET_STORE" in
 		secret-tool) SECRET_IN="the keyring" SECRET_MINE="this computer's keyring" ;;
 		file) SECRET_IN="the secrets folder" SECRET_MINE="the secrets folder ($SECRETS_DIR)" ;;
+		either) SECRET_IN="the keyring or the secrets folder" SECRET_MINE="this computer's keyring or the secrets folder ($SECRETS_DIR)" ;;
 	esac
+}
+# secret_record: SECRET_STORE is the one from now on (a file only this user can read)
+secret_record() {
+	[ "$(head -n 1 "$SECRET_RECORD" 2>/dev/null)" != "$SECRET_STORE" ] || return 0
+	( umask 077; mkdir -p "$CONFIG_DIR" && printf '%s\n' "$SECRET_STORE" > "$SECRET_RECORD" && chmod 600 "$SECRET_RECORD" ) \
+		|| die "couldn't write $SECRET_RECORD"
+}
+# secret_store: where they are, or would be put now (what STORE lines say: secret-tool or file)
+secret_store() {
+	secret_pick
+	case "$SECRET_STORE" in either) if [ "$SECRET_ANSWERS" = 1 ]; then echo secret-tool; else echo file; fi ;; *) echo "$SECRET_STORE" ;; esac
+}
+# secret_ready: the keyring answers, when it is the one recorded; otherwise one line, and the whole command ends there, also
+# from inside a $(…) (each shell between this one and vpn-sync's own is ended too: bash 3.2 has no BASHPID, so a child says
+# which shell this is, and /proc whose child each one is)
+secret_ready() {
+	[ "$SECRET_STORE" != secret-tool ] || [ "$SECRET_ANSWERS" != 0 ] && return 0
+	printf 'vpn-sync: %s\n' "the keyring doesn't answer (it is locked, or there is no desktop session here): unlock it and run this again, or keep secrets in files from now on: VPNSYNC_SECRET_STORE=file vpn-sync …" >&2
+	local me p chain=""; me=$(sh -c 'echo $PPID'); p="$me"
+	while [ -n "$p" ] && [ "$p" != "$$" ] && [ "$p" -gt 1 ] 2>/dev/null; do
+		[ "$p" = "$me" ] || chain="$chain $p"
+		p=$(sed -n 's/^.*) [A-Za-z] \([0-9][0-9]*\) .*$/\1/p' "/proc/$p/stat" 2>/dev/null)
+	done
+	kill -USR1 $$ 2>/dev/null
+	[ -z "$chain" ] || kill -USR1 $chain 2>/dev/null
+	exit 1
 }
 # secret_tool_answers: it is installed, and a lookup of nothing is answered at once with "none" (a keyring that is locked, or
 # no session bus, is no answer; the lookup is given 5 seconds, so a box nobody is at never waits for a prompt)
@@ -627,6 +667,7 @@ secret_says() {
 	case "$SECRET_STORE" in
 		keychain) printf "in this Mac's Keychain" ;;
 		secret-tool) printf "in the desktop's keyring (secret-tool)" ;;
+		either) printf "in the desktop's keyring when it answers, else in files under %s (the first one saved decides, from then on)" "$SECRETS_DIR" ;;
 		*) printf "in files under %s, as protected as an SSH key" "$SECRETS_DIR" ;;
 	esac
 }
@@ -635,26 +676,33 @@ secret_file() { case "$1" in ""|*[!A-Za-z0-9._-]*|.*) return 1 ;; esac; printf '
 
 # kc_account SERVICE: the account the item is saved under (the AWS key's ID), or nothing
 kc_account() {
-	secret_pick
+	secret_pick; secret_ready
 	case "$SECRET_STORE" in
 		keychain) security find-generic-password -s "$1" 2>/dev/null | sed -n 's/^ *"acct"<blob>="\(.*\)"$/\1/p' || true ;;
 		secret-tool) secret_tool search service "$1" 2>/dev/null | sed -n 's/^attribute\.account = //p' | head -n 1 || true ;;
+		either) local a=""; [ "$SECRET_ANSWERS" != 1 ] || a=$(SECRET_STORE="secret-tool"; kc_account "$1"); [ -n "$a" ] || a=$(SECRET_STORE="file"; kc_account "$1"); printf '%s' "$a" ;;
 		*) local f; f=$(secret_file "$1") && sed -n 1p "$f" 2>/dev/null || true ;;
 	esac
 }
 # kc_secret SERVICE: its secret, or nothing (only for secrets of plain letters, digits and - _ / + =)
 kc_secret() {
-	secret_pick
+	secret_pick; secret_ready
 	case "$SECRET_STORE" in
 		keychain) security find-generic-password -s "$1" -w 2>/dev/null || true ;;
 		secret-tool) secret_tool lookup service "$1" 2>/dev/null </dev/null || true ;;
+		either) local s=""; [ "$SECRET_ANSWERS" != 1 ] || s=$(SECRET_STORE="secret-tool"; kc_secret "$1"); [ -n "$s" ] || s=$(SECRET_STORE="file"; kc_secret "$1"); printf '%s' "$s" ;;
 		*) local f; f=$(secret_file "$1") && sed -n 2p "$f" 2>/dev/null || true ;;
 	esac
 }
 # kc_save SERVICE ACCOUNT LABEL SECRET: replaces what was saved. Through `security -i` or secret-tool's stdin, so the secret
-# is in no process's arguments; the caller has checked that it is made of plain characters (one line, for a file)
+# is in no process's arguments; the caller has checked that it is made of plain characters (one line, for a file). The
+# first one saved records where (the keyring when it answers, else the files)
 kc_save() {
-	secret_pick
+	secret_pick; secret_ready
+	if [ "$SECRET_STORE" = either ]; then
+		if [ "$SECRET_ANSWERS" = 1 ]; then SECRET_STORE="secret-tool"; else SECRET_STORE="file"; fi
+		secret_record; export VPNSYNC_SECRET_STORE_PICKED="$SECRET_STORE"; secret_pick
+	fi
 	case "$SECRET_STORE" in
 		keychain)
 			security delete-generic-password -s "$1" >/dev/null 2>&1 || true
@@ -670,9 +718,10 @@ kc_save() {
 }
 # kc_remove SERVICE: fails when there was nothing to remove
 kc_remove() {
-	secret_pick
+	secret_pick; secret_ready
 	case "$SECRET_STORE" in
 		keychain) security delete-generic-password -s "$1" >/dev/null 2>&1 ;;
+		either) local r=1; if [ "$SECRET_ANSWERS" = 1 ] && ( SECRET_STORE="secret-tool"; kc_remove "$1" ); then r=0; fi; ( SECRET_STORE="file"; kc_remove "$1" ) && r=0; return $r ;;
 		secret-tool) [ -n "$(kc_secret "$1")" ] && secret_tool clear service "$1" >/dev/null 2>&1 ;;
 		*) local f; f=$(secret_file "$1") && [ -f "$f" ] && rm -f "$f" ;;
 	esac
@@ -910,7 +959,7 @@ aws_cmd() {
 		status)
 			local id; id=$(aws_key_id)
 			if [ -n "$id" ]; then echo "KEY=$id"; else echo "KEY=none"; fi
-			[ $IS_MAC -eq 1 ] || echo "STORE=$SECRET_STORE"
+			[ $IS_MAC -eq 1 ] || echo "STORE=$(secret_store)"
 			aws_cli_ready && echo "AWS_CLI=configured"
 			return 0
 			;;
@@ -1492,7 +1541,7 @@ cloud_token_cmd() {
 				elif [ -n "$(cloud_token "$a")" ]; then printf 'TOKEN\t%s\tsaved\n' "$a"
 				else printf 'TOKEN\t%s\tnone\n' "$a"; fi
 			done
-			[ $IS_MAC -eq 1 ] || printf 'STORE\t%s\n' "$SECRET_STORE" ;;
+			[ $IS_MAC -eq 1 ] || printf 'STORE\t%s\n' "$(secret_store)" ;;
 		set|remove)
 			[ $# -eq 2 ] || die "usage: vpn-sync cloud token $what <provider>"
 			prov_word "$p" lightsail
@@ -5234,13 +5283,18 @@ doctor_linux() { # doctor_linux LIGHTSAIL-SERVERS CLOUDS: as doctor_mac, for a L
 	done
 	command -v openssl >/dev/null 2>&1 || doc_note "openssl is missing, and backups need it: apt install openssl, or dnf install openssl"
 	secret_pick
-	doc_ok "secrets are kept $(secret_says)"
-	if [ "$SECRET_STORE" = file ] && command -v secret-tool >/dev/null 2>&1; then
-		doc_note "secret-tool is installed but doesn't answer (no desktop session, or a locked keyring), so secrets are in files"
-	fi
-	if have_lightsail; then doc_ok "an AWS key, for Lightsail"
+	local locked=0
+	if [ "$SECRET_STORE" = secret-tool ] && [ "$SECRET_ANSWERS" = 0 ]; then
+		# (and nothing about the keys in it: asking for one would end the doctor here)
+		locked=1; doc_bad "secrets are kept in the desktop's keyring (secret-tool; recorded in $SECRET_RECORD), and it doesn't answer: unlock it, or keep them in files from now on: VPNSYNC_SECRET_STORE=file vpn-sync …"
+	elif [ "$SECRET_STORE" = either ]; then
+		doc_ok "secrets are kept $(secret_says)"
+		[ "$SECRET_ANSWERS" = 1 ] || ! command -v secret-tool >/dev/null 2>&1 || doc_note "secret-tool is installed but doesn't answer (no desktop session, or a locked keyring), so one saved now goes to files"
+	else doc_ok "secrets are kept $(secret_says) (recorded in $SECRET_RECORD; VPNSYNC_SECRET_STORE=file or secret-tool changes it)"; fi
+	if [ $locked -eq 1 ]; then :
+	elif have_lightsail; then doc_ok "an AWS key, for Lightsail"
 	elif [ "$1" -gt 0 ]; then doc_note "no AWS key: a Lightsail server's new IP after a stop and start isn't found on its own (vpn-sync aws set)"; fi
-	for p in ${2:-}; do
+	[ $locked -eq 1 ] || for p in ${2:-}; do
 		if have_key "$p"; then doc_ok "a $(prov_label "$p") token"
 		else doc_note "no $(prov_label "$p") token: vpn-sync cloud can't stop, start or snapshot a server there, nor change its firewall (vpn-sync cloud token set $p)"; fi
 	done
@@ -8182,6 +8236,7 @@ esac
 case "${1:-}" in
 	help|--help|-h|version|--version|completion|history) ;;
 	*) [ $IS_MAC -eq 1 ] || [ -x /usr/bin/python3 ] || [ "${1:-}" = doctor ] || die "python3 isn't at /usr/bin/python3, where vpn-sync looks for it: apt install python3, or dnf install python3"
+	   [ $IS_MAC -eq 1 ] || trap 'exit 1' USR1          # (secret_ready: a keyring that doesn't answer ends the command)
 	   secret_pick ;;
 esac
 case "${1:-}" in

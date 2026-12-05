@@ -4147,7 +4147,7 @@ class Linux(CLI_):
         log = "\n".join(self.log("secret-tool")); self.assertNotIn(self.AWS_SECRET, log)           # (on stdin: never in the arguments)
         self.assertIn("store --label=VPN Sync Lightsail access service vpn-sync-lightsail account " + self.AWS_ID, log)
         rc, out = self.run_cli("aws", "status"); self.assertEqual(rc, 0, out); self.assertEqual(out.splitlines()[:2], ["KEY=" + self.AWS_ID, "STORE=secret-tool"])
-        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  secrets are kept in the desktop's keyring (secret-tool)\n", out); self.assertIn("  ok  an AWS key, for Lightsail\n", out)
+        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  secrets are kept in the desktop's keyring (secret-tool) (recorded in %s/secret-store;" % self.conf, out); self.assertIn("  ok  an AWS key, for Lightsail\n", out)
         rc, out = self.run_cli("aws", "remove"); self.assertEqual(rc, 0, out); self.assertIn("removed the Lightsail key from the keyring", out)
         self.assertFalse(os.path.exists(self.fake + "/keychain-vpn-sync-lightsail")); self.assertIn("KEY=none", self.run_cli("aws", "status")[1])
         rc, out = self.run_cli("aws", "remove"); self.assertEqual((rc, out), (0, "no Lightsail key saved\n"))
@@ -4159,8 +4159,8 @@ class Linux(CLI_):
         self.assertEqual(self.get(f), self.AWS_ID + "\n" + self.AWS_SECRET + "\n"); self.assertEqual((self.mode(f), self.mode(d)), (0o600, 0o700))
         self.assertEqual(os.listdir(d), ["vpn-sync-lightsail"]); self.assertEqual([l for l in self.log("secret-tool") if "store" in l or self.AWS_SECRET in l], [])
         self.assertEqual(self.run_cli("aws", "status")[1].splitlines()[:2], ["KEY=" + self.AWS_ID, "STORE=file"])
-        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  secrets are kept in files under %s, as protected as an SSH key\n" % d, out)
-        self.assertIn("secret-tool is installed but doesn't answer", out); self.assertIn("  ok  an AWS key, for Lightsail\n", out)
+        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  secrets are kept in files under %s, as protected as an SSH key (recorded in " % d, out)
+        self.assertEqual(self.get(self.conf + "/secret-store"), "file\n"); self.assertIn("  ok  an AWS key, for Lightsail\n", out)
         self.assertEqual(self.aws_set()[0], 0); self.assertEqual(os.listdir(d), ["vpn-sync-lightsail"])                # (replaced, not added)
         rc, out = self.run_cli("aws", "remove"); self.assertEqual(rc, 0, out); self.assertIn("removed the Lightsail key from the secrets folder", out); self.assertEqual(os.listdir(d), [])
         rc, out = self.run_cli("aws", "set", stdin="%s\nshort\n" % self.AWS_ID); self.assertEqual(rc, 1); self.assertEqual(os.listdir(d), [])
@@ -4172,6 +4172,40 @@ class Linux(CLI_):
         self.assertFalse(os.path.exists(path + "/secret-tool")); self.assertTrue(os.path.exists(path + "/ssh"))
         rc, out = self.aws_set(PATH=path); self.assertEqual(rc, 0, out); self.assertIn("to the secrets folder", out); self.assertEqual(self.log("secret-tool"), [])
         rc, out = self.run_cli("doctor", more=dict(self.DOCTOR, PATH=path)); self.assertIn("  ok  secrets are kept in files under ", out); self.assertNotIn("secret-tool is installed", out)
+
+    LOCKED = ("vpn-sync: the keyring doesn't answer (it is locked, or there is no desktop session here): unlock it and run this again, "
+              "or keep secrets in files from now on: VPNSYNC_SECRET_STORE=file vpn-sync …\n")
+
+    def test_the_store_the_first_secret_went_to_is_kept(self):
+        """the first secret saved records where; a recorded keyring that doesn't answer stops a command that needs a secret
+        with one line, and never sends it to the files; VPNSYNC_SECRET_STORE records another"""
+        rec = self.conf + "/secret-store"
+        self.assertEqual(self.run_cli("server", "list")[0], 0); self.assertFalse(os.path.exists(rec))
+        rc, out = self.aws_set(); self.assertEqual(rc, 0, out); self.assertEqual((self.get(rec), self.mode(rec)), ("secret-tool\n", 0o600))
+        self.put(self.fake + "/secret-tool.down", "")
+        rc, out = self.run_cli("cloud", "token", "status"); self.assertEqual((rc, out), (1, self.LOCKED))
+        rc, out = self.run_cli("cloud", "token", "set", "hetzner", stdin=TOKENS["hetzner"] + "\n"); self.assertEqual((rc, out), (1, self.LOCKED))
+        self.assertFalse(os.path.exists(self.conf + "/secrets"))
+        # (from inside the $(…) of a $(…): the command ends there, with nothing more said)
+        self.server("tokyo", extra="PROVIDER=hetzner\nPROVIDER_ID=42\n"); self.put(self.fake + "/keychain-vpn-sync-hetzner", TOKENS["hetzner"])
+        rc, out = self.run_cli("cloud", "ip", "tokyo"); self.assertEqual((rc, out), (1, self.LOCKED)); self.assertEqual(self.log("cloud"), [])
+        rc, out = self.run_cli("doctor", more=self.DOCTOR)
+        self.assertIn("  !!  secrets are kept in the desktop's keyring (secret-tool; recorded in %s), and it doesn't answer: unlock it" % rec, out); self.assertNotIn("AWS key", out)
+        self.assertEqual(self.run_cli("server", "list")[0], 0)                  # (what needs no secret works)
+        # another, asked for: recorded from then on
+        rc, out = self.aws_set(VPNSYNC_SECRET_STORE="file"); self.assertEqual(rc, 0, out); self.assertIn("to the secrets folder", out); self.assertEqual(self.get(rec), "file\n")
+        os.remove(self.fake + "/secret-tool.down")
+        self.assertEqual(self.run_cli("aws", "status")[1].splitlines()[:2], ["KEY=" + self.AWS_ID, "STORE=file"])
+        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  secrets are kept in files under %s/secrets, as protected as an SSH key (recorded in %s;" % (self.conf, rec), out)
+        self.assertEqual(self.run_cli("aws", "status", more={"VPNSYNC_SECRET_STORE": "keyring"})[0], 1)
+        # none recorded (as before 1.7.0): the keyring when it answers, then the files
+        os.remove(rec); os.remove(self.fake + "/keychain-vpn-sync-hetzner")
+        self.put(self.fake + "/keychain-vpn-sync-vultr", TOKENS["vultr"])
+        self.assertEqual(self.run_cli("cloud", "token", "status")[1].splitlines(), ["TOKEN\tlightsail\tsaved", "TOKEN\thetzner\tnone", "TOKEN\tdigitalocean\tnone", "TOKEN\tvultr\tsaved", "STORE\tsecret-tool"])
+        self.put(self.fake + "/secret-tool.down", "")
+        self.assertEqual(self.run_cli("cloud", "token", "status")[1].splitlines(), ["TOKEN\tlightsail\tsaved", "TOKEN\thetzner\tnone", "TOKEN\tdigitalocean\tnone", "TOKEN\tvultr\tnone", "STORE\tfile"])
+        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  --  secret-tool is installed but doesn't answer (no desktop session, or a locked keyring), so one saved now goes to files\n", out)
+        self.assertFalse(os.path.exists(rec))
 
     def test_the_backups_passphrase_is_a_file_too(self):
         more = {"VPNSYNC_SECRET_STORE": "file"}; d = self.conf + "/secrets"
@@ -4212,7 +4246,7 @@ class Linux(CLI_):
     def test_backups_by_itself_is_a_systemd_timer(self):
         self.server("tokyo"); d = self.folder(); unit = self.home + "/.config/systemd/user/vpn-sync-backups"
         for ready, why in ((lambda: None, "no folder for backups yet"), (lambda: self.run_cli("backups", "set", "--folder", d), "say how often first"),
-                           (lambda: self.run_cli("backups", "set", "--every", "week"), "no passphrase in the keyring yet")):
+                           (lambda: self.run_cli("backups", "set", "--every", "week"), "no passphrase in the keyring or the secrets folder yet")):
             ready(); rc, out = self.run_cli("backups", "auto", "on"); self.assertEqual(rc, 1, out); self.assertIn(why, out); self.assertFalse(os.path.exists(unit + ".timer"))
         self.assertEqual(self.log("systemctl"), []); self.assertEqual(self.run_cli("backups", "auto", "status"), (0, "off\n"))
         self.put(self.fake + "/keychain-vpn-sync-backups", self.PW)
@@ -4296,7 +4330,7 @@ class Linux(CLI_):
     def test_doctor_is_about_this_computer(self):
         self.server("tokyo"); self.ssh([["", 0, ""]])
         rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertEqual(out.splitlines()[0], "This computer", out)
-        for line in ("  ok  python3\n", "  ok  secrets are kept in the desktop's keyring (secret-tool)\n"): self.assertIn(line, out)
+        for line in ("  ok  python3\n", "  ok  secrets are kept in the desktop's keyring when it answers, else in files under %s/secrets (the first one saved decides, from then on)\n" % self.conf): self.assertIn(line, out)
         self.assertIn("the server tools that vpn-sync uploads aren't in", out); self.assertIn("./install-linux.sh", out); self.assertNotIn("Mac", out.split("tokyo\n")[0].replace("the Mac app", ""))
         self.assertEqual([x["name"] for x in self.json_of("doctor", "tokyo", more=self.DOCTOR, rc=1)["sections"]][0], "This computer")
         os.makedirs(self.home + "/.local/share/vpn-sync/server/lib"); self.put(self.home + "/.local/share/vpn-sync/server/lib/VERSION", "1.7.0\n")
