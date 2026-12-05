@@ -2,12 +2,6 @@
 // into who's online on which VPN, speeds, services, usage and limits, and an activity log.
 import SwiftUI
 
-/// A device on the server, from its profiles (vpn-export-profiles --list).
-struct DeviceInfo: Identifiable, Hashable {
-    let name: String
-    var id: String { name }
-}
-
 /// The icons here; the rules are in shared/DeviceKinds.swift.
 extension DeviceKind {
     var symbol: String {
@@ -77,16 +71,7 @@ final class ServerLive: ObservableObject, Identifiable {
     func isOnline(_ n: String) -> Bool { state.isOnline(n) }
 
     /// Every device: its profiles, anyone connected, anyone with usage or a limit.
-    var allDevices: [DeviceInfo] {
-        var byName = Dictionary(uniqueKeysWithValues: devices.map { ($0.name, $0) })
-        let extra = onlineNames.union(usage?.usage.keys.map { $0 } ?? []).union(usage?.limits.keys.map { $0 } ?? [])
-        for n in extra where byName[n] == nil { byName[n] = DeviceInfo(name: n) }
-        return byName.values.sorted {
-            let a = isOnline($0.name), b = isOnline($1.name)
-            if a != b { return a }
-            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
-    }
+    var allDevices: [DeviceInfo] { DeviceInfo.all(devices, online: onlineNames, usage: usage) }
 
     func kind(_ n: String) -> DeviceKind { DeviceKind.of(n, platform: devInfo[n]?.platform) }
 
@@ -124,16 +109,7 @@ final class ServerLive: ObservableObject, Identifiable {
         return [e, hs].compactMap { $0 }.max()
     }
 
-    var limitAttention: (paused: Int, near: Int) {
-        guard let u = usage else { return (0, 0) }
-        let near = u.limits.filter { n, l in
-            u.paused[n] == nil && (l.tightest(u.usage[n] ?? DeviceUsage())?.fraction ?? 0) >= (usageWarnFraction ?? .infinity)
-        }.count
-        let people = u.personLimits.filter { p, l in
-            !l.pauses || !u.paused.values.contains { $0.person == p }
-        }.filter { p, l in (l.tightest(u.usage(ofPerson: p))?.fraction ?? 0) >= (usageWarnFraction ?? .infinity) }.count
-        return (u.paused.values.filter { $0.reason != "hours" }.count, near + people)
-    }
+    var limitAttention: (paused: Int, near: Int) { usage?.limitAttention(warn: usageWarnFraction) ?? (0, 0) }
 
 
     // MARK: running
@@ -351,30 +327,14 @@ final class ServerLive: ObservableObject, Identifiable {
         checking = true; checkError = nil; defer { checking = false }
         var r = CheckResult()
         let out = try await store.tool(name, "/usr/local/sbin/vpn-endpoint-sync --dry-run", timeout: 60)
-        for l in out.split(separator: "\n").map(String.init) {
-            if l.hasPrefix("ENDPOINT=") { r.ip = String(l.dropFirst(9)) }
-            if l.hasPrefix("public IP is "), let n = l.split(separator: ";").last?.split(separator: " ").first.flatMap({ Int($0) }) {
-                r.staleFiles = n
-            }
-        }
+        (r.ip, r.staleFiles) = ProfileCheck.endpoint(out)
         if let ip = r.ip { store.noteIP(name, ip) }
         // fingerprints now: device → VPN → hash
         let h = try await store.tool(name, "/usr/local/sbin/vpn-export-profiles --hashes", timeout: 30)
-        var now: [String: [String: String]] = [:]
-        for l in h.split(separator: "\n") {
-            let f = l.split(separator: "\t").map(String.init)
-            guard f.count == 4, f[0] == "FILE" else { continue }
-            now[f[1], default: [:]][f[2]] = f[3]
-        }
+        let now = ProfileCheck.hashes(h)
         if let data = UserDefaults.standard.data(forKey: hashKey),
            let before = try? JSONDecoder().decode([String: [String: String]].self, from: data) {
-            r.added = now.keys.filter { before[$0] == nil }.sorted(by: Self.order)
-            r.removed = before.keys.filter { now[$0] == nil }.sorted(by: Self.order)
-            for n in now.keys.sorted(by: Self.order) {
-                guard let b = before[n], let a = now[n] else { continue }
-                let vpns = Set(a.keys).union(b.keys).filter { a[$0] != b[$0] }.sorted().map(portLabel)
-                if !vpns.isEmpty { r.updated.append((n, vpns)) }
-            }
+            (r.added, r.removed, r.updated) = ProfileCheck.changes(before: before, now: now)
         } else {
             r.firstCheck = true
         }
@@ -390,16 +350,10 @@ final class ServerLive: ObservableObject, Identifiable {
         try await check()
     }
 
-    private static func order(_ a: String, _ b: String) -> Bool { a.localizedStandardCompare(b) == .orderedAscending }
-
     /// The device list (profiles on the server).
     func refreshDevices() async {
         guard let out = try? await store?.tool(name, "/usr/local/sbin/vpn-export-profiles --list", timeout: 30) else { return }
-        devices = out.split(separator: "\n").compactMap { l in
-            let f = l.split(separator: "\t").map(String.init)
-            guard f.count >= 5, f[0] == "DEVICE" else { return nil }
-            return DeviceInfo(name: f[1])
-        }
+        devices = DeviceInfo.parse(out)
         if store?.demo == false { UserDefaults.standard.set(devices.map(\.name), forKey: "devices.\(name)") }     // for shortcuts
     }
 

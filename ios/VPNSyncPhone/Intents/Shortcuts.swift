@@ -287,13 +287,7 @@ enum ShortcutRunner {
 
     private static func online(_ name: String, _ store: Store) async throws -> String {
         let out = try await store.tool(name, "/usr/local/sbin/vpn-status", timeout: 20)
-        var p = SnapshotParser(), snap: ServerSnapshot?
-        for l in (out + "\n").split(separator: "\n") { if let s = p.feed(String(l)) { snap = s } }
-        guard let snap else { throw StoreError.failed(String(localized: "The server's answer couldn't be read.")) }
-        var state = LiveState()
-        _ = state.apply(snap)
-        let labels = snap.usage?.labels ?? labels(name)
-        let who = state.onlineNames.map { labels[$0] ?? $0 }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        guard let who = onlineLabels(out, labels: labels(name)) else { throw StoreError.failed(String(localized: "The server's answer couldn't be read.")) }
         return who.isEmpty ? String(localized: "\(name): no one is online.") : String(localized: "\(name): \(ListFormatter.localizedString(byJoining: who)).")
     }
 

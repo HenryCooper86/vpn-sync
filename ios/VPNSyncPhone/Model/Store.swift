@@ -6,54 +6,6 @@ import CryptoKit
 import LocalAuthentication
 import Network
 
-struct ServerConfig: Codable, Identifiable, Hashable {
-    var name: String
-    var host: String
-    var user: String
-    var port: Int
-    var jump: String?
-    var privateIP: String?
-    var lastIP: String?
-    var hostKey: String
-    var region: String? = nil      // Lightsail, for Start/Stop Server
-    var instance: String? = nil
-    var altPort: Int? = nil        // SSH's second port (vpn-ssh-port)
-    var id: String { name }
-    /// Shown under the name: the address the phone connects to.
-    var address: String { lastIP ?? host }
-}
-
-enum StoreError: LocalizedError {
-    case unknownServer(String), noKey(String), failed(String)
-    var errorDescription: String? {
-        switch self {
-        case .unknownServer(let s): return String(localized: "No server named \(s).")
-        case .noKey(let s): return String(localized: "The key for \(s) is missing; import the servers again.")
-        case .failed(let m): return m
-        }
-    }
-}
-
-/// A name as one word of a remote command, whatever is in it.
-func shellQuoted(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-
-extension CommandResult {
-    /// The tool isn't on the server, or is older than this command of it and answered with its own usage.
-    func tooOld(_ tool: String, _ command: String) -> Bool {
-        let all = stderr + "\n" + text
-        if code == 127 || all.contains("command not found") || all.contains("/usr/local/sbin/\(tool): No such file") { return true }
-        return code == 64 && all.contains(tool + " ") && !all.contains("\(tool) \(command)")
-    }
-    /// What a tool said when it failed, without its own name in front.
-    func reason(_ tool: String) -> String {
-        let t = (stderr.isEmpty ? text : stderr).split(separator: "\n").suffix(2).joined(separator: " ")
-        return code < 0 ? SSHError.closed.localizedDescription
-            : t.isEmpty ? String(localized: "The server said no (exit \(code)).") : t.replacingOccurrences(of: "\(tool): ", with: "")
-    }
-}
-
-func toolsTooOld(_ server: String) -> String { String(localized: "\(server)'s tools are too old for this. Run Set Up for it on the Mac.") }
-
 @MainActor
 final class Store: ObservableObject {
     @Published var servers: [ServerConfig] = []
@@ -187,34 +139,23 @@ final class Store: ObservableObject {
             }
             throw error
         }
-        for e in payload.servers {
-            let cfg = ServerConfig(name: e.name, host: e.host, user: e.user, port: e.port, jump: e.jump,
-                                   privateIP: e.privateIP, lastIP: e.lastIP, hostKey: e.hostKey,
-                                   region: e.region, instance: e.instance,
-                                   altPort: e.altPort ?? servers.first { $0.name == e.name && $0.hostKey == e.hostKey }?.altPort)
-            disconnect(e.name)
-            // the same server under an old name (renamed on the Mac): same host key and the same
-            // Lightsail instance or address. It's replaced, not kept next to the new name.
-            // (not one that's in the file itself: one machine may be there twice)
-            for old in servers where old.name != e.name && old.hostKey == e.hostKey && !payload.servers.contains(where: { $0.name == old.name })
-                && ((old.instance != nil && old.instance == e.instance) || old.host == e.host) {
-                live[old.name]?.stop(); live[old.name] = nil
-                disconnect(old.name)
-                Keychain.deleteKey(for: old.name)
-                for k in Self.perServer {
-                    let d = UserDefaults.standard
-                    if let v = d.object(forKey: k + old.name), d.object(forKey: k + e.name) == nil { d.set(v, forKey: k + e.name) }
-                    d.removeObject(forKey: k + old.name)
-                }
-                let log = reachLog(old.name).file
-                try? FileManager.default.moveItem(at: log, to: reachLog(e.name).file)
-                try? FileManager.default.removeItem(at: log)
-                instances[old.name] = nil; allowances[old.name] = nil; allowanceErrors[old.name] = nil
-                servers.removeAll { $0.name == old.name }
+        let merged = ServerList.merge(servers, with: payload.servers)
+        for e in payload.servers { disconnect(e.name) }
+        for (old, new) in merged.renamed {
+            live[old]?.stop(); live[old] = nil
+            disconnect(old)
+            Keychain.deleteKey(for: old)
+            for k in Self.perServer {
+                let d = UserDefaults.standard
+                if let v = d.object(forKey: k + old), d.object(forKey: k + new) == nil { d.set(v, forKey: k + new) }
+                d.removeObject(forKey: k + old)
             }
-            if let i = servers.firstIndex(where: { $0.name == e.name }) { servers[i] = cfg } else { servers.append(cfg) }
+            let log = reachLog(old).file
+            try? FileManager.default.moveItem(at: log, to: reachLog(new).file)
+            try? FileManager.default.removeItem(at: log)
+            instances[old] = nil; allowances[old] = nil; allowanceErrors[old] = nil
         }
-        servers.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        servers = merged.servers
         save()
         for s in servers where live[s.name] == nil { live[s.name] = ServerLive(name: s.name, store: self) }
         for s in payload.servers { live[s.name]?.restart() }
@@ -266,22 +207,12 @@ final class Store: ObservableObject {
         connecting[name]?.cancel(); connecting[name] = nil
     }
 
-    /// A jump server that (through others) jumps back: each would wait for the other's connection forever.
-    private func jumpsInACircle(_ name: String) -> Bool {
-        var seen: Set<String> = [name], next = server(name)?.jump
-        while let j = next {
-            if seen.contains(j) { return true }
-            seen.insert(j); next = server(j)?.jump
-        }
-        return false
-    }
-
     private func open(_ name: String) async throws -> SSHConnection {
         guard let s = server(name) else { throw StoreError.unknownServer(name) }
         guard let pem = Keychain.key(for: name) else { throw StoreError.noKey(name) }
         let key = try OpenSSHKey.ed25519(fromPEM: pem)
         var lastError: Error = SSHError.closed
-        if let j = s.jump, j != name, let ip = s.privateIP, server(j) != nil, !jumpsInACircle(name) {
+        if let (j, ip) = ServerList.jump(for: name, in: servers) {
             for again in [false, true] {
                 do {
                     let via = try await connection(j)
@@ -298,8 +229,7 @@ final class Store: ObservableObject {
             }
         }
         let net = await networkName()
-        var hosts: [String] = []
-        for h in [s.lastIP, s.host].compactMap({ $0 }) where !hosts.contains(h) { hosts.append(h) }
+        let hosts = s.hosts
         guard !hosts.isEmpty else { throw lastError }
         let c = try await dial(s, hosts, PortMemory.ports(normal: s.port, alt: s.altPort, first: PortMemory.port(name, net)), key, through: nil)
         openedOn[name] = net
