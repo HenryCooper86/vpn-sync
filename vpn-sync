@@ -336,6 +336,12 @@
 # Servers are found via --ip, else a jump server, the last known IP, the configured host,
 # its cloud (Lightsail with a key or the AWS CLI; the others with a token), then VPN tunnel addresses. Every server's SSH host
 # key is pinned in ~/.config/vpn-sync/known_hosts. Written for macOS /bin/bash 3.2.
+#
+# On Linux (bash 3.2 or newer, python3, OpenSSH, curl) everything above works but what is about a Mac app: iphone, app
+# and reach say "that needs the Mac app", and show --import says where the profile is, to import by hand. Secrets
+# are in the desktop's keyring (secret-tool), else in files under ~/.config/vpn-sync/secrets; prefs are in the file
+# ~/.config/vpn-sync/prefs; backups auto is a systemd user timer. The server tools are looked for in
+# ~/.local/share/vpn-sync/server, then /usr/local/share/vpn-sync/server.
 set -euo pipefail
 
 CONFIG_DIR="${VPN_SYNC_CONFIG_DIR:-$HOME/.config/vpn-sync}"
@@ -421,6 +427,8 @@ elif isinstance(d, bool): print("true" if d else "false")
 elif d is None or isinstance(d, (dict, list)): sys.exit(1)
 else: print(d)' "$1" "${2:--}" "${3:-raw}"
 }
+# (on Linux the server tools may be the system's: ./install-linux.sh --system puts them in /usr/local/share)
+[ $IS_LINUX -eq 0 ] || [ -n "${VPN_SYNC_BUNDLE:-}" ] || [ -d "$BUNDLE_DIR" ] || [ ! -d /usr/local/share/vpn-sync/server ] || BUNDLE_DIR=/usr/local/share/vpn-sync/server
 # needs_mac_app WHAT: on Linux, a command about the Mac app or the Mac's own apps says so and stops
 needs_mac_app() { [ $IS_MAC -eq 1 ] || die "$1: that needs the Mac app"; }
 
@@ -4898,6 +4906,7 @@ latest_version() {
 	printf '%s' "$v"
 }
 HOW_TO_UPDATE="the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it"
+[ $IS_MAC -eq 1 ] || HOW_TO_UPDATE="git pull in VPN Sync's folder and then ./install-linux.sh, as you installed it"
 
 # version [--latest] [--json]: this Mac's version. --latest: and whether GitHub has a newer one (1 when it can't be asked).
 # --json: {"version"}, null when the server tools it carries aren't there; with --latest also latest, newer, url and error
@@ -4970,6 +4979,40 @@ doctor_mac() { # doctor_mac LIGHTSAIL-SERVERS
 		else doc_note "no $(prov_label "$p") token: vpn-sync cloud can't stop, start or snapshot a server there, nor change its firewall (vpn-sync cloud token set $p)"; fi
 	done
 	# a newer VPN Sync: asked of GitHub, for 3 seconds at most; not at all when the app's switch is off, and nothing is said when it can't be asked
+	if [ -n "$mine" ] && [ -z "${VPNSYNC_NO_LATEST:-}" ] && latest=$(latest_version 3) && newer_version "$latest" "$mine"; then
+		doc_note "vpn-sync $latest is out (this is $mine): $RELEASES/tag/v$latest (to update: $HOW_TO_UPDATE)"
+	fi
+}
+
+doctor_linux() { # doctor_linux LIGHTSAIL-SERVERS CLOUDS: as doctor_mac, for a Linux computer
+	local mine dir latest p t
+	info "This computer"
+	mine=$(my_version)
+	if [ -n "$mine" ]; then doc_ok "vpn-sync $mine"
+	else doc_bad "the server tools that vpn-sync uploads aren't in $BUNDLE_DIR: run ./install-linux.sh in VPN Sync's folder"; fi
+	dir=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P || true)
+	case ":$PATH:" in
+		*":$dir:"*|*":$HOME/.local/bin:"*) ;;
+		*) doc_note "vpn-sync isn't in your PATH; for ~/.profile: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
+	esac
+	if [ -x /usr/bin/python3 ]; then doc_ok "python3"
+	else doc_bad "python3 isn't at /usr/bin/python3, where vpn-sync looks for it: apt install python3, or dnf install python3"; fi
+	for t in ssh curl; do
+		command -v "$t" >/dev/null 2>&1 || doc_bad "$t is missing: apt install $([ "$t" = ssh ] && echo openssh-client || echo curl), or dnf install $([ "$t" = ssh ] && echo openssh-clients || echo curl)"
+	done
+	command -v openssl >/dev/null 2>&1 || doc_note "openssl is missing, and backups need it: apt install openssl, or dnf install openssl"
+	secret_pick
+	doc_ok "secrets are kept $(secret_says)"
+	if [ "$SECRET_STORE" = file ] && command -v secret-tool >/dev/null 2>&1; then
+		doc_note "secret-tool is installed but doesn't answer (no desktop session, or a locked keyring), so secrets are in files"
+	fi
+	if have_lightsail; then doc_ok "an AWS key, for Lightsail"
+	elif [ "$1" -gt 0 ]; then doc_note "no AWS key: a Lightsail server's new IP after a stop and start isn't found on its own (vpn-sync aws set)"; fi
+	for p in ${2:-}; do
+		if have_key "$p"; then doc_ok "a $(prov_label "$p") token"
+		else doc_note "no $(prov_label "$p") token: vpn-sync cloud can't stop, start or snapshot a server there, nor change its firewall (vpn-sync cloud token set $p)"; fi
+	done
+	if [ -f "$(backups_agent_file)" ]; then doc_ok "backups every hour, by a systemd timer"; fi
 	if [ -n "$mine" ] && [ -z "${VPNSYNC_NO_LATEST:-}" ] && latest=$(latest_version 3) && newer_version "$latest" "$mine"; then
 		doc_note "vpn-sync $latest is out (this is $mine): $RELEASES/tag/v$latest (to update: $HOW_TO_UPDATE)"
 	fi
@@ -5117,7 +5160,7 @@ doctor_cmd() {
 		p=$( read_server "$(basename "$s" .conf)" 2>/dev/null; printf '%s' "$S_PROVIDER" ) || p=""
 		case "$p" in "") ;; lightsail) regions=$((regions + 1)) ;; *) case " $clouds " in *" $p "*) ;; *) clouds="$clouds $p" ;; esac ;; esac
 	done
-	doctor_mac $regions "$clouds"; bad=$DOC_BAD
+	if [ $IS_MAC -eq 1 ]; then doctor_mac $regions "$clouds"; else doctor_linux $regions "$clouds"; fi; bad=$DOC_BAD
 	mine=$(my_version)
 	LIST=()
 	if [ $# -gt 0 ] || ls "$CONFIG_DIR"/*.conf >/dev/null 2>&1; then server_names "$@"; fi
@@ -6572,7 +6615,11 @@ M_ADD() { # M_ADD KIND TITLE DETAIL SNIPPET [name: the title is a server's or a 
 }
 H() { M_ADD h "$1" "" ""; }
 T() { M_ADD t "$1" "" ""; }
-E() { M_ADD e "$1" "$2" "cmd $3; go"; }
+# (on Linux the menus leave out what is about the Mac app; "tui --plan" lists every entry)
+E() {
+	if [ $IS_LINUX -eq 1 ] && [ $TUI_PLAN -eq 0 ]; then case "$3" in iphone*|app|app\;*|reach*) return 0 ;; esac; fi
+	M_ADD e "$1" "$2" "cmd $3; go"
+}
 S() { M_ADD s "$1" "$2" "$3"; }
 SN() { M_ADD s "$1" "$2" "$3" name; }
 
@@ -7873,6 +7920,12 @@ case "${1:-}" in
 		set -- ${yes_args[@]+"${yes_args[@]}"} ;;
 esac
 
+# (on Linux: the python3 that vpn-sync looks for, and where its secrets are kept, are known before any command runs)
+case "${1:-}" in
+	help|--help|-h|version|--version|completion|history) ;;
+	*) [ $IS_MAC -eq 1 ] || [ -x /usr/bin/python3 ] || [ "${1:-}" = doctor ] || die "python3 isn't at /usr/bin/python3, where vpn-sync looks for it: apt install python3, or dnf install python3"
+	   secret_pick ;;
+esac
 case "${1:-}" in
 	help) show_help; exit 0 ;;
 	version|--version) shift; version_cmd "$@"; exit ;;
