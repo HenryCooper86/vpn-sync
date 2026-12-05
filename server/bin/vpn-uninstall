@@ -57,7 +57,7 @@ keep_files() {
 }
 other_files() { # the rest of /etc/vpn-sync: all but what add-ons keep
 	local f
-	for f in "$ETC"/* "$ETC"/.[!.]*; do [[ -e "$f" ]] || continue; case "${f##*/}" in addons|firewall) ;; *) echo "$f" ;; esac; done
+	for f in "$ETC"/* "$ETC"/.[!.]*; do [[ -e "$f" ]] || continue; case "${f##*/}" in addons|firewall) ;; ssh) ssh2_on || echo "$f" ;; *) echo "$f" ;; esac; done
 }
 
 # ---- the plan
@@ -185,8 +185,9 @@ if [[ $addons -eq 1 ]]; then
 		if [[ -x "$SBIN/vpn-reality" ]]; then try "VLESS + Reality is removed" "$SBIN/vpn-reality" uninstall; else bad+=(reality); fi
 	fi
 fi
-# (the firewall rules VPN Sync's tools opened for what it turned off; nothing else's)
-fw_close ssh2 || true
+# (the firewall rules VPN Sync's tools opened for what it turned off; nothing else's. A second SSH port that is
+# still on keeps its rule, and its keys below: it may be the only way in)
+ssh2_on || fw_close ssh2 || true
 
 # its timers and settings
 for u in $UNITS; do rm -f "${SYSD:?}/$u"; done

@@ -179,6 +179,14 @@ def launch(jobs):
     return wait
 
 
+def host_of(url):
+    """The host of an address, which is all of it that is ever shown; "" for one that can't be read."""
+    try:
+        return urllib.parse.urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
+
+
 def beat_url():
     u = load(BEAT).get("url")
     return u if isinstance(u, str) else ""
@@ -373,7 +381,7 @@ def main(a):
         for n, w in sorted(s.get("watch", {}).items()):
             print("WATCH\t%s\t%s\t%d\t%s\t%s" % (n, "down" if w.get("down") else "up", w.get("miss", 0), w["addr"], w["port"]))
         if beat_url():
-            print("HEARTBEAT\t%s\t%d\t%s" % (urllib.parse.urlparse(beat_url()).hostname, s.get("beat", {}).get("ok", 0), s.get("beat", {}).get("error") or "-"))
+            print("HEARTBEAT\t%s\t%d\t%s" % (host_of(beat_url()) or "?", s.get("beat", {}).get("ok", 0), s.get("beat", {}).get("error") or "-"))
         return 0
     if cmd == "check" and not c and not beat_url():
         return 0
@@ -450,14 +458,14 @@ def main(a):
             except ValueError:
                 given = None
             url = given.get("url") if isinstance(given, dict) else None
-            if not isinstance(url, str) or len(url) > 300 or re.search(r"[\x00-\x20\x7f]", url) or not re.match(r"^https://[^/@]+\.?[^/@]*(/|$)", url):
+            if not isinstance(url, str) or len(url) > 300 or re.search(r"[\x00-\x20\x7f]", url) or not re.match(r"^https://[^/@]+\.?[^/@]*(/|$)", url) or not host_of(url):
                 print("an https:// address is needed", file=sys.stderr)
                 return 64
             save(BEAT, {"url": url})
             why = launch({"beat": (ping, (url,))})()["beat"]
             beaten(s, "no answer in %d seconds" % WAIT if why is None else why)
             save(STATE, s)
-            print("heartbeat to %s every %d minutes" % (urllib.parse.urlparse(url).hostname, HEART // 60) + ("; the first one couldn't be sent: " + s["beat"]["error"] if why != "" else ""))
+            print("heartbeat to %s every %d minutes" % (host_of(url), HEART // 60) + ("; the first one couldn't be sent: " + s["beat"]["error"] if why != "" else ""))
         else:
             s = load(STATE)
             jobs = {n: (probe, (w["addr"], w["port"])) for n, w in s.get("watch", {}).items()} if c else {}

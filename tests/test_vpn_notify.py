@@ -261,7 +261,10 @@ class Notify(unittest.TestCase):
 
     def test_a_heartbeat_is_set_over_stdin_and_only_its_host_is_shown(self):
         self.m.ping = lambda u: ""
-        for bad in ("", "[]", "{}", '{"url": "http://example.com/x"}', '{"url": "https://u:p@example.com/x"}', '{"url": "https://a b/"}', '{"url": 5}'): self.assertEqual(self.tool("heartbeat", "set", stdin=bad)[0], 64, bad)
+        for bad in ("", "[]", "{}", '{"url": "http://example.com/x"}', '{"url": "https://u:p@example.com/x"}', '{"url": "https://a b/"}', '{"url": 5}', '{"url": "https://[abc/"}'): self.assertEqual(self.tool("heartbeat", "set", stdin=bad)[0], 64, bad)
+        self.assertFalse(os.path.exists(self.d + "/heartbeat.json"))
+        # (one that an older tool kept all the same: status says so, and goes on)
+        self.put("heartbeat.json", json.dumps({"url": "https://[abc/"})); self.assertEqual(self.tool("status")[0], 0); self.assertIn("HEARTBEAT\t?\t", self.tool("status")[1]); os.remove(self.d + "/heartbeat.json")
         rc, out, err = self.tool("heartbeat", "set", stdin='{"url": "https://hc-ping.com/0a1b2c"}'); self.assertEqual((rc, out), (0, "heartbeat to hc-ping.com every 5 minutes\n"))
         self.assertEqual(os.stat(self.d + "/heartbeat.json").st_mode & 0o777, 0o600)
         self.assertEqual(self.tool("status")[1].split("\n")[1], "HEARTBEAT\thc-ping.com\t%d\t-" % self.state()["beat"]["ok"])

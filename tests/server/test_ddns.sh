@@ -243,4 +243,10 @@ vpn-ddns off >/dev/null; ok "off again" $? 0
 sed -i 's/^remote .*/remote tokyo.duckdns.org 1194/' $P/phone.ovpn; echo "tokyo.duckdns.org 203.0.113.30" >> /run/dns
 vpn-endpoint-sync >/dev/null; ok "a name of its own from before goes" "$(sed -n 's/^remote //p' $P/phone.ovpn)" "203.0.113.30 1194"
 
+# ---- the copies a switch keeps while it works: gone when it went well, and the token is in none that stays
+ok "no copy with the token is left on the disk" "$(grep -rl "$TOK" /root/vpn-sync-backups 2>/dev/null | wc -l)" 0
+echo "$TOK" > /run/token-given; n=$(ls -d /root/vpn-sync-backups/ddns-* 2>/dev/null | wc -l)
+on duckdns tokyo; vpn-ddns off >/dev/null
+ok "nor a copy of the profiles each time it's turned on or off" "$(ls -d /root/vpn-sync-backups/ddns-* 2>/dev/null | wc -l)" "$n"
+
 echo; [[ $fails -eq 0 ]] && echo "all passed" || { echo "$fails failed"; exit 1; }

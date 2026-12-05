@@ -3676,7 +3676,7 @@ doctor_cmd() {
 	local s bad=0 n regions=0 mine out jrc=0
 	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
 	if [ $JSON = 1 ]; then
-		out=$(JSON=0 doctor_cmd "$@") || jrc=$?
+		out=$(STAGES=(); trap cleanup EXIT; JSON=0 doctor_cmd "$@") || jrc=$?        # (its own files go with it)
 		case "$out" in *"Nothing to fix."|*"marked !!") ;; *) return $jrc ;; esac      # (it stopped half way: nothing of it is a document)
 		printf '%s\n' "$out" | json_doctor; return $jrc
 	fi
@@ -4877,7 +4877,8 @@ history_note() {
 	local size
 	size=$(stat -f %z "$HISTORY" 2>/dev/null || echo 0)
 	if [ "$size" -gt 2000000 ]; then tail -c 1000000 "$HISTORY" | sed 1d > "$HISTORY.new" && mv "$HISTORY.new" "$HISTORY"; fi
-	printf '%s start vpn-sync%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${*:+ $*}" >> "$HISTORY" 2>/dev/null || true
+	# (a heartbeat's address is a secret: only that there was one is kept)
+	printf '%s start vpn-sync%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${*:+ $*}" | sed -E 's# heartbeat https://[^ ]*# heartbeat https://…#' >> "$HISTORY" 2>/dev/null || true
 }
 
 # history [N] [--all]: the last commands run from this Mac, by the app, the menus or a terminal, with when

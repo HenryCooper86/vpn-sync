@@ -617,7 +617,9 @@ final class Model: ObservableObject {
         }
         if !quiet { log += "\n" }
         // the words and the exit code, not the output (it may hold addresses); -1: it didn't start
-        if code != 0 { Log.cli.error("vpn-sync \(args.first ?? "", privacy: .public) exited \(code, privacy: .public): \(cmd, privacy: .private)") }
+        // (a sync is "vpn-sync <server>": the first word is then a name, not a command)
+        let word = args.first.map { cliCommands.contains($0) || $0.hasPrefix("-") ? $0 : "(a server)" } ?? ""
+        if code != 0 { Log.cli.error("vpn-sync \(word, privacy: .public) exited \(code, privacy: .public): \(cmd, privacy: .private)") }
         return (code, buffer.string)
     }
 

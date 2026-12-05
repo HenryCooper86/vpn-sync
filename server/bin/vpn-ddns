@@ -122,13 +122,15 @@ wait_here() { # wait_here NAME IP: until the name leads to IP for this server an
 # ---- every profile and link to one address, all of them or none
 # What a switch can change: the profiles, their QR codes, the templates for new devices, the links and
 # AmneziaWG's profiles (with theirs), and the settings. A copy goes to the backups first; anything that stops
-# it half way puts the copy back. (Should even that stop, the settings decide: vpn-endpoint-sync makes every
+# it half way puts the copy back, and when all went well the copy goes. The settings, which have the token,
+# are never in it: what they were is kept here until then. (Should even that stop, the settings decide: vpn-endpoint-sync makes every
 # profile what they say at its next run, as it never keeps a name of this tool's.)
-SNAP=""
-made() { local f; for f in "$DDNS_CONF" "$REALITY_DIR" "$LINKS_DIR"; do echo "$f"; done; wg_profiles | sed 's/\.conf$/-wireguard-qr.png/'; }
+SNAP="" WAS_CONF=""
+made() { local f; for f in "$REALITY_DIR" "$LINKS_DIR"; do echo "$f"; done; wg_profiles | sed 's/\.conf$/-wireguard-qr.png/'; }
 switch() { # switch IP [NEW SETTINGS]: without settings, off
 	local ip="$1" f out
 	ensure_backup_dir
+	WAS_CONF=$(cat "$DDNS_CONF" 2>/dev/null || true)
 	SNAP=$(mktemp -d "$BACKUP_DIR/ddns-$(date +%Y%m%d-%H%M%S)-XXXX")
 	{ for f in "$OVPN_TEMPLATE" "$WG_CONF"; do [[ ! -e "$f" ]] || echo "$f"; done; ovpn_profiles; wg_profiles
 	  while IFS= read -r f; do [[ ! -e "$f" ]] || echo "$f"; done < <(made); } > "$SNAP/list"
@@ -144,7 +146,7 @@ switch() { # switch IP [NEW SETTINGS]: without settings, off
 	out=$("$SBIN/vpn-endpoint-sync" --ip "$ip" 2>&1) || { printf '%s\n' "$out" | grep -vE '^(HOST|ENDPOINT)=' >&2; exit 1; }
 	printf '%s\n' "$out" | grep -vE '^(HOST|ENDPOINT)=|^up to date' || true
 	all_there "$ip" || { echo "vpn-ddns: not every profile and link has $(profile_host "$ip") after that" >&2; exit 1; }
-	trap - EXIT INT TERM HUP; SNAP=""
+	trap - EXIT INT TERM HUP; rm -rf "${SNAP:?}"; SNAP=""
 }
 all_there() { "$SBIN/vpn-endpoint-sync" --dry-run --ip "$1" 2>/dev/null | grep -q '^up to date: all configs use '; }
 back() {
@@ -154,6 +156,8 @@ back() {
 	ip=$(cat /var/lib/vpn-sync/endpoint 2>/dev/null || true)
 	echo "vpn-ddns: stopped half way; every profile and link goes back as it was" >&2
 	{ made | while IFS= read -r f; do rm -rf "${f:?}"; done; } 2>/dev/null || true
+	rm -f "$DDNS_CONF" "$DDNS_CONF.new"
+	[[ -z "$WAS_CONF" ]] || ( umask 077; printf '%s\n' "$WAS_CONF" > "$DDNS_CONF" )
 	if tar -xpPf "$SNAP/files.tar" 2>/dev/null && all_there "$ip"; then
 		echo "  they are (a copy stays in $SNAP)" >&2
 	else

@@ -425,6 +425,7 @@ class Servers(CLI_):
         self.assertEqual(sum(c["status"] == "problem" for x in got["sections"] for c in x["checks"]), got["problems"])
         self.assertNotIn("to fix", json.dumps(got))
         self.ssh([self.answers()]); got = self.json_of("doctor", "tokyo"); self.assertTrue(got["ok"]); self.assertEqual([x["name"] for x in got["sections"]], ["This Mac", "tokyo"])
+        self.assertEqual(os.listdir(self.home + "/tmp"), [])       # (nothing of it is left behind)
         # not a server: nothing on stdout, and the same exit code
         rc, out, err = self.run_cli("doctor", "nobody", "--json", split=True); self.assertEqual(rc, 1); self.assertIn("no server named 'nobody'", err)
         got = json.loads(out); self.assertEqual((got["ok"], got["problems"], got["sections"][-1]), (False, 1, {"name": "nobody", "checks": []}))
@@ -1925,6 +1926,12 @@ class Watch(Calls):
             self.assertNotIn("secret-id", "".join(self.log("ssh"))); self.assertIn("/usr/local/sbin/vpn-notify heartbeat set", self.cmds()[-1])
         rc, out = self.alerts("heartbeat", stdin="", rules=[["vpn-notify heartbeat set", 0, ""]]); self.assertNotEqual(rc, 0); self.assertIn("an https:// address is needed", out)
         rc, out = self.alerts("heartbeat", stdin="http://hc-ping.com/x\n"); self.assertNotEqual(rc, 0)
+
+    def test_a_heartbeat_address_typed_in_a_terminal_isnt_kept_in_the_history(self):
+        t = Term(self, args=("alerts", "nobody", "heartbeat", "https://hc-ping.com/secret-id"))
+        try: t.expect("no server named")
+        finally: t.close()
+        h = self.get(self.conf + "/history.log"); self.assertNotIn("secret-id", h); self.assertIn(" start vpn-sync alerts nobody heartbeat https://…\n", h)
         rc, out = self.alerts("heartbeat", "off", rules=[["vpn-notify heartbeat off", 0, "heartbeat is off\n"]]); self.assertEqual((rc, out.endswith("heartbeat is off\n")), (0, True)); self.assertEqual(self.cmds("vpn-notify ")[-1], "/usr/local/sbin/vpn-notify heartbeat off")
         rc, out = self.alerts("heartbeat", "https://hc-ping.com/x", rules=[["vpn-notify heartbeat set", 70, "the server said no\n"]]); self.assertEqual(rc, 70); self.assertIn("the server said no", out)
 
