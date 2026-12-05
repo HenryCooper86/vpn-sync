@@ -1987,7 +1987,8 @@ class Cloud(CLI_):
         fw = {"id": "fb6045f1-cf1d-4ca3-bfac-18832663025b", "name": "vpn", "status": "succeeded", "droplet_ids": [], "tags": ["vpn"],
               "inbound_rules": [{"protocol": "tcp", "ports": "22", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}, {"protocol": "udp", "ports": "51820", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}
         fid = fw["id"]
-        answers = {"GET /droplets/42": do(tags=["vpn"]), "GET /firewalls?per_page=200&page=1": page("firewalls", [fw], None, "digitalocean"),
+        added = lambda port: dict(fw, inbound_rules=fw["inbound_rules"] + [{"protocol": "udp", "ports": port, "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}])
+        answers = {"GET /droplets/42": do(tags=["vpn"]), "GET /firewalls?per_page=200&page=1": [page("firewalls", [f], None, "digitalocean") for f in (fw, fw, added("51999"))],
                    "GET /droplets?per_page=200&page=1": page("droplets", [do(tags=["vpn"])["droplet"]], None, "digitalocean"),
                    "POST /firewalls/%s/rules" % fid: {"status": 204, "body": None}, "DELETE /firewalls/%s/rules" % fid: {"status": 204, "body": None}}
         self.cloud(answers)
@@ -1996,7 +1997,8 @@ class Cloud(CLI_):
         self.assertEqual(self.calls("DELETE"), []); self.assertIn("UDP 51820 is allowed by a rule VPN Sync didn't add; left as it is", out)
         self.assertEqual(self.get(self.conf + "/cloud-rules"), "digitalocean\t%s\tudp\t51999\n" % fid); self.assertEqual(os.stat(self.conf + "/cloud-rules").st_mode & 0o777, 0o600)
         # and takes away only those
-        fw["inbound_rules"].append({"protocol": "udp", "ports": "51999", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}); answers["GET /firewalls?per_page=200&page=1"] = page("firewalls", [fw], None, "digitalocean")
+        fw["inbound_rules"].append({"protocol": "udp", "ports": "51999", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}})
+        answers["GET /firewalls?per_page=200&page=1"] = [page("firewalls", [f], None, "digitalocean") for f in (fw, fw, added("51777"))]
         self.ports_moves(); self.ssh([["test -x", 0, ""], ["vpn-set-port", 0, ""], ["vpn-status", 0, STATUS.replace("51820", "51999"), "once"], ["vpn-status", 0, STATUS.replace("51820", "51777")], *self.profiles({"tv": "1"})])
         self.cloud(answers); rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51777", "--no-snapshot"); self.assertEqual(rc, 0, out)
         self.assertEqual([c[2] for c in self.calls("DELETE")], [{"inbound_rules": [{"protocol": "udp", "ports": "51999", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}])
@@ -2005,6 +2007,26 @@ class Cloud(CLI_):
         answers["GET /droplets?per_page=200&page=1"] = page("droplets", [do(tags=["vpn"])["droplet"], dict(do(tags=["vpn"])["droplet"], id=77, name="web-1")], None, "digitalocean")
         self.ports_moves("51666"); self.cloud(answers); rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51666", "--no-snapshot"); self.assertEqual(rc, 3, out)
         self.assertIn("FIREWALL_SHARED=%s\tvpn\tweb-1 (not on this Mac)\n" % fid, out); self.assertEqual(self.calls("POST"), [])
+
+    def test_digitalocean_takes_away_only_the_rule_as_it_added_it(self):
+        """a note is a rule VPN Sync added only while that rule is as it added it; a DELETE has that rule in it and nothing else"""
+        self.on("digitalocean")
+        fid = "fb6045f1-cf1d-4ca3-bfac-18832663025b"
+        mine = {"protocol": "udp", "ports": "51820", "sources": {"addresses": ["::/0", "0.0.0.0/0"]}}
+        owners = {"protocol": "udp", "ports": "51820", "sources": {"addresses": ["198.51.100.4/32"], "tags": ["office"]}}
+        for rules, deleted in (([mine, owners], [{"inbound_rules": [{"protocol": "udp", "ports": "51820", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}]),
+                               ([owners], []), ([dict(mine, sources={"addresses": ["0.0.0.0/0", "::/0"], "droplet_ids": [77]})], [])):
+            fw = {"id": fid, "name": "vpn", "status": "succeeded", "droplet_ids": [42], "tags": [],
+                  "inbound_rules": [{"protocol": "tcp", "ports": "22", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}] + rules}
+            added = dict(fw, inbound_rules=fw["inbound_rules"] + [{"protocol": "udp", "ports": "51999", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}])
+            self.put(self.conf + "/cloud-rules", "digitalocean\t%s\tudp\t51820\ndigitalocean\t%s\ttcp\t443\n" % (fid, "0b6045f1-cf1d-4ca3-bfac-18832663025c"))
+            self.ports_moves(); self.cloud({"GET /droplets/42": do(), "GET /firewalls?per_page=200&page=1": [page("firewalls", [f], None, "digitalocean") for f in (fw, fw, added)],
+                                            "POST /firewalls/%s/rules" % fid: {"status": 204, "body": None}, "DELETE /firewalls/%s/rules" % fid: {"status": 204, "body": None}})
+            rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+            self.assertEqual([c[2] for c in self.calls("DELETE")], deleted, rules)
+            # (the notes of rules that are no longer as they were added, and of firewalls that are gone, are dropped)
+            self.assertEqual(self.get(self.conf + "/cloud-rules"), "digitalocean\t%s\tudp\t51999\n" % fid)
+            if not deleted: self.assertIn("UDP 51820 is allowed by a rule VPN Sync didn't add; left as it is", out)
 
     def test_vultr_adds_a_rule_for_each_kind_of_address(self):
         self.on("vultr", VID); self.ports_moves()

@@ -2730,7 +2730,7 @@ fw_undo_open() { # fw_undo_open PROTO PORT: close what fw_open_for opened
 # The rules that guard a server there are where a mistake locks someone out, so:
 #   - only rules VPN Sync added are ever removed: on Hetzner and Vultr they say so in their description or
 #     notes ("VPN Sync: …"); DigitalOcean's rules have no such field, so this Mac notes those it added
-#     (CONFIG_DIR/cloud-rules)
+#     (CONFIG_DIR/cloud-rules), and one of them is VPN Sync's only while it is exactly as it was added
 #   - a rule that lets SSH in (the server's SSH port) is never touched
 #   - a server without a firewall at its provider is left as it is: none is made for it
 #   - a firewall that guards other servers too is changed only after they are named and a yes is given (from a
@@ -2767,8 +2767,9 @@ fw_ports_list() { awk '{printf "%s%s %s", (NR>1?", ":""), toupper($2), $3}'; }  
 
 # The model cfw_read makes of them (CFW), one JSON object:
 #   {"firewalls": [{"id", "name", "others": [names of the other servers it guards],
-#     "rules": [{"proto", "from", "to", "ours", "raw"}]}]}
-# (only rules that let traffic in; "ours" is a rule VPN Sync added)
+#     "rules": [{"proto", "from", "to", "ours", "raw"}]}], "stale": [[firewall, proto, port], …]}
+# (only rules that let traffic in; "ours" is a rule VPN Sync added. On DigitalOcean that is one it noted that is still
+# exactly as it added it: from 0.0.0.0/0 and ::/0 and nothing else. "stale": its notes of rules that are no longer so)
 CFW_PY='
 import json, sys
 p, sid, here_text, noted_text = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
@@ -2784,7 +2785,7 @@ def span(port):
     return int(a), int(b or a)
 def ours_mark(text): return str(text or "").startswith("VPN Sync")
 def name_of(i, n): n = " ".join(str(n or "").replace(",", " ").split()); return here.get(str(i)) or ("%s (not on this Mac)" % n if n else str(i))
-fws = []
+fws, stale = [], []
 if p == "hetzner":
     server, fw_list, servers = docs[0]["server"], docs[1], {str(s["id"]): s.get("name", "") for s in (docs[2] if len(docs) > 2 else [])}
     for f in fw_list:
@@ -2804,6 +2805,13 @@ elif p == "digitalocean":
     droplet, fw_list = docs[0]["droplet"], docs[1]
     droplets = docs[2] if len(docs) > 2 else []
     tags = set(droplet.get("tags") or [])
+    def shape(r):     # as cfw_add adds it
+        s = r.get("sources") or {}
+        return sorted(s.get("addresses") or []) == ["0.0.0.0/0", "::/0"] and not any(s.get(k) for k in ("tags", "droplet_ids", "load_balancer_uids", "kubernetes_ids"))
+    def key_of(f, r):
+        a, b = span(r.get("ports"))
+        return (str(f["id"]), r.get("protocol"), str(a) if a == b else "%d-%d" % (a, b))
+    stale = sorted(noted - {key_of(f, r) for f in fw_list for r in f.get("inbound_rules") or [] if shape(r)})
     for f in fw_list:
         ftags = set(f.get("tags") or [])
         if int(sid) not in (f.get("droplet_ids") or []) and not (ftags & tags): continue
@@ -2814,8 +2822,7 @@ elif p == "digitalocean":
         for r in f.get("inbound_rules") or []:
             if r.get("protocol") not in ("tcp", "udp") or r.get("action", "allow") != "allow": continue
             a, b = span(r.get("ports"))
-            key = (str(f["id"]), r["protocol"], str(a) if a == b else "%d-%d" % (a, b))
-            rules.append({"proto": r["protocol"], "from": a, "to": b, "ours": key in noted, "raw": r})
+            rules.append({"proto": r["protocol"], "from": a, "to": b, "ours": key_of(f, r) in noted and shape(r), "raw": r})
         fws.append({"id": str(f["id"]), "name": f.get("name") or str(f["id"]), "others": sorted(name_of(i, names.get(i, "")) for i in ids), "rules": rules})
 else:
     inst = docs[0]["instance"]
@@ -2830,7 +2837,7 @@ else:
         names = sorted(name_of(s.get("id"), s.get("label") or s.get("hostname") or "") for s in others)
         if len(names) < (group.get("instance_count") or 1) - 1: names.append("%d more" % ((group.get("instance_count") or 1) - 1 - len(names)))
         fws.append({"id": str(group["id"]), "name": group.get("description") or str(group["id"]), "others": names, "rules": rules})
-print(json.dumps({"firewalls": fws}))
+print(json.dumps({"firewalls": fws, "stale": [list(k) for k in stale]}))
 '
 
 cfw_fail() { CFW_ERR=$(printf '%s' "$1" | tail -1); return 1; }
@@ -2891,6 +2898,13 @@ sys.exit(1)' "$one" "$all" 2>/dev/null && need=1
 	esac
 	CFW=$(/usr/bin/python3 -I -c "$CFW_PY" "$p" "$S_PID" "$(cloud_here "$p")" "$(cat "$CLOUD_RULES" 2>/dev/null || true)" <<< "$docs" 2>/dev/null) \
 		|| { cfw_fail "an answer this doesn't understand"; return 1; }
+	# (DigitalOcean: a note of a rule that is no longer as VPN Sync added it is dropped)
+	local stale left
+	stale=$(/usr/bin/python3 -I -c 'import json,sys; [print("digitalocean\t" + "\t".join(k)) for k in json.load(sys.stdin)["stale"]]' <<< "$CFW" 2>/dev/null || true)
+	if [ -n "$stale" ] && [ -f "$CLOUD_RULES" ]; then
+		left=$(grep -vxF "$stale" "$CLOUD_RULES" || true)
+		if [ -n "$left" ]; then printf '%s\n' "$left" > "$CLOUD_RULES"; else rm -f "$CLOUD_RULES"; fi
+	fi
 	return 0
 }
 
@@ -3008,13 +3022,14 @@ mine = lambda r: str(r.get("description") or "").startswith("VPN Sync") and r.ge
 print(json.dumps({"rules": [{k: v for k, v in r.items() if k in keep and v not in (None, [])} for r in f.get("rules") or [] if not mine(r)]}))' "$proto" "$port" <<< "$cur") || return 1
 			cloud_call hetzner POST "/firewalls/$fw/actions/set_rules" "$body" >/dev/null ;;
 		digitalocean)
+			# (the rule as cfw_add added it, and never what else the firewall has for the port: a DELETE takes away
+			# no more than was added)
 			body=$(/usr/bin/python3 -I -c '
 import json, sys
 m, fw, proto, a, b = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])
 f = next(f for f in m["firewalls"] if f["id"] == fw)
-raw = [r["raw"] for r in f["rules"] if r["ours"] and r["proto"] == proto and (r["from"], r["to"]) == (a, b)]
-print(json.dumps({"inbound_rules": raw}) if raw else "")' "$CFW" "$fw" "$proto" "${2%-*}" "${2#*-}") || return 1
-			[ -z "$body" ] || cloud_call digitalocean DELETE "/firewalls/$fw/rules" "$body" >/dev/null || return 1
+print("there" if [r for r in f["rules"] if r["ours"] and r["proto"] == proto and (r["from"], r["to"]) == (a, b)] else "")' "$CFW" "$fw" "$proto" "${2%-*}" "${2#*-}") || return 1
+			[ -z "$body" ] || cloud_call digitalocean DELETE "/firewalls/$fw/rules" "$(printf '{"inbound_rules":[{"protocol":"%s","ports":"%s","sources":{"addresses":["0.0.0.0/0","::/0"]}}]}' "$proto" "$port")" >/dev/null || return 1
 			local left; left=$(grep -vxF "digitalocean	$fw	$proto	$port" "$CLOUD_RULES" 2>/dev/null || true)
 			if [ -n "$left" ]; then printf '%s\n' "$left" > "$CLOUD_RULES"; else rm -f "$CLOUD_RULES"; fi ;;
 		vultr)
