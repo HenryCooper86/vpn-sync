@@ -1506,6 +1506,16 @@
         }
       }
     },
+    "%lld more": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另外 %lld 台"
+          }
+        }
+      }
+    },
     "Add a token": {
       "localizations": {
         "zh-Hans": {
@@ -1572,6 +1582,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "同时使用 IPv6"
+          }
+        }
+      }
+    },
+    "any server labelled %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任何带有标签 %@ 的服务器"
           }
         }
       }
@@ -10507,6 +10527,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 防火墙 %2$@ 还保护着 %3$@。iPhone 不会改动它；Mac 上的 VPN Sync 会先询问你。"
+          }
+        }
+      }
+    },
+    "The %@ firewall %@ lets %@ in from %@ only. The iPhone leaves it as it is.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙 %2$@ 只允许来自 %4$@ 的 %3$@ 访问。iPhone 不会改动它。"
+          }
+        }
+      }
+    },
+    "The %@ firewall %@ lets %@ in from some sources only. The iPhone leaves it as it is.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙 %2$@ 只允许部分来源访问 %3$@。iPhone 不会改动它。"
           }
         }
       }

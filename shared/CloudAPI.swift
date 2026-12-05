@@ -105,7 +105,8 @@ protocol CloudServer {
     func allowance(now: Date) async throws -> DataAllowance?
     /// The provider's firewalls in front of it, with their rules that let TCP or UDP in. Empty: none guards it.
     func firewalls() async throws -> [CloudFirewall]
-    /// Lets anyone reach the rule's port (or range) in that firewall. Hetzner and Vultr keep `note` with the rule
+    /// Lets the rule's sources reach its port (or range) in that firewall: a rule put back after a stop as it was, a new
+    /// one as FirewallPlan.newRule makes it; a rule with no sources at all, everyone. Hetzner and Vultr keep `note` with the rule
     /// ("VPN Sync: WireGuard"), which is how a rule VPN Sync added is known again; Lightsail and DigitalOcean have no room for it.
     func open(_ rule: PortRule, in firewall: CloudFirewall, note: String) async throws
     /// Takes that rule (as firewalls() gave it) away.
@@ -142,27 +143,32 @@ enum CloudServers {
 /// away, never one in a firewall that guards other servers too (the Mac asks about those first; the phone leaves them
 /// alone), and a server with no firewall at its provider gets none.
 enum FirewallPlan {
-    /// The rule for exactly this port that may be taken away while the server is stopped, and the firewall it is in.
-    /// On Lightsail any rule for exactly that port (one firewall per instance, as the iPhone always did); on Hetzner and
-    /// Vultr only one VPN Sync added, in a firewall that guards no other server; on DigitalOcean none, as its rules don't
-    /// say who added them (the Mac keeps a note of those it added; the iPhone can't see it).
-    static func closable(_ p: ServerPort, provider: CloudProvider, in fws: [CloudFirewall]) -> (firewall: CloudFirewall, rule: PortRule)? {
+    /// The rules for exactly this port that may be taken away while the server is stopped, and the firewalls they are in
+    /// (a stop saves each, and a start puts each back as it was). On Lightsail the rule for exactly that port (one
+    /// firewall per instance, as the iPhone always did); on Hetzner and Vultr every one VPN Sync added, in a firewall
+    /// that guards no other server, and whose sources are addresses (a Vultr rule for "cloudflare" or a load balancer
+    /// couldn't be put back as it was); on DigitalOcean none, as its rules don't say who added them (the Mac keeps a note
+    /// of those it added; the iPhone can't see it).
+    static func closable(_ p: ServerPort, provider: CloudProvider, in fws: [CloudFirewall]) -> [(firewall: CloudFirewall, rule: PortRule)] {
         switch provider {
         case .lightsail:
-            for f in fws { if let r = f.rules.first(where: { $0.isExactly(p) }) { return (f, r) } }
-            return nil
+            for f in fws { if let r = f.rules.first(where: { $0.isExactly(p) }) { return [(f, r)] } }
+            return []
         case .digitalocean:
-            return nil
+            return []
         case .hetzner, .vultr:
+            var out: [(firewall: CloudFirewall, rule: PortRule)] = []
             for f in fws where f.others.isEmpty {
-                if let r = f.rules.first(where: { $0.isExactly(p) && $0.ours == true }) { return (f, r) }
+                for r in f.rules where r.isExactly(p) && r.ours == true && !((r.cidrs ?? []) + (r.ipv6Cidrs ?? [])).contains(where: { $0.hasPrefix("source:") }) {
+                    out.append((f, r))
+                }
             }
-            return nil
+            return out
         }
     }
 
     enum Opening: Equatable {
-        /// a rule lets it in already
+        /// a rule lets everyone in over IPv4 already
         case allowed
         /// no firewall of the provider guards the server: nothing to open
         case noFirewall
@@ -170,19 +176,64 @@ enum FirewallPlan {
         case into(CloudFirewall)
         /// only firewalls that guard other servers too are there: left alone (named, for the message)
         case shared(CloudFirewall)
+        /// a rule in this firewall for exactly this port lets only some sources in: the owner narrowed it, so it is left
+        /// as it is (not widened, nor another rule added next to it)
+        case restricted(CloudFirewall)
     }
 
-    /// Where a rule that lets the port in goes.
+    /// Where a rule that lets the port in goes. A rule open to a few sources that covers the port as part of a wider
+    /// range says nothing about this port, and one open to all of IPv6 only doesn't let IPv4 in: neither counts.
     static func opening(_ p: ServerPort, in fws: [CloudFirewall]) -> Opening {
         guard !fws.isEmpty else { return .noFirewall }
-        if fws.contains(where: { f in f.rules.contains { $0.covers(p) } }) { return .allowed }
+        if fws.contains(where: { f in f.rules.contains { $0.admits(p) } }) { return .allowed }
+        if let f = fws.first(where: { f in f.rules.contains { narrowed($0, p) } }) { return .restricted(f) }
         if let alone = fws.first(where: { $0.others.isEmpty }) { return .into(alone) }
         return .shared(fws[0])
     }
 
-    /// The port can't get in: a firewall guards the server and none of its rules lets it in.
+    /// A rule for exactly that port that doesn't let all of IPv4 in, other than one for all of IPv6 and nothing of IPv4
+    /// (that one only lacks its IPv4 half).
+    static func narrowed(_ r: PortRule, _ p: ServerPort) -> Bool {
+        guard r.isExactly(p), r.firewall != "lightsail", !r.letsAllIPv4In else { return false }
+        return !((r.cidrs ?? []).isEmpty && r.letsAllIPv6In)
+    }
+
+    /// The rule opening(…) puts into `f` for the port: on Lightsail open to the same kinds of sources as its other rules
+    /// (as before); elsewhere to all of IPv4 and IPv6, but IPv4 only where a rule already lets all of IPv6 in to it.
+    static func newRule(_ p: ServerPort, provider: CloudProvider, in fws: [CloudFirewall], into f: CloudFirewall) -> PortRule {
+        if provider == .lightsail { return PortRule.opening(p, like: f.rules) }
+        let v6 = fws.contains { $0.rules.contains { $0.covers(p) && $0.letsAllIPv6In } }
+        return PortRule(fromPort: p.port, toPort: p.port, protocol: p.proto, cidrs: ["0.0.0.0/0"], ipv6Cidrs: v6 ? [] : ["::/0"])
+    }
+
+    /// What of a rule a stop took away (as it was saved) the firewalls don't let in yet: nil when all of it is back, or
+    /// when no firewall guards the server any more; else the rule with only its sources that are still missing (a stop
+    /// that took away a Vultr rule's IPv4 half and not its IPv6 half: the IPv4 half).
+    static func missing(_ saved: PortRule, in fws: [CloudFirewall]) -> PortRule? {
+        guard !fws.isEmpty else { return nil }
+        let covering = fws.flatMap { $0.rules }.filter { r in
+            (r.protocol == saved.protocol || r.protocol == "all") && r.fromPort <= saved.fromPort && saved.toPort <= r.toPort
+        }
+        let v4 = saved.cidrs ?? [], v6 = saved.ipv6Cidrs ?? []
+        if v4.isEmpty && v6.isEmpty { return covering.isEmpty ? saved : nil }
+        let lack4 = v4.filter { s in !covering.contains { r in r.letsAllIPv4In || (r.cidrs ?? []).contains(s) } }
+        let lack6 = v6.filter { s in !covering.contains { r in r.letsAllIPv6In || (r.ipv6Cidrs ?? []).contains(s) } }
+        if lack4.isEmpty && lack6.isEmpty { return nil }
+        var r = saved
+        r.cidrs = lack4; r.ipv6Cidrs = lack6
+        return r
+    }
+
+    /// The port can't get in from everyone: a firewall guards the server and none of its rules lets all of IPv4 in to it.
     static func isClosed(_ p: ServerPort, in fws: [CloudFirewall]) -> Bool {
-        !fws.isEmpty && !fws.contains { f in f.rules.contains { $0.covers(p) } }
+        !fws.isEmpty && !fws.contains { f in f.rules.contains { $0.admits(p) } }
+    }
+
+    /// The sources a rule lets in, as the iPhone names them ("203.0.113.4/32, cloudflare"); nil when there are more
+    /// than three, or none it can name (a DigitalOcean rule for tags or droplets).
+    static func sources(_ r: PortRule) -> String? {
+        let all = ((r.cidrs ?? []) + (r.ipv6Cidrs ?? [])).map { $0.hasPrefix("source:") ? String($0.dropFirst(7)) : $0 }
+        return all.isEmpty || all.count > 3 ? nil : all.joined(separator: listSep)
     }
 
     /// "VPN Sync: WireGuard": what a rule VPN Sync adds says about itself (as vpn-sync's fw_vpn_label).

@@ -99,27 +99,43 @@ struct HetznerServer: CloudServer {
         return f
     }
 
-    /// The servers a firewall is applied to, by id: named directly, or through a label selector.
-    private func guarded(_ f: [String: Any]) -> Set<String> {
-        var ids = Set<String>()
-        for a in f["applied_to"] as? [[String: Any]] ?? [] {
-            if a["type"] as? String == "server", let i = CloudJSON.id((a["server"] as? [String: Any])?["id"]) { ids.insert(i) }
-            for r in a["applied_to_resources"] as? [[String: Any]] ?? [] where r["type"] as? String == "server" {
-                if let i = CloudJSON.id((r["server"] as? [String: Any])?["id"]) { ids.insert(i) }
+    /// The servers a firewall is applied to, by id (named directly, or found through a label selector), and the label
+    /// selectors it is applied through: such a firewall guards every server that has the label, now or later, so it
+    /// counts as guarding others too. An entry this doesn't know, or a server without its id, is an answer it can't read.
+    private func guarded(_ f: [String: Any]) throws -> (ids: Set<String>, selectors: [String]) {
+        guard let applied = f["applied_to"] as? [[String: Any]] else { throw unreadable }
+        var ids = Set<String>(), selectors: [String] = []
+        func server(_ a: [String: Any]) throws -> String {
+            guard let i = CloudJSON.id((a["server"] as? [String: Any])?["id"]) else { throw unreadable }
+            return i
+        }
+        for a in applied {
+            switch a["type"] as? String {
+            case "server": ids.insert(try server(a))
+            case "label_selector":
+                selectors.append(CloudJSON.name((a["label_selector"] as? [String: Any])?["selector"], fallback: "?"))
+                if let found = a["applied_to_resources"], !(found is NSNull) {
+                    guard let rs = found as? [[String: Any]] else { throw unreadable }
+                    for r in rs where r["type"] as? String == "server" { ids.insert(try server(r)) }
+                }
+            default: throw unreadable
             }
         }
-        return ids
+        return (ids, selectors)
     }
 
     func firewalls() async throws -> [CloudFirewall] {
         let s = try await server()
-        let fids = ((s["public_net"] as? [String: Any])?["firewalls"] as? [[String: Any]] ?? []).compactMap { CloudJSON.id($0["id"]) }
+        // (an answer without its list of firewalls isn't "no firewall")
+        guard let net = s["public_net"] as? [String: Any], let listed = net["firewalls"] as? [[String: Any]] else { throw unreadable }
+        let fids = listed.compactMap { CloudJSON.id($0["id"]) }
         var raw: [[String: Any]] = []
         for fid in fids { raw.append(try await firewall(fid)) }
+        let applied = try raw.map { try guarded($0) }
         // the names of the other servers they guard, when there are any: GET /servers?page=N&per_page=50
         // (servers[].id, name; meta.pagination.next_page)
         var names: [String: String] = [:]
-        if raw.contains(where: { !guarded($0).subtracting([id]).isEmpty }) {
+        if applied.contains(where: { !$0.ids.subtracting([id]).isEmpty }) {
             let all = try await CloudJSON.pages(first: 1) { page in
                 let j = try await http.call("GET", "/servers?per_page=50&page=\(page)")
                 guard let items = j["servers"] as? [[String: Any]] else { throw unreadable }
@@ -129,9 +145,10 @@ struct HetznerServer: CloudServer {
             for v in all { if let i = CloudJSON.id(v["id"]) { names[i] = CloudJSON.name(v["name"], fallback: i) } }
         }
         var out: [CloudFirewall] = []
-        for (fid, f) in zip(fids, raw) {
+        for ((fid, f), on) in zip(zip(fids, raw), applied) {
+            guard let list = f["rules"] as? [[String: Any]] else { throw unreadable }
             var rules: [PortRule] = []
-            for r in f["rules"] as? [[String: Any]] ?? [] {
+            for r in list {
                 guard r["direction"] as? String == "in", let proto = r["protocol"] as? String, proto == "tcp" || proto == "udp" else { continue }
                 guard let (a, b) = CloudJSON.span(r["port"]) else { throw unreadable }
                 let src = r["source_ips"] as? [String] ?? []
@@ -139,36 +156,54 @@ struct HetznerServer: CloudServer {
                                       ipv6Cidrs: src.filter { $0.contains(":") }, firewall: fid,
                                       ours: FirewallPlan.isOurs(r["description"] as? String)))
             }
-            let others = guarded(f).subtracting([id]).map { names[$0] ?? $0 }.sorted()
+            let others = on.ids.subtracting([id]).map { names[$0] ?? $0 }.sorted()
+                + on.selectors.map { String(localized: "any server labelled \($0)") }
             out.append(CloudFirewall(id: fid, name: CloudJSON.name(f["name"], fallback: fid), others: others, rules: rules))
         }
         return out
     }
 
+    /// The fields of a rule, as set_rules takes them back.
+    private static let ruleFields: Set<String> = ["description", "direction", "source_ips", "destination_ips", "protocol", "port"]
+
     /// POST /firewalls/{id}/actions/set_rules {"rules": [...]} sets all the rules at once, so the firewall is read fresh
-    /// and every other rule is sent back as it was (only the keys the call takes, without the empty ones).
+    /// and every other rule is sent back as it was (without its empty fields). An answer without its list of rules, or
+    /// a rule with a field this doesn't know (one Hetzner added since), is never written back: what can't be read would
+    /// be lost from the firewall, SSH's rule with it.
     private func setRules(_ fid: String, change: ([[String: Any]]) -> [[String: Any]]) async throws {
         let f = try await firewall(fid)
-        let keep = ["description", "direction", "source_ips", "destination_ips", "protocol", "port"]
-        let rules = (f["rules"] as? [[String: Any]] ?? []).map { r in
-            r.filter { k, v in keep.contains(k) && !(v is NSNull) && (v as? [Any])?.isEmpty != true }
+        guard let list = f["rules"] as? [[String: Any]] else { throw unreadable }
+        var rules: [[String: Any]] = []
+        for r in list {
+            if r.contains(where: { k, v in !Self.ruleFields.contains(k) && !(v is NSNull) }) { throw unreadable }
+            rules.append(r.filter { _, v in !(v is NSNull) && (v as? [Any])?.isEmpty != true })
         }
         _ = try await http.call("POST", "/firewalls/\(fid)/actions/set_rules", body: ["rules": change(rules)])
     }
 
-    func open(_ rule: PortRule, in firewall: CloudFirewall, note: String) async throws {
-        let port = CloudJSON.portText(rule)
-        try await setRules(firewall.id) { $0 + [["description": note, "direction": "in", "protocol": rule.protocol, "port": port,
-                                                 "source_ips": ["0.0.0.0/0", "::/0"]]] }
+    /// A rule's sources: its own (a rule put back as it was after a stop), else everyone.
+    private func sources(_ rule: PortRule) throws -> [String] {
+        let src = (rule.cidrs ?? []) + (rule.ipv6Cidrs ?? [])
+        if src.contains(where: { $0.hasPrefix("source:") }) { throw unreadable }
+        return src.isEmpty ? ["0.0.0.0/0", "::/0"] : src
     }
 
-    /// Takes away the rules VPN Sync added for exactly that protocol and port, and no other.
+    func open(_ rule: PortRule, in firewall: CloudFirewall, note: String) async throws {
+        let port = CloudJSON.portText(rule), src = try sources(rule)
+        try await setRules(firewall.id) { $0 + [["description": note, "direction": "in", "protocol": rule.protocol, "port": port,
+                                                 "source_ips": src]] }
+    }
+
+    /// Takes away the rules VPN Sync added for exactly that protocol and port, and no other; when the rule names its
+    /// sources (as firewalls() gives it), only those with the same sources (a stop saves each rule it takes away).
     func close(_ rule: PortRule, in firewall: CloudFirewall) async throws {
         let port = CloudJSON.portText(rule)
+        let src = Set((rule.cidrs ?? []) + (rule.ipv6Cidrs ?? []))
         try await setRules(firewall.id) { rules in
             rules.filter { r in
                 !(FirewallPlan.isOurs(r["description"] as? String) && r["direction"] as? String == "in"
-                  && r["protocol"] as? String == rule.protocol && r["port"] as? String == port)
+                  && r["protocol"] as? String == rule.protocol && r["port"] as? String == port
+                  && (src.isEmpty || Set(r["source_ips"] as? [String] ?? []) == src))
             }
         }
     }

@@ -129,7 +129,9 @@ enum Lightsail {
     /// The open rules of the instance's public firewall.
     static func portRules(_ name: String, region: String, key: AWSKey) async throws -> [PortRule] {
         let j = try await call("GetInstancePortStates", instance: name, region: region, key: key)
-        return (j["portStates"] as? [[String: Any]] ?? []).compactMap { r in
+        // (an answer without the list isn't a firewall without rules)
+        guard let states = j["portStates"] as? [[String: Any]] else { throw CloudError.unreadable(.lightsail) }
+        return states.compactMap { r in
             guard (r["state"] as? String ?? "open") == "open", let f = r["fromPort"] as? Int, let t = r["toPort"] as? Int,
                   let p = r["protocol"] as? String else { return nil }
             return PortRule(fromPort: f, toPort: t, protocol: p, cidrs: r["cidrs"] as? [String],
@@ -172,6 +174,13 @@ struct PortRule: Codable, Hashable {
     }
     func isExactly(_ p: ServerPort) -> Bool { `protocol` == p.proto && fromPort == p.port && toPort == p.port }
     func covers(_ p: ServerPort) -> Bool { (`protocol` == p.proto || `protocol` == "all") && fromPort <= p.port && p.port <= toPort }
+    /// Its sources are all of IPv4 (0.0.0.0/0), all of IPv6 (::/0), or either.
+    var letsAllIPv4In: Bool { (cidrs ?? []).contains("0.0.0.0/0") }
+    var letsAllIPv6In: Bool { (ipv6Cidrs ?? []).contains { $0 == "::/0" || $0 == "::0/0" } }
+    var letsEveryoneIn: Bool { letsAllIPv4In || letsAllIPv6In }
+    /// It lets everyone reach the port over IPv4 (profiles lead with the server's IPv4 address: a rule for all of IPv6
+    /// alone doesn't, nor does one open to a few addresses only). Lightsail's rules as before: one that covers the port.
+    func admits(_ p: ServerPort) -> Bool { covers(p) && (firewall == "lightsail" || letsAllIPv4In) }
     /// A rule for one port, open to the same kinds of sources as `others` (everyone, IPv4 and IPv6).
     static func opening(_ p: ServerPort, like others: [PortRule]) -> PortRule {
         let v6 = others.contains { !($0.ipv6Cidrs ?? []).isEmpty }

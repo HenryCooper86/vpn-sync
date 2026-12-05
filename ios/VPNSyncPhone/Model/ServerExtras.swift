@@ -120,19 +120,21 @@ extension Store {
                 switch FirewallPlan.opening(p, in: fws) {
                 case .allowed, .noFirewall: return nil
                 case .shared(let f): return sharedFirewallNote(c.provider, f)
+                case .restricted(let f): return narrowedNote(c.provider, f, p)
                 case .into(let f):
-                    try await c.open(PortRule.opening(p, like: f.rules), in: f, note: FirewallPlan.note(p.vpn))
+                    try await c.open(FirewallPlan.newRule(p, provider: c.provider, in: fws, into: f), in: f, note: FirewallPlan.note(p.vpn))
                     return String(localized: "TCP \(String(port)) is open in the \(label) firewall.")
                 }
             }
             if c.provider == .digitalocean {
                 return String(localized: "The DigitalOcean firewall is left as it is: close TCP \(String(port)) in it yourself if you want to.")
             }
-            guard let (f, r) = FirewallPlan.closable(p, provider: c.provider, in: fws) else {
+            let mine = FirewallPlan.closable(p, provider: c.provider, in: fws)
+            guard !mine.isEmpty else {
                 if let f = sharedRule(p, c.provider, in: fws) { return sharedFirewallNote(c.provider, f) }
                 return nil
             }
-            try await c.close(r, in: f)
+            for (f, r) in mine { try await c.close(r, in: f) }
             return String(localized: "TCP \(String(port)) is closed in the \(label) firewall.")
         } catch {
             return open ? String(localized: "Couldn't open TCP \(String(port)) in the \(label) firewall: \(error.localizedDescription)")

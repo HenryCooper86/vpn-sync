@@ -56,16 +56,29 @@ struct DigitalOceanServer: CloudServer {
 
     /// GET /firewalls (id, name, droplet_ids, tags, inbound_rules[].protocol/ports/action/sources.addresses) for those that
     /// name this droplet or one of its tags; and, when they guard others, GET /droplets (id, name, tags).
+    /// A list in an answer: none (absent or null) is empty, one of another shape is an answer this can't read (never
+    /// taken as "no droplets", "no tags" or "no rules").
+    private func list<T>(_ v: Any?) throws -> [T] {
+        guard let v, !(v is NSNull) else { return [] }
+        guard let l = v as? [T] else { throw unreadable }
+        return l
+    }
+
     func firewalls() async throws -> [CloudFirewall] {
         let d = try await droplet()
         guard let me = Int(id) else { throw unreadable }
-        let tags = Set(d["tags"] as? [String] ?? [])
-        let mine = try await pages("/firewalls", key: "firewalls").filter { f in
-            (f["droplet_ids"] as? [NSNumber] ?? []).contains { $0.intValue == me } || !tags.isDisjoint(with: f["tags"] as? [String] ?? [])
+        let tags = Set(try list(d["tags"]) as [String])
+        func ids(_ f: [String: Any]) throws -> Set<Int> { Set((try list(f["droplet_ids"]) as [NSNumber]).map(\.intValue)) }
+        let mine = try await pages("/firewalls", key: "firewalls").filter { (f: [String: Any]) throws -> Bool in
+            let ftags: [String] = try list(f["tags"])
+            return try ids(f).contains(me) || !tags.isDisjoint(with: ftags)
         }
-        func ids(_ f: [String: Any]) -> Set<Int> { Set((f["droplet_ids"] as? [NSNumber] ?? []).map(\.intValue)) }
         var droplets: [[String: Any]] = []
-        if mine.contains(where: { !ids($0).subtracting([me]).isEmpty || !(($0["tags"] as? [String]) ?? []).isEmpty }) {
+        let elsewhere = try mine.contains { (f: [String: Any]) throws -> Bool in
+            let ftags: [String] = try list(f["tags"])
+            return try !ids(f).subtracting([me]).isEmpty || !ftags.isEmpty
+        }
+        if elsewhere {
             droplets = try await pages("/droplets", key: "droplets")
         }
         var names: [String: String] = [:]
@@ -73,18 +86,22 @@ struct DigitalOceanServer: CloudServer {
         var out: [CloudFirewall] = []
         for f in mine {
             guard let fid = CloudJSON.id(f["id"]) else { throw unreadable }
-            let ftags = Set(f["tags"] as? [String] ?? [])
-            var others = ids(f)
-            for v in droplets where !ftags.isDisjoint(with: v["tags"] as? [String] ?? []) {
-                if let i = CloudJSON.num(v["id"]) { others.insert(Int(i)) }
+            let ftags = Set(try list(f["tags"]) as [String])
+            var others = try ids(f)
+            for v in droplets {
+                let vtags: [String] = try list(v["tags"])
+                guard !ftags.isDisjoint(with: vtags) else { continue }
+                guard let i = CloudJSON.num(v["id"]) else { throw unreadable }
+                others.insert(Int(i))
             }
             others.remove(me)
             var rules: [PortRule] = []
-            for r in f["inbound_rules"] as? [[String: Any]] ?? [] {
+            for r in try list(f["inbound_rules"]) as [[String: Any]] {
                 guard let proto = r["protocol"] as? String, proto == "tcp" || proto == "udp",
                       (r["action"] as? String ?? "allow") == "allow" else { continue }
                 guard let (a, b) = CloudJSON.span(r["ports"]) else { throw unreadable }
-                let src = (r["sources"] as? [String: Any])?["addresses"] as? [String] ?? []
+                // (a rule for droplets, tags or load balancers only has no addresses: it lets only those in)
+                let src: [String] = try list((r["sources"] as? [String: Any])?["addresses"])
                 // (no `ours`: nothing in a rule says who added it)
                 rules.append(PortRule(fromPort: a, toPort: b, protocol: proto, cidrs: src.filter { !$0.contains(":") },
                                       ipv6Cidrs: src.filter { $0.contains(":") }, firewall: fid, ours: nil))
@@ -100,9 +117,13 @@ struct DigitalOceanServer: CloudServer {
         return "/firewalls/\(f.id)/rules"
     }
 
-    /// POST /firewalls/{id}/rules {"inbound_rules": [{"protocol", "ports", "sources": {"addresses": [...]}}]}
+    /// POST /firewalls/{id}/rules {"inbound_rules": [{"protocol", "ports", "sources": {"addresses": [...]}}]}: the rule's
+    /// own addresses, else everyone's.
     func open(_ rule: PortRule, in firewall: CloudFirewall, note: String) async throws {
-        let one: [String: Any] = ["protocol": rule.protocol, "ports": CloudJSON.portText(rule), "sources": ["addresses": ["0.0.0.0/0", "::/0"]]]
+        var src = (rule.cidrs ?? []) + (rule.ipv6Cidrs ?? [])
+        if src.contains(where: { $0.hasPrefix("source:") }) { throw unreadable }
+        if src.isEmpty { src = ["0.0.0.0/0", "::/0"] }
+        let one: [String: Any] = ["protocol": rule.protocol, "ports": CloudJSON.portText(rule), "sources": ["addresses": src]]
         _ = try await http.call("POST", try firewallPath(firewall), body: ["inbound_rules": [one]])
     }
 

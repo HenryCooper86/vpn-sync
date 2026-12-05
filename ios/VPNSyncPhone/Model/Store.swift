@@ -479,6 +479,16 @@ final class Store: ObservableObject {
         String(localized: "The \(p.label) firewall \(f.name) also guards \(f.others.joined(separator: listSep)). The iPhone leaves it as it is; VPN Sync on the Mac asks first.")
     }
 
+    /// "The Vultr firewall web lets UDP 51820 in from 203.0.113.4/32 only. The iPhone leaves it as it is." (a rule for exactly
+    /// that port that the owner narrowed: not widened, nor another put next to it)
+    func narrowedNote(_ p: CloudProvider, _ f: CloudFirewall, _ port: ServerPort) -> String {
+        let what = "\(port.proto.uppercased()) \(String(port.port))"
+        if let src = f.rules.first(where: { FirewallPlan.narrowed($0, port) }).flatMap(FirewallPlan.sources) {
+            return String(localized: "The \(p.label) firewall \(f.name) lets \(what) in from \(src) only. The iPhone leaves it as it is.")
+        }
+        return String(localized: "The \(p.label) firewall \(f.name) lets \(what) in from some sources only. The iPhone leaves it as it is.")
+    }
+
     /// A firewall that guards other servers too and has a rule VPN Sync added for exactly this port.
     func sharedRule(_ p: ServerPort, _ provider: CloudProvider, in fws: [CloudFirewall]) -> CloudFirewall? {
         guard provider == .hetzner || provider == .vultr else { return nil }
@@ -499,9 +509,9 @@ final class Store: ObservableObject {
             var plan: [(CloudFirewall, PortRule)] = []
             var shared: [CloudFirewall] = []
             for p in ports {
-                if let (f, r) = FirewallPlan.closable(p, provider: c.provider, in: fws) {
-                    if !plan.contains(where: { $0.0.id == f.id && $0.1 == r }) { plan.append((f, r)) }
-                } else if let f = sharedRule(p, c.provider, in: fws), !shared.contains(where: { $0.id == f.id }) {
+                let mine = FirewallPlan.closable(p, provider: c.provider, in: fws)
+                for (f, r) in mine where !plan.contains(where: { $0.0.id == f.id && $0.1 == r }) { plan.append((f, r)) }
+                if mine.isEmpty, let f = sharedRule(p, c.provider, in: fws), !shared.contains(where: { $0.id == f.id }) {
                     shared.append(f)
                 }
             }
@@ -547,27 +557,29 @@ final class Store: ObservableObject {
             return saved.isEmpty ? [] : [String(localized: "Couldn't open \(saved.map(\.label).joined(separator: listSep)) in the \(label) firewall.") + " " + help]
         }
         let ports = vpnPorts(name)
-        func allowed(_ r: PortRule) -> Bool { fws.contains { f in f.rules.contains { $0.fromPort == r.fromPort && $0.toPort == r.toPort && $0.protocol == r.protocol } } }
         // what to open, and in which firewall
         var want: [(CloudFirewall, PortRule, String)] = []
-        var shared: [CloudFirewall] = []
+        var shared: [CloudFirewall] = [], narrowed: [(CloudFirewall, ServerPort)] = []
         func plan(_ p: ServerPort) {
             switch FirewallPlan.opening(p, in: fws) {
-            case .into(let f): want.append((f, PortRule.opening(p, like: f.rules), FirewallPlan.note(p.vpn)))
+            case .into(let f): want.append((f, FirewallPlan.newRule(p, provider: c.provider, in: fws, into: f), FirewallPlan.note(p.vpn)))
             case .shared(let f): if !shared.contains(where: { $0.id == f.id }) { shared.append(f) }
+            case .restricted(let f): narrowed.append((f, p))
             case .allowed, .noFirewall: break
             }
         }
         if saved.isEmpty {
             for p in ports { plan(p) }
-        } else if !fws.isEmpty {
-            for r in saved where !allowed(r) {
+        } else {
+            // each rule the stop took away, as it was (its own sources): what of it isn't there yet
+            for r in saved {
+                guard let need = FirewallPlan.missing(r, in: fws) else { continue }
                 let vpn = ports.first { r.covers($0) }
                 // the same firewall, when it is still there and still guards only this server (Lightsail's one always is)
                 if let f = fws.first(where: { ($0.id == r.firewall || (r.firewall == nil && c.provider == .lightsail)) && $0.others.isEmpty }) {
-                    want.append((f, r, FirewallPlan.note(vpn?.vpn ?? "")))
+                    want.append((f, need, FirewallPlan.note(vpn?.vpn ?? "")))
                 } else if let vpn { plan(vpn) }
-                else if let f = fws.first(where: { $0.others.isEmpty }) { want.append((f, r, FirewallPlan.note(""))) }
+                else if let f = fws.first(where: { $0.others.isEmpty }) { want.append((f, need, FirewallPlan.note(""))) }
             }
         }
         var opened: [String] = [], left: [PortRule] = []
@@ -575,11 +587,21 @@ final class Store: ObservableObject {
             do { try await c.open(r, in: f, note: note); opened.append(r.label) }
             catch { left.append(r) }
         }
-        if !saved.isEmpty { saveClosed(saved.filter { r in left.contains { $0.fromPort == r.fromPort && $0.toPort == r.toPort && $0.protocol == r.protocol } }, name) }
+        var still: [PortRule] = []
+        if !saved.isEmpty {
+            // a saved rule is forgotten once what it describes is back, as the firewall says after the opening (a half
+            // that couldn't be opened, or one left alone, is tried again at the next start)
+            var after: [CloudFirewall]? = fws
+            if !want.isEmpty { after = try? await c.firewalls() }
+            if let after { still = saved.filter { FirewallPlan.missing($0, in: after) != nil } }
+            else { still = saved.filter { r in left.contains { $0.fromPort == r.fromPort && $0.toPort == r.toPort && $0.protocol == r.protocol } } }
+            saveClosed(still, name)
+        }
         var notes: [String] = []
         if !opened.isEmpty { notes.append(String(localized: "Its VPN ports are open again in the \(label) firewall: \(opened.joined(separator: listSep)).")) }
         if !left.isEmpty { notes.append(String(localized: "Couldn't open \(left.map(\.label).joined(separator: listSep)) in the \(label) firewall.") + " " + help) }
         for f in shared { notes.append(sharedFirewallNote(c.provider, f)) }
+        for (f, p) in narrowed { notes.append(narrowedNote(c.provider, f, p)) }
         return notes
     }
 

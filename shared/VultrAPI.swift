@@ -82,13 +82,19 @@ struct VultrServer: CloudServer {
 
     /// The instance's firewall_group_id (none: no firewall), GET /firewalls/{group}: firewall_group (id, description,
     /// instance_count), GET /firewalls/{group}/rules: firewall_rules (id, ip_type, protocol, action, port, subnet,
-    /// subnet_size, notes); and when other instances share the group, GET /instances (id, label, hostname,
-    /// firewall_group_id). A rule for IPv4 and its pair for IPv6 are one PortRule with both ids.
+    /// subnet_size, source, notes); and when other instances share the group, GET /instances (id, label, hostname,
+    /// firewall_group_id). A rule for IPv4 and its pair for IPv6 are one PortRule with both ids. A rule whose source is
+    /// "cloudflare" or a load balancer lets only those in: its source is kept as "source:…" in place of an address.
+    /// An answer without the group's id or its number of instances is one this can't read, not "no firewall" or "no others".
     func firewalls() async throws -> [CloudFirewall] {
-        guard let group = try await instance()["firewall_group_id"] as? String, !group.isEmpty else { return [] }
+        guard let any = try await instance()["firewall_group_id"] else { throw unreadable }
+        if any is NSNull { return [] }
+        guard let group = any as? String else { throw unreadable }
+        if group.isEmpty { return [] }
         let g = try groupOK(group)
-        guard let fg = try await http.call("GET", "/firewalls/\(g)")["firewall_group"] as? [String: Any] else { throw unreadable }
-        let count = Int(CloudJSON.num(fg["instance_count"]) ?? 0)
+        guard let fg = try await http.call("GET", "/firewalls/\(g)")["firewall_group"] as? [String: Any],
+              let n = CloudJSON.num(fg["instance_count"]) else { throw unreadable }
+        let count = Int(n)
         var rules: [PortRule] = []
         for r in try await pages("/firewalls/\(g)/rules", key: "firewall_rules") {
             guard let proto = (r["protocol"] as? String)?.lowercased(), proto == "tcp" || proto == "udp",
@@ -96,7 +102,8 @@ struct VultrServer: CloudServer {
             guard let (a, b) = CloudJSON.span(r["port"]), let rid = CloudJSON.id(r["id"]) else { throw unreadable }
             let ours = FirewallPlan.isOurs(r["notes"] as? String)
             var cidr: String? = nil
-            if let s = r["subnet"] as? String, !s.isEmpty { cidr = "\(s)/\(Int(CloudJSON.num(r["subnet_size"]) ?? 0))" }
+            if let src = r["source"] as? String, !src.isEmpty { cidr = "source:\(src)" }
+            else if let s = r["subnet"] as? String, !s.isEmpty { cidr = "\(s)/\(Int(CloudJSON.num(r["subnet_size"]) ?? 0))" }
             let v6 = r["ip_type"] as? String == "v6"
             if let n = rules.firstIndex(where: { $0.protocol == proto && $0.fromPort == a && $0.toPort == b && $0.ours == ours
                                                 && (v6 ? ($0.ipv6Cidrs ?? []).isEmpty : ($0.cidrs ?? []).isEmpty) }) {
@@ -114,20 +121,28 @@ struct VultrServer: CloudServer {
                 let label = CloudJSON.name(i["label"], fallback: "")
                 return label.isEmpty ? CloudJSON.name(i["hostname"], fallback: iid) : label
             }.sorted()
-            if others.count < count - 1 { others.append("\(count - 1 - others.count) more") }
+            if others.count < count - 1 { others.append(String(localized: "\(count - 1 - others.count) more")) }
         }
         return [CloudFirewall(id: g, name: CloudJSON.name(fg["description"], fallback: g), others: others, rules: rules)]
     }
 
-    /// POST /firewalls/{group}/rules, once for IPv4 and once for IPv6 (Vultr's rules are for one of them each): ip_type,
-    /// protocol, subnet, subnet_size, port ("443" or "a:b") and notes.
+    /// POST /firewalls/{group}/rules for each of the rule's sources, IPv4's and IPv6's (Vultr's rules are for one
+    /// address each): ip_type, protocol, subnet, subnet_size, port ("443" or "a:b") and notes. A rule with no sources
+    /// is everyone's: 0.0.0.0/0 and ::/0. Every source is checked before the first is sent.
     func open(_ rule: PortRule, in firewall: CloudFirewall, note: String) async throws {
         let path = "/firewalls/\(try groupOK(firewall.id))/rules"
         let port = CloudJSON.portText(rule, separator: ":")
-        for (type, subnet) in [("v4", "0.0.0.0"), ("v6", "::")] {
-            _ = try await http.call("POST", path, body: ["ip_type": type, "protocol": rule.protocol, "subnet": subnet, "subnet_size": 0,
-                                                         "port": port, "notes": note])
+        var v4 = rule.cidrs ?? [], v6 = rule.ipv6Cidrs ?? []
+        if v4.isEmpty && v6.isEmpty { v4 = ["0.0.0.0/0"]; v6 = ["::/0"] }
+        var bodies: [[String: Any]] = []
+        for (type, list) in [("v4", v4), ("v6", v6)] {
+            for c in list {
+                let parts = c.split(separator: "/")
+                guard !c.hasPrefix("source:"), parts.count == 2, let size = Int(parts[1]) else { throw unreadable }
+                bodies.append(["ip_type": type, "protocol": rule.protocol, "subnet": String(parts[0]), "subnet_size": size, "port": port, "notes": note])
+            }
         }
+        for b in bodies { _ = try await http.call("POST", path, body: b) }
     }
 
     /// DELETE /firewalls/{group}/rules/{rule} for each of the rule's ids (its IPv4 and its IPv6 rule).

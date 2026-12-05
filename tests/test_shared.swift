@@ -445,30 +445,68 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("no allowance", CloudProvider.allCases.filter { !$0.hasAllowance }, [.digitalocean])
 
         let tcp = ServerPort(vpn: "reality", proto: "tcp", port: 443), udp = ServerPort(vpn: "wireguard", proto: "udp", port: 51820)
-        func rule(_ proto: String, _ a: Int, _ b: Int? = nil, ours: Bool? = nil) -> PortRule { PortRule(fromPort: a, toPort: b ?? a, protocol: proto, firewall: "f", ours: ours) }
-        func fw(_ others: [String], _ rules: [PortRule]) -> CloudFirewall { CloudFirewall(id: "f", name: "f", others: others, rules: rules) }
+        func rule(_ proto: String, _ a: Int, _ b: Int? = nil, ours: Bool? = nil, v4: [String] = ["0.0.0.0/0"], v6: [String] = ["::/0"], in f: String = "f") -> PortRule {
+            PortRule(fromPort: a, toPort: b ?? a, protocol: proto, cidrs: v4, ipv6Cidrs: v6, firewall: f, ours: ours)
+        }
+        func fw(_ others: [String], _ rules: [PortRule], id: String = "f") -> CloudFirewall { CloudFirewall(id: id, name: id, others: others, rules: rules) }
+        func closable(_ p: ServerPort, _ provider: CloudProvider, _ fws: [CloudFirewall]) -> [PortRule] { FirewallPlan.closable(p, provider: provider, in: fws).map(\.rule) }
         let mine = fw([], [rule("udp", 51820, ours: true), rule("tcp", 22)])
         let shared = fw(["osaka"], [rule("udp", 51820, ours: true)])
         let theirs = fw([], [rule("udp", 51820, ours: false)])
-        check("closable: Lightsail any exact rule", FirewallPlan.closable(udp, provider: .lightsail, in: [theirs])?.rule, theirs.rules[0])
-        check("closable: Lightsail, shared too", FirewallPlan.closable(udp, provider: .lightsail, in: [shared]) != nil, true)
-        check("closable: Hetzner ours", FirewallPlan.closable(udp, provider: .hetzner, in: [mine])?.rule, mine.rules[0])
-        check("closable: Vultr ours", FirewallPlan.closable(udp, provider: .vultr, in: [mine])?.firewall, mine)
-        check("closable: not ours", FirewallPlan.closable(udp, provider: .hetzner, in: [theirs]) == nil, true)
-        check("closable: shared firewall", FirewallPlan.closable(udp, provider: .vultr, in: [shared]) == nil, true)
-        check("closable: shared, another alone", FirewallPlan.closable(udp, provider: .hetzner, in: [shared, mine])?.firewall, mine)
-        check("closable: DigitalOcean never", FirewallPlan.closable(udp, provider: .digitalocean, in: [mine]) == nil, true)
-        check("closable: another port", FirewallPlan.closable(tcp, provider: .hetzner, in: [mine]) == nil, true)
-        check("closable: a wider rule isn't exact", FirewallPlan.closable(udp, provider: .lightsail, in: [fw([], [rule("udp", 50000, 52000)])]) == nil, true)
+        check("closable: Lightsail any exact rule", closable(udp, .lightsail, [theirs]), [theirs.rules[0]])
+        check("closable: Lightsail, shared too", closable(udp, .lightsail, [shared]).count, 1)
+        check("closable: Hetzner ours", closable(udp, .hetzner, [mine]), [mine.rules[0]])
+        check("closable: Vultr ours", FirewallPlan.closable(udp, provider: .vultr, in: [mine]).map(\.firewall), [mine])
+        check("closable: not ours", closable(udp, .hetzner, [theirs]), [])
+        check("closable: shared firewall", closable(udp, .vultr, [shared]), [])
+        check("closable: shared, another alone", FirewallPlan.closable(udp, provider: .hetzner, in: [shared, mine]).map(\.firewall), [mine])
+        check("closable: DigitalOcean never", closable(udp, .digitalocean, [mine]), [])
+        check("closable: another port", closable(tcp, .hetzner, [mine]), [])
+        check("closable: a wider rule isn't exact", closable(udp, .lightsail, [fw([], [rule("udp", 50000, 52000)])]), [])
+        let two = fw([], [rule("udp", 51820, ours: true, v4: ["203.0.113.4/32"], v6: []), rule("udp", 51820, ours: true, v4: [], v6: ["::/0"])])
+        check("closable: every rule of ours for the port, each to be saved", closable(udp, .hetzner, [two]), two.rules)
+        check("closable: not a Vultr rule for cloudflare (it couldn't be put back)", closable(udp, .vultr, [fw([], [rule("udp", 51820, ours: true, v4: ["source:cloudflare"], v6: [])])]), [])
         check("opening: none", FirewallPlan.opening(udp, in: []), .noFirewall)
         check("opening: allowed", FirewallPlan.opening(udp, in: [mine]), .allowed)
         check("opening: allowed by a wider one", FirewallPlan.opening(udp, in: [fw(["x"], [rule("udp", 50000, 52000)])]), .allowed)
         check("opening: into", FirewallPlan.opening(tcp, in: [shared, mine]), .into(mine))
         check("opening: shared only", FirewallPlan.opening(tcp, in: [shared]), .shared(shared))
         check("opening: tcp isn't udp", FirewallPlan.opening(tcp, in: [fw([], [rule("udp", 443)])]), .into(fw([], [rule("udp", 443)])))
+        // a rule open to a few sources: for exactly the port, the owner narrowed it (left as it is); as part of a wider
+        // range, it says nothing about the port; one for all of IPv6 only lacks IPv4
+        let office = fw([], [rule("udp", 51820, ours: true, v4: ["203.0.113.4/32"], v6: [])])
+        check("opening: narrowed for exactly the port", FirewallPlan.opening(udp, in: [office]), .restricted(office))
+        let officeAndV6 = fw([], [rule("udp", 51820, v4: ["203.0.113.4/32"], v6: ["::/0"])])
+        check("opening: narrowed IPv4, all of IPv6", FirewallPlan.opening(udp, in: [officeAndV6]), .restricted(officeAndV6))
+        let tagged = fw([], [rule("udp", 51820, v4: [], v6: [])])
+        check("opening: only for tags or droplets (DigitalOcean)", FirewallPlan.opening(udp, in: [tagged]), .restricted(tagged))
+        let lan = fw([], [rule("udp", 1, 65535, v4: ["10.0.0.0/16"], v6: [])])
+        check("opening: a narrow wider range doesn't count", FirewallPlan.opening(udp, in: [lan]), .into(lan))
+        check("opening: and doesn't make a shared firewall changeable", FirewallPlan.opening(udp, in: [fw(["x"], lan.rules)]), .shared(fw(["x"], lan.rules)))
+        let v6only = fw([], [rule("udp", 51820, ours: true, v4: [], v6: ["::/0"])])
+        check("opening: all of IPv6 alone isn't allowed", FirewallPlan.opening(udp, in: [v6only]), .into(v6only))
+        check("new rule: IPv4 only beside one for all of IPv6", FirewallPlan.newRule(udp, provider: .vultr, in: [v6only], into: v6only).json["cidrs"] as? [String], ["0.0.0.0/0"])
+        check("new rule: no IPv6 then", FirewallPlan.newRule(udp, provider: .vultr, in: [v6only], into: v6only).ipv6Cidrs, [])
+        check("new rule: both elsewhere", [FirewallPlan.newRule(tcp, provider: .hetzner, in: [mine], into: mine).cidrs ?? [], FirewallPlan.newRule(tcp, provider: .hetzner, in: [mine], into: mine).ipv6Cidrs ?? []], [["0.0.0.0/0"], ["::/0"]])
+        check("new rule: Lightsail as before", FirewallPlan.newRule(tcp, provider: .lightsail, in: [lan], into: lan), PortRule.opening(tcp, like: lan.rules))
+        let lightsailNarrow = fw([], [rule("udp", 51820, v4: ["203.0.113.4/32"], v6: [], in: "lightsail")], id: "lightsail")
+        check("opening: Lightsail's rules as before", FirewallPlan.opening(udp, in: [lightsailNarrow]), .allowed)
         check("closed: no firewall", FirewallPlan.isClosed(tcp, in: []), false)
         check("closed: no rule", FirewallPlan.isClosed(tcp, in: [mine]), true)
         check("closed: a rule", FirewallPlan.isClosed(udp, in: [mine]), false)
+        check("closed: narrowed, or IPv6 only", [FirewallPlan.isClosed(udp, in: [office]), FirewallPlan.isClosed(udp, in: [v6only]), FirewallPlan.isClosed(udp, in: [lan])], [true, true, true])
+        // what a start puts back of what a stop saved
+        let saved = rule("udp", 51820, ours: true)
+        check("missing: the IPv4 half a stop took away (its IPv6 half stayed)", FirewallPlan.missing(saved, in: [v6only]).map { [$0.cidrs ?? [], $0.ipv6Cidrs ?? []] }, [["0.0.0.0/0"], []])
+        let v4only = fw([], [rule("udp", 51820, ours: true, v6: [])])
+        check("missing: the IPv6 half an open didn't add", FirewallPlan.missing(saved, in: [v4only]).map { [$0.cidrs ?? [], $0.ipv6Cidrs ?? []] }, [[], ["::/0"]])
+        check("missing: all of it back", FirewallPlan.missing(saved, in: [mine]) == nil, true)
+        check("missing: no firewall any more", FirewallPlan.missing(saved, in: []) == nil, true)
+        let narrow = rule("udp", 51820, ours: true, v4: ["203.0.113.4/32"], v6: [])
+        check("missing: a narrowed rule, as it was", FirewallPlan.missing(narrow, in: [fw([], [rule("tcp", 22)])]), narrow)
+        check("missing: a narrowed rule is back", FirewallPlan.missing(narrow, in: [office]) == nil, true)
+        check("missing: a rule saved without sources, covered", FirewallPlan.missing(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp"), in: [lan]) == nil, true)
+        check("sources", [FirewallPlan.sources(narrow), FirewallPlan.sources(rule("tcp", 1, v4: ["source:cloudflare"], v6: [])), FirewallPlan.sources(tagged.rules[0])], ["203.0.113.4/32", "cloudflare", nil])
         check("note", FirewallPlan.note("wireguard"), "VPN Sync: WireGuard"); check("ours", [FirewallPlan.isOurs("VPN Sync: x"), FirewallPlan.isOurs("mine"), FirewallPlan.isOurs(nil)], [true, false, false])
         check("the clients", CloudServers.make(.hetzner, id: "42", region: nil, aws: nil, token: "t") is HetznerServer, true)
         check("no token, no client", CloudServers.make(.vultr, id: "cb676a46-66fd-4dfb-b839-443f2e6c0b60", region: nil, aws: nil, token: nil) == nil, true)
@@ -557,7 +595,7 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         let fws = ok(run { try await make(s).firewalls() })!
         check("Hetzner firewalls: requests", s.lines, ["GET /servers/123", "GET /firewalls/7", "GET /servers?per_page=50&page=1", "GET /servers?per_page=50&page=2"])
         check("Hetzner firewalls: one", "\(fws.count) \(fws.first?.id ?? "") \(fws.first?.name ?? "")", "1 7 web")
-        check("Hetzner firewalls: the other server, named over two pages", fws.first?.others, ["osaka"])
+        check("Hetzner firewalls: the other server, named over two pages, and the label it is applied through", fws.first?.others, ["osaka", "any server labelled vpn"])
         let rs = fws.first?.rules ?? []
         check("Hetzner firewalls: rules in tcp or udp only", rs.map { "\($0.protocol) \($0.fromPort)-\($0.toPort)" }, ["tcp 22-22", "udp 51820-51820", "tcp 8000-8100", "tcp 1-65535"])
         check("Hetzner firewalls: ours", rs.map(\.ours), [false, true, false, false])
@@ -569,7 +607,30 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         s = Stub(["GET /servers/123": [(200, server(fws: []))]], token: T)
         check("Hetzner firewalls: none", ok(run { try await make(s).firewalls() })?.count, 0)
         s = Stub(["GET /servers/123": [(200, server())], "GET /firewalls/7": [(200, f7)], p1.0: [p1.1], p2.0: [(200, j(["servers": [], "meta": ["pagination": ["next_page": NSNull()]]]))]], token: T)
-        check("Hetzner firewalls: a server not listed has its id", ok(run { try await make(s).firewalls() })?.first?.others, ["456"])
+        check("Hetzner firewalls: a server not listed has its id", ok(run { try await make(s).firewalls() })?.first?.others, ["456", "any server labelled vpn"])
+        // a label selector guards every server with the label, now or later: shared, even when it finds only this one,
+        // or when the answer has no list of what it found
+        let onlyMe: [String: Any] = ["type": "label_selector", "label_selector": ["selector": "env=vpn,role=x"], "applied_to_resources": [["type": "server", "server": ["id": 123]]]]
+        let noList: [String: Any] = ["type": "label_selector", "label_selector": ["selector": "env=vpn"]]
+        for (what, a) in [("finds only this one", onlyMe), ("has no list of what it found", noList)] {
+            s = Stub(["GET /servers/123": [(200, server())], "GET /firewalls/7": [(200, fwj(7, "w", [rule("in", "tcp", "22")], applied: [me, a]))]], token: T)
+            let sel = ok(run { try await make(s).firewalls() })?.first
+            check("Hetzner firewalls: a label selector that \(what) is shared", sel?.others.count, 1)
+            check("Hetzner firewalls: and named (\(what))", sel?.others.first?.hasPrefix("any server labelled env=vpn") ?? false, true)
+            check("Hetzner firewalls: no list of servers asked (\(what))", s.reqs.count, 2)
+            check("Hetzner firewalls: the phone leaves it (\(what))", sel.map { FirewallPlan.opening(ServerPort(vpn: "wireguard", proto: "udp", port: 51820), in: [$0]) }, sel.map { .shared($0) })
+        }
+        // what can't be read isn't "nobody else" or "no firewall"
+        for (what, f) in [("no applied_to", j(["firewall": ["id": 7, "name": "w", "rules": []]])),
+                          ("an application of another kind", fwj(7, "w", [], applied: [me, ["type": "something_new"]])),
+                          ("a server without its id", fwj(7, "w", [], applied: [me, ["type": "server", "server": [:]]])),
+                          ("found servers of another shape", fwj(7, "w", [], applied: [me, ["type": "label_selector", "label_selector": ["selector": "x"], "applied_to_resources": 3]])),
+                          ("no rules", j(["firewall": ["id": 7, "name": "w", "applied_to": [me]]]))] {
+            s = Stub(["GET /servers/123": [(200, server())], "GET /firewalls/7": [(200, f)]], token: T)
+            check("Hetzner firewalls: \(what) is unreadable", err(run { try await make(s).firewalls() }), .unreadable(.hetzner))
+        }
+        s = Stub(["GET /servers/123": [(200, j(["server": ["id": 123, "status": "running", "public_net": ["ipv4": ["ip": "203.0.113.5"]]]]))]], token: T)
+        check("Hetzner firewalls: no list of them is unreadable, not none", err(run { try await make(s).firewalls() }), .unreadable(.hetzner))
         s = Stub(["GET /servers/123": [(200, server())], "GET /firewalls/7": [(404, j(["error": ["message": "firewall not found"]]))]], token: T)
         check("Hetzner firewalls: one not found", err(run { try await make(s).firewalls() }), .notFound(.hetzner, "firewall not found"))
         s = Stub(["GET /servers/123": [(200, server())], "GET /firewalls/7": [(200, fwj(7, "w", [rule("in", "tcp", "x")], applied: [me]))]], token: T)
@@ -602,6 +663,55 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("Hetzner open: the API's reason", err(run { try await make(s).open(PortRule(fromPort: 1, toPort: 1, protocol: "tcp"), in: fw8, note: "x") }), .api(.hetzner, "too many rules"))
         check("Hetzner open: a firewall id that isn't a number", err(run { try await make(s).close(PortRule(fromPort: 1, toPort: 1, protocol: "tcp"), in: CloudFirewall(id: "8/x", name: "", others: [], rules: [])) }), .unreadable(.hetzner))
         check("Hetzner: the header and no token elsewhere", [s.reqs.allSatisfy { $0.auth == "Bearer \(T)" }], [true])
+
+        // set_rules has every other rule back as it was: icmp, esp, gre, a rule out, SSH's
+        let fw9 = CloudFirewall(id: "9", name: "odd", others: [], rules: [])
+        let odd: [[String: Any]] = [
+            ["direction": "in", "protocol": "icmp", "port": NSNull(), "source_ips": ["0.0.0.0/0", "::/0"], "destination_ips": [], "description": "ping"],
+            ["direction": "in", "protocol": "esp", "port": NSNull(), "source_ips": ["198.51.100.0/24"], "destination_ips": [], "description": NSNull()],
+            ["direction": "in", "protocol": "gre", "port": NSNull(), "source_ips": ["198.51.100.7/32"], "destination_ips": [], "description": NSNull()],
+            ["direction": "out", "protocol": "udp", "port": "53", "source_ips": [], "destination_ips": ["9.9.9.9/32", "2620:fe::fe/128"], "description": "dns"],
+            ["direction": "in", "protocol": "tcp", "port": "22", "source_ips": ["0.0.0.0/0", "::/0"], "destination_ips": [], "description": NSNull()]]
+        let oddBack = [#"{"description":"ping","direction":"in","protocol":"icmp","source_ips":["0.0.0.0/0","::/0"]}"#,
+                       #"{"direction":"in","protocol":"esp","source_ips":["198.51.100.0/24"]}"#,
+                       #"{"direction":"in","protocol":"gre","source_ips":["198.51.100.7/32"]}"#,
+                       #"{"description":"dns","destination_ips":["9.9.9.9/32","2620:fe::fe/128"],"direction":"out","port":"53","protocol":"udp"}"#,
+                       #"{"direction":"in","port":"22","protocol":"tcp","source_ips":["0.0.0.0/0","::/0"]}"#].joined(separator: ",")
+        let wgAdded = #"{"description":"VPN Sync: WireGuard","direction":"in","port":"51820","protocol":"udp","source_ips":["0.0.0.0/0","::/0"]}"#
+        s = Stub(["GET /firewalls/9": [(200, fwj(9, "odd", odd, applied: [me]))], "POST /firewalls/9/actions/set_rules": [(201, "{}")]], token: T)
+        _ = ok(run { try await make(s).open(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp"), in: fw9, note: "VPN Sync: WireGuard") })
+        check("Hetzner open: icmp, esp, gre and a rule out come back as they were", s.reqs.last?.body, canon("{\"rules\":[\(oddBack),\(wgAdded)]}"))
+        // a field this doesn't know (one Hetzner added since) isn't dropped from every rule: nothing is written
+        let unknown = odd + [["direction": "in", "protocol": "tcp", "port": "80", "source_ips": ["0.0.0.0/0"], "destination_ips": [], "description": NSNull(), "new_field": "x"]]
+        let unknownNull = odd + [["direction": "in", "protocol": "tcp", "port": "80", "source_ips": ["0.0.0.0/0"], "destination_ips": [], "description": NSNull(), "new_field": NSNull()]]
+        for (what, f, writes) in [("a field it doesn't know", fwj(9, "odd", unknown, applied: [me]), false),
+                                  ("no list of rules", j(["firewall": ["id": 9, "name": "odd", "applied_to": [me]]]), false),
+                                  ("rules of another shape", j(["firewall": ["id": 9, "name": "odd", "rules": [1, 2], "applied_to": [me]]]), false),
+                                  ("a field it doesn't know, but empty", fwj(9, "odd", unknownNull, applied: [me]), true)] {
+            for change in ["open", "close"] {
+                s = Stub(["GET /firewalls/9": [(200, f)], "POST /firewalls/9/actions/set_rules": [(201, "{}")]], token: T)
+                let r: Result<Void, Error> = change == "open"
+                    ? run { try await make(s).open(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp"), in: fw9, note: "VPN Sync: WireGuard") }
+                    : run { try await make(s).close(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp"), in: fw9) }
+                check("Hetzner \(change): \(what)", [err(r) == .unreadable(.hetzner), s.lines.contains("POST /firewalls/9/actions/set_rules")], [!writes, writes])
+            }
+        }
+        // a rule put back after a stop has its own sources; a close takes away only the rule with the sources it names
+        s = Stub(["GET /firewalls/8": [(200, f8)], "POST /firewalls/8/actions/set_rules": [(201, "{}")]], token: T)
+        _ = ok(run { try await make(s).open(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp", cidrs: ["203.0.113.4/32"], ipv6Cidrs: [], firewall: "8", ours: true), in: fw8, note: "VPN Sync: WireGuard") })
+        check("Hetzner open: a narrowed rule as it was", s.reqs[1].body?.contains(canon(#"{"description":"VPN Sync: WireGuard","direction":"in","port":"51820","protocol":"udp","source_ips":["203.0.113.4/32"]}"#) + "]") ?? false, true)
+        let narrowWG = #"{"description":"VPN Sync: WireGuard","direction":"in","protocol":"udp","port":"51820","source_ips":["203.0.113.4/32"]}"#
+        let f8b = fwj(8, "alone", f8rules + [["description": "VPN Sync: WireGuard", "direction": "in", "protocol": "udp", "port": "51820", "source_ips": ["203.0.113.4/32"], "destination_ips": []]], applied: [me])
+        s = Stub(["GET /firewalls/8": [(200, f8b)], "POST /firewalls/8/actions/set_rules": [(201, "{}")]], token: T)
+        _ = ok(run { try await make(s).close(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp", cidrs: ["203.0.113.4/32"], ipv6Cidrs: [], firewall: "8", ours: true), in: fw8) })
+        check("Hetzner close: only the rule with those sources", s.reqs[1].body, canon("{\"rules\":[\(kept),\(wg),\(tcpOther),\(out)]}"))
+        s = Stub(["GET /firewalls/8": [(200, f8b)], "POST /firewalls/8/actions/set_rules": [(201, "{}")]], token: T)
+        _ = ok(run { try await make(s).close(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp", cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"], firewall: "8", ours: true), in: fw8) })
+        check("Hetzner close: and the other one", s.reqs[1].body, canon("{\"rules\":[\(kept),\(tcpOther),\(out),\(narrowWG)]}"))
+        s = Stub(["GET /servers/123": [(200, server())], "GET /firewalls/7": [(200, f8b)]], token: T)
+        let both = ok(run { try await make(s).firewalls() })
+        check("Hetzner: a stop saves both of ours for the port", both.map { FirewallPlan.closable(ServerPort(vpn: "wireguard", proto: "udp", port: 51820), provider: .hetzner, in: $0).map { $0.rule.cidrs ?? [] } },
+              [["0.0.0.0/0"], ["203.0.113.4/32"]])
     }
 
     // MARK: DigitalOcean
@@ -675,6 +785,17 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("DigitalOcean firewalls: a droplet not listed has its id", ok(run { try await make(s).firewalls() })?.first?.others, ["5"])
         s = Stub(["GET /droplets/111": [(200, droplet())], "GET /firewalls?per_page=200&page=1": [(200, j(["links": [:]]))]], token: T)
         check("DigitalOcean firewalls: a list of another shape", err(run { try await make(s).firewalls() }), .unreadable(.digitalocean))
+        // droplets, tags or rules that can't be read aren't "none"
+        for (what, f) in [("droplet ids", ["id": "z", "name": "z", "droplet_ids": "111", "tags": [], "inbound_rules": []] as [String: Any]),
+                          ("tags", ["id": "z", "name": "z", "droplet_ids": [111], "tags": 3, "inbound_rules": []]),
+                          ("rules", ["id": "z", "name": "z", "droplet_ids": [111], "tags": [], "inbound_rules": ["x"]])] {
+            s = Stub(["GET /droplets/111": [(200, droplet(tags: []))], "GET /firewalls?per_page=200&page=1": [(200, j(["firewalls": [f], "links": [:]]))],
+                      "GET /droplets?per_page=200&page=1": [(200, dl2)]], token: T)
+            check("DigitalOcean firewalls: \(what) of another shape", err(run { try await make(s).firewalls() }), .unreadable(.digitalocean))
+        }
+        s = Stub(["GET /droplets/111": [(200, droplet(tags: []))], "GET /firewalls?per_page=200&page=1": [(200, j(["firewalls": [fw("z", "z", ids: [111], tags: [], [rule("udp", "51820", [], extra: ["tags": ["office"]])])], "links": [:]]))]], token: T)
+        let tagOnly = ok(run { try await make(s).firewalls() })
+        check("DigitalOcean firewalls: a rule only for a tag lets nobody else in", tagOnly.map { FirewallPlan.opening(ServerPort(vpn: "wireguard", proto: "udp", port: 51820), in: $0) }, tagOnly.map { .restricted($0[0]) })
 
         // open and close
         let f = CloudFirewall(id: "aaa-1", name: "alone", others: [], rules: [])
@@ -685,6 +806,10 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("DigitalOcean open: bodies, no note (it has no room)", s.reqs.map(\.body), [
             canon(#"{"inbound_rules":[{"protocol":"udp","ports":"51820","sources":{"addresses":["0.0.0.0/0","::/0"]}}]}"#),
             canon(#"{"inbound_rules":[{"protocol":"tcp","ports":"8000-8100","sources":{"addresses":["0.0.0.0/0","::/0"]}}]}"#)])
+        s = Stub(["POST /firewalls/aaa-1/rules": [(204, "")]], token: T)
+        _ = ok(run { try await make(s).open(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp", cidrs: ["0.0.0.0/0"], ipv6Cidrs: []), in: f, note: "VPN Sync: WireGuard") })
+        check("DigitalOcean open: the rule's own sources (IPv4 only, beside a rule for all of IPv6)", s.reqs.map(\.body),
+              [canon(#"{"inbound_rules":[{"protocol":"udp","ports":"51820","sources":{"addresses":["0.0.0.0/0"]}}]}"#)])
         let d = fw("ddd-4", "d", ids: [111], tags: [], [rule("tcp", "443"), rule("tcp", "0", action: "allow"), rule("tcp", "8080", [], extra: ["droplet_ids": [5]]), rule("tcp", "9090", [], extra: ["tags": ["web"]])])
         s = Stub(["GET /firewalls/ddd-4": [(200, j(["firewall": d]))], "DELETE /firewalls/ddd-4/rules": [(204, "")]], token: T)
         let fd = CloudFirewall(id: "ddd-4", name: "d", others: [], rules: [])
@@ -789,6 +914,25 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
                   "GET /firewalls/\(grp)/rules?per_page=500&cursor=SAME": [(200, j(["firewall_rules": [r(2, "v6", "tcp", "22")], "meta": ["links": ["next": "SAME"]]]))],
                   "GET /instances?per_page=500": [(200, list)]], token: T)
         check("Vultr firewalls: a cursor that comes round again ends the list", [ok(run { try await make(s).firewalls() })?.first?.rules.count, s.reqs.count], [1, 5])
+        // how many instances share the group, unread, isn't "only this one"
+        for (what, count) in [("missing", nil), ("null", NSNull() as Any)] as [(String, Any?)] {
+            var g: [String: Any] = ["id": grp, "description": "vpn group"]
+            if let count { g["instance_count"] = count }
+            s = Stub(["GET /instances/\(id)": [(200, inst())], "GET /firewalls/\(grp)": [(200, j(["firewall_group": g]))], rkey1: [(200, rules2)]], token: T)
+            check("Vultr firewalls: instance_count \(what) is unreadable", err(run { try await make(s).firewalls() }), .unreadable(.vultr))
+        }
+        s = Stub(["GET /instances/\(id)": [(200, j(["instance": ["id": id, "status": "active"]]))]], token: T)
+        check("Vultr firewalls: no firewall_group_id is unreadable, not none", err(run { try await make(s).firewalls() }), .unreadable(.vultr))
+        s = Stub(["GET /instances/\(id)": [(200, j(["instance": ["id": id, "firewall_group_id": NSNull()]]))]], token: T)
+        check("Vultr firewalls: a null group is none", ok(run { try await make(s).firewalls() })?.count, 0)
+        // a rule for "cloudflare" (or a load balancer) lets only those in
+        var cf = r(9, "v4", "udp", "51820", notes: "VPN Sync: WireGuard"); cf["source"] = "cloudflare"; cf["subnet"] = ""; cf["subnet_size"] = 0
+        s = Stub(["GET /instances/\(id)": [(200, inst())], "GET /firewalls/\(grp)": [(200, j(["firewall_group": ["id": grp, "description": "", "instance_count": 1]]))],
+                  rkey1: [(200, j(["firewall_rules": [cf], "meta": [:]]))]], token: T)
+        let cfw = ok(run { try await make(s).firewalls() })
+        check("Vultr firewalls: its source is kept", cfw?.first?.rules.first?.cidrs, ["source:cloudflare"])
+        check("Vultr firewalls: and it is the owner's narrowing", cfw.map { FirewallPlan.opening(ServerPort(vpn: "wireguard", proto: "udp", port: 51820), in: $0) }, cfw.map { .restricted($0[0]) })
+        check("Vultr firewalls: and isn't taken away", cfw.map { FirewallPlan.closable(ServerPort(vpn: "wireguard", proto: "udp", port: 51820), provider: .vultr, in: $0).count }, 0)
 
         // open and close
         let f = CloudFirewall(id: grp, name: "vpn group", others: [], rules: [])
@@ -803,6 +947,18 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("Vultr open: a range has a colon", s.reqs.map { $0.body?.contains("\"port\":\"8000:8100\"") ?? false }, [true, true])
         s = Stub(["POST /firewalls/\(grp)/rules": [(201, "{}"), (400, j(["error": "Invalid subnet", "status": 400]))]], token: T)
         check("Vultr open: IPv6 that fails is told", err(run { try await make(s).open(PortRule(fromPort: 22, toPort: 22, protocol: "tcp"), in: f, note: "x") }), .api(.vultr, "Invalid subnet"))
+        // a rule put back as it was (an office's address), the half that is missing only, never "source:…"
+        s = Stub(["POST /firewalls/\(grp)/rules": [(201, "{}")]], token: T)
+        _ = ok(run { try await make(s).open(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp", cidrs: ["203.0.113.4/32"], ipv6Cidrs: ["2001:db8::/48"], ours: true), in: f, note: "VPN Sync: WireGuard") })
+        check("Vultr open: a narrowed rule with its own sources", s.reqs.map(\.body), [
+            canon(#"{"ip_type":"v4","protocol":"udp","subnet":"203.0.113.4","subnet_size":32,"port":"51820","notes":"VPN Sync: WireGuard"}"#),
+            canon(#"{"ip_type":"v6","protocol":"udp","subnet":"2001:db8::","subnet_size":48,"port":"51820","notes":"VPN Sync: WireGuard"}"#)])
+        s = Stub(["POST /firewalls/\(grp)/rules": [(201, "{}")]], token: T)
+        _ = ok(run { try await make(s).open(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp", cidrs: ["0.0.0.0/0"], ipv6Cidrs: []), in: f, note: "VPN Sync: WireGuard") })
+        check("Vultr open: IPv4 only, where IPv6 is open already", s.reqs.map(\.body), [canon(#"{"ip_type":"v4","protocol":"udp","subnet":"0.0.0.0","subnet_size":0,"port":"51820","notes":"VPN Sync: WireGuard"}"#)])
+        s = Stub(["POST /firewalls/\(grp)/rules": [(201, "{}")]], token: T)
+        check("Vultr open: a source it can't write", err(run { try await make(s).open(PortRule(fromPort: 1, toPort: 1, protocol: "udp", cidrs: ["0.0.0.0/0", "source:cloudflare"]), in: f, note: "x") }), .unreadable(.vultr))
+        check("Vultr open: and nothing was sent", s.reqs.count, 0)
         s = Stub(["DELETE /firewalls/\(grp)/rules/3": [(204, "")], "DELETE /firewalls/\(grp)/rules/4": [(204, "")]], token: T)
         _ = ok(run { try await make(s).close(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp", firewall: grp, ours: true, ids: ["3", "4"]), in: f) })
         check("Vultr close: each id", s.lines, ["DELETE /firewalls/\(grp)/rules/3", "DELETE /firewalls/\(grp)/rules/4"])
