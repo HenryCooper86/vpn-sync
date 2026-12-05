@@ -131,6 +131,15 @@ listening() { # listening PROTO PORT [ADDRESS]
 	[[ -n "$s" && ( -z "${3:-}" || "$s" == *[[:space:]]"${3:-}:$2"[[:space:]]* ) ]]
 }
 wait_listening() { for _ in 1 2 3 4 5 6 7 8 9 10; do listening "$1" "$2" && return 0; sleep 1; done; return 1; }
+# listens_over PROTO PORT 4|6: something listens on that port over IPv4 (or IPv6). ss writes a socket for both
+# (an IPv6 one that takes IPv4 too) as *:PORT, one for IPv6 only as [::]:PORT
+listens_over() {
+	local f=-Hlun; [[ $1 == tcp ]] && f=-Hltn
+	ss $f "sport = :$2" 2>/dev/null | awk -v p="$2" -v v="$3" '
+		{ a = $4; if (substr(a, length(a) - length(p)) != ":" p) next; a = substr(a, 1, length(a) - length(p) - 1); sub(/%.*/, "", a)
+		  if (a == "*" || (v == 4 && a ~ /^[0-9.]+$/) || (v == 6 && a ~ /^\[[0-9a-fA-F:.]+\]$/)) f = 1 }
+		END { exit !f }'
+}
 # SSH's second port (vpn-ssh-port); nothing when it's off
 SSH2_DIR=${SSH2_DIR:-/etc/vpn-sync/ssh}
 ssh2_port() { cat "$SSH2_DIR/port" 2>/dev/null || true; }
@@ -288,6 +297,141 @@ ddns_name() { local n; n=$(awk -F= '$1=="name" {print $2; exit}' "$DDNS_CONF" 2>
 profile_host() {
 	local n; n=$(ddns_name)
 	if [[ -n "$n" ]]; then echo "$n"; else public_ipv4 "${1:-}"; fi
+}
+
+# ---- IPv6 (vpn-ipv6): the server's public IPv6 address as a second way in, off until it's turned on. Its
+# settings have the address in use (address=), and what was changed to listen on IPv6 (xray=1, firewall=1)
+IPV6_CONF=${IPV6_CONF:-/etc/vpn-sync/ipv6.conf}
+# shellcheck disable=SC2034  # (vpn-endpoint-sync reads it)
+IPV6_MARK="# vpn-sync: IPv6"                    # in an OpenVPN profile, before its IPv6 "remote" line
+IPV6_CHECK=${VPN_IPV6_CHECK:-https://api6.ipify.org https://ipv6.icanhazip.com}
+ipv6_on() { [[ -f "$IPV6_CONF" ]]; }
+ipv6_get() { awk -F= -v k="$1" '$1==k { sub(/^[^=]*=/, ""); print; exit }' "$IPV6_CONF" 2>/dev/null || true; }
+# a global unicast IPv6 address (2000::/3), as ip writes it: lower case, shortened
+is_ipv6() { [[ "$1" =~ ^[23][0-9a-f]{0,3}:[0-9a-f:]*$ && "$1" == *:*:* && ${#1} -le 39 ]]; }
+ipv6_addr() { local a; a=$(ipv6_get address); ! is_ipv6 "$a" || echo "$a"; }
+# the server's own global IPv6 addresses that last (not temporary ones, nor those going away or not usable yet),
+# the one it sends from first; with "all", the temporary ones too
+ipv6_local() {
+	local first stable
+	stable=$(ip -6 -o addr show scope global 2>/dev/null | awk -v all="${1:-}" '!/ deprecated| tentative| dadfailed/ && (all != "" || !/ temporary/) { sub(/\/.*/, "", $4); print tolower($4) }')
+	first=$(ip -6 route get 2001:4860:4860::8888 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") print tolower($(i + 1)) }')
+	has_line "$first" "$stable" || first=""
+	{ [[ -z "$first" ]] || echo "$first"; printf '%s\n' "$stable"; } \
+		| awk 'NF && !seen[$0]++' | while IFS= read -r a; do ! is_ipv6 "$a" || echo "$a"; done
+}
+# ipv6_now: the address in use when the server still has it, else the one it sends from; nothing when it has none
+ipv6_now() {
+	local l a; l=$(ipv6_local); a=$(ipv6_addr)
+	if [[ -n "$a" ]] && has_line "$a" "$l"; then echo "$a"; else head -n 1 <<< "$l"; fi
+}
+# detect_ipv6: the server's public IPv6 address as the internet sees it, when that is one of its own (prints it);
+# else why not, on stderr (69)
+detect_ipv6() {
+	local url a mine
+	mine=$(ipv6_local)
+	[[ -n "$mine" ]] || { echo "this server has no public IPv6 address" >&2; return 69; }
+	for url in $IPV6_CHECK; do
+		a=$(curl -6 -fsS -m 8 "$url" 2>/dev/null | tr -d '[:space:]') || a=""
+		a=$(python3 -I -c 'import ipaddress, sys
+try: print(ipaddress.IPv6Address(sys.argv[1]).compressed)
+except ValueError: pass' "$a" 2>/dev/null) || a=""
+		[[ -n "$a" ]] || continue
+		if is_ipv6 "$a" && has_line "$a" "$mine"; then echo "$a"; return 0; fi
+		# (a temporary address of its own, for privacy: one that lasts reaches it too)
+		if is_ipv6 "$a" && has_line "$a" "$(ipv6_local all)"; then head -n 1 <<< "$mine"; return 0; fi
+		echo "the internet sees this server's IPv6 address as $a, which isn't one of its own (it's translated on the way)" >&2; return 69
+	done
+	echo "this server has the IPv6 address $(head -n 1 <<< "$mine") but reaches nothing over IPv6" >&2; return 69
+}
+# the IPv6 address OpenVPN profiles get as their second "remote": with IPv6 on and no dynamic DNS name (a name
+# leads to both addresses already)
+profile_host6() { if ipv6_on && [[ -z "$(ddns_name)" ]]; then ipv6_addr; fi; }
+# ipv6_line [PROBLEM]: IPV6 on <address in use> <address now|-> <problem|-> | IPV6 off - <address it could use|-> -
+# (vpn-status and vpn-ipv6 status; nothing is asked of the network)
+ipv6_line() {
+	local a now why="${1:-}"
+	now=$(ipv6_now)
+	if ! ipv6_on; then printf 'IPV6\toff\t-\t%s\t-\n' "${now:--}"; return; fi
+	a=$(ipv6_addr)
+	if [[ -z "$why" && -n "$a" && "$now" != "$a" ]]; then
+		if [[ -n "$now" ]]; then why="the server has $now now, not $a"; else why="the server has no IPv6 address now"; fi
+	fi
+	printf 'IPV6\ton\t%s\t%s\t%s\n' "${a:--}" "${now:--}" "${why:--}"
+}
+# vpn_ports: PORT <vpn> <tcp|udp> <port> for each VPN (not SSH), and PORTRANGE <add-on> udp <from> <to>
+vpn_ports() {
+	local p f id
+	for f in "$OVPN_SERVER_CONF" "$OVPN_FALLBACK_CONF"; do
+		[[ -f "$f" ]] && printf 'PORT\topenvpn\t%s\t%s\n' "$(ovpn_proto "$f")" "$(ovpn_port "$f")"
+	done
+	if [[ -f "$WG_CONF" ]]; then
+		p=$(wg_port)
+		[[ -n "$p" ]] && printf 'PORT\twireguard\tudp\t%s\n' "$p"
+	fi
+	if have_reality 2>/dev/null; then
+		for p in $(reality_key port) $(reality_key xhttp); do printf 'PORT\treality\ttcp\t%s\n' "$p"; done
+	fi
+	for id in $(addon_ids); do
+		# shellcheck disable=SC2046
+		set -- $(addon_get "$id" PORTS)
+		while [[ $# -ge 2 ]]; do printf 'PORT\t%s\t%s\t%s\n' "$id" "$1" "$2"; shift 2; done
+		p=$(addon_hop "$id"); [[ -z "$p" ]] || printf 'PORTRANGE\t%s\tudp\t%s\t%s\n' "$id" "${p%-*}" "${p#*-}"
+	done
+	return 0
+}
+# ipv6_again: the firewall's IPv6 rules follow the ports (a tool that changed one runs it)
+ipv6_again() {
+	if ipv6_on && [[ -x /usr/local/sbin/vpn-ipv6 ]]; then /usr/local/sbin/vpn-ipv6 again 9>&- || echo "! the firewall's IPv6 rules weren't updated" >&2; fi
+	return 0
+}
+
+# OpenVPN on IPv6 too (vpn-ipv6): "local ::" takes the place of the address Nyr's installer gave it, which is kept in
+# the line before it; over UDP "multihome" has replies sent from the address a device wrote to.
+# ovpn_v6 on|off CONFIG: 0 changed, 1 failed, 2 nothing to do
+OVPN_V6_WAS="# vpn-sync IPv6, was:"
+OVPN_V6_MH="# vpn-sync IPv6: multihome"
+ovpn_v6() {
+	local f="$2" l rc=2
+	[[ -f "$f" ]] || return 2
+	if [[ $1 == on ]]; then
+		if ! grep -q "^$OVPN_V6_WAS" "$f"; then
+			l=$(awk '$1=="local" {print $2; exit}' "$f")
+			if [[ "$l" != *:* ]]; then
+				awk -v was="$OVPN_V6_WAS" -v l="$l" '
+					l == "" && NR == 1 { print was " (none)"; print "local ::" }
+					l != "" && !done && $1 == "local" { print was " " $0; print "local ::"; done = 1; next }
+					{ print }' "$f" > "$f.vpnsync-new" && cat "$f.vpnsync-new" > "$f" || { rm -f "$f.vpnsync-new"; return 1; }
+				rm -f "$f.vpnsync-new"; rc=0
+			fi
+		fi
+	elif grep -q "^$OVPN_V6_WAS\|^$OVPN_V6_MH" "$f"; then
+		awk -v was="$OVPN_V6_WAS" -v mh="$OVPN_V6_MH" '
+			skip != "" { s = skip; skip = ""; if ($0 == s) next }
+			index($0, was " ") == 1 { l = substr($0, length(was) + 2); if (l != "(none)") print l; skip = "local ::"; next }
+			$0 == mh { skip = "multihome"; next }
+			{ print }' "$f" > "$f.vpnsync-new" && cat "$f.vpnsync-new" > "$f" || { rm -f "$f.vpnsync-new"; return 1; }
+		rm -f "$f.vpnsync-new"; rc=0
+	fi
+	ovpn_mh "$f" && rc=0
+	[[ $rc -ne 1 ]] || return 1
+	return $rc
+}
+# ovpn_mh CONFIG: "multihome" there when OpenVPN listens on IPv6 for VPN Sync over UDP, and not otherwise (vpn-set-port
+# and vpn-openvpn-fallback run it after a change of protocol). 0 changed, 1 not
+ovpn_mh() {
+	local f="$1" want=0 has=0
+	grep -q "^$OVPN_V6_WAS" "$f" && [[ "$(ovpn_proto "$f")" == udp ]] && want=1
+	grep -qxF "$OVPN_V6_MH" "$f" && has=1
+	[[ $want != "$has" ]] || return 1
+	if [[ $want == 1 ]]; then
+		grep -qx 'multihome' "$f" && return 1          # (one of its own)
+		[[ -z "$(tail -c 1 "$f")" ]] || echo >> "$f"
+		printf '%s\nmultihome\n' "$OVPN_V6_MH" >> "$f"
+	else
+		awk -v mh="$OVPN_V6_MH" '$0 == mh { skip = 1; next } skip { skip = 0; if ($0 == "multihome") next } { print }' "$f" > "$f.vpnsync-new" \
+			&& cat "$f.vpnsync-new" > "$f"; rm -f "$f.vpnsync-new"
+	fi
 }
 
 # gh_latest_page REPO: where the release page's "latest" leads (not checked: the caller does)
