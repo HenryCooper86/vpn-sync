@@ -44,6 +44,8 @@ struct AddonsSheet: View {
     @State private var confirmRemove: CatalogItem?
     @State private var custom = false
     @State private var done: String?
+    /// counting each device's data on the sing-box add-ons (vpn-addon count status): COUNT, COUNTER
+    @State private var count: [String: [String]] = [:]
 
     private var vpns: [CatalogItem] { catalog.filter { $0.kind == "vpn" } }
     private var services: [CatalogItem] { catalog.filter { $0.kind == "service" } }
@@ -63,6 +65,7 @@ struct AddonsSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         section("VPNs", vpns)
+                        countRow
                         SubscriptionSwitch(server: server)
                         section("Services", services)
                         customSection
@@ -190,6 +193,56 @@ struct AddonsSheet: View {
         await loadInfo("hysteria2")
     }
 
+    /// Each device's data on Hysteria2, Shadowsocks and TUIC: counted by a small program on the server, or not.
+    @ViewBuilder private var countRow: some View {
+        if vpns.contains(where: { $0.installed && UsageState.countable.contains($0.id) }), let on = count["COUNT"]?.first {
+            let counter = count["COUNTER"] ?? []
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Each device's data").font(.callout)
+                    Text("Counted on Hysteria2, Shadowsocks and TUIC like on the other VPNs, for usage, limits, pauses and alerts. A small program on the server counts it (about 20 MB of memory); they start again for a moment when it's turned on or off.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if on == "on", counter.first == "failed" {
+                        Text("The counter has stopped. Turn counting off and on again.").font(.caption).foregroundStyle(.red)
+                    }
+                }
+                Spacer(minLength: 10)
+                if on == "on" {
+                    if counter.first == "active", let mem = counter.dropFirst().first.flatMap({ Int64($0) }), mem > 0 {
+                        Text("On · the counter uses \(formatBytes(mem))").font(.caption).foregroundStyle(.green).monospacedDigit()
+                    }
+                    Button("Stop Counting") { Task { await setCount(false) } }.disabled(working != nil)
+                } else {
+                    Button("Count Data") { Task { await setCount(true) } }.disabled(working != nil)
+                }
+            }
+            .padding(12)
+            .glassPanel(14)
+        }
+    }
+    private func loadCount() async {
+        let (code, out) = await m.runCLI(["addon", server, "count", "status"], quiet: true)
+        guard code == 0 else { count = [:]; return }
+        var c: [String: [String]] = [:]
+        for l in out.split(separator: "\n") {
+            let f = l.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            if f.count >= 2, f[0] == "COUNT" || f[0] == "COUNTER" { c[f[0]] = Array(f.dropFirst()) }
+        }
+        count = c
+    }
+    private func setCount(_ on: Bool) async {
+        working = "count"; error = nil; done = nil
+        let (code, out) = await m.cli(["addon", server, "count", on ? "on" : "off"],
+                                      label: on ? String(localized: "Turning on counting on \(server)…") : String(localized: "Turning off counting on \(server)…"))
+        working = nil
+        if code == 0 {
+            done = on ? String(localized: "Each device's data on Hysteria2, Shadowsocks and TUIC is counted from now on.")
+                      : String(localized: "Data on Hysteria2, Shadowsocks and TUIC isn't counted any more.")
+            await m.reloadAsync()
+        } else { error = m.toolError(server, out) }
+        await loadCount()
+    }
+
     /// The panel address and login of a service (AdGuard Home, Netdata).
     private func infoBlock(_ i: [String: String]) -> some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -264,6 +317,7 @@ struct AddonsSheet: View {
             guard f.count >= 7, f[0] == "CATALOG" else { return nil }
             return CatalogItem(id: f[1], kind: f[2], installed: f[3] == "1", ports: f[4], name: AddonText.name(f[1], f[5]), desc: AddonText.about(f[1], f[6]))
         }
+        if catalog.contains(where: { $0.installed && UsageState.countable.contains($0.id) }) { await loadCount() }
     }
 
     private func loadInfo(_ id: String) async {

@@ -18775,6 +18775,116 @@
           }
         }
       }
+    },
+    "Data on %@ is counted when counting is switched on.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的流量在开启统计后才会计算。"
+          }
+        }
+      }
+    },
+    "Each device's data": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每台设备的流量"
+          }
+        }
+      }
+    },
+    "Counted on Hysteria2, Shadowsocks and TUIC like on the other VPNs, for usage, limits, pauses and alerts. A small program on the server counts it (about 20 MB of memory); they start again for a moment when it's turned on or off.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "像其他 VPN 一样统计 Hysteria2、Shadowsocks 和 TUIC 上的流量，用于用量、限额、暂停和提醒。由服务器上的一个小程序来统计（约占 20 MB 内存）；开启或关闭时，它们会短暂重启。"
+          }
+        }
+      }
+    },
+    "The counter has stopped. Turn counting off and on again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "计数程序已停止。请关闭统计后再重新开启。"
+          }
+        }
+      }
+    },
+    "On · the counter uses %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已开启 · 计数程序占用 %@"
+          }
+        }
+      }
+    },
+    "Stop Counting": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止统计"
+          }
+        }
+      }
+    },
+    "Count Data": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "统计流量"
+          }
+        }
+      }
+    },
+    "Turning on counting on %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在 %@ 上开启统计…"
+          }
+        }
+      }
+    },
+    "Turning off counting on %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在 %@ 上关闭统计…"
+          }
+        }
+      }
+    },
+    "Each device's data on Hysteria2, Shadowsocks and TUIC is counted from now on.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从现在起，Hysteria2、Shadowsocks 和 TUIC 上每台设备的流量都会被统计。"
+          }
+        }
+      }
+    },
+    "Data on Hysteria2, Shadowsocks and TUIC isn't counted any more.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hysteria2、Shadowsocks 和 TUIC 上的流量不再统计。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -71,6 +71,8 @@ OpenVPN running since|OpenVPN;choose:Restart OpenVPN…;Restart	vpn-sync service
 Add a VPN or service;Install	vpn-sync addon Tokyo install shadowsocks
 Add a VPN or service;Turn On	vpn-sync addon Tokyo hop hysteria2 on 20000-20199
 Add a VPN or service;Remove;Remove	vpn-sync addon Tokyo uninstall hysteria2
+Add a VPN or service;Count Data	vpn-sync addon Tokyo count on
+Add a VPN or service;Count Data;Stop Counting	vpn-sync addon Tokyo count on	vpn-sync addon Tokyo count off
 
 # ports
 The ports Tokyo listens on|Ports;choose:Check Now	vpn-sync probe-info Tokyo	menus: vpn-sync reach Tokyo

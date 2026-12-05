@@ -174,6 +174,17 @@ case "addon":
                   "CATALOG\ttuic\tvpn\t0\tudp 8445\tTUIC v5\tQUIC with BBR congestion control, low latency."] { say(l) }
     } else if args.count > 3 && args[2] == "info" && args[3] == "hysteria2" {
         say("PORTS=udp 8444")
+    } else if args.count > 3 && args[2] == "count" {
+        // each device's data on Hysteria2: off until it's turned on
+        let counting = securedMark("count-" + args[1])
+        switch args[3] {
+        case "on": FileManager.default.createFile(atPath: counting, contents: nil); say("each device's data on the sing-box add-ons is counted"); say("COUNT=on")
+        case "off": try? FileManager.default.removeItem(atPath: counting); say("the sing-box add-ons' data isn't counted"); say("COUNT=off")
+        default:
+            let on = FileManager.default.fileExists(atPath: counting)
+            for l in ["COUNT\t\(on ? "on" : "off")", "COUNTER\t\(on ? "active\t19300000" : "none\t0")",
+                      "COUNTED\thysteria2\t\(on ? "yes\t\(Int(Date().timeIntervalSince1970) - 86400)" : "no\t0")\t0\t0"] { say(l) }
+        }
     } else if args.count > 3 && args[2] == "info" {
         for l in ["PANEL=http://10.7.0.1", "USER=admin", "PASSWORD=demo-password", "NOTE=Open the panel while connected to this server's VPN."] { say(l) }
     }
