@@ -76,8 +76,8 @@ jobs:
           tests/test_mac_sources.sh
           old=$(ls -d /Applications/Xcode_26*.app | sort -V | head -n 1); echo "$old"
           DEVELOPER_DIR="$old/Contents/Developer" tests/test_mac_sources.sh
-      - name: The Mac app
-        run: app/build.sh
+      - name: The Mac app, for Apple silicon and Intel (nothing is installed)
+        run: app/build.sh --no-install --out "$RUNNER_TEMP/out"
       - name: The iPhone app
         run: |
           set -o pipefail
