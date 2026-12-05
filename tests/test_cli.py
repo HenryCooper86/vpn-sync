@@ -482,7 +482,8 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         for words, offered in ((("status", ""), ["home", "tokyo"]), (("tokyo", ""), ["home", "tokyo"]), (("--check", "tokyo", ""), ["home", "tokyo"]), (("doctor", "tokyo", ""), ["home", "tokyo"]),
                                (("pause", "tokyo", ""), ["laptop", "phone", "tv"]), (("limit", "tokyo", "phone", ""), ["--action", "--clear", "--daily", "--monthly"]),
                                (("update", "tokyo", ""), ["apply", "check", "security", "status", "tools"]), (("update", "tokyo", "apply", ""), ["all", "sing-box", "xray"]),
-                               (("server", ""), ["add", "edit", "hostkey", "install", "list", "probe", "remove", "rename"]), (("server", "remove", ""), ["home", "tokyo"]),
+                               (("server", ""), ["add", "edit", "hostkey", "install", "list", "probe", "remove", "rename", "uninstall"]), (("server", "remove", ""), ["home", "tokyo"]), (("server", "uninstall", ""), ["home", "tokyo"]),
+                               (("server", "uninstall", "tokyo", ""), ["--dry-run", "--with-addons", "--yes"]),
                                (("server", "add", "x", "--key", ""), ["FILES"]), (("backup", "tokyo", ""), ["FILES"]), (("restore", ""), ["home", "tokyo"]),
                                (("ports", "set", "tokyo", ""), ["openvpn", "reality", "wireguard"]), (("ports", "set", "tokyo", "openvpn", ""), []), (("ports", "set", "tokyo", "openvpn", "443", ""), ["tcp", "udp"]),
                                (("ports", "fallback", "tokyo", "on", ""), ["tcp", "udp"]), (("aws", "stop", ""), ["home", "tokyo"]), (("aws", "set", ""), []),
@@ -1754,6 +1755,75 @@ class Rekey(Calls):
 
     def test_a_lost_connection(self):
         self.ssh([["test -x", 0, ""], ["vpn-rekey tv", 255, ""]]); rc, out = self.run_cli("rekey", "tokyo", "tv"); self.assertNotEqual(rc, 0); self.assertIn("isn't known", out)
+
+
+class Uninstall(Calls):
+    PLAN = "VPN Sync is taken off this server. What goes:\n  its tools\nWhat stays:\n  OpenVPN, as it is, with its profiles\n"
+
+    def ran(self): return [c for c in self.cmds("vpn-uninstall") if c.startswith("/usr/local/sbin/")]
+
+    def test_the_list_first_and_nothing_changed_with_a_dry_run(self):
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, self.PLAN], ["vpn-uninstall", 0, "gone\n"]])
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out); self.assertIn(self.PLAN, out)
+        self.assertEqual(self.ran(), ["/usr/local/sbin/vpn-uninstall --dry-run"])
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--with-addons", "--dry-run"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.ran()[-1], "/usr/local/sbin/vpn-uninstall --dry-run --with-addons")
+        self.assertEqual([c for c in self.ran() if "--dry-run" not in c], [])
+
+    def test_taking_it_off(self):
+        self.put(self.conf + "/tokyo.probe", "keys"); self.put(self.conf + "/tokyo.conf", self.get(self.conf + "/tokyo.conf") + "ALT_PORT=8447\n")
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, self.PLAN], ["vpn-uninstall", 0, "  its timers are gone\nVPN Sync is off this server.\n"]])
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.ran(), ["/usr/local/sbin/vpn-uninstall --dry-run", "/usr/local/sbin/vpn-uninstall"])
+        for said in (self.PLAN, "its timers are gone\n", "vpn-sync server remove tokyo forgets it", "vpn-sync server install tokyo puts the tools back"): self.assertIn(said, out)
+        # what stays on this Mac: its entry and profiles; what goes: the keys for the checks, and the second SSH port it used
+        self.assertFalse(os.path.exists(self.conf + "/tokyo.probe")); self.assertTrue(os.path.exists(self.conf + "/tokyo.conf")); self.assertNotIn("ALT_PORT", self.get(self.conf + "/tokyo.conf"))
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--with-addons", "--yes"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.ran()[-1], "/usr/local/sbin/vpn-uninstall --with-addons")
+        # the words in any order; and nothing else
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes", "--now"); self.assertNotEqual(rc, 0); self.assertIn("usage: vpn-sync server uninstall", out)
+        rc, out = self.run_cli("server", "uninstall"); self.assertNotEqual(rc, 0); self.assertIn("usage: vpn-sync server uninstall", out)
+        rc, out = self.run_cli("server", "uninstall", "nowhere", "--yes"); self.assertNotEqual(rc, 0); self.assertIn("no server named 'nowhere'", out)
+
+    def test_in_a_terminal_it_asks_first(self):
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, self.PLAN], ["vpn-uninstall", 0, "gone\n"]])
+        for answer, ran in (("n\r", False), ("\r", False), ("y\r", True)):
+            self.put(self.fake + "/ssh.log", "")
+            t = Term(self, args=("server", "uninstall", "tokyo"))
+            try:
+                shown = t.expect("Take VPN Sync off tokyo? [y/N]"); self.assertIn("What stays:", shown)
+                t.keys(*answer[:-1], "enter"); t.expect("nothing was changed" if not ran else "forgets it")
+            finally: t.close()
+            self.assertEqual("/usr/local/sbin/vpn-uninstall" in self.ran(), ran, answer)
+        # (--yes: without)
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes"); self.assertEqual(rc, 0); self.assertNotIn("[y/N]", out)
+
+    def test_what_went_wrong(self):
+        # tools from before: they don't have it
+        self.ssh([["test -x", 1, ""]]); rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes")
+        self.assertNotEqual(rc, 0); self.assertIn("its server tools are too old (run: vpn-sync server install tokyo)", out); self.assertEqual(self.ran(), [])
+        # some of it is left: the tool says so, and so does the exit code; this Mac keeps what it has until it's done
+        self.put(self.conf + "/tokyo.probe", "keys")
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, self.PLAN], ["vpn-uninstall", 70, "! BBR is removed didn't work: no\n"]])
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes"); self.assertEqual(rc, 70, out); self.assertIn("BBR is removed didn't work", out); self.assertIn("still partly on tokyo", out)
+        self.assertTrue(os.path.exists(self.conf + "/tokyo.probe")); self.assertNotIn("puts the tools back", out)
+        # a lost connection is said, and the exit isn't a success
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, self.PLAN], ["vpn-uninstall", 255, ""]])
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes"); self.assertNotEqual(rc, 0); self.assertIn("lost the connection to tokyo", out)
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 255, ""]])
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--dry-run"); self.assertNotEqual(rc, 0); self.assertIn("lost the connection to tokyo", out)
+
+
+class UninstallFirewall(Firewall):
+    def test_the_providers_firewall_keeps_what_is_in_use(self):
+        self.aws({"get-instance-port-states": {"portStates": [rule("tcp", 80), rule("tcp", 8446), rule("tcp", 8447)]}})
+        for snap, closed in (("SNAPSHOT\t1\nPORT\tssh2\ttcp\t8447\n", {8446, 8447}), ("SNAPSHOT\t1\nPORT\treality\ttcp\t8447\n", {8446})):
+            self.put(self.conf + "/tokyo.sub-ports", "8446\n"); self.put(self.conf + "/tokyo.ssh-port", "8447\n"); self.put(self.fake + "/aws.log", "")
+            self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, "What goes:\n"], ["vpn-status", 0, snap], ["vpn-uninstall", 0, "gone\n"]])
+            rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes"); self.assertEqual(rc, 0, out)
+            self.assertEqual({c[2] for c in self.changes() if c[0] == "close"}, closed, out)
+            self.assertEqual((self.get(self.conf + "/tokyo.sub-ports"), self.get(self.conf + "/tokyo.ssh-port")), ("", ""))
+            if 8447 not in closed: self.assertIn("TCP 8447 stays open (still in use)", out)
 
 
 class SSHPort(Firewall):

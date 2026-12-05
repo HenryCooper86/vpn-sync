@@ -1,0 +1,216 @@
+#!/usr/bin/env bash
+# vpn-uninstall — take VPN Sync off this server. Nothing a device is connected through stops.
+#   vpn-uninstall [--dry-run] [--with-addons]
+#   --dry-run      says what would go and what stays, and changes nothing
+#   --with-addons  also takes out VLESS + Reality and the add-ons VPN Sync installed, each with its own
+#                  uninstall (what they need to be taken out is still here until they are)
+#
+# OpenVPN and WireGuard stay exactly as they are, with their profiles and the WireGuard peers of the
+# devices. VLESS + Reality and the add-ons keep running, unmanaged, unless --with-addons says otherwise.
+# What goes is what VPN Sync added around them: its tools and timers, the firewall block and the speed
+# caps (so paused and capped devices are free again), its counters, limits and report data, the second
+# SSH port, subscriptions (every subscription address stops working), alert settings, WireGuard's check
+# peers, and its settings. Backups in /root/vpn-sync-backups stay, and the helper packages.
+# It can be run again: what is gone is skipped. When something couldn't be taken out, the rest is done,
+# this tool and its helpers stay, and it exits 70 (run it again to finish).
+# Exit codes: 64 usage, 70 something is left, 75 another change is under way.
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
+require_root
+
+TOOLS="vpn-add-client vpn-addon vpn-backup vpn-endpoint-sync vpn-export-profiles vpn-notify vpn-openvpn-fallback vpn-probe-info vpn-reality vpn-rekey vpn-remove-client vpn-report vpn-service vpn-set-port vpn-ssh-port vpn-status vpn-sub vpn-uninstall vpn-update vpn-usage"
+SBIN=/usr/local/sbin SYSD=/etc/systemd/system
+UNITS="vpn-endpoint-sync.service vpn-endpoint-sync.timer vpn-usage.service vpn-usage.timer vpn-upkeep.service vpn-upkeep.timer"
+STATE=/var/lib/vpn-sync USAGE_DIR=/var/lib/vpn-sync/usage ETC=/etc/vpn-sync
+POLICY="limits paused expiry people plimits pexpiry hours caps allow"      # *.tsv in USAGE_DIR: what pauses and caps devices
+PROBES="VPNSYNC_PROBE VPNSYNC_PROBE_IPHONE"
+
+dry=0 addons=0
+for a in "$@"; do
+	case "$a" in
+		--dry-run) dry=1 ;;
+		--with-addons) addons=1 ;;
+		*) show_usage >&2; exit 64 ;;
+	esac
+done
+
+# ---- what is here
+tools_here() { local t; for t in $TOOLS; do [[ -e "$SBIN/$t" ]] && echo "$t"; done; return 0; }
+units_here() { local u; for u in $UNITS; do [[ -e "$SYSD/$u" ]] && echo "$u"; done; return 0; }
+tsv_names() { [[ -s "$USAGE_DIR/$1.tsv" ]] && cut -f1 "$USAGE_DIR/$1.tsv" | sort -u | paste -sd, - | sed 's/,/, /g'; return 0; }
+caps_names() { [[ -s "$USAGE_DIR/caps.tsv" ]] && awk -F'\t' '$2 > 0 || $3 > 0 {print $1}' "$USAGE_DIR/caps.tsv" | sort -u | paste -sd, - | sed 's/,/, /g'; return 0; }
+probe_marks() { local m; for m in $PROBES; do grep -qxF "# $m" "$WG_CONF" 2>/dev/null && echo "$m"; done; return 0; }
+ssh2_on() { [[ -d "$SSH2_DIR" || -e "$SYSD/vpnsync-ssh.service" ]]; }
+sub_here() { [[ -d "$SUB_DIR" || -d /var/lib/vpn-sync-sub || -e "$SYSD/vpnsync-sub.service" ]]; }
+reality_name() { have_reality && echo "VLESS + Reality"; return 0; }
+addon_names() { local id; for id in $(addon_ids); do addon_get "$id" NAME; done; return 0; }
+# the files of ours that what stays runs: an add-on's unit that starts a script from here (AmneziaWG)
+keep_files() {
+	local f g
+	{ grep -hoE '/usr/local/lib/vpn-sync/[A-Za-z0-9_./-]+' "$SYSD"/*.service 2>/dev/null || true; } | sort -u | while read -r f; do
+		[[ -f "$f" ]] || continue
+		echo "$f"; echo "$LIB_DIR/common.sh"
+		{ grep -hoE '/usr/local/lib/vpn-sync/[A-Za-z0-9_./-]+\.sh' "$f" 2>/dev/null || true; } | while read -r g; do echo "$g"; done
+	done | sort -u
+}
+other_files() { # the rest of /etc/vpn-sync: all but what add-ons keep
+	local f
+	for f in "$ETC"/* "$ETC"/.[!.]*; do [[ -e "$f" ]] || continue; case "${f##*/}" in addons|firewall) ;; *) echo "$f" ;; esac; done
+}
+
+# ---- the plan
+plan() {
+	local n p c names
+	echo "VPN Sync is taken off this server. What goes:"
+	n=$(tools_here | wc -l)
+	[[ $n -eq 0 && -z "$(lib_files)" ]] || echo "  its tools ($n in $SBIN, and $LIB_DIR) and its timers (usage, endpoint, upkeep)"
+	p=$(tsv_names paused); c=$(caps_names)
+	[[ -z "$p" ]] || echo "  paused devices are un-paused: $p"
+	[[ -z "$c" ]] || echo "  speed caps are lifted: $c"
+	[[ ! -d "$USAGE_DIR" && ! -d "$STATE" ]] || echo "  its firewall block, counters, limits, last days, hours and report data ($STATE)"
+	if sub_here; then echo "  subscriptions: the file server and its certificate; every subscription address stops working"; fi
+	if ssh2_on; then echo "  SSH's second port (TCP $(ssh2_port))"; fi
+	n=$(probe_marks | wc -l)
+	[[ $n -eq 0 ]] || echo "  WireGuard's peer for reachability checks ($n; no device)"
+	[[ ! -f "$ETC/notify.json" ]] || echo "  alert settings"
+	[[ ! -f /etc/vpn-sync.conf ]] || echo "  its settings (/etc/vpn-sync.conf)"
+	if [[ $addons -eq 1 ]]; then
+		names=$(reality_name; addon_names)
+		[[ -z "$names" ]] || echo "  with their own uninstall: $(paste -sd, <<< "$names" | sed 's/,/, /g')"
+	fi
+	echo "What stays:"
+	[[ ! -f "$OVPN_SERVER_CONF" ]] || echo "  OpenVPN, as it is, with its profiles"
+	[[ ! -f "$WG_CONF" ]] || echo "  WireGuard, as it is, with its profiles and every device's peer"
+	if [[ $addons -eq 0 ]]; then
+		names=$(reality_name; addon_names)
+		[[ -z "$names" ]] || echo "  running as they are, but no longer managed: $(paste -sd, <<< "$names" | sed 's/,/, /g')"
+	fi
+	keep_files | sed 's/^/  (needed by what stays) /' | sed '/common.sh$/d'
+	[[ ! -d "$BACKUP_DIR" ]] || echo "  backups in $BACKUP_DIR"
+	echo "  the helper packages (expect, qrencode, python3, vnstat)"
+	echo "The Mac keeps this server's entry and its profiles; vpn-sync server install puts the tools back."
+}
+
+# the files in the library folder that nothing that stays needs
+lib_files() { local k; [[ -d "$LIB_DIR" ]] || return 0; k=$(keep_files); find "$LIB_DIR" -type f | while read -r f; do has_line "$f" "$k" || echo "$f"; done; }
+nothing_here() {
+	[[ -z "$(tools_here)$(units_here)$(lib_files)" && ! -d "$STATE" && ! -d /var/lib/vpn-sync-sub && ! -f /etc/vpn-sync.conf ]] \
+		&& [[ -z "$(other_files)" ]] && ! ssh2_on && ! sub_here && [[ -z "$(probe_marks)" && ! -e "$WG_CONF.vpnsync-probe.bak" ]] \
+		&& { [[ $addons -eq 0 ]] || [[ -z "$(reality_name)$(addon_names)" ]]; }
+}
+
+if [[ $dry -eq 1 ]]; then
+	if nothing_here; then echo "Nothing of VPN Sync is left on this server."; else plan; fi
+	exit 0
+fi
+
+# ---- doing it
+trap '' PIPE HUP          # (the caller may have come through the second SSH port)
+take_lock
+if nothing_here; then echo "Nothing of VPN Sync is left on this server."; exit 0; fi
+bad=()
+say() { printf '%s\n' "$*" 2>/dev/null || true; }
+# try WHAT COMMAND...: what the command says is only shown when it fails
+try() {
+	local what="$1" out; shift
+	if out=$("$@" 2>&1 9>&-); then say "  $what"; else bad+=("$what"); echo "! $what didn't work: ${out##*$'\n'}" >&2; fi
+}
+
+# the timers, so that nothing counts, pauses or looks anything up while this runs
+for u in vpn-usage.timer vpn-endpoint-sync.timer vpn-upkeep.timer; do systemctl disable --now "$u" >/dev/null 2>&1 || true; done
+for u in vpn-usage.service vpn-endpoint-sync.service vpn-upkeep.service; do systemctl stop "$u" >/dev/null 2>&1 || true; done
+say "  stopped its timers"
+
+# paused devices get internet, capped ones their speed, and the ones taken out of Reality and the add-ons come back:
+# all that is settled from these files, so they're emptied and vpn-usage sets the server to what they say
+if [[ -x "$SBIN/vpn-usage" && -d "$USAGE_DIR" ]]; then
+	for f in $POLICY; do : > "$USAGE_DIR/$f.tsv"; done
+	try "devices are free and at full speed" timeout 180 "$SBIN/vpn-usage" collect
+fi
+# whatever is still there (a vpn-usage that couldn't, or one that's gone)
+for ipt in iptables ip6tables; do
+	command -v "$ipt" >/dev/null || continue
+	for _ in $(seq 20); do "$ipt" -w 5 -D FORWARD -j VPNSYNC-BLOCK 2>/dev/null || break; done
+	"$ipt" -w 5 -F VPNSYNC-BLOCK 2>/dev/null && "$ipt" -w 5 -X VPNSYNC-BLOCK 2>/dev/null || true
+done
+if [[ -s /run/vpn-sync-caps ]] && command -v tc >/dev/null; then       # (the interfaces vpn-usage set caps on; its qdisc has the handle 5653:)
+	while IFS=$'\t' read -r k i _; do
+		[[ "$k" == I && "$i" =~ ^[A-Za-z0-9_.-]{1,15}$ && -e "/sys/class/net/$i" ]] || continue
+		if tc qdisc show dev "$i" 2>/dev/null | grep -qF "qdisc htb 5653: root"; then tc qdisc del dev "$i" root 2>/dev/null || true; fi
+		tc filter del dev "$i" ingress pref 22099 2>/dev/null || true; tc filter del dev "$i" ingress pref 22100 2>/dev/null || true
+		if [[ -z "$(tc filter show dev "$i" ingress 2>/dev/null)" ]]; then tc qdisc del dev "$i" ingress 2>/dev/null || true; fi
+	done < /run/vpn-sync-caps
+fi
+# anyone still taken out of Reality or an add-on (set when they were paused)
+if mapfile -t held < <(held_names) && [[ ${#held[@]} -gt 0 ]]; then
+	if have_reality && [[ -x "$SBIN/vpn-reality" ]]; then try "devices are back on Reality" "$SBIN/vpn-reality" unsuspend "${held[@]}"; fi
+	if [[ -n "$(addon_ids)" && -x "$SBIN/vpn-addon" ]]; then try "devices are back on the add-ons" "$SBIN/vpn-addon" users unsuspend "${held[@]}"; fi
+fi
+
+# subscriptions and SSH's second port, each with its own way out
+if sub_here; then
+	if [[ -x "$SBIN/vpn-sub" ]]; then try "subscriptions are off" "$SBIN/vpn-sub" disable; else try "subscriptions are off" bash -c 'systemctl disable --now vpnsync-sub vpnsync-sub-renew.timer; rm -rf /etc/vpn-sync/sub /var/lib/vpn-sync-sub /etc/systemd/system/vpnsync-sub*; systemctl daemon-reload; userdel vpnsync-sub'; fi
+	fw_close sub || true
+fi
+if ssh2_on; then
+	if [[ -x "$SBIN/vpn-ssh-port" ]]; then try "SSH's second port is closed" "$SBIN/vpn-ssh-port" off; else bad+=("SSH's second port"); echo "! SSH's second port: vpn-ssh-port is gone; run server install first" >&2; fi
+fi
+
+# WireGuard's peers for the checks: their blocks in wg0.conf, and on the running interface
+for m in $(probe_marks); do
+	pub=$(awk -v m="# $m" '$0==m {on=1} on && /^PublicKey/ {print $3; exit}' "$WG_CONF")
+	awk -v b="# $m" -v e="# ${m}_END" '
+		$0==b { skip=1; pend=0; next }
+		skip { if ($0==e) skip=0; next }
+		pend { print ""; pend=0 }
+		$0=="" { pend=1; next }
+		{ print }
+		END { if (pend) print "" }' "$WG_CONF" > "$WG_CONF.vpnsync-new" && cat "$WG_CONF.vpnsync-new" > "$WG_CONF"     # (keeps its owner and mode)
+	rm -f "$WG_CONF.vpnsync-new"
+	if [[ -n "$pub" ]] && command -v wg >/dev/null && ip link show wg0 >/dev/null 2>&1; then wg set wg0 peer "$pub" remove 2>/dev/null || true; fi
+	say "  WireGuard's check peer ($m) is out"
+done
+rm -f "$WG_CONF.vpnsync-probe.bak"
+
+# Reality and the add-ons, when they should go too
+if [[ $addons -eq 1 ]]; then
+	for id in $(addon_ids); do
+		if [[ -x "$SBIN/vpn-addon" ]]; then try "$(addon_get "$id" NAME) is removed" "$SBIN/vpn-addon" uninstall "$id"; else bad+=("$id"); fi
+	done
+	if have_reality; then
+		if [[ -x "$SBIN/vpn-reality" ]]; then try "VLESS + Reality is removed" "$SBIN/vpn-reality" uninstall; else bad+=(reality); fi
+	fi
+fi
+# (the firewall rules VPN Sync's tools opened for what it turned off; nothing else's)
+fw_close ssh2 || true
+
+# its timers and settings
+for u in $UNITS; do rm -f "${SYSD:?}/$u"; done
+systemctl daemon-reload || true
+systemctl reset-failed $UNITS >/dev/null 2>&1 || true
+rm -rf "${STATE:?}" /var/lib/vpn-sync-sub /etc/vpn-sync.conf /run/vpn-sync-caps /run/vpn-sync-held.sum
+while read -r f; do [[ -z "$f" ]] || rm -rf "${f:?}"; done < <(other_files)
+# what the add-ons that stay keep: their settings and the firewall rules to take them back
+if ! compgen -G "$ADDON_DIR/*.conf" >/dev/null; then rm -rf "${ADDON_DIR:?}"; fi
+rmdir "$FW_DIR" 2>/dev/null || true
+rmdir "$ETC" 2>/dev/null || true
+say "  its timers, settings, counters and report data are gone"
+
+# the tools last, and only when all went well: a run again needs them
+if [[ ${#bad[@]} -gt 0 ]]; then
+	echo "VPN Sync is still partly on this server (${bad[*]}); fix that and run this again. Nothing a device is connected through was stopped." >&2
+	exit 70
+fi
+mapfile -t keep < <(keep_files)
+for t in $TOOLS; do [[ "$t" == vpn-uninstall ]] || rm -f "${SBIN:?}/$t"; done
+if [[ ${#keep[@]} -eq 0 ]]; then rm -rf "${LIB_DIR:?}"
+else
+	# only what the units that stay run
+	lib_files | while read -r f; do rm -f "$f"; done
+	find "$LIB_DIR" -mindepth 1 -type d -empty -delete
+fi
+rm -f /run/vpn-sync.lock
+rm -f "$SBIN/vpn-uninstall"
+if [[ $addons -eq 1 ]]; then say "VPN Sync is off this server. OpenVPN and WireGuard run as before."
+else say "VPN Sync is off this server. OpenVPN, WireGuard, Reality and the add-ons run as before."; fi

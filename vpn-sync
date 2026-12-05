@@ -263,6 +263,14 @@
 #                           [--jump SERVER|none] [--private-ip IP] [--region R|none]
 #                           [--alt-port N|none]   (SSH's second port; "ssh-port on" sets it)
 #   vpn-sync server remove NAME
+#   vpn-sync server uninstall NAME [--dry-run] [--with-addons] [--yes]
+#       takes VPN Sync off the server: its tools, timers, counters, limits and report data, the second SSH
+#       port, subscriptions (every subscription address stops working), alerts and WireGuard's check peer.
+#       Paused and capped devices are free again. Nothing a device is connected through stops: OpenVPN and
+#       WireGuard stay as they are, with their profiles, and so do Reality and the add-ons (unmanaged),
+#       unless --with-addons takes those out too (never OpenVPN or WireGuard). --dry-run says what would
+#       go and what stays. From a terminal it asks first (--yes: it doesn't). The Mac keeps the server's
+#       entry and profiles: server remove forgets it, server install puts the tools back.
 #   vpn-sync server rename OLD NEW        (also renames its Desktop folder)
 #   vpn-sync server probe NAME            what's installed (KEY=VALUE lines)
 #   vpn-sync server install NAME [--openvpn-proto tcp|udp] [--openvpn-port N]
@@ -1354,6 +1362,47 @@ upload_bundle() {
 	info "  uploading tools"
 	COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf - -C "$BUNDLE_DIR" . | remote "rm -rf /tmp/vpn-sync-bundle && mkdir -m 700 /tmp/vpn-sync-bundle && tar xzf - -C /tmp/vpn-sync-bundle" \
 		|| die "upload failed"
+}
+
+# server_uninstall NAME [--dry-run] [--with-addons] [--yes]: vpn-uninstall on the server
+server_uninstall() {
+	local name="$1" dry=0 addons="" yes=0 a rc=0 sudo snap ports p
+	shift
+	for a in "$@"; do
+		case "$a" in --dry-run) dry=1 ;; --with-addons) addons=" --with-addons" ;; --yes) yes=1 ;; *) die "usage: vpn-sync server uninstall NAME [--dry-run] [--with-addons] [--yes]" ;; esac
+	done
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	need_tool "$name" vpn-uninstall "can't take VPN Sync off yet: its server tools are too old"
+	sudo=$(sudo_prefix)
+	OUT=$(remote "${sudo}/usr/local/sbin/vpn-uninstall --dry-run$addons" </dev/null 2>&1) || rc=$?
+	[ $rc -ne 255 ] || die "lost the connection to $name"
+	[ $rc -eq 0 ] || { printf '%s\n' "$OUT" >&2; exit $rc; }
+	printf '%s\n' "$OUT"
+	[ $dry -eq 0 ] || return 0
+	if [ $yes -eq 0 ] && [ -t 0 ]; then
+		printf 'Take VPN Sync off %s? [y/N] ' "$name"; read -r a
+		[[ "$a" =~ ^[yY] ]] || die "nothing was changed"
+	fi
+	# (before it goes: the ports that stay open in the provider's firewall are the ones nothing else uses)
+	snap=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null || true)
+	OUT=$(remote "${sudo}/usr/local/sbin/vpn-uninstall$addons" </dev/null 2>&1) || rc=$?
+	[ -z "$OUT" ] || printf '%s\n' "$OUT"
+	[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known what is left; run it again to see"
+	[ $rc -eq 0 ] || { info "vpn-sync: VPN Sync is still partly on $name" >&2; exit $rc; }
+	# this Mac's side: the second SSH port isn't there, nor are the check peers its probe keys belonged to
+	rm -f "$CONFIG_DIR/$name.probe"
+	[ -z "$S_ALT" ] || save_alt_port ""
+	if [ -n "$S_REGION" ]; then
+		ports=$(cat "$CONFIG_DIR/$name.sub-ports" 2>/dev/null || true)
+		for p in $ports; do fw_close_port tcp "$p" || true; done
+		: > "$CONFIG_DIR/$name.sub-ports"
+		for p in $(grep -E '^[0-9]{1,5}$' "$CONFIG_DIR/$name.ssh-port" 2>/dev/null || true); do
+			if awk -F'\t' -v n="$p" '$1=="PORT" && $2!="ssh2" && $3=="tcp" && $4==n {f=1} END {exit !f}' <<< "$snap"; then info "  Lightsail firewall: TCP $p stays open (still in use)"
+			else fw_close_port tcp "$p" || true; fi
+		done
+		: > "$CONFIG_DIR/$name.ssh-port"
+	fi
+	info "  $name is still in this Mac's list, with its profiles: vpn-sync server remove $name forgets it, vpn-sync server install $name puts the tools back"
 }
 
 server_install() {
@@ -3431,12 +3480,13 @@ _vpn_sync() {
 	completion) (( CURRENT == 3 )) && compadd zsh ;;
 	geo) (( CURRENT == 3 )) && compadd update lookup ;;
 	server)
-		if (( CURRENT == 3 )); then compadd list hostkey add edit remove rename probe install
-		elif (( CURRENT == 4 )) && [[ $a == (edit|remove|rename|probe|install) ]]; then compadd -a servers
+		if (( CURRENT == 3 )); then compadd list hostkey add edit remove rename probe install uninstall
+		elif (( CURRENT == 4 )) && [[ $a == (edit|remove|rename|probe|install|uninstall) ]]; then compadd -a servers
 		elif [[ $a == (add|edit|hostkey) && $words[CURRENT-1] == --key ]]; then _files
 		elif [[ $a == (add|edit|hostkey) && $words[CURRENT-1] == --jump ]]; then compadd -a servers
 		elif [[ $a == (add|edit) ]]; then compadd -- --host --user --key --port --jump --private-ip --region
 		elif [[ $a == hostkey ]]; then compadd -- --host --port --jump --private-ip
+		elif [[ $a == uninstall ]]; then compadd -- --dry-run --with-addons --yes
 		elif [[ $a == install ]]; then compadd -- --openvpn-proto --openvpn-port --wireguard-port --dns --client --no-openvpn --no-wireguard --reality --reality-port
 		fi ;;
 	aws)
@@ -5316,6 +5366,7 @@ menu_entry() {
 	E "Rename…" "its Desktop folder too" 'server rename "$SRV"; arg NEW "Its new name: letters, digits, - and _"'
 	E "Install the VPNs and the server tools…" "what is installed already is kept; then syncs" 'server install "$SRV"; optpick --openvpn-proto "OpenVPN over:" tcp udp; opt --openvpn-port N "OpenVPN port. Empty: 443 for TCP, 1194 for UDP"; opt --wireguard-port N "WireGuard port. Empty: 51820"; opt --dns 1-7 "DNS for the devices: 1 what the server uses, 2 Google, 3 1.1.1.1, 4 OpenDNS, 5 Quad9, 6 Gcore, 7 AdGuard. Empty: 3"; opt --client NAME "The first device. Empty: client"; opt --reality-port N "Reality port, when it is installed. Empty: 8443"; flags --reality "also VLESS + Reality" --no-openvpn "without OpenVPN" --no-wireguard "without WireGuard" --no-snapshot "no Lightsail snapshot first"'
 	E "Export it for the iPhone…" "this server in a file for the iPhone app, sealed with a passphrase" 'iphone "$SRV"; flags --no-key "without the Lightsail key"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
+	E "Take VPN Sync off it…" "its tools, timers and data go; the VPNs keep running" 'server uninstall "$SRV"; lit --yes; flags --with-addons "also remove Reality and the add-ons (never OpenVPN or WireGuard)" --dry-run "only say what would go and what stays"; sure "Take VPN Sync off $SRV? Paused and capped devices are free again, and every subscription address stops working. OpenVPN, WireGuard, Reality and the add-ons keep running as they are."'
 	E "Remove it from this Mac…" "the server itself is not touched" 'server remove "$SRV"; sure "Remove $SRV from this Mac? The server itself stays as it is."'
 }
 
@@ -5680,6 +5731,10 @@ tui_zh() {
 	'what is installed already is kept; then syncs') REPLY='已安装的会保留；然后同步' ;;
 	'Export it for the iPhone…') REPLY='把它导出到 iPhone…' ;;
 	'this server in a file for the iPhone app, sealed with a passphrase') REPLY='把这台服务器放进一个给 iPhone App 用的文件，用口令加密' ;;
+	'Take VPN Sync off it…') REPLY='把 VPN Sync 从它上面撤下…' ;;
+	'its tools, timers and data go; the VPNs keep running') REPLY='它的工具、定时任务和数据会清除；各个 VPN 继续运行' ;;
+	'also remove Reality and the add-ons (never OpenVPN or WireGuard)') REPLY='同时移除 Reality 和附加组件（绝不动 OpenVPN 和 WireGuard）' ;;
+	'only say what would go and what stays') REPLY='只说明会清除什么、保留什么' ;;
 	'Remove it from this Mac…') REPLY='从这台 Mac 上移除它…' ;;
 	'the server itself is not touched') REPLY='服务器本身不受影响' ;;
 	'Its address: an IP or a host name. Empty: as it is') REPLY='它的地址：IP 或主机名。留空：保持不变' ;;
@@ -5702,6 +5757,7 @@ tui_zh() {
 	'without WireGuard') REPLY='不装 WireGuard' ;;
 	'without the Lightsail key') REPLY='不带 Lightsail 密钥' ;;
 	'Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop') REPLY='保存到哪里？留空：桌面上的 VPN Sync servers.vpnsync' ;;
+	"Take VPN Sync off ${SRV}? Paused and capped devices are free again, and every subscription address stops working. OpenVPN, WireGuard, Reality and the add-ons keep running as they are.") REPLY="把 VPN Sync 从 ${SRV} 上撤下？已暂停和已限速的设备会恢复；所有订阅地址都会失效。OpenVPN、WireGuard、Reality 和附加组件会照常运行。" ;;
 	"Remove ${SRV} from this Mac? The server itself stays as it is.") REPLY="从这台 Mac 上移除 ${SRV}？服务器本身保持原样。" ;;
 	'Where they go, and the newest of each') REPLY='备份放在哪里，以及每台服务器最新的一份' ;;
 	'Back up every server now…') REPLY='现在备份所有服务器…' ;;
@@ -5884,10 +5940,11 @@ if [ "${1:-}" = server ]; then
 		add) [ $# -ge 1 ] || die "usage: vpn-sync server add NAME --host H --key FILE"; server_add "$@" ;;
 		edit) [ $# -ge 1 ] || die "usage: vpn-sync server edit NAME [options]"; server_edit "$@" ;;
 		remove) [ $# -eq 1 ] || die "usage: vpn-sync server remove NAME"; server_remove "$1" ;;
+		uninstall) [ $# -ge 1 ] || die "usage: vpn-sync server uninstall NAME [--dry-run] [--with-addons] [--yes]"; server_uninstall "$@" ;;
 		rename) [ $# -eq 2 ] || die "usage: vpn-sync server rename OLD NEW"; server_rename "$1" "$2" ;;
 		probe) [ $# -eq 1 ] || die "usage: vpn-sync server probe NAME"; server_probe "$1" ;;
 		install) [ $# -ge 1 ] || die "usage: vpn-sync server install NAME [options]"; server_install "$@" ;;
-		*) die "unknown server command '$sub' (list, hostkey, add, edit, remove, rename, probe, install)" ;;
+		*) die "unknown server command '$sub' (list, hostkey, add, edit, remove, rename, probe, install, uninstall)" ;;
 	esac
 	exit
 fi

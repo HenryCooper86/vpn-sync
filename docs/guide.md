@@ -259,6 +259,7 @@ vpn-sync addon <server> hop hysteria2 on [from-to] | off
 vpn-sync sub <server> on --accept-tos | off | link <device> | push <device> <other-server>
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 vpn-sync server add | edit | install | list | remove | rename
+vpn-sync server uninstall <server> [--dry-run] [--with-addons]    take VPN Sync off a server; its VPNs stay
 vpn-sync server install <server> --reality also install VLESS + Reality
 vpn-sync aws state | stop | start | allowance | static-ip | snapshot <server>
 vpn-sync aws restart | console <server>    stop it and start it again; its page at Lightsail
@@ -290,6 +291,17 @@ vpn-sync version
   services that have stopped, a full disk, a clock that's off, little memory without swap, and updates that wait.
   A line marked `!!` is something to fix, and ends with the command that does it; `--` is advice. It changes
   nothing.
+- **`vpn-sync server uninstall <server>`** takes VPN Sync off a server, and nothing a device is connected
+  through stops. OpenVPN and WireGuard stay exactly as they are, with their profiles. So do VLESS + Reality and the
+  add-ons VPN Sync installed: they keep running, but nothing manages them any more. What goes is what VPN Sync added
+  around them: its tools and timers, its firewall block and speed caps (paused and capped devices are free again),
+  its counters, limits and report data, the second SSH port, the alert settings, WireGuard's peer for the port
+  checks, and its settings. **Subscriptions go too: every subscription address stops working.** `--dry-run` lists
+  what would go and what stays and changes nothing; in a terminal it shows that list and asks before it goes on
+  (`--yes` doesn't ask). `--with-addons` also removes Reality and the add-ons VPN Sync installed, each with its own
+  uninstall (never OpenVPN or WireGuard). Backups in `/root/vpn-sync-backups` stay. This Mac keeps the server's
+  entry and profiles: `vpn-sync server remove` forgets it, and **Set Up…** or `vpn-sync server install` puts the
+  tools back. It can be run again; if something couldn't be taken out it says so and the tool stays for another try.
 - **Completion:** `vpn-sync completion install` (in the app: **Tools → Set Up Tab Completion for zsh**) adds the
   lines to `~/.zshrc`, once. After that a tab completes commands, your servers, and a server's devices (those of
   its last sync).
@@ -374,7 +386,7 @@ Ctrl-C stops a command and returns to the menu. The menus are in English or Chin
 | Stop, start, restart the server; static IP; console | **Power** | *server* → Lightsail | `vpn-sync aws`, `reboot` |
 | Check the whole setup | **Tools → Check Setup…** | Doctor | `vpn-sync doctor` |
 | What was run | **Tools → Command History…** | History | `vpn-sync history` |
-| Add, edit, set up, rename, remove a server | **Manage Servers…** | Add a server…; *server* → Its entry on this Mac | `vpn-sync server` |
+| Add, edit, set up, rename, remove a server; take VPN Sync off one | **Manage Servers…** (the ⋯ menu: Take VPN Sync Off…) | Add a server…; *server* → Its entry on this Mac | `vpn-sync server` |
 
 Where they differ is in how a thing is shown, not in what can be done:
 
@@ -397,7 +409,7 @@ Where they differ is in how a thing is shown, not in what can be done:
 | `server/bin/` | Small tools on the server: status, usage, devices, profiles, ports, add-ons |
 | `server/addons/` | One script per add-on |
 
-The VPN installs stay as their scripts left them; VPN Sync adds its tools beside them. Removed
+The VPN installs stay as their scripts left them; VPN Sync adds its tools beside them, and `vpn-sync server uninstall` takes those away again. Removed
 profile files are kept on the server in `/root/vpn-sync-backups/`.
 
 ## Privacy and security

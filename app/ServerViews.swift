@@ -118,6 +118,24 @@ extension Model {
         return nil
     }
 
+    /// Takes VPN Sync's tools off a server (vpn-sync server uninstall --yes): its VPNs keep running, and its entry and
+    /// profiles stay on this Mac. Returns why it didn't, or nil.
+    func uninstallServer(_ s: String, withAddons: Bool) async -> String? {
+        let w = watchers[s]
+        w?.stop(); watchers[s] = nil; parkedServers.insert(s)       // (what it reads is going: its stats are saved first)
+        let (code, out) = await cli(["server", "uninstall", s, "--yes"] + (withAddons ? ["--with-addons"] : []), label: String(localized: "Taking VPN Sync off \(s)…"))
+        parkedServers.remove(s)
+        if let w { watchers[s] = w; if monitoring { w.start() } }
+        guard code == 0 else {
+            let why = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "")
+            return String(localized: "Not taken off: \(why.isEmpty ? String(localized: "unknown error") : why)")
+        }
+        forget(s)
+        notices.append(String(localized: "VPN Sync is off \(s). Its entry and profiles stay on this Mac; Set Up… puts the tools back."))
+        if server == s { await check() }
+        return nil
+    }
+
     /// Drops what's held in memory about a server.
     private func forget(_ s: String) {
         instanceStates[s] = nil; allowances[s] = nil; allowanceErrors[s] = nil; reach[s] = nil
@@ -197,6 +215,7 @@ struct ServerListSheet: View {
     @State private var editing: ServerRef?
     @State private var installing: ServerRef?
     @State private var removing: ServerRef?
+    @State private var uninstalling: ServerRef?
     @State private var error: String?
     @State private var renaming: String?
     @State private var newName = ""
@@ -287,6 +306,10 @@ struct ServerListSheet: View {
                         Button("Edit…") { editing = ServerRef(name: name) }
                         Button("Set Up…") { installing = ServerRef(name: name) }
                             .help("Install or repair OpenVPN, WireGuard and the server tools")
+                        Menu {
+                            Button("Take VPN Sync Off…") { uninstalling = ServerRef(name: name) }
+                        } label: { LucideIcon("ellipsis", size: 13, label: String(localized: "More for \(name)")).foregroundStyle(.secondary).frame(width: 20, height: 18) }
+                            .fullLabelMenu().accessibilityLabel("More for \(name)")
                         Button { removing = ServerRef(name: name) } label: { LucideIcon("trash-2", label: String(localized: "Remove \(name) from VPN Sync")) }
                             .help("Remove from VPN Sync")
                     }
@@ -318,6 +341,18 @@ struct ServerListSheet: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("This only removes it from this Mac: its settings, the copy of its key and its pinned host key. The server keeps running and its Desktop folder is kept.")
+        }
+        .alert("Take VPN Sync off “\(uninstalling?.name ?? "")”?", isPresented: Binding(
+            get: { uninstalling != nil }, set: { if !$0 { uninstalling = nil } }), presenting: uninstalling) { ref in
+            Button("Take Off", role: .destructive) {
+                Task { error = await m.uninstallServer(ref.name, withAddons: false) }
+            }
+            Button("Also Remove Reality and Add-ons", role: .destructive) {
+                Task { error = await m.uninstallServer(ref.name, withAddons: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Its tools, timers, counters, limits and report data go, with the second SSH port, subscriptions and alerts. Paused and capped devices are free again, and every subscription address stops working. OpenVPN and WireGuard are never touched; Reality and the add-ons keep running as they are unless you remove them too. This Mac keeps the server's entry and its profiles.")
         }
     }
 }

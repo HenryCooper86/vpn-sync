@@ -85,6 +85,8 @@ Add or remove several devices|More;choose:Group by Person	saves groupByPerson=1	
 # this Mac's list of servers
 Manage servers;Rename…;New name=Kyoto;Save	vpn-sync server rename Frankfurt Kyoto
 Manage servers;Remove Oregon from VPN Sync;Remove	vpn-sync server remove Oregon
+Manage servers;Menu after Set Up…|More for Frankfurt;choose:Take VPN Sync Off…;Take Off	vpn-sync server uninstall Frankfurt --yes
+Manage servers;Menu after Set Up…|More for Frankfurt;choose:Take VPN Sync Off…;Also Remove Reality and Add-ons	vpn-sync server uninstall Frankfurt --yes --with-addons
 
 # Settings
 Settings;Dark appearance	saves appearance=dark	menus: vpn-sync prefs appearance dark

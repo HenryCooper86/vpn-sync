@@ -18076,6 +18076,16 @@
         }
       }
     },
+    "Also Remove Reality and Add-ons": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时移除 Reality 和附加组件"
+          }
+        }
+      }
+    },
     "Command Reference…": {
       "localizations": {
         "zh-Hans": {
@@ -18236,6 +18246,16 @@
         }
       }
     },
+    "Its tools, timers, counters, limits and report data go, with the second SSH port, subscriptions and alerts. Paused and capped devices are free again, and every subscription address stops working. OpenVPN and WireGuard are never touched; Reality and the add-ons keep running as they are unless you remove them too. This Mac keeps the server's entry and its profiles.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的工具、定时任务、计数、限额和报告数据会清除，第二个 SSH 端口、订阅和提醒也一并关掉。已暂停和已限速的设备会恢复，所有订阅地址都会失效。OpenVPN 和 WireGuard 绝不会被动；Reality 和附加组件除非你一起移除，否则照常运行。这台 Mac 会保留这台服务器的条目和配置文件。"
+          }
+        }
+      }
+    },
     "No security update was installed.": {
       "localizations": {
         "zh-Hans": {
@@ -18262,6 +18282,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "有些安全更新没有装上：%@"
+          }
+        }
+      }
+    },
+    "Not taken off: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未撤下：%@"
+          }
+        }
+      }
+    },
+    "Take Off": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤下"
+          }
+        }
+      }
+    },
+    "Take VPN Sync off “%@”?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把 VPN Sync 从“%@”上撤下？"
+          }
+        }
+      }
+    },
+    "Take VPN Sync Off…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤下 VPN Sync…"
+          }
+        }
+      }
+    },
+    "Taking VPN Sync off %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在把 VPN Sync 从 %@ 上撤下…"
           }
         }
       }
@@ -18302,6 +18372,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "服务器需要重启才能完成。"
+          }
+        }
+      }
+    },
+    "VPN Sync is off %@. Its entry and profiles stay on this Mac; Set Up… puts the tools back.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 已从 %@ 上撤下。它的条目和配置文件仍在这台 Mac 上；用「配置…」可以把工具装回去。"
           }
         }
       }
