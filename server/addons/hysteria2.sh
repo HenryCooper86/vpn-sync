@@ -83,9 +83,9 @@ hop_fits() { # hop_fits FROM-TO: says why not
 }
 SB_NEW_USER='{"name": n, "password": secrets.token_urlsafe(18)}'
 sb_link() { # IP USER_JSON
-	local hop; hop=$(addon_hop $ID)
+	local hop pin; hop=$(addon_hop $ID); pin=$(sb_pin $ID)
 	read -r port obfs < <(cfg)
-	python3 -c 'import json,sys,urllib.parse as q; u=json.loads(sys.argv[2]); print("hysteria2://%s@%s:%s/?obfs=salamander&obfs-password=%s&sni=%s&insecure=1%s#%s" % (q.quote(u["password"], safe=""), sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], q.quote(u["name"])))' "$1" "$2" "$port" "$obfs" "$SNI" "${hop:+&mport=$hop}"
+	python3 -c 'import json,sys,urllib.parse as q; u=json.loads(sys.argv[2]); print("hysteria2://%s@%s:%s/?obfs=salamander&obfs-password=%s&sni=%s%s&insecure=1%s#%s" % (q.quote(u["password"], safe=""), sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[7], sys.argv[6], q.quote(u["name"])))' "$1" "$2" "$port" "$obfs" "$SNI" "${hop:+&mport=$hop}" "${pin:+&pinSHA256=$pin}"
 }
 case "${1:-}" in
 hop)

@@ -115,7 +115,10 @@ The **+** next to the services installs more on a server:
 | | Swap file, for a server with 512 MB or 1 GB of memory |
 
 - Hysteria2, Shadowsocks and TUIC run on sing-box. Each device gets a link and a QR code. Hysteria2 and TUIC
-  links skip the certificate check.
+  use a certificate of the server's own, which no authority knows, so their links say to skip that check. The
+  links also name the certificate itself (`pinSHA256`): an app that can hold a server to it takes no other
+  server for yours. Hysteria's own apps do, and so do apps built on Clash Meta with a subscription's profile;
+  an app that can't goes on as before. Hysteria2's obfuscation password keeps strangers out either way.
 - **Port hopping** (Hysteria2's entry in the **+**): a range of UDP ports, 20000-20199 unless you choose, leads to
   Hysteria2's own and is named in its links, for networks that slow one port down. Off until you turn it on. On other
   providers than Lightsail, open the range in their firewall.

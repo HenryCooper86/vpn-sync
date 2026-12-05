@@ -47,12 +47,19 @@ sb_adopt() {
 	return 0
 }
 
-# a self-signed certificate for the QUIC add-ons (clients skip the check and pin nothing else)
+# a self-signed certificate for the QUIC add-ons: no authority knows it, so their links say to skip that check
 sb_cert() { # sb_cert ID SNI
 	local d; d=$(sb_dir "$1")
 	openssl ecparam -genkey -name prime256v1 -out "$d/key.pem" 2>/dev/null
 	openssl req -new -x509 -days 3650 -key "$d/key.pem" -out "$d/cert.pem" -subj "/CN=$2" >/dev/null 2>&1
 	chmod 640 "$d/key.pem" "$d/cert.pem"
+}
+# sb_pin ID: what that certificate is known by, the SHA-256 of the certificate itself. The links carry it, so an
+# app that can hold a server to it (Hysteria's own, Clash Meta's fingerprint) takes no other server for this one;
+# an app that can't goes on as before. Nothing when there's no certificate to read.
+sb_pin() {
+	local d; d=$(openssl x509 -in "$(sb_dir "$1")/cert.pem" -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)
+	[[ "$d" == e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 ]] || echo "$d"          # (that one is of nothing)
 }
 
 sb_unit() { # sb_unit ID

@@ -24,6 +24,7 @@ PY
 }
 SB_NEW_USER='{"name": n, "uuid": str(uuid.uuid4()), "password": secrets.token_urlsafe(18)}'
 sb_link() {
-	python3 -c 'import json,sys,urllib.parse as q; u=json.loads(sys.argv[2]); print("tuic://%s:%s@%s:%s?congestion_control=bbr&udp_relay_mode=native&alpn=h3&sni=%s&allow_insecure=1#%s" % (u["uuid"], q.quote(u["password"], safe=""), sys.argv[1], sys.argv[3], sys.argv[4], q.quote(u["name"])))' "$1" "$2" "$(cfg)" "$SNI"
+	local pin; pin=$(sb_pin $ID)
+	python3 -c 'import json,sys,urllib.parse as q; u=json.loads(sys.argv[2]); print("tuic://%s:%s@%s:%s?congestion_control=bbr&udp_relay_mode=native&alpn=h3&sni=%s%s&allow_insecure=1#%s" % (u["uuid"], q.quote(u["password"], safe=""), sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[5], q.quote(u["name"])))' "$1" "$2" "$(cfg)" "$SNI" "${pin:+&pinSHA256=$pin}"
 }
 sb_main "$@"
