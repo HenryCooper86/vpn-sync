@@ -42,8 +42,10 @@ enum SelfInstall {
             try? fm.removeItem(at: server)
             try fm.moveItem(at: newServer, to: server)
             _ = try fm.replaceItemAt(cliURL, withItemAt: newCLI)
+            Log.app.notice("put the app's own vpn-sync \(mine.map(String.init).joined(separator: "."), privacy: .public) in place")
         } catch {
-            // (nothing is said: the app says that the command is missing, as it always has)
+            // (no window says so: the app says that the command is missing, as it always has)
+            Log.app.error("couldn't put the app's own vpn-sync in place: \(Log.kind(error), privacy: .public)")
             try? fm.removeItem(at: newServer)
             try? fm.removeItem(at: newCLI)
         }
