@@ -127,6 +127,16 @@ cd vpn-sync
 ./install-mac.sh
 ```
 
+**Linux**, for the command only (no Mac app): bash 3.2 or later, python3, OpenSSH and curl.
+
+```bash
+git clone https://github.com/HenryCooper86/vpn-sync.git
+cd vpn-sync
+./install-linux.sh
+```
+
+What works there and what doesn't: [On Linux](docs/guide.md#on-linux)
+
 **iPhone and iPad**, iOS 17 or later: put your team in `ios/Local.xcconfig` (`DEVELOPMENT_TEAM = …`), open
 `ios/VPNSyncPhone.xcodeproj` in Xcode and run it on your phone. With a free Apple ID, reinstall it
 every 7 days.

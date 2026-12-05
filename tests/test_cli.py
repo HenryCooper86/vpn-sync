@@ -3,10 +3,17 @@
 
 Runs it under /bin/bash with a made-up home and stand-ins for ssh, aws, security and curl, so no
 server, key or account is touched. VPNSYNC_CLI=/path/to/vpn-sync tests another copy.
+
+On a Mac and on Linux. On Linux the stand-ins are those of what Linux has instead: secret-tool for the Keychain, xclip, xdg-open,
+notify-send and systemctl; what is about the Mac's own apps is skipped there (the skips say so), and class Linux has the tests
+of what only Linux does.
 """
-import bisect, datetime, fcntl, ipaddress, json, os, pty, random, re, select, shutil, struct, subprocess, tempfile, termios, time, unittest
+import bisect, datetime, fcntl, ipaddress, json, os, pty, random, re, select, shutil, struct, subprocess, sys, tempfile, termios, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+LINUX = sys.platform.startswith("linux")
+MAC_ONLY = unittest.skipIf(LINUX, "about the Mac's own apps, its Keychain or its defaults: on Linux, class Linux says what happens instead")
+SECRET_IN = "the keyring" if LINUX else "the Keychain"
 CLI = os.environ.get("VPNSYNC_CLI", os.path.join(HERE, "..", "vpn-sync"))
 FAKE = tempfile.mkdtemp(prefix="vpnsync-fake.")       # written once: macOS checks each new program
 
@@ -161,8 +168,36 @@ fi
 '''
 
 
+# (what Linux has for the Keychain: the same files, a secret on stdin and never in the arguments; $FAKE/secret-tool.down: no session bus)
+SECRET_TOOL = '''#!/bin/bash
+echo "$*" >> "$FAKE/secret-tool.log"
+if [ -f "$FAKE/secret-tool.down" ]; then echo "secret-tool: Cannot autolaunch D-Bus without X11 \\$DISPLAY" >&2; exit 1; fi
+cmd=$1; shift; s=""; a=""
+[ "$cmd" != store ] || shift
+while [ $# -ge 2 ]; do case "$1" in service) s=$2 ;; account) a=$2 ;; esac; shift 2; done
+case "$cmd" in
+store) cat > "$FAKE/keychain-$s"; printf '%s' "$a" > "$FAKE/keychain-$s.account" ;;
+lookup) [ -f "$FAKE/keychain-$s" ] || exit 1; printf '%s' "$(cat "$FAKE/keychain-$s")" ;;
+search) [ -f "$FAKE/keychain-$s" ] || exit 1; echo "[/org/freedesktop/secrets/collection/login/1]"; echo "label = $s"; echo "secret = not shown"
+	echo "attribute.account = $(cat "$FAKE/keychain-$s.account" 2>/dev/null)"; echo "attribute.service = $s" ;;
+clear) rm -f "$FAKE/keychain-$s" "$FAKE/keychain-$s.account" ;;
+*) exit 2 ;;
+esac
+'''
+# (a systemd user manager that answers, unless $FAKE/systemd.down; what it was asked is in systemctl.log, and the timer is active from enable to disable)
+SYSTEMCTL = '''#!/bin/sh
+echo "$*" >> "$FAKE/systemctl.log"
+[ ! -f "$FAKE/systemd.down" ] || { echo "Failed to connect to bus: No medium found" >&2; exit 1; }
+case "$*" in
+*" enable "*) : > "$FAKE/systemd.active" ;;
+*" disable "*) rm -f "$FAKE/systemd.active" ;;
+*" is-active "*) [ -f "$FAKE/systemd.active" ] ;;
+esac
+'''
+
+
 def setUpModule():
-    for n, text in (("ssh", SSH), ("aws", AWS), ("ssh-keyscan", KEYSCAN), ("security", KEYCHAIN), ("curl", CURL), ("open", OPENER), ("pbcopy", PBCOPY), ("launchctl", NOTED), ("osascript", NOTED), ("defaults", DEFAULTS), ("cloudapi", CLOUD)):
+    for n, text in (("ssh", SSH), ("aws", AWS), ("ssh-keyscan", KEYSCAN), ("security", KEYCHAIN), ("curl", CURL), ("open", OPENER), ("pbcopy", PBCOPY), ("launchctl", NOTED), ("osascript", NOTED), ("defaults", DEFAULTS), ("cloudapi", CLOUD), ("secret-tool", SECRET_TOOL), ("xclip", PBCOPY), ("wl-copy", '#!/bin/sh\ncat > "$FAKE/clip.wl"\n'), ("xdg-open", OPENER), ("notify-send", NOTED), ("systemctl", SYSTEMCTL)):
         p = os.path.join(FAKE, n)
         with open(p, "w") as f: f.write(text)
         os.chmod(p, 0o755)
@@ -3614,6 +3649,193 @@ class MacApp(unittest.TestCase):
             self.assertTrue(words in self.app, words)
         tools = self.read(os.path.join(HERE, "..", "app", "Tools.swift"))
         for item in ("Check Setup…", "Sync All Servers", "Check All Servers", "Command History…", "Open Menus in Terminal", "Command Reference…", "Set Up Tab Completion for zsh"): self.assertTrue('"%s"' % item in tools, item)
+
+@unittest.skipUnless(LINUX, "what only Linux does")
+class Linux(CLI_):
+    """What the command does on Linux where a Mac does something else: where secrets and settings are kept, the hourly backups,
+    what is about the Mac's own apps, the clipboard, notifications, dates. (Everything else is the tests of the other classes.)"""
+    AWS_ID, AWS_SECRET = "AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+    DOCTOR = {"VPNSYNC_NO_LATEST": "1"}
+
+    def path_without(self, *names):
+        """A PATH of the stand-ins and the system's programs, but for these."""
+        d = os.path.join(self.tmp.name, "path-without"); os.makedirs(d, exist_ok=True)
+        for src in (FAKE, "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"):
+            if not os.path.isdir(src): continue
+            for n in os.listdir(src):
+                p = os.path.join(src, n)
+                if n in names or os.path.lexists(os.path.join(d, n)) or os.path.isdir(p) or not os.access(p, os.X_OK): continue
+                os.symlink(p, os.path.join(d, n))
+        return d
+
+    def aws_set(self, **more):
+        return self.run_cli("aws", "set", stdin="%s\n%s\n" % (self.AWS_ID, self.AWS_SECRET), more=more)
+
+    def mode(self, path): return os.stat(path).st_mode & 0o777
+
+    def test_secrets_are_in_the_keyring_when_secret_tool_answers(self):
+        rc, out = self.aws_set(); self.assertEqual(rc, 0, out); self.assertIn("saved Lightsail access key %s to the keyring" % self.AWS_ID, out)
+        self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-lightsail"), self.AWS_SECRET); self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-lightsail.account"), self.AWS_ID)
+        self.assertFalse(os.path.exists(self.conf + "/secrets"))
+        log = "\n".join(self.log("secret-tool")); self.assertNotIn(self.AWS_SECRET, log)           # (on stdin: never in the arguments)
+        self.assertIn("store --label=VPN Sync Lightsail access service vpn-sync-lightsail account " + self.AWS_ID, log)
+        rc, out = self.run_cli("aws", "status"); self.assertEqual(rc, 0, out); self.assertEqual(out.splitlines()[:2], ["KEY=" + self.AWS_ID, "STORE=secret-tool"])
+        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  secrets are kept in the desktop's keyring (secret-tool)\n", out); self.assertIn("  ok  an AWS key, for Lightsail\n", out)
+        rc, out = self.run_cli("aws", "remove"); self.assertEqual(rc, 0, out); self.assertIn("removed the Lightsail key from the keyring", out)
+        self.assertFalse(os.path.exists(self.fake + "/keychain-vpn-sync-lightsail")); self.assertIn("KEY=none", self.run_cli("aws", "status")[1])
+        rc, out = self.run_cli("aws", "remove"); self.assertEqual((rc, out), (0, "no Lightsail key saved\n"))
+
+    def test_secrets_are_files_when_secret_tool_does_not_answer(self):
+        self.put(self.fake + "/secret-tool.down", "")
+        rc, out = self.aws_set(); self.assertEqual(rc, 0, out); self.assertIn("saved Lightsail access key %s to the secrets folder" % self.AWS_ID, out)
+        f, d = self.conf + "/secrets/vpn-sync-lightsail", self.conf + "/secrets"
+        self.assertEqual(self.get(f), self.AWS_ID + "\n" + self.AWS_SECRET + "\n"); self.assertEqual((self.mode(f), self.mode(d)), (0o600, 0o700))
+        self.assertEqual(os.listdir(d), ["vpn-sync-lightsail"]); self.assertEqual([l for l in self.log("secret-tool") if "store" in l or self.AWS_SECRET in l], [])
+        self.assertEqual(self.run_cli("aws", "status")[1].splitlines()[:2], ["KEY=" + self.AWS_ID, "STORE=file"])
+        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  secrets are kept in files under %s, as protected as an SSH key\n" % d, out)
+        self.assertIn("secret-tool is installed but doesn't answer", out); self.assertIn("  ok  an AWS key, for Lightsail\n", out)
+        self.assertEqual(self.aws_set()[0], 0); self.assertEqual(os.listdir(d), ["vpn-sync-lightsail"])                # (replaced, not added)
+        rc, out = self.run_cli("aws", "remove"); self.assertEqual(rc, 0, out); self.assertIn("removed the Lightsail key from the secrets folder", out); self.assertEqual(os.listdir(d), [])
+        rc, out = self.run_cli("aws", "set", stdin="%s\nshort\n" % self.AWS_ID); self.assertEqual(rc, 1); self.assertEqual(os.listdir(d), [])
+
+    def test_secrets_are_files_when_asked_and_when_secret_tool_is_not_installed(self):
+        self.assertEqual(self.aws_set(VPNSYNC_SECRET_STORE="file")[0], 0)
+        self.assertEqual(self.log("secret-tool"), []); self.assertTrue(os.path.exists(self.conf + "/secrets/vpn-sync-lightsail")); self.assertFalse(os.path.exists(self.fake + "/keychain-vpn-sync-lightsail"))
+        os.remove(self.conf + "/secrets/vpn-sync-lightsail"); path = self.path_without("secret-tool")
+        self.assertFalse(os.path.exists(path + "/secret-tool")); self.assertTrue(os.path.exists(path + "/ssh"))
+        rc, out = self.aws_set(PATH=path); self.assertEqual(rc, 0, out); self.assertIn("to the secrets folder", out); self.assertEqual(self.log("secret-tool"), [])
+        rc, out = self.run_cli("doctor", more=dict(self.DOCTOR, PATH=path)); self.assertIn("  ok  secrets are kept in files under ", out); self.assertNotIn("secret-tool is installed", out)
+
+    def test_the_backups_passphrase_is_a_file_too(self):
+        more = {"VPNSYNC_SECRET_STORE": "file"}; d = self.conf + "/secrets"
+        self.assertIn("No passphrase in the secrets folder yet", self.run_cli("backups", more=more)[1])
+        rc, out = self.run_cli("backups", "passphrase", stdin="a long passphrase here\na long passphrase here\n", more=more); self.assertEqual(rc, 0, out)
+        self.assertIn("is in the secrets folder (%s)" % d, out); self.assertEqual(self.get(d + "/vpn-sync-backups"), "passphrase\na long passphrase here\n"); self.assertEqual(self.mode(d + "/vpn-sync-backups"), 0o600)
+        self.assertIn("Their passphrase is in the secrets folder", self.run_cli("backups", more=more)[1])
+        rc, out = self.run_cli("backups", "passphrase", stdin="a\nb\n", more=more); self.assertEqual(self.get(d + "/vpn-sync-backups"), "passphrase\na long passphrase here\n")
+
+    def test_preferences_are_a_file(self):
+        f = self.conf + "/prefs"
+        rc, out = self.run_cli("prefs"); self.assertEqual(rc, 0, out)
+        self.assertEqual(out, "Language     this system's (English)\nAppearance   auto\nUnits        MB/s\nGrouped      no\nPinned       none\n"
+                              "Warns        at 80% of a limit\nNotifies     on; about limits: on\nMenu bar     limits on\nLive         on\n"
+                              "Device types worked out from each device's name and VPN app\n(kept in %s)\n" % f)
+        self.assertFalse(os.path.exists(f)); self.assertIn("(Chinese)", self.run_cli("prefs", more={"LANG": "zh_CN.UTF-8"})[1])
+        for a in (("language", "zh"), ("appearance", "dark"), ("units", "bits"), ("group", "on"), ("pin", "tokyo", "tv"), ("pin", "tokyo", "phone"), ("pin", "tokyo", "tv"),
+                  ("kind", "tokyo", "tv", "appletv"), ("kind", "tokyo", "phone", "android"), ("warn", "off"), ("notify", "off")):
+            if a[0] == "pin" or a[0] == "kind": self.server("tokyo")
+            rc, out = self.run_cli("prefs", *a); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.mode(f), 0o600)
+        saved = dict(l.split("=", 1) for l in self.get(f).splitlines()); self.assertEqual(sorted(saved), ["AppleLanguages", "appearance", "deviceKinds", "groupByPerson", "notify", "pinned", "rateUnit", "usageWarnAt"])
+        self.assertEqual((saved["AppleLanguages"], saved["appearance"], saved["rateUnit"], saved["groupByPerson"], saved["notify"], saved["usageWarnAt"]), ("zh-Hans", "dark", "bits", "1", "0", "0"))
+        self.assertEqual(saved["pinned"], "tokyo/phone\\ntokyo/tv"); self.assertEqual(sorted(saved["deviceKinds"].split("\\n")), ['    "tokyo/phone" = androidPhone;', '    "tokyo/tv" = appleTV;'])
+        rc, out = self.run_cli("prefs")
+        for line in ("Language     Chinese\n", "Appearance   dark\n", "Units        Mbit/s\n", "Grouped      by person\n", "Pinned       tokyo/phone tokyo/tv\n", "Warns        only when a limit is reached\n",
+                     "Notifies     off; about limits: on\n", "Device type  tokyo/phone: Android phone\n", "Device type  tokyo/tv: Apple TV\n"): self.assertIn(line, out)
+        for a in (("language", "system"), ("appearance", "auto"), ("units", "bytes"), ("group", "off"), ("pin", "tokyo", "tv", "off"), ("kind", "tokyo", "tv", "auto"), ("kind", "tokyo", "phone", "auto"), ("pin", "tokyo", "phone", "off")):
+            rc, out = self.run_cli("prefs", *a); self.assertEqual(rc, 0, out)
+        saved = dict(l.split("=", 1) for l in self.get(f).splitlines()); self.assertEqual(saved, {"appearance": "auto", "rateUnit": "bytes", "groupByPerson": "0", "notify": "0", "usageWarnAt": "0"})
+        self.assertEqual(self.run_cli("prefs", "language", "fr")[0], 1)
+
+    def test_a_server_renamed_takes_its_pins_along(self):
+        self.server("tokyo"); self.run_cli("prefs", "pin", "tokyo", "tv"); self.run_cli("prefs", "kind", "tokyo", "tv", "appletv")
+        rc, out = self.run_cli("server", "rename", "tokyo", "osaka"); self.assertEqual(rc, 0, out)
+        saved = dict(l.split("=", 1) for l in self.get(self.conf + "/prefs").splitlines()); self.assertEqual(saved["pinned"], "osaka/tv"); self.assertEqual(saved["deviceKinds"], '    "osaka/tv" = appleTV;')
+
+    def test_backups_by_itself_is_a_systemd_timer(self):
+        self.server("tokyo"); d = self.folder(); unit = self.home + "/.config/systemd/user/vpn-sync-backups"
+        for ready, why in ((lambda: None, "no folder for backups yet"), (lambda: self.run_cli("backups", "set", "--folder", d), "say how often first"),
+                           (lambda: self.run_cli("backups", "set", "--every", "week"), "no passphrase in the keyring yet")):
+            ready(); rc, out = self.run_cli("backups", "auto", "on"); self.assertEqual(rc, 1, out); self.assertIn(why, out); self.assertFalse(os.path.exists(unit + ".timer"))
+        self.assertEqual(self.log("systemctl"), []); self.assertEqual(self.run_cli("backups", "auto", "status"), (0, "off\n"))
+        self.put(self.fake + "/keychain-vpn-sync-backups", self.PW)
+        rc, out = self.run_cli("backups", "auto", "on"); self.assertEqual(rc, 0, out); self.assertIn("on: every hour", out); self.assertIn("loginctl enable-linger", out)
+        service, timer = self.get(unit + ".service"), self.get(unit + ".timer")
+        self.assertIn('ExecStart="%s" backups now --due\n' % os.path.realpath(CLI), service); self.assertIn("Type=oneshot\n", service); self.assertIn("StandardOutput=append:%s/backups.log\n" % self.conf, service)
+        self.assertNotIn("Environment=", service); self.assertIn("OnUnitActiveSec=1h\n", timer); self.assertIn("WantedBy=timers.target\n", timer)
+        self.assertEqual(self.log("systemctl"), ["--user show-environment ", "--user daemon-reload ", "--user enable --now vpn-sync-backups.timer "])
+        self.assertIn("by a systemd timer", self.run_cli("backups")[1]); self.assertIn("on:", self.run_cli("backups", "auto", "status")[1])
+        n = len(self.log("systemctl")); rc, out = self.run_cli("backups", "auto", "on"); self.assertEqual(rc, 0, out); self.assertIn("on already", out)
+        self.assertNotIn("enable", " ".join(self.log("systemctl")[n:]))
+        rc, out = self.run_cli("backups", "auto", "off"); self.assertEqual(rc, 0, out); self.assertEqual([os.path.exists(unit + e) for e in (".timer", ".service")], [False, False])
+        self.assertIn("--user disable --now vpn-sync-backups.timer ", self.log("systemctl")); self.assertEqual(self.run_cli("backups", "auto", "status"), (0, "off\n"))
+        self.assertEqual(os.listdir(self.home + "/.config/systemd/user"), [])                  # (what it added, it took away)
+        rc, out = self.run_cli("backups", "auto", "on", more={"VPN_SYNC_CONFIG_DIR": self.conf}); self.assertEqual(rc, 0, out)
+        self.assertIn('Environment="VPN_SYNC_CONFIG_DIR=%s"\n' % self.conf, self.get(unit + ".service"))
+
+    def test_without_a_user_manager_it_says_the_crontab_line(self):
+        self.server("tokyo"); d = self.folder(); self.run_cli("backups", "set", "--folder", d, "--every", "day"); self.put(self.fake + "/keychain-vpn-sync-backups", self.PW)
+        self.put(self.fake + "/systemd.down", "")
+        rc, out = self.run_cli("backups", "auto", "on"); self.assertEqual(rc, 1, out)
+        self.assertIn("systemd's user manager doesn't answer here", out); self.assertIn("nothing was installed", out)
+        self.assertIn("17 * * * * %s backups now --due >> %s/backups.log 2>&1\n" % (os.path.realpath(CLI), self.conf.replace(" ", "\\ ")), out)
+        self.assertFalse(os.path.exists(self.home + "/.config/systemd")); self.assertEqual(self.run_cli("backups", "auto", "status"), (0, "off\n"))
+        self.assertEqual(self.run_cli("backups", "auto", "off")[0], 0)                          # (off is no error, with nothing there)
+        out = self.run_cli("backups", "auto", "on", more={"PATH": self.path_without("systemctl")}); self.assertEqual(out[0], 1); self.assertIn("nothing was installed", out[1])
+
+    def test_what_is_about_the_mac_apps_says_so(self):
+        self.server("tokyo")
+        for args in (("iphone",), ("iphone", "tokyo", "--no-key"), ("app",), ("app", "open"), ("reach",), ("reach", "tokyo"), ("reach", "tokyo", "--interval", "60", "--notify")):
+            rc, out = self.run_cli(*args, split=True)[:2]; self.assertEqual(rc, 1, args); self.assertEqual(self.run_cli(*args)[1].count("that needs the Mac app"), 1, args)
+        self.assertEqual(self.run_cli("app", "quit")[1], "vpn-sync: app: that needs the Mac app\n")
+        self.assertEqual(self.log("ssh"), []); self.assertEqual(self.run_cli("app", "close")[0], 1)
+        rc, out = self.run_cli("help"); self.assertEqual(rc, 0, out); self.assertIn("On Linux (bash 3.2 or newer", out)
+
+    def test_show_on_linux(self):
+        self.server("tokyo"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.1"); d = self.home + "/Desktop/tokyo-203.0.113.1"
+        for f, text in (("OpenVPN/phone.ovpn", "client\n"), ("WireGuard/phone.conf", "[Interface]\n"), ("WireGuard/phone-wireguard-qr.png", "png"), ("Reality/phone.txt", "vless://one\n")):
+            os.makedirs(os.path.dirname(d + "/" + f), exist_ok=True); self.put(d + "/" + f, text)
+        self.run_cli("show", "tokyo", "phone", "--qr", "wireguard"); self.assertEqual(self.log("open"), [d + "/WireGuard/phone-wireguard-qr.png"])      # (xdg-open)
+        os.remove(self.fake + "/open.log"); self.assertEqual(self.run_cli("show", "tokyo", "phone", "--open"), (0, "opened %s\n" % d)); self.assertEqual(self.log("open"), [d])
+        self.assertEqual(self.run_cli("show", "tokyo", "phone", "--copy", "wireguard"), (0, "copied phone's wireguard profile\n")); self.assertEqual(self.get(self.fake + "/clip"), "[Interface]\n")
+        self.assertEqual(self.run_cli("show", "tokyo", "phone", "--copy", "reality")[0], 0); self.assertEqual(self.get(self.fake + "/clip"), "vless://one\n")
+        os.remove(self.fake + "/clip"); self.assertEqual(self.run_cli("show", "tokyo", "phone", "--copy", "wireguard", more={"WAYLAND_DISPLAY": "wayland-0"})[0], 0)
+        self.assertEqual(self.get(self.fake + "/clip.wl"), "[Interface]\n"); self.assertFalse(os.path.exists(self.fake + "/clip"))                       # (wl-copy, on Wayland)
+        rc, out = self.run_cli("show", "tokyo", "phone", "--copy", "wireguard", more={"PATH": self.path_without("xclip", "xsel", "wl-copy")})
+        self.assertEqual(rc, 1); self.assertIn("couldn't copy it (no wl-copy, xclip or xsel here)", out)
+        rc, out = self.run_cli("show", "tokyo", "phone", "--open", more={"PATH": self.path_without("xdg-open")}); self.assertEqual(rc, 1); self.assertIn("no xdg-open here", out)
+        # the apps that import a profile are the Mac's: it says where the file is, to import by hand, and no program is opened
+        os.remove(self.fake + "/open.log")
+        self.assertEqual(self.run_cli("show", "tokyo", "phone", "--import", "wireguard"), (0, "phone's wireguard profile: %s/WireGuard/phone.conf\n(import it by hand in your VPN program: the Mac apps that take it in aren't here)\n" % d))
+        self.assertFalse(os.path.exists(self.fake + "/open.log")); self.assertEqual(self.run_cli("show", "tokyo", "phone", "--import", "reality")[0], 1)
+
+    def test_a_notification_is_notify_send(self):
+        self.server("tokyo")
+        one = lambda *lines: "SNAPSHOT\t1000\nSERVICE\topenvpn\tactive\t5\n" + "".join(l + "\n" for l in lines) + "END\n"
+        wg = "WG\tphone\t203.0.113.77\t10.7.0.2\t1\t1\t950\t40000"
+        self.ssh([["vpn-status --watch 5", 0, one() + one(wg, "LABEL\tphone\tMum\x1b[2J") + one()]])
+        rc, out = self.run_cli("events", "tokyo", "--notify"); self.assertEqual(rc, 1, out)
+        notes = [l.split("\t") for l in self.log("notify-send")]; self.assertEqual(notes[0], ["--", "VPN Sync: tokyo", "phone [Mum[2J] connected (WireGuard, from 203.0.113.77)", ""])
+        self.assertEqual(len(notes), 2, notes); os.remove(self.fake + "/notify-send.log"); self.run_cli("events", "tokyo"); self.assertEqual(self.log("notify-send"), [])
+        rc, out = self.run_cli("events", "tokyo", "--notify", more={"PATH": self.path_without("notify-send")}); self.assertEqual(rc, 1, out); self.assertEqual(self.log("notify-send"), [])   # (none here: no notification, no error)
+
+    def test_dates_and_sizes(self):
+        h = self.conf + "/history.log"
+        self.put(h, "2026-12-01T10:00:00Z start vpn-sync usage tokyo\n2026-12-01T22:30:15Z start vpn-sync doctor (background)\nnot a time start vpn-sync x\n")
+        self.assertEqual(self.run_cli("history", more={"TZ": "Asia/Shanghai"}), (0, "2026-12-01 18:00  vpn-sync usage tokyo\n"))
+        self.assertEqual(self.run_cli("history", "--all", more={"TZ": "America/Santiago"})[1].splitlines()[:2], ["2026-12-01 07:00  vpn-sync usage tokyo", "2026-12-01 19:30  vpn-sync doctor (background)"])
+        self.assertEqual(self.run_cli("history", "--all", more={"TZ": "UTC"})[1].splitlines()[2], "not a time  vpn-sync x")                              # (what isn't a time is shown as it is)
+        # a history over 2 MB is cut to its last megabyte by the next command typed in a terminal
+        self.put(h, "".join("2026-12-01T10:00:00Z start vpn-sync line %06d %s\n" % (i, "x" * 60) for i in range(26000))); self.assertGreater(os.path.getsize(h), 2000000)
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.chdir(self.home); os.execve("/bin/bash", ["/bin/bash", CLI, "status", "nobody"], {"PATH": FAKE + ":/usr/bin:/bin", "HOME": self.home, "FAKE": self.fake, "VPNSYNC_NO_MUX": "1"})
+        while True:
+            try:
+                if not os.read(fd, 4096): break
+            except OSError: break
+        os.waitpid(pid, 0); self.assertLess(os.path.getsize(h), 1100000); self.assertTrue(self.get(h).rstrip().endswith("vpn-sync status nobody"))
+
+    def test_doctor_is_about_this_computer(self):
+        self.server("tokyo"); self.ssh([["", 0, ""]])
+        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertEqual(out.splitlines()[0], "This computer", out)
+        for line in ("  ok  python3\n", "  ok  secrets are kept in the desktop's keyring (secret-tool)\n"): self.assertIn(line, out)
+        self.assertIn("the server tools that vpn-sync uploads aren't in", out); self.assertIn("./install-linux.sh", out); self.assertNotIn("Mac", out.split("tokyo\n")[0].replace("the Mac app", ""))
+        self.assertEqual([x["name"] for x in self.json_of("doctor", "tokyo", more=self.DOCTOR, rc=1)["sections"]][0], "This computer")
+        os.makedirs(self.home + "/.local/share/vpn-sync/server/lib"); self.put(self.home + "/.local/share/vpn-sync/server/lib/VERSION", "1.7.0\n")
+        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  vpn-sync 1.7.0\n", out)
+        rc, out = self.run_cli("doctor", more=dict(self.DOCTOR, PATH=self.path_without("curl"))); self.assertIn("curl is missing: apt install curl, or dnf install curl", out)
+        self.assertFalse(os.path.exists(self.conf + "/secrets"))
 
 
 if __name__ == "__main__":

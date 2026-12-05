@@ -5220,7 +5220,9 @@ completion_cmd() {
 	esac
 }
 
-completion_zsh() {
+# (on Linux without the words of what is about the Mac app)
+completion_zsh() { if [ $IS_LINUX -eq 1 ]; then completion_zsh_all | sed '/compadd -- tui prefs/s/ reach iphone app / /'; else completion_zsh_all; fi; }
+completion_zsh_all() {
 	cat <<'ZSH'
 #compdef vpn-sync
 # zsh completion for vpn-sync: its commands, your servers, and a server's devices.

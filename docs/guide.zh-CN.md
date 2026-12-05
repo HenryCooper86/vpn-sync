@@ -256,6 +256,25 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
 - **`vpn-sync reach`**：从你当前的网络对每个 VPN 端口做一次真实握手，告诉你哪些有应答、哪些在途中被拦截。加 `--interval 300 --notify` 会像应用每 5 分钟做的那样持续检查，并在有变化时告诉你。**`vpn-sync iphone`** 生成给 iPhone 应用用的文件；加 `--airdrop` 会像应用里的“隔空投送…”按钮那样为它打开隔空投送窗口，加 `--show` 会在访达中显示它。这两个命令借用 Mac 应用里的程序，所以需要先安装应用。
 - **`vpn-sync prefs`**：就是应用自己保存的选择：语言、外观、MB/s 或 Mbit/s、设备按人员归类、置顶的设备、设备类型、用到限额的多少时提醒（`prefs warn 70`；`vpn-sync usage` 会标出“near its limit”）、应用的通知、菜单栏图标里的限额、实时监控。在这里设置，应用里随之改变，反过来也一样。`vpn-sync live`、`vpn-sync usage` 和终端菜单都会遵循这些选择。浅色和深色也会给 `vpn-sync tui` 的菜单上色。`vpn-sync prefs kind <服务器> <设备>` 不带类型时，会说出这台设备显示为什么，以及是你指定的，还是像应用那样根据它的名称和 OpenVPN 应用推断出来的。
 
+## 在 Linux 上
+
+`vpn-sync` 也能在 Linux 电脑上运行，只是不涉及 Mac 应用的部分。它需要 bash 3.2 或更高版本、python3（在 `/usr/bin/python3`）、OpenSSH 和 curl，备份还需要 openssl。Debian、Ubuntu、Fedora 和 Arch 都有。
+
+```bash
+git clone https://github.com/HenryCooper86/vpn-sync.git
+cd vpn-sync
+./install-linux.sh
+```
+
+它把 `vpn-sync` 放进 `~/.local/bin`，把要上传的服务器工具放进 `~/.local/share/vpn-sync/server`，把 zsh 补全放进 `~/.local/share/zsh/site-functions`。以 root 运行，或加 `--system`，则改用 `/usr/local`。它从不调用 sudo。缺少程序时，它会说明缺哪个，并给出 apt 和 dnf 的软件包名，什么也不安装。它还会说明 `~/.local/bin` 是否在你的 PATH 里。`./install-linux.sh --uninstall` 会删除这些文件，但不动 `~/.config/vpn-sync`。`vpn-sync doctor` 会像在 Mac 上一样检查这台电脑。
+
+- **能用的：** 命令里所有与 Mac 应用无关的功能：服务器、同步、设备、用量与限额、端口、附加组件、备份与恢复、提醒、云服务商、菜单（`vpn-sync tui`）、`doctor`、`--json` 和补全。配置文件放在 `~/Desktop/<服务器>-<IP>/`，与 Mac 上一样；文件夹不存在时会创建。
+- **不能用的：** 菜单栏应用、`vpn-sync app`、`vpn-sync iphone` 和 `vpn-sync reach` 用的是 Mac 应用自带的程序，所以在 Linux 上只会说“that needs the Mac app”，菜单里也不再列出它们。`vpn-sync show <服务器> <设备> --import` 没有 OpenVPN Connect 或 WireGuard 应用可以打开配置文件：它会说明文件在哪里，由你手动导入。IP 变化后，其他程序自己保存的配置文件不会被改写，也没有可用来 AirDrop 的 Mac。
+- **剪贴板、文件夹、通知：** `show --copy` 用 `wl-copy`、`xclip` 或 `xsel`，`show --open` 和 `--qr` 用 `xdg-open`，`events --notify` 用 `notify-send`。缺少它们时，对应的命令会说明，其余照常运行。
+- **机密：** AWS 密钥、服务商令牌和备份口令，在安装了 `secret-tool` 且它能回应（有桌面会话、钥匙环已解锁）时，保存到桌面的钥匙环。否则每个机密一个文件，放在 `~/.config/vpn-sync/secrets/`：文件夹只有你能打开，文件只有你能读。那里的文件和 SSH 密钥或 `~/.aws/credentials` 一样受保护，仅此而已：能读你主目录的人就能读它。机密不会被打印，也不会出现在 `ps` 看得到的命令行里。`vpn-sync doctor` 和 `vpn-sync aws status` 会说明用的是哪一种。在环境中设置 `VPNSYNC_SECRET_STORE=file` 可以指定用文件。
+- **设置：** Mac 上与应用共用的设置（`vpn-sync prefs`：语言、单位、置顶设备……）在 Linux 上是一个文件 `~/.config/vpn-sync/prefs`，每行 `键=值`。这里没有可以共用的 Mac 应用。
+- **自动备份：** `vpn-sync backups auto on` 会在 `~/.config/systemd/user/` 里加一个 systemd 用户定时器和它的服务，登录期间每小时做一次到期的备份（用 `loginctl enable-linger` 可以让它在你未登录时也运行）。`auto off` 只删除这两个文件。如果 `systemctl --user` 没有回应（容器，或没有用户会话的服务器），它什么也不安装，只打印一行效果相同的 crontab。
+
 ## 三种用法
 
 所有事情都由同一个程序 `vpn-sync` 完成。Mac 应用替你运行它，终端菜单根据你的回答拼出命令，你也可以自己输入。所以三者能做的事情相同，并且有一项测试让它们保持一致：`vpn-sync help` 中的每个命令和选项都必须出现在菜单里，并且由 Mac 应用运行，或在应用中有明确对应的位置。
@@ -332,7 +351,7 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具，`
 - **更新的 VPN Sync：** Mac 应用打开时每天一次，向 GitHub 的公开发布列表（api.github.com）询问最新一版的编号，以便在有新版本时告诉你。除这个请求外不发送任何东西：没有账号，没有令牌，没有关于你或你的服务器的任何信息。**设置 → 通用 → 检查新版本**可以把它关掉：应用不再询问，它替你运行的命令也不再询问。在终端里，`vpn-sync version --latest` 和 `vpn-sync doctor` 在你运行时才询问；`doctor` 3 秒后放弃，无法询问时不显示任何内容。iPhone 应用从不询问。
 - **国旗**来自这个离线数据表，不会在线查询任何设备地址。
 - **设备上的记录：** 出问题时（命令失败、连接被拒绝、备份没有做成），应用会向这台 Mac 或 iPhone 的系统日志写一行。服务器名称在那里标为私密，不会写入任何密钥、口令或地址。没有任何内容离开设备。在 Mac 上：`log show --last 1h --info --predicate 'subsystem == "local.vpn-sync"'`，或用“控制台”。在 iPhone 上：用线缆连接的 Mac 上的“控制台”，在搜索栏中输入 `subsystem:local.vpnsync.phone`。
-- **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥和各服务商的令牌保存在钥匙串，令牌通过输入交给 curl，从不出现在它的命令行里。iPhone 导出不包含服务商的令牌。在 iPhone 或 iPad 上保存在钥匙串，仅限该设备；Face ID 锁定的是应用，而不是钥匙串中的项目。
+- **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥和各服务商的令牌保存在钥匙串，令牌通过输入交给 curl，从不出现在它的命令行里。在 Linux 上它们保存在桌面的钥匙环，没有钥匙环时保存在只有你能读的文件里（[在 Linux 上](#在-linux-上)）。iPhone 导出不包含服务商的令牌。在 iPhone 或 iPad 上保存在钥匙串，仅限该设备；Face ID 锁定的是应用，而不是钥匙串中的项目。
 - **iPhone 导出**经过加密（AES-GCM），口令只显示一次。
 - **备份**在 Mac 上加密（AES-256，配合 HMAC-SHA256 和 PBKDF2），其中包含服务器的全部密钥。
 - **标签和人员姓名**只保存在你的服务器和应用中。

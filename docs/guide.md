@@ -487,6 +487,46 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
   OpenVPN app, as the app does.
   `vpn-sync live`, `vpn-sync usage` and the menus follow them.
 
+## On Linux
+
+`vpn-sync` runs on a Linux computer too, for what doesn't need a Mac app. It needs bash 3.2 or later, python3 (at
+`/usr/bin/python3`), OpenSSH and curl, and openssl for backups. Debian, Ubuntu, Fedora and Arch do.
+
+```bash
+git clone https://github.com/HenryCooper86/vpn-sync.git
+cd vpn-sync
+./install-linux.sh
+```
+
+It puts `vpn-sync` in `~/.local/bin`, the server tools it uploads in `~/.local/share/vpn-sync/server`, and zsh's
+completion in `~/.local/share/zsh/site-functions`. As root, or with `--system`, it uses `/usr/local` instead. It never calls
+sudo. If a program is missing it says which, with the package for apt and for dnf, and installs nothing. It also says
+whether `~/.local/bin` is in your PATH. `./install-linux.sh --uninstall` takes away those files and leaves
+`~/.config/vpn-sync` alone. `vpn-sync doctor` checks this computer, as it does a Mac.
+
+- **What works:** everything the command does that isn't about the Mac's apps: servers, sync, devices, usage and limits,
+  ports, add-ons, backups and restores, alerts, cloud providers, the menus (`vpn-sync tui`), `doctor`, `--json` and
+  completion. Profiles go to `~/Desktop/<server>-<ip>/`, as on a Mac. The folder is made if it isn't there.
+- **What doesn't:** the menu bar app, `vpn-sync app`, `vpn-sync iphone` and `vpn-sync reach` use the Mac app's own
+  program, so on Linux they say "that needs the Mac app", and the menus leave them out. `vpn-sync show <server> <device> --import` has no OpenVPN
+  Connect or WireGuard app to open the profile in: it says where the file is, and you import it by hand. After an IP
+  change nothing rewrites profiles that other programs saved, and there is no Mac to AirDrop from.
+- **Clipboard, folders, notifications:** `show --copy` uses `wl-copy`, `xclip` or `xsel`, `show --open` and `--qr` use
+  `xdg-open`, and `events --notify` uses `notify-send`. Without one of them that command says so, and the rest goes on.
+- **Secrets:** the AWS key, the providers' tokens and the backups' passphrase go to the desktop's keyring, through
+  `secret-tool`, when it is installed and answers (a desktop session, a keyring that is unlocked). Otherwise each
+  goes into a file in `~/.config/vpn-sync/secrets/`: the folder only you can open, the files only you can read.
+  A file there is as protected as an SSH key or `~/.aws/credentials`, and no more: whoever can read your home folder can
+  read it. A secret is never printed, and never in a command line that `ps` can show. `vpn-sync doctor` says which of
+  the two is in use, and so does `vpn-sync aws status`. `VPNSYNC_SECRET_STORE=file` in the environment asks for the files.
+- **Settings:** what the Mac keeps with the app (`vpn-sync prefs`: language, units, pinned devices…) is one file,
+  `~/.config/vpn-sync/prefs`, of `key=value` lines. There is no Mac app to share it with.
+- **Backups by themselves:** `vpn-sync backups auto on` adds a systemd user timer and its service to
+  `~/.config/systemd/user/`, which makes the backups that are due every hour while you are logged in
+  (`loginctl enable-linger` lets it run when you aren't). `auto off` takes away exactly those two files. If `systemctl --user`
+  doesn't answer (a container, a server without a user session), it installs nothing and prints the one crontab
+  line that does the same.
+
 ## Three ways in
 
 Everything is done by one program, `vpn-sync`. The Mac app runs it for you, the menus in the terminal build its
@@ -595,7 +635,8 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   `log show --last 1h --info --predicate 'subsystem == "local.vpn-sync"'`, or Console.app. For the iPhone:
   Console.app on a Mac it's connected to by cable, with `subsystem:local.vpnsync.phone` in the search field.
 - **Keys:** on the Mac in `~/.config/vpn-sync/`, readable by you; the Lightsail key and the providers' tokens are
-  in the Keychain, and a token reaches curl on its input, never on its command line. The iPhone export doesn't
+  in the Keychain, and a token reaches curl on its input, never on its command line. On Linux they are in the desktop's keyring or, without one, in
+  files only you can read ([On Linux](#on-linux)). The iPhone export doesn't
   carry the providers' tokens.
   On the iPhone or iPad in its Keychain, on that device only; Face ID locks the app, not the Keychain items.
 - **iPhone export:** encrypted (AES-GCM) with a passphrase shown once.

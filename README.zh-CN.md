@@ -121,6 +121,16 @@ cd vpn-sync
 ./install-mac.sh
 ```
 
+**Linux**，只装命令（没有 Mac 应用）：需要 bash 3.2 或更高版本、python3、OpenSSH 和 curl。
+
+```bash
+git clone https://github.com/HenryCooper86/vpn-sync.git
+cd vpn-sync
+./install-linux.sh
+```
+
+哪些能用、哪些不能：[在 Linux 上](docs/guide.zh-CN.md#在-linux-上)
+
 **iPhone 和 iPad**：iOS 17 或更高版本。在 `ios/Local.xcconfig` 中填入你的开发团队（`DEVELOPMENT_TEAM = …`），用 Xcode 打开 `ios/VPNSyncPhone.xcodeproj` 并在手机上运行。使用免费 Apple ID 时，每 7 天需要重新安装一次。
 
 **服务器**：Ubuntu 22.04 至 26.04、Debian 12 或 13、AlmaLinux、Rocky Linux 或 CentOS Stream 9 或 10，或 Fedora，需有 SSH 和 `sudo`。所需工具由 Mac 安装。
