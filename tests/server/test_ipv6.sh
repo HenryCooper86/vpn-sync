@@ -68,6 +68,8 @@ P'
 		for _ in $(seq 30); do c 'grep -q "Initialization Sequence Completed" /o.log' && return 0; sleep 1; done; c 'tail -5 /o.log'; return 1
 	}
 	ovpn "$tmp/six.ovpn"; ok "OpenVPN over IPv6" "$?,$(through),$(c 'grep -q "link remote: \[AF_INET6\]'$S6'" /o.log && echo 6')" "0,hello,6"
+	# (a device that connects for the first time has its VPN address in OpenVPN's list, which is written once a minute)
+	for _ in $(seq 75); do s 'grep -q "^CLIENT_LIST,phone," /run/openvpn-server/status-server.log 2>/dev/null' && break; sleep 1; done
 	s 'vpn-usage pause phone' >/dev/null 2>&1; sleep 1
 	ok "  a paused device stays paused" "$(through)" ""
 	s 'vpn-usage resume phone' >/dev/null 2>&1; sleep 1; ok "  and resumed, it goes on" "$(through)" hello
