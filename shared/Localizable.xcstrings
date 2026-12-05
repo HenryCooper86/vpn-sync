@@ -1866,6 +1866,26 @@
         }
       }
     },
+    "It also guards %@. A yes opens all of %@'s VPN ports in it, for them as well. Nothing in this firewall has changed yet: Cancel leaves it as it is.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它还保护着 %1$@。同意后会在其中放行 %2$@ 的全部 VPN 端口，对它们也一样。这个防火墙目前什么都还没改：点“取消”则保持原样。"
+          }
+        }
+      }
+    },
+    "It also guards %@. A yes opens all of %@'s VPN ports in it, for them as well: %@. Nothing in this firewall has changed yet: Cancel leaves it as it is.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它还保护着 %1$@。同意后会在其中放行 %2$@ 的全部 VPN 端口，对它们也一样：%3$@。这个防火墙目前什么都还没改：点“取消”则保持原样。"
+          }
+        }
+      }
+    },
     "It also guards %@. The port is opened or closed for them as well. Nothing in this firewall has changed yet: Cancel leaves it as it is.": {
       "localizations": {
         "zh-Hans": {
@@ -10577,6 +10597,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 防火墙“%2$@”同时保护着其他服务器"
+          }
+        }
+      }
+    },
+    "The %@ firewall “%@” guards other servers too (%@), so %@ stay open there. Close them in %@'s console if nothing else uses them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙“%2$@”同时保护着其他服务器（%3$@），所以 %4$@ 在那里保持开放。如果没有别的服务器使用它们，请在 %5$@ 的控制台里关闭。"
+          }
+        }
+      }
+    },
+    "The %@ firewall “%@” guards other servers too (%@), so the ports VPN Sync opened there for %@ stay open. Close them in %@'s console if nothing else uses them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙“%2$@”同时保护着其他服务器（%3$@），所以 VPN Sync 在那里为 %4$@ 放行的端口保持开放。如果没有别的服务器使用它们，请在 %5$@ 的控制台里关闭。"
           }
         }
       }

@@ -13,25 +13,6 @@ import os
 /// The Mac and the iPhone read the same instance state (shared/CloudAPI.swift).
 typealias InstanceState = CloudInstance
 
-/// A firewall at a provider that guards other servers too, as vpn-sync names it when it hasn't been told yes:
-/// FIREWALL_SHARED=ID<TAB>NAME<TAB>OTHERS (the other servers with commas; "(not on this Mac)" after one that isn't).
-struct SharedFirewall: Equatable, Hashable {
-    var id: String
-    var name: String
-    var others: String
-
-    static func parse(_ out: String) -> [SharedFirewall] {
-        var seen: [SharedFirewall] = []
-        for l in out.split(separator: "\n") where l.hasPrefix("FIREWALL_SHARED=") {
-            let f = l.dropFirst("FIREWALL_SHARED=".count).split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-            guard f.count >= 3 else { continue }
-            let s = SharedFirewall(id: f[0], name: f[1], others: f[2])
-            if !seen.contains(s) { seen.append(s) }
-        }
-        return seen
-    }
-}
-
 extension Model {
     /// The server's provider, from its settings as vpn-sync reads them (PROVIDER and PROVIDER_ID, else Lightsail with a region).
     func provider(_ s: String) -> CloudProvider? {
@@ -147,8 +128,9 @@ extension Model {
 
     /// Stops or starts a server at its provider. Starting waits until it's running and reachable again,
     /// then resyncs (a new IP is found and the profiles updated) and reconnects live monitoring.
-    /// `forAll`: the yes for a firewall that guards other servers too, given in the stop's question (vpn-sync … --yes).
-    func powerServer(_ s: String, start: Bool, keepPorts: Bool = false, forAll: Bool = false) async {
+    /// `fwOK`: the firewalls that guard other servers too that the stop's question named and got a yes for
+    /// (VPNSYNC_FW_OK: those only, never one it didn't name).
+    func powerServer(_ s: String, start: Bool, keepPorts: Bool = false, fwOK: [String] = []) async {
         let lightsail = isLightsail(s)
         if start {
             instanceStates[s] = InstanceState(state: "pending", ip: nil, staticIP: instanceStates[s]?.staticIP ?? !lightsail)
@@ -165,8 +147,8 @@ extension Model {
             notices = [String(localized: "\(s) is running again. Waiting for it to finish booting…")] + fw
             await backAgain(s, fw: fw)
         } else {
-            let args = (lightsail ? ["aws", "stop", s] : ["cloud", "stop", s]) + (forAll ? ["--yes"] : [])
-            let (code, out) = await cli(args, label: String(localized: "Stopping \(s)…"))
+            let args = lightsail ? ["aws", "stop", s] : ["cloud", "stop", s]
+            let (code, out) = await cli(args, label: String(localized: "Stopping \(s)…"), fwOK: fwOK)
             guard code == 0 else {
                 Log.lightsail.error("stop of \(s, privacy: .private) failed, exit \(code, privacy: .public)")
                 setFailed(code, String(localized: "Stop failed: \(lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: ""))"))
@@ -202,12 +184,20 @@ extension Model {
 
     /// The question before a change in a provider's firewall that guards other servers too (vpn-sync stopped with exit
     /// 3, or left those ports as they were, and named it). Only a press on its button is a yes; Cancel is the default.
-    func askSharedFirewall(_ f: SharedFirewall, server s: String?) async -> Bool {
-        let label = s.map(providerLabel) ?? ""
+    /// `opening`: the yes runs vpn-sync ports open, which opens every VPN port of the server there (those named, when
+    /// vpn-sync named them).
+    func askSharedFirewall(_ f: SharedFirewall, server s: String, opening: [String]? = nil) async -> Bool {
+        let label = providerLabel(s)
         let a = NSAlert()
         a.alertStyle = .warning
         a.messageText = String(localized: "The \(label) firewall “\(f.name)” guards other servers too")
-        a.informativeText = String(localized: "It also guards \(f.others). The port is opened or closed for them as well. Nothing in this firewall has changed yet: Cancel leaves it as it is.")
+        if let ports = opening, !ports.isEmpty {
+            a.informativeText = String(localized: "It also guards \(f.others). A yes opens all of \(s)'s VPN ports in it, for them as well: \(ports.joined(separator: listSep)). Nothing in this firewall has changed yet: Cancel leaves it as it is.")
+        } else if opening != nil {
+            a.informativeText = String(localized: "It also guards \(f.others). A yes opens all of \(s)'s VPN ports in it, for them as well. Nothing in this firewall has changed yet: Cancel leaves it as it is.")
+        } else {
+            a.informativeText = String(localized: "It also guards \(f.others). The port is opened or closed for them as well. Nothing in this firewall has changed yet: Cancel leaves it as it is.")
+        }
         let yes = a.addButton(withTitle: String(localized: "Change It for Them Too"))
         let no = a.addButton(withTitle: String(localized: "Cancel"))
         yes.keyEquivalent = ""; no.keyEquivalent = "\r"

@@ -558,8 +558,10 @@ final class Model: ObservableObject {
     }
 
     /// Runs vpn-sync. `input` is written to its stdin (used for secrets, so they never appear in
-    /// process arguments or logs). `quiet` keeps background runs out of the window's output panes.
-    func runCLI(_ args: [String], input: String? = nil, quiet: Bool = false) async -> (Int32, String) {
+    /// process arguments or logs). `quiet` keeps background runs out of the window's output panes. `fwOK`: the ids of
+    /// the firewalls that guard other servers too that the owner said yes to (VPNSYNC_FW_OK; the app never sends
+    /// --yes for those); `askFirewalls`: a firewall the run names is asked about (sharedFirewallQuestions).
+    func runCLI(_ args: [String], input: String? = nil, quiet: Bool = false, fwOK: [String] = [], askFirewalls: Bool = true) async -> (Int32, String) {
         guard cliKnows(args.first ?? "") else {
             Log.cli.error("the installed vpn-sync doesn't know \(args.first ?? "", privacy: .public)")
             return (-3, Self.oldCLI)
@@ -579,6 +581,7 @@ final class Model: ObservableObject {
             if UserDefaults.standard.object(forKey: "updateOpenVPNConnect") as? Bool == false { env["VPNSYNC_NO_APPS"] = "1" }
             if UserDefaults.standard.object(forKey: "snapshotFirst") as? Bool == false { env["VPNSYNC_NO_SNAPSHOT"] = "1" }
             if !VersionCheck.enabled { env["VPNSYNC_NO_LATEST"] = "1" }       // (Settings → General: no command asks GitHub for the newest version)
+            env["VPNSYNC_FW_OK"] = fwOK.isEmpty ? nil : fwOK.joined(separator: " ")
             p.environment = env
             var inPipe: Pipe?
             if input != nil { inPipe = Pipe(); p.standardInput = inPipe }
@@ -623,42 +626,39 @@ final class Model: ObservableObject {
         let word = args.first.map { cliCommands.contains($0) || $0.hasPrefix("-") ? $0 : "(a server)" } ?? ""
         if code != 0 { Log.cli.error("vpn-sync \(word, privacy: .public) exited \(code, privacy: .public): \(cmd, privacy: .private)") }
         let text = buffer.string
-        if !quiet, !args.contains("--yes"), let f = SharedFirewall.parse(text).first, let s = args.first(where: { servers.contains($0) }),
-           let again = Self.firewallStepAgain(args, code: code, server: s) {
-            if await askSharedFirewall(f, server: s) {
-                let same = again == args + ["--yes"]
-                let shown = opLog           // (the run again starts its own output: what came first stays above it)
-                let r = await runCLI(again, input: same ? input : nil, quiet: quiet)
-                opLog = shown + opLog
-                return same ? r : (r.0 == 0 ? code : r.0, text + r.1)
-            }
-            // (what the window says when it was a no, as the last vpn-sync line the sheets show: not the terminal's
-            // "run this again with --yes")
-            if code == 3 {
-                let no = "vpn-sync: " + String(localized: "Nothing changed: the \(providerLabel(s)) firewall “\(f.name)” guards other servers too.") + "\n"
-                opLog += no; log += no
-                return (code, text + no)
-            }
-            let left = String(localized: "The \(providerLabel(s)) firewall “\(f.name)” is left as it is: its new ports stay closed there for \(s). Ports → Allow Them in the \(providerLabel(s)) Firewall asks again.") + "\n"
-            opLog += left; log += left
-            return (code, text + left)
+        if !quiet, askFirewalls, let s = args.first(where: { servers.contains($0) }), !SharedFirewall.parse(text).isEmpty {
+            return await sharedFirewallQuestions(args, input: input, server: s, fwOK: fwOK, first: (code, text))
         }
         return (code, text)
     }
 
-    /// A provider's firewall that guards other servers too is changed by vpn-sync only with a yes. Without one it names
-    /// that firewall (FIREWALL_SHARED=) and, per command: a port change stops with exit 3 and nothing changed (ports set,
-    /// ports fallback on, reality xhttp on, addon hop on, ssh-port on); ports open and sub on leave that firewall as it is
-    /// and do the rest; an install, a restore and an add-on install go on and leave their ports closed there. After the
-    /// question (askSharedFirewall), what runs again with the yes: the same command, or for the installs vpn-sync ports
-    /// open, which opens every VPN port of the server. Nil: nothing is asked (a stop or start says it in its notices; a
-    /// port that would be closed stays open, which no single command can take back).
-    static func firewallStepAgain(_ args: [String], code: Int32, server s: String) -> [String]? {
-        if code == 3 || args.starts(with: ["ports", "open"]) || (args.first == "sub" && args.contains("on")) { return args + ["--yes"] }
-        guard code == 0 else { return nil }
-        if args.starts(with: ["server", "install"]) || args.first == "restore"
-            || (args.first == "addon" && (args.contains("install") || args.contains("custom"))) { return ["ports", "open", s, "--yes"] }
-        return nil
+    /// vpn-sync named firewalls that guard other servers too (FIREWALL_SHARED=) and left them as they were: the owner is
+    /// asked about each (askSharedFirewall) and it runs again with a yes for those only, as FirewallQuestions.ask has it.
+    private func sharedFirewallQuestions(_ args: [String], input: String?, server s: String, fwOK: [String], first: (Int32, String)) async -> (Int32, String) {
+        let end = await FirewallQuestions.ask(args, server: s, fwOK: fwOK, first: first,
+            question: { (f: SharedFirewall, opening: [String]?) async -> Bool in
+                await self.askSharedFirewall(f, server: s, opening: opening)
+            },
+            again: { (cmd: [String], ok: [String]) async -> (Int32, String) in
+                let shown = self.opLog           // (the run again starts its own output: what came first stays above it)
+                let r = await self.runCLI(cmd, input: cmd == args ? input : nil, fwOK: ok, askFirewalls: false)
+                self.opLog = shown + self.opLog
+                return r
+            })
+        // (what the window says when it was a no, as the last vpn-sync line the sheets show: not the terminal's
+        // "run this again with --yes")
+        guard let f = end.declined.first else { return (end.code, end.out) }
+        if end.code == 3 {
+            let no = "vpn-sync: " + String(localized: "Nothing changed: the \(providerLabel(s)) firewall “\(f.name)” guards other servers too.") + "\n"
+            opLog += no; log += no
+            return (end.code, end.out + no)
+        }
+        var left = ""
+        for f in end.declined {
+            left += String(localized: "The \(providerLabel(s)) firewall “\(f.name)” is left as it is: its new ports stay closed there for \(s). Ports → Allow Them in the \(providerLabel(s)) Firewall asks again.") + "\n"
+        }
+        opLog += left; log += left
+        return (end.code, end.out + left)
     }
 
     // MARK: IP changes
@@ -1257,7 +1257,8 @@ struct ContentView: View {
             Button(a.vpn == "staticip" ? "Make IP Static" : a.vpn == "instance" ? (a.action == "restart" ? "Restart Server" : "Stop Server") : a.action == "reboot" ? "Reboot" : a.action == "stop" ? "Stop" : "Restart", role: .destructive) {
                 Task { await m.runService(a) }
             }
-            // a firewall that guards other servers too: closing its ports there is a yes of its own (vpn-sync cloud stop --yes)
+            // a firewall that guards other servers too: closing its ports there is a yes of its own, for those named here
+            // (VPNSYNC_FW_OK)
             if a.vpn == "instance", a.action == "stop", !m.serviceShared.isEmpty {
                 Button("Stop and Close Ports for All", role: .destructive) {
                     Task { await m.runService(ServiceAction(server: a.server, vpn: "instance", action: "stop-all")) }

@@ -56,6 +56,7 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         hetzner()
         digitalOcean()
         vultr()
+        firewallQuestions()
         exportFile()
         print(failed == 0 ? "all passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
     }
@@ -966,6 +967,77 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("Vultr close: an id that isn't a number", err(run { try await make(s).close(PortRule(fromPort: 1, toPort: 1, protocol: "tcp", ids: ["3/../x"]), in: f) }), .unreadable(.vultr))
         check("Vultr close: a group that isn't one", err(run { try await make(s).close(PortRule(fromPort: 1, toPort: 1, protocol: "tcp", ids: ["3"]), in: CloudFirewall(id: "../x", name: "", others: [], rules: [])) }), .unreadable(.vultr))
         check("the token was only in Authorization headers", [Stub.tokenLeaks, Stub.wrongAuth, Stub.unexpected, Stub.total > 0 ? 1 : 0], [0, 0, 0, 1])
+    }
+
+    // MARK: the Mac's questions about firewalls that guard other servers too
+
+    final class Asked { var questions: [String] = []; var runs: [String] = [] }
+
+    /// FirewallQuestions.ask with stand-ins: `yes` the ids said yes to; `answers` what each run again prints and exits
+    /// with, in turn. What was asked (an id, with the ports when the yes opens them all) and what ran ("cmd | ids").
+    static func questions(_ args: [String], first: (Int32, String), yes: Set<String>, answers: [(Int32, String)], fwOK: [String] = [])
+        -> (end: (code: Int32, out: String, declined: [SharedFirewall])?, asked: Asked) {
+        let asked = Asked()
+        var left = answers
+        let end = ok(run { () async -> (code: Int32, out: String, declined: [SharedFirewall]) in
+            await FirewallQuestions.ask(args, server: "tokyo", fwOK: fwOK, first: first,
+                question: { (f: SharedFirewall, opening: [String]?) async -> Bool in
+                    asked.questions.append(f.id + (opening.map { " opens " + $0.joined(separator: ",") } ?? ""))
+                    return yes.contains(f.id)
+                },
+                again: { (cmd: [String], ok: [String]) async -> (Int32, String) in
+                    asked.runs.append(cmd.joined(separator: " ") + " | " + ok.joined(separator: " "))
+                    return left.isEmpty ? (0, "") : left.removeFirst()
+                })
+        })
+        return (end, asked)
+    }
+
+    static func firewallQuestions() {
+        let a = "FIREWALL_SHARED=7\tweb\tosaka (not on this Mac)\n", b = "FIREWALL_SHARED=8\tlab\tlab-1 (not on this Mac)\n"
+        let change = ["ports", "set", "tokyo", "wireguard", "51999"]
+        // a port change names them one at a time: each is asked about, and the run again has a yes for those only
+        var (end, asked) = questions(change, first: (3, a), yes: ["7", "8"], answers: [(3, b), (0, "CHANGED=wireguard udp 51999\n")])
+        check("questions: each firewall, one at a time", asked.questions, ["7", "8"])
+        check("questions: runs again with the ids given a yes, never --yes", asked.runs, ["ports set tokyo wireguard 51999 | 7", "ports set tokyo wireguard 51999 | 7 8"])
+        check("questions: the last run's answer", [end?.code == 0, end?.out == "CHANGED=wireguard udp 51999\n", end?.declined.isEmpty == true], [true, true, true])
+        // a no to the second: no run again for it, and it is said
+        (end, asked) = questions(change, first: (3, a), yes: ["7"], answers: [(3, b)])
+        check("questions: a no", [asked.runs.count, Int(end?.code ?? 0)], [1, 3])
+        check("questions: the no is told", end?.declined.map(\.id), ["8"])
+        // one named again isn't asked about twice
+        (end, asked) = questions(change, first: (3, a), yes: ["7"], answers: [(3, a)])
+        check("questions: never twice", [asked.questions.count, asked.runs.count], [1, 1])
+        // a no to the first: nothing runs again
+        (end, asked) = questions(change, first: (3, a + b), yes: ["8"], answers: [(3, a)])
+        check("questions: two named at once, each asked", asked.questions, ["7", "8"])
+        check("questions: the run again has only the yes", asked.runs, ["ports set tokyo wireguard 51999 | 8"])
+        (end, asked) = questions(change, first: (3, a), yes: [], answers: [])
+        check("questions: a no, nothing again", [asked.runs.count, end?.declined.count ?? 0], [0, 1])
+        // after an install: vpn-sync ports open, which opens every VPN port of the server there; the question says which
+        let install = "  Hetzner firewall left as it is: allow UDP 51820 in the Hetzner console, or run this again with --yes\n" +
+            "  Hetzner firewall left as it is: allow TCP 443 in the Hetzner console, or run this again with --yes\n" + a
+        (end, asked) = questions(["server", "install", "tokyo"], first: (0, install), yes: ["7"], answers: [(0, "opened\n")])
+        check("questions: an install's question names the ports a yes opens", asked.questions, ["7 opens UDP 51820,TCP 443"])
+        check("questions: and runs vpn-sync ports open", asked.runs, ["ports open tokyo | 7"])
+        check("questions: the install's own code, both outputs", [end?.code == 0, end?.out == install + "opened\n"], [true, true])
+        (end, asked) = questions(["server", "install", "tokyo"], first: (0, install), yes: ["7"], answers: [(1, "failed\n")])
+        check("questions: a run again that fails", end?.code, 1)
+        // what asks nothing: a stop (its ports stay open there), an uninstall, a failed command; one given a yes before
+        for args in [["cloud", "stop", "tokyo"], ["server", "uninstall", "tokyo", "--yes"]] {
+            (end, asked) = questions(args, first: (0, a), yes: ["7"], answers: [])
+            check("questions: none for \(args[0]) \(args[1])", [asked.questions.count, asked.runs.count], [0, 0])
+        }
+        (end, asked) = questions(["ports", "open", "tokyo"], first: (1, a), yes: ["7"], answers: [])
+        check("questions: ports open asks even when it failed elsewhere", asked.questions, ["7 opens "])
+        (end, asked) = questions(["addon", "tokyo", "install", "tuic"], first: (1, a), yes: ["7"], answers: [])
+        check("questions: none after a failed install", asked.questions.count, 0)
+        (end, asked) = questions(["cloud", "stop", "tokyo"], first: (0, a + b), yes: [], answers: [], fwOK: ["7"])
+        check("questions: a stop with its yes asks nothing more", asked.questions.count, 0)
+        (end, asked) = questions(change, first: (3, a + b), yes: ["8"], answers: [], fwOK: ["7"])
+        check("questions: one given a yes before isn't asked about", [asked.questions, asked.runs], [["8"], ["ports set tokyo wireguard 51999 | 7 8"]])
+        check("ports left open", FirewallQuestions.portsLeftOpen("  Hetzner firewall: TCP 8446 left open (run this again with --yes to close it for the others too)\n  Vultr firewall: UDP 20000-20100 left open (x)\n"),
+              ["TCP 8446", "UDP 20000-20100"])
     }
 
     // MARK: the file the Mac exports

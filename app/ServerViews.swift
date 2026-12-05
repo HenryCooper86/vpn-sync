@@ -74,13 +74,13 @@ func isValidHost(_ s: String) -> Bool {
 
 extension Model {
     /// Runs a vpn-sync command for a sheet, waiting for any running operation first.
-    func cli(_ args: [String], label: String, input: String? = nil) async -> (Int32, String) {
+    func cli(_ args: [String], label: String, input: String? = nil, fwOK: [String] = []) async -> (Int32, String) {
         // (a background sync of the same server counts)
         for _ in 0..<240 where busy || args.contains(where: recovering.contains) { try? await Task.sleep(nanoseconds: 250_000_000) }
         guard !busy else { return (-2, String(localized: "Another operation is still running.")) }
         let before = status, srv = server
         status = .working(label)
-        let r = await runCLI(args, input: input)
+        let r = await runCLI(args, input: input, fwOK: fwOK)
         if server != srv {
             // another server was chosen meanwhile (the menu bar can): what was known is the old one's
             status = .idle; notices = []
@@ -136,6 +136,14 @@ extension Model {
         }
         forget(s)
         notices.append(String(localized: "VPN Sync is off \(s). Its entry and profiles stay on this Mac; Set Up… puts the tools back."))
+        // (its --yes answers its own question only: a firewall that guards other servers too keeps the ports VPN Sync
+        // opened for it, and vpn-sync names that firewall)
+        let open = FirewallQuestions.portsLeftOpen(out), label = providerLabel(s)
+        for f in SharedFirewall.parse(out) {
+            notices.append(open.isEmpty
+                ? String(localized: "The \(label) firewall “\(f.name)” guards other servers too (\(f.others)), so the ports VPN Sync opened there for \(s) stay open. Close them in \(label)'s console if nothing else uses them.")
+                : String(localized: "The \(label) firewall “\(f.name)” guards other servers too (\(f.others)), so \(open.joined(separator: listSep)) stay open there. Close them in \(label)'s console if nothing else uses them."))
+        }
         if server == s { await check() }
         return nil
     }

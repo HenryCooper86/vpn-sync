@@ -469,7 +469,8 @@ extension Model {
     /// Runs a confirmed service action.
     func runService(_ a: ServiceAction) async {
         if a.vpn == "instance", a.action == "restart" { await restartInstance(a.server); return }
-        if a.vpn == "instance" { await powerServer(a.server, start: a.action == "start", forAll: a.action == "stop-all"); return }
+        // (Stop and Close Ports for All: a yes for the firewalls the question named, and no other)
+        if a.vpn == "instance" { await powerServer(a.server, start: a.action == "start", fwOK: a.action == "stop-all" ? serviceShared.map(\.id) : []); return }
         if a.vpn == "staticip" { await makeStaticIP(a.server); return }
         let args = a.action == "reboot" ? ["reboot", a.server] : ["service", a.server, a.vpn, a.action]
         let label = a.action == "reboot" ? String(localized: "Rebooting \(a.server)…")
