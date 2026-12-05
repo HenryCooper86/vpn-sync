@@ -443,7 +443,8 @@ ok "an add-on gone: the counter looks again" "$?,$(grep -c '^restart vpnsync-cou
 rm $D/hysteria2.conf; vpn-addon count again >/dev/null 2>&1; ok "the last one gone: no counter, counting stays on" "$?,$(grep -c 'disable --now vpnsync-count' /run/calls),$(ls $D/.count)" "0,1,$D/.count"
 vpn-addon count off >/dev/null; vpn-addon count again >/dev/null 2>&1; ok "off, again leaves it off" "$?,$(ls $D/.count /etc/systemd/system/vpnsync-count.service 2>/dev/null)" "0,"
 vpn-addon count maybe >/dev/null 2>&1; ok "no other word" $? 1
-rm -rf /run/m; mkdir /run/m; tar xzf /run/b.tgz -C /run/m; echo 'count on' >> /run/m/manifest; tar czf /run/m.tgz -C /run/m manifest $(ls /run/m | grep -v manifest)
-touch /run/listening; vpn-backup restore --ip 203.0.113.9 < /run/m.tgz > /run/r 2>&1; ok "a restore turns counting on, as it was" "$?,$(ls $D/.count)" "0,$D/.count"
+vpn-backup create > /run/b2.tgz 2>/dev/null          # (one of the server as it is now: its ports have moved since the first)
+rm -rf /run/m; mkdir /run/m; tar xzf /run/b2.tgz -C /run/m; echo 'count on' >> /run/m/manifest; tar czf /run/m.tgz -C /run/m manifest $(ls /run/m | grep -v manifest)
+touch /run/listening; vpn-backup restore --ip 203.0.113.9 < /run/m.tgz > /run/r 2>&1; ok "a restore turns counting on, as it was" "$?,$(ls $D/.count)" "0,$D/.count"; [[ -f $D/.count ]] || cat /run/r
 rm -f /run/counter-runs /run/busy
 [[ $fails -eq 0 ]] && echo "all passed" || { echo "$fails failed"; exit 1; }
