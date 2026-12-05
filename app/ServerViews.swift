@@ -754,8 +754,9 @@ struct InstallPanel: View {
             case .finished:
                 Label(String(localized: "\(name) is ready."), lucide: "circle-check").foregroundStyle(.green).font(.headline)
                 Text(m.isLightsail(name)
-                     ? "Its profiles were copied to your Desktop. VPN Sync opened its ports in the Lightsail firewall where the key allows it (\(portSummary)); the output says if any need opening by hand."
-                     : "Its profiles were copied to your Desktop. Make sure the VPN ports are open in the server's firewall (\(portSummary)).")
+                     ? String(localized: "Its profiles were copied to your Desktop. VPN Sync opened its ports in the Lightsail firewall where the key allows it (\(portSummary)); the output says if any need opening by hand.")
+                     : m.provider(name).map { String(localized: "Its profiles were copied to your Desktop. VPN Sync opened its ports in the \($0.label) firewall where the token allows it (\(portSummary)); the output says if any need opening by hand.") }
+                     ?? String(localized: "Its profiles were copied to your Desktop. Make sure the VPN ports are open in the server's firewall (\(portSummary))."))
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 ForEach(portNotes, id: \.self) { Label($0, lucide: "circle-check", size: 13).labelStyle(TightLabel()).font(.callout) }
                 OutputView(text: m.opLog, height: 160)
@@ -818,8 +819,8 @@ struct InstallPanel: View {
                         }
                     }
                     Text(ovpnPortChanged || wgPortChanged
-                         ? (m.isLightsail(name)
-                            ? String(localized: "After setup, VPN Sync moves the VPN to the new port and updates every profile and the Lightsail firewall. Devices on it need their new profile.")
+                         ? (m.provider(name) != nil
+                            ? String(localized: "After setup, VPN Sync moves the VPN to the new port and updates every profile and the \(m.providerLabel(name)) firewall. Devices on it need their new profile.")
                             : String(localized: "After setup, VPN Sync moves the VPN to the new port and updates every profile. Devices on it need their new profile."))
                          : String(localized: "Installed VPNs keep their port. Change it here to move them; every profile is updated."))
                         .font(.caption).foregroundStyle(ovpnPortChanged || wgPortChanged ? .orange : .secondary)
@@ -856,8 +857,8 @@ struct InstallPanel: View {
                             Text("First device name").frame(width: 170, alignment: .leading)
                             TextField("client", text: $client).textFieldStyle(.roundedBorder).frame(width: 140)
                         }
-                        Text(m.isLightsail(name)
-                             ? String(localized: "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. VPN Sync opens the ports in the Lightsail firewall (the key needs the port permissions; Settings → Lightsail).")
+                        Text(m.provider(name) != nil
+                             ? String(localized: "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. VPN Sync opens the ports in the \(m.providerLabel(name)) firewall (the key or token needs the port permissions; Settings → Cloud).")
                              : String(localized: "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. Open the same ports in the server's firewall."))
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }

@@ -55,7 +55,7 @@ struct AddonsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Add a VPN or service").font(.system(size: 22, weight: .bold, design: .rounded))
-            Text("Installs on \(server) next to what's there. VPNs get a link and QR code for every device; on Lightsail their ports are opened for you, after a snapshot.")
+            Text("Installs on \(server) next to what's there. VPNs get a link and QR code for every device; on Lightsail, Hetzner, DigitalOcean and Vultr their ports are opened for you, after a snapshot.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if loading {
                 HStack { ProgressView().controlSize(.small); Text("Reading \(server)'s catalog…").foregroundStyle(.secondary) }
@@ -395,7 +395,7 @@ struct CustomScriptSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Custom script").font(.system(size: 22, weight: .bold, design: .rounded))
-            Text("It runs on \(server) as root, so only use a script you trust. VPN Sync takes a Lightsail snapshot first.")
+            Text("It runs on \(server) as root, so only use a script you trust. At a cloud provider VPN Sync takes a snapshot first.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 TextField("https://… address of the script", text: $url).textFieldStyle(.roundedBorder)
@@ -419,7 +419,7 @@ struct CustomScriptSheet: View {
                 }
                 GridRow {
                     Text("Ports").foregroundStyle(.secondary)
-                    TextField("udp 51820 tcp 8080 (opened on Lightsail)", text: $portsText).textFieldStyle(.roundedBorder)
+                    TextField("udp 51820 tcp 8080 (opened at your cloud provider)", text: $portsText).textFieldStyle(.roundedBorder)
                 }
                 GridRow {
                     Text("Service").foregroundStyle(.secondary)
@@ -502,7 +502,7 @@ struct HealthCard: View {
                     meter("Disk", h.diskFraction, "\(formatBytes(h.diskUsed)) of \(formatBytes(h.diskTotal))")
                 }
                 if !h.warnings.isEmpty {
-                    Label(String(localized: "Running low: \(ListFormatter.localizedString(byJoining: h.warnings)). Remove what you don't need, or move to a bigger Lightsail plan."),
+                    Label(String(localized: "Running low: \(ListFormatter.localizedString(byJoining: h.warnings)). Remove what you don't need, or move to a bigger plan at your provider."),
                           lucide: "triangle-alert", size: 13)
                         .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }

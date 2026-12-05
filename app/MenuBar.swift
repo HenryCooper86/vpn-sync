@@ -124,7 +124,7 @@ struct MenuBarPanel: View {
                 Spacer()
                 Button { NSApp.activate(ignoringOtherApps: true); openSettings() } label: { Label("Settings", lucide: "settings") }
                     .labelStyle(.iconOnly).glassButton()
-                    .help("Settings: notifications, usage limits, iPhone export, Lightsail")
+                    .help("Settings: notifications, usage limits, iPhone export, cloud keys and tokens")
                 Button("Quit") { NSApp.terminate(nil) }.glassButton()
             }
         }
@@ -184,7 +184,7 @@ struct MenuBarPanel: View {
                         .glassButton(prominent: true)
                         .controlSize(.small)
                         .disabled(m.busy)
-                        .help("Start the Lightsail instance \(s)")
+                        .help(m.isLightsail(s) ? String(localized: "Start the Lightsail instance \(s)") : String(localized: "Start \(s) at \(m.providerLabel(s))"))
                 }
                 Button {
                     removeError = nil; confirmRemove = nil
@@ -708,7 +708,7 @@ struct SettingsButton: View {
         Button { NSApp.activate(ignoringOtherApps: true); openSettings() } label: { LucideIcon("settings", label: String(localized: "Settings")) }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
-            .help("Settings (⌘,): notifications, usage limits, iPhone export, Lightsail")
+            .help("Settings (⌘,): notifications, usage limits, iPhone export, cloud keys and tokens")
             .accessibilityLabel("Settings")
     }
 }

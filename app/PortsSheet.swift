@@ -1,7 +1,7 @@
 // Change Ports: move OpenVPN (port, TCP or UDP), WireGuard and Reality to other ports with
 // `vpn-sync ports set`, turn OpenVPN's second port on or off (`vpn-sync ports fallback`), and choose the
 // site Reality looks like and its second way in, XHTTP (`vpn-sync reality`).
-// On Lightsail it also opens the new port and closes the old one.
+// On Lightsail, Hetzner, DigitalOcean and Vultr it also opens the new port in the provider's firewall and closes the old one.
 import SwiftUI
 
 struct PortsTarget: Identifiable { let server: String; var id: String { server } }
@@ -26,7 +26,7 @@ struct ChangePortsSheet: View {
     @State private var working = false
     @State private var error: String?
     @State private var done: [String] = []
-    /// On Lightsail: the firewall is left as it is (vpn-sync ports set --no-firewall)
+    /// At a provider: its firewall is left as it is (vpn-sync ports set --no-firewall)
     @State private var ownFirewall = false
     /// The second OpenVPN port changes on the server and not in the profiles (vpn-sync ports fallback … --no-profiles)
     @State private var serverOnly = false
@@ -53,7 +53,14 @@ struct ChangePortsSheet: View {
         return !fbOn || f.port != valid(fbPort) || f.proto != fbProto
     }
     private var anyChange: Bool { ovpnChanged || wgChanged || fbChanged || realityChanged || siteChanged || xhChanged }
-    private var lightsail: Bool { m.isLightsail(server) }
+    /// The provider whose firewall VPN Sync changes (Lightsail, Hetzner, DigitalOcean, Vultr), when there is one
+    private var provider: CloudProvider? { m.provider(server) }
+    private var firewallNote: String {
+        guard let p = provider, !ownFirewall else { return String(localized: "Allow the new port in your provider's firewall before you change it.") }
+        return p == .lightsail
+            ? String(localized: "VPN Sync opens the new port in the Lightsail firewall first and closes the old one afterwards. The Lightsail key needs the port permissions (Settings → Cloud shows the policy).")
+            : String(localized: "VPN Sync opens the new port in the \(p.label) firewall first and closes the old one afterwards. When that firewall guards other servers too, it asks first.")
+    }
 
     private var ovpnChanged: Bool {
         guard let c = current("openvpn") else { return false }
@@ -179,11 +186,10 @@ struct ChangePortsSheet: View {
                         Label(String(localized: "Port 443 is the one ordinary web traffic uses, which makes it harder to block. Moving away from it can make the VPN easier to block."),
                               lucide: "shield-off", size: 13)
                     }
-                    Label(lightsail && !ownFirewall ? String(localized: "VPN Sync opens the new port in the Lightsail firewall first and closes the old one afterwards. The Lightsail key needs the port permissions (Settings → Lightsail shows the policy).")
-                                    : String(localized: "Allow the new port in your provider's firewall before you change it."),
-                          lucide: "shield", size: 13)
-                    if lightsail {
-                        Toggle("Leave the Lightsail firewall to me", isOn: $ownFirewall).toggleStyle(.checkbox).disabled(working)
+                    Label(firewallNote, lucide: "shield", size: 13)
+                    if let p = provider {
+                        Toggle(p == .lightsail ? String(localized: "Leave the Lightsail firewall to me") : String(localized: "Leave the \(p.label) firewall to me"), isOn: $ownFirewall)
+                            .toggleStyle(.checkbox).disabled(working)
                     }
                     if fbChanged {
                         Toggle("Change the second port on the server only, not in the profiles", isOn: $serverOnly).toggleStyle(.checkbox).disabled(working)
@@ -271,7 +277,7 @@ struct ChangePortsSheet: View {
                     let why = out.split(separator: "\n").last { $0.hasPrefix("vpn-sync: ") }
                         .map { String($0.dropFirst("vpn-sync: ".count)) } ?? lastLines(out, 1)
                     error = why.contains("lightsail:") || why.contains("Lightsail")
-                        ? String(localized: "\(why) Settings → Lightsail shows the policy the key needs.")
+                        ? String(localized: "\(why) Settings → Cloud shows the policy the key needs.")
                         : why
                     break
                 }

@@ -159,7 +159,7 @@ final class BackupKeeper: ObservableObject {
         guard running == nil else { return }
         refresh()
         for s in m.servers where plan.due(s) {
-            if m.isLightsail(s) { await m.refreshInstanceState(s) }
+            if m.provider(s) != nil { await m.refreshInstanceState(s) }
             if m.instanceStates[s]?.isRunning == false { continue }       // stopped: not a failure
             // never in the middle of something else: the next look gets it
             guard !m.operationRunning, m.servers.contains(s) else { return }
@@ -483,7 +483,7 @@ struct RestoreSheet: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(replace ? "The VPNs on \(server) become those in the backup. If one doesn't start, the server is put back as it was."
-                 : "The VPNs in the backup are installed on \(server). On Lightsail a snapshot is taken first.")
+                 : "The VPNs in the backup are installed on \(server). On Lightsail, Hetzner, DigitalOcean and Vultr a snapshot is taken first.")
         }
     }
 

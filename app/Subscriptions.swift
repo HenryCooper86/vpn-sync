@@ -61,7 +61,7 @@ struct SubscriptionSwitch: View {
             Button("Accept and Turn On") { Task { await turn(on: true) } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its IP address. It needs TCP 80 and 8446: on Lightsail they're opened for you, elsewhere allow them in the provider's firewall first.")
+            Text("The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its IP address. It needs TCP 80 and 8446: on Lightsail, Hetzner, DigitalOcean and Vultr they're opened for you, elsewhere allow them in the provider's firewall first.")
         }
         .alert("Turn off subscriptions for \(server)?", isPresented: $confirmOff) {
             Button("Turn Off", role: .destructive) { Task { await turn(on: false) } }

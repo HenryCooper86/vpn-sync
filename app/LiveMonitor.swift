@@ -431,27 +431,37 @@ extension Model {
 
     // MARK: services
 
-    /// Allows every VPN port the server listens on in the Lightsail firewall (vpn-sync ports open).
+    /// Allows every VPN port the server listens on in its provider's firewall (vpn-sync ports open). A firewall that
+    /// guards other servers too is asked about first (runCLI).
     func openFirewall(_ s: String) async {
-        let (code, out) = await cli(["ports", "open", s], label: String(localized: "Opening \(s)'s ports in the Lightsail firewall…"))
+        let label = providerLabel(s)
+        let (code, out) = await cli(["ports", "open", s], label: String(localized: "Opening \(s)'s ports in the \(label) firewall…"))
         guard code != -2 else { return }
-        let said = out.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.contains("Lightsail firewall") || $0.hasPrefix("! ") }
-        if code == 0 { notices = said.isEmpty ? [String(localized: "The Lightsail firewall allows every VPN port of \(s).")] : said.map { $0.replacingOccurrences(of: "! ", with: "") } }
+        // (vpn-sync says each port as "Hetzner firewall: opened UDP 51820"; the line that names a shared one is the question's)
+        let said = out.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { ($0.contains("\(label) firewall") || $0.hasPrefix("! ")) && !$0.hasPrefix("FIREWALL_SHARED=") }
+        if code == 0 { notices = said.isEmpty ? [String(localized: "The \(label) firewall allows every VPN port of \(s).")] : said.map { $0.replacingOccurrences(of: "! ", with: "") } }
         else { setFailed(code, toolError(s, out)) }
     }
 
-    /// Asks before a server is stopped or given a static IP, with what Lightsail would be told (vpn-sync aws … --dry-run).
+    /// Asks before a server is stopped or given a static IP, with what its provider would be told (vpn-sync aws …
+    /// --dry-run, vpn-sync cloud stop … --dry-run), and which of its firewalls guard other servers too: for those the
+    /// question has a button of its own (serviceShared).
     func askWithPlan(_ a: ServiceAction) async {
-        servicePlan = nil
-        let args = a.vpn == "staticip" ? ["aws", "static-ip", a.server, "--dry-run"] : ["aws", "stop", a.server, "--dry-run"]
+        servicePlan = nil; serviceShared = []
+        let lightsail = isLightsail(a.server)
+        let args = a.vpn == "staticip" ? ["aws", "static-ip", a.server, "--dry-run"]
+            : lightsail ? ["aws", "stop", a.server, "--dry-run"] : ["cloud", "stop", a.server, "--dry-run"]
         let (code, out) = await runCLI(args, quiet: true)
         if code == 0, let plan = out.split(separator: "\n").last(where: { $0.hasPrefix("would ") || $0.hasPrefix("no VPN ports") }) { servicePlan = String(plan) }
+        if code == 0, a.vpn == "instance" { serviceShared = SharedFirewall.parse(out) }
         confirmService = a
     }
 
-    /// The Lightsail console's page of instances in the server's region, in the browser (vpn-sync aws console).
+    /// The provider's console in the browser: Lightsail's page of instances in the server's region (vpn-sync aws
+    /// console), the server's page at the others (vpn-sync cloud console).
     func openConsole(_ s: String) async {
-        let (code, out) = await runCLI(["aws", "console", s], quiet: true)
+        let (code, out) = await runCLI(isLightsail(s) ? ["aws", "console", s] : ["cloud", "console", s], quiet: true)
         let link = out.split(separator: "\n").last { $0.hasPrefix("https://") }.flatMap { URL(string: String($0)) }
         if code == 0, let link { Outside.open(link) } else { setFailed(code, toolError(s, out)) }
     }
@@ -459,7 +469,7 @@ extension Model {
     /// Runs a confirmed service action.
     func runService(_ a: ServiceAction) async {
         if a.vpn == "instance", a.action == "restart" { await restartInstance(a.server); return }
-        if a.vpn == "instance" { await powerServer(a.server, start: a.action == "start"); return }
+        if a.vpn == "instance" { await powerServer(a.server, start: a.action == "start", forAll: a.action == "stop-all"); return }
         if a.vpn == "staticip" { await makeStaticIP(a.server); return }
         let args = a.action == "reboot" ? ["reboot", a.server] : ["service", a.server, a.vpn, a.action]
         let label = a.action == "reboot" ? String(localized: "Rebooting \(a.server)…")
@@ -692,21 +702,21 @@ struct ServicesBar: View {
                 }
                 Divider()
                 Button("Reboot Server…") { m.confirmService = ServiceAction(server: m.server, vpn: "reboot", action: "reboot") }
-                if m.isLightsail(m.server) {
+                if let provider = m.provider(m.server) {
                     let st = m.instanceStates[m.server]
                     Divider()
                     Button("Stop Server…") { Task { await m.askWithPlan(ServiceAction(server: m.server, vpn: "instance", action: "stop")) } }
                         .disabled(st?.isDown == true || st?.state == "pending")
                     Button("Start Server") { Task { await m.powerServer(m.server, start: true) } }
-                        // (without a Lightsail key the state isn't known, but a live connection says it's up)
+                        // (without a key or token the state isn't known, but a live connection says it's up)
                         .disabled(st?.isRunning == true || st?.state == "pending" || st?.state == "stopping" || m.watchers[m.server]?.link == .live)
-                    if st?.staticIP == false {
+                    if provider == .lightsail, st?.staticIP == false {
                         Divider()
                         Button("Make IP Static…") { Task { await m.askWithPlan(ServiceAction(server: m.server, vpn: "staticip", action: "static")) } }
                             .disabled(st?.isRunning != true)
                     }
                     Divider()
-                    Button("Open the Lightsail Console") { Task { await m.openConsole(m.server) } }
+                    Button(provider == .lightsail ? String(localized: "Open the Lightsail Console") : String(localized: "Open the \(provider.label) Console")) { Task { await m.openConsole(m.server) } }
                 }
             } label: {
                 if compactPower { LucideIcon("power", label: String(localized: "Power")) }
@@ -715,7 +725,7 @@ struct ServicesBar: View {
             .fullLabelMenu()
             .padding(.horizontal, 12).padding(.vertical, 7)
             .glassCapsule()
-            .help(m.isLightsail(m.server) ? "Start, stop or restart the VPNs; reboot, stop or start the server"
+            .help(m.provider(m.server) != nil ? "Start, stop or restart the VPNs; reboot, stop or start the server"
                                           : "Start, stop or restart the VPNs, or reboot the server")
         }
     }
@@ -1006,8 +1016,10 @@ struct PortsMenu: View {
                     let text = m.ports.listed.compactMap { v in m.ports.text(v).map { "\(portLabel(v)): \($0)" } }
                     Outside.copy(text.joined(separator: "\n"))
                 }
-                if m.isLightsail(m.server) {
-                    Button("Allow Them in the Lightsail Firewall") { Task { await m.openFirewall(m.server) } }.disabled(m.busy)
+                if let provider = m.provider(m.server) {
+                    Button(provider == .lightsail ? String(localized: "Allow Them in the Lightsail Firewall") : String(localized: "Allow Them in the \(provider.label) Firewall")) {
+                        Task { await m.openFirewall(m.server) }
+                    }.disabled(m.busy)
                 }
             }
         } label: {
