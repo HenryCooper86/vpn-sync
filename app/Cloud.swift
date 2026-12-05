@@ -57,7 +57,12 @@ struct CloudFields: View {
     var body: some View {
         FormRow(label: "Cloud") {
             VStack(alignment: .leading, spacing: 6) {
-                Picker("Cloud provider", selection: $provider) {
+                // (another provider: the server picked at the one before isn't one of its; the Edit sheet's saved
+                // provider and id come in together, not through here)
+                Picker("Cloud provider", selection: Binding(get: { provider }, set: { (new: String) in
+                    if new != provider { providerID = "" }
+                    provider = new
+                })) {
                     Text("None of these").tag("")
                     ForEach(CloudProvider.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
                 }
@@ -120,11 +125,17 @@ struct CloudFields: View {
     }
 
     private func load() async {
-        listed = []; listError = nil; noToken = false
+        listed = []; listError = nil; noToken = false; loading = false
         guard let p, p != .lightsail else { return }
-        loading = true; defer { loading = false }
-        guard await m.hasCloudToken(p) else { noToken = true; return }
+        // (vpn-sync runs on after .task(id:) is cancelled: an answer for a provider that isn't chosen any more is dropped)
+        let asked = provider
+        var current: Bool { !Task.isCancelled && provider == asked }
+        loading = true; defer { if current { loading = false } }
+        let has = await m.hasCloudToken(p)
+        guard current else { return }
+        guard has else { noToken = true; return }
         let r = await m.cloudList(p)
+        guard current else { return }
         listed = r.servers; listError = r.error
         if r.error == nil, r.servers.isEmpty { listError = String(localized: "The token reaches no server at \(p.label).") }
     }
