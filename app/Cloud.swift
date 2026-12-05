@@ -57,7 +57,7 @@ struct CloudFields: View {
     var body: some View {
         FormRow(label: "Cloud") {
             VStack(alignment: .leading, spacing: 6) {
-                Picker("", selection: $provider) {
+                Picker("Cloud provider", selection: $provider) {
                     Text("None of these").tag("")
                     ForEach(CloudProvider.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
                 }
@@ -90,7 +90,7 @@ struct CloudFields: View {
             }
         } else {
             HStack {
-                Picker("", selection: Binding(get: { providerID }, set: { pick($0) })) {
+                Picker("Server at the provider", selection: Binding(get: { providerID }, set: { pick($0) })) {
                     Text(loading ? String(localized: "Asking \(p.label)…") : String(localized: "Choose the server…")).tag("")
                     // (one saved before that the token doesn't reach any more stays choosable as it is)
                     if !providerID.isEmpty && !listed.contains(where: { $0.id == providerID }) {
@@ -133,11 +133,11 @@ struct CloudFields: View {
 /// Settings → Cloud: one provider at a time. Lightsail's key as before; the others' API tokens.
 struct CloudSettings: View {
     @EnvironmentObject var m: Model
-    @AppStorage("cloudSettingsProvider") private var shown = CloudProvider.lightsail.rawValue
+    @State private var shown = CloudProvider.lightsail.rawValue
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $shown) {
+            Picker("Provider", selection: $shown) {
                 ForEach(CloudProvider.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
             }
             .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 22).padding(.top, 14)

@@ -3581,8 +3581,10 @@ class Taken(CLI_):
 
     # A list of words in the app that begins like a command and isn't one by itself: why.
     NOT_BY_ITSELF = {
-        '"update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups", "ddns", "ipv6"': "the words an older vpn-sync doesn't know",
+        '"update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups", "ddns", "ipv6", "cloud"': "the words an older vpn-sync doesn't know",
         '"ports", "fallback"': "compared with the first words of a step", '"ports", "set"': "compared with the first words of a step",
+        '"ports", "open"': "compared with the first words of a command, for a shared firewall's question",
+        '"server", "install"': "compared with the first words of a command, for a shared firewall's question",
         '"reality"': "a list of VPNs", '"status"': "the second word of update, after the server",
     }
     # One that goes on: what the app puts after it, at the least.
@@ -3599,7 +3601,7 @@ class Taken(CLI_):
               "a.action": "restart", "action": "on", "arg(ovpnPort)": "1194", "ovpnProto": "udp", "arg(wgPort)": "51821", "arg(realityPort)": "8443", "fbProto": "udp", "arg(fbPort)": "1195",
               "arg(xhPort)": "8448", "siteTyped": "www.microsoft.com", "curOVPNPort": "1194", "curOVPNProto": "udp", "curWGPort": "51820", "info.port": "22", "port": "22",
               "a.down": "20", "a.up": "5", "InternetHours(rules: rules).spec": "1-5 07:00-22:00", 'ServerText.clean(text) ?? ""': "Desk",
-              "name.trimmingCharacters(in: .whitespaces)": "Mine", "ip": "203.0.113.9"}
+              "name.trimmingCharacters(in: .whitespaces)": "Mine", "ip": "203.0.113.9", "p.rawValue": "hetzner", "provider.rawValue": "vultr"}
 
     def test_every_command_line_in_the_app(self):
         """Each list of words the Mac app's code hands to vpn-sync, with an example for what it works out."""
@@ -3652,7 +3654,7 @@ class Taken(CLI_):
         for n in sorted(os.listdir(app)):
             if n.endswith(".swift") and n != "make-icon.swift":
                 for o in set(re.findall(r'"(--[a-z][a-z-]+)"', MacApp.code(self.get(os.path.join(app, n))))):
-                    if o not in ("--probe", "--export", "--no-ssh", "--running", "--quit"): self.assertIn(o, options, "%s says %s" % (n, o))
+                    if o not in ("--probe", "--export", "--no-ssh", "--running", "--quit", "--token"): self.assertIn(o, options, "%s says %s" % (n, o))
 
 
 class MacApp(unittest.TestCase):
@@ -3671,7 +3673,6 @@ class MacApp(unittest.TestCase):
         "show": (r"NSWorkspace\.shared\.(open|activateFileViewerSelecting)", "QR codes, links and Show in Finder on each device"),
         "limits": (r'\["usage", s, "--raw"\]', "Settings → Limits, from vpn-sync usage"),
         "pause": (r'pause \? "pause" : "resume"', "run as one of two words"),
-        "cloud": (None, "Hetzner, DigitalOcean and Vultr come with the app's provider screens, a later step; for Lightsail it runs vpn-sync aws"),
         "resume": (r'pause \? "pause" : "resume"', "run as one of two words"),
     }
     # An option the app never passes: what it has in its place, or None and why.
@@ -3689,7 +3690,6 @@ class MacApp(unittest.TestCase):
         "--every": (r"plan\.every", "Settings → Backups"), "--skip": (r"plan\.skipped", "Settings → Backups"), "--include": (r"plan\.skipped", "Settings → Backups"),
         "--due": (r"plan\.due\(s\)", "it makes those that are due while it runs"),
         "--notify": (r"Notifier\.shared\.post", "Settings → General → Notifications"),
-        "--provider": (None, "comes with the app's provider screens, a later step"), "--provider-id": (None, "comes with the app's provider screens, a later step"),
         "--no-key": (r"includeAWS", "Include the Lightsail key, in the export"), "--to": (r'"VPN Sync servers\.vpnsync"', "the export goes to the Desktop"),
     }
 

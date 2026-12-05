@@ -117,6 +117,7 @@ Live	saves monitoring=0	menus: vpn-sync prefs live off
 Add or remove several devices|More;choose:Batch Remove…;guest;ipad;Remove 2…;Remove	vpn-sync --remove guest,ipad Tokyo
 Manage servers;Add Server…;MyServer=Kobe;203.0.113.10=203.0.113.77;Choose…;Next;Trust and Add	vpn-sync server hostkey --port 22 --host 203.0.113.77	vpn-sync server add Kobe --host 203.0.113.77 --user ubuntu --port 22 --key {file} --hostkey-line "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoDemoDemoDemoDemoDemoDemoDemoDemoDemo"	menus: vpn-sync server add Kobe --host 203.0.113.77 --key {file} --user ubuntu --port 22
 Manage servers;Edit…;IP or hostname=203.0.113.88;Save	vpn-sync server edit Frankfurt --host 203.0.113.88 --user ubuntu --port 22 --jump none --region ap-northeast-1
+Manage servers;Edit…;IP or hostname=203.0.113.88;Cloud provider;choose:None of these;Save	vpn-sync server edit Frankfurt --host 203.0.113.88 --user ubuntu --port 22 --jump none --region ""
 Manage servers;Edit…;Turn On	vpn-sync ssh-port Frankfurt on 8447
 Manage servers;Edit…;Dynamic DNS name=mytokyo;Dynamic DNS token=demo-token-0123456789;Use This Name	vpn-sync ddns Frankfurt duckdns mytokyo
 Manage servers;Edit…;Cloudflare;Dynamic DNS name=vpn.example.com;Dynamic DNS token=demo-token-0123456789;Use This Name;Turn Off Dynamic DNS	vpn-sync ddns Frankfurt cloudflare vpn.example.com	vpn-sync ddns Frankfurt off
@@ -137,9 +138,11 @@ Settings;Alerts;Also tell me when Frankfurt stops answering	vpn-sync alerts Toky
 Settings;Alerts;Also tell me when Oregon stops answering	vpn-sync alerts Tokyo unwatch Oregon
 Settings;Alerts;https://hc-ping.com/…=https://hc-ping.com/demo-id;Start Heartbeat	vpn-sync alerts Tokyo heartbeat
 Settings;Alerts;https://hc-ping.com/…=https://hc-ping.com/demo-id;Start Heartbeat;Stop Heartbeat	vpn-sync alerts Tokyo heartbeat	vpn-sync alerts Tokyo heartbeat off
-Settings;Lightsail;AKIA…=AKIAIOSFODNN7EXAMPLE;••••••••=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY;Save Key	vpn-sync aws set
-Settings;Lightsail;AKIA…=AKIAIOSFODNN7EXAMPLE;••••••••=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY;Save Key;Test	vpn-sync aws status
-Settings;Lightsail;Copy Policy	copies =menus	menus: vpn-sync aws policy
+Settings;Cloud;AKIA…=AKIAIOSFODNN7EXAMPLE;••••••••=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY;Save Key	vpn-sync aws set
+Settings;Cloud;AKIA…=AKIAIOSFODNN7EXAMPLE;••••••••=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY;Save Key;Test	vpn-sync aws status
+Settings;Cloud;Copy Policy	copies =menus	menus: vpn-sync aws policy
+Settings;Cloud;Hetzner;••••••••=demo-token-0123456789abcdef;Save Token	vpn-sync cloud token set hetzner
+Settings;Cloud;Vultr;••••••••=demo-token-0123456789abcdef;Save Token;Remove Token;Remove Token	vpn-sync cloud token set vultr	vpn-sync cloud token remove vultr
 Settings;Limits;Set a usage limit for a device on Tokyo|Add a Limit#3;choose:ipad;Monthly limit;Monthly limit amount=50;Save Limit	vpn-sync limit Tokyo ipad --daily 0 --monthly 53687091200 --action alert
 
 # Settings → Backups: the plan is one file for the app and the command

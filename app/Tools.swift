@@ -112,6 +112,14 @@ struct DoctorSheet: View {
                     }
                 }
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
+                // a key or token the report misses (vpn-sync aws set, vpn-sync cloud token set): the app saves them too
+                if report.lines.contains(where: { $0.text.contains("aws set") || $0.text.contains("cloud token set") }) {
+                    HStack(spacing: 6) {
+                        Text("The Lightsail key and the Hetzner, DigitalOcean and Vultr tokens are saved in Settings → Cloud.")
+                        SettingsLink { Text("Open Settings…") }.buttonStyle(.link)
+                    }
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
             } else {
                 Text(error ?? "").font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, minHeight: 320, alignment: .topLeading)

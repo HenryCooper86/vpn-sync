@@ -197,13 +197,32 @@ case "aws":
     } else if server(after: 1) == "state", demoDown, let s = server(after: 2).flatMap(DemoData.server) {
         for l in ["STATE=running", "IP=\(s.ip)", "STATIC_IP=yes"] { say(l) }
     } else {
-        // a key that was set here is remembered by its ID alone (no secret is kept), so Settings → Lightsail has it as saved
+        // a key that was set here is remembered by its ID alone (no secret is kept), so Settings → Cloud has it as saved
         let kept = (ProcessInfo.processInfo.environment["VPNSYNC_HOME"] ?? NSTemporaryDirectory()) + "/.config/vpn-sync/demo-aws-key"
         switch server(after: 1) {
         case "set": if let id = readLine(), !id.isEmpty { try? id.write(toFile: kept, atomically: true, encoding: .utf8); say("saved") }
         case "remove": try? FileManager.default.removeItem(atPath: kept); say("removed")
         default: say("KEY=" + ((try? String(contentsOfFile: kept, encoding: .utf8)) ?? "none"))
         }
+    }
+case "cloud":
+    // Settings → Cloud: a token set here is remembered as set (the token itself is read and dropped), and the Add
+    // and Edit sheets list two made-up servers for it (documentation addresses)
+    let home = (ProcessInfo.processInfo.environment["VPNSYNC_HOME"] ?? NSTemporaryDirectory()) + "/.config/vpn-sync/"
+    let p = server(after: 3) ?? server(after: 2) ?? ""
+    switch (server(after: 1), server(after: 2)) {
+    case ("token", "set"): if let t = readLine(), !t.isEmpty { try? "saved".write(toFile: home + "demo-\(p)-token", atomically: true, encoding: .utf8); say("saved") } else { exit(1) }
+    case ("token", "remove"): try? FileManager.default.removeItem(atPath: home + "demo-\(p)-token"); say("removed")
+    case ("token", _):
+        let aws = FileManager.default.fileExists(atPath: home + "demo-aws-key")
+        say("TOKEN\tlightsail\t\(aws ? "saved" : "none")")
+        for q in ["hetzner", "digitalocean", "vultr"] { say("TOKEN\t\(q)\t\(FileManager.default.fileExists(atPath: home + "demo-\(q)-token") ? "saved" : "none")") }
+    case ("policy", _): say("An API token of the project or account the server is in, with read and write access (a demo).")
+    case ("list", _):
+        guard FileManager.default.fileExists(atPath: home + "demo-\(p)-token") else { say("vpn-sync: no token saved"); exit(1) }
+        let ids = p == "vultr" ? ["1d9a7c3e-0000-4000-8000-000000000001", "1d9a7c3e-0000-4000-8000-000000000002"] : ["1001", "1002"]
+        say("SERVER\t\(ids[0])\tvpn-1\t198.51.100.21\trunning\tfsn1\t-"); say("SERVER\t\(ids[1])\tvpn-2\t198.51.100.22\tstopped\thel1\t-")
+    default: say("vpn-sync: the demo servers are all on Lightsail"); exit(1)
     }
 case "backup":
     // what a backup holds, or a backup of a demo server: a small file where it was asked for (the app looks for it there)
