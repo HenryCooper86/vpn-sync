@@ -111,6 +111,50 @@ while i < len(a):
 u = urllib.parse.urlparse(url)
 path = re.sub(r"^/v[12]", "", u.path) + ("?" + u.query if u.query else "")
 with open(d + "/cloud.log", "a") as f: f.write(json.dumps([method, path, json.loads(body) if body else None, token]) + "\n")
+# a body of a shape the provider refuses (required fields, no others, their values) is refused here too, and noted in
+# cloud.bad, which every test checks is empty at its end
+def shape(host, method, path, b):
+    s = path.split("?")[0]
+    def need(o, req, opt=()):
+        assert isinstance(o, dict), "not an object"
+        assert set(req) <= set(o), "missing %s" % sorted(set(req) - set(o))
+        assert set(o) <= set(req) | set(opt), "unknown %s" % sorted(set(o) - set(req) - set(opt))
+    if b is None:
+        assert method in ("GET", "DELETE") or re.fullmatch(r"/servers/\d+/actions/(shutdown|poweron|poweroff)|/instances/[^/]+/(halt|start)", s), "no body"
+        assert not (host == "api.digitalocean.com" and re.fullmatch(r"/firewalls/[^/]+/rules", s)), "no body"
+        return
+    if host == "api.hetzner.cloud":
+        if s.endswith("/actions/set_rules"):
+            need(b, ["rules"]); assert isinstance(b["rules"], list)
+            for r in b["rules"]:
+                need(r, ["direction", "protocol"], ["port", "source_ips", "destination_ips", "description"])
+                assert r["direction"] in ("in", "out") and r["protocol"] in ("tcp", "udp", "icmp", "esp", "gre"), "direction, protocol"
+                assert ("port" in r and r["port"]) if r["protocol"] in ("tcp", "udp") else "port" not in r or r["port"] is None, "port"
+                if r["direction"] == "in": assert isinstance(r.get("source_ips"), list) and r["source_ips"], "source_ips"
+                else: assert isinstance(r.get("destination_ips"), list) and r["destination_ips"], "destination_ips"
+        elif s.endswith("/actions/create_image"): need(b, ["type"], ["description", "labels"])
+        else: raise AssertionError("a body Hetzner takes nowhere here")
+    elif host == "api.digitalocean.com":
+        if re.fullmatch(r"/firewalls/[^/]+/rules", s):
+            need(b, [], ["inbound_rules", "outbound_rules"]); assert b, "no rules"
+            for r in b.get("inbound_rules", []):
+                need(r, ["protocol", "sources"], ["ports"]); assert r["protocol"] in ("tcp", "udp", "icmp"), "protocol"
+                assert isinstance(r.get("ports", ""), str), "ports"
+                need(r["sources"], [], ["addresses", "tags", "droplet_ids", "load_balancer_uids", "kubernetes_ids"]); assert r["sources"], "sources"
+        elif re.fullmatch(r"/droplets/\d+/actions", s): need(b, ["type"], ["name"])
+        else: raise AssertionError("a body DigitalOcean takes nowhere here")
+    else:
+        if re.fullmatch(r"/firewalls/[^/]+/rules", s):
+            need(b, ["ip_type", "protocol", "subnet", "subnet_size"], ["port", "source", "notes"])
+            assert b["ip_type"] in ("v4", "v6") and isinstance(b["subnet_size"], int) and not isinstance(b["subnet_size"], bool), "ip_type, subnet_size"
+        elif s == "/snapshots": need(b, ["instance_id"], ["description"])
+        else: raise AssertionError("a body Vultr takes nowhere here")
+try: shape(u.netloc, method, path, json.loads(body) if body else None)
+except (AssertionError, ValueError) as e:
+    with open(d + "/cloud.bad", "a") as f: f.write("%s %s: %s\n" % (method, path, e))
+    sys.stdout.write(json.dumps({"error": {"code": "invalid_input", "message": "the stand-in refused it: %s" % e}}))
+    if w: sys.stdout.write("\n422")
+    sys.exit(0)
 answers = json.load(open(d + "/cloud.json")) if os.path.exists(d + "/cloud.json") else {}
 key = method + " " + path
 ans = answers.get(key, answers.get(method + " " + path.split("?")[0]))
@@ -229,7 +273,9 @@ class CLI_(unittest.TestCase):
         self.ssh([]); self.aws({})
 
     def tearDown(self):
+        bad = os.path.join(self.fake, "cloud.bad"); bad = self.get(bad) if os.path.exists(bad) else ""
         self.tmp.cleanup()
+        self.assertEqual(bad, "", "the cloud stand-in refused a body")
 
     def put(self, path, text):
         with open(path, "w", encoding="utf-8") as f: f.write(text)
@@ -1893,6 +1939,19 @@ class Cloud(CLI_):
         self.assertEqual(opened[:3], [{"direction": "in", "protocol": "tcp", "port": "22", "source_ips": ["0.0.0.0/0", "::/0"]}, {"direction": "in", "protocol": "tcp", "port": "443", "source_ips": ["0.0.0.0/0", "::/0"]},
                                       {"direction": "in", "protocol": "udp", "port": "51820", "source_ips": ["0.0.0.0/0", "::/0"], "description": "VPN Sync: WireGuard"}])
         self.assertEqual([r["port"] for r in closed], ["22", "443"]); self.assertIn("Hetzner firewall: opened UDP 51999", out); self.assertIn("Hetzner firewall: closed UDP 51820", out)
+        # rules of other kinds (out, ICMP, ESP, GRE) go back as they are, every time
+        others = [{"direction": "out", "protocol": "tcp", "port": "any", "source_ips": [], "destination_ips": ["0.0.0.0/0", "::/0"], "description": "web out"},
+                  {"direction": "in", "protocol": "icmp", "port": None, "source_ips": ["0.0.0.0/0", "::/0"], "destination_ips": [], "description": None},
+                  {"direction": "in", "protocol": "esp", "port": None, "source_ips": ["198.51.100.0/24"], "destination_ips": [], "description": "ipsec"},
+                  {"direction": "in", "protocol": "gre", "port": None, "source_ips": ["198.51.100.9/32"], "destination_ips": [], "description": None}]
+        sent = [{"direction": "out", "protocol": "tcp", "port": "any", "destination_ips": ["0.0.0.0/0", "::/0"], "description": "web out"},
+                {"direction": "in", "protocol": "icmp", "source_ips": ["0.0.0.0/0", "::/0"]},
+                {"direction": "in", "protocol": "esp", "source_ips": ["198.51.100.0/24"], "description": "ipsec"}, {"direction": "in", "protocol": "gre", "source_ips": ["198.51.100.9/32"]}]
+        self.ports_moves(); self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw(others[:2] + [hzrule("udp", 51820, "VPN Sync: WireGuard")] + others[2:]),
+                                        "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {"actions": []}}})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+        opened, closed = self.set_rules()
+        self.assertEqual([r for r in opened if r["protocol"] not in ("tcp", "udp") or r["direction"] == "out"], sent); self.assertEqual(closed, sent)
         # a rule someone else made is left, and said so
         self.ports_moves(); self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22), hzrule("udp", 51820, "mine"), hzrule("udp", 51999)])})
         rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out); self.assertEqual(self.set_rules(), [])
@@ -2185,6 +2244,27 @@ class Cloud(CLI_):
         # (VPNSYNC_YES, given on purpose, is a yes)
         self.put(self.conf + "/tokyo.sub-ports", "8446\n")
         rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes", more={"VPNSYNC_YES": "1"}); self.assertEqual(rc, 0, out); self.assertEqual(len(self.set_rules()), 1)
+
+    def test_the_stand_in_refuses_what_a_provider_would(self):
+        """the stand-in's own check: bodies of a shape a provider refuses are refused here too, and noted"""
+        def send(method, url, body):
+            r = subprocess.run([FAKE + "/curl", "-X", method, "--data-binary", json.dumps(body), "-w", "\n%{http_code}", url], input="",
+                               stdout=subprocess.PIPE, universal_newlines=True, env=dict(os.environ, FAKE=self.fake))
+            return r.stdout.rsplit("\n", 1)[-1]
+        hz_, do_, vu_ = "https://api.hetzner.cloud/v1/firewalls/7/actions/set_rules", "https://api.digitalocean.com/v2/firewalls/x/rules", "https://api.vultr.com/v2/firewalls/x/rules"
+        ok = [(hz_, {"rules": [{"direction": "in", "protocol": "tcp", "port": "22", "source_ips": ["0.0.0.0/0"]}, {"direction": "out", "protocol": "icmp", "destination_ips": ["::/0"]}]}),
+              (do_, {"inbound_rules": [{"protocol": "udp", "ports": "51820", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}),
+              (vu_, {"ip_type": "v6", "protocol": "udp", "subnet": "::", "subnet_size": 0, "port": "51820", "notes": "x"})]
+        bad = [(hz_, [{"direction": "in", "protocol": "tcp", "port": "22", "source_ips": ["0.0.0.0/0"]}]), (hz_, {"rules": [], "more": 1}),
+               (hz_, {"rules": [{"direction": "in", "protocol": "tcp", "port": "22"}]}), (hz_, {"rules": [{"direction": "up", "protocol": "tcp", "port": "22", "source_ips": ["0.0.0.0/0"]}]}),
+               (hz_, {"rules": [{"direction": "in", "protocol": "udp", "source_ips": ["0.0.0.0/0"]}]}), (hz_, {"rules": [{"direction": "in", "protocol": "tcp", "port": "22", "source_ips": ["0.0.0.0/0"], "id": 1}]}),
+               (do_, {"inbound_rules": [{"protocol": "udp", "ports": "1", "sources": ["0.0.0.0/0"]}]}), (do_, {"inbound_rules": [{"protocol": "udp", "ports": "1", "sources": {"ips": ["0.0.0.0/0"]}}]}),
+               (do_, {"inbound_rules": [{"protocol": "udp", "ports": "1"}]}), (do_, {"rules": []}), (do_, {}),
+               (vu_, {"ip_type": "v5", "protocol": "udp", "subnet": "::", "subnet_size": 0}), (vu_, {"ip_type": "v4", "protocol": "udp", "subnet": "0.0.0.0", "subnet_size": "0"}),
+               (vu_, {"ip_type": "v4", "protocol": "udp", "subnet": "0.0.0.0"}), (vu_, {"ip_type": "v4", "protocol": "udp", "subnet": "0.0.0.0", "subnet_size": 0, "note": "x"})]
+        self.assertEqual([send("POST", u, b) for u, b in ok], ["404"] * 3)
+        self.assertEqual([send("POST", u, b) for u, b in bad], ["422"] * len(bad))
+        self.assertEqual(len(self.get(self.fake + "/cloud.bad").splitlines()), len(bad)); os.remove(self.fake + "/cloud.bad")
 
     def test_a_firewall_given_to_tags_without_the_droplets_listed_guards_others(self):
         """CFW_PY itself: a firewall given to tags whose droplets weren't listed names them among the others"""
