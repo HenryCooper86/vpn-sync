@@ -19,8 +19,8 @@
 #   vpn-backup present                what's set up here: openvpn wireguard reality and add-on ids
 # In it: OpenVPN's certificates and settings, WireGuard's peers, the devices' profiles, Reality, the sing-box
 # add-ons and AmneziaWG with their users, AdGuard Home's settings, the alerts with the servers watched and the
-# heartbeat, dynamic DNS with its token, whether IPv6 was on, and the usage, limits, last days, hours, speed caps, pauses, labels and
-# whose device is whose.
+# heartbeat, dynamic DNS with its token, whether IPv6 was on, whether the sing-box add-ons' data is counted, and the
+# usage, limits, last days, hours, speed caps, pauses, labels and whose device is whose.
 # Not in it: subscriptions (their addresses have the server's in them), custom add-ons, the 24-hour report,
 # AdGuard Home's statistics and query log.
 # A backup with AmneziaWG, AdGuard Home, Netdata, alerts, a heartbeat, dynamic DNS or IPv6 says "format 2" (older tools refuse it); without, "format 1".
@@ -97,7 +97,9 @@ collect() {
 	for id in $LINK_ADDONS; do
 		[[ -f "$ADDON_DIR/$id.conf" && -f "$ADDON_DIR/$id/config.json" ]] || continue
 		mkdir -p "$d/addons/$id"
-		for n in config.json cert.pem key.pem hop; do [[ ! -f "$ADDON_DIR/$id/$n" ]] || cp "$ADDON_DIR/$id/$n" "$d/addons/$id/"; done
+		for n in cert.pem key.pem hop; do [[ ! -f "$ADDON_DIR/$id/$n" ]] || cp "$ADDON_DIR/$id/$n" "$d/addons/$id/"; done
+		# (without sing-box's API, which belongs to this server's counting: "count on" below brings it back)
+		[[ "$(sb_api_edit "$ADDON_DIR/$id/config.json" off "$d/addons/$id/config.json")" != same ]] || cp "$ADDON_DIR/$id/config.json" "$d/addons/$id/"
 		[[ ! -s "$ADDON_DIR/$id.held" ]] || cp "$ADDON_DIR/$id.held" "$d/addons/$id/held"
 	done
 	# AmneziaWG: its keys, settings and users. The rest of its folder belongs to this machine (packages, engine)
@@ -164,6 +166,7 @@ for n, v in sorted(w.items() if isinstance(w, dict) else []):
 		[[ ! -f "$d/alerts/heartbeat.json" ]] || echo "heartbeat"
 		! ipv6_on || echo "ipv6 on"
 		[[ ! -d "$d/ddns" ]] || echo "ddns $(awk -F= '$1=="provider" {print $2; exit}' "$d/ddns/conf") $(ddns_name)"
+		[[ ! -f "$COUNT_ON" ]] || echo "count on"
 		{ ovpn_certs; wg_peers; } | sort -u | sed 's/^/device /'
 	} > "$d/manifest"
 }
@@ -553,6 +556,10 @@ print(json.dumps(c, indent=2))' "$work/b/reality/config.json" "$XRAY_CONF" > "$w
 	! have_reality || "$SBIN/vpn-reality" profiles || echo "! the Reality links weren't written"
 	! m_has "addon hysteria2" || "$SBIN/vpn-addon" hop hysteria2 again || echo "! Hysteria2's port hopping isn't on; turn it on again later"
 	"$SBIN/vpn-addon" profiles || echo "! the add-on links weren't written"
+	# each device's data on the sing-box add-ons, counted as in the backup (or as here already)
+	if m_has count || [[ -f "$COUNT_ON" ]]; then
+		"$SBIN/vpn-addon" count on >/dev/null || echo "! each device's data on Hysteria2, Shadowsocks and TUIC isn't counted; turn that on again later"
+	fi
 	timers start; stopped=0
 	"$SBIN/vpn-usage" collect || echo "! limits and pauses start with the next count"
 	! sub_on || "$SBIN/vpn-sub" render || echo "! the subscriptions weren't updated"
