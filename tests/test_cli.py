@@ -70,11 +70,47 @@ case "$1" in
 esac
 '''
 NOTHING = "#!/bin/sh\nexit 44\n"
-# curl: nothing, but for GitHub's list of releases, which it answers from $FAKE/latest.json when a test put one there; every call is in curl.log
+# curl: nothing, but for GitHub's list of releases, which it answers from $FAKE/latest.json when a test put one there, and the
+# cloud providers' APIs (CLOUD); every call is in curl.log
 CURL = '''#!/bin/sh
 for a in "$@"; do printf "%s\\t" "$a" >> "$FAKE/curl.log"; done; echo >> "$FAKE/curl.log"
 case "$*" in *api.github.com/repos/HenryCooper86/vpn-sync/releases/latest*) [ -f "$FAKE/latest.json" ] && exec cat "$FAKE/latest.json" ;; esac
+case "$*" in *https://api.hetzner.cloud/*|*https://api.digitalocean.com/*|*https://api.vultr.com/*) exec /usr/bin/python3 -I "${0%/*}/cloudapi" "$@" ;; esac
 exit 44
+'''
+# The APIs of Hetzner, DigitalOcean and Vultr: answers from $FAKE/cloud.json, by "METHOD /path?query" (or "METHOD /path"): a JSON
+# document (200), {"status": N, "body": …}, or a list of them (one a call, and the last from then on); 404 for anything else.
+# Each call goes in cloud.log as [method, path, body, token]: the token is the one that came on stdin (curl -K -), and
+# "IN ARGS" when it was in the arguments
+CLOUD = r'''
+import json, os, re, sys, urllib.parse
+d, a = os.environ["FAKE"], sys.argv[1:]
+cfg = sys.stdin.read()
+m = re.search(r'header = "Authorization: Bearer ([^"]+)"', cfg)
+token = m.group(1) if m else None
+if any("Bearer" in x for x in a): token = "IN ARGS"
+method, body, url, w = "GET", None, None, None
+i = 0
+while i < len(a):
+    if a[i] == "-X": method = a[i + 1]; i += 1
+    elif a[i] in ("--data-binary", "--data", "-d"): body = a[i + 1]; i += 1
+    elif a[i] == "-w": w = a[i + 1]; i += 1
+    elif a[i] in ("-m", "-H", "-K", "--connect-timeout"): i += 1
+    elif a[i].startswith("https://"): url = a[i]
+    i += 1
+u = urllib.parse.urlparse(url)
+path = re.sub(r"^/v[12]", "", u.path) + ("?" + u.query if u.query else "")
+with open(d + "/cloud.log", "a") as f: f.write(json.dumps([method, path, json.loads(body) if body else None, token]) + "\n")
+answers = json.load(open(d + "/cloud.json")) if os.path.exists(d + "/cloud.json") else {}
+key = method + " " + path
+ans = answers.get(key, answers.get(method + " " + path.split("?")[0]))
+if isinstance(ans, list):
+    n = d + "/seq-" + re.sub(r"\W", "_", key); k = int(open(n).read()) if os.path.exists(n) else 0
+    open(n, "w").write(str(k + 1)); ans = ans[min(k, len(ans) - 1)]
+if ans is None: ans = {"status": 404, "body": {"error": {"code": "not_found", "message": "not found"}}}
+if not (isinstance(ans, dict) and "status" in ans): ans = {"status": 200, "body": ans}
+if ans.get("body") is not None: sys.stdout.write(json.dumps(ans["body"]))
+if w: sys.stdout.write("\n%d" % ans["status"])
 '''
 # (saved choices, in $FAKE/defaults.json; what it prints is what the real one prints)
 DEFAULTS = '''#!/usr/bin/python3 -I
@@ -110,9 +146,10 @@ if [ "$1" = -i ]; then      # a line on stdin, as vpn-sync sends a secret: never
 	elif [[ $line =~ -w\ ([^ ]+)$ ]]; then printf '%s' "${BASH_REMATCH[1]}" > "$FAKE/keychain-$s"; else exit 1; fi
 	exit 0
 fi
-s=""; w=0; g=0
+s=""; w=0; g=0; what="$1"
 while [ $# -gt 0 ]; do case "$1" in -s) s="$2"; shift ;; -w) w=1 ;; -g) g=1 ;; esac; shift; done
 [ -f "$FAKE/keychain-$s" ] || exit 44
+[ "$what" != delete-generic-password ] || { rm "$FAKE/keychain-$s"; exit 0; }
 p=$(cat "$FAKE/keychain-$s"); plain=1
 case "$p" in *[!\\ -~]*|*\\"*|*\\\\*) plain=0 ;; esac
 hex=$(printf '%s' "$p" | xxd -p | tr -d '\\n')
@@ -124,7 +161,7 @@ fi
 
 
 def setUpModule():
-    for n, text in (("ssh", SSH), ("aws", AWS), ("ssh-keyscan", KEYSCAN), ("security", KEYCHAIN), ("curl", CURL), ("open", OPENER), ("pbcopy", PBCOPY), ("launchctl", NOTED), ("osascript", NOTED), ("defaults", DEFAULTS)):
+    for n, text in (("ssh", SSH), ("aws", AWS), ("ssh-keyscan", KEYSCAN), ("security", KEYCHAIN), ("curl", CURL), ("open", OPENER), ("pbcopy", PBCOPY), ("launchctl", NOTED), ("osascript", NOTED), ("defaults", DEFAULTS), ("cloudapi", CLOUD)):
         p = os.path.join(FAKE, n)
         with open(p, "w") as f: f.write(text)
         os.chmod(p, 0o755)
