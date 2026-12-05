@@ -108,7 +108,7 @@ rm /usr/local/etc/xray/vpn-sync-keys
 
 # ---- Reality and AmneziaWG are counted
 echo "port 1" > /usr/local/etc/xray/vpn-sync-keys; echo '"reality" "vpnsync-api-in"' > /t/xray.json; export XRAY_BIN=/t/bin/xray ADDON_DIR=/t/addons
-printf '#!/bin/sh\n[ ! -e /t/xray-fails ] && cat /t/xstats\n' > /t/bin/xray; printf '#!/bin/sh\n[ "$1" = show ] && cat /t/inv\nexit 0\n' > /t/bin/systemctl
+printf '#!/bin/sh\n[ ! -e /t/xray-fails ] && cat /t/xstats\n' > /t/bin/xray; printf '#!/bin/sh\n[ "$1" = show ] && cat /t/inv\n[ "$1" = is-failed ] && [ ! -e /t/counter-failed ] && exit 1\nexit 0\n' > /t/bin/systemctl
 printf '#!/bin/sh\n[ ! -e /t/awg-fails ] && cat /t/awgdump\n' > /t/bin/awg; chmod +x /t/bin/*
 xs() { printf '{"stat":[{"name":"user>>>phone>>>traffic>>>uplink","value":%s},{"name":"user>>>phone>>>traffic>>>downlink","value":%s},{"name":"inbound>>>x>>>traffic>>>uplink","value":9}]}' "$1" "$2" > /t/xstats; }
 echo one > /t/inv; echo '{}' > /t/xstats; fresh; wg 0 0; $U collect
@@ -139,6 +139,7 @@ ok "sing-box: not counted while counting is off, and says so" "$($U report | gre
 touch $ADDON_DIR/.count; ok "nor on, while its sing-box hasn't the API" "$($U report | grep UNCOUNTED)" "UNCOUNTED	hysteria2"
 echo '{"inbounds": [{}], "services": [{"type": "api", "tag": "vpnsync-api"}]}' > $ADDON_DIR/hysteria2/config.json
 ok "counted with both" "$($U report | grep -c UNCOUNTED)" 0
+touch /t/counter-failed; ok "not while the counter has given up" "$($U report | grep UNCOUNTED)" "UNCOUNTED	hysteria2"; rm /t/counter-failed
 fresh; sbs m1 '"phone": [100, 1000]'; $U collect; ok "its totals begin at nothing: all of them count" "$(used phone)" 1100
 sbs m1 '"phone": [150, 1100]'; $U collect; $U collect; ok "and what follows, once" "$(used phone)" 1250
 echo '{"mark": "m1", "us' > $D/sb-hysteria2.json; $U collect; sbs m1 '"phone": [200, 1100], "tv": [1, 1]'; $U collect

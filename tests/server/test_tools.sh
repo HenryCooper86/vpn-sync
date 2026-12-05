@@ -389,7 +389,7 @@ case "$*" in
 	"is-active -q vpnsync-count.service") [ -e /run/counter-runs ] ;;
 	"is-active vpnsync-count.service") [ -e /run/counter-runs ] && echo active || { echo failed; exit 3; } ;;
 	"show -p MemoryCurrent --value vpnsync-count.service") echo 19000000 ;;
-	*firewalld*|is-active*) exit 3 ;;
+	*firewalld*|is-active*|is-failed*) exit 3 ;;
 esac
 X
 bin sing-box <<'X'

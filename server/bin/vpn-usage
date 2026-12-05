@@ -257,9 +257,11 @@ sb_let_go() {
 }
 # the VPNs here whose data isn't counted
 uncounted() {
-	local id
+	local id dead=""
 	if have_reality && ! reality_counts; then echo reality; fi
-	for id in $(addon_ids); do [[ "$(addon_get "$id" KIND)" != vpn || "$id" == amneziawg ]] || sb_counted "$id" || echo "$id"; done
+	# (a sing-box add-on isn't while the counter has given up: it's started again when it fails, but not for ever)
+	if [[ -f "$COUNT_ON" ]] && systemctl is-failed -q "$COUNT_UNIT" 2>/dev/null; then dead=1; fi
+	for id in $(addon_ids); do [[ "$(addon_get "$id" KIND)" != vpn || "$id" == amneziawg ]] || { [[ -z "$dead" ]] && sb_counted "$id"; } || echo "$id"; done
 	return 0
 }
 
