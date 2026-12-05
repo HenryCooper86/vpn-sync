@@ -1085,7 +1085,7 @@ provider_found() {
 }
 
 # cloud_call PROVIDER METHOD PATH [JSON]: the API's answer (non-zero, and the reason as one line on stderr, on
-# failure). When the provider's rate limit is reached it waits and asks again, twice.
+# failure). When the provider's rate limit is reached, or an action still runs (409, 423), it waits and asks again, twice.
 #   Hetzner: https://api.hetzner.cloud/v1, errors {"error": {"code", "message"}}, 429 rate_limit_exceeded
 #   DigitalOcean: https://api.digitalocean.com/v2, errors {"id", "message"}, 429 (5,000 an hour, 250 a minute)
 #   Vultr: https://api.vultr.com/v2, errors {"error", "status"}, 429 past 30 requests a second
@@ -1105,7 +1105,8 @@ cloud_call() {
 		[ "$code" != "$out" ] || out=""
 		case "$code" in
 			2[0-9][0-9]) printf '%s' "$out"; return 0 ;;
-			429) if [ $try -lt 2 ]; then try=$((try + 1)); sleep $(( ${VPNSYNC_RATE_WAIT:-10} * try )); continue; fi ;;
+			# (and Hetzner's 409 conflict and 423 locked: an action on the firewall or server still running)
+			429|409|423) if [ $try -lt 2 ]; then try=$((try + 1)); sleep $(( ${VPNSYNC_RATE_WAIT:-10} * try )); continue; fi ;;
 		esac
 		break
 	done

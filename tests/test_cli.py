@@ -1720,6 +1720,10 @@ class Cloud(CLI_):
         rc, out = self.run_cli("cloud", "ip", "tokyo", more={"VPNSYNC_RATE_WAIT": "0"}); self.assertEqual((rc, out), (0, "IP=203.0.113.7\n")); self.assertEqual(len(self.calls()), 3)
         self.cloud({"GET /servers/42": {"status": 429, "body": {"error": {"code": "rate_limit_exceeded", "message": "limit"}}}})
         rc, out = self.run_cli("cloud", "ip", "tokyo", more={"VPNSYNC_RATE_WAIT": "0"}); self.assertEqual(rc, 1); self.assertIn("rate limit was reached", out); self.assertEqual(len(self.calls()), 3)
+        # Hetzner's firewall still busy with the last action (409 conflict, 423 locked): asked again in the same way
+        for code, c in ((409, "conflict"), (423, "locked")):
+            self.cloud({"GET /servers/42": [{"status": code, "body": {"error": {"code": c, "message": "an action is running"}}}] * 2 + [hz()]})
+            rc, out = self.run_cli("cloud", "ip", "tokyo", more={"VPNSYNC_RATE_WAIT": "0"}); self.assertEqual((rc, out), (0, "IP=203.0.113.7\n")); self.assertEqual(len(self.calls()), 3)
         # Vultr: its access control is the likely reason
         self.on("vultr", VID); self.cloud({"GET /instances/" + VID: {"status": 401, "body": {"error": "Invalid API token.", "status": 401}}})
         rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual(rc, 1); self.assertIn("this Mac's address isn't in its access control", out)
