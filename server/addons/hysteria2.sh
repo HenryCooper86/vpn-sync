@@ -6,6 +6,7 @@
 #                                    is in <folder>/hop; again: as that says (after a restore)
 set -euo pipefail
 . /usr/local/lib/vpn-sync/common.sh; . /usr/local/lib/vpn-sync/singbox.sh
+# shellcheck disable=SC2034  # (lib/singbox.sh reads it)
 ID=hysteria2 NAME="Hysteria2" PROTO=udp PORT=8444 SNI=www.bing.com
 if [[ "${1:-}" == meta ]]; then
 	printf 'NAME=%s\nKIND=vpn\nPORTS=udp %s\nUNITS=vpnsync-%s.service\nLINKS=1\nDESC=%s\n' "$NAME" "$PORT" "$ID" \
@@ -81,6 +82,7 @@ hop_fits() { # hop_fits FROM-TO: says why not
 	done
 	return 0
 }
+# shellcheck disable=SC2034  # (lib/singbox.sh reads it)
 SB_NEW_USER='{"name": n, "password": secrets.token_urlsafe(18)}'
 sb_link() { # IP USER_JSON
 	local hop pin; hop=$(addon_hop $ID); pin=$(sb_pin $ID)

@@ -2,6 +2,7 @@
 # TUIC v5 (sing-box): QUIC with BBR, low latency. An ID and password per device and a tuic:// link.
 set -euo pipefail
 . /usr/local/lib/vpn-sync/common.sh; . /usr/local/lib/vpn-sync/singbox.sh
+# shellcheck disable=SC2034  # (lib/singbox.sh reads it)
 ID=tuic NAME="TUIC v5" PROTO=udp PORT=8445 SNI=www.bing.com
 if [[ "${1:-}" == meta ]]; then
 	printf 'NAME=%s\nKIND=vpn\nPORTS=udp %s\nUNITS=vpnsync-%s.service\nLINKS=1\nDESC=%s\n' "$NAME" "$PORT" "$ID" \
@@ -22,6 +23,7 @@ print(json.dumps({"log": {"level": "warn"},
   "outbounds": [{"type": "direct"}]}, indent=2))
 PY
 }
+# shellcheck disable=SC2034  # (lib/singbox.sh reads it)
 SB_NEW_USER='{"name": n, "uuid": str(uuid.uuid4()), "password": secrets.token_urlsafe(18)}'
 sb_link() {
 	local pin; pin=$(sb_pin $ID)

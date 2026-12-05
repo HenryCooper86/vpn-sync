@@ -2,6 +2,7 @@
 # Shadowsocks 2022 (sing-box, 2022-blake3-aes-128-gcm): a key per device and an ss:// link.
 set -euo pipefail
 . /usr/local/lib/vpn-sync/common.sh; . /usr/local/lib/vpn-sync/singbox.sh
+# shellcheck disable=SC2034  # (lib/singbox.sh reads it)
 ID=shadowsocks NAME="Shadowsocks 2022" PROTO=tcp PORT=8388
 METHOD=2022-blake3-aes-128-gcm
 if [[ "${1:-}" == meta ]]; then
@@ -21,6 +22,7 @@ print(json.dumps({"log": {"level": "warn"},
   "outbounds": [{"type": "direct"}]}, indent=2))
 PY
 }
+# shellcheck disable=SC2034  # (lib/singbox.sh reads it)
 SB_NEW_USER='{"name": n, "password": base64.b64encode(secrets.token_bytes(16)).decode()}'
 sb_link() {
 	read -r port psk < <(cfg)
