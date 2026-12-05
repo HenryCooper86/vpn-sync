@@ -46,6 +46,8 @@ P'
 		cd /repo/server && bash install.sh --public-ip $S4 --openvpn-proto udp --openvpn-port 1194 --wireguard-port 51820 --client phone $([[ $wg == 1 ]] || echo --no-wireguard)" > "$tmp/setup" 2>&1
 	ok "installed" "$(tail -1 "$tmp/setup")" SETUP_OK || tail -20 "$tmp/setup"
 	docker network connect $T-b $T-srv          # (after: Nyr's installer would ask which IPv4 address)
+	# (Nyr's rules send a device's traffic out as the server's public address, which the web server has no way back to)
+	s 'iptables -t nat -I POSTROUTING -d 11.22.33.0/24 -j MASQUERADE'
 	s 'vpn-reality install' > "$tmp/o" 2>&1; ok "Reality installed" "$?" 0 || cat "$tmp/o"
 	s 'cp /etc/openvpn/server/server.conf /root/server.conf.before'
 	v6() { s ". /usr/local/lib/vpn-sync/common.sh; listens_over $1 $2 6 && echo yes || echo no"; }
