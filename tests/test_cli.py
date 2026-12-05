@@ -1841,6 +1841,21 @@ class Cloud(CLI_):
         rc, out = self.run_cli("cloud", "start", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("PORTS_OPENED=TCP 443, UDP 51820\n", out)
         self.assertEqual([r[-1]["description"] for r in self.set_rules()], ["VPN Sync: OpenVPN", "VPN Sync: WireGuard"]); self.assertFalse(os.path.exists(self.conf + "/tokyo.closed-ports"))
 
+    def test_subscriptions_already_on_open_their_ports_with_a_yes(self):
+        # (sub on goes on without the yes and leaves a shared firewall closed; run again with it, the ports are opened, and noted for sub off)
+        self.on("hetzner")
+        answers = {"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22)], servers=(42, 43)),
+                   "GET /servers?per_page=50&page=1": page("servers", [hz()["server"], dict(hz()["server"], id=43, name="web-1")]),
+                   "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}}
+        self.cloud(answers); self.ssh([["vpn-sub status", 0, "SUB\toff\n"], ["vpn-sub enable", 0, ""]])
+        rc, out = self.run_cli("sub", "tokyo", "on", "--accept-tos"); self.assertEqual(rc, 0, out)
+        self.assertIn("FIREWALL_SHARED=7\tfw-7\tweb-1 (not on this Mac)\n", out); self.assertEqual(self.set_rules(), [])
+        self.cloud(answers); self.ssh([["vpn-sub status", 0, "SUB\ton\t8446\t203.0.113.1\t9\n"]])
+        rc, out = self.run_cli("sub", "tokyo", "on", "--accept-tos", "--yes"); self.assertEqual(rc, 0, out)
+        self.assertIn("subscriptions are already on for tokyo", out); self.assertNotIn("FIREWALL_SHARED", out)
+        self.assertEqual([r[-1]["port"] for r in self.set_rules()], ["80", "8446"]); self.assertEqual(self.get(self.conf + "/tokyo.sub-ports").split(), ["80", "8446"])
+        self.assertFalse(any("vpn-sub enable" in l for l in self.log("ssh")[-3:]))
+
     def test_a_stop_says_ahead_which_firewall_guards_others_too(self):
         # (the Mac app asks before the stop: the dry run names the shared firewall as a change does, and asks nothing itself)
         self.on("hetzner"); self.ssh([["vpn-status", 0, STATUS]])

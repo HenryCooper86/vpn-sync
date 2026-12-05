@@ -3907,13 +3907,22 @@ sub_cmd() {
 		link|rotate) [ -n "$dev" ] || die "which device?"; device_name "$dev"; remote "${sudo}/usr/local/sbin/vpn-sub $sub $dev" </dev/null ;;
 		on)
 			[ "$dev" = --accept-tos ] || die "this makes a Let's Encrypt account and accepts its terms (https://letsencrypt.org/repository/): add --accept-tos"
+			local mine="" already=0
 			case "$(remote "${sudo}/usr/local/sbin/vpn-sub status" </dev/null)" in
-				SUB$'\t'on*) info "subscriptions are already on for $name"; return 0 ;;
+				SUB$'\t'on*) already=1 ;;
 				SUB$'\t'off*) ;;
 				*) die "couldn't read $name's subscription status" ;;
 			esac
+			# already on: its ports are opened all the same, for one that a shared firewall's question left closed
+			# (run again with --yes); the ones opened now are added to those turning it off closes
+			if [ $already -eq 1 ]; then
+				info "subscriptions are already on for $name"
+				[ -n "$S_PROVIDER" ] || return 0
+				for p in 80 8446; do [ -z "$(fw_open_port tcp $p subscriptions)" ] || { mine="$mine $p"; info "  $(fw_name): opened TCP $p"; }; done
+				[ -z "$mine" ] || printf '%s\n' "$(cat "$CONFIG_DIR/$name.sub-ports" 2>/dev/null)$mine" > "$CONFIG_DIR/$name.sub-ports"
+				return 0
+			fi
 			# only the ports opened here are closed again: TCP 80 may serve something else
-			local mine=""
 			if [ -n "$S_PROVIDER" ]; then
 				for p in 80 8446; do
 					if [ -n "$(fw_open_port tcp $p subscriptions)" ]; then mine="$mine $p"; info "  $(fw_name): opened TCP $p"
