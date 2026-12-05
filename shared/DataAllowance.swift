@@ -1,5 +1,6 @@
-// Shared by the Mac and iPhone apps. A Lightsail plan's monthly data allowance: data in and out
-// both count against it (only data out over it is billed), per UTC calendar month.
+// Shared by the Mac and iPhone apps. A plan's monthly data allowance, per UTC calendar month. On Lightsail
+// data in and out both count against it (only data out over it is billed); on Hetzner and Vultr only data out
+// counts (outOnly).
 import Foundation
 
 struct DataAllowance: Equatable {
@@ -10,9 +11,11 @@ struct DataAllowance: Equatable {
     var rate: Int64
     var monthEnd: Date
     var updated = Date()
+    /// Only data out counts (Hetzner, Vultr: vpn-sync cloud allowance says COUNTS=out).
+    var outOnly = false
 
     static let gib = 1_073_741_824.0
-    var used: Int64 { inBytes + outBytes }
+    var used: Int64 { outOnly ? outBytes : inBytes + outBytes }
     var allowanceBytes: Double { allowanceGB * Self.gib }
     /// Where the month ends up at the current rate.
     var projected: Int64 { used + Int64(Double(rate) * max(monthEnd.timeIntervalSince(updated), 0) / 3600) }
@@ -36,17 +39,18 @@ struct DataAllowance: Equatable {
         }
     }
 
-    /// From `vpn-sync aws allowance` (key=value lines).
+    /// From `vpn-sync aws allowance` or `vpn-sync cloud allowance` (key=value lines).
     init?(kv: [String: String], now: Date = Date()) {
         guard let gb = kv["ALLOWANCE_GB"].flatMap(Double.init), gb > 0,
               let i = kv["IN"].flatMap(Int64.init), let o = kv["OUT"].flatMap(Int64.init),
               let r = kv["RATE"].flatMap(Int64.init), let end = kv["MONTH_END"].flatMap(TimeInterval.init) else { return nil }
-        self.init(allowanceGB: gb, inBytes: i, outBytes: o, rate: r, monthEnd: Date(timeIntervalSince1970: end), updated: now)
+        self.init(allowanceGB: gb, inBytes: i, outBytes: o, rate: r, monthEnd: Date(timeIntervalSince1970: end), updated: now,
+                  outOnly: kv["COUNTS"] == "out")
     }
 
-    init(allowanceGB: Double, inBytes: Int64, outBytes: Int64, rate: Int64, monthEnd: Date, updated: Date = Date()) {
+    init(allowanceGB: Double, inBytes: Int64, outBytes: Int64, rate: Int64, monthEnd: Date, updated: Date = Date(), outOnly: Bool = false) {
         self.allowanceGB = allowanceGB; self.inBytes = inBytes; self.outBytes = outBytes
-        self.rate = rate; self.monthEnd = monthEnd; self.updated = updated
+        self.rate = rate; self.monthEnd = monthEnd; self.updated = updated; self.outOnly = outOnly
     }
 
     /// The month this allowance is for, "2026-11" (alerts are once a month).

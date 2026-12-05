@@ -1,0 +1,320 @@
+// Shared by the Mac and iPhone apps (Foundation). The clouds a server can be on, and what the iPhone app asks of
+// them itself (the Mac runs vpn-sync aws and vpn-sync cloud for the same): a server's state and address, stop and
+// start, the month's data against its plan, and the firewall in front of it. Lightsail (LightsailAPI.swift),
+// Hetzner Cloud (HetznerAPI.swift), DigitalOcean (DigitalOceanAPI.swift) and Vultr (VultrAPI.swift) each answer
+// through CloudServer. A token only ever goes into a request's Authorization header: never into an address, a log
+// line or an error.
+import Foundation
+import os
+
+/// Where a server runs, when VPN Sync knows it.
+enum CloudProvider: String, CaseIterable, Codable, Hashable {
+    case lightsail, hetzner, digitalocean, vultr
+
+    /// The ones with an API token (Lightsail has an AWS key).
+    static let withTokens: [CloudProvider] = [.hetzner, .digitalocean, .vultr]
+
+    /// Its name as people know it (a name: not translated).
+    var label: String {
+        switch self {
+        case .lightsail: return "Lightsail"
+        case .hetzner: return "Hetzner"
+        case .digitalocean: return "DigitalOcean"
+        case .vultr: return "Vultr"
+        }
+    }
+    /// Hetzner, DigitalOcean and Vultr keep a server's address across a stop and start: there is no static IP to set up.
+    var keepsAddress: Bool { self != .lightsail }
+    /// DigitalOcean's API has no data allowance for one droplet (it pools them for the whole account).
+    var hasAllowance: Bool { self != .digitalocean }
+    /// On Hetzner and Vultr only data out counts against the allowance; on Lightsail data in and out both do.
+    var countsOutOnly: Bool { self == .hetzner || self == .vultr }
+
+    /// As vpn-sync's prov_id_ok: Hetzner's and DigitalOcean's ids are numbers, Vultr's a UUID (they go into the API's addresses).
+    func isValidID(_ id: String) -> Bool {
+        switch self {
+        case .hetzner, .digitalocean:
+            return (1...19).contains(id.count) && id.allSatisfy { $0.isASCII && $0.isNumber }
+        case .vultr:
+            return id.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", options: .regularExpression) != nil
+        case .lightsail:
+            return !id.isEmpty
+        }
+    }
+
+    /// The provider of a server, from its settings as vpn-sync reads them: PROVIDER with a good PROVIDER_ID, else
+    /// Lightsail when it has a region (as before there were others), else none.
+    static func of(provider: String?, id: String?, region: String?) -> CloudProvider? {
+        if let p = provider.flatMap(CloudProvider.init(rawValue:)), p != .lightsail, let id, p.isValidID(id) { return p }
+        if let region, !region.isEmpty { return .lightsail }
+        return nil
+    }
+
+    /// The server's page in the provider's console, as vpn-sync cloud console and aws console give it.
+    func consoleURL(id: String?, region: String?) -> URL? {
+        switch self {
+        case .lightsail:
+            guard let region, !region.isEmpty, region.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else { return nil }
+            return URL(string: "https://\(region).console.aws.amazon.com/lightsail/webapp/home/instances")
+        case .hetzner: return URL(string: "https://console.hetzner.com/projects")
+        case .digitalocean: return id.flatMap { isValidID($0) ? URL(string: "https://cloud.digitalocean.com/droplets/\($0)") : nil }
+        case .vultr: return id.flatMap { isValidID($0) ? URL(string: "https://my.vultr.com/subs/?id=\($0)") : nil }
+        }
+    }
+}
+
+/// A server's state at its provider: running, stopped, stopping, pending (or the provider's own word), and its address.
+struct CloudInstance: Equatable {
+    var state: String
+    var ip: String?
+    /// Its address stays across a stop and start: a static IP on Lightsail, always on the others.
+    var staticIP: Bool
+    var isRunning: Bool { state == "running" }
+    var isDown: Bool { state == "stopped" || state == "stopping" }
+    var label: String {
+        switch state {
+        case "stopping": return String(localized: "stopping…")
+        case "pending": return String(localized: "starting…")
+        case "running": return String(localized: "running")
+        case "stopped": return String(localized: "stopped")
+        case "unknown": return String(localized: "unknown")
+        default: return state
+        }
+    }
+}
+typealias LightsailInstance = CloudInstance
+
+/// One firewall of the provider in front of a server.
+struct CloudFirewall: Hashable {
+    var id: String
+    var name: String
+    /// The other servers it guards (their names at the provider, else their ids). Empty: only this one.
+    var others: [String]
+    /// Its rules that let TCP or UDP in (each rule's `firewall` is this id).
+    var rules: [PortRule]
+}
+
+/// What the iPhone app asks of a server's provider. The Mac app asks vpn-sync instead.
+protocol CloudServer {
+    var provider: CloudProvider { get }
+    func state() async throws -> CloudInstance
+    /// Shuts it down: gently where the provider can (Vultr's API has only a hard stop).
+    func stop() async throws
+    func start() async throws
+    /// This month's data against the plan's allowance; nil when the provider has none for it.
+    func allowance(now: Date) async throws -> DataAllowance?
+    /// The provider's firewalls in front of it, with their rules that let TCP or UDP in. Empty: none guards it.
+    func firewalls() async throws -> [CloudFirewall]
+    /// Lets anyone reach the rule's port (or range) in that firewall. Hetzner and Vultr keep `note` with the rule
+    /// ("VPN Sync: WireGuard"), which is how a rule VPN Sync added is known again; Lightsail and DigitalOcean have no room for it.
+    func open(_ rule: PortRule, in firewall: CloudFirewall, note: String) async throws
+    /// Takes that rule (as firewalls() gave it) away.
+    func close(_ rule: PortRule, in firewall: CloudFirewall) async throws
+}
+
+extension CloudServer {
+    func allowance() async throws -> DataAllowance? { try await allowance(now: Date()) }
+}
+
+enum CloudServers {
+    /// The server at its provider, when there is what it takes: the provider's id for it and the provider's token (for
+    /// Lightsail the region, the instance's name and the AWS key). Nil otherwise.
+    static func make(_ provider: CloudProvider, id: String?, region: String?, aws: AWSKey?, token: String?,
+                     transport: CloudTransport = URLSessionTransport()) -> CloudServer? {
+        switch provider {
+        case .lightsail:
+            guard let id, let region, !region.isEmpty, let aws else { return nil }
+            return LightsailServer(instance: id, region: region, key: aws)
+        case .hetzner, .digitalocean, .vultr:
+            guard let id, provider.isValidID(id), let token, !token.isEmpty else { return nil }
+            switch provider {
+            case .hetzner: return HetznerServer(id: id, token: token, transport: transport)
+            case .digitalocean: return DigitalOceanServer(id: id, token: token, transport: transport)
+            default: return VultrServer(id: id, token: token, transport: transport)
+            }
+        }
+    }
+}
+
+// MARK: what may be changed in a firewall
+
+/// The same care vpn-sync takes in a provider's firewall, for the iPhone: only a rule VPN Sync added is ever taken
+/// away, never one in a firewall that guards other servers too (the Mac asks about those first; the phone leaves them
+/// alone), and a server with no firewall at its provider gets none.
+enum FirewallPlan {
+    /// The rule for exactly this port that may be taken away while the server is stopped, and the firewall it is in.
+    /// On Lightsail any rule for exactly that port (one firewall per instance, as the iPhone always did); on Hetzner and
+    /// Vultr only one VPN Sync added, in a firewall that guards no other server; on DigitalOcean none, as its rules don't
+    /// say who added them (the Mac keeps a note of those it added; the iPhone can't see it).
+    static func closable(_ p: ServerPort, provider: CloudProvider, in fws: [CloudFirewall]) -> (firewall: CloudFirewall, rule: PortRule)? {
+        switch provider {
+        case .lightsail:
+            for f in fws { if let r = f.rules.first(where: { $0.isExactly(p) }) { return (f, r) } }
+            return nil
+        case .digitalocean:
+            return nil
+        case .hetzner, .vultr:
+            for f in fws where f.others.isEmpty {
+                if let r = f.rules.first(where: { $0.isExactly(p) && $0.ours == true }) { return (f, r) }
+            }
+            return nil
+        }
+    }
+
+    enum Opening: Equatable {
+        /// a rule lets it in already
+        case allowed
+        /// no firewall of the provider guards the server: nothing to open
+        case noFirewall
+        /// a rule for it goes into this firewall, which guards only this server
+        case into(CloudFirewall)
+        /// only firewalls that guard other servers too are there: left alone (named, for the message)
+        case shared(CloudFirewall)
+    }
+
+    /// Where a rule that lets the port in goes.
+    static func opening(_ p: ServerPort, in fws: [CloudFirewall]) -> Opening {
+        guard !fws.isEmpty else { return .noFirewall }
+        if fws.contains(where: { f in f.rules.contains { $0.covers(p) } }) { return .allowed }
+        if let alone = fws.first(where: { $0.others.isEmpty }) { return .into(alone) }
+        return .shared(fws[0])
+    }
+
+    /// The port can't get in: a firewall guards the server and none of its rules lets it in.
+    static func isClosed(_ p: ServerPort, in fws: [CloudFirewall]) -> Bool {
+        !fws.isEmpty && !fws.contains { f in f.rules.contains { $0.covers(p) } }
+    }
+
+    /// "VPN Sync: WireGuard": what a rule VPN Sync adds says about itself (as vpn-sync's fw_vpn_label).
+    static func note(_ vpn: String) -> String {
+        let name: String
+        switch vpn {
+        case "openvpn": name = "OpenVPN"
+        case "wireguard": name = "WireGuard"
+        case "reality": name = "Reality"
+        case "ssh2": name = "second SSH port"
+        default: name = vpn
+        }
+        return "VPN Sync: \(name)"
+    }
+
+    /// A rule written by VPN Sync says so at its start.
+    static func isOurs(_ note: String?) -> Bool { (note ?? "").hasPrefix("VPN Sync") }
+}
+
+// MARK: errors
+
+enum CloudError: LocalizedError, Equatable {
+    /// 401: a wrong token or a deleted one (Vultr: or this device's address isn't in the key's access control)
+    case refused(CloudProvider)
+    /// 403: the token may not do this
+    case notAllowed(CloudProvider, String)
+    case notFound(CloudProvider, String)
+    /// 429, still after waiting
+    case rateLimited(CloudProvider)
+    /// anything else: the provider's message, or the HTTP status
+    case api(CloudProvider, String)
+    /// an answer that isn't what the provider's documentation says
+    case unreadable(CloudProvider)
+
+    var errorDescription: String? {
+        switch self {
+        case .refused(.vultr):
+            return String(localized: "Vultr refused the API key: a wrong key, or this device's address isn't in the key's access control.")
+        case .refused(let p):
+            return String(localized: "\(p.label) refused the token: a wrong one, or deleted.")
+        case .notAllowed(let p, let m):
+            return String(localized: "\(p.label): the token isn't allowed to do this (\(m)). VPN Sync on the Mac says what it needs: Settings → Cloud.")
+        case .notFound(let p, let m):
+            return String(localized: "\(p.label): not found (\(m)).")
+        case .rateLimited(let p):
+            return String(localized: "\(p.label) is busy (its rate limit was reached). Try again in a few minutes.")
+        case .api(let p, let m):
+            return "\(p.label): \(m)"
+        case .unreadable(let p):
+            return String(localized: "\(p.label) answered in a way VPN Sync doesn't understand.")
+        }
+    }
+}
+
+// MARK: requests
+
+/// How a request is sent: URLSession in the apps, a stand-in in the tests.
+protocol CloudTransport {
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
+}
+
+struct URLSessionTransport: CloudTransport {
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let (d, r) = try await URLSession.shared.data(for: request)
+        guard let h = r as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (d, h)
+    }
+}
+
+/// One JSON API of a provider, with a bearer token (Hetzner, DigitalOcean and Vultr all take one).
+struct CloudHTTP {
+    let provider: CloudProvider
+    let base: String
+    let token: String
+    let transport: CloudTransport
+    /// Seconds to wait before asking again after a 429 (twice: this, then twice this). The tests make it 0.
+    var retryWait: Double = 2
+
+    /// The answer's JSON (an empty object for an empty answer). `path` begins with / and may have a query.
+    func call(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> [String: Any] {
+        guard let url = URL(string: base + path) else { throw CloudError.unreadable(provider) }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = 30
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        // (the path, not the address: a query never holds a token, but it's kept short in the log)
+        let what = "\(method) \(path.split(separator: "?").first.map(String.init) ?? path)"
+        var tries = 0
+        while true {
+            let data: Data, resp: HTTPURLResponse
+            do { (data, resp) = try await transport.send(req) } catch {
+                Log.cloud.error("\(provider.rawValue, privacy: .public) \(what, privacy: .private) got no answer: \(Log.kind(error), privacy: .public)")
+                throw error
+            }
+            let code = resp.statusCode
+            if (200..<300).contains(code) {
+                if data.isEmpty { return [:] }
+                guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw CloudError.unreadable(provider) }
+                return j
+            }
+            if code == 429, tries < 2 {
+                tries += 1
+                if retryWait > 0 { try await Task.sleep(nanoseconds: UInt64(retryWait * Double(tries) * 1_000_000_000)) }
+                continue
+            }
+            Log.cloud.error("\(provider.rawValue, privacy: .public) \(what, privacy: .private) was answered with HTTP \(code, privacy: .public)")
+            let msg = Self.message(data) ?? "HTTP \(code)"
+            switch code {
+            case 401: throw CloudError.refused(provider)
+            case 403: throw CloudError.notAllowed(provider, msg)
+            case 404: throw CloudError.notFound(provider, msg)
+            case 429: throw CloudError.rateLimited(provider)
+            default: throw CloudError.api(provider, msg)
+            }
+        }
+    }
+
+    /// The error's message in each provider's way: Hetzner {"error": {"message"}}, Vultr {"error": "…"},
+    /// DigitalOcean {"message"}. One line, 200 characters at most.
+    static func message(_ data: Data) -> String? {
+        guard let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        let m: String?
+        if let e = j["error"] as? [String: Any] { m = e["message"] as? String }
+        else if let e = j["error"] as? String { m = e }
+        else { m = j["message"] as? String }
+        guard let m else { return nil }
+        let line = m.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return line.isEmpty ? nil : String(line.prefix(200))
+    }
+}
