@@ -2701,7 +2701,7 @@ FW_SAID=""      # "proto port": fw_check_for has said that a rule lets only some
 # (dies when it can't be), and the question for a firewall that guards other servers too is asked (exit 3 without
 # a yes, as fw_open_for); fw_open_for then reads it again and has its answer.
 fw_check_for() {
-	local rule rc=0 label
+	local rule rc=0 label fw from
 	if [ "$S_PROVIDER" = lightsail ]; then
 		fw_read || die "couldn't read $1's Lightsail firewall ($FW_ERR); nothing changed"
 		rule=$(fw_rule "$FW_STATES" "$2" "$3" open)
@@ -2711,10 +2711,12 @@ fw_check_for() {
 	label=$(fw_name)
 	cfw_read || die "couldn't read $1's $label ($CFW_ERR); nothing changed"
 	rule=$(cfw_rule "$2" "$3")
+	read -r _ fw from <<< "$rule"
 	case "$rule" in
 		closed*)
-			cfw_confirm "${rule#closed }" || rc=$?
+			cfw_confirm "$fw" || rc=$?
 			if [ $rc -ne 0 ]; then printf 'vpn-sync: %s\n' "the $label guards other servers too; nothing changed (run this again with --yes to change it for them as well, or with --no-firewall where there is one)" >&2; exit 3; fi ;;
+		restricted*) fw_restricted "$2" "$3" "$from" "$(cfw_get "$fw" name)"; FW_SAID="$2 $3" ;;
 	esac
 	return 0
 }
@@ -2767,7 +2769,7 @@ fw_ports_list() { awk '{printf "%s%s %s", (NR>1?", ":""), toupper($2), $3}'; }  
 
 # The model cfw_read makes of them (CFW), one JSON object:
 #   {"firewalls": [{"id", "name", "others": [names of the other servers it guards],
-#     "rules": [{"proto", "from", "to", "ours", "raw"}]}], "stale": [[firewall, proto, port], …]}
+#     "rules": [{"proto", "from", "to", "ours", "raw", "open4", "open6", "narrow", "src"}]}], "stale": [[firewall, proto, port], …]}
 # (only rules that let traffic in; "ours" is a rule VPN Sync added. On DigitalOcean that is one it noted that is still
 # exactly as it added it: from 0.0.0.0/0 and ::/0 and nothing else. "stale": its notes of rules that are no longer so)
 CFW_PY='
@@ -2785,6 +2787,14 @@ def span(port):
     return int(a), int(b or a)
 def ours_mark(text): return str(text or "").startswith("VPN Sync")
 def name_of(i, n): n = " ".join(str(n or "").replace(",", " ").split()); return here.get(str(i)) or ("%s (not on this Mac)" % n if n else str(i))
+def rule(proto, a, b, ours, raw, ips, more=()):
+    # who it lets in: open4 all of IPv4, open6 all of IPv6; narrow: only some addresses (not ::/0 alone), src: which
+    ips, more = [str(x) for x in ips or []], [str(x) for x in more]
+    o4, o6 = "0.0.0.0/0" in ips, "::/0" in ips
+    s = ips + more
+    return {"proto": proto, "from": a, "to": b, "ours": ours, "raw": raw, "open4": o4, "open6": o6,
+            "narrow": not o4 and (bool(more) or any(":" not in x for x in ips) or not o6),
+            "src": ", ".join(s[:3]) + (" and %d more" % (len(s) - 3) if len(s) > 3 else "") if s else "no address"}
 fws, stale = [], []
 if p == "hetzner":
     server, fw_list, servers = docs[0]["server"], docs[1], {str(s["id"]): s.get("name", "") for s in (docs[2] if len(docs) > 2 else [])}
@@ -2799,7 +2809,7 @@ if p == "hetzner":
         for r in f.get("rules") or []:
             if r.get("direction") != "in" or r.get("protocol") not in ("tcp", "udp"): continue
             a, b = span(r.get("port"))
-            rules.append({"proto": r["protocol"], "from": a, "to": b, "ours": ours_mark(r.get("description")), "raw": r})
+            rules.append(rule(r["protocol"], a, b, ours_mark(r.get("description")), r, r.get("source_ips")))
         fws.append({"id": str(f["id"]), "name": f.get("name") or str(f["id"]), "others": sorted(name_of(i, servers.get(i, "")) for i in ids), "rules": rules})
 elif p == "digitalocean":
     droplet, fw_list = docs[0]["droplet"], docs[1]
@@ -2822,7 +2832,10 @@ elif p == "digitalocean":
         for r in f.get("inbound_rules") or []:
             if r.get("protocol") not in ("tcp", "udp") or r.get("action", "allow") != "allow": continue
             a, b = span(r.get("ports"))
-            rules.append({"proto": r["protocol"], "from": a, "to": b, "ours": key_of(f, r) in noted and shape(r), "raw": r})
+            s = r.get("sources") or {}
+            more = ["tag %s" % t for t in s.get("tags") or []] + ["droplet %s" % i for i in s.get("droplet_ids") or []] \
+                + ["load balancer %s" % i for i in s.get("load_balancer_uids") or []] + ["Kubernetes cluster %s" % i for i in s.get("kubernetes_ids") or []]
+            rules.append(rule(r["protocol"], a, b, key_of(f, r) in noted and shape(r), r, s.get("addresses"), more))
         fws.append({"id": str(f["id"]), "name": f.get("name") or str(f["id"]), "others": sorted(name_of(i, names.get(i, "")) for i in ids), "rules": rules})
 else:
     inst = docs[0]["instance"]
@@ -2833,7 +2846,11 @@ else:
         for r in rules_in:
             if str(r.get("protocol", "")).lower() not in ("tcp", "udp") or r.get("action", "accept") != "accept": continue
             a, b = span(r.get("port"))
-            rules.append({"proto": r["protocol"].lower(), "from": a, "to": b, "ours": ours_mark(r.get("notes")), "raw": r})
+            v6, net, size = r.get("ip_type") == "v6", str(r.get("subnet") or ""), str(r.get("subnet_size") or 0)
+            if r.get("source"): ips, more = [], [r["source"]]          # (cloudflare, or a load balancer)
+            elif size == "0" and net in ("", "::" if v6 else "0.0.0.0"): ips, more = ["::/0" if v6 else "0.0.0.0/0"], []
+            else: ips, more = ["%s/%s" % (net, size)], []
+            rules.append(rule(r["protocol"].lower(), a, b, ours_mark(r.get("notes")), r, ips, more))
         names = sorted(name_of(s.get("id"), s.get("label") or s.get("hostname") or "") for s in others)
         if len(names) < (group.get("instance_count") or 1) - 1: names.append("%d more" % ((group.get("instance_count") or 1) - 1 - len(names)))
         fws.append({"id": str(group["id"]), "name": group.get("description") or str(group["id"]), "others": names, "rules": rules})
@@ -2908,11 +2925,19 @@ sys.exit(1)' "$one" "$all" 2>/dev/null && need=1
 	return 0
 }
 
-# cfw_rule PROTO PORT (or range "20000-20199"): from CFW, how the server's firewalls there treat it
-#   none           no firewall of the provider guards it: nothing to do there
-#   ours FWID      a rule VPN Sync added for exactly it (in that firewall)
-#   covered        allowed already, by a rule VPN Sync didn't add or a wider one
-#   closed FWID    not allowed: FWID is where a rule for it goes (a firewall that guards only this server, if any)
+# cfw_rule PROTO PORT (or range "20000-20199") [close]: from CFW, how the server's firewalls there treat it, for an
+# opening: allowed is a rule that takes the port in and lets all of IPv4 in, and all of IPv6 too when the server has IPv6
+# on (as on Lightsail, fw_rule)
+#   none                   no firewall of the provider guards it: nothing to do there
+#   covered                allowed already
+#   half FWID              allowed for IPv4; FWID is where its IPv6 side goes
+#   restricted FWID FROM   not allowed, but a rule for exactly it lets only some addresses in (FROM): the owner's choice
+#   closed FWID [4]        not allowed: FWID is where a rule for it goes (a firewall that guards only this server, if
+#                          any); 4: it is for IPv6 already (all of it), and needs no more than its IPv4 side
+# With close, for a closing:
+#   ours FWID              a rule VPN Sync added for exactly it (in that firewall), as the provider's own way tells
+#   covered                allowed by a rule VPN Sync didn't add, or a wider one
+#   closed FWID            no rule takes it in
 cfw_rule() {
 	/usr/bin/python3 -I -c '
 import json, sys
@@ -2920,14 +2945,19 @@ m, proto, p = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3].split("-")
 a, b = int(p[0]), int(p[-1])
 fws = m["firewalls"]
 if not fws: print("none"); sys.exit()
-for f in fws:
-    for r in f["rules"]:
-        if r["ours"] and r["proto"] == proto and (r["from"], r["to"]) == (a, b): print("ours", f["id"]); sys.exit()
-for f in fws:
-    for r in f["rules"]:
-        if r["proto"] == proto and r["from"] <= a and b <= r["to"]: print("covered"); sys.exit()
+takes = [(f, r) for f in fws for r in f["rules"] if r["proto"] == proto and r["from"] <= a and b <= r["to"]]
+exact = [(f, r) for f, r in takes if (r["from"], r["to"]) == (a, b)]
 alone = [f for f in fws if not f["others"]]
-print("closed", (alone or fws)[0]["id"])' "$CFW" "$1" "$2"
+where = (alone or fws)[0]["id"]
+if sys.argv[4] == "close":
+    for f, r in exact:
+        if r["ours"]: print("ours", f["id"]); sys.exit()
+    print("covered" if takes else "closed " + where); sys.exit()
+ok4, ok6 = any(r["open4"] for f, r in takes), any(r["open6"] for f, r in takes)
+narrow = [(f, r) for f, r in exact if r["narrow"]]
+if ok4: print("covered" if ok6 or sys.argv[5] != "6" else "half " + where)
+elif narrow: print("restricted", narrow[0][0]["id"], narrow[0][1]["src"])
+else: print("closed", where, *(["4"] if ok6 else []))' "$CFW" "$1" "$2" "${3:-open}" "$([ ! -f "$CONFIG_DIR/$S_NAME.ipv6" ] || echo 6)"
 }
 cfw_get() { # cfw_get FWID name|others: the firewall's name, or the others it guards with commas
 	/usr/bin/python3 -I -c '
@@ -2978,31 +3008,39 @@ cfw_is_ssh() {
 }
 cfw_portstr() { if [ "${2%-*}" = "${2#*-}" ]; then printf '%s' "${2%-*}"; else printf '%s-%s' "${2%-*}" "${2#*-}"; fi; }
 
-# cfw_add PROTO PORT FWID VPN: a rule that lets anyone reach that port, marked as VPN Sync's
+# cfw_add PROTO PORT FWID VPN [4|6]: a rule that lets anyone reach that port, marked as VPN Sync's. 4: it is open for all of
+# IPv6 already (Vultr's rule for IPv6 isn't added again); 6: for IPv4 it is: only the IPv6 side is added (on DigitalOcean,
+# which may join it to the rule that is there, it isn't noted: VPN Sync never takes it away)
 cfw_add() {
-	local proto="$1" port fw="$3" what cur body
+	local proto="$1" port fw="$3" what cur body only="${5:-}" from='"0.0.0.0/0","::/0"'
 	what="VPN Sync: $(fw_vpn_label "${4:-port}")"
 	port=$(cfw_portstr "$1" "$2")
+	[ "$only" != 6 ] || from='"::/0"'
 	case "$S_PROVIDER" in
 		hetzner)
 			cur=$(cloud_call hetzner GET "/firewalls/$fw") || return 1
 			body=$(/usr/bin/python3 -I -c '
 import json, sys
-f, (proto, port, what) = json.loads(sys.stdin.read())["firewall"], sys.argv[1:4]
+f, (proto, port, what, src) = json.loads(sys.stdin.read())["firewall"], sys.argv[1:5]
 keep = ("description", "direction", "source_ips", "destination_ips", "protocol", "port")
 rules = [{k: v for k, v in r.items() if k in keep and v not in (None, [])} for r in f.get("rules") or []]
-rules.append({"description": what, "direction": "in", "protocol": proto, "port": port, "source_ips": ["0.0.0.0/0", "::/0"]})
-print(json.dumps({"rules": rules}))' "$proto" "$port" "$what" <<< "$cur") || return 1
+rules.append({"description": what, "direction": "in", "protocol": proto, "port": port, "source_ips": json.loads("[%s]" % src)})
+print(json.dumps({"rules": rules}))' "$proto" "$port" "$what" "$from" <<< "$cur") || return 1
 			cloud_call hetzner POST "/firewalls/$fw/actions/set_rules" "$body" >/dev/null ;;
 		digitalocean)
-			cloud_call digitalocean POST "/firewalls/$fw/rules" "$(printf '{"inbound_rules":[{"protocol":"%s","ports":"%s","sources":{"addresses":["0.0.0.0/0","::/0"]}}]}' "$proto" "$port")" >/dev/null || return 1
+			cloud_call digitalocean POST "/firewalls/$fw/rules" "$(printf '{"inbound_rules":[{"protocol":"%s","ports":"%s","sources":{"addresses":[%s]}}]}' "$proto" "$port" "$from")" >/dev/null || return 1
+			[ "$only" != 6 ] || return 0
 			grep -qxF "digitalocean	$fw	$proto	$port" "$CLOUD_RULES" 2>/dev/null || printf 'digitalocean\t%s\t%s\t%s\n' "$fw" "$proto" "$port" >> "$CLOUD_RULES"
 			chmod 600 "$CLOUD_RULES" ;;
 		vultr)
 			port="${port/-/:}"
-			cloud_call vultr POST "/firewalls/$fw/rules" "$(printf '{"ip_type":"v4","protocol":"%s","subnet":"0.0.0.0","subnet_size":0,"port":"%s","notes":"%s"}' "$proto" "$port" "$what")" >/dev/null || return 1
-			cloud_call vultr POST "/firewalls/$fw/rules" "$(printf '{"ip_type":"v6","protocol":"%s","subnet":"::","subnet_size":0,"port":"%s","notes":"%s"}' "$proto" "$port" "$what")" >/dev/null \
-				|| info "  ! $(fw_name): $(upper "$proto") $port is open for IPv4 only (the rule for IPv6 couldn't be added)" ;;
+			if [ "$only" != 6 ]; then
+				cloud_call vultr POST "/firewalls/$fw/rules" "$(printf '{"ip_type":"v4","protocol":"%s","subnet":"0.0.0.0","subnet_size":0,"port":"%s","notes":"%s"}' "$proto" "$port" "$what")" >/dev/null || return 1
+			fi
+			[ "$only" != 4 ] || return 0
+			cloud_call vultr POST "/firewalls/$fw/rules" "$(printf '{"ip_type":"v6","protocol":"%s","subnet":"::","subnet_size":0,"port":"%s","notes":"%s"}' "$proto" "$port" "$what")" >/dev/null && return 0
+			[ "$only" != 6 ] || return 1
+			info "  ! $(fw_name): $(upper "$proto") $port is open for IPv4 only (the rule for IPv6 couldn't be added)" ;;
 	esac
 }
 
@@ -3049,7 +3087,7 @@ print(" ".join(str(r["raw"]["id"]) for r in f["rules"] if r["ours"] and r["proto
 # says what it did in the same words as Lightsail's.
 
 cfw_open_all() {
-	local want="$1" vpn proto port rule P label; label=$(fw_name)
+	local want="$1" vpn proto port rule P label fw from; label=$(fw_name)
 	if ! cfw_read; then
 		info "  ! $label: $CFW_ERR"
 		info "    allow these $(fw_where): $(fw_ports_list <<< "$want")"; return 0
@@ -3057,30 +3095,43 @@ cfw_open_all() {
 	while read -r vpn proto port; do
 		P=$(upper "$proto")
 		rule=$(cfw_rule "$proto" "$port")
+		read -r _ fw from <<< "$rule"
 		case "$rule" in
 			none) info "  no $label guards $S_NAME: its ports are as the server itself has them (VPN Sync makes no firewall)"; return 0 ;;
-			closed*)
-				local rc=0; cfw_confirm "${rule#closed }" || rc=$?
+			closed*|half*)
+				local rc=0; cfw_confirm "$fw" || rc=$?
 				if [ $rc -eq 3 ]; then info "  $label left as it is: allow $P $port $(fw_where), or run this again with --yes"; continue; fi
-				if cfw_add "$proto" "$port" "${rule#closed }" "$vpn"; then info "  $label: opened $P $port ($(fw_vpn_label "$vpn"))"; cfw_read || true
+				if [ "${rule%% *}" = half ]; then
+					if cfw_add "$proto" "$port" "$fw" "$vpn" 6; then info "  $label: opened $P $port for IPv6 too ($(fw_vpn_label "$vpn"))"; cfw_read || true
+					else info "  ! couldn't open $P $port for IPv6 in the $label; allow it $(fw_where)"; fi
+				elif cfw_add "$proto" "$port" "$fw" "$vpn" "$from"; then info "  $label: opened $P $port ($(fw_vpn_label "$vpn"))"; cfw_read || true
 				else info "  ! couldn't open $P $port in the $label; allow it $(fw_where)"; fi ;;
+			restricted*) fw_restricted "$proto" "$port" "$from" "$(cfw_get "$fw" name)" ;;
 			*) info "  $label: $P $port already allowed" ;;
 		esac
 	done <<< "$want"
 }
 
 cfw_open_for() { # cfw_open_for NAME PROTO PORT [VPN]: dies, with nothing changed, when it can't
-	local P rule rc=0 label; P=$(upper "$2"); label=$(fw_name); FW_OPENED=""
+	local P rule rc=0 label fw from; P=$(upper "$2"); label=$(fw_name); FW_OPENED=""
 	cfw_read || die "couldn't read $1's $label ($CFW_ERR); nothing changed"
 	rule=$(cfw_rule "$2" "$3")
+	read -r _ fw from <<< "$rule"
 	case "$rule" in
 		none) info "  no $label guards $1: nothing to open there" ;;
 		closed*)
-			cfw_confirm "${rule#closed }" || rc=$?
+			cfw_confirm "$fw" || rc=$?
 			if [ $rc -ne 0 ]; then printf 'vpn-sync: %s\n' "the $label guards other servers too; nothing changed (run this again with --yes to change it for them as well, or with --no-firewall where there is one)" >&2; exit 3; fi
-			cfw_add "$2" "$3" "${rule#closed }" "${4:-}" || die "couldn't open $P $3 in $1's $label; nothing changed"
-			FW_OPENED="{\"fromPort\":${3%-*},\"toPort\":${3#*-},\"protocol\":\"$2\"}"; FW_OPENED_ON="${rule#closed }"
+			cfw_add "$2" "$3" "$fw" "${4:-}" "$from" || die "couldn't open $P $3 in $1's $label; nothing changed"
+			FW_OPENED="{\"fromPort\":${3%-*},\"toPort\":${3#*-},\"protocol\":\"$2\"}"; FW_OPENED_ON="$fw"
 			info "  $label: opened $P $3" ;;
+		# (allowed for IPv4 already: its IPv6 side stays, as the rule did, if the change goes no further)
+		half*)
+			cfw_confirm "$fw" || rc=$?
+			if [ $rc -ne 0 ]; then info "  $label: $P $3 is allowed for IPv4 only (left as it is)"
+			elif cfw_add "$2" "$3" "$fw" "${4:-}" 6; then info "  $label: opened $P $3 for IPv6 too"
+			else info "  ! couldn't open $P $3 for IPv6 in the $label; allow it $(fw_where)"; fi ;;
+		restricted*) [ "$FW_SAID" = "$2 $3" ] || fw_restricted "$2" "$3" "$from" "$(cfw_get "$fw" name)" ;;
 		*) info "  $label: $P $3 is already allowed" ;;
 	esac
 }
@@ -3096,7 +3147,7 @@ cfw_close_port() {
 	local P rule fw used rc=0 label; P=$(upper "$1"); label=$(fw_name)
 	cfw_read || { info "  ! couldn't reach $(prov_label "$S_PROVIDER") to close $P $2 ($CFW_ERR); close it $(fw_where)"; return 1; }
 	if cfw_is_ssh "$1" "$2"; then info "  $label: TCP $2 is how SSH gets in; left as it is"; return 0; fi
-	rule=$(cfw_rule "$1" "$2")
+	rule=$(cfw_rule "$1" "$2" close)
 	case "$rule" in
 		none|closed*) return 0 ;;
 		covered) info "  $label: $P $2 is allowed by a rule VPN Sync didn't add; left as it is"; return 0 ;;
@@ -3117,7 +3168,7 @@ cfw_stop_plan() {
 	if ! cfw_read; then info "  ! $label left open: $CFW_ERR" >&2; return 0; fi
 	while read -r vpn proto port; do
 		[ -n "$port" ] || continue
-		rule=$(cfw_rule "$proto" "$port")
+		rule=$(cfw_rule "$proto" "$port" close)
 		case "$rule" in
 			none) info "  no $label guards $S_NAME: nothing to close there" >&2; return 0 ;;
 			ours*) plan="$plan$vpn	{\"fromPort\":${port%-*},\"toPort\":${port#*-},\"protocol\":\"$proto\"}"$'\n' ;;
@@ -3136,7 +3187,7 @@ cfw_plan_shared() {
 	while IFS=$'\t' read -r vpn json; do
 		[ -n "$json" ] || continue
 		read -r proto port <<< "$(cfw_json_port "$json")"
-		rule=$(cfw_rule "$proto" "$port"); fw="${rule#ours }"
+		rule=$(cfw_rule "$proto" "$port" close); fw="${rule#ours }"
 		[ "$rule" != "$fw" ] || continue
 		case " $seen " in *" $fw "*) continue ;; esac
 		others=$(cfw_get "$fw" others)
@@ -3155,7 +3206,7 @@ cfw_close_plan() {
 	while IFS=$'\t' read -r vpn json; do
 		[ -n "$json" ] || continue
 		read -r proto port <<< "$(cfw_json_port "$json")"
-		rule=$(cfw_rule "$proto" "$port"); fw="${rule#ours }"
+		rule=$(cfw_rule "$proto" "$port" close); fw="${rule#ours }"
 		[ "$rule" != "$fw" ] || continue
 		used=$(cfw_used_elsewhere "$proto" "$port" "$fw")
 		if [ -n "$used" ]; then info "  $label: $(upper "$proto") $port stays open ($used, behind the same firewall, uses it too)"; continue; fi
@@ -3172,7 +3223,7 @@ cfw_close_plan() {
 }
 
 cfw_reopen_saved() {
-	local saved="$CONFIG_DIR/$S_NAME.closed-ports" vpn json proto port rule opened="" failed="" left="" rc label; label=$(fw_name)
+	local saved="$CONFIG_DIR/$S_NAME.closed-ports" vpn json proto port rule opened="" failed="" left="" rc label fw from; label=$(fw_name)
 	[ -s "$saved" ] || return 0
 	FW_REOPENED=1
 	if ! cfw_read; then info "  ! $label: $CFW_ERR; the ports stay closed until it can be reached (vpn-sync cloud start $S_NAME again)"; return 0; fi
@@ -3180,11 +3231,14 @@ cfw_reopen_saved() {
 		[ -n "$json" ] || continue
 		read -r proto port <<< "$(cfw_json_port "$json")"
 		rule=$(cfw_rule "$proto" "$port")
+		read -r _ fw from <<< "$rule"
 		case "$rule" in
-			closed*)
-				rc=0; cfw_confirm "${rule#closed }" || rc=$?
-				if [ $rc -eq 0 ] && cfw_add "$proto" "$port" "${rule#closed }" "$vpn"; then opened="$opened${opened:+, }$(fw_port_label "$json")"
+			closed*|half*)
+				rc=0; cfw_confirm "$fw" || rc=$?
+				[ "${rule%% *}" = closed ] || from=6
+				if [ $rc -eq 0 ] && cfw_add "$proto" "$port" "$fw" "$vpn" "$from"; then opened="$opened${opened:+, }$(fw_port_label "$json")"
 				else failed="$failed${failed:+, }$(fw_port_label "$json")"; left="$left$vpn	$json"$'\n'; fi ;;
+			restricted*) fw_restricted "$proto" "$port" "$from" "$(cfw_get "$fw" name)" ;;
 			*) opened="$opened${opened:+, }$(fw_port_label "$json")" ;;
 		esac
 	done < "$saved"
@@ -3220,7 +3274,8 @@ for f in m["firewalls"]:
     print("FIREWALL\t%s\t%s\t%s" % (f["id"], " ".join(f["name"].split()), ", ".join(f["others"]) or "-"))
     for r in f["rules"]:
         p = r["from"] if r["from"] == r["to"] else "%d-%d" % (r["from"], r["to"])
-        print("RULE\t%s\t%s\t%s\t%s" % (f["id"], r["proto"], p, "vpn-sync" if r["ours"] else "other"))' "$CFW"
+        o4, o6 = r["open4"], r["open6"]
+        print("RULE\t%s\t%s\t%s\t%s\t%s" % (f["id"], r["proto"], p, "vpn-sync" if r["ours"] else "other", "open" if o4 and o6 else "open4" if o4 else "open6" if o6 else "restricted"))' "$CFW"
 	if [ "$(cfw_rule tcp 1)" = none ]; then info "no $(fw_name) guards $S_NAME: its ports are as the server itself has them"; fi
 }
 
@@ -3935,13 +3990,17 @@ addon_cmd() {
 
 # fw_open_port PROTO PORT [WHAT]: allow it in the provider's firewall; prints the rule when it wasn't before
 fw_open_port() {
-	local states rule
+	local states rule fw from
 	if [ "$S_PROVIDER" != lightsail ]; then
 		cfw_read || return 1
 		rule=$(cfw_rule "$1" "$2")
+		read -r _ fw from <<< "$rule"
 		case "$rule" in
-			closed*) cfw_confirm "${rule#closed }" >&2 || return 1
-				cfw_add "$1" "$2" "${rule#closed }" "${3:-}" && printf '{"fromPort":%s,"toPort":%s,"protocol":"%s"}\n' "$2" "$2" "$1" ;;
+			closed*) cfw_confirm "$fw" >&2 || return 1
+				cfw_add "$1" "$2" "$fw" "${3:-}" "$from" && printf '{"fromPort":%s,"toPort":%s,"protocol":"%s"}\n' "$2" "$2" "$1" ;;
+			half*) cfw_confirm "$fw" >&2 || return 1
+				cfw_add "$1" "$2" "$fw" "${3:-}" 6 >&2 || true ;;
+			restricted*) fw_restricted "$1" "$2" "$from" "$(cfw_get "$fw" name)" >&2 ;;
 		esac
 		return 0
 	fi

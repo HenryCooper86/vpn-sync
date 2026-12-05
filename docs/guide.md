@@ -301,7 +301,12 @@ for a server on Lightsail `vpn-sync cloud` simply runs `vpn-sync aws`:
 What VPN Sync does in a provider's firewall is kept narrow:
 
 - It only ever removes a rule that VPN Sync itself added. On Hetzner and Vultr those say so in their description;
-  DigitalOcean's rules have no room for that, so this Mac notes the ones it added in `~/.config/vpn-sync/cloud-rules`.
+  DigitalOcean's rules have no room for that, so this Mac notes the ones it added in `~/.config/vpn-sync/cloud-rules`,
+  and one of them counts as VPN Sync's only while it is exactly as it was added (from everywhere, and nothing else).
+- A port counts as allowed when a rule lets all of IPv4 in (and all of IPv6 too, once the server has IPv6 on: a port
+  open for IPv4 only then gets its IPv6 side). A rule for exactly that port that lets only some addresses in is your
+  choice: VPN Sync leaves it as it is, adds nothing, and says so (as Lightsail's firewall does). `report` shows such a
+  port as restricted.
 - It never touches the rule SSH gets in by, nor the second SSH port's.
 - A server without a firewall at its provider is left as it is: VPN Sync doesn't make one.
 - When the firewall also guards other servers (a Vultr firewall group, a DigitalOcean firewall given to a tag, a
@@ -433,7 +438,8 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
   is the newest, and `latest`, `newer` and `url` are `null` with an `error` when GitHub couldn't be asked.
 - **`vpn-sync cloud`** prints what the apps can read: `STATE=`, `IP=`, `STATIC_IP=`, `REQUESTED=`, `PORTS_CLOSED=` and
   the rest as `vpn-sync aws` does, `SERVER`, `SNAPSHOT`, `FIREWALL`, `RULE` and `TOKEN` lines with a tab between the
-  fields, and `UNSUPPORTED=static-ip` (or `allowance`, `list`) where a provider doesn't have something. A firewall
+  fields (a `RULE` line ends with whom it lets in: `open` for all of IPv4 and IPv6, `open4`, `open6`, or `restricted`
+  for only some addresses), and `UNSUPPORTED=static-ip` (or `allowance`, `list`) where a provider doesn't have something. A firewall
   that guards other servers too, with no yes given, prints `FIREWALL_SHARED=` with its id, its name and the others,
   and a port change then ends with exit code 3.
 - **`vpn-sync server uninstall <server>`** takes VPN Sync off a server, and nothing a device is connected

@@ -1499,6 +1499,7 @@ class Firewall(CLI_):
 
 
 VID = "0f3b5c1e-2a4d-4e6f-8a9b-1c2d3e4f5a6b"
+GID = "5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c"       # a Vultr firewall group's
 TOKENS = {"hetzner": "hz" + "A1b2" * 15, "digitalocean": "dop_v1_" + "c3d4" * 16, "vultr": "V7W8X9Y0" * 4 + "ABCD"}
 
 
@@ -1844,7 +1845,7 @@ class Cloud(CLI_):
         rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot", "--yes"); self.assertEqual(rc, 0, out); self.assertEqual(len(self.set_rules()), 1)
         self.assertIn("UDP 51820 stays open (osaka, behind the same firewall, uses it too)", out)
         rc, out = self.run_cli("cloud", "firewall", "tokyo"); self.assertEqual(rc, 0, out)
-        self.assertEqual(out, "FIREWALL\t7\tfw-7\tosaka, seoul-1 (not on this Mac)\nRULE\t7\ttcp\t22\tother\nRULE\t7\tudp\t51820\tvpn-sync\n")
+        self.assertEqual(out, "FIREWALL\t7\tfw-7\tosaka, seoul-1 (not on this Mac)\nRULE\t7\ttcp\t22\tother\topen\nRULE\t7\tudp\t51820\tvpn-sync\topen\n")
 
     def test_a_yes_for_some_shared_firewalls_only(self):
         """VPNSYNC_FW_OK: the ids of the shared firewalls the owner said yes to (the Mac app asks about each); any other is
@@ -2007,6 +2008,61 @@ class Cloud(CLI_):
         answers["GET /droplets?per_page=200&page=1"] = page("droplets", [do(tags=["vpn"])["droplet"], dict(do(tags=["vpn"])["droplet"], id=77, name="web-1")], None, "digitalocean")
         self.ports_moves("51666"); self.cloud(answers); rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51666", "--no-snapshot"); self.assertEqual(rc, 3, out)
         self.assertIn("FIREWALL_SHARED=%s\tvpn\tweb-1 (not on this Mac)\n" % fid, out); self.assertEqual(self.calls("POST"), [])
+
+    def test_a_rule_from_only_some_addresses_is_the_owners_at_each(self):
+        """as on Lightsail: allowed is a rule that lets all of IPv4 in; one for exactly the port from only some addresses is left and
+        said (VPN Sync's own, narrowed since, too); one from some addresses for a range says nothing of the port; ::/0 alone gets IPv4"""
+        said = lambda port, frm, fw: "  UDP %s is allowed only from %s in the %s: left as it is. Open it there for everyone if devices elsewhere should connect.\n" % (port, frm, fw)
+        report = [["test -x", 0, ""], ["vpn-report show", 0, "REPORT\t1\nEND\n"], ["vpn-status", 0, STATUS]]
+        # Hetzner
+        self.on("hetzner"); self.ssh(report)
+        fw = hzfw([hzrule("tcp", 22), dict(hzrule("tcp", "1-65535"), source_ips=["10.0.0.0/16"]), dict(hzrule("udp", 51820), source_ips=["::/0"]),
+                   dict(hzrule("udp", 8444), source_ips=["203.0.113.7/32"]), dict(hzrule("udp", 8445, "VPN Sync: TUIC"), source_ips=["198.51.100.0/24"])])
+        answers = {"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": fw, "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}}
+        self.cloud(answers); rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual([r[-1] for r in self.set_rules()], [{"description": "VPN Sync: OpenVPN", "direction": "in", "protocol": "tcp", "port": "443", "source_ips": ["0.0.0.0/0", "::/0"]},
+                                                             {"description": "VPN Sync: WireGuard", "direction": "in", "protocol": "udp", "port": "51820", "source_ips": ["0.0.0.0/0", "::/0"]}])
+        self.assertIn(said(8444, "203.0.113.7/32", "Hetzner firewall “fw-7”"), out); self.assertIn(said(8445, "198.51.100.0/24", "Hetzner firewall “fw-7”"), out)
+        self.cloud(answers); rc, out = self.run_cli("report", "tokyo", "--raw"); self.assertEqual(rc, 0, out)
+        self.assertEqual([l for l in out.splitlines() if l.startswith("FW")], ["FW\topenvpn\ttcp\t443\tclosed", "FW\twireguard\tudp\t51820\tclosed", "FW\thysteria2\tudp\t8444\trestricted", "FW\ttuic\tudp\t8445\trestricted"])
+        self.cloud(answers); rc, out = self.run_cli("cloud", "firewall", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual([l.split("\t")[3:] for l in out.splitlines() if l.startswith("RULE")], [["22", "other", "open"], ["1-65535", "other", "restricted"], ["51820", "other", "open6"], ["8444", "other", "restricted"], ["8445", "vpn-sync", "restricted"]])
+        # with IPv6 on: a port open for IPv4 only gets its IPv6 side
+        self.put(self.conf + "/tokyo.ipv6", "2001:db8::9\n"); self.ssh([["vpn-status", 0, "SNAPSHOT\t1\nPORT\topenvpn\ttcp\t443\n"]])
+        self.cloud(dict(answers, **{"GET /firewalls/7": hzfw([hzrule("tcp", 22), dict(hzrule("tcp", 443), source_ips=["0.0.0.0/0"])])}))
+        rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("Hetzner firewall: opened TCP 443 for IPv6 too (OpenVPN)", out)
+        self.assertEqual([r[-1] for r in self.set_rules()], [{"description": "VPN Sync: OpenVPN", "direction": "in", "protocol": "tcp", "port": "443", "source_ips": ["::/0"]}])
+        os.remove(self.conf + "/tokyo.ipv6")
+        # a port move to one the owner narrowed: said before anything changes, once; nothing added; the move goes on
+        self.ports_moves(); self.cloud(dict(answers, **{"GET /firewalls/7": hzfw([hzrule("tcp", 22), hzrule("udp", 51820, "VPN Sync: WireGuard"), dict(hzrule("udp", 51999), source_ips=["203.0.113.7/32"])])}))
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+        self.assertEqual(out.count(said(51999, "203.0.113.7/32", "Hetzner firewall “fw-7”")), 1, out)
+        self.assertLess(out.index(said(51999, "203.0.113.7/32", "Hetzner firewall “fw-7”")), out.index("CHANGED="))
+        (closed,) = self.set_rules(); self.assertEqual([r["port"] for r in closed], ["22", "51999"]); self.assertIn("CHANGED=wireguard udp 51999", out)
+        # DigitalOcean
+        self.on("digitalocean"); self.ssh(report)
+        fid = "fb6045f1-cf1d-4ca3-bfac-18832663025b"
+        dofw = {"id": fid, "name": "vpn", "status": "succeeded", "droplet_ids": [42], "tags": [], "inbound_rules": [
+            {"protocol": "tcp", "ports": "22", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}, {"protocol": "tcp", "ports": "all", "sources": {"tags": ["office"]}},
+            {"protocol": "udp", "ports": "51820", "sources": {"addresses": ["::/0"]}},
+            {"protocol": "udp", "ports": "8444", "sources": {"addresses": ["203.0.113.7/32", "198.51.100.0/24", "192.0.2.0/24", "192.0.2.9/32"]}},
+            {"protocol": "udp", "ports": "8445", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}
+        self.cloud({"GET /droplets/42": do(), "GET /firewalls?per_page=200&page=1": page("firewalls", [dofw], None, "digitalocean"), "POST /firewalls/%s/rules" % fid: {"status": 204, "body": None}})
+        rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual([c[2]["inbound_rules"][0]["ports"] for c in self.calls("POST")], ["443", "51820"])
+        self.assertIn(said(8444, "203.0.113.7/32, 198.51.100.0/24, 192.0.2.0/24 and 1 more", "DigitalOcean firewall “vpn”"), out); self.assertIn("UDP 8445 already allowed", out)
+        # Vultr: an open rule for IPv6 isn't added again
+        self.on("vultr", VID); self.ssh(report)
+        vrule = lambda i, t, proto, port, net, size, src="": {"id": i, "ip_type": t, "action": "accept", "protocol": proto, "port": port, "subnet": net, "subnet_size": size, "source": src, "notes": ""}
+        rules = [vrule(1, "v4", "tcp", "22", "0.0.0.0", 0), vrule(2, "v4", "tcp", "443", "", 0, "cloudflare"), vrule(3, "v6", "udp", "51820", "::", 0),
+                 vrule(4, "v4", "udp", "8444", "203.0.113.7", 32), vrule(5, "v4", "udp", "8445", "0.0.0.0", 0), vrule(6, "v6", "udp", "8445", "::", 0)]
+        answers = {"GET /instances/" + VID: vu(group=GID), "GET /firewalls/" + GID: {"firewall_group": {"id": GID, "description": "vpn", "instance_count": 1, "rule_count": 6, "max_rule_count": 50}},
+                   "GET /firewalls/%s/rules?per_page=500" % GID: page("firewall_rules", rules, None, "vultr"), "POST /firewalls/%s/rules" % GID: {"status": 201, "body": {"firewall_rule": {"id": 9}}}}
+        self.cloud(answers); rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual([(c[2]["ip_type"], c[2]["port"]) for c in self.calls("POST")], [("v4", "51820")]); self.assertNotIn("open for IPv4 only", out)
+        self.assertIn("  TCP 443 is allowed only from cloudflare in the Vultr firewall “vpn”", out); self.assertIn(said(8444, "203.0.113.7/32", "Vultr firewall “vpn”"), out)
+        self.cloud(answers); rc, out = self.run_cli("report", "tokyo", "--raw"); self.assertEqual(rc, 0, out)
+        self.assertEqual([l for l in out.splitlines() if l.startswith("FW")], ["FW\topenvpn\ttcp\t443\trestricted", "FW\twireguard\tudp\t51820\tclosed", "FW\thysteria2\tudp\t8444\trestricted", "FW\ttuic\tudp\t8445\topen"])
 
     def test_digitalocean_takes_away_only_the_rule_as_it_added_it(self):
         """a note is a rule VPN Sync added only while that rule is as it added it; a DELETE has that rule in it and nothing else"""

@@ -140,7 +140,8 @@ vpn-sync server edit tokyo --provider hetzner --provider-id 42
 
 VPN Sync 在服务商防火墙中做的事被限制得很窄：
 
-- 它只会删除 VPN Sync 自己添加的规则。在 Hetzner 和 Vultr 上，这些规则的说明里写着；DigitalOcean 的规则没有地方写，所以这台 Mac 把自己添加的规则记在 `~/.config/vpn-sync/cloud-rules` 中。
+- 它只会删除 VPN Sync 自己添加的规则。在 Hetzner 和 Vultr 上，这些规则的说明里写着；DigitalOcean 的规则没有地方写，所以这台 Mac 把自己添加的规则记在 `~/.config/vpn-sync/cloud-rules` 中；其中的规则只有在和添加时完全一样（来源是所有地址，没有别的）时，才算作 VPN Sync 的规则。
+- 有规则放行全部 IPv4（服务器开启 IPv6 后还要放行全部 IPv6：只对 IPv4 开放的端口会补上 IPv6 那一半）时，端口才算已放行。如果某条规则正好针对这个端口，却只放行部分地址，那是你的选择：VPN Sync 保持原样，不添加任何规则，并会说明（Lightsail 防火墙也是这样）。`report` 会把这样的端口显示为受限。
 - 它从不碰 SSH 用来进入的规则，也不碰第二个 SSH 端口的规则。
 - 服务器在服务商那里没有防火墙时，保持原样：VPN Sync 不会创建防火墙。
 - 防火墙同时保护其他服务器时（Vultr 防火墙组、按标签应用的 DigitalOcean 防火墙、用在几台服务器上的 Hetzner 防火墙），它会先说出是哪些服务器，并在更改之前询问。脚本里可以加 `--yes`，事先对所有这样的防火墙表示同意；`VPNSYNC_FW_OK="ID ID"` 只对这些防火墙表示同意（它们的 ID 见 `vpn-sync cloud firewall`），其他的防火墙就像没有同意一样保持原样。没有同意时，这个防火墙里什么都不会变：更改端口会在开始之前停下（也在创建快照之前，所以不会为它付费），停止服务器时端口保持开放，并都会说明。你在它后面的另一台服务器还在用的端口，会保持开放。Mac 应用会对每个这样的防火墙在单独的窗口中问同样的问题，并说出其他服务器；在你点击**也为它们更改**之前，那里什么都不会变，点“取消”则防火墙保持原样。停止服务器之前，它的询问里在“停止服务器”旁边还有**停止并为所有服务器关闭端口**。安装、恢复或安装附加组件之后，如果共享的防火墙让它们的端口保持关闭，同意后会在这个防火墙里放行这台服务器的全部 VPN 端口（就像 `vpn-sync ports open`）。iPhone 从不更改这样的防火墙：它会说明是哪一个，并交给 Mac 处理。
@@ -239,7 +240,7 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
 
 - **`vpn-sync doctor`**：出问题时先运行它。它会检查这台 Mac（命令、应用、AWS 密钥）和每台服务器：SSH 密钥和已固定的主机密钥、是否有响应、服务器工具的版本、已停止的服务、磁盘是否已满、时钟是否偏差、内存小且没有交换空间，以及待安装的更新。标有 `!!` 的行需要处理，行尾给出对应的命令；`--` 是建议。它不会做任何更改。有更新的 VPN Sync 发布时，它也会以建议的形式告诉你（见**它还会连接**）。
 - **`vpn-sync version --latest`** 告诉你这是不是最新的 VPN Sync：它向 GitHub 的公开发布列表查询最新的一版，限时 6 秒，并说明哪个版本已发布、它的发布页面，以及如何更新（按你当初的安装方式：从那个页面下载应用，或 `brew upgrade vpn-sync`，或在 VPN Sync 的文件夹中运行 `git pull`，然后 `./install-mac.sh`）。离线时它会显示版本、说明无法查询，并以 1 退出。加 `--json` 时：`{version, latest, newer, url, error}`；已是最新时，`newer` 和 `url` 为 `null`；无法查询 GitHub 时，`latest`、`newer` 和 `url` 为 `null`，并带有 `error`。
-- **`vpn-sync cloud`** 输出应用能读取的内容：和 `vpn-sync aws` 一样的 `STATE=`、`IP=`、`STATIC_IP=`、`REQUESTED=`、`PORTS_CLOSED=` 等，以及字段之间用制表符分隔的 `SERVER`、`SNAPSHOT`、`FIREWALL`、`RULE` 和 `TOKEN` 行；服务商没有的功能输出 `UNSUPPORTED=static-ip`（或 `allowance`、`list`）。防火墙同时保护其他服务器而又没有得到同意时，会输出 `FIREWALL_SHARED=`，带上它的 ID、名称和其他服务器；这时更改端口以退出码 3 结束。
+- **`vpn-sync cloud`** 输出应用能读取的内容：和 `vpn-sync aws` 一样的 `STATE=`、`IP=`、`STATIC_IP=`、`REQUESTED=`、`PORTS_CLOSED=` 等，以及字段之间用制表符分隔的 `SERVER`、`SNAPSHOT`、`FIREWALL`、`RULE` 和 `TOKEN` 行（`RULE` 行最后一项是它放行谁：`open` 为全部 IPv4 和 IPv6，`open4`、`open6`，或 `restricted` 只放行部分地址）；服务商没有的功能输出 `UNSUPPORTED=static-ip`（或 `allowance`、`list`）。防火墙同时保护其他服务器而又没有得到同意时，会输出 `FIREWALL_SHARED=`，带上它的 ID、名称和其他服务器；这时更改端口以退出码 3 结束。
 - **`vpn-sync server uninstall <server>`** 把 VPN Sync 从服务器上撤下，设备正在使用的连接一个都不会断。OpenVPN 和 WireGuard 原样保留，配置文件也在。VLESS + Reality 和 VPN Sync 安装的附加组件也一样：它们继续运行，只是不再有人管理。被拿掉的是 VPN Sync 加在它们周围的东西：它的工具和定时任务、防火墙拦截和限速（已暂停和已限速的设备恢复自由）、计数器（包括 sing-box 附加组件的流量计数程序；保留下来的附加组件会去掉 sing-box 的 API 并短暂重启）、限额和报告数据、第二个 SSH 端口、提醒设置、用于端口检查的 WireGuard 对端，以及它的设置。**订阅也会一起去掉：每个订阅地址都会失效。** `--dry-run` 列出会拿掉什么、保留什么，不做任何更改；在终端里它会显示这份清单，并在继续之前询问（`--yes` 则不问）。`--with-addons` 还会移除 Reality 和 VPN Sync 安装的附加组件，各自用它自己的卸载方式（绝不动 OpenVPN 或 WireGuard）。`/root/vpn-sync-backups` 中的备份保留。这台 Mac 保留服务器的条目和配置文件：`vpn-sync server remove` 会忘掉它，**配置…** 或 `vpn-sync server install` 会把工具装回去。可以重复运行；有东西没能拿掉时它会说明，这个工具会留着以便再试。
 - **`--json`** 与 `server list`、`usage`、`limits`、`online`、`ports`、`doctor`、`version` 和 `update <server> status` 一起使用时，会在标准输出打印一个 JSON 文档，供脚本使用：名称用 snake_case，大小以字节为单位，时间用纪元秒，未知的内容为 `null`。消息和进度输出到 stderr，退出码与不加该选项时相同：有多台服务器时，没有响应的那台在原位显示为 `{"name", "error"}`，退出码为 1。
   - `server list`：`{"servers": [{name, host, last_ip, user, jump, provider, provider_id}]}`：`provider` 是
