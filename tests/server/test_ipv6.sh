@@ -26,7 +26,6 @@ if [[ "${1:-}" == --real ]]; then
 	docker network create --ipv6 --subnet 2001:db8:77::/64 --subnet 172.30.77.0/24 $T-a >/dev/null || { echo "FAIL Docker made no network with IPv6"; exit 1; }
 	docker network create --internal --subnet 11.22.33.0/24 $T-b >/dev/null          # (an address that isn't private: Reality blocks those)
 	docker run -d --name $T-srv --privileged --cgroupns private --network $T-a --ip $S4 --ip6 $S6 --tmpfs /run --tmpfs /tmp -v "$PWD:/repo:ro" $T-img >/dev/null
-	docker network connect $T-b $T-srv
 	docker run -d --name $T-cli --privileged --network $T-a --ip 172.30.77.3 --ip6 $C6 $T-img sleep 100000 >/dev/null
 	docker run -d --name $T-web --network $T-b --ip $WEB $T-img bash -c 'mkdir /w; echo hello > /w/hi; exec python3 -m http.server -d /w 8000' >/dev/null
 	for _ in $(seq 30); do s 'systemctl is-system-running 2>/dev/null | grep -qE "running|degraded"' && break; sleep 1; done
@@ -46,6 +45,7 @@ P'
 	s "chmod 755 /usr/local/bin/curl; rm -f /run/nologin; mkdir -p /dev/net; [[ -c /dev/net/tun ]] || mknod /dev/net/tun c 10 200
 		cd /repo/server && bash install.sh --public-ip $S4 --openvpn-proto udp --openvpn-port 1194 --wireguard-port 51820 --client phone $([[ $wg == 1 ]] || echo --no-wireguard)" > "$tmp/setup" 2>&1
 	ok "installed" "$(tail -1 "$tmp/setup")" SETUP_OK || tail -20 "$tmp/setup"
+	docker network connect $T-b $T-srv          # (after: Nyr's installer would ask which IPv4 address)
 	s 'vpn-reality install' > "$tmp/o" 2>&1; ok "Reality installed" "$?" 0 || cat "$tmp/o"
 	s 'cp /etc/openvpn/server/server.conf /root/server.conf.before'
 	v6() { s ". /usr/local/lib/vpn-sync/common.sh; listens_over $1 $2 6 && echo yes || echo no"; }
@@ -65,14 +65,15 @@ P'
 		c 'openvpn --config /p.ovpn --daemon --log /o.log'
 		for _ in $(seq 30); do c 'grep -q "Initialization Sequence Completed" /o.log' && return 0; sleep 1; done; c 'tail -5 /o.log'; return 1
 	}
-	ovpn "$tmp/six.ovpn"; ok "OpenVPN over IPv6" "$?,$(through),$(c 'grep -c "link remote: \[AF_INET6\]'$S6'" /o.log')" "0,hello,1"
+	ovpn "$tmp/six.ovpn"; ok "OpenVPN over IPv6" "$?,$(through),$(c 'grep -q "link remote: \[AF_INET6\]'$S6'" /o.log && echo 6')" "0,hello,6"
 	s 'vpn-usage pause phone' >/dev/null 2>&1; sleep 1
 	ok "  a paused device stays paused" "$(through)" ""
 	s 'vpn-usage resume phone' >/dev/null 2>&1; sleep 1; ok "  and resumed, it goes on" "$(through)" hello
-	ovpn "$tmp/phone.ovpn"; ok "  over IPv4 still (the first address)" "$?,$(through),$(c 'grep -c "link remote: \[AF_INET\]'$S4'" /o.log')" "0,hello,1"
+	ovpn "$tmp/phone.ovpn"; ok "  over IPv4 still (the first address)" "$?,$(through),$(c 'grep -q "link remote: \[AF_INET\]'$S4'" /o.log && echo 4')" "0,hello,4"
 	c 'pkill openvpn'
 	if [[ $wg == 1 ]]; then
-		s 'cat /root/vpn-setup/phone.conf' | sed "s/^Endpoint = .*:/Endpoint = [$S6]:/" > "$tmp/wg0.conf"
+		# (without DNS: wg-quick would want resolvconf)
+		s 'cat /root/vpn-setup/phone.conf' | sed "/^DNS/d; s/^Endpoint = .*:/Endpoint = [$S6]:/" > "$tmp/wg0.conf"
 		docker cp -q "$tmp/wg0.conf" $T-cli:/etc/wireguard/wg0.conf; c 'wg-quick up wg0' >/dev/null 2>&1
 		ok "WireGuard over IPv6" "$(through)" hello
 		s 'vpn-usage pause phone' >/dev/null 2>&1; sleep 1; ok "  paused" "$(through)" ""; s 'vpn-usage resume phone' >/dev/null 2>&1
