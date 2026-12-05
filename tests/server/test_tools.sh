@@ -238,6 +238,94 @@ echo '203.0.113.60 vpn.example.test' >> /etc/hosts; sed -i 's/^remote .*/remote 
 echo 203.0.113.60 > /var/lib/vpn-sync/moved-from; vpn-endpoint-sync --ip 203.0.113.61 >/dev/null; vpn-endpoint-sync --ip 203.0.113.61 >/dev/null; ok "a name that still leads to the old server stays" "$(cat $P/kept.ovpn)" "remote vpn.example.test 1194"
 touch -d '8 days ago' /var/lib/vpn-sync/moved-from; vpn-endpoint-sync --ip 203.0.113.61 >/dev/null; ok "for a week" "$(cat $P/kept.ovpn)" "remote 203.0.113.61 1194"
 
+# ---- backups from before AmneziaWG, AdGuard Home and the alerts were in them: format 1, which still restores
+rm -rf /run/m; mkdir /run/m; tar xzf /run/b.tgz -C /run/m; printf 'left-out alerts\nleft-out AmneziaWG\n' >> /run/m/manifest
+tar czf /run/m.tgz -C /run/m manifest $(ls /run/m | grep -v manifest)
+ok "a backup without them is format 1" "$(head -1 /run/m/manifest)" "format 1"
+vpn-backup restore --ip 203.0.113.9 < /run/m.tgz > /run/r 2>&1; ok "an older one restores, and names what wasn't in it" "$?,$(grep -cE '^! not in the backup, set up again: (alerts|AmneziaWG|TUIC v5)$' /run/r)" 0,3
+a=$(state); sed -i 's/^format 1/format 3/' /run/m/manifest; tar czf /run/m.tgz -C /run/m manifest $(ls /run/m | grep -v manifest)
+ok "a newer format is refused before anything changes" "$(vpn-backup restore < /run/m.tgz 2>&1 | tail -1),$([[ "$a" == "$(state)" ]] && echo same)" "vpn-backup: this backup needs newer server tools,same"
+
+# ---- AmneziaWG, AdGuard Home and the alerts (made up: what a backup takes of them, and where it puts it back)
+W=$A/amneziawg G=/opt/AdGuardHome
+bin ip <<'X'
+#!/bin/sh
+case "$*" in *awg0*) exit 1 ;; esac
+X
+# (AdGuard Home answers on the VPN address unless /run/no-dns; AmneziaWG's port is taken only by AmneziaWG)
+bin ss <<'X'
+#!/bin/bash
+case "$*" in *51821*) [ -e /etc/vpn-sync/addons/amneziawg.conf ] || exit 0 ;; esac
+[ -e /run/listening ] && echo "LISTEN 0 1 0.0.0.0:1194 0.0.0.0:*" && { [ -e /run/no-dns ] || echo "UNCONN 0 0 10.7.0.1:53 0.0.0.0:*"; }
+X
+mkdir -p $W $G $A/adguard; chmod 700 $W $A/adguard
+printf 'ID=amneziawg\nNAME="AmneziaWG"\nKIND=vpn\nSOURCE=catalog\nUNITS="vpnsync-amneziawg.service"\nPORTS="udp 51821"\nLINKS=1\n' > $A/amneziawg.conf
+awgconf() { echo "{\"port\": 51821, \"subnet\": \"10.66.1.0/24\", \"private\": \"$1\", \"public\": \"SP\", \"settings\": {\"Jc\": 4}, \"users\": [{\"name\": \"kept\", \"private\": \"K\", \"public\": \"KP\", \"psk\": \"S\", \"ip\": \"10.66.1.2\"}]}" > $W/config.json
+	printf '# Address = 10.66.1.1/24\n[Interface]\nPrivateKey = %s\nListenPort = 51821\n' "$1" > $W/awg0.conf; chmod 600 $W/config.json $W/awg0.conf; }
+awgconf SERVERKEY; echo kernel > $W/engine
+printf 'ID=adguard\nNAME="AdGuard Home"\nKIND=service\nSOURCE=catalog\nUNITS="AdGuardHome.service vpnsync-adguard-dnat.service"\nPORTS=""\nLINKS=0\n' > $A/adguard.conf
+agh() { printf 'http:\n  address: 10.7.0.1:80\nfilters: %s\n' "$1" > $G/AdGuardHome.yaml; ( umask 077; echo "admin $1" > $A/adguard/login ); echo 80 > $A/adguard/web-port; }
+agh mine; printf 'ID=netdata\nNAME="Netdata"\nKIND=service\nSOURCE=catalog\nUNITS="netdata.service"\nPORTS=""\nLINKS=0\n' > $A/netdata.conf
+echo '{"kind": "ntfy", "url": "https://ntfy.example/topic", "token": "tk_secret", "label": "tokyo", "lang": "en"}' | vpn-notify set >/dev/null
+vpn-backup create > /run/n.tgz
+ok "a backup with them is format 2, and says what they are" "$?,$(tar xzOf /run/n.tgz manifest | grep -E '^(format|addon (amneziawg|adguard|netdata)|alerts) ' | paste -sd,)" "0,format 2,addon adguard 0 10.7.0.1,addon amneziawg 51821 10.66.1.0/24,addon netdata 0,alerts ntfy"
+ok "their settings, and nothing of this machine's" "$(tar tzf /run/n.tgz | grep -E '^(addons/(amneziawg|adguard)|alerts)/.' | sort | paste -sd,)" \
+	"addons/adguard/AdGuardHome.yaml,addons/adguard/login,addons/adguard/web-port,addons/amneziawg/awg0.conf,addons/amneziawg/config.json,alerts/notify.json"
+before=$(cat $W/config.json $W/awg0.conf $G/AdGuardHome.yaml $A/adguard/login | sha256sum)
+awgconf OTHERKEY; agh theirs; vpn-notify off >/dev/null; : > /run/calls
+vpn-backup restore --ip 203.0.113.9 --label osaka < /run/n.tgz > /run/r 2>&1
+ok "they're restored" "$?,$(grep -cE '^(AmneziaWG: restored|AdGuard Home: restored|alerts go to ntfy)$' /run/r)" 0,3
+ok "the same keys and settings" "$([[ "$(cat $W/config.json $W/awg0.conf $G/AdGuardHome.yaml $A/adguard/login | sha256sum)" == "$before" ]] && echo same),$(grep -c 'restart vpnsync-amneziawg' /run/calls)" same,1
+ok "only root reads them" "$(stat -c %a $W/config.json $W/awg0.conf $A/adguard/login /etc/vpn-sync/notify.json | paste -sd,)" 600,600,600,600
+ok "the alerts, under this server's name and with their token" "$(vpn-notify status | cut -f2-4),$(grep -c tk_secret /etc/vpn-sync/notify.json)" "on	ntfy	osaka,1"
+ok "AmneziaWG's profile, with the new address" "$(grep -c 'Endpoint = 203.0.113.9:51821' $P/addons/amneziawg/kept.conf)" 1
+agh here; a=$(cat $G/AdGuardHome.yaml $A/adguard/login | sha256sum); touch /run/no-dns; : > /run/calls
+vpn-backup restore --ip 203.0.113.9 < /run/n.tgz > /run/r 2>&1; rc=$?; rm /run/no-dns
+ok "AdGuard Home that doesn't answer with them keeps its own" "$rc,$(grep -c "AdGuard Home didn't answer with the backup's settings" /run/r),$([[ "$a" == "$(cat $G/AdGuardHome.yaml $A/adguard/login | sha256sum)" ]] && echo same)" 0,1,same
+ok "and still answers" "$(grep -c 'start AdGuardHome' /run/calls)" 2
+rm -rf /run/m; mkdir /run/m; tar xzf /run/n.tgz -C /run/m; sed -i 's/^addon adguard 0 .*/addon adguard 0 10.9.9.1/' /run/m/manifest; tar czf /run/m.tgz -C /run/m manifest $(ls /run/m | grep -v manifest)
+vpn-backup restore --ip 203.0.113.9 < /run/m.tgz > /run/r 2>&1; ok "nor are settings for another VPN address used" "$?,$(grep -c "settings weren't restored: they're for the VPN address 10.9.9.1, and it's 10.7.0.1 here" /run/r),$([[ "$a" == "$(cat $G/AdGuardHome.yaml $A/adguard/login | sha256sum)" ]] && echo same)" 0,1,same
+# AmneziaWG here in another subnet: refused before anything changes. A server that can't take it: all the rest
+a=$(state); sed -i 's/10.66.1.1/10.66.5.1/' $W/awg0.conf
+ok "AmneziaWG here in another subnet: refused" "$(vpn-backup restore < /run/n.tgz 2>&1 | tail -1),$([[ "$a" == "$(state)" ]] && echo same)" "vpn-backup: AmneziaWG's devices are in 10.66.5.0/24 here and in 10.66.1.0/24 in the backup; uninstall it here first,same"
+rm -r $W $A/amneziawg.conf $P/addons/amneziawg; vpn-add-client since >/dev/null
+vpn-backup restore --ip 203.0.113.9 < /run/n.tgz > /run/r 2>&1
+ok "a server that can't take AmneziaWG: the rest is restored, and it says why" "$?,$(grep -c '^RESTORED=' /run/r),$(grep -c "^! AmneziaWG wasn't restored: it couldn't be installed here (AmneziaWG needs" /run/r),$(grep -c 'PEER since' /etc/wireguard/wg0.conf),$(ls -d $W $A/amneziawg.conf 2>/dev/null)" "0,1,1,0,"
+rm -rf $G $A/adguard $A/adguard.conf; vpn-notify off >/dev/null; rm /etc/vpn-sync/notify.json
+vpn-backup create > /run/n.tgz; ok "Netdata, installed again: format 2 as well" "$(tar xzOf /run/n.tgz manifest | grep -E '^(format|addon) ' | paste -sd,)" "format 2,addon netdata 0"
+rm $A/netdata.conf
+
+# ---- the servers watched, the heartbeat and dynamic DNS in a backup (vpn-ddns is a stand-in here: test_ddns.sh has the real one)
+echo '{"kind": "ntfy", "url": "https://ntfy.example/topic", "token": "tk_secret", "label": "tokyo", "lang": "en"}' | vpn-notify set >/dev/null
+vpn-notify watch home 127.0.0.1 9 >/dev/null; vpn-notify watch osaka 127.0.0.1 9 >/dev/null
+echo '{"url": "https://127.0.0.1:9/beat-secret"}' | vpn-notify heartbeat set >/dev/null
+( umask 077; printf 'provider=duckdns\nname=mytokyo.duckdns.org\ntoken=0123456789abcdef-TOKEN\nzone=\n' > /etc/vpn-sync/ddns.conf )
+f=$(ls $P/*.conf | grep -v foreign | head -1); sed -i 's/^Endpoint = [^:]*:/Endpoint = mytokyo.duckdns.org:/' "$f"
+vpn-backup create > /run/n.tgz
+ok "a backup says what it watches, that there's a heartbeat, and the dynamic DNS name" "$?,$(tar xzOf /run/n.tgz manifest | grep -E '^(format|alerts|watch|heartbeat|ddns)( |$)' | paste -sd,)" "0,format 2,alerts ntfy,watch home,osaka,heartbeat,ddns duckdns mytokyo.duckdns.org"
+ok "with their settings" "$(tar tzf /run/n.tgz | grep -E '^(alerts|ddns)/.' | sort | paste -sd,)" "alerts/heartbeat.json,alerts/notify.json,alerts/watch.tsv,ddns/conf"
+# another server: none of it there, and the name leads to it at once
+vpn-notify off >/dev/null; vpn-notify heartbeat off >/dev/null; rm -f /etc/vpn-sync/ddns.conf /var/lib/vpn-sync/ddns-names; : > /run/ddns-calls
+mv /usr/local/sbin/vpn-ddns /run/vpn-ddns.real
+cat > /usr/local/sbin/vpn-ddns <<'X'
+#!/bin/bash
+echo "$* <$(cat)>" >> /run/ddns-calls
+[ ! -e /run/ddns-fails ] || { echo "waiting for the name"; echo "vpn-ddns: mytokyo.duckdns.org doesn't lead to 203.0.113.9 yet; nothing was changed: try again in a few minutes" >&2; exit 70; }
+echo "dynamic DNS is on: profiles and links use mytokyo.duckdns.org"
+X
+chmod +x /usr/local/sbin/vpn-ddns
+vpn-backup restore --ip 203.0.113.9 --label osaka < /run/n.tgz > /run/r 2>&1
+ok "restored: the name is pointed at this server, with the token on stdin" "$?,$(cat /run/ddns-calls),$(grep -c '^dynamic DNS: mytokyo.duckdns.org leads here, and the profiles have it' /run/r)" "0,set duckdns mytokyo.duckdns.org <0123456789abcdef-TOKEN>,1"
+ok "the token is in no output" "$(grep -c TOKEN /run/r)" 0
+ok "it watches the others again, not itself" "$(vpn-notify status | awk -F'\t' '$1=="WATCH" {print $2}' | paste -sd,)" home
+ok "and the heartbeat goes on, its address kept to itself" "$(vpn-notify status | awk -F'\t' '$1=="HEARTBEAT" {print $2}'),$(grep -c beat-secret /etc/vpn-sync/heartbeat.json),$(stat -c %a /etc/vpn-sync/heartbeat.json),$(grep -c beat-secret /run/r)" "127.0.0.1,1,600,0"
+# the name can't be moved: the profiles get this server's IP, not a name that leads to the old one
+touch /run/ddns-fails; : > /run/ddns-calls; vpn-notify off >/dev/null
+vpn-backup restore --ip 203.0.113.9 --label osaka < /run/n.tgz > /run/r 2>&1; rc=$?; rm /run/ddns-fails
+ok "a name that can't be moved: the rest is restored, and it says why" "$rc,$(grep -c '^RESTORED=' /run/r),$(grep -c "^! dynamic DNS wasn't set up again: mytokyo.duckdns.org doesn't lead to 203.0.113.9 yet; nothing was changed: try again in a few minutes. The profiles have this server's IP" /run/r)" 0,1,1
+ok "the profiles have the IP then" "$(grep -c 'Endpoint = 203.0.113.9:' "$f"),$(grep -rl mytokyo $P | wc -l)" 1,0
+mv /run/vpn-ddns.real /usr/local/sbin/vpn-ddns; vpn-notify off >/dev/null; vpn-notify heartbeat off >/dev/null; rm -f /etc/vpn-sync/notify.json /etc/vpn-sync/heartbeat.json /var/lib/vpn-sync/ddns-names
+
 # ---- restore: what can go wrong on the way
 # a cp that stops half way (a full disk) when its target matches
 bin cp <<'X'

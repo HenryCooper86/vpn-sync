@@ -6,6 +6,7 @@
 #                                    is in <folder>/hop; again: as that says (after a restore)
 set -euo pipefail
 . /usr/local/lib/vpn-sync/common.sh; . /usr/local/lib/vpn-sync/singbox.sh
+# shellcheck disable=SC2034  # (lib/singbox.sh reads it)
 ID=hysteria2 NAME="Hysteria2" PROTO=udp PORT=8444 SNI=www.bing.com
 if [[ "${1:-}" == meta ]]; then
 	printf 'NAME=%s\nKIND=vpn\nPORTS=udp %s\nUNITS=vpnsync-%s.service\nLINKS=1\nDESC=%s\n' "$NAME" "$PORT" "$ID" \
@@ -81,11 +82,12 @@ hop_fits() { # hop_fits FROM-TO: says why not
 	done
 	return 0
 }
+# shellcheck disable=SC2034  # (lib/singbox.sh reads it)
 SB_NEW_USER='{"name": n, "password": secrets.token_urlsafe(18)}'
 sb_link() { # IP USER_JSON
-	local hop; hop=$(addon_hop $ID)
+	local hop pin; hop=$(addon_hop $ID); pin=$(sb_pin $ID)
 	read -r port obfs < <(cfg)
-	python3 -c 'import json,sys,urllib.parse as q; u=json.loads(sys.argv[2]); print("hysteria2://%s@%s:%s/?obfs=salamander&obfs-password=%s&sni=%s&insecure=1%s#%s" % (q.quote(u["password"], safe=""), sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], q.quote(u["name"])))' "$1" "$2" "$port" "$obfs" "$SNI" "${hop:+&mport=$hop}"
+	python3 -c 'import json,sys,urllib.parse as q; u=json.loads(sys.argv[2]); print("hysteria2://%s@%s:%s/?obfs=salamander&obfs-password=%s&sni=%s%s&insecure=1%s#%s" % (q.quote(u["password"], safe=""), sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[7], sys.argv[6], q.quote(u["name"])))' "$1" "$2" "$port" "$obfs" "$SNI" "${hop:+&mport=$hop}" "${pin:+&pinSHA256=$pin}"
 }
 case "${1:-}" in
 hop)

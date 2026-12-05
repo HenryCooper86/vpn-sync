@@ -4,6 +4,7 @@
 import SwiftUI
 import AppKit
 import Security
+import os
 import UniformTypeIdentifiers
 
 // MARK: - The passphrase
@@ -196,6 +197,7 @@ final class BackupKeeper: ObservableObject {
         var r = plan.results[s] ?? BackupPlan.Result()
         r.tried = tried; r.error = error
         if error == nil {
+            Log.backups.info("backup of \(s, privacy: .private) made\(byHand ? " by hand" : "", privacy: .public)")
             r.made = Date(); r.file = name; r.warned = nil
         } else if !byHand, r.warned.map({ Date().timeIntervalSince($0) > 86_400 }) ?? true {
             r.warned = Date()
@@ -211,14 +213,21 @@ final class BackupKeeper: ObservableObject {
 
     /// Why no backup was made, or nil.
     private func make(_ s: String, _ to: URL, _ m: Model) async -> (why: String?, waiting: Bool) {
-        guard let pass = await BackupPassphrase.load() else { return (String(localized: "There's no passphrase in this Mac's Keychain. Set it in Settings → Backups."), false) }
+        guard let pass = await BackupPassphrase.load() else {
+            Log.backups.error("backup of \(s, privacy: .private) not made: no passphrase in the Keychain")
+            return (String(localized: "There's no passphrase in this Mac's Keychain. Set it in Settings → Backups."), false)
+        }
         let dir = to.deletingLastPathComponent()
         let (there, taken) = await Task.detached { (isDirectory(dir), FileManager.default.fileExists(atPath: to.path)) }.value
-        guard there else { return (String(localized: "The folder for backups isn't there: \(dir.path)."), false) }
+        guard there else {
+            Log.backups.error("backup of \(s, privacy: .private) not made: the backup folder isn't there")
+            return (String(localized: "The folder for backups isn't there: \(dir.path)."), false)
+        }
         guard !taken else { return (nil, false) }      // one from this minute (Back Up Now twice): that's the backup
         let (code, out) = await m.cli(["backup", s, to.path], label: String(localized: "Backing up \(s)…"), input: pass + "\n")
         if code == 0, FileManager.default.fileExists(atPath: to.path) { return (nil, false) }
         if code == -2 { return (out, true) }
+        Log.backups.error("backup of \(s, privacy: .private) failed, exit \(code, privacy: .public)")
         if out.contains("! could not reach") || out.contains("can't reach") { return (String(localized: "\(s) couldn't be reached."), false) }
         return (m.toolError(s, out), false)
     }
@@ -515,6 +524,9 @@ struct RestoreSheet: View {
             m.restartWatcher(s)
             if m.server == s { await m.reloadAsync() }
             await m.refreshUsage(s)
-        } else { error = code == -2 ? out : reason(out) }
+        } else {
+            Log.backups.error("restore of \(s, privacy: .private) failed, exit \(code, privacy: .public)")
+            error = code == -2 ? out : reason(out)
+        }
     }
 }

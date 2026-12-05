@@ -40,8 +40,7 @@ final class ServerExtras: ObservableObject {
         var said: String
         do {
             let out = try await store.newTool(server, "vpn-update", "apply", shellQuoted(id), timeout: 300)
-            let done = out.split(separator: "\n").map { $0.components(separatedBy: "\t") }
-            let new = done.filter { $0.first == "UPDATED" && $0.count >= 4 }.map { String(localized: "\(programName($0[1])) is now \($0[3]).") }
+            let new = updatedPrograms(out).map { String(localized: "\(programName($0.id)) is now \($0.version).") }
             said = new.isEmpty ? String(localized: "Nothing newer to install.") : new.joined(separator: " ")
         } catch { said = error.localizedDescription }
         await loadUpkeep(server, store)

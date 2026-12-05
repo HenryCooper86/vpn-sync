@@ -6,26 +6,38 @@
                              {"kind": "webhook", "url": "https://…"}
                              each with "label" (the server's name) and "lang" (en or zh-Hans)
   vpn-notify status          NOTIFY on <kind> <label> <last sent epoch|0> <last error|-> | NOTIFY off
+                             then WATCH <name> up|down <checks missed> <address> <port> for each server watched,
+                             and HEARTBEAT <host> <last ok epoch|0> <last error|-> when there is one
   vpn-notify test            sends a test now
-  vpn-notify off             forgets the address
+  vpn-notify off             forgets the address, and stops watching other servers
+  vpn-notify watch NAME ADDRESS PORT    tells when that server stops answering on that TCP port, and when it does again
+  vpn-notify unwatch NAME
+  vpn-notify heartbeat set < JSON       {"url": "https://…"}: fetched every 5 minutes, for a service that tells when it stops
+  vpn-notify heartbeat off
   vpn-notify check           (every minute, with vpn-usage) sends what's new
 
 Off until it's set up. It tells: a VPN or add-on that failed or works again, a restart, a new IP
-address, memory or disk over 90%, devices paused at a limit, expired, or about to, and subscriptions whose
-certificate isn't renewed. Nothing about where devices connect from. What can't be sent is tried again for a day.
+address, memory or disk over 90%, devices paused at a limit, expired, or about to, subscriptions whose
+certificate isn't renewed, a dynamic DNS name that couldn't be moved to the new IP (and when it could again), and
+a server it watches that didn't answer 3 checks in a row. Nothing about where devices connect from. What can't be
+sent is tried again for a day. A heartbeat works without alerts being set up.
 """
-import calendar, fcntl, json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import calendar, fcntl, json, os, re, socket, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 CONF = os.environ.get("VPN_NOTIFY_CONF", "/etc/vpn-sync/notify.json")
+BEAT = os.environ.get("VPN_NOTIFY_HEARTBEAT", "/etc/vpn-sync/heartbeat.json")
 STATE = os.environ.get("VPN_NOTIFY_STATE", "/var/lib/vpn-sync/notify-state.json")
 USAGE = os.environ.get("VPN_NOTIFY_USAGE", "/var/lib/vpn-sync/usage")
 ADDONS = os.environ.get("ADDON_DIR", "/etc/vpn-sync/addons")
 SUB = os.environ.get("SUB_DIR", "/etc/vpn-sync/sub")
+DDNS = os.environ.get("DDNS_CONF", "/etc/vpn-sync/ddns.conf")
+DDNS_STATE = os.environ.get("DDNS_STATE", "/var/lib/vpn-sync/ddns.state")
 TELEGRAM = os.environ.get("VPN_NOTIFY_TELEGRAM", "https://api.telegram.org")
 HIGH, LOW = 90, 85                  # percent: tell at one, and only again after being under the other
 SOON = 3                            # days before a device's last day
 CERT = 36 * 3600                    # a certificate that ends this soon: it's renewed 3 days before, and tried every 6 hours
 QUEUE, KEEP = 30, 86400
+MISSES, WAIT, HEART, WATCHED = 3, 5, 300, 20     # checks without an answer before a server is told silent; seconds a check waits for answers; seconds between heartbeats; most servers watched
 
 TEXT = {
     "test": ("This is a test: alerts from this server arrive here.", "测试消息：这台服务器的提醒会发到这里。"),
@@ -33,6 +45,9 @@ TEXT = {
     "back": ("{0} works again.", "{0} 已恢复工作。"),
     "reboot": ("The server was restarted.", "服务器已重启。"),
     "ip": ("The server has a new IP address: {1} (was {0}). Devices need their new profiles.", "服务器的 IP 地址已变为 {1}（原为 {0}），设备需要新的配置文件。"),
+    "ipname": ("The server has a new IP address: {1} (was {0}). Dynamic DNS is on: devices whose profiles have {2} follow by themselves.", "服务器的 IP 地址已变为 {1}（原为 {0}）。动态 DNS 已开启：配置文件里是 {2} 的设备会自动跟上。"),
+    "ddns": ("Dynamic DNS: {0} couldn't be moved to this server's IP ({1}). It's tried again every 15 minutes.", "动态 DNS：未能把 {0} 指向这台服务器的 IP（{1}），每 15 分钟重试一次。"),
+    "ddnsok": ("Dynamic DNS works again: {0} leads to this server.", "动态 DNS 已恢复：{0} 指向这台服务器。"),
     "memory": ("Memory is {0}% full.", "内存已用 {0}%。"),
     "disk": ("The disk is {0}% full.", "磁盘已用 {0}%。"),
     "daily": ("{0} reached its daily limit and is paused until midnight.", "{0} 已达到每日上限，暂停至午夜。"),
@@ -41,6 +56,8 @@ TEXT = {
     "cert": ("The subscriptions' certificate ends {0} UTC and couldn't be renewed. Is TCP 80 open? Devices can't update after that.", "订阅的证书将于 {0} UTC 到期且未能续期。TCP 80 是否开放？到期后设备将无法更新订阅。"),
     "certend": ("The subscriptions' certificate has ended. Devices can't update until it's renewed (is TCP 80 open?).", "订阅的证书已到期，续期之前设备无法更新订阅（TCP 80 是否开放？）。"),
     "certok": ("The subscriptions' certificate is renewed.", "订阅的证书已续期。"),
+    "watchdown": ("{0} has stopped answering ({1} checks in a row).", "{0} 已停止响应（连续 {1} 次检查无响应）。"),
+    "watchback": ("{0} answers again.", "{0} 已恢复响应。"),
     "soon": ("{0} has internet until {1}.", "{0} 的联网权限到 {1} 为止。"),
 }
 UNITS = {"OpenVPN": ["openvpn-server@server.service", "openvpn-server@server-b.service"], "WireGuard": ["wg-quick@wg0.service"], "Reality": ["xray.service"]}
@@ -129,6 +146,75 @@ def send(c, event, text):
         return "couldn't reach it (%s)" % type(getattr(e, "reason", e)).__name__
 
 
+def probe(addr, port):
+    try:
+        socket.create_connection((addr, port), timeout=3).close()
+        return True
+    except OSError:
+        return False
+
+
+def ping(url):
+    """The heartbeat's address fetched: "" when it answered, else the reason (never the address)."""
+    req = urllib.request.Request(url, headers={"User-Agent": "vpn-notify"})
+    try:
+        with urllib.request.build_opener(NoRedirect).open(req, timeout=WAIT + 1):       # (launch() stops waiting at WAIT, so "no answer" is said in one way)
+            return ""
+    except urllib.error.HTTPError as e:
+        return "the service answered %d" % e.code
+    except Exception as e:
+        return "couldn't reach it (%s)" % type(getattr(e, "reason", e)).__name__
+
+
+def launch(jobs):
+    """Starts every {key: (function, args)} at once. What it returns waits until WAIT seconds from now are over, then gives
+    {key: the answer, or None for one that's still going}: a dead address or a slow one can't hold the check up."""
+    end, out = time.time() + WAIT, {}
+    def go(k, f, a): out[k] = f(*a)
+    ts = [threading.Thread(target=go, args=(k, f, a), daemon=True) for k, (f, a) in jobs.items()]
+    for t in ts: t.start()
+    def wait():
+        for t in ts: t.join(max(0, end - time.time()))
+        return {k: out.get(k) for k in jobs}
+    return wait
+
+
+def host_of(url):
+    """The host of an address, which is all of it that is ever shown; "" for one that can't be read."""
+    try:
+        return urllib.parse.urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
+
+
+def beat_url():
+    u = load(BEAT).get("url")
+    return u if isinstance(u, str) else ""
+
+
+def beaten(s, why):
+    b = s.setdefault("beat", {})
+    if why:
+        b["error"] = why
+    else:
+        b["ok"] = int(time.time()); b.pop("error", None)
+
+
+def watched(s, got):
+    """What's new about the servers this one watches, from got: {name: answered}."""
+    new = []
+    for n, w in sorted(s.get("watch", {}).items()):
+        if got.get(n):
+            if w.get("down"):
+                new.append(("watchback", [n]))
+            w["miss"], w["down"] = 0, False
+        else:
+            w["miss"] = w.get("miss", 0) + 1
+            if w["miss"] >= MISSES and not w.get("down"):
+                new.append(("watchdown", [n, MISSES])); w["down"] = True
+    return new
+
+
 def run(cmd):
     try:
         return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20).stdout.decode("utf-8", "replace")
@@ -167,7 +253,7 @@ def failing():
 
 def cert_end():
     """When the subscriptions' certificate ends (epoch); None when they're off or it can't be read."""
-    m = re.search(r"^ip=([0-9.]+)$", read(os.path.join(SUB, "conf")), re.M)
+    m = re.search(r"^ip=([0-9.]+|[a-z0-9.-]+)$", read(os.path.join(SUB, "conf")), re.M)
     if not m:
         return None
     out = run(["openssl", "x509", "-enddate", "-noout", "-in", os.path.join(SUB, "lego/certificates", m.group(1) + ".crt")])
@@ -175,6 +261,13 @@ def cert_end():
         return calendar.timegm(time.strptime(" ".join(out.split("=", 1)[1].split()), "%b %d %H:%M:%S %Y GMT"))
     except (IndexError, ValueError):
         return None
+
+
+def ddns():
+    """The dynamic DNS name when it's on (or ""), and what went wrong at its last update (or "")."""
+    m = re.search(r"^name=([a-z0-9.-]+)$", read(DDNS), re.M)
+    e = re.search(r"^error=(.*)$", read(DDNS_STATE), re.M)
+    return (m.group(1) if m else ""), (e.group(1).strip() if e and m else "")
 
 
 def percent():
@@ -208,9 +301,15 @@ def look(s):
         new.append(("reboot", []))
     s["boot"] = boot or s.get("boot")
     ip = read(os.environ.get("VPN_REPORT_ENDPOINT", "/var/lib/vpn-sync/endpoint")).strip()
+    name, error = ddns()
     if ip and s.get("ip") and ip != s["ip"]:
-        new.append(("ip", [s["ip"], ip]))
+        new.append(("ipname", [s["ip"], ip, name]) if name else ("ip", [s["ip"], ip]))
     s["ip"] = ip or s.get("ip")
+    if error and not s.get("ddns"):
+        new.append(("ddns", [name, error]))
+    elif s.get("ddns") and not error and name:          # (not when it was turned off)
+        new.append(("ddnsok", [name]))
+    s["ddns"] = name if error else ""
     high = s.setdefault("high", {})
     for k, v in sorted(percent().items()):
         if v >= HIGH and not high.get(k):
@@ -268,8 +367,8 @@ def deliver(c, s):
 
 
 def main(a):
-    cmd = a[0] if len(a) == 1 else ""
-    if cmd not in ("set", "status", "test", "off", "check"):
+    cmd = a[0] if a else ""
+    if len(a) != {"set": 1, "status": 1, "test": 1, "off": 1, "check": 1, "watch": 4, "unwatch": 2, "heartbeat": 2}.get(cmd) or (cmd == "heartbeat" and a[1] not in ("set", "off")):
         print(__doc__.strip(), file=sys.stderr)
         return 64
     if os.geteuid() != 0 and "VPN_NOTIFY_CONF" not in os.environ:
@@ -279,14 +378,18 @@ def main(a):
     if cmd == "status":
         s = load(STATE)
         print("NOTIFY\ton\t%s\t%s\t%d\t%s" % (c["kind"], c["label"], s.get("sent", 0), s.get("error") or "-") if c else "NOTIFY\toff")
+        for n, w in sorted(s.get("watch", {}).items()):
+            print("WATCH\t%s\t%s\t%d\t%s\t%s" % (n, "down" if w.get("down") else "up", w.get("miss", 0), w["addr"], w["port"]))
+        if beat_url():
+            print("HEARTBEAT\t%s\t%d\t%s" % (host_of(beat_url()) or "?", s.get("beat", {}).get("ok", 0), s.get("beat", {}).get("error") or "-"))
         return 0
-    if cmd == "check" and not c:
+    if cmd == "check" and not c and not beat_url():
         return 0
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     with open(os.open(STATE + ".lock", os.O_WRONLY | os.O_CREAT, 0o600), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         c = load(CONF)                  # (it may have been changed while this waited)
-        if cmd == "check" and not c:
+        if cmd == "check" and not c and not beat_url():
             return 0
         if cmd == "set":
             try:
@@ -298,13 +401,15 @@ def main(a):
                 print(why, file=sys.stderr)
                 return 64
             save(CONF, c)
-            s = {}
+            old = load(STATE)
+            s = {k: old[k] for k in ("watch", "beat") if k in old}
             look(s)                     # from here on: what's already so isn't news
             save(STATE, s)
             print("alerts go to %s" % c["kind"])
         elif cmd == "off":
-            save(CONF, {}); save(STATE, {})
-            print("alerts are off")
+            old = load(STATE)
+            save(CONF, {}); save(STATE, {k: old[k] for k in ("beat",) if k in old})
+            print("alerts are off" + ("; no longer watching " + ", ".join(sorted(old["watch"])) if old.get("watch") else ""))
         elif cmd == "test":
             if not c:
                 print("alerts aren't set up", file=sys.stderr)
@@ -314,13 +419,69 @@ def main(a):
                 print("the test couldn't be sent: " + why, file=sys.stderr)
                 return 70
             print("sent a test")
+        elif cmd == "watch":
+            name, addr, port = a[1:]
+            if not c:
+                print("alerts aren't set up", file=sys.stderr)
+                return 66
+            if not re.match(r"^[A-Za-z0-9_-]{1,40}$", name) or name.lower() == c["label"].lower():
+                print("the name of another server is needed", file=sys.stderr)
+                return 64
+            if not re.match(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$", addr) or not re.match(r"^[0-9]{1,5}$", port) or not 0 < int(port) < 65536:
+                print("an address and a port are needed", file=sys.stderr)
+                return 64
+            s = load(STATE)
+            w = s.setdefault("watch", {})
+            if name not in w and len(w) >= WATCHED:
+                print("at most %d servers can be watched" % WATCHED, file=sys.stderr)
+                return 64
+            was = w.get(name, {})
+            w[name] = {"addr": addr, "port": int(port), "miss": was.get("miss", 0), "down": was.get("down", False)}
+            save(STATE, s)
+            print("watching %s" % name + ("" if probe(addr, int(port)) else "; it doesn't answer from here right now, so you'll hear in about %d minutes if it stays so" % MISSES))
+        elif cmd == "unwatch":
+            s = load(STATE)
+            if s.get("watch", {}).pop(a[1], None) is None:
+                print("not watching %s" % a[1])
+            else:
+                save(STATE, s)
+                print("no longer watching %s" % a[1])
+        elif cmd == "heartbeat":
+            s = load(STATE)
+            s.pop("beat", None)
+            if a[1] == "off":
+                save(BEAT, {}); save(STATE, s)
+                print("heartbeat is off")
+                return 0
+            try:
+                given = json.loads(sys.stdin.read(5000))
+            except ValueError:
+                given = None
+            url = given.get("url") if isinstance(given, dict) else None
+            if not isinstance(url, str) or len(url) > 300 or re.search(r"[\x00-\x20\x7f]", url) or not re.match(r"^https://[^/@]+\.?[^/@]*(/|$)", url) or not host_of(url):
+                print("an https:// address is needed", file=sys.stderr)
+                return 64
+            save(BEAT, {"url": url})
+            why = launch({"beat": (ping, (url,))})()["beat"]
+            beaten(s, "no answer in %d seconds" % WAIT if why is None else why)
+            save(STATE, s)
+            print("heartbeat to %s every %d minutes" % (host_of(url), HEART // 60) + ("; the first one couldn't be sent: " + s["beat"]["error"] if why != "" else ""))
         else:
             s = load(STATE)
-            for event, values in look(s):
+            jobs = {n: (probe, (w["addr"], w["port"])) for n, w in s.get("watch", {}).items()} if c else {}
+            if beat_url() and time.time() - s.get("beat", {}).get("ok", 0) >= HEART - 5:
+                jobs[" beat"] = (ping, (beat_url(),))
+            wait = launch(jobs)         # (while this looks at the rest)
+            new = look(s) if c else []
+            got = wait()
+            if " beat" in got:
+                beaten(s, "no answer in %d seconds" % WAIT if got[" beat"] is None else got[" beat"])
+            for event, values in new + watched(s, got) if c else []:
                 s.setdefault("queue", []).append({"t": time.time(), "event": event, "text": say(c, event, values)})
             save(STATE, s)              # before sending: a slow service can't lose it
-            deliver(c, s)
-            save(STATE, s)
+            if c:
+                deliver(c, s)
+                save(STATE, s)
     return 0
 
 

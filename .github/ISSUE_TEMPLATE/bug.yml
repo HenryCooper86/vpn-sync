@@ -1,0 +1,53 @@
+name: Something doesn't work
+description: A fault in the command, the Mac app, the iPhone app or the server tools
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A security flaw doesn't belong here: see SECURITY.md.
+        Leave out addresses, keys, links and device names you'd rather keep to yourself.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it happen
+      description: The button you pressed or the command you typed, and what came back.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      multiple: true
+      options:
+        - Mac app
+        - iPhone app
+        - vpn-sync command or menus
+        - Server tools
+        - Docs
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `vpn-sync version` says, or the app's About window.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What `vpn-sync doctor` says
+      description: Optional. Lines marked !! are the interesting ones. Take out names and addresses first.
+      render: text
+  - type: input
+    id: system
+    attributes:
+      label: macOS or iOS version, and the server's system
+      placeholder: macOS 26.1, Ubuntu 24.04

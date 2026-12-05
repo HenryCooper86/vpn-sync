@@ -5,7 +5,7 @@ punctuation often doesn't)."""
 import os, re, unicodedata, unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-DOCS = ["README.md", "README.zh-CN.md", "CHANGELOG.md", "docs/guide.md", "docs/guide.zh-CN.md", "docs/ios-app.md"]
+DOCS = ["README.md", "README.zh-CN.md", "CHANGELOG.md", "docs/guide.md", "docs/guide.zh-CN.md", "docs/ios-app.md", "SECURITY.md", "CONTRIBUTING.md"]
 
 
 def read(p):

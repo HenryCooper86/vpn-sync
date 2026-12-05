@@ -93,6 +93,13 @@ case "usage", "limits":
 case "report":
     guard let s = server(after: 1) else { exit(1) }
     for line in DemoData.report(s) { say(line) }
+case "version":
+    // (made up, and no network: the demo says a newer VPN Sync is out)
+    if args.contains("--latest") {
+        let page = "https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.99.0"
+        if args.contains("--json") { say("{\"version\": \"\(ServerTools.version)\", \"latest\": \"1.99.0\", \"newer\": true, \"url\": \"\(page)\", \"error\": null}") }
+        else { say("vpn-sync \(ServerTools.version)"); say("  1.99.0 is out (this is \(ServerTools.version)): \(page)") }
+    } else { say(args.contains("--json") ? "{\"version\": \"\(ServerTools.version)\"}" : "vpn-sync \(ServerTools.version)") }
 case "update":
     // (security: installed, and remembered, so the next look says none wait)
     let secured = securedMark(args.count > 1 ? args[1] : "")
@@ -107,6 +114,22 @@ case "reality":
     say(args.count > 2 && args[2] == "status" ? "REALITY\ton\t8443\twww.microsoft.com" : "")
 case "ssh-port":
     say("SSHPORT\toff")
+case "ddns":
+    // on or off, kept in the demo home as the command keeps it on the server
+    guard let s = server(after: 1), args.count > 2 else { exit(1) }
+    let mark = (ProcessInfo.processInfo.environment["VPNSYNC_HOME"] ?? NSTemporaryDirectory()) + "/.config/vpn-sync/demo-ddns-" + s
+    let ip = DemoData.servers.first { $0.name == s }?.ip ?? "203.0.113.10"
+    switch args[2] {
+    case "duckdns", "cloudflare":
+        guard args.count > 3 else { exit(1) }
+        let n = args[2] == "duckdns" && !args[3].hasSuffix(".duckdns.org") ? args[3] + ".duckdns.org" : args[3]
+        try? "\(args[2])\t\(n)".write(toFile: mark, atomically: true, encoding: .utf8)
+    case "off": try? FileManager.default.removeItem(atPath: mark)
+    default: break
+    }
+    if let f = try? String(contentsOfFile: mark, encoding: .utf8), case let p = f.components(separatedBy: "\t"), p.count == 2 {
+        say("DDNS\ton\t\(p[0])\t\(p[1])\t\(ip)\t\(ip)\t\(Int(Date().timeIntervalSince1970))\t-")
+    } else { say("DDNS\toff") }
 case "networks":
     for line in DemoData.networks() { say(line) }
 case "sub" where args.count > 3 && args[2] == "invite":
@@ -115,7 +138,16 @@ case "sub":
     guard let s = server(after: 1), args.count > 2 else { exit(1) }
     for line in DemoData.subscription(args[2], args.count > 3 ? args[3] : "", server: s) { say(line) }
 case "alerts":
-    say(args.count > 2 && args[2] == "status" ? "NOTIFY\toff" : "alerts are off")
+    // (on, watching Oregon, and sending a heartbeat from when one was set; the other commands only answer)
+    let beating = securedMark("heartbeat-" + (args.count > 1 ? args[1] : ""))
+    if args.count > 2 && args[2] == "status" {
+        say("NOTIFY\ton\tntfy\t\(args[1])\t0\t-"); say("WATCH\tOregon\tup\t0\t172.31.0.26\t22")
+        if FileManager.default.fileExists(atPath: beating) { say("HEARTBEAT\thc-ping.com\t0\t-") }
+    } else if args.count > 2 && args[2] == "heartbeat" && args.count == 3 {
+        FileManager.default.createFile(atPath: beating, contents: nil); say("heartbeat to hc-ping.com every 5 minutes")
+    } else if args.count > 2 && args[2] == "heartbeat" {
+        try? FileManager.default.removeItem(atPath: beating); say("heartbeat is off")
+    } else { say("alerts are off") }
 case "addon":
     // a catalog with one VPN and one service installed (for screenshots)
     if args.count > 2 && args[2] == "catalog" {

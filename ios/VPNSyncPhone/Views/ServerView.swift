@@ -555,7 +555,8 @@ struct ServerView: View {
     private var confirmMessage: String {
         if confirm?.vpn == "instance" {
             let fw = String(localized: "Its VPN ports are closed in the Lightsail firewall while it's stopped and opened again when you start it; SSH stays open.")
-            return (store.instances[name]?.staticIP == true
+            // (with dynamic DNS, devices whose profiles have the name follow a new address)
+            return (store.instances[name]?.staticIP == true || live.lastCheck?.host != nil
                 ? String(localized: "The Lightsail instance shuts down: every device is disconnected until you start it again.")
                 : String(localized: "The Lightsail instance shuts down: every device is disconnected until you start it again. Without a static IP it gets a new address when it starts; phones and TVs then need their WireGuard profiles again.")) + " " + fw
         }
@@ -565,11 +566,15 @@ struct ServerView: View {
     }
 
     private var updateMessage: String {
-        let ip = live.lastCheck?.ip ?? String(localized: "its current IP")
+        let ip = live.lastCheck?.host ?? live.lastCheck?.ip ?? String(localized: "its current IP")
         return String(localized: "The server rewrites its profiles for \(ip). Every device then needs its new profile: open it here and share it, or scan its QR code.")
     }
 
     private func staleText(_ c: ServerLive.CheckResult) -> String {
+        if let host = c.host {          // dynamic DNS: what they should have is the name
+            return c.staleFiles == 1 ? String(localized: "1 profile file on the server doesn't have \(host) yet.")
+                : String(localized: "\(c.staleFiles) profile files on the server don't have \(host) yet.")
+        }
         let ip = c.ip ?? String(localized: "on a new IP")
         return c.staleFiles == 1
             ? String(localized: "1 profile file on the server still uses an old address; the server is now \(ip).")
@@ -577,6 +582,12 @@ struct ServerView: View {
     }
 
     private func unchangedText(_ c: ServerLive.CheckResult) -> String {
+        if let host = c.host {          // dynamic DNS
+            let now = c.ip ?? String(localized: "the server's address")
+            return c.firstCheck
+                ? String(localized: "Every profile uses \(host), a name that follows the server's IP (now \(now)). From the next check on, devices added, removed or given new profiles are listed here.")
+                : String(localized: "Every profile uses \(host), a name that follows the server's IP (now \(now)); no device was added, removed or given a new profile since your last check.")
+        }
         let ip = c.ip ?? String(localized: "the server's address")
         return c.firstCheck
             ? String(localized: "Every profile uses \(ip). From the next check on, devices added, removed or given new profiles are listed here.")

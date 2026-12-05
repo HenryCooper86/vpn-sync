@@ -3,6 +3,7 @@
 import SwiftUI
 import Network
 import AppKit
+import os
 
 // MARK: - Paths and helpers
 
@@ -138,6 +139,7 @@ final class Model: ObservableObject {
     @Published var log = ""
     @Published var manualIP = ""
     @Published var notices: [String] = []
+    @Published var newVersion: String?            // a newer VPN Sync than this one, when the daily look (NewVersion.swift) found one
 
     @Published var qrDevice: Device?
     @Published var showAddDevice = false
@@ -471,7 +473,18 @@ final class Model: ObservableObject {
         if line.hasPrefix("renamed "), let (a, b) = parts(line.dropFirst(8)) { return String(localized: "Renamed the folder \(a) to \(b).") }
         // "IP changed A -> B: re-import …"
         if line.hasPrefix("IP changed "), let (a, rest) = parts(line.dropFirst(11)) {
+            // "IP changed A -> B: devices whose profiles have NAME follow by themselves; …" (dynamic DNS)
+            if let r = rest.range(of: ": devices whose profiles have "), let e = rest.range(of: " follow by themselves") {
+                return String(localized: "The IP changed from \(a) to \(String(rest[..<r.lowerBound])). Devices whose profiles have \(String(rest[r.upperBound..<e.lowerBound])) follow by themselves; others need their new profiles.")
+            }
             return String(localized: "The IP changed from \(a) to \(rest.components(separatedBy: ":")[0]). Import the WireGuard profiles again on each device.")
+        }
+        // "profiles have NAME now (dynamic DNS): …" and "profiles have the IP again, not NAME: …"
+        if line.hasPrefix("profiles have "), let e = line.range(of: " now (dynamic DNS)") {
+            return String(localized: "Profiles have \(String(line[line.index(line.startIndex, offsetBy: 14)..<e.lowerBound])) now (dynamic DNS). Give each device its new profile once; until the IP changes, the one it has works.")
+        }
+        if line.hasPrefix("profiles have the IP again, not "), let e = line.range(of: ": give each") {
+            return String(localized: "Profiles have the IP again, not \(String(line[line.index(line.startIndex, offsetBy: 32)..<e.lowerBound])). Give each device its new profile once.")
         }
         // "OpenVPN Connect: updated FILE (A -> B; backup in DIR)"
         if line.hasPrefix("OpenVPN Connect: updated ") {
@@ -545,7 +558,10 @@ final class Model: ObservableObject {
     /// Runs vpn-sync. `input` is written to its stdin (used for secrets, so they never appear in
     /// process arguments or logs). `quiet` keeps background runs out of the window's output panes.
     func runCLI(_ args: [String], input: String? = nil, quiet: Bool = false) async -> (Int32, String) {
-        guard cliKnows(args.first ?? "") else { return (-3, Self.oldCLI) }
+        guard cliKnows(args.first ?? "") else {
+            Log.cli.error("the installed vpn-sync doesn't know \(args.first ?? "", privacy: .public)")
+            return (-3, Self.oldCLI)
+        }
         let cmd = "vpn-sync \(args.joined(separator: " "))"
         if !quiet { log = String(log.suffix(200_000)) + "$ \(cmd)\n"; opLog = "" }
         appendHistory("start \(cmd)\(quiet ? " (background)" : "")")
@@ -560,6 +576,7 @@ final class Model: ObservableObject {
             // Settings → General: what --no-apps and --no-snapshot do, for every command and the syncs they end with
             if UserDefaults.standard.object(forKey: "updateOpenVPNConnect") as? Bool == false { env["VPNSYNC_NO_APPS"] = "1" }
             if UserDefaults.standard.object(forKey: "snapshotFirst") as? Bool == false { env["VPNSYNC_NO_SNAPSHOT"] = "1" }
+            if !VersionCheck.enabled { env["VPNSYNC_NO_LATEST"] = "1" }       // (Settings → General: no command asks GitHub for the newest version)
             p.environment = env
             var inPipe: Pipe?
             if input != nil { inPipe = Pipe(); p.standardInput = inPipe }
@@ -599,6 +616,10 @@ final class Model: ObservableObject {
             }
         }
         if !quiet { log += "\n" }
+        // the words and the exit code, not the output (it may hold addresses); -1: it didn't start
+        // (a sync is "vpn-sync <server>": the first word is then a name, not a command)
+        let word = args.first.map { cliCommands.contains($0) || $0.hasPrefix("-") ? $0 : "(a server)" } ?? ""
+        if code != 0 { Log.cli.error("vpn-sync \(word, privacy: .public) exited \(code, privacy: .public): \(cmd, privacy: .private)") }
         return (code, buffer.string)
     }
 
@@ -1257,6 +1278,15 @@ struct ContentView: View {
         return text + "\n\n" + String(localized: "Asked of Lightsail just now: \(plan).")
     }
 
+    /// What a new address after a start means for the devices: with dynamic DNS (vpn-sync keeps its name next to the
+    /// server's settings), those whose profiles have the name follow it.
+    private func newAddressText(_ s: String) -> String {
+        if let host = (try? String(contentsOf: configDir.appendingPathComponent("\(s).ddns-host"), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines), !host.isEmpty {
+            return String(localized: "Without a static IP it gets a new address when it starts. Dynamic DNS moves \(host) to it, so devices whose profiles have that name follow by themselves.")
+        }
+        return String(localized: "Without a static IP it gets a new address when it starts: VPN Sync finds it and updates the profiles, but phones and TVs need their WireGuard profiles again. A Lightsail static IP avoids this.")
+    }
+
     private func serviceText(_ a: ServiceAction) -> String {
         let mac = String(localized: "If this Mac is connected through it, it loses internet until the VPN is back (or you disconnect the VPN app).")
         if a.vpn == "staticip" {
@@ -1265,14 +1295,14 @@ struct ContentView: View {
         if a.vpn == "instance", a.action == "restart" {
             let ip = m.instanceStates[a.server]?.staticIP == true
                 ? String(localized: "Its static IP stays the same.")
-                : String(localized: "Without a static IP it gets a new address when it starts: VPN Sync finds it and updates the profiles, but phones and TVs need their WireGuard profiles again. A Lightsail static IP avoids this.")
+                : newAddressText(a.server)
             return String(localized: "Lightsail stops it and starts it again. Every device on it is disconnected for a few minutes, and an update that is being installed is interrupted. Keep VPN Sync open until it's back. \(ip) \(mac)")
         }
         if a.vpn == "instance" {
             let st = m.instanceStates[a.server]
             let ip = st?.staticIP == true
                 ? String(localized: "Its static IP stays the same.")
-                : String(localized: "Without a static IP it gets a new address when it starts: VPN Sync finds it and updates the profiles, but phones and TVs need their WireGuard profiles again. A Lightsail static IP avoids this.")
+                : newAddressText(a.server)
             let fw = String(localized: "Its VPN ports are closed in the Lightsail firewall while it's stopped and opened again when you start it; SSH stays open.")
             return String(localized: "The Lightsail instance is shut down: every device is disconnected, and nothing reconnects until you start it again (Power → Start Server). \(ip) \(mac)") + " " + fw
         }
@@ -1710,7 +1740,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Notifier.shared.setup()
             // Device locations: load the offline country table; fetch it once if it's missing.
             GeoDB.shared.load { Model.shared?.objectWillChange.send() }
-            if let m = Model.shared { GeoDB.shared.keepFresh(m) }   // monthly, automatically
+            if let m = Model.shared { GeoDB.shared.keepFresh(m); m.keepVersionFresh() }   // monthly, automatically; and a look for a newer VPN Sync once a day
             if Model.shared?.notify ?? true { Notifier.shared.requestPermission() }  // macOS asks only once
             if let m = Model.shared { openPanelPreviewIfRequested(m); openSheetPreviewIfRequested(m) }
         }
@@ -1734,7 +1764,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// Where the program starts: the app, unless vpn-sync asked this program for something without a window (Headless.swift).
 @main
 enum Main {
-    static func main() { Headless.runIfAsked(); VPNSyncApp.main() }
+    static func main() { Headless.runIfAsked(); SelfInstall.run(); VPNSyncApp.main() }
 }
 
 struct VPNSyncApp: App {

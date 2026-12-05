@@ -2,14 +2,14 @@
 # Tests for vpn-update, vpn-ssh-port and vpn-rekey (needs docker):
 #   tests/server/test_upkeep.sh            a made-up server, as in test_tools.sh: stand-ins for systemctl,
 #                                          curl and the installers; only Debian's packages are downloaded
-#   tests/server/test_upkeep.sh --ssh      vpn-ssh-port with real systemd and sshd (Debian 12, Ubuntu 24.04,
-#                                          AlmaLinux 9), a reboot included
+#   tests/server/test_upkeep.sh --ssh [OS]  vpn-ssh-port with real systemd and sshd (Debian 12 and 13, Ubuntu 24.04
+#                                          and 26.04, AlmaLinux 9 and 10, Rocky 9, Fedora), a reboot included
 #   tests/server/test_upkeep.sh --real     vpn-update with real Xray and sing-box releases, and vpn-rekey with
 #                                          the real VPN installers (Debian 12, with systemd; needs GitHub)
 set -euo pipefail
 mode="${1:-}"
 deb() { printf 'FROM %s\nRUN apt-get update && apt-get install -y systemd systemd-sysv dbus iproute2 procps openssl python3 iptables openssh-server openssh-client sshpass curl ca-certificates unzip qrencode expect fail2ban python3-systemd wireguard-tools openvpn vnstat kmod\nRUN systemctl disable fail2ban vnstat || true\nCMD ["/sbin/init"]\n' "$1"; }
-alma() { printf 'FROM almalinux/9-init\nRUN dnf install -y iproute procps-ng openssl python3 iptables-nft openssh-server openssh-clients unzip epel-release dnf-utils && dnf install -y sshpass && systemctl enable sshd\nCMD ["/sbin/init"]\n'; }
+rh() { printf 'FROM %s\nRUN dnf install -y systemd iproute procps-ng openssl python3 iptables-nft openssh-server openssh-clients unzip && (dnf install -y epel-release dnf-utils || true) && dnf install -y sshpass && systemctl enable sshd\nCMD ["/sbin/init"]\n' "$1"; }
 start() { # start NAME IMAGE: with systemd, and wait until it's up
 	docker rm -f "$1" >/dev/null 2>&1 || true
 	docker run -d --privileged --cgroupns=private --name "$1" -v "$PWD:/repo:ro" "$2" >/dev/null; up "$1"
@@ -22,9 +22,15 @@ case "$mode" in
 		'(apt-get update && apt-get install -y python3 iproute2 openssl procps zip unzip expect) >/dev/null 2>&1 || { echo "no packages"; exit 1; }; bash /repo/tests/server/test_upkeep.sh --inside' ;;
 --ssh)
 	cd "$(dirname "$0")/../.."; rc=0
-	for os in debian:12 ubuntu:24.04 alma:9; do
-		n=vpnsync-feat-s2-ssh-${os%%:*}; echo "== $os"
-		if [[ $os == alma* ]]; then alma; else deb "$os"; fi | docker build -q -t "$n" - >/dev/null
+	[[ $# -gt 1 ]] || set -- --ssh debian:12 debian:13 ubuntu:24.04 ubuntu:26.04 alma:9 alma:10 rocky:9 fedora:latest
+	for os in "${@:2}"; do
+		n=vpnsync-feat-s2-ssh-${os/:/-}; echo "== $os"
+		case $os in
+		alma:*) rh almalinux/${os#alma:}-init ;;
+		rocky:*) rh rockylinux/rockylinux:${os#rocky:} ;;
+		fedora:*) rh "$os" ;;
+		*) deb "$os" ;;
+		esac | docker build -q -t "$n" - >/dev/null
 		start "$n" "$n"
 		docker exec "$n" bash /repo/tests/server/test_upkeep.sh --ssh-inside || rc=1
 		docker restart "$n" >/dev/null; up "$n"
@@ -81,6 +87,12 @@ if [[ $mode == --ssh-inside ]]; then
 	if systemctl is-active -q ssh.socket; then systemctl restart ssh.socket; systemctl stop ssh.service; else systemctl restart $SVC; fi; sleep 1
 	echo "     main: $(systemctl is-active $SVC) $(systemctl is-active ssh.socket 2>/dev/null); $(ssh -V 2>&1)"
 	ok "the server's own SSH takes passwords here" "$(try 22 password),$(try 22 password tester)" in,in
+	# (when it doesn't, nothing after this can pass: what ssh and sshd say about it)
+	[[ "$(try 22 password)" == in ]] || { sshpass -p secret12 ssh -v -p 22 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password -o PubkeyAuthentication=no root@127.0.0.1 true 2>&1 | tail -n 12
+		journalctl -u "$SVC" -n 25 --no-pager 2>&1; sshd -T 2>&1 | grep -iE '^(usepam|passwordauthentication|permitrootlogin|kbdinteractiveauthentication) '
+		# (an Ubuntu host's AppArmor profile for unix_chkpwd also holds inside a container, where it keeps PAM from /etc/shadow
+		# as Red Hat's systems have it: the workflow takes it out. What the kernel refused shows here.)
+		dmesg 2>/dev/null | grep -i 'apparmor.*DENIED' | tail -n 5; } | sed 's/^/     why not: /'
 	sleep 1; a=$(mark)
 	same() { ok "$1: the server's own SSH is as it was" "$([[ "$a" == "$(mark)" ]] && echo same || diff <(echo "$a") <(mark))" same; }
 
@@ -126,7 +138,9 @@ if [[ $mode == --ssh-inside ]]; then
 	for _ in $(seq 15); do [[ "$(try 8447 key)" == in ]] && break; sleep 1; done; ok "and it comes back" "$(try 8447 key)" in
 	pkill -9 -f 'sshd.*8447' ; for _ in 1 2 3; do sleep 2; pkill -9 -f 'sshd.*8447'; done; ok "again and again" "$(try 22 key)" in; same "crash loop"
 	for _ in $(seq 15); do [[ "$(try 8447 key)" == in ]] && break; sleep 1; done
-	systemctl stop ssh.socket $SVC 2>/dev/null; pgrep -f 'sshd.*8447' >/dev/null || echo "gone"; sleep 2
+	# (one by one: a unit that isn't there fails the whole stop on newer systemd)
+	systemctl stop ssh.socket 2>/dev/null; systemctl stop $SVC 2>/dev/null
+	pgrep -f 'sshd.*8447' >/dev/null || echo "gone"; sleep 2
 	ok "with the server's own SSH stopped, the second still lets in" "$(try 8447 key),$(try 22 key)" in,no
 	systemctl start ssh.socket 2>/dev/null; systemctl start $SVC 2>/dev/null; sleep 1; ok "which starts again beside it" "$(try 22 key),$(try 8447 key)" in,in; a=$(mark)
 
@@ -194,6 +208,12 @@ X
 echo "curl $*" >> /run/calls
 [ -e /run/offline ] && exit 6
 for a in "$@"; do case "$a" in -o) next=1 ;; http*) u=$a ;; *) [ -n "$next" ] && o=$a; next= ;; esac; done
+case "$u" in
+https://github.com/XTLS/Xray-core/releases/latest) [ -e /run/latest ] || exit 22; printf 'https://github.com/XTLS/Xray-core/releases/tag/%s' "$(cat /run/latest)"; exit 0 ;;
+https://github.com/SagerNet/sing-box/releases/latest) [ -e /run/latest-sb ] || exit 22; printf 'https://github.com/SagerNet/sing-box/releases/tag/%s' "$(cat /run/latest-sb)"; exit 0 ;;
+https://github.com/SagerNet/sing-box/releases/expanded_assets/v6.2.0) cat /run/page; exit 0 ;;
+https://github.com/*/releases/latest) exit 22 ;;
+esac
 case "$u" in *api.github*XTLS*) f=/run/rel/xray ;; *api.github*SagerNet*) f=/run/rel/sing-box ;; *github.com/XTLS*) f=/run/dl/${u##*/} ;; *checkip*|*ipify*|*no-ip*) f=/run/ip ;; *) exit 22 ;; esac
 if [ -n "$o" ]; then cp $f "$o"; else cat $f; fi
 X
@@ -264,6 +284,11 @@ X
 	touch /run/reboot-required; ok "a restart that's due" "$(vpn-status | grep UPKEEP),$(vpn-update status | head -1)" "UPKEEP	1	2	1	$VER,REBOOT	1"; rm /run/reboot-required
 	touch /run/offline; vpn-update check --now > $T 2>/dev/null; ok "GitHub out of reach: what was known stays" "$?,$(cat $T)" "69,UPDATE	xray	Xray	1.0.0	2.0.0	1"
 	vpn-update apply xray >/dev/null 2>&1; ok "and nothing is updated" "$?,$(ver xray),$(left)" 69,1.0.0,0; rm /run/offline
+	# GitHub's API refuses an address that asked too often (a cloud's are shared): the release page says where "latest" leads
+	mv /run/rel/xray /run/rel/xray.kept; echo v2.0.0 > /run/latest
+	vpn-update check --now > $T 2>/dev/null; ok "the API refuses: the release page is asked" "$?,$(cat $T)" "0,UPDATE	xray	Xray	1.0.0	2.0.0	1"
+	echo 'v2.0.0"; rm -rf /' > /run/latest; vpn-update check --now > $T 2>&1; ok "a name that is no version isn't taken" "$?,$(grep -c 'unexpected release name' $T)" 69,1
+	rm /run/latest; vpn-update check --now >/dev/null 2>&1; ok "neither answers: as out of reach" $? 69; mv /run/rel/xray.kept /run/rel/xray
 	sed -i 's/^LOCAL.*/LOCAL\t1\t1\t7/' /var/lib/vpn-sync/upkeep.tsv; ok "what was found before the last start doesn't count" "$(vpn-status | grep UPKEEP)" "UPKEEP	0	-	1	$VER"
 	ok "updates" "$(vpn-update apply xray)" "UPDATED	xray	1.0.0	2.0.0"
 	ok "with its files, and nothing left" "$(ver xray),$(cat /usr/local/share/xray/geoip.dat),$(left),$(stat -c %a /usr/local/bin/xray)" "2.0.0,geo 2.0.0,0,755"
@@ -314,6 +339,13 @@ X
 	release xray 2.0.0; d=$(mktemp -d); fake xray 2.0.0 | sed 's/^case "$1" in/case "$1" in x25519) echo "PrivateKey: p"; echo "Password (PublicKey): q" ;;/' > $d/xray; chmod 755 $d/xray; rm /run/dl/$XA; (cd $d && zip -q /run/dl/$XA xray); echo "SHA2-256= $(sha256sum < /run/dl/$XA | cut -d' ' -f1)" > /run/dl/$XA.dgst
 	rm -f /run/up/*; vpn-reality install > $T 2>&1; ok "Reality installs with it" "$?,$(ver xray),$(grep version /usr/local/etc/xray/vpn-sync-keys)" "0,2.0.0,version v2.0.0"
 	. $L/common.sh; . $L/singbox.sh; rm -f /usr/local/bin/sing-box; ok "and sing-box" "$(sb_install),$(ver sing-box)" "installed sing-box v6.1.0,6.1.0"; rm -f /usr/local/bin/sing-box /etc/vpn-sync/addons/.sing-box
+	# GitHub's API refuses: the release's page lists the files and the SHA-256 recorded for each
+	echo v6.2.0 > /run/latest-sb
+	printf '<a href="/SagerNet/sing-box/releases/download/v6.2.0/sing-box-6.2.0-linux-arm64.tar.gz" rel="nofollow">\n<clipboard-copy aria-label="Copy to clipboard digest for sing-box-6.2.0-linux-arm64.tar.gz" type="button" value="sha256:%064d">\n<a href="/SagerNet/sing-box/releases/download/v6.2.0/notes.txt">\n<a href="/other/one/releases/download/v6.2.0/not-ours.tar.gz">\n' 7 > /run/page
+	ok "the release's page, read" "$(gh_release_page SagerNet/sing-box | python3 -c 'import json,sys; r=json.load(sys.stdin); print(r["tag_name"], *["%s|%s|%s" % (a["name"], a["digest"], a["browser_download_url"]) for a in r["assets"]])')" \
+		"v6.2.0 sing-box-6.2.0-linux-arm64.tar.gz|sha256:$(printf %064d 7)|https://github.com/SagerNet/sing-box/releases/download/v6.2.0/sing-box-6.2.0-linux-arm64.tar.gz notes.txt|None|https://github.com/SagerNet/sing-box/releases/download/v6.2.0/notes.txt"
+	echo 'v6.2.0/../x' > /run/latest-sb; ok "a name that is no version isn't followed" "$(gh_release_page SagerNet/sing-box; echo $?)" 1
+	echo v6.2.0 > /run/latest-sb; echo '<p>nothing here</p>' > /run/page; ok "a page with no files is no answer" "$(gh_release_page SagerNet/sing-box; echo $?)" 1; rm -f /run/latest-sb /run/page
 
 	# ---- vpn-rekey
 	touch $P/openvpn-install.sh $P/wireguard-install.sh

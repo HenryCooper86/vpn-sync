@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Tests for server/bin/vpn-status in throwaway containers (needs docker): tests/test_vpn_status.sh
-# Debian's awk is mawk, Alma's is gawk: what one prints the other may not.
+# Debian's awk is mawk, the RHEL family's and Fedora's is gawk, Ubuntu's mawk: what one prints the other may not.
 set -euo pipefail
 if [[ "${1:-}" != --inside ]]; then
 	cd "$(dirname "$0")/.."
-	for img in debian:12 ubuntu:22.04 almalinux:9; do
+	for img in debian:12 debian:13 ubuntu:22.04 ubuntu:26.04 almalinux:9 almalinux:10 rockylinux/rockylinux:9 rockylinux/rockylinux:10 fedora quay.io/centos/centos:stream9 quay.io/centos/centos:stream10; do
 		echo "== $img"
 		docker run --rm -v "$PWD:/repo:ro" "$img" bash /repo/tests/test_vpn_status.sh --inside
 	done

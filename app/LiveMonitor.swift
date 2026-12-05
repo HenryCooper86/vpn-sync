@@ -4,6 +4,7 @@
 import SwiftUI
 import AppKit
 import UserNotifications
+import os
 import Charts
 
 enum LiveLink: Equatable { case off, connecting, live, retrying }
@@ -121,12 +122,14 @@ final class ServerWatcher {
             pipe.fileHandleForReading.readabilityHandler = nil
             Task { @MainActor in self?.ended(proc) }
         }
-        do { try p.run(); process = p } catch { link = .off }
+        do { try p.run(); process = p; Log.live.info("watching \(self.server, privacy: .private)") }
+        catch { link = .off; Log.live.error("couldn't start watching \(self.server, privacy: .private): \(Log.kind(error), privacy: .public)") }
     }
 
     func stop() {
         stats.save(server: server)
         retryTask?.cancel(); retryTask = nil
+        if process != nil { Log.live.info("stopped watching \(self.server, privacy: .private)") }
         if let p = process {
             process = nil
             if p.isRunning { p.terminate() }
@@ -146,6 +149,7 @@ final class ServerWatcher {
         guard let m = model, m.monitoring, m.servers.contains(server) else { link = .off; return }
         // Dropped (network, IP change, reboot…): try again, backing off up to a minute.
         failures += 1
+        Log.live.error("watching \(self.server, privacy: .private) ended (exit \(proc.terminationStatus, privacy: .public)), try \(self.failures, privacy: .public)")
         // Second failure in a row: maybe a new IP after a stop/start. Look it up and resync.
         if failures == 2 || failures % 10 == 0 {
             let s = server
@@ -179,6 +183,7 @@ final class ServerWatcher {
     }
 
     private func commit(_ s: ServerSnapshot) {
+        if failures > 0 { Log.live.info("watching \(self.server, privacy: .private) is back after \(self.failures, privacy: .public) tries") }
         failures = 0
         // a snapshot means the server answers: an earlier "unreachable" is over, and a "stopped"
         // banner (Lightsail state) that's still up is out of date
@@ -309,6 +314,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             case .notDetermined: text = "notDetermined"
             @unknown default: text = "unknown"
             }
+            if text == "denied" { Log.app.notice("notifications are refused in System Settings") }
             Task { @MainActor in Notifier.shared.authStatus = text }
         }
     }
@@ -316,7 +322,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// Asks macOS for permission the first time (the user answers in the system prompt).
     func requestPermission() {
         if Outside.recorded { fputs("ASKED\tnotifications\n", stderr); return }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, error in
+            if !granted { Log.app.notice("notification permission not given\(error.map { ": " + Log.kind($0) } ?? "", privacy: .public)") }
             Task { @MainActor in Notifier.shared.refreshStatus() }
         }
     }

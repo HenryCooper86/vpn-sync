@@ -1,5 +1,82 @@
 # Release notes
 
+## 1.6.0 (5 December 2026)
+
+Servers that watch each other, a name that follows the IP, backups that hold more, and an app to download.
+
+**Install**
+- **The Mac app is a download** on the release page, for Apple silicon and Intel in one, with the `vpn-sync`
+  command and the server tools inside: the app puts them in place when there are none, or when its own are newer.
+  It isn't notarized, so macOS asks once (**System Settings → Privacy & Security → Open Anyway**). `SHA256SUMS`
+  next to it says what the file should be. Building it yourself works as before.
+- **`brew install HenryCooper86/vpn-sync/vpn-sync`** installs the command alone.
+- **Is a newer version out?** `vpn-sync version --latest` asks GitHub's public list of releases, and
+  `vpn-sync doctor` mentions it when one is. The Mac app looks once a day while it's open and shows a newer
+  version with a **Release Page** button; **Settings → General → Check for new versions** turns that off.
+  Nothing is sent but the request, and the iPhone app never asks.
+
+**Mac, menus and command line**
+- **Servers watch each other.** A server that hangs or loses its network can't say so itself. In **Settings →
+  Alerts**, tick "Also tell me when … stops answering" for another server (`vpn-sync alerts <server> watch
+  <other>`): every minute the server knocks on the other's SSH port, and tells you through its own alerts when
+  there was no answer 3 times in a row, and when there is one again. A server on a private network is watched by
+  the one it's reached through. `vpn-sync doctor` notices a watch at an address that's out of date, and says
+  when servers with alerts don't watch each other.
+- **A heartbeat** (`vpn-sync alerts <server> heartbeat <https address>`): the server fetches an address every
+  5 minutes, for a service like healthchecks.io or Uptime Kuma that tells you when the pings stop. It works
+  without alerts being set up, and only the address's host is ever shown.
+- **Dynamic DNS** (**Manage Servers… → Edit… → Dynamic DNS**, `vpn-sync ddns <server> duckdns|cloudflare`):
+  profiles and links get a name instead of the IP, from DuckDNS or a domain of your own on Cloudflare. The server
+  moves the name to its new IP at boot and every 15 minutes, so after an IP change phones and TVs keep working
+  with the profiles they have. Turning it on, the server first points the name at itself and waits until it
+  leads there; only then does every profile, link, setup page and subscription address get it, all of them or
+  none. Each device needs its new profile once. The token stays on the server, readable by root only.
+- **Take VPN Sync off a server** (**Manage Servers…** → ⋯ → **Take VPN Sync Off…**, `vpn-sync server uninstall
+  <server>`): its tools, timers, limits and report data, firewall block and speed caps, the second SSH port,
+  subscriptions, alerts and settings go. Nothing a device is connected through stops: OpenVPN and WireGuard are
+  never touched, and Reality and the add-ons keep running unless you say `--with-addons`. `--dry-run` lists what
+  goes and what stays.
+- **`--json`** with `server list`, `usage`, `limits`, `online`, `ports`, `doctor`, `version` and
+  `update <server> status` prints one JSON document for scripts, with sizes in bytes and times in epoch seconds.
+  The guide has the shapes.
+- **A trail when something goes wrong:** the Mac and iPhone apps write failed commands and connections to the
+  system log of the device (Console.app, or `log show --predicate 'subsystem == "local.vpn-sync"'`). Server
+  names are marked private; nothing leaves the device.
+
+**Backups**
+- A backup now holds **AmneziaWG** (keys, settings and devices, so they keep working after a move), **AdGuard
+  Home's settings** (filters, rewrites, upstream servers, its login), **the server alerts** with the servers
+  watched and the heartbeat, and **dynamic DNS**. Netdata is installed again on restore.
+- A restore installs AmneziaWG first; on a server that can't take it, everything else is restored and it says
+  why. AdGuard Home keeps its own settings if it doesn't answer with the backup's, so DNS never goes down.
+  Alerts arrive under the new server's name. With dynamic DNS, the new server takes the name over and devices
+  reconnect with the profiles they have (turn it off on the old server, or shut that down).
+- Older backups restore as before. A backup with any of these needs 1.6.0 or later, and older versions refuse it
+  before they change anything.
+
+**Server**
+- **Hysteria2 and TUIC links name the server's certificate** (`pinSHA256`, and `fingerprint` in a
+  subscription's Clash profile). Both use a certificate of the server's own, so their links say to skip the
+  check; an app that understands the pin (Hysteria's own apps, apps built on Clash Meta) now goes to no server
+  that shows another certificate. Other apps go on as before. Devices get this with their next link or
+  subscription update.
+- **The OpenVPN and WireGuard installers are pinned:** one commit of each, checked against a SHA-256 before it
+  runs, instead of whatever their repositories hold that day.
+- **A download gets through when GitHub's API refuses.** The API answers one address only so many times an
+  hour, and an address shared with others can be used up: Xray, sing-box, lego and AdGuard Home then didn't
+  install or update. The tools now read the release's page instead, and check the download against the SHA-256
+  GitHub records for it as before.
+- **Fedora:** the second SSH port, the SSH port in the server's status and the ports fail2ban watches no longer
+  come up empty (its newer OpenSSH prints its settings capitalised).
+
+**Project**
+- Tests for the iPhone app's own logic, for the pinned installers, for certificates with the real programs, and
+  for a whole install on each of the 12 systems the README names; the tests against real programs also run
+  every Monday. `SECURITY.md`, `CONTRIBUTING.md` and forms for issues.
+
+After updating the apps, update each server's tools (Traffic tab → Upkeep, or `vpn-sync update <server> tools`):
+watching, the heartbeat, dynamic DNS, uninstall and the new backups need them.
+
 ## 1.5.0 (5 December 2026)
 
 Security updates, installed when you say so.

@@ -17,6 +17,9 @@ def node(link, label):
     if l.scheme not in ("vless", "hysteria2", "ss", "tuic") or not l.hostname or not l.port:
         raise ValueError("not a link this can use")
     base = {"server": l.hostname, "port": l.port, "udp": True}
+    # the certificate a QUIC add-on is known by: Clash Meta then takes no other server for it, whatever
+    # skip-cert-verify says; an app that doesn't know "fingerprint" goes on as before
+    pin = {"fingerprint": q["pinSHA256"]} if re.fullmatch(r"[0-9a-f]{64}", q.get("pinSHA256", "")) else {}
     if l.scheme == "vless" and q.get("type") == "xhttp":
         # for the list of links only: a Clash app that doesn't know it would refuse the whole profile
         q["pbk"], q["sid"], q["sni"], q["path"]
@@ -31,14 +34,14 @@ def node(link, label):
         # (port hopping; an app that doesn't know it uses the port)
         hop = {"ports": q["mport"], "hop-interval": 30} if re.fullmatch(r"[0-9]{4,5}-[0-9]{4,5}", q.get("mport", "")) else {}
         return dict(base, name=f"{label} Hysteria2", type="hysteria2", password=u.unquote(l.username),
-                    sni=q["sni"], alpn=["h3"], **obfs, **hop, **{"skip-cert-verify": q.get("insecure") == "1"})
+                    sni=q["sni"], alpn=["h3"], **obfs, **hop, **pin, **{"skip-cert-verify": q.get("insecure") == "1"})
     if l.scheme == "ss":
         pad = l.username + "=" * (-len(l.username) % 4)
         method, pw = base64.urlsafe_b64decode(pad).decode().split(":", 1)
         return dict(base, name=f"{label} Shadowsocks", type="ss", cipher=method, password=pw)
     return dict(base, name=f"{label} TUIC", type="tuic", uuid=l.username, password=u.unquote(l.password or ""),
                 sni=q["sni"], alpn=["h3"], **{"congestion-controller": q.get("congestion_control", "bbr"),
-                "udp-relay-mode": q.get("udp_relay_mode", "native"), "skip-cert-verify": q.get("allow_insecure") == "1"})
+                "udp-relay-mode": q.get("udp_relay_mode", "native"), "skip-cert-verify": q.get("allow_insecure") == "1"}, **pin)
 
 
 def yaml(conf):

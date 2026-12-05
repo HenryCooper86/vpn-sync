@@ -1,5 +1,6 @@
 // Settings (servers, import, Face ID, warning level), the import sheet and the first-run screen.
 import SwiftUI
+import os
 import UniformTypeIdentifiers
 
 extension UTType {
@@ -96,7 +97,10 @@ func readImport(_ url: URL) -> Data? {
 extension Store {
     func startImport(_ url: URL) {
         pendingImport = readImport(url)
-        if pendingImport == nil { show(String(localized: "Couldn't read that file.")) }
+        if pendingImport == nil {
+            Log.importing.error("a file to import couldn't be read")
+            show(String(localized: "Couldn't read that file."))
+        }
     }
 }
 
@@ -144,13 +148,19 @@ struct ImportSheet: View {
             let result = await Task.detached { Result { try ServerBundle.open(data, passphrase: phrase) } }.value
             working = false
             switch result {
-            case .failure(let e): error = e.localizedDescription
+            case .failure(let e):
+                Log.importing.error("a servers file didn't open: \(Log.kind(e), privacy: .public)")
+                error = e.localizedDescription
             case .success(let payload):
                 do {
                     let n = try store.importBundle(payload)
+                    Log.importing.info("imported \(n, privacy: .public) servers")
                     store.show(n == 1 ? String(localized: "Imported 1 server.") : String(localized: "Imported \(n) servers."))
                     dismiss()
-                } catch { self.error = error.localizedDescription }
+                } catch {
+                    Log.importing.error("the servers couldn't be taken over: \(Log.kind(error), privacy: .public)")
+                    self.error = error.localizedDescription
+                }
             }
         }
     }

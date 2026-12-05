@@ -16,37 +16,6 @@ struct SSHEndpoint {
     var hostKey: String            // "ssh-ed25519 AAAA…", pinned
 }
 
-enum SSHError: LocalizedError {
-    case hostKeyMismatch, badPinnedKey, authFailed, closed, timeout
-    /// A command that went on until now ended with this exit code and these error lines.
-    case command(Int, String)
-    var errorDescription: String? {
-        switch self {
-        case .hostKeyMismatch: return String(localized: "The server's host key doesn't match the one VPN Sync trusts. Not connecting.")
-        case .badPinnedKey: return String(localized: "The trusted host key for this server is missing or damaged; export the servers from the Mac again.")
-        case .authFailed: return String(localized: "The server didn't accept the key.")
-        case .closed: return String(localized: "The connection closed.")
-        case .timeout: return String(localized: "The server didn't answer in time.")
-        case .command(let code, let err):
-            let msg = err.split(separator: "\n").suffix(2).joined(separator: " ")
-            return msg.isEmpty ? String(localized: "The server said no (exit \(code)).") : msg
-        }
-    }
-}
-
-/// The command never reached the server (the connection was already gone), so it's safe to run again.
-struct NotSent: LocalizedError {
-    let error: Error
-    var errorDescription: String? { error.localizedDescription }
-}
-
-struct CommandResult {
-    var code: Int
-    var stdout: Data
-    var stderr: String
-    var text: String { String(decoding: stdout, as: UTF8.self) }
-}
-
 final class SSHConnection: @unchecked Sendable {
     static let group = MultiThreadedEventLoopGroup.singleton
 
@@ -73,6 +42,7 @@ final class SSHConnection: @unchecked Sendable {
 
     private func closeSilent() {
         silent.withLock { $0 = true }
+        Log.ssh.notice("a connection on port \(self.port, privacy: .public) went silent, open for \(Int(Date().timeIntervalSince(self.opened)), privacy: .public) s: closed")
         close()
     }
 
@@ -225,7 +195,10 @@ final class SSHConnection: @unchecked Sendable {
                     }, onErr: { if end.err.count < 4096 { end.err.append($0) } }, onExit: { end.code = $0 })
                     // it was cut off
                     guard let code = end.code else { throw self.silent.withLock({ $0 }) ? SSHError.timeout : SSHError.closed }
-                    if code != 0 { throw SSHError.command(code, String(decoding: end.err, as: UTF8.self)) }
+                    if code != 0 {
+                        Log.ssh.error("a command that streams ended with exit \(code, privacy: .public)")
+                        throw SSHError.command(code, String(decoding: end.err, as: UTF8.self))
+                    }
                     cont.finish()
                 } catch { cont.finish(throwing: error) }
             }

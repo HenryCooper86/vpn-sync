@@ -27,8 +27,12 @@
 #                                         is one of these commands, shown before it runs. In English or
 #                                         Chinese, as the app is (vpn-sync prefs language)
 #   vpn-sync help | --help                this text
-#   vpn-sync version | --version          which VPN Sync this is
-#   vpn-sync doctor [server...]           checks this Mac's setup and every server (or those named): its key,
+#   --json                                with server list, usage, limits, online, ports, doctor, version and
+#                                         update <server> status: one JSON document on stdout, for scripts
+#   vpn-sync version [--latest] | --version  which VPN Sync this is. --latest asks GitHub (its public list of
+#                                         releases: no account, nothing but the request) whether a newer one is out
+#   vpn-sync doctor [server...]           checks this Mac's setup (and whether a newer VPN Sync is out) and every
+#                                         server (or those named): its key,
 #                                         whether it answers, its tools' version, services, disk, clock and
 #                                         memory. Each line marked !! comes with the command that puts it
 #                                         right; nothing is changed
@@ -106,6 +110,12 @@
 #                                         a second SSH port (default 8447, keys only), for networks that
 #                                         block the first; on Lightsail its port is opened and closed too.
 #                                         VPN Sync then tries it when the first doesn't answer
+#   vpn-sync ddns <server> status | duckdns <name> | cloudflare <host name> | off
+#                                         dynamic DNS: every profile and link gets a name that follows
+#                                         the server's IP (DuckDNS, or a domain of your own on
+#                                         Cloudflare), so devices keep working after an IP change. Asks
+#                                         for the token, or reads it from stdin. Each device needs its
+#                                         new profile once; until the IP changes, the one it has works
 #
 # Add-ons, Reality and subscriptions:
 #   vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID
@@ -181,9 +191,23 @@
 #                                         then an access token or an empty line. telegram: the bot's
 #                                         token, then the chat id. webhook: an https address
 #   vpn-sync alerts <server> status | test | off
+#   vpn-sync alerts <server> watch <other server> | unwatch <other server>
+#                                         the server checks every minute whether the other one still
+#                                         answers on its SSH port, and says so through its own alerts
+#                                         when it doesn't for 3 checks in a row, and when it does again.
+#                                         A server on a private network can only be watched by the one
+#                                         it's reached through. It needs alerts set up. After a rename
+#                                         of the other server: unwatch it, then watch it again
+#   vpn-sync alerts <server> heartbeat [<https address>] | heartbeat off
+#                                         the server fetches that address every 5 minutes, for a service
+#                                         that tells you when it stops (healthchecks.io, Uptime Kuma's push
+#                                         monitor). The address is asked for, or read from stdin, so that
+#                                         it isn't in a list of programs; status shows only its host.
+#                                         Works without alerts being set up
 #
-# Backup and migration (OpenVPN and WireGuard keys and devices, Reality and the sing-box add-ons with their
-# users, limits, last days, pauses and usage; asks for a passphrase, or reads it as one line from stdin):
+# Backup and migration (OpenVPN and WireGuard keys and devices, Reality, the sing-box add-ons and AmneziaWG
+# with their users, AdGuard Home's settings, alerts, limits, last days, pauses and usage; asks for a passphrase,
+# or reads it as one line from stdin):
 #   vpn-sync backup <server> FILE         save it all in an encrypted file. The passphrase isn't kept
 #                                         anywhere: without it the file is of no use
 #   vpn-sync backup --show FILE           when it was made, and what's in it
@@ -249,6 +273,14 @@
 #                           [--jump SERVER|none] [--private-ip IP] [--region R|none]
 #                           [--alt-port N|none]   (SSH's second port; "ssh-port on" sets it)
 #   vpn-sync server remove NAME
+#   vpn-sync server uninstall NAME [--dry-run] [--with-addons] [--yes]
+#       takes VPN Sync off the server: its tools, timers, counters, limits and report data, the second SSH
+#       port, subscriptions (every subscription address stops working), alerts and WireGuard's check peer.
+#       Paused and capped devices are free again. Nothing a device is connected through stops: OpenVPN and
+#       WireGuard stay as they are, with their profiles, and so do Reality and the add-ons (unmanaged),
+#       unless --with-addons takes those out too (never OpenVPN or WireGuard). --dry-run says what would
+#       go and what stays. From a terminal it asks first (--yes: it doesn't). The Mac keeps the server's
+#       entry and profiles: server remove forgets it, server install puts the tools back.
 #   vpn-sync server rename OLD NEW        (also renames its Desktop folder)
 #   vpn-sync server probe NAME            what's installed (KEY=VALUE lines)
 #   vpn-sync server install NAME [--openvpn-proto tcp|udp] [--openvpn-port N]
@@ -275,8 +307,8 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor completion prefs tui live events online reach iphone app traffic show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws geo reboot server update ssh-port rekey label person cap hours networks split "
-SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port"      # kept per server next to NAME.conf
+COMMANDS=" help version doctor completion prefs tui live events online reach iphone app traffic show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws geo reboot server update ssh-port rekey label person cap hours networks split ddns "
+SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
 die()  { printf 'vpn-sync: %s\n' "$*" >&2; exit 1; }
@@ -375,7 +407,7 @@ import_key() { # import_key FILE SERVER -> prints stored path (a bad key leaves 
 mux_dir() {
 	[ "${VPNSYNC_NO_MUX:-0}" = 1 ] && return 1
 	# short: a socket path (this + 18 + 40 + the 17 characters ssh adds while creating it) must fit in 104
-	local d="/tmp/vpnsync-$(id -u)"
+	local d; d="/tmp/vpnsync-$(id -u)"
 	if [ ! -d "$d" ]; then mkdir -m 700 "$d" 2>/dev/null || return 1; fi
 	[ -O "$d" ] && [ "$(stat -f %Lp "$d" 2>/dev/null)" = 700 ] || return 1
 	printf '%s' "$d"
@@ -410,7 +442,7 @@ ssh_run() {
 	local mode="$1" addr="$2"; shift 2
 	base_ssh_opts
 	# SSH_EXEC=1 replaces this process with ssh, so stopping vpn-sync stops the connection
-	local ex=""; [ "${SSH_EXEC:-0}" = 1 ] && ex=exec
+	local ex=""; [ "${SSH_EXEC:-0}" = 1 ] && ex="exec"
 	if [ "$mode" = jump ]; then
 		local proxy; proxy=$(jump_proxy "$S_JUMP" "$VIA_JPORT") || return 255
 		$ex ssh "${SSH_OPTS[@]}" -o ProxyCommand="$proxy" "$S_USER@$addr" "$@"
@@ -901,6 +933,29 @@ tool_run() {
 }
 too_old() { die "$1 can't do this yet: its server tools are too old (run: vpn-sync server install $1)"; }
 
+# --json: one JSON document on stdout, made by /usr/bin/python3 from the data the text is made from. Messages go to stderr.
+# json_flag ARG...: JSON=1 when --json is among them, and REST is the others
+JSON=0
+json_flag() { local a; JSON=0; REST=(); for a in "$@"; do if [ "$a" = --json ]; then JSON=1; else REST+=("$a"); fi; done; }
+# json_each FN SERVER...: FN SERVER prints that server's JSON object on one line; one it fails for is {"name", "error"}
+# (the message goes to stderr too). {"servers": [...]}, and 1 when any failed, as the text's exit code is
+json_each() {
+	local fn="$1" s rc=0 out msg tmp; shift
+	tmp=$(mktemp)
+	for s in "$@"; do
+		out=$( ( STAGES=(); trap cleanup EXIT; "$fn" "$s" ) 2>"$tmp.err" ) || { rc=1; out=""; }
+		cat "$tmp.err" >&2
+		if [ -z "$out" ]; then
+			msg=$(tail -n 1 "$tmp.err")
+			out=$(/usr/bin/python3 -I -c 'import json, sys; print(json.dumps({"name": sys.argv[1], "error": sys.argv[2]}))' "$s" "${msg#vpn-sync: }")
+		fi
+		printf '%s\n' "$out" >> "$tmp"
+	done
+	/usr/bin/python3 -I -c 'import json, sys; print(json.dumps({"servers": [json.loads(l) for l in open(sys.argv[1]) if l.strip()]}, indent=2))' "$tmp"
+	rm -f "$tmp" "$tmp.err"
+	return $rc
+}
+
 device_name() { # dies unless $1 is a device name that can't be taken for an option
 	[[ "$1" =~ $NAME_RE && "$1" != -* ]] || die "device name: letters, digits, - and _ (max 15)"
 }
@@ -1018,9 +1073,13 @@ sync_server() {
 		info "  ! server tools aren't installed or failed (run: vpn-sync server install $S_NAME)"
 		return 1
 	fi
-	printf '%s\n' "$out" | grep -v '^ENDPOINT=' | sed 's/^/  server: /'
+	printf '%s\n' "$out" | grep -vE '^(ENDPOINT|HOST)=' | sed 's/^/  server: /'
 	local ip; ip=$(printf '%s\n' "$out" | sed -n 's/^ENDPOINT=//p' | tail -1)
 	[[ "$ip" =~ $IPV4_RE ]] || { info "  ! server did not report its IP"; return 1; }
+	# with dynamic DNS on, the name in the profiles (the folder keeps the IP's name)
+	local host was_host=""; host=$(printf '%s\n' "$out" | sed -n 's/^HOST=//p' | tail -1)
+	[[ "$host" =~ $HOST_RE ]] && ! [[ "$host" =~ $IPV4_RE ]] || host=""
+	[ ! -f "$CONFIG_DIR/$S_NAME.ddns-host" ] || was_host=$(cat "$CONFIG_DIR/$S_NAME.ddns-host")
 
 	# the folder to rename: only when there's none for this IP yet (a leftover one beside it isn't a change)
 	local dest="$S_DEST/$S_NAME-$ip" old_dir="" old_ip="" d
@@ -1035,6 +1094,7 @@ sync_server() {
 
 	if [ $opt_check -eq 1 ]; then
 		info "  current IP: $ip"
+		[ -z "$host" ] || info "  profiles have: $host (dynamic DNS)"
 		if [ -n "$old_dir" ]; then info "  would rename $old_dir -> $dest and refresh profiles"
 		elif [ -d "$dest" ]; then check_profiles "$dest" || return 1
 		else info "  would create $dest"; fi
@@ -1054,8 +1114,11 @@ sync_server() {
 	local stage="$FETCHED"
 	mkdir -p "$stage/OpenVPN" "$stage/WireGuard" "$stage/Reality" "$stage/Links"
 	local n_ovpn n_wg n_rl n_ln
+	# shellcheck disable=SC2010  # (three times: the names are devices', which have no odd characters)
 	n_ovpn=$(ls "$stage/OpenVPN" | grep -c '\.ovpn$' || true)
+	# shellcheck disable=SC2010
 	n_wg=$(ls "$stage/WireGuard" | grep -c '\.conf$' || true)
+	# shellcheck disable=SC2010
 	n_rl=$(ls "$stage/Reality" | grep -c '\.txt$' || true)
 	n_ln=$(find "$stage/Links" \( -name '*.txt' -o -name '*.conf' \) | wc -l | tr -d ' ')     # AmneziaWG has .conf files
 
@@ -1087,21 +1150,37 @@ sync_server() {
 	rmdir "$fresh" 2>/dev/null || true
 	info "  profiles: $n_ovpn OpenVPN, $n_wg WireGuard$([ "$n_rl" -gt 0 ] && echo ", $n_rl Reality")$([ "$n_ln" -gt 0 ] && echo ", $n_ln add-on links") -> $dest"
 
-	if [ $opt_apps -eq 1 ] && [ -n "$old_ip" ] && [ "$old_ip" != "$ip" ] && [ -d "$OVPN_CONNECT_PROFILES" ]; then
-		local f bdir="$CONFIG_DIR/backups/$(date +%Y%m%d-%H%M%S)" old_re="${old_ip//./\\.}"
-		for f in "$OVPN_CONNECT_PROFILES"/*.ovpn; do
-			[ -f "$f" ] || continue
-			if grep -qE "^remote $old_re " "$f"; then
-				mkdir -p "$bdir"; cp -p "$f" "$bdir/"
-				sed -i '' -E "s/^remote $old_re /remote $ip /" "$f"
-				info "  OpenVPN Connect: updated ${f##*/} ($old_ip -> $ip; backup in $bdir)"
-			fi
+	# what OpenVPN Connect's profiles may still have: the old IP; with dynamic DNS turned on, this IP; turned
+	# off or to another name, the name before
+	local to="${host:-$ip}" olds="" o
+	[ -z "$old_ip" ] || [ "$old_ip" = "$to" ] || olds="$old_ip"
+	[ -z "$host" ] || [ "$was_host" = "$host" ] || olds="$olds $ip"
+	[ -z "$was_host" ] || [ "$was_host" = "$to" ] || olds="$olds $was_host"
+	if [ $opt_apps -eq 1 ] && [ -n "$olds" ] && [ -d "$OVPN_CONNECT_PROFILES" ]; then
+		local f bdir old_re; bdir="$CONFIG_DIR/backups/$(date +%Y%m%d-%H%M%S)"
+		for o in $olds; do
+			old_re="${o//./\\.}"
+			for f in "$OVPN_CONNECT_PROFILES"/*.ovpn; do
+				[ -f "$f" ] || continue
+				if grep -qE "^remote $old_re " "$f"; then
+					mkdir -p "$bdir"; cp -p "$f" "$bdir/"
+					sed -i '' -E "s/^remote $old_re /remote $to /" "$f"
+					info "  OpenVPN Connect: updated ${f##*/} ($o -> $to; backup in $bdir)"
+				fi
+			done
 		done
 	fi
+	if [ -n "$host" ] && [ "$was_host" != "$host" ]; then
+		info "  profiles have $host now (dynamic DNS): give each device its new profile once; until the IP changes, the one it has works"
+	elif [ -z "$host" ] && [ -n "$was_host" ]; then
+		info "  profiles have the IP again, not $was_host: give each device its new profile once"
+	fi
 	if [ -n "$old_ip" ] && [ "$old_ip" != "$ip" ]; then
-		info "  IP changed $old_ip -> $ip: re-import the WireGuard profiles (or edit Endpoint) on each device."
+		if [ -n "$host" ]; then info "  IP changed $old_ip -> $ip: devices whose profiles have $host follow by themselves; others need their new profiles."
+		else info "  IP changed $old_ip -> $ip: re-import the WireGuard profiles (or edit Endpoint) on each device."; fi
 	fi
 	echo "$ip" > "$S_STATE"
+	if [ -n "$host" ]; then echo "$host" > "$CONFIG_DIR/$S_NAME.ddns-host"; else rm -f "$CONFIG_DIR/$S_NAME.ddns-host"; fi
 	[ "$opt_failed" -eq 0 ]
 }
 
@@ -1115,6 +1194,18 @@ server_list() {
 		( read_server "$n"
 		  printf '%s\thost=%s\tlast_ip=%s\tuser=%s\tjump=%s\n' "$n" "${S_HOST:-}" "${S_LAST:-}" "${S_USER:-}" "${S_JUMP:-}" )
 	done
+}
+
+# server list --json
+json_list() {
+	/usr/bin/python3 -I -c '
+import json, sys
+out = []
+for line in sys.stdin:
+	f = line.rstrip("\n").split("\t")
+	d = dict(x.split("=", 1) for x in f[1:])
+	out.append({"name": f[0], "host": d.get("host") or None, "last_ip": d.get("last_ip") or None, "user": d.get("user") or None, "jump": d.get("jump") or None})
+print(json.dumps({"servers": out}, indent=2))'
 }
 
 parse_server_opts() { # fills O_* from args; O_JUMP, O_REGION and O_ALT are "-" when not given
@@ -1265,6 +1356,15 @@ server_remove() {
 	for f in $SIDE_FILES; do rm -f "$CONFIG_DIR/$name.$f"; done
 	prefs_renamed "$name" ""
 	info "removed server $name from this Mac (the server itself and its Desktop folder are untouched)"
+	for f in $(watchers "$name"); do info "  ! $f still watches $name, and will tell you when it stops answering. To end that: vpn-sync alerts $f unwatch $name"; done
+}
+
+# watchers NAME: the servers that this Mac has noted as watching NAME (vpn-sync alerts SERVER watch NAME)
+watchers() {
+	local f
+	for f in "$CONFIG_DIR"/*.watching; do
+		if [ -f "$f" ] && grep -qxF -- "$1" "$f"; then basename "$f" .watching; fi
+	done
 }
 
 server_rename() { # server_rename OLD NEW: display name only; host key pin and Lightsail instance name stay
@@ -1299,6 +1399,7 @@ server_rename() { # server_rename OLD NEW: display name only; host key pin and L
 	done
 	prefs_renamed "$old" "$new"
 	info "renamed server $old -> $new"
+	for f in $(watchers "$old"); do info "  ! $f still watches $old, by its old name, and will say $old when it stops answering. To change that: vpn-sync alerts $f unwatch $old; vpn-sync alerts $f watch $new"; done
 }
 
 PROBE_SCRIPT='
@@ -1330,6 +1431,47 @@ upload_bundle() {
 	info "  uploading tools"
 	COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf - -C "$BUNDLE_DIR" . | remote "rm -rf /tmp/vpn-sync-bundle && mkdir -m 700 /tmp/vpn-sync-bundle && tar xzf - -C /tmp/vpn-sync-bundle" \
 		|| die "upload failed"
+}
+
+# server_uninstall NAME [--dry-run] [--with-addons] [--yes]: vpn-uninstall on the server
+server_uninstall() {
+	local name="$1" dry=0 addons="" yes=0 a rc=0 sudo snap ports p
+	shift
+	for a in "$@"; do
+		case "$a" in --dry-run) dry=1 ;; --with-addons) addons=" --with-addons" ;; --yes) yes=1 ;; *) die "usage: vpn-sync server uninstall NAME [--dry-run] [--with-addons] [--yes]" ;; esac
+	done
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	need_tool "$name" vpn-uninstall "can't take VPN Sync off yet: its server tools are too old"
+	sudo=$(sudo_prefix)
+	OUT=$(remote "${sudo}/usr/local/sbin/vpn-uninstall --dry-run$addons" </dev/null 2>&1) || rc=$?
+	[ $rc -ne 255 ] || die "lost the connection to $name"
+	[ $rc -eq 0 ] || { printf '%s\n' "$OUT" >&2; exit $rc; }
+	printf '%s\n' "$OUT"
+	[ $dry -eq 0 ] || return 0
+	if [ $yes -eq 0 ] && [ -t 0 ]; then
+		printf 'Take VPN Sync off %s? [y/N] ' "$name"; read -r a
+		[[ "$a" =~ ^[yY] ]] || die "nothing was changed"
+	fi
+	# (before it goes: the ports that stay open in the provider's firewall are the ones nothing else uses)
+	snap=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null || true)
+	OUT=$(remote "${sudo}/usr/local/sbin/vpn-uninstall$addons" </dev/null 2>&1) || rc=$?
+	[ -z "$OUT" ] || printf '%s\n' "$OUT"
+	[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known what is left; run it again to see"
+	[ $rc -eq 0 ] || { info "vpn-sync: VPN Sync is still partly on $name" >&2; exit $rc; }
+	# this Mac's side: the second SSH port isn't there, nor are the check peers its probe keys belonged to
+	rm -f "$CONFIG_DIR/$name.probe"
+	[ -z "$S_ALT" ] || save_alt_port ""
+	if [ -n "$S_REGION" ]; then
+		ports=$(cat "$CONFIG_DIR/$name.sub-ports" 2>/dev/null || true)
+		for p in $ports; do fw_close_port tcp "$p" || true; done
+		: > "$CONFIG_DIR/$name.sub-ports"
+		for p in $(grep -E '^[0-9]{1,5}$' "$CONFIG_DIR/$name.ssh-port" 2>/dev/null || true); do
+			if awk -F'\t' -v n="$p" '$1=="PORT" && $2!="ssh2" && $3=="tcp" && $4==n {f=1} END {exit !f}' <<< "$snap"; then info "  Lightsail firewall: TCP $p stays open (still in use)"
+			else fw_close_port tcp "$p" || true; fi
+		done
+		: > "$CONFIG_DIR/$name.ssh-port"
+	fi
+	info "  $name is still in this Mac's list, with its profiles: vpn-sync server remove $name forgets it, vpn-sync server install $name puts the tools back"
 }
 
 server_install() {
@@ -1407,11 +1549,27 @@ service_cmd() { # service_cmd SERVER VPN ACTION | reboot SERVER
 }
 
 # ports_server SERVER: what it listens on and where each connected device comes from
+# ports --json: a vpn-status snapshot (stdin) as one JSON object
+json_ports() {
+	/usr/bin/python3 -I -c '
+import json, sys
+now, listens, devices = 0, [], []
+def num(v): return int(v) if v.isdigit() else None
+for line in sys.stdin:
+	f = line.rstrip("\n").split("\t")
+	if f[0] == "SNAPSHOT": now = int(f[1])
+	elif f[0] == "PORT" and len(f) >= 4: listens.append({"vpn": f[1], "proto": f[2], "from": num(f[3]), "to": num(f[3])})
+	elif f[0] == "PORTRANGE" and len(f) >= 5: listens.append({"vpn": f[1], "proto": f[2], "from": num(f[3]), "to": num(f[4])})
+	elif f[0] == "OVPN" and len(f) >= 8: devices.append({"name": f[1], "vpn": "openvpn", "from_ip": f[2] if f[2] not in ("", "-") else None, "from_port": num(f[7])})
+	elif f[0] == "WG" and len(f) >= 8 and int(f[6]) > 0 and now - int(f[6]) < 180: devices.append({"name": f[1], "vpn": "wireguard", "from_ip": f[2] if f[2] not in ("", "-") else None, "from_port": num(f[7])})
+print(json.dumps({"name": sys.argv[1], "listens": listens, "devices": devices}))' "$1"
+}
 ports_server() {
 	local name="$1" snap
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	snap=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-status" </dev/null) || die "$name: couldn't read its status"
 	grep -q "^PORT	" <<< "$snap" || die "$name's server tools don't report ports yet (run: vpn-sync server install $name)"
+	if [ "$JSON" = 1 ]; then json_ports "$name" <<< "$snap"; return; fi
 	awk -F'\t' -v wgwin=180 '
 		function label(v) { return v=="openvpn" ? "OpenVPN" : v=="wireguard" ? "WireGuard" : v=="reality" ? "Reality" : v=="ssh" ? "SSH" : v=="ssh2" ? "SSH 2nd" : v }
 		function addr(ip, p) { if (ip=="" || ip=="-") return "unknown"; if (index(ip, ":")) ip="[" ip "]"; return (p=="" || p=="-") ? ip : ip ":" p }
@@ -1909,7 +2067,9 @@ ports_cmd() { # ports_cmd [server...] | set SERVER VPN PORT [PROTO] | open SERVE
 		fw_open_all; return
 	fi
 	local s rc=0
+	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
 	server_names "$@"
+	if [ $JSON = 1 ]; then json_each ports_server "${LIST[@]}"; return; fi
 	for s in "${LIST[@]}"; do
 		[ "$s" = "${LIST[0]}" ] || echo
 		info "$s"
@@ -2041,11 +2201,46 @@ limit_opts() { # sets L_ARGS from --daily, --monthly, --action and --clear
 }
 
 # usage_server usage|limits|show SERVER [raw|DEVICE]: one server's table (or raw report).
+# usage --json: a vpn-usage report (stdin) as one JSON object; SERVER usage|limits
+json_usage() {
+	/usr/bin/python3 -I -c '
+import json, sys
+name, only = sys.argv[1], sys.argv[2] == "limits"
+out = {"name": name, "at": None, "day": None, "devices": [], "people": [], "uncounted": []}
+dev, ppl = {}, {}
+def d(n): return dev.setdefault(n, {"name": n, "label": None, "person": None, "today_down_bytes": 0, "today_up_bytes": 0, "month_down_bytes": 0, "month_up_bytes": 0, "limit": None, "paused": None, "expires": None, "expires_of_person": None, "hours": None, "cap": None})
+def p(n): return ppl.setdefault(n, {"name": n, "limit": None, "expires": None})
+for line in sys.stdin:
+	f = line.rstrip("\n").split("\t"); k = f[0]
+	if k == "USAGEAT": out["at"], out["day"] = int(f[1]), f[2]
+	elif k == "USAGE": x = d(f[1]); x["today_down_bytes"], x["today_up_bytes"], x["month_down_bytes"], x["month_up_bytes"] = (int(float(v)) for v in f[2:6])
+	elif k == "LIMIT": d(f[1])["limit"] = {"daily_bytes": int(f[2]), "monthly_bytes": int(f[3]), "action": f[4]}
+	elif k == "PAUSED": d(f[1])["paused"] = {"reason": f[2], "since": f[3], "person": f[4] if len(f) > 4 and f[4] else None}
+	elif k == "EXPIRY": d(f[1])["expires"] = f[2]
+	elif k == "PERSON": d(f[1])["person"] = f[2]
+	elif k == "LABEL": d(f[1])["label"] = f[2]
+	elif k == "HOURS": d(f[1])["hours"] = f[2]
+	elif k == "CAP": d(f[1])["cap"] = {"down_kbit": int(f[2]), "up_kbit": int(f[3])}
+	elif k == "PLIMIT": p(f[1])["limit"] = {"daily_bytes": int(f[2]), "monthly_bytes": int(f[3]), "action": f[4]}
+	elif k == "PEXPIRY": p(f[1])["expires"] = f[2]
+	elif k == "UNCOUNTED": out["uncounted"].append(f[1])
+for x in dev.values():
+	# the last day is its own or its person, whichever comes first, as the text says
+	w = x["person"]
+	if w in ppl and ppl[w]["expires"] and (not x["expires"] or ppl[w]["expires"] < x["expires"]): x["expires"], x["expires_of_person"] = ppl[w]["expires"], w
+	if only and not (x["limit"] or x["paused"] or x["expires"] or x["hours"] or x["cap"]): continue
+	out["devices"].append(x)
+out["devices"].sort(key=lambda x: x["name"])
+out["people"] = sorted(ppl.values(), key=lambda x: x["name"])
+print(json.dumps(out))' "$1" "$2"
+}
+usage_one() { usage_server "$JSON_CMD" "$1" ""; }
 usage_server() {
 	local cmd="$1" name="$2" extra="${3:-}" report
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	need_tool "$name" vpn-usage "doesn't have usage tracking yet"
 	report=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-usage report" </dev/null) || die "$name: couldn't read usage"
+	if [ "$JSON" = 1 ]; then printf '%s\n' "$report" | json_usage "$name" "$cmd"; return; fi
 	# (with what each device's OpenVPN app said it runs on, for what it is shown as; the raw report stays as it is)
 	[ "$extra" = raw ] || report="$report"$'\n'"$(kinds_ask)"
 	case "$cmd" in
@@ -2063,6 +2258,7 @@ usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|expire|pause|
 	local cmd="$1"; shift
 	if [ "$cmd" = usage ] || [ "$cmd" = limits ]; then
 		local raw="" list=() s rc=0
+		json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
 		while [ $# -gt 0 ]; do
 			case "$1" in
 				--raw) [ "$cmd" = usage ] || die "--raw works with usage"; raw=raw ;;
@@ -2073,6 +2269,8 @@ usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|expire|pause|
 		done
 		server_names ${list[@]+"${list[@]}"}
 		[ -z "$raw" ] || [ ${#LIST[@]} -eq 1 ] || die "--raw needs exactly one server name"
+		[ $JSON = 0 ] || [ -z "$raw" ] || die "--raw and --json don't go together"
+		if [ $JSON = 1 ]; then JSON_CMD=$cmd; json_each usage_one "${LIST[@]}"; return; fi
 		for s in "${LIST[@]}"; do
 			if [ ${#LIST[@]} -gt 1 ]; then [ "$s" = "${LIST[0]}" ] || echo; info "$s"; fi
 			( usage_server "$cmd" "$s" "$raw" ) || rc=1
@@ -2354,24 +2552,76 @@ sub_cmd() {
 	esac
 }
 
-# alerts_cmd SERVER set KIND [--lang L] | status | test | off: vpn-notify on the server. The secrets
-# only travel over stdin: never in arguments, which other programs on this Mac and the server can see.
+# watch_target OTHER WATCHER: "ADDRESS PORT" at which WATCHER knocks on OTHER's SSH port: the address this Mac
+# goes by (the last one that answered, else the host). A server that is reached through a jump server is on a
+# private network, and only the jump server can watch it.
+watch_target() {
+	( read_server "$1"
+	  local a="${S_LAST:-$S_HOST}"
+	  if [ -n "$S_JUMP" ]; then
+		[ "$2" = "$S_JUMP" ] || die "$1 is reached through $S_JUMP, on a private network: only $S_JUMP can watch it"
+		a="$S_PRIVATE_IP"
+	  fi
+	  [[ "$a" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] && [[ "$S_PORT" =~ ^[0-9]{1,5}$ ]] || die "$1 has no address and port to watch"
+	  echo "$a $S_PORT" )
+}
+
+# alerts_cmd SERVER set KIND [--lang L] | status | test | off | watch OTHER | unwatch OTHER | heartbeat [ADDRESS|off]:
+# vpn-notify on the server. The secrets only travel over stdin: never in arguments, which other programs on this
+# Mac and the server can see.
 alerts_cmd() {
-	local name="${1:-}" sub="${2:-}" kind="${3:-}" lang=en a="" b=""
-	case "$sub" in set|status|test|off) ;; *) die "usage: vpn-sync alerts <server> set ntfy|telegram|webhook [--lang en|zh-Hans] | status | test | off" ;; esac
+	local name="${1:-}" sub="${2:-}" kind="${3:-}" lang=en a="" b="" rc=0 out="" target="" notes="$CONFIG_DIR/${1:-}.watching"
+	case "$sub" in set|status|test|off|watch|unwatch|heartbeat) ;; *) die "usage: vpn-sync alerts <server> set ntfy|telegram|webhook [--lang en|zh-Hans] | status | test | off | watch <server> | unwatch <server> | heartbeat [<https address>] | off" ;; esac
 	if [ "$sub" = set ]; then
 		case "$kind" in ntfy|telegram|webhook) ;; *) die "which service: ntfy, telegram or webhook" ;; esac
 		if [ $# -gt 3 ]; then
 			[ $# -eq 5 ] && [ "$4" = --lang ] && [[ "$5" =~ ^(en|zh-Hans)$ ]] || die "--lang: en or zh-Hans"
 			lang="$5"
 		fi
+	elif [ "$sub" = heartbeat ]; then
+		[ $# -le 3 ] || die "unexpected: $4"
+		[ $# -lt 3 ] || [ "$kind" = off ] || [[ "$kind" =~ ^https://[^[:space:]]+$ ]] || die "the heartbeat is fetched over https: an https:// address is needed"
+	elif [ "$sub" = watch ] || [ "$sub" = unwatch ]; then
+		[ $# -eq 3 ] || die "usage: vpn-sync alerts <server> $sub <other server>"
+		[[ "$kind" =~ $SERVER_RE ]] || die "$kind isn't a server name"
+		[ "$kind" != "$name" ] || die "a server can't $sub itself"
+		[ "$sub" = unwatch ] || [ -f "$CONFIG_DIR/$kind.conf" ] || die "no server named '$kind' (see: vpn-sync server list)"
 	else [ $# -eq 2 ] || die "unexpected: $3"; fi
+	[ "$sub" != watch ] || target=$(watch_target "$kind" "$name") || exit 1
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	need_tool "$name" vpn-notify "can't send alerts yet: its server tools are too old"
 	local sudo; sudo=$(sudo_prefix)
-	if [ "$sub" != set ]; then remote "${sudo}/usr/local/sbin/vpn-notify $sub" </dev/null; return; fi
 	ask() { if [ -t 0 ]; then printf '%s: ' "$1" >&2; fi; IFS= read -r "$2" || true; }
 	secret() { if [ -t 0 ]; then ask_hidden "$2" "$1: "; else IFS= read -r "$2" || true; fi; }
+	case "$sub" in
+	test) remote "${sudo}/usr/local/sbin/vpn-notify test" </dev/null; return ;;
+	status|off|watch|unwatch|heartbeat)
+		if [ "$sub" = heartbeat ] && [ "$kind" != off ]; then
+			if [ $# -eq 3 ]; then a="$kind"; else ask "https address of the heartbeat (https://hc-ping.com/…)" a; fi
+			[[ "$a" =~ ^https://[^[:space:]]+$ ]] || die "the heartbeat is fetched over https: an https:// address is needed"
+			# printf is part of bash, so nothing shows up in the list of processes
+			out=$(printf '%s\n' "$a" | /usr/bin/python3 -c 'import json, sys; print(json.dumps({"url": sys.stdin.readline().rstrip("\n")}))' \
+				| remote "${sudo}/usr/local/sbin/vpn-notify heartbeat set" 2>&1) || rc=$?
+		elif [ "$sub" = heartbeat ]; then out=$(remote "${sudo}/usr/local/sbin/vpn-notify heartbeat off" </dev/null 2>&1) || rc=$?
+		else
+			case "$sub" in watch) a="watch $kind $target" ;; unwatch) a="unwatch $kind" ;; *) a="$sub" ;; esac
+			out=$(remote "${sudo}/usr/local/sbin/vpn-notify $a" </dev/null 2>&1) || rc=$?
+		fi
+		[ $rc -ne 255 ] || die "lost the connection to $name"
+		# an older tool doesn't know these words, and answers with all of its help
+		if [ $rc -eq 64 ] && [ "$(grep -c '^ *vpn-notify ' <<< "$out" || true)" -ge 3 ]; then too_old "$name"; fi
+		if [ $rc -eq 66 ]; then die "$name has no alerts set up yet, and would have no way to tell you (vpn-sync alerts $name set ntfy|telegram|webhook)"; fi
+		if [ $rc -ne 0 ]; then printf '%s\n' "$out" >&2; exit $rc; fi
+		printf '%s\n' "$out"
+		# this Mac's note of whom the server watches: for the words at server remove and rename
+		case "$sub" in
+			watch) { grep -vxF -- "$kind" "$notes" 2>/dev/null || true; echo "$kind"; } | sort > "$notes.new" && mv "$notes.new" "$notes" ;;
+			unwatch) { grep -vxF -- "$kind" "$notes" 2>/dev/null || true; } > "$notes.new"; mv "$notes.new" "$notes"; [ -s "$notes" ] || rm -f "$notes" ;;
+			off) rm -f "$notes" ;;
+			status) if grep -q '^NOTIFY' <<< "$out"; then awk -F'\t' '$1 == "WATCH" { print $2 }' <<< "$out" | sort > "$notes.new"; mv "$notes.new" "$notes"; [ -s "$notes" ] || rm -f "$notes"; fi ;;
+		esac
+		return 0 ;;
+	esac
 	case "$kind" in
 		ntfy) ask "ntfy address (https://ntfy.sh/your-topic)" a; secret "access token (empty for none)" b ;;
 		telegram) secret "bot token" a; ask "chat id" b ;;
@@ -2454,7 +2704,10 @@ backup_show() { # a manifest on stdin, as readable lines
 	awk '$1=="created" {print "  made " $2} $1=="endpoint" && $2 {print "  server address " $2}
 		$1=="openvpn" {print "  OpenVPN on " toupper($2) " " $3} $1=="second" {print "  OpenVPN second port " toupper($2) " " $3}
 		$1=="wireguard" {print "  WireGuard on UDP " $2} $1=="reality" {print "  VLESS + Reality on TCP " $2}
-		$1=="addon" {print "  add-on " $2 ($3 ? " on port " $3 : "")} $1=="device" {d = d (d ? ", " : "") $2}
+		$1=="addon" {print "  add-on " $2 ($3 ? " on port " $3 : "") ($2 == "adguard" && $4 ? " with its settings" : "")}
+		$1=="alerts" {print "  alerts to " ($2 == "telegram" ? "Telegram" : $2 == "webhook" ? "a webhook" : $2)} $1=="device" {d = d (d ? ", " : "") $2}
+		$1=="watch" {gsub(",", ", ", $2); print "  watching " $2} $1=="heartbeat" {print "  a heartbeat"}
+		$1=="ddns" {print "  dynamic DNS: " $3 " (" ($2 == "duckdns" ? "DuckDNS" : "Cloudflare") ")"}
 		$1=="left-out" {$1=""; l = l (l ? "," : "") $0}
 		END {if (d) print "  devices: " d; if (l) print "  not in it:" l}'
 }
@@ -2509,7 +2762,7 @@ restore_cmd() {
 	local ovpn="--no-openvpn" wg="--no-wireguard"
 	while read -r kind a b _; do
 		case "$kind" in
-			format) [ "$a" = 1 ] || die "this backup was made by a newer VPN Sync" ;;
+			format) [[ "$a" =~ ^[12]$ ]] || die "this backup was made by a newer VPN Sync" ;;
 			openvpn) [[ "$a" =~ ^(tcp|udp)$ && "$b" =~ ^[0-9]{1,5}$ ]] || die "bad OpenVPN port in the backup"; ovpn="--openvpn-proto $a --openvpn-port $b" ;;
 			wireguard) [[ "$a" =~ ^[0-9]{1,5}$ ]] || die "bad WireGuard port in the backup"; wg="--wireguard-port $a" ;;
 			dns) if [[ "$a" =~ ^[1-7]$ ]]; then dns=" --dns $a"; fi ;;
@@ -2531,7 +2784,9 @@ restore_cmd() {
 	[ $rc -eq 0 ] || die "install failed on $name"
 	info "  putting the backup there"
 	out=$(mktemp "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); STAGES+=("$out")
-	backup_crypt open < "$file" | remote "${sudo}/usr/local/sbin/vpn-backup restore" 2>&1 | tee "$out" | prefix_stream || rc=1
+	# (the alerts in it are then sent under this server's name)
+	local label=""; if [[ "$name" =~ $SERVER_RE ]]; then label=" --label $name"; fi
+	backup_crypt open < "$file" | remote "${sudo}/usr/local/sbin/vpn-backup restore$label" 2>&1 | tee "$out" | prefix_stream || rc=1
 	[ $rc -eq 0 ] && grep -q '^RESTORED=' "$out" || die "the restore didn't finish on $name (once that's fixed: vpn-sync restore $name FILE --replace)"
 	if [ -f "$CONFIG_DIR/$name.probe" ]; then ( probe_info "$name" ) >/dev/null 2>&1 || true; fi     # the keys the checks use are others now
 	fw_open_all
@@ -2709,9 +2964,28 @@ person_list() { # who has which devices, and their data together
 # newer_version A B: A comes after B
 newer_version() { awk -v a="$1" -v b="$2" 'BEGIN { n=split(a, x, "."); m=split(b, y, "."); for (i=1; i<=n || i<=m; i++) if (x[i]+0 != y[i]+0) exit !(x[i]+0 > y[i]+0); exit 1 }'; }
 
+# update status --json: vpn-update status's lines (stdin) as one JSON object; SERVER and this Mac's tools version
+json_update() {
+	/usr/bin/python3 -I -c '
+import json, sys
+out = {"name": sys.argv[1], "reboot": False, "security_updates": None, "uptime_seconds": None, "tools_version": None, "tools_this_mac": sys.argv[2] or None, "memory_bytes": None, "swap_bytes": None, "updates": []}
+def v(x): return None if x in ("", "-") else x
+def n(x): return int(x) if x.isdigit() else None
+for line in sys.stdin:
+	f = line.rstrip("\n").split("\t"); k = f[0]
+	if k == "REBOOT": out["reboot"] = f[1] == "1"
+	elif k == "SECURITY": out["security_updates"] = n(f[1])
+	elif k == "UPTIME": out["uptime_seconds"] = n(f[1])
+	elif k == "TOOLS": out["tools_version"] = v(f[1]) if len(f) > 1 else None
+	elif k == "MEMORY": out["memory_bytes"], out["swap_bytes"] = n(f[1]), n(f[2])
+	elif k == "UPDATE" and len(f) >= 6: out["updates"].append({"id": f[1], "name": f[2], "installed": v(f[3]), "newest": v(f[4]), "newer": f[5] == "1"})
+print(json.dumps(out, indent=2))' "$1" "$2"
+}
 # update_cmd SERVER [status | check [--now] | apply xray|sing-box|all | security | tools]: vpn-update on the server. Its
 # lines as they are (for the apps), and what they mean.
 update_cmd() {
+	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
+	[ $JSON = 0 ] || [ "${2:-status}" = status ] || die "--json works with: vpn-sync update <server> status"
 	local name="${1:-}" sub="${2:-status}" what="${3:-}" rc=0 line
 	local use="usage: vpn-sync update <server> [status | check [--now] | apply xray|sing-box|all | security | tools]" mine theirs did="" left="" boot=""
 	[ -n "$name" ] || die "$use"
@@ -2757,6 +3031,7 @@ update_cmd() {
 		return 0
 	fi
 	tool_run "$name" vpn-update "$sub${what:+ $what}"
+	if [ $JSON = 1 ]; then json_update "$name" "$(my_version)" <<< "$OUT"; return; fi
 	printf '%s\n' "$OUT"
 	awk -F'\t' '
 		$1=="REBOOT" && $2==1 { print "  needs a reboot to finish an update (vpn-sync reboot '"$name"')" }
@@ -2910,6 +3185,59 @@ ssh_port_cmd() {
 	fi
 	if [ -n "$ALT_PORT" ]; then save_alt_port ""; fi
 	printf 'SSHPORT\toff\n'
+}
+
+# ddns_cmd SERVER status|duckdns NAME|cloudflare HOST|off: dynamic DNS (vpn-ddns). The token is asked for, or
+# read from stdin, and goes to the server on stdin. After a change the profiles are synced.
+ddns_cmd() {
+	local name="${1:-}" what="${2:-}" host="${3:-}" tok="" rc=0 sudo
+	case "$what" in
+		status|off) [ $# -eq 2 ] || die "unexpected: $3" ;;
+		duckdns|cloudflare)
+			[ $# -eq 3 ] || die "usage: vpn-sync ddns <server> $what <$([ "$what" = duckdns ] && echo name || echo "host name")>"
+			[[ "$host" =~ $HOST_RE ]] && ! [[ "$host" =~ $IPV4_RE ]] || die "not a name: $host"
+			[ "$what" = duckdns ] || [[ "$host" == *.* ]] || die "Cloudflare: the full host name, like vpn.example.com" ;;
+		*) die "usage: vpn-sync ddns <server> status | duckdns <name> | cloudflare <host name> | off" ;;
+	esac
+	load_server "$name"
+	if [ "$what" = duckdns ] || [ "$what" = cloudflare ]; then
+		if [ -t 0 ]; then ask_hidden tok "$([ "$what" = duckdns ] && echo "DuckDNS token" || echo "Cloudflare API token (Zone > DNS > Edit)"): "
+		else IFS= read -r tok || true; fi
+		tok=$(printf '%s' "$tok" | tr -d '[:space:]')
+		[ -n "$tok" ] || die "no token given"
+	fi
+	connect "" >&2 || die "can't reach $name"
+	need_tool "$name" vpn-ddns "can't use dynamic DNS yet: its server tools are too old"
+	sudo=$(sudo_prefix)
+	case "$what" in
+		status) OUT=$(remote "${sudo}/usr/local/sbin/vpn-ddns status" </dev/null 2>&1) || die "$name: couldn't read its dynamic DNS"
+			ddns_say "$OUT"; return 0 ;;
+		off) OUT=$(remote "${sudo}/usr/local/sbin/vpn-ddns off" </dev/null 2>&1) || rc=$? ;;
+		# printf is part of bash, so the token is in no list of processes
+		*) OUT=$(printf '%s\n' "$tok" | remote "${sudo}/usr/local/sbin/vpn-ddns set $what $host" 2>&1) || rc=$? ;;
+	esac
+	[ -z "$OUT" ] || printf '%s\n' "$OUT" | sed 's/^vpn-ddns: //; s/^/  server: /'
+	[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether that was done; when it answers: vpn-sync ddns $name status"
+	[ $rc -eq 0 ] || die "dynamic DNS on $name is as it was"
+	"$0" "$name" || info "  ! couldn't sync $name's profiles; run: vpn-sync $name"
+	OUT=$(remote "${sudo}/usr/local/sbin/vpn-ddns status" </dev/null 2>/dev/null) || true
+	ddns_say "$OUT"
+}
+# ddns_say OUT: the server's DDNS line, said, and as it is (the apps read it)
+ddns_say() {
+	local line on prov host ip leads err
+	line=$(grep '^DDNS' <<< "$1" | tail -1 || true)
+	IFS=$'\t' read -r _ on prov host ip leads _ err <<< "$line"
+	if [ "$on" = on ]; then
+		info "  dynamic DNS is on ($([ "$prov" = cloudflare ] && echo Cloudflare || echo DuckDNS)): profiles and links have $host"
+		case ",$leads," in
+			*",$ip,"*) info "  $host leads to $ip, the server's IP" ;;
+			*) info "  ! $host leads to ${leads/#-/nothing}, not the server's IP $ip (run: vpn-sync $S_NAME, which moves it)" ;;
+		esac
+		[ -z "$err" ] || [ "$err" = - ] || info "  ! the last update failed: $err (tried again every 15 minutes)"
+	elif [ "$on" = off ]; then info "  dynamic DNS is off: profiles and links have the IP"
+	else die "$S_NAME didn't say"; fi
+	printf '%s\n' "$line"
 }
 
 # networks_cmd SERVER [--raw]: from which network each VPN works (vpn-report networks). The server sees the
@@ -3141,13 +3469,62 @@ my_version() { # of this Mac's vpn-sync (the server tools it uploads carry it); 
 	if [[ "$v" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then printf '%s' "$v"; fi
 }
 
+# latest_version SECONDS: the newest release of VPN Sync on GitHub, as a version number; fails when GitHub can't be asked.
+# What goes out is the request for GitHub's public list of releases: no token, no account, nothing of this Mac's.
+RELEASES="https://github.com/HenryCooper86/vpn-sync/releases"
+latest_version() {
+	local v
+	v=$(curl -fsS --proto =https --connect-timeout "$1" -m "$1" -H 'Accept: application/vnd.github+json' https://api.github.com/repos/HenryCooper86/vpn-sync/releases/latest 2>/dev/null \
+		| /usr/bin/python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("tag_name") or "")' 2>/dev/null) || return 1
+	v=${v#v}
+	[[ "$v" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || return 1
+	printf '%s' "$v"
+}
+HOW_TO_UPDATE="the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it"
+
+# version [--latest] [--json]: this Mac's version. --latest: and whether GitHub has a newer one (1 when it can't be asked).
+# --json: {"version"}, null when the server tools it carries aren't there; with --latest also latest, newer, url and error
+version_cmd() {
+	local v latest="" newer="" url="" err="" want=0 rc=0
+	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
+	if [ "${1:-}" = --latest ]; then want=1; shift; fi
+	[ $# -eq 0 ] || die "usage: vpn-sync version [--latest] [--json]"
+	v=$(my_version)
+	if [ $want = 1 ]; then
+		if latest=$(latest_version 6); then
+			if [ -n "$v" ] && newer_version "$latest" "$v"; then newer=true; url="$RELEASES/tag/v$latest"; elif [ -n "$v" ]; then newer=false; fi
+		else
+			latest=""; rc=1; err="couldn't ask GitHub for the newest version (is this Mac online?)"
+		fi
+	fi
+	if [ $JSON = 1 ]; then
+		/usr/bin/python3 -I -c '
+import json, sys
+v, want, latest, newer, url, err = sys.argv[1:]
+d = {"version": v or None}
+if want == "1": d.update({"latest": latest or None, "newer": {"true": True, "false": False}.get(newer), "url": url or None, "error": err or None})
+print(json.dumps(d, indent=2))' "$v" "$want" "$latest" "$newer" "$url" "$err"
+		[ -z "$err" ] || info "vpn-sync: $err" >&2
+		return $rc
+	fi
+	echo "vpn-sync ${v:-of an unknown version (no server tools in $BUNDLE_DIR)}"
+	[ $want = 1 ] || return 0
+	if [ -n "$err" ]; then info "vpn-sync: $err" >&2; return 1; fi
+	if [ "$newer" = true ]; then
+		info "  $latest is out (this is $v): $url"
+		info "  to update: $HOW_TO_UPDATE"
+	elif [ "$newer" = false ] && [ "$latest" = "$v" ]; then info "  this is the newest version"
+	elif [ "$newer" = false ]; then info "  this is newer than the newest release ($latest)"
+	else info "  the newest version is $latest"; fi
+}
+
 DOC_BAD=0
 doc_ok()   { printf '  ok  %s\n' "$*"; }
 doc_bad()  { printf '  !!  %s\n' "$*"; DOC_BAD=$((DOC_BAD + 1)); }
 doc_note() { printf '  --  %s\n' "$*"; }
 
 doctor_mac() { # doctor_mac LIGHTSAIL-SERVERS
-	local mine theirs app="${VPN_SYNC_APP:-/Applications/VPN Sync.app}" dir
+	local mine theirs app="${VPN_SYNC_APP:-/Applications/VPN Sync.app}" dir latest
 	info "This Mac"
 	mine=$(my_version)
 	if [ -n "$mine" ]; then doc_ok "vpn-sync $mine"
@@ -3170,6 +3547,10 @@ doctor_mac() { # doctor_mac LIGHTSAIL-SERVERS
 	else doc_bad "python3 is missing: xcode-select --install"; fi
 	if have_lightsail; then doc_ok "an AWS key, for Lightsail"
 	elif [ "$1" -gt 0 ]; then doc_note "no AWS key: a Lightsail server's new IP after a stop and start isn't found on its own (vpn-sync aws set)"; fi
+	# a newer VPN Sync: asked of GitHub, for 3 seconds at most; not at all when the app's switch is off, and nothing is said when it can't be asked
+	if [ -n "$mine" ] && [ -z "${VPNSYNC_NO_LATEST:-}" ] && latest=$(latest_version 3) && newer_version "$latest" "$mine"; then
+		doc_note "vpn-sync $latest is out (this is $mine): $RELEASES/tag/v$latest (to update: $HOW_TO_UPDATE)"
+	fi
 }
 
 doctor_server() {
@@ -3205,6 +3586,8 @@ $(sudo_prefix)true 2>/dev/null || exit 0; echo SUDO
 if [ -x /usr/local/sbin/vpn-update ]; then $(sudo_prefix)/usr/local/sbin/vpn-update status 2>/dev/null; fi
 if [ -x /usr/local/sbin/vpn-service ]; then $(sudo_prefix)/usr/local/sbin/vpn-service all status 2>/dev/null; fi
 if [ -x /usr/local/sbin/vpn-addon ]; then $(sudo_prefix)/usr/local/sbin/vpn-addon list 2>/dev/null; fi
+if [ -x /usr/local/sbin/vpn-notify ]; then $(sudo_prefix)/usr/local/sbin/vpn-notify status 2>/dev/null; fi
+if [ -x /usr/local/sbin/vpn-ddns ]; then $(sudo_prefix)/usr/local/sbin/vpn-ddns status 2>/dev/null; fi
 echo TIME \$(date +%s)" </dev/null 2>/dev/null) || rc=$?
 	t1=$(date +%s)
 	if [ $rc -ne 0 ]; then doc_bad "the connection was lost while it was asked"; return 0; fi
@@ -3226,6 +3609,18 @@ echo TIME \$(date +%s)" </dev/null 2>/dev/null) || rc=$?
 		esac
 	done < <(awk -F'\t' '$1=="SERVICE" {print "x\t" $2 "\t" $3 "\tx"} $1=="ADDON" {print "x\t" $2 "\t" $4 "\tx"}' <<< "$out")
 	[ -z "$running" ] || doc_ok "running:$running"
+	line=$(awk -F'\t' '$1=="DDNS" && $2=="on"' <<< "$out" | tail -1)
+	if [ -n "$line" ]; then
+		local prov host ip leads err
+		IFS=$'\t' read -r _ _ prov host ip leads _ err <<< "$line"
+		if [ -n "$err" ] && [ "$err" != - ]; then
+			case "$err" in
+				*refused*) doc_bad "dynamic DNS: $host couldn't be moved to its IP ($err): vpn-sync ddns $name $prov $host, with a token that works" ;;
+				*) doc_bad "dynamic DNS: $host couldn't be moved to its IP ($err); it's tried again every 15 minutes, or now: vpn-sync $name" ;;
+			esac
+		elif [[ ",$leads," != *",$ip,"* ]]; then doc_bad "dynamic DNS: $host leads to ${leads/#-/nothing}, not its IP $ip: vpn-sync $name (that moves it)"
+		else doc_ok "dynamic DNS: $host leads to its IP"; fi
+	fi
 	pct=$(awk '$1=="DISK" {sub(/%/, "", $2); print $2; exit}' <<< "$out")
 	if [[ "$pct" =~ ^[0-9]+$ ]]; then
 		if [ "$pct" -ge 90 ]; then doc_bad "its disk is $pct% full"; else doc_ok "disk $pct% used"; fi
@@ -3245,14 +3640,47 @@ echo TIME \$(date +%s)" </dev/null 2>/dev/null) || rc=$?
 		$1=="REBOOT" && $2==1 { print "  --  needs a reboot to finish an update: vpn-sync reboot '"$name"'" }
 		$1=="MEMORY" && $2+0 > 0 && $2+0 < 1200000000 && $3 == "0" { printf "  --  %d MB of memory and no swap, so an update can use it all up: vpn-sync addon '"$name"' install swap\n", $2 / 1048576 }
 		$1=="UPDATE" && $6==1 { print "  --  " $3 " " $5 " is out (this is " $4 "): vpn-sync update '"$name"' apply " $2 }' <<< "$out"
+	# the servers it watches: at the address this Mac has for each one now?
+	local w st addr port cur ok=""
+	[ -z "${DOC_NOTES:-}" ] || awk -F'\t' -v n="$name" '$1=="NOTIFY" && $2=="on" { print "alerts " n }' <<< "$out" >> "$DOC_NOTES"
+	while IFS=$'\t' read -r _ w st _ addr port; do
+		[ -z "${DOC_NOTES:-}" ] || echo "watches $name" >> "$DOC_NOTES"
+		if [ ! -f "$CONFIG_DIR/$w.conf" ]; then doc_bad "it watches $w, and this Mac has no server of that name (removed or renamed?): vpn-sync alerts $name unwatch $w"; continue; fi
+		if ! cur=$(watch_target "$w" "$name" 2>&1); then doc_bad "it watches $w, which it can't any more (${cur#vpn-sync: }): vpn-sync alerts $name unwatch $w"; continue; fi
+		if [ "$cur" != "$addr $port" ]; then doc_bad "it watches $w at $addr port $port, and this Mac has ${cur% *} port ${cur#* } for it now: vpn-sync alerts $name watch $w"; continue; fi
+		ok="$ok $w"
+	done < <(awk -F'\t' '$1=="WATCH"' <<< "$out")
+	[ -z "$ok" ] || doc_ok "watches:$ok"
 	return 0
 }
 
 # doctor_cmd [SERVER...]: what's wrong with this Mac's setup and with each server, and the command that puts it
 # right. Changes nothing. Exits 1 when a line is marked !!
+# doctor --json: its lines (stdin) as one JSON object: a section for this Mac and each server, each line a check
+json_doctor() {
+	/usr/bin/python3 -I -c '
+import json, sys
+secs, bad = [], 0
+for line in sys.stdin:
+	line = line.rstrip("\n")
+	if line == "Nothing to fix." or line.endswith(("to fix: the line marked !!", "to fix: the lines marked !!")):
+		if line[0].isdigit(): bad = int(line.split()[0])      # (the count the text ends with: a server that is no server counts too)
+		continue
+	if not line: continue
+	if not line.startswith("  "): secs.append({"name": line, "checks": []}); continue
+	st = {"ok": "ok", "!!": "problem", "--": "note"}.get(line[2:4])
+	if st and secs: secs[-1]["checks"].append({"status": st, "text": line[6:]})
+print(json.dumps({"ok": bad == 0, "problems": bad, "sections": secs}, indent=2))'
+}
 doctor_cmd() {
-	local s bad=0 n regions=0 mine
-	case "${1:-}" in -*) die "usage: vpn-sync doctor [server...]" ;; esac
+	local s bad=0 n regions=0 mine out jrc=0
+	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
+	if [ $JSON = 1 ]; then
+		out=$(STAGES=(); trap cleanup EXIT; JSON=0 doctor_cmd "$@") || jrc=$?        # (its own files go with it)
+		case "$out" in *"Nothing to fix."|*"marked !!") ;; *) return $jrc ;; esac      # (it stopped half way: nothing of it is a document)
+		printf '%s\n' "$out" | json_doctor; return $jrc
+	fi
+	case "${1:-}" in -*) die "usage: vpn-sync doctor [server...] [--json]" ;; esac
 	for s in "$CONFIG_DIR"/*.conf; do
 		[ -f "$s" ] || continue
 		if [ -n "$( read_server "$(basename "$s" .conf)" 2>/dev/null; printf '%s' "$S_REGION" )" ]; then regions=$((regions + 1)); fi
@@ -3262,10 +3690,16 @@ doctor_cmd() {
 	LIST=()
 	if [ $# -gt 0 ] || ls "$CONFIG_DIR"/*.conf >/dev/null 2>&1; then server_names "$@"; fi
 	[ ${#LIST[@]} -gt 0 ] || doc_note "no servers yet: vpn-sync server add NAME --host ADDRESS --key FILE.pem"
+	DOC_NOTES=$(mktemp "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); STAGES+=("$DOC_NOTES")
 	for s in ${LIST[@]+"${LIST[@]}"}; do
 		n=0; ( DOC_BAD=0; doctor_server "$s" "$mine"; exit $DOC_BAD ) || n=$?
 		bad=$((bad + n))
 	done
+	# (what the servers said about alerts: with two or more on, one that hangs says nothing unless another watches it)
+	if [ "$(grep -c '^alerts ' "$DOC_NOTES" || true)" -ge 2 ] && ! grep -q '^watches ' "$DOC_NOTES"; then
+		info "Between servers"
+		doc_note "$(awk '$1=="alerts" { n++; if (n == 1) a = $2; if (n == 2) b = $2 } END { printf "no server watches another, so one that hangs or loses its network stays silent: vpn-sync alerts %s watch %s", a, b }' "$DOC_NOTES")"
+	fi
 	if [ $bad -eq 0 ]; then info "Nothing to fix."; return 0; fi
 	if [ $bad -eq 1 ]; then info "1 thing to fix: the line marked !!"; else info "$bad things to fix: the lines marked !!"; fi
 	return 1
@@ -3324,22 +3758,25 @@ _vpn_sync() {
 	if (( CURRENT == 2 )); then
 		compadd -a servers
 		compadd -- tui prefs live events online reach iphone app traffic show history backups status watch ports speed networks usage limits limit expire pause resume label cap hours person report \
-			rekey split addon reality sub service reboot update ssh-port alerts backup restore geo aws server \
+			rekey split addon reality sub service reboot update ssh-port ddns alerts backup restore geo aws server \
 			doctor completion version help --check --ip --add --remove --no-apps --help --version
 		return
 	fi
 	case $cmd in
-	help|version|tui|--help|--version|-h) ;;
+	version) compadd -- --latest --json ;;
+	help|tui|--help|--version|-h) ;;
 	history) compadd -- --all ;;
 	completion) (( CURRENT == 3 )) && compadd zsh ;;
 	geo) (( CURRENT == 3 )) && compadd update lookup ;;
 	server)
-		if (( CURRENT == 3 )); then compadd list hostkey add edit remove rename probe install
-		elif (( CURRENT == 4 )) && [[ $a == (edit|remove|rename|probe|install) ]]; then compadd -a servers
+		if (( CURRENT == 3 )); then compadd list hostkey add edit remove rename probe install uninstall
+		elif (( CURRENT == 4 )) && [[ $a == (edit|remove|rename|probe|install|uninstall) ]]; then compadd -a servers
 		elif [[ $a == (add|edit|hostkey) && $words[CURRENT-1] == --key ]]; then _files
 		elif [[ $a == (add|edit|hostkey) && $words[CURRENT-1] == --jump ]]; then compadd -a servers
 		elif [[ $a == (add|edit) ]]; then compadd -- --host --user --key --port --jump --private-ip --region
 		elif [[ $a == hostkey ]]; then compadd -- --host --port --jump --private-ip
+		elif [[ $a == uninstall ]]; then compadd -- --dry-run --with-addons --yes
+		elif [[ $a == list ]]; then compadd -- --json
 		elif [[ $a == install ]]; then compadd -- --openvpn-proto --openvpn-port --wireguard-port --dns --client --no-openvpn --no-wireguard --reality --reality-port
 		fi ;;
 	aws)
@@ -3350,8 +3787,8 @@ _vpn_sync() {
 		elif [[ $a == static-ip ]]; then compadd -- --dry-run
 		fi ;;
 	ports)
-		if (( CURRENT == 3 )); then compadd set open fallback; compadd -a servers
-		elif [[ $a != (set|open|fallback) ]]; then compadd -a servers
+		if (( CURRENT == 3 )); then compadd set open fallback; compadd -a servers; compadd -- --json
+		elif [[ $a != (set|open|fallback) ]]; then compadd -a servers; compadd -- --json
 		elif (( CURRENT == 4 )); then compadd -a servers
 		elif (( CURRENT == 5 )) && [[ $a == set ]]; then compadd openvpn wireguard reality
 		elif (( CURRENT == 5 )) && [[ $a == fallback ]]; then compadd on off
@@ -3368,7 +3805,7 @@ _vpn_sync() {
 		elif [[ $a == set ]]; then compadd -- --folder --every --keep --skip --include
 		elif [[ $a == auto ]]; then compadd on off status; fi ;;
 	events) if (( CURRENT == 3 )); then compadd -a servers; else compadd -- --notify --interval; fi ;;
-	online) compadd -a servers ;;
+	online) compadd -a servers; compadd -- --json ;;
 	reach) compadd -a servers; compadd -- --interval --notify ;;
 	prefs)
 		if (( CURRENT == 3 )); then compadd language appearance units group warn notify limit-notify menubar live pin kind
@@ -3390,6 +3827,7 @@ _vpn_sync() {
 		else compadd -- --replace --no-snapshot; fi ;;
 	doctor|usage|limits|--check|--no-apps|--ip|--add|--remove)
 		if [[ $cmd == usage ]] && (( CURRENT == 4 )); then compadd -- --raw; fi
+		if [[ $cmd == (doctor|usage|limits) ]]; then compadd -- --json; fi
 		[[ $words[CURRENT-1] == (--ip|--add|--remove) ]] || compadd -a servers ;;
 	*)
 		# the rest name one server first; a server's own name starts a sync of several
@@ -3433,11 +3871,15 @@ _vpn_sync() {
 		update)
 			if (( CURRENT == 4 )); then compadd status check apply security tools
 			elif (( CURRENT == 5 )) && [[ $b == apply ]]; then compadd xray sing-box all
-			elif (( CURRENT == 5 )) && [[ $b == check ]]; then compadd -- --now; fi ;;
+			elif (( CURRENT == 5 )) && [[ $b == check ]]; then compadd -- --now
+			elif (( CURRENT == 5 )) && [[ $b == status ]]; then compadd -- --json; fi ;;
 		ssh-port) (( CURRENT == 4 )) && compadd status on off ;;
+		ddns) (( CURRENT == 4 )) && compadd status duckdns cloudflare off ;;
 		alerts)
-			if (( CURRENT == 4 )); then compadd set status test off
+			if (( CURRENT == 4 )); then compadd set status test off watch unwatch heartbeat
 			elif (( CURRENT == 5 )) && [[ $b == set ]]; then compadd ntfy telegram webhook
+			elif (( CURRENT == 5 )) && [[ $b == (watch|unwatch) ]]; then compadd -a servers
+			elif (( CURRENT == 5 )) && [[ $b == heartbeat ]]; then compadd off
 			elif [[ $b == set ]]; then compadd -- --lang; fi ;;
 		person)
 			if (( CURRENT == 4 )); then compadd list set limit expire pause resume
@@ -3676,7 +4118,7 @@ show_cmd() {
 			fi
 			for ((i = 0; i < n; i++)); do [ "${ids[$i]}" != "$which" ] || break; done
 			pbcopy < "${files[$i]}" || die "couldn't copy it"
-			qr=profile; case "${files[$i]}" in *.txt) qr=link ;; esac
+			qr="profile"; case "${files[$i]}" in *.txt) qr="link" ;; esac
 			info "copied $dev's $which $qr" ;;
 		import)
 			# as the app's "Import … Profile on This Mac": in OpenVPN Connect or WireGuard when it is installed, else as macOS opens such a file
@@ -3721,6 +4163,7 @@ keychain_secret() {
 	esac
 }
 backups_newest() { # backups_newest FOLDER SERVER: its backups there by name, newest first
+	# shellcheck disable=SC2010  # (only names of this very shape are wanted)
 	ls "$1" 2>/dev/null | grep -E "^VPNSync-$2-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}\.vpnbackup$" | sort -r || true
 }
 # backups_plan due NAME... | made NAME FILE | failed NAME WHY | set KEY=VALUE... | rename OLD NEW: the plan file, read and written
@@ -4290,11 +4733,23 @@ app_cmd() {
 	esac
 }
 
+# online --json: "NAME online paused" lines (stdin; just NAME for a server that didn't answer) as one JSON object
+json_online() {
+	/usr/bin/python3 -I -c '
+import json, sys
+out, on, paused = [], 0, 0
+for line in sys.stdin:
+	f = line.rstrip("\n").split("\t")
+	if len(f) < 3: out.append({"name": f[0], "error": "can not be reached"}); continue
+	out.append({"name": f[0], "online": int(f[1]), "paused": int(f[2])}); on += int(f[1]); paused += int(f[2])
+print(json.dumps({"online": on, "paused": paused, "servers": out}, indent=2))'
+}
 # online [SERVER...]: how many devices are connected, in one line, as the Mac app's menu bar says it
 # (for a status bar or a prompt: tmux, SwiftBar…)
 online_cmd() {
-	local s n p total=0 paused=0 parts="" rc=0 out
-	case "${1:-}" in -*) die "usage: vpn-sync online [server...]" ;; esac
+	local s n p total=0 paused=0 parts="" rc=0 out rows=""
+	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
+	case "${1:-}" in -*) die "usage: vpn-sync online [server...] [--json]" ;; esac
 	server_names "$@"
 	for s in "${LIST[@]}"; do [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"; done
 	for s in "${LIST[@]}"; do
@@ -4305,9 +4760,10 @@ online_cmd() {
 			$1=="PAUSED" { p++ }
 			END { if (!ok) exit 1; n=0; for (k in d) n++; print n, p+0 }') || out=""
 		if [ -n "$out" ]; then
-			n=${out% *}; p=${out#* }; total=$((total + n)); paused=$((paused + p)); parts="$parts${parts:+, }$s $n"
-		else parts="$parts${parts:+, }$s can't be reached"; rc=1; fi
+			n=${out% *}; p=${out#* }; total=$((total + n)); paused=$((paused + p)); parts="$parts${parts:+, }$s $n"; rows="$rows$s	$n	$p"$'\n'
+		else parts="$parts${parts:+, }$s can't be reached"; rc=1; rows="$rows$s"$'\n'; fi
 	done
+	if [ $JSON = 1 ]; then printf '%s' "$rows" | json_online; return $rc; fi
 	if [ $total -eq 1 ]; then out="1 device online"; else out="$total devices online"; fi
 	if [ ${#LIST[@]} -eq 1 ] && [ $rc -eq 0 ]; then out="$s: $out"; else out="$out ($parts)"; fi
 	[ $paused -eq 0 ] || out="$out, $paused paused"
@@ -4421,7 +4877,8 @@ history_note() {
 	local size
 	size=$(stat -f %z "$HISTORY" 2>/dev/null || echo 0)
 	if [ "$size" -gt 2000000 ]; then tail -c 1000000 "$HISTORY" | sed 1d > "$HISTORY.new" && mv "$HISTORY.new" "$HISTORY"; fi
-	printf '%s start vpn-sync%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${*:+ $*}" >> "$HISTORY" 2>/dev/null || true
+	# (a heartbeat's address is a secret: only that there was one is kept)
+	printf '%s start vpn-sync%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${*:+ $*}" | sed -E 's# heartbeat https://[^ ]*# heartbeat https://…#' >> "$HISTORY" 2>/dev/null || true
 }
 
 # history [N] [--all]: the last commands run from this Mac, by the app, the menus or a terminal, with when
@@ -4740,6 +5197,7 @@ tui_path() { # REPLY as a path: no backslashes or quotes around it, and ~ as the
 	local p="$REPLY"
 	p="${p%"${p##*[! ]}"}"
 	case "$p" in \'*\') p="${p#\'}"; p="${p%\'}" ;; *) p="${p//\\/}" ;; esac
+	# shellcheck disable=SC2088  # (a ~ as it was typed is what's looked for)
 	case "$p" in "~"|"~/"*) p="$HOME${p#\~}" ;; esac
 	REPLY="$p"
 }
@@ -4949,6 +5407,7 @@ menu_home() {
 	E "History" "the last commands run from this Mac, with when" 'history; maybe N "How many? Empty: 30"; flags --all "also what the app checks by itself"'
 	E "Every command" "what vpn-sync help says" 'help'
 	E "Version" "" 'version'
+	E "Is there a newer version?" "asks GitHub, once; nothing else is sent" 'version --latest'
 }
 
 menu_prefs() {
@@ -5010,6 +5469,7 @@ menu_server() {
 	S "Add-ons" "more VPNs and services" 'tui_menu menu_addons'
 	S "Reality" "the site it looks like, and XHTTP" 'tui_menu menu_reality'
 	S "Subscriptions" "one address for each device" 'tui_menu menu_sub'
+	S "Dynamic DNS" "a name that follows its IP, in every profile" 'tui_menu menu_ddns'
 	S "Updates" "restarts, security updates, newer Xray and sing-box" 'tui_menu menu_update'
 	S "Alerts" "messages the server sends by itself" 'tui_menu menu_alerts'
 	S "Backup" "an encrypted file of its VPNs, and a server set up from one" 'tui_menu menu_backup'
@@ -5018,15 +5478,15 @@ menu_server() {
 }
 
 menu_devices() {
-	local d list="" pass note k
+	local d devs="" pass note k
 	M_HEAD="VPN Sync › $SRV › Devices"
 	if [ "$TUI_PLAN" = 1 ]; then SN "DEVICE" "" 'DEV=DEVICE; tui_menu menu_device'
 	else
-		list=$(completion_cmd devices "$SRV" 2>/dev/null) || list=""
+		devs=$(completion_cmd devices "$SRV" 2>/dev/null) || devs=""
 		# (a file in the Desktop folder with another kind of name is no device, and never part of what an entry runs)
 		prefs_look "$SRV"
 		# (what each is: as the user said, else as the apps work it out)
-		local worked; worked=$({ kinds_kept "$SRV"; printf '%s\n' "$list" | sed 's/^/ASK	/'; } | awk -F'\t' "$AWK_KIND"'$1=="DEVINFO" { plat[$2]=$3 } $1=="ASK" && $2!="" { k=kindlabel(kindof($2, plat[$2])); if (k != "") printf "%s=%s|", $2, k }')
+		local worked; worked=$({ kinds_kept "$SRV"; printf '%s\n' "$devs" | sed 's/^/ASK	/'; } | awk -F'\t' "$AWK_KIND"'$1=="DEVINFO" { plat[$2]=$3 } $1=="ASK" && $2!="" { k=kindlabel(kindof($2, plat[$2])); if (k != "") printf "%s=%s|", $2, k }')
 		for pass in 1 2; do
 			while IFS= read -r d; do
 				[[ "$d" =~ $NAME_RE ]] || continue
@@ -5036,9 +5496,9 @@ menu_devices() {
 				esac
 				case " $P_PINS" in *" $d "*) [ $pass = 1 ] || continue; note="★${note:+ · $note}" ;; *) [ $pass = 2 ] || continue ;; esac
 				SN "$d" "$note" "DEV=$d; tui_menu menu_device"
-			done <<< "$list"
+			done <<< "$devs"
 		done
-		[ -n "$list" ] || T "none known yet: a sync brings them"
+		[ -n "$devs" ] || T "none known yet: a sync brings them"
 		S "A device that is not listed…" "" 'if tui_ask "The name of the device" && [[ "$REPLY" =~ $NAME_RE ]]; then DEV=$REPLY; tui_menu menu_device; fi'
 	fi
 	H "Change"
@@ -5155,6 +5615,7 @@ menu_reality() {
 menu_sub() {
 	M_HEAD="VPN Sync › $SRV › Subscriptions"
 	E "Are they on?" "" 'sub "$SRV" status'
+	# shellcheck disable=SC1112  # (the apostrophes in what it asks are meant)
 	E "Turn them on…" "a Let's Encrypt certificate for the server's address; needs TCP 80 and 8446" 'sub "$SRV" on --accept-tos; sure "This makes a Let’s Encrypt account for $SRV, and you accept Let’s Encrypt’s terms of service. Go on?"'
 	E "Turn them off…" "every address stops working" 'sub "$SRV" off; sure "Turn subscriptions off on $SRV? Every address stops working."'
 	E "Setup links that are out" "" 'sub "$SRV" invites'
@@ -5177,6 +5638,18 @@ menu_alerts() {
 	E "Set them up…" "then asks for the address and its secrets" 'alerts "$SRV" set; pick "Where do they go?" ntfy telegram webhook; optpick --lang "In which language?" en zh-Hans'
 	E "Send a test" "" 'alerts "$SRV" test'
 	E "Turn them off" "" 'alerts "$SRV" off'
+	E "Watch another server…" "tells you when it stops answering, and when it does again" 'alerts "$SRV" watch; among OTHER_SERVER "The other server" ${TUI_OTHERS[@]+"${TUI_OTHERS[@]}"}'
+	E "Stop watching a server…" "" 'alerts "$SRV" unwatch; among OTHER_SERVER "The other server" ${TUI_OTHERS[@]+"${TUI_OTHERS[@]}"}'
+	E "Send a heartbeat…" "to a service that tells you when it stops, every 5 minutes; asks for its https address" 'alerts "$SRV" heartbeat'
+	E "Stop the heartbeat" "" 'alerts "$SRV" heartbeat off'
+}
+
+menu_ddns() {
+	M_HEAD="VPN Sync › $SRV › Dynamic DNS"
+	E "Is it on?" "the name, and where it leads" 'ddns "$SRV" status'
+	E "Turn it on with DuckDNS…" "then asks for the account's token" 'ddns "$SRV" duckdns; arg NAME "The DuckDNS name, like mytokyo (for mytokyo.duckdns.org)"; sure "Every profile and link of $SRV gets the name. Each device needs its new profile once; until the IP changes, the one it has works. Go on?"'
+	E "Turn it on with Cloudflare…" "a name in a domain of your own; then asks for an API token" 'ddns "$SRV" cloudflare; arg HOST "The full host name, like vpn.example.com"; sure "Every profile and link of $SRV gets the name. Each device needs its new profile once; until the IP changes, the one it has works. Go on?"'
+	E "Turn it off" "profiles and links get the IP again" 'ddns "$SRV" off; sure "Profiles and links of $SRV get the IP again. Each device needs its new profile once. Go on?"'
 }
 
 menu_backup() {
@@ -5213,6 +5686,7 @@ menu_entry() {
 	E "Rename…" "its Desktop folder too" 'server rename "$SRV"; arg NEW "Its new name: letters, digits, - and _"'
 	E "Install the VPNs and the server tools…" "what is installed already is kept; then syncs" 'server install "$SRV"; optpick --openvpn-proto "OpenVPN over:" tcp udp; opt --openvpn-port N "OpenVPN port. Empty: 443 for TCP, 1194 for UDP"; opt --wireguard-port N "WireGuard port. Empty: 51820"; opt --dns 1-7 "DNS for the devices: 1 what the server uses, 2 Google, 3 1.1.1.1, 4 OpenDNS, 5 Quad9, 6 Gcore, 7 AdGuard. Empty: 3"; opt --client NAME "The first device. Empty: client"; opt --reality-port N "Reality port, when it is installed. Empty: 8443"; flags --reality "also VLESS + Reality" --no-openvpn "without OpenVPN" --no-wireguard "without WireGuard" --no-snapshot "no Lightsail snapshot first"'
 	E "Export it for the iPhone…" "this server in a file for the iPhone app, sealed with a passphrase" 'iphone "$SRV"; flags --no-key "without the Lightsail key"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
+	E "Take VPN Sync off it…" "its tools, timers and data go; the VPNs keep running" 'server uninstall "$SRV"; lit --yes; flags --with-addons "also remove Reality and the add-ons (never OpenVPN or WireGuard)" --dry-run "only say what would go and what stays"; sure "Take VPN Sync off $SRV? Paused and capped devices are free again, and every subscription address stops working. OpenVPN, WireGuard, Reality and the add-ons keep running as they are."'
 	E "Remove it from this Mac…" "the server itself is not touched" 'server remove "$SRV"; sure "Remove $SRV from this Mac? The server itself stays as it is."'
 }
 
@@ -5265,6 +5739,8 @@ tui_zh() {
 	'Every command') REPLY='所有命令' ;;
 	'what vpn-sync help says') REPLY='vpn-sync help 的内容' ;;
 	'Version') REPLY='版本' ;;
+	'Is there a newer version?') REPLY='有新版本吗？' ;;
+	'asks GitHub, once; nothing else is sent') REPLY='向 GitHub 询问一次；不发送任何其他内容' ;;
 	'Profiles') REPLY='配置文件' ;;
 	'its profiles to the Desktop, with its address as it is now') REPLY='把它的配置文件放到桌面，并用上它现在的地址' ;;
 	'Sync with another address…') REPLY='用另一个地址同步…' ;;
@@ -5514,10 +5990,30 @@ tui_zh() {
 	'Update the server tools') REPLY='更新服务器工具' ;;
 	'to this Mac'\''s version; the VPNs stay as they are') REPLY='更新到这台 Mac 的版本；VPN 保持原样' ;;
 	'Of what?') REPLY='哪一个的？' ;;
+	'Dynamic DNS') REPLY='动态 DNS' ;;
+	'a name that follows its IP, in every profile') REPLY='跟随 IP 的域名，写进每个配置文件' ;;
+	'Is it on?') REPLY='开着吗？' ;;
+	'the name, and where it leads') REPLY='域名，以及它指向哪里' ;;
+	'Turn it on with DuckDNS…') REPLY='用 DuckDNS 开启…' ;;
+	'then asks for the account'\''s token') REPLY='之后会询问账户的 token' ;;
+	'Turn it on with Cloudflare…') REPLY='用 Cloudflare 开启…' ;;
+	'a name in a domain of your own; then asks for an API token') REPLY='用你自己域名下的名字；之后会询问 API token' ;;
+	'Turn it off') REPLY='关闭' ;;
+	'profiles and links get the IP again') REPLY='配置文件和链接改回用 IP' ;;
+	'The DuckDNS name, like mytokyo (for mytokyo.duckdns.org)') REPLY='DuckDNS 名字，例如 mytokyo（即 mytokyo.duckdns.org）' ;;
+	'The full host name, like vpn.example.com') REPLY='完整的主机名，例如 vpn.example.com' ;;
+	"Every profile and link of ${SRV} gets the name. Each device needs its new profile once; until the IP changes, the one it has works. Go on?") REPLY="${SRV} 的每个配置文件和链接都会改用这个域名。每台设备需要导入一次新的配置文件；在 IP 变化之前，旧的仍然可用。继续吗？" ;;
+	"Profiles and links of ${SRV} get the IP again. Each device needs its new profile once. Go on?") REPLY="${SRV} 的配置文件和链接会改回用 IP。每台设备需要导入一次新的配置文件。继续吗？" ;;
 	'Set them up…') REPLY='设置提醒…' ;;
 	'then asks for the address and its secrets') REPLY='之后会询问地址和它的密钥' ;;
 	'Send a test') REPLY='发送测试消息' ;;
 	'Turn them off') REPLY='关闭提醒' ;;
+	'Watch another server…') REPLY='监视另一台服务器…' ;;
+	'tells you when it stops answering, and when it does again') REPLY='它停止响应和恢复响应时通知你' ;;
+	'Stop watching a server…') REPLY='不再监视某台服务器…' ;;
+	'Send a heartbeat…') REPLY='发送心跳…' ;;
+	'to a service that tells you when it stops, every 5 minutes; asks for its https address') REPLY='每 5 分钟向某个服务发送一次，心跳停止时由它通知你；会询问 https 地址' ;;
+	'Stop the heartbeat') REPLY='停止心跳' ;;
 	'Where do they go?') REPLY='发到哪里？' ;;
 	'In which language?') REPLY='用哪种语言？' ;;
 	'Back up…') REPLY='备份…' ;;
@@ -5571,6 +6067,10 @@ tui_zh() {
 	'what is installed already is kept; then syncs') REPLY='已安装的会保留；然后同步' ;;
 	'Export it for the iPhone…') REPLY='把它导出到 iPhone…' ;;
 	'this server in a file for the iPhone app, sealed with a passphrase') REPLY='把这台服务器放进一个给 iPhone App 用的文件，用口令加密' ;;
+	'Take VPN Sync off it…') REPLY='把 VPN Sync 从它上面撤下…' ;;
+	'its tools, timers and data go; the VPNs keep running') REPLY='它的工具、定时任务和数据会清除；各个 VPN 继续运行' ;;
+	'also remove Reality and the add-ons (never OpenVPN or WireGuard)') REPLY='同时移除 Reality 和附加组件（绝不动 OpenVPN 和 WireGuard）' ;;
+	'only say what would go and what stays') REPLY='只说明会清除什么、保留什么' ;;
 	'Remove it from this Mac…') REPLY='从这台 Mac 上移除它…' ;;
 	'the server itself is not touched') REPLY='服务器本身不受影响' ;;
 	'Its address: an IP or a host name. Empty: as it is') REPLY='它的地址：IP 或主机名。留空：保持不变' ;;
@@ -5593,6 +6093,7 @@ tui_zh() {
 	'without WireGuard') REPLY='不装 WireGuard' ;;
 	'without the Lightsail key') REPLY='不带 Lightsail 密钥' ;;
 	'Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop') REPLY='保存到哪里？留空：桌面上的 VPN Sync servers.vpnsync' ;;
+	"Take VPN Sync off ${SRV}? Paused and capped devices are free again, and every subscription address stops working. OpenVPN, WireGuard, Reality and the add-ons keep running as they are.") REPLY="把 VPN Sync 从 ${SRV} 上撤下？已暂停和已限速的设备会恢复；所有订阅地址都会失效。OpenVPN、WireGuard、Reality 和附加组件会照常运行。" ;;
 	"Remove ${SRV} from this Mac? The server itself stays as it is.") REPLY="从这台 Mac 上移除 ${SRV}？服务器本身保持原样。" ;;
 	'Where they go, and the newest of each') REPLY='备份放在哪里，以及每台服务器最新的一份' ;;
 	'Back up every server now…') REPLY='现在备份所有服务器…' ;;
@@ -5710,7 +6211,9 @@ tui_cmd() {
 	fi
 	[ $# -eq 0 ] || die "usage: vpn-sync tui"
 	[ -t 0 ] && [ -t 1 ] || die "vpn-sync tui needs a terminal (vpn-sync help lists the commands)"
-	TUI_VER=$(my_version); TUI_ADDONS=$(completion_cmd addons | tr '\n' ' ')
+	TUI_VER=$(my_version)
+	# shellcheck disable=SC2034  # (the menus' entries name it, in text that is run later)
+	TUI_ADDONS=$(completion_cmd addons | tr '\n' ' ')
 	TUI_TTY=$(stty -g)
 	tui_names; tui_look
 	tui_enter
@@ -5726,7 +6229,7 @@ if [ -t 0 ] && [ -z "${VPNSYNC_NESTED:-}" ]; then case "${1:-}" in help|--help|-
 
 case "${1:-}" in
 	help) show_help; exit 0 ;;
-	version|--version) v=$(my_version); echo "vpn-sync ${v:-of an unknown version (no server tools in $BUNDLE_DIR)}"; exit 0 ;;
+	version|--version) shift; version_cmd "$@"; exit ;;
 	doctor) shift; doctor_cmd "$@"; exit ;;
 	tui) shift; tui_cmd "$@"; exit ;;
 	prefs) shift; prefs_cmd "$@"; exit ;;
@@ -5759,6 +6262,7 @@ case "${1:-}" in
 	reboot) service_cmd "$@"; exit ;;
 	update) shift; update_cmd "$@"; exit ;;
 	ssh-port) shift; ssh_port_cmd "$@"; exit ;;
+	ddns) shift; ddns_cmd "$@"; exit ;;
 	rekey) shift; rekey_cmd "$@"; exit ;;
 	label|cap|hours) device_cmd "$@"; exit ;;
 	person) shift; person_cmd "$@"; exit ;;
@@ -5770,15 +6274,17 @@ if [ "${1:-}" = server ]; then
 	shift
 	sub="${1:-}"; shift || true
 	case "$sub" in
-		list) server_list ;;
+		list) json_flag "$@"; [ ${#REST[@]} -eq 0 ] || die "usage: vpn-sync server list [--json]"
+			if [ $JSON = 1 ]; then server_list | json_list; else server_list; fi ;;
 		hostkey) server_hostkey "$@" ;;
 		add) [ $# -ge 1 ] || die "usage: vpn-sync server add NAME --host H --key FILE"; server_add "$@" ;;
 		edit) [ $# -ge 1 ] || die "usage: vpn-sync server edit NAME [options]"; server_edit "$@" ;;
 		remove) [ $# -eq 1 ] || die "usage: vpn-sync server remove NAME"; server_remove "$1" ;;
+		uninstall) [ $# -ge 1 ] || die "usage: vpn-sync server uninstall NAME [--dry-run] [--with-addons] [--yes]"; server_uninstall "$@" ;;
 		rename) [ $# -eq 2 ] || die "usage: vpn-sync server rename OLD NEW"; server_rename "$1" "$2" ;;
 		probe) [ $# -eq 1 ] || die "usage: vpn-sync server probe NAME"; server_probe "$1" ;;
 		install) [ $# -ge 1 ] || die "usage: vpn-sync server install NAME [options]"; server_install "$@" ;;
-		*) die "unknown server command '$sub' (list, hostkey, add, edit, remove, rename, probe, install)" ;;
+		*) die "unknown server command '$sub' (list, hostkey, add, edit, remove, rename, probe, install, uninstall)" ;;
 	esac
 	exit
 fi

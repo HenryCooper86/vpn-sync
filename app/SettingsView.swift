@@ -2,6 +2,7 @@
 // Lightsail access for finding new IPs.
 import SwiftUI
 import AppKit
+import os
 
 let lightsailPolicy = """
 {
@@ -126,6 +127,7 @@ struct GeneralSettings: View {
     @State private var lookup = ""
     @AppStorage("updateOpenVPNConnect") private var updateOpenVPNConnect = true
     @AppStorage("snapshotFirst") private var snapshotFirst = true
+    @AppStorage("checkNewVersions") private var checkNewVersions = true
     /// Where the address typed under Device locations is.
     private var lookedUp: String? {
         let ip = lookup.trimmingCharacters(in: .whitespaces)
@@ -165,6 +167,13 @@ struct GeneralSettings: View {
                 Toggle("Snapshot before installs and port changes", isOn: $snapshotFirst)
                 Text("On Lightsail, a snapshot to go back to is taken first. Only the newest is kept; Lightsail charges for them.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Section {
+                Toggle("Check for new versions", isOn: $checkNewVersions)
+                    .onChange(of: checkNewVersions) { Task { await m.checkLatest() } }
+                Text("Once a day, while VPN Sync is open, it asks GitHub for the number of the newest release. Nothing else is sent. Off: it never asks.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                NewVersionNote()
             }
             Section {
                 Toggle("Live monitoring", isOn: Binding(get: { m.monitoring }, set: { m.setMonitoring($0) }))
@@ -411,6 +420,7 @@ struct PhoneSettings: View {
         error = nil
         let aws = includeAWS ? await PhoneSettings.lightsailKey() : nil
         if includeAWS, aws == nil, !isDemo {
+            Log.importing.error("export for the iPhone: the Lightsail key couldn't be read from the Keychain")
             error = String(localized: "The Lightsail key couldn't be read from this Mac's Keychain. Export without it, or add it again in Settings → Lightsail.")
             return
         }
@@ -425,7 +435,9 @@ struct PhoneSettings: View {
             try data.write(to: url, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             passphrase = phrase; file = url
+            Log.importing.info("exported \(list.count, privacy: .public) servers for the iPhone")
         } catch {
+            Log.importing.error("export for the iPhone failed: \(Log.kind(error), privacy: .public)")
             self.error = String(localized: "Not exported: \(error.localizedDescription)")
         }
     }

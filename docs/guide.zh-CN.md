@@ -32,13 +32,14 @@
 - **服务：** 启动、停止或重启每种 VPN，或重启服务器。每次都会先询问。
 - **端口：** 将 OpenVPN、WireGuard 或 Reality 换到其他端口。服务器、防火墙、所有配置文件和 Lightsail 防火墙会一并修改。
 - **OpenVPN 第二个端口：** 例如在 TCP 443 之外再加 UDP 1194。新的配置文件会同时列出两个端口，第一个没有响应时，客户端可以尝试第二个。旧的配置文件仍然可用。
-- **服务器提醒**（设置 → 提醒）：每台服务器可以自行通过 ntfy、Telegram 或 Webhook 给你发消息，Mac 和 iPhone 关机时也可以：VPN 故障或恢复、服务器重启、IP 变化、内存或磁盘超过 90%、设备达到限额或最后一天，以及订阅停止或其证书未能续期。设置之前保持关闭。
+- **服务器提醒**（设置 → 提醒）：每台服务器可以自行通过 ntfy、Telegram 或 Webhook 给你发消息，Mac 和 iPhone 关机时也可以：VPN 故障或恢复、服务器重启、IP 变化、内存或磁盘超过 90%、设备达到限额或最后一天，以及订阅停止或其证书未能续期。设置之前保持关闭。服务器挂起或断网时无法自己说一声，所以一台服务器可以**监视**另一台（每台服务器一个勾选框，“… 停止响应时也通知我”，或 `vpn-sync alerts <server> watch <other>`）：它每分钟敲一次对方的 SSH 端口，连续 3 次没有响应时，通过自己的提醒告诉你，恢复响应时也会说。私有网络上的服务器由它所经由的那台来监视。**心跳**（`vpn-sync alerts <server> heartbeat <https address>`）让服务器每 5 分钟获取一次某个地址，适合 healthchecks.io 或 Uptime Kuma 推送监控这类在心跳停止时通知你的服务；不设置提醒也能用。`vpn-sync doctor` 会发现地址已过期的监视，以及设有提醒的服务器之间没有互相监视的情况。
 
 ## 配置文件与 IP 变化
 
 - **文件：** `.ovpn`，以及带二维码的 WireGuard `.conf`。Reality 和附加 VPN 提供链接和二维码。它们保存在 `~/Desktop/<server>-<ip>/`。
 - **检查**会对比服务器上的配置文件与你的副本，并列出同步会改动什么。
 - **新 IP：** 服务器会在开机时以及每 15 分钟自行重写配置文件。Mac 会拉取新副本并修复 OpenVPN Connect。配置了 Lightsail 密钥时，它会自动找到新 IP。
+- **动态 DNS**（Mac 上的**编辑服务器…**，或 `vpn-sync ddns`）：配置文件和链接里用域名代替 IP，域名来自 [DuckDNS](https://www.duckdns.org) 或你自己放在 Cloudflare 上的域名。服务器会在开机时以及每 15 分钟把域名指向它的新 IP，所以 IP 变化后，设备继续使用已有的配置文件，不需要重写任何东西。开启时，服务器先把域名指向自己，等到这台服务器的解析器和一个公共解析器都确认之后，才会让每个配置文件、链接、设置页面和订阅地址都用上这个域名，要么全部，要么都不改。在 IP 变化之前，设备继续使用已有的配置文件，之后每台设备需要一次新的配置文件。**关闭**会把 IP 放回所有地方（每台设备又需要一次配置文件），域名指向哪里就保持原样。令牌保存在服务器上，仅 root 可读。如果移动域名失败，服务器每 15 分钟重试一次，并只提醒你一次。在中国的某些网络上，duckdns.org 的域名不一定能解析；用你自己的域名在那里更可靠。
 - **中国直连**（设备菜单中的**生成中国直连配置文件…**，或 `vpn-sync split`）：生成一份 WireGuard 和一份 OpenVPN 配置，让大部分中国地址（约 90%）不经过 VPN，依据 Mac 上的国家数据表。它们是文件，内容太大，无法用二维码；同步时会自动更新。使用其中的 WireGuard 配置时，无法通过 VPN 访问其他私有网络。
 - **每台设备一个地址：** 见[订阅](#订阅)。
 
@@ -63,7 +64,7 @@
 
 - **交换文件：** 适合内存只有 512 MB 或 1 GB 且没有交换空间的服务器。用 1 GB 磁盘空间充当内存，服务器自身的更新就不会把内存用完而导致服务器停止响应。服务器需要它时，“维护”中会有提示。服务器原有的交换空间不会被改动。
 - **AmneziaWG** 是更难被识别的 WireGuard，每台设备有用于 AmneziaWG 应用的配置文件和二维码。需要 Ubuntu 22.04 或更新版本、900 MB 内存（含交换空间），且未启用 Secure Boot。安装时会编译内核模块，约需 5 分钟，期间对该服务器的其他更改会等待或提示稍后再试。
-- Hysteria2、Shadowsocks 和 TUIC 由 sing-box 运行，每台设备都有链接和二维码。Hysteria2 和 TUIC 的链接会跳过证书检查。
+- Hysteria2、Shadowsocks 和 TUIC 由 sing-box 运行，每台设备都有链接和二维码。Hysteria2 和 TUIC 使用服务器自己的证书，没有任何机构认识它，所以它们的链接会让应用跳过这项检查。链接里同时写明了证书本身（`pinSHA256`）：能把服务器与它绑定的应用，不会把别的服务器当成你的。Hysteria 自己的应用可以，使用订阅配置文件的基于 Clash Meta 的应用也可以；做不到的应用照旧。无论如何，Hysteria2 的混淆密码都能挡住陌生人。
 - **端口跳跃**（**+** 中 Hysteria2 一栏）：一段 UDP 端口（默认 20000-20199）都通向 Hysteria2 自己的端口，并写在它的链接里，适合会对单个端口限速的网络。开启之前保持关闭。不在 Lightsail 上时，请在服务商的防火墙中开放这段端口。
 - **你自己的脚本：** 以 root 身份运行之前会先给你看。之后 VPN Sync 会管理它添加的服务和端口。
 - 移除附加组件会删除它安装的内容，并恢复它改过的设置。它带来的软件包可能会留下，自定义脚本的文件也会保留。
@@ -74,7 +75,7 @@
 
 - **开启**（每台服务器）：点按服务旁边的 **+**，选择**订阅** → **开启…**。服务器会创建 Let's Encrypt 账户并为其 IP 获取证书。需要 TCP 80 和 8446，在 Lightsail 上会自动开放。
 - **设备的地址：** 在 Mac 上选择设备菜单中的**订阅地址…**，或在 iPhone 上打开设备页面：二维码、复制，以及**新地址…**（旧地址随即失效）。
-- 地址中带有服务器的 IP。使用静态 IP 时保持不变；否则 IP 变化后地址也会改变。
+- 地址中带有服务器的 IP。使用静态 IP 时保持不变；否则 IP 变化后地址也会改变。开启动态 DNS 后，地址里是域名，并带有该域名的证书，不会再变。开启或关闭动态 DNS 会让每个地址变一次（新证书就位后，旧地址失效）。
 - **一次性设置链接**（Mac 上与地址在一起，iPhone 上在设备页面）：一个包含设备配置文件、二维码和所需应用的页面，支持中英文。在 1 小时到 7 天内可以打开一次，打开后保留 15 分钟。打开需要点按，因此聊天应用的预览不会用掉它。**收回**会使其失效。
 - **一个地址包含多台服务器**需在终端操作，因为持有者也能使用那些服务器：`vpn-sync sub <server> push <device> <other server>`。
 
@@ -87,11 +88,14 @@ vpn-sync backup tokyo ~/tokyo.vpnbackup
 vpn-sync restore osaka ~/tokyo.vpnbackup
 ```
 
-- **包含：** OpenVPN 证书、WireGuard 对端、设备的配置文件，Reality、Hysteria2、Shadowsocks 2022 和 TUIC 及其用户，以及限额、最后一天、暂停状态和用量。安全更新、fail2ban 和 BBR 会重新安装。
-- **不包含：** 订阅地址（其中带有服务器的 IP）、服务器提醒、AdGuard Home、Netdata、AmneziaWG、你自己的脚本和 24 小时报告。它会列出你原来用过哪些，方便重新设置。
+- **包含：** OpenVPN 证书、WireGuard 对端、设备的配置文件，Reality、Hysteria2、Shadowsocks 2022、TUIC 和 AmneziaWG 及其用户，AdGuard Home 的设置，服务器提醒及所监视的服务器和心跳，带令牌的动态 DNS，以及限额、最后一天、暂停状态和用量。安全更新、fail2ban、BBR 和 Netdata 会重新安装。
+- **不包含：** 订阅地址（其中带有服务器的地址）、你自己的脚本、24 小时报告，以及 AdGuard Home 的统计和查询日志。它会列出你原来用过哪些，方便重新设置。
 - **口令**不会保存在服务器或文件中（如果在“设置”里使用，Mac 的钥匙串中有一份），没有它就无法打开文件。如果文件被改动或口令错误，会在解密之前就拒绝。
 - **恢复**需要一台已添加到 VPN Sync 的服务器。它会在相同端口上安装相同的 VPN，放回密钥和设备，并把新 IP 写入每个配置文件。如果有 VPN 无法启动，服务器会恢复原状。
 - **设备会自动重连**的情况：新服务器接管了原来的静态 IP（如 Lightsail 或 EC2），或配置文件使用域名并且你在一周内将它指向新服务器。否则设备需要新的配置文件。如果 IP 直接设在服务器自己的网卡上，请在恢复之前先迁移 IP。
+- **备份中有动态 DNS** 时，新服务器会在恢复的最后一步接管域名（需几分钟），设备用已有的配置文件重新连接。请在旧服务器上关闭动态 DNS，或将它关机：只要它开着动态 DNS，就会在 15 分钟内把域名抢回去。如果域名无法移动，配置文件会改用新 IP，恢复时会说明；再用同一个域名开启后，设备的配置文件无需更改即可使用。
+- **AmneziaWG** 最先安装（需要编译模块的服务器上约 5 分钟）。在不支持它的服务器上，其余内容照常恢复，并说明原因；以后再安装时，它的设备会得到新的配置文件。**AdGuard Home** 如果能用备份的设置响应，就采用这些设置；否则保留自己的设置，并说明。**提醒**由新服务器以它自己的名称发出。
+- 含有 AmneziaWG、AdGuard Home、Netdata、提醒、心跳或动态 DNS 的备份，需要 VPN Sync 1.6.0 或更高版本才能恢复；旧版本会在做任何更改之前拒绝它。
 - **已有 VPN 的服务器**不会被改动，除非加上 `--replace`。之后它的设备以备份为准：备份之后添加的设备会失效，之后删除的设备会重新可用。备份中没有的 Reality 和附加组件会保留现有用户。原有内容保存在 `/root/vpn-sync-backups/before-restore-….tar.gz`（未加密，仅 root 可读；可在服务器上用 `vpn-backup restore` 恢复）。
 - 新服务器正常后，请关闭旧服务器。两台同时运行时，同一组密钥对两台都有效。
 
@@ -134,6 +138,8 @@ vpn-sync limit <server> <device> --daily 2GB --monthly 50GB --action alert|pause
 vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>    its last day with internet
 vpn-sync pause | resume <server> <device>
 vpn-sync alerts <server> set ntfy|telegram|webhook | status | test | off
+vpn-sync alerts <server> watch <other server> | unwatch <other server>   tells when the other stops answering
+vpn-sync alerts <server> heartbeat [<https address>] | heartbeat off      fetched every 5 minutes
 vpn-sync label <server> <device> <text> | --clear         the name shown for it
 vpn-sync person <server> list | set | limit | expire | pause | resume …
 vpn-sync cap <server> <device> --down 20 --up 5 | --clear    Mbit/s
@@ -144,6 +150,7 @@ vpn-sync split <server> <device>           profiles with Chinese addresses direc
 vpn-sync update <server> status | check [--now] | apply xray|sing-box|all | security | tools
 vpn-sync reality <server> status | site HOST | xhttp on [port] | off
 vpn-sync ssh-port <server> status | on [port] | off
+vpn-sync ddns <server> status | duckdns <name> | cloudflare <host name> | off    a name that follows the IP
 vpn-sync sub <server> invite <device> [--hours N] | uninvite <device> | invites
 vpn-sync ports [server...]                 ports, and each device's port
 vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port> | reality <port>
@@ -158,6 +165,7 @@ vpn-sync addon <server> hop hysteria2 on [from-to] | off
 vpn-sync sub <server> on --accept-tos | off | link <device> | push <device> <other-server>
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 vpn-sync server add | edit | install | list | remove | rename
+vpn-sync server uninstall <server> [--dry-run] [--with-addons]    take VPN Sync off a server; its VPNs stay
 vpn-sync server install <server> --reality also install VLESS + Reality
 vpn-sync aws state | stop | start | allowance | static-ip | snapshot <server>
 vpn-sync aws restart | console <server>    stop it and start it again; its page at Lightsail
@@ -179,12 +187,23 @@ vpn-sync app [open|quit]                   is the Mac app running; open it; have
 vpn-sync prefs [language|appearance|units|group|warn|notify|limit-notify|menubar|live|pin|kind ...]    the app's choices, here and in the app
 vpn-sync doctor [server...]                this Mac's setup and each server, checked
 vpn-sync completion zsh | install          completion for zsh; install adds it to ~/.zshrc
-vpn-sync version
+vpn-sync version [--latest]                this version; --latest: whether GitHub has a newer one
+vpn-sync server list | usage | limits | online | ports | doctor | version | update <server> status --json    one JSON document, for scripts
 ```
 
 `vpn-sync help` 会列出全部命令。`install-mac.sh` 会把它安装到 `~/.local/bin`，请将其加入 `PATH`。
 
-- **`vpn-sync doctor`**：出问题时先运行它。它会检查这台 Mac（命令、应用、AWS 密钥）和每台服务器：SSH 密钥和已固定的主机密钥、是否有响应、服务器工具的版本、已停止的服务、磁盘是否已满、时钟是否偏差、内存小且没有交换空间，以及待安装的更新。标有 `!!` 的行需要处理，行尾给出对应的命令；`--` 是建议。它不会做任何更改。
+- **`vpn-sync doctor`**：出问题时先运行它。它会检查这台 Mac（命令、应用、AWS 密钥）和每台服务器：SSH 密钥和已固定的主机密钥、是否有响应、服务器工具的版本、已停止的服务、磁盘是否已满、时钟是否偏差、内存小且没有交换空间，以及待安装的更新。标有 `!!` 的行需要处理，行尾给出对应的命令；`--` 是建议。它不会做任何更改。有更新的 VPN Sync 发布时，它也会以建议的形式告诉你（见**它还会连接**）。
+- **`vpn-sync version --latest`** 告诉你这是不是最新的 VPN Sync：它向 GitHub 的公开发布列表查询最新的一版，限时 6 秒，并说明哪个版本已发布、它的发布页面，以及如何更新（按你当初的安装方式：从那个页面下载应用，或 `brew upgrade vpn-sync`，或在 VPN Sync 的文件夹中运行 `git pull`，然后 `./install-mac.sh`）。离线时它会显示版本、说明无法查询，并以 1 退出。加 `--json` 时：`{version, latest, newer, url, error}`；已是最新时，`newer` 和 `url` 为 `null`；无法查询 GitHub 时，`latest`、`newer` 和 `url` 为 `null`，并带有 `error`。
+- **`vpn-sync server uninstall <server>`** 把 VPN Sync 从服务器上撤下，设备正在使用的连接一个都不会断。OpenVPN 和 WireGuard 原样保留，配置文件也在。VLESS + Reality 和 VPN Sync 安装的附加组件也一样：它们继续运行，只是不再有人管理。被拿掉的是 VPN Sync 加在它们周围的东西：它的工具和定时任务、防火墙拦截和限速（已暂停和已限速的设备恢复自由）、计数器、限额和报告数据、第二个 SSH 端口、提醒设置、用于端口检查的 WireGuard 对端，以及它的设置。**订阅也会一起去掉：每个订阅地址都会失效。** `--dry-run` 列出会拿掉什么、保留什么，不做任何更改；在终端里它会显示这份清单，并在继续之前询问（`--yes` 则不问）。`--with-addons` 还会移除 Reality 和 VPN Sync 安装的附加组件，各自用它自己的卸载方式（绝不动 OpenVPN 或 WireGuard）。`/root/vpn-sync-backups` 中的备份保留。这台 Mac 保留服务器的条目和配置文件：`vpn-sync server remove` 会忘掉它，**配置…** 或 `vpn-sync server install` 会把工具装回去。可以重复运行；有东西没能拿掉时它会说明，这个工具会留着以便再试。
+- **`--json`** 与 `server list`、`usage`、`limits`、`online`、`ports`、`doctor`、`version` 和 `update <server> status` 一起使用时，会在标准输出打印一个 JSON 文档，供脚本使用：名称用 snake_case，大小以字节为单位，时间用纪元秒，未知的内容为 `null`。消息和进度输出到 stderr，退出码与不加该选项时相同：有多台服务器时，没有响应的那台在原位显示为 `{"name", "error"}`，退出码为 1。
+  - `server list`：`{"servers": [{name, host, last_ip, user, jump}]}`
+  - `usage`：`{"servers": [{name, at, day, devices, people, uncounted}]}`，`at` 是报告的时间，`day` 是服务器的日期。设备是 `{name, label, person, today_down_bytes, today_up_bytes, month_down_bytes, month_up_bytes, limit, paused, expires, expires_of_person, hours, cap}`：`limit` 是 `{daily_bytes, monthly_bytes, action}`（0：没有），`paused` 是 `{reason, since, person}`，`cap` 是 `{down_kbit, up_kbit}`，`expires` 是它的最后一天或其所属人员的最后一天，以先到者为准（此时 `expires_of_person` 说明是谁的）。人员是 `{name, limit, expires}`；`uncounted` 列出流量不在数字中的 VPN。`limits` 相同，只包含有限额、暂停、最后一天、上网时段或限速的设备。
+  - `online`：`{online, paused, servers: [{name, online, paused}]}`
+  - `ports`：`{"servers": [{name, listens, devices}]}`：`listens` 是 `{vpn, proto, from, to}`（单个端口：两者相同），`devices` 是当前已连接设备的 `{name, vpn, from_ip, from_port}`。
+  - `doctor`：`{ok, problems, sections: [{name, checks: [{status, text}]}]}`：`status` 是 `ok`、`problem`（标有 `!!` 的行）或 `note`（`--`）；第一个部分是这台 Mac，其余是服务器。
+  - `version`：`{version}`；服务器上没有它所带的服务器工具时为 `null`
+  - `update <server> status`：`{name, reboot, security_updates, uptime_seconds, tools_version, tools_this_mac, memory_bytes, swap_bytes, updates: [{id, name, installed, newest, newer}]}`
 - **补全：** 运行 `vpn-sync completion install`（在应用中：**工具 → 为 zsh 设置 Tab 补全**），它会把所需内容加入 `~/.zshrc`，只加一次。之后按 Tab 即可补全命令、你的服务器，以及服务器上的设备（以最近一次同步为准）。
 - **`vpn-sync live`**：终端里的实时视图。每台设备使用的 VPN、从哪里连接、连接了多久、当前速度，上方是服务器的状态。加 `--once` 只显示一次。
 - **`vpn-sync show`**：列出某台设备在桌面文件夹中的内容。只有一个链接时会直接复制；`--qr` 打开二维码，`--open` 打开文件夹，`--copy wireguard` 把配置文件放到剪贴板，`--import wireguard`（或 `openvpn`）在这台 Mac 上用对应的 App 打开配置文件。
@@ -214,12 +233,14 @@ vpn-sync version
 | 人员 | **人员…** | *服务器* → 人员 | `vpn-sync person` |
 | 连接报告，最长 7 天 | **24 小时报告…**，可选 24 小时、3 天或 7 天 | *服务器* → 报告 | `vpn-sync report --hours N` |
 | 端口和 Lightsail 防火墙 | **端口** → 更改端口…、在 Lightsail 防火墙中放行这些端口 | *服务器* → 端口 | `vpn-sync ports` |
+| 动态 DNS：随 IP 变化的域名 | **管理服务器…** → 编辑… → 动态 DNS | *服务器* → 动态 DNS | `vpn-sync ddns` |
 | 启动、停止、重启某个 VPN 或附加组件的服务 | VPN 的菜单；**电源** | *服务器* → 服务 | `vpn-sync service` |
 | 附加组件 | VPN 旁边的 **+** | *服务器* → 附加组件 | `vpn-sync addon` |
 | 订阅地址、设置链接、多台服务器共用一个地址 | **订阅地址…** | *设备* → 它的地址、把它加到另一台服务器上的地址里… | `vpn-sync sub` |
 | 更新：服务器工具、Xray、sing-box，或全部一起 | “流量”标签页 → **维护** | *服务器* → 更新 | `vpn-sync update` |
 | 备份与恢复 | **设置 → 备份** | 备份；*服务器* → 备份 | `backup`、`backups`、`restore` |
 | 自动备份 | **设置 → 备份**：自动备份、VPN Sync 关闭时也备份 | 备份 → 自动进行 | `backups set --every`、`backups auto on` |
+| 服务器自己发出的提醒、服务器互相监视、心跳 | **设置 → 提醒** | *服务器* → 提醒 | `vpn-sync alerts` |
 | 发生了什么，以通知的形式 | **设置 → 通用** → 通知 | *服务器* → 随时报告发生的事 | `vpn-sync events --notify` |
 | 一眼看到多少设备在线 | 菜单栏 | 多少设备在线 | `vpn-sync online` |
 | 当前网络下哪些端口可以连通 | **端口**，每 5 分钟检查一次 | 从这里能连上 VPN 端口吗？、持续检查端口… | `vpn-sync reach`、`--interval 300` |
@@ -234,8 +255,9 @@ vpn-sync version
 | 命令本身 | **工具 → 命令参考…** | 所有命令 | `vpn-sync help` |
 | 停止、启动、重启服务器；静态 IP；控制台 | **电源** | *服务器* → Lightsail | `vpn-sync aws`、`reboot` |
 | 检查整套配置 | **工具 → 检查设置…** | 体检 | `vpn-sync doctor` |
+| 有没有更新的 VPN Sync | **设置 → 通用**和服务器的**维护**卡片，其中有**发布页面**；**检查新版本**可将其关闭 | 有新版本吗？ | `vpn-sync version --latest` |
 | 运行过哪些命令 | **工具 → 命令历史…** | 历史记录 | `vpn-sync history` |
-| 添加、编辑、安装、重命名、删除服务器 | **管理服务器…** | 添加服务器…；*服务器* → 它在这台 Mac 上的条目 | `vpn-sync server` |
+| 添加、编辑、安装、重命名、删除服务器；把 VPN Sync 从服务器上撤下 | **管理服务器…**（⋯ 菜单：撤下 VPN Sync…） | 添加服务器…；*服务器* → 它在这台 Mac 上的条目 | `vpn-sync server` |
 
 三者的差别在于呈现方式，而不在于能做什么：
 
@@ -256,13 +278,15 @@ vpn-sync version
 | `server/bin/` | 服务器上的小工具：状态、用量、设备、配置文件、端口、附加组件 |
 | `server/addons/` | 每个附加组件一个脚本 |
 
-VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具。被删除的配置文件保存在服务器的 `/root/vpn-sync-backups/`。
+VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具，`vpn-sync server uninstall` 会再把它们拿掉。被删除的配置文件保存在服务器的 `/root/vpn-sync-backups/`。
 
 ## 隐私与安全
 
 - **只连接你的服务器：** 使用固定主机密钥的 SSH。VPN Sync 没有账号，没有自己的服务器，也没有遥测。
-- **它还会连接：** 添加密钥后的 Lightsail。服务器会向公共服务查询自己的 IP（checkip.amazonaws.com，其次是 ipify.org 或 no-ip.com），并从其开发者和 GitHub 下载你安装的软件。订阅使用 Let's Encrypt。Mac 大约每月从 GitHub 更新一次国家数据表。
+- **它还会连接：** 添加密钥后的 Lightsail。服务器会向公共服务查询自己的 IP（checkip.amazonaws.com，其次是 ipify.org 或 no-ip.com），并从其开发者和 GitHub 下载你安装的软件。订阅使用 Let's Encrypt。Mac 大约每月从 GitHub 更新一次国家数据表。被你设为监视另一台服务器的服务器，每分钟会连接那台服务器的 SSH 端口（不发送任何内容），设有心跳的服务器每 5 分钟获取你给它的地址。开启动态 DNS 后，服务器会在 IP 变化时以及每天一次与它的提供商（DuckDNS 或 Cloudflare 的 API）通信，开启时还会向公共 DNS 解析器（Cloudflare 和 Google 的，经 HTTPS）询问域名是否指向它。
+- **更新的 VPN Sync：** Mac 应用打开时每天一次，向 GitHub 的公开发布列表（api.github.com）询问最新一版的编号，以便在有新版本时告诉你。除这个请求外不发送任何东西：没有账号，没有令牌，没有关于你或你的服务器的任何信息。**设置 → 通用 → 检查新版本**可以把它关掉：应用不再询问，它替你运行的命令也不再询问。在终端里，`vpn-sync version --latest` 和 `vpn-sync doctor` 在你运行时才询问；`doctor` 3 秒后放弃，无法询问时不显示任何内容。iPhone 应用从不询问。
 - **国旗**来自这个离线数据表，不会在线查询任何设备地址。
+- **设备上的记录：** 出问题时（命令失败、连接被拒绝、备份没有做成），应用会向这台 Mac 或 iPhone 的系统日志写一行。服务器名称在那里标为私密，不会写入任何密钥、口令或地址。没有任何内容离开设备。在 Mac 上：`log show --last 1h --info --predicate 'subsystem == "local.vpn-sync"'`，或用“控制台”。在 iPhone 上：用线缆连接的 Mac 上的“控制台”，在搜索栏中输入 `subsystem:local.vpnsync.phone`。
 - **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥保存在钥匙串。在 iPhone 上保存在钥匙串，仅限该设备；Face ID 锁定的是应用，而不是钥匙串中的项目。
 - **iPhone 导出**经过加密（AES-GCM），口令只显示一次。
 - **备份**在 Mac 上加密（AES-256，配合 HMAC-SHA256 和 PBKDF2），其中包含服务器的全部密钥。
@@ -271,7 +295,7 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具。�
 - **更新**：Xray 和 sing-box 来自其 GitHub 发布版。服务器每天查询一次最新版本。
 - **封锁提醒**会在每台服务器上使用一个专用的 WireGuard 对端。它不是设备，也不传输流量。
 - **24 小时报告**在服务器上保留 7 天，仅 root 可读。设备地址只保留所在网段（203.0.113.0）；完整地址只在 OpenVPN 连接期间及断开后 15 分钟内保留。移除设备时，它的记录也会删除。
-- **服务器提醒**通过你选择的服务发送，该服务可以读到内容：其中有服务器和设备的名称，但没有设备的连接位置。地址保存在服务器上，仅 root 可读，不保存在 Mac 上。
+- **服务器提醒**通过你选择的服务发送，该服务可以读到内容：其中有服务器和设备的名称，但没有设备的连接位置。地址保存在服务器上，仅 root 可读，不保存在 Mac 上。心跳地址同样保存，它也是机密，显示时只露出主机部分。关于被监视服务器的提醒，用的是它在 VPN Sync 中的名称，而不是它的地址。
 - **订阅地址**包含设备的 VPN 密钥，请像密码一样对待；**新地址…** 或 `vpn-sync sub <server> rotate <device>` 可以更换。
 
 ## 需要知道的限制
@@ -283,7 +307,7 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具。�
 - **订阅**需要 TCP 80。如果被 AdGuard Home 占用，请先移除它，开启订阅后再重新安装（面板会改用 3001 端口）。
 - **OpenVPN 速度**随状态文件每分钟更新一次，连接则在几秒内显示。
 - **WireGuard 设备**最近一次握手距今不到 3 分钟时，视为已连接。
-- **手机和电视**无法远程更新：IP 变化后需要重新导入配置文件。
+- **手机和电视**无法远程更新：IP 变化后需要重新导入配置文件，除非开启了动态 DNS 且它们的配置文件里是域名。
 - **macOS** 会请求一次访问桌面文件夹和发送通知的权限。
 
 ### IKEv2（IPsec）

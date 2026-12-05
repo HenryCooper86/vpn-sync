@@ -36,6 +36,7 @@ Sync Now	vpn-sync Tokyo
 Resume	vpn-sync resume Tokyo work-laptop
 Add Device;Device name, e.g. laptop=tv9;Create	vpn-sync --add tv9 Tokyo
 2 security updates, 1 newer version;Check for Updates	vpn-sync update Tokyo check --now
+2 security updates, 1 newer version;Release Page	opens https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.99.0	menus: vpn-sync version --latest
 Traffic;Run	vpn-sync speed Tokyo --mb 20
 Traffic;Mbit/s	saves rateUnit=bits	menus: vpn-sync prefs units bits
 
@@ -85,6 +86,8 @@ Add or remove several devices|More;choose:Group by Person	saves groupByPerson=1	
 # this Mac's list of servers
 Manage servers;Rename…;New name=Kyoto;Save	vpn-sync server rename Frankfurt Kyoto
 Manage servers;Remove Oregon from VPN Sync;Remove	vpn-sync server remove Oregon
+Manage servers;Menu after Set Up…|More for Frankfurt;choose:Take VPN Sync Off…;Take Off	vpn-sync server uninstall Frankfurt --yes
+Manage servers;Menu after Set Up…|More for Frankfurt;choose:Take VPN Sync Off…;Also Remove Reality and Add-ons	vpn-sync server uninstall Frankfurt --yes --with-addons
 
 # Settings
 Settings;Dark appearance	saves appearance=dark	menus: vpn-sync prefs appearance dark
@@ -113,16 +116,24 @@ Add or remove several devices|More;choose:Batch Remove…;guest;ipad;Remove 2…
 Manage servers;Add Server…;MyServer=Kobe;203.0.113.10=203.0.113.77;Choose…;Next;Trust and Add	vpn-sync server hostkey --port 22 --host 203.0.113.77	vpn-sync server add Kobe --host 203.0.113.77 --user ubuntu --port 22 --key {file} --hostkey-line "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoDemoDemoDemoDemoDemoDemoDemoDemoDemo"	menus: vpn-sync server add Kobe --host 203.0.113.77 --key {file} --user ubuntu --port 22
 Manage servers;Edit…;IP or hostname=203.0.113.88;Save	vpn-sync server edit Frankfurt --host 203.0.113.88 --user ubuntu --port 22 --jump none --region ap-northeast-1
 Manage servers;Edit…;Turn On	vpn-sync ssh-port Frankfurt on 8447
+Manage servers;Edit…;Dynamic DNS name=mytokyo;Dynamic DNS token=demo-token-0123456789;Use This Name	vpn-sync ddns Frankfurt duckdns mytokyo
+Manage servers;Edit…;Cloudflare;Dynamic DNS name=vpn.example.com;Dynamic DNS token=demo-token-0123456789;Use This Name;Turn Off Dynamic DNS	vpn-sync ddns Frankfurt cloudflare vpn.example.com	vpn-sync ddns Frankfurt off
 Manage servers;Edit…;Fetch New Host Key…	vpn-sync server hostkey --port 22 --host 198.51.100.77	menus: vpn-sync server hostkey --host 198.51.100.77 --port 22
 Manage servers;Set Up…;Update Tools	vpn-sync server install Frankfurt --dns 3 --client client
 Add a VPN or service;Custom Script…;e.g. Outline=Mine;Choose File…;I've read this script;Run on Tokyo	vpn-sync addon Tokyo custom mine --name Mine --kind vpn --file *
 
 # Settings: what the app passes along with a command, alerts, the Lightsail key, limits
 Settings;General;Download Table	vpn-sync geo update
+Settings;General;Release Page	opens https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.99.0	menus: vpn-sync version --latest
+Settings;General;Check for new versions	saves checkNewVersions=0	only the app: the command asks GitHub only when it is run, and a terminal has no daily look
 Settings;General;Snapshot before installs and port changes;The ports Tokyo listens on|Ports;choose:Change Ports…;Port=1194;Change Ports	VPNSYNC_NO_SNAPSHOT=1 vpn-sync ports set Tokyo openvpn 1194 tcp	menus: vpn-sync ports set Tokyo openvpn 1194 tcp --no-snapshot
 Settings;General;Update OpenVPN Connect on this Mac;Sync Now	VPNSYNC_NO_APPS=1 vpn-sync Tokyo	menus: vpn-sync --no-apps Tokyo
 Settings;简体中文	saves AppleLanguages=( "zh-Hans" )	menus: vpn-sync prefs language zh
 Settings;Alerts;https://ntfy.sh/your-topic=https://ntfy.sh/demo-topic;Save and Send a Test	vpn-sync alerts Tokyo set ntfy --lang en	vpn-sync alerts Tokyo test
+Settings;Alerts;Also tell me when Frankfurt stops answering	vpn-sync alerts Tokyo watch Frankfurt
+Settings;Alerts;Also tell me when Oregon stops answering	vpn-sync alerts Tokyo unwatch Oregon
+Settings;Alerts;https://hc-ping.com/…=https://hc-ping.com/demo-id;Start Heartbeat	vpn-sync alerts Tokyo heartbeat
+Settings;Alerts;https://hc-ping.com/…=https://hc-ping.com/demo-id;Start Heartbeat;Stop Heartbeat	vpn-sync alerts Tokyo heartbeat	vpn-sync alerts Tokyo heartbeat off
 Settings;Lightsail;AKIA…=AKIAIOSFODNN7EXAMPLE;••••••••=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY;Save Key	vpn-sync aws set
 Settings;Lightsail;AKIA…=AKIAIOSFODNN7EXAMPLE;••••••••=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY;Save Key;Test	vpn-sync aws status
 Settings;Lightsail;Copy Policy	copies =menus	menus: vpn-sync aws policy

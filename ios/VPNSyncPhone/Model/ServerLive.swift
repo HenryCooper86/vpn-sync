@@ -1,12 +1,7 @@
 // One server, live: a `vpn-status --watch 3` stream over SSH while the app is open, turned
 // into who's online on which VPN, speeds, services, usage and limits, and an activity log.
 import SwiftUI
-
-/// A device on the server, from its profiles (vpn-export-profiles --list).
-struct DeviceInfo: Identifiable, Hashable {
-    let name: String
-    var id: String { name }
-}
+import os
 
 /// The icons here; the rules are in shared/DeviceKinds.swift.
 extension DeviceKind {
@@ -77,16 +72,7 @@ final class ServerLive: ObservableObject, Identifiable {
     func isOnline(_ n: String) -> Bool { state.isOnline(n) }
 
     /// Every device: its profiles, anyone connected, anyone with usage or a limit.
-    var allDevices: [DeviceInfo] {
-        var byName = Dictionary(uniqueKeysWithValues: devices.map { ($0.name, $0) })
-        let extra = onlineNames.union(usage?.usage.keys.map { $0 } ?? []).union(usage?.limits.keys.map { $0 } ?? [])
-        for n in extra where byName[n] == nil { byName[n] = DeviceInfo(name: n) }
-        return byName.values.sorted {
-            let a = isOnline($0.name), b = isOnline($1.name)
-            if a != b { return a }
-            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
-    }
+    var allDevices: [DeviceInfo] { DeviceInfo.all(devices, online: onlineNames, usage: usage) }
 
     func kind(_ n: String) -> DeviceKind { DeviceKind.of(n, platform: devInfo[n]?.platform) }
 
@@ -124,16 +110,7 @@ final class ServerLive: ObservableObject, Identifiable {
         return [e, hs].compactMap { $0 }.max()
     }
 
-    var limitAttention: (paused: Int, near: Int) {
-        guard let u = usage else { return (0, 0) }
-        let near = u.limits.filter { n, l in
-            u.paused[n] == nil && (l.tightest(u.usage[n] ?? DeviceUsage())?.fraction ?? 0) >= (usageWarnFraction ?? .infinity)
-        }.count
-        let people = u.personLimits.filter { p, l in
-            !l.pauses || !u.paused.values.contains { $0.person == p }
-        }.filter { p, l in (l.tightest(u.usage(ofPerson: p))?.fraction ?? 0) >= (usageWarnFraction ?? .infinity) }.count
-        return (u.paused.values.filter { $0.reason != "hours" }.count, near + people)
-    }
+    var limitAttention: (paused: Int, near: Int) { usage?.limitAttention(warn: usageWarnFraction) ?? (0, 0) }
 
 
     // MARK: running
@@ -179,9 +156,12 @@ final class ServerLive: ObservableObject, Identifiable {
                     }
                 }
                 if Task.isCancelled { return }
+                Log.live.error("the live stream of \(self.name, privacy: .private) ended without an error")
                 link = .retrying(String(localized: "The live view stopped."))
             } catch {
                 if Task.isCancelled { return }
+                // (a timeout here is a stream that went silent)
+                Log.live.error("the live view of \(self.name, privacy: .private) stopped: \(Log.kind(error), privacy: .public), trying again in \(delay, privacy: .public) s")
                 link = .retrying(error.localizedDescription)
                 if let open, !open.isActive || open.lookedBlocked {
                     await store.lost(name, open)          // the next one may use the other SSH port
@@ -189,6 +169,7 @@ final class ServerLive: ObservableObject, Identifiable {
                 }
                 // stopped in Lightsail, or back with a new IP (taken from Lightsail)?
                 if let i = await store.refreshInstance(name), i.isDown, !Task.isCancelled {
+                    Log.live.notice("\(self.name, privacy: .private) is \(i.state, privacy: .public) in Lightsail")
                     link = .retrying(String(localized: "The server is \(i.label)."))
                     delay = 30
                 }
@@ -216,6 +197,8 @@ final class ServerLive: ObservableObject, Identifiable {
     struct CheckResult: Equatable {
         var time = Date()
         var ip: String?
+        /// With dynamic DNS on: the name the profiles have instead of the IP
+        var host: String?
         /// Profiles on the server that still use an old address (0 = up to date)
         var staleFiles = 0
         var firstCheck = false
@@ -351,30 +334,15 @@ final class ServerLive: ObservableObject, Identifiable {
         checking = true; checkError = nil; defer { checking = false }
         var r = CheckResult()
         let out = try await store.tool(name, "/usr/local/sbin/vpn-endpoint-sync --dry-run", timeout: 60)
-        for l in out.split(separator: "\n").map(String.init) {
-            if l.hasPrefix("ENDPOINT=") { r.ip = String(l.dropFirst(9)) }
-            if l.hasPrefix("public IP is "), let n = l.split(separator: ";").last?.split(separator: " ").first.flatMap({ Int($0) }) {
-                r.staleFiles = n
-            }
-        }
+        let e = ProfileCheck.endpoint(out)
+        (r.ip, r.host, r.staleFiles) = (e.ip, e.host, e.stale)
         if let ip = r.ip { store.noteIP(name, ip) }
         // fingerprints now: device → VPN → hash
         let h = try await store.tool(name, "/usr/local/sbin/vpn-export-profiles --hashes", timeout: 30)
-        var now: [String: [String: String]] = [:]
-        for l in h.split(separator: "\n") {
-            let f = l.split(separator: "\t").map(String.init)
-            guard f.count == 4, f[0] == "FILE" else { continue }
-            now[f[1], default: [:]][f[2]] = f[3]
-        }
+        let now = ProfileCheck.hashes(h)
         if let data = UserDefaults.standard.data(forKey: hashKey),
            let before = try? JSONDecoder().decode([String: [String: String]].self, from: data) {
-            r.added = now.keys.filter { before[$0] == nil }.sorted(by: Self.order)
-            r.removed = before.keys.filter { now[$0] == nil }.sorted(by: Self.order)
-            for n in now.keys.sorted(by: Self.order) {
-                guard let b = before[n], let a = now[n] else { continue }
-                let vpns = Set(a.keys).union(b.keys).filter { a[$0] != b[$0] }.sorted().map(portLabel)
-                if !vpns.isEmpty { r.updated.append((n, vpns)) }
-            }
+            (r.added, r.removed, r.updated) = ProfileCheck.changes(before: before, now: now)
         } else {
             r.firstCheck = true
         }
@@ -390,16 +358,10 @@ final class ServerLive: ObservableObject, Identifiable {
         try await check()
     }
 
-    private static func order(_ a: String, _ b: String) -> Bool { a.localizedStandardCompare(b) == .orderedAscending }
-
     /// The device list (profiles on the server).
     func refreshDevices() async {
         guard let out = try? await store?.tool(name, "/usr/local/sbin/vpn-export-profiles --list", timeout: 30) else { return }
-        devices = out.split(separator: "\n").compactMap { l in
-            let f = l.split(separator: "\t").map(String.init)
-            guard f.count >= 5, f[0] == "DEVICE" else { return nil }
-            return DeviceInfo(name: f[1])
-        }
+        devices = DeviceInfo.parse(out)
         if store?.demo == false { UserDefaults.standard.set(devices.map(\.name), forKey: "devices.\(name)") }     // for shortcuts
     }
 

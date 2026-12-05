@@ -267,6 +267,10 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         let un = UsageState.parse("USAGEAT\t1\t2026-11-30\nUNCOUNTED\treality\nUNCOUNTED\thysteria2\n")!
         check("what isn't counted is named", un.uncountedNote, "Data on Reality and Hysteria2 isn't counted here.")
         check("nothing to name", UsageState.parse("USAGEAT\t1\t2026-11-30\n")!.uncountedNote == nil, true)
+        let d = DynamicDNS.parse("x\nDDNS\ton\tduckdns\ttokyo.duckdns.org\t203.0.113.9\t203.0.113.9\t1700000000\t-\n")
+        check("dynamic DNS", [d??.name == "tokyo.duckdns.org", d??.leadsHere == true, d??.problem == nil], [true, true, true])
+        check("dynamic DNS that failed", DynamicDNS.parse("DDNS\ton\tcloudflare\tvpn.example.com\t203.0.113.9\t-\t0\tno answer from Cloudflare")??.problem, "no answer from Cloudflare")
+        check("dynamic DNS off, or neither", [DynamicDNS.parse("DDNS\toff") == .some(nil), DynamicDNS.parse("vpn-sync: can't reach tokyo") == nil], [true, true])
         check("ssh port", [SSHPort.parse("x\nSSHPORT\ton\t8447") == .some(8447), SSHPort.parse("SSHPORT\toff") == .some(nil), SSHPort.parse("no") == nil], [true, true, true])
         let h = NetworkHistory.parse("HERE\t203.0.113.0\nNET\t203.0.113.0\twireguard\t5\t4\t900\t100\tcuts\nNET\t203.0.113.0\topenvpn\t3\t0\t900\t90\tworks\nNET\t198.51.100.0\twireguard\t1\t0\t9\t200\tfew\nNET\tx\ty\t1\t1\t1\t1\tnew\nEND\n")!
         check("networks, newest first", h.networks.map(\.name), ["198.51.100.0", "203.0.113.0"])
@@ -290,7 +294,8 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("off has no problem", Subscription().certificateProblem(now: now) == nil, true)
         let a = "https://203.0.113.1:8446/s/" + String(repeating: "aB3_-x9", count: 6) + "z"
         check("address", Subscription.address(in: "  trying 203.0.113.1  ok\n\(a)\n"), a)
-        check("another address isn't one", [Subscription.address(in: "https://evil.example:8446/s/" + String(repeating: "a", count: 43)) == nil,
+        check("with dynamic DNS, a name", Subscription.address(in: "https://tokyo.duckdns.org:8446/s/" + String(repeating: "a", count: 43)) != nil, true)
+        check("another address isn't one", [Subscription.address(in: "https://evil@example:8446/s/" + String(repeating: "a", count: 43)) == nil,
                                             Subscription.address(in: "https://203.0.113.1:8446/s/short") == nil, Subscription.address(in: "see \(a)") == nil], [true, true, true])
         check("the demo's are addresses", Subscription.address(in: DemoData.subscription("link", "tv", server: "Tokyo").joined()) != nil, true)
         check("and change", DemoData.subscription("link", "tv", server: "Tokyo") == DemoData.subscription("rotate", "tv", server: "Tokyo"), false)

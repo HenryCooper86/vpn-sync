@@ -134,6 +134,7 @@ struct UpkeepCard: View {
                         .controlSize(.small).disabled(checking || updating != nil)
                 }
             }
+            NewVersionNote()
             if let u {
                 if let t = u.toolsText {
                     row("wrench", .orange, t) {

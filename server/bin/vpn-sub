@@ -5,6 +5,9 @@
 #   vpn-sub enable LABEL --accept-tos [--port N]
 #                                   a Let's Encrypt certificate for this server's IP (needs TCP 80
 #                                   for its checks, every few days) and the file server (TCP 8446).
+#                                   With dynamic DNS on (vpn-ddns), for its name instead, and addresses
+#                                   have the name: they then outlast IP changes. Turning that on or off
+#                                   gives every address the other one once there's a certificate for it.
 #                                   --accept-tos: you accept Let's Encrypt's terms; an account is made
 #   vpn-sub disable                 everything off and deleted, every link dead
 #   vpn-sub link NAME               the device's address (made on first use); 66: it has no links to put in it
@@ -133,10 +136,12 @@ render() {
 	tidy_pages "$all"
 }
 
-lego_run() { # lego_run IP: issue, or renew when due (lego 5: `run` does both); short-lived is the only profile for IPs
-	"$LEGO" run --accept-tos --path "$ST/lego" --domains "$1" --http --profile shortlived --renew-days 3 \
+lego_run() { # lego_run ADDRESS: issue, or renew when due (lego 5: `run` does both); short-lived is the only profile for IPs
+	local p=(--profile shortlived --renew-days 3); [[ ! "$1" =~ $HOST_RE ]] || p=(--renew-days 30)
+	"$LEGO" run --accept-tos --path "$ST/lego" --domains "$1" --http "${p[@]}" \
 		--server https://acme-v02.api.letsencrypt.org/directory
 }
+due() { if [[ "$(get ip)" =~ $HOST_RE ]]; then echo $((30 * 86400)); else echo $((3 * 86400)); fi; }      # renewed this long before it ends
 # what the file server was started with: the certificate, its unit and its code
 started_with() { cat "$(cert)" "$UNIT" "$LIB_DIR/subserve.py" "$LIB_DIR/subinvite.py" 2>/dev/null | sha256sum | cut -d' ' -f1; }
 restart() { # and remember that
@@ -225,7 +230,7 @@ enable)
 	trap undo EXIT
 	id vpnsync-sub >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin vpnsync-sub
 	install -d -m 700 "$ST" "$ST/peers"; install -d -m 750 -g vpnsync-sub "$WWW"
-	ip=$(public_ipv4)
+	ip=$(profile_host)
 	printf 'label=%s\nport=%s\nip=%s\n' "$label" "$port" "$ip" > "$ST/conf"; chmod 600 "$ST/conf"
 	if [[ ! -x "$LEGO" ]]; then
 		case "$(uname -m)" in x86_64) a=amd64 ;; aarch64) a=arm64 ;; *) die "unsupported CPU" ;; esac
@@ -328,19 +333,21 @@ renew)
 	# the certificate first, outside the lock: Let's Encrypt can take minutes (TCP 80 closed), and every
 	# other change to the server would wait for it. One renewal at a time, by a lock of its own.
 	exec 8> "$ST/.renew.lock"; flock -w 600 8 || { echo "another renewal is under way" >&2; exit 75; }
-	rc=0 now=$(public_ipv4) old=$(get ip) got=""
-	moved=$([[ "$now" =~ ^[0-9.]+$ && "$now" != "$old" ]] && echo 1 || true)
-	if [[ -n "$moved" ]]; then      # new IP: a new certificate, same tokens
+	rc=0 now=$(profile_host) old=$(get ip) got=""
+	moved=$([[ ( "$now" =~ ^[0-9.]+$ || "$now" =~ $HOST_RE ) && "$now" != "$old" ]] && echo 1 || true)
+	if [[ -n "$moved" ]]; then      # new address (IP, or dynamic DNS on or off): a new certificate, same tokens
 		lego_run "$now" 8>&- && [[ -s "$(cert "$now")" ]] && got=1
-	elif (( $(ends) - $(date +%s) < 3 * 86400 )) && ! lego_run "$old" 8>&-; then
+	elif (( $(ends) - $(date +%s) < $(due) )) && ! lego_run "$old" 8>&-; then
 		fail "the certificate wasn't renewed; $([[ $(ends) == 0 ]] && echo "there's none" || date -d "@$(ends)" '+it ends %F %H:%M')"; rc=1
 	fi
 	exec 8>&-         # (before the global lock: a tool holding that may be waiting in bring_up for this one)
 	take_lock 600
 	on || { rm -rf "${ST:?}"; exit 0; }      # turned off meanwhile: what lego wrote since goes too
 	if [[ -n "$moved" ]]; then
-		# the old address stays in the settings until there is one, so this is tried again
-		if [[ -n "$got" ]]; then sed -i "s/^ip=.*/ip=$now/" "$ST/conf"; unit "$now"
+		# the old address stays in the settings until there is one, so this is tried again (also when dynamic
+		# DNS was turned on or off meanwhile)
+		if [[ "$(profile_host)" != "$now" ]]; then rc=1
+		elif [[ -n "$got" ]]; then sed -i "s/^ip=.*/ip=$now/" "$ST/conf"; unit "$now"
 		else fail "no certificate for this server's new address $now yet (is TCP 80 open?)"; rc=1; fi
 	fi
 	render

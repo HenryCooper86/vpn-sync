@@ -17,8 +17,13 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 
-OVPN_URL=https://raw.githubusercontent.com/Nyr/openvpn-install/master/openvpn-install.sh
-WG_URL=https://raw.githubusercontent.com/Nyr/wireguard-install/master/wireguard-install.sh
+# Nyr's installers run as root, so each is one commit that was read and tried here, and is checked against its
+# SHA-256 before it runs: what a server gets is what the tests ran, whatever the branch says by then. A newer one
+# comes with a newer VPN Sync (tests/server/test_pins.sh says when there is one).
+OVPN_URL=https://raw.githubusercontent.com/Nyr/openvpn-install/7ff931a00c37a6806bd1fa8cb61bf3369d963e94/openvpn-install.sh
+OVPN_SHA256=f0eec20caf429de62fde379d0fd13a8721708cee6a14cdce69b86b1a49e509f7
+WG_URL=https://raw.githubusercontent.com/Nyr/wireguard-install/775238b7f71bdb4f447179452e46eb4208a20b20/wireguard-install.sh
+WG_SHA256=14b5096b31df1750ec29660f49b50ee6490dc22521ce83222a11a6853e132b51
 
 public_ip="" ovpn_proto=tcp ovpn_port=443 wg_port=443 dns=3 client=client want_ovpn=1 want_wg=1 want_reality=0 reality_port=8443
 while [[ $# -gt 0 ]]; do
@@ -91,7 +96,16 @@ find_script() { # find_script <file>: folder holding a Nyr script, if any
 	[[ -n "$f" ]] && dirname "$f"
 	return 0
 }
-fetch() { curl -fsSL -o "$2" "$1" && chmod 700 "$2"; }
+fetch() { # fetch URL SHA256 FILE: FILE is only ever what the checksum says (one that's there stays until then)
+	local tmp have
+	tmp=$(mktemp "$3.XXXXXX") || return 1
+	if ! curl -fsSL -m 60 -o "$tmp" "$1"; then rm -f "$tmp"; echo "!! couldn't download $1" >&2; return 1; fi
+	have=$(sha256sum "$tmp" | cut -d' ' -f1)
+	if [[ "$have" != "$2" ]]; then
+		rm -f "$tmp"; echo "!! ${3##*/} isn't the one that was checked (SHA-256 $have, not $2); not running it" >&2; return 1
+	fi
+	chmod 700 "$tmp" && mv -f "$tmp" "$3"
+}
 
 if [[ -z "$public_ip" ]]; then
 	public_ip=$(curl -4 -fsS -m 10 https://checkip.amazonaws.com | tr -d '[:space:]') || die "could not detect the public IP; pass --public-ip"
@@ -102,14 +116,14 @@ if [[ -f /etc/openvpn/server/server.conf ]]; then
 	[[ -n "$OVPN_DIR" && -f "$OVPN_DIR/openvpn-install.sh" ]] || OVPN_DIR=$(find_script openvpn-install.sh)
 	if [[ -z "$OVPN_DIR" ]]; then
 		OVPN_DIR=/root/vpn-setup; install -d -m 700 "$OVPN_DIR"
-		fetch "$OVPN_URL" "$OVPN_DIR/openvpn-install.sh"
+		fetch "$OVPN_URL" "$OVPN_SHA256" "$OVPN_DIR/openvpn-install.sh"
 	fi
 	say "OpenVPN already installed ($(grep -E '^(proto|port) ' /etc/openvpn/server/server.conf | awk '{print $2}' | paste -sd ' ' -)); keeping it. Profiles: $OVPN_DIR"
 	echo "RESULT_OPENVPN=existing"
 elif [[ $want_ovpn -eq 1 ]]; then
 	OVPN_DIR=/root/vpn-setup; install -d -m 700 "$OVPN_DIR"
 	say "Installing OpenVPN ($ovpn_proto $ovpn_port) with Nyr's openvpn-install"
-	fetch "$OVPN_URL" "$OVPN_DIR/openvpn-install.sh"
+	fetch "$OVPN_URL" "$OVPN_SHA256" "$OVPN_DIR/openvpn-install.sh"
 	proto_choice=1; [[ "$ovpn_proto" == tcp ]] && proto_choice=2
 	/usr/local/lib/vpn-sync/nyr-answer.exp "$OVPN_DIR/openvpn-install.sh" "$public_ip" "$proto_choice" "$ovpn_port" "$dns" "$client" \
 		> "$OVPN_DIR/openvpn-install.log" 2>&1 || die "OpenVPN installer failed; see $OVPN_DIR/openvpn-install.log"
@@ -125,7 +139,7 @@ if [[ -f /etc/wireguard/wg0.conf ]]; then
 	[[ -n "$WG_DIR" && -f "$WG_DIR/wireguard-install.sh" ]] || WG_DIR=$(find_script wireguard-install.sh)
 	if [[ -z "$WG_DIR" ]]; then
 		WG_DIR=/root/vpn-setup; install -d -m 700 "$WG_DIR"
-		fetch "$WG_URL" "$WG_DIR/wireguard-install.sh"
+		fetch "$WG_URL" "$WG_SHA256" "$WG_DIR/wireguard-install.sh"
 	fi
 	say "WireGuard already installed (port $(awk -F' = ' '/^ListenPort/{print $2}' /etc/wireguard/wg0.conf)); keeping it. Profiles: $WG_DIR"
 	echo "RESULT_WIREGUARD=existing"
@@ -136,7 +150,7 @@ elif [[ $want_wg -eq 1 ]]; then
 	fi
 	WG_DIR=/root/vpn-setup; install -d -m 700 "$WG_DIR"
 	say "Installing WireGuard (udp $wg_port) with Nyr's wireguard-install"
-	fetch "$WG_URL" "$WG_DIR/wireguard-install.sh"
+	fetch "$WG_URL" "$WG_SHA256" "$WG_DIR/wireguard-install.sh"
 	/usr/local/lib/vpn-sync/nyr-answer.exp "$WG_DIR/wireguard-install.sh" "$public_ip" 1 "$wg_port" "$dns" "$client" \
 		> "$WG_DIR/wireguard-install.log" 2>&1 || die "WireGuard installer failed; see $WG_DIR/wireguard-install.log"
 	[[ -f /etc/wireguard/wg0.conf ]] || die "WireGuard installer finished but no wg0.conf; see $WG_DIR/wireguard-install.log"

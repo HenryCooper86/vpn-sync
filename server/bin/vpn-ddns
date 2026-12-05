@@ -1,0 +1,260 @@
+#!/usr/bin/env bash
+# vpn-ddns — dynamic DNS: a name that follows this server's IP, in every profile and link instead of the IP.
+#   vpn-ddns status                         DDNS on <provider> <name> <IP> <what the name leads to|-> <last update
+#                                           epoch|0> <problem|-> | DDNS off      (tab separated)
+#   vpn-ddns set duckdns NAME < TOKEN       NAME or NAME.duckdns.org, and the account's token
+#   vpn-ddns set cloudflare HOST < TOKEN    a host name in a zone on Cloudflare, and an API token that may edit
+#                                           that zone's DNS (Zone > DNS > Edit)
+#   vpn-ddns update [--ip IP]               the name to the IP when that moved, and once a day (vpn-endpoint-sync
+#                                           runs it, at boot and every 15 minutes)
+#   vpn-ddns off                            profiles and links get the IP again; the token goes, the name is left
+#                                           where it points
+# Exit codes: 0 ok, 64 usage, 65 refused (name or token), 69 no answer, 70 the name doesn't lead here (yet),
+# 75 busy, 1 something else. Nothing has changed when it fails.
+#
+# set first points the name at this server, and waits until it leads here for this server's resolver and a
+# public one. Only then do profiles, links, setup pages and subscriptions get it: all of them or none (a copy
+# is kept, and put back when anything fails). Devices keep working with the profiles they have until the IP
+# changes; they need the new ones once. The token is read from stdin, and is in no argument, log or output.
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
+require_root
+SBIN=/usr/local/sbin
+LOCK=${VPN_DDNS_LOCK:-/run/vpn-ddns.lock}
+WAIT=${VPN_DDNS_WAIT:-180}           # seconds the name may take to lead here
+DUCK=${VPN_DDNS_DUCKDNS:-https://www.duckdns.org/update}
+CF=${VPN_DDNS_CLOUDFLARE:-https://api.cloudflare.com/client/v4}
+RESOLVERS=${VPN_DDNS_RESOLVERS:-https://cloudflare-dns.com/dns-query https://dns.google/resolve}
+ipv4_re='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
+die() { echo "vpn-ddns: $1" >&2; exit "${2:-1}"; }
+usage() { show_usage >&2; exit 64; }
+conf_get() { awk -F= -v k="$1" '$1==k { sub(/^[^=]*=/, ""); print; exit }' "$DDNS_CONF" 2>/dev/null || true; }
+state_get() { awk -F= -v k="$1" '$1==k { sub(/^[^=]*=/, ""); print; exit }' "$DDNS_STATE" 2>/dev/null || true; }
+state_put() { # state_put IP AT ERROR SINCE
+	mkdir -p "${DDNS_STATE%/*}"
+	printf 'ip=%s\nat=%s\nerror=%s\nsince=%s\n' "$@" > "$DDNS_STATE.new" && mv "$DDNS_STATE.new" "$DDNS_STATE"
+}
+title() { case "$provider" in duckdns) echo DuckDNS ;; *) echo Cloudflare ;; esac; }
+detect_ip() { "$SBIN/vpn-endpoint-sync" --print-ip 2>/dev/null | sed -n 's/^ENDPOINT=//p'; }
+
+# ---- the providers. Each prints why it failed (never the token), and returns 65 refused or 69 no answer.
+# The token goes to curl in its settings on stdin, not in its arguments.
+push() { # push IP: the name to IP
+	case "$provider" in
+		duckdns) duck "$1" ;;
+		cloudflare) cf_push "$1" ;;
+	esac
+}
+duck() {
+	local out
+	out=$(printf 'url = "%s?domains=%s&token=%s&ip=%s"\n' "$DUCK" "${name%.duckdns.org}" "$token" "$1" | curl -sS -m 20 -K - 2>/dev/null) \
+		|| { echo "no answer from DuckDNS"; return 69; }
+	[[ "$out" == OK* ]] || { echo "DuckDNS refused the update: is the name in the account whose token this is?"; return 65; }
+}
+cf() { # cf METHOD PATH [JSON]: the answer, and its HTTP status on a last line of its own
+	printf 'header = "Authorization: Bearer %s"\n' "$token" \
+		| curl -sS -m 20 -K - -X "$1" -H 'Content-Type: application/json' ${3:+--data "$3"} -w '\n%{http_code}' "$CF$2" 2>/dev/null
+}
+cf_read() { # cf_read < ANSWER: the first result's id ("" when none), or why not
+	python3 -I -c '
+import json, sys
+body, _, code = sys.stdin.read().rstrip("\n").rpartition("\n")
+try: d = json.loads(body)
+except ValueError: d = {}
+d = d if isinstance(d, dict) else {}
+errs = [e for e in d.get("errors") or [] if isinstance(e, dict)]
+if code in ("401", "403") or any(e.get("code") in (1000, 6003, 6111, 9106, 9109, 10000) for e in errs):
+    print("Cloudflare refused the token: it needs Zone > DNS > Edit on this name'"'"'s zone"); sys.exit(65)
+if not d.get("success"):
+    m = "".join(c for c in "; ".join(str(e.get("message", ""))[:120] for e in errs) if c.isprintable() and c != "\t")
+    print(("Cloudflare refused the update" + (": " + m if m else "")) if code.isdigit() and code != "000" else "no answer from Cloudflare")
+    sys.exit(65 if code.isdigit() and code != "000" else 69)
+r = d.get("result")
+i = r[0].get("id", "") if isinstance(r, list) and r and isinstance(r[0], dict) else r.get("id", "") if isinstance(r, dict) else ""
+print(i if all(c in "0123456789abcdef" for c in i) and len(i) <= 64 else "")'
+}
+cf_zone() { # the id of the name's zone: the longest of the name and its parents that the token's account has
+	local z=$name out id rc
+	while [[ "$z" == *.* ]]; do
+		out=$(cf GET "/zones?name=$z") || { echo "no answer from Cloudflare"; return 69; }
+		rc=0; id=$(cf_read <<< "$out") || rc=$?
+		[[ $rc -eq 0 ]] || { echo "$id"; return $rc; }
+		[[ -z "$id" ]] || { echo "$id"; return 0; }
+		z=${z#*.}
+	done
+	echo "Cloudflare has no zone for $name that this token may change"; return 65
+}
+cf_push() {
+	local out rid rc=0 data
+	[[ -n "$zone" ]] || { zone=$(cf_zone) || return $?; }
+	out=$(cf GET "/zones/$zone/dns_records?type=A&name=$name") || { echo "no answer from Cloudflare"; return 69; }
+	rid=$(cf_read <<< "$out") || { rc=$?; echo "$rid"; return $rc; }
+	data=$(printf '{"type":"A","name":"%s","content":"%s","ttl":60,"proxied":false}' "$name" "$1")
+	if [[ -n "$rid" ]]; then out=$(cf PUT "/zones/$zone/dns_records/$rid" "$data") || { echo "no answer from Cloudflare"; return 69; }
+	else out=$(cf POST "/zones/$zone/dns_records" "$data") || { echo "no answer from Cloudflare"; return 69; }; fi
+	rid=$(cf_read <<< "$out") || { rc=$?; echo "$rid"; return $rc; }
+}
+
+# ---- where the name leads
+leads() { getent ahostsv4 "$1" 2>/dev/null | awk '{print $1}' | sort -u || true; }
+public_leads() { # what public resolvers say, asked directly (DNS over HTTPS)
+	local r
+	for r in $RESOLVERS; do
+		curl -sS -m 10 -H 'accept: application/dns-json' "$r?name=$1&type=A" 2>/dev/null | python3 -I -c '
+import json, re, sys
+try: d = json.load(sys.stdin)
+except ValueError: sys.exit()
+for a in (d.get("Answer") or []) if isinstance(d, dict) else []:
+    if isinstance(a, dict) and a.get("type") == 1 and re.fullmatch(r"[0-9.]{7,15}", str(a.get("data"))): print(a["data"])' || true
+	done | sort -u
+}
+wait_here() { # wait_here NAME IP: until the name leads to IP for this server and a public resolver, WAIT seconds at most
+	local end=$(( $(date +%s) + WAIT )) said=""
+	while :; do
+		if has_line "$2" "$(leads "$1")" && has_line "$2" "$(public_leads "$1")"; then return 0; fi
+		(( $(date +%s) < end )) || return 1
+		[[ -n "$said" ]] || { echo "waiting for $1 to lead to $2 (up to $(( (WAIT + 59) / 60 )) minutes)"; said=1; }
+		sleep "$(( WAIT < 10 ? 1 : 10 ))"
+	done
+}
+
+# ---- every profile and link to one address, all of them or none
+# What a switch can change: the profiles, their QR codes, the templates for new devices, the links and
+# AmneziaWG's profiles (with theirs), and the settings. A copy goes to the backups first; anything that stops
+# it half way puts the copy back, and when all went well the copy goes. The settings, which have the token,
+# are never in it: what they were is kept here until then. (Should even that stop, the settings decide: vpn-endpoint-sync makes every
+# profile what they say at its next run, as it never keeps a name of this tool's.)
+SNAP="" WAS_CONF=""
+made() { local f; for f in "$REALITY_DIR" "$LINKS_DIR"; do echo "$f"; done; wg_profiles | sed 's/\.conf$/-wireguard-qr.png/'; }
+switch() { # switch IP [NEW SETTINGS]: without settings, off
+	local ip="$1" f out
+	ensure_backup_dir
+	WAS_CONF=$(cat "$DDNS_CONF" 2>/dev/null || true)
+	SNAP=$(mktemp -d "$BACKUP_DIR/ddns-$(date +%Y%m%d-%H%M%S)-XXXX")
+	{ for f in "$OVPN_TEMPLATE" "$WG_CONF"; do [[ ! -e "$f" ]] || echo "$f"; done; ovpn_profiles; wg_profiles
+	  while IFS= read -r f; do [[ ! -e "$f" ]] || echo "$f"; done < <(made); } > "$SNAP/list"
+	tar -cpPf "$SNAP/files.tar" -T "$SNAP/list" 2>/dev/null || { rm -rf "$SNAP"; SNAP=""; die "couldn't keep a copy of the profiles; nothing was changed"; }
+	trap back EXIT; trap 'exit 130' INT TERM HUP
+	if [[ -n "${2:-}" ]]; then
+		has_line "$name" "$(cat "$DDNS_NAMES" 2>/dev/null)" || echo "$name" >> "$DDNS_NAMES"
+		install -d -m 755 "${DDNS_CONF%/*}"
+		( umask 077; printf '%s\n' "$2" > "$DDNS_CONF.new" ); mv "$DDNS_CONF.new" "$DDNS_CONF"
+	else
+		rm -f "$DDNS_CONF"
+	fi
+	out=$("$SBIN/vpn-endpoint-sync" --ip "$ip" 2>&1) || { printf '%s\n' "$out" | grep -vE '^(HOST|ENDPOINT)=' >&2; exit 1; }
+	printf '%s\n' "$out" | grep -vE '^(HOST|ENDPOINT)=|^up to date' || true
+	all_there "$ip" || { echo "vpn-ddns: not every profile and link has $(profile_host "$ip") after that" >&2; exit 1; }
+	trap - EXIT INT TERM HUP; rm -rf "${SNAP:?}"; SNAP=""
+}
+all_there() { "$SBIN/vpn-endpoint-sync" --dry-run --ip "$1" 2>/dev/null | grep -q '^up to date: all configs use '; }
+back() {
+	local rc=$? ip
+	[[ -n "$SNAP" ]] || return 0
+	trap '' INT TERM HUP
+	ip=$(cat /var/lib/vpn-sync/endpoint 2>/dev/null || true)
+	echo "vpn-ddns: stopped half way; every profile and link goes back as it was" >&2
+	{ made | while IFS= read -r f; do rm -rf "${f:?}"; done; } 2>/dev/null || true
+	rm -f "$DDNS_CONF" "$DDNS_CONF.new"
+	[[ -z "$WAS_CONF" ]] || ( umask 077; printf '%s\n' "$WAS_CONF" > "$DDNS_CONF" )
+	if tar -xpPf "$SNAP/files.tar" 2>/dev/null && all_there "$ip"; then
+		echo "  they are (a copy stays in $SNAP)" >&2
+	else
+		echo "  ! not all of them: making them all the same now (a copy is in $SNAP)" >&2
+		"$SBIN/vpn-endpoint-sync" ${ip:+--ip "$ip"} >/dev/null 2>&1 || echo "  ! that didn't work either: run vpn-endpoint-sync" >&2
+	fi
+	exit $(( rc == 0 ? 1 : rc ))
+}
+
+# after a switch: the subscriptions and setup pages get it (vpn-endpoint-sync has asked for a certificate for
+# the subscriptions' new address)
+after() {
+	sub_refresh
+	if sub_on && [[ "$(sub_get ip)" != "$(profile_host "$1")" ]]; then
+		echo "subscription addresses become https://$(profile_host "$1"):$(sub_get port)/… once there is a certificate for it (a few minutes): devices that use one need it again, once (vpn-sync sub)"
+	fi
+}
+
+case "${1:-status}" in
+status)
+	name=$(ddns_name)
+	if [[ -z "$name" ]]; then printf 'DDNS\toff\n'; exit 0; fi
+	to=$(leads "$name" | paste -sd, -) err=$(state_get error)
+	printf 'DDNS\ton\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(conf_get provider)" "$name" "$(cat /var/lib/vpn-sync/endpoint 2>/dev/null || echo -)" \
+		"${to:--}" "$(state_get at | tr -cd 0-9 | sed 's/^$/0/')" "${err:--}" ;;
+set)
+	[[ $# -eq 3 ]] || usage
+	provider="$2" zone=""
+	case "$provider" in
+		duckdns) name=${3,,}; name=${name%.duckdns.org}; [[ "$name" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || die "not a DuckDNS name: $3" 64; name+=.duckdns.org ;;
+		cloudflare) name=${3,,}; name=${name%.}; [[ "$name" =~ $HOST_RE ]] || die "not a host name: $3" 64 ;;
+		*) usage ;;
+	esac
+	token=$(head -c 1000 | tr -d '[:space:]')
+	[[ "$token" =~ ^[A-Za-z0-9_-]{20,200}$ ]] || die "the token goes on stdin (letters, digits, - and _)" 64
+	exec 8> "$LOCK"; flock -n 8 || die "dynamic DNS is being changed already" 75
+	ip=$(detect_ip); [[ "$ip" =~ $ipv4_re ]] || die "couldn't tell this server's public IPv4; nothing was changed" 69
+	# first the provider, then the name has to lead here: nothing on this server changes before both
+	rc=0
+	if [[ "$provider" == cloudflare ]]; then zone=$(cf_zone) || rc=$?; [[ $rc -eq 0 ]] || die "$zone; nothing was changed" "$rc"; fi
+	why=$(push "$ip") || rc=$?
+	[[ $rc -eq 0 ]] || die "$why; nothing was changed" "$rc"
+	echo "$(title) points $name at $ip"
+	if ! wait_here "$name" "$ip"; then
+		l=$(leads "$name" | paste -sd, -) p=$(public_leads "$name" | paste -sd, -)
+		die "$name doesn't lead to $ip yet (this server's resolver says ${l:-nothing}, public ones ${p:-nothing}); nothing was changed: try again in a few minutes" 70
+	fi
+	echo "$name leads here"
+	take_lock
+	switch "$ip" "$(printf 'provider=%s\nname=%s\ntoken=%s\nzone=%s' "$provider" "$name" "$token" "$zone")"
+	state_put "$ip" "$(date +%s)" "" ""
+	logger -t vpn-sync "dynamic DNS on: profiles and links use $name" 2>/dev/null || true
+	echo "dynamic DNS is on: profiles and links use $name"
+	echo "devices keep working with the profiles they have until the IP changes: each needs its new profile once"
+	after "$ip"
+	drop_lock ;;
+update)
+	ip=""
+	case "${2:-}" in --ip) ip="${3:-}"; [[ "$ip" =~ $ipv4_re ]] || usage ;; "") ;; *) usage ;; esac
+	name=$(ddns_name); [[ -n "$name" ]] || exit 0
+	provider=$(conf_get provider) token=$(conf_get token) zone=$(conf_get zone)
+	[[ "$zone" =~ ^[0-9a-f]{0,64}$ ]] || zone=""
+	exec 8> "$LOCK"; flock -n 8 || exit 0
+	[[ -n "$ip" ]] || ip=$(detect_ip)
+	[[ "$ip" =~ $ipv4_re ]] || exit 0
+	last=$(state_get ip) at=$(state_get at) err=$(state_get error) since=$(state_get since)
+	[[ "$at" =~ ^[0-9]+$ ]] || at=0
+	# (also when the name leads elsewhere: someone changed it)
+	if [[ "$last" == "$ip" && -z "$err" ]] && (( $(date +%s) - at < 86400 )) && has_line "$ip" "$(leads "$name")"; then exit 0; fi
+	rc=0; why=$(push "$ip") || rc=$?
+	if [[ $rc -eq 0 ]]; then
+		state_put "$ip" "$(date +%s)" "" ""
+		if [[ "$last" != "$ip" || -n "$err" ]]; then
+			echo "dynamic DNS: $name now leads to $ip"
+			logger -t vpn-sync "dynamic DNS: $name now leads to $ip" 2>/dev/null || true
+		fi
+	else
+		state_put "$last" "$at" "$why" "${since:-$(date +%s)}"
+		logger -t vpn-sync -p user.err "dynamic DNS: $name couldn't be pointed at $ip: $why" 2>/dev/null || true
+		echo "! dynamic DNS: $name couldn't be pointed at $ip: $why (tried again in 15 minutes)" >&2
+		exit 1
+	fi ;;
+off)
+	[[ $# -eq 1 ]] || usage
+	name=$(ddns_name)
+	[[ -n "$name" ]] || { echo "dynamic DNS is off"; exit 0; }
+	exec 8> "$LOCK"; flock -w 60 8 || die "dynamic DNS is being changed already" 75
+	ip=$(detect_ip); [[ "$ip" =~ $ipv4_re ]] || ip=$(cat /var/lib/vpn-sync/endpoint 2>/dev/null || true)
+	[[ "$ip" =~ $ipv4_re ]] || die "couldn't tell this server's public IPv4; nothing was changed" 69
+	take_lock
+	switch "$ip"
+	rm -f "$DDNS_STATE"
+	logger -t vpn-sync "dynamic DNS off: profiles and links use $ip" 2>/dev/null || true
+	echo "dynamic DNS is off: profiles and links use $ip again; $name still leads to it until you change it"
+	echo "devices keep working with the profiles they have until the IP changes: each needs its new profile once"
+	after "$ip"
+	drop_lock ;;
+-h|--help) show_usage ;;
+*) usage ;;
+esac

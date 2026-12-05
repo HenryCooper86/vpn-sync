@@ -2,12 +2,21 @@
 # Tests for server/bin/vpn-usage, in a throwaway container with a made-up server:
 #   tests/test_vpn_usage.sh            (needs docker)
 # Inside the container it runs the tool itself with stand-ins for wg, logger and (where it matters) the clock,
-# and real iptables. All of it once with mawk and once with gawk.
+# and real iptables. All of it once with mawk and once with gawk (where there's a mawk), on Debian, Ubuntu,
+# AlmaLinux and Fedora.
 set -euo pipefail
 if [[ "${1:-}" != --inside ]]; then
-	cd "$(dirname "$0")/.."
-	exec docker run --rm --name "vpnsync-feat-usage-$$" --cap-add NET_ADMIN -v "$PWD:/repo:ro" debian:12 bash -c \
-		'(apt-get update && apt-get install -y iptables iproute2 procps python3 tzdata gawk) >/dev/null 2>&1 || { echo "no packages"; exit 1; }; bash /repo/tests/test_vpn_usage.sh --inside'
+	cd "$(dirname "$0")/.."; rc=0
+	for img in debian:12 debian:13 ubuntu:26.04 almalinux:10 fedora; do
+		echo "======== $img"
+		case $img in
+		debian*|ubuntu*) get='apt-get update && apt-get install -y iptables iproute2 procps python3 tzdata gawk' ;;
+		*) get='dnf install -y iptables-nft iproute procps-ng python3 tzdata gawk findutils' ;;
+		esac
+		docker run --rm --name "vpnsync-feat-usage-$$" --cap-add NET_ADMIN -v "$PWD:/repo:ro" "$img" bash -c \
+			"($get) >/dev/null 2>&1 || { echo 'no packages'; exit 1; }; bash /repo/tests/test_vpn_usage.sh --inside" || rc=1
+	done
+	exit $rc
 fi
 if [[ -z "${2:-}" ]]; then
 	rc=0

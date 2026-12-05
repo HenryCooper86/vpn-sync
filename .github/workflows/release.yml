@@ -1,0 +1,67 @@
+# A published release gets the Mac app to download: built here, zipped, with a SHA256SUMS file next to it.
+# The app is signed ad hoc (there is no Developer ID certificate), so macOS asks the person to allow it once.
+# "Run workflow" with a tag does the same for a release that is already out.
+name: Release
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release's tag (vX.Y.Z), for a release that already exists"
+        type: string
+        required: true
+permissions: {}
+concurrency:
+  group: release-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  app:
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions:
+      contents: write   # to put the files on the release; nothing else here writes
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.event.release.tag_name }}
+      - name: The tag and the versions agree
+        run: |
+          # (the tag comes in through the environment, never pasted into the script)
+          [[ "$TAG" =~ ^v([0-9]+(\.[0-9]+){1,3})$ ]] || { echo "::error::the tag '$TAG' isn't a version tag (vX.Y.Z)"; exit 1; }
+          v="${BASH_REMATCH[1]}"
+          server=$(tr -d '[:space:]' < server/lib/VERSION)
+          mac=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' app/Info.plist)
+          # the app is what is released, so its version is the tag; the server tools may be an older fix of the same x.y (tests/test_version.py)
+          [ "$mac" = "$v" ] || { echo "::error::the tag is $TAG but app/Info.plist says $mac"; exit 1; }
+          IFS=. read -r a b _ <<< "$v"; IFS=. read -r c d _ <<< "$server"
+          [ "$a.$b" = "$c.$d" ] && [ "$(printf '%s\n%s\n' "$server" "$v" | sort -V | tail -n 1)" = "$v" ] \
+            || { echo "::error::the tag is $TAG but server/lib/VERSION says $server"; exit 1; }
+          echo "version=$v" >> "$GITHUB_ENV"
+      - name: The newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"; xcodebuild -version
+      - name: The Mac app, for Apple silicon and Intel
+        run: app/build.sh --no-install --out "$RUNNER_TEMP/out"
+      - name: Zip it and check it
+        run: |
+          mkdir release
+          zip="VPN-Sync-$version.zip"
+          # (ditto, not zip: the signature is in the app's files and their attributes, and they have to come through)
+          ditto -c -k --keepParent "$RUNNER_TEMP/out/VPN Sync.app" "release/$zip"
+          lipo -archs "$RUNNER_TEMP/out/VPN Sync.app/Contents/MacOS/VPNSync"
+          mkdir check
+          ditto -x -k "release/$zip" check
+          codesign --verify --deep --strict "check/VPN Sync.app"
+          (cd release && shasum -a 256 "$zip" > SHA256SUMS && cat SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+      - name: Put them on the release
+        run: gh release upload "$TAG" "release/VPN-Sync-$version.zip" release/SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+      - name: The Homebrew formula for this release, to copy into the tap (nothing is pushed)
+        run: |
+          cp packaging/homebrew/vpn-sync.rb "$RUNNER_TEMP/vpn-sync.rb"
+          packaging/homebrew/update-formula.sh "$TAG" "$RUNNER_TEMP/vpn-sync.rb"
+          echo "---- Formula/vpn-sync.rb in HenryCooper86/homebrew-vpn-sync ----"
+          cat "$RUNNER_TEMP/vpn-sync.rb"

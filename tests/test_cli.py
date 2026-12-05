@@ -16,8 +16,9 @@ d = os.environ["FAKE"]; a = sys.argv[1:]; i = 0; opts = []
 while i < len(a) and a[i].startswith("-"):
     opts.append(a[i + 1]); i += 2
 target, cmd = a[i], " ".join(a[i + 1:])
-if cmd.endswith("vpn-notify set"): open(d + "/stdin", "w").write(sys.stdin.read())
-if cmd.endswith("vpn-backup restore"): open(d + "/restored", "wb").write(sys.stdin.buffer.read())
+if cmd.endswith(("vpn-notify set", "vpn-notify heartbeat set")): open(d + "/stdin", "w").write(sys.stdin.read())
+if "/vpn-ddns set " in cmd: open(d + "/stdin", "w").write(sys.stdin.read())
+if re.search(r"vpn-backup restore( --label \S+)?$", cmd): open(d + "/restored", "wb").write(sys.stdin.buffer.read())
 if "tar xzf - -C /tmp/vpn-sync-bundle" in cmd: sys.stdin.buffer.read()
 with open(d + "/ssh.log", "a") as f: f.write(json.dumps([target, opts, cmd]) + "\n")
 if os.path.exists(d + "/blocked"):       # "address:port" a line that no answer comes from; a jump server's counts too
@@ -69,6 +70,12 @@ case "$1" in
 esac
 '''
 NOTHING = "#!/bin/sh\nexit 44\n"
+# curl: nothing, but for GitHub's list of releases, which it answers from $FAKE/latest.json when a test put one there; every call is in curl.log
+CURL = '''#!/bin/sh
+for a in "$@"; do printf "%s\\t" "$a" >> "$FAKE/curl.log"; done; echo >> "$FAKE/curl.log"
+case "$*" in *api.github.com/repos/HenryCooper86/vpn-sync/releases/latest*) [ -f "$FAKE/latest.json" ] && exec cat "$FAKE/latest.json" ;; esac
+exit 44
+'''
 # (saved choices, in $FAKE/defaults.json; what it prints is what the real one prints)
 DEFAULTS = '''#!/usr/bin/python3 -I
 import json, os, sys
@@ -117,7 +124,7 @@ fi
 
 
 def setUpModule():
-    for n, text in (("ssh", SSH), ("aws", AWS), ("ssh-keyscan", KEYSCAN), ("security", KEYCHAIN), ("curl", NOTHING), ("open", OPENER), ("pbcopy", PBCOPY), ("launchctl", NOTED), ("osascript", NOTED), ("defaults", DEFAULTS)):
+    for n, text in (("ssh", SSH), ("aws", AWS), ("ssh-keyscan", KEYSCAN), ("security", KEYCHAIN), ("curl", CURL), ("open", OPENER), ("pbcopy", PBCOPY), ("launchctl", NOTED), ("osascript", NOTED), ("defaults", DEFAULTS)):
         p = os.path.join(FAKE, n)
         with open(p, "w") as f: f.write(text)
         os.chmod(p, 0o755)
@@ -168,13 +175,19 @@ class CLI_(unittest.TestCase):
         p = os.path.join(self.fake, name + ".log")
         return self.get(p).splitlines() if os.path.exists(p) else []
 
-    def run_cli(self, *args, stdin="", cwd=None, more=None):
+    def run_cli(self, *args, stdin="", cwd=None, more=None, split=False):
         env = {"PATH": FAKE + ":/usr/bin:/bin:/usr/sbin:/sbin", "HOME": self.home, "TMPDIR": self.home + "/tmp", "FAKE": self.fake,
                "VPNSYNC_NO_MUX": self.no_mux, "VPNSYNC_RETRY": "0", "LANG": self.lang, "VPN_SYNC_APP": self.home + "/no app"}
         env.update(more or {})
-        r = subprocess.run(["/bin/bash", CLI, *args], input=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        r = subprocess.run(["/bin/bash", CLI, *args], input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE if split else subprocess.STDOUT,
                            universal_newlines=True, encoding="utf-8", env=env, cwd=cwd or self.home, timeout=60)
-        return r.returncode, r.stdout
+        return (r.returncode, r.stdout, r.stderr) if split else (r.returncode, r.stdout)
+
+    def json_of(self, *args, rc=0, more=None):
+        """--json: stdout is one JSON document and nothing else; the exit code is what the text's is."""
+        code, out, err = self.run_cli(*args, "--json", more=more, split=True)
+        self.assertEqual(code, rc, out + err)
+        return json.loads(out)
     no_mux, lang = "1", "en_US.UTF-8"
 
     def server(self, name, alias=None, host="203.0.113.1", region="", extra=""):
@@ -334,6 +347,89 @@ class Servers(CLI_):
         self.bundle("1.3.0")
         for a in ("version", "--version"): self.assertEqual(self.run_cli(a), (0, "vpn-sync 1.3.0\n"))
 
+    def test_json_server_list_and_version(self):
+        self.server("tokyo"); self.server("home", host="203.0.113.2", extra="JUMP=tokyo\n"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.1")
+        self.assertEqual(self.json_of("server", "list"), {"servers": [{"name": "home", "host": "203.0.113.2", "last_ip": None, "user": "root", "jump": "tokyo"},
+                                                                     {"name": "tokyo", "host": "203.0.113.1", "last_ip": "203.0.113.1", "user": "root", "jump": None}]})
+        self.assertEqual(self.json_of("server", "list")["servers"][1]["name"], "tokyo")
+        self.assertEqual(self.run_cli("server", "list", "--json", "x")[0], 1)
+        self.assertEqual(self.json_of("version"), {"version": None}); self.bundle("1.3.0")
+        self.assertEqual(self.json_of("version"), {"version": "1.3.0"}); self.assertEqual(self.json_of("--version"), {"version": "1.3.0"})
+        self.assertEqual(self.run_cli("version", "--nonsense")[0], 1)
+        self.assertEqual(self.log("ssh"), [])
+
+    def latest(self, tag):
+        self.put(self.fake + "/latest.json", json.dumps({"url": "https://api.github.com/x", "tag_name": tag, "name": "VPN Sync " + tag, "draft": False}))
+
+    def test_version_latest(self):
+        self.bundle("1.5.0")
+        # without a way to ask: the version, one line of its own, and 1; nothing is asked unless it's wanted
+        self.assertEqual(self.run_cli("version"), (0, "vpn-sync 1.5.0\n")); self.assertEqual(self.log("curl"), [])
+        rc, out, err = self.run_cli("version", "--latest", split=True); self.assertEqual((rc, out), (1, "vpn-sync 1.5.0\n")); self.assertEqual(err, "vpn-sync: couldn't ask GitHub for the newest version (is this Mac online?)\n")
+        # what is asked: one request for the public list of releases, over https, with a short timeout and nothing else
+        (asked,) = self.log("curl"); self.assertEqual(asked.split("\t")[:-1][-1], "https://api.github.com/repos/HenryCooper86/vpn-sync/releases/latest")
+        self.assertIn("--proto\t=https\t", asked); self.assertRegex(asked, r"\t-m\t6\t"); self.assertNotRegex(asked, r"(?i)authorization|token|--data|-d\t|-u\t|--user|-K\t|cookie|-e\t")
+        self.latest("v1.6.0"); self.put(self.fake + "/curl.log", "")
+        text = "vpn-sync 1.5.0\n  1.6.0 is out (this is 1.5.0): https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0\n  to update: the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it\n"
+        self.assertEqual(self.run_cli("version", "--latest"), (0, text)); self.assertEqual(self.run_cli("version", "--json", "--latest")[0], 0)
+        self.latest("1.5.0"); self.assertEqual(self.run_cli("version", "--latest"), (0, "vpn-sync 1.5.0\n  this is the newest version\n"))
+        self.latest("v1.4.0"); self.assertEqual(self.run_cli("version", "--latest"), (0, "vpn-sync 1.5.0\n  this is newer than the newest release (1.4.0)\n"))
+        self.latest("v1.10.0"); self.assertIn("1.10.0 is out", self.run_cli("version", "--latest")[1])
+        for bad in ("latest", "", "v1.6; rm -rf /"): self.latest(bad); self.assertEqual(self.run_cli("version", "--latest")[0], 1, bad)
+        self.put(self.fake + "/latest.json", "<html>"); self.assertEqual(self.run_cli("version", "--latest")[0], 1)
+        # as JSON: what it asked and what it found, in numbers and words a script can read; one that can't ask has "error", and 1
+        self.latest("v1.6.0"); got = self.json_of("version", "--latest")
+        self.assertEqual(got, {"version": "1.5.0", "latest": "1.6.0", "newer": True, "url": "https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0", "error": None})
+        self.latest("v1.5.0"); got = self.json_of("version", "--latest"); self.assertEqual((got["newer"], got["url"]), (False, None))
+        os.remove(self.fake + "/latest.json"); rc, out, err = self.run_cli("version", "--latest", "--json", split=True); self.assertEqual(rc, 1)
+        self.assertEqual(json.loads(out), {"version": "1.5.0", "latest": None, "newer": None, "url": None, "error": "couldn't ask GitHub for the newest version (is this Mac online?)"})
+        # a Mac without the tools can still ask what is out
+        shutil.rmtree(self.home + "/.local/share"); self.latest("v1.6.0"); rc, out = self.run_cli("version", "--latest"); self.assertEqual(rc, 0); self.assertIn("the newest version is 1.6.0", out)
+        self.assertEqual(self.run_cli("version", "--now")[0], 1); self.assertEqual(self.run_cli("version", "--latest", "x")[0], 1)
+
+    def test_doctor_says_when_a_newer_version_is_out(self):
+        self.bundle("1.3.0"); self.server("tokyo"); self.ssh([self.answers()])
+        note = "  --  vpn-sync 1.6.0 is out (this is 1.3.0): https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0 (to update: the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it)\n"
+        # not online: nothing is said, and it is as it was
+        rc, out = self.run_cli("doctor"); self.assertEqual(rc, 0, out); self.assertNotIn("is out", out); self.assertTrue(out.endswith("\nNothing to fix.\n"), out)
+        (asked,) = self.log("curl"); self.assertRegex(asked, r"\t-m\t3\t"); self.assertRegex(asked, r"--connect-timeout\t3\t")
+        self.latest("v1.6.0"); rc, out = self.run_cli("doctor"); self.assertEqual(rc, 0, out); self.assertIn("This Mac\n  ok  vpn-sync 1.3.0\n", out); self.assertIn(note, out); self.assertTrue(out.endswith("\nNothing to fix.\n"), out)
+        self.assertIn({"status": "note", "text": note[6:-1]}, self.json_of("doctor")["sections"][0]["checks"])
+        # this version, or a newer one: nothing
+        for tag in ("v1.3.0", "v1.2.0"): self.latest(tag); self.assertNotIn("is out", self.run_cli("doctor")[1])
+        # the Mac app's switch: no command asks
+        self.latest("v1.6.0"); self.put(self.fake + "/curl.log", ""); rc, out = self.run_cli("doctor", more={"VPNSYNC_NO_LATEST": "1"}); self.assertEqual(rc, 0, out); self.assertNotIn("is out", out); self.assertEqual(self.log("curl"), [])
+        # no tools here to say what this is
+        shutil.rmtree(self.home + "/.local/share"); self.assertNotIn("is out", self.run_cli("doctor")[1])
+
+    def test_json_online(self):
+        self.server("tokyo"); self.server("usa", host="203.0.113.9", extra="VPN_HOSTS=\n")
+        self.ssh([["vpn-status$", 0, self.SNAP % (1000, 2048, 4096, 950, "PAUSED\ttablet\tmanual\t2026-12-01\n")]])
+        self.assertEqual(self.json_of("online", "tokyo"), {"online": 2, "paused": 1, "servers": [{"name": "tokyo", "online": 2, "paused": 1}]})
+        self.assertEqual(self.json_of("online")["online"], 4)
+        self.blocked("203.0.113.9:22", "10.8.0.1:22", "10.7.0.1:22")
+        # (a server that doesn't answer: the exit code is 1, as the text's is, and it is said in its entry)
+        got = self.json_of("online", rc=1)
+        self.assertEqual(got, {"online": 2, "paused": 1, "servers": [{"name": "tokyo", "online": 2, "paused": 1}, {"name": "usa", "error": "can not be reached"}]})
+        self.assertEqual(self.run_cli("online", "--json", "--now")[0], 1)
+
+    def test_json_doctor(self):
+        self.bundle(); self.server("tokyo")
+        self.ssh([self.answers(tools="1.2.3", disk="95%", more="REBOOT\t1\n")])
+        got = self.json_of("doctor", rc=1); self.assertFalse(got["ok"]); self.assertEqual(got["problems"], 2)
+        self.assertEqual([x["name"] for x in got["sections"]], ["This Mac", "tokyo"])
+        mac, tokyo = got["sections"]
+        self.assertEqual(mac["checks"][0], {"status": "ok", "text": "vpn-sync 1.3.0"})
+        self.assertIn({"status": "problem", "text": "server tools 1.2.3, this Mac has 1.3.0: vpn-sync update tokyo tools"}, tokyo["checks"])
+        self.assertIn({"status": "problem", "text": "its disk is 95% full"}, tokyo["checks"]); self.assertIn({"status": "note", "text": "needs a reboot to finish an update: vpn-sync reboot tokyo"}, tokyo["checks"])
+        self.assertEqual(sum(c["status"] == "problem" for x in got["sections"] for c in x["checks"]), got["problems"])
+        self.assertNotIn("to fix", json.dumps(got))
+        self.ssh([self.answers()]); got = self.json_of("doctor", "tokyo"); self.assertTrue(got["ok"]); self.assertEqual([x["name"] for x in got["sections"]], ["This Mac", "tokyo"])
+        self.assertEqual(os.listdir(self.home + "/tmp"), [])       # (nothing of it is left behind)
+        # not a server: nothing on stdout, and the same exit code
+        rc, out, err = self.run_cli("doctor", "nobody", "--json", split=True); self.assertEqual(rc, 1); self.assertIn("no server named 'nobody'", err)
+        got = json.loads(out); self.assertEqual((got["ok"], got["problems"], got["sections"][-1]), (False, 1, {"name": "nobody", "checks": []}))
+
     def answers(self, tools="1.3.0", disk="41%", off=0, memory="2032041984\t0", services=("openvpn\tactive", "wireguard\tactive", "reality\tmissing"), more=""):
         """What a server says to the doctor's one question."""
         return ["echo TIME", 0, "TIME %d\nDISK %s\nTOOLS %s\nSUDO\nREBOOT\t0\nSECURITY\t-\nUPTIME\t99\nTOOLS\t%s\nMEMORY\t%s\n%s%s"
@@ -354,6 +450,18 @@ class Servers(CLI_):
         # only the one that's named
         rc, out = self.run_cli("doctor", "home")
         self.assertEqual(rc, 0, out); self.assertNotIn("tokyo", out); self.assertIn("\nhome\n", out)
+
+    def test_doctor_and_dynamic_dns(self):
+        self.bundle(); self.server("tokyo")
+        on = "DDNS\ton\tduckdns\ttokyo.duckdns.org\t203.0.113.1\t%s\t1700000000\t%s\n"
+        for leads, err, line in (("203.0.113.1", "-", "  ok  dynamic DNS: tokyo.duckdns.org leads to its IP\n"),
+                                 ("203.0.113.9", "-", "  !!  dynamic DNS: tokyo.duckdns.org leads to 203.0.113.9, not its IP 203.0.113.1: vpn-sync tokyo (that moves it)\n"),
+                                 ("-", "-", "  !!  dynamic DNS: tokyo.duckdns.org leads to nothing, not its IP 203.0.113.1: vpn-sync tokyo (that moves it)\n"),
+                                 ("203.0.113.9", "no answer from DuckDNS", "  !!  dynamic DNS: tokyo.duckdns.org couldn't be moved to its IP (no answer from DuckDNS); it's tried again every 15 minutes, or now: vpn-sync tokyo\n"),
+                                 ("203.0.113.9", "DuckDNS refused the update: is the name in the account whose token this is?",
+                                  "  !!  dynamic DNS: tokyo.duckdns.org couldn't be moved to its IP (DuckDNS refused the update: is the name in the account whose token this is?): vpn-sync ddns tokyo duckdns tokyo.duckdns.org, with a token that works\n")):
+            self.ssh([self.answers(more=on % (leads, err))]); rc, out = self.run_cli("doctor"); self.assertIn(line, out)
+        self.ssh([self.answers(more="DDNS\toff\n")]); self.assertNotIn("dynamic DNS", self.run_cli("doctor")[1])
 
     def test_doctor_says_what_to_fix_and_how(self):
         self.bundle(); self.server("tokyo")
@@ -382,6 +490,32 @@ class Servers(CLI_):
         # a key only its owner can use is fine, whatever else its mode says; and nothing in the question needs a shell to split words
         os.chmod(self.conf + "/keys/tokyo.pem", 0o700); self.ssh([self.answers()]); self.assertEqual(self.run_cli("doctor")[0], 0)
         self.assertNotRegex(self.log("ssh")[-1], r"for t in")
+
+    def test_doctor_checks_what_a_server_watches(self):
+        self.bundle(); self.server("tokyo"); self.server("home", host="203.0.113.2")
+        tell = lambda tokyo, home: self.ssh([["@203.0.113.1 echo DISK", 0, self.answers(more=tokyo)[2]], ["@203.0.113.2 echo DISK", 0, self.answers(more=home)[2]]])
+        on = "NOTIFY\ton\twebhook\t%s\t0\t-\n"
+        # two with alerts on and none watching the other: advice (and nothing to fix)
+        tell(on % "tokyo", on % "home"); rc, out = self.run_cli("doctor"); self.assertEqual(rc, 0, out)
+        self.assertIn("Between servers\n  --  no server watches another, so one that hangs or loses its network stays silent: vpn-sync alerts home watch tokyo\n", out)
+        # one watches the other where this Mac finds it: nothing more to say; and the same with only one of them looked at
+        tell(on % "tokyo" + "WATCH\thome\tup\t0\t203.0.113.2\t22\n", on % "home"); rc, out = self.run_cli("doctor"); self.assertEqual(rc, 0, out)
+        self.assertIn("  ok  watches: home\n", out); self.assertNotIn("Between servers", out)
+        rc, out = self.run_cli("doctor", "home"); self.assertNotIn("Between servers", out)
+        # alerts on in one only: no advice
+        tell(on % "tokyo", "NOTIFY\toff\n"); self.assertNotIn("Between servers", self.run_cli("doctor")[1])
+        # watched at an address that isn't the one this Mac has now: the command that puts it right
+        for there, said in (("203.0.113.99\t22", "it watches home at 203.0.113.99 port 22, and this Mac has 203.0.113.2 port 22 for it now: vpn-sync alerts tokyo watch home"),
+                            ("203.0.113.2\t2200", "it watches home at 203.0.113.2 port 2200, and this Mac has 203.0.113.2 port 22 for it now: vpn-sync alerts tokyo watch home")):
+            tell(on % "tokyo" + "WATCH\thome\tup\t0\t%s\n" % there, "NOTIFY\toff\n"); rc, out = self.run_cli("doctor"); self.assertEqual(rc, 1, out)
+            self.assertIn("  !!  %s\n" % said, out); self.assertTrue(out.endswith("\n1 thing to fix: the line marked !!\n"), out)
+        self.put(self.conf + "/home.last-ip", "203.0.113.50"); tell(on % "tokyo" + "WATCH\thome\tup\t0\t203.0.113.2\t22\n", "NOTIFY\toff\n")
+        self.assertIn("this Mac has 203.0.113.50 port 22 for it now: vpn-sync alerts tokyo watch home\n", self.run_cli("doctor")[1])
+        # one that isn't a server here, and one that can't be watched from there
+        tell(on % "tokyo" + "WATCH\tghost\tup\t0\t203.0.113.7\t22\n", "NOTIFY\toff\n")
+        self.assertIn("  !!  it watches ghost, and this Mac has no server of that name (removed or renamed?): vpn-sync alerts tokyo unwatch ghost\n", self.run_cli("doctor")[1])
+        self.server("far", host="", extra="JUMP=home\nPRIVATE_IP=10.0.0.9\n"); tell(on % "tokyo" + "WATCH\tfar\tup\t0\t10.0.0.9\t22\n", "NOTIFY\toff\n")
+        self.assertIn("  !!  it watches far, which it can't any more (far is reached through home, on a private network: only home can watch it): vpn-sync alerts tokyo unwatch far\n", self.run_cli("doctor", "tokyo")[1])
 
     def test_doctor_when_a_server_cant_be_asked(self):
         self.bundle(); self.server("tokyo", region="ap-northeast-1"); self.server("home", host="203.0.113.2"); self.server("usa", host="203.0.113.3"); self.server("far", host="203.0.113.4")
@@ -453,10 +587,12 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         first = self.complete("")
         cli = re.search(r'^COMMANDS="([^"]*)"', self.get(CLI), re.M).group(1).split()
         self.assertEqual(sorted(set(cli) - {"probe-info"} - set(first)), []); self.assertLessEqual({"tokyo", "home", "--check", "--version"}, set(first))
-        for words, offered in ((("status", ""), ["home", "tokyo"]), (("tokyo", ""), ["home", "tokyo"]), (("--check", "tokyo", ""), ["home", "tokyo"]), (("doctor", "tokyo", ""), ["home", "tokyo"]),
+        for words, offered in ((("status", ""), ["home", "tokyo"]), (("tokyo", ""), ["home", "tokyo"]), (("--check", "tokyo", ""), ["home", "tokyo"]), (("doctor", "tokyo", ""), ["--json", "home", "tokyo"]),
+                               (("server", "list", ""), ["--json"]), (("version", ""), ["--json", "--latest"]), (("update", "tokyo", "status", ""), ["--json"]), (("online", ""), ["--json", "home", "tokyo"]), (("usage", "tokyo", ""), ["--json", "--raw", "home", "tokyo"]),
                                (("pause", "tokyo", ""), ["laptop", "phone", "tv"]), (("limit", "tokyo", "phone", ""), ["--action", "--clear", "--daily", "--monthly"]),
                                (("update", "tokyo", ""), ["apply", "check", "security", "status", "tools"]), (("update", "tokyo", "apply", ""), ["all", "sing-box", "xray"]),
-                               (("server", ""), ["add", "edit", "hostkey", "install", "list", "probe", "remove", "rename"]), (("server", "remove", ""), ["home", "tokyo"]),
+                               (("server", ""), ["add", "edit", "hostkey", "install", "list", "probe", "remove", "rename", "uninstall"]), (("server", "remove", ""), ["home", "tokyo"]), (("server", "uninstall", ""), ["home", "tokyo"]),
+                               (("server", "uninstall", "tokyo", ""), ["--dry-run", "--with-addons", "--yes"]),
                                (("server", "add", "x", "--key", ""), ["FILES"]), (("backup", "tokyo", ""), ["FILES"]), (("restore", ""), ["home", "tokyo"]),
                                (("ports", "set", "tokyo", ""), ["openvpn", "reality", "wireguard"]), (("ports", "set", "tokyo", "openvpn", ""), []), (("ports", "set", "tokyo", "openvpn", "443", ""), ["tcp", "udp"]),
                                (("ports", "fallback", "tokyo", "on", ""), ["tcp", "udp"]), (("aws", "stop", ""), ["home", "tokyo"]), (("aws", "set", ""), []),
@@ -879,6 +1015,30 @@ class Sync(CLI_):
         rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out); self.assertIn("IP changed 203.0.113.99 -> 203.0.113.1", out)
         self.assertEqual(os.listdir(self.home + "/Desktop"), ["tokyo-203.0.113.1"])
 
+    def test_profiles_with_a_name(self):
+        """Dynamic DNS: profiles have a name. The folder keeps the IP's name, OpenVPN Connect gets the name, and an IP change needs nothing of the devices."""
+        d = self.home + "/Library/Application Support/OpenVPN Connect/profiles"; os.makedirs(d); f = d + "/phone.ovpn"
+        self.server("tokyo"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.1\n"); self.put(f, "remote 203.0.113.1 443\n")
+        rules = self.profiles({"phone": "x"}); desk = self.home + "/Desktop"
+        said = lambda ip, host="tokyo.duckdns.org": ["vpn-endpoint-sync", 0, "up to date: all configs use %s\n%sENDPOINT=%s\n" % (host or ip, "HOST=%s\n" % host if host else "", ip)]
+        self.ssh([said("203.0.113.1")] + rules[1:])
+        rc, out = self.run_cli("--check", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("  current IP: 203.0.113.1\n  profiles have: tokyo.duckdns.org (dynamic DNS)\n", out); self.assertNotIn("HOST=", out)
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out); self.assertNotIn("HOST=", out)
+        self.assertEqual(os.listdir(desk), ["tokyo-203.0.113.1"]); self.assertEqual(self.get(f), "remote tokyo.duckdns.org 443\n")
+        self.assertIn("  profiles have tokyo.duckdns.org now (dynamic DNS): give each device its new profile once", out)
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out); self.assertNotIn("profiles have", out); self.assertNotIn("OpenVPN Connect", out)
+        # a new IP: the folder follows it, the devices follow the name
+        self.ssh([said("203.0.113.7")] + rules[1:])
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("  IP changed 203.0.113.1 -> 203.0.113.7: devices whose profiles have tokyo.duckdns.org follow by themselves; others need their new profiles.", out)
+        self.assertEqual(os.listdir(desk), ["tokyo-203.0.113.7"]); self.assertEqual(self.get(f), "remote tokyo.duckdns.org 443\n"); self.assertNotIn("re-import", out)
+        # turned off: the IP again, in OpenVPN Connect too
+        self.ssh([said("203.0.113.7", "")] + rules[1:])
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("  profiles have the IP again, not tokyo.duckdns.org: give each device its new profile once", out); self.assertEqual(self.get(f), "remote 203.0.113.7 443\n")
+        self.assertFalse(os.path.exists(self.conf + "/tokyo.ddns-host"))
+
     def test_check_lists_the_vpns(self):
         self.server("tokyo"); self.ssh(self.profiles({"tv": "1"})); self.run_cli("tokyo"); self.ssh(self.profiles({"tv": "2"}))
         rc, out = self.run_cli("--check", "tokyo"); self.assertIn("would update: tv (OpenVPN, WireGuard)", out)
@@ -1078,6 +1238,36 @@ class Other(CLI_):
         self.assertEqual(json.loads(self.get(self.fake + "/stdin")), {"kind": "telegram", "label": "tokyo", "lang": "zh-Hans", "token": "12345:secrettoken", "chat": "42"})
         for bad in (("set",), ("set", "mail"), ("nope",), ("test", "x"), ("set", "ntfy", "--lang", "fr")):
             rc, out = self.run_cli("alerts", "tokyo", *bad); self.assertNotEqual(rc, 0, bad)
+
+    def test_dynamic_dns(self):
+        self.server("tokyo"); on = "DDNS\ton\tduckdns\ttokyo.duckdns.org\t203.0.113.1\t203.0.113.1\t1700000000\t-\n"
+        for bad in ((), ("nope",), ("duckdns",), ("duckdns", "1.2.3.4"), ("duckdns", "a b"), ("cloudflare", "nodot"), ("status", "x"), ("off", "x")):
+            rc, out = self.run_cli("ddns", "tokyo", *bad, stdin="token\n"); self.assertNotEqual(rc, 0, bad)
+        rc, out = self.run_cli("ddns", "tokyo", "duckdns", "mytokyo", stdin=""); self.assertNotEqual(rc, 0); self.assertIn("no token given", out)
+        self.assertEqual(self.log("ssh"), [])
+        self.ssh([["vpn-ddns set", 0, "DuckDNS points tokyo.duckdns.org at 203.0.113.1\ndynamic DNS is on: profiles and links use tokyo.duckdns.org\n"], ["vpn-ddns status", 0, on]]
+                 + self.profiles({"tv": "1"}))
+        rc, out = self.run_cli("ddns", "tokyo", "duckdns", "mytokyo", stdin="  secret-token-123  \n"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.get(self.fake + "/stdin"), "secret-token-123\n"); self.assertNotIn("secret-token", "".join(self.log("ssh")) + out)
+        self.assertTrue(any(json.loads(l)[2].endswith("vpn-ddns set duckdns mytokyo") for l in self.log("ssh")))
+        self.assertIn("  server: dynamic DNS is on: profiles and links use tokyo.duckdns.org\n", out)
+        self.assertTrue(any("vpn-endpoint-sync" in l for l in self.log("ssh")), "the profiles are synced")
+        self.assertTrue(out.endswith("  dynamic DNS is on (DuckDNS): profiles and links have tokyo.duckdns.org\n  tokyo.duckdns.org leads to 203.0.113.1, the server's IP\n" + on), out)
+        # status, also when something's wrong
+        self.ssh([["vpn-ddns status", 0, "DDNS\ton\tcloudflare\tvpn.example.com\t203.0.113.1\t203.0.113.9\t1700000000\tno answer from Cloudflare\n"]])
+        rc, out = self.run_cli("ddns", "tokyo", "status"); self.assertEqual(rc, 0, out)
+        for line in ("  dynamic DNS is on (Cloudflare): profiles and links have vpn.example.com\n", "  ! vpn.example.com leads to 203.0.113.9, not the server's IP 203.0.113.1 (run: vpn-sync tokyo, which moves it)\n",
+                     "  ! the last update failed: no answer from Cloudflare (tried again every 15 minutes)\n"):
+            self.assertIn(line, out)
+        self.ssh([["vpn-ddns status", 0, "DDNS\toff\n"]]); rc, out = self.run_cli("ddns", "tokyo", "status"); self.assertTrue(rc == 0 and out.endswith("ok\n  dynamic DNS is off: profiles and links have the IP\nDDNS\toff\n"), out)
+        # refused: nothing changed, so nothing to sync
+        open(self.fake + "/ssh.log", "w").close()
+        self.ssh([["vpn-ddns set", 65, "vpn-ddns: DuckDNS refused the update: is the name in the account whose token this is?; nothing was changed\n"]])
+        rc, out = self.run_cli("ddns", "tokyo", "cloudflare", "vpn.example.com", stdin="tok\n"); self.assertNotEqual(rc, 0)
+        self.assertIn("  server: DuckDNS refused the update", out); self.assertIn("dynamic DNS on tokyo is as it was", out)
+        self.assertFalse(any("vpn-endpoint-sync" in l for l in self.log("ssh")))
+        self.ssh([["vpn-ddns off", 0, "dynamic DNS is off: profiles and links use 203.0.113.1 again\n"], ["vpn-ddns status", 0, "DDNS\toff\n"]] + self.profiles({"tv": "1"}))
+        rc, out = self.run_cli("ddns", "tokyo", "off"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("DDNS\toff\n"), out)
 
     def test_geo_lookup(self):
         os.makedirs(self.conf + "/geo"); self.put(self.conf + "/geo/ipv4-num.csv", "16909056,16909311,AU\n")
@@ -1382,6 +1572,19 @@ class Backup(CLI_):
             self.restore_rules(); rc, out = self.run_cli("restore", "tokyo", f, stdin=self.PW + "\n"); self.assertNotEqual(rc, 0, out)
             self.assertFalse(any("install.sh" in l for l in self.log("ssh"))); os.remove(f)
 
+    def test_amneziawg_adguard_and_alerts_are_named(self):
+        """Format 2 holds AmneziaWG, AdGuard Home's settings and the alerts: shown, restored under the server's name; a newer one is refused."""
+        m = self.MANIFEST.replace("format 1", "format 2") + "addon amneziawg 51821 10.66.1.0/24\naddon adguard 0 10.7.0.1\naddon bbr 0\nalerts telegram\n"
+        f, rc, out = self.make(manifest=m); self.assertEqual(rc, 0, out)
+        for line in ("add-on amneziawg on port 51821", "add-on adguard with its settings", "alerts to Telegram", "not in it: AdGuard Home"): self.assertIn("  " + line + "\n", out)
+        self.assertRegex(out, r"  add-on bbr\n")
+        self.bundle(); self.restore_rules(); rc, out = self.run_cli("restore", "tokyo", f, stdin=self.PW + "\n"); self.assertEqual(rc, 0, out)
+        self.assertIn("alerts to Telegram", out)
+        self.assertTrue(any("vpn-backup restore --label tokyo" in c for c in [json.loads(l)[2] for l in self.log("ssh")]), self.log("ssh"))
+        os.remove(f); f, rc, out = self.make(manifest=m.replace("format 2", "format 3")); self.assertEqual(rc, 0, out)
+        self.restore_rules(); self.put(self.fake + "/ssh.log", ""); rc, out = self.run_cli("restore", "tokyo", f, stdin=self.PW + "\n"); self.assertNotEqual(rc, 0, out)
+        self.assertIn("made by a newer VPN Sync", out); self.assertFalse(any("install.sh" in l for l in self.log("ssh")))
+
     def test_asks_twice_on_a_terminal(self):
         import pty, select
         self.server("tokyo"); self.ssh([["vpn-backup create", 0, "@" + self.archive()]])
@@ -1510,6 +1713,26 @@ class Devices(Calls):
             self.assertIn("outside its hours, hours 1-5 07:00-22:00  [Desk, Windows PC]", row["pc"]); self.assertTrue(row["old"].endswith("active"), row["old"])
         rc, out = self.run_cli("limits", "tokyo"); self.assertNotIn("old ", out); self.assertIn("pc ", out)
 
+    def test_json_usage(self):
+        self.ssh([["vpn-usage report", 0, self.REPORT + "UNCOUNTED\treality\n"]])
+        got = self.json_of("usage", "tokyo"); self.assertEqual(list(got), ["servers"]); (t,) = got["servers"]
+        self.assertEqual((t["name"], t["at"], t["day"], t["uncounted"]), ("tokyo", 1, "2026-11-30", ["reality"]))
+        d = {x["name"]: x for x in t["devices"]}; self.assertEqual(sorted(d), ["old", "pc", "phone", "tv"])
+        self.assertEqual((d["tv"]["today_down_bytes"], d["tv"]["month_up_bytes"], d["old"]["today_up_bytes"]), (1073741824, 0, 1))
+        self.assertEqual((d["tv"]["label"], d["tv"]["person"], d["old"]["label"]), ("Living room", "Alex 陈", None))
+        self.assertEqual(d["tv"]["paused"], {"reason": "daily", "since": "2026-11-30", "person": "Alex 陈"}); self.assertEqual(d["pc"]["paused"], {"reason": "hours", "since": "2026-11-30", "person": None})
+        self.assertEqual(d["phone"]["cap"], {"down_kbit": 20000, "up_kbit": 500}); self.assertEqual(d["pc"]["hours"], "1-5 07:00-22:00"); self.assertIsNone(d["old"]["cap"])
+        # (the last day is its own or its person's, whichever comes first, as the text says)
+        self.assertEqual((d["phone"]["expires"], d["phone"]["expires_of_person"], d["tv"]["expires"], d["tv"]["expires_of_person"]), ("2026-12-01", None, "2026-12-31", "Alex 陈"))
+        self.assertEqual(t["people"], [{"name": "Alex 陈", "limit": {"daily_bytes": 2147483648, "monthly_bytes": 0, "action": "pause"}, "expires": "2026-12-31"}])
+        # limits: those with a limit, a pause, a last day, hours or a cap
+        self.assertEqual([x["name"] for x in self.json_of("limits", "tokyo")["servers"][0]["devices"]], ["pc", "phone", "tv"])
+        # more servers: each in its own entry; one that doesn't answer says so, and the exit code is 1
+        self.server("usa", host="203.0.113.9"); self.blocked("203.0.113.9:22", "10.8.0.1:22", "10.7.0.1:22")
+        got = self.json_of("usage", rc=1); self.assertEqual([x["name"] for x in got["servers"]], ["tokyo", "usa"]); self.assertIn("error", got["servers"][1]); self.assertNotIn("error", got["servers"][0])
+        self.assertEqual(self.run_cli("usage", "tokyo", "--raw", "--json")[0], 1)
+        self.ssh([["vpn-usage report", 0, "USAGEAT\t1\t2026-11-30\n"]]); self.assertEqual(self.json_of("usage", "tokyo")["servers"][0]["devices"], [])
+
     def test_the_usage_table_as_the_app_lists_them(self):
         self.ssh([["vpn-usage report", 0, self.REPORT]])
         for a in (("pin", "tokyo", "old"), ("kind", "tokyo", "old", "laptop")): self.assertEqual(self.run_cli("prefs", *a)[0], 0)
@@ -1555,6 +1778,19 @@ class Upkeep(Calls):
         for a, cmd in (((), "status"), (("status",), "status"), (("check",), "check"), (("check", "--now"), "check --now")):
             rc, out = self.run_cli("update", "tokyo", *a); self.assertEqual(rc, 0, out); self.assertIn(text, out); self.assertIn("/usr/local/sbin/vpn-update " + cmd, self.cmds())
             self.assertIn("apply xray", out); self.assertNotIn("apply sing-box", out); self.assertIn("2 security updates", out)
+
+    def test_json_status(self):
+        text = "REBOOT\t1\nSECURITY\t2\nUPTIME\t99\nTOOLS\t1.4.0\nMEMORY\t1073741824\t0\nUPDATE\txray\tXray\t26.1\t26.2\t1\nUPDATE\tsing-box\tsing-box\t-\t-\t0\n"
+        self.ssh([["vpn-update status", 0, text], ["test -x", 0, ""]])
+        for a in (("status",), ()):
+            rc, out, err = self.run_cli("update", "tokyo", *a, "--json", split=True); self.assertEqual(rc, 0, err)
+            self.assertEqual(json.loads(out), {"name": "tokyo", "reboot": True, "security_updates": 2, "uptime_seconds": 99, "tools_version": "1.4.0", "tools_this_mac": None,
+                                               "memory_bytes": 1073741824, "swap_bytes": 0,
+                                               "updates": [{"id": "xray", "name": "Xray", "installed": "26.1", "newest": "26.2", "newer": True}, {"id": "sing-box", "name": "sing-box", "installed": None, "newest": None, "newer": False}]})
+        self.ssh([["vpn-update status", 0, "REBOOT\t0\nSECURITY\t-\nUPTIME\t5\nTOOLS\t-\n"], ["test -x", 0, ""]])
+        got = self.json_of("update", "tokyo", "status"); self.assertEqual((got["security_updates"], got["tools_version"], got["reboot"], got["updates"]), (None, None, False, []))
+        for bad in (("check",), ("apply", "xray"), ("security",), ("tools",)): self.assertEqual(self.run_cli("update", "tokyo", *bad, "--json")[0], 1, bad)
+        self.ssh([["vpn-update status", 70, "no\n"], ["test -x", 0, ""]]); rc, out, err = self.run_cli("update", "tokyo", "status", "--json", split=True); self.assertEqual((rc, out), (70, ""))
 
     def test_apply(self):
         self.ssh([["vpn-update apply", 0, "downloading\nUPDATED\txray\t1\t2\nCURRENT\tsing-box\t3\n"], ["test -x", 0, ""]])
@@ -1609,6 +1845,97 @@ class Upkeep(Calls):
             rc, out = self.run_cli(*a); self.assertNotEqual(rc, 0); self.assertIn("too old", out)
 
 
+class Watch(Calls):
+    """vpn-sync alerts SERVER watch | unwatch | heartbeat: a server tells when another stops answering, and fetches an address every 5 minutes."""
+    OLD = "vpn-notify set < JSON\n  vpn-notify status\n  vpn-notify test\n  vpn-notify off\n"
+
+    def tools(self, *rules): self.ssh([*rules, ["test -x", 0, ""]])
+
+    def alerts(self, *a, **kw):
+        self.tools(*kw.pop("rules", [["vpn-notify", 0, ""]])); return self.run_cli("alerts", "tokyo", *a, **kw)
+
+    def test_a_server_watches_another_at_the_address_this_mac_has_for_it(self):
+        self.server("osaka", host="203.0.113.2"); self.server("kyoto", host="203.0.113.3", extra="SSH_PORT=2200\n")
+        rc, out = self.alerts("watch", "osaka", rules=[["vpn-notify watch", 0, "watching osaka\n"]]); self.assertEqual(rc, 0, out)
+        self.assertIn("watching osaka\n", out); self.assertEqual(self.cmds("vpn-notify "), ["/usr/local/sbin/vpn-notify watch osaka 203.0.113.2 22"])
+        self.assertEqual(self.get(self.conf + "/tokyo.watching"), "osaka\n")
+        # the last address it answered on, else the host; and the SSH port that server has
+        self.put(self.conf + "/osaka.last-ip", "203.0.113.22"); self.alerts("watch", "osaka"); self.alerts("watch", "kyoto")
+        self.assertEqual(self.cmds("vpn-notify ")[-2:], ["/usr/local/sbin/vpn-notify watch osaka 203.0.113.22 22", "/usr/local/sbin/vpn-notify watch kyoto 203.0.113.3 2200"])
+        self.assertEqual(self.get(self.conf + "/tokyo.watching"), "kyoto\nosaka\n")
+        rc, out = self.alerts("unwatch", "osaka", rules=[["vpn-notify unwatch", 0, "no longer watching osaka\n"]]); self.assertEqual(rc, 0, out); self.assertEqual(self.cmds("vpn-notify ")[-1], "/usr/local/sbin/vpn-notify unwatch osaka")
+        self.assertEqual(self.get(self.conf + "/tokyo.watching"), "kyoto\n")
+        self.alerts("unwatch", "kyoto"); self.assertFalse(os.path.exists(self.conf + "/tokyo.watching"))
+        # one that was removed here can still be let go of
+        self.alerts("unwatch", "ghost"); self.assertEqual(self.cmds("vpn-notify ")[-1], "/usr/local/sbin/vpn-notify unwatch ghost")
+
+    def test_a_server_on_a_private_network_is_watched_by_the_one_it_is_reached_through(self):
+        self.server("osaka", host="203.0.113.2"); self.server("kobe", host="", extra="JUMP=tokyo\nPRIVATE_IP=10.0.0.9\n")
+        rc, out = self.alerts("watch", "kobe"); self.assertEqual(rc, 0, out); self.assertEqual(self.cmds("vpn-notify "), ["/usr/local/sbin/vpn-notify watch kobe 10.0.0.9 22"])
+        before = len(self.log("ssh")); self.tools(["vpn-notify", 0, ""])
+        rc, out = self.run_cli("alerts", "osaka", "watch", "kobe"); self.assertNotEqual(rc, 0); self.assertIn("kobe is reached through tokyo, on a private network: only tokyo can watch it", out)
+        self.assertEqual(len(self.log("ssh")), before)
+
+    def test_what_isnt_asked_right_is_refused_before_a_server_is_asked(self):
+        self.server("osaka", host="203.0.113.2"); before = len(self.log("ssh"))
+        for words in (("watch",), ("watch", "tokyo"), ("watch", "nobody"), ("watch", "osaka", "x"), ("watch", "a b"), ("unwatch",), ("unwatch", "tokyo"), ("unwatch", "osaka", "x"), ("unwatch", "-x"),
+                      ("heartbeat", "http://hc-ping.com/x"), ("heartbeat", "hc-ping.com"), ("heartbeat", "https://hc ping.com/x"), ("heartbeat", "off", "x"), ("heartbeat", "https://hc-ping.com/x", "y"), ("status", "x")):
+            rc, out = self.run_cli("alerts", "tokyo", *words); self.assertNotEqual(rc, 0, words); self.assertNotIn("trying", out, words)
+        self.assertEqual(len(self.log("ssh")), before)
+        self.assertIn("no server named 'nobody'", self.run_cli("alerts", "tokyo", "watch", "nobody")[1]); self.assertIn("can't watch itself", self.run_cli("alerts", "tokyo", "watch", "tokyo")[1])
+
+    def test_a_server_without_alerts_or_with_old_tools_says_so(self):
+        self.server("osaka", host="203.0.113.2")
+        rc, out = self.alerts("watch", "osaka", rules=[["vpn-notify watch", 66, "alerts aren't set up\n"]]); self.assertNotEqual(rc, 0)
+        self.assertIn("tokyo has no alerts set up yet, and would have no way to tell you (vpn-sync alerts tokyo set ntfy|telegram|webhook)", out); self.assertFalse(os.path.exists(self.conf + "/tokyo.watching"))
+        for words in (("watch", "osaka"), ("unwatch", "osaka"), ("heartbeat", "https://hc-ping.com/x"), ("heartbeat", "off")):
+            rc, out = self.alerts(*words, rules=[["vpn-notify (watch|unwatch|heartbeat)", 64, self.OLD]]); self.assertNotEqual(rc, 0, words)
+            self.assertIn("tokyo can't do this yet: its server tools are too old (run: vpn-sync server install tokyo)", out, words)
+            self.ssh([["test -x", 1, ""]]); rc, out = self.run_cli("alerts", "tokyo", *words); self.assertNotEqual(rc, 0, words); self.assertIn("tokyo can't send alerts yet: its server tools are too old (run: vpn-sync server install tokyo)", out)
+            self.ssh([["vpn-notify", 255, ""], ["test -x", 0, ""]]); rc, out = self.run_cli("alerts", "tokyo", *words); self.assertNotEqual(rc, 0, words); self.assertIn("lost the connection to tokyo", out)
+
+    def test_status_and_off_keep_this_macs_note_of_who_is_watched(self):
+        self.server("osaka", host="203.0.113.2")
+        said = "NOTIFY\ton\twebhook\ttokyo\t0\t-\nWATCH\tosaka\tup\t0\t203.0.113.2\t22\nWATCH\tkobe\tdown\t3\t10.0.0.9\t22\nHEARTBEAT\thc-ping.com\t1780000000\t-\n"
+        rc, out = self.alerts("status", rules=[["vpn-notify status", 0, said]]); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("ok\n" + said), out)
+        self.assertEqual(self.get(self.conf + "/tokyo.watching"), "kobe\nosaka\n")
+        rc, out = self.alerts("status", rules=[["vpn-notify status", 0, "NOTIFY\toff\n"]]); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("ok\nNOTIFY\toff\n"), out); self.assertFalse(os.path.exists(self.conf + "/tokyo.watching"))
+        self.put(self.conf + "/tokyo.watching", "osaka\n"); self.alerts("status", rules=[["vpn-notify status", 70, "oops\n"]]); self.assertEqual(self.get(self.conf + "/tokyo.watching"), "osaka\n")
+        self.alerts("off", rules=[["vpn-notify off", 0, "alerts are off; no longer watching osaka\n"]]); self.assertFalse(os.path.exists(self.conf + "/tokyo.watching"))
+
+    def test_removing_or_renaming_a_server_says_who_still_watches_it(self):
+        self.server("osaka", host="203.0.113.2"); self.server("kobe", host="203.0.113.3")
+        self.put(self.conf + "/tokyo.watching", "kobe\nosaka\n"); self.put(self.conf + "/kobe.watching", "osaka\n"); before = len(self.log("ssh"))
+        rc, out = self.run_cli("server", "rename", "osaka", "kyoto"); self.assertEqual(rc, 0, out)
+        for line in ("  ! kobe still watches osaka, by its old name, and will say osaka when it stops answering. To change that: vpn-sync alerts kobe unwatch osaka; vpn-sync alerts kobe watch kyoto\n",
+                     "  ! tokyo still watches osaka, by its old name, and will say osaka when it stops answering. To change that: vpn-sync alerts tokyo unwatch osaka; vpn-sync alerts tokyo watch kyoto\n"):
+            self.assertIn(line, out)
+        rc, out = self.run_cli("server", "remove", "kyoto"); self.assertEqual(rc, 0, out); self.assertNotIn("still watches", out)       # (it wasn't called that by them)
+        rc, out = self.run_cli("server", "remove", "kobe"); self.assertEqual(rc, 0, out)
+        self.assertIn("  ! tokyo still watches kobe, and will tell you when it stops answering. To end that: vpn-sync alerts tokyo unwatch kobe\n", out)
+        self.assertFalse(os.path.exists(self.conf + "/kobe.watching")); self.assertEqual(len(self.log("ssh")), before)          # (no server was asked, none was changed)
+        # a server that watches goes with its note
+        self.server("kobe", host="203.0.113.3"); self.run_cli("server", "rename", "kobe", "nara"); self.put(self.conf + "/nara.watching", "tokyo\n")
+        self.assertEqual(self.run_cli("server", "remove", "nara")[0], 0); self.assertFalse(os.path.exists(self.conf + "/nara.watching"))
+
+    def test_a_heartbeat_address_goes_over_stdin_and_never_into_an_argument(self):
+        for words, stdin in ((("heartbeat",), "https://hc-ping.com/secret-id\n"), (("heartbeat", "https://hc-ping.com/secret-id"), "")):
+            rc, out = self.alerts(*words, stdin=stdin, rules=[["vpn-notify heartbeat set", 0, "heartbeat to hc-ping.com every 5 minutes\n"]]); self.assertEqual(rc, 0, out)
+            self.assertIn("heartbeat to hc-ping.com every 5 minutes\n", out); self.assertNotIn("secret-id", out)
+            self.assertEqual(json.loads(self.get(self.fake + "/stdin")), {"url": "https://hc-ping.com/secret-id"})
+            self.assertNotIn("secret-id", "".join(self.log("ssh"))); self.assertIn("/usr/local/sbin/vpn-notify heartbeat set", self.cmds()[-1])
+        rc, out = self.alerts("heartbeat", stdin="", rules=[["vpn-notify heartbeat set", 0, ""]]); self.assertNotEqual(rc, 0); self.assertIn("an https:// address is needed", out)
+        rc, out = self.alerts("heartbeat", stdin="http://hc-ping.com/x\n"); self.assertNotEqual(rc, 0)
+
+    def test_a_heartbeat_address_typed_in_a_terminal_isnt_kept_in_the_history(self):
+        t = Term(self, args=("alerts", "nobody", "heartbeat", "https://hc-ping.com/secret-id"))
+        try: t.expect("no server named")
+        finally: t.close()
+        h = self.get(self.conf + "/history.log"); self.assertNotIn("secret-id", h); self.assertIn(" start vpn-sync alerts nobody heartbeat https://…\n", h)
+        rc, out = self.alerts("heartbeat", "off", rules=[["vpn-notify heartbeat off", 0, "heartbeat is off\n"]]); self.assertEqual((rc, out.endswith("heartbeat is off\n")), (0, True)); self.assertEqual(self.cmds("vpn-notify ")[-1], "/usr/local/sbin/vpn-notify heartbeat off")
+        rc, out = self.alerts("heartbeat", "https://hc-ping.com/x", rules=[["vpn-notify heartbeat set", 70, "the server said no\n"]]); self.assertEqual(rc, 70); self.assertIn("the server said no", out)
+
+
 class Rekey(Calls):
     def test_new_keys_then_a_sync(self):
         self.ssh([["test -x", 0, ""], ["vpn-rekey tv", 0, "removed\nREKEYED=tv\n"]] + self.profiles({"tv": "new"}))
@@ -1630,6 +1957,89 @@ class Rekey(Calls):
 
     def test_a_lost_connection(self):
         self.ssh([["test -x", 0, ""], ["vpn-rekey tv", 255, ""]]); rc, out = self.run_cli("rekey", "tokyo", "tv"); self.assertNotEqual(rc, 0); self.assertIn("isn't known", out)
+
+
+class JsonPorts(Calls):
+    def test_json_ports(self):
+        snap = ("SNAPSHOT\t1000\nPORT\topenvpn\tudp\t1194\nPORT\twireguard\tudp\t51820\nPORT\tssh\ttcp\t22\nPORT\thysteria2\tudp\t8445\nPORTRANGE\thysteria2\tudp\t20000\t20199\n"
+                "OVPN\tlaptop\t198.51.100.9\t10.8.0.2\t1\t2\t3\t50000\nWG\tphone\t203.0.113.77\t10.7.0.2\t0\t0\t950\t40000\nWG\told\t-\t10.7.0.3\t0\t0\t100\t-\nEND\n")
+        self.ssh([["vpn-status$", 0, snap]])
+        got = self.json_of("ports"); self.assertEqual(list(got), ["servers"]); (t,) = got["servers"]
+        self.assertEqual(t["listens"][0], {"vpn": "openvpn", "proto": "udp", "from": 1194, "to": 1194}); self.assertEqual(t["listens"][-1], {"vpn": "hysteria2", "proto": "udp", "from": 20000, "to": 20199})
+        self.assertEqual(t["devices"], [{"name": "laptop", "vpn": "openvpn", "from_ip": "198.51.100.9", "from_port": 50000}, {"name": "phone", "vpn": "wireguard", "from_ip": "203.0.113.77", "from_port": 40000}])
+        self.assertEqual(t["name"], "tokyo")
+        self.server("usa", host="203.0.113.9"); self.blocked("203.0.113.9:22", "10.8.0.1:22", "10.7.0.1:22")
+        got = self.json_of("ports", rc=1); self.assertEqual([x["name"] for x in got["servers"]], ["tokyo", "usa"]); self.assertIn("error", got["servers"][1])
+        self.ssh([["vpn-status$", 0, "SNAPSHOT\t1\nEND\n"]]); rc, out, err = self.run_cli("ports", "tokyo", "--json", split=True); self.assertEqual(rc, 1); self.assertIn("don't report ports yet", err)
+
+
+class Uninstall(Calls):
+    PLAN = "VPN Sync is taken off this server. What goes:\n  its tools\nWhat stays:\n  OpenVPN, as it is, with its profiles\n"
+
+    def ran(self): return [c for c in self.cmds("vpn-uninstall") if c.startswith("/usr/local/sbin/")]
+
+    def test_the_list_first_and_nothing_changed_with_a_dry_run(self):
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, self.PLAN], ["vpn-uninstall", 0, "gone\n"]])
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out); self.assertIn(self.PLAN, out)
+        self.assertEqual(self.ran(), ["/usr/local/sbin/vpn-uninstall --dry-run"])
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--with-addons", "--dry-run"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.ran()[-1], "/usr/local/sbin/vpn-uninstall --dry-run --with-addons")
+        self.assertEqual([c for c in self.ran() if "--dry-run" not in c], [])
+
+    def test_taking_it_off(self):
+        self.put(self.conf + "/tokyo.probe", "keys"); self.put(self.conf + "/tokyo.conf", self.get(self.conf + "/tokyo.conf") + "ALT_PORT=8447\n")
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, self.PLAN], ["vpn-uninstall", 0, "  its timers are gone\nVPN Sync is off this server.\n"]])
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.ran(), ["/usr/local/sbin/vpn-uninstall --dry-run", "/usr/local/sbin/vpn-uninstall"])
+        for said in (self.PLAN, "its timers are gone\n", "vpn-sync server remove tokyo forgets it", "vpn-sync server install tokyo puts the tools back"): self.assertIn(said, out)
+        # what stays on this Mac: its entry and profiles; what goes: the keys for the checks, and the second SSH port it used
+        self.assertFalse(os.path.exists(self.conf + "/tokyo.probe")); self.assertTrue(os.path.exists(self.conf + "/tokyo.conf")); self.assertNotIn("ALT_PORT", self.get(self.conf + "/tokyo.conf"))
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--with-addons", "--yes"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.ran()[-1], "/usr/local/sbin/vpn-uninstall --with-addons")
+        # the words in any order; and nothing else
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes", "--now"); self.assertNotEqual(rc, 0); self.assertIn("usage: vpn-sync server uninstall", out)
+        rc, out = self.run_cli("server", "uninstall"); self.assertNotEqual(rc, 0); self.assertIn("usage: vpn-sync server uninstall", out)
+        rc, out = self.run_cli("server", "uninstall", "nowhere", "--yes"); self.assertNotEqual(rc, 0); self.assertIn("no server named 'nowhere'", out)
+
+    def test_in_a_terminal_it_asks_first(self):
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, self.PLAN], ["vpn-uninstall", 0, "gone\n"]])
+        for answer, ran in (("n\r", False), ("\r", False), ("y\r", True)):
+            self.put(self.fake + "/ssh.log", "")
+            t = Term(self, args=("server", "uninstall", "tokyo"))
+            try:
+                shown = t.expect("Take VPN Sync off tokyo? [y/N]"); self.assertIn("What stays:", shown)
+                t.keys(*answer[:-1], "enter"); t.expect("nothing was changed" if not ran else "forgets it")
+            finally: t.close()
+            self.assertEqual("/usr/local/sbin/vpn-uninstall" in self.ran(), ran, answer)
+        # (--yes: without)
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes"); self.assertEqual(rc, 0); self.assertNotIn("[y/N]", out)
+
+    def test_what_went_wrong(self):
+        # tools from before: they don't have it
+        self.ssh([["test -x", 1, ""]]); rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes")
+        self.assertNotEqual(rc, 0); self.assertIn("its server tools are too old (run: vpn-sync server install tokyo)", out); self.assertEqual(self.ran(), [])
+        # some of it is left: the tool says so, and so does the exit code; this Mac keeps what it has until it's done
+        self.put(self.conf + "/tokyo.probe", "keys")
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, self.PLAN], ["vpn-uninstall", 70, "! BBR is removed didn't work: no\n"]])
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes"); self.assertEqual(rc, 70, out); self.assertIn("BBR is removed didn't work", out); self.assertIn("still partly on tokyo", out)
+        self.assertTrue(os.path.exists(self.conf + "/tokyo.probe")); self.assertNotIn("puts the tools back", out)
+        # a lost connection is said, and the exit isn't a success
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, self.PLAN], ["vpn-uninstall", 255, ""]])
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes"); self.assertNotEqual(rc, 0); self.assertIn("lost the connection to tokyo", out)
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 255, ""]])
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--dry-run"); self.assertNotEqual(rc, 0); self.assertIn("lost the connection to tokyo", out)
+
+
+class UninstallFirewall(Firewall):
+    def test_the_providers_firewall_keeps_what_is_in_use(self):
+        self.aws({"get-instance-port-states": {"portStates": [rule("tcp", 80), rule("tcp", 8446), rule("tcp", 8447)]}})
+        for snap, closed in (("SNAPSHOT\t1\nPORT\tssh2\ttcp\t8447\n", {8446, 8447}), ("SNAPSHOT\t1\nPORT\treality\ttcp\t8447\n", {8446})):
+            self.put(self.conf + "/tokyo.sub-ports", "8446\n"); self.put(self.conf + "/tokyo.ssh-port", "8447\n"); self.put(self.fake + "/aws.log", "")
+            self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, "What goes:\n"], ["vpn-status", 0, snap], ["vpn-uninstall", 0, "gone\n"]])
+            rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes"); self.assertEqual(rc, 0, out)
+            self.assertEqual({c[2] for c in self.changes() if c[0] == "close"}, closed, out)
+            self.assertEqual((self.get(self.conf + "/tokyo.sub-ports"), self.get(self.conf + "/tokyo.ssh-port")), ("", ""))
+            if 8447 not in closed: self.assertIn("TCP 8447 stays open (still in use)", out)
 
 
 class SSHPort(Firewall):
@@ -1938,6 +2348,11 @@ class Split(Calls):
         self.assertLessEqual(n, 800)
         return spans(out["net_gateway"]), [str(x) for x in out["vpn_gateway"]]
 
+    def test_a_name_as_the_address(self):
+        """Dynamic DNS: the profiles have a name; the server's IP, as the last sync saw it, still stays out of the tunnel."""
+        self.make(self.wg(endpoint="tokyo.duckdns.org")); sp = self.allowed()
+        self.assertFalse(inside(num("203.0.113.1"), sp)); self.assertIn("Endpoint = tokyo.duckdns.org:", self.get(self.dir + "/Split/tv.conf"))
+
     def test_exactly_everything_else(self):
         out = self.make(self.wg()); sp = self.allowed()
         local = [(int(n.network_address), int(n.broadcast_address)) for n in LOCAL]
@@ -2135,8 +2550,9 @@ class Menus(CLI_):
         self.assertNotIn("<--", " ".join(cmds))      # (an option is never a word that's asked for)
         self.assertEqual(firsts - commands, {"", "SERVER", "--check", "--ip", "--add", "--remove", "--no-apps"})
         option = r"(?<![\w-])--[a-z][a-z-]+"
-        # --hostkey-line is how the apps pass on a fingerprint that was confirmed in them; in a terminal, server add asks
-        self.assertEqual(set(re.findall(option, "\n".join(head))) - set(re.findall(option, " ".join(cmds))), {"--help", "--version", "--hostkey-line"})
+        # --hostkey-line is how the apps pass on a fingerprint that was confirmed in them; in a terminal, server add asks.
+        # --json is for scripts: the menus show every one of those commands as the text a person reads
+        self.assertEqual(set(re.findall(option, "\n".join(head))) - set(re.findall(option, " ".join(cmds))), {"--help", "--version", "--hostkey-line", "--json"})
         self.assertEqual(set(re.findall(option, " ".join(cmds))) - set(re.findall(option, "\n".join(head))), set())
         forms = 0
         for l in head:
@@ -2418,7 +2834,7 @@ class Taken(CLI_):
 
     # A list of words in the app that begins like a command and isn't one by itself: why.
     NOT_BY_ITSELF = {
-        '"update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups"': "the words an older vpn-sync doesn't know",
+        '"update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups", "ddns"': "the words an older vpn-sync doesn't know",
         '"ports", "fallback"': "compared with the first words of a step", '"ports", "set"': "compared with the first words of a step",
         '"reality"': "a list of VPNs", '"status"': "the second word of update, after the server",
     }
@@ -2496,7 +2912,6 @@ class MacApp(unittest.TestCase):
     """The Mac app next to the command line: what one can do, the other can, or it's written here why not."""
     # A command the app never runs under its own name: what it has in its place (a pattern in its sources), or None and why.
     OTHERWISE = {
-        "version": (r"ServerTools\.version", "its own version, next to each server's"),
         "tui": (r"exec '.*' tui", "Tools → Open Menus in Terminal starts it"),
         "app": (r'Button\("Quit"\) \{ NSApp\.terminate\(nil\) \}', "it is the app: its Quit, and Open VPN Sync in the menu bar"),
         "prefs": (r'@AppStorage\("appearance"\)', "Settings → Appearance, the chart's Units, Group by Person, and Pin and Device Type on each device: the same saved choices"),

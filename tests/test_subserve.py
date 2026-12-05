@@ -363,6 +363,15 @@ class Render(unittest.TestCase):
         for bad in ("&mport=1%2C2", "&mport=x", ""):
             self.assertNotIn("ports", self.rendered(self.HY2 + bad + "#x")[1][0])
 
+    def test_a_pinned_certificate(self):
+        """The certificate a link names is the one a Clash app holds the server to. What isn't a SHA-256 is no pin, and the server is as before."""
+        pin = "ab" * 32; tuic = "tuic://u:p@203.0.113.1:8445?congestion_control=bbr&udp_relay_mode=native&alpn=h3&sni=b.example&pinSHA256=%s&allow_insecure=1#x" % pin
+        links, nodes = self.rendered(self.HY2.replace("&insecure", "&pinSHA256=%s&insecure" % pin) + "#x", tuic)
+        self.assertEqual([(n["type"], n["fingerprint"], n["skip-cert-verify"]) for n in nodes], [("hysteria2", pin, True), ("tuic", pin, True)])
+        for l in links: self.assertIn("pinSHA256=" + pin, l)
+        for bad in ("", "&pinSHA256=", "&pinSHA256=" + "AB" * 32, "&pinSHA256=" + "ab" * 31, "&pinSHA256=chrome"):
+            self.assertNotIn("fingerprint", self.rendered(self.HY2 + bad + "#x")[1][0])
+
     def test_odd_characters_stay_in_the_yaml(self):
         with tempfile.TemporaryDirectory() as d:
             pw = "a%7F%C2%85%E2%80%A8%1B%22%27%F0%9F%98%80"

@@ -2,23 +2,25 @@
 # Reality and Hysteria2 for real: a server with systemd and the newest Xray and sing-box, a client with the links
 # it makes, and a web server only the server reaches. What's counted and reported, another port and site, XHTTP,
 # settings of an earlier version, port hopping.
-#   tests/server/test_reality.sh [debian] [alma]     (both; needs docker, GitHub and www.microsoft.com; alma has firewalld)
+#   tests/server/test_reality.sh [debian] [debian13] [alma] [alma10] [fedora]     (all of them; needs docker, GitHub and
+# www.microsoft.com; alma and fedora have firewalld)
 # Everything it makes is called vpnsync-reality-* and removed again.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 T=vpnsync-reality
-[[ $# -gt 0 ]] || set -- debian alma
+[[ $# -gt 0 ]] || set -- debian debian13 alma alma10 fedora
 fails=0
 ok() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: expected [$3] got [$2]"; fails=$((fails + 1)); fi; }
 tmp=$(mktemp -d)
 wipe() { docker rm -f $T-srv $T-cli $T-web >/dev/null 2>&1; docker network rm $T-a $T-b >/dev/null 2>&1; }
-trap 'wipe; docker rmi -f $T-img-debian $T-img-alma >/dev/null 2>&1; rm -rf "$tmp"' EXIT
+trap 'wipe; docker rmi -f $T-img-debian $T-img-debian13 $T-img-alma $T-img-alma10 $T-img-fedora >/dev/null 2>&1; rm -rf "$tmp"' EXIT
 s() { docker exec -i $T-srv bash -c "$1"; }
 c() { docker exec -i $T-cli bash -c "$1"; }
 image() {
 	case "$1" in
-	debian) printf 'FROM debian:12\nENV DEBIAN_FRONTEND=noninteractive\nRUN apt-get update -qq && apt-get install -y -qq systemd systemd-sysv dbus iproute2 iptables python3 openssl curl procps qrencode ca-certificates unzip tzdata >/dev/null 2>&1\nCMD ["/sbin/init"]\n' ;;
-	alma) printf 'FROM almalinux/9-init\nRUN dnf install -y -q epel-release >/dev/null 2>&1; dnf install -y -q iproute iptables-nft python3 openssl procps-ng qrencode firewalld tar unzip findutils diffutils >/dev/null\nCMD ["/sbin/init"]\n' ;;
+	debian|debian13) printf 'FROM debian:%s\nENV DEBIAN_FRONTEND=noninteractive\nRUN apt-get update -qq && apt-get install -y -qq systemd systemd-sysv dbus iproute2 iptables python3 openssl curl procps qrencode ca-certificates unzip tzdata >/dev/null 2>&1\nCMD ["/sbin/init"]\n' "$([[ $1 == debian13 ]] && echo 13 || echo 12)" ;;
+	alma|alma10|fedora) base=almalinux/9-init; [[ $1 == alma10 ]] && base=almalinux/10-init; [[ $1 != fedora ]] || base=fedora
+		printf 'FROM %s\nRUN dnf install -y -q epel-release >/dev/null 2>&1; dnf install -y -q systemd iproute iptables-nft python3 openssl procps-ng qrencode firewalld tar unzip findutils diffutils >/dev/null\nCMD ["/sbin/init"]\n' "$base" ;;
 	esac | docker build -q -t $T-img-$1 - >/dev/null
 }
 # the client: one program for one link, SOCKS on 1080 (Xray) or 1081 (sing-box)
@@ -56,6 +58,7 @@ count() { s 'vpn-usage collect' >/dev/null 2>&1; used "${1:-phone}"; }
 about() { awk -v a="${1:-0}" -v b="$2" 'BEGIN { print (a >= b && a < b * 1.1 + 200000) ? "yes" : "no: " a }'; }          # (with what's around it)
 link() { s "cat /root/vpn-setup/reality/${1:-phone}.txt"; }
 hlink() { s "cat /root/vpn-setup/addons/hysteria2/phone.txt"; }
+hopping() { sed 's/&insecure=1/\&insecure=1\&mport=20000-20199/' <<< "$1"; }          # (the link with port hopping in it; not ${l/…/…}: bash 5.2 reads & there as "what matched")
 pid() { s 'systemctl show -p MainPID --value xray'; }
 fw() { s "iptables-save 2>/dev/null | grep -c -- '--dport $1 -j ACCEPT'; firewall-cmd --list-ports 2>/dev/null | tr ' ' '\n' | grep -cx '$1/tcp'" | awk '{ n+=$1 } END { print n+0 }'; }
 
@@ -70,7 +73,7 @@ run() {
 	docker run -d --name $T-web --network $T-b $T-img-debian bash -c 'mkdir /w; cd /w; for n in 100 5000000 60000000; do head -c $n /dev/zero > $n; done; exec python3 -m http.server' >/dev/null
 	WEB=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$T-b\").IPAddress}}" $T-web); IP=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$T-a\").IPAddress}}" $T-srv)
 	for _ in $(seq 60); do s 'systemctl is-system-running 2>/dev/null' | grep -qE 'running|degraded' && break; sleep 1; done
-	[[ $os != alma ]] || s 'systemctl enable -q --now firewalld'
+	[[ $os == debian* ]] || s 'systemctl enable -q --now firewalld'
 	s "install -d /usr/local/lib/vpn-sync/addons /usr/local/sbin /var/lib/vpn-sync /root/vpn-setup /etc/wireguard /etc/vpn-sync/addons
 		install -m 644 /repo/server/lib/* /usr/local/lib/vpn-sync/; install -m 755 /repo/server/addons/*.sh /usr/local/lib/vpn-sync/addons/; install -m 755 /repo/server/bin/* /usr/local/sbin/
 		echo $IP > /var/lib/vpn-sync/endpoint; printf '[Interface]\nAddress = 10.66.0.1/24\nListenPort = 51820\n' > /etc/wireguard/wg0.conf
@@ -153,7 +156,7 @@ sed -i "/RuntimeDirectory/d; /SPLICE/d" /etc/systemd/system/xray.service; system
 	for bad in 100-200 20000-20001 20000-29999 8400-8500 51800-51900 x; do s "vpn-addon hop hysteria2 on $bad" >/dev/null 2>&1; ok "refuses $bad" "$?" 1; done
 	ok "and nothing changed" "$(hlink)" "$l"
 	s 'vpn-addon hop hysteria2 on 20000-20199' > "$tmp/o" 2>&1; ok "hopping on" "$?,$(tail -1 "$tmp/o")" "0,HOP	hysteria2	20000-20199"
-	ok "in the links" "$(hlink)" "${l/&insecure=1/&insecure=1&mport=20000-20199}"
+	ok "in the links" "$(hlink)" "$(hopping "$l")"
 	ok "through the range" "$(get "$(hlink)" 5000000)" 5000000; ok "and the port itself" "$(get "$l" 100)" 100
 	ok "the live view has it" "$(s 'vpn-status | grep PORTRANGE')" "PORTRANGE	hysteria2	udp	20000	20199"
 	s 'python3 - <<P &
@@ -164,7 +167,7 @@ sleep 1; vpn-addon hop hysteria2 on 30000-30020' >/dev/null 2>&1; ok "a range in
 	for _ in $(seq 20); do s 'systemctl is-active -q vpnsync-hysteria2 xray' && break; sleep 1; done; sleep 2
 	ok "after a restart of the server" "$(get "$(hlink)" 100),$(get "$(link)" 100)" 100,100
 	s 'vpn-addon hop hysteria2 off' >/dev/null 2>&1; ok "off: the links as before" "$?,$(hlink)" "0,$l"
-	ok "and the range is shut" "$(get "${l/&insecure=1/&insecure=1&mport=20000-20199}" 100 '-m 5'),$(s 'iptables-save -t nat 2>/dev/null | grep -c 20000; firewall-cmd --list-forward-ports 2>/dev/null | grep -c 20000' | awk '{ n+=$1 } END { print n+0 }')" 0,0
+	ok "and the range is shut" "$(get "$(hopping "$l")" 100 '-m 5'),$(s 'iptables-save -t nat 2>/dev/null | grep -c 20000; firewall-cmd --list-forward-ports 2>/dev/null | grep -c 20000' | awk '{ n+=$1 } END { print n+0 }')" 0,0
 	s 'vpn-addon hop hysteria2 on 20000-20199; vpn-addon uninstall hysteria2' >/dev/null 2>&1
 	ok "uninstalled with it on: nothing left" "$(s 'ls /etc/systemd/system | grep -c hysteria2; ls -d /etc/vpn-sync/addons/hysteria2 2>/dev/null | wc -l; iptables-save -t nat 2>/dev/null | grep -c 20000; firewall-cmd --permanent --list-forward-ports 2>/dev/null | grep -c 20000' | awk '{ n+=$1 } END { print n+0 }')" 0
 	s 'vpn-reality xhttp on; vpn-reality uninstall' >/dev/null 2>&1; ok "and Reality" "$(s 'ls /usr/local/etc/xray /root/vpn-setup/addons /root/vpn-setup/reality 2>/dev/null | grep -vE ":$|^$"; ls /etc/systemd/system | grep xray'),$(fw 8448)" ",0"

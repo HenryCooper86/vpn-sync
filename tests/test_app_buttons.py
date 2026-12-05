@@ -30,7 +30,7 @@ import datetime, glob, hashlib, json, os, re, signal, subprocess, sys, tempfile,
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOMAIN, CLI_DOMAIN = "local.vpn-sync.buttons", "local.vpn-sync.buttons-cli"
 SEP = "\x1f"
-QUIET = re.compile(r"^(VPNSYNC_\w+=\w+%s)*(watch|aws%s(allowance|state))%s" % (SEP, SEP, SEP))     # what the app asks all the time by itself
+QUIET = re.compile(r"^(VPNSYNC_\w+=\w+%s)*(watch|aws%s(allowance|state)|version%s--latest%s--json)%s" % (SEP, SEP, SEP, SEP, SEP))     # what the app asks all the time by itself
 
 
 def sh(*cmd, **kw):

@@ -135,7 +135,7 @@ enum SSHPort {
 enum SetupLink {
     static func address(in out: String) -> String? {
         out.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-            .last { $0.range(of: #"^https://[0-9.]+:[0-9]+/p/[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil }
+            .last { $0.range(of: #"^https://([0-9.]+|[a-z0-9-]+(\.[a-z0-9-]+)+):[0-9]+/p/[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil }
     }
     static let about = String(localized: "A page with this device's profiles, QR codes and what to install. It can be opened once, within the time you choose, and stays for 15 minutes after that. Send the link only to whoever uses the device.")
 }

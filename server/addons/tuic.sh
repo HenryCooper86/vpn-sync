@@ -2,6 +2,7 @@
 # TUIC v5 (sing-box): QUIC with BBR, low latency. An ID and password per device and a tuic:// link.
 set -euo pipefail
 . /usr/local/lib/vpn-sync/common.sh; . /usr/local/lib/vpn-sync/singbox.sh
+# shellcheck disable=SC2034  # (lib/singbox.sh reads it)
 ID=tuic NAME="TUIC v5" PROTO=udp PORT=8445 SNI=www.bing.com
 if [[ "${1:-}" == meta ]]; then
 	printf 'NAME=%s\nKIND=vpn\nPORTS=udp %s\nUNITS=vpnsync-%s.service\nLINKS=1\nDESC=%s\n' "$NAME" "$PORT" "$ID" \
@@ -22,8 +23,10 @@ print(json.dumps({"log": {"level": "warn"},
   "outbounds": [{"type": "direct"}]}, indent=2))
 PY
 }
+# shellcheck disable=SC2034  # (lib/singbox.sh reads it)
 SB_NEW_USER='{"name": n, "uuid": str(uuid.uuid4()), "password": secrets.token_urlsafe(18)}'
 sb_link() {
-	python3 -c 'import json,sys,urllib.parse as q; u=json.loads(sys.argv[2]); print("tuic://%s:%s@%s:%s?congestion_control=bbr&udp_relay_mode=native&alpn=h3&sni=%s&allow_insecure=1#%s" % (u["uuid"], q.quote(u["password"], safe=""), sys.argv[1], sys.argv[3], sys.argv[4], q.quote(u["name"])))' "$1" "$2" "$(cfg)" "$SNI"
+	local pin; pin=$(sb_pin $ID)
+	python3 -c 'import json,sys,urllib.parse as q; u=json.loads(sys.argv[2]); print("tuic://%s:%s@%s:%s?congestion_control=bbr&udp_relay_mode=native&alpn=h3&sni=%s%s&allow_insecure=1#%s" % (u["uuid"], q.quote(u["password"], safe=""), sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[5], q.quote(u["name"])))' "$1" "$2" "$(cfg)" "$SNI" "${pin:+&pinSHA256=$pin}"
 }
 sb_main "$@"
