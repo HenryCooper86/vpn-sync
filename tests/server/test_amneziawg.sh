@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # The AmneziaWG add-on, for real: a server and a client container with systemd and amneziawg-go (a container
 # can't load the kernel module), a tunnel between them, and a third container that's only reachable through it.
-#   tests/server/test_amneziawg.sh [22.04] [24.04] [alma] [dkms-22.04] [dkms-24.04]     (all of them; needs docker)
+#   tests/server/test_amneziawg.sh [22.04] [24.04] [alma] [dkms-22.04] [dkms-24.04] [move-24.04]     (all of them; needs docker)
 # "dkms" installs the real packages and builds the real module for Ubuntu's kernel (uname, modprobe and
-# "ip link add" are stand-ins, for a kernel the container doesn't run); alma has firewalld.
+# "ip link add" are stand-ins, for a kernel the container doesn't run); alma has firewalld. "move" makes a
+# backup and restores it on a fresh server, one that can't take AmneziaWG first.
 # AWG_BIN=DIR: amneziawg-go and awg for Linux, static; without it they're built in a golang container.
 # Everything it makes is called vpnsync-feat-s5-* and removed again.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 T=vpnsync-feat-s5
-[[ $# -gt 0 ]] || set -- 22.04 24.04 alma dkms-22.04 dkms-24.04
+[[ $# -gt 0 ]] || set -- 22.04 24.04 alma dkms-22.04 dkms-24.04 move-24.04
 fails=0
 ok() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: expected [$3] got [$2]"; fails=$((fails + 1)); fi; }
 tmp=$(mktemp -d)
@@ -254,7 +255,44 @@ X
 	ok "nothing else is left" "$(same "$a" "$(snap)")" same
 }
 
+# ---- a backup, a fresh server and a restore: AmneziaWG's devices keep their keys, settings and addresses.
+# (WireGuard, which a restore wants running, is a stand-in that holds its port)
+wgq() { s 'cat > /etc/systemd/system/wg-quick@.service; systemctl daemon-reload' <<'U'
+[Service]
+ExecStart=/usr/bin/python3 -c "import socket, time; s = socket.socket(2, 2); s.bind(('', 51820)); time.sleep(1e9)"
+U
+}
+restore() { s "vpn-backup restore --ip $IP < /root/b.tgz" > "$tmp/o" 2>&1; }
+subnet() { s 'vpn-addon info amneziawg | sed -n s/SUBNET=//p'; }
+move() {
+	local k
+	echo "== backup and restore on Ubuntu $1"
+	image "$1" || return
+	start "$1"; wgq; docker cp -q "$AWG_BIN/amneziawg-go" $T-srv:/usr/local/bin/
+	# (not in the first free subnet, which a new server would give it)
+	s 'ip route add blackhole 10.66.1.0/24; vpn-addon install amneziawg >/dev/null 2>&1'; ok "(installed)" "$(subnet)" 10.66.2.0/24
+	tunnel phone; ok "(connected)" "$(reach)" 1; k=$(s "grep -v ^Endpoint $L/phone.conf")
+	s 'vpn-backup create > /root/b.tgz'; docker cp -q $T-srv:/root/b.tgz "$tmp/b.tgz"
+	ok "it's in the backup" "$(tar xzOf "$tmp/b.tgz" manifest | grep -E '^(format|addon amneziawg) ' | paste -sd, -)" "format 2,addon amneziawg 51821 10.66.2.0/24"
+	# a fresh server, without amneziawg-go first: it can't take AmneziaWG (a container), and gets all the rest
+	start "$1"; wgq; docker cp -q "$tmp/b.tgz" $T-srv:/root/b.tgz
+	restore; ok "a server that can't take it: restored without it, and says why" \
+		"$?,$(grep -c '^RESTORED=' "$tmp/o"),$(grep -c "^! AmneziaWG wasn't restored: it couldn't be installed here (this server is a container" "$tmp/o"),$(s "ls $A")" "0,1,1,other.held"
+	docker cp -q "$AWG_BIN/amneziawg-go" $T-srv:/usr/local/bin/
+	restore; ok "one that can: restored" "$?,$(grep -c '^AmneziaWG: restored$' "$tmp/o")" 0,1; [[ $(grep -c '^RESTORED=' "$tmp/o") == 1 ]] || tail -5 "$tmp/o"
+	ok "in the backup's subnet" "$(subnet)" 10.66.2.0/24
+	ok "the same keys, settings and address" "$([[ "$(s "grep -v ^Endpoint $L/phone.conf")" == "$k" ]] && echo same)" same
+	ok "only root reads them" "$(s "stat -c %a $A/amneziawg $A/amneziawg/config.json $A/amneziawg/awg0.conf $L/phone.conf | paste -sd, -")" 700,600,600,600
+	tunnel phone; ok "and the device is in" "$(reach)" 1
+	restore; ok "again, over itself" "$?,$(grep -c '^AmneziaWG: restored$' "$tmp/o")" 0,1; tunnel phone; ok "(in)" "$(reach)" 1
+	# a VPN that doesn't start: AmneziaWG, which the restore installed, goes again with everything else
+	s 'vpn-addon uninstall amneziawg >/dev/null 2>&1; systemctl stop wg-quick@wg0; printf "[Service]\nExecStart=/bin/false\n" > /etc/systemd/system/wg-quick@.service; systemctl daemon-reload'
+	restore; ok "a VPN that doesn't start: AmneziaWG goes again too" "$?,$(grep -c 'as it was before' "$tmp/o"),$(s "ls $A/amneziawg.conf 2>/dev/null")" 1,1,
+	wgq; s 'ip route add blackhole 10.66.2.0/24'
+	restore; ok "its subnet taken here: restored without it" "$?,$(grep -c "^! AmneziaWG wasn't restored: its devices' subnet (10.66.2.0/24) is in use on this server" "$tmp/o"),$(s "ls $A/amneziawg.conf 2>/dev/null")" 0,1,
+}
+
 for t in "$@"; do
-	case "$t" in dkms-*) dkms "${t#dkms-}" ;; *) e2e "$t" ;; esac
+	case "$t" in dkms-*) dkms "${t#dkms-}" ;; move-*) move "${t#move-}" ;; *) e2e "$t" ;; esac
 done
 [[ $fails -eq 0 ]] && echo "all passed" || { echo "$fails failed"; exit 1; }

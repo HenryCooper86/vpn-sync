@@ -195,8 +195,9 @@
 #                                         it isn't in a list of programs; status shows only its host.
 #                                         Works without alerts being set up
 #
-# Backup and migration (OpenVPN and WireGuard keys and devices, Reality and the sing-box add-ons with their
-# users, limits, last days, pauses and usage; asks for a passphrase, or reads it as one line from stdin):
+# Backup and migration (OpenVPN and WireGuard keys and devices, Reality, the sing-box add-ons and AmneziaWG
+# with their users, AdGuard Home's settings, alerts, limits, last days, pauses and usage; asks for a passphrase,
+# or reads it as one line from stdin):
 #   vpn-sync backup <server> FILE         save it all in an encrypted file. The passphrase isn't kept
 #                                         anywhere: without it the file is of no use
 #   vpn-sync backup --show FILE           when it was made, and what's in it
@@ -2529,7 +2530,8 @@ backup_show() { # a manifest on stdin, as readable lines
 	awk '$1=="created" {print "  made " $2} $1=="endpoint" && $2 {print "  server address " $2}
 		$1=="openvpn" {print "  OpenVPN on " toupper($2) " " $3} $1=="second" {print "  OpenVPN second port " toupper($2) " " $3}
 		$1=="wireguard" {print "  WireGuard on UDP " $2} $1=="reality" {print "  VLESS + Reality on TCP " $2}
-		$1=="addon" {print "  add-on " $2 ($3 ? " on port " $3 : "")} $1=="device" {d = d (d ? ", " : "") $2}
+		$1=="addon" {print "  add-on " $2 ($3 ? " on port " $3 : "") ($2 == "adguard" && $4 ? " with its settings" : "")}
+		$1=="alerts" {print "  alerts to " ($2 == "telegram" ? "Telegram" : $2 == "webhook" ? "a webhook" : $2)} $1=="device" {d = d (d ? ", " : "") $2}
 		$1=="left-out" {$1=""; l = l (l ? "," : "") $0}
 		END {if (d) print "  devices: " d; if (l) print "  not in it:" l}'
 }
@@ -2584,7 +2586,7 @@ restore_cmd() {
 	local ovpn="--no-openvpn" wg="--no-wireguard"
 	while read -r kind a b _; do
 		case "$kind" in
-			format) [ "$a" = 1 ] || die "this backup was made by a newer VPN Sync" ;;
+			format) [[ "$a" =~ ^[12]$ ]] || die "this backup was made by a newer VPN Sync" ;;
 			openvpn) [[ "$a" =~ ^(tcp|udp)$ && "$b" =~ ^[0-9]{1,5}$ ]] || die "bad OpenVPN port in the backup"; ovpn="--openvpn-proto $a --openvpn-port $b" ;;
 			wireguard) [[ "$a" =~ ^[0-9]{1,5}$ ]] || die "bad WireGuard port in the backup"; wg="--wireguard-port $a" ;;
 			dns) if [[ "$a" =~ ^[1-7]$ ]]; then dns=" --dns $a"; fi ;;
@@ -2606,7 +2608,9 @@ restore_cmd() {
 	[ $rc -eq 0 ] || die "install failed on $name"
 	info "  putting the backup there"
 	out=$(mktemp "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); STAGES+=("$out")
-	backup_crypt open < "$file" | remote "${sudo}/usr/local/sbin/vpn-backup restore" 2>&1 | tee "$out" | prefix_stream || rc=1
+	# (the alerts in it are then sent under this server's name)
+	local label=""; if [[ "$name" =~ $SERVER_RE ]]; then label=" --label $name"; fi
+	backup_crypt open < "$file" | remote "${sudo}/usr/local/sbin/vpn-backup restore$label" 2>&1 | tee "$out" | prefix_stream || rc=1
 	[ $rc -eq 0 ] && grep -q '^RESTORED=' "$out" || die "the restore didn't finish on $name (once that's fixed: vpn-sync restore $name FILE --replace)"
 	if [ -f "$CONFIG_DIR/$name.probe" ]; then ( probe_info "$name" ) >/dev/null 2>&1 || true; fi     # the keys the checks use are others now
 	fw_open_all

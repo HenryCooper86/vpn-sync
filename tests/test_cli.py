@@ -17,7 +17,7 @@ while i < len(a) and a[i].startswith("-"):
     opts.append(a[i + 1]); i += 2
 target, cmd = a[i], " ".join(a[i + 1:])
 if cmd.endswith(("vpn-notify set", "vpn-notify heartbeat set")): open(d + "/stdin", "w").write(sys.stdin.read())
-if cmd.endswith("vpn-backup restore"): open(d + "/restored", "wb").write(sys.stdin.buffer.read())
+if re.search(r"vpn-backup restore( --label \S+)?$", cmd): open(d + "/restored", "wb").write(sys.stdin.buffer.read())
 if "tar xzf - -C /tmp/vpn-sync-bundle" in cmd: sys.stdin.buffer.read()
 with open(d + "/ssh.log", "a") as f: f.write(json.dumps([target, opts, cmd]) + "\n")
 if os.path.exists(d + "/blocked"):       # "address:port" a line that no answer comes from; a jump server's counts too
@@ -1407,6 +1407,19 @@ class Backup(CLI_):
             if not os.path.isdir(self.home + "/.local"): self.bundle()
             self.restore_rules(); rc, out = self.run_cli("restore", "tokyo", f, stdin=self.PW + "\n"); self.assertNotEqual(rc, 0, out)
             self.assertFalse(any("install.sh" in l for l in self.log("ssh"))); os.remove(f)
+
+    def test_amneziawg_adguard_and_alerts_are_named(self):
+        """Format 2 holds AmneziaWG, AdGuard Home's settings and the alerts: shown, restored under the server's name; a newer one is refused."""
+        m = self.MANIFEST.replace("format 1", "format 2") + "addon amneziawg 51821 10.66.1.0/24\naddon adguard 0 10.7.0.1\naddon bbr 0\nalerts telegram\n"
+        f, rc, out = self.make(manifest=m); self.assertEqual(rc, 0, out)
+        for line in ("add-on amneziawg on port 51821", "add-on adguard with its settings", "alerts to Telegram", "not in it: AdGuard Home"): self.assertIn("  " + line + "\n", out)
+        self.assertRegex(out, r"  add-on bbr\n")
+        self.bundle(); self.restore_rules(); rc, out = self.run_cli("restore", "tokyo", f, stdin=self.PW + "\n"); self.assertEqual(rc, 0, out)
+        self.assertIn("alerts to Telegram", out)
+        self.assertTrue(any("vpn-backup restore --label tokyo" in c for c in [json.loads(l)[2] for l in self.log("ssh")]), self.log("ssh"))
+        os.remove(f); f, rc, out = self.make(manifest=m.replace("format 2", "format 3")); self.assertEqual(rc, 0, out)
+        self.restore_rules(); self.put(self.fake + "/ssh.log", ""); rc, out = self.run_cli("restore", "tokyo", f, stdin=self.PW + "\n"); self.assertNotEqual(rc, 0, out)
+        self.assertIn("made by a newer VPN Sync", out); self.assertFalse(any("install.sh" in l for l in self.log("ssh")))
 
     def test_asks_twice_on_a_terminal(self):
         import pty, select

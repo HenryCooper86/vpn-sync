@@ -16,6 +16,7 @@
 #
 # /etc/vpn-sync/addons/amneziawg: config.json (keys, settings, users; only root reads it), awg0.conf (made from
 # it for awg), engine, and what was there before packages were added. Suspended users: amneziawg.held.
+# A backup has config.json, awg0.conf and the held file; the rest belongs to this machine.
 set -euo pipefail
 . /usr/local/lib/vpn-sync/common.sh
 ID=amneziawg NAME=AmneziaWG IF=awg0 PORT=51821 MTU=1280
@@ -233,7 +234,10 @@ def subnet():
         try: n = ipaddress.ip_network(m, strict=False)
         except ValueError: continue
         if n.prefixlen: taken.append(n)
-    for base in ["10.66.%d.0/24" % i for i in range(256)] + ["172.29.%d.0/24" % i for i in range(256)] + ["192.168.%d.0/24" % i for i in range(66, 256)]:
+    bases = ["10.66.%d.0/24" % i for i in range(256)] + ["172.29.%d.0/24" % i for i in range(256)] + ["192.168.%d.0/24" % i for i in range(66, 256)]
+    # a restore asks for the backup's, so that the devices keep their addresses (vpn-backup)
+    want = os.environ.get("VPNSYNC_AWG_SUBNET", "")
+    for base in ([want] if want in bases else []) + bases:
         n = ipaddress.ip_network(base)
         if not any(n.overlaps(t) for t in taken): return base
     sys.exit("no free /24 for AmneziaWG's devices")
