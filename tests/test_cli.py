@@ -370,7 +370,7 @@ class Servers(CLI_):
         (asked,) = self.log("curl"); self.assertEqual(asked.split("\t")[:-1][-1], "https://api.github.com/repos/HenryCooper86/vpn-sync/releases/latest")
         self.assertIn("--proto\t=https\t", asked); self.assertRegex(asked, r"\t-m\t6\t"); self.assertNotRegex(asked, r"(?i)authorization|token|--data|-d\t|-u\t|--user|-K\t|cookie|-e\t")
         self.latest("v1.6.0"); self.put(self.fake + "/curl.log", "")
-        text = "vpn-sync 1.5.0\n  1.6.0 is out (this is 1.5.0): https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0\n  to update: git pull in VPN Sync's folder, then ./install-mac.sh\n"
+        text = "vpn-sync 1.5.0\n  1.6.0 is out (this is 1.5.0): https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0\n  to update: the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it\n"
         self.assertEqual(self.run_cli("version", "--latest"), (0, text)); self.assertEqual(self.run_cli("version", "--json", "--latest")[0], 0)
         self.latest("1.5.0"); self.assertEqual(self.run_cli("version", "--latest"), (0, "vpn-sync 1.5.0\n  this is the newest version\n"))
         self.latest("v1.4.0"); self.assertEqual(self.run_cli("version", "--latest"), (0, "vpn-sync 1.5.0\n  this is newer than the newest release (1.4.0)\n"))
@@ -389,7 +389,7 @@ class Servers(CLI_):
 
     def test_doctor_says_when_a_newer_version_is_out(self):
         self.bundle("1.3.0"); self.server("tokyo"); self.ssh([self.answers()])
-        note = "  --  vpn-sync 1.6.0 is out (this is 1.3.0): git pull in VPN Sync's folder, then ./install-mac.sh; https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0\n"
+        note = "  --  vpn-sync 1.6.0 is out (this is 1.3.0): https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0 (to update: the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it)\n"
         # not online: nothing is said, and it is as it was
         rc, out = self.run_cli("doctor"); self.assertEqual(rc, 0, out); self.assertNotIn("is out", out); self.assertTrue(out.endswith("\nNothing to fix.\n"), out)
         (asked,) = self.log("curl"); self.assertRegex(asked, r"\t-m\t3\t"); self.assertRegex(asked, r"--connect-timeout\t3\t")

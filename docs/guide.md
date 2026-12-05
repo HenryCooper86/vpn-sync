@@ -174,10 +174,11 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 ```
 
 - **In it:** OpenVPN's certificates, WireGuard's peers, the devices' profiles, Reality, Hysteria2,
-  Shadowsocks 2022 and TUIC with their users, and the limits, last days, pauses and usage. Security
-  updates, fail2ban and BBR are installed again.
-- **Not in it:** subscription addresses (they have the server's IP in them), server alerts, dynamic DNS, AdGuard Home,
-  Netdata, AmneziaWG, your own scripts and the 24-hour report. It says what you had, so you can set it up again.
+  Shadowsocks 2022, TUIC and AmneziaWG with their users, AdGuard Home's settings, the server alerts with the
+  servers watched and the heartbeat, dynamic DNS with its token, and the limits, last days, pauses and usage.
+  Security updates, fail2ban, BBR and Netdata are installed again.
+- **Not in it:** subscription addresses (they have the server's address in them), your own scripts, the
+  24-hour report, and AdGuard Home's statistics and query log. It says what you had, so you can set it up again.
 - **The passphrase** isn't kept on the server or in the file (the Mac's Keychain has it if you use Settings).
   Without it, the file can't be opened. A changed file or a wrong passphrase is refused before anything is
   decrypted.
@@ -187,6 +188,17 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 - **Devices just reconnect** if the new server gets the old static IP (as on Lightsail or EC2), or their
   profiles have a host name that you point at it (within a week). Otherwise they need their new profiles.
   If the IP is set on the server's own network interface, move it before you restore.
+- **With dynamic DNS** in the backup, the new server takes the name over as the last step of the restore (a
+  few minutes), and devices reconnect with the profiles they have. Turn dynamic DNS off on the old server, or
+  shut it down: while it has the name on, it takes it back within 15 minutes. If the name can't be moved, the
+  profiles get the new IP and the restore says so; turned on again with the same name, the devices' profiles
+  work as they are.
+- **AmneziaWG** is installed first (about 5 minutes where its module has to be built). On a server that can't
+  take it, the rest is restored and it says why; installed later, it gives its devices new profiles.
+  **AdGuard Home** gets the backup's settings if it answers with them; else it keeps its own and says so.
+  **Alerts** come from the new server under its own name.
+- A backup with AmneziaWG, AdGuard Home, Netdata, alerts, a heartbeat or dynamic DNS needs VPN Sync 1.6.0 or
+  later to restore; older versions refuse it before they change anything.
 - **A server that has VPNs** is left alone unless you add `--replace`. Its devices then are those in the
   backup: ones added since stop working, and ones removed since work again. Reality and add-ons that
   aren't in the backup keep the users they have. What was there is kept in
@@ -307,7 +319,8 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
   nothing. It also says, as advice, when a newer VPN Sync is out (see **What else it contacts**).
 - **`vpn-sync version --latest`** says whether this is the newest VPN Sync: it asks GitHub's public list of releases
   for the newest one, with a 6 second limit, and says which version is out, its release page and how to update
-  (`git pull` in VPN Sync's folder, then `./install-mac.sh`). Offline it prints the version, says it couldn't ask,
+  (the app from that page, `brew upgrade vpn-sync`, or `git pull` in VPN Sync's folder and then `./install-mac.sh`,
+  as you installed it). Offline it prints the version, says it couldn't ask,
   and exits with 1. With `--json`: `{version, latest, newer, url, error}`; `newer` and `url` are `null` when it
   is the newest, and `latest`, `newer` and `url` are `null` with an `error` when GitHub couldn't be asked.
 - **`vpn-sync server uninstall <server>`** takes VPN Sync off a server, and nothing a device is connected
@@ -472,6 +485,11 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   `vpn-sync version --latest` and `vpn-sync doctor` ask when you run them; `doctor` gives up after 3 seconds, and
   says nothing when it can't ask. The iPhone app never asks.
 - **Country flags** come from that offline table; no device address is looked up online.
+- **A trail on the device:** when something goes wrong (a command that failed, a connection that was refused,
+  a backup that wasn't made), the apps write a line to the system log of that Mac or iPhone. Server names are
+  marked private there, and no key, passphrase or address is written. Nothing leaves the device. On the Mac:
+  `log show --last 1h --info --predicate 'subsystem == "local.vpn-sync"'`, or Console.app. For the iPhone:
+  Console.app on a Mac it's connected to by cable, with `subsystem:local.vpnsync.phone` in the search field.
 - **Keys:** on the Mac in `~/.config/vpn-sync/`, readable by you; the Lightsail key is in the Keychain.
   On the iPhone in its Keychain, on that device only; Face ID locks the app, not the Keychain items.
 - **iPhone export:** encrypted (AES-GCM) with a passphrase shown once.

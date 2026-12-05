@@ -407,7 +407,7 @@ import_key() { # import_key FILE SERVER -> prints stored path (a bad key leaves 
 mux_dir() {
 	[ "${VPNSYNC_NO_MUX:-0}" = 1 ] && return 1
 	# short: a socket path (this + 18 + 40 + the 17 characters ssh adds while creating it) must fit in 104
-	local d="/tmp/vpnsync-$(id -u)"
+	local d; d="/tmp/vpnsync-$(id -u)"
 	if [ ! -d "$d" ]; then mkdir -m 700 "$d" 2>/dev/null || return 1; fi
 	[ -O "$d" ] && [ "$(stat -f %Lp "$d" 2>/dev/null)" = 700 ] || return 1
 	printf '%s' "$d"
@@ -442,7 +442,7 @@ ssh_run() {
 	local mode="$1" addr="$2"; shift 2
 	base_ssh_opts
 	# SSH_EXEC=1 replaces this process with ssh, so stopping vpn-sync stops the connection
-	local ex=""; [ "${SSH_EXEC:-0}" = 1 ] && ex=exec
+	local ex=""; [ "${SSH_EXEC:-0}" = 1 ] && ex="exec"
 	if [ "$mode" = jump ]; then
 		local proxy; proxy=$(jump_proxy "$S_JUMP" "$VIA_JPORT") || return 255
 		$ex ssh "${SSH_OPTS[@]}" -o ProxyCommand="$proxy" "$S_USER@$addr" "$@"
@@ -1114,8 +1114,11 @@ sync_server() {
 	local stage="$FETCHED"
 	mkdir -p "$stage/OpenVPN" "$stage/WireGuard" "$stage/Reality" "$stage/Links"
 	local n_ovpn n_wg n_rl n_ln
+	# shellcheck disable=SC2010  # (three times: the names are devices', which have no odd characters)
 	n_ovpn=$(ls "$stage/OpenVPN" | grep -c '\.ovpn$' || true)
+	# shellcheck disable=SC2010
 	n_wg=$(ls "$stage/WireGuard" | grep -c '\.conf$' || true)
+	# shellcheck disable=SC2010
 	n_rl=$(ls "$stage/Reality" | grep -c '\.txt$' || true)
 	n_ln=$(find "$stage/Links" \( -name '*.txt' -o -name '*.conf' \) | wc -l | tr -d ' ')     # AmneziaWG has .conf files
 
@@ -1154,7 +1157,7 @@ sync_server() {
 	[ -z "$host" ] || [ "$was_host" = "$host" ] || olds="$olds $ip"
 	[ -z "$was_host" ] || [ "$was_host" = "$to" ] || olds="$olds $was_host"
 	if [ $opt_apps -eq 1 ] && [ -n "$olds" ] && [ -d "$OVPN_CONNECT_PROFILES" ]; then
-		local f bdir="$CONFIG_DIR/backups/$(date +%Y%m%d-%H%M%S)" old_re
+		local f bdir old_re; bdir="$CONFIG_DIR/backups/$(date +%Y%m%d-%H%M%S)"
 		for o in $olds; do
 			old_re="${o//./\\.}"
 			for f in "$OVPN_CONNECT_PROFILES"/*.ovpn; do
@@ -2703,6 +2706,8 @@ backup_show() { # a manifest on stdin, as readable lines
 		$1=="wireguard" {print "  WireGuard on UDP " $2} $1=="reality" {print "  VLESS + Reality on TCP " $2}
 		$1=="addon" {print "  add-on " $2 ($3 ? " on port " $3 : "") ($2 == "adguard" && $4 ? " with its settings" : "")}
 		$1=="alerts" {print "  alerts to " ($2 == "telegram" ? "Telegram" : $2 == "webhook" ? "a webhook" : $2)} $1=="device" {d = d (d ? ", " : "") $2}
+		$1=="watch" {gsub(",", ", ", $2); print "  watching " $2} $1=="heartbeat" {print "  a heartbeat"}
+		$1=="ddns" {print "  dynamic DNS: " $3 " (" ($2 == "duckdns" ? "DuckDNS" : "Cloudflare") ")"}
 		$1=="left-out" {$1=""; l = l (l ? "," : "") $0}
 		END {if (d) print "  devices: " d; if (l) print "  not in it:" l}'
 }
@@ -3475,7 +3480,7 @@ latest_version() {
 	[[ "$v" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || return 1
 	printf '%s' "$v"
 }
-HOW_TO_UPDATE="git pull in VPN Sync's folder, then ./install-mac.sh"
+HOW_TO_UPDATE="the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it"
 
 # version [--latest] [--json]: this Mac's version. --latest: and whether GitHub has a newer one (1 when it can't be asked).
 # --json: {"version"}, null when the server tools it carries aren't there; with --latest also latest, newer, url and error
@@ -3544,7 +3549,7 @@ doctor_mac() { # doctor_mac LIGHTSAIL-SERVERS
 	elif [ "$1" -gt 0 ]; then doc_note "no AWS key: a Lightsail server's new IP after a stop and start isn't found on its own (vpn-sync aws set)"; fi
 	# a newer VPN Sync: asked of GitHub, for 3 seconds at most; not at all when the app's switch is off, and nothing is said when it can't be asked
 	if [ -n "$mine" ] && [ -z "${VPNSYNC_NO_LATEST:-}" ] && latest=$(latest_version 3) && newer_version "$latest" "$mine"; then
-		doc_note "vpn-sync $latest is out (this is $mine): $HOW_TO_UPDATE; $RELEASES/tag/v$latest"
+		doc_note "vpn-sync $latest is out (this is $mine): $RELEASES/tag/v$latest (to update: $HOW_TO_UPDATE)"
 	fi
 }
 
@@ -4113,7 +4118,7 @@ show_cmd() {
 			fi
 			for ((i = 0; i < n; i++)); do [ "${ids[$i]}" != "$which" ] || break; done
 			pbcopy < "${files[$i]}" || die "couldn't copy it"
-			qr=profile; case "${files[$i]}" in *.txt) qr=link ;; esac
+			qr="profile"; case "${files[$i]}" in *.txt) qr="link" ;; esac
 			info "copied $dev's $which $qr" ;;
 		import)
 			# as the app's "Import … Profile on This Mac": in OpenVPN Connect or WireGuard when it is installed, else as macOS opens such a file
@@ -4158,6 +4163,7 @@ keychain_secret() {
 	esac
 }
 backups_newest() { # backups_newest FOLDER SERVER: its backups there by name, newest first
+	# shellcheck disable=SC2010  # (only names of this very shape are wanted)
 	ls "$1" 2>/dev/null | grep -E "^VPNSync-$2-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}\.vpnbackup$" | sort -r || true
 }
 # backups_plan due NAME... | made NAME FILE | failed NAME WHY | set KEY=VALUE... | rename OLD NEW: the plan file, read and written
@@ -5190,6 +5196,7 @@ tui_path() { # REPLY as a path: no backslashes or quotes around it, and ~ as the
 	local p="$REPLY"
 	p="${p%"${p##*[! ]}"}"
 	case "$p" in \'*\') p="${p#\'}"; p="${p%\'}" ;; *) p="${p//\\/}" ;; esac
+	# shellcheck disable=SC2088  # (a ~ as it was typed is what's looked for)
 	case "$p" in "~"|"~/"*) p="$HOME${p#\~}" ;; esac
 	REPLY="$p"
 }
@@ -5470,15 +5477,15 @@ menu_server() {
 }
 
 menu_devices() {
-	local d list="" pass note k
+	local d devs="" pass note k
 	M_HEAD="VPN Sync › $SRV › Devices"
 	if [ "$TUI_PLAN" = 1 ]; then SN "DEVICE" "" 'DEV=DEVICE; tui_menu menu_device'
 	else
-		list=$(completion_cmd devices "$SRV" 2>/dev/null) || list=""
+		devs=$(completion_cmd devices "$SRV" 2>/dev/null) || devs=""
 		# (a file in the Desktop folder with another kind of name is no device, and never part of what an entry runs)
 		prefs_look "$SRV"
 		# (what each is: as the user said, else as the apps work it out)
-		local worked; worked=$({ kinds_kept "$SRV"; printf '%s\n' "$list" | sed 's/^/ASK	/'; } | awk -F'\t' "$AWK_KIND"'$1=="DEVINFO" { plat[$2]=$3 } $1=="ASK" && $2!="" { k=kindlabel(kindof($2, plat[$2])); if (k != "") printf "%s=%s|", $2, k }')
+		local worked; worked=$({ kinds_kept "$SRV"; printf '%s\n' "$devs" | sed 's/^/ASK	/'; } | awk -F'\t' "$AWK_KIND"'$1=="DEVINFO" { plat[$2]=$3 } $1=="ASK" && $2!="" { k=kindlabel(kindof($2, plat[$2])); if (k != "") printf "%s=%s|", $2, k }')
 		for pass in 1 2; do
 			while IFS= read -r d; do
 				[[ "$d" =~ $NAME_RE ]] || continue
@@ -5488,9 +5495,9 @@ menu_devices() {
 				esac
 				case " $P_PINS" in *" $d "*) [ $pass = 1 ] || continue; note="★${note:+ · $note}" ;; *) [ $pass = 2 ] || continue ;; esac
 				SN "$d" "$note" "DEV=$d; tui_menu menu_device"
-			done <<< "$list"
+			done <<< "$devs"
 		done
-		[ -n "$list" ] || T "none known yet: a sync brings them"
+		[ -n "$devs" ] || T "none known yet: a sync brings them"
 		S "A device that is not listed…" "" 'if tui_ask "The name of the device" && [[ "$REPLY" =~ $NAME_RE ]]; then DEV=$REPLY; tui_menu menu_device; fi'
 	fi
 	H "Change"
@@ -5607,6 +5614,7 @@ menu_reality() {
 menu_sub() {
 	M_HEAD="VPN Sync › $SRV › Subscriptions"
 	E "Are they on?" "" 'sub "$SRV" status'
+	# shellcheck disable=SC1112  # (the apostrophes in what it asks are meant)
 	E "Turn them on…" "a Let's Encrypt certificate for the server's address; needs TCP 80 and 8446" 'sub "$SRV" on --accept-tos; sure "This makes a Let’s Encrypt account for $SRV, and you accept Let’s Encrypt’s terms of service. Go on?"'
 	E "Turn them off…" "every address stops working" 'sub "$SRV" off; sure "Turn subscriptions off on $SRV? Every address stops working."'
 	E "Setup links that are out" "" 'sub "$SRV" invites'
@@ -6202,7 +6210,9 @@ tui_cmd() {
 	fi
 	[ $# -eq 0 ] || die "usage: vpn-sync tui"
 	[ -t 0 ] && [ -t 1 ] || die "vpn-sync tui needs a terminal (vpn-sync help lists the commands)"
-	TUI_VER=$(my_version); TUI_ADDONS=$(completion_cmd addons | tr '\n' ' ')
+	TUI_VER=$(my_version)
+	# shellcheck disable=SC2034  # (the menus' entries name it, in text that is run later)
+	TUI_ADDONS=$(completion_cmd addons | tr '\n' ' ')
 	TUI_TTY=$(stty -g)
 	tui_names; tui_look
 	tui_enter

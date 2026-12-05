@@ -32,12 +32,12 @@
 |---|---|
 | **查看** | 谁在线、用哪种 VPN、来自哪个国家、速度多快，以及每台设备用了多少流量。24 小时报告：连接、掉线及原因 |
 | **控制** | 在所有 VPN 上一次添加或删除设备，为设备或人员设置流量限额和最后一天，为设备设置上网时段和限速，暂停设备，重启 VPN |
-| **配置文件** | 每台设备的二维码和文件；服务器 IP 变化时由服务器自行重写。每台设备一个订阅地址，用于基于链接的 VPN；还有一次性设置链接，以及中国网站直连的配置 |
+| **配置文件** | 每台设备的二维码和文件；服务器 IP 变化时由服务器自行重写，或使用随之变化的动态 DNS 域名。每台设备一个订阅地址，用于基于链接的 VPN；还有一次性设置链接，以及中国网站直连的配置 |
 | **被封锁的网络** | 查出你的网络封锁了哪种 VPN、哪种仍然可用。记住每个网络上哪些可用。可添加 VLESS + Reality（含 XHTTP）、AmneziaWG、Hysteria2（含端口跳跃）、Shadowsocks 2022 或 TUIC |
-| **服务器维护** | CPU、内存和磁盘状态及提醒，也可由服务器自行发送。更新自带的服务器工具、Xray 和 sing-box，并可随时安装系统的安全更新。定时加密备份，并可迁移到另一台服务器。一键附加组件：AdGuard Home、fail2ban、安全更新、适合小内存服务器的交换文件。`vpn-sync doctor` 检查整套配置 |
+| **服务器维护** | CPU、内存和磁盘状态及提醒，也可由服务器自行发送；服务器之间互相监视。更新自带的服务器工具、Xray 和 sing-box，并可随时安装系统的安全更新。定时加密备份，并可迁移到另一台服务器。一键附加组件：AdGuard Home、fail2ban、安全更新、适合小内存服务器的交换文件。`vpn-sync doctor` 检查整套配置 |
 | **AWS Lightsail** | 启动、停止、快照、静态 IP、防火墙端口和每月流量额度 |
 | **iPhone** | 通过 SSH 管理同样的服务器，Mac 可以关机。支持快捷指令和 Siri |
-| **终端** | `vpn-sync` 命令，可用于脚本 |
+| **终端** | `vpn-sync` 命令，可用于脚本，支持 `--json` 输出 |
 
 每项功能的详细说明见[**指南**](docs/guide.zh-CN.md)。
 
@@ -105,7 +105,15 @@
 
 ## 安装
 
-**Mac**：macOS 14 或更高版本。编译需要 Xcode 26 或更高版本，或其 Command Line Tools：
+**Mac**：macOS 14 或更高版本，Apple 芯片或 Intel。从[最新发布](https://github.com/HenryCooper86/vpn-sync/releases/latest)下载 `VPN-Sync-….zip`，解压后把 **VPN Sync** 移到“应用程序”。这个应用没有经过 Apple 公证，所以 macOS 会询问一次：打开它，然后到**系统设置 → 隐私与安全性 → 仍要打开**。它自带 `vpn-sync` 命令。用下载页上的 `SHA256SUMS` 运行 `shasum -a 256 -c SHA256SUMS`，可以核对文件就是该发布生成的那一个。
+
+只要命令的话，用 [Homebrew](https://brew.sh)：
+
+```bash
+brew install HenryCooper86/vpn-sync/vpn-sync
+```
+
+或者自己编译，需要 Xcode 26 或更高版本，或其 Command Line Tools：
 
 ```bash
 git clone https://github.com/HenryCooper86/vpn-sync.git
@@ -130,7 +138,7 @@ cd vpn-sync
 
 - **隐私：** 通过 SSH 连接你自己的服务器，主机密钥固定。无需在我们这里注册账号，没有遥测。[它还会连接什么](docs/guide.zh-CN.md#隐私与安全)
 - **限额**统计 OpenVPN、WireGuard、Reality 和 AmneziaWG 的流量，不含 Hysteria2、Shadowsocks 和 TUIC；暂停也适用于它们。
-- **IP 变化后，** 手机和电视需要重新导入配置文件。使用静态 IP 可以避免。
+- **IP 变化后，** 手机和电视需要重新导入配置文件。使用静态 IP 或动态 DNS 可以避免。
 - **删除设备**会吊销它的 OpenVPN 证书，无法撤销。应用会先询问。
 - **遇到问题？** `vpn-sync doctor`（在应用中：**工具 → 检查设置…**）会检查这台 Mac 和每台服务器，并告诉你哪里需要处理、怎么处理。
 - **应用、菜单或命令：** Mac 应用、`vpn-sync tui` 的终端菜单（有中文）和命令行能做同样的事。[各自在哪里](docs/guide.zh-CN.md#三种用法)

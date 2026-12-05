@@ -34,12 +34,12 @@ the install you have, or makes a new one, and puts every server and device in on
 |---|---|
 | **See** | Who's online, on which VPN, from which country, how fast, and how much data each device used. A 24-hour report of connects, drops and why |
 | **Control** | Add and remove devices on every VPN at once, set data limits and a last day per device or person, internet hours and a speed cap per device, pause a device, restart a VPN |
-| **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes. One subscription address per device for the link VPNs, a one-time setup link, and profiles with Chinese sites direct |
+| **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes, or with a dynamic DNS name that follows it. One subscription address per device for the link VPNs, a one-time setup link, and profiles with Chinese sites direct |
 | **Blocked networks** | Finds out which VPN your network blocks, and which one still works. Remembers what worked on each network. Adds VLESS + Reality (with XHTTP), AmneziaWG, Hysteria2 (with port hopping), Shadowsocks 2022 or TUIC |
-| **Server care** | CPU, memory and disk, with alerts, also sent by the server itself. Updates its own tools, Xray and sing-box, and installs the system's security updates when you say so. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, fail2ban, security updates, a swap file for small servers. `vpn-sync doctor` checks the whole setup |
+| **Server care** | CPU, memory and disk, with alerts, also sent by the server itself; servers watch each other. Updates its own tools, Xray and sing-box, and installs the system's security updates when you say so. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, fail2ban, security updates, a swap file for small servers. `vpn-sync doctor` checks the whole setup |
 | **AWS Lightsail** | Start, stop, snapshots, static IP, firewall ports and the monthly data allowance |
 | **iPhone** | The same servers over SSH, with the Mac switched off. Shortcuts and Siri |
-| **Terminal** | The `vpn-sync` command, for scripts |
+| **Terminal** | The `vpn-sync` command, for scripts, with `--json` output |
 
 Every feature in detail: **[the guide](docs/guide.md)**.
 
@@ -107,7 +107,19 @@ Every feature in detail: **[the guide](docs/guide.md)**.
 
 ## Install
 
-**Mac**, macOS 14 or later. Building it needs Xcode 26 or later, or its Command Line Tools:
+**Mac**, macOS 14 or later, Apple silicon or Intel. Download `VPN-Sync-….zip` from the
+[newest release](https://github.com/HenryCooper86/vpn-sync/releases/latest), unzip it and move **VPN Sync** to
+Applications. The app isn't notarized by Apple, so macOS asks once: open it, then **System Settings → Privacy &
+Security → Open Anyway**. It brings the `vpn-sync` command with it. `shasum -a 256 -c SHA256SUMS`, next to the
+download, checks that the file is the one the release made.
+
+Only the command, with [Homebrew](https://brew.sh):
+
+```bash
+brew install HenryCooper86/vpn-sync/vpn-sync
+```
+
+Or build it yourself, with Xcode 26 or later, or its Command Line Tools:
 
 ```bash
 git clone https://github.com/HenryCooper86/vpn-sync.git
@@ -136,7 +148,7 @@ installs what's needed.
 - **Private:** it talks to your servers over SSH with pinned host keys. No account with us, no
   telemetry. [What else it contacts](docs/guide.md#privacy-and-security)
 - **Limits** count OpenVPN, WireGuard, Reality and AmneziaWG data, not Hysteria2, Shadowsocks or TUIC. Pause covers those too.
-- **After an IP change,** phones and TVs need their profile again. A static IP avoids that.
+- **After an IP change,** phones and TVs need their profile again. A static IP or dynamic DNS avoids that.
 - **Removing a device** revokes its OpenVPN certificate, which can't be undone. The apps ask first.
 - **Something doesn't work?** `vpn-sync doctor` (in the app: **Tools → Check Setup…**) checks this Mac and every server, and says what to fix and how.
 - **App, menus or commands:** the Mac app, the menus of `vpn-sync tui` (in English or Chinese) and the command line do the same things. [Where each one is](docs/guide.md#three-ways-in)
