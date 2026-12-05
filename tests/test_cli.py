@@ -1841,6 +1841,29 @@ class Cloud(CLI_):
         rc, out = self.run_cli("cloud", "start", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("PORTS_OPENED=TCP 443, UDP 51820\n", out)
         self.assertEqual([r[-1]["description"] for r in self.set_rules()], ["VPN Sync: OpenVPN", "VPN Sync: WireGuard"]); self.assertFalse(os.path.exists(self.conf + "/tokyo.closed-ports"))
 
+    def test_a_stop_says_ahead_which_firewall_guards_others_too(self):
+        # (the Mac app asks before the stop: the dry run names the shared firewall as a change does, and asks nothing itself)
+        self.on("hetzner"); self.ssh([["vpn-status", 0, STATUS]])
+        fw = hzfw([hzrule("tcp", 22), hzrule("tcp", 443, "VPN Sync: OpenVPN"), hzrule("udp", 51820, "VPN Sync: WireGuard")], servers=(42, 43))
+        answers = {"GET /servers/42": hz("running", fws=(7,)), "GET /firewalls/7": fw, "GET /servers?per_page=50&page=1": page("servers", [hz()["server"], dict(hz()["server"], id=43, name="web-1")]),
+                   "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}, "POST /servers/42/actions/shutdown": {}}
+        self.cloud(answers)
+        rc, out = self.run_cli("cloud", "stop", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out)
+        self.assertIn("would close in the Hetzner firewall: TCP 443 (OpenVPN), UDP 51820 (WireGuard)", out)
+        self.assertEqual(out.count("FIREWALL_SHARED="), 1); self.assertIn("FIREWALL_SHARED=7\tfw-7\tweb-1 (not on this Mac)\n", out); self.assertEqual(self.calls("POST"), [])
+        # with a yes given ahead it has nothing to ask
+        rc, out = self.run_cli("cloud", "stop", "tokyo", "--dry-run", "--yes"); self.assertEqual(rc, 0, out); self.assertNotIn("FIREWALL_SHARED", out)
+        # the stop without a yes leaves them open and says so; with one it closes them
+        self.cloud(answers)
+        rc, out = self.run_cli("cloud", "stop", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("FIREWALL_SHARED=7\tfw-7\tweb-1 (not on this Mac)\n", out)
+        self.assertEqual(self.set_rules(), []); self.assertEqual([c[1] for c in self.calls("POST")], ["/servers/42/actions/shutdown"])
+        self.cloud(answers)
+        rc, out = self.run_cli("cloud", "stop", "tokyo", "--yes"); self.assertEqual(rc, 0, out); self.assertNotIn("FIREWALL_SHARED", out)
+        self.assertIn("PORTS_CLOSED=TCP 443, UDP 51820\n", out)
+        # no firewall of its own to close anything in: nothing to ask
+        self.cloud(dict(answers, **{"GET /firewalls/7": hzfw([hzrule("tcp", 22), hzrule("tcp", 443)], servers=(42, 43))}))
+        rc, out = self.run_cli("cloud", "stop", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out); self.assertNotIn("FIREWALL_SHARED", out)
+
     def test_ssh_s_rule_is_never_touched(self):
         self.on("hetzner", extra="ALT_PORT=8447\n"); self.put(self.conf + "/tokyo.sub-ports", "22 8447 8446\n")
         self.ssh([["vpn-sub status", 0, "SUB\ton\t8446\t203.0.113.1\t9\n"], ["vpn-sub disable", 0, ""]])

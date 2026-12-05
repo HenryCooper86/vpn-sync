@@ -1272,7 +1272,7 @@ cloud_power() {
 			[ $keep -eq 1 ] || plan=$(fw_stop_plan)
 			if [ $dry -eq 1 ]; then
 				if [ $keep -eq 1 ]; then info "would leave the $label firewall as it is"; return 0; fi
-				if [ -n "$plan" ]; then info "would close in the $label firewall: $(fw_plan_labels "$plan")"; else info "no VPN ports to close"; fi
+				if [ -n "$plan" ]; then info "would close in the $label firewall: $(fw_plan_labels "$plan")"; cfw_plan_shared "$plan"; else info "no VPN ports to close"; fi
 				return 0
 			fi
 			cloud_act stop || die "stop failed"
@@ -3054,6 +3054,26 @@ cfw_stop_plan() {
 		esac
 	done <<< "$want"
 	printf '%s' "$plan" | awk '!seen[$0]++'
+}
+
+# cfw_plan_shared PLAN: for a stop's --dry-run, FIREWALL_SHARED=ID<TAB>NAME<TAB>OTHERS for each firewall of the plan that
+# guards other servers too (unless a yes was given), as a change says it: so that an app asks before the stop, not after
+# it. A port that another server of this Mac behind it uses stays open anyway, so that one asks nothing
+cfw_plan_shared() {
+	local vpn json proto port rule fw others seen=""
+	[ "${VPNSYNC_YES:-}" != 1 ] && cfw_read || return 0
+	while IFS=$'\t' read -r vpn json; do
+		[ -n "$json" ] || continue
+		read -r proto port <<< "$(cfw_json_port "$json")"
+		rule=$(cfw_rule "$proto" "$port"); fw="${rule#ours }"
+		[ "$rule" != "$fw" ] || continue
+		case " $seen " in *" $fw "*) continue ;; esac
+		others=$(cfw_get "$fw" others)
+		[ -n "$others" ] && [ -z "$(cfw_used_elsewhere "$proto" "$port" "$fw")" ] || continue
+		seen="$seen $fw"
+		info "  the $(fw_name) $(cfw_get "$fw" name) guards other servers too: $others (a stop leaves its ports open there without a yes: --yes)"
+		printf 'FIREWALL_SHARED=%s\t%s\t%s\n' "$fw" "$(cfw_get "$fw" name)" "$others"
+	done <<< "$1"
 }
 
 cfw_json_port() { /usr/bin/python3 -I -c 'import json,sys; r=json.loads(sys.argv[1]); print(r["protocol"], r["fromPort"] if r["fromPort"] == r["toPort"] else "%d-%d" % (r["fromPort"], r["toPort"]))' "$1"; }
