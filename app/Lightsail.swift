@@ -207,7 +207,7 @@ extension Model {
         let a = NSAlert()
         a.alertStyle = .warning
         a.messageText = String(localized: "The \(label) firewall “\(f.name)” guards other servers too")
-        a.informativeText = String(localized: "It also guards \(f.others). The port is opened or closed for them as well. Nothing has changed yet: Cancel leaves the firewall as it is.")
+        a.informativeText = String(localized: "It also guards \(f.others). The port is opened or closed for them as well. Nothing in this firewall has changed yet: Cancel leaves it as it is.")
         let yes = a.addButton(withTitle: String(localized: "Change It for Them Too"))
         let no = a.addButton(withTitle: String(localized: "Cancel"))
         yes.keyEquivalent = ""; no.keyEquivalent = "\r"

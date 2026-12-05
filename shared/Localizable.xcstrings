@@ -1846,12 +1846,12 @@
         }
       }
     },
-    "It also guards %@. The port is opened or closed for them as well. Nothing has changed yet: Cancel leaves the firewall as it is.": {
+    "It also guards %@. The port is opened or closed for them as well. Nothing in this firewall has changed yet: Cancel leaves it as it is.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "它还保护着 %@。端口也会对它们放行或关闭。目前什么都还没改：点“取消”则防火墙保持原样。"
+            "value": "它还保护着 %@。端口也会对它们放行或关闭。这个防火墙目前什么都还没改：点“取消”则保持原样。"
           }
         }
       }
