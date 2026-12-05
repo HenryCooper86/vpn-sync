@@ -67,6 +67,7 @@
 - **AmneziaWG** 是更难被识别的 WireGuard，每台设备有用于 AmneziaWG 应用的配置文件和二维码。需要 Ubuntu 22.04 或更新版本、900 MB 内存（含交换空间），且未启用 Secure Boot。安装时会编译内核模块，约需 5 分钟，期间对该服务器的其他更改会等待或提示稍后再试。
 - Hysteria2、Shadowsocks 和 TUIC 由 sing-box 运行，每台设备都有链接和二维码。Hysteria2 和 TUIC 使用服务器自己的证书，没有任何机构认识它，所以它们的链接会让应用跳过这项检查。链接里同时写明了证书本身（`pinSHA256`）：能把服务器与它绑定的应用，不会把别的服务器当成你的。Hysteria 自己的应用可以，使用订阅配置文件的基于 Clash Meta 的应用也可以；做不到的应用照旧。无论如何，Hysteria2 的混淆密码都能挡住陌生人。
 - **端口跳跃**（**+** 中 Hysteria2 一栏）：一段 UDP 端口（默认 20000-20199）都通向 Hysteria2 自己的端口，并写在它的链接里，适合会对单个端口限速的网络。开启之前保持关闭。在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上，这段端口会自动在它们的防火墙中开放；在其他服务商那里，请自己开放。
+- **每台设备的流量**（Hysteria2、Shadowsocks 和 TUIC；**+** 中的 **统计流量**，或 `vpn-sync addon <server> count on`）：和其他 VPN 一样统计，计入用量、限额、暂停、提醒和两个应用。开启之前保持关闭，因为它要占用内存：服务器上的一个小程序（约 20 MB，最多 64 MB）一直连着 sing-box，sing-box 会告诉它每个连接的情况，它再按设备加总。只有装了这三者之一时它才运行。开启或关闭会让它们短暂重启；关闭后所有相关的东西都会被拿掉。无论哪一方重启、服务器重启、sing-box 更新，还是附加组件增减，它都会接着统计，而且不会重复计算。它可能漏掉的：sing-box 停止时每个仍打开的连接的最后一秒（添加、删除或暂停设备以及更新时它都会重启）；计数程序本身没有运行期间结束、而 sing-box 已经忘掉的连接（计数程序出错后几秒内会重新启动，sing-box 最多两分钟就会忘掉）；以及服务器忙到计数程序跟不上每秒数千个连接时，sing-box 来不及等待的部分。`vpn-sync addon <server> count status` 会按 sing-box 自己的总数说明漏掉了多少。
 - **你自己的脚本：** 以 root 身份运行之前会先给你看。之后 VPN Sync 会管理它添加的服务和端口。
 - 移除附加组件会删除它安装的内容，并恢复它改过的设置。它带来的软件包可能会留下，自定义脚本的文件也会保留。
 
@@ -89,7 +90,7 @@ vpn-sync backup tokyo ~/tokyo.vpnbackup
 vpn-sync restore osaka ~/tokyo.vpnbackup
 ```
 
-- **包含：** OpenVPN 证书、WireGuard 对端、设备的配置文件，Reality、Hysteria2、Shadowsocks 2022、TUIC 和 AmneziaWG 及其用户，AdGuard Home 的设置，服务器提醒及所监视的服务器和心跳，带令牌的动态 DNS，IPv6 是否开启，以及限额、最后一天、暂停状态和用量。安全更新、fail2ban、BBR 和 Netdata 会重新安装。
+- **包含：** OpenVPN 证书、WireGuard 对端、设备的配置文件，Reality、Hysteria2、Shadowsocks 2022、TUIC 和 AmneziaWG 及其用户，AdGuard Home 的设置，服务器提醒及所监视的服务器和心跳，带令牌的动态 DNS，IPv6 是否开启，Hysteria2、Shadowsocks 和 TUIC 上每台设备的流量是否统计，以及限额、最后一天、暂停状态和用量。安全更新、fail2ban、BBR 和 Netdata 会重新安装。
 - **不包含：** 订阅地址（其中带有服务器的地址）、你自己的脚本、24 小时报告，以及 AdGuard Home 的统计和查询日志。它会列出你原来用过哪些，方便重新设置。
 - **口令**不会保存在服务器或文件中（如果在“设置”里使用，Mac 的钥匙串中有一份），没有它就无法打开文件。如果文件被改动或口令错误，会在解密之前就拒绝。
 - **恢复**需要一台已添加到 VPN Sync 的服务器。它会在相同端口上安装相同的 VPN，放回密钥和设备，并把新 IP 写入每个配置文件。如果有 VPN 无法启动，服务器会恢复原状。
@@ -196,6 +197,7 @@ vpn-sync backup --show <file>              when it was made, and what's in it
 vpn-sync restore <server> <file> [--replace]    set up a server from it
 vpn-sync addon <server> catalog | install <id> | uninstall <id>
 vpn-sync addon <server> hop hysteria2 on [from-to] | off
+vpn-sync addon <server> count on | off | status    Hysteria2、Shadowsocks 和 TUIC 上每台设备的流量
 vpn-sync sub <server> on --accept-tos | off | link <device> | push <device> <other-server>
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 vpn-sync server add | edit | install | list | remove | rename
@@ -234,7 +236,7 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
 - **`vpn-sync doctor`**：出问题时先运行它。它会检查这台 Mac（命令、应用、AWS 密钥）和每台服务器：SSH 密钥和已固定的主机密钥、是否有响应、服务器工具的版本、已停止的服务、磁盘是否已满、时钟是否偏差、内存小且没有交换空间，以及待安装的更新。标有 `!!` 的行需要处理，行尾给出对应的命令；`--` 是建议。它不会做任何更改。有更新的 VPN Sync 发布时，它也会以建议的形式告诉你（见**它还会连接**）。
 - **`vpn-sync version --latest`** 告诉你这是不是最新的 VPN Sync：它向 GitHub 的公开发布列表查询最新的一版，限时 6 秒，并说明哪个版本已发布、它的发布页面，以及如何更新（按你当初的安装方式：从那个页面下载应用，或 `brew upgrade vpn-sync`，或在 VPN Sync 的文件夹中运行 `git pull`，然后 `./install-mac.sh`）。离线时它会显示版本、说明无法查询，并以 1 退出。加 `--json` 时：`{version, latest, newer, url, error}`；已是最新时，`newer` 和 `url` 为 `null`；无法查询 GitHub 时，`latest`、`newer` 和 `url` 为 `null`，并带有 `error`。
 - **`vpn-sync cloud`** 输出应用能读取的内容：和 `vpn-sync aws` 一样的 `STATE=`、`IP=`、`STATIC_IP=`、`REQUESTED=`、`PORTS_CLOSED=` 等，以及字段之间用制表符分隔的 `SERVER`、`SNAPSHOT`、`FIREWALL`、`RULE` 和 `TOKEN` 行；服务商没有的功能输出 `UNSUPPORTED=static-ip`（或 `allowance`、`list`）。防火墙同时保护其他服务器而又没有得到同意时，会输出 `FIREWALL_SHARED=`，带上它的 ID、名称和其他服务器；这时更改端口以退出码 3 结束。
-- **`vpn-sync server uninstall <server>`** 把 VPN Sync 从服务器上撤下，设备正在使用的连接一个都不会断。OpenVPN 和 WireGuard 原样保留，配置文件也在。VLESS + Reality 和 VPN Sync 安装的附加组件也一样：它们继续运行，只是不再有人管理。被拿掉的是 VPN Sync 加在它们周围的东西：它的工具和定时任务、防火墙拦截和限速（已暂停和已限速的设备恢复自由）、计数器、限额和报告数据、第二个 SSH 端口、提醒设置、用于端口检查的 WireGuard 对端，以及它的设置。**订阅也会一起去掉：每个订阅地址都会失效。** `--dry-run` 列出会拿掉什么、保留什么，不做任何更改；在终端里它会显示这份清单，并在继续之前询问（`--yes` 则不问）。`--with-addons` 还会移除 Reality 和 VPN Sync 安装的附加组件，各自用它自己的卸载方式（绝不动 OpenVPN 或 WireGuard）。`/root/vpn-sync-backups` 中的备份保留。这台 Mac 保留服务器的条目和配置文件：`vpn-sync server remove` 会忘掉它，**配置…** 或 `vpn-sync server install` 会把工具装回去。可以重复运行；有东西没能拿掉时它会说明，这个工具会留着以便再试。
+- **`vpn-sync server uninstall <server>`** 把 VPN Sync 从服务器上撤下，设备正在使用的连接一个都不会断。OpenVPN 和 WireGuard 原样保留，配置文件也在。VLESS + Reality 和 VPN Sync 安装的附加组件也一样：它们继续运行，只是不再有人管理。被拿掉的是 VPN Sync 加在它们周围的东西：它的工具和定时任务、防火墙拦截和限速（已暂停和已限速的设备恢复自由）、计数器（包括 sing-box 附加组件的流量计数程序；保留下来的附加组件会去掉 sing-box 的 API 并短暂重启）、限额和报告数据、第二个 SSH 端口、提醒设置、用于端口检查的 WireGuard 对端，以及它的设置。**订阅也会一起去掉：每个订阅地址都会失效。** `--dry-run` 列出会拿掉什么、保留什么，不做任何更改；在终端里它会显示这份清单，并在继续之前询问（`--yes` 则不问）。`--with-addons` 还会移除 Reality 和 VPN Sync 安装的附加组件，各自用它自己的卸载方式（绝不动 OpenVPN 或 WireGuard）。`/root/vpn-sync-backups` 中的备份保留。这台 Mac 保留服务器的条目和配置文件：`vpn-sync server remove` 会忘掉它，**配置…** 或 `vpn-sync server install` 会把工具装回去。可以重复运行；有东西没能拿掉时它会说明，这个工具会留着以便再试。
 - **`--json`** 与 `server list`、`usage`、`limits`、`online`、`ports`、`doctor`、`version` 和 `update <server> status` 一起使用时，会在标准输出打印一个 JSON 文档，供脚本使用：名称用 snake_case，大小以字节为单位，时间用纪元秒，未知的内容为 `null`。消息和进度输出到 stderr，退出码与不加该选项时相同：有多台服务器时，没有响应的那台在原位显示为 `{"name", "error"}`，退出码为 1。
   - `server list`：`{"servers": [{name, host, last_ip, user, jump, provider, provider_id}]}`：`provider` 是
     `lightsail`、`hetzner`、`digitalocean`、`vultr` 或 `null`
@@ -343,7 +345,7 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具，`
 
 ## 需要知道的限制
 
-- **用量和限额**统计 OpenVPN、WireGuard、Reality 和 AmneziaWG 的流量。Hysteria2、Shadowsocks、TUIC 和你自己脚本安装的 VPN 不计算在内；设置限额的窗口会列出服务器上的这些 VPN。Xray 重启时（添加或删除设备、暂停），Reality 上最多一分钟的流量不会计入。暂停（手动、达到限额或过了最后一天）也会把设备从 Reality 和附加 VPN 中移出，这会让它们短暂重启。你自己的脚本安装的 VPN 不受影响；要切断它，请删除该设备。
+- **用量和限额**统计 OpenVPN、WireGuard、Reality 和 AmneziaWG 的流量。Hysteria2、Shadowsocks 和 TUIC 在为服务器开启统计后计算（**+** 中的 **统计流量**），它们重启时每个打开的连接会漏掉最后一秒。你自己脚本安装的 VPN 不计算在内。设置限额的窗口会列出服务器上没有统计的 VPN。Xray 重启时（添加或删除设备、暂停），Reality 上最多一分钟的流量不会计入。暂停（手动、达到限额或过了最后一天）也会把设备从 Reality 和附加 VPN 中移出，这会让它们短暂重启。你自己的脚本安装的 VPN 不受影响；要切断它，请删除该设备。
 - **限速**只适用于 WireGuard 和 OpenVPN。**AmneziaWG** 不限速，也不经 AdGuard Home 过滤；暂停对它有效。
 - **删除设备**会吊销它的 OpenVPN 证书，无法撤销，并立即停用它的订阅地址。如果它正通过 OpenVPN 连接，OpenVPN 会重启几秒以立即切断它；其他设备会自动重连。
 - **原有的内容保持不变：** 不是由 VPN Sync 安装的 Xray 或 AdGuard Home，以及同一文件夹中其他服务器的配置文件，都不会改动。

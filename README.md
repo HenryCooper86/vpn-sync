@@ -147,7 +147,7 @@ Fedora, with SSH and `sudo`. The Mac installs what's needed.
 
 - **Private:** it talks to your servers over SSH with pinned host keys. No account with us, no
   telemetry. [What else it contacts](docs/guide.md#privacy-and-security)
-- **Limits** count OpenVPN, WireGuard, Reality and AmneziaWG data, not Hysteria2, Shadowsocks or TUIC. Pause covers those too.
+- **Limits** count OpenVPN, WireGuard, Reality and AmneziaWG data, and Hysteria2, Shadowsocks and TUIC when counting is switched on for the server (a small program on it, about 20 MB of memory). Pause covers all of them.
 - **After an IP change,** phones and TVs need their profile again. A static IP or dynamic DNS avoids that.
 - **Removing a device** revokes its OpenVPN certificate, which can't be undone. The apps ask first.
 - **Something doesn't work?** `vpn-sync doctor` (in the app: **Tools → Check Setup…**) checks this Mac and every server, and says what to fix and how.

@@ -149,6 +149,18 @@ The **+** next to the services installs more on a server:
 - **Port hopping** (Hysteria2's entry in the **+**): a range of UDP ports, 20000-20199 unless you choose, leads to
   Hysteria2's own and is named in its links, for networks that slow one port down. Off until you turn it on. On
   Lightsail, Hetzner, DigitalOcean and Vultr the range is opened in their firewall for you; elsewhere, open it there.
+- **Each device's data** on Hysteria2, Shadowsocks and TUIC (**Count Data** in the **+**, or
+  `vpn-sync addon <server> count on`): counted like on the other VPNs, in usage, limits, pauses, alerts and both apps.
+  Off until you turn it on, because it costs memory: a small program on the server (about 20 MB, never more than 64
+  MB) stays connected to sing-box, which tells it about every connection, and adds that up per device. It runs only
+  while one of the three is installed. Turning it on or off starts them again for a moment; off takes all of it away
+  again. It keeps counting through restarts of either side, a reboot, a sing-box update and add-ons coming and
+  going, and counts nothing twice. What it can miss: the last second of each connection that's open when sing-box
+  stops (it restarts when a device is added, removed or paused, and for an update); connections that end while the
+  counter itself isn't running (when it fails it's started again within seconds) and that sing-box has forgotten
+  by then, which it does within two minutes; and, on a server so busy that the counter can't keep up with
+  thousands of connections a second, what sing-box can't wait with. `vpn-sync addon <server> count status` says
+  how much of that there was, as far as sing-box's own total shows it.
 - **Swap file:** for a server with 512 MB or 1 GB of memory and no swap. 1 GB of its disk stands in for memory, so
   an update of the server itself can't use all of it up and leave the server not answering. Upkeep says when a
   server would do well with one. Swap that a server has already is never touched.
@@ -192,8 +204,8 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 
 - **In it:** OpenVPN's certificates, WireGuard's peers, the devices' profiles, Reality, Hysteria2,
   Shadowsocks 2022, TUIC and AmneziaWG with their users, AdGuard Home's settings, the server alerts with the
-  servers watched and the heartbeat, dynamic DNS with its token, whether IPv6 is on, and the limits, last days,
-  pauses and usage.
+  servers watched and the heartbeat, dynamic DNS with its token, whether IPv6 is on, whether each device's data on
+  Hysteria2, Shadowsocks and TUIC is counted, and the limits, last days, pauses and usage.
   Security updates, fail2ban, BBR and Netdata are installed again.
 - **Not in it:** subscription addresses (they have the server's address in them), your own scripts, the
   24-hour report, and AdGuard Home's statistics and query log. It says what you had, so you can set it up again.
@@ -354,6 +366,7 @@ vpn-sync backup --show <file>              when it was made, and what's in it
 vpn-sync restore <server> <file> [--replace]    set up a server from it
 vpn-sync addon <server> catalog | install <id> | uninstall <id>
 vpn-sync addon <server> hop hysteria2 on [from-to] | off
+vpn-sync addon <server> count on | off | status    each device's data on Hysteria2, Shadowsocks and TUIC
 vpn-sync sub <server> on --accept-tos | off | link <device> | push <device> <other-server>
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 vpn-sync server add | edit | install | list | remove | rename
@@ -409,7 +422,8 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
   through stops. OpenVPN and WireGuard stay exactly as they are, with their profiles. So do VLESS + Reality and the
   add-ons VPN Sync installed: they keep running, but nothing manages them any more. What goes is what VPN Sync added
   around them: its tools and timers, its firewall block and speed caps (paused and capped devices are free again),
-  its counters, limits and report data, the second SSH port, the alert settings, WireGuard's peer for the port
+  its counters (with the counter of the sing-box add-ons' data; those it keeps start again for a moment without
+  sing-box's API), limits and report data, the second SSH port, the alert settings, WireGuard's peer for the port
   checks, and its settings. **Subscriptions go too: every subscription address stops working.** `--dry-run` lists
   what would go and what stays and changes nothing; in a terminal it shows that list and asks before it goes on
   (`--yes` doesn't ask). `--with-addons` also removes Reality and the add-ons VPN Sync installed, each with its own
@@ -602,8 +616,10 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
 
 ## Limits worth knowing
 
-- **Usage and limits** count OpenVPN, WireGuard, Reality and AmneziaWG data. Hysteria2, Shadowsocks, TUIC and a VPN
-  from your own script aren't counted; the limit's window names those on the server. When Xray restarts (a device
+- **Usage and limits** count OpenVPN, WireGuard, Reality and AmneziaWG data. Hysteria2, Shadowsocks and TUIC are
+  counted when counting is switched on for the server (**Count Data** in the **+**), with the last second of each
+  open connection missed when they restart. A VPN from your own script isn't counted. The limit's window names
+  those on the server that aren't. When Xray restarts (a device
   added or removed, a pause), up to a minute on Reality isn't counted. A pause (by hand, at a limit or after a last
   day) also takes the device out of Reality and the add-on VPNs, which restarts them for a moment. A
   VPN from your own script isn't covered; remove the device to cut that off.
