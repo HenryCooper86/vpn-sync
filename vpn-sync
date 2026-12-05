@@ -2414,6 +2414,13 @@ fw_ports() { awk -F'\t' '$1=="PORT" && $2!="ssh" && $2!="ssh2" {print $2, $3, $4
 #   exact <portInfo JSON>    a rule for exactly this port and protocol (closing it is safe)
 #   covered                  allowed by a wider rule (a range, or all protocols)
 #   closed <portInfo JSON>   not allowed; the JSON opens it to the same sources as the other rules
+# With "open" after them, what an opening needs to know: allowed means a rule that takes the port in lets all of IPv4 in
+# (0.0.0.0/0), and all of IPv6 too (::/0) when the server has IPv6 on. Prints
+#   covered                  allowed
+#   more <portInfo JSON>     allowed for IPv4, and the JSON adds IPv6 to it (with the IPv4 sources it has)
+#   restricted <sources>     not allowed, but a rule for exactly this port lets only some addresses in: the owner's
+#                            choice, left as it is
+#   closed <portInfo JSON>   not allowed (a rule from only some addresses for a range it is in says nothing of it)
 fw_rule() {
 	/usr/bin/python3 -c '
 import json, sys
@@ -2425,6 +2432,30 @@ def info(r):
     for k in ("cidrs", "ipv6Cidrs", "cidrListAliases"):
         if r.get(k): d[k] = r[k]
     return d
+if sys.argv[4:] == ["open"]:
+    need4, need6 = any(r.get("cidrs") for r in states) or not states, sys.argv[3] == "6"
+    v6 = any(r.get("ipv6Cidrs") for r in states) or need6
+    states = [r for r in states if r.get("state", "open") == "open"]
+    def covers(r): return r["protocol"] in (proto, "all") and r["fromPort"] <= a and b <= r["toPort"]
+    def open4(r): return "0.0.0.0/0" in (r.get("cidrs") or [])
+    def open6(r): return "::/0" in (r.get("ipv6Cidrs") or [])
+    def src4(r): return (r.get("cidrs") or []) + (r.get("cidrListAliases") or [])
+    ok4 = any(covers(r) and open4(r) for r in states)
+    ok6 = any(covers(r) and open6(r) for r in states)
+    ex = next((r for r in states if r["protocol"] == proto and r["fromPort"] == a and r["toPort"] == b), None)
+    base = {"fromPort": a, "toPort": b, "protocol": proto}
+    if (ok4 or (not need4 and ok6)) and (ok6 or not need6): print("covered"); sys.exit()
+    if ok4:
+        d = dict(base, ipv6Cidrs=["::/0"], cidrs=(ex or {}).get("cidrs") or ["0.0.0.0/0"])
+        if (ex or {}).get("cidrListAliases"): d["cidrListAliases"] = ex["cidrListAliases"]
+        print("more", json.dumps(d)); sys.exit()
+    if ex is not None and not open4(ex) and (src4(ex) or not open6(ex)):
+        s = src4(ex) + (ex.get("ipv6Cidrs") or [])
+        print("restricted", ", ".join(s[:3]) + (" and %d more" % (len(s) - 3) if len(s) > 3 else "") if s else "no address"); sys.exit()
+    d = dict(base)
+    if need4: d["cidrs"] = ["0.0.0.0/0"]
+    if v6: d["ipv6Cidrs"] = ["::/0"] + [c for c in (ex or {}).get("ipv6Cidrs") or [] if c != "::/0"]
+    print("closed", json.dumps(d)); sys.exit()
 for r in states:
     if r.get("state", "open") != "open": continue
     if r["protocol"] == proto and r["fromPort"] == a and r["toPort"] == b:
@@ -2439,7 +2470,11 @@ d = {"fromPort": a, "toPort": b, "protocol": proto}
 if v4: d["cidrs"] = ["0.0.0.0/0"]
 if v6: d["ipv6Cidrs"] = ["::/0"]
 print("closed", json.dumps(d))
-' "$2" "$3" "$([ ! -f "$CONFIG_DIR/$S_NAME.ipv6" ] || echo 6)" <<< "$1"
+' "$2" "$3" "$([ ! -f "$CONFIG_DIR/$S_NAME.ipv6" ] || echo 6)" ${4:+"$4"} <<< "$1"
+}
+# fw_restricted PROTO PORT SOURCES [FIREWALL]: what a rule from only some addresses means for an opening
+fw_restricted() {
+	info "  $(upper "$1") $2 is allowed only from $3 in the $(fw_name)${4:+ “$4”}: left as it is. Open it there for everyone if devices elsewhere should connect."
 }
 
 # fw_open_all: on Lightsail, allow every VPN port the loaded (and connected) server listens on.
@@ -2466,10 +2501,13 @@ fw_open_all() {
 	fi
 	while read -r vpn proto port; do
 		P=$(upper "$proto")
-		rule=$(fw_rule "$FW_STATES" "$proto" "$port")
+		rule=$(fw_rule "$FW_STATES" "$proto" "$port" open)
 		case "$rule" in
 			closed*) if fw_change Open "${rule#closed }"; then info "  Lightsail firewall: opened $P $port ($(fw_vpn_label "$vpn"))"
 				else info "  ! couldn't open $P $port in the Lightsail firewall; allow it on the instance's Networking tab"; fi ;;
+			more*) if fw_change Open "${rule#more }"; then info "  Lightsail firewall: opened $P $port for IPv6 too ($(fw_vpn_label "$vpn"))"
+				else info "  ! couldn't open $P $port for IPv6 in the Lightsail firewall; allow it on the instance's Networking tab"; fi ;;
+			restricted*) fw_restricted "$proto" "$port" "${rule#restricted }" ;;
 			*) info "  Lightsail firewall: $P $port already allowed" ;;
 		esac
 	done <<< "$want"
@@ -2645,13 +2683,18 @@ fw_open_for() {
 	[ "$S_PROVIDER" = lightsail ] || { cfw_open_for "$@"; return; }
 	local P rule; P=$(upper "$2"); FW_OPENED=""
 	fw_read || die "couldn't read $1's Lightsail firewall ($FW_ERR); nothing changed"
-	rule=$(fw_rule "$FW_STATES" "$2" "$3")
+	rule=$(fw_rule "$FW_STATES" "$2" "$3" open)
 	case "$rule" in
 		closed*) fw_change Open "${rule#closed }" || die "couldn't open $P $3 in $1's Lightsail firewall; nothing changed"
 			FW_OPENED="${rule#closed }"; info "  Lightsail firewall: opened $P $3" ;;
+		# (allowed for IPv4 already: the IPv6 side stays, as the rule did, if the change goes no further)
+		more*) if fw_change Open "${rule#more }"; then info "  Lightsail firewall: opened $P $3 for IPv6 too"
+			else info "  ! couldn't open $P $3 for IPv6 in the Lightsail firewall; allow it on the instance's Networking tab"; fi ;;
+		restricted*) [ "$FW_SAID" = "$2 $3" ] || fw_restricted "$2" "$3" "${rule#restricted }" ;;
 		*) info "  Lightsail firewall: $P $3 is already allowed" ;;
 	esac
 }
+FW_SAID=""      # "proto port": fw_check_for has said that a rule lets only some addresses in
 
 # fw_check_for NAME PROTO PORT: what would make fw_open_for refuse, asked and checked now, with nothing changed:
 # before a snapshot, which costs money, is taken for a change that then never happens. Its firewall is read
@@ -2659,7 +2702,12 @@ fw_open_for() {
 # a yes, as fw_open_for); fw_open_for then reads it again and has its answer.
 fw_check_for() {
 	local rule rc=0 label
-	if [ "$S_PROVIDER" = lightsail ]; then fw_read || die "couldn't read $1's Lightsail firewall ($FW_ERR); nothing changed"; return 0; fi
+	if [ "$S_PROVIDER" = lightsail ]; then
+		fw_read || die "couldn't read $1's Lightsail firewall ($FW_ERR); nothing changed"
+		rule=$(fw_rule "$FW_STATES" "$2" "$3" open)
+		case "$rule" in restricted*) fw_restricted "$2" "$3" "${rule#restricted }"; FW_SAID="$2 $3" ;; esac
+		return 0
+	fi
 	label=$(fw_name)
 	cfw_read || die "couldn't read $1's $label ($CFW_ERR); nothing changed"
 	rule=$(cfw_rule "$2" "$3")
@@ -3132,8 +3180,9 @@ cfw_reopen_saved() {
 }
 
 # fw_show: vpn-sync cloud firewall SERVER. "FIREWALL id name others" for each firewall that guards it (others:
-# the other servers it guards, with commas, or -), then "RULE firewall proto port vpn-sync|other" for each rule
-# that lets TCP or UDP in. "FIREWALL none" when there is none. On Lightsail: its one firewall and its rules
+# the other servers it guards, with commas, or -), then "RULE firewall proto port vpn-sync|other from" for each rule
+# that lets TCP or UDP in, from: open (all of IPv4 and of IPv6), open4 (all of IPv4), open6 (all of IPv6) or
+# restricted (only some addresses). "FIREWALL none" when there is none. On Lightsail: its one firewall and its rules
 fw_show() {
 	if [ "$S_PROVIDER" = lightsail ]; then
 		fw_read || die "couldn't read $S_NAME's Lightsail firewall ($FW_ERR)"
@@ -3143,7 +3192,8 @@ import json, sys
 for r in json.load(sys.stdin).get("portStates", []):
     if r.get("state", "open") != "open" or r.get("protocol") not in ("tcp", "udp", "all"): continue
     p = r["fromPort"] if r["fromPort"] == r["toPort"] else "%d-%d" % (r["fromPort"], r["toPort"])
-    print("RULE\tlightsail\t%s\t%s\t-" % (r["protocol"], p))' <<< "$FW_STATES"
+    o4, o6 = "0.0.0.0/0" in (r.get("cidrs") or []), "::/0" in (r.get("ipv6Cidrs") or [])
+    print("RULE\tlightsail\t%s\t%s\t-\t%s" % (r["protocol"], p, "open" if o4 and o6 else "open4" if o4 else "open6" if o6 else "restricted"))' <<< "$FW_STATES"
 		return 0
 	fi
 	cfw_read || die "couldn't read $S_NAME's $(fw_name) ($CFW_ERR)"
@@ -3731,9 +3781,9 @@ report_cmd() {
 		ports=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null | fw_ports || true)
 		while read -r vpn proto port; do
 			[ -n "$port" ] || continue
-			if [ "$S_PROVIDER" = lightsail ]; then rule=$(fw_rule "$states" "$proto" "$port") || continue
+			if [ "$S_PROVIDER" = lightsail ]; then rule=$(fw_rule "$states" "$proto" "$port" open) || continue
 			else rule=$(cfw_rule "$proto" "$port") || continue; fi
-			case "$rule" in closed*) rule=closed ;; *) rule=open ;; esac
+			case "$rule" in closed*) rule=closed ;; restricted*) rule=restricted ;; *) rule=open ;; esac
 			printf 'FW\t%s\t%s\t%s\t%s\n' "$vpn" "$proto" "$port" "$rule"
 		done <<< "$ports"
 	fi
@@ -3880,8 +3930,12 @@ fw_open_port() {
 		return 0
 	fi
 	states=$(fw_states) || return 1
-	rule=$(fw_rule "$states" "$1" "$2")
-	case "$rule" in closed*) fw_change Open "${rule#closed }" && echo "${rule#closed }" ;; esac
+	rule=$(fw_rule "$states" "$1" "$2" open)
+	case "$rule" in
+		closed*) fw_change Open "${rule#closed }" && echo "${rule#closed }" ;;
+		more*) fw_change Open "${rule#more }" >/dev/null || true ;;
+		restricted*) fw_restricted "$1" "$2" "${rule#restricted }" >&2 ;;
+	esac
 }
 
 # sub_cmd SERVER on --accept-tos | off | status | link DEVICE | rotate DEVICE

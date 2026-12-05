@@ -1315,6 +1315,37 @@ class Firewall(CLI_):
         self.ssh([["test -x", 1, ""]]); rc, out = self.run_cli("ipv6", "tokyo", "status")
         self.assertNotEqual(rc, 0); self.assertIn("tokyo can't use IPv6 yet: its server tools are too old (run: vpn-sync server install tokyo)", out)
 
+    def test_a_rule_from_only_some_addresses_is_the_owners(self):
+        """allowed is a rule that lets all of IPv4 in (and all of IPv6, with IPv6 on); a rule for exactly the port from only some
+        addresses is left as it is, and said; one from some addresses for a range the port is in says nothing of the port"""
+        narrow = lambda proto, a, b=None, **src: dict(rule(proto, a, b), **dict({"cidrs": []}, **src))
+        states = [narrow("tcp", 0, 65535, cidrs=["10.0.0.0/16"]), narrow("udp", 51820, ipv6Cidrs=["::/0"]), narrow("udp", 8444, cidrs=["198.51.100.0/24"]), rule("udp", 8445)]
+        self.aws({"get-instance-port-states": {"portStates": states}}); self.ssh([["test -x", 0, ""], ["vpn-report show", 0, "REPORT\t1\nEND\n"], ["vpn-status", 0, STATUS]])
+        rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.opened(), [{"fromPort": 443, "toPort": 443, "protocol": "tcp", "cidrs": ["0.0.0.0/0"], "ipv6Cidrs": ["::/0"]},
+                                         {"fromPort": 51820, "toPort": 51820, "protocol": "udp", "cidrs": ["0.0.0.0/0"], "ipv6Cidrs": ["::/0"]}])
+        self.assertIn("  UDP 8444 is allowed only from 198.51.100.0/24 in the Lightsail firewall: left as it is. Open it there for everyone if devices elsewhere should connect.\n", out)
+        self.assertIn("Lightsail firewall: UDP 8445 already allowed", out)
+        rc, out = self.run_cli("report", "tokyo", "--raw"); self.assertEqual(rc, 0, out)
+        self.assertEqual([l for l in out.splitlines() if l.startswith("FW")], ["FW\topenvpn\ttcp\t443\tclosed", "FW\twireguard\tudp\t51820\tclosed", "FW\thysteria2\tudp\t8444\trestricted", "FW\ttuic\tudp\t8445\topen"])
+        rc, out = self.run_cli("cloud", "firewall", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual(out, "FIREWALL\tlightsail\ttokyo\t-\nRULE\tlightsail\ttcp\t0-65535\t-\trestricted\nRULE\tlightsail\tudp\t51820\t-\topen6\nRULE\tlightsail\tudp\t8444\t-\trestricted\n"
+                              "RULE\tlightsail\tudp\t8445\t-\topen4\n")
+        # with IPv6 on, a port open for IPv4 only gets its IPv6 side, with the IPv4 sources it has
+        self.put(self.conf + "/tokyo.ipv6", "2001:db8::9\n"); self.put(self.fake + "/aws.log", "")
+        rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.opened()[-1], {"fromPort": 8445, "toPort": 8445, "protocol": "udp", "ipv6Cidrs": ["::/0"], "cidrs": ["0.0.0.0/0"]})
+        self.assertIn("Lightsail firewall: opened UDP 8445 for IPv6 too (tuic)", out); self.assertNotIn(8444, [i["fromPort"] for i in self.opened()])
+        # a port move to a port the owner narrowed: said before anything changes, once, and the move goes on
+        os.remove(self.conf + "/tokyo.ipv6"); self.put(self.fake + "/aws.log", "")
+        self.aws({"get-instance-port-states": {"portStates": [rule("udp", 51820), narrow("udp", 51999, cidrs=["203.0.113.7/32"])]}})
+        self.ssh([["test -x", 0, ""], ["vpn-set-port", 0, "PORT_OLD\twireguard\tudp\t51820\nPORT_NEW\twireguard\tudp\t51999\n"], ["vpn-status", 0, STATUS, "once"],
+                  ["vpn-status", 0, STATUS.replace("51820", "51999")], *self.profiles({"tv": "1"})])
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+        said = "  UDP 51999 is allowed only from 203.0.113.7/32 in the Lightsail firewall: left as it is."
+        self.assertEqual(out.count(said), 1, out); self.assertLess(out.index(said), out.index("server:") if "server:" in out else out.index("CHANGED="))
+        self.assertIn("CHANGED=wireguard udp 51999", out); self.assertEqual(self.changes(), [("close", "udp", 51820, 51820)])
+
     def test_a_sync_keeps_the_ipv6_address(self):
         sync = self.profiles({"tv": "1"}); sync[0][2] = "ok\nIPV6=2001:db8::9\nENDPOINT=203.0.113.1\n"; self.ssh(sync)
         rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out); self.assertNotIn("IPV6=", out)
