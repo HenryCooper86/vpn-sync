@@ -404,6 +404,23 @@ desktop_notify() {
 		osascript -e 'on run a' -e 'display notification (item 1 of a) with title (item 2 of a)' -e 'end run' "$2" "$1" >/dev/null 2>&1 || true
 	elif command -v notify-send >/dev/null 2>&1; then notify-send -- "$1" "$2" >/dev/null 2>&1 || true; fi
 }
+# json_get KEYPATH [FILE|-] [json]: a value of a JSON document (stdin, or FILE) as plutil -extract prints it: a string as it
+# is, true, false or a number; with json, any value as JSON. Fails when it isn't there. (Linux has no plutil.)
+json_get() {
+	if [ $IS_MAC -eq 1 ]; then plutil -extract "$1" "${3:-raw}" -o - "${2:--}"; return; fi
+	/usr/bin/python3 -I -c '
+import json, sys
+path, src, fmt = sys.argv[1], sys.argv[2], sys.argv[3]
+try:
+    d = json.load(sys.stdin if src == "-" else open(src, encoding="utf-8"))
+    for k in path.split("."):
+        d = d[int(k)] if isinstance(d, list) else d[k]
+except (OSError, ValueError, KeyError, IndexError, TypeError): sys.exit(1)
+if fmt == "json": print(json.dumps(d, separators=(",", ":"), ensure_ascii=False))
+elif isinstance(d, bool): print("true" if d else "false")
+elif d is None or isinstance(d, (dict, list)): sys.exit(1)
+else: print(d)' "$1" "${2:--}" "${3:-raw}"
+}
 # needs_mac_app WHAT: on Linux, a command about the Mac app or the Mac's own apps says so and stops
 needs_mac_app() { [ $IS_MAC -eq 1 ] || die "$1: that needs the Mac app"; }
 
@@ -590,7 +607,7 @@ have_lightsail() { [ -n "$(aws_key_id)" ] || aws_cli_ready; }
 lightsail_ip() {
 	local out ip
 	out=$(lightsail_call "$1" GetInstance "$(printf '{"instanceName":"%s"}' "$2")") || return 1
-	ip=$(printf '%s' "$out" | plutil -extract instance.publicIpAddress raw -o - - 2>/dev/null || true)
+	ip=$(printf '%s' "$out" | json_get instance.publicIpAddress 2>/dev/null || true)
 	[[ "$ip" =~ $IPV4_RE ]] || { echo "lightsail: $2 has no public address right now" >&2; return 1; }
 	echo "$ip"
 }
@@ -614,12 +631,12 @@ lightsail_call() {
 		--aws-sigv4 "aws:amz:$region:lightsail" \
 		-H "X-Amz-Target: Lightsail_20161128.$action" -H "Content-Type: application/x-amz-json-1.1" \
 		--data "$body" "https://lightsail.$region.amazonaws.com/" 2>&1) || { echo "lightsail: $out" >&2; return 1; }
-	msg=$(printf '%s' "$out" | plutil -extract message raw -o - - 2>/dev/null || printf '%s' "$out" | plutil -extract Message raw -o - - 2>/dev/null || true)
+	msg=$(printf '%s' "$out" | json_get message 2>/dev/null || printf '%s' "$out" | json_get Message 2>/dev/null || true)
 	# an answer has a key besides an error's message (operations, instance, portStates, metricData…)
 	local ok=0
 	/usr/bin/python3 -c 'import json,sys; d=json.loads(sys.stdin.read() or "{}"); sys.exit(0 if isinstance(d, dict) and set(d) - {"message", "Message", "__type", "code"} else 1)' <<< "$out" 2>/dev/null && ok=1
-	if printf '%s' "$out" | plutil -extract __type raw -o - - >/dev/null 2>&1 || { [ -n "$msg" ] && [ $ok -eq 0 ]; }; then
-		[ -n "$msg" ] || msg=$(printf '%s' "$out" | plutil -extract __type raw -o - - 2>/dev/null)
+	if printf '%s' "$out" | json_get __type >/dev/null 2>&1 || { [ -n "$msg" ] && [ $ok -eq 0 ]; }; then
+		[ -n "$msg" ] || msg=$(printf '%s' "$out" | json_get __type 2>/dev/null)
 		case "$msg" in
 			*"not authorized"*|*AccessDenied*)
 				echo "lightsail: this key isn't allowed to call lightsail:$action. Add it to the key's IAM policy (Settings → Lightsail shows the policy)." >&2 ;;
@@ -679,13 +696,13 @@ PY
 lightsail_static_ip() {
 	local dry="${1:-}" out ip old name="vpnsync-$S_INSTANCE" sip attached
 	out=$(lightsail_call "$S_REGION" GetInstance "$(printf '{"instanceName":"%s"}' "$S_INSTANCE")") || die "couldn't read $S_NAME from Lightsail"
-	old=$(printf '%s' "$out" | plutil -extract instance.publicIpAddress raw -o - - 2>/dev/null || true)
-	if printf '%s' "$out" | plutil -extract instance.isStaticIp raw -o - - 2>/dev/null | grep -q true; then
+	old=$(printf '%s' "$out" | json_get instance.publicIpAddress 2>/dev/null || true)
+	if printf '%s' "$out" | json_get instance.isStaticIp 2>/dev/null | grep -q true; then
 		info "$S_NAME already has a static IP ($old)"; echo "STATIC_IP=$old"; echo "CHANGED=no"; return 0
 	fi
 	# a static IP left over from an earlier try, not attached to anything, is used again
 	sip=$(lightsail_call "$S_REGION" GetStaticIp "$(printf '{"staticIpName":"%s"}' "$name")" 2>/dev/null || true)
-	attached=$(printf '%s' "$sip" | plutil -extract staticIp.attachedTo raw -o - - 2>/dev/null || true)
+	attached=$(printf '%s' "$sip" | json_get staticIp.attachedTo 2>/dev/null || true)
 	[ -n "$attached" ] && [ "$attached" != "$S_INSTANCE" ] && die "the static IP $name is attached to $attached"
 	if [ "$dry" = --dry-run ]; then
 		info "would $([ -n "$sip" ] && echo "attach the static IP $name" || echo "allocate the static IP $name and attach it") to $S_INSTANCE (now $old), then sync $S_NAME"
@@ -698,7 +715,7 @@ lightsail_static_ip() {
 	lightsail_call "$S_REGION" AttachStaticIp "$(printf '{"staticIpName":"%s","instanceName":"%s"}' "$name" "$S_INSTANCE")" >/dev/null \
 		|| die "couldn't attach $name to $S_INSTANCE (it stays allocated, unattached static IPs are billed: release it in the Lightsail console or try again)"
 	local t; for t in 1 2 3 4 5 6; do
-		ip=$(lightsail_call "$S_REGION" GetStaticIp "$(printf '{"staticIpName":"%s"}' "$name")" | plutil -extract staticIp.ipAddress raw -o - - 2>/dev/null || true)
+		ip=$(lightsail_call "$S_REGION" GetStaticIp "$(printf '{"staticIpName":"%s"}' "$name")" | json_get staticIp.ipAddress 2>/dev/null || true)
 		[[ "$ip" =~ $IPV4_RE ]] && break; sleep 2
 	done
 	[[ "$ip" =~ $IPV4_RE ]] || die "attached, but Lightsail didn't report the address yet; run: vpn-sync $S_NAME"
@@ -719,7 +736,7 @@ lightsail_snapshots() {
 	while :; do
 		out=$(lightsail_call "$S_REGION" GetInstanceSnapshots "$([ -n "$page" ] && printf '{"pageToken":"%s"}' "$page" || echo '{}')") || return 1
 		all="$all$out"$'\n'
-		tok=$(printf '%s' "$out" | plutil -extract nextPageToken raw -o - - 2>/dev/null || true)
+		tok=$(printf '%s' "$out" | json_get nextPageToken 2>/dev/null || true)
 		[ -n "$tok" ] && [ "$tok" != "$page" ] || break
 		page="$tok"
 	done
@@ -876,14 +893,14 @@ aws_cmd() {
 			local tries=0
 			while :; do
 				out=$(lightsail_call "$S_REGION" GetInstance "$body") || die "couldn't read the instance's state"
-				state=$(printf '%s' "$out" | plutil -extract instance.state.name raw -o - - 2>/dev/null || echo unknown)
-				ip=$(printf '%s' "$out" | plutil -extract instance.publicIpAddress raw -o - - 2>/dev/null || true)
+				state=$(printf '%s' "$out" | json_get instance.state.name 2>/dev/null || echo unknown)
+				ip=$(printf '%s' "$out" | json_get instance.publicIpAddress 2>/dev/null || true)
 				[ $wait -eq 1 ] && [ "$state" != running ] && [ $tries -lt 40 ] || break
 				tries=$((tries + 1)); sleep 5
 			done
 			echo "STATE=$state"
 			[[ "$ip" =~ $IPV4_RE ]] && echo "IP=$ip"
-			if printf '%s' "$out" | plutil -extract instance.isStaticIp raw -o - - 2>/dev/null | grep -q true; then echo "STATIC_IP=yes"; else echo "STATIC_IP=no"; fi
+			if printf '%s' "$out" | json_get instance.isStaticIp 2>/dev/null | grep -q true; then echo "STATIC_IP=yes"; else echo "STATIC_IP=no"; fi
 			# stopped somewhere else (the iPhone, the Lightsail console): once it boots, allow the
 			# ports it listens on
 			if [ "$cmd" = start ] && [ $wait -eq 1 ] && [ $keep -eq 0 ] && [ "$state" = running ] && [ -z "$FW_REOPENED" ]; then
@@ -5503,7 +5520,7 @@ show_cmd() {
 KC_BACKUPS="vpn-sync-backups"
 BACKUPS_PLAN="$CONFIG_DIR/backups.json"
 BACKUPS_AGENT="com.vpnsync.backups"
-plan_get() { plutil -extract "$1" raw -o - "$BACKUPS_PLAN" 2>/dev/null || true; }
+plan_get() { json_get "$1" "$BACKUPS_PLAN" 2>/dev/null || true; }
 # keychain_secret SERVICE ACCOUNT: prints it. (Not with -w: that prints a secret with other than plain letters
 # as hex, and nothing tells it from a secret that reads like hex. -g says which it is.)
 keychain_secret() {
@@ -5596,7 +5613,7 @@ backups_cmd() {
 	[ $# -eq 0 ] || shift
 	folder=$(plan_get folder); keep=$(plan_get keep); every=$(plan_get every); planned="$folder"
 	[[ "$keep" =~ ^[0-9]{1,3}$ ]] && keep=$((10#$keep)) && [ "$keep" -ge 1 ] || keep=5
-	skipped=" $(plutil -extract skipped json -o - "$BACKUPS_PLAN" 2>/dev/null | tr -d '[]"' | tr ',' ' ' || true) "
+	skipped=" $(json_get skipped "$BACKUPS_PLAN" json 2>/dev/null | tr -d '[]"' | tr ',' ' ' || true) "
 	agent=$(backups_agent_file)
 	case "$sub" in
 	status)
