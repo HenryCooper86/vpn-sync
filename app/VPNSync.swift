@@ -1740,7 +1740,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// Where the program starts: the app, unless vpn-sync asked this program for something without a window (Headless.swift).
 @main
 enum Main {
-    static func main() { Headless.runIfAsked(); VPNSyncApp.main() }
+    static func main() { Headless.runIfAsked(); SelfInstall.run(); VPNSyncApp.main() }
 }
 
 struct VPNSyncApp: App {
