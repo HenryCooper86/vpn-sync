@@ -356,6 +356,13 @@ mv /run/away/vpn-sync-keys $X/; mv /run/away/wg0.conf /etc/wireguard/; mv /run/a
 sed -i 's/^proto udp/proto tcp/' /run/s.conf; ovpn_mh /run/s.conf; ok "TCP: no multihome" "$(grep -c multihome /run/s.conf)" 0
 sed -i 's/^proto tcp/proto udp/' /run/s.conf; ovpn_mh /run/s.conf; ok "  UDP again: it's back" "$(cmp -s /run/s.conf $O/server.conf && echo same)" same
 
+# ---- with firewalld, the second port's NAT goes to the address the first listener had: "local" says "::" now
+printf '#!/bin/bash\necho "$*" >> /run/fwcmd\n' | bin firewall-cmd
+eval "$(sed -n '/^fwd_rules()/,/^}/p; /^main_v4()/,/^}/p; /^snat_of()/p; /^subnet4()/p; /^subnet6()/p' /usr/local/sbin/vpn-openvpn-fallback)"
+MAIN=$O/server.conf; : > /run/fwcmd; fwd_rules add 10.9.0.0/24
+ok "firewalld, IPv6 on: NAT to the IPv4 address in the marker" "$?,$(grep -c -- 'SNAT --to 10.0.0.5' /run/fwcmd),$(grep -c -- '--to ::' /run/fwcmd)" "0,2,0"
+rm -f /usr/local/bin/firewall-cmd
+
 # ---- OpenVPN's settings after a restore by tools that kept the marker and not what it means
 printf '# vpn-sync IPv6, was: local 10.0.0.5\nlocal 10.0.0.5\nport 1194\nproto udp\n# vpn-sync IPv6: multihome\nmultihome\n' > /run/old.conf
 ovpn_v6 on /run/old.conf
