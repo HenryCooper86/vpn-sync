@@ -96,6 +96,26 @@ jobs:
           xcodebuild -project ios/VPNSyncPhone.xcodeproj -scheme VPNSyncPhone -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | grep -E 'error:|warning: unre|older Xcode|BUILD' | tee out.txt
           ! grep -q 'older Xcode' out.txt
 
+  # The command on Linux: the same tests as the Mac's, with the stand-ins of what Linux has instead (secret-tool for the Keychain,
+  # xclip, xdg-open, notify-send, systemctl), the tests of what only Linux does, and install-linux.sh in a temporary home.
+  # What is about the Mac's own apps is skipped there, and says so.
+  linux:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: ShellCheck
+        run: |
+          shellcheck -S warning vpn-sync install-linux.sh
+          shellcheck -S error tests/test_install_linux.sh
+      - name: What the command needs besides the runner's
+        run: sudo apt-get install -y --no-install-recommends zsh xxd
+      - name: The command
+        run: python3 tests/test_cli.py
+      - name: The installer
+        run: tests/test_install_linux.sh
+
   real:
     if: inputs.real || github.event_name == 'schedule'
     runs-on: ubuntu-24.04
