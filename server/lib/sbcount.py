@@ -29,8 +29,9 @@ something changes, and when this stops.
 
 What it can't know: what connections carried in the last second before their sing-box stopped, what ended while
 this wasn't connected and was tidied away meanwhile (sing-box does at least every 2 minutes), and what sing-box
-drops when this is held up for long, as it doesn't wait (its buffers and the one here hold the news of some
-10000 connections). Each of those is in "lost".
+drops when this is held up for long, as it doesn't wait (its buffers and the socket's hold the news of some
+hundreds of connections, more as the system lets the socket grow). The last two are in "lost", as far as
+sing-box's own total shows them; the first can't be, as that sing-box is gone.
 """
 import collections, http.client, json, os, signal, socket, struct, sys, threading, time
 
