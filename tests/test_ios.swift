@@ -55,7 +55,7 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         PortMemory.set(22, s, "cellular"); PortMemory.set(22, s, "wifi")
         check("each network has its own", [PortMemory.port(s, "wifi"), PortMemory.port(s, "cellular")], [22, 22])
         check("not for another server", PortMemory.port(s + "x", "wifi"), nil)
-        check("a network with no name", { PortMemory.set(8447, s, ""); return PortMemory.port(s, "") }(), .some(8447))
+        PortMemory.set(8447, s, ""); check("a network with no name", PortMemory.port(s, ""), 8447)
         // the list stays short: a new network after 30 starts over, a known one never does
         for i in 0..<40 { PortMemory.set(8447, s, "net \(i)") }
         let n = (d.dictionary(forKey: PortMemory.key(s)) ?? [:]).count

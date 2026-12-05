@@ -87,6 +87,9 @@ if [[ $mode == --ssh-inside ]]; then
 	if systemctl is-active -q ssh.socket; then systemctl restart ssh.socket; systemctl stop ssh.service; else systemctl restart $SVC; fi; sleep 1
 	echo "     main: $(systemctl is-active $SVC) $(systemctl is-active ssh.socket 2>/dev/null); $(ssh -V 2>&1)"
 	ok "the server's own SSH takes passwords here" "$(try 22 password),$(try 22 password tester)" in,in
+	# (when it doesn't, nothing after this can pass: what ssh and sshd say about it)
+	[[ "$(try 22 password)" == in ]] || { sshpass -p secret12 ssh -v -p 22 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password -o PubkeyAuthentication=no root@127.0.0.1 true 2>&1 | tail -n 12
+		journalctl -u "$SVC" -n 25 --no-pager 2>&1; sshd -T 2>&1 | grep -iE '^(usepam|passwordauthentication|permitrootlogin|kbdinteractiveauthentication) '; getenforce 2>&1; } | sed 's/^/     why not: /'
 	sleep 1; a=$(mark)
 	same() { ok "$1: the server's own SSH is as it was" "$([[ "$a" == "$(mark)" ]] && echo same || diff <(echo "$a") <(mark))" same; }
 
@@ -202,6 +205,7 @@ X
 echo "curl $*" >> /run/calls
 [ -e /run/offline ] && exit 6
 for a in "$@"; do case "$a" in -o) next=1 ;; http*) u=$a ;; *) [ -n "$next" ] && o=$a; next= ;; esac; done
+case "$u" in https://github.com/*/releases/latest) [ "$u" = https://github.com/XTLS/Xray-core/releases/latest ] && [ -e /run/latest ] || exit 22; printf 'https://github.com/XTLS/Xray-core/releases/tag/%s' "$(cat /run/latest)"; exit 0 ;; esac
 case "$u" in *api.github*XTLS*) f=/run/rel/xray ;; *api.github*SagerNet*) f=/run/rel/sing-box ;; *github.com/XTLS*) f=/run/dl/${u##*/} ;; *checkip*|*ipify*|*no-ip*) f=/run/ip ;; *) exit 22 ;; esac
 if [ -n "$o" ]; then cp $f "$o"; else cat $f; fi
 X
@@ -272,6 +276,11 @@ X
 	touch /run/reboot-required; ok "a restart that's due" "$(vpn-status | grep UPKEEP),$(vpn-update status | head -1)" "UPKEEP	1	2	1	$VER,REBOOT	1"; rm /run/reboot-required
 	touch /run/offline; vpn-update check --now > $T 2>/dev/null; ok "GitHub out of reach: what was known stays" "$?,$(cat $T)" "69,UPDATE	xray	Xray	1.0.0	2.0.0	1"
 	vpn-update apply xray >/dev/null 2>&1; ok "and nothing is updated" "$?,$(ver xray),$(left)" 69,1.0.0,0; rm /run/offline
+	# GitHub's API refuses an address that asked too often (a cloud's are shared): the release page says where "latest" leads
+	mv /run/rel/xray /run/rel/xray.kept; echo v2.0.0 > /run/latest
+	vpn-update check --now > $T 2>/dev/null; ok "the API refuses: the release page is asked" "$?,$(cat $T)" "0,UPDATE	xray	Xray	1.0.0	2.0.0	1"
+	echo 'v2.0.0"; rm -rf /' > /run/latest; vpn-update check --now > $T 2>&1; ok "a name that is no version isn't taken" "$?,$(grep -c 'unexpected release name' $T)" 69,1
+	rm /run/latest; vpn-update check --now >/dev/null 2>&1; ok "neither answers: as out of reach" $? 69; mv /run/rel/xray.kept /run/rel/xray
 	sed -i 's/^LOCAL.*/LOCAL\t1\t1\t7/' /var/lib/vpn-sync/upkeep.tsv; ok "what was found before the last start doesn't count" "$(vpn-status | grep UPKEEP)" "UPKEEP	0	-	1	$VER"
 	ok "updates" "$(vpn-update apply xray)" "UPDATED	xray	1.0.0	2.0.0"
 	ok "with its files, and nothing left" "$(ver xray),$(cat /usr/local/share/xray/geoip.dat),$(left),$(stat -c %a /usr/local/bin/xray)" "2.0.0,geo 2.0.0,0,755"

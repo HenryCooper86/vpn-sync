@@ -290,12 +290,15 @@ profile_host() {
 	if [[ -n "$n" ]]; then echo "$n"; else public_ipv4 "${1:-}"; fi
 }
 
-# gh_latest REPO: the newest release's tag
+# gh_latest REPO: the newest release's tag. GitHub's API answers one address only so many times an hour (and
+# a cloud's addresses are shared), so when it refuses, the release page is asked where "latest" leads.
 gh_latest() {
-	local rel tag
-	rel=$(curl -fsSL -m 20 "https://api.github.com/repos/$1/releases/latest") \
-		&& tag=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])' <<< "$rel" 2>/dev/null) \
-		|| { echo "couldn't ask GitHub about $1" >&2; return 1; }
+	local rel tag=""
+	rel=$(curl -fsSL -m 20 "https://api.github.com/repos/$1/releases/latest" 2>/dev/null) \
+		&& tag=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])' <<< "$rel" 2>/dev/null) || tag=""
+	[[ -n "$tag" ]] || tag=$(curl -fsSI -m 20 -o /dev/null -w '%{redirect_url}' "https://github.com/$1/releases/latest" 2>/dev/null \
+		| sed -n 's#^https://github\.com/[^/]*/[^/]*/releases/tag/##p') || tag=""
+	[[ -n "$tag" ]] || { echo "couldn't ask GitHub about $1" >&2; return 1; }
 	[[ "$tag" =~ ^v?[0-9]+(\.[0-9]+)+$ ]] || { echo "unexpected release name for $1: $tag" >&2; return 1; }
 	echo "$tag"
 }

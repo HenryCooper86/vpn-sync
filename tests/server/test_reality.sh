@@ -58,6 +58,7 @@ count() { s 'vpn-usage collect' >/dev/null 2>&1; used "${1:-phone}"; }
 about() { awk -v a="${1:-0}" -v b="$2" 'BEGIN { print (a >= b && a < b * 1.1 + 200000) ? "yes" : "no: " a }'; }          # (with what's around it)
 link() { s "cat /root/vpn-setup/reality/${1:-phone}.txt"; }
 hlink() { s "cat /root/vpn-setup/addons/hysteria2/phone.txt"; }
+hopping() { sed 's/&insecure=1/\&insecure=1\&mport=20000-20199/' <<< "$1"; }          # (the link with port hopping in it; not ${l/…/…}: bash 5.2 reads & there as "what matched")
 pid() { s 'systemctl show -p MainPID --value xray'; }
 fw() { s "iptables-save 2>/dev/null | grep -c -- '--dport $1 -j ACCEPT'; firewall-cmd --list-ports 2>/dev/null | tr ' ' '\n' | grep -cx '$1/tcp'" | awk '{ n+=$1 } END { print n+0 }'; }
 
@@ -155,7 +156,7 @@ sed -i "/RuntimeDirectory/d; /SPLICE/d" /etc/systemd/system/xray.service; system
 	for bad in 100-200 20000-20001 20000-29999 8400-8500 51800-51900 x; do s "vpn-addon hop hysteria2 on $bad" >/dev/null 2>&1; ok "refuses $bad" "$?" 1; done
 	ok "and nothing changed" "$(hlink)" "$l"
 	s 'vpn-addon hop hysteria2 on 20000-20199' > "$tmp/o" 2>&1; ok "hopping on" "$?,$(tail -1 "$tmp/o")" "0,HOP	hysteria2	20000-20199"
-	ok "in the links" "$(hlink)" "${l/&insecure=1/&insecure=1&mport=20000-20199}"
+	ok "in the links" "$(hlink)" "$(hopping "$l")"
 	ok "through the range" "$(get "$(hlink)" 5000000)" 5000000; ok "and the port itself" "$(get "$l" 100)" 100
 	ok "the live view has it" "$(s 'vpn-status | grep PORTRANGE')" "PORTRANGE	hysteria2	udp	20000	20199"
 	s 'python3 - <<P &
@@ -166,7 +167,7 @@ sleep 1; vpn-addon hop hysteria2 on 30000-30020' >/dev/null 2>&1; ok "a range in
 	for _ in $(seq 20); do s 'systemctl is-active -q vpnsync-hysteria2 xray' && break; sleep 1; done; sleep 2
 	ok "after a restart of the server" "$(get "$(hlink)" 100),$(get "$(link)" 100)" 100,100
 	s 'vpn-addon hop hysteria2 off' >/dev/null 2>&1; ok "off: the links as before" "$?,$(hlink)" "0,$l"
-	ok "and the range is shut" "$(get "${l/&insecure=1/&insecure=1&mport=20000-20199}" 100 '-m 5'),$(s 'iptables-save -t nat 2>/dev/null | grep -c 20000; firewall-cmd --list-forward-ports 2>/dev/null | grep -c 20000' | awk '{ n+=$1 } END { print n+0 }')" 0,0
+	ok "and the range is shut" "$(get "$(hopping "$l")" 100 '-m 5'),$(s 'iptables-save -t nat 2>/dev/null | grep -c 20000; firewall-cmd --list-forward-ports 2>/dev/null | grep -c 20000' | awk '{ n+=$1 } END { print n+0 }')" 0,0
 	s 'vpn-addon hop hysteria2 on 20000-20199; vpn-addon uninstall hysteria2' >/dev/null 2>&1
 	ok "uninstalled with it on: nothing left" "$(s 'ls /etc/systemd/system | grep -c hysteria2; ls -d /etc/vpn-sync/addons/hysteria2 2>/dev/null | wc -l; iptables-save -t nat 2>/dev/null | grep -c 20000; firewall-cmd --permanent --list-forward-ports 2>/dev/null | grep -c 20000' | awk '{ n+=$1 } END { print n+0 }')" 0
 	s 'vpn-reality xhttp on; vpn-reality uninstall' >/dev/null 2>&1; ok "and Reality" "$(s 'ls /usr/local/etc/xray /root/vpn-setup/addons /root/vpn-setup/reality 2>/dev/null | grep -vE ":$|^$"; ls /etc/systemd/system | grep xray'),$(fw 8448)" ",0"
