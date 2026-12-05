@@ -2389,12 +2389,12 @@ ports_server() {
 		function label(v) { return v=="openvpn" ? "OpenVPN" : v=="wireguard" ? "WireGuard" : v=="reality" ? "Reality" : v=="ssh" ? "SSH" : v=="ssh2" ? "SSH 2nd" : v }
 		function addr(ip, p) { if (ip=="" || ip=="-") return "unknown"; if (index(ip, ":")) ip="[" ip "]"; return (p=="" || p=="-") ? ip : ip ":" p }
 		$1=="SNAPSHOT" { now=$2 }
-		$1=="PORT" { k=$2 SUBSEP toupper($3); if (!(k in pl)) { ko[++nk]=k; pv[k]=$2; pp[k]=toupper($3) } pl[k]=(k in pl) ? pl[k] ", " $4 : $4 }
-		$1=="PORTRANGE" { k=$2 SUBSEP toupper($3); if (!(k in pl)) { ko[++nk]=k; pv[k]=$2; pp[k]=toupper($3) } pl[k]=(k in pl) ? pl[k] ", " $4 "-" $5 : $4 "-" $5 }
+		$1=="PORT" { k=$2 SUBSEP toupper($3); if (!(k in pl)) { ko[++nk]=k; pv[k]=$2; pp[k]=toupper($3) } if (k in pl) pl[k]=pl[k] ", " $4; else pl[k]=$4 }
+		$1=="PORTRANGE" { k=$2 SUBSEP toupper($3); if (!(k in pl)) { ko[++nk]=k; pv[k]=$2; pp[k]=toupper($3) } if (k in pl) pl[k]=pl[k] ", " $4 "-" $5; else pl[k]=$4 "-" $5 }
 		$1=="OVPN" { row[++nr]=$2 "\topenvpn\t" addr($3, $8) }
 		$1=="WG" && $7>0 && now-$7 < wgwin { row[++nr]=$2 "\twireguard\t" addr($3, $8) }
 		END {
-			for (i=1; i<=nk; i++) { k=ko[i]; t=pp[k] " " pl[k]; srv[pv[k]]=(pv[k] in srv) ? srv[pv[k]] ", " t : t }
+			for (i=1; i<=nk; i++) { k=ko[i]; t=pp[k] " " pl[k]; if (pv[k] in srv) srv[pv[k]]=srv[pv[k]] ", " t; else srv[pv[k]]=t }   # (an if, not a ?: on the same array: mawk makes the element before it asks if it is there)
 			printf "%-10s %s\n", "LISTENS", "PORT"
 			split("openvpn wireguard reality ssh ssh2", order, " ")
 			for (i=1; i<=5; i++) if (order[i] in srv) { printf "%-10s %s\n", label(order[i]), srv[order[i]]; shown[order[i]]=1 }
@@ -5653,8 +5653,8 @@ keychain_secret() {
 		*) return 1 ;;
 	esac
 }
-# kc_has SERVICE ACCOUNT: something is saved there
-kc_has() { if [ $IS_MAC -eq 1 ]; then security find-generic-password -s "$1" -a "$2" >/dev/null 2>&1; else [ -n "$(kc_secret "$1")" ]; fi; }
+# backups_has_passphrase: there is one saved
+backups_has_passphrase() { if [ $IS_MAC -eq 1 ]; then security find-generic-password -s "$KC_BACKUPS" -a passphrase >/dev/null 2>&1; else [ -n "$(kc_secret "$KC_BACKUPS")" ]; fi; }
 backups_newest() { # backups_newest FOLDER SERVER: its backups there by name, newest first
 	# shellcheck disable=SC2010  # (only names of this very shape are wanted)
 	ls "$1" 2>/dev/null | grep -E "^VPNSync-$2-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}\.vpnbackup$" | sort -r || true
@@ -5748,12 +5748,15 @@ backups_timer_on() {
 		return 1
 	fi
 	case "$self$CONFIG_DIR" in *[%\$\"\\]*|*$'\n'*) die "systemd can't be told about a folder with %, \$, \" or \\ in its name" ;; esac
+	local envline=""
+	[ -z "${VPN_SYNC_CONFIG_DIR:-}" ] || envline="Environment=\"VPN_SYNC_CONFIG_DIR=$CONFIG_DIR\"
+"
 	job="[Unit]
 Description=VPN Sync: the backups that are due
 
 [Service]
 Type=oneshot
-$([ -z "${VPN_SYNC_CONFIG_DIR:-}" ] || printf 'Environment="VPN_SYNC_CONFIG_DIR=%s"\n' "$CONFIG_DIR")ExecStart=\"$self\" backups now --due
+${envline}ExecStart=\"$self\" backups now --due
 StandardOutput=append:$CONFIG_DIR/backups.log
 StandardError=append:$CONFIG_DIR/backups.log"
 	# (on already, and the same: left alone. Starting it again would end a backup it is making)
@@ -5802,7 +5805,7 @@ backups_cmd() {
 			case "$every" in day) every=", every day" ;; week) every=", every week" ;; *) every=", when you ask (vpn-sync backups set --every day)" ;; esac
 			info "Backups go to $folder$every; the newest $keep of each server are kept."
 		else info "No folder for backups yet: vpn-sync backups set --folder DIR (or Settings → Backups in the Mac app)"; fi
-		if kc_has "$KC_BACKUPS" passphrase; then info "Their passphrase is in $SECRET_MINE."
+		if backups_has_passphrase; then info "Their passphrase is in $SECRET_MINE."
 		else info "No passphrase in $SECRET_IN yet: vpn-sync backups passphrase"; fi
 		if [ $IS_LINUX -eq 1 ]; then
 			if [ -f "$agent" ]; then info "Those that are due are made every hour by a systemd timer (vpn-sync backups auto off stops that)."
@@ -5857,7 +5860,7 @@ backups_cmd() {
 		on)
 			[ -n "$folder" ] || die "no folder for backups yet: vpn-sync backups set --folder DIR"
 			[[ "$every" =~ ^(day|week)$ ]] || die "say how often first: vpn-sync backups set --every day (or week)"
-			kc_has "$KC_BACKUPS" passphrase || die "no passphrase in $SECRET_IN yet: vpn-sync backups passphrase"
+			backups_has_passphrase || die "no passphrase in $SECRET_IN yet: vpn-sync backups passphrase"
 			self="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 			if [ $IS_LINUX -eq 1 ]; then backups_timer_on "$self"; return; fi
 			case "$self$CONFIG_DIR" in *[\<\&]*) die "launchd can't be told about a folder with < or & in its name" ;; esac
@@ -6017,7 +6020,7 @@ pref_write() {
 pref_delete() { if [ $IS_MAC -eq 1 ]; then defaults delete "$APP_DOMAIN" "$1" >/dev/null 2>&1; else prefs_file_put "$1" ""; fi; }
 # pref_languages: the app's own choice of language, as defaults prints it; system_languages: this system's, as it prints them
 pref_languages() { if [ $IS_MAC -eq 1 ]; then defaults read "$APP_DOMAIN" AppleLanguages 2>/dev/null; else prefs_file_get AppleLanguages; fi; }
-system_languages() { if [ $IS_MAC -eq 1 ]; then defaults read -g AppleLanguages 2>/dev/null; else printf '%s\n' "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"; fi; }
+system_languages() { if [ $IS_MAC -eq 1 ]; then defaults read -g AppleLanguages 2>/dev/null; else printf '%s\n' "${LANGUAGE:-}" "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" | tr ':' '\n'; fi; }
 prefs_own() { if [ $IS_MAC -eq 1 ]; then printf "this Mac's"; else printf "this system's"; fi; }
 pref_lang() { awk '{ gsub(/[ \t",()]/, "") } /^(zh|en)/ && !got { print substr($0, 1, 2); got=1 }'; }
 prefs_language() { # zh or en: the app's choice, else the first of this Mac's languages that VPN Sync speaks
@@ -6607,7 +6610,9 @@ tui_lang() { # the language asked for (VPNSYNC_LANG), else the app's, else this 
 	[ -n "$l" ] || l=$(prefs_language)
 	TUI_LANG=en
 	case "$l" in zh*) ;; *) return 0 ;; esac
-	[ ${#x} -eq 1 ] || LC_ALL=en_US.UTF-8
+	# (a system may have no en_US.UTF-8, as a container hasn't: C.UTF-8 counts the same, and says nothing if it is not there either)
+	[ ${#x} -eq 1 ] || { LC_ALL=en_US.UTF-8; } 2>/dev/null
+	[ ${#x} -eq 1 ] || { LC_ALL=C.UTF-8; } 2>/dev/null
 	[ ${#x} -ne 1 ] || TUI_LANG=zh
 }
 M_ADD() { # M_ADD KIND TITLE DETAIL SNIPPET [name: the title is a server's or a device's name, shown as it is]
