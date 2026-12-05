@@ -386,8 +386,8 @@ class Servers(CLI_):
 
     def test_json_server_list_and_version(self):
         self.server("tokyo"); self.server("home", host="203.0.113.2", extra="JUMP=tokyo\n"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.1")
-        self.assertEqual(self.json_of("server", "list"), {"servers": [{"name": "home", "host": "203.0.113.2", "last_ip": None, "user": "root", "jump": "tokyo"},
-                                                                     {"name": "tokyo", "host": "203.0.113.1", "last_ip": "203.0.113.1", "user": "root", "jump": None}]})
+        self.assertEqual(self.json_of("server", "list"), {"servers": [{"name": "home", "host": "203.0.113.2", "last_ip": None, "user": "root", "jump": "tokyo", "provider": None, "provider_id": None},
+                                                                     {"name": "tokyo", "host": "203.0.113.1", "last_ip": "203.0.113.1", "user": "root", "jump": None, "provider": None, "provider_id": None}]})
         self.assertEqual(self.json_of("server", "list")["servers"][1]["name"], "tokyo")
         self.assertEqual(self.run_cli("server", "list", "--json", "x")[0], 1)
         self.assertEqual(self.json_of("version"), {"version": None}); self.bundle("1.3.0")
@@ -633,6 +633,10 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
                                (("server", "add", "x", "--key", ""), ["FILES"]), (("backup", "tokyo", ""), ["FILES"]), (("restore", ""), ["home", "tokyo"]),
                                (("ports", "set", "tokyo", ""), ["openvpn", "reality", "wireguard"]), (("ports", "set", "tokyo", "openvpn", ""), []), (("ports", "set", "tokyo", "openvpn", "443", ""), ["tcp", "udp"]),
                                (("ports", "fallback", "tokyo", "on", ""), ["tcp", "udp"]), (("aws", "stop", ""), ["home", "tokyo"]), (("aws", "set", ""), []),
+                               (("cloud", ""), ["allowance", "console", "firewall", "ip", "list", "policy", "restart", "snapshot", "snapshots", "start", "state", "static-ip", "stop", "token"]),
+                               (("cloud", "token", ""), ["remove", "set", "status"]), (("cloud", "token", "set", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]),
+                               (("cloud", "list", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]), (("cloud", "stop", ""), ["home", "tokyo"]), (("cloud", "stop", "tokyo", ""), ["--dry-run", "--keep-ports", "--yes"]),
+                               (("server", "edit", "tokyo", "--provider", ""), ["digitalocean", "hetzner", "none", "vultr"]),
                                (("sub", "tokyo", "push", "phone", ""), ["home", "tokyo"]), (("service", "tokyo", "all", ""), ["restart", "start", "status", "stop"]),
                                (("--ip", ""), []), (("help", ""), []), (("completion", ""), ["zsh"])):
             self.assertEqual(sorted(self.complete(*words)), offered, words)
@@ -1259,6 +1263,432 @@ class Firewall(CLI_):
         rc, out = self.run_cli("usage", "tokyo"); self.assertNotEqual(rc, 0); self.assertIn("lost the connection", out)
 
 
+VID = "0f3b5c1e-2a4d-4e6f-8a9b-1c2d3e4f5a6b"
+TOKENS = {"hetzner": "hz" + "A1b2" * 15, "digitalocean": "dop_v1_" + "c3d4" * 16, "vultr": "V7W8X9Y0" * 4 + "ABCD"}
+
+
+def hz(status="running", ip="203.0.113.7", fws=(), **more):
+    """a Hetzner server, as GET /servers/{id} has it"""
+    return {"server": dict({"id": 42, "name": "tokyo-1", "status": status, "public_net": {"ipv4": {"ip": ip}, "firewalls": [{"id": f, "status": "applied"} for f in fws]},
+                            "location": {"name": "nbg1"}}, **more)}
+
+
+def hzrule(proto, port, desc=None):
+    return {"direction": "in", "protocol": proto, "port": str(port), "source_ips": ["0.0.0.0/0", "::/0"], "destination_ips": [], "description": desc}
+
+
+def hzfw(rules, servers=(42,), fid=7, selector=None):
+    applied = [{"type": "server", "server": {"id": s}} for s in servers]
+    if selector: applied.append({"type": "label_selector", "label_selector": {"selector": selector[0]}, "applied_to_resources": [{"type": "server", "server": {"id": s}} for s in selector[1]]})
+    return {"firewall": {"id": fid, "name": "fw-%d" % fid, "rules": rules, "applied_to": applied}}
+
+
+def do(status="active", ip="203.0.113.7", tags=()):
+    return {"droplet": {"id": 42, "name": "tokyo-1", "status": status, "tags": list(tags), "region": {"slug": "sgp1"},
+                        "networks": {"v4": [{"ip_address": "10.130.0.2", "type": "private"}, {"ip_address": ip, "type": "public"}]}}}
+
+
+def vu(power="running", status="active", ip="203.0.113.7", group="", **more):
+    return {"instance": dict({"id": VID, "label": "tokyo-1", "main_ip": ip, "status": status, "power_status": power, "server_status": "ok", "region": "nrt",
+                              "firewall_group_id": group, "allowed_bandwidth": 2000}, **more)}
+
+
+def page(key, items, nxt=None, provider="hetzner"):
+    """one page of a list, with what says whether there's another"""
+    if provider == "hetzner": return {key: items, "meta": {"pagination": {"page": 1, "next_page": nxt}}}
+    if provider == "digitalocean": return {key: items, "links": {"pages": {"next": "https://api.digitalocean.com/v2/x?page=%s&per_page=200" % nxt} if nxt else {}}, "meta": {"total": len(items)}}
+    return {key: items, "meta": {"total": len(items), "links": {"next": nxt or "", "prev": ""}}}
+
+
+class Cloud(CLI_):
+    """Hetzner, DigitalOcean and Vultr: stand-ins for their APIs (CLOUD), never the real ones"""
+
+    def on(self, provider, pid="42", name="tokyo", token=True, extra=""):
+        self.server(name, extra="PROVIDER=%s\nPROVIDER_ID=%s\n%s" % (provider, pid, extra))
+        if token: self.put(self.fake + "/keychain-vpn-sync-" + provider, TOKENS[provider])
+
+    def cloud(self, answers):
+        self.put(self.fake + "/cloud.json", json.dumps(answers)); self.put(self.fake + "/cloud.log", "")
+        for f in os.listdir(self.fake):
+            if f.startswith("seq-"): os.remove(self.fake + "/" + f)
+
+    def calls(self, method=None):
+        out = [json.loads(l) for l in self.log("cloud")]
+        return [c for c in out if method is None or c[0] == method]
+
+    def asked(self):
+        return [c[0] + " " + c[1] for c in self.calls()]
+
+    def assertTokenSafe(self, provider, out=""):
+        """the token came on stdin, each time; never in curl's arguments, nor in what was printed"""
+        self.assertTrue(self.calls()); self.assertEqual({c[3] for c in self.calls()}, {TOKENS[provider]})
+        self.assertNotIn(TOKENS[provider], "".join(self.log("curl")) + out)
+
+    # ---- settings
+
+    def test_a_provider_in_the_settings(self):
+        rc, out = self.run_cli("server", "add", "tokyo", "--host", "203.0.113.7", "--key", self.key, "--provider", "hetzner", "--provider-id", "42", "--hostkey-line", HOSTKEY % "x")
+        self.assertEqual(rc, 0, out); conf = self.get(self.conf + "/tokyo.conf")
+        self.assertIn("PROVIDER=hetzner\nPROVIDER_ID=42\n", conf); self.assertNotIn("LIGHTSAIL_REGION", conf)
+        self.assertEqual(self.calls(), [])                                          # (no token: nothing asked)
+        lst = self.json_of("server", "list")["servers"]; self.assertEqual((lst[0]["provider"], lst[0]["provider_id"]), ("hetzner", "42"))
+        # Lightsail instead: the provider goes; and back
+        rc, out = self.run_cli("server", "edit", "tokyo", "--region", "ap-northeast-1"); self.assertEqual(rc, 0, out)
+        conf = self.get(self.conf + "/tokyo.conf"); self.assertIn("LIGHTSAIL_REGION=ap-northeast-1", conf); self.assertNotIn("PROVIDER", conf)
+        self.assertEqual(self.json_of("server", "list")["servers"][0]["provider"], "lightsail")
+        rc, out = self.run_cli("server", "edit", "tokyo", "--provider", "vultr", "--provider-id", VID); self.assertEqual(rc, 0, out)
+        conf = self.get(self.conf + "/tokyo.conf"); self.assertIn("PROVIDER=vultr\nPROVIDER_ID=%s\n" % VID, conf); self.assertNotIn("LIGHTSAIL_REGION", conf)
+        rc, out = self.run_cli("server", "edit", "tokyo", "--provider-id", "1d9a7c3e-0000-4000-8000-000000000001"); self.assertEqual(rc, 0, out)
+        self.assertIn("PROVIDER_ID=1d9a7c3e-0000-4000-8000-000000000001", self.get(self.conf + "/tokyo.conf"))
+        rc, out = self.run_cli("server", "edit", "tokyo", "--provider", "none"); self.assertEqual(rc, 0, out); self.assertNotIn("PROVIDER", self.get(self.conf + "/tokyo.conf"))
+        self.assertIsNone(self.json_of("server", "list")["servers"][0]["provider"])
+        before = self.get(self.conf + "/tokyo.conf")
+        for bad in (("--provider", "aws", "--provider-id", "1"), ("--provider", "hetzner"), ("--provider", "hetzner", "--provider-id", "x1"),
+                    ("--provider", "vultr", "--provider-id", "42"), ("--provider", "digitalocean", "--provider-id", "42", "--region", "ap-northeast-1"),
+                    ("--provider-id", "42"), ("--provider", "hetzner", "--provider-id", "1;id")):
+            rc, out = self.run_cli("server", "edit", "tokyo", *bad); self.assertNotEqual(rc, 0, bad)
+        self.assertEqual(self.get(self.conf + "/tokyo.conf"), before)
+
+    def test_adding_one_looks_it_up_when_a_token_is_there(self):
+        self.put(self.fake + "/keychain-vpn-sync-digitalocean", TOKENS["digitalocean"]); self.cloud({"GET /droplets/42": do(ip="203.0.113.9")})
+        rc, out = self.run_cli("server", "add", "tokyo", "--host", "203.0.113.7", "--key", self.key, "--provider", "digitalocean", "--provider-id", "42", "--hostkey-line", HOSTKEY % "x")
+        self.assertEqual(rc, 0, out); self.assertIn("DigitalOcean droplet 42: tokyo-1, 203.0.113.9, running, in sgp1", out)
+        self.assertIn("its address there is 203.0.113.9, and this Mac has 203.0.113.7", out)
+        rc, out = self.run_cli("server", "edit", "tokyo", "--provider-id", "43"); self.assertEqual(rc, 0, out); self.assertIn("didn't show its droplet 43", out)  # (kept: it's information)
+        self.assertIn("PROVIDER_ID=43", self.get(self.conf + "/tokyo.conf"))
+
+    def test_a_lightsail_file_is_as_it_was(self):
+        self.server("tokyo", region="ap-northeast-1"); self.aws({"get-instance": {"instance": {"state": {"name": "running"}, "publicIpAddress": "203.0.113.5", "isStaticIp": True}}})
+        rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("\nSTATE=running\nIP=203.0.113.5\nSTATIC_IP=yes\n"), out)
+        self.assertEqual([l.split()[0] for l in self.log("aws")], ["get-instance"]); self.assertEqual(self.calls(), [])
+        self.assertEqual(self.json_of("server", "list")["servers"][0]["provider"], "lightsail")
+        # and one on another cloud isn't Lightsail's
+        self.on("hetzner", name="osaka"); rc, out = self.run_cli("aws", "state", "osaka"); self.assertEqual(rc, 1)
+        self.assertIn("osaka isn't a Lightsail server: it is on Hetzner (vpn-sync cloud state osaka)", out)
+        self.server("plain"); rc, out = self.run_cli("cloud", "state", "plain"); self.assertEqual(rc, 1); self.assertIn("plain has no cloud set", out)
+
+    # ---- tokens
+
+    def test_a_token_goes_to_the_keychain_and_nowhere_else(self):
+        tok = TOKENS["hetzner"]; self.cloud({"GET /servers?per_page=1": page("servers", [])})
+        rc, out = self.run_cli("cloud", "token", "set", "hetzner", stdin="  %s  \n" % tok); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-hetzner"), tok); self.assertIn("Hetzner takes it", out)
+        self.assertEqual(self.asked(), ["GET /servers?per_page=1"]); self.assertTokenSafe("hetzner", out)
+        rc, out = self.run_cli("cloud", "token", "status"); self.assertEqual(rc, 0, out)
+        self.assertEqual([l for l in out.splitlines() if l.startswith("TOKEN")], ["TOKEN\tlightsail\taws-cli", "TOKEN\thetzner\tsaved", "TOKEN\tdigitalocean\tnone", "TOKEN\tvultr\tnone"])
+        self.assertNotIn(tok, out)
+        rc, out = self.run_cli("cloud", "token", "remove", "hetzner"); self.assertEqual(rc, 0, out); self.assertFalse(os.path.exists(self.fake + "/keychain-vpn-sync-hetzner"))
+        rc, out = self.run_cli("cloud", "token", "remove", "hetzner"); self.assertEqual(rc, 0, out); self.assertIn("no Hetzner token saved", out)
+        # one the provider refuses isn't kept; one it can't be asked about is
+        self.cloud({"GET /droplets?per_page=1": {"status": 401, "body": {"id": "Unauthorized", "message": "Unable to authenticate you"}}})
+        rc, out = self.run_cli("cloud", "token", "set", "digitalocean", stdin=TOKENS["digitalocean"] + "\n"); self.assertEqual(rc, 1, out)
+        self.assertIn("DigitalOcean refused the token (Unable to authenticate you)", out); self.assertFalse(os.path.exists(self.fake + "/keychain-vpn-sync-digitalocean"))
+        self.cloud({"GET /instances?per_page=1": {"status": 500, "body": {"error": "", "status": 500}}})
+        rc, out = self.run_cli("cloud", "token", "set", "vultr", stdin=TOKENS["vultr"]); self.assertEqual(rc, 0, out); self.assertIn("whether it works isn't known yet", out)
+        self.assertTokenSafe("vultr", out)
+        for bad in (("set", "hetzner"), ("set", "aws"), ("set",), ("remove", "nope"), ("status", "x", "y")):
+            rc, out = self.run_cli("cloud", "token", *bad, stdin="short\n"); self.assertNotEqual(rc, 0, bad)
+        self.assertFalse(os.path.exists(self.fake + "/keychain-vpn-sync-hetzner"))
+        rc, out = self.run_cli("cloud", "token", "set", "hetzner", stdin="has spaces in it, so it isn't a token\n"); self.assertIn("doesn't look like a Hetzner API token", out)
+
+    def test_the_policies(self):
+        for p, word in (("hetzner", "Read & Write"), ("digitalocean", "firewall:update"), ("vultr", "Access Control"), ("lightsail", "lightsail:StopInstance")):
+            rc, out = self.run_cli("cloud", "policy", p); self.assertEqual(rc, 0, out); self.assertIn(word, out)
+        self.assertNotEqual(self.run_cli("cloud", "policy")[0], 0); self.assertNotEqual(self.run_cli("cloud", "policy", "linode")[0], 0)
+
+    # ---- state, address, stop and start
+
+    def test_state_and_address_the_same_way_on_each(self):
+        for p, pid, answers, ip in (("hetzner", "42", {"GET /servers/42": hz("off")}, "203.0.113.7"),
+                                    ("digitalocean", "42", {"GET /droplets/42": do("new", ip="203.0.113.8")}, "203.0.113.8"),
+                                    ("vultr", VID, {"GET /instances/" + VID: vu("stopped", ip="203.0.113.9")}, "203.0.113.9")):
+            self.on(p, pid); self.cloud(answers)
+            want = {"hetzner": "stopped", "digitalocean": "pending", "vultr": "stopped"}[p]
+            rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual((rc, out), (0, "STATE=%s\nIP=%s\nSTATIC_IP=yes\n" % (want, ip)), p)
+            rc, out = self.run_cli("cloud", "ip", "tokyo"); self.assertEqual((rc, out), (0, "IP=%s\n" % ip), p)
+            self.assertTokenSafe(p, out)
+            self.assertEqual({c[0] for c in self.calls()}, {"GET"})
+        for status, state in (("running", "running"), ("starting", "pending"), ("initializing", "pending"), ("stopping", "stopping"), ("migrating", "migrating")):
+            self.on("hetzner"); self.cloud({"GET /servers/42": hz(status)})
+            self.assertIn("STATE=%s\n" % state, self.run_cli("cloud", "state", "tokyo")[1])
+        self.on("vultr", VID); self.cloud({"GET /instances/" + VID: vu("running", "pending", ip="0.0.0.0")})
+        self.assertEqual(self.run_cli("cloud", "state", "tokyo"), (0, "STATE=pending\nSTATIC_IP=yes\n"))
+        self.assertEqual(self.run_cli("cloud", "ip", "tokyo")[0], 1)
+
+    def test_what_a_provider_doesnt_have_is_said_once(self):
+        self.on("digitalocean")
+        rc, out = self.run_cli("cloud", "static-ip", "tokyo"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("needs no static IP\nUNSUPPORTED=static-ip\n"), out)
+        rc, out = self.run_cli("cloud", "allowance", "tokyo"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("UNSUPPORTED=allowance\n"), out)
+        rc, out = self.run_cli("cloud", "list", "lightsail"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("UNSUPPORTED=list\n"), out)
+        self.assertEqual(self.calls(), [])
+        self.assertNotEqual(self.run_cli("cloud", "static-ip", "tokyo", "--now")[0], 0)
+
+    def test_stop_and_start(self):
+        for p, pid, get, stop, start in (("hetzner", "42", ("/servers/42", hz("stopping"), hz("running")), ("POST /servers/42/actions/shutdown", None), ("POST /servers/42/actions/poweron", None)),
+                                         ("digitalocean", "42", ("/droplets/42", do("off"), do("active")), ("POST /droplets/42/actions", {"type": "shutdown"}), ("POST /droplets/42/actions", {"type": "power_on"})),
+                                         ("vultr", VID, ("/instances/" + VID, vu("stopped"), vu("running")), ("POST /instances/%s/halt" % VID, None), ("POST /instances/%s/start" % VID, None))):
+            self.on(p, pid); self.cloud({"GET " + get[0]: get[1], stop[0]: {"status": 204, "body": None}, start[0]: {"action": {"id": 1}}})
+            rc, out = self.run_cli("cloud", "stop", "tokyo", "--keep-ports"); self.assertEqual(rc, 0, out)
+            self.assertIn("REQUESTED=stop\n", out); self.assertEqual([c[:3] for c in self.calls("POST")], [stop[0].split(" ") + [stop[1]]], p)
+            self.cloud({"GET " + get[0]: [get[1], get[1], get[2]], start[0]: {"action": {"id": 1}}})
+            rc, out = self.run_cli("cloud", "start", "tokyo", "--wait", "--keep-ports", more={"VPNSYNC_POLL": "0"}); self.assertEqual(rc, 0, out)
+            self.assertTrue(out.endswith("STATE=running\nIP=203.0.113.7\nSTATIC_IP=yes\n"), out); self.assertEqual([c[:3] for c in self.calls("POST")], [start[0].split(" ") + [start[1]]], p)
+            self.assertEqual(len(self.calls("GET")), 3)
+            self.assertTokenSafe(p, out)
+        for bad in (("state", "tokyo", "--wait"), ("stop", "tokyo", "--wait"), ("start", "tokyo", "--dry-run"), ("stop",), ("stop", "nowhere")):
+            self.assertNotEqual(self.run_cli("cloud", *bad)[0], 0, bad)
+
+    def test_restart_cuts_the_power_of_one_that_doesnt_stop(self):
+        self.on("hetzner")
+        self.cloud({"GET /servers/42": [hz("running")] * 26 + [hz("off"), hz("starting"), hz("running")], "POST /servers/42/actions/shutdown": {"action": {}},
+                    "POST /servers/42/actions/poweroff": {"action": {}}, "POST /servers/42/actions/poweron": {"action": {}}})
+        rc, out = self.run_cli("cloud", "restart", "tokyo", more={"VPNSYNC_POLL": "0"}); self.assertEqual(rc, 0, out)
+        self.assertEqual([c[1] for c in self.calls("POST")], ["/servers/42/actions/shutdown", "/servers/42/actions/poweroff", "/servers/42/actions/poweron"])
+        self.assertIn("cutting its power", out); self.assertTrue(out.endswith("STATE=running\nIP=203.0.113.7\nSTATIC_IP=yes\n"), out)
+        # (one that is stopped is only started; "running" while it stops is no start elsewhere)
+        self.cloud({"GET /servers/42": [hz("off"), hz("running")], "POST /servers/42/actions/poweron": {"action": {}}})
+        rc, out = self.run_cli("cloud", "restart", "tokyo", more={"VPNSYNC_POLL": "0"}); self.assertEqual(rc, 0, out)
+        self.assertEqual([c[1] for c in self.calls("POST")], ["/servers/42/actions/poweron"])
+
+    # ---- the API's refusals and odd answers
+
+    def test_refusals_and_odd_answers(self):
+        self.on("hetzner")
+        for answer, said in (({"status": 401, "body": {"error": {"code": "unauthorized", "message": "unable to authenticate"}}}, "Hetzner refused the token (unable to authenticate): a wrong one, or deleted (vpn-sync cloud token set hetzner)"),
+                             ({"status": 403, "body": {"error": {"code": "forbidden", "message": "insufficient permissions"}}}, "the token isn't allowed to do this (insufficient permissions)"),
+                             ({"status": 404, "body": {"error": {"code": "not_found", "message": "server with ID '42' not found"}}}, "not found (server with ID '42' not found)"),
+                             ({"status": 503, "body": "<html>gateway</html>"}, "Hetzner: it answered with an error (HTTP 503)"),
+                             ({"status": 200, "body": {"server": "odd"}}, "an answer this doesn't understand")):
+            self.cloud({"GET /servers/42": answer}); rc, out = self.run_cli("cloud", "ip", "tokyo"); self.assertEqual(rc, 1, out); self.assertIn(said, out)
+        # the rate limit: asked again, twice, after a wait
+        self.cloud({"GET /servers/42": [{"status": 429, "body": {"error": {"code": "rate_limit_exceeded", "message": "limit"}}}] * 2 + [hz()]})
+        rc, out = self.run_cli("cloud", "ip", "tokyo", more={"VPNSYNC_RATE_WAIT": "0"}); self.assertEqual((rc, out), (0, "IP=203.0.113.7\n")); self.assertEqual(len(self.calls()), 3)
+        self.cloud({"GET /servers/42": {"status": 429, "body": {"error": {"code": "rate_limit_exceeded", "message": "limit"}}}})
+        rc, out = self.run_cli("cloud", "ip", "tokyo", more={"VPNSYNC_RATE_WAIT": "0"}); self.assertEqual(rc, 1); self.assertIn("rate limit was reached", out); self.assertEqual(len(self.calls()), 3)
+        # Vultr: its access control is the likely reason
+        self.on("vultr", VID); self.cloud({"GET /instances/" + VID: {"status": 401, "body": {"error": "Invalid API token.", "status": 401}}})
+        rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual(rc, 1); self.assertIn("this Mac's address isn't in its access control", out)
+        # no token: said, and nothing asked
+        self.on("digitalocean", token=False); self.cloud({}); rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual(rc, 1)
+        self.assertIn("no DigitalOcean token saved: vpn-sync cloud token set digitalocean", out); self.assertEqual(self.calls(), [])
+
+    def test_the_list_of_servers_page_by_page(self):
+        self.on("hetzner", pid="43", name="osaka")
+        self.cloud({"GET /servers?per_page=50&page=1": page("servers", [hz()["server"]], 2), "GET /servers?per_page=50&page=2": page("servers", [dict(hz("off", ip="198.51.100.4")["server"], id=43, name="osaka-1")])})
+        rc, out = self.run_cli("cloud", "list", "hetzner"); self.assertEqual(rc, 0, out)
+        self.assertEqual(out, "SERVER\t42\ttokyo-1\t203.0.113.7\trunning\tnbg1\t-\nSERVER\t43\tosaka-1\t198.51.100.4\tstopped\tnbg1\tosaka\n")
+        self.put(self.fake + "/keychain-vpn-sync-digitalocean", TOKENS["digitalocean"])
+        self.cloud({"GET /droplets?per_page=200&page=1": page("droplets", [do()["droplet"]], 2, "digitalocean"), "GET /droplets?per_page=200&page=2": page("droplets", [], None, "digitalocean")})
+        rc, out = self.run_cli("cloud", "list", "digitalocean"); self.assertEqual((rc, out), (0, "SERVER\t42\ttokyo-1\t203.0.113.7\trunning\tsgp1\t-\n"))
+        self.put(self.fake + "/keychain-vpn-sync-vultr", TOKENS["vultr"])
+        self.cloud({"GET /instances?per_page=500": page("instances", [vu()["instance"]], "bmV4dA==", "vultr"), "GET /instances?per_page=500&cursor=bmV4dA%3D%3D": page("instances", [], None, "vultr")})
+        rc, out = self.run_cli("cloud", "list", "vultr"); self.assertEqual((rc, out), (0, "SERVER\t%s\ttokyo-1\t203.0.113.7\trunning\tnrt\t-\n" % VID))
+        self.assertEqual(self.asked(), ["GET /instances?per_page=500", "GET /instances?per_page=500&cursor=bmV4dA%3D%3D"])
+
+    # ---- snapshots and the data allowance
+
+    def test_snapshots_keep_the_newest(self):
+        self.on("hetzner")
+        mine = lambda i, day, state="available": {"id": i, "type": "snapshot", "status": state, "description": "vpnsync-42-202612%02d-000000-ports" % day, "image_size": 2.5,
+                                                   "created": "2026-12-%02dT00:00:00Z" % day, "created_from": {"id": 42, "name": "tokyo-1"}}
+        other = dict(mine(9, 3), description="vpnsync-43-20261203-000000-ports", created_from={"id": 43, "name": "osaka-1"})
+        self.cloud({"POST /servers/42/actions/create_image": {"status": 201, "body": {"image": {"id": 99}, "action": {"id": 5}}},
+                    "GET /images?type=snapshot&per_page=50&page=1": page("images", [mine(3, 2), other, dict(mine(8, 4), description="by hand")], 2),
+                    "GET /images?type=snapshot&per_page=50&page=2": page("images", [mine(1, 1), mine(4, 3, "creating")]), "DELETE /images/1": {"status": 204, "body": None}})
+        rc, out = self.run_cli("cloud", "snapshot", "tokyo", "before"); self.assertEqual(rc, 0, out)
+        (made,) = self.calls("POST"); self.assertEqual(made[2]["type"], "snapshot"); self.assertRegex(made[2]["description"], r"^vpnsync-42-\d{8}-\d{6}-before$")
+        self.assertIn("SNAPSHOT_TAKEN=" + made[2]["description"], out); self.assertEqual([c[1] for c in self.calls("DELETE")], ["/images/1"])
+        rc, out = self.run_cli("cloud", "snapshots", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual(out.splitlines(), ["SNAPSHOT\tvpnsync-42-20261203-000000-ports\tpending\t1796256000\t2.5\tports", "SNAPSHOT\tvpnsync-42-20261202-000000-ports\tavailable\t1796169600\t2.5\tports",
+                                            "SNAPSHOT\tvpnsync-42-20261201-000000-ports\tavailable\t1796083200\t2.5\tports"])
+        # the others' way of listing them
+        self.on("vultr", VID)
+        self.cloud({"POST /snapshots": {"status": 201, "body": {"snapshot": {"id": "s9"}}}, "GET /snapshots?per_page=500": page("snapshots", [
+            {"id": "s1", "description": "vpnsync-%s-20261201-000000-ports" % VID, "date_created": "2026-12-01T00:00:00+00:00", "size": 3 * 1024 ** 3, "status": "complete"},
+            {"id": "s2", "description": "vpnsync-%s-20261202-000000-install" % VID, "date_created": "2026-12-02T00:00:00+00:00", "size": 3 * 1024 ** 3, "status": "complete"},
+            {"id": "s3", "description": "someone else's", "date_created": "2026-12-03T00:00:00+00:00", "size": 1, "status": "complete"}], None, "vultr"), "DELETE /snapshots/s1": {"status": 204, "body": None}})
+        rc, out = self.run_cli("cloud", "snapshot", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.calls("POST")[0][2]["instance_id"], VID); self.assertEqual([c[1] for c in self.calls("DELETE")], ["/snapshots/s1"])
+        self.assertIn("SNAPSHOT\tvpnsync-%s-20261202-000000-install\tavailable\t1796169600\t3.0\tinstall" % VID, self.run_cli("cloud", "snapshots", "tokyo")[1])
+        self.on("digitalocean")
+        self.cloud({"POST /droplets/42/actions": {"status": 201, "body": {"action": {"id": 3}}}, "GET /droplets/42/snapshots?per_page=200&page=1": page("snapshots", [
+            {"id": 11, "name": "vpnsync-42-20261201-000000-ports", "created_at": "2026-12-01T00:00:00Z", "size_gigabytes": 1.25, "type": "snapshot"}], None, "digitalocean")})
+        rc, out = self.run_cli("cloud", "snapshot", "tokyo"); self.assertEqual(rc, 0, out); self.assertEqual(self.calls("POST")[0][2]["type"], "snapshot"); self.assertEqual(self.calls("DELETE"), [])
+        # refused: said, and a change it comes before goes ahead
+        self.cloud({"POST /droplets/42/actions": {"status": 403, "body": {"id": "forbidden", "message": "You are not authorized"}}})
+        rc, out = self.run_cli("cloud", "snapshot", "tokyo"); self.assertEqual(rc, 1); self.assertIn("no snapshot of tokyo: DigitalOcean: the token isn't allowed to do this", out)
+
+    def test_a_change_takes_a_snapshot_first(self):
+        self.on("hetzner"); self.cloud({"POST /servers/42/actions/create_image": {"status": 201, "body": {}}, "GET /images?type=snapshot&per_page=50&page=1": page("images", []),
+                                        "GET /servers/42": hz()})
+        self.ssh([["test -x", 0, ""], ["vpn-addon install", 0, ""]])
+        rc, out = self.run_cli("addon", "tokyo", "install", "tuic"); self.assertEqual(rc, 0, out)
+        self.assertRegex(self.calls("POST")[0][2]["description"], r"-addon$"); self.assertIn("INSTALLED=tuic", out)
+        self.cloud({}); rc, out = self.run_cli("addon", "tokyo", "install", "tuic", "--no-snapshot"); self.assertEqual(rc, 0, out); self.assertEqual(self.calls("POST"), [])
+
+    def test_the_data_allowance(self):
+        G = 1024 ** 3
+        self.on("hetzner"); self.cloud({"GET /servers/42": hz(included_traffic=20 * 1024 * G, outgoing_traffic=3 * G, ingoing_traffic=5 * G)})
+        rc, out = self.run_cli("cloud", "allowance", "tokyo"); self.assertEqual(rc, 0, out); kv = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
+        self.assertEqual((kv["ALLOWANCE_GB"], kv["IN"], kv["OUT"], kv["USED"], kv["COUNTS"]), ("20480", str(5 * G), str(3 * G), str(3 * G), "out"))
+        for k in ("RATE", "PROJECTED", "MONTH_START", "MONTH_END"): self.assertRegex(kv[k], r"^\d+$")
+        self.assertIn("3.0 GB of 20480 GB used this month (0%)", out)
+        today = datetime.datetime.now(datetime.timezone.utc).date(); old = today - datetime.timedelta(days=40)
+        self.on("vultr", VID); self.cloud({"GET /instances/" + VID: vu(), "GET /instances/%s/bandwidth" % VID: {"bandwidth": {
+            str(old): {"incoming_bytes": 9 * G, "outgoing_bytes": 9 * G}, str(today): {"incoming_bytes": G, "outgoing_bytes": 2 * G}}}})
+        rc, out = self.run_cli("cloud", "allowance", "tokyo"); self.assertEqual(rc, 0, out); kv = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
+        self.assertEqual((kv["ALLOWANCE_GB"], kv["IN"], kv["OUT"], kv["USED"]), ("2000", str(G), str(2 * G), str(2 * G)))
+
+    # ---- what else asks the provider: a new address, the doctor, backups
+
+    def test_a_new_address_from_the_provider(self):
+        self.on("hetzner", extra=""); self.put(self.conf + "/tokyo.last-ip", "203.0.113.1\n"); self.blocked("203.0.113.1:22")
+        self.cloud({"GET /servers/42": hz(ip="203.0.113.7")}); self.ssh([["vpn-status", 0, STATUS]])
+        rc, out = self.run_cli("ports", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("Hetzner reports a new IP for tokyo: 203.0.113.7 (was 203.0.113.1)", out)
+        # (the same one: nothing to report, and no second try of it)
+        self.cloud({"GET /servers/42": hz(ip="203.0.113.1")}); rc, out = self.run_cli("ports", "tokyo"); self.assertNotIn("reports a new IP", out)
+        self.assertEqual(out.count("trying 203.0.113.1 "), 1, out)
+
+    def test_the_doctor_knows_which_tokens_are_missing(self):
+        self.on("vultr", VID, token=False); self.ssh([["", 0, ""]])
+        rc, out = self.run_cli("doctor", "tokyo", more={"VPNSYNC_NO_LATEST": "1"}); self.assertIn("no Vultr token: vpn-sync cloud can't stop, start or snapshot a server there", out)
+        self.blocked("203.0.113.1:22", "10.8.0.1:22", "10.7.0.1:22"); rc, out = self.run_cli("doctor", "tokyo", more={"VPNSYNC_NO_LATEST": "1"}); self.assertIn("vpn-sync cloud state tokyo whether it's running", out)
+        self.put(self.fake + "/keychain-vpn-sync-vultr", TOKENS["vultr"]); rc, out = self.run_cli("doctor", "tokyo", more={"VPNSYNC_NO_LATEST": "1"}); self.assertIn("a Vultr token", out)
+
+    # ---- firewalls
+
+    def ports_moves(self, new="51999"):
+        for f in os.listdir(self.fake):
+            if f.startswith("once-"): os.remove(self.fake + "/" + f)
+        self.ssh([["test -x", 0, ""], ["vpn-set-port", 0, "PORT_OLD\twireguard\tudp\t51820\nPORT_NEW\twireguard\tudp\t%s\n" % new], ["vpn-status", 0, STATUS, "once"],
+                  ["vpn-status", 0, STATUS.replace("51820", new)], *self.profiles({"tv": "1"})])
+
+    def set_rules(self):
+        return [c[2]["rules"] for c in self.calls("POST") if c[1].endswith("/actions/set_rules")]
+
+    def test_hetzner_opens_the_new_port_and_closes_only_its_own_rule(self):
+        self.on("hetzner"); self.ports_moves()
+        fw = hzfw([hzrule("tcp", 22), hzrule("tcp", 443), hzrule("udp", 51820, "VPN Sync: WireGuard")])
+        self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": fw, "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {"actions": []}}})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+        opened, closed = self.set_rules()
+        self.assertEqual(opened[-1], {"description": "VPN Sync: WireGuard", "direction": "in", "protocol": "udp", "port": "51999", "source_ips": ["0.0.0.0/0", "::/0"]})
+        self.assertEqual(opened[:3], [{"direction": "in", "protocol": "tcp", "port": "22", "source_ips": ["0.0.0.0/0", "::/0"]}, {"direction": "in", "protocol": "tcp", "port": "443", "source_ips": ["0.0.0.0/0", "::/0"]},
+                                      {"direction": "in", "protocol": "udp", "port": "51820", "source_ips": ["0.0.0.0/0", "::/0"], "description": "VPN Sync: WireGuard"}])
+        self.assertEqual([r["port"] for r in closed], ["22", "443"]); self.assertIn("Hetzner firewall: opened UDP 51999", out); self.assertIn("Hetzner firewall: closed UDP 51820", out)
+        # a rule someone else made is left, and said so
+        self.ports_moves(); self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22), hzrule("udp", 51820, "mine"), hzrule("udp", 51999)])})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out); self.assertEqual(self.set_rules(), [])
+        self.assertIn("Hetzner firewall: UDP 51999 is already allowed", out); self.assertIn("UDP 51820 is allowed by a rule VPN Sync didn't add; left as it is", out)
+
+    def test_no_firewall_there_is_left_so(self):
+        self.on("hetzner"); self.cloud({"GET /servers/42": hz()}); self.ssh([["vpn-status", 0, STATUS]])
+        rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out); self.assertEqual(self.calls("POST"), [])
+        self.assertEqual(out.count("no Hetzner firewall guards tokyo"), 1, out)
+        rc, out = self.run_cli("cloud", "firewall", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("FIREWALL\tnone\n", out)
+        # without a token: what to allow by hand
+        os.remove(self.fake + "/keychain-vpn-sync-hetzner"); self.cloud({}); rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("Hetzner firewall: no token saved; allow these in the Hetzner console (if it has a firewall): TCP 443, UDP 51820, UDP 8444, UDP 8445", out); self.assertEqual(self.calls(), [])
+
+    def test_a_shared_firewall_needs_a_yes(self):
+        self.on("hetzner"); self.on("hetzner", pid="43", name="osaka"); self.on("hetzner", pid="42", name="tokyo")
+        self.ports_moves()
+        answers = {"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22), hzrule("udp", 51820, "VPN Sync: WireGuard")], servers=(42,), selector=("env=vpn", (42, 43, 44))),
+                   "GET /servers?per_page=50&page=1": page("servers", [hz()["server"], dict(hz()["server"], id=43, name="osaka-1"), dict(hz()["server"], id=44, name="seoul-1")]),
+                   "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}}
+        self.cloud(answers)
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 3, out)
+        self.assertIn("the Hetzner firewall fw-7 guards other servers too: osaka, seoul-1 (not on this Mac)", out)
+        self.assertIn("FIREWALL_SHARED=7\tfw-7\tosaka, seoul-1 (not on this Mac)\n", out); self.assertEqual(self.set_rules(), [])
+        self.assertFalse(any("vpn-set-port wireguard" in l for l in self.log("ssh")))
+        self.ports_moves(); self.cloud(answers)
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot", "--yes"); self.assertEqual(rc, 0, out); self.assertEqual(len(self.set_rules()), 2)
+        # a port that a server of this Mac behind it uses stays open
+        self.put(self.conf + "/osaka.ports", "wireguard udp 51820\n")
+        self.ports_moves(); self.cloud(answers)
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot", "--yes"); self.assertEqual(rc, 0, out); self.assertEqual(len(self.set_rules()), 1)
+        self.assertIn("UDP 51820 stays open (osaka, behind the same firewall, uses it too)", out)
+        rc, out = self.run_cli("cloud", "firewall", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual(out, "FIREWALL\t7\tfw-7\tosaka, seoul-1 (not on this Mac)\nRULE\t7\ttcp\t22\tother\nRULE\t7\tudp\t51820\tvpn-sync\n")
+
+    def test_stop_closes_its_own_rules_and_start_opens_them_again(self):
+        self.on("hetzner"); self.ssh([["vpn-status", 0, STATUS]])
+        fw = hzfw([hzrule("tcp", 22, "VPN Sync: SSH"), hzrule("tcp", 443, "VPN Sync: OpenVPN"), hzrule("udp", 51820, "VPN Sync: WireGuard"), hzrule("udp", 8444)])
+        self.cloud({"GET /servers/42": hz("stopping", fws=(7,)), "GET /firewalls/7": fw, "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}, "POST /servers/42/actions/shutdown": {}})
+        rc, out = self.run_cli("cloud", "stop", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out); self.assertIn("would close in the Hetzner firewall: TCP 443 (OpenVPN), UDP 51820 (WireGuard)", out)
+        self.assertEqual(self.calls("POST"), [])
+        rc, out = self.run_cli("cloud", "stop", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("PORTS_CLOSED=TCP 443, UDP 51820\n", out); self.assertTrue(out.endswith("STATE=stopping\nIP=203.0.113.7\nSTATIC_IP=yes\n"), out)
+        a, b = self.set_rules(); self.assertNotIn("443", [r["port"] for r in a]); self.assertNotIn("51820", [r["port"] for r in b])
+        self.assertTrue(all("22" in [r["port"] for r in x] for x in (a, b)))
+        self.assertEqual(self.get(self.conf + "/tokyo.closed-ports").splitlines(), ['openvpn\t{"fromPort":443,"toPort":443,"protocol":"tcp"}', 'wireguard\t{"fromPort":51820,"toPort":51820,"protocol":"udp"}'])
+        self.cloud({"GET /servers/42": hz("running", fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22)]), "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}, "POST /servers/42/actions/poweron": {}})
+        rc, out = self.run_cli("cloud", "start", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("PORTS_OPENED=TCP 443, UDP 51820\n", out)
+        self.assertEqual([r[-1]["description"] for r in self.set_rules()], ["VPN Sync: OpenVPN", "VPN Sync: WireGuard"]); self.assertFalse(os.path.exists(self.conf + "/tokyo.closed-ports"))
+
+    def test_ssh_s_rule_is_never_touched(self):
+        self.on("hetzner", extra="ALT_PORT=8447\n"); self.put(self.conf + "/tokyo.sub-ports", "22 8447 8446\n")
+        self.ssh([["vpn-sub status", 0, "SUB\ton\t8446\t203.0.113.1\t9\n"], ["vpn-sub disable", 0, ""]])
+        self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22, "VPN Sync: x"), hzrule("tcp", 8447, "VPN Sync: second SSH port"), hzrule("tcp", 8446, "VPN Sync: subscriptions")]),
+                    "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}})
+        rc, out = self.run_cli("sub", "tokyo", "off"); self.assertEqual(rc, 0, out)
+        (left,) = self.set_rules(); self.assertEqual([r["port"] for r in left], ["22", "8447"]); self.assertIn("TCP 22 is how SSH gets in; left as it is", out)
+
+    def test_digitalocean_notes_the_rules_it_adds(self):
+        self.on("digitalocean"); self.ports_moves()
+        fw = {"id": "fb6045f1-cf1d-4ca3-bfac-18832663025b", "name": "vpn", "status": "succeeded", "droplet_ids": [], "tags": ["vpn"],
+              "inbound_rules": [{"protocol": "tcp", "ports": "22", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}, {"protocol": "udp", "ports": "51820", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}
+        fid = fw["id"]
+        answers = {"GET /droplets/42": do(tags=["vpn"]), "GET /firewalls?per_page=200&page=1": page("firewalls", [fw], None, "digitalocean"),
+                   "GET /droplets?per_page=200&page=1": page("droplets", [do(tags=["vpn"])["droplet"]], None, "digitalocean"),
+                   "POST /firewalls/%s/rules" % fid: {"status": 204, "body": None}, "DELETE /firewalls/%s/rules" % fid: {"status": 204, "body": None}}
+        self.cloud(answers)
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+        self.assertEqual([c[2] for c in self.calls("POST")], [{"inbound_rules": [{"protocol": "udp", "ports": "51999", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}])
+        self.assertEqual(self.calls("DELETE"), []); self.assertIn("UDP 51820 is allowed by a rule VPN Sync didn't add; left as it is", out)
+        self.assertEqual(self.get(self.conf + "/cloud-rules"), "digitalocean\t%s\tudp\t51999\n" % fid); self.assertEqual(os.stat(self.conf + "/cloud-rules").st_mode & 0o777, 0o600)
+        # and takes away only those
+        fw["inbound_rules"].append({"protocol": "udp", "ports": "51999", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}); answers["GET /firewalls?per_page=200&page=1"] = page("firewalls", [fw], None, "digitalocean")
+        self.ports_moves(); self.ssh([["test -x", 0, ""], ["vpn-set-port", 0, ""], ["vpn-status", 0, STATUS.replace("51820", "51999"), "once"], ["vpn-status", 0, STATUS.replace("51820", "51777")], *self.profiles({"tv": "1"})])
+        self.cloud(answers); rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51777", "--no-snapshot"); self.assertEqual(rc, 0, out)
+        self.assertEqual([c[2] for c in self.calls("DELETE")], [{"inbound_rules": [{"protocol": "udp", "ports": "51999", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}])
+        self.assertEqual(self.get(self.conf + "/cloud-rules"), "digitalocean\t%s\tudp\t51777\n" % fid)
+        # a tag that other droplets have: they're named first
+        answers["GET /droplets?per_page=200&page=1"] = page("droplets", [do(tags=["vpn"])["droplet"], dict(do(tags=["vpn"])["droplet"], id=77, name="web-1")], None, "digitalocean")
+        self.ports_moves("51666"); self.cloud(answers); rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51666", "--no-snapshot"); self.assertEqual(rc, 3, out)
+        self.assertIn("FIREWALL_SHARED=%s\tvpn\tweb-1 (not on this Mac)\n" % fid, out); self.assertEqual(self.calls("POST"), [])
+
+    def test_vultr_adds_a_rule_for_each_kind_of_address(self):
+        self.on("vultr", VID); self.ports_moves()
+        rules = [{"id": 1, "ip_type": "v4", "action": "accept", "protocol": "tcp", "port": "22", "subnet": "0.0.0.0", "subnet_size": 0, "source": "", "notes": ""},
+                 {"id": 2, "ip_type": "v4", "action": "accept", "protocol": "udp", "port": "51820", "subnet": "0.0.0.0", "subnet_size": 0, "source": "", "notes": "VPN Sync: WireGuard"},
+                 {"id": 3, "ip_type": "v6", "action": "accept", "protocol": "udp", "port": "51820", "subnet": "::", "subnet_size": 0, "source": "", "notes": "VPN Sync: WireGuard"}]
+        answers = {"GET /instances/" + VID: vu(group="a1b2c3d4"), "GET /firewalls/a1b2c3d4": {"firewall_group": {"id": "a1b2c3d4", "description": "vpn", "instance_count": 1, "rule_count": 3, "max_rule_count": 50}},
+                   "GET /firewalls/a1b2c3d4/rules?per_page=500": page("firewall_rules", rules, None, "vultr"), "POST /firewalls/a1b2c3d4/rules": {"status": 201, "body": {"firewall_rule": {"id": 4}}},
+                   "DELETE /firewalls/a1b2c3d4/rules/2": {"status": 204, "body": None}, "DELETE /firewalls/a1b2c3d4/rules/3": {"status": 204, "body": None}}
+        self.cloud(answers)
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+        self.assertEqual([c[2] for c in self.calls("POST")], [{"ip_type": "v4", "protocol": "udp", "subnet": "0.0.0.0", "subnet_size": 0, "port": "51999", "notes": "VPN Sync: WireGuard"},
+                                                              {"ip_type": "v6", "protocol": "udp", "subnet": "::", "subnet_size": 0, "port": "51999", "notes": "VPN Sync: WireGuard"}])
+        self.assertEqual([c[1] for c in self.calls("DELETE")], ["/firewalls/a1b2c3d4/rules/2", "/firewalls/a1b2c3d4/rules/3"])
+        # a group of several instances: refused without a yes, the others named
+        answers["GET /firewalls/a1b2c3d4"]["firewall_group"]["instance_count"] = 3
+        answers["GET /instances?per_page=500"] = page("instances", [vu(group="a1b2c3d4")["instance"], dict(vu(group="a1b2c3d4")["instance"], id="9c1d0e2f-0000-4000-8000-00000000000a", label="lab-1")], None, "vultr")
+        self.ports_moves(); self.cloud(answers); rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 3, out)
+        self.assertIn("FIREWALL_SHARED=a1b2c3d4\tvpn\tlab-1 (not on this Mac), 1 more\n", out); self.assertEqual(self.calls("POST"), [])
+        # with VPNSYNC_YES as with --yes
+        self.ports_moves(); self.cloud(answers); rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot", more={"VPNSYNC_YES": "1"}); self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.calls("POST")), 2)
+
+    def test_the_report_has_the_firewall(self):
+        self.on("hetzner")
+        self.ssh([["test -x", 0, ""], ["vpn-report show", 0, "REPORT\t1\nEND\n"], ["vpn-status", 0, STATUS]])
+        self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22), hzrule("tcp", 443), hzrule("udp", 8000, None) | {"port": "8000-8500"}])})
+        rc, out = self.run_cli("report", "tokyo", "--raw"); self.assertEqual(rc, 0, out)
+        self.assertEqual([l for l in out.splitlines() if l.startswith("FW")], ["FW\topenvpn\ttcp\t443\topen", "FW\twireguard\tudp\t51820\tclosed", "FW\thysteria2\tudp\t8444\topen", "FW\ttuic\tudp\t8445\topen"])
+        self.assertTrue(out.endswith("END\n"))
+
+
 class Other(CLI_):
     def test_expire(self):
         self.server("tokyo")
@@ -1486,6 +1916,14 @@ class Backup(CLI_):
         self.assertEqual([l.split("\t")[0] for l in self.log("launchctl")], ["bootout", "bootstrap"]); self.assertEqual(self.log("launchctl")[1].split("\t")[2], agent)
         self.assertIn("also while the Mac app is closed", self.run_cli("backups")[1]); self.assertIn("on:", self.run_cli("backups", "auto", "status")[1])
         rc, out = self.run_cli("backups", "auto", "off"); self.assertEqual(rc, 0, out); self.assertFalse(os.path.exists(agent)); self.assertEqual(self.log("launchctl")[-1].split("\t")[0], "bootout")
+
+    def test_a_stopped_server_on_another_cloud(self):
+        self.server("tokyo", extra="PROVIDER=hetzner\nPROVIDER_ID=42\n"); self.put(self.fake + "/keychain-vpn-sync-hetzner", TOKENS["hetzner"])
+        self.ssh([["vpn-backup create", 0, "@" + self.archive()]]); self.put(self.fake + "/keychain-vpn-sync-backups", self.PW)
+        self.run_cli("backups", "set", "--folder", self.folder(), "--every", "day")
+        self.put(self.fake + "/cloud.json", json.dumps({"GET /servers/42": hz("off")}))
+        n = len(self.log("ssh")); self.assertEqual(self.run_cli("backups", "now", "--due"), (0, "")); self.assertEqual(len(self.log("ssh")), n)
+        self.assertEqual([json.loads(l)[1] for l in self.log("cloud")], ["/servers/42"])
 
     def test_a_stopped_server_and_the_backup_just_made(self):
         self.server("tokyo", region="ap-northeast-1"); self.ssh([["vpn-backup create", 0, "@" + self.archive()]]); self.put(self.fake + "/keychain-vpn-sync-backups", self.PW)
@@ -2748,7 +3186,7 @@ class Menus(CLI_):
             # options that are there or not: space ticks them
             t.keys("left"); t.expect("tokyo › Devices"); t.keys("left"); self.assertIn("  ▸ Devices ›", t.expect("q quit")); t.keys("/", "p", "o", "r", "t", "s", "enter", "enter"); t.expect("What it listens on")
             t.keys("/", "w", "i", "r", "e", "enter", "enter"); t.expect("The new port"); t.keys("5", "1", "8", "2", "1", "enter"); ticks = t.expect("space tick")
-            self.assertIn("  [ ] --no-firewall ", ticks); self.assertIn("  [ ] --no-snapshot ", ticks); self.assertIn("leave the Lightsail firewall to you", ticks)
+            self.assertIn("  [ ] --no-firewall ", ticks); self.assertIn("  [ ] --no-snapshot ", ticks); self.assertIn("leave the provider's firewall to you", ticks)
             t.keys("down", " "); self.assertIn("  [x] --no-snapshot ", t.expect("space tick")); t.keys("enter"); t.expect("Move WireGuard?"); t.keys("y")
             self.assertIn("$ vpn-sync ports set tokyo wireguard 51821 --no-snapshot\n", t.expect("any key goes back"))
         finally: t.close()
@@ -2966,6 +3404,7 @@ class MacApp(unittest.TestCase):
         "show": (r"NSWorkspace\.shared\.(open|activateFileViewerSelecting)", "QR codes, links and Show in Finder on each device"),
         "limits": (r'\["usage", s, "--raw"\]', "Settings → Limits, from vpn-sync usage"),
         "pause": (r'pause \? "pause" : "resume"', "run as one of two words"),
+        "cloud": (None, "Hetzner, DigitalOcean and Vultr come with the app's provider screens, a later step; for Lightsail it runs vpn-sync aws"),
         "resume": (r'pause \? "pause" : "resume"', "run as one of two words"),
     }
     # An option the app never passes: what it has in its place, or None and why.
@@ -2983,6 +3422,7 @@ class MacApp(unittest.TestCase):
         "--every": (r"plan\.every", "Settings → Backups"), "--skip": (r"plan\.skipped", "Settings → Backups"), "--include": (r"plan\.skipped", "Settings → Backups"),
         "--due": (r"plan\.due\(s\)", "it makes those that are due while it runs"),
         "--notify": (r"Notifier\.shared\.post", "Settings → General → Notifications"),
+        "--provider": (None, "comes with the app's provider screens, a later step"), "--provider-id": (None, "comes with the app's provider screens, a later step"),
         "--no-key": (r"includeAWS", "Include the Lightsail key, in the export"), "--to": (r'"VPN Sync servers\.vpnsync"', "the export goes to the Desktop"),
     }
 
