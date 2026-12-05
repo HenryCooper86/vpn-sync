@@ -241,6 +241,11 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         let k = ServerUpkeep.parse("REBOOT\t1\nSECURITY\t-\nUPTIME\t60\nUPDATE\txray\tXray\t1\t2\t1\nUPDATE\tsing-box\tsing-box\t1\t-\t0\n")!
         check("upkeep", [k.reboot, k.security == nil, k.updates == 1, k.programs[1].latest == nil, k.wantsAttention], [true, true, true, true, true])
         check("upkeep from older tools", ServerUpkeep.parse("vpn-update: command not found") == nil, true)
+        let sec = SecurityInstall.parse("  server: fetching the package lists\nSECURED\t3\t1\nREBOOT\t1\n  3 security updates installed on tokyo\n")
+        check("security updates installed", sec, SecurityInstall(installed: 3, left: 1, reboot: true))
+        check("in words", [sec?.text, SecurityInstall.parse("SECURED\t0\t0\nREBOOT\t0\n")?.text, SecurityInstall.parse("SECURED\t-\t-\n")?.text, SecurityInstall.parse("SECURED\t0\t2\n")?.text],
+              ["3 security updates installed. 1 still waits. The server needs a restart to finish.", "No security updates to install.", "The security updates are installed.", "No security update was installed. 2 still wait."])
+        check("nothing said, nothing known", SecurityInstall.parse("vpn-update: the system is installing packages itself right now") == nil, true)
         let small = ServerUpkeep.parse("REBOOT\t0\nTOOLS\t\(ServerTools.version)\nMEMORY\t431104000\t0\n")!
         check("a small server without swap", [small.shortOfMemory, small.memoryText?.contains("411") == true, small.wantsAttention], [true, true, false])
         check("with swap, or enough memory, or tools that don't say", [ServerUpkeep.parse("REBOOT\t0\nMEMORY\t431104000\t1073737728\n")!.shortOfMemory,

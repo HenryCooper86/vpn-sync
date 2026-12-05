@@ -16,9 +16,15 @@
 #                                first, then swaps it in, restarts what uses it and sees that it listens.
 #                                When anything goes wrong the old one is put back. Prints
 #                                  UPDATED <id> <old> <new>   or   CURRENT <id> <version>
-# Exit codes: 64 usage, 66 VPN Sync didn't install it here, 69 GitHub couldn't be asked,
-# 70 not updated (as it was before), 75 busy.
-# vpn-upkeep.timer runs check once a day. The system's own packages are left to the system
+#   vpn-update security          installs the system's security updates that wait, now: its package lists are
+#                                fetched first, nothing but those packages is upgraded, and the server isn't
+#                                restarted (a service whose package is updated may be). Prints what it does, then
+#                                  SECURED <installed|-> <still waiting|->
+#                                  REBOOT <0|1>
+# Exit codes: 64 usage, 66 VPN Sync didn't install it here, 69 GitHub couldn't be asked (security: no
+# package manager it knows), 70 not updated (as it was before; security: the packages weren't all installed),
+# 75 busy (security: the system is installing packages itself).
+# vpn-upkeep.timer runs check once a day. The system's own packages are otherwise left to the system
 # (the auto-updates add-on).
 set -euo pipefail
 # shellcheck source=../lib/common.sh
@@ -65,6 +71,10 @@ security() { # how many packages have a security update, by the lists that are h
 		awk '{ for (i = 2; i <= NF; i++) if ($i ~ /\.(x86_64|aarch64|noarch|i686)$/) { sub(/-[^-]*-[^-]*$/, "", $i); if (!($i in s)) { s[$i]; n++ } } } END { print n + 0 }' <<< "$out"
 	else echo -; fi
 }
+security_names() { # the packages that have one, one a line (apt)
+	LC_ALL=C timeout 60 apt-get -s -o Debug::NoLocking=true dist-upgrade 2>/dev/null |
+		awk '/^Inst / { n = $2; sub(/^[^(]*/, ""); if (tolower($0) ~ /security/) print n }'
+}
 wants_restart() { # by the packages' own word, where there's a slow command for it
 	local out
 	if ! command -v apt-get >/dev/null && command -v dnf >/dev/null; then
@@ -77,7 +87,57 @@ look() { # at most once an hour
 	local at now; now=$(date +%s)
 	at=$(awk -F'\t' '$1=="LOCAL" {print $2}' "$UPKEEP" 2>/dev/null || true)
 	if [[ "$at" =~ ^[0-9]+$ ]] && (( at <= now && now - at < 3600 && at > now - $(cut -d. -f1 /proc/uptime) )); then return 0; fi
-	upkeep_put LOCAL "$(printf 'LOCAL\t%s\t%s\t%s' "$now" "$(wants_restart)" "$(security)")" || true
+	looked
+}
+looked() { upkeep_put LOCAL "$(printf 'LOCAL\t%s\t%s\t%s' "$(date +%s)" "$(wants_restart)" "$(security)")" || true; }
+
+# ---- the system's security updates, now
+secure() {
+	local before=- left names=() rc=0 r=0 n auto
+	log=$(mktemp /var/tmp/vpn-update.XXXXXX); trap 'rm -f "$log"' EXIT
+	trap '' HUP PIPE          # (a lost connection doesn't leave packages half installed)
+	if command -v apt-get >/dev/null; then
+		export DEBIAN_FRONTEND=noninteractive
+		say "fetching the package lists"
+		timeout 300 apt-get -q -o DPkg::Lock::Timeout=120 update > "$log" 2>&1 </dev/null || say "they couldn't be fetched; going by the ones here"
+		while IFS= read -r n; do [[ -z "$n" ]] || names+=("$n"); done < <(security_names)
+		before=${#names[@]}
+		if (( before > 0 )); then
+			if (( before > 8 )); then say "installing $before packages: ${names[*]:0:6} and $(( before - 6 )) more"; else say "installing ${names[*]}"; fi
+			# (a question about a changed settings file is answered with the file that's there; and a package that came with
+			# another stays one that goes with it: asked for by name, apt would keep it for good)
+			auto=$(apt-mark showauto "${names[@]}" 2>/dev/null || true)
+			apt-get -y -q -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+				install --only-upgrade "${names[@]}" > "$log" 2>&1 </dev/null || rc=$?
+			# shellcheck disable=SC2086
+			[[ -z "$auto" ]] || apt-mark auto $auto >/dev/null 2>&1 || true
+		fi
+	elif command -v dnf >/dev/null || command -v dnf5 >/dev/null; then
+		local dnf=dnf; command -v dnf >/dev/null || dnf=dnf5
+		say "fetching the package lists"
+		timeout 300 "$dnf" -q makecache > "$log" 2>&1 </dev/null || say "they couldn't be fetched; going by the ones here"
+		before=$(security)
+		if [[ "$before" != 0 ]]; then
+			say "installing the security updates"
+			"$dnf" -y -q upgrade --security > "$log" 2>&1 </dev/null || rc=$?
+		fi
+	else
+		RC=69 die "this system's packages can't be updated from here"
+	fi
+	looked
+	left=$(security)
+	if [[ $rc -ne 0 ]]; then
+		tail -n 12 "$log"
+		if grep -qiE 'could not get lock|is held by|waiting for process' "$log"; then
+			printf 'SECURED\t0\t%s\n' "$left" 2>/dev/null || true
+			RC=75 die "the system is installing packages itself right now; try again in a few minutes"
+		fi
+	fi
+	if [[ "$before" =~ ^[0-9]+$ && "$left" =~ ^[0-9]+$ ]]; then say "$(printf 'SECURED\t%s\t%s' "$(( before > left ? before - left : 0 ))" "$left")"
+	else say "$(printf 'SECURED\t-\t%s' "$left")"; fi
+	! reboot_needed || r=1
+	say "$(printf 'REBOOT\t%s' "$r")"
+	[[ $rc -eq 0 ]] || die "not every security update was installed"
 }
 
 # ---- an update, one program at a time
@@ -239,6 +299,10 @@ check)
 	done
 	if [[ $fresh -eq 0 && $rc -eq 0 ]]; then upkeep_put CHECKED $'CHECKED\t'"$now" || true; fi
 	exit $rc
+	;;
+security)
+	[[ $# -eq 1 ]] || { show_usage >&2; exit 64; }
+	secure
 	;;
 apply)
 	[[ $# -eq 2 ]] || { show_usage >&2; exit 64; }

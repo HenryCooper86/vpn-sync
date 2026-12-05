@@ -14885,6 +14885,16 @@
         }
       }
     },
+    "%@ fetches and installs them now. Nothing else is upgraded and the server isn't restarted. Devices may drop for a few seconds. It can take a few minutes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 会现在获取并安装。不升级别的软件，也不重启服务器。设备可能断开几秒。可能需要几分钟。"
+          }
+        }
+      }
+    },
     "%@ gets new keys on every VPN on %@. Its old profile, links, subscription address and setup link stop working at once, everywhere, and can't be brought back. The device is offline until it gets its new profile. Its data, limits and other settings stay.": {
       "localizations": {
         "zh-Hans": {
@@ -17576,6 +17586,36 @@
         }
       }
     },
+    "%lld security updates installed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安装 %lld 个安全更新。"
+          }
+        }
+      }
+    },
+    "%lld security updates wait.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有 %lld 个安全更新在等待。"
+          }
+        }
+      }
+    },
+    "%lld still wait.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还有 %lld 个在等待。"
+          }
+        }
+      }
+    },
     "Tools": {
       "localizations": {
         "zh-Hans": {
@@ -17752,6 +17792,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "有 %lld 项需要修复。这些行的末尾是用于修复的终端命令。"
+          }
+        }
+      }
+    },
+    "1 security update installed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安装 1 个安全更新。"
+          }
+        }
+      }
+    },
+    "1 security update waits.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有 1 个安全更新在等待。"
+          }
+        }
+      }
+    },
+    "1 still waits.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还有 1 个在等待。"
           }
         }
       }
@@ -17972,6 +18042,156 @@
           "stringUnit": {
             "state": "translated",
             "value": "只在服务器上更改第二个端口，不改配置文件"
+          }
+        }
+      }
+    },
+    "Install Now…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即安装…"
+          }
+        }
+      }
+    },
+    "Install the security updates on %@ now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在安装 %@ 上的安全更新"
+          }
+        }
+      }
+    },
+    "Install the security updates on %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装 %@ 上的安全更新？"
+          }
+        }
+      }
+    },
+    "Install the security updates?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装安全更新？"
+          }
+        }
+      }
+    },
+    "Installing security updates on %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在安装 %@ 上的安全更新…"
+          }
+        }
+      }
+    },
+    "Installing security updates…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在安装安全更新…"
+          }
+        }
+      }
+    },
+    "Installing the security updates… this can take a few minutes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在安装安全更新…可能需要几分钟。"
+          }
+        }
+      }
+    },
+    "Install…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装…"
+          }
+        }
+      }
+    },
+    "No security update was installed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有装上任何安全更新。"
+          }
+        }
+      }
+    },
+    "No security updates to install.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有需要安装的安全更新。"
+          }
+        }
+      }
+    },
+    "Not every security update was installed: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有些安全更新没有装上：%@"
+          }
+        }
+      }
+    },
+    "The security updates are installed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全更新已安装。"
+          }
+        }
+      }
+    },
+    "The security updates weren't installed: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全更新没有装上：%@"
+          }
+        }
+      }
+    },
+    "The server fetches its package lists and installs the security updates that wait. Nothing else is upgraded and the server isn't rebooted. A service that gets an update may restart, so devices can drop for a few seconds. It can take a few minutes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器会先获取软件包列表，然后安装等待中的安全更新。不升级别的软件，也不重启服务器。有更新的服务可能会重启，设备可能断开几秒。可能需要几分钟。"
+          }
+        }
+      }
+    },
+    "The server needs a restart to finish.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器需要重启才能完成。"
           }
         }
       }

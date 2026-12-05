@@ -10,7 +10,7 @@
 - **实时视图：** 谁在连接、使用哪种 VPN、来自哪个国家和端口、连接了多久、速度多快；每次连接和断开都有日志和通知。
 - **流量：** 速度曲线、每台设备和每种协议的流量，以及服务器每天的流量。
 - **服务器状态：** CPU、内存、磁盘和负载。内存或磁盘超过 90% 时提醒。
-- **维护**（流量标签页）：服务器是否需要重启、待安装的安全更新，以及 Xray 和 sing-box 的新版本。**更新**会下载新版本、校验其校验和，用它测试你的设置，如果 VPN 没有恢复就退回旧版本。不会自动更新。服务器自带的工具比应用旧时也会提示；在那里点**更新**会替换它们，VPN 保持不变。
+- **维护**（流量标签页）：服务器是否需要重启、待安装的安全更新，以及 Xray 和 sing-box 的新版本。**更新**会下载新版本、校验其校验和，用它测试你的设置，如果 VPN 没有恢复就退回旧版本。不会自动更新。服务器自带的工具比应用旧时也会提示；在那里点**更新**会替换它们，VPN 保持不变。安全更新旁边的**立即安装…**（iPhone 上是**安装…**，命令行是 `vpn-sync update <server> security`）让服务器马上获取并安装它们，不用等“安全更新”附加组件每天的那一次：不升级别的软件，也不重启服务器，但有更新的服务可能会重启。
 - **网络**（24 小时报告）：最近 7 天在每个网络上哪些 VPN 可用。如果某个 VPN 多次在连接后 5 分钟内没有响应，会指出它在那里很可能被封锁，并说明哪些可用。只保留网段（203.0.113.0）。Reality 在一次连接持续 5 分钟后才算可用，且从不判为切断：它看不出为什么停下来。附加组件中只记录 AmneziaWG。
 - **测速：** 经过你的网络以及你正在使用的 VPN 的延迟、下载和上传速度。
 - **24 小时报告**（动态 → **24 小时报告…**，或设备菜单中的**最近 24 小时…**）：每台设备何时在线、掉线几次及原因、被拒绝的证书、VPN 和服务器故障，以及从你的 Mac 的网络没有响应的 VPN 端口。每台设备都有一个结论：良好、不稳定、有问题、已暂停或未连接。
@@ -141,7 +141,7 @@ vpn-sync hours <server> <device> "1-5 07:00-22:00" | always  when it has interne
 vpn-sync rekey <server> <device>           new keys on every VPN, settings kept
 vpn-sync networks <server>                 what worked on each network, 7 days
 vpn-sync split <server> <device>           profiles with Chinese addresses direct
-vpn-sync update <server> status | check [--now] | apply xray|sing-box|all | tools
+vpn-sync update <server> status | check [--now] | apply xray|sing-box|all | security | tools
 vpn-sync reality <server> status | site HOST | xhttp on [port] | off
 vpn-sync ssh-port <server> status | on [port] | off
 vpn-sync sub <server> invite <device> [--hours N] | uninvite <device> | invites

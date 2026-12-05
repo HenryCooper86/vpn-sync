@@ -65,6 +65,8 @@ func setup(_ dir: String) throws {
 let demoDown = ProcessInfo.processInfo.environment["VPNSYNC_DEMO_DOWN"] != nil
 
 func server(after i: Int) -> String? { args.count > i ? args[i] : nil }
+/// Where it's remembered that a server's security updates were installed (update NAME security), so that none wait after.
+func securedMark(_ s: String) -> String { (ProcessInfo.processInfo.environment["VPNSYNC_HOME"] ?? NSTemporaryDirectory()) + "/.config/vpn-sync/demo-secured-" + s }
 
 switch args.first ?? "" {
 case "setup":
@@ -77,7 +79,8 @@ case "watch":
     say("WATCHING\t\(s)\t\(interval)")
     var n = 0
     while true {
-        for line in DemoData.snapshot(s, full: n % 10 == 0) { say(line) }
+        let secured = FileManager.default.fileExists(atPath: securedMark(s))
+        for line in DemoData.snapshot(s, full: n % 10 == 0) { say(secured && line.hasPrefix("UPKEEP\t0\t2\t") ? line.replacingOccurrences(of: "UPKEEP\t0\t2\t", with: "UPKEEP\t0\t0\t") : line) }
         n += 1
         sleep(interval)
     }
@@ -91,7 +94,15 @@ case "report":
     guard let s = server(after: 1) else { exit(1) }
     for line in DemoData.report(s) { say(line) }
 case "update":
-    for line in DemoData.upkeep() { say(line) }
+    // (security: installed, and remembered, so the next look says none wait)
+    let secured = securedMark(args.count > 1 ? args[1] : "")
+    if args.count > 2 && args[2] == "security" {
+        FileManager.default.createFile(atPath: secured, contents: nil)
+        say("  server: fetching the package lists"); say("SECURED\t2\t0"); say("REBOOT\t0"); say("  2 security updates installed on \(args[1])")
+    } else {
+        let done = FileManager.default.fileExists(atPath: secured)
+        for line in DemoData.upkeep() { say(done && line.hasPrefix("SECURITY\t") ? "SECURITY\t0" : line) }
+    }
 case "reality":
     say(args.count > 2 && args[2] == "status" ? "REALITY\ton\t8443\twww.microsoft.com" : "")
 case "ssh-port":

@@ -20,6 +20,9 @@ English | [简体中文](guide.zh-CN.md)
   versions of Xray and sing-box. **Update** downloads the new one, checks it against its checksum, tests your
   settings with it, and goes back to the old one if a VPN doesn't come up. Nothing updates by itself. It also says
   when the server's own tools are older than the app; **Update** there replaces them and leaves the VPNs as they are.
+  **Install Now…** next to the security updates (**Install…** on the iPhone, `vpn-sync update <server> security`)
+  has the server fetch and install them right away, instead of waiting for the Security updates add-on's daily
+  run: nothing else is upgraded and the server isn't rebooted, though a service that gets an update may restart.
 - **Networks** (24-hour report): what worked on each network in the last 7 days. A VPN that connects and
   goes silent within 5 minutes, most times, is named as probably blocked there, with what works instead.
   Only networks are kept (203.0.113.0). Reality is said to work once a connection lasted 5 minutes, and never to be
@@ -226,7 +229,7 @@ vpn-sync hours <server> <device> "1-5 07:00-22:00" | always  when it has interne
 vpn-sync rekey <server> <device>           new keys on every VPN, settings kept
 vpn-sync networks <server>                 what worked on each network, 7 days
 vpn-sync split <server> <device>           profiles with Chinese addresses direct
-vpn-sync update <server> status | check [--now] | apply xray|sing-box|all | tools
+vpn-sync update <server> status | check [--now] | apply xray|sing-box|all | security | tools
 vpn-sync reality <server> status | site HOST | xhttp on [port] | off
 vpn-sync ssh-port <server> status | on [port] | off
 vpn-sync sub <server> invite <device> [--hours N] | uninvite <device> | invites

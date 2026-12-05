@@ -455,7 +455,7 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         self.assertEqual(sorted(set(cli) - {"probe-info"} - set(first)), []); self.assertLessEqual({"tokyo", "home", "--check", "--version"}, set(first))
         for words, offered in ((("status", ""), ["home", "tokyo"]), (("tokyo", ""), ["home", "tokyo"]), (("--check", "tokyo", ""), ["home", "tokyo"]), (("doctor", "tokyo", ""), ["home", "tokyo"]),
                                (("pause", "tokyo", ""), ["laptop", "phone", "tv"]), (("limit", "tokyo", "phone", ""), ["--action", "--clear", "--daily", "--monthly"]),
-                               (("update", "tokyo", ""), ["apply", "check", "status", "tools"]), (("update", "tokyo", "apply", ""), ["all", "sing-box", "xray"]),
+                               (("update", "tokyo", ""), ["apply", "check", "security", "status", "tools"]), (("update", "tokyo", "apply", ""), ["all", "sing-box", "xray"]),
                                (("server", ""), ["add", "edit", "hostkey", "install", "list", "probe", "remove", "rename"]), (("server", "remove", ""), ["home", "tokyo"]),
                                (("server", "add", "x", "--key", ""), ["FILES"]), (("backup", "tokyo", ""), ["FILES"]), (("restore", ""), ["home", "tokyo"]),
                                (("ports", "set", "tokyo", ""), ["openvpn", "reality", "wireguard"]), (("ports", "set", "tokyo", "openvpn", ""), []), (("ports", "set", "tokyo", "openvpn", "443", ""), ["tcp", "udp"]),
@@ -1563,6 +1563,24 @@ class Upkeep(Calls):
         for code in (1, 70, 75):
             self.ssh([["vpn-update apply", code, "put back\n"], ["test -x", 0, ""]]); rc, out = self.run_cli("update", "tokyo", "apply", "xray"); self.assertEqual(rc, code, out); self.assertIn("put back", out)
         self.ssh([["vpn-update apply", 255, ""], ["test -x", 0, ""]]); rc, out = self.run_cli("update", "tokyo", "apply", "xray"); self.assertIn("lost the connection", out)
+
+    def test_security_updates_now(self):
+        self.ssh([["vpn-update security", 0, "fetching the package lists\ninstalling libssl3 tzdata\nSECURED\t2\t1\nREBOOT\t1\n"], ["test -x", 0, ""]])
+        rc, out = self.run_cli("update", "tokyo", "security"); self.assertEqual(rc, 0, out)
+        self.assertIn("/usr/local/sbin/vpn-update security", self.cmds())
+        for said in ("\nSECURED\t2\t1\n", "\nREBOOT\t1\n", "  server: installing libssl3 tzdata", "  2 security updates installed on tokyo", "  1 still waits\n", "(vpn-sync reboot tokyo)"): self.assertIn(said, out)
+        for answer, said, unsaid in (("SECURED\t0\t0\nREBOOT\t0\n", "no security updates to install on tokyo", "reboot"), ("SECURED\t1\t0\nREBOOT\t0\n", "1 security update installed on tokyo", "still wait"),
+                                     ("SECURED\t-\t-\nREBOOT\t0\n", "tokyo's security updates are installed", "still wait")):
+            self.ssh([["vpn-update security", 0, answer], ["test -x", 0, ""]]); rc, out = self.run_cli("update", "tokyo", "security"); self.assertEqual(rc, 0, out); self.assertIn(said, out); self.assertNotIn(unsaid, out)
+        # what went wrong on the server is said, with its exit code
+        self.ssh([["vpn-update security", 75, "SECURED\t0\t2\nvpn-update: the system is installing packages itself right now; try again in a few minutes\n"], ["test -x", 0, ""]])
+        rc, out = self.run_cli("update", "tokyo", "security"); self.assertEqual(rc, 75, out); self.assertIn("try again in a few minutes", out); self.assertIn("2 still wait\n", out); self.assertNotIn("no security updates to install", out)
+        self.ssh([["vpn-update security", 70, "E: dpkg returned an error\nSECURED\t1\t1\nREBOOT\t0\nvpn-update: not every security update was installed\n"], ["test -x", 0, ""]])
+        rc, out = self.run_cli("update", "tokyo", "security"); self.assertEqual(rc, 70, out); self.assertIn("1 security update installed on tokyo", out); self.assertIn("not every security update was installed on tokyo", out)
+        self.ssh([["vpn-update security", 255, ""], ["test -x", 0, ""]]); rc, out = self.run_cli("update", "tokyo", "security"); self.assertNotEqual(rc, 0); self.assertIn("lost the connection to tokyo; it goes on installing by itself", out)
+        # server tools from before 1.5.0 answer with their usage
+        self.ssh([["vpn-update security", 64, "vpn-update status ...\n"], ["test -x", 0, ""]]); rc, out = self.run_cli("update", "tokyo", "security"); self.assertNotEqual(rc, 0); self.assertIn("its server tools are too old (vpn-sync update tokyo tools)", out)
+        rc, out = self.run_cli("update", "tokyo", "security", "now"); self.assertNotEqual(rc, 0); self.assertIn("usage: vpn-sync update", out)
 
     def test_the_tools_version(self):
         lib = self.home + "/.local/share/vpn-sync/server/lib"; os.makedirs(lib); self.put(lib + "/VERSION", "1.10.0\n")

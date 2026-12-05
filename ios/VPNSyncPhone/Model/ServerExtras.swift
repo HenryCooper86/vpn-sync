@@ -48,6 +48,18 @@ final class ServerExtras: ObservableObject {
         return said
     }
 
+    /// Installs the server's security updates now. Returns what to say.
+    func installSecurity(_ server: String, _ store: Store) async -> String {
+        var said: String
+        do {
+            // (minutes on a small server; it goes on by itself when the connection is lost)
+            let out = try await store.newTool(server, "vpn-update", "security", timeout: 1800)
+            said = SecurityInstall.parse(out)?.text ?? String(localized: "The security updates are installed.")
+        } catch { said = error.localizedDescription }
+        await loadUpkeep(server, store)
+        return said
+    }
+
     private func programName(_ id: String) -> String { upkeep?.programs.first { $0.id == id }?.name ?? id }
 
     // MARK: the second SSH port

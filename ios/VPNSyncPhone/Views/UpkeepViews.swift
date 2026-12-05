@@ -1,7 +1,7 @@
 // A server's upkeep card, its second SSH port, and what worked on each network.
 import SwiftUI
 
-/// Restart needed, security updates, newer Xray and sing-box.
+/// Restart needed, security updates with a button that installs them now, newer Xray and sing-box.
 struct UpkeepCard: View {
     @EnvironmentObject var store: Store
     let server: String
@@ -10,6 +10,7 @@ struct UpkeepCard: View {
     @Binding var busy: String?
     var onRestart: () -> Void
     @State private var updating: ServerUpkeep.Program?
+    @State private var securing = false
 
     var body: some View {
         // the stream doesn't name the programs; the card's own reading does
@@ -49,8 +50,18 @@ struct UpkeepCard: View {
                         Button("Restart…", action: onRestart).buttonStyle(.bordered).controlSize(.small).disabled(busy != nil)
                     }
                 }
-                if (u.security ?? 0) > 0, !live.addons.contains(where: { $0.id == "auto-updates" }) {
-                    Text("The Security updates add-on installs them every day; add it from the Mac.").font(.caption).foregroundStyle(.secondary)
+                if let n = u.security, n > 0 {
+                    HStack {
+                        Text(n == 1 ? String(localized: "1 security update waits.") : String(localized: "\(n) security updates wait.")).font(.footnote).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Install…") { securing = true }.buttonStyle(.bordered).controlSize(.small).disabled(busy != nil)
+                    }
+                    .confirmationDialog("Install the security updates?", isPresented: $securing, titleVisibility: .visible) {
+                        Button("Install") { installSecurity() }
+                    } message: { Text("\(server) fetches and installs them now. Nothing else is upgraded and the server isn't restarted. Devices may drop for a few seconds. It can take a few minutes.") }
+                    if !live.addons.contains(where: { $0.id == "auto-updates" }) {
+                        Text("The Security updates add-on installs them every day; add it from the Mac.").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 if let t = u.memoryText, !live.addons.contains(where: { $0.id == "swap" }) {
                     Text(sentences(t, String(localized: "The Swap file add-on adds 1 GB; add it from the Mac."))).font(.caption).foregroundStyle(.secondary)
@@ -67,6 +78,14 @@ struct UpkeepCard: View {
     private func versions(_ p: ServerUpkeep.Program) -> String {
         if p.newer, let a = p.installed, let b = p.latest { return String(localized: "\(a), newest is \(b)") }
         return p.installed ?? p.latest ?? ""
+    }
+
+    private func installSecurity() {
+        busy = String(localized: "Installing security updates…")
+        Task {
+            defer { busy = nil }
+            store.show(await extras.installSecurity(server, store))
+        }
     }
 
     private func update(_ p: ServerUpkeep.Program) {

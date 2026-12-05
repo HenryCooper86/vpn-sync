@@ -202,9 +202,23 @@ X
 #!/bin/bash
 while [ $# -gt 0 ]; do [ "$1" = -o ] && touch "$2"; shift; done
 X
+	# (apt-get: what it's asked is noted in /run/apt; a package that was upgraded waits no more; /run/apt-busy: another
+	# apt has the lock; /run/apt-broken: an upgrade fails half way)
 	bin apt-get <<'X'
-#!/bin/sh
-printf 'Inst libssl3 [3.0.1] (3.0.2 Debian-Security:12/stable-security [arm64])\nInst libapache2-mod-security2 [1] (2 Debian:12.9/stable [arm64])\nInst tzdata [1] (2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])\nConf libssl3 (3.0.2 Debian-Security:12/stable-security [arm64])\n'
+#!/bin/bash
+echo "$*" >> /run/apt
+case " $* " in
+*" update "*) exit 0 ;;
+*" install "*)
+	[ ! -e /run/apt-busy ] || { echo "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 7 (unattended-upgr)"; exit 100; }
+	for a in "$@"; do case "$a" in -*|install) ;; *) [ -e /run/apt-broken ] && [ "$a" = tzdata ] && { echo "E: Sub-process /usr/bin/dpkg returned an error code (1)"; exit 100; }; echo "$a" >> /run/apt-done; echo "Setting up $a" ;; esac; done
+	exit 0 ;;
+esac
+w() { grep -qx "$1" /run/apt-done 2>/dev/null || printf '%s\n' "$2"; }
+w libssl3 'Inst libssl3 [3.0.1] (3.0.2 Debian-Security:12/stable-security [arm64])'
+printf 'Inst libapache2-mod-security2 [1] (2 Debian:12.9/stable [arm64])\n'
+w tzdata 'Inst tzdata [1] (2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])'
+w libssl3 'Conf libssl3 (3.0.2 Debian-Security:12/stable-security [arm64])'
 X
 	for c in logger journalctl; do echo '#!/bin/sh' | bin $c; done
 	export VPNSYNC_SETTLE=0.9
@@ -238,6 +252,15 @@ X
 	: > /run/calls; ok "status needs no network" "$(vpn-update status | sed -E 's/^UPTIME.*/UPTIME/; s/^MEMORY\t[0-9]+\t[0-9]+$/MEMORY/' | paste -sd' '),$(grep -c curl /run/calls)" "REBOOT	0 SECURITY	2 UPTIME TOOLS	$VER MEMORY UPDATE	xray	Xray	1.0.0	2.0.0	1,0"
 	V=/usr/local/lib/vpn-sync/VERSION; mv $V /run/v; ok "tools that don't know their version" "$(vpn-update status | grep TOOLS),$(vpn-status | grep UPKEEP | cut -f5)" "TOOLS	-,-"; echo 'x; y' > $V; ok "nor one that isn't" "$(vpn-update status | grep TOOLS)" "TOOLS	-"; mv /run/v $V
 	ok "the live view has it" "$(vpn-status | grep UPKEEP)" "UPKEEP	0	2	1	$VER"; ok "asking nobody" "$(grep -c curl /run/calls)" 0
+	# ---- the system's security updates, now
+	touch /run/apt-busy; vpn-update security > $T 2>&1; ok "security updates, while the system installs packages itself" "$?,$(grep -c '^SECURED	0	2$' $T),$(grep -c 'try again in a few minutes' $T),$(left)" 75,1,1,0; rm /run/apt-busy
+	touch /run/apt-broken; vpn-update security > $T 2>&1; ok "one that fails: said, with what was installed" "$?,$(grep -E '^(SECURED|REBOOT)' $T | paste -sd' '),$(grep -c 'dpkg returned an error' $T)" "70,SECURED	1	1 REBOOT	0,1"; rm /run/apt-broken
+	ok "and the live view has what's left" "$(vpn-status | grep UPKEEP | cut -f3)" 1
+	: > /run/apt; touch /run/reboot-required; ok "installed, and it says a restart is due" "$(vpn-update security | paste -sd'|')" "fetching the package lists|installing tzdata|SECURED	1	0|REBOOT	1"; rm /run/reboot-required
+	ok "the lists first, then those packages and nothing else, without a question" "$(sed -E 's/-o [^ ]+ //g' /run/apt | paste -sd'|')" "-q update|-s dist-upgrade|-y -q install --only-upgrade tzdata|-s dist-upgrade|-s dist-upgrade"
+	ok "nothing waits any more" "$(vpn-update security | paste -sd'|'),$(vpn-update status | grep SECURITY),$(left)" "fetching the package lists|SECURED	0	0|REBOOT	0,SECURITY	0,0"
+	ok "nothing after it" "$(vpn-update security now 2>/dev/null; echo $?)" 64
+	rm -f /run/apt-done; sed -i '/^LOCAL/d' /var/lib/vpn-sync/upkeep.tsv; vpn-update status >/dev/null
 	touch /run/reboot-required; ok "a restart that's due" "$(vpn-status | grep UPKEEP),$(vpn-update status | head -1)" "UPKEEP	1	2	1	$VER,REBOOT	1"; rm /run/reboot-required
 	touch /run/offline; vpn-update check --now > $T 2>/dev/null; ok "GitHub out of reach: what was known stays" "$?,$(cat $T)" "69,UPDATE	xray	Xray	1.0.0	2.0.0	1"
 	vpn-update apply xray >/dev/null 2>&1; ok "and nothing is updated" "$?,$(ver xray),$(left)" 69,1.0.0,0; rm /run/offline
