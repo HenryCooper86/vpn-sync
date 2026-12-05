@@ -1,0 +1,404 @@
+// Tests for the iPhone app's own logic that need no screen and no server:  tests/test_ios.sh
+// (compiled with the iPhone sources that are Foundation only, and shared/)
+import Foundation
+
+var failed = 0
+func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok   \(what)") } else { print("FAIL \(what): got \(a), expected \(b)"); failed += 1 } }
+
+@main struct Tests {
+    @MainActor static func main() {
+        ports()
+        remembered()
+        merging()
+        order()
+        toolOutput()
+        profiles()
+        commands()
+        shortcuts()
+        demo()
+        print(failed == 0 ? "all passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
+    }
+
+    // MARK: which SSH port first (PortMemory)
+
+    static func ports() {
+        check("one port", PortMemory.ports(normal: 22, alt: nil, first: nil), [22])
+        check("the normal one first", PortMemory.ports(normal: 22, alt: 8447, first: nil), [22, 8447])
+        check("the one that worked here first", PortMemory.ports(normal: 22, alt: 8447, first: 8447), [8447, 22])
+        check("the normal one worked here", PortMemory.ports(normal: 22, alt: 8447, first: 22), [22, 8447])
+        check("a remembered port the server no longer has", PortMemory.ports(normal: 22, alt: 8447, first: 9999), [22, 8447])
+        check("the second port is the first one", PortMemory.ports(normal: 22, alt: 22, first: 22), [22])
+        check("a second port that isn't one", [PortMemory.ports(normal: 22, alt: 0, first: 0), PortMemory.ports(normal: 22, alt: 70000, first: 70000),
+                                               PortMemory.ports(normal: 22, alt: -1, first: -1)], [[22], [22], [22]])
+        check("the last port", PortMemory.ports(normal: 22, alt: 65535, first: 65535), [65535, 22])
+        // a server with its own port
+        check("not 22", PortMemory.ports(normal: 2222, alt: 22, first: 22), [22, 2222])
+
+        // what to do after an error: only silence is worth another port
+        check("it said no to the key", [SSHError.authFailed, .hostKeyMismatch, .badPinnedKey].map(PortMemory.silence), [false, false, false])
+        check("it said no, wrapped", PortMemory.silence(NotSent(error: SSHError.hostKeyMismatch)), false)
+        check("cancelled", PortMemory.silence(CancellationError()), false)
+        check("nothing answered", [SSHError.timeout, .closed, .command(1, "x")].map(PortMemory.silence), [true, true, true])
+        check("nothing answered, wrapped", PortMemory.silence(NotSent(error: SSHError.timeout)), true)
+        check("refused", PortMemory.silence(POSIXError(.ECONNREFUSED)), true)
+        check("cancelled, wrapped", PortMemory.silence(NotSent(error: CancellationError())), false)
+    }
+
+    /// What it keeps in UserDefaults, per server and network.
+    static func remembered() {
+        let s = "tests-\(UUID().uuidString)", d = UserDefaults.standard
+        defer { d.removeObject(forKey: PortMemory.key(s)) }
+        check("nothing yet", PortMemory.port(s, "wifi"), nil)
+        PortMemory.set(8447, s, "wifi")
+        check("remembered", PortMemory.port(s, "wifi"), 8447)
+        check("not for another network", PortMemory.port(s, "cellular"), nil)
+        PortMemory.set(22, s, "cellular"); PortMemory.set(22, s, "wifi")
+        check("each network has its own", [PortMemory.port(s, "wifi"), PortMemory.port(s, "cellular")], [22, 22])
+        check("not for another server", PortMemory.port(s + "x", "wifi"), nil)
+        check("a network with no name", { PortMemory.set(8447, s, ""); return PortMemory.port(s, "") }(), .some(8447))
+        // the list stays short: a new network after 30 starts over, a known one never does
+        for i in 0..<40 { PortMemory.set(8447, s, "net \(i)") }
+        let n = (d.dictionary(forKey: PortMemory.key(s)) ?? [:]).count
+        check("30 networks at most", n <= 30 && n > 0, true)
+        check("the last one is kept", PortMemory.port(s, "net 39"), 8447)
+        let full = "tests-\(UUID().uuidString)"
+        defer { d.removeObject(forKey: PortMemory.key(full)) }
+        for i in 0..<30 { PortMemory.set(8447, full, "net \(i)") }
+        PortMemory.set(22, full, "net 5")
+        check("a known network changes without a reset", [PortMemory.port(full, "net 5"), PortMemory.port(full, "net 0"), PortMemory.port(full, "net 29")], [22, 8447, 8447])
+    }
+
+    // MARK: importing servers (ServerList.merge)
+
+    static func exported(_ name: String, host: String = "203.0.113.1", key: String = "ssh-ed25519 AAAA1", jump: String? = nil, instance: String? = nil, alt: Int? = nil) -> ExportedServer {
+        ExportedServer(name: name, host: host, user: "ubuntu", port: 22, jump: jump, privateIP: jump == nil ? nil : "172.31.0.9", lastIP: nil,
+                       hostKey: key, key: "pem", altPort: alt, region: instance == nil ? nil : "ap-northeast-1", instance: instance)
+    }
+    static func saved(_ e: ExportedServer, lastIP: String? = nil, alt: Int? = nil) -> ServerConfig {
+        ServerConfig(name: e.name, host: e.host, user: e.user, port: e.port, jump: e.jump, privateIP: e.privateIP, lastIP: lastIP, hostKey: e.hostKey,
+                     region: e.region, instance: e.instance, altPort: alt)
+    }
+
+    static func merging() {
+        let tokyo = exported("Tokyo"), oregon = exported("Oregon", host: "203.0.113.2", key: "ssh-ed25519 AAAA2")
+        let first = ServerList.merge([], with: [oregon, tokyo])
+        check("sorted by name", first.servers.map(\.name), ["Oregon", "Tokyo"])
+        check("nothing was renamed", first.renamed.isEmpty, true)
+        check("what was in the file", first.servers[1], saved(tokyo))
+
+        // the same name: replaced (new address, new key), nothing kept of the old one but the second SSH port while the key is the same
+        let old = [saved(tokyo, lastIP: "198.51.100.9", alt: 8447)]
+        var again = tokyo; again.host = "203.0.113.50"
+        var m = ServerList.merge(old, with: [again])
+        check("same name replaces", m.servers.map(\.host), ["203.0.113.50"])
+        check("it isn't a rename", m.renamed.isEmpty, true)
+        check("the second port is kept while the key is", m.servers[0].altPort, 8447)
+        check("the last IP is the file's, not the old one", m.servers[0].lastIP, nil)
+        again.hostKey = "ssh-ed25519 AAAA9"
+        check("a new key forgets the second port", ServerList.merge(old, with: [again]).servers[0].altPort, nil)
+        again.hostKey = tokyo.hostKey; again.altPort = 9000
+        check("the file's second port wins", ServerList.merge(old, with: [again]).servers[0].altPort, 9000)
+
+        // names that differ in capitals are two servers
+        m = ServerList.merge([saved(tokyo)], with: [exported("tokyo", host: "203.0.113.7", key: "ssh-ed25519 AAAA7")])
+        check("capitals make another name", m.servers.map(\.name).sorted(), ["Tokyo", "tokyo"])
+        check("and nothing replaced", m.renamed.isEmpty, true)
+        m = ServerList.merge([saved(exported("Tokyo 10")), saved(exported("Tokyo 2", host: "203.0.113.3", key: "ssh-ed25519 AAAA3"))], with: [])
+        check("numbers sort as numbers", m.servers.map(\.name), ["Tokyo 2", "Tokyo 10"])
+        check("an empty file changes nothing", m.servers.count, 2)
+
+        // renamed on the Mac: same key and the same address
+        var renamed = tokyo; renamed.name = "Tokyo 2"
+        m = ServerList.merge([saved(tokyo, alt: 8447), saved(oregon)], with: [renamed])
+        check("a renamed server replaces the old name", m.servers.map(\.name), ["Oregon", "Tokyo 2"])
+        check("and says which", m.renamed.map { "\($0.old)>\($0.new)" }, ["Tokyo>Tokyo 2"])
+        // ... or the same Lightsail instance (its address changed too)
+        let a = exported("A", host: "203.0.113.1", instance: "i-1")
+        var b = exported("B", host: "203.0.113.99", instance: "i-1"); b.hostKey = a.hostKey
+        m = ServerList.merge([saved(a)], with: [b])
+        check("the same instance, a new address", [m.servers.map(\.name), m.renamed.map(\.old)], [["B"], ["A"]])
+        // ... but not when nothing but the key matches, or the key is another one
+        m = ServerList.merge([saved(a)], with: [exported("B", host: "203.0.113.99", instance: "i-2")])
+        check("another instance and address is another server", m.servers.map(\.name), ["A", "B"])
+        m = ServerList.merge([saved(a)], with: [exported("B", host: "203.0.113.1", key: "ssh-ed25519 AAAA8")])
+        check("the same address with another key is another server", m.servers.map(\.name), ["A", "B"])
+        m = ServerList.merge([saved(exported("A", instance: nil))], with: [exported("B", host: "203.0.113.5", instance: nil)])
+        check("no instance on either, another address", m.servers.map(\.name), ["A", "B"])
+        // one machine twice in the file (two names for it): both stay
+        m = ServerList.merge([], with: [exported("Tokyo"), exported("Tokyo backup")])
+        check("one machine twice in the file", [m.servers.count, m.renamed.count], [2, 0])
+        m = ServerList.merge([saved(exported("Tokyo"))], with: [exported("Tokyo"), exported("Tokyo backup")])
+        check("and the saved one is the first of them", [m.servers.count, m.renamed.count], [2, 0])
+        // the old name is in the file itself: a different server now
+        m = ServerList.merge([saved(tokyo)], with: [exported("Tokyo 2"), tokyo])
+        check("the old name is still in the file", m.servers.map(\.name), ["Tokyo", "Tokyo 2"])
+        // the file drops a server: it stays on the phone (Remove is Settings')
+        m = ServerList.merge([saved(tokyo), saved(oregon)], with: [tokyo])
+        check("servers not in the file stay", m.servers.map(\.name), ["Oregon", "Tokyo"])
+        // the Lightsail details come from the file
+        m = ServerList.merge([saved(tokyo)], with: [exported("Tokyo", instance: "i-9")])
+        check("the instance is the file's", [m.servers[0].instance, m.servers[0].region], ["i-9", "ap-northeast-1"])
+        m = ServerList.merge([saved(exported("Tokyo", instance: "i-9"))], with: [tokyo])
+        check("and gone when the file has none", m.servers[0].instance, nil)
+    }
+
+    // MARK: the order connections are tried in (ServerList.jump, ServerConfig.hosts)
+
+    static func order() {
+        func s(_ name: String, jump: String? = nil, ip: String? = nil, last: String? = nil, host: String = "203.0.113.1") -> ServerConfig {
+            ServerConfig(name: name, host: host, user: "u", port: 22, jump: jump, privateIP: ip, lastIP: last, hostKey: "k")
+        }
+        check("the last IP, then the host", s("a", last: "198.51.100.1").hosts, ["198.51.100.1", "203.0.113.1"])
+        check("the same one once", s("a", last: "203.0.113.1").hosts, ["203.0.113.1"])
+        check("no last IP", s("a").hosts, ["203.0.113.1"])
+        check("shown under the name", [s("a", last: "198.51.100.1").address, s("a").address], ["198.51.100.1", "203.0.113.1"])
+
+        let list = [s("Tokyo"), s("Oregon", jump: "Tokyo", ip: "172.31.0.20")]
+        check("through the jump server", ServerList.jump(for: "Oregon", in: list)?.name, "Tokyo")
+        check("to its private address", ServerList.jump(for: "Oregon", in: list)?.ip, "172.31.0.20")
+        check("a server without one", ServerList.jump(for: "Tokyo", in: list) == nil, true)
+        check("an unknown server", ServerList.jump(for: "Nowhere", in: list) == nil, true)
+        check("the jump server isn't saved (a different case)", ServerList.jump(for: "Oregon", in: [list[1], s("tokyo")]) == nil, true)
+        check("no private address", ServerList.jump(for: "Oregon", in: [s("Tokyo"), s("Oregon", jump: "Tokyo")]) == nil, true)
+        check("itself", ServerList.jump(for: "A", in: [s("A", jump: "A", ip: "10.0.0.1")]) == nil, true)
+        let circle = [s("A", jump: "B", ip: "10.0.0.1"), s("B", jump: "A", ip: "10.0.0.2")]
+        check("a circle", [ServerList.jump(for: "A", in: circle) == nil, ServerList.jump(for: "B", in: circle) == nil], [true, true])
+        let three = [s("A", jump: "B", ip: "10.0.0.1"), s("B", jump: "C", ip: "10.0.0.2"), s("C", jump: "B", ip: "10.0.0.3")]
+        check("a circle it isn't in", ServerList.jumpsInACircle("A", three), true)
+        check("a chain is fine", ServerList.jump(for: "A", in: [s("A", jump: "B", ip: "10.0.0.1"), s("B", jump: "C", ip: "10.0.0.2"), s("C")])?.name, "B")
+        check("an empty list", ServerList.jumpsInACircle("A", []), false)
+    }
+
+    // MARK: what the tools print
+
+    static func toolOutput() {
+        let list = "DEVICE\ttv\t1\t1\t0\nDEVICE\tphone\t1\t0\t0\nDEVICE\told\nsomething\n\nDEVICE\tpc\t0\t1\t0\t1\n"
+        check("the device list", DeviceInfo.parse(list).map(\.name), ["tv", "phone", "pc"])
+        check("a line from older tools", DeviceInfo.parse("DEVICE\ttv\t1\t1\n").isEmpty, true)
+        check("an error isn't a device", DeviceInfo.parse("vpn-export-profiles: command not found").isEmpty, true)
+        check("a name with a space", DeviceInfo.parse("DEVICE\tliving room\t1\t1\t0\n").map(\.name), ["living room"])
+
+        // who is shown: profiles, anyone online, anyone with usage or a limit; online first
+        var u = UsageState()
+        u.usage["old"] = DeviceUsage(todayDown: 1); u.limits["capped"] = UsageLimit(daily: 10)
+        let all = DeviceInfo.all([DeviceInfo(name: "Zed"), DeviceInfo(name: "tv"), DeviceInfo(name: "tv 10"), DeviceInfo(name: "tv 2")], online: ["Zed", "ghost"], usage: u)
+        check("online first, then by name", all.map(\.name), ["ghost", "Zed", "capped", "old", "tv", "tv 2", "tv 10"])
+        check("each once", DeviceInfo.all([DeviceInfo(name: "tv")], online: ["tv"], usage: nil).map(\.name), ["tv"])
+        check("no devices", DeviceInfo.all([], online: [], usage: nil).isEmpty, true)
+        check("capitals are other devices", DeviceInfo.all([DeviceInfo(name: "tv")], online: ["TV"], usage: nil).map(\.name), ["TV", "tv"])
+
+        // vpn-endpoint-sync --dry-run
+        let stale = ProfileCheck.endpoint("  trying x ok\npublic IP is 203.0.113.9; 3 file(s) need updating:\n  a.conf\nENDPOINT=203.0.113.9\n")
+        check("the address and the stale files", [stale.ip, "\(stale.stale)"], ["203.0.113.9", "3"])
+        let fresh = ProfileCheck.endpoint("up to date: all configs use 203.0.113.9\nENDPOINT=203.0.113.9\n")
+        check("up to date", [fresh.ip, "\(fresh.stale)"], ["203.0.113.9", "0"])
+        let v6 = ProfileCheck.endpoint("ENDPOINT=2001:db8::5\n")
+        check("an IPv6 address", v6.ip, "2001:db8::5")
+        check("no answer", [ProfileCheck.endpoint("").ip, ProfileCheck.endpoint("vpn-endpoint-sync: no public IP\n").ip], [nil, nil])
+        check("a count that isn't one", ProfileCheck.endpoint("public IP is 203.0.113.9; many file(s)\n").stale, 0)
+
+        // vpn-export-profiles --hashes, and what changed between two checks
+        let h = "FILE\ttv\topenvpn\taa\nFILE\ttv\twireguard\tbb\nFILE\ttv\thysteria2\tcc\nFILE\tphone\twireguard\tdd\nFILE\tshort\tx\nFILE\ttab\tx\ty\tz\nNOPE\ta\tb\tc\n"
+        let now = ProfileCheck.hashes(h)
+        check("fingerprints by device and VPN", now, ["tv": ["openvpn": "aa", "wireguard": "bb", "hysteria2": "cc"], "phone": ["wireguard": "dd"]])
+        check("nothing", ProfileCheck.hashes("").isEmpty, true)
+        let same = ProfileCheck.changes(before: now, now: now)
+        check("nothing changed", [same.added.isEmpty, same.removed.isEmpty, same.updated.isEmpty], [true, true, true])
+        var before = now
+        before["gone 10"] = ["wireguard": "x"]; before["gone 2"] = ["wireguard": "x"]; before["tv"]?["wireguard"] = "other"; before["tv"]?["reality"] = "r"; before["phone"] = nil
+        let c = ProfileCheck.changes(before: before, now: now)
+        check("added", c.added, ["phone"])
+        check("removed, in the order of numbers", c.removed, ["gone 2", "gone 10"])
+        check("changed or gone from a device", c.updated.map { "\($0.name): \($0.vpns.joined(separator: ","))" }, ["tv: Reality,WireGuard"])
+        check("the first check has nothing before it", ProfileCheck.changes(before: [:], now: now).added, ["phone", "tv"])
+
+        // vpn-update apply
+        check("updated programs", updatedPrograms("fetching\nUPDATED\txray\t26.10.2\t26.11.9\nCURRENT\tsing-box\t1.14.6\nUPDATED\tsing-box\t-\t1.15.0\n").map { "\($0.id) \($0.version)" },
+              ["xray 26.11.9", "sing-box 1.15.0"])
+        check("nothing newer", updatedPrograms("CURRENT\txray\t26.11.9\n").isEmpty, true)
+        check("a short line", updatedPrograms("UPDATED\txray\t1\n").isEmpty, true)
+
+        // limits worth a look
+        var l = UsageState()
+        l.limits["near"] = UsageLimit(daily: 100, monthly: 0, pauses: true); l.usage["near"] = DeviceUsage(todayDown: 90)
+        l.limits["far"] = UsageLimit(daily: 100); l.usage["far"] = DeviceUsage(todayDown: 10)
+        l.limits["stopped"] = UsageLimit(daily: 100, pauses: true); l.usage["stopped"] = DeviceUsage(todayDown: 100)
+        l.paused["stopped"] = PauseInfo(reason: "daily", since: "2026-12-01")
+        l.paused["night"] = PauseInfo(reason: "hours", since: "2026-12-01")
+        let at = l.limitAttention(warn: 0.8)
+        check("paused is counted, but not the hours", at.paused, 1)
+        check("near a limit, but not one that's paused", at.near, 1)
+        check("no warning level", l.limitAttention(warn: nil).near, 0)
+        check("a warning at 100%", l.limitAttention(warn: 1).near, 0)
+        check("a warning at 5%", l.limitAttention(warn: 0.05).near, 2)
+        check("nothing known", UsageState().limitAttention(warn: 0.8).paused, 0)
+        l.personLimits["Anna"] = UsageLimit(monthly: 100, pauses: false); l.person["a"] = "Anna"; l.usage["a"] = DeviceUsage(monthDown: 95)
+        check("a person near a limit counts too", l.limitAttention(warn: 0.8).near, 2)
+        l.personLimits["Anna"]?.pauses = true; l.paused["a"] = PauseInfo(reason: "monthly", since: "2026-12-01", person: "Anna")
+        check("a person who is paused counts once", [l.limitAttention(warn: 0.8).near, l.limitAttention(warn: 0.8).paused], [1, 2])
+    }
+
+    // MARK: profile files (Tar, ProfileFile)
+
+    /// One entry of a tar file (ustar), padded to 512-byte blocks.
+    static func entry(_ name: String, _ body: String = "", type: UInt8 = UInt8(ascii: "0"), prefix: String = "", sizeField: String? = nil) -> Data {
+        var h = Data(count: 512)
+        func put(_ s: String, at off: Int) { for (i, b) in Array(s.utf8).enumerated() { h[off + i] = b } }
+        put(name, at: 0)
+        put(sizeField ?? String(format: "%011o", body.utf8.count), at: 124)
+        h[156] = type
+        put("ustar", at: 257); put(prefix, at: 345)
+        var d = h
+        d.append(Data(body.utf8)); d.append(Data(count: (512 - body.utf8.count % 512) % 512))
+        return d
+    }
+    static func tar(_ entries: Data...) -> Data { entries.reduce(Data(), +) + Data(count: 1024) }
+
+    static func profiles() {
+        let t = tar(entry("tv/", type: UInt8(ascii: "5")), entry("tv/tv.conf", "[Interface]\n"), entry("tv/tv.ovpn", "client\n"), entry("tv/tv.png", "x"))
+        let files = (try? Tar.read(t)) ?? []
+        check("files from a tar", files.map(\.0), ["tv/tv.conf", "tv/tv.ovpn", "tv/tv.png"])
+        check("their text", files.map { String(decoding: $0.1, as: UTF8.self) }, ["[Interface]\n", "client\n", "x"])
+        check("an empty tar", ((try? Tar.read(Data(count: 1024))) ?? [("x", Data())]).isEmpty, true)
+        check("no tar at all", ((try? Tar.read(Data())) ?? [("x", Data())]).isEmpty, true)
+        check("a file of exactly one block", (try? Tar.read(tar(entry("a.txt", String(repeating: "x", count: 512)), entry("b.txt", "y"))))?.map(\.0), ["a.txt", "b.txt"])
+        let long = String(repeating: "d", count: 150) + "/tv.conf"
+        check("a long name (GNU)", (try? Tar.read(tar(entry("././@LongLink", long + "\0", type: UInt8(ascii: "L")), entry("short", "z"))))?.map(\.0), [long])
+        check("a long name is for one file only", (try? Tar.read(tar(entry("././@LongLink", long + "\0", type: UInt8(ascii: "L")), entry("a", "1"), entry("b", "2"))))?.map(\.0), [long, "b"])
+        check("a name with a prefix", (try? Tar.read(tar(entry("tv.conf", "z", prefix: "Links/hysteria2"))))?.map(\.0), ["Links/hysteria2/tv.conf"])
+        check("a link and a pax header are not files", (try? Tar.read(tar(entry("x", "g=1\n", type: UInt8(ascii: "x")), entry("l", type: UInt8(ascii: "2")), entry("f", "1"))))?.map(\.0), ["f"])
+        check("a file with the old type byte", (try? Tar.read(tar(entry("f", "1", type: 0))))?.map(\.0), ["f"])
+        check("cut short", (try? Tar.read(tar(entry("f", String(repeating: "x", count: 600))).prefix(700))) == nil, true)
+        check("a size that isn't a number is empty", (try? Tar.read(tar(entry("f", "abc", sizeField: "zzz"))))?.first?.1.count, 0)
+        check("a size in spaces and a NUL", (try? Tar.read(tar(entry("f", "abc", sizeField: "     3\0"))))?.first?.1.count, 3)
+        // Data that is a slice of a bigger one (indices don't start at 0)
+        let slice = (Data(count: 5) + t).dropFirst(5)
+        check("a slice of data", (try? Tar.read(slice))?.map(\.0), ["tv/tv.conf", "tv/tv.ovpn", "tv/tv.png"])
+
+        // where each one is kept
+        func place(_ p: String) -> String { let r = ProfileFile.place(p); return "\(r.addon ?? "-"): \(r.file)" }
+        check("a profile", place("tv/tv.conf"), "-: tv.conf")
+        check("at the top", place("tv.ovpn"), "-: tv.ovpn")
+        check("an add-on's link", place("Links/hysteria2/tv.txt"), "hysteria2: hysteria2-tv.txt")
+        check("inside a folder", place("tv/Links/tuic/tv.txt"), "tuic: tuic-tv.txt")
+        check("the Reality link", place("tv/tv.txt"), "-: tv.txt")
+        check("Links alone", place("Links/tv.txt"), "-: tv.txt")
+        check("an add-on's profile", place("Links/amneziawg/tv.conf"), "amneziawg: amneziawg-tv.conf")
+
+        func file(_ n: String, _ addon: String? = nil) -> ProfileFile { ProfileFile(url: URL(fileURLWithPath: "/tmp/\(n)"), addon: addon) }
+        let sorted = ProfileFile.sorted([file("a.txt"), file("a.conf", "amneziawg"), file("a.ovpn"), file("hysteria2-a.txt", "hysteria2"), file("a.conf"), file("a.zip")])
+        check("WireGuard, OpenVPN, add-on profiles, links, anything else", sorted.map(\.name), ["a.conf", "a.ovpn", "a.conf", "a.txt", "hysteria2-a.txt", "a.zip"])
+        check("the add-on one is second of the .conf files", sorted.map { $0.addon ?? "-" }, ["-", "-", "amneziawg", "-", "hysteria2", "-"])
+        check("labels", [file("a.conf").label, file("a.ovpn").label, file("a.conf", "amneziawg").label, file("a.zip").label], ["WireGuard", "OpenVPN", "AmneziaWG", "zip"])
+    }
+
+    // MARK: what a command says when it failed (CommandResult)
+
+    static func result(_ code: Int, _ out: String = "", _ err: String = "") -> CommandResult { CommandResult(code: code, stdout: Data(out.utf8), stderr: err) }
+
+    static func commands() {
+        check("quoting", shellQuoted("tv"), "'tv'")
+        check("a quote in a name", shellQuoted("Mum's phone"), "'Mum'\\''s phone'")
+        check("spaces and a dollar", shellQuoted("a b $(x)"), "'a b $(x)'")
+        check("nothing", shellQuoted(""), "''")
+        let sh = Process(); sh.executableURL = URL(fileURLWithPath: "/bin/sh"); let pipe = Pipe(); sh.standardOutput = pipe
+        sh.arguments = ["-c", "printf %s " + shellQuoted("it's $HOME `x` \"y\" \\ ;")]
+        try? sh.run(); sh.waitUntilExit()
+        check("the shell gives it back", String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self), "it's $HOME `x` \"y\" \\ ;")
+
+        check("not installed", result(127, "", "sudo: vpn-update: command not found").tooOld("vpn-update", "security"), true)
+        check("no such file", result(1, "", "bash: /usr/local/sbin/vpn-ssh-port: No such file or directory").tooOld("vpn-ssh-port", "on"), true)
+        check("an older tool answers with its usage", result(64, "", "usage: vpn-update status|apply ID\n").tooOld("vpn-update", "security"), true)
+        check("its own usage for this command isn't old", result(64, "", "usage: vpn-update security\n").tooOld("vpn-update", "security"), false)
+        check("another failure", result(1, "", "something broke").tooOld("vpn-update", "security"), false)
+        check("success", result(0, "ok").tooOld("vpn-update", "security"), false)
+        check("its last two lines, without its name", result(1, "", "a\nb\nvpn-usage: no device named x\n").reason("vpn-usage"), "b no device named x")
+        check("from its output when stderr is empty", result(1, "no space left\n").reason("vpn-usage"), "no space left")
+        check("a closed connection", result(-1).reason("vpn-usage"), SSHError.closed.localizedDescription)
+        check("nothing said", result(3).reason("vpn-usage"), SSHError.command(3, "").localizedDescription)
+        check("the text", result(0, "caf\u{e9}\n").text, "caf\u{e9}\n")
+        check("what a command printed before it died", SSHError.command(1, "x\ny\nz\n").errorDescription, "y z")
+    }
+
+    // MARK: Shortcuts: who's online (onlineLabels)
+
+    static func shortcuts() {
+        func snapshot(_ lines: [String]) -> String { (["SNAPSHOT\t1800000000"] + lines + ["END"]).joined(separator: "\n") }
+        let on = snapshot(["SERVICE\twireguard\tactive\t1", "WG\tphone\t203.0.113.5:51000\t10.7.0.2\t10\t20\t1800000000", "WG\tzed\t203.0.113.6:51000\t10.7.0.3\t10\t20\t1800000000",
+                           "WG\told\t-\t10.7.0.4\t1\t1\t0", "OVPN\tTV 10\t198.51.100.4\t10.8.0.2\t5\t5\t1799999000", "OVPN\tTV 2\t198.51.100.5\t10.8.0.3\t5\t5\t1799999000"])
+        check("who is online, sorted like numbers", onlineLabels(on, labels: [:]), ["phone", "TV 2", "TV 10", "zed"])
+        check("a label instead of the name", onlineLabels(on, labels: ["phone": "Mum's phone", "zed": "Dad"]), ["Dad", "Mum's phone", "TV 2", "TV 10"])
+        check("no one", onlineLabels(snapshot(["SERVICE\twireguard\tactive\t1"]), labels: [:]), [])
+        check("an answer that isn't a snapshot", onlineLabels("vpn-status: command not found\n", labels: [:]) == nil, true)
+        check("an empty answer", onlineLabels("", labels: [:]) == nil, true)
+        check("no line break after END", onlineLabels(on, labels: [:])?.count, 4)
+        let withUsage = on.replacingOccurrences(of: "\nEND", with: "\nUSAGEAT\t1\t2026-12-01\nLABEL\tzed\tFrom the server\nEND")
+        check("the server's labels win over saved ones", onlineLabels(withUsage, labels: ["zed": "Saved"])?.contains("From the server"), true)
+        check("a snapshot cut off before its END", onlineLabels("SNAPSHOT\t1\nWG\ta\t-\t10.7.0.2\t1\t1\t1800000000\n", labels: [:]) == nil, true)
+    }
+
+    // MARK: the made-up servers (DemoAnswers)
+
+    @MainActor static func demo() {
+        func run(_ s: String, _ c: String) -> String { DemoAnswers.run(s, c).text }
+        let usage = DemoAnswers.run("Tokyo", "sudo -n /usr/local/sbin/vpn-usage report")
+        check("a usage report", [usage.code == 0, UsageState.parse(usage.text) != nil], [true, true])
+        check("the device list", DeviceInfo.parse(run("Tokyo", "/usr/local/sbin/vpn-export-profiles --list")).count, DemoData.server("Tokyo")!.devices.count)
+        check("an unknown server has none", DeviceInfo.parse(run("Nowhere", "/usr/local/sbin/vpn-export-profiles --list")).isEmpty, true)
+        check("an unknown command just succeeds", [DemoAnswers.run("Tokyo", "/usr/local/sbin/vpn-nothing x").code == 0, run("Tokyo", "/usr/local/sbin/vpn-nothing x").isEmpty], [true, true])
+        check("a snapshot", onlineLabels(run("Tokyo", "/usr/local/sbin/vpn-status"), labels: [:]) != nil, true)
+        check("an unknown server's address", ProfileCheck.endpoint(run("Nowhere", "vpn-endpoint-sync --dry-run")).ip, "198.51.100.1")
+        check("the server's address", ProfileCheck.endpoint(run("Tokyo", "vpn-endpoint-sync --dry-run")).ip, DemoData.server("Tokyo")!.ip)
+
+        // the second SSH port: on and off are kept, per server
+        check("Frankfurt has one", SSHPort.parse(run("Frankfurt", "vpn-ssh-port status")), .some(SSHPort.usual))
+        check("Tokyo has none", SSHPort.parse(run("Tokyo", "vpn-ssh-port status")), .some(nil))
+        check("turned on", SSHPort.parse(run("Tokyo", "/usr/local/sbin/vpn-ssh-port on 2222")), .some(2222))
+        check("and it stays", SSHPort.parse(run("Tokyo", "vpn-ssh-port status")), .some(2222))
+        check("not on another server", SSHPort.parse(run("Oregon", "vpn-ssh-port status")), .some(nil))
+        check("turned off", SSHPort.parse(run("Tokyo", "vpn-ssh-port off")), .some(nil))
+        check("on without a port", SSHPort.parse(run("Tokyo", "vpn-ssh-port on")), .some(SSHPort.usual))
+        _ = run("Tokyo", "vpn-ssh-port off")
+
+        // updates: applying one is remembered, and so is the security install
+        let before = ServerUpkeep.parse(run("Oregon", "vpn-update status"))!
+        check("something to update", [before.updates, before.security], [1, 2])
+        check("what was updated", updatedPrograms(run("Oregon", "vpn-update apply 'xray'")).map(\.id), ["xray"])
+        let after = ServerUpkeep.parse(run("Oregon", "vpn-update status"))!
+        check("nothing left", after.updates, 0)
+        check("the version is now the new one", after.programs.first { $0.id == "xray" }?.installed, "26.11.9")
+        check("another server still has it", ServerUpkeep.parse(run("Frankfurt", "vpn-update status"))!.updates, 1)
+        let sec = SecurityInstall.parse(run("Oregon", "vpn-update security"))
+        check("security updates installed", sec, SecurityInstall(installed: 2, left: 0, reboot: false))
+        check("none left", ServerUpkeep.parse(run("Oregon", "vpn-update status"))!.security, 0)
+        check("the other server still has them", ServerUpkeep.parse(run("Frankfurt", "vpn-update status"))!.security, 2)
+
+        // setup links: invited until some hours from now
+        check("an invitation", SetupLink.address(in: run("Tokyo", "vpn-sub invite 'tv' --hours 2")) != nil, true)
+        let invites = run("Tokyo", "vpn-sub invites").split(separator: "\n").map { $0.components(separatedBy: "\t") }
+        check("it is listed", "\(invites.count) \(invites.first?[0] ?? "") \(invites.first?[1] ?? "")", "1 INVITE tv")
+        let until = Double(invites.first?[2] ?? "") ?? 0
+        check("for two hours", abs(until - Date().addingTimeInterval(7200).timeIntervalSince1970) < 5, true)
+        check("not on another server", run("Frankfurt", "vpn-sub invites"), "")
+        _ = run("Tokyo", "vpn-sub uninvite 'tv'")
+        check("withdrawn", run("Tokyo", "vpn-sub invites"), "")
+        check("a link", Subscription.address(in: run("Tokyo", "vpn-sub link 'tv'")) != nil, true)
+
+        // changed profiles show on every other check
+        UserDefaults.standard.removeObject(forKey: "demoFlip")
+        func hashes() -> [String: [String: String]] { ProfileCheck.hashes(run("Tokyo", "vpn-export-profiles --hashes")) }
+        let one = hashes(), two = hashes(), three = hashes()
+        let first = DemoData.server("Tokyo")!.devices[0].name
+        check("every device has two profiles", one.values.map(\.count), Array(repeating: 2, count: one.count))
+        check("the first one's WireGuard changes", [ProfileCheck.changes(before: one, now: two).updated.map(\.name), ProfileCheck.changes(before: two, now: three).updated.map(\.name)],
+              [[first], [first]])
+        check("and is the same when nothing flipped", ProfileCheck.changes(before: one, now: three).updated.isEmpty, true)
+        UserDefaults.standard.removeObject(forKey: "demoFlip")
+
+        check("a rekey", run("Tokyo", "vpn-rekey 'tv' x"), "REKEYED=tv")
+        check("only the first server has an AmneziaWG profile", [DemoAnswers.profiles("tv", server: "Tokyo").count, DemoAnswers.profiles("tv", server: "Oregon").count], [1, 0])
+        let awg = DemoAnswers.profiles("tv", server: "Tokyo")[0]
+        check("its place", ProfileFile.place(awg.file).file, "amneziawg-tv.conf")
+        check("with its own keys and no WireGuard address", [awg.text.contains("Jc = 5"), awg.text.contains("10.7.0.")], [true, false])
+    }
+}
