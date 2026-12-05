@@ -62,11 +62,13 @@ Servers that watch each other, a name that follows the IP, backups that hold mor
   subscription update.
 - **The OpenVPN and WireGuard installers are pinned:** one commit of each, checked against a SHA-256 before it
   runs, instead of whatever their repositories hold that day.
+- **Fedora:** the second SSH port, the SSH port in the server's status and the ports fail2ban watches no longer
+  come up empty (its newer OpenSSH prints its settings capitalised).
 
 **Project**
 - Tests for the iPhone app's own logic, for the pinned installers, for certificates with the real programs, and
-  for an install on each supported system; the tests against real programs also run once a week.
-  `SECURITY.md`, `CONTRIBUTING.md` and forms for issues.
+  for a whole install on each of the 12 systems the README names; the tests against real programs also run
+  every Monday. `SECURITY.md`, `CONTRIBUTING.md` and forms for issues.
 
 After updating the apps, update each server's tools (Traffic tab → Upkeep, or `vpn-sync update <server> tools`):
 watching, the heartbeat, dynamic DNS, uninstall and the new backups need them.

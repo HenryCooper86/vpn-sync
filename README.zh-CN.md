@@ -123,7 +123,7 @@ cd vpn-sync
 
 **iPhone**：iOS 17 或更高版本。在 `ios/Local.xcconfig` 中填入你的开发团队（`DEVELOPMENT_TEAM = …`），用 Xcode 打开 `ios/VPNSyncPhone.xcodeproj` 并在手机上运行。使用免费 Apple ID 时，每 7 天需要重新安装一次。
 
-**服务器**：Ubuntu、Debian、AlmaLinux、Rocky、CentOS 或 Fedora，需有 SSH 和 `sudo`。所需工具由 Mac 安装。
+**服务器**：Ubuntu 22.04 至 26.04、Debian 12 或 13、AlmaLinux、Rocky Linux 或 CentOS Stream 9 或 10，或 Fedora，需有 SSH 和 `sudo`。所需工具由 Mac 安装。
 
 **只想看看？** `demo/run-mac-demo.sh` 会用虚构的服务器运行应用，不会碰你自己的服务器。
 

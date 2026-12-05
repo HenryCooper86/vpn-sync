@@ -1,10 +1,14 @@
 # Every test that needs no server of anyone's. The ones with real Xray, sing-box, AmneziaWG and SSH download
-# programs and take longer: "Run workflow" with "real" ticked.
+# programs and take longer: "Run workflow" with "real" ticked, and by itself every Monday with the server's
+# other tests: the server tools fetch the newest Xray and sing-box, and distributions move, so something
+# upstream can break them without a commit here.
 name: Tests
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 4 * * 1"
   workflow_dispatch:
     inputs:
       real:
@@ -28,13 +32,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: ShellCheck
-        run: shellcheck -S error vpn-sync install-mac.sh app/build.sh server/install.sh server/bin/vpn-{add-client,addon,backup,endpoint-sync,export-profiles,openvpn-fallback,probe-info,reality,rekey,remove-client,service,set-port,ssh-port,status,sub,update,usage} server/addons/*.sh server/lib/*.sh demo/*.sh tests/*.sh tests/server/*.sh
+        run: |
+          # what runs on a Mac or a server: warnings count too. The tests: errors
+          shellcheck -S warning vpn-sync install-mac.sh app/build.sh server/install.sh $(grep -lE '^#!.*bash' server/bin/*) server/addons/*.sh server/lib/*.sh packaging/homebrew/*.sh
+          shellcheck -S error demo/*.sh tests/*.sh tests/server/*.sh
       - name: Report, alerts, subscriptions, version, docs
         run: for t in version docs vpn_report vpn_notify subserve; do python3 tests/test_$t.py; done
       - name: Server tools, in containers
         run: |
           rc=0
-          for t in tests/test_vpn_usage.sh tests/test_vpn_status.sh tests/server/test_tools.sh tests/server/test_upkeep.sh tests/server/test_invite.sh tests/server/test_usage.sh; do
+          for t in tests/test_vpn_usage.sh tests/test_vpn_status.sh tests/server/test_tools.sh tests/server/test_upkeep.sh tests/server/test_invite.sh tests/server/test_usage.sh tests/server/test_ddns.sh tests/server/test_uninstall.sh tests/server/test_pins.sh; do
             echo "== $t"; "$t" > out.txt 2>&1 && grep -vE '^ok' out.txt || { grep -vE '^ok' out.txt; rc=1; }
           done
           exit $rc
@@ -42,6 +49,7 @@ jobs:
   # The Mac app's own buttons, menus and sheets, pressed on the demo servers: what each must hand to vpn-sync, keep, copy or open is
   # tests/app-buttons.txt. A scratch copy's windows open on the runner's desktop; nothing is installed. In four parts side by side: about forty minutes each on the runner.
   mac-controls:
+    if: github.event_name != 'schedule'        # (the Monday run is for what changes upstream: the server's side)
     runs-on: macos-26
     timeout-minutes: 90
     strategy:
@@ -61,6 +69,7 @@ jobs:
           python3 tests/test_app_buttons.py ${words[@]+"${words[@]}"}
 
   mac:
+    if: github.event_name != 'schedule'
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -71,6 +80,8 @@ jobs:
         run: python3 tests/test_cli.py
       - name: What both apps share
         run: tests/test_shared.sh
+      - name: The iPhone app's own logic
+        run: tests/test_ios.sh
       - name: The Mac app's sources, also with the oldest Xcode 26 here
         run: |
           tests/test_mac_sources.sh
@@ -86,13 +97,14 @@ jobs:
           ! grep -q 'older Xcode' out.txt
 
   real:
-    if: inputs.real
+    if: inputs.real || github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        test: [test_reality.sh, test_amneziawg.sh 24.04, test_upkeep.sh --ssh, test_upkeep.sh --real, test_swap.sh --here]
+        test: [test_reality.sh debian debian13, test_reality.sh alma alma10 fedora, test_amneziawg.sh 24.04, test_amneziawg.sh move-24.04, test_certs.sh, test_pins.sh --upstream, test_upkeep.sh --ssh, test_upkeep.sh --real, test_swap.sh --here,
+          test_install.sh debian:12 debian:13, test_install.sh ubuntu:22.04 ubuntu:24.04 ubuntu:26.04, test_install.sh almalinux:9 almalinux:10, test_install.sh rockylinux/rockylinux:9 rockylinux/rockylinux:10, test_install.sh fedora quay.io/centos/centos:stream9 quay.io/centos/centos:stream10]
     steps:
       - uses: actions/checkout@v4
       - run: tests/server/${{ matrix.test }}

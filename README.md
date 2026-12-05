@@ -131,8 +131,8 @@ cd vpn-sync
 `ios/VPNSyncPhone.xcodeproj` in Xcode and run it on your phone. With a free Apple ID, reinstall it
 every 7 days.
 
-**Server**: Ubuntu, Debian, AlmaLinux, Rocky, CentOS or Fedora, with SSH and `sudo`. The Mac
-installs what's needed.
+**Server**: Ubuntu 22.04 to 26.04, Debian 12 or 13, AlmaLinux, Rocky Linux or CentOS Stream 9 or 10, or
+Fedora, with SSH and `sudo`. The Mac installs what's needed.
 
 **Just looking?** `demo/run-mac-demo.sh` runs the app on made-up servers and leaves your own alone.
 

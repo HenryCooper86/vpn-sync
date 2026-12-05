@@ -2,23 +2,25 @@
 # Reality and Hysteria2 for real: a server with systemd and the newest Xray and sing-box, a client with the links
 # it makes, and a web server only the server reaches. What's counted and reported, another port and site, XHTTP,
 # settings of an earlier version, port hopping.
-#   tests/server/test_reality.sh [debian] [alma]     (both; needs docker, GitHub and www.microsoft.com; alma has firewalld)
+#   tests/server/test_reality.sh [debian] [debian13] [alma] [alma10] [fedora]     (all of them; needs docker, GitHub and
+# www.microsoft.com; alma and fedora have firewalld)
 # Everything it makes is called vpnsync-reality-* and removed again.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 T=vpnsync-reality
-[[ $# -gt 0 ]] || set -- debian alma
+[[ $# -gt 0 ]] || set -- debian debian13 alma alma10 fedora
 fails=0
 ok() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: expected [$3] got [$2]"; fails=$((fails + 1)); fi; }
 tmp=$(mktemp -d)
 wipe() { docker rm -f $T-srv $T-cli $T-web >/dev/null 2>&1; docker network rm $T-a $T-b >/dev/null 2>&1; }
-trap 'wipe; docker rmi -f $T-img-debian $T-img-alma >/dev/null 2>&1; rm -rf "$tmp"' EXIT
+trap 'wipe; docker rmi -f $T-img-debian $T-img-debian13 $T-img-alma $T-img-alma10 $T-img-fedora >/dev/null 2>&1; rm -rf "$tmp"' EXIT
 s() { docker exec -i $T-srv bash -c "$1"; }
 c() { docker exec -i $T-cli bash -c "$1"; }
 image() {
 	case "$1" in
-	debian) printf 'FROM debian:12\nENV DEBIAN_FRONTEND=noninteractive\nRUN apt-get update -qq && apt-get install -y -qq systemd systemd-sysv dbus iproute2 iptables python3 openssl curl procps qrencode ca-certificates unzip tzdata >/dev/null 2>&1\nCMD ["/sbin/init"]\n' ;;
-	alma) printf 'FROM almalinux/9-init\nRUN dnf install -y -q epel-release >/dev/null 2>&1; dnf install -y -q iproute iptables-nft python3 openssl procps-ng qrencode firewalld tar unzip findutils diffutils >/dev/null\nCMD ["/sbin/init"]\n' ;;
+	debian|debian13) printf 'FROM debian:%s\nENV DEBIAN_FRONTEND=noninteractive\nRUN apt-get update -qq && apt-get install -y -qq systemd systemd-sysv dbus iproute2 iptables python3 openssl curl procps qrencode ca-certificates unzip tzdata >/dev/null 2>&1\nCMD ["/sbin/init"]\n' "$([[ $1 == debian13 ]] && echo 13 || echo 12)" ;;
+	alma|alma10|fedora) base=almalinux/9-init; [[ $1 == alma10 ]] && base=almalinux/10-init; [[ $1 != fedora ]] || base=fedora
+		printf 'FROM %s\nRUN dnf install -y -q epel-release >/dev/null 2>&1; dnf install -y -q systemd iproute iptables-nft python3 openssl procps-ng qrencode firewalld tar unzip findutils diffutils >/dev/null\nCMD ["/sbin/init"]\n' "$base" ;;
 	esac | docker build -q -t $T-img-$1 - >/dev/null
 }
 # the client: one program for one link, SOCKS on 1080 (Xray) or 1081 (sing-box)
@@ -70,7 +72,7 @@ run() {
 	docker run -d --name $T-web --network $T-b $T-img-debian bash -c 'mkdir /w; cd /w; for n in 100 5000000 60000000; do head -c $n /dev/zero > $n; done; exec python3 -m http.server' >/dev/null
 	WEB=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$T-b\").IPAddress}}" $T-web); IP=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$T-a\").IPAddress}}" $T-srv)
 	for _ in $(seq 60); do s 'systemctl is-system-running 2>/dev/null' | grep -qE 'running|degraded' && break; sleep 1; done
-	[[ $os != alma ]] || s 'systemctl enable -q --now firewalld'
+	[[ $os == debian* ]] || s 'systemctl enable -q --now firewalld'
 	s "install -d /usr/local/lib/vpn-sync/addons /usr/local/sbin /var/lib/vpn-sync /root/vpn-setup /etc/wireguard /etc/vpn-sync/addons
 		install -m 644 /repo/server/lib/* /usr/local/lib/vpn-sync/; install -m 755 /repo/server/addons/*.sh /usr/local/lib/vpn-sync/addons/; install -m 755 /repo/server/bin/* /usr/local/sbin/
 		echo $IP > /var/lib/vpn-sync/endpoint; printf '[Interface]\nAddress = 10.66.0.1/24\nListenPort = 51820\n' > /etc/wireguard/wg0.conf

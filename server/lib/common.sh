@@ -137,7 +137,7 @@ ssh2_port() { cat "$SSH2_DIR/port" 2>/dev/null || true; }
 # port_owner PROTO PORT: what on this server is set up to use it, running or not (nothing: free)
 port_owner() {
 	local p="$1 $2" id h
-	if [[ $1 == tcp ]] && sshd -T 2>/dev/null | awk -v p="$2" '$1=="port" && $2==p {f=1} END {exit !f}'; then echo SSH
+	if [[ $1 == tcp ]] && sshd -T 2>/dev/null | awk -v p="$2" 'tolower($1)=="port" && $2==p {f=1} END {exit !f}'; then echo SSH
 	elif [[ -f "$OVPN_SERVER_CONF" && "$(ovpn_proto "$OVPN_SERVER_CONF") $(ovpn_port "$OVPN_SERVER_CONF")" == "$p" ]]; then echo OpenVPN
 	elif [[ -f "$OVPN_FALLBACK_CONF" && "$(ovpn_proto "$OVPN_FALLBACK_CONF") $(ovpn_port "$OVPN_FALLBACK_CONF")" == "$p" ]]; then echo "OpenVPN's second port"
 	elif [[ -f "$WG_CONF" && "udp $(wg_port)" == "$p" ]]; then echo WireGuard

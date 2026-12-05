@@ -115,7 +115,7 @@ ports() { # what each VPN and SSH listen on (from their configs; the cloud firew
 		while [[ $# -ge 2 ]]; do printf 'PORT\t%s\t%s\t%s\n' "$id" "$1" "$2"; shift 2; done
 		p=$(addon_hop "$id"); [[ -z "$p" ]] || printf 'PORTRANGE\t%s\tudp\t%s\t%s\n' "$id" "${p%-*}" "${p#*-}"
 	done
-	for p in $(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | sort -un); do printf 'PORT\tssh\ttcp\t%s\n' "$p"; done
+	for p in $(sshd -T 2>/dev/null | awk 'tolower($1)=="port"{print $2}' | sort -un); do printf 'PORT\tssh\ttcp\t%s\n' "$p"; done
 	p=$(ssh2_port)
 	[[ -z "$p" ]] || printf 'PORT\tssh2\ttcp\t%s\n' "$p"
 	return 0

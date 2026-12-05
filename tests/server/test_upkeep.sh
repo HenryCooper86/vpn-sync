@@ -2,14 +2,14 @@
 # Tests for vpn-update, vpn-ssh-port and vpn-rekey (needs docker):
 #   tests/server/test_upkeep.sh            a made-up server, as in test_tools.sh: stand-ins for systemctl,
 #                                          curl and the installers; only Debian's packages are downloaded
-#   tests/server/test_upkeep.sh --ssh      vpn-ssh-port with real systemd and sshd (Debian 12, Ubuntu 24.04,
-#                                          AlmaLinux 9), a reboot included
+#   tests/server/test_upkeep.sh --ssh [OS]  vpn-ssh-port with real systemd and sshd (Debian 12 and 13, Ubuntu 24.04
+#                                          and 26.04, AlmaLinux 9 and 10, Rocky 9, Fedora), a reboot included
 #   tests/server/test_upkeep.sh --real     vpn-update with real Xray and sing-box releases, and vpn-rekey with
 #                                          the real VPN installers (Debian 12, with systemd; needs GitHub)
 set -euo pipefail
 mode="${1:-}"
 deb() { printf 'FROM %s\nRUN apt-get update && apt-get install -y systemd systemd-sysv dbus iproute2 procps openssl python3 iptables openssh-server openssh-client sshpass curl ca-certificates unzip qrencode expect fail2ban python3-systemd wireguard-tools openvpn vnstat kmod\nRUN systemctl disable fail2ban vnstat || true\nCMD ["/sbin/init"]\n' "$1"; }
-alma() { printf 'FROM almalinux/9-init\nRUN dnf install -y iproute procps-ng openssl python3 iptables-nft openssh-server openssh-clients unzip epel-release dnf-utils && dnf install -y sshpass && systemctl enable sshd\nCMD ["/sbin/init"]\n'; }
+rh() { printf 'FROM %s\nRUN dnf install -y systemd iproute procps-ng openssl python3 iptables-nft openssh-server openssh-clients unzip && (dnf install -y epel-release dnf-utils || true) && dnf install -y sshpass && systemctl enable sshd\nCMD ["/sbin/init"]\n' "$1"; }
 start() { # start NAME IMAGE: with systemd, and wait until it's up
 	docker rm -f "$1" >/dev/null 2>&1 || true
 	docker run -d --privileged --cgroupns=private --name "$1" -v "$PWD:/repo:ro" "$2" >/dev/null; up "$1"
@@ -22,9 +22,15 @@ case "$mode" in
 		'(apt-get update && apt-get install -y python3 iproute2 openssl procps zip unzip expect) >/dev/null 2>&1 || { echo "no packages"; exit 1; }; bash /repo/tests/server/test_upkeep.sh --inside' ;;
 --ssh)
 	cd "$(dirname "$0")/../.."; rc=0
-	for os in debian:12 ubuntu:24.04 alma:9; do
-		n=vpnsync-feat-s2-ssh-${os%%:*}; echo "== $os"
-		if [[ $os == alma* ]]; then alma; else deb "$os"; fi | docker build -q -t "$n" - >/dev/null
+	[[ $# -gt 1 ]] || set -- --ssh debian:12 debian:13 ubuntu:24.04 ubuntu:26.04 alma:9 alma:10 rocky:9 fedora:latest
+	for os in "${@:2}"; do
+		n=vpnsync-feat-s2-ssh-${os/:/-}; echo "== $os"
+		case $os in
+		alma:*) rh almalinux/${os#alma:}-init ;;
+		rocky:*) rh rockylinux/rockylinux:${os#rocky:} ;;
+		fedora:*) rh "$os" ;;
+		*) deb "$os" ;;
+		esac | docker build -q -t "$n" - >/dev/null
 		start "$n" "$n"
 		docker exec "$n" bash /repo/tests/server/test_upkeep.sh --ssh-inside || rc=1
 		docker restart "$n" >/dev/null; up "$n"
@@ -126,7 +132,9 @@ if [[ $mode == --ssh-inside ]]; then
 	for _ in $(seq 15); do [[ "$(try 8447 key)" == in ]] && break; sleep 1; done; ok "and it comes back" "$(try 8447 key)" in
 	pkill -9 -f 'sshd.*8447' ; for _ in 1 2 3; do sleep 2; pkill -9 -f 'sshd.*8447'; done; ok "again and again" "$(try 22 key)" in; same "crash loop"
 	for _ in $(seq 15); do [[ "$(try 8447 key)" == in ]] && break; sleep 1; done
-	systemctl stop ssh.socket $SVC 2>/dev/null; pgrep -f 'sshd.*8447' >/dev/null || echo "gone"; sleep 2
+	# (one by one: a unit that isn't there fails the whole stop on newer systemd)
+	systemctl stop ssh.socket 2>/dev/null; systemctl stop $SVC 2>/dev/null
+	pgrep -f 'sshd.*8447' >/dev/null || echo "gone"; sleep 2
 	ok "with the server's own SSH stopped, the second still lets in" "$(try 8447 key),$(try 22 key)" in,no
 	systemctl start ssh.socket 2>/dev/null; systemctl start $SVC 2>/dev/null; sleep 1; ok "which starts again beside it" "$(try 22 key),$(try 8447 key)" in,in; a=$(mark)
 
