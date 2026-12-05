@@ -196,6 +196,9 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("an IPv6 address", v6.ip, "2001:db8::5")
         check("no answer", [ProfileCheck.endpoint("").ip, ProfileCheck.endpoint("vpn-endpoint-sync: no public IP\n").ip], [nil, nil])
         check("a count that isn't one", ProfileCheck.endpoint("public IP is 203.0.113.9; many file(s)\n").stale, 0)
+        let named = ProfileCheck.endpoint("public IP is 203.0.113.9; 2 file(s) need updating:\n  a.conf\nHOST=mytokyo.duckdns.org\nENDPOINT=203.0.113.9\n")
+        check("with dynamic DNS, the name too", [named.ip, named.host, String(named.stale)], ["203.0.113.9", "mytokyo.duckdns.org", "2"])
+        check("and no name without it", fresh.host, nil)
 
         // vpn-export-profiles --hashes, and what changed between two checks
         let h = "FILE\ttv\topenvpn\taa\nFILE\ttv\twireguard\tbb\nFILE\ttv\thysteria2\tcc\nFILE\tphone\twireguard\tdd\nFILE\tshort\tx\nFILE\ttab\tx\ty\tz\nNOPE\ta\tb\tc\n"

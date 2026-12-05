@@ -14465,6 +14465,236 @@
         }
       }
     },
+    "A free name from duckdns.org, and the token of that account. On some networks in China duckdns.org names don't always resolve; a domain of your own works better.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "duckdns.org 的免费域名，以及该账户的令牌。在中国的一些网络中 duckdns.org 的域名不一定能解析，用你自己的域名更可靠。"
+          }
+        }
+      }
+    },
+    "A name in a domain of yours on Cloudflare, and an API token that may edit its DNS (Zone → DNS → Edit).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你在 Cloudflare 上的域名下的一个名字，以及一个可以编辑其 DNS 的 API 令牌（Zone → DNS → Edit）。"
+          }
+        }
+      }
+    },
+    "Dynamic DNS": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "动态 DNS"
+          }
+        }
+      }
+    },
+    "Dynamic DNS name": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "动态 DNS 域名"
+          }
+        }
+      }
+    },
+    "Dynamic DNS token": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "动态 DNS 令牌"
+          }
+        }
+      }
+    },
+    "It doesn't lead to the server's IP %@ yet. Sync the server to move it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它还没有指向服务器的 IP %@。同步这台服务器即可更新它。"
+          }
+        }
+      }
+    },
+    "It leads to %@, the server's IP.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它指向服务器的 IP %@。"
+          }
+        }
+      }
+    },
+    "Profiles and links get a name that follows the server's IP, so devices keep working after the IP changes. Each device needs its new profile once; until the IP changes, the one it has works.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置文件和链接改用一个跟随服务器 IP 的域名，IP 变了设备也能继续使用。每台设备需要导入一次新的配置文件；在 IP 变化之前，旧的仍然可用。"
+          }
+        }
+      }
+    },
+    "Profiles have %@ now (dynamic DNS). Give each device its new profile once; until the IP changes, the one it has works.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置文件现在使用 %@（动态 DNS）。请给每台设备导入一次新的配置文件；在 IP 变化之前，旧的仍然可用。"
+          }
+        }
+      }
+    },
+    "Profiles have the IP again, not %@. Give each device its new profile once.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置文件改回使用 IP，不再使用 %@。请给每台设备导入一次新的配置文件。"
+          }
+        }
+      }
+    },
+    "Provider": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务商"
+          }
+        }
+      }
+    },
+    "The IP changed from %@ to %@. Devices whose profiles have %@ follow by themselves; others need their new profiles.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IP 已从 %1$@ 变为 %2$@。配置文件里是 %3$@ 的设备会自动跟上；其他设备需要新的配置文件。"
+          }
+        }
+      }
+    },
+    "The last update failed: %@. It's tried again every 15 minutes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次更新失败：%@。每 15 分钟会重试一次。"
+          }
+        }
+      }
+    },
+    "Turn Off Dynamic DNS": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭动态 DNS"
+          }
+        }
+      }
+    },
+    "Turning off dynamic DNS…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在关闭动态 DNS…"
+          }
+        }
+      }
+    },
+    "Turning on dynamic DNS…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在开启动态 DNS…"
+          }
+        }
+      }
+    },
+    "Use This Name": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用这个域名"
+          }
+        }
+      }
+    },
+    "With dynamic DNS on, it has the name instead, and stays the same when the IP changes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启动态 DNS 后，地址里是域名，IP 变化时地址保持不变。"
+          }
+        }
+      }
+    },
+    "Without a static IP it gets a new address when it starts. Dynamic DNS moves %@ to it, so devices whose profiles have that name follow by themselves.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有静态 IP 的话，它启动时会换一个新地址。动态 DNS 会把 %@ 指向新地址，配置文件里用这个域名的设备会自动跟上。"
+          }
+        }
+      }
+    },
+    "%lld profile files on the server don't have %@ yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器上有 %1$lld 个配置文件还没有使用 %2$@。"
+          }
+        }
+      }
+    },
+    "1 profile file on the server doesn't have %@ yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器上有 1 个配置文件还没有使用 %@。"
+          }
+        }
+      }
+    },
+    "Every profile uses %@, a name that follows the server's IP (now %@). From the next check on, devices added, removed or given new profiles are listed here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有配置文件都使用 %1$@，这个域名跟随服务器的 IP（现在是 %2$@）。从下次检查起，被添加、移除或换发配置文件的设备会列在这里。"
+          }
+        }
+      }
+    },
+    "Every profile uses %@, a name that follows the server's IP (now %@); no device was added, removed or given a new profile since your last check.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有配置文件都使用 %1$@，这个域名跟随服务器的 IP（现在是 %2$@）；自上次检查以来，没有设备被添加、移除或换发配置文件。"
+          }
+        }
+      }
+    },
     "Setup link": {
       "localizations": {
         "zh-Hans": {

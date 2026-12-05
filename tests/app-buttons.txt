@@ -116,6 +116,8 @@ Add or remove several devices|More;choose:Batch Remove…;guest;ipad;Remove 2…
 Manage servers;Add Server…;MyServer=Kobe;203.0.113.10=203.0.113.77;Choose…;Next;Trust and Add	vpn-sync server hostkey --port 22 --host 203.0.113.77	vpn-sync server add Kobe --host 203.0.113.77 --user ubuntu --port 22 --key {file} --hostkey-line "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoDemoDemoDemoDemoDemoDemoDemoDemoDemo"	menus: vpn-sync server add Kobe --host 203.0.113.77 --key {file} --user ubuntu --port 22
 Manage servers;Edit…;IP or hostname=203.0.113.88;Save	vpn-sync server edit Frankfurt --host 203.0.113.88 --user ubuntu --port 22 --jump none --region ap-northeast-1
 Manage servers;Edit…;Turn On	vpn-sync ssh-port Frankfurt on 8447
+Manage servers;Edit…;Dynamic DNS name=mytokyo;Dynamic DNS token=demo-token-0123456789;Use This Name	vpn-sync ddns Frankfurt duckdns mytokyo
+Manage servers;Edit…;Cloudflare;Dynamic DNS name=vpn.example.com;Dynamic DNS token=demo-token-0123456789;Use This Name;Turn Off Dynamic DNS	vpn-sync ddns Frankfurt cloudflare vpn.example.com	vpn-sync ddns Frankfurt off
 Manage servers;Edit…;Fetch New Host Key…	vpn-sync server hostkey --port 22 --host 198.51.100.77	menus: vpn-sync server hostkey --host 198.51.100.77 --port 22
 Manage servers;Set Up…;Update Tools	vpn-sync server install Frankfurt --dns 3 --client client
 Add a VPN or service;Custom Script…;e.g. Outline=Mine;Choose File…;I've read this script;Run on Tokyo	vpn-sync addon Tokyo custom mine --name Mine --kind vpn --file *

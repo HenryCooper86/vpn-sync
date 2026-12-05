@@ -473,7 +473,18 @@ final class Model: ObservableObject {
         if line.hasPrefix("renamed "), let (a, b) = parts(line.dropFirst(8)) { return String(localized: "Renamed the folder \(a) to \(b).") }
         // "IP changed A -> B: re-import …"
         if line.hasPrefix("IP changed "), let (a, rest) = parts(line.dropFirst(11)) {
+            // "IP changed A -> B: devices whose profiles have NAME follow by themselves; …" (dynamic DNS)
+            if let r = rest.range(of: ": devices whose profiles have "), let e = rest.range(of: " follow by themselves") {
+                return String(localized: "The IP changed from \(a) to \(String(rest[..<r.lowerBound])). Devices whose profiles have \(String(rest[r.upperBound..<e.lowerBound])) follow by themselves; others need their new profiles.")
+            }
             return String(localized: "The IP changed from \(a) to \(rest.components(separatedBy: ":")[0]). Import the WireGuard profiles again on each device.")
+        }
+        // "profiles have NAME now (dynamic DNS): …" and "profiles have the IP again, not NAME: …"
+        if line.hasPrefix("profiles have "), let e = line.range(of: " now (dynamic DNS)") {
+            return String(localized: "Profiles have \(String(line[line.index(line.startIndex, offsetBy: 14)..<e.lowerBound])) now (dynamic DNS). Give each device its new profile once; until the IP changes, the one it has works.")
+        }
+        if line.hasPrefix("profiles have the IP again, not "), let e = line.range(of: ": give each") {
+            return String(localized: "Profiles have the IP again, not \(String(line[line.index(line.startIndex, offsetBy: 32)..<e.lowerBound])). Give each device its new profile once.")
         }
         // "OpenVPN Connect: updated FILE (A -> B; backup in DIR)"
         if line.hasPrefix("OpenVPN Connect: updated ") {
@@ -1265,6 +1276,15 @@ struct ContentView: View {
         return text + "\n\n" + String(localized: "Asked of Lightsail just now: \(plan).")
     }
 
+    /// What a new address after a start means for the devices: with dynamic DNS (vpn-sync keeps its name next to the
+    /// server's settings), those whose profiles have the name follow it.
+    private func newAddressText(_ s: String) -> String {
+        if let host = (try? String(contentsOf: configDir.appendingPathComponent("\(s).ddns-host"), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines), !host.isEmpty {
+            return String(localized: "Without a static IP it gets a new address when it starts. Dynamic DNS moves \(host) to it, so devices whose profiles have that name follow by themselves.")
+        }
+        return String(localized: "Without a static IP it gets a new address when it starts: VPN Sync finds it and updates the profiles, but phones and TVs need their WireGuard profiles again. A Lightsail static IP avoids this.")
+    }
+
     private func serviceText(_ a: ServiceAction) -> String {
         let mac = String(localized: "If this Mac is connected through it, it loses internet until the VPN is back (or you disconnect the VPN app).")
         if a.vpn == "staticip" {
@@ -1273,14 +1293,14 @@ struct ContentView: View {
         if a.vpn == "instance", a.action == "restart" {
             let ip = m.instanceStates[a.server]?.staticIP == true
                 ? String(localized: "Its static IP stays the same.")
-                : String(localized: "Without a static IP it gets a new address when it starts: VPN Sync finds it and updates the profiles, but phones and TVs need their WireGuard profiles again. A Lightsail static IP avoids this.")
+                : newAddressText(a.server)
             return String(localized: "Lightsail stops it and starts it again. Every device on it is disconnected for a few minutes, and an update that is being installed is interrupted. Keep VPN Sync open until it's back. \(ip) \(mac)")
         }
         if a.vpn == "instance" {
             let st = m.instanceStates[a.server]
             let ip = st?.staticIP == true
                 ? String(localized: "Its static IP stays the same.")
-                : String(localized: "Without a static IP it gets a new address when it starts: VPN Sync finds it and updates the profiles, but phones and TVs need their WireGuard profiles again. A Lightsail static IP avoids this.")
+                : newAddressText(a.server)
             let fw = String(localized: "Its VPN ports are closed in the Lightsail firewall while it's stopped and opened again when you start it; SSH stays open.")
             return String(localized: "The Lightsail instance is shut down: every device is disconnected, and nothing reconnects until you start it again (Power → Start Server). \(ip) \(mac)") + " " + fw
         }

@@ -114,6 +114,22 @@ case "reality":
     say(args.count > 2 && args[2] == "status" ? "REALITY\ton\t8443\twww.microsoft.com" : "")
 case "ssh-port":
     say("SSHPORT\toff")
+case "ddns":
+    // on or off, kept in the demo home as the command keeps it on the server
+    guard let s = server(after: 1), args.count > 2 else { exit(1) }
+    let mark = (ProcessInfo.processInfo.environment["VPNSYNC_HOME"] ?? NSTemporaryDirectory()) + "/.config/vpn-sync/demo-ddns-" + s
+    let ip = DemoData.servers.first { $0.name == s }?.ip ?? "203.0.113.10"
+    switch args[2] {
+    case "duckdns", "cloudflare":
+        guard args.count > 3 else { exit(1) }
+        let n = args[2] == "duckdns" && !args[3].hasSuffix(".duckdns.org") ? args[3] + ".duckdns.org" : args[3]
+        try? "\(args[2])\t\(n)".write(toFile: mark, atomically: true, encoding: .utf8)
+    case "off": try? FileManager.default.removeItem(atPath: mark)
+    default: break
+    }
+    if let f = try? String(contentsOfFile: mark, encoding: .utf8), case let p = f.components(separatedBy: "\t"), p.count == 2 {
+        say("DDNS\ton\t\(p[0])\t\(p[1])\t\(ip)\t\(ip)\t\(Int(Date().timeIntervalSince1970))\t-")
+    } else { say("DDNS\toff") }
 case "networks":
     for line in DemoData.networks() { say(line) }
 case "sub" where args.count > 3 && args[2] == "invite":

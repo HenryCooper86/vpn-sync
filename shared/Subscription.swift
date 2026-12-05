@@ -24,7 +24,7 @@ struct Subscription: Equatable {
     /// can use the VPN as that device.
     static func address(in out: String) -> String? {
         out.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-            .last { $0.range(of: #"^https://[0-9.]+:[0-9]+/s/[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil }
+            .last { $0.range(of: #"^https://([0-9.]+|[a-z0-9-]+(\.[a-z0-9-]+)+):[0-9]+/s/[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil }      // (a name: dynamic DNS)
     }
 
     /// Apps refuse the address without a good certificate. The server renews it days ahead.
@@ -43,5 +43,6 @@ struct Subscription: Equatable {
         String(localized: "\(device) has no Reality, Hysteria2, Shadowsocks or TUIC link on \(server), so there's nothing to put in its address. Install one of them on \(server) first.")
     }
     static let about = String(localized: "One address with the device's Reality, Hysteria2, Shadowsocks and TUIC servers. Add it as a subscription in Shadowrocket, Stash, Hiddify, Streisand or V2Box: the app picks up new and changed servers by itself. The address has this server's IP in it, so a new IP means a new address.")
+        + " " + String(localized: "With dynamic DNS on, it has the name instead, and stays the same when the IP changes.")
     static let secret = String(localized: "Anyone with this address can use the VPN as this device. Send it only to whoever uses the device.")
 }

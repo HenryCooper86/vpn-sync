@@ -197,6 +197,8 @@ final class ServerLive: ObservableObject, Identifiable {
     struct CheckResult: Equatable {
         var time = Date()
         var ip: String?
+        /// With dynamic DNS on: the name the profiles have instead of the IP
+        var host: String?
         /// Profiles on the server that still use an old address (0 = up to date)
         var staleFiles = 0
         var firstCheck = false
@@ -332,7 +334,8 @@ final class ServerLive: ObservableObject, Identifiable {
         checking = true; checkError = nil; defer { checking = false }
         var r = CheckResult()
         let out = try await store.tool(name, "/usr/local/sbin/vpn-endpoint-sync --dry-run", timeout: 60)
-        (r.ip, r.staleFiles) = ProfileCheck.endpoint(out)
+        let e = ProfileCheck.endpoint(out)
+        (r.ip, r.host, r.staleFiles) = (e.ip, e.host, e.stale)
         if let ip = r.ip { store.noteIP(name, ip) }
         // fingerprints now: device → VPN → hash
         let h = try await store.tool(name, "/usr/local/sbin/vpn-export-profiles --hashes", timeout: 30)

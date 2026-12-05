@@ -77,7 +77,7 @@ extension Model {
         Self.cliWords = (date, words, all)
         return all || words.contains(word)
     }
-    private static let newWords: Set<String> = ["update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups"]
+    private static let newWords: Set<String> = ["update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups", "ddns"]
     private static var cliWords: (date: Date?, words: Set<String>, all: Bool)?
 
     /// Runs a command that changes a device's settings and reads the report again. Why it failed, or nil.
