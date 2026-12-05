@@ -80,6 +80,16 @@ English | [简体中文](guide.zh-CN.md)
 - **Check** compares the server's profiles with your copies and lists what a sync would change.
 - **A new IP:** the server rewrites its own profiles at boot and every 15 minutes. The Mac pulls
   fresh copies and fixes OpenVPN Connect. With a Lightsail key, it finds the new IP by itself.
+- **Dynamic DNS** (**Edit Server…** on the Mac, or `vpn-sync ddns`): profiles and links get a name instead of
+  the IP, from [DuckDNS](https://www.duckdns.org) or a domain of your own on Cloudflare. The server moves the name
+  to its new IP at boot and every 15 minutes, so after an IP change devices keep working with the profiles they
+  have and nothing needs rewriting. Turning it on, the server first points the name at itself and waits until
+  this server's resolver and a public one both say so; only then does every profile, link, setup page and
+  subscription address get the name, all of them or none. Devices keep working with the profiles they have
+  until the IP changes, and each needs its new profile once. **Off** puts the IP back everywhere (each device
+  again needs its profile once) and leaves the name where it points. The token stays on the server, readable by
+  root only. If moving the name fails, the server tries again every 15 minutes and alerts you once. On some
+  networks in China duckdns.org names don't always resolve; a domain of your own is more reliable there.
 - **China direct** (**Make China-Direct Profiles…** in a device's menu, or `vpn-sync split`): a WireGuard and
   an OpenVPN profile that send most Chinese addresses (about 90%) past the VPN, from the Mac's country table.
   They're files, too big for a QR code, and a sync keeps them current. With the WireGuard one, other private
@@ -143,6 +153,8 @@ without sending anything. Apps that read Clash profiles also get Chinese sites g
 - **A device's address:** **Subscription Address…** in its menu on the Mac, or its page on the iPhone: QR code,
   copy, and **New Address…**, which makes the old one useless.
 - The address has the server's IP in it. With a static IP it stays; otherwise a new IP means a new address.
+  With dynamic DNS on it has the name instead, with a certificate for the name, and stays. Turning dynamic DNS
+  on or off changes every address once (the old ones stop working when the new certificate is there).
 - **One-time setup link** (on the Mac with the address, on the iPhone on the device's page): a page with the
   device's profiles, QR codes and which app to install, in English or Chinese. It can be opened once, within 1 hour
   to 7 days, and stays for 15 minutes after that. Opening it takes a press, so a chat app's preview doesn't use it
@@ -164,7 +176,7 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 - **In it:** OpenVPN's certificates, WireGuard's peers, the devices' profiles, Reality, Hysteria2,
   Shadowsocks 2022 and TUIC with their users, and the limits, last days, pauses and usage. Security
   updates, fail2ban and BBR are installed again.
-- **Not in it:** subscription addresses (they have the server's IP in them), server alerts, AdGuard Home,
+- **Not in it:** subscription addresses (they have the server's IP in them), server alerts, dynamic DNS, AdGuard Home,
   Netdata, AmneziaWG, your own scripts and the 24-hour report. It says what you had, so you can set it up again.
 - **The passphrase** isn't kept on the server or in the file (the Mac's Keychain has it if you use Settings).
   Without it, the file can't be opened. A changed file or a wrong passphrase is refused before anything is
@@ -245,6 +257,7 @@ vpn-sync split <server> <device>           profiles with Chinese addresses direc
 vpn-sync update <server> status | check [--now] | apply xray|sing-box|all | security | tools
 vpn-sync reality <server> status | site HOST | xhttp on [port] | off
 vpn-sync ssh-port <server> status | on [port] | off
+vpn-sync ddns <server> status | duckdns <name> | cloudflare <host name> | off    a name that follows the IP
 vpn-sync sub <server> invite <device> [--hours N] | uninvite <device> | invites
 vpn-sync ports [server...]                 ports, and each device's port
 vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port> | reality <port>
@@ -390,6 +403,7 @@ Ctrl-C stops a command and returns to the menu. The menus are in English or Chin
 | People | **People…** | *server* → People | `vpn-sync person` |
 | The connection report, up to 7 days | **24-Hour Report…**, with 24 hours, 3 days or 7 | *server* → Reports | `vpn-sync report --hours N` |
 | Ports, and the Lightsail firewall | **Ports** → Change Ports…, Allow Them in the Lightsail Firewall | *server* → Ports | `vpn-sync ports` |
+| Dynamic DNS: a name that follows the IP | **Manage Servers…** → Edit… → Dynamic DNS | *server* → Dynamic DNS | `vpn-sync ddns` |
 | Start, stop, restart a VPN or an add-on's service | the VPN's menu; **Power** | *server* → Services | `vpn-sync service` |
 | Add-ons | **+** next to the VPNs | *server* → Add-ons | `vpn-sync addon` |
 | Subscription address, setup link, one address for several servers | **Subscription Address…** | *device* → Its address, Add it to an address on another server… | `vpn-sync sub` |
@@ -448,6 +462,9 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   and GitHub. Subscriptions use Let's Encrypt. The Mac refreshes the country table from GitHub about once a month.
   A server you set up to watch another connects to that server's SSH port every minute (nothing is sent), and one
   with a heartbeat fetches the address you gave it every 5 minutes.
+  With dynamic DNS on, the server talks to its provider (DuckDNS or Cloudflare's API) when its IP changes and
+  once a day, and when you turn it on it asks public DNS resolvers (Cloudflare's and Google's, over HTTPS) whether
+  the name leads to it.
 - **A newer VPN Sync:** once a day while the Mac app is open, it asks GitHub's public list of releases
   (api.github.com) for the number of the newest one, so that it can say when one is out. Nothing is sent but that
   request: no account, no token, nothing about you or your servers. **Settings → General → Check for new versions**
@@ -493,7 +510,8 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   it again (its panel is then on port 3001).
 - **OpenVPN speeds** update once a minute, with its status file. Connects show within seconds.
 - **A WireGuard device** counts as connected while its last handshake is under 3 minutes old.
-- **Phones and TVs** can't be updated remotely: after an IP change they need their profile again.
+- **Phones and TVs** can't be updated remotely: after an IP change they need their profile again, unless
+  dynamic DNS is on and their profile has the name.
 - **macOS** asks once for access to the Desktop folder and for notifications.
 
 ### IKEv2 (IPsec)
