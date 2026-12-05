@@ -161,7 +161,7 @@ The **+** next to the services installs more on a server:
   by then, which it does within two minutes; on a server so busy that the counter can't keep up with
   thousands of connections a second, what sing-box can't wait with; and now and then the last bytes of a
   connection that closes the moment it has sent them, since sing-box sometimes reports the end before it has
-  added them (in tests, a request of 82 bytes on a few short connections in a thousand).
+  added them (in tests, a request of 82 bytes on about one very short connection in a hundred).
   `vpn-sync addon <server> count status` says how much of that there was, as far as sing-box's own total shows it.
 - **Swap file:** for a server with 512 MB or 1 GB of memory and no swap. 1 GB of its disk stands in for memory, so
   an update of the server itself can't use all of it up and leave the server not answering. Upkeep says when a

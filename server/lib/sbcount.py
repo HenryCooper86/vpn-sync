@@ -33,7 +33,7 @@ drops when this is held up for long, as it doesn't wait (its buffers and the soc
 hundreds of connections, more as the system lets the socket grow). The last two are in "lost", as far as
 sing-box's own total shows them; the first can't be, as that sing-box is gone. And a connection's totals at its
 end are what sing-box had added up when it said so: now and then that's before the last bytes one side sent (seen
-on a few short connections in a thousand, a request of 82 bytes each).
+on about one very short connection in a hundred, a request of 82 bytes each).
 """
 import collections, http.client, json, os, signal, socket, struct, sys, threading, time
 

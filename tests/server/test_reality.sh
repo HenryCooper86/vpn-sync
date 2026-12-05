@@ -191,11 +191,11 @@ for k in (\"wrong\", sys.argv[1]):
 			| awk '$1 > 0 { d += $1 + $2; u += $3; n++ } END { print d, u, n }'
 	}
 	# (what went to the device, to the byte, and each connection once. From it, sing-box now and then says a connection
-	# ended before it has added up the request that connection carried: on GitHub's runners, some 4 to 14 of 3000. Never
-	# more than was sent, and at most 1 in 100 short)
+	# ended before it has added up the request that connection carried: on GitHub's runners, 4 to 23 of 3000, and up to 6 of 500 over QUIC. Never
+	# more than was sent, and at most 3 in 100 short)
 	short() { # short "TO FROM" "TO FROM N" N
 		awk -v g="$1" -v w="$2" -v n="$3" 'BEGIN { split(g, x, " "); split(w, y, " ")
-			print (x[1] == y[1] && y[3] == n && x[2] <= y[2] && x[2] >= y[2] * 0.99) ? "yes" : "no: counted " g ", sent " w; if (x[2] != y[2]) print "     (" y[2] - x[2] " bytes from the device not counted)" > "/dev/stderr" }'
+			print (x[1] == y[1] && y[3] == n && x[2] <= y[2] && x[2] >= y[2] * 0.97) ? "yes" : "no: counted " g ", sent " w; if (x[2] != y[2]) print "     (" y[2] - x[2] " bytes from the device not counted)" > "/dev/stderr" }'
 	}
 	a=$(both); m=$(many shadowsocks 3000); sleep 15; ok "3000 short connections, each counted once" "$(short "$(since "$(both)" "$a")" "$m" 3000)" yes
 	a=$(both); m=$(many tuic 500); sleep 15; ok "and 500 over QUIC" "$(short "$(since "$(both)" "$a")" "$m" 500)" yes

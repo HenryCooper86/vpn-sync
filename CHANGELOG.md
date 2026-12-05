@@ -60,7 +60,7 @@ More places a server can live, more ways to reach it, and the command on Linux.
   - What it can miss: the last second of a connection that's open when sing-box restarts; connections that end
     while the counter itself isn't running and that sing-box has forgotten by then; and now and then the last
     bytes of a connection that closes the moment it has sent them, since sing-box sometimes reports the end
-    before it has added them (in tests, a request of 82 bytes on a few short connections in a thousand).
+    before it has added them (in tests, a request of 82 bytes on about one very short connection in a hundred).
     `vpn-sync addon <server> count status` says how much it missed, as far as sing-box's own total shows it.
   - A backup remembers that counting was on, and a restore turns it on again; `vpn-sync server uninstall` takes
     it away.
