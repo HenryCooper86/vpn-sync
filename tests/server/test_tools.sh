@@ -295,6 +295,37 @@ rm -rf $G $A/adguard $A/adguard.conf; vpn-notify off >/dev/null; rm /etc/vpn-syn
 vpn-backup create > /run/n.tgz; ok "Netdata, installed again: format 2 as well" "$(tar xzOf /run/n.tgz manifest | grep -E '^(format|addon) ' | paste -sd,)" "format 2,addon netdata 0"
 rm $A/netdata.conf
 
+# ---- the servers watched, the heartbeat and dynamic DNS in a backup (vpn-ddns is a stand-in here: test_ddns.sh has the real one)
+echo '{"kind": "ntfy", "url": "https://ntfy.example/topic", "token": "tk_secret", "label": "tokyo", "lang": "en"}' | vpn-notify set >/dev/null
+vpn-notify watch home 127.0.0.1 9 >/dev/null; vpn-notify watch osaka 127.0.0.1 9 >/dev/null
+echo '{"url": "https://127.0.0.1:9/beat-secret"}' | vpn-notify heartbeat set >/dev/null
+( umask 077; printf 'provider=duckdns\nname=mytokyo.duckdns.org\ntoken=0123456789abcdef-TOKEN\nzone=\n' > /etc/vpn-sync/ddns.conf )
+f=$(ls $P/*.conf | grep -v foreign | head -1); sed -i 's/^Endpoint = [^:]*:/Endpoint = mytokyo.duckdns.org:/' "$f"
+vpn-backup create > /run/n.tgz
+ok "a backup says what it watches, that there's a heartbeat, and the dynamic DNS name" "$?,$(tar xzOf /run/n.tgz manifest | grep -E '^(format|alerts|watch|heartbeat|ddns)( |$)' | paste -sd,)" "0,format 2,alerts ntfy,watch home,osaka,heartbeat,ddns duckdns mytokyo.duckdns.org"
+ok "with their settings" "$(tar tzf /run/n.tgz | grep -E '^(alerts|ddns)/.' | sort | paste -sd,)" "alerts/heartbeat.json,alerts/notify.json,alerts/watch.tsv,ddns/conf"
+# another server: none of it there, and the name leads to it at once
+vpn-notify off >/dev/null; vpn-notify heartbeat off >/dev/null; rm -f /etc/vpn-sync/ddns.conf /var/lib/vpn-sync/ddns-names; : > /run/ddns-calls
+mv /usr/local/sbin/vpn-ddns /run/vpn-ddns.real
+cat > /usr/local/sbin/vpn-ddns <<'X'
+#!/bin/bash
+echo "$* <$(cat)>" >> /run/ddns-calls
+[ ! -e /run/ddns-fails ] || { echo "waiting for the name"; echo "vpn-ddns: mytokyo.duckdns.org doesn't lead to 203.0.113.9 yet; nothing was changed: try again in a few minutes" >&2; exit 70; }
+echo "dynamic DNS is on: profiles and links use mytokyo.duckdns.org"
+X
+chmod +x /usr/local/sbin/vpn-ddns
+vpn-backup restore --ip 203.0.113.9 --label osaka < /run/n.tgz > /run/r 2>&1
+ok "restored: the name is pointed at this server, with the token on stdin" "$?,$(cat /run/ddns-calls),$(grep -c '^dynamic DNS: mytokyo.duckdns.org leads here, and the profiles have it' /run/r)" "0,set duckdns mytokyo.duckdns.org <0123456789abcdef-TOKEN>,1"
+ok "the token is in no output" "$(grep -c TOKEN /run/r)" 0
+ok "it watches the others again, not itself" "$(vpn-notify status | awk -F'\t' '$1=="WATCH" {print $2}' | paste -sd,)" home
+ok "and the heartbeat goes on, its address kept to itself" "$(vpn-notify status | awk -F'\t' '$1=="HEARTBEAT" {print $2}'),$(grep -c beat-secret /etc/vpn-sync/heartbeat.json),$(stat -c %a /etc/vpn-sync/heartbeat.json),$(grep -c beat-secret /run/r)" "127.0.0.1,1,600,0"
+# the name can't be moved: the profiles get this server's IP, not a name that leads to the old one
+touch /run/ddns-fails; : > /run/ddns-calls; vpn-notify off >/dev/null
+vpn-backup restore --ip 203.0.113.9 --label osaka < /run/n.tgz > /run/r 2>&1; rc=$?; rm /run/ddns-fails
+ok "a name that can't be moved: the rest is restored, and it says why" "$rc,$(grep -c '^RESTORED=' /run/r),$(grep -c "^! dynamic DNS wasn't set up again: mytokyo.duckdns.org doesn't lead to 203.0.113.9 yet; nothing was changed: try again in a few minutes. The profiles have this server's IP" /run/r)" 0,1,1
+ok "the profiles have the IP then" "$(grep -c 'Endpoint = 203.0.113.9:' "$f"),$(grep -rl mytokyo $P | wc -l)" 1,0
+mv /run/vpn-ddns.real /usr/local/sbin/vpn-ddns; vpn-notify off >/dev/null; vpn-notify heartbeat off >/dev/null; rm -f /etc/vpn-sync/notify.json /etc/vpn-sync/heartbeat.json /var/lib/vpn-sync/ddns-names
+
 # ---- restore: what can go wrong on the way
 # a cp that stops half way (a full disk) when its target matches
 bin cp <<'X'

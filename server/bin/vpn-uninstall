@@ -9,8 +9,9 @@
 # devices. VLESS + Reality and the add-ons keep running, unmanaged, unless --with-addons says otherwise.
 # What goes is what VPN Sync added around them: its tools and timers, the firewall block and the speed
 # caps (so paused and capped devices are free again), its counters, limits and report data, the second
-# SSH port, subscriptions (every subscription address stops working), alert settings, WireGuard's check
-# peers, and its settings. Backups in /root/vpn-sync-backups stay, and the helper packages.
+# SSH port, subscriptions (every subscription address stops working), alert settings, dynamic DNS (the
+# name stays in the profiles and where it leads; nothing moves it any more), WireGuard's check peers, and
+# its settings. Backups in /root/vpn-sync-backups stay, and the helper packages.
 # It can be run again: what is gone is skipped. When something couldn't be taken out, the rest is done,
 # this tool and its helpers stay, and it exits 70 (run it again to finish).
 # Exit codes: 64 usage, 70 something is left, 75 another change is under way.
@@ -19,7 +20,7 @@ set -euo pipefail
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
 require_root
 
-TOOLS="vpn-add-client vpn-addon vpn-backup vpn-endpoint-sync vpn-export-profiles vpn-notify vpn-openvpn-fallback vpn-probe-info vpn-reality vpn-rekey vpn-remove-client vpn-report vpn-service vpn-set-port vpn-ssh-port vpn-status vpn-sub vpn-uninstall vpn-update vpn-usage"
+TOOLS="vpn-add-client vpn-addon vpn-backup vpn-ddns vpn-endpoint-sync vpn-export-profiles vpn-notify vpn-openvpn-fallback vpn-probe-info vpn-reality vpn-rekey vpn-remove-client vpn-report vpn-service vpn-set-port vpn-ssh-port vpn-status vpn-sub vpn-uninstall vpn-update vpn-usage"
 SBIN=/usr/local/sbin SYSD=/etc/systemd/system
 UNITS="vpn-endpoint-sync.service vpn-endpoint-sync.timer vpn-usage.service vpn-usage.timer vpn-upkeep.service vpn-upkeep.timer"
 STATE=/var/lib/vpn-sync USAGE_DIR=/var/lib/vpn-sync/usage ETC=/etc/vpn-sync
@@ -73,7 +74,9 @@ plan() {
 	if ssh2_on; then echo "  SSH's second port (TCP $(ssh2_port))"; fi
 	n=$(probe_marks | wc -l)
 	[[ $n -eq 0 ]] || echo "  WireGuard's peer for reachability checks ($n; no device)"
-	[[ ! -f "$ETC/notify.json" ]] || echo "  alert settings"
+	[[ ! -f "$ETC/notify.json" && ! -f "$ETC/heartbeat.json" ]] || echo "  alert settings, with the servers it watches and its heartbeat"
+	n=$(ddns_name)
+	[[ -z "$n" ]] || echo "  dynamic DNS: the profiles keep $n, and nothing moves it to a new IP any more"
 	[[ ! -f /etc/vpn-sync.conf ]] || echo "  its settings (/etc/vpn-sync.conf)"
 	if [[ $addons -eq 1 ]]; then
 		names=$(reality_name; addon_names)

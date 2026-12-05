@@ -12,13 +12,16 @@
 #                                     out, and it says so.
 #                                     --ip: this server's public address (else it's looked up)
 #                                     --label: this server's name in the alerts (else the old one's)
+#                                     A dynamic DNS name in the backup is pointed at this server last (a few
+#                                     minutes); when that fails the profiles have the IP, and it says so.
 #   vpn-backup present                what's set up here: openvpn wireguard reality and add-on ids
 # In it: OpenVPN's certificates and settings, WireGuard's peers, the devices' profiles, Reality, the sing-box
-# add-ons and AmneziaWG with their users, AdGuard Home's settings, the alerts, and the usage, limits, last
-# days, hours, speed caps, pauses, labels and whose device is whose.
+# add-ons and AmneziaWG with their users, AdGuard Home's settings, the alerts with the servers watched and the
+# heartbeat, dynamic DNS with its token, and the usage, limits, last days, hours, speed caps, pauses, labels and
+# whose device is whose.
 # Not in it: subscriptions (their addresses have the server's in them), custom add-ons, the 24-hour report,
 # AdGuard Home's statistics and query log.
-# A backup with AmneziaWG, AdGuard Home, Netdata or alerts says "format 2" (older tools refuse it); without, "format 1".
+# A backup with AmneziaWG, AdGuard Home, Netdata, alerts, a heartbeat or dynamic DNS says "format 2" (older tools refuse it); without, "format 1".
 # VPNs and add-ons here that the backup doesn't have stay as they are, with their users.
 set -euo pipefail
 # shellcheck source=../lib/common.sh
@@ -32,6 +35,8 @@ LINK_ADDONS="hysteria2 shadowsocks tuic"        # the ones with users; their fol
 USAGE_FILES="limits.tsv paused.tsv expiry.tsv allow.tsv people.tsv plimits.tsv pexpiry.tsv labels.tsv caps.tsv hours.tsv tz"
 PLAIN_ADDONS="bbr fail2ban auto-updates netdata"        # nothing to carry over: installed again
 NOTIFY_CONF=${VPN_NOTIFY_CONF:-/etc/vpn-sync/notify.json}
+NOTIFY_STATE=${VPN_NOTIFY_STATE:-/var/lib/vpn-sync/notify-state.json}
+BEAT_CONF=${VPN_NOTIFY_HEARTBEAT:-/etc/vpn-sync/heartbeat.json}
 AGH=${AGH_DIR:-/opt/AdGuardHome}
 die() { echo "vpn-backup: $*" >&2; exit 1; }
 
@@ -108,14 +113,30 @@ collect() {
 	fi
 	# the alerts, with their token: the backup has every key of this server already, and is encrypted on the Mac
 	alerts=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("kind", ""))' "$NOTIFY_CONF" 2>/dev/null || true)
-	if [[ "$alerts" =~ ^(ntfy|telegram|webhook)$ ]]; then mkdir -p "$d/alerts"; cp "$NOTIFY_CONF" "$d/alerts/notify.json"; fi
+	if [[ "$alerts" =~ ^(ntfy|telegram|webhook)$ ]]; then
+		mkdir -p "$d/alerts"; cp "$NOTIFY_CONF" "$d/alerts/notify.json"
+		# the servers this one watches: name, address, port
+		python3 -I -c 'import json, re, sys
+try: w = json.load(open(sys.argv[1])).get("watch", {})
+except (OSError, ValueError, AttributeError): w = {}
+for n, v in sorted(w.items() if isinstance(w, dict) else []):
+    if isinstance(v, dict) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}", n) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", str(v.get("addr"))) and str(v.get("port")).isdigit():
+        print("%s\t%s\t%s" % (n, v["addr"], v["port"]))' "$NOTIFY_STATE" > "$d/alerts/watch.tsv" 2>/dev/null || true
+		[[ -s "$d/alerts/watch.tsv" ]] || rm -f "$d/alerts/watch.tsv"
+	fi
+	# the heartbeat's address (a secret, like the alerts' token), which works without alerts
+	if python3 -I -c 'import json, sys; sys.exit(not isinstance(json.load(open(sys.argv[1])).get("url"), str))' "$BEAT_CONF" 2>/dev/null; then
+		mkdir -p "$d/alerts"; cp "$BEAT_CONF" "$d/alerts/heartbeat.json"
+	fi
+	# dynamic DNS, with its token: the devices' profiles have its name, and the server they go to has to take it over
+	if [[ -n "$(ddns_name)" ]]; then mkdir -p "$d/ddns"; cp "$DDNS_CONF" "$d/ddns/conf"; fi
 	mkdir -p "$d/usage"
 	for f in $USAGE_FILES; do [[ ! -s "$USAGE/$f" ]] || cp "$USAGE/$f" "$d/usage/"; done
 	for f in "$USAGE"/day-*.tsv; do [[ ! -s "$f" ]] || cp "$f" "$d/usage/"; done
 
 	# what it was, for the server it goes to. Format 2: what tools before it can't restore is in it
 	n=1
-	if [[ -d "$d/alerts" || -d "$d/addons/amneziawg" || -d "$d/addons/adguard" ]] || { addon_on netdata && [[ "$(addon_get netdata SOURCE)" == catalog ]]; }; then n=2; fi
+	if [[ -d "$d/alerts" || -d "$d/ddns" || -d "$d/addons/amneziawg" || -d "$d/addons/adguard" ]] || { addon_on netdata && [[ "$(addon_get netdata SOURCE)" == catalog ]]; }; then n=2; fi
 	{
 		echo "format $n"
 		echo "created $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -136,7 +157,10 @@ collect() {
 			else echo "left-out $(addon_get "$id" NAME)"; fi
 		done
 		! sub_on || echo "left-out subscription addresses"
-		[[ ! -d "$d/alerts" ]] || echo "alerts $alerts"
+		[[ ! -f "$d/alerts/notify.json" ]] || echo "alerts $alerts"
+		[[ ! -f "$d/alerts/watch.tsv" ]] || echo "watch $(cut -f1 "$d/alerts/watch.tsv" | paste -sd, -)"
+		[[ ! -f "$d/alerts/heartbeat.json" ]] || echo "heartbeat"
+		[[ ! -d "$d/ddns" ]] || echo "ddns $(awk -F= '$1=="provider" {print $2; exit}' "$d/ddns/conf") $(ddns_name)"
 		{ ovpn_certs; wg_peers; } | sort -u | sed 's/^/device /'
 	} > "$d/manifest"
 }
@@ -148,7 +172,7 @@ create() {
 	collect "$work/b"
 	drop_lock; usage_unlock
 	# the manifest first: it can be read without unpacking the rest
-	mapfile -t parts < <(cd "$work/b" && ls -d openvpn wireguard scripts profiles reality addons alerts usage 2>/dev/null)
+	mapfile -t parts < <(cd "$work/b" && ls -d openvpn wireguard scripts profiles reality addons alerts ddns usage 2>/dev/null)
 	tar -C "$work/b" --owner=0 --group=0 --numeric-owner -czf "$work/out" manifest "${parts[@]}"
 	mkdir "$work/try"; unpack "$work/out" "$work/try" || die "that can't be put in a backup"      # (a restore would say so too late)
 	cat "$work/out"
@@ -166,7 +190,7 @@ NAME = r"[A-Za-z0-9_@+=,.-]{1,120}"
 OK = re.compile(r"manifest|openvpn/(?:%s/){0,8}%s|wireguard/wg0\.conf|scripts/(?:openvpn|wireguard)-install\.sh"
                 r"|profiles/openvpn/%s\.ovpn|profiles/wireguard/%s\.conf|reality/(?:config\.json|keys|held)"
                 r"|addons/(?:hysteria2|shadowsocks|tuic)/(?:config\.json|cert\.pem|key\.pem|held|hop)"
-                r"|addons/amneziawg/(?:config\.json|awg0\.conf|held)|addons/adguard/(?:AdGuardHome\.yaml|login|web-port)|alerts/notify\.json"
+                r"|addons/amneziawg/(?:config\.json|awg0\.conf|held)|addons/adguard/(?:AdGuardHome\.yaml|login|web-port)|alerts/(?:notify\.json|heartbeat\.json|watch\.tsv)|ddns/conf"
                 r"|usage/(?:(?:limits|paused|expiry|allow|people|plimits|pexpiry|labels|caps|hours|held|day-\d{4}-\d\d-\d\d)\.tsv|tz)" % (NAME, NAME, NAME, NAME))
 total, modes = 0, {}
 try:
@@ -301,7 +325,7 @@ on_exit() {
 }
 
 restore() {
-	local ip="" label="" f id n p port net here out ts profs awg_why=""
+	local ip="" label="" f id n p port net here out ts profs awg_why="" dname=""
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
 			--ip) ip="${2:-}"; [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "--ip: an IPv4 address"; shift ;;
@@ -506,6 +530,10 @@ restore() {
 	# the address the profiles have, so that a host name which still leads to the old server stays in them
 	n=$(m_get endpoint 2)
 	if [[ "$n" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then mkdir -p /var/lib/vpn-sync; echo "$n" > /var/lib/vpn-sync/moved-from; chmod 644 /var/lib/vpn-sync/moved-from; fi
+	# a dynamic DNS name in the backup's profiles is nobody else's host name: they get this server's IP now, and
+	# the name again at the end, once it leads here
+	if [[ -f "$work/b/ddns/conf" ]]; then dname=$(DDNS_CONF="$work/b/ddns/conf" ddns_name); fi
+	if [[ -n "$dname" ]]; then mkdir -p "${DDNS_NAMES%/*}"; has_line "$dname" "$(cat "$DDNS_NAMES" 2>/dev/null)" || echo "$dname" >> "$DDNS_NAMES"; fi
 	"$SBIN/vpn-endpoint-sync" ${ip:+--ip "$ip"} >/dev/null || echo "! couldn't look up this server's address; the profiles still have the old one (sync again)"
 	! have_reality || "$SBIN/vpn-reality" repair || true
 	! have_reality || "$SBIN/vpn-reality" profiles || echo "! the Reality links weren't written"
@@ -519,6 +547,21 @@ restore() {
 		python3 -I -c 'import json, sys
 d = json.load(open(sys.argv[1])); d["label"] = sys.argv[2] or d.get("label", ""); print(json.dumps(d))' "$work/b/alerts/notify.json" "$label" \
 			| "$SBIN/vpn-notify" set || echo "! the alerts weren't set up again (vpn-sync alerts)"
+		while IFS=$'\t' read -r n p port; do
+			[[ "$n" == "$label" ]] || "$SBIN/vpn-notify" watch "$n" "$p" "$port" >/dev/null || echo "! $n isn't watched again (vpn-sync alerts)"
+		done < <(cat "$work/b/alerts/watch.tsv" 2>/dev/null)
+	fi
+	if [[ -f "$work/b/alerts/heartbeat.json" ]]; then
+		"$SBIN/vpn-notify" heartbeat set < "$work/b/alerts/heartbeat.json" >/dev/null || echo "! the heartbeat wasn't set up again (vpn-sync alerts)"
+	fi
+	# dynamic DNS last: it waits for the name to lead here. The token goes on stdin
+	if [[ -n "$dname" ]]; then
+		echo "dynamic DNS: pointing $dname at this server (this can take a few minutes)"
+		if sed -n 's/^token=//p' "$work/b/ddns/conf" | "$SBIN/vpn-ddns" set "$(sed -n 's/^provider=//p' "$work/b/ddns/conf")" "$dname" > "$work/ddns" 2>&1; then
+			echo "dynamic DNS: $dname leads here, and the profiles have it. A server that still has this name on takes it back within 15 minutes: turn its dynamic DNS off, or shut it down"
+		else
+			echo "! dynamic DNS wasn't set up again: $(grep '^vpn-ddns: ' "$work/ddns" | tail -n 1 | cut -c11-200). The profiles have this server's IP, so every device needs its new profile; or turn it on again (vpn-sync ddns), and they work as they are"
+		fi
 	fi
 	echo "devices: $(grep '^device ' "$work/b/manifest" | cut -d' ' -f2 | paste -sd, - | sed 's/,/, /g')"
 	[[ -z "$awg_why" ]] || echo "! AmneziaWG wasn't restored: $awg_why. Its devices' profiles for it don't work here; installed again, it gives them new ones"
