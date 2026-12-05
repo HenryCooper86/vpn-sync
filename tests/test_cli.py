@@ -809,6 +809,7 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         for args, why in ((("iphone", "nobody"), "no server named 'nobody'"), (("iphone", "--to", self.home + "/none/x"), "no folder"), (("iphone", "--what"), "usage: vpn-sync iphone")):
             rc, out = self.run_cli(*args, more=app); self.assertEqual(rc, 1, args); self.assertIn(why, out)
 
+    @MAC_ONLY
     def test_the_iphones_file_takes_the_tokens_of_the_servers_clouds(self):
         # the token of each other cloud the servers (or their jump servers) are on, when one is saved; --no-key: none
         self.server("tokyo", extra="PROVIDER=hetzner\nPROVIDER_ID=42\n"); self.server("usa", extra="PROVIDER=vultr\nPROVIDER_ID=1d9a7c3e-0000-4000-8000-000000000001\n")
