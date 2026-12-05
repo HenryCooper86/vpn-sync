@@ -36,8 +36,8 @@ jobs:
           # what runs on a Mac or a server: warnings count too. The tests: errors
           shellcheck -S warning vpn-sync install-mac.sh app/build.sh server/install.sh $(grep -lE '^#!.*bash' server/bin/*) server/addons/*.sh server/lib/*.sh packaging/homebrew/*.sh
           shellcheck -S error demo/*.sh tests/*.sh tests/server/*.sh
-      - name: Report, alerts, subscriptions, version, docs
-        run: for t in version docs vpn_report vpn_notify subserve; do python3 tests/test_$t.py; done
+      - name: Report, alerts, subscriptions, the add-ons' data counter, version, docs
+        run: for t in version docs vpn_report vpn_notify subserve sbcount; do python3 tests/test_$t.py; done
       - name: Server tools, in containers
         run: |
           rc=0

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Reality and Hysteria2 for real: a server with systemd and the newest Xray and sing-box, a client with the links
-# it makes, and a web server only the server reaches. What's counted and reported, another port and site, XHTTP,
-# settings of an earlier version, port hopping.
+# Reality, Hysteria2, Shadowsocks and TUIC for real: a server with systemd and the newest Xray and sing-box, a
+# client with the links it makes, and a web server only the server reaches. What's counted and reported (on the
+# sing-box add-ons, to the byte, with the counter's memory), another port and site, XHTTP, settings of an earlier
+# version, port hopping.
 #   tests/server/test_reality.sh [debian] [debian13] [alma] [alma10] [fedora]     (all of them; needs docker, GitHub and
 # www.microsoft.com; alma and fedora have firewalld)
 # Everything it makes is called vpnsync-reality-* and removed again.
@@ -25,7 +26,7 @@ image() {
 }
 # the client: one program for one link, SOCKS on 1080 (Xray) or 1081 (sing-box)
 cat > "$tmp/link.py" <<'P'
-import json, sys, urllib.parse as u
+import base64, json, sys, urllib.parse as u
 l = u.urlparse(sys.argv[1]); q = dict(u.parse_qsl(l.query))
 if l.scheme == "vless":
     user = {"id": l.username, "encryption": "none"}
@@ -35,6 +36,15 @@ if l.scheme == "vless":
     if q["type"] == "xhttp": st["xhttpSettings"] = {"path": q["path"]}
     print(json.dumps({"log": {"loglevel": "warning"}, "inbounds": [{"listen": "127.0.0.1", "port": 1080, "protocol": "socks"}],
         "outbounds": [{"protocol": "vless", "settings": {"vnext": [{"address": l.hostname, "port": l.port, "users": [user]}]}, "streamSettings": st}]}))
+elif l.scheme == "ss":
+    m, pw = base64.urlsafe_b64decode(l.username + "=" * (-len(l.username) % 4)).decode().split(":", 1)
+    print(json.dumps({"inbounds": [{"type": "socks", "listen": "127.0.0.1", "listen_port": 1081}],
+        "outbounds": [{"type": "shadowsocks", "server": l.hostname, "server_port": l.port, "method": m, "password": pw}]}))
+elif l.scheme == "tuic":
+    print(json.dumps({"inbounds": [{"type": "socks", "listen": "127.0.0.1", "listen_port": 1081}],
+        "outbounds": [{"type": "tuic", "server": l.hostname, "server_port": l.port, "uuid": l.username, "password": u.unquote(l.password),
+                       "congestion_control": q["congestion_control"], "udp_relay_mode": q["udp_relay_mode"],
+                       "tls": {"enabled": True, "server_name": q["sni"], "insecure": True, "alpn": ["h3"]}}]}))
 else:
     o = {"type": "hysteria2", "server": l.hostname, "password": u.unquote(l.username), "obfs": {"type": q["obfs"], "password": q["obfs-password"]},
          "tls": {"enabled": True, "server_name": q["sni"], "insecure": True, "alpn": ["h3"]}}
@@ -152,6 +162,53 @@ sed -i "/RuntimeDirectory/d; /SPLICE/d" /etc/systemd/system/xray.service; system
 	s 'vpn-addon install hysteria2' > "$tmp/o" 2>&1 || { tail -3 "$tmp/o"; ok "Hysteria2 installs" no yes; return; }
 	docker cp -q $T-srv:/usr/local/bin/sing-box "$tmp/sb"; docker cp -q "$tmp/sb" $T-cli:/usr/local/bin/sing-box
 	ok "through Hysteria2" "$(get "$(hlink)" 100)" 100; ok "which isn't counted, and says so" "$(s 'vpn-usage report | grep UNCOUNTED')" "UNCOUNTED	hysteria2"
+
+	# ---- each device's data on the sing-box add-ons, counted (vpn-addon count): to the byte, as curl saw it
+	s 'vpn-addon install shadowsocks && vpn-addon install tuic' > "$tmp/o" 2>&1 || { tail -3 "$tmp/o"; ok "Shadowsocks and TUIC install" no yes; return; }
+	ok "off: as before" "$(s 'vpn-usage report | grep UNCOUNTED | cut -f2 | paste -sd,; ls /etc/systemd/system | grep -c vpnsync-count; grep -l vpnsync-api /etc/vpn-sync/addons/*/config.json | wc -l' | paste -sd' ')" \
+		"hysteria2,shadowsocks,tuic 0 0"
+	s 'vpn-addon count on' > "$tmp/o" 2>&1; ok "counting on" "$?,$(s 'vpn-usage report | grep -c UNCOUNTED; systemctl is-active vpnsync-count' | paste -sd,)" "0,0,active"
+	ok "sing-box's API only on the loopback" "$(s "ss -Hltn | awk '\$4 ~ /:298[0-9][0-9]\$/ { print \$4 }' | sort | paste -sd,")" "127.0.0.1:29810,127.0.0.1:29811,127.0.0.1:29812"
+	ok "with a secret" "$(s 'cd /usr/local/lib/vpn-sync && python3 -c "import sbcount
+try: sbcount.Stream(29812, \"wrong\").started(); print(\"answered\")
+except Exception: print(\"refused\")"')" refused
+	secret=$(s 'python3 -c "import json; print(json.load(open(\"/etc/vpn-sync/addons/tuic/config.json\"))[\"services\"][0][\"secret\"])"')
+	ok "that only root and sing-box read" "${#secret},$(s 'stat -c "%a %U" /etc/vpn-sync/addons/tuic/config.json')" "32,640 root"
+	ok "and that's never shown" "$(s 'vpn-addon count status; vpn-addon info tuic; vpn-addon count on; journalctl -u vpnsync-count --no-pager' 2>&1 | grep -cF "$secret")" 0
+	slink() { s "cat /root/vpn-setup/addons/$1/phone.txt"; }
+	both() { s 'vpn-usage collect' >/dev/null 2>&1; s 'vpn-usage report' | awk -F'\t' '$1=="USAGE" && $2=="phone" { print $3 + 0, $4 + 0 }'; }          # (to the device, from it)
+	since() { awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, " "); split(b, y, " "); print x[1] - y[1], x[2] - y[2] }'; }
+	moved() { use "$1" || return; c "curl -s -m 90 ${3:-} -x socks5h://127.0.0.1:1081 -o /dev/null -w '%{size_download} %{size_header} %{size_request}' http://$WEB:8000/$2" | awk '{ print $1 + $2, $3 }'; }
+	use "$(slink tuic)"; ok "a device can't reach the API through the VPN" "$(c "curl -s -m 5 -x socks5h://127.0.0.1:1081 -o /dev/null -w '%{http_code}' http://127.0.0.1:29812/; curl -s -m 5 -x socks5h://127.0.0.1:1081 -o /dev/null -w '%{http_code}' http://localhost:29810/")" 000000
+	for id in hysteria2 shadowsocks tuic; do
+		a=$(both); m=$(moved "$(slink $id)" 5000000); sleep 12
+		ok "$id: what went through is counted, to the byte" "$(since "$(both)" "$a")" "$m"
+	done
+	many() { # many ID N: N short connections through it, 50 at a time: "to from N" as curl saw them
+		use "$(slink "$1")" || return
+		c "for i in \$(seq $2); do curl -s -m 30 -x socks5h://127.0.0.1:1081 -o /dev/null -w '%{size_download} %{size_header} %{size_request}\n' http://$WEB:8000/100 & [ \$((i % 50)) -ne 0 ] || wait; done; wait" \
+			| awk '$1 > 0 { d += $1 + $2; u += $3; n++ } END { print d, u, n }'
+	}
+	a=$(both); m=$(many shadowsocks 3000); sleep 12; ok "3000 short connections, each counted once" "$(since "$(both)" "$a") 3000" "$m"
+	a=$(both); m=$(many tuic 500); sleep 12; ok "and 500 over QUIC" "$(since "$(both)" "$a") 500" "$m"
+	mem=$(s 'grep -E "^Vm(HWM|RSS)" /proc/$(systemctl show -p MainPID --value vpnsync-count)/status | awk "{ print \$2 }" | paste -sd" "')
+	echo "     the counter's memory, its peak and now: $mem kB; sing-box's: $(s 'for u in hysteria2 shadowsocks tuic; do grep VmRSS /proc/$(systemctl show -p MainPID --value vpnsync-$u)/status | awk "{ print \$2 }"; done | paste -sd" "') kB"
+	ok "the counter stays small" "$(awk -v m="$mem" 'BEGIN { split(m, x, " "); print (x[1] > 0 && x[1] < 40000) ? "yes" : "no: " m }')" yes
+	# one that stays connected: counted while it goes on, and through the counter starting again, killed or not
+	use "$(slink tuic)"; a=$(both)
+	docker exec -d $T-cli bash -c "curl -s -m 120 --limit-rate 2M -x socks5h://127.0.0.1:1081 -o /dev/null -w '%{size_download} %{size_header} %{size_request}' http://$WEB:8000/60000000 > /long; touch /long.done"
+	sleep 14; ok "a device that stays connected is counted as it goes" "$(since "$(both)" "$a" | awk '{ print ($1 > 10000000) ? "yes" : "no: " $0 }')" yes
+	s 'systemctl restart vpnsync-count'; sleep 6; s 'kill -9 $(systemctl show -p MainPID --value vpnsync-count)'
+	for _ in $(seq 40); do c 'test -e /long.done' && break; sleep 2; done; sleep 12
+	ok "and in full, through the counter's restarts" "$(since "$(both)" "$a")" "$(c 'cat /long' | awk '{ print $1 + $2, $3 }')"
+	ok "which came back by itself" "$(s 'systemctl is-active vpnsync-count')" active
+	a=$(both); s 'systemctl restart vpnsync-hysteria2'; sleep 2; m=$(moved "$(slink hysteria2)" 5000000); sleep 12
+	ok "sing-box started again: counted from there, nothing twice" "$(since "$(both)" "$a")" "$m"
+	ok "nothing lost so far" "$(s 'vpn-addon count status' | awk -F'\t' '$1=="COUNTED" { print $2, $3, $5, $6 }' | paste -sd,)" "hysteria2 yes 0 0,shadowsocks yes 0 0,tuic yes 0 0"
+	s 'vpn-addon uninstall tuic' >/dev/null 2>&1; ok "an add-on removed: the rest is still counted" "$(s 'systemctl is-active vpnsync-count; vpn-addon count status | grep -c COUNTED' | paste -sd,)" active,2
+	s 'vpn-addon install tuic' >/dev/null 2>&1; ok "one added is counted" "$(s 'vpn-usage report | grep -c UNCOUNTED; vpn-addon count status | grep -c "^COUNTED	tuic	yes"' | paste -sd,)" 0,1
+	a=$(both); m=$(moved "$(slink tuic)" 5000000); sleep 12; ok "from its start" "$(since "$(both)" "$a")" "$m"
+	s 'vpn-backup create > /root/b.tgz'; ok "a backup says counting is on, without the API in it" "$(s 'tar xzOf /root/b.tgz manifest | grep -c "^count on$"; tar xzOf /root/b.tgz addons/tuic/config.json | grep -c vpnsync-api' | paste -sd,)" 1,0
 	l=$(hlink)
 	for bad in 100-200 20000-20001 20000-29999 8400-8500 51800-51900 x; do s "vpn-addon hop hysteria2 on $bad" >/dev/null 2>&1; ok "refuses $bad" "$?" 1; done
 	ok "and nothing changed" "$(hlink)" "$l"
@@ -166,9 +223,15 @@ sleep 1; vpn-addon hop hysteria2 on 30000-30020' >/dev/null 2>&1; ok "a range in
 	docker restart $T-srv >/dev/null; for _ in $(seq 60); do s 'systemctl is-system-running 2>/dev/null' | grep -qE 'running|degraded' && break; sleep 1; done
 	for _ in $(seq 20); do s 'systemctl is-active -q vpnsync-hysteria2 xray' && break; sleep 1; done; sleep 2
 	ok "after a restart of the server" "$(get "$(hlink)" 100),$(get "$(link)" 100)" 100,100
+	ok "still counted after it" "$(s 'systemctl is-active vpnsync-count')" active
+	a=$(both); m=$(moved "$(hlink)" 5000000); sleep 12; ok "to the byte" "$(since "$(both)" "$a")" "$m"
 	s 'vpn-addon hop hysteria2 off' >/dev/null 2>&1; ok "off: the links as before" "$?,$(hlink)" "0,$l"
 	ok "and the range is shut" "$(get "$(hopping "$l")" 100 '-m 5'),$(s 'iptables-save -t nat 2>/dev/null | grep -c 20000; firewall-cmd --list-forward-ports 2>/dev/null | grep -c 20000' | awk '{ n+=$1 } END { print n+0 }')" 0,0
+	s 'vpn-addon count off' >/dev/null 2>&1; ok "counting off: all of it goes" "$?,$(s 'ls /etc/systemd/system | grep -c vpnsync-count; grep -l vpnsync-api /etc/vpn-sync/addons/*/config.json | wc -l; ss -Hltn | grep -c ":298[0-9][0-9] "; pgrep -fc sbcount.py; ls /etc/vpn-sync/addons/.count 2>/dev/null | wc -l' | paste -sd,)" "0,0,0,0,0,0"
+	ok "they work as before, and say they're not counted" "$(get "$(slink shadowsocks)" 100),$(s 'vpn-usage report | grep UNCOUNTED | cut -f2 | paste -sd,')" "100,hysteria2,shadowsocks,tuic"
+	s 'vpn-addon count on; vpn-addon uninstall shadowsocks; vpn-addon uninstall tuic' >/dev/null 2>&1
 	s 'vpn-addon hop hysteria2 on 20000-20199; vpn-addon uninstall hysteria2' >/dev/null 2>&1
+	ok "the last of them gone: no counter runs" "$(s 'systemctl is-active vpnsync-count; pgrep -fc sbcount.py' | paste -sd,)" "inactive,0"
 	ok "uninstalled with it on: nothing left" "$(s 'ls /etc/systemd/system | grep -c hysteria2; ls -d /etc/vpn-sync/addons/hysteria2 2>/dev/null | wc -l; iptables-save -t nat 2>/dev/null | grep -c 20000; firewall-cmd --permanent --list-forward-ports 2>/dev/null | grep -c 20000' | awk '{ n+=$1 } END { print n+0 }')" 0
 	s 'vpn-reality xhttp on; vpn-reality uninstall' >/dev/null 2>&1; ok "and Reality" "$(s 'ls /usr/local/etc/xray /root/vpn-setup/addons /root/vpn-setup/reality 2>/dev/null | grep -vE ":$|^$"; ls /etc/systemd/system | grep xray'),$(fw 8448)" ",0"
 }

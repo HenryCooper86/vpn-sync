@@ -36,7 +36,7 @@ tests/test_shared.sh               # what both apps share
 tests/test_ios.sh                  # the iPhone app's own logic
 tests/test_mac_sources.sh          # the Mac app's sources
 tests/server/test_tools.sh         # the server tools, in a container (needs Docker)
-for t in version docs vpn_report vpn_notify subserve; do python3 tests/test_$t.py; done
+for t in version docs vpn_report vpn_notify subserve sbcount; do python3 tests/test_$t.py; done
 ```
 
 Each file says at its top what it covers and how it runs. The ones that download real software
