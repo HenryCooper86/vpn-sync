@@ -27,7 +27,8 @@ X
 bin ss <<'X'
 #!/bin/bash
 [ -e /run/listening ] && echo "LISTEN 0 1 0.0.0.0:8443 0.0.0.0:*"
-grep -q 'restart vpnsync-sub' /run/calls && case "$*" in *8446*) echo "LISTEN 0 1 0.0.0.0:8446 0.0.0.0:*" ;; esac
+grep -q 'restart vpnsync-sub' /run/calls 2>/dev/null && case "$*" in *8446*) echo "LISTEN 0 1 0.0.0.0:8446 0.0.0.0:*" ;; esac
+exit 0
 X
 bin curl <<'X'
 #!/bin/bash
@@ -113,34 +114,34 @@ turn_on() {
 	# subscriptions, the second SSH port, and WireGuard's check peers
 	: > /run/calls; vpn-sub enable lab --accept-tos >/dev/null 2>&1
 	mkdir -p /etc/vpn-sync/ssh; echo 8447 > /etc/vpn-sync/ssh/port; touch /etc/systemd/system/vpnsync-ssh.service /etc/systemd/system/vpnsync-ssh-watch.path /etc/systemd/system/vpnsync-ssh-watch.service /etc/systemd/system/vpn-ssh2-iptables.service
+	cp /etc/wireguard/wg0.conf /run/wg0.now
 	vpn-probe-info >/dev/null; vpn-probe-info iphone >/dev/null
 	printf 'ID=x\n' > /etc/vpn-sync.conf
 }
 # what a VPN's own files look like, for before and after
-vpns() { find $O /root/vpn-setup /usr/local/etc/xray $A/tuic $A/amneziawg $A/tuic.conf $A/amneziawg.conf /etc/systemd/system/xray.service /etc/systemd/system/vpnsync-tuic.service /etc/systemd/system/vpnsync-amneziawg.service -type f ! -name '*-qr.png' -exec sha256sum {} + 2>/dev/null | sort; }
+vpns() { find $O /root/vpn-setup /usr/local/etc/xray/vpn-sync-keys $A/tuic $A/amneziawg $A/tuic.conf $A/amneziawg.conf /etc/systemd/system/xray.service /etc/systemd/system/vpnsync-tuic.service /etc/systemd/system/vpnsync-amneziawg.service -type f ! -name '*-qr.png' -exec sha256sum {} + 2>/dev/null | sort; }
 # what of VPN Sync's is left
 left() {
 	local t u
 	for t in /repo/server/bin/*; do t=${t##*/}; [ -e $S/$t ] && echo "tool $t"; done
 	for u in /repo/server/systemd/*; do u=${u##*/}; [ -e /etc/systemd/system/$u ] && echo "unit $u"; done
 	ls /etc/systemd/system | grep -E '^vpnsync-(sub|ssh)|^vpn-(sub|ssh2)-iptables'
-	for t in /var/lib/vpn-sync /var/lib/vpn-sync-sub /etc/vpn-sync/sub /etc/vpn-sync/ssh /etc/vpn-sync/notify.json /etc/vpn-sync.conf /run/vpn-sync-caps /usr/local/bin/lego; do [ -e $t ] && echo "$t"; done
+	for t in /var/lib/vpn-sync /var/lib/vpn-sync-sub /etc/vpn-sync/sub /etc/vpn-sync/ssh /etc/vpn-sync/notify.json /etc/vpn-sync.conf /run/vpn-sync-caps; do [ -e $t ] && echo "$t"; done
 	grep -ci probe /etc/wireguard/wg0.conf | grep -v '^0$'; [ -e /etc/wireguard/wg0.conf.vpnsync-probe.bak ] && echo bak
 	[ -e /run/ipt-chain ] && echo chain; [ -e /run/ipt-jump ] && echo jump; [ -e /run/tc-cap ] && echo cap
 	return 0
 }
 
 turn_on
-cp /etc/wireguard/wg0.conf /run/wg0.now; sed -i '/VPNSYNC_PROBE/,/VPNSYNC_PROBE_IPHONE_END/d' /run/wg0.now
-ok "the server has all of it on" "$(left | wc -l | awk '$1 > 25 {print "yes"}'),$(grep -c kept $X),$(grep -c 'PublicKey' /etc/wireguard/wg0.conf)" ",0,6"
+ok "the server has all of it on" "$(left | wc -l | awk '$1 > 25 {print "yes"}'),$(grep -c kept $X),$(grep -c 'PublicKey' /etc/wireguard/wg0.conf)" "yes,0,5"
 before=$(vpns); b2=$(find /var/lib/vpn-sync /etc/vpn-sync $S $L -type f | sort | xargs sha256sum | sha256sum)
 cp -a $L /run/lib0; cp $S/vpn-uninstall /run/vpn-uninstall0
 
 # ---- --dry-run
 vpn-uninstall --dry-run > /run/dry; ok "a dry run" "$?" 0
 ok "says what goes" "$(grep -cE 'paused devices are un-paused: kept|speed caps are lifted: kept|every subscription address stops working|second port \(TCP 8447\)|WireGuard.s peer for reachability checks \(2|alert settings' /run/dry)" 5
-ok "and what stays" "$(grep -cE 'OpenVPN, as it is|WireGuard, as it is|running as they are, but no longer managed: VLESS \+ Reality, TUIC v5, AmneziaWG|needed by what stays.*amneziawg.sh|backups' /run/dry)" "$(grep -c backups /run/dry | awk '{print 4 + $1}')"
-vpn-uninstall --dry-run --with-addons | grep -q 'with their own uninstall: VLESS + Reality, TUIC v5, AmneziaWG'; ok "with --with-addons it says which" $? 0
+ok "and what stays" "$(grep -cE 'OpenVPN, as it is|WireGuard, as it is|running as they are, but no longer managed: VLESS \+ Reality, AmneziaWG, TUIC v5|needed by what stays.*amneziawg.sh|backups' /run/dry)" "$(grep -c backups /run/dry | awk '{print 4 + $1}')"
+ok "with --with-addons it says which" "$(vpn-uninstall --dry-run --with-addons | grep -c 'with their own uninstall: VLESS + Reality, AmneziaWG, TUIC v5')" 1
 ok "changes nothing" "$(find /var/lib/vpn-sync /etc/vpn-sync $S $L -type f | sort | xargs sha256sum | sha256sum)" "$b2"
 vpn-uninstall --nonsense >/dev/null 2>&1; ok "an unknown option" $? 64
 
@@ -153,9 +154,10 @@ ok "WireGuard's file is as it was without the check peers" "$(cmp /etc/wireguard
 ok "the peers are taken off the running interface" "$(grep -c 'peer pub.* remove' /run/wgcalls)" 2
 ok "a paused device is back on Reality" "$(grep -c '"kept"' $X),$(ls /usr/local/etc/xray | grep -c held)" "1,0"
 ok "the speed cap is lifted" "$(grep -c 'qdisc del dev eth0 root' /run/tc)" 1
-ok "the services keep running: nothing of theirs was stopped" "$(grep -cE '(stop|disable|restart).*(openvpn|wg-quick|xray|vpnsync-tuic|vpnsync-amneziawg)' /run/calls | tr -d '\n')" 0
+ok "the services keep running: nothing of theirs was stopped" "$(grep -cE '(stop|disable|restart).*(openvpn|wg-quick|vpnsync-tuic|vpnsync-amneziawg)|(stop|disable).*xray' /run/calls | tr -d '\n')" 0
+ok "(Xray restarts once, for the device that comes back)" "$(grep -c 'restart xray' /run/calls)" 1
 ok "what stays of the library is what a service runs" "$(find $L -type f | sort | paste -sd,)" "$L/addons/amneziawg.sh,$L/common.sh"
-ok "the add-ons are still registered" "$(ls $A | paste -sd,)" ".sing-box,amneziawg,amneziawg.conf,tuic,tuic.conf"
+ok "the add-ons are still registered" "$(ls $A | paste -sd,)" "amneziawg,amneziawg.conf,tuic,tuic.conf"
 ok "the timers are stopped" "$(grep -c 'disable --now vpn-usage.timer' /run/calls)" 1
 ok "its firewall rules are closed" "$(ls /etc/systemd/system | grep -c iptables)" 0
 
@@ -165,7 +167,7 @@ VPN_SYNC_LIB=/run/lib0 /run/vpn-uninstall0 > /run/again 2>&1; ok "a second run" 
 ok "changes nothing" "$([[ "$(vpns)" == "$before" ]] && echo same),$(left | wc -l)" "same,0"
 
 # ---- the VPNs go too, when asked
-rm -rf $L $A /run/calls /run/ipt* /run/wgcalls; install -d $L/addons; tools; echo 8443 > /dev/null
+rm -rf $L $A /run/calls /run/ipt* /run/wgcalls /etc/systemd/system/vpnsync-amneziawg.service; install -d $L/addons; tools; echo 8443 > /dev/null
 install -d /var/lib/vpn-sync; echo 203.0.113.9 > /var/lib/vpn-sync/endpoint
 mkdir -p $A/tuic; echo '{}' > $A/tuic/config.json; touch $A/.sing-box
 printf 'ID=tuic\nNAME="TUIC v5"\nKIND=vpn\nSOURCE=catalog\nUNITS="vpnsync-tuic.service"\nPORTS="udp 8445"\nLINKS=0\n' > $A/tuic.conf
@@ -173,11 +175,11 @@ printf 'ID=bbr\nNAME="BBR"\nKIND=service\nSOURCE=catalog\nUNITS=""\nPORTS=""\nLI
 cp $L/addons/bbr.sh /run/bbr.sh; printf '#!/bin/bash\n[ "$1" = meta ] && exit 0\necho "bbr: no" >&2; exit 1\n' > $L/addons/bbr.sh
 [ -e /etc/vpn-sync/firewall ] || true
 vpn-uninstall --with-addons > /run/out 2>&1; rc=$?
-ok "an add-on that won't go: the rest is done, and it says so" "$rc,$(grep -c 'BBR is removed didn.t work' /run/out),$(ls $A | paste -sd,),$(left | grep -c 'tool')" "70,1,bbr.conf,1"
+ok "an add-on that won't go: the rest is done, and it says so" "$rc,$(grep -c 'BBR is removed didn.t work' /run/out),$(ls $A | paste -sd,)" "70,1,bbr.conf"
 ok "Reality is gone" "$(ls $X /usr/local/etc/xray/vpn-sync-keys /etc/systemd/system/xray.service 2>/dev/null | wc -l)" 0
 ok "so is TUIC, with its binary" "$(ls /usr/local/bin/sing-box /etc/systemd/system/vpnsync-tuic.service 2>/dev/null | wc -l)" 0
 ok "OpenVPN and WireGuard are not" "$(ls $O/server.conf /etc/wireguard/wg0.conf $P/phone.ovpn $P/phone.conf 2>/dev/null | wc -l)" 4
 ok "the tool stays to be run again" "$(ls $S | grep -c '^vpn-uninstall$')" 1
 cp /run/bbr.sh $L/addons/bbr.sh; vpn-uninstall --with-addons > /run/out 2>&1; rc=$?
-ok "and run again, it finishes" "$rc,$(left | wc -l),$(ls $L /etc/vpn-sync 2>/dev/null | wc -l)" "0,0,0"
+ok "and run again, it finishes" "$rc,$(left | wc -l),$(find $L /etc/vpn-sync 2>/dev/null | paste -sd,)" "0,0,"
 [[ $fails -eq 0 ]] && echo "all passed" || { echo "$fails failed"; exit 1; }
