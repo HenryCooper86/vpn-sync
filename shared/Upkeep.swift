@@ -83,6 +83,40 @@ struct ServerUpkeep: Equatable {
     }
 }
 
+/// What "vpn-update security" answered: "SECURED <installed|-> <still waiting|->" and "REBOOT <0|1>".
+struct SecurityInstall: Equatable {
+    var installed: Int?           // nil: the server can't count them
+    var left: Int?
+    var reboot = false
+
+    /// nil when there's no SECURED line (it didn't get that far).
+    static func parse(_ out: String) -> SecurityInstall? {
+        var r: SecurityInstall?
+        var boot = false
+        for line in out.split(separator: "\n") {
+            let f = line.split(separator: "\t", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+            if f.first == "SECURED", f.count >= 3 { r = SecurityInstall(installed: Int(f[1]), left: Int(f[2])) }
+            if f.first == "REBOOT", f.count >= 2 { boot = f[1] == "1" }
+        }
+        r?.reboot = boot
+        return r
+    }
+
+    /// "3 security updates installed. The server needs a restart to finish."
+    var text: String {
+        var p: [String] = []
+        switch installed {
+        case nil: p.append(String(localized: "The security updates are installed."))
+        case 0?: p.append((left ?? 0) > 0 ? String(localized: "No security update was installed.") : String(localized: "No security updates to install."))
+        case 1?: p.append(String(localized: "1 security update installed."))
+        case let n?: p.append(String(localized: "\(n) security updates installed."))
+        }
+        if let l = left, l > 0 { p.append(l == 1 ? String(localized: "1 still waits.") : String(localized: "\(l) still wait.")) }
+        if reboot { p.append(String(localized: "The server needs a restart to finish.")) }
+        return p.dropFirst().reduce(p[0], sentences)
+    }
+}
+
 /// "SSHPORT on <port>" or "SSHPORT off"; nil: neither.
 enum SSHPort {
     static let usual = 8447

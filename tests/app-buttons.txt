@@ -146,6 +146,7 @@ Activity;24-Hour Report…	vpn-sync report Tokyo --raw
 Switch server|Tokyo;choose:Oregon	vpn-sync --check Oregon
 Add a VPN or service;Turn Off…;Turn Off	vpn-sync sub Tokyo off
 2 security updates, 1 newer version;Update…;Update	vpn-sync update Tokyo apply xray
+2 security updates, 1 newer version;Install Now…;Install	vpn-sync update Tokyo security	sees 1 newer version
 The ports Tokyo listens on|Ports;choose:Change Ports…;Second port;Change Ports	vpn-sync ports fallback Tokyo on udp 1194
 The ports Tokyo listens on|Ports;choose:Change Ports…;Port=1194;Leave the Lightsail firewall to me;Change Ports	vpn-sync ports set Tokyo openvpn 1194 tcp --no-firewall
 

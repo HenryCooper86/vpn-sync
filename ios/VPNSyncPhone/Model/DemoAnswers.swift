@@ -7,6 +7,7 @@ enum DemoAnswers {
     private static var secondPort: [String: Int] = ["Frankfurt": SSHPort.usual]
     private static var invites: [String: [String: Date]] = [:]         // server: device: until
     private static var updated: Set<String> = []
+    private static var secured: Set<String> = []
 
     static func run(_ name: String, _ command: String) -> CommandResult {
         var lines: [String] = []
@@ -35,9 +36,13 @@ enum DemoAnswers {
             if f.first == "apply" {
                 updated.insert(name)
                 lines = ["UPDATED\txray\t26.10.2\t26.11.9"]
+            } else if f.first == "security" {
+                secured.insert(name)
+                lines = ["fetching the package lists", "SECURED\t2\t0", "REBOOT\t0"]
             } else {
                 lines = updated.contains(name) ? DemoData.upkeep().map { $0.replacingOccurrences(of: "26.10.2", with: "26.11.9").replacingOccurrences(of: "26.11.9\t1", with: "26.11.9\t0") }
                                                : DemoData.upkeep()
+                if secured.contains(name) { lines = lines.map { $0.hasPrefix("SECURITY\t") ? "SECURITY\t0" : $0 } }
             }
         }
         else if let f = words("vpn-ssh-port") {

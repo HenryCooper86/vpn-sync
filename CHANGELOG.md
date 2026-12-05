@@ -1,5 +1,26 @@
 # Release notes
 
+## 1.5.0 (5 December 2026)
+
+Security updates, installed when you say so.
+
+**Mac, iPhone, menus and command line**
+- **Install Now…** next to a server's pending security updates (Traffic tab → Upkeep on the Mac, **Install…** on
+  the server's page on the iPhone, **Updates → Install the security updates now** in `vpn-sync tui`,
+  `vpn-sync update <server> security`): the server fetches its package lists and installs the security updates
+  that wait, right away. Until now they waited for the Security updates add-on's daily run, or for nothing at all
+  where that add-on isn't there. Nothing else is upgraded and the server isn't rebooted: when an update wants a
+  restart, Upkeep says so afterwards, as before. A service that gets an update may restart, so devices can drop
+  for a few seconds. It says how many were installed and how many still wait.
+
+**Server**
+- `vpn-update security` does the work, on Debian and Ubuntu (apt) and on AlmaLinux, Rocky and Fedora (dnf). A
+  question about a changed settings file is answered with the file that's there. While the system is installing
+  packages itself it says so and changes nothing, and a lost connection doesn't stop an install half way.
+
+After updating the apps, update each server's tools (Traffic tab → Upkeep, or `vpn-sync update <server> tools`):
+the button needs them.
+
 ## 1.4.0 (3 December 2026)
 
 Menus in the terminal, and the Mac app, the menus and the command line brought level: what one can do, the

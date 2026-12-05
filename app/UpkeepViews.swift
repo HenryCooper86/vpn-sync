@@ -1,5 +1,5 @@
-// A server's upkeep: whether it wants a restart, pending security updates, and the versions of Xray and
-// sing-box with a button that updates them (vpn-sync update). Plus its second SSH port (vpn-sync ssh-port).
+// A server's upkeep: whether it wants a restart, pending security updates with a button that installs them
+// now, and the versions of Xray and sing-box with a button that updates them (vpn-sync update). Plus its second SSH port (vpn-sync ssh-port).
 import SwiftUI
 
 struct UpkeepRead: Equatable {
@@ -58,6 +58,20 @@ extension Model {
 }
 
 extension Model {
+    /// Installs the server's security updates now. What it did, and whether it worked.
+    func installSecurity(_ s: String) async -> (text: String, ok: Bool) {
+        let (code, out) = await cli(["update", s, "security"], label: String(localized: "Installing security updates on \(s)…"))
+        if code == -2 { return (out, false) }
+        let done = SecurityInstall.parse(out)
+        await readUpkeep(s)
+        guard code == 0 else {
+            let said = toolError(s, out)
+            guard let done, let n = done.installed, n > 0 else { return (String(localized: "The security updates weren't installed: \(said)"), false) }
+            return (String(localized: "Not every security update was installed: \(said)"), false)
+        }
+        return (done?.text ?? String(localized: "The security updates are installed."), true)
+    }
+
     /// Updates everything that has a newer version, one after the other.
     func applyAllUpdates(_ s: String) async -> (text: String, ok: Bool) {
         let (code, out) = await cli(["update", s, "apply", "all"], label: String(localized: "Updating everything on \(s)…"))
@@ -95,6 +109,8 @@ struct UpkeepCard: View {
     @State private var confirm: ServerUpkeep.Program?
     @State private var confirmTools = false
     @State private var confirmAll = false
+    @State private var confirmSecurity = false
+    @State private var securing = false
     @State private var updating: String?
     @State private var updatingTools = false
     @State private var result: (text: String, ok: Bool)?
@@ -137,6 +153,8 @@ struct UpkeepCard: View {
                         if !hasAutoUpdates {
                             Button("Add VPN or Service…") { m.addonsTarget = PortsTarget(server: server) }.controlSize(.small)
                         }
+                        Button("Install Now…") { confirmSecurity = true }.controlSize(.small).disabled(m.busy || updating != nil)
+                            .help("Install the security updates on \(server) now")
                     }
                 }
                 if let t = u.memoryText, !hasSwapFile {
@@ -165,7 +183,7 @@ struct UpkeepCard: View {
             }
             if u != nil, let e = read?.error { Text(e).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             if let updating, actingOn == server {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(updatingTools ? "Updating the server tools… about a minute" : "Updating \(updating)… it's tested first, and put back if it doesn't work.").font(.caption).foregroundStyle(.secondary) }
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(updatingTools ? "Updating the server tools… about a minute" : securing ? "Installing the security updates… this can take a few minutes." : "Updating \(updating)… it's tested first, and put back if it doesn't work.").font(.caption).foregroundStyle(.secondary) }
             }
             if let result, actingOn == server { Text(result.text).font(.callout).foregroundStyle(result.ok ? Color.green : .red).fixedSize(horizontal: false, vertical: true) }
         }
@@ -181,6 +199,12 @@ struct UpkeepCard: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("VPN Sync's own programs on the server are replaced; the VPNs, devices and settings stay. On Lightsail a snapshot is taken first. If Reality is there, devices on it may drop for a few seconds.")
+        }
+        .alert("Install the security updates on \(server)?", isPresented: $confirmSecurity) {
+            Button("Install") { Task { await installSecurity() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The server fetches its package lists and installs the security updates that wait. Nothing else is upgraded and the server isn't rebooted. A service that gets an update may restart, so devices can drop for a few seconds. It can take a few minutes.")
         }
         .alert("Update everything on \(server)?", isPresented: $confirmAll) {
             Button("Update All") { Task { await updateAll() } }
@@ -231,6 +255,12 @@ struct UpkeepCard: View {
         updating = ""; updatingTools = true; result = nil; actingOn = server
         result = await m.updateTools(server)
         updating = nil; updatingTools = false
+    }
+
+    private func installSecurity() async {
+        updating = ""; securing = true; result = nil; actingOn = server
+        result = await m.installSecurity(server)
+        updating = nil; securing = false
     }
 
     private func updateAll() async {

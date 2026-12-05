@@ -138,6 +138,8 @@
 #                                         whether it needs a reboot, its security updates, and newer
 #                                         versions of what VPN Sync installed; apply installs those
 #                                         (a version that doesn't start is taken back)
+#   vpn-sync update <server> security     install the server's security updates now (they're fetched first;
+#                                         nothing else is upgraded and the server isn't rebooted)
 #   vpn-sync update <server> tools        this Mac's version of the server tools; the VPNs stay as they are
 #
 # Data usage and limits (counted on the server every minute; sizes like 500MB, 5GB, 1.5TB):
@@ -2707,21 +2709,45 @@ person_list() { # who has which devices, and their data together
 # newer_version A B: A comes after B
 newer_version() { awk -v a="$1" -v b="$2" 'BEGIN { n=split(a, x, "."); m=split(b, y, "."); for (i=1; i<=n || i<=m; i++) if (x[i]+0 != y[i]+0) exit !(x[i]+0 > y[i]+0); exit 1 }'; }
 
-# update_cmd SERVER [status | check [--now] | apply xray|sing-box|all | tools]: vpn-update on the server. Its
+# update_cmd SERVER [status | check [--now] | apply xray|sing-box|all | security | tools]: vpn-update on the server. Its
 # lines as they are (for the apps), and what they mean.
 update_cmd() {
 	local name="${1:-}" sub="${2:-status}" what="${3:-}" rc=0 line
-	local use="usage: vpn-sync update <server> [status | check [--now] | apply xray|sing-box|all | tools]" mine theirs
+	local use="usage: vpn-sync update <server> [status | check [--now] | apply xray|sing-box|all | security | tools]" mine theirs did="" left="" boot=""
 	[ -n "$name" ] || die "$use"
 	case "$sub" in
 		status) [ $# -le 2 ] || die "$use" ;;
 		check) [ $# -le 2 ] || { [ $# -eq 3 ] && [ "$what" = --now ]; } || die "$use" ;;
 		apply) [ $# -eq 3 ] && [[ "$what" =~ ^(xray|sing-box|all)$ ]] || die "$use" ;;
+		security) [ $# -eq 2 ] || die "$use" ;;
 		tools) [ $# -eq 2 ] || die "$use"; server_install "$name" --no-openvpn --no-wireguard; return ;;
 		*) die "$use" ;;
 	esac
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	need_tool "$name" vpn-update "can't update itself yet: its server tools are too old"
+	if [ "$sub" = security ]; then
+		info "  installing $name's security updates; this can take a few minutes"
+		while IFS= read -r line; do
+			case "$line" in
+				SECURED[[:space:]]*) printf '%s\n' "$line"; read -r _ did left <<< "$line" ;;
+				REBOOT[[:space:]]*) printf '%s\n' "$line"; read -r _ boot <<< "$line" ;;
+				RC=*) rc=${line#RC=} ;;
+				*) info "  server: $line" ;;
+			esac
+		done < <(r=0; remote "$(sudo_prefix)/usr/local/sbin/vpn-update security" </dev/null 2>&1 || r=$?; echo "RC=$r")
+		[ "$rc" -ne 255 ] || die "lost the connection to $name; it goes on installing by itself. Later: vpn-sync update $name status"
+		[ "$rc" -ne 64 ] || die "$name can't do this yet: its server tools are too old (vpn-sync update $name tools)"
+		case "$did" in
+			""|-) [ "$rc" -ne 0 ] || info "  $name's security updates are installed" ;;
+			0) [ "$rc" -ne 0 ] || info "  no security updates to install on $name" ;;
+			1) info "  1 security update installed on $name" ;;
+			*) info "  $did security updates installed on $name" ;;
+		esac
+		if [[ "$left" =~ ^[0-9]+$ ]] && [ "$left" -gt 0 ]; then info "  $left still wait$([ "$left" -eq 1 ] && echo s)"; fi
+		[ "$boot" != 1 ] || info "  needs a reboot to finish (vpn-sync reboot $name)"
+		[ "$rc" -eq 0 ] || { info "vpn-sync: not every security update was installed on $name" >&2; exit "$rc"; }
+		return 0
+	fi
 	if [ "$sub" = apply ]; then
 		remote "$(sudo_prefix)/usr/local/sbin/vpn-update apply $what" </dev/null 2>&1 | while IFS= read -r line; do
 			case "$line" in UPDATED[[:space:]]*|CURRENT[[:space:]]*) printf '%s\n' "$line" ;; *) info "  server: $line" ;; esac
@@ -3405,7 +3431,7 @@ _vpn_sync() {
 			if (( CURRENT == 4 )); then compadd openvpn wireguard reality all
 			elif (( CURRENT == 5 )); then compadd start stop restart status; fi ;;
 		update)
-			if (( CURRENT == 4 )); then compadd status check apply tools
+			if (( CURRENT == 4 )); then compadd status check apply security tools
 			elif (( CURRENT == 5 )) && [[ $b == apply ]]; then compadd xray sing-box all
 			elif (( CURRENT == 5 )) && [[ $b == check ]]; then compadd -- --now; fi ;;
 		ssh-port) (( CURRENT == 4 )) && compadd status on off ;;
@@ -5141,6 +5167,7 @@ menu_update() {
 	E "Look for updates" "" 'update "$SRV" check'
 	E "Look for updates, and ask for versions now" "otherwise newer versions are asked for every 6 hours" 'update "$SRV" check --now'
 	E "Install a newer version…" "one that does not start is taken back" 'update "$SRV" apply; pick "Of what?" all xray sing-box'
+	E "Install the security updates now" "fetched first; nothing else is upgraded and the server is not rebooted" 'update "$SRV" security'
 	E "Update the server tools" "to this Mac's version; the VPNs stay as they are" 'update "$SRV" tools'
 }
 
@@ -5626,6 +5653,8 @@ tui_zh() {
 	'Under the person they belong to?') REPLY='归到所属人员名下？' ;;
 	'How many? Empty: 30') REPLY='多少条？留空：30' ;;
 	'also what the app checks by itself') REPLY='也包括 App 自动进行的检查' ;;
+	'Install the security updates now') REPLY='现在安装安全更新' ;;
+	'fetched first; nothing else is upgraded and the server is not rebooted') REPLY='先获取更新列表；不升级别的软件，也不重启服务器' ;;
 	'none yet: Add a server, below') REPLY='还没有：用下面的「添加服务器」' ;;
 	'none known yet: a sync brings them') REPLY='还不知道有哪些：同步一次就有了' ;;
 	'A device that is not listed…') REPLY='不在列表里的设备…' ;;
