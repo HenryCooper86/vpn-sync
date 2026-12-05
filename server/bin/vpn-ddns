@@ -9,6 +9,8 @@
 #                                           runs it, at boot and every 15 minutes)
 #   vpn-ddns off                            profiles and links get the IP again; the token goes, the name is left
 #                                           where it points
+#   vpn-ddns ipv6                           the name's IPv6 record as vpn-ipv6 says: its address when IPv6 is on
+#                                           (made or moved), none when it's off (taken away). vpn-ipv6 runs it
 # Exit codes: 0 ok, 64 usage, 65 refused (name or token), 69 no answer, 70 the name doesn't lead here (yet),
 # 75 busy, 1 something else. Nothing has changed when it fails.
 #
@@ -31,10 +33,12 @@ die() { echo "vpn-ddns: $1" >&2; exit "${2:-1}"; }
 usage() { show_usage >&2; exit 64; }
 conf_get() { awk -F= -v k="$1" '$1==k { sub(/^[^=]*=/, ""); print; exit }' "$DDNS_CONF" 2>/dev/null || true; }
 state_get() { awk -F= -v k="$1" '$1==k { sub(/^[^=]*=/, ""); print; exit }' "$DDNS_STATE" 2>/dev/null || true; }
-state_put() { # state_put IP AT ERROR SINCE
+state_put() { # state_put IP AT ERROR SINCE [IPV6]: the IPv6 address the name has (as it was, when left out)
+	local v6; v6=${5-$(state_get ip6)}
 	mkdir -p "${DDNS_STATE%/*}"
-	printf 'ip=%s\nat=%s\nerror=%s\nsince=%s\n' "$@" > "$DDNS_STATE.new" && mv "$DDNS_STATE.new" "$DDNS_STATE"
+	printf 'ip=%s\nat=%s\nerror=%s\nsince=%s\nip6=%s\n' "$1" "$2" "$3" "$4" "$v6" > "$DDNS_STATE.new" && mv "$DDNS_STATE.new" "$DDNS_STATE"
 }
+want6() { if ipv6_on; then ipv6_addr; fi; }      # the IPv6 address the name should have (none when IPv6 is off)
 title() { case "$provider" in duckdns) echo DuckDNS ;; *) echo Cloudflare ;; esac; }
 detect_ip() { "$SBIN/vpn-endpoint-sync" --print-ip 2>/dev/null | sed -n 's/^ENDPOINT=//p'; }
 
@@ -42,13 +46,20 @@ detect_ip() { "$SBIN/vpn-endpoint-sync" --print-ip 2>/dev/null | sed -n 's/^ENDP
 # The token goes to curl in its settings on stdin, not in its arguments.
 push() { # push IP: the name to IP
 	case "$provider" in
-		duckdns) duck "$1" ;;
-		cloudflare) cf_push "$1" ;;
+		duckdns) duck "ip=$1" ;;
+		cloudflare) cf_push A "$1" ;;
 	esac
 }
-duck() {
+# push6 IP IPV6: the name's IPv6 record to IPV6; none: no IPv6 record (DuckDNS clears both, so IP is given again)
+push6() {
+	case "$provider" in
+		duckdns) if [[ -n "$2" ]]; then duck "ipv6=$2"; else duck "clear=true" && duck "ip=$1"; fi ;;
+		cloudflare) cf_push AAAA "$2" ;;
+	esac
+}
+duck() { # duck ip=IP | ipv6=IPV6 (the IPv4 record stays) | clear=true (both go)
 	local out
-	out=$(printf 'url = "%s?domains=%s&token=%s&ip=%s"\n' "$DUCK" "${name%.duckdns.org}" "$token" "$1" | curl -sS -m 20 -K - 2>/dev/null) \
+	out=$(printf 'url = "%s?domains=%s&token=%s&%s"\n' "$DUCK" "${name%.duckdns.org}" "$token" "$1" | curl -sS -m 20 -K - 2>/dev/null) \
 		|| { echo "no answer from DuckDNS"; return 69; }
 	[[ "$out" == OK* ]] || { echo "DuckDNS refused the update: is the name in the account whose token this is?"; return 65; }
 }
@@ -85,12 +96,18 @@ cf_zone() { # the id of the name's zone: the longest of the name and its parents
 	done
 	echo "Cloudflare has no zone for $name that this token may change"; return 65
 }
-cf_push() {
+cf_push() { # cf_push A|AAAA ADDRESS: the name's record of that type to ADDRESS (none: no record of that type)
 	local out rid rc=0 data
 	[[ -n "$zone" ]] || { zone=$(cf_zone) || return $?; }
-	out=$(cf GET "/zones/$zone/dns_records?type=A&name=$name") || { echo "no answer from Cloudflare"; return 69; }
+	out=$(cf GET "/zones/$zone/dns_records?type=$1&name=$name") || { echo "no answer from Cloudflare"; return 69; }
 	rid=$(cf_read <<< "$out") || { rc=$?; echo "$rid"; return $rc; }
-	data=$(printf '{"type":"A","name":"%s","content":"%s","ttl":60,"proxied":false}' "$name" "$1")
+	if [[ -z "$2" ]]; then
+		[[ -n "$rid" ]] || return 0
+		out=$(cf DELETE "/zones/$zone/dns_records/$rid") || { echo "no answer from Cloudflare"; return 69; }
+		rid=$(cf_read <<< "$out") || { rc=$?; echo "$rid"; return $rc; }
+		return 0
+	fi
+	data=$(printf '{"type":"%s","name":"%s","content":"%s","ttl":60,"proxied":false}' "$1" "$name" "$2")
 	if [[ -n "$rid" ]]; then out=$(cf PUT "/zones/$zone/dns_records/$rid" "$data") || { echo "no answer from Cloudflare"; return 69; }
 	else out=$(cf POST "/zones/$zone/dns_records" "$data") || { echo "no answer from Cloudflare"; return 69; }; fi
 	rid=$(cf_read <<< "$out") || { rc=$?; echo "$rid"; return $rc; }
@@ -143,8 +160,8 @@ switch() { # switch IP [NEW SETTINGS]: without settings, off
 	else
 		rm -f "$DDNS_CONF"
 	fi
-	out=$("$SBIN/vpn-endpoint-sync" --ip "$ip" 2>&1) || { printf '%s\n' "$out" | grep -vE '^(HOST|ENDPOINT)=' >&2; exit 1; }
-	printf '%s\n' "$out" | grep -vE '^(HOST|ENDPOINT)=|^up to date' || true
+	out=$("$SBIN/vpn-endpoint-sync" --ip "$ip" 2>&1) || { printf '%s\n' "$out" | grep -vE '^(HOST|ENDPOINT|IPV6)=' >&2; exit 1; }
+	printf '%s\n' "$out" | grep -vE '^(HOST|ENDPOINT|IPV6)=|^up to date' || true
 	all_there "$ip" || { echo "vpn-ddns: not every profile and link has $(profile_host "$ip") after that" >&2; exit 1; }
 	trap - EXIT INT TERM HUP; rm -rf "${SNAP:?}"; SNAP=""
 }
@@ -201,6 +218,13 @@ set)
 	why=$(push "$ip") || rc=$?
 	[[ $rc -eq 0 ]] || die "$why; nothing was changed" "$rc"
 	echo "$(title) points $name at $ip"
+	# with IPv6 on (vpn-ipv6), its address too
+	ip6=$(want6)
+	if [[ -n "$ip6" ]]; then
+		why=$(push6 "$ip" "$ip6") || rc=$?
+		[[ $rc -eq 0 ]] || die "$why (the IPv6 record); nothing was changed" "$rc"
+		echo "$(title) points $name at $ip6 too (IPv6)"
+	fi
 	if ! wait_here "$name" "$ip"; then
 		l=$(leads "$name" | paste -sd, -) p=$(public_leads "$name" | paste -sd, -)
 		die "$name doesn't lead to $ip yet (this server's resolver says ${l:-nothing}, public ones ${p:-nothing}); nothing was changed: try again in a few minutes" 70
@@ -208,7 +232,7 @@ set)
 	echo "$name leads here"
 	take_lock
 	switch "$ip" "$(printf 'provider=%s\nname=%s\ntoken=%s\nzone=%s' "$provider" "$name" "$token" "$zone")"
-	state_put "$ip" "$(date +%s)" "" ""
+	state_put "$ip" "$(date +%s)" "" "" "$ip6"
 	logger -t vpn-sync "dynamic DNS on: profiles and links use $name" 2>/dev/null || true
 	echo "dynamic DNS is on: profiles and links use $name"
 	echo "devices keep working with the profiles they have until the IP changes: each needs its new profile once"
@@ -223,16 +247,22 @@ update)
 	exec 8> "$LOCK"; flock -n 8 || exit 0
 	[[ -n "$ip" ]] || ip=$(detect_ip)
 	[[ "$ip" =~ $ipv4_re ]] || exit 0
-	last=$(state_get ip) at=$(state_get at) err=$(state_get error) since=$(state_get since)
+	last=$(state_get ip) at=$(state_get at) err=$(state_get error) since=$(state_get since) last6=$(state_get ip6) ip6=$(want6)
 	[[ "$at" =~ ^[0-9]+$ ]] || at=0
 	# (also when the name leads elsewhere: someone changed it)
-	if [[ "$last" == "$ip" && -z "$err" ]] && (( $(date +%s) - at < 86400 )) && has_line "$ip" "$(leads "$name")"; then exit 0; fi
+	if [[ "$last" == "$ip" && "$last6" == "$ip6" && -z "$err" ]] && (( $(date +%s) - at < 86400 )) && has_line "$ip" "$(leads "$name")"; then exit 0; fi
 	rc=0; why=$(push "$ip") || rc=$?
+	# the IPv6 record when it moved or went, and with the other once a day
+	if [[ $rc -eq 0 ]] && [[ "$last6" != "$ip6" || -n "$ip6" ]]; then why=$(push6 "$ip" "$ip6") || rc=$?; fi
 	if [[ $rc -eq 0 ]]; then
-		state_put "$ip" "$(date +%s)" "" ""
+		state_put "$ip" "$(date +%s)" "" "" "$ip6"
 		if [[ "$last" != "$ip" || -n "$err" ]]; then
 			echo "dynamic DNS: $name now leads to $ip"
 			logger -t vpn-sync "dynamic DNS: $name now leads to $ip" 2>/dev/null || true
+		fi
+		if [[ "$last6" != "$ip6" && -n "$ip6" ]]; then
+			echo "dynamic DNS: $name now leads to $ip6 over IPv6"
+			logger -t vpn-sync "dynamic DNS: $name now leads to $ip6 over IPv6" 2>/dev/null || true
 		fi
 	else
 		state_put "$last" "$at" "$why" "${since:-$(date +%s)}"
@@ -255,6 +285,20 @@ off)
 	echo "devices keep working with the profiles they have until the IP changes: each needs its new profile once"
 	after "$ip"
 	drop_lock ;;
+ipv6)
+	[[ $# -eq 1 ]] || usage
+	name=$(ddns_name); [[ -n "$name" ]] || exit 0
+	provider=$(conf_get provider) token=$(conf_get token) zone=$(conf_get zone)
+	[[ "$zone" =~ ^[0-9a-f]{0,64}$ ]] || zone=""
+	exec 8> "$LOCK"; flock -w 60 8 || die "dynamic DNS is being changed already" 75
+	ip=$(state_get ip); [[ "$ip" =~ $ipv4_re ]] || ip=$(cat /var/lib/vpn-sync/endpoint 2>/dev/null || true)
+	[[ "$ip" =~ $ipv4_re ]] || ip=$(detect_ip)
+	[[ "$ip" =~ $ipv4_re ]] || die "couldn't tell this server's public IPv4" 69
+	ip6=$(want6) rc=0
+	why=$(push6 "$ip" "$ip6") || rc=$?
+	[[ $rc -eq 0 ]] || die "$why" "$rc"
+	state_put "$(state_get ip)" "$(state_get at)" "$(state_get error)" "$(state_get since)" "$ip6"
+	if [[ -n "$ip6" ]]; then echo "$(title) points $name at $ip6 too (IPv6)"; else echo "$name has no IPv6 record any more"; fi ;;
 -h|--help) show_usage ;;
 *) usage ;;
 esac
