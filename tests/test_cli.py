@@ -1285,6 +1285,21 @@ class Firewall(CLI_):
         self.ssh([["test -x|grep -q", 0, ""], ["vpn-addon hop", rc, "HOP\thysteria2\tx\n"], ["vpn-status", 0, STATUS + (("PORTRANGE\thysteria2\tudp\t%s\t%s\n" % tuple(was.split("-"))) if was else "")],
                   *self.profiles({"tv": "1"})])
 
+    def test_counting_the_sing_box_add_ons(self):
+        """addon count on|off|status: what the server says, passed on; refused on older tools, and nothing else is taken."""
+        status = "COUNT\ton\nCOUNTER\tactive\t19300000\nCOUNTED\thysteria2\tyes\t1764000000\t0\t0\n"
+        self.ssh([["test -x|grep -q", 0, ""], ["vpn-addon count status", 0, status], ["vpn-addon count on", 0, "each device's data on the sing-box add-ons is counted\n"]])
+        rc, out = self.run_cli("addon", "tokyo", "count", "status"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("ok\n" + status), out)
+        rc, out = self.run_cli("addon", "tokyo", "count", "on"); self.assertEqual(rc, 0, out); self.assertIn("COUNT=on", out); self.assertIn("is counted", out)
+        self.ssh([["test -x|grep -q", 0, ""], ["vpn-addon count off", 1, "vpn-addon: counting is off, but an add-on still has sing-box's API on\n"]])
+        rc, out = self.run_cli("addon", "tokyo", "count", "off"); self.assertNotEqual(rc, 0); self.assertIn("counting on tokyo wasn't changed", out); self.assertIn("still has sing-box's API", out)
+        self.ssh([["test -x", 0, ""], ["grep -q", 1, ""]])
+        rc, out = self.run_cli("addon", "tokyo", "count", "on"); self.assertNotEqual(rc, 0); self.assertIn("too old", out)
+        self.put(self.fake + "/ssh.log", "")
+        for bad in ((), ("maybe",), ("on", "now"), ("status", "x")):
+            rc, out = self.run_cli("addon", "tokyo", "count", *bad); self.assertNotEqual(rc, 0, bad); self.assertIn("usage: vpn-sync addon <server> count", out)
+        self.assertEqual(self.log("ssh"), [])
+
     def test_hopping_opens_and_closes_its_range(self):
         self.aws({"get-instance-port-states": {"portStates": [rule("udp", 8444)]}})
         self.hop(); rc, out = self.run_cli("addon", "tokyo", "hop", "hysteria2", "on"); self.assertEqual(rc, 0, out); self.assertIn("HOP=20000-20199", out)
@@ -2437,8 +2452,9 @@ class Upkeep(Calls):
         self.assertNotEqual(self.run_cli("update", "tokyo", "tools", "x")[0], 0)
 
     def test_what_isnt_counted_is_said(self):
-        self.ssh([["vpn-usage report", 0, "USAGEAT\t1\t2026-11-30\nUSAGE\ttv\t1\t1\t1\t1\nUNCOUNTED\ttuic\nUNCOUNTED\thysteria2\n"], ["test -x", 0, ""]])
-        rc, out = self.run_cli("usage", "tokyo"); self.assertIn("(not counted: tuic, hysteria2)", out)
+        self.ssh([["vpn-usage report", 0, "USAGEAT\t1\t2026-11-30\nUSAGE\ttv\t1\t1\t1\t1\nUNCOUNTED\treality\nUNCOUNTED\ttuic\nUNCOUNTED\thysteria2\nUNCOUNTED\tmine\n"], ["test -x", 0, ""]])
+        rc, out = self.run_cli("usage", "tokyo"); self.assertIn("(not counted: reality, mine)", out)
+        self.assertIn("(counted when counting is switched on: tuic, hysteria2; vpn-sync addon tokyo count on)", out)
 
     def test_bad_arguments_and_old_tools(self):
         for bad in (("apply",), ("apply", "nginx"), ("apply", "xray;id"), ("status", "x"), ("check", "x"), ("nope",)):

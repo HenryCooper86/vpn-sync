@@ -132,6 +132,10 @@
 #   vpn-sync addon <server> hop hysteria2 on [FROM-TO] | off
 #                                         port hopping: a range of UDP ports (20000-20199) led to Hysteria2's own
 #                                         and named in its links, for networks that slow one port down
+#   vpn-sync addon <server> count on | off | status
+#                                         each device's data on Hysteria2, Shadowsocks 2022 and TUIC counted like
+#                                         the other VPNs' (usage, limits, pauses, alerts): a small counter runs on
+#                                         the server while it's on (about 20 MB of memory). Off: it all goes again
 #   vpn-sync addon <server> custom ID --name N --kind vpn|service [--ports "udp 1 tcp 2"]
 #                           [--unit U] (--file F | --url https://…)   your own install script
 #   vpn-sync reality <server> status | site HOST | xhttp on [port] | off
@@ -3453,8 +3457,11 @@ usage_server() {
 	case "$cmd" in
 		usage) if [ "$extra" = raw ]; then printf '%s\n' "$report"; else
 			printf '%s\n' "$report" | usage_table 0 || info "no data yet"
-			extra=$(awk -F'\t' '$1=="UNCOUNTED" {t=t (t=="" ? "" : ", ") $2} END {print t}' <<< "$report")
+			# (the sing-box add-ons are, once counting is on for the server)
+			extra=$(awk -F'\t' '$1=="UNCOUNTED" && $2 !~ /^(hysteria2|shadowsocks|tuic)$/ {t=t (t=="" ? "" : ", ") $2} END {print t}' <<< "$report")
 			[ -z "$extra" ] || info "(not counted: $extra)"
+			extra=$(awk -F'\t' '$1=="UNCOUNTED" && $2 ~ /^(hysteria2|shadowsocks|tuic)$/ {t=t (t=="" ? "" : ", ") $2} END {print t}' <<< "$report")
+			[ -z "$extra" ] || info "(counted when counting is switched on: $extra; vpn-sync addon $name count on)"
 			fi ;;
 		limits) printf '%s\n' "$report" | usage_table 1 || info "no limits or pauses" ;;
 		show) printf '%s\n' "$report" | usage_table 0 "$extra" || info "$extra: no data, limit or pause yet" ;;
@@ -3572,17 +3579,18 @@ probe_info() {
 	cat "$f"
 }
 
-# addon_cmd SERVER catalog | list | install ID [--port N] | uninstall ID | info ID
-#           | custom ID --name N --kind vpn|service [--ports "udp 1 tcp 2"] [--unit U]... (--file F | --url U)
+# addon_cmd SERVER catalog | list | install ID [--port N] | uninstall ID | info ID | hop hysteria2 on [FROM-TO] | off
+#           | count on|off|status | custom ID --name N --kind vpn|service [--ports "udp 1 tcp 2"] [--unit U]... (--file F | --url U)
 addon_cmd() {
 	local name="${1:-}" sub="${2:-}"
-	[ -n "$name" ] && [ -n "$sub" ] || die "usage: vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID | hop hysteria2 on [FROM-TO] | off | custom ID --name N --kind vpn|service [--ports \"udp 1 tcp 2\"] [--unit U] (--file F | --url U)"
+	[ -n "$name" ] && [ -n "$sub" ] || die "usage: vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID | hop hysteria2 on [FROM-TO] | off | count on|off|status | custom ID --name N --kind vpn|service [--ports \"udp 1 tcp 2\"] [--unit U] (--file F | --url U)"
 	shift 2
 	local range="${3:-20000-20199}"
 	if [ "$sub" = hop ]; then
 		[ "${1:-}" = hysteria2 ] && [[ "${2:-}" =~ ^(on|off)$ ]] && [[ "$range" =~ ^[0-9]{4,5}-[0-9]{4,5}$ ]] && { [ $# -le 2 ] || { [ $# -eq 3 ] && [ "$2" = on ]; }; } \
 			|| die "usage: vpn-sync addon <server> hop hysteria2 on [FROM-TO] | off"
 	fi
+	if [ "$sub" = count ]; then [[ "${1:-}" =~ ^(on|off|status)$ ]] && [ $# -eq 1 ] || die "usage: vpn-sync addon <server> count on | off | status"; fi
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	local sudo; sudo=$(sudo_prefix)
 	need_tool "$name" vpn-addon "can't install add-ons yet: its server tools are too old"
@@ -3643,6 +3651,13 @@ addon_cmd() {
 			"$0" "$name" >/dev/null 2>&1 || true     # its device links to the Desktop
 			if [ "$2" = on ]; then echo "HOP=$range"; else echo "HOP=off"; fi
 			;;
+		count)
+			remote "grep -q 'vpn-addon count' /usr/local/sbin/vpn-addon" </dev/null || too_old "$name"
+			if [ "$id" = status ]; then remote "${sudo}/usr/local/sbin/vpn-addon count status" </dev/null; return; fi
+			remote "${sudo}/usr/local/sbin/vpn-addon count $id" </dev/null 2>&1 | prefix_stream || rc=1
+			[ $rc -eq 0 ] || die "counting on $name wasn't changed"
+			echo "COUNT=$id"
+			;;
 		custom)
 			[[ "$id" =~ $ADDON_RE ]] || die "id: 2-24 of a-z 0-9 -, starting with a letter"
 			shift
@@ -3673,7 +3688,7 @@ addon_cmd() {
 			fw_open_all
 			echo "INSTALLED=$id"
 			;;
-		*) die "unknown: $sub (catalog, list, install, uninstall, info, hop, custom)" ;;
+		*) die "unknown: $sub (catalog, list, install, uninstall, info, hop, count, custom)" ;;
 	esac
 }
 
@@ -3928,6 +3943,7 @@ backup_show() { # a manifest on stdin, as readable lines
 		$1=="alerts" {print "  alerts to " ($2 == "telegram" ? "Telegram" : $2 == "webhook" ? "a webhook" : $2)} $1=="device" {d = d (d ? ", " : "") $2}
 		$1=="watch" {gsub(",", ", ", $2); print "  watching " $2} $1=="heartbeat" {print "  a heartbeat"}
 		$1=="ddns" {print "  dynamic DNS: " $3 " (" ($2 == "duckdns" ? "DuckDNS" : "Cloudflare") ")"}
+		$1=="count" && $2=="on" {print "  each device'"'"'s data counted on Hysteria2, Shadowsocks and TUIC"}
 		$1=="left-out" {$1=""; l = l (l ? "," : "") $0}
 		END {if (d) print "  devices: " d; if (l) print "  not in it:" l}'
 }
@@ -5136,10 +5152,11 @@ _vpn_sync() {
 		networks) compadd -- --raw ;;
 		status|reboot) ;;
 		addon)
-			if (( CURRENT == 4 )); then compadd catalog list install uninstall info hop custom
+			if (( CURRENT == 4 )); then compadd catalog list install uninstall info hop count custom
 			elif (( CURRENT == 5 )) && [[ $b == (install|uninstall|info) ]]; then compadd ${(f)"$(vpn-sync completion addons 2>/dev/null)"}
 			elif (( CURRENT == 5 )) && [[ $b == hop ]]; then compadd hysteria2
 			elif (( CURRENT == 6 )) && [[ $b == hop ]]; then compadd on off
+			elif (( CURRENT == 5 )) && [[ $b == count ]]; then compadd on off status
 			elif [[ $b == install ]]; then compadd -- --port
 			elif [[ $b == custom ]]; then compadd -- --name --kind --ports --unit
 			fi ;;
@@ -6899,6 +6916,10 @@ menu_addons() {
 	H "Hysteria2"
 	E "Port hopping…" "a range of UDP ports led to its own, named in its links" 'addon "$SRV" hop hysteria2 on; maybe FROM-TO "The range of UDP ports. Empty: 20000-20199"'
 	E "No port hopping" "" 'addon "$SRV" hop hysteria2 off'
+	H "Each device's data on Hysteria2, Shadowsocks and TUIC"
+	E "Count it" "like the other VPNs': usage, limits, pauses. A small counter runs on the server" 'addon "$SRV" count on'
+	E "Don't count it" "the counter goes, and they start again for a moment" 'addon "$SRV" count off; sure "Stop counting? Their data is no longer in usage and limits."'
+	E "Is it counted?" "and what the counter uses" 'addon "$SRV" count status'
 	H "Your own"
 	E "Install a script of your own…" "it runs as root; VPN Sync then manages its services and ports" 'addon "$SRV" custom; arg ID "An id for it: 2-24 of a-z, 0-9 and -, starting with a letter"; lit --name; arg NAME "Its name"; lit --kind; pick "What is it?" vpn service; opt --ports PORTS "The ports it listens on, like udp 51820 tcp 8080. Empty: none"; opt --unit UNIT "Its systemd unit. Empty: none"; optfile --file FILE "The script: type its path or drag the file here. Empty: it comes from an address"; opt --url URL "Or its https address. Empty when it is a file"; flags --no-snapshot "no cloud snapshot first"; sure "Run this script as root on $SRV?"'
 }
@@ -7307,6 +7328,14 @@ tui_zh() {
 	'Port hopping…') REPLY='端口跳跃…' ;;
 	'a range of UDP ports led to its own, named in its links') REPLY='一段 UDP 端口转到它自己的端口，并写进它的链接' ;;
 	'No port hopping') REPLY='不要端口跳跃' ;;
+	'Each device'\''s data on Hysteria2, Shadowsocks and TUIC') REPLY='Hysteria2、Shadowsocks 和 TUIC 上每台设备的流量' ;;
+	'Count it') REPLY='统计' ;;
+	'like the other VPNs'\'': usage, limits, pauses. A small counter runs on the server') REPLY='和其他 VPN 一样：用量、限额、暂停。服务器上会运行一个小的计数程序' ;;
+	'Don'\''t count it') REPLY='不统计' ;;
+	'the counter goes, and they start again for a moment') REPLY='计数程序会被移除，它们会短暂重启' ;;
+	'Stop counting? Their data is no longer in usage and limits.') REPLY='停止统计？它们的流量将不再计入用量和限额。' ;;
+	'Is it counted?') REPLY='有没有在统计？' ;;
+	'and what the counter uses') REPLY='以及计数程序占用多少' ;;
 	'Your own') REPLY='你自己的' ;;
 	'Install a script of your own…') REPLY='安装你自己的脚本…' ;;
 	'it runs as root; VPN Sync then manages its services and ports') REPLY='它以 root 身份运行；之后由 VPN Sync 管理它的服务和端口' ;;
