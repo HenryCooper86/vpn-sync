@@ -12,7 +12,9 @@ the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
   - Above the tabs: the server's ports (OpenVPN, WireGuard, Reality, SSH) and the Check Profiles
     card: whether the profiles use the server's current IP (Update Profiles runs
     `vpn-endpoint-sync`), and the devices added, removed or given new profiles since the last
-    check (from `vpn-export-profiles --hashes`; the fingerprints are kept on the phone).
+    check (from `vpn-export-profiles --hashes`; the fingerprints are kept on the phone). When the server has
+    IPv6 on, the card also says so (`vpn-endpoint-sync --dry-run` prints `IPV6=`). Turning IPv6 on or off is done
+    on the Mac or with `vpn-sync ipv6`.
   - Each port has a dot: green when that VPN answers a real handshake from the phone's Wi-Fi or
     cellular (not through a VPN), orange when it doesn't while the server's other ports do
     (probably blocked on this network), grey when the VPN isn't running. The keys the

@@ -91,6 +91,22 @@ English | [简体中文](guide.zh-CN.md)
   again needs its profile once) and leaves the name where it points. The token stays on the server, readable by
   root only. If moving the name fails, the server tries again every 15 minutes and alerts you once. On some
   networks in China duckdns.org names don't always resolve; a domain of your own is more reliable there.
+- **IPv6** (**Edit Server…** → IPv6 on the Mac, *server* → IPv6 in the menus, or `vpn-sync ipv6`): off by default.
+  Turned on, the server finds its public IPv6 address and checks that it is its own and global, every VPN it
+  has listens on IPv6 as well (OpenVPN listens on both; WireGuard, AmneziaWG and the sing-box add-ons already
+  did; Xray/Reality is changed to listen on all addresses), and its firewall opens the VPN ports for IPv6. On
+  Lightsail, VPN Sync opens the same ports in Lightsail's separate IPv6 firewall too, and closes them again
+  with **Off**. **Without dynamic DNS**, OpenVPN profiles get the IPv6 address as a second `remote` line, tried
+  after the IPv4 one, and each device needs its new OpenVPN profile once. WireGuard profiles and the VLESS,
+  Hysteria2, TUIC, Shadowsocks and AmneziaWG links hold one address only, so they stay on IPv4. **With dynamic
+  DNS** the name gets an IPv6 (AAAA) record next to its IPv4 one, kept up to date, and no profile changes: the
+  name leads to both, so every profile and link can use either. Turning it on restarts OpenVPN and Xray once,
+  so connected devices reconnect. All or none: if a step fails, everything is put back. **Off** undoes all of
+  it: the AAAA record is removed, OpenVPN listens as before and the profiles are IPv4 only again. A server
+  without a public IPv6 address can't turn it on and keeps working as before. If the server's IPv6 address
+  changes, it rewrites its profiles (or the AAAA record) by itself every 15 minutes, like it does for IPv4, and
+  `vpn-sync doctor` says when IPv6 is on but the address no longer matches. The provider's firewall must allow
+  IPv6 for the VPN ports; VPN Sync does it on Lightsail, elsewhere it's yours to open.
 - **China direct** (**Make China-Direct Profiles…** in a device's menu, or `vpn-sync split`): a WireGuard and
   an OpenVPN profile that send most Chinese addresses (about 90%) past the VPN, from the Mac's country table.
   They're files, too big for a QR code, and a sync keeps them current. With the WireGuard one, other private
@@ -176,7 +192,8 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 
 - **In it:** OpenVPN's certificates, WireGuard's peers, the devices' profiles, Reality, Hysteria2,
   Shadowsocks 2022, TUIC and AmneziaWG with their users, AdGuard Home's settings, the server alerts with the
-  servers watched and the heartbeat, dynamic DNS with its token, and the limits, last days, pauses and usage.
+  servers watched and the heartbeat, dynamic DNS with its token, whether IPv6 is on, and the limits, last days,
+  pauses and usage.
   Security updates, fail2ban, BBR and Netdata are installed again.
 - **Not in it:** subscription addresses (they have the server's address in them), your own scripts, the
   24-hour report, and AdGuard Home's statistics and query log. It says what you had, so you can set it up again.
@@ -194,12 +211,15 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
   shut it down: while it has the name on, it takes it back within 15 minutes. If the name can't be moved, the
   profiles get the new IP and the restore says so; turned on again with the same name, the devices' profiles
   work as they are.
+- **With IPv6** in the backup, it is turned on again before dynamic DNS, which then gives the name the new
+  server's IPv6 address. A server without a public IPv6 address says so and the restore goes on without it.
 - **AmneziaWG** is installed first (about 5 minutes where its module has to be built). On a server that can't
   take it, the rest is restored and it says why; installed later, it gives its devices new profiles.
   **AdGuard Home** gets the backup's settings if it answers with them; else it keeps its own and says so.
   **Alerts** come from the new server under its own name.
-- A backup with AmneziaWG, AdGuard Home, Netdata, alerts, a heartbeat or dynamic DNS needs VPN Sync 1.6.0 or
-  later to restore; older versions refuse it before they change anything.
+- A backup with AmneziaWG, AdGuard Home, Netdata, alerts, a heartbeat, dynamic DNS or IPv6 needs VPN Sync 1.6.0
+  or later to restore; older versions refuse it before they change anything. VPN Sync 1.6.0 restores one with
+  IPv6 and leaves IPv6 off.
 - **A server that has VPNs** is left alone unless you add `--replace`. Its devices then are those in the
   backup: ones added since stop working, and ones removed since work again. Reality and add-ons that
   aren't in the backup keep the users they have. What was there is kept in
@@ -322,6 +342,7 @@ vpn-sync update <server> status | check [--now] | apply xray|sing-box|all | secu
 vpn-sync reality <server> status | site HOST | xhttp on [port] | off
 vpn-sync ssh-port <server> status | on [port] | off
 vpn-sync ddns <server> status | duckdns <name> | cloudflare <host name> | off    a name that follows the IP
+vpn-sync ipv6 <server> status | on | off     also reachable over the server's IPv6 address
 vpn-sync sub <server> invite <device> [--hours N] | uninvite <device> | invites
 vpn-sync ports [server...]                 ports, and each device's port
 vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port> | reality <port>
@@ -479,6 +500,7 @@ Ctrl-C stops a command and returns to the menu. The menus are in English or Chin
 | The connection report, up to 7 days | **24-Hour Report…**, with 24 hours, 3 days or 7 | *server* → Reports | `vpn-sync report --hours N` |
 | Ports, and the cloud's firewall | **Ports** → Change Ports…, Allow Them in the Lightsail Firewall | *server* → Ports | `vpn-sync ports` |
 | Dynamic DNS: a name that follows the IP | **Manage Servers…** → Edit… → Dynamic DNS | *server* → Dynamic DNS | `vpn-sync ddns` |
+| Also reach the server over IPv6 | **Manage Servers…** → Edit… → IPv6 | *server* → IPv6 | `vpn-sync ipv6` |
 | Start, stop, restart a VPN or an add-on's service | the VPN's menu; **Power** | *server* → Services | `vpn-sync service` |
 | Add-ons | **+** next to the VPNs | *server* → Add-ons | `vpn-sync addon` |
 | Subscription address, setup link, one address for several servers | **Subscription Address…** | *device* → Its address, Add it to an address on another server… | `vpn-sync sub` |
@@ -542,7 +564,8 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   with a heartbeat fetches the address you gave it every 5 minutes.
   With dynamic DNS on, the server talks to its provider (DuckDNS or Cloudflare's API) when its IP changes and
   once a day, and when you turn it on it asks public DNS resolvers (Cloudflare's and Google's, over HTTPS) whether
-  the name leads to it.
+  the name leads to it. With IPv6 on, the server also asks a public address service over IPv6 (api6.ipify.org,
+  then ipv6.icanhazip.com) for its IPv6 address.
 - **A newer VPN Sync:** once a day while the Mac app is open, it asks GitHub's public list of releases
   (api.github.com) for the number of the newest one, so that it can say when one is out. Nothing is sent but that
   request: no account, no token, nothing about you or your servers. **Settings → General → Check for new versions**
@@ -597,6 +620,8 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
 - **A WireGuard device** counts as connected while its last handshake is under 3 minutes old.
 - **Phones and TVs** can't be updated remotely: after an IP change they need their profile again, unless
   dynamic DNS is on and their profile has the name.
+- **IPv6 and profiles:** without dynamic DNS only OpenVPN profiles hold the IPv6 address (as a second one, after
+  the IPv4 address). WireGuard profiles and the links stay on IPv4.
 - **macOS** asks once for access to the Desktop folder and for notifications.
 
 ### IKEv2 (IPsec)

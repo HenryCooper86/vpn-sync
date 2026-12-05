@@ -40,6 +40,7 @@
 - **检查**会对比服务器上的配置文件与你的副本，并列出同步会改动什么。
 - **新 IP：** 服务器会在开机时以及每 15 分钟自行重写配置文件。Mac 会拉取新副本并修复 OpenVPN Connect。配置了 Lightsail 密钥时，它会自动找到新 IP。
 - **动态 DNS**（Mac 上的**编辑服务器…**，或 `vpn-sync ddns`）：配置文件和链接里用域名代替 IP，域名来自 [DuckDNS](https://www.duckdns.org) 或你自己放在 Cloudflare 上的域名。服务器会在开机时以及每 15 分钟把域名指向它的新 IP，所以 IP 变化后，设备继续使用已有的配置文件，不需要重写任何东西。开启时，服务器先把域名指向自己，等到这台服务器的解析器和一个公共解析器都确认之后，才会让每个配置文件、链接、设置页面和订阅地址都用上这个域名，要么全部，要么都不改。在 IP 变化之前，设备继续使用已有的配置文件，之后每台设备需要一次新的配置文件。**关闭**会把 IP 放回所有地方（每台设备又需要一次配置文件），域名指向哪里就保持原样。令牌保存在服务器上，仅 root 可读。如果移动域名失败，服务器每 15 分钟重试一次，并只提醒你一次。在中国的某些网络上，duckdns.org 的域名不一定能解析；用你自己的域名在那里更可靠。
+- **IPv6**（Mac 上的**编辑服务器…** → IPv6，菜单里的*服务器* → IPv6，或 `vpn-sync ipv6`）：默认关闭。开启时，服务器会找到自己的公网 IPv6 地址，并确认它是服务器自己的全球地址；它的每个 VPN 也会监听 IPv6（OpenVPN 同时监听两种地址；WireGuard、AmneziaWG 和 sing-box 附加组件本来就支持；Xray/Reality 改为监听所有地址），服务器的防火墙会为 IPv6 放行 VPN 端口。在 Lightsail 上，VPN Sync 还会在 Lightsail 单独的 IPv6 防火墙里放行同样的端口，**关闭**时再关上。**没有动态 DNS 时**，OpenVPN 配置文件会多一行 IPv6 地址的 `remote`，在 IPv4 地址之后尝试，每台设备需要换一次新的 OpenVPN 配置文件。WireGuard 配置文件以及 VLESS、Hysteria2、TUIC、Shadowsocks 和 AmneziaWG 的链接只能写一个地址，所以仍用 IPv4。**有动态 DNS 时**，域名会在 IPv4 记录旁多一条 IPv6（AAAA）记录并保持更新，所有配置文件都不用改：域名同时指向两个地址，每个配置文件和链接都可以用任意一个。开启会让 OpenVPN 和 Xray 各重启一次，已连接的设备会重新连接。要么全部完成，要么全部不做：某一步失败时，一切都会恢复原状。**关闭**会撤销所有这些：AAAA 记录被删除，OpenVPN 恢复原来的监听方式，配置文件又只用 IPv4。没有公网 IPv6 地址的服务器无法开启，也照常使用。服务器的 IPv6 地址变化时，它会像处理 IPv4 一样，每 15 分钟自己重写配置文件（或 AAAA 记录）；IPv6 已开启但地址不再一致时，`vpn-sync doctor` 会提示。服务商的防火墙必须放行 VPN 端口的 IPv6；在 Lightsail 上 VPN Sync 会替你放行，其他地方需要你自己放行。
 - **中国直连**（设备菜单中的**生成中国直连配置文件…**，或 `vpn-sync split`）：生成一份 WireGuard 和一份 OpenVPN 配置，让大部分中国地址（约 90%）不经过 VPN，依据 Mac 上的国家数据表。它们是文件，内容太大，无法用二维码；同步时会自动更新。使用其中的 WireGuard 配置时，无法通过 VPN 访问其他私有网络。
 - **每台设备一个地址：** 见[订阅](#订阅)。
 
@@ -88,14 +89,15 @@ vpn-sync backup tokyo ~/tokyo.vpnbackup
 vpn-sync restore osaka ~/tokyo.vpnbackup
 ```
 
-- **包含：** OpenVPN 证书、WireGuard 对端、设备的配置文件，Reality、Hysteria2、Shadowsocks 2022、TUIC 和 AmneziaWG 及其用户，AdGuard Home 的设置，服务器提醒及所监视的服务器和心跳，带令牌的动态 DNS，以及限额、最后一天、暂停状态和用量。安全更新、fail2ban、BBR 和 Netdata 会重新安装。
+- **包含：** OpenVPN 证书、WireGuard 对端、设备的配置文件，Reality、Hysteria2、Shadowsocks 2022、TUIC 和 AmneziaWG 及其用户，AdGuard Home 的设置，服务器提醒及所监视的服务器和心跳，带令牌的动态 DNS，IPv6 是否开启，以及限额、最后一天、暂停状态和用量。安全更新、fail2ban、BBR 和 Netdata 会重新安装。
 - **不包含：** 订阅地址（其中带有服务器的地址）、你自己的脚本、24 小时报告，以及 AdGuard Home 的统计和查询日志。它会列出你原来用过哪些，方便重新设置。
 - **口令**不会保存在服务器或文件中（如果在“设置”里使用，Mac 的钥匙串中有一份），没有它就无法打开文件。如果文件被改动或口令错误，会在解密之前就拒绝。
 - **恢复**需要一台已添加到 VPN Sync 的服务器。它会在相同端口上安装相同的 VPN，放回密钥和设备，并把新 IP 写入每个配置文件。如果有 VPN 无法启动，服务器会恢复原状。
 - **设备会自动重连**的情况：新服务器接管了原来的静态 IP（如 Lightsail 或 EC2），或配置文件使用域名并且你在一周内将它指向新服务器。否则设备需要新的配置文件。如果 IP 直接设在服务器自己的网卡上，请在恢复之前先迁移 IP。
 - **备份中有动态 DNS** 时，新服务器会在恢复的最后一步接管域名（需几分钟），设备用已有的配置文件重新连接。请在旧服务器上关闭动态 DNS，或将它关机：只要它开着动态 DNS，就会在 15 分钟内把域名抢回去。如果域名无法移动，配置文件会改用新 IP，恢复时会说明；再用同一个域名开启后，设备的配置文件无需更改即可使用。
+- **备份中开启了 IPv6** 时，恢复会在动态 DNS 之前重新开启它，之后域名也会指向新服务器的 IPv6 地址。没有公网 IPv6 地址的服务器会说明这一点，恢复照常继续。
 - **AmneziaWG** 最先安装（需要编译模块的服务器上约 5 分钟）。在不支持它的服务器上，其余内容照常恢复，并说明原因；以后再安装时，它的设备会得到新的配置文件。**AdGuard Home** 如果能用备份的设置响应，就采用这些设置；否则保留自己的设置，并说明。**提醒**由新服务器以它自己的名称发出。
-- 含有 AmneziaWG、AdGuard Home、Netdata、提醒、心跳或动态 DNS 的备份，需要 VPN Sync 1.6.0 或更高版本才能恢复；旧版本会在做任何更改之前拒绝它。
+- 含有 AmneziaWG、AdGuard Home、Netdata、提醒、心跳、动态 DNS 或 IPv6 的备份，需要 VPN Sync 1.6.0 或更高版本才能恢复；旧版本会在做任何更改之前拒绝它。VPN Sync 1.6.0 恢复含有 IPv6 的备份时，IPv6 保持关闭。
 - **已有 VPN 的服务器**不会被改动，除非加上 `--replace`。之后它的设备以备份为准：备份之后添加的设备会失效，之后删除的设备会重新可用。备份中没有的 Reality 和附加组件会保留现有用户。原有内容保存在 `/root/vpn-sync-backups/before-restore-….tar.gz`（未加密，仅 root 可读；可在服务器上用 `vpn-backup restore` 恢复）。
 - 新服务器正常后，请关闭旧服务器。两台同时运行时，同一组密钥对两台都有效。
 
@@ -182,6 +184,7 @@ vpn-sync update <server> status | check [--now] | apply xray|sing-box|all | secu
 vpn-sync reality <server> status | site HOST | xhttp on [port] | off
 vpn-sync ssh-port <server> status | on [port] | off
 vpn-sync ddns <server> status | duckdns <name> | cloudflare <host name> | off    a name that follows the IP
+vpn-sync ipv6 <server> status | on | off     also reachable over the server's IPv6 address
 vpn-sync sub <server> invite <device> [--hours N] | uninvite <device> | invites
 vpn-sync ports [server...]                 ports, and each device's port
 vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port> | reality <port>
@@ -271,6 +274,7 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
 | 连接报告，最长 7 天 | **24 小时报告…**，可选 24 小时、3 天或 7 天 | *服务器* → 报告 | `vpn-sync report --hours N` |
 | 端口和云服务商的防火墙 | **端口** → 更改端口…、在 Lightsail 防火墙中放行这些端口 | *服务器* → 端口 | `vpn-sync ports` |
 | 动态 DNS：随 IP 变化的域名 | **管理服务器…** → 编辑… → 动态 DNS | *服务器* → 动态 DNS | `vpn-sync ddns` |
+| 同时通过 IPv6 连接服务器 | **管理服务器…** → 编辑… → IPv6 | *服务器* → IPv6 | `vpn-sync ipv6` |
 | 启动、停止、重启某个 VPN 或附加组件的服务 | VPN 的菜单；**电源** | *服务器* → 服务 | `vpn-sync service` |
 | 附加组件 | VPN 旁边的 **+** | *服务器* → 附加组件 | `vpn-sync addon` |
 | 订阅地址、设置链接、多台服务器共用一个地址 | **订阅地址…** | *设备* → 它的地址、把它加到另一台服务器上的地址里… | `vpn-sync sub` |
@@ -322,7 +326,7 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具，`
 ## 隐私与安全
 
 - **只连接你的服务器：** 使用固定主机密钥的 SSH。VPN Sync 没有账号，没有自己的服务器，也没有遥测。
-- **它还会连接：** 添加密钥后的 Lightsail，以及添加了令牌的 Hetzner、DigitalOcean 或 Vultr。没有给令牌的服务商，不会收到任何内容。服务器会向公共服务查询自己的 IP（checkip.amazonaws.com，其次是 ipify.org 或 no-ip.com），并从其开发者和 GitHub 下载你安装的软件。订阅使用 Let's Encrypt。Mac 大约每月从 GitHub 更新一次国家数据表。被你设为监视另一台服务器的服务器，每分钟会连接那台服务器的 SSH 端口（不发送任何内容），设有心跳的服务器每 5 分钟获取你给它的地址。开启动态 DNS 后，服务器会在 IP 变化时以及每天一次与它的提供商（DuckDNS 或 Cloudflare 的 API）通信，开启时还会向公共 DNS 解析器（Cloudflare 和 Google 的，经 HTTPS）询问域名是否指向它。
+- **它还会连接：** 添加密钥后的 Lightsail，以及添加了令牌的 Hetzner、DigitalOcean 或 Vultr。没有给令牌的服务商，不会收到任何内容。服务器会向公共服务查询自己的 IP（checkip.amazonaws.com，其次是 ipify.org 或 no-ip.com），并从其开发者和 GitHub 下载你安装的软件。订阅使用 Let's Encrypt。Mac 大约每月从 GitHub 更新一次国家数据表。被你设为监视另一台服务器的服务器，每分钟会连接那台服务器的 SSH 端口（不发送任何内容），设有心跳的服务器每 5 分钟获取你给它的地址。开启动态 DNS 后，服务器会在 IP 变化时以及每天一次与它的提供商（DuckDNS 或 Cloudflare 的 API）通信，开启时还会向公共 DNS 解析器（Cloudflare 和 Google 的，经 HTTPS）询问域名是否指向它。开启 IPv6 后，服务器还会经 IPv6 向公共地址服务（api6.ipify.org，其次是 ipv6.icanhazip.com）询问自己的 IPv6 地址。
 - **更新的 VPN Sync：** Mac 应用打开时每天一次，向 GitHub 的公开发布列表（api.github.com）询问最新一版的编号，以便在有新版本时告诉你。除这个请求外不发送任何东西：没有账号，没有令牌，没有关于你或你的服务器的任何信息。**设置 → 通用 → 检查新版本**可以把它关掉：应用不再询问，它替你运行的命令也不再询问。在终端里，`vpn-sync version --latest` 和 `vpn-sync doctor` 在你运行时才询问；`doctor` 3 秒后放弃，无法询问时不显示任何内容。iPhone 应用从不询问。
 - **国旗**来自这个离线数据表，不会在线查询任何设备地址。
 - **设备上的记录：** 出问题时（命令失败、连接被拒绝、备份没有做成），应用会向这台 Mac 或 iPhone 的系统日志写一行。服务器名称在那里标为私密，不会写入任何密钥、口令或地址。没有任何内容离开设备。在 Mac 上：`log show --last 1h --info --predicate 'subsystem == "local.vpn-sync"'`，或用“控制台”。在 iPhone 上：用线缆连接的 Mac 上的“控制台”，在搜索栏中输入 `subsystem:local.vpnsync.phone`。
@@ -347,6 +351,7 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具，`
 - **OpenVPN 速度**随状态文件每分钟更新一次，连接则在几秒内显示。
 - **WireGuard 设备**最近一次握手距今不到 3 分钟时，视为已连接。
 - **手机和电视**无法远程更新：IP 变化后需要重新导入配置文件，除非开启了动态 DNS 且它们的配置文件里是域名。
+- **IPv6 与配置文件：** 没有动态 DNS 时，只有 OpenVPN 配置文件带有 IPv6 地址（作为第二个地址，排在 IPv4 地址之后）。WireGuard 配置文件和链接仍只用 IPv4。
 - **macOS** 会请求一次访问桌面文件夹和发送通知的权限。
 
 ### IKEv2（IPsec）
