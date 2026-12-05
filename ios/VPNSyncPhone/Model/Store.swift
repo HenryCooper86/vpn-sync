@@ -529,7 +529,7 @@ final class Store: ObservableObject {
         if !closed.isEmpty { notes.append(String(localized: "Its VPN ports are closed in the \(label) firewall until it starts again: \(closed.joined(separator: listSep)). SSH stays open.")) }
         if !failed.isEmpty {
             notes.append(c.provider == .lightsail
-                ? String(localized: "Couldn't close \(failed.joined(separator: listSep)) in the Lightsail firewall. Check the key's policy (VPN Sync on the Mac: Settings → Lightsail).")
+                ? String(localized: "Couldn't close \(failed.joined(separator: listSep)) in the Lightsail firewall. Check the key's policy (VPN Sync on the Mac: Settings → Cloud).")
                 : String(localized: "Couldn't close \(failed.joined(separator: listSep)) in the \(label) firewall. Check the token's permissions (VPN Sync on the Mac: Settings → Cloud)."))
         }
         return notes
@@ -541,7 +541,7 @@ final class Store: ObservableObject {
         let label = c.provider.label
         let saved = closedRules(name)
         let help = c.provider == .lightsail
-            ? String(localized: "Open them on the instance's Networking tab, or check the key's policy (VPN Sync on the Mac: Settings → Lightsail).")
+            ? String(localized: "Open them on the instance's Networking tab, or check the key's policy (VPN Sync on the Mac: Settings → Cloud).")
             : String(localized: "Open them in the firewall at \(label), or check the token's permissions (VPN Sync on the Mac: Settings → Cloud).")
         guard let fws = try? await c.firewalls() else {
             return saved.isEmpty ? [] : [String(localized: "Couldn't open \(saved.map(\.label).joined(separator: listSep)) in the \(label) firewall.") + " " + help]

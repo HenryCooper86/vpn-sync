@@ -49,7 +49,7 @@ enum LightsailError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notAllowed(let perm):
-            return String(localized: "This AWS key isn't allowed to call lightsail:\(perm). Add it to the key's policy (VPN Sync on the Mac: Settings → Lightsail).")
+            return String(localized: "This AWS key isn't allowed to call lightsail:\(perm). Add it to the key's policy (VPN Sync on the Mac: Settings → Cloud).")
         case .api(let m): return "Lightsail: \(m)"
         }
     }
