@@ -132,13 +132,22 @@ snapshot() {
 }
 done_ok() { trap - EXIT INT TERM HUP; rm -rf "${SNAP:?}"; SNAP=""; }
 back() {
-	local rc=$? u ip
+	local rc=$? u ip hop was_hop
 	[[ -n "$SNAP" ]] || return 0
 	trap '' INT TERM HUP
 	echo "vpn-ipv6: stopped half way; everything goes back as it was (a copy is in $SNAP)" >&2
 	rm -f "$IPV6_CONF.new"
+	hop=$(ipv6_get hop); was_hop=$(awk -F= '$1=="hop" { sub(/^[^=]*=/, ""); print; exit }' <<< "$WAS_CONF")
+	if [[ "$hop" != "$was_hop" ]]; then
+		[[ -z "$hop" ]] || { firewall-cmd -q --remove-rich-rule="$hop"; firewall-cmd -q --permanent --remove-rich-rule="$hop"; } 2>/dev/null || true
+		[[ -z "$was_hop" ]] || { firewall-cmd -q --add-rich-rule="$was_hop"; firewall-cmd -q --permanent --add-rich-rule="$was_hop"; } 2>/dev/null || true
+	fi
 	if [[ -n "$WAS_CONF" ]]; then install -d -m 755 "${IPV6_CONF%/*}"; printf '%s\n' "$WAS_CONF" > "$IPV6_CONF"; else rm -f "$IPV6_CONF"; fi
-	tar -xpPf "$SNAP/files.tar" 2>/dev/null || echo "  ! not every file could be put back (they are in $SNAP)" >&2
+	if ! tar -xpPf "$SNAP/files.tar" 2>/dev/null; then
+		echo "  ! not every file could be put back (they are in $SNAP): making the profiles as the settings say" >&2
+		ip=$(public_ipv4 2>/dev/null || true)
+		"$SBIN/vpn-endpoint-sync" ${ip:+--ip "$ip"} >/dev/null 2>&1 || echo "  ! that didn't work either: run vpn-endpoint-sync" >&2
+	fi
 	if [[ "$WAS_UNIT" != "$(cat "$UNIT_FILE" 2>/dev/null)" ]]; then
 		fw6_drop
 		if [[ -n "$WAS_UNIT" ]]; then printf '%s\n' "$WAS_UNIT" > "$UNIT_FILE"; systemctl daemon-reload || true; systemctl enable --now "$UNIT" >/dev/null 2>&1 || true; fi
@@ -147,8 +156,6 @@ back() {
 		if [[ $u == xray.service ]]; then xray_restart >/dev/null 2>&1 || echo "  ! Xray didn't start again" >&2
 		else systemctl restart "$u" >/dev/null 2>&1 || echo "  ! $u didn't start again" >&2; fi
 	done
-	ip=$(public_ipv4 2>/dev/null || true)
-	"$SBIN/vpn-endpoint-sync" ${ip:+--ip "$ip"} >/dev/null 2>&1 || echo "  ! the profiles may not all be as they were: run vpn-endpoint-sync" >&2
 	if [[ $DNS == 1 ]]; then "$SBIN/vpn-ddns" ipv6 >/dev/null 2>&1 || echo "  ! dynamic DNS's IPv6 record may not be as it was" >&2; fi
 	exit $(( rc == 0 ? 1 : rc ))
 }
