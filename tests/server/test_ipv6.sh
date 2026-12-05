@@ -114,11 +114,31 @@ cp /repo/server/lib/* /usr/local/lib/vpn-sync/; cp /repo/server/addons/*.sh /usr
 L=/usr/local/lib/vpn-sync P=/root/vpn-setup O=/etc/openvpn/server PKI=/etc/openvpn/server/easy-rsa/pki A=/etc/vpn-sync/addons X=/usr/local/etc/xray
 TOK=0123456789abcdef-TOKEN-fedcba9876543210
 : > /run/calls; : > /run/updates; : > /run/fail
+fw6rules() { grep -c "^filter INPUT\|^nat " /run/ip6rules; }          # (the rules this tool puts in)
+# a reader of the tools' output that goes away (an SSH session that drops): at the call or request /run/killat names
+bin dropreader <<'X'
+#!/bin/bash
+[ -s /run/killat ] && [ "$1" = "$(cat /run/killat)" ] || exit 0
+while [ ! -s /run/reader ]; do sleep 0.1; done
+kill "$(cat /run/reader)"; while kill -0 "$(cat /run/reader)" 2>/dev/null; do sleep 0.1; done
+: > /run/killat
+X
 bin systemctl <<'X'
 #!/bin/bash
 echo "$*" >> /run/calls
 case "$*" in *firewalld*|is-active*) exit 3 ;; esac
+dropreader "$*"
 for u in $(cat /run/fail); do [[ "$*" == "restart $u" ]] && exit 1; done
+# the firewall's unit, as systemd runs it: its ExecStart lines, and when one fails (or it stops) its ExecStopPost lines;
+# a unit that failed isn't stopped again by disable --now (/run/nopost: and its ExecStopPost lines didn't run either)
+U=/etc/systemd/system/vpn-ipv6-iptables.service
+stopposts() { while IFS= read -r l; do c=${l#*=}; c=${c#-}; $c; done < <(grep '^ExecStop' $U); }
+case "$*" in
+"enable --now vpn-ipv6-iptables.service")
+	while IFS= read -r l; do c=${l#ExecStart=}; $c || { [ -e /run/nopost ] || stopposts >/dev/null 2>&1; echo failed > /run/unit-state; exit 1; }; done < <(grep '^ExecStart' $U)
+	echo active > /run/unit-state ;;
+"disable --now vpn-ipv6-iptables.service") [ "$(cat /run/unit-state 2>/dev/null)" = active ] && stopposts >/dev/null 2>&1; echo > /run/unit-state ;;
+esac
 exit 0
 X
 # this server's IPv6 addresses (/run/ip6, a line each; the first is the one it sends from) and none else
@@ -156,7 +176,20 @@ bin logger <<'X'
 #!/bin/bash
 echo "$*" >> /run/log
 X
-for c in journalctl wg ip6tables; do echo '#!/bin/sh' | bin $c; done
+for c in journalctl wg; do echo '#!/bin/sh' | bin $c; done
+# the IPv6 firewall's rules (/run/ip6rules, a line each); /run/ip6t-failnat: the nat table isn't there
+bin ip6tables <<'X'
+#!/bin/bash
+a="$*"; a=${a#-w 5 }; t=filter
+[[ $a == "-t nat "* ]] && { t=nat; a=${a#-t nat }; }
+act=${a%% *}; key="$t ${a#* }"
+case $act in
+-I|-A) [ $t = nat ] && [ -e /run/ip6t-failnat ] && { echo "ip6tables: Table does not exist (do you need to insmod?)" >&2; exit 3; }; echo "$key" >> /run/ip6rules ;;
+-D) grep -qxF "$key" /run/ip6rules 2>/dev/null || { echo "ip6tables: Bad rule" >&2; exit 1; }
+	grep -vxF "$key" /run/ip6rules > /run/ip6rules.n; cat /run/ip6rules.n > /run/ip6rules ;;
+esac
+exit 0
+X
 # this server's resolver (/run/dns: "name address" lines)
 bin getent <<'X'
 #!/bin/bash
@@ -178,9 +211,11 @@ case "$url" in
 *checkip*) cat /run/ip ;;
 https://api6.ipify.org|https://ipv6.icanhazip.com) [ $six = 1 ] && [ -s /run/ip6pub ] || exit 7; cat /run/ip6pub ;;
 https://www.duckdns.org/update\?*)
-	q=${url#*\?}; d=$(sed 's/.*domains=\([^&]*\).*/\1/' <<< "$q"); w=${q##*&}
+	q=${url#*\?}; d=$(sed 's/.*domains=\([^&]*\).*/\1/' <<< "$q"); w=$(sed 's/^[^&]*&[^&]*&//' <<< "$q")
 	echo "duck $d $w" >> /run/updates
-	case "$w" in ip=*) point "$d.duckdns.org" "${w#ip=}" '\.' ;; ipv6=*) point "$d.duckdns.org" "${w#ipv6=}" : ;; clear=true) point "$d.duckdns.org" "" . ;; esac
+	dropreader duck
+	a=${w#ip=}; a=${a%%&*}
+	case "$w" in ip=*\&ipv6=*) point "$d.duckdns.org" "$a" '\.'; point "$d.duckdns.org" "${w#*&ipv6=}" : ;; ip=*) point "$d.duckdns.org" "$a" '\.' ;; ipv6=*) point "$d.duckdns.org" "${w#ipv6=}" : ;; clear=true) point "$d.duckdns.org" "" . ;; esac
 	echo OK ;;
 https://api.cloudflare.com/client/v4/*)
 	p=${url#https://api.cloudflare.com/client/v4}
@@ -265,6 +300,28 @@ ok "  every file as it was" "$(state)" "$before"
 ok "  OpenVPN started again as it was" "$(grep -c 'restart openvpn-server@server.service' /run/calls),$(grep -c 'restart openvpn-server@server-b.service' /run/calls)" "2,2"
 : > /run/fail
 
+# ---- a firewall rule that won't load (no nat table for IPv6): the rules before it don't stay
+: > /run/ip6rules; : > /run/unit-state; touch /run/ip6t-failnat
+vpn-ipv6 on > /run/out 2>&1
+ok "a rule fails: it all goes back, and no rule stays" "$?,$(grep -c 'stopped half way' /run/out),$(state),$(fw6rules)" "1,1,$before,0"
+touch /run/nopost; vpn-ipv6 on > /run/out 2>&1
+ok "  and when the unit's own cleaning doesn't run" "$?,$(state),$(fw6rules)" "1,$before,0"
+rm -f /run/nopost /run/ip6t-failnat
+
+# ---- the SSH session drops half way (the reader of the output goes): the server ends whole, not half done
+dropped() { # dropped KEY COMMAND...: the output goes to a reader that goes away at the call or request KEY
+	local key=$1; shift
+	rm -f /run/reader; echo "$key" > /run/killat
+	"$@" 2>&1 | bash -c 'echo $$ > /run/reader; exec cat > /dev/null'
+	return "${PIPESTATUS[0]}"
+}
+dropped "restart openvpn-server@server.service" vpn-ipv6 on
+ok "on, and the session drops after OpenVPN restarted: it all goes back" "$?,$(state),$(fw6rules)" "1,$before,0"
+vpn-ipv6 on 2>&1 | head -c 0; sleep 1
+ok "  and when the reader is gone from the start" "$(state)" "$before"
+dropped "restart xray.service" vpn-ipv6 on
+ok "  after Xray restarted" "$?,$(state)" "1,$before"
+
 # ---- on
 : > /run/calls; vpn-ipv6 on > /run/out 2>&1
 ok "on" "$?,$(tail -1 /run/out)" "0,IPV6	on	2001:db8:1::9	2001:db8:1::9	-"
@@ -299,6 +356,17 @@ mv /run/away/vpn-sync-keys $X/; mv /run/away/wg0.conf /etc/wireguard/; mv /run/a
 sed -i 's/^proto udp/proto tcp/' /run/s.conf; ovpn_mh /run/s.conf; ok "TCP: no multihome" "$(grep -c multihome /run/s.conf)" 0
 sed -i 's/^proto tcp/proto udp/' /run/s.conf; ovpn_mh /run/s.conf; ok "  UDP again: it's back" "$(cmp -s /run/s.conf $O/server.conf && echo same)" same
 
+# ---- OpenVPN's settings after a restore by tools that kept the marker and not what it means
+printf '# vpn-sync IPv6, was: local 10.0.0.5\nlocal 10.0.0.5\nport 1194\nproto udp\n# vpn-sync IPv6: multihome\nmultihome\n' > /run/old.conf
+ovpn_v6 on /run/old.conf
+ok "a marker over \"local A\": it listens on both, with one marker" "$?,$(head -2 /run/old.conf | paste -sd'|'),$(grep -c 'vpn-sync IPv6, was' /run/old.conf),$(grep -c '^local' /run/old.conf),$(grep -c '^multihome' /run/old.conf)" "0,# vpn-sync IPv6, was: local 10.0.0.5|local ::,1,1,1"
+ovpn_v6 off /run/old.conf; ok "  and off puts it back" "$(paste -sd'|' /run/old.conf)" "local 10.0.0.5|port 1194|proto udp"
+printf 'port 1194\nproto udp\n' > /run/old.conf; ovpn_v6 on /run/old.conf; ok "no local line at all" "$(head -2 /run/old.conf | paste -sd'|')" "# vpn-sync IPv6, was: (none)|local ::"
+# "multihome" lost in a restore (the protocol of the backup was another): again puts it back
+cp $O/server.conf /run/s.conf; sed -i '/multihome/d' $O/server.conf; : > /run/calls; vpn-ipv6 again
+ok "again: UDP with \"local ::\" has multihome again, and OpenVPN restarted" "$(cmp -s /run/s.conf $O/server.conf && echo same),$(grep -c 'restart openvpn-server@server.service' /run/calls)" "same,1"
+: > /run/calls; vpn-ipv6 again; ok "  once" "$(grep -c 'restart openvpn' /run/calls)" 0
+
 # ---- a port moves: its IPv6 rule moves with it
 sed -i 's/^ListenPort = .*/ListenPort = 51830/' /etc/wireguard/wg0.conf; vpn-ipv6 again
 ok "a VPN's new port" "$(grep -c 'dport 51830 ' $U),$(grep -c 'dport 51820 ' $U)" "2,0"
@@ -313,6 +381,17 @@ ok "  the profiles'" "$(cat $P/phone.ovpn)" "$phone0"
 ok "  the firewall's" "$(ls $U /etc/vpn-sync/ipv6.conf 2>/dev/null),$(grep -c 'disable --now vpn-ipv6-iptables.service' /run/calls)" ",1"
 ok "  everything" "$(state)" "$before"
 vpn-ipv6 off > /run/out 2>&1; ok "off again" "$?,$(head -1 /run/out)" "0,IPv6 is off"
+# an off that was cut off after it took its settings away: the next one finishes it
+vpn-ipv6 on >/dev/null 2>&1; rm -f /etc/vpn-sync/ipv6.conf
+ok "  cut off half way, what's left shows" "$(vpn-ipv6 status | cut -f2),$(grep -c 'vpn-sync IPv6' $O/server.conf)" "off,2"
+vpn-ipv6 off > /run/out 2>&1
+ok "off after one that was cut off: cleans up, and says so" "$?,$(grep -c "IPv6 is off, but turning it off was cut short: taking back what's left" /run/out),$(state),$(fw6rules)" "0,1,$before,0"
+vpn-ipv6 off > /run/out 2>&1; ok "  then it's off" "$?,$(head -1 /run/out)" "0,IPv6 is off"
+# the rules go when the unit's file is already gone
+vpn-ipv6 on >/dev/null 2>&1; rm -f $U /etc/vpn-sync/ipv6.conf; vpn-ipv6 off >/dev/null 2>&1
+ok "off with the unit's file gone: its rules are deleted" "$(fw6rules),$(state)" "0,$before"
+vpn-ipv6 on >/dev/null 2>&1; rm -f $U; vpn-ipv6 off >/dev/null 2>&1
+ok "  also when IPv6's settings are there" "$(fw6rules),$(state)" "0,$before"
 
 # ---- the addresses change (a stopped and started instance): both are followed
 vpn-ipv6 on >/dev/null 2>&1
@@ -330,7 +409,7 @@ printf '2001:db8:2::9\n' > /run/ip6
 printf 'provider=duckdns\nname=tokyo.duckdns.org\ntoken=%s\nzone=\n' "$TOK" > /etc/vpn-sync/ddns.conf; chmod 600 /etc/vpn-sync/ddns.conf
 echo tokyo.duckdns.org >> /etc/vpn-sync/ddns-names; echo "tokyo.duckdns.org 203.0.113.20" >> /run/dns
 vpn-ddns update --ip 203.0.113.20 >/dev/null 2>&1; vpn-endpoint-sync >/dev/null 2>&1
-ok "the name gets the IPv6 address too" "$(grep -c 'duck tokyo ipv6=2001:db8:2::9' /run/updates),$(awk '$1=="tokyo.duckdns.org" {print $2}' /run/dns | sort | paste -sd' ')" "1,2001:db8:2::9 203.0.113.20"
+ok "the name gets the IPv6 address too (and the IPv4 one in the same request)" "$(grep -c 'duck tokyo ip=203.0.113.20&ipv6=2001:db8:2::9' /run/updates),$(awk '$1=="tokyo.duckdns.org" {print $2}' /run/dns | sort | paste -sd' ')" "1,2001:db8:2::9 203.0.113.20"
 ok "  the profiles have the name, and no IPv6 address" "$(grep '^remote' $P/phone.ovpn | paste -sd'|'),$(grep -c 'vpn-sync: IPv6' $P/phone.ovpn $O/client-common.txt | paste -sd' ')" \
 	"remote tokyo.duckdns.org 1194|remote tokyo.duckdns.org 443 tcp,$P/phone.ovpn:0 $O/client-common.txt:0"
 ok "  status: the name leads to it" "$(vpn-ipv6 status | cut -f5)" "-"
@@ -339,9 +418,13 @@ on=$(state); : > /run/updates; vpn-ipv6 off > /run/out 2>&1
 ok "off: the IPv6 record goes, the IPv4 one stays" "$?,$(cut -d' ' -f3 /run/updates | paste -sd' '),$(awk '$1=="tokyo.duckdns.org" {print $2}' /run/dns)" "0,clear=true ip=203.0.113.20,203.0.113.20"
 ok "  the profiles as they were" "$(grep '^remote' $P/phone.ovpn | paste -sd'|')" "remote tokyo.duckdns.org 1194|remote tokyo.duckdns.org 443 tcp"
 : > /run/updates; vpn-ipv6 on > /run/out 2>&1
-ok "on with dynamic DNS" "$?,$(cat /run/updates),$(grep -c 'tokyo.duckdns.org leads to it and to the IPv4 address; the profiles stay as they are' /run/out)" "0,duck tokyo ipv6=2001:db8:2::9,1"
+ok "on with dynamic DNS" "$?,$(cat /run/updates),$(grep -c 'tokyo.duckdns.org leads to it and to the IPv4 address; the profiles stay as they are' /run/out)" "0,duck tokyo ip=203.0.113.20&ipv6=2001:db8:2::9,1"
 echo "tokyo.duckdns.org 2001:db8:9::9" >> /run/dns; sed -i '/tokyo.duckdns.org 2001:db8:2::9/d' /run/dns
 ok "  a name that leads elsewhere over IPv6" "$(vpn-ipv6 status | cut -f5)" "tokyo.duckdns.org doesn't lead to 2001:db8:2::9 over IPv6 yet"
+on=$(state)
+dropped duck vpn-ipv6 off
+ok "off with dynamic DNS, the session drops after the name was changed: back to on" "$?,$(state),$(vpn-ipv6 status | cut -f2)" "1,$on,on"
+ok "  and the name has its IPv6 address again" "$(grep -c '^tokyo.duckdns.org 2001:db8:2::9$' /run/dns)" 1
 vpn-ipv6 off >/dev/null 2>&1
 
 # ---- Cloudflare: an AAAA record next to the A record, deleted when IPv6 goes off

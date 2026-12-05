@@ -436,18 +436,20 @@ ipv6_again() {
 OVPN_V6_WAS="# vpn-sync IPv6, was:"
 OVPN_V6_MH="# vpn-sync IPv6: multihome"
 ovpn_v6() {
-	local f="$2" l rc=2
+	local f="$2" l was rc=2
 	[[ -f "$f" ]] || return 2
 	if [[ $1 == on ]]; then
-		if ! grep -q "^$OVPN_V6_WAS" "$f"; then
-			l=$(awk '$1=="local" {print $2; exit}' "$f")
-			if [[ "$l" != *:* ]]; then
-				awk -v was="$OVPN_V6_WAS" -v l="$l" '
-					l == "" && NR == 1 { print was " (none)"; print "local ::" }
-					l != "" && !done && $1 == "local" { print was " " $0; print "local ::"; done = 1; next }
-					{ print }' "$f" > "$f.vpnsync-new" && cat "$f.vpnsync-new" > "$f" || { rm -f "$f.vpnsync-new"; return 1; }
-				rm -f "$f.vpnsync-new"; rc=0
-			fi
+		# whenever it doesn't listen on "::" yet, marker or not (a backup of a server with IPv6 on, restored by tools that
+		# kept its marker and not its meaning, has "local A" below the marker): one marker line, the first one kept
+		l=$(awk '$1=="local" {print $2; exit}' "$f")
+		if [[ "$l" != "::" ]]; then
+			was=$(grep -m1 "^$OVPN_V6_WAS" "$f" || true)
+			awk -v was="$OVPN_V6_WAS" -v marker="$was" -v l="$l" '
+				BEGIN { if (l == "") { print (marker != "" ? marker : was " (none)"); print "local ::" } }
+				index($0, was) == 1 { next }
+				l != "" && !done && $1 == "local" { print (marker != "" ? marker : was " " $0); print "local ::"; done = 1; next }
+				{ print }' "$f" > "$f.vpnsync-new" && cat "$f.vpnsync-new" > "$f" || { rm -f "$f.vpnsync-new"; return 1; }
+			rm -f "$f.vpnsync-new"; rc=0
 		fi
 	elif grep -q "^$OVPN_V6_WAS\|^$OVPN_V6_MH" "$f"; then
 		awk -v was="$OVPN_V6_WAS" -v mh="$OVPN_V6_MH" '

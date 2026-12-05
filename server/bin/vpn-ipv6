@@ -74,10 +74,10 @@ fw6_text() {
 	ipt=$(command -v ip6tables) || return 0
 	while IFS=$'\t' read -r k vpn proto a b; do
 		if [[ $k == PORT ]]; then
-			rules+="ExecStart=$ipt -w 5 -I INPUT -p $proto --dport $a -j ACCEPT"$'\n'"ExecStop=$ipt -w 5 -D INPUT -p $proto --dport $a -j ACCEPT"$'\n'
+			rules+="ExecStart=$ipt -w 5 -I INPUT -p $proto --dport $a -j ACCEPT"$'\n'"ExecStopPost=-$ipt -w 5 -D INPUT -p $proto --dport $a -j ACCEPT"$'\n'
 		elif hp=$(addon_get "$vpn" PORTS) && [[ "$hp" =~ ^udp\ ([0-9]+)$ ]]; then
 			hp="PREROUTING -p udp --dport $a:$b -m addrtype --dst-type LOCAL -j REDIRECT --to-ports ${BASH_REMATCH[1]}"
-			rules+="ExecStart=$ipt -w 5 -t nat -A $hp"$'\n'"ExecStop=$ipt -w 5 -t nat -D $hp"$'\n'
+			rules+="ExecStart=$ipt -w 5 -t nat -A $hp"$'\n'"ExecStopPost=-$ipt -w 5 -t nat -D $hp"$'\n'
 		fi
 	done < <(vpn_ports)
 	[[ -n "$rules" ]] || return 0
@@ -94,10 +94,20 @@ fw6_apply() { # the unit as the ports are now (nothing with firewalld)
 	systemctl daemon-reload
 	systemctl enable --now "$UNIT" >/dev/null 2>&1
 }
+# fw6_delete: the rules the unit puts in, taken out directly (from its file, or what its text would be now when it's gone).
+# For a unit that failed half way (the rules before the one that failed are in) isn't stopped by disable --now, so its
+# ExecStopPost lines don't run. A rule that isn't there is no matter
+fw6_delete() {
+	local line cmd
+	while IFS= read -r line; do
+		read -ra cmd <<< "${line#ExecStopPost=-}"
+		"${cmd[@]}" >/dev/null 2>&1 || true
+	done < <(if [[ -f "$UNIT_FILE" ]]; then cat "$UNIT_FILE"; else fw6_text; fi | grep '^ExecStopPost=-' || true)
+}
 fw6_drop() {
-	[[ -f "$UNIT_FILE" ]] || return 0
-	systemctl disable --now "$UNIT" >/dev/null 2>&1 || true
-	rm -f "$UNIT_FILE"; systemctl daemon-reload || true
+	if [[ -f "$UNIT_FILE" ]]; then systemctl disable --now "$UNIT" >/dev/null 2>&1 || true; fi
+	fw6_delete
+	[[ ! -f "$UNIT_FILE" ]] || { rm -f "$UNIT_FILE"; systemctl daemon-reload || true; }
 }
 # Hysteria2's port hopping with firewalld: its forward port is for IPv4; a rule of IPv6's own
 hop6() { # hop6 RULE: that rule there, and the one before gone (none: none)
@@ -128,13 +138,14 @@ snapshot() {
 	WAS_CONF=$(cat "$IPV6_CONF" 2>/dev/null || true); WAS_UNIT=$(cat "$UNIT_FILE" 2>/dev/null || true)
 	{ for f in "$OVPN_SERVER_CONF" "$OVPN_FALLBACK_CONF" "$XRAY_CONF" "$OVPN_TEMPLATE"; do [[ ! -f "$f" ]] || echo "$f"; done; ovpn_profiles; } > "$SNAP/list"
 	tar -cpPf "$SNAP/files.tar" -T "$SNAP/list" 2>/dev/null || { rm -rf "$SNAP"; SNAP=""; die "couldn't keep a copy of the settings; nothing was changed"; }
-	trap back EXIT; trap 'exit 130' INT TERM HUP
+	# (over SSH with no terminal: when the session drops, the next write fails, and it must not kill this before it puts things back)
+	trap back EXIT; trap 'exit 130' INT TERM HUP; trap '' PIPE
 }
 done_ok() { trap - EXIT INT TERM HUP; rm -rf "${SNAP:?}"; SNAP=""; }
 back() {
 	local rc=$? u ip hop was_hop
 	[[ -n "$SNAP" ]] || return 0
-	trap '' INT TERM HUP
+	set +e; trap '' PIPE INT TERM HUP
 	echo "vpn-ipv6: stopped half way; everything goes back as it was (a copy is in $SNAP)" >&2
 	rm -f "$IPV6_CONF.new"
 	hop=$(ipv6_get hop); was_hop=$(awk -F= '$1=="hop" { sub(/^[^=]*=/, ""); print; exit }' <<< "$WAS_CONF")
@@ -167,7 +178,21 @@ profiles() { # profiles [IPV6]
 	[[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "couldn't tell this server's public IPv4"
 	out=$("$SBIN/vpn-endpoint-sync" --ip "$ip" ${1:+--ip6 "$1"} 2>&1) || { printf '%s\n' "$out" | grep -vE '^(HOST|ENDPOINT|IPV6)=' >&2; die "the profiles couldn't be changed"; }
 	printf '%s\n' "$out" | grep -vE '^(HOST|ENDPOINT|IPV6)=|^up to date' || true
-	"$SBIN/vpn-endpoint-sync" --dry-run --ip "$ip" ${1:+--ip6 "$1"} 2>/dev/null | grep -q '^up to date: ' || die "not every profile is as it should be after that"
+	"$SBIN/vpn-endpoint-sync" --dry-run --ip "$ip" ${1:+--ip6 "$1"} 2>/dev/null | grep '^up to date: ' >/dev/null || die "not every profile is as it should be after that"
+}
+
+# leftovers: what turning IPv6 on changed that is still there, a name for each (a line each), when its settings are gone
+leftovers() {
+	local f p
+	while IFS= read -r f; do
+		if grep -q "^$OVPN_V6_WAS\|^$OVPN_V6_MH" "$f"; then echo "OpenVPN's listening ($f)"; fi
+	done < <(ovpn_confs)
+	if [[ -f "$UNIT_FILE" ]]; then echo "the firewall's IPv6 rules"; fi
+	# (VPN Sync's own Reality listens on 0.0.0.0, never on "::")
+	if have_reality && grep -Eq '"listen": *"::"' "$XRAY_CONF" 2>/dev/null; then echo "Reality's listening"; fi
+	for p in "$OVPN_TEMPLATE" $(ovpn_profiles); do
+		if [[ -f "$p" ]] && grep -q "^$IPV6_MARK" "$p"; then echo "an IPv6 address in the profiles"; break; fi
+	done
 }
 
 status() {
@@ -232,11 +257,15 @@ off)
 	[[ $# -eq 1 ]] || usage
 	exec 8> "$LOCK"; flock -w 60 8 || die "IPv6 is being changed already" 75
 	take_lock
-	ipv6_on || { echo "IPv6 is off"; status; exit 0; }
+	if ! ipv6_on; then
+		[[ -n "$(leftovers)" ]] || { echo "IPv6 is off"; status; exit 0; }
+		echo "IPv6 is off, but turning it off was cut short: taking back what's left ($(leftovers | paste -sd, - | sed 's/,/, /g'))"
+	fi
 	snapshot
 	# the other way round: the name and the profiles first, the listening last
 	was=$(ipv6_addr)
 	hop=$(ipv6_get hop); xray=$(ipv6_get xray)
+	ipv6_on || xray=1          # (an off that was cut short: its settings are gone, and Reality may still listen on "::")
 	rm -f "$IPV6_CONF"
 	if [[ -n "$(ddns_name)" ]]; then
 		DNS=1
@@ -277,6 +306,13 @@ again)
 		xray_restart || die "Xray didn't start again"
 		echo "VLESS + Reality listens on IPv6 too"
 	fi
+	# (a restore whose backup had another protocol: "multihome" goes with UDP)
+	while IFS= read -r f; do
+		if ovpn_mh "$f"; then
+			systemctl restart "$(ovpn_unit "$f")" || die "OpenVPN didn't start again ($(ovpn_unit "$f"))"
+			echo "OpenVPN's replies from the address a device wrote to: ${f##*/} ($(ovpn_proto "$f" | tr a-z A-Z))"
+		fi
+	done < <(ovpn_confs)
 	fw6_apply || die "the firewall's rules for IPv6 didn't load"
 	hop6 "$(hop6_rule)" ;;
 -h|--help) show_usage ;;
