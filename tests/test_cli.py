@@ -3647,9 +3647,11 @@ class Taken(CLI_):
         f, d = self.samples(); app = os.path.join(HERE, "..", "app"); src = self.get(CLI)
         commands = set(re.search(r'^COMMANDS="([^"]*)"', src, re.M).group(1).split()) | {"--check", "--add", "--remove", "--ip"}
         seen, ran, alone, missing = set(), 0, set(), set()
-        for n in sorted(os.listdir(app)):
-            if not n.endswith(".swift") or n == "make-icon.swift": continue
-            text = MacApp.code(self.get(os.path.join(app, n)))
+        # (and what the app runs again after a question about a shared firewall, worked out in shared code)
+        files = [os.path.join(app, n) for n in sorted(os.listdir(app)) if n.endswith(".swift") and n != "make-icon.swift"]
+        for path in files + [os.path.join(HERE, "..", "shared", "SharedFirewall.swift")]:
+            n = os.path.basename(path)
+            text = MacApp.code(self.get(path))
             for m in re.finditer(r"\[([^\[\]\n]*)\]", text):
                 body = m.group(1).strip()
                 if not body or '":' in body or body in seen: continue
