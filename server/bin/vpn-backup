@@ -298,7 +298,7 @@ agh_settings() {
 	systemctl stop AdGuardHome.service
 	cat "$work/b/addons/adguard/AdGuardHome.yaml" > "$y"
 	[[ ! -f "$work/b/addons/adguard/login" ]] || install -m 600 "$work/b/addons/adguard/login" "$s/login"
-	[[ ! -f "$work/b/addons/adguard/web-port" ]] || cat "$work/b/addons/adguard/web-port" > "$s/web-port"
+	[[ ! -f "$work/b/addons/adguard/web-port" ]] || { cat "$work/b/addons/adguard/web-port" > "$s/web-port"; chmod 600 "$s/web-port"; }
 	if systemctl start AdGuardHome.service && agh_answers "$ip"; then echo "AdGuard Home: restored"
 	else
 		systemctl stop AdGuardHome.service
