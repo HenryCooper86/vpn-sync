@@ -52,6 +52,11 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         toolReports()
         subscriptions()
         rules()
+        cloudPlan()
+        hetzner()
+        digitalOcean()
+        vultr()
+        exportFile()
         print(failed == 0 ? "all passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
     }
 
@@ -338,5 +343,511 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("history", h, [HistoryLine(when: "2026-12-01 08:00", command: "vpn-sync label tokyo phone Mum"),
                              HistoryLine(when: "2026-12-01 08:05", command: "vpn-sync status tokyo  (background)")])
         check("no history", HistoryLine.parse("vpn-sync: unknown command: history\n"), [])
+    }
+
+    // MARK: the clouds (Hetzner, DigitalOcean, Vultr)
+
+    /// A stand-in for the network: answers from a table by "METHOD /path?query" (the API's version left off), a
+    /// path asked again gets the next answer (the last one stays), and every request is written down.
+    final class Stub: CloudTransport {
+        struct Req { var method: String; var path: String; var auth: String?; var body: String? }
+        var table: [String: [(Int, String)]]
+        var reqs: [Req] = []
+        let token: String
+        /// across all stubs: requests with the token anywhere but in the Authorization header, with another
+        /// Authorization header, or that no table had an answer for
+        static var tokenLeaks = 0, wrongAuth = 0, unexpected = 0, total = 0
+        init(_ table: [String: [(Int, String)]], token: String) { self.table = table; self.token = token }
+        var lines: [String] { reqs.map { "\($0.method) \($0.path)" } }
+
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let url = request.url!
+            let parts = url.path.split(separator: "/").dropFirst()
+            var path = "/" + parts.joined(separator: "/")
+            if let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedQuery { path += "?" + q }
+            let method = request.httpMethod ?? "GET"
+            let auth = request.value(forHTTPHeaderField: "Authorization")
+            let body = request.httpBody.map { canon(String(decoding: $0, as: UTF8.self)) }
+            reqs.append(Req(method: method, path: path, auth: auth, body: body))
+            Stub.total += 1
+            if url.absoluteString.contains(token) || (body ?? "").contains(token) { Stub.tokenLeaks += 1 }
+            if auth != "Bearer \(token)" { Stub.wrongAuth += 1 }
+            var answer = (404, "{\"message\":\"no stub\"}")
+            if let seq = table["\(method) \(path)"], let first = seq.first {
+                answer = first
+                if seq.count > 1 { table["\(method) \(path)"] = Array(seq.dropFirst()) }
+            } else { Stub.unexpected += 1; print("     (no answer for \(method) \(path))") }
+            return (Data(answer.1.utf8), HTTPURLResponse(url: url, statusCode: answer.0, httpVersion: "HTTP/1.1", headerFields: nil)!)
+        }
+    }
+
+    /// JSON text in a fixed form (sorted keys), for comparing a body with what was expected.
+    static func canon(_ text: String) -> String {
+        guard let d = try? JSONSerialization.jsonObject(with: Data(text.utf8), options: .fragmentsAllowed),
+              let out = try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys, .fragmentsAllowed]) else { return "?" + text }
+        return String(decoding: out, as: UTF8.self)
+    }
+    static func j(_ x: Any) -> String { String(decoding: (try? JSONSerialization.data(withJSONObject: x, options: .sortedKeys)) ?? Data(), as: UTF8.self) }
+
+    final class Box<T> { var v: Result<T, Error>? }
+    /// An async call from this synchronous main.
+    static func run<T>(_ f: @escaping () async throws -> T) -> Result<T, Error> {
+        let sem = DispatchSemaphore(value: 0), box = Box<T>()
+        Task { do { box.v = .success(try await f()) } catch { box.v = .failure(error) }; sem.signal() }
+        sem.wait()
+        return box.v!
+    }
+    static func ok<T>(_ r: Result<T, Error>) -> T? { if case .success(let v) = r { return v }; return nil }
+    /// (for a call that may answer nil, like allowance)
+    static func ok<T>(_ r: Result<T?, Error>) -> T? { if case .success(let v) = r { return v }; return nil }
+    static func err<T>(_ r: Result<T, Error>) -> CloudError? { if case .failure(let e) = r { return e as? CloudError }; return nil }
+    static let now = ISO8601DateFormatter().date(from: "2026-12-10T12:00:00Z")!
+    static let world = ["0.0.0.0/0", "::/0"]
+
+    /// What every provider does with an answer that is an error, a 429, or not as documented: asked with state().
+    static func errors(_ name: String, _ p: CloudProvider, token: String, getKey: String, good: String,
+                       error: (String) -> String, make: @escaping (Stub) -> CloudServer) {
+        func state(_ answers: [(Int, String)]) -> (Result<CloudInstance, Error>, Stub) {
+            let s = Stub([getKey: answers], token: token); let c = make(s)
+            return (run { try await c.state() }, s)
+        }
+        check("\(name): 401 is refused", err(state([(401, error("bad token"))]).0), .refused(p))
+        check("\(name): 403 says why", err(state([(403, error("no write\nnow"))]).0), .notAllowed(p, "no write now"))
+        check("\(name): 404", err(state([(404, error("gone"))]).0), .notFound(p, "gone"))
+        check("\(name): 500 in its own format", err(state([(500, error("boom"))]).0), .api(p, "boom"))
+        check("\(name): 500 with no message", err(state([(502, "<html>")]).0), .api(p, "HTTP 502"))
+        let (r, s) = state([(429, error("slow")), (200, good)])
+        check("\(name): 429 then 200 is retried", ok(r)?.state, "running"); check("\(name): asked twice", s.reqs.count, 2)
+        let (r3, s3) = state([(429, error("slow"))])
+        check("\(name): 429 three times", err(r3), .rateLimited(p)); check("\(name): asked three times", s3.reqs.count, 3)
+        check("\(name): an answer of another shape", err(state([(200, "[]")]).0), .unreadable(p))
+        check("\(name): and an object without it", err(state([(200, "{}")]).0), .unreadable(p))
+        check("\(name): the message is shown", CloudError.api(p, "boom").errorDescription, "\(p.label): boom")
+    }
+
+    // MARK: providers, ids and what may be changed
+
+    static func cloudPlan() {
+        for (p, good, bad) in [(CloudProvider.hetzner, "42", "x1"), (.digitalocean, "1234567890123456789", "12345678901234567890"), (.vultr, "cb676a46-66fd-4dfb-b839-443f2e6c0b60", "CB676A46-66fd-4dfb-b839-443f2e6c0b60")] {
+            check("\(p.label): an id", p.isValidID(good), true); check("\(p.label): not an id", p.isValidID(bad), false)
+            check("\(p.label): no id", p.isValidID(""), false); check("\(p.label): a path isn't one", p.isValidID("1/../2"), false)
+        }
+        check("Lightsail: any name", CloudProvider.lightsail.isValidID("tokyo-1"), true)
+        check("of: hetzner", CloudProvider.of(provider: "hetzner", id: "42", region: nil), .hetzner)
+        check("of: a bad id isn't it", CloudProvider.of(provider: "hetzner", id: "x", region: nil), nil)
+        check("of: bad id, a region", CloudProvider.of(provider: "vultr", id: "x", region: "ap-northeast-1"), .lightsail)
+        check("of: no id", CloudProvider.of(provider: "digitalocean", id: nil, region: nil), nil)
+        check("of: a region is Lightsail", CloudProvider.of(provider: nil, id: nil, region: "ap-northeast-1"), .lightsail)
+        check("of: lightsail named", CloudProvider.of(provider: "lightsail", id: "x", region: nil), nil)
+        check("of: unknown provider", CloudProvider.of(provider: "linode", id: "42", region: ""), nil)
+        check("of: nothing", CloudProvider.of(provider: nil, id: nil, region: ""), nil)
+        check("out only", CloudProvider.allCases.filter(\.countsOutOnly), [.hetzner, .vultr])
+        check("no allowance", CloudProvider.allCases.filter { !$0.hasAllowance }, [.digitalocean])
+
+        let tcp = ServerPort(vpn: "reality", proto: "tcp", port: 443), udp = ServerPort(vpn: "wireguard", proto: "udp", port: 51820)
+        func rule(_ proto: String, _ a: Int, _ b: Int? = nil, ours: Bool? = nil) -> PortRule { PortRule(fromPort: a, toPort: b ?? a, protocol: proto, firewall: "f", ours: ours) }
+        func fw(_ others: [String], _ rules: [PortRule]) -> CloudFirewall { CloudFirewall(id: "f", name: "f", others: others, rules: rules) }
+        let mine = fw([], [rule("udp", 51820, ours: true), rule("tcp", 22)])
+        let shared = fw(["osaka"], [rule("udp", 51820, ours: true)])
+        let theirs = fw([], [rule("udp", 51820, ours: false)])
+        check("closable: Lightsail any exact rule", FirewallPlan.closable(udp, provider: .lightsail, in: [theirs])?.rule, theirs.rules[0])
+        check("closable: Lightsail, shared too", FirewallPlan.closable(udp, provider: .lightsail, in: [shared]) != nil, true)
+        check("closable: Hetzner ours", FirewallPlan.closable(udp, provider: .hetzner, in: [mine])?.rule, mine.rules[0])
+        check("closable: Vultr ours", FirewallPlan.closable(udp, provider: .vultr, in: [mine])?.firewall, mine)
+        check("closable: not ours", FirewallPlan.closable(udp, provider: .hetzner, in: [theirs]) == nil, true)
+        check("closable: shared firewall", FirewallPlan.closable(udp, provider: .vultr, in: [shared]) == nil, true)
+        check("closable: shared, another alone", FirewallPlan.closable(udp, provider: .hetzner, in: [shared, mine])?.firewall, mine)
+        check("closable: DigitalOcean never", FirewallPlan.closable(udp, provider: .digitalocean, in: [mine]) == nil, true)
+        check("closable: another port", FirewallPlan.closable(tcp, provider: .hetzner, in: [mine]) == nil, true)
+        check("closable: a wider rule isn't exact", FirewallPlan.closable(udp, provider: .lightsail, in: [fw([], [rule("udp", 50000, 52000)])]) == nil, true)
+        check("opening: none", FirewallPlan.opening(udp, in: []), .noFirewall)
+        check("opening: allowed", FirewallPlan.opening(udp, in: [mine]), .allowed)
+        check("opening: allowed by a wider one", FirewallPlan.opening(udp, in: [fw(["x"], [rule("udp", 50000, 52000)])]), .allowed)
+        check("opening: into", FirewallPlan.opening(tcp, in: [shared, mine]), .into(mine))
+        check("opening: shared only", FirewallPlan.opening(tcp, in: [shared]), .shared(shared))
+        check("opening: tcp isn't udp", FirewallPlan.opening(tcp, in: [fw([], [rule("udp", 443)])]), .into(fw([], [rule("udp", 443)])))
+        check("closed: no firewall", FirewallPlan.isClosed(tcp, in: []), false)
+        check("closed: no rule", FirewallPlan.isClosed(tcp, in: [mine]), true)
+        check("closed: a rule", FirewallPlan.isClosed(udp, in: [mine]), false)
+        check("note", FirewallPlan.note("wireguard"), "VPN Sync: WireGuard"); check("ours", [FirewallPlan.isOurs("VPN Sync: x"), FirewallPlan.isOurs("mine"), FirewallPlan.isOurs(nil)], [true, false, false])
+        check("the clients", CloudServers.make(.hetzner, id: "42", region: nil, aws: nil, token: "t") is HetznerServer, true)
+        check("no token, no client", CloudServers.make(.vultr, id: "cb676a46-66fd-4dfb-b839-443f2e6c0b60", region: nil, aws: nil, token: nil) == nil, true)
+        check("a bad id, no client", CloudServers.make(.digitalocean, id: "../x", region: nil, aws: nil, token: "t") == nil, true)
+
+        // lists: a page that comes round again, and a list that never ends
+        var asked: [Int] = []
+        _ = ok(run { try await CloudJSON.pages(first: 1) { n in asked.append(n); return ([["n": n]], n == 3 ? 1 : n + 1) } })
+        check("pages stop at a page they had", asked, [1, 2, 3])
+        var count = 0
+        let many = ok(run { try await CloudJSON.pages(first: 1) { n in count += 1; return ([["n": n]], n + 1) } })
+        check("at most 100 pages", [count, many?.count ?? 0], [100, 100])
+        check("ports", [CloudJSON.span("443")?.1, CloudJSON.span("8000-8100")?.0, CloudJSON.span("8000:8100")?.1, CloudJSON.span(nil)?.1, CloudJSON.span("0")?.1, CloudJSON.span("all")?.0],
+              [443, 8000, 8100, 65535, 65535, 1])
+        check("not ports", [CloudJSON.span("x") == nil, CloudJSON.span("9-3") == nil, CloudJSON.span("70000") == nil], [true, true, true])
+    }
+
+    // MARK: Hetzner
+
+    static func hetzner() {
+        let T = "hz_SECRET_token_0123456789abcdef"
+        func make(_ s: Stub) -> HetznerServer { HetznerServer(id: "123", token: T, transport: s, retryWait: 0) }
+        func server(_ status: String = "running", ip: Any = "203.0.113.5", fws: [Int] = [7], included: Any = 21_474_836_480) -> String {
+            j(["server": ["id": 123, "status": status, "included_traffic": included, "outgoing_traffic": 2_281_701_376, "ingoing_traffic": 1000,
+                          "public_net": ["ipv4": ["ip": ip, "blocked": false], "firewalls": fws.map { ["id": $0, "status": "applied"] }]]])
+        }
+        func rule(_ dir: String, _ proto: String, _ port: String?, desc: String? = nil) -> [String: Any] {
+            ["description": desc ?? NSNull(), "direction": dir, "protocol": proto, "port": port ?? NSNull(),
+             "source_ips": dir == "in" ? world : [], "destination_ips": dir == "in" ? [] : ["0.0.0.0/0"]]
+        }
+        func fwj(_ id: Int, _ name: String, _ rules: [[String: Any]], applied: [[String: Any]]) -> String {
+            j(["firewall": ["id": id, "name": name, "rules": rules, "applied_to": applied]])
+        }
+        let me: [String: Any] = ["type": "server", "server": ["id": 123]]
+        let sel: [String: Any] = ["type": "label_selector", "label_selector": ["selector": "vpn"],
+                                  "applied_to_resources": [["type": "server", "server": ["id": 456]], ["type": "server", "server": ["id": 123]]]]
+        let f7 = fwj(7, "web", [rule("in", "tcp", "22"), rule("in", "udp", "51820", desc: "VPN Sync: WireGuard"), rule("in", "tcp", "8000-8100", desc: "mine"),
+                                rule("in", "tcp", nil), rule("out", "tcp", "443"), rule("in", "icmp", nil)], applied: [me, sel])
+        let f8rules = [rule("in", "tcp", "22"), rule("in", "udp", "51820", desc: "VPN Sync: WireGuard"), rule("in", "tcp", "51820", desc: "VPN Sync: other"), rule("out", "tcp", "443")]
+        let f8 = fwj(8, "alone", f8rules, applied: [me])
+        func listed(_ page: Int, _ next: Any, _ servers: [[String: Any]]) -> (String, (Int, String)) {
+            ("GET /servers?per_page=50&page=\(page)", (200, j(["servers": servers, "meta": ["pagination": ["page": page, "per_page": 50, "next_page": next]]])))
+        }
+        let p1 = listed(1, 2, [["id": 123, "name": "tokyo"]]), p2 = listed(2, NSNull(), [["id": 456, "name": "osaka"]])
+
+        errors("Hetzner", .hetzner, token: T, getKey: "GET /servers/123", good: server(),
+               error: { j(["error": ["code": "x", "message": $0]]) }, make: make)
+
+        // state
+        var s = Stub(["GET /servers/123": [(200, server())]], token: T)
+        var st = ok(run { try await make(s).state() })
+        check("Hetzner state: request", s.lines, ["GET /servers/123"])
+        check("Hetzner state: running", st, CloudInstance(state: "running", ip: "203.0.113.5", staticIP: true))
+        for (api, word) in [("off", "stopped"), ("stopping", "stopping"), ("starting", "pending"), ("initializing", "pending"), ("migrating", "migrating")] {
+            s = Stub(["GET /servers/123": [(200, server(api))]], token: T)
+            check("Hetzner state: \(api)", ok(run { try await make(s).state() })?.state, word)
+        }
+        s = Stub(["GET /servers/123": [(200, server("running", ip: NSNull()))]], token: T)
+        st = ok(run { try await make(s).state() }); check("Hetzner state: no address", st?.ip, nil)
+        s = Stub(["GET /servers/123": [(200, j(["server": [:]]))]], token: T)
+        check("Hetzner state: no status", ok(run { try await make(s).state() })?.state, "unknown")
+        check("Hetzner: a bad id is never sent", err(run { try await HetznerServer(id: "1/../2", token: T, transport: s).state() }), .unreadable(.hetzner))
+
+        // stop, start
+        s = Stub(["POST /servers/123/actions/shutdown": [(201, j(["action": ["id": 1]]))], "POST /servers/123/actions/poweron": [(201, "{}")]], token: T)
+        _ = ok(run { try await make(s).stop() }); _ = ok(run { try await make(s).start() })
+        check("Hetzner stop and start", s.lines, ["POST /servers/123/actions/shutdown", "POST /servers/123/actions/poweron"])
+        check("Hetzner stop has no body", s.reqs.map(\.body), [nil, nil])
+
+        // allowance
+        s = Stub(["GET /servers/123": [(200, server())]], token: T)
+        let a = ok(run { try await make(s).allowance(now: now) })!
+        check("Hetzner allowance: request", s.lines, ["GET /servers/123"])
+        check("Hetzner allowance: numbers", [a.allowanceGB, Double(a.inBytes), Double(a.outBytes), Double(a.rate)], [20, 1000, 2_281_701_376, Double(Int64(2_281_701_376.0 / 228))])
+        check("Hetzner allowance: only out", [a.outOnly, a.used == 2_281_701_376], [true, true])
+        check("Hetzner allowance: the month", [a.monthEnd, a.updated], [DataAllowance.month(now).end, now])
+        for (name, v) in [("none", 0), ("null", -1)] {
+            s = Stub(["GET /servers/123": [(200, server(included: v == 0 ? 0 : NSNull()))]], token: T)
+            check("Hetzner allowance: \(name) included", ok(run { try await make(s).allowance(now: now) }) == nil, true)
+        }
+        s = Stub(["GET /servers/123": [(200, server())]], token: T)
+        check("Hetzner allowance: the first hour", ok(run { try await make(s).allowance(now: DataAllowance.month(now).start) })?.rate, 2_281_701_376)
+
+        // firewalls
+        s = Stub(["GET /servers/123": [(200, server())], "GET /firewalls/7": [(200, f7)], p1.0: [p1.1], p2.0: [p2.1]], token: T)
+        let fws = ok(run { try await make(s).firewalls() })!
+        check("Hetzner firewalls: requests", s.lines, ["GET /servers/123", "GET /firewalls/7", "GET /servers?per_page=50&page=1", "GET /servers?per_page=50&page=2"])
+        check("Hetzner firewalls: one", "\(fws.count) \(fws.first?.id ?? "") \(fws.first?.name ?? "")", "1 7 web")
+        check("Hetzner firewalls: the other server, named over two pages", fws.first?.others, ["osaka"])
+        let rs = fws.first?.rules ?? []
+        check("Hetzner firewalls: rules in tcp or udp only", rs.map { "\($0.protocol) \($0.fromPort)-\($0.toPort)" }, ["tcp 22-22", "udp 51820-51820", "tcp 8000-8100", "tcp 1-65535"])
+        check("Hetzner firewalls: ours", rs.map(\.ours), [false, true, false, false])
+        check("Hetzner firewalls: firewall id", rs.map(\.firewall), ["7", "7", "7", "7"])
+        check("Hetzner firewalls: addresses", [rs[0].cidrs ?? [], rs[0].ipv6Cidrs ?? []], [["0.0.0.0/0"], ["::/0"]])
+        s = Stub(["GET /servers/123": [(200, server())], "GET /firewalls/7": [(200, f8)]], token: T)
+        let alone = ok(run { try await make(s).firewalls() })
+        check("Hetzner firewalls: guarding only this one asks for no names", [s.lines.count, alone?.first?.others.count ?? -1], [2, 0])
+        s = Stub(["GET /servers/123": [(200, server(fws: []))]], token: T)
+        check("Hetzner firewalls: none", ok(run { try await make(s).firewalls() })?.count, 0)
+        s = Stub(["GET /servers/123": [(200, server())], "GET /firewalls/7": [(200, f7)], p1.0: [p1.1], p2.0: [(200, j(["servers": [], "meta": ["pagination": ["next_page": NSNull()]]]))]], token: T)
+        check("Hetzner firewalls: a server not listed has its id", ok(run { try await make(s).firewalls() })?.first?.others, ["456"])
+        s = Stub(["GET /servers/123": [(200, server())], "GET /firewalls/7": [(404, j(["error": ["message": "firewall not found"]]))]], token: T)
+        check("Hetzner firewalls: one not found", err(run { try await make(s).firewalls() }), .notFound(.hetzner, "firewall not found"))
+        s = Stub(["GET /servers/123": [(200, server())], "GET /firewalls/7": [(200, fwj(7, "w", [rule("in", "tcp", "x")], applied: [me]))]], token: T)
+        check("Hetzner firewalls: a port that isn't one", err(run { try await make(s).firewalls() }), .unreadable(.hetzner))
+        s = Stub(["GET /servers/123": [(200, server())], "GET /firewalls/7": [(200, "{\"firewall\": 3}")]], token: T)
+        check("Hetzner firewalls: a firewall of another shape", err(run { try await make(s).firewalls() }), .unreadable(.hetzner))
+
+        // open and close
+        let fw8 = CloudFirewall(id: "8", name: "alone", others: [], rules: [])
+        let kept = #"{"direction":"in","protocol":"tcp","port":"22","source_ips":["0.0.0.0/0","::/0"]}"#
+        let wg = #"{"description":"VPN Sync: WireGuard","direction":"in","protocol":"udp","port":"51820","source_ips":["0.0.0.0/0","::/0"]}"#
+        let tcpOther = #"{"description":"VPN Sync: other","direction":"in","protocol":"tcp","port":"51820","source_ips":["0.0.0.0/0","::/0"]}"#
+        let out = #"{"direction":"out","protocol":"tcp","port":"443","destination_ips":["0.0.0.0/0"]}"#
+        s = Stub(["GET /firewalls/8": [(200, f8)], "POST /firewalls/8/actions/set_rules": [(201, "{}")]], token: T)
+        _ = ok(run { try await make(s).open(PortRule(fromPort: 8000, toPort: 8100, protocol: "udp"), in: fw8, note: "VPN Sync: Reality") })
+        check("Hetzner open: requests", s.lines, ["GET /firewalls/8", "POST /firewalls/8/actions/set_rules"])
+        let added = #"{"description":"VPN Sync: Reality","direction":"in","protocol":"udp","port":"8000-8100","source_ips":["0.0.0.0/0","::/0"]}"#
+        check("Hetzner open: every rule is kept, the new one added", s.reqs[1].body, canon("{\"rules\":[\(kept),\(wg),\(tcpOther),\(out),\(added)]}"))
+        s = Stub(["GET /firewalls/8": [(200, f8)], "POST /firewalls/8/actions/set_rules": [(201, "{}")]], token: T)
+        _ = ok(run { try await make(s).open(PortRule(fromPort: 443, toPort: 443, protocol: "tcp"), in: fw8, note: "VPN Sync: Reality") })
+        check("Hetzner open: one port", s.reqs[1].body?.contains("\"port\":\"443\",\"protocol\":\"tcp\"") ?? false, true)
+        s = Stub(["GET /firewalls/8": [(200, f8)], "POST /firewalls/8/actions/set_rules": [(201, "{}")]], token: T)
+        _ = ok(run { try await make(s).close(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp", ours: true), in: fw8) })
+        check("Hetzner close: requests", s.lines, ["GET /firewalls/8", "POST /firewalls/8/actions/set_rules"])
+        check("Hetzner close: only our rule for that protocol and port goes", s.reqs[1].body, canon("{\"rules\":[\(kept),\(tcpOther),\(out)]}"))
+        s = Stub(["GET /firewalls/8": [(200, f8)], "POST /firewalls/8/actions/set_rules": [(201, "{}")]], token: T)
+        _ = ok(run { try await make(s).close(PortRule(fromPort: 22, toPort: 22, protocol: "tcp"), in: fw8) })
+        check("Hetzner close: a rule that isn't ours stays", s.reqs[1].body, canon("{\"rules\":[\(kept),\(wg),\(tcpOther),\(out)]}"))
+        s = Stub(["GET /firewalls/8": [(200, f8)], "POST /firewalls/8/actions/set_rules": [(422, j(["error": ["message": "too many rules"]]))]], token: T)
+        check("Hetzner open: the API's reason", err(run { try await make(s).open(PortRule(fromPort: 1, toPort: 1, protocol: "tcp"), in: fw8, note: "x") }), .api(.hetzner, "too many rules"))
+        check("Hetzner open: a firewall id that isn't a number", err(run { try await make(s).close(PortRule(fromPort: 1, toPort: 1, protocol: "tcp"), in: CloudFirewall(id: "8/x", name: "", others: [], rules: [])) }), .unreadable(.hetzner))
+        check("Hetzner: the header and no token elsewhere", [s.reqs.allSatisfy { $0.auth == "Bearer \(T)" }], [true])
+    }
+
+    // MARK: DigitalOcean
+
+    static func digitalOcean() {
+        let T = "do_SECRET_token_0123456789abcdef"
+        func make(_ s: Stub) -> DigitalOceanServer { DigitalOceanServer(id: "111", token: T, transport: s, retryWait: 0) }
+        func droplet(_ status: String = "active", tags: [String] = ["vpn"]) -> String {
+            j(["droplet": ["id": 111, "name": "d1", "status": status, "tags": tags,
+                           "networks": ["v4": [["type": "private", "ip_address": "10.0.0.2"], ["type": "public", "ip_address": "198.51.100.7"]], "v6": []]]])
+        }
+        func rule(_ proto: String, _ ports: String, _ addr: [String] = world, action: String? = nil, extra: [String: Any] = [:]) -> [String: Any] {
+            var s: [String: Any] = ["addresses": addr]; for (k, v) in extra { s[k] = v }
+            var r: [String: Any] = ["protocol": proto, "ports": ports, "sources": s]
+            if let action { r["action"] = action }
+            return r
+        }
+        func fw(_ id: String, _ name: String, ids: [Int], tags: [String], _ rules: [[String: Any]]) -> [String: Any] {
+            ["id": id, "name": name, "droplet_ids": ids, "tags": tags, "inbound_rules": rules, "outbound_rules": []]
+        }
+        let a = fw("aaa-1", "alone", ids: [111], tags: [], [rule("tcp", "443"), rule("tcp", "22", ["203.0.113.0/24"]), rule("udp", "8000-9000", action: "deny"),
+                                                           rule("icmp", "0"), rule("tcp", "0", ["0.0.0.0/0"])])
+        let b = fw("bbb-2", "tagged", ids: [], tags: ["vpn"], [rule("udp", "51820", ["0.0.0.0/0"])])
+        let c = fw("ccc-3", "other", ids: [999], tags: [], [rule("tcp", "80")])
+        let page2 = "https://api.digitalocean.com/v2/firewalls?page=2&per_page=200"
+        let fl1 = j(["firewalls": [a], "links": ["pages": ["next": page2, "last": page2]]]), fl2 = j(["firewalls": [b, c], "links": ["pages": [:]]])
+        let dl1 = j(["droplets": [["id": 111, "name": "d1", "tags": ["vpn"]], ["id": 222, "name": "d2", "tags": ["vpn", "x"]]], "links": ["pages": ["next": "https://api.digitalocean.com/v2/droplets?page=2&per_page=200"]]])
+        let dl2 = j(["droplets": [["id": 333, "name": "d3", "tags": []]], "links": [:]])
+
+        errors("DigitalOcean", .digitalocean, token: T, getKey: "GET /droplets/111", good: droplet(),
+               error: { j(["id": "x", "message": $0]) }, make: make)
+
+        var s = Stub(["GET /droplets/111": [(200, droplet())]], token: T)
+        check("DigitalOcean state", ok(run { try await make(s).state() }), CloudInstance(state: "running", ip: "198.51.100.7", staticIP: true))
+        check("DigitalOcean state: request", s.lines, ["GET /droplets/111"])
+        for (api, word) in [("off", "stopped"), ("new", "pending"), ("archive", "archive")] {
+            s = Stub(["GET /droplets/111": [(200, droplet(api))]], token: T)
+            check("DigitalOcean state: \(api)", ok(run { try await make(s).state() })?.state, word)
+        }
+        s = Stub(["GET /droplets/111": [(200, j(["droplet": ["status": "new", "networks": ["v4": [["type": "private", "ip_address": "10.0.0.2"]]]]]))]], token: T)
+        check("DigitalOcean state: no public address", ok(run { try await make(s).state() })?.ip, nil)
+        check("DigitalOcean: a bad id is never sent", err(run { try await DigitalOceanServer(id: "a", token: T, transport: s).state() }), .unreadable(.digitalocean))
+
+        s = Stub(["POST /droplets/111/actions": [(201, j(["action": ["id": 1]])), (201, "{}")]], token: T)
+        _ = ok(run { try await make(s).stop() }); _ = ok(run { try await make(s).start() })
+        check("DigitalOcean stop and start", s.lines, ["POST /droplets/111/actions", "POST /droplets/111/actions"])
+        check("DigitalOcean stop and start: bodies", s.reqs.map(\.body), [canon(#"{"type":"shutdown"}"#), canon(#"{"type":"power_on"}"#)])
+
+        s = Stub([:], token: T)
+        check("DigitalOcean allowance: none, and no request", [ok(run { try await make(s).allowance(now: now) }) == nil, s.reqs.isEmpty], [true, true])
+
+        s = Stub(["GET /droplets/111": [(200, droplet())], "GET /firewalls?per_page=200&page=1": [(200, fl1)], "GET /firewalls?per_page=200&page=2": [(200, fl2)],
+                  "GET /droplets?per_page=200&page=1": [(200, dl1)], "GET /droplets?per_page=200&page=2": [(200, dl2)]], token: T)
+        let fws = ok(run { try await make(s).firewalls() })!
+        check("DigitalOcean firewalls: requests", s.lines, ["GET /droplets/111", "GET /firewalls?per_page=200&page=1", "GET /firewalls?per_page=200&page=2",
+                                                            "GET /droplets?per_page=200&page=1", "GET /droplets?per_page=200&page=2"])
+        check("DigitalOcean firewalls: those that guard it, by id or by tag", fws.map(\.id), ["aaa-1", "bbb-2"])
+        check("DigitalOcean firewalls: others", fws.map(\.others), [[], ["d2"]])
+        check("DigitalOcean firewalls: names", fws.map(\.name), ["alone", "tagged"])
+        check("DigitalOcean firewalls: rules (tcp and udp, allowed)", fws[0].rules.map { "\($0.protocol) \($0.fromPort)-\($0.toPort)" }, ["tcp 443-443", "tcp 22-22", "tcp 1-65535"])
+        check("DigitalOcean firewalls: never ours", fws.flatMap { $0.rules.map(\.ours) }, [nil, nil, nil, nil])
+        check("DigitalOcean firewalls: firewall id", fws[1].rules.map(\.firewall), ["bbb-2"])
+        check("DigitalOcean firewalls: addresses", [fws[0].rules[0].cidrs ?? [], fws[0].rules[0].ipv6Cidrs ?? [], fws[0].rules[1].cidrs ?? []], [["0.0.0.0/0"], ["::/0"], ["203.0.113.0/24"]])
+        s = Stub(["GET /droplets/111": [(200, droplet(tags: []))], "GET /firewalls?per_page=200&page=1": [(200, j(["firewalls": [a, c], "links": [:]]))]], token: T)
+        let one = ok(run { try await make(s).firewalls() })
+        check("DigitalOcean firewalls: only itself, no list of droplets", [one?.count ?? 0, s.reqs.count, one?.first?.others.count ?? -1], [1, 2, 0])
+        s = Stub(["GET /droplets/111": [(200, droplet(tags: []))], "GET /firewalls?per_page=200&page=1": [(200, j(["firewalls": [c], "links": [:]]))]], token: T)
+        check("DigitalOcean firewalls: none", ok(run { try await make(s).firewalls() })?.count, 0)
+        s = Stub(["GET /droplets/111": [(200, droplet(tags: []))], "GET /firewalls?per_page=200&page=1": [(200, j(["firewalls": [fw("z", "z", ids: [111, 5], tags: [], [])], "links": [:]]))],
+                  "GET /droplets?per_page=200&page=1": [(200, dl2)]], token: T)
+        check("DigitalOcean firewalls: a droplet not listed has its id", ok(run { try await make(s).firewalls() })?.first?.others, ["5"])
+        s = Stub(["GET /droplets/111": [(200, droplet())], "GET /firewalls?per_page=200&page=1": [(200, j(["links": [:]]))]], token: T)
+        check("DigitalOcean firewalls: a list of another shape", err(run { try await make(s).firewalls() }), .unreadable(.digitalocean))
+
+        // open and close
+        let f = CloudFirewall(id: "aaa-1", name: "alone", others: [], rules: [])
+        s = Stub(["POST /firewalls/aaa-1/rules": [(204, ""), (204, "")]], token: T)
+        _ = ok(run { try await make(s).open(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp"), in: f, note: "VPN Sync: WireGuard") })
+        _ = ok(run { try await make(s).open(PortRule(fromPort: 8000, toPort: 8100, protocol: "tcp"), in: f, note: "VPN Sync: Reality") })
+        check("DigitalOcean open: requests", s.lines, ["POST /firewalls/aaa-1/rules", "POST /firewalls/aaa-1/rules"])
+        check("DigitalOcean open: bodies, no note (it has no room)", s.reqs.map(\.body), [
+            canon(#"{"inbound_rules":[{"protocol":"udp","ports":"51820","sources":{"addresses":["0.0.0.0/0","::/0"]}}]}"#),
+            canon(#"{"inbound_rules":[{"protocol":"tcp","ports":"8000-8100","sources":{"addresses":["0.0.0.0/0","::/0"]}}]}"#)])
+        let d = fw("ddd-4", "d", ids: [111], tags: [], [rule("tcp", "443"), rule("tcp", "0", action: "allow"), rule("tcp", "8080", [], extra: ["droplet_ids": [5]]), rule("tcp", "9090", [], extra: ["tags": ["web"]])])
+        s = Stub(["GET /firewalls/ddd-4": [(200, j(["firewall": d]))], "DELETE /firewalls/ddd-4/rules": [(204, "")]], token: T)
+        let fd = CloudFirewall(id: "ddd-4", name: "d", others: [], rules: [])
+        _ = ok(run { try await make(s).close(PortRule(fromPort: 443, toPort: 443, protocol: "tcp"), in: fd) })
+        check("DigitalOcean close: the rule as the firewall has it", s.lines, ["GET /firewalls/ddd-4", "DELETE /firewalls/ddd-4/rules"])
+        check("DigitalOcean close: body", s.reqs[1].body, canon(#"{"inbound_rules":[{"protocol":"tcp","ports":"443","sources":{"addresses":["0.0.0.0/0","::/0"]}}]}"#))
+        s = Stub(["GET /firewalls/ddd-4": [(200, j(["firewall": d]))], "DELETE /firewalls/ddd-4/rules": [(204, "")]], token: T)
+        _ = ok(run { try await make(s).close(PortRule(fromPort: 1, toPort: 65535, protocol: "tcp"), in: fd) })
+        check("DigitalOcean close: all ports as the API wrote them, with its action", s.reqs[1].body,
+              canon(#"{"inbound_rules":[{"protocol":"tcp","ports":"0","action":"allow","sources":{"addresses":["0.0.0.0/0","::/0"]}}]}"#))
+        for port in [8080, 9090] {
+            s = Stub(["GET /firewalls/ddd-4": [(200, j(["firewall": d]))], "DELETE /firewalls/ddd-4/rules": [(204, "")]], token: T)
+            check("DigitalOcean close: sources that aren't addresses (\(port)) can't be named", err(run { try await make(s).close(PortRule(fromPort: port, toPort: port, protocol: "tcp"), in: fd) }), .unreadable(.digitalocean))
+            check("DigitalOcean close: and nothing is deleted (\(port))", s.lines, ["GET /firewalls/ddd-4"])
+        }
+        s = Stub(["GET /firewalls/ddd-4": [(200, j(["firewall": d]))]], token: T)
+        check("DigitalOcean close: a rule that is gone", err(run { try await make(s).close(PortRule(fromPort: 2222, toPort: 2222, protocol: "tcp"), in: fd) }), .notFound(.digitalocean, "rule"))
+        check("DigitalOcean close: a firewall id with a slash", err(run { try await make(s).close(PortRule(fromPort: 1, toPort: 1, protocol: "tcp"), in: CloudFirewall(id: "a/b", name: "", others: [], rules: [])) }), .unreadable(.digitalocean))
+    }
+
+    // MARK: Vultr
+
+    static func vultr() {
+        let T = "vu_SECRET_token_0123456789ABCDEF"
+        let id = "cb676a46-66fd-4dfb-b839-443f2e6c0b60", other = "11111111-2222-4333-8444-555555555555", third = "66666666-7777-4888-8999-000000000000"
+        let grp = "1b4f2c3d-0000-4000-8000-000000000001"
+        func make(_ s: Stub) -> VultrServer { VultrServer(id: id, token: T, transport: s, retryWait: 0) }
+        func inst(_ status: String = "active", power: String = "running", ip: String = "192.0.2.9", group: String = grp, gb: Int = 1000) -> String {
+            j(["instance": ["id": id, "status": status, "power_status": power, "server_status": "ok", "main_ip": ip, "firewall_group_id": group, "allowed_bandwidth": gb, "label": "me"]])
+        }
+        func r(_ rid: Int, _ type: String, _ proto: String, _ port: String, notes: String = "", action: String = "accept") -> [String: Any] {
+            ["id": rid, "ip_type": type, "protocol": proto, "port": port, "subnet": type == "v4" ? "0.0.0.0" : "::", "subnet_size": 0, "source": "", "action": action, "notes": notes]
+        }
+        let rules1 = j(["firewall_rules": [r(1, "v4", "tcp", "22"), r(2, "v6", "tcp", "22"), r(3, "v4", "udp", "51820", notes: "VPN Sync: WireGuard")],
+                        "meta": ["total": 7, "links": ["next": "NEXT==", "prev": ""]]])
+        let rules2 = j(["firewall_rules": [r(4, "v6", "udp", "51820", notes: "VPN Sync: WireGuard"), r(5, "v4", "TCP", "8000:8100"), r(6, "v4", "icmp", ""),
+                                           r(7, "v4", "tcp", "9", action: "drop")], "meta": ["links": ["next": "", "prev": "x"]]])
+        let rkey1 = "GET /firewalls/\(grp)/rules?per_page=500", rkey2 = "GET /firewalls/\(grp)/rules?per_page=500&cursor=NEXT%3D%3D"
+        let group = j(["firewall_group": ["id": grp, "description": "vpn group", "instance_count": 3]])
+        let list = j(["instances": [["id": id, "label": "me", "firewall_group_id": grp], ["id": other, "label": "osaka", "firewall_group_id": grp],
+                                    ["id": third, "label": "", "hostname": "x", "firewall_group_id": "elsewhere"]], "meta": ["links": ["next": ""]]])
+
+        errors("Vultr", .vultr, token: T, getKey: "GET /instances/\(id)", good: inst(), error: { j(["error": $0, "status": 500]) }, make: make)
+
+        var s = Stub(["GET /instances/\(id)": [(200, inst())]], token: T)
+        check("Vultr state", ok(run { try await make(s).state() }), CloudInstance(state: "running", ip: "192.0.2.9", staticIP: true))
+        check("Vultr state: request", s.lines, ["GET /instances/\(id)"])
+        for (status, power, word) in [("pending", "running", "pending"), ("resizing", "running", "pending"), ("active", "stopped", "stopped"),
+                                      ("installingbooting", "running", "installingbooting"), ("active", "starting", "active")] {
+            s = Stub(["GET /instances/\(id)": [(200, inst(status, power: power))]], token: T)
+            check("Vultr state: \(status) \(power)", ok(run { try await make(s).state() })?.state, word)
+        }
+        s = Stub(["GET /instances/\(id)": [(200, inst(ip: "0.0.0.0"))]], token: T)
+        check("Vultr state: no address yet", ok(run { try await make(s).state() })?.ip, nil)
+        check("Vultr: a bad id is never sent", err(run { try await VultrServer(id: "x/../y", token: T, transport: s).state() }), .unreadable(.vultr))
+
+        s = Stub(["POST /instances/\(id)/halt": [(204, "")], "POST /instances/\(id)/start": [(204, "")]], token: T)
+        _ = ok(run { try await make(s).stop() }); _ = ok(run { try await make(s).start() })
+        check("Vultr stop and start", s.lines, ["POST /instances/\(id)/halt", "POST /instances/\(id)/start"])
+
+        // allowance: bytes a day
+        func day(_ i: Int, _ o: Int) -> [String: Any] { ["incoming_bytes": i, "outgoing_bytes": o] }
+        let bw = j(["bandwidth": ["2026-11-29": day(5, 100), "2026-12-01": day(10, 1000), "2026-12-08": day(20, 2000), "2026-12-09": day(30, 3000), "2026-12-10": day(40, 4000)]])
+        s = Stub(["GET /instances/\(id)": [(200, inst())], "GET /instances/\(id)/bandwidth": [(200, bw)]], token: T)
+        let a = ok(run { try await make(s).allowance(now: now) })!
+        check("Vultr allowance: requests", s.lines, ["GET /instances/\(id)", "GET /instances/\(id)/bandwidth"])
+        check("Vultr allowance: month's data (not November's)", [a.allowanceGB, Double(a.inBytes), Double(a.outBytes)], [1000, 100, 10000])
+        check("Vultr allowance: rate over the last days", a.rate, 46)      // 9000 B out since Dec 2 12:00, over 7 days and a day
+        check("Vultr allowance: only out, the month", [a.outOnly, a.monthEnd == DataAllowance.month(now).end, a.updated == now], [true, true, true])
+        s = Stub(["GET /instances/\(id)": [(200, inst(gb: 0))]], token: T)
+        check("Vultr allowance: none, no bandwidth asked", "\(ok(run { try await make(s).allowance(now: now) }) == nil) \(s.reqs.count)", "true 1")
+        s = Stub(["GET /instances/\(id)": [(200, inst())], "GET /instances/\(id)/bandwidth": [(200, j(["bandwidth": ["soon": day(1, 1)]]))]], token: T)
+        check("Vultr allowance: a day that isn't one", err(run { try await make(s).allowance(now: now) }), .unreadable(.vultr))
+        s = Stub(["GET /instances/\(id)": [(200, inst())], "GET /instances/\(id)/bandwidth": [(200, "{}")]], token: T)
+        check("Vultr allowance: no bandwidth", err(run { try await make(s).allowance(now: now) }), .unreadable(.vultr))
+
+        // firewalls
+        s = Stub(["GET /instances/\(id)": [(200, inst())], "GET /firewalls/\(grp)": [(200, group)], rkey1: [(200, rules1)], rkey2: [(200, rules2)],
+                  "GET /instances?per_page=500": [(200, list)]], token: T)
+        let fws = ok(run { try await make(s).firewalls() })!
+        check("Vultr firewalls: requests", s.lines, ["GET /instances/\(id)", "GET /firewalls/\(grp)", "GET /firewalls/\(grp)/rules?per_page=500",
+                                                     "GET /firewalls/\(grp)/rules?per_page=500&cursor=NEXT%3D%3D", "GET /instances?per_page=500"])
+        check("Vultr firewalls: the group", "\(fws.count) \(fws.first?.id ?? "") \(fws.first?.name ?? "")", "1 \(grp) vpn group")
+        check("Vultr firewalls: others, and how many weren't found", fws.first?.others, ["osaka", "1 more"])
+        let rs = fws.first?.rules ?? []
+        check("Vultr firewalls: IPv4 and IPv6 are one rule", rs.map { "\($0.protocol) \($0.fromPort)-\($0.toPort)" }, ["tcp 22-22", "udp 51820-51820", "tcp 8000-8100"])
+        check("Vultr firewalls: both ids", rs.map(\.ids), [["1", "2"], ["3", "4"], ["5"]])
+        check("Vultr firewalls: ours", rs.map(\.ours), [false, true, false])
+        check("Vultr firewalls: firewall id", rs.map(\.firewall), [grp, grp, grp])
+        check("Vultr firewalls: sources", [rs[0].cidrs ?? [], rs[0].ipv6Cidrs ?? [], rs[2].ipv6Cidrs ?? []], [["0.0.0.0/0"], ["::/0"], []])
+        s = Stub(["GET /instances/\(id)": [(200, inst(group: ""))]], token: T)
+        check("Vultr firewalls: none", [ok(run { try await make(s).firewalls() })?.count, s.reqs.count], [0, 1])
+        s = Stub(["GET /instances/\(id)": [(200, inst())], "GET /firewalls/\(grp)": [(200, j(["firewall_group": ["id": grp, "description": "", "instance_count": 1]]))],
+                  rkey1: [(200, rules2)]], token: T)
+        let single = ok(run { try await make(s).firewalls() })?.first
+        check("Vultr firewalls: alone, no list of instances", "\(s.reqs.count) \(single?.others.count ?? -1) \(single?.name == grp)", "3 0 true")
+        s = Stub(["GET /instances/\(id)": [(200, inst(group: "../x"))]], token: T)
+        check("Vultr firewalls: an odd group id", err(run { try await make(s).firewalls() }), .unreadable(.vultr))
+        s = Stub(["GET /instances/\(id)": [(200, inst())], "GET /firewalls/\(grp)": [(200, group)], rkey1: [(200, j(["firewall_rules": [r(1, "v4", "tcp", "x")], "meta": [:]]))]], token: T)
+        check("Vultr firewalls: a port that isn't one", err(run { try await make(s).firewalls() }), .unreadable(.vultr))
+        s = Stub(["GET /instances/\(id)": [(200, inst())], "GET /firewalls/\(grp)": [(200, group)], rkey1: [(200, j(["firewall_rules": [r(1, "v4", "tcp", "22")], "meta": ["links": ["next": "SAME"]]]))],
+                  "GET /firewalls/\(grp)/rules?per_page=500&cursor=SAME": [(200, j(["firewall_rules": [r(2, "v6", "tcp", "22")], "meta": ["links": ["next": "SAME"]]]))],
+                  "GET /instances?per_page=500": [(200, list)]], token: T)
+        check("Vultr firewalls: a cursor that comes round again ends the list", [ok(run { try await make(s).firewalls() })?.first?.rules.count, s.reqs.count], [1, 5])
+
+        // open and close
+        let f = CloudFirewall(id: grp, name: "vpn group", others: [], rules: [])
+        s = Stub(["POST /firewalls/\(grp)/rules": [(201, j(["firewall_rule": ["id": 8]])), (201, j(["firewall_rule": ["id": 9]]))]], token: T)
+        _ = ok(run { try await make(s).open(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp"), in: f, note: "VPN Sync: WireGuard") })
+        check("Vultr open: one rule for IPv4, one for IPv6", s.lines, ["POST /firewalls/\(grp)/rules", "POST /firewalls/\(grp)/rules"])
+        check("Vultr open: bodies", s.reqs.map(\.body), [
+            canon(#"{"ip_type":"v4","protocol":"udp","subnet":"0.0.0.0","subnet_size":0,"port":"51820","notes":"VPN Sync: WireGuard"}"#),
+            canon(#"{"ip_type":"v6","protocol":"udp","subnet":"::","subnet_size":0,"port":"51820","notes":"VPN Sync: WireGuard"}"#)])
+        s = Stub(["POST /firewalls/\(grp)/rules": [(201, "{}")]], token: T)
+        _ = ok(run { try await make(s).open(PortRule(fromPort: 8000, toPort: 8100, protocol: "tcp"), in: f, note: "VPN Sync: Reality") })
+        check("Vultr open: a range has a colon", s.reqs.map { $0.body?.contains("\"port\":\"8000:8100\"") ?? false }, [true, true])
+        s = Stub(["POST /firewalls/\(grp)/rules": [(201, "{}"), (400, j(["error": "Invalid subnet", "status": 400]))]], token: T)
+        check("Vultr open: IPv6 that fails is told", err(run { try await make(s).open(PortRule(fromPort: 22, toPort: 22, protocol: "tcp"), in: f, note: "x") }), .api(.vultr, "Invalid subnet"))
+        s = Stub(["DELETE /firewalls/\(grp)/rules/3": [(204, "")], "DELETE /firewalls/\(grp)/rules/4": [(204, "")]], token: T)
+        _ = ok(run { try await make(s).close(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp", firewall: grp, ours: true, ids: ["3", "4"]), in: f) })
+        check("Vultr close: each id", s.lines, ["DELETE /firewalls/\(grp)/rules/3", "DELETE /firewalls/\(grp)/rules/4"])
+        check("Vultr close: no ids", err(run { try await make(s).close(PortRule(fromPort: 1, toPort: 1, protocol: "tcp"), in: f) }), .unreadable(.vultr))
+        check("Vultr close: an id that isn't a number", err(run { try await make(s).close(PortRule(fromPort: 1, toPort: 1, protocol: "tcp", ids: ["3/../x"]), in: f) }), .unreadable(.vultr))
+        check("Vultr close: a group that isn't one", err(run { try await make(s).close(PortRule(fromPort: 1, toPort: 1, protocol: "tcp", ids: ["3"]), in: CloudFirewall(id: "../x", name: "", others: [], rules: [])) }), .unreadable(.vultr))
+        check("the token was only in Authorization headers", [Stub.tokenLeaks, Stub.wrongAuth, Stub.unexpected, Stub.total > 0 ? 1 : 0], [0, 0, 0, 1])
+    }
+
+    // MARK: the file the Mac exports
+
+    /// ServerBundle.swift as 1.6.0 had it: no provider, no provider id, no tokens.
+    struct OldExportedServer: Codable, Hashable {
+        var name: String; var host: String; var user: String; var port: Int
+        var jump: String?; var privateIP: String?; var lastIP: String?
+        var hostKey: String; var key: String
+        var altPort: Int? = nil; var region: String? = nil; var instance: String? = nil
+    }
+    struct OldPayload: Codable { var exported: Date; var servers: [OldExportedServer]; var aws: AWSKey? = nil }
+
+    static func exportFile() {
+        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let tokens = ["hetzner": "hz-token", "vultr": "vu-token"]
+        let new = ExportedServer(name: "tokyo", host: "203.0.113.5", user: "root", port: 22, jump: nil, privateIP: nil, lastIP: "203.0.113.5",
+                                 hostKey: "ssh-ed25519 AAAA", key: "KEY", altPort: 2222, region: nil, instance: nil, provider: "hetzner", providerID: "42")
+        let old = try? dec.decode(OldPayload.self, from: enc.encode(ServerBundle.Payload(exported: date, servers: [new], aws: AWSKey(keyID: "AK", secret: "S"), tokens: tokens)))
+        check("1.7.0 file in 1.6.0: the server", old?.servers, [OldExportedServer(name: "tokyo", host: "203.0.113.5", user: "root", port: 22, jump: nil, privateIP: nil,
+                                                                                  lastIP: "203.0.113.5", hostKey: "ssh-ed25519 AAAA", key: "KEY", altPort: 2222)])
+        check("1.7.0 file in 1.6.0: the rest", [old?.exported == date, old?.aws == AWSKey(keyID: "AK", secret: "S")], [true, true])
+        let older = OldPayload(exported: date, servers: [OldExportedServer(name: "osaka", host: "h", user: "u", port: 22, jump: "tokyo", privateIP: "10.0.0.2", lastIP: nil,
+                                                                           hostKey: "k", key: "K", altPort: nil, region: "ap-northeast-1", instance: "osaka-1")], aws: nil)
+        let now = try? dec.decode(ServerBundle.Payload.self, from: enc.encode(older))
+        check("1.6.0 file in 1.7.0: the server", [now?.servers.first?.name, now?.servers.first?.region, now?.servers.first?.instance, now?.servers.first?.jump], ["osaka", "ap-northeast-1", "osaka-1", "tokyo"])
+        check("1.6.0 file in 1.7.0: no provider, no tokens", [now?.servers.first?.provider, now?.servers.first?.providerID, now?.tokens?.keys.first], [nil, nil, nil])
+        check("1.6.0 file in 1.7.0: no key", now?.aws == nil, true)
+        // sealed and opened
+        let sealed = try? ServerBundle.seal([new], tokens: tokens, passphrase: "ABCD-EFGH-JKLM-NPQR")
+        let opened = sealed.flatMap { try? ServerBundle.open($0, passphrase: "abcd efgh jklm npqr") }
+        check("sealed: the tokens", opened?.tokens, tokens)
+        check("sealed: the provider and its id", [opened?.servers.first?.provider, opened?.servers.first?.providerID], ["hetzner", "42"])
+        let plain = try? ServerBundle.seal([new], tokens: [:], passphrase: "ABCD-EFGH-JKLM-NPQR")
+        check("sealed: no tokens is none", plain.flatMap { try? ServerBundle.open($0, passphrase: "ABCD-EFGH-JKLM-NPQR") }?.tokens == nil, true)
+        check("sealed: the version stays 1", (sealed.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })?["version"] as? Int, 1)
+        check("sealed: a wrong passphrase", sealed.flatMap { try? ServerBundle.open($0, passphrase: "WXYZ") } == nil, true)
     }
 }
