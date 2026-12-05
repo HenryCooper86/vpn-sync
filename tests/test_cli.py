@@ -13,7 +13,7 @@ import bisect, datetime, fcntl, ipaddress, json, os, pty, random, re, select, sh
 HERE = os.path.dirname(os.path.abspath(__file__))
 LINUX = sys.platform.startswith("linux")
 MAC_ONLY = unittest.skipIf(LINUX, "about the Mac's own apps, its Keychain or its defaults: on Linux, class Linux says what happens instead")
-SECRET_IN = "the keyring" if LINUX else "the Keychain"
+SECRET_IN = "the keyring or the secrets folder" if LINUX else "the Keychain"      # (on Linux, before the first secret saved records where)
 SECRET_MINE = "this computer's keyring" if LINUX else "this Mac's Keychain"
 THIS = "This computer" if LINUX else "This Mac"
 CLI = os.environ.get("VPNSYNC_CLI", os.path.join(HERE, "..", "vpn-sync"))
