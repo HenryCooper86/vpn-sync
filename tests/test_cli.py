@@ -1373,6 +1373,25 @@ class Firewall(CLI_):
         self.assertEqual(self.get(self.conf + "/tokyo.ipv6"), "2001:db8::10\n")
         self.ssh(self.profiles({"tv": "1"})); self.run_cli("tokyo"); self.assertFalse(os.path.exists(self.conf + "/tokyo.ipv6"))
 
+    def test_an_ipv6_address_is_one_before_it_goes_anywhere(self):
+        """the server's IPv6 address, and the one kept on this Mac, reach sed's program only when they are addresses:
+        otherwise there is none, and that is said"""
+        os.makedirs(self.home + "/Library/Application Support/OpenVPN Connect/profiles", exist_ok=True)
+        p = self.home + "/Library/Application Support/OpenVPN Connect/profiles/tv.ovpn"; self.put(p, "remote 203.0.113.1 443\nremote a/b 443\n")
+        self.put(self.conf + "/tokyo.ipv6", "a/b\n")
+        sync = self.profiles({"tv": "1"}); sync[0][2] = "ok\nIPV6=2001:DB8::10\nENDPOINT=203.0.113.1\n"; self.ssh(sync)
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("  ! tokyo.ipv6 on this Mac doesn't hold an IPv6 address; taken as none\n", out)
+        self.assertEqual(self.get(p), "remote 203.0.113.1 443\nremote a/b 443\n"); self.assertEqual(self.get(self.conf + "/tokyo.ipv6"), "2001:DB8::10\n")
+        sync = self.profiles({"tv": "1"}); sync[0][2] = "ok\nIPV6=2001:db8::10/;e id\nENDPOINT=203.0.113.1\n"; self.ssh(sync)
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("  ! the server's IPv6 address isn't one; taken as none\n", out); self.assertFalse(os.path.exists(self.conf + "/tokyo.ipv6"))
+        # ipv6 on
+        self.aws({"get-instance-port-states": OPEN})
+        self.ssh([["test -x", 0, ""], ["vpn-ipv6 on", 0, "IPv6 is on\nIPV6\ton\t2001:db8::9/x\t2001:db8::9/x\t-\n"], ["vpn-status", 0, STATUS]] + self.profiles({"tv": "1"}))
+        rc, out = self.run_cli("ipv6", "tokyo", "on"); self.assertEqual(rc, 0, out)
+        self.assertIn("  ! tokyo's IPv6 address isn't one; taken as none\n", out); self.assertFalse(os.path.exists(self.conf + "/tokyo.ipv6"))
+
     REALITY = "PORT\treality\ttcp\t8443\n"
 
     def test_reality_moves(self):

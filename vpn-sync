@@ -353,6 +353,7 @@ BUNDLE_DIR="${VPN_SYNC_BUNDLE:-$HOME/.local/share/vpn-sync/server}"
 OVPN_CONNECT_PROFILES="$HOME/Library/Application Support/OpenVPN Connect/profiles"
 IPV4_RE='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
 HOST_RE='^[A-Za-z0-9.-]{1,253}$'
+IPV6_RE='^[0-9A-Fa-f:]{3,39}$'
 SERVER_RE='^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$'
 ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
@@ -1875,13 +1876,16 @@ sync_server() {
 	local ip; ip=$(printf '%s\n' "$out" | sed -n 's/^ENDPOINT=//p' | tail -1)
 	# with IPv6 on, its IPv6 address (OpenVPN's second remote, without dynamic DNS)
 	local ip6 was6=""; ip6=$(printf '%s\n' "$out" | sed -n 's/^IPV6=//p' | tail -1)
-	[[ "$ip6" =~ ^[0-9a-f:]{3,39}$ ]] || ip6=""
+	# (both go into sed's program below: an address, or none)
+	if [ -n "$ip6" ] && ! [[ "$ip6" =~ $IPV6_RE ]]; then info "  ! the server's IPv6 address isn't one; taken as none"; ip6=""; fi
 	[ ! -f "$CONFIG_DIR/$S_NAME.ipv6" ] || was6=$(cat "$CONFIG_DIR/$S_NAME.ipv6")
+	if [ -n "$was6" ] && ! [[ "$was6" =~ $IPV6_RE ]]; then info "  ! $S_NAME.ipv6 on this Mac doesn't hold an IPv6 address; taken as none"; was6=""; fi
 	[[ "$ip" =~ $IPV4_RE ]] || { info "  ! server did not report its IP"; return 1; }
 	# with dynamic DNS on, the name in the profiles (the folder keeps the IP's name)
 	local host was_host=""; host=$(printf '%s\n' "$out" | sed -n 's/^HOST=//p' | tail -1)
 	[[ "$host" =~ $HOST_RE ]] && ! [[ "$host" =~ $IPV4_RE ]] || host=""
 	[ ! -f "$CONFIG_DIR/$S_NAME.ddns-host" ] || was_host=$(cat "$CONFIG_DIR/$S_NAME.ddns-host")
+	if [ -n "$was_host" ] && ! [[ "$was_host" =~ $HOST_RE ]]; then info "  ! $S_NAME.ddns-host on this Mac doesn't hold a name; taken as none"; was_host=""; fi
 
 	# the folder to rename: only when there's none for this IP yet (a leftover one beside it isn't a change)
 	local dest="$S_DEST/$S_NAME-$ip" old_dir="" old_ip="" d
@@ -4850,7 +4854,7 @@ ddns_say() {
 # ipv6_cmd SERVER status|on|off: the server's public IPv6 address as a second way in (vpn-ipv6). After a change
 # the profiles are synced, and on Lightsail its firewall's IPv6 rules for the VPN ports are opened or closed.
 ipv6_cmd() {
-	local name="${1:-}" what="${2:-}" rc=0 sudo line
+	local name="${1:-}" what="${2:-}" rc=0 sudo line addr
 	case "$what" in status|on|off) [ $# -eq 2 ] || die "unexpected: $3" ;; *) die "usage: vpn-sync ipv6 <server> status | on | off" ;; esac
 	load_server "$name"
 	connect "" >&2 || die "can't reach $name"
@@ -4866,7 +4870,10 @@ ipv6_cmd() {
 	[ $rc -eq 0 ] || die "IPv6 on $name is as it was"
 	line=$(grep '^IPV6	' <<< "$OUT" | tail -1 || true)
 	# (before the firewall: a port it opens from now on is opened for IPv6 too)
-	if [ "$(cut -f2 <<< "$line")" = on ]; then cut -f3 <<< "$line" > "$CONFIG_DIR/$S_NAME.ipv6"; else rm -f "$CONFIG_DIR/$S_NAME.ipv6"; fi
+	addr=$(cut -f3 <<< "$line")
+	if [ "$(cut -f2 <<< "$line")" != on ]; then rm -f "$CONFIG_DIR/$S_NAME.ipv6"
+	elif [[ "$addr" =~ $IPV6_RE ]]; then echo "$addr" > "$CONFIG_DIR/$S_NAME.ipv6"
+	else info "  ! $name's IPv6 address isn't one; taken as none"; rm -f "$CONFIG_DIR/$S_NAME.ipv6"; fi
 	fw_ipv6 "$what"
 	"$0" "$name" || info "  ! couldn't sync $name's profiles; run: vpn-sync $name"
 	ipv6_say "$OUT"
