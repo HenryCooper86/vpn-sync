@@ -1731,6 +1731,38 @@ class Cloud(CLI_):
         self.on("digitalocean", token=False); self.cloud({}); rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual(rc, 1)
         self.assertIn("no DigitalOcean token saved: vpn-sync cloud token set digitalocean", out); self.assertEqual(self.calls(), [])
 
+    def test_text_and_ids_from_an_api_are_checked(self):
+        """an API's text reaches the lines the apps read and the terminal as printable characters only; its ids reach an address
+        only with the shape the provider's ids have"""
+        evil = "web\tFIREWALL_SHARED=1\tx\ty\n\x1b[2Jz‮"
+        self.on("hetzner"); self.ports_moves()
+        self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": dict(hzfw([hzrule("tcp", 22)], servers=(42, 43)), firewall=dict(hzfw([hzrule("tcp", 22)], servers=(42, 43))["firewall"], name=evil)),
+                    "GET /servers?per_page=50&page=1": page("servers", [hz()["server"], dict(hz()["server"], id=43, name=evil)])})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 3, out)
+        (line,) = [l for l in out.splitlines() if l.startswith("FIREWALL_SHARED=")]
+        self.assertEqual(line, "FIREWALL_SHARED=7\tweb FIREWALL_SHARED=1 x y [2Jz\tweb FIREWALL_SHARED=1 x y [2Jz (not on this Mac)")
+        self.assertNotIn("\x1b", out); self.assertNotIn("‮", out)
+        self.on("vultr", VID)
+        self.cloud({"GET /instances?per_page=500": page("instances", [dict(vu()["instance"], label=evil)], None, "vultr")})
+        rc, out = self.run_cli("cloud", "list", "vultr"); self.assertEqual(rc, 0, out); self.assertEqual(out, "SERVER\t%s\tweb FIREWALL_SHARED=1 x y [2Jz\t203.0.113.7\trunning\tnrt\ttokyo\n" % VID)
+        self.cloud({"GET /instances/" + VID: {"status": 400, "body": {"error": "no\x1b[31m\tway", "status": 400}}})
+        rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual(rc, 1); self.assertIn("Vultr: no[31m way (HTTP 400)", out); self.assertNotIn("\x1b", out)
+        # ids: a firewall's, a group's, a rule's, a snapshot's
+        for p, pid, answers in (("hetzner", "42", {"GET /servers/42": hz(fws=("7/../8",))}),
+                                ("digitalocean", "42", {"GET /droplets/42": do(), "GET /firewalls?per_page=200&page=1": page("firewalls", [{"id": "../droplets", "name": "x", "droplet_ids": [42], "tags": [], "inbound_rules": []}], None, "digitalocean")}),
+                                ("vultr", VID, {"GET /instances/" + VID: vu(group="../instances")}),
+                                ("vultr", VID, {"GET /instances/" + VID: vu(group=GID), "GET /firewalls/" + GID: {"firewall_group": {"id": GID, "description": "vpn", "instance_count": 1}},
+                                                "GET /firewalls/%s/rules?per_page=500" % GID: page("firewall_rules", [{"id": "1/../2", "ip_type": "v4", "action": "accept", "protocol": "udp", "port": "51820", "subnet": "0.0.0.0", "subnet_size": 0, "source": "", "notes": "VPN Sync: WireGuard"}], None, "vultr")})):
+            self.on(p, pid); self.ports_moves(); self.cloud(answers)
+            rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 1, (p, out))
+            self.assertIn("(an answer this doesn't understand); nothing changed", out); self.assertEqual({c[0] for c in self.calls()}, {"GET"}, p)
+        self.on("vultr", VID)
+        snap = lambda i, day: {"id": i, "description": "vpnsync-%s-202612%02d-000000-ports" % (VID, day), "date_created": "2026-12-%02dT00:00:00+00:00" % day, "size": 1, "status": "complete"}
+        self.cloud({"GET /snapshots?per_page=500": page("snapshots", [snap("a0000000-0000-4000-8000-000000000002", 2), snap("../instances/x", 1)], None, "vultr"),
+                    "POST /snapshots": {"status": 201, "body": {"snapshot": {"id": "x"}}}})
+        rc, out = self.run_cli("cloud", "snapshot", "tokyo"); self.assertEqual(rc, 0, out); self.assertEqual(self.calls("DELETE"), [])
+        self.assertIn("the older snapshot vpnsync-%s-20261201-000000-ports wasn't deleted: an answer this doesn't understand" % VID, out)
+
     def test_the_list_of_servers_page_by_page(self):
         self.on("hetzner", pid="43", name="osaka")
         self.cloud({"GET /servers?per_page=50&page=1": page("servers", [hz()["server"]], 2), "GET /servers?per_page=50&page=2": page("servers", [dict(hz("off", ip="198.51.100.4")["server"], id=43, name="osaka-1")])})
@@ -1763,11 +1795,11 @@ class Cloud(CLI_):
         # the others' way of listing them
         self.on("vultr", VID)
         self.cloud({"POST /snapshots": {"status": 201, "body": {"snapshot": {"id": "s9"}}}, "GET /snapshots?per_page=500": page("snapshots", [
-            {"id": "s1", "description": "vpnsync-%s-20261201-000000-ports" % VID, "date_created": "2026-12-01T00:00:00+00:00", "size": 3 * 1024 ** 3, "status": "complete"},
-            {"id": "s2", "description": "vpnsync-%s-20261202-000000-install" % VID, "date_created": "2026-12-02T00:00:00+00:00", "size": 3 * 1024 ** 3, "status": "complete"},
-            {"id": "s3", "description": "someone else's", "date_created": "2026-12-03T00:00:00+00:00", "size": 1, "status": "complete"}], None, "vultr"), "DELETE /snapshots/s1": {"status": 204, "body": None}})
+            {"id": "a0000000-0000-4000-8000-000000000001", "description": "vpnsync-%s-20261201-000000-ports" % VID, "date_created": "2026-12-01T00:00:00+00:00", "size": 3 * 1024 ** 3, "status": "complete"},
+            {"id": "a0000000-0000-4000-8000-000000000002", "description": "vpnsync-%s-20261202-000000-install" % VID, "date_created": "2026-12-02T00:00:00+00:00", "size": 3 * 1024 ** 3, "status": "complete"},
+            {"id": "a0000000-0000-4000-8000-000000000003", "description": "someone else's", "date_created": "2026-12-03T00:00:00+00:00", "size": 1, "status": "complete"}], None, "vultr"), "DELETE /snapshots/a0000000-0000-4000-8000-000000000001": {"status": 204, "body": None}})
         rc, out = self.run_cli("cloud", "snapshot", "tokyo"); self.assertEqual(rc, 0, out)
-        self.assertEqual(self.calls("POST")[0][2]["instance_id"], VID); self.assertEqual([c[1] for c in self.calls("DELETE")], ["/snapshots/s1"])
+        self.assertEqual(self.calls("POST")[0][2]["instance_id"], VID); self.assertEqual([c[1] for c in self.calls("DELETE")], ["/snapshots/a0000000-0000-4000-8000-000000000001"])
         self.assertIn("SNAPSHOT\tvpnsync-%s-20261202-000000-install\tavailable\t1796169600\t3.0\tinstall" % VID, self.run_cli("cloud", "snapshots", "tokyo")[1])
         self.on("digitalocean")
         self.cloud({"POST /droplets/42/actions": {"status": 201, "body": {"action": {"id": 3}}}, "GET /droplets/42/snapshots?per_page=200&page=1": page("snapshots", [
@@ -1922,13 +1954,13 @@ class Cloud(CLI_):
                                          "POST /droplets/42/actions": {"status": 201, "body": {"action": {"id": 3}}},
                                          "GET /droplets/42/snapshots?per_page=200&page=1": page("snapshots", [], None, "digitalocean")},
                   "/droplets/42/actions", "/firewalls/%s/rules" % do_fw["id"]),
-                 ("vultr", VID, {"GET /instances/" + VID: vu(group="a1b2c3d4"),
-                                 "GET /firewalls/a1b2c3d4": {"firewall_group": {"id": "a1b2c3d4", "description": "vpn", "instance_count": 2, "rule_count": 1, "max_rule_count": 50}},
-                                 "GET /firewalls/a1b2c3d4/rules?per_page=500": page("firewall_rules", [vu_rule], None, "vultr"),
-                                 "GET /instances?per_page=500": page("instances", [vu(group="a1b2c3d4")["instance"], dict(vu(group="a1b2c3d4")["instance"], id="9c1d0e2f-0000-4000-8000-00000000000a", label="lab-1")], None, "vultr"),
-                                 "POST /firewalls/a1b2c3d4/rules": {"status": 201, "body": {"firewall_rule": {"id": 4}}},
+                 ("vultr", VID, {"GET /instances/" + VID: vu(group="5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c"),
+                                 "GET /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c": {"firewall_group": {"id": "5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c", "description": "vpn", "instance_count": 2, "rule_count": 1, "max_rule_count": 50}},
+                                 "GET /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules?per_page=500": page("firewall_rules", [vu_rule], None, "vultr"),
+                                 "GET /instances?per_page=500": page("instances", [vu(group="5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c")["instance"], dict(vu(group="5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c")["instance"], id="9c1d0e2f-0000-4000-8000-00000000000a", label="lab-1")], None, "vultr"),
+                                 "POST /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules": {"status": 201, "body": {"firewall_rule": {"id": 4}}},
                                  "POST /snapshots": {"status": 201, "body": {"snapshot": {"id": "s9"}}}, "GET /snapshots?per_page=500": page("snapshots", [], None, "vultr")},
-                  "/snapshots", "/firewalls/a1b2c3d4/rules"))
+                  "/snapshots", "/firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules"))
         moved = lambda: sum("vpn-set-port wireguard" in l for l in self.log("ssh"))
         for p, pid, answers, snap, opens in cases:
             self.on(p, pid); self.ports_moves(); self.cloud(answers); before = moved()
@@ -2161,19 +2193,19 @@ class Cloud(CLI_):
         rules = [{"id": 1, "ip_type": "v4", "action": "accept", "protocol": "tcp", "port": "22", "subnet": "0.0.0.0", "subnet_size": 0, "source": "", "notes": ""},
                  {"id": 2, "ip_type": "v4", "action": "accept", "protocol": "udp", "port": "51820", "subnet": "0.0.0.0", "subnet_size": 0, "source": "", "notes": "VPN Sync: WireGuard"},
                  {"id": 3, "ip_type": "v6", "action": "accept", "protocol": "udp", "port": "51820", "subnet": "::", "subnet_size": 0, "source": "", "notes": "VPN Sync: WireGuard"}]
-        answers = {"GET /instances/" + VID: vu(group="a1b2c3d4"), "GET /firewalls/a1b2c3d4": {"firewall_group": {"id": "a1b2c3d4", "description": "vpn", "instance_count": 1, "rule_count": 3, "max_rule_count": 50}},
-                   "GET /firewalls/a1b2c3d4/rules?per_page=500": page("firewall_rules", rules, None, "vultr"), "POST /firewalls/a1b2c3d4/rules": {"status": 201, "body": {"firewall_rule": {"id": 4}}},
-                   "DELETE /firewalls/a1b2c3d4/rules/2": {"status": 204, "body": None}, "DELETE /firewalls/a1b2c3d4/rules/3": {"status": 204, "body": None}}
+        answers = {"GET /instances/" + VID: vu(group="5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c"), "GET /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c": {"firewall_group": {"id": "5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c", "description": "vpn", "instance_count": 1, "rule_count": 3, "max_rule_count": 50}},
+                   "GET /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules?per_page=500": page("firewall_rules", rules, None, "vultr"), "POST /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules": {"status": 201, "body": {"firewall_rule": {"id": 4}}},
+                   "DELETE /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules/2": {"status": 204, "body": None}, "DELETE /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules/3": {"status": 204, "body": None}}
         self.cloud(answers)
         rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
         self.assertEqual([c[2] for c in self.calls("POST")], [{"ip_type": "v4", "protocol": "udp", "subnet": "0.0.0.0", "subnet_size": 0, "port": "51999", "notes": "VPN Sync: WireGuard"},
                                                               {"ip_type": "v6", "protocol": "udp", "subnet": "::", "subnet_size": 0, "port": "51999", "notes": "VPN Sync: WireGuard"}])
-        self.assertEqual([c[1] for c in self.calls("DELETE")], ["/firewalls/a1b2c3d4/rules/2", "/firewalls/a1b2c3d4/rules/3"])
+        self.assertEqual([c[1] for c in self.calls("DELETE")], ["/firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules/2", "/firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules/3"])
         # a group of several instances: refused without a yes, the others named
-        answers["GET /firewalls/a1b2c3d4"]["firewall_group"]["instance_count"] = 3
-        answers["GET /instances?per_page=500"] = page("instances", [vu(group="a1b2c3d4")["instance"], dict(vu(group="a1b2c3d4")["instance"], id="9c1d0e2f-0000-4000-8000-00000000000a", label="lab-1")], None, "vultr")
+        answers["GET /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c"]["firewall_group"]["instance_count"] = 3
+        answers["GET /instances?per_page=500"] = page("instances", [vu(group="5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c")["instance"], dict(vu(group="5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c")["instance"], id="9c1d0e2f-0000-4000-8000-00000000000a", label="lab-1")], None, "vultr")
         self.ports_moves(); self.cloud(answers); rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 3, out)
-        self.assertIn("FIREWALL_SHARED=a1b2c3d4\tvpn\tlab-1 (not on this Mac), 1 more\n", out); self.assertEqual(self.calls("POST"), [])
+        self.assertIn("FIREWALL_SHARED=5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c\tvpn\tlab-1 (not on this Mac), 1 more\n", out); self.assertEqual(self.calls("POST"), [])
         # with VPNSYNC_YES as with --yes
         self.ports_moves(); self.cloud(answers); rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot", more={"VPNSYNC_YES": "1"}); self.assertEqual(rc, 0, out)
         self.assertEqual(len(self.calls("POST")), 2)

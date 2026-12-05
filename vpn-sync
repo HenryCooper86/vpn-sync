@@ -1060,6 +1060,14 @@ prov_id_ok() { # prov_id_ok PROVIDER ID: the provider's ids look like that (they
 		*) return 1 ;;
 	esac
 }
+# cloud_id_ok number|uuid|either ID: an id from a provider's answer has the shape its ids have, before it goes into an address
+cloud_id_ok() {
+	case "$1" in
+		number) [[ "$2" =~ ^[0-9]{1,19}$ ]] ;;
+		uuid) [[ "$2" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ;;
+		*) cloud_id_ok number "$2" || cloud_id_ok uuid "$2" ;;
+	esac
+}
 prov_id_hint() { case "$1" in vultr) echo "a Vultr instance's id, like cb676a46-66fd-4dfb-b839-443f2e6c0b60" ;; digitalocean) echo "a droplet's id, a number" ;; *) echo "a Hetzner server's id, a number" ;; esac; }
 prov_word() { # prov_word WORD: dies unless it names one of the providers (lightsail too, when $2 is "lightsail")
 	case " $PROVIDERS ${2:-} " in *" $1 "*) [ -n "$1" ] && return 0 ;; esac
@@ -1117,7 +1125,7 @@ except ValueError: sys.exit()
 if not isinstance(d, dict): sys.exit()
 e = d.get("error")
 m = e.get("message") if isinstance(e, dict) else e if isinstance(e, str) else d.get("message")
-print(" ".join(str(m or "").split())[:200])' <<< "$out" 2>/dev/null || true)
+print(" ".join("".join(c if c.isprintable() else " " if c.isspace() else "" for c in str(m or "")).split())[:200])' <<< "$out" 2>/dev/null || true)
 	case "$code" in
 		401) if [ "$p" = vultr ]; then echo "Vultr refused the API key${msg:+ ($msg)}: a wrong key, or this Mac's address isn't in its access control (vpn-sync cloud policy vultr)"
 			else echo "$label refused the token${msg:+ ($msg)}: a wrong one, or deleted (vpn-sync cloud token set $p)"; fi ;;
@@ -1195,7 +1203,7 @@ def norm(p, s):
         ip = "" if ip == "0.0.0.0" else ip
         region, name = s.get("region") or "", s.get("label") or s.get("hostname") or ""
     return [str(s.get("id", "")), name, ip, st, region]
-def clean(v): return " ".join(str(v).split()) or "-"
+def clean(v): return " ".join("".join(c if c.isprintable() else " " if c.isspace() else "" for c in str(v)).split()) or "-"      # (printable characters only)
 p, what = sys.argv[1], sys.argv[2]
 d = json.loads(sys.stdin.read())
 if what == "one":
@@ -1371,6 +1379,7 @@ prefix = "vpnsync-%s-" % sid
 def ts(t):
     try: return datetime.datetime.fromisoformat(str(t).replace("Z", "+00:00")).timestamp()
     except ValueError: return 0.0
+def clean(v): return " ".join("".join(c if c.isprintable() else " " if c.isspace() else "" for c in str(v)).split())
 out = []
 for s in json.loads(sys.stdin.read()):
     if p == "hetzner":
@@ -1386,7 +1395,7 @@ for s in json.loads(sys.stdin.read()):
     if not name.startswith(prefix): continue
     rest = name[len(prefix):].split("-", 2)
     if isinstance(size, float): size = round(size, 1)
-    out.append((ts(made), "%s\tSNAPSHOT\t%s\t%s\t%d\t%s\t%s" % (s.get("id"), name, state, int(ts(made)), "?" if size is None else size, rest[2] if len(rest) > 2 else "")))
+    out.append((ts(made), "%s\tSNAPSHOT\t%s\t%s\t%d\t%s\t%s" % (clean(s.get("id")), clean(name), clean(state), int(ts(made)), clean("?" if size is None else size), clean(rest[2]) if len(rest) > 2 else "")))
 for _, line in sorted(out, key=lambda x: x[0], reverse=True): print(line)
 ' "$S_PROVIDER" "$S_PID" <<< "$all")
 	if [ "$1" = list ]; then
@@ -1397,6 +1406,10 @@ for _, line in sorted(out, key=lambda x: x[0], reverse=True): print(line)
 	while IFS=$'\t' read -r id _ name state _; do
 		[ -n "$name" ] && [ "$state" = available ] || continue
 		if [ -z "$keep" ]; then keep="$name"; continue; fi
+		# (Hetzner's images are numbers, Vultr's snapshots UUIDs, DigitalOcean's either)
+		if ! cloud_id_ok "$(case "$S_PROVIDER" in hetzner) echo number ;; vultr) echo uuid ;; *) echo either ;; esac)" "$id"; then
+			info "  ! the older snapshot $name wasn't deleted: an answer this doesn't understand"; continue
+		fi
 		case "$S_PROVIDER" in
 			hetzner) cloud_call hetzner DELETE "/images/$id" ;;
 			*) cloud_call "$S_PROVIDER" DELETE "/snapshots/$id" ;;
@@ -2873,6 +2886,16 @@ else:
         if not isinstance(n, int): raise ValueError("instance_count")       # (how many it guards is not known: not understood)
         if len(names) < n - 1: names.append("%d more" % (n - 1 - len(names)))
         fws.append({"id": str(group["id"]), "name": group.get("description") or str(group["id"]), "others": names, "rules": rules})
+import re
+def clean(v): return " ".join("".join(c if c.isprintable() else " " if c.isspace() else "" for c in str(v)).split())
+uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+for f in fws:
+    # (ids go into the API addresses: of the shape the provider gives them, or not understood; and the text from it, of
+    # printable characters only: it goes into lines the apps read, and to the terminal)
+    if not re.fullmatch("[0-9]{1,19}" if p == "hetzner" else uuid, f["id"]): raise ValueError("firewall id")
+    if p == "vultr" and not all(re.fullmatch("[0-9]{1,19}", str(r["raw"].get("id"))) for r in f["rules"]): raise ValueError("rule id")
+    f["name"], f["others"] = clean(f["name"]) or f["id"], [clean(o) for o in f["others"]]
+    for r in f["rules"]: r["src"] = clean(r["src"])
 print(json.dumps({"firewalls": fws, "stale": [list(k) for k in stale]}))
 '
 
@@ -2889,7 +2912,7 @@ cfw_read() {
 			ids=$(/usr/bin/python3 -I -c 'import json,sys; print(" ".join(str(f["id"]) for f in (json.load(sys.stdin)["server"].get("public_net") or {}).get("firewalls") or []))' <<< "$one") || { cfw_fail "an answer this doesn't understand"; return 1; }
 			all=""
 			for id in $ids; do
-				[[ "$id" =~ ^[0-9]+$ ]] || continue
+				cloud_id_ok number "$id" || { cfw_fail "an answer this doesn't understand"; return 1; }
 				one=$(cloud_call hetzner GET "/firewalls/$id" 2>&1) || { cfw_fail "$one"; return 1; }
 				all="$all${all:+,}$one"
 			done
@@ -2930,7 +2953,7 @@ sys.exit(2)' <<< "$one$all" 2>/dev/null || need=$?
 		vultr)
 			id=$(/usr/bin/python3 -I -c 'import json,sys; print(json.load(sys.stdin)["instance"].get("firewall_group_id") or "")' <<< "$one") || { cfw_fail "an answer this doesn't understand"; return 1; }
 			if [ -n "$id" ]; then
-				[[ "$id" =~ ^[0-9a-f-]{1,64}$ ]] || { cfw_fail "an odd firewall group id"; return 1; }
+				cloud_id_ok uuid "$id" || { cfw_fail "an answer this doesn't understand"; return 1; }
 				one=$(cloud_call vultr GET "/firewalls/$id" 2>&1) || { cfw_fail "$one"; return 1; }
 				docs="$docs$one"$'\n'
 				all=$(cloud_pages vultr "/firewalls/$id/rules" firewall_rules 2>&1) || { cfw_fail "$all"; return 1; }
@@ -3111,7 +3134,7 @@ m, fw, proto, a, b = json.load(sys.stdin), sys.argv[1], sys.argv[2], int(sys.arg
 f = next(f for f in m["firewalls"] if f["id"] == fw)
 print(" ".join(str(r["raw"]["id"]) for r in f["rules"] if r["ours"] and r["proto"] == proto and (r["from"], r["to"]) == (a, b)))' "$fw" "$proto" "${2%-*}" "${2#*-}" <<< "$CFW") || return 1
 			for id in $ids; do
-				[[ "$id" =~ ^[0-9]+$ ]] || continue
+				cloud_id_ok number "$id" || return 1
 				cloud_call vultr DELETE "/firewalls/$fw/rules/$id" >/dev/null || return 1
 			done ;;
 	esac
