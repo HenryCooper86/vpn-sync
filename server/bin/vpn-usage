@@ -794,9 +794,9 @@ show_table() { # show_table [name]: the report as a table, paused first, then cl
 			}
 		}' <<< "$rep" | sort)
 	[[ -z "$people" ]] || printf '\n%s\n' "$people"
-	local no; no=$(uncounted | grep -vxE 'hysteria2|shadowsocks|tuic' | paste -sd, - | sed 's/,/, /g')
+	local no; no=$(uncounted | { grep -vxE 'hysteria2|shadowsocks|tuic' || true; } | paste -sd, - | sed 's/,/, /g')
 	[[ -z "$no" ]] || echo "(not counted: $no)"
-	no=$(uncounted | grep -xE 'hysteria2|shadowsocks|tuic' | paste -sd, - | sed 's/,/, /g')
+	no=$(uncounted | { grep -xE 'hysteria2|shadowsocks|tuic' || true; } | paste -sd, - | sed 's/,/, /g')
 	[[ -z "$no" ]] || echo "(counted when counting is switched on: $no; vpn-addon count on)"
 	echo "(days follow the ${TZ:-server} time zone)"
 }
