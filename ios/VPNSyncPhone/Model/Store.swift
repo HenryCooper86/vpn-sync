@@ -503,7 +503,8 @@ final class Store: ObservableObject {
         let r = try await run(name, "/usr/local/sbin/\(tool) " + [command, args].filter { !$0.isEmpty }.joined(separator: " "), timeout: timeout)
         guard r.code >= 0 else { throw SSHError.closed }
         guard r.code != 0 else { return r.text }
-        Log.ssh.error("\(tool, privacy: .public) \(command, privacy: .public) on \(name, privacy: .private) exited \(r.code, privacy: .public)")
+        // (the word after the tool is a device's name for vpn-rekey, so it is kept private like the server's)
+        Log.ssh.error("\(tool, privacy: .public) \(command, privacy: .private) on \(name, privacy: .private) exited \(r.code, privacy: .public)")
         throw StoreError.failed(r.tooOld(tool, command) ? toolsTooOld(name) : r.reason(tool))
     }
 
