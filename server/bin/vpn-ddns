@@ -50,14 +50,21 @@ push() { # push IP: the name to IP
 		cloudflare) cf_push A "$1" ;;
 	esac
 }
-# push6 IP IPV6: the name's IPv6 record to IPV6; none: no IPv6 record (DuckDNS clears both, so IP is given again)
+# push6 IP IPV6: the name's IPv6 record to IPV6; none: no IPv6 record (DuckDNS clears both, so IP is given again).
+# DuckDNS takes a missing "ip" from where the request came from, so the IPv4 address goes along with the IPv6 one
 push6() {
+	local rc=0 why
 	case "$provider" in
-		duckdns) if [[ -n "$2" ]]; then duck "ipv6=$2"; else duck "clear=true" && duck "ip=$1"; fi ;;
+		duckdns)
+			if [[ -n "$2" ]]; then duck "ip=$1&ipv6=$2"; return $?; fi
+			duck "clear=true" || return $?
+			# (the name has no address at all until the next one goes in: once more, and loudly)
+			duck "ip=$1" >/dev/null || { why=$(duck "ip=$1") || rc=$?; }
+			[[ $rc -eq 0 ]] || { echo "${why:-no answer from DuckDNS}; $name has no address at all until the next update (within 15 minutes)"; return "$rc"; } ;;
 		cloudflare) cf_push AAAA "$2" ;;
 	esac
 }
-duck() { # duck ip=IP | ipv6=IPV6 (the IPv4 record stays) | clear=true (both go)
+duck() { # duck ip=IP[&ipv6=IPV6] | clear=true (both go)
 	local out
 	out=$(printf 'url = "%s?domains=%s&token=%s&%s"\n' "$DUCK" "${name%.duckdns.org}" "$token" "$1" | curl -sS -m 20 -K - 2>/dev/null) \
 		|| { echo "no answer from DuckDNS"; return 69; }
@@ -152,7 +159,8 @@ switch() { # switch IP [NEW SETTINGS]: without settings, off
 	{ for f in "$OVPN_TEMPLATE" "$WG_CONF"; do [[ ! -e "$f" ]] || echo "$f"; done; ovpn_profiles; wg_profiles
 	  while IFS= read -r f; do [[ ! -e "$f" ]] || echo "$f"; done < <(made); } > "$SNAP/list"
 	tar -cpPf "$SNAP/files.tar" -T "$SNAP/list" 2>/dev/null || { rm -rf "$SNAP"; SNAP=""; die "couldn't keep a copy of the profiles; nothing was changed"; }
-	trap back EXIT; trap 'exit 130' INT TERM HUP
+	# (a dead pipe, when the SSH session that runs this drops, makes a write fail and doesn't kill this before it puts things back)
+	trap back EXIT; trap 'exit 130' INT TERM HUP; trap '' PIPE
 	if [[ -n "${2:-}" ]]; then
 		has_line "$name" "$(cat "$DDNS_NAMES" 2>/dev/null)" || echo "$name" >> "$DDNS_NAMES"
 		install -d -m 755 "${DDNS_CONF%/*}"
@@ -169,7 +177,7 @@ all_there() { "$SBIN/vpn-endpoint-sync" --dry-run --ip "$1" 2>/dev/null | grep -
 back() {
 	local rc=$? ip
 	[[ -n "$SNAP" ]] || return 0
-	trap '' INT TERM HUP
+	set +e; trap '' PIPE INT TERM HUP
 	ip=$(cat /var/lib/vpn-sync/endpoint 2>/dev/null || true)
 	echo "vpn-ddns: stopped half way; every profile and link goes back as it was" >&2
 	{ made | while IFS= read -r f; do rm -rf "${f:?}"; done; } 2>/dev/null || true
