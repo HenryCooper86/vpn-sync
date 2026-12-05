@@ -149,7 +149,7 @@ chmod +x /usr/local/bin/awk; PATH=/usr/local/bin:$PATH vpn-reality set --port 96
 	s 'python3 - <<P
 import json; p="/usr/local/etc/xray/config.json"; c=json.load(open(p))
 for k in ("stats", "api", "policy"): c.pop(k)
-c["inbounds"]=c["inbounds"][:1]; c["routing"]["rules"]=c["routing"]["rules"][1:]; json.dump(c, open(p, "w"))
+c["inbounds"]=c["inbounds"][:1]; c["routing"]["rules"]=c["routing"]["rules"][2:]; json.dump(c, open(p, "w"))
 P
 sed -i "/RuntimeDirectory/d; /SPLICE/d" /etc/systemd/system/xray.service; systemctl daemon-reload; systemctl restart xray'
 	ok "an earlier version's isn't counted, and says so" "$(s 'vpn-usage report | grep UNCOUNTED')" "UNCOUNTED	reality"
@@ -181,6 +181,7 @@ for k in (\"wrong\", sys.argv[1]):
 	since() { awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, " "); split(b, y, " "); print x[1] - y[1], x[2] - y[2] }'; }
 	moved() { use "$1" || return; c "curl -s -m 90 ${3:-} -x socks5h://127.0.0.1:1081 -o /dev/null -w '%{size_download} %{size_header} %{size_request}' http://$WEB:8000/$2" | awk '{ print $1 + $2, $3 }'; }
 	use "$(slink tuic)"; ok "a device can't reach the API through the VPN" "$(c "curl -s -m 5 -x socks5h://127.0.0.1:1081 -o /dev/null -w '%{http_code}' http://127.0.0.1:29812/; curl -s -m 5 -x socks5h://127.0.0.1:1081 -o /dev/null -w '%{http_code}' http://localhost:29810/")" 000000
+	use "$(link)"; ok "nor a Reality device, by a name for the loopback" "$(c "curl -s -m 5 -x socks5h://127.0.0.1:1080 -o /dev/null -w '%{http_code}' http://localhost:29810/")" 000
 	for id in hysteria2 shadowsocks tuic; do
 		a=$(both); m=$(moved "$(slink $id)" 5000000); sleep 15
 		ok "$id: what went through is counted, to the byte" "$(since "$(both)" "$a")" "$m"

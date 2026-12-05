@@ -49,7 +49,8 @@ count_unit() {
 	local py; py=$(command -v python3) || die "counting needs python3"
 	mkdir -p "$USAGE_DIR"; chmod 700 "$USAGE_DIR"
 	# root, as it reads the add-ons' configs and writes next to vpn-usage's files, but with nothing else it could
-	# change or reach; never swapped out (held up, it would miss what sing-box can't wait with)
+	# change or reach (it talks to 127.0.0.1 and nothing else; each of these is known to systemd 249 and 252); never swapped
+	# out (held up, it would miss what sing-box can't wait with)
 	cat > "/etc/systemd/system/$COUNT_UNIT" <<EOF
 [Unit]
 Description=Counts each device's data on the sing-box add-ons (set up by vpn-sync)
@@ -71,7 +72,14 @@ PrivateTmp=true
 PrivateDevices=true
 ProtectKernelTunables=true
 ProtectControlGroups=true
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictNamespaces=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+LockPersonality=true
+SystemCallArchitectures=native
+IPAddressDeny=any
+IPAddressAllow=localhost
 [Install]
 WantedBy=multi-user.target
 EOF

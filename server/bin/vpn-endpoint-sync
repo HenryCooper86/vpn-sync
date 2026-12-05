@@ -132,7 +132,7 @@ v6block() {
 is_ovpn() { [[ " ${ovpn_files[*]+${ovpn_files[*]}} " == *" $1 "* ]]; }
 new_text() { if is_ovpn "$1"; then sed -E "${edits[@]}" "$1" | v6block; else sed -E "${edits[@]}" "$1"; fi; }
 re_ip=${target//./\\.}
-changed=()
+changed=() failed=()
 for f in ${files[@]+"${files[@]}"}; do
 	[[ "$(new_text "$f")" == "$(cat "$f")" ]] || changed+=("$f")
 done
@@ -177,9 +177,12 @@ if [[ ${#changed[@]} -gt 0 ]]; then
 	mkdir -p "$bdir"; chmod 700 "$bdir"
 	for f in "${changed[@]}"; do
 		cp -p "$f" "$bdir/$(basename "$(dirname "$f")")-$(basename "$f")"
-		new_text "$f" > "$f.vpnsync-new" && cat "$f.vpnsync-new" > "$f"; rm -f "$f.vpnsync-new"      # (keeps its owner and mode)
+		# (the new text is made private: a profile has its key in it; cat into the old file keeps its owner and mode)
+		if ( umask 077; new_text "$f" > "$f.vpnsync-new" ) && cat "$f.vpnsync-new" > "$f"; then :; else failed+=("$f"); fi
+		rm -f "$f.vpnsync-new" 2>/dev/null || true
 	done
-	echo "updated ${#changed[@]} file(s); backups in $bdir"
+	echo "updated $(( ${#changed[@]} - ${#failed[@]} )) file(s); backups in $bdir"
+	for f in ${failed[@]+"${failed[@]}"}; do echo "! $f wasn't updated: it keeps what it had, or part of it: the copy is in $bdir" >&2; done
 	# every WireGuard QR is now stale
 	stale_qr=(${wg_files[@]+"${wg_files[@]}"})
 fi
@@ -203,3 +206,4 @@ ipv6_again
 [[ -z "$new_ip6" ]] || echo "IPV6=$new_ip6"
 [[ "$target" == "$new_ip" ]] || echo "HOST=$target"
 echo "ENDPOINT=$new_ip"
+[[ ${#failed[@]} -eq 0 ]] || exit 1

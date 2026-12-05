@@ -71,7 +71,7 @@ fits() { # fits PATH: it can be in a backup; says so when not
 	for x in $1; do [[ "$x" == . || "$x" =~ $PART_RE ]] || { echo "! not in the backup, because of its name: $1" >&2; return 1; }; done
 }
 collect() {
-	local d="$1" f id n alerts
+	local d="$1" f id n alerts rc was
 	mkdir -p "$d"
 	if [[ -f "$OVPN_SERVER_CONF" ]]; then
 		mkdir -p "$d/openvpn" "$d/profiles/openvpn" "$d/scripts"
@@ -99,7 +99,10 @@ collect() {
 		mkdir -p "$d/addons/$id"
 		for n in cert.pem key.pem hop; do [[ ! -f "$ADDON_DIR/$id/$n" ]] || cp "$ADDON_DIR/$id/$n" "$d/addons/$id/"; done
 		# (without sing-box's API, which belongs to this server's counting: "count on" below brings it back)
-		[[ "$(sb_api_edit "$ADDON_DIR/$id/config.json" off "$d/addons/$id/config.json")" != same ]] || cp "$ADDON_DIR/$id/config.json" "$d/addons/$id/"
+		# (a config that can't be read fails the backup: one without a VPN's settings is worse than none)
+		rc=0; was=$(sb_api_edit "$ADDON_DIR/$id/config.json" off "$d/addons/$id/config.json" 2>/dev/null) || rc=$?
+		[[ $rc -eq 0 ]] || die "$(addon_get "$id" NAME 2>/dev/null || echo "$id")'s settings ($ADDON_DIR/$id/config.json) can't be read, so the backup would lack them; nothing was backed up"
+		[[ "$was" != same ]] || cp "$ADDON_DIR/$id/config.json" "$d/addons/$id/"
 		[[ ! -s "$ADDON_DIR/$id.held" ]] || cp "$ADDON_DIR/$id.held" "$d/addons/$id/held"
 	done
 	# AmneziaWG: its keys, settings and users. The rest of its folder belongs to this machine (packages, engine)

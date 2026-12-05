@@ -17,7 +17,8 @@
 #                                                  (XHTTP, default TCP 8448), for networks that cut the first;
 #                                                  its links are in LINKS_DIR/reality-xhttp
 #        vpn-reality repair                        settings of an earlier version brought up to this one's: Xray
-#                                                  counts each device's data. Xray restarts only for a change
+#                                                  counts each device's data and refuses sing-box's API ports
+#                                                  (the tools update runs it). Xray restarts only for a change
 #        vpn-reality uninstall
 # status ends with the XHTTP port when that's on: REALITY on <port> <sni> <xhttp port>
 # An Xray that was set up some other way is left alone (there's no vpn-sync-keys next to its config).
@@ -46,6 +47,7 @@ conf_edit() {
 	python3 - "$CONF" "$XRAY_API" "$@" <<'PY'
 import json, os, sys
 path, api, a = sys.argv[1], sys.argv[2], sys.argv[3:]
+BLOCK_API = {"type": "field", "port": "29810-29899", "outboundTag": "block"}
 c = json.load(open(path))
 was = json.dumps(c)
 vless = [i for i in c["inbounds"] if i.get("protocol") == "vless"]
@@ -60,8 +62,12 @@ def count():
     c["inbounds"] = [i for i in c["inbounds"] if i.get("tag") != "vpnsync-api-in"]
     c["inbounds"].append({"tag": "vpnsync-api-in", "listen": api + ",0600", "protocol": "dokodemo-door", "settings": {"address": "127.0.0.1"}})
     r = c.setdefault("routing", {}).setdefault("rules", [])
-    r[:] = [x for x in r if x.get("outboundTag") != "vpnsync-api"]
+    r[:] = [x for x in r if x.get("outboundTag") != "vpnsync-api" and x != BLOCK_API]
     r.insert(0, {"type": "field", "inboundTag": ["vpnsync-api-in"], "outboundTag": "vpnsync-api"})
+    # sing-box's API ports (29810-29899, on the loopback) are refused to a device whatever it asks for ("localhost" by
+    # name too: "geoip:private" only judges an address). Right after the socket's own rule: the first that fits decides
+    r.insert(1, BLOCK_API)
+    if not any(o.get("tag") == "block" for o in c.get("outbounds", [])): c.setdefault("outbounds", []).append({"protocol": "blackhole", "tag": "block"})
 def sni(host):
     for i in vless:
         s = i["streamSettings"]["realitySettings"]
@@ -414,7 +420,7 @@ repair)
 	if [[ "$(unit_text)" != "$(cat "$UNIT")" ]]; then changed=changed; unit_text > "$UNIT"; systemctl daemon-reload || true; fi
 	if [[ "$changed" == changed ]]; then
 		apply_conf || die "Reality is as it was: its data isn't counted"
-		echo "Reality counts each device's data"
+		echo "Reality's settings are as this version has them (each device's data counted, sing-box's API port refused)"
 	fi
 	drop_saved
 	# (a port that a restored backup brought with it)

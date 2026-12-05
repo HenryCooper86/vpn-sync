@@ -87,6 +87,14 @@ ok "other servers' profiles don't" "$(grep -c 192.0.2.50 $P/other.ovpn $P/foreig
 ok "nor a host name of this server" "$(cat $P/tablet.ovpn)" "remote me.example 1194"
 ok "and nothing is left to do" "$(find /root/vpn-sync-backups -name 'endpoint-*' | wc -l)" "$n"
 ok "other servers' profiles aren't devices" "$(vpn-export-profiles --list | grep -cE 'other|foreign')" 0
+# a profile that can't be written: said on stderr, the status says so, the others are done; and what's written first is private
+printf '#!/bin/bash\ncase "$*" in *mark=*) [[ "$(stat -L -c %%F /proc/$$/fd/1)" == regular* ]] && stat -L -c %%a /proc/$$/fd/1 >> /run/modes ;; esac\nexec /usr/bin/awk "$@"\n' | bin awk
+: > /run/modes; echo 203.0.113.11 > /run/ip; mkdir $P/phone.ovpn.vpnsync-new
+out=$(vpn-endpoint-sync 2>&1 >/dev/null); rc=$?
+ok "a profile that can't be updated is said, and the status says so" "$rc,$(grep -c "phone.ovpn wasn't updated" <<< "$out"),$(grep -l 203.0.113.10 $P/*.ovpn $O/client-common.txt | paste -sd' ')" "1,1,$P/phone.ovpn"
+ok "  the text of a profile is private while it's made" "$(sort -u /run/modes | paste -sd' ')" "600"
+rmdir $P/phone.ovpn.vpnsync-new; rm -f /usr/local/bin/awk
+echo 203.0.113.10 > /run/ip; vpn-endpoint-sync >/dev/null; ok "  and the next run does it" "$?,$(cat $P/phone.ovpn),$(ls $P/*.vpnsync-new 2>/dev/null | wc -l)" "0,remote 203.0.113.10 1194,0"
 
 # ---- an Xray that isn't ours
 mkdir -p /usr/local/etc/xray; X=/usr/local/etc/xray/config.json
@@ -108,6 +116,14 @@ vpn-reality unsuspend phone >/dev/null; ok "and back, the same" "$(grep -c "$(cu
 cp $X /run/x2; touch /run/no-xray; vpn-reality add laptop 2>/dev/null; ok "put back when Xray doesn't restart" "$?,$(cmp $X /run/x2 && echo same)" 1,same
 vpn-remove-client phone > /run/o 2>/dev/null; ok "a device still on Reality is an error" "$?,$(grep -c REMOVED=phone /run/o)" 70,1; rm /run/no-xray
 vpn-reality suspend tablet >/dev/null; vpn-reality remove tablet; ok "remove drops a suspended one" "$(find /usr/local/etc/xray -name "*held" | wc -l)" 0
+
+# ---- a Reality device can't reach sing-box's API ports by any name: "geoip:private" only judges an address
+printf '#!/bin/sh\nexit 0\n' > /usr/local/bin/xray; chmod +x /usr/local/bin/xray; printf 'Description=Xray (VLESS + Reality, set up by vpn-sync)\n' > /etc/systemd/system/xray.service
+blocked() { python3 -c 'import json; r = json.load(open("/usr/local/etc/xray/config.json"))["routing"]["rules"]; print(r.index({"type": "field", "port": "29810-29899", "outboundTag": "block"}) if {"type": "field", "port": "29810-29899", "outboundTag": "block"} in r else -1, r[0]["outboundTag"], "block" in [o.get("tag") for o in json.load(open("/usr/local/etc/xray/config.json")).get("outbounds", [])])'; }
+out=$(vpn-reality repair 2>&1)
+ok "a config of an earlier version gets the rule (after the socket's own), and the outbound it names" "$(blocked),$(grep -c "API port refused" <<< "$out")" "1 vpnsync-api True,1"
+out=$(vpn-reality repair 2>&1); ok "  and the next time nothing changes" "$(blocked),$(grep -c "API port refused" <<< "$out")" "1 vpnsync-api True,0"
+rm -f /usr/local/bin/xray /etc/systemd/system/xray.service
 
 # ---- sing-box users
 . $L/common.sh; echo '{"inbounds":[{"type":"shadowsocks","users":[]}]}' > /run/s.json; G='{"name": n, "password": secrets.token_hex(4)}'
@@ -435,10 +451,19 @@ on=$(sums); vpn-addon count on >/dev/null 2>&1; ok "on again changes nothing" "$
 vpn-addon count again >/dev/null 2>&1; ok "nor does again" "$?,$(sums),$(grep -c '^restart vpnsync-count' /run/calls)" "0,$on,3"
 vpn-backup create > /run/k.tgz 2>/dev/null; ok "a backup says it's on" "$(tar xzOf /run/k.tgz manifest | grep -c '^count on$')" 1
 ok "without the API in it" "$(tar xzOf /run/k.tgz addons/hysteria2/config.json | grep -c -e vpnsync-api -e 2981),$(tar xzOf /run/k.tgz addons/hysteria2/config.json | grep -c 10.0.0.0/8)" 0,1
+cp $D/hysteria2/config.json /run/hy.json; echo '{ not json' > $D/hysteria2/config.json
+vpn-backup create > /run/k2.tgz 2>/run/e; rc=$?
+ok "a settings file that can't be read fails the backup, naming the add-on" "$rc,$(grep -c "^vpn-backup: Hysteria2's settings .* can't be read, so the backup would lack them" /run/e)" "1,1"
+cp /run/hy.json $D/hysteria2/config.json
 : > /run/calls; vpn-addon count off >/dev/null; ok "off: all of it goes" "$?,$(ls $D/.count /etc/systemd/system/vpnsync-count.service 2>/dev/null),$(api hysteria2),$(api shadowsocks),$(grep -c 'disable --now vpnsync-count' /run/calls)" "0,,none,none,1"
 ok "and the add-ons are as they were" "$(sums)" "$was"
 ok "and say they're not counted" "$(vpn-usage report | grep -cE 'UNCOUNTED	(hysteria2|shadowsocks)')" 2
-vpn-addon count on >/dev/null 2>&1; rm $D/shadowsocks.conf; : > /run/calls; vpn-addon count again >/dev/null 2>&1
+vpn-addon count on >/dev/null 2>&1; CU=/etc/systemd/system/vpnsync-count.service
+ok "the counter's unit: only the loopback, nothing it doesn't need" "$(grep -E '^(IPAddress|Restrict|Protect|Lock|SystemCall)' $CU | grep -E 'IPAddressDeny=any|IPAddressAllow=localhost|RestrictAddressFamilies=AF_INET AF_UNIX$|RestrictNamespaces=true|ProtectKernelModules=true|ProtectKernelLogs=true|LockPersonality=true|SystemCallArchitectures=native' | wc -l)" 8
+grep -v -e IPAddress -e RestrictNamespaces -e LockPersonality -e SystemCallArch -e ProtectKernelModules -e ProtectKernelLogs $CU | sed 's/AF_INET AF_UNIX/AF_INET AF_INET6 AF_UNIX/' > /run/old.unit; cp /run/old.unit $CU
+: > /run/calls; vpn-addon count again >/dev/null 2>&1
+ok "a unit of an earlier text is written anew by again, and the counter starts once" "$?,$(grep -c '^IPAddressDeny=any' $CU),$(grep -c AF_INET6 $CU),$(grep -c '^restart vpnsync-count' /run/calls)" "0,1,0,1"
+rm $D/shadowsocks.conf; : > /run/calls; vpn-addon count again >/dev/null 2>&1
 ok "an add-on gone: the counter looks again" "$?,$(grep -c '^restart vpnsync-count' /run/calls)" 0,1
 rm $D/hysteria2.conf; vpn-addon count again >/dev/null 2>&1; ok "the last one gone: no counter, counting stays on" "$?,$(grep -c 'disable --now vpnsync-count' /run/calls),$(ls $D/.count)" "0,1,$D/.count"
 vpn-addon count off >/dev/null; vpn-addon count again >/dev/null 2>&1; ok "off, again leaves it off" "$?,$(ls $D/.count /etc/systemd/system/vpnsync-count.service 2>/dev/null)" "0,"
