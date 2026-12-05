@@ -205,7 +205,12 @@ X
 echo "curl $*" >> /run/calls
 [ -e /run/offline ] && exit 6
 for a in "$@"; do case "$a" in -o) next=1 ;; http*) u=$a ;; *) [ -n "$next" ] && o=$a; next= ;; esac; done
-case "$u" in https://github.com/*/releases/latest) [ "$u" = https://github.com/XTLS/Xray-core/releases/latest ] && [ -e /run/latest ] || exit 22; printf 'https://github.com/XTLS/Xray-core/releases/tag/%s' "$(cat /run/latest)"; exit 0 ;; esac
+case "$u" in
+https://github.com/XTLS/Xray-core/releases/latest) [ -e /run/latest ] || exit 22; printf 'https://github.com/XTLS/Xray-core/releases/tag/%s' "$(cat /run/latest)"; exit 0 ;;
+https://github.com/SagerNet/sing-box/releases/latest) [ -e /run/latest-sb ] || exit 22; printf 'https://github.com/SagerNet/sing-box/releases/tag/%s' "$(cat /run/latest-sb)"; exit 0 ;;
+https://github.com/SagerNet/sing-box/releases/expanded_assets/v6.2.0) cat /run/page; exit 0 ;;
+https://github.com/*/releases/latest) exit 22 ;;
+esac
 case "$u" in *api.github*XTLS*) f=/run/rel/xray ;; *api.github*SagerNet*) f=/run/rel/sing-box ;; *github.com/XTLS*) f=/run/dl/${u##*/} ;; *checkip*|*ipify*|*no-ip*) f=/run/ip ;; *) exit 22 ;; esac
 if [ -n "$o" ]; then cp $f "$o"; else cat $f; fi
 X
@@ -331,6 +336,13 @@ X
 	release xray 2.0.0; d=$(mktemp -d); fake xray 2.0.0 | sed 's/^case "$1" in/case "$1" in x25519) echo "PrivateKey: p"; echo "Password (PublicKey): q" ;;/' > $d/xray; chmod 755 $d/xray; rm /run/dl/$XA; (cd $d && zip -q /run/dl/$XA xray); echo "SHA2-256= $(sha256sum < /run/dl/$XA | cut -d' ' -f1)" > /run/dl/$XA.dgst
 	rm -f /run/up/*; vpn-reality install > $T 2>&1; ok "Reality installs with it" "$?,$(ver xray),$(grep version /usr/local/etc/xray/vpn-sync-keys)" "0,2.0.0,version v2.0.0"
 	. $L/common.sh; . $L/singbox.sh; rm -f /usr/local/bin/sing-box; ok "and sing-box" "$(sb_install),$(ver sing-box)" "installed sing-box v6.1.0,6.1.0"; rm -f /usr/local/bin/sing-box /etc/vpn-sync/addons/.sing-box
+	# GitHub's API refuses: the release's page lists the files and the SHA-256 recorded for each
+	echo v6.2.0 > /run/latest-sb
+	printf '<a href="/SagerNet/sing-box/releases/download/v6.2.0/sing-box-6.2.0-linux-arm64.tar.gz" rel="nofollow">\n<clipboard-copy aria-label="Copy to clipboard digest for sing-box-6.2.0-linux-arm64.tar.gz" type="button" value="sha256:%064d">\n<a href="/SagerNet/sing-box/releases/download/v6.2.0/notes.txt">\n<a href="/other/one/releases/download/v6.2.0/not-ours.tar.gz">\n' 7 > /run/page
+	ok "the release's page, read" "$(gh_release_page SagerNet/sing-box | python3 -c 'import json,sys; r=json.load(sys.stdin); print(r["tag_name"], *["%s|%s|%s" % (a["name"], a["digest"], a["browser_download_url"]) for a in r["assets"]])')" \
+		"v6.2.0 sing-box-6.2.0-linux-arm64.tar.gz|sha256:$(printf %064d 7)|https://github.com/SagerNet/sing-box/releases/download/v6.2.0/sing-box-6.2.0-linux-arm64.tar.gz notes.txt|None|https://github.com/SagerNet/sing-box/releases/download/v6.2.0/notes.txt"
+	echo 'v6.2.0/../x' > /run/latest-sb; ok "a name that is no version isn't followed" "$(gh_release_page SagerNet/sing-box; echo $?)" 1
+	echo v6.2.0 > /run/latest-sb; echo '<p>nothing here</p>' > /run/page; ok "a page with no files is no answer" "$(gh_release_page SagerNet/sing-box; echo $?)" 1; rm -f /run/latest-sb /run/page
 
 	# ---- vpn-rekey
 	touch $P/openvpn-install.sh $P/wireguard-install.sh

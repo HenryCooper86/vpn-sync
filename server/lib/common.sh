@@ -290,14 +290,37 @@ profile_host() {
 	if [[ -n "$n" ]]; then echo "$n"; else public_ipv4 "${1:-}"; fi
 }
 
+# gh_latest_page REPO: where the release page's "latest" leads (not checked: the caller does)
+gh_latest_page() {
+	curl -fsSI -m 20 -o /dev/null -w '%{redirect_url}' "https://github.com/$1/releases/latest" 2>/dev/null \
+		| sed -n 's#^https://github\.com/[^/]*/[^/]*/releases/tag/##p'
+}
+
+# gh_release_page REPO: the newest release as its page lists it (the files' names, and the SHA-256 GitHub
+# records for each), in the form the API gives. For when the API refuses.
+gh_release_page() {
+	local tag page
+	tag=$(gh_latest_page "$1") && [[ "$tag" =~ ^v?[0-9]+(\.[0-9]+)+$ ]] || return 1
+	page=$(curl -fsSL -m 30 "https://github.com/$1/releases/expanded_assets/$tag" 2>/dev/null) || return 1
+	python3 -c '
+import html, json, re, sys
+repo, tag, page = sys.argv[1], sys.argv[2], sys.stdin.read()
+assets = []
+for name in dict.fromkeys(re.findall(r"href=\"/%s/releases/download/%s/([^\"/]+)\"" % (re.escape(repo), re.escape(tag)), page)):
+    m = re.search(r"digest for %s\"[^>]*\bvalue=\"(sha256:[0-9a-f]{64})\"" % re.escape(name), page)
+    assets.append({"name": html.unescape(name), "digest": m.group(1) if m else None,
+                   "browser_download_url": "https://github.com/%s/releases/download/%s/%s" % (repo, tag, name)})
+if not assets: sys.exit(1)
+json.dump({"tag_name": tag, "assets": assets}, sys.stdout)' "$1" "$tag" <<< "$page"
+}
+
 # gh_latest REPO: the newest release's tag. GitHub's API answers one address only so many times an hour (and
 # a cloud's addresses are shared), so when it refuses, the release page is asked where "latest" leads.
 gh_latest() {
 	local rel tag=""
 	rel=$(curl -fsSL -m 20 "https://api.github.com/repos/$1/releases/latest" 2>/dev/null) \
 		&& tag=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])' <<< "$rel" 2>/dev/null) || tag=""
-	[[ -n "$tag" ]] || tag=$(curl -fsSI -m 20 -o /dev/null -w '%{redirect_url}' "https://github.com/$1/releases/latest" 2>/dev/null \
-		| sed -n 's#^https://github\.com/[^/]*/[^/]*/releases/tag/##p') || tag=""
+	[[ -n "$tag" ]] || tag=$(gh_latest_page "$1") || tag=""
 	[[ -n "$tag" ]] || { echo "couldn't ask GitHub about $1" >&2; return 1; }
 	[[ "$tag" =~ ^v?[0-9]+(\.[0-9]+)+$ ]] || { echo "unexpected release name for $1: $tag" >&2; return 1; }
 	echo "$tag"
@@ -359,10 +382,12 @@ upkeep_line() { # UPKEEP <reboot> <security|-> <updates> <tools' version|->, for
 
 # gh_download REPO ASSET_REGEX OUT: the newest release's asset whose name matches, checked
 # against the SHA-256 GitHub records for it (or a checksum file in the release). Prints the tag.
+# (The API refuses an address that asked too often, and a cloud's can be shared: then the release's page is read.)
 gh_download() {
 	local repo="$1" re="$2" out="$3" rel
 	rel=$(mktemp)
-	curl -fsSL -m 20 -o "$rel" "https://api.github.com/repos/$repo/releases/latest" || { rm -f "$rel"; echo "couldn't ask GitHub about $repo" >&2; return 1; }
+	curl -fsSL -m 20 -o "$rel" "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null || gh_release_page "$repo" > "$rel" \
+		|| { rm -f "$rel"; echo "couldn't ask GitHub about $repo" >&2; return 1; }
 	python3 - "$re" "$out" "$rel" <<'PY' || { rm -f "$rel"; return 1; }
 import json, re, sys, hashlib, urllib.request
 pat, out, rel = sys.argv[1], sys.argv[2], json.load(open(sys.argv[3]))

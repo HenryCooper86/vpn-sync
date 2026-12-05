@@ -32,8 +32,10 @@ s "install -d /usr/local/lib/vpn-sync/addons /usr/local/sbin /var/lib/vpn-sync /
 for id in hysteria2 tuic; do s "vpn-addon install $id" > "$tmp/o" 2>&1 || { tail -3 "$tmp/o"; ok "$id installs" no yes; exit 1; }; done
 
 # ---- the apps: the newest of each, from their releases
-c 'set -e; case "$(uname -m)" in x86_64) a=amd64 ;; aarch64) a=arm64 ;; esac
-asset() { curl -fsSL -m 30 "https://api.github.com/repos/$1/releases/latest" | python3 -c "import json,re,sys; print(next(x[\"browser_download_url\"] for x in json.load(sys.stdin)[\"assets\"] if re.fullmatch(sys.argv[1], x[\"name\"])))" "$2"; }
+# (GitHub's API refuses a runner's address when too much was asked from it: then the release's page, as the tools do)
+docker cp -q server/lib/common.sh $T-cli:/common.sh
+c 'set -e; . /common.sh; case "$(uname -m)" in x86_64) a=amd64 ;; aarch64) a=arm64 ;; esac
+asset() { { curl -fsSL -m 30 "https://api.github.com/repos/$1/releases/latest" 2>/dev/null || gh_release_page "$1"; } | python3 -c "import json,re,sys; print(next(x[\"browser_download_url\"] for x in json.load(sys.stdin)[\"assets\"] if re.fullmatch(sys.argv[1], x[\"name\"])))" "$2"; }
 curl -fsSL -m 900 -o /m.gz "$(asset MetaCubeX/mihomo "mihomo-linux-$a-v[0-9.]+\.gz")"; gunzip /m.gz; install -m 755 /m /usr/local/bin/mihomo
 curl -fsSL -m 900 -o /usr/local/bin/hysteria "$(asset apernet/hysteria "hysteria-linux-$a")"; chmod 755 /usr/local/bin/hysteria' > "$tmp/o" 2>&1 \
 	|| { tail -3 "$tmp/o"; ok "the apps are downloaded" no yes; exit 1; }
