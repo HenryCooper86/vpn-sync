@@ -700,6 +700,11 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         self.assertEqual(self.run_cli("online"), (1, "2 devices online (tokyo 2, usa can't be reached), 1 paused\n"))
         self.assertEqual(self.run_cli("online", "usa"), (1, "0 devices online (usa can't be reached)\n"))
 
+    def test_watch_says_when_the_tools_arent_on_the_server(self):
+        """The Mac app's live view runs "vpn-sync watch": 127 tells it the server answers but has no tools (never set up, or VPN Sync taken off it), so it doesn't go looking for a new IP."""
+        self.server("tokyo"); self.ssh([[r" test -x /usr/local/sbin/vpn-status \|\| exit 127; (sudo )?/usr/local/sbin/vpn-status --watch 3$", 127, ""]])
+        rc, out = self.run_cli("watch", "tokyo"); self.assertEqual(rc, 127, out); self.assertIn("WATCHING\ttokyo\t3", out)
+
     def test_the_same_as_the_apps(self):
         """tests/parity: one stream of snapshots, and what the apps (asked in tests/test_shared.swift) and these two commands must both make of it."""
         d = os.path.join(HERE, "parity"); want = [l for l in self.get(d + "/live-expected.txt").splitlines() if not l.startswith("#")]

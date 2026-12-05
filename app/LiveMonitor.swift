@@ -150,13 +150,17 @@ final class ServerWatcher {
         // Dropped (network, IP change, reboot…): try again, backing off up to a minute.
         failures += 1
         Log.live.error("watching \(self.server, privacy: .private) ended (exit \(proc.terminationStatus, privacy: .public)), try \(self.failures, privacy: .public)")
+        // 127: the server answered, but its tools aren't on it (never set up, or VPN Sync was taken off it).
+        // Its address is right, so there is nothing to look up; it is asked again once a minute, for when
+        // the tools are back.
+        let noTools = proc.terminationStatus == 127
         // Second failure in a row: maybe a new IP after a stop/start. Look it up and resync.
-        if failures == 2 || failures % 10 == 0 {
+        if !noTools && (failures == 2 || failures % 10 == 0) {
             let s = server
             Task { @MainActor [weak m] in await m?.recover(s) }
         }
         link = .retrying
-        let delay = UInt64(min(60, 5 * failures)) * 1_000_000_000
+        let delay = UInt64(noTools ? 60 : min(60, 5 * failures)) * 1_000_000_000
         retryTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: delay)
             guard let self, !Task.isCancelled else { return }

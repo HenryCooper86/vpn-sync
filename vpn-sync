@@ -1526,7 +1526,9 @@ monitor() { # monitor once|watch SERVER [--interval N]
 	else
 		echo "WATCHING	$name	$interval"
 		trap - EXIT
-		SSH_EXEC=1 remote "${sudo}/usr/local/sbin/vpn-status --watch $interval" </dev/null
+		# (127: the server answers but the tools aren't on it, never set up or taken off. Whoever watches, the Mac
+		# app for one, then knows that looking for a new IP won't help.)
+		SSH_EXEC=1 remote "test -x /usr/local/sbin/vpn-status || exit 127; ${sudo}/usr/local/sbin/vpn-status --watch $interval" </dev/null
 	fi
 }
 
