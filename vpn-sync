@@ -2799,9 +2799,11 @@ fws, stale = [], []
 if p == "hetzner":
     server, fw_list, servers = docs[0]["server"], docs[1], {str(s["id"]): s.get("name", "") for s in (docs[2] if len(docs) > 2 else [])}
     for f in fw_list:
-        f = f["firewall"]; ids = set()
+        f = f["firewall"]; ids, labelled = set(), []
         for a in f.get("applied_to") or []:
             if a.get("type") == "server": ids.add(str((a.get("server") or {}).get("id")))
+            # (a label selector guards whatever server has the label, those to come too: always others)
+            elif a.get("type") == "label_selector": labelled.append("servers labelled %s" % " ".join(str((a.get("label_selector") or {}).get("selector") or "?").split()))
             for r in a.get("applied_to_resources") or []:
                 if r.get("type") == "server": ids.add(str((r.get("server") or {}).get("id")))
         ids.discard(sid)
@@ -2810,7 +2812,7 @@ if p == "hetzner":
             if r.get("direction") != "in" or r.get("protocol") not in ("tcp", "udp"): continue
             a, b = span(r.get("port"))
             rules.append(rule(r["protocol"], a, b, ours_mark(r.get("description")), r, r.get("source_ips")))
-        fws.append({"id": str(f["id"]), "name": f.get("name") or str(f["id"]), "others": sorted(name_of(i, servers.get(i, "")) for i in ids), "rules": rules})
+        fws.append({"id": str(f["id"]), "name": f.get("name") or str(f["id"]), "others": sorted(name_of(i, servers.get(i, "")) for i in ids) + labelled, "rules": rules})
 elif p == "digitalocean":
     droplet, fw_list = docs[0]["droplet"], docs[1]
     droplets = docs[2] if len(docs) > 2 else []
@@ -2836,7 +2838,9 @@ elif p == "digitalocean":
             more = ["tag %s" % t for t in s.get("tags") or []] + ["droplet %s" % i for i in s.get("droplet_ids") or []] \
                 + ["load balancer %s" % i for i in s.get("load_balancer_uids") or []] + ["Kubernetes cluster %s" % i for i in s.get("kubernetes_ids") or []]
             rules.append(rule(r["protocol"], a, b, key_of(f, r) in noted and shape(r), r, s.get("addresses"), more))
-        fws.append({"id": str(f["id"]), "name": f.get("name") or str(f["id"]), "others": sorted(name_of(i, names.get(i, "")) for i in ids), "rules": rules})
+        # (a firewall given to tags, when the droplets were not listed: who has them is not known, so they are others)
+        tagged = ["droplets tagged %s" % ", ".join(sorted(ftags))] if ftags and len(docs) < 3 else []
+        fws.append({"id": str(f["id"]), "name": f.get("name") or str(f["id"]), "others": sorted(name_of(i, names.get(i, "")) for i in ids) + tagged, "rules": rules})
 else:
     inst = docs[0]["instance"]
     if inst.get("firewall_group_id"):
@@ -2851,8 +2855,9 @@ else:
             elif size == "0" and net in ("", "::" if v6 else "0.0.0.0"): ips, more = ["::/0" if v6 else "0.0.0.0/0"], []
             else: ips, more = ["%s/%s" % (net, size)], []
             rules.append(rule(r["protocol"].lower(), a, b, ours_mark(r.get("notes")), r, ips, more))
-        names = sorted(name_of(s.get("id"), s.get("label") or s.get("hostname") or "") for s in others)
-        if len(names) < (group.get("instance_count") or 1) - 1: names.append("%d more" % ((group.get("instance_count") or 1) - 1 - len(names)))
+        names, n = sorted(name_of(s.get("id"), s.get("label") or s.get("hostname") or "") for s in others), group["instance_count"]
+        if not isinstance(n, int): raise ValueError("instance_count")       # (how many it guards is not known: not understood)
+        if len(names) < n - 1: names.append("%d more" % (n - 1 - len(names)))
         fws.append({"id": str(group["id"]), "name": group.get("description") or str(group["id"]), "others": names, "rules": rules})
 print(json.dumps({"firewalls": fws, "stale": [list(k) for k in stale]}))
 '
@@ -2875,30 +2880,39 @@ cfw_read() {
 				all="$all${all:+,}$one"
 			done
 			all="[$all]"; docs="$docs$all"$'\n'
-			# names of the other servers they guard, when there are any
-			if /usr/bin/python3 -I -c '
+			# names of the other servers they guard, when there are any (0 yes, 2 no, anything else: not understood)
+			/usr/bin/python3 -I -c '
 import json, sys
 sid, fws = sys.argv[1], json.loads(sys.stdin.read())
 for f in fws:
     for a in f["firewall"].get("applied_to") or []:
         for s in [a.get("server")] + [r.get("server") for r in a.get("applied_to_resources") or []]:
             if s and str(s.get("id")) != sid: sys.exit(0)
-sys.exit(1)' "$S_PID" <<< "$all"; then
-				one=$(cloud_pages hetzner "/servers" servers 2>&1) || { cfw_fail "$one"; return 1; }
-				docs="$docs$one"$'\n'
-			fi ;;
+sys.exit(2)' "$S_PID" <<< "$all" 2>/dev/null || need=$?
+			case "$need" in
+				0) one=$(cloud_pages hetzner "/servers" servers 2>&1) || { cfw_fail "$one"; return 1; }; docs="$docs$one"$'\n' ;;
+				2) ;;
+				*) cfw_fail "an answer this doesn't understand"; return 1 ;;
+			esac ;;
 		digitalocean)
 			all=$(cloud_pages digitalocean "/firewalls" firewalls 2>&1) || { cfw_fail "$all"; return 1; }
 			docs="$docs$all"$'\n'
+			# (whether the droplets' names are needed: 0 yes, 2 no; anything else is an answer this doesn't understand,
+			# and never taken for a no. Both answers on stdin: the firewalls of a whole account can be long)
 			/usr/bin/python3 -I -c '
 import json, sys
-d, fws = json.loads(sys.argv[1])["droplet"], json.loads(sys.argv[2])
+text, dec = sys.stdin.read().strip(), json.JSONDecoder()
+o, end = dec.raw_decode(text); d, fws = o["droplet"], json.loads(text[end:])
 tags = set(d.get("tags") or [])
 for f in fws:
     if d["id"] in (f.get("droplet_ids") or []) or tags & set(f.get("tags") or []):
         if set(f.get("droplet_ids") or []) - {d["id"]} or f.get("tags"): sys.exit(0)
-sys.exit(1)' "$one" "$all" 2>/dev/null && need=1
-			if [ $need -eq 1 ]; then one=$(cloud_pages digitalocean "/droplets" droplets 2>&1) || { cfw_fail "$one"; return 1; }; docs="$docs$one"$'\n'; fi ;;
+sys.exit(2)' <<< "$one$all" 2>/dev/null || need=$?
+			case "$need" in
+				0) one=$(cloud_pages digitalocean "/droplets" droplets 2>&1) || { cfw_fail "$one"; return 1; }; docs="$docs$one"$'\n' ;;
+				2) ;;
+				*) cfw_fail "an answer this doesn't understand"; return 1 ;;
+			esac ;;
 		vultr)
 			id=$(/usr/bin/python3 -I -c 'import json,sys; print(json.load(sys.stdin)["instance"].get("firewall_group_id") or "")' <<< "$one") || { cfw_fail "an answer this doesn't understand"; return 1; }
 			if [ -n "$id" ]; then
@@ -2907,10 +2921,16 @@ sys.exit(1)' "$one" "$all" 2>/dev/null && need=1
 				docs="$docs$one"$'\n'
 				all=$(cloud_pages vultr "/firewalls/$id/rules" firewall_rules 2>&1) || { cfw_fail "$all"; return 1; }
 				docs="$docs$all"$'\n'
-				if [ "$(/usr/bin/python3 -I -c 'import json,sys; print(json.load(sys.stdin)["firewall_group"].get("instance_count") or 0)' <<< "$one")" -gt 1 ] 2>/dev/null; then
-					one=$(cloud_pages vultr "/instances" instances 2>&1) || { cfw_fail "$one"; return 1; }
-					docs="$docs$one"$'\n'
-				fi
+				# (the instances, when the group has others: 0 yes, 2 no, anything else: not understood)
+				/usr/bin/python3 -I -c '
+import json, sys
+n = json.load(sys.stdin)["firewall_group"]["instance_count"]
+sys.exit((0 if n > 1 else 2) if isinstance(n, int) else 1)' <<< "$one" 2>/dev/null || need=$?
+				case "$need" in
+					0) one=$(cloud_pages vultr "/instances" instances 2>&1) || { cfw_fail "$one"; return 1; }; docs="$docs$one"$'\n' ;;
+					2) ;;
+					*) cfw_fail "an answer this doesn't understand"; return 1 ;;
+				esac
 			fi ;;
 	esac
 	CFW=$(/usr/bin/python3 -I -c "$CFW_PY" "$p" "$S_PID" "$(cloud_here "$p")" "$(cat "$CLOUD_RULES" 2>/dev/null || true)" <<< "$docs" 2>/dev/null) \
@@ -2941,7 +2961,7 @@ sys.exit(1)' "$one" "$all" 2>/dev/null && need=1
 cfw_rule() {
 	/usr/bin/python3 -I -c '
 import json, sys
-m, proto, p = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3].split("-")
+m, proto, p = json.load(sys.stdin), sys.argv[1], sys.argv[2].split("-")
 a, b = int(p[0]), int(p[-1])
 fws = m["firewalls"]
 if not fws: print("none"); sys.exit()
@@ -2949,21 +2969,21 @@ takes = [(f, r) for f in fws for r in f["rules"] if r["proto"] == proto and r["f
 exact = [(f, r) for f, r in takes if (r["from"], r["to"]) == (a, b)]
 alone = [f for f in fws if not f["others"]]
 where = (alone or fws)[0]["id"]
-if sys.argv[4] == "close":
+if sys.argv[3] == "close":
     for f, r in exact:
         if r["ours"]: print("ours", f["id"]); sys.exit()
     print("covered" if takes else "closed " + where); sys.exit()
 ok4, ok6 = any(r["open4"] for f, r in takes), any(r["open6"] for f, r in takes)
 narrow = [(f, r) for f, r in exact if r["narrow"]]
-if ok4: print("covered" if ok6 or sys.argv[5] != "6" else "half " + where)
+if ok4: print("covered" if ok6 or sys.argv[4] != "6" else "half " + where)
 elif narrow: print("restricted", narrow[0][0]["id"], narrow[0][1]["src"])
-else: print("closed", where, *(["4"] if ok6 else []))' "$CFW" "$1" "$2" "${3:-open}" "$([ ! -f "$CONFIG_DIR/$S_NAME.ipv6" ] || echo 6)"
+else: print("closed", where, *(["4"] if ok6 else []))' "$1" "$2" "${3:-open}" "$([ ! -f "$CONFIG_DIR/$S_NAME.ipv6" ] || echo 6)" <<< "$CFW"
 }
 cfw_get() { # cfw_get FWID name|others: the firewall's name, or the others it guards with commas
 	/usr/bin/python3 -I -c '
 import json, sys
-f = next(f for f in json.loads(sys.argv[1])["firewalls"] if f["id"] == sys.argv[2])
-print(f["name"] if sys.argv[3] == "name" else ", ".join(f["others"]))' "$CFW" "$1" "$2"
+f = next(f for f in json.load(sys.stdin)["firewalls"] if f["id"] == sys.argv[1])
+print(f["name"] if sys.argv[2] == "name" else ", ".join(f["others"]))' "$1" "$2" <<< "$CFW"
 }
 
 # cfw_confirm FWID: 0 when the firewall guards only this server, or a yes was given for it (--yes, or asked in a
@@ -3064,18 +3084,18 @@ print(json.dumps({"rules": [{k: v for k, v in r.items() if k in keep and v not i
 			# no more than was added)
 			body=$(/usr/bin/python3 -I -c '
 import json, sys
-m, fw, proto, a, b = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])
+m, fw, proto, a, b = json.load(sys.stdin), sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 f = next(f for f in m["firewalls"] if f["id"] == fw)
-print("there" if [r for r in f["rules"] if r["ours"] and r["proto"] == proto and (r["from"], r["to"]) == (a, b)] else "")' "$CFW" "$fw" "$proto" "${2%-*}" "${2#*-}") || return 1
+print("there" if [r for r in f["rules"] if r["ours"] and r["proto"] == proto and (r["from"], r["to"]) == (a, b)] else "")' "$fw" "$proto" "${2%-*}" "${2#*-}" <<< "$CFW") || return 1
 			[ -z "$body" ] || cloud_call digitalocean DELETE "/firewalls/$fw/rules" "$(printf '{"inbound_rules":[{"protocol":"%s","ports":"%s","sources":{"addresses":["0.0.0.0/0","::/0"]}}]}' "$proto" "$port")" >/dev/null || return 1
 			local left; left=$(grep -vxF "digitalocean	$fw	$proto	$port" "$CLOUD_RULES" 2>/dev/null || true)
 			if [ -n "$left" ]; then printf '%s\n' "$left" > "$CLOUD_RULES"; else rm -f "$CLOUD_RULES"; fi ;;
 		vultr)
 			ids=$(/usr/bin/python3 -I -c '
 import json, sys
-m, fw, proto, a, b = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])
+m, fw, proto, a, b = json.load(sys.stdin), sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 f = next(f for f in m["firewalls"] if f["id"] == fw)
-print(" ".join(str(r["raw"]["id"]) for r in f["rules"] if r["ours"] and r["proto"] == proto and (r["from"], r["to"]) == (a, b)))' "$CFW" "$fw" "$proto" "${2%-*}" "${2#*-}") || return 1
+print(" ".join(str(r["raw"]["id"]) for r in f["rules"] if r["ours"] and r["proto"] == proto and (r["from"], r["to"]) == (a, b)))' "$fw" "$proto" "${2%-*}" "${2#*-}" <<< "$CFW") || return 1
 			for id in $ids; do
 				[[ "$id" =~ ^[0-9]+$ ]] || continue
 				cloud_call vultr DELETE "/firewalls/$fw/rules/$id" >/dev/null || return 1
@@ -3268,14 +3288,14 @@ for r in json.load(sys.stdin).get("portStates", []):
 	cfw_read || die "couldn't read $S_NAME's $(fw_name) ($CFW_ERR)"
 	/usr/bin/python3 -I -c '
 import json, sys
-m = json.loads(sys.argv[1])
+m = json.load(sys.stdin)
 if not m["firewalls"]: print("FIREWALL\tnone")
 for f in m["firewalls"]:
     print("FIREWALL\t%s\t%s\t%s" % (f["id"], " ".join(f["name"].split()), ", ".join(f["others"]) or "-"))
     for r in f["rules"]:
         p = r["from"] if r["from"] == r["to"] else "%d-%d" % (r["from"], r["to"])
         o4, o6 = r["open4"], r["open6"]
-        print("RULE\t%s\t%s\t%s\t%s\t%s" % (f["id"], r["proto"], p, "vpn-sync" if r["ours"] else "other", "open" if o4 and o6 else "open4" if o4 else "open6" if o6 else "restricted"))' "$CFW"
+        print("RULE\t%s\t%s\t%s\t%s\t%s" % (f["id"], r["proto"], p, "vpn-sync" if r["ours"] else "other", "open" if o4 and o6 else "open4" if o4 else "open6" if o6 else "restricted"))' <<< "$CFW"
 	if [ "$(cfw_rule tcp 1)" = none ]; then info "no $(fw_name) guards $S_NAME: its ports are as the server itself has them"; fi
 }
 

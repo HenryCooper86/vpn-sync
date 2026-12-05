@@ -1834,8 +1834,8 @@ class Cloud(CLI_):
                    "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}}
         self.cloud(answers)
         rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 3, out)
-        self.assertIn("the Hetzner firewall fw-7 guards other servers too: osaka, seoul-1 (not on this Mac)", out)
-        self.assertIn("FIREWALL_SHARED=7\tfw-7\tosaka, seoul-1 (not on this Mac)\n", out); self.assertEqual(self.set_rules(), [])
+        self.assertIn("the Hetzner firewall fw-7 guards other servers too: osaka, seoul-1 (not on this Mac), servers labelled env=vpn", out)
+        self.assertIn("FIREWALL_SHARED=7\tfw-7\tosaka, seoul-1 (not on this Mac), servers labelled env=vpn\n", out); self.assertEqual(self.set_rules(), [])
         self.assertFalse(any("vpn-set-port wireguard" in l for l in self.log("ssh")))
         self.ports_moves(); self.cloud(answers)
         rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot", "--yes"); self.assertEqual(rc, 0, out); self.assertEqual(len(self.set_rules()), 2)
@@ -1845,7 +1845,7 @@ class Cloud(CLI_):
         rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot", "--yes"); self.assertEqual(rc, 0, out); self.assertEqual(len(self.set_rules()), 1)
         self.assertIn("UDP 51820 stays open (osaka, behind the same firewall, uses it too)", out)
         rc, out = self.run_cli("cloud", "firewall", "tokyo"); self.assertEqual(rc, 0, out)
-        self.assertEqual(out, "FIREWALL\t7\tfw-7\tosaka, seoul-1 (not on this Mac)\nRULE\t7\ttcp\t22\tother\topen\nRULE\t7\tudp\t51820\tvpn-sync\topen\n")
+        self.assertEqual(out, "FIREWALL\t7\tfw-7\tosaka, seoul-1 (not on this Mac), servers labelled env=vpn\nRULE\t7\ttcp\t22\tother\topen\nRULE\t7\tudp\t51820\tvpn-sync\topen\n")
 
     def test_a_yes_for_some_shared_firewalls_only(self):
         """VPNSYNC_FW_OK: the ids of the shared firewalls the owner said yes to (the Mac app asks about each); any other is
@@ -2063,6 +2063,41 @@ class Cloud(CLI_):
         self.assertIn("  TCP 443 is allowed only from cloudflare in the Vultr firewall “vpn”", out); self.assertIn(said(8444, "203.0.113.7/32", "Vultr firewall “vpn”"), out)
         self.cloud(answers); rc, out = self.run_cli("report", "tokyo", "--raw"); self.assertEqual(rc, 0, out)
         self.assertEqual([l for l in out.splitlines() if l.startswith("FW")], ["FW\topenvpn\ttcp\t443\trestricted", "FW\twireguard\tudp\t51820\tclosed", "FW\thysteria2\tudp\t8444\trestricted", "FW\ttuic\tudp\t8445\topen"])
+
+    def test_who_else_a_firewall_guards_is_never_taken_for_nobody(self):
+        """a read that fails is no "no other servers": DigitalOcean's firewalls of a whole account on stdin (more than an
+        argument may hold), a Hetzner label selector, a Vultr group whose count isn't there"""
+        # DigitalOcean: another firewall of the account with a name longer than an argument may be
+        self.on("digitalocean"); self.ports_moves()
+        fid = "fb6045f1-cf1d-4ca3-bfac-18832663025b"
+        fw = {"id": fid, "name": "vpn", "status": "succeeded", "droplet_ids": [], "tags": ["vpn"], "inbound_rules": [{"protocol": "tcp", "ports": "22", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}
+        big = {"id": "0b6045f1-cf1d-4ca3-bfac-18832663025c", "name": "x" * (1100 * 1024), "status": "succeeded", "droplet_ids": [99], "tags": [], "inbound_rules": []}
+        self.cloud({"GET /droplets/42": do(tags=["vpn"]), "GET /firewalls?per_page=200&page=1": page("firewalls", [fw, big], None, "digitalocean"),
+                    "GET /droplets?per_page=200&page=1": page("droplets", [do(tags=["vpn"])["droplet"], dict(do(tags=["vpn"])["droplet"], id=77, name="web-1")], None, "digitalocean"),
+                    "POST /firewalls/%s/rules" % fid: {"status": 204, "body": None}})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 3, out[-2000:])
+        self.assertIn("FIREWALL_SHARED=%s\tvpn\tweb-1 (not on this Mac)\n" % fid, out); self.assertEqual(self.calls("POST"), [])
+        # Hetzner: a label selector guards whatever has the label, those to come too, even when today it is only this server
+        self.on("hetzner"); self.ports_moves()
+        self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22)], servers=(), selector=("env=vpn", (42,))),
+                    "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 3, out)
+        self.assertIn("FIREWALL_SHARED=7\tfw-7\tservers labelled env=vpn\n", out); self.assertEqual(self.set_rules(), [])
+        self.assertEqual(self.asked(), ["GET /servers/42", "GET /firewalls/7"])         # (no other server to name)
+        # Vultr: a group that doesn't say how many it guards
+        self.on("vultr", VID); self.ports_moves()
+        self.cloud({"GET /instances/" + VID: vu(group=GID), "GET /firewalls/" + GID: {"firewall_group": {"id": GID, "description": "vpn", "rule_count": 1}},
+                    "GET /firewalls/%s/rules?per_page=500" % GID: page("firewall_rules", [], None, "vultr")})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 1, out)
+        self.assertIn("couldn't read tokyo's Vultr firewall (an answer this doesn't understand); nothing changed", out); self.assertEqual(self.calls("POST"), [])
+
+    def test_a_firewall_given_to_tags_without_the_droplets_listed_guards_others(self):
+        """CFW_PY itself: a firewall given to tags whose droplets weren't listed names them among the others"""
+        code = re.search(r"\nCFW_PY='\n(.*?)\n'\n", self.get(CLI), re.S).group(1)
+        fw = {"id": "fb6045f1-cf1d-4ca3-bfac-18832663025b", "name": "vpn", "droplet_ids": [], "tags": ["web", "vpn"], "inbound_rules": []}
+        r = subprocess.run(["/usr/bin/python3", "-I", "-c", code, "digitalocean", "42", "", ""], input=json.dumps(do(tags=["vpn"])) + json.dumps([fw]),
+                           stdout=subprocess.PIPE, universal_newlines=True, check=True)
+        self.assertEqual(json.loads(r.stdout)["firewalls"][0]["others"], ["droplets tagged vpn, web"])
 
     def test_digitalocean_takes_away_only_the_rule_as_it_added_it(self):
         """a note is a rule VPN Sync added only while that rule is as it added it; a DELETE has that rule in it and nothing else"""
