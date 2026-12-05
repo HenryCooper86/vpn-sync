@@ -2,7 +2,7 @@
 
 # VPN Sync 指南
 
-[查看](#查看) · [控制](#控制) · [配置文件](#配置文件与-ip-变化) · [被封锁的网络](#被封锁的网络) · [附加组件](#附加组件) · [订阅](#订阅) · [备份](#备份与迁移) · [Lightsail](#aws-lightsail) · [iPhone](#iphone) · [设置](#设置) · [命令行](#命令行) · [三种用法](#三种用法) · [工作原理](#工作原理) · [隐私](#隐私与安全) · [限制](#需要知道的限制)
+[查看](#查看) · [控制](#控制) · [配置文件](#配置文件与-ip-变化) · [被封锁的网络](#被封锁的网络) · [附加组件](#附加组件) · [订阅](#订阅) · [备份](#备份与迁移) · [Lightsail](#aws-lightsail) · [iPhone 和 iPad](#iphone-和-ipad) · [设置](#设置) · [命令行](#命令行) · [三种用法](#三种用法) · [工作原理](#工作原理) · [隐私](#隐私与安全) · [限制](#需要知道的限制)
 
 ## 查看
 
@@ -17,7 +17,7 @@
   - 由服务器每分钟记录，应用关闭时也会记录，保留 7 天。
   - 反复重连的设备会标为有问题，并说明附近的其他设备是否一直保持连接。
   - OpenVPN 掉线时通常会说明原因；WireGuard 不会，最近一次握手 3 分钟后即视为断开，AmneziaWG 也一样。Reality 只在使用时显示，所以闲置的手机不算掉线。其他附加组件只显示是否在运行。
-  - 被网络封锁的设备到不了服务器，因此服务器看不到。“可能被封锁”来自 Mac 或 iPhone 在其所在网络上的检查。
+  - 被网络封锁的设备到不了服务器，因此服务器看不到。“可能被封锁”来自 Mac、iPhone 或 iPad 在其所在网络上的检查。
 
 ## 控制
 
@@ -32,7 +32,7 @@
 - **服务：** 启动、停止或重启每种 VPN，或重启服务器。每次都会先询问。
 - **端口：** 将 OpenVPN、WireGuard 或 Reality 换到其他端口。服务器、防火墙、所有配置文件和 Lightsail 防火墙会一并修改。
 - **OpenVPN 第二个端口：** 例如在 TCP 443 之外再加 UDP 1194。新的配置文件会同时列出两个端口，第一个没有响应时，客户端可以尝试第二个。旧的配置文件仍然可用。
-- **服务器提醒**（设置 → 提醒）：每台服务器可以自行通过 ntfy、Telegram 或 Webhook 给你发消息，Mac 和 iPhone 关机时也可以：VPN 故障或恢复、服务器重启、IP 变化、内存或磁盘超过 90%、设备达到限额或最后一天，以及订阅停止或其证书未能续期。设置之前保持关闭。服务器挂起或断网时无法自己说一声，所以一台服务器可以**监视**另一台（每台服务器一个勾选框，“… 停止响应时也通知我”，或 `vpn-sync alerts <server> watch <other>`）：它每分钟敲一次对方的 SSH 端口，连续 3 次没有响应时，通过自己的提醒告诉你，恢复响应时也会说。私有网络上的服务器由它所经由的那台来监视。**心跳**（`vpn-sync alerts <server> heartbeat <https address>`）让服务器每 5 分钟获取一次某个地址，适合 healthchecks.io 或 Uptime Kuma 推送监控这类在心跳停止时通知你的服务；不设置提醒也能用。`vpn-sync doctor` 会发现地址已过期的监视，以及设有提醒的服务器之间没有互相监视的情况。
+- **服务器提醒**（设置 → 提醒）：每台服务器可以自行通过 ntfy、Telegram 或 Webhook 给你发消息，Mac、iPhone 和 iPad 关机时也可以：VPN 故障或恢复、服务器重启、IP 变化、内存或磁盘超过 90%、设备达到限额或最后一天，以及订阅停止或其证书未能续期。设置之前保持关闭。服务器挂起或断网时无法自己说一声，所以一台服务器可以**监视**另一台（每台服务器一个勾选框，“… 停止响应时也通知我”，或 `vpn-sync alerts <server> watch <other>`）：它每分钟敲一次对方的 SSH 端口，连续 3 次没有响应时，通过自己的提醒告诉你，恢复响应时也会说。私有网络上的服务器由它所经由的那台来监视。**心跳**（`vpn-sync alerts <server> heartbeat <https address>`）让服务器每 5 分钟获取一次某个地址，适合 healthchecks.io 或 Uptime Kuma 推送监控这类在心跳停止时通知你的服务；不设置提醒也能用。`vpn-sync doctor` 会发现地址已过期的监视，以及设有提醒的服务器之间没有互相监视的情况。
 
 ## 配置文件与 IP 变化
 
@@ -111,13 +111,15 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 
 这个密钥可以读取实例及其流量、启动和停止实例、更改防火墙端口、绑定静态 IP，以及创建和删除快照。它不能创建或删除实例。
 
-## iPhone
+## iPhone 和 iPad
 
-无需 Mac，通过 SSH 管理同样的服务器：实时视图、24 小时报告、端口、流量额度、服务器状态、测速、限额、设备与配置文件、服务、启动与停止。**检查配置文件**会告诉你配置文件是否使用当前 IP，以及自上次以来有什么变化。
+同一个应用在两者上运行。无需 Mac，通过 SSH 管理同样的服务器：实时视图、24 小时报告、端口、流量额度、服务器状态、测速、限额、设备与配置文件、服务、启动与停止。**检查配置文件**会告诉你配置文件是否使用当前 IP，以及自上次以来有什么变化。
+
+**在 iPad 上**，服务器列在侧边栏，所选服务器的页面在旁边；应用打开时显示你上次看的服务器。窗口很窄时（Slide Over、窄的分屏），它的用法与 iPhone 相同：先是列表，再是服务器。四个方向都可以使用，各个表单以面板形式显示在屏幕中央。
 
 **快捷指令和 Siri：** “谁在线”“暂停设备”“恢复设备”和“打开服务器”。应用锁开启时会要求 Face ID，暂停前会先询问。没有小组件：它们需要付费的 Apple 账户。
 
-在 Mac 上通过**设置 → iPhone → 为 iPhone 导出…** 完成设置。要使用 Lightsail 功能，请勾选**包含 Lightsail 密钥**。更多内容见 [iPhone 说明（英文）](ios-app.md)。
+在 Mac 上通过**设置 → iPhone → 为 iPhone 导出…** 完成设置。要使用 Lightsail 功能，请勾选**包含 Lightsail 密钥**。更多内容见 [iPhone 和 iPad 说明（英文）](ios-app.md)。
 
 如需使用 Mac 应用的图标（`app/logo.local.png`），请在 `ios/` 中运行 `swift make-local-icon.swift`，并在 `ios/Local.xcconfig` 中添加 `VPNSYNC_APP_ICON = AppIconLocal`。
 
@@ -264,7 +266,7 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
 - 应用里的图表，在终端里用字符画出：`vpn-sync traffic` 每天画一条横条，`vpn-sync live` 在每台设备的当前速度旁边画出它最近速度的小图。
 - 浅色或深色（`vpn-sync prefs appearance`）对应用的窗口和终端菜单同样生效。设为自动时，应用跟随这台 Mac，菜单跟随所在的终端。
 - `--raw`、`status`、`watch` 和 `probe-info` 输出的是应用读取的内容；在应用里，它们就是各个视图本身。
-- iPhone 应用用于查看和控制，不做任何安装设置。[它能做什么](ios-app.md)
+- iPhone 和 iPad 应用用于查看和控制，不做任何安装设置。[它能做什么](ios-app.md)
 
 ## 工作原理
 
@@ -272,7 +274,7 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
 |---|---|
 | `vpn-sync` | Mac 上的命令。查找每台服务器，并使用固定的主机密钥通过 SSH 连接；共享一个连接，多数操作约需一秒 |
 | `app/` | Mac 应用（SwiftUI）。调用 `vpn-sync`，命令记录在 `~/.config/vpn-sync/history.log` |
-| `ios/` | iPhone 应用（SwiftUI），自带基于 swift-nio-ssh 的 SSH 客户端 |
+| `ios/` | iPhone 和 iPad 应用（SwiftUI），自带基于 swift-nio-ssh 的 SSH 客户端 |
 | `shared/` | 两个应用共用的代码：实时数据、探测、Lightsail、加密导出 |
 | `server/install.sh` | 安装工具，以及缺少的 VPN |
 | `server/bin/` | 服务器上的小工具：状态、用量、设备、配置文件、端口、附加组件 |
@@ -287,7 +289,7 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具，`
 - **更新的 VPN Sync：** Mac 应用打开时每天一次，向 GitHub 的公开发布列表（api.github.com）询问最新一版的编号，以便在有新版本时告诉你。除这个请求外不发送任何东西：没有账号，没有令牌，没有关于你或你的服务器的任何信息。**设置 → 通用 → 检查新版本**可以把它关掉：应用不再询问，它替你运行的命令也不再询问。在终端里，`vpn-sync version --latest` 和 `vpn-sync doctor` 在你运行时才询问；`doctor` 3 秒后放弃，无法询问时不显示任何内容。iPhone 应用从不询问。
 - **国旗**来自这个离线数据表，不会在线查询任何设备地址。
 - **设备上的记录：** 出问题时（命令失败、连接被拒绝、备份没有做成），应用会向这台 Mac 或 iPhone 的系统日志写一行。服务器名称在那里标为私密，不会写入任何密钥、口令或地址。没有任何内容离开设备。在 Mac 上：`log show --last 1h --info --predicate 'subsystem == "local.vpn-sync"'`，或用“控制台”。在 iPhone 上：用线缆连接的 Mac 上的“控制台”，在搜索栏中输入 `subsystem:local.vpnsync.phone`。
-- **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥保存在钥匙串。在 iPhone 上保存在钥匙串，仅限该设备；Face ID 锁定的是应用，而不是钥匙串中的项目。
+- **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥保存在钥匙串。在 iPhone 或 iPad 上保存在钥匙串，仅限该设备；Face ID 锁定的是应用，而不是钥匙串中的项目。
 - **iPhone 导出**经过加密（AES-GCM），口令只显示一次。
 - **备份**在 Mac 上加密（AES-256，配合 HMAC-SHA256 和 PBKDF2），其中包含服务器的全部密钥。
 - **标签和人员姓名**只保存在你的服务器和应用中。

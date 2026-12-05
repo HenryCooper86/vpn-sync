@@ -1,4 +1,4 @@
-# VPN Sync for iPhone — design
+# VPN Sync for iPhone and iPad — design
 
 A manager for the same servers the Mac app manages. It talks to each server over SSH itself
 (no Mac needed once it's set up) and runs the same server tools the Mac CLI runs. Connecting
@@ -91,9 +91,26 @@ import replaces servers with the same name.
 
 ## Look
 
-Native iOS: NavigationStack, lists of glass cards, SF Symbols, Swift Charts, the system
+Native iOS: NavigationStack on the iPhone, a NavigationSplitView on the iPad, lists of glass cards, SF Symbols, Swift Charts, the system
 accent colour, light and dark. Liquid Glass (`glassEffect`) on iOS 26, material fallback on
 iOS 17–18.
+
+## iPad
+
+The same app (device family iPhone and iPad, all four orientations on the iPad, iPhone portrait
+only). `ServersView` picks by device: the iPhone keeps its NavigationStack (`ServersStack`), the
+iPad gets `ServersSplit`: the server cards in the sidebar, the server's page in the detail column
+(its own NavigationStack), and a "No server chosen" empty state until one is picked. The chosen
+server is kept (`chosenServer` in UserDefaults) and shown at the next launch; a server that was
+removed or renamed by an import falls back to the empty state. In a narrow window (Slide Over, a
+narrow Split View) the split view shows one column at a time, like the iPhone: the list first,
+then the server. The server's page is at most 820 points wide and centred, so a large window
+doesn't stretch its cards. Sheets stay sheets: on the iPad the system shows them as panels in the
+middle of the screen. The Settings button answers ⌘, and the cards react to the pointer.
+
+The Face ID / Touch ID lock, the Keychain and the settings import are the iPhone's code, unchanged:
+the lock has its own window over the app's scene, the Keychain items are per device, and the
+`.vpnsync` file opens through the same document type (Files, AirDrop, Mail).
 
 ## Installing
 

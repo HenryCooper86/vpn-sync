@@ -7,7 +7,7 @@ English | [简体中文](README.zh-CN.md)
 <h1 align="center">VPN Sync</h1>
 
 <p align="center">
-  <b>See and control your own VPN servers from your Mac and iPhone.</b><br>
+  <b>See and control your own VPN servers from your Mac, iPhone and iPad.</b><br>
   OpenVPN, WireGuard and VLESS + Reality. Free and open source.
 </p>
 
@@ -38,7 +38,7 @@ the install you have, or makes a new one, and puts every server and device in on
 | **Blocked networks** | Finds out which VPN your network blocks, and which one still works. Remembers what worked on each network. Adds VLESS + Reality (with XHTTP), AmneziaWG, Hysteria2 (with port hopping), Shadowsocks 2022 or TUIC |
 | **Server care** | CPU, memory and disk, with alerts, also sent by the server itself; servers watch each other. Updates its own tools, Xray and sing-box, and installs the system's security updates when you say so. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, fail2ban, security updates, a swap file for small servers. `vpn-sync doctor` checks the whole setup |
 | **AWS Lightsail** | Start, stop, snapshots, static IP, firewall ports and the monthly data allowance |
-| **iPhone** | The same servers over SSH, with the Mac switched off. Shortcuts and Siri |
+| **iPhone and iPad** | The same servers over SSH, with the Mac switched off. Shortcuts and Siri. On the iPad the servers sit in a sidebar beside the server's page |
 | **Terminal** | The `vpn-sync` command, for scripts, with `--json` output |
 
 Every feature in detail: **[the guide](docs/guide.md)**.
@@ -127,7 +127,7 @@ cd vpn-sync
 ./install-mac.sh
 ```
 
-**iPhone**, iOS 17 or later: put your team in `ios/Local.xcconfig` (`DEVELOPMENT_TEAM = …`), open
+**iPhone and iPad**, iOS 17 or later: put your team in `ios/Local.xcconfig` (`DEVELOPMENT_TEAM = …`), open
 `ios/VPNSyncPhone.xcodeproj` in Xcode and run it on your phone. With a free Apple ID, reinstall it
 every 7 days.
 

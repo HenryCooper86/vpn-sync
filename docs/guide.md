@@ -4,7 +4,7 @@ English | [简体中文](guide.zh-CN.md)
 
 [See](#see) · [Control](#control) · [Profiles](#profiles-and-ip-changes) ·
 [Blocked networks](#blocked-networks) · [Add-ons](#add-ons) · [Subscriptions](#subscriptions) ·
-[Backup](#backup-and-migration) · [Lightsail](#aws-lightsail) · [iPhone](#iphone) · [Settings](#settings) ·
+[Backup](#backup-and-migration) · [Lightsail](#aws-lightsail) · [iPhone and iPad](#iphone-and-ipad) · [Settings](#settings) ·
 [Command line](#command-line) · [Three ways in](#three-ways-in) · [How it works](#how-it-works) · [Privacy](#privacy-and-security) ·
 [Limits](#limits-worth-knowing)
 
@@ -38,7 +38,7 @@ English | [简体中文](guide.zh-CN.md)
     minutes after its last handshake; nor does AmneziaWG. Reality only shows while it's in use, so a phone doing
     nothing isn't a drop. The other add-ons only show whether they were running.
   - A device that a network blocks never reaches the server, so the server can't see that. "Probably
-    blocked" comes from the Mac's or iPhone's own checks, on the network it was on.
+    blocked" comes from the Mac's, iPhone's or iPad's own checks, on the network it was on.
 
 ## Control
 
@@ -61,7 +61,7 @@ English | [简体中文](guide.zh-CN.md)
 - **A second OpenVPN port:** for example UDP 1194 next to TCP 443. New profiles list both, so a
   client can try the second when the first doesn't answer. Older profiles keep working.
 - **Alerts from the server** (Settings → Alerts): each server can message you by itself through ntfy,
-  Telegram or a webhook, also while your Mac and iPhone are off: a VPN that failed or works again, a
+  Telegram or a webhook, also while your Mac, iPhone and iPad are off: a VPN that failed or works again, a
   restart, a new IP, memory or disk over 90%, devices that reached a limit or their last day, and subscriptions that
   stopped or whose certificate isn't renewed. Off until you set it up.
   A server that hangs or loses its network can't say so itself, so a server can **watch** another (a checkbox
@@ -221,17 +221,19 @@ With a Lightsail key (**Settings → Lightsail** shows the policy it needs):
 The key can read instances and their data use, start and stop them, change their firewall ports,
 attach a static IP, and take and delete snapshots. It can't create or delete instances.
 
-## iPhone
+## iPhone and iPad
 
-The same servers over SSH, without the Mac: live view, the 24-hour report, ports, data allowance, server health, speed
+The same app runs on both. The same servers over SSH, without the Mac: live view, the 24-hour report, ports, data allowance, server health, speed
 test, limits, devices and profiles, services, start and stop. **Check Profiles** says whether the
 profiles use the current IP and what changed since last time.
+
+**On the iPad** the servers are a sidebar and the chosen server's page is beside it; the app opens on the server you looked at last. In a narrow window (Slide Over, a narrow Split View) it works like the iPhone: the list, then the server. All four orientations work, and the sheets open as panels in the middle of the screen.
 
 **Shortcuts and Siri:** "Who's online", "Pause device", "Resume device" and "Open server". With the app's lock on
 they ask for Face ID, and pausing asks first. There are no widgets: they need a paid Apple account.
 
 Set it up with **Settings → iPhone → Export for iPhone…** on the Mac. Tick **Include the Lightsail
-key** for the Lightsail features. More in [the iPhone notes](ios-app.md).
+key** for the Lightsail features. More in [the iPhone and iPad notes](ios-app.md).
 
 To use the Mac app's own icon (`app/logo.local.png`), run `swift make-local-icon.swift` in `ios/` and
 add `VPNSYNC_APP_ICON = AppIconLocal` to `ios/Local.xcconfig`.
@@ -449,7 +451,7 @@ Where they differ is in how a thing is shown, not in what can be done:
 - Light or dark (`vpn-sync prefs appearance`) is the app's windows and the menus alike. On automatic the app
   follows the Mac, and the menus the terminal they are in.
 - `--raw`, `status`, `watch` and `probe-info` print what the apps read. In the app they are the views themselves.
-- The iPhone app watches and controls; it sets up nothing. [What it does](ios-app.md)
+- The iPhone and iPad app watches and controls; it sets up nothing. [What it does](ios-app.md)
 
 ## How it works
 
@@ -457,7 +459,7 @@ Where they differ is in how a thing is shown, not in what can be done:
 |---|---|
 | `vpn-sync` | The Mac command. Finds each server and connects over SSH with a pinned host key, sharing one connection so most actions take about a second |
 | `app/` | The Mac app (SwiftUI). Runs `vpn-sync`; logs commands to `~/.config/vpn-sync/history.log` |
-| `ios/` | The iPhone app (SwiftUI), with its own SSH client on swift-nio-ssh |
+| `ios/` | The iPhone and iPad app (SwiftUI), with its own SSH client on swift-nio-ssh |
 | `shared/` | Code both apps share: live data, probes, Lightsail, the encrypted export |
 | `server/install.sh` | Installs the tools, and the VPNs that are missing |
 | `server/bin/` | Small tools on the server: status, usage, devices, profiles, ports, add-ons |
@@ -483,7 +485,7 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   request: no account, no token, nothing about you or your servers. **Settings → General → Check for new versions**
   turns it off: the app doesn't ask, and the commands it runs for you don't either. In a terminal,
   `vpn-sync version --latest` and `vpn-sync doctor` ask when you run them; `doctor` gives up after 3 seconds, and
-  says nothing when it can't ask. The iPhone app never asks.
+  says nothing when it can't ask. The iPhone and iPad app never asks.
 - **Country flags** come from that offline table; no device address is looked up online.
 - **A trail on the device:** when something goes wrong (a command that failed, a connection that was refused,
   a backup that wasn't made), the apps write a line to the system log of that Mac or iPhone. Server names are
@@ -491,7 +493,7 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   `log show --last 1h --info --predicate 'subsystem == "local.vpn-sync"'`, or Console.app. For the iPhone:
   Console.app on a Mac it's connected to by cable, with `subsystem:local.vpnsync.phone` in the search field.
 - **Keys:** on the Mac in `~/.config/vpn-sync/`, readable by you; the Lightsail key is in the Keychain.
-  On the iPhone in its Keychain, on that device only; Face ID locks the app, not the Keychain items.
+  On the iPhone or iPad in its Keychain, on that device only; Face ID locks the app, not the Keychain items.
 - **iPhone export:** encrypted (AES-GCM) with a passphrase shown once.
 - **Backups** are encrypted on the Mac (AES-256, with HMAC-SHA256 and PBKDF2) and hold every key of the server.
 - **Labels and people's names** stay on your servers and in your apps.
