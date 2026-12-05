@@ -574,23 +574,96 @@ rq() { printf "'%s'" "$(printf '%s' "$1" | LC_ALL=C sed "s/'/'\\\\''/g")"; }
 
 sudo_prefix() { [ "$S_USER" = root ] && echo "" || echo "sudo -n "; }
 
-# ---------------------------------------------------------------- Keychain
-# The AWS key and the cloud providers' tokens live in the login Keychain, never in files, process arguments or
-# what is printed. These functions are the only way to them: on another system, only their insides change.
-# (The backups' passphrase has its own, next to the backups: the app reads the same item.)
+# ---------------------------------------------------------------- secrets: the Keychain, a keyring, or a folder
+# The AWS key and the cloud providers' tokens (and the backups' passphrase) are kept by the system, never in
+# process arguments or what is printed. These functions are the only way to them. On a Mac that is the login
+# Keychain. On Linux it is the desktop's keyring through secret-tool when that is there and answers (a session
+# bus, an unlocked keyring), else one file for each in ~/.config/vpn-sync/secrets: a folder only this user can
+# open, files only this user can read, as protected as an SSH key. VPNSYNC_SECRET_STORE=file asks for the files.
+# (The backups' passphrase has its own, next to the backups: the Mac app reads the same item.)
+SECRETS_DIR="$CONFIG_DIR/secrets"
+SECRET_STORE="${VPNSYNC_SECRET_STORE_PICKED:-}" SECRET_IN="the Keychain" SECRET_MINE="this Mac's Keychain"
+
+# secret_tool ARGS: secret-tool, which doesn't wait for ever on a keyring that wants unlocking
+secret_tool() { timeout 30 secret-tool "$@"; }
+# secret_pick: sets SECRET_STORE (keychain, secret-tool or file) and the words for it; the first call decides, and what
+# vpn-sync runs inside itself is told
+secret_pick() {
+	if [ -z "$SECRET_STORE" ]; then
+		if [ $IS_MAC -eq 1 ]; then SECRET_STORE=keychain
+		elif [ "${VPNSYNC_SECRET_STORE:-}" != file ] && secret_tool_answers; then SECRET_STORE=secret-tool
+		else SECRET_STORE=file; fi
+		[ $IS_MAC -eq 1 ] || export VPNSYNC_SECRET_STORE_PICKED="$SECRET_STORE"
+	fi
+	case "$SECRET_STORE" in
+		secret-tool) SECRET_IN="the keyring" SECRET_MINE="this computer's keyring" ;;
+		file) SECRET_IN="the secrets folder" SECRET_MINE="the secrets folder ($SECRETS_DIR)" ;;
+	esac
+}
+# secret_tool_answers: it is installed, and a lookup of nothing is answered at once with "none" (a keyring that is locked, or
+# no session bus, is no answer; the lookup is given 5 seconds, so a box nobody is at never waits for a prompt)
+secret_tool_answers() {
+	local err rc=0
+	command -v secret-tool >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 || return 1
+	err=$(timeout 5 secret-tool lookup service vpn-sync-probe </dev/null 2>&1 >/dev/null) || rc=$?
+	[ $rc -eq 0 ] || { [ $rc -eq 1 ] && [ -z "$err" ]; }
+}
+# secret_says: one line about where they are kept
+secret_says() {
+	secret_pick
+	case "$SECRET_STORE" in
+		keychain) printf "in this Mac's Keychain" ;;
+		secret-tool) printf "in the desktop's keyring (secret-tool)" ;;
+		*) printf "in files under %s, as protected as an SSH key" "$SECRETS_DIR" ;;
+	esac
+}
+# the file store: one file for each, the account on its first line and the secret on its second
+secret_file() { case "$1" in ""|*[!A-Za-z0-9._-]*|.*) return 1 ;; esac; printf '%s/%s' "$SECRETS_DIR" "$1"; }
 
 # kc_account SERVICE: the account the item is saved under (the AWS key's ID), or nothing
-kc_account() { security find-generic-password -s "$1" 2>/dev/null | sed -n 's/^ *"acct"<blob>="\(.*\)"$/\1/p' || true; }
+kc_account() {
+	secret_pick
+	case "$SECRET_STORE" in
+		keychain) security find-generic-password -s "$1" 2>/dev/null | sed -n 's/^ *"acct"<blob>="\(.*\)"$/\1/p' || true ;;
+		secret-tool) secret_tool search service "$1" 2>/dev/null | sed -n 's/^attribute\.account = //p' | head -n 1 || true ;;
+		*) local f; f=$(secret_file "$1") && sed -n 1p "$f" 2>/dev/null || true ;;
+	esac
+}
 # kc_secret SERVICE: its secret, or nothing (only for secrets of plain letters, digits and - _ / + =)
-kc_secret() { security find-generic-password -s "$1" -w 2>/dev/null || true; }
-# kc_save SERVICE ACCOUNT LABEL SECRET: replaces what was saved. Through `security -i`, so the secret is in no
-# process's arguments; the caller has checked that it is made of plain characters
+kc_secret() {
+	secret_pick
+	case "$SECRET_STORE" in
+		keychain) security find-generic-password -s "$1" -w 2>/dev/null || true ;;
+		secret-tool) secret_tool lookup service "$1" 2>/dev/null </dev/null || true ;;
+		*) local f; f=$(secret_file "$1") && sed -n 2p "$f" 2>/dev/null || true ;;
+	esac
+}
+# kc_save SERVICE ACCOUNT LABEL SECRET: replaces what was saved. Through `security -i` or secret-tool's stdin, so the secret
+# is in no process's arguments; the caller has checked that it is made of plain characters (one line, for a file)
 kc_save() {
-	security delete-generic-password -s "$1" >/dev/null 2>&1 || true
-	printf 'add-generic-password -s %s -a %s -l "%s" -w %s\n' "$1" "$2" "$3" "$4" | security -i >/dev/null
+	secret_pick
+	case "$SECRET_STORE" in
+		keychain)
+			security delete-generic-password -s "$1" >/dev/null 2>&1 || true
+			printf 'add-generic-password -s %s -a %s -l "%s" -w %s\n' "$1" "$2" "$3" "$4" | security -i >/dev/null ;;
+		secret-tool)
+			secret_tool clear service "$1" >/dev/null 2>&1 || true
+			printf '%s' "$4" | secret_tool store --label="$3" service "$1" account "$2" >/dev/null 2>&1 ;;
+		*)
+			local f tmp; f=$(secret_file "$1") || return 1
+			( umask 077; mkdir -p "$SECRETS_DIR" && chmod 700 "$SECRETS_DIR" && tmp=$(mktemp "$SECRETS_DIR/.new.XXXXXX") \
+				&& printf '%s\n%s\n' "$2" "$4" > "$tmp" && mv "$tmp" "$f" ) ;;
+	esac
 }
 # kc_remove SERVICE: fails when there was nothing to remove
-kc_remove() { security delete-generic-password -s "$1" >/dev/null 2>&1; }
+kc_remove() {
+	secret_pick
+	case "$SECRET_STORE" in
+		keychain) security delete-generic-password -s "$1" >/dev/null 2>&1 ;;
+		secret-tool) [ -n "$(kc_secret "$1")" ] && secret_tool clear service "$1" >/dev/null 2>&1 ;;
+		*) local f; f=$(secret_file "$1") && [ -f "$f" ] && rm -f "$f" ;;
+	esac
+}
 
 # ---------------------------------------------------------------- Lightsail API (current IP)
 # An AWS key lets vpn-sync look up a server's current public IP after a stop/start, and manage the
@@ -818,19 +891,20 @@ aws_cmd() {
 			fi
 			[[ "$id" =~ ^A[KS]IA[A-Z0-9]{12,20}$ ]] || die "that doesn't look like an AWS access key ID (AKIA…)"
 			[[ "$secret" =~ ^[A-Za-z0-9/+=]{30,60}$ ]] || die "that doesn't look like an AWS secret access key"
-			kc_save "$KC_SERVICE" "$id" "VPN Sync Lightsail access" "$secret" || die "couldn't save to the Keychain"
-			info "saved Lightsail access key $id to the Keychain"
+			kc_save "$KC_SERVICE" "$id" "VPN Sync Lightsail access" "$secret" || die "couldn't save to $SECRET_IN"
+			info "saved Lightsail access key $id to $SECRET_IN"
 			;;
 		status)
 			local id; id=$(aws_key_id)
 			if [ -n "$id" ]; then echo "KEY=$id"; else echo "KEY=none"; fi
+			[ $IS_MAC -eq 1 ] || echo "STORE=$SECRET_STORE"
 			aws_cli_ready && echo "AWS_CLI=configured"
 			return 0
 			;;
 		remove)
 			[ -n "$(aws_key_id)" ] || { info "no Lightsail key saved"; return 0; }
-			kc_remove "$KC_SERVICE" || die "couldn't remove the key from the Keychain"
-			info "removed the Lightsail key from the Keychain"
+			kc_remove "$KC_SERVICE" || die "couldn't remove the key from $SECRET_IN"
+			info "removed the Lightsail key from $SECRET_IN"
 			;;
 		ip)
 			[ -n "${2:-}" ] || die "usage: vpn-sync aws ip <server>"
@@ -1010,7 +1084,7 @@ cloud_call() {
 	label=$(prov_label "$p"); tok=$(cloud_token "$p")
 	[ -n "$tok" ] || { echo "$label: no token saved (vpn-sync cloud token set $p)" >&2; return 1; }
 	# (as vpn-sync cloud token set saves them: anything else would change what curl is told)
-	[[ "$tok" =~ ^[A-Za-z0-9_-]{20,200}$ ]] || { echo "$label: the token in the Keychain isn't one VPN Sync saved (vpn-sync cloud token set $p)" >&2; return 1; }
+	[[ "$tok" =~ ^[A-Za-z0-9_-]{20,200}$ ]] || { echo "$label: the token in $SECRET_IN isn't one VPN Sync saved (vpn-sync cloud token set $p)" >&2; return 1; }
 	local -a curl_args=(-sS -m 30 -X "$method" -H "Accept: application/json" -w '\n%{http_code}')
 	[ -z "$body" ] || curl_args+=(-H "Content-Type: application/json" --data-binary "$body")
 	while :; do
@@ -1388,7 +1462,8 @@ cloud_token_cmd() {
 					if [ -n "$(aws_key_id)" ]; then printf 'TOKEN\tlightsail\tsaved\n'; elif aws_cli_ready; then printf 'TOKEN\tlightsail\taws-cli\n'; else printf 'TOKEN\tlightsail\tnone\n'; fi
 				elif [ -n "$(cloud_token "$a")" ]; then printf 'TOKEN\t%s\tsaved\n' "$a"
 				else printf 'TOKEN\t%s\tnone\n' "$a"; fi
-			done ;;
+			done
+			[ $IS_MAC -eq 1 ] || printf 'STORE\t%s\n' "$SECRET_STORE" ;;
 		set|remove)
 			[ $# -eq 2 ] || die "usage: vpn-sync cloud token $what <provider>"
 			prov_word "$p" lightsail
@@ -1396,19 +1471,19 @@ cloud_token_cmd() {
 			label=$(prov_label "$p")
 			if [ "$what" = remove ]; then
 				[ -n "$(cloud_token "$p")" ] || { info "no $label token saved"; return 0; }
-				kc_remove "vpn-sync-$p" || die "couldn't remove the $label token from the Keychain"
-				info "removed the $label token from the Keychain"; return 0
+				kc_remove "vpn-sync-$p" || die "couldn't remove the $label token from $SECRET_IN"
+				info "removed the $label token from $SECRET_IN"; return 0
 			fi
 			if [ -t 0 ]; then ask_hidden tok "$label API token: "; else IFS= read -r tok || true; fi
 			tok=$(printf '%s' "$tok" | tr -d '[:space:]')
 			[[ "$tok" =~ ^[A-Za-z0-9_-]{20,200}$ ]] || die "that doesn't look like a $label API token"
-			kc_save "vpn-sync-$p" token "VPN Sync $label token" "$tok" || die "couldn't save to the Keychain"
+			kc_save "vpn-sync-$p" token "VPN Sync $label token" "$tok" || die "couldn't save to $SECRET_IN"
 			case "$p" in hetzner) err=$(cloud_call hetzner GET "/servers?per_page=1" 2>&1 >/dev/null) ;; digitalocean) err=$(cloud_call digitalocean GET "/droplets?per_page=1" 2>&1 >/dev/null) ;;
 				vultr) err=$(cloud_call vultr GET "/instances?per_page=1" 2>&1 >/dev/null) ;; esac || rc=1
 			case "$rc:$err" in
-				0:*) info "saved the $label token to the Keychain; $label takes it" ;;
+				0:*) info "saved the $label token to $SECRET_IN; $label takes it" ;;
 				*refused*) kc_remove "vpn-sync-$p" || true; die "$err; nothing was saved" ;;
-				*) info "saved the $label token to the Keychain (whether it works isn't known yet: $err)" ;;
+				*) info "saved the $label token to $SECRET_IN (whether it works isn't known yet: $err)" ;;
 			esac ;;
 		*) die "usage: vpn-sync cloud token set <provider> | remove <provider> | status [provider]" ;;
 	esac
@@ -5525,6 +5600,7 @@ plan_get() { json_get "$1" "$BACKUPS_PLAN" 2>/dev/null || true; }
 # as hex, and nothing tells it from a secret that reads like hex. -g says which it is.)
 keychain_secret() {
 	local out
+	[ $IS_MAC -eq 1 ] || { kc_secret "$1"; return; }
 	out=$(security find-generic-password -s "$1" -a "$2" -g 2>&1 >/dev/null | sed -n 's/^password: //p') || return 1
 	case "$out" in
 		0x*) out=${out#0x}; printf '%s' "${out%% *}" | xxd -r -p ;;
@@ -5532,6 +5608,8 @@ keychain_secret() {
 		*) return 1 ;;
 	esac
 }
+# kc_has SERVICE ACCOUNT: something is saved there
+kc_has() { if [ $IS_MAC -eq 1 ]; then security find-generic-password -s "$1" -a "$2" >/dev/null 2>&1; else [ -n "$(kc_secret "$1")" ]; fi; }
 backups_newest() { # backups_newest FOLDER SERVER: its backups there by name, newest first
 	# shellcheck disable=SC2010  # (only names of this very shape are wanted)
 	ls "$1" 2>/dev/null | grep -E "^VPNSync-$2-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}\.vpnbackup$" | sort -r || true
@@ -5606,7 +5684,64 @@ backups_lock() {
 	BACKUPS_LOCKED=1
 }
 backups_unlock() { [ "$BACKUPS_LOCKED" = 0 ] || rmdir "${BACKUPS_LOCK:?}" 2>/dev/null || true; BACKUPS_LOCKED=0; }
-backups_agent_file() { printf '%s' "$HOME/Library/LaunchAgents/$BACKUPS_AGENT.plist"; }
+# (on a Mac a LaunchAgent; on Linux a systemd user timer, with its service next to it, when systemctl --user works)
+BACKUPS_UNIT="vpn-sync-backups"
+backups_agent_file() {
+	if [ $IS_MAC -eq 1 ]; then printf '%s' "$HOME/Library/LaunchAgents/$BACKUPS_AGENT.plist"
+	else printf '%s' "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$BACKUPS_UNIT.timer"; fi
+}
+# backups_timer_on SELF: the systemd user timer, with its service. Says what it did; fails (and puts back what was there)
+# when systemd's user manager isn't there: then it says the one crontab line that does the same, and installs nothing
+backups_timer_on() {
+	local self="$1" timer service had=0 q job
+	timer=$(backups_agent_file); service="${timer%.timer}.service"
+	if ! command -v systemctl >/dev/null 2>&1 || ! systemctl --user show-environment >/dev/null 2>&1; then
+		q=$(printf '%q' "$self" | sed 's/%/\\%/g')
+		info "systemd's user manager doesn't answer here (systemctl --user), so nothing was installed."
+		info "Every hour, from cron: add this line with crontab -e"
+		info "17 * * * * $q backups now --due >> $(printf '%q' "$CONFIG_DIR/backups.log" | sed 's/%/\\%/g') 2>&1"
+		return 1
+	fi
+	case "$self$CONFIG_DIR" in *[%\$\"\\]*|*$'\n'*) die "systemd can't be told about a folder with %, \$, \" or \\ in its name" ;; esac
+	job="[Unit]
+Description=VPN Sync: the backups that are due
+
+[Service]
+Type=oneshot
+$([ -z "${VPN_SYNC_CONFIG_DIR:-}" ] || printf 'Environment="VPN_SYNC_CONFIG_DIR=%s"\n' "$CONFIG_DIR")ExecStart=\"$self\" backups now --due
+StandardOutput=append:$CONFIG_DIR/backups.log
+StandardError=append:$CONFIG_DIR/backups.log"
+	# (on already, and the same: left alone. Starting it again would end a backup it is making)
+	if [ -f "$service" ] && [ "$(cat "$service")" = "$job" ] && [ -f "$timer" ] && systemctl --user is-active --quiet "$BACKUPS_UNIT.timer" 2>/dev/null; then
+		info "on already: every hour, the backups that are due are made (what it said last: $CONFIG_DIR/backups.log)."; return 0
+	fi
+	[ ! -f "$timer" ] || had=1
+	mkdir -p "$(dirname "$timer")"
+	printf '%s\n' "$job" > "$service"
+	printf '%s\n' "[Unit]
+Description=VPN Sync: the backups that are due, every hour
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1h
+
+[Install]
+WantedBy=timers.target" > "$timer"
+	systemctl --user daemon-reload >/dev/null 2>&1 || true
+	if ! systemctl --user enable --now "$BACKUPS_UNIT.timer" >/dev/null 2>&1; then
+		[ $had -eq 1 ] || rm -f "${timer:?}" "${service:?}"
+		systemctl --user daemon-reload >/dev/null 2>&1 || true
+		die "systemd didn't take it; try once more in a moment: vpn-sync backups auto on"
+	fi
+	info "on: every hour, the backups that are due are made (what it said last: $CONFIG_DIR/backups.log)."
+	info "It runs while you are logged in; to have it run when you aren't, run once: loginctl enable-linger $(id -un)"
+}
+backups_timer_off() {
+	local timer; timer=$(backups_agent_file)
+	systemctl --user disable --now "$BACKUPS_UNIT.timer" >/dev/null 2>&1 || true
+	rm -f "${timer:?}" "${timer%.timer}.service"
+	systemctl --user daemon-reload >/dev/null 2>&1 || true
+}
 backups_cmd() {
 	local use="usage: vpn-sync backups [status] | now [server...] [--due] [--folder DIR] [--keep N] | set [--folder DIR] [--every day|week|off] [--keep N] [--skip NAMES] [--include NAMES] | passphrase | auto on|off|status"
 	local sub="${1:-status}" folder keep every skipped s f n pass="" rc=0 named=0 due=0 names=() sets=() planned agent self hex job had tries
@@ -5622,9 +5757,12 @@ backups_cmd() {
 			case "$every" in day) every=", every day" ;; week) every=", every week" ;; *) every=", when you ask (vpn-sync backups set --every day)" ;; esac
 			info "Backups go to $folder$every; the newest $keep of each server are kept."
 		else info "No folder for backups yet: vpn-sync backups set --folder DIR (or Settings → Backups in the Mac app)"; fi
-		if security find-generic-password -s "$KC_BACKUPS" -a passphrase >/dev/null 2>&1; then info "Their passphrase is in this Mac's Keychain."
-		else info "No passphrase in the Keychain yet: vpn-sync backups passphrase"; fi
-		if [ -f "$agent" ]; then info "Those that are due are made every hour, also while the Mac app is closed (vpn-sync backups auto off stops that)."
+		if kc_has "$KC_BACKUPS" passphrase; then info "Their passphrase is in $SECRET_MINE."
+		else info "No passphrase in $SECRET_IN yet: vpn-sync backups passphrase"; fi
+		if [ $IS_LINUX -eq 1 ]; then
+			if [ -f "$agent" ]; then info "Those that are due are made every hour by a systemd timer (vpn-sync backups auto off stops that)."
+			else info "Those that are due are made by vpn-sync backups now --due, or every hour with: vpn-sync backups auto on"; fi
+		elif [ -f "$agent" ]; then info "Those that are due are made every hour, also while the Mac app is closed (vpn-sync backups auto off stops that)."
 		else info "Those that are due are made while the Mac app is open; without it: vpn-sync backups auto on"; fi
 		LIST=(); if ls "$CONFIG_DIR"/*.conf >/dev/null 2>&1; then server_names; fi
 		for s in ${LIST[@]+"${LIST[@]}"}; do
@@ -5654,25 +5792,29 @@ backups_cmd() {
 		[ $# -eq 0 ] || die "$use"
 		ask_passphrase new
 		case "$PASS" in *[[:cntrl:]]*) die "use a passphrase on one line" ;; esac
-		hex=$(printf '%s' "$PASS" | xxd -p | tr -d '\n')
-		# (as hex, so any writing is taken; over stdin, so it is in no program's arguments)
-		printf 'add-generic-password -U -s %s -a passphrase -l "VPN Sync backups" -X %s\n' "$KC_BACKUPS" "$hex" | security -i >/dev/null \
-			|| die "couldn't save it to the Keychain"
-		info "The passphrase for backups is in this Mac's Keychain. Keep it somewhere else too: a backup can't be opened without it."
+		if [ $IS_MAC -eq 1 ]; then
+			hex=$(printf '%s' "$PASS" | xxd -p | tr -d '\n')
+			# (as hex, so any writing is taken; over stdin, so it is in no program's arguments)
+			printf 'add-generic-password -U -s %s -a passphrase -l "VPN Sync backups" -X %s\n' "$KC_BACKUPS" "$hex" | security -i >/dev/null \
+				|| die "couldn't save it to the Keychain"
+		else kc_save "$KC_BACKUPS" passphrase "VPN Sync backups" "$PASS" || die "couldn't save it to $SECRET_IN"; fi
+		info "The passphrase for backups is in $SECRET_MINE. Keep it somewhere else too: a backup can't be opened without it."
 		info "(Backups made with another passphrase still need that one.)" ;;
 	auto)
 		[ $# -eq 1 ] || die "$use"
 		case "$1" in
 		status)
-			if [ -f "$agent" ]; then info "on: backups that are due are made every hour, also while the Mac app is closed"; else info "off"; fi ;;
+			if [ -f "$agent" ]; then info "on: backups that are due are made every hour$([ $IS_MAC -eq 0 ] || echo ", also while the Mac app is closed")"; else info "off"; fi ;;
 		off)
+			if [ $IS_LINUX -eq 1 ]; then backups_timer_off; info "off: backups are made with vpn-sync backups now"; return 0; fi
 			launchctl bootout "gui/$(id -u)/$BACKUPS_AGENT" >/dev/null 2>&1 || true
 			rm -f "${agent:?}"; info "off: backups are made while the Mac app is open, or with vpn-sync backups now" ;;
 		on)
 			[ -n "$folder" ] || die "no folder for backups yet: vpn-sync backups set --folder DIR"
 			[[ "$every" =~ ^(day|week)$ ]] || die "say how often first: vpn-sync backups set --every day (or week)"
-			security find-generic-password -s "$KC_BACKUPS" -a passphrase >/dev/null 2>&1 || die "no passphrase in the Keychain yet: vpn-sync backups passphrase"
+			kc_has "$KC_BACKUPS" passphrase || die "no passphrase in $SECRET_IN yet: vpn-sync backups passphrase"
 			self="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
+			if [ $IS_LINUX -eq 1 ]; then backups_timer_on "$self"; return; fi
 			case "$self$CONFIG_DIR" in *[\<\&]*) die "launchd can't be told about a folder with < or & in its name" ;; esac
 			job="<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
@@ -5731,8 +5873,8 @@ backups_cmd() {
 		fi
 		pass=$(keychain_secret "$KC_BACKUPS" passphrase) || pass=""
 		if [ -z "$pass" ]; then
-			[ $due -eq 0 ] || die "no passphrase for backups in this Mac's Keychain: vpn-sync backups passphrase"
-			info "no passphrase for backups in this Mac's Keychain (vpn-sync backups passphrase keeps one there)"
+			[ $due -eq 0 ] || die "no passphrase for backups in $SECRET_MINE: vpn-sync backups passphrase"
+			info "no passphrase for backups in $SECRET_MINE (vpn-sync backups passphrase keeps one there)"
 			ask_passphrase new; pass="$PASS"
 		fi
 		for s in "${LIST[@]}"; do
@@ -5801,12 +5943,42 @@ app_helper() {
 # own saved choices (its preferences on this Mac), so what is set here is set there, and the other way round.
 APP_DOMAIN="${VPNSYNC_APP_DOMAIN:-local.vpn-sync}"
 KINDS="mac iphone ipad android androidtv appletv windows linux laptop"
-pref_get() { defaults read "$APP_DOMAIN" "$1" 2>/dev/null || true; }
+# On a Mac they are the app's own saved choices (defaults). On Linux, one file, ~/.config/vpn-sync/prefs, of KEY=VALUE lines (a
+# newline in a value is \n, a backslash is \\), with the same keys and the same values: the Mac app isn't there to share them with
+PREFS_FILE="$CONFIG_DIR/prefs"
+prefs_file_get() { # a key's value, or nothing
+	local v; v=$(sed -n "s/^$1=//p" "$PREFS_FILE" 2>/dev/null | tail -n 1) || true
+	[ -z "$v" ] || printf '%b\n' "$v"
+}
+prefs_file_put() { # prefs_file_put KEY VALUE; VALUE empty: the key is taken out
+	local tmp v
+	tmp=$(umask 077; mktemp "$PREFS_FILE.XXXXXX") || return 1
+	{ [ ! -f "$PREFS_FILE" ] || grep -v "^$1=" "$PREFS_FILE" || true; if [ -n "$2" ]; then v=${2//\\/\\\\}; printf '%s=%s\n' "$1" "${v//$'\n'/\\n}"; fi; } > "$tmp" \
+		&& chmod 600 "$tmp" && mv "$tmp" "$PREFS_FILE"
+}
+pref_get() { if [ $IS_MAC -eq 1 ]; then defaults read "$APP_DOMAIN" "$1" 2>/dev/null || true; else prefs_file_get "$1"; fi; }
+# pref_write KEY -string V | -bool true|false | -int N | -array V... | -dict KEY V...   (as defaults write takes them)
+pref_write() {
+	local key="$1" kind="$2" v=""; shift 2
+	if [ $IS_MAC -eq 1 ]; then defaults write "$APP_DOMAIN" "$key" "$kind" "$@"; return; fi
+	case "$kind" in
+		-bool) if [ "$1" = true ]; then v=1; else v=0; fi ;;
+		-array) v=$(printf '%s\n' "$@") ;;
+		-dict) while [ $# -ge 2 ]; do v="$v    \"$1\" = $2;"$'\n'; shift 2; done; v=${v%$'\n'} ;;
+		*) v="$1" ;;
+	esac
+	prefs_file_put "$key" "$v"
+}
+pref_delete() { if [ $IS_MAC -eq 1 ]; then defaults delete "$APP_DOMAIN" "$1" >/dev/null 2>&1; else prefs_file_put "$1" ""; fi; }
+# pref_languages: the app's own choice of language, as defaults prints it; system_languages: this system's, as it prints them
+pref_languages() { if [ $IS_MAC -eq 1 ]; then defaults read "$APP_DOMAIN" AppleLanguages 2>/dev/null; else prefs_file_get AppleLanguages; fi; }
+system_languages() { if [ $IS_MAC -eq 1 ]; then defaults read -g AppleLanguages 2>/dev/null; else printf '%s\n' "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"; fi; }
+prefs_own() { if [ $IS_MAC -eq 1 ]; then printf "this Mac's"; else printf "this system's"; fi; }
 pref_lang() { awk '{ gsub(/[ \t",()]/, "") } /^(zh|en)/ && !got { print substr($0, 1, 2); got=1 }'; }
 prefs_language() { # zh or en: the app's choice, else the first of this Mac's languages that VPN Sync speaks
 	local l
-	l=$(defaults read "$APP_DOMAIN" AppleLanguages 2>/dev/null | pref_lang) || l=""
-	[ -n "$l" ] || l=$(defaults read -g AppleLanguages 2>/dev/null | pref_lang) || l=""
+	l=$(pref_languages | pref_lang) || l=""
+	[ -n "$l" ] || l=$(system_languages | pref_lang) || l=""
 	printf '%s\n' "${l:-en}"
 }
 prefs_kinds() { # "server/device=kind" for each device whose kind was chosen
@@ -5843,7 +6015,7 @@ prefs_renamed() {
 	all=$(pref_get pinned)
 	case $'\n'"$all" in *$'\n'"$old/"*)
 		all=$(printf '%s\n' "$all" | awk -F/ -v o="$old" -v n="$new" 'NF==2 && $1==o { if (n != "") print n "/" $2; next } { print }' | grep -v '^$' | LC_ALL=C sort -u || true)
-		defaults write "$APP_DOMAIN" pinned -string "$all" 2>/dev/null || true ;;
+		pref_write pinned -string "$all" 2>/dev/null || true ;;
 	esac
 	all=$(prefs_kinds)
 	case $'\n'"$all" in *$'\n'"$old/"*)
@@ -5854,7 +6026,7 @@ prefs_renamed() {
 			case "$k" in "$old"/*) [ -n "$new" ] || continue; k="$new/${k#*/}" ;; esac
 			pairs+=("$k" "${line#*=}")
 		done <<< "$all"
-		defaults write "$APP_DOMAIN" deviceKinds -dict ${pairs[@]+"${pairs[@]}"} 2>/dev/null || true ;;
+		pref_write deviceKinds -dict ${pairs[@]+"${pairs[@]}"} 2>/dev/null || true ;;
 	esac
 }
 prefs_device() { # prefs_device SERVER DEVICE: both are there to be named
@@ -5868,10 +6040,10 @@ prefs_cmd() {
 	case "$what" in
 	status)
 		[ $# -le 1 ] || die "usage: vpn-sync prefs"
-		v=$(defaults read "$APP_DOMAIN" AppleLanguages 2>/dev/null | pref_lang) || v=""
+		v=$(pref_languages | pref_lang) || v=""
 		case "$v" in
 			zh) v="Chinese" ;; en) v="English" ;;
-			*) if [ "$(prefs_language)" = zh ]; then v="this Mac's (Chinese)"; else v="this Mac's (English)"; fi ;;
+			*) if [ "$(prefs_language)" = zh ]; then v="$(prefs_own) (Chinese)"; else v="$(prefs_own) (English)"; fi ;;
 		esac
 		info "Language     $v"
 		v=$(pref_get appearance); info "Appearance   ${v:-auto}"
@@ -5886,34 +6058,34 @@ prefs_cmd() {
 		all=$(prefs_kinds)
 		if [ -z "$all" ]; then info "Device types worked out from each device's name and VPN app"
 		else while IFS= read -r line; do info "Device type  ${line%%=*}: $(kind_label "${line#*=}")"; done <<< "$all"; fi
-		info "(the Mac app's own choices on this Mac: set here, they are set there)" ;;
+		if [ $IS_MAC -eq 1 ]; then info "(the Mac app's own choices on this Mac: set here, they are set there)"; else info "(kept in $PREFS_FILE)"; fi ;;
 	language)
 		case "$v" in
-			system) defaults delete "$APP_DOMAIN" AppleLanguages >/dev/null 2>&1 || true; info "Language: this Mac's." ;;
-			en) defaults write "$APP_DOMAIN" AppleLanguages -array en; info "Language: English." ;;
-			zh) defaults write "$APP_DOMAIN" AppleLanguages -array zh-Hans; info "Language: Chinese." ;;
+			system) pref_delete AppleLanguages || true; info "Language: this Mac's." ;;
+			en) pref_write AppleLanguages -array en; info "Language: English." ;;
+			zh) pref_write AppleLanguages -array zh-Hans; info "Language: Chinese." ;;
 			*) die "usage: vpn-sync prefs language system|en|zh" ;;
 		esac
 		info "The menus (vpn-sync tui) have it from now, the app after it's opened again. What commands say stays English." ;;
 	appearance)
 		case "$v" in auto|light|dark) ;; *) die "usage: vpn-sync prefs appearance auto|light|dark" ;; esac
-		defaults write "$APP_DOMAIN" appearance -string "$v"
+		pref_write appearance -string "$v"
 		if [ "$v" = auto ]; then info "Appearance: the app follows this Mac, and the menus (vpn-sync tui) the terminal they are in."
 		else info "Appearance: $v, in the app's windows and in the menus (vpn-sync tui)."; fi ;;
 	units)
 		case "$v" in bytes|bits) ;; *) die "usage: vpn-sync prefs units bytes|bits" ;; esac
-		defaults write "$APP_DOMAIN" rateUnit -string "$v"
+		pref_write rateUnit -string "$v"
 		if [ "$v" = bits ]; then info "Speeds are in Mbit/s, in vpn-sync live and the app's chart."; else info "Speeds are in MB/s, in vpn-sync live and the app's chart."; fi ;;
 	group)
 		case "$v" in
-			on) defaults write "$APP_DOMAIN" groupByPerson -bool true; info "Devices are listed under the person they belong to, in vpn-sync usage and the app." ;;
-			off) defaults write "$APP_DOMAIN" groupByPerson -bool false; info "Devices are in one list, in vpn-sync usage and the app." ;;
+			on) pref_write groupByPerson -bool true; info "Devices are listed under the person they belong to, in vpn-sync usage and the app." ;;
+			off) pref_write groupByPerson -bool false; info "Devices are in one list, in vpn-sync usage and the app." ;;
 			*) die "usage: vpn-sync prefs group on|off" ;;
 		esac ;;
 	warn)
 		[ $# -eq 2 ] || die "usage: vpn-sync prefs warn off|50|70|80|90"
 		case "$v" in off) v=0 ;; 50|70|80|90) ;; *) die "usage: vpn-sync prefs warn off|50|70|80|90" ;; esac
-		defaults write "$APP_DOMAIN" usageWarnAt -int "$v"
+		pref_write usageWarnAt -int "$v"
 		if [ "$v" = 0 ]; then info "No warning before a limit is reached. The app has it after it's opened again."
 		else info "At $v% of a limit the app warns (after it's opened again), and vpn-sync usage says near its limit."; fi ;;
 	notify|limit-notify|menubar|live)
@@ -5925,8 +6097,8 @@ prefs_cmd() {
 		esac
 		[ $# -eq 2 ] || die "usage: vpn-sync prefs $what on|off"
 		case "$v" in
-			on) defaults write "$APP_DOMAIN" "$key" -bool true ;;
-			off) defaults write "$APP_DOMAIN" "$key" -bool false ;;
+			on) pref_write "$key" -bool true ;;
+			off) pref_write "$key" -bool false ;;
 			*) die "usage: vpn-sync prefs $what on|off" ;;
 		esac
 		info "$line: $v. The app has it after it's opened again." ;;
@@ -5938,7 +6110,7 @@ prefs_cmd() {
 		if [ "${4:-}" = off ]; then info "$d is no longer pinned."
 		else all=$(printf '%s\n%s\n' "$all" "$s/$d"); info "$d is pinned: first in $s's lists, here and in the app."; fi
 		all=$(printf '%s\n' "$all" | grep -v '^$' | LC_ALL=C sort -u || true)
-		defaults write "$APP_DOMAIN" pinned -string "$all" ;;
+		pref_write pinned -string "$all" ;;
 	kind)
 		s="${2:-}"; d="${3:-}"; prefs_device "$s" "$d"; v="${4:-}"
 		if [ $# -eq 3 ]; then      # what it is now, and who said so
@@ -5960,7 +6132,7 @@ prefs_cmd() {
 			pairs+=("${line%%=*}" "${line#*=}")
 		done <<< "$(prefs_kinds)"
 		[ -z "$key" ] || pairs+=("$s/$d" "$key")
-		defaults write "$APP_DOMAIN" deviceKinds -dict ${pairs[@]+"${pairs[@]}"}
+		pref_write deviceKinds -dict ${pairs[@]+"${pairs[@]}"}
 		if [ -z "$key" ]; then info "$d: what it is, is worked out from its name and VPN app again."
 		else info "$d is shown as: $(kind_label "$key"), here and in the app."; fi ;;
 	*) die "usage: vpn-sync prefs [language|appearance|units|group|warn|notify|limit-notify|menubar|live|pin|kind ...] (see: vpn-sync help)" ;;
