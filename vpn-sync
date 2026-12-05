@@ -118,6 +118,12 @@
 #                                         Cloudflare), so devices keep working after an IP change. Asks
 #                                         for the token, or reads it from stdin. Each device needs its
 #                                         new profile once; until the IP changes, the one it has works
+#   vpn-sync ipv6 <server> status | on | off
+#                                         the server's public IPv6 address as a second way in: every VPN
+#                                         listens on it too (they restart once). With dynamic DNS the name
+#                                         leads to both addresses; without, OpenVPN profiles get it as a
+#                                         second address, and WireGuard and the links stay on IPv4. On
+#                                         Lightsail its IPv6 firewall rules are opened and closed too
 #
 # Add-ons, Reality and subscriptions:
 #   vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID
@@ -340,9 +346,9 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor completion prefs tui live events online reach iphone app traffic show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns "
+COMMANDS=" help version doctor completion prefs tui live events online reach iphone app traffic show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
 PROVIDERS="hetzner digitalocean vultr"          # the clouds besides Lightsail (vpn-sync cloud)
-SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host"      # kept per server next to NAME.conf
+SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
 die()  { printf 'vpn-sync: %s\n' "$*" >&2; exit 1; }
@@ -1689,8 +1695,12 @@ sync_server() {
 		info "  ! server tools aren't installed or failed (run: vpn-sync server install $S_NAME)"
 		return 1
 	fi
-	printf '%s\n' "$out" | grep -vE '^(ENDPOINT|HOST)=' | sed 's/^/  server: /'
+	printf '%s\n' "$out" | grep -vE '^(ENDPOINT|HOST|IPV6)=' | sed 's/^/  server: /'
 	local ip; ip=$(printf '%s\n' "$out" | sed -n 's/^ENDPOINT=//p' | tail -1)
+	# with IPv6 on, its IPv6 address (OpenVPN's second remote, without dynamic DNS)
+	local ip6 was6=""; ip6=$(printf '%s\n' "$out" | sed -n 's/^IPV6=//p' | tail -1)
+	[[ "$ip6" =~ ^[0-9a-f:]{3,39}$ ]] || ip6=""
+	[ ! -f "$CONFIG_DIR/$S_NAME.ipv6" ] || was6=$(cat "$CONFIG_DIR/$S_NAME.ipv6")
 	[[ "$ip" =~ $IPV4_RE ]] || { info "  ! server did not report its IP"; return 1; }
 	# with dynamic DNS on, the name in the profiles (the folder keeps the IP's name)
 	local host was_host=""; host=$(printf '%s\n' "$out" | sed -n 's/^HOST=//p' | tail -1)
@@ -1711,6 +1721,7 @@ sync_server() {
 	if [ $opt_check -eq 1 ]; then
 		info "  current IP: $ip"
 		[ -z "$host" ] || info "  profiles have: $host (dynamic DNS)"
+		[ -z "$ip6" ] || info "  IPv6: $ip6"
 		if [ -n "$old_dir" ]; then info "  would rename $old_dir -> $dest and refresh profiles"
 		elif [ -d "$dest" ]; then check_profiles "$dest" || return 1
 		else info "  would create $dest"; fi
@@ -1786,6 +1797,20 @@ sync_server() {
 			done
 		done
 	fi
+	# an IPv6 address that moved: OpenVPN Connect's profiles have the new one
+	if [ $opt_apps -eq 1 ] && [ -n "$was6" ] && [ -n "$ip6" ] && [ "$was6" != "$ip6" ] && [ -d "$OVPN_CONNECT_PROFILES" ]; then
+		local f6 bdir6; bdir6="$CONFIG_DIR/backups/$(date +%Y%m%d-%H%M%S)"
+		for f6 in "$OVPN_CONNECT_PROFILES"/*.ovpn; do
+			[ -f "$f6" ] && grep -qF "remote $was6 " "$f6" || continue
+			mkdir -p "$bdir6"; cp -p "$f6" "$bdir6/"
+			sed -i '' "s/^remote $was6 /remote $ip6 /" "$f6"
+			info "  OpenVPN Connect: updated ${f6##*/} ($was6 -> $ip6; backup in $bdir6)"
+		done
+	fi
+	if [ -n "$was6" ] && [ -n "$ip6" ] && [ "$was6" != "$ip6" ]; then
+		if [ -n "$host" ]; then info "  IPv6 address changed $was6 -> $ip6: $host leads to the new one"
+		else info "  IPv6 address changed $was6 -> $ip6: OpenVPN profiles have the new one; devices that use it need their new profile (the IPv4 address in them still works)"; fi
+	fi
 	if [ -n "$host" ] && [ "$was_host" != "$host" ]; then
 		info "  profiles have $host now (dynamic DNS): give each device its new profile once; until the IP changes, the one it has works"
 	elif [ -z "$host" ] && [ -n "$was_host" ]; then
@@ -1797,6 +1822,7 @@ sync_server() {
 	fi
 	echo "$ip" > "$S_STATE"
 	if [ -n "$host" ]; then echo "$host" > "$CONFIG_DIR/$S_NAME.ddns-host"; else rm -f "$CONFIG_DIR/$S_NAME.ddns-host"; fi
+	if [ -n "$ip6" ]; then echo "$ip6" > "$CONFIG_DIR/$S_NAME.ipv6"; else rm -f "$CONFIG_DIR/$S_NAME.ipv6"; fi
 	[ "$opt_failed" -eq 0 ]
 }
 
@@ -2256,12 +2282,12 @@ for r in states:
     if r["protocol"] in (proto, "all") and r["fromPort"] <= a and b <= r["toPort"]:
         print("covered"); sys.exit()
 v4 = any(r.get("cidrs") for r in states) or not states
-v6 = any(r.get("ipv6Cidrs") for r in states)
+v6 = any(r.get("ipv6Cidrs") for r in states) or sys.argv[3] == "6"
 d = {"fromPort": a, "toPort": b, "protocol": proto}
 if v4: d["cidrs"] = ["0.0.0.0/0"]
 if v6: d["ipv6Cidrs"] = ["::/0"]
 print("closed", json.dumps(d))
-' "$2" "$3" <<< "$1"
+' "$2" "$3" "$([ ! -f "$CONFIG_DIR/$S_NAME.ipv6" ] || echo 6)" <<< "$1"
 }
 
 # fw_open_all: on Lightsail, allow every VPN port the loaded (and connected) server listens on.
@@ -2952,6 +2978,64 @@ for f in m["firewalls"]:
         p = r["from"] if r["from"] == r["to"] else "%d-%d" % (r["from"], r["to"])
         print("RULE\t%s\t%s\t%s\t%s" % (f["id"], r["proto"], p, "vpn-sync" if r["ours"] else "other"))' "$CFW"
 	if [ "$(cfw_rule tcp 1)" = none ]; then info "no $(fw_name) guards $S_NAME: its ports are as the server itself has them"; fi
+}
+
+# fw_ipv6 on|off: on Lightsail, the IPv6 rules for every VPN port of the loaded (and connected) server, opened
+# or closed; the IPv4 ones stay as they are. Lightsail keeps a port's IPv4 and IPv6 sources in one rule: an
+# opening carries the IPv4 sources the rule had, and after a closing they are checked, and given back when they
+# went too. A wider rule (a range) is left alone. Never fails: without a key or permission it says what to do.
+fw_ipv6() {
+	local want vpn proto port how did="" failed="" wide="" json keep4 states P
+	[ -n "$S_REGION" ] || return 0
+	how=$([ "$1" = on ] && echo allow || echo remove)
+	want=$(fw_vpn_ports)
+	[ -n "$want" ] || { info "  ! couldn't tell which ports $S_NAME's VPNs use; the Lightsail firewall's IPv6 rules are as they were"; return 0; }
+	if ! have_lightsail || ! fw_read; then
+		info "  ! Lightsail firewall${FW_ERR:+: $FW_ERR}${FW_ERR:-: no key saved}"
+		info "    $how these for IPv6 on the instance's Networking tab: $(awk '{printf "%s%s %s", (NR>1?", ":""), toupper($2), $3}' <<< "$want")"
+		return 0
+	fi
+	while read -r vpn proto port; do
+		P="$(upper "$proto") $port"
+		IFS=$'\t' read -r json keep4 < <(/usr/bin/python3 -c '
+import json, sys
+mode, proto, p = sys.argv[1], sys.argv[2], sys.argv[3].split("-")
+a, b = int(p[0]), int(p[-1])
+states = [r for r in json.load(sys.stdin).get("portStates", []) if r.get("state", "open") == "open"]
+exact = next((r for r in states if r["protocol"] == proto and r["fromPort"] == a and r["toPort"] == b), None)
+v6 = [r for r in states if r.get("ipv6Cidrs") and r["protocol"] in (proto, "all") and r["fromPort"] <= a and b <= r["toPort"]]
+src4 = {k: exact[k] for k in ("cidrs", "cidrListAliases") if exact and exact.get(k)}
+base = {"fromPort": a, "toPort": b, "protocol": proto}
+if mode == "on":
+    print("-" if v6 else json.dumps(dict(base, ipv6Cidrs=["::/0"], **src4)), "-", sep="\t")
+elif exact in v6 and exact is not None:
+    print(json.dumps(dict(base, ipv6Cidrs=exact["ipv6Cidrs"])), json.dumps(dict(base, **src4)) if src4 else "-", sep="\t")
+else:
+    print("wide" if v6 else "-", "-", sep="\t")' "$1" "$proto" "$port" <<< "$FW_STATES")
+		case "$json" in
+			-|"") ;;
+			wide) wide="$wide${wide:+, }$P" ;;
+			*) if fw_change "$([ "$1" = on ] && echo Open || echo Close)" "$json"; then did="$did${did:+, }$P"
+				else failed="$failed${failed:+, }$P"; continue; fi
+				# (a closing that took the IPv4 sources too: given back)
+				if [ "$keep4" != - ] && states=$(fw_states 2>/dev/null) && ! fw_allows4 "$states" "$keep4"; then
+					fw_change Open "$keep4" || info "  ! $P is closed for IPv4 too now: open it again on the instance's Networking tab"
+				fi ;;
+		esac
+	done <<< "$want"
+	[ -z "$did" ] || info "  Lightsail firewall: $([ "$1" = on ] && echo opened || echo closed) $did for IPv6"
+	[ -z "$failed" ] || info "  ! couldn't $([ "$1" = on ] && echo open || echo close) $failed for IPv6 in the Lightsail firewall; $how them on the instance's Networking tab"
+	[ -z "$wide" ] || info "  Lightsail firewall: $wide stay open for IPv6 (a wider rule)"
+	return 0
+}
+# fw_allows4 STATES_JSON PORTINFO_JSON: every port of that rule is allowed over IPv4
+fw_allows4() {
+	/usr/bin/python3 -c '
+import json, sys
+states = [r for r in json.load(sys.stdin).get("portStates", []) if r.get("state", "open") == "open" and (r.get("cidrs") or r.get("cidrListAliases"))]
+w = json.loads(sys.argv[1])
+def allowed(p): return any(r["protocol"] in (w["protocol"], "all") and r["fromPort"] <= p <= r["toPort"] for r in states)
+sys.exit(0 if all(allowed(p) for p in range(w["fromPort"], w["toPort"] + 1)) else 1)' "$2" <<< "$1"
 }
 
 # server_listens VPN PROTO PORT: after a lost connection, whether the server made the change after
@@ -4377,6 +4461,47 @@ ddns_say() {
 	printf '%s\n' "$line"
 }
 
+# ipv6_cmd SERVER status|on|off: the server's public IPv6 address as a second way in (vpn-ipv6). After a change
+# the profiles are synced, and on Lightsail its firewall's IPv6 rules for the VPN ports are opened or closed.
+ipv6_cmd() {
+	local name="${1:-}" what="${2:-}" rc=0 sudo line
+	case "$what" in status|on|off) [ $# -eq 2 ] || die "unexpected: $3" ;; *) die "usage: vpn-sync ipv6 <server> status | on | off" ;; esac
+	load_server "$name"
+	connect "" >&2 || die "can't reach $name"
+	need_tool "$name" vpn-ipv6 "can't use IPv6 yet: its server tools are too old"
+	sudo=$(sudo_prefix)
+	if [ "$what" = status ]; then
+		OUT=$(remote "${sudo}/usr/local/sbin/vpn-ipv6 status" </dev/null 2>&1) || die "$name: couldn't read its IPv6"
+		ipv6_say "$OUT"; return 0
+	fi
+	OUT=$(remote "${sudo}/usr/local/sbin/vpn-ipv6 $what" </dev/null 2>&1) || rc=$?
+	[ -z "$OUT" ] || printf '%s\n' "$OUT" | grep -v '^IPV6	' | sed 's/^vpn-ipv6: //; s/^/  server: /'
+	[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether that was done; when it answers: vpn-sync ipv6 $name status"
+	[ $rc -eq 0 ] || die "IPv6 on $name is as it was"
+	line=$(grep '^IPV6	' <<< "$OUT" | tail -1 || true)
+	# (before the firewall: a port it opens from now on is opened for IPv6 too)
+	if [ "$(cut -f2 <<< "$line")" = on ]; then cut -f3 <<< "$line" > "$CONFIG_DIR/$S_NAME.ipv6"; else rm -f "$CONFIG_DIR/$S_NAME.ipv6"; fi
+	fw_ipv6 "$what"
+	"$0" "$name" || info "  ! couldn't sync $name's profiles; run: vpn-sync $name"
+	ipv6_say "$OUT"
+}
+# ipv6_say OUT: the server's IPV6 line, said, and as it is (the apps read it)
+ipv6_say() {
+	local line on addr now why
+	line=$(grep '^IPV6	' <<< "$1" | tail -1 || true)
+	IFS=$'\t' read -r _ on addr now why <<< "$line"
+	if [ "$on" = on ]; then
+		info "  IPv6 is on: devices can reach $S_NAME at $addr too"
+		if [ -n "$(cat "$CONFIG_DIR/$S_NAME.ddns-host" 2>/dev/null)" ]; then info "  its dynamic DNS name leads to both addresses"
+		else info "  OpenVPN profiles have it after the IPv4 address; WireGuard and the links stay on IPv4"; fi
+		[ -z "$why" ] || [ "$why" = - ] || info "  ! $why (run: vpn-sync $S_NAME, which follows it)"
+	elif [ "$on" = off ]; then
+		if [ -n "$now" ] && [ "$now" != - ]; then info "  IPv6 is off; $S_NAME has the IPv6 address $now (vpn-sync ipv6 $S_NAME on)"
+		else info "  IPv6 is off, and $S_NAME has no public IPv6 address"; fi
+	else die "$S_NAME didn't say"; fi
+	printf '%s\n' "$line"
+}
+
 # networks_cmd SERVER [--raw]: from which network each VPN works (vpn-report networks). The server sees the
 # address this connection comes from, so it can say which of them this is.
 networks_cmd() {
@@ -4731,6 +4856,7 @@ if [ -x /usr/local/sbin/vpn-service ]; then $(sudo_prefix)/usr/local/sbin/vpn-se
 if [ -x /usr/local/sbin/vpn-addon ]; then $(sudo_prefix)/usr/local/sbin/vpn-addon list 2>/dev/null; fi
 if [ -x /usr/local/sbin/vpn-notify ]; then $(sudo_prefix)/usr/local/sbin/vpn-notify status 2>/dev/null; fi
 if [ -x /usr/local/sbin/vpn-ddns ]; then $(sudo_prefix)/usr/local/sbin/vpn-ddns status 2>/dev/null; fi
+if [ -x /usr/local/sbin/vpn-ipv6 ]; then $(sudo_prefix)/usr/local/sbin/vpn-ipv6 status 2>/dev/null; fi
 echo TIME \$(date +%s)" </dev/null 2>/dev/null) || rc=$?
 	t1=$(date +%s)
 	if [ $rc -ne 0 ]; then doc_bad "the connection was lost while it was asked"; return 0; fi
@@ -4763,6 +4889,13 @@ echo TIME \$(date +%s)" </dev/null 2>/dev/null) || rc=$?
 			esac
 		elif [[ ",$leads," != *",$ip,"* ]]; then doc_bad "dynamic DNS: $host leads to ${leads/#-/nothing}, not its IP $ip: vpn-sync $name (that moves it)"
 		else doc_ok "dynamic DNS: $host leads to its IP"; fi
+	fi
+	line=$(awk -F'\t' '$1=="IPV6" && $2=="on"' <<< "$out" | tail -1)
+	if [ -n "$line" ]; then
+		local a6 why6
+		IFS=$'\t' read -r _ _ a6 _ why6 <<< "$line"
+		if [ -n "$why6" ] && [ "$why6" != - ]; then doc_bad "IPv6: $why6: vpn-sync $name (that follows it)"
+		else doc_ok "IPv6: on, at $a6"; fi
 	fi
 	pct=$(awk '$1=="DISK" {sub(/%/, "", $2); print $2; exit}' <<< "$out")
 	if [[ "$pct" =~ ^[0-9]+$ ]]; then
@@ -4902,7 +5035,7 @@ _vpn_sync() {
 	if (( CURRENT == 2 )); then
 		compadd -a servers
 		compadd -- tui prefs live events online reach iphone app traffic show history backups status watch ports speed networks usage limits limit expire pause resume label cap hours person report \
-			rekey split addon reality sub service reboot update ssh-port ddns alerts backup restore geo aws cloud server \
+			rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server \
 			doctor completion version help --check --ip --add --remove --no-apps --help --version
 		return
 	fi
@@ -5028,6 +5161,7 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )) && [[ $b == status ]]; then compadd -- --json; fi ;;
 		ssh-port) (( CURRENT == 4 )) && compadd status on off ;;
 		ddns) (( CURRENT == 4 )) && compadd status duckdns cloudflare off ;;
+		ipv6) (( CURRENT == 4 )) && compadd status on off ;;
 		alerts)
 			if (( CURRENT == 4 )); then compadd set status test off watch unwatch heartbeat
 			elif (( CURRENT == 5 )) && [[ $b == set ]]; then compadd ntfy telegram webhook
@@ -6633,6 +6767,7 @@ menu_server() {
 	S "Reality" "the site it looks like, and XHTTP" 'tui_menu menu_reality'
 	S "Subscriptions" "one address for each device" 'tui_menu menu_sub'
 	S "Dynamic DNS" "a name that follows its IP, in every profile" 'tui_menu menu_ddns'
+	S "IPv6" "its IPv6 address as a second way in" 'tui_menu menu_ipv6'
 	S "Updates" "restarts, security updates, newer Xray and sing-box" 'tui_menu menu_update'
 	S "Alerts" "messages the server sends by itself" 'tui_menu menu_alerts'
 	S "Backup" "an encrypted file of its VPNs, and a server set up from one" 'tui_menu menu_backup'
@@ -6814,6 +6949,13 @@ menu_ddns() {
 	E "Turn it on with DuckDNS…" "then asks for the account's token" 'ddns "$SRV" duckdns; arg NAME "The DuckDNS name, like mytokyo (for mytokyo.duckdns.org)"; sure "Every profile and link of $SRV gets the name. Each device needs its new profile once; until the IP changes, the one it has works. Go on?"'
 	E "Turn it on with Cloudflare…" "a name in a domain of your own; then asks for an API token" 'ddns "$SRV" cloudflare; arg HOST "The full host name, like vpn.example.com"; sure "Every profile and link of $SRV gets the name. Each device needs its new profile once; until the IP changes, the one it has works. Go on?"'
 	E "Turn it off" "profiles and links get the IP again" 'ddns "$SRV" off; sure "Profiles and links of $SRV get the IP again. Each device needs its new profile once. Go on?"'
+}
+
+menu_ipv6() {
+	M_HEAD="VPN Sync › $SRV › IPv6"
+	E "Is it on?" "its IPv6 address, and whether it is still the server's" 'ipv6 "$SRV" status'
+	E "Turn it on" "every VPN listens on its IPv6 address too" 'ipv6 "$SRV" on; sure "The VPNs of $SRV restart once, and its devices reconnect. Without dynamic DNS, OpenVPN profiles get the IPv6 address after the IPv4 one: each device needs its new OpenVPN profile once. Go on?"'
+	E "Turn it off" "the VPNs listen on IPv4 only again" 'ipv6 "$SRV" off; sure "The VPNs of $SRV restart once, and its devices reconnect. Without dynamic DNS, OpenVPN profiles lose the IPv6 address: each device needs its new OpenVPN profile once. Go on?"'
 }
 
 menu_backup() {
@@ -7221,6 +7363,14 @@ tui_zh() {
 	'The full host name, like vpn.example.com') REPLY='完整的主机名，例如 vpn.example.com' ;;
 	"Every profile and link of ${SRV} gets the name. Each device needs its new profile once; until the IP changes, the one it has works. Go on?") REPLY="${SRV} 的每个配置文件和链接都会改用这个域名。每台设备需要导入一次新的配置文件；在 IP 变化之前，旧的仍然可用。继续吗？" ;;
 	"Profiles and links of ${SRV} get the IP again. Each device needs its new profile once. Go on?") REPLY="${SRV} 的配置文件和链接会改回用 IP。每台设备需要导入一次新的配置文件。继续吗？" ;;
+	'IPv6') REPLY='IPv6' ;;
+	'its IPv6 address as a second way in') REPLY='把它的 IPv6 地址作为第二个入口' ;;
+	'its IPv6 address, and whether it is still the server'\''s') REPLY='它的 IPv6 地址，以及这个地址是否仍属于服务器' ;;
+	'Turn it on') REPLY='开启' ;;
+	'every VPN listens on its IPv6 address too') REPLY='每个 VPN 也在它的 IPv6 地址上监听' ;;
+	'the VPNs listen on IPv4 only again') REPLY='VPN 改回只在 IPv4 上监听' ;;
+	"The VPNs of ${SRV} restart once, and its devices reconnect. Without dynamic DNS, OpenVPN profiles get the IPv6 address after the IPv4 one: each device needs its new OpenVPN profile once. Go on?") REPLY="${SRV} 的 VPN 会重启一次，设备会重新连接。没有动态 DNS 时，OpenVPN 配置文件会在 IPv4 地址之后加上 IPv6 地址：每台设备需要导入一次新的 OpenVPN 配置文件。继续吗？" ;;
+	"The VPNs of ${SRV} restart once, and its devices reconnect. Without dynamic DNS, OpenVPN profiles lose the IPv6 address: each device needs its new OpenVPN profile once. Go on?") REPLY="${SRV} 的 VPN 会重启一次，设备会重新连接。没有动态 DNS 时，OpenVPN 配置文件会去掉 IPv6 地址：每台设备需要导入一次新的 OpenVPN 配置文件。继续吗？" ;;
 	'Set them up…') REPLY='设置提醒…' ;;
 	'then asks for the address and its secrets') REPLY='之后会询问地址和它的密钥' ;;
 	'Send a test') REPLY='发送测试消息' ;;
@@ -7494,6 +7644,7 @@ case "${1:-}" in
 	update) shift; update_cmd "$@"; exit ;;
 	ssh-port) shift; ssh_port_cmd "$@"; exit ;;
 	ddns) shift; ddns_cmd "$@"; exit ;;
+	ipv6) shift; ipv6_cmd "$@"; exit ;;
 	rekey) shift; rekey_cmd "$@"; exit ;;
 	label|cap|hours) device_cmd "$@"; exit ;;
 	person) shift; person_cmd "$@"; exit ;;

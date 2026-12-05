@@ -995,7 +995,7 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
     def test_the_mac_app_knows_the_same_commands(self):
         # the Add Server sheet refuses these names itself (app/ServerViews.swift)
         cli = set(re.search(r'^COMMANDS="([^"]*)"', self.get(CLI), re.M).group(1).split())
-        app = set(re.findall(r'"([a-z-]+)"', re.search(r"let cliCommands: Set<String> = \[([^\]]*)\]",
+        app = set(re.findall(r'"([a-z0-9-]+)"', re.search(r"let cliCommands: Set<String> = \[([^\]]*)\]",
                                                         self.get(os.path.join(HERE, "..", "app", "ServerViews.swift"))).group(1)))
         self.assertEqual(cli, app)
 
@@ -1169,6 +1169,73 @@ class Firewall(CLI_):
         rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999"); self.assertEqual(rc, 0, out)
         subs = [l.split()[0] for l in self.log("aws")]
         self.assertLess(subs.index("create-instance-snapshot"), subs.index("open-instance-public-ports")); self.assertIn("CHANGED=wireguard udp 51999", out)
+
+    def opened(self):
+        return [json.loads(l.split(" ", 1)[1])["portInfo"] for l in self.log("aws") if l.startswith("open-instance-public-ports")]
+
+    def test_ipv6(self):
+        on = "IPV6\ton\t2001:db8::9\t2001:db8::9\t-\n"
+        for bad in ((), ("nope",), ("status", "x"), ("on", "x"), ("off", "x")):
+            rc, out = self.run_cli("ipv6", "tokyo", *bad); self.assertNotEqual(rc, 0, bad)
+        self.assertEqual(self.log("ssh"), [])
+        # on: the server first, then Lightsail's IPv6 rules for its VPN ports (with the IPv4 sources a rule has), then a sync
+        v6 = {"portStates": [dict(rule("tcp", 443), ipv6Cidrs=["::/0"])]}
+        self.aws({"get-instance-port-states": [{"portStates": [rule("tcp", 22), rule("tcp", 443), rule("udp", 20000, 20199)]}, v6]})
+        sync = self.profiles({"tv": "1"}); sync[0][2] = "ok\nIPV6=2001:db8::9\nENDPOINT=203.0.113.1\n"
+        self.ssh([["test -x", 0, ""], ["vpn-ipv6 on", 0, "this server's public IPv6 address is 2001:db8::9\nIPv6 is on: 2001:db8::9\n" + on],
+                  ["vpn-status", 0, STATUS + "PORTRANGE\thysteria2\tudp\t20000\t20199\n"]] + sync)
+        rc, out = self.run_cli("ipv6", "tokyo", "on"); self.assertEqual(rc, 0, out)
+        self.assertIn("  server: IPv6 is on: 2001:db8::9\n", out); self.assertTrue(out.endswith("  IPv6 is on: devices can reach tokyo at 2001:db8::9 too\n"
+            "  OpenVPN profiles have it after the IPv4 address; WireGuard and the links stay on IPv4\n" + on), out)
+        self.assertEqual([(i["protocol"], i["fromPort"], i["toPort"], i.get("cidrs"), i["ipv6Cidrs"]) for i in self.opened()],
+                         [("tcp", 443, 443, ["0.0.0.0/0"], ["::/0"]), ("udp", 51820, 51820, None, ["::/0"]), ("udp", 8444, 8444, None, ["::/0"]),
+                          ("udp", 8445, 8445, None, ["::/0"]), ("udp", 20000, 20199, ["0.0.0.0/0"], ["::/0"])])
+        self.assertIn("Lightsail firewall: opened TCP 443, UDP 51820, UDP 8444, UDP 8445, UDP 20000-20199 for IPv6", out)
+        self.assertTrue(any("vpn-endpoint-sync" in l for l in self.log("ssh")), "the profiles are synced")
+        self.assertEqual(self.get(self.conf + "/tokyo.ipv6"), "2001:db8::9\n")
+        # from now on a port opened is opened for IPv6 too
+        open(self.fake + "/aws.log", "w").close(); self.aws({"get-instance-port-states": OPEN})
+        self.ssh([["test -x", 0, ""], ["vpn-set-port", 255, ""], ["vpn-status", 0, STATUS]])
+        self.run_cli("ports", "set", "tokyo", "wireguard", "51999")
+        self.assertEqual(self.opened()[0], {"fromPort": 51999, "toPort": 51999, "protocol": "udp", "cidrs": ["0.0.0.0/0"], "ipv6Cidrs": ["::/0"]})
+        # status, also when the address moved
+        self.ssh([["test -x", 0, ""], ["vpn-ipv6 status", 0, "IPV6\ton\t2001:db8::9\t2001:db8::10\tthe server has 2001:db8::10 now, not 2001:db8::9\n"]])
+        rc, out = self.run_cli("ipv6", "tokyo", "status"); self.assertEqual(rc, 0, out)
+        self.assertIn("  ! the server has 2001:db8::10 now, not 2001:db8::9 (run: vpn-sync tokyo, which follows it)\n", out)
+        self.ssh([["test -x", 0, ""], ["vpn-ipv6 status", 0, "IPV6\toff\t-\t-\t-\n"]])
+        rc, out = self.run_cli("ipv6", "tokyo", "status"); self.assertTrue(rc == 0 and out.endswith("  IPv6 is off, and tokyo has no public IPv6 address\nIPV6\toff\t-\t-\t-\n"), out)
+        # refused: nothing changed, so nothing to sync and no firewall
+        open(self.fake + "/ssh.log", "w").close(); open(self.fake + "/aws.log", "w").close()
+        self.ssh([["test -x", 0, ""], ["vpn-ipv6 on", 69, "vpn-ipv6: this server has no public IPv6 address; nothing was changed\n"]])
+        rc, out = self.run_cli("ipv6", "tokyo", "on"); self.assertEqual(rc, 1, out)
+        self.assertIn("  server: this server has no public IPv6 address; nothing was changed\n", out); self.assertIn("IPv6 on tokyo is as it was", out)
+        self.assertFalse(any("vpn-endpoint-sync" in l for l in self.log("ssh"))); self.assertEqual(self.log("aws"), [])
+        # off: the IPv6 rules close; when Lightsail took a rule's IPv4 sources with them, they're given back
+        self.aws({"get-instance-port-states": [v6, OPEN]}); os.remove(self.fake + "/seq-get-instance-port-states")
+        sync = self.profiles({"tv": "1"})
+        self.ssh([["test -x", 0, ""], ["vpn-ipv6 off", 0, "IPv6 is off\nIPV6\toff\t-\t2001:db8::9\t-\n"], ["vpn-status", 0, STATUS]] + sync)
+        rc, out = self.run_cli("ipv6", "tokyo", "off"); self.assertEqual(rc, 0, out)
+        calls = [(l.split(" ", 1)[0], json.loads(l.split(" ", 1)[1])["portInfo"]) for l in self.log("aws") if "public-ports" in l]
+        self.assertEqual(calls, [("close-instance-public-ports", {"fromPort": 443, "toPort": 443, "protocol": "tcp", "ipv6Cidrs": ["::/0"]}),
+                                 ("open-instance-public-ports", {"fromPort": 443, "toPort": 443, "protocol": "tcp", "cidrs": ["0.0.0.0/0"]})])
+        self.assertFalse(os.path.exists(self.conf + "/tokyo.ipv6"))
+        self.assertTrue(out.endswith("  IPv6 is off; tokyo has the IPv6 address 2001:db8::9 (vpn-sync ipv6 tokyo on)\nIPV6\toff\t-\t2001:db8::9\t-\n"), out)
+        # tools from before
+        self.ssh([["test -x", 1, ""]]); rc, out = self.run_cli("ipv6", "tokyo", "status")
+        self.assertNotEqual(rc, 0); self.assertIn("tokyo can't use IPv6 yet: its server tools are too old (run: vpn-sync server install tokyo)", out)
+
+    def test_a_sync_keeps_the_ipv6_address(self):
+        sync = self.profiles({"tv": "1"}); sync[0][2] = "ok\nIPV6=2001:db8::9\nENDPOINT=203.0.113.1\n"; self.ssh(sync)
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out); self.assertNotIn("IPV6=", out)
+        self.assertEqual(self.get(self.conf + "/tokyo.ipv6"), "2001:db8::9\n")
+        # it moved: OpenVPN Connect's profiles follow
+        os.makedirs(self.home + "/Library/Application Support/OpenVPN Connect/profiles", exist_ok=True)
+        p = self.home + "/Library/Application Support/OpenVPN Connect/profiles/tv.ovpn"; self.put(p, "remote 203.0.113.1 443\nremote 2001:db8::9 443\n")
+        sync = self.profiles({"tv": "1"}); sync[0][2] = "ok\nIPV6=2001:db8::10\nENDPOINT=203.0.113.1\n"; self.ssh(sync)
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("IPv6 address changed 2001:db8::9 -> 2001:db8::10", out)
+        self.assertEqual(self.get(self.conf + "/tokyo.ipv6"), "2001:db8::10\n")
+        self.ssh(self.profiles({"tv": "1"})); self.run_cli("tokyo"); self.assertFalse(os.path.exists(self.conf + "/tokyo.ipv6"))
 
     REALITY = "PORT\treality\ttcp\t8443\n"
 
@@ -3371,7 +3438,7 @@ class Taken(CLI_):
 
     # A list of words in the app that begins like a command and isn't one by itself: why.
     NOT_BY_ITSELF = {
-        '"update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups", "ddns"': "the words an older vpn-sync doesn't know",
+        '"update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups", "ddns", "ipv6"': "the words an older vpn-sync doesn't know",
         '"ports", "fallback"': "compared with the first words of a step", '"ports", "set"': "compared with the first words of a step",
         '"reality"': "a list of VPNs", '"status"': "the second word of update, after the server",
     }
