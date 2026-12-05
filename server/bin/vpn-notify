@@ -18,8 +18,9 @@
 
 Off until it's set up. It tells: a VPN or add-on that failed or works again, a restart, a new IP
 address, memory or disk over 90%, devices paused at a limit, expired, or about to, subscriptions whose
-certificate isn't renewed, and a server it watches that didn't answer 3 checks in a row. Nothing about where
-devices connect from. What can't be sent is tried again for a day. A heartbeat works without alerts being set up.
+certificate isn't renewed, a dynamic DNS name that couldn't be moved to the new IP (and when it could again), and
+a server it watches that didn't answer 3 checks in a row. Nothing about where devices connect from. What can't be
+sent is tried again for a day. A heartbeat works without alerts being set up.
 """
 import calendar, fcntl, json, os, re, socket, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
@@ -29,6 +30,8 @@ STATE = os.environ.get("VPN_NOTIFY_STATE", "/var/lib/vpn-sync/notify-state.json"
 USAGE = os.environ.get("VPN_NOTIFY_USAGE", "/var/lib/vpn-sync/usage")
 ADDONS = os.environ.get("ADDON_DIR", "/etc/vpn-sync/addons")
 SUB = os.environ.get("SUB_DIR", "/etc/vpn-sync/sub")
+DDNS = os.environ.get("DDNS_CONF", "/etc/vpn-sync/ddns.conf")
+DDNS_STATE = os.environ.get("DDNS_STATE", "/var/lib/vpn-sync/ddns.state")
 TELEGRAM = os.environ.get("VPN_NOTIFY_TELEGRAM", "https://api.telegram.org")
 HIGH, LOW = 90, 85                  # percent: tell at one, and only again after being under the other
 SOON = 3                            # days before a device's last day
@@ -42,6 +45,9 @@ TEXT = {
     "back": ("{0} works again.", "{0} 已恢复工作。"),
     "reboot": ("The server was restarted.", "服务器已重启。"),
     "ip": ("The server has a new IP address: {1} (was {0}). Devices need their new profiles.", "服务器的 IP 地址已变为 {1}（原为 {0}），设备需要新的配置文件。"),
+    "ipname": ("The server has a new IP address: {1} (was {0}). Dynamic DNS is on: devices whose profiles have {2} follow by themselves.", "服务器的 IP 地址已变为 {1}（原为 {0}）。动态 DNS 已开启：配置文件里是 {2} 的设备会自动跟上。"),
+    "ddns": ("Dynamic DNS: {0} couldn't be moved to this server's IP ({1}). It's tried again every 15 minutes.", "动态 DNS：未能把 {0} 指向这台服务器的 IP（{1}），每 15 分钟重试一次。"),
+    "ddnsok": ("Dynamic DNS works again: {0} leads to this server.", "动态 DNS 已恢复：{0} 指向这台服务器。"),
     "memory": ("Memory is {0}% full.", "内存已用 {0}%。"),
     "disk": ("The disk is {0}% full.", "磁盘已用 {0}%。"),
     "daily": ("{0} reached its daily limit and is paused until midnight.", "{0} 已达到每日上限，暂停至午夜。"),
@@ -239,7 +245,7 @@ def failing():
 
 def cert_end():
     """When the subscriptions' certificate ends (epoch); None when they're off or it can't be read."""
-    m = re.search(r"^ip=([0-9.]+)$", read(os.path.join(SUB, "conf")), re.M)
+    m = re.search(r"^ip=([0-9.]+|[a-z0-9.-]+)$", read(os.path.join(SUB, "conf")), re.M)
     if not m:
         return None
     out = run(["openssl", "x509", "-enddate", "-noout", "-in", os.path.join(SUB, "lego/certificates", m.group(1) + ".crt")])
@@ -247,6 +253,13 @@ def cert_end():
         return calendar.timegm(time.strptime(" ".join(out.split("=", 1)[1].split()), "%b %d %H:%M:%S %Y GMT"))
     except (IndexError, ValueError):
         return None
+
+
+def ddns():
+    """The dynamic DNS name when it's on (or ""), and what went wrong at its last update (or "")."""
+    m = re.search(r"^name=([a-z0-9.-]+)$", read(DDNS), re.M)
+    e = re.search(r"^error=(.*)$", read(DDNS_STATE), re.M)
+    return (m.group(1) if m else ""), (e.group(1).strip() if e and m else "")
 
 
 def percent():
@@ -280,9 +293,15 @@ def look(s):
         new.append(("reboot", []))
     s["boot"] = boot or s.get("boot")
     ip = read(os.environ.get("VPN_REPORT_ENDPOINT", "/var/lib/vpn-sync/endpoint")).strip()
+    name, error = ddns()
     if ip and s.get("ip") and ip != s["ip"]:
-        new.append(("ip", [s["ip"], ip]))
+        new.append(("ipname", [s["ip"], ip, name]) if name else ("ip", [s["ip"], ip]))
     s["ip"] = ip or s.get("ip")
+    if error and not s.get("ddns"):
+        new.append(("ddns", [name, error]))
+    elif s.get("ddns") and not error and name:          # (not when it was turned off)
+        new.append(("ddnsok", [name]))
+    s["ddns"] = name if error else ""
     high = s.setdefault("high", {})
     for k, v in sorted(percent().items()):
         if v >= HIGH and not high.get(k):

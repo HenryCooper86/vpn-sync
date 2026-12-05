@@ -37,6 +37,7 @@ class Notify(unittest.TestCase):
         os.chmod(d + "/systemctl", 0o755)
         os.environ.update(VPN_NOTIFY_CONF=d + "/notify.json", VPN_NOTIFY_STATE=d + "/state.json", VPN_NOTIFY_USAGE=d + "/usage", ADDON_DIR=d + "/addons",
                           SYSTEMCTL=d + "/systemctl", VPN_NOTIFY_HEARTBEAT=d + "/heartbeat.json", VPN_REPORT_BOOT_ID=d + "/boot", VPN_REPORT_ENDPOINT=d + "/endpoint", VPN_NOTIFY_MEMINFO=d + "/mem", SUB_DIR=d + "/sub")
+        os.environ.update(DDNS_CONF=d + "/ddns.conf", DDNS_STATE=d + "/ddns.state")
         self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Service); threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         Service.got.clear(); Service.beats.clear(); Service.answer = 200
         self.url = "http://127.0.0.1:%d" % self.srv.server_port
@@ -78,6 +79,25 @@ class Notify(unittest.TestCase):
         self.check(); self.put("boot", "b"); self.put("endpoint", "203.0.113.9")
         self.assertEqual(self.check(), ["The server was restarted.", "The server has a new IP address: 203.0.113.9 (was 203.0.113.1). Devices need their new profiles."])
 
+    def test_dynamic_dns(self):
+        self.put("ddns.conf", "provider=duckdns\nname=tokyo.duckdns.org\ntoken=secret-token-0123456789\n"); self.check()
+        self.put("endpoint", "203.0.113.9")
+        self.assertEqual(self.check(), ["The server has a new IP address: 203.0.113.9 (was 203.0.113.1). Dynamic DNS is on: devices whose profiles have tokyo.duckdns.org follow by themselves."])
+        self.put("ddns.state", "ip=203.0.113.1\nat=1\nerror=no answer from DuckDNS\nsince=2\n")
+        self.assertEqual(self.check(), ["Dynamic DNS: tokyo.duckdns.org couldn't be moved to this server's IP (no answer from DuckDNS). It's tried again every 15 minutes."])
+        self.assertEqual(self.check(), [])
+        self.put("ddns.state", "ip=203.0.113.9\nat=3\nerror=\nsince=\n")
+        self.assertEqual(self.check(), ["Dynamic DNS works again: tokyo.duckdns.org leads to this server."]); self.assertEqual(self.check(), [])
+        self.put("ddns.state", "ip=203.0.113.9\nat=3\nerror=no answer from DuckDNS\nsince=4\n"); self.check()
+        os.unlink(self.d + "/ddns.conf"); os.unlink(self.d + "/ddns.state")          # turned off meanwhile: nothing to say
+        self.assertEqual(self.check(), [])
+        self.put("notify.json", json.dumps({"kind": "webhook", "url": self.url + "/hook", "label": "Tokyo", "lang": "zh-Hans"}))
+        self.put("ddns.conf", "name=tokyo.duckdns.org\n"); self.put("endpoint", "203.0.113.7")
+        self.assertEqual(self.check(), ["服务器的 IP 地址已变为 203.0.113.7（原为 203.0.113.9）。动态 DNS 已开启：配置文件里是 tokyo.duckdns.org 的设备会自动跟上。"])
+        self.put("ddns.state", "error=no answer from DuckDNS\n")
+        self.assertEqual(self.check(), ["动态 DNS：未能把 tokyo.duckdns.org 指向这台服务器的 IP（no answer from DuckDNS），每 15 分钟重试一次。"])
+        self.put("ddns.state", "error=\n"); self.assertEqual(self.check(), ["动态 DNS 已恢复：tokyo.duckdns.org 指向这台服务器。"])
+
     def test_memory_once_until_it_recovers(self):
         self.check()
         out = []
@@ -107,6 +127,10 @@ class Notify(unittest.TestCase):
         self.assertAlmostEqual(self.m.cert_end(), time.time() + 6 * 86400, delta=120)
         self.assertIn("Subscriptions", self.m.units())
         os.unlink(self.d + "/sub/conf"); self.assertNotIn("Subscriptions", self.m.units())
+        # with dynamic DNS, the certificate is the name's
+        self.put("sub/conf", "label=x\nport=8446\nip=tokyo.duckdns.org\n")
+        os.rename(self.d + "/sub/lego/certificates/203.0.113.1.crt", self.d + "/sub/lego/certificates/tokyo.duckdns.org.crt")
+        self.assertAlmostEqual(self.m.cert_end(), time.time() + 6 * 86400, delta=120)
 
     def test_what_cant_be_sent_waits_in_order(self):
         self.check(); Service.answer = 500; self.put("boot", "b"); self.check()

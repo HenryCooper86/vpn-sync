@@ -276,6 +276,20 @@ public_ipv4() {
 	echo "$ip"
 }
 
+# dynamic DNS (vpn-ddns): a name that follows this server's IP. Its settings, with the token, are root's
+# only; the names it ever put in profiles are never kept there as some other host name would be.
+DDNS_CONF=${DDNS_CONF:-/etc/vpn-sync/ddns.conf}
+DDNS_STATE=${DDNS_STATE:-/var/lib/vpn-sync/ddns.state}
+DDNS_NAMES=${DDNS_NAMES:-/var/lib/vpn-sync/ddns-names}
+HOST_RE='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$'
+ddns_name() { local n; n=$(awk -F= '$1=="name" {print $2; exit}' "$DDNS_CONF" 2>/dev/null || true); [[ ! "$n" =~ $HOST_RE ]] || echo "$n"; }
+# profile_host [IP]: what goes into profiles and links as this server's address: the dynamic DNS name
+# when that's on, else the IP (the one given, or the public IPv4). Every tool that writes one asks this.
+profile_host() {
+	local n; n=$(ddns_name)
+	if [[ -n "$n" ]]; then echo "$n"; else public_ipv4 "${1:-}"; fi
+}
+
 # gh_latest REPO: the newest release's tag
 gh_latest() {
 	local rel tag

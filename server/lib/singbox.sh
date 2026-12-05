@@ -112,7 +112,7 @@ sb_users() { local id="$1" op="$2"; shift 2; link_users "$(sb_dir "$id")/config.
 # the link for one user JSON on stdin); without names, all of them, and drops links of gone users
 sb_links() {
 	local id="$1"; shift
-	local ip; ip=$(public_ipv4)
+	local ip; ip=$(profile_host)
 	local u n f all have=""
 	all=$(sb_users "$id" list) || return 1
 	while IFS= read -r u; do

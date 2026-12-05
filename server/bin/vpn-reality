@@ -191,7 +191,7 @@ users() { local op="$1"; shift; link_users "$CONF" "$REALITY_HELD" xray "$NEW_US
 # write the vless:// link and QR for each device (all with no names), suspended or not
 write_profiles() {
 	local ip="$1" port sni pub sid name id f all x at; shift
-	[[ -n "$ip" ]] || die "can't tell this server's public IP"
+	[[ -n "$ip" ]] || die "can't tell this server's public address"
 	mkdir -p "$REALITY_DIR"; chmod 700 "$REALITY_DIR"
 	port=$(reality_key port) sni=$(reality_key sni) pub=$(reality_key public) sid=$(reality_key shortid) x=$(reality_key xhttp) at=$(reality_key path)
 	all=$(users list | python3 -c 'import json,sys
@@ -308,7 +308,7 @@ PY
 	systemctl daemon-reload
 	systemctl enable xray.service >/dev/null 2>&1
 	restart || die "Xray didn't start"
-	write_profiles "$(public_ipv4)"
+	write_profiles "$(profile_host)"
 	sub_refresh
 	echo "VLESS + Reality listens on TCP $port, looking like $sni; ${#names[@]} device profile(s)"
 	status
@@ -323,7 +323,7 @@ add|remove|suspend|unsuspend)
 	before=$(cat "$CONF" "$REALITY_HELD" 2>/dev/null || true)
 	change_users restart "$CONF" "$REALITY_HELD" xray "$NEW_USER" "$op" "$@" || die "couldn't $op $*"
 	case "$op" in
-		add) write_profiles "$(public_ipv4)" "$@"; sub_refresh ;;
+		add) write_profiles "$(profile_host)" "$@"; sub_refresh ;;
 		remove) for n in "$@"; do drop_profile "$n"; done; sub_refresh ;;
 		*) [[ "$before" == "$(cat "$CONF" "$REALITY_HELD" 2>/dev/null || true)" ]] || echo "Reality: ${op}ed $*" ;;
 	esac
@@ -332,7 +332,7 @@ add|remove|suspend|unsuspend)
 profiles)
 	have_reality || exit 0
 	take_lock
-	write_profiles "$(public_ipv4 "${2:-}")"
+	write_profiles "$(profile_host "${2:-}")"
 	sub_refresh
 	;;
 
@@ -367,7 +367,7 @@ set)
 	[[ -z "$new_port" ]] || fw_again "$OLD_PORTS"
 	if ! apply_conf; then [[ -z "$new_port" ]] || fw_again "tcp $new_port"; die "Reality wasn't changed"; fi
 	drop_saved
-	write_profiles "$(public_ipv4)"
+	write_profiles "$(profile_host)"
 	sub_refresh
 	printf 'PORT_NEW\treality\ttcp\t%s\nPROFILES\t%s\n' "$(reality_key port)" "$(reality_profiles | wc -l)"
 	status
@@ -399,7 +399,7 @@ xhttp)
 	fw_again "$OLD_PORTS"
 	if ! apply_conf; then fw_again "$(reality_ports) tcp $x"; die "XHTTP wasn't changed"; fi
 	drop_saved
-	write_profiles "$(public_ipv4)"
+	write_profiles "$(profile_host)"
 	sub_refresh
 	status
 	;;

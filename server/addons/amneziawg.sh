@@ -353,8 +353,8 @@ dns_servers() {          # DNS_CHOICE, the VPN installers' menu
 # write_profiles [NAME...]: .conf and QR code; without names, all of them, and those of gone users go
 write_profiles() (
 	umask 077
-	d="$LINKS_DIR/$ID"; ip=$(public_ipv4)
-	[[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || { echo "couldn't tell this server's public address" >&2; exit 1; }
+	d="$LINKS_DIR/$ID"; ip=$(profile_host)
+	[[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ || "$ip" =~ $HOST_RE ]] || { echo "couldn't tell this server's public address" >&2; exit 1; }
 	mkdir -p "$d"; chmod 700 "$LINKS_DIR" "$d"
 	names=$(awg_state profiles "$ip" "$(dns_servers)" "$d" "$@") || exit 1
 	while IFS= read -r n; do

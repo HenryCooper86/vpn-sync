@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # vpn-endpoint-sync — keep Nyr OpenVPN/WireGuard client configs pointed at this
 # server's current public IPv4 address, and keep a WireGuard QR code per profile.
+# With dynamic DNS on (vpn-ddns), its name goes in them instead, and the name is moved to the IP first.
 #
 # When the public IP differs from the configs, rewrites:
 #   client-common.txt (template for new OpenVPN clients), "# ENDPOINT" in wg0.conf
@@ -9,7 +10,7 @@
 # this server doesn't have, IPv6 addresses, or host names that lead to this server (DynDNS).
 #
 # Usage: vpn-endpoint-sync [--dry-run] [--ip A.B.C.D] [--print-ip]
-# Last line of output is always "ENDPOINT=<ip>" on success.
+# Last line of output is always "ENDPOINT=<ip>" on success; "HOST=<name>" before it when dynamic DNS is on.
 set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
@@ -48,8 +49,14 @@ else
 fi
 if [[ $print_only -eq 1 ]]; then echo "ENDPOINT=$new_ip"; exit 0; fi
 
+# the name to the new IP (not from vpn-ddns itself, or a tool that holds the lock: it has a lock of its own)
+if [[ $dry_run -eq 0 && -z "${VPNSYNC_LOCKED:-}" && -n "$(ddns_name)" ]]; then
+	/usr/local/sbin/vpn-ddns update --ip "$new_ip" || true
+fi
 # one at a time from here on: what follows reads the profiles and writes them
 [[ $dry_run -eq 1 ]] || take_lock
+# what profiles have as the server's address: the IP, or the dynamic DNS name
+target=$(profile_host "$new_ip")
 
 ovpn_files=() wg_files=()
 if [[ -f "$OVPN_TEMPLATE" ]]; then ovpn_files+=("$OVPN_TEMPLATE"); fi
@@ -62,19 +69,22 @@ if [[ -f "$WG_CONF" ]]; then files+=("$WG_CONF"); fi
 edits=() last_ip=$(cat /var/lib/vpn-sync/endpoint 2>/dev/null || true)
 # after vpn-backup put another server's devices here: names that still lead to that one, for a week
 moved_ip=$(find /var/lib/vpn-sync/moved-from -mtime -7 -exec cat {} + 2>/dev/null || true)
+# (dynamic DNS names aren't: profiles have the one that's on, or the IP)
+ours=$(cat "$DDNS_NAMES" 2>/dev/null || true)
 if [[ ${#files[@]} -gt 0 ]]; then
 	while IFS= read -r h; do
 		[[ "$h" =~ ^[A-Za-z0-9.-]+$ && ! "$h" =~ $ipv4_re ]] || continue
+		[[ "$h" != "$target" ]] && ! has_line "${h,,}" "$ours" || continue
 		at=$(getent ahostsv4 "$h" 2>/dev/null | awk '{print $1}') || continue
 		has_line "$new_ip" "$at" || has_line "$last_ip" "$at" || has_line "$moved_ip" "$at" || continue
 		edits+=(-e "/^(remote |Endpoint *= *|# ENDPOINT )${h//./\\.}([: ]|$)/b")
 	done < <(sed -nE 's/^(remote |# ENDPOINT |Endpoint *= *)([^: ]+)([: ].*)?$/\2/p' "${files[@]}" | sort -u)
 fi
-edits+=(-e "s/^remote [^ :]+ ([0-9]+)(.*)$/remote $new_ip \\1\\2/"
-	-e "s/^Endpoint( *= *)[^:]+:([0-9]+)$/Endpoint\\1$new_ip:\\2/"
-	-e "s/^# ENDPOINT [^ :]+$/# ENDPOINT $new_ip/")
+edits+=(-e "s/^remote [^ :]+ ([0-9]+)(.*)$/remote $target \\1\\2/"
+	-e "s/^Endpoint( *= *)[^:]+:([0-9]+)$/Endpoint\\1$target:\\2/"
+	-e "s/^# ENDPOINT [^ :]+$/# ENDPOINT $target/")
 
-re_ip=${new_ip//./\\.}
+re_ip=${target//./\\.}
 changed=()
 for f in ${files[@]+"${files[@]}"}; do
 	[[ "$(sed -E "${edits[@]}" "$f")" == "$(cat "$f")" ]] || changed+=("$f")
@@ -99,7 +109,7 @@ if command -v qrencode >/dev/null; then
 fi
 
 if [[ ${#changed[@]} -eq 0 && $reality_changed -eq 0 && $links_changed -eq 0 ]]; then
-	echo "up to date: all configs use $new_ip"
+	echo "up to date: all configs use $target"
 else
 	echo "public IP is $new_ip; $(( ${#changed[@]} + reality_changed + links_changed )) file(s) need updating:"
 	[[ ${#changed[@]} -gt 0 ]] && printf '  %s\n' "${changed[@]}"
@@ -108,6 +118,7 @@ else
 fi
 if [[ $dry_run -eq 1 ]]; then
 	[[ ${#changed[@]} -gt 0 || $reality_changed -eq 1 || $links_changed -eq 1 ]] && echo "(dry run, nothing written)"
+	[[ "$target" == "$new_ip" ]] || echo "HOST=$target"
 	echo "ENDPOINT=$new_ip"; exit 0
 fi
 
@@ -131,12 +142,13 @@ done
 
 mkdir -p /var/lib/vpn-sync && echo "$new_ip" > /var/lib/vpn-sync/endpoint
 if [[ $reality_changed -eq 1 ]]; then
-	/usr/local/sbin/vpn-reality profiles "$new_ip" && echo "VLESS + Reality links now use $new_ip"
+	/usr/local/sbin/vpn-reality profiles "$target" && echo "VLESS + Reality links now use $target"
 fi
 if [[ $links_changed -eq 1 ]]; then
-	/usr/local/sbin/vpn-addon profiles && echo "add-on links now use $new_ip"
+	/usr/local/sbin/vpn-addon profiles && echo "add-on links now use $target"
 fi
 if [[ $reality_changed -eq 1 || $links_changed -eq 1 ]]; then sub_refresh; fi
 # a certificate for the new address (in the background; every 15 minutes until there is one)
-if sub_on && [[ "$(sub_get ip)" != "$new_ip" ]]; then systemctl start --no-block vpnsync-sub-renew.service || true; fi
+if sub_on && [[ "$(sub_get ip)" != "$target" ]]; then systemctl start --no-block vpnsync-sub-renew.service || true; fi
+[[ "$target" == "$new_ip" ]] || echo "HOST=$target"
 echo "ENDPOINT=$new_ip"
