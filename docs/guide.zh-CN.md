@@ -104,7 +104,7 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 
 ## AWS Lightsail
 
-使用 Lightsail 密钥后（所需策略见**设置 → Lightsail**）：
+使用 Lightsail 密钥后（所需策略见**设置 → 云服务 → Lightsail**）：
 
 - **启动和停止：** 在 Mac、菜单栏或 iPhone 上操作。停止时会在 Lightsail 防火墙中关闭它的 VPN 端口（SSH 保持开放），启动时再开放。
 - **设为静态 IP：** 一键完成。地址会变一次，之后不再变。
@@ -116,7 +116,11 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 
 ## Hetzner、DigitalOcean 和 Vultr
 
-在 Hetzner Cloud、DigitalOcean 或 Vultr 上的服务器，也能得到和 Lightsail 上一样的帮助。目前通过命令行和终端菜单使用（Mac 和 iPhone 应用里的界面以后再加）。告诉 VPN Sync 服务器在哪里，再给它一个该服务商的 API 令牌：
+在 Hetzner Cloud、DigitalOcean 或 Vultr 上的服务器，也能得到和 Lightsail 上一样的帮助：在 Mac 应用里、在 iPhone 上，以及通过命令行。告诉 VPN Sync 服务器在哪里，再给它一个该服务商的 API 令牌。
+
+在 Mac 应用里：打开**设置 → 云服务**，在顶部选择服务商，粘贴令牌，点击**存储令牌**（**删除令牌**会再把它从钥匙串中删除；页面上也会说明令牌需要哪些权限）。然后在**管理服务器**中点击 **添加服务器…** 或 **编辑…**，在**云服务商**一栏选择服务商，再从它的列表中选择服务器：VPN Sync 会向服务商查询令牌能碰到的服务器，所以不需要手动输入 ID。之后，服务器的**电源**菜单里有停止、启动、重启服务器和打开 Hetzner 控制台（或 DigitalOcean、Vultr 的），**端口**菜单里有在 Hetzner 防火墙中放行这些端口，流量标签页会显示 Hetzner 和 Vultr 上本月的流量。
+
+通过命令行：
 
 ```
 vpn-sync cloud token set hetzner                 asks for the token (or reads it from stdin)
@@ -139,7 +143,7 @@ VPN Sync 在服务商防火墙中做的事被限制得很窄：
 - 它只会删除 VPN Sync 自己添加的规则。在 Hetzner 和 Vultr 上，这些规则的说明里写着；DigitalOcean 的规则没有地方写，所以这台 Mac 把自己添加的规则记在 `~/.config/vpn-sync/cloud-rules` 中。
 - 它从不碰 SSH 用来进入的规则，也不碰第二个 SSH 端口的规则。
 - 服务器在服务商那里没有防火墙时，保持原样：VPN Sync 不会创建防火墙。
-- 防火墙同时保护其他服务器时（Vultr 防火墙组、按标签应用的 DigitalOcean 防火墙、用在几台服务器上的 Hetzner 防火墙），它会先说出是哪些服务器，并在更改之前询问。脚本里可以加 `--yes`，事先表示同意。没有同意时，这个防火墙里什么都不会变：更改端口会在开始之前停下（也在创建快照之前，所以不会为它付费），停止服务器时端口保持开放，并都会说明。你在它后面的另一台服务器还在用的端口，会保持开放。
+- 防火墙同时保护其他服务器时（Vultr 防火墙组、按标签应用的 DigitalOcean 防火墙、用在几台服务器上的 Hetzner 防火墙），它会先说出是哪些服务器，并在更改之前询问。脚本里可以加 `--yes`，事先表示同意。没有同意时，这个防火墙里什么都不会变：更改端口会在开始之前停下（也在创建快照之前，所以不会为它付费），停止服务器时端口保持开放，并都会说明。你在它后面的另一台服务器还在用的端口，会保持开放。Mac 应用会在单独的窗口中问同样的问题，并说出其他服务器；在你点击**也为它们更改**之前，那里什么都不会变，点“取消”则防火墙保持原样。停止服务器之前，它的询问里在“停止服务器”旁边还有**停止并为所有服务器关闭端口**。安装、恢复或安装附加组件之后，如果共享的防火墙让它们的端口保持关闭，同意后会把这些端口放行（就像 `vpn-sync ports open --yes`）。iPhone 从不更改这样的防火墙：它会说明是哪一个，并交给 Mac 处理。
 
 令牌能碰到什么：Hetzner 令牌能碰到它所在项目的所有服务器，Vultr 密钥能碰到整个账户。DigitalOcean 令牌可以只给 VPN Sync 需要的权限范围（`vpn-sync cloud policy digitalocean` 会列出）。Vultr 的密钥只能从它的访问控制中列出的地址使用，所以要把这台 Mac 的地址加进去。
 
@@ -151,13 +155,13 @@ VPN Sync 在服务商防火墙中做的事被限制得很窄：
 
 **快捷指令和 Siri：** “谁在线”“暂停设备”“恢复设备”和“打开服务器”。应用锁开启时会要求 Face ID，暂停前会先询问。没有小组件：它们需要付费的 Apple 账户。
 
-在 Mac 上通过**设置 → iPhone → 为 iPhone 导出…** 完成设置。要使用 Lightsail 功能，请勾选**包含 Lightsail 密钥**。更多内容见 [iPhone 和 iPad 说明（英文）](ios-app.md)。
+在 Mac 上通过**设置 → iPhone → 为 iPhone 导出…** 完成设置。要使用 Lightsail 功能，请勾选**包含 Lightsail 密钥**；服务器在 Hetzner（或 DigitalOcean、Vultr）上时，勾选**包含 Hetzner 令牌**。每一项都单独询问，并且只放进加密文件。更多内容见 [iPhone 和 iPad 说明（英文）](ios-app.md)。
 
 如需使用 Mac 应用的图标（`app/logo.local.png`），请在 `ios/` 中运行 `swift make-local-icon.swift`，并在 `ios/Local.xcconfig` 中添加 `VPNSYNC_APP_ICON = AppIconLocal`。
 
 ## 设置
 
-点击齿轮或按 ⌘, 打开，包括通知、限额提醒、外观、Lightsail 密钥和 iPhone 导出。**通用**中还有两个开关，决定更改时顺带做什么：更新这台 Mac 上 OpenVPN Connect 里保存的配置文件，以及在安装或更改端口前先创建 Lightsail 快照。那里还有一个输入框，可以查询某个地址属于哪个国家或地区。两个应用都支持英文和简体中文。单独选择语言：在 Mac 上打开**设置 → 外观 → 语言**；在 iPhone 上打开**设置 → 语言**。
+点击齿轮或按 ⌘, 打开，包括通知、限额提醒、外观、iPhone 导出，以及**云服务**中的 Lightsail 密钥和 Hetzner、DigitalOcean、Vultr 令牌。**通用**中还有两个开关，决定更改时顺带做什么：更新这台 Mac 上 OpenVPN Connect 里保存的配置文件，以及在安装或更改端口前先在服务商处创建快照。那里还有一个输入框，可以查询某个地址属于哪个国家或地区。两个应用都支持英文和简体中文。单独选择语言：在 Mac 上打开**设置 → 外观 → 语言**；在 iPhone 上打开**设置 → 语言**。
 
 ## 命令行
 
@@ -293,7 +297,7 @@ cd vpn-sync
 | 限额、最后一天、上网时段、限速、暂停 | 设备的设置 | *设备* | `limit`、`expire`、`hours`、`cap`、`pause` |
 | 人员 | **人员…** | *服务器* → 人员 | `vpn-sync person` |
 | 连接报告，最长 7 天 | **24 小时报告…**，可选 24 小时、3 天或 7 天 | *服务器* → 报告 | `vpn-sync report --hours N` |
-| 端口和云服务商的防火墙 | **端口** → 更改端口…、在 Lightsail 防火墙中放行这些端口 | *服务器* → 端口 | `vpn-sync ports` |
+| 端口和云服务商的防火墙 | **端口** → 更改端口…、在 Lightsail（Hetzner、DigitalOcean、Vultr）防火墙中放行这些端口 | *服务器* → 端口 | `vpn-sync ports` |
 | 动态 DNS：随 IP 变化的域名 | **管理服务器…** → 编辑… → 动态 DNS | *服务器* → 动态 DNS | `vpn-sync ddns` |
 | 同时通过 IPv6 连接服务器 | **管理服务器…** → 编辑… → IPv6 | *服务器* → IPv6 | `vpn-sync ipv6` |
 | 启动、停止、重启某个 VPN 或附加组件的服务 | VPN 的菜单；**电源** | *服务器* → 服务 | `vpn-sync service` |

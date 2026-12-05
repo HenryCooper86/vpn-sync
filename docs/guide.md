@@ -243,7 +243,7 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 
 ## AWS Lightsail
 
-With a Lightsail key (**Settings → Lightsail** shows the policy it needs):
+With a Lightsail key (**Settings → Cloud → Lightsail** shows the policy it needs):
 
 - **Start and stop** servers from the Mac, menu bar or iPhone. Stopping closes their VPN ports in the
   Lightsail firewall (SSH stays open); starting opens them again.
@@ -258,9 +258,17 @@ attach a static IP, and take and delete snapshots. It can't create or delete ins
 
 ## Hetzner, DigitalOcean and Vultr
 
-A server on Hetzner Cloud, DigitalOcean or Vultr gets the same help as one on Lightsail, from the command line
-and the menus for now (the Mac and iPhone apps get their screens for it later). Tell VPN Sync where the server
-is, and give it an API token of that provider:
+A server on Hetzner Cloud, DigitalOcean or Vultr gets the same help as one on Lightsail, in the Mac app, on the
+iPhone and from the command line. Tell VPN Sync where the server is, and give it an API token of that provider.
+
+In the Mac app: **Settings → Cloud**, choose the provider at the top, paste the token and click **Save Token**
+(**Remove Token** takes it out of the Keychain again; the page also says what the token needs). Then in **Manage
+servers**, **Add Server…** or **Edit…**, choose the provider under **Cloud** and the server from its list: VPN Sync
+asks the provider for the servers the token reaches, so there is no id to type. From then on the server's **Power**
+menu has Stop, Start and Restart Server and Open the Hetzner Console (or DigitalOcean's, Vultr's), its **Ports** menu
+has Allow Them in the Hetzner Firewall, and the Traffic tab shows this month's data on Hetzner and Vultr.
+
+From the command line:
 
 ```
 vpn-sync cloud token set hetzner                 asks for the token (or reads it from stdin)
@@ -300,6 +308,11 @@ What VPN Sync does in a provider's firewall is kept narrow:
   Hetzner firewall on several servers), it names them and asks before it changes anything. Add `--yes` to say yes
   ahead, for a script. Without a yes nothing in that firewall changes: a port change stops before it starts (and
   before its snapshot, so none is paid for), and a stop leaves the ports open, and says so. A port that another of your servers behind it uses stays open.
+  The Mac app asks the same in a window of its own that names the other servers, and changes nothing there until
+  you click **Change It for Them Too**; Cancel leaves the firewall as it is. Before a stop, its question has
+  **Stop and Close Ports for All** next to Stop Server. After an install, a restore or an add-on, whose ports a
+  shared firewall left closed, a yes opens them (as `vpn-sync ports open --yes`). The iPhone never changes such a
+  firewall: it says which one, and leaves it to the Mac.
 
 What the tokens can reach: a Hetzner token reaches every server of its project, and a Vultr key the whole account.
 A DigitalOcean token can have only the scopes VPN Sync needs (`vpn-sync cloud policy digitalocean` lists them).
@@ -317,16 +330,18 @@ profiles use the current IP and what changed since last time.
 they ask for Face ID, and pausing asks first. There are no widgets: they need a paid Apple account.
 
 Set it up with **Settings → iPhone → Export for iPhone…** on the Mac. Tick **Include the Lightsail
-key** for the Lightsail features. More in [the iPhone and iPad notes](ios-app.md).
+key** for the Lightsail features, and **Include the Hetzner token** (or DigitalOcean's, Vultr's) for a server
+there; each is asked for on its own, and goes only into the encrypted file. More in [the iPhone and iPad notes](ios-app.md).
 
 To use the Mac app's own icon (`app/logo.local.png`), run `swift make-local-icon.swift` in `ios/` and
 add `VPNSYNC_APP_ICON = AppIconLocal` to `ios/Local.xcconfig`.
 
 ## Settings
 
-Open with the gear or ⌘, for notifications, limit alerts, appearance, the Lightsail key and the
-iPhone export. **General** also has two switches for what a change does on the way: updating the profiles saved
-in OpenVPN Connect on this Mac, and taking a Lightsail snapshot before an install or a port change. A field
+Open with the gear or ⌘, for notifications, limit alerts, appearance, the iPhone export, and in **Cloud** the
+Lightsail key and the Hetzner, DigitalOcean and Vultr tokens. **General** also has two switches for what a change
+does on the way: updating the profiles saved in OpenVPN Connect on this Mac, and taking a snapshot at the provider
+before an install or a port change. A field
 there says which country an address is in. Both apps are in English and Simplified Chinese. To choose one: on the Mac,
 **Settings → Appearance → Language**; on the iPhone, **Settings → Language**.
 
@@ -554,7 +569,7 @@ Ctrl-C stops a command and returns to the menu. The menus are in English or Chin
 | Limits, last day, hours, speed cap, pause | the device's settings | *device* | `limit`, `expire`, `hours`, `cap`, `pause` |
 | People | **People…** | *server* → People | `vpn-sync person` |
 | The connection report, up to 7 days | **24-Hour Report…**, with 24 hours, 3 days or 7 | *server* → Reports | `vpn-sync report --hours N` |
-| Ports, and the cloud's firewall | **Ports** → Change Ports…, Allow Them in the Lightsail Firewall | *server* → Ports | `vpn-sync ports` |
+| Ports, and the cloud's firewall | **Ports** → Change Ports…, Allow Them in the Lightsail (Hetzner, DigitalOcean, Vultr) Firewall | *server* → Ports | `vpn-sync ports` |
 | Dynamic DNS: a name that follows the IP | **Manage Servers…** → Edit… → Dynamic DNS | *server* → Dynamic DNS | `vpn-sync ddns` |
 | Also reach the server over IPv6 | **Manage Servers…** → Edit… → IPv6 | *server* → IPv6 | `vpn-sync ipv6` |
 | Start, stop, restart a VPN or an add-on's service | the VPN's menu; **Power** | *server* → Services | `vpn-sync service` |

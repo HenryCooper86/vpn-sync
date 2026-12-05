@@ -19,7 +19,9 @@ the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
     cellular (not through a VPN), orange when it doesn't while the server's other ports do
     (probably blocked on this network), grey when the VPN isn't running. The keys the
     handshakes need come from `vpn-probe-info` and stay in memory.
-  - With the Lightsail key: this month's data against the plan's allowance. And a speed test
+  - With the Lightsail key (or the Hetzner or Vultr token): this month's data against the plan's
+    allowance. On Hetzner and Vultr only data out counts, and the bar shows only that. DigitalOcean's
+    API has no allowance for one droplet, so a server on it has no such card. And a speed test
     (latency, 10 MB down and 5 MB up over the SSH connection).
   - A device's VLESS + Reality link (from `vpn-reality`) and its add-on links (Hysteria2,
     Shadowsocks 2022, TUIC: `vpn-export-profiles` puts them in Links/<add-on>/) show as QR
@@ -40,14 +42,45 @@ the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
   - Upkeep (`vpn-update`), People, Networks (`vpn-report networks`) and the second SSH port
     (`vpn-ssh-port`).
   - Toolbar: Add Device; services menu (start/stop/restart each VPN, reboot, with confirmation;
-    Stop/Start Server on Lightsail when the export included the Lightsail key; stopping closes the
-    server's VPN ports in the Lightsail firewall and starting opens them again, SSH stays open).
-- **Settings:** import servers, Face ID lock (on by default), warning level, language, remove a server.
+    Stop/Start Server on Lightsail when the export included the Lightsail key, and on Hetzner,
+    DigitalOcean or Vultr when it included that provider's token; see "Servers at a cloud provider"
+    below).
+- **Settings:** import servers, Face ID lock (on by default), warning level, language, remove a server,
+  remove the Lightsail key or a provider's token.
 
 Not in the app: background notifications (iOS gives no background time for a live SSH stream),
 setting up new servers (`server install`), changing ports, adding servers by hand. With the
 Lightsail key the phone finds a stopped-and-started server's new IP itself; without it, a check
-or a Mac sync updates it.
+or a Mac sync updates it. (On Hetzner, DigitalOcean and Vultr the address stays across a stop and
+start, so there is nothing to find.)
+
+## Servers at a cloud provider
+
+The export knows where each server runs (Lightsail, Hetzner, DigitalOcean or Vultr). With the
+Lightsail key, or the API token of the provider (the Mac's "Include the Hetzner token" and so on),
+the phone does for the server by itself:
+
+- the server's state (a "stopped" banner and the state in the list), and Stop/Start Server, which
+  waits until it runs again;
+- on Lightsail, Hetzner and Vultr, this month's data allowance. On Hetzner and Vultr only data
+  out counts. DigitalOcean has none to read;
+- the firewall: stopping closes the VPN ports and starting opens them again (SSH stays open); the
+  second SSH port is opened and closed there too; and the 24-hour report says when the firewall
+  keeps a VPN port out.
+
+The phone takes the same care as the command. It only takes away a rule VPN Sync added (on
+Lightsail: a rule for exactly that port). What it takes away it remembers, with the firewall, and
+opens again on start, in the same firewall if that is still there and still guards only this
+server. A firewall that guards other servers too is never changed from the phone: it says so,
+names the firewall and the other servers, and tells you that the Mac asks first. A server with no
+firewall at its provider gets none. DigitalOcean's rules don't say who added them, so the phone
+never closes them; on stop it says the DigitalOcean firewall is left as it is (it still opens a
+missing VPN port on start, in a firewall that guards only this server).
+
+A token is kept in the Keychain like the Lightsail key (this device only, when unlocked), is never
+shown or logged, and is only sent to its provider. Settings has "Remove Hetzner Token…" and so
+on for each token on the phone. Importing a file without tokens leaves the saved ones alone; removing
+the last server removes them. The demo servers never read a token.
 
 ## Connection
 

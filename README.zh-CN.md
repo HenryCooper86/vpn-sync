@@ -35,7 +35,7 @@
 | **配置文件** | 每台设备的二维码和文件；服务器 IP 变化时由服务器自行重写，或使用随之变化的动态 DNS 域名。每台设备一个订阅地址，用于基于链接的 VPN；还有一次性设置链接，以及中国网站直连的配置 |
 | **被封锁的网络** | 查出你的网络封锁了哪种 VPN、哪种仍然可用。记住每个网络上哪些可用。可添加 VLESS + Reality（含 XHTTP）、AmneziaWG、Hysteria2（含端口跳跃）、Shadowsocks 2022 或 TUIC |
 | **服务器维护** | CPU、内存和磁盘状态及提醒，也可由服务器自行发送；服务器之间互相监视。更新自带的服务器工具、Xray 和 sing-box，并可随时安装系统的安全更新。定时加密备份，并可迁移到另一台服务器。一键附加组件：AdGuard Home、fail2ban、安全更新、适合小内存服务器的交换文件。`vpn-sync doctor` 检查整套配置 |
-| **AWS Lightsail** | 启动、停止、快照、静态 IP、防火墙端口和每月流量额度 |
+| **云服务器** | 在 AWS Lightsail、Hetzner Cloud、DigitalOcean 和 Vultr 上：启动、停止、快照、防火墙端口和每月流量额度（服务商提供时），在 Lightsail 上还有静态 IP |
 | **iPhone 和 iPad** | 通过 SSH 管理同样的服务器，Mac 可以关机。支持快捷指令和 Siri。在 iPad 上，服务器列在侧边栏，旁边是服务器页面 |
 | **终端** | `vpn-sync` 命令，可用于脚本，支持 `--json` 输出 |
 
@@ -158,7 +158,7 @@ cd vpn-sync
 
 | | |
 |---|---|
-| [指南](docs/guide.zh-CN.md) | 所有功能、设置、Lightsail 密钥、命令行、工作原理 |
+| [指南](docs/guide.zh-CN.md) | 所有功能、设置、Lightsail 密钥和其他云服务商的令牌、命令行、工作原理 |
 | [iPhone 应用](docs/ios-app.md) | 设计和安全说明（英文） |
 | [网站](https://vpnsync.bionicloud.net/zh/) | 在浏览器里试用一个小模型 |
 
