@@ -1627,6 +1627,25 @@ class Cloud(CLI_):
         self.assertFalse(os.path.exists(self.fake + "/keychain-vpn-sync-hetzner"))
         rc, out = self.run_cli("cloud", "token", "set", "hetzner", stdin="has spaces in it, so it isn't a token\n"); self.assertIn("doesn't look like a Hetzner API token", out)
 
+    def test_a_refused_token_leaves_the_saved_one(self):
+        """the new token is tried before it is saved, on stdin as a saved one is: a refusal keeps the one that works"""
+        old, new = TOKENS["hetzner"], "hz" + "Z9y8" * 15
+        self.put(self.fake + "/keychain-vpn-sync-hetzner", old)
+        self.cloud({"GET /servers?per_page=1": {"status": 401, "body": {"error": {"code": "unauthorized", "message": "unable to authenticate"}}}})
+        rc, out = self.run_cli("cloud", "token", "set", "hetzner", stdin=new + "\n"); self.assertEqual(rc, 1, out)
+        self.assertIn("Hetzner refused the token (unable to authenticate)", out); self.assertIn("nothing was saved; the token saved before stays", out)
+        self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-hetzner"), old); self.assertEqual([c[3] for c in self.calls()], [new])
+        self.assertNotIn(new, "".join(self.log("curl")) + out)
+        # Vultr's refusal may be its Access Control: said so, and not saved either
+        self.put(self.fake + "/keychain-vpn-sync-vultr", TOKENS["vultr"])
+        self.cloud({"GET /instances?per_page=1": {"status": 401, "body": {"error": "Unauthorized IP address: 198.51.100.4", "status": 401}}})
+        rc, out = self.run_cli("cloud", "token", "set", "vultr", stdin="V" * 36 + "\n"); self.assertEqual(rc, 1, out)
+        self.assertIn("If the key is right, add this computer's public address to its Access Control list", out)
+        self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-vultr"), TOKENS["vultr"])
+        # taken: saved in its place
+        self.cloud({"GET /servers?per_page=1": page("servers", [])})
+        rc, out = self.run_cli("cloud", "token", "set", "hetzner", stdin=new + "\n"); self.assertEqual(rc, 0, out); self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-hetzner"), new)
+
     def test_the_policies(self):
         for p, word in (("hetzner", "Read & Write"), ("digitalocean", "firewall:update"), ("vultr", "Access Control"), ("lightsail", "lightsail:StopInstance")):
             rc, out = self.run_cli("cloud", "policy", p); self.assertEqual(rc, 0, out); self.assertIn(word, out)

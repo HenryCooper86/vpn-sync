@@ -128,7 +128,7 @@ vpn-sync cloud list hetzner                      the servers the token reaches, 
 vpn-sync server edit tokyo --provider hetzner --provider-id 42
 ```
 
-`vpn-sync cloud policy hetzner`（或 `digitalocean`、`vultr`）会说明令牌需要哪些权限，以及在哪里创建。每家服务商一个令牌，和 Lightsail 密钥一样保存在钥匙串中。它不会写进文件，不会显示出来，也不会出现在其他程序看得到的命令行里。保存时，VPN Sync 会先问服务商是否接受它；被拒绝的令牌不会保存。
+`vpn-sync cloud policy hetzner`（或 `digitalocean`、`vultr`）会说明令牌需要哪些权限，以及在哪里创建。每家服务商一个令牌，和 Lightsail 密钥一样保存在钥匙串中。它不会写进文件，不会显示出来，也不会出现在其他程序看得到的命令行里。保存之前，VPN Sync 会先问服务商是否接受它；被拒绝的令牌不会保存，之前保存的令牌保持不变。（Vultr 会拒绝来自其访问控制列表之外地址的正确密钥；这时它也会说明。）
 
 之后，`vpn-sync cloud` 对这台服务器做的事，和 `vpn-sync aws` 在 Lightsail 上做的一样，用的词也一样。对 Lightsail 上的服务器，`vpn-sync cloud` 直接运行 `vpn-sync aws`：
 

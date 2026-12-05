@@ -279,7 +279,8 @@ vpn-sync server edit tokyo --provider hetzner --provider-id 42
 `vpn-sync cloud policy hetzner` (or `digitalocean`, `vultr`) says what the token needs and where to make it.
 Each provider has one token, kept in the Keychain like the Lightsail key. It is never written to a file, never
 shown, and never put on a command line where other programs could see it. When you save one, VPN Sync asks the
-provider whether it takes it, and doesn't keep one it refuses.
+provider whether it takes it first, and doesn't keep one it refuses: the token saved before stays. (Vultr refuses a
+right key from an address its Access Control doesn't list; it says so then.)
 
 Then `vpn-sync cloud` does for that server what `vpn-sync aws` does on Lightsail. The words are the same, and
 for a server on Lightsail `vpn-sync cloud` simply runs `vpn-sync aws`:

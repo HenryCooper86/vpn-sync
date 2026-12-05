@@ -281,7 +281,7 @@
 # each of these does what vpn-sync aws does). A server's provider and its id there: server add/edit --provider:
 #   vpn-sync cloud token set <provider>   save hetzner's, digitalocean's or vultr's API token in the Keychain
 #                                         (asks, or reads it from stdin); the provider is asked whether it
-#                                         takes it, and one it refuses isn't kept
+#                                         takes it first, and one it refuses isn't kept (the one saved before stays)
 #   vpn-sync cloud token remove <provider> | status
 #   vpn-sync cloud policy <provider>      what the token needs, and where to make it
 #   vpn-sync cloud list <provider>        the servers the token reaches, with their ids
@@ -1091,7 +1091,8 @@ provider_found() {
 #   Vultr: https://api.vultr.com/v2, errors {"error", "status"}, 429 past 30 requests a second
 cloud_call() {
 	local p="$1" method="$2" path="$3" body="${4:-}" tok out code try=0 msg label
-	label=$(prov_label "$p"); tok=$(cloud_token "$p")
+	# (CLOUD_TRY_TOKEN: one to try before it is saved; a variable of this shell, never exported)
+	label=$(prov_label "$p"); tok=${CLOUD_TRY_TOKEN:-$(cloud_token "$p")}
 	[ -n "$tok" ] || { echo "$label: no token saved (vpn-sync cloud token set $p)" >&2; return 1; }
 	# (as vpn-sync cloud token set saves them: anything else would change what curl is told)
 	[[ "$tok" =~ ^[A-Za-z0-9_-]{20,200}$ ]] || { echo "$label: the token in $SECRET_IN isn't one VPN Sync saved (vpn-sync cloud token set $p)" >&2; return 1; }
@@ -1459,9 +1460,10 @@ cloud_console_url() {
 }
 
 # cloud_token_cmd set|remove PROVIDER | status: the token of a provider, in the Keychain. set asks for it, or reads it
-# from stdin, and asks the provider whether it takes it (a list of one server): one it refuses isn't kept
+# from stdin, and asks the provider whether it takes it (a list of one server) before it is saved: one it refuses isn't
+# kept, and the one saved before stays
 cloud_token_cmd() {
-	local what="${1:-}" p="${2:-}" tok label rc=0 err
+	local what="${1:-}" p="${2:-}" tok label rc=0 err kept=""
 	case "$what" in
 		status)
 			[ $# -le 2 ] || die "usage: vpn-sync cloud token status [provider]"
@@ -1487,14 +1489,21 @@ cloud_token_cmd() {
 			if [ -t 0 ]; then ask_hidden tok "$label API token: "; else IFS= read -r tok || true; fi
 			tok=$(printf '%s' "$tok" | tr -d '[:space:]')
 			[[ "$tok" =~ ^[A-Za-z0-9_-]{20,200}$ ]] || die "that doesn't look like a $label API token"
-			kc_save "vpn-sync-$p" token "VPN Sync $label token" "$tok" || die "couldn't save to $SECRET_IN"
+			# (asked with the new one before it is saved: a refusal leaves the one saved before as it was)
+			[ -z "$(cloud_token "$p")" ] || kept="; the token saved before stays"
+			CLOUD_TRY_TOKEN="$tok"
 			case "$p" in hetzner) err=$(cloud_call hetzner GET "/servers?per_page=1" 2>&1 >/dev/null) ;; digitalocean) err=$(cloud_call digitalocean GET "/droplets?per_page=1" 2>&1 >/dev/null) ;;
 				vultr) err=$(cloud_call vultr GET "/instances?per_page=1" 2>&1 >/dev/null) ;; esac || rc=1
-			case "$rc:$err" in
-				0:*) info "saved the $label token to $SECRET_IN; $label takes it" ;;
-				*refused*) kc_remove "vpn-sync-$p" || true; die "$err; nothing was saved" ;;
-				*) info "saved the $label token to $SECRET_IN (whether it works isn't known yet: $err)" ;;
-			esac ;;
+			CLOUD_TRY_TOKEN=""
+			# (Vultr refuses a right key from an address its Access Control doesn't list: that can't be told apart, and a key
+			# that works from nowhere here is no use saved, so it isn't)
+			case "$rc:$p:$err" in
+				1:vultr:*refused*) die "$err; nothing was saved$kept. If the key is right, add this computer's public address to its Access Control list (in the customer portal, Account, then API) and run this again" ;;
+				1:*refused*) die "$err; nothing was saved$kept" ;;
+			esac
+			kc_save "vpn-sync-$p" token "VPN Sync $label token" "$tok" || die "couldn't save to $SECRET_IN"
+			if [ $rc -eq 0 ]; then info "saved the $label token to $SECRET_IN; $label takes it"
+			else info "saved the $label token to $SECRET_IN (whether it works isn't known yet: $err)"; fi ;;
 		*) die "usage: vpn-sync cloud token set <provider> | remove <provider> | status [provider]" ;;
 	esac
 }
