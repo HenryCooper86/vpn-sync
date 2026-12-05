@@ -694,7 +694,10 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         # every command word is offered first, and the servers
         first = self.complete("")
         cli = re.search(r'^COMMANDS="([^"]*)"', self.get(CLI), re.M).group(1).split()
-        self.assertEqual(sorted(set(cli) - {"probe-info"} - set(first)), []); self.assertLessEqual({"tokyo", "home", "--check", "--version"}, set(first))
+        mac_app = {"app", "iphone", "reach"}          # (need the Mac app: not offered on Linux)
+        self.assertEqual(sorted(set(cli) - {"probe-info"} - (mac_app if LINUX else set()) - set(first)), [])
+        if LINUX: self.assertEqual(mac_app & set(first), set())
+        self.assertLessEqual({"tokyo", "home", "--check", "--version"}, set(first))
         for words, offered in ((("status", ""), ["home", "tokyo"]), (("tokyo", ""), ["home", "tokyo"]), (("--check", "tokyo", ""), ["home", "tokyo"]), (("doctor", "tokyo", ""), ["--json", "home", "tokyo"]),
                                (("server", "list", ""), ["--json"]), (("version", ""), ["--json", "--latest"]), (("update", "tokyo", "status", ""), ["--json"]), (("online", ""), ["--json", "home", "tokyo"]), (("usage", "tokyo", ""), ["--json", "--raw", "home", "tokyo"]),
                                (("pause", "tokyo", ""), ["laptop", "phone", "tv"]), (("limit", "tokyo", "phone", ""), ["--action", "--clear", "--daily", "--monthly"]),
