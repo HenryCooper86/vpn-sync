@@ -2688,6 +2688,9 @@ fw_undo_open() { # fw_undo_open PROTO PORT: close what fw_open_for opened
 #   - a firewall that guards other servers too is changed only after they are named and a yes is given (from a
 #     terminal, or --yes); without one, nothing of it changes, and FIREWALL_SHARED=ID<TAB>NAME<TAB>OTHERS says why. A
 #     port that another server of this Mac behind it uses (as its last ports said) stays open.
+#     --yes (or VPNSYNC_YES=1) is a yes to every such firewall, for scripts and the terminal. VPNSYNC_FW_OK="ID ID…"
+#     is a yes to those firewalls only (the Mac app asks about each one it was told of, and passes the ids it was
+#     given a yes for): any other is left as without a yes
 # The firewalls, as cfw_read finds them:
 #   Hetzner GET /servers/{id} (public_net.firewalls), GET /firewalls/{id} (rules, applied_to), GET /servers (names);
 #     a change is POST /firewalls/{id}/actions/set_rules with every rule, the others as they were
@@ -2698,6 +2701,10 @@ fw_undo_open() { # fw_undo_open PROTO PORT: close what fw_open_for opened
 #     DELETE /firewalls/{group}/rules/{rule}
 CLOUD_RULES="$CONFIG_DIR/cloud-rules"
 CFW_OK="" CFW_NO=""     # the shared firewalls a yes was given for in this run, and those it wasn't
+while read -r _fw; do   # (VPNSYNC_FW_OK's ids: digits, letters and -; anything else is no yes)
+	if [[ "$_fw" =~ ^[A-Za-z0-9-]+$ ]]; then CFW_OK="$CFW_OK $_fw"; fi
+done <<< "$(printf '%s' "${VPNSYNC_FW_OK:-}" | tr -s ' \t' '\n\n')"
+unset _fw
 
 fw_name() { printf '%s firewall' "$(prov_label "$S_PROVIDER")"; }
 fw_where() {

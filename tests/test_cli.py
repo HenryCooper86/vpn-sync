@@ -1801,6 +1801,41 @@ class Cloud(CLI_):
         rc, out = self.run_cli("cloud", "firewall", "tokyo"); self.assertEqual(rc, 0, out)
         self.assertEqual(out, "FIREWALL\t7\tfw-7\tosaka, seoul-1 (not on this Mac)\nRULE\t7\ttcp\t22\tother\nRULE\t7\tudp\t51820\tvpn-sync\n")
 
+    def test_a_yes_for_some_shared_firewalls_only(self):
+        """VPNSYNC_FW_OK: the ids of the shared firewalls the owner said yes to (the Mac app asks about each); any other is
+        left as without a yes, named, and the exit is as the command's kind has it"""
+        self.on("hetzner")
+        fw7 = hzfw([hzrule("tcp", 22), hzrule("tcp", 443, "VPN Sync: OpenVPN")], servers=(42, 43), fid=7)
+        fw8 = hzfw([hzrule("tcp", 22), hzrule("udp", 51820, "VPN Sync: WireGuard")], servers=(42, 44), fid=8)
+        answers = {"GET /servers/42": hz(fws=(7, 8)), "GET /firewalls/7": fw7, "GET /firewalls/8": fw8,
+                   "GET /servers?per_page=50&page=1": page("servers", [hz()["server"], dict(hz()["server"], id=43, name="web-1"), dict(hz()["server"], id=44, name="lab-1")]),
+                   "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}, "POST /firewalls/8/actions/set_rules": {"status": 201, "body": {}},
+                   "POST /servers/42/actions/shutdown": {}}
+        posts = lambda: [c[1] for c in self.calls("POST")]
+        moved = lambda: sum("vpn-set-port wireguard" in l for l in self.log("ssh"))
+        # a port change (exit 3 without a yes): the new port goes into 7, the old one's rule is in 8
+        for ok, rc_want, changed, named in (("7", 0, ["/firewalls/7/actions/set_rules"], "8\tfw-8\tlab-1 (not on this Mac)"),
+                                            ("8", 3, [], "7\tfw-7\tweb-1 (not on this Mac)"),
+                                            ("7 8", 0, ["/firewalls/7/actions/set_rules", "/firewalls/8/actions/set_rules"], None),
+                                            ("99", 3, [], "7\tfw-7\tweb-1 (not on this Mac)"),
+                                            ("7;8 8x/7", 3, [], "7\tfw-7\tweb-1 (not on this Mac)")):
+            self.ports_moves(); self.cloud(answers); before = moved()
+            rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot", more={"VPNSYNC_FW_OK": ok}); self.assertEqual(rc, rc_want, (ok, out))
+            self.assertEqual(posts(), changed, ok)
+            self.assertEqual(moved(), before + (rc_want == 0), ok)
+            if named: self.assertIn("FIREWALL_SHARED=%s\n" % named, out, ok); self.assertEqual(out.count("FIREWALL_SHARED="), 1, ok)
+            else: self.assertNotIn("FIREWALL_SHARED", out, ok)
+        # a stop (it goes on without a yes): closes in 7 only, leaves 8 and names it
+        self.ssh([["vpn-status", 0, STATUS]])
+        for ok, changed, named in (("7", ["/firewalls/7/actions/set_rules"], "8\tfw-8\tlab-1 (not on this Mac)"),
+                                   ("7 8", ["/firewalls/7/actions/set_rules", "/firewalls/8/actions/set_rules"], None),
+                                   ("12", [], "7\tfw-7\tweb-1 (not on this Mac)")):
+            self.cloud(answers); self.put(self.conf + "/tokyo.closed-ports", "")
+            rc, out = self.run_cli("cloud", "stop", "tokyo", more={"VPNSYNC_FW_OK": ok}); self.assertEqual(rc, 0, (ok, out))
+            self.assertEqual(posts(), ["/servers/42/actions/shutdown"] + changed, ok)
+            if named: self.assertIn("FIREWALL_SHARED=%s\n" % named, out, ok)
+            else: self.assertNotIn("FIREWALL_SHARED", out, ok)
+
     def test_no_snapshot_for_a_change_a_shared_firewall_refuses(self):
         """the question comes before the snapshot: without a yes nothing but reads is asked of the provider, the server is
         left as it was, and the exit is 3; with one, the snapshot, then the firewall, then the server"""
