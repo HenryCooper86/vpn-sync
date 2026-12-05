@@ -123,7 +123,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [test_reality.sh debian debian13, test_reality.sh alma alma10 fedora, test_amneziawg.sh 24.04, test_amneziawg.sh move-24.04, test_certs.sh, test_pins.sh --upstream, test_upkeep.sh --ssh, test_upkeep.sh --real, test_swap.sh --here, test_ipv6.sh --real,
+        test: [test_reality.sh debian debian13, test_reality.sh alma alma10 fedora, test_amneziawg.sh 24.04, test_amneziawg.sh move-24.04, test_adguard.sh 24.04, test_certs.sh, test_pins.sh --upstream, test_upkeep.sh --ssh, test_upkeep.sh --real, test_swap.sh --here, test_ipv6.sh --real,
           test_install.sh debian:12 debian:13, test_install.sh ubuntu:22.04 ubuntu:24.04 ubuntu:26.04, test_install.sh almalinux:9 almalinux:10, test_install.sh rockylinux/rockylinux:9 rockylinux/rockylinux:10, test_install.sh fedora quay.io/centos/centos:stream9 quay.io/centos/centos:stream10]
     steps:
       - uses: actions/checkout@v4
