@@ -282,6 +282,7 @@ vpn-sync prefs [language|appearance|units|group|warn|notify|limit-notify|menubar
 vpn-sync doctor [server...]                this Mac's setup and each server, checked
 vpn-sync completion zsh | install          completion for zsh; install adds it to ~/.zshrc
 vpn-sync version
+vpn-sync server list | usage | limits | online | ports | doctor | version | update <server> status --json    one JSON document, for scripts
 ```
 
 `vpn-sync help` lists everything. `install-mac.sh` puts it in `~/.local/bin`; add that to your `PATH`.
@@ -302,6 +303,26 @@ vpn-sync version
   uninstall (never OpenVPN or WireGuard). Backups in `/root/vpn-sync-backups` stay. This Mac keeps the server's
   entry and profiles: `vpn-sync server remove` forgets it, and **Set Up…** or `vpn-sync server install` puts the
   tools back. It can be run again; if something couldn't be taken out it says so and the tool stays for another try.
+- **`--json`** with `server list`, `usage`, `limits`, `online`, `ports`, `doctor`, `version` and `update <server> status`
+  prints one JSON document on stdout, for scripts: names in snake_case, sizes in bytes, times in epoch seconds,
+  `null` for what isn't known. Messages and progress go to stderr, and the exit code is the plain command's: with
+  several servers, one that doesn't answer is `{"name", "error"}` in its place, and the exit code is 1.
+  - `server list`: `{"servers": [{name, host, last_ip, user, jump}]}`
+  - `usage`: `{"servers": [{name, at, day, devices, people, uncounted}]}`, `at` the report's time and `day` the
+    server's date. A device is `{name, label, person, today_down_bytes, today_up_bytes, month_down_bytes,
+    month_up_bytes, limit, paused, expires, expires_of_person, hours, cap}`: `limit` is `{daily_bytes,
+    monthly_bytes, action}` (0: none), `paused` is `{reason, since, person}`, `cap` is `{down_kbit, up_kbit}`,
+    and `expires` is its last day or its person's, whichever is first (then `expires_of_person` says who).
+    A person is `{name, limit, expires}`; `uncounted` lists the VPNs whose data isn't in the numbers.
+    `limits` is the same for the devices with a limit, a pause, a last day, hours or a cap.
+  - `online`: `{online, paused, servers: [{name, online, paused}]}`
+  - `ports`: `{"servers": [{name, listens, devices}]}`: `listens` is `{vpn, proto, from, to}` (one port: both the
+    same), `devices` is `{name, vpn, from_ip, from_port}` for those connected now.
+  - `doctor`: `{ok, problems, sections: [{name, checks: [{status, text}]}]}`: `status` is `ok`, `problem` (the lines
+    marked `!!`) or `note` (`--`); the first section is This Mac, the others are servers.
+  - `version`: `{version}`, `null` when the server tools it carries aren't there
+  - `update <server> status`: `{name, reboot, security_updates, uptime_seconds, tools_version, tools_this_mac,
+    memory_bytes, swap_bytes, updates: [{id, name, installed, newest, newer}]}`
 - **Completion:** `vpn-sync completion install` (in the app: **Tools → Set Up Tab Completion for zsh**) adds the
   lines to `~/.zshrc`, once. After that a tab completes commands, your servers, and a server's devices (those of
   its last sync).

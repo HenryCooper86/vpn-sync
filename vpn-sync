@@ -27,6 +27,8 @@
 #                                         is one of these commands, shown before it runs. In English or
 #                                         Chinese, as the app is (vpn-sync prefs language)
 #   vpn-sync help | --help                this text
+#   --json                                with server list, usage, limits, online, ports, doctor, version and
+#                                         update <server> status: one JSON document on stdout, for scripts
 #   vpn-sync version | --version          which VPN Sync this is
 #   vpn-sync doctor [server...]           checks this Mac's setup and every server (or those named): its key,
 #                                         whether it answers, its tools' version, services, disk, clock and
@@ -923,6 +925,29 @@ tool_run() {
 }
 too_old() { die "$1 can't do this yet: its server tools are too old (run: vpn-sync server install $1)"; }
 
+# --json: one JSON document on stdout, made by /usr/bin/python3 from the data the text is made from. Messages go to stderr.
+# json_flag ARG...: JSON=1 when --json is among them, and REST is the others
+JSON=0
+json_flag() { local a; JSON=0; REST=(); for a in "$@"; do if [ "$a" = --json ]; then JSON=1; else REST+=("$a"); fi; done; }
+# json_each FN SERVER...: FN SERVER prints that server's JSON object on one line; one it fails for is {"name", "error"}
+# (the message goes to stderr too). {"servers": [...]}, and 1 when any failed, as the text's exit code is
+json_each() {
+	local fn="$1" s rc=0 out msg tmp; shift
+	tmp=$(mktemp)
+	for s in "$@"; do
+		out=$( ( STAGES=(); trap cleanup EXIT; "$fn" "$s" ) 2>"$tmp.err" ) || { rc=1; out=""; }
+		cat "$tmp.err" >&2
+		if [ -z "$out" ]; then
+			msg=$(tail -n 1 "$tmp.err")
+			out=$(/usr/bin/python3 -I -c 'import json, sys; print(json.dumps({"name": sys.argv[1], "error": sys.argv[2]}))' "$s" "${msg#vpn-sync: }")
+		fi
+		printf '%s\n' "$out" >> "$tmp"
+	done
+	/usr/bin/python3 -I -c 'import json, sys; print(json.dumps({"servers": [json.loads(l) for l in open(sys.argv[1]) if l.strip()]}, indent=2))' "$tmp"
+	rm -f "$tmp" "$tmp.err"
+	return $rc
+}
+
 device_name() { # dies unless $1 is a device name that can't be taken for an option
 	[[ "$1" =~ $NAME_RE && "$1" != -* ]] || die "device name: letters, digits, - and _ (max 15)"
 }
@@ -1137,6 +1162,18 @@ server_list() {
 		( read_server "$n"
 		  printf '%s\thost=%s\tlast_ip=%s\tuser=%s\tjump=%s\n' "$n" "${S_HOST:-}" "${S_LAST:-}" "${S_USER:-}" "${S_JUMP:-}" )
 	done
+}
+
+# server list --json
+json_list() {
+	/usr/bin/python3 -I -c '
+import json, sys
+out = []
+for line in sys.stdin:
+	f = line.rstrip("\n").split("\t")
+	d = dict(x.split("=", 1) for x in f[1:])
+	out.append({"name": f[0], "host": d.get("host") or None, "last_ip": d.get("last_ip") or None, "user": d.get("user") or None, "jump": d.get("jump") or None})
+print(json.dumps({"servers": out}, indent=2))'
 }
 
 parse_server_opts() { # fills O_* from args; O_JUMP, O_REGION and O_ALT are "-" when not given
@@ -1480,11 +1517,27 @@ service_cmd() { # service_cmd SERVER VPN ACTION | reboot SERVER
 }
 
 # ports_server SERVER: what it listens on and where each connected device comes from
+# ports --json: a vpn-status snapshot (stdin) as one JSON object
+json_ports() {
+	/usr/bin/python3 -I -c '
+import json, sys
+now, listens, devices = 0, [], []
+def num(v): return int(v) if v.isdigit() else None
+for line in sys.stdin:
+	f = line.rstrip("\n").split("\t")
+	if f[0] == "SNAPSHOT": now = int(f[1])
+	elif f[0] == "PORT" and len(f) >= 4: listens.append({"vpn": f[1], "proto": f[2], "from": num(f[3]), "to": num(f[3])})
+	elif f[0] == "PORTRANGE" and len(f) >= 5: listens.append({"vpn": f[1], "proto": f[2], "from": num(f[3]), "to": num(f[4])})
+	elif f[0] == "OVPN" and len(f) >= 8: devices.append({"name": f[1], "vpn": "openvpn", "from_ip": f[2] if f[2] not in ("", "-") else None, "from_port": num(f[7])})
+	elif f[0] == "WG" and len(f) >= 8 and int(f[6]) > 0 and now - int(f[6]) < 180: devices.append({"name": f[1], "vpn": "wireguard", "from_ip": f[2] if f[2] not in ("", "-") else None, "from_port": num(f[7])})
+print(json.dumps({"name": sys.argv[1], "listens": listens, "devices": devices}))' "$1"
+}
 ports_server() {
 	local name="$1" snap
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	snap=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-status" </dev/null) || die "$name: couldn't read its status"
 	grep -q "^PORT	" <<< "$snap" || die "$name's server tools don't report ports yet (run: vpn-sync server install $name)"
+	if [ "$JSON" = 1 ]; then json_ports "$name" <<< "$snap"; return; fi
 	awk -F'\t' -v wgwin=180 '
 		function label(v) { return v=="openvpn" ? "OpenVPN" : v=="wireguard" ? "WireGuard" : v=="reality" ? "Reality" : v=="ssh" ? "SSH" : v=="ssh2" ? "SSH 2nd" : v }
 		function addr(ip, p) { if (ip=="" || ip=="-") return "unknown"; if (index(ip, ":")) ip="[" ip "]"; return (p=="" || p=="-") ? ip : ip ":" p }
@@ -1982,7 +2035,9 @@ ports_cmd() { # ports_cmd [server...] | set SERVER VPN PORT [PROTO] | open SERVE
 		fw_open_all; return
 	fi
 	local s rc=0
+	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
 	server_names "$@"
+	if [ $JSON = 1 ]; then json_each ports_server "${LIST[@]}"; return; fi
 	for s in "${LIST[@]}"; do
 		[ "$s" = "${LIST[0]}" ] || echo
 		info "$s"
@@ -2114,11 +2169,46 @@ limit_opts() { # sets L_ARGS from --daily, --monthly, --action and --clear
 }
 
 # usage_server usage|limits|show SERVER [raw|DEVICE]: one server's table (or raw report).
+# usage --json: a vpn-usage report (stdin) as one JSON object; SERVER usage|limits
+json_usage() {
+	/usr/bin/python3 -I -c '
+import json, sys
+name, only = sys.argv[1], sys.argv[2] == "limits"
+out = {"name": name, "at": None, "day": None, "devices": [], "people": [], "uncounted": []}
+dev, ppl = {}, {}
+def d(n): return dev.setdefault(n, {"name": n, "label": None, "person": None, "today_down_bytes": 0, "today_up_bytes": 0, "month_down_bytes": 0, "month_up_bytes": 0, "limit": None, "paused": None, "expires": None, "expires_of_person": None, "hours": None, "cap": None})
+def p(n): return ppl.setdefault(n, {"name": n, "limit": None, "expires": None})
+for line in sys.stdin:
+	f = line.rstrip("\n").split("\t"); k = f[0]
+	if k == "USAGEAT": out["at"], out["day"] = int(f[1]), f[2]
+	elif k == "USAGE": x = d(f[1]); x["today_down_bytes"], x["today_up_bytes"], x["month_down_bytes"], x["month_up_bytes"] = (int(float(v)) for v in f[2:6])
+	elif k == "LIMIT": d(f[1])["limit"] = {"daily_bytes": int(f[2]), "monthly_bytes": int(f[3]), "action": f[4]}
+	elif k == "PAUSED": d(f[1])["paused"] = {"reason": f[2], "since": f[3], "person": f[4] if len(f) > 4 and f[4] else None}
+	elif k == "EXPIRY": d(f[1])["expires"] = f[2]
+	elif k == "PERSON": d(f[1])["person"] = f[2]
+	elif k == "LABEL": d(f[1])["label"] = f[2]
+	elif k == "HOURS": d(f[1])["hours"] = f[2]
+	elif k == "CAP": d(f[1])["cap"] = {"down_kbit": int(f[2]), "up_kbit": int(f[3])}
+	elif k == "PLIMIT": p(f[1])["limit"] = {"daily_bytes": int(f[2]), "monthly_bytes": int(f[3]), "action": f[4]}
+	elif k == "PEXPIRY": p(f[1])["expires"] = f[2]
+	elif k == "UNCOUNTED": out["uncounted"].append(f[1])
+for x in dev.values():
+	# the last day is its own or its person, whichever comes first, as the text says
+	w = x["person"]
+	if w in ppl and ppl[w]["expires"] and (not x["expires"] or ppl[w]["expires"] < x["expires"]): x["expires"], x["expires_of_person"] = ppl[w]["expires"], w
+	if only and not (x["limit"] or x["paused"] or x["expires"] or x["hours"] or x["cap"]): continue
+	out["devices"].append(x)
+out["devices"].sort(key=lambda x: x["name"])
+out["people"] = sorted(ppl.values(), key=lambda x: x["name"])
+print(json.dumps(out))' "$1" "$2"
+}
+usage_one() { usage_server "$JSON_CMD" "$1" ""; }
 usage_server() {
 	local cmd="$1" name="$2" extra="${3:-}" report
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	need_tool "$name" vpn-usage "doesn't have usage tracking yet"
 	report=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-usage report" </dev/null) || die "$name: couldn't read usage"
+	if [ "$JSON" = 1 ]; then printf '%s\n' "$report" | json_usage "$name" "$cmd"; return; fi
 	# (with what each device's OpenVPN app said it runs on, for what it is shown as; the raw report stays as it is)
 	[ "$extra" = raw ] || report="$report"$'\n'"$(kinds_ask)"
 	case "$cmd" in
@@ -2136,6 +2226,7 @@ usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|expire|pause|
 	local cmd="$1"; shift
 	if [ "$cmd" = usage ] || [ "$cmd" = limits ]; then
 		local raw="" list=() s rc=0
+		json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
 		while [ $# -gt 0 ]; do
 			case "$1" in
 				--raw) [ "$cmd" = usage ] || die "--raw works with usage"; raw=raw ;;
@@ -2146,6 +2237,8 @@ usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|expire|pause|
 		done
 		server_names ${list[@]+"${list[@]}"}
 		[ -z "$raw" ] || [ ${#LIST[@]} -eq 1 ] || die "--raw needs exactly one server name"
+		[ $JSON = 0 ] || [ -z "$raw" ] || die "--raw and --json don't go together"
+		if [ $JSON = 1 ]; then JSON_CMD=$cmd; json_each usage_one "${LIST[@]}"; return; fi
 		for s in "${LIST[@]}"; do
 			if [ ${#LIST[@]} -gt 1 ]; then [ "$s" = "${LIST[0]}" ] || echo; info "$s"; fi
 			( usage_server "$cmd" "$s" "$raw" ) || rc=1
@@ -2837,9 +2930,28 @@ person_list() { # who has which devices, and their data together
 # newer_version A B: A comes after B
 newer_version() { awk -v a="$1" -v b="$2" 'BEGIN { n=split(a, x, "."); m=split(b, y, "."); for (i=1; i<=n || i<=m; i++) if (x[i]+0 != y[i]+0) exit !(x[i]+0 > y[i]+0); exit 1 }'; }
 
+# update status --json: vpn-update status's lines (stdin) as one JSON object; SERVER and this Mac's tools version
+json_update() {
+	/usr/bin/python3 -I -c '
+import json, sys
+out = {"name": sys.argv[1], "reboot": False, "security_updates": None, "uptime_seconds": None, "tools_version": None, "tools_this_mac": sys.argv[2] or None, "memory_bytes": None, "swap_bytes": None, "updates": []}
+def v(x): return None if x in ("", "-") else x
+def n(x): return int(x) if x.isdigit() else None
+for line in sys.stdin:
+	f = line.rstrip("\n").split("\t"); k = f[0]
+	if k == "REBOOT": out["reboot"] = f[1] == "1"
+	elif k == "SECURITY": out["security_updates"] = n(f[1])
+	elif k == "UPTIME": out["uptime_seconds"] = n(f[1])
+	elif k == "TOOLS": out["tools_version"] = v(f[1]) if len(f) > 1 else None
+	elif k == "MEMORY": out["memory_bytes"], out["swap_bytes"] = n(f[1]), n(f[2])
+	elif k == "UPDATE" and len(f) >= 6: out["updates"].append({"id": f[1], "name": f[2], "installed": v(f[3]), "newest": v(f[4]), "newer": f[5] == "1"})
+print(json.dumps(out, indent=2))' "$1" "$2"
+}
 # update_cmd SERVER [status | check [--now] | apply xray|sing-box|all | security | tools]: vpn-update on the server. Its
 # lines as they are (for the apps), and what they mean.
 update_cmd() {
+	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
+	[ $JSON = 0 ] || [ "${2:-status}" = status ] || die "--json works with: vpn-sync update <server> status"
 	local name="${1:-}" sub="${2:-status}" what="${3:-}" rc=0 line
 	local use="usage: vpn-sync update <server> [status | check [--now] | apply xray|sing-box|all | security | tools]" mine theirs did="" left="" boot=""
 	[ -n "$name" ] || die "$use"
@@ -2885,6 +2997,7 @@ update_cmd() {
 		return 0
 	fi
 	tool_run "$name" vpn-update "$sub${what:+ $what}"
+	if [ $JSON = 1 ]; then json_update "$name" "$(my_version)" <<< "$OUT"; return; fi
 	printf '%s\n' "$OUT"
 	awk -F'\t' '
 		$1=="REBOOT" && $2==1 { print "  needs a reboot to finish an update (vpn-sync reboot '"$name"')" }
@@ -3269,6 +3382,15 @@ my_version() { # of this Mac's vpn-sync (the server tools it uploads carry it); 
 	if [[ "$v" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then printf '%s' "$v"; fi
 }
 
+# version [--json]: this Mac's version. --json: {"version"}, null when the server tools it carries aren't there
+version_cmd() {
+	local v
+	json_flag "$@"; [ ${#REST[@]} -eq 0 ] || die "usage: vpn-sync version [--json]"
+	v=$(my_version)
+	if [ $JSON = 1 ]; then /usr/bin/python3 -I -c 'import json, sys; print(json.dumps({"version": sys.argv[1] or None}, indent=2))' "$v"; return 0; fi
+	echo "vpn-sync ${v:-of an unknown version (no server tools in $BUNDLE_DIR)}"
+}
+
 DOC_BAD=0
 doc_ok()   { printf '  ok  %s\n' "$*"; }
 doc_bad()  { printf '  !!  %s\n' "$*"; DOC_BAD=$((DOC_BAD + 1)); }
@@ -3390,9 +3512,31 @@ echo TIME \$(date +%s)" </dev/null 2>/dev/null) || rc=$?
 
 # doctor_cmd [SERVER...]: what's wrong with this Mac's setup and with each server, and the command that puts it
 # right. Changes nothing. Exits 1 when a line is marked !!
+# doctor --json: its lines (stdin) as one JSON object: a section for this Mac and each server, each line a check
+json_doctor() {
+	/usr/bin/python3 -I -c '
+import json, sys
+secs, bad = [], 0
+for line in sys.stdin:
+	line = line.rstrip("\n")
+	if line == "Nothing to fix." or line.endswith(("to fix: the line marked !!", "to fix: the lines marked !!")):
+		if line[0].isdigit(): bad = int(line.split()[0])      # (the count the text ends with: a server that is no server counts too)
+		continue
+	if not line: continue
+	if not line.startswith("  "): secs.append({"name": line, "checks": []}); continue
+	st = {"ok": "ok", "!!": "problem", "--": "note"}.get(line[2:4])
+	if st and secs: secs[-1]["checks"].append({"status": st, "text": line[6:]})
+print(json.dumps({"ok": bad == 0, "problems": bad, "sections": secs}, indent=2))'
+}
 doctor_cmd() {
-	local s bad=0 n regions=0 mine
-	case "${1:-}" in -*) die "usage: vpn-sync doctor [server...]" ;; esac
+	local s bad=0 n regions=0 mine out jrc=0
+	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
+	if [ $JSON = 1 ]; then
+		out=$(JSON=0 doctor_cmd "$@") || jrc=$?
+		case "$out" in *"Nothing to fix."|*"marked !!") ;; *) return $jrc ;; esac      # (it stopped half way: nothing of it is a document)
+		printf '%s\n' "$out" | json_doctor; return $jrc
+	fi
+	case "${1:-}" in -*) die "usage: vpn-sync doctor [server...] [--json]" ;; esac
 	for s in "$CONFIG_DIR"/*.conf; do
 		[ -f "$s" ] || continue
 		if [ -n "$( read_server "$(basename "$s" .conf)" 2>/dev/null; printf '%s' "$S_REGION" )" ]; then regions=$((regions + 1)); fi
@@ -3475,7 +3619,8 @@ _vpn_sync() {
 		return
 	fi
 	case $cmd in
-	help|version|tui|--help|--version|-h) ;;
+	version) compadd -- --json ;;
+	help|tui|--help|--version|-h) ;;
 	history) compadd -- --all ;;
 	completion) (( CURRENT == 3 )) && compadd zsh ;;
 	geo) (( CURRENT == 3 )) && compadd update lookup ;;
@@ -3487,6 +3632,7 @@ _vpn_sync() {
 		elif [[ $a == (add|edit) ]]; then compadd -- --host --user --key --port --jump --private-ip --region
 		elif [[ $a == hostkey ]]; then compadd -- --host --port --jump --private-ip
 		elif [[ $a == uninstall ]]; then compadd -- --dry-run --with-addons --yes
+		elif [[ $a == list ]]; then compadd -- --json
 		elif [[ $a == install ]]; then compadd -- --openvpn-proto --openvpn-port --wireguard-port --dns --client --no-openvpn --no-wireguard --reality --reality-port
 		fi ;;
 	aws)
@@ -3497,8 +3643,8 @@ _vpn_sync() {
 		elif [[ $a == static-ip ]]; then compadd -- --dry-run
 		fi ;;
 	ports)
-		if (( CURRENT == 3 )); then compadd set open fallback; compadd -a servers
-		elif [[ $a != (set|open|fallback) ]]; then compadd -a servers
+		if (( CURRENT == 3 )); then compadd set open fallback; compadd -a servers; compadd -- --json
+		elif [[ $a != (set|open|fallback) ]]; then compadd -a servers; compadd -- --json
 		elif (( CURRENT == 4 )); then compadd -a servers
 		elif (( CURRENT == 5 )) && [[ $a == set ]]; then compadd openvpn wireguard reality
 		elif (( CURRENT == 5 )) && [[ $a == fallback ]]; then compadd on off
@@ -3515,7 +3661,7 @@ _vpn_sync() {
 		elif [[ $a == set ]]; then compadd -- --folder --every --keep --skip --include
 		elif [[ $a == auto ]]; then compadd on off status; fi ;;
 	events) if (( CURRENT == 3 )); then compadd -a servers; else compadd -- --notify --interval; fi ;;
-	online) compadd -a servers ;;
+	online) compadd -a servers; compadd -- --json ;;
 	reach) compadd -a servers; compadd -- --interval --notify ;;
 	prefs)
 		if (( CURRENT == 3 )); then compadd language appearance units group warn notify limit-notify menubar live pin kind
@@ -3537,6 +3683,7 @@ _vpn_sync() {
 		else compadd -- --replace --no-snapshot; fi ;;
 	doctor|usage|limits|--check|--no-apps|--ip|--add|--remove)
 		if [[ $cmd == usage ]] && (( CURRENT == 4 )); then compadd -- --raw; fi
+		if [[ $cmd == (doctor|usage|limits) ]]; then compadd -- --json; fi
 		[[ $words[CURRENT-1] == (--ip|--add|--remove) ]] || compadd -a servers ;;
 	*)
 		# the rest name one server first; a server's own name starts a sync of several
@@ -3580,7 +3727,8 @@ _vpn_sync() {
 		update)
 			if (( CURRENT == 4 )); then compadd status check apply security tools
 			elif (( CURRENT == 5 )) && [[ $b == apply ]]; then compadd xray sing-box all
-			elif (( CURRENT == 5 )) && [[ $b == check ]]; then compadd -- --now; fi ;;
+			elif (( CURRENT == 5 )) && [[ $b == check ]]; then compadd -- --now
+			elif (( CURRENT == 5 )) && [[ $b == status ]]; then compadd -- --json; fi ;;
 		ssh-port) (( CURRENT == 4 )) && compadd status on off ;;
 		alerts)
 			if (( CURRENT == 4 )); then compadd set status test off watch unwatch heartbeat
@@ -4439,11 +4587,23 @@ app_cmd() {
 	esac
 }
 
+# online --json: "NAME online paused" lines (stdin; just NAME for a server that didn't answer) as one JSON object
+json_online() {
+	/usr/bin/python3 -I -c '
+import json, sys
+out, on, paused = [], 0, 0
+for line in sys.stdin:
+	f = line.rstrip("\n").split("\t")
+	if len(f) < 3: out.append({"name": f[0], "error": "can not be reached"}); continue
+	out.append({"name": f[0], "online": int(f[1]), "paused": int(f[2])}); on += int(f[1]); paused += int(f[2])
+print(json.dumps({"online": on, "paused": paused, "servers": out}, indent=2))'
+}
 # online [SERVER...]: how many devices are connected, in one line, as the Mac app's menu bar says it
 # (for a status bar or a prompt: tmux, SwiftBar…)
 online_cmd() {
-	local s n p total=0 paused=0 parts="" rc=0 out
-	case "${1:-}" in -*) die "usage: vpn-sync online [server...]" ;; esac
+	local s n p total=0 paused=0 parts="" rc=0 out rows=""
+	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
+	case "${1:-}" in -*) die "usage: vpn-sync online [server...] [--json]" ;; esac
 	server_names "$@"
 	for s in "${LIST[@]}"; do [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"; done
 	for s in "${LIST[@]}"; do
@@ -4454,9 +4614,10 @@ online_cmd() {
 			$1=="PAUSED" { p++ }
 			END { if (!ok) exit 1; n=0; for (k in d) n++; print n, p+0 }') || out=""
 		if [ -n "$out" ]; then
-			n=${out% *}; p=${out#* }; total=$((total + n)); paused=$((paused + p)); parts="$parts${parts:+, }$s $n"
-		else parts="$parts${parts:+, }$s can't be reached"; rc=1; fi
+			n=${out% *}; p=${out#* }; total=$((total + n)); paused=$((paused + p)); parts="$parts${parts:+, }$s $n"; rows="$rows$s	$n	$p"$'\n'
+		else parts="$parts${parts:+, }$s can't be reached"; rc=1; rows="$rows$s"$'\n'; fi
 	done
+	if [ $JSON = 1 ]; then printf '%s' "$rows" | json_online; return $rc; fi
 	if [ $total -eq 1 ]; then out="1 device online"; else out="$total devices online"; fi
 	if [ ${#LIST[@]} -eq 1 ] && [ $rc -eq 0 ]; then out="$s: $out"; else out="$out ($parts)"; fi
 	[ $paused -eq 0 ] || out="$out, $paused paused"
@@ -5891,7 +6052,7 @@ if [ -t 0 ] && [ -z "${VPNSYNC_NESTED:-}" ]; then case "${1:-}" in help|--help|-
 
 case "${1:-}" in
 	help) show_help; exit 0 ;;
-	version|--version) v=$(my_version); echo "vpn-sync ${v:-of an unknown version (no server tools in $BUNDLE_DIR)}"; exit 0 ;;
+	version|--version) shift; version_cmd "$@"; exit ;;
 	doctor) shift; doctor_cmd "$@"; exit ;;
 	tui) shift; tui_cmd "$@"; exit ;;
 	prefs) shift; prefs_cmd "$@"; exit ;;
@@ -5935,7 +6096,8 @@ if [ "${1:-}" = server ]; then
 	shift
 	sub="${1:-}"; shift || true
 	case "$sub" in
-		list) server_list ;;
+		list) json_flag "$@"; [ ${#REST[@]} -eq 0 ] || die "usage: vpn-sync server list [--json]"
+			if [ $JSON = 1 ]; then server_list | json_list; else server_list; fi ;;
 		hostkey) server_hostkey "$@" ;;
 		add) [ $# -ge 1 ] || die "usage: vpn-sync server add NAME --host H --key FILE"; server_add "$@" ;;
 		edit) [ $# -ge 1 ] || die "usage: vpn-sync server edit NAME [options]"; server_edit "$@" ;;

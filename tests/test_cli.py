@@ -168,13 +168,19 @@ class CLI_(unittest.TestCase):
         p = os.path.join(self.fake, name + ".log")
         return self.get(p).splitlines() if os.path.exists(p) else []
 
-    def run_cli(self, *args, stdin="", cwd=None, more=None):
+    def run_cli(self, *args, stdin="", cwd=None, more=None, split=False):
         env = {"PATH": FAKE + ":/usr/bin:/bin:/usr/sbin:/sbin", "HOME": self.home, "TMPDIR": self.home + "/tmp", "FAKE": self.fake,
                "VPNSYNC_NO_MUX": self.no_mux, "VPNSYNC_RETRY": "0", "LANG": self.lang, "VPN_SYNC_APP": self.home + "/no app"}
         env.update(more or {})
-        r = subprocess.run(["/bin/bash", CLI, *args], input=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        r = subprocess.run(["/bin/bash", CLI, *args], input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE if split else subprocess.STDOUT,
                            universal_newlines=True, encoding="utf-8", env=env, cwd=cwd or self.home, timeout=60)
-        return r.returncode, r.stdout
+        return (r.returncode, r.stdout, r.stderr) if split else (r.returncode, r.stdout)
+
+    def json_of(self, *args, rc=0, more=None):
+        """--json: stdout is one JSON document and nothing else; the exit code is what the text's is."""
+        code, out, err = self.run_cli(*args, "--json", more=more, split=True)
+        self.assertEqual(code, rc, out + err)
+        return json.loads(out)
     no_mux, lang = "1", "en_US.UTF-8"
 
     def server(self, name, alias=None, host="203.0.113.1", region="", extra=""):
@@ -334,6 +340,44 @@ class Servers(CLI_):
         self.bundle("1.3.0")
         for a in ("version", "--version"): self.assertEqual(self.run_cli(a), (0, "vpn-sync 1.3.0\n"))
 
+    def test_json_server_list_and_version(self):
+        self.server("tokyo"); self.server("home", host="203.0.113.2", extra="JUMP=tokyo\n"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.1")
+        self.assertEqual(self.json_of("server", "list"), {"servers": [{"name": "home", "host": "203.0.113.2", "last_ip": None, "user": "root", "jump": "tokyo"},
+                                                                     {"name": "tokyo", "host": "203.0.113.1", "last_ip": "203.0.113.1", "user": "root", "jump": None}]})
+        self.assertEqual(self.json_of("server", "list")["servers"][1]["name"], "tokyo")
+        self.assertEqual(self.run_cli("server", "list", "--json", "x")[0], 1)
+        self.assertEqual(self.json_of("version"), {"version": None}); self.bundle("1.3.0")
+        self.assertEqual(self.json_of("version"), {"version": "1.3.0"}); self.assertEqual(self.json_of("--version"), {"version": "1.3.0"})
+        self.assertEqual(self.run_cli("version", "--nonsense")[0], 1)
+        self.assertEqual(self.log("ssh"), [])
+
+    def test_json_online(self):
+        self.server("tokyo"); self.server("usa", host="203.0.113.9", extra="VPN_HOSTS=\n")
+        self.ssh([["vpn-status$", 0, self.SNAP % (1000, 2048, 4096, 950, "PAUSED\ttablet\tmanual\t2026-12-01\n")]])
+        self.assertEqual(self.json_of("online", "tokyo"), {"online": 2, "paused": 1, "servers": [{"name": "tokyo", "online": 2, "paused": 1}]})
+        self.assertEqual(self.json_of("online")["online"], 4)
+        self.blocked("203.0.113.9:22", "10.8.0.1:22", "10.7.0.1:22")
+        # (a server that doesn't answer: the exit code is 1, as the text's is, and it is said in its entry)
+        got = self.json_of("online", rc=1)
+        self.assertEqual(got, {"online": 2, "paused": 1, "servers": [{"name": "tokyo", "online": 2, "paused": 1}, {"name": "usa", "error": "can not be reached"}]})
+        self.assertEqual(self.run_cli("online", "--json", "--now")[0], 1)
+
+    def test_json_doctor(self):
+        self.bundle(); self.server("tokyo")
+        self.ssh([self.answers(tools="1.2.3", disk="95%", more="REBOOT\t1\n")])
+        got = self.json_of("doctor", rc=1); self.assertFalse(got["ok"]); self.assertEqual(got["problems"], 2)
+        self.assertEqual([x["name"] for x in got["sections"]], ["This Mac", "tokyo"])
+        mac, tokyo = got["sections"]
+        self.assertEqual(mac["checks"][0], {"status": "ok", "text": "vpn-sync 1.3.0"})
+        self.assertIn({"status": "problem", "text": "server tools 1.2.3, this Mac has 1.3.0: vpn-sync update tokyo tools"}, tokyo["checks"])
+        self.assertIn({"status": "problem", "text": "its disk is 95% full"}, tokyo["checks"]); self.assertIn({"status": "note", "text": "needs a reboot to finish an update: vpn-sync reboot tokyo"}, tokyo["checks"])
+        self.assertEqual(sum(c["status"] == "problem" for x in got["sections"] for c in x["checks"]), got["problems"])
+        self.assertNotIn("to fix", json.dumps(got))
+        self.ssh([self.answers()]); got = self.json_of("doctor", "tokyo"); self.assertTrue(got["ok"]); self.assertEqual([x["name"] for x in got["sections"]], ["This Mac", "tokyo"])
+        # not a server: nothing on stdout, and the same exit code
+        rc, out, err = self.run_cli("doctor", "nobody", "--json", split=True); self.assertEqual(rc, 1); self.assertIn("no server named 'nobody'", err)
+        got = json.loads(out); self.assertEqual((got["ok"], got["problems"], got["sections"][-1]), (False, 1, {"name": "nobody", "checks": []}))
+
     def answers(self, tools="1.3.0", disk="41%", off=0, memory="2032041984\t0", services=("openvpn\tactive", "wireguard\tactive", "reality\tmissing"), more=""):
         """What a server says to the doctor's one question."""
         return ["echo TIME", 0, "TIME %d\nDISK %s\nTOOLS %s\nSUDO\nREBOOT\t0\nSECURITY\t-\nUPTIME\t99\nTOOLS\t%s\nMEMORY\t%s\n%s%s"
@@ -479,7 +523,8 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         first = self.complete("")
         cli = re.search(r'^COMMANDS="([^"]*)"', self.get(CLI), re.M).group(1).split()
         self.assertEqual(sorted(set(cli) - {"probe-info"} - set(first)), []); self.assertLessEqual({"tokyo", "home", "--check", "--version"}, set(first))
-        for words, offered in ((("status", ""), ["home", "tokyo"]), (("tokyo", ""), ["home", "tokyo"]), (("--check", "tokyo", ""), ["home", "tokyo"]), (("doctor", "tokyo", ""), ["home", "tokyo"]),
+        for words, offered in ((("status", ""), ["home", "tokyo"]), (("tokyo", ""), ["home", "tokyo"]), (("--check", "tokyo", ""), ["home", "tokyo"]), (("doctor", "tokyo", ""), ["--json", "home", "tokyo"]),
+                               (("server", "list", ""), ["--json"]), (("version", ""), ["--json"]), (("update", "tokyo", "status", ""), ["--json"]), (("online", ""), ["--json", "home", "tokyo"]), (("usage", "tokyo", ""), ["--json", "--raw", "home", "tokyo"]),
                                (("pause", "tokyo", ""), ["laptop", "phone", "tv"]), (("limit", "tokyo", "phone", ""), ["--action", "--clear", "--daily", "--monthly"]),
                                (("update", "tokyo", ""), ["apply", "check", "security", "status", "tools"]), (("update", "tokyo", "apply", ""), ["all", "sing-box", "xray"]),
                                (("server", ""), ["add", "edit", "hostkey", "install", "list", "probe", "remove", "rename", "uninstall"]), (("server", "remove", ""), ["home", "tokyo"]), (("server", "uninstall", ""), ["home", "tokyo"]),
@@ -1550,6 +1595,26 @@ class Devices(Calls):
             self.assertIn("outside its hours, hours 1-5 07:00-22:00  [Desk, Windows PC]", row["pc"]); self.assertTrue(row["old"].endswith("active"), row["old"])
         rc, out = self.run_cli("limits", "tokyo"); self.assertNotIn("old ", out); self.assertIn("pc ", out)
 
+    def test_json_usage(self):
+        self.ssh([["vpn-usage report", 0, self.REPORT + "UNCOUNTED\treality\n"]])
+        got = self.json_of("usage", "tokyo"); self.assertEqual(list(got), ["servers"]); (t,) = got["servers"]
+        self.assertEqual((t["name"], t["at"], t["day"], t["uncounted"]), ("tokyo", 1, "2026-11-30", ["reality"]))
+        d = {x["name"]: x for x in t["devices"]}; self.assertEqual(sorted(d), ["old", "pc", "phone", "tv"])
+        self.assertEqual((d["tv"]["today_down_bytes"], d["tv"]["month_up_bytes"], d["old"]["today_up_bytes"]), (1073741824, 0, 1))
+        self.assertEqual((d["tv"]["label"], d["tv"]["person"], d["old"]["label"]), ("Living room", "Alex 陈", None))
+        self.assertEqual(d["tv"]["paused"], {"reason": "daily", "since": "2026-11-30", "person": "Alex 陈"}); self.assertEqual(d["pc"]["paused"], {"reason": "hours", "since": "2026-11-30", "person": None})
+        self.assertEqual(d["phone"]["cap"], {"down_kbit": 20000, "up_kbit": 500}); self.assertEqual(d["pc"]["hours"], "1-5 07:00-22:00"); self.assertIsNone(d["old"]["cap"])
+        # (the last day is its own or its person's, whichever comes first, as the text says)
+        self.assertEqual((d["phone"]["expires"], d["phone"]["expires_of_person"], d["tv"]["expires"], d["tv"]["expires_of_person"]), ("2026-12-01", None, "2026-12-31", "Alex 陈"))
+        self.assertEqual(t["people"], [{"name": "Alex 陈", "limit": {"daily_bytes": 2147483648, "monthly_bytes": 0, "action": "pause"}, "expires": "2026-12-31"}])
+        # limits: those with a limit, a pause, a last day, hours or a cap
+        self.assertEqual([x["name"] for x in self.json_of("limits", "tokyo")["servers"][0]["devices"]], ["pc", "phone", "tv"])
+        # more servers: each in its own entry; one that doesn't answer says so, and the exit code is 1
+        self.server("usa", host="203.0.113.9"); self.blocked("203.0.113.9:22", "10.8.0.1:22", "10.7.0.1:22")
+        got = self.json_of("usage", rc=1); self.assertEqual([x["name"] for x in got["servers"]], ["tokyo", "usa"]); self.assertIn("error", got["servers"][1]); self.assertNotIn("error", got["servers"][0])
+        self.assertEqual(self.run_cli("usage", "tokyo", "--raw", "--json")[0], 1)
+        self.ssh([["vpn-usage report", 0, "USAGEAT\t1\t2026-11-30\n"]]); self.assertEqual(self.json_of("usage", "tokyo")["servers"][0]["devices"], [])
+
     def test_the_usage_table_as_the_app_lists_them(self):
         self.ssh([["vpn-usage report", 0, self.REPORT]])
         for a in (("pin", "tokyo", "old"), ("kind", "tokyo", "old", "laptop")): self.assertEqual(self.run_cli("prefs", *a)[0], 0)
@@ -1595,6 +1660,19 @@ class Upkeep(Calls):
         for a, cmd in (((), "status"), (("status",), "status"), (("check",), "check"), (("check", "--now"), "check --now")):
             rc, out = self.run_cli("update", "tokyo", *a); self.assertEqual(rc, 0, out); self.assertIn(text, out); self.assertIn("/usr/local/sbin/vpn-update " + cmd, self.cmds())
             self.assertIn("apply xray", out); self.assertNotIn("apply sing-box", out); self.assertIn("2 security updates", out)
+
+    def test_json_status(self):
+        text = "REBOOT\t1\nSECURITY\t2\nUPTIME\t99\nTOOLS\t1.4.0\nMEMORY\t1073741824\t0\nUPDATE\txray\tXray\t26.1\t26.2\t1\nUPDATE\tsing-box\tsing-box\t-\t-\t0\n"
+        self.ssh([["vpn-update status", 0, text], ["test -x", 0, ""]])
+        for a in (("status",), ()):
+            rc, out, err = self.run_cli("update", "tokyo", *a, "--json", split=True); self.assertEqual(rc, 0, err)
+            self.assertEqual(json.loads(out), {"name": "tokyo", "reboot": True, "security_updates": 2, "uptime_seconds": 99, "tools_version": "1.4.0", "tools_this_mac": None,
+                                               "memory_bytes": 1073741824, "swap_bytes": 0,
+                                               "updates": [{"id": "xray", "name": "Xray", "installed": "26.1", "newest": "26.2", "newer": True}, {"id": "sing-box", "name": "sing-box", "installed": None, "newest": None, "newer": False}]})
+        self.ssh([["vpn-update status", 0, "REBOOT\t0\nSECURITY\t-\nUPTIME\t5\nTOOLS\t-\n"], ["test -x", 0, ""]])
+        got = self.json_of("update", "tokyo", "status"); self.assertEqual((got["security_updates"], got["tools_version"], got["reboot"], got["updates"]), (None, None, False, []))
+        for bad in (("check",), ("apply", "xray"), ("security",), ("tools",)): self.assertEqual(self.run_cli("update", "tokyo", *bad, "--json")[0], 1, bad)
+        self.ssh([["vpn-update status", 70, "no\n"], ["test -x", 0, ""]]); rc, out, err = self.run_cli("update", "tokyo", "status", "--json", split=True); self.assertEqual((rc, out), (70, ""))
 
     def test_apply(self):
         self.ssh([["vpn-update apply", 0, "downloading\nUPDATED\txray\t1\t2\nCURRENT\tsing-box\t3\n"], ["test -x", 0, ""]])
@@ -1755,6 +1833,20 @@ class Rekey(Calls):
 
     def test_a_lost_connection(self):
         self.ssh([["test -x", 0, ""], ["vpn-rekey tv", 255, ""]]); rc, out = self.run_cli("rekey", "tokyo", "tv"); self.assertNotEqual(rc, 0); self.assertIn("isn't known", out)
+
+
+class JsonPorts(Calls):
+    def test_json_ports(self):
+        snap = ("SNAPSHOT\t1000\nPORT\topenvpn\tudp\t1194\nPORT\twireguard\tudp\t51820\nPORT\tssh\ttcp\t22\nPORT\thysteria2\tudp\t8445\nPORTRANGE\thysteria2\tudp\t20000\t20199\n"
+                "OVPN\tlaptop\t198.51.100.9\t10.8.0.2\t1\t2\t3\t50000\nWG\tphone\t203.0.113.77\t10.7.0.2\t0\t0\t950\t40000\nWG\told\t-\t10.7.0.3\t0\t0\t100\t-\nEND\n")
+        self.ssh([["vpn-status$", 0, snap]])
+        got = self.json_of("ports"); self.assertEqual(list(got), ["servers"]); (t,) = got["servers"]
+        self.assertEqual(t["listens"][0], {"vpn": "openvpn", "proto": "udp", "from": 1194, "to": 1194}); self.assertEqual(t["listens"][-1], {"vpn": "hysteria2", "proto": "udp", "from": 20000, "to": 20199})
+        self.assertEqual(t["devices"], [{"name": "laptop", "vpn": "openvpn", "from_ip": "198.51.100.9", "from_port": 50000}, {"name": "phone", "vpn": "wireguard", "from_ip": "203.0.113.77", "from_port": 40000}])
+        self.assertEqual(t["name"], "tokyo")
+        self.server("usa", host="203.0.113.9"); self.blocked("203.0.113.9:22", "10.8.0.1:22", "10.7.0.1:22")
+        got = self.json_of("ports", rc=1); self.assertEqual([x["name"] for x in got["servers"]], ["tokyo", "usa"]); self.assertIn("error", got["servers"][1])
+        self.ssh([["vpn-status$", 0, "SNAPSHOT\t1\nEND\n"]]); rc, out, err = self.run_cli("ports", "tokyo", "--json", split=True); self.assertEqual(rc, 1); self.assertIn("don't report ports yet", err)
 
 
 class Uninstall(Calls):
@@ -2329,8 +2421,9 @@ class Menus(CLI_):
         self.assertNotIn("<--", " ".join(cmds))      # (an option is never a word that's asked for)
         self.assertEqual(firsts - commands, {"", "SERVER", "--check", "--ip", "--add", "--remove", "--no-apps"})
         option = r"(?<![\w-])--[a-z][a-z-]+"
-        # --hostkey-line is how the apps pass on a fingerprint that was confirmed in them; in a terminal, server add asks
-        self.assertEqual(set(re.findall(option, "\n".join(head))) - set(re.findall(option, " ".join(cmds))), {"--help", "--version", "--hostkey-line"})
+        # --hostkey-line is how the apps pass on a fingerprint that was confirmed in them; in a terminal, server add asks.
+        # --json is for scripts: the menus show every one of those commands as the text a person reads
+        self.assertEqual(set(re.findall(option, "\n".join(head))) - set(re.findall(option, " ".join(cmds))), {"--help", "--version", "--hostkey-line", "--json"})
         self.assertEqual(set(re.findall(option, " ".join(cmds))) - set(re.findall(option, "\n".join(head))), set())
         forms = 0
         for l in head:
@@ -2713,6 +2806,7 @@ class MacApp(unittest.TestCase):
         "--no-snapshot": (r'env\["VPNSYNC_NO_SNAPSHOT"\]', "Settings → General"),
         "--url": (r"URLSession", "the app downloads a script itself and hands over the file"),
         "--once": (r'\["watch"', "the Live view"), "--days": (r"struct Sparkline", "the charts"),
+        "--json": (None, "for scripts; the app reads the commands' own lines, and shows them as its screens"),
         "--open": (r"activateFileViewerSelecting|NSWorkspace\.shared\.open", "Show in Finder"),
         "--qr": (r"qrCodeGenerator", "the QR code of each device"),
         "--copy": (r"NSPasteboard", "Copy on each link"),
