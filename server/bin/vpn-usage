@@ -53,7 +53,8 @@
 #   HOURS  <name> <spec>
 #   UNCOUNTED <reality|add-on id>        (a VPN here whose data isn't in any of these numbers)
 #
-# Counted are OpenVPN, WireGuard, Reality (Xray's statistics) and AmneziaWG.
+# Counted are OpenVPN, WireGuard, Reality (Xray's statistics) and AmneziaWG, and Hysteria2, Shadowsocks 2022 and
+# TUIC when counting is on for them (vpn-addon count; vpnsync-count adds up what sing-box says).
 #
 # Pausing drops the device's VPN addresses (IPv4 and IPv6) in the VPNSYNC-BLOCK chain, which is
 # the first rule of FORWARD: it can still connect but gets no internet. On Reality and the sing-box
@@ -80,7 +81,8 @@ HELD="$DIR/held.tsv"            # name [?]      (taken out of Reality and the ad
 ALLOW="$DIR/allow.tsv"          # name period   (resumed until that day/month ends; @person too)
                                 # name "hours" epoch  (until its next hours begin)
 LAST="$DIR/last.tsv"            # key rx tx     (counters at the previous run)
-MARKS="$DIR/marks.tsv"          # reality|amneziawg mark   (changes when its counters begin again)
+MARKS="$DIR/marks.tsv"          # reality|amneziawg|add-on id mark   (changes when its counters begin again)
+                                # sb-<add-on id>.json: what vpnsync-count added up (server/lib/sbcount.py)
 mkdir -p "$DIR"; chmod 700 "$DIR"
 # the timer and a command by hand change the same files: one at a time (reading needs no lock)
 case "${1:-}" in
@@ -211,7 +213,7 @@ for n, v in t.items(): print("%s\t%d\t%d" % (n, v.get("uplink", 0), v.get("downl
 	esac
 }
 read_more() {
-	local id mark was out since
+	local id mark was out since f
 	for id in reality amneziawg; do
 		mark=$(more_mark "$id")
 		if [[ -z "$mark" ]] || ! out=$(more_counters "$id") || [[ "$(more_mark "$id")" != "$mark" ]]; then SKIPPED+=" $id"; continue; fi
@@ -223,12 +225,41 @@ read_more() {
 		fi
 		[[ -z "$out" ]] || MORE+=$(awk -F'\t' -v id="$id" -v s="$since" '{ print id ":" $1 "\t" $1 "\t" $2 "\t" $3 "\t" s }' <<< "$out")$'\n'
 	done
+	# the sing-box add-ons, from what vpnsync-count adds up (sb-<id>.json, written whole each time). Its totals begin
+	# at nothing, so a device in them for the first time counts in full. One that's no longer counted (counting
+	# turned off, the add-on removed) is read until the counter has surely written its last (2 minutes), and then
+	# let go (SB_DONE): one written again after that would count all of it again
+	for f in "$DIR"/sb-*.json; do
+		id=${f##*/sb-}; id=${id%.json}
+		[[ -f "$f" && "$id" =~ $ADDON_ID_RE ]] || continue
+		if ! out=$(python3 -I -c 'import json, sys
+s = json.load(open(sys.argv[1]))
+print(s["mark"])
+for n, v in s["users"].items():
+    if "\t" not in n and "\n" not in n: print("%s\t%d\t%d" % (n, v[0], v[1]))' "$f" 2>/dev/null) || [[ -z "$out" ]]; then SKIPPED+=" $id"; continue; fi
+		mark=${out%%$'\n'*}; out=$(tail -n +2 <<< "$out")
+		if [[ "$(get "$MARKS" "$id" 2)" != "$mark" ]]; then
+			sed -i "/^$id:/d" "$LAST"
+			set_line "$MARKS" "$id" "$id	$mark"
+		fi
+		[[ -z "$out" ]] || MORE+=$(awk -F'\t' -v id="$id" -v s="$1" '{ print id ":" $1 "\t" $1 "\t" $2 "\t" $3 "\t" s }' <<< "$out")$'\n'
+		sb_counted "$id" || (( $(date +%s) - $(stat -c %Y "$f") < 120 )) || SB_DONE+=" $id"
+	done
+}
+SB_DONE=""
+# what's left of a sing-box add-on that's no longer counted, once its last numbers are in
+sb_let_go() {
+	local id
+	for id in $SB_DONE; do
+		rm -f "$DIR/sb-$id.json" "$DIR/sb-$id.json.new"
+		sed -i "/^$id:/d" "$LAST"; set_line "$MARKS" "$id" ""
+	done
 }
 # the VPNs here whose data isn't counted
 uncounted() {
 	local id
 	if have_reality && ! reality_counts; then echo reality; fi
-	for id in $(addon_ids); do [[ "$(addon_get "$id" KIND)" != vpn || "$id" == amneziawg ]] || echo "$id"; done
+	for id in $(addon_ids); do [[ "$(addon_get "$id" KIND)" != vpn || "$id" == amneziawg ]] || sb_counted "$id" || echo "$id"; done
 	return 0
 }
 
@@ -270,6 +301,7 @@ collect_traffic() {
 	  awk -F'\t' -v skipped="$SKIPPED " 'FILENAME==ARGV[1] {seen[$1]=1; next} index(skipped, " " substr($1, 1, index($1, ":") - 1) " ") && !($1 in seen)' <(printf '%s\n' "$cur") "$LAST"
 	} > "$LAST.new" && mv "$LAST.new" "$LAST"
 	echo "$now" > "$DIR/lastrun"
+	sb_let_go
 	[[ -n "$deltas" ]] || return 0
 	# add to today's totals
 	local tmp; tmp=$(mktemp "$DIR/.tmp.XXXXXX")
@@ -760,8 +792,10 @@ show_table() { # show_table [name]: the report as a table, paused first, then cl
 			}
 		}' <<< "$rep" | sort)
 	[[ -z "$people" ]] || printf '\n%s\n' "$people"
-	local no; no=$(uncounted | paste -sd, - | sed 's/,/, /g')
+	local no; no=$(uncounted | grep -vxE 'hysteria2|shadowsocks|tuic' | paste -sd, - | sed 's/,/, /g')
 	[[ -z "$no" ]] || echo "(not counted: $no)"
+	no=$(uncounted | grep -xE 'hysteria2|shadowsocks|tuic' | paste -sd, - | sed 's/,/, /g')
+	[[ -z "$no" ]] || echo "(counted when counting is switched on: $no; vpn-addon count on)"
 	echo "(days follow the ${TZ:-server} time zone)"
 }
 
