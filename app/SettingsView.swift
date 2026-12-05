@@ -2,6 +2,7 @@
 // Lightsail access for finding new IPs.
 import SwiftUI
 import AppKit
+import os
 
 let lightsailPolicy = """
 {
@@ -411,6 +412,7 @@ struct PhoneSettings: View {
         error = nil
         let aws = includeAWS ? await PhoneSettings.lightsailKey() : nil
         if includeAWS, aws == nil, !isDemo {
+            Log.importing.error("export for the iPhone: the Lightsail key couldn't be read from the Keychain")
             error = String(localized: "The Lightsail key couldn't be read from this Mac's Keychain. Export without it, or add it again in Settings → Lightsail.")
             return
         }
@@ -425,7 +427,9 @@ struct PhoneSettings: View {
             try data.write(to: url, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             passphrase = phrase; file = url
+            Log.importing.info("exported \(list.count, privacy: .public) servers for the iPhone")
         } catch {
+            Log.importing.error("export for the iPhone failed: \(Log.kind(error), privacy: .public)")
             self.error = String(localized: "Not exported: \(error.localizedDescription)")
         }
     }

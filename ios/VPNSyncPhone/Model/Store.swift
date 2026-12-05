@@ -5,6 +5,7 @@ import SwiftUI
 import CryptoKit
 import LocalAuthentication
 import Network
+import os
 
 @MainActor
 final class Store: ObservableObject {
@@ -244,12 +245,19 @@ final class Store: ObservableObject {
             for p in ports {
                 try Task.checkCancellation()
                 let e = SSHEndpoint(host: h, port: p, user: s.user, key: key, hostKey: s.hostKey)
+                // which way this was, for the log (the address itself isn't written)
+                let way = jump != nil ? "jump" : h == s.lastIP ? "last IP" : "host"
+                let which = p == s.altPort && p != s.port ? "second port" : "normal port"
                 do {
-                    if let jump { return try await SSHConnection.connect(e, through: jump) }
-                    return try await SSHConnection.connect(e)
+                    let c: SSHConnection
+                    if let jump { c = try await SSHConnection.connect(e, through: jump) } else { c = try await SSHConnection.connect(e) }
+                    Log.ssh.info("connected to \(s.name, privacy: .private) by \(way, privacy: .public), \(which, privacy: .public) \(p, privacy: .public)")
+                    return c
                 } catch SSHError.hostKeyMismatch {
+                    Log.ssh.error("host key of \(s.name, privacy: .private) doesn't match the pinned one, by \(way, privacy: .public), port \(p, privacy: .public): not connecting")
                     throw SSHError.hostKeyMismatch
                 } catch {
+                    Log.ssh.error("couldn't connect to \(s.name, privacy: .private) by \(way, privacy: .public), \(which, privacy: .public) \(p, privacy: .public): \(Log.kind(error), privacy: .public)")
                     lastError = error
                     // it answered and said no: so would its other port
                     if !PortMemory.silence(error) { continue hosts }
@@ -271,6 +279,7 @@ final class Store: ObservableObject {
             if await isGone(via) { await lost(j, via) }
         } else if c.lookedBlocked, let s = server(name), let alt = s.altPort, openedOn[name] == network {
             PortMemory.set(c.port == alt ? s.port : alt, name, network ?? "")
+            Log.ssh.notice("the connection to \(name, privacy: .private) on port \(c.port, privacy: .public) looked blocked: the other port goes first next time")
         }
         c.close()
         if connections[name] === c { connections[name] = nil }
@@ -474,9 +483,13 @@ final class Store: ObservableObject {
 
     func sudo(_ name: String) -> String { server(name)?.user == "root" ? "" : "sudo -n " }
 
+    /// "/usr/local/sbin/vpn-usage pause 'tv'" -> "vpn-usage": a command's name without what it works on, for the log.
+    private static func toolName(_ command: String) -> String { command.split(separator: " ").first?.split(separator: "/").last.map(String.init) ?? "" }
+
     /// Runs a tool and turns a non-zero exit into an error with its last lines.
     func tool(_ name: String, _ command: String, timeout: Int = 120) async throws -> String {
         let r = try await run(name, command, timeout: timeout)
+        if r.code != 0 { Log.ssh.error("\(Self.toolName(command), privacy: .public) on \(name, privacy: .private) exited \(r.code, privacy: .public)") }
         guard r.code >= 0 else { throw SSHError.closed }       // it ended without saying how
         guard r.code == 0 else {
             let msg = (r.stderr.isEmpty ? r.text : r.stderr).split(separator: "\n").suffix(2).joined(separator: " ")
@@ -490,6 +503,7 @@ final class Store: ObservableObject {
         let r = try await run(name, "/usr/local/sbin/\(tool) " + [command, args].filter { !$0.isEmpty }.joined(separator: " "), timeout: timeout)
         guard r.code >= 0 else { throw SSHError.closed }
         guard r.code != 0 else { return r.text }
+        Log.ssh.error("\(tool, privacy: .public) \(command, privacy: .public) on \(name, privacy: .private) exited \(r.code, privacy: .public)")
         throw StoreError.failed(r.tooOld(tool, command) ? toolsTooOld(name) : r.reason(tool))
     }
 

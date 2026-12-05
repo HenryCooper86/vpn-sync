@@ -4,6 +4,7 @@
 // CloseInstancePublicPorts (the firewall: a stopped server's VPN ports are closed).
 import Foundation
 import CryptoKit
+import os
 
 struct AWSKey: Codable, Hashable {
     var keyID: String
@@ -85,13 +86,20 @@ enum Lightsail {
         req.setValue(SigV4.authorization(method: "POST", path: "/", query: "", headers: headers, body: body,
                                          region: region, service: "lightsail", date: date, key: key),
                      forHTTPHeaderField: "Authorization")
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let data: Data, resp: URLResponse
+        do { (data, resp) = try await URLSession.shared.data(for: req) } catch {
+            Log.lightsail.error("\(action, privacy: .public) didn't get an answer: \(Log.kind(error), privacy: .public)")
+            throw error
+        }
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         if let code = (resp as? HTTPURLResponse)?.statusCode, code >= 300 {
             let msg = (json["message"] ?? json["Message"]) as? String ?? "HTTP \(code)"
             if msg.contains("not authorized") || (json["__type"] as? String ?? "").contains("AccessDenied") {
+                Log.lightsail.error("\(action, privacy: .public) isn't allowed for the key (HTTP \(code, privacy: .public))")
                 throw LightsailError.notAllowed(action)
             }
+            // (Amazon's message isn't written: it may name an account or an instance)
+            Log.lightsail.error("\(action, privacy: .public) was refused, HTTP \(code, privacy: .public)")
             throw LightsailError.api(msg)
         }
         return json

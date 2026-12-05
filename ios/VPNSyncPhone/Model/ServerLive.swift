@@ -1,6 +1,7 @@
 // One server, live: a `vpn-status --watch 3` stream over SSH while the app is open, turned
 // into who's online on which VPN, speeds, services, usage and limits, and an activity log.
 import SwiftUI
+import os
 
 /// The icons here; the rules are in shared/DeviceKinds.swift.
 extension DeviceKind {
@@ -155,9 +156,12 @@ final class ServerLive: ObservableObject, Identifiable {
                     }
                 }
                 if Task.isCancelled { return }
+                Log.live.error("the live stream of \(self.name, privacy: .private) ended without an error")
                 link = .retrying(String(localized: "The live view stopped."))
             } catch {
                 if Task.isCancelled { return }
+                // (a timeout here is a stream that went silent)
+                Log.live.error("the live view of \(self.name, privacy: .private) stopped: \(Log.kind(error), privacy: .public), trying again in \(delay, privacy: .public) s")
                 link = .retrying(error.localizedDescription)
                 if let open, !open.isActive || open.lookedBlocked {
                     await store.lost(name, open)          // the next one may use the other SSH port
@@ -165,6 +169,7 @@ final class ServerLive: ObservableObject, Identifiable {
                 }
                 // stopped in Lightsail, or back with a new IP (taken from Lightsail)?
                 if let i = await store.refreshInstance(name), i.isDown, !Task.isCancelled {
+                    Log.live.notice("\(self.name, privacy: .private) is \(i.state, privacy: .public) in Lightsail")
                     link = .retrying(String(localized: "The server is \(i.label)."))
                     delay = 30
                 }

@@ -3,6 +3,7 @@
 import SwiftUI
 import Network
 import AppKit
+import os
 
 // MARK: - Paths and helpers
 
@@ -545,7 +546,10 @@ final class Model: ObservableObject {
     /// Runs vpn-sync. `input` is written to its stdin (used for secrets, so they never appear in
     /// process arguments or logs). `quiet` keeps background runs out of the window's output panes.
     func runCLI(_ args: [String], input: String? = nil, quiet: Bool = false) async -> (Int32, String) {
-        guard cliKnows(args.first ?? "") else { return (-3, Self.oldCLI) }
+        guard cliKnows(args.first ?? "") else {
+            Log.cli.error("the installed vpn-sync doesn't know \(args.first ?? "", privacy: .public)")
+            return (-3, Self.oldCLI)
+        }
         let cmd = "vpn-sync \(args.joined(separator: " "))"
         if !quiet { log = String(log.suffix(200_000)) + "$ \(cmd)\n"; opLog = "" }
         appendHistory("start \(cmd)\(quiet ? " (background)" : "")")
@@ -599,6 +603,8 @@ final class Model: ObservableObject {
             }
         }
         if !quiet { log += "\n" }
+        // the words and the exit code, not the output (it may hold addresses); -1: it didn't start
+        if code != 0 { Log.cli.error("vpn-sync \(args.first ?? "", privacy: .public) exited \(code, privacy: .public): \(cmd, privacy: .private)") }
         return (code, buffer.string)
     }
 

@@ -4,6 +4,7 @@
 import AppIntents
 import LocalAuthentication
 import SwiftUI
+import os
 
 // MARK: - Servers and devices as parameters
 
@@ -226,7 +227,9 @@ enum ShortcutRunner {
             switch e.code {
             case .passcodeNotSet: return                  // the app can't ask either
             case .notInteractive, .systemCancel, .appCancel, .invalidContext: break
-            default: throw ShortcutFailure(String(localized: "VPN Sync is locked"))
+            default:
+                Log.app.error("a Shortcuts action was refused: the app is locked (LAError \(e.code.rawValue, privacy: .public))")
+                throw ShortcutFailure(String(localized: "VPN Sync is locked"))
             }
         }
         try await intent.requestToContinueInForeground("VPN Sync is locked. Continue in the app?")
@@ -234,6 +237,7 @@ enum ShortcutRunner {
             if let s = Store.current, !s.locked { return }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
+        Log.app.error("a Shortcuts action gave up: the app stayed locked")
         throw ShortcutFailure(String(localized: "VPN Sync is locked"))
     }
 
@@ -261,7 +265,10 @@ enum ShortcutRunner {
                     }
                 }
             }
-        } catch { throw ShortcutFailure(error) }
+        } catch {
+            Log.app.error("a Shortcuts action failed: \(Log.kind(error), privacy: .public)")
+            throw ShortcutFailure(error)
+        }
     }
 
     static func whosOnline(_ server: String?) async throws -> String {

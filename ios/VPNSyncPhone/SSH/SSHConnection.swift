@@ -42,6 +42,7 @@ final class SSHConnection: @unchecked Sendable {
 
     private func closeSilent() {
         silent.withLock { $0 = true }
+        Log.ssh.notice("a connection on port \(self.port, privacy: .public) went silent, open for \(Int(Date().timeIntervalSince(self.opened)), privacy: .public) s: closed")
         close()
     }
 
@@ -194,7 +195,10 @@ final class SSHConnection: @unchecked Sendable {
                     }, onErr: { if end.err.count < 4096 { end.err.append($0) } }, onExit: { end.code = $0 })
                     // it was cut off
                     guard let code = end.code else { throw self.silent.withLock({ $0 }) ? SSHError.timeout : SSHError.closed }
-                    if code != 0 { throw SSHError.command(code, String(decoding: end.err, as: UTF8.self)) }
+                    if code != 0 {
+                        Log.ssh.error("a command that streams ended with exit \(code, privacy: .public)")
+                        throw SSHError.command(code, String(decoding: end.err, as: UTF8.self))
+                    }
                     cont.finish()
                 } catch { cont.finish(throwing: error) }
             }

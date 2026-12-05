@@ -5,6 +5,7 @@
 // the same as Change Ports. A server without a static IP comes back with a new address: VPN Sync
 // looks it up and resyncs.
 import SwiftUI
+import os
 
 /// The Mac and the iPhone read the same instance state (shared/LightsailAPI.swift).
 typealias InstanceState = LightsailInstance
@@ -36,6 +37,7 @@ extension Model {
     func restartInstance(_ s: String) async {
         let (code, out) = await cli(["aws", "stop", s, "--keep-ports"], label: String(localized: "Restarting \(s)…"))
         guard code == 0 else {
+            Log.lightsail.error("restart of \(s, privacy: .private): the stop failed, exit \(code, privacy: .public)")
             setFailed(code, String(localized: "Stop failed: \(lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: ""))"))
             return
         }
@@ -50,6 +52,7 @@ extension Model {
             }
         }
         if instanceStates[s]?.isRunning != true {
+            Log.lightsail.error("\(s, privacy: .private) was still stopping after 10 minutes")
             notices = [String(localized: "\(s) is still stopping. Start it when it has stopped (Power → Start Server).")]
         }
     }
@@ -61,6 +64,7 @@ extension Model {
         if let c = kv["PORTS_CLOSED"] { n.append(String(localized: "Its VPN ports are closed in the Lightsail firewall until it starts again: \(c). SSH stays open.")) }
         if let o = kv["PORTS_OPENED"] { n.append(String(localized: "Its VPN ports are open again in the Lightsail firewall: \(o).")) }
         if let f = kv["PORTS_FAILED"] {
+            Log.lightsail.error("the firewall of a server couldn't be changed on \(start ? "start" : "stop", privacy: .public): \(f, privacy: .public)")
             n.append(start ? String(localized: "Couldn't open \(f) in the Lightsail firewall. Open them on the instance's Networking tab, or check the key's policy in Settings → Lightsail.")
                            : String(localized: "Couldn't close \(f) in the Lightsail firewall. Check the key's policy in Settings → Lightsail."))
         }
@@ -73,6 +77,7 @@ extension Model {
         let (code, out) = await cli(["aws", "static-ip", s], label: String(localized: "Giving \(s) a static IP…"))
         let kv = parseKV(out)
         guard code == 0, let ip = kv["STATIC_IP"] else {
+            Log.lightsail.error("static IP for \(s, privacy: .private) failed, exit \(code, privacy: .public)")
             setFailed(code, String(localized: "Static IP failed: \(lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: ""))"))
             return
         }
@@ -93,6 +98,7 @@ extension Model {
             instanceStates[s] = InstanceState(state: "pending", ip: nil, staticIP: instanceStates[s]?.staticIP ?? false)
             let (code, out) = await cli(["aws", "start", s, "--wait"] + (keepPorts ? ["--keep-ports"] : []), label: String(localized: "Starting \(s)…"))
             guard code == 0 else {
+                Log.lightsail.error("start of \(s, privacy: .private) failed, exit \(code, privacy: .public)")
                 setFailed(code, String(localized: "Start failed: \(lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: ""))"))
                 await refreshInstanceState(s)
                 return
@@ -108,6 +114,7 @@ extension Model {
             }
             unreachableNotified.remove(s)
             let back = await recover(s)
+            if !back { Log.lightsail.error("\(s, privacy: .private) runs again, but can't be reached yet") }
             notices = [!back ? String(localized: "\(s) is running, but VPN Sync can't reach it yet. It keeps trying; Sync Now tries again.")
                 : instanceStates[s]?.staticIP == false
                 ? String(localized: "\(s) is back. If its IP changed, the profiles on the Desktop are updated; phones and TVs need them again.")
@@ -115,6 +122,7 @@ extension Model {
         } else {
             let (code, out) = await cli(["aws", "stop", s], label: String(localized: "Stopping \(s)…"))
             guard code == 0 else {
+                Log.lightsail.error("stop of \(s, privacy: .private) failed, exit \(code, privacy: .public)")
                 setFailed(code, String(localized: "Stop failed: \(lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: ""))"))
                 return
             }
