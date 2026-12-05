@@ -1,7 +1,21 @@
 #!/bin/bash
-# Builds "VPN Sync.app" and installs it to /Applications (~/Applications where that can't be written to).
+# Builds "VPN Sync.app" (for Apple silicon and Intel) and installs it to /Applications (~/Applications where that can't be written to).
+#   app/build.sh                        build and install
+#   app/build.sh --no-install [--out DIR]   build only: "VPN Sync.app" is left in DIR (app/build)
 set -euo pipefail
 cd "$(dirname "$0")"
+install=1; out=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--no-install) install=0 ;;
+		--out) [ -n "${2:-}" ] || { echo "--out needs a folder" >&2; exit 64; }; out="$2"; shift ;;
+		*) echo "usage: build.sh [--no-install [--out DIR]]" >&2; exit 64 ;;
+	esac
+	shift
+done
+if [ -n "$out" ] && [ $install -eq 1 ]; then echo "usage: build.sh [--no-install [--out DIR]]" >&2; exit 64; fi
+# (a folder typed as a relative path is meant from where the command was typed, not from app/)
+case "$out" in ""|/*) ;; *) out="$OLDPWD/$out" ;; esac
 # what the build needs, said before it starts (asked of xcode-select first: without the tools, swiftc only opens
 # a window that offers them)
 sdk=""
@@ -21,8 +35,13 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/AppIcon.iconset
 # every app source except the icon script (a new file needs no edit here)
 SRC=()
 for f in *.swift; do [ "$f" = make-icon.swift ] || SRC+=("$f"); done
-swiftc -swift-version 5 -O -parse-as-library -target arm64-apple-macos14.0 \
-	-o "$APP/Contents/MacOS/VPNSync" "${SRC[@]}" ../shared/*.swift
+# one build for each kind of Mac, joined into one program
+for arch in arm64 x86_64; do
+	swiftc -swift-version 5 -O -parse-as-library -target "$arch-apple-macos14.0" \
+		-o "build/VPNSync-$arch" "${SRC[@]}" ../shared/*.swift
+done
+lipo -create build/VPNSync-arm64 build/VPNSync-x86_64 -output "$APP/Contents/MacOS/VPNSync"
+rm build/VPNSync-arm64 build/VPNSync-x86_64
 cp Info.plist "$APP/Contents/Info.plist"
 # translations: one catalog for both apps (shared/Localizable.xcstrings) -> zh-Hans.lproj etc.
 if xcrun --find xcstringstool >/dev/null 2>&1; then
@@ -32,6 +51,10 @@ else
 fi
 mkdir -p "$APP/Contents/Resources/lucide"
 cp lucide/*.svg "$APP/Contents/Resources/lucide/"
+# the command and the server bundle it uploads, so that a downloaded app has everything (it puts them in
+# ~/.local when there is no command there: SelfInstall.swift)
+cp ../vpn-sync "$APP/Contents/Resources/vpn-sync"
+cp -R ../server "$APP/Contents/Resources/server"
 
 swift make-icon.swift build/icon-1024.png
 for s in 16 32 128 256 512; do
@@ -55,6 +78,15 @@ if [ -n "$SIGN_ID" ]; then
 else
 	codesign --force --sign - "$APP"
 	echo "warning: no signing certificate found; signed ad hoc (macOS will re-ask permissions after each rebuild)"
+fi
+if [ $install -eq 0 ]; then
+	if [ -z "$out" ]; then echo "built: $PWD/$APP"; exit 0; fi
+	mkdir -p "$out"
+	rm -rf "$out/VPN Sync.app"
+	ditto "$APP" "$out/VPN Sync.app"
+	rm -rf "$APP"
+	echo "built: $out/VPN Sync.app"
+	exit 0
 fi
 DEST=/Applications
 [ -w "$DEST" ] || DEST="$HOME/Applications"
