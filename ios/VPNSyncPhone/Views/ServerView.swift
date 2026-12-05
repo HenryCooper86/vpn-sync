@@ -59,6 +59,8 @@ struct ServerView: View {
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 24)
+            .frame(maxWidth: 820)               // a wide window (iPad) doesn't stretch the cards
+            .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
         .background(Backdrop())

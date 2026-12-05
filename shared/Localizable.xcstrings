@@ -3111,6 +3111,16 @@
         }
       }
     },
+    "Choose a server in the sidebar.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在侧边栏中选择一台服务器。"
+          }
+        }
+      }
+    },
     "Choose a server to go through and its private IPv4.": {
       "localizations": {
         "zh-Hans": {
@@ -6280,6 +6290,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "桌面上还没有配置文件。"
+          }
+        }
+      }
+    },
+    "No server chosen": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未选择服务器"
           }
         }
       }
