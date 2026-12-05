@@ -457,13 +457,31 @@ rq() { printf "'%s'" "$(printf '%s' "$1" | LC_ALL=C sed "s/'/'\\\\''/g")"; }
 
 sudo_prefix() { [ "$S_USER" = root ] && echo "" || echo "sudo -n "; }
 
+# ---------------------------------------------------------------- Keychain
+# The AWS key and the cloud providers' tokens live in the login Keychain, never in files, process arguments or
+# what is printed. These functions are the only way to them: on another system, only their insides change.
+# (The backups' passphrase has its own, next to the backups: the app reads the same item.)
+
+# kc_account SERVICE: the account the item is saved under (the AWS key's ID), or nothing
+kc_account() { security find-generic-password -s "$1" 2>/dev/null | sed -n 's/^ *"acct"<blob>="\(.*\)"$/\1/p' || true; }
+# kc_secret SERVICE: its secret, or nothing (only for secrets of plain letters, digits and - _ / + =)
+kc_secret() { security find-generic-password -s "$1" -w 2>/dev/null || true; }
+# kc_save SERVICE ACCOUNT LABEL SECRET: replaces what was saved. Through `security -i`, so the secret is in no
+# process's arguments; the caller has checked that it is made of plain characters
+kc_save() {
+	security delete-generic-password -s "$1" >/dev/null 2>&1 || true
+	printf 'add-generic-password -s %s -a %s -l "%s" -w %s\n' "$1" "$2" "$3" "$4" | security -i >/dev/null
+}
+# kc_remove SERVICE: fails when there was nothing to remove
+kc_remove() { security delete-generic-password -s "$1" >/dev/null 2>&1; }
+
 # ---------------------------------------------------------------- Lightsail API (current IP)
 # An AWS key lets vpn-sync look up a server's current public IP after a stop/start, and manage the
 # instance (aws state, stop, start…). It lives in the login Keychain, never in files or process arguments.
 KC_SERVICE="vpn-sync-lightsail"
 
-aws_key_id() { security find-generic-password -s "$KC_SERVICE" 2>/dev/null | sed -n 's/^ *"acct"<blob>="\(.*\)"$/\1/p' || true; }
-aws_secret() { security find-generic-password -s "$KC_SERVICE" -w 2>/dev/null || true; }
+aws_key_id() { kc_account "$KC_SERVICE"; }
+aws_secret() { kc_secret "$KC_SERVICE"; }
 
 aws_cli_ready() { command -v aws >/dev/null 2>&1 && aws configure get aws_access_key_id >/dev/null 2>&1; }
 have_lightsail() { [ -n "$(aws_key_id)" ] || aws_cli_ready; }
@@ -675,10 +693,7 @@ aws_cmd() {
 			fi
 			[[ "$id" =~ ^A[KS]IA[A-Z0-9]{12,20}$ ]] || die "that doesn't look like an AWS access key ID (AKIA…)"
 			[[ "$secret" =~ ^[A-Za-z0-9/+=]{30,60}$ ]] || die "that doesn't look like an AWS secret access key"
-			security delete-generic-password -s "$KC_SERVICE" >/dev/null 2>&1 || true
-			# via `security -i` so the secret isn't in any process's arguments
-			printf 'add-generic-password -s %s -a %s -l "VPN Sync Lightsail access" -w %s\n' "$KC_SERVICE" "$id" "$secret" \
-				| security -i >/dev/null || die "couldn't save to the Keychain"
+			kc_save "$KC_SERVICE" "$id" "VPN Sync Lightsail access" "$secret" || die "couldn't save to the Keychain"
 			info "saved Lightsail access key $id to the Keychain"
 			;;
 		status)
@@ -689,7 +704,7 @@ aws_cmd() {
 			;;
 		remove)
 			[ -n "$(aws_key_id)" ] || { info "no Lightsail key saved"; return 0; }
-			security delete-generic-password -s "$KC_SERVICE" >/dev/null 2>&1 || die "couldn't remove the key from the Keychain"
+			kc_remove "$KC_SERVICE" || die "couldn't remove the key from the Keychain"
 			info "removed the Lightsail key from the Keychain"
 			;;
 		ip)
