@@ -14,6 +14,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LINUX = sys.platform.startswith("linux")
 MAC_ONLY = unittest.skipIf(LINUX, "about the Mac's own apps, its Keychain or its defaults: on Linux, class Linux says what happens instead")
 SECRET_IN = "the keyring" if LINUX else "the Keychain"
+SECRET_MINE = "this computer's keyring" if LINUX else "this Mac's Keychain"
+THIS = "This computer" if LINUX else "This Mac"
 CLI = os.environ.get("VPNSYNC_CLI", os.path.join(HERE, "..", "vpn-sync"))
 FAKE = tempfile.mkdtemp(prefix="vpnsync-fake.")       # written once: macOS checks each new program
 
@@ -238,6 +240,38 @@ class CLI_(unittest.TestCase):
     def ssh(self, rules):
         self.put(self.fake + "/ssh.json", json.dumps(rules))
 
+    def notified(self):
+        """The notifications that were asked for, one line each as osascript's stand-in logs them (on Linux, made of notify-send's)."""
+        if not LINUX: return self.log("osascript")
+        return ["\t".join(["-e", "on run a", "-e", "display notification (item 1 of a) with title (item 2 of a)", "-e", "end run", f[2], f[1], ""]) for f in (l.split("\t") for l in self.log("notify-send"))]
+
+    def clear_notified(self):
+        p = self.fake + "/" + ("notify-send" if LINUX else "osascript") + ".log"
+        if os.path.exists(p): os.remove(p)
+
+    def prefs_file(self):
+        """Where the app's saved choices are: the stand-in's defaults.json on a Mac, ~/.config/vpn-sync/prefs on Linux."""
+        return self.conf + "/prefs" if LINUX else self.fake + "/defaults.json"
+
+    def saved(self):
+        """What vpn-sync prefs saved, as the Mac's defaults keeps it (on Linux: read back from the file, with the same keys and values)."""
+        if not LINUX: return json.loads(self.get(self.fake + "/defaults.json"))["local.vpn-sync"]
+        out = {}
+        for line in self.get(self.prefs_file()).splitlines():
+            k, v = line.split("=", 1); v = v.replace("\\n", "\n")
+            if k == "AppleLanguages": v = v.split("\n")
+            elif k in ("groupByPerson", "notify", "limitAlerts", "menuBarLimits", "monitoring"): v = v == "1"
+            elif k == "usageWarnAt": v = int(v)
+            elif k == "deviceKinds": v = dict(re.findall(r'"([^"]+)" = (\w+);', v))
+            out[k] = v
+        return out
+
+    def set_language(self, *languages):
+        """What the app has chosen as its language, or this system's: a Mac's (-g) or Linux's (LANGUAGE)."""
+        if LINUX: return {"LANGUAGE": ":".join(l.replace("-", "_") for l in languages)}
+        d = json.loads(self.get(self.fake + "/defaults.json")) if os.path.exists(self.fake + "/defaults.json") else {}
+        d["-g"] = {"AppleLanguages": list(languages)}; self.put(self.fake + "/defaults.json", json.dumps(d)); return {}
+
     def blocked(self, *ways):
         self.put(self.fake + "/blocked", "\n".join(ways))
 
@@ -376,7 +410,7 @@ class Servers(CLI_):
         self.server("tokyo"); self.server("usa", host="203.0.113.2")
         self.put(self.conf + "/backups.json", json.dumps({"folder": "/x", "every": "day", "keep": 5, "skipped": ["tokyo"], "results": {"tokyo": {"file": "a"}, "usa": {"file": "b"}}}))
         for a in (("pin", "tokyo", "tv"), ("pin", "usa", "tv"), ("kind", "tokyo", "tv", "appletv"), ("kind", "usa", "pc", "windows")): self.assertEqual(self.run_cli("prefs", *a)[0], 0)
-        plan = lambda: json.loads(self.get(self.conf + "/backups.json")); look = lambda: json.loads(self.get(self.fake + "/defaults.json"))["local.vpn-sync"]
+        plan = lambda: json.loads(self.get(self.conf + "/backups.json")); look = self.saved
         rc, out = self.run_cli("server", "rename", "tokyo", "osaka"); self.assertEqual(rc, 0, out)
         self.assertEqual(plan()["skipped"], ["osaka"]); self.assertEqual(plan()["results"], {"osaka": {"file": "a"}, "usa": {"file": "b"}})
         self.assertEqual(look(), {"pinned": "osaka/tv\nusa/tv", "deviceKinds": {"osaka/tv": "appleTV", "usa/pc": "windows"}})
@@ -384,8 +418,8 @@ class Servers(CLI_):
         self.assertEqual(plan()["skipped"], []); self.assertEqual(plan()["results"], {"usa": {"file": "b"}})
         self.assertEqual(look(), {"pinned": "usa/tv", "deviceKinds": {"usa/pc": "windows"}})
         # nothing of the kind: nothing is written
-        os.remove(self.fake + "/defaults.json"); os.remove(self.conf + "/backups.json"); self.run_cli("server", "rename", "usa", "home")
-        self.assertFalse(os.path.exists(self.fake + "/defaults.json")); self.assertFalse(os.path.exists(self.conf + "/backups.json"))
+        os.remove(self.prefs_file()); os.remove(self.conf + "/backups.json"); self.run_cli("server", "rename", "usa", "home")
+        self.assertFalse(os.path.exists(self.prefs_file())); self.assertFalse(os.path.exists(self.conf + "/backups.json"))
 
     def test_rename_only_the_capitals(self):
         self.server("tokyo"); os.makedirs(self.home + "/Desktop/tokyo-203.0.113.1"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.1\n")
@@ -443,7 +477,7 @@ class Servers(CLI_):
         (asked,) = self.log("curl"); self.assertEqual(asked.split("\t")[:-1][-1], "https://api.github.com/repos/HenryCooper86/vpn-sync/releases/latest")
         self.assertIn("--proto\t=https\t", asked); self.assertRegex(asked, r"\t-m\t6\t"); self.assertNotRegex(asked, r"(?i)authorization|token|--data|-d\t|-u\t|--user|-K\t|cookie|-e\t")
         self.latest("v1.6.0"); self.put(self.fake + "/curl.log", "")
-        text = "vpn-sync 1.5.0\n  1.6.0 is out (this is 1.5.0): https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0\n  to update: the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it\n"
+        text = "vpn-sync 1.5.0\n  1.6.0 is out (this is 1.5.0): https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0\n  to update: " + ("git pull in VPN Sync's folder and then ./install-linux.sh, as you installed it\n" if LINUX else "the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it\n")
         self.assertEqual(self.run_cli("version", "--latest"), (0, text)); self.assertEqual(self.run_cli("version", "--json", "--latest")[0], 0)
         self.latest("1.5.0"); self.assertEqual(self.run_cli("version", "--latest"), (0, "vpn-sync 1.5.0\n  this is the newest version\n"))
         self.latest("v1.4.0"); self.assertEqual(self.run_cli("version", "--latest"), (0, "vpn-sync 1.5.0\n  this is newer than the newest release (1.4.0)\n"))
@@ -462,11 +496,11 @@ class Servers(CLI_):
 
     def test_doctor_says_when_a_newer_version_is_out(self):
         self.bundle("1.3.0"); self.server("tokyo"); self.ssh([self.answers()])
-        note = "  --  vpn-sync 1.6.0 is out (this is 1.3.0): https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0 (to update: the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it)\n"
+        note = "  --  vpn-sync 1.6.0 is out (this is 1.3.0): https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0 (to update: " + ("git pull in VPN Sync's folder and then ./install-linux.sh, as you installed it" if LINUX else "the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it") + ")\n"
         # not online: nothing is said, and it is as it was
         rc, out = self.run_cli("doctor"); self.assertEqual(rc, 0, out); self.assertNotIn("is out", out); self.assertTrue(out.endswith("\nNothing to fix.\n"), out)
         (asked,) = self.log("curl"); self.assertRegex(asked, r"\t-m\t3\t"); self.assertRegex(asked, r"--connect-timeout\t3\t")
-        self.latest("v1.6.0"); rc, out = self.run_cli("doctor"); self.assertEqual(rc, 0, out); self.assertIn("This Mac\n  ok  vpn-sync 1.3.0\n", out); self.assertIn(note, out); self.assertTrue(out.endswith("\nNothing to fix.\n"), out)
+        self.latest("v1.6.0"); rc, out = self.run_cli("doctor"); self.assertEqual(rc, 0, out); self.assertIn(THIS + "\n  ok  vpn-sync 1.3.0\n", out); self.assertIn(note, out); self.assertTrue(out.endswith("\nNothing to fix.\n"), out)
         self.assertIn({"status": "note", "text": note[6:-1]}, self.json_of("doctor")["sections"][0]["checks"])
         # this version, or a newer one: nothing
         for tag in ("v1.3.0", "v1.2.0"): self.latest(tag); self.assertNotIn("is out", self.run_cli("doctor")[1])
@@ -490,14 +524,14 @@ class Servers(CLI_):
         self.bundle(); self.server("tokyo")
         self.ssh([self.answers(tools="1.2.3", disk="95%", more="REBOOT\t1\n")])
         got = self.json_of("doctor", rc=1); self.assertFalse(got["ok"]); self.assertEqual(got["problems"], 2)
-        self.assertEqual([x["name"] for x in got["sections"]], ["This Mac", "tokyo"])
+        self.assertEqual([x["name"] for x in got["sections"]], [THIS, "tokyo"])
         mac, tokyo = got["sections"]
         self.assertEqual(mac["checks"][0], {"status": "ok", "text": "vpn-sync 1.3.0"})
         self.assertIn({"status": "problem", "text": "server tools 1.2.3, this Mac has 1.3.0: vpn-sync update tokyo tools"}, tokyo["checks"])
         self.assertIn({"status": "problem", "text": "its disk is 95% full"}, tokyo["checks"]); self.assertIn({"status": "note", "text": "needs a reboot to finish an update: vpn-sync reboot tokyo"}, tokyo["checks"])
         self.assertEqual(sum(c["status"] == "problem" for x in got["sections"] for c in x["checks"]), got["problems"])
         self.assertNotIn("to fix", json.dumps(got))
-        self.ssh([self.answers()]); got = self.json_of("doctor", "tokyo"); self.assertTrue(got["ok"]); self.assertEqual([x["name"] for x in got["sections"]], ["This Mac", "tokyo"])
+        self.ssh([self.answers()]); got = self.json_of("doctor", "tokyo"); self.assertTrue(got["ok"]); self.assertEqual([x["name"] for x in got["sections"]], [THIS, "tokyo"])
         self.assertEqual(os.listdir(self.home + "/tmp"), [])       # (nothing of it is left behind)
         # not a server: nothing on stdout, and the same exit code
         rc, out, err = self.run_cli("doctor", "nobody", "--json", split=True); self.assertEqual(rc, 1); self.assertIn("no server named 'nobody'", err)
@@ -514,7 +548,7 @@ class Servers(CLI_):
         rc, out = self.run_cli("doctor")
         self.assertEqual(rc, 0, out)
         self.assertEqual(out.count("  ok  answers at 203.0.113."), 2, out)
-        for line in ("This Mac\n  ok  vpn-sync 1.3.0\n", "  --  the Mac app isn't in /Applications", "  ok  python3", "  ok  an AWS key, for Lightsail", "\ntokyo\n  ok  its SSH key and pinned host key\n",
+        for line in (THIS + "\n  ok  vpn-sync 1.3.0\n", "  --  the Mac app isn't in /Applications" if not LINUX else "  ok  secrets are kept ", "  ok  python3", "  ok  an AWS key, for Lightsail", "\ntokyo\n  ok  its SSH key and pinned host key\n",
                      "  ok  server tools 1.3.0\n  ok  running: openvpn wireguard hysteria2\n  ok  disk 41% used\n  ok  its clock agrees with this Mac's\n"):
             self.assertIn(line, out)
         self.assertTrue(out.endswith("\nNothing to fix.\n"), out); self.assertNotIn("!!", out)
@@ -608,6 +642,7 @@ class Servers(CLI_):
         rc, out = self.run_cli("doctor", "nobody"); self.assertEqual(rc, 1, out); self.assertIn("no server named 'nobody'", out)
         self.assertEqual(self.run_cli("doctor", "--fix")[0], 1)
 
+    @MAC_ONLY
     def test_doctor_on_a_mac_that_isnt_set_up(self):
         rc, out = self.run_cli("doctor", more={"PATH": FAKE + ":/usr/bin:/bin:/usr/sbin:/sbin"})
         self.assertEqual(rc, 1, out)
@@ -694,6 +729,7 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         self.put(app + "/Contents/MacOS/VPNSync", APP); os.chmod(app + "/Contents/MacOS/VPNSync", 0o755)
         return {"VPN_SYNC_APP": app}
 
+    @MAC_ONLY
     def test_reach_is_a_handshake_to_each_port(self):
         self.server("tokyo"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.7\n")
         # without the app, or with one from before this, nothing is run: an older app would open a window
@@ -736,6 +772,7 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         for bad, why in ((("reach", "--notify"), "--notify goes with --interval"), (("reach", "--interval", "5"), "30 seconds or more"), (("reach", "--often"), "usage: vpn-sync reach")):
             rc, out = self.run_cli(*bad, more=app); self.assertEqual(rc, 1, bad); self.assertIn(why, out)
 
+    @MAC_ONLY
     def test_the_mac_app_itself(self):
         app = self.app(); where = app["VPN_SYNC_APP"]
         for words in (("app",), ("app", "status")): self.assertEqual(self.run_cli(*words, more=app), (0, "The Mac app isn't running (vpn-sync app open).\n"))
@@ -748,6 +785,7 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         for bad in (("app", "close"), ("app", "quit", "now")): rc, out = self.run_cli(*bad, more=app); self.assertEqual(rc, 1, bad); self.assertIn("usage: vpn-sync app [open|quit]", out)
         rc, out = self.run_cli("app", "quit"); self.assertEqual(rc, 1); self.assertIn("this needs the Mac app", out)
 
+    @MAC_ONLY
     def test_the_iphones_file(self):
         self.server("tokyo"); self.server("usa"); app = self.app()
         rc, out = self.run_cli("iphone", more=app); self.assertEqual(rc, 0, out); f = self.home + "/Desktop/VPN Sync servers.vpnsync"
@@ -848,16 +886,17 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         self.assertEqual(said, ["watching tokyo: 1 connected (laptop)", "phone [Mum[2J] connected (WireGuard, from 203.0.113.77)", "laptop disconnected (OpenVPN)",
                                 "WireGuard has stopped", "memory is 95% used", "phone [Mum] disconnected (WireGuard)", "WireGuard is running again"])
         # each of those is a notification too, but not where it starts; the words are arguments, never a script
-        notes = [l.split("\t") for l in self.log("osascript")]; self.assertEqual(len(notes), len(said) - 1)
+        notes = [l.split("\t") for l in self.notified()]; self.assertEqual(len(notes), len(said) - 1)
         self.assertEqual(notes[0][-3:-1], ["phone [Mum[2J] connected (WireGuard, from 203.0.113.77)", "VPN Sync: tokyo"]); self.assertNotIn("Mum", " ".join(notes[0][:6]))
-        os.remove(self.fake + "/osascript.log"); self.run_cli("events", "tokyo"); self.assertEqual(self.log("osascript"), [])
+        self.clear_notified(); self.run_cli("events", "tokyo"); self.assertEqual(self.notified(), [])
         rc, out = self.run_cli("events", "tokyo", "--interval", "0"); self.assertEqual(rc, 1); self.assertIn("--interval: 1-999 seconds", out)
         # a server that answers and has nothing to watch says so, once; one that doesn't answer is the one that can't be reached
         self.ssh([["test -x /usr/local/sbin/vpn-status", 1, ""]]); rc, out = self.run_cli("events", "tokyo", "--notify"); self.assertEqual(rc, 1)
-        self.assertIn("tokyo has no server tools yet", out); self.assertNotIn("can't be reached", out); self.assertEqual(self.log("osascript"), [])
+        self.assertIn("tokyo has no server tools yet", out); self.assertNotIn("can't be reached", out); self.assertEqual(self.notified(), [])
         self.ssh([]); self.blocked("203.0.113.1:22", "10.8.0.1:22", "10.7.0.1:22"); rc, out = self.run_cli("events", "tokyo"); self.assertEqual(rc, 1)
         self.assertIn("tokyo can't be reached; trying again until it answers", out)
 
+    @unittest.skipUnless(shutil.which("zsh"), "no zsh here")
     def test_completion_is_set_up_once(self):
         rc, out = self.run_cli("completion", "install"); self.assertEqual(rc, 0, out); f = self.home + "/.zshrc"
         self.assertEqual(self.get(f), "\n# VPN Sync: its commands, your servers and their devices after a tab\nautoload -Uz compinit && compinit\ncommand -v vpn-sync >/dev/null && source <(vpn-sync completion zsh)\n")
@@ -913,13 +952,13 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
     def test_how_things_look_is_the_apps_own(self):
         self.server("tokyo")
         rc, out = self.run_cli("prefs"); self.assertEqual(rc, 0, out)
-        self.assertEqual(out, "Language     this Mac's (English)\nAppearance   auto\nUnits        MB/s\nGrouped      no\nPinned       none\n"
+        self.assertEqual(out, "Language     %s (English)\nAppearance   auto\nUnits        MB/s\nGrouped      no\nPinned       none\n" % ("this system's" if LINUX else "this Mac's") +
                               "Warns        at 80% of a limit\nNotifies     on; about limits: on\nMenu bar     limits on\nLive         on\n"
-                              "Device types worked out from each device's name and VPN app\n(the Mac app's own choices on this Mac: set here, they are set there)\n")
+                              "Device types worked out from each device's name and VPN app\n" + ("(kept in %s)\n" % self.prefs_file() if LINUX else "(the Mac app's own choices on this Mac: set here, they are set there)\n"))
         for a in (("language", "zh"), ("appearance", "dark"), ("units", "bits"), ("group", "on"), ("pin", "tokyo", "tv"), ("pin", "tokyo", "phone"), ("pin", "tokyo", "tv"),
                   ("kind", "tokyo", "tv", "appletv"), ("kind", "tokyo", "phone", "android")):
             rc, out = self.run_cli("prefs", *a); self.assertEqual(rc, 0, out)
-        def saved(): return json.loads(self.get(self.fake + "/defaults.json"))["local.vpn-sync"]
+        saved = self.saved
         self.assertEqual(saved(), {"AppleLanguages": ["zh-Hans"], "appearance": "dark", "rateUnit": "bits", "groupByPerson": True, "pinned": "tokyo/phone\ntokyo/tv",
                                    "deviceKinds": {"tokyo/tv": "appleTV", "tokyo/phone": "androidPhone"}})
         rc, out = self.run_cli("prefs")
@@ -929,8 +968,8 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
             rc, out = self.run_cli("prefs", *a); self.assertEqual(rc, 0, out)
         self.assertEqual(saved(), {"appearance": "auto", "rateUnit": "bytes", "groupByPerson": False, "pinned": "tokyo/phone", "deviceKinds": {"tokyo/phone": "androidPhone"}})
         # with no choice in the app, the first of this Mac's languages that VPN Sync speaks
-        d = json.loads(self.get(self.fake + "/defaults.json")); d["-g"] = {"AppleLanguages": ["ja-JP", "zh-Hans-CN", "en-US"]}; self.put(self.fake + "/defaults.json", json.dumps(d))
-        self.assertIn("Language     this Mac's (Chinese)\n", self.run_cli("prefs")[1])
+        more = self.set_language("ja-JP", "zh-Hans-CN", "en-US")
+        self.assertIn("Language     %s (Chinese)\n" % ("this system's" if LINUX else "this Mac's"), self.run_cli("prefs", more=more)[1])
         for bad, why in ((("language", "fr"), "usage: vpn-sync prefs language"), (("pin", "nobody", "tv"), "no server named 'nobody'"), (("pin", "tokyo", "a b"), "device name"),
                          (("pin", "tokyo", "tv", "on"), "usage: vpn-sync prefs pin"), (("kind", "tokyo", "tv", "fridge"), "usage: vpn-sync prefs kind"), (("units",), "usage: vpn-sync prefs units"),
                          (("group", "maybe"), "usage: vpn-sync prefs group"), (("appearance", "pink"), "usage: vpn-sync prefs appearance"), (("what",), "usage: vpn-sync prefs")):
@@ -971,13 +1010,15 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         self.assertEqual(self.run_cli("show", "tokyo", "phone", "--copy", "wireguard"), (0, "copied phone's wireguard profile\n")); self.assertEqual(self.get(self.fake + "/clip"), "[Interface]\n")
         rc, out = self.run_cli("show", "tokyo", "phone", "--copy"); self.assertEqual(rc, 1); self.assertIn("which one? phone has: openvpn", out)
         self.assertEqual(self.run_cli("show", "tokyo", "tv", "--copy"), (0, "copied tv's tuic link\n")); self.assertEqual(self.get(self.fake + "/clip"), "tuic://t\n")
+        # (not on Linux: there are no such apps; class Linux says what it does)
         # a profile into its app on this Mac, as the app's "Import … Profile on This Mac": with the app when it is there, else as macOS opens the file
-        apps = os.path.join(self.home, "Apps"); os.makedirs(apps + "/WireGuard.app"); os.remove(self.fake + "/open.log")
-        self.assertEqual(self.run_cli("show", "tokyo", "phone", "--import", "wireguard", more={"VPNSYNC_APPS_DIR": apps}), (0, "opened phone's wireguard profile in WireGuard\n"))
-        self.assertEqual(self.run_cli("show", "tokyo", "phone", "--import", "OpenVPN", more={"VPNSYNC_APPS_DIR": apps}), (0, "opened phone's openvpn profile\n"))
-        self.assertEqual(self.log("open"), ["-a %s/WireGuard.app %s/WireGuard/phone.conf" % (apps, d), d + "/OpenVPN/phone.ovpn"])
-        os.makedirs(apps + "/OpenVPN Connect/OpenVPN Connect.app"); os.remove(self.fake + "/open.log"); self.run_cli("show", "tokyo", "phone", "--import", "openvpn", more={"VPNSYNC_APPS_DIR": apps})
-        self.assertEqual(self.log("open"), ["-a %s/OpenVPN Connect/OpenVPN Connect.app %s/OpenVPN/phone.ovpn" % (apps, d)])
+        if not LINUX:
+            apps = os.path.join(self.home, "Apps"); os.makedirs(apps + "/WireGuard.app"); os.remove(self.fake + "/open.log")
+            self.assertEqual(self.run_cli("show", "tokyo", "phone", "--import", "wireguard", more={"VPNSYNC_APPS_DIR": apps}), (0, "opened phone's wireguard profile in WireGuard\n"))
+            self.assertEqual(self.run_cli("show", "tokyo", "phone", "--import", "OpenVPN", more={"VPNSYNC_APPS_DIR": apps}), (0, "opened phone's openvpn profile\n"))
+            self.assertEqual(self.log("open"), ["-a %s/WireGuard.app %s/WireGuard/phone.conf" % (apps, d), d + "/OpenVPN/phone.ovpn"])
+            os.makedirs(apps + "/OpenVPN Connect/OpenVPN Connect.app"); os.remove(self.fake + "/open.log"); self.run_cli("show", "tokyo", "phone", "--import", "openvpn", more={"VPNSYNC_APPS_DIR": apps})
+            self.assertEqual(self.log("open"), ["-a %s/OpenVPN Connect/OpenVPN Connect.app %s/OpenVPN/phone.ovpn" % (apps, d)])
         for bad in (("--import",), ("--import", "reality"), ("--import", "wireguard", "x")):
             rc, out = self.run_cli("show", "tokyo", "phone", *bad); self.assertEqual(rc, 1, bad); self.assertIn("--import openvpn|wireguard", out)
         rc, out = self.run_cli("show", "tokyo", "tv", "--import", "wireguard"); self.assertEqual(rc, 1); self.assertIn("tv has no wireguard here", out)
@@ -1985,7 +2026,7 @@ class Backup(CLI_):
     def test_every_server_into_one_folder(self):
         self.server("tokyo"); self.server("usa"); self.ssh([["vpn-backup create", 0, "@" + self.archive()]])
         rc, out = self.run_cli("backups"); self.assertEqual(rc, 0, out)
-        self.assertIn("No folder for backups yet", out); self.assertIn("No passphrase in the Keychain yet: vpn-sync backups passphrase", out)
+        self.assertIn("No folder for backups yet", out); self.assertIn("No passphrase in %s yet: vpn-sync backups passphrase" % SECRET_IN, out)
         self.assertRegex(out, r"tokyo +no backup yet\n"); self.assertEqual(self.log("ssh"), [])
         rc, out = self.run_cli("backups", "now"); self.assertNotEqual(rc, 0); self.assertIn("no folder for backups yet", out)
         rc, out = self.run_cli("backups", "now", "--folder", self.home + "/nowhere"); self.assertNotEqual(rc, 0); self.assertIn("isn't there", out)
@@ -2074,8 +2115,9 @@ class Backup(CLI_):
         # without a passphrase, what runs by itself asks for nothing
         os.remove(self.fake + "/keychain-vpn-sync-backups"); self.run_cli("backups", "set", "--every", "week")
         self.put(self.conf + "/backups.json", json.dumps(dict(plan(), results={})))
-        rc, out = self.run_cli("backups", "now", "--due", stdin=pw + "\n"); self.assertEqual(rc, 1); self.assertIn("no passphrase for backups in this Mac's Keychain: vpn-sync backups passphrase", out)
+        rc, out = self.run_cli("backups", "now", "--due", stdin=pw + "\n"); self.assertEqual(rc, 1); self.assertIn("no passphrase for backups in %s: vpn-sync backups passphrase" % SECRET_MINE, out)
 
+    @MAC_ONLY
     def test_by_itself_is_launchds(self):
         self.server("tokyo"); d = self.folder(); agent = self.home + "/Library/LaunchAgents/com.vpnsync.backups.plist"
         for ready, why in ((lambda: None, "no folder for backups yet"), (lambda: self.run_cli("backups", "set", "--folder", d), "say how often first"),
@@ -2115,6 +2157,7 @@ class Backup(CLI_):
         rc, out = self.run_cli("backups", "now", "--due"); self.assertEqual(rc, 0, out); new = plan()["results"]["tokyo"]["file"]
         self.assertEqual(sorted(os.listdir(d)), sorted([new, "VPNSync-tokyo-2099-01-02-0900.vpnbackup", "notes.txt"])); self.assertNotIn("2099", new)
 
+    @MAC_ONLY
     def test_on_already_stays_on(self):
         self.server("tokyo"); d = self.folder(); self.put(self.fake + "/keychain-vpn-sync-backups", self.PW)
         self.run_cli("backups", "set", "--folder", d, "--every", "day")
@@ -2273,9 +2316,9 @@ class Calls(CLI_):
         """what the server's shell makes of it"""
         assert tool in cmd, cmd
         out = []
-        for sh in ("/bin/sh", "/bin/bash", "/bin/zsh"):
+        for sh in [x for x in ("/bin/sh", "/bin/bash", "/bin/zsh") if os.path.exists(x)]:
             out.append(subprocess.run([sh, "-c", cmd.replace("/usr/local/sbin/" + tool, "printf '%s\\0'")], stdout=subprocess.PIPE, check=True, env={"PATH": "/usr/bin:/bin"}).stdout.decode().split("\0")[:-1])
-        self.assertEqual(out[0], out[1]); self.assertEqual(out[0], out[2])
+        for other in out[1:]: self.assertEqual(out[0], other)
         return out[0]
 
 
@@ -2408,10 +2451,10 @@ class Devices(Calls):
         self.assertEqual(self.run_cli("prefs", "warn", "off")[0], 0); self.assertNotIn("near its limit", self.run_cli("limit", "tokyo", "old")[1])
         for name, key in (("notify", "notify"), ("limit-notify", "limitAlerts"), ("menubar", "menuBarLimits"), ("live", "monitoring")):
             rc, out = self.run_cli("prefs", name, "off"); self.assertEqual(rc, 0, out); self.assertIn(": off. The app has it after it's opened again.", out)
-            self.assertIs(json.loads(self.get(self.fake + "/defaults.json"))["local.vpn-sync"][key], False)
-            self.assertEqual(self.run_cli("prefs", name, "on")[0], 0); self.assertIs(json.loads(self.get(self.fake + "/defaults.json"))["local.vpn-sync"][key], True)
+            self.assertIs(self.saved()[key], False)
+            self.assertEqual(self.run_cli("prefs", name, "on")[0], 0); self.assertIs(self.saved()[key], True)
             for bad in ((), ("maybe",), ("on", "x")): self.assertEqual(self.run_cli("prefs", name, *bad)[0], 1, (name, bad))
-        self.assertEqual(json.loads(self.get(self.fake + "/defaults.json"))["local.vpn-sync"]["usageWarnAt"], 0)
+        self.assertEqual(self.saved()["usageWarnAt"], 0)
         self.run_cli("prefs", "notify", "off"); out = self.run_cli("prefs")[1]
         for line in ("Warns        only when a limit is reached", "Notifies     off; about limits: on", "Menu bar     limits on", "Live         on"): self.assertIn(line, out)
         for bad in ((), ("60",), ("80", "x")): self.assertEqual(self.run_cli("prefs", "warn", *bad)[0], 1, bad)
@@ -2883,7 +2926,7 @@ class Networks(Calls):
         self.ssh([["test -x", 0, ""], ["vpn-report networks", 0, self.TEXT]]); self.run_cli("networks", "tokyo")
         cmd = self.cmds("vpn-report networks")[0].replace("/usr/local/sbin/vpn-report", "printf '%s '")
         for client, want in (("198.51.100.7 5022 22", "198.51.100.7"), ("2001:db8::1 1 22", "2001:db8::1"), (None, "x")):
-            for sh in ("/bin/sh", "/bin/bash", "/bin/zsh"):
+            for sh in [x for x in ("/bin/sh", "/bin/bash", "/bin/zsh") if os.path.exists(x)]:
                 env = {"PATH": "/usr/bin:/bin"}
                 if client: env["SSH_CLIENT"] = client
                 self.assertEqual(subprocess.run([sh, "-c", cmd], stdout=subprocess.PIPE, universal_newlines=True, env=env).stdout, "networks --at %s " % want)
@@ -3656,10 +3699,11 @@ class Linux(CLI_):
     what is about the Mac's own apps, the clipboard, notifications, dates. (Everything else is the tests of the other classes.)"""
     AWS_ID, AWS_SECRET = "AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
     DOCTOR = {"VPNSYNC_NO_LATEST": "1"}
+    PW, folder = Backup.PW, Backup.folder
 
     def path_without(self, *names):
         """A PATH of the stand-ins and the system's programs, but for these."""
-        d = os.path.join(self.tmp.name, "path-without"); os.makedirs(d, exist_ok=True)
+        d = tempfile.mkdtemp(dir=self.tmp.name, prefix="path-without-")
         for src in (FAKE, "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"):
             if not os.path.isdir(src): continue
             for n in os.listdir(src):
@@ -3719,7 +3763,7 @@ class Linux(CLI_):
         rc, out = self.run_cli("prefs"); self.assertEqual(rc, 0, out)
         self.assertEqual(out, "Language     this system's (English)\nAppearance   auto\nUnits        MB/s\nGrouped      no\nPinned       none\n"
                               "Warns        at 80% of a limit\nNotifies     on; about limits: on\nMenu bar     limits on\nLive         on\n"
-                              "Device types worked out from each device's name and VPN app\n(kept in %s)\n" % f)
+                              "Device types worked out from each device's name and VPN app\n(kept in " + f + ")\n")
         self.assertFalse(os.path.exists(f)); self.assertIn("(Chinese)", self.run_cli("prefs", more={"LANG": "zh_CN.UTF-8"})[1])
         for a in (("language", "zh"), ("appearance", "dark"), ("units", "bits"), ("group", "on"), ("pin", "tokyo", "tv"), ("pin", "tokyo", "phone"), ("pin", "tokyo", "tv"),
                   ("kind", "tokyo", "tv", "appletv"), ("kind", "tokyo", "phone", "android"), ("warn", "off"), ("notify", "off")):
@@ -3753,12 +3797,12 @@ class Linux(CLI_):
         service, timer = self.get(unit + ".service"), self.get(unit + ".timer")
         self.assertIn('ExecStart="%s" backups now --due\n' % os.path.realpath(CLI), service); self.assertIn("Type=oneshot\n", service); self.assertIn("StandardOutput=append:%s/backups.log\n" % self.conf, service)
         self.assertNotIn("Environment=", service); self.assertIn("OnUnitActiveSec=1h\n", timer); self.assertIn("WantedBy=timers.target\n", timer)
-        self.assertEqual(self.log("systemctl"), ["--user show-environment ", "--user daemon-reload ", "--user enable --now vpn-sync-backups.timer "])
+        self.assertEqual(self.log("systemctl"), ["--user show-environment", "--user daemon-reload", "--user enable --now vpn-sync-backups.timer"])
         self.assertIn("by a systemd timer", self.run_cli("backups")[1]); self.assertIn("on:", self.run_cli("backups", "auto", "status")[1])
         n = len(self.log("systemctl")); rc, out = self.run_cli("backups", "auto", "on"); self.assertEqual(rc, 0, out); self.assertIn("on already", out)
         self.assertNotIn("enable", " ".join(self.log("systemctl")[n:]))
         rc, out = self.run_cli("backups", "auto", "off"); self.assertEqual(rc, 0, out); self.assertEqual([os.path.exists(unit + e) for e in (".timer", ".service")], [False, False])
-        self.assertIn("--user disable --now vpn-sync-backups.timer ", self.log("systemctl")); self.assertEqual(self.run_cli("backups", "auto", "status"), (0, "off\n"))
+        self.assertIn("--user disable --now vpn-sync-backups.timer", self.log("systemctl")); self.assertEqual(self.run_cli("backups", "auto", "status"), (0, "off\n"))
         self.assertEqual(os.listdir(self.home + "/.config/systemd/user"), [])                  # (what it added, it took away)
         rc, out = self.run_cli("backups", "auto", "on", more={"VPN_SYNC_CONFIG_DIR": self.conf}); self.assertEqual(rc, 0, out)
         self.assertIn('Environment="VPN_SYNC_CONFIG_DIR=%s"\n' % self.conf, self.get(unit + ".service"))
@@ -3811,10 +3855,10 @@ class Linux(CLI_):
 
     def test_dates_and_sizes(self):
         h = self.conf + "/history.log"
-        self.put(h, "2026-12-01T10:00:00Z start vpn-sync usage tokyo\n2026-12-01T22:30:15Z start vpn-sync doctor (background)\nnot a time start vpn-sync x\n")
-        self.assertEqual(self.run_cli("history", more={"TZ": "Asia/Shanghai"}), (0, "2026-12-01 18:00  vpn-sync usage tokyo\n"))
+        self.put(h, "2026-12-01T10:00:00Z start vpn-sync usage tokyo\n2026-12-01T22:30:15Z start vpn-sync doctor (background)\ngarbage start vpn-sync x\n")
+        self.assertEqual(self.run_cli("history", more={"TZ": "Asia/Shanghai"}), (0, "2026-12-01 18:00  vpn-sync usage tokyo\ngarbage  vpn-sync x\n"))
         self.assertEqual(self.run_cli("history", "--all", more={"TZ": "America/Santiago"})[1].splitlines()[:2], ["2026-12-01 07:00  vpn-sync usage tokyo", "2026-12-01 19:30  vpn-sync doctor (background)"])
-        self.assertEqual(self.run_cli("history", "--all", more={"TZ": "UTC"})[1].splitlines()[2], "not a time  vpn-sync x")                              # (what isn't a time is shown as it is)
+        self.assertEqual(self.run_cli("history", "--all", more={"TZ": "UTC"})[1].splitlines()[2], "garbage  vpn-sync x")                              # (what isn't a time is shown as it is)
         # a history over 2 MB is cut to its last megabyte by the next command typed in a terminal
         self.put(h, "".join("2026-12-01T10:00:00Z start vpn-sync line %06d %s\n" % (i, "x" * 60) for i in range(26000))); self.assertGreater(os.path.getsize(h), 2000000)
         pid, fd = pty.fork()
