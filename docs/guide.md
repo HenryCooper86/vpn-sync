@@ -264,8 +264,8 @@ What VPN Sync does in a provider's firewall is kept narrow:
 - A server without a firewall at its provider is left as it is: VPN Sync doesn't make one.
 - When the firewall also guards other servers (a Vultr firewall group, a DigitalOcean firewall given to a tag, a
   Hetzner firewall on several servers), it names them and asks before it changes anything. Add `--yes` to say yes
-  ahead, for a script. Without a yes nothing in that firewall changes: a port change stops before it starts, and a
-  stop leaves the ports open, and says so. A port that another of your servers behind it uses stays open.
+  ahead, for a script. Without a yes nothing in that firewall changes: a port change stops before it starts (and
+  before its snapshot, so none is paid for), and a stop leaves the ports open, and says so. A port that another of your servers behind it uses stays open.
 
 What the tokens can reach: a Hetzner token reaches every server of its project, and a Vultr key the whole account.
 A DigitalOcean token can have only the scopes VPN Sync needs (`vpn-sync cloud policy digitalocean` lists them).
