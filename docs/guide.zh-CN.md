@@ -2,7 +2,7 @@
 
 # VPN Sync 指南
 
-[查看](#查看) · [控制](#控制) · [配置文件](#配置文件与-ip-变化) · [被封锁的网络](#被封锁的网络) · [附加组件](#附加组件) · [订阅](#订阅) · [备份](#备份与迁移) · [Lightsail](#aws-lightsail) · [iPhone 和 iPad](#iphone-和-ipad) · [设置](#设置) · [命令行](#命令行) · [三种用法](#三种用法) · [工作原理](#工作原理) · [隐私](#隐私与安全) · [限制](#需要知道的限制)
+[查看](#查看) · [控制](#控制) · [配置文件](#配置文件与-ip-变化) · [被封锁的网络](#被封锁的网络) · [附加组件](#附加组件) · [订阅](#订阅) · [备份](#备份与迁移) · [Lightsail](#aws-lightsail) · [Hetzner、DigitalOcean、Vultr](#hetznerdigitalocean-和-vultr) · [iPhone 和 iPad](#iphone-和-ipad) · [设置](#设置) · [命令行](#命令行) · [三种用法](#三种用法) · [工作原理](#工作原理) · [隐私](#隐私与安全) · [限制](#需要知道的限制)
 
 ## 查看
 
@@ -30,7 +30,7 @@
 - **上网时段：** 设备可以上网的时间，每周最多 7 段。时段之外会暂停，到时间自动恢复。**恢复**可让它上网到下一个时段开始。
 - **更换密钥：** 手机丢失时使用。旧配置文件、订阅地址和设置链接会立即在所有 VPN 上失效；限额、人员、标签等保留。
 - **服务：** 启动、停止或重启每种 VPN，或重启服务器。每次都会先询问。
-- **端口：** 将 OpenVPN、WireGuard 或 Reality 换到其他端口。服务器、防火墙、所有配置文件和 Lightsail 防火墙会一并修改。
+- **端口：** 将 OpenVPN、WireGuard 或 Reality 换到其他端口。服务器、防火墙、所有配置文件和云服务商的防火墙（Lightsail、Hetzner、DigitalOcean 或 Vultr）会一并修改。
 - **OpenVPN 第二个端口：** 例如在 TCP 443 之外再加 UDP 1194。新的配置文件会同时列出两个端口，第一个没有响应时，客户端可以尝试第二个。旧的配置文件仍然可用。
 - **服务器提醒**（设置 → 提醒）：每台服务器可以自行通过 ntfy、Telegram 或 Webhook 给你发消息，Mac、iPhone 和 iPad 关机时也可以：VPN 故障或恢复、服务器重启、IP 变化、内存或磁盘超过 90%、设备达到限额或最后一天，以及订阅停止或其证书未能续期。设置之前保持关闭。服务器挂起或断网时无法自己说一声，所以一台服务器可以**监视**另一台（每台服务器一个勾选框，“… 停止响应时也通知我”，或 `vpn-sync alerts <server> watch <other>`）：它每分钟敲一次对方的 SSH 端口，连续 3 次没有响应时，通过自己的提醒告诉你，恢复响应时也会说。私有网络上的服务器由它所经由的那台来监视。**心跳**（`vpn-sync alerts <server> heartbeat <https address>`）让服务器每 5 分钟获取一次某个地址，适合 healthchecks.io 或 Uptime Kuma 推送监控这类在心跳停止时通知你的服务；不设置提醒也能用。`vpn-sync doctor` 会发现地址已过期的监视，以及设有提醒的服务器之间没有互相监视的情况。
 
@@ -65,7 +65,7 @@
 - **交换文件：** 适合内存只有 512 MB 或 1 GB 且没有交换空间的服务器。用 1 GB 磁盘空间充当内存，服务器自身的更新就不会把内存用完而导致服务器停止响应。服务器需要它时，“维护”中会有提示。服务器原有的交换空间不会被改动。
 - **AmneziaWG** 是更难被识别的 WireGuard，每台设备有用于 AmneziaWG 应用的配置文件和二维码。需要 Ubuntu 22.04 或更新版本、900 MB 内存（含交换空间），且未启用 Secure Boot。安装时会编译内核模块，约需 5 分钟，期间对该服务器的其他更改会等待或提示稍后再试。
 - Hysteria2、Shadowsocks 和 TUIC 由 sing-box 运行，每台设备都有链接和二维码。Hysteria2 和 TUIC 使用服务器自己的证书，没有任何机构认识它，所以它们的链接会让应用跳过这项检查。链接里同时写明了证书本身（`pinSHA256`）：能把服务器与它绑定的应用，不会把别的服务器当成你的。Hysteria 自己的应用可以，使用订阅配置文件的基于 Clash Meta 的应用也可以；做不到的应用照旧。无论如何，Hysteria2 的混淆密码都能挡住陌生人。
-- **端口跳跃**（**+** 中 Hysteria2 一栏）：一段 UDP 端口（默认 20000-20199）都通向 Hysteria2 自己的端口，并写在它的链接里，适合会对单个端口限速的网络。开启之前保持关闭。不在 Lightsail 上时，请在服务商的防火墙中开放这段端口。
+- **端口跳跃**（**+** 中 Hysteria2 一栏）：一段 UDP 端口（默认 20000-20199）都通向 Hysteria2 自己的端口，并写在它的链接里，适合会对单个端口限速的网络。开启之前保持关闭。在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上，这段端口会自动在它们的防火墙中开放；在其他服务商那里，请自己开放。
 - **你自己的脚本：** 以 root 身份运行之前会先给你看。之后 VPN Sync 会管理它添加的服务和端口。
 - 移除附加组件会删除它安装的内容，并恢复它改过的设置。它带来的软件包可能会留下，自定义脚本的文件也会保留。
 
@@ -73,7 +73,7 @@
 
 每台设备一个 https 地址，包含它的 Reality、Hysteria2、Shadowsocks 和 TUIC 服务器。Shadowrocket、Stash、Hiddify、Streisand 或 V2Box 会自动重新读取，新增的服务器和更改的链接无需再发送。读取 Clash 配置的应用还会让中国网站直连。
 
-- **开启**（每台服务器）：点按服务旁边的 **+**，选择**订阅** → **开启…**。服务器会创建 Let's Encrypt 账户并为其 IP 获取证书。需要 TCP 80 和 8446，在 Lightsail 上会自动开放。
+- **开启**（每台服务器）：点按服务旁边的 **+**，选择**订阅** → **开启…**。服务器会创建 Let's Encrypt 账户并为其 IP 获取证书。需要 TCP 80 和 8446，在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上会自动开放。
 - **设备的地址：** 在 Mac 上选择设备菜单中的**订阅地址…**，或在 iPhone 上打开设备页面：二维码、复制，以及**新地址…**（旧地址随即失效）。
 - 地址中带有服务器的 IP。使用静态 IP 时保持不变；否则 IP 变化后地址也会改变。开启动态 DNS 后，地址里是域名，并带有该域名的证书，不会再变。开启或关闭动态 DNS 会让每个地址变一次（新证书就位后，旧地址失效）。
 - **一次性设置链接**（Mac 上与地址在一起，iPhone 上在设备页面）：一个包含设备配置文件、二维码和所需应用的页面，支持中英文。在 1 小时到 7 天内可以打开一次，打开后保留 15 分钟。打开需要点按，因此聊天应用的预览不会用掉它。**收回**会使其失效。
@@ -110,6 +110,35 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 - **防火墙：** 安装、迁移或移除 VPN 时，端口会随之开放和关闭。
 
 这个密钥可以读取实例及其流量、启动和停止实例、更改防火墙端口、绑定静态 IP，以及创建和删除快照。它不能创建或删除实例。
+
+## Hetzner、DigitalOcean 和 Vultr
+
+在 Hetzner Cloud、DigitalOcean 或 Vultr 上的服务器，也能得到和 Lightsail 上一样的帮助。目前通过命令行和终端菜单使用（Mac 和 iPhone 应用里的界面以后再加）。告诉 VPN Sync 服务器在哪里，再给它一个该服务商的 API 令牌：
+
+```
+vpn-sync cloud token set hetzner                 asks for the token (or reads it from stdin)
+vpn-sync cloud list hetzner                      the servers the token reaches, with their ids
+vpn-sync server edit tokyo --provider hetzner --provider-id 42
+```
+
+`vpn-sync cloud policy hetzner`（或 `digitalocean`、`vultr`）会说明令牌需要哪些权限，以及在哪里创建。每家服务商一个令牌，和 Lightsail 密钥一样保存在钥匙串中。它不会写进文件，不会显示出来，也不会出现在其他程序看得到的命令行里。保存时，VPN Sync 会先问服务商是否接受它；被拒绝的令牌不会保存。
+
+之后，`vpn-sync cloud` 对这台服务器做的事，和 `vpn-sync aws` 在 Lightsail 上做的一样，用的词也一样。对 Lightsail 上的服务器，`vpn-sync cloud` 直接运行 `vpn-sync aws`：
+
+- **启动和停止：** `cloud stop`、`cloud start`、`cloud restart`、`cloud state`。停止时会关闭 VPN Sync 在服务商防火墙中打开的 VPN 端口，启动时再打开。服务器 2 分钟后还没关机，重启会直接切断电源。在 Vultr 上，停止总是强制停止：它的 API 没有别的方式。
+- **地址不变：** 这三家在停止和启动之后都保留地址，所以不需要设置静态 IP。`cloud static-ip` 会这样说明；VPN Sync 查到的 IP 只在旧地址没有响应时才用。
+- **快照：** 和 Lightsail 一样，安装或更改端口之前创建一个，只保留最新完成的。回滚需要在服务商的控制台手动操作。服务商会对快照收费。
+- **流量额度：** 在 Hetzner 和 Vultr 上，本月出站流量与套餐的对比。那里只有出站流量计入额度。Hetzner 按它的计费月计算，VPN Sync 把它当作日历月。DigitalOcean 的额度是整个账户共用的，它的 API 没有单个 droplet 的额度，所以 `cloud allowance` 会这样说明。
+- **防火墙：** 安装、迁移或移除 VPN 时，端口会在服务商放在服务器前面的防火墙中随之开放和关闭（Hetzner 防火墙、DigitalOcean 云防火墙、Vultr 防火墙组）。`cloud firewall` 会列出这些防火墙、它们的规则，以及它们还保护哪些服务器。
+
+VPN Sync 在服务商防火墙中做的事被限制得很窄：
+
+- 它只会删除 VPN Sync 自己添加的规则。在 Hetzner 和 Vultr 上，这些规则的说明里写着；DigitalOcean 的规则没有地方写，所以这台 Mac 把自己添加的规则记在 `~/.config/vpn-sync/cloud-rules` 中。
+- 它从不碰 SSH 用来进入的规则，也不碰第二个 SSH 端口的规则。
+- 服务器在服务商那里没有防火墙时，保持原样：VPN Sync 不会创建防火墙。
+- 防火墙同时保护其他服务器时（Vultr 防火墙组、按标签应用的 DigitalOcean 防火墙、用在几台服务器上的 Hetzner 防火墙），它会先说出是哪些服务器，并在更改之前询问。脚本里可以加 `--yes`，事先表示同意。没有同意时，这个防火墙里什么都不会变：更改端口会在开始之前停下，停止服务器时端口保持开放，并都会说明。你在它后面的另一台服务器还在用的端口，会保持开放。
+
+令牌能碰到什么：Hetzner 令牌能碰到它所在项目的所有服务器，Vultr 密钥能碰到整个账户。DigitalOcean 令牌可以只给 VPN Sync 需要的权限范围（`vpn-sync cloud policy digitalocean` 会列出）。Vultr 的密钥只能从它的访问控制中列出的地址使用，所以要把这台 Mac 的地址加进去。
 
 ## iPhone 和 iPad
 
@@ -167,11 +196,15 @@ vpn-sync addon <server> hop hysteria2 on [from-to] | off
 vpn-sync sub <server> on --accept-tos | off | link <device> | push <device> <other-server>
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 vpn-sync server add | edit | install | list | remove | rename
+vpn-sync server edit <server> --provider hetzner|digitalocean|vultr|none --provider-id <id>    where it is
 vpn-sync server uninstall <server> [--dry-run] [--with-addons]    take VPN Sync off a server; its VPNs stay
 vpn-sync server install <server> --reality also install VLESS + Reality
 vpn-sync aws state | stop | start | allowance | static-ip | snapshot <server>
 vpn-sync aws restart | console <server>    stop it and start it again; its page at Lightsail
 vpn-sync aws policy                        the permissions the Lightsail key needs
+vpn-sync cloud token set | remove <provider> | status    a Hetzner, DigitalOcean or Vultr token, in the Keychain
+vpn-sync cloud list | policy <provider>    the servers a token reaches; what it needs
+vpn-sync cloud state | stop | start | restart | allowance | snapshot | snapshots | firewall <server>
 vpn-sync reboot <server>
 vpn-sync tui                               every command here from menus, in the terminal
 vpn-sync live <server> [--once]            who's connected and how fast, as a table that updates
@@ -197,9 +230,11 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
 
 - **`vpn-sync doctor`**：出问题时先运行它。它会检查这台 Mac（命令、应用、AWS 密钥）和每台服务器：SSH 密钥和已固定的主机密钥、是否有响应、服务器工具的版本、已停止的服务、磁盘是否已满、时钟是否偏差、内存小且没有交换空间，以及待安装的更新。标有 `!!` 的行需要处理，行尾给出对应的命令；`--` 是建议。它不会做任何更改。有更新的 VPN Sync 发布时，它也会以建议的形式告诉你（见**它还会连接**）。
 - **`vpn-sync version --latest`** 告诉你这是不是最新的 VPN Sync：它向 GitHub 的公开发布列表查询最新的一版，限时 6 秒，并说明哪个版本已发布、它的发布页面，以及如何更新（按你当初的安装方式：从那个页面下载应用，或 `brew upgrade vpn-sync`，或在 VPN Sync 的文件夹中运行 `git pull`，然后 `./install-mac.sh`）。离线时它会显示版本、说明无法查询，并以 1 退出。加 `--json` 时：`{version, latest, newer, url, error}`；已是最新时，`newer` 和 `url` 为 `null`；无法查询 GitHub 时，`latest`、`newer` 和 `url` 为 `null`，并带有 `error`。
+- **`vpn-sync cloud`** 输出应用能读取的内容：和 `vpn-sync aws` 一样的 `STATE=`、`IP=`、`STATIC_IP=`、`REQUESTED=`、`PORTS_CLOSED=` 等，以及字段之间用制表符分隔的 `SERVER`、`SNAPSHOT`、`FIREWALL`、`RULE` 和 `TOKEN` 行；服务商没有的功能输出 `UNSUPPORTED=static-ip`（或 `allowance`、`list`）。防火墙同时保护其他服务器而又没有得到同意时，会输出 `FIREWALL_SHARED=`，带上它的 ID、名称和其他服务器；这时更改端口以退出码 3 结束。
 - **`vpn-sync server uninstall <server>`** 把 VPN Sync 从服务器上撤下，设备正在使用的连接一个都不会断。OpenVPN 和 WireGuard 原样保留，配置文件也在。VLESS + Reality 和 VPN Sync 安装的附加组件也一样：它们继续运行，只是不再有人管理。被拿掉的是 VPN Sync 加在它们周围的东西：它的工具和定时任务、防火墙拦截和限速（已暂停和已限速的设备恢复自由）、计数器、限额和报告数据、第二个 SSH 端口、提醒设置、用于端口检查的 WireGuard 对端，以及它的设置。**订阅也会一起去掉：每个订阅地址都会失效。** `--dry-run` 列出会拿掉什么、保留什么，不做任何更改；在终端里它会显示这份清单，并在继续之前询问（`--yes` 则不问）。`--with-addons` 还会移除 Reality 和 VPN Sync 安装的附加组件，各自用它自己的卸载方式（绝不动 OpenVPN 或 WireGuard）。`/root/vpn-sync-backups` 中的备份保留。这台 Mac 保留服务器的条目和配置文件：`vpn-sync server remove` 会忘掉它，**配置…** 或 `vpn-sync server install` 会把工具装回去。可以重复运行；有东西没能拿掉时它会说明，这个工具会留着以便再试。
 - **`--json`** 与 `server list`、`usage`、`limits`、`online`、`ports`、`doctor`、`version` 和 `update <server> status` 一起使用时，会在标准输出打印一个 JSON 文档，供脚本使用：名称用 snake_case，大小以字节为单位，时间用纪元秒，未知的内容为 `null`。消息和进度输出到 stderr，退出码与不加该选项时相同：有多台服务器时，没有响应的那台在原位显示为 `{"name", "error"}`，退出码为 1。
-  - `server list`：`{"servers": [{name, host, last_ip, user, jump}]}`
+  - `server list`：`{"servers": [{name, host, last_ip, user, jump, provider, provider_id}]}`：`provider` 是
+    `lightsail`、`hetzner`、`digitalocean`、`vultr` 或 `null`
   - `usage`：`{"servers": [{name, at, day, devices, people, uncounted}]}`，`at` 是报告的时间，`day` 是服务器的日期。设备是 `{name, label, person, today_down_bytes, today_up_bytes, month_down_bytes, month_up_bytes, limit, paused, expires, expires_of_person, hours, cap}`：`limit` 是 `{daily_bytes, monthly_bytes, action}`（0：没有），`paused` 是 `{reason, since, person}`，`cap` 是 `{down_kbit, up_kbit}`，`expires` 是它的最后一天或其所属人员的最后一天，以先到者为准（此时 `expires_of_person` 说明是谁的）。人员是 `{name, limit, expires}`；`uncounted` 列出流量不在数字中的 VPN。`limits` 相同，只包含有限额、暂停、最后一天、上网时段或限速的设备。
   - `online`：`{online, paused, servers: [{name, online, paused}]}`
   - `ports`：`{"servers": [{name, listens, devices}]}`：`listens` 是 `{vpn, proto, from, to}`（单个端口：两者相同），`devices` 是当前已连接设备的 `{name, vpn, from_ip, from_port}`。
@@ -234,7 +269,7 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
 | 限额、最后一天、上网时段、限速、暂停 | 设备的设置 | *设备* | `limit`、`expire`、`hours`、`cap`、`pause` |
 | 人员 | **人员…** | *服务器* → 人员 | `vpn-sync person` |
 | 连接报告，最长 7 天 | **24 小时报告…**，可选 24 小时、3 天或 7 天 | *服务器* → 报告 | `vpn-sync report --hours N` |
-| 端口和 Lightsail 防火墙 | **端口** → 更改端口…、在 Lightsail 防火墙中放行这些端口 | *服务器* → 端口 | `vpn-sync ports` |
+| 端口和云服务商的防火墙 | **端口** → 更改端口…、在 Lightsail 防火墙中放行这些端口 | *服务器* → 端口 | `vpn-sync ports` |
 | 动态 DNS：随 IP 变化的域名 | **管理服务器…** → 编辑… → 动态 DNS | *服务器* → 动态 DNS | `vpn-sync ddns` |
 | 启动、停止、重启某个 VPN 或附加组件的服务 | VPN 的菜单；**电源** | *服务器* → 服务 | `vpn-sync service` |
 | 附加组件 | VPN 旁边的 **+** | *服务器* → 附加组件 | `vpn-sync addon` |
@@ -256,6 +291,8 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
 | Tab 补全 | **工具 → 为 zsh 设置 Tab 补全** | 为 zsh 设置补全 | `vpn-sync completion install` |
 | 命令本身 | **工具 → 命令参考…** | 所有命令 | `vpn-sync help` |
 | 停止、启动、重启服务器；静态 IP；控制台 | **电源** | *服务器* → Lightsail | `vpn-sync aws`、`reboot` |
+| 在 Hetzner、DigitalOcean 或 Vultr 上做同样的事；它的防火墙 | 暂无：随应用的云服务商界面一起提供 | *服务器* → 云 | `vpn-sync cloud` |
+| 服务商的令牌，以及它能碰到的服务器 | 暂无 | 云令牌 | `vpn-sync cloud token`、`cloud list` |
 | 检查整套配置 | **工具 → 检查设置…** | 体检 | `vpn-sync doctor` |
 | 有没有更新的 VPN Sync | **设置 → 通用**和服务器的**维护**卡片，其中有**发布页面**；**检查新版本**可将其关闭 | 有新版本吗？ | `vpn-sync version --latest` |
 | 运行过哪些命令 | **工具 → 命令历史…** | 历史记录 | `vpn-sync history` |
@@ -285,11 +322,11 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具，`
 ## 隐私与安全
 
 - **只连接你的服务器：** 使用固定主机密钥的 SSH。VPN Sync 没有账号，没有自己的服务器，也没有遥测。
-- **它还会连接：** 添加密钥后的 Lightsail。服务器会向公共服务查询自己的 IP（checkip.amazonaws.com，其次是 ipify.org 或 no-ip.com），并从其开发者和 GitHub 下载你安装的软件。订阅使用 Let's Encrypt。Mac 大约每月从 GitHub 更新一次国家数据表。被你设为监视另一台服务器的服务器，每分钟会连接那台服务器的 SSH 端口（不发送任何内容），设有心跳的服务器每 5 分钟获取你给它的地址。开启动态 DNS 后，服务器会在 IP 变化时以及每天一次与它的提供商（DuckDNS 或 Cloudflare 的 API）通信，开启时还会向公共 DNS 解析器（Cloudflare 和 Google 的，经 HTTPS）询问域名是否指向它。
+- **它还会连接：** 添加密钥后的 Lightsail，以及添加了令牌的 Hetzner、DigitalOcean 或 Vultr。没有给令牌的服务商，不会收到任何内容。服务器会向公共服务查询自己的 IP（checkip.amazonaws.com，其次是 ipify.org 或 no-ip.com），并从其开发者和 GitHub 下载你安装的软件。订阅使用 Let's Encrypt。Mac 大约每月从 GitHub 更新一次国家数据表。被你设为监视另一台服务器的服务器，每分钟会连接那台服务器的 SSH 端口（不发送任何内容），设有心跳的服务器每 5 分钟获取你给它的地址。开启动态 DNS 后，服务器会在 IP 变化时以及每天一次与它的提供商（DuckDNS 或 Cloudflare 的 API）通信，开启时还会向公共 DNS 解析器（Cloudflare 和 Google 的，经 HTTPS）询问域名是否指向它。
 - **更新的 VPN Sync：** Mac 应用打开时每天一次，向 GitHub 的公开发布列表（api.github.com）询问最新一版的编号，以便在有新版本时告诉你。除这个请求外不发送任何东西：没有账号，没有令牌，没有关于你或你的服务器的任何信息。**设置 → 通用 → 检查新版本**可以把它关掉：应用不再询问，它替你运行的命令也不再询问。在终端里，`vpn-sync version --latest` 和 `vpn-sync doctor` 在你运行时才询问；`doctor` 3 秒后放弃，无法询问时不显示任何内容。iPhone 应用从不询问。
 - **国旗**来自这个离线数据表，不会在线查询任何设备地址。
 - **设备上的记录：** 出问题时（命令失败、连接被拒绝、备份没有做成），应用会向这台 Mac 或 iPhone 的系统日志写一行。服务器名称在那里标为私密，不会写入任何密钥、口令或地址。没有任何内容离开设备。在 Mac 上：`log show --last 1h --info --predicate 'subsystem == "local.vpn-sync"'`，或用“控制台”。在 iPhone 上：用线缆连接的 Mac 上的“控制台”，在搜索栏中输入 `subsystem:local.vpnsync.phone`。
-- **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥保存在钥匙串。在 iPhone 或 iPad 上保存在钥匙串，仅限该设备；Face ID 锁定的是应用，而不是钥匙串中的项目。
+- **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥和各服务商的令牌保存在钥匙串，令牌通过输入交给 curl，从不出现在它的命令行里。iPhone 导出不包含服务商的令牌。在 iPhone 或 iPad 上保存在钥匙串，仅限该设备；Face ID 锁定的是应用，而不是钥匙串中的项目。
 - **iPhone 导出**经过加密（AES-GCM），口令只显示一次。
 - **备份**在 Mac 上加密（AES-256，配合 HMAC-SHA256 和 PBKDF2），其中包含服务器的全部密钥。
 - **标签和人员姓名**只保存在你的服务器和应用中。

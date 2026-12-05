@@ -4,7 +4,8 @@ English | [简体中文](guide.zh-CN.md)
 
 [See](#see) · [Control](#control) · [Profiles](#profiles-and-ip-changes) ·
 [Blocked networks](#blocked-networks) · [Add-ons](#add-ons) · [Subscriptions](#subscriptions) ·
-[Backup](#backup-and-migration) · [Lightsail](#aws-lightsail) · [iPhone and iPad](#iphone-and-ipad) · [Settings](#settings) ·
+[Backup](#backup-and-migration) · [Lightsail](#aws-lightsail) · [Hetzner, DigitalOcean, Vultr](#hetzner-digitalocean-and-vultr) ·
+[iPhone and iPad](#iphone-and-ipad) · [Settings](#settings) ·
 [Command line](#command-line) · [Three ways in](#three-ways-in) · [How it works](#how-it-works) · [Privacy](#privacy-and-security) ·
 [Limits](#limits-worth-knowing)
 
@@ -57,7 +58,7 @@ English | [简体中文](guide.zh-CN.md)
   subscription address and setup link; the limit, person, label and the rest stay.
 - **Services:** start, stop or restart each VPN, or reboot the server. Each asks first.
 - **Ports:** move OpenVPN, WireGuard or Reality to another port. The server, its firewall, every profile and
-  the Lightsail firewall change together.
+  the cloud's firewall (Lightsail, Hetzner, DigitalOcean or Vultr) change together.
 - **A second OpenVPN port:** for example UDP 1194 next to TCP 443. New profiles list both, so a
   client can try the second when the first doesn't answer. Older profiles keep working.
 - **Alerts from the server** (Settings → Alerts): each server can message you by itself through ntfy,
@@ -130,8 +131,8 @@ The **+** next to the services installs more on a server:
   server for yours. Hysteria's own apps do, and so do apps built on Clash Meta with a subscription's profile;
   an app that can't goes on as before. Hysteria2's obfuscation password keeps strangers out either way.
 - **Port hopping** (Hysteria2's entry in the **+**): a range of UDP ports, 20000-20199 unless you choose, leads to
-  Hysteria2's own and is named in its links, for networks that slow one port down. Off until you turn it on. On other
-  providers than Lightsail, open the range in their firewall.
+  Hysteria2's own and is named in its links, for networks that slow one port down. Off until you turn it on. On
+  Lightsail, Hetzner, DigitalOcean and Vultr the range is opened in their firewall for you; elsewhere, open it there.
 - **Swap file:** for a server with 512 MB or 1 GB of memory and no swap. 1 GB of its disk stands in for memory, so
   an update of the server itself can't use all of it up and leave the server not answering. Upkeep says when a
   server would do well with one. Swap that a server has already is never touched.
@@ -149,7 +150,7 @@ Stash, Hiddify, Streisand or V2Box reads it again by itself, so new servers and 
 without sending anything. Apps that read Clash profiles also get Chinese sites going direct.
 
 - **Turn on** per server: the **+** next to its services, **Subscriptions** → **Turn On…**. The server makes a
-  Let's Encrypt account and gets a certificate for its IP. It needs TCP 80 and 8446, opened for you on Lightsail.
+  Let's Encrypt account and gets a certificate for its IP. It needs TCP 80 and 8446, opened for you on Lightsail, Hetzner, DigitalOcean and Vultr.
 - **A device's address:** **Subscription Address…** in its menu on the Mac, or its page on the iPhone: QR code,
   copy, and **New Address…**, which makes the old one useless.
 - The address has the server's IP in it. With a static IP it stays; otherwise a new IP means a new address.
@@ -221,6 +222,55 @@ With a Lightsail key (**Settings → Lightsail** shows the policy it needs):
 The key can read instances and their data use, start and stop them, change their firewall ports,
 attach a static IP, and take and delete snapshots. It can't create or delete instances.
 
+## Hetzner, DigitalOcean and Vultr
+
+A server on Hetzner Cloud, DigitalOcean or Vultr gets the same help as one on Lightsail, from the command line
+and the menus for now (the Mac and iPhone apps get their screens for it later). Tell VPN Sync where the server
+is, and give it an API token of that provider:
+
+```
+vpn-sync cloud token set hetzner                 asks for the token (or reads it from stdin)
+vpn-sync cloud list hetzner                      the servers the token reaches, with their ids
+vpn-sync server edit tokyo --provider hetzner --provider-id 42
+```
+
+`vpn-sync cloud policy hetzner` (or `digitalocean`, `vultr`) says what the token needs and where to make it.
+Each provider has one token, kept in the Keychain like the Lightsail key. It is never written to a file, never
+shown, and never put on a command line where other programs could see it. When you save one, VPN Sync asks the
+provider whether it takes it, and doesn't keep one it refuses.
+
+Then `vpn-sync cloud` does for that server what `vpn-sync aws` does on Lightsail. The words are the same, and
+for a server on Lightsail `vpn-sync cloud` simply runs `vpn-sync aws`:
+
+- **Start and stop:** `cloud stop`, `cloud start`, `cloud restart`, `cloud state`. Stopping closes the VPN ports that
+  VPN Sync opened in the provider's firewall; starting opens them again. A restart cuts the power of a server that
+  hasn't shut down after 2 minutes. On Vultr a stop is always a hard stop: its API has no other.
+- **The address stays** across a stop and start on all three, so there is no static IP to set up.
+  `cloud static-ip` says so, and the IP that VPN Sync looks up is only used when the old one doesn't answer.
+- **Snapshots:** one before an install or a port change, as on Lightsail; only the newest finished one is kept.
+  Going back is done by hand in the provider's console. The providers charge for snapshots.
+- **Data allowance:** this month's data out against the plan, on Hetzner and Vultr. Only data out counts there.
+  On Hetzner the month is its billing month, which VPN Sync takes to be the calendar month. DigitalOcean pools the
+  allowance for the whole account and its API has none for a droplet, so `cloud allowance` says that instead.
+- **Firewall:** ports are opened and closed as you install, move or remove VPNs, in the firewall the provider puts
+  in front of the server (a Hetzner firewall, a DigitalOcean cloud firewall, a Vultr firewall group).
+  `cloud firewall` shows those firewalls, their rules, and which other servers they guard.
+
+What VPN Sync does in a provider's firewall is kept narrow:
+
+- It only ever removes a rule that VPN Sync itself added. On Hetzner and Vultr those say so in their description;
+  DigitalOcean's rules have no room for that, so this Mac notes the ones it added in `~/.config/vpn-sync/cloud-rules`.
+- It never touches the rule SSH gets in by, nor the second SSH port's.
+- A server without a firewall at its provider is left as it is: VPN Sync doesn't make one.
+- When the firewall also guards other servers (a Vultr firewall group, a DigitalOcean firewall given to a tag, a
+  Hetzner firewall on several servers), it names them and asks before it changes anything. Add `--yes` to say yes
+  ahead, for a script. Without a yes nothing in that firewall changes: a port change stops before it starts, and a
+  stop leaves the ports open, and says so. A port that another of your servers behind it uses stays open.
+
+What the tokens can reach: a Hetzner token reaches every server of its project, and a Vultr key the whole account.
+A DigitalOcean token can have only the scopes VPN Sync needs (`vpn-sync cloud policy digitalocean` lists them).
+Vultr's key only works from the addresses in its access control, so add this Mac's.
+
 ## iPhone and iPad
 
 The same app runs on both. The same servers over SSH, without the Mac: live view, the 24-hour report, ports, data allowance, server health, speed
@@ -286,11 +336,15 @@ vpn-sync addon <server> hop hysteria2 on [from-to] | off
 vpn-sync sub <server> on --accept-tos | off | link <device> | push <device> <other-server>
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 vpn-sync server add | edit | install | list | remove | rename
+vpn-sync server edit <server> --provider hetzner|digitalocean|vultr|none --provider-id <id>    where it is
 vpn-sync server uninstall <server> [--dry-run] [--with-addons]    take VPN Sync off a server; its VPNs stay
 vpn-sync server install <server> --reality also install VLESS + Reality
 vpn-sync aws state | stop | start | allowance | static-ip | snapshot <server>
 vpn-sync aws restart | console <server>    stop it and start it again; its page at Lightsail
 vpn-sync aws policy                        the permissions the Lightsail key needs
+vpn-sync cloud token set | remove <provider> | status    a Hetzner, DigitalOcean or Vultr token, in the Keychain
+vpn-sync cloud list | policy <provider>    the servers a token reaches; what it needs
+vpn-sync cloud state | stop | start | restart | allowance | snapshot | snapshots | firewall <server>
 vpn-sync reboot <server>
 vpn-sync tui                               every command here from menus, in the terminal
 vpn-sync live <server> [--once]            who's connected and how fast, as a table that updates
@@ -325,6 +379,11 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
   as you installed it). Offline it prints the version, says it couldn't ask,
   and exits with 1. With `--json`: `{version, latest, newer, url, error}`; `newer` and `url` are `null` when it
   is the newest, and `latest`, `newer` and `url` are `null` with an `error` when GitHub couldn't be asked.
+- **`vpn-sync cloud`** prints what the apps can read: `STATE=`, `IP=`, `STATIC_IP=`, `REQUESTED=`, `PORTS_CLOSED=` and
+  the rest as `vpn-sync aws` does, `SERVER`, `SNAPSHOT`, `FIREWALL`, `RULE` and `TOKEN` lines with a tab between the
+  fields, and `UNSUPPORTED=static-ip` (or `allowance`, `list`) where a provider doesn't have something. A firewall
+  that guards other servers too, with no yes given, prints `FIREWALL_SHARED=` with its id, its name and the others,
+  and a port change then ends with exit code 3.
 - **`vpn-sync server uninstall <server>`** takes VPN Sync off a server, and nothing a device is connected
   through stops. OpenVPN and WireGuard stay exactly as they are, with their profiles. So do VLESS + Reality and the
   add-ons VPN Sync installed: they keep running, but nothing manages them any more. What goes is what VPN Sync added
@@ -340,7 +399,8 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
   prints one JSON document on stdout, for scripts: names in snake_case, sizes in bytes, times in epoch seconds,
   `null` for what isn't known. Messages and progress go to stderr, and the exit code is the plain command's: with
   several servers, one that doesn't answer is `{"name", "error"}` in its place, and the exit code is 1.
-  - `server list`: `{"servers": [{name, host, last_ip, user, jump}]}`
+  - `server list`: `{"servers": [{name, host, last_ip, user, jump, provider, provider_id}]}`: `provider` is
+    `lightsail`, `hetzner`, `digitalocean`, `vultr` or `null`
   - `usage`: `{"servers": [{name, at, day, devices, people, uncounted}]}`, `at` the report's time and `day` the
     server's date. A device is `{name, label, person, today_down_bytes, today_up_bytes, month_down_bytes,
     month_up_bytes, limit, paused, expires, expires_of_person, hours, cap}`: `limit` is `{daily_bytes,
@@ -417,7 +477,7 @@ Ctrl-C stops a command and returns to the menu. The menus are in English or Chin
 | Limits, last day, hours, speed cap, pause | the device's settings | *device* | `limit`, `expire`, `hours`, `cap`, `pause` |
 | People | **People…** | *server* → People | `vpn-sync person` |
 | The connection report, up to 7 days | **24-Hour Report…**, with 24 hours, 3 days or 7 | *server* → Reports | `vpn-sync report --hours N` |
-| Ports, and the Lightsail firewall | **Ports** → Change Ports…, Allow Them in the Lightsail Firewall | *server* → Ports | `vpn-sync ports` |
+| Ports, and the cloud's firewall | **Ports** → Change Ports…, Allow Them in the Lightsail Firewall | *server* → Ports | `vpn-sync ports` |
 | Dynamic DNS: a name that follows the IP | **Manage Servers…** → Edit… → Dynamic DNS | *server* → Dynamic DNS | `vpn-sync ddns` |
 | Start, stop, restart a VPN or an add-on's service | the VPN's menu; **Power** | *server* → Services | `vpn-sync service` |
 | Add-ons | **+** next to the VPNs | *server* → Add-ons | `vpn-sync addon` |
@@ -439,6 +499,8 @@ Ctrl-C stops a command and returns to the menu. The menus are in English or Chin
 | Tab completion | **Tools → Set Up Tab Completion for zsh** | Set up completion for zsh | `vpn-sync completion install` |
 | The commands themselves | **Tools → Command Reference…** | Every command | `vpn-sync help` |
 | Stop, start, restart the server; static IP; console | **Power** | *server* → Lightsail | `vpn-sync aws`, `reboot` |
+| The same on Hetzner, DigitalOcean or Vultr; its firewall | not yet: comes with the apps' provider screens | *server* → Cloud | `vpn-sync cloud` |
+| A provider's token, the servers it reaches | not yet | Cloud tokens | `vpn-sync cloud token`, `cloud list` |
 | Check the whole setup | **Tools → Check Setup…** | Doctor | `vpn-sync doctor` |
 | Whether a newer VPN Sync is out | **Settings → General** and a server's **Upkeep** card, with **Release Page**; **Check for new versions** turns it off | Is there a newer version? | `vpn-sync version --latest` |
 | What was run | **Tools → Command History…** | History | `vpn-sync history` |
@@ -472,7 +534,8 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
 
 - **Your servers only:** SSH with pinned host keys. VPN Sync has no account, no server of its own and
   no telemetry.
-- **What else it contacts:** Lightsail, if you add a key. Servers ask a public service for their own
+- **What else it contacts:** Lightsail, if you add a key, and Hetzner, DigitalOcean or Vultr, if you add a token
+  for one. Nothing is sent to a provider you haven't given a token. Servers ask a public service for their own
   IP (checkip.amazonaws.com, then ipify.org or no-ip.com), and download software you install from its makers
   and GitHub. Subscriptions use Let's Encrypt. The Mac refreshes the country table from GitHub about once a month.
   A server you set up to watch another connects to that server's SSH port every minute (nothing is sent), and one
@@ -492,7 +555,9 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   marked private there, and no key, passphrase or address is written. Nothing leaves the device. On the Mac:
   `log show --last 1h --info --predicate 'subsystem == "local.vpn-sync"'`, or Console.app. For the iPhone:
   Console.app on a Mac it's connected to by cable, with `subsystem:local.vpnsync.phone` in the search field.
-- **Keys:** on the Mac in `~/.config/vpn-sync/`, readable by you; the Lightsail key is in the Keychain.
+- **Keys:** on the Mac in `~/.config/vpn-sync/`, readable by you; the Lightsail key and the providers' tokens are
+  in the Keychain, and a token reaches curl on its input, never on its command line. The iPhone export doesn't
+  carry the providers' tokens.
   On the iPhone or iPad in its Keychain, on that device only; Face ID locks the app, not the Keychain items.
 - **iPhone export:** encrypted (AES-GCM) with a passphrase shown once.
 - **Backups** are encrypted on the Mac (AES-256, with HMAC-SHA256 and PBKDF2) and hold every key of the server.
