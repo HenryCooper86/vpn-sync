@@ -104,7 +104,7 @@ install)
 		sub_refresh
 	fi
 	done_install
-	echo "INSTALLED=$id"
+	ipv6_again; echo "INSTALLED=$id"
 	;;
 
 uninstall)
@@ -120,7 +120,7 @@ uninstall)
 	rm -rf "${LINKS_DIR:?}/${id:?}"
 	rm -f "${ADDON_DIR:?}/${id:?}.conf"
 	sub_refresh
-	echo "REMOVED=$id"
+	ipv6_again; echo "REMOVED=$id"
 	;;
 
 info)
@@ -169,7 +169,7 @@ custom)
 	fi
 	write_conf "$id" "$name" "$kind" custom "${units[*]:-}" "$ports" 0
 	echo "services: ${units[*]:-none found}"
-	echo "INSTALLED=$id"
+	ipv6_again; echo "INSTALLED=$id"
 	;;
 
 service)
@@ -210,7 +210,7 @@ hop)
 	bash "$(script_of "$id")" hop "$op" $range || die "$(addon_get "$id" NAME): port hopping is as it was"
 	h=$(addon_hop "$id")
 	if [[ "$h" != "$before" ]]; then bash "$(script_of "$id")" profiles || die "its links weren't written"; sub_refresh; fi
-	printf 'HOP\t%s\t%s\n' "$id" "${h:-off}"
+	ipv6_again; printf 'HOP\t%s\t%s\n' "$id" "${h:-off}"
 	;;
 
 profiles)

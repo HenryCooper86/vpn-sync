@@ -309,7 +309,7 @@ PY
 	systemctl enable xray.service >/dev/null 2>&1
 	restart || die "Xray didn't start"
 	write_profiles "$(profile_host)"
-	sub_refresh
+	sub_refresh; ipv6_again
 	echo "VLESS + Reality listens on TCP $port, looking like $sni; ${#names[@]} device profile(s)"
 	status
 	;;
@@ -368,7 +368,7 @@ set)
 	if ! apply_conf; then [[ -z "$new_port" ]] || fw_again "tcp $new_port"; die "Reality wasn't changed"; fi
 	drop_saved
 	write_profiles "$(profile_host)"
-	sub_refresh
+	sub_refresh; ipv6_again
 	printf 'PORT_NEW\treality\ttcp\t%s\nPROFILES\t%s\n' "$(reality_key port)" "$(reality_profiles | wc -l)"
 	status
 	;;
@@ -400,7 +400,7 @@ xhttp)
 	if ! apply_conf; then fw_again "$(reality_ports) tcp $x"; die "XHTTP wasn't changed"; fi
 	drop_saved
 	write_profiles "$(profile_host)"
-	sub_refresh
+	sub_refresh; ipv6_again
 	status
 	;;
 

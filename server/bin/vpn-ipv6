@@ -1,0 +1,277 @@
+#!/usr/bin/env bash
+# vpn-ipv6 — this server's public IPv6 address as a second way in, next to its IPv4 one. Off until it's turned on.
+#   vpn-ipv6 status      IPV6 on <address in use> <address now|-> <problem|-> | IPV6 off - <address it could use|-> -
+#                        (tab separated). With dynamic DNS on, also whether the name leads to the address
+#   vpn-ipv6 on          the server finds its public IPv6 address (one of its own, and global); every VPN here
+#                        listens on IPv6 too and the server's firewall lets them in over it. Then, with dynamic DNS
+#                        on, the name gets an IPv6 record and the profiles stay as they are (the name leads to
+#                        both); without, every OpenVPN profile gets the address as a second "remote", tried after
+#                        the IPv4 one. WireGuard's profiles and the links hold one address: they stay on IPv4
+#   vpn-ipv6 off         all of it taken back: the record, the second remote, the listening and the firewall
+#   vpn-ipv6 again       the firewall's IPv6 rules for the ports as they are now (the tools that change a port run
+#                        it, and so does vpn-endpoint-sync, which also follows the address when it changes)
+# Exit codes: 0 ok, 64 usage, 69 no public IPv6 address, 75 busy, 1 something else. When on or off fails,
+# what was changed is put back.
+#
+# What listening on IPv6 takes. OpenVPN: "local ::" in place of the address Nyr's installer gave it, one socket
+# for both (the line it had stays above it, and off puts it back), and "multihome" over UDP so that replies go
+# from the address a device wrote to. Xray: "::" in place of 0.0.0.0, only when it doesn't listen on IPv6 by
+# itself. WireGuard, AmneziaWG and the sing-box add-ons listen on both already. What changes restarts once:
+# devices connected through it reconnect. The firewall: an ip6tables rule per VPN port (and Hysteria2's port
+# hopping), like the IPv4 ones; firewalld's ports are open for both already.
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
+require_root
+SBIN=${VPNSYNC_SBIN:-/usr/local/sbin}
+LOCK=${VPN_IPV6_LOCK:-/run/vpn-ipv6.lock}
+UNIT="vpn-ipv6-iptables.service"
+UNIT_FILE=/etc/systemd/system/$UNIT
+die() { echo "vpn-ipv6: $1" >&2; exit "${2:-1}"; }
+usage() { show_usage >&2; exit 64; }
+conf_put() { # conf_put KEY=VALUE...: the settings, with these
+	local kv text; text=$(cat "$IPV6_CONF" 2>/dev/null || true)
+	for kv in "$@"; do text=$(awk -F= -v k="${kv%%=*}" '$1 != k' <<< "$text"); text+=$'\n'"$kv"; done
+	install -d -m 755 "${IPV6_CONF%/*}"
+	grep -v '^$' <<< "$text" > "$IPV6_CONF.new"; chmod 644 "$IPV6_CONF.new"; mv "$IPV6_CONF.new" "$IPV6_CONF"
+}
+
+# ---- listening
+ovpn_confs() { local f; for f in "$OVPN_SERVER_CONF" "$OVPN_FALLBACK_CONF"; do [[ ! -f "$f" ]] || echo "$f"; done; }
+ovpn_unit() { if [[ "$1" == "$OVPN_FALLBACK_CONF" ]]; then echo openvpn-server@server-b.service; else echo openvpn-server@server.service; fi; }
+vpn_label() { case "$1" in openvpn) echo OpenVPN ;; wireguard) echo WireGuard ;; reality) echo "VLESS + Reality" ;; *) addon_get "$1" NAME 2>/dev/null || echo "$1" ;; esac; }
+# both PROTO PORT: it listens over IPv4 and IPv6 (a few seconds' time to start)
+both() { local _; for _ in 1 2 3 4 5 6 7 8 9 10; do listens_over "$1" "$2" 4 && listens_over "$1" "$2" 6 && return 0; sleep 1; done; return 1; }
+v4_only() { local _; for _ in 1 2 3 4 5 6 7 8 9 10; do listens_over "$1" "$2" 4 && return 0; sleep 1; done; return 1; }
+# what listens over IPv4 and not over IPv6: "vpn proto port" a line (a VPN that's stopped listens on neither)
+missing6() {
+	local _ vpn proto port
+	while IFS=$'\t' read -r _ vpn proto port; do
+		listens_over "$proto" "$port" 4 && ! listens_over "$proto" "$port" 6 && echo "$vpn $proto $port"
+	done < <(vpn_ports | grep '^PORT	')
+	return 0
+}
+# xray_listen FROM TO: Reality's ways in that listen on FROM listen on TO; says "changed" when they did
+xray_listen() {
+	python3 - "$XRAY_CONF" "$1" "$2" <<'PY'
+import json, os, sys
+p, a, b = sys.argv[1:4]
+c = json.load(open(p)); n = 0
+for i in c.get("inbounds", []):
+    if i.get("protocol") == "vless" and i.get("listen", "0.0.0.0") == a: i["listen"] = b; n += 1
+if n:
+    st = os.stat(p)
+    with open(p + ".new", "w") as f: json.dump(c, f, indent=2)
+    os.chmod(p + ".new", st.st_mode & 0o777); os.chown(p + ".new", st.st_uid, st.st_gid); os.replace(p + ".new", p)
+    print("changed")
+PY
+}
+xray_restart() { systemctl reset-failed xray.service 2>/dev/null || true; systemctl restart xray.service; }
+
+# ---- the firewall: a unit with an ip6tables rule for each VPN port, as the VPN installers' own for IPv4
+fw6_text() {
+	local ipt k vpn proto a b hp rules=""
+	ipt=$(command -v ip6tables) || return 0
+	while IFS=$'\t' read -r k vpn proto a b; do
+		if [[ $k == PORT ]]; then
+			rules+="ExecStart=$ipt -w 5 -I INPUT -p $proto --dport $a -j ACCEPT"$'\n'"ExecStop=$ipt -w 5 -D INPUT -p $proto --dport $a -j ACCEPT"$'\n'
+		elif hp=$(addon_get "$vpn" PORTS) && [[ "$hp" =~ ^udp\ ([0-9]+)$ ]]; then
+			hp="PREROUTING -p udp --dport $a:$b -m addrtype --dst-type LOCAL -j REDIRECT --to-ports ${BASH_REMATCH[1]}"
+			rules+="ExecStart=$ipt -w 5 -t nat -A $hp"$'\n'"ExecStop=$ipt -w 5 -t nat -D $hp"$'\n'
+		fi
+	done < <(vpn_ports)
+	[[ -n "$rules" ]] || return 0
+	printf '[Unit]\nDescription=VPN Sync: its VPN ports over IPv6\nAfter=network-online.target\nBefore=fail2ban.service\nWants=network-online.target\n[Service]\nType=oneshot\n%sRemainAfterExit=yes\n[Install]\nWantedBy=multi-user.target\n' "$rules"
+}
+fw6_apply() { # the unit as the ports are now (nothing with firewalld)
+	local t
+	if firewalld_on; then fw6_drop; return 0; fi
+	t=$(fw6_text)
+	[[ "$t" != "$(cat "$UNIT_FILE" 2>/dev/null)" ]] || return 0
+	fw6_drop
+	[[ -n "$t" ]] || return 0
+	printf '%s\n' "$t" > "$UNIT_FILE"
+	systemctl daemon-reload
+	systemctl enable --now "$UNIT" >/dev/null 2>&1
+}
+fw6_drop() {
+	[[ -f "$UNIT_FILE" ]] || return 0
+	systemctl disable --now "$UNIT" >/dev/null 2>&1 || true
+	rm -f "$UNIT_FILE"; systemctl daemon-reload || true
+}
+# Hysteria2's port hopping with firewalld: its forward port is for IPv4; a rule of IPv6's own
+hop6() { # hop6 RULE: that rule there, and the one before gone (none: none)
+	local was; was=$(ipv6_get hop)
+	[[ "$1" != "$was" ]] || return 0
+	if [[ -n "$was" ]]; then
+		firewall-cmd -q --remove-rich-rule="$was" 2>/dev/null || true
+		firewall-cmd -q --permanent --remove-rich-rule="$was" 2>/dev/null || true
+	fi
+	conf_put "hop="
+	[[ -n "$1" ]] || return 0
+	if firewall-cmd -q --add-rich-rule="$1" && firewall-cmd -q --permanent --add-rich-rule="$1"; then conf_put "hop=$1"
+	else echo "! Hysteria2's port hopping doesn't work over IPv6 (firewalld refused the rule)" >&2; fi
+}
+hop6_rule() { # the rule Hysteria2's port hopping needs with firewalld, or nothing
+	local h p
+	h=$(addon_hop hysteria2); p=$(addon_get hysteria2 PORTS 2>/dev/null || true)
+	[[ -n "$h" && "$p" =~ ^udp\ ([0-9]+)$ ]] && firewalld_on || return 0
+	echo "rule family=\"ipv6\" forward-port port=\"$h\" protocol=\"udp\" to-port=\"${BASH_REMATCH[1]}\""
+}
+
+# ---- all of it or none: a copy of what can change, put back when anything stops it half way
+SNAP="" WAS_CONF="" WAS_UNIT="" RESTARTED=() DNS=0
+snapshot() {
+	local f
+	ensure_backup_dir
+	SNAP=$(mktemp -d "$BACKUP_DIR/ipv6-$(date +%Y%m%d-%H%M%S)-XXXX")
+	WAS_CONF=$(cat "$IPV6_CONF" 2>/dev/null || true); WAS_UNIT=$(cat "$UNIT_FILE" 2>/dev/null || true)
+	{ for f in "$OVPN_SERVER_CONF" "$OVPN_FALLBACK_CONF" "$XRAY_CONF" "$OVPN_TEMPLATE"; do [[ ! -f "$f" ]] || echo "$f"; done; ovpn_profiles; } > "$SNAP/list"
+	tar -cpPf "$SNAP/files.tar" -T "$SNAP/list" 2>/dev/null || { rm -rf "$SNAP"; SNAP=""; die "couldn't keep a copy of the settings; nothing was changed"; }
+	trap back EXIT; trap 'exit 130' INT TERM HUP
+}
+done_ok() { trap - EXIT INT TERM HUP; rm -rf "${SNAP:?}"; SNAP=""; }
+back() {
+	local rc=$? u ip
+	[[ -n "$SNAP" ]] || return 0
+	trap '' INT TERM HUP
+	echo "vpn-ipv6: stopped half way; everything goes back as it was (a copy is in $SNAP)" >&2
+	rm -f "$IPV6_CONF.new"
+	if [[ -n "$WAS_CONF" ]]; then install -d -m 755 "${IPV6_CONF%/*}"; printf '%s\n' "$WAS_CONF" > "$IPV6_CONF"; else rm -f "$IPV6_CONF"; fi
+	tar -xpPf "$SNAP/files.tar" 2>/dev/null || echo "  ! not every file could be put back (they are in $SNAP)" >&2
+	if [[ "$WAS_UNIT" != "$(cat "$UNIT_FILE" 2>/dev/null)" ]]; then
+		fw6_drop
+		if [[ -n "$WAS_UNIT" ]]; then printf '%s\n' "$WAS_UNIT" > "$UNIT_FILE"; systemctl daemon-reload || true; systemctl enable --now "$UNIT" >/dev/null 2>&1 || true; fi
+	fi
+	for u in ${RESTARTED[@]+"${RESTARTED[@]}"}; do
+		if [[ $u == xray.service ]]; then xray_restart >/dev/null 2>&1 || echo "  ! Xray didn't start again" >&2
+		else systemctl restart "$u" >/dev/null 2>&1 || echo "  ! $u didn't start again" >&2; fi
+	done
+	ip=$(public_ipv4 2>/dev/null || true)
+	"$SBIN/vpn-endpoint-sync" ${ip:+--ip "$ip"} >/dev/null 2>&1 || echo "  ! the profiles may not all be as they were: run vpn-endpoint-sync" >&2
+	if [[ $DNS == 1 ]]; then "$SBIN/vpn-ddns" ipv6 >/dev/null 2>&1 || echo "  ! dynamic DNS's IPv6 record may not be as it was" >&2; fi
+	exit $(( rc == 0 ? 1 : rc ))
+}
+
+# profiles: as the settings say now (vpn-endpoint-sync), all of them
+profiles() { # profiles [IPV6]
+	local ip out
+	ip=$(public_ipv4 2>/dev/null || true)
+	[[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "couldn't tell this server's public IPv4"
+	out=$("$SBIN/vpn-endpoint-sync" --ip "$ip" ${1:+--ip6 "$1"} 2>&1) || { printf '%s\n' "$out" | grep -vE '^(HOST|ENDPOINT|IPV6)=' >&2; die "the profiles couldn't be changed"; }
+	printf '%s\n' "$out" | grep -vE '^(HOST|ENDPOINT|IPV6)=|^up to date' || true
+	"$SBIN/vpn-endpoint-sync" --dry-run --ip "$ip" ${1:+--ip6 "$1"} 2>/dev/null | grep -q '^up to date: ' || die "not every profile is as it should be after that"
+}
+
+status() {
+	local name a why=""
+	name=$(ddns_name); a=$(ipv6_addr)
+	if ipv6_on && [[ -n "$name" && -n "$a" ]] && ! has_line "$a" "$(getent ahostsv6 "$name" 2>/dev/null | awk '{print tolower($1)}' | sort -u)"; then
+		why="$name doesn't lead to $a over IPv6 yet"
+	fi
+	ipv6_line "$why"
+}
+
+case "${1:-status}" in
+status) [[ $# -le 1 ]] || usage; status ;;
+on)
+	[[ $# -eq 1 ]] || usage
+	exec 8> "$LOCK"; flock -n 8 || die "IPv6 is being changed already" 75
+	take_lock
+	if ipv6_on; then echo "IPv6 is on already"; "$0" again 8>&- || true; status; exit 0; fi
+	rc=0; addr=$(detect_ipv6 2>&1) || rc=$?
+	[[ $rc -eq 0 ]] || die "$addr; nothing was changed" "$rc"
+	echo "this server's public IPv6 address is $addr"
+	snapshot
+	# 1. every VPN on IPv6 too: OpenVPN first, then what still listens on IPv4 only
+	while IFS= read -r f; do
+		rc=0; ovpn_v6 on "$f" || rc=$?
+		[[ $rc -ne 1 ]] || die "couldn't change $f"
+		if [[ $rc -eq 0 ]]; then
+			u=$(ovpn_unit "$f"); RESTARTED+=("$u")
+			systemctl restart "$u" || die "OpenVPN didn't start again ($u)"
+			both "$(ovpn_proto "$f")" "$(ovpn_port "$f")" || die "OpenVPN doesn't listen on IPv4 and IPv6 on $(ovpn_proto "$f" | tr a-z A-Z) $(ovpn_port "$f")"
+			echo "OpenVPN listens on IPv6 too ($(ovpn_proto "$f" | tr a-z A-Z) $(ovpn_port "$f"))"
+		fi
+	done < <(ovpn_confs)
+	if have_reality && [[ -n "$(missing6 | awk '$1=="reality"')" ]]; then
+		[[ "$(xray_listen 0.0.0.0 ::)" == changed ]] || die "VLESS + Reality doesn't listen on IPv6, and its settings don't say where it listens"
+		conf_put xray=1; RESTARTED+=(xray.service)
+		xray_restart || die "Xray didn't start again"
+		for p in $(reality_key port) $(reality_key xhttp); do both tcp "$p" || die "VLESS + Reality doesn't listen on IPv4 and IPv6 on TCP $p"; done
+		echo "VLESS + Reality listens on IPv6 too"
+	fi
+	left=$(missing6)
+	[[ -z "$left" ]] || die "$(while read -r v p n; do printf '%s on %s %s, ' "$(vpn_label "$v")" "${p^^}" "$n"; done <<< "$left" | sed 's/, $//') listens on IPv4 only"
+	# 2. the firewall
+	conf_put "address=$addr" "at=$(date +%s)"
+	fw6_apply || die "the firewall's rules for IPv6 didn't load"
+	hop6 "$(hop6_rule)"
+	# 3. profiles, or the name
+	profiles "$addr"
+	if [[ -n "$(ddns_name)" ]]; then
+		DNS=1
+		out=$("$SBIN/vpn-ddns" ipv6 2>&1) || { rc=$?; printf '%s\n' "$out" | sed 's/^vpn-ddns: //' >&2; die "dynamic DNS's name didn't get the IPv6 address" "$rc"; }
+		printf '%s\n' "$out"
+	fi
+	done_ok
+	logger -t vpn-sync "IPv6 on: $addr" 2>/dev/null || true
+	echo "IPv6 is on: $addr"
+	if [[ -n "$(ddns_name)" ]]; then echo "$(ddns_name) leads to it and to the IPv4 address; the profiles stay as they are"
+	else echo "OpenVPN profiles have it as a second address, after the IPv4 one: each device needs its new OpenVPN profile once. WireGuard and the links stay on IPv4 (with dynamic DNS, a name leads to both)"; fi
+	sub_refresh; drop_lock; usage_collect
+	status ;;
+off)
+	[[ $# -eq 1 ]] || usage
+	exec 8> "$LOCK"; flock -w 60 8 || die "IPv6 is being changed already" 75
+	take_lock
+	ipv6_on || { echo "IPv6 is off"; status; exit 0; }
+	snapshot
+	# the other way round: the name and the profiles first, the listening last
+	was=$(ipv6_addr)
+	hop=$(ipv6_get hop); xray=$(ipv6_get xray)
+	rm -f "$IPV6_CONF"
+	if [[ -n "$(ddns_name)" ]]; then
+		DNS=1
+		out=$("$SBIN/vpn-ddns" ipv6 2>&1) || { rc=$?; printf '%s\n' "$out" | sed 's/^vpn-ddns: //' >&2; die "dynamic DNS's IPv6 record couldn't be removed" "$rc"; }
+		printf '%s\n' "$out"
+	fi
+	profiles
+	while IFS= read -r f; do
+		rc=0; ovpn_v6 off "$f" || rc=$?
+		[[ $rc -ne 1 ]] || die "couldn't change $f"
+		if [[ $rc -eq 0 ]]; then
+			u=$(ovpn_unit "$f"); RESTARTED+=("$u")
+			systemctl restart "$u" || die "OpenVPN didn't start again ($u)"
+			v4_only "$(ovpn_proto "$f")" "$(ovpn_port "$f")" || die "OpenVPN doesn't listen on $(ovpn_proto "$f" | tr a-z A-Z) $(ovpn_port "$f") again"
+		fi
+	done < <(ovpn_confs)
+	if [[ $xray == 1 ]] && have_reality && [[ "$(xray_listen :: 0.0.0.0)" == changed ]]; then
+		RESTARTED+=(xray.service)
+		xray_restart || die "Xray didn't start again"
+		for p in $(reality_key port) $(reality_key xhttp); do v4_only tcp "$p" || die "VLESS + Reality doesn't listen on TCP $p again"; done
+	fi
+	fw6_drop
+	if [[ -n "$hop" ]] && firewalld_on; then
+		firewall-cmd -q --remove-rich-rule="$hop" 2>/dev/null || true; firewall-cmd -q --permanent --remove-rich-rule="$hop" 2>/dev/null || true
+	fi
+	done_ok
+	logger -t vpn-sync "IPv6 off (was $was)" 2>/dev/null || true
+	echo "IPv6 is off: the VPNs listen as they did before, and the profiles have IPv4 only"
+	sub_refresh; drop_lock; usage_collect
+	status ;;
+again)
+	[[ $# -eq 1 ]] || usage
+	ipv6_on || exit 0
+	take_lock
+	# (a Reality installed, or set up from a backup, since IPv6 was turned on)
+	if have_reality && [[ -n "$(missing6 | awk '$1=="reality"')" ]] && [[ "$(xray_listen 0.0.0.0 ::)" == changed ]]; then
+		conf_put xray=1
+		xray_restart || die "Xray didn't start again"
+		echo "VLESS + Reality listens on IPv6 too"
+	fi
+	fw6_apply || die "the firewall's rules for IPv6 didn't load"
+	hop6 "$(hop6_rule)" ;;
+-h|--help) show_usage ;;
+*) usage ;;
+esac

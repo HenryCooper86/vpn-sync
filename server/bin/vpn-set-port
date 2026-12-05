@@ -132,10 +132,11 @@ if [[ $vpn == openvpn ]]; then
 	# explicit-exit-notify only works over UDP: OpenVPN won't start over TCP with it
 	if [[ $proto == tcp ]]; then sed -i '/^explicit-exit-notify/d' "$OVPN_SERVER_CONF"
 	elif ! grep -q '^explicit-exit-notify' "$OVPN_SERVER_CONF"; then echo "explicit-exit-notify" >> "$OVPN_SERVER_CONF"; fi
+	ovpn_mh "$OVPN_SERVER_CONF" || true          # (listening on IPv6 too, vpn-ipv6: "multihome" is for UDP)
 	for f in "$OVPN_TEMPLATE" $(ovpn_profiles); do
 		[[ -f "$f" ]] || continue
-		# only the first remote: a second one is the fallback listener's (vpn-openvpn-fallback)
-		sed -i -E "0,/^remote /s/^remote ([^ ]+) [0-9]+(.*)$/remote \1 $port\2/; s/^proto (tcp|udp)([0-9]?)(-client)?$/proto $proto\2\3/" "$f"
+		# the first remote, and the IPv6 one (vpn-ipv6); not a second one of the fallback listener's (vpn-openvpn-fallback)
+		sed -i -E "0,/^remote /s/^remote ([^ ]+) [0-9]+(.*)$/remote \1 $port\2/; /^$IPV6_MARK\$/{n;s/^remote ([^ ]+) [0-9]+$/remote \1 $port/}; s/^proto (tcp|udp)([0-9]?)(-client)?$/proto $proto\2\3/" "$f"
 		[[ "$f" == "$OVPN_TEMPLATE" ]] || n=$((n + 1))
 	done
 else
@@ -169,7 +170,7 @@ if [[ $firewalld == 1 && "$port/$proto" != "$old_port/$old_proto" ]]; then
 fi
 # the firewall unit inserted its FORWARD rules on top: put the pause chain first again
 # (and open setup pages show the new port)
-[[ $DRY == 1 ]] || { sub_refresh; drop_lock; usage_collect; }
+[[ $DRY == 1 ]] || { sub_refresh; ipv6_again; drop_lock; usage_collect; }
 
 [[ $DRY == 1 ]] || logger -t vpn-sync "$vpn moved from ${old_proto^^} $old_port to ${proto^^} $port ($n profiles rewritten; backup $bk)"
 echo "$vpn now listens on ${proto^^} $port (was ${old_proto^^} $old_port); rewrote $n client profile(s)"
