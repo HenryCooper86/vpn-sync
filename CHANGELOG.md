@@ -62,6 +62,10 @@ Servers that watch each other, a name that follows the IP, backups that hold mor
   subscription update.
 - **The OpenVPN and WireGuard installers are pinned:** one commit of each, checked against a SHA-256 before it
   runs, instead of whatever their repositories hold that day.
+- **A download gets through when GitHub's API refuses.** The API answers one address only so many times an
+  hour, and an address shared with others can be used up: Xray, sing-box, lego and AdGuard Home then didn't
+  install or update. The tools now read the release's page instead, and check the download against the SHA-256
+  GitHub records for it as before.
 - **Fedora:** the second SSH port, the SSH port in the server's status and the ports fail2ban watches no longer
   come up empty (its newer OpenSSH prints its settings capitalised).
 
