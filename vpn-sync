@@ -110,6 +110,12 @@
 #                                         a second SSH port (default 8447, keys only), for networks that
 #                                         block the first; on Lightsail its port is opened and closed too.
 #                                         VPN Sync then tries it when the first doesn't answer
+#   vpn-sync ddns <server> status | duckdns <name> | cloudflare <host name> | off
+#                                         dynamic DNS: every profile and link gets a name that follows
+#                                         the server's IP (DuckDNS, or a domain of your own on
+#                                         Cloudflare), so devices keep working after an IP change. Asks
+#                                         for the token, or reads it from stdin. Each device needs its
+#                                         new profile once; until the IP changes, the one it has works
 #
 # Add-ons, Reality and subscriptions:
 #   vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID
@@ -301,8 +307,8 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor completion prefs tui live events online reach iphone app traffic show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws geo reboot server update ssh-port rekey label person cap hours networks split "
-SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching"      # kept per server next to NAME.conf
+COMMANDS=" help version doctor completion prefs tui live events online reach iphone app traffic show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws geo reboot server update ssh-port rekey label person cap hours networks split ddns "
+SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
 die()  { printf 'vpn-sync: %s\n' "$*" >&2; exit 1; }
@@ -1067,9 +1073,13 @@ sync_server() {
 		info "  ! server tools aren't installed or failed (run: vpn-sync server install $S_NAME)"
 		return 1
 	fi
-	printf '%s\n' "$out" | grep -v '^ENDPOINT=' | sed 's/^/  server: /'
+	printf '%s\n' "$out" | grep -vE '^(ENDPOINT|HOST)=' | sed 's/^/  server: /'
 	local ip; ip=$(printf '%s\n' "$out" | sed -n 's/^ENDPOINT=//p' | tail -1)
 	[[ "$ip" =~ $IPV4_RE ]] || { info "  ! server did not report its IP"; return 1; }
+	# with dynamic DNS on, the name in the profiles (the folder keeps the IP's name)
+	local host was_host=""; host=$(printf '%s\n' "$out" | sed -n 's/^HOST=//p' | tail -1)
+	[[ "$host" =~ $HOST_RE ]] && ! [[ "$host" =~ $IPV4_RE ]] || host=""
+	[ ! -f "$CONFIG_DIR/$S_NAME.ddns-host" ] || was_host=$(cat "$CONFIG_DIR/$S_NAME.ddns-host")
 
 	# the folder to rename: only when there's none for this IP yet (a leftover one beside it isn't a change)
 	local dest="$S_DEST/$S_NAME-$ip" old_dir="" old_ip="" d
@@ -1084,6 +1094,7 @@ sync_server() {
 
 	if [ $opt_check -eq 1 ]; then
 		info "  current IP: $ip"
+		[ -z "$host" ] || info "  profiles have: $host (dynamic DNS)"
 		if [ -n "$old_dir" ]; then info "  would rename $old_dir -> $dest and refresh profiles"
 		elif [ -d "$dest" ]; then check_profiles "$dest" || return 1
 		else info "  would create $dest"; fi
@@ -1136,21 +1147,37 @@ sync_server() {
 	rmdir "$fresh" 2>/dev/null || true
 	info "  profiles: $n_ovpn OpenVPN, $n_wg WireGuard$([ "$n_rl" -gt 0 ] && echo ", $n_rl Reality")$([ "$n_ln" -gt 0 ] && echo ", $n_ln add-on links") -> $dest"
 
-	if [ $opt_apps -eq 1 ] && [ -n "$old_ip" ] && [ "$old_ip" != "$ip" ] && [ -d "$OVPN_CONNECT_PROFILES" ]; then
-		local f bdir="$CONFIG_DIR/backups/$(date +%Y%m%d-%H%M%S)" old_re="${old_ip//./\\.}"
-		for f in "$OVPN_CONNECT_PROFILES"/*.ovpn; do
-			[ -f "$f" ] || continue
-			if grep -qE "^remote $old_re " "$f"; then
-				mkdir -p "$bdir"; cp -p "$f" "$bdir/"
-				sed -i '' -E "s/^remote $old_re /remote $ip /" "$f"
-				info "  OpenVPN Connect: updated ${f##*/} ($old_ip -> $ip; backup in $bdir)"
-			fi
+	# what OpenVPN Connect's profiles may still have: the old IP; with dynamic DNS turned on, this IP; turned
+	# off or to another name, the name before
+	local to="${host:-$ip}" olds="" o
+	[ -z "$old_ip" ] || [ "$old_ip" = "$to" ] || olds="$old_ip"
+	[ -z "$host" ] || [ "$was_host" = "$host" ] || olds="$olds $ip"
+	[ -z "$was_host" ] || [ "$was_host" = "$to" ] || olds="$olds $was_host"
+	if [ $opt_apps -eq 1 ] && [ -n "$olds" ] && [ -d "$OVPN_CONNECT_PROFILES" ]; then
+		local f bdir="$CONFIG_DIR/backups/$(date +%Y%m%d-%H%M%S)" old_re
+		for o in $olds; do
+			old_re="${o//./\\.}"
+			for f in "$OVPN_CONNECT_PROFILES"/*.ovpn; do
+				[ -f "$f" ] || continue
+				if grep -qE "^remote $old_re " "$f"; then
+					mkdir -p "$bdir"; cp -p "$f" "$bdir/"
+					sed -i '' -E "s/^remote $old_re /remote $to /" "$f"
+					info "  OpenVPN Connect: updated ${f##*/} ($o -> $to; backup in $bdir)"
+				fi
+			done
 		done
 	fi
+	if [ -n "$host" ] && [ "$was_host" != "$host" ]; then
+		info "  profiles have $host now (dynamic DNS): give each device its new profile once; until the IP changes, the one it has works"
+	elif [ -z "$host" ] && [ -n "$was_host" ]; then
+		info "  profiles have the IP again, not $was_host: give each device its new profile once"
+	fi
 	if [ -n "$old_ip" ] && [ "$old_ip" != "$ip" ]; then
-		info "  IP changed $old_ip -> $ip: re-import the WireGuard profiles (or edit Endpoint) on each device."
+		if [ -n "$host" ]; then info "  IP changed $old_ip -> $ip: devices whose profiles have $host follow by themselves; others need their new profiles."
+		else info "  IP changed $old_ip -> $ip: re-import the WireGuard profiles (or edit Endpoint) on each device."; fi
 	fi
 	echo "$ip" > "$S_STATE"
+	if [ -n "$host" ]; then echo "$host" > "$CONFIG_DIR/$S_NAME.ddns-host"; else rm -f "$CONFIG_DIR/$S_NAME.ddns-host"; fi
 	[ "$opt_failed" -eq 0 ]
 }
 
@@ -3155,6 +3182,59 @@ ssh_port_cmd() {
 	printf 'SSHPORT\toff\n'
 }
 
+# ddns_cmd SERVER status|duckdns NAME|cloudflare HOST|off: dynamic DNS (vpn-ddns). The token is asked for, or
+# read from stdin, and goes to the server on stdin. After a change the profiles are synced.
+ddns_cmd() {
+	local name="${1:-}" what="${2:-}" host="${3:-}" tok="" rc=0 sudo
+	case "$what" in
+		status|off) [ $# -eq 2 ] || die "unexpected: $3" ;;
+		duckdns|cloudflare)
+			[ $# -eq 3 ] || die "usage: vpn-sync ddns <server> $what <$([ "$what" = duckdns ] && echo name || echo "host name")>"
+			[[ "$host" =~ $HOST_RE ]] && ! [[ "$host" =~ $IPV4_RE ]] || die "not a name: $host"
+			[ "$what" = duckdns ] || [[ "$host" == *.* ]] || die "Cloudflare: the full host name, like vpn.example.com" ;;
+		*) die "usage: vpn-sync ddns <server> status | duckdns <name> | cloudflare <host name> | off" ;;
+	esac
+	load_server "$name"
+	if [ "$what" = duckdns ] || [ "$what" = cloudflare ]; then
+		if [ -t 0 ]; then ask_hidden tok "$([ "$what" = duckdns ] && echo "DuckDNS token" || echo "Cloudflare API token (Zone > DNS > Edit)"): "
+		else IFS= read -r tok || true; fi
+		tok=$(printf '%s' "$tok" | tr -d '[:space:]')
+		[ -n "$tok" ] || die "no token given"
+	fi
+	connect "" >&2 || die "can't reach $name"
+	need_tool "$name" vpn-ddns "can't use dynamic DNS yet: its server tools are too old"
+	sudo=$(sudo_prefix)
+	case "$what" in
+		status) OUT=$(remote "${sudo}/usr/local/sbin/vpn-ddns status" </dev/null 2>&1) || die "$name: couldn't read its dynamic DNS"
+			ddns_say "$OUT"; return 0 ;;
+		off) OUT=$(remote "${sudo}/usr/local/sbin/vpn-ddns off" </dev/null 2>&1) || rc=$? ;;
+		# printf is part of bash, so the token is in no list of processes
+		*) OUT=$(printf '%s\n' "$tok" | remote "${sudo}/usr/local/sbin/vpn-ddns set $what $host" 2>&1) || rc=$? ;;
+	esac
+	[ -z "$OUT" ] || printf '%s\n' "$OUT" | sed 's/^vpn-ddns: //; s/^/  server: /'
+	[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether that was done; when it answers: vpn-sync ddns $name status"
+	[ $rc -eq 0 ] || die "dynamic DNS on $name is as it was"
+	"$0" "$name" || info "  ! couldn't sync $name's profiles; run: vpn-sync $name"
+	OUT=$(remote "${sudo}/usr/local/sbin/vpn-ddns status" </dev/null 2>/dev/null) || true
+	ddns_say "$OUT"
+}
+# ddns_say OUT: the server's DDNS line, said, and as it is (the apps read it)
+ddns_say() {
+	local line on prov host ip leads err
+	line=$(grep '^DDNS' <<< "$1" | tail -1 || true)
+	IFS=$'\t' read -r _ on prov host ip leads _ err <<< "$line"
+	if [ "$on" = on ]; then
+		info "  dynamic DNS is on ($([ "$prov" = cloudflare ] && echo Cloudflare || echo DuckDNS)): profiles and links have $host"
+		case ",$leads," in
+			*",$ip,"*) info "  $host leads to $ip, the server's IP" ;;
+			*) info "  ! $host leads to ${leads/#-/nothing}, not the server's IP $ip (run: vpn-sync $S_NAME, which moves it)" ;;
+		esac
+		[ -z "$err" ] || [ "$err" = - ] || info "  ! the last update failed: $err (tried again every 15 minutes)"
+	elif [ "$on" = off ]; then info "  dynamic DNS is off: profiles and links have the IP"
+	else die "$S_NAME didn't say"; fi
+	printf '%s\n' "$line"
+}
+
 # networks_cmd SERVER [--raw]: from which network each VPN works (vpn-report networks). The server sees the
 # address this connection comes from, so it can say which of them this is.
 networks_cmd() {
@@ -3502,6 +3582,7 @@ if [ -x /usr/local/sbin/vpn-update ]; then $(sudo_prefix)/usr/local/sbin/vpn-upd
 if [ -x /usr/local/sbin/vpn-service ]; then $(sudo_prefix)/usr/local/sbin/vpn-service all status 2>/dev/null; fi
 if [ -x /usr/local/sbin/vpn-addon ]; then $(sudo_prefix)/usr/local/sbin/vpn-addon list 2>/dev/null; fi
 if [ -x /usr/local/sbin/vpn-notify ]; then $(sudo_prefix)/usr/local/sbin/vpn-notify status 2>/dev/null; fi
+if [ -x /usr/local/sbin/vpn-ddns ]; then $(sudo_prefix)/usr/local/sbin/vpn-ddns status 2>/dev/null; fi
 echo TIME \$(date +%s)" </dev/null 2>/dev/null) || rc=$?
 	t1=$(date +%s)
 	if [ $rc -ne 0 ]; then doc_bad "the connection was lost while it was asked"; return 0; fi
@@ -3523,6 +3604,18 @@ echo TIME \$(date +%s)" </dev/null 2>/dev/null) || rc=$?
 		esac
 	done < <(awk -F'\t' '$1=="SERVICE" {print "x\t" $2 "\t" $3 "\tx"} $1=="ADDON" {print "x\t" $2 "\t" $4 "\tx"}' <<< "$out")
 	[ -z "$running" ] || doc_ok "running:$running"
+	line=$(awk -F'\t' '$1=="DDNS" && $2=="on"' <<< "$out" | tail -1)
+	if [ -n "$line" ]; then
+		local prov host ip leads err
+		IFS=$'\t' read -r _ _ prov host ip leads _ err <<< "$line"
+		if [ -n "$err" ] && [ "$err" != - ]; then
+			case "$err" in
+				*refused*) doc_bad "dynamic DNS: $host couldn't be moved to its IP ($err): vpn-sync ddns $name $prov $host, with a token that works" ;;
+				*) doc_bad "dynamic DNS: $host couldn't be moved to its IP ($err); it's tried again every 15 minutes, or now: vpn-sync $name" ;;
+			esac
+		elif [[ ",$leads," != *",$ip,"* ]]; then doc_bad "dynamic DNS: $host leads to ${leads/#-/nothing}, not its IP $ip: vpn-sync $name (that moves it)"
+		else doc_ok "dynamic DNS: $host leads to its IP"; fi
+	fi
 	pct=$(awk '$1=="DISK" {sub(/%/, "", $2); print $2; exit}' <<< "$out")
 	if [[ "$pct" =~ ^[0-9]+$ ]]; then
 		if [ "$pct" -ge 90 ]; then doc_bad "its disk is $pct% full"; else doc_ok "disk $pct% used"; fi
@@ -3660,7 +3753,7 @@ _vpn_sync() {
 	if (( CURRENT == 2 )); then
 		compadd -a servers
 		compadd -- tui prefs live events online reach iphone app traffic show history backups status watch ports speed networks usage limits limit expire pause resume label cap hours person report \
-			rekey split addon reality sub service reboot update ssh-port alerts backup restore geo aws server \
+			rekey split addon reality sub service reboot update ssh-port ddns alerts backup restore geo aws server \
 			doctor completion version help --check --ip --add --remove --no-apps --help --version
 		return
 	fi
@@ -3776,6 +3869,7 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )) && [[ $b == check ]]; then compadd -- --now
 			elif (( CURRENT == 5 )) && [[ $b == status ]]; then compadd -- --json; fi ;;
 		ssh-port) (( CURRENT == 4 )) && compadd status on off ;;
+		ddns) (( CURRENT == 4 )) && compadd status duckdns cloudflare off ;;
 		alerts)
 			if (( CURRENT == 4 )); then compadd set status test off watch unwatch heartbeat
 			elif (( CURRENT == 5 )) && [[ $b == set ]]; then compadd ntfy telegram webhook
@@ -5367,6 +5461,7 @@ menu_server() {
 	S "Add-ons" "more VPNs and services" 'tui_menu menu_addons'
 	S "Reality" "the site it looks like, and XHTTP" 'tui_menu menu_reality'
 	S "Subscriptions" "one address for each device" 'tui_menu menu_sub'
+	S "Dynamic DNS" "a name that follows its IP, in every profile" 'tui_menu menu_ddns'
 	S "Updates" "restarts, security updates, newer Xray and sing-box" 'tui_menu menu_update'
 	S "Alerts" "messages the server sends by itself" 'tui_menu menu_alerts'
 	S "Backup" "an encrypted file of its VPNs, and a server set up from one" 'tui_menu menu_backup'
@@ -5538,6 +5633,14 @@ menu_alerts() {
 	E "Stop watching a server…" "" 'alerts "$SRV" unwatch; among OTHER_SERVER "The other server" ${TUI_OTHERS[@]+"${TUI_OTHERS[@]}"}'
 	E "Send a heartbeat…" "to a service that tells you when it stops, every 5 minutes; asks for its https address" 'alerts "$SRV" heartbeat'
 	E "Stop the heartbeat" "" 'alerts "$SRV" heartbeat off'
+}
+
+menu_ddns() {
+	M_HEAD="VPN Sync › $SRV › Dynamic DNS"
+	E "Is it on?" "the name, and where it leads" 'ddns "$SRV" status'
+	E "Turn it on with DuckDNS…" "then asks for the account's token" 'ddns "$SRV" duckdns; arg NAME "The DuckDNS name, like mytokyo (for mytokyo.duckdns.org)"; sure "Every profile and link of $SRV gets the name. Each device needs its new profile once; until the IP changes, the one it has works. Go on?"'
+	E "Turn it on with Cloudflare…" "a name in a domain of your own; then asks for an API token" 'ddns "$SRV" cloudflare; arg HOST "The full host name, like vpn.example.com"; sure "Every profile and link of $SRV gets the name. Each device needs its new profile once; until the IP changes, the one it has works. Go on?"'
+	E "Turn it off" "profiles and links get the IP again" 'ddns "$SRV" off; sure "Profiles and links of $SRV get the IP again. Each device needs its new profile once. Go on?"'
 }
 
 menu_backup() {
@@ -5878,6 +5981,20 @@ tui_zh() {
 	'Update the server tools') REPLY='更新服务器工具' ;;
 	'to this Mac'\''s version; the VPNs stay as they are') REPLY='更新到这台 Mac 的版本；VPN 保持原样' ;;
 	'Of what?') REPLY='哪一个的？' ;;
+	'Dynamic DNS') REPLY='动态 DNS' ;;
+	'a name that follows its IP, in every profile') REPLY='跟随 IP 的域名，写进每个配置文件' ;;
+	'Is it on?') REPLY='开着吗？' ;;
+	'the name, and where it leads') REPLY='域名，以及它指向哪里' ;;
+	'Turn it on with DuckDNS…') REPLY='用 DuckDNS 开启…' ;;
+	'then asks for the account'\''s token') REPLY='之后会询问账户的 token' ;;
+	'Turn it on with Cloudflare…') REPLY='用 Cloudflare 开启…' ;;
+	'a name in a domain of your own; then asks for an API token') REPLY='用你自己域名下的名字；之后会询问 API token' ;;
+	'Turn it off') REPLY='关闭' ;;
+	'profiles and links get the IP again') REPLY='配置文件和链接改回用 IP' ;;
+	'The DuckDNS name, like mytokyo (for mytokyo.duckdns.org)') REPLY='DuckDNS 名字，例如 mytokyo（即 mytokyo.duckdns.org）' ;;
+	'The full host name, like vpn.example.com') REPLY='完整的主机名，例如 vpn.example.com' ;;
+	"Every profile and link of ${SRV} gets the name. Each device needs its new profile once; until the IP changes, the one it has works. Go on?") REPLY="${SRV} 的每个配置文件和链接都会改用这个域名。每台设备需要导入一次新的配置文件；在 IP 变化之前，旧的仍然可用。继续吗？" ;;
+	"Profiles and links of ${SRV} get the IP again. Each device needs its new profile once. Go on?") REPLY="${SRV} 的配置文件和链接会改回用 IP。每台设备需要导入一次新的配置文件。继续吗？" ;;
 	'Set them up…') REPLY='设置提醒…' ;;
 	'then asks for the address and its secrets') REPLY='之后会询问地址和它的密钥' ;;
 	'Send a test') REPLY='发送测试消息' ;;
@@ -6134,6 +6251,7 @@ case "${1:-}" in
 	reboot) service_cmd "$@"; exit ;;
 	update) shift; update_cmd "$@"; exit ;;
 	ssh-port) shift; ssh_port_cmd "$@"; exit ;;
+	ddns) shift; ddns_cmd "$@"; exit ;;
 	rekey) shift; rekey_cmd "$@"; exit ;;
 	label|cap|hours) device_cmd "$@"; exit ;;
 	person) shift; person_cmd "$@"; exit ;;

@@ -17,6 +17,7 @@ while i < len(a) and a[i].startswith("-"):
     opts.append(a[i + 1]); i += 2
 target, cmd = a[i], " ".join(a[i + 1:])
 if cmd.endswith(("vpn-notify set", "vpn-notify heartbeat set")): open(d + "/stdin", "w").write(sys.stdin.read())
+if "/vpn-ddns set " in cmd: open(d + "/stdin", "w").write(sys.stdin.read())
 if re.search(r"vpn-backup restore( --label \S+)?$", cmd): open(d + "/restored", "wb").write(sys.stdin.buffer.read())
 if "tar xzf - -C /tmp/vpn-sync-bundle" in cmd: sys.stdin.buffer.read()
 with open(d + "/ssh.log", "a") as f: f.write(json.dumps([target, opts, cmd]) + "\n")
@@ -448,6 +449,18 @@ class Servers(CLI_):
         # only the one that's named
         rc, out = self.run_cli("doctor", "home")
         self.assertEqual(rc, 0, out); self.assertNotIn("tokyo", out); self.assertIn("\nhome\n", out)
+
+    def test_doctor_and_dynamic_dns(self):
+        self.bundle(); self.server("tokyo")
+        on = "DDNS\ton\tduckdns\ttokyo.duckdns.org\t203.0.113.1\t%s\t1700000000\t%s\n"
+        for leads, err, line in (("203.0.113.1", "-", "  ok  dynamic DNS: tokyo.duckdns.org leads to its IP\n"),
+                                 ("203.0.113.9", "-", "  !!  dynamic DNS: tokyo.duckdns.org leads to 203.0.113.9, not its IP 203.0.113.1: vpn-sync tokyo (that moves it)\n"),
+                                 ("-", "-", "  !!  dynamic DNS: tokyo.duckdns.org leads to nothing, not its IP 203.0.113.1: vpn-sync tokyo (that moves it)\n"),
+                                 ("203.0.113.9", "no answer from DuckDNS", "  !!  dynamic DNS: tokyo.duckdns.org couldn't be moved to its IP (no answer from DuckDNS); it's tried again every 15 minutes, or now: vpn-sync tokyo\n"),
+                                 ("203.0.113.9", "DuckDNS refused the update: is the name in the account whose token this is?",
+                                  "  !!  dynamic DNS: tokyo.duckdns.org couldn't be moved to its IP (DuckDNS refused the update: is the name in the account whose token this is?): vpn-sync ddns tokyo duckdns tokyo.duckdns.org, with a token that works\n")):
+            self.ssh([self.answers(more=on % (leads, err))]); rc, out = self.run_cli("doctor"); self.assertIn(line, out)
+        self.ssh([self.answers(more="DDNS\toff\n")]); self.assertNotIn("dynamic DNS", self.run_cli("doctor")[1])
 
     def test_doctor_says_what_to_fix_and_how(self):
         self.bundle(); self.server("tokyo")
@@ -1001,6 +1014,30 @@ class Sync(CLI_):
         rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out); self.assertIn("IP changed 203.0.113.99 -> 203.0.113.1", out)
         self.assertEqual(os.listdir(self.home + "/Desktop"), ["tokyo-203.0.113.1"])
 
+    def test_profiles_with_a_name(self):
+        """Dynamic DNS: profiles have a name. The folder keeps the IP's name, OpenVPN Connect gets the name, and an IP change needs nothing of the devices."""
+        d = self.home + "/Library/Application Support/OpenVPN Connect/profiles"; os.makedirs(d); f = d + "/phone.ovpn"
+        self.server("tokyo"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.1\n"); self.put(f, "remote 203.0.113.1 443\n")
+        rules = self.profiles({"phone": "x"}); desk = self.home + "/Desktop"
+        said = lambda ip, host="tokyo.duckdns.org": ["vpn-endpoint-sync", 0, "up to date: all configs use %s\n%sENDPOINT=%s\n" % (host or ip, "HOST=%s\n" % host if host else "", ip)]
+        self.ssh([said("203.0.113.1")] + rules[1:])
+        rc, out = self.run_cli("--check", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("  current IP: 203.0.113.1\n  profiles have: tokyo.duckdns.org (dynamic DNS)\n", out); self.assertNotIn("HOST=", out)
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out); self.assertNotIn("HOST=", out)
+        self.assertEqual(os.listdir(desk), ["tokyo-203.0.113.1"]); self.assertEqual(self.get(f), "remote tokyo.duckdns.org 443\n")
+        self.assertIn("  profiles have tokyo.duckdns.org now (dynamic DNS): give each device its new profile once", out)
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out); self.assertNotIn("profiles have", out); self.assertNotIn("OpenVPN Connect", out)
+        # a new IP: the folder follows it, the devices follow the name
+        self.ssh([said("203.0.113.7")] + rules[1:])
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("  IP changed 203.0.113.1 -> 203.0.113.7: devices whose profiles have tokyo.duckdns.org follow by themselves; others need their new profiles.", out)
+        self.assertEqual(os.listdir(desk), ["tokyo-203.0.113.7"]); self.assertEqual(self.get(f), "remote tokyo.duckdns.org 443\n"); self.assertNotIn("re-import", out)
+        # turned off: the IP again, in OpenVPN Connect too
+        self.ssh([said("203.0.113.7", "")] + rules[1:])
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("  profiles have the IP again, not tokyo.duckdns.org: give each device its new profile once", out); self.assertEqual(self.get(f), "remote 203.0.113.7 443\n")
+        self.assertFalse(os.path.exists(self.conf + "/tokyo.ddns-host"))
+
     def test_check_lists_the_vpns(self):
         self.server("tokyo"); self.ssh(self.profiles({"tv": "1"})); self.run_cli("tokyo"); self.ssh(self.profiles({"tv": "2"}))
         rc, out = self.run_cli("--check", "tokyo"); self.assertIn("would update: tv (OpenVPN, WireGuard)", out)
@@ -1200,6 +1237,36 @@ class Other(CLI_):
         self.assertEqual(json.loads(self.get(self.fake + "/stdin")), {"kind": "telegram", "label": "tokyo", "lang": "zh-Hans", "token": "12345:secrettoken", "chat": "42"})
         for bad in (("set",), ("set", "mail"), ("nope",), ("test", "x"), ("set", "ntfy", "--lang", "fr")):
             rc, out = self.run_cli("alerts", "tokyo", *bad); self.assertNotEqual(rc, 0, bad)
+
+    def test_dynamic_dns(self):
+        self.server("tokyo"); on = "DDNS\ton\tduckdns\ttokyo.duckdns.org\t203.0.113.1\t203.0.113.1\t1700000000\t-\n"
+        for bad in ((), ("nope",), ("duckdns",), ("duckdns", "1.2.3.4"), ("duckdns", "a b"), ("cloudflare", "nodot"), ("status", "x"), ("off", "x")):
+            rc, out = self.run_cli("ddns", "tokyo", *bad, stdin="token\n"); self.assertNotEqual(rc, 0, bad)
+        rc, out = self.run_cli("ddns", "tokyo", "duckdns", "mytokyo", stdin=""); self.assertNotEqual(rc, 0); self.assertIn("no token given", out)
+        self.assertEqual(self.log("ssh"), [])
+        self.ssh([["vpn-ddns set", 0, "DuckDNS points tokyo.duckdns.org at 203.0.113.1\ndynamic DNS is on: profiles and links use tokyo.duckdns.org\n"], ["vpn-ddns status", 0, on]]
+                 + self.profiles({"tv": "1"}))
+        rc, out = self.run_cli("ddns", "tokyo", "duckdns", "mytokyo", stdin="  secret-token-123  \n"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.get(self.fake + "/stdin"), "secret-token-123\n"); self.assertNotIn("secret-token", "".join(self.log("ssh")) + out)
+        self.assertTrue(any(json.loads(l)[2].endswith("vpn-ddns set duckdns mytokyo") for l in self.log("ssh")))
+        self.assertIn("  server: dynamic DNS is on: profiles and links use tokyo.duckdns.org\n", out)
+        self.assertTrue(any("vpn-endpoint-sync" in l for l in self.log("ssh")), "the profiles are synced")
+        self.assertTrue(out.endswith("  dynamic DNS is on (DuckDNS): profiles and links have tokyo.duckdns.org\n  tokyo.duckdns.org leads to 203.0.113.1, the server's IP\n" + on), out)
+        # status, also when something's wrong
+        self.ssh([["vpn-ddns status", 0, "DDNS\ton\tcloudflare\tvpn.example.com\t203.0.113.1\t203.0.113.9\t1700000000\tno answer from Cloudflare\n"]])
+        rc, out = self.run_cli("ddns", "tokyo", "status"); self.assertEqual(rc, 0, out)
+        for line in ("  dynamic DNS is on (Cloudflare): profiles and links have vpn.example.com\n", "  ! vpn.example.com leads to 203.0.113.9, not the server's IP 203.0.113.1 (run: vpn-sync tokyo, which moves it)\n",
+                     "  ! the last update failed: no answer from Cloudflare (tried again every 15 minutes)\n"):
+            self.assertIn(line, out)
+        self.ssh([["vpn-ddns status", 0, "DDNS\toff\n"]]); rc, out = self.run_cli("ddns", "tokyo", "status"); self.assertTrue(rc == 0 and out.endswith("ok\n  dynamic DNS is off: profiles and links have the IP\nDDNS\toff\n"), out)
+        # refused: nothing changed, so nothing to sync
+        open(self.fake + "/ssh.log", "w").close()
+        self.ssh([["vpn-ddns set", 65, "vpn-ddns: DuckDNS refused the update: is the name in the account whose token this is?; nothing was changed\n"]])
+        rc, out = self.run_cli("ddns", "tokyo", "cloudflare", "vpn.example.com", stdin="tok\n"); self.assertNotEqual(rc, 0)
+        self.assertIn("  server: DuckDNS refused the update", out); self.assertIn("dynamic DNS on tokyo is as it was", out)
+        self.assertFalse(any("vpn-endpoint-sync" in l for l in self.log("ssh")))
+        self.ssh([["vpn-ddns off", 0, "dynamic DNS is off: profiles and links use 203.0.113.1 again\n"], ["vpn-ddns status", 0, "DDNS\toff\n"]] + self.profiles({"tv": "1"}))
+        rc, out = self.run_cli("ddns", "tokyo", "off"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("DDNS\toff\n"), out)
 
     def test_geo_lookup(self):
         os.makedirs(self.conf + "/geo"); self.put(self.conf + "/geo/ipv4-num.csv", "16909056,16909311,AU\n")
@@ -2274,6 +2341,11 @@ class Split(Calls):
         self.assertLessEqual(n, 800)
         return spans(out["net_gateway"]), [str(x) for x in out["vpn_gateway"]]
 
+    def test_a_name_as_the_address(self):
+        """Dynamic DNS: the profiles have a name; the server's IP, as the last sync saw it, still stays out of the tunnel."""
+        self.make(self.wg(endpoint="tokyo.duckdns.org")); sp = self.allowed()
+        self.assertFalse(inside(num("203.0.113.1"), sp)); self.assertIn("Endpoint = tokyo.duckdns.org:", self.get(self.dir + "/Split/tv.conf"))
+
     def test_exactly_everything_else(self):
         out = self.make(self.wg()); sp = self.allowed()
         local = [(int(n.network_address), int(n.broadcast_address)) for n in LOCAL]
@@ -2755,7 +2827,7 @@ class Taken(CLI_):
 
     # A list of words in the app that begins like a command and isn't one by itself: why.
     NOT_BY_ITSELF = {
-        '"update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups"': "the words an older vpn-sync doesn't know",
+        '"update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups", "ddns"': "the words an older vpn-sync doesn't know",
         '"ports", "fallback"': "compared with the first words of a step", '"ports", "set"': "compared with the first words of a step",
         '"reality"': "a list of VPNs", '"status"': "the second word of update, after the server",
     }
