@@ -43,7 +43,7 @@ END = b"\x80" + len(b"grpc-status: 0\r\n").to_bytes(4, "big") + b"grpc-status: 0
 
 class API:
     """sing-box as far as the counter sees it. conns: id -> [user, up, down]; closed: the ones that ended that it
-    still lists (sing-box tidies them away); started: which start of it this is (ms)."""
+    still lists (the last 1000, by number, as sing-box keeps them: no timer); started: which start of it this is (ms)."""
 
     def __init__(self):
         self.started = int(time.time() * 1000)
@@ -122,6 +122,7 @@ class API:
         with self.lock:
             c = self.conns.pop(cid); c[1] += up; c[2] += down; self.total[0] += up; self.total[1] += down
             self.closed[cid] = c
+            while len(self.closed) > 1000: del self.closed[next(iter(self.closed))]
             if tell: self.send(ev(2, cid, con(cid, c[0], c[1], c[2], True) if numbers else None))
 
     def restart(self):
@@ -227,11 +228,11 @@ class Counting(unittest.TestCase):
         a.opened("c3", "phone")
         self.until(self.users, {"phone": (110, 110)})
         # the stream ends in the middle of a message; meanwhile c1 goes on, c2 ends, c4 comes and goes, c3 ends and
-        # is tidied away, and c5 comes and stays
+        # is pushed out of sing-box's list, and c5 comes and stays
         a.cut(raw=frame(f(1, ev(1, "c1", du=1, dd=1)))[:7])
         a.carried("c1", 1000, 1000, tell=False); a.ended("c2", 5, 5, tell=False)
         a.opened("c4", "phone", 0, 0); a.ended("c4", 7, 7, tell=False)
-        a.ended("c3", 3, 3, tell=False); del a.closed["c3"]
+        a.ended("c3", 3, 3, tell=False); del a.closed["c3"]          # (1000 others ended after it: gone from the list)
         a.conns["c5"] = ["phone", 20, 20]; a.total[0] += 20; a.total[1] += 20
         a.wait_subscribed()
         self.until(self.users, {"phone": (1142, 1142)})
@@ -241,6 +242,39 @@ class Counting(unittest.TestCase):
         self.assertEqual((sorted(st["open"]), st["cut"]), (["c1", "c5"], 1), "c3's end wasn't seen")
         self.until(lambda: self.state()["lost"], [3, 3])
         self.assertIn("counting", self.logged())
+
+    def test_one_that_ended_long_ago_is_still_listed(self):
+        a = self.api
+        self.start_counter(); a.wait_subscribed()
+        a.opened("c1", "phone"); a.carried("c1", 100, 100); a.ended("c1", 5, 5)
+        self.until(self.users, {"phone": (105, 105)})
+        for _ in range(2):
+            # (sing-box lists it for as long as fewer than 1000 others ended after it: hours, on a quiet server)
+            self.stop_counter()
+            st = self.state(); st["done"] = [[c, t - 7200] for c, t in st["done"]]
+            with open(self.d + "/usage/sb-hysteria2.json", "w") as fo: json.dump(st, fo)
+            self.start_counter(); a.wait_subscribed()
+            time.sleep(1)
+            self.assertEqual(self.users(), {"phone": (105, 105)}, "counted once, however long ago it ended")
+        self.assertEqual([c for c, t in self.state()["done"]], ["c1"])
+
+    def test_malformed_messages(self):
+        a = self.api
+        self.start_counter(); a.wait_subscribed()
+        a.opened("c1", "phone"); a.carried("c1", 1, 1)
+        self.until(self.users, {"phone": (1, 1)})
+        for bad in (v(2 << 3) + v(1 << 40) + v(4 << 3 | 2) + v(1) + b"x",          # an id as a number, a size as text
+                    f(1, 1) + f(2, "c1") + f(3, v(16 << 3 | 2) + v(1) + b"x" + v(1 << 3) + v(1 << 40)),
+                    f(1, 1) + v(2 << 3) + v(5),
+                    f(1, b"x")):
+            a.send(raw=frame(f(1, bad)))
+        a.carried("c1", 1, 1)
+        self.until(lambda: self.users()["phone"][0] >= 2, True)
+        time.sleep(0.5)
+        self.assertIsNone(self.p.poll(), "still running")
+        self.assertNotIn("Traceback", self.logged())
+        a.carried("c1", 10, 10)
+        self.until(lambda: self.users()["phone"][0] >= 12, True)
 
     def test_stopped_and_started_again(self):
         a = self.api
@@ -272,7 +306,6 @@ class Counting(unittest.TestCase):
         for i in range(10000):
             c = "k%d" % i
             a.opened(c, "phone" if i % 2 else "tablet"); a.carried(c, 3, 30, tell=i % 3 == 0); a.ended(c, 1, 10)
-            if i % 1000 == 999: a.closed.clear()          # (sing-box tidies up)
         self.until(self.users, {"phone": (20000, 200000), "tablet": (20000, 200000)}, 30)
         st = self.state()
         self.assertEqual(len(st["open"]), 0)
@@ -344,6 +377,64 @@ class Counting(unittest.TestCase):
         self.until(lambda: "hysteria2: no longer counted here" in self.logged(), True)
         n = len(a.calls); time.sleep(1.5)
         self.assertEqual(a.calls[n:], [], "and asks it nothing more")
+
+
+class Wrong(unittest.TestCase):
+    """Fields of the wrong kind, and a thread that ends."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); sbcount.STATE = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_a_number_is_never_a_text(self):
+        big = v(1 << 3) + v(1 << 40) + v(10 << 3) + v(7) + v(16 << 3 | 2) + v(1) + b"x"
+        self.assertEqual(sbcount.connection(big), ("", "", 0, 0, False))
+        self.assertEqual(sbcount.connection(v(13 << 3 | 2) + v(1) + b"x"), ("", "", 0, 0, False))
+        c = sbcount.Counts("x"); c.begin(int(time.time() * 1000), [])
+        c.event(v(2 << 3) + v(1 << 40) + v(4 << 3 | 2) + v(1) + b"x")
+        c.event(v(3 << 3) + v(5))
+        self.assertEqual(c.users, {})
+
+    def test_a_follower_goes_on_after_anything(self):
+        class F(sbcount.Follower):
+            n = 0
+
+            def follow(self):
+                F.n += 1
+                if F.n == 1: raise TypeError("signed(bytes)")
+                if F.n == 2: raise MemoryError()
+                self.quit.set()
+        out = []
+        old, sbcount.log = sbcount.log, lambda *a: out.append(a[0])
+        try:
+            f = F(sbcount.Counts("x"), 1, "s")
+            f.quit.wait = lambda t: False          # (no waiting between tries)
+            f.start(); f.join(5)
+        finally:
+            sbcount.log = old
+        self.assertFalse(f.is_alive())
+        self.assertEqual(F.n, 3, "it tried again after each")
+        self.assertEqual(len(out), 2)
+        self.assertTrue(all(o.startswith("x: can't read sing-box's API (") for o in out), out)
+
+    def test_a_dead_follower_is_started_again(self):
+        c = sbcount.Counts("x")
+        f = sbcount.Follower(c, 1, "s"); f.run = lambda: None
+        f.start(); f.join(5)
+        self.assertFalse(f.is_alive())
+        following, started = {"x": f}, []
+        old, sbcount.log = sbcount.log, lambda *a: None
+        orig = sbcount.Follower.start
+        sbcount.Follower.start = lambda self: started.append(self)
+        try:
+            sbcount.keep_going(following)
+        finally:
+            sbcount.Follower.start = orig; sbcount.log = old
+        self.assertIsNot(following["x"], f)
+        self.assertEqual(started, [following["x"]])
+        self.assertIs(following["x"].c, c)
 
 
 class Unit(unittest.TestCase):

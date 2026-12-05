@@ -158,7 +158,7 @@ The **+** next to the services installs more on a server:
   going, and counts nothing twice. What it can miss: the last second of each connection that's open when sing-box
   stops (it restarts when a device is added, removed or paused, and for an update); connections that end while the
   counter itself isn't running (when it fails it's started again within seconds) and that sing-box has forgotten
-  by then, which it does within two minutes; on a server so busy that the counter can't keep up with
+  by then, which it does only after 1000 newer ones have ended; on a server so busy that the counter can't keep up with
   thousands of connections a second, what sing-box can't wait with; and now and then the last bytes of a
   connection that closes the moment it has sent them, since sing-box sometimes reports the end before it has
   added them (in tests, a request of 82 bytes on about one very short connection in a hundred).

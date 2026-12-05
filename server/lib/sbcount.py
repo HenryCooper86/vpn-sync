@@ -16,8 +16,9 @@ while this runs is followed.
 Kept with the totals, so that nothing is counted twice or lost when either side starts again:
   started  which start of that sing-box the rest is from (it says, GetStartedAt)
   open     each open connection: whose, and how much of it is counted
-  done     connections that ended lately (a client that connects again is told of the ones that ended since
-           sing-box last tidied up, at most 1000)
+  done     connections that ended (a client that connects again is told of the last 1000 that ended on that
+           sing-box, however long ago: it keeps them by number, with no timer, and drops one only when a newer
+           one ends. So none is forgotten here by age, only when the list is longer than DONE_KEEP)
   owed     counted ahead of sing-box (between two of its readings), taken off what comes next
   cut      connections whose end came without their numbers: their last second isn't counted
   seen     what this start of sing-box carried that's in the totals; lost: what it carried that isn't, as its own
@@ -28,7 +29,8 @@ sing-box that was running long before carried so far isn't counted. It's written
 something changes, and when this stops.
 
 What it can't know: what connections carried in the last second before their sing-box stopped, what ended while
-this wasn't connected and was tidied away meanwhile (sing-box does at least every 2 minutes), and what sing-box
+this wasn't connected and has been pushed out of sing-box's list since (a connection that ended meanwhile is
+still listed, with its totals, as long as fewer than 1000 others have ended after it), and what sing-box
 drops when this is held up for long, as it doesn't wait (its buffers and the socket's hold the news of some
 hundreds of connections, more as the system lets the socket grow). The last two are in "lost", as far as
 sing-box's own total shows them; the first can't be, as that sing-box is gone. And a connection's totals at its
@@ -44,7 +46,7 @@ SAVE_EVERY = float(os.environ.get("VPNSYNC_COUNT_SAVE", 10))
 LOOK_EVERY = float(os.environ.get("VPNSYNC_COUNT_LOOK", 60))
 SCAN_EVERY = 10
 LARGEST = 32 << 20               # the largest message taken (a list of some 100000 connections)
-DONE_KEEP, DONE_FOR = 2048, 600  # ended connections remembered (sing-box's own list keeps at most 1000)
+DONE_KEEP = 2048                 # ended connections remembered, however long ago (sing-box's own list keeps the last 1000)
 OPEN_MOST = 200000               # (a stream that never says a connection ended can't grow this without end)
 NEW, UPDATE, CLOSED = 0, 1, 2
 
@@ -98,11 +100,11 @@ def connection(b):
     """(id, user, up, down, ended) of a Connection."""
     cid, user, up, down, ended = "", "", 0, 0, 0
     for f, v in fields(b):
-        if f == 1: cid = bytes(v).decode("utf-8", "replace")
-        elif f == 10: user = bytes(v).decode("utf-8", "replace")
-        elif f == 13: ended = v
-        elif f == 16: up = signed(v)
-        elif f == 17: down = signed(v)
+        if f == 1 and isinstance(v, bytes): cid = v.decode("utf-8", "replace")
+        elif f == 10 and isinstance(v, bytes): user = v.decode("utf-8", "replace")
+        elif f == 13 and isinstance(v, int): ended = v
+        elif f == 16 and isinstance(v, int): up = signed(v)
+        elif f == 17 and isinstance(v, int): down = signed(v)
     return cid, user, up, down, bool(ended)
 
 
@@ -197,11 +199,11 @@ class Counts:
     def event(self, ev):
         typ, cid, con, du, dd = NEW, "", None, 0, 0
         for f, v in fields(ev):
-            if f == 1: typ = v
-            elif f == 2: cid = bytes(v).decode("utf-8", "replace")
-            elif f == 3: con = v
-            elif f == 4: du = signed(v)
-            elif f == 5: dd = signed(v)
+            if f == 1 and isinstance(v, int): typ = v
+            elif f == 2 and isinstance(v, bytes): cid = v.decode("utf-8", "replace")
+            elif f == 3 and isinstance(v, bytes): con = v
+            elif f == 4 and isinstance(v, int): du = signed(v)
+            elif f == 5 and isinstance(v, int): dd = signed(v)
         if typ == UPDATE:
             k = self.open.get(cid)
             if k and (du or dd):
@@ -232,8 +234,6 @@ class Counts:
     def save(self, force=False):
         with self.lock:
             if not self.dirty or (not force and time.time() - self.saved < SAVE_EVERY): return
-            now = int(time.time())
-            for c in [c for c, t in self.done.items() if now - t > DONE_FOR]: del self.done[c]
             s = {"mark": self.mark, "since": self.since, "started": self.started, "users": self.users, "owed": self.owed,
                  "cut": self.cut, "seen": self.seen, "lost": self.lost, "lostbefore": self.lostbefore,
                  "open": self.open, "done": list(self.done.items())}
@@ -281,12 +281,13 @@ class Stream:
             h.close(); sock.close()
 
     def started(self):
-        return self.first("GetStartedAt").get(1, 0)
+        v = self.first("GetStartedAt").get(1, 0)
+        return v if isinstance(v, int) else 0
 
     def total(self):
         """sing-box's own total of what all its connections carried, (up, down)."""
         f = self.first("SubscribeStatus", b"\x08" + number(3600 * 10 ** 9))
-        return signed(f.get(8, 0)), signed(f.get(9, 0))
+        return tuple(signed(x) if isinstance(x, int) else 0 for x in (f.get(8, 0), f.get(9, 0)))
 
     def read(self, r):
         """The next message, or None at the stream's end."""
@@ -330,9 +331,9 @@ def listed(m):
     out, reset = [], False
     for f, v in fields(m):
         if f == 1:
-            con = dict(fields(v)).get(3)
-            if con is not None: out.append(connection(con))
-        elif f == 2: reset = bool(v)
+            con = dict(fields(v)).get(3) if isinstance(v, bytes) else None
+            if isinstance(con, bytes): out.append(connection(con))
+        elif f == 2 and isinstance(v, int): reset = bool(v)
     return out, reset
 
 
@@ -356,8 +357,10 @@ class Follower(threading.Thread):
         while not self.quit.is_set() and not stopping.is_set():
             try:
                 self.follow()
-            except (OSError, ValueError, IndexError, http.client.HTTPException) as e:
-                if not self.quit.is_set(): self.say("can't read sing-box's API (%s)" % (e.strerror if isinstance(e, OSError) and e.strerror else e))
+            except Exception as e:
+                # (anything: a thread that ended here would stay listed, and never be started again)
+                if not self.quit.is_set():
+                    self.say("can't read sing-box's API (%s)" % (e.strerror if isinstance(e, OSError) and e.strerror else e or type(e).__name__))
             finally:
                 self.stream.close()
             if self.quit.wait(self.wait): break
@@ -408,11 +411,20 @@ def look(followers):
         try:
             st = f.stream.started(); t = f.stream.total()
             if f.stream.started() == st: got.append((f, st, t))
-        except (OSError, ValueError, IndexError, http.client.HTTPException):
+        except Exception:
             pass
     if got and not stopping.wait(1.5):
         for f, st, t in got:
             with f.c.lock: f.c.look(st, t)
+
+
+def keep_going(following):
+    """Saves what's due, and starts again a follower whose thread has ended (it shouldn't, but it must not stay listed dead)."""
+    for aid, f in list(following.items()):
+        f.c.save()
+        if not f.is_alive() and not stopping.is_set():
+            log("%s: counting had stopped, starting it again" % aid)
+            following[aid] = Follower(f.c, *f.key); following[aid].start()
 
 
 def main():
@@ -436,7 +448,7 @@ def main():
                     following[aid] = Follower(Counts(aid), port, secret); following[aid].start()
         if time.time() - looked >= LOOK_EVERY:
             looked = time.time(); look(list(following.values()))
-        for f in following.values(): f.c.save()
+        keep_going(following)
         stopping.wait(1)
     for f in following.values(): f.stop()
     for f in following.values(): f.join(5); f.c.save(True)
