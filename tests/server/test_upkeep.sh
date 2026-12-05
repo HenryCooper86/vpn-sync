@@ -89,7 +89,10 @@ if [[ $mode == --ssh-inside ]]; then
 	ok "the server's own SSH takes passwords here" "$(try 22 password),$(try 22 password tester)" in,in
 	# (when it doesn't, nothing after this can pass: what ssh and sshd say about it)
 	[[ "$(try 22 password)" == in ]] || { sshpass -p secret12 ssh -v -p 22 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password -o PubkeyAuthentication=no root@127.0.0.1 true 2>&1 | tail -n 12
-		journalctl -u "$SVC" -n 25 --no-pager 2>&1; sshd -T 2>&1 | grep -iE '^(usepam|passwordauthentication|permitrootlogin|kbdinteractiveauthentication) '; getenforce 2>&1; } | sed 's/^/     why not: /'
+		journalctl -u "$SVC" -n 25 --no-pager 2>&1; sshd -T 2>&1 | grep -iE '^(usepam|passwordauthentication|permitrootlogin|kbdinteractiveauthentication) '
+		# (an Ubuntu host's AppArmor profile for unix_chkpwd also holds inside a container, where it keeps PAM from /etc/shadow
+		# as Red Hat's systems have it: the workflow takes it out. What the kernel refused shows here.)
+		dmesg 2>/dev/null | grep -i 'apparmor.*DENIED' | tail -n 5; } | sed 's/^/     why not: /'
 	sleep 1; a=$(mark)
 	same() { ok "$1: the server's own SSH is as it was" "$([[ "$a" == "$(mark)" ]] && echo same || diff <(echo "$a") <(mark))" same; }
 

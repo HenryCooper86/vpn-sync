@@ -107,4 +107,16 @@ jobs:
           test_install.sh debian:12 debian:13, test_install.sh ubuntu:22.04 ubuntu:24.04 ubuntu:26.04, test_install.sh almalinux:9 almalinux:10, test_install.sh rockylinux/rockylinux:9 rockylinux/rockylinux:10, test_install.sh fedora quay.io/centos/centos:stream9 quay.io/centos/centos:stream10]
     steps:
       - uses: actions/checkout@v4
+      # Ubuntu's AppArmor profile for unix_chkpwd is attached by the program's path, so it also holds in a privileged
+      # container. There it keeps PAM from /etc/shadow as AlmaLinux and Rocky Linux have it (no permissions at all,
+      # read with a capability the profile doesn't give), and no password is right. No server has this on.
+      - name: Without the runner's AppArmor profile for unix_chkpwd
+        run: |
+          for f in /etc/apparmor.d/unix-chkpwd /etc/apparmor.d/unix_chkpwd; do
+            if [ -e "$f" ]; then sudo apparmor_parser -R "$f" && echo "taken out: $f"; fi
+          done
+          sudo aa-status 2>/dev/null | grep -i chkpwd || echo "no profile for unix_chkpwd is loaded"
       - run: tests/server/${{ matrix.test }}
+      - name: What AppArmor refused, if the test failed
+        if: failure()
+        run: sudo dmesg | grep -i 'apparmor.*DENIED' | tail -n 30 || true
