@@ -599,8 +599,8 @@ secret_tool() { timeout 30 secret-tool "$@"; }
 secret_pick() {
 	if [ -z "$SECRET_STORE" ]; then
 		if [ $IS_MAC -eq 1 ]; then SECRET_STORE=keychain
-		elif [ "${VPNSYNC_SECRET_STORE:-}" != file ] && secret_tool_answers; then SECRET_STORE=secret-tool
-		else SECRET_STORE=file; fi
+		elif [ "${VPNSYNC_SECRET_STORE:-}" != file ] && secret_tool_answers; then SECRET_STORE="secret-tool"
+		else SECRET_STORE="file"; fi
 		[ $IS_MAC -eq 1 ] || export VPNSYNC_SECRET_STORE_PICKED="$SECRET_STORE"
 	fi
 	case "$SECRET_STORE" in
