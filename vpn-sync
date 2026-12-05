@@ -42,8 +42,9 @@
 #   vpn-sync app [open|quit]              whether the Mac app is running; open it; have it quit
 #   vpn-sync iphone [server...] [--no-key] [--to FILE] [--airdrop] [--show]
 #                                         the servers in one file for the iPhone app (on the Desktop), sealed
-#                                         with a passphrase that is printed; the Lightsail key goes along when
-#                                         one is saved, unless --no-key. Made by the Mac app, which must be installed.
+#                                         with a passphrase that is printed; the Lightsail key, and the Hetzner,
+#                                         DigitalOcean or Vultr token of the servers there, go along when one is
+#                                         saved, unless --no-key. Made by the Mac app, which must be installed.
 #                                         --airdrop: AirDrop's window opens for the file; --show: the Finder shows it
 #   vpn-sync prefs                        how things look, here and in the Mac app (they are the app's own
 #                                         saved choices: set here, they are set there)
@@ -6313,13 +6314,24 @@ iphone_cmd() {
 	for s in "${LIST[@]}"; do [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"; done
 	[ -n "$to" ] || to="$HOME/Desktop/VPN Sync servers.vpnsync"
 	[ -d "$(dirname "$to")" ] || die "no folder $(dirname "$to")"
-	# (the Lightsail key goes along when one is saved: Start and Stop Server on the iPhone need it)
+	# (the Lightsail key goes along when one is saved, and the token of each other cloud the servers are on, or the
+	# jump servers they need: Start and Stop Server on the iPhone need them; --no-key: none of them)
+	local p provs="" toks=() also=""
+	if [ $key -eq 1 ]; then
+		for s in "${LIST[@]}"; do
+			read_server "$s"; [ -z "$S_JUMP" ] || { provs="$provs $S_PROVIDER"; read_server "$S_JUMP"; }
+			provs="$provs $S_PROVIDER"
+		done
+		for p in hetzner digitalocean vultr; do
+			case "$provs " in *" $p "*) have_key "$p" && { toks+=(--token "$p"); also="$also, the $(prov_label "$p") token"; } ;; esac
+		done
+	fi
 	[ $key -eq 0 ] || [ -n "$(aws_key_id)" ] || key=0
 	names=(); [ $key -eq 0 ] || names=(--key)
-	out=$("$prog" --export "$to" ${names[@]+"${names[@]}"} "${LIST[@]}") || die "nothing was exported"
+	out=$("$prog" --export "$to" ${names[@]+"${names[@]}"} ${toks[@]+"${toks[@]}"} "${LIST[@]}") || die "nothing was exported"
 	phrase=$(sed -n 's/^PASSPHRASE	//p' <<< "$out")
 	[ -n "$phrase" ] && [ -f "$to" ] || die "nothing was exported"
-	info "saved $to: ${LIST[*]}$([ $key -eq 1 ] && echo ", and the Lightsail key")"
+	info "saved $to: ${LIST[*]}$([ $key -eq 1 ] && echo ", the Lightsail key")$also"
 	info "Send it to the iPhone (AirDrop or Files) and open it there. It asks for this passphrase:"
 	printf '%s\n' "$phrase"
 	info "The file holds the servers' SSH keys: delete it from both when the iPhone has them."

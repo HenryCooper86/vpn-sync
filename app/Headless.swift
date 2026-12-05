@@ -83,23 +83,38 @@ enum Headless {
         return 0
     }
 
-    /// --export FILE [--key] SERVER...: the servers (and the jump servers they need), sealed for the iPhone app.
+    /// --export FILE [--key] [--token PROVIDER]... SERVER...: the servers (and the jump servers they need), sealed for
+    /// the iPhone app, with the Lightsail key and the tokens of the providers named (Hetzner, DigitalOcean, Vultr).
     /// PASSPHRASE <the passphrase the iPhone asks for>.
     private static func export(_ a: [String]) async -> Int32 {
-        var names = a.dropFirst().filter { $0 != "--key" }
-        guard let to = a.first, !names.isEmpty else { return fail("usage: --export FILE [--key] SERVER...") }
+        var rest = Array(a.dropFirst()), names: [String] = [], providers: [CloudProvider] = []
+        while !rest.isEmpty {
+            let w = rest.removeFirst()
+            if w == "--key" { continue }
+            if w == "--token" {
+                guard let p = rest.first.flatMap(CloudProvider.init(rawValue:)), p != .lightsail else { return fail("--token: hetzner, digitalocean or vultr") }
+                rest.removeFirst(); providers.append(p); continue
+            }
+            names.append(w)
+        }
+        guard let to = a.first, !names.isEmpty else { return fail("usage: --export FILE [--key] [--token PROVIDER]... SERVER...") }
         for s in names { if let j = configValue("JUMP", server: s), !j.isEmpty, !names.contains(j) { names.append(j) } }
         var aws: AWSKey?
         if a.contains("--key") {
             aws = await PhoneSettings.lightsailKey()
             guard aws != nil else { return fail("the Lightsail key couldn't be read from this Mac's Keychain") }
         }
+        var tokens: [String: String] = [:]
+        for p in providers {
+            guard let t = await PhoneSettings.cloudToken(p) else { return fail("the \(p.label) token couldn't be read from this Mac's Keychain") }
+            tokens[p.rawValue] = t
+        }
         do {
             let list = try names.map { s -> ExportedServer in
                 do { return try exportedServer(s) } catch { throw ExportError(errorDescription: "\(s): \(error.localizedDescription)") }
             }
             let phrase = ServerBundle.makePassphrase()
-            let data = try ServerBundle.seal(list, aws: aws, passphrase: phrase)
+            let data = try ServerBundle.seal(list, aws: aws, tokens: tokens.isEmpty ? nil : tokens, passphrase: phrase)
             let url = URL(fileURLWithPath: to)
             try data.write(to: url, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)

@@ -806,6 +806,17 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         for args, why in ((("iphone", "nobody"), "no server named 'nobody'"), (("iphone", "--to", self.home + "/none/x"), "no folder"), (("iphone", "--what"), "usage: vpn-sync iphone")):
             rc, out = self.run_cli(*args, more=app); self.assertEqual(rc, 1, args); self.assertIn(why, out)
 
+    def test_the_iphones_file_takes_the_tokens_of_the_servers_clouds(self):
+        # the token of each other cloud the servers (or their jump servers) are on, when one is saved; --no-key: none
+        self.server("tokyo", extra="PROVIDER=hetzner\nPROVIDER_ID=42\n"); self.server("usa", extra="PROVIDER=vultr\nPROVIDER_ID=1d9a7c3e-0000-4000-8000-000000000001\n")
+        self.server("osaka", extra="JUMP=tokyo\nPRIVATE_IP=10.0.0.2\n"); app = self.app()
+        for p in ("hetzner", "digitalocean"): self.put(self.fake + "/keychain-vpn-sync-" + p, TOKENS[p])
+        rc, out = self.run_cli("iphone", "osaka", "usa", more=app); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.log("app")[-1].split("\t")[1:6], [self.home + "/Desktop/VPN Sync servers.vpnsync", "--token", "hetzner", "osaka", "usa"])
+        self.assertIn(": osaka usa, the Hetzner token\n", out); self.assertNotIn(TOKENS["hetzner"], out)
+        rc, out = self.run_cli("iphone", "osaka", "--no-key", more=app); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.log("app")[-1].split("\t")[2:4], ["osaka", ""])
+
     def test_online_is_one_line(self):
         self.server("tokyo"); self.server("usa", host="203.0.113.9", extra="VPN_HOSTS=\n")
         self.ssh([["vpn-status$", 0, self.SNAP % (1000, 2048, 4096, 950, "PAUSED\ttablet\tmanual\t2026-12-01\n")]])
