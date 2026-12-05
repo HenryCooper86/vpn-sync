@@ -113,6 +113,19 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         m = ServerList.merge([saved(tokyo, alt: 8447), saved(oregon)], with: [renamed])
         check("a renamed server replaces the old name", m.servers.map(\.name), ["Oregon", "Tokyo 2"])
         check("and says which", m.renamed.map { "\($0.old)>\($0.new)" }, ["Tokyo>Tokyo 2"])
+        // what's kept under the old name goes to the new one, and the iPad's choice with it
+        let suite = "vpnsync-tests-\(UUID().uuidString)"
+        if let d = UserDefaults(suiteName: suite) {
+            d.set("Tokyo", forKey: "chosenServer"); d.set([1, 2], forKey: "ports.Tokyo"); d.set("mine", forKey: "labels.Tokyo 2"); d.set("old", forKey: "labels.Tokyo")
+            ServerList.moveKept(from: "Tokyo", to: "Tokyo 2", perServer: ["ports.", "labels."], in: d)
+            check("rename: the iPad's chosen server follows", d.string(forKey: "chosenServer"), "Tokyo 2")
+            check("rename: its keys move", [d.object(forKey: "ports.Tokyo 2") as? [Int], d.object(forKey: "ports.Tokyo") as? [Int]], [[1, 2], nil])
+            check("rename: the new name's own stay", [d.string(forKey: "labels.Tokyo 2"), d.string(forKey: "labels.Tokyo")], ["mine", nil])
+            d.set("Oregon", forKey: "chosenServer")
+            ServerList.moveKept(from: "Tokyo 2", to: "Tokyo 3", perServer: [], in: d)
+            check("rename: another chosen server stays", d.string(forKey: "chosenServer"), "Oregon")
+            d.removePersistentDomain(forName: suite)
+        } else { check("a UserDefaults for the test", false, true) }
         // ... or the same Lightsail instance (its address changed too)
         let a = exported("A", host: "203.0.113.1", instance: "i-1")
         var b = exported("B", host: "203.0.113.99", instance: "i-1"); b.hostKey = a.hostKey

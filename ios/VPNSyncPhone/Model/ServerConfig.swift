@@ -71,6 +71,17 @@ enum ServerList {
         servers.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         return (servers, renamed)
     }
+
+    /// After a rename (merge's `renamed`): what's kept about the server in UserDefaults under its name goes to its new
+    /// name (each of `perServer`, "ports." and the others, unless the new name has its own already), and the server the
+    /// iPad has chosen (chosenServer) follows it.
+    static func moveKept(from old: String, to new: String, perServer: [String], in d: UserDefaults) {
+        for k in perServer {
+            if let v = d.object(forKey: k + old), d.object(forKey: k + new) == nil { d.set(v, forKey: k + new) }
+            d.removeObject(forKey: k + old)
+        }
+        if d.string(forKey: "chosenServer") == old { d.set(new, forKey: "chosenServer") }
+    }
 }
 
 enum StoreError: LocalizedError {

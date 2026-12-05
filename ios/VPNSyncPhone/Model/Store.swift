@@ -157,11 +157,7 @@ final class Store: ObservableObject {
             live[old]?.stop(); live[old] = nil
             disconnect(old)
             Keychain.deleteKey(for: old)
-            for k in Self.perServer {
-                let d = UserDefaults.standard
-                if let v = d.object(forKey: k + old), d.object(forKey: k + new) == nil { d.set(v, forKey: k + new) }
-                d.removeObject(forKey: k + old)
-            }
+            ServerList.moveKept(from: old, to: new, perServer: Self.perServer, in: UserDefaults.standard)
             let log = reachLog(old).file
             try? FileManager.default.moveItem(at: log, to: reachLog(new).file)
             try? FileManager.default.removeItem(at: log)
