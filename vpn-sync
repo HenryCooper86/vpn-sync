@@ -3246,8 +3246,9 @@ else:
 			wide) wide="$wide${wide:+, }$P" ;;
 			*) if fw_change "$([ "$1" = on ] && echo Open || echo Close)" "$json"; then did="$did${did:+, }$P"
 				else failed="$failed${failed:+, }$P"; continue; fi
-				# (a closing that took the IPv4 sources too: given back)
-				if [ "$keep4" != - ] && states=$(fw_states 2>/dev/null) && ! fw_allows4 "$states" "$keep4"; then
+				# (a closing that took the IPv4 sources too: given back, unless a read shows them there; one that can't be
+				# read gives them back all the same, which changes nothing when they are)
+				if [ "$keep4" != - ] && ! { states=$(fw_states 2>/dev/null) && fw_allows4 "$states" "$keep4"; }; then
 					fw_change Open "$keep4" || info "  ! $P is closed for IPv4 too now: open it again on the instance's Networking tab"
 				fi ;;
 		esac

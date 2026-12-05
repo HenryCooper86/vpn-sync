@@ -1315,6 +1315,20 @@ class Firewall(CLI_):
         self.ssh([["test -x", 1, ""]]); rc, out = self.run_cli("ipv6", "tokyo", "status")
         self.assertNotEqual(rc, 0); self.assertIn("tokyo can't use IPv6 yet: its server tools are too old (run: vpn-sync server install tokyo)", out)
 
+    def test_ipv6_off_gives_ipv4_back_when_the_read_after_fails(self):
+        """a closing for IPv6 that may have taken the IPv4 sources too: a read after it that fails is no sign they are there"""
+        v6 = {"portStates": [dict(rule("tcp", 443), ipv6Cidrs=["::/0"])]}
+        throttled = {"fail": "An error occurred (ThrottlingException): Rate exceeded"}
+        for opened, said in (({"operations": []}, None), (throttled, "  ! TCP 443 is closed for IPv4 too now: open it again on the instance's Networking tab\n")):
+            self.put(self.fake + "/aws.log", ""); [os.remove(self.fake + "/" + f) for f in os.listdir(self.fake) if f.startswith("seq-")]
+            self.aws({"get-instance-port-states": [v6, throttled], "open-instance-public-ports": opened})
+            self.ssh([["test -x", 0, ""], ["vpn-ipv6 off", 0, "IPv6 is off\nIPV6\toff\t-\t2001:db8::9\t-\n"], ["vpn-status", 0, "SNAPSHOT\t1\nPORT\topenvpn\ttcp\t443\n"]] + self.profiles({"tv": "1"}))
+            rc, out = self.run_cli("ipv6", "tokyo", "off"); self.assertEqual(rc, 0, out)
+            calls = [(l.split(" ", 1)[0], json.loads(l.split(" ", 1)[1])["portInfo"]) for l in self.log("aws") if "public-ports" in l]
+            self.assertEqual(calls, [("close-instance-public-ports", {"fromPort": 443, "toPort": 443, "protocol": "tcp", "ipv6Cidrs": ["::/0"]}),
+                                     ("open-instance-public-ports", {"fromPort": 443, "toPort": 443, "protocol": "tcp", "cidrs": ["0.0.0.0/0"]})])
+            if said: self.assertIn(said, out)
+
     def test_a_rule_from_only_some_addresses_is_the_owners(self):
         """allowed is a rule that lets all of IPv4 in (and all of IPv6, with IPv6 on); a rule for exactly the port from only some
         addresses is left as it is, and said; one from some addresses for a range the port is in says nothing of the port"""
