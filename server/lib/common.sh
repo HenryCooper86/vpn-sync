@@ -233,6 +233,50 @@ addon_get() { # addon_get ID KEY
 }
 # addon_hop ID: the range of UDP ports led to the add-on's own (Hysteria2's port hopping), "20000-20199"; nothing: none
 addon_hop() { local h=""; { read -r h < "$ADDON_DIR/$1/hop"; } 2>/dev/null || true; [[ ! "$h" =~ ^[0-9]{4,5}-[0-9]{4,5}$ ]] || echo "$h"; }
+
+# ---- each device's data on the sing-box add-ons (vpn-addon count): sing-box's API in their configs, and
+# lib/sbcount.py as vpnsync-count.service adding up what it says, for vpn-usage
+COUNT_ON=${COUNT_ON:-$ADDON_DIR/.count}         # there while counting is on
+# shellcheck disable=SC2034  # (the tools read it)
+COUNT_UNIT=vpnsync-count.service
+# sb_counted ID: counting is on, and that add-on's sing-box has the API
+sb_counted() { [[ -f "$COUNT_ON" ]] && addon_on "$1" && grep -qs '"vpnsync-api"' "$ADDON_DIR/$1/config.json"; }
+# sb_api_edit CONFIG on|off OUT: CONFIG with sing-box's API (on: a new secret, a port of the loopback from 29810 that
+# nothing else has) or without it (off), written to OUT with CONFIG's owner and mode. Prints "same" and writes
+# nothing when it's that way already. Devices can't reach these ports through the VPN, on any address (a name can
+# stand for the loopback too): their way to all of 29810-29899 is refused
+SB_API_PORTS=29810:29899
+sb_api_edit() {
+	python3 -I - "$@" "$ADDON_DIR" "$SB_API_PORTS" "$(ss -Hltn 2>/dev/null | awk '{ n=$4; sub(/.*:/, "", n); print n }')" <<'PY'
+import glob, json, os, secrets, sys
+path, op, out, d, ports, busy = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6].split()
+TAG, REFUSED = "vpnsync-api", {"port_range": [ports], "action": "reject"}
+c = json.load(open(path))
+ours = [s for s in c.get("services") or [] if isinstance(s, dict) and s.get("tag") == TAG]
+if (op == "on") == bool(ours): print("same"); sys.exit()
+c["services"] = [s for s in c.get("services") or [] if s not in ours]
+r = c.get("route") or {}
+r["rules"] = [x for x in r.get("rules") or [] if x != REFUSED]
+if op == "on":
+    for f in glob.glob(d + "/*/config.json"):
+        try: busy += [str(s.get("listen_port")) for s in json.load(open(f)).get("services") or [] if isinstance(s, dict)]
+        except (OSError, ValueError, AttributeError): pass
+    # (below the ports the system hands out by itself, so that it's free when the service starts again)
+    lo, hi = map(int, ports.split(":"))
+    port = next((p for p in range(lo, hi + 1) if str(p) not in busy), None)
+    if port is None: sys.exit("no free port for sing-box's API")
+    c["services"].append({"type": "api", "tag": TAG, "listen": "127.0.0.1", "listen_port": port, "secret": secrets.token_urlsafe(24)})
+    r["rules"].insert(0, REFUSED)
+if not c["services"]: del c["services"]
+if not r["rules"]: del r["rules"]
+if r: c["route"] = r
+else: c.pop("route", None)
+st = os.stat(path)
+fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+os.fchown(fd, st.st_uid, st.st_gid); os.fchmod(fd, st.st_mode & 0o777)
+with os.fdopen(fd, "w") as f: json.dump(c, f, indent=2)
+PY
+}
 addon_state() { # active | inactive | failed | none (no units)
 	local u units; units=$(addon_get "$1" UNITS)
 	[[ -n "$units" ]] || { echo none; return; }

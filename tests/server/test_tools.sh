@@ -379,4 +379,71 @@ conf '+1 day'; ok "one that was there long before isn't taken" "$(adopt)" theirs
 conf '-1 day'; ok "nor one that's newer" "$(adopt)" theirs
 conf '+1 minute'; rm /etc/systemd/system/vpnsync-hysteria2.service; ok "nor one we don't run" "$(adopt)" theirs
 echo 'ExecStart=/usr/local/bin/sing-box run -c x' > /etc/systemd/system/vpnsync-hysteria2.service; ok "ours is" "$(adopt)" ours
+
+# ---- counting each device's data on the sing-box add-ons (sing-box's API, and the counter's unit)
+rm -rf ${D:?}/* $D/.count /etc/systemd/system/vpnsync-*.service; : > /run/calls
+bin systemctl <<'X'
+#!/bin/bash
+echo "$*" >> /run/calls
+case "$*" in
+	"is-active -q vpnsync-count.service") [ -e /run/counter-runs ] ;;
+	"is-active vpnsync-count.service") [ -e /run/counter-runs ] && echo active || { echo failed; exit 3; } ;;
+	"show -p MemoryCurrent --value vpnsync-count.service") echo 19000000 ;;
+	*firewalld*|is-active*) exit 3 ;;
+esac
+X
+bin sing-box <<'X'
+#!/bin/bash
+[ "$1" = check ] && [ -e /run/old-sb ] && grep -q vpnsync-api "$3" && { echo "unknown service type: api" >&2; exit 1; }
+exit 0
+X
+bin ss <<'X'
+#!/bin/bash
+[ -e /run/busy ] && echo "LISTEN 0 4096 127.0.0.1:29810 0.0.0.0:*"
+[ -e /run/listening ] && echo "LISTEN 0 1 0.0.0.0:1194 0.0.0.0:*"
+exit 0
+X
+for a in "hysteria2 Hysteria2 udp 8444" "shadowsocks Shadowsocks tcp 8388"; do
+	set -- $a; mkdir -p $D/$1; printf 'ID=%s\nNAME="%s"\nKIND=vpn\nSOURCE=catalog\nUNITS="vpnsync-%s.service"\nPORTS="%s %s"\nLINKS=1\n' $1 $2 $1 $3 $4 > $D/$1.conf
+	python3 -c 'import json, sys; json.dump({"inbounds": [{"type": sys.argv[1], "listen_port": int(sys.argv[2]), "users": [{"name": "phone"}]}], "outbounds": [{"type": "direct"}],
+	"route": {"rules": [{"ip_cidr": ["10.0.0.0/8"], "action": "reject"}]}}, open(sys.argv[3], "w"), indent=2)' $1 $4 $D/$1/config.json          # (as the tools write it)
+	chgrp nogroup $D/$1/config.json; chmod 640 $D/$1/config.json
+done
+sums() { sha256sum $D/*/config.json | cut -c1-64 | paste -sd,; }
+api() { python3 -c 'import json, sys
+c = json.load(open(sys.argv[1])); s = [x for x in c.get("services", []) if x.get("tag") == "vpnsync-api"]
+print("%s:%s %s" % (s[0]["listen"], s[0]["listen_port"], c["route"]["rules"][0]) if s else "none")' "$D/$1/config.json"; }
+was=$(sums)
+ok "off: nothing of it" "$(vpn-addon count status | paste -sd' ')" "COUNT	off COUNTER	none	0 COUNTED	hysteria2	no	0	0	0 COUNTED	shadowsocks	no	0	0	0"
+ok "and each add-on says so" "$(vpn-addon info hysteria2 | grep COUNT)" "COUNT=off"
+touch /run/old-sb; vpn-addon count on >/dev/null 2>/run/e; ok "a sing-box without the API: refused, nothing changed" "$?,$(sums),$(ls $D/.count /etc/systemd/system/vpnsync-count.service 2>/dev/null)" "1,$was,"
+ok "and it says why" "$(grep -c 'older than 1.14' /run/e),$(grep -c 'newer sing-box' /run/e)" 1,1; rm /run/old-sb
+vpn-addon count on >/dev/null 2>&1; ok "a counter that doesn't start: all as it was" "$?,$(sums),$(ls $D/.count /etc/systemd/system/vpnsync-count.service 2>/dev/null)" "1,$was,"
+touch /run/counter-runs /run/busy; : > /run/calls; vpn-addon count on > /run/o 2>&1
+ok "on" "$?,$(tail -1 /run/o)" "0,each device's data on the sing-box add-ons is counted"
+ok "each sing-box with the API on the loopback, on a port that's free, refused to devices" "$(api hysteria2);$(api shadowsocks)" \
+	"127.0.0.1:29811 {'port_range': ['29810:29899'], 'action': 'reject'};127.0.0.1:29812 {'port_range': ['29810:29899'], 'action': 'reject'}"
+ok "their own rules stay, and who reads them" "$(grep -c 10.0.0.0/8 $D/*/config.json | cut -d: -f2 | paste -sd,),$(stat -c '%a %G' $D/*/config.json | sort -u)" "1,1,640 nogroup"
+ok "a secret of its own each" "$(grep -ho '"secret": "[^"]*"' $D/*/config.json | sort -u | wc -l)" 2
+ok "the counter as a unit that holds back" "$(grep -cE '^(ExecStart=.* -I /usr/local/lib/vpn-sync/sbcount.py|MemoryMax=64M|Restart=on-failure|NoNewPrivileges=true|ProtectSystem=strict|ReadWritePaths=/var/lib/vpn-sync/usage)$' /etc/systemd/system/vpnsync-count.service)" 6
+ok "started and kept on" "$(grep -cE '^(enable -q|restart) vpnsync-count.service$' /run/calls)" 2
+secret=$(grep -ho '"secret": "[^"]*"' $D/hysteria2/config.json | cut -d'"' -f4)
+vpn-addon count status > /run/o; vpn-addon info hysteria2 >> /run/o
+ok "status, and never the secret" "$(head -2 /run/o | paste -sd' '),$(grep -c "COUNTED	hysteria2	yes" /run/o),$(grep -cF "$secret" /run/o),$(grep COUNT= /run/o)" "COUNT	on COUNTER	active	19000000,1,0,COUNT=on"
+ok "vpn-usage counts them" "$(vpn-usage report | grep -cE 'UNCOUNTED	(hysteria2|shadowsocks)')" 0
+on=$(sums); vpn-addon count on >/dev/null 2>&1; ok "on again changes nothing" "$?,$(sums)" "0,$on"
+vpn-addon count again >/dev/null 2>&1; ok "nor does again" "$?,$(sums),$(grep -c '^restart vpnsync-count' /run/calls)" "0,$on,3"
+vpn-backup create > /run/k.tgz 2>/dev/null; ok "a backup says it's on" "$(tar xzOf /run/k.tgz manifest | grep -c '^count on$')" 1
+ok "without the API in it" "$(tar xzOf /run/k.tgz addons/hysteria2/config.json | grep -c -e vpnsync-api -e 2981),$(tar xzOf /run/k.tgz addons/hysteria2/config.json | grep -c 10.0.0.0/8)" 0,1
+: > /run/calls; vpn-addon count off >/dev/null; ok "off: all of it goes" "$?,$(ls $D/.count /etc/systemd/system/vpnsync-count.service 2>/dev/null),$(api hysteria2),$(api shadowsocks),$(grep -c 'disable --now vpnsync-count' /run/calls)" "0,,none,none,1"
+ok "and the add-ons are as they were" "$(sums)" "$was"
+ok "and say they're not counted" "$(vpn-usage report | grep -cE 'UNCOUNTED	(hysteria2|shadowsocks)')" 2
+vpn-addon count on >/dev/null 2>&1; rm $D/shadowsocks.conf; : > /run/calls; vpn-addon count again >/dev/null 2>&1
+ok "an add-on gone: the counter looks again" "$?,$(grep -c '^restart vpnsync-count' /run/calls)" 0,1
+rm $D/hysteria2.conf; vpn-addon count again >/dev/null 2>&1; ok "the last one gone: no counter, counting stays on" "$?,$(grep -c 'disable --now vpnsync-count' /run/calls),$(ls $D/.count)" "0,1,$D/.count"
+vpn-addon count off >/dev/null; vpn-addon count again >/dev/null 2>&1; ok "off, again leaves it off" "$?,$(ls $D/.count /etc/systemd/system/vpnsync-count.service 2>/dev/null)" "0,"
+vpn-addon count maybe >/dev/null 2>&1; ok "no other word" $? 1
+rm -rf /run/m; mkdir /run/m; tar xzf /run/b.tgz -C /run/m; echo 'count on' >> /run/m/manifest; tar czf /run/m.tgz -C /run/m manifest $(ls /run/m | grep -v manifest)
+touch /run/listening; vpn-backup restore --ip 203.0.113.9 < /run/m.tgz > /run/r 2>&1; ok "a restore turns counting on, as it was" "$?,$(ls $D/.count)" "0,$D/.count"
+rm -f /run/counter-runs /run/busy
 [[ $fails -eq 0 ]] && echo "all passed" || { echo "$fails failed"; exit 1; }
