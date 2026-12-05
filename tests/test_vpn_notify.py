@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for server/bin/vpn-notify: python3 tests/test_vpn_notify.py (a local service, nothing is sent out)"""
-import contextlib, http.server, importlib.machinery, importlib.util, io, json, os, subprocess, sys, tempfile, threading, time, unittest
+import contextlib, http.server, importlib.machinery, importlib.util, io, json, os, socket, subprocess, sys, tempfile, threading, time, unittest
 
 TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "server", "bin", "vpn-notify")
 sys.dont_write_bytecode = True
@@ -13,7 +13,12 @@ def module():
 
 
 class Service(http.server.BaseHTTPRequestHandler):
-    got, answer = [], 200
+    got, answer, beats = [], 200, []
+
+    def do_GET(self):
+        Service.beats.append(self.path)
+        if self.path == "/slow": time.sleep(3)
+        self.send_response(200); self.end_headers()
 
     def do_POST(self):
         Service.got.append((self.path, dict(self.headers), self.rfile.read(int(self.headers["Content-Length"])).decode()))
@@ -31,9 +36,9 @@ class Notify(unittest.TestCase):
         with open(d + "/systemctl", "w") as f: f.write('#!/bin/sh\ncat "%s/units"\n' % d)
         os.chmod(d + "/systemctl", 0o755)
         os.environ.update(VPN_NOTIFY_CONF=d + "/notify.json", VPN_NOTIFY_STATE=d + "/state.json", VPN_NOTIFY_USAGE=d + "/usage", ADDON_DIR=d + "/addons",
-                          SYSTEMCTL=d + "/systemctl", VPN_REPORT_BOOT_ID=d + "/boot", VPN_REPORT_ENDPOINT=d + "/endpoint", VPN_NOTIFY_MEMINFO=d + "/mem", SUB_DIR=d + "/sub")
-        self.srv = http.server.HTTPServer(("127.0.0.1", 0), Service); threading.Thread(target=self.srv.serve_forever, daemon=True).start()
-        Service.got.clear(); Service.answer = 200
+                          SYSTEMCTL=d + "/systemctl", VPN_NOTIFY_HEARTBEAT=d + "/heartbeat.json", VPN_REPORT_BOOT_ID=d + "/boot", VPN_REPORT_ENDPOINT=d + "/endpoint", VPN_NOTIFY_MEMINFO=d + "/mem", SUB_DIR=d + "/sub")
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Service); threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        Service.got.clear(); Service.beats.clear(); Service.answer = 200
         self.url = "http://127.0.0.1:%d" % self.srv.server_port
         self.unit("active"); self.put("boot", "a"); self.put("endpoint", "203.0.113.1"); self.mem(50)
         self.m = module()
@@ -137,6 +142,109 @@ class Notify(unittest.TestCase):
         for bad in ("", "[]", "null", '{"kind": "x"}'): self.assertEqual(run("set", stdin=bad).returncode, 64)
         self.assertEqual(run("off").returncode, 0); self.assertEqual(run("status").stdout, b"NOTIFY\toff\n")
         self.assertEqual(run("test").returncode, 66); self.assertEqual(run("check").returncode, 0); self.assertEqual(run("nope").returncode, 64)
+
+    def tool(self, *a, stdin=""):
+        out, err, was = io.StringIO(), io.StringIO(), sys.stdin
+        sys.stdin = io.StringIO(stdin)
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err): rc = self.m.main(list(a))
+        finally: sys.stdin = was
+        return rc, out.getvalue(), err.getvalue()
+
+    def state(self, **keep):
+        with open(self.d + "/state.json") as f: s = json.load(f)
+        if keep: s.update(keep); self.put("state.json", json.dumps(s))
+        return s
+
+    def watch(self, up, *names):
+        self.m.probe = lambda a, p: up[0]
+        for n in names: self.assertEqual(self.tool("watch", n, "203.0.113.5", "22")[0], 0)
+
+    def test_a_server_that_stays_silent_is_told_on_the_third_check_and_again_when_it_answers(self):
+        self.check(); up = [True]; self.watch(up, "Osaka"); self.assertEqual(self.check(), [])
+        up[0] = False
+        self.assertEqual([self.check(), self.check()], [[], []])
+        self.assertEqual(self.check(), ["Osaka has stopped answering (3 checks in a row)."]); self.assertEqual(self.check() + self.check(), [])
+        self.assertIn("WATCH\tOsaka\tdown\t5\t203.0.113.5\t22\n", self.tool("status")[1])
+        up[0] = True; self.assertEqual(self.check(), ["Osaka answers again."]); self.assertEqual(self.check(), [])
+        up[0] = False; self.assertEqual([self.check() for _ in range(3)], [[], [], ["Osaka has stopped answering (3 checks in a row)."]])
+
+    def test_one_that_comes_and_goes_isnt_told(self):
+        self.check(); up = [True]; self.watch(up, "Osaka")
+        for answers in (False, False, True, False, False, True, False, True): up[0] = answers; self.assertEqual(self.check(), [])
+        self.assertIn("WATCH\tOsaka\tup\t0\t", self.tool("status")[1])
+
+    def test_each_server_is_told_by_its_name_in_the_chosen_language(self):
+        self.put("notify.json", json.dumps({"kind": "webhook", "url": self.url + "/hook", "label": "Tokyo", "lang": "zh-Hans"}))
+        self.check(); up = [False]; self.watch(up, "Osaka", "Oregon"); self.check(); self.check()
+        self.assertEqual(self.check(), ["Oregon 已停止响应（连续 3 次检查无响应）。", "Osaka 已停止响应（连续 3 次检查无响应）。"])
+        self.assertNotIn("203.0.113.5", "".join(g[2] for g in Service.got))
+
+    def test_what_cant_be_sent_about_a_server_waits_in_the_queue(self):
+        self.check(); up = [False]; self.watch(up, "Osaka"); self.check(); self.check()
+        Service.answer = 500; self.check(); up[0] = True; self.check()
+        Service.answer = 200
+        self.assertEqual(self.check(), ["Osaka has stopped answering (3 checks in a row).", "Osaka answers again."])
+
+    def test_watching_needs_alerts_and_ends_with_them(self):
+        up = [True]; self.m.probe = lambda a, p: up[0]
+        self.assertEqual(self.tool("watch", "Osaka", "203.0.113.5", "22")[0], 0); self.assertIn("watching Osaka\n", self.tool("watch", "Osaka", "203.0.113.6", "2222")[1])
+        self.assertIn("WATCH\tOsaka\tup\t0\t203.0.113.6\t2222\n", self.tool("status")[1])         # (the address changes, the name stays one entry)
+        for bad in (("Tokyo", "203.0.113.5", "22"), ("tokyo", "203.0.113.5", "22"), ("Os aka", "203.0.113.5", "22"), ("Osaka", "-x", "22"), ("Osaka", "a b", "22"), ("Osaka", "203.0.113.5", "0"), ("Osaka", "203.0.113.5", "65536"), ("Osaka", "203.0.113.5", "x")):
+            self.assertEqual(self.tool("watch", *bad)[0], 64, bad)
+        up[0] = False; rc, out, err = self.tool("watch", "Kyoto", "203.0.113.7", "22"); self.assertEqual(rc, 0); self.assertIn("doesn't answer from here right now", out)
+        self.assertEqual(self.tool("unwatch", "Kyoto"), (0, "no longer watching Kyoto\n", "")); self.assertEqual(self.tool("unwatch", "Kyoto"), (0, "not watching Kyoto\n", ""))
+        # a new address for alerts keeps what is watched; turning them off ends it, and says so
+        self.assertEqual(self.tool("set", stdin=json.dumps({"kind": "webhook", "url": "https://example.com/x", "label": "Tokyo"}))[0], 0)
+        self.assertIn("WATCH\tOsaka\t", self.tool("status")[1])
+        self.assertEqual(self.tool("off"), (0, "alerts are off; no longer watching Osaka\n", "")); self.assertEqual(self.tool("status")[1], "NOTIFY\toff\n")
+        self.assertEqual(self.tool("watch", "Osaka", "203.0.113.5", "22")[0], 66)
+        self.assertEqual(self.tool("check"), (0, "", "")); self.assertEqual(Service.got, [])
+
+    def test_the_answer_of_a_server_is_asked_for_over_tcp(self):
+        l = socket.socket(); l.bind(("127.0.0.1", 0)); l.listen(1); port = l.getsockname()[1]
+        self.assertTrue(self.m.probe("127.0.0.1", port)); l.close(); self.assertFalse(self.m.probe("127.0.0.1", port))
+    def test_servers_that_dont_answer_hold_the_check_up_for_a_few_seconds_in_all(self):
+        self.check(); self.m.WAIT = 2; self.watch([True], *"abcde"); self.m.probe = lambda a, p: time.sleep(6) or True
+        t = time.time(); self.check(); self.assertLess(time.time() - t, 3.5)
+        self.assertEqual(self.state()["watch"]["a"]["miss"], 1)               # (one that hasn't answered in time hasn't answered)
+        self.m.probe = lambda a, p: time.sleep(1.2) or True; t = time.time(); self.check(); self.assertLess(time.time() - t, 2.8); self.assertEqual(self.state()["watch"]["e"]["miss"], 0)
+
+    def beats(self, path="/beat"):
+        self.put("heartbeat.json", json.dumps({"url": self.url + path}))
+
+    def test_a_heartbeat_is_sent_every_five_minutes_not_every_minute(self):
+        self.beats(); self.check(); self.assertEqual(Service.beats, ["/beat"])
+        for _ in range(3): self.check()
+        self.assertEqual(Service.beats, ["/beat"])
+        self.state(beat={"ok": int(time.time()) - 290}); self.check(); self.assertEqual(Service.beats, ["/beat"])
+        self.state(beat={"ok": int(time.time()) - 296}); self.check(); self.assertEqual(Service.beats, ["/beat", "/beat"])
+        self.assertAlmostEqual(self.state()["beat"]["ok"], time.time(), delta=5)
+
+    def test_a_heartbeat_needs_no_alerts_and_alerts_going_off_leave_it(self):
+        self.put("notify.json", "{}"); self.beats(); self.assertEqual(self.tool("check"), (0, "", "")); self.assertEqual(Service.beats, ["/beat"])
+        self.assertEqual(Service.got, []); self.assertEqual(self.tool("status")[1].split("\n")[0], "NOTIFY\toff")
+        self.put("notify.json", json.dumps({"kind": "webhook", "url": self.url + "/hook", "label": "Tokyo"})); self.assertEqual(self.tool("off")[0], 0)
+        self.assertIn("HEARTBEAT\t127.0.0.1\t", self.tool("status")[1]); self.assertNotIn("/beat", self.tool("status")[1])
+        self.assertEqual(self.tool("heartbeat", "off"), (0, "heartbeat is off\n", "")); self.assertEqual(self.tool("status")[1], "NOTIFY\toff\n"); self.assertEqual(self.tool("check"), (0, "", ""))
+
+    def test_a_heartbeat_that_doesnt_come_back_in_time_doesnt_hold_the_check_up(self):
+        self.m.WAIT = 1; self.beats("/slow"); t = time.time(); self.check(); self.assertLess(time.time() - t, 2.5)
+        self.assertEqual(self.state()["beat"]["error"], "no answer in 1 seconds"); self.assertIn("\tno answer in 1 seconds\n", self.tool("status")[1])
+        self.put("heartbeat.json", json.dumps({"url": "https://127.0.0.1:9/secret"})); t = time.time(); self.check(); self.assertLess(time.time() - t, 2.5)
+        self.assertEqual(self.state()["beat"]["error"][:18], "couldn't reach it "); self.assertNotIn("secret", self.tool("status")[1])
+        self.beats(); self.check(); self.assertNotIn("error", self.state()["beat"]); self.assertEqual(Service.beats[-1], "/beat")      # (tried again the next minute)
+
+    def test_a_heartbeat_is_set_over_stdin_and_only_its_host_is_shown(self):
+        self.m.ping = lambda u: ""
+        for bad in ("", "[]", "{}", '{"url": "http://example.com/x"}', '{"url": "https://u:p@example.com/x"}', '{"url": "https://a b/"}', '{"url": 5}'): self.assertEqual(self.tool("heartbeat", "set", stdin=bad)[0], 64, bad)
+        rc, out, err = self.tool("heartbeat", "set", stdin='{"url": "https://hc-ping.com/0a1b2c"}'); self.assertEqual((rc, out), (0, "heartbeat to hc-ping.com every 5 minutes\n"))
+        self.assertEqual(os.stat(self.d + "/heartbeat.json").st_mode & 0o777, 0o600)
+        self.assertEqual(self.tool("status")[1].split("\n")[1], "HEARTBEAT\thc-ping.com\t%d\t-" % self.state()["beat"]["ok"])
+        self.assertNotIn("0a1b2c", self.tool("status")[1]); self.m.ping = lambda u: "the service answered 404"
+        self.assertIn("couldn't be sent: the service answered 404", self.tool("heartbeat", "set", stdin='{"url": "https://hc-ping.com/0a1b2c"}')[1])
+        self.assertNotIn("0a1b2c", self.tool("status")[1])
+        for words in (("heartbeat",), ("heartbeat", "now"), ("watch", "a"), ("unwatch",), ("check", "x")): self.assertEqual(self.tool(*words)[0], 64, words)
 
 
 if __name__ == "__main__":

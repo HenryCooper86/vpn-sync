@@ -64,6 +64,14 @@ English | [简体中文](guide.zh-CN.md)
   Telegram or a webhook, also while your Mac and iPhone are off: a VPN that failed or works again, a
   restart, a new IP, memory or disk over 90%, devices that reached a limit or their last day, and subscriptions that
   stopped or whose certificate isn't renewed. Off until you set it up.
+  A server that hangs or loses its network can't say so itself, so a server can **watch** another (a checkbox
+  per server, "Also tell me when … stops answering", or `vpn-sync alerts <server> watch <other>`): every minute
+  it knocks on the other's SSH port, and tells you through its own alerts when there was no answer 3 times in a
+  row, and when there is one again. A server on a private network is watched by the one it's reached through.
+  A **heartbeat** (`vpn-sync alerts <server> heartbeat <https address>`) has the server fetch an address every
+  5 minutes, for a service like healthchecks.io or an Uptime Kuma push monitor that tells you when the pings
+  stop; it works without alerts being set up. `vpn-sync doctor` notices a watch at an address that is out of
+  date, and when servers with alerts don't watch each other.
 
 ## Profiles and IP changes
 
@@ -222,6 +230,8 @@ vpn-sync limit <server> <device> --daily 2GB --monthly 50GB --action alert|pause
 vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>    its last day with internet
 vpn-sync pause | resume <server> <device>
 vpn-sync alerts <server> set ntfy|telegram|webhook | status | test | off
+vpn-sync alerts <server> watch <other server> | unwatch <other server>   tells when the other stops answering
+vpn-sync alerts <server> heartbeat [<https address>] | heartbeat off      fetched every 5 minutes
 vpn-sync label <server> <device> <text> | --clear         the name shown for it
 vpn-sync person <server> list | set | limit | expire | pause | resume …
 vpn-sync cap <server> <device> --down 20 --up 5 | --clear    Mbit/s
@@ -345,6 +355,7 @@ Ctrl-C stops a command and returns to the menu. The menus are in English or Chin
 | Updates: tools, Xray, sing-box, all at once | Traffic tab → **Upkeep** | *server* → Updates | `vpn-sync update` |
 | Backups, restore | **Settings → Backups** | Backups; *server* → Backup | `backup`, `backups`, `restore` |
 | Backups by themselves | **Settings → Backups**: Back up, Also while VPN Sync is closed | Backups → By itself | `backups set --every`, `backups auto on` |
+| Alerts the server sends by itself, servers watching each other, a heartbeat | **Settings → Alerts** | *server* → Alerts | `vpn-sync alerts` |
 | What happens, as a notification | **Settings → General** → Notifications | *server* → What happens, as it happens | `vpn-sync events --notify` |
 | How many are online, at a glance | the menu bar | How many are online | `vpn-sync online` |
 | Which ports answer from this network | **Ports**, checked every 5 minutes | Do the VPN ports answer from here?, Keep checking the ports… | `vpn-sync reach`, `--interval 300` |
@@ -393,6 +404,8 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
 - **What else it contacts:** Lightsail, if you add a key. Servers ask a public service for their own
   IP (checkip.amazonaws.com, then ipify.org or no-ip.com), and download software you install from its makers
   and GitHub. Subscriptions use Let's Encrypt. The Mac refreshes the country table from GitHub about once a month.
+  A server you set up to watch another connects to that server's SSH port every minute (nothing is sent), and one
+  with a heartbeat fetches the address you gave it every 5 minutes.
 - **Country flags** come from that offline table; no device address is looked up online.
 - **Keys:** on the Mac in `~/.config/vpn-sync/`, readable by you; the Lightsail key is in the Keychain.
   On the iPhone in its Keychain, on that device only; Face ID locks the app, not the Keychain items.
@@ -409,7 +422,8 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   after. Removing a device removes its record.
 - **Alerts from the server** go through the service you choose, which can read them: they name the
   server and the device, never where it connects from. The address is kept on the server, readable by
-  root, and not on the Mac.
+  root, and not on the Mac. A heartbeat address is kept the same way; it is a secret too, and only its host is
+  ever shown. Alerts about a watched server name it by its VPN Sync name, not its address.
 - **Subscription addresses** hold a device's VPN secrets. Treat them like passwords;
   **New Address…**, or `vpn-sync sub <server> rotate <device>`, replaces one.
 

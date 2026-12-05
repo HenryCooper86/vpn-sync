@@ -123,6 +123,10 @@ Settings;General;Snapshot before installs and port changes;The ports Tokyo liste
 Settings;General;Update OpenVPN Connect on this Mac;Sync Now	VPNSYNC_NO_APPS=1 vpn-sync Tokyo	menus: vpn-sync --no-apps Tokyo
 Settings;简体中文	saves AppleLanguages=( "zh-Hans" )	menus: vpn-sync prefs language zh
 Settings;Alerts;https://ntfy.sh/your-topic=https://ntfy.sh/demo-topic;Save and Send a Test	vpn-sync alerts Tokyo set ntfy --lang en	vpn-sync alerts Tokyo test
+Settings;Alerts;Also tell me when Frankfurt stops answering	vpn-sync alerts Tokyo watch Frankfurt
+Settings;Alerts;Also tell me when Oregon stops answering	vpn-sync alerts Tokyo unwatch Oregon
+Settings;Alerts;https://hc-ping.com/…=https://hc-ping.com/demo-id;Start Heartbeat	vpn-sync alerts Tokyo heartbeat
+Settings;Alerts;https://hc-ping.com/…=https://hc-ping.com/demo-id;Start Heartbeat;Stop Heartbeat	vpn-sync alerts Tokyo heartbeat	vpn-sync alerts Tokyo heartbeat off
 Settings;Lightsail;AKIA…=AKIAIOSFODNN7EXAMPLE;••••••••=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY;Save Key	vpn-sync aws set
 Settings;Lightsail;AKIA…=AKIAIOSFODNN7EXAMPLE;••••••••=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY;Save Key;Test	vpn-sync aws status
 Settings;Lightsail;Copy Policy	copies =menus	menus: vpn-sync aws policy

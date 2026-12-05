@@ -92,6 +92,16 @@
         }
       }
     },
+    "%@ can check every minute whether another server still answers, and tell you through its own alerts when it doesn't for 3 checks in a row, and when it does again. A server that hangs or loses its network can't tell you itself.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 可以每分钟检查另一台服务器是否仍有响应，连续 3 次没有响应时，以及恢复响应时，通过自己的提醒通知你。服务器卡死或断网时，无法自己通知你。"
+          }
+        }
+      }
+    },
     "%@ connect on this network and then go silent: they're probably blocked here.": {
       "localizations": {
         "zh-Hans": {
@@ -154,6 +164,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 出现故障 %2$@，之后已重新启动。"
+          }
+        }
+      }
+    },
+    "%@ fetches an address every 5 minutes. A service such as healthchecks.io, or an Uptime Kuma push monitor, tells you when the pings stop, also when %@ is down. This works without alerts being set up.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 每 5 分钟获取一次某个地址。healthchecks.io 之类的服务，或 Uptime Kuma 的推送监控，会在请求停止时通知你，%@ 宕机时也一样。无需设置提醒也能使用。"
           }
         }
       }
@@ -1302,6 +1322,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 可用。"
+          }
+        }
+      }
+    },
+    "Also tell me when %@ stops answering": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 停止响应时也通知我"
+          }
+        }
+      }
+    },
+    "Heartbeat": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "心跳"
+          }
+        }
+      }
+    },
+    "Heartbeat address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "心跳地址"
+          }
+        }
+      }
+    },
+    "Other servers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他服务器"
+          }
+        }
+      }
+    },
+    "Replace Heartbeat": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更换心跳"
           }
         }
       }
@@ -8178,6 +8248,16 @@
         }
       }
     },
+    "Sending to": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送到"
+          }
+        }
+      }
+    },
     "Server health": {
       "localizations": {
         "zh-Hans": {
@@ -8944,6 +9024,16 @@
         }
       }
     },
+    "Start Heartbeat": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始心跳"
+          }
+        }
+      }
+    },
     "Start Server": {
       "localizations": {
         "zh-Hans": {
@@ -9066,6 +9156,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "停止 %@…"
+          }
+        }
+      }
+    },
+    "Stop Heartbeat": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止心跳"
           }
         }
       }
@@ -9387,6 +9487,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "密钥需要快照权限（下面的策略中已包含）。"
+          }
+        }
+      }
+    },
+    "The last heartbeat couldn't be sent: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一次心跳未能发送：%@"
           }
         }
       }

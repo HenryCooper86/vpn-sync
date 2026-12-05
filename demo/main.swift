@@ -115,7 +115,16 @@ case "sub":
     guard let s = server(after: 1), args.count > 2 else { exit(1) }
     for line in DemoData.subscription(args[2], args.count > 3 ? args[3] : "", server: s) { say(line) }
 case "alerts":
-    say(args.count > 2 && args[2] == "status" ? "NOTIFY\toff" : "alerts are off")
+    // (on, watching Oregon, and sending a heartbeat from when one was set; the other commands only answer)
+    let beating = securedMark("heartbeat-" + (args.count > 1 ? args[1] : ""))
+    if args.count > 2 && args[2] == "status" {
+        say("NOTIFY\ton\tntfy\t\(args[1])\t0\t-"); say("WATCH\tOregon\tup\t0\t172.31.0.26\t22")
+        if FileManager.default.fileExists(atPath: beating) { say("HEARTBEAT\thc-ping.com\t0\t-") }
+    } else if args.count > 2 && args[2] == "heartbeat" && args.count == 3 {
+        FileManager.default.createFile(atPath: beating, contents: nil); say("heartbeat to hc-ping.com every 5 minutes")
+    } else if args.count > 2 && args[2] == "heartbeat" {
+        try? FileManager.default.removeItem(atPath: beating); say("heartbeat is off")
+    } else { say("alerts are off") }
 case "addon":
     // a catalog with one VPN and one service installed (for screenshots)
     if args.count > 2 && args[2] == "catalog" {

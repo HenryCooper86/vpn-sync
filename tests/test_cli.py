@@ -16,7 +16,7 @@ d = os.environ["FAKE"]; a = sys.argv[1:]; i = 0; opts = []
 while i < len(a) and a[i].startswith("-"):
     opts.append(a[i + 1]); i += 2
 target, cmd = a[i], " ".join(a[i + 1:])
-if cmd.endswith("vpn-notify set"): open(d + "/stdin", "w").write(sys.stdin.read())
+if cmd.endswith(("vpn-notify set", "vpn-notify heartbeat set")): open(d + "/stdin", "w").write(sys.stdin.read())
 if cmd.endswith("vpn-backup restore"): open(d + "/restored", "wb").write(sys.stdin.buffer.read())
 if "tar xzf - -C /tmp/vpn-sync-bundle" in cmd: sys.stdin.buffer.read()
 with open(d + "/ssh.log", "a") as f: f.write(json.dumps([target, opts, cmd]) + "\n")
@@ -382,6 +382,32 @@ class Servers(CLI_):
         # a key only its owner can use is fine, whatever else its mode says; and nothing in the question needs a shell to split words
         os.chmod(self.conf + "/keys/tokyo.pem", 0o700); self.ssh([self.answers()]); self.assertEqual(self.run_cli("doctor")[0], 0)
         self.assertNotRegex(self.log("ssh")[-1], r"for t in")
+
+    def test_doctor_checks_what_a_server_watches(self):
+        self.bundle(); self.server("tokyo"); self.server("home", host="203.0.113.2")
+        tell = lambda tokyo, home: self.ssh([["@203.0.113.1 echo DISK", 0, self.answers(more=tokyo)[2]], ["@203.0.113.2 echo DISK", 0, self.answers(more=home)[2]]])
+        on = "NOTIFY\ton\twebhook\t%s\t0\t-\n"
+        # two with alerts on and none watching the other: advice (and nothing to fix)
+        tell(on % "tokyo", on % "home"); rc, out = self.run_cli("doctor"); self.assertEqual(rc, 0, out)
+        self.assertIn("Between servers\n  --  no server watches another, so one that hangs or loses its network stays silent: vpn-sync alerts home watch tokyo\n", out)
+        # one watches the other where this Mac finds it: nothing more to say; and the same with only one of them looked at
+        tell(on % "tokyo" + "WATCH\thome\tup\t0\t203.0.113.2\t22\n", on % "home"); rc, out = self.run_cli("doctor"); self.assertEqual(rc, 0, out)
+        self.assertIn("  ok  watches: home\n", out); self.assertNotIn("Between servers", out)
+        rc, out = self.run_cli("doctor", "home"); self.assertNotIn("Between servers", out)
+        # alerts on in one only: no advice
+        tell(on % "tokyo", "NOTIFY\toff\n"); self.assertNotIn("Between servers", self.run_cli("doctor")[1])
+        # watched at an address that isn't the one this Mac has now: the command that puts it right
+        for there, said in (("203.0.113.99\t22", "it watches home at 203.0.113.99 port 22, and this Mac has 203.0.113.2 port 22 for it now: vpn-sync alerts tokyo watch home"),
+                            ("203.0.113.2\t2200", "it watches home at 203.0.113.2 port 2200, and this Mac has 203.0.113.2 port 22 for it now: vpn-sync alerts tokyo watch home")):
+            tell(on % "tokyo" + "WATCH\thome\tup\t0\t%s\n" % there, "NOTIFY\toff\n"); rc, out = self.run_cli("doctor"); self.assertEqual(rc, 1, out)
+            self.assertIn("  !!  %s\n" % said, out); self.assertTrue(out.endswith("\n1 thing to fix: the line marked !!\n"), out)
+        self.put(self.conf + "/home.last-ip", "203.0.113.50"); tell(on % "tokyo" + "WATCH\thome\tup\t0\t203.0.113.2\t22\n", "NOTIFY\toff\n")
+        self.assertIn("this Mac has 203.0.113.50 port 22 for it now: vpn-sync alerts tokyo watch home\n", self.run_cli("doctor")[1])
+        # one that isn't a server here, and one that can't be watched from there
+        tell(on % "tokyo" + "WATCH\tghost\tup\t0\t203.0.113.7\t22\n", "NOTIFY\toff\n")
+        self.assertIn("  !!  it watches ghost, and this Mac has no server of that name (removed or renamed?): vpn-sync alerts tokyo unwatch ghost\n", self.run_cli("doctor")[1])
+        self.server("far", host="", extra="JUMP=home\nPRIVATE_IP=10.0.0.9\n"); tell(on % "tokyo" + "WATCH\tfar\tup\t0\t10.0.0.9\t22\n", "NOTIFY\toff\n")
+        self.assertIn("  !!  it watches far, which it can't any more (far is reached through home, on a private network: only home can watch it): vpn-sync alerts tokyo unwatch far\n", self.run_cli("doctor", "tokyo")[1])
 
     def test_doctor_when_a_server_cant_be_asked(self):
         self.bundle(); self.server("tokyo", region="ap-northeast-1"); self.server("home", host="203.0.113.2"); self.server("usa", host="203.0.113.3"); self.server("far", host="203.0.113.4")
@@ -1607,6 +1633,91 @@ class Upkeep(Calls):
         self.ssh([["test -x", 1, ""]])
         for a in (("update", "tokyo"), ("rekey", "tokyo", "tv"), ("ssh-port", "tokyo", "status"), ("networks", "tokyo")):
             rc, out = self.run_cli(*a); self.assertNotEqual(rc, 0); self.assertIn("too old", out)
+
+
+class Watch(Calls):
+    """vpn-sync alerts SERVER watch | unwatch | heartbeat: a server tells when another stops answering, and fetches an address every 5 minutes."""
+    OLD = "vpn-notify set < JSON\n  vpn-notify status\n  vpn-notify test\n  vpn-notify off\n"
+
+    def tools(self, *rules): self.ssh([*rules, ["test -x", 0, ""]])
+
+    def alerts(self, *a, **kw):
+        self.tools(*kw.pop("rules", [["vpn-notify", 0, ""]])); return self.run_cli("alerts", "tokyo", *a, **kw)
+
+    def test_a_server_watches_another_at_the_address_this_mac_has_for_it(self):
+        self.server("osaka", host="203.0.113.2"); self.server("kyoto", host="203.0.113.3", extra="SSH_PORT=2200\n")
+        rc, out = self.alerts("watch", "osaka", rules=[["vpn-notify watch", 0, "watching osaka\n"]]); self.assertEqual(rc, 0, out)
+        self.assertIn("watching osaka\n", out); self.assertEqual(self.cmds("vpn-notify "), ["/usr/local/sbin/vpn-notify watch osaka 203.0.113.2 22"])
+        self.assertEqual(self.get(self.conf + "/tokyo.watching"), "osaka\n")
+        # the last address it answered on, else the host; and the SSH port that server has
+        self.put(self.conf + "/osaka.last-ip", "203.0.113.22"); self.alerts("watch", "osaka"); self.alerts("watch", "kyoto")
+        self.assertEqual(self.cmds("vpn-notify ")[-2:], ["/usr/local/sbin/vpn-notify watch osaka 203.0.113.22 22", "/usr/local/sbin/vpn-notify watch kyoto 203.0.113.3 2200"])
+        self.assertEqual(self.get(self.conf + "/tokyo.watching"), "kyoto\nosaka\n")
+        rc, out = self.alerts("unwatch", "osaka", rules=[["vpn-notify unwatch", 0, "no longer watching osaka\n"]]); self.assertEqual(rc, 0, out); self.assertEqual(self.cmds("vpn-notify ")[-1], "/usr/local/sbin/vpn-notify unwatch osaka")
+        self.assertEqual(self.get(self.conf + "/tokyo.watching"), "kyoto\n")
+        self.alerts("unwatch", "kyoto"); self.assertFalse(os.path.exists(self.conf + "/tokyo.watching"))
+        # one that was removed here can still be let go of
+        self.alerts("unwatch", "ghost"); self.assertEqual(self.cmds("vpn-notify ")[-1], "/usr/local/sbin/vpn-notify unwatch ghost")
+
+    def test_a_server_on_a_private_network_is_watched_by_the_one_it_is_reached_through(self):
+        self.server("osaka", host="203.0.113.2"); self.server("kobe", host="", extra="JUMP=tokyo\nPRIVATE_IP=10.0.0.9\n")
+        rc, out = self.alerts("watch", "kobe"); self.assertEqual(rc, 0, out); self.assertEqual(self.cmds("vpn-notify "), ["/usr/local/sbin/vpn-notify watch kobe 10.0.0.9 22"])
+        before = len(self.log("ssh")); self.tools(["vpn-notify", 0, ""])
+        rc, out = self.run_cli("alerts", "osaka", "watch", "kobe"); self.assertNotEqual(rc, 0); self.assertIn("kobe is reached through tokyo, on a private network: only tokyo can watch it", out)
+        self.assertEqual(len(self.log("ssh")), before)
+
+    def test_what_isnt_asked_right_is_refused_before_a_server_is_asked(self):
+        self.server("osaka", host="203.0.113.2"); before = len(self.log("ssh"))
+        for words in (("watch",), ("watch", "tokyo"), ("watch", "nobody"), ("watch", "osaka", "x"), ("watch", "a b"), ("unwatch",), ("unwatch", "tokyo"), ("unwatch", "osaka", "x"), ("unwatch", "-x"),
+                      ("heartbeat", "http://hc-ping.com/x"), ("heartbeat", "hc-ping.com"), ("heartbeat", "https://hc ping.com/x"), ("heartbeat", "off", "x"), ("heartbeat", "https://hc-ping.com/x", "y"), ("status", "x")):
+            rc, out = self.run_cli("alerts", "tokyo", *words); self.assertNotEqual(rc, 0, words); self.assertNotIn("trying", out, words)
+        self.assertEqual(len(self.log("ssh")), before)
+        self.assertIn("no server named 'nobody'", self.run_cli("alerts", "tokyo", "watch", "nobody")[1]); self.assertIn("can't watch itself", self.run_cli("alerts", "tokyo", "watch", "tokyo")[1])
+
+    def test_a_server_without_alerts_or_with_old_tools_says_so(self):
+        self.server("osaka", host="203.0.113.2")
+        rc, out = self.alerts("watch", "osaka", rules=[["vpn-notify watch", 66, "alerts aren't set up\n"]]); self.assertNotEqual(rc, 0)
+        self.assertIn("tokyo has no alerts set up yet, and would have no way to tell you (vpn-sync alerts tokyo set ntfy|telegram|webhook)", out); self.assertFalse(os.path.exists(self.conf + "/tokyo.watching"))
+        for words in (("watch", "osaka"), ("unwatch", "osaka"), ("heartbeat", "https://hc-ping.com/x"), ("heartbeat", "off")):
+            rc, out = self.alerts(*words, rules=[["vpn-notify (watch|unwatch|heartbeat)", 64, self.OLD]]); self.assertNotEqual(rc, 0, words)
+            self.assertIn("tokyo can't do this yet: its server tools are too old (run: vpn-sync server install tokyo)", out, words)
+            self.ssh([["test -x", 1, ""]]); rc, out = self.run_cli("alerts", "tokyo", *words); self.assertNotEqual(rc, 0, words); self.assertIn("tokyo can't send alerts yet: its server tools are too old (run: vpn-sync server install tokyo)", out)
+            self.ssh([["vpn-notify", 255, ""], ["test -x", 0, ""]]); rc, out = self.run_cli("alerts", "tokyo", *words); self.assertNotEqual(rc, 0, words); self.assertIn("lost the connection to tokyo", out)
+
+    def test_status_and_off_keep_this_macs_note_of_who_is_watched(self):
+        self.server("osaka", host="203.0.113.2")
+        said = "NOTIFY\ton\twebhook\ttokyo\t0\t-\nWATCH\tosaka\tup\t0\t203.0.113.2\t22\nWATCH\tkobe\tdown\t3\t10.0.0.9\t22\nHEARTBEAT\thc-ping.com\t1780000000\t-\n"
+        rc, out = self.alerts("status", rules=[["vpn-notify status", 0, said]]); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("ok\n" + said), out)
+        self.assertEqual(self.get(self.conf + "/tokyo.watching"), "kobe\nosaka\n")
+        rc, out = self.alerts("status", rules=[["vpn-notify status", 0, "NOTIFY\toff\n"]]); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("ok\nNOTIFY\toff\n"), out); self.assertFalse(os.path.exists(self.conf + "/tokyo.watching"))
+        self.put(self.conf + "/tokyo.watching", "osaka\n"); self.alerts("status", rules=[["vpn-notify status", 70, "oops\n"]]); self.assertEqual(self.get(self.conf + "/tokyo.watching"), "osaka\n")
+        self.alerts("off", rules=[["vpn-notify off", 0, "alerts are off; no longer watching osaka\n"]]); self.assertFalse(os.path.exists(self.conf + "/tokyo.watching"))
+
+    def test_removing_or_renaming_a_server_says_who_still_watches_it(self):
+        self.server("osaka", host="203.0.113.2"); self.server("kobe", host="203.0.113.3")
+        self.put(self.conf + "/tokyo.watching", "kobe\nosaka\n"); self.put(self.conf + "/kobe.watching", "osaka\n"); before = len(self.log("ssh"))
+        rc, out = self.run_cli("server", "rename", "osaka", "kyoto"); self.assertEqual(rc, 0, out)
+        for line in ("  ! kobe still watches osaka, by its old name, and will say osaka when it stops answering. To change that: vpn-sync alerts kobe unwatch osaka; vpn-sync alerts kobe watch kyoto\n",
+                     "  ! tokyo still watches osaka, by its old name, and will say osaka when it stops answering. To change that: vpn-sync alerts tokyo unwatch osaka; vpn-sync alerts tokyo watch kyoto\n"):
+            self.assertIn(line, out)
+        rc, out = self.run_cli("server", "remove", "kyoto"); self.assertEqual(rc, 0, out); self.assertNotIn("still watches", out)       # (it wasn't called that by them)
+        rc, out = self.run_cli("server", "remove", "kobe"); self.assertEqual(rc, 0, out)
+        self.assertIn("  ! tokyo still watches kobe, and will tell you when it stops answering. To end that: vpn-sync alerts tokyo unwatch kobe\n", out)
+        self.assertFalse(os.path.exists(self.conf + "/kobe.watching")); self.assertEqual(len(self.log("ssh")), before)          # (no server was asked, none was changed)
+        # a server that watches goes with its note
+        self.server("kobe", host="203.0.113.3"); self.run_cli("server", "rename", "kobe", "nara"); self.put(self.conf + "/nara.watching", "tokyo\n")
+        self.assertEqual(self.run_cli("server", "remove", "nara")[0], 0); self.assertFalse(os.path.exists(self.conf + "/nara.watching"))
+
+    def test_a_heartbeat_address_goes_over_stdin_and_never_into_an_argument(self):
+        for words, stdin in ((("heartbeat",), "https://hc-ping.com/secret-id\n"), (("heartbeat", "https://hc-ping.com/secret-id"), "")):
+            rc, out = self.alerts(*words, stdin=stdin, rules=[["vpn-notify heartbeat set", 0, "heartbeat to hc-ping.com every 5 minutes\n"]]); self.assertEqual(rc, 0, out)
+            self.assertIn("heartbeat to hc-ping.com every 5 minutes\n", out); self.assertNotIn("secret-id", out)
+            self.assertEqual(json.loads(self.get(self.fake + "/stdin")), {"url": "https://hc-ping.com/secret-id"})
+            self.assertNotIn("secret-id", "".join(self.log("ssh"))); self.assertIn("/usr/local/sbin/vpn-notify heartbeat set", self.cmds()[-1])
+        rc, out = self.alerts("heartbeat", stdin="", rules=[["vpn-notify heartbeat set", 0, ""]]); self.assertNotEqual(rc, 0); self.assertIn("an https:// address is needed", out)
+        rc, out = self.alerts("heartbeat", stdin="http://hc-ping.com/x\n"); self.assertNotEqual(rc, 0)
+        rc, out = self.alerts("heartbeat", "off", rules=[["vpn-notify heartbeat off", 0, "heartbeat is off\n"]]); self.assertEqual((rc, out.endswith("heartbeat is off\n")), (0, True)); self.assertEqual(self.cmds("vpn-notify ")[-1], "/usr/local/sbin/vpn-notify heartbeat off")
+        rc, out = self.alerts("heartbeat", "https://hc-ping.com/x", rules=[["vpn-notify heartbeat set", 70, "the server said no\n"]]); self.assertEqual(rc, 70); self.assertIn("the server said no", out)
 
 
 class Rekey(Calls):

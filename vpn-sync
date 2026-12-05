@@ -181,6 +181,19 @@
 #                                         then an access token or an empty line. telegram: the bot's
 #                                         token, then the chat id. webhook: an https address
 #   vpn-sync alerts <server> status | test | off
+#   vpn-sync alerts <server> watch <other server> | unwatch <other server>
+#                                         the server checks every minute whether the other one still
+#                                         answers on its SSH port, and says so through its own alerts
+#                                         when it doesn't for 3 checks in a row, and when it does again.
+#                                         A server on a private network can only be watched by the one
+#                                         it's reached through. It needs alerts set up. After a rename
+#                                         of the other server: unwatch it, then watch it again
+#   vpn-sync alerts <server> heartbeat [<https address>] | heartbeat off
+#                                         the server fetches that address every 5 minutes, for a service
+#                                         that tells you when it stops (healthchecks.io, Uptime Kuma's push
+#                                         monitor). The address is asked for, or read from stdin, so that
+#                                         it isn't in a list of programs; status shows only its host.
+#                                         Works without alerts being set up
 #
 # Backup and migration (OpenVPN and WireGuard keys and devices, Reality and the sing-box add-ons with their
 # users, limits, last days, pauses and usage; asks for a passphrase, or reads it as one line from stdin):
@@ -276,7 +289,7 @@ SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
 COMMANDS=" help version doctor completion prefs tui live events online reach iphone app traffic show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws geo reboot server update ssh-port rekey label person cap hours networks split "
-SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port"      # kept per server next to NAME.conf
+SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
 die()  { printf 'vpn-sync: %s\n' "$*" >&2; exit 1; }
@@ -1265,6 +1278,15 @@ server_remove() {
 	for f in $SIDE_FILES; do rm -f "$CONFIG_DIR/$name.$f"; done
 	prefs_renamed "$name" ""
 	info "removed server $name from this Mac (the server itself and its Desktop folder are untouched)"
+	for f in $(watchers "$name"); do info "  ! $f still watches $name, and will tell you when it stops answering. To end that: vpn-sync alerts $f unwatch $name"; done
+}
+
+# watchers NAME: the servers that this Mac has noted as watching NAME (vpn-sync alerts SERVER watch NAME)
+watchers() {
+	local f
+	for f in "$CONFIG_DIR"/*.watching; do
+		if [ -f "$f" ] && grep -qxF -- "$1" "$f"; then basename "$f" .watching; fi
+	done
 }
 
 server_rename() { # server_rename OLD NEW: display name only; host key pin and Lightsail instance name stay
@@ -1299,6 +1321,7 @@ server_rename() { # server_rename OLD NEW: display name only; host key pin and L
 	done
 	prefs_renamed "$old" "$new"
 	info "renamed server $old -> $new"
+	for f in $(watchers "$old"); do info "  ! $f still watches $old, by its old name, and will say $old when it stops answering. To change that: vpn-sync alerts $f unwatch $old; vpn-sync alerts $f watch $new"; done
 }
 
 PROBE_SCRIPT='
@@ -2354,24 +2377,76 @@ sub_cmd() {
 	esac
 }
 
-# alerts_cmd SERVER set KIND [--lang L] | status | test | off: vpn-notify on the server. The secrets
-# only travel over stdin: never in arguments, which other programs on this Mac and the server can see.
+# watch_target OTHER WATCHER: "ADDRESS PORT" at which WATCHER knocks on OTHER's SSH port: the address this Mac
+# goes by (the last one that answered, else the host). A server that is reached through a jump server is on a
+# private network, and only the jump server can watch it.
+watch_target() {
+	( read_server "$1"
+	  local a="${S_LAST:-$S_HOST}"
+	  if [ -n "$S_JUMP" ]; then
+		[ "$2" = "$S_JUMP" ] || die "$1 is reached through $S_JUMP, on a private network: only $S_JUMP can watch it"
+		a="$S_PRIVATE_IP"
+	  fi
+	  [[ "$a" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] && [[ "$S_PORT" =~ ^[0-9]{1,5}$ ]] || die "$1 has no address and port to watch"
+	  echo "$a $S_PORT" )
+}
+
+# alerts_cmd SERVER set KIND [--lang L] | status | test | off | watch OTHER | unwatch OTHER | heartbeat [ADDRESS|off]:
+# vpn-notify on the server. The secrets only travel over stdin: never in arguments, which other programs on this
+# Mac and the server can see.
 alerts_cmd() {
-	local name="${1:-}" sub="${2:-}" kind="${3:-}" lang=en a="" b=""
-	case "$sub" in set|status|test|off) ;; *) die "usage: vpn-sync alerts <server> set ntfy|telegram|webhook [--lang en|zh-Hans] | status | test | off" ;; esac
+	local name="${1:-}" sub="${2:-}" kind="${3:-}" lang=en a="" b="" rc=0 out="" target="" notes="$CONFIG_DIR/${1:-}.watching"
+	case "$sub" in set|status|test|off|watch|unwatch|heartbeat) ;; *) die "usage: vpn-sync alerts <server> set ntfy|telegram|webhook [--lang en|zh-Hans] | status | test | off | watch <server> | unwatch <server> | heartbeat [<https address>] | off" ;; esac
 	if [ "$sub" = set ]; then
 		case "$kind" in ntfy|telegram|webhook) ;; *) die "which service: ntfy, telegram or webhook" ;; esac
 		if [ $# -gt 3 ]; then
 			[ $# -eq 5 ] && [ "$4" = --lang ] && [[ "$5" =~ ^(en|zh-Hans)$ ]] || die "--lang: en or zh-Hans"
 			lang="$5"
 		fi
+	elif [ "$sub" = heartbeat ]; then
+		[ $# -le 3 ] || die "unexpected: $4"
+		[ $# -lt 3 ] || [ "$kind" = off ] || [[ "$kind" =~ ^https://[^[:space:]]+$ ]] || die "the heartbeat is fetched over https: an https:// address is needed"
+	elif [ "$sub" = watch ] || [ "$sub" = unwatch ]; then
+		[ $# -eq 3 ] || die "usage: vpn-sync alerts <server> $sub <other server>"
+		[[ "$kind" =~ $SERVER_RE ]] || die "$kind isn't a server name"
+		[ "$kind" != "$name" ] || die "a server can't $sub itself"
+		[ "$sub" = unwatch ] || [ -f "$CONFIG_DIR/$kind.conf" ] || die "no server named '$kind' (see: vpn-sync server list)"
 	else [ $# -eq 2 ] || die "unexpected: $3"; fi
+	[ "$sub" != watch ] || target=$(watch_target "$kind" "$name") || exit 1
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	need_tool "$name" vpn-notify "can't send alerts yet: its server tools are too old"
 	local sudo; sudo=$(sudo_prefix)
-	if [ "$sub" != set ]; then remote "${sudo}/usr/local/sbin/vpn-notify $sub" </dev/null; return; fi
 	ask() { if [ -t 0 ]; then printf '%s: ' "$1" >&2; fi; IFS= read -r "$2" || true; }
 	secret() { if [ -t 0 ]; then ask_hidden "$2" "$1: "; else IFS= read -r "$2" || true; fi; }
+	case "$sub" in
+	test) remote "${sudo}/usr/local/sbin/vpn-notify test" </dev/null; return ;;
+	status|off|watch|unwatch|heartbeat)
+		if [ "$sub" = heartbeat ] && [ "$kind" != off ]; then
+			if [ $# -eq 3 ]; then a="$kind"; else ask "https address of the heartbeat (https://hc-ping.com/…)" a; fi
+			[[ "$a" =~ ^https://[^[:space:]]+$ ]] || die "the heartbeat is fetched over https: an https:// address is needed"
+			# printf is part of bash, so nothing shows up in the list of processes
+			out=$(printf '%s\n' "$a" | /usr/bin/python3 -c 'import json, sys; print(json.dumps({"url": sys.stdin.readline().rstrip("\n")}))' \
+				| remote "${sudo}/usr/local/sbin/vpn-notify heartbeat set" 2>&1) || rc=$?
+		elif [ "$sub" = heartbeat ]; then out=$(remote "${sudo}/usr/local/sbin/vpn-notify heartbeat off" </dev/null 2>&1) || rc=$?
+		else
+			case "$sub" in watch) a="watch $kind $target" ;; unwatch) a="unwatch $kind" ;; *) a="$sub" ;; esac
+			out=$(remote "${sudo}/usr/local/sbin/vpn-notify $a" </dev/null 2>&1) || rc=$?
+		fi
+		[ $rc -ne 255 ] || die "lost the connection to $name"
+		# an older tool doesn't know these words, and answers with all of its help
+		if [ $rc -eq 64 ] && [ "$(grep -c '^ *vpn-notify ' <<< "$out" || true)" -ge 3 ]; then too_old "$name"; fi
+		if [ $rc -eq 66 ]; then die "$name has no alerts set up yet, and would have no way to tell you (vpn-sync alerts $name set ntfy|telegram|webhook)"; fi
+		if [ $rc -ne 0 ]; then printf '%s\n' "$out" >&2; exit $rc; fi
+		printf '%s\n' "$out"
+		# this Mac's note of whom the server watches: for the words at server remove and rename
+		case "$sub" in
+			watch) { grep -vxF -- "$kind" "$notes" 2>/dev/null || true; echo "$kind"; } | sort > "$notes.new" && mv "$notes.new" "$notes" ;;
+			unwatch) { grep -vxF -- "$kind" "$notes" 2>/dev/null || true; } > "$notes.new"; mv "$notes.new" "$notes"; [ -s "$notes" ] || rm -f "$notes" ;;
+			off) rm -f "$notes" ;;
+			status) if grep -q '^NOTIFY' <<< "$out"; then awk -F'\t' '$1 == "WATCH" { print $2 }' <<< "$out" | sort > "$notes.new"; mv "$notes.new" "$notes"; [ -s "$notes" ] || rm -f "$notes"; fi ;;
+		esac
+		return 0 ;;
+	esac
 	case "$kind" in
 		ntfy) ask "ntfy address (https://ntfy.sh/your-topic)" a; secret "access token (empty for none)" b ;;
 		telegram) secret "bot token" a; ask "chat id" b ;;
@@ -3205,6 +3280,7 @@ $(sudo_prefix)true 2>/dev/null || exit 0; echo SUDO
 if [ -x /usr/local/sbin/vpn-update ]; then $(sudo_prefix)/usr/local/sbin/vpn-update status 2>/dev/null; fi
 if [ -x /usr/local/sbin/vpn-service ]; then $(sudo_prefix)/usr/local/sbin/vpn-service all status 2>/dev/null; fi
 if [ -x /usr/local/sbin/vpn-addon ]; then $(sudo_prefix)/usr/local/sbin/vpn-addon list 2>/dev/null; fi
+if [ -x /usr/local/sbin/vpn-notify ]; then $(sudo_prefix)/usr/local/sbin/vpn-notify status 2>/dev/null; fi
 echo TIME \$(date +%s)" </dev/null 2>/dev/null) || rc=$?
 	t1=$(date +%s)
 	if [ $rc -ne 0 ]; then doc_bad "the connection was lost while it was asked"; return 0; fi
@@ -3245,6 +3321,17 @@ echo TIME \$(date +%s)" </dev/null 2>/dev/null) || rc=$?
 		$1=="REBOOT" && $2==1 { print "  --  needs a reboot to finish an update: vpn-sync reboot '"$name"'" }
 		$1=="MEMORY" && $2+0 > 0 && $2+0 < 1200000000 && $3 == "0" { printf "  --  %d MB of memory and no swap, so an update can use it all up: vpn-sync addon '"$name"' install swap\n", $2 / 1048576 }
 		$1=="UPDATE" && $6==1 { print "  --  " $3 " " $5 " is out (this is " $4 "): vpn-sync update '"$name"' apply " $2 }' <<< "$out"
+	# the servers it watches: at the address this Mac has for each one now?
+	local w st addr port cur ok=""
+	[ -z "${DOC_NOTES:-}" ] || awk -F'\t' -v n="$name" '$1=="NOTIFY" && $2=="on" { print "alerts " n }' <<< "$out" >> "$DOC_NOTES"
+	while IFS=$'\t' read -r _ w st _ addr port; do
+		[ -z "${DOC_NOTES:-}" ] || echo "watches $name" >> "$DOC_NOTES"
+		if [ ! -f "$CONFIG_DIR/$w.conf" ]; then doc_bad "it watches $w, and this Mac has no server of that name (removed or renamed?): vpn-sync alerts $name unwatch $w"; continue; fi
+		if ! cur=$(watch_target "$w" "$name" 2>&1); then doc_bad "it watches $w, which it can't any more (${cur#vpn-sync: }): vpn-sync alerts $name unwatch $w"; continue; fi
+		if [ "$cur" != "$addr $port" ]; then doc_bad "it watches $w at $addr port $port, and this Mac has ${cur% *} port ${cur#* } for it now: vpn-sync alerts $name watch $w"; continue; fi
+		ok="$ok $w"
+	done < <(awk -F'\t' '$1=="WATCH"' <<< "$out")
+	[ -z "$ok" ] || doc_ok "watches:$ok"
 	return 0
 }
 
@@ -3262,10 +3349,16 @@ doctor_cmd() {
 	LIST=()
 	if [ $# -gt 0 ] || ls "$CONFIG_DIR"/*.conf >/dev/null 2>&1; then server_names "$@"; fi
 	[ ${#LIST[@]} -gt 0 ] || doc_note "no servers yet: vpn-sync server add NAME --host ADDRESS --key FILE.pem"
+	DOC_NOTES=$(mktemp "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); STAGES+=("$DOC_NOTES")
 	for s in ${LIST[@]+"${LIST[@]}"}; do
 		n=0; ( DOC_BAD=0; doctor_server "$s" "$mine"; exit $DOC_BAD ) || n=$?
 		bad=$((bad + n))
 	done
+	# (what the servers said about alerts: with two or more on, one that hangs says nothing unless another watches it)
+	if [ "$(grep -c '^alerts ' "$DOC_NOTES" || true)" -ge 2 ] && ! grep -q '^watches ' "$DOC_NOTES"; then
+		info "Between servers"
+		doc_note "$(awk '$1=="alerts" { n++; if (n == 1) a = $2; if (n == 2) b = $2 } END { printf "no server watches another, so one that hangs or loses its network stays silent: vpn-sync alerts %s watch %s", a, b }' "$DOC_NOTES")"
+	fi
 	if [ $bad -eq 0 ]; then info "Nothing to fix."; return 0; fi
 	if [ $bad -eq 1 ]; then info "1 thing to fix: the line marked !!"; else info "$bad things to fix: the lines marked !!"; fi
 	return 1
@@ -3436,8 +3529,10 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )) && [[ $b == check ]]; then compadd -- --now; fi ;;
 		ssh-port) (( CURRENT == 4 )) && compadd status on off ;;
 		alerts)
-			if (( CURRENT == 4 )); then compadd set status test off
+			if (( CURRENT == 4 )); then compadd set status test off watch unwatch heartbeat
 			elif (( CURRENT == 5 )) && [[ $b == set ]]; then compadd ntfy telegram webhook
+			elif (( CURRENT == 5 )) && [[ $b == (watch|unwatch) ]]; then compadd -a servers
+			elif (( CURRENT == 5 )) && [[ $b == heartbeat ]]; then compadd off
 			elif [[ $b == set ]]; then compadd -- --lang; fi ;;
 		person)
 			if (( CURRENT == 4 )); then compadd list set limit expire pause resume
@@ -5177,6 +5272,10 @@ menu_alerts() {
 	E "Set them up…" "then asks for the address and its secrets" 'alerts "$SRV" set; pick "Where do they go?" ntfy telegram webhook; optpick --lang "In which language?" en zh-Hans'
 	E "Send a test" "" 'alerts "$SRV" test'
 	E "Turn them off" "" 'alerts "$SRV" off'
+	E "Watch another server…" "tells you when it stops answering, and when it does again" 'alerts "$SRV" watch; among OTHER_SERVER "The other server" ${TUI_OTHERS[@]+"${TUI_OTHERS[@]}"}'
+	E "Stop watching a server…" "" 'alerts "$SRV" unwatch; among OTHER_SERVER "The other server" ${TUI_OTHERS[@]+"${TUI_OTHERS[@]}"}'
+	E "Send a heartbeat…" "to a service that tells you when it stops, every 5 minutes; asks for its https address" 'alerts "$SRV" heartbeat'
+	E "Stop the heartbeat" "" 'alerts "$SRV" heartbeat off'
 }
 
 menu_backup() {
@@ -5518,6 +5617,12 @@ tui_zh() {
 	'then asks for the address and its secrets') REPLY='之后会询问地址和它的密钥' ;;
 	'Send a test') REPLY='发送测试消息' ;;
 	'Turn them off') REPLY='关闭提醒' ;;
+	'Watch another server…') REPLY='监视另一台服务器…' ;;
+	'tells you when it stops answering, and when it does again') REPLY='它停止响应和恢复响应时通知你' ;;
+	'Stop watching a server…') REPLY='不再监视某台服务器…' ;;
+	'Send a heartbeat…') REPLY='发送心跳…' ;;
+	'to a service that tells you when it stops, every 5 minutes; asks for its https address') REPLY='每 5 分钟向某个服务发送一次，心跳停止时由它通知你；会询问 https 地址' ;;
+	'Stop the heartbeat') REPLY='停止心跳' ;;
 	'Where do they go?') REPLY='发到哪里？' ;;
 	'In which language?') REPLY='用哪种语言？' ;;
 	'Back up…') REPLY='备份…' ;;
