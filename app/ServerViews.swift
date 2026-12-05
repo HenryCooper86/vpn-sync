@@ -7,6 +7,8 @@ struct ServerRef: Identifiable { let name: String; var id: String { name } }
 /// Settings of one server, read from ~/.config/vpn-sync/<name>.conf.
 struct ServerInfo {
     var host = "", user = "ubuntu", key = "", port = "22", jump = "", privateIP = "", region = "", lastIP = ""
+    /// The cloud it is on: "lightsail" (by its region), "hetzner", "digitalocean", "vultr" (with the provider's id), or ""
+    var provider = "", providerID = ""
     init() {}
     init(name: String) {
         host = configValue("HOST", server: name) ?? ""
@@ -16,6 +18,8 @@ struct ServerInfo {
         jump = configValue("JUMP", server: name) ?? ""
         privateIP = configValue("PRIVATE_IP", server: name) ?? ""
         region = configValue("LIGHTSAIL_REGION", server: name) ?? ""
+        providerID = configValue("PROVIDER_ID", server: name) ?? ""
+        provider = CloudProvider.of(provider: configValue("PROVIDER", server: name), id: providerID, region: region)?.rawValue ?? ""
         lastIP = ((try? String(contentsOf: configDir.appendingPathComponent("\(name).last-ip"), encoding: .utf8)) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -374,6 +378,8 @@ struct AddServerSheet: View {
     @State private var jump = ""
     @State private var privateIP = ""
     @State private var region = ""
+    @State private var provider = ""
+    @State private var providerID = ""
     @State private var hostKey = ""
     @State private var fingerprint = ""
     @State private var error: String?
@@ -391,6 +397,7 @@ struct AddServerSheet: View {
     private var ready: Bool {
         !name.isEmpty && !host.isEmpty && !user.isEmpty && !keyPath.isEmpty && problem == nil
             && (!useJump || (!jump.isEmpty && isIPv4(privateIP)))
+            && (provider.isEmpty || provider == "lightsail" || !providerID.isEmpty)
     }
 
     var body: some View {
@@ -433,9 +440,7 @@ struct AddServerSheet: View {
                     Button("Choose…") { if let p = chooseKeyFile() { keyPath = p } }
                 }
             }
-            FormRow(label: "Lightsail region", hint: "Optional, e.g. ap-northeast-1. Adds a console link when the server can't be reached.") {
-                TextField("optional", text: $region).textFieldStyle(.roundedBorder).frame(width: 200)
-            }
+            CloudFields(provider: $provider, region: $region, providerID: $providerID, host: $host)
             if !m.servers.isEmpty {
                 FormRow(label: "", hint: useJump ? "Use when SSH is closed to the internet but this server shares a private network with another one (e.g. Lightsail servers in the same region)." : nil) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -510,7 +515,8 @@ struct AddServerSheet: View {
         var args = ["server", "add", name, "--host", host, "--user", user, "--port", port,
                     "--key", keyPath, "--hostkey-line", hostKey]
         if useJump { args += ["--jump", jump, "--private-ip", privateIP] }
-        if !region.isEmpty { args += ["--region", region] }
+        if provider == "lightsail" { if !region.isEmpty { args += ["--region", region] } }
+        else if !provider.isEmpty { args += ["--provider", provider, "--provider-id", providerID] }
         let (code, out) = await m.cli(args, label: String(localized: "Adding \(name)…"))
         // (a file by that name may have been there before)
         if code != 0 && !out.contains("added server \(name)") {
@@ -546,6 +552,7 @@ struct EditServerSheet: View {
         if info.user.isEmpty { return String(localized: "SSH user is required.") }
         if Int(info.port).map({ !(1...65535).contains($0) }) ?? true { return String(localized: "SSH port must be 1–65535.") }
         if useJump && (info.jump.isEmpty || !isIPv4(info.privateIP)) { return String(localized: "Choose a server to go through and its private IPv4.") }
+        if !info.provider.isEmpty, info.provider != "lightsail", info.providerID.isEmpty { return String(localized: "Choose the server at \(CloudProvider(rawValue: info.provider)?.label ?? info.provider).") }
         return nil
     }
 
@@ -571,9 +578,7 @@ struct EditServerSheet: View {
                     Button("Choose…") { if let p = chooseKeyFile() { newKey = p } }
                 }
             }
-            FormRow(label: "Lightsail region") {
-                TextField("optional", text: $info.region).textFieldStyle(.roundedBorder).frame(width: 200)
-            }
+            CloudFields(provider: $info.provider, region: $info.region, providerID: $info.providerID, host: $info.host, editing: name)
             FormRow(label: "") {
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle("Connect through another server", isOn: $useJump)
@@ -643,7 +648,14 @@ struct EditServerSheet: View {
         var args = ["server", "edit", name, "--host", info.host, "--user", info.user, "--port", info.port,
                     "--jump", useJump ? info.jump : "none"]
         if useJump { args += ["--private-ip", info.privateIP] }
-        args += ["--region", info.region.trimmingCharacters(in: .whitespaces)]     // empty clears it
+        // one cloud at a time: Lightsail by its region (empty clears it), the others by the provider's id; none clears both
+        let was = ServerInfo(name: name).provider
+        if info.provider.isEmpty || info.provider == "lightsail" {
+            args += ["--region", info.provider.isEmpty ? "" : info.region.trimmingCharacters(in: .whitespaces)]
+            if !was.isEmpty && was != "lightsail" { args += ["--provider", "none"] }
+        } else {
+            args += ["--provider", info.provider, "--provider-id", info.providerID]
+        }
         if !newKey.isEmpty { args += ["--key", newKey] }
         if !newHostKey.isEmpty { args += ["--hostkey-line", newHostKey] }
         let (code, out) = await m.cli(args, label: String(localized: "Saving \(name)…"))

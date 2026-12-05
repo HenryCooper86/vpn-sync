@@ -1,5 +1,5 @@
 // Settings (⌘,): appearance, monitoring and notifications, usage limits on every server, and
-// Lightsail access for finding new IPs.
+// the clouds' keys and tokens (Lightsail here, the others in Cloud.swift).
 import SwiftUI
 import AppKit
 import os
@@ -41,15 +41,15 @@ struct SettingsView: View {
             PhoneSettings()
                 .tabItem { Label { Text("iPhone") } icon: { Lucide.image("smartphone", size: 18) } }
                 .tag("iphone")
-            LightsailSettings()
-                .tabItem { Label { Text("Lightsail") } icon: { Lucide.image("cloud", size: 18) } }
+            CloudSettings()
+                .tabItem { Label { Text("Cloud") } icon: { Lucide.image("cloud", size: 18) } }
                 .tag("lightsail")
             BackupSettings()
                 .tabItem { Label { Text("Backups") } icon: { Lucide.image("archive", size: 18) } }
                 .tag("backups")
         }
-        .task {   // test hook: VPNSYNC_SETTINGS_TAB=general|limits|alerts|iphone|lightsail|backups, for screenshots
-            if let t = ProcessInfo.processInfo.environment["VPNSYNC_SETTINGS_TAB"] { tab = t }
+        .task {   // test hook: VPNSYNC_SETTINGS_TAB=general|limits|alerts|iphone|lightsail (or cloud)|backups, for screenshots
+            if let t = ProcessInfo.processInfo.environment["VPNSYNC_SETTINGS_TAB"] { tab = t == "cloud" ? "lightsail" : t }
         }
         .frame(width: 560)
         .buttonStyle(ClearGlassButtonStyle())
@@ -165,7 +165,7 @@ struct GeneralSettings: View {
                 Text("When a server's address changes, the profiles saved in OpenVPN Connect get the new one.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Toggle("Snapshot before installs and port changes", isOn: $snapshotFirst)
-                Text("On Lightsail, a snapshot to go back to is taken first. Only the newest is kept; Lightsail charges for them.")
+                Text("On Lightsail, Hetzner, DigitalOcean and Vultr, a snapshot to go back to is taken first. Only the newest is kept; the provider charges for them.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section {
@@ -327,6 +327,13 @@ struct PhoneSettings: View {
     @State private var error: String?
     @State private var includeAWS = false
     @State private var hasAWS = false
+    /// The providers whose token is saved on this Mac (vpn-sync cloud token set), and those ticked for the file
+    @State private var hasToken: Set<CloudProvider> = []
+    @State private var includeTokens: Set<CloudProvider> = []
+    /// The other clouds the chosen servers are on (Hetzner, DigitalOcean, Vultr)
+    private var chosenProviders: [CloudProvider] {
+        CloudProvider.withTokens.filter { p in chosen.contains { m.provider($0) == p } }
+    }
 
     var body: some View {
         Form {
@@ -345,8 +352,17 @@ struct PhoneSettings: View {
                 Toggle("Include the Lightsail key", isOn: $includeAWS)
                     .disabled(!hasAWS)
                 Text(hasAWS ? "Lets the iPhone stop and start your Lightsail servers. The key goes into the encrypted file and then the iPhone's Keychain."
-                            : "Save a Lightsail key in the Lightsail tab first to stop and start servers from the iPhone.")
+                            : "Save a Lightsail key in the Cloud tab first to stop and start servers from the iPhone.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                // each other cloud a chosen server is on: its token goes along only when ticked here
+                ForEach(chosenProviders, id: \.self) { p in
+                    Toggle(String(localized: "Include the \(p.label) token"), isOn: Binding(get: { includeTokens.contains(p) },
+                                                                                       set: { if $0 { includeTokens.insert(p) } else { includeTokens.remove(p) } }))
+                        .disabled(!hasToken.contains(p))
+                    Text(hasToken.contains(p) ? String(localized: "Lets the iPhone stop and start your \(p.label) servers and close and open their VPN ports. The token goes into the encrypted file and then the iPhone's Keychain.")
+                                              : String(localized: "Save a \(p.label) token in the Cloud tab first to stop and start servers there from the iPhone."))
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 HStack {
                     Text("Includes each server's private key. Anyone with the file and the passphrase can log in to these servers.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -381,7 +397,10 @@ struct PhoneSettings: View {
         .scrollContentBackground(.hidden)
         .frame(height: 460)
         .onAppear { check() }
-        .task { hasAWS = await PhoneSettings.lightsailKey() != nil }
+        .task {
+            hasAWS = await PhoneSettings.lightsailKey() != nil
+            for p in CloudProvider.withTokens where await m.hasCloudToken(p) { hasToken.insert(p) }
+        }
     }
 
     /// The Lightsail key the vpn-sync command saved in the Keychain (read with /usr/bin/security,
@@ -407,6 +426,21 @@ struct PhoneSettings: View {
         return AWSKey(keyID: id, secret: secret)
     }
 
+    /// A provider's API token as the vpn-sync command saved it in the Keychain (service vpn-sync-<provider>, read
+    /// with /usr/bin/security like the Lightsail key). Never logged; a demo home has none.
+    static func cloudToken(_ p: CloudProvider) async -> String? {
+        guard !isDemo, p != .lightsail else { return nil }
+        return await Task.detached { () -> String? in
+            let proc = Process(); proc.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+            proc.arguments = ["find-generic-password", "-s", "vpn-sync-\(p.rawValue)", "-w"]
+            let out = Pipe(); proc.standardOutput = out; proc.standardError = Pipe()
+            guard (try? proc.run()) != nil else { return nil }
+            let d = out.fileHandleForReading.readDataToEndOfFile(); proc.waitUntilExit()
+            let t = String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            return proc.terminationStatus == 0 && !t.isEmpty ? t : nil
+        }.value
+    }
+
     /// Which servers can be exported (an Ed25519 OpenSSH key and an Ed25519 pinned host key).
     private func check() {
         problems = [:]
@@ -421,8 +455,18 @@ struct PhoneSettings: View {
         let aws = includeAWS ? await PhoneSettings.lightsailKey() : nil
         if includeAWS, aws == nil, !isDemo {
             Log.importing.error("export for the iPhone: the Lightsail key couldn't be read from the Keychain")
-            error = String(localized: "The Lightsail key couldn't be read from this Mac's Keychain. Export without it, or add it again in Settings → Lightsail.")
+            error = String(localized: "The Lightsail key couldn't be read from this Mac's Keychain. Export without it, or add it again in Settings → Cloud.")
             return
+        }
+        var tokens: [String: String] = [:]
+        for p in chosenProviders where includeTokens.contains(p) {
+            guard let t = await PhoneSettings.cloudToken(p) else {
+                if isDemo { continue }
+                Log.importing.error("export for the iPhone: a provider's token couldn't be read from the Keychain")
+                error = String(localized: "The \(p.label) token couldn't be read from this Mac's Keychain. Export without it, or save it again in Settings → Cloud.")
+                return
+            }
+            tokens[p.rawValue] = t
         }
         do {
             // a jump server travels with the servers that need it
@@ -430,7 +474,7 @@ struct PhoneSettings: View {
             for s in chosen { if let j = configValue("JUMP", server: s), !j.isEmpty { names.insert(j) } }
             let list = try m.servers.filter { names.contains($0) }.map(exportedServer)
             let phrase = ServerBundle.makePassphrase()
-            let data = try ServerBundle.seal(list, aws: aws, passphrase: phrase)
+            let data = try ServerBundle.seal(list, aws: aws, tokens: tokens.isEmpty ? nil : tokens, passphrase: phrase)
             let url = desktopDir.appendingPathComponent("VPN Sync servers.vpnsync")
             try data.write(to: url, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
@@ -497,7 +541,7 @@ struct LightsailSettings: View {
                 }
             }
             if !lightsailServers.isEmpty && savedKey != nil {
-                SnapshotsSection(servers: lightsailServers)
+                SnapshotsSection(servers: lightsailServers, provider: .lightsail)
             }
             if let message {
                 Text(message.text).foregroundStyle(message.ok ? .green : .red)
@@ -607,11 +651,13 @@ struct MonitoredServerRow: View {
     }
 }
 
-/// VPN Sync's Lightsail snapshots: one is taken before each install and port change, and only the
-/// newest finished one is kept.
+/// VPN Sync's snapshots at the provider (vpn-sync aws|cloud snapshots): one is taken before each install and port
+/// change, and only the newest finished one is kept.
 struct SnapshotsSection: View {
     @EnvironmentObject var m: Model
     let servers: [String]
+    var provider: CloudProvider = .lightsail
+    private var word: String { provider == .lightsail ? "aws" : "cloud" }
     @State private var snaps: [String: [Snap]] = [:]
     @State private var errors: [String: String] = [:]
     @State private var taking: Set<String> = []
@@ -631,7 +677,9 @@ struct SnapshotsSection: View {
                         .disabled(taking.contains(s))
                 }
             }
-            Text("VPN Sync takes a snapshot before it installs on a server or changes a port, and keeps only the newest finished one (Lightsail bills about $0.05 per GB a month). To roll back: in the Lightsail console open Snapshots, choose Create new instance from the snapshot, move the static IP to the new instance (or update the server's address in VPN Sync), then delete the old instance.")
+            Text(provider == .lightsail
+                 ? String(localized: "VPN Sync takes a snapshot before it installs on a server or changes a port, and keeps only the newest finished one (Lightsail bills about $0.05 per GB a month). To roll back: in the Lightsail console open Snapshots, choose Create new instance from the snapshot, move the static IP to the new instance (or update the server's address in VPN Sync), then delete the old instance.")
+                 : String(localized: "VPN Sync takes a snapshot before it installs on a server or changes a port, and keeps only the newest finished one (\(provider.label) bills for its size each month). To roll back: in the \(provider.label) console, rebuild the server from the snapshot or create a new one from it (then update the server's address and id in VPN Sync)."))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } header: { Text("Snapshots") }
         .task { for s in servers { await load(s) } }
@@ -649,9 +697,9 @@ struct SnapshotsSection: View {
     }
 
     private func load(_ s: String) async {
-        let (code, out) = await m.runCLI(["aws", "snapshots", s], quiet: true)
+        let (code, out) = await m.runCLI([word, "snapshots", s], quiet: true)
         guard code == 0 else {
-            errors[s] = out.contains("not allowed") || out.contains("GetInstanceSnapshots")
+            errors[s] = provider == .lightsail && (out.contains("not allowed") || out.contains("GetInstanceSnapshots"))
                 ? String(localized: "The key needs the snapshot permissions (the policy below has them).")
                 : lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "")
             return
@@ -666,7 +714,7 @@ struct SnapshotsSection: View {
 
     private func take(_ s: String) async {
         taking.insert(s)
-        let (code, out) = await m.runCLI(["aws", "snapshot", s, "manual"], quiet: true)
+        let (code, out) = await m.runCLI([word, "snapshot", s, "manual"], quiet: true)
         await load(s)       // clears the error, so the failure is set after
         if code != 0 { errors[s] = lastLines(out, 1).replacingOccurrences(of: "  ! ", with: "") }
         taking.remove(s)
@@ -692,10 +740,14 @@ func exportedServer(_ s: String) throws -> ExportedServer {
         return names.contains(alias) ? "\(f[1]) \(f[2])" : nil
     }.first
     guard let pin else { throw ExportError(errorDescription: String(localized: "no Ed25519 host key pinned")) }
+    // its cloud as vpn-sync reads it: a provider named with its id wins over a Lightsail region
+    let cloud = CloudProvider.of(provider: v("PROVIDER"), id: v("PROVIDER_ID"), region: v("LIGHTSAIL_REGION"))
     let last = (try? String(contentsOf: configDir.appendingPathComponent("\(s).last-ip"), encoding: .utf8))?
         .trimmingCharacters(in: .whitespacesAndNewlines)
     return ExportedServer(name: s, host: host, user: v("SSH_USER") ?? "ubuntu", port: Int(v("SSH_PORT") ?? "22") ?? 22,
                           jump: v("JUMP"), privateIP: v("PRIVATE_IP"), lastIP: last, hostKey: pin, key: key,
                           altPort: v("ALT_PORT").flatMap { Int($0) }.flatMap { (1...65535).contains($0) ? $0 : nil },
-                          region: v("LIGHTSAIL_REGION"), instance: v("LIGHTSAIL_REGION") == nil ? nil : (v("LIGHTSAIL_INSTANCE") ?? s))
+                          region: cloud == .lightsail ? v("LIGHTSAIL_REGION") : nil, instance: cloud == .lightsail ? (v("LIGHTSAIL_INSTANCE") ?? s) : nil,
+                          // (Hetzner, DigitalOcean, Vultr: an app before 1.7.0 doesn't read these, and has the server on none)
+                          provider: cloud == .lightsail ? nil : cloud?.rawValue, providerID: cloud == .lightsail || cloud == nil ? nil : v("PROVIDER_ID"))
 }
