@@ -51,6 +51,8 @@ struct ToolsMenu: View {
     var body: some View {
         Button("Check Setup…") { show(.doctor) }.keyboardShortcut("d", modifiers: [.command, .shift])
         Divider()
+        Button("Check") { showMainWindow(openWindow); Task { await m.check() } }
+            .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(m.busy || m.server.isEmpty)
         Button("Sync All Servers") { showMainWindow(openWindow); Task { await m.syncAll(check: false) } }
             .keyboardShortcut("s", modifiers: [.command, .shift]).disabled(m.busy || m.servers.isEmpty)
         Button("Check All Servers") { showMainWindow(openWindow); Task { await m.syncAll(check: true) } }.disabled(m.busy || m.servers.isEmpty)

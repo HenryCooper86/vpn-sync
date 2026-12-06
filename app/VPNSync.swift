@@ -868,6 +868,9 @@ final class Model: ObservableObject {
 
 struct StatusPill: View {
     let status: SyncStatus
+    var interactive = false
+    @State private var hovering = false
+
     var body: some View {
         let (text, color, icon): (String, Color, String) = {
             switch status {
@@ -886,6 +889,9 @@ struct StatusPill: View {
             .lineLimit(1)
             .padding(.horizontal, 12).padding(.vertical, 6)
             .glassCapsule(tint: color)
+            .brightness(interactive && hovering ? 0.06 : 0)
+            .onHover { hovering = $0 }
+            .accessibilityValue(text)
     }
 }
 
@@ -1585,14 +1591,14 @@ struct ContentView: View {
             VStack(alignment: .trailing, spacing: 12) {
                 HStack(spacing: 10) {
                     SettingsButton()
-                    StatusPill(status: m.status)
+                    Button { Task { await m.check() } } label: { StatusPill(status: m.status, interactive: !m.busy && !m.server.isEmpty) }
+                        .buttonStyle(.plain)
+                        .disabled(m.busy || m.server.isEmpty)
+                        .help("Compares \(m.server)'s profiles with the ones on your Desktop and says what Sync would change. Changes nothing.")
+                        .accessibilityLabel("Check")
                 }
                 HStack(spacing: 8) {
                     if m.busy { ProgressView().controlSize(.small) }
-                    Button { Task { await m.check() } } label: { Label("Check", lucide: "search") }
-                        .glassButton()
-                        .disabled(m.busy || m.server.isEmpty)
-                        .help("Compares \(m.server)'s profiles with the ones on your Desktop and says what Sync would change. Changes nothing.")
                     Button { Task { await m.sync() } } label: { Label("Sync Now", lucide: "refresh-cw") }
                         .glassButton(prominent: true)
                         .help("Updates the profiles for a new IP on the server, then copies every profile to your Desktop and updates OpenVPN Connect.")
