@@ -90,7 +90,7 @@ state() {
 }
 
 adguard() {
-	local k pass port
+	local k k2 n pass port
 	echo "== AdGuard Home on Ubuntu $1"
 	image "$1" || return
 	start
@@ -127,6 +127,10 @@ adguard() {
 	ok "the same settings" "$(state)" "1 1 1 1"
 	ok "and it answers: the rewrite, the upstream, the custom rule" "$(dig home.test),$(dig up.test),$(dig custom.test)" 192.0.2.55,192.0.2.77,192.0.2.99
 	ok "only root reads what's secret (restored)" "$(s "stat -c %a $A $A/login $A/web-port $G/AdGuardHome.yaml | paste -sd, -")" 700,600,600,600
+	# (the lists' contents aren't in a backup: AdGuard Home downloads them again. How soon it does is its own matter and not checked,
+	# only said, so that a run shows it)
+	k2=no; for n in $(seq 0 5 90); do [[ $(s 'dig +short +time=2 +tries=1 @10.66.0.1 blocked.test A' 2>/dev/null) == 192.0.2.99 ]] && { k2=$n; break; }; sleep 5; done
+	echo "     (the restored list blocks again: $([[ $k2 == no ]] && echo "not within 90 s" || echo "after about $k2 s"))"
 
 	# ---- over a server that has AdGuard Home with settings of its own
 	api POST /control/rewrite/delete '{"domain":"home.test","answer":"192.0.2.55"}' >/dev/null; api POST /control/rewrite/add '{"domain":"other.test","answer":"192.0.2.66"}' >/dev/null
