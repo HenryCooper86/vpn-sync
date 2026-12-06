@@ -243,6 +243,72 @@ struct UsageState: Equatable {
             sum.todayDown += u.todayDown; sum.todayUp += u.todayUp; sum.monthDown += u.monthDown; sum.monthUp += u.monthUp
         }
     }
+
+    /// Total counted VPN usage across every device.
+    var totalUsage: DeviceUsage {
+        usage.values.reduce(into: DeviceUsage()) { sum, u in
+            sum.todayDown += u.todayDown; sum.todayUp += u.todayUp
+            sum.monthDown += u.monthDown; sum.monthUp += u.monthUp
+        }
+    }
+
+    /// Usage rolled up by person, plus an unassigned bucket (person == nil) when any ungrouped device has usage.
+    struct PersonUsageRow: Identifiable, Equatable {
+        let name: String?          // nil = unassigned devices
+        let deviceCount: Int
+        let usage: DeviceUsage
+        let limit: UsageLimit?
+        let paused: Bool
+        var id: String { name ?? "\0unassigned" }
+    }
+
+    func personRows(byMonth: Bool) -> [PersonUsageRow] {
+        var rows: [PersonUsageRow] = []
+        for p in people {
+            let u = usage(ofPerson: p.name)
+            let lim = personLimits[p.name]
+            let isPaused = p.devices.contains { paused[$0] != nil }
+            let amount = byMonth ? u.month : u.today
+            if amount > 0 || lim != nil || isPaused {
+                rows.append(PersonUsageRow(name: p.name, deviceCount: p.devices.count, usage: u, limit: lim, paused: isPaused))
+            }
+        }
+        let assigned = Set(person.keys)
+        let unassignedNames = Set(usage.keys).union(limits.keys).union(paused.keys).subtracting(assigned)
+        let unassignedUsage = unassignedNames.reduce(into: DeviceUsage()) { sum, d in
+            let u = usage[d] ?? DeviceUsage()
+            sum.todayDown += u.todayDown; sum.todayUp += u.todayUp
+            sum.monthDown += u.monthDown; sum.monthUp += u.monthUp
+        }
+        let unassignedAmount = byMonth ? unassignedUsage.month : unassignedUsage.today
+        if unassignedAmount > 0 {
+            let count = unassignedNames.filter { (byMonth ? (usage[$0]?.month ?? 0) : (usage[$0]?.today ?? 0)) > 0 }.count
+            rows.append(PersonUsageRow(name: nil, deviceCount: count, usage: unassignedUsage, limit: nil, paused: false))
+        }
+        return rows.sorted { a, b in
+            if a.paused != b.paused { return a.paused }
+            let av = byMonth ? a.usage.month : a.usage.today
+            let bv = byMonth ? b.usage.month : b.usage.today
+            if av != bv { return av > bv }
+            switch (a.name, b.name) {
+            case (let x?, let y?): return x.localizedStandardCompare(y) == .orderedAscending
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil): return false
+            }
+        }
+    }
+
+    /// Estimates uncounted / non-VPN server traffic by comparing one-way NIC traffic (`max(rx, tx)`)
+    /// against counted VPN bytes. VPN encapsulation adds ~5-8% overhead, so only excess above 10%
+    /// (and at least 1 MB) is surfaced as uncounted traffic.
+    static func uncountedBytes(serverRx: Int64, serverTx: Int64, countedVPN: Int64) -> Int64 {
+        let oneWay = max(serverRx, serverTx)
+        guard oneWay > countedVPN else { return 0 }
+        let excess = oneWay - countedVPN
+        let threshold = max(Int64(1_048_576), oneWay / 10)
+        return excess >= threshold ? excess : 0
+    }
     /// "until 31 Dec 2026" for a person's last day.
     func expiryNote(ofPerson p: String) -> (text: String, soon: Bool)? { personExpiry[p].flatMap(dayNote) }
 

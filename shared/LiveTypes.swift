@@ -136,6 +136,15 @@ struct TrafficPoint: Identifiable, Equatable {
     var id: Date { time }
 }
 
+/// One CPU/memory/load reading over time (buffered from HEALTH lines in the live stream).
+struct HealthPoint: Identifiable, Equatable {
+    let time: Date
+    let cpu: Int
+    let memFraction: Double
+    let load: Double
+    var id: Date { time }
+}
+
 /// Server traffic for one day (vnstat; in = received, out = sent).
 struct DayTraffic: Identifiable, Equatable {
     private static let dateLock = NSLock()

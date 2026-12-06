@@ -29,6 +29,7 @@ final class ServerWatcher {
     /// Add-ons (vpn-addon) and the server's CPU/memory/disk, from every snapshot
     private(set) var addons: [AddonInfo] = []
     private(set) var health: ServerHealth?
+    private(set) var healthHistory: [HealthPoint] = []     // CPU/RAM/load, last 15 minutes
     /// Restart needed, security updates, newer versions (UPKEEP lines, every ~5 min)
     private(set) var upkeep: ServerUpkeep?
     private(set) var upkeepTime = Date.distantPast
@@ -204,7 +205,12 @@ final class ServerWatcher {
                 Task { await m.refreshInstanceState(server) }
             }
         }
-        if let h = s.health, h != health { health = h; model?.healthChanged(server, h) }
+        if let h = s.health {
+            if h != health { health = h; model?.healthChanged(server, h) }
+            healthHistory.append(HealthPoint(time: s.time, cpu: h.cpu, memFraction: h.memFraction, load: h.load))
+            let cutoff = s.time.addingTimeInterval(-900)
+            if let i = healthHistory.firstIndex(where: { $0.time >= cutoff }), i > 0 { healthHistory.removeFirst(i) }
+        }
         if let u = s.upkeep { upkeep = u; upkeepTime = Date() }
         for (n, v) in s.devInfo { devInfo[n] = v }
         for d in s.days { serverDaily[d.day] = d }

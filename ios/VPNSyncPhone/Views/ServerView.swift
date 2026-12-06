@@ -1,5 +1,6 @@
 // One server: services (start/stop/restart, reboot), then Devices, Traffic or Activity.
 import SwiftUI
+import Charts
 
 struct ServerView: View {
     @EnvironmentObject var store: Store
@@ -349,6 +350,7 @@ struct ServerView: View {
     /// CPU, memory and disk, from the live stream; add-on services listed underneath.
     @ViewBuilder private var healthCard: some View {
         if let h = live.health {
+            let pts = live.healthHistory
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Label("Server health", systemImage: "cpu").font(.subheadline.weight(.semibold))
@@ -356,9 +358,9 @@ struct ServerView: View {
                     Text("load \(String(format: "%.2f", h.load))").font(.caption).foregroundStyle(.secondary).monospacedDigit()
                 }
                 HStack(spacing: 12) {
-                    healthMeter("CPU", Double(h.cpu) / 100, "\(h.cpu)%")
-                    healthMeter("Memory", h.memFraction, "\(Int(h.memFraction * 100))%")
-                    healthMeter("Disk", h.diskFraction, "\(Int(h.diskFraction * 100))%")
+                    healthMeter("CPU", Double(h.cpu) / 100, "\(h.cpu)%", series: pts.map { ($0.time, Double($0.cpu) / 100) })
+                    healthMeter("Memory", h.memFraction, "\(Int(h.memFraction * 100))%", series: pts.map { ($0.time, $0.memFraction) })
+                    healthMeter("Disk", h.diskFraction, "\(Int(h.diskFraction * 100))%", series: [])
                 }
                 if !h.warnings.isEmpty {
                     Text(String(localized: "Running low: \(ListFormatter.localizedString(byJoining: h.warnings)).")).font(.footnote).foregroundStyle(.orange)
@@ -374,12 +376,33 @@ struct ServerView: View {
         }
     }
 
-    private func healthMeter(_ title: LocalizedStringKey, _ f: Double, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+    private func healthMeter(_ title: LocalizedStringKey, _ f: Double, _ value: String, series: [(Date, Double)]) -> some View {
+        let tint: Color = f >= 0.9 ? .red : f >= 0.75 ? .orange : .accentColor
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Text(title).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Text(value).font(.caption.weight(.medium)).monospacedDigit()
+            }
             Gauge(value: min(max(f, 0), 1)) { EmptyView() }.gaugeStyle(.accessoryLinearCapacity)
-                .tint(f >= 0.9 ? .red : f >= 0.75 ? .orange : .accentColor)
-            Text(value).font(.caption.weight(.medium)).monospacedDigit()
+                .tint(tint)
+            if series.count >= 2 {
+                Chart {
+                    ForEach(Array(series.enumerated()), id: \.offset) { _, p in
+                        AreaMark(x: .value("Time", p.0), y: .value("Used", min(max(p.1, 0), 1)))
+                            .foregroundStyle(tint.opacity(0.18))
+                            .interpolationMethod(.monotone)
+                        LineMark(x: .value("Time", p.0), y: .value("Used", min(max(p.1, 0), 1)))
+                            .foregroundStyle(tint)
+                            .lineStyle(StrokeStyle(lineWidth: 1.5))
+                            .interpolationMethod(.monotone)
+                    }
+                }
+                .chartXAxis(.hidden)
+                .chartYAxis(.hidden)
+                .chartYScale(domain: 0...1)
+                .frame(height: 20)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)

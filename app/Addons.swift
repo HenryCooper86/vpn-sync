@@ -2,6 +2,7 @@
 // BBR, AdGuard Home, Netdata) from the catalog, or your own install script (vpn-sync addon). Plus
 // the server's health (CPU, memory, disk) with an alert when it runs low.
 import SwiftUI
+import Charts
 import UniformTypeIdentifiers
 
 struct CatalogItem: Identifiable, Hashable {
@@ -510,6 +511,7 @@ struct HealthCard: View {
     @EnvironmentObject var m: Model
     var body: some View {
         if let h = m.health {
+            let pts = m.healthHistory
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Server health").font(.system(.callout, design: .rounded).weight(.semibold))
@@ -517,9 +519,9 @@ struct HealthCard: View {
                     Text("load \(String(format: "%.2f", h.load))").font(.caption).foregroundStyle(.secondary).monospacedDigit()
                 }
                 HStack(spacing: 14) {
-                    meter("CPU", Double(h.cpu) / 100, "\(h.cpu)%")
-                    meter("Memory", h.memFraction, "\(formatBytes(h.memUsed)) of \(formatBytes(h.memTotal))")
-                    meter("Disk", h.diskFraction, "\(formatBytes(h.diskUsed)) of \(formatBytes(h.diskTotal))")
+                    meter("CPU", Double(h.cpu) / 100, "\(h.cpu)%", series: pts.map { ($0.time, Double($0.cpu) / 100) })
+                    meter("Memory", h.memFraction, "\(formatBytes(h.memUsed)) of \(formatBytes(h.memTotal))", series: pts.map { ($0.time, $0.memFraction) })
+                    meter("Disk", h.diskFraction, "\(formatBytes(h.diskUsed)) of \(formatBytes(h.diskTotal))", series: [])
                 }
                 if !h.warnings.isEmpty {
                     Label(String(localized: "Running low: \(ListFormatter.localizedString(byJoining: h.warnings)). Remove what you don't need, or move to a bigger plan at your provider."),
@@ -533,13 +535,34 @@ struct HealthCard: View {
         }
     }
 
-    private func meter(_ title: LocalizedStringKey, _ f: Double, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+    private func meter(_ title: LocalizedStringKey, _ f: Double, _ value: String, series: [(Date, Double)]) -> some View {
+        let tint: Color = f >= 0.9 ? .red : f >= 0.75 ? .orange : .accentColor
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Text(title).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Text(value).font(.caption).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+            }
             Gauge(value: min(max(f, 0), 1)) { EmptyView() }
                 .gaugeStyle(.accessoryLinearCapacity)
-                .tint(f >= 0.9 ? .red : f >= 0.75 ? .orange : .accentColor)
-            Text(value).font(.caption).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                .tint(tint)
+            if series.count >= 2 {
+                Chart {
+                    ForEach(Array(series.enumerated()), id: \.offset) { _, p in
+                        AreaMark(x: .value("Time", p.0), y: .value("Used", min(max(p.1, 0), 1)))
+                            .foregroundStyle(tint.opacity(0.18))
+                            .interpolationMethod(.monotone)
+                        LineMark(x: .value("Time", p.0), y: .value("Used", min(max(p.1, 0), 1)))
+                            .foregroundStyle(tint)
+                            .lineStyle(StrokeStyle(lineWidth: 1.5))
+                            .interpolationMethod(.monotone)
+                    }
+                }
+                .chartXAxis(.hidden)
+                .chartYAxis(.hidden)
+                .chartYScale(domain: 0...1)
+                .frame(height: 22)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -34,6 +34,8 @@ final class ServerLive: ObservableObject, Identifiable {
     var wg: [String: WGPeer] { state.wg }
     var rates: [String: Rate] { state.rates }
     @Published private(set) var history: [TrafficPoint] = []          // all devices, last 15 minutes
+    @Published private(set) var deviceHistory: [String: [TrafficPoint]] = [:]  // per device, last 15 minutes
+    @Published private(set) var healthHistory: [HealthPoint] = []    // CPU/RAM/load, last 15 minutes
     @Published private(set) var events: [LiveEvent] = []
     @Published private(set) var usage: UsageState?
     @Published private(set) var usageEvents: [UsageEvent] = []
@@ -454,7 +456,12 @@ final class ServerLive: ObservableObject, Identifiable {
             Task { await store?.refreshInstance(name) }
         }
         if s.addons != addons { addons = s.addons }
-        if let h = s.health, h != health { health = h }
+        if let h = s.health {
+            if h != health { health = h }
+            healthHistory.append(HealthPoint(time: now, cpu: h.cpu, memFraction: h.memFraction, load: h.load))
+            let cutoff = now.addingTimeInterval(-900)
+            if let i = healthHistory.firstIndex(where: { $0.time >= cutoff }), i > 0 { healthHistory.removeFirst(i) }
+        }
         if !s.ports.isEmpty, s.ports != ports {
             ports = s.ports
             UserDefaults.standard.set(ports.map { "\($0.vpn) \($0.proto) \($0.portText)" }, forKey: "ports.\(name)")
@@ -465,8 +472,17 @@ final class ServerLive: ObservableObject, Identifiable {
         for e in state.apply(s) { addEvent(e) }
 
         let down = rates.values.reduce(0) { $0 + $1.down }, up = rates.values.reduce(0) { $0 + $1.up }
-        history.append(TrafficPoint(time: now, down: down, up: up, online: onlineNames.count))
-        if let i = history.firstIndex(where: { $0.time >= now.addingTimeInterval(-900) }), i > 0 { history.removeFirst(i) }
+        let online = onlineNames
+        history.append(TrafficPoint(time: now, down: down, up: up, online: online.count))
+        let cutoff = now.addingTimeInterval(-900)
+        if let i = history.firstIndex(where: { $0.time >= cutoff }), i > 0 { history.removeFirst(i) }
+        for n in online.union(deviceHistory.keys) {
+            var h = deviceHistory[n] ?? []
+            let r = rates[n]
+            h.append(TrafficPoint(time: now, down: r?.down ?? 0, up: r?.up ?? 0))
+            if let i = h.firstIndex(where: { $0.time >= cutoff }), i > 0 { h.removeFirst(i) }
+            deviceHistory[n] = h.allSatisfy({ $0.down == 0 && $0.up == 0 }) && !online.contains(n) ? nil : h
+        }
 
         if let u = s.usage { setUsage(u) }
         if let tt = s.totals { totals = tt }

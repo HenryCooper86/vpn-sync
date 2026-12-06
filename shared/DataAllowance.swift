@@ -17,6 +17,12 @@ struct DataAllowance: Equatable {
     static let gib = 1_073_741_824.0
     var used: Int64 { outOnly ? outBytes : inBytes + outBytes }
     var allowanceBytes: Double { allowanceGB * Self.gib }
+    /// Even daily pace across the UTC billing month (bytes/day).
+    var dailyBudget: Double {
+        let (start, end) = Self.month(updated)
+        let days = max(end.timeIntervalSince(start) / 86400, 1)
+        return allowanceBytes / days
+    }
     /// Where the month ends up at the current rate.
     var projected: Int64 { used + Int64(Double(rate) * max(monthEnd.timeIntervalSince(updated), 0) / 3600) }
     var fraction: Double { allowanceBytes > 0 ? Double(used) / allowanceBytes : 0 }

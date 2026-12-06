@@ -1264,5 +1264,23 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("ServerUpkeep.updatedPrograms", ServerUpkeep.updatedPrograms("server: UPDATED\txray\t1.0\t2.0\n").map(\.new), ["2.0"])
         let allowOver = DataAllowance(kv: ["ALLOWANCE_GB": "100", "IN": "60000000000", "OUT": "80000000000", "RATE": "1000", "MONTH_END": "1800000000"], now: Date(timeIntervalSince1970: 1_799_000_000))!
         check("DataAllowance barMetrics scales over 100%", allowOver.barMetrics.scale > 1.0 && allowOver.barMetrics.usedFraction <= 1.0, true)
+        // Daily budget pace (Dec has 31 days -> 310 GiB / 31 == 10 GiB/day)
+        let dec = Date(timeIntervalSince1970: 1_796_515_200) // 2026-12-06 UTC
+        let allowDec = DataAllowance(allowanceGB: 310, inBytes: 0, outBytes: 0, rate: 0, monthEnd: DataAllowance.month(dec).end, updated: dec)
+        check("DataAllowance.dailyBudget divides by month days", Int64(allowDec.dailyBudget.rounded()), Int64(10 * DataAllowance.gib))
+        // Uncounted traffic estimation (ignores ~5-8% VPN overhead, surfaces >10% excess & one-way server traffic)
+        let gb: Int64 = 1_073_741_824
+        check("uncountedBytes ignores 6% VPN encapsulation overhead", UsageState.uncountedBytes(serverRx: Int64(10.6 * Double(gb)), serverTx: Int64(10.6 * Double(gb)), countedVPN: 10 * gb), 0)
+        check("uncountedBytes detects uncounted Reality/add-on traffic", UsageState.uncountedBytes(serverRx: 16 * gb, serverTx: 16 * gb, countedVPN: 10 * gb), 6 * gb)
+        check("uncountedBytes detects one-way server updates", UsageState.uncountedBytes(serverRx: 2 * gb, serverTx: 50_000_000, countedVPN: 0), 2 * gb)
+        // UsageState.totalUsage and personRows rollup (including unassigned bucket)
+        var us = UsageState()
+        us.usage["tv"] = DeviceUsage(todayDown: 100, todayUp: 50, monthDown: 1000, monthUp: 200)
+        us.usage["phone"] = DeviceUsage(todayDown: 40, todayUp: 10, monthDown: 300, monthUp: 100)
+        us.usage["guest"] = DeviceUsage(todayDown: 20, todayUp: 5, monthDown: 500, monthUp: 50)
+        us.person["tv"] = "Alex"; us.person["phone"] = "Alex"
+        check("UsageState.totalUsage sums devices", [us.totalUsage.today, us.totalUsage.month], [225, 2150])
+        let pMonth = us.personRows(byMonth: true)
+        check("UsageState.personRows groups person + unassigned", pMonth.map { "\($0.name ?? "other"):\($0.deviceCount):\($0.usage.month)" }, ["Alex:2:1600", "other:1:550"])
     }
 }
