@@ -335,7 +335,7 @@ ok "  Xray too" "$(python3 -c 'import json; print(" ".join(i["listen"] for i in 
 ok "  the settings" "$(sed -n 's/^address=//p' /etc/vpn-sync/ipv6.conf),$(sed -n 's/^xray=//p' /etc/vpn-sync/ipv6.conf)" "2001:db8:1::9,1"
 U=/etc/systemd/system/vpn-ipv6-iptables.service
 ok "  the firewall: each VPN port over IPv6" "$(grep -o 'ExecStart=.*' $U | sed 's#^ExecStart=/usr/local/bin/ip6tables -w 5 ##' | paste -sd'|')" \
-	"-I INPUT -p udp --dport 1194 -j ACCEPT|-I INPUT -p tcp --dport 443 -j ACCEPT|-I INPUT -p udp --dport 51820 -j ACCEPT|-I INPUT -p tcp --dport 8443 -j ACCEPT|-I INPUT -p tcp --dport 2053 -j ACCEPT|-I INPUT -p udp --dport 8444 -j ACCEPT|-t nat -A PREROUTING -p udp --dport 20000:20099 -m addrtype --dst-type LOCAL -j REDIRECT --to-ports 8444"
+	"-I INPUT -p udp -m comment --comment vpn-sync --dport 1194 -j ACCEPT|-I INPUT -p tcp -m comment --comment vpn-sync --dport 443 -j ACCEPT|-I INPUT -p udp -m comment --comment vpn-sync --dport 51820 -j ACCEPT|-I INPUT -p tcp -m comment --comment vpn-sync --dport 8443 -j ACCEPT|-I INPUT -p tcp -m comment --comment vpn-sync --dport 2053 -j ACCEPT|-I INPUT -p udp -m comment --comment vpn-sync --dport 8444 -j ACCEPT|-t nat -A PREROUTING -p udp -m comment --comment vpn-sync --dport 20000:20099 -m addrtype --dst-type LOCAL -j REDIRECT --to-ports 8444"
 ok "  and loaded at boot" "$(grep -c 'enable --now vpn-ipv6-iptables.service' /run/calls)" 1
 # a pause blocks what goes through the tunnel (FORWARD, by the device's address inside it), whichever way it came
 ok "  nothing that lets through what a pause blocks" "$(grep -c 'FORWARD\|VPNSYNC' $U)" 0
@@ -399,6 +399,11 @@ vpn-ipv6 on >/dev/null 2>&1; rm -f $U /etc/vpn-sync/ipv6.conf; vpn-ipv6 off >/de
 ok "off with the unit's file gone: its rules are deleted" "$(fw6rules),$(state)" "0,$before"
 vpn-ipv6 on >/dev/null 2>&1; rm -f $U; vpn-ipv6 off >/dev/null 2>&1
 ok "  also when IPv6's settings are there" "$(fw6rules),$(state)" "0,$before"
+# a rule of the owner's own just like one of these (a web server on 443 over IPv6, say) stays, whatever is taken out
+echo "filter INPUT -p tcp --dport 443 -j ACCEPT" >> /run/ip6rules
+vpn-ipv6 on >/dev/null 2>&1; vpn-ipv6 off >/dev/null 2>&1; vpn-ipv6 on >/dev/null 2>&1; rm -f $U; vpn-ipv6 off >/dev/null 2>&1
+ok "the owner's own rule for the same port stays" "$(cat /run/ip6rules),$(state)" "filter INPUT -p tcp --dport 443 -j ACCEPT,$before"
+: > /run/ip6rules
 
 # ---- the addresses change (a stopped and started instance): both are followed
 vpn-ipv6 on >/dev/null 2>&1

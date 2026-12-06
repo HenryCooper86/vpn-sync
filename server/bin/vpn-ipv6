@@ -69,14 +69,17 @@ PY
 xray_restart() { systemctl reset-failed xray.service 2>/dev/null || true; systemctl restart xray.service; }
 
 # ---- the firewall: a unit with an ip6tables rule for each VPN port, as the VPN installers' own for IPv4
+# (each rule carries a comment of its own, so that taking it out never takes out a rule just like it that the owner made:
+# a delete names the comment too. Before the port, so that ip6tables -S still ends "--dport N -j ACCEPT")
+MARK="-m comment --comment vpn-sync"
 fw6_text() {
 	local ipt k vpn proto a b hp rules=""
 	ipt=$(command -v ip6tables) || return 0
 	while IFS=$'\t' read -r k vpn proto a b; do
 		if [[ $k == PORT ]]; then
-			rules+="ExecStart=$ipt -w 5 -I INPUT -p $proto --dport $a -j ACCEPT"$'\n'"ExecStopPost=-$ipt -w 5 -D INPUT -p $proto --dport $a -j ACCEPT"$'\n'
+			rules+="ExecStart=$ipt -w 5 -I INPUT -p $proto $MARK --dport $a -j ACCEPT"$'\n'"ExecStopPost=-$ipt -w 5 -D INPUT -p $proto $MARK --dport $a -j ACCEPT"$'\n'
 		elif hp=$(addon_get "$vpn" PORTS) && [[ "$hp" =~ ^udp\ ([0-9]+)$ ]]; then
-			hp="PREROUTING -p udp --dport $a:$b -m addrtype --dst-type LOCAL -j REDIRECT --to-ports ${BASH_REMATCH[1]}"
+			hp="PREROUTING -p udp $MARK --dport $a:$b -m addrtype --dst-type LOCAL -j REDIRECT --to-ports ${BASH_REMATCH[1]}"
 			rules+="ExecStart=$ipt -w 5 -t nat -A $hp"$'\n'"ExecStopPost=-$ipt -w 5 -t nat -D $hp"$'\n'
 		fi
 	done < <(vpn_ports)
@@ -85,7 +88,7 @@ fw6_text() {
 }
 fw6_apply() { # the unit as the ports are now (nothing with firewalld)
 	local t
-	if firewalld_on; then fw6_drop; return 0; fi
+	if firewalld_on; then [[ ! -f "$UNIT_FILE" ]] || fw6_drop; return 0; fi
 	t=$(fw6_text)
 	[[ "$t" != "$(cat "$UNIT_FILE" 2>/dev/null)" ]] || return 0
 	fw6_drop
