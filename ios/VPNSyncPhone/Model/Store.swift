@@ -13,6 +13,8 @@ final class Store: ObservableObject {
     @Published var servers: [ServerConfig] = []
     @Published private(set) var live: [String: ServerLive] = [:]
     @Published var locked = false
+    /// Brief celebration state right after biometric unlock so the lock icon animates open and green.
+    @Published var unlockedReveal = false
     /// Ask for Face ID by itself at launch and after the background, not after its own Cancel.
     private var promptOnActive = true
     @Published var lockEnabled = UserDefaults.standard.object(forKey: "lockEnabled") as? Bool ?? true {
@@ -37,6 +39,7 @@ final class Store: ObservableObject {
     private var protectedObserver: NSObjectProtocol?
     private var unlocking = false
     private var lockGeneration = 0
+    private var unlockRevealTask: Task<Void, Never>?
     /// The network each connection was opened on.
     private var openedOn: [String: String] = [:]
     /// The app's store; nil while only a shortcut is running.
@@ -676,6 +679,9 @@ final class Store: ObservableObject {
 
     func wentToBackground() {
         lockGeneration &+= 1
+        unlockRevealTask?.cancel()
+        unlockRevealTask = nil
+        unlockedReveal = false
         for t in stopPolls.values { t.cancel() }
         stopPolls.removeAll()
         for l in live.values { l.stop() }
@@ -695,12 +701,20 @@ final class Store: ObservableObject {
         }
         let gen = lockGeneration
         unlocking = true
-        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Unlock your servers")) { ok, _ in
-            Task { @MainActor in
+        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Unlock your servers")) { [weak self] ok, _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
                 self.unlocking = false
                 // Face ID's callback arrives while the system sheet is dismissing (.inactive), not yet .active.
                 guard ok, self.lockGeneration == gen, UIApplication.shared.applicationState != .background else { return }
                 self.locked = false
+                self.unlockedReveal = true
+                self.unlockRevealTask?.cancel()
+                self.unlockRevealTask = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 550_000_000)
+                    guard !Task.isCancelled, let self, self.lockGeneration == gen else { return }
+                    self.unlockedReveal = false
+                }
                 for l in self.live.values { l.start() }
             }
         }
