@@ -33,7 +33,8 @@ enum FirewallQuestions {
     static func stepAgain(_ args: [String], code: Int32, server s: String) -> [String]? {
         if code == 3 || args.starts(with: ["ports", "open"]) || (args.first == "sub" && args.contains("on")) { return args }
         guard code == 0 else { return nil }
-        if args.starts(with: ["server", "install"]) || args.first == "restore"
+        // (a start after Stop and Close Ports for All: the ports it closed in such a firewall stay closed without a yes)
+        if args.starts(with: ["server", "install"]) || args.first == "restore" || (args.first == "cloud" && args.dropFirst().first == "start")
             || (args.first == "addon" && (args.contains("install") || args.contains("custom"))) { return ["ports", "open", s] }
         return nil
     }
@@ -62,6 +63,7 @@ enum FirewallQuestions {
             if yes.isEmpty { break }
             ok += yes
             let r = await again(next, ok)
+            // (each run again does all of it again: the last one's code is the answer)
             result = next == args ? r : (r.0 == 0 ? first.0 : r.0, first.1 + r.1)
             cmd = next; last = r
         }

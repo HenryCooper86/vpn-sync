@@ -23,6 +23,8 @@ extension Store {
         guard var r = ConnectionReport.parse(text) else { throw StoreError.failed(String(localized: "The report couldn't be read.")) }
         if let c = cloud(name), let fws = try? await c.firewalls() {
             for p in ports where p.vpn != "ssh" && FirewallPlan.isClosed(p, in: fws) {
+                // (a rule the owner narrowed to some sources is theirs, not a closed port: the Mac's report doesn't count it either)
+                if case .restricted = FirewallPlan.opening(p, in: fws) { continue }
                 r.issues.insert(ReportIssue(level: .bad, code: "fwclosed", values: [p.vpn, p.proto, String(p.port)]), at: 0)
             }
         }
