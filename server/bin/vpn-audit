@@ -71,7 +71,7 @@ fi
 if systemctl is-active --quiet fail2ban 2>/dev/null; then
 	banned=""
 	if command -v fail2ban-client >/dev/null 2>&1; then
-		banned=$(fail2ban-client status sshd 2>/dev/null | awk -F: '/Total banned/ {gsub(/ /,"",$2); print $2; exit}' || true)
+		banned=$(fail2ban-client status sshd 2>/dev/null | awk -F: '/Total banned/ {gsub(/[[:space:]]+/,"",$2); print $2; exit}' || true)
 	fi
 	if [[ -n "$banned" ]]; then
 		emit ok fail2ban "fail2ban active ($banned SSH IPs banned total)"
