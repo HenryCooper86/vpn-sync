@@ -49,7 +49,21 @@ def yaml(conf):
     return re.sub("[\x7f-\x9f\u2028\u2029\ufeff]", lambda m: "\\u%04x" % ord(m.group()), json.dumps(conf, indent=1, ensure_ascii=False))
 
 
-def render(sources):
+def rules_for(mode, direct_domains=()):
+    base = ["GEOSITE,private,DIRECT", "GEOIP,private,DIRECT,no-resolve"]
+    extra = [f"DOMAIN-SUFFIX,{d},DIRECT" for d in direct_domains if re.fullmatch(r"[a-z0-9.-]{1,120}", d)]
+    if mode == "global":
+        return base + extra + ["MATCH,VPN"]
+    if mode == "streaming":
+        return base + extra + [
+            "GEOSITE,netflix,VPN", "GEOSITE,disney,VPN", "GEOSITE,youtube,VPN",
+            "GEOSITE,openai,VPN", "GEOSITE,anthropic,VPN", "GEOSITE,google,VPN",
+            "MATCH,DIRECT",
+        ]
+    return base + extra + ["GEOSITE,cn,DIRECT", "GEOIP,CN,DIRECT", "MATCH,VPN"]
+
+
+def render(sources, mode="china-direct", direct_domains=()):
     links, nodes, names = [], [], set()
     for label, text in sources:
         for link in (x.strip() for x in text.splitlines()):
@@ -79,19 +93,30 @@ def render(sources):
             {"name": "VPN", "type": "select", "proxies": ["Fastest"] + order},
             {"name": "Fastest", "type": "url-test", "proxies": order, "interval": 300, "tolerance": 80,
              "url": "https://www.gstatic.com/generate_204"}],
-        "rules": ["GEOSITE,private,DIRECT", "GEOIP,private,DIRECT,no-resolve", "GEOSITE,cn,DIRECT", "GEOIP,CN,DIRECT", "MATCH,VPN"],
+        "rules": rules_for(mode, direct_domains),
     }
     return base64.b64encode(("\n".join(links) + "\n").encode()).decode(), yaml(conf)
 
 
 def main():
-    out = sys.argv[1]
+    args = sys.argv[1:]
+    mode, direct_file = "china-direct", None
+    while len(args) >= 2 and args[0] in ("--mode", "--direct"):
+        if args[0] == "--mode":
+            mode = args[1]
+        elif args[0] == "--direct":
+            direct_file = args[1]
+        args = args[2:]
+    out = args[0]
     src = []
-    for a in sys.argv[2:]:
+    for a in args[1:]:
         label, path = a.split("=", 1)
         if os.path.isfile(path):
             src.append((label, open(path, encoding="utf-8", errors="replace").read()))
-    links, clash = render(src)
+    domains = []
+    if direct_file and os.path.isfile(direct_file):
+        domains = [x.strip().lower() for x in open(direct_file, encoding="utf-8", errors="replace") if x.strip() and not x.strip().startswith("#")]
+    links, clash = render(src, mode=mode, direct_domains=domains)
     os.makedirs(out, exist_ok=True)
     for name, text in (("links", links), ("clash.yaml", clash)):
         tmp = os.path.join(out, "." + name)

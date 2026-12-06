@@ -120,10 +120,13 @@ struct MenuBarPanel: View {
     @State private var renaming: String?
     @State private var newName = ""
     @FocusState private var nameFocused: Bool
+    @State private var localVPNs: [LocalVPN] = []
+    @State private var togglingVPN: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            if !localVPNs.isEmpty { localVPNCard }
             if m.servers.isEmpty {
                 Text("No servers yet. Open VPN Sync to add one.")
                     .font(.callout).foregroundStyle(.secondary)
@@ -151,7 +154,42 @@ struct MenuBarPanel: View {
         }
         .padding(16)
         .frame(width: 410)
-        .task { await m.refreshStaleUsage() }
+        .task {
+            await m.refreshStaleUsage()
+            localVPNs = await LocalVPN.list()
+        }
+    }
+
+    private var localVPNCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("This Mac's VPN").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(localVPNs) { v in
+                HStack(spacing: 8) {
+                    Circle().fill(v.connected ? Color.green : Color.secondary.opacity(0.4)).frame(width: 7, height: 7)
+                    Text(v.name).font(.callout.weight(.medium)).lineLimit(1)
+                    Spacer()
+                    if togglingVPN == v.name {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Button(v.connected ? String(localized: "Disconnect") : String(localized: "Connect")) {
+                            Task { await toggleVPN(v) }
+                        }
+                        .controlSize(.small).glassButton(prominent: !v.connected)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassPanel(14)
+    }
+
+    private func toggleVPN(_ v: LocalVPN) async {
+        togglingVPN = v.name
+        await LocalVPN.setConnected(v.name, !v.connected)
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        localVPNs = await LocalVPN.list()
+        togglingVPN = nil
     }
 
     private var header: some View {
@@ -180,6 +218,48 @@ struct MenuBarPanel: View {
         let o = m.onlineEverywhere
         return n == 1 ? String(localized: "\(o) online on 1 server") : String(localized: "\(o) online on \(n) servers")
     }
+}
+
+/// Lists and toggles macOS NetworkExtension / WireGuard / IKEv2 VPN tunnels via `scutil --nc`.
+struct LocalVPN: Identifiable, Equatable {
+    let name: String
+    let connected: Bool
+    var id: String { name }
+
+    static func list() async -> [LocalVPN] {
+        await Task.detached(priority: .utility) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/sbin/scutil")
+            p.arguments = ["--nc", "list"]
+            let pipe = Pipe(); p.standardOutput = pipe; p.standardError = Pipe()
+            guard (try? p.run()) != nil else { return [] }
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            let text = String(decoding: data, as: UTF8.self)
+            var out: [LocalVPN] = []
+            for line in text.split(separator: "\n") {
+                guard let q1 = line.firstIndex(of: "\""), let q2 = line[line.index(after: q1)...].firstIndex(of: "\"") else { continue }
+                let name = String(line[line.index(after: q1)..<q2])
+                guard !name.isEmpty else { continue }
+                let connected = line.contains("(Connected)")
+                out.append(LocalVPN(name: name, connected: connected))
+            }
+            return out
+        }.value
+    }
+
+    static func setConnected(_ name: String, _ on: Bool) async {
+        await Task.detached(priority: .userInitiated) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/sbin/scutil")
+            p.arguments = ["--nc", on ? "start" : "stop", name]
+            p.standardOutput = Pipe(); p.standardError = Pipe()
+            try? p.run(); p.waitUntilExit()
+        }.value
+    }
+}
+
+private extension MenuBarPanel {
 
     @ViewBuilder private func serverCard(_ s: String) -> some View {
         let w = m.watchers[s]

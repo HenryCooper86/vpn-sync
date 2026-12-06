@@ -50,11 +50,13 @@ struct ToolsMenu: View {
 
     var body: some View {
         Button("Check Setup…") { show(.doctor) }.keyboardShortcut("d", modifiers: [.command, .shift])
+        Button("Security Audit…") { showMainWindow(openWindow); m.showAudit = true }.disabled(m.server.isEmpty)
         Divider()
         Button("Check") { showMainWindow(openWindow); Task { await m.check() } }
             .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(m.busy || m.server.isEmpty)
         Button("All Servers Overview…") { showMainWindow(openWindow); m.showFleet = true }
             .keyboardShortcut("a", modifiers: [.command, .shift]).disabled(m.servers.isEmpty)
+        Button("Create Cloud Server…") { showMainWindow(openWindow); m.showProvision = true }
         Button("Multi-Server Links…") { showMainWindow(openWindow); m.showMultiLinks = true }
             .disabled(m.servers.count < 2)
         Button("Sync All Servers") { showMainWindow(openWindow); Task { await m.syncAll(check: false) } }

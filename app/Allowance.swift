@@ -13,6 +13,7 @@ extension Model {
             allowances[s] = a
             allowanceErrors[s] = nil
             alertAllowance(s, a)
+            await enforceOverageGuard(s, a)
         } else {
             let why = out.split(separator: "\n").first { $0.hasPrefix("lightsail: ") }.map { String($0.dropFirst("lightsail: ".count)) }
                 ?? out.split(separator: "\n").first { $0.hasPrefix("\(p.label): ") }.map(String.init)
@@ -24,10 +25,69 @@ extension Model {
     func watchAllowances() {
         guard allowanceTask == nil else { return }
         allowanceTask = Task { @MainActor [weak self] in
+            var tick = 0
             while !Task.isCancelled {
                 guard let self else { return }
-                for s in self.servers where self.provider(s)?.hasAllowance == true { await self.refreshAllowance(s) }
-                try? await Task.sleep(nanoseconds: 30 * 60 * 1_000_000_000)
+                if tick % 6 == 0 {
+                    for s in self.servers where self.provider(s)?.hasAllowance == true { await self.refreshAllowance(s) }
+                }
+                await self.checkIdleServers()
+                tick += 1
+                try? await Task.sleep(nanoseconds: 5 * 60 * 1_000_000_000)
+            }
+        }
+    }
+
+    /// Monthly Overage Guard: when enabled in UserDefaults ("overageGuard"), pauses non-pinned devices
+    /// once a server reaches 95% of its monthly allowance (once per billing month).
+    private func enforceOverageGuard(_ s: String, _ a: DataAllowance) async {
+        guard UserDefaults.standard.bool(forKey: "overageGuard"), a.fraction >= 0.95 else { return }
+        let key = "overageGuardTriggered.\(s)"
+        guard UserDefaults.standard.string(forKey: key) != a.monthKey else { return }
+        guard let u = usageByServer[s] else { return }
+        let pinned = Set((UserDefaults.standard.string(forKey: "pinned") ?? "").split(separator: "\n").map(String.init))
+        let targets = u.usage.keys.filter { u.paused[$0] == nil && !pinned.contains("\(s)/\($0)") }.sorted()
+        guard !targets.isEmpty else { return }
+        UserDefaults.standard.set(a.monthKey, forKey: key)
+        var pausedCount = 0
+        for device in targets {
+            let (code, _) = await runCLI(["pause", s, device], quiet: true)
+            if code == 0 { pausedCount += 1 }
+        }
+        if pausedCount > 0 {
+            await refreshUsage(s)
+            Notifier.shared.postInfo(id: "\(s)/overage-guard",
+                title: String(localized: "Overage guard paused \(pausedCount) device(s) on \(s)"),
+                body: String(localized: "\(s) reached \(Int((a.fraction * 100).rounded()))% of its monthly data allowance."))
+        }
+    }
+
+    /// Idle Auto-Stop: when enabled ("idleStopHours" > 0) and there are multiple servers, stops any
+    /// secondary cloud server that has had 0 devices online continuously for that many hours.
+    private func checkIdleServers() async {
+        let hours = UserDefaults.standard.integer(forKey: "idleStopHours")
+        guard hours > 0, servers.count >= 2 else { return }
+        let now = Date()
+        for s in servers where s != server {
+            guard let p = provider(s), let w = watchers[s], w.link == .live else { continue }
+            let key = "lastActive.\(s)"
+            if !w.onlineNames.isEmpty {
+                UserDefaults.standard.set(now.timeIntervalSince1970, forKey: key)
+                continue
+            }
+            let last = UserDefaults.standard.double(forKey: key)
+            if last == 0 {
+                UserDefaults.standard.set(now.timeIntervalSince1970, forKey: key)
+                continue
+            }
+            if now.timeIntervalSince1970 - last >= Double(hours) * 3600 {
+                UserDefaults.standard.set(now.timeIntervalSince1970, forKey: key)
+                let (code, _) = await runCLI(p == .lightsail ? ["aws", "stop", s] : ["cloud", "stop", s], quiet: true)
+                if code == 0 {
+                    Notifier.shared.postInfo(id: "\(s)/idle-stop",
+                        title: String(localized: "Stopped idle server \(s)"),
+                        body: String(localized: "No devices were connected to \(s) for \(hours) hours."))
+                }
             }
         }
     }
@@ -50,6 +110,7 @@ extension Model {
 struct AllowanceCard: View {
     @EnvironmentObject var m: Model
     @Environment(\.theme) private var t
+    @AppStorage("overageGuard") private var overageGuard = false
     let server: String
 
     var body: some View {
@@ -74,6 +135,8 @@ struct AllowanceCard: View {
                     Text(a.outOnly ? String(localized: "Counted by \(p.label) for the whole server, so it includes more than VPN traffic. Only data out counts against the allowance, and only data out over it is billed.")
                          : String(localized: "Counted by Lightsail for the whole server, so it includes more than VPN traffic. Data in and out both count; only data out over the allowance is billed."))
                         .font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+                    Toggle("Overage guard: pause non-pinned devices at 95%", isOn: $overageGuard)
+                        .font(.caption).toggleStyle(.switch).controlSize(.mini)
                 } else if let e = m.allowanceErrors[server] {
                     Text(p == .lightsail && (e.contains("GetInstanceMetricData") || e.contains("not allowed"))
                          ? String(localized: "The Lightsail key needs lightsail:GetInstanceMetricData to read this (Settings → Cloud shows the policy).")

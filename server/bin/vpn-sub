@@ -124,7 +124,10 @@ render() {
 		args=("$(get label)=$own")
 		for p in "$ST"/peers/*/"$n.txt"; do [[ -s "$p" ]] && args+=("$(basename "$(dirname "$p")")=$p"); done
 		t=$(token "$n"); h=$(printf %s "$t" | sha256sum | cut -d' ' -f1)
-		if python3 -I "$LIB_DIR/subrender.py" "$WWW/www/$h" "${args[@]}" 2>/dev/null; then keep+="$h"$'\n'; fi      # no usable links: no file
+		local rmode; rmode=$(cat "$ST/routing" 2>/dev/null || echo china-direct)
+		local rargs=(--mode "$rmode")
+		[[ -s "$ST/direct-domains.txt" ]] && rargs+=(--direct "$ST/direct-domains.txt")
+		if python3 -I "$LIB_DIR/subrender.py" "${rargs[@]}" "$WWW/www/$h" "${args[@]}" 2>/dev/null; then keep+="$h"$'\n'; fi      # no usable links: no file
 		rm -f "$own"
 	done
 	find "$WWW/www" -mindepth 1 -type d -exec chmod 2750 {} +
@@ -342,6 +345,38 @@ with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as a:
 	install -d -m 700 "$ST/peers/$s"; n=$(ls "$t" | wc -l)
 	cp "$t"/*.txt "$ST/peers/$s/" 2>/dev/null || true; render; echo "links from $s for $n device(s)" ;;
 render) take_lock; render ;;
+routing)
+	on || die "subscriptions are off"
+	mode="${2:-status}"
+	case "$mode" in
+		status) cat "$ST/routing" 2>/dev/null || echo china-direct ;;
+		china-direct|global|streaming)
+			take_lock; printf '%s\n' "$mode" > "$ST/routing"; chmod 600 "$ST/routing"; render
+			echo "subscription routing: $mode" ;;
+		*) die "usage: vpn-sub routing china-direct|global|streaming|status" ;;
+	esac ;;
+bypass)
+	on || die "subscriptions are off"
+	op="${2:-list}"
+	case "$op" in
+		list) [[ -s "$ST/direct-domains.txt" ]] && cat "$ST/direct-domains.txt" || true ;;
+		clear) take_lock; rm -f "$ST/direct-domains.txt"; render; echo "custom bypass domains cleared" ;;
+		add)
+			dom="${3:-}"; dom="${dom,,}"
+			[[ "$dom" =~ ^[a-z0-9]([a-z0-9.-]{0,118}[a-z0-9])?$ ]] || die "bad domain: $dom"
+			take_lock; touch "$ST/direct-domains.txt"; chmod 600 "$ST/direct-domains.txt"
+			grep -Fxq "$dom" "$ST/direct-domains.txt" || printf '%s\n' "$dom" >> "$ST/direct-domains.txt"
+			render; echo "added direct bypass: $dom" ;;
+		remove)
+			dom="${3:-}"; dom="${dom,,}"
+			take_lock
+			if [[ -s "$ST/direct-domains.txt" ]]; then
+				grep -Fxv "$dom" "$ST/direct-domains.txt" > "$ST/.d" || true
+				mv "$ST/.d" "$ST/direct-domains.txt"; chmod 600 "$ST/direct-domains.txt"
+			fi
+			render; echo "removed direct bypass: $dom" ;;
+		*) die "usage: vpn-sub bypass list|add DOMAIN|remove DOMAIN|clear" ;;
+	esac ;;
 renew)
 	on || exit 0
 	# the certificate first, outside the lock: Let's Encrypt can take minutes (TCP 80 closed), and every

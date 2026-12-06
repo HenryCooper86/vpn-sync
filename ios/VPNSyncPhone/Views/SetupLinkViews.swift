@@ -308,3 +308,89 @@ struct MultiServerLinksSheet: View {
         loading = false
     }
 }
+
+/// Lost-Device Panic Button on iPhone: revokes old keys/certs, rotates subscription token, and
+/// issues a fresh 24-hour one-time setup link for the replacement device.
+struct LostDeviceSheet: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let server: String
+    let device: String
+    @ObservedObject var live: ServerLive
+
+    @State private var working = false
+    @State private var stepText = ""
+    @State private var done = false
+    @State private var newLink: String?
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if done {
+                    Section {
+                        Label("Old keys revoked & new keys ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        Text("The lost device can no longer connect to \(server).")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if let link = newLink {
+                        Section("New One-Time Setup Link") {
+                            if let img = QRView.image(link) {
+                                Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
+                                    .frame(maxWidth: 220).padding(10)
+                                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            Button("Copy New Setup Link", systemImage: "doc.on.doc") { copySecret(link); store.show(String(localized: "Setup link copied")) }
+                            ShareLink(item: link) { Label("Share Setup Link", systemImage: "square.and.arrow.up") }
+                        }
+                    } else {
+                        Section {
+                            Text("Open \(device) again to share its new WireGuard QR code or turn on Subscriptions for one-time setup links.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                } else {
+                    Section {
+                        Text("Immediately revokes \(live.title(device))'s OpenVPN certificate, replaces its WireGuard, Reality and add-on keys, rotates its subscription link, and creates a fresh setup link for the replacement device.")
+                            .font(.subheadline)
+                    } footer: {
+                        Text("The lost device will be disconnected immediately and its old profiles will stop working permanently.").foregroundStyle(.red)
+                    }
+                    if working { Section { HStack(spacing: 10) { ProgressView(); Text(stepText).foregroundStyle(.secondary) } } }
+                    if let error { Section { Text(error).foregroundStyle(.red) } }
+                }
+            }
+            .navigationTitle("Lost Device")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(done ? "Done" : "Cancel") { dismiss() }.disabled(working) }
+                if !done {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Revoke & Re-issue", role: .destructive) { Task { await execute() } }.disabled(working)
+                    }
+                }
+            }
+        }
+    }
+
+    private func execute() async {
+        working = true; error = nil
+        do {
+            stepText = String(localized: "Revoking old keys…")
+            _ = try await store.newTool(server, "vpn-rekey", shellQuoted(device), "", timeout: 140)
+            stepText = String(localized: "Rotating subscription…")
+            _ = try? await store.newTool(server, "vpn-sub", "rotate", shellQuoted(device), timeout: 40)
+            stepText = String(localized: "Creating new setup link…")
+            if let out = try? await store.newTool(server, "vpn-sub", "invite", "\(shellQuoted(device)) --hours 24", timeout: 60),
+               let addr = SetupLink.address(in: out) {
+                newLink = addr
+            }
+            await live.refreshDevices()
+            done = true
+        } catch {
+            self.error = error.localizedDescription
+        }
+        working = false
+    }
+}

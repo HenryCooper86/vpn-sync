@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# vpn-audit — security posture audit (and optional safe hardening) for a VPN Sync server.
+#
+# Usage:
+#   vpn-audit             prints TSV lines: AUDIT <ok|warn|fail> <id> <message>
+#   vpn-audit --harden    applies safe non-destructive hardening (permissions, SSH password off
+#                         only when authorized_keys exists), then prints the updated audit
+set -euo pipefail
+
+harden=0
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+		--harden) harden=1 ;;
+		-h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; exit 0 ;;
+		*) echo "usage: vpn-audit [--harden]" >&2; exit 64 ;;
+	esac
+	shift
+done
+
+emit() { printf 'AUDIT\t%s\t%s\t%s\n' "$1" "$2" "$3"; }
+
+# Optional safe hardening (never locks out SSH keys)
+if [[ $harden -eq 1 && $EUID -eq 0 ]]; then
+	[[ -f /etc/wireguard/wg0.conf ]] && chmod 600 /etc/wireguard/wg0.conf 2>/dev/null || true
+	[[ -d /etc/vpn-sync ]] && chmod 700 /etc/vpn-sync 2>/dev/null || true
+	[[ -d /var/lib/vpn-sync ]] && chmod 700 /var/lib/vpn-sync 2>/dev/null || true
+	# Only disable SSH password auth if at least one authorized_keys file has a key
+	has_key=0
+	for k in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
+		[[ -s "$k" ]] && grep -qE '^(ssh-|ecdsa-|sk-)' "$k" 2>/dev/null && { has_key=1; break; }
+	done
+	if [[ $has_key -eq 1 && -d /etc/ssh/sshd_config.d ]]; then
+		printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/99-vpnsync-hardening.conf
+		chmod 644 /etc/ssh/sshd_config.d/99-vpnsync-hardening.conf
+		if sshd -t 2>/dev/null; then
+			systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
+		else
+			rm -f /etc/ssh/sshd_config.d/99-vpnsync-hardening.conf
+		fi
+	fi
+fi
+
+# 1. SSH password authentication
+pw_auth=""
+if command -v sshd >/dev/null 2>&1; then
+	pw_auth=$(sshd -T 2>/dev/null | awk '$1=="passwordauthentication" {print tolower($2); exit}' || true)
+fi
+if [[ -z "$pw_auth" && -r /etc/ssh/sshd_config ]]; then
+	pw_auth=$(awk 'tolower($1)=="passwordauthentication" {v=tolower($2)} END {print v}' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null || true)
+fi
+if [[ "$pw_auth" == "no" ]]; then
+	emit ok ssh_password "SSH password login is disabled (key-only)"
+elif [[ "$pw_auth" == "yes" ]]; then
+	emit warn ssh_password "SSH password login is enabled — disable it for key-only access"
+else
+	emit ok ssh_password "SSH password login status unknown (defaulting to system policy)"
+fi
+
+# 2. SSH root login
+root_login=""
+if command -v sshd >/dev/null 2>&1; then
+	root_login=$(sshd -T 2>/dev/null | awk '$1=="permitrootlogin" {print tolower($2); exit}' || true)
+fi
+if [[ "$root_login" == "yes" ]]; then
+	emit warn ssh_root "SSH permits direct password root login"
+else
+	emit ok ssh_root "SSH root login is restricted (${root_login:-key-only})"
+fi
+
+# 3. fail2ban status & recent ban count
+if systemctl is-active --quiet fail2ban 2>/dev/null; then
+	banned=""
+	if command -v fail2ban-client >/dev/null 2>&1; then
+		banned=$(fail2ban-client status sshd 2>/dev/null | awk -F: '/Total banned/ {gsub(/ /,"",$2); print $2; exit}' || true)
+	fi
+	if [[ -n "$banned" ]]; then
+		emit ok fail2ban "fail2ban active ($banned SSH IPs banned total)"
+	else
+		emit ok fail2ban "fail2ban active"
+	fi
+else
+	emit warn fail2ban "fail2ban is not running — install it from Add-ons to block SSH brute-force attempts"
+fi
+
+# 4. Automatic security updates
+if systemctl is-active --quiet unattended-upgrades 2>/dev/null || systemctl is-enabled --quiet dnf-automatic.timer 2>/dev/null || [[ -f /etc/apt/apt.conf.d/20auto-upgrades ]]; then
+	emit ok auto_updates "Automatic security updates are enabled"
+else
+	emit warn auto_updates "Automatic security updates are not enabled — install Security updates from Add-ons"
+fi
+
+# 5. Sensitive file permissions
+perm_bad=()
+for f in /etc/wireguard/wg0.conf /etc/vpn-sync /var/lib/vpn-sync; do
+	[[ -e "$f" ]] || continue
+	m=$(stat -c %a "$f" 2>/dev/null || true)
+	[[ -n "$m" && "${m: -2}" == "00" ]] || perm_bad+=("$f ($m)")
+done
+if [[ ${#perm_bad[@]} -eq 0 ]]; then
+	emit ok file_perms "VPN keys and state directories are root-only"
+else
+	emit fail file_perms "Overly broad permissions on: ${perm_bad[*]}"
+fi
+
+# 6. Key / certificate age
+oldest_days=0
+now_epoch=$(date +%s)
+for f in /etc/openvpn/server/ca.crt /etc/openvpn/easy-rsa/pki/ca.crt /etc/wireguard/wg0.conf; do
+	[[ -f "$f" ]] || continue
+	mt=$(stat -c %Y "$f" 2>/dev/null || echo "$now_epoch")
+	days=$(( (now_epoch - mt) / 86400 ))
+	(( days > oldest_days )) && oldest_days=$days
+done
+if (( oldest_days > 365 )); then
+	emit warn key_age "VPN keys are $oldest_days days old — consider rotating keys on older devices"
+else
+	emit ok key_age "VPN keys age: ${oldest_days}d"
+fi
+
+# 7. Firewall / listening ports check
+pub_ports=""
+if command -v ss >/dev/null 2>&1; then
+	pub_ports=$(ss -tlnH 2>/dev/null | awk '$4 ~ /^(\*|0\.0\.0\.0|\[::\]):/ { sub(/.*:/, "", $4); p[$4]=1 } END { for (k in p) print k }' | sort -n | tr '\n' ' ' | sed 's/ $//')
+fi
+emit ok ports "Public TCP listening ports: ${pub_ports:-none}"

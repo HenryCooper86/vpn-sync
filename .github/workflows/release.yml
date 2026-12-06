@@ -47,22 +47,29 @@ jobs:
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"; xcodebuild -version
       - name: The Mac app, for Apple silicon and Intel
         run: app/build.sh --no-install --out "$RUNNER_TEMP/out"
-      - name: Zip it and check it
+      - name: Zip, DMG, and check
         run: |
-          mkdir release
+          mkdir release dmg-stage
           zip="VPN-Sync-$version.zip"
+          dmg="VPN-Sync-$version.dmg"
           # (ditto, not zip: the signature is in the app's files and their attributes, and they have to come through)
           ditto -c -k --keepParent "$RUNNER_TEMP/out/VPN Sync.app" "release/$zip"
           lipo -archs "$RUNNER_TEMP/out/VPN Sync.app/Contents/MacOS/VPNSync"
           mkdir check
           ditto -x -k "release/$zip" check
           codesign --verify --deep --strict "check/VPN Sync.app"
-          (cd release && shasum -a 256 "$zip" > SHA256SUMS && cat SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+          ditto "$RUNNER_TEMP/out/VPN Sync.app" "dmg-stage/VPN Sync.app"
+          ln -s /Applications dmg-stage/Applications
+          hdiutil create -volname "VPN Sync $version" -srcfolder dmg-stage -ov -format UDZO "release/$dmg"
+          (cd release && shasum -a 256 "$zip" "$dmg" > SHA256SUMS && cat SHA256SUMS && shasum -a 256 -c SHA256SUMS)
       - name: Put them on the release
-        run: gh release upload "$TAG" "release/VPN-Sync-$version.zip" release/SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
-      - name: The Homebrew formula for this release, to copy into the tap (nothing is pushed)
+        run: gh release upload "$TAG" "release/VPN-Sync-$version.zip" "release/VPN-Sync-$version.dmg" release/SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+      - name: The Homebrew formula and cask for this release, to copy into the tap (nothing is pushed)
         run: |
           cp packaging/homebrew/vpn-sync.rb "$RUNNER_TEMP/vpn-sync.rb"
           packaging/homebrew/update-formula.sh "$TAG" "$RUNNER_TEMP/vpn-sync.rb"
           echo "---- Formula/vpn-sync.rb in HenryCooper86/homebrew-vpn-sync ----"
           cat "$RUNNER_TEMP/vpn-sync.rb"
+          dmg_sha=$(awk '/\.dmg$/ {print $1}' release/SHA256SUMS)
+          echo "---- Casks/vpn-sync.rb in HenryCooper86/homebrew-vpn-sync ----"
+          sed -e "s/version \"[^\"]*\"/version \"$version\"/" -e "s/sha256 .*/sha256 \"$dmg_sha\"/" packaging/vpn-sync-cask.rb

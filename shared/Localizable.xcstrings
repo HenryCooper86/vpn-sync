@@ -416,6 +416,16 @@
         }
       }
     },
+    "%@ created on %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在 %2$@ 创建 %1$@"
+          }
+        }
+      }
+    },
     "%@ data this month": {
       "localizations": {
         "zh-Hans": {
@@ -1392,6 +1402,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "仅 %@"
+          }
+        }
+      }
+    },
+    "%@ reached %lld%% of its monthly data allowance.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已使用本月流量额度的 %lld%%。"
           }
         }
       }
@@ -3748,6 +3768,36 @@
         }
       }
     },
+    "After 3 days": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3 天后"
+          }
+        }
+      }
+    },
+    "After 30 days": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 天后"
+          }
+        }
+      }
+    },
+    "After 7 days": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 天后"
+          }
+        }
+      }
+    },
     "After setup, VPN Sync moves the VPN to the new port and updates every profile and the %@ firewall. Devices on it need their new profile.": {
       "localizations": {
         "zh-Hans": {
@@ -4205,6 +4255,16 @@
         }
       }
     },
+    "Apply Safe Hardening": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用安全加固"
+          }
+        }
+      }
+    },
     "Asked of %@ just now: %@.": {
       "localizations": {
         "zh-Hans": {
@@ -4281,6 +4341,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "按此速度，到 %2$@ 约为 %1$@。"
+          }
+        }
+      }
+    },
+    "Auditing %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在审计 %@…"
+          }
+        }
+      }
+    },
+    "Auto-delete expired guest passes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动清理过期访客通行证"
           }
         }
       }
@@ -4425,12 +4505,52 @@
         }
       }
     },
+    "Best VPN Server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最佳 VPN 服务器"
+          }
+        }
+      }
+    },
+    "Best right now is %@ (%@, %lld port blocked).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前最佳是 %@（%@，%lld 个端口被阻断）。"
+          }
+        }
+      }
+    },
+    "Best right now is %@ (%@, all ports open).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前最佳是 %@（%@，全部端口畅通）。"
+          }
+        }
+      }
+    },
     "Best right now: %@": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "当前最佳：%@"
+          }
+        }
+      }
+    },
+    "Best server in %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 最佳服务器"
           }
         }
       }
@@ -4941,6 +5061,26 @@
         }
       }
     },
+    "Checks SSH hardening, fail2ban, automatic updates, file permissions, key age, and listening ports.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查 SSH 加固、fail2ban、自动安全更新、文件权限、密钥年限和监听端口。"
+          }
+        }
+      }
+    },
+    "China Direct": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中国直连"
+          }
+        }
+      }
+    },
     "China-Direct Profiles": {
       "localizations": {
         "zh-Hans": {
@@ -5207,6 +5347,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "将 %@ 的配置文件与桌面上的副本比较，并说明同步会改动什么。不会做任何更改。"
+          }
+        }
+      }
+    },
+    "Connect": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接"
           }
         }
       }
@@ -5481,6 +5631,16 @@
         }
       }
     },
+    "Copy New Setup Link": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制新设置链接"
+          }
+        }
+      }
+    },
     "Copy Policy": {
       "localizations": {
         "zh-Hans": {
@@ -5647,6 +5807,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法从这个地址下载文本脚本。"
+          }
+        }
+      }
+    },
+    "Couldn't generate SSH key.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法生成 SSH 密钥。"
           }
         }
       }
@@ -5919,12 +6089,82 @@
         }
       }
     },
+    "Create Cloud Server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建云服务器"
+          }
+        }
+      }
+    },
+    "Create Cloud Server…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建云服务器…"
+          }
+        }
+      }
+    },
     "Create Guest Pass": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "创建访客通行证"
+          }
+        }
+      }
+    },
+    "Create Server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建服务器"
+          }
+        }
+      }
+    },
+    "Create a guest pass in %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 创建访客通行证"
+          }
+        }
+      }
+    },
+    "Create a guest pass on %@ in %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %2$@ 的 %1$@ 上创建访客通行证"
+          }
+        }
+      }
+    },
+    "Created %@ on %@ (expires after %@).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在 %2$@ 创建 %1$@（到期日 %3$@）。"
+          }
+        }
+      }
+    },
+    "Created %@ on %@. Setup link is ready.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在 %2$@ 创建 %1$@，设置链接已就绪。"
           }
         }
       }
@@ -5969,6 +6209,16 @@
         }
       }
     },
+    "Creating %@ on %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在 %2$@ 创建 %1$@…"
+          }
+        }
+      }
+    },
     "Creating %@…": {
       "localizations": {
         "zh-Hans": {
@@ -5995,6 +6245,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在创建 1 台设备…约 10 秒。"
+          }
+        }
+      }
+    },
+    "Creating new setup link…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在生成新设置链接…"
           }
         }
       }
@@ -6422,6 +6682,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "方向"
+          }
+        }
+      }
+    },
+    "Disconnect": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "断开"
           }
         }
       }
@@ -7410,6 +7680,16 @@
         }
       }
     },
+    "Generating Ed25519 SSH key…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在生成 Ed25519 SSH 密钥…"
+          }
+        }
+      }
+    },
     "Get": {
       "localizations": {
         "zh-Hans": {
@@ -7570,6 +7850,16 @@
         }
       }
     },
+    "Global VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全局代理"
+          }
+        }
+      }
+    },
     "Good": {
       "comment": "A device's connection over the last 24 hours",
       "localizations": {
@@ -7627,6 +7917,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "从%@握手："
+          }
+        }
+      }
+    },
+    "Hardening…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加固…"
           }
         }
       }
@@ -7741,6 +8041,16 @@
         }
       }
     },
+    "Idle auto-stop": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空闲自动关机"
+          }
+        }
+      }
+    },
     "If it was stopped and started, its IP may have changed. Add Lightsail access in VPN Sync Settings so it's found automatically, or enter the new IP in VPN Sync.": {
       "localizations": {
         "zh-Hans": {
@@ -7777,6 +8087,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "如果设备是因为这个限额被暂停的，它们会恢复上网。每台设备自己的限额不变。"
+          }
+        }
+      }
+    },
+    "Immediately revokes %@'s OpenVPN certificate, replaces its WireGuard, Reality and add-on keys, rotates its subscription link, and creates a fresh one-time setup link for the replacement device.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即吊销 %@ 的 OpenVPN 证书，更换其 WireGuard、Reality 和扩展密钥，重置订阅链接，并为新设备生成全新一次性设置链接。"
           }
         }
       }
@@ -9452,6 +9772,36 @@
         }
       }
     },
+    "Lost Device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备丢失"
+          }
+        }
+      }
+    },
+    "Lost Device — Revoke & Re-issue…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备丢失 — 吊销并重新签发…"
+          }
+        }
+      }
+    },
+    "Lost Device: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备丢失：%@"
+          }
+        }
+      }
+    },
     "MB/s": {},
     "Make Again": {
       "localizations": {
@@ -9834,6 +10184,16 @@
         }
       }
     },
+    "New One-Time Setup Link": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新一次性设置链接"
+          }
+        }
+      }
+    },
     "New Server…": {
       "localizations": {
         "zh-Hans": {
@@ -9884,6 +10244,16 @@
         }
       }
     },
+    "New profiles have been synced to your Desktop folder.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新配置文件已同步到桌面文件夹。"
+          }
+        }
+      }
+    },
     "Newest: %@, %@, %@ GB disk": {
       "localizations": {
         "zh-Hans": {
@@ -9920,6 +10290,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "设备数量旁边：有设备暂停时显示暂停标记和数量，有设备达到警告水平时显示仪表。"
+          }
+        }
+      }
+    },
+    "No %@ key/token saved yet. Add one in Settings → Cloud first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未保存 %@ 密钥/令牌，请先在「设置 → 云服务」中添加。"
           }
         }
       }
@@ -10074,6 +10454,16 @@
         }
       }
     },
+    "No cloud key or token is saved for %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未为 %@ 保存云密钥或令牌。"
+          }
+        }
+      }
+    },
     "No connection recorded yet.": {
       "localizations": {
         "zh-Hans": {
@@ -10180,6 +10570,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有在线设备"
+          }
+        }
+      }
+    },
+    "No devices were connected to %@ for %lld hours.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已连续 %lld 小时无设备连接。"
           }
         }
       }
@@ -10490,6 +10890,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "都不是"
+          }
+        }
+      }
+    },
+    "None of your servers answered from this network.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前网络无法连通任何服务器。"
           }
         }
       }
@@ -10960,6 +11370,16 @@
         }
       }
     },
+    "Old keys revoked & new keys ready": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧密钥已吊销，新密钥已就绪"
+          }
+        }
+      }
+    },
     "Older ones that VPN Sync made in this folder are deleted after a new one is there. Other files aren't touched.": {
       "localizations": {
         "zh-Hans": {
@@ -11254,6 +11674,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开 ${server}"
+          }
+        }
+      }
+    },
+    "Open %@ again to share its new WireGuard QR code or turn on Subscriptions for one-time setup links.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新打开 %@ 以分享新的 WireGuard 二维码，或开启订阅生成一次性设置链接。"
           }
         }
       }
@@ -11779,6 +12209,26 @@
         }
       }
     },
+    "Overage guard paused %lld device(s) on %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超额保护已在 %@ 暂停 %lld 台设备"
+          }
+        }
+      }
+    },
+    "Overage guard: pause non-pinned devices at 95%": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超额保护：月流量达 95% 时暂停未置顶设备"
+          }
+        }
+      }
+    },
     "Pace %@/day": {
       "localizations": {
         "zh-Hans": {
@@ -12159,6 +12609,16 @@
         }
       }
     },
+    "Plan": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "套餐"
+          }
+        }
+      }
+    },
     "Port": {
       "localizations": {
         "zh-Hans": {
@@ -12385,7 +12845,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "服务商"
+            "value": "云服务商"
           }
         }
       }
@@ -12486,6 +12946,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "UDP 端口范围"
+          }
+        }
+      }
+    },
+    "Re-check": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新检查"
           }
         }
       }
@@ -12726,6 +13196,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "刷新"
+          }
+        }
+      }
+    },
+    "Region": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "区域"
           }
         }
       }
@@ -13708,12 +14188,72 @@
         }
       }
     },
+    "Reveal SSH Key": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示 SSH 密钥"
+          }
+        }
+      }
+    },
+    "Revoke & Re-issue": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "吊销并重新签发"
+          }
+        }
+      }
+    },
     "Revokes its OpenVPN certificate, removes its WireGuard peer on %@. This can't be undone.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "在 %@ 上吊销它的 OpenVPN 证书并移除它的 WireGuard 对端。此操作无法撤销。"
+          }
+        }
+      }
+    },
+    "Revoking & re-issuing %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在吊销并重新签发 %@…"
+          }
+        }
+      }
+    },
+    "Revoking old keys…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在吊销旧密钥…"
+          }
+        }
+      }
+    },
+    "Rotating subscription…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在重置订阅地址…"
+          }
+        }
+      }
+    },
+    "Routing preset": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分流模式"
           }
         }
       }
@@ -14234,6 +14774,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "分区"
+          }
+        }
+      }
+    },
+    "Security Audit: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全审计：%@"
+          }
+        }
+      }
+    },
+    "Security Audit…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全审计…"
           }
         }
       }
@@ -15214,6 +15774,16 @@
         }
       }
     },
+    "Spins up a fresh Ubuntu 24.04 VPS with a dedicated Ed25519 SSH key directly from your saved cloud credentials.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用已保存的云凭据直接创建一台全新 Ubuntu 24.04 服务器并生成专用 Ed25519 SSH 密钥。"
+          }
+        }
+      }
+    },
     "Start": {
       "localizations": {
         "zh-Hans": {
@@ -15290,6 +15860,16 @@
         }
       }
     },
+    "Start or Stop Server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动或停止服务器"
+          }
+        }
+      }
+    },
     "Start the Lightsail instance %@": {
       "localizations": {
         "zh-Hans": {
@@ -15316,6 +15896,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "启动、停止或重新启动 VPN；重启、停止或启动服务器"
+          }
+        }
+      }
+    },
+    "Starting %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在启动 %@。"
           }
         }
       }
@@ -15476,6 +16066,26 @@
         }
       }
     },
+    "Stopped idle server %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已停止空闲服务器 %@"
+          }
+        }
+      }
+    },
+    "Stopping %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在停止 %@。"
+          }
+        }
+      }
+    },
     "Stopping %@…": {
       "localizations": {
         "zh-Hans": {
@@ -15512,6 +16122,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "存放在你的登录钥匙串中，从不写入文件。"
+          }
+        }
+      }
+    },
+    "Streaming & AI": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "流媒体与 AI"
           }
         }
       }
@@ -15646,6 +16266,16 @@
         }
       }
     },
+    "Sync to %@ Live Sub": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步到 %@ 实时订阅"
+          }
+        }
+      }
+    },
     "Sync with This IP": {
       "localizations": {
         "zh-Hans": {
@@ -15692,6 +16322,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "同步于 %@"
+          }
+        }
+      }
+    },
+    "Synced %lld of %lld servers (make sure Subscriptions are enabled on %@).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已同步 %lld/%lld 台服务器（请确认 %@ 已开启订阅）。"
+          }
+        }
+      }
+    },
+    "Synced %lld other server(s) into %@'s live subscription for %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已将 %lld 台其他服务器同步到 %@ 的 %@ 实时订阅。"
           }
         }
       }
@@ -16795,6 +17445,46 @@
         }
       }
     },
+    "The lost device can no longer connect to %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "丢失的设备已无法连接 %@。"
+          }
+        }
+      }
+    },
+    "The lost device can no longer connect to %@. Use the new setup link below on the replacement device.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "丢失的设备已无法连接 %@。请在新设备上使用下方的新设置链接。"
+          }
+        }
+      }
+    },
+    "The lost device will be cut off at once and its old profiles will stop working forever.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "丢失的设备会立刻断开，旧配置文件将永久失效。"
+          }
+        }
+      }
+    },
+    "The lost device will be disconnected immediately and its old profiles will stop working permanently.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "丢失的设备会立刻断开，旧配置文件将永久失效。"
+          }
+        }
+      }
+    },
     "The messages name the server and the device, and go through the service you choose. Off until you set it up.": {
       "localizations": {
         "zh-Hans": {
@@ -17435,6 +18125,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这台 Mac 会每小时自动完成到期的备份。第一次时，macOS 可能会询问是否允许“security”读取口令：请选择“始终允许”。"
+          }
+        }
+      }
+    },
+    "This Mac's VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机 VPN"
           }
         }
       }
@@ -19250,6 +19950,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "达到限额时"
+          }
+        }
+      }
+    },
+    "Which server is fastest in %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 中哪台服务器最快"
           }
         }
       }

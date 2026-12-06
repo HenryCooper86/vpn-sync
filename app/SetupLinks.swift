@@ -244,31 +244,117 @@ struct GuestPassSheet: View {
     }
 
     private func create() async {
-        let srv = m.server, dev = cleanName
+        let server = m.server, device = cleanName
         working = true; error = nil
-        stepText = String(localized: "Creating \(dev)…")
-        if let err = await m.changeDevices(adding: true, [dev]) {
+        stepText = String(localized: "Creating \(device)…")
+        if let err = await m.changeDevices(adding: true, [device]) {
             working = false; error = err; return
         }
         stepText = String(localized: "Setting last day…")
         var notes: [String] = []
-        if let err = await m.saveExpiry(dev, server: srv, GuestPass.lastDay(days: days)) { notes.append(err) }
+        if let err = await m.saveExpiry(device, server: server, GuestPass.lastDay(days: days)) { notes.append(err) }
         if capGB > 0 {
             stepText = String(localized: "Setting data cap…")
             let lim = UsageLimit(daily: 0, monthly: Int64(capGB) * 1_073_741_824, pauses: true)
-            if let err = await m.saveLimit(dev, server: srv, lim) { notes.append(err) }
+            if let err = await m.saveLimit(device, server: server, lim) { notes.append(err) }
         }
-        let cleanLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cleanLabel.isEmpty {
-            _ = await m.runCLI(["label", srv, dev, cleanLabel], quiet: true)
-            await m.refreshUsage(srv)
+        let text = label
+        if let cleaned = ServerText.clean(text), !cleaned.isEmpty {
+            _ = await m.runCLI(["label", server, device, ServerText.clean(text) ?? ""], quiet: true)
+            await m.refreshUsage(server)
         }
         stepText = String(localized: "Making setup link…")
-        let (code, out) = await m.runCLI(["sub", srv, "invite", dev, "--hours", "24"], quiet: true)
+        let hours = 24
+        let (code, out) = await m.runCLI(["sub", server, "invite", device, "--hours", String(hours)], quiet: true)
         if code == 0, let addr = SetupLink.address(in: out) { setupLink = addr }
         working = false
         if !notes.isEmpty { error = notes.joined(separator: " ") }
-        createdName = dev
+        createdName = device
+    }
+}
+
+/// Lost-Device Panic Button: revokes old keys/certs, rotates subscription token, and generates a
+/// fresh 24-hour one-time setup link for the replacement device in one step.
+struct LostDeviceSheet: View {
+    @EnvironmentObject var m: Model
+    @Environment(\.dismiss) private var dismiss
+    let server: String
+    let device: String
+
+    @State private var working = false
+    @State private var stepText = ""
+    @State private var done = false
+    @State private var newLink: String?
+    @State private var copied = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                LucideIcon("shield-alert", size: 20).foregroundStyle(.red)
+                Text("Lost Device: \(m.fullTitle(device, server: server))").font(.system(size: 20, weight: .bold, design: .rounded))
+            }
+            if done {
+                VStack(spacing: 12) {
+                    Label("Old keys revoked & new keys ready", lucide: "circle-check", size: 15)
+                        .font(.headline).foregroundStyle(.green)
+                    Text("The lost device can no longer connect to \(server). Use the new setup link below on the replacement device.")
+                        .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    if let link = newLink {
+                        if let img = qrImage(link, size: 200) {
+                            Image(nsImage: img).interpolation(.none).resizable().frame(width: 200, height: 200)
+                                .padding(10).background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .padding(6).glassPanel(20)
+                        }
+                        Text(link).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                            .lineLimit(1).truncationMode(.middle).frame(maxWidth: 400)
+                        Button { Outside.copy(link); copied = true } label: {
+                            Label(copied ? String(localized: "Copied") : String(localized: "Copy New Setup Link"), lucide: "copy", size: 12)
+                        }
+                        .glassButton(prominent: true)
+                    } else {
+                        Text("New profiles have been synced to your Desktop folder.").font(.callout).foregroundStyle(.secondary)
+                    }
+                    if let error { Text(error).font(.caption).foregroundStyle(.orange) }
+                    Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).padding(.top, 4)
+                }
+                .frame(maxWidth: .infinity)
+            } else {
+                Text("Immediately revokes \(device)'s OpenVPN certificate, replaces its WireGuard, Reality and add-on keys, rotates its subscription link, and creates a fresh one-time setup link for the replacement device.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("The lost device will be cut off at once and its old profiles will stop working forever.")
+                    .font(.caption).foregroundStyle(.red)
+                if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+                HStack {
+                    if working { ProgressView().controlSize(.small); Text(stepText).font(.caption).foregroundStyle(.secondary) }
+                    Spacer()
+                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
+                    Button("Revoke & Re-issue", role: .destructive) { Task { await execute() } }
+                        .glassButton(prominent: true).disabled(working || m.busy)
+                }
+            }
+        }
+        .padding(24)
+        .frame(width: 480)
+        .glassSheet()
+    }
+
+    private func execute() async {
+        working = true; error = nil
+        stepText = String(localized: "Revoking old keys…")
+        let (rc, out) = await m.cli(["rekey", server, device], label: String(localized: "Revoking & re-issuing \(device)…"))
+        guard rc == 0 else {
+            working = false; error = m.toolError(server, out); return
+        }
+        stepText = String(localized: "Rotating subscription…")
+        _ = await m.runCLI(["sub", server, "rotate", device], quiet: true)
+        stepText = String(localized: "Creating new setup link…")
+        let hours = 24
+        let (ic, iout) = await m.runCLI(["sub", server, "invite", device, "--hours", String(hours)], quiet: true)
+        if ic == 0, let addr = SetupLink.address(in: iout) { newLink = addr }
+        await m.reloadAsync()
+        working = false
+        done = true
     }
 }
 
@@ -282,6 +368,8 @@ struct MultiServerLinksSheet: View {
     @State private var byDevice: [String: [(server: String, links: [String])]] = [:]
     @State private var picked = ""
     @State private var copied = false
+    @State private var syncingSub = false
+    @State private var syncNote: String?
 
     private var deviceNames: [String] {
         byDevice.keys.sorted { a, b in
@@ -328,12 +416,20 @@ struct MultiServerLinksSheet: View {
                 .padding(10)
                 .glassPanel(12)
             }
+            if let syncNote { Text(syncNote).font(.caption).foregroundStyle(.secondary) }
             HStack {
                 if !combined.isEmpty {
                     Button { Outside.copy(combined.joined(separator: "\n")); copied = true } label: {
                         Label(copied ? String(localized: "Copied") : String(localized: "Copy All Links"), lucide: "copy", size: 12)
                     }
                     .glassButton(prominent: true)
+                    if serverCount >= 2, !m.server.isEmpty {
+                        Button(syncingSub ? String(localized: "Syncing…") : String(localized: "Sync to \(m.server) Live Sub")) {
+                            Task { await pushAllToPrimary() }
+                        }
+                        .glassButton().disabled(syncingSub || m.busy)
+                        .help("Pushes \(picked)'s links from every other server into \(m.server)'s auto-updating HTTPS subscription URL.")
+                    }
                 }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
@@ -343,7 +439,23 @@ struct MultiServerLinksSheet: View {
         .frame(width: 520)
         .glassSheet()
         .task { await scan() }
-        .onChange(of: picked) { copied = false }
+        .onChange(of: picked) { copied = false; syncNote = nil }
+    }
+
+    private func pushAllToPrimary() async {
+        let other = m.server, device = picked
+        let sources = (byDevice[device] ?? []).map(\.server).filter { $0 != other }
+        guard !sources.isEmpty else { return }
+        syncingSub = true; syncNote = nil
+        var pushed = 0
+        for s in sources {
+            let (code, _) = await m.runCLI(["sub", s, "push", device, other], quiet: true)
+            if code == 0 { pushed += 1 }
+        }
+        syncingSub = false
+        syncNote = pushed == sources.count
+            ? String(localized: "Synced \(pushed) other server(s) into \(other)'s live subscription for \(device).")
+            : String(localized: "Synced \(pushed) of \(sources.count) servers (make sure Subscriptions are enabled on \(other)).")
     }
 
     private func scan() async {

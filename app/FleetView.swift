@@ -6,6 +6,7 @@ import SwiftUI
 struct FleetSheet: View {
     @EnvironmentObject var m: Model
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("idleStopHours") private var idleStopHours = 0
     @State private var probing = false
 
     private var totalOnline: Int {
@@ -73,6 +74,15 @@ struct FleetSheet: View {
             HStack {
                 if m.servers.count >= 2 {
                     Button("Multi-Server Links…") { dismiss(); m.showMultiLinks = true }.glassButton()
+                    Spacer()
+                    HStack(spacing: 6) {
+                        Text("Idle auto-stop").font(.caption).foregroundStyle(.secondary)
+                        Picker("Idle auto-stop", selection: $idleStopHours) {
+                            Text("Off").tag(0); Text("2 h").tag(2); Text("4 h").tag(4); Text("8 h").tag(8); Text("24 h").tag(24)
+                        }
+                        .labelsHidden().controlSize(.small).frame(width: 72)
+                    }
+                    .help("Automatically stops secondary cloud servers after this many hours with 0 devices connected.")
                 }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)

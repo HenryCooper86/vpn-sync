@@ -224,6 +224,7 @@ struct DeviceSheet: View {
     @State private var busy = false
     @State private var editing: DeviceRule?
     @State private var confirmRekey = false
+    @State private var lostDevice = false
     @State private var rekeying = false
     @State private var problem: String?
     @StateObject private var sub = DeviceSubscription()
@@ -259,6 +260,7 @@ struct DeviceSheet: View {
                         .confirmationDialog("Replace the keys of \(live.title(n))?", isPresented: $confirmRekey, titleVisibility: .visible) {
                             Button("Replace Keys", role: .destructive) { rekey() }
                         } message: { Text("Its profiles, links, subscription address and setup link stop working at once, on every VPN. The device has no VPN until it gets its new profile. Its usage, limits and settings stay. This can't be undone.") }
+                    Button("Lost Device — Revoke & Re-issue…", systemImage: "exclamationmark.shield", role: .destructive) { lostDevice = true }
                 } footer: {
                     Text("For a lost device or a profile that got out: new keys on every VPN, with the same name and settings.")
                 }
@@ -277,6 +279,7 @@ struct DeviceSheet: View {
             .sheet(isPresented: $editingLimit) { LimitSheet(server: server, target: .device(n), live: live) }
             .sheet(isPresented: $editingLastDay) { LastDaySheet(server: server, target: .device(n), live: live) }
             .sheet(item: $editing) { DeviceRuleSheet(rule: $0, server: server, device: n, live: live) }
+            .sheet(isPresented: $lostDevice) { LostDeviceSheet(server: server, device: n, live: live) }
             .alert("The keys weren't replaced", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: { Text(problem ?? "") }

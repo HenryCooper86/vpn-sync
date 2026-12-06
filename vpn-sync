@@ -337,6 +337,11 @@
 #       installs OpenVPN/WireGuard if missing (keeps existing installs), plus the
 #       server tools; then syncs. --reality also installs VLESS + Reality (TCP 8443) and gives
 #       every device a link; once installed it's kept.
+#   vpn-sync audit SERVER [--harden]      security posture audit (SSH, fail2ban, perms, key age)
+#   vpn-sync guest-cleanup SERVER status|off|N   auto-remove expired guest passes after N days
+#   vpn-sync sub SERVER routing china-direct|global|streaming|status   subscription routing preset
+#   vpn-sync sub SERVER bypass list|add DOMAIN|remove DOMAIN|clear     custom direct bypass domains
+#   vpn-sync web [--port N]               localhost-only (127.0.0.1) web dashboard (default 8765)
 #
 # Servers are found via --ip, else a jump server, the last known IP, the configured host,
 # its cloud (Lightsail with a key or the AWS CLI; the others with a token), then VPN tunnel addresses. Every server's SSH host
@@ -362,7 +367,7 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor completion prefs tui live events online reach iphone app traffic show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
+COMMANDS=" help version doctor audit guest-cleanup web completion prefs tui live events online reach iphone app traffic show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
 PROVIDERS="hetzner digitalocean vultr"          # the clouds besides Lightsail (vpn-sync cloud)
 SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6 devinfo"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
@@ -4168,7 +4173,7 @@ fw_open_port() {
 # Subscriptions (vpn-sub): one https address per device with all its link VPNs.
 sub_cmd() {
 	local name="${1:-}" sub="${2:-}" dev="${3:-}" sudo p
-	case "$sub" in on|off|status|link|rotate|push|invite|uninvite|invites) ;; *) die "usage: vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites" ;; esac
+	case "$sub" in on|off|status|link|rotate|push|invite|uninvite|invites|routing|bypass) ;; *) die "usage: vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites | routing china-direct|global|streaming|status | bypass list|add DOMAIN|remove DOMAIN|clear" ;; esac
 	local hours=24
 	case "$sub" in
 		invite)
@@ -4185,6 +4190,18 @@ sub_cmd() {
 	need_tool "$name" vpn-sub "can't serve subscriptions yet: its server tools are too old"
 	case "$sub" in
 		status) remote "${sudo}/usr/local/sbin/vpn-sub status" </dev/null ;;
+		routing)
+			local rmode="${dev:-status}"
+			case "$rmode" in china-direct|global|streaming|status) ;; *) die "usage: vpn-sync sub $name routing china-direct|global|streaming|status" ;; esac
+			tool_run "$name" vpn-sub "routing $rmode"; [ -z "$OUT" ] || printf '%s\n' "$OUT" ;;
+		bypass)
+			local bop="${dev:-list}" bdom="${4:-}"
+			case "$bop" in
+				list|clear) tool_run "$name" vpn-sub "bypass $bop" ;;
+				add|remove) [ -n "$bdom" ] || die "which domain?"; tool_run "$name" vpn-sub "bypass $bop $(sq "$bdom")" ;;
+				*) die "usage: vpn-sync sub $name bypass list|add DOMAIN|remove DOMAIN|clear" ;;
+			esac
+			[ -z "$OUT" ] || printf '%s\n' "$OUT" ;;
 		invite)         # whoever has the address gets the device's keys, so it's printed and kept nowhere
 			tool_run "$name" vpn-sub "invite $dev --hours $hours"
 			local url; url=$(grep -E '^https://[^ /]+/p/[A-Za-z0-9_-]+$' <<< "$OUT" | tail -1 || true)
@@ -5482,6 +5499,51 @@ for line in sys.stdin:
 	if st and secs: secs[-1]["checks"].append({"status": st, "text": line[6:]})
 print(json.dumps({"ok": bad == 0, "problems": bad, "sections": secs}, indent=2))'
 }
+audit_cmd() {
+	local name="${1:-}" harden=""
+	[ -n "$name" ] || die "usage: vpn-sync audit SERVER [--harden]"
+	shift
+	while [ $# -gt 0 ]; do
+		case "$1" in --harden) harden=" --harden" ;; *) die "unknown option: $1" ;; esac
+		shift
+	done
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	local sudo; sudo=$(sudo_prefix)
+	need_tool "$name" vpn-audit "server tools are too old for audit (run: vpn-sync server install $name)"
+	remote "${sudo}/usr/local/sbin/vpn-audit$harden" </dev/null
+}
+
+guest_cleanup_cmd() {
+	local name="${1:-}" val="${2:-status}"
+	[ -n "$name" ] || die "usage: vpn-sync guest-cleanup SERVER status|off|N"
+	case "$val" in
+		status|off) ;;
+		*) [[ "$val" =~ ^[0-9]{1,3}$ ]] && [ "$val" -ge 1 ] && [ "$val" -le 365 ] || die "usage: vpn-sync guest-cleanup SERVER status|off|1..365" ;;
+	esac
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	local sudo; sudo=$(sudo_prefix)
+	need_tool "$name" vpn-usage "server tools are too old for guest-cleanup"
+	tool_run "$name" vpn-usage "guest-cleanup $val"
+	[ -z "$OUT" ] || printf '%s\n' "$OUT"
+}
+
+web_cmd() {
+	local port=8765
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--port) port="${2:-}"; [[ "$port" =~ ^[0-9]{1,5}$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "bad port: $port"; shift ;;
+			*) die "usage: vpn-sync web [--port N]" ;;
+		esac
+		shift
+	done
+	local script=""
+	for d in "$BUNDLE_DIR/lib/webpanel.py" "$(dirname "$0")/server/lib/webpanel.py" "/usr/local/share/vpn-sync/server/lib/webpanel.py"; do
+		[ -f "$d" ] && { script="$d"; break; }
+	done
+	[ -n "$script" ] || die "webpanel.py not found (reinstall vpn-sync)"
+	exec "$PYTHON" -I "$script" "$0" "$port"
+}
+
 doctor_cmd() {
 	local s bad=0 n regions=0 mine out jrc=0 clouds="" p
 	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
@@ -7483,6 +7545,7 @@ menu_home() {
 	E "Set up completion for zsh" "adds to ~/.zshrc what makes a tab complete commands, servers and devices" 'completion install'
 	E "Completion for zsh" "those lines themselves" 'completion zsh'
 	E "Completion for bash" "those lines themselves" 'completion bash'
+	E "Local web dashboard…" "opens a localhost-only browser dashboard (127.0.0.1)" 'web; opt --port N "Port to listen on. Empty: 8765"'
 	E "History" "the last commands run from this Mac, with when" 'history; maybe N "How many? Empty: 30"; flags --all "also what the app checks by itself"'
 	E "Every command" "what vpn-sync help says" 'help'
 	E "Version" "" 'version'
@@ -7713,6 +7776,8 @@ menu_sub() {
 	E "Turn them on…" "a Let's Encrypt certificate for the server's address; needs TCP 80 and 8446" 'sub "$SRV" on --accept-tos; sure "This makes a Let’s Encrypt account for $SRV, and you accept Let’s Encrypt’s terms of service. Go on?"'
 	E "Turn them off…" "every address stops working" 'sub "$SRV" off; sure "Turn subscriptions off on $SRV? Every address stops working."'
 	E "Setup links that are out" "" 'sub "$SRV" invites'
+	E "Subscription routing…" "China direct, global VPN, or streaming & AI only" 'sub "$SRV" routing; pick "Routing mode?" china-direct global streaming status'
+	E "Direct bypass domains…" "domains that skip the VPN in Clash subscriptions" 'sub "$SRV" bypass; pick "Bypass action?" list add remove clear; maybe DOMAIN "Domain to add or remove (empty for list/clear)"'
 	T "A device's address and setup link are on its own page, under Devices."
 }
 
@@ -7802,6 +7867,8 @@ menu_cloud() {
 menu_entry() {
 	M_HEAD="VPN Sync › $SRV › Its entry on this Mac"
 	E "Doctor" "its key, whether it answers, its tools, services, disk, clock, memory" 'doctor "$SRV"'
+	E "Security audit…" "SSH hardening, fail2ban, updates, permissions, key age" 'audit "$SRV"; flags --harden "apply safe hardening fixes"'
+	E "Guest pass auto-cleanup…" "remove expired guest passes automatically after N days" 'guest-cleanup "$SRV"; pick "Keep expired guests?" status off; maybe N "Or days to keep (1-365)"'
 	E "What is installed" "as KEY=VALUE lines" 'server probe "$SRV"'
 	E "Edit…" "what is left empty stays as it is" 'server edit "$SRV"; opt --host HOST "Its address: an IP or a host name. Empty: as it is"; opt --user USER "The user to log in as. Empty: as it is"; optfile --key FILE "Its private key: type the path or drag the file here. Empty: as it is"; opt --port PORT "Its SSH port. Empty: as it is"; opt --alt-port PORT "The second SSH port to try, or none. Empty: as it is"; opt --jump SERVER "The server it is reached through, or none. Empty: as it is"; opt --private-ip IP "Its private IP. Empty: as it is"; opt --region REGION "Its Lightsail region, or none. Empty: as it is"; opt --instance INSTANCE "Its Lightsail instance name, or none. Empty: as it is"; optpick --provider "On Hetzner, DigitalOcean or Vultr? none: on none of them" hetzner digitalocean vultr none; opt --provider-id ID "The provider'"'"'s id for it (vpn-sync cloud list shows them). Empty: as it is"'
 	E "Rename…" "its Desktop folder too" 'server rename "$SRV"; arg NEW "Its new name: letters, digits, - and _"'
@@ -8298,6 +8365,23 @@ tui_zh() {
 	'Its Lightsail region, like ap-northeast-1. Empty: it is not on Lightsail') REPLY='它的 Lightsail 地区，例如 ap-northeast-1。留空：它不在 Lightsail 上' ;;
 	'Its Lightsail instance name, if different from its name here. Empty: same name') REPLY='它的 Lightsail 实例名称（若与这里的名称不同）。留空：同名' ;;
 	'Completion for bash') REPLY='bash 补全脚本' ;;
+	'Local web dashboard…') REPLY='本地网页仪表盘…' ;;
+	'opens a localhost-only browser dashboard (127.0.0.1)') REPLY='打开仅本机访问（127.0.0.1）的浏览器管理页面' ;;
+	'Port to listen on. Empty: 8765') REPLY='监听端口，留空为 8765' ;;
+	'Subscription routing…') REPLY='订阅分流模式…' ;;
+	'China direct, global VPN, or streaming & AI only') REPLY='中国直连、全局 VPN，或仅流媒体与 AI' ;;
+	'Routing mode?') REPLY='分流模式？' ;;
+	'Direct bypass domains…') REPLY='直连域名例外…' ;;
+	'domains that skip the VPN in Clash subscriptions') REPLY='在 Clash 订阅中绕过 VPN 直连的域名' ;;
+	'Bypass action?') REPLY='操作？' ;;
+	'Domain to add or remove (empty for list/clear)') REPLY='要添加或移除的域名（查看或清空可留空）' ;;
+	'Security audit…') REPLY='安全检查…' ;;
+	'SSH hardening, fail2ban, updates, permissions, key age') REPLY='SSH 加固、fail2ban、自动更新、权限与密钥年限' ;;
+	'apply safe hardening fixes') REPLY='自动应用安全加固修复' ;;
+	'Guest pass auto-cleanup…') REPLY='访客通行证自动清理…' ;;
+	'remove expired guest passes automatically after N days') REPLY='在到期 N 天后自动删除过期访客通行证' ;;
+	'Keep expired guests?') REPLY='访客清理设置？' ;;
+	'Or days to keep (1-365)') REPLY='或保留天数（1-365）' ;;
 	'The address of the server. Empty: it is reached through another server') REPLY='服务器的地址。留空：它经由另一台服务器连接' ;;
 	'The server it is reached through. Empty: none') REPLY='经由哪台服务器连接。留空：没有' ;;
 	'Is a key saved?') REPLY='保存了密钥吗？' ;;
@@ -8426,6 +8510,9 @@ case "${1:-}" in
 	help) show_help; exit 0 ;;
 	version|--version) shift; version_cmd "$@"; exit ;;
 	doctor) shift; doctor_cmd "$@"; exit ;;
+	audit) shift; audit_cmd "$@"; exit ;;
+	guest-cleanup) shift; guest_cleanup_cmd "$@"; exit ;;
+	web) shift; web_cmd "$@"; exit ;;
 	tui) shift; tui_cmd "$@"; exit ;;
 	prefs) shift; prefs_cmd "$@"; exit ;;
 	live) shift; live_cmd "$@"; exit ;;

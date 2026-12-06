@@ -30,6 +30,9 @@ struct SubscriptionSwitch: View {
     @State private var working = false
     /// true = confirm turning on, false = confirm turning off
     @State private var confirmToggle: Bool?
+    @State private var routing = "china-direct"
+    @State private var loadedRouting = false
+    @State private var savingRouting = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -50,6 +53,21 @@ struct SubscriptionSwitch: View {
                     if state.on { Button("Turn Off…") { confirmToggle = false }.disabled(m.busy) }
                     else { Button("Turn On…") { confirmToggle = true }.glassButton(prominent: true).disabled(m.busy) }
                 }
+            }
+            if state?.on == true {
+                HStack(spacing: 8) {
+                    Text("Routing preset").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Picker("Routing preset", selection: $routing) {
+                        Text("China Direct").tag("china-direct")
+                        Text("Global VPN").tag("global")
+                        Text("Streaming & AI").tag("streaming")
+                    }
+                    .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
+                    .disabled(working || savingRouting)
+                    .onChange(of: routing) { if loadedRouting { Task { await saveRouting() } } }
+                }
+                .padding(.top, 4)
             }
             if let p = state?.certificateProblem() { Text(p).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
             if let error { Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
@@ -82,6 +100,21 @@ struct SubscriptionSwitch: View {
         guard s == server, !working else { return }
         state = r.state; error = r.state == nil ? r.why : nil
         changed(state)
+        if state?.on == true {
+            let (rc, out) = await m.runCLI(["sub", s, "routing", "status"], quiet: true)
+            if rc == 0 {
+                let v = out.trimmingCharacters(in: .whitespacesAndNewlines)
+                if ["china-direct", "global", "streaming"].contains(v) { routing = v }
+            }
+            loadedRouting = true
+        }
+    }
+
+    private func saveRouting() async {
+        savingRouting = true
+        let s = server, what = routing
+        _ = await m.runCLI(["sub", s, "routing", what], quiet: true)
+        savingRouting = false
     }
 
     private func turn(on: Bool) async {

@@ -3941,7 +3941,7 @@ class Taken(CLI_):
         word = {"<ADDRESS>": "203.0.113.9", "<DAY>": "2027-01-31", "<DEVICE>": "tv", "<FILE>": f, "<HOST>": "203.0.113.5", "<HOURS>": "1-5 07:00-22:00", "<ID>": "hysteria2",
                 "<IP>": "203.0.113.9", "<NAME>": "mine", "<NAMES>": "tv9", "<NEW>": "kyoto", "<OTHER_SERVER>": "osaka", "<PERSON>": "Alex", "<PORT>": "1194", "<TEXT>": "Desk",
                 "<VPN>": "openvpn", "SERVER": "tokyo", "DEVICE": "tv", "[FROM-TO]": "20000-30000", "[N]": "5", "[NAME_THERE]": "tv", "[PORT]": "1194", "[REASON]": "manual",
-                "[tcp|udp]": "udp", "[VPN]": "openvpn"}
+                "[tcp|udp]": "udp", "[VPN]": "openvpn", "[DOMAIN]": "example.com"}
         value = {"SIZE": "1GB", "PORT": "1194", "NAME": "tv", "N": "3", "1-7": "1", "MBIT": "5", "FILE": f, "DIR": d, "HOST": "203.0.113.5", "SERVERS": "osaka", "SECONDS": "5",
                  "SERVER": "osaka", "IP": "10.0.0.5", "PORTS": "udp 9000", "REGION": "ap-northeast-1", "UNIT": "x.service", "URL": "https://example.com/x.sh", "USER": "ubuntu"}
         rc, out = self.run_cli("tui", "--plan"); self.assertEqual(rc, 0, out); ran = 0
@@ -4041,7 +4041,7 @@ class Taken(CLI_):
         for n in sorted(os.listdir(app)):
             if n.endswith(".swift") and n != "make-icon.swift":
                 for o in set(re.findall(r'"(--[a-z][a-z-]+)"', MacApp.code(self.get(os.path.join(app, n))))):
-                    if o not in ("--probe", "--export", "--no-ssh", "--running", "--quit", "--token"): self.assertIn(o, options, "%s says %s" % (n, o))
+                    if o not in ("--probe", "--export", "--no-ssh", "--running", "--quit", "--token", "--nc"): self.assertIn(o, options, "%s says %s" % (n, o))
 
 
 class MacApp(unittest.TestCase):

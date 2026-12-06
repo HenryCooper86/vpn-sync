@@ -221,6 +221,8 @@ final class Model: ObservableObject {
     @Published var showMultiLinks = false
     @Published var showFleet = false
     @Published var showRestore = false
+    @Published var showProvision = false
+    @Published var showAudit = false
     @Published var portsTarget: PortsTarget?
     @Published var addonsTarget: PortsTarget?
     @Published var reportTarget: ReportTarget?
@@ -231,6 +233,7 @@ final class Model: ObservableObject {
     /// The provider's firewalls that a stop would change and that guard other servers too: the question asks about them
     @Published var serviceShared: [SharedFirewall] = []
     @Published var subscriptionTarget: SubscriptionTarget?
+    @Published var lostDeviceTarget: SubscriptionTarget?
     /// A device's or a server's sheet: label, person, speed cap… (DeviceSettings.swift)
     @Published var deviceSheet: DeviceSheetTarget?
     @Published var confirmRekey: String?
@@ -1058,6 +1061,9 @@ struct DeviceRow: View {
                     }
                     Button("Subscription Address…") { m.subscriptionTarget = SubscriptionTarget(server: m.server, device: device.name) }
                     Button("One-Time Setup Link…") { m.open(.setupLink, device.name) }
+                    Button("Lost Device — Revoke & Re-issue…", role: .destructive) {
+                        m.lostDeviceTarget = SubscriptionTarget(server: m.server, device: device.name)
+                    }
                     if device.ovpn != nil || device.wg != nil {
                         Button("Make China-Direct Profiles…") { m.open(.split, device.name) }
                     }
@@ -1386,6 +1392,7 @@ struct ContentView: View {
         }
         .sheet(item: $m.qrDevice) { QRSheet(device: $0).environmentObject(m) }
         .sheet(item: $m.subscriptionTarget) { SubscriptionSheet(target: $0).environmentObject(m) }
+        .sheet(item: $m.lostDeviceTarget) { LostDeviceSheet(server: $0.server, device: $0.device).environmentObject(m) }
         // on its own view: many .sheet modifiers on one view don't all present
         .background(Color.clear.sheet(item: $m.limitTarget) { LimitSheet(target: $0).environmentObject(m) })
         .background(Color.clear.sheet(item: $m.portsTarget) { ChangePortsSheet(server: $0.server).environmentObject(m) })
@@ -1809,6 +1816,8 @@ struct ContentView: View {
         .sheet(isPresented: $m.showMultiLinks) { MultiServerLinksSheet().environmentObject(m) }
         .sheet(isPresented: $m.showFleet) { FleetSheet().environmentObject(m) }
         .sheet(isPresented: $m.showRestore) { RestoreSheet().environmentObject(m) }
+        .sheet(isPresented: $m.showProvision) { ProvisionSheet().environmentObject(m) }
+        .sheet(isPresented: $m.showAudit) { SecurityAuditSheet().environmentObject(m) }
     }
 
     /// Devices on the selected server with a usage limit or a pause.
