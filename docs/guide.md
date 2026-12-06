@@ -229,7 +229,9 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
   server's IPv6 address. A server without a public IPv6 address says so and the restore goes on without it.
 - **AmneziaWG** is installed first (about 5 minutes where its module has to be built). On a server that can't
   take it, the rest is restored and it says why; installed later, it gives its devices new profiles.
-  **AdGuard Home** gets the backup's settings if it answers with them; else it keeps its own and says so.
+  **AdGuard Home** gets the backup's settings if it answers with them; else it keeps its own and says so. A backup
+  holds its settings and its login, not the lists it downloaded or its statistics: after a restore the lists have to be
+  downloaded again, and **Check for updates** on the panel's blocklists page does that at once.
   **Alerts** come from the new server under its own name.
 - A backup with AmneziaWG, AdGuard Home, Netdata, alerts, a heartbeat, dynamic DNS or IPv6 needs VPN Sync 1.6.0
   or later to restore; older versions refuse it before they change anything. VPN Sync 1.6.0 restores one with
@@ -692,7 +694,8 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   those on the server that aren't. When Xray restarts (a device
   added or removed, a pause), up to a minute on Reality isn't counted. A pause (by hand, at a limit or after a last
   day) also takes the device out of Reality and the add-on VPNs, which restarts them for a moment. A
-  VPN from your own script isn't covered; remove the device to cut that off.
+  VPN from your own script isn't covered; remove the device to cut that off. Devices on Reality can't reach
+  ports 29810 to 29899 on any host: the counter talks to sing-box there.
 - **Speed caps** cover WireGuard and OpenVPN only. **AmneziaWG** isn't capped or filtered by AdGuard Home;
   a pause does stop it.
 - **Removing a device** revokes its OpenVPN certificate, which can't be undone, and ends its

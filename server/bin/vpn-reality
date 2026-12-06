@@ -65,7 +65,9 @@ def count():
     r[:] = [x for x in r if x.get("outboundTag") != "vpnsync-api" and x != BLOCK_API]
     r.insert(0, {"type": "field", "inboundTag": ["vpnsync-api-in"], "outboundTag": "vpnsync-api"})
     # sing-box's API ports (29810-29899, on the loopback) are refused to a device whatever it asks for ("localhost" by
-    # name too: "geoip:private" only judges an address). Right after the socket's own rule: the first that fits decides
+    # name too: "geoip:private" only judges an address, and a name is only looked up at the way out). So these ports are
+    # refused on every host, not only this one: a price the guides name. Right after the socket's own rule: the first that
+    # fits decides
     r.insert(1, BLOCK_API)
     if not any(o.get("tag") == "block" for o in c.get("outbounds", [])): c.setdefault("outbounds", []).append({"protocol": "blackhole", "tag": "block"})
 def sni(host):
