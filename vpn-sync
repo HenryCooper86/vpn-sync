@@ -7471,7 +7471,7 @@ menu_home() {
 	E "Keep checking the ports…" "again and again, as the app does: what changed is said. Until Ctrl-C" 'reach; opt --interval SECONDS "Every how many seconds? 300 is the app'"'"'s 5 minutes; 30 or more. Empty: one time"; flags --notify "also a notification of this Mac"'
 	S "Backups" "every server into one folder: where, how often, by itself" 'tui_menu menu_backups'
 	H "This Mac"
-	E "Add a server…" "" 'server add; arg NAME "A name for it: letters, digits, - and _"; opt --host HOST "Its address: an IP or a host name. Empty when it is only reached through another server"; lit --key; argfile FILE "Its private key, like the .pem from Lightsail: type the path, or drag the file here"; opt --user USER "The user to log in as. Empty: ubuntu"; opt --port PORT "Its SSH port. Empty: 22"; opt --jump SERVER "The server it is reached through. Empty: none, it is reached directly"; opt --private-ip IP "Its private IP, when it is reached through another server. Empty: none"; opt --region REGION "Its Lightsail region, like ap-northeast-1. Empty: it is not on Lightsail"; optpick --provider "On Hetzner, DigitalOcean or Vultr? (as it is: on none of them)" hetzner digitalocean vultr; opt --provider-id ID "The provider'"'"'s id for it, when it is on one (vpn-sync cloud list shows them). Empty: none"'
+	E "Add a server…" "" 'server add; arg NAME "A name for it: letters, digits, - and _"; opt --host HOST "Its address: an IP or a host name. Empty when it is only reached through another server"; lit --key; argfile FILE "Its private key, like the .pem from Lightsail: type the path, or drag the file here"; opt --user USER "The user to log in as. Empty: ubuntu"; opt --port PORT "Its SSH port. Empty: 22"; opt --jump SERVER "The server it is reached through. Empty: none, it is reached directly"; opt --private-ip IP "Its private IP, when it is reached through another server. Empty: none"; opt --region REGION "Its Lightsail region, like ap-northeast-1. Empty: it is not on Lightsail"; opt --instance INSTANCE "Its Lightsail instance name, if different from its name here. Empty: same name"; optpick --provider "On Hetzner, DigitalOcean or Vultr? (as it is: on none of them)" hetzner digitalocean vultr; opt --provider-id ID "The provider'"'"'s id for it, when it is on one (vpn-sync cloud list shows them). Empty: none"'
 	E "Servers, listed" "name, address, user and the server each is reached through" 'server list'
 	E "A host key…" "the fingerprint a server shows, before it is added" 'server hostkey; opt --host HOST "The address of the server. Empty: it is reached through another server"; opt --port PORT "Its SSH port. Empty: 22"; opt --jump SERVER "The server it is reached through. Empty: none"; opt --private-ip IP "Its private IP, when it is reached through another server. Empty: none"'
 	S "Lightsail key" "for new addresses, start and stop, the firewall, snapshots" 'tui_menu menu_awskey'
@@ -7482,6 +7482,7 @@ menu_home() {
 	E "The Mac app…" "is it running; open it; have it quit" 'app; pick "What of the Mac app?" status open quit'
 	E "Set up completion for zsh" "adds to ~/.zshrc what makes a tab complete commands, servers and devices" 'completion install'
 	E "Completion for zsh" "those lines themselves" 'completion zsh'
+	E "Completion for bash" "those lines themselves" 'completion bash'
 	E "History" "the last commands run from this Mac, with when" 'history; maybe N "How many? Empty: 30"; flags --all "also what the app checks by itself"'
 	E "Every command" "what vpn-sync help says" 'help'
 	E "Version" "" 'version'
@@ -7804,7 +7805,7 @@ menu_entry() {
 	M_HEAD="VPN Sync › $SRV › Its entry on this Mac"
 	E "Doctor" "its key, whether it answers, its tools, services, disk, clock, memory" 'doctor "$SRV"'
 	E "What is installed" "as KEY=VALUE lines" 'server probe "$SRV"'
-	E "Edit…" "what is left empty stays as it is" 'server edit "$SRV"; opt --host HOST "Its address: an IP or a host name. Empty: as it is"; opt --user USER "The user to log in as. Empty: as it is"; optfile --key FILE "Its private key: type the path or drag the file here. Empty: as it is"; opt --port PORT "Its SSH port. Empty: as it is"; opt --alt-port PORT "The second SSH port to try, or none. Empty: as it is"; opt --jump SERVER "The server it is reached through, or none. Empty: as it is"; opt --private-ip IP "Its private IP. Empty: as it is"; opt --region REGION "Its Lightsail region, or none. Empty: as it is"; optpick --provider "On Hetzner, DigitalOcean or Vultr? none: on none of them" hetzner digitalocean vultr none; opt --provider-id ID "The provider'"'"'s id for it (vpn-sync cloud list shows them). Empty: as it is"'
+	E "Edit…" "what is left empty stays as it is" 'server edit "$SRV"; opt --host HOST "Its address: an IP or a host name. Empty: as it is"; opt --user USER "The user to log in as. Empty: as it is"; optfile --key FILE "Its private key: type the path or drag the file here. Empty: as it is"; opt --port PORT "Its SSH port. Empty: as it is"; opt --alt-port PORT "The second SSH port to try, or none. Empty: as it is"; opt --jump SERVER "The server it is reached through, or none. Empty: as it is"; opt --private-ip IP "Its private IP. Empty: as it is"; opt --region REGION "Its Lightsail region, or none. Empty: as it is"; opt --instance INSTANCE "Its Lightsail instance name, or none. Empty: as it is"; optpick --provider "On Hetzner, DigitalOcean or Vultr? none: on none of them" hetzner digitalocean vultr none; opt --provider-id ID "The provider'"'"'s id for it (vpn-sync cloud list shows them). Empty: as it is"'
 	E "Rename…" "its Desktop folder too" 'server rename "$SRV"; arg NEW "Its new name: letters, digits, - and _"'
 	E "Install the VPNs and the server tools…" "what is installed already is kept; then syncs" 'server install "$SRV"; optpick --openvpn-proto "OpenVPN over:" tcp udp; opt --openvpn-port N "OpenVPN port. Empty: 443 for TCP, 1194 for UDP"; opt --wireguard-port N "WireGuard port. Empty: 443"; opt --dns 1-7 "DNS for the devices: 1 what the server uses, 2 Google, 3 1.1.1.1, 4 OpenDNS, 5 Quad9, 6 Gcore, 7 AdGuard. Empty: 3"; opt --client NAME "The first device. Empty: client"; opt --reality-port N "Reality port, when it is installed. Empty: 8443"; flags --reality "also VLESS + Reality" --no-openvpn "without OpenVPN" --no-wireguard "without WireGuard" --no-snapshot "no cloud snapshot first"'
 	E "Export it for the iPhone…" "this server in a file for the iPhone app, sealed with a passphrase" 'iphone "$SRV"; flags --no-key "without the Lightsail key"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
@@ -8253,6 +8254,7 @@ tui_zh() {
 	'The server it is reached through, or none. Empty: as it is') REPLY='经由哪台服务器连接，或 none。留空：保持不变' ;;
 	'Its private IP. Empty: as it is') REPLY='它的内网 IP。留空：保持不变' ;;
 	'Its Lightsail region, or none. Empty: as it is') REPLY='它的 Lightsail 地区，或 none。留空：保持不变' ;;
+	'Its Lightsail instance name, or none. Empty: as it is') REPLY='它的 Lightsail 实例名称，或 none。留空：保持不变' ;;
 	'Its new name: letters, digits, - and _') REPLY='它的新名称：字母、数字、- 和 _' ;;
 	'OpenVPN over:') REPLY='OpenVPN 使用：' ;;
 	'OpenVPN port. Empty: 443 for TCP, 1194 for UDP') REPLY='OpenVPN 端口。留空：TCP 用 443，UDP 用 1194' ;;
@@ -8296,6 +8298,8 @@ tui_zh() {
 	'The server it is reached through. Empty: none, it is reached directly') REPLY='经由哪台服务器连接。留空：没有，直接连接' ;;
 	'Its private IP, when it is reached through another server. Empty: none') REPLY='它的内网 IP（经由另一台服务器连接时需要）。留空：没有' ;;
 	'Its Lightsail region, like ap-northeast-1. Empty: it is not on Lightsail') REPLY='它的 Lightsail 地区，例如 ap-northeast-1。留空：它不在 Lightsail 上' ;;
+	'Its Lightsail instance name, if different from its name here. Empty: same name') REPLY='它的 Lightsail 实例名称（若与这里的名称不同）。留空：同名' ;;
+	'Completion for bash') REPLY='bash 补全脚本' ;;
 	'The address of the server. Empty: it is reached through another server') REPLY='服务器的地址。留空：它经由另一台服务器连接' ;;
 	'The server it is reached through. Empty: none') REPLY='经由哪台服务器连接。留空：没有' ;;
 	'Is a key saved?') REPLY='保存了密钥吗？' ;;
