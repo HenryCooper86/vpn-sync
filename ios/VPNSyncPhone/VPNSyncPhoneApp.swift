@@ -163,8 +163,8 @@ extension View {
 struct LockView: View {
     @EnvironmentObject var store: Store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var unlocked: Bool { store.unlockedReveal }
+    /// Stays true after unlock until re-locked or the window is dismissed, so the icon never flips back to closed during fade-out.
+    @State private var opened = false
 
     var body: some View {
         VStack(spacing: 16) {
@@ -172,16 +172,16 @@ struct LockView: View {
                 Circle()
                     .fill(Color.green.opacity(0.16))
                     .frame(width: 96, height: 96)
-                    .scaleEffect(unlocked ? 1 : 0.5)
-                    .opacity(unlocked ? 1 : 0)
-                Image(systemName: unlocked ? "lock.open.fill" : "lock.fill")
+                    .scaleEffect(opened ? 1 : 0.5)
+                    .opacity(opened ? 1 : 0)
+                Image(systemName: opened ? "lock.open.fill" : "lock.fill")
                     .font(.system(size: 44, weight: .medium))
-                    .foregroundStyle(unlocked ? Color.green : Color.primary)
+                    .foregroundStyle(opened ? Color.green : Color.primary)
                     .contentTransition(.symbolEffect(.replace))
-                    .scaleEffect(unlocked && !reduceMotion ? 1.12 : 1)
+                    .scaleEffect(opened && !reduceMotion ? 1.12 : 1)
             }
-            .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.36, dampingFraction: 0.65), value: unlocked)
-            if store.locked || unlocked {
+            .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.36, dampingFraction: 0.65), value: opened)
+            if store.locked || opened {
                 VStack(spacing: 16) {
                     Text("VPN Sync is locked").font(.title3.weight(.semibold))
                     Button("Unlock") { store.unlock() }.buttonStyle(.borderedProminent)
@@ -193,5 +193,11 @@ struct LockView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Backdrop())
+        .onChange(of: store.unlockedReveal, initial: true) { _, now in
+            if now { opened = true }
+        }
+        .onChange(of: store.locked) { _, now in
+            if now { opened = false }
+        }
     }
 }

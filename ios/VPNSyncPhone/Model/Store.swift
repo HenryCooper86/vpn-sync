@@ -711,7 +711,7 @@ final class Store: ObservableObject {
                 self.unlockedReveal = true
                 self.unlockRevealTask?.cancel()
                 self.unlockRevealTask = Task { [weak self] in
-                    try? await Task.sleep(nanoseconds: 550_000_000)
+                    try? await Task.sleep(nanoseconds: 450_000_000)
                     guard !Task.isCancelled, let self, self.lockGeneration == gen else { return }
                     self.unlockedReveal = false
                 }
