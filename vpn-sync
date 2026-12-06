@@ -7105,7 +7105,7 @@ H() { M_ADD h "$1" "" ""; }
 T() { M_ADD t "$1" "" ""; }
 # (on Linux the menus leave out what is about the Mac app; "tui --plan" lists every entry)
 E() {
-	if [ $IS_LINUX -eq 1 ] && [ $TUI_PLAN -eq 0 ]; then case "$3" in iphone*|app|app\;*|reach*) return 0 ;; esac; fi
+	if [ $IS_LINUX -eq 1 ] && [ $TUI_PLAN -eq 0 ]; then case "$3" in iphone*|app|app\;*|reach*|'prefs notify'*|'prefs limit-notify'*|'prefs menubar'*|'prefs live'*) return 0 ;; esac; fi
 	M_ADD e "$1" "$2" "cmd $3; go"
 }
 S() { M_ADD s "$1" "$2" "$3"; }
@@ -7498,12 +7498,10 @@ menu_prefs() {
 	E "Units…" "speeds in MB/s or Mbit/s" 'prefs units; pick "bytes: MB/s. bits: Mbit/s" bytes bits'
 	E "Devices under their person…" "in vpn-sync usage and the app's list" 'prefs group; pick "Under the person they belong to?" on off'
 	E "Warn before a limit…" "the app warns then, and vpn-sync usage says near its limit" 'prefs warn; pick "At how much of a limit, in percent?" off 50 70 80 90'
-	if [ $IS_MAC -eq 1 ]; then
-		E "The app's notifications…" "on this Mac" 'prefs notify; pick "Notifications from the app?" on off'
-		E "Its notifications about limits…" "" 'prefs limit-notify; pick "Notifications about usage limits?" on off'
-		E "Limits in the menu bar…" "in the app's item there" 'prefs menubar; pick "Limits in the menu bar item?" on off'
-		E "Live monitoring in the app…" "" 'prefs live; pick "Live monitoring?" on off'
-	fi
+	E "The app's notifications…" "on this Mac" 'prefs notify; pick "Notifications from the app?" on off'
+	E "Its notifications about limits…" "" 'prefs limit-notify; pick "Notifications about usage limits?" on off'
+	E "Limits in the menu bar…" "in the app's item there" 'prefs menubar; pick "Limits in the menu bar item?" on off'
+	E "Live monitoring in the app…" "" 'prefs live; pick "Live monitoring?" on off'
 }
 
 menu_awskey() {

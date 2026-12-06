@@ -159,12 +159,13 @@ final class SSHConnection: @unchecked Sendable {
                              _ setUp: @escaping @Sendable (Channel) throws -> Void) async throws -> Channel {
         let ch = channel, loop = ch.eventLoop
         let promise = loop.makePromise(of: Channel.self), result = loop.makePromise(of: Channel.self)
+        final class OpenState: @unchecked Sendable { var finished = false; var timer: Scheduled<Void>? }
+        let state = OpenState()
         loop.execute {
             let start = NIODeadline.now(), deadline = start + timeout
-            final class OpenState: @unchecked Sendable { var finished = false; var timer: Scheduled<Void>? }
-            let state = OpenState()
             @Sendable func arm(_ at: NIODeadline) {
                 state.timer = loop.scheduleTask(deadline: at) {
+                    guard !state.finished else { return }
                     // still hearing from it: busy (a big upload), not gone
                     if at < deadline, self.ear.last > at - Self.openPatience { arm(min(deadline, at + Self.openPatience)); return }
                     state.finished = true
@@ -188,7 +189,11 @@ final class SSHConnection: @unchecked Sendable {
         return try await withTaskCancellationHandler {
             try await result.futureResult.get()
         } onCancel: {
-            loop.execute { result.fail(CancellationError()) }
+            loop.execute {
+                state.finished = true
+                state.timer?.cancel()
+                result.fail(CancellationError())
+            }
             promise.futureResult.whenSuccess { $0.close(promise: nil) }
         }
     }

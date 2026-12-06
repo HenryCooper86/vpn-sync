@@ -36,6 +36,7 @@ final class Store: ObservableObject {
     private var needsProtectedLoad = false
     private var protectedObserver: NSObjectProtocol?
     private var unlocking = false
+    private var lockGeneration = 0
     /// The network each connection was opened on.
     private var openedOn: [String: String] = [:]
     /// The app's store; nil while only a shortcut is running.
@@ -674,6 +675,7 @@ final class Store: ObservableObject {
     }
 
     func wentToBackground() {
+        lockGeneration &+= 1
         for t in stopPolls.values { t.cancel() }
         stopPolls.removeAll()
         for l in live.values { l.stop() }
@@ -691,11 +693,13 @@ final class Store: ObservableObject {
             if (err as? LAError)?.code == .passcodeNotSet { locked = false }
             return
         }
+        let gen = lockGeneration
         unlocking = true
         ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Unlock your servers")) { ok, _ in
             Task { @MainActor in
                 self.unlocking = false
-                guard ok, UIApplication.shared.applicationState == .active else { return }
+                // Face ID's callback arrives while the system sheet is dismissing (.inactive), not yet .active.
+                guard ok, self.lockGeneration == gen, UIApplication.shared.applicationState != .background else { return }
                 self.locked = false
                 for l in self.live.values { l.start() }
             }
