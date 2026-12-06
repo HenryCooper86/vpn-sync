@@ -75,6 +75,7 @@ fw() { s "iptables-save 2>/dev/null | grep -c -- '--dport $1 -j ACCEPT'; firewal
 run() {
 	local os=$1 a b l n
 	echo "== $os"; image "$os" || { echo "FAIL no image"; fails=$((fails + 1)); return; }
+	rm -f "$tmp"/lost-*
 	wipe
 	docker network create $T-a >/dev/null; docker network create --internal --subnet 11.22.33.0/24 $T-b >/dev/null          # (an address that isn't private: those are blocked)
 	docker run -d --name $T-srv --privileged --cgroupns private --network $T-a --tmpfs /run --tmpfs /tmp -v "$PWD:/repo:ro" $T-img-$os >/dev/null
@@ -194,12 +195,14 @@ for k in (\"wrong\", sys.argv[1]):
 	# (what went to the device, to the byte, and each connection once. From it, sing-box now and then says a connection
 	# ended before it has added up the request that connection carried: on GitHub's runners, 4 to 23 of 3000, and up to 6 of 500 over QUIC. Never
 	# more than was sent, and at most 3 in 100 short)
-	short() { # short "TO FROM" "TO FROM N" N
-		awk -v g="$1" -v w="$2" -v n="$3" 'BEGIN { split(g, x, " "); split(w, y, " ")
-			print (x[1] == y[1] && y[3] == n && x[2] <= y[2] && x[2] >= y[2] * 0.97) ? "yes" : "no: counted " g ", sent " w; if (x[2] != y[2]) print "     (" y[2] - x[2] " bytes from the device not counted)" > "/dev/stderr" }'
+	# short "TO FROM" "TO FROM N" N ADDON: (what it couldn't count, sing-box's last bytes, goes to $tmp/lost-ADDON: count status
+	# says the same of it below)
+	short() {
+		awk -v g="$1" -v w="$2" -v n="$3" -v f="$tmp/lost-$4" 'BEGIN { split(g, x, " "); split(w, y, " ")
+			print (x[1] == y[1] && y[3] == n && x[2] <= y[2] && x[2] >= y[2] * 0.97) ? "yes" : "no: counted " g ", sent " w; if (x[2] != y[2]) { print "     (" y[2] - x[2] " bytes from the device not counted)" > "/dev/stderr"; print y[2] - x[2] > f } }'
 	}
-	a=$(both); m=$(many shadowsocks 3000); sleep 15; ok "3000 short connections, each counted once" "$(short "$(since "$(both)" "$a")" "$m" 3000)" yes
-	a=$(both); m=$(many tuic 500); sleep 15; ok "and 500 over QUIC" "$(short "$(since "$(both)" "$a")" "$m" 500)" yes
+	a=$(both); m=$(many shadowsocks 3000); sleep 15; ok "3000 short connections, each counted once" "$(short "$(since "$(both)" "$a")" "$m" 3000 shadowsocks)" yes
+	a=$(both); m=$(many tuic 500); sleep 15; ok "and 500 over QUIC" "$(short "$(since "$(both)" "$a")" "$m" 500 tuic)" yes
 	mem=$(s 'grep -E "^Vm(HWM|RSS)" /proc/$(systemctl show -p MainPID --value vpnsync-count)/status | awk "{ print \$2 }" | paste -sd" "')
 	echo "     the counter's memory, its peak and now: $mem kB; sing-box's: $(s 'for u in hysteria2 shadowsocks tuic; do grep VmRSS /proc/$(systemctl show -p MainPID --value vpnsync-$u)/status | awk "{ print \$2 }"; done | paste -sd" "') kB"
 	ok "the counter stays small" "$(awk -v m="$mem" 'BEGIN { split(m, x, " "); print (x[1] > 0 && x[1] < 40000) ? "yes" : "no: " m }')" yes
@@ -213,7 +216,8 @@ for k in (\"wrong\", sys.argv[1]):
 	ok "which came back by itself" "$(s 'systemctl is-active vpnsync-count')" active
 	a=$(both); s 'systemctl restart vpnsync-hysteria2'; sleep 2; m=$(moved "$(slink hysteria2)" 5000000); sleep 15
 	ok "sing-box started again: counted from there, nothing twice" "$(since "$(both)" "$a")" "$m"
-	ok "nothing lost so far" "$(s 'vpn-addon count status' | awk -F'\t' '$1=="COUNTED" { print $2, $3, $5, $6 }' | paste -sd,)" "hysteria2 yes 0 0,shadowsocks yes 0 0,tuic yes 0 0"
+	ok "nothing lost so far, but the last bytes noted above" "$(s 'vpn-addon count status' | awk -F'\t' '$1=="COUNTED" { print $2, $3, $5, $6 }' | paste -sd,)" \
+		"hysteria2 yes $(cat "$tmp/lost-hysteria2" 2>/dev/null || echo 0) 0,shadowsocks yes $(cat "$tmp/lost-shadowsocks" 2>/dev/null || echo 0) 0,tuic yes $(cat "$tmp/lost-tuic" 2>/dev/null || echo 0) 0"
 	s 'vpn-addon uninstall tuic' >/dev/null 2>&1; ok "an add-on removed: the rest is still counted" "$(s 'systemctl is-active vpnsync-count; vpn-addon count status | grep -c COUNTED' | paste -sd,)" active,2
 	s 'vpn-addon install tuic' >/dev/null 2>&1; ok "one added is counted" "$(s 'vpn-usage report | grep -c UNCOUNTED; vpn-addon count status | grep -c "^COUNTED	tuic	yes"' | paste -sd,)" 0,1
 	a=$(both); m=$(moved "$(slink tuic)" 5000000); sleep 15; ok "from its start" "$(since "$(both)" "$a")" "$m"
