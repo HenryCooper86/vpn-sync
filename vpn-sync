@@ -639,12 +639,13 @@ secret_store() {
 	case "$SECRET_STORE" in either) if [ "$SECRET_ANSWERS" = 1 ]; then echo secret-tool; else echo file; fi ;; *) echo "$SECRET_STORE" ;; esac
 }
 # secret_ready: the keyring answers, when it is the one recorded; otherwise one line, and the whole command ends there, also
-# from inside a $(…) (each shell between this one and vpn-sync's own is ended too: bash 3.2 has no BASHPID, so a child says
-# which shell this is, and /proc whose child each one is)
+# from inside a $(…) (each shell between this one and vpn-sync's own is ended too: BASHPID says which shell this is, and
+# /proc whose child each one is. Only on Linux, whose bash has BASHPID; where it hasn't, a child of this shell says it, which
+# is this shell only where bash runs that child without a fork of its own)
 secret_ready() {
 	[ "$SECRET_STORE" != secret-tool ] || [ "$SECRET_ANSWERS" != 0 ] && return 0
 	printf 'vpn-sync: %s\n' "the keyring doesn't answer (it is locked, or there is no desktop session here): unlock it and run this again, or keep secrets in files from now on: VPNSYNC_SECRET_STORE=file vpn-sync …" >&2
-	local me p chain=""; me=$(sh -c 'echo $PPID'); p="$me"
+	local me p chain=""; me=${BASHPID:-$(sh -c 'echo $PPID')}; p="$me"
 	while [ -n "$p" ] && [ "$p" != "$$" ] && [ "$p" -gt 1 ] 2>/dev/null; do
 		[ "$p" = "$me" ] || chain="$chain $p"
 		p=$(sed -n 's/^.*) [A-Za-z] \([0-9][0-9]*\) .*$/\1/p' "/proc/$p/stat" 2>/dev/null)
@@ -832,7 +833,7 @@ lightsail_static_ip() {
 	local dry="${1:-}" out ip old name="vpnsync-$S_INSTANCE" sip attached
 	out=$(lightsail_call "$S_REGION" GetInstance "$(printf '{"instanceName":"%s"}' "$S_INSTANCE")") || die "couldn't read $S_NAME from Lightsail"
 	old=$(printf '%s' "$out" | json_get instance.publicIpAddress 2>/dev/null || true)
-	if printf '%s' "$out" | json_get instance.isStaticIp 2>/dev/null | grep -q true; then
+	if grep -q true <<< "$(printf '%s' "$out" | json_get instance.isStaticIp 2>/dev/null)"; then
 		info "$S_NAME already has a static IP ($old)"; echo "STATIC_IP=$old"; echo "CHANGED=no"; return 0
 	fi
 	# a static IP left over from an earlier try, not attached to anything, is used again
@@ -1036,7 +1037,7 @@ aws_cmd() {
 			done
 			echo "STATE=$state"
 			[[ "$ip" =~ $IPV4_RE ]] && echo "IP=$ip"
-			if printf '%s' "$out" | json_get instance.isStaticIp 2>/dev/null | grep -q true; then echo "STATIC_IP=yes"; else echo "STATIC_IP=no"; fi
+			if grep -q true <<< "$(printf '%s' "$out" | json_get instance.isStaticIp 2>/dev/null)"; then echo "STATIC_IP=yes"; else echo "STATIC_IP=no"; fi
 			# stopped somewhere else (the iPhone, the Lightsail console): once it boots, allow the
 			# ports it listens on
 			if [ "$cmd" = start ] && [ $wait -eq 1 ] && [ $keep -eq 0 ] && [ "$state" = running ] && [ -z "$FW_REOPENED" ]; then
@@ -2499,7 +2500,8 @@ fw_ports() { awk -F'\t' '$1=="PORT" && $2!="ssh" && $2!="ssh2" {print $2, $3, $4
 # With "open" after them, what an opening needs to know: allowed means a rule that takes the port in lets all of IPv4 in
 # (0.0.0.0/0), and all of IPv6 too (::/0) when the server has IPv6 on. Prints
 #   covered                  allowed
-#   more <portInfo JSON>     allowed for IPv4, and the JSON adds IPv6 to it (with the IPv4 sources it has)
+#   more <portInfo JSON>     allowed for IPv4, and the JSON adds IPv6 to it (with the IPv4 sources it has); a rule for
+#                            exactly this port with some IPv6 addresses of its own is restricted instead
 #   restricted <sources>     not allowed, but a rule for exactly this port lets only some addresses in: the owner's
 #                            choice, left as it is
 #   closed <portInfo JSON>   not allowed (a rule from only some addresses for a range it is in says nothing of it)
@@ -2527,6 +2529,10 @@ if sys.argv[4:] == ["open"]:
     ex = next((r for r in states if r["protocol"] == proto and r["fromPort"] == a and r["toPort"] == b), None)
     base = {"fromPort": a, "toPort": b, "protocol": proto}
     if (ok4 or (not need4 and ok6)) and (ok6 or not need6): print("covered"); sys.exit()
+    if ok4 and ex is not None and ex.get("ipv6Cidrs"):
+        # (all of IPv4, and only some IPv6 addresses for exactly this port: that IPv6 list is the owners too)
+        s = src4(ex) + ex["ipv6Cidrs"]
+        print("restricted", ", ".join(s[:3]) + (" and %d more" % (len(s) - 3) if len(s) > 3 else "")); sys.exit()
     if ok4:
         d = dict(base, ipv6Cidrs=["::/0"], cidrs=(ex or {}).get("cidrs") or ["0.0.0.0/0"])
         if (ex or {}).get("cidrListAliases"): d["cidrListAliases"] = ex["cidrListAliases"]
@@ -2864,7 +2870,7 @@ while text:
     o, end = dec.raw_decode(text); text = text[end:].strip(); docs.append(o)
 def span(port):
     port = str(port if port is not None else "").strip()
-    if port in ("", "0", "all", "1-65535", "1:65535"): return 1, 65535
+    if port.lower() in ("", "0", "all", "any", "1-65535", "1:65535"): return 1, 65535
     a, _, b = port.replace(":", "-").partition("-")
     return int(a), int(b or a)
 def ours_mark(text): return str(text or "").startswith("VPN Sync")
@@ -2876,6 +2882,7 @@ def rule(proto, a, b, ours, raw, ips, more=()):
     s = ips + more
     return {"proto": proto, "from": a, "to": b, "ours": ours, "raw": raw, "open4": o4, "open6": o6,
             "narrow": not o4 and (bool(more) or any(":" not in x for x in ips) or not o6),
+            "narrow6": not o6 and any(":" in x for x in ips),
             "src": ", ".join(s[:3]) + (" and %d more" % (len(s) - 3) if len(s) > 3 else "") if s else "no address"}
 fws, stale = [], []
 if p == "hetzner":
@@ -3042,7 +3049,8 @@ sys.exit((0 if n > 1 else 2) if isinstance(n, int) else 1)' <<< "$one" 2>/dev/nu
 # on (as on Lightsail, fw_rule)
 #   none                   no firewall of the provider guards it: nothing to do there
 #   covered                allowed already
-#   half FWID              allowed for IPv4; FWID is where its IPv6 side goes
+#   half FWID              allowed for IPv4; FWID is where its IPv6 side goes (unless a rule for exactly it lets only
+#                          some IPv6 addresses in: restricted)
 #   restricted FWID FROM   not allowed, but a rule for exactly it lets only some addresses in (FROM): the owner's choice
 #   closed FWID [4]        not allowed: FWID is where a rule for it goes (a firewall that guards only this server, if
 #                          any); 4: it is for IPv6 already (all of it), and needs no more than its IPv4 side
@@ -3067,7 +3075,11 @@ if sys.argv[3] == "close":
     print("covered" if takes else "closed " + where); sys.exit()
 ok4, ok6 = any(r["open4"] for f, r in takes), any(r["open6"] for f, r in takes)
 narrow = [(f, r) for f, r in exact if r["narrow"]]
-if ok4: print("covered" if ok6 or sys.argv[4] != "6" else "half " + where)
+narrow6 = [(f, r) for f, r in exact if r["narrow6"]]
+if ok4 and (ok6 or sys.argv[4] != "6"): print("covered")
+# (all of IPv4, and a rule for exactly this port from only some IPv6 addresses: that IPv6 list is the owners choice)
+elif ok4 and narrow6: print("restricted", narrow6[0][0]["id"], narrow6[0][1]["src"])
+elif ok4: print("half " + where)
 elif narrow: print("restricted", narrow[0][0]["id"], narrow[0][1]["src"])
 else: print("closed", where, *(["4"] if ok6 else []))' "$1" "$2" "${3:-open}" "$([ ! -f "$CONFIG_DIR/$S_NAME.ipv6" ] || echo 6)" <<< "$CFW"
 }
@@ -4496,7 +4508,7 @@ speed_cmd() {
 	local mine; mine=$(local_ipv4s)
 	for t in $S_TUNNELS; do
 		local net="${t%.*}."
-		printf '%s\n' "$mine" | grep -q "^${net//./\\.}" || continue
+		grep -q "^${net//./\\.}" <<< "$mine" || continue
 		case "$t" in 10.8.*) vpn=openvpn ;; 10.7.*) vpn=wireguard ;; *) vpn=vpn ;; esac
 		if ssh_run direct "$t" true </dev/null 2>/dev/null; then
 			speed_path direct "$t" "$vpn" "$down" "$up" || true

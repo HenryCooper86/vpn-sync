@@ -13,11 +13,11 @@ enum CloudJSON {
         if let n = v as? NSNumber, n.doubleValue == n.doubleValue.rounded() { return String(n.int64Value) }
         return nil
     }
-    /// A rule's ports "443", "8000-8100" or "8000:8100" as numbers; none, "0" or "all" is every port. Nil: not a port.
+    /// A rule's ports "443", "8000-8100" or "8000:8100" as numbers; none, "0", "all" or "any" (Hetzner's word) is every port. Nil: not a port.
     static func span(_ port: Any?) -> (Int, Int)? {
         var s = ""
         if let t = port as? String { s = t.trimmingCharacters(in: .whitespaces) } else if let n = num(port) { s = String(Int(n)) }
-        if ["", "0", "all", "1-65535", "1:65535"].contains(s) { return (1, 65535) }
+        if ["", "0", "all", "any", "1-65535", "1:65535"].contains(s.lowercased()) { return (1, 65535) }
         let p = s.replacingOccurrences(of: ":", with: "-").split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
         guard let a = Int(p[0]), let b = p.count > 1 ? Int(p[1]) : a, a >= 1, a <= b, b <= 65535 else { return nil }
         return (a, b)

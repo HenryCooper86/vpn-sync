@@ -520,8 +520,8 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         var count = 0
         let many = ok(run { try await CloudJSON.pages(first: 1) { n in count += 1; return ([["n": n]], n + 1) } })
         check("at most 100 pages", [count, many?.count ?? 0], [100, 100])
-        check("ports", [CloudJSON.span("443")?.1, CloudJSON.span("8000-8100")?.0, CloudJSON.span("8000:8100")?.1, CloudJSON.span(nil)?.1, CloudJSON.span("0")?.1, CloudJSON.span("all")?.0],
-              [443, 8000, 8100, 65535, 65535, 1])
+        check("ports", [CloudJSON.span("443")?.1, CloudJSON.span("8000-8100")?.0, CloudJSON.span("8000:8100")?.1, CloudJSON.span(nil)?.1, CloudJSON.span("0")?.1, CloudJSON.span("all")?.0, CloudJSON.span("any")?.1],
+              [443, 8000, 8100, 65535, 65535, 1, 65535])
         check("not ports", [CloudJSON.span("x") == nil, CloudJSON.span("9-3") == nil, CloudJSON.span("70000") == nil], [true, true, true])
     }
 
@@ -1023,6 +1023,10 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("questions: the install's own code, both outputs", [end?.code == 0, end?.out == install + "opened\n"], [true, true])
         (end, asked) = questions(["server", "install", "tokyo"], first: (0, install), yes: ["7"], answers: [(1, "failed\n")])
         check("questions: a run again that fails", end?.code, 1)
+        // a start after Stop and Close Ports for All: the ports it closed in that firewall stay closed without a yes, so it asks
+        (end, asked) = questions(["cloud", "start", "tokyo", "--wait"], first: (0, "  ! couldn't open UDP 51820 in the Hetzner firewall\n" + a),
+                                 yes: ["7"], answers: [(0, "opened\n")])
+        check("questions: a start asks, and runs vpn-sync ports open", [asked.questions, asked.runs], [["7 opens "], ["ports open tokyo | 7"]])
         // what asks nothing: a stop (its ports stay open there), an uninstall, a failed command; one given a yes before
         for args in [["cloud", "stop", "tokyo"], ["server", "uninstall", "tokyo", "--yes"]] {
             (end, asked) = questions(args, first: (0, a), yes: ["7"], answers: [])

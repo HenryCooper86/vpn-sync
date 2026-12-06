@@ -173,7 +173,9 @@ switch() { # switch IP [NEW SETTINGS]: without settings, off
 	all_there "$ip" || { echo "vpn-ddns: not every profile and link has $(profile_host "$ip") after that" >&2; exit 1; }
 	trap - EXIT INT TERM HUP; rm -rf "${SNAP:?}"; SNAP=""
 }
-all_there() { "$SBIN/vpn-endpoint-sync" --dry-run --ip "$1" 2>/dev/null | grep -q '^up to date: all configs use '; }
+# (grep reads to the end: one that stopped at the line would leave vpn-endpoint-sync writing to nothing, which with SIGPIPE
+# ignored here fails it, and pipefail would take that for a profile that isn't right)
+all_there() { "$SBIN/vpn-endpoint-sync" --dry-run --ip "$1" 2>/dev/null | grep '^up to date: all configs use ' >/dev/null; }
 back() {
 	local rc=$? ip
 	[[ -n "$SNAP" ]] || return 0

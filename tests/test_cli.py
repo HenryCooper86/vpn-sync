@@ -1403,6 +1403,11 @@ class Firewall(CLI_):
         rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out)
         self.assertEqual(self.opened()[-1], {"fromPort": 8445, "toPort": 8445, "protocol": "udp", "ipv6Cidrs": ["::/0"], "cidrs": ["0.0.0.0/0"]})
         self.assertIn("Lightsail firewall: opened UDP 8445 for IPv6 too (tuic)", out); self.assertNotIn(8444, [i["fromPort"] for i in self.opened()])
+        # all of IPv4, and only some IPv6 addresses: that IPv6 list is the owner's, left as it is (never made ::/0)
+        self.put(self.fake + "/aws.log", ""); self.aws({"get-instance-port-states": {"portStates": [rule("tcp", 443), dict(rule("udp", 51820), ipv6Cidrs=["2001:db8::/32"])]}})
+        rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn(443, [i["fromPort"] for i in self.opened()]); self.assertNotIn(51820, [i["fromPort"] for i in self.opened()])
+        self.assertIn("UDP 51820 is allowed only from 0.0.0.0/0, 2001:db8::/32 in the Lightsail firewall: left as it is", out)
         # a port move to a port the owner narrowed: said before anything changes, once, and the move goes on
         os.remove(self.conf + "/tokyo.ipv6"); self.put(self.fake + "/aws.log", "")
         self.aws({"get-instance-port-states": {"portStates": [rule("udp", 51820), narrow("udp", 51999, cidrs=["203.0.113.7/32"])]}})
@@ -1940,18 +1945,22 @@ class Cloud(CLI_):
                                       {"direction": "in", "protocol": "udp", "port": "51820", "source_ips": ["0.0.0.0/0", "::/0"], "description": "VPN Sync: WireGuard"}])
         self.assertEqual([r["port"] for r in closed], ["22", "443"]); self.assertIn("Hetzner firewall: opened UDP 51999", out); self.assertIn("Hetzner firewall: closed UDP 51820", out)
         # rules of other kinds (out, ICMP, ESP, GRE) go back as they are, every time
+        # (and a rule for every TCP port from a few addresses: "any" is Hetzner's word for every port; it covers the port only as
+        # part of a wider range, so it says nothing about it)
         others = [{"direction": "out", "protocol": "tcp", "port": "any", "source_ips": [], "destination_ips": ["0.0.0.0/0", "::/0"], "description": "web out"},
+                  {"direction": "in", "protocol": "tcp", "port": "any", "source_ips": ["198.51.100.0/24"], "destination_ips": [], "description": "office"},
                   {"direction": "in", "protocol": "icmp", "port": None, "source_ips": ["0.0.0.0/0", "::/0"], "destination_ips": [], "description": None},
                   {"direction": "in", "protocol": "esp", "port": None, "source_ips": ["198.51.100.0/24"], "destination_ips": [], "description": "ipsec"},
                   {"direction": "in", "protocol": "gre", "port": None, "source_ips": ["198.51.100.9/32"], "destination_ips": [], "description": None}]
         sent = [{"direction": "out", "protocol": "tcp", "port": "any", "destination_ips": ["0.0.0.0/0", "::/0"], "description": "web out"},
+                {"direction": "in", "protocol": "tcp", "port": "any", "source_ips": ["198.51.100.0/24"], "description": "office"},
                 {"direction": "in", "protocol": "icmp", "source_ips": ["0.0.0.0/0", "::/0"]},
                 {"direction": "in", "protocol": "esp", "source_ips": ["198.51.100.0/24"], "description": "ipsec"}, {"direction": "in", "protocol": "gre", "source_ips": ["198.51.100.9/32"]}]
-        self.ports_moves(); self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw(others[:2] + [hzrule("udp", 51820, "VPN Sync: WireGuard")] + others[2:]),
+        self.ports_moves(); self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw(others[:3] + [hzrule("udp", 51820, "VPN Sync: WireGuard")] + others[3:]),
                                         "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {"actions": []}}})
         rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
         opened, closed = self.set_rules()
-        self.assertEqual([r for r in opened if r["protocol"] not in ("tcp", "udp") or r["direction"] == "out"], sent); self.assertEqual(closed, sent)
+        self.assertEqual([r for r in opened if r["protocol"] not in ("tcp", "udp") or r["direction"] == "out" or r["port"] == "any"], sent); self.assertEqual(closed, sent)
         # a rule someone else made is left, and said so
         self.ports_moves(); self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22), hzrule("udp", 51820, "mine"), hzrule("udp", 51999)])})
         rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out); self.assertEqual(self.set_rules(), [])
@@ -2172,6 +2181,10 @@ class Cloud(CLI_):
         self.cloud(dict(answers, **{"GET /firewalls/7": hzfw([hzrule("tcp", 22), dict(hzrule("tcp", 443), source_ips=["0.0.0.0/0"])])}))
         rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("Hetzner firewall: opened TCP 443 for IPv6 too (OpenVPN)", out)
         self.assertEqual([r[-1] for r in self.set_rules()], [{"description": "VPN Sync: OpenVPN", "direction": "in", "protocol": "tcp", "port": "443", "source_ips": ["::/0"]}])
+        # all of IPv4, and only some IPv6 addresses: that IPv6 list is the owner's, left as it is (no ::/0 rule beside it)
+        self.cloud(dict(answers, **{"GET /firewalls/7": hzfw([hzrule("tcp", 22), dict(hzrule("tcp", 443), source_ips=["0.0.0.0/0", "2001:db8::/32"])])}))
+        rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out); self.assertEqual(self.set_rules(), [])
+        self.assertIn("TCP 443 is allowed only from 0.0.0.0/0, 2001:db8::/32 in the Hetzner firewall “fw-7”: left as it is", out)
         os.remove(self.conf + "/tokyo.ipv6")
         # a port move to one the owner narrowed: said before anything changes, once; nothing added; the move goes on
         self.ports_moves(); self.cloud(dict(answers, **{"GET /firewalls/7": hzfw([hzrule("tcp", 22), hzrule("udp", 51820, "VPN Sync: WireGuard"), dict(hzrule("udp", 51999), source_ips=["203.0.113.7/32"])])}))

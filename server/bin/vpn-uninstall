@@ -149,7 +149,7 @@ done
 if [[ -s /run/vpn-sync-caps ]] && command -v tc >/dev/null; then       # (the interfaces vpn-usage set caps on; its qdisc has the handle 5653:)
 	while IFS=$'\t' read -r k i _; do
 		[[ "$k" == I && "$i" =~ ^[A-Za-z0-9_.-]{1,15}$ && -e "/sys/class/net/$i" ]] || continue
-		if tc qdisc show dev "$i" 2>/dev/null | grep -qF "qdisc htb 5653: root"; then tc qdisc del dev "$i" root 2>/dev/null || true; fi
+		if grep -qF "qdisc htb 5653: root" <<< "$(tc qdisc show dev "$i" 2>/dev/null)"; then tc qdisc del dev "$i" root 2>/dev/null || true; fi
 		tc filter del dev "$i" ingress pref 22099 2>/dev/null || true; tc filter del dev "$i" ingress pref 22100 2>/dev/null || true
 		if [[ -z "$(tc filter show dev "$i" ingress 2>/dev/null)" ]]; then tc qdisc del dev "$i" ingress 2>/dev/null || true; fi
 	done < /run/vpn-sync-caps
