@@ -656,10 +656,12 @@ struct EditServerSheet: View {
         var args = ["server", "edit", name, "--host", info.host, "--user", info.user, "--port", info.port,
                     "--jump", useJump ? info.jump : "none"]
         if useJump { args += ["--private-ip", info.privateIP] }
-        // one cloud at a time: Lightsail by its region (empty clears it), the others by the provider's id; none clears both
+        // one cloud at a time: Lightsail by its region (none clears it, the word the menus take too), the others by the provider's id;
+        // none clears both
         let was = ServerInfo(name: name).provider
         if info.provider.isEmpty || info.provider == "lightsail" {
-            args += ["--region", info.provider.isEmpty ? "" : info.region.trimmingCharacters(in: .whitespaces)]
+            let region = info.provider.isEmpty ? "" : info.region.trimmingCharacters(in: .whitespaces)
+            args += ["--region", region.isEmpty ? "none" : region]
             if !was.isEmpty && was != "lightsail" { args += ["--provider", "none"] }
         } else {
             args += ["--provider", info.provider, "--provider-id", info.providerID]
