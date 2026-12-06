@@ -6,13 +6,40 @@ struct ServersStack: View {
     @EnvironmentObject var store: Store
     @State private var path = NavigationPath()
     @State private var settings = false
+    @State private var multiLinks = false
+    @State private var probing = false
     @ObservedObject private var router = Router.shared
+
+    private var ranked: [ServerRank] {
+        ServerRank.rank(store.servers.map { ($0.name, store.live[$0.name]?.reach) })
+    }
+    private var bestServer: ServerRank? {
+        ranked.first { $0.reachable && $0.openVPNs > 0 } ?? ranked.first { $0.reachable }
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     ServersSummary()
+                    if let best = bestServer, store.servers.count >= 2 {
+                        Button { path.append(best.server) } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "checkmark.seal.fill").foregroundStyle(.green)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Best right now: \(best.server)").font(.subheadline.weight(.semibold))
+                                    Text(best.blocked > 0
+                                         ? String(localized: "\(best.latencyMs.map { "\($0) ms" } ?? "–") · \(best.blocked) port blocked")
+                                         : String(localized: "\(best.latencyMs.map { "\($0) ms" } ?? "–") · all ports open"))
+                                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                            }
+                            .card(16, padding: 12)
+                        }
+                        .buttonStyle(.plain)
+                    }
                     ForEach(store.servers) { s in
                         if let live = store.live[s.name] {
                             NavigationLink(value: s.name) { ServerCard(server: s, live: live) }
@@ -26,6 +53,21 @@ struct ServersStack: View {
             .background(Backdrop())
             .navigationTitle("VPN Sync")
             .toolbar {
+                if store.servers.count >= 2 {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button(probing ? String(localized: "Probing…") : String(localized: "Best Server Now"), systemImage: "gauge.with.dots.needle.67percent") {
+                                Task { await probeAll() }
+                            }
+                            .disabled(probing)
+                            Button("Multi-Server Links…", systemImage: "link.badge.plus") { multiLinks = true }
+                        } label: {
+                            if probing { ProgressView().controlSize(.small) }
+                            else { Image(systemName: "ellipsis.circle") }
+                        }
+                        .accessibilityLabel("All-server tools")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { settings = true } label: { Image(systemName: "gearshape") }
                         .accessibilityLabel("Settings")
@@ -36,17 +78,27 @@ struct ServersStack: View {
                 else { GoneView() }          // removed, or renamed by an import, while it was open
             }
             .sheet(isPresented: $settings) { SettingsView() }
-            .onChange(of: store.pendingImport) { _, d in if d != nil { settings = false } }     // the import sheet is next
+            .sheet(isPresented: $multiLinks) { MultiServerLinksSheet() }
+            .onChange(of: store.pendingImport) { _, d in if d != nil { settings = false; multiLinks = false } }     // the import sheet is next
             .refreshable { for l in store.live.values { l.restart() } }
             .onAppear { openRequestedScreen() }
             .onChange(of: router.server, initial: true) { _, name in
                 guard let name else { return }
                 router.server = nil
                 guard store.server(name) != nil else { return }
-                settings = false
+                settings = false; multiLinks = false
                 path = NavigationPath(); path.append(name)
             }
         }
+    }
+
+    private func probeAll() async {
+        probing = true
+        let lives = store.servers.compactMap { store.live[$0.name] }
+        await withTaskGroup(of: Void.self) { g in
+            for l in lives { g.addTask { await l.checkReach() } }
+        }
+        probing = false
     }
 
     /// Test hook (DEBUG): -screen ServerName opens that server at launch, -screen settings opens
@@ -72,9 +124,18 @@ struct ServersSummary: View {
 
     var body: some View {
         let n = store.onlineEverywhere, a = store.limitAttention
+        let down = store.live.values.reduce(0.0) { $0 + $1.rates.values.reduce(0) { $0 + $1.down } }
+        let up = store.live.values.reduce(0.0) { $0 + $1.rates.values.reduce(0) { $0 + $1.up } }
         return VStack(alignment: .leading, spacing: 4) {
-            Text(String(localized: "\(devicesPhrase(n)) online on \(serversPhrase(store.servers.count))"))
-                .font(.subheadline).foregroundStyle(.secondary)
+            HStack {
+                Text(String(localized: "\(devicesPhrase(n)) online on \(serversPhrase(store.servers.count))"))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if down > 0 || up > 0 {
+                    Spacer()
+                    Text("↓ \(formatRate(down)) · ↑ \(formatRate(up))")
+                        .font(.caption.weight(.medium)).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
             if a.paused + a.near > 0 {
                 Label([a.paused > 0 ? String(localized: "\(a.paused) paused") : nil, a.near > 0 ? String(localized: "\(a.near) at \(store.warnAt)% or more") : nil]
                         .compactMap { $0 }.joined(separator: clauseSep), systemImage: a.paused > 0 ? "pause.circle.fill" : "gauge.with.dots.needle.67percent")
@@ -106,7 +167,16 @@ struct ServerCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(server.name).font(.title3.weight(.semibold))
+                    HStack(spacing: 6) {
+                        Text(server.name).font(.title3.weight(.semibold))
+                        if let ms = live.reach?.bestLatencyMs {
+                            Text("\(ms) ms")
+                                .font(.caption2.weight(.semibold)).monospacedDigit()
+                                .foregroundStyle((live.reach?.silent.isEmpty ?? true) ? .green : .orange)
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(((live.reach?.silent.isEmpty ?? true) ? Color.green : Color.orange).opacity(0.14), in: Capsule())
+                        }
+                    }
                     Text(linkText).font(.caption).foregroundStyle(linkColor)
                 }
                 Spacer()

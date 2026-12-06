@@ -30,6 +30,8 @@ final class ServerWatcher {
     private(set) var addons: [AddonInfo] = []
     private(set) var health: ServerHealth?
     private(set) var healthHistory: [HealthPoint] = []     // CPU/RAM/load, last 15 minutes
+    private(set) var linkQualityHistory: [LinkQualityPoint] = []  // TCP retransmit %, last 15 minutes
+    private var prevNetCounters: NetCounters?
     /// Restart needed, security updates, newer versions (UPKEEP lines, every ~5 min)
     private(set) var upkeep: ServerUpkeep?
     private(set) var upkeepTime = Date.distantPast
@@ -210,6 +212,14 @@ final class ServerWatcher {
             healthHistory.append(HealthPoint(time: s.time, cpu: h.cpu, memFraction: h.memFraction, load: h.load))
             let cutoff = s.time.addingTimeInterval(-900)
             if let i = healthHistory.firstIndex(where: { $0.time >= cutoff }), i > 0 { healthHistory.removeFirst(i) }
+        }
+        if let nc = s.netCounters {
+            if let prev = prevNetCounters, let pt = LinkQualityPoint.between(prev, nc, at: s.time) {
+                linkQualityHistory.append(pt)
+                let cutoff = s.time.addingTimeInterval(-900)
+                if let i = linkQualityHistory.firstIndex(where: { $0.time >= cutoff }), i > 0 { linkQualityHistory.removeFirst(i) }
+            }
+            prevNetCounters = nc
         }
         if let u = s.upkeep { upkeep = u; upkeepTime = Date() }
         for (n, v) in s.devInfo { devInfo[n] = v }

@@ -201,6 +201,13 @@ struct UsageState: Equatable {
     var hours: [String: InternetHours] = [:]
     /// VPNs on this server whose data isn't in any of these numbers (reality, or an add-on).
     var uncounted: [String] = []
+    /// Today's hourly VPN traffic buckets (0...23), from HOUR lines in vpn-usage.
+    var hourly: [Int: HourTraffic] = [:]
+
+    /// All 24 hours (0...23), filling zeroes where no traffic was recorded.
+    var hourlySeries: [HourTraffic] {
+        (0..<24).map { h in hourly[h] ?? HourTraffic(hour: h, down: 0, up: 0) }
+    }
 
     /// The sing-box add-ons: counted once counting is switched on for the server (vpn-addon count).
     static let countable: Set<String> = ["hysteria2", "shadowsocks", "tuic"]
@@ -352,6 +359,10 @@ struct UsageState: Equatable {
             if let h = InternetHours(spec: f[2]) { hours[f[1]] = h }
         case "UNCOUNTED" where f.count >= 2:
             uncounted.append(f[1])
+        case "HOUR" where f.count >= 4:
+            if let h = Int(f[1]), (0...23).contains(h) {
+                hourly[h] = HourTraffic(hour: h, down: n(2), up: n(3))
+            }
         default:
             return false
         }
@@ -366,5 +377,63 @@ struct UsageState: Equatable {
             if seen { _ = u.apply(f) }
         }
         return seen ? u : nil
+    }
+}
+
+/// CSV / JSON exporter for traffic & usage reports (30-day daily traffic, hourly buckets, and per-device usage).
+enum TrafficExport {
+    private static func csvEscape(_ s: String) -> String {
+        if s.contains(",") || s.contains("\"") || s.contains("\n") {
+            return "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return s
+    }
+
+    static func csv(server: String, days: [DayTraffic], usage: UsageState?) -> String {
+        var lines: [String] = ["# VPN Sync Traffic Report — \(server)"]
+        if let u = usage, !u.usage.isEmpty {
+            lines.append("")
+            lines.append("# Device Usage (bytes)")
+            lines.append("device,person,today_down,today_up,today_total,month_down,month_up,month_total")
+            for (name, du) in u.usage.sorted(by: { $0.value.month > $1.value.month }) {
+                let person = u.person[name] ?? ""
+                lines.append("\(csvEscape(name)),\(csvEscape(person)),\(du.todayDown),\(du.todayUp),\(du.today),\(du.monthDown),\(du.monthUp),\(du.month)")
+            }
+        }
+        if let u = usage, !u.hourly.isEmpty {
+            lines.append("")
+            lines.append("# Hourly Traffic Today (bytes)")
+            lines.append("hour,down,up,total")
+            for h in u.hourlySeries {
+                lines.append("\(h.label),\(h.down),\(h.up),\(h.total)")
+            }
+        }
+        if !days.isEmpty {
+            lines.append("")
+            lines.append("# Server Traffic Per Day (bytes)")
+            lines.append("day,in_bytes,out_bytes,total_bytes")
+            for d in days.sorted(by: { $0.day < $1.day }) {
+                lines.append("\(d.day),\(d.rx),\(d.tx),\(d.total)")
+            }
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    static func json(server: String, days: [DayTraffic], usage: UsageState?) -> String {
+        var root: [String: Any] = ["server": server, "exported_at": ISO8601DateFormatter().string(from: Date())]
+        if let u = usage {
+            root["day"] = u.day
+            root["devices"] = u.usage.sorted(by: { $0.value.month > $1.value.month }).map { name, du -> [String: Any] in
+                ["name": name, "person": u.person[name] ?? "", "today_down": du.todayDown, "today_up": du.todayUp,
+                 "month_down": du.monthDown, "month_up": du.monthUp]
+            }
+            if !u.hourly.isEmpty {
+                root["hourly"] = u.hourlySeries.map { ["hour": $0.label, "down": $0.down, "up": $0.up, "total": $0.total] as [String: Any] }
+            }
+        }
+        root["daily"] = days.sorted(by: { $0.day < $1.day }).map { ["day": $0.day, "in": $0.rx, "out": $0.tx, "total": $0.total] as [String: Any] }
+        guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]),
+              let str = String(data: data, encoding: .utf8) else { return "{}\n" }
+        return str + "\n"
     }
 }

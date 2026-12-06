@@ -122,3 +122,251 @@ struct SetupLinkSheet: View {
         copied = true
     }
 }
+
+/// One-tap temporary guest pass: creates a device, sets its last day and optional data cap,
+/// and makes a 24-hour one-time setup link (or shows its WireGuard QR code if subscriptions are off).
+struct GuestPassSheet: View {
+    @EnvironmentObject var m: Model
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name = ""
+    @State private var label = ""
+    @State private var days = 7
+    @State private var capGB = 10
+    @State private var working = false
+    @State private var stepText = ""
+    @State private var error: String?
+    @State private var createdName: String?
+    @State private var setupLink: String?
+    @State private var copied = false
+
+    private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var nameProblem: String? {
+        if cleanName.isEmpty { return nil }
+        if cleanName.range(of: #"^[A-Za-z0-9_][A-Za-z0-9_-]{0,14}$"#, options: .regularExpression) == nil {
+            return String(localized: "Use 1–15 letters, numbers, - or _, not starting with -.")
+        }
+        if m.allDeviceNames.contains(where: { $0.lowercased() == cleanName.lowercased() }) {
+            return String(localized: "\(cleanName) already exists.")
+        }
+        return nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Guest Pass").font(.system(size: 22, weight: .bold, design: .rounded))
+            if let created = createdName {
+                readyView(created)
+            } else {
+                formView
+            }
+        }
+        .padding(24)
+        .frame(width: 460)
+        .glassSheet()
+        .onAppear {
+            if name.isEmpty { name = GuestPass.nextName(existing: Array(m.allDeviceNames)) }
+        }
+    }
+
+    @ViewBuilder private var formView: some View {
+        Text("Creates a temporary device on \(m.server) with an automatic last day, optional data limit, and a one-time setup link to share.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Device name").font(.callout).foregroundStyle(.secondary).frame(width: 96, alignment: .leading)
+                TextField("guest-1", text: $name).textFieldStyle(.roundedBorder)
+            }
+            if let p = nameProblem { Text(p).font(.caption).foregroundStyle(.red) }
+            HStack {
+                Text("Label").font(.callout).foregroundStyle(.secondary).frame(width: 96, alignment: .leading)
+                TextField("Optional, e.g. Visitor's iPhone", text: $label).textFieldStyle(.roundedBorder)
+            }
+            HStack {
+                Text("Duration").font(.callout).foregroundStyle(.secondary).frame(width: 96, alignment: .leading)
+                Picker("Duration", selection: $days) {
+                    Text("Today").tag(0); Text("3 days").tag(3); Text("7 days").tag(7); Text("30 days").tag(30)
+                }
+                .pickerStyle(.segmented).labelsHidden()
+            }
+            HStack {
+                Text("Data cap").font(.callout).foregroundStyle(.secondary).frame(width: 96, alignment: .leading)
+                Picker("Data cap", selection: $capGB) {
+                    Text("None").tag(0); Text("5 GB").tag(5); Text("10 GB").tag(10); Text("25 GB").tag(25); Text("50 GB").tag(50)
+                }
+                .pickerStyle(.segmented).labelsHidden()
+            }
+        }
+        Text("Pauses automatically at midnight after \(ServerDay.label(GuestPass.lastDay(days: days)))\(capGB > 0 ? String(localized: " or at \(capGB) GB") : "").")
+            .font(.caption).foregroundStyle(.secondary)
+        if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+        HStack {
+            if working { ProgressView().controlSize(.small); Text(stepText).font(.caption).foregroundStyle(.secondary) }
+            Spacer()
+            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
+            Button("Create Guest Pass") { Task { await create() } }
+                .keyboardShortcut(.defaultAction).glassButton(prominent: true)
+                .disabled(working || cleanName.isEmpty || nameProblem != nil || m.busy)
+        }
+    }
+
+    @ViewBuilder private func readyView(_ device: String) -> some View {
+        VStack(spacing: 12) {
+            Label("\(device) is ready", lucide: "circle-check", size: 15)
+                .font(.headline).foregroundStyle(.green)
+            Text("Expires after \(ServerDay.label(GuestPass.lastDay(days: days)))\(capGB > 0 ? String(localized: " · \(capGB) GB cap") : "").")
+                .font(.callout).foregroundStyle(.secondary)
+            if let link = setupLink {
+                if let img = qrImage(link, size: 200) {
+                    Image(nsImage: img).interpolation(.none).resizable().frame(width: 200, height: 200)
+                        .padding(10).background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .padding(6).glassPanel(20)
+                }
+                Text(link).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                    .lineLimit(1).truncationMode(.middle).frame(maxWidth: 400)
+                Button { Outside.copy(link); copied = true } label: {
+                    Label(copied ? String(localized: "Copied") : String(localized: "Copy Setup Link"), lucide: "copy", size: 12)
+                }
+                .glassButton(prominent: true)
+            } else if let dev = m.devices.first(where: { $0.name == device }), let qr = dev.qr, let img = NSImage(contentsOf: qr) {
+                Image(nsImage: img).interpolation(.none).resizable().frame(width: 200, height: 200)
+                    .padding(10).background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(6).glassPanel(20)
+                Text("WireGuard QR code (turn on Subscriptions to generate one-time setup links).")
+                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            } else {
+                Text("Profiles are saved to your Desktop folder.").font(.callout).foregroundStyle(.secondary)
+            }
+            if let error { Text(error).font(.caption).foregroundStyle(.orange).multilineTextAlignment(.center) }
+            Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func create() async {
+        let srv = m.server, dev = cleanName
+        working = true; error = nil
+        stepText = String(localized: "Creating \(dev)…")
+        if let err = await m.changeDevices(adding: true, [dev]) {
+            working = false; error = err; return
+        }
+        stepText = String(localized: "Setting last day…")
+        var notes: [String] = []
+        if let err = await m.saveExpiry(dev, server: srv, GuestPass.lastDay(days: days)) { notes.append(err) }
+        if capGB > 0 {
+            stepText = String(localized: "Setting data cap…")
+            let lim = UsageLimit(daily: 0, monthly: Int64(capGB) * 1_073_741_824, pauses: true)
+            if let err = await m.saveLimit(dev, server: srv, lim) { notes.append(err) }
+        }
+        let cleanLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanLabel.isEmpty {
+            _ = await m.runCLI(["label", srv, dev, cleanLabel], quiet: true)
+            await m.refreshUsage(srv)
+        }
+        stepText = String(localized: "Making setup link…")
+        let (code, out) = await m.runCLI(["sub", srv, "invite", dev, "--hours", "24"], quiet: true)
+        if code == 0, let addr = SetupLink.address(in: out) { setupLink = addr }
+        working = false
+        if !notes.isEmpty { error = notes.joined(separator: " ") }
+        createdName = dev
+    }
+}
+
+/// Combines a device's Reality / add-on VPN share links across every synced server into one
+/// multi-server list ready to paste into Shadowrocket, Hiddify, Streisand or V2Box.
+struct MultiServerLinksSheet: View {
+    @EnvironmentObject var m: Model
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var loading = true
+    @State private var byDevice: [String: [(server: String, links: [String])]] = [:]
+    @State private var picked = ""
+    @State private var copied = false
+
+    private var deviceNames: [String] {
+        byDevice.keys.sorted { a, b in
+            let ca = byDevice[a]?.count ?? 0, cb = byDevice[b]?.count ?? 0
+            if ca != cb { return ca > cb }
+            return a.localizedStandardCompare(b) == .orderedAscending
+        }
+    }
+    private var combined: [String] { GuestPass.combineLinks(byDevice[picked] ?? []) }
+    private var serverCount: Int { byDevice[picked]?.count ?? 0 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Multi-Server Links").font(.system(size: 22, weight: .bold, design: .rounded))
+            Text("Combines one device's Reality, Hysteria2, Shadowsocks and TUIC links across all of your synced servers so you can import every server in one paste.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if loading {
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading synced server folders…").foregroundStyle(.secondary) }
+            } else if deviceNames.isEmpty {
+                Text("No Reality or add-on links found in your synced Desktop folders. Sync your servers first.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else {
+                HStack(spacing: 10) {
+                    Text("Device").font(.callout).foregroundStyle(.secondary)
+                    Picker("Device", selection: $picked) {
+                        ForEach(deviceNames, id: \.self) { n in
+                            let c = byDevice[n]?.count ?? 0
+                            Text("\(n) (\(c == 1 ? String(localized: "1 server") : String(localized: "\(c) servers")))").tag(n)
+                        }
+                    }
+                    .labelsHidden()
+                    Spacer()
+                }
+                let lines = combined
+                Text(String(localized: "\(lines.count) links across \(serverCount == 1 ? String(localized: "1 server") : String(localized: "\(serverCount) servers"))"))
+                    .font(.callout.weight(.medium))
+                ScrollView {
+                    Text(lines.joined(separator: "\n"))
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: 140)
+                .padding(10)
+                .glassPanel(12)
+            }
+            HStack {
+                if !combined.isEmpty {
+                    Button { Outside.copy(combined.joined(separator: "\n")); copied = true } label: {
+                        Label(copied ? String(localized: "Copied") : String(localized: "Copy All Links"), lucide: "copy", size: 12)
+                    }
+                    .glassButton(prominent: true)
+                }
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 520)
+        .glassSheet()
+        .task { await scan() }
+        .onChange(of: picked) { copied = false }
+    }
+
+    private func scan() async {
+        let servers = m.servers
+        let found = await Task.detached(priority: .userInitiated) { () -> [String: [(server: String, links: [String])]] in
+            var result: [String: [(server: String, links: [String])]] = [:]
+            for s in servers {
+                let state = configDir.appendingPathComponent("\(s).last-ip")
+                let ip = (try? String(contentsOf: state, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let folder = Model.findFolder(server: s, lastIP: ip)
+                let devs = Model.loadDevices(in: folder)
+                for d in devs {
+                    var urls: [URL] = []
+                    if let r = d.reality { urls.append(r) }
+                    for l in d.links where l.addon != Device.amnezia { urls.append(l.file) }
+                    let lines = urls.flatMap { ((try? String(contentsOf: $0, encoding: .utf8)) ?? "").split(whereSeparator: \.isNewline).map(String.init) }
+                    if !lines.isEmpty { result[d.name, default: []].append((s, lines)) }
+                }
+            }
+            return result
+        }.value
+        byDevice = found
+        picked = deviceNames.first ?? ""
+        loading = false
+    }
+}

@@ -1282,5 +1282,31 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("UsageState.totalUsage sums devices", [us.totalUsage.today, us.totalUsage.month], [225, 2150])
         let pMonth = us.personRows(byMonth: true)
         check("UsageState.personRows groups person + unassigned", pMonth.map { "\($0.name ?? "other"):\($0.deviceCount):\($0.usage.month)" }, ["Alex:2:1600", "other:1:550"])
+        // GuestPass helpers & Multi-Server link combiner
+        check("GuestPass.nextName picks first free", GuestPass.nextName(existing: ["Guest-1", "guest-2", "tv"]), "guest-3")
+        let combined = GuestPass.combineLinks([
+            ("Tokyo", ["vless://u@1.2.3.4:443#phone-reality"]),
+            ("USA", ["hysteria2://p@5.6.7.8:8444#phone-hy2", "vless://u@1.2.3.4:443#Tokyo%20%C2%B7%20phone-reality"])
+        ])
+        check("GuestPass.combineLinks prefixes server and dedupes", combined.count, 2)
+        check("GuestPass.combineLinks tags Tokyo and USA", [combined[0].contains("Tokyo"), combined[1].contains("USA")], [true, true])
+        // ProbeReport.bestLatencyMs & ServerRank
+        let rFast = ProbeReport(probes: [PortProbe(vpn: "ssh", proto: "tcp", port: 22, result: .answered(ms: 15)), PortProbe(vpn: "wireguard", proto: "udp", port: 51820, result: .answered(ms: 22))], network: "Wi-Fi")
+        let rBlocked = ProbeReport(probes: [PortProbe(vpn: "ssh", proto: "tcp", port: 22, result: .answered(ms: 10)), PortProbe(vpn: "wireguard", proto: "udp", port: 51820, result: .noAnswer), PortProbe(vpn: "reality", proto: "tcp", port: 443, result: .answered(ms: 12))], network: "Wi-Fi")
+        check("ServerRank prefers zero-blocked over lower-latency blocked", ServerRank.rank([("SlowClean", rFast), ("FastBlocked", rBlocked), ("Down", nil)]).map(\.server), ["SlowClean", "FastBlocked", "Down"])
+        // LinkQualityPoint + NETQ + HOUR SnapshotParser + TrafficExport
+        var sp2 = SnapshotParser()
+        var snap2: ServerSnapshot?
+        for line in ["SNAPSHOT\t2000", "NETQ\t1000\t25\t4", "USAGEAT\t2000\t2026-12-06", "USAGE\ttv\t500\t200\t5000\t2000", "HOUR\t21\t400\t100", "END"] {
+            if let s = sp2.feed(line) { snap2 = s }
+        }
+        check("SnapshotParser parses NETQ", snap2?.netCounters, NetCounters(outSegs: 1000, retransSegs: 25, currEstab: 4))
+        let lq = LinkQualityPoint.between(NetCounters(outSegs: 1000, retransSegs: 25, currEstab: 4), NetCounters(outSegs: 1500, retransSegs: 35, currEstab: 5), at: Date())
+        check("LinkQualityPoint computes 2.0% retransmits", lq?.retransmitPct, 2.0)
+        check("UsageState parses HOUR bucket 21", snap2?.usage?.hourly[21]?.total, 500)
+        let csvOut = TrafficExport.csv(server: "Tokyo", days: [DayTraffic(day: "2026-12-06", rx: 1000, tx: 500)], usage: snap2?.usage)
+        check("TrafficExport.csv includes device, hour, and day", [csvOut.contains("tv,,500,200,700"), csvOut.contains("21:00,400,100,500"), csvOut.contains("2026-12-06,1000,500,1500")], [true, true, true])
+        let jsonOut = TrafficExport.json(server: "Tokyo", days: [DayTraffic(day: "2026-12-06", rx: 1000, tx: 500)], usage: snap2?.usage)
+        check("TrafficExport.json is valid JSON", (try? JSONSerialization.jsonObject(with: Data(jsonOut.utf8))) != nil, true)
     }
 }

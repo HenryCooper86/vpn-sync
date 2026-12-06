@@ -422,6 +422,7 @@ struct RestoreSheet: View {
     @State private var done = false
     @State private var confirm = false
     @State private var saved = false
+    @State private var recentBackups: [URL] = []
 
     private var ready: Bool { !server.isEmpty && file != nil && (!pass.isEmpty || saved) && !working }
 
@@ -433,17 +434,31 @@ struct RestoreSheet: View {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                 GridRow {
                     Text("Server").foregroundStyle(.secondary)
-                    Picker("Server", selection: $server) {
-                        Text("Choose…").tag("")
-                        ForEach(m.servers, id: \.self) { Text($0).tag($0) }
+                    HStack(spacing: 8) {
+                        Picker("Server", selection: $server) {
+                            Text("Choose…").tag("")
+                            ForEach(m.servers, id: \.self) { Text($0).tag($0) }
+                        }
+                        .labelsHidden().frame(width: 240)
+                        Button("New Server…") { dismiss(); m.showAddServer = true }.disabled(working)
                     }
-                    .labelsHidden().frame(width: 240)
                 }
                 GridRow {
                     Text("Backup").foregroundStyle(.secondary)
                     HStack {
-                        Text(file?.lastPathComponent ?? String(localized: "No file chosen")).lineLimit(1).truncationMode(.middle)
-                            .foregroundStyle(file == nil ? .secondary : .primary)
+                        if !recentBackups.isEmpty {
+                            Picker("Backup", selection: Binding(
+                                get: { file?.path ?? "" },
+                                set: { path in file = recentBackups.first { $0.path == path } ?? file; contents = ""; error = nil; done = false }
+                            )) {
+                                if let f = file, !recentBackups.contains(f) { Text(f.lastPathComponent).tag(f.path) }
+                                ForEach(recentBackups, id: \.path) { u in Text(u.lastPathComponent).tag(u.path) }
+                            }
+                            .labelsHidden().frame(width: 240)
+                        } else {
+                            Text(file?.lastPathComponent ?? String(localized: "No file chosen")).lineLimit(1).truncationMode(.middle)
+                                .foregroundStyle(file == nil ? .secondary : .primary)
+                        }
                         Button("Choose…") { choose() }
                         if file != nil { Button("What's in It") { Task { await look() } }.disabled(working || (pass.isEmpty && !saved)) }
                     }
@@ -478,7 +493,20 @@ struct RestoreSheet: View {
         .padding(24)
         .frame(width: 580)
         .glassSheet()
-        .task { saved = BackupPassphrase.exists() }
+        .task {
+            saved = BackupPassphrase.exists()
+            let folder = BackupKeeper.shared.plan.folder
+            if !folder.isEmpty {
+                let dir = URL(fileURLWithPath: folder)
+                let items = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+                recentBackups = items.filter { $0.pathExtension == "vpnbackup" }.sorted { a, b in
+                    let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                    let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                    return da > db
+                }.prefix(10).map { $0 }
+                if file == nil { file = recentBackups.first }
+            }
+        }
         .alert("Restore this backup on \(server)?", isPresented: $confirm) {
             Button("Restore", role: replace ? .destructive : nil) { Task { await restore() } }
             Button("Cancel", role: .cancel) {}

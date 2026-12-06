@@ -36,6 +36,8 @@ final class ServerLive: ObservableObject, Identifiable {
     @Published private(set) var history: [TrafficPoint] = []          // all devices, last 15 minutes
     @Published private(set) var deviceHistory: [String: [TrafficPoint]] = [:]  // per device, last 15 minutes
     @Published private(set) var healthHistory: [HealthPoint] = []    // CPU/RAM/load, last 15 minutes
+    @Published private(set) var linkQualityHistory: [LinkQualityPoint] = []  // TCP retransmit %, last 15 minutes
+    private var prevNetCounters: NetCounters?
     @Published private(set) var events: [LiveEvent] = []
     @Published private(set) var usage: UsageState?
     @Published private(set) var usageEvents: [UsageEvent] = []
@@ -461,6 +463,14 @@ final class ServerLive: ObservableObject, Identifiable {
             healthHistory.append(HealthPoint(time: now, cpu: h.cpu, memFraction: h.memFraction, load: h.load))
             let cutoff = now.addingTimeInterval(-900)
             if let i = healthHistory.firstIndex(where: { $0.time >= cutoff }), i > 0 { healthHistory.removeFirst(i) }
+        }
+        if let nc = s.netCounters {
+            if let prev = prevNetCounters, let pt = LinkQualityPoint.between(prev, nc, at: now) {
+                linkQualityHistory.append(pt)
+                let cutoff = now.addingTimeInterval(-900)
+                if let i = linkQualityHistory.firstIndex(where: { $0.time >= cutoff }), i > 0 { linkQualityHistory.removeFirst(i) }
+            }
+            prevNetCounters = nc
         }
         if !s.ports.isEmpty, s.ports != ports {
             ports = s.ports

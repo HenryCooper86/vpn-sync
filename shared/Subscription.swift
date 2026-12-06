@@ -47,3 +47,48 @@ struct Subscription: Equatable {
         String(localized: "With dynamic DNS on, it has the name instead, and stays the same when the IP changes."))
     static let secret = String(localized: "Anyone with this address can use the VPN as this device. Send it only to whoever uses the device.")
 }
+
+/// Helpers for one-tap temporary guest passes (auto-named device + last day + optional data cap + setup link).
+enum GuestPass {
+    /// Picks the first unused `guest-1`, `guest-2`, … (case-insensitive, valid 1–15 char device name).
+    static func nextName(existing: [String], prefix: String = "guest") -> String {
+        let taken = Set(existing.map { $0.lowercased() })
+        let base = String(prefix.prefix(11))
+        for i in 1...999 {
+            let candidate = "\(base)-\(i)"
+            if !taken.contains(candidate.lowercased()) { return candidate }
+        }
+        return "\(base)-\(Int.random(in: 100...999))"
+    }
+
+    /// Inclusive last day `days` ahead of `now` (0 = today only, 7 = 7 days from today).
+    static func lastDay(days: Int, from now: Date = Date()) -> String {
+        let target = Calendar.current.date(byAdding: .day, value: max(days, 0), to: now) ?? now
+        return ServerDay.string(target)
+    }
+
+    /// Combines per-server share URIs (`vless://`, `hysteria2://`, `ss://`, `tuic://`) into one
+    /// unified multi-server list, prefixing each link's `#fragment` with its server name.
+    static func combineLinks(_ perServer: [(server: String, links: [String])]) -> [String] {
+        var out: [String] = []
+        var seen = Set<String>()
+        for (server, links) in perServer {
+            for raw in links {
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty, trimmed.contains("://") else { continue }
+                let (base, frag): (String, String) = {
+                    if let idx = trimmed.firstIndex(of: "#") {
+                        let rawFrag = String(trimmed[trimmed.index(after: idx)...])
+                        return (String(trimmed[..<idx]), rawFrag.removingPercentEncoding ?? rawFrag)
+                    }
+                    return (trimmed, "")
+                }()
+                let tag = frag.isEmpty ? server : (frag.hasPrefix(server) ? frag : "\(server) · \(frag)")
+                let encoded = tag.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? server
+                let line = "\(base)#\(encoded)"
+                if seen.insert(base).inserted { out.append(line) }
+            }
+        }
+        return out
+    }
+}

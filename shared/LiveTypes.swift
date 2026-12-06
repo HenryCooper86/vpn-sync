@@ -145,6 +145,40 @@ struct HealthPoint: Identifiable, Equatable {
     var id: Date { time }
 }
 
+/// Raw kernel TCP counters from /proc/net/snmp (NETQ lines in vpn-status).
+struct NetCounters: Equatable {
+    let outSegs: Int64
+    let retransSegs: Int64
+    let currEstab: Int
+}
+
+/// Live link quality sample computed between two NETQ snapshots.
+struct LinkQualityPoint: Identifiable, Equatable {
+    let time: Date
+    let retransmitPct: Double   // 0...100
+    let currEstab: Int
+    var id: Date { time }
+
+    /// Computes TCP retransmission % from two consecutive kernel counter readings.
+    static func between(_ prev: NetCounters, _ cur: NetCounters, at time: Date) -> LinkQualityPoint? {
+        let dOut = cur.outSegs - prev.outSegs
+        let dRet = cur.retransSegs - prev.retransSegs
+        guard dOut >= 0, dRet >= 0 else { return nil }
+        let pct = dOut > 0 ? min(100, max(0, Double(dRet) / Double(dOut) * 100)) : 0
+        return LinkQualityPoint(time: time, retransmitPct: pct, currEstab: cur.currEstab)
+    }
+}
+
+/// Today's VPN traffic for one clock hour (0...23), from HOUR lines in vpn-usage.
+struct HourTraffic: Identifiable, Equatable {
+    let hour: Int          // 0...23
+    let down: Int64
+    let up: Int64
+    var id: Int { hour }
+    var total: Int64 { down + up }
+    var label: String { String(format: "%02d:00", hour) }
+}
+
 /// Server traffic for one day (vnstat; in = received, out = sent).
 struct DayTraffic: Identifiable, Equatable {
     private static let dateLock = NSLock()

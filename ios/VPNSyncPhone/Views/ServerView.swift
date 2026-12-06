@@ -20,6 +20,7 @@ struct ServerView: View {
     @State private var tab: Tab = .devices
     @State private var selected: DeviceInfo?
     @State private var adding = false
+    @State private var guestPass = false
     @State private var confirm: ServiceAction?
     @State private var busy: String?
     @State private var selecting = false
@@ -79,6 +80,7 @@ struct ServerView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("Add Devices…", systemImage: "plus") { adding = true }
+                    Button("Guest Pass…", systemImage: "person.badge.clock") { guestPass = true }
                     Button("Select Devices to Remove…", systemImage: "checkmark.circle") { tab = .devices; selecting = true }
                     Divider()
                     Button("Refresh", systemImage: "arrow.clockwise") { live.restart() }
@@ -134,10 +136,11 @@ struct ServerView: View {
         // the import sheet is next: it can't be shown while one of these is
         .onChange(of: store.pendingImport) { _, d in
             guard d != nil else { return }
-            selected = nil; adding = false; reporting = false; people = false; networks = false; removing = nil; confirm = nil; powerHelp = false; confirmUpdate = false
+            selected = nil; adding = false; guestPass = false; reporting = false; people = false; networks = false; removing = nil; confirm = nil; powerHelp = false; confirmUpdate = false
         }
         .screenSheet(item: $selected) { d in DeviceSheet(server: name, device: d, live: live) }
         .sheet(isPresented: $adding) { AddDeviceSheet(server: name, live: live) }
+        .sheet(isPresented: $guestPass) { GuestPassSheet(server: name, live: live) }
         .sheet(isPresented: $reporting) { ServerReportSheet(server: name, live: live) }
         .screenSheet(isPresented: $people) { PeopleSheet(server: name, live: live) }
         .screenSheet(isPresented: $networks) { NetworksSheet(server: name, extras: extras) }

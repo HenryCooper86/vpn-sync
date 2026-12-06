@@ -17,9 +17,12 @@ struct TrafficSection: View {
     var body: some View {
         VStack(spacing: 14) {
             speed
+            linkQualityCard
             if let t = live.totals { totalsCard(t) }
+            hourlyCard
             perDevice
             if !live.days.isEmpty { perDay }
+            exportCard
         }
         .onChange(of: live.name) { selectedDevice = nil; selectedDay = nil }
     }
@@ -97,6 +100,111 @@ struct TrafficSection: View {
             Text(title).font(.caption).foregroundStyle(.secondary)
             Text(value).font(.caption.weight(.semibold)).monospacedDigit()
         }
+    }
+
+    @ViewBuilder private var linkQualityCard: some View {
+        let q = live.linkQualityHistory
+        let reach = live.reach
+        let blocked = (reach?.silent ?? []).filter { !live.notRunning($0.vpn) }
+        if !q.isEmpty || reach != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("Link quality", systemImage: "waveform.path.ecg").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    if let ms = reach?.bestLatencyMs {
+                        Text("\(ms) ms").font(.caption.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    if let last = q.last {
+                        let color: Color = last.retransmitPct >= 3 ? .red : last.retransmitPct >= 1 ? .orange : .green
+                        Text(String(format: "%.1f%% retransmits", last.retransmitPct))
+                            .font(.caption.weight(.semibold)).foregroundStyle(color).monospacedDigit()
+                    }
+                }
+                if q.count >= 2 {
+                    let top = max(q.map(\.retransmitPct).max() ?? 1, 5)
+                    let lastPct = q.last?.retransmitPct ?? 0
+                    let tint: Color = lastPct >= 3 ? .red : lastPct >= 1 ? .orange : .green
+                    Chart {
+                        ForEach(q) { p in
+                            AreaMark(x: .value("Time", p.time), y: .value("Retransmits", p.retransmitPct))
+                                .foregroundStyle(tint.opacity(0.18)).interpolationMethod(.monotone)
+                            LineMark(x: .value("Time", p.time), y: .value("Retransmits", p.retransmitPct))
+                                .foregroundStyle(tint).lineStyle(StrokeStyle(lineWidth: 1.5)).interpolationMethod(.monotone)
+                        }
+                    }
+                    .chartXAxis(.hidden)
+                    .chartYAxis {
+                        AxisMarks(values: [0, top]) { v in
+                            AxisGridLine().foregroundStyle(.secondary.opacity(0.15))
+                            AxisValueLabel { if let d = v.as(Double.self) { Text("\(Int(d))%").font(.caption2) } }
+                        }
+                    }
+                    .chartYScale(domain: 0...top)
+                    .frame(height: 54)
+                }
+                if !blocked.isEmpty {
+                    let names = ListFormatter.localizedString(byJoining: blocked.map { "\(portLabel($0.vpn)) \($0.proto.uppercased()) \($0.port)" })
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        Text("Blocked on this network: \(names). Try Reality, AmneziaWG, or another server.")
+                            .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .card()
+        }
+    }
+
+    @ViewBuilder private var hourlyCard: some View {
+        if let u = live.usage, !u.hourly.isEmpty {
+            let series = u.hourlySeries
+            let peak = series.max { $0.total < $1.total }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Traffic by hour (today)").font(.headline)
+                    Spacer()
+                    if let p = peak, p.total > 0 {
+                        Text("Peak \(p.label): \(formatBytes(p.total))")
+                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                }
+                Chart {
+                    ForEach(series) { h in
+                        BarMark(x: .value("Hour", h.hour), y: .value("Data", h.down))
+                            .foregroundStyle(Palette.download.opacity(0.85))
+                        BarMark(x: .value("Hour", h.hour), y: .value("Data", h.up))
+                            .foregroundStyle(Palette.upload.opacity(0.85))
+                            .cornerRadius(2)
+                    }
+                }
+                .chartXScale(domain: -0.5...23.5)
+                .chartXAxis {
+                    AxisMarks(values: [0, 6, 12, 18, 23]) { v in
+                        AxisValueLabel { if let h = v.as(Int.self) { Text(String(format: "%02d", h)).font(.caption2) } }
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks(values: .automatic(desiredCount: 3)) { v in
+                        AxisGridLine().foregroundStyle(.secondary.opacity(0.15))
+                        AxisValueLabel { if let b = v.as(Int64.self) { Text(formatBytes(b)).font(.caption2) } }
+                    }
+                }
+                .frame(height: 110)
+            }
+            .card()
+        }
+    }
+
+    private var exportCard: some View {
+        let csv = TrafficExport.csv(server: live.name, days: live.days, usage: live.usage)
+        return HStack {
+            Text("Export traffic & usage").font(.subheadline).foregroundStyle(.secondary)
+            Spacer()
+            ShareLink(item: csv, subject: Text("\(live.name) Traffic Report")) {
+                Label("Share CSV", systemImage: "square.and.arrow.up").font(.subheadline.weight(.semibold))
+            }
+        }
+        .card(16, padding: 12)
     }
 
     private func totalsCard(_ t: ServerTotals) -> some View {

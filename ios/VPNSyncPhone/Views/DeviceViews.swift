@@ -556,7 +556,7 @@ struct QRView: View {
                  : isSetup ? "Scan with the device's camera"
                  : text.hasPrefix("https://") ? "Scan to add the subscription" : "Scan with Shadowrocket, Streisand or V2Box").font(.headline)
             Text(name).font(.largeTitle.weight(.bold))
-            if let img = qrImage(text) {
+            if let img = Self.image(text) {
                 Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
                     .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 20)).padding(.horizontal, 24)
             }
@@ -585,7 +585,7 @@ struct QRView: View {
         }
     }
 
-    private func qrImage(_ s: String) -> UIImage? {
+    static func image(_ s: String) -> UIImage? {
         let f = CIFilter.qrCodeGenerator()
         f.message = Data(s.utf8); f.correctionLevel = "M"
         guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 10, y: 10)),

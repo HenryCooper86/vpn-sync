@@ -18,6 +18,7 @@ extension Model {
     var serverTotals: ServerTotals? { live?.serverTotals }
     var serverDaily: [DayTraffic] { (live?.serverDaily.values.map { $0 } ?? []).sorted { $0.day < $1.day } }
     var healthHistory: [HealthPoint] { live?.healthHistory ?? [] }
+    var linkQualityHistory: [LinkQualityPoint] { live?.linkQualityHistory ?? [] }
     func deviceHistory(_ name: String) -> [TrafficPoint] { live?.deviceHistory[name] ?? [] }
 
     private var pinnedSet: Set<String> {
@@ -61,8 +62,10 @@ struct TrafficView: View {
                 }
                 figures
                 AllowanceCard(server: m.server)
+                linkQualityCard
                 HealthCard()
                 UpkeepCard(server: m.server)
+                hourlyChart
                 HStack(alignment: .top, spacing: 12) {
                     onlineChart
                     dailyChart
@@ -74,6 +77,7 @@ struct TrafficView: View {
                 }
                 usageSection
                 SpeedCard(server: m.server)
+                exportRow
                 Text("Live session speeds and protocol counts start when VPN Sync watches \(m.server). Today, month, server totals, and limits come from the server itself.")
                     .font(.caption).foregroundStyle(.secondary)
                     .id("bottom")
@@ -355,6 +359,136 @@ struct TrafficView: View {
             Text(value).font(.system(.caption, design: .rounded).weight(.semibold)).monospacedDigit()
         }
         .fixedSize()
+    }
+
+    // MARK: link quality & blocked-port fix
+
+    @ViewBuilder private var linkQualityCard: some View {
+        let q = m.linkQualityHistory
+        let reach = m.reach[m.server]
+        let blocked = reach?.silent ?? []
+        if !q.isEmpty || reach != nil {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Link quality").font(.system(.callout, design: .rounded).weight(.semibold))
+                    Spacer()
+                    if let ms = reach?.bestLatencyMs {
+                        Text("\(ms) ms").font(.caption.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    if let last = q.last {
+                        let color: Color = last.retransmitPct >= 3 ? .red : last.retransmitPct >= 1 ? .orange : .green
+                        Text(String(format: "%.1f%% retransmits", last.retransmitPct))
+                            .font(.caption.weight(.semibold)).foregroundStyle(color).monospacedDigit()
+                    }
+                }
+                if q.count >= 2 {
+                    let top = max(q.map(\.retransmitPct).max() ?? 1, 5)
+                    let lastPct = q.last?.retransmitPct ?? 0
+                    let tint: Color = lastPct >= 3 ? .red : lastPct >= 1 ? .orange : .green
+                    Chart {
+                        ForEach(q) { p in
+                            AreaMark(x: .value("Time", p.time), y: .value("Retransmits", p.retransmitPct))
+                                .foregroundStyle(tint.opacity(0.18)).interpolationMethod(.monotone)
+                            LineMark(x: .value("Time", p.time), y: .value("Retransmits", p.retransmitPct))
+                                .foregroundStyle(tint).lineStyle(StrokeStyle(lineWidth: 1.5)).interpolationMethod(.monotone)
+                        }
+                    }
+                    .chartXAxis(.hidden)
+                    .chartYAxis {
+                        AxisMarks(position: .leading, values: [0, top]) { v in
+                            AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
+                            AxisValueLabel { if let d = v.as(Double.self) { Text("\(Int(d))%").font(.caption2) } }
+                        }
+                    }
+                    .chartYScale(domain: 0...top)
+                    .frame(height: 54)
+                    .help("Kernel TCP segment retransmission rate on \(m.server) over the last 15 minutes. Above 3% usually indicates ISP congestion or throttling.")
+                }
+                if !blocked.isEmpty {
+                    let names = ListFormatter.localizedString(byJoining: blocked.map { "\(portLabel($0.vpn)) \($0.proto.uppercased()) \($0.port)" })
+                    HStack(spacing: 10) {
+                        LucideIcon("triangle-alert", size: 14).foregroundStyle(.orange)
+                        Text("Blocked on this network: \(names).")
+                            .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button("Change Ports…") { m.portsTarget = PortsTarget(server: m.server) }
+                            .glassButton().disabled(m.busy)
+                    }
+                    .padding(10)
+                    .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassPanel(20)
+        }
+    }
+
+    // MARK: hourly traffic (24h peak-hour chart)
+
+    @ViewBuilder private var hourlyChart: some View {
+        if let u = m.usage, !u.hourly.isEmpty {
+            let series = u.hourlySeries
+            let peak = series.max { $0.total < $1.total }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Traffic by hour (today)").font(.system(.callout, design: .rounded).weight(.semibold))
+                    Spacer()
+                    if let p = peak, p.total > 0 {
+                        Text("Peak \(p.label): \(formatBytes(p.total))")
+                            .font(.system(.caption, design: .rounded).weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                }
+                Chart {
+                    ForEach(series) { h in
+                        BarMark(x: .value("Hour", h.hour), y: .value("Data", Double(h.down)))
+                            .foregroundStyle(TrafficColor.down(t.dark).opacity(0.85))
+                        BarMark(x: .value("Hour", h.hour), y: .value("Data", Double(h.up)))
+                            .foregroundStyle(TrafficColor.up(t.dark).opacity(0.85))
+                            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3))
+                    }
+                }
+                .chartXScale(domain: -0.5...23.5)
+                .chartXAxis {
+                    AxisMarks(values: [0, 6, 12, 18, 23]) { v in
+                        AxisValueLabel { if let h = v.as(Int.self) { Text(String(format: "%02d:00", h)).font(.caption2) } }
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { v in
+                        AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
+                        AxisValueLabel { if let b = v.as(Double.self) { Text(formatBytes(Int64(b))).font(.caption2) } }
+                    }
+                }
+                .frame(height: 96)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassPanel(20)
+        }
+    }
+
+    // MARK: CSV / JSON export
+
+    private var exportRow: some View {
+        HStack(spacing: 10) {
+            Text("Export traffic & usage report").font(.callout).foregroundStyle(.secondary)
+            Spacer()
+            Button("Export CSV…") { saveExport(json: false) }.glassButton()
+            Button("Export JSON…") { saveExport(json: true) }.glassButton()
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .glassPanel(16)
+    }
+
+    private func saveExport(json: Bool) {
+        let p = NSSavePanel()
+        p.nameFieldStringValue = "\(m.server)-traffic-\(TrafficStats.today()).\(json ? "json" : "csv")"
+        guard p.runModal() == .OK, let url = p.url else { return }
+        let content = json
+            ? TrafficExport.json(server: m.server, days: m.serverDaily, usage: m.usage)
+            : TrafficExport.csv(server: m.server, days: m.serverDaily, usage: m.usage)
+        try? content.write(to: url, atomically: true, encoding: .utf8)
     }
 
     // MARK: devices online

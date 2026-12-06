@@ -55,6 +55,14 @@ health() {
 	read -r mt ma < <(awk '/^MemTotal/ {t=$2} /^MemAvailable/ {a=$2} END {printf "%.0f %.0f\n", t*1024, a*1024}' /proc/meminfo)
 	read -r dt du < <(df -B1 --output=size,used / | awk 'NR==2 {print $1, $2}')
 	printf 'HEALTH\t%s\t%s\t%s\t%s\t%s\t%s\n' "$cpu" "$((mt - ma))" "$mt" "$du" "$dt" "$(cut -d' ' -f1 /proc/loadavg)"
+	if [[ -r /proc/net/snmp ]]; then
+		awk '$1=="Tcp:" {
+			if (!seen) { for (i=2; i<=NF; i++) col[$i]=i; seen=1; next }
+			if (col["OutSegs"] && col["RetransSegs"] && col["CurrEstab"])
+				printf "NETQ\t%s\t%s\t%s\n", $(col["OutSegs"]), $(col["RetransSegs"]), $(col["CurrEstab"])
+			exit
+		}' /proc/net/snmp
+	fi
 }
 
 snapshot() {

@@ -217,6 +217,10 @@ final class Model: ObservableObject {
     @Published var qrDevice: Device?
     @Published var showAddDevice = false
     @Published var showBatchAdd = false
+    @Published var showGuestPass = false
+    @Published var showMultiLinks = false
+    @Published var showFleet = false
+    @Published var showRestore = false
     @Published var portsTarget: PortsTarget?
     @Published var addonsTarget: PortsTarget?
     @Published var reportTarget: ReportTarget?
@@ -380,7 +384,7 @@ final class Model: ObservableObject {
         selection = selection.intersection(allDeviceNames)      // (devices only seen live can be selected too)
     }
 
-    nonisolated private static func findFolder(server: String, lastIP: String?) -> URL? {
+    nonisolated static func findFolder(server: String, lastIP: String?) -> URL? {
         if let ip = lastIP {
             let u = desktopDir.appendingPathComponent("\(server)-\(ip)")
             if isDirectory(u) { return u }
@@ -398,7 +402,7 @@ final class Model: ObservableObject {
             }
     }
 
-    nonisolated private static func loadDevices(in folder: URL?) -> [Device] {
+    nonisolated static func loadDevices(in folder: URL?) -> [Device] {
         guard let folder else { return [] }
         let fm = FileManager.default
         var byName: [String: Device] = [:]
@@ -1559,6 +1563,7 @@ struct ContentView: View {
                                 Toggle(s, isOn: Binding(get: { s == m.server }, set: { if $0 { m.selectServer(s) } }))
                             }
                             Divider()
+                            Button("All Servers Overview…") { m.showFleet = true }
                             Button("Add Server…") { m.showAddServer = true }
                             Button("Manage Servers…") { m.showServers = true }
                             Divider()
@@ -1800,6 +1805,10 @@ struct ContentView: View {
             if let p = m.pendingQR { m.pendingQR = nil; m.qrDevice = p }
         }) { AddDeviceSheet().environmentObject(m) }
         .sheet(isPresented: $m.showBatchAdd) { BatchAddSheet().environmentObject(m) }
+        .sheet(isPresented: $m.showGuestPass) { GuestPassSheet().environmentObject(m) }
+        .sheet(isPresented: $m.showMultiLinks) { MultiServerLinksSheet().environmentObject(m) }
+        .sheet(isPresented: $m.showFleet) { FleetSheet().environmentObject(m) }
+        .sheet(isPresented: $m.showRestore) { RestoreSheet().environmentObject(m) }
     }
 
     /// Devices on the selected server with a usage limit or a pause.
@@ -1870,9 +1879,10 @@ struct ContentView: View {
         }
     }
 
-    /// The rarer things: several devices at once, people, the folder.
+    /// The rarer things: several devices at once, guest pass, people, the folder.
     private var moreMenu: some View {
         Menu {
+            Button("Guest Pass…") { m.showGuestPass = true }
             Button("Batch Add…") { m.showBatchAdd = true }
             Button("Batch Remove…") { m.selection = []; m.selecting = true }
                 .disabled(rows.isEmpty)

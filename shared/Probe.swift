@@ -76,6 +76,49 @@ struct ProbeReport: Equatable {
             switch p.result { case .noAnswer, .refused: return true; default: return false }   // "not checked" isn't blocked
         } : []
     }
+
+    /// Lowest answered round-trip time in milliseconds (preferring VPN ports over SSH).
+    var bestLatencyMs: Int? {
+        let vpnTimes = probes.compactMap { p -> Int? in
+            guard p.vpn != "ssh", case .answered(let ms) = p.result else { return nil }
+            return ms
+        }
+        if let best = vpnTimes.min() { return best }
+        return probes.compactMap { if case .answered(let ms) = $0.result { return ms }; return nil }.min()
+    }
+
+    /// Answered VPN probes (excluding SSH).
+    var openVPNCount: Int {
+        probes.filter { $0.vpn != "ssh" && $0.result.ok }.count
+    }
+}
+
+/// Ranks servers for "Best Server Right Now" from live reachability probes:
+/// reachable with open VPN ports first, fewest blocked ports, then lowest latency.
+struct ServerRank: Identifiable, Equatable {
+    let server: String
+    let latencyMs: Int?
+    let openVPNs: Int
+    let blocked: Int
+    let reachable: Bool
+    var id: String { server }
+
+    static func rank(_ reports: [(server: String, report: ProbeReport?)]) -> [ServerRank] {
+        reports.map { item in
+            guard let r = item.report else {
+                return ServerRank(server: item.server, latencyMs: nil, openVPNs: 0, blocked: 0, reachable: false)
+            }
+            return ServerRank(server: item.server, latencyMs: r.bestLatencyMs, openVPNs: r.openVPNCount, blocked: r.silent.count, reachable: r.anyAnswered)
+        }.sorted { a, b in
+            if a.reachable != b.reachable { return a.reachable }
+            let aHasVPN = a.openVPNs > 0, bHasVPN = b.openVPNs > 0
+            if aHasVPN != bHasVPN { return aHasVPN }
+            if a.blocked != b.blocked { return a.blocked < b.blocked }
+            let al = a.latencyMs ?? Int.max, bl = b.latencyMs ?? Int.max
+            if al != bl { return al < bl }
+            return a.server.localizedStandardCompare(b.server) == .orderedAscending
+        }
+    }
 }
 
 enum Prober {
