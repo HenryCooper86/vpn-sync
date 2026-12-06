@@ -868,13 +868,16 @@ final class Model: ObservableObject {
 
 struct StatusPill: View {
     let status: SyncStatus
+    var busy = false
     var interactive = false
     @State private var hovering = false
 
     var body: some View {
+        let showSync = interactive && hovering && !busy
         let (text, color, icon): (String, Color, String) = {
+            if showSync { return (String(localized: "Sync Now"), .blue, "refresh-cw") }
             switch status {
-            case .idle: return (String(localized: "Not checked"), .secondary, "circle-dashed")
+            case .idle: return (String(localized: "Sync Now"), .blue, "refresh-cw")
             case .working(let t): return (t, .blue, "refresh-cw")
             case .upToDate: return (String(localized: "Up to date"), .green, "circle-check")
             case .needsSync: return (String(localized: "Sync needed"), .orange, "circle-alert")
@@ -883,15 +886,24 @@ struct StatusPill: View {
             case .failed: return (String(localized: "Error"), .red, "octagon-x")
             }
         }()
-        Label(text, lucide: icon)
-            .font(.system(.callout, design: .rounded).weight(.semibold))
-            .foregroundStyle(color)
-            .lineLimit(1)
-            .padding(.horizontal, 12).padding(.vertical, 6)
-            .glassCapsule(tint: color)
-            .brightness(interactive && hovering ? 0.06 : 0)
-            .onHover { hovering = $0 }
-            .accessibilityValue(text)
+        HStack(spacing: 6) {
+            if busy {
+                ProgressView().controlSize(.mini)
+            } else {
+                LucideIcon(icon)
+            }
+            Text(text)
+        }
+        .font(.system(.callout, design: .rounded).weight(.semibold))
+        .foregroundStyle(color)
+        .lineLimit(1)
+        .frame(minWidth: 104)
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .glassCapsule(tint: color)
+        .brightness(interactive && hovering ? 0.06 : 0)
+        .animation(.easeInOut(duration: 0.14), value: hovering)
+        .onHover { hovering = $0 }
+        .accessibilityValue(text)
     }
 }
 
@@ -1588,22 +1600,19 @@ struct ContentView: View {
                 }
             }
             Spacer(minLength: 12)
-            VStack(alignment: .trailing, spacing: 12) {
-                HStack(spacing: 10) {
-                    SettingsButton()
-                    Button { Task { await m.check() } } label: { StatusPill(status: m.status, interactive: !m.busy && !m.server.isEmpty) }
-                        .buttonStyle(.plain)
-                        .disabled(m.busy || m.server.isEmpty)
-                        .help("Compares \(m.server)'s profiles with the ones on your Desktop and says what Sync would change. Changes nothing.")
-                        .accessibilityLabel("Check")
+            HStack(spacing: 10) {
+                SettingsButton()
+                Button { Task { await m.sync() } } label: {
+                    StatusPill(status: m.status, busy: m.busy, interactive: !m.busy && !m.server.isEmpty)
                 }
-                HStack(spacing: 8) {
-                    if m.busy { ProgressView().controlSize(.small) }
-                    Button { Task { await m.sync() } } label: { Label("Sync Now", lucide: "refresh-cw") }
-                        .glassButton(prominent: true)
-                        .help("Updates the profiles for a new IP on the server, then copies every profile to your Desktop and updates OpenVPN Connect.")
-                        .keyboardShortcut("r", modifiers: .command)
-                        .disabled(m.busy || m.server.isEmpty)
+                .buttonStyle(.plain)
+                .disabled(m.busy || m.server.isEmpty)
+                .keyboardShortcut("r", modifiers: .command)
+                .help("Updates the profiles for a new IP on the server, then copies every profile to your Desktop and updates OpenVPN Connect.")
+                .accessibilityLabel("Sync Now")
+                .contextMenu {
+                    Button("Sync Now") { Task { await m.sync() } }
+                    Button("Check") { Task { await m.check() } }
                 }
             }
         }
