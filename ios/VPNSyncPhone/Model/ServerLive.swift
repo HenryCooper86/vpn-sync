@@ -167,9 +167,9 @@ final class ServerLive: ObservableObject, Identifiable {
                     await store.lost(name, open)          // the next one may use the other SSH port
                     if Task.isCancelled { return }
                 }
-                // stopped in Lightsail, or back with a new IP (taken from Lightsail)?
+                // stopped at its provider, or back with a new IP (taken from the provider)?
                 if let i = await store.refreshInstance(name), i.isDown, !Task.isCancelled {
-                    Log.live.notice("\(self.name, privacy: .private) is \(i.state, privacy: .public) in Lightsail")
+                    Log.live.notice("\(self.name, privacy: .private) is \(i.state, privacy: .public) at its provider")
                     link = .retrying(String(localized: "The server is \(i.label)."))
                     delay = 30
                 }
@@ -199,6 +199,8 @@ final class ServerLive: ObservableObject, Identifiable {
         var ip: String?
         /// With dynamic DNS on: the name the profiles have instead of the IP
         var host: String?
+        /// With IPv6 on: the server's IPv6 address
+        var ipv6: String?
         /// Profiles on the server that still use an old address (0 = up to date)
         var staleFiles = 0
         var firstCheck = false
@@ -335,7 +337,7 @@ final class ServerLive: ObservableObject, Identifiable {
         var r = CheckResult()
         let out = try await store.tool(name, "/usr/local/sbin/vpn-endpoint-sync --dry-run", timeout: 60)
         let e = ProfileCheck.endpoint(out)
-        (r.ip, r.host, r.staleFiles) = (e.ip, e.host, e.stale)
+        (r.ip, r.host, r.ipv6, r.staleFiles) = (e.ip, e.host, e.ipv6, e.stale)
         if let ip = r.ip { store.noteIP(name, ip) }
         // fingerprints now: device → VPN → hash
         let h = try await store.tool(name, "/usr/local/sbin/vpn-export-profiles --hashes", timeout: 30)
@@ -430,7 +432,7 @@ final class ServerLive: ObservableObject, Identifiable {
     private func apply(_ s: ServerSnapshot) {
         let now = s.time
         link = .live
-        // it's up, whatever Lightsail last said ("stopped" stays on screen otherwise)
+        // it's up, whatever the provider last said ("stopped" stays on screen otherwise)
         if let i = store?.instances[name], !i.isRunning, now.timeIntervalSince(instanceAsked) > 15 {
             instanceAsked = now
             Task { await store?.refreshInstance(name) }

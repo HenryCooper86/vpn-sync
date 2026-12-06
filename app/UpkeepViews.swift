@@ -199,7 +199,7 @@ struct UpkeepCard: View {
             Button("Update") { Task { await updateTools() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("VPN Sync's own programs on the server are replaced; the VPNs, devices and settings stay. On Lightsail a snapshot is taken first. If Reality is there, devices on it may drop for a few seconds.")
+            Text("VPN Sync's own programs on the server are replaced; the VPNs, devices and settings stay. On Lightsail, Hetzner, DigitalOcean and Vultr a snapshot is taken first. If Reality is there, devices on it may drop for a few seconds.")
         }
         .alert("Install the security updates on \(server)?", isPresented: $confirmSecurity) {
             Button("Install") { Task { await installSecurity() } }
@@ -312,7 +312,7 @@ struct SSHPortRow: View {
             }
             if case .some(.none) = state {
                 if typed == nil { Text("The port must be 1024–65535.").font(.caption).foregroundStyle(.red) }
-                else if !m.isLightsail(server) { Text("Allow it in the server's firewall first.").font(.caption).foregroundStyle(.secondary) }
+                else if m.provider(server) == nil { Text("Allow it in the server's firewall first.").font(.caption).foregroundStyle(.secondary) }
             }
             if let note { Text(note).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
             if let error { Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }

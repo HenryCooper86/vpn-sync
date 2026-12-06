@@ -19,6 +19,8 @@ enum Log {
     /// the live view of a server
     static let live = Logger(subsystem: subsystem, category: "live")
     static let lightsail = Logger(subsystem: subsystem, category: "lightsail")
+    /// Hetzner, DigitalOcean and Vultr (iPhone)
+    static let cloud = Logger(subsystem: subsystem, category: "cloud")
     static let backups = Logger(subsystem: subsystem, category: "backups")
     /// the file the Mac exports for the iPhone, and its import
     static let importing = Logger(subsystem: subsystem, category: "import")

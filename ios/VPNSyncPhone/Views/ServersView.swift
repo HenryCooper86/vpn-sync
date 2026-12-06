@@ -1,7 +1,8 @@
 // Home: every server as a card (services, who's online, speed, limits), then the server.
 import SwiftUI
 
-struct ServersView: View {
+/// The iPhone's navigation: a stack, the server pushed over the list. (The iPad's is ServersSplit.)
+struct ServersStack: View {
     @EnvironmentObject var store: Store
     @State private var path = NavigationPath()
     @State private var settings = false
@@ -11,7 +12,7 @@ struct ServersView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    summary
+                    ServersSummary()
                     ForEach(store.servers) { s in
                         if let live = store.live[s.name] {
                             NavigationLink(value: s.name) { ServerCard(server: s, live: live) }
@@ -48,14 +49,28 @@ struct ServersView: View {
         }
     }
 
-    private func devicesPhrase(_ n: Int) -> String {
+    /// Test hook (DEBUG): -screen ServerName opens that server at launch, -screen settings opens
+    /// Settings, for screenshots.
+    private func openRequestedScreen() {
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "screen") == "settings" { settings = true }
+        if let s = UserDefaults.standard.string(forKey: "screen"), store.server(s) != nil, path.isEmpty { path.append(s) }
+        #endif
+    }
+}
+
+/// "3 devices online on 2 servers", and what is paused or near a limit.
+struct ServersSummary: View {
+    @EnvironmentObject var store: Store
+
+    fileprivate func devicesPhrase(_ n: Int) -> String {
         n == 1 ? String(localized: "1 device") : String(localized: "\(n) devices")
     }
-    private func serversPhrase(_ n: Int) -> String {
+    fileprivate func serversPhrase(_ n: Int) -> String {
         n == 1 ? String(localized: "1 server") : String(localized: "\(n) servers")
     }
 
-    private var summary: some View {
+    var body: some View {
         let n = store.onlineEverywhere, a = store.limitAttention
         return VStack(alignment: .leading, spacing: 4) {
             Text(String(localized: "\(devicesPhrase(n)) online on \(serversPhrase(store.servers.count))"))
@@ -67,15 +82,6 @@ struct ServersView: View {
             }
         }
         .padding(.horizontal, 4)
-    }
-
-    /// Test hook (DEBUG): -screen ServerName opens that server at launch, -screen settings opens
-    /// Settings, for screenshots.
-    private func openRequestedScreen() {
-        #if DEBUG
-        if UserDefaults.standard.string(forKey: "screen") == "settings" { settings = true }
-        if let s = UserDefaults.standard.string(forKey: "screen"), store.server(s) != nil, path.isEmpty { path.append(s) }
-        #endif
     }
 }
 

@@ -7,6 +7,8 @@ struct ServerRef: Identifiable { let name: String; var id: String { name } }
 /// Settings of one server, read from ~/.config/vpn-sync/<name>.conf.
 struct ServerInfo {
     var host = "", user = "ubuntu", key = "", port = "22", jump = "", privateIP = "", region = "", lastIP = ""
+    /// The cloud it is on: "lightsail" (by its region), "hetzner", "digitalocean", "vultr" (with the provider's id), or ""
+    var provider = "", providerID = ""
     init() {}
     init(name: String) {
         host = configValue("HOST", server: name) ?? ""
@@ -16,6 +18,8 @@ struct ServerInfo {
         jump = configValue("JUMP", server: name) ?? ""
         privateIP = configValue("PRIVATE_IP", server: name) ?? ""
         region = configValue("LIGHTSAIL_REGION", server: name) ?? ""
+        providerID = configValue("PROVIDER_ID", server: name) ?? ""
+        provider = CloudProvider.of(provider: configValue("PROVIDER", server: name), id: providerID, region: region)?.rawValue ?? ""
         lastIP = ((try? String(contentsOf: configDir.appendingPathComponent("\(name).last-ip"), encoding: .utf8)) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -51,7 +55,7 @@ func isValidServerName(_ s: String) -> Bool {
 /// COMMANDS in vpn-sync: "vpn-sync status" can't also mean a server named status.
 let cliCommands: Set<String> = ["help", "version", "doctor", "completion", "prefs", "tui", "live", "events", "online", "reach", "iphone", "app", "traffic", "show", "history", "backups", "addon", "alerts", "backup", "restore", "sub", "reality", "speed", "probe-info", "report", "status", "watch", "ports", "update", "ssh-port", "rekey",
                                 "usage", "limits", "limit", "expire", "pause", "resume", "label", "person", "cap", "hours", "networks", "split",
-                                "service", "aws", "geo", "reboot", "server", "ddns"]
+                                "service", "aws", "cloud", "geo", "reboot", "server", "ddns", "ipv6"]
 func isValidHost(_ s: String) -> Bool {
     !s.isEmpty && s.count <= 253 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
 }
@@ -70,13 +74,13 @@ func isValidHost(_ s: String) -> Bool {
 
 extension Model {
     /// Runs a vpn-sync command for a sheet, waiting for any running operation first.
-    func cli(_ args: [String], label: String, input: String? = nil) async -> (Int32, String) {
+    func cli(_ args: [String], label: String, input: String? = nil, fwOK: [String] = []) async -> (Int32, String) {
         // (a background sync of the same server counts)
         for _ in 0..<240 where busy || args.contains(where: recovering.contains) { try? await Task.sleep(nanoseconds: 250_000_000) }
         guard !busy else { return (-2, String(localized: "Another operation is still running.")) }
         let before = status, srv = server
         status = .working(label)
-        let r = await runCLI(args, input: input)
+        let r = await runCLI(args, input: input, fwOK: fwOK)
         if server != srv {
             // another server was chosen meanwhile (the menu bar can): what was known is the old one's
             status = .idle; notices = []
@@ -132,6 +136,14 @@ extension Model {
         }
         forget(s)
         notices.append(String(localized: "VPN Sync is off \(s). Its entry and profiles stay on this Mac; Set Up… puts the tools back."))
+        // (its --yes answers its own question only: a firewall that guards other servers too keeps the ports VPN Sync
+        // opened for it, and vpn-sync names that firewall)
+        let open = FirewallQuestions.portsLeftOpen(out), label = providerLabel(s)
+        for f in SharedFirewall.parse(out) {
+            notices.append(open.isEmpty
+                ? String(localized: "The \(label) firewall “\(f.name)” guards other servers too (\(f.others)), so the ports VPN Sync opened there for \(s) stay open. Close them in \(label)'s console if nothing else uses them.")
+                : String(localized: "The \(label) firewall “\(f.name)” guards other servers too (\(f.others)), so \(open.joined(separator: listSep)) stay open there. Close them in \(label)'s console if nothing else uses them."))
+        }
         if server == s { await check() }
         return nil
     }
@@ -374,6 +386,8 @@ struct AddServerSheet: View {
     @State private var jump = ""
     @State private var privateIP = ""
     @State private var region = ""
+    @State private var provider = ""
+    @State private var providerID = ""
     @State private var hostKey = ""
     @State private var fingerprint = ""
     @State private var error: String?
@@ -391,6 +405,7 @@ struct AddServerSheet: View {
     private var ready: Bool {
         !name.isEmpty && !host.isEmpty && !user.isEmpty && !keyPath.isEmpty && problem == nil
             && (!useJump || (!jump.isEmpty && isIPv4(privateIP)))
+            && (provider.isEmpty || provider == "lightsail" || !providerID.isEmpty)
     }
 
     var body: some View {
@@ -433,9 +448,7 @@ struct AddServerSheet: View {
                     Button("Choose…") { if let p = chooseKeyFile() { keyPath = p } }
                 }
             }
-            FormRow(label: "Lightsail region", hint: "Optional, e.g. ap-northeast-1. Adds a console link when the server can't be reached.") {
-                TextField("optional", text: $region).textFieldStyle(.roundedBorder).frame(width: 200)
-            }
+            CloudFields(provider: $provider, region: $region, providerID: $providerID, host: $host)
             if !m.servers.isEmpty {
                 FormRow(label: "", hint: useJump ? "Use when SSH is closed to the internet but this server shares a private network with another one (e.g. Lightsail servers in the same region)." : nil) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -510,7 +523,8 @@ struct AddServerSheet: View {
         var args = ["server", "add", name, "--host", host, "--user", user, "--port", port,
                     "--key", keyPath, "--hostkey-line", hostKey]
         if useJump { args += ["--jump", jump, "--private-ip", privateIP] }
-        if !region.isEmpty { args += ["--region", region] }
+        if provider == "lightsail" { if !region.isEmpty { args += ["--region", region] } }
+        else if !provider.isEmpty { args += ["--provider", provider, "--provider-id", providerID] }
         let (code, out) = await m.cli(args, label: String(localized: "Adding \(name)…"))
         // (a file by that name may have been there before)
         if code != 0 && !out.contains("added server \(name)") {
@@ -546,6 +560,7 @@ struct EditServerSheet: View {
         if info.user.isEmpty { return String(localized: "SSH user is required.") }
         if Int(info.port).map({ !(1...65535).contains($0) }) ?? true { return String(localized: "SSH port must be 1–65535.") }
         if useJump && (info.jump.isEmpty || !isIPv4(info.privateIP)) { return String(localized: "Choose a server to go through and its private IPv4.") }
+        if !info.provider.isEmpty, info.provider != "lightsail", info.providerID.isEmpty { return String(localized: "Choose the server at \(CloudProvider(rawValue: info.provider)?.label ?? info.provider).") }
         return nil
     }
 
@@ -571,9 +586,7 @@ struct EditServerSheet: View {
                     Button("Choose…") { if let p = chooseKeyFile() { newKey = p } }
                 }
             }
-            FormRow(label: "Lightsail region") {
-                TextField("optional", text: $info.region).textFieldStyle(.roundedBorder).frame(width: 200)
-            }
+            CloudFields(provider: $info.provider, region: $info.region, providerID: $info.providerID, host: $info.host, editing: name)
             FormRow(label: "") {
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle("Connect through another server", isOn: $useJump)
@@ -598,6 +611,9 @@ struct EditServerSheet: View {
             }
             FormRow(label: "Dynamic DNS", hint: "Profiles and links get a name that follows the server's IP, so devices keep working after the IP changes. Each device needs its new profile once; until the IP changes, the one it has works.") {
                 DynamicDNSRow(server: name)
+            }
+            FormRow(label: "IPv6", hint: "Lets devices reach the server's VPNs over IPv6 as well, on the server's public IPv6 address. Off by default.") {
+                IPv6Row(server: name)
             }
             if let problem { Text(problem).font(.callout).foregroundStyle(.red) }
             if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
@@ -640,7 +656,16 @@ struct EditServerSheet: View {
         var args = ["server", "edit", name, "--host", info.host, "--user", info.user, "--port", info.port,
                     "--jump", useJump ? info.jump : "none"]
         if useJump { args += ["--private-ip", info.privateIP] }
-        args += ["--region", info.region.trimmingCharacters(in: .whitespaces)]     // empty clears it
+        // one cloud at a time: Lightsail by its region (none clears it, the word the menus take too), the others by the provider's id;
+        // none clears both
+        let was = ServerInfo(name: name).provider
+        if info.provider.isEmpty || info.provider == "lightsail" {
+            let region = info.provider.isEmpty ? "" : info.region.trimmingCharacters(in: .whitespaces)
+            args += ["--region", region.isEmpty ? "none" : region]
+            if !was.isEmpty && was != "lightsail" { args += ["--provider", "none"] }
+        } else {
+            args += ["--provider", info.provider, "--provider-id", info.providerID]
+        }
         if !newKey.isEmpty { args += ["--key", newKey] }
         if !newHostKey.isEmpty { args += ["--hostkey-line", newHostKey] }
         let (code, out) = await m.cli(args, label: String(localized: "Saving \(name)…"))
@@ -751,8 +776,9 @@ struct InstallPanel: View {
             case .finished:
                 Label(String(localized: "\(name) is ready."), lucide: "circle-check").foregroundStyle(.green).font(.headline)
                 Text(m.isLightsail(name)
-                     ? "Its profiles were copied to your Desktop. VPN Sync opened its ports in the Lightsail firewall where the key allows it (\(portSummary)); the output says if any need opening by hand."
-                     : "Its profiles were copied to your Desktop. Make sure the VPN ports are open in the server's firewall (\(portSummary)).")
+                     ? String(localized: "Its profiles were copied to your Desktop. VPN Sync opened its ports in the Lightsail firewall where the key allows it (\(portSummary)); the output says if any need opening by hand.")
+                     : m.provider(name).map { String(localized: "Its profiles were copied to your Desktop. VPN Sync opened its ports in the \($0.label) firewall where the token allows it (\(portSummary)); the output says if any need opening by hand.") }
+                     ?? String(localized: "Its profiles were copied to your Desktop. Make sure the VPN ports are open in the server's firewall (\(portSummary))."))
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 ForEach(portNotes, id: \.self) { Label($0, lucide: "circle-check", size: 13).labelStyle(TightLabel()).font(.callout) }
                 OutputView(text: m.opLog, height: 160)
@@ -815,8 +841,8 @@ struct InstallPanel: View {
                         }
                     }
                     Text(ovpnPortChanged || wgPortChanged
-                         ? (m.isLightsail(name)
-                            ? String(localized: "After setup, VPN Sync moves the VPN to the new port and updates every profile and the Lightsail firewall. Devices on it need their new profile.")
+                         ? (m.provider(name) != nil
+                            ? String(localized: "After setup, VPN Sync moves the VPN to the new port and updates every profile and the \(m.providerLabel(name)) firewall. Devices on it need their new profile.")
                             : String(localized: "After setup, VPN Sync moves the VPN to the new port and updates every profile. Devices on it need their new profile."))
                          : String(localized: "Installed VPNs keep their port. Change it here to move them; every profile is updated."))
                         .font(.caption).foregroundStyle(ovpnPortChanged || wgPortChanged ? .orange : .secondary)
@@ -853,8 +879,8 @@ struct InstallPanel: View {
                             Text("First device name").frame(width: 170, alignment: .leading)
                             TextField("client", text: $client).textFieldStyle(.roundedBorder).frame(width: 140)
                         }
-                        Text(m.isLightsail(name)
-                             ? String(localized: "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. VPN Sync opens the ports in the Lightsail firewall (the key needs the port permissions; Settings → Lightsail).")
+                        Text(m.provider(name) != nil
+                             ? String(localized: "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. VPN Sync opens the ports in the \(m.providerLabel(name)) firewall (the key or token needs the port permissions; Settings → Cloud).")
                              : String(localized: "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. Open the same ports in the server's firewall."))
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }

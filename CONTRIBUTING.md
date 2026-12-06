@@ -7,7 +7,7 @@ do before you write it.
 
 | Where | What |
 |---|---|
-| `vpn-sync` | The Mac command, in bash. The apps and the menus run it |
+| `vpn-sync` | The command, in bash, on a Mac and on Linux. The apps and the menus run it |
 | `app/` | The Mac app (SwiftUI) |
 | `ios/` | The iPhone app (SwiftUI), with its own SSH client |
 | `shared/` | Swift both apps use |
@@ -28,15 +28,24 @@ command or option needs:
 - a Chinese translation for every text the apps show (`shared/Localizable.xcstrings`)
 - its place in `docs/guide.md` and `docs/guide.zh-CN.md`
 
+## Linux stays level too
+
+The command runs on Linux as well as on a Mac (`install-linux.sh`). What differs between them is in one part near the top of
+`vpn-sync` (`IS_MAC`, `IS_LINUX` and the helpers after them: `kc_*` for secrets, `pref_*` for settings, `clip_copy`, `open_path`,
+`desktop_notify`, `file_mode`, `sha256_of`, `json_get`…). A command calls a helper and never asks which system it is on. A new
+program that only a Mac has needs a helper with a Linux side, or a line that says "that needs the Mac app". The `linux` job
+of `.github/workflows/tests.yml` runs `tests/test_cli.py` and `tests/test_install_linux.sh` on Linux.
+
 ## Running the tests
 
 ```bash
-python3 tests/test_cli.py          # the command, with stand-ins for ssh, aws and the Keychain (about 5 minutes)
+python3 tests/test_cli.py          # the command, with stand-ins for ssh, aws and the Keychain (about 5 minutes); on Linux too
+tests/test_install_linux.sh        # install-linux.sh, into a temporary home
 tests/test_shared.sh               # what both apps share
 tests/test_ios.sh                  # the iPhone app's own logic
 tests/test_mac_sources.sh          # the Mac app's sources
 tests/server/test_tools.sh         # the server tools, in a container (needs Docker)
-for t in version docs vpn_report vpn_notify subserve; do python3 tests/test_$t.py; done
+for t in version docs vpn_report vpn_notify subserve sbcount; do python3 tests/test_$t.py; done
 ```
 
 Each file says at its top what it covers and how it runs. The ones that download real software

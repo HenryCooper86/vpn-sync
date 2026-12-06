@@ -6,6 +6,8 @@
 //     "salt": base64(16 random bytes), "box": base64(AES-GCM sealed box, nonce+ciphertext+tag) }
 //
 // The sealed JSON is ServerBundle.Payload. The key is PBKDF2-SHA256(passphrase, salt, rounds).
+// What 1.7.0 added (a server's provider and id there, the providers' tokens) are optional fields an older app
+// leaves aside, so the version stays 1: a 1.7.0 file opens in 1.6.0, and a 1.6.0 file in 1.7.0.
 import Foundation
 import CryptoKit
 import CommonCrypto
@@ -23,6 +25,8 @@ struct ExportedServer: Codable, Hashable {
     var altPort: Int? = nil    // SSH's second port (vpn-ssh-port)
     var region: String? = nil  // Lightsail region and instance name, for Start/Stop Server
     var instance: String? = nil
+    var provider: String? = nil    // hetzner, digitalocean or vultr, and the provider's id for it (1.7.0)
+    var providerID: String? = nil
 }
 
 enum ServerBundleError: LocalizedError {
@@ -42,6 +46,9 @@ enum ServerBundle {
         var servers: [ExportedServer]
         /// The Lightsail key, only when the export included it (Start/Stop Server on the iPhone).
         var aws: AWSKey? = nil
+        /// The API tokens of Hetzner, DigitalOcean and Vultr, by the provider's raw value, only those the export was
+        /// asked to include (1.7.0).
+        var tokens: [String: String]? = nil
     }
     private struct Envelope: Codable { var format: String; var version: Int; var kdf: String; var rounds: Int; var salt: String; var box: String }
 
@@ -49,11 +56,11 @@ enum ServerBundle {
     /// What a file may ask for: fewer would be weak, and a made-up huge number would never finish.
     private static let roundsAllowed = 100_000...5_000_000
 
-    static func seal(_ servers: [ExportedServer], aws: AWSKey? = nil, passphrase: String) throws -> Data {
+    static func seal(_ servers: [ExportedServer], aws: AWSKey? = nil, tokens: [String: String]? = nil, passphrase: String) throws -> Data {
         var salt = Data(count: 16)
         _ = salt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
-        let plain = try enc.encode(Payload(exported: Date(), servers: servers, aws: aws))
+        let plain = try enc.encode(Payload(exported: Date(), servers: servers, aws: aws, tokens: tokens?.isEmpty == true ? nil : tokens))
         let box = try AES.GCM.seal(plain, using: try key(passphrase, salt: salt, rounds: rounds))
         let env = Envelope(format: "vpnsync-servers", version: 1, kdf: "pbkdf2-sha256", rounds: rounds,
                            salt: salt.base64EncodedString(), box: box.combined!.base64EncodedString())

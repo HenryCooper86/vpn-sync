@@ -8,7 +8,8 @@
 # OpenVPN and WireGuard stay exactly as they are, with their profiles and the WireGuard peers of the
 # devices. VLESS + Reality and the add-ons keep running, unmanaged, unless --with-addons says otherwise.
 # What goes is what VPN Sync added around them: its tools and timers, the firewall block and the speed
-# caps (so paused and capped devices are free again), its counters, limits and report data, the second
+# caps (so paused and capped devices are free again), its counters (with the sing-box add-ons' counter and
+# their API, which restarts them for a moment), limits and report data, the second
 # SSH port, subscriptions (every subscription address stops working), alert settings, dynamic DNS (the
 # name stays in the profiles and where it leads; nothing moves it any more), WireGuard's check peers, and
 # its settings. Backups in /root/vpn-sync-backups stay, and the helper packages.
@@ -20,7 +21,7 @@ set -euo pipefail
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
 require_root
 
-TOOLS="vpn-add-client vpn-addon vpn-backup vpn-ddns vpn-endpoint-sync vpn-export-profiles vpn-notify vpn-openvpn-fallback vpn-probe-info vpn-reality vpn-rekey vpn-remove-client vpn-report vpn-service vpn-set-port vpn-ssh-port vpn-status vpn-sub vpn-uninstall vpn-update vpn-usage"
+TOOLS="vpn-add-client vpn-addon vpn-backup vpn-ddns vpn-endpoint-sync vpn-export-profiles vpn-ipv6 vpn-notify vpn-openvpn-fallback vpn-probe-info vpn-reality vpn-rekey vpn-remove-client vpn-report vpn-service vpn-set-port vpn-ssh-port vpn-status vpn-sub vpn-uninstall vpn-update vpn-usage"
 SBIN=/usr/local/sbin SYSD=/etc/systemd/system
 UNITS="vpn-endpoint-sync.service vpn-endpoint-sync.timer vpn-usage.service vpn-usage.timer vpn-upkeep.service vpn-upkeep.timer"
 STATE=/var/lib/vpn-sync USAGE_DIR=/var/lib/vpn-sync/usage ETC=/etc/vpn-sync
@@ -45,11 +46,14 @@ probe_marks() { local m; for m in $PROBES; do grep -qxF "# $m" "$WG_CONF" 2>/dev
 ssh2_on() { [[ -d "$SSH2_DIR" || -e "$SYSD/vpnsync-ssh.service" ]]; }
 sub_here() { [[ -d "$SUB_DIR" || -d /var/lib/vpn-sync-sub || -e "$SYSD/vpnsync-sub.service" ]]; }
 reality_name() { have_reality && echo "VLESS + Reality"; return 0; }
+counting() { [[ -e "$SYSD/$COUNT_UNIT" || -f "$COUNT_ON" ]]; }
 addon_names() { local id; for id in $(addon_ids); do addon_get "$id" NAME; done; return 0; }
-# the files of ours that what stays runs: an add-on's unit that starts a script from here (AmneziaWG)
+# the files of ours that what stays runs: an add-on's unit that starts a script from here (AmneziaWG). (Not the
+# counter of the sing-box add-ons' data: it goes)
 keep_files() {
-	local f g
-	{ grep -hoE '/usr/local/lib/vpn-sync/[A-Za-z0-9_./-]+' "$SYSD"/*.service 2>/dev/null || true; } | sort -u | while read -r f; do
+	local f g u units=()
+	for u in "$SYSD"/*.service; do [[ "${u##*/}" == "$COUNT_UNIT" ]] || units+=("$u"); done
+	{ grep -hoE '/usr/local/lib/vpn-sync/[A-Za-z0-9_./-]+' "${units[@]}" 2>/dev/null || true; } | sort -u | while read -r f; do
 		[[ -f "$f" ]] || continue
 		echo "$f"; echo "$LIB_DIR/common.sh"
 		{ grep -hoE '/usr/local/lib/vpn-sync/[A-Za-z0-9_./-]+\.sh' "$f" 2>/dev/null || true; } | while read -r g; do echo "$g"; done
@@ -78,6 +82,10 @@ plan() {
 	n=$(ddns_name)
 	[[ -z "$n" ]] || echo "  dynamic DNS: the profiles keep $n, and nothing moves it to a new IP any more"
 	[[ ! -f /etc/vpn-sync.conf ]] || echo "  its settings (/etc/vpn-sync.conf)"
+	if counting; then
+		if [[ $addons -eq 1 ]]; then echo "  the counter of each device's data on the sing-box add-ons"
+		else echo "  the counter of each device's data on the sing-box add-ons, and their API (they start again, for a moment)"; fi
+	fi
 	if [[ $addons -eq 1 ]]; then
 		names=$(reality_name; addon_names)
 		[[ -z "$names" ]] || echo "  with their own uninstall: $(paste -sd, <<< "$names" | sed 's/,/, /g')"
@@ -85,6 +93,7 @@ plan() {
 	echo "What stays:"
 	[[ ! -f "$OVPN_SERVER_CONF" ]] || echo "  OpenVPN, as it is, with its profiles"
 	[[ ! -f "$WG_CONF" ]] || echo "  WireGuard, as it is, with its profiles and every device's peer"
+	! ipv6_on || echo "  IPv6: the VPNs keep listening on it, with its firewall rules ($SYSD/vpn-ipv6-iptables.service); nothing follows a new IPv6 address any more"
 	if [[ $addons -eq 0 ]]; then
 		names=$(reality_name; addon_names)
 		[[ -z "$names" ]] || echo "  running as they are, but no longer managed: $(paste -sd, <<< "$names" | sed 's/,/, /g')"
@@ -98,7 +107,7 @@ plan() {
 # the files in the library folder that nothing that stays needs
 lib_files() { local k; [[ -d "$LIB_DIR" ]] || return 0; k=$(keep_files); find "$LIB_DIR" -type f | while read -r f; do has_line "$f" "$k" || echo "$f"; done; }
 nothing_here() {
-	[[ -z "$(tools_here)$(units_here)$(lib_files)" && ! -d "$STATE" && ! -d /var/lib/vpn-sync-sub && ! -f /etc/vpn-sync.conf ]] \
+	[[ -z "$(tools_here)$(units_here)$(lib_files)" && ! -d "$STATE" && ! -d /var/lib/vpn-sync-sub && ! -f /etc/vpn-sync.conf ]] && ! counting \
 		&& [[ -z "$(other_files)" ]] && ! ssh2_on && ! sub_here && [[ -z "$(probe_marks)" && ! -e "$WG_CONF.vpnsync-probe.bak" ]] \
 		&& { [[ $addons -eq 0 ]] || [[ -z "$(reality_name)$(addon_names)" ]]; }
 }
@@ -140,7 +149,7 @@ done
 if [[ -s /run/vpn-sync-caps ]] && command -v tc >/dev/null; then       # (the interfaces vpn-usage set caps on; its qdisc has the handle 5653:)
 	while IFS=$'\t' read -r k i _; do
 		[[ "$k" == I && "$i" =~ ^[A-Za-z0-9_.-]{1,15}$ && -e "/sys/class/net/$i" ]] || continue
-		if tc qdisc show dev "$i" 2>/dev/null | grep -qF "qdisc htb 5653: root"; then tc qdisc del dev "$i" root 2>/dev/null || true; fi
+		if grep -qF "qdisc htb 5653: root" <<< "$(tc qdisc show dev "$i" 2>/dev/null)"; then tc qdisc del dev "$i" root 2>/dev/null || true; fi
 		tc filter del dev "$i" ingress pref 22099 2>/dev/null || true; tc filter del dev "$i" ingress pref 22100 2>/dev/null || true
 		if [[ -z "$(tc filter show dev "$i" ingress 2>/dev/null)" ]]; then tc qdisc del dev "$i" ingress 2>/dev/null || true; fi
 	done < /run/vpn-sync-caps
@@ -175,6 +184,17 @@ for m in $(probe_marks); do
 	say "  WireGuard's check peer ($m) is out"
 done
 rm -f "$WG_CONF.vpnsync-probe.bak"
+
+# the counter of the sing-box add-ons' data (before them: removing one would start it again). The ones that stay
+# get their sing-box without its API, as they were before counting
+if counting; then
+	if [[ $addons -eq 0 && -x "$SBIN/vpn-addon" ]]; then try "the add-ons' data counter is gone, and sing-box's API with it" "$SBIN/vpn-addon" count off; fi
+	if counting; then
+		systemctl disable --now "$COUNT_UNIT" >/dev/null 2>&1 || true
+		rm -f "${SYSD:?}/$COUNT_UNIT" "$COUNT_ON"; systemctl daemon-reload || true
+		say "  the add-ons' data counter is gone"
+	fi
+fi
 
 # Reality and the add-ons, when they should go too
 if [[ $addons -eq 1 ]]; then

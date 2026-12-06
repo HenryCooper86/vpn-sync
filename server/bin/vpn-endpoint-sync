@@ -7,19 +7,24 @@
 #   client-common.txt (template for new OpenVPN clients), "# ENDPOINT" in wg0.conf
 #   (template for new WireGuard clients), and every client profile in OVPN_DIR/WG_DIR.
 # OpenVPN and WireGuard aren't touched: they listen on all addresses. Neither are profiles of devices
-# this server doesn't have, IPv6 addresses, or host names that lead to this server (DynDNS).
+# this server doesn't have, or host names that lead to this server (DynDNS).
+# With IPv6 on (vpn-ipv6) its public IPv6 address is looked up too, and followed when it changes: in the name's
+# IPv6 record with dynamic DNS on, else in every OpenVPN profile's second "remote" (after the IPv4 one). The
+# firewall's IPv6 rules follow the ports (vpn-ipv6 again).
 #
-# Usage: vpn-endpoint-sync [--dry-run] [--ip A.B.C.D] [--print-ip]
-# Last line of output is always "ENDPOINT=<ip>" on success; "HOST=<name>" before it when dynamic DNS is on.
+# Usage: vpn-endpoint-sync [--dry-run] [--ip A.B.C.D] [--ip6 IPV6] [--print-ip]
+# Last line of output is always "ENDPOINT=<ip>" on success; "HOST=<name>" before it when dynamic DNS is on,
+# and "IPV6=<address>" before those when IPv6 is on.
 set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
 
-dry_run=0 forced_ip="" print_only=0
+dry_run=0 forced_ip="" forced_ip6="" print_only=0
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--dry-run) dry_run=1 ;;
 		--ip) forced_ip="${2:-}"; shift ;;
+		--ip6) forced_ip6="${2:-}"; shift ;;
 		--print-ip) print_only=1 ;;
 		-h|--help) show_usage; exit 0 ;;
 		*) echo "unknown option: $1" >&2; exit 64 ;;
@@ -48,6 +53,25 @@ else
 	new_ip=$(detect_ip) || { echo "could not detect public IPv4 address" >&2; exit 69; }
 fi
 if [[ $print_only -eq 1 ]]; then echo "ENDPOINT=$new_ip"; exit 0; fi
+[[ -z "$forced_ip6" ]] || is_ipv6 "$forced_ip6" || { echo "--ip6: not a public IPv6 address: $forced_ip6" >&2; exit 64; }
+
+# IPv6: where it is now (a dry run asks nothing of the network). When it moved, the settings have the new one
+# (under the lock, and only while it's on), and what follows uses it
+new_ip6=""
+if ipv6_on; then
+	if [[ -n "$forced_ip6" ]]; then new_ip6=$forced_ip6
+	elif [[ $dry_run -eq 1 ]]; then new_ip6=$(ipv6_now)
+	else new_ip6=$(detect_ipv6 2>/dev/null) || new_ip6=$(ipv6_now); fi
+	if [[ $dry_run -eq 0 && -n "$new_ip6" && "$new_ip6" != "$(ipv6_addr)" ]]; then
+		was6=$(ipv6_addr)
+		if ( take_lock; ipv6_on || exit 1
+			awk -F= '$1 != "address"' "$IPV6_CONF" > "$IPV6_CONF.new" && echo "address=$new_ip6" >> "$IPV6_CONF.new" && mv "$IPV6_CONF.new" "$IPV6_CONF" ); then
+			echo "public IPv6 address is $new_ip6 now${was6:+ (was $was6)}"
+			logger -t vpn-sync "IPv6 address changed: ${was6:--} -> $new_ip6" 2>/dev/null || true
+		fi
+	fi
+	[[ -n "$new_ip6" ]] || new_ip6=$(ipv6_addr)
+fi
 
 # the name to the new IP (not from vpn-ddns itself, or a tool that holds the lock: it has a lock of its own)
 if [[ $dry_run -eq 0 && -z "${VPNSYNC_LOCKED:-}" && -n "$(ddns_name)" ]]; then
@@ -55,8 +79,11 @@ if [[ $dry_run -eq 0 && -z "${VPNSYNC_LOCKED:-}" && -n "$(ddns_name)" ]]; then
 fi
 # one at a time from here on: what follows reads the profiles and writes them
 [[ $dry_run -eq 1 ]] || take_lock
-# what profiles have as the server's address: the IP, or the dynamic DNS name
+# what profiles have as the server's address: the IP, or the dynamic DNS name; and OpenVPN's, as its second
+# "remote", the IPv6 address (none without IPv6 or with dynamic DNS)
 target=$(profile_host "$new_ip")
+target6=""
+if ipv6_on && [[ -z "$(ddns_name)" ]]; then target6=$new_ip6; fi
 
 ovpn_files=() wg_files=()
 if [[ -f "$OVPN_TEMPLATE" ]]; then ovpn_files+=("$OVPN_TEMPLATE"); fi
@@ -73,7 +100,7 @@ moved_ip=$(find /var/lib/vpn-sync/moved-from -mtime -7 -exec cat {} + 2>/dev/nul
 ours=$(cat "$DDNS_NAMES" 2>/dev/null || true)
 if [[ ${#files[@]} -gt 0 ]]; then
 	while IFS= read -r h; do
-		[[ "$h" =~ ^[A-Za-z0-9.-]+$ && ! "$h" =~ $ipv4_re ]] || continue
+		[[ "$h" =~ ^[A-Za-z0-9.-]+$ && "$h" == *[A-Za-z]* ]] || continue          # (not an address: "2001" is IPv6's start)
 		[[ "$h" != "$target" ]] && ! has_line "${h,,}" "$ours" || continue
 		at=$(getent ahostsv4 "$h" 2>/dev/null | awk '{print $1}') || continue
 		has_line "$new_ip" "$at" || has_line "$last_ip" "$at" || has_line "$moved_ip" "$at" || continue
@@ -84,10 +111,30 @@ edits+=(-e "s/^remote [^ :]+ ([0-9]+)(.*)$/remote $target \\1\\2/"
 	-e "s/^Endpoint( *= *)[^:]+:([0-9]+)$/Endpoint\\1$target:\\2/"
 	-e "s/^# ENDPOINT [^ :]+$/# ENDPOINT $target/")
 
+# an OpenVPN profile's IPv6 "remote": out, and in again after the others (and the second port's) with
+# TARGET6, the first one's port and a short wait for each (none: only out)
+v6block() {
+	awk -v mark="$IPV6_MARK" -v a="$target6" '
+		{ l[++n] = $0 }
+		END {
+			for (i = 1; i <= n; i++) {
+				if (l[i] == mark) { if (l[i + 1] ~ /^remote /) i++; if (l[i + 1] ~ /^server-poll-timeout /) i++; continue }
+				k[++m] = l[i]
+			}
+			last = 0; port = ""
+			for (i = 1; i <= m; i++) if (k[i] ~ /^remote /) { last = i; if (port == "") { split(k[i], f, " "); port = f[3] } }
+			if (a == "" || last == 0) { for (i = 1; i <= m; i++) print k[i]; exit }
+			if (port !~ /^[0-9]+$/) port = 1194
+			if (k[last + 1] ~ /^server-poll-timeout /) last++
+			for (i = 1; i <= m; i++) { print k[i]; if (i == last) { print mark; print "remote " a " " port; print "server-poll-timeout 10" } }
+		}'
+}
+is_ovpn() { [[ " ${ovpn_files[*]+${ovpn_files[*]}} " == *" $1 "* ]]; }
+new_text() { if is_ovpn "$1"; then sed -E "${edits[@]}" "$1" | v6block; else sed -E "${edits[@]}" "$1"; fi; }
 re_ip=${target//./\\.}
-changed=()
+changed=() failed=()
 for f in ${files[@]+"${files[@]}"}; do
-	[[ "$(sed -E "${edits[@]}" "$f")" == "$(cat "$f")" ]] || changed+=("$f")
+	[[ "$(new_text "$f")" == "$(cat "$f")" ]] || changed+=("$f")
 done
 reality_changed=0
 if have_reality; then
@@ -109,7 +156,8 @@ if command -v qrencode >/dev/null; then
 fi
 
 if [[ ${#changed[@]} -eq 0 && $reality_changed -eq 0 && $links_changed -eq 0 ]]; then
-	echo "up to date: all configs use $target"
+	if [[ -n "$target6" ]]; then echo "up to date: all configs use $target (and OpenVPN profiles $target6 after it)"
+	else echo "up to date: all configs use $target"; fi
 else
 	echo "public IP is $new_ip; $(( ${#changed[@]} + reality_changed + links_changed )) file(s) need updating:"
 	[[ ${#changed[@]} -gt 0 ]] && printf '  %s\n' "${changed[@]}"
@@ -118,6 +166,7 @@ else
 fi
 if [[ $dry_run -eq 1 ]]; then
 	[[ ${#changed[@]} -gt 0 || $reality_changed -eq 1 || $links_changed -eq 1 ]] && echo "(dry run, nothing written)"
+	[[ -z "$new_ip6" ]] || echo "IPV6=$new_ip6"
 	[[ "$target" == "$new_ip" ]] || echo "HOST=$target"
 	echo "ENDPOINT=$new_ip"; exit 0
 fi
@@ -128,9 +177,12 @@ if [[ ${#changed[@]} -gt 0 ]]; then
 	mkdir -p "$bdir"; chmod 700 "$bdir"
 	for f in "${changed[@]}"; do
 		cp -p "$f" "$bdir/$(basename "$(dirname "$f")")-$(basename "$f")"
-		sed -i -E "${edits[@]}" "$f"
+		# (the new text is made private: a profile has its key in it; cat into the old file keeps its owner and mode)
+		if ( umask 077; new_text "$f" > "$f.vpnsync-new" ) && cat "$f.vpnsync-new" > "$f"; then :; else failed+=("$f"); fi
+		rm -f "$f.vpnsync-new" 2>/dev/null || true
 	done
-	echo "updated ${#changed[@]} file(s); backups in $bdir"
+	echo "updated $(( ${#changed[@]} - ${#failed[@]} )) file(s); backups in $bdir"
+	for f in ${failed[@]+"${failed[@]}"}; do echo "! $f wasn't updated: it keeps what it had, or part of it: the copy is in $bdir" >&2; done
 	# every WireGuard QR is now stale
 	stale_qr=(${wg_files[@]+"${wg_files[@]}"})
 fi
@@ -150,5 +202,8 @@ fi
 if [[ $reality_changed -eq 1 || $links_changed -eq 1 ]]; then sub_refresh; fi
 # a certificate for the new address (in the background; every 15 minutes until there is one)
 if sub_on && [[ "$(sub_get ip)" != "$target" ]]; then systemctl start --no-block vpnsync-sub-renew.service || true; fi
+ipv6_again
+[[ -z "$new_ip6" ]] || echo "IPV6=$new_ip6"
 [[ "$target" == "$new_ip" ]] || echo "HOST=$target"
 echo "ENDPOINT=$new_ip"
+[[ ${#failed[@]} -eq 0 ]] || exit 1

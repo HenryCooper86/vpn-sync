@@ -7,7 +7,7 @@ English | [简体中文](README.zh-CN.md)
 <h1 align="center">VPN Sync</h1>
 
 <p align="center">
-  <b>See and control your own VPN servers from your Mac and iPhone.</b><br>
+  <b>See and control your own VPN servers from your Mac, iPhone and iPad.</b><br>
   OpenVPN, WireGuard and VLESS + Reality. Free and open source.
 </p>
 
@@ -37,8 +37,8 @@ the install you have, or makes a new one, and puts every server and device in on
 | **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes, or with a dynamic DNS name that follows it. One subscription address per device for the link VPNs, a one-time setup link, and profiles with Chinese sites direct |
 | **Blocked networks** | Finds out which VPN your network blocks, and which one still works. Remembers what worked on each network. Adds VLESS + Reality (with XHTTP), AmneziaWG, Hysteria2 (with port hopping), Shadowsocks 2022 or TUIC |
 | **Server care** | CPU, memory and disk, with alerts, also sent by the server itself; servers watch each other. Updates its own tools, Xray and sing-box, and installs the system's security updates when you say so. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, fail2ban, security updates, a swap file for small servers. `vpn-sync doctor` checks the whole setup |
-| **AWS Lightsail** | Start, stop, snapshots, static IP, firewall ports and the monthly data allowance |
-| **iPhone** | The same servers over SSH, with the Mac switched off. Shortcuts and Siri |
+| **Cloud servers** | On AWS Lightsail, Hetzner Cloud, DigitalOcean and Vultr: start, stop, snapshots, firewall ports and the monthly data allowance (where the provider has one), and a static IP on Lightsail |
+| **iPhone and iPad** | The same servers over SSH, with the Mac switched off. Shortcuts and Siri. On the iPad the servers sit in a sidebar beside the server's page |
 | **Terminal** | The `vpn-sync` command, for scripts, with `--json` output |
 
 Every feature in detail: **[the guide](docs/guide.md)**.
@@ -127,7 +127,17 @@ cd vpn-sync
 ./install-mac.sh
 ```
 
-**iPhone**, iOS 17 or later: put your team in `ios/Local.xcconfig` (`DEVELOPMENT_TEAM = …`), open
+**Linux**, for the command only (no Mac app): bash 3.2 or later, python3, OpenSSH and curl.
+
+```bash
+git clone https://github.com/HenryCooper86/vpn-sync.git
+cd vpn-sync
+./install-linux.sh
+```
+
+What works there and what doesn't: [On Linux](docs/guide.md#on-linux)
+
+**iPhone and iPad**, iOS 17 or later: put your team in `ios/Local.xcconfig` (`DEVELOPMENT_TEAM = …`), open
 `ios/VPNSyncPhone.xcodeproj` in Xcode and run it on your phone. With a free Apple ID, reinstall it
 every 7 days.
 
@@ -147,7 +157,7 @@ Fedora, with SSH and `sudo`. The Mac installs what's needed.
 
 - **Private:** it talks to your servers over SSH with pinned host keys. No account with us, no
   telemetry. [What else it contacts](docs/guide.md#privacy-and-security)
-- **Limits** count OpenVPN, WireGuard, Reality and AmneziaWG data, not Hysteria2, Shadowsocks or TUIC. Pause covers those too.
+- **Limits** count OpenVPN, WireGuard, Reality and AmneziaWG data, and Hysteria2, Shadowsocks and TUIC when counting is switched on for the server (a small program on it, about 20 MB of memory). Pause covers all of them.
 - **After an IP change,** phones and TVs need their profile again. A static IP or dynamic DNS avoids that.
 - **Removing a device** revokes its OpenVPN certificate, which can't be undone. The apps ask first.
 - **Something doesn't work?** `vpn-sync doctor` (in the app: **Tools → Check Setup…**) checks this Mac and every server, and says what to fix and how.
@@ -158,7 +168,7 @@ Fedora, with SSH and `sudo`. The Mac installs what's needed.
 
 | | |
 |---|---|
-| [Guide](docs/guide.md) | Every feature, settings, the Lightsail key, the command line, how it works |
+| [Guide](docs/guide.md) | Every feature, settings, the Lightsail key and the other clouds' tokens, the command line, how it works |
 | [iPhone app](docs/ios-app.md) | Design and security notes |
 | [Website](https://vpnsync.bionicloud.net) | Try a toy copy in your browser |
 

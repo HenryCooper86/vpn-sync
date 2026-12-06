@@ -74,7 +74,7 @@ fi
 # ---- 2. tools
 say "Installing vpn-sync tools"
 install -d -m 755 /usr/local/lib/vpn-sync
-install -m 644 "$here/lib/common.sh" "$here/lib/singbox.sh" "$here"/lib/sub*.py /usr/local/lib/vpn-sync/
+install -m 644 "$here/lib/common.sh" "$here/lib/singbox.sh" "$here"/lib/sub*.py "$here/lib/sbcount.py" /usr/local/lib/vpn-sync/
 install -d -m 755 /usr/local/lib/vpn-sync/addons
 install -m 755 "$here"/addons/*.sh /usr/local/lib/vpn-sync/addons/
 install -m 755 "$here"/lib/*.exp /usr/local/lib/vpn-sync/
@@ -206,6 +206,8 @@ else
 	echo "RESULT_REALITY=skipped"
 fi
 if [[ -f /etc/openvpn/server/server.conf ]]; then /usr/local/sbin/vpn-openvpn-fallback repair || true; fi
+# counting the sing-box add-ons' data, where it's on: the unit as these tools write it, and the counter's new code
+[[ ! -f "$COUNT_ON" ]] || /usr/local/sbin/vpn-addon count again >/dev/null || true
 # last: a run that stopped on the way still counts as the tools from before
 install -m 644 "$here/lib/VERSION" /usr/local/lib/vpn-sync/VERSION
 systemctl start --no-block vpn-upkeep.service >/dev/null 2>&1 || true

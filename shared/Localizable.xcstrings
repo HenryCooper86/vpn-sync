@@ -42,6 +42,16 @@
         }
       }
     },
+    "%@ (%@) — VPN Sync's %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@（%2$@）— VPN Sync 中的 %3$@"
+          }
+        }
+      }
+    },
     "%@ (guessed from the name)": {
       "localizations": {
         "zh-Hans": {
@@ -88,6 +98,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 已经有静态 IP %2$@。"
+          }
+        }
+      }
+    },
+    "%@ API token": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ API 令牌"
           }
         }
       }
@@ -400,6 +420,126 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 正在重试…"
+          }
+        }
+      }
+    },
+    "%@ Settings → Cloud shows the policy the key needs.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 设置 → 云服务中有密钥所需的策略。"
+          }
+        }
+      }
+    },
+    "%@ answered in a way VPN Sync doesn't understand.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的回复 VPN Sync 看不懂。"
+          }
+        }
+      }
+    },
+    "%@ data this month": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 本月流量"
+          }
+        }
+      }
+    },
+    "%@ didn't answer within 40 seconds.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 在 40 秒内没有响应。"
+          }
+        }
+      }
+    },
+    "%@ didn't report a data allowance for this server.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有给出这台服务器的流量额度。"
+          }
+        }
+      }
+    },
+    "%@ is asked whether it takes it first. Stored in your login Keychain, never in a file.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会先询问 %@ 是否接受它。存放在你的登录钥匙串中，从不写入文件。"
+          }
+        }
+      }
+    },
+    "%@ is busy (its rate limit was reached). Try again in a few minutes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 正忙（已达到请求频率上限）。请过几分钟再试。"
+          }
+        }
+      }
+    },
+    "%@ is over its %@ data allowance": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 已超出 %2$@ 流量额度"
+          }
+        }
+      }
+    },
+    "%@ isn't running 3 minutes after the start. Look at it in the %@ console.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 在启动 3 分钟后仍未运行。请在 %2$@ 控制台中查看。"
+          }
+        }
+      }
+    },
+    "%@ may run over its %@ data allowance": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 可能会超出 %2$@ 流量额度"
+          }
+        }
+      }
+    },
+    "%@ refused the token: a wrong one, or deleted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 拒绝了这个令牌：令牌不对，或者已被删除。"
+          }
+        }
+      }
+    },
+    "%@ says it isn't running, or it doesn't answer at its address. VPN Sync keeps trying.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 说它没有运行，或者它在自己的地址上没有响应。VPN Sync 会继续尝试。"
           }
         }
       }
@@ -1004,6 +1144,16 @@
         }
       }
     },
+    "%@ shuts it down and starts it again; when it hasn't stopped within 2 minutes, its power is cut. Every device on it is disconnected for a few minutes, and an update that is being installed is interrupted. Keep VPN Sync open until it's back. Its address stays the same. %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 会把它关机再启动；如果 2 分钟内还没停下，会直接断电。上面的所有设备会断开几分钟，正在安装的更新会被中断。在它恢复之前请保持 VPN Sync 打开。它的地址不变。%2$@"
+          }
+        }
+      }
+    },
     "%@ start failed: %@": {
       "localizations": {
         "en": {
@@ -1326,12 +1476,322 @@
         }
       }
     },
+    "%@, at %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@，地址 %2$@"
+          }
+        }
+      }
+    },
+    "%@: not found (%@).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：找不到（%2$@）。"
+          }
+        }
+      }
+    },
+    "%@: the token isn't allowed to do this (%@). VPN Sync on the Mac says what it needs: Settings → Cloud.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：这个令牌无权执行此操作（%2$@）。Mac 上的 VPN Sync 会说明它需要哪些权限：设置 → 云服务。"
+          }
+        }
+      }
+    },
+    "%lld more": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另外 %lld 台"
+          }
+        }
+      }
+    },
+    "Add a token": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加令牌"
+          }
+        }
+      }
+    },
+    "After setup, VPN Sync moves the VPN to the new port and updates every profile and the %@ firewall. Devices on it need their new profile.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置完成后，VPN Sync 会把 VPN 换到新端口，并更新所有配置文件和 %@ 防火墙。使用它的设备需要获取新的配置文件。"
+          }
+        }
+      }
+    },
+    "Allow Them in the %@ Firewall": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 防火墙中放行这些端口"
+          }
+        }
+      }
+    },
+    "Also reachable over IPv6 at %@: %@ leads to both addresses.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也可通过 IPv6 访问，地址 %1$@：%2$@ 同时指向两个地址。"
+          }
+        }
+      }
+    },
+    "Also reachable over IPv6 at %@: OpenVPN profiles have it as a second address; WireGuard and the links stay on IPv4.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也可通过 IPv6 访问，地址 %@：OpenVPN 配置文件把它作为第二个地址；WireGuard 和链接仍只用 IPv4。"
+          }
+        }
+      }
+    },
     "Also tell me when %@ stops answering": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "%@ 停止响应时也通知我"
+          }
+        }
+      }
+    },
+    "Also Use IPv6": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时使用 IPv6"
+          }
+        }
+      }
+    },
+    "any server labelled %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任何带有标签 %@ 的服务器"
+          }
+        }
+      }
+    },
+    "Asked of %@ just now: %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刚向 %1$@ 查询的结果：%2$@。"
+          }
+        }
+      }
+    },
+    "Asking %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在询问 %@…"
+          }
+        }
+      }
+    },
+    "Change It for Them Too": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也为它们更改"
+          }
+        }
+      }
+    },
+    "Choose the server at %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请选择 %@ 上的服务器。"
+          }
+        }
+      }
+    },
+    "Choose the server…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择服务器…"
+          }
+        }
+      }
+    },
+    "Cloud": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "云服务"
+          }
+        }
+      }
+    },
+    "Cloud provider": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "云服务商"
+          }
+        }
+      }
+    },
+    "Couldn't close %@ in the %@ firewall. Check the token's permissions (VPN Sync on the Mac: Settings → Cloud).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在 %2$@ 防火墙中关闭 %1$@。请检查令牌的权限（在 Mac 上的 VPN Sync：设置 → 云服务）。"
+          }
+        }
+      }
+    },
+    "Couldn't close %@ in the %@ firewall. Check what the token may do in Settings → Cloud.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在 %2$@ 防火墙中关闭 %1$@。请在设置 → 云服务中检查令牌的权限。"
+          }
+        }
+      }
+    },
+    "Couldn't close %@ in the Lightsail firewall. Check the key's policy (VPN Sync on the Mac: Settings → Cloud).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在 Lightsail 防火墙中关闭 %@。请检查密钥的策略（在 Mac 上的 VPN Sync：设置 → 云服务）。"
+          }
+        }
+      }
+    },
+    "Couldn't close %@ in the Lightsail firewall. Check the key's policy in Settings → Cloud.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在 Lightsail 防火墙中关闭 %@。请在设置 → 云服务中检查密钥的策略。"
+          }
+        }
+      }
+    },
+    "Couldn't close TCP %@ in the %@ firewall: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在 %2$@ 防火墙中关闭 TCP %1$@：%3$@"
+          }
+        }
+      }
+    },
+    "Couldn't open %@ in the %@ firewall.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在 %2$@ 防火墙中开放 %1$@。"
+          }
+        }
+      }
+    },
+    "Couldn't open %@ in the %@ firewall. Open them in %@'s console, or check what the token may do in Settings → Cloud.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在 %2$@ 防火墙中放行 %1$@。请在 %3$@ 的控制台中放行，或在设置 → 云服务中检查令牌的权限。"
+          }
+        }
+      }
+    },
+    "Couldn't open %@ in the Lightsail firewall. Open them on the instance's Networking tab, or check the key's policy in Settings → Cloud.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在 Lightsail 防火墙中放行 %@。请在实例的“联网”标签页中放行，或在设置 → 云服务中检查密钥的策略。"
+          }
+        }
+      }
+    },
+    "Couldn't open TCP %@ in the %@ firewall: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在 %2$@ 防火墙中开放 TCP %1$@：%3$@"
+          }
+        }
+      }
+    },
+    "Couldn't save the %@ token (%d).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存 %@ 令牌（%d）。"
+          }
+        }
+      }
+    },
+    "Counted by %@ for the whole server, so it includes more than VPN traffic. Only data out counts against the allowance, and only data out over it is billed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由 %@ 按整台服务器统计，所以不只是 VPN 流量。只有流出的流量计入额度，也只有超出额度的流出流量会收费。"
+          }
+        }
+      }
+    },
+    "DigitalOcean has no data allowance to read for one droplet, so there is no allowance card for it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DigitalOcean 没有可读取的单个 Droplet 流量额度，所以没有流量额度卡片。"
+          }
+        }
+      }
+    },
+    "Enter its current public IP from %@'s console. With its %@ token saved (Settings → Cloud), VPN Sync asks for it on its own. If this Mac is connected to %@'s VPN, disconnect it first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请从 %1$@ 的控制台中找到它当前的公网 IP 并填入。保存了 %2$@ 令牌后（设置 → 云服务），VPN Sync 会自己去查询。如果这台 Mac 连接着 %3$@ 的 VPN，请先断开。"
           }
         }
       }
@@ -1356,12 +1816,432 @@
         }
       }
     },
+    "How to make the token": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如何创建令牌"
+          }
+        }
+      }
+    },
+    "In %@, not counted": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "流入 %@，不计入"
+          }
+        }
+      }
+    },
+    "Include the %@ token": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含 %@ 令牌"
+          }
+        }
+      }
+    },
+    "Installs on %@ next to what's there. VPNs get a link and QR code for every device; on Lightsail, Hetzner, DigitalOcean and Vultr their ports are opened for you, after a snapshot.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装到 %@ 上，与已有的内容并存。VPN 会为每台设备生成链接和二维码；在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上，会先拍快照，再自动放行它们的端口。"
+          }
+        }
+      }
+    },
+    "IPv6": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPv6"
+          }
+        }
+      }
+    },
+    "It also guards %@. A yes opens all of %@'s VPN ports in it, for them as well. Nothing in this firewall has changed yet: Cancel leaves it as it is.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它还保护着 %1$@。同意后会在其中放行 %2$@ 的全部 VPN 端口，对它们也一样。这个防火墙目前什么都还没改：点“取消”则保持原样。"
+          }
+        }
+      }
+    },
+    "It also guards %@. A yes opens all of %@'s VPN ports in it, for them as well: %@. Nothing in this firewall has changed yet: Cancel leaves it as it is.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它还保护着 %1$@。同意后会在其中放行 %2$@ 的全部 VPN 端口，对它们也一样：%3$@。这个防火墙目前什么都还没改：点“取消”则保持原样。"
+          }
+        }
+      }
+    },
+    "It also guards %@. The port is opened or closed for them as well. Nothing in this firewall has changed yet: Cancel leaves it as it is.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它还保护着 %@。端口也会对它们放行或关闭。这个防火墙目前什么都还没改：点“取消”则保持原样。"
+          }
+        }
+      }
+    },
+    "It isn't running at %@, so no device can connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它在 %@ 上没有运行，所以任何设备都无法连接。"
+          }
+        }
+      }
+    },
+    "It runs on %@ as root, so only use a script you trust. At a cloud provider VPN Sync takes a snapshot first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它以 root 身份在 %@ 上运行，所以只使用你信任的脚本。服务器在云服务商上时，VPN Sync 会先拍一个快照。"
+          }
+        }
+      }
+    },
+    "Its VPN ports are closed in the %@ firewall until it starts again: %@. SSH stays open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的 VPN 端口已在 %1$@ 防火墙中关闭，直到再次启动：%2$@。SSH 保持开放。"
+          }
+        }
+      }
+    },
+    "Its VPN ports are closed in the %@ firewall while it's stopped and opened again when you start it, where this iPhone may change that firewall; SSH stays open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止期间，它的 VPN 端口会在 %@ 防火墙中关闭（仅限这台 iPhone 可以改动的防火墙），启动时再重新开放；SSH 保持开放。"
+          }
+        }
+      }
+    },
+    "Its VPN ports are open again in the %@ firewall: %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的 VPN 端口已在 %1$@ 防火墙中重新开放：%2$@。"
+          }
+        }
+      }
+    },
+    "Its profiles were copied to your Desktop. VPN Sync opened its ports in the %@ firewall where the token allows it (%@); the output says if any need opening by hand.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的配置文件已复制到你的桌面。VPN Sync 已在令牌允许的范围内在 %1$@ 防火墙中放行了它的端口（%2$@）；如果有需要手动放行的，输出中会说明。"
+          }
+        }
+      }
+    },
+    "Leave the %@ firewall to me": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 防火墙由我自己管理"
+          }
+        }
+      }
+    },
+    "Lets devices reach the server's VPNs over IPv6 as well, on the server's public IPv6 address. Off by default.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "让设备也能通过服务器的公网 IPv6 地址，用 IPv6 连接服务器上的 VPN。默认关闭。"
+          }
+        }
+      }
+    },
+    "Lets the iPhone stop and start your %@ servers and close and open their VPN ports. The token goes into the encrypted file and then the iPhone's Keychain.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "让 iPhone 可以停止和启动你在 %@ 上的服务器，并关闭和放行它们的 VPN 端口。令牌会放进加密文件，然后存入 iPhone 的钥匙串。"
+          }
+        }
+      }
+    },
+    "Lightsail region, e.g. ap-northeast-1": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lightsail 区域，例如 ap-northeast-1"
+          }
+        }
+      }
+    },
+    "List %@'s servers again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新列出 %@ 上的服务器"
+          }
+        }
+      }
+    },
+    "Look Again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新查看"
+          }
+        }
+      }
+    },
+    "No %@ token saved.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有保存 %@ 令牌。"
+          }
+        }
+      }
+    },
+    "No token saved yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有保存令牌。"
+          }
+        }
+      }
+    },
+    "None of these": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "都不是"
+          }
+        }
+      }
+    },
+    "Nothing changed: the %@ firewall “%@” guards other servers too.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有做任何更改：%1$@ 防火墙“%2$@”同时保护着其他服务器。"
+          }
+        }
+      }
+    },
+    "On Lightsail, Hetzner, DigitalOcean and Vultr, a snapshot to go back to is taken first. Only the newest is kept; the provider charges for them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上，会先拍一个可以回退的快照。只保留最新的一个；服务商会对快照收费。"
+          }
+        }
+      }
+    },
+    "On the Mac, open VPN Sync → Settings → iPhone, tick Include the %@ token, click Export for iPhone…, AirDrop the file to this iPhone and open it with VPN Sync.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Mac 上打开 VPN Sync → 设置 → iPhone，勾选“包含 %@ 令牌”，点按“导出给 iPhone…”，把文件隔空投送到这台 iPhone，并用 VPN Sync 打开。"
+          }
+        }
+      }
+    },
+    "Only data out counts against the %@ allowance; data in is free.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的额度只统计出站流量；入站流量免费。"
+          }
+        }
+      }
+    },
+    "Open %@ console": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 %@ 控制台"
+          }
+        }
+      }
+    },
+    "Open Settings…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开设置…"
+          }
+        }
+      }
+    },
+    "Open the %@ Console": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 %@ 控制台"
+          }
+        }
+      }
+    },
+    "Open them in the firewall at %@, or check the token's permissions (VPN Sync on the Mac: Settings → Cloud).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 %@ 的防火墙中开放，或检查令牌的权限（在 Mac 上的 VPN Sync：设置 → 云服务）。"
+          }
+        }
+      }
+    },
+    "Open them on the instance's Networking tab, or check the key's policy (VPN Sync on the Mac: Settings → Cloud).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在实例的“网络”选项卡中开放，或检查密钥的策略（在 Mac 上的 VPN Sync：设置 → 云服务）。"
+          }
+        }
+      }
+    },
+    "Open them on the instance's Networking tab, or check the key's policy (VPN Sync on the Mac: Settings → Lightsail).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在实例的“网络”选项卡中开放，或检查密钥的策略（在 Mac 上的 VPN Sync：设置 → Lightsail）。"
+          }
+        }
+      }
+    },
+    "Opening %@'s ports in the %@ firewall…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在 %2$@ 防火墙中放行 %1$@ 的端口…"
+          }
+        }
+      }
+    },
+    "OpenVPN profiles get the IPv6 address as a second address, tried after the IPv4 one; each device needs its new OpenVPN profile once. WireGuard profiles and the links stay on IPv4, unless dynamic DNS is on: its name then leads to both addresses.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenVPN 配置文件会多一个 IPv6 地址作为第二个地址，在 IPv4 地址之后尝试；每台设备需要换一次新的 OpenVPN 配置文件。WireGuard 配置文件和链接仍只用 IPv4；如果开启了动态 DNS，它的域名会同时指向两个地址。"
+          }
+        }
+      }
+    },
+    "Optional. With a Lightsail key, VPN Sync stops and starts it, finds its new IP, takes snapshots and opens its ports in the Lightsail firewall.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可选。有了 Lightsail 密钥，VPN Sync 就能停止和启动它、找到它的新 IP、拍快照，并在 Lightsail 防火墙中放行它的端口。"
+          }
+        }
+      }
+    },
     "Other servers": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "其他服务器"
+          }
+        }
+      }
+    },
+    "Reading %@'s data use from %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在从 %2$@ 读取 %1$@ 的流量…"
+          }
+        }
+      }
+    },
+    "Reading from %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在从 %@ 读取…"
+          }
+        }
+      }
+    },
+    "Remove %@ Token…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除 %@ 令牌…"
+          }
+        }
+      }
+    },
+    "Remove Token": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除令牌"
+          }
+        }
+      }
+    },
+    "Remove the %@ token from this iPhone?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这台 iPhone 中删除 %@ 令牌？"
+          }
+        }
+      }
+    },
+    "Remove the %@ token?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除 %@ 令牌？"
           }
         }
       }
@@ -3107,6 +3987,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "请先选择或下载一个脚本。"
+          }
+        }
+      }
+    },
+    "Choose a server in the sidebar.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在侧边栏中选择一台服务器。"
           }
         }
       }
@@ -6284,6 +7174,16 @@
         }
       }
     },
+    "No server chosen": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未选择服务器"
+          }
+        }
+      }
+    },
     "No server named %@.": {
       "localizations": {
         "zh-Hans": {
@@ -7992,6 +8892,16 @@
         }
       }
     },
+    "Replace the token": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "替换令牌"
+          }
+        }
+      }
+    },
     "Restart": {
       "localizations": {
         "zh-Hans": {
@@ -8034,6 +8944,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新启动所有 VPN…"
+          }
+        }
+      }
+    },
+    "Restart failed: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重启失败：%@"
           }
         }
       }
@@ -8208,12 +9128,72 @@
         }
       }
     },
+    "Running low: %@. Remove what you don't need, or move to a bigger plan at your provider.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "资源不足：%@。删除不需要的东西，或者在服务商那里换一个更大的套餐。"
+          }
+        }
+      }
+    },
     "Running the script…": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "正在运行脚本…"
+          }
+        }
+      }
+    },
+    "Save One in Settings…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在设置中保存一个…"
+          }
+        }
+      }
+    },
+    "Save Token": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储令牌"
+          }
+        }
+      }
+    },
+    "Save a %@ token in the Cloud tab first to stop and start servers there from the iPhone.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先在“云服务”标签页中保存 %@ 令牌，才能从 iPhone 停止和启动那里的服务器。"
+          }
+        }
+      }
+    },
+    "Save a Lightsail key in the Cloud tab first to stop and start servers from the iPhone.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先在“云服务”标签页中保存 Lightsail 密钥，才能从 iPhone 停止和启动服务器。"
+          }
+        }
+      }
+    },
+    "Saved in the Keychain": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已存储在钥匙串中"
           }
         }
       }
@@ -8254,6 +9234,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "发送到"
+          }
+        }
+      }
+    },
+    "Server at the provider": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务商处的服务器"
           }
         }
       }
@@ -8304,6 +9294,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "服务"
+          }
+        }
+      }
+    },
+    "Set Up %@ Access…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置 %@ 访问…"
+          }
+        }
+      }
+    },
+    "Settings (⌘,): notifications, usage limits, iPhone export, cloud keys and tokens": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置（⌘,）：通知、流量限额、iPhone 导出、云服务密钥和令牌"
+          }
+        }
+      }
+    },
+    "Settings: notifications, usage limits, iPhone export, cloud keys and tokens": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置：通知、流量限额、iPhone 导出、云服务密钥和令牌"
           }
         }
       }
@@ -9008,6 +10028,16 @@
         }
       }
     },
+    "Start %@ at %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %2$@ 上启动 %1$@"
+          }
+        }
+      }
+    },
     "Start %@ on %@?": {
       "localizations": {
         "en": {
@@ -9160,6 +10190,16 @@
         }
       }
     },
+    "Stop and Close Ports for All": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止并为所有服务器关闭端口"
+          }
+        }
+      }
+    },
     "Stop Heartbeat": {
       "localizations": {
         "zh-Hans": {
@@ -9210,12 +10250,32 @@
         }
       }
     },
+    "Stop Using IPv6": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停用 IPv6"
+          }
+        }
+      }
+    },
     "Stopping %@…": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "正在停止 %@…"
+          }
+        }
+      }
+    },
+    "Stopping and starting needs the %@ token": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止和启动需要 %@ 令牌"
           }
         }
       }
@@ -9391,6 +10451,26 @@
         }
       }
     },
+    "TCP %@ is closed in the %@ firewall.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TCP %1$@ 已在 %2$@ 防火墙中关闭。"
+          }
+        }
+      }
+    },
+    "TCP %@ is open in the %@ firewall.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TCP %1$@ 已在 %2$@ 防火墙中开放。"
+          }
+        }
+      }
+    },
     "TCP %@ is SSH's port.": {
       "localizations": {
         "zh-Hans": {
@@ -9417,6 +10497,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "TCP 443 看起来像普通的 HTTPS 流量，能通过大多数网络；WireGuard 用 UDP 443 更快。请在服务器防火墙中开放同样的端口。"
+          }
+        }
+      }
+    },
+    "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. VPN Sync opens the ports in the %@ firewall (the key or token needs the port permissions; Settings → Cloud).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TCP 443 看起来像普通的 HTTPS 流量，能通过大多数网络；WireGuard 使用 UDP 443 更快。VPN Sync 会在 %@ 防火墙中放行这些端口（密钥或令牌需要端口相关的权限；设置 → 云服务）。"
           }
         }
       }
@@ -9451,12 +10541,192 @@
         }
       }
     },
+    "The %@ firewall %@ also guards %@. The iPhone leaves it as it is; VPN Sync on the Mac asks first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙 %2$@ 还保护着 %3$@。iPhone 不会改动它；Mac 上的 VPN Sync 会先询问你。"
+          }
+        }
+      }
+    },
+    "The %@ firewall %@ lets %@ in from %@ only. The iPhone leaves it as it is.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙 %2$@ 只允许来自 %4$@ 的 %3$@ 访问。iPhone 不会改动它。"
+          }
+        }
+      }
+    },
+    "The %@ firewall %@ lets %@ in from some sources only. The iPhone leaves it as it is.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙 %2$@ 只允许部分来源访问 %3$@。iPhone 不会改动它。"
+          }
+        }
+      }
+    },
+    "The %@ firewall allows every VPN port of %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙已放行 %2$@ 的所有 VPN 端口。"
+          }
+        }
+      }
+    },
+    "The %@ firewall is left as it is: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙保持原样：%2$@"
+          }
+        }
+      }
+    },
+    "The %@ firewall “%@” guards other servers too": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙“%2$@”同时保护着其他服务器"
+          }
+        }
+      }
+    },
+    "The %@ firewall “%@” guards other servers too (%@), so %@ stay open there. Close them in %@'s console if nothing else uses them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙“%2$@”同时保护着其他服务器（%3$@），所以 %4$@ 在那里保持开放。如果没有别的服务器使用它们，请在 %5$@ 的控制台里关闭。"
+          }
+        }
+      }
+    },
+    "The %@ firewall “%@” guards other servers too (%@), so the ports VPN Sync opened there for %@ stay open. Close them in %@'s console if nothing else uses them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙“%2$@”同时保护着其他服务器（%3$@），所以 VPN Sync 在那里为 %4$@ 放行的端口保持开放。如果没有别的服务器使用它们，请在 %5$@ 的控制台里关闭。"
+          }
+        }
+      }
+    },
+    "The %@ firewall “%@” guards other servers too (%@), so VPN Sync didn't open its ports there. Ports → Allow Them in the %@ Firewall asks first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙“%2$@”同时保护着其他服务器（%3$@），所以 VPN Sync 没有在那里放行它的端口。端口 → 在 %4$@ 防火墙中放行这些端口，会先询问你。"
+          }
+        }
+      }
+    },
+    "The %@ firewall “%@” guards other servers too (%@), so its ports there were left open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙“%2$@”同时保护着其他服务器（%3$@），所以它在那里的端口保持开放。"
+          }
+        }
+      }
+    },
+    "The %@ firewall “%@” guards other servers too: %@. Stop Server leaves its VPN ports open there; Stop and Close Ports for All closes them for those servers as well.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙“%2$@”同时保护着其他服务器：%3$@。“停止服务器”会让它在那里的 VPN 端口保持开放；“停止并为所有服务器关闭端口”会把这些服务器的端口也一起关闭。"
+          }
+        }
+      }
+    },
+    "The %@ firewall “%@” is left as it is: its new ports stay closed there for %@. Ports → Allow Them in the %@ Firewall asks again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙“%2$@”保持原样：%3$@ 的新端口在那里仍然关闭。端口 → 在 %4$@ 防火墙中放行这些端口，会再次询问你。"
+          }
+        }
+      }
+    },
+    "The %@ server is shut down: every device is disconnected, and nothing reconnects until you start it again (Power → Start Server). Its address stays the same. %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 服务器会被关机：所有设备都会断开，在你再次启动它之前（电源 → 启动服务器）都无法重新连接。它的地址不变。%2$@"
+          }
+        }
+      }
+    },
+    "The %@ server shuts down: every device is disconnected until you start it again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 服务器将关机：所有设备都会断开，直到你再次启动它。"
+          }
+        }
+      }
+    },
+    "The %@ token couldn't be read from this Mac's Keychain. Export without it, or save it again in Settings → Cloud.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从这台 Mac 的钥匙串中读取 %@ 令牌。请不带它导出，或在设置 → 云服务中重新保存。"
+          }
+        }
+      }
+    },
     "The connection was interrupted %lld times and came back within 10 minutes.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "连接中断 %lld 次，均在 10 分钟内恢复。"
+          }
+        }
+      }
+    },
+    "The DigitalOcean firewall is left as it is.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DigitalOcean 防火墙保持原样。"
+          }
+        }
+      }
+    },
+    "The DigitalOcean firewall is left as it is: close TCP %@ in it yourself if you want to.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DigitalOcean 防火墙保持原样：如需关闭 TCP %@，请自行在其中操作。"
+          }
+        }
+      }
+    },
+    "The DigitalOcean firewall is left as it is: the iPhone can't tell which of its rules VPN Sync added.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DigitalOcean 防火墙保持原样：iPhone 无法分辨其中哪些规则是 VPN Sync 添加的。"
           }
         }
       }
@@ -9537,12 +10807,42 @@
         }
       }
     },
+    "The Lightsail key and the Hetzner, DigitalOcean and Vultr tokens are saved in Settings → Cloud.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lightsail 密钥以及 Hetzner、DigitalOcean 和 Vultr 令牌都在设置 → 云服务中保存。"
+          }
+        }
+      }
+    },
+    "The Lightsail key couldn't be read from this Mac's Keychain. Export without it, or add it again in Settings → Cloud.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从这台 Mac 的钥匙串中读取 Lightsail 密钥。请不带密钥导出，或在设置 → 云服务中重新添加。"
+          }
+        }
+      }
+    },
     "The Lightsail key couldn't be read from this Mac's Keychain. Export without it, or add it again in Settings → Lightsail.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "无法从这台 Mac 的钥匙串读取 Lightsail 密钥。请不带它导出，或在“设置 → Lightsail”中重新添加。"
+          }
+        }
+      }
+    },
+    "The Lightsail key needs lightsail:GetInstanceMetricData to read this (Settings → Cloud shows the policy).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lightsail 密钥需要 lightsail:GetInstanceMetricData 权限才能读取这些数据（设置 → 云服务中有所需的策略）。"
           }
         }
       }
@@ -9719,6 +11019,66 @@
         }
       }
     },
+    "The VPN ports VPN Sync opened in the %@ firewall are closed while it's stopped and opened again when you start it; SSH stays open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 在 %@ 防火墙中放行的 VPN 端口会在它停止期间关闭，在你启动它时重新放行；SSH 保持开放。"
+          }
+        }
+      }
+    },
+    "The VPNs in the backup are installed on %@. On Lightsail, Hetzner, DigitalOcean and Vultr a snapshot is taken first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份中的 VPN 会安装到 %@ 上。在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上会先拍一个快照。"
+          }
+        }
+      }
+    },
+    "The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its IP address. It needs TCP 80 and 8446: on Lightsail, Hetzner, DigitalOcean and Vultr they're opened for you, elsewhere allow them in the provider's firewall first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器会创建一个 Let's Encrypt 账户（即接受其条款，见 letsencrypt.org/repository），并为它的 IP 地址申请证书。它需要 TCP 80 和 8446：在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上会自动放行，在其他地方请先在服务商的防火墙中放行。"
+          }
+        }
+      }
+    },
+    "The token is still in the Keychain. %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "令牌仍在钥匙串中。%@"
+          }
+        }
+      }
+    },
+    "The token reaches no server at %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个令牌在 %@ 上找不到任何服务器。"
+          }
+        }
+      }
+    },
+    "This AWS key isn't allowed to call lightsail:%@. Add it to the key's policy (VPN Sync on the Mac: Settings → Cloud).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 AWS 密钥无权调用 lightsail:%@。请把它加到密钥的策略中（在 Mac 上的 VPN Sync：设置 → 云服务）。"
+          }
+        }
+      }
+    },
     "This AWS key isn't allowed to call lightsail:%@. Add it to the key's policy (VPN Sync on the Mac: Settings → Lightsail).": {
       "localizations": {
         "zh-Hans": {
@@ -9729,12 +11089,42 @@
         }
       }
     },
+    "This iPhone can't stop and start %@ servers or read their data allowance until you import the token again. The token itself keeps working; delete it at %@ if it shouldn't.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你再次导入令牌之前，这台 iPhone 无法停止和启动 %1$@ 服务器，也无法读取它们的流量额度。令牌本身仍然有效；如果不该继续有效，请在 %2$@ 中删除它。"
+          }
+        }
+      }
+    },
     "This iPhone checks when you open a server. The Mac checks every 5 minutes.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "这台 iPhone 在你打开服务器时检查，Mac 每 5 分钟检查一次。"
+          }
+        }
+      }
+    },
+    "This iPhone doesn't have the %@ token or %@'s %@ details.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPhone 没有 %1$@ 令牌，也没有 %2$@ 的 %3$@ 详情。"
+          }
+        }
+      }
+    },
+    "This iPhone doesn't have the %@ token yet. %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPhone 还没有 %1$@ 令牌。%2$@"
           }
         }
       }
@@ -9789,6 +11179,16 @@
         }
       }
     },
+    "This server has no public IPv6 address.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台服务器没有公网 IPv6 地址。"
+          }
+        }
+      }
+    },
     "Through %@": {
       "localizations": {
         "zh-Hans": {
@@ -9829,6 +11229,26 @@
         }
       }
     },
+    "Token": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "令牌"
+          }
+        }
+      }
+    },
+    "Token removed from the Keychain.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已从钥匙串中删除令牌。"
+          }
+        }
+      }
+    },
     "Try Again": {
       "localizations": {
         "zh-Hans": {
@@ -9865,6 +11285,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "试试 Reality 或 OpenVPN 的第二个端口。"
+          }
+        }
+      }
+    },
+    "Turning off IPv6…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在关闭 IPv6…"
+          }
+        }
+      }
+    },
+    "Turning on IPv6…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在开启 IPv6…"
           }
         }
       }
@@ -10817,12 +12257,42 @@
       }
     },
     "VPN Sync": {},
+    "VPN Sync can't stop, start or look up your %@ servers, or change their firewall, until you save a token again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你再次保存令牌之前，VPN Sync 无法停止、启动或查找你在 %@ 上的服务器，也无法更改它们的防火墙。"
+          }
+        }
+      }
+    },
     "VPN Sync is locked": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "VPN Sync 已锁定"
+          }
+        }
+      }
+    },
+    "VPN Sync opens the new port in the %@ firewall first and closes the old one afterwards. When that firewall guards other servers too, it asks first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 会先在 %@ 防火墙中放行新端口，之后再关闭旧端口。如果这个防火墙同时保护着其他服务器，会先询问你。"
+          }
+        }
+      }
+    },
+    "VPN Sync opens the new port in the Lightsail firewall first and closes the old one afterwards. The Lightsail key needs the port permissions (Settings → Cloud shows the policy).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 会先在 Lightsail 防火墙中放行新端口，之后再关闭旧端口。Lightsail 密钥需要端口相关的权限（设置 → 云服务中有所需的策略）。"
           }
         }
       }
@@ -10837,12 +12307,32 @@
         }
       }
     },
+    "VPN Sync takes a snapshot before it installs on a server or changes a port, and keeps only the newest finished one (%@ bills for its size each month). To roll back: in the %@ console, rebuild the server from the snapshot or create a new one from it (then update the server's address and id in VPN Sync).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 在服务器上安装或更改端口之前会拍一个快照，并只保留最新完成的一个（%1$@ 每月按快照大小收费）。要回退：在 %2$@ 控制台中，用快照重建服务器，或用它创建一台新服务器（然后在 VPN Sync 中更新服务器的地址和 ID）。"
+          }
+        }
+      }
+    },
     "VPN Sync takes a snapshot before it installs on a server or changes a port, and keeps only the newest finished one (Lightsail bills about $0.05 per GB a month). To roll back: in the Lightsail console open Snapshots, choose Create new instance from the snapshot, move the static IP to the new instance (or update the server's address in VPN Sync), then delete the old instance.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "VPN Sync 在服务器上安装或更改端口之前会先创建快照，并且只保留最新完成的一个（Lightsail 每月约按每 GB 0.05 美元收费）。要回滚：在 Lightsail 控制台打开“快照”，选择用该快照创建新实例，把静态 IP 移到新实例（或在 VPN Sync 中更新服务器地址），然后删除旧实例。"
+          }
+        }
+      }
+    },
+    "VPN Sync's own programs on the server are replaced; the VPNs, devices and settings stay. On Lightsail, Hetzner, DigitalOcean and Vultr a snapshot is taken first. If Reality is there, devices on it may drop for a few seconds.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器上 VPN Sync 自己的程序会被替换；VPN、设备和设置都会保留。在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上会先拍一个快照。如果装有 Reality，使用它的设备可能会断开几秒钟。"
           }
         }
       }
@@ -10929,6 +12419,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "VPN"
+          }
+        }
+      }
+    },
+    "Vultr refused the API key: a wrong key, or this device's address isn't in the key's access control.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vultr 拒绝了这个 API 密钥：密钥不对，或者这台设备的地址不在密钥的访问控制列表中。"
           }
         }
       }
@@ -11096,6 +12596,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "WireGuard 有 %lld 次没有响应，并在 10 分钟内恢复。手机休眠时也会这样。"
+          }
+        }
+      }
+    },
+    "With a %@ API token, VPN Sync can stop, start and restart your servers there (Power), shows when one is stopped, opens and closes their VPN ports in the %@ firewall, and takes a snapshot before installs and port changes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有了 %1$@ API 令牌，VPN Sync 就能停止、启动和重启你在那里的服务器（电源），在服务器停止时提示你，在 %2$@ 防火墙中放行和关闭它们的 VPN 端口，并在安装和更改端口之前拍快照。"
+          }
+        }
+      }
+    },
+    "With a %@ token (Settings → Cloud), VPN Sync stops and starts it, takes snapshots and opens its ports in the %@ firewall.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有了 %1$@ 令牌（设置 → 云服务），VPN Sync 就能停止和启动它、拍快照，并在 %2$@ 防火墙中放行它的端口。"
+          }
+        }
+      }
+    },
+    "id %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID %@"
+          }
+        }
+      }
+    },
+    "udp 51820 tcp 8080 (opened at your cloud provider)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "udp 51820 tcp 8080（会在你的云服务商处放行）"
           }
         }
       }
@@ -18652,6 +20192,116 @@
           "stringUnit": {
             "state": "translated",
             "value": "VPN Sync 已从 %@ 上撤下。它的条目和配置文件仍在这台 Mac 上；用「配置…」可以把工具装回去。"
+          }
+        }
+      }
+    },
+    "Data on %@ is counted when counting is switched on.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的流量在开启统计后才会计算。"
+          }
+        }
+      }
+    },
+    "Each device's data": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每台设备的流量"
+          }
+        }
+      }
+    },
+    "Counted on Hysteria2, Shadowsocks and TUIC like on the other VPNs, for usage, limits, pauses and alerts. A small program on the server counts it (about 20 MB of memory); they start again for a moment when it's turned on or off.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "像其他 VPN 一样统计 Hysteria2、Shadowsocks 和 TUIC 上的流量，用于用量、限额、暂停和提醒。由服务器上的一个小程序来统计（约占 20 MB 内存）；开启或关闭时，它们会短暂重启。"
+          }
+        }
+      }
+    },
+    "The counter has stopped. Turn counting off and on again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "计数程序已停止。请关闭统计后再重新开启。"
+          }
+        }
+      }
+    },
+    "On · the counter uses %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已开启 · 计数程序占用 %@"
+          }
+        }
+      }
+    },
+    "Stop Counting": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止统计"
+          }
+        }
+      }
+    },
+    "Count Data": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "统计流量"
+          }
+        }
+      }
+    },
+    "Turning on counting on %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在 %@ 上开启统计…"
+          }
+        }
+      }
+    },
+    "Turning off counting on %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在 %@ 上关闭统计…"
+          }
+        }
+      }
+    },
+    "Each device's data on Hysteria2, Shadowsocks and TUIC is counted from now on.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从现在起，Hysteria2、Shadowsocks 和 TUIC 上每台设备的流量都会被统计。"
+          }
+        }
+      }
+    },
+    "Data on Hysteria2, Shadowsocks and TUIC isn't counted any more.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hysteria2、Shadowsocks 和 TUIC 上的流量不再统计。"
           }
         }
       }

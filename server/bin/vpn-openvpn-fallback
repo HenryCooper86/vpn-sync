@@ -70,7 +70,7 @@ fwd_rules() {
 		if [[ $fam == ipv4 ]]; then net="$2" first=$(subnet4 "$MAIN"); else net="${3:-}" first=$(subnet6 "$MAIN"); fi
 		[[ -n "$net" ]] || continue
 		if [[ $op == add ]]; then to=$(snat_of "$fam" "$first"); else to=$(snat_of "$fam" "$net"); fi
-		[[ $fam == ipv6 || -n "$to" || $op == remove ]] || to=$(awk '$1=="local" {print $2; exit}' "$MAIN")
+		[[ $fam == ipv6 || -n "$to" || $op == remove ]] || to=$(main_v4)
 		for w in "" --permanent; do
 			# shellcheck disable=SC2086
 			firewall-cmd -q $w --zone=trusted --$op-source="$net" || rc=1
@@ -80,6 +80,13 @@ fwd_rules() {
 		[[ $op == remove || $fam == ipv6 || -n "$to" ]] || rc=1          # no NAT, no internet
 	done
 	return $rc
+}
+# the IPv4 address of the first listener: with IPv6 on its "local" line is "::", and the one it had is in VPN Sync's marker above it
+main_v4() {
+	local a
+	a=$(awk -v w="$OVPN_V6_WAS" 'index($0, w " local ") == 1 { print $NF; exit }' "$MAIN")
+	[[ "$a" =~ ^[0-9.]+$ ]] || a=$(awk '$1=="local" && $2 !~ /:/ { print $2; exit }' "$MAIN")
+	echo "$a"
 }
 # the address firewalld's rule for this subnet turns into
 snat_of() { firewall-cmd --direct --get-rules "$1" nat POSTROUTING 2>/dev/null | awk -v net="$2" '{ for (i=1; i<NF; i++) if ($i=="-s" && $(i+1)==net) to=$NF } END { print to }'; }
@@ -171,7 +178,7 @@ enable)
 		-e "s/^ifconfig-pool-persist .*/ifconfig-pool-persist ipp-b.txt/" \
 		-e '/^explicit-exit-notify/d' "$MAIN" > "$FB"
 	[[ $proto == udp ]] && echo "explicit-exit-notify" >> "$FB"
-	chmod 644 "$FB"
+	chmod 644 "$FB"; ovpn_mh "$FB" || true          # (listening on IPv6 too, vpn-ipv6: "multihome" is for UDP)
 
 	# its firewall: the first listener's rules for the new subnets and port
 	if [[ -f "$MAINFW" ]]; then
@@ -200,7 +207,7 @@ enable)
 	trap - EXIT
 	adguard_dnat
 	# the new rules are above the pause rules in the firewall: those first again
-	sub_refresh; drop_lock; usage_collect
+	sub_refresh; ipv6_again; drop_lock; usage_collect
 	echo "OpenVPN also listens on ${proto^^} $port now"
 	status; printf 'PROFILES\t%s\n' "$n"
 	;;
@@ -216,7 +223,7 @@ disable)
 	if [[ $profiles -eq 1 ]]; then
 		while IFS= read -r f; do del_remote "$f" && n=$((n + 1)); done < <(profile_files)
 	fi
-	sub_refresh
+	sub_refresh; ipv6_again
 	echo "OpenVPN's second port (${proto^^} $port) is off"
 	status; printf 'PROFILES\t%s\n' "$n"
 	;;

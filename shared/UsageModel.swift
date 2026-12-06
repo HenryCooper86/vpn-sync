@@ -197,9 +197,15 @@ struct UsageState: Equatable {
     /// VPNs on this server whose data isn't in any of these numbers (reality, or an add-on).
     var uncounted: [String] = []
 
-    /// "Data on Hysteria2 and TUIC v5 isn't counted."; nil when all is.
+    /// The sing-box add-ons: counted once counting is switched on for the server (vpn-addon count).
+    static let countable: Set<String> = ["hysteria2", "shadowsocks", "tuic"]
+    /// "Data on Reality isn't counted here. Data on Hysteria2 is counted when counting is switched on."; nil when all is.
     var uncountedNote: String? {
-        uncounted.isEmpty ? nil : String(localized: "Data on \(ListFormatter.localizedString(byJoining: uncounted.map(portLabel))) isn't counted here.")
+        let later = uncounted.filter { Self.countable.contains($0) }, never = uncounted.filter { !Self.countable.contains($0) }
+        let list = { (ids: [String]) in ListFormatter.localizedString(byJoining: ids.map(portLabel)) }
+        let notes = (never.isEmpty ? [] : [String(localized: "Data on \(list(never)) isn't counted here.")])
+            + (later.isEmpty ? [] : [String(localized: "Data on \(list(later)) is counted when counting is switched on.")])
+        return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 
     /// What to call a device: its label, else its name.

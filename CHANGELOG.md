@@ -1,5 +1,141 @@
 # Release notes
 
+## 1.7.0 (5 December 2026)
+
+More places a server can live, more ways to reach it, and the command on Linux.
+
+**Cloud providers**
+- **Hetzner Cloud, DigitalOcean and Vultr**: a server there gets what a Lightsail server has. Stop, start and
+  restart; its state and address; a snapshot before an install or a port change, with only the newest kept; this
+  month's data against the plan on Hetzner and Vultr (only data out counts there); and its ports opened and
+  closed in the provider's firewall as VPNs move. In the Mac app, **Settings → Cloud** (where **Lightsail** was)
+  keeps each provider's API token, typed into a secure field, and **Add Server** and **Edit Server** pick the
+  server from the provider's own list. On the command line: `vpn-sync cloud token set <provider>`,
+  `vpn-sync cloud list <provider>`, `vpn-sync server edit <server> --provider hetzner|digitalocean|vultr
+  --provider-id <id>`, then `vpn-sync cloud state|stop|start|restart|snapshot|snapshots|allowance|console|firewall
+  <server>`, and **Cloud** in the menus. The token goes in the Keychain and reaches curl on its input, never on a
+  command line. `vpn-sync aws` and Lightsail work as before.
+- **Their firewalls are handled with care.** VPN Sync only removes rules it added, and on DigitalOcean only
+  while such a rule is still as it was added. It never touches the rule that lets SSH in, and makes no firewall
+  for a server that has none.
+  - A port counts as allowed only when a rule lets everyone in. A rule of yours that lets only some addresses
+    reach exactly that port (or only some IPv6 addresses, beside all of IPv4) is left as it is, and said, on the
+    Mac and on the phone; the phone puts it back with the same sources after a stop. This holds for Lightsail
+    too.
+  - When a firewall also guards other servers, VPN Sync names them and asks first, one firewall at a time: a
+    yes changes that firewall only (**Change It for Them Too** in the Mac app; for scripts `--yes` for all of
+    them, or `VPNSYNC_FW_OK="ID ID"` for the ones named). Without a yes, a port move stops with nothing
+    changed, and an install goes on and leaves that firewall alone. A start after **Stop and Close Ports for
+    All** asks the same way before it opens them again. A Hetzner firewall given to a label and a DigitalOcean
+    firewall given to tags always count as guarding others.
+  - `vpn-sync server uninstall --yes` answers uninstall's own question only: a firewall that guards other
+    servers keeps its ports open, and the command and the Mac app say which ports those are.
+  - An answer from a provider that can't be read stops the change. It is never taken for "no rules" or
+    "nobody else".
+- `vpn-sync cloud token set` tries a new token before saving it: a refused one leaves the saved token as it
+  was. On Vultr it adds that this computer's address may be missing from the key's Access Control list.
+- **iPhone and iPad**: stop and start, the server's state, the data allowance and the firewall for servers on
+  the three, with the tokens from the Mac's file when you tick them ("Include the Hetzner token";
+  `vpn-sync iphone` takes them along unless `--no-key`). **Settings** removes them again. A firewall that guards
+  other servers is never changed from the phone, and on DigitalOcean the phone never closes a rule.
+- Nothing here has run against a real account at the three: it is built from their documentation and tested
+  against stand-ins. Not offered there: a static IP, and the allowance on DigitalOcean.
+
+**IPv6**
+- **A server can be reached over IPv6 as well** (**Manage Servers… → Edit… → IPv6**, *server* → IPv6 in the
+  menus, or `vpn-sync ipv6 <server> status | on | off`). Off by default; a server without a public IPv6 address
+  works as before.
+  - Turned on, the server finds its public IPv6 address and checks it is its own. Every VPN listens on it too
+    (OpenVPN and Xray restart once, so connected devices reconnect), and the server's firewall lets them in over
+    IPv6 the same way as over IPv4. Pauses and speed caps hold over IPv6.
+  - On Lightsail, the VPN ports are opened in its separate IPv6 firewall too, and closed again when IPv6 is
+    turned off.
+  - **With dynamic DNS**, the name gets an IPv6 record next to the IPv4 one, kept up to date, and no profile
+    changes.
+  - **Without it**, OpenVPN profiles get the IPv6 address as a second address, tried after the IPv4 one (each
+    device needs its new OpenVPN profile once). WireGuard profiles and the links hold one address and stay on
+    IPv4.
+  - All or none: if a step fails, or the connection to the server drops midway, everything is put back.
+    **Off** takes it all back, OpenVPN's settings to the byte, and finishes an **Off** that was cut short.
+- When the IPv6 address changes (a Lightsail instance stopped and started), the profiles or the name follow it
+  as they do for IPv4. `vpn-sync doctor` says when the address in use is no longer the server's.
+- Backups say whether IPv6 was on, and a restore turns it on again; a server without a public IPv6 address says
+  so and the restore goes on.
+- The iPhone's Check Profiles card says when a server can also be reached over IPv6.
+
+**Data usage and limits**
+- **Each device's data on Hysteria2, Shadowsocks 2022 and TUIC is counted**, once you switch it on for a server
+  (**Count Data** in the **+**, or `vpn-sync addon <server> count on`). It goes into the same usage, limits,
+  pauses, alerts and both apps as the other VPNs, and the "not counted" note goes away. It's off until you turn
+  it on, because it costs memory: a small program on the server (about 20 MB, never more than 64 MB) stays
+  connected to sing-box, which tells it about every connection, and adds that up per device. It needs sing-box
+  1.14 or newer and runs only while one of the three is installed. Turning it on or off starts them again for a
+  moment; off takes all of it away again. It keeps counting through restarts of either side, a reboot, a
+  sing-box update and add-ons coming and going, and counts nothing twice.
+  - What it can miss: the last second of a connection that's open when sing-box restarts; connections that end
+    while the counter itself isn't running, once more than 1000 others have ended since (sing-box remembers
+    its last 1000); and now and then the last
+    bytes of a connection that closes the moment it has sent them, since sing-box sometimes reports the end
+    before it has added them (in tests, a request of 82 bytes on about one very short connection in a hundred).
+    `vpn-sync addon <server> count status` says how much it missed, as far as sing-box's own total shows it.
+  - A backup remembers that counting was on, and a restore turns it on again; `vpn-sync server uninstall` takes
+    it away.
+
+**iPad**
+- **The app runs on the iPad too.** In a wide window the servers are a sidebar and the chosen server's page is
+  beside it; the app opens on the server you looked at last, and says so when none is chosen. In a narrow window
+  (Slide Over, a narrow Split View) it works as on the iPhone. All orientations work, the sheets open as panels
+  in the middle of the screen, and the cards react to the pointer. The iPhone is unchanged.
+
+**Linux**
+- **`vpn-sync` runs on Linux** (Debian, Ubuntu, Fedora, Arch; bash, python3, OpenSSH, curl, openssl) as well
+  as on the Mac. Everything that doesn't need the Mac app works: servers, syncing, profiles, usage, limits,
+  ports, add-ons, backups, cloud, doctor, the menus.
+- `install-linux.sh` puts the command, the server tools and zsh's completion in `~/.local/bin` and
+  `~/.local/share/vpn-sync` (or `/usr/local` as root or with `--system`), says what is missing and whether
+  `~/.local/bin` is in PATH, and `--uninstall` removes exactly what it added. It never uses sudo.
+- Secrets (the AWS key, the providers' tokens) are kept in the desktop's keyring when `secret-tool` is there
+  and answers, and otherwise in files under `~/.config/vpn-sync/secrets/` that only you can read, as protected
+  as an SSH key. Where the first secret went is recorded and kept (`~/.config/vpn-sync/secret-store`): a
+  keyring that stops answering stops the command with one line and never turns quietly to the files.
+  `VPNSYNC_SECRET_STORE=file` or `=secret-tool` changes it. `vpn-sync doctor` and the status commands say
+  which is in use. Preferences are a plain file, `~/.config/vpn-sync/prefs`.
+- Backups every hour come from a systemd user timer (`vpn-sync backups auto on`; off removes it). Without a
+  user manager it prints the one crontab line instead of installing anything.
+- What needs the Mac app (`app`, `iphone`, `reach`, importing a profile into OpenVPN Connect or WireGuard) says
+  so, or says where the profile file is to import by hand. The help, the menus and zsh's completion leave those
+  out on Linux.
+- Not tried there yet: a real desktop keyring, a real systemd user session, and any system but Debian 12 and
+  GitHub's Ubuntu.
+
+**Fixes**
+- The Mac app's live view no longer keeps reconnecting, every few seconds, to a server that has no server tools
+  (after **Take VPN Sync Off…**, or before an install): it says so and looks again once a minute.
+- A port change that a shared or unreadable cloud firewall stops is stopped before the snapshot, not after it.
+- `vpn-sync sub on` on a server where subscriptions are already on opens their ports again.
+- AdGuard Home's file with its panel's port could be written by any user on the server; it is root's alone
+  now, from the next tools update or restore on.
+- A backup stops, naming the add-on, when an add-on's settings can't be read, where it used to leave them out
+  without a word.
+- Profiles are never readable by other users of the server while an address change rewrites them, and one
+  that can't be rewritten is reported.
+- Reality devices can't reach sing-box's counting port on the server by a name such as `localhost` (the
+  secret was still needed). To be sure of that, Reality devices can't reach ports 29810 to 29899 on any host now.
+  Servers get this with the tools update.
+- `vpn-usage show` on the server ended with an error when every VPN was counted.
+- Mac and iPad: choosing another provider in Add or Edit Server forgets the server picked at the one before,
+  and the iPad stays on its chosen server when an import renames it.
+- zsh's completion offers `--yes` wherever a command takes it.
+- Port lists came out garbled (", TCP , 443") where awk is mawk, as on Debian and Ubuntu; the Chinese menus
+  failed on a system without the `en_US.UTF-8` locale.
+
+**Tests**
+- On GitHub: the command's tests on Linux in a new `linux` job; IPv6 with real OpenVPN, WireGuard and Xray
+  traffic; counting on real sing-box on Debian, AlmaLinux and Fedora; backup and restore with the real
+  AdGuard Home; stand-ins for the three providers' APIs that refuse what a provider would refuse.
+- Three reviews of the whole branch (the command, the server tools, the apps) came before the release, and
+  what they found is fixed above.
+
 ## 1.6.0 (5 December 2026)
 
 Servers that watch each other, a name that follows the IP, backups that hold more, and an app to download.

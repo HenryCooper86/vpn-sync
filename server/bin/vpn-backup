@@ -12,16 +12,18 @@
 #                                     out, and it says so.
 #                                     --ip: this server's public address (else it's looked up)
 #                                     --label: this server's name in the alerts (else the old one's)
+#                                     IPv6 (vpn-ipv6), when it was on, is turned on here too before that; on a
+#                                     server without a public IPv6 address it stays off, and it says so.
 #                                     A dynamic DNS name in the backup is pointed at this server last (a few
 #                                     minutes); when that fails the profiles have the IP, and it says so.
 #   vpn-backup present                what's set up here: openvpn wireguard reality and add-on ids
 # In it: OpenVPN's certificates and settings, WireGuard's peers, the devices' profiles, Reality, the sing-box
 # add-ons and AmneziaWG with their users, AdGuard Home's settings, the alerts with the servers watched and the
-# heartbeat, dynamic DNS with its token, and the usage, limits, last days, hours, speed caps, pauses, labels and
-# whose device is whose.
+# heartbeat, dynamic DNS with its token, whether IPv6 was on, whether the sing-box add-ons' data is counted, and the
+# usage, limits, last days, hours, speed caps, pauses, labels and whose device is whose.
 # Not in it: subscriptions (their addresses have the server's in them), custom add-ons, the 24-hour report,
 # AdGuard Home's statistics and query log.
-# A backup with AmneziaWG, AdGuard Home, Netdata, alerts, a heartbeat or dynamic DNS says "format 2" (older tools refuse it); without, "format 1".
+# A backup with AmneziaWG, AdGuard Home, Netdata, alerts, a heartbeat, dynamic DNS or IPv6 says "format 2" (older tools refuse it); without, "format 1".
 # VPNs and add-ons here that the backup doesn't have stay as they are, with their users.
 set -euo pipefail
 # shellcheck source=../lib/common.sh
@@ -69,7 +71,7 @@ fits() { # fits PATH: it can be in a backup; says so when not
 	for x in $1; do [[ "$x" == . || "$x" =~ $PART_RE ]] || { echo "! not in the backup, because of its name: $1" >&2; return 1; }; done
 }
 collect() {
-	local d="$1" f id n alerts
+	local d="$1" f id n alerts rc was
 	mkdir -p "$d"
 	if [[ -f "$OVPN_SERVER_CONF" ]]; then
 		mkdir -p "$d/openvpn" "$d/profiles/openvpn" "$d/scripts"
@@ -95,7 +97,12 @@ collect() {
 	for id in $LINK_ADDONS; do
 		[[ -f "$ADDON_DIR/$id.conf" && -f "$ADDON_DIR/$id/config.json" ]] || continue
 		mkdir -p "$d/addons/$id"
-		for n in config.json cert.pem key.pem hop; do [[ ! -f "$ADDON_DIR/$id/$n" ]] || cp "$ADDON_DIR/$id/$n" "$d/addons/$id/"; done
+		for n in cert.pem key.pem hop; do [[ ! -f "$ADDON_DIR/$id/$n" ]] || cp "$ADDON_DIR/$id/$n" "$d/addons/$id/"; done
+		# (without sing-box's API, which belongs to this server's counting: "count on" below brings it back)
+		# (a config that can't be read fails the backup: one without a VPN's settings is worse than none)
+		rc=0; was=$(sb_api_edit "$ADDON_DIR/$id/config.json" off "$d/addons/$id/config.json" 2>/dev/null) || rc=$?
+		[[ $rc -eq 0 ]] || die "$(addon_get "$id" NAME 2>/dev/null || echo "$id")'s settings ($ADDON_DIR/$id/config.json) can't be read, so the backup would lack them; nothing was backed up"
+		[[ "$was" != same ]] || cp "$ADDON_DIR/$id/config.json" "$d/addons/$id/"
 		[[ ! -s "$ADDON_DIR/$id.held" ]] || cp "$ADDON_DIR/$id.held" "$d/addons/$id/held"
 	done
 	# AmneziaWG: its keys, settings and users. The rest of its folder belongs to this machine (packages, engine)
@@ -136,7 +143,7 @@ for n, v in sorted(w.items() if isinstance(w, dict) else []):
 
 	# what it was, for the server it goes to. Format 2: what tools before it can't restore is in it
 	n=1
-	if [[ -d "$d/alerts" || -d "$d/ddns" || -d "$d/addons/amneziawg" || -d "$d/addons/adguard" ]] || { addon_on netdata && [[ "$(addon_get netdata SOURCE)" == catalog ]]; }; then n=2; fi
+	if ipv6_on || [[ -d "$d/alerts" || -d "$d/ddns" || -d "$d/addons/amneziawg" || -d "$d/addons/adguard" ]] || { addon_on netdata && [[ "$(addon_get netdata SOURCE)" == catalog ]]; }; then n=2; fi
 	{
 		echo "format $n"
 		echo "created $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -160,7 +167,9 @@ for n, v in sorted(w.items() if isinstance(w, dict) else []):
 		[[ ! -f "$d/alerts/notify.json" ]] || echo "alerts $alerts"
 		[[ ! -f "$d/alerts/watch.tsv" ]] || echo "watch $(cut -f1 "$d/alerts/watch.tsv" | paste -sd, -)"
 		[[ ! -f "$d/alerts/heartbeat.json" ]] || echo "heartbeat"
+		! ipv6_on || echo "ipv6 on"
 		[[ ! -d "$d/ddns" ]] || echo "ddns $(awk -F= '$1=="provider" {print $2; exit}' "$d/ddns/conf") $(ddns_name)"
+		[[ ! -f "$COUNT_ON" ]] || echo "count on"
 		{ ovpn_certs; wg_peers; } | sort -u | sed 's/^/device /'
 	} > "$d/manifest"
 }
@@ -230,13 +239,17 @@ MINE = ("local", "user", "group", "server-ipv6")
 key = lambda l: (l.split() or [""])[0]
 gw = lambda l: l.startswith('push "redirect-gateway')
 marks = [l for l in here if l == "# vpn-sync: labelled for SELinux"]
+# (listening on IPv6, vpn-ipv6, is this server's own: turned on here again when the backup's server had it)
+if "# vpn-sync IPv6: multihome" in old: old = [l for i, l in enumerate(old) if not (l == "multihome" and i and old[i - 1] == "# vpn-sync IPv6: multihome")]
+old = [l for l in old if not l.startswith("# vpn-sync IPv6")]
 out = [l for l in old if key(l) not in MINE and l not in marks and l != "# vpn-sync: labelled for SELinux"]
-mine = [l for l in here if key(l) in MINE]
+mine = [l for l in here if key(l) in MINE or l.startswith("# vpn-sync IPv6, was:")]
+mh = [l for i, l in enumerate(here) if l == "# vpn-sync IPv6: multihome" or (l == "multihome" and i and here[i - 1] == "# vpn-sync IPv6: multihome")]
 g = next((l for l in here if gw(l)), None)
 if g: out = [g if gw(l) else l for l in out]
 i = 1 + next((i for i, l in enumerate(out) if key(l) == "server"), len(out) - 1)
 v6 = [l for l in mine if key(l) == "server-ipv6"]
-out = [l for l in mine if key(l) == "local"] + out[:i] + v6 + out[i:] + [l for l in mine if key(l) in ("user", "group")] + marks
+out = [l for l in mine if key(l) == "local" or l.startswith("# vpn-sync IPv6, was:")] + out[:i] + v6 + out[i:] + [l for l in mine if key(l) in ("user", "group")] + marks + mh
 sys.stdout.buffer.write(("\n".join(out) + "\n").encode("utf-8", "surrogateescape"))
 PY
 }
@@ -285,7 +298,7 @@ agh_settings() {
 	systemctl stop AdGuardHome.service
 	cat "$work/b/addons/adguard/AdGuardHome.yaml" > "$y"
 	[[ ! -f "$work/b/addons/adguard/login" ]] || install -m 600 "$work/b/addons/adguard/login" "$s/login"
-	[[ ! -f "$work/b/addons/adguard/web-port" ]] || cat "$work/b/addons/adguard/web-port" > "$s/web-port"
+	[[ ! -f "$work/b/addons/adguard/web-port" ]] || { cat "$work/b/addons/adguard/web-port" > "$s/web-port"; chmod 600 "$s/web-port"; }
 	if systemctl start AdGuardHome.service && agh_answers "$ip"; then echo "AdGuard Home: restored"
 	else
 		systemctl stop AdGuardHome.service
@@ -466,7 +479,14 @@ restore() {
 		save "$XRAY_CONF" "$REALITY_KEYS" "$REALITY_HELD"
 		n=$(reality_key version)
 		{ grep -v '^version ' "$work/b/reality/keys"; echo "version $n"; } > "$REALITY_KEYS"; chmod 600 "$REALITY_KEYS"
-		cat "$work/b/reality/config.json" > "$XRAY_CONF"; chmod 640 "$XRAY_CONF"; chgrp "$(nobody_group)" "$XRAY_CONF"
+		# where it listens is this server's own (IPv6, vpn-ipv6): as it is here
+		python3 -I -c 'import json, sys
+here = [i.get("listen", "0.0.0.0") for i in json.load(open(sys.argv[2])).get("inbounds", []) if i.get("protocol") == "vless"]
+c = json.load(open(sys.argv[1]))
+for i in c.get("inbounds", []):
+    if i.get("protocol") == "vless" and here: i["listen"] = here[0]
+print(json.dumps(c, indent=2))' "$work/b/reality/config.json" "$XRAY_CONF" > "$work/xray.json" || cp "$work/b/reality/config.json" "$work/xray.json"
+		cat "$work/xray.json" > "$XRAY_CONF"; chmod 640 "$XRAY_CONF"; chgrp "$(nobody_group)" "$XRAY_CONF"
 		rm -f "${REALITY_HELD:?}"; [[ ! -f "$work/b/reality/held" ]] || install -m 600 "$work/b/reality/held" "$REALITY_HELD"
 		systemctl reset-failed xray.service 2>/dev/null || true
 		systemctl restart xray.service && wait_listening tcp "$(m_get reality 2)" || die "Reality didn't start with the backup's settings"
@@ -539,6 +559,10 @@ restore() {
 	! have_reality || "$SBIN/vpn-reality" profiles || echo "! the Reality links weren't written"
 	! m_has "addon hysteria2" || "$SBIN/vpn-addon" hop hysteria2 again || echo "! Hysteria2's port hopping isn't on; turn it on again later"
 	"$SBIN/vpn-addon" profiles || echo "! the add-on links weren't written"
+	# each device's data on the sing-box add-ons, counted as in the backup (or as here already)
+	if m_has count || [[ -f "$COUNT_ON" ]]; then
+		"$SBIN/vpn-addon" count on >/dev/null || echo "! each device's data on Hysteria2, Shadowsocks and TUIC isn't counted; turn that on again later"
+	fi
 	timers start; stopped=0
 	"$SBIN/vpn-usage" collect || echo "! limits and pauses start with the next count"
 	! sub_on || "$SBIN/vpn-sub" render || echo "! the subscriptions weren't updated"
@@ -553,6 +577,17 @@ d = json.load(open(sys.argv[1])); d["label"] = sys.argv[2] or d.get("label", "")
 	fi
 	if [[ -f "$work/b/alerts/heartbeat.json" ]]; then
 		"$SBIN/vpn-notify" heartbeat set < "$work/b/alerts/heartbeat.json" >/dev/null || echo "! the heartbeat wasn't set up again (vpn-sync alerts)"
+	fi
+	# IPv6, before dynamic DNS (which then gives the name this server's IPv6 address too)
+	if m_has ipv6; then
+		n=0; out=$("$SBIN/vpn-ipv6" on 2>&1 </dev/null) || n=$?
+		if [[ $n -eq 0 ]]; then
+			echo "IPv6: on, at $(ipv6_addr)"
+		elif [[ $n -eq 69 ]]; then
+			echo "! IPv6 was on in the backup; this server has no public IPv6 address, so it stays off"
+		else
+			echo "! IPv6 was on in the backup, and isn't here: $(grep '^vpn-ipv6: ' <<< "$out" | tail -n 1 | cut -c11-200). Turn it on again later (vpn-sync ipv6)"
+		fi
 	fi
 	# dynamic DNS last: it waits for the name to lead here. The token goes on stdin
 	if [[ -n "$dname" ]]; then

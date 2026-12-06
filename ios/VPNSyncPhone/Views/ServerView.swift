@@ -59,6 +59,8 @@ struct ServerView: View {
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 24)
+            .frame(maxWidth: 820)               // a wide window (iPad) doesn't stretch the cards
+            .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
         .background(Backdrop())
@@ -146,7 +148,9 @@ struct ServerView: View {
             Text(confirmMessage)
         }
         .overlay(alignment: .bottom) { if let busy { ProgressView(busy).padding().card(16, padding: 4).padding() } }
-        .alert("Stopping and starting needs the Lightsail key", isPresented: $powerHelp) {
+        .alert(store.provider(of: name).map { $0 == .lightsail } ?? true
+               ? String(localized: "Stopping and starting needs the Lightsail key")
+               : String(localized: "Stopping and starting needs the \(store.providerLabel(name)) token"), isPresented: $powerHelp) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(powerHelpText)
@@ -278,6 +282,9 @@ struct ServerView: View {
                 if !c.changed {
                     Text(unchangedText(c))
                         .font(.footnote).foregroundStyle(.secondary)
+                }
+                if let v6 = c.ipv6 {
+                    Text(ipv6Text(c, v6)).font(.footnote).foregroundStyle(.secondary)
                 }
                 Text("Checked \(c.time.formatted(date: .omitted, time: .shortened))").font(.caption2).foregroundStyle(.tertiary)
             }
@@ -420,11 +427,18 @@ struct ServerView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The Lightsail plan's data allowance this month (with the Lightsail key).
-    private var allowanceCard: some View {
+    /// The plan's data allowance this month (with the Lightsail key or the provider's token). DigitalOcean's API has
+    /// none for one droplet, so there is no card for it.
+    @ViewBuilder private var allowanceCard: some View {
+        if store.provider(of: name)?.hasAllowance ?? true { allowanceBox }
+    }
+
+    private var allowanceBox: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("Lightsail data this month", systemImage: "chart.bar.xaxis").font(.subheadline.weight(.semibold))
+                Label(store.provider(of: name).map { $0 == .lightsail } ?? true
+                      ? String(localized: "Lightsail data this month")
+                      : String(localized: "\(store.providerLabel(name)) data this month"), systemImage: "chart.bar.xaxis").font(.subheadline.weight(.semibold))
                 Spacer()
                 if let a = store.allowances[name] {
                     Text("\(formatBytes(a.used)) of \(a.allowanceText)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
@@ -443,8 +457,12 @@ struct ServerView: View {
                 .frame(height: 8)
                 Text(a.summary).font(.footnote).foregroundStyle(a.level == .fine ? Color.secondary : (a.level == .over ? .red : .orange))
                     .fixedSize(horizontal: false, vertical: true)
+                if a.outOnly {
+                    Text("Only data out counts against the \(store.providerLabel(name)) allowance; data in is free.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             } else if !store.canPower(name) && !store.demo {
-                // without the key (or the server's Lightsail details) say how to get it
+                // without the key or token (or the server's provider details) say how to get it
                 Text(powerHelpText).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if let e = store.allowanceErrors[name] {
                 HStack(alignment: .top) {
@@ -453,7 +471,7 @@ struct ServerView: View {
                     Button("Try Again") { Task { await store.refreshAllowance(name) } }.font(.footnote.weight(.semibold))
                 }
             } else {
-                Text("Reading from Lightsail…").font(.footnote).foregroundStyle(.secondary)
+                Text("Reading from \(store.providerLabel(name))…").font(.footnote).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -532,6 +550,11 @@ struct ServerView: View {
     private var powerHelpText: String {
         let s = store.server(name)
         if store.demo { return String(localized: "Not available with the made-up demo servers.") }
+        let p = store.provider(of: name)
+        if let p, p != .lightsail {
+            let steps = String(localized: "On the Mac, open VPN Sync → Settings → iPhone, tick Include the \(p.label) token, click Export for iPhone…, AirDrop the file to this iPhone and open it with VPN Sync.")
+            return String(localized: "This iPhone doesn't have the \(p.label) token yet. \(steps)")
+        }
         let steps = String(localized: "On the Mac, open VPN Sync → Settings → iPhone, tick Include the Lightsail key, click Export for iPhone…, AirDrop the file to this iPhone and open it with VPN Sync.")
         if s?.region == nil && store.awsKey == nil {
             return String(localized: "This iPhone doesn't know \(name)'s Lightsail details or have the Lightsail key yet. \(steps)")
@@ -554,10 +577,19 @@ struct ServerView: View {
 
     private var confirmMessage: String {
         if confirm?.vpn == "instance" {
-            let fw = String(localized: "Its VPN ports are closed in the Lightsail firewall while it's stopped and opened again when you start it; SSH stays open.")
+            let p = store.provider(of: name) ?? .lightsail
+            let label = p.label
+            // DigitalOcean's firewall isn't touched (its rules don't say who added them); the others' only where VPN Sync may
+            let fw = p == .digitalocean
+                ? String(localized: "The DigitalOcean firewall is left as it is.")
+                : String(localized: "Its VPN ports are closed in the \(label) firewall while it's stopped and opened again when you start it, where this iPhone may change that firewall; SSH stays open.")
             // (with dynamic DNS, devices whose profiles have the name follow a new address)
-            return (store.instances[name]?.staticIP == true || live.lastCheck?.host != nil
+            let down = p == .lightsail
                 ? String(localized: "The Lightsail instance shuts down: every device is disconnected until you start it again.")
+                : String(localized: "The \(label) server shuts down: every device is disconnected until you start it again.")
+            if p.keepsAddress { return down + " " + fw }
+            return (store.instances[name]?.staticIP == true || live.lastCheck?.host != nil
+                ? down
                 : String(localized: "The Lightsail instance shuts down: every device is disconnected until you start it again. Without a static IP it gets a new address when it starts; phones and TVs then need their WireGuard profiles again.")) + " " + fw
         }
         return confirm?.action == "reboot" ? String(localized: "Every device is disconnected for about a minute.")
@@ -579,6 +611,11 @@ struct ServerView: View {
         return c.staleFiles == 1
             ? String(localized: "1 profile file on the server still uses an old address; the server is now \(ip).")
             : String(localized: "\(c.staleFiles) profile files on the server still use an old address; the server is now \(ip).")
+    }
+
+    private func ipv6Text(_ c: ServerLive.CheckResult, _ v6: String) -> String {
+        if let host = c.host { return String(localized: "Also reachable over IPv6 at \(v6): \(host) leads to both addresses.") }
+        return String(localized: "Also reachable over IPv6 at \(v6): OpenVPN profiles have it as a second address; WireGuard and the links stay on IPv4.")
     }
 
     private func unchangedText(_ c: ServerLive.CheckResult) -> String {
@@ -632,7 +669,7 @@ struct ServerView: View {
         }
     }
 
-    /// "Tokyo is stopped" with a Start button, when Lightsail says so.
+    /// "Tokyo is stopped" with a Start button, when its provider says so.
     @ViewBuilder private var stoppedBanner: some View {
         if let st = store.instances[name], !st.isRunning {
             HStack(spacing: 12) {

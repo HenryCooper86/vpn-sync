@@ -10,6 +10,7 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         ports()
         remembered()
         merging()
+        providers()
         order()
         toolOutput()
         profiles()
@@ -112,6 +113,19 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         m = ServerList.merge([saved(tokyo, alt: 8447), saved(oregon)], with: [renamed])
         check("a renamed server replaces the old name", m.servers.map(\.name), ["Oregon", "Tokyo 2"])
         check("and says which", m.renamed.map { "\($0.old)>\($0.new)" }, ["Tokyo>Tokyo 2"])
+        // what's kept under the old name goes to the new one, and the iPad's choice with it
+        let suite = "vpnsync-tests-\(UUID().uuidString)"
+        if let d = UserDefaults(suiteName: suite) {
+            d.set("Tokyo", forKey: "chosenServer"); d.set([1, 2], forKey: "ports.Tokyo"); d.set("mine", forKey: "labels.Tokyo 2"); d.set("old", forKey: "labels.Tokyo")
+            ServerList.moveKept(from: "Tokyo", to: "Tokyo 2", perServer: ["ports.", "labels."], in: d)
+            check("rename: the iPad's chosen server follows", d.string(forKey: "chosenServer"), "Tokyo 2")
+            check("rename: its keys move", [d.object(forKey: "ports.Tokyo 2") as? [Int], d.object(forKey: "ports.Tokyo") as? [Int]], [[1, 2], nil])
+            check("rename: the new name's own stay", [d.string(forKey: "labels.Tokyo 2"), d.string(forKey: "labels.Tokyo")], ["mine", nil])
+            d.set("Oregon", forKey: "chosenServer")
+            ServerList.moveKept(from: "Tokyo 2", to: "Tokyo 3", perServer: [], in: d)
+            check("rename: another chosen server stays", d.string(forKey: "chosenServer"), "Oregon")
+            d.removePersistentDomain(forName: suite)
+        } else { check("a UserDefaults for the test", false, true) }
         // ... or the same Lightsail instance (its address changed too)
         let a = exported("A", host: "203.0.113.1", instance: "i-1")
         var b = exported("B", host: "203.0.113.99", instance: "i-1"); b.hostKey = a.hostKey
@@ -140,6 +154,41 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("the instance is the file's", [m.servers[0].instance, m.servers[0].region], ["i-9", "ap-northeast-1"])
         m = ServerList.merge([saved(exported("Tokyo", instance: "i-9"))], with: [tokyo])
         check("and gone when the file has none", m.servers[0].instance, nil)
+    }
+
+    // MARK: Hetzner, DigitalOcean and Vultr (ServerConfig, ServerList.merge)
+
+    static func providers() {
+        // a saved file from 1.6.0 has neither field
+        let old = """
+        [{"name":"Tokyo","host":"203.0.113.1","user":"ubuntu","port":22,"hostKey":"ssh-ed25519 AAAA1","region":"ap-northeast-1","instance":"i-1"}]
+        """
+        let cfg = try? JSONDecoder().decode([ServerConfig].self, from: Data(old.utf8))
+        check("a 1.6.0 file still decodes", cfg?.count, 1)
+        check("with no provider", [cfg?.first?.provider, cfg?.first?.providerID], [nil, nil])
+        check("and still Lightsail", CloudProvider.of(provider: cfg?.first?.provider, id: cfg?.first?.providerID, region: cfg?.first?.region), .lightsail)
+        // merge carries the provider and its id
+        var h = exported("Helsinki", host: "203.0.113.20", key: "ssh-ed25519 AAAAH")
+        h.provider = "hetzner"; h.providerID = "4711"
+        var m = ServerList.merge([], with: [h])
+        check("merge keeps the provider and id", [m.servers[0].provider, m.servers[0].providerID], ["hetzner", "4711"])
+        check("which says Hetzner", CloudProvider.of(provider: m.servers[0].provider, id: m.servers[0].providerID, region: m.servers[0].region), .hetzner)
+        // and the file's value wins, none included
+        m = ServerList.merge(m.servers, with: [exported("Helsinki", host: "203.0.113.20", key: "ssh-ed25519 AAAAH")])
+        check("a file without them clears them", [m.servers[0].provider, m.servers[0].providerID], [nil, nil])
+        // the same provider and id under a new name and a new address: renamed
+        let a = ServerList.merge([], with: [h]).servers[0]
+        var b = exported("Falkenstein", host: "203.0.113.99", key: "ssh-ed25519 AAAAH")
+        b.provider = "hetzner"; b.providerID = "4711"
+        m = ServerList.merge([a], with: [b])
+        check("the same provider id is the same server", [m.servers.map(\.name), m.renamed.map(\.old)], [["Falkenstein"], ["Helsinki"]])
+        // another id, or the same id at another provider, is another server
+        b.providerID = "4712"
+        m = ServerList.merge([a], with: [b])
+        check("another id is another server", m.servers.map(\.name), ["Falkenstein", "Helsinki"])
+        b.providerID = "4711"; b.provider = "digitalocean"
+        m = ServerList.merge([a], with: [b])
+        check("another provider is another server", m.servers.map(\.name), ["Falkenstein", "Helsinki"])
     }
 
     // MARK: the order connections are tried in (ServerList.jump, ServerConfig.hosts)
@@ -194,6 +243,9 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("up to date", [fresh.ip, "\(fresh.stale)"], ["203.0.113.9", "0"])
         let v6 = ProfileCheck.endpoint("ENDPOINT=2001:db8::5\n")
         check("an IPv6 address", v6.ip, "2001:db8::5")
+        let both = ProfileCheck.endpoint("up to date: all configs use 203.0.113.9\nIPV6=2001:db8::5\nENDPOINT=203.0.113.9\n")
+        check("with IPv6, its address", [both.ip, both.ipv6, both.host], ["203.0.113.9", "2001:db8::5", nil])
+        check("without IPv6, none", fresh.ipv6, nil)
         check("no answer", [ProfileCheck.endpoint("").ip, ProfileCheck.endpoint("vpn-endpoint-sync: no public IP\n").ip], [nil, nil])
         check("a count that isn't one", ProfileCheck.endpoint("public IP is 203.0.113.9; many file(s)\n").stale, 0)
         let named = ProfileCheck.endpoint("public IP is 203.0.113.9; 2 file(s) need updating:\n  a.conf\nHOST=mytokyo.duckdns.org\nENDPOINT=203.0.113.9\n")

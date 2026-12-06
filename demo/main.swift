@@ -130,6 +130,18 @@ case "ddns":
     if let f = try? String(contentsOfFile: mark, encoding: .utf8), case let p = f.components(separatedBy: "\t"), p.count == 2 {
         say("DDNS\ton\t\(p[0])\t\(p[1])\t\(ip)\t\(ip)\t\(Int(Date().timeIntervalSince1970))\t-")
     } else { say("DDNS\toff") }
+case "ipv6":
+    // on or off, kept in the demo home as the command keeps it on the server
+    guard let s = server(after: 1), args.count > 2 else { exit(1) }
+    let mark = (ProcessInfo.processInfo.environment["VPNSYNC_HOME"] ?? NSTemporaryDirectory()) + "/.config/vpn-sync/demo-ipv6-" + s
+    switch args[2] {
+    case "on": FileManager.default.createFile(atPath: mark, contents: nil)
+    case "off": try? FileManager.default.removeItem(atPath: mark)
+    default: break
+    }
+    if FileManager.default.fileExists(atPath: mark) {
+        say("  IPv6 is on: 2001:db8::10"); say("IPV6\ton\t2001:db8::10\t2001:db8::10\t-")
+    } else { say("IPV6\toff\t-\t2001:db8::10\t-") }
 case "networks":
     for line in DemoData.networks() { say(line) }
 case "sub" where args.count > 3 && args[2] == "invite":
@@ -162,6 +174,17 @@ case "addon":
                   "CATALOG\ttuic\tvpn\t0\tudp 8445\tTUIC v5\tQUIC with BBR congestion control, low latency."] { say(l) }
     } else if args.count > 3 && args[2] == "info" && args[3] == "hysteria2" {
         say("PORTS=udp 8444")
+    } else if args.count > 3 && args[2] == "count" {
+        // each device's data on Hysteria2: off until it's turned on
+        let counting = securedMark("count-" + args[1])
+        switch args[3] {
+        case "on": FileManager.default.createFile(atPath: counting, contents: nil); say("each device's data on the sing-box add-ons is counted"); say("COUNT=on")
+        case "off": try? FileManager.default.removeItem(atPath: counting); say("the sing-box add-ons' data isn't counted"); say("COUNT=off")
+        default:
+            let on = FileManager.default.fileExists(atPath: counting)
+            for l in ["COUNT\t\(on ? "on" : "off")", "COUNTER\t\(on ? "active\t19300000" : "none\t0")",
+                      "COUNTED\thysteria2\t\(on ? "yes\t\(Int(Date().timeIntervalSince1970) - 86400)" : "no\t0")\t0\t0"] { say(l) }
+        }
     } else if args.count > 3 && args[2] == "info" {
         for l in ["PANEL=http://10.7.0.1", "USER=admin", "PASSWORD=demo-password", "NOTE=Open the panel while connected to this server's VPN."] { say(l) }
     }
@@ -174,13 +197,32 @@ case "aws":
     } else if server(after: 1) == "state", demoDown, let s = server(after: 2).flatMap(DemoData.server) {
         for l in ["STATE=running", "IP=\(s.ip)", "STATIC_IP=yes"] { say(l) }
     } else {
-        // a key that was set here is remembered by its ID alone (no secret is kept), so Settings → Lightsail has it as saved
+        // a key that was set here is remembered by its ID alone (no secret is kept), so Settings → Cloud has it as saved
         let kept = (ProcessInfo.processInfo.environment["VPNSYNC_HOME"] ?? NSTemporaryDirectory()) + "/.config/vpn-sync/demo-aws-key"
         switch server(after: 1) {
         case "set": if let id = readLine(), !id.isEmpty { try? id.write(toFile: kept, atomically: true, encoding: .utf8); say("saved") }
         case "remove": try? FileManager.default.removeItem(atPath: kept); say("removed")
         default: say("KEY=" + ((try? String(contentsOfFile: kept, encoding: .utf8)) ?? "none"))
         }
+    }
+case "cloud":
+    // Settings → Cloud: a token set here is remembered as set (the token itself is read and dropped), and the Add
+    // and Edit sheets list two made-up servers for it (documentation addresses)
+    let home = (ProcessInfo.processInfo.environment["VPNSYNC_HOME"] ?? NSTemporaryDirectory()) + "/.config/vpn-sync/"
+    let p = server(after: 3) ?? server(after: 2) ?? ""
+    switch (server(after: 1), server(after: 2)) {
+    case ("token", "set"): if let t = readLine(), !t.isEmpty { try? "saved".write(toFile: home + "demo-\(p)-token", atomically: true, encoding: .utf8); say("saved") } else { exit(1) }
+    case ("token", "remove"): try? FileManager.default.removeItem(atPath: home + "demo-\(p)-token"); say("removed")
+    case ("token", _):
+        let aws = FileManager.default.fileExists(atPath: home + "demo-aws-key")
+        say("TOKEN\tlightsail\t\(aws ? "saved" : "none")")
+        for q in ["hetzner", "digitalocean", "vultr"] { say("TOKEN\t\(q)\t\(FileManager.default.fileExists(atPath: home + "demo-\(q)-token") ? "saved" : "none")") }
+    case ("policy", _): say("An API token of the project or account the server is in, with read and write access (a demo).")
+    case ("list", _):
+        guard FileManager.default.fileExists(atPath: home + "demo-\(p)-token") else { say("vpn-sync: no token saved"); exit(1) }
+        let ids = p == "vultr" ? ["1d9a7c3e-0000-4000-8000-000000000001", "1d9a7c3e-0000-4000-8000-000000000002"] : ["1001", "1002"]
+        say("SERVER\t\(ids[0])\tvpn-1\t198.51.100.21\trunning\tfsn1\t-"); say("SERVER\t\(ids[1])\tvpn-2\t198.51.100.22\tstopped\thel1\t-")
+    default: say("vpn-sync: the demo servers are all on Lightsail"); exit(1)
     }
 case "backup":
     // what a backup holds, or a backup of a demo server: a small file where it was asked for (the app looks for it there)

@@ -31,6 +31,7 @@ fails=0
 ok() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: expected [$3] got [$2]"; fails=$((fails + 1)); fi; }
 export VPN_SYNC_LIB=/repo/server/lib VPN_SYNC_CONF=/none WG_CONF=/t/wg0.conf OVPN_PKI=/t/pki PATH=/t/bin:$PATH
 SINCE=$(($(date +%s) - 600)); U=/repo/server/bin/vpn-usage; D=/var/lib/vpn-sync/usage
+exits() { local a=0 b=0; $U report >/dev/null 2>&1 || a=$?; $U show >/dev/null 2>&1 || b=$?; echo "report $a, show $b"; }          # (their exit statuses)
 mkdir -p /t/bin /t/pki /run/openvpn-server /etc/openvpn/server
 printf '#!/bin/sh\n[ "$1" = show ] && cat /t/wgdump\n' > /t/bin/wg; printf '#!/bin/sh\necho "$*" >> /t/log\n' > /t/bin/logger; chmod +x /t/bin/*
 printf '# BEGIN_PEER phone\n[Peer]\nPublicKey = PK\nAllowedIPs = 10.7.0.2/32, fddd::2/128\n# END_PEER phone\n' > $WG_CONF
@@ -108,7 +109,7 @@ rm /usr/local/etc/xray/vpn-sync-keys
 
 # ---- Reality and AmneziaWG are counted
 echo "port 1" > /usr/local/etc/xray/vpn-sync-keys; echo '"reality" "vpnsync-api-in"' > /t/xray.json; export XRAY_BIN=/t/bin/xray ADDON_DIR=/t/addons
-printf '#!/bin/sh\n[ ! -e /t/xray-fails ] && cat /t/xstats\n' > /t/bin/xray; printf '#!/bin/sh\n[ "$1" = show ] && cat /t/inv\nexit 0\n' > /t/bin/systemctl
+printf '#!/bin/sh\n[ ! -e /t/xray-fails ] && cat /t/xstats\n' > /t/bin/xray; printf '#!/bin/sh\n[ "$1" = show ] && cat /t/inv\n[ "$1" = is-failed ] && [ ! -e /t/counter-failed ] && exit 1\nexit 0\n' > /t/bin/systemctl
 printf '#!/bin/sh\n[ ! -e /t/awg-fails ] && cat /t/awgdump\n' > /t/bin/awg; chmod +x /t/bin/*
 xs() { printf '{"stat":[{"name":"user>>>phone>>>traffic>>>uplink","value":%s},{"name":"user>>>phone>>>traffic>>>downlink","value":%s},{"name":"inbound>>>x>>>traffic>>>uplink","value":9}]}' "$1" "$2" > /t/xstats; }
 echo one > /t/inv; echo '{}' > /t/xstats; fresh; wg 0 0; $U collect
@@ -119,9 +120,11 @@ echo broken > /t/xstats; $U collect; xs 400 200; $U collect; ok "nor does an ans
 echo two > /t/inv; xs 1000 1000; $U collect; ok "Xray started again: all of it is new" "$(used phone)" 2600
 $U limit phone --daily 2600 --action pause >/dev/null; ok "and it counts towards a limit" "$(paused phone)" daily; $U limit phone --clear >/dev/null
 ok "all counted" "$($U report | grep -c UNCOUNTED)" 0
+ok "  and both end well" "$(exits)" "report 0, show 0"
 echo '"reality"' > /t/xray.json; ok "one that doesn't count says so" "$($U report | grep UNCOUNTED)" "UNCOUNTED	reality"
+ok "  and still ends well, in the table too" "$(exits)" "report 0, show 0"
 mkdir -p $ADDON_DIR/amneziawg; for a in "tuic vpn" "fail2ban service" "amneziawg vpn"; do printf 'ID=%s\nNAME="x"\nKIND=%s\n' $a > $ADDON_DIR/${a% *}.conf; done
-ok "and so does an add-on VPN, but AmneziaWG" "$($U report | grep UNCOUNTED | cut -f2 | paste -sd,)" reality,tuic; ok "in the table too" "$($U show | grep 'not counted')" "(not counted: reality, tuic)"
+ok "and so does an add-on VPN, but AmneziaWG" "$($U report | grep UNCOUNTED | cut -f2 | paste -sd,)" reality,tuic; ok "in the table too" "$($U show | grep counted | paste -sd/)" "(not counted: reality)/(counted when counting is switched on: tuic; vpn-addon count on)"
 rm /usr/local/etc/xray/vpn-sync-keys $ADDON_DIR/tuic.conf $ADDON_DIR/fail2ban.conf
 if ip link add awg0 type dummy 2>/dev/null || ip link add awg0 type veth peer name awg0p 2>/dev/null; then
 	echo '{"users":[{"name":"phone","public":"APK"}]}' > $ADDON_DIR/amneziawg/config.json
@@ -132,6 +135,29 @@ if ip link add awg0 type dummy 2>/dev/null || ip link add awg0 type veth peer na
 	ip link del awg0; $U collect; ip link add awg0 type dummy 2>/dev/null || ip link add awg0 type veth peer name awg0p 2>/dev/null
 	adump 2000 2000; $U collect; ok "a new interface counts in full" "$(used phone)" 4250; ip link del awg0
 else echo "skip AmneziaWG (can't make an interface here)"; fi
+# the sing-box add-ons: what vpnsync-count adds up, in sb-<id>.json
+sbs() { printf '{"mark": "%s", "since": 1, "users": {%s}, "open": {}}' "$1" "$2" > $D/sb-hysteria2.json; }
+printf 'ID=hysteria2\nNAME="Hysteria2"\nKIND=vpn\n' > $ADDON_DIR/hysteria2.conf; mkdir -p $ADDON_DIR/hysteria2; echo '{"inbounds": [{}]}' > $ADDON_DIR/hysteria2/config.json
+ok "sing-box: not counted while counting is off, and says so" "$($U report | grep UNCOUNTED)" "UNCOUNTED	hysteria2"
+ok "  and with only sing-box add-ons uncounted" "$(exits)" "report 0, show 0"
+touch $ADDON_DIR/.count; ok "nor on, while its sing-box hasn't the API" "$($U report | grep UNCOUNTED)" "UNCOUNTED	hysteria2"
+echo '{"inbounds": [{}], "services": [{"type": "api", "tag": "vpnsync-api"}]}' > $ADDON_DIR/hysteria2/config.json
+ok "counted with both" "$($U report | grep -c UNCOUNTED)" 0
+touch /t/counter-failed; ok "not while the counter has given up" "$($U report | grep UNCOUNTED)" "UNCOUNTED	hysteria2"; rm /t/counter-failed
+fresh; sbs m1 '"phone": [100, 1000]'; $U collect; ok "its totals begin at nothing: all of them count" "$(used phone)" 1100
+sbs m1 '"phone": [150, 1100]'; $U collect; $U collect; ok "and what follows, once" "$(used phone)" 1250
+echo '{"mark": "m1", "us' > $D/sb-hysteria2.json; $U collect; sbs m1 '"phone": [200, 1100], "tv": [1, 1]'; $U collect
+ok "a file that can't be read loses nothing" "$(used phone),$(used tv)" 1300,2
+sbs m2 '"phone": [5, 5]'; $U collect; ok "begun again: all of it is new" "$(used phone)" 1310
+sbs m2 '"phone": [15, 5], "a\tb": [9, 9]'; $U collect; ok "a name that isn't one is left out" "$(used phone),$($U report | grep -c 'a	b')" 1320,0
+rm $ADDON_DIR/.count; sbs m2 '"phone": [20, 10]'; $U collect
+ok "turned off: its last numbers count" "$(used phone),$(ls $D | grep -c sb-)" 1330,1
+sbs m2 '"phone": [21, 10]'; $U collect; ok "and what the counter writes as it stops" "$(used phone)" 1331
+touch -d '3 minutes ago' $D/sb-hysteria2.json; $U collect
+ok "then its files go" "$(used phone),$(ls $D | grep -c sb-),$(cat $D/marks.tsv $D/last.tsv | grep -c hysteria2)" 1331,0,0
+ok "and it says so" "$($U report | grep UNCOUNTED)" "UNCOUNTED	hysteria2"
+touch $ADDON_DIR/.count; sbs m3 '"phone": [1, 1]'; touch -d '3 minutes ago' $D/sb-hysteria2.json; rm $ADDON_DIR/hysteria2.conf; $U collect
+ok "the add-on removed: the same" "$(used phone),$(ls $D | grep -c sb-)" 1333,0
 rm -rf $ADDON_DIR /t/bin/systemctl /t/bin/xray /t/bin/awg; unset ADDON_DIR; echo '"reality"' > /t/xray.json
 
 # ---- people

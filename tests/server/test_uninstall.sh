@@ -105,6 +105,7 @@ turn_on() {
 	mkdir -p $A/amneziawg; echo '{}' > $A/amneziawg/config.json
 	printf 'ID=amneziawg\nNAME="AmneziaWG"\nKIND=vpn\nSOURCE=catalog\nUNITS="vpnsync-amneziawg.service"\nPORTS="udp 51821"\nLINKS=0\n' > $A/amneziawg.conf
 	printf '[Service]\nExecStart=/bin/bash /usr/local/lib/vpn-sync/addons/amneziawg.sh up\n' > /etc/systemd/system/vpnsync-amneziawg.service
+	counter
 	# limits, a pause (taken out of Reality too), a speed cap, an alert
 	vpn-usage limit tablet --daily 1GB --action pause >/dev/null; vpn-usage expire tablet 2099-01-01 >/dev/null
 	vpn-usage pause kept >/dev/null; vpn-usage collect >/dev/null 2>&1
@@ -118,6 +119,8 @@ turn_on() {
 	vpn-probe-info >/dev/null; vpn-probe-info iphone >/dev/null
 	printf 'ID=x\n' > /etc/vpn-sync.conf
 }
+# each device's data on the sing-box add-ons counted
+counter() { touch $A/.count; printf '[Service]\nExecStart=/usr/bin/python3 -I /usr/local/lib/vpn-sync/sbcount.py\n' > /etc/systemd/system/vpnsync-count.service; }
 # what a VPN's own files look like, for before and after
 vpns() { find $O /root/vpn-setup /usr/local/etc/xray/vpn-sync-keys $A/tuic $A/amneziawg $A/tuic.conf $A/amneziawg.conf /etc/systemd/system/xray.service /etc/systemd/system/vpnsync-tuic.service /etc/systemd/system/vpnsync-amneziawg.service -type f ! -name '*-qr.png' -exec sha256sum {} + 2>/dev/null | sort; }
 # what of VPN Sync's is left
@@ -128,6 +131,7 @@ left() {
 	ls /etc/systemd/system | grep -E '^vpnsync-(sub|ssh)|^vpn-(sub|ssh2)-iptables'
 	for t in /var/lib/vpn-sync /var/lib/vpn-sync-sub /etc/vpn-sync/sub /etc/vpn-sync/ssh /etc/vpn-sync/notify.json /etc/vpn-sync.conf /run/vpn-sync-caps; do [ -e $t ] && echo "$t"; done
 	grep -ci probe /etc/wireguard/wg0.conf | grep -v '^0$'; [ -e /etc/wireguard/wg0.conf.vpnsync-probe.bak ] && echo bak
+	[ -e /etc/systemd/system/vpnsync-count.service ] && echo counter; [ -e $A/.count ] && echo counting
 	[ -e /run/ipt-chain ] && echo chain; [ -e /run/ipt-jump ] && echo jump; [ -e /run/tc-cap ] && echo cap
 	return 0
 }
@@ -139,7 +143,7 @@ cp -a $L /run/lib0; cp $S/vpn-uninstall /run/vpn-uninstall0
 
 # ---- --dry-run
 vpn-uninstall --dry-run > /run/dry; ok "a dry run" "$?" 0
-ok "says what goes" "$(grep -cE 'paused devices are un-paused: kept|speed caps are lifted: kept|every subscription address stops working|second port \(TCP 8447\)|WireGuard.s peer for reachability checks \(2|alert settings' /run/dry)" 5
+ok "says what goes" "$(grep -cE 'paused devices are un-paused: kept|speed caps are lifted: kept|every subscription address stops working|second port \(TCP 8447\)|WireGuard.s peer for reachability checks \(2|alert settings|counter of each device.s data on the sing-box add-ons, and their API' /run/dry)" 6
 ok "and what stays" "$(grep -cE 'OpenVPN, as it is|WireGuard, as it is|running as they are, but no longer managed: VLESS \+ Reality, AmneziaWG, TUIC v5|needed by what stays.*amneziawg.sh|backups' /run/dry)" "$(grep -c backups /run/dry | awk '{print 4 + $1}')"
 ok "with --with-addons it says which" "$(vpn-uninstall --dry-run --with-addons | grep -c 'with their own uninstall: VLESS + Reality, AmneziaWG, TUIC v5')" 1
 ok "changes nothing" "$(find /var/lib/vpn-sync /etc/vpn-sync $S $L -type f | sort | xargs sha256sum | sha256sum)" "$b2"
@@ -159,6 +163,7 @@ ok "(Xray restarts once, for the device that comes back)" "$(grep -c 'restart xr
 ok "what stays of the library is what a service runs" "$(find $L -type f | sort | paste -sd,)" "$L/addons/amneziawg.sh,$L/common.sh"
 ok "the add-ons are still registered" "$(ls $A | paste -sd,)" "amneziawg,amneziawg.conf,tuic,tuic.conf"
 ok "the timers are stopped" "$(grep -c 'disable --now vpn-usage.timer' /run/calls)" 1
+ok "the counter is turned off as vpn-addon does it" "$(grep -c 'disable --now vpnsync-count.service' /run/calls),$(grep -c "the add-ons' data counter is gone, and sing-box's API with it" /run/out)" 1,1
 ok "its firewall rules are closed" "$(ls /etc/systemd/system | grep -c iptables)" 0
 
 # ---- again: quiet, and nothing changes
@@ -171,13 +176,13 @@ rm -rf $L $A /run/calls /run/ipt* /run/wgcalls /etc/systemd/system/vpnsync-amnez
 install -d /var/lib/vpn-sync; echo 203.0.113.9 > /var/lib/vpn-sync/endpoint
 mkdir -p $A/tuic; echo '{}' > $A/tuic/config.json; touch $A/.sing-box
 printf 'ID=tuic\nNAME="TUIC v5"\nKIND=vpn\nSOURCE=catalog\nUNITS="vpnsync-tuic.service"\nPORTS="udp 8445"\nLINKS=0\n' > $A/tuic.conf
-printf 'ID=bbr\nNAME="BBR"\nKIND=service\nSOURCE=catalog\nUNITS=""\nPORTS=""\nLINKS=0\n' > $A/bbr.conf
+printf 'ID=bbr\nNAME="BBR"\nKIND=service\nSOURCE=catalog\nUNITS=""\nPORTS=""\nLINKS=0\n' > $A/bbr.conf; counter
 cp $L/addons/bbr.sh /run/bbr.sh; printf '#!/bin/bash\n[ "$1" = meta ] && exit 0\necho "bbr: no" >&2; exit 1\n' > $L/addons/bbr.sh
 [ -e /etc/vpn-sync/firewall ] || true
 vpn-uninstall --with-addons > /run/out 2>&1; rc=$?
 ok "an add-on that won't go: the rest is done, and it says so" "$rc,$(grep -c 'BBR is removed didn.t work' /run/out),$(ls $A | paste -sd,)" "70,1,bbr.conf"
 ok "Reality is gone" "$(ls $X /usr/local/etc/xray/vpn-sync-keys /etc/systemd/system/xray.service 2>/dev/null | wc -l)" 0
-ok "so is TUIC, with its binary" "$(ls /usr/local/bin/sing-box /etc/systemd/system/vpnsync-tuic.service 2>/dev/null | wc -l)" 0
+ok "so is TUIC, with its binary, and the counter" "$(ls /usr/local/bin/sing-box /etc/systemd/system/vpnsync-tuic.service /etc/systemd/system/vpnsync-count.service $A/.count 2>/dev/null | wc -l)" 0
 ok "OpenVPN and WireGuard are not" "$(ls $O/server.conf /etc/wireguard/wg0.conf $P/phone.ovpn $P/phone.conf 2>/dev/null | wc -l)" 4
 ok "the tool stays to be run again" "$(ls $S | grep -c '^vpn-uninstall$')" 1
 cp /run/bbr.sh $L/addons/bbr.sh; vpn-uninstall --with-addons > /run/out 2>&1; rc=$?

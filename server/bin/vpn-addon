@@ -15,6 +15,14 @@
 #   vpn-addon hop hysteria2 on FROM-TO | off      port hopping: a range of UDP ports led to its own, named in
 #                                     the links (again: as it was, after a restore). Prints HOP <id> <range|off>
 #   vpn-addon profiles                (vpn-endpoint-sync: links again after an IP change)
+#   vpn-addon count on | off | status | again
+#                                     each device's data on Hysteria2, Shadowsocks 2022 and TUIC, counted for
+#                                     vpn-usage: their sing-box gets its API (on the loopback, with a secret), and
+#                                     vpnsync-count.service adds up what it says (lib/sbcount.py, about 20 MB of
+#                                     memory, only while one of them is installed). Off: all of it goes again.
+#                                     Status: COUNT on|off, COUNTER <active|inactive|failed|none> <memory bytes>,
+#                                     and COUNTED <id> <yes|no> <counted since, epoch> <bytes lost> <connections cut>.
+#                                     again: as it is, with the unit written anew (after the tools or a restore)
 set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
@@ -32,6 +40,112 @@ write_conf() { # write_conf ID NAME KIND SOURCE UNITS PORTS LINKS
 	printf 'ID=%s\nNAME="%s"\nKIND=%s\nSOURCE=%s\nUNITS="%s"\nPORTS="%s"\nLINKS=%s\nINSTALLED=%s\n' \
 		"$1" "$2" "$3" "$4" "$5" "$6" "$7" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$ADDON_DIR/$1.conf"
 	chmod 644 "$ADDON_DIR/$1.conf"
+}
+
+# ---- counting each device's data on the sing-box add-ons
+USAGE_DIR=/var/lib/vpn-sync/usage
+sb_ids() { local id; for id in $(link_ids); do grep -qs 'singbox\.sh' "$(script_of "$id")" && echo "$id"; done; return 0; }
+count_unit() {
+	local py; py=$(command -v python3) || die "counting needs python3"
+	mkdir -p "$USAGE_DIR"; chmod 700 "$USAGE_DIR"
+	# root, as it reads the add-ons' configs and writes next to vpn-usage's files, but with nothing else it could
+	# change or reach (it talks to 127.0.0.1 and nothing else; each of these is known to systemd 249 and 252); never swapped
+	# out (held up, it would miss what sing-box can't wait with)
+	cat > "/etc/systemd/system/$COUNT_UNIT" <<EOF
+[Unit]
+Description=Counts each device's data on the sing-box add-ons (set up by vpn-sync)
+After=network-online.target
+[Service]
+ExecStart=$py -I $LIB_DIR/sbcount.py
+ExecReload=/bin/kill -HUP \$MAINPID
+Restart=on-failure
+RestartSec=2
+MemoryMax=64M
+MemorySwapMax=0
+Nice=-5
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=$USAGE_DIR
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictNamespaces=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+LockPersonality=true
+SystemCallArchitectures=native
+IPAddressDeny=any
+IPAddressAllow=localhost
+[Install]
+WantedBy=multi-user.target
+EOF
+	systemctl daemon-reload
+}
+# the counter runs while counting is on and there's a sing-box add-on; else not at all. RESTART: start it anew
+# (new code), not only have it look at the add-ons again
+count_sync() {
+	if [[ -f "$COUNT_ON" && -n "$(sb_ids)" ]]; then
+		[[ -f "/etc/systemd/system/$COUNT_UNIT" ]] || count_unit
+		systemctl enable -q "$COUNT_UNIT" 2>/dev/null || true
+		if [[ "${1:-}" != restart ]] && systemctl is-active -q "$COUNT_UNIT"; then systemctl reload "$COUNT_UNIT"
+		else systemctl reset-failed "$COUNT_UNIT" 2>/dev/null || true; systemctl restart "$COUNT_UNIT"; fi
+	elif [[ -f "/etc/systemd/system/$COUNT_UNIT" ]]; then
+		systemctl disable --now "$COUNT_UNIT" >/dev/null 2>&1 || true
+	fi
+}
+count_drop_unit() {
+	systemctl disable --now "$COUNT_UNIT" >/dev/null 2>&1 || true
+	rm -f "/etc/systemd/system/$COUNT_UNIT"; systemctl daemon-reload; systemctl reset-failed "$COUNT_UNIT" >/dev/null 2>&1 || true
+}
+count_status() {
+	local on=off st=none mem=0 id f
+	[[ ! -f "$COUNT_ON" ]] || on=on
+	printf 'COUNT\t%s\n' "$on"
+	if [[ -f "/etc/systemd/system/$COUNT_UNIT" ]]; then
+		st=$(systemctl is-active "$COUNT_UNIT" 2>/dev/null || true)
+		mem=$(systemctl show -p MemoryCurrent --value "$COUNT_UNIT" 2>/dev/null || true); [[ "$mem" =~ ^[0-9]+$ ]] || mem=0
+	fi
+	printf 'COUNTER\t%s\t%s\n' "${st:-inactive}" "$mem"
+	for id in $(sb_ids); do
+		f="$USAGE_DIR/sb-$id.json"
+		python3 -I -c 'import json, sys
+i, yes, p = sys.argv[1:4]
+try: s = json.load(open(p))
+except (OSError, ValueError): s = {}
+l = (s.get("lost") or [0, 0]) + (s.get("lostbefore") or [0, 0])
+print("COUNTED\t%s\t%s\t%d\t%d\t%d" % (i, yes, s.get("since", 0) if yes == "yes" else 0, sum(l) if yes == "yes" else 0, s.get("cut", 0) if yes == "yes" else 0))' \
+			"$id" "$(sb_counted "$id" && echo yes || echo no)" "$f"
+	done
+}
+count_on() {
+	local id d done=()
+	python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 6))' 2>/dev/null || die "counting needs python3 3.6 or newer"
+	# each sing-box add-on with its API, started again; one that can't, and all goes back as it was
+	for id in $(sb_ids); do
+		if bash "$(script_of "$id")" count on; then done+=("$id")
+		else
+			for d in ${done[@]+"${done[@]}"}; do bash "$(script_of "$d")" count off || true; done
+			die "counting isn't on; with a newer sing-box it can be (vpn-update apply sing-box)"
+		fi
+	done
+	count_unit; touch "$COUNT_ON"
+	if ! count_sync restart || { [[ ${#done[@]} -gt 0 ]] && ! { sleep 2; systemctl is-active -q "$COUNT_UNIT"; }; }; then
+		journalctl -u "$COUNT_UNIT" -n 5 --no-pager >&2 || true
+		count_drop_unit; rm -f "$COUNT_ON"
+		for d in ${done[@]+"${done[@]}"}; do bash "$(script_of "$d")" count off || true; done
+		die "the counter didn't start; counting is off as it was"
+	fi
+}
+count_off() {
+	local id rc=0
+	# (it writes what it has as it stops: vpn-usage's next count takes that, and then lets its files go)
+	count_drop_unit; rm -f "$COUNT_ON"
+	for id in $(sb_ids); do bash "$(script_of "$id")" count off || rc=1; done
+	[[ $rc -eq 0 ]] || die "counting is off, but an add-on still has sing-box's API on; turn counting off again later"
 }
 
 check_ports() { # check_ports "udp 8444 tcp 8388": all free, by what's set up here and what's running
@@ -100,11 +214,12 @@ install)
 		[[ ${#names[@]} -eq 0 ]] || bash "$(script_of "$id")" users add "${names[@]}"
 		[[ ${#held[@]} -eq 0 ]] || bash "$(script_of "$id")" users suspend "${held[@]}"
 		done_install
+		[[ ! -f "$COUNT_ON" ]] || count_sync || echo "! its data isn't counted yet: the counter didn't start (vpn-addon count again)" >&2
 		echo "links for ${#names[@]} device(s) in $LINKS_DIR/$id" || true
 		sub_refresh
 	fi
 	done_install
-	echo "INSTALLED=$id"
+	ipv6_again; echo "INSTALLED=$id"
 	;;
 
 uninstall)
@@ -119,8 +234,9 @@ uninstall)
 	fi
 	rm -rf "${LINKS_DIR:?}/${id:?}"
 	rm -f "${ADDON_DIR:?}/${id:?}.conf"
+	[[ ! -f "$COUNT_ON" ]] || count_sync || true          # (the counter stops with the last one)
 	sub_refresh
-	echo "REMOVED=$id"
+	ipv6_again; echo "REMOVED=$id"
 	;;
 
 info)
@@ -128,6 +244,7 @@ info)
 	need "$id"
 	if [[ "$(addon_get "$id" SOURCE)" == catalog ]]; then bash "$(script_of "$id")" info 2>/dev/null || true; fi
 	h=$(addon_hop "$id"); [[ -z "$h" ]] || echo "HOP=$h"
+	if has_line "$id" "$(sb_ids)"; then echo "COUNT=$(sb_counted "$id" && echo on || echo off)"; fi
 	;;
 
 custom)
@@ -169,7 +286,7 @@ custom)
 	fi
 	write_conf "$id" "$name" "$kind" custom "${units[*]:-}" "$ports" 0
 	echo "services: ${units[*]:-none found}"
-	echo "INSTALLED=$id"
+	ipv6_again; echo "INSTALLED=$id"
 	;;
 
 service)
@@ -210,7 +327,7 @@ hop)
 	bash "$(script_of "$id")" hop "$op" $range || die "$(addon_get "$id" NAME): port hopping is as it was"
 	h=$(addon_hop "$id")
 	if [[ "$h" != "$before" ]]; then bash "$(script_of "$id")" profiles || die "its links weren't written"; sub_refresh; fi
-	printf 'HOP\t%s\t%s\n' "$id" "${h:-off}"
+	ipv6_again; printf 'HOP\t%s\t%s\n' "$id" "${h:-off}"
 	;;
 
 profiles)
@@ -221,6 +338,24 @@ profiles)
 	done
 	sub_refresh
 	exit $rc
+	;;
+
+count)
+	op="${2:-}"
+	[[ "$op" =~ ^(on|off|status|again)$ && $# -eq 2 ]] || die "usage: vpn-addon count on|off|status"
+	[[ "$op" != status ]] || { count_status; exit 0; }
+	take_lock
+	case "$op" in
+		on) count_on; echo "each device's data on the sing-box add-ons is counted" ;;
+		off) count_off; echo "the sing-box add-ons' data isn't counted" ;;
+		again)
+			[[ -f "$COUNT_ON" ]] || { [[ ! -f "/etc/systemd/system/$COUNT_UNIT" ]] || count_drop_unit; exit 0; }
+			rc=0
+			for id in $(sb_ids); do bash "$(script_of "$id")" count on >/dev/null || rc=1; done
+			count_unit; count_sync restart || rc=1
+			[[ $rc -eq 0 ]] || die "not all of the sing-box add-ons' data is counted (vpn-addon count status)"
+			;;
+	esac
 	;;
 
 *) show_usage >&2; exit 64 ;;

@@ -62,9 +62,14 @@ case "$url" in
 *checkip*) cat /run/ip ;;
 https://www.duckdns.org/update\?*)
 	q=${url#*\?}; d=$(sed 's/.*domains=\([^&]*\).*/\1/' <<< "$q"); t=$(sed 's/.*token=\([^&]*\).*/\1/' <<< "$q"); ip=$(sed 's/.*ip=\([^&]*\).*/\1/' <<< "$q")
-	echo "duck $d $ip" >> /run/updates
+	w=$(sed 's/^[^&]*&[^&]*&//' <<< "$q")          # (what comes after the name and the token)
+	case "$w" in clear=true|*\&ipv6=*) echo "duck $d $w" >> /run/updates ;; *) echo "duck $d $ip" >> /run/updates ;; esac
 	[ "$mode" = down ] && { echo "curl: (6) Could not resolve host: www.duckdns.org" >&2; exit 6; }
-	if [ "$mode" = refuse ] || [ "$t" != "$(cat /run/token)" ]; then echo KO; else point "$d.duckdns.org" "$ip"; echo OK; fi ;;
+	# (the next /run/duck-failip updates of the IPv4 address alone get no answer)
+	if [ "$w" = "ip=$ip" ] && [ "$(cat /run/duck-failip 2>/dev/null || echo 0)" -gt 0 ]; then echo $(( $(cat /run/duck-failip) - 1 )) > /run/duck-failip; echo "curl: (6) no" >&2; exit 6; fi
+	if [ "$mode" = refuse ] || [ "$t" != "$(cat /run/token)" ]; then echo KO
+	elif [ "$w" = clear=true ]; then grep -v "^$d.duckdns.org " /run/dns > /run/dns.new; cat /run/dns.new > /run/dns; echo OK
+	else point "$d.duckdns.org" "$ip"; echo OK; fi ;;
 https://api.cloudflare.com/client/v4/*)
 	[ "$mode" = down ] && exit 7
 	if [ "$(sed -n 's/^header = "Authorization: Bearer \(.*\)"$/\1/p' <<< "$conf")" != "$(cat /run/token)" ]; then
@@ -193,6 +198,20 @@ ok "  status says what's wrong" "$(vpn-ddns status | cut -f6,8 | tr '\t' ' ')" "
 : > /run/updates; vpn-endpoint-sync >/dev/null 2>&1; ok "  tried again" "$(cat /run/updates)" "duck tokyo 203.0.113.21"
 echo ok > /run/mode; vpn-endpoint-sync >/dev/null 2>&1
 ok "  and when it works" "$(awk '$1=="tokyo.duckdns.org" {print $2}' /run/dns),$(sed -n 's/^error=//p' /var/lib/vpn-sync/ddns.state)" "203.0.113.21,"
+
+# ---- IPv6: the IPv4 address goes in the same request (DuckDNS takes a missing one from where the request came from)
+printf 'address=2001:db8:2::9\n' > /etc/vpn-sync/ipv6.conf; : > /run/updates
+vpn-ddns ipv6 > /run/out 2>&1
+ok "IPv6 on: one request with both addresses" "$?,$(cat /run/updates)" "0,duck tokyo ip=203.0.113.21&ipv6=2001:db8:2::9"
+ok "  the IPv4 record is as it was" "$(awk '$1=="tokyo.duckdns.org" {print $2}' /run/dns)" 203.0.113.21
+rm -f /etc/vpn-sync/ipv6.conf; : > /run/updates
+vpn-ddns ipv6 > /run/out 2>&1
+ok "IPv6 off: both cleared, the IPv4 address given again" "$?,$(paste -sd'|' /run/updates),$(awk '$1=="tokyo.duckdns.org" {print $2}' /run/dns)" "0,duck tokyo clear=true|duck tokyo 203.0.113.21,203.0.113.21"
+echo 1 > /run/duck-failip; : > /run/updates; vpn-ddns ipv6 > /run/out 2>&1
+ok "  the IPv4 address's update fails once: tried again" "$?,$(grep -c 'duck tokyo 203.0.113.21' /run/updates),$(awk '$1=="tokyo.duckdns.org" {print $2}' /run/dns)" "0,2,203.0.113.21"
+echo 2 > /run/duck-failip; : > /run/updates; vpn-ddns ipv6 > /run/out 2>&1
+ok "  and fails twice: loud, and says what it means" "$?,$(grep -c 'tokyo.duckdns.org has no address at all until the next update (within 15 minutes)' /run/out),$(awk '$1=="tokyo.duckdns.org" {print $2}' /run/dns)" "69,1,"
+echo 0 > /run/duck-failip; echo "tokyo.duckdns.org 203.0.113.21" >> /run/dns
 
 # ---- half way: anything that fails puts every file back
 echo '{' > $A/tuic/config.json.x; mv $A/tuic/config.json /run/tuic.json; mv $A/tuic/config.json.x $A/tuic/config.json

@@ -1,7 +1,8 @@
 // Shared by the Mac and iPhone apps (Foundation, CryptoKit).
 // AWS Signature Version 4 and the Lightsail calls VPN Sync uses: GetInstance (state and IP),
 // StopInstance, StartInstance, and GetInstancePortStates / OpenInstancePublicPorts /
-// CloseInstancePublicPorts (the firewall: a stopped server's VPN ports are closed).
+// CloseInstancePublicPorts (the firewall: a stopped server's VPN ports are closed). LightsailServer
+// is Lightsail as CloudServer (CloudAPI.swift) has every provider.
 import Foundation
 import CryptoKit
 import os
@@ -48,26 +49,8 @@ enum LightsailError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notAllowed(let perm):
-            return String(localized: "This AWS key isn't allowed to call lightsail:\(perm). Add it to the key's policy (VPN Sync on the Mac: Settings → Lightsail).")
+            return String(localized: "This AWS key isn't allowed to call lightsail:\(perm). Add it to the key's policy (VPN Sync on the Mac: Settings → Cloud).")
         case .api(let m): return "Lightsail: \(m)"
-        }
-    }
-}
-
-struct LightsailInstance: Equatable {
-    var state: String          // running, stopped, stopping, pending
-    var ip: String?
-    var staticIP: Bool
-    var isRunning: Bool { state == "running" }
-    var isDown: Bool { state == "stopped" || state == "stopping" }
-    var label: String {
-        switch state {
-        case "stopping": return String(localized: "stopping…")
-        case "pending": return String(localized: "starting…")
-        case "running": return String(localized: "running")
-        case "stopped": return String(localized: "stopped")
-        case "unknown": return String(localized: "unknown")
-        default: return state
         }
     }
 }
@@ -146,7 +129,9 @@ enum Lightsail {
     /// The open rules of the instance's public firewall.
     static func portRules(_ name: String, region: String, key: AWSKey) async throws -> [PortRule] {
         let j = try await call("GetInstancePortStates", instance: name, region: region, key: key)
-        return (j["portStates"] as? [[String: Any]] ?? []).compactMap { r in
+        // (an answer without the list isn't a firewall without rules)
+        guard let states = j["portStates"] as? [[String: Any]] else { throw CloudError.unreadable(.lightsail) }
+        return states.compactMap { r in
             guard (r["state"] as? String ?? "open") == "open", let f = r["fromPort"] as? Int, let t = r["toPort"] as? Int,
                   let p = r["protocol"] as? String else { return nil }
             return PortRule(fromPort: f, toPort: t, protocol: p, cidrs: r["cidrs"] as? [String],
@@ -173,6 +158,11 @@ struct PortRule: Codable, Hashable {
     var cidrs: [String]?
     var ipv6Cidrs: [String]?
     var cidrListAliases: [String]?
+    /// Elsewhere than Lightsail: the provider's firewall it is in, whether VPN Sync added it (Hetzner and Vultr say so in
+    /// the rule; nil where that isn't known), and the provider's own ids for it (Vultr's rules for IPv4 and IPv6)
+    var firewall: String? = nil
+    var ours: Bool? = nil
+    var ids: [String]? = nil
 
     var label: String { "\(`protocol`.uppercased()) \(fromPort == toPort ? String(fromPort) : "\(fromPort)-\(toPort)")" }
     var json: [String: Any] {
@@ -184,9 +174,39 @@ struct PortRule: Codable, Hashable {
     }
     func isExactly(_ p: ServerPort) -> Bool { `protocol` == p.proto && fromPort == p.port && toPort == p.port }
     func covers(_ p: ServerPort) -> Bool { (`protocol` == p.proto || `protocol` == "all") && fromPort <= p.port && p.port <= toPort }
+    /// Its sources are all of IPv4 (0.0.0.0/0), all of IPv6 (::/0), or either.
+    var letsAllIPv4In: Bool { (cidrs ?? []).contains("0.0.0.0/0") }
+    var letsAllIPv6In: Bool { (ipv6Cidrs ?? []).contains { $0 == "::/0" || $0 == "::0/0" } }
+    var letsEveryoneIn: Bool { letsAllIPv4In || letsAllIPv6In }
+    /// It lets everyone reach the port over IPv4 (profiles lead with the server's IPv4 address: a rule for all of IPv6
+    /// alone doesn't, nor does one open to a few addresses only). Lightsail's rules as before: one that covers the port.
+    func admits(_ p: ServerPort) -> Bool { covers(p) && (firewall == "lightsail" || letsAllIPv4In) }
     /// A rule for one port, open to the same kinds of sources as `others` (everyone, IPv4 and IPv6).
     static func opening(_ p: ServerPort, like others: [PortRule]) -> PortRule {
         let v6 = others.contains { !($0.ipv6Cidrs ?? []).isEmpty }
         return PortRule(fromPort: p.port, toPort: p.port, protocol: p.proto, cidrs: ["0.0.0.0/0"], ipv6Cidrs: v6 ? ["::/0"] : nil)
+    }
+}
+
+/// One Lightsail instance, as CloudServer asks it. Lightsail has one firewall per instance, which guards only it.
+struct LightsailServer: CloudServer {
+    let instance: String
+    let region: String
+    let key: AWSKey
+    var provider: CloudProvider { .lightsail }
+
+    func state() async throws -> CloudInstance { try await Lightsail.instance(instance, region: region, key: key) }
+    func stop() async throws { try await Lightsail.stop(instance, region: region, key: key) }
+    func start() async throws { try await Lightsail.start(instance, region: region, key: key) }
+    func allowance(now: Date) async throws -> DataAllowance? { try await Lightsail.allowance(instance, region: region, key: key, now: now) }
+    func firewalls() async throws -> [CloudFirewall] {
+        let rules = try await Lightsail.portRules(instance, region: region, key: key).map { r -> PortRule in var r = r; r.firewall = "lightsail"; return r }
+        return [CloudFirewall(id: "lightsail", name: "Lightsail", others: [], rules: rules)]
+    }
+    func open(_ rule: PortRule, in firewall: CloudFirewall, note: String) async throws {
+        try await Lightsail.open(rule, instance: instance, region: region, key: key)
+    }
+    func close(_ rule: PortRule, in firewall: CloudFirewall) async throws {
+        try await Lightsail.close(rule, instance: instance, region: region, key: key)
     }
 }

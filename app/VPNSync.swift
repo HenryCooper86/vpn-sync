@@ -149,8 +149,10 @@ final class Model: ObservableObject {
     @Published var reportTarget: ReportTarget?
     /// Check Setup or Command History (the Tools menu)
     @Published var toolSheet: ToolSheet?
-    /// What stopping a server, or giving it a static IP, would do at Lightsail (vpn-sync aws … --dry-run), for the question
+    /// What stopping a server, or giving it a static IP, would do at its provider (vpn-sync aws|cloud … --dry-run), for the question
     @Published var servicePlan: String?
+    /// The provider's firewalls that a stop would change and that guard other servers too: the question asks about them
+    @Published var serviceShared: [SharedFirewall] = []
     @Published var subscriptionTarget: SubscriptionTarget?
     /// A device's or a server's sheet: label, person, speed cap… (DeviceSettings.swift)
     @Published var deviceSheet: DeviceSheetTarget?
@@ -182,9 +184,9 @@ final class Model: ObservableObject {
     /// One live watcher per server, so notifications cover every server, not just the selected one.
     var watchers: [String: ServerWatcher] = [:]
     @Published var confirmService: ServiceAction?
-    /// Lightsail instance state per server (running, stopped…), when a key is saved.
+    /// The state of each server at its provider (running, stopped…), when a key or token is saved.
     @Published var instanceStates: [String: InstanceState] = [:]
-    /// The Lightsail plan's data allowance per server (Allowance.swift), and why it couldn't be read.
+    /// The plan's data allowance per server (Allowance.swift), and why it couldn't be read.
     @Published var allowances: [String: DataAllowance] = [:]
     @Published var allowanceErrors: [String: String] = [:]
     var allowanceTask: Task<Void, Never>?
@@ -233,9 +235,9 @@ final class Model: ObservableObject {
     var operationRunning: Bool { busy || !recovering.isEmpty }
     var cliInstalled: Bool { FileManager.default.isExecutableFile(atPath: cliURL.path) }
     var deviceNames: Set<String> { Set(devices.map(\.name)) }
+    /// The selected server's page in its provider's console (shared/CloudAPI.swift has the addresses vpn-sync gives).
     var consoleURL: URL? {
-        guard let region = configValue("LIGHTSAIL_REGION", server: server), !region.isEmpty else { return nil }
-        return URL(string: "https://\(region).console.aws.amazon.com/lightsail/webapp/home/instances")
+        provider(server)?.consoleURL(id: configValue("PROVIDER_ID", server: server), region: configValue("LIGHTSAIL_REGION", server: server))
     }
 
     init() {
@@ -556,8 +558,10 @@ final class Model: ObservableObject {
     }
 
     /// Runs vpn-sync. `input` is written to its stdin (used for secrets, so they never appear in
-    /// process arguments or logs). `quiet` keeps background runs out of the window's output panes.
-    func runCLI(_ args: [String], input: String? = nil, quiet: Bool = false) async -> (Int32, String) {
+    /// process arguments or logs). `quiet` keeps background runs out of the window's output panes. `fwOK`: the ids of
+    /// the firewalls that guard other servers too that the owner said yes to (VPNSYNC_FW_OK; the app never sends
+    /// --yes for those); `askFirewalls`: a firewall the run names is asked about (sharedFirewallQuestions).
+    func runCLI(_ args: [String], input: String? = nil, quiet: Bool = false, fwOK: [String] = [], askFirewalls: Bool = true) async -> (Int32, String) {
         guard cliKnows(args.first ?? "") else {
             Log.cli.error("the installed vpn-sync doesn't know \(args.first ?? "", privacy: .public)")
             return (-3, Self.oldCLI)
@@ -577,6 +581,7 @@ final class Model: ObservableObject {
             if UserDefaults.standard.object(forKey: "updateOpenVPNConnect") as? Bool == false { env["VPNSYNC_NO_APPS"] = "1" }
             if UserDefaults.standard.object(forKey: "snapshotFirst") as? Bool == false { env["VPNSYNC_NO_SNAPSHOT"] = "1" }
             if !VersionCheck.enabled { env["VPNSYNC_NO_LATEST"] = "1" }       // (Settings → General: no command asks GitHub for the newest version)
+            env["VPNSYNC_FW_OK"] = fwOK.isEmpty ? nil : fwOK.joined(separator: " ")
             p.environment = env
             var inPipe: Pipe?
             if input != nil { inPipe = Pipe(); p.standardInput = inPipe }
@@ -620,7 +625,40 @@ final class Model: ObservableObject {
         // (a sync is "vpn-sync <server>": the first word is then a name, not a command)
         let word = args.first.map { cliCommands.contains($0) || $0.hasPrefix("-") ? $0 : "(a server)" } ?? ""
         if code != 0 { Log.cli.error("vpn-sync \(word, privacy: .public) exited \(code, privacy: .public): \(cmd, privacy: .private)") }
-        return (code, buffer.string)
+        let text = buffer.string
+        if !quiet, askFirewalls, let s = args.first(where: { servers.contains($0) }), !SharedFirewall.parse(text).isEmpty {
+            return await sharedFirewallQuestions(args, input: input, server: s, fwOK: fwOK, first: (code, text))
+        }
+        return (code, text)
+    }
+
+    /// vpn-sync named firewalls that guard other servers too (FIREWALL_SHARED=) and left them as they were: the owner is
+    /// asked about each (askSharedFirewall) and it runs again with a yes for those only, as FirewallQuestions.ask has it.
+    private func sharedFirewallQuestions(_ args: [String], input: String?, server s: String, fwOK: [String], first: (Int32, String)) async -> (Int32, String) {
+        let end = await FirewallQuestions.ask(args, server: s, fwOK: fwOK, first: first,
+            question: { (f: SharedFirewall, opening: [String]?) async -> Bool in
+                await self.askSharedFirewall(f, server: s, opening: opening)
+            },
+            again: { (cmd: [String], ok: [String]) async -> (Int32, String) in
+                let shown = self.opLog           // (the run again starts its own output: what came first stays above it)
+                let r = await self.runCLI(cmd, input: cmd == args ? input : nil, fwOK: ok, askFirewalls: false)
+                self.opLog = shown + self.opLog
+                return r
+            })
+        // (what the window says when it was a no, as the last vpn-sync line the sheets show: not the terminal's
+        // "run this again with --yes")
+        guard let f = end.declined.first else { return (end.code, end.out) }
+        if end.code == 3 {
+            let no = "vpn-sync: " + String(localized: "Nothing changed: the \(providerLabel(s)) firewall “\(f.name)” guards other servers too.") + "\n"
+            opLog += no; log += no
+            return (end.code, end.out + no)
+        }
+        var left = ""
+        for f in end.declined {
+            left += String(localized: "The \(providerLabel(s)) firewall “\(f.name)” is left as it is: its new ports stay closed there for \(s). Ports → Allow Them in the \(providerLabel(s)) Firewall asks again.") + "\n"
+        }
+        opLog += left; log += left
+        return (end.code, end.out + left)
     }
 
     // MARK: IP changes
@@ -655,16 +693,22 @@ final class Model: ObservableObject {
         // another kind of failure (the tools, the profiles) isn't "unreachable"
         guard out.contains("! could not reach") else { return false }
         if let st = await refreshInstanceState(s), st.isDown {
-            // stopped on purpose (here or in the Lightsail console): no "unreachable" alarm
+            // stopped on purpose (here or in the provider's console): no "unreachable" alarm
             unreachableNotified.insert(s)
         } else if !unreachableNotified.contains(s) {
             unreachableNotified.insert(s)
-            let (_, st) = await runCLI(["aws", "status"], quiet: true)
-            let hasKey = !st.contains("KEY=none") || st.contains("AWS_CLI=configured")
+            // (a key or token for its provider: TOKEN<TAB>provider<TAB>saved|aws-cli|none)
+            let p = provider(s)
+            var hasKey = false
+            if let p {
+                let (_, st) = await runCLI(["cloud", "token", "status", p.rawValue], quiet: true)
+                hasKey = st.contains("TOKEN\t\(p.rawValue)\tsaved") || st.contains("TOKEN\t\(p.rawValue)\taws-cli")
+            }
             if notify {
                 Notifier.shared.postInfo(id: "\(s)/down", title: String(localized: "\(s) is unreachable"),
                     body: runsAtSameAddress(s) ? String(localized: "It's running at the same address, but doesn't answer. It may be overloaded. VPN Sync keeps trying.")
-                                 : hasKey ? String(localized: "Lightsail didn't give a reachable address; the server may be stopped. VPN Sync keeps trying.")
+                                 : hasKey && p == .lightsail ? String(localized: "Lightsail didn't give a reachable address; the server may be stopped. VPN Sync keeps trying.")
+                                 : hasKey ? String(localized: "\(providerLabel(s)) says it isn't running, or it doesn't answer at its address. VPN Sync keeps trying.")
                                  : String(localized: "If it was stopped and started, its IP may have changed. Add Lightsail access in VPN Sync Settings so it's found automatically, or enter the new IP in VPN Sync."))
             }
         }
@@ -1213,6 +1257,13 @@ struct ContentView: View {
             Button(a.vpn == "staticip" ? "Make IP Static" : a.vpn == "instance" ? (a.action == "restart" ? "Restart Server" : "Stop Server") : a.action == "reboot" ? "Reboot" : a.action == "stop" ? "Stop" : "Restart", role: .destructive) {
                 Task { await m.runService(a) }
             }
+            // a firewall that guards other servers too: closing its ports there is a yes of its own, for those named here
+            // (VPNSYNC_FW_OK)
+            if a.vpn == "instance", a.action == "stop", !m.serviceShared.isEmpty {
+                Button("Stop and Close Ports for All", role: .destructive) {
+                    Task { await m.runService(ServiceAction(server: a.server, vpn: "instance", action: "stop-all")) }
+                }
+            }
             Button("Cancel", role: .cancel) {}
         } message: { a in
             Text(serviceMessage(a))
@@ -1275,7 +1326,13 @@ struct ContentView: View {
     private func serviceMessage(_ a: ServiceAction) -> String {
         let text = serviceText(a)
         guard a.vpn == "instance" && a.action == "stop" || a.vpn == "staticip", let plan = m.servicePlan else { return text }
-        return text + "\n\n" + String(localized: "Asked of Lightsail just now: \(plan).")
+        var out = text + "\n\n" + String(localized: "Asked of \(m.providerLabel(a.server)) just now: \(plan).")
+        if a.vpn == "instance" {
+            for f in m.serviceShared {
+                out += "\n\n" + String(localized: "The \(m.providerLabel(a.server)) firewall “\(f.name)” guards other servers too: \(f.others). Stop Server leaves its VPN ports open there; Stop and Close Ports for All closes them for those servers as well.")
+            }
+        }
+        return out
     }
 
     /// What a new address after a start means for the devices: with dynamic DNS (vpn-sync keeps its name next to the
@@ -1291,6 +1348,14 @@ struct ContentView: View {
         let mac = String(localized: "If this Mac is connected through it, it loses internet until the VPN is back (or you disconnect the VPN app).")
         if a.vpn == "staticip" {
             return String(localized: "Lightsail attaches a static IP to \(a.server). Its address changes once, now, and then stays the same when the server is stopped and started. A static IP is free while it's attached. Every device is disconnected until it gets its new profile: VPN Sync updates the Desktop folder and OpenVPN Connect, phones and TVs need the new QR code or file.") + " " + mac
+        }
+        if a.vpn == "instance", a.action == "restart", !m.isLightsail(a.server) {
+            return String(localized: "\(m.providerLabel(a.server)) shuts it down and starts it again; when it hasn't stopped within 2 minutes, its power is cut. Every device on it is disconnected for a few minutes, and an update that is being installed is interrupted. Keep VPN Sync open until it's back. Its address stays the same. \(mac)")
+        }
+        if a.vpn == "instance", !m.isLightsail(a.server) {
+            let label = m.providerLabel(a.server)
+            let fw = String(localized: "The VPN ports VPN Sync opened in the \(label) firewall are closed while it's stopped and opened again when you start it; SSH stays open.")
+            return String(localized: "The \(label) server is shut down: every device is disconnected, and nothing reconnects until you start it again (Power → Start Server). Its address stays the same. \(mac)") + " " + fw
         }
         if a.vpn == "instance", a.action == "restart" {
             let ip = m.instanceStates[a.server]?.staticIP == true
@@ -1439,13 +1504,19 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Can't reach \(m.server). Its IP has probably changed.")
                     .font(.system(.callout, design: .rounded).weight(.semibold))
-                Text("Enter its current public IP from your provider's console. With Lightsail access set up, VPN Sync finds new IPs on its own. If this Mac is connected to \(m.server)'s VPN, disconnect it first.")
+                Text(m.provider(m.server).map { $0 != .lightsail } == true
+                     ? String(localized: "Enter its current public IP from \(m.providerLabel(m.server))'s console. With its \(m.providerLabel(m.server)) token saved (Settings → Cloud), VPN Sync asks for it on its own. If this Mac is connected to \(m.server)'s VPN, disconnect it first.")
+                     : String(localized: "Enter its current public IP from your provider's console. With Lightsail access set up, VPN Sync finds new IPs on its own. If this Mac is connected to \(m.server)'s VPN, disconnect it first."))
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 manualIPField
                 HStack(spacing: 14) {
-                    if let url = m.consoleURL { Link("Open Lightsail console", destination: url) }
+                    if let url = m.consoleURL {
+                        Link(m.isLightsail(m.server) ? String(localized: "Open Lightsail console") : String(localized: "Open \(m.providerLabel(m.server)) console"), destination: url)
+                    }
                     Button("Edit Server…") { m.editServer = m.server }.buttonStyle(.link)
-                    if m.consoleURL != nil { SettingsLink { Text("Set Up Lightsail Access…") }.buttonStyle(.link) }
+                    if m.consoleURL != nil {
+                        SettingsLink { Text(m.isLightsail(m.server) ? String(localized: "Set Up Lightsail Access…") : String(localized: "Set Up \(m.providerLabel(m.server)) Access…")) }.buttonStyle(.link)
+                    }
                 }
                 .font(.callout)
             }

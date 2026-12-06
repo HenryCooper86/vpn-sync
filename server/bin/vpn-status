@@ -17,6 +17,7 @@
 #   PORTRANGE <add-on id> udp <from> <to>   (ports led to an add-on's own: Hysteria2's port hopping; with PORT)
 #   UPKEEP <reboot needed 0|1> <security updates|-> <newer versions known> <these tools' version|->   (as vpn-update
 #          last found; every ~5 min)
+#   IPV6  on <address in use> <address now|-> <problem|->  |  off - <address it could use|-> -   (vpn-ipv6; with PORT)
 #   END
 set -euo pipefail
 # shellcheck source=../lib/common.sh
@@ -68,6 +69,7 @@ snapshot() {
 			$1=="CLIENT_LIST" && $2!="UNDEF" {ip=$3; p="-"; sub(/^(udp|tcp)[46]?(-server)?:/, "", ip)
 				if (match(ip, /:[0-9]+$/)) { p=substr(ip, RSTART+1); ip=substr(ip, 1, RSTART-1) }
 				gsub(/^\[|\]$/, "", ip)
+				if (ip ~ /^::ffff:[0-9.]+$/) ip=substr(ip, 8)          # IPv4, on a socket for both (vpn-ipv6)
 				print "OVPN\t"$2"\t"ip"\t"$4"\t"$6"\t"$7"\t"$9"\t"p}
 		' "${OVPN_STATUS[@]}"
 	fi
@@ -88,36 +90,21 @@ events_since() { # OpenVPN connect/disconnect lines (both ports) from the journa
 	journalctl -u openvpn-server@server -u openvpn-server@server-b --since "@$1" -o short-unix --no-pager -q 2>/dev/null | awk -v since="$1" '
 		{ t=$1; if (t+0 <= since+0) next; sub(/\..*/,"",t) }
 		/Peer Connection Initiated/ && match($0, /\[[^]]+\] Peer Connection/) {
-			n=substr($0, RSTART+1, RLENGTH-18); ip=$0; sub(/.*\]/,"",ip); sub(/:[0-9]+$/,"",ip)
+			n=substr($0, RSTART+1, RLENGTH-18); ip=$0; sub(/.*\]/,"",ip); sub(/:[0-9]+$/,"",ip); if (ip ~ /^::ffff:[0-9.]+$/) ip=substr(ip, 8)
 			print "EVENT\t"t"\topenvpn\t"n"\tconnected\t"ip; next }
 		/client-instance exiting|Inactivity timeout|Connection reset, restarting|connection-reset/ {
 			for (i=2;i<=NF;i++) if ($i ~ /^[A-Za-z0-9_.-]+\/[0-9a-fA-F.:]+:[0-9]+$/) {
-				split($i, p, "/"); ip=p[2]; sub(/:[0-9]+$/,"",ip)
+				split($i, p, "/"); ip=p[2]; sub(/:[0-9]+$/,"",ip); if (ip ~ /^::ffff:[0-9.]+$/) ip=substr(ip, 8)
 				print "EVENT\t"t"\topenvpn\t"p[1]"\tdisconnected\t"ip; break } }'
 }
 
-ports() { # what each VPN and SSH listen on (from their configs; the cloud firewall must allow these)
-	local p f
-	for f in "$OVPN_SERVER_CONF" "$OVPN_FALLBACK_CONF"; do
-		[[ -f "$f" ]] && printf 'PORT\topenvpn\t%s\t%s\n' "$(ovpn_proto "$f")" "$(ovpn_port "$f")"
-	done
-	if [[ -f "$WG_CONF" ]]; then
-		p=$(wg_port)
-		[[ -n "$p" ]] && printf 'PORT\twireguard\tudp\t%s\n' "$p"
-	fi
-	if have_reality 2>/dev/null; then
-		for p in $(reality_key port) $(reality_key xhttp); do printf 'PORT\treality\ttcp\t%s\n' "$p"; done
-	fi
-	local id
-	for id in $(addon_ids); do
-		# shellcheck disable=SC2046
-		set -- $(addon_get "$id" PORTS)
-		while [[ $# -ge 2 ]]; do printf 'PORT\t%s\t%s\t%s\n' "$id" "$1" "$2"; shift 2; done
-		p=$(addon_hop "$id"); [[ -z "$p" ]] || printf 'PORTRANGE\t%s\tudp\t%s\t%s\n' "$id" "${p%-*}" "${p#*-}"
-	done
+ports() { # what each VPN and SSH listen on (from their configs; the cloud firewall must allow these), and IPv6
+	local p
+	vpn_ports
 	for p in $(sshd -T 2>/dev/null | awk 'tolower($1)=="port"{print $2}' | sort -un); do printf 'PORT\tssh\ttcp\t%s\n' "$p"; done
 	p=$(ssh2_port)
 	[[ -z "$p" ]] || printf 'PORT\tssh2\ttcp\t%s\n' "$p"
+	ipv6_line
 	return 0
 }
 

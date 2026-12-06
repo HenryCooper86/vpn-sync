@@ -83,6 +83,17 @@ EOF
 	systemctl daemon-reload
 }
 
+# sb_api ID on|off: sing-box's API in the add-on's config or not (sb_api_edit), as this sing-box checks it. Prints
+# "changed" when it was. Fails, and leaves it as it was, with a sing-box that doesn't have the API (before 1.14)
+sb_api() {
+	local c r; c="$(sb_dir "$1")/config.json"
+	r=$(sb_api_edit "$c" "$2" "$c.new") || { rm -f "$c.new"; return 1; }
+	[[ "$r" != same ]] || return 0
+	if ! "$SB_BIN" check -c "$c.new" >/dev/null 2>&1; then rm -f "$c.new"; return 1; fi
+	mv -f "$c.new" "$c"
+	echo changed
+}
+
 # files readable by the service (nobody and its group) and nobody else
 sb_perms() { local d; d=$(sb_dir "$1"); chgrp -R "$(nobody_group)" "$d"; chmod 750 "$d"; chmod 640 "$d"/*; }
 
@@ -140,6 +151,7 @@ sb_main() {
 			mkdir -p "$(sb_dir "$ID")"; chmod 700 "$(sb_dir "$ID")"
 			( umask 077; sb_config > "$(sb_dir "$ID")/config.json" )
 			sb_users "$ID" remove >/dev/null          # (no devices yet, and nobody let in)
+			if [[ -f "$COUNT_ON" ]]; then sb_api "$ID" on >/dev/null || echo "! its data isn't counted: this sing-box is older than 1.14" >&2; fi
 			sb_perms "$ID"; sb_unit "$ID"
 			if ! sb_restart "$ID" "$PROTO" "$PORT"; then sb_remove "$ID"; return 1; fi
 			fw_open "$ID" "$(sb_ports)" || echo "! couldn't open $(sb_ports) in this server's firewall" >&2
@@ -158,6 +170,24 @@ sb_main() {
 			;;
 		profiles) sb_links "$ID" ;;
 		info) echo "PORTS=$(sb_ports)" ;;
-		*) echo "usage: $0 meta | install [proto port] | uninstall | users add|remove|suspend|unsuspend NAME... | profiles | info" >&2; return 64 ;;
+		count)
+			# sing-box's API on or off (vpn-addon count). One that's running starts again with it, and goes back as it
+			# was when it doesn't; a stopped one stays stopped
+			local c r port; c="$(sb_dir "$ID")/config.json"
+			[[ "${1:-}" =~ ^(on|off)$ && -f "$c" ]] || { echo "usage: $0 count on|off" >&2; return 64; }
+			cp -p "$c" "$c.was"
+			if ! r=$(sb_api "$ID" "$1"); then
+				rm -f "$c.was"; echo "$NAME can't count each device's data: its sing-box is older than 1.14" >&2; return 1
+			fi
+			if [[ "$r" == changed ]] && systemctl is-active -q "vpnsync-$ID.service"; then
+				port=$(sb_ports)
+				if ! sb_restart "$ID" "${port%% *}" "${port##* }"; then
+					mv -f "$c.was" "$c"; sb_restart "$ID" "${port%% *}" "${port##* }" || true
+					echo "$NAME is as it was" >&2; return 1
+				fi
+			fi
+			rm -f "$c.was"
+			;;
+		*) echo "usage: $0 meta | install [proto port] | uninstall | users add|remove|suspend|unsuspend NAME... | profiles | info | count on|off" >&2; return 64 ;;
 	esac
 }

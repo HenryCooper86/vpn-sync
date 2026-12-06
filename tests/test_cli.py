@@ -3,10 +3,19 @@
 
 Runs it under /bin/bash with a made-up home and stand-ins for ssh, aws, security and curl, so no
 server, key or account is touched. VPNSYNC_CLI=/path/to/vpn-sync tests another copy.
+
+On a Mac and on Linux. On Linux the stand-ins are those of what Linux has instead: secret-tool for the Keychain, xclip, xdg-open,
+notify-send and systemctl; what is about the Mac's own apps is skipped there (the skips say so), and class Linux has the tests
+of what only Linux does.
 """
-import bisect, datetime, fcntl, ipaddress, json, os, pty, random, re, select, shutil, struct, subprocess, tempfile, termios, time, unittest
+import bisect, datetime, fcntl, ipaddress, json, os, pty, random, re, select, shutil, struct, subprocess, sys, tempfile, termios, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+LINUX = sys.platform.startswith("linux")
+MAC_ONLY = unittest.skipIf(LINUX, "about the Mac's own apps, its Keychain or its defaults: on Linux, class Linux says what happens instead")
+SECRET_IN = "the keyring or the secrets folder" if LINUX else "the Keychain"      # (on Linux, before the first secret saved records where)
+SECRET_MINE = "this computer's keyring" if LINUX else "this Mac's Keychain"
+THIS = "This computer" if LINUX else "This Mac"
 CLI = os.environ.get("VPNSYNC_CLI", os.path.join(HERE, "..", "vpn-sync"))
 FAKE = tempfile.mkdtemp(prefix="vpnsync-fake.")       # written once: macOS checks each new program
 
@@ -49,6 +58,7 @@ if isinstance(ans, list):                # one answer a call, and the last from 
     n = d + "/seq-" + sub; i = int(open(n).read()) if os.path.exists(n) else 0
     open(n, "w").write(str(i + 1)); ans = ans[min(i, len(ans) - 1)]
 print("a warning", file=sys.stderr)
+if isinstance(ans, dict) and set(ans) == {"fail"}: print(ans["fail"], file=sys.stderr); sys.exit(254)
 print(json.dumps(ans, indent=4))
 '''
 OPENER = '#!/bin/sh\necho "$@" >> "$FAKE/open.log"\n'
@@ -70,11 +80,91 @@ case "$1" in
 esac
 '''
 NOTHING = "#!/bin/sh\nexit 44\n"
-# curl: nothing, but for GitHub's list of releases, which it answers from $FAKE/latest.json when a test put one there; every call is in curl.log
+# curl: nothing, but for GitHub's list of releases, which it answers from $FAKE/latest.json when a test put one there, and the
+# cloud providers' APIs (CLOUD); every call is in curl.log
 CURL = '''#!/bin/sh
 for a in "$@"; do printf "%s\\t" "$a" >> "$FAKE/curl.log"; done; echo >> "$FAKE/curl.log"
 case "$*" in *api.github.com/repos/HenryCooper86/vpn-sync/releases/latest*) [ -f "$FAKE/latest.json" ] && exec cat "$FAKE/latest.json" ;; esac
+case "$*" in *https://api.hetzner.cloud/*|*https://api.digitalocean.com/*|*https://api.vultr.com/*) exec /usr/bin/python3 -I "${0%/*}/cloudapi" "$@" ;; esac
 exit 44
+'''
+# The APIs of Hetzner, DigitalOcean and Vultr: answers from $FAKE/cloud.json, by "METHOD /path?query" (or "METHOD /path"): a JSON
+# document (200), {"status": N, "body": …}, or a list of them (one a call, and the last from then on); 404 for anything else.
+# Each call goes in cloud.log as [method, path, body, token]: the token is the one that came on stdin (curl -K -), and
+# "IN ARGS" when it was in the arguments
+CLOUD = r'''
+import json, os, re, sys, urllib.parse
+d, a = os.environ["FAKE"], sys.argv[1:]
+cfg = sys.stdin.read()
+m = re.search(r'header = "Authorization: Bearer ([^"]+)"', cfg)
+token = m.group(1) if m else None
+if any("Bearer" in x for x in a): token = "IN ARGS"
+method, body, url, w = "GET", None, None, None
+i = 0
+while i < len(a):
+    if a[i] == "-X": method = a[i + 1]; i += 1
+    elif a[i] in ("--data-binary", "--data", "-d"): body = a[i + 1]; i += 1
+    elif a[i] == "-w": w = a[i + 1]; i += 1
+    elif a[i] in ("-m", "-H", "-K", "--connect-timeout"): i += 1
+    elif a[i].startswith("https://"): url = a[i]
+    i += 1
+u = urllib.parse.urlparse(url)
+path = re.sub(r"^/v[12]", "", u.path) + ("?" + u.query if u.query else "")
+with open(d + "/cloud.log", "a") as f: f.write(json.dumps([method, path, json.loads(body) if body else None, token]) + "\n")
+# a body of a shape the provider refuses (required fields, no others, their values) is refused here too, and noted in
+# cloud.bad, which every test checks is empty at its end
+def shape(host, method, path, b):
+    s = path.split("?")[0]
+    def need(o, req, opt=()):
+        assert isinstance(o, dict), "not an object"
+        assert set(req) <= set(o), "missing %s" % sorted(set(req) - set(o))
+        assert set(o) <= set(req) | set(opt), "unknown %s" % sorted(set(o) - set(req) - set(opt))
+    if b is None:
+        assert method in ("GET", "DELETE") or re.fullmatch(r"/servers/\d+/actions/(shutdown|poweron|poweroff)|/instances/[^/]+/(halt|start)", s), "no body"
+        assert not (host == "api.digitalocean.com" and re.fullmatch(r"/firewalls/[^/]+/rules", s)), "no body"
+        return
+    if host == "api.hetzner.cloud":
+        if s.endswith("/actions/set_rules"):
+            need(b, ["rules"]); assert isinstance(b["rules"], list)
+            for r in b["rules"]:
+                need(r, ["direction", "protocol"], ["port", "source_ips", "destination_ips", "description"])
+                assert r["direction"] in ("in", "out") and r["protocol"] in ("tcp", "udp", "icmp", "esp", "gre"), "direction, protocol"
+                assert ("port" in r and r["port"]) if r["protocol"] in ("tcp", "udp") else "port" not in r or r["port"] is None, "port"
+                if r["direction"] == "in": assert isinstance(r.get("source_ips"), list) and r["source_ips"], "source_ips"
+                else: assert isinstance(r.get("destination_ips"), list) and r["destination_ips"], "destination_ips"
+        elif s.endswith("/actions/create_image"): need(b, ["type"], ["description", "labels"])
+        else: raise AssertionError("a body Hetzner takes nowhere here")
+    elif host == "api.digitalocean.com":
+        if re.fullmatch(r"/firewalls/[^/]+/rules", s):
+            need(b, [], ["inbound_rules", "outbound_rules"]); assert b, "no rules"
+            for r in b.get("inbound_rules", []):
+                need(r, ["protocol", "sources"], ["ports"]); assert r["protocol"] in ("tcp", "udp", "icmp"), "protocol"
+                assert isinstance(r.get("ports", ""), str), "ports"
+                need(r["sources"], [], ["addresses", "tags", "droplet_ids", "load_balancer_uids", "kubernetes_ids"]); assert r["sources"], "sources"
+        elif re.fullmatch(r"/droplets/\d+/actions", s): need(b, ["type"], ["name"])
+        else: raise AssertionError("a body DigitalOcean takes nowhere here")
+    else:
+        if re.fullmatch(r"/firewalls/[^/]+/rules", s):
+            need(b, ["ip_type", "protocol", "subnet", "subnet_size"], ["port", "source", "notes"])
+            assert b["ip_type"] in ("v4", "v6") and isinstance(b["subnet_size"], int) and not isinstance(b["subnet_size"], bool), "ip_type, subnet_size"
+        elif s == "/snapshots": need(b, ["instance_id"], ["description"])
+        else: raise AssertionError("a body Vultr takes nowhere here")
+try: shape(u.netloc, method, path, json.loads(body) if body else None)
+except (AssertionError, ValueError) as e:
+    with open(d + "/cloud.bad", "a") as f: f.write("%s %s: %s\n" % (method, path, e))
+    sys.stdout.write(json.dumps({"error": {"code": "invalid_input", "message": "the stand-in refused it: %s" % e}}))
+    if w: sys.stdout.write("\n422")
+    sys.exit(0)
+answers = json.load(open(d + "/cloud.json")) if os.path.exists(d + "/cloud.json") else {}
+key = method + " " + path
+ans = answers.get(key, answers.get(method + " " + path.split("?")[0]))
+if isinstance(ans, list):
+    n = d + "/seq-" + re.sub(r"\W", "_", key); k = int(open(n).read()) if os.path.exists(n) else 0
+    open(n, "w").write(str(k + 1)); ans = ans[min(k, len(ans) - 1)]
+if ans is None: ans = {"status": 404, "body": {"error": {"code": "not_found", "message": "not found"}}}
+if not (isinstance(ans, dict) and "status" in ans): ans = {"status": 200, "body": ans}
+if ans.get("body") is not None: sys.stdout.write(json.dumps(ans["body"]))
+if w: sys.stdout.write("\n%d" % ans["status"])
 '''
 # (saved choices, in $FAKE/defaults.json; what it prints is what the real one prints)
 DEFAULTS = '''#!/usr/bin/python3 -I
@@ -110,9 +200,10 @@ if [ "$1" = -i ]; then      # a line on stdin, as vpn-sync sends a secret: never
 	elif [[ $line =~ -w\ ([^ ]+)$ ]]; then printf '%s' "${BASH_REMATCH[1]}" > "$FAKE/keychain-$s"; else exit 1; fi
 	exit 0
 fi
-s=""; w=0; g=0
+s=""; w=0; g=0; what="$1"
 while [ $# -gt 0 ]; do case "$1" in -s) s="$2"; shift ;; -w) w=1 ;; -g) g=1 ;; esac; shift; done
 [ -f "$FAKE/keychain-$s" ] || exit 44
+[ "$what" != delete-generic-password ] || { rm "$FAKE/keychain-$s"; exit 0; }
 p=$(cat "$FAKE/keychain-$s"); plain=1
 case "$p" in *[!\\ -~]*|*\\"*|*\\\\*) plain=0 ;; esac
 hex=$(printf '%s' "$p" | xxd -p | tr -d '\\n')
@@ -123,8 +214,36 @@ fi
 '''
 
 
+# (what Linux has for the Keychain: the same files, a secret on stdin and never in the arguments; $FAKE/secret-tool.down: no session bus)
+SECRET_TOOL = '''#!/bin/bash
+echo "$*" >> "$FAKE/secret-tool.log"
+if [ -f "$FAKE/secret-tool.down" ]; then echo "secret-tool: Cannot autolaunch D-Bus without X11 \\$DISPLAY" >&2; exit 1; fi
+cmd=$1; shift; s=""; a=""
+[ "$cmd" != store ] || shift
+while [ $# -ge 2 ]; do case "$1" in service) s=$2 ;; account) a=$2 ;; esac; shift 2; done
+case "$cmd" in
+store) cat > "$FAKE/keychain-$s"; printf '%s' "$a" > "$FAKE/keychain-$s.account" ;;
+lookup) [ -f "$FAKE/keychain-$s" ] || exit 1; printf '%s' "$(cat "$FAKE/keychain-$s")" ;;
+search) [ -f "$FAKE/keychain-$s" ] || exit 1; echo "[/org/freedesktop/secrets/collection/login/1]"; echo "label = $s"; echo "secret = not shown"
+	echo "attribute.account = $(cat "$FAKE/keychain-$s.account" 2>/dev/null)"; echo "attribute.service = $s" ;;
+clear) rm -f "$FAKE/keychain-$s" "$FAKE/keychain-$s.account" ;;
+*) exit 2 ;;
+esac
+'''
+# (a systemd user manager that answers, unless $FAKE/systemd.down; what it was asked is in systemctl.log, and the timer is active from enable to disable)
+SYSTEMCTL = '''#!/bin/sh
+echo "$*" >> "$FAKE/systemctl.log"
+[ ! -f "$FAKE/systemd.down" ] || { echo "Failed to connect to bus: No medium found" >&2; exit 1; }
+case "$*" in
+*" enable "*) : > "$FAKE/systemd.active" ;;
+*" disable "*) rm -f "$FAKE/systemd.active" ;;
+*" is-active "*) [ -f "$FAKE/systemd.active" ] ;;
+esac
+'''
+
+
 def setUpModule():
-    for n, text in (("ssh", SSH), ("aws", AWS), ("ssh-keyscan", KEYSCAN), ("security", KEYCHAIN), ("curl", CURL), ("open", OPENER), ("pbcopy", PBCOPY), ("launchctl", NOTED), ("osascript", NOTED), ("defaults", DEFAULTS)):
+    for n, text in (("ssh", SSH), ("aws", AWS), ("ssh-keyscan", KEYSCAN), ("security", KEYCHAIN), ("curl", CURL), ("open", OPENER), ("pbcopy", PBCOPY), ("launchctl", NOTED), ("osascript", NOTED), ("defaults", DEFAULTS), ("cloudapi", CLOUD), ("secret-tool", SECRET_TOOL), ("xclip", PBCOPY), ("wl-copy", '#!/bin/sh\ncat > "$FAKE/clip.wl"\n'), ("xdg-open", OPENER), ("notify-send", NOTED), ("systemctl", SYSTEMCTL)):
         p = os.path.join(FAKE, n)
         with open(p, "w") as f: f.write(text)
         os.chmod(p, 0o755)
@@ -154,7 +273,9 @@ class CLI_(unittest.TestCase):
         self.ssh([]); self.aws({})
 
     def tearDown(self):
+        bad = os.path.join(self.fake, "cloud.bad"); bad = self.get(bad) if os.path.exists(bad) else ""
         self.tmp.cleanup()
+        self.assertEqual(bad, "", "the cloud stand-in refused a body")
 
     def put(self, path, text):
         with open(path, "w", encoding="utf-8") as f: f.write(text)
@@ -164,6 +285,38 @@ class CLI_(unittest.TestCase):
 
     def ssh(self, rules):
         self.put(self.fake + "/ssh.json", json.dumps(rules))
+
+    def notified(self):
+        """The notifications that were asked for, one line each as osascript's stand-in logs them (on Linux, made of notify-send's)."""
+        if not LINUX: return self.log("osascript")
+        return ["\t".join(["-e", "on run a", "-e", "display notification (item 1 of a) with title (item 2 of a)", "-e", "end run", f[2], f[1], ""]) for f in (l.split("\t") for l in self.log("notify-send"))]
+
+    def clear_notified(self):
+        p = self.fake + "/" + ("notify-send" if LINUX else "osascript") + ".log"
+        if os.path.exists(p): os.remove(p)
+
+    def prefs_file(self):
+        """Where the app's saved choices are: the stand-in's defaults.json on a Mac, ~/.config/vpn-sync/prefs on Linux."""
+        return self.conf + "/prefs" if LINUX else self.fake + "/defaults.json"
+
+    def saved(self):
+        """What vpn-sync prefs saved, as the Mac's defaults keeps it (on Linux: read back from the file, with the same keys and values)."""
+        if not LINUX: return json.loads(self.get(self.fake + "/defaults.json"))["local.vpn-sync"]
+        out = {}
+        for line in self.get(self.prefs_file()).splitlines():
+            k, v = line.split("=", 1); v = v.replace("\\n", "\n")
+            if k == "AppleLanguages": v = v.split("\n")
+            elif k in ("groupByPerson", "notify", "limitAlerts", "menuBarLimits", "monitoring"): v = v == "1"
+            elif k == "usageWarnAt": v = int(v)
+            elif k == "deviceKinds": v = dict(re.findall(r'"([^"]+)" = (\w+);', v))
+            out[k] = v
+        return out
+
+    def set_language(self, *languages):
+        """What the app has chosen as its language, or this system's: a Mac's (-g) or Linux's (LANGUAGE)."""
+        if LINUX: return {"LANGUAGE": ":".join(l.replace("-", "_") for l in languages)}
+        d = json.loads(self.get(self.fake + "/defaults.json")) if os.path.exists(self.fake + "/defaults.json") else {}
+        d["-g"] = {"AppleLanguages": list(languages)}; self.put(self.fake + "/defaults.json", json.dumps(d)); return {}
 
     def blocked(self, *ways):
         self.put(self.fake + "/blocked", "\n".join(ways))
@@ -303,7 +456,7 @@ class Servers(CLI_):
         self.server("tokyo"); self.server("usa", host="203.0.113.2")
         self.put(self.conf + "/backups.json", json.dumps({"folder": "/x", "every": "day", "keep": 5, "skipped": ["tokyo"], "results": {"tokyo": {"file": "a"}, "usa": {"file": "b"}}}))
         for a in (("pin", "tokyo", "tv"), ("pin", "usa", "tv"), ("kind", "tokyo", "tv", "appletv"), ("kind", "usa", "pc", "windows")): self.assertEqual(self.run_cli("prefs", *a)[0], 0)
-        plan = lambda: json.loads(self.get(self.conf + "/backups.json")); look = lambda: json.loads(self.get(self.fake + "/defaults.json"))["local.vpn-sync"]
+        plan = lambda: json.loads(self.get(self.conf + "/backups.json")); look = self.saved
         rc, out = self.run_cli("server", "rename", "tokyo", "osaka"); self.assertEqual(rc, 0, out)
         self.assertEqual(plan()["skipped"], ["osaka"]); self.assertEqual(plan()["results"], {"osaka": {"file": "a"}, "usa": {"file": "b"}})
         self.assertEqual(look(), {"pinned": "osaka/tv\nusa/tv", "deviceKinds": {"osaka/tv": "appleTV", "usa/pc": "windows"}})
@@ -311,8 +464,8 @@ class Servers(CLI_):
         self.assertEqual(plan()["skipped"], []); self.assertEqual(plan()["results"], {"usa": {"file": "b"}})
         self.assertEqual(look(), {"pinned": "usa/tv", "deviceKinds": {"usa/pc": "windows"}})
         # nothing of the kind: nothing is written
-        os.remove(self.fake + "/defaults.json"); os.remove(self.conf + "/backups.json"); self.run_cli("server", "rename", "usa", "home")
-        self.assertFalse(os.path.exists(self.fake + "/defaults.json")); self.assertFalse(os.path.exists(self.conf + "/backups.json"))
+        os.remove(self.prefs_file()); os.remove(self.conf + "/backups.json"); self.run_cli("server", "rename", "usa", "home")
+        self.assertFalse(os.path.exists(self.prefs_file())); self.assertFalse(os.path.exists(self.conf + "/backups.json"))
 
     def test_rename_only_the_capitals(self):
         self.server("tokyo"); os.makedirs(self.home + "/Desktop/tokyo-203.0.113.1"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.1\n")
@@ -349,8 +502,8 @@ class Servers(CLI_):
 
     def test_json_server_list_and_version(self):
         self.server("tokyo"); self.server("home", host="203.0.113.2", extra="JUMP=tokyo\n"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.1")
-        self.assertEqual(self.json_of("server", "list"), {"servers": [{"name": "home", "host": "203.0.113.2", "last_ip": None, "user": "root", "jump": "tokyo"},
-                                                                     {"name": "tokyo", "host": "203.0.113.1", "last_ip": "203.0.113.1", "user": "root", "jump": None}]})
+        self.assertEqual(self.json_of("server", "list"), {"servers": [{"name": "home", "host": "203.0.113.2", "last_ip": None, "user": "root", "jump": "tokyo", "provider": None, "provider_id": None},
+                                                                     {"name": "tokyo", "host": "203.0.113.1", "last_ip": "203.0.113.1", "user": "root", "jump": None, "provider": None, "provider_id": None}]})
         self.assertEqual(self.json_of("server", "list")["servers"][1]["name"], "tokyo")
         self.assertEqual(self.run_cli("server", "list", "--json", "x")[0], 1)
         self.assertEqual(self.json_of("version"), {"version": None}); self.bundle("1.3.0")
@@ -370,7 +523,7 @@ class Servers(CLI_):
         (asked,) = self.log("curl"); self.assertEqual(asked.split("\t")[:-1][-1], "https://api.github.com/repos/HenryCooper86/vpn-sync/releases/latest")
         self.assertIn("--proto\t=https\t", asked); self.assertRegex(asked, r"\t-m\t6\t"); self.assertNotRegex(asked, r"(?i)authorization|token|--data|-d\t|-u\t|--user|-K\t|cookie|-e\t")
         self.latest("v1.6.0"); self.put(self.fake + "/curl.log", "")
-        text = "vpn-sync 1.5.0\n  1.6.0 is out (this is 1.5.0): https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0\n  to update: the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it\n"
+        text = "vpn-sync 1.5.0\n  1.6.0 is out (this is 1.5.0): https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0\n  to update: " + ("git pull in VPN Sync's folder and then ./install-linux.sh, as you installed it\n" if LINUX else "the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it\n")
         self.assertEqual(self.run_cli("version", "--latest"), (0, text)); self.assertEqual(self.run_cli("version", "--json", "--latest")[0], 0)
         self.latest("1.5.0"); self.assertEqual(self.run_cli("version", "--latest"), (0, "vpn-sync 1.5.0\n  this is the newest version\n"))
         self.latest("v1.4.0"); self.assertEqual(self.run_cli("version", "--latest"), (0, "vpn-sync 1.5.0\n  this is newer than the newest release (1.4.0)\n"))
@@ -389,11 +542,11 @@ class Servers(CLI_):
 
     def test_doctor_says_when_a_newer_version_is_out(self):
         self.bundle("1.3.0"); self.server("tokyo"); self.ssh([self.answers()])
-        note = "  --  vpn-sync 1.6.0 is out (this is 1.3.0): https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0 (to update: the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it)\n"
+        note = "  --  vpn-sync 1.6.0 is out (this is 1.3.0): https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0 (to update: " + ("git pull in VPN Sync's folder and then ./install-linux.sh, as you installed it" if LINUX else "the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it") + ")\n"
         # not online: nothing is said, and it is as it was
         rc, out = self.run_cli("doctor"); self.assertEqual(rc, 0, out); self.assertNotIn("is out", out); self.assertTrue(out.endswith("\nNothing to fix.\n"), out)
         (asked,) = self.log("curl"); self.assertRegex(asked, r"\t-m\t3\t"); self.assertRegex(asked, r"--connect-timeout\t3\t")
-        self.latest("v1.6.0"); rc, out = self.run_cli("doctor"); self.assertEqual(rc, 0, out); self.assertIn("This Mac\n  ok  vpn-sync 1.3.0\n", out); self.assertIn(note, out); self.assertTrue(out.endswith("\nNothing to fix.\n"), out)
+        self.latest("v1.6.0"); rc, out = self.run_cli("doctor"); self.assertEqual(rc, 0, out); self.assertIn(THIS + "\n  ok  vpn-sync 1.3.0\n", out); self.assertIn(note, out); self.assertTrue(out.endswith("\nNothing to fix.\n"), out)
         self.assertIn({"status": "note", "text": note[6:-1]}, self.json_of("doctor")["sections"][0]["checks"])
         # this version, or a newer one: nothing
         for tag in ("v1.3.0", "v1.2.0"): self.latest(tag); self.assertNotIn("is out", self.run_cli("doctor")[1])
@@ -417,14 +570,14 @@ class Servers(CLI_):
         self.bundle(); self.server("tokyo")
         self.ssh([self.answers(tools="1.2.3", disk="95%", more="REBOOT\t1\n")])
         got = self.json_of("doctor", rc=1); self.assertFalse(got["ok"]); self.assertEqual(got["problems"], 2)
-        self.assertEqual([x["name"] for x in got["sections"]], ["This Mac", "tokyo"])
+        self.assertEqual([x["name"] for x in got["sections"]], [THIS, "tokyo"])
         mac, tokyo = got["sections"]
         self.assertEqual(mac["checks"][0], {"status": "ok", "text": "vpn-sync 1.3.0"})
         self.assertIn({"status": "problem", "text": "server tools 1.2.3, this Mac has 1.3.0: vpn-sync update tokyo tools"}, tokyo["checks"])
         self.assertIn({"status": "problem", "text": "its disk is 95% full"}, tokyo["checks"]); self.assertIn({"status": "note", "text": "needs a reboot to finish an update: vpn-sync reboot tokyo"}, tokyo["checks"])
         self.assertEqual(sum(c["status"] == "problem" for x in got["sections"] for c in x["checks"]), got["problems"])
         self.assertNotIn("to fix", json.dumps(got))
-        self.ssh([self.answers()]); got = self.json_of("doctor", "tokyo"); self.assertTrue(got["ok"]); self.assertEqual([x["name"] for x in got["sections"]], ["This Mac", "tokyo"])
+        self.ssh([self.answers()]); got = self.json_of("doctor", "tokyo"); self.assertTrue(got["ok"]); self.assertEqual([x["name"] for x in got["sections"]], [THIS, "tokyo"])
         self.assertEqual(os.listdir(self.home + "/tmp"), [])       # (nothing of it is left behind)
         # not a server: nothing on stdout, and the same exit code
         rc, out, err = self.run_cli("doctor", "nobody", "--json", split=True); self.assertEqual(rc, 1); self.assertIn("no server named 'nobody'", err)
@@ -441,7 +594,7 @@ class Servers(CLI_):
         rc, out = self.run_cli("doctor")
         self.assertEqual(rc, 0, out)
         self.assertEqual(out.count("  ok  answers at 203.0.113."), 2, out)
-        for line in ("This Mac\n  ok  vpn-sync 1.3.0\n", "  --  the Mac app isn't in /Applications", "  ok  python3", "  ok  an AWS key, for Lightsail", "\ntokyo\n  ok  its SSH key and pinned host key\n",
+        for line in (THIS + "\n  ok  vpn-sync 1.3.0\n", "  --  the Mac app isn't in /Applications" if not LINUX else "  ok  secrets are kept ", "  ok  python3", "  ok  an AWS key, for Lightsail", "\ntokyo\n  ok  its SSH key and pinned host key\n",
                      "  ok  server tools 1.3.0\n  ok  running: openvpn wireguard hysteria2\n  ok  disk 41% used\n  ok  its clock agrees with this Mac's\n"):
             self.assertIn(line, out)
         self.assertTrue(out.endswith("\nNothing to fix.\n"), out); self.assertNotIn("!!", out)
@@ -535,6 +688,7 @@ class Servers(CLI_):
         rc, out = self.run_cli("doctor", "nobody"); self.assertEqual(rc, 1, out); self.assertIn("no server named 'nobody'", out)
         self.assertEqual(self.run_cli("doctor", "--fix")[0], 1)
 
+    @MAC_ONLY
     def test_doctor_on_a_mac_that_isnt_set_up(self):
         rc, out = self.run_cli("doctor", more={"PATH": FAKE + ":/usr/bin:/bin:/usr/sbin:/sbin"})
         self.assertEqual(rc, 1, out)
@@ -586,7 +740,10 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         # every command word is offered first, and the servers
         first = self.complete("")
         cli = re.search(r'^COMMANDS="([^"]*)"', self.get(CLI), re.M).group(1).split()
-        self.assertEqual(sorted(set(cli) - {"probe-info"} - set(first)), []); self.assertLessEqual({"tokyo", "home", "--check", "--version"}, set(first))
+        mac_app = {"app", "iphone", "reach"}          # (need the Mac app: not offered on Linux)
+        self.assertEqual(sorted(set(cli) - {"probe-info"} - (mac_app if LINUX else set()) - set(first)), [])
+        if LINUX: self.assertEqual(mac_app & set(first), set())
+        self.assertLessEqual({"tokyo", "home", "--check", "--version"}, set(first))
         for words, offered in ((("status", ""), ["home", "tokyo"]), (("tokyo", ""), ["home", "tokyo"]), (("--check", "tokyo", ""), ["home", "tokyo"]), (("doctor", "tokyo", ""), ["--json", "home", "tokyo"]),
                                (("server", "list", ""), ["--json"]), (("version", ""), ["--json", "--latest"]), (("update", "tokyo", "status", ""), ["--json"]), (("online", ""), ["--json", "home", "tokyo"]), (("usage", "tokyo", ""), ["--json", "--raw", "home", "tokyo"]),
                                (("pause", "tokyo", ""), ["laptop", "phone", "tv"]), (("limit", "tokyo", "phone", ""), ["--action", "--clear", "--daily", "--monthly"]),
@@ -594,10 +751,21 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
                                (("server", ""), ["add", "edit", "hostkey", "install", "list", "probe", "remove", "rename", "uninstall"]), (("server", "remove", ""), ["home", "tokyo"]), (("server", "uninstall", ""), ["home", "tokyo"]),
                                (("server", "uninstall", "tokyo", ""), ["--dry-run", "--with-addons", "--yes"]),
                                (("server", "add", "x", "--key", ""), ["FILES"]), (("backup", "tokyo", ""), ["FILES"]), (("restore", ""), ["home", "tokyo"]),
-                               (("ports", "set", "tokyo", ""), ["openvpn", "reality", "wireguard"]), (("ports", "set", "tokyo", "openvpn", ""), []), (("ports", "set", "tokyo", "openvpn", "443", ""), ["tcp", "udp"]),
-                               (("ports", "fallback", "tokyo", "on", ""), ["tcp", "udp"]), (("aws", "stop", ""), ["home", "tokyo"]), (("aws", "set", ""), []),
+                               (("ports", "set", "tokyo", ""), ["openvpn", "reality", "wireguard"]), (("ports", "set", "tokyo", "openvpn", ""), []), (("ports", "set", "tokyo", "openvpn", "443", ""), ["--yes", "tcp", "udp"]),
+                               (("ports", "fallback", "tokyo", "on", ""), ["--yes", "tcp", "udp"]), (("aws", "stop", ""), ["home", "tokyo"]), (("aws", "set", ""), []),
+                               (("cloud", ""), ["allowance", "console", "firewall", "ip", "list", "policy", "restart", "snapshot", "snapshots", "start", "state", "static-ip", "stop", "token"]),
+                               (("cloud", "token", ""), ["remove", "set", "status"]), (("cloud", "token", "set", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]),
+                               (("cloud", "list", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]), (("cloud", "stop", ""), ["home", "tokyo"]), (("cloud", "stop", "tokyo", ""), ["--dry-run", "--keep-ports", "--yes"]),
+                               (("server", "edit", "tokyo", "--provider", ""), ["digitalocean", "hetzner", "none", "vultr"]),
                                (("sub", "tokyo", "push", "phone", ""), ["home", "tokyo"]), (("service", "tokyo", "all", ""), ["restart", "start", "status", "stop"]),
-                               (("--ip", ""), []), (("help", ""), []), (("completion", ""), ["zsh"])):
+                               (("--ip", ""), []), (("help", ""), []), (("completion", ""), ["zsh"]),
+                               # (--yes wherever a command may change a provider's firewall that guards other servers too)
+                               (("ports", "open", "tokyo", ""), ["--yes"]), (("ports", "set", "tokyo", "wireguard", "51999", ""), ["--yes"]), (("ports", "fallback", "tokyo", "off", ""), ["--yes"]),
+                               (("reality", "tokyo", "xhttp", ""), ["on"]), (("reality", "tokyo", "xhttp", "on", ""), ["--yes"]),
+                               (("addon", "tokyo", "install", "bbr", ""), ["--port", "--yes"]), (("addon", "tokyo", "custom", "x", ""), ["--file", "--kind", "--name", "--ports", "--unit", "--url", "--yes"]),
+                               (("addon", "tokyo", "hop", "hysteria2", "on", ""), ["--yes"]), (("sub", "tokyo", "on", ""), ["--accept-tos", "--yes"]), (("ssh-port", "tokyo", "on", ""), ["--yes"]),
+                               (("restore", "tokyo", "f", ""), ["--no-snapshot", "--replace", "--yes"]), (("server", "install", "tokyo", ""), ["--client", "--dns", "--no-openvpn", "--no-wireguard",
+                                "--openvpn-port", "--openvpn-proto", "--reality", "--reality-port", "--wireguard-port", "--yes"])):
             self.assertEqual(sorted(self.complete(*words)), offered, words)
         # the catalog's add-ons, from this Mac's copy of it; a tab asks nothing of a server
         self.assertEqual(self.complete("addon", "tokyo", "install", ""), [])
@@ -617,6 +785,7 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         self.put(app + "/Contents/MacOS/VPNSync", APP); os.chmod(app + "/Contents/MacOS/VPNSync", 0o755)
         return {"VPN_SYNC_APP": app}
 
+    @MAC_ONLY
     def test_reach_is_a_handshake_to_each_port(self):
         self.server("tokyo"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.7\n")
         # without the app, or with one from before this, nothing is run: an older app would open a window
@@ -659,6 +828,7 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         for bad, why in ((("reach", "--notify"), "--notify goes with --interval"), (("reach", "--interval", "5"), "30 seconds or more"), (("reach", "--often"), "usage: vpn-sync reach")):
             rc, out = self.run_cli(*bad, more=app); self.assertEqual(rc, 1, bad); self.assertIn(why, out)
 
+    @MAC_ONLY
     def test_the_mac_app_itself(self):
         app = self.app(); where = app["VPN_SYNC_APP"]
         for words in (("app",), ("app", "status")): self.assertEqual(self.run_cli(*words, more=app), (0, "The Mac app isn't running (vpn-sync app open).\n"))
@@ -671,6 +841,7 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         for bad in (("app", "close"), ("app", "quit", "now")): rc, out = self.run_cli(*bad, more=app); self.assertEqual(rc, 1, bad); self.assertIn("usage: vpn-sync app [open|quit]", out)
         rc, out = self.run_cli("app", "quit"); self.assertEqual(rc, 1); self.assertIn("this needs the Mac app", out)
 
+    @MAC_ONLY
     def test_the_iphones_file(self):
         self.server("tokyo"); self.server("usa"); app = self.app()
         rc, out = self.run_cli("iphone", more=app); self.assertEqual(rc, 0, out); f = self.home + "/Desktop/VPN Sync servers.vpnsync"
@@ -691,6 +862,18 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         for args, why in ((("iphone", "nobody"), "no server named 'nobody'"), (("iphone", "--to", self.home + "/none/x"), "no folder"), (("iphone", "--what"), "usage: vpn-sync iphone")):
             rc, out = self.run_cli(*args, more=app); self.assertEqual(rc, 1, args); self.assertIn(why, out)
 
+    @MAC_ONLY
+    def test_the_iphones_file_takes_the_tokens_of_the_servers_clouds(self):
+        # the token of each other cloud the servers (or their jump servers) are on, when one is saved; --no-key: none
+        self.server("tokyo", extra="PROVIDER=hetzner\nPROVIDER_ID=42\n"); self.server("usa", extra="PROVIDER=vultr\nPROVIDER_ID=1d9a7c3e-0000-4000-8000-000000000001\n")
+        self.server("osaka", extra="JUMP=tokyo\nPRIVATE_IP=10.0.0.2\n"); app = self.app()
+        for p in ("hetzner", "digitalocean"): self.put(self.fake + "/keychain-vpn-sync-" + p, TOKENS[p])
+        rc, out = self.run_cli("iphone", "osaka", "usa", more=app); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.log("app")[-1].split("\t")[1:6], [self.home + "/Desktop/VPN Sync servers.vpnsync", "--token", "hetzner", "osaka", "usa"])
+        self.assertIn(": osaka usa, the Hetzner token\n", out); self.assertNotIn(TOKENS["hetzner"], out)
+        rc, out = self.run_cli("iphone", "osaka", "--no-key", more=app); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.log("app")[-1].split("\t")[2:4], ["osaka", ""])
+
     def test_online_is_one_line(self):
         self.server("tokyo"); self.server("usa", host="203.0.113.9", extra="VPN_HOSTS=\n")
         self.ssh([["vpn-status$", 0, self.SNAP % (1000, 2048, 4096, 950, "PAUSED\ttablet\tmanual\t2026-12-01\n")]])
@@ -699,6 +882,11 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         self.blocked("203.0.113.9:22", "10.8.0.1:22", "10.7.0.1:22")
         self.assertEqual(self.run_cli("online"), (1, "2 devices online (tokyo 2, usa can't be reached), 1 paused\n"))
         self.assertEqual(self.run_cli("online", "usa"), (1, "0 devices online (usa can't be reached)\n"))
+
+    def test_watch_says_when_the_tools_arent_on_the_server(self):
+        """The Mac app's live view runs "vpn-sync watch": 127 tells it the server answers but has no tools (never set up, or VPN Sync taken off it), so it doesn't go looking for a new IP."""
+        self.server("tokyo"); self.ssh([[r" test -x /usr/local/sbin/vpn-status \|\| exit 127; (sudo )?/usr/local/sbin/vpn-status --watch 3$", 127, ""]])
+        rc, out = self.run_cli("watch", "tokyo"); self.assertEqual(rc, 127, out); self.assertIn("WATCHING\ttokyo\t3", out)
 
     def test_the_same_as_the_apps(self):
         """tests/parity: one stream of snapshots, and what the apps (asked in tests/test_shared.swift) and these two commands must both make of it."""
@@ -766,16 +954,17 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         self.assertEqual(said, ["watching tokyo: 1 connected (laptop)", "phone [Mum[2J] connected (WireGuard, from 203.0.113.77)", "laptop disconnected (OpenVPN)",
                                 "WireGuard has stopped", "memory is 95% used", "phone [Mum] disconnected (WireGuard)", "WireGuard is running again"])
         # each of those is a notification too, but not where it starts; the words are arguments, never a script
-        notes = [l.split("\t") for l in self.log("osascript")]; self.assertEqual(len(notes), len(said) - 1)
+        notes = [l.split("\t") for l in self.notified()]; self.assertEqual(len(notes), len(said) - 1)
         self.assertEqual(notes[0][-3:-1], ["phone [Mum[2J] connected (WireGuard, from 203.0.113.77)", "VPN Sync: tokyo"]); self.assertNotIn("Mum", " ".join(notes[0][:6]))
-        os.remove(self.fake + "/osascript.log"); self.run_cli("events", "tokyo"); self.assertEqual(self.log("osascript"), [])
+        self.clear_notified(); self.run_cli("events", "tokyo"); self.assertEqual(self.notified(), [])
         rc, out = self.run_cli("events", "tokyo", "--interval", "0"); self.assertEqual(rc, 1); self.assertIn("--interval: 1-999 seconds", out)
         # a server that answers and has nothing to watch says so, once; one that doesn't answer is the one that can't be reached
         self.ssh([["test -x /usr/local/sbin/vpn-status", 1, ""]]); rc, out = self.run_cli("events", "tokyo", "--notify"); self.assertEqual(rc, 1)
-        self.assertIn("tokyo has no server tools yet", out); self.assertNotIn("can't be reached", out); self.assertEqual(self.log("osascript"), [])
+        self.assertIn("tokyo has no server tools yet", out); self.assertNotIn("can't be reached", out); self.assertEqual(self.notified(), [])
         self.ssh([]); self.blocked("203.0.113.1:22", "10.8.0.1:22", "10.7.0.1:22"); rc, out = self.run_cli("events", "tokyo"); self.assertEqual(rc, 1)
         self.assertIn("tokyo can't be reached; trying again until it answers", out)
 
+    @unittest.skipUnless(shutil.which("zsh"), "no zsh here")
     def test_completion_is_set_up_once(self):
         rc, out = self.run_cli("completion", "install"); self.assertEqual(rc, 0, out); f = self.home + "/.zshrc"
         self.assertEqual(self.get(f), "\n# VPN Sync: its commands, your servers and their devices after a tab\nautoload -Uz compinit && compinit\ncommand -v vpn-sync >/dev/null && source <(vpn-sync completion zsh)\n")
@@ -831,13 +1020,13 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
     def test_how_things_look_is_the_apps_own(self):
         self.server("tokyo")
         rc, out = self.run_cli("prefs"); self.assertEqual(rc, 0, out)
-        self.assertEqual(out, "Language     this Mac's (English)\nAppearance   auto\nUnits        MB/s\nGrouped      no\nPinned       none\n"
+        self.assertEqual(out, "Language     %s (English)\nAppearance   auto\nUnits        MB/s\nGrouped      no\nPinned       none\n" % ("this system's" if LINUX else "this Mac's") +
                               "Warns        at 80% of a limit\nNotifies     on; about limits: on\nMenu bar     limits on\nLive         on\n"
-                              "Device types worked out from each device's name and VPN app\n(the Mac app's own choices on this Mac: set here, they are set there)\n")
+                              "Device types worked out from each device's name and VPN app\n" + ("(kept in %s)\n" % self.prefs_file() if LINUX else "(the Mac app's own choices on this Mac: set here, they are set there)\n"))
         for a in (("language", "zh"), ("appearance", "dark"), ("units", "bits"), ("group", "on"), ("pin", "tokyo", "tv"), ("pin", "tokyo", "phone"), ("pin", "tokyo", "tv"),
                   ("kind", "tokyo", "tv", "appletv"), ("kind", "tokyo", "phone", "android")):
             rc, out = self.run_cli("prefs", *a); self.assertEqual(rc, 0, out)
-        def saved(): return json.loads(self.get(self.fake + "/defaults.json"))["local.vpn-sync"]
+        saved = self.saved
         self.assertEqual(saved(), {"AppleLanguages": ["zh-Hans"], "appearance": "dark", "rateUnit": "bits", "groupByPerson": True, "pinned": "tokyo/phone\ntokyo/tv",
                                    "deviceKinds": {"tokyo/tv": "appleTV", "tokyo/phone": "androidPhone"}})
         rc, out = self.run_cli("prefs")
@@ -847,8 +1036,8 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
             rc, out = self.run_cli("prefs", *a); self.assertEqual(rc, 0, out)
         self.assertEqual(saved(), {"appearance": "auto", "rateUnit": "bytes", "groupByPerson": False, "pinned": "tokyo/phone", "deviceKinds": {"tokyo/phone": "androidPhone"}})
         # with no choice in the app, the first of this Mac's languages that VPN Sync speaks
-        d = json.loads(self.get(self.fake + "/defaults.json")); d["-g"] = {"AppleLanguages": ["ja-JP", "zh-Hans-CN", "en-US"]}; self.put(self.fake + "/defaults.json", json.dumps(d))
-        self.assertIn("Language     this Mac's (Chinese)\n", self.run_cli("prefs")[1])
+        more = self.set_language("ja-JP", "zh-Hans-CN", "en-US")
+        self.assertIn("Language     %s (Chinese)\n" % ("this system's" if LINUX else "this Mac's"), self.run_cli("prefs", more=more)[1])
         for bad, why in ((("language", "fr"), "usage: vpn-sync prefs language"), (("pin", "nobody", "tv"), "no server named 'nobody'"), (("pin", "tokyo", "a b"), "device name"),
                          (("pin", "tokyo", "tv", "on"), "usage: vpn-sync prefs pin"), (("kind", "tokyo", "tv", "fridge"), "usage: vpn-sync prefs kind"), (("units",), "usage: vpn-sync prefs units"),
                          (("group", "maybe"), "usage: vpn-sync prefs group"), (("appearance", "pink"), "usage: vpn-sync prefs appearance"), (("what",), "usage: vpn-sync prefs")):
@@ -889,13 +1078,15 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         self.assertEqual(self.run_cli("show", "tokyo", "phone", "--copy", "wireguard"), (0, "copied phone's wireguard profile\n")); self.assertEqual(self.get(self.fake + "/clip"), "[Interface]\n")
         rc, out = self.run_cli("show", "tokyo", "phone", "--copy"); self.assertEqual(rc, 1); self.assertIn("which one? phone has: openvpn", out)
         self.assertEqual(self.run_cli("show", "tokyo", "tv", "--copy"), (0, "copied tv's tuic link\n")); self.assertEqual(self.get(self.fake + "/clip"), "tuic://t\n")
+        # (not on Linux: there are no such apps; class Linux says what it does)
         # a profile into its app on this Mac, as the app's "Import … Profile on This Mac": with the app when it is there, else as macOS opens the file
-        apps = os.path.join(self.home, "Apps"); os.makedirs(apps + "/WireGuard.app"); os.remove(self.fake + "/open.log")
-        self.assertEqual(self.run_cli("show", "tokyo", "phone", "--import", "wireguard", more={"VPNSYNC_APPS_DIR": apps}), (0, "opened phone's wireguard profile in WireGuard\n"))
-        self.assertEqual(self.run_cli("show", "tokyo", "phone", "--import", "OpenVPN", more={"VPNSYNC_APPS_DIR": apps}), (0, "opened phone's openvpn profile\n"))
-        self.assertEqual(self.log("open"), ["-a %s/WireGuard.app %s/WireGuard/phone.conf" % (apps, d), d + "/OpenVPN/phone.ovpn"])
-        os.makedirs(apps + "/OpenVPN Connect/OpenVPN Connect.app"); os.remove(self.fake + "/open.log"); self.run_cli("show", "tokyo", "phone", "--import", "openvpn", more={"VPNSYNC_APPS_DIR": apps})
-        self.assertEqual(self.log("open"), ["-a %s/OpenVPN Connect/OpenVPN Connect.app %s/OpenVPN/phone.ovpn" % (apps, d)])
+        if not LINUX:
+            apps = os.path.join(self.home, "Apps"); os.makedirs(apps + "/WireGuard.app"); os.remove(self.fake + "/open.log")
+            self.assertEqual(self.run_cli("show", "tokyo", "phone", "--import", "wireguard", more={"VPNSYNC_APPS_DIR": apps}), (0, "opened phone's wireguard profile in WireGuard\n"))
+            self.assertEqual(self.run_cli("show", "tokyo", "phone", "--import", "OpenVPN", more={"VPNSYNC_APPS_DIR": apps}), (0, "opened phone's openvpn profile\n"))
+            self.assertEqual(self.log("open"), ["-a %s/WireGuard.app %s/WireGuard/phone.conf" % (apps, d), d + "/OpenVPN/phone.ovpn"])
+            os.makedirs(apps + "/OpenVPN Connect/OpenVPN Connect.app"); os.remove(self.fake + "/open.log"); self.run_cli("show", "tokyo", "phone", "--import", "openvpn", more={"VPNSYNC_APPS_DIR": apps})
+            self.assertEqual(self.log("open"), ["-a %s/OpenVPN Connect/OpenVPN Connect.app %s/OpenVPN/phone.ovpn" % (apps, d)])
         for bad in (("--import",), ("--import", "reality"), ("--import", "wireguard", "x")):
             rc, out = self.run_cli("show", "tokyo", "phone", *bad); self.assertEqual(rc, 1, bad); self.assertIn("--import openvpn|wireguard", out)
         rc, out = self.run_cli("show", "tokyo", "tv", "--import", "wireguard"); self.assertEqual(rc, 1); self.assertIn("tv has no wireguard here", out)
@@ -948,7 +1139,7 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
     def test_the_mac_app_knows_the_same_commands(self):
         # the Add Server sheet refuses these names itself (app/ServerViews.swift)
         cli = set(re.search(r'^COMMANDS="([^"]*)"', self.get(CLI), re.M).group(1).split())
-        app = set(re.findall(r'"([a-z-]+)"', re.search(r"let cliCommands: Set<String> = \[([^\]]*)\]",
+        app = set(re.findall(r'"([a-z0-9-]+)"', re.search(r"let cliCommands: Set<String> = \[([^\]]*)\]",
                                                         self.get(os.path.join(HERE, "..", "app", "ServerViews.swift"))).group(1)))
         self.assertEqual(cli, app)
 
@@ -1107,6 +1298,158 @@ class Firewall(CLI_):
         rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999"); self.assertNotEqual(rc, 0)
         self.assertEqual(self.changes(), [("open", "udp", 51999, 51999), ("close", "udp", 51999, 51999)])
 
+    def test_no_snapshot_for_a_change_that_cant_be_made(self):
+        moves = [["test -x", 0, ""], ["vpn-set-port", 0, "PORT_OLD\twireguard\tudp\t51820\nPORT_NEW\twireguard\tudp\t51999\n"], ["vpn-status", 0, STATUS, "once"],
+                 ["vpn-status", 0, STATUS.replace("51820", "51999")], *self.profiles({"tv": "1"})]
+        self.ssh(moves); self.aws({"get-instance-port-states": {"fail": "An error occurred (AccessDeniedException): not allowed"}})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999"); self.assertEqual(rc, 1, out)
+        self.assertIn("couldn't read tokyo's Lightsail firewall", out); self.assertIn("nothing changed", out)
+        self.assertEqual({l.split()[0] for l in self.log("aws")}, {"get-instance-port-states"})      # (read twice: once more for the reason)
+        self.assertFalse(any("vpn-set-port wireguard" in l for l in self.log("ssh")))
+        # readable: the snapshot, then the firewall, then the server
+        for f in os.listdir(self.fake):
+            if f.startswith("once-"): os.remove(self.fake + "/" + f)
+        self.ssh(moves); self.put(self.fake + "/aws.log", ""); self.aws({"get-instance-port-states": OPEN})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999"); self.assertEqual(rc, 0, out)
+        subs = [l.split()[0] for l in self.log("aws")]
+        self.assertLess(subs.index("create-instance-snapshot"), subs.index("open-instance-public-ports")); self.assertIn("CHANGED=wireguard udp 51999", out)
+
+    def opened(self):
+        return [json.loads(l.split(" ", 1)[1])["portInfo"] for l in self.log("aws") if l.startswith("open-instance-public-ports")]
+
+    def test_ipv6(self):
+        on = "IPV6\ton\t2001:db8::9\t2001:db8::9\t-\n"
+        for bad in ((), ("nope",), ("status", "x"), ("on", "x"), ("off", "x")):
+            rc, out = self.run_cli("ipv6", "tokyo", *bad); self.assertNotEqual(rc, 0, bad)
+        self.assertEqual(self.log("ssh"), [])
+        # on: the server first, then Lightsail's IPv6 rules for its VPN ports (with the IPv4 sources a rule has), then a sync
+        v6 = {"portStates": [dict(rule("tcp", 443), ipv6Cidrs=["::/0"])]}
+        self.aws({"get-instance-port-states": [{"portStates": [rule("tcp", 22), rule("tcp", 443), rule("udp", 20000, 20199)]}, v6]})
+        sync = self.profiles({"tv": "1"}); sync[0][2] = "ok\nIPV6=2001:db8::9\nENDPOINT=203.0.113.1\n"
+        self.ssh([["test -x", 0, ""], ["vpn-ipv6 on", 0, "this server's public IPv6 address is 2001:db8::9\nIPv6 is on: 2001:db8::9\n" + on],
+                  ["vpn-status", 0, STATUS + "PORTRANGE\thysteria2\tudp\t20000\t20199\n"]] + sync)
+        rc, out = self.run_cli("ipv6", "tokyo", "on"); self.assertEqual(rc, 0, out)
+        self.assertIn("  server: IPv6 is on: 2001:db8::9\n", out); self.assertTrue(out.endswith("  IPv6 is on: devices can reach tokyo at 2001:db8::9 too\n"
+            "  OpenVPN profiles have it after the IPv4 address; WireGuard and the links stay on IPv4\n" + on), out)
+        self.assertEqual([(i["protocol"], i["fromPort"], i["toPort"], i.get("cidrs"), i["ipv6Cidrs"]) for i in self.opened()],
+                         [("tcp", 443, 443, ["0.0.0.0/0"], ["::/0"]), ("udp", 51820, 51820, None, ["::/0"]), ("udp", 8444, 8444, None, ["::/0"]),
+                          ("udp", 8445, 8445, None, ["::/0"]), ("udp", 20000, 20199, ["0.0.0.0/0"], ["::/0"])])
+        self.assertIn("Lightsail firewall: opened TCP 443, UDP 51820, UDP 8444, UDP 8445, UDP 20000-20199 for IPv6", out)
+        self.assertTrue(any("vpn-endpoint-sync" in l for l in self.log("ssh")), "the profiles are synced")
+        self.assertEqual(self.get(self.conf + "/tokyo.ipv6"), "2001:db8::9\n")
+        # from now on a port opened is opened for IPv6 too
+        open(self.fake + "/aws.log", "w").close(); self.aws({"get-instance-port-states": OPEN})
+        self.ssh([["test -x", 0, ""], ["vpn-set-port", 255, ""], ["vpn-status", 0, STATUS]])
+        self.run_cli("ports", "set", "tokyo", "wireguard", "51999")
+        self.assertEqual(self.opened()[0], {"fromPort": 51999, "toPort": 51999, "protocol": "udp", "cidrs": ["0.0.0.0/0"], "ipv6Cidrs": ["::/0"]})
+        # status, also when the address moved
+        self.ssh([["test -x", 0, ""], ["vpn-ipv6 status", 0, "IPV6\ton\t2001:db8::9\t2001:db8::10\tthe server has 2001:db8::10 now, not 2001:db8::9\n"]])
+        rc, out = self.run_cli("ipv6", "tokyo", "status"); self.assertEqual(rc, 0, out)
+        self.assertIn("  ! the server has 2001:db8::10 now, not 2001:db8::9 (run: vpn-sync tokyo, which follows it)\n", out)
+        self.ssh([["test -x", 0, ""], ["vpn-ipv6 status", 0, "IPV6\toff\t-\t-\t-\n"]])
+        rc, out = self.run_cli("ipv6", "tokyo", "status"); self.assertTrue(rc == 0 and out.endswith("  IPv6 is off, and tokyo has no public IPv6 address\nIPV6\toff\t-\t-\t-\n"), out)
+        # refused: nothing changed, so nothing to sync and no firewall
+        open(self.fake + "/ssh.log", "w").close(); open(self.fake + "/aws.log", "w").close()
+        self.ssh([["test -x", 0, ""], ["vpn-ipv6 on", 69, "vpn-ipv6: this server has no public IPv6 address; nothing was changed\n"]])
+        rc, out = self.run_cli("ipv6", "tokyo", "on"); self.assertEqual(rc, 1, out)
+        self.assertIn("  server: this server has no public IPv6 address; nothing was changed\n", out); self.assertIn("IPv6 on tokyo is as it was", out)
+        self.assertFalse(any("vpn-endpoint-sync" in l for l in self.log("ssh"))); self.assertEqual(self.log("aws"), [])
+        # off: the IPv6 rules close; when Lightsail took a rule's IPv4 sources with them, they're given back
+        self.aws({"get-instance-port-states": [v6, OPEN]}); os.remove(self.fake + "/seq-get-instance-port-states")
+        sync = self.profiles({"tv": "1"})
+        self.ssh([["test -x", 0, ""], ["vpn-ipv6 off", 0, "IPv6 is off\nIPV6\toff\t-\t2001:db8::9\t-\n"], ["vpn-status", 0, STATUS]] + sync)
+        rc, out = self.run_cli("ipv6", "tokyo", "off"); self.assertEqual(rc, 0, out)
+        calls = [(l.split(" ", 1)[0], json.loads(l.split(" ", 1)[1])["portInfo"]) for l in self.log("aws") if "public-ports" in l]
+        self.assertEqual(calls, [("close-instance-public-ports", {"fromPort": 443, "toPort": 443, "protocol": "tcp", "ipv6Cidrs": ["::/0"]}),
+                                 ("open-instance-public-ports", {"fromPort": 443, "toPort": 443, "protocol": "tcp", "cidrs": ["0.0.0.0/0"]})])
+        self.assertFalse(os.path.exists(self.conf + "/tokyo.ipv6"))
+        self.assertTrue(out.endswith("  IPv6 is off; tokyo has the IPv6 address 2001:db8::9 (vpn-sync ipv6 tokyo on)\nIPV6\toff\t-\t2001:db8::9\t-\n"), out)
+        # tools from before
+        self.ssh([["test -x", 1, ""]]); rc, out = self.run_cli("ipv6", "tokyo", "status")
+        self.assertNotEqual(rc, 0); self.assertIn("tokyo can't use IPv6 yet: its server tools are too old (run: vpn-sync server install tokyo)", out)
+
+    def test_ipv6_off_gives_ipv4_back_when_the_read_after_fails(self):
+        """a closing for IPv6 that may have taken the IPv4 sources too: a read after it that fails is no sign they are there"""
+        v6 = {"portStates": [dict(rule("tcp", 443), ipv6Cidrs=["::/0"])]}
+        throttled = {"fail": "An error occurred (ThrottlingException): Rate exceeded"}
+        for opened, said in (({"operations": []}, None), (throttled, "  ! TCP 443 is closed for IPv4 too now: open it again on the instance's Networking tab\n")):
+            self.put(self.fake + "/aws.log", ""); [os.remove(self.fake + "/" + f) for f in os.listdir(self.fake) if f.startswith("seq-")]
+            self.aws({"get-instance-port-states": [v6, throttled], "open-instance-public-ports": opened})
+            self.ssh([["test -x", 0, ""], ["vpn-ipv6 off", 0, "IPv6 is off\nIPV6\toff\t-\t2001:db8::9\t-\n"], ["vpn-status", 0, "SNAPSHOT\t1\nPORT\topenvpn\ttcp\t443\n"]] + self.profiles({"tv": "1"}))
+            rc, out = self.run_cli("ipv6", "tokyo", "off"); self.assertEqual(rc, 0, out)
+            calls = [(l.split(" ", 1)[0], json.loads(l.split(" ", 1)[1])["portInfo"]) for l in self.log("aws") if "public-ports" in l]
+            self.assertEqual(calls, [("close-instance-public-ports", {"fromPort": 443, "toPort": 443, "protocol": "tcp", "ipv6Cidrs": ["::/0"]}),
+                                     ("open-instance-public-ports", {"fromPort": 443, "toPort": 443, "protocol": "tcp", "cidrs": ["0.0.0.0/0"]})])
+            if said: self.assertIn(said, out)
+
+    def test_a_rule_from_only_some_addresses_is_the_owners(self):
+        """allowed is a rule that lets all of IPv4 in (and all of IPv6, with IPv6 on); a rule for exactly the port from only some
+        addresses is left as it is, and said; one from some addresses for a range the port is in says nothing of the port"""
+        narrow = lambda proto, a, b=None, **src: dict(rule(proto, a, b), **dict({"cidrs": []}, **src))
+        states = [narrow("tcp", 0, 65535, cidrs=["10.0.0.0/16"]), narrow("udp", 51820, ipv6Cidrs=["::/0"]), narrow("udp", 8444, cidrs=["198.51.100.0/24"]), rule("udp", 8445)]
+        self.aws({"get-instance-port-states": {"portStates": states}}); self.ssh([["test -x", 0, ""], ["vpn-report show", 0, "REPORT\t1\nEND\n"], ["vpn-status", 0, STATUS]])
+        rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.opened(), [{"fromPort": 443, "toPort": 443, "protocol": "tcp", "cidrs": ["0.0.0.0/0"], "ipv6Cidrs": ["::/0"]},
+                                         {"fromPort": 51820, "toPort": 51820, "protocol": "udp", "cidrs": ["0.0.0.0/0"], "ipv6Cidrs": ["::/0"]}])
+        self.assertIn("  UDP 8444 is allowed only from 198.51.100.0/24 in the Lightsail firewall: left as it is. Open it there for everyone if devices elsewhere should connect.\n", out)
+        self.assertIn("Lightsail firewall: UDP 8445 already allowed", out)
+        rc, out = self.run_cli("report", "tokyo", "--raw"); self.assertEqual(rc, 0, out)
+        self.assertEqual([l for l in out.splitlines() if l.startswith("FW")], ["FW\topenvpn\ttcp\t443\tclosed", "FW\twireguard\tudp\t51820\tclosed", "FW\thysteria2\tudp\t8444\trestricted", "FW\ttuic\tudp\t8445\topen"])
+        rc, out = self.run_cli("cloud", "firewall", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual(out, "FIREWALL\tlightsail\ttokyo\t-\nRULE\tlightsail\ttcp\t0-65535\t-\trestricted\nRULE\tlightsail\tudp\t51820\t-\topen6\nRULE\tlightsail\tudp\t8444\t-\trestricted\n"
+                              "RULE\tlightsail\tudp\t8445\t-\topen4\n")
+        # with IPv6 on, a port open for IPv4 only gets its IPv6 side, with the IPv4 sources it has
+        self.put(self.conf + "/tokyo.ipv6", "2001:db8::9\n"); self.put(self.fake + "/aws.log", "")
+        rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.opened()[-1], {"fromPort": 8445, "toPort": 8445, "protocol": "udp", "ipv6Cidrs": ["::/0"], "cidrs": ["0.0.0.0/0"]})
+        self.assertIn("Lightsail firewall: opened UDP 8445 for IPv6 too (tuic)", out); self.assertNotIn(8444, [i["fromPort"] for i in self.opened()])
+        # all of IPv4, and only some IPv6 addresses: that IPv6 list is the owner's, left as it is (never made ::/0)
+        self.put(self.fake + "/aws.log", ""); self.aws({"get-instance-port-states": {"portStates": [rule("tcp", 443), dict(rule("udp", 51820), ipv6Cidrs=["2001:db8::/32"])]}})
+        rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn(443, [i["fromPort"] for i in self.opened()]); self.assertNotIn(51820, [i["fromPort"] for i in self.opened()])
+        self.assertIn("UDP 51820 is allowed only from 0.0.0.0/0, 2001:db8::/32 in the Lightsail firewall: left as it is", out)
+        # a port move to a port the owner narrowed: said before anything changes, once, and the move goes on
+        os.remove(self.conf + "/tokyo.ipv6"); self.put(self.fake + "/aws.log", "")
+        self.aws({"get-instance-port-states": {"portStates": [rule("udp", 51820), narrow("udp", 51999, cidrs=["203.0.113.7/32"])]}})
+        self.ssh([["test -x", 0, ""], ["vpn-set-port", 0, "PORT_OLD\twireguard\tudp\t51820\nPORT_NEW\twireguard\tudp\t51999\n"], ["vpn-status", 0, STATUS, "once"],
+                  ["vpn-status", 0, STATUS.replace("51820", "51999")], *self.profiles({"tv": "1"})])
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+        said = "  UDP 51999 is allowed only from 203.0.113.7/32 in the Lightsail firewall: left as it is."
+        self.assertEqual(out.count(said), 1, out); self.assertLess(out.index(said), out.index("server:") if "server:" in out else out.index("CHANGED="))
+        self.assertIn("CHANGED=wireguard udp 51999", out); self.assertEqual(self.changes(), [("close", "udp", 51820, 51820)])
+
+    def test_a_sync_keeps_the_ipv6_address(self):
+        sync = self.profiles({"tv": "1"}); sync[0][2] = "ok\nIPV6=2001:db8::9\nENDPOINT=203.0.113.1\n"; self.ssh(sync)
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out); self.assertNotIn("IPV6=", out)
+        self.assertEqual(self.get(self.conf + "/tokyo.ipv6"), "2001:db8::9\n")
+        # it moved: OpenVPN Connect's profiles follow
+        os.makedirs(self.home + "/Library/Application Support/OpenVPN Connect/profiles", exist_ok=True)
+        p = self.home + "/Library/Application Support/OpenVPN Connect/profiles/tv.ovpn"; self.put(p, "remote 203.0.113.1 443\nremote 2001:db8::9 443\n")
+        sync = self.profiles({"tv": "1"}); sync[0][2] = "ok\nIPV6=2001:db8::10\nENDPOINT=203.0.113.1\n"; self.ssh(sync)
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("IPv6 address changed 2001:db8::9 -> 2001:db8::10", out)
+        self.assertEqual(self.get(self.conf + "/tokyo.ipv6"), "2001:db8::10\n")
+        self.ssh(self.profiles({"tv": "1"})); self.run_cli("tokyo"); self.assertFalse(os.path.exists(self.conf + "/tokyo.ipv6"))
+
+    def test_an_ipv6_address_is_one_before_it_goes_anywhere(self):
+        """the server's IPv6 address, and the one kept on this Mac, reach sed's program only when they are addresses:
+        otherwise there is none, and that is said"""
+        os.makedirs(self.home + "/Library/Application Support/OpenVPN Connect/profiles", exist_ok=True)
+        p = self.home + "/Library/Application Support/OpenVPN Connect/profiles/tv.ovpn"; self.put(p, "remote 203.0.113.1 443\nremote a/b 443\n")
+        self.put(self.conf + "/tokyo.ipv6", "a/b\n")
+        sync = self.profiles({"tv": "1"}); sync[0][2] = "ok\nIPV6=2001:DB8::10\nENDPOINT=203.0.113.1\n"; self.ssh(sync)
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("  ! tokyo.ipv6 on this Mac doesn't hold an IPv6 address; taken as none\n", out)
+        self.assertEqual(self.get(p), "remote 203.0.113.1 443\nremote a/b 443\n"); self.assertEqual(self.get(self.conf + "/tokyo.ipv6"), "2001:DB8::10\n")
+        sync = self.profiles({"tv": "1"}); sync[0][2] = "ok\nIPV6=2001:db8::10/;e id\nENDPOINT=203.0.113.1\n"; self.ssh(sync)
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("  ! the server's IPv6 address isn't one; taken as none\n", out); self.assertFalse(os.path.exists(self.conf + "/tokyo.ipv6"))
+        # ipv6 on
+        self.aws({"get-instance-port-states": OPEN})
+        self.ssh([["test -x", 0, ""], ["vpn-ipv6 on", 0, "IPv6 is on\nIPV6\ton\t2001:db8::9/x\t2001:db8::9/x\t-\n"], ["vpn-status", 0, STATUS]] + self.profiles({"tv": "1"}))
+        rc, out = self.run_cli("ipv6", "tokyo", "on"); self.assertEqual(rc, 0, out)
+        self.assertIn("  ! tokyo's IPv6 address isn't one; taken as none\n", out); self.assertFalse(os.path.exists(self.conf + "/tokyo.ipv6"))
+
     REALITY = "PORT\treality\ttcp\t8443\n"
 
     def test_reality_moves(self):
@@ -1154,6 +1497,21 @@ class Firewall(CLI_):
         self.put(self.fake + "/aws.log", "")
         self.ssh([["test -x|grep -q", 0, ""], ["vpn-addon hop", rc, "HOP\thysteria2\tx\n"], ["vpn-status", 0, STATUS + (("PORTRANGE\thysteria2\tudp\t%s\t%s\n" % tuple(was.split("-"))) if was else "")],
                   *self.profiles({"tv": "1"})])
+
+    def test_counting_the_sing_box_add_ons(self):
+        """addon count on|off|status: what the server says, passed on; refused on older tools, and nothing else is taken."""
+        status = "COUNT\ton\nCOUNTER\tactive\t19300000\nCOUNTED\thysteria2\tyes\t1764000000\t0\t0\n"
+        self.ssh([["test -x|grep -q", 0, ""], ["vpn-addon count status", 0, status], ["vpn-addon count on", 0, "each device's data on the sing-box add-ons is counted\n"]])
+        rc, out = self.run_cli("addon", "tokyo", "count", "status"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("ok\n" + status), out)
+        rc, out = self.run_cli("addon", "tokyo", "count", "on"); self.assertEqual(rc, 0, out); self.assertIn("COUNT=on", out); self.assertIn("is counted", out)
+        self.ssh([["test -x|grep -q", 0, ""], ["vpn-addon count off", 1, "vpn-addon: counting is off, but an add-on still has sing-box's API on\n"]])
+        rc, out = self.run_cli("addon", "tokyo", "count", "off"); self.assertNotEqual(rc, 0); self.assertIn("counting on tokyo wasn't changed", out); self.assertIn("still has sing-box's API", out)
+        self.ssh([["test -x", 0, ""], ["grep -q", 1, ""]])
+        rc, out = self.run_cli("addon", "tokyo", "count", "on"); self.assertNotEqual(rc, 0); self.assertIn("too old", out)
+        self.put(self.fake + "/ssh.log", "")
+        for bad in ((), ("maybe",), ("on", "now"), ("status", "x")):
+            rc, out = self.run_cli("addon", "tokyo", "count", *bad); self.assertNotEqual(rc, 0, bad); self.assertIn("usage: vpn-sync addon <server> count", out)
+        self.assertEqual(self.log("ssh"), [])
 
     def test_hopping_opens_and_closes_its_range(self):
         self.aws({"get-instance-port-states": {"portStates": [rule("udp", 8444)]}})
@@ -1215,6 +1573,769 @@ class Firewall(CLI_):
     def test_a_dropped_connection_isnt_old_tools(self):
         self.ssh([["test -x", 255, ""]])
         rc, out = self.run_cli("usage", "tokyo"); self.assertNotEqual(rc, 0); self.assertIn("lost the connection", out)
+
+
+VID = "0f3b5c1e-2a4d-4e6f-8a9b-1c2d3e4f5a6b"
+GID = "5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c"       # a Vultr firewall group's
+TOKENS = {"hetzner": "hz" + "A1b2" * 15, "digitalocean": "dop_v1_" + "c3d4" * 16, "vultr": "V7W8X9Y0" * 4 + "ABCD"}
+
+
+def hz(status="running", ip="203.0.113.7", fws=(), **more):
+    """a Hetzner server, as GET /servers/{id} has it"""
+    return {"server": dict({"id": 42, "name": "tokyo-1", "status": status, "public_net": {"ipv4": {"ip": ip}, "firewalls": [{"id": f, "status": "applied"} for f in fws]},
+                            "location": {"name": "nbg1"}}, **more)}
+
+
+def hzrule(proto, port, desc=None):
+    return {"direction": "in", "protocol": proto, "port": str(port), "source_ips": ["0.0.0.0/0", "::/0"], "destination_ips": [], "description": desc}
+
+
+def hzfw(rules, servers=(42,), fid=7, selector=None):
+    applied = [{"type": "server", "server": {"id": s}} for s in servers]
+    if selector: applied.append({"type": "label_selector", "label_selector": {"selector": selector[0]}, "applied_to_resources": [{"type": "server", "server": {"id": s}} for s in selector[1]]})
+    return {"firewall": {"id": fid, "name": "fw-%d" % fid, "rules": rules, "applied_to": applied}}
+
+
+def do(status="active", ip="203.0.113.7", tags=()):
+    return {"droplet": {"id": 42, "name": "tokyo-1", "status": status, "tags": list(tags), "region": {"slug": "sgp1"},
+                        "networks": {"v4": [{"ip_address": "10.130.0.2", "type": "private"}, {"ip_address": ip, "type": "public"}]}}}
+
+
+def vu(power="running", status="active", ip="203.0.113.7", group="", **more):
+    return {"instance": dict({"id": VID, "label": "tokyo-1", "main_ip": ip, "status": status, "power_status": power, "server_status": "ok", "region": "nrt",
+                              "firewall_group_id": group, "allowed_bandwidth": 2000}, **more)}
+
+
+def page(key, items, nxt=None, provider="hetzner"):
+    """one page of a list, with what says whether there's another"""
+    if provider == "hetzner": return {key: items, "meta": {"pagination": {"page": 1, "next_page": nxt}}}
+    if provider == "digitalocean": return {key: items, "links": {"pages": {"next": "https://api.digitalocean.com/v2/x?page=%s&per_page=200" % nxt} if nxt else {}}, "meta": {"total": len(items)}}
+    return {key: items, "meta": {"total": len(items), "links": {"next": nxt or "", "prev": ""}}}
+
+
+class Cloud(CLI_):
+    """Hetzner, DigitalOcean and Vultr: stand-ins for their APIs (CLOUD), never the real ones"""
+
+    def on(self, provider, pid="42", name="tokyo", token=True, extra=""):
+        self.server(name, extra="PROVIDER=%s\nPROVIDER_ID=%s\n%s" % (provider, pid, extra))
+        if token: self.put(self.fake + "/keychain-vpn-sync-" + provider, TOKENS[provider])
+
+    def cloud(self, answers):
+        self.put(self.fake + "/cloud.json", json.dumps(answers)); self.put(self.fake + "/cloud.log", "")
+        for f in os.listdir(self.fake):
+            if f.startswith("seq-"): os.remove(self.fake + "/" + f)
+
+    def calls(self, method=None):
+        out = [json.loads(l) for l in self.log("cloud")]
+        return [c for c in out if method is None or c[0] == method]
+
+    def asked(self):
+        return [c[0] + " " + c[1] for c in self.calls()]
+
+    def assertTokenSafe(self, provider, out=""):
+        """the token came on stdin, each time; never in curl's arguments, nor in what was printed"""
+        self.assertTrue(self.calls()); self.assertEqual({c[3] for c in self.calls()}, {TOKENS[provider]})
+        self.assertNotIn(TOKENS[provider], "".join(self.log("curl")) + out)
+
+    # ---- settings
+
+    def test_a_provider_in_the_settings(self):
+        rc, out = self.run_cli("server", "add", "tokyo", "--host", "203.0.113.7", "--key", self.key, "--provider", "hetzner", "--provider-id", "42", "--hostkey-line", HOSTKEY % "x")
+        self.assertEqual(rc, 0, out); conf = self.get(self.conf + "/tokyo.conf")
+        self.assertIn("PROVIDER=hetzner\nPROVIDER_ID=42\n", conf); self.assertNotIn("LIGHTSAIL_REGION", conf)
+        self.assertEqual(self.calls(), [])                                          # (no token: nothing asked)
+        lst = self.json_of("server", "list")["servers"]; self.assertEqual((lst[0]["provider"], lst[0]["provider_id"]), ("hetzner", "42"))
+        # Lightsail instead: the provider goes; and back
+        rc, out = self.run_cli("server", "edit", "tokyo", "--region", "ap-northeast-1"); self.assertEqual(rc, 0, out)
+        conf = self.get(self.conf + "/tokyo.conf"); self.assertIn("LIGHTSAIL_REGION=ap-northeast-1", conf); self.assertNotIn("PROVIDER", conf)
+        self.assertEqual(self.json_of("server", "list")["servers"][0]["provider"], "lightsail")
+        rc, out = self.run_cli("server", "edit", "tokyo", "--provider", "vultr", "--provider-id", VID); self.assertEqual(rc, 0, out)
+        conf = self.get(self.conf + "/tokyo.conf"); self.assertIn("PROVIDER=vultr\nPROVIDER_ID=%s\n" % VID, conf); self.assertNotIn("LIGHTSAIL_REGION", conf)
+        rc, out = self.run_cli("server", "edit", "tokyo", "--provider-id", "1d9a7c3e-0000-4000-8000-000000000001"); self.assertEqual(rc, 0, out)
+        self.assertIn("PROVIDER_ID=1d9a7c3e-0000-4000-8000-000000000001", self.get(self.conf + "/tokyo.conf"))
+        rc, out = self.run_cli("server", "edit", "tokyo", "--provider", "none"); self.assertEqual(rc, 0, out); self.assertNotIn("PROVIDER", self.get(self.conf + "/tokyo.conf"))
+        self.assertIsNone(self.json_of("server", "list")["servers"][0]["provider"])
+        before = self.get(self.conf + "/tokyo.conf")
+        for bad in (("--provider", "aws", "--provider-id", "1"), ("--provider", "hetzner"), ("--provider", "hetzner", "--provider-id", "x1"),
+                    ("--provider", "vultr", "--provider-id", "42"), ("--provider", "digitalocean", "--provider-id", "42", "--region", "ap-northeast-1"),
+                    ("--provider-id", "42"), ("--provider", "hetzner", "--provider-id", "1;id")):
+            rc, out = self.run_cli("server", "edit", "tokyo", *bad); self.assertNotEqual(rc, 0, bad)
+        self.assertEqual(self.get(self.conf + "/tokyo.conf"), before)
+
+    def test_adding_one_looks_it_up_when_a_token_is_there(self):
+        self.put(self.fake + "/keychain-vpn-sync-digitalocean", TOKENS["digitalocean"]); self.cloud({"GET /droplets/42": do(ip="203.0.113.9")})
+        rc, out = self.run_cli("server", "add", "tokyo", "--host", "203.0.113.7", "--key", self.key, "--provider", "digitalocean", "--provider-id", "42", "--hostkey-line", HOSTKEY % "x")
+        self.assertEqual(rc, 0, out); self.assertIn("DigitalOcean droplet 42: tokyo-1, 203.0.113.9, running, in sgp1", out)
+        self.assertIn("its address there is 203.0.113.9, and this Mac has 203.0.113.7", out)
+        rc, out = self.run_cli("server", "edit", "tokyo", "--provider-id", "43"); self.assertEqual(rc, 0, out); self.assertIn("didn't show its droplet 43", out)  # (kept: it's information)
+        self.assertIn("PROVIDER_ID=43", self.get(self.conf + "/tokyo.conf"))
+
+    def test_a_lightsail_file_is_as_it_was(self):
+        self.server("tokyo", region="ap-northeast-1"); self.aws({"get-instance": {"instance": {"state": {"name": "running"}, "publicIpAddress": "203.0.113.5", "isStaticIp": True}}})
+        rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("\nSTATE=running\nIP=203.0.113.5\nSTATIC_IP=yes\n"), out)
+        self.assertEqual([l.split()[0] for l in self.log("aws")], ["get-instance"]); self.assertEqual(self.calls(), [])
+        self.assertEqual(self.json_of("server", "list")["servers"][0]["provider"], "lightsail")
+        # and one on another cloud isn't Lightsail's
+        self.on("hetzner", name="osaka"); rc, out = self.run_cli("aws", "state", "osaka"); self.assertEqual(rc, 1)
+        self.assertIn("osaka isn't a Lightsail server: it is on Hetzner (vpn-sync cloud state osaka)", out)
+        self.server("plain"); rc, out = self.run_cli("cloud", "state", "plain"); self.assertEqual(rc, 1); self.assertIn("plain has no cloud set", out)
+
+    # ---- tokens
+
+    def test_a_token_goes_to_the_keychain_and_nowhere_else(self):
+        tok = TOKENS["hetzner"]; self.cloud({"GET /servers?per_page=1": page("servers", [])})
+        rc, out = self.run_cli("cloud", "token", "set", "hetzner", stdin="  %s  \n" % tok); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-hetzner"), tok); self.assertIn("Hetzner takes it", out)
+        self.assertEqual(self.asked(), ["GET /servers?per_page=1"]); self.assertTokenSafe("hetzner", out)
+        rc, out = self.run_cli("cloud", "token", "status"); self.assertEqual(rc, 0, out)
+        self.assertEqual([l for l in out.splitlines() if l.startswith("TOKEN")], ["TOKEN\tlightsail\taws-cli", "TOKEN\thetzner\tsaved", "TOKEN\tdigitalocean\tnone", "TOKEN\tvultr\tnone"])
+        self.assertNotIn(tok, out)
+        rc, out = self.run_cli("cloud", "token", "remove", "hetzner"); self.assertEqual(rc, 0, out); self.assertFalse(os.path.exists(self.fake + "/keychain-vpn-sync-hetzner"))
+        rc, out = self.run_cli("cloud", "token", "remove", "hetzner"); self.assertEqual(rc, 0, out); self.assertIn("no Hetzner token saved", out)
+        # one the provider refuses isn't kept; one it can't be asked about is
+        self.cloud({"GET /droplets?per_page=1": {"status": 401, "body": {"id": "Unauthorized", "message": "Unable to authenticate you"}}})
+        rc, out = self.run_cli("cloud", "token", "set", "digitalocean", stdin=TOKENS["digitalocean"] + "\n"); self.assertEqual(rc, 1, out)
+        self.assertIn("DigitalOcean refused the token (Unable to authenticate you)", out); self.assertFalse(os.path.exists(self.fake + "/keychain-vpn-sync-digitalocean"))
+        self.cloud({"GET /instances?per_page=1": {"status": 500, "body": {"error": "", "status": 500}}})
+        rc, out = self.run_cli("cloud", "token", "set", "vultr", stdin=TOKENS["vultr"]); self.assertEqual(rc, 0, out); self.assertIn("whether it works isn't known yet", out)
+        self.assertTokenSafe("vultr", out)
+        for bad in (("set", "hetzner"), ("set", "aws"), ("set",), ("remove", "nope"), ("status", "x", "y")):
+            rc, out = self.run_cli("cloud", "token", *bad, stdin="short\n"); self.assertNotEqual(rc, 0, bad)
+        self.assertFalse(os.path.exists(self.fake + "/keychain-vpn-sync-hetzner"))
+        rc, out = self.run_cli("cloud", "token", "set", "hetzner", stdin="has spaces in it, so it isn't a token\n"); self.assertIn("doesn't look like a Hetzner API token", out)
+
+    def test_a_refused_token_leaves_the_saved_one(self):
+        """the new token is tried before it is saved, on stdin as a saved one is: a refusal keeps the one that works"""
+        old, new = TOKENS["hetzner"], "hz" + "Z9y8" * 15
+        self.put(self.fake + "/keychain-vpn-sync-hetzner", old)
+        self.cloud({"GET /servers?per_page=1": {"status": 401, "body": {"error": {"code": "unauthorized", "message": "unable to authenticate"}}}})
+        rc, out = self.run_cli("cloud", "token", "set", "hetzner", stdin=new + "\n"); self.assertEqual(rc, 1, out)
+        self.assertIn("Hetzner refused the token (unable to authenticate)", out); self.assertIn("nothing was saved; the token saved before stays", out)
+        self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-hetzner"), old); self.assertEqual([c[3] for c in self.calls()], [new])
+        self.assertNotIn(new, "".join(self.log("curl")) + out)
+        # Vultr's refusal may be its Access Control: said so, and not saved either
+        self.put(self.fake + "/keychain-vpn-sync-vultr", TOKENS["vultr"])
+        self.cloud({"GET /instances?per_page=1": {"status": 401, "body": {"error": "Unauthorized IP address: 198.51.100.4", "status": 401}}})
+        rc, out = self.run_cli("cloud", "token", "set", "vultr", stdin="V" * 36 + "\n"); self.assertEqual(rc, 1, out)
+        self.assertIn("If the key is right, add this computer's public address to its Access Control list", out)
+        self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-vultr"), TOKENS["vultr"])
+        # taken: saved in its place
+        self.cloud({"GET /servers?per_page=1": page("servers", [])})
+        rc, out = self.run_cli("cloud", "token", "set", "hetzner", stdin=new + "\n"); self.assertEqual(rc, 0, out); self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-hetzner"), new)
+
+    def test_the_policies(self):
+        for p, word in (("hetzner", "Read & Write"), ("digitalocean", "firewall:update"), ("vultr", "Access Control"), ("lightsail", "lightsail:StopInstance")):
+            rc, out = self.run_cli("cloud", "policy", p); self.assertEqual(rc, 0, out); self.assertIn(word, out)
+        self.assertNotEqual(self.run_cli("cloud", "policy")[0], 0); self.assertNotEqual(self.run_cli("cloud", "policy", "linode")[0], 0)
+
+    # ---- state, address, stop and start
+
+    def test_state_and_address_the_same_way_on_each(self):
+        for p, pid, answers, ip in (("hetzner", "42", {"GET /servers/42": hz("off")}, "203.0.113.7"),
+                                    ("digitalocean", "42", {"GET /droplets/42": do("new", ip="203.0.113.8")}, "203.0.113.8"),
+                                    ("vultr", VID, {"GET /instances/" + VID: vu("stopped", ip="203.0.113.9")}, "203.0.113.9")):
+            self.on(p, pid); self.cloud(answers)
+            want = {"hetzner": "stopped", "digitalocean": "pending", "vultr": "stopped"}[p]
+            rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual((rc, out), (0, "STATE=%s\nIP=%s\nSTATIC_IP=yes\n" % (want, ip)), p)
+            rc, out = self.run_cli("cloud", "ip", "tokyo"); self.assertEqual((rc, out), (0, "IP=%s\n" % ip), p)
+            self.assertTokenSafe(p, out)
+            self.assertEqual({c[0] for c in self.calls()}, {"GET"})
+        for status, state in (("running", "running"), ("starting", "pending"), ("initializing", "pending"), ("stopping", "stopping"), ("migrating", "migrating")):
+            self.on("hetzner"); self.cloud({"GET /servers/42": hz(status)})
+            self.assertIn("STATE=%s\n" % state, self.run_cli("cloud", "state", "tokyo")[1])
+        self.on("vultr", VID); self.cloud({"GET /instances/" + VID: vu("running", "pending", ip="0.0.0.0")})
+        self.assertEqual(self.run_cli("cloud", "state", "tokyo"), (0, "STATE=pending\nSTATIC_IP=yes\n"))
+        self.assertEqual(self.run_cli("cloud", "ip", "tokyo")[0], 1)
+
+    def test_what_a_provider_doesnt_have_is_said_once(self):
+        self.on("digitalocean")
+        rc, out = self.run_cli("cloud", "static-ip", "tokyo"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("needs no static IP\nUNSUPPORTED=static-ip\n"), out)
+        rc, out = self.run_cli("cloud", "allowance", "tokyo"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("UNSUPPORTED=allowance\n"), out)
+        rc, out = self.run_cli("cloud", "list", "lightsail"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("UNSUPPORTED=list\n"), out)
+        self.assertEqual(self.calls(), [])
+        self.assertNotEqual(self.run_cli("cloud", "static-ip", "tokyo", "--now")[0], 0)
+
+    def test_stop_and_start(self):
+        for p, pid, get, stop, start in (("hetzner", "42", ("/servers/42", hz("stopping"), hz("running")), ("POST /servers/42/actions/shutdown", None), ("POST /servers/42/actions/poweron", None)),
+                                         ("digitalocean", "42", ("/droplets/42", do("off"), do("active")), ("POST /droplets/42/actions", {"type": "shutdown"}), ("POST /droplets/42/actions", {"type": "power_on"})),
+                                         ("vultr", VID, ("/instances/" + VID, vu("stopped"), vu("running")), ("POST /instances/%s/halt" % VID, None), ("POST /instances/%s/start" % VID, None))):
+            self.on(p, pid); self.cloud({"GET " + get[0]: get[1], stop[0]: {"status": 204, "body": None}, start[0]: {"action": {"id": 1}}})
+            rc, out = self.run_cli("cloud", "stop", "tokyo", "--keep-ports"); self.assertEqual(rc, 0, out)
+            self.assertIn("REQUESTED=stop\n", out); self.assertEqual([c[:3] for c in self.calls("POST")], [stop[0].split(" ") + [stop[1]]], p)
+            self.cloud({"GET " + get[0]: [get[1], get[1], get[2]], start[0]: {"action": {"id": 1}}})
+            rc, out = self.run_cli("cloud", "start", "tokyo", "--wait", "--keep-ports", more={"VPNSYNC_POLL": "0"}); self.assertEqual(rc, 0, out)
+            self.assertTrue(out.endswith("STATE=running\nIP=203.0.113.7\nSTATIC_IP=yes\n"), out); self.assertEqual([c[:3] for c in self.calls("POST")], [start[0].split(" ") + [start[1]]], p)
+            self.assertEqual(len(self.calls("GET")), 3)
+            self.assertTokenSafe(p, out)
+        for bad in (("state", "tokyo", "--wait"), ("stop", "tokyo", "--wait"), ("start", "tokyo", "--dry-run"), ("stop",), ("stop", "nowhere")):
+            self.assertNotEqual(self.run_cli("cloud", *bad)[0], 0, bad)
+
+    def test_restart_cuts_the_power_of_one_that_doesnt_stop(self):
+        self.on("hetzner")
+        self.cloud({"GET /servers/42": [hz("running")] * 26 + [hz("off"), hz("starting"), hz("running")], "POST /servers/42/actions/shutdown": {"action": {}},
+                    "POST /servers/42/actions/poweroff": {"action": {}}, "POST /servers/42/actions/poweron": {"action": {}}})
+        rc, out = self.run_cli("cloud", "restart", "tokyo", more={"VPNSYNC_POLL": "0"}); self.assertEqual(rc, 0, out)
+        self.assertEqual([c[1] for c in self.calls("POST")], ["/servers/42/actions/shutdown", "/servers/42/actions/poweroff", "/servers/42/actions/poweron"])
+        self.assertIn("cutting its power", out); self.assertTrue(out.endswith("STATE=running\nIP=203.0.113.7\nSTATIC_IP=yes\n"), out)
+        # (one that is stopped is only started; "running" while it stops is no start elsewhere)
+        self.cloud({"GET /servers/42": [hz("off"), hz("running")], "POST /servers/42/actions/poweron": {"action": {}}})
+        rc, out = self.run_cli("cloud", "restart", "tokyo", more={"VPNSYNC_POLL": "0"}); self.assertEqual(rc, 0, out)
+        self.assertEqual([c[1] for c in self.calls("POST")], ["/servers/42/actions/poweron"])
+
+    # ---- the API's refusals and odd answers
+
+    def test_refusals_and_odd_answers(self):
+        self.on("hetzner")
+        for answer, said in (({"status": 401, "body": {"error": {"code": "unauthorized", "message": "unable to authenticate"}}}, "Hetzner refused the token (unable to authenticate): a wrong one, or deleted (vpn-sync cloud token set hetzner)"),
+                             ({"status": 403, "body": {"error": {"code": "forbidden", "message": "insufficient permissions"}}}, "the token isn't allowed to do this (insufficient permissions)"),
+                             ({"status": 404, "body": {"error": {"code": "not_found", "message": "server with ID '42' not found"}}}, "not found (server with ID '42' not found)"),
+                             ({"status": 503, "body": "<html>gateway</html>"}, "Hetzner: it answered with an error (HTTP 503)"),
+                             ({"status": 200, "body": {"server": "odd"}}, "an answer this doesn't understand")):
+            self.cloud({"GET /servers/42": answer}); rc, out = self.run_cli("cloud", "ip", "tokyo"); self.assertEqual(rc, 1, out); self.assertIn(said, out)
+        # the rate limit: asked again, twice, after a wait
+        self.cloud({"GET /servers/42": [{"status": 429, "body": {"error": {"code": "rate_limit_exceeded", "message": "limit"}}}] * 2 + [hz()]})
+        rc, out = self.run_cli("cloud", "ip", "tokyo", more={"VPNSYNC_RATE_WAIT": "0"}); self.assertEqual((rc, out), (0, "IP=203.0.113.7\n")); self.assertEqual(len(self.calls()), 3)
+        self.cloud({"GET /servers/42": {"status": 429, "body": {"error": {"code": "rate_limit_exceeded", "message": "limit"}}}})
+        rc, out = self.run_cli("cloud", "ip", "tokyo", more={"VPNSYNC_RATE_WAIT": "0"}); self.assertEqual(rc, 1); self.assertIn("rate limit was reached", out); self.assertEqual(len(self.calls()), 3)
+        # Hetzner's firewall still busy with the last action (409 conflict, 423 locked): asked again in the same way
+        for code, c in ((409, "conflict"), (423, "locked")):
+            self.cloud({"GET /servers/42": [{"status": code, "body": {"error": {"code": c, "message": "an action is running"}}}] * 2 + [hz()]})
+            rc, out = self.run_cli("cloud", "ip", "tokyo", more={"VPNSYNC_RATE_WAIT": "0"}); self.assertEqual((rc, out), (0, "IP=203.0.113.7\n")); self.assertEqual(len(self.calls()), 3)
+        # Vultr: its access control is the likely reason
+        self.on("vultr", VID); self.cloud({"GET /instances/" + VID: {"status": 401, "body": {"error": "Invalid API token.", "status": 401}}})
+        rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual(rc, 1); self.assertIn("this Mac's address isn't in its access control", out)
+        # no token: said, and nothing asked
+        self.on("digitalocean", token=False); self.cloud({}); rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual(rc, 1)
+        self.assertIn("no DigitalOcean token saved: vpn-sync cloud token set digitalocean", out); self.assertEqual(self.calls(), [])
+
+    def test_text_and_ids_from_an_api_are_checked(self):
+        """an API's text reaches the lines the apps read and the terminal as printable characters only; its ids reach an address
+        only with the shape the provider's ids have"""
+        evil = "web\tFIREWALL_SHARED=1\tx\ty\n\x1b[2Jz‮"
+        self.on("hetzner"); self.ports_moves()
+        self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": dict(hzfw([hzrule("tcp", 22)], servers=(42, 43)), firewall=dict(hzfw([hzrule("tcp", 22)], servers=(42, 43))["firewall"], name=evil)),
+                    "GET /servers?per_page=50&page=1": page("servers", [hz()["server"], dict(hz()["server"], id=43, name=evil)])})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 3, out)
+        (line,) = [l for l in out.splitlines() if l.startswith("FIREWALL_SHARED=")]
+        self.assertEqual(line, "FIREWALL_SHARED=7\tweb FIREWALL_SHARED=1 x y [2Jz\tweb FIREWALL_SHARED=1 x y [2Jz (not on this Mac)")
+        self.assertNotIn("\x1b", out); self.assertNotIn("‮", out)
+        self.on("vultr", VID)
+        self.cloud({"GET /instances?per_page=500": page("instances", [dict(vu()["instance"], label=evil)], None, "vultr")})
+        rc, out = self.run_cli("cloud", "list", "vultr"); self.assertEqual(rc, 0, out); self.assertEqual(out, "SERVER\t%s\tweb FIREWALL_SHARED=1 x y [2Jz\t203.0.113.7\trunning\tnrt\ttokyo\n" % VID)
+        self.cloud({"GET /instances/" + VID: {"status": 400, "body": {"error": "no\x1b[31m\tway", "status": 400}}})
+        rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual(rc, 1); self.assertIn("Vultr: no[31m way (HTTP 400)", out); self.assertNotIn("\x1b", out)
+        # ids: a firewall's, a group's, a rule's, a snapshot's
+        for p, pid, answers in (("hetzner", "42", {"GET /servers/42": hz(fws=("7/../8",))}),
+                                ("digitalocean", "42", {"GET /droplets/42": do(), "GET /firewalls?per_page=200&page=1": page("firewalls", [{"id": "../droplets", "name": "x", "droplet_ids": [42], "tags": [], "inbound_rules": []}], None, "digitalocean")}),
+                                ("vultr", VID, {"GET /instances/" + VID: vu(group="../instances")}),
+                                ("vultr", VID, {"GET /instances/" + VID: vu(group=GID), "GET /firewalls/" + GID: {"firewall_group": {"id": GID, "description": "vpn", "instance_count": 1}},
+                                                "GET /firewalls/%s/rules?per_page=500" % GID: page("firewall_rules", [{"id": "1/../2", "ip_type": "v4", "action": "accept", "protocol": "udp", "port": "51820", "subnet": "0.0.0.0", "subnet_size": 0, "source": "", "notes": "VPN Sync: WireGuard"}], None, "vultr")})):
+            self.on(p, pid); self.ports_moves(); self.cloud(answers)
+            rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 1, (p, out))
+            self.assertIn("(an answer this doesn't understand); nothing changed", out); self.assertEqual({c[0] for c in self.calls()}, {"GET"}, p)
+        self.on("vultr", VID)
+        snap = lambda i, day: {"id": i, "description": "vpnsync-%s-202612%02d-000000-ports" % (VID, day), "date_created": "2026-12-%02dT00:00:00+00:00" % day, "size": 1, "status": "complete"}
+        self.cloud({"GET /snapshots?per_page=500": page("snapshots", [snap("a0000000-0000-4000-8000-000000000002", 2), snap("../instances/x", 1)], None, "vultr"),
+                    "POST /snapshots": {"status": 201, "body": {"snapshot": {"id": "x"}}}})
+        rc, out = self.run_cli("cloud", "snapshot", "tokyo"); self.assertEqual(rc, 0, out); self.assertEqual(self.calls("DELETE"), [])
+        self.assertIn("the older snapshot vpnsync-%s-20261201-000000-ports wasn't deleted: an answer this doesn't understand" % VID, out)
+
+    def test_the_list_of_servers_page_by_page(self):
+        self.on("hetzner", pid="43", name="osaka")
+        self.cloud({"GET /servers?per_page=50&page=1": page("servers", [hz()["server"]], 2), "GET /servers?per_page=50&page=2": page("servers", [dict(hz("off", ip="198.51.100.4")["server"], id=43, name="osaka-1")])})
+        rc, out = self.run_cli("cloud", "list", "hetzner"); self.assertEqual(rc, 0, out)
+        self.assertEqual(out, "SERVER\t42\ttokyo-1\t203.0.113.7\trunning\tnbg1\t-\nSERVER\t43\tosaka-1\t198.51.100.4\tstopped\tnbg1\tosaka\n")
+        self.put(self.fake + "/keychain-vpn-sync-digitalocean", TOKENS["digitalocean"])
+        self.cloud({"GET /droplets?per_page=200&page=1": page("droplets", [do()["droplet"]], 2, "digitalocean"), "GET /droplets?per_page=200&page=2": page("droplets", [], None, "digitalocean")})
+        rc, out = self.run_cli("cloud", "list", "digitalocean"); self.assertEqual((rc, out), (0, "SERVER\t42\ttokyo-1\t203.0.113.7\trunning\tsgp1\t-\n"))
+        self.put(self.fake + "/keychain-vpn-sync-vultr", TOKENS["vultr"])
+        self.cloud({"GET /instances?per_page=500": page("instances", [vu()["instance"]], "bmV4dA==", "vultr"), "GET /instances?per_page=500&cursor=bmV4dA%3D%3D": page("instances", [], None, "vultr")})
+        rc, out = self.run_cli("cloud", "list", "vultr"); self.assertEqual((rc, out), (0, "SERVER\t%s\ttokyo-1\t203.0.113.7\trunning\tnrt\t-\n" % VID))
+        self.assertEqual(self.asked(), ["GET /instances?per_page=500", "GET /instances?per_page=500&cursor=bmV4dA%3D%3D"])
+
+    # ---- snapshots and the data allowance
+
+    def test_snapshots_keep_the_newest(self):
+        self.on("hetzner")
+        mine = lambda i, day, state="available": {"id": i, "type": "snapshot", "status": state, "description": "vpnsync-42-202612%02d-000000-ports" % day, "image_size": 2.5,
+                                                   "created": "2026-12-%02dT00:00:00Z" % day, "created_from": {"id": 42, "name": "tokyo-1"}}
+        other = dict(mine(9, 3), description="vpnsync-43-20261203-000000-ports", created_from={"id": 43, "name": "osaka-1"})
+        self.cloud({"POST /servers/42/actions/create_image": {"status": 201, "body": {"image": {"id": 99}, "action": {"id": 5}}},
+                    "GET /images?type=snapshot&per_page=50&page=1": page("images", [mine(3, 2), other, dict(mine(8, 4), description="by hand")], 2),
+                    "GET /images?type=snapshot&per_page=50&page=2": page("images", [mine(1, 1), mine(4, 3, "creating")]), "DELETE /images/1": {"status": 204, "body": None}})
+        rc, out = self.run_cli("cloud", "snapshot", "tokyo", "before"); self.assertEqual(rc, 0, out)
+        (made,) = self.calls("POST"); self.assertEqual(made[2]["type"], "snapshot"); self.assertRegex(made[2]["description"], r"^vpnsync-42-\d{8}-\d{6}-before$")
+        self.assertIn("SNAPSHOT_TAKEN=" + made[2]["description"], out); self.assertEqual([c[1] for c in self.calls("DELETE")], ["/images/1"])
+        rc, out = self.run_cli("cloud", "snapshots", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual(out.splitlines(), ["SNAPSHOT\tvpnsync-42-20261203-000000-ports\tpending\t1796256000\t2.5\tports", "SNAPSHOT\tvpnsync-42-20261202-000000-ports\tavailable\t1796169600\t2.5\tports",
+                                            "SNAPSHOT\tvpnsync-42-20261201-000000-ports\tavailable\t1796083200\t2.5\tports"])
+        # the others' way of listing them
+        self.on("vultr", VID)
+        self.cloud({"POST /snapshots": {"status": 201, "body": {"snapshot": {"id": "s9"}}}, "GET /snapshots?per_page=500": page("snapshots", [
+            {"id": "a0000000-0000-4000-8000-000000000001", "description": "vpnsync-%s-20261201-000000-ports" % VID, "date_created": "2026-12-01T00:00:00+00:00", "size": 3 * 1024 ** 3, "status": "complete"},
+            {"id": "a0000000-0000-4000-8000-000000000002", "description": "vpnsync-%s-20261202-000000-install" % VID, "date_created": "2026-12-02T00:00:00+00:00", "size": 3 * 1024 ** 3, "status": "complete"},
+            {"id": "a0000000-0000-4000-8000-000000000003", "description": "someone else's", "date_created": "2026-12-03T00:00:00+00:00", "size": 1, "status": "complete"}], None, "vultr"), "DELETE /snapshots/a0000000-0000-4000-8000-000000000001": {"status": 204, "body": None}})
+        rc, out = self.run_cli("cloud", "snapshot", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.calls("POST")[0][2]["instance_id"], VID); self.assertEqual([c[1] for c in self.calls("DELETE")], ["/snapshots/a0000000-0000-4000-8000-000000000001"])
+        self.assertIn("SNAPSHOT\tvpnsync-%s-20261202-000000-install\tavailable\t1796169600\t3.0\tinstall" % VID, self.run_cli("cloud", "snapshots", "tokyo")[1])
+        self.on("digitalocean")
+        self.cloud({"POST /droplets/42/actions": {"status": 201, "body": {"action": {"id": 3}}}, "GET /droplets/42/snapshots?per_page=200&page=1": page("snapshots", [
+            {"id": 11, "name": "vpnsync-42-20261201-000000-ports", "created_at": "2026-12-01T00:00:00Z", "size_gigabytes": 1.25, "type": "snapshot"}], None, "digitalocean")})
+        rc, out = self.run_cli("cloud", "snapshot", "tokyo"); self.assertEqual(rc, 0, out); self.assertEqual(self.calls("POST")[0][2]["type"], "snapshot"); self.assertEqual(self.calls("DELETE"), [])
+        # refused: said, and a change it comes before goes ahead
+        self.cloud({"POST /droplets/42/actions": {"status": 403, "body": {"id": "forbidden", "message": "You are not authorized"}}})
+        rc, out = self.run_cli("cloud", "snapshot", "tokyo"); self.assertEqual(rc, 1); self.assertIn("no snapshot of tokyo: DigitalOcean: the token isn't allowed to do this", out)
+
+    def test_a_change_takes_a_snapshot_first(self):
+        self.on("hetzner"); self.cloud({"POST /servers/42/actions/create_image": {"status": 201, "body": {}}, "GET /images?type=snapshot&per_page=50&page=1": page("images", []),
+                                        "GET /servers/42": hz()})
+        self.ssh([["test -x", 0, ""], ["vpn-addon install", 0, ""]])
+        rc, out = self.run_cli("addon", "tokyo", "install", "tuic"); self.assertEqual(rc, 0, out)
+        self.assertRegex(self.calls("POST")[0][2]["description"], r"-addon$"); self.assertIn("INSTALLED=tuic", out)
+        self.cloud({}); rc, out = self.run_cli("addon", "tokyo", "install", "tuic", "--no-snapshot"); self.assertEqual(rc, 0, out); self.assertEqual(self.calls("POST"), [])
+
+    def test_the_data_allowance(self):
+        G = 1024 ** 3
+        self.on("hetzner"); self.cloud({"GET /servers/42": hz(included_traffic=20 * 1024 * G, outgoing_traffic=3 * G, ingoing_traffic=5 * G)})
+        rc, out = self.run_cli("cloud", "allowance", "tokyo"); self.assertEqual(rc, 0, out); kv = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
+        self.assertEqual((kv["ALLOWANCE_GB"], kv["IN"], kv["OUT"], kv["USED"], kv["COUNTS"]), ("20480", str(5 * G), str(3 * G), str(3 * G), "out"))
+        for k in ("RATE", "PROJECTED", "MONTH_START", "MONTH_END"): self.assertRegex(kv[k], r"^\d+$")
+        self.assertIn("3.0 GB of 20480 GB used this month (0%)", out)
+        today = datetime.datetime.now(datetime.timezone.utc).date(); old = today - datetime.timedelta(days=40)
+        self.on("vultr", VID); self.cloud({"GET /instances/" + VID: vu(), "GET /instances/%s/bandwidth" % VID: {"bandwidth": {
+            str(old): {"incoming_bytes": 9 * G, "outgoing_bytes": 9 * G}, str(today): {"incoming_bytes": G, "outgoing_bytes": 2 * G}}}})
+        rc, out = self.run_cli("cloud", "allowance", "tokyo"); self.assertEqual(rc, 0, out); kv = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
+        self.assertEqual((kv["ALLOWANCE_GB"], kv["IN"], kv["OUT"], kv["USED"]), ("2000", str(G), str(2 * G), str(2 * G)))
+
+    # ---- what else asks the provider: a new address, the doctor, backups
+
+    def test_a_new_address_from_the_provider(self):
+        self.on("hetzner", extra=""); self.put(self.conf + "/tokyo.last-ip", "203.0.113.1\n"); self.blocked("203.0.113.1:22")
+        self.cloud({"GET /servers/42": hz(ip="203.0.113.7")}); self.ssh([["vpn-status", 0, STATUS]])
+        rc, out = self.run_cli("ports", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("Hetzner reports a new IP for tokyo: 203.0.113.7 (was 203.0.113.1)", out)
+        # (the same one: nothing to report, and no second try of it)
+        self.cloud({"GET /servers/42": hz(ip="203.0.113.1")}); rc, out = self.run_cli("ports", "tokyo"); self.assertNotIn("reports a new IP", out)
+        self.assertEqual(out.count("trying 203.0.113.1 "), 1, out)
+
+    def test_the_doctor_knows_which_tokens_are_missing(self):
+        self.on("vultr", VID, token=False); self.ssh([["", 0, ""]])
+        rc, out = self.run_cli("doctor", "tokyo", more={"VPNSYNC_NO_LATEST": "1"}); self.assertIn("no Vultr token: vpn-sync cloud can't stop, start or snapshot a server there", out)
+        self.blocked("203.0.113.1:22", "10.8.0.1:22", "10.7.0.1:22"); rc, out = self.run_cli("doctor", "tokyo", more={"VPNSYNC_NO_LATEST": "1"}); self.assertIn("vpn-sync cloud state tokyo whether it's running", out)
+        self.put(self.fake + "/keychain-vpn-sync-vultr", TOKENS["vultr"]); rc, out = self.run_cli("doctor", "tokyo", more={"VPNSYNC_NO_LATEST": "1"}); self.assertIn("a Vultr token", out)
+
+    # ---- firewalls
+
+    def ports_moves(self, new="51999"):
+        for f in os.listdir(self.fake):
+            if f.startswith("once-"): os.remove(self.fake + "/" + f)
+        self.ssh([["test -x", 0, ""], ["vpn-set-port", 0, "PORT_OLD\twireguard\tudp\t51820\nPORT_NEW\twireguard\tudp\t%s\n" % new], ["vpn-status", 0, STATUS, "once"],
+                  ["vpn-status", 0, STATUS.replace("51820", new)], *self.profiles({"tv": "1"})])
+
+    def set_rules(self):
+        return [c[2]["rules"] for c in self.calls("POST") if c[1].endswith("/actions/set_rules")]
+
+    def test_hetzner_opens_the_new_port_and_closes_only_its_own_rule(self):
+        self.on("hetzner"); self.ports_moves()
+        fw = hzfw([hzrule("tcp", 22), hzrule("tcp", 443), hzrule("udp", 51820, "VPN Sync: WireGuard")])
+        self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": fw, "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {"actions": []}}})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+        opened, closed = self.set_rules()
+        self.assertEqual(opened[-1], {"description": "VPN Sync: WireGuard", "direction": "in", "protocol": "udp", "port": "51999", "source_ips": ["0.0.0.0/0", "::/0"]})
+        self.assertEqual(opened[:3], [{"direction": "in", "protocol": "tcp", "port": "22", "source_ips": ["0.0.0.0/0", "::/0"]}, {"direction": "in", "protocol": "tcp", "port": "443", "source_ips": ["0.0.0.0/0", "::/0"]},
+                                      {"direction": "in", "protocol": "udp", "port": "51820", "source_ips": ["0.0.0.0/0", "::/0"], "description": "VPN Sync: WireGuard"}])
+        self.assertEqual([r["port"] for r in closed], ["22", "443"]); self.assertIn("Hetzner firewall: opened UDP 51999", out); self.assertIn("Hetzner firewall: closed UDP 51820", out)
+        # rules of other kinds (out, ICMP, ESP, GRE) go back as they are, every time
+        # (and a rule for every TCP port from a few addresses: "any" is Hetzner's word for every port; it covers the port only as
+        # part of a wider range, so it says nothing about it)
+        others = [{"direction": "out", "protocol": "tcp", "port": "any", "source_ips": [], "destination_ips": ["0.0.0.0/0", "::/0"], "description": "web out"},
+                  {"direction": "in", "protocol": "tcp", "port": "any", "source_ips": ["198.51.100.0/24"], "destination_ips": [], "description": "office"},
+                  {"direction": "in", "protocol": "icmp", "port": None, "source_ips": ["0.0.0.0/0", "::/0"], "destination_ips": [], "description": None},
+                  {"direction": "in", "protocol": "esp", "port": None, "source_ips": ["198.51.100.0/24"], "destination_ips": [], "description": "ipsec"},
+                  {"direction": "in", "protocol": "gre", "port": None, "source_ips": ["198.51.100.9/32"], "destination_ips": [], "description": None}]
+        sent = [{"direction": "out", "protocol": "tcp", "port": "any", "destination_ips": ["0.0.0.0/0", "::/0"], "description": "web out"},
+                {"direction": "in", "protocol": "tcp", "port": "any", "source_ips": ["198.51.100.0/24"], "description": "office"},
+                {"direction": "in", "protocol": "icmp", "source_ips": ["0.0.0.0/0", "::/0"]},
+                {"direction": "in", "protocol": "esp", "source_ips": ["198.51.100.0/24"], "description": "ipsec"}, {"direction": "in", "protocol": "gre", "source_ips": ["198.51.100.9/32"]}]
+        self.ports_moves(); self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw(others[:3] + [hzrule("udp", 51820, "VPN Sync: WireGuard")] + others[3:]),
+                                        "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {"actions": []}}})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+        opened, closed = self.set_rules()
+        self.assertEqual([r for r in opened if r["protocol"] not in ("tcp", "udp") or r["direction"] == "out" or r["port"] == "any"], sent); self.assertEqual(closed, sent)
+        # a rule someone else made is left, and said so
+        self.ports_moves(); self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22), hzrule("udp", 51820, "mine"), hzrule("udp", 51999)])})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out); self.assertEqual(self.set_rules(), [])
+        self.assertIn("Hetzner firewall: UDP 51999 is already allowed", out); self.assertIn("UDP 51820 is allowed by a rule VPN Sync didn't add; left as it is", out)
+
+    def test_no_firewall_there_is_left_so(self):
+        self.on("hetzner"); self.cloud({"GET /servers/42": hz()}); self.ssh([["vpn-status", 0, STATUS]])
+        rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out); self.assertEqual(self.calls("POST"), [])
+        self.assertEqual(out.count("no Hetzner firewall guards tokyo"), 1, out)
+        rc, out = self.run_cli("cloud", "firewall", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("FIREWALL\tnone\n", out)
+        # without a token: what to allow by hand
+        os.remove(self.fake + "/keychain-vpn-sync-hetzner"); self.cloud({}); rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("Hetzner firewall: no token saved; allow these in the Hetzner console (if it has a firewall): TCP 443, UDP 51820, UDP 8444, UDP 8445", out); self.assertEqual(self.calls(), [])
+
+    def test_a_shared_firewall_needs_a_yes(self):
+        self.on("hetzner"); self.on("hetzner", pid="43", name="osaka"); self.on("hetzner", pid="42", name="tokyo")
+        self.ports_moves()
+        answers = {"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22), hzrule("udp", 51820, "VPN Sync: WireGuard")], servers=(42,), selector=("env=vpn", (42, 43, 44))),
+                   "GET /servers?per_page=50&page=1": page("servers", [hz()["server"], dict(hz()["server"], id=43, name="osaka-1"), dict(hz()["server"], id=44, name="seoul-1")]),
+                   "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}}
+        self.cloud(answers)
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 3, out)
+        self.assertIn("the Hetzner firewall fw-7 guards other servers too: osaka, seoul-1 (not on this Mac), servers labelled env=vpn", out)
+        self.assertIn("FIREWALL_SHARED=7\tfw-7\tosaka, seoul-1 (not on this Mac), servers labelled env=vpn\n", out); self.assertEqual(self.set_rules(), [])
+        self.assertFalse(any("vpn-set-port wireguard" in l for l in self.log("ssh")))
+        self.ports_moves(); self.cloud(answers)
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot", "--yes"); self.assertEqual(rc, 0, out); self.assertEqual(len(self.set_rules()), 2)
+        # a port that a server of this Mac behind it uses stays open
+        self.put(self.conf + "/osaka.ports", "wireguard udp 51820\n")
+        self.ports_moves(); self.cloud(answers)
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot", "--yes"); self.assertEqual(rc, 0, out); self.assertEqual(len(self.set_rules()), 1)
+        self.assertIn("UDP 51820 stays open (osaka, behind the same firewall, uses it too)", out)
+        rc, out = self.run_cli("cloud", "firewall", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual(out, "FIREWALL\t7\tfw-7\tosaka, seoul-1 (not on this Mac), servers labelled env=vpn\nRULE\t7\ttcp\t22\tother\topen\nRULE\t7\tudp\t51820\tvpn-sync\topen\n")
+
+    def test_a_yes_for_some_shared_firewalls_only(self):
+        """VPNSYNC_FW_OK: the ids of the shared firewalls the owner said yes to (the Mac app asks about each); any other is
+        left as without a yes, named, and the exit is as the command's kind has it"""
+        self.on("hetzner")
+        fw7 = hzfw([hzrule("tcp", 22), hzrule("tcp", 443, "VPN Sync: OpenVPN")], servers=(42, 43), fid=7)
+        fw8 = hzfw([hzrule("tcp", 22), hzrule("udp", 51820, "VPN Sync: WireGuard")], servers=(42, 44), fid=8)
+        answers = {"GET /servers/42": hz(fws=(7, 8)), "GET /firewalls/7": fw7, "GET /firewalls/8": fw8,
+                   "GET /servers?per_page=50&page=1": page("servers", [hz()["server"], dict(hz()["server"], id=43, name="web-1"), dict(hz()["server"], id=44, name="lab-1")]),
+                   "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}, "POST /firewalls/8/actions/set_rules": {"status": 201, "body": {}},
+                   "POST /servers/42/actions/shutdown": {}}
+        posts = lambda: [c[1] for c in self.calls("POST")]
+        moved = lambda: sum("vpn-set-port wireguard" in l for l in self.log("ssh"))
+        # a port change (exit 3 without a yes): the new port goes into 7, the old one's rule is in 8
+        for ok, rc_want, changed, named in (("7", 0, ["/firewalls/7/actions/set_rules"], "8\tfw-8\tlab-1 (not on this Mac)"),
+                                            ("8", 3, [], "7\tfw-7\tweb-1 (not on this Mac)"),
+                                            ("7 8", 0, ["/firewalls/7/actions/set_rules", "/firewalls/8/actions/set_rules"], None),
+                                            ("99", 3, [], "7\tfw-7\tweb-1 (not on this Mac)"),
+                                            ("7;8 8x/7", 3, [], "7\tfw-7\tweb-1 (not on this Mac)")):
+            self.ports_moves(); self.cloud(answers); before = moved()
+            rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot", more={"VPNSYNC_FW_OK": ok}); self.assertEqual(rc, rc_want, (ok, out))
+            self.assertEqual(posts(), changed, ok)
+            self.assertEqual(moved(), before + (rc_want == 0), ok)
+            if named: self.assertIn("FIREWALL_SHARED=%s\n" % named, out, ok); self.assertEqual(out.count("FIREWALL_SHARED="), 1, ok)
+            else: self.assertNotIn("FIREWALL_SHARED", out, ok)
+        # a stop (it goes on without a yes): closes in 7 only, leaves 8 and names it
+        self.ssh([["vpn-status", 0, STATUS]])
+        for ok, changed, named in (("7", ["/firewalls/7/actions/set_rules"], "8\tfw-8\tlab-1 (not on this Mac)"),
+                                   ("7 8", ["/firewalls/7/actions/set_rules", "/firewalls/8/actions/set_rules"], None),
+                                   ("12", [], "7\tfw-7\tweb-1 (not on this Mac)")):
+            self.cloud(answers); self.put(self.conf + "/tokyo.closed-ports", "")
+            rc, out = self.run_cli("cloud", "stop", "tokyo", more={"VPNSYNC_FW_OK": ok}); self.assertEqual(rc, 0, (ok, out))
+            self.assertEqual(posts(), ["/servers/42/actions/shutdown"] + changed, ok)
+            if named: self.assertIn("FIREWALL_SHARED=%s\n" % named, out, ok)
+            else: self.assertNotIn("FIREWALL_SHARED", out, ok)
+
+    def test_no_snapshot_for_a_change_a_shared_firewall_refuses(self):
+        """the question comes before the snapshot: without a yes nothing but reads is asked of the provider, the server is
+        left as it was, and the exit is 3; with one, the snapshot, then the firewall, then the server"""
+        do_fw = {"id": "fb6045f1-cf1d-4ca3-bfac-18832663025b", "name": "vpn", "status": "succeeded", "droplet_ids": [], "tags": ["vpn"],
+                 "inbound_rules": [{"protocol": "tcp", "ports": "22", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}
+        vu_rule = {"id": 1, "ip_type": "v4", "action": "accept", "protocol": "tcp", "port": "22", "subnet": "0.0.0.0", "subnet_size": 0, "source": "", "notes": ""}
+        cases = (("hetzner", "42", {"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22)], selector=("env=vpn", (42, 44))),
+                                    "GET /servers?per_page=50&page=1": page("servers", [hz()["server"], dict(hz()["server"], id=44, name="seoul-1")]),
+                                    "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}},
+                                    "POST /servers/42/actions/create_image": {"status": 201, "body": {}}, "GET /images?type=snapshot&per_page=50&page=1": page("images", [])},
+                  "/servers/42/actions/create_image", "/firewalls/7/actions/set_rules"),
+                 ("digitalocean", "42", {"GET /droplets/42": do(tags=["vpn"]), "GET /firewalls?per_page=200&page=1": page("firewalls", [do_fw], None, "digitalocean"),
+                                         "GET /droplets?per_page=200&page=1": page("droplets", [do(tags=["vpn"])["droplet"], dict(do(tags=["vpn"])["droplet"], id=77, name="web-1")], None, "digitalocean"),
+                                         "POST /firewalls/%s/rules" % do_fw["id"]: {"status": 204, "body": None},
+                                         "POST /droplets/42/actions": {"status": 201, "body": {"action": {"id": 3}}},
+                                         "GET /droplets/42/snapshots?per_page=200&page=1": page("snapshots", [], None, "digitalocean")},
+                  "/droplets/42/actions", "/firewalls/%s/rules" % do_fw["id"]),
+                 ("vultr", VID, {"GET /instances/" + VID: vu(group="5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c"),
+                                 "GET /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c": {"firewall_group": {"id": "5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c", "description": "vpn", "instance_count": 2, "rule_count": 1, "max_rule_count": 50}},
+                                 "GET /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules?per_page=500": page("firewall_rules", [vu_rule], None, "vultr"),
+                                 "GET /instances?per_page=500": page("instances", [vu(group="5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c")["instance"], dict(vu(group="5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c")["instance"], id="9c1d0e2f-0000-4000-8000-00000000000a", label="lab-1")], None, "vultr"),
+                                 "POST /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules": {"status": 201, "body": {"firewall_rule": {"id": 4}}},
+                                 "POST /snapshots": {"status": 201, "body": {"snapshot": {"id": "s9"}}}, "GET /snapshots?per_page=500": page("snapshots", [], None, "vultr")},
+                  "/snapshots", "/firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules"))
+        moved = lambda: sum("vpn-set-port wireguard" in l for l in self.log("ssh"))
+        for p, pid, answers, snap, opens in cases:
+            self.on(p, pid); self.ports_moves(); self.cloud(answers); before = moved()
+            rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999"); self.assertEqual(rc, 3, (p, out))
+            self.assertIn("FIREWALL_SHARED=", out); self.assertEqual({c[0] for c in self.calls()}, {"GET"}, p); self.assertEqual(moved(), before, p)
+            self.assertNotIn("SNAPSHOT_TAKEN", out)
+            self.ports_moves(); self.cloud(answers)
+            rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--yes"); self.assertEqual(rc, 0, (p, out))
+            posts = [c[1] for c in self.calls("POST")]; self.assertEqual(posts[0], snap, p); self.assertIn(opens, posts[1:], p)
+            self.assertEqual(moved(), before + 1, p); self.assertIn("CHANGED=wireguard udp 51999", out)
+        # the same for the second OpenVPN port
+        self.on("hetzner"); self.cloud(cases[0][2])
+        self.ssh([["test -x", 0, ""], ["vpn-openvpn-fallback status", 0, "FALLBACK\toff\n"], ["vpn-status", 0, STATUS], ["vpn-openvpn-fallback enable", 0, ""]])
+        rc, out = self.run_cli("ports", "fallback", "tokyo", "on"); self.assertEqual(rc, 3, out)
+        self.assertEqual({c[0] for c in self.calls()}, {"GET"}); self.assertFalse(any("vpn-openvpn-fallback enable" in l for l in self.log("ssh")))
+
+    def test_stop_closes_its_own_rules_and_start_opens_them_again(self):
+        self.on("hetzner"); self.ssh([["vpn-status", 0, STATUS]])
+        fw = hzfw([hzrule("tcp", 22, "VPN Sync: SSH"), hzrule("tcp", 443, "VPN Sync: OpenVPN"), hzrule("udp", 51820, "VPN Sync: WireGuard"), hzrule("udp", 8444)])
+        self.cloud({"GET /servers/42": hz("stopping", fws=(7,)), "GET /firewalls/7": fw, "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}, "POST /servers/42/actions/shutdown": {}})
+        rc, out = self.run_cli("cloud", "stop", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out); self.assertIn("would close in the Hetzner firewall: TCP 443 (OpenVPN), UDP 51820 (WireGuard)", out)
+        self.assertEqual(self.calls("POST"), [])
+        rc, out = self.run_cli("cloud", "stop", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("PORTS_CLOSED=TCP 443, UDP 51820\n", out); self.assertTrue(out.endswith("STATE=stopping\nIP=203.0.113.7\nSTATIC_IP=yes\n"), out)
+        a, b = self.set_rules(); self.assertNotIn("443", [r["port"] for r in a]); self.assertNotIn("51820", [r["port"] for r in b])
+        self.assertTrue(all("22" in [r["port"] for r in x] for x in (a, b)))
+        self.assertEqual(self.get(self.conf + "/tokyo.closed-ports").splitlines(), ['openvpn\t{"fromPort":443,"toPort":443,"protocol":"tcp"}', 'wireguard\t{"fromPort":51820,"toPort":51820,"protocol":"udp"}'])
+        self.cloud({"GET /servers/42": hz("running", fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22)]), "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}, "POST /servers/42/actions/poweron": {}})
+        rc, out = self.run_cli("cloud", "start", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("PORTS_OPENED=TCP 443, UDP 51820\n", out)
+        self.assertEqual([r[-1]["description"] for r in self.set_rules()], ["VPN Sync: OpenVPN", "VPN Sync: WireGuard"]); self.assertFalse(os.path.exists(self.conf + "/tokyo.closed-ports"))
+
+    def test_subscriptions_already_on_open_their_ports_with_a_yes(self):
+        # (sub on goes on without the yes and leaves a shared firewall closed; run again with it, the ports are opened, and noted for sub off)
+        self.on("hetzner")
+        answers = {"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22)], servers=(42, 43)),
+                   "GET /servers?per_page=50&page=1": page("servers", [hz()["server"], dict(hz()["server"], id=43, name="web-1")]),
+                   "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}}
+        self.cloud(answers); self.ssh([["vpn-sub status", 0, "SUB\toff\n"], ["vpn-sub enable", 0, ""]])
+        rc, out = self.run_cli("sub", "tokyo", "on", "--accept-tos"); self.assertEqual(rc, 0, out)
+        self.assertIn("FIREWALL_SHARED=7\tfw-7\tweb-1 (not on this Mac)\n", out); self.assertEqual(self.set_rules(), [])
+        self.cloud(answers); self.ssh([["vpn-sub status", 0, "SUB\ton\t8446\t203.0.113.1\t9\n"]])
+        rc, out = self.run_cli("sub", "tokyo", "on", "--accept-tos", "--yes"); self.assertEqual(rc, 0, out)
+        self.assertIn("subscriptions are already on for tokyo", out); self.assertNotIn("FIREWALL_SHARED", out)
+        self.assertEqual([r[-1]["port"] for r in self.set_rules()], ["80", "8446"]); self.assertEqual(self.get(self.conf + "/tokyo.sub-ports").split(), ["80", "8446"])
+        self.assertFalse(any("vpn-sub enable" in l for l in self.log("ssh")[-3:]))
+
+    def test_a_stop_says_ahead_which_firewall_guards_others_too(self):
+        # (the Mac app asks before the stop: the dry run names the shared firewall as a change does, and asks nothing itself)
+        self.on("hetzner"); self.ssh([["vpn-status", 0, STATUS]])
+        fw = hzfw([hzrule("tcp", 22), hzrule("tcp", 443, "VPN Sync: OpenVPN"), hzrule("udp", 51820, "VPN Sync: WireGuard")], servers=(42, 43))
+        answers = {"GET /servers/42": hz("running", fws=(7,)), "GET /firewalls/7": fw, "GET /servers?per_page=50&page=1": page("servers", [hz()["server"], dict(hz()["server"], id=43, name="web-1")]),
+                   "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}, "POST /servers/42/actions/shutdown": {}}
+        self.cloud(answers)
+        rc, out = self.run_cli("cloud", "stop", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out)
+        self.assertIn("would close in the Hetzner firewall: TCP 443 (OpenVPN), UDP 51820 (WireGuard)", out)
+        self.assertEqual(out.count("FIREWALL_SHARED="), 1); self.assertIn("FIREWALL_SHARED=7\tfw-7\tweb-1 (not on this Mac)\n", out); self.assertEqual(self.calls("POST"), [])
+        # with a yes given ahead it has nothing to ask
+        rc, out = self.run_cli("cloud", "stop", "tokyo", "--dry-run", "--yes"); self.assertEqual(rc, 0, out); self.assertNotIn("FIREWALL_SHARED", out)
+        # the stop without a yes leaves them open and says so; with one it closes them
+        self.cloud(answers)
+        rc, out = self.run_cli("cloud", "stop", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("FIREWALL_SHARED=7\tfw-7\tweb-1 (not on this Mac)\n", out)
+        self.assertEqual(self.set_rules(), []); self.assertEqual([c[1] for c in self.calls("POST")], ["/servers/42/actions/shutdown"])
+        self.cloud(answers)
+        rc, out = self.run_cli("cloud", "stop", "tokyo", "--yes"); self.assertEqual(rc, 0, out); self.assertNotIn("FIREWALL_SHARED", out)
+        self.assertIn("PORTS_CLOSED=TCP 443, UDP 51820\n", out)
+        # no firewall of its own to close anything in: nothing to ask
+        self.cloud(dict(answers, **{"GET /firewalls/7": hzfw([hzrule("tcp", 22), hzrule("tcp", 443)], servers=(42, 43))}))
+        rc, out = self.run_cli("cloud", "stop", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out); self.assertNotIn("FIREWALL_SHARED", out)
+
+    def test_ssh_s_rule_is_never_touched(self):
+        self.on("hetzner", extra="ALT_PORT=8447\n"); self.put(self.conf + "/tokyo.sub-ports", "22 8447 8446\n")
+        self.ssh([["vpn-sub status", 0, "SUB\ton\t8446\t203.0.113.1\t9\n"], ["vpn-sub disable", 0, ""]])
+        self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22, "VPN Sync: x"), hzrule("tcp", 8447, "VPN Sync: second SSH port"), hzrule("tcp", 8446, "VPN Sync: subscriptions")]),
+                    "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}})
+        rc, out = self.run_cli("sub", "tokyo", "off"); self.assertEqual(rc, 0, out)
+        (left,) = self.set_rules(); self.assertEqual([r["port"] for r in left], ["22", "8447"]); self.assertIn("TCP 22 is how SSH gets in; left as it is", out)
+
+    def test_digitalocean_notes_the_rules_it_adds(self):
+        self.on("digitalocean"); self.ports_moves()
+        fw = {"id": "fb6045f1-cf1d-4ca3-bfac-18832663025b", "name": "vpn", "status": "succeeded", "droplet_ids": [], "tags": ["vpn"],
+              "inbound_rules": [{"protocol": "tcp", "ports": "22", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}, {"protocol": "udp", "ports": "51820", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}
+        fid = fw["id"]
+        added = lambda port: dict(fw, inbound_rules=fw["inbound_rules"] + [{"protocol": "udp", "ports": port, "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}])
+        answers = {"GET /droplets/42": do(tags=["vpn"]), "GET /firewalls?per_page=200&page=1": [page("firewalls", [f], None, "digitalocean") for f in (fw, fw, added("51999"))],
+                   "GET /droplets?per_page=200&page=1": page("droplets", [do(tags=["vpn"])["droplet"]], None, "digitalocean"),
+                   "POST /firewalls/%s/rules" % fid: {"status": 204, "body": None}, "DELETE /firewalls/%s/rules" % fid: {"status": 204, "body": None}}
+        self.cloud(answers)
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+        self.assertEqual([c[2] for c in self.calls("POST")], [{"inbound_rules": [{"protocol": "udp", "ports": "51999", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}])
+        self.assertEqual(self.calls("DELETE"), []); self.assertIn("UDP 51820 is allowed by a rule VPN Sync didn't add; left as it is", out)
+        self.assertEqual(self.get(self.conf + "/cloud-rules"), "digitalocean\t%s\tudp\t51999\n" % fid); self.assertEqual(os.stat(self.conf + "/cloud-rules").st_mode & 0o777, 0o600)
+        # and takes away only those
+        fw["inbound_rules"].append({"protocol": "udp", "ports": "51999", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}})
+        answers["GET /firewalls?per_page=200&page=1"] = [page("firewalls", [f], None, "digitalocean") for f in (fw, fw, added("51777"))]
+        self.ports_moves(); self.ssh([["test -x", 0, ""], ["vpn-set-port", 0, ""], ["vpn-status", 0, STATUS.replace("51820", "51999"), "once"], ["vpn-status", 0, STATUS.replace("51820", "51777")], *self.profiles({"tv": "1"})])
+        self.cloud(answers); rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51777", "--no-snapshot"); self.assertEqual(rc, 0, out)
+        self.assertEqual([c[2] for c in self.calls("DELETE")], [{"inbound_rules": [{"protocol": "udp", "ports": "51999", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}])
+        self.assertEqual(self.get(self.conf + "/cloud-rules"), "digitalocean\t%s\tudp\t51777\n" % fid)
+        # a tag that other droplets have: they're named first
+        answers["GET /droplets?per_page=200&page=1"] = page("droplets", [do(tags=["vpn"])["droplet"], dict(do(tags=["vpn"])["droplet"], id=77, name="web-1")], None, "digitalocean")
+        self.ports_moves("51666"); self.cloud(answers); rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51666", "--no-snapshot"); self.assertEqual(rc, 3, out)
+        self.assertIn("FIREWALL_SHARED=%s\tvpn\tweb-1 (not on this Mac)\n" % fid, out); self.assertEqual(self.calls("POST"), [])
+
+    def test_a_rule_from_only_some_addresses_is_the_owners_at_each(self):
+        """as on Lightsail: allowed is a rule that lets all of IPv4 in; one for exactly the port from only some addresses is left and
+        said (VPN Sync's own, narrowed since, too); one from some addresses for a range says nothing of the port; ::/0 alone gets IPv4"""
+        said = lambda port, frm, fw: "  UDP %s is allowed only from %s in the %s: left as it is. Open it there for everyone if devices elsewhere should connect.\n" % (port, frm, fw)
+        report = [["test -x", 0, ""], ["vpn-report show", 0, "REPORT\t1\nEND\n"], ["vpn-status", 0, STATUS]]
+        # Hetzner
+        self.on("hetzner"); self.ssh(report)
+        fw = hzfw([hzrule("tcp", 22), dict(hzrule("tcp", "1-65535"), source_ips=["10.0.0.0/16"]), dict(hzrule("udp", 51820), source_ips=["::/0"]),
+                   dict(hzrule("udp", 8444), source_ips=["203.0.113.7/32"]), dict(hzrule("udp", 8445, "VPN Sync: TUIC"), source_ips=["198.51.100.0/24"])])
+        answers = {"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": fw, "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}}
+        self.cloud(answers); rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual([r[-1] for r in self.set_rules()], [{"description": "VPN Sync: OpenVPN", "direction": "in", "protocol": "tcp", "port": "443", "source_ips": ["0.0.0.0/0", "::/0"]},
+                                                             {"description": "VPN Sync: WireGuard", "direction": "in", "protocol": "udp", "port": "51820", "source_ips": ["0.0.0.0/0", "::/0"]}])
+        self.assertIn(said(8444, "203.0.113.7/32", "Hetzner firewall “fw-7”"), out); self.assertIn(said(8445, "198.51.100.0/24", "Hetzner firewall “fw-7”"), out)
+        self.cloud(answers); rc, out = self.run_cli("report", "tokyo", "--raw"); self.assertEqual(rc, 0, out)
+        self.assertEqual([l for l in out.splitlines() if l.startswith("FW")], ["FW\topenvpn\ttcp\t443\tclosed", "FW\twireguard\tudp\t51820\tclosed", "FW\thysteria2\tudp\t8444\trestricted", "FW\ttuic\tudp\t8445\trestricted"])
+        self.cloud(answers); rc, out = self.run_cli("cloud", "firewall", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual([l.split("\t")[3:] for l in out.splitlines() if l.startswith("RULE")], [["22", "other", "open"], ["1-65535", "other", "restricted"], ["51820", "other", "open6"], ["8444", "other", "restricted"], ["8445", "vpn-sync", "restricted"]])
+        # with IPv6 on: a port open for IPv4 only gets its IPv6 side
+        self.put(self.conf + "/tokyo.ipv6", "2001:db8::9\n"); self.ssh([["vpn-status", 0, "SNAPSHOT\t1\nPORT\topenvpn\ttcp\t443\n"]])
+        self.cloud(dict(answers, **{"GET /firewalls/7": hzfw([hzrule("tcp", 22), dict(hzrule("tcp", 443), source_ips=["0.0.0.0/0"])])}))
+        rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("Hetzner firewall: opened TCP 443 for IPv6 too (OpenVPN)", out)
+        self.assertEqual([r[-1] for r in self.set_rules()], [{"description": "VPN Sync: OpenVPN", "direction": "in", "protocol": "tcp", "port": "443", "source_ips": ["::/0"]}])
+        # all of IPv4, and only some IPv6 addresses: that IPv6 list is the owner's, left as it is (no ::/0 rule beside it)
+        self.cloud(dict(answers, **{"GET /firewalls/7": hzfw([hzrule("tcp", 22), dict(hzrule("tcp", 443), source_ips=["0.0.0.0/0", "2001:db8::/32"])])}))
+        rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out); self.assertEqual(self.set_rules(), [])
+        self.assertIn("TCP 443 is allowed only from 0.0.0.0/0, 2001:db8::/32 in the Hetzner firewall “fw-7”: left as it is", out)
+        os.remove(self.conf + "/tokyo.ipv6")
+        # a port move to one the owner narrowed: said before anything changes, once; nothing added; the move goes on
+        self.ports_moves(); self.cloud(dict(answers, **{"GET /firewalls/7": hzfw([hzrule("tcp", 22), hzrule("udp", 51820, "VPN Sync: WireGuard"), dict(hzrule("udp", 51999), source_ips=["203.0.113.7/32"])])}))
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+        self.assertEqual(out.count(said(51999, "203.0.113.7/32", "Hetzner firewall “fw-7”")), 1, out)
+        self.assertLess(out.index(said(51999, "203.0.113.7/32", "Hetzner firewall “fw-7”")), out.index("CHANGED="))
+        (closed,) = self.set_rules(); self.assertEqual([r["port"] for r in closed], ["22", "51999"]); self.assertIn("CHANGED=wireguard udp 51999", out)
+        # DigitalOcean
+        self.on("digitalocean"); self.ssh(report)
+        fid = "fb6045f1-cf1d-4ca3-bfac-18832663025b"
+        dofw = {"id": fid, "name": "vpn", "status": "succeeded", "droplet_ids": [42], "tags": [], "inbound_rules": [
+            {"protocol": "tcp", "ports": "22", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}, {"protocol": "tcp", "ports": "all", "sources": {"tags": ["office"]}},
+            {"protocol": "udp", "ports": "51820", "sources": {"addresses": ["::/0"]}},
+            {"protocol": "udp", "ports": "8444", "sources": {"addresses": ["203.0.113.7/32", "198.51.100.0/24", "192.0.2.0/24", "192.0.2.9/32"]}},
+            {"protocol": "udp", "ports": "8445", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}
+        self.cloud({"GET /droplets/42": do(), "GET /firewalls?per_page=200&page=1": page("firewalls", [dofw], None, "digitalocean"), "POST /firewalls/%s/rules" % fid: {"status": 204, "body": None}})
+        rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual([c[2]["inbound_rules"][0]["ports"] for c in self.calls("POST")], ["443", "51820"])
+        self.assertIn(said(8444, "203.0.113.7/32, 198.51.100.0/24, 192.0.2.0/24 and 1 more", "DigitalOcean firewall “vpn”"), out); self.assertIn("UDP 8445 already allowed", out)
+        # Vultr: an open rule for IPv6 isn't added again
+        self.on("vultr", VID); self.ssh(report)
+        vrule = lambda i, t, proto, port, net, size, src="": {"id": i, "ip_type": t, "action": "accept", "protocol": proto, "port": port, "subnet": net, "subnet_size": size, "source": src, "notes": ""}
+        rules = [vrule(1, "v4", "tcp", "22", "0.0.0.0", 0), vrule(2, "v4", "tcp", "443", "", 0, "cloudflare"), vrule(3, "v6", "udp", "51820", "::", 0),
+                 vrule(4, "v4", "udp", "8444", "203.0.113.7", 32), vrule(5, "v4", "udp", "8445", "0.0.0.0", 0), vrule(6, "v6", "udp", "8445", "::", 0)]
+        answers = {"GET /instances/" + VID: vu(group=GID), "GET /firewalls/" + GID: {"firewall_group": {"id": GID, "description": "vpn", "instance_count": 1, "rule_count": 6, "max_rule_count": 50}},
+                   "GET /firewalls/%s/rules?per_page=500" % GID: page("firewall_rules", rules, None, "vultr"), "POST /firewalls/%s/rules" % GID: {"status": 201, "body": {"firewall_rule": {"id": 9}}}}
+        self.cloud(answers); rc, out = self.run_cli("ports", "open", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual([(c[2]["ip_type"], c[2]["port"]) for c in self.calls("POST")], [("v4", "51820")]); self.assertNotIn("open for IPv4 only", out)
+        self.assertIn("  TCP 443 is allowed only from cloudflare in the Vultr firewall “vpn”", out); self.assertIn(said(8444, "203.0.113.7/32", "Vultr firewall “vpn”"), out)
+        self.cloud(answers); rc, out = self.run_cli("report", "tokyo", "--raw"); self.assertEqual(rc, 0, out)
+        self.assertEqual([l for l in out.splitlines() if l.startswith("FW")], ["FW\topenvpn\ttcp\t443\trestricted", "FW\twireguard\tudp\t51820\tclosed", "FW\thysteria2\tudp\t8444\trestricted", "FW\ttuic\tudp\t8445\topen"])
+
+    def test_who_else_a_firewall_guards_is_never_taken_for_nobody(self):
+        """a read that fails is no "no other servers": DigitalOcean's firewalls of a whole account on stdin (more than an
+        argument may hold), a Hetzner label selector, a Vultr group whose count isn't there"""
+        # DigitalOcean: another firewall of the account with a name longer than an argument may be
+        self.on("digitalocean"); self.ports_moves()
+        fid = "fb6045f1-cf1d-4ca3-bfac-18832663025b"
+        fw = {"id": fid, "name": "vpn", "status": "succeeded", "droplet_ids": [], "tags": ["vpn"], "inbound_rules": [{"protocol": "tcp", "ports": "22", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}
+        big = {"id": "0b6045f1-cf1d-4ca3-bfac-18832663025c", "name": "x" * (1100 * 1024), "status": "succeeded", "droplet_ids": [99], "tags": [], "inbound_rules": []}
+        self.cloud({"GET /droplets/42": do(tags=["vpn"]), "GET /firewalls?per_page=200&page=1": page("firewalls", [fw, big], None, "digitalocean"),
+                    "GET /droplets?per_page=200&page=1": page("droplets", [do(tags=["vpn"])["droplet"], dict(do(tags=["vpn"])["droplet"], id=77, name="web-1")], None, "digitalocean"),
+                    "POST /firewalls/%s/rules" % fid: {"status": 204, "body": None}})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 3, out[-2000:])
+        self.assertIn("FIREWALL_SHARED=%s\tvpn\tweb-1 (not on this Mac)\n" % fid, out); self.assertEqual(self.calls("POST"), [])
+        # Hetzner: a label selector guards whatever has the label, those to come too, even when today it is only this server
+        self.on("hetzner"); self.ports_moves()
+        self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22)], servers=(), selector=("env=vpn", (42,))),
+                    "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 3, out)
+        self.assertIn("FIREWALL_SHARED=7\tfw-7\tservers labelled env=vpn\n", out); self.assertEqual(self.set_rules(), [])
+        self.assertEqual(self.asked(), ["GET /servers/42", "GET /firewalls/7"])         # (no other server to name)
+        # Vultr: a group that doesn't say how many it guards
+        self.on("vultr", VID); self.ports_moves()
+        self.cloud({"GET /instances/" + VID: vu(group=GID), "GET /firewalls/" + GID: {"firewall_group": {"id": GID, "description": "vpn", "rule_count": 1}},
+                    "GET /firewalls/%s/rules?per_page=500" % GID: page("firewall_rules", [], None, "vultr")})
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 1, out)
+        self.assertIn("couldn't read tokyo's Vultr firewall (an answer this doesn't understand); nothing changed", out); self.assertEqual(self.calls("POST"), [])
+
+    def test_uninstalls_yes_is_its_own_and_never_a_shared_firewalls(self):
+        """the apps and the menu always pass --yes to server uninstall: a firewall that guards others too keeps its ports, and says so"""
+        self.on("hetzner"); self.put(self.conf + "/tokyo.sub-ports", " 80 8446\n"); self.put(self.conf + "/tokyo.ssh-port", "8447\n")
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, "What goes:\n"], ["vpn-status", 0, "SNAPSHOT\t1\n"], ["vpn-uninstall", 0, "gone\n"]])
+        fw = hzfw([hzrule("tcp", 22), hzrule("tcp", 80, "VPN Sync: subscriptions"), hzrule("tcp", 8446, "VPN Sync: subscriptions"), hzrule("tcp", 8447, "VPN Sync: second SSH port")], servers=(42, 43))
+        self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": fw, "GET /servers?per_page=50&page=1": page("servers", [hz()["server"], dict(hz()["server"], id=43, name="web-1")]),
+                    "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}})
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.set_rules(), []); self.assertIn("FIREWALL_SHARED=7\tfw-7\tweb-1 (not on this Mac)\n", out)
+        self.assertIn("Hetzner firewall: TCP 8446 left open (close it in the Hetzner console if nothing else needs it)", out); self.assertNotIn("again with --yes", out)
+        # (VPNSYNC_YES, given on purpose, is a yes)
+        self.put(self.conf + "/tokyo.sub-ports", "8446\n")
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes", more={"VPNSYNC_YES": "1"}); self.assertEqual(rc, 0, out); self.assertEqual(len(self.set_rules()), 1)
+
+    def test_the_stand_in_refuses_what_a_provider_would(self):
+        """the stand-in's own check: bodies of a shape a provider refuses are refused here too, and noted"""
+        def send(method, url, body):
+            r = subprocess.run([FAKE + "/curl", "-X", method, "--data-binary", json.dumps(body), "-w", "\n%{http_code}", url], input="",
+                               stdout=subprocess.PIPE, universal_newlines=True, env=dict(os.environ, FAKE=self.fake))
+            return r.stdout.rsplit("\n", 1)[-1]
+        hz_, do_, vu_ = "https://api.hetzner.cloud/v1/firewalls/7/actions/set_rules", "https://api.digitalocean.com/v2/firewalls/x/rules", "https://api.vultr.com/v2/firewalls/x/rules"
+        ok = [(hz_, {"rules": [{"direction": "in", "protocol": "tcp", "port": "22", "source_ips": ["0.0.0.0/0"]}, {"direction": "out", "protocol": "icmp", "destination_ips": ["::/0"]}]}),
+              (do_, {"inbound_rules": [{"protocol": "udp", "ports": "51820", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}),
+              (vu_, {"ip_type": "v6", "protocol": "udp", "subnet": "::", "subnet_size": 0, "port": "51820", "notes": "x"})]
+        bad = [(hz_, [{"direction": "in", "protocol": "tcp", "port": "22", "source_ips": ["0.0.0.0/0"]}]), (hz_, {"rules": [], "more": 1}),
+               (hz_, {"rules": [{"direction": "in", "protocol": "tcp", "port": "22"}]}), (hz_, {"rules": [{"direction": "up", "protocol": "tcp", "port": "22", "source_ips": ["0.0.0.0/0"]}]}),
+               (hz_, {"rules": [{"direction": "in", "protocol": "udp", "source_ips": ["0.0.0.0/0"]}]}), (hz_, {"rules": [{"direction": "in", "protocol": "tcp", "port": "22", "source_ips": ["0.0.0.0/0"], "id": 1}]}),
+               (do_, {"inbound_rules": [{"protocol": "udp", "ports": "1", "sources": ["0.0.0.0/0"]}]}), (do_, {"inbound_rules": [{"protocol": "udp", "ports": "1", "sources": {"ips": ["0.0.0.0/0"]}}]}),
+               (do_, {"inbound_rules": [{"protocol": "udp", "ports": "1"}]}), (do_, {"rules": []}), (do_, {}),
+               (vu_, {"ip_type": "v5", "protocol": "udp", "subnet": "::", "subnet_size": 0}), (vu_, {"ip_type": "v4", "protocol": "udp", "subnet": "0.0.0.0", "subnet_size": "0"}),
+               (vu_, {"ip_type": "v4", "protocol": "udp", "subnet": "0.0.0.0"}), (vu_, {"ip_type": "v4", "protocol": "udp", "subnet": "0.0.0.0", "subnet_size": 0, "note": "x"})]
+        self.assertEqual([send("POST", u, b) for u, b in ok], ["404"] * 3)
+        self.assertEqual([send("POST", u, b) for u, b in bad], ["422"] * len(bad))
+        self.assertEqual(len(self.get(self.fake + "/cloud.bad").splitlines()), len(bad)); os.remove(self.fake + "/cloud.bad")
+
+    def test_a_firewall_given_to_tags_without_the_droplets_listed_guards_others(self):
+        """CFW_PY itself: a firewall given to tags whose droplets weren't listed names them among the others"""
+        code = re.search(r"\nCFW_PY='\n(.*?)\n'\n", self.get(CLI), re.S).group(1)
+        fw = {"id": "fb6045f1-cf1d-4ca3-bfac-18832663025b", "name": "vpn", "droplet_ids": [], "tags": ["web", "vpn"], "inbound_rules": []}
+        r = subprocess.run(["/usr/bin/python3", "-I", "-c", code, "digitalocean", "42", "", ""], input=json.dumps(do(tags=["vpn"])) + json.dumps([fw]),
+                           stdout=subprocess.PIPE, universal_newlines=True, check=True)
+        self.assertEqual(json.loads(r.stdout)["firewalls"][0]["others"], ["droplets tagged vpn, web"])
+
+    def test_digitalocean_takes_away_only_the_rule_as_it_added_it(self):
+        """a note is a rule VPN Sync added only while that rule is as it added it; a DELETE has that rule in it and nothing else"""
+        self.on("digitalocean")
+        fid = "fb6045f1-cf1d-4ca3-bfac-18832663025b"
+        mine = {"protocol": "udp", "ports": "51820", "sources": {"addresses": ["::/0", "0.0.0.0/0"]}}
+        owners = {"protocol": "udp", "ports": "51820", "sources": {"addresses": ["198.51.100.4/32"], "tags": ["office"]}}
+        for rules, deleted in (([mine, owners], [{"inbound_rules": [{"protocol": "udp", "ports": "51820", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}]}]),
+                               ([owners], []), ([dict(mine, sources={"addresses": ["0.0.0.0/0", "::/0"], "droplet_ids": [77]})], [])):
+            fw = {"id": fid, "name": "vpn", "status": "succeeded", "droplet_ids": [42], "tags": [],
+                  "inbound_rules": [{"protocol": "tcp", "ports": "22", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}] + rules}
+            added = dict(fw, inbound_rules=fw["inbound_rules"] + [{"protocol": "udp", "ports": "51999", "sources": {"addresses": ["0.0.0.0/0", "::/0"]}}])
+            self.put(self.conf + "/cloud-rules", "digitalocean\t%s\tudp\t51820\ndigitalocean\t%s\ttcp\t443\n" % (fid, "0b6045f1-cf1d-4ca3-bfac-18832663025c"))
+            self.ports_moves(); self.cloud({"GET /droplets/42": do(), "GET /firewalls?per_page=200&page=1": [page("firewalls", [f], None, "digitalocean") for f in (fw, fw, added)],
+                                            "POST /firewalls/%s/rules" % fid: {"status": 204, "body": None}, "DELETE /firewalls/%s/rules" % fid: {"status": 204, "body": None}})
+            rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+            self.assertEqual([c[2] for c in self.calls("DELETE")], deleted, rules)
+            # (the notes of rules that are no longer as they were added, and of firewalls that are gone, are dropped)
+            self.assertEqual(self.get(self.conf + "/cloud-rules"), "digitalocean\t%s\tudp\t51999\n" % fid)
+            if not deleted: self.assertIn("UDP 51820 is allowed by a rule VPN Sync didn't add; left as it is", out)
+
+    def test_vultr_adds_a_rule_for_each_kind_of_address(self):
+        self.on("vultr", VID); self.ports_moves()
+        rules = [{"id": 1, "ip_type": "v4", "action": "accept", "protocol": "tcp", "port": "22", "subnet": "0.0.0.0", "subnet_size": 0, "source": "", "notes": ""},
+                 {"id": 2, "ip_type": "v4", "action": "accept", "protocol": "udp", "port": "51820", "subnet": "0.0.0.0", "subnet_size": 0, "source": "", "notes": "VPN Sync: WireGuard"},
+                 {"id": 3, "ip_type": "v6", "action": "accept", "protocol": "udp", "port": "51820", "subnet": "::", "subnet_size": 0, "source": "", "notes": "VPN Sync: WireGuard"}]
+        answers = {"GET /instances/" + VID: vu(group="5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c"), "GET /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c": {"firewall_group": {"id": "5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c", "description": "vpn", "instance_count": 1, "rule_count": 3, "max_rule_count": 50}},
+                   "GET /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules?per_page=500": page("firewall_rules", rules, None, "vultr"), "POST /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules": {"status": 201, "body": {"firewall_rule": {"id": 4}}},
+                   "DELETE /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules/2": {"status": 204, "body": None}, "DELETE /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules/3": {"status": 204, "body": None}}
+        self.cloud(answers)
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+        self.assertEqual([c[2] for c in self.calls("POST")], [{"ip_type": "v4", "protocol": "udp", "subnet": "0.0.0.0", "subnet_size": 0, "port": "51999", "notes": "VPN Sync: WireGuard"},
+                                                              {"ip_type": "v6", "protocol": "udp", "subnet": "::", "subnet_size": 0, "port": "51999", "notes": "VPN Sync: WireGuard"}])
+        self.assertEqual([c[1] for c in self.calls("DELETE")], ["/firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules/2", "/firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c/rules/3"])
+        # a group of several instances: refused without a yes, the others named
+        answers["GET /firewalls/5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c"]["firewall_group"]["instance_count"] = 3
+        answers["GET /instances?per_page=500"] = page("instances", [vu(group="5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c")["instance"], dict(vu(group="5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c")["instance"], id="9c1d0e2f-0000-4000-8000-00000000000a", label="lab-1")], None, "vultr")
+        self.ports_moves(); self.cloud(answers); rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 3, out)
+        self.assertIn("FIREWALL_SHARED=5e3c6c1a-8d2f-4b7e-9a1c-2f4d6e8a0b1c\tvpn\tlab-1 (not on this Mac), 1 more\n", out); self.assertEqual(self.calls("POST"), [])
+        # with VPNSYNC_YES as with --yes
+        self.ports_moves(); self.cloud(answers); rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot", more={"VPNSYNC_YES": "1"}); self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.calls("POST")), 2)
+
+    def test_the_report_has_the_firewall(self):
+        self.on("hetzner")
+        self.ssh([["test -x", 0, ""], ["vpn-report show", 0, "REPORT\t1\nEND\n"], ["vpn-status", 0, STATUS]])
+        self.cloud({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22), hzrule("tcp", 443), hzrule("udp", 8000, None) | {"port": "8000-8500"}])})
+        rc, out = self.run_cli("report", "tokyo", "--raw"); self.assertEqual(rc, 0, out)
+        self.assertEqual([l for l in out.splitlines() if l.startswith("FW")], ["FW\topenvpn\ttcp\t443\topen", "FW\twireguard\tudp\t51820\tclosed", "FW\thysteria2\tudp\t8444\topen", "FW\ttuic\tudp\t8445\topen"])
+        self.assertTrue(out.endswith("END\n"))
 
 
 class Other(CLI_):
@@ -1339,7 +2460,7 @@ class Backup(CLI_):
     def test_every_server_into_one_folder(self):
         self.server("tokyo"); self.server("usa"); self.ssh([["vpn-backup create", 0, "@" + self.archive()]])
         rc, out = self.run_cli("backups"); self.assertEqual(rc, 0, out)
-        self.assertIn("No folder for backups yet", out); self.assertIn("No passphrase in the Keychain yet: vpn-sync backups passphrase", out)
+        self.assertIn("No folder for backups yet", out); self.assertIn("No passphrase in %s yet: vpn-sync backups passphrase" % SECRET_IN, out)
         self.assertRegex(out, r"tokyo +no backup yet\n"); self.assertEqual(self.log("ssh"), [])
         rc, out = self.run_cli("backups", "now"); self.assertNotEqual(rc, 0); self.assertIn("no folder for backups yet", out)
         rc, out = self.run_cli("backups", "now", "--folder", self.home + "/nowhere"); self.assertNotEqual(rc, 0); self.assertIn("isn't there", out)
@@ -1428,8 +2549,9 @@ class Backup(CLI_):
         # without a passphrase, what runs by itself asks for nothing
         os.remove(self.fake + "/keychain-vpn-sync-backups"); self.run_cli("backups", "set", "--every", "week")
         self.put(self.conf + "/backups.json", json.dumps(dict(plan(), results={})))
-        rc, out = self.run_cli("backups", "now", "--due", stdin=pw + "\n"); self.assertEqual(rc, 1); self.assertIn("no passphrase for backups in this Mac's Keychain: vpn-sync backups passphrase", out)
+        rc, out = self.run_cli("backups", "now", "--due", stdin=pw + "\n"); self.assertEqual(rc, 1); self.assertIn("no passphrase for backups in %s: vpn-sync backups passphrase" % SECRET_MINE, out)
 
+    @MAC_ONLY
     def test_by_itself_is_launchds(self):
         self.server("tokyo"); d = self.folder(); agent = self.home + "/Library/LaunchAgents/com.vpnsync.backups.plist"
         for ready, why in ((lambda: None, "no folder for backups yet"), (lambda: self.run_cli("backups", "set", "--folder", d), "say how often first"),
@@ -1444,6 +2566,14 @@ class Backup(CLI_):
         self.assertEqual([l.split("\t")[0] for l in self.log("launchctl")], ["bootout", "bootstrap"]); self.assertEqual(self.log("launchctl")[1].split("\t")[2], agent)
         self.assertIn("also while the Mac app is closed", self.run_cli("backups")[1]); self.assertIn("on:", self.run_cli("backups", "auto", "status")[1])
         rc, out = self.run_cli("backups", "auto", "off"); self.assertEqual(rc, 0, out); self.assertFalse(os.path.exists(agent)); self.assertEqual(self.log("launchctl")[-1].split("\t")[0], "bootout")
+
+    def test_a_stopped_server_on_another_cloud(self):
+        self.server("tokyo", extra="PROVIDER=hetzner\nPROVIDER_ID=42\n"); self.put(self.fake + "/keychain-vpn-sync-hetzner", TOKENS["hetzner"])
+        self.ssh([["vpn-backup create", 0, "@" + self.archive()]]); self.put(self.fake + "/keychain-vpn-sync-backups", self.PW)
+        self.run_cli("backups", "set", "--folder", self.folder(), "--every", "day")
+        self.put(self.fake + "/cloud.json", json.dumps({"GET /servers/42": hz("off")}))
+        n = len(self.log("ssh")); self.assertEqual(self.run_cli("backups", "now", "--due"), (0, "")); self.assertEqual(len(self.log("ssh")), n)
+        self.assertEqual([json.loads(l)[1] for l in self.log("cloud")], ["/servers/42"])
 
     def test_a_stopped_server_and_the_backup_just_made(self):
         self.server("tokyo", region="ap-northeast-1"); self.ssh([["vpn-backup create", 0, "@" + self.archive()]]); self.put(self.fake + "/keychain-vpn-sync-backups", self.PW)
@@ -1461,6 +2591,7 @@ class Backup(CLI_):
         rc, out = self.run_cli("backups", "now", "--due"); self.assertEqual(rc, 0, out); new = plan()["results"]["tokyo"]["file"]
         self.assertEqual(sorted(os.listdir(d)), sorted([new, "VPNSync-tokyo-2099-01-02-0900.vpnbackup", "notes.txt"])); self.assertNotIn("2099", new)
 
+    @MAC_ONLY
     def test_on_already_stays_on(self):
         self.server("tokyo"); d = self.folder(); self.put(self.fake + "/keychain-vpn-sync-backups", self.PW)
         self.run_cli("backups", "set", "--folder", d, "--every", "day")
@@ -1619,9 +2750,9 @@ class Calls(CLI_):
         """what the server's shell makes of it"""
         assert tool in cmd, cmd
         out = []
-        for sh in ("/bin/sh", "/bin/bash", "/bin/zsh"):
+        for sh in [x for x in ("/bin/sh", "/bin/bash", "/bin/zsh") if os.path.exists(x)]:
             out.append(subprocess.run([sh, "-c", cmd.replace("/usr/local/sbin/" + tool, "printf '%s\\0'")], stdout=subprocess.PIPE, check=True, env={"PATH": "/usr/bin:/bin"}).stdout.decode().split("\0")[:-1])
-        self.assertEqual(out[0], out[1]); self.assertEqual(out[0], out[2])
+        for other in out[1:]: self.assertEqual(out[0], other)
         return out[0]
 
 
@@ -1754,10 +2885,10 @@ class Devices(Calls):
         self.assertEqual(self.run_cli("prefs", "warn", "off")[0], 0); self.assertNotIn("near its limit", self.run_cli("limit", "tokyo", "old")[1])
         for name, key in (("notify", "notify"), ("limit-notify", "limitAlerts"), ("menubar", "menuBarLimits"), ("live", "monitoring")):
             rc, out = self.run_cli("prefs", name, "off"); self.assertEqual(rc, 0, out); self.assertIn(": off. The app has it after it's opened again.", out)
-            self.assertIs(json.loads(self.get(self.fake + "/defaults.json"))["local.vpn-sync"][key], False)
-            self.assertEqual(self.run_cli("prefs", name, "on")[0], 0); self.assertIs(json.loads(self.get(self.fake + "/defaults.json"))["local.vpn-sync"][key], True)
+            self.assertIs(self.saved()[key], False)
+            self.assertEqual(self.run_cli("prefs", name, "on")[0], 0); self.assertIs(self.saved()[key], True)
             for bad in ((), ("maybe",), ("on", "x")): self.assertEqual(self.run_cli("prefs", name, *bad)[0], 1, (name, bad))
-        self.assertEqual(json.loads(self.get(self.fake + "/defaults.json"))["local.vpn-sync"]["usageWarnAt"], 0)
+        self.assertEqual(self.saved()["usageWarnAt"], 0)
         self.run_cli("prefs", "notify", "off"); out = self.run_cli("prefs")[1]
         for line in ("Warns        only when a limit is reached", "Notifies     off; about limits: on", "Menu bar     limits on", "Live         on"): self.assertIn(line, out)
         for bad in ((), ("60",), ("80", "x")): self.assertEqual(self.run_cli("prefs", "warn", *bad)[0], 1, bad)
@@ -1833,8 +2964,9 @@ class Upkeep(Calls):
         self.assertNotEqual(self.run_cli("update", "tokyo", "tools", "x")[0], 0)
 
     def test_what_isnt_counted_is_said(self):
-        self.ssh([["vpn-usage report", 0, "USAGEAT\t1\t2026-11-30\nUSAGE\ttv\t1\t1\t1\t1\nUNCOUNTED\ttuic\nUNCOUNTED\thysteria2\n"], ["test -x", 0, ""]])
-        rc, out = self.run_cli("usage", "tokyo"); self.assertIn("(not counted: tuic, hysteria2)", out)
+        self.ssh([["vpn-usage report", 0, "USAGEAT\t1\t2026-11-30\nUSAGE\ttv\t1\t1\t1\t1\nUNCOUNTED\treality\nUNCOUNTED\ttuic\nUNCOUNTED\thysteria2\nUNCOUNTED\tmine\n"], ["test -x", 0, ""]])
+        rc, out = self.run_cli("usage", "tokyo"); self.assertIn("(not counted: reality, mine)", out)
+        self.assertIn("(counted when counting is switched on: tuic, hysteria2; vpn-sync addon tokyo count on)", out)
 
     def test_bad_arguments_and_old_tools(self):
         for bad in (("apply",), ("apply", "nginx"), ("apply", "xray;id"), ("status", "x"), ("check", "x"), ("nope",)):
@@ -2228,7 +3360,7 @@ class Networks(Calls):
         self.ssh([["test -x", 0, ""], ["vpn-report networks", 0, self.TEXT]]); self.run_cli("networks", "tokyo")
         cmd = self.cmds("vpn-report networks")[0].replace("/usr/local/sbin/vpn-report", "printf '%s '")
         for client, want in (("198.51.100.7 5022 22", "198.51.100.7"), ("2001:db8::1 1 22", "2001:db8::1"), (None, "x")):
-            for sh in ("/bin/sh", "/bin/bash", "/bin/zsh"):
+            for sh in [x for x in ("/bin/sh", "/bin/bash", "/bin/zsh") if os.path.exists(x)]:
                 env = {"PATH": "/usr/bin:/bin"}
                 if client: env["SSH_CLIENT"] = client
                 self.assertEqual(subprocess.run([sh, "-c", cmd], stdout=subprocess.PIPE, universal_newlines=True, env=env).stdout, "networks --at %s " % want)
@@ -2706,7 +3838,7 @@ class Menus(CLI_):
             # options that are there or not: space ticks them
             t.keys("left"); t.expect("tokyo › Devices"); t.keys("left"); self.assertIn("  ▸ Devices ›", t.expect("q quit")); t.keys("/", "p", "o", "r", "t", "s", "enter", "enter"); t.expect("What it listens on")
             t.keys("/", "w", "i", "r", "e", "enter", "enter"); t.expect("The new port"); t.keys("5", "1", "8", "2", "1", "enter"); ticks = t.expect("space tick")
-            self.assertIn("  [ ] --no-firewall ", ticks); self.assertIn("  [ ] --no-snapshot ", ticks); self.assertIn("leave the Lightsail firewall to you", ticks)
+            self.assertIn("  [ ] --no-firewall ", ticks); self.assertIn("  [ ] --no-snapshot ", ticks); self.assertIn("leave the provider's firewall to you", ticks)
             t.keys("down", " "); self.assertIn("  [x] --no-snapshot ", t.expect("space tick")); t.keys("enter"); t.expect("Move WireGuard?"); t.keys("y")
             self.assertIn("$ vpn-sync ports set tokyo wireguard 51821 --no-snapshot\n", t.expect("any key goes back"))
         finally: t.close()
@@ -2834,8 +3966,10 @@ class Taken(CLI_):
 
     # A list of words in the app that begins like a command and isn't one by itself: why.
     NOT_BY_ITSELF = {
-        '"update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups", "ddns"': "the words an older vpn-sync doesn't know",
+        '"update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups", "ddns", "ipv6", "cloud"': "the words an older vpn-sync doesn't know",
         '"ports", "fallback"': "compared with the first words of a step", '"ports", "set"': "compared with the first words of a step",
+        '"ports", "open"': "compared with the first words of a command, for a shared firewall's question",
+        '"server", "install"': "compared with the first words of a command, for a shared firewall's question",
         '"reality"': "a list of VPNs", '"status"': "the second word of update, after the server",
     }
     # One that goes on: what the app puts after it, at the least.
@@ -2849,19 +3983,21 @@ class Taken(CLI_):
     VALUES = {"s": "tokyo", "server": "tokyo", "srv": "tokyo", "a.server": "tokyo", "target.server": "tokyo", "old": "tokyo", "new": "kyoto", "device": "tv", "target.device": "tv",
               "other": "osaka", "id": "hysteria2", "a.id": "hysteria2", "p.id": "xray", "kind": "ntfy", "lang": "en", "person": "Alex", 'person ?? "none"': "none", "String(p)": "2222",
               "String(hours)": "12", "String(watchInterval)": "5", "String(dns)": "1", "client": "tv", 'names.joined(separator: ",")': "tv9", "what": "status", "a.vpn": "openvpn",
-              "a.action": "restart", "arg(ovpnPort)": "1194", "ovpnProto": "udp", "arg(wgPort)": "51821", "arg(realityPort)": "8443", "fbProto": "udp", "arg(fbPort)": "1195",
+              "a.action": "restart", "action": "on", "arg(ovpnPort)": "1194", "ovpnProto": "udp", "arg(wgPort)": "51821", "arg(realityPort)": "8443", "fbProto": "udp", "arg(fbPort)": "1195",
               "arg(xhPort)": "8448", "siteTyped": "www.microsoft.com", "curOVPNPort": "1194", "curOVPNProto": "udp", "curWGPort": "51820", "info.port": "22", "port": "22",
               "a.down": "20", "a.up": "5", "InternetHours(rules: rules).spec": "1-5 07:00-22:00", 'ServerText.clean(text) ?? ""': "Desk",
-              "name.trimmingCharacters(in: .whitespaces)": "Mine", "ip": "203.0.113.9"}
+              "name.trimmingCharacters(in: .whitespaces)": "Mine", "ip": "203.0.113.9", "p.rawValue": "hetzner", "provider.rawValue": "vultr"}
 
     def test_every_command_line_in_the_app(self):
         """Each list of words the Mac app's code hands to vpn-sync, with an example for what it works out."""
         f, d = self.samples(); app = os.path.join(HERE, "..", "app"); src = self.get(CLI)
         commands = set(re.search(r'^COMMANDS="([^"]*)"', src, re.M).group(1).split()) | {"--check", "--add", "--remove", "--ip"}
         seen, ran, alone, missing = set(), 0, set(), set()
-        for n in sorted(os.listdir(app)):
-            if not n.endswith(".swift") or n == "make-icon.swift": continue
-            text = MacApp.code(self.get(os.path.join(app, n)))
+        # (and what the app runs again after a question about a shared firewall, worked out in shared code)
+        files = [os.path.join(app, n) for n in sorted(os.listdir(app)) if n.endswith(".swift") and n != "make-icon.swift"]
+        for path in files + [os.path.join(HERE, "..", "shared", "SharedFirewall.swift")]:
+            n = os.path.basename(path)
+            text = MacApp.code(self.get(path))
             for m in re.finditer(r"\[([^\[\]\n]*)\]", text):
                 body = m.group(1).strip()
                 if not body or '":' in body or body in seen: continue
@@ -2905,7 +4041,7 @@ class Taken(CLI_):
         for n in sorted(os.listdir(app)):
             if n.endswith(".swift") and n != "make-icon.swift":
                 for o in set(re.findall(r'"(--[a-z][a-z-]+)"', MacApp.code(self.get(os.path.join(app, n))))):
-                    if o not in ("--probe", "--export", "--no-ssh", "--running", "--quit"): self.assertIn(o, options, "%s says %s" % (n, o))
+                    if o not in ("--probe", "--export", "--no-ssh", "--running", "--quit", "--token"): self.assertIn(o, options, "%s says %s" % (n, o))
 
 
 class MacApp(unittest.TestCase):
@@ -2992,6 +4128,228 @@ class MacApp(unittest.TestCase):
             self.assertTrue(words in self.app, words)
         tools = self.read(os.path.join(HERE, "..", "app", "Tools.swift"))
         for item in ("Check Setup…", "Sync All Servers", "Check All Servers", "Command History…", "Open Menus in Terminal", "Command Reference…", "Set Up Tab Completion for zsh"): self.assertTrue('"%s"' % item in tools, item)
+
+@unittest.skipUnless(LINUX, "what only Linux does")
+class Linux(CLI_):
+    """What the command does on Linux where a Mac does something else: where secrets and settings are kept, the hourly backups,
+    what is about the Mac's own apps, the clipboard, notifications, dates. (Everything else is the tests of the other classes.)"""
+    AWS_ID, AWS_SECRET = "AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+    DOCTOR = {"VPNSYNC_NO_LATEST": "1"}
+    PW, folder = Backup.PW, Backup.folder
+
+    def path_without(self, *names):
+        """A PATH of the stand-ins and the system's programs, but for these."""
+        d = tempfile.mkdtemp(dir=self.tmp.name, prefix="path-without-")
+        for src in (FAKE, "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"):
+            if not os.path.isdir(src): continue
+            for n in os.listdir(src):
+                p = os.path.join(src, n)
+                if n in names or os.path.lexists(os.path.join(d, n)) or os.path.isdir(p) or not os.access(p, os.X_OK): continue
+                os.symlink(p, os.path.join(d, n))
+        return d
+
+    def aws_set(self, **more):
+        return self.run_cli("aws", "set", stdin="%s\n%s\n" % (self.AWS_ID, self.AWS_SECRET), more=more)
+
+    def mode(self, path): return os.stat(path).st_mode & 0o777
+
+    def test_secrets_are_in_the_keyring_when_secret_tool_answers(self):
+        rc, out = self.aws_set(); self.assertEqual(rc, 0, out); self.assertIn("saved Lightsail access key %s to the keyring" % self.AWS_ID, out)
+        self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-lightsail"), self.AWS_SECRET); self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-lightsail.account"), self.AWS_ID)
+        self.assertFalse(os.path.exists(self.conf + "/secrets"))
+        log = "\n".join(self.log("secret-tool")); self.assertNotIn(self.AWS_SECRET, log)           # (on stdin: never in the arguments)
+        self.assertIn("store --label=VPN Sync Lightsail access service vpn-sync-lightsail account " + self.AWS_ID, log)
+        rc, out = self.run_cli("aws", "status"); self.assertEqual(rc, 0, out); self.assertEqual(out.splitlines()[:2], ["KEY=" + self.AWS_ID, "STORE=secret-tool"])
+        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  secrets are kept in the desktop's keyring (secret-tool) (recorded in %s/secret-store;" % self.conf, out); self.assertIn("  ok  an AWS key, for Lightsail\n", out)
+        rc, out = self.run_cli("aws", "remove"); self.assertEqual(rc, 0, out); self.assertIn("removed the Lightsail key from the keyring", out)
+        self.assertFalse(os.path.exists(self.fake + "/keychain-vpn-sync-lightsail")); self.assertIn("KEY=none", self.run_cli("aws", "status")[1])
+        rc, out = self.run_cli("aws", "remove"); self.assertEqual((rc, out), (0, "no Lightsail key saved\n"))
+
+    def test_secrets_are_files_when_secret_tool_does_not_answer(self):
+        self.put(self.fake + "/secret-tool.down", "")
+        rc, out = self.aws_set(); self.assertEqual(rc, 0, out); self.assertIn("saved Lightsail access key %s to the secrets folder" % self.AWS_ID, out)
+        f, d = self.conf + "/secrets/vpn-sync-lightsail", self.conf + "/secrets"
+        self.assertEqual(self.get(f), self.AWS_ID + "\n" + self.AWS_SECRET + "\n"); self.assertEqual((self.mode(f), self.mode(d)), (0o600, 0o700))
+        self.assertEqual(os.listdir(d), ["vpn-sync-lightsail"]); self.assertEqual([l for l in self.log("secret-tool") if "store" in l or self.AWS_SECRET in l], [])
+        self.assertEqual(self.run_cli("aws", "status")[1].splitlines()[:2], ["KEY=" + self.AWS_ID, "STORE=file"])
+        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  secrets are kept in files under %s, as protected as an SSH key (recorded in " % d, out)
+        self.assertEqual(self.get(self.conf + "/secret-store"), "file\n"); self.assertIn("  ok  an AWS key, for Lightsail\n", out)
+        self.assertEqual(self.aws_set()[0], 0); self.assertEqual(os.listdir(d), ["vpn-sync-lightsail"])                # (replaced, not added)
+        rc, out = self.run_cli("aws", "remove"); self.assertEqual(rc, 0, out); self.assertIn("removed the Lightsail key from the secrets folder", out); self.assertEqual(os.listdir(d), [])
+        rc, out = self.run_cli("aws", "set", stdin="%s\nshort\n" % self.AWS_ID); self.assertEqual(rc, 1); self.assertEqual(os.listdir(d), [])
+
+    def test_secrets_are_files_when_asked_and_when_secret_tool_is_not_installed(self):
+        self.assertEqual(self.aws_set(VPNSYNC_SECRET_STORE="file")[0], 0)
+        self.assertEqual(self.log("secret-tool"), []); self.assertTrue(os.path.exists(self.conf + "/secrets/vpn-sync-lightsail")); self.assertFalse(os.path.exists(self.fake + "/keychain-vpn-sync-lightsail"))
+        os.remove(self.conf + "/secrets/vpn-sync-lightsail"); path = self.path_without("secret-tool")
+        self.assertFalse(os.path.exists(path + "/secret-tool")); self.assertTrue(os.path.exists(path + "/ssh"))
+        rc, out = self.aws_set(PATH=path); self.assertEqual(rc, 0, out); self.assertIn("to the secrets folder", out); self.assertEqual(self.log("secret-tool"), [])
+        rc, out = self.run_cli("doctor", more=dict(self.DOCTOR, PATH=path)); self.assertIn("  ok  secrets are kept in files under ", out); self.assertNotIn("secret-tool is installed", out)
+
+    LOCKED = ("vpn-sync: the keyring doesn't answer (it is locked, or there is no desktop session here): unlock it and run this again, "
+              "or keep secrets in files from now on: VPNSYNC_SECRET_STORE=file vpn-sync …\n")
+
+    def test_the_store_the_first_secret_went_to_is_kept(self):
+        """the first secret saved records where; a recorded keyring that doesn't answer stops a command that needs a secret
+        with one line, and never sends it to the files; VPNSYNC_SECRET_STORE records another"""
+        rec = self.conf + "/secret-store"
+        self.assertEqual(self.run_cli("server", "list")[0], 0); self.assertFalse(os.path.exists(rec))
+        rc, out = self.aws_set(); self.assertEqual(rc, 0, out); self.assertEqual((self.get(rec), self.mode(rec)), ("secret-tool\n", 0o600))
+        self.put(self.fake + "/secret-tool.down", "")
+        rc, out = self.run_cli("cloud", "token", "status"); self.assertEqual((rc, out), (1, self.LOCKED))
+        rc, out = self.run_cli("cloud", "token", "set", "hetzner", stdin=TOKENS["hetzner"] + "\n"); self.assertEqual((rc, out), (1, self.LOCKED))
+        self.assertFalse(os.path.exists(self.conf + "/secrets"))
+        # (from inside the $(…) of a $(…): the command ends there, with nothing more said)
+        self.server("tokyo", extra="PROVIDER=hetzner\nPROVIDER_ID=42\n"); self.put(self.fake + "/keychain-vpn-sync-hetzner", TOKENS["hetzner"])
+        rc, out = self.run_cli("cloud", "ip", "tokyo"); self.assertEqual((rc, out), (1, self.LOCKED)); self.assertEqual(self.log("cloud"), [])
+        rc, out = self.run_cli("doctor", more=self.DOCTOR)
+        self.assertIn("  !!  secrets are kept in the desktop's keyring (secret-tool; recorded in %s), and it doesn't answer: unlock it" % rec, out); self.assertNotIn("AWS key", out)
+        self.assertEqual(self.run_cli("server", "list")[0], 0)                  # (what needs no secret works)
+        # another, asked for: recorded from then on
+        rc, out = self.aws_set(VPNSYNC_SECRET_STORE="file"); self.assertEqual(rc, 0, out); self.assertIn("to the secrets folder", out); self.assertEqual(self.get(rec), "file\n")
+        os.remove(self.fake + "/secret-tool.down")
+        self.assertEqual(self.run_cli("aws", "status")[1].splitlines()[:2], ["KEY=" + self.AWS_ID, "STORE=file"])
+        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  secrets are kept in files under %s/secrets, as protected as an SSH key (recorded in %s;" % (self.conf, rec), out)
+        self.assertEqual(self.run_cli("aws", "status", more={"VPNSYNC_SECRET_STORE": "keyring"})[0], 1)
+        # none recorded (as before 1.7.0): the keyring when it answers, then the files
+        os.remove(rec); os.remove(self.fake + "/keychain-vpn-sync-hetzner")
+        self.put(self.fake + "/keychain-vpn-sync-vultr", TOKENS["vultr"])
+        self.assertEqual(self.run_cli("cloud", "token", "status")[1].splitlines(), ["TOKEN\tlightsail\tsaved", "TOKEN\thetzner\tnone", "TOKEN\tdigitalocean\tnone", "TOKEN\tvultr\tsaved", "STORE\tsecret-tool"])
+        self.put(self.fake + "/secret-tool.down", "")
+        self.assertEqual(self.run_cli("cloud", "token", "status")[1].splitlines(), ["TOKEN\tlightsail\tsaved", "TOKEN\thetzner\tnone", "TOKEN\tdigitalocean\tnone", "TOKEN\tvultr\tnone", "STORE\tfile"])
+        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  --  secret-tool is installed but doesn't answer (no desktop session, or a locked keyring), so one saved now goes to files\n", out)
+        self.assertFalse(os.path.exists(rec))
+
+    def test_the_backups_passphrase_is_a_file_too(self):
+        more = {"VPNSYNC_SECRET_STORE": "file"}; d = self.conf + "/secrets"
+        self.assertIn("No passphrase in the secrets folder yet", self.run_cli("backups", more=more)[1])
+        rc, out = self.run_cli("backups", "passphrase", stdin="a long passphrase here\na long passphrase here\n", more=more); self.assertEqual(rc, 0, out)
+        self.assertIn("is in the secrets folder (%s)" % d, out); self.assertEqual(self.get(d + "/vpn-sync-backups"), "passphrase\na long passphrase here\n"); self.assertEqual(self.mode(d + "/vpn-sync-backups"), 0o600)
+        self.assertIn("Their passphrase is in the secrets folder", self.run_cli("backups", more=more)[1])
+        rc, out = self.run_cli("backups", "passphrase", stdin="a\nb\n", more=more); self.assertEqual(self.get(d + "/vpn-sync-backups"), "passphrase\na long passphrase here\n")
+
+    def test_preferences_are_a_file(self):
+        f = self.conf + "/prefs"
+        rc, out = self.run_cli("prefs"); self.assertEqual(rc, 0, out)
+        self.assertEqual(out, "Language     this system's (English)\nAppearance   auto\nUnits        MB/s\nGrouped      no\nPinned       none\n"
+                              "Warns        at 80% of a limit\nNotifies     on; about limits: on\nMenu bar     limits on\nLive         on\n"
+                              "Device types worked out from each device's name and VPN app\n(kept in " + f + ")\n")
+        self.assertFalse(os.path.exists(f)); self.assertIn("(Chinese)", self.run_cli("prefs", more={"LANG": "zh_CN.UTF-8"})[1])
+        for a in (("language", "zh"), ("appearance", "dark"), ("units", "bits"), ("group", "on"), ("pin", "tokyo", "tv"), ("pin", "tokyo", "phone"), ("pin", "tokyo", "tv"),
+                  ("kind", "tokyo", "tv", "appletv"), ("kind", "tokyo", "phone", "android"), ("warn", "off"), ("notify", "off")):
+            if a[0] == "pin" or a[0] == "kind": self.server("tokyo")
+            rc, out = self.run_cli("prefs", *a); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.mode(f), 0o600)
+        saved = dict(l.split("=", 1) for l in self.get(f).splitlines()); self.assertEqual(sorted(saved), ["AppleLanguages", "appearance", "deviceKinds", "groupByPerson", "notify", "pinned", "rateUnit", "usageWarnAt"])
+        self.assertEqual((saved["AppleLanguages"], saved["appearance"], saved["rateUnit"], saved["groupByPerson"], saved["notify"], saved["usageWarnAt"]), ("zh-Hans", "dark", "bits", "1", "0", "0"))
+        self.assertEqual(saved["pinned"], "tokyo/phone\\ntokyo/tv"); self.assertEqual(sorted(saved["deviceKinds"].split("\\n")), ['    "tokyo/phone" = androidPhone;', '    "tokyo/tv" = appleTV;'])
+        rc, out = self.run_cli("prefs")
+        for line in ("Language     Chinese\n", "Appearance   dark\n", "Units        Mbit/s\n", "Grouped      by person\n", "Pinned       tokyo/phone tokyo/tv\n", "Warns        only when a limit is reached\n",
+                     "Notifies     off; about limits: on\n", "Device type  tokyo/phone: Android phone\n", "Device type  tokyo/tv: Apple TV\n"): self.assertIn(line, out)
+        for a in (("language", "system"), ("appearance", "auto"), ("units", "bytes"), ("group", "off"), ("pin", "tokyo", "tv", "off"), ("kind", "tokyo", "tv", "auto"), ("kind", "tokyo", "phone", "auto"), ("pin", "tokyo", "phone", "off")):
+            rc, out = self.run_cli("prefs", *a); self.assertEqual(rc, 0, out)
+        saved = dict(l.split("=", 1) for l in self.get(f).splitlines()); self.assertEqual(saved, {"appearance": "auto", "rateUnit": "bytes", "groupByPerson": "0", "notify": "0", "usageWarnAt": "0"})
+        self.assertEqual(self.run_cli("prefs", "language", "fr")[0], 1)
+
+    def test_a_server_renamed_takes_its_pins_along(self):
+        self.server("tokyo"); self.run_cli("prefs", "pin", "tokyo", "tv"); self.run_cli("prefs", "kind", "tokyo", "tv", "appletv")
+        rc, out = self.run_cli("server", "rename", "tokyo", "osaka"); self.assertEqual(rc, 0, out)
+        saved = dict(l.split("=", 1) for l in self.get(self.conf + "/prefs").splitlines()); self.assertEqual(saved["pinned"], "osaka/tv"); self.assertEqual(saved["deviceKinds"], '    "osaka/tv" = appleTV;')
+
+    def test_backups_by_itself_is_a_systemd_timer(self):
+        self.server("tokyo"); d = self.folder(); unit = self.home + "/.config/systemd/user/vpn-sync-backups"
+        for ready, why in ((lambda: None, "no folder for backups yet"), (lambda: self.run_cli("backups", "set", "--folder", d), "say how often first"),
+                           (lambda: self.run_cli("backups", "set", "--every", "week"), "no passphrase in the keyring or the secrets folder yet")):
+            ready(); rc, out = self.run_cli("backups", "auto", "on"); self.assertEqual(rc, 1, out); self.assertIn(why, out); self.assertFalse(os.path.exists(unit + ".timer"))
+        self.assertEqual(self.log("systemctl"), []); self.assertEqual(self.run_cli("backups", "auto", "status"), (0, "off\n"))
+        self.put(self.fake + "/keychain-vpn-sync-backups", self.PW)
+        rc, out = self.run_cli("backups", "auto", "on"); self.assertEqual(rc, 0, out); self.assertIn("on: every hour", out); self.assertIn("loginctl enable-linger", out)
+        service, timer = self.get(unit + ".service"), self.get(unit + ".timer")
+        self.assertIn('ExecStart="%s" backups now --due\n' % os.path.realpath(CLI), service); self.assertIn("Type=oneshot\n", service); self.assertIn("StandardOutput=append:%s/backups.log\n" % self.conf, service)
+        self.assertNotIn("Environment=", service); self.assertIn("OnUnitActiveSec=1h\n", timer); self.assertIn("WantedBy=timers.target\n", timer)
+        self.assertEqual(self.log("systemctl"), ["--user show-environment", "--user daemon-reload", "--user enable --now vpn-sync-backups.timer"])
+        self.assertIn("by a systemd timer", self.run_cli("backups")[1]); self.assertIn("on:", self.run_cli("backups", "auto", "status")[1])
+        n = len(self.log("systemctl")); rc, out = self.run_cli("backups", "auto", "on"); self.assertEqual(rc, 0, out); self.assertIn("on already", out)
+        self.assertNotIn("enable", " ".join(self.log("systemctl")[n:]))
+        rc, out = self.run_cli("backups", "auto", "off"); self.assertEqual(rc, 0, out); self.assertEqual([os.path.exists(unit + e) for e in (".timer", ".service")], [False, False])
+        self.assertIn("--user disable --now vpn-sync-backups.timer", self.log("systemctl")); self.assertEqual(self.run_cli("backups", "auto", "status"), (0, "off\n"))
+        self.assertEqual(os.listdir(self.home + "/.config/systemd/user"), [])                  # (what it added, it took away)
+        rc, out = self.run_cli("backups", "auto", "on", more={"VPN_SYNC_CONFIG_DIR": self.conf}); self.assertEqual(rc, 0, out)
+        self.assertIn('Environment="VPN_SYNC_CONFIG_DIR=%s"\n' % self.conf, self.get(unit + ".service"))
+
+    def test_without_a_user_manager_it_says_the_crontab_line(self):
+        self.server("tokyo"); d = self.folder(); self.run_cli("backups", "set", "--folder", d, "--every", "day"); self.put(self.fake + "/keychain-vpn-sync-backups", self.PW)
+        self.put(self.fake + "/systemd.down", "")
+        rc, out = self.run_cli("backups", "auto", "on"); self.assertEqual(rc, 1, out)
+        self.assertIn("systemd's user manager doesn't answer here", out); self.assertIn("nothing was installed", out)
+        self.assertIn("17 * * * * %s backups now --due >> %s/backups.log 2>&1\n" % (os.path.realpath(CLI), self.conf.replace(" ", "\\ ")), out)
+        self.assertFalse(os.path.exists(self.home + "/.config/systemd")); self.assertEqual(self.run_cli("backups", "auto", "status"), (0, "off\n"))
+        self.assertEqual(self.run_cli("backups", "auto", "off")[0], 0)                          # (off is no error, with nothing there)
+        out = self.run_cli("backups", "auto", "on", more={"PATH": self.path_without("systemctl")}); self.assertEqual(out[0], 1); self.assertIn("nothing was installed", out[1])
+
+    def test_what_is_about_the_mac_apps_says_so(self):
+        self.server("tokyo")
+        for args in (("iphone",), ("iphone", "tokyo", "--no-key"), ("app",), ("app", "open"), ("reach",), ("reach", "tokyo"), ("reach", "tokyo", "--interval", "60", "--notify")):
+            rc, out = self.run_cli(*args, split=True)[:2]; self.assertEqual(rc, 1, args); self.assertEqual(self.run_cli(*args)[1].count("that needs the Mac app"), 1, args)
+        self.assertEqual(self.run_cli("app", "quit")[1], "vpn-sync: app: that needs the Mac app\n")
+        self.assertEqual(self.log("ssh"), []); self.assertEqual(self.run_cli("app", "close")[0], 1)
+        rc, out = self.run_cli("help"); self.assertEqual(rc, 0, out); self.assertIn("On Linux (bash 3.2 or newer", out)
+
+    def test_show_on_linux(self):
+        self.server("tokyo"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.1"); d = self.home + "/Desktop/tokyo-203.0.113.1"
+        for f, text in (("OpenVPN/phone.ovpn", "client\n"), ("WireGuard/phone.conf", "[Interface]\n"), ("WireGuard/phone-wireguard-qr.png", "png"), ("Reality/phone.txt", "vless://one\n")):
+            os.makedirs(os.path.dirname(d + "/" + f), exist_ok=True); self.put(d + "/" + f, text)
+        self.run_cli("show", "tokyo", "phone", "--qr", "wireguard"); self.assertEqual(self.log("open"), [d + "/WireGuard/phone-wireguard-qr.png"])      # (xdg-open)
+        os.remove(self.fake + "/open.log"); self.assertEqual(self.run_cli("show", "tokyo", "phone", "--open"), (0, "opened %s\n" % d)); self.assertEqual(self.log("open"), [d])
+        self.assertEqual(self.run_cli("show", "tokyo", "phone", "--copy", "wireguard"), (0, "copied phone's wireguard profile\n")); self.assertEqual(self.get(self.fake + "/clip"), "[Interface]\n")
+        self.assertEqual(self.run_cli("show", "tokyo", "phone", "--copy", "reality")[0], 0); self.assertEqual(self.get(self.fake + "/clip"), "vless://one\n")
+        os.remove(self.fake + "/clip"); self.assertEqual(self.run_cli("show", "tokyo", "phone", "--copy", "wireguard", more={"WAYLAND_DISPLAY": "wayland-0"})[0], 0)
+        self.assertEqual(self.get(self.fake + "/clip.wl"), "[Interface]\n"); self.assertFalse(os.path.exists(self.fake + "/clip"))                       # (wl-copy, on Wayland)
+        rc, out = self.run_cli("show", "tokyo", "phone", "--copy", "wireguard", more={"PATH": self.path_without("xclip", "xsel", "wl-copy")})
+        self.assertEqual(rc, 1); self.assertIn("couldn't copy it (no wl-copy, xclip or xsel here)", out)
+        rc, out = self.run_cli("show", "tokyo", "phone", "--open", more={"PATH": self.path_without("xdg-open")}); self.assertEqual(rc, 1); self.assertIn("no xdg-open here", out)
+        # the apps that import a profile are the Mac's: it says where the file is, to import by hand, and no program is opened
+        os.remove(self.fake + "/open.log")
+        self.assertEqual(self.run_cli("show", "tokyo", "phone", "--import", "wireguard"), (0, "phone's wireguard profile: %s/WireGuard/phone.conf\n(import it by hand in your VPN program: the Mac apps that take it in aren't here)\n" % d))
+        self.assertFalse(os.path.exists(self.fake + "/open.log")); self.assertEqual(self.run_cli("show", "tokyo", "phone", "--import", "reality")[0], 1)
+
+    def test_a_notification_is_notify_send(self):
+        self.server("tokyo")
+        one = lambda *lines: "SNAPSHOT\t1000\nSERVICE\topenvpn\tactive\t5\n" + "".join(l + "\n" for l in lines) + "END\n"
+        wg = "WG\tphone\t203.0.113.77\t10.7.0.2\t1\t1\t950\t40000"
+        self.ssh([["vpn-status --watch 5", 0, one() + one(wg, "LABEL\tphone\tMum\x1b[2J") + one()]])
+        rc, out = self.run_cli("events", "tokyo", "--notify"); self.assertEqual(rc, 1, out)
+        notes = [l.split("\t") for l in self.log("notify-send")]; self.assertEqual(notes[0], ["--", "VPN Sync: tokyo", "phone [Mum[2J] connected (WireGuard, from 203.0.113.77)", ""])
+        self.assertEqual(len(notes), 2, notes); os.remove(self.fake + "/notify-send.log"); self.run_cli("events", "tokyo"); self.assertEqual(self.log("notify-send"), [])
+        rc, out = self.run_cli("events", "tokyo", "--notify", more={"PATH": self.path_without("notify-send")}); self.assertEqual(rc, 1, out); self.assertEqual(self.log("notify-send"), [])   # (none here: no notification, no error)
+
+    def test_dates_and_sizes(self):
+        h = self.conf + "/history.log"
+        self.put(h, "2026-12-01T10:00:00Z start vpn-sync usage tokyo\n2026-12-01T22:30:15Z start vpn-sync doctor (background)\ngarbage start vpn-sync x\n")
+        self.assertEqual(self.run_cli("history", more={"TZ": "Asia/Shanghai"}), (0, "2026-12-01 18:00  vpn-sync usage tokyo\ngarbage  vpn-sync x\n"))
+        self.assertEqual(self.run_cli("history", "--all", more={"TZ": "America/Santiago"})[1].splitlines()[:2], ["2026-12-01 07:00  vpn-sync usage tokyo", "2026-12-01 19:30  vpn-sync doctor (background)"])
+        self.assertEqual(self.run_cli("history", "--all", more={"TZ": "UTC"})[1].splitlines()[2], "garbage  vpn-sync x")                              # (what isn't a time is shown as it is)
+        # a history over 2 MB is cut to its last megabyte by the next command typed in a terminal
+        self.put(h, "".join("2026-12-01T10:00:00Z start vpn-sync line %06d %s\n" % (i, "x" * 60) for i in range(26000))); self.assertGreater(os.path.getsize(h), 2000000)
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.chdir(self.home); os.execve("/bin/bash", ["/bin/bash", CLI, "status", "nobody"], {"PATH": FAKE + ":/usr/bin:/bin", "HOME": self.home, "FAKE": self.fake, "VPNSYNC_NO_MUX": "1"})
+        while True:
+            try:
+                if not os.read(fd, 4096): break
+            except OSError: break
+        os.waitpid(pid, 0); self.assertLess(os.path.getsize(h), 1100000); self.assertTrue(self.get(h).rstrip().endswith("vpn-sync status nobody"))
+
+    def test_doctor_is_about_this_computer(self):
+        self.server("tokyo"); self.ssh([["", 0, ""]])
+        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertEqual(out.splitlines()[0], "This computer", out)
+        for line in ("  ok  python3\n", "  ok  secrets are kept in the desktop's keyring when it answers, else in files under %s/secrets (the first one saved decides, from then on)\n" % self.conf): self.assertIn(line, out)
+        self.assertIn("the server tools that vpn-sync uploads aren't in", out); self.assertIn("./install-linux.sh", out); self.assertNotIn("Mac", out.split("tokyo\n")[0].replace("the Mac app", ""))
+        self.assertEqual([x["name"] for x in self.json_of("doctor", "tokyo", more=self.DOCTOR, rc=1)["sections"]][0], "This computer")
+        os.makedirs(self.home + "/.local/share/vpn-sync/server/lib"); self.put(self.home + "/.local/share/vpn-sync/server/lib/VERSION", "1.7.0\n")
+        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  vpn-sync 1.7.0\n", out)
+        rc, out = self.run_cli("doctor", more=dict(self.DOCTOR, PATH=self.path_without("curl"))); self.assertIn("curl is missing: apt install curl, or dnf install curl", out)
+        self.assertFalse(os.path.exists(self.conf + "/secrets"))
 
 
 if __name__ == "__main__":
