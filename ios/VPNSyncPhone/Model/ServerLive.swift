@@ -54,13 +54,26 @@ final class ServerLive: ObservableObject, Identifiable {
     private var instanceAsked = Date.distantPast
     private var altAsked = false
 
-    init(name: String, store: Store) { self.name = name; self.store = store }
+    init(name: String, store: Store) {
+        self.name = name; self.store = store
+        if !store.demo {
+            let cached = UserDefaults.standard.stringArray(forKey: "devices.\(name)") ?? []
+            if !cached.isEmpty { self.devices = cached.map(DeviceInfo.init(name:)) }
+            let savedPorts = Self.cachedPorts(name)
+            if !savedPorts.isEmpty { self.ports = savedPorts }
+        }
+    }
 
     /// The ports the server reported last time (kept for a stop while it doesn't answer).
     static func cachedPorts(_ name: String) -> [ServerPort] {
         (UserDefaults.standard.stringArray(forKey: "ports.\(name)") ?? []).compactMap { l in
             let f = l.split(separator: " ")
-            guard f.count == 3, let n = Int(f[2]) else { return nil }
+            guard f.count == 3 else { return nil }
+            let parts = f[2].split(separator: "-")
+            if parts.count == 2, let a = Int(parts[0]), let b = Int(parts[1]), a <= b {
+                return ServerPort(vpn: String(f[0]), proto: String(f[1]), port: a, toPort: b > a ? b : nil)
+            }
+            guard let n = Int(f[2]) else { return nil }
             return ServerPort(vpn: String(f[0]), proto: String(f[1]), port: n)
         }
     }
@@ -305,16 +318,19 @@ final class ServerLive: ObservableObject, Identifiable {
         do {
             var best = Int.max
             for _ in 0..<3 {
-                let t0 = Date(); _ = try await store.run(name, "true", timeout: 20, root: false)
+                let t0 = Date(); let ping = try await store.run(name, "true", timeout: 20, root: false)
+                guard ping.code == 0 else { throw ping.code < 0 ? SSHError.closed : StoreError.failed(String(localized: "Speed test failed.")) }
                 best = min(best, Int(Date().timeIntervalSince(t0) * 1000))
             }
             let rtt = Double(best) / 1000
             let down = 10_000_000, up = 5_000_000
             var t0 = Date()
             let r = try await store.run(name, "head -c \(down) /dev/zero", timeout: 120, root: false)
+            guard r.code == 0, !r.stdout.isEmpty else { throw r.code < 0 ? SSHError.closed : StoreError.failed(String(localized: "Download test failed.")) }
             let dSecs = max(Date().timeIntervalSince(t0) - rtt, 0.001)
             t0 = Date()
-            _ = try await store.run(name, "cat > /dev/null", stdin: Data(count: up), timeout: 120, root: false)
+            let ur = try await store.run(name, "cat > /dev/null", stdin: Data(count: up), timeout: 120, root: false)
+            guard ur.code == 0 else { throw ur.code < 0 ? SSHError.closed : StoreError.failed(String(localized: "Upload test failed.")) }
             let uSecs = max(Date().timeIntervalSince(t0) - rtt, 0.001)
             speed = Speed(rtt: best, down: Double(r.stdout.count) / dSecs, up: Double(up) / uSecs)
         } catch { speedError = error.localizedDescription }
@@ -379,7 +395,7 @@ final class ServerLive: ObservableObject, Identifiable {
     func setPaused(_ device: String, _ on: Bool) async {
         guard let store else { return }
         do {
-            _ = try await store.tool(name, "/usr/local/sbin/vpn-usage \(on ? "pause" : "resume") \(shellQuoted(device))")
+            _ = try await store.newTool(name, "vpn-usage", on ? "pause" : "resume", shellQuoted(device))
             await refreshUsage()
             store.show(on ? String(localized: "\(title(device)) is paused: connected, but no internet.") : String(localized: "\(title(device)) is back online."))
         } catch { store.show(error.localizedDescription) }
@@ -441,7 +457,7 @@ final class ServerLive: ObservableObject, Identifiable {
         if let h = s.health, h != health { health = h }
         if !s.ports.isEmpty, s.ports != ports {
             ports = s.ports
-            UserDefaults.standard.set(ports.map { "\($0.vpn) \($0.proto) \($0.port)" }, forKey: "ports.\(name)")
+            UserDefaults.standard.set(ports.map { "\($0.vpn) \($0.proto) \($0.portText)" }, forKey: "ports.\(name)")
         }
         if !s.ports.isEmpty { noteSecondPort(s.ports) }
         if let k = s.upkeep, k != upkeep { upkeep = k }

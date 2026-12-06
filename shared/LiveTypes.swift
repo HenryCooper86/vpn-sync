@@ -7,20 +7,39 @@ import Foundation
 struct OVPNConn: Equatable { var realIP: String; var vpnIP: String; var rx: Int64; var tx: Int64; var since: Date; var port: Int? = nil }
 struct WGPeer: Equatable { var endpoint: String?; var vpnIP: String; var rx: Int64; var tx: Int64; var handshake: Date?; var port: Int? = nil }
 
-/// A port the server listens on (PORT lines). vpn: openvpn, wireguard, reality, an add-on or ssh.
+/// A port (or port range, for Hysteria2 port hopping) the server listens on (PORT / PORTRANGE lines).
+/// vpn: openvpn, wireguard, reality, an add-on or ssh.
 struct ServerPort: Hashable {
     var vpn: String
     var proto: String      // tcp or udp
     var port: Int
+    var toPort: Int? = nil
+    var endPort: Int { toPort ?? port }
+    var isRange: Bool { endPort != port }
+    var portText: String { isRange ? "\(port)-\(endPort)" : "\(port)" }
+
+    /// Parses PORT and PORTRANGE TSV lines (as printed by vpn-status / vpn-probe-info).
+    static func parse(_ text: String) -> [ServerPort] {
+        text.split(separator: "\n").compactMap { l in
+            let x = l.split(separator: "\t")
+            if x.count >= 4, x[0] == "PORT", let n = Int(x[3]) {
+                return ServerPort(vpn: String(x[1]), proto: String(x[2]), port: n)
+            }
+            if x.count >= 5, x[0] == "PORTRANGE", let a = Int(x[3]), let b = Int(x[4]), a <= b {
+                return ServerPort(vpn: String(x[1]), proto: String(x[2]), port: a, toPort: b > a ? b : nil)
+            }
+            return nil
+        }
+    }
 }
 
 extension Array where Element == ServerPort {
-    /// "TCP 443", "UDP 500, 4500", or nil when the server didn't say.
+    /// "TCP 443", "UDP 500, 4500", "UDP 8444, 20000-50000", or nil when the server didn't say.
     func text(_ vpn: String) -> String? {
         let mine = filter { $0.vpn == vpn }
         guard !mine.isEmpty else { return nil }
         return Dictionary(grouping: mine, by: \.proto).sorted { $0.key < $1.key }
-            .map { "\($0.key.uppercased()) " + $0.value.map { String($0.port) }.joined(separator: ", ") }
+            .map { "\($0.key.uppercased()) " + $0.value.map(\.portText).joined(separator: ", ") }
             .joined(separator: clauseSep)
     }
 }
@@ -119,15 +138,23 @@ struct TrafficPoint: Identifiable, Equatable {
 
 /// Server traffic for one day (vnstat; in = received, out = sent).
 struct DayTraffic: Identifiable, Equatable {
+    private static let dateLock = NSLock()
+    private static let dateFormatter: DateFormatter = {
+        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.dateFormat = "yyyy-MM-dd HH"; f.locale = Locale(identifier: "en_US_POSIX")
+        return f
+    }()
+
     let day: String       // yyyy-mm-dd
     let rx: Int64
     let tx: Int64
     var id: String { day }
     var total: Int64 { rx + tx }
     var date: Date {
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH"; f.locale = Locale(identifier: "en_US_POSIX")
+        Self.dateLock.lock()
+        let parsed = Self.dateFormatter.date(from: day + " 12")
+        Self.dateLock.unlock()
         // by way of noon: where summer time starts at midnight, that day has no 00:00
-        return f.date(from: day + " 12").map { Calendar.current.startOfDay(for: $0) } ?? Date()
+        return parsed.map { Calendar.current.startOfDay(for: $0) } ?? Date()
     }
 }
 

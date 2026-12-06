@@ -14,6 +14,8 @@ let cs = CGColorSpace(name: CGColorSpace.sRGB)!
 let ctx = CGContext(data: nil, width: S, height: S, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
                     bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
 ctx.interpolationQuality = .high
+ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+ctx.fill(CGRect(x: 0, y: 0, width: S, height: S))
 // fill the square, cropping the longer side (iOS rounds the corners itself)
 let w = CGFloat(cg.width), h = CGFloat(cg.height), k = max(CGFloat(S) / w, CGFloat(S) / h)
 ctx.draw(cg, in: CGRect(x: CGFloat(S) / 2 - w * k / 2, y: CGFloat(S) / 2 - h * k / 2, width: w * k, height: h * k))

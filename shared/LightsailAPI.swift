@@ -36,11 +36,18 @@ enum SigV4 {
         return "AWS4-HMAC-SHA256 Credential=\(key.keyID)/\(scope), SignedHeaders=\(signed), Signature=\(signature)"
     }
 
-    static func amzDate(_ d: Date = Date()) -> String {
+    private static let dateLock = NSLock()
+    private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "UTC")
         f.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-        return f.string(from: d)
+        return f
+    }()
+
+    static func amzDate(_ d: Date = Date()) -> String {
+        dateLock.lock(); defer { dateLock.unlock() }
+        return dateFormatter.string(from: d)
     }
 }
 
@@ -57,25 +64,29 @@ enum LightsailError: LocalizedError {
 
 enum Lightsail {
     private static func call(_ action: String, instance: String, region: String, key: AWSKey,
-                             extra: [String: Any] = [:]) async throws -> [String: Any] {
+                             extra: [String: Any] = [:], transport: CloudTransport = URLSessionTransport()) async throws -> [String: Any] {
+        guard CloudProvider.isValidRegion(region) else { throw CloudError.unreadable(.lightsail) }
         let host = "lightsail.\(region).amazonaws.com"
+        guard let url = URL(string: "https://\(host)/") else { throw CloudError.unreadable(.lightsail) }
         let body = try JSONSerialization.data(withJSONObject: extra.merging(["instanceName": instance]) { a, _ in a })
         let date = SigV4.amzDate()
         let headers = ["content-type": "application/x-amz-json-1.1", "host": host, "x-amz-date": date,
                        "x-amz-target": "Lightsail_20161128.\(action)"]
-        var req = URLRequest(url: URL(string: "https://\(host)/")!)
+        var req = URLRequest(url: url)
         req.httpMethod = "POST"; req.httpBody = body; req.timeoutInterval = 20
         for (k, v) in headers where k != "host" { req.setValue(v, forHTTPHeaderField: k) }
         req.setValue(SigV4.authorization(method: "POST", path: "/", query: "", headers: headers, body: body,
                                          region: region, service: "lightsail", date: date, key: key),
                      forHTTPHeaderField: "Authorization")
-        let data: Data, resp: URLResponse
-        do { (data, resp) = try await URLSession.shared.data(for: req) } catch {
+        let data: Data, resp: HTTPURLResponse
+        do { (data, resp) = try await transport.send(req) } catch {
             Log.lightsail.error("\(action, privacy: .public) didn't get an answer: \(Log.kind(error), privacy: .public)")
             throw error
         }
-        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-        if let code = (resp as? HTTPURLResponse)?.statusCode, code >= 300 {
+        let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        if resp.statusCode >= 300 {
+            let code = resp.statusCode
+            let json = parsed ?? [:]
             let msg = (json["message"] ?? json["Message"]) as? String ?? "HTTP \(code)"
             if msg.contains("not authorized") || (json["__type"] as? String ?? "").contains("AccessDenied") {
                 Log.lightsail.error("\(action, privacy: .public) isn't allowed for the key (HTTP \(code, privacy: .public))")
@@ -85,37 +96,41 @@ enum Lightsail {
             Log.lightsail.error("\(action, privacy: .public) was refused, HTTP \(code, privacy: .public)")
             throw LightsailError.api(msg)
         }
+        if data.isEmpty { return [:] }
+        guard let json = parsed else { throw CloudError.unreadable(.lightsail) }
         return json
     }
 
-    static func instance(_ name: String, region: String, key: AWSKey) async throws -> LightsailInstance {
-        let j = try await call("GetInstance", instance: name, region: region, key: key)
+    static func instance(_ name: String, region: String, key: AWSKey, transport: CloudTransport = URLSessionTransport()) async throws -> CloudInstance {
+        let j = try await call("GetInstance", instance: name, region: region, key: key, transport: transport)
         let i = j["instance"] as? [String: Any] ?? [:]
         let state = (i["state"] as? [String: Any])?["name"] as? String ?? "unknown"
-        return LightsailInstance(state: state, ip: i["publicIpAddress"] as? String, staticIP: i["isStaticIp"] as? Bool ?? false)
+        return CloudInstance(state: state, ip: i["publicIpAddress"] as? String, staticIP: i["isStaticIp"] as? Bool ?? false)
     }
 
-    static func stop(_ name: String, region: String, key: AWSKey) async throws {
-        _ = try await call("StopInstance", instance: name, region: region, key: key)
+    static func stop(_ name: String, region: String, key: AWSKey, transport: CloudTransport = URLSessionTransport()) async throws {
+        _ = try await call("StopInstance", instance: name, region: region, key: key, transport: transport)
     }
 
-    static func start(_ name: String, region: String, key: AWSKey) async throws {
-        _ = try await call("StartInstance", instance: name, region: region, key: key)
+    static func start(_ name: String, region: String, key: AWSKey, transport: CloudTransport = URLSessionTransport()) async throws {
+        _ = try await call("StartInstance", instance: name, region: region, key: key, transport: transport)
     }
 
     // MARK: data allowance
 
     /// This month's data in and out against the plan's allowance (needs GetInstanceMetricData).
-    static func allowance(_ name: String, region: String, key: AWSKey, now: Date = Date()) async throws -> DataAllowance? {
-        let j = try await call("GetInstance", instance: name, region: region, key: key)
+    static func allowance(_ name: String, region: String, key: AWSKey, now: Date = Date(), transport: CloudTransport = URLSessionTransport()) async throws -> DataAllowance? {
+        let j = try await call("GetInstance", instance: name, region: region, key: key, transport: transport)
         let net = (j["instance"] as? [String: Any])?["networking"] as? [String: Any]
         let gb = ((net?["monthlyTransfer"] as? [String: Any])?["gbPerMonthAllocated"] as? NSNumber)?.doubleValue ?? 0
         guard gb > 0 else { return nil }
         let start = DataAllowance.month(now).start
         func points(_ metric: String) async throws -> [(Date, Double)] {
+            let startEpoch = Int(start.timeIntervalSince1970)
+            let endEpoch = max(Int(now.timeIntervalSince1970), startEpoch + 1)
             let r = try await call("GetInstanceMetricData", instance: name, region: region, key: key, extra: [
                 "metricName": metric, "period": 3600, "unit": "Bytes", "statistics": ["Sum"],
-                "startTime": Int(start.timeIntervalSince1970), "endTime": Int(now.timeIntervalSince1970)])
+                "startTime": startEpoch, "endTime": endEpoch], transport: transport)
             return (r["metricData"] as? [[String: Any]] ?? []).compactMap { p in
                 guard let t = (p["timestamp"] as? NSNumber)?.doubleValue, let v = (p["sum"] as? NSNumber)?.doubleValue else { return nil }
                 return (Date(timeIntervalSince1970: t), v)
@@ -127,8 +142,8 @@ enum Lightsail {
     // MARK: firewall
 
     /// The open rules of the instance's public firewall.
-    static func portRules(_ name: String, region: String, key: AWSKey) async throws -> [PortRule] {
-        let j = try await call("GetInstancePortStates", instance: name, region: region, key: key)
+    static func portRules(_ name: String, region: String, key: AWSKey, transport: CloudTransport = URLSessionTransport()) async throws -> [PortRule] {
+        let j = try await call("GetInstancePortStates", instance: name, region: region, key: key, transport: transport)
         // (an answer without the list isn't a firewall without rules)
         guard let states = j["portStates"] as? [[String: Any]] else { throw CloudError.unreadable(.lightsail) }
         return states.compactMap { r in
@@ -139,14 +154,14 @@ enum Lightsail {
         }
     }
 
-    static func open(_ rule: PortRule, instance: String, region: String, key: AWSKey) async throws {
-        _ = try await call("OpenInstancePublicPorts", instance: instance, region: region, key: key, extra: ["portInfo": rule.json])
+    static func open(_ rule: PortRule, instance: String, region: String, key: AWSKey, transport: CloudTransport = URLSessionTransport()) async throws {
+        _ = try await call("OpenInstancePublicPorts", instance: instance, region: region, key: key, extra: ["portInfo": rule.json], transport: transport)
     }
 
     /// Removes the whole rule (every source).
-    static func close(_ rule: PortRule, instance: String, region: String, key: AWSKey) async throws {
+    static func close(_ rule: PortRule, instance: String, region: String, key: AWSKey, transport: CloudTransport = URLSessionTransport()) async throws {
         _ = try await call("CloseInstancePublicPorts", instance: instance, region: region, key: key,
-                           extra: ["portInfo": ["fromPort": rule.fromPort, "toPort": rule.toPort, "protocol": rule.protocol]])
+                           extra: ["portInfo": ["fromPort": rule.fromPort, "toPort": rule.toPort, "protocol": rule.protocol]], transport: transport)
     }
 }
 
@@ -172,19 +187,18 @@ struct PortRule: Codable, Hashable {
         if let cidrListAliases, !cidrListAliases.isEmpty { d["cidrListAliases"] = cidrListAliases }
         return d
     }
-    func isExactly(_ p: ServerPort) -> Bool { `protocol` == p.proto && fromPort == p.port && toPort == p.port }
-    func covers(_ p: ServerPort) -> Bool { (`protocol` == p.proto || `protocol` == "all") && fromPort <= p.port && p.port <= toPort }
-    /// Its sources are all of IPv4 (0.0.0.0/0), all of IPv6 (::/0), or either.
+    func isExactly(_ p: ServerPort) -> Bool { `protocol` == p.proto && fromPort == p.port && toPort == p.endPort }
+    func covers(_ p: ServerPort) -> Bool { (`protocol` == p.proto || `protocol` == "all") && fromPort <= p.port && p.endPort <= toPort }
+    /// Its sources are all of IPv4 (0.0.0.0/0) or all of IPv6 (::/0).
     var letsAllIPv4In: Bool { (cidrs ?? []).contains("0.0.0.0/0") }
     var letsAllIPv6In: Bool { (ipv6Cidrs ?? []).contains { $0 == "::/0" || $0 == "::0/0" } }
-    var letsEveryoneIn: Bool { letsAllIPv4In || letsAllIPv6In }
     /// It lets everyone reach the port over IPv4 (profiles lead with the server's IPv4 address: a rule for all of IPv6
     /// alone doesn't, nor does one open to a few addresses only). Lightsail's rules as before: one that covers the port.
     func admits(_ p: ServerPort) -> Bool { covers(p) && (firewall == "lightsail" || letsAllIPv4In) }
-    /// A rule for one port, open to the same kinds of sources as `others` (everyone, IPv4 and IPv6).
+    /// A rule for one port (or range), open to the same kinds of sources as `others` (everyone, IPv4 and IPv6).
     static func opening(_ p: ServerPort, like others: [PortRule]) -> PortRule {
         let v6 = others.contains { !($0.ipv6Cidrs ?? []).isEmpty }
-        return PortRule(fromPort: p.port, toPort: p.port, protocol: p.proto, cidrs: ["0.0.0.0/0"], ipv6Cidrs: v6 ? ["::/0"] : nil)
+        return PortRule(fromPort: p.port, toPort: p.endPort, protocol: p.proto, cidrs: ["0.0.0.0/0"], ipv6Cidrs: v6 ? ["::/0"] : nil)
     }
 }
 
@@ -193,20 +207,21 @@ struct LightsailServer: CloudServer {
     let instance: String
     let region: String
     let key: AWSKey
+    var transport: CloudTransport = URLSessionTransport()
     var provider: CloudProvider { .lightsail }
 
-    func state() async throws -> CloudInstance { try await Lightsail.instance(instance, region: region, key: key) }
-    func stop() async throws { try await Lightsail.stop(instance, region: region, key: key) }
-    func start() async throws { try await Lightsail.start(instance, region: region, key: key) }
-    func allowance(now: Date) async throws -> DataAllowance? { try await Lightsail.allowance(instance, region: region, key: key, now: now) }
+    func state() async throws -> CloudInstance { try await Lightsail.instance(instance, region: region, key: key, transport: transport) }
+    func stop() async throws { try await Lightsail.stop(instance, region: region, key: key, transport: transport) }
+    func start() async throws { try await Lightsail.start(instance, region: region, key: key, transport: transport) }
+    func allowance(now: Date) async throws -> DataAllowance? { try await Lightsail.allowance(instance, region: region, key: key, now: now, transport: transport) }
     func firewalls() async throws -> [CloudFirewall] {
-        let rules = try await Lightsail.portRules(instance, region: region, key: key).map { r -> PortRule in var r = r; r.firewall = "lightsail"; return r }
+        let rules = try await Lightsail.portRules(instance, region: region, key: key, transport: transport).map { r -> PortRule in var r = r; r.firewall = "lightsail"; return r }
         return [CloudFirewall(id: "lightsail", name: "Lightsail", others: [], rules: rules)]
     }
     func open(_ rule: PortRule, in firewall: CloudFirewall, note: String) async throws {
-        try await Lightsail.open(rule, instance: instance, region: region, key: key)
+        try await Lightsail.open(rule, instance: instance, region: region, key: key, transport: transport)
     }
     func close(_ rule: PortRule, in firewall: CloudFirewall) async throws {
-        try await Lightsail.close(rule, instance: instance, region: region, key: key)
+        try await Lightsail.close(rule, instance: instance, region: region, key: key, transport: transport)
     }
 }

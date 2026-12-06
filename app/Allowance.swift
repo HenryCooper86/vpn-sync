@@ -93,22 +93,22 @@ struct AllowanceCard: View {
     private func color(_ a: DataAllowance) -> Color { a.level == .over ? .red : .orange }
 
     private func bar(_ a: DataAllowance) -> some View {
-        GeometryReader { g in
+        let m = a.barMetrics
+        return GeometryReader { g in
             let w = g.size.width
-            let scale = max(1, a.projectedFraction, a.fraction)       // past 100%, the bar shrinks to fit
-            let inW = w * Double(a.inBytes) / a.allowanceBytes / scale
-            let outW = w * Double(a.outBytes) / a.allowanceBytes / scale
-            let projW = w * a.projectedFraction / scale
+            let inW = w * m.inFraction
+            let outW = w * m.outFraction
+            let projW = w * m.projectedFraction
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.07))
-                Capsule().fill(Color.primary.opacity(0.12)).frame(width: max(projW, 0))
+                Capsule().fill(Color.primary.opacity(0.12)).frame(width: projW)
                 HStack(spacing: 2) {
-                    if !a.outOnly { Rectangle().fill(TrafficColor.down(t.dark)).frame(width: max(inW, 0)) }
-                    Rectangle().fill(TrafficColor.up(t.dark)).frame(width: max(outW, 0))
+                    if !a.outOnly { Rectangle().fill(TrafficColor.down(t.dark)).frame(width: inW) }
+                    Rectangle().fill(TrafficColor.up(t.dark)).frame(width: outW)
                 }
                 .clipShape(Capsule())
                 // the allowance itself, when the bar runs past it
-                if scale > 1 { Rectangle().fill(Color.red.opacity(0.8)).frame(width: 2).offset(x: w / scale - 1) }
+                if m.scale > 1 { Rectangle().fill(Color.red.opacity(0.8)).frame(width: 2).offset(x: w / m.scale - 1) }
             }
         }
         .frame(height: 10)

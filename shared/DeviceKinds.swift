@@ -66,7 +66,9 @@ enum DeviceKind: String, CaseIterable, Identifiable {
 /// "net.openvpn.connect.ios_3.7.4-7008" / "OCmacOS_3.8.1-5790" → "OpenVPN Connect 3.7.4"; nil when not reported
 func prettyClientApp(_ raw: String) -> String? {
     guard raw != "-", !raw.isEmpty else { return nil }
-    let version = raw.split(separator: "_").last.map { String($0.split(separator: "-").first ?? "") } ?? ""
+    let version = raw.firstIndex(of: "_").map {
+        String(raw[raw.index(after: $0)...].split(separator: "-").first ?? "")
+    } ?? ""
     let lower = raw.lowercased()
     if lower.contains("openvpn.connect") || lower.hasPrefix("ocmacos") || lower.hasPrefix("ocwindows") {
         return version.isEmpty ? "OpenVPN Connect" : "OpenVPN Connect \(version)"

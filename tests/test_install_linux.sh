@@ -21,6 +21,8 @@ check "the server tools are in ~/.local/share/vpn-sync/server" test -x "$home/.l
 check "the server tools' version is there" test -s "$home/.local/share/vpn-sync/server/lib/VERSION"
 check "zsh's completion is there" grep -q '^#compdef vpn-sync' "$home/.local/share/zsh/site-functions/_vpn-sync"
 check "and it ends in a call of the function" grep -q '^_vpn_sync "\$@"$' "$home/.local/share/zsh/site-functions/_vpn-sync"
+check "bash's completion is there" grep -q '_vpn_sync_bash' "$home/.local/share/bash-completion/completions/vpn-sync"
+check "bash takes the completion" bash -n "$home/.local/share/bash-completion/completions/vpn-sync"
 check "it says where it put them" has "$out" ".local/bin/vpn-sync"
 check "it says ~/.local/bin isn't in the PATH" has "$out" "isn't in your PATH"
 if command -v zsh >/dev/null 2>&1; then check "zsh takes the completion" zsh -n "$home/.local/share/zsh/site-functions/_vpn-sync"; fi
@@ -54,6 +56,7 @@ out=$(HOME="$home" ./install-linux.sh --uninstall 2>&1)
 check "the command is gone" test ! -e "$home/.local/bin/vpn-sync"
 check "the server tools are gone" test ! -e "$home/.local/share/vpn-sync"
 check "the completion is gone" test ! -e "$home/.local/share/zsh/site-functions/_vpn-sync"
+check "the bash completion is gone" test ! -e "$home/.local/share/bash-completion/completions/vpn-sync"
 check "another tool in the same folder stays" test -e "$home/.local/bin/other-tool"
 check "another completion stays" test -e "$home/.local/share/zsh/site-functions/_other"
 check "the settings stay" test "$(cat "$home/.config/vpn-sync/known_hosts")" = keep

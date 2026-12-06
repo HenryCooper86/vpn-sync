@@ -9,14 +9,20 @@ final class GeoDB: @unchecked Sendable {
     private var starts: [UInt32] = []
     private var ends: [UInt32] = []
     private var codes: [String] = []
+    private var _available: Bool
     var file: URL { configDir.appendingPathComponent("geo/ipv4-num.csv") }
-    var available: Bool { FileManager.default.fileExists(atPath: file.path) }
+    var available: Bool { lock.lock(); defer { lock.unlock() }; return _available }
+
+    private init() {
+        _available = FileManager.default.fileExists(atPath: configDir.appendingPathComponent("geo/ipv4-num.csv").path)
+    }
 
     /// Loads (or reloads) the table off the main thread; calls back on the main actor.
     func load(then done: @escaping @MainActor () -> Void = {}) {
         DispatchQueue.global(qos: .utility).async {
+            let exists = FileManager.default.fileExists(atPath: self.file.path)
             var s: [UInt32] = [], e: [UInt32] = [], c: [String] = []
-            if let text = try? String(contentsOf: self.file, encoding: .utf8) {
+            if exists, let text = try? String(contentsOf: self.file, encoding: .utf8) {
                 s.reserveCapacity(300_000); e.reserveCapacity(300_000); c.reserveCapacity(300_000)
                 for line in text.split(separator: "\n") {
                     let f = line.split(separator: ",")
@@ -24,7 +30,7 @@ final class GeoDB: @unchecked Sendable {
                     s.append(a); e.append(b); c.append(String(f[2]))
                 }
             }
-            self.lock.lock(); self.starts = s; self.ends = e; self.codes = c; self.lock.unlock()
+            self.lock.lock(); self.starts = s; self.ends = e; self.codes = c; self._available = exists; self.lock.unlock()
             Task { @MainActor in done() }
         }
     }

@@ -64,7 +64,6 @@ struct WhosOnlineIntent: AppIntent, ForegroundContinuableIntent {
     static var parameterSummary: some ParameterSummary { Summary("Who's online on \(\.$server)") }
 
     init() {}
-    init(server: ServerEntity?) { self.server = server }
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
@@ -246,23 +245,33 @@ enum ShortcutRunner {
     private static func with<T: Sendable>(_ what: @escaping @MainActor (Store) async throws -> T) async throws -> T {
         let store = Store(light: true)
         let patience = patience
+        let first = FirstOnly()
+        var workTask: Task<Void, Never>?
         do {
-            return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<T, Error>) in
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (cont: CheckedContinuation<T, Error>) in
+                    Task { @MainActor in
+                        let work = Task { @MainActor in
+                            let r: Result<T, Error>
+                            do { r = .success(try await what(store)) } catch { r = .failure(error) }
+                            store.end()          // also when the time ran out first: nothing more goes to the server
+                            first.timer?.cancel()
+                            if first.claim() { cont.resume(with: r) }
+                        }
+                        workTask = work
+                        first.timer = Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: patience * 1_000_000_000)
+                            guard !Task.isCancelled, first.claim() else { return }
+                            work.cancel(); store.end()        // (ended: it can't connect again either)
+                            cont.resume(throwing: SSHError.timeout)
+                        }
+                    }
+                }
+            } onCancel: {
                 Task { @MainActor in
-                    let first = FirstOnly()
-                    let work = Task { @MainActor in
-                        let r: Result<T, Error>
-                        do { r = .success(try await what(store)) } catch { r = .failure(error) }
-                        store.end()          // also when the time ran out first: nothing more goes to the server
-                        first.timer?.cancel()
-                        if first.claim() { cont.resume(with: r) }
-                    }
-                    first.timer = Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: patience * 1_000_000_000)
-                        guard !Task.isCancelled, first.claim() else { return }
-                        work.cancel(); store.end()        // (ended: it can't connect again either)
-                        cont.resume(throwing: SSHError.timeout)
-                    }
+                    first.timer?.cancel()
+                    workTask?.cancel()
+                    store.end()
                 }
             }
         } catch {
@@ -274,11 +283,12 @@ enum ShortcutRunner {
     static func whosOnline(_ server: String?) async throws -> String {
         let names = server.map { [$0] } ?? serverNames()
         guard !names.isEmpty else { throw ShortcutFailure(String(localized: "There are no servers on this iPhone yet. Open VPN Sync to import them.")) }
+        let perServer = names.count > 1 ? 12 : 20
         return try await with { store in
             var out: [String: Result<String, Error>] = [:]
             await withTaskGroup(of: (String, Result<String, Error>).self) { g in
                 for n in names {
-                    g.addTask { do { return (n, .success(try await online(n, store))) } catch { return (n, .failure(error)) } }
+                    g.addTask { do { return (n, .success(try await online(n, store, timeout: perServer))) } catch { return (n, .failure(error)) } }
                 }
                 for await (n, r) in g { out[n] = r }
             }
@@ -292,8 +302,8 @@ enum ShortcutRunner {
         }
     }
 
-    private static func online(_ name: String, _ store: Store) async throws -> String {
-        let out = try await store.tool(name, "/usr/local/sbin/vpn-status", timeout: 20)
+    private static func online(_ name: String, _ store: Store, timeout: Int = 20) async throws -> String {
+        let out = try await store.tool(name, "/usr/local/sbin/vpn-status", timeout: timeout)
         guard let who = onlineLabels(out, labels: labels(name)) else { throw StoreError.failed(String(localized: "The server's answer couldn't be read.")) }
         return who.isEmpty ? String(localized: "\(name): no one is online.") : String(localized: "\(name): \(ListFormatter.localizedString(byJoining: who)).")
     }

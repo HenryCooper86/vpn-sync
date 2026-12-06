@@ -69,8 +69,10 @@ enum ServerDay {
     /// Noon, so the day stays the day across clock changes; nil when it isn't one.
     static func date(_ s: String) -> Date? {
         let p = s.split(separator: "-").compactMap { Int($0) }
-        guard p.count == 3, s.count == 10 else { return nil }
-        return calendar.date(from: DateComponents(year: p[0], month: p[1], day: p[2], hour: 12))
+        guard p.count == 3, s.count == 10,
+              let d = calendar.date(from: DateComponents(year: p[0], month: p[1], day: p[2], hour: 12)) else { return nil }
+        let c = calendar.dateComponents([.year, .month, .day], from: d)
+        return c.year == p[0] && c.month == p[1] && c.day == p[2] ? d : nil
     }
     static func string(_ d: Date) -> String {
         let c = calendar.dateComponents([.year, .month, .day], from: d)
@@ -90,7 +92,8 @@ enum LimitSize {
 
     /// nil when it isn't a usable number (or is under a byte, or too large to mean anything).
     static func bytes(_ text: String, _ unit: Unit) -> Int64? {
-        guard let d = Double(text.replacingOccurrences(of: ",", with: ".")), d > 0, d < 1_000_000 else { return nil }
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        guard let d = Double(clean), d > 0, d < 1_000_000 else { return nil }
         let b = Int64(d * (unit == .gb ? 1_073_741_824 : 1_048_576))
         return b >= 1 ? b : nil
     }
@@ -150,19 +153,21 @@ struct UsageEvent: Identifiable, Equatable {
                 else { add(n, .limitRemoved, String(localized: "has no last day now")) }
             }
             if np?.reason == "expired", op?.reason != "expired" {
-                add(n, .paused, String(localized: "expired and was paused"), new.expiry[n].map { String(localized: "its last day was \(ServerDay.label($0))") } ?? "")
+                let last = np?.person.flatMap { new.personExpiry[$0] } ?? new.expiry[n]
+                add(n, .paused, String(localized: "expired and was paused"), last.map { String(localized: "its last day was \(ServerDay.label($0))") } ?? "")
             } else if op?.reason == "expired", np == nil {
                 add(n, .resumed, String(localized: "has internet again"), String(localized: "its last day was changed"))
             } else if op == nil, let np {
+                let pu = np.person.map { new.usage(ofPerson: $0) } ?? nu
                 switch np.reason {
                 case "hours":
                     add(n, .paused, String(localized: "is outside its internet hours"), "")
                 case "daily":
                     add(n, .paused, String(localized: "was paused at its daily limit"),
-                        String(localized: "\(formatBytes(nu.today)) today, back at midnight"))
+                        String(localized: "\(formatBytes(pu.today)) today, back at midnight"))
                 case "monthly":
                     add(n, .paused, String(localized: "was paused at its monthly limit"),
-                        String(localized: "\(formatBytes(nu.month)) this month, back on the 1st"))
+                        String(localized: "\(formatBytes(pu.month)) this month, back on the 1st"))
                 default:
                     add(n, .paused, String(localized: "was paused by you"), String(localized: "stays connected, no internet"))
                 }
@@ -205,7 +210,22 @@ struct UsageState: Equatable {
         let list = { (ids: [String]) in ListFormatter.localizedString(byJoining: ids.map(portLabel)) }
         let notes = (never.isEmpty ? [] : [String(localized: "Data on \(list(never)) isn't counted here.")])
             + (later.isEmpty ? [] : [String(localized: "Data on \(list(later)) is counted when counting is switched on.")])
-        return notes.isEmpty ? nil : notes.joined(separator: " ")
+        if notes.isEmpty { return nil }
+        return notes.count == 2 ? sentences(notes[0], notes[1]) : notes[0]
+    }
+
+    /// Paused devices (not counting internet hours, which are scheduled) and devices or people at or past `warn`.
+    func limitAttention(warn: Double?) -> (paused: Int, near: Int) {
+        let p = paused.values.filter { $0.reason != "hours" }.count
+        guard let warn else { return (p, 0) }
+        var n = 0
+        for (name, lim) in limits where paused[name] == nil {
+            if let t = lim.tightest(usage[name] ?? DeviceUsage()), t.fraction >= warn { n += 1 }
+        }
+        for (who, lim) in personLimits where !lim.pauses || !paused.values.contains(where: { $0.person == who }) {
+            if let t = lim.tightest(usage(ofPerson: who)), t.fraction >= warn { n += 1 }
+        }
+        return (p, n)
     }
 
     /// What to call a device: its label, else its name.

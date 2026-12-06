@@ -75,15 +75,7 @@ enum DemoData {
         return n < d.presence
     }
 
-    /// Speed now (bytes/s): a slow wave plus a faster one, never below a trickle.
-    static func rate(_ base: Double, _ phase: Double, at t: Double) -> Double {
-        guard base > 0 else { return 0 }
-        // 0.65 - 0.35 - 0.25 > 0: always positive, so the counter below only ever grows
-        return base * (0.65 + 0.35 * sin(t / 37 + phase) + 0.25 * sin(t / 9.3 + phase * 2))
-    }
-
-    /// Bytes since `origin` for rate(base, phase): integral of the wave above (approximated by
-    /// summing whole seconds, which is plenty smooth at 3-second snapshots).
+    /// Bytes since `origin`: closed-form integral of a slow wave plus a faster one, always positive so counters only grow.
     static func counter(_ base: Double, _ phase: Double, at t: Double, from o: Double? = nil) -> Int64 {
         guard base > 0 else { return 0 }
         let o = o ?? origin(t)
@@ -145,10 +137,10 @@ enum DemoData {
             let today = s.devices.reduce(0.0) { $0 + Double(deviceCounter($1, up: false, at: t) + deviceCounter($1, up: true, at: t)) } + 7.2e9
             let month = today + s.devices.reduce(0.0) { $0 + $1.monthMB * 1_048_576 }
             out.append("TOTALS\tens5\t\(Int64(today * 0.52))\t\(Int64(today * 0.48))\t\(Int64(month * 0.52))\t\(Int64(month * 0.48))")
-            let cal = Calendar.current
+            let cal = Calendar(identifier: .gregorian)
+            let f = DateFormatter(); f.calendar = cal; f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
             for k in stride(from: 29, through: 0, by: -1) {
                 guard let day = cal.date(byAdding: .day, value: -k, to: now) else { continue }
-                let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
                 // a typical day: every device's average speed over the hours it's usually on
                 let typical = s.devices.reduce(0.0) { $0 + ($1.down + $1.up) * 0.65 * Double($1.presence) / 6 * 86_400 * 0.45 }
                 let wave = 0.8 + 0.3 * sin(Double(k) / 2.3 + Double(name.count)) + (cal.isDateInWeekend(day) ? 0.35 : 0)
@@ -166,7 +158,7 @@ enum DemoData {
     static func usage(_ name: String, at now: Date = Date()) -> [String] {
         guard let s = server(name) else { return [] }
         let t = now.timeIntervalSince1970
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
+        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
         var out = ["USAGEAT\t\(Int(t))\t\(f.string(from: now))"]
         for d in s.devices where d.monthMB > 0 || d.presence > 0 {
             let base = d.monthMB * 1_048_576 / 22

@@ -16,18 +16,20 @@ enum SelfInstall {
         let bin = cliURL.deletingLastPathComponent()
         let share = home.appendingPathComponent(".local/share/vpn-sync")
         let server = share.appendingPathComponent("server")
+        // a command that is a symlink (even a broken one) is somebody's own checkout of the repo: left as it is
+        if (try? fm.destinationOfSymbolicLink(atPath: cliURL.path)) != nil { return }
         if fm.isExecutableFile(atPath: cliURL.path) {
-            // a command that is a link is somebody's own checkout of the repo: left as it is
-            if (try? fm.destinationOfSymbolicLink(atPath: cliURL.path)) != nil { return }
             if let have = version(server), !newer(mine, than: have) { return }
         }
         let newServer = share.appendingPathComponent("server.new"), newCLI = bin.appendingPathComponent("vpn-sync.new")
+        let oldServer = share.appendingPathComponent("server.old")
         do {
             try fm.createDirectory(at: bin, withIntermediateDirectories: true)
             try fm.createDirectory(at: share, withIntermediateDirectories: true)
             // the new ones next to the old ones first: a copy that fails (a full disk) leaves the old ones
             try? fm.removeItem(at: newServer)
             try? fm.removeItem(at: newCLI)
+            try? fm.removeItem(at: oldServer)
             try fm.copyItem(at: myServer, to: newServer)
             try fm.copyItem(at: myCLI, to: newCLI)
             // (what came in a download is marked "from the internet"; these copies are this Mac's own)
@@ -35,13 +37,26 @@ enum SelfInstall {
             unquarantine(newCLI)
             executable(newCLI)
             executable(newServer.appendingPathComponent("install.sh"))
-            for dir in ["bin", "lib"] {
+            for dir in ["bin", "lib", "addons"] {
                 let d = newServer.appendingPathComponent(dir)
-                for f in (try? fm.contentsOfDirectory(atPath: d.path)) ?? [] where dir == "bin" || f.hasSuffix(".exp") { executable(d.appendingPathComponent(f)) }
+                for f in (try? fm.contentsOfDirectory(atPath: d.path)) ?? []
+                    where dir == "bin" || (dir == "lib" && f.hasSuffix(".exp")) || (dir == "addons" && f.hasSuffix(".sh")) {
+                    executable(d.appendingPathComponent(f))
+                }
             }
-            try? fm.removeItem(at: server)
-            try fm.moveItem(at: newServer, to: server)
-            _ = try fm.replaceItemAt(cliURL, withItemAt: newCLI)
+            let hadOld = fm.fileExists(atPath: server.path)
+            if hadOld { try fm.moveItem(at: server, to: oldServer) }
+            do {
+                try fm.moveItem(at: newServer, to: server)
+                _ = try fm.replaceItemAt(cliURL, withItemAt: newCLI)
+                if hadOld { try? fm.removeItem(at: oldServer) }
+            } catch {
+                if hadOld, fm.fileExists(atPath: oldServer.path) {
+                    try? fm.removeItem(at: server)
+                    try? fm.moveItem(at: oldServer, to: server)
+                }
+                throw error
+            }
             Log.app.notice("put the app's own vpn-sync \(mine.map(String.init).joined(separator: "."), privacy: .public) in place")
         } catch {
             // (no window says so: the app says that the command is missing, as it always has)

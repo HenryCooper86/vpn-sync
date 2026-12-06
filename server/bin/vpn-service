@@ -33,6 +33,11 @@ status_line() {
 		if ! installed "$vpn"; then printf 'SERVICE\t%s\tmissing\t0\n' "$vpn"; return; fi
 		state=$(systemctl is-active "$unit" 2>/dev/null || true)
 		[[ -n "$state" ]] || state=unknown
+		if [[ "$vpn" == openvpn && -f "$OVPN_FALLBACK_CONF" && "$state" == active ]]; then
+			local bstate
+			bstate=$(systemctl is-active openvpn-server@server-b.service 2>/dev/null || true)
+			[[ -n "$bstate" && "$bstate" != active ]] && state="$bstate"
+		fi
 	fi
 	if [[ "$state" == active ]]; then
 		since=$(systemctl show -p ActiveEnterTimestamp --value "$unit" 2>/dev/null)

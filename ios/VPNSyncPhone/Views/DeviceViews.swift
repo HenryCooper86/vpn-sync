@@ -107,8 +107,10 @@ struct DevicesList: View {
                 .contextMenu {
                     if !selecting {
                         Button("Open", systemImage: "info.circle") { selected = d }
-                        if live.usage?.paused[d.name] != nil {
-                            Button("Resume Internet", systemImage: "play") { onPause(d.name, false) }
+                        if let p = live.usage?.paused[d.name] {
+                            if p.reason != "expired" {
+                                Button("Resume Internet", systemImage: "play") { onPause(d.name, false) }
+                            }
                         } else {
                             Button("Pause Internet", systemImage: "pause") { onPause(d.name, true) }
                         }
@@ -409,9 +411,9 @@ struct DeviceSheet: View {
         Task {
             defer { busy = false }
             do {
-                _ = try await store.tool(server, "/usr/local/sbin/vpn-usage limit \(shellQuoted(device.name)) --clear")
+                _ = try await store.newTool(server, "vpn-usage", "limit", "\(shellQuoted(device.name)) --clear")
                 await live.refreshUsage()
-                store.show(String(localized: "\(device.name) has no usage limit now."))
+                store.show(String(localized: "\(live.title(device.name)) has no usage limit now."))
             } catch { store.show(error.localizedDescription) }
         }
     }
@@ -654,9 +656,12 @@ struct LastDaySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { save(ServerDay.string(day)) } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if working { ProgressView() } else { Button("Save") { save(ServerDay.string(day)) } }
+                }
             }
             .disabled(working)
+            .interactiveDismissDisabled(working)
             .onAppear {
                 let month = Calendar.current.date(byAdding: .day, value: 30, to: Date()) ?? Date()
                 day = max(current.flatMap(ServerDay.date) ?? month, Calendar.current.startOfDay(for: Date()))
@@ -706,7 +711,7 @@ struct LimitSheet: View {
                     limitRow("Monthly", on: $monthlyOn, value: $monthlyValue, unit: $monthlyUnit)
                 } footer: {
                     let days = String(localized: "Days follow this iPhone's time zone (\(TimeZone.current.identifier)).")
-                    Text(verbatim: [days, live.usage?.uncountedNote].compactMap { $0 }.joined(separator: " "))
+                    Text(verbatim: live.usage?.uncountedNote.map { sentences(days, $0) } ?? days)
                 }
                 Section {
                     Picker("Action", selection: $pauses) {
@@ -724,10 +729,13 @@ struct LimitSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }.disabled(working || (!dailyOn && !monthlyOn) || bytes(dailyOn, dailyValue, dailyUnit) == nil || bytes(monthlyOn, monthlyValue, monthlyUnit) == nil)
+                    if working { ProgressView() } else {
+                        Button("Save") { save() }.disabled(working || (!dailyOn && !monthlyOn) || bytes(dailyOn, dailyValue, dailyUnit) == nil || bytes(monthlyOn, monthlyValue, monthlyUnit) == nil)
+                    }
                 }
             }
             .disabled(working)
+            .interactiveDismissDisabled(working)
             .onAppear(perform: load)
         }
         .presentationDetents([.medium, .large])

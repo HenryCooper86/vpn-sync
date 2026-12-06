@@ -58,7 +58,8 @@ enum ServerBundle {
 
     static func seal(_ servers: [ExportedServer], aws: AWSKey? = nil, tokens: [String: String]? = nil, passphrase: String) throws -> Data {
         var salt = Data(count: 16)
-        _ = salt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
+        let st = salt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
+        guard st == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(st)) }
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
         let plain = try enc.encode(Payload(exported: Date(), servers: servers, aws: aws, tokens: tokens?.isEmpty == true ? nil : tokens))
         let box = try AES.GCM.seal(plain, using: try key(passphrase, salt: salt, rounds: rounds))
@@ -72,13 +73,15 @@ enum ServerBundle {
         // the version first: a newer file may not have the rest
         struct Header: Codable { var format: String; var version: Int }
         guard let h = try? JSONDecoder().decode(Header.self, from: data), h.format == "vpnsync-servers" else { throw ServerBundleError.notABundle }
+        guard h.version >= 1 else { throw ServerBundleError.notABundle }
         guard h.version <= 1 else { throw ServerBundleError.newerVersion }
         guard let env = try? JSONDecoder().decode(Envelope.self, from: data), env.kdf == "pbkdf2-sha256",
-              roundsAllowed.contains(env.rounds), let salt = Data(base64Encoded: env.salt), let box = Data(base64Encoded: env.box)
+              roundsAllowed.contains(env.rounds), let salt = Data(base64Encoded: env.salt),
+              let box = Data(base64Encoded: env.box), let sealed = try? AES.GCM.SealedBox(combined: box)
         else { throw ServerBundleError.notABundle }
         let plain: Data
         do {
-            plain = try AES.GCM.open(try AES.GCM.SealedBox(combined: box), using: try key(passphrase, salt: salt, rounds: env.rounds))
+            plain = try AES.GCM.open(sealed, using: try key(passphrase, salt: salt, rounds: env.rounds))
         } catch { throw ServerBundleError.wrongPassphrase }
         let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
         return try dec.decode(Payload.self, from: plain)
@@ -87,10 +90,11 @@ enum ServerBundle {
     /// A passphrase people can type: 4 groups of 4 letters/digits without look-alikes (~80 bits).
     static func makePassphrase() -> String {
         let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+        var rng = SystemRandomNumberGenerator()
         var groups: [String] = []
         for _ in 0..<4 {
             var g = ""
-            for _ in 0..<4 { g.append(chars[Int.random(in: 0..<chars.count, using: &secureRNG)]) }
+            for _ in 0..<4 { g.append(chars[Int.random(in: 0..<chars.count, using: &rng)]) }
             groups.append(g)
         }
         return groups.joined(separator: "-")
@@ -111,14 +115,5 @@ enum ServerBundle {
         }
         guard st == kCCSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(st)) }     // never a key of zeros
         return SymmetricKey(data: out)
-    }
-
-    private static var secureRNG = SecureRNG()
-    private struct SecureRNG: RandomNumberGenerator {
-        mutating func next() -> UInt64 {
-            var v: UInt64 = 0
-            _ = withUnsafeMutableBytes(of: &v) { SecRandomCopyBytes(kSecRandomDefault, 8, $0.baseAddress!) }
-            return v
-        }
     }
 }

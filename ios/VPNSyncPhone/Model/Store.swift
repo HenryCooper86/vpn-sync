@@ -2,6 +2,7 @@
 // Keychain), one SSH connection per server (reused; through the jump server when needed),
 // a live view per server, the Face ID lock and a few settings.
 import SwiftUI
+import UIKit
 import CryptoKit
 import LocalAuthentication
 import Network
@@ -23,14 +24,18 @@ final class Store: ObservableObject {
     @Published var pendingImport: Data?
     /// A one-line message at the bottom of the screen ("tv is paused.").
     @Published var toast: String?
-    /// Lightsail instance state per server (when the export included a Lightsail key).
-    @Published var instances: [String: LightsailInstance] = [:]
-    /// The Lightsail plan's data allowance per server, and why it couldn't be read.
+    /// Cloud instance state per server (when the export included its key or token).
+    @Published var instances: [String: CloudInstance] = [:]
+    /// The plan's data allowance per server, and why it couldn't be read.
     @Published var allowances: [String: DataAllowance] = [:]
     @Published var allowanceErrors: [String: String] = [:]
 
     private var connections: [String: SSHConnection] = [:]
     private var connecting: [String: Task<SSHConnection, Error>] = [:]
+    private var stopPolls: [String: Task<Void, Never>] = [:]
+    private var needsProtectedLoad = false
+    private var protectedObserver: NSObjectProtocol?
+    private var unlocking = false
     /// The network each connection was opened on.
     private var openedOn: [String: String] = [:]
     /// The app's store; nil while only a shortcut is running.
@@ -50,7 +55,16 @@ final class Store: ObservableObject {
                              privateIP: $0.jump == nil ? nil : "172.31.0.20", lastIP: $0.ip, hostKey: "")
             }
         } else {
-            servers = Self.stored()
+            if !light && !UIApplication.shared.isProtectedDataAvailable {
+                needsProtectedLoad = true
+                servers = []
+                protectedObserver = NotificationCenter.default.addObserver(
+                    forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { [weak self] _ in
+                    Task { @MainActor in self?.reloadProtectedIfNeeded() }
+                }
+            } else {
+                servers = Self.stored()
+            }
         }
         if !light {
             locked = lockEnabled && !servers.isEmpty && !demo
@@ -112,8 +126,18 @@ final class Store: ObservableObject {
         return s
     }
 
+    private func reloadProtectedIfNeeded() {
+        guard needsProtectedLoad, UIApplication.shared.isProtectedDataAvailable else { return }
+        needsProtectedLoad = false
+        if let obs = protectedObserver { NotificationCenter.default.removeObserver(obs); protectedObserver = nil }
+        servers = Self.stored()
+        for s in servers where live[s.name] == nil { live[s.name] = ServerLive(name: s.name, store: self) }
+        locked = lockEnabled && !servers.isEmpty && !demo
+        if !locked { for l in live.values { l.start() } }
+    }
+
     private func save() {
-        guard !demo, !light else { return }
+        guard !demo, !light, !needsProtectedLoad else { return }
         if let d = try? JSONEncoder().encode(servers) {
             try? d.write(to: Self.fileURL, options: [.atomic, .completeFileProtection])
         }
@@ -184,10 +208,11 @@ final class Store: ObservableObject {
         serversChanged()
     }
 
-    /// Forgets the Lightsail key, and what it told about the servers.
+    /// Forgets the Lightsail key, and what it told about the Lightsail servers.
     func removeLightsailKey() {
+        let names = servers.filter { provider(of: $0.name) == .lightsail }.map(\.name)
         Keychain.deleteAWS()
-        instances = [:]; allowances = [:]; allowanceErrors = [:]
+        for n in names { instances[n] = nil; allowances[n] = nil; allowanceErrors[n] = nil }
     }
 
     /// Forgets a provider's API token, and what it told about the servers on that provider.
@@ -211,12 +236,16 @@ final class Store: ObservableObject {
     func connection(_ name: String) async throws -> SSHConnection {
         guard !locked, !ended else { throw SSHError.closed }
         if let c = connections[name], c.isActive { return c }
-        if let t = connecting[name] { return try await t.value }
+        if let t = connecting[name] {
+            let c = try await t.value
+            guard !locked, !ended, c.isActive else { throw SSHError.closed }
+            return c
+        }
         let t = Task { try await self.open(name) }
         connecting[name] = t
         defer { if connecting[name] == t { connecting[name] = nil } }
         let c = try await t.value
-        guard connecting[name] == t else { c.close(); throw SSHError.closed }      // disconnected meanwhile
+        guard !locked, !ended, connecting[name] == t else { c.close(); throw SSHError.closed }      // disconnected meanwhile
         connections[name] = c
         return c
     }
@@ -243,8 +272,13 @@ final class Store: ObservableObject {
                         guard !again, PortMemory.silence(error), !Task.isCancelled, await isGone(via) else { throw error }
                         await lost(j, via)
                     }
-                } catch SSHError.hostKeyMismatch {
-                    throw SSHError.hostKeyMismatch
+                } catch let e as SSHError {
+                    switch e {
+                    case .hostKeyMismatch, .authFailed, .badPinnedKey: throw e
+                    default: lastError = e; break
+                    }
+                } catch is CancellationError {
+                    throw CancellationError()
                 } catch { lastError = error; break }
             }
         }
@@ -441,9 +475,11 @@ final class Store: ObservableObject {
             instances[name] = CloudInstance(state: "stopping", ip: nil, staticIP: instances[name]?.staticIP ?? false)
             live[name]?.stop()
             disconnect(name)
-            Task {
+            stopPolls[name]?.cancel()
+            stopPolls[name] = Task { [weak self] in
                 for _ in 0..<24 {
                     try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    guard !Task.isCancelled, let self else { break }
                     if let i = await self.refreshInstance(name), i.state == "stopped" { break }
                 }
             }
@@ -631,12 +667,15 @@ final class Store: ObservableObject {
     // MARK: lifecycle and lock
 
     func becameActive() {
+        reloadProtectedIfNeeded()
         if locked, promptOnActive { unlock() }
         promptOnActive = false
         for l in live.values { l.start() }
     }
 
     func wentToBackground() {
+        for t in stopPolls.values { t.cancel() }
+        stopPolls.removeAll()
         for l in live.values { l.stop() }
         for n in Set(connections.keys).union(connecting.keys) { disconnect(n) }
         promptOnActive = true
@@ -645,11 +684,21 @@ final class Store: ObservableObject {
 
     func unlock() {
         if demo { locked = false; return }
+        guard !unlocking else { return }
         let ctx = LAContext()
         var err: NSError?
-        guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else { locked = false; return }
+        guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else {
+            if (err as? LAError)?.code == .passcodeNotSet { locked = false }
+            return
+        }
+        unlocking = true
         ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Unlock your servers")) { ok, _ in
-            Task { @MainActor in if ok { self.locked = false; for l in self.live.values { l.start() } } }
+            Task { @MainActor in
+                self.unlocking = false
+                guard ok, UIApplication.shared.applicationState == .active else { return }
+                self.locked = false
+                for l in self.live.values { l.start() }
+            }
         }
     }
 

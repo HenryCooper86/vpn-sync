@@ -138,7 +138,10 @@ say "  stopped its timers"
 # all that is settled from these files, so they're emptied and vpn-usage sets the server to what they say
 if [[ -x "$SBIN/vpn-usage" && -d "$USAGE_DIR" ]]; then
 	for f in $POLICY; do : > "$USAGE_DIR/$f.tsv"; done
+	# vpn-usage acquires usage/.lock before vpn-sync.lock: release ours around it to keep lock order
+	drop_lock
 	try "devices are free and at full speed" timeout 180 "$SBIN/vpn-usage" collect
+	take_lock
 fi
 # whatever is still there (a vpn-usage that couldn't, or one that's gone)
 for ipt in iptables ip6tables; do

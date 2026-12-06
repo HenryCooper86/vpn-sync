@@ -143,10 +143,26 @@ listens_over() {
 # SSH's second port (vpn-ssh-port); nothing when it's off
 SSH2_DIR=${SSH2_DIR:-/etc/vpn-sync/ssh}
 ssh2_port() { cat "$SSH2_DIR/port" 2>/dev/null || true; }
+# SSH ports from sshd -T and Ubuntu 24.04+ ssh.socket ListenStream=
+ssh_ports() {
+	{
+		sshd -T 2>/dev/null | awk 'tolower($1)=="port"{print $2}'
+		if systemctl is-active --quiet ssh.socket 2>/dev/null; then
+			systemctl cat ssh.socket 2>/dev/null | awk -F= '
+				/^[[:space:]]*ListenStream[[:space:]]*=/ {
+					v=$2; gsub(/[[:space:]]/, "", v)
+					if (v == "") { delete p; next }
+					sub(/.*:/, "", v)
+					if (v ~ /^[0-9]+$/) p[v]=1
+				}
+				END { for (k in p) print k }'
+		fi
+	} | sort -un
+}
 # port_owner PROTO PORT: what on this server is set up to use it, running or not (nothing: free)
 port_owner() {
 	local p="$1 $2" id h
-	if [[ $1 == tcp ]] && sshd -T 2>/dev/null | awk -v p="$2" 'tolower($1)=="port" && $2==p {f=1} END {exit !f}'; then echo SSH
+	if [[ $1 == tcp ]] && ssh_ports | grep -qxF -- "$2"; then echo SSH
 	elif [[ -f "$OVPN_SERVER_CONF" && "$(ovpn_proto "$OVPN_SERVER_CONF") $(ovpn_port "$OVPN_SERVER_CONF")" == "$p" ]]; then echo OpenVPN
 	elif [[ -f "$OVPN_FALLBACK_CONF" && "$(ovpn_proto "$OVPN_FALLBACK_CONF") $(ovpn_port "$OVPN_FALLBACK_CONF")" == "$p" ]]; then echo "OpenVPN's second port"
 	elif [[ -f "$WG_CONF" && "udp $(wg_port)" == "$p" ]]; then echo WireGuard
@@ -170,6 +186,7 @@ port_owner() {
 FW_DIR=${FW_DIR:-/etc/vpn-sync/firewall}
 fw_unit() { echo "/etc/systemd/system/vpn-${1:?}-iptables.service"; }
 firewalld_on() { systemctl is-active --quiet firewalld.service 2>/dev/null; }
+ufw_on() { command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; }
 fw_open() {
 	local id="$1" ipt rules="" u
 	u=$(fw_unit "$id")
@@ -185,13 +202,40 @@ fw_open() {
 			firewall-cmd -q --query-port="$2/$1" || firewall-cmd -q --add-port="$2/$1" || return 1
 			shift 2
 		done
+	elif ufw_on; then
+		mkdir -p "$FW_DIR"; touch "$FW_DIR/$id"
+		while [[ $# -ge 2 ]]; do
+			ufw allow "$2/$1" comment "vpn-sync:$id" >/dev/null 2>&1 || return 1
+			grep -qxF "$1 $2" "$FW_DIR/$id" 2>/dev/null || echo "$1 $2" >> "$FW_DIR/$id"
+			shift 2
+		done
 	elif ipt=$(command -v iptables); then
 		while [[ $# -ge 2 ]]; do
 			rules+="ExecStart=$ipt -w 5 -I INPUT -p $1 --dport $2 -j ACCEPT"$'\n'"ExecStop=$ipt -w 5 -D INPUT -p $1 --dport $2 -j ACCEPT"$'\n'
 			shift 2
 		done
+		if systemctl is-active --quiet "${u##*/}" 2>/dev/null; then
+			systemctl stop "${u##*/}" >/dev/null 2>&1 || true
+		fi
 		# (fail2ban's own rules have to come out above these)
 		printf '[Unit]\nAfter=network-online.target\nBefore=fail2ban.service\nWants=network-online.target\n[Service]\nType=oneshot\n%sRemainAfterExit=yes\n[Install]\nWantedBy=multi-user.target\n' "$rules" > "$u"
+		systemctl daemon-reload
+		systemctl enable --now "${u##*/}" >/dev/null 2>&1 || return 1
+	elif command -v nft >/dev/null; then
+		local nft_bin; nft_bin=$(command -v nft)
+		mkdir -p "$FW_DIR"; : > "$FW_DIR/$id.nft"
+		{
+			printf 'table inet vpnsync_%s\ndelete table inet vpnsync_%s\ntable inet vpnsync_%s {\n  chain input {\n    type filter hook input priority -5; policy accept;\n' "$id" "$id" "$id"
+			while [[ $# -ge 2 ]]; do
+				printf '    %s dport %s accept\n' "$1" "$2"
+				shift 2
+			done
+			printf '  }\n}\n'
+		} > "$FW_DIR/$id.nft"
+		if systemctl is-active --quiet "${u##*/}" 2>/dev/null; then
+			systemctl stop "${u##*/}" >/dev/null 2>&1 || true
+		fi
+		printf '[Unit]\nAfter=network-online.target\nBefore=fail2ban.service\nWants=network-online.target\n[Service]\nType=oneshot\nExecStart=%s -f %s/%s.nft\nExecStop=-%s delete table inet vpnsync_%s\nRemainAfterExit=yes\n[Install]\nWantedBy=multi-user.target\n' "$nft_bin" "$FW_DIR" "$id" "$nft_bin" "$id" > "$u"
 		systemctl daemon-reload
 		systemctl enable --now "${u##*/}" >/dev/null 2>&1 || return 1
 	fi
@@ -203,15 +247,28 @@ fw_close() {
 		systemctl disable --now "${u##*/}" >/dev/null 2>&1 || true
 		rm -f "${u:?}"; systemctl daemon-reload
 	fi
+	rm -f "${FW_DIR:?}/${id:?}.nft"
 	[[ -f "$FW_DIR/$id" ]] && list=$(cat "$FW_DIR/$id")
-	if firewalld_on; then
+	if [[ -n "$list" ]]; then
 		# shellcheck disable=SC2086
 		set -- $list
-		while [[ $# -ge 2 ]]; do
-			proto="$1" port="$2"; shift 2
-			firewall-cmd -q --remove-port="$port/$proto" 2>/dev/null || true
-			firewall-cmd -q --permanent --remove-port="$port/$proto" 2>/dev/null || true
-		done
+		if firewalld_on; then
+			while [[ $# -ge 2 ]]; do
+				proto="$1" port="$2"; shift 2
+				firewall-cmd -q --remove-port="$port/$proto" 2>/dev/null || true
+				firewall-cmd -q --permanent --remove-port="$port/$proto" 2>/dev/null || true
+			done
+		elif ufw_on; then
+			while [[ $# -ge 2 ]]; do
+				proto="$1" port="$2"; shift 2
+				ufw delete allow "$port/$proto" >/dev/null 2>&1 || true
+			done
+		elif command -v firewall-offline-cmd >/dev/null; then
+			while [[ $# -ge 2 ]]; do
+				proto="$1" port="$2"; shift 2
+				firewall-offline-cmd -q --remove-port="$port/$proto" 2>/dev/null || true
+			done
+		fi
 	fi
 	rm -f "${FW_DIR:?}/${id:?}"
 }
@@ -388,9 +445,6 @@ except ValueError: pass' "$a" 2>/dev/null) || a=""
 	done
 	echo "this server has the IPv6 address $(head -n 1 <<< "$mine") but reaches nothing over IPv6" >&2; return 69
 }
-# the IPv6 address OpenVPN profiles get as their second "remote": with IPv6 on and no dynamic DNS name (a name
-# leads to both addresses already)
-profile_host6() { if ipv6_on && [[ -z "$(ddns_name)" ]]; then ipv6_addr; fi; }
 # ipv6_line [PROBLEM]: IPV6 on <address in use> <address now|-> <problem|-> | IPV6 off - <address it could use|-> -
 # (vpn-status and vpn-ipv6 status; nothing is asked of the network)
 ipv6_line() {
@@ -578,31 +632,43 @@ gh_download() {
 	rel=$(mktemp)
 	curl -fsSL -m 20 -o "$rel" "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null || gh_release_page "$repo" > "$rel" \
 		|| { rm -f "$rel"; echo "couldn't ask GitHub about $repo" >&2; return 1; }
-	python3 - "$re" "$out" "$rel" <<'PY' || { rm -f "$rel"; return 1; }
-import json, re, sys, hashlib, urllib.request
+	python3 -I - "$re" "$out" "$rel" <<'PY' || { rm -f "$rel"; return 1; }
+import json, os, re, sys, hashlib, urllib.request
 pat, out, rel = sys.argv[1], sys.argv[2], json.load(open(sys.argv[3]))
 assets = rel.get("assets", [])
 a = next((x for x in assets if re.fullmatch(pat, x["name"])), None)
 if not a: sys.exit("no release asset matching " + pat)
-def get(url):
-    with urllib.request.urlopen(url, timeout=180) as r: return r.read()
-data = get(a["browser_download_url"])
-have = hashlib.sha256(data).hexdigest()
-want = re.sub("^sha256:", "", a.get("digest") or "")
-if not want:
-    for c in assets:
-        n = c["name"].lower()
-        if n in (a["name"].lower() + ".sha256", a["name"].lower() + ".sha256sum", a["name"].lower() + ".dgst") \
-           or "sha256" in n or "checksum" in n:
-            text = get(c["browser_download_url"]).decode("utf-8", "replace")
-            for line in text.splitlines():
-                if a["name"] in line or len(text.split()) <= 2:
-                    m = re.search(r"\b[0-9a-fA-F]{64}\b", line)
-                    if m: want = m.group(0).lower(); break
-        if want: break
-if not want: sys.exit("GitHub has no checksum for " + a["name"] + "; not installing it")
-if want != have: sys.exit("checksum mismatch for " + a["name"])
-open(out, "wb").write(data)
+def get_small(url):
+    with urllib.request.urlopen(url, timeout=60) as r: return r.read(1048576)
+# Stream to a temporary file next to `out` while hashing so 512 MB servers don't buffer 40 MB in RAM
+tmp = out + ".part"
+h = hashlib.sha256()
+try:
+    with urllib.request.urlopen(a["browser_download_url"], timeout=180) as r, open(tmp, "wb") as f:
+        while True:
+            chunk = r.read(65536)
+            if not chunk: break
+            h.update(chunk); f.write(chunk)
+    have = h.hexdigest()
+    want = re.sub("^sha256:", "", a.get("digest") or "")
+    if not want:
+        for c in assets:
+            n = c["name"].lower()
+            if n in (a["name"].lower() + ".sha256", a["name"].lower() + ".sha256sum", a["name"].lower() + ".dgst") \
+               or "sha256" in n or "checksum" in n:
+                text = get_small(c["browser_download_url"]).decode("utf-8", "replace")
+                for line in text.splitlines():
+                    if a["name"] in line or len(text.split()) <= 2:
+                        m = re.search(r"\b[0-9a-fA-F]{64}\b", line)
+                        if m: want = m.group(0).lower(); break
+            if want: break
+    if not want: sys.exit("GitHub has no checksum for " + a["name"] + "; not installing it")
+    if want != have: sys.exit("checksum mismatch for " + a["name"])
+    os.replace(tmp, out)
+finally:
+    if os.path.exists(tmp):
+        try: os.unlink(tmp)
+        except OSError: pass
 print(rel["tag_name"])
 PY
 	rm -f "$rel"
@@ -695,16 +761,20 @@ PY
 # change_users RESTART CONFIG HELD KIND NEW_USER OP NAME...: that, then RESTART (a command) when the service
 # needs it; when that fails, everything is put back.
 change_users() {
-	local restart="$1" conf="$2" held="$3" bk out rc=0; shift
-	bk=$(mktemp -d); cp -p "$conf" "$bk/conf"; [[ ! -f "$held" ]] || cp -p "$held" "$bk/held"
-	if ! out=$(link_users "$@"); then rc=1
-	elif [[ "$out" == changed ]] && ! $restart; then
-		cp -p "$bk/conf" "$conf"
-		if [[ -f "$bk/held" ]]; then cp -p "$bk/held" "$held"; else rm -f "${held:?}"; fi
-		$restart || true
-		echo "its users are back as they were" >&2; rc=1
-	fi
-	rm -f "${bk:?}/conf" "${bk:?}/held"; rmdir "$bk"; return $rc
+	local restart="$1" conf="$2" held="$3"; shift
+	(
+		trap '' INT TERM HUP PIPE
+		local bk out rc=0
+		bk=$(mktemp -d); cp -p "$conf" "$bk/conf"; [[ ! -f "$held" ]] || cp -p "$held" "$bk/held"
+		if ! out=$(link_users "$@"); then rc=1
+		elif [[ "$out" == changed ]] && ! $restart; then
+			cp -p "$bk/conf" "$conf"
+			if [[ -f "$bk/held" ]]; then cp -p "$bk/held" "$held"; else rm -f "${held:?}"; fi
+			$restart || true
+			echo "its users are back as they were" >&2; rc=1
+		fi
+		rm -f "${bk:?}/conf" "${bk:?}/held"; rmdir "$bk"; exit $rc
+	)
 }
 # AmneziaWG's peers: public key <TAB> name
 awg_table() {

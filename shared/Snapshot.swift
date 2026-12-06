@@ -56,6 +56,10 @@ struct SnapshotParser {
             cur.upkeep = ServerUpkeep.live(f)
         case "PORT" where f.count >= 4:
             if let p = Int(f[3]) { cur.ports.append(ServerPort(vpn: f[1], proto: f[2], port: p)) }
+        case "PORTRANGE" where f.count >= 5:
+            if let a = Int(f[3]), let b = Int(f[4]), a <= b {
+                cur.ports.append(ServerPort(vpn: f[1], proto: f[2], port: a, toPort: b > a ? b : nil))
+            }
         case "EVENT" where f.count >= 6:
             cur.ovpnEvents.append((i(1) > 0 ? date(1) : cur.time,f[3], f[4] == "connected", f[5]))
         case "TOTALS" where f.count >= 6:

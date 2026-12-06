@@ -3484,6 +3484,16 @@
         }
       }
     },
+    "Allow it in the server's cloud firewall.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在服务器的云防火墙中放行。"
+          }
+        }
+      }
+    },
     "Allow it on the instance's Networking tab.": {
       "localizations": {
         "zh-Hans": {
@@ -10767,6 +10777,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "上一次心跳未能发送：%@"
+          }
+        }
+      }
+    },
+    "The cloud firewall closes %@ (%@).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "The cloud firewall closes %1$@ (%2$@)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "云防火墙没有放行 %1$@（%2$@）。"
           }
         }
       }
@@ -20302,6 +20328,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hysteria2、Shadowsocks 和 TUIC 上的流量不再统计。"
+          }
+        }
+      }
+    },
+    "Lightsail instance name (optional)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lightsail 实例名称（可选）"
+          }
+        }
+      }
+    },
+    "Display": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示"
+          }
+        }
+      }
+    },
+    "Speed units": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "速度单位"
+          }
+        }
+      }
+    },
+    "Last 3 Days": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "过去 3 天"
+          }
+        }
+      }
+    },
+    "Last 7 Days": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "过去 7 天"
+          }
+        }
+      }
+    },
+    "Updating everything…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在更新全部…"
           }
         }
       }

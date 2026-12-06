@@ -52,7 +52,7 @@ def build(work):
         if f.endswith(".svg"): open(app + "/Contents/Resources/lucide/" + f, "wb").write(open(REPO + "/app/lucide/" + f, "rb").read())
     src = ["app/" + f for f in sorted(os.listdir(REPO + "/app")) if f.endswith(".swift") and f != "make-icon.swift"]
     src += ["shared/" + f for f in sorted(os.listdir(REPO + "/shared")) if f.endswith(".swift")]
-    r = sh("xcrun", "swiftc", "-swift-version", "5", "-Onone", "-parse-as-library", "-target", "arm64-apple-macos14.0",
+    r = sh("xcrun", "swiftc", "-swift-version", "5", "-Onone", "-parse-as-library", "-DUI_TEST_HOOKS", "-target", "arm64-apple-macos14.0",
            "-o", app + "/Contents/MacOS/VPNSync", *src, cwd=REPO)
     if r.returncode: sys.exit("the app doesn't build:\n" + r.stdout)
     return demo, app + "/Contents/MacOS/VPNSync"

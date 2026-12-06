@@ -72,8 +72,7 @@ enum ProfileCheck {
 
 /// `vpn-update apply`: the UPDATED lines, program and new version.
 func updatedPrograms(_ out: String) -> [(id: String, version: String)] {
-    out.split(separator: "\n").map { $0.components(separatedBy: "\t") }
-        .filter { $0.first == "UPDATED" && $0.count >= 4 }.map { ($0[1], $0[3]) }
+    ServerUpkeep.updatedPrograms(out).map { ($0.id, $0.new) }
 }
 
 /// The devices online in a `vpn-status` answer, by their labels, nil when it holds no snapshot.
@@ -85,17 +84,4 @@ func onlineLabels(_ out: String, labels saved: [String: String]) -> [String]? {
     _ = state.apply(snap)
     let labels = snap.usage?.labels ?? saved
     return state.onlineNames.map { labels[$0] ?? $0 }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-}
-
-extension UsageState {
-    /// Devices and people to point out: paused (not for their hours), and near a limit at `warn` (a fraction; nil: no warning).
-    func limitAttention(warn: Double?) -> (paused: Int, near: Int) {
-        let near = limits.filter { n, l in
-            paused[n] == nil && (l.tightest(usage[n] ?? DeviceUsage())?.fraction ?? 0) >= (warn ?? .infinity)
-        }.count
-        let people = personLimits.filter { p, l in
-            !l.pauses || !paused.values.contains { $0.person == p }
-        }.filter { p, l in (l.tightest(usage(ofPerson: p))?.fraction ?? 0) >= (warn ?? .infinity) }.count
-        return (paused.values.filter { $0.reason != "hours" }.count, near + people)
-    }
 }

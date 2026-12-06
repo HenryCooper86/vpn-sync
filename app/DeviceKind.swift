@@ -42,9 +42,10 @@ extension Model {
     }
 
     /// The user's choice, else the OpenVPN report, else a guess from the name.
-    func deviceKind(_ name: String) -> DeviceKind {
-        if let raw = kindOverrides["\(server)/\(name)"], let k = DeviceKind(rawValue: raw) { return k }
-        return DeviceKind.of(name, platform: live?.devInfo[name]?.platform)
+    func deviceKind(_ name: String, server s: String? = nil) -> DeviceKind {
+        let srv = s ?? server
+        if let raw = kindOverrides["\(srv)/\(name)"], let k = DeviceKind(rawValue: raw) { return k }
+        return DeviceKind.of(name, platform: watchers[srv]?.devInfo[name]?.platform)
     }
 
     func deviceKindIsManual(_ name: String) -> Bool { kindOverrides["\(server)/\(name)"] != nil }

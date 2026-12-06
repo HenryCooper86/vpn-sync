@@ -135,7 +135,9 @@ enable)
 	[[ -n "$proto" ]] || { [[ $mproto == tcp ]] && proto=udp || proto=tcp; }
 	if [[ -z "$port" ]]; then
 		if [[ $proto == udp ]]; then port=1194; else port=443; fi
-		[[ $proto == "$mproto" || ( $proto == tcp && $port == 443 && $mproto == tcp ) ]] && port=8443
+		if [[ $proto == "$mproto" ]] || { [[ $proto == tcp && $port == 443 ]] && { [[ -n "$(port_owner tcp 443)" ]] || listening tcp 443; }; }; then
+			port=8443
+		fi
 	fi
 	[[ "$proto" == "$mproto" && "$port" == "$mport" ]] && die "that's the first port"
 	# free?

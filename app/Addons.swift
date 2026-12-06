@@ -114,7 +114,7 @@ struct AddonsSheet: View {
     /// What already listens on the port typed, as the live view last saw it (the server checks again).
     private func portUser(_ a: CatalogItem) -> String? {
         guard a.kind == "vpn", let proto = a.ports.split(separator: " ").first.map({ $0.lowercased() }), let p = Int(portText(a)) else { return nil }
-        return m.watchers[server]?.ports.first { $0.proto == proto && $0.port == p }.map { portLabel($0.vpn) }
+        return m.watchers[server]?.ports.first { $0.proto == proto && $0.port <= p && p <= $0.endPort }.map { portLabel($0.vpn) }
     }
 
     private func row(_ a: CatalogItem) -> some View {
@@ -124,8 +124,9 @@ struct AddonsSheet: View {
                     HStack(spacing: 6) {
                         Text(a.name).font(.system(.body, design: .rounded).weight(.semibold))
                         if a.installed {
-                            Text(stateText(a.id)).font(.caption.weight(.medium)).foregroundStyle(.green)
-                                .padding(.horizontal, 6).padding(.vertical, 1).background(.green.opacity(0.12), in: Capsule())
+                            let stColor = stateColor(a.id)
+                            Text(stateText(a.id)).font(.caption.weight(.medium)).foregroundStyle(stColor)
+                                .padding(.horizontal, 6).padding(.vertical, 1).background(stColor.opacity(0.12), in: Capsule())
                         }
                     }
                     Text(a.desc).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -293,6 +294,14 @@ struct AddonsSheet: View {
         }
     }
 
+    private func stateColor(_ id: String) -> Color {
+        switch m.watchers[server]?.services[id]?.state {
+        case "failed": return .red
+        case "inactive": return .orange
+        default: return .green
+        }
+    }
+
     private func stateText(_ id: String) -> String {
         switch m.watchers[server]?.services[id]?.state {
         case "active": return String(localized: "running")
@@ -379,7 +388,18 @@ struct CustomScriptSheet: View {
         let s = base.first?.isLetter == true ? base : "x-" + base
         return String(String(s.prefix(24)).trimmingSuffix("-"))
     }
-    private var portsValid: Bool { portsText.isEmpty || portsText.range(of: #"^((tcp|udp) [0-9]{1,5} ?)+$"#, options: .regularExpression) != nil }
+    private var portsValid: Bool {
+        let trimmed = portsText.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return true }
+        let parts = trimmed.split(separator: " ")
+        guard parts.count % 2 == 0 else { return false }
+        for i in stride(from: 0, to: parts.count, by: 2) {
+            guard (parts[i] == "tcp" || parts[i] == "udp"),
+                  parts[i + 1].allSatisfy(\.isNumber),
+                  let n = Int(parts[i + 1]), (1...65535).contains(n) else { return false }
+        }
+        return true
+    }
     private var problem: String? {
         if script.isEmpty { return String(localized: "Choose a script file or download one first.") }
         if name.trimmingCharacters(in: .whitespaces).isEmpty || name.count > 40 { return String(localized: "Give it a name (up to 40 characters).") }

@@ -6,7 +6,7 @@ struct ServerRef: Identifiable { let name: String; var id: String { name } }
 
 /// Settings of one server, read from ~/.config/vpn-sync/<name>.conf.
 struct ServerInfo {
-    var host = "", user = "ubuntu", key = "", port = "22", jump = "", privateIP = "", region = "", lastIP = ""
+    var host = "", user = "ubuntu", key = "", port = "22", jump = "", privateIP = "", region = "", instance = "", lastIP = ""
     /// The cloud it is on: "lightsail" (by its region), "hetzner", "digitalocean", "vultr" (with the provider's id), or ""
     var provider = "", providerID = ""
     init() {}
@@ -18,6 +18,8 @@ struct ServerInfo {
         jump = configValue("JUMP", server: name) ?? ""
         privateIP = configValue("PRIVATE_IP", server: name) ?? ""
         region = configValue("LIGHTSAIL_REGION", server: name) ?? ""
+        let inst = configValue("LIGHTSAIL_INSTANCE", server: name) ?? ""
+        instance = inst == name ? "" : inst
         providerID = configValue("PROVIDER_ID", server: name) ?? ""
         provider = CloudProvider.of(provider: configValue("PROVIDER", server: name), id: providerID, region: region)?.rawValue ?? ""
         lastIP = ((try? String(contentsOf: configDir.appendingPathComponent("\(name).last-ip"), encoding: .utf8)) ?? "")
@@ -50,14 +52,16 @@ func serverRenameProblem(_ old: String, to new: String, servers: [String]) -> St
     return nil
 }
 func isValidServerName(_ s: String) -> Bool {
-    !s.isEmpty && s.count <= 40 && !s.hasPrefix("-") && !cliCommands.contains(s) && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    !s.isEmpty && s.count <= 40 && !s.hasPrefix("-") && !cliCommands.contains(s)
+        && !["set", "open", "fallback"].contains(s)
+        && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
 }
 /// COMMANDS in vpn-sync: "vpn-sync status" can't also mean a server named status.
 let cliCommands: Set<String> = ["help", "version", "doctor", "completion", "prefs", "tui", "live", "events", "online", "reach", "iphone", "app", "traffic", "show", "history", "backups", "addon", "alerts", "backup", "restore", "sub", "reality", "speed", "probe-info", "report", "status", "watch", "ports", "update", "ssh-port", "rekey",
                                 "usage", "limits", "limit", "expire", "pause", "resume", "label", "person", "cap", "hours", "networks", "split",
                                 "service", "aws", "cloud", "geo", "reboot", "server", "ddns", "ipv6"]
 func isValidHost(_ s: String) -> Bool {
-    !s.isEmpty && s.count <= 253 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
+    !s.isEmpty && s.count <= 253 && !s.hasPrefix("-") && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
 }
 
 @MainActor func chooseKeyFile() -> String? {
@@ -223,11 +227,22 @@ struct FormRow<Content: View>: View {
 struct ServerListSheet: View {
     @EnvironmentObject var m: Model
     @Environment(\.dismiss) private var dismiss
-    @State private var adding = false
-    @State private var editing: ServerRef?
-    @State private var installing: ServerRef?
-    @State private var removing: ServerRef?
-    @State private var uninstalling: ServerRef?
+    private enum ActiveSheet: Identifiable {
+        case add, edit(String), install(String)
+        var id: String {
+            switch self {
+            case .add: return "add"
+            case .edit(let s): return "edit:\(s)"
+            case .install(let s): return "install:\(s)"
+            }
+        }
+    }
+    private enum ConfirmAction {
+        case remove(String), uninstall(String)
+        var name: String { switch self { case .remove(let s), .uninstall(let s): return s } }
+    }
+    @State private var sheet: ActiveSheet?
+    @State private var confirm: ConfirmAction?
     @State private var error: String?
     @State private var renaming: String?
     @State private var newName = ""
@@ -315,14 +330,14 @@ struct ServerListSheet: View {
                             }
                             Button("Rename…") { renaming = name; newName = name; error = nil; nameFocused = true }
                         }
-                        Button("Edit…") { editing = ServerRef(name: name) }
-                        Button("Set Up…") { installing = ServerRef(name: name) }
+                        Button("Edit…") { sheet = .edit(name) }
+                        Button("Set Up…") { sheet = .install(name) }
                             .help("Install or repair OpenVPN, WireGuard and the server tools")
                         Menu {
-                            Button("Take VPN Sync Off…") { uninstalling = ServerRef(name: name) }
+                            Button("Take VPN Sync Off…") { confirm = .uninstall(name) }
                         } label: { LucideIcon("ellipsis", size: 13, label: String(localized: "More for \(name)")).foregroundStyle(.secondary).frame(width: 20, height: 18) }
                             .fullLabelMenu().accessibilityLabel("More for \(name)")
-                        Button { removing = ServerRef(name: name) } label: { LucideIcon("trash-2", label: String(localized: "Remove \(name) from VPN Sync")) }
+                        Button { confirm = .remove(name) } label: { LucideIcon("trash-2", label: String(localized: "Remove \(name) from VPN Sync")) }
                             .help("Remove from VPN Sync")
                     }
                     .controlSize(.small)
@@ -334,7 +349,7 @@ struct ServerListSheet: View {
             .disabled(m.busy)
             if let error { Text(error).font(.callout).foregroundStyle(.red) }
             HStack {
-                Button { adding = true } label: { Label("Add Server…", lucide: "plus") }
+                Button { sheet = .add } label: { Label("Add Server…", lucide: "plus") }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).glassButton(prominent: true)
             }
@@ -342,29 +357,35 @@ struct ServerListSheet: View {
         .padding(24)
         .frame(width: 650)
         .glassSheet()
-        .sheet(isPresented: $adding) { AddServerSheet().environmentObject(m) }
-        .sheet(item: $editing) { EditServerSheet(name: $0.name).environmentObject(m) }
-        .sheet(item: $installing) { InstallSheet(name: $0.name).environmentObject(m) }
-        .alert("Remove “\(removing?.name ?? "")” from VPN Sync?", isPresented: Binding(
-            get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { ref in
-            Button("Remove", role: .destructive) {
-                Task { error = await m.removeServer(ref.name) }
+        .sheet(item: $sheet) { active in
+            switch active {
+            case .add: AddServerSheet().environmentObject(m)
+            case .edit(let name): EditServerSheet(name: name).environmentObject(m)
+            case .install(let name): InstallSheet(name: name).environmentObject(m)
             }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("This only removes it from this Mac: its settings, the copy of its key and its pinned host key. The server keeps running and its Desktop folder is kept.")
         }
-        .alert("Take VPN Sync off “\(uninstalling?.name ?? "")”?", isPresented: Binding(
-            get: { uninstalling != nil }, set: { if !$0 { uninstalling = nil } }), presenting: uninstalling) { ref in
-            Button("Take Off", role: .destructive) {
-                Task { error = await m.uninstallServer(ref.name, withAddons: false) }
+        .alert(confirm.map {
+            switch $0 {
+            case .remove(let n): return String(localized: "Remove “\(n)” from VPN Sync?")
+            case .uninstall(let n): return String(localized: "Take VPN Sync off “\(n)”?")
             }
-            Button("Also Remove Reality and Add-ons", role: .destructive) {
-                Task { error = await m.uninstallServer(ref.name, withAddons: true) }
+        } ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { action in
+            switch action {
+            case .remove(let n):
+                Button("Remove", role: .destructive) { Task { error = await m.removeServer(n) } }
+                Button("Cancel", role: .cancel) {}
+            case .uninstall(let n):
+                Button("Take Off", role: .destructive) { Task { error = await m.uninstallServer(n, withAddons: false) } }
+                Button("Also Remove Reality and Add-ons", role: .destructive) { Task { error = await m.uninstallServer(n, withAddons: true) } }
+                Button("Cancel", role: .cancel) {}
             }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Its tools, timers, counters, limits and report data go, with the second SSH port, subscriptions and alerts. Paused and capped devices are free again, and every subscription address stops working. OpenVPN and WireGuard are never touched; Reality and the add-ons keep running as they are unless you remove them too. This Mac keeps the server's entry and its profiles.")
+        } message: { action in
+            switch action {
+            case .remove:
+                Text("This only removes it from this Mac: its settings, the copy of its key and its pinned host key. The server keeps running and its Desktop folder is kept.")
+            case .uninstall:
+                Text("Its tools, timers, counters, limits and report data go, with the second SSH port, subscriptions and alerts. Paused and capped devices are free again, and every subscription address stops working. OpenVPN and WireGuard are never touched; Reality and the add-ons keep running as they are unless you remove them too. This Mac keeps the server's entry and its profiles.")
+            }
         }
     }
 }
@@ -386,6 +407,7 @@ struct AddServerSheet: View {
     @State private var jump = ""
     @State private var privateIP = ""
     @State private var region = ""
+    @State private var instance = ""
     @State private var provider = ""
     @State private var providerID = ""
     @State private var hostKey = ""
@@ -448,7 +470,7 @@ struct AddServerSheet: View {
                     Button("Choose…") { if let p = chooseKeyFile() { keyPath = p } }
                 }
             }
-            CloudFields(provider: $provider, region: $region, providerID: $providerID, host: $host)
+            CloudFields(provider: $provider, region: $region, instance: $instance, providerID: $providerID, host: $host)
             if !m.servers.isEmpty {
                 FormRow(label: "", hint: useJump ? "Use when SSH is closed to the internet but this server shares a private network with another one (e.g. Lightsail servers in the same region)." : nil) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -523,7 +545,11 @@ struct AddServerSheet: View {
         var args = ["server", "add", name, "--host", host, "--user", user, "--port", port,
                     "--key", keyPath, "--hostkey-line", hostKey]
         if useJump { args += ["--jump", jump, "--private-ip", privateIP] }
-        if provider == "lightsail" { if !region.isEmpty { args += ["--region", region] } }
+        if provider == "lightsail" {
+            if !region.isEmpty { args += ["--region", region] }
+            let inst = instance.trimmingCharacters(in: .whitespaces)
+            if !inst.isEmpty { args += ["--instance", inst] }
+        }
         else if !provider.isEmpty { args += ["--provider", provider, "--provider-id", providerID] }
         let (code, out) = await m.cli(args, label: String(localized: "Adding \(name)…"))
         // (a file by that name may have been there before)
@@ -550,7 +576,6 @@ struct EditServerSheet: View {
     @State private var newKey = ""
     @State private var useJump = false
     @State private var error: String?
-    @State private var note: String?
     @State private var working = false
     @State private var newHostKey = ""
     @State private var newFingerprint = ""
@@ -586,7 +611,7 @@ struct EditServerSheet: View {
                     Button("Choose…") { if let p = chooseKeyFile() { newKey = p } }
                 }
             }
-            CloudFields(provider: $info.provider, region: $info.region, providerID: $info.providerID, host: $info.host, editing: name)
+            CloudFields(provider: $info.provider, region: $info.region, instance: $info.instance, providerID: $info.providerID, host: $info.host, editing: name)
             FormRow(label: "") {
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle("Connect through another server", isOn: $useJump)
@@ -617,7 +642,6 @@ struct EditServerSheet: View {
             }
             if let problem { Text(problem).font(.callout).foregroundStyle(.red) }
             if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
-            if let note { Text(note).font(.callout).foregroundStyle(.green) }
             HStack {
                 if working { ProgressView().controlSize(.small) }
                 Spacer()
@@ -651,17 +675,22 @@ struct EditServerSheet: View {
     }
 
     private func save() async {
-        working = true; error = nil; note = nil
+        working = true; error = nil
         defer { working = false }
         var args = ["server", "edit", name, "--host", info.host, "--user", info.user, "--port", info.port,
                     "--jump", useJump ? info.jump : "none"]
         if useJump { args += ["--private-ip", info.privateIP] }
         // one cloud at a time: Lightsail by its region (none clears it, the word the menus take too), the others by the provider's id;
         // none clears both
-        let was = ServerInfo(name: name).provider
+        let prev = ServerInfo(name: name)
+        let was = prev.provider
         if info.provider.isEmpty || info.provider == "lightsail" {
             let region = info.provider.isEmpty ? "" : info.region.trimmingCharacters(in: .whitespaces)
             args += ["--region", region.isEmpty ? "none" : region]
+            let inst = info.provider.isEmpty ? "" : info.instance.trimmingCharacters(in: .whitespaces)
+            if inst != prev.instance {
+                args += ["--instance", inst.isEmpty ? "none" : inst]
+            }
             if !was.isEmpty && was != "lightsail" { args += ["--provider", "none"] }
         } else {
             args += ["--provider", info.provider, "--provider-id", info.providerID]

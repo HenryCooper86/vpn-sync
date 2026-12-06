@@ -81,6 +81,15 @@ struct ServerUpkeep: Equatable {
         case .newer: return String(localized: "The server tools (\(tools)) are newer than this app (\(ServerTools.version)). Update VPN Sync.")
         }
     }
+
+    /// Parses `UPDATED <id> <old> <new>` lines from `vpn-update apply` (including CLI-prefixed lines like `server: UPDATED …`).
+    static func updatedPrograms(_ out: String) -> [(id: String, old: String, new: String)] {
+        out.split(separator: "\n").compactMap { line in
+            let w = line.split(whereSeparator: { " \t:".contains($0) }).map(String.init)
+            guard let i = w.firstIndex(of: "UPDATED"), w.count > i + 3 else { return nil }
+            return (w[i + 1], w[i + 2], w[i + 3])
+        }
+    }
 }
 
 /// What "vpn-update security" answered: "SECURED <installed|-> <still waiting|->" and "REBOOT <0|1>".
@@ -133,10 +142,27 @@ enum SSHPort {
 
 /// A device's one-time setup page (vpn-sub invite). The address is a secret.
 enum SetupLink {
+    /// An open setup link: when it ends, and when it was opened (if yet).
+    struct Invite: Equatable {
+        var ends: Date
+        var opened: Date?
+    }
+
     static func address(in out: String) -> String? {
         out.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
             .last { $0.range(of: #"^https://([0-9.]+|[a-z0-9-]+(\.[a-z0-9-]+)+):[0-9]+/p/[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil }
     }
+
+    /// Parses `INVITE <device> <ends> [opened]` lines from `vpn-sub invites` for one device.
+    static func invite(in out: String, for device: String) -> Invite? {
+        out.split(separator: "\n").compactMap { l -> Invite? in
+            let f = l.components(separatedBy: "\t")
+            guard f.count >= 3, f[0].hasSuffix("INVITE"), f[1] == device, let e = TimeInterval(f[2]) else { return nil }
+            let o = TimeInterval(f[safe: 3] ?? "") ?? 0
+            return Invite(ends: Date(timeIntervalSince1970: e), opened: o > 0 ? Date(timeIntervalSince1970: o) : nil)
+        }.last
+    }
+
     static let about = String(localized: "A page with this device's profiles, QR codes and what to install. It can be opened once, within the time you choose, and stays for 15 minutes after that. Send the link only to whoever uses the device.")
 }
 

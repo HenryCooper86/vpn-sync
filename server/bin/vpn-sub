@@ -234,13 +234,15 @@ enable)
 	printf 'label=%s\nport=%s\nip=%s\n' "$label" "$port" "$ip" > "$ST/conf"; chmod 600 "$ST/conf"
 	if [[ ! -x "$LEGO" ]]; then
 		case "$(uname -m)" in x86_64) a=amd64 ;; aarch64) a=arm64 ;; *) die "unsupported CPU" ;; esac
-		t=$(mktemp -d); tag=$(gh_download go-acme/lego "lego_v[0-9.]+_linux_$a\.tar\.gz" "$t/l.tgz") || die "couldn't get lego"
-		tar xzf "$t/l.tgz" -C "$t" lego; install -m 755 "$t/lego" "$LEGO"; rm -rf "${t:?}"; touch "$ST/lego-ours"; echo "installed lego $tag"
+		t=$(mktemp -d)
+		tag=$(gh_download go-acme/lego "lego_v[0-9.]+_linux_$a\.tar\.gz" "$t/l.tgz") || { rm -rf "${t:?}"; die "couldn't get lego"; }
+		tar xzf "$t/l.tgz" -C "$t" lego || { rm -rf "${t:?}"; die "couldn't unpack lego"; }
+		install -m 755 "$t/lego" "$LEGO"; rm -rf "${t:?}"; touch "$ST/lego-ours"; echo "installed lego $tag"
 	fi
 	fw_open sub "tcp 80 tcp $port" || echo "! couldn't open TCP 80 and $port in this server's firewall" >&2
 	lego_run "$ip" || die "Let's Encrypt didn't give a certificate for $ip (is TCP 80 open?)"
 	unit "$ip"
-	printf '[Unit]\nDescription=Subscription certificate and files (vpn-sync)\n[Service]\nType=oneshot\nExecStart=/usr/local/sbin/vpn-sub renew\n' > /etc/systemd/system/vpnsync-sub-renew.service
+	printf '[Unit]\nDescription=Subscription certificate and files (vpn-sync)\nWants=network-online.target\nAfter=network-online.target\n[Service]\nType=oneshot\nTimeoutStartSec=300\nExecStart=/usr/local/sbin/vpn-sub renew\n' > /etc/systemd/system/vpnsync-sub-renew.service
 	printf '[Unit]\nDescription=Subscription certificate and files (vpn-sync)\n[Timer]\nOnCalendar=*-*-* 00/6:00:00\nRandomizedDelaySec=45m\nPersistent=true\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/vpnsync-sub-renew.timer
 	systemctl daemon-reload; render
 	systemctl enable vpnsync-sub >/dev/null 2>&1; restart || die "the file server didn't start"
@@ -292,7 +294,7 @@ invite)
 	(( $(ends) > $(date +%s) )) || die "the certificate has ended, so browsers would refuse the page (see vpn-sub renew)"
 	render
 	before=$(pages)
-	t=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))'); h=$(printf %s "$t" | sha256sum | cut -d' ' -f1)
+	t=$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(32))'); h=$(printf %s "$t" | sha256sum | cut -d' ' -f1)
 	# anything that stops this takes the new page back; the one there was stays
 	undo() { local rc=$?; trap '' PIPE INT TERM HUP; [[ $rc -eq 0 ]] || { drop_page "$h"; rm -f "$PAGES/.new-$h.json"; }; }
 	trap undo EXIT; trap 'exit 130' INT TERM HUP PIPE
@@ -312,6 +314,18 @@ invites)
 	on || exit 0
 	list=$(pages)
 	while IFS=$'\t' read -r h n e o; do [[ -z "$h" ]] || printf 'INVITE\t%s\t%s\t%s\n' "$n" "$e" "$o"; done <<< "$list" ;;
+unput)
+	on || exit 0
+	s="${2:-}"; [[ "$s" =~ ^[A-Za-z0-9_.-]{1,40}$ && "$s" != .* ]] || die "bad server name"
+	shift 2
+	take_lock
+	if [[ $# -eq 0 ]]; then
+		rm -rf "${ST:?}/peers/$s"
+	else
+		for n in "$@"; do [[ "$n" =~ $NAME_RE ]] || die "invalid name '$n'"; rm -f "$ST/peers/$s/$n.txt"; done
+		rmdir "$ST/peers/$s" 2>/dev/null || true
+	fi
+	render ;;
 put)
 	on || die "subscriptions are off"
 	s="${2:-}"; [[ "$s" =~ ^[A-Za-z0-9_.-]{1,40}$ && "$s" != .* ]] || die "bad server name"

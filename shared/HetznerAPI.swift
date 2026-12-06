@@ -5,18 +5,36 @@ import Foundation
 
 /// Small readers of the providers' JSON, for Hetzner, DigitalOcean and Vultr alike.
 enum CloudJSON {
-    /// A number, as JSON gives it.
-    static func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+    private static func isBool(_ n: NSNumber) -> Bool { CFGetTypeID(n) == CFBooleanGetTypeID() }
+    /// A number, as JSON gives it (booleans aren't numbers).
+    static func num(_ v: Any?) -> Double? {
+        guard let n = v as? NSNumber, !isBool(n) else { return nil }
+        return n.doubleValue
+    }
+    /// An exact 64-bit integer from JSON (without Double precision loss and excluding booleans).
+    static func int64(_ v: Any?) -> Int64? {
+        guard let n = v as? NSNumber, !isBool(n) else { return nil }
+        let type = String(cString: n.objCType)
+        if type == "d" || type == "f" {
+            let d = n.doubleValue
+            guard d.isFinite, d == d.rounded(), d >= Double(Int64.min), d < Double(Int64.max) else { return nil }
+            return Int64(d)
+        }
+        return n.int64Value
+    }
     /// An id as text: a number (Hetzner, DigitalOcean) or a string (Vultr).
     static func id(_ v: Any?) -> String? {
         if let s = v as? String { return s.isEmpty ? nil : s }
-        if let n = v as? NSNumber, n.doubleValue == n.doubleValue.rounded() { return String(n.int64Value) }
+        if let n = int64(v) { return String(n) }
         return nil
     }
     /// A rule's ports "443", "8000-8100" or "8000:8100" as numbers; none, "0", "all" or "any" (Hetzner's word) is every port. Nil: not a port.
     static func span(_ port: Any?) -> (Int, Int)? {
-        var s = ""
-        if let t = port as? String { s = t.trimmingCharacters(in: .whitespaces) } else if let n = num(port) { s = String(Int(n)) }
+        let s: String
+        if port == nil || port is NSNull { s = "" }
+        else if let t = port as? String { s = t.trimmingCharacters(in: .whitespaces) }
+        else if let n = int64(port), (0...65535).contains(n) { s = String(n) }
+        else { return nil }
         if ["", "0", "all", "any", "1-65535", "1:65535"].contains(s.lowercased()) { return (1, 65535) }
         let p = s.replacingOccurrences(of: ":", with: "-").split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
         guard let a = Int(p[0]), let b = p.count > 1 ? Int(p[1]) : a, a >= 1, a <= b, b <= 65535 else { return nil }
@@ -128,7 +146,10 @@ struct HetznerServer: CloudServer {
         let s = try await server()
         // (an answer without its list of firewalls isn't "no firewall")
         guard let net = s["public_net"] as? [String: Any], let listed = net["firewalls"] as? [[String: Any]] else { throw unreadable }
-        let fids = listed.compactMap { CloudJSON.id($0["id"]) }
+        let fids = try listed.map { f -> String in
+            guard let fid = CloudJSON.id(f["id"]) else { throw unreadable }
+            return fid
+        }
         var raw: [[String: Any]] = []
         for fid in fids { raw.append(try await firewall(fid)) }
         let applied = try raw.map { try guarded($0) }
@@ -197,13 +218,13 @@ struct HetznerServer: CloudServer {
     /// Takes away the rules VPN Sync added for exactly that protocol and port, and no other; when the rule names its
     /// sources (as firewalls() gives it), only those with the same sources (a stop saves each rule it takes away).
     func close(_ rule: PortRule, in firewall: CloudFirewall) async throws {
-        let port = CloudJSON.portText(rule)
         let src = Set((rule.cidrs ?? []) + (rule.ipv6Cidrs ?? []))
         try await setRules(firewall.id) { rules in
             rules.filter { r in
-                !(FirewallPlan.isOurs(r["description"] as? String) && r["direction"] as? String == "in"
-                  && r["protocol"] as? String == rule.protocol && r["port"] as? String == port
-                  && (src.isEmpty || Set(r["source_ips"] as? [String] ?? []) == src))
+                guard FirewallPlan.isOurs(r["description"] as? String), r["direction"] as? String == "in",
+                      r["protocol"] as? String == rule.protocol,
+                      let (a, b) = CloudJSON.span(r["port"]), a == rule.fromPort && b == rule.toPort else { return true }
+                return !(src.isEmpty || Set(r["source_ips"] as? [String] ?? []) == src)
             }
         }
     }

@@ -130,6 +130,7 @@ final class BackupKeeper: ObservableObject {
             if merged != plan { reading = true; plan = merged; reading = false }
         }
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601; enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         guard let d = try? enc.encode(plan), isDirectory(configDir) else { return }
         try? d.write(to: file, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
@@ -506,7 +507,9 @@ struct RestoreSheet: View {
     }
 
     private func look() async {
-        guard let file, let p = await phrase() else { return }
+        guard let file else { return }
+        if !pass.isEmpty, pass.contains(where: \.isNewline) { error = String(localized: "Passphrase can't contain a line break."); return }
+        guard let p = await phrase() else { error = String(localized: "There's no passphrase in this Mac's Keychain. Set it in Settings → Backups."); return }
         working = true; error = nil
         let (code, out) = await m.runCLI(["backup", "--show", file.path], input: p + "\n", quiet: true)
         working = false
@@ -514,7 +517,9 @@ struct RestoreSheet: View {
     }
 
     private func restore() async {
-        guard let file, let p = await phrase() else { error = String(localized: "There's no passphrase in this Mac's Keychain. Set it in Settings → Backups."); return }
+        guard let file else { return }
+        if !pass.isEmpty, pass.contains(where: \.isNewline) { error = String(localized: "Passphrase can't contain a line break."); return }
+        guard let p = await phrase() else { error = String(localized: "There's no passphrase in this Mac's Keychain. Set it in Settings → Backups."); return }
         working = true; error = nil; started = true
         let s = server
         let (code, out) = await m.cli(["restore", s, file.path] + (replace ? ["--replace"] : []), label: String(localized: "Restoring \(s)…"), input: p + "\n")

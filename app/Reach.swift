@@ -16,11 +16,7 @@ extension Model {
             if code != 0 && age == nil { return nil }
         }
         guard let text = try? String(contentsOf: f, encoding: .utf8) else { return nil }
-        var ports: [ServerPort] = text.split(separator: "\n").compactMap { l in
-            let x = l.split(separator: "\t")
-            guard x.count == 4, x[0] == "PORT", let n = Int(x[3]) else { return nil }
-            return ServerPort(vpn: String(x[1]), proto: String(x[2]), port: n)
-        }
+        var ports = ServerPort.parse(text)
         if let live = watchers[s]?.ports, !live.isEmpty { ports = live }
         ports.removeAll { $0.vpn == "ssh2" }       // not a VPN: nothing to say about it when it's closed
         // a server reached through another one has no public SSH

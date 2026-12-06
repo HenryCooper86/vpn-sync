@@ -142,7 +142,7 @@ struct ServerView: View {
         .screenSheet(isPresented: $networks) { NetworksSheet(server: name, extras: extras) }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
             if let a = confirm {
-                Button(confirmButtonTitle(a), role: a.action == "start" ? nil : .destructive) { run(a) }
+                Button(confirmButtonTitle(a), role: .destructive) { run(a) }
             }
         } message: {
             Text(confirmMessage)
@@ -199,18 +199,12 @@ struct ServerView: View {
         }
     }
 
-    /// The built-in VPNs, Reality, then add-on VPNs (Hysteria2, TUIC…), as the server reports them.
-    private var serviceList: [(String, String)] {
-        [("openvpn", "OpenVPN"), ("wireguard", "WireGuard"), ("reality", "Reality")]
-            + live.addons.filter(\.isVPN).map { ($0.id, $0.name) }
-    }
-
     private var servicesRow: some View {
         ScrollView(.horizontal) {
         HStack(spacing: 8) {
             Group {
-                ForEach(serviceList, id: \.0) { key, label in
-                    if let s = live.services[key], s.state != "missing" {
+                ForEach(live.vpns, id: \.key) { key, label in
+                    if let s = live.services[key] {
                         Menu {
                             if s.state == "active" {
                                 Button("Restart \(label)…") { confirm = ServiceAction(server: name, vpn: key, action: "restart") }
@@ -445,13 +439,13 @@ struct ServerView: View {
                 }
             }
             if let a = store.allowances[name] {
+                let m = a.barMetrics
                 GeometryReader { g in
-                    let scale = max(1, a.projectedFraction, a.fraction)
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.primary.opacity(0.08))
-                        Capsule().fill(Color.primary.opacity(0.14)).frame(width: g.size.width * a.projectedFraction / scale)
+                        Capsule().fill(Color.primary.opacity(0.14)).frame(width: g.size.width * m.projectedFraction)
                         Capsule().fill(a.level == .over ? Color.red : a.level == .heading ? Color.orange : Color.accentColor)
-                            .frame(width: g.size.width * a.fraction / scale)
+                            .frame(width: g.size.width * m.usedFraction)
                     }
                 }
                 .frame(height: 8)
@@ -569,7 +563,6 @@ struct ServerView: View {
         if a.vpn == "instance" { return String(localized: "Stop Server") }
         switch a.action {
         case "reboot": return String(localized: "Reboot")
-        case "start": return String(localized: "Start")
         case "stop": return String(localized: "Stop")
         default: return String(localized: "Restart")
         }
@@ -587,10 +580,10 @@ struct ServerView: View {
             let down = p == .lightsail
                 ? String(localized: "The Lightsail instance shuts down: every device is disconnected until you start it again.")
                 : String(localized: "The \(label) server shuts down: every device is disconnected until you start it again.")
-            if p.keepsAddress { return down + " " + fw }
-            return (store.instances[name]?.staticIP == true || live.lastCheck?.host != nil
+            if p.keepsAddress { return sentences(down, fw) }
+            return sentences(store.instances[name]?.staticIP == true || live.lastCheck?.host != nil
                 ? down
-                : String(localized: "The Lightsail instance shuts down: every device is disconnected until you start it again. Without a static IP it gets a new address when it starts; phones and TVs then need their WireGuard profiles again.")) + " " + fw
+                : String(localized: "The Lightsail instance shuts down: every device is disconnected until you start it again. Without a static IP it gets a new address when it starts; phones and TVs then need their WireGuard profiles again."), fw)
         }
         return confirm?.action == "reboot" ? String(localized: "Every device is disconnected for about a minute.")
             : confirm?.action == "stop" ? String(localized: "Devices on it are disconnected and can't connect until you start it again.")
@@ -663,7 +656,6 @@ struct ServerView: View {
         if a.action == "reboot" { return String(localized: "Reboot \(name)?") }
         if a.vpn == "instance" { return String(localized: "Stop the server \(name)?") }
         switch a.action {
-        case "start": return String(localized: "Start \(a.vpnLabel) on \(name)?")
         case "stop": return String(localized: "Stop \(a.vpnLabel) on \(name)?")
         default: return String(localized: "Restart \(a.vpnLabel) on \(name)?")
         }

@@ -5,8 +5,7 @@ import SwiftUI
 /// Loaded by the device's sheet, like its subscription.
 @MainActor
 final class DeviceSetupLink: ObservableObject {
-    struct Open: Equatable { var until: Date; var opened: Date? }
-    @Published private(set) var open: Open?
+    @Published private(set) var open: SetupLink.Invite?
     @Published private(set) var address: String?
     @Published private(set) var note: String?
     @Published private(set) var working = false
@@ -20,10 +19,7 @@ final class DeviceSetupLink: ObservableObject {
     private func read(_ device: String, _ server: String, _ store: Store) async throws {
         let out = try await store.newTool(server, "vpn-sub", "invites", timeout: 30)
         known = true; note = nil
-        let mine = out.split(separator: "\n").map { $0.components(separatedBy: "\t") }.last { $0.first == "INVITE" && $0.count >= 4 && $0[1] == device }
-        open = mine.flatMap { f in
-            TimeInterval(f[2]).map { Open(until: Date(timeIntervalSince1970: $0), opened: TimeInterval(f[3]).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil }) }
-        }
+        open = SetupLink.invite(in: out, for: device)
         if open == nil { address = nil }
     }
 
@@ -81,7 +77,7 @@ struct SetupLinkSection: View {
                 }
                 if let o = setup.open {
                     Text(o.opened.map { String(localized: "Opened \(relative($0)). It's gone 15 minutes after that.") }
-                         ?? String(localized: "Can be opened until \(o.until.formatted(date: .abbreviated, time: .shortened)).")).font(.footnote).foregroundStyle(.secondary)
+                         ?? String(localized: "Can be opened until \(o.ends.formatted(date: .abbreviated, time: .shortened)).")).font(.footnote).foregroundStyle(.secondary)
                     Button("Take It Back", systemImage: "xmark.circle", role: .destructive) { confirmBack = true }.disabled(setup.working)
                         .confirmationDialog("Take back \(title)'s setup link?", isPresented: $confirmBack, titleVisibility: .visible) {
                             Button("Take It Back", role: .destructive) { Task { await setup.takeBack(device, server: server, store: store) } }

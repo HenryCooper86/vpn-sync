@@ -114,16 +114,22 @@ final class ServerWatcher {
         let text = UTF8Pieces()
         pipe.fileHandleForReading.readabilityHandler = { [weak self, weak p] h in
             let d = h.availableData
-            guard !d.isEmpty, let p else { return }
+            if d.isEmpty { h.readabilityHandler = nil; return }
+            guard let p else { return }
             let s = text.next(d)
-            Task { @MainActor in self?.consume(s, from: p) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.consume(s, from: p) } }
         }
         p.terminationHandler = { [weak self] proc in
             pipe.fileHandleForReading.readabilityHandler = nil
-            Task { @MainActor in self?.ended(proc) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.ended(proc) } }
         }
         do { try p.run(); process = p; Log.live.info("watching \(self.server, privacy: .private)") }
-        catch { link = .off; Log.live.error("couldn't start watching \(self.server, privacy: .private): \(Log.kind(error), privacy: .public)") }
+        catch {
+            pipe.fileHandleForReading.readabilityHandler = nil
+            p.terminationHandler = nil
+            link = .off
+            Log.live.error("couldn't start watching \(self.server, privacy: .private): \(Log.kind(error), privacy: .public)")
+        }
     }
 
     func stop() {
@@ -488,7 +494,7 @@ extension Model {
             setFailed(code, a.action == "stop" ? String(localized: "\(a.vpnLabel) stop failed: \(err)")
                              : a.action == "start" ? String(localized: "\(a.vpnLabel) start failed: \(err)")
                              : a.action == "restart" ? String(localized: "\(a.vpnLabel) restart failed: \(err)")
-                             : a.action == "reboot" ? String(localized: "\(a.vpnLabel) reboot failed: \(err)")
+                             : a.action == "reboot" ? String(localized: "\(a.server) reboot failed: \(err)")
                              : "\(a.vpnLabel) \(a.action) failed: \(err)")
         }
     }

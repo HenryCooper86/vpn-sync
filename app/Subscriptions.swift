@@ -28,8 +28,8 @@ struct SubscriptionSwitch: View {
     @State private var state: Subscription?
     @State private var error: String?
     @State private var working = false
-    @State private var confirmOn = false
-    @State private var confirmOff = false
+    /// true = confirm turning on, false = confirm turning off
+    @State private var confirmToggle: Bool?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -47,8 +47,8 @@ struct SubscriptionSwitch: View {
                 Spacer(minLength: 10)
                 if working || (state == nil && error == nil) { ProgressView().controlSize(.small) }
                 else if let state {
-                    if state.on { Button("Turn Off…") { confirmOff = true }.disabled(m.busy) }
-                    else { Button("Turn On…") { confirmOn = true }.glassButton(prominent: true).disabled(m.busy) }
+                    if state.on { Button("Turn Off…") { confirmToggle = false }.disabled(m.busy) }
+                    else { Button("Turn On…") { confirmToggle = true }.glassButton(prominent: true).disabled(m.busy) }
                 }
             }
             if let p = state?.certificateProblem() { Text(p).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
@@ -57,16 +57,23 @@ struct SubscriptionSwitch: View {
         .padding(12)
         .glassPanel(14)
         .task(id: server) { await load() }
-        .alert("Turn on subscriptions for \(server)?", isPresented: $confirmOn) {
-            Button("Accept and Turn On") { Task { await turn(on: true) } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its IP address. It needs TCP 80 and 8446: on Lightsail, Hetzner, DigitalOcean and Vultr they're opened for you, elsewhere allow them in the provider's firewall first.")
+        .alert(confirmToggle == true ? String(localized: "Turn on subscriptions for \(server)?") : String(localized: "Turn off subscriptions for \(server)?"),
+               isPresented: Binding(get: { confirmToggle != nil }, set: { if !$0 { confirmToggle = nil } }),
+               presenting: confirmToggle) { turnOn in
+            if turnOn {
+                Button("Accept and Turn On") { Task { await turn(on: true) } }
+                Button("Cancel", role: .cancel) {}
+            } else {
+                Button("Turn Off", role: .destructive) { Task { await turn(on: false) } }
+                Button("Cancel", role: .cancel) {}
+            }
+        } message: { turnOn in
+            if turnOn {
+                Text("The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its IP address. It needs TCP 80 and 8446: on Lightsail, Hetzner, DigitalOcean and Vultr they're opened for you, elsewhere allow them in the provider's firewall first.")
+            } else {
+                Text("Every subscription address on \(server) stops working. Turning them on again makes new ones. The devices' links and profiles stay.")
+            }
         }
-        .alert("Turn off subscriptions for \(server)?", isPresented: $confirmOff) {
-            Button("Turn Off", role: .destructive) { Task { await turn(on: false) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text("Every subscription address on \(server) stops working. Turning them on again makes new ones. The devices' links and profiles stay.") }
     }
 
     private func load() async {
@@ -105,11 +112,10 @@ struct SubscriptionSheet: View {
     @State private var address: String?
     @State private var error: String?
     @State private var working = false
+    private enum AlertAction { case push(String), rotate }
     @State private var copied = false
-    @State private var confirmNew = false
+    @State private var alertAction: AlertAction?
     @State private var setupLink = false
-    /// The server whose address for this device gets these servers too, while that's being confirmed
-    @State private var pushTo: String?
     @State private var pushed: String?
 
     var body: some View {
@@ -128,14 +134,14 @@ struct SubscriptionSheet: View {
                 HStack {
                     Button { copy(address) } label: { Label(copied ? String(localized: "Copied") : String(localized: "Copy Address"), lucide: "copy", size: 12) }
                         .glassButton(prominent: true)
-                    Button("New Address…") { confirmNew = true }.disabled(working)
+                    Button("New Address…") { alertAction = .rotate }.disabled(working)
                     Button("One-Time Setup Link…") { setupLink = true }.disabled(working)
                 }
                 Text(Subscription.secret).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 let others = m.servers.filter { $0 != target.server }
                 if !others.isEmpty {
                     Menu("Add These Servers to Its Address on…") {
-                        ForEach(others, id: \.self) { s in Button(s) { pushTo = s } }
+                        ForEach(others, id: \.self) { s in Button(s) { alertAction = .push(s) } }
                     }
                     .fixedSize().disabled(working || m.busy)
                     .help("One address for a device that is on several servers: the address it has on another server lists these servers too")
@@ -158,16 +164,28 @@ struct SubscriptionSheet: View {
         .frame(width: 500)
         .glassSheet()
         .sheet(isPresented: $setupLink) { SetupLinkSheet(server: target.server, device: target.device).environmentObject(m) }
-        .alert("Add \(target.server)'s servers to \(target.device)'s address on \(pushTo ?? "")?", isPresented: Binding(get: { pushTo != nil }, set: { if !$0 { pushTo = nil } }), presenting: pushTo) { s in
-            Button("Add Them") { Task { await push(to: s) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { s in
-            Text("Whoever has the address of \(target.device) on \(s) then gets \(target.server)'s servers in it too. Do this when both are the same person's device. \(s) needs subscriptions turned on and a device of the same name.")
+        .alert(alertAction.map {
+            switch $0 {
+            case .push(let s): return String(localized: "Add \(target.server)'s servers to \(target.device)'s address on \(s)?")
+            case .rotate: return String(localized: "Make a new address for \(target.device)?")
+            }
+        } ?? "", isPresented: Binding(get: { alertAction != nil }, set: { if !$0 { alertAction = nil } }), presenting: alertAction) { action in
+            switch action {
+            case .push(let s):
+                Button("Add Them") { Task { await push(to: s) } }
+                Button("Cancel", role: .cancel) {}
+            case .rotate:
+                Button("Make New Address", role: .destructive) { Task { await load("rotate") } }
+                Button("Cancel", role: .cancel) {}
+            }
+        } message: { action in
+            switch action {
+            case .push(let s):
+                Text("Whoever has the address of \(target.device) on \(s) then gets \(target.server)'s servers in it too. Do this when both are the same person's device. \(s) needs subscriptions turned on and a device of the same name.")
+            case .rotate:
+                Text("The old address stops working at once. Apps that use it need the new one; what they already loaded keeps working.")
+            }
         }
-        .alert("Make a new address for \(target.device)?", isPresented: $confirmNew) {
-            Button("Make New Address", role: .destructive) { Task { await load("rotate") } }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text("The old address stops working at once. Apps that use it need the new one; what they already loaded keeps working.") }
     }
 
     /// "link" or "rotate". Quiet: the answer is a secret and stays out of the output pane.

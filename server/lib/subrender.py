@@ -14,7 +14,7 @@ import base64, json, os, re, sys, urllib.parse as u
 def node(link, label):
     l = u.urlparse(link)
     q = dict(u.parse_qsl(l.query))
-    if l.scheme not in ("vless", "hysteria2", "ss", "tuic") or not l.hostname or not l.port:
+    if l.scheme not in ("vless", "hysteria2", "ss", "tuic") or not l.hostname or not l.port or not l.username:
         raise ValueError("not a link this can use")
     base = {"server": l.hostname, "port": l.port, "udp": True}
     # the certificate a QUIC add-on is known by: Clash Meta then takes no other server for it, whatever

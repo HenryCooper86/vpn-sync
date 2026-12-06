@@ -4,19 +4,24 @@ import SwiftUI
 import AppKit
 
 enum Lucide {
-    private static var cache: [String: NSImage] = [:]
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [String: NSImage] = [:]
 
     /// The icon as a template NSImage at `size` points (nil if it isn't bundled).
     static func nsImage(_ name: String, size: CGFloat = 16) -> NSImage? {
         let key = "\(name)@\(size)"
-        if let img = cache[key] { return img }
+        lock.lock()
+        if let img = cache[key] { lock.unlock(); return img }
+        lock.unlock()
         guard let url = Bundle.main.url(forResource: name, withExtension: "svg", subdirectory: "lucide"),
               let src = NSImage(contentsOf: url) else { return nil }
         let img = src.copy() as! NSImage
         img.size = NSSize(width: size, height: size)
         img.isTemplate = true
         img.accessibilityDescription = name
+        lock.lock()
         cache[key] = img
+        lock.unlock()
         return img
     }
 

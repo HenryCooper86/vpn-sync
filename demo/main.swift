@@ -164,6 +164,7 @@ case "addon":
     // a catalog with one VPN and one service installed (for screenshots)
     if args.count > 2 && args[2] == "catalog" {
         for l in ["CATALOG\tadguard\tservice\t1\t\tAdGuard Home\tBlocks ads, trackers and malware for every device on the VPN, with no profile changes. Its panel opens only through the VPN.",
+                  "CATALOG\tamneziawg\tvpn\t0\tudp 51821\tAmneziaWG\tWireGuard that's harder to recognise and block. A profile and QR code per device for the AmneziaWG app. Ubuntu only; needs 900 MB of memory.",
                   "CATALOG\tauto-updates\tservice\t0\t\tSecurity updates\tInstalls security updates every day on its own. The server isn't rebooted.",
                   "CATALOG\tbbr\tservice\t0\t\tTCP BBR\tA faster TCP congestion control for long, lossy links.",
                   "CATALOG\tfail2ban\tservice\t0\t\tfail2ban\tBans addresses that keep failing SSH logins for 10 minutes.",
@@ -222,6 +223,11 @@ case "cloud":
         guard FileManager.default.fileExists(atPath: home + "demo-\(p)-token") else { say("vpn-sync: no token saved"); exit(1) }
         let ids = p == "vultr" ? ["1d9a7c3e-0000-4000-8000-000000000001", "1d9a7c3e-0000-4000-8000-000000000002"] : ["1001", "1002"]
         say("SERVER\t\(ids[0])\tvpn-1\t198.51.100.21\trunning\tfsn1\t-"); say("SERVER\t\(ids[1])\tvpn-2\t198.51.100.22\tstopped\thel1\t-")
+    case ("state", let srv?) where DemoData.server(srv) != nil:
+        if let s = DemoData.server(srv) { for l in ["STATE=running", "IP=\(s.ip)", "STATIC_IP=yes"] { say(l) } }
+    case ("allowance", let srv?) where DemoData.server(srv) != nil:
+        let end = Calendar.current.date(byAdding: .month, value: 1, to: Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: Date()))!)!
+        for l in ["ALLOWANCE_GB=2048", "IN=640000000000", "OUT=760000000000", "RATE=2100000000", "MONTH_END=\(Int(end.timeIntervalSince1970))"] { say(l) }
     default: say("vpn-sync: the demo servers are all on Lightsail"); exit(1)
     }
 case "backup":

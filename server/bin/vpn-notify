@@ -97,7 +97,7 @@ def check_conf(c):
         return None, "label: the server's name"
     if kind in ("ntfy", "webhook"):
         out["url"] = text("url")
-        if not out["url"] or not re.match(r"^https://[^/@]+\.?[^/@]*(/|$)", out["url"]):
+        if not out["url"] or not re.match(r"^https://[^/@]+(/|$)", out["url"]) or not host_of(out["url"]):
             return None, "an https:// address is needed"
     if kind == "ntfy":
         if not urllib.parse.urlparse(out["url"]).path.strip("/"):
@@ -230,6 +230,8 @@ def units():
         files = []
     if os.path.exists(os.path.join(SUB, "conf")):
         u["Subscriptions"] = ["vpnsync-sub.service"]
+    if os.path.exists(os.path.join(USAGE, "count-addons")):
+        u["Data counter"] = ["vpnsync-count.service"]
     for f in files:
         text = read(os.path.join(ADDONS, f))
         m, n = re.search(r'^UNITS="?([^"\n]*)', text, re.M), re.search(r'^NAME="?([^"\n]*)', text, re.M)
@@ -289,13 +291,16 @@ def look(s):
     now = failing()
     if now is not None:
         was, told = s.get("failing", {}), s.get("told", {})
-        for k in sorted(now):
-            if k in was and k not in told:
-                new.append(("fail", [k])); told[k] = True
-        for k in sorted(told):
-            if k not in now:
-                new.append(("back", [k]))
-        s["failing"], s["told"] = now, {k: True for k in told if k in now}
+        if first:
+            s["failing"], s["told"] = now, {k: True for k in now}
+        else:
+            for k in sorted(now):
+                if k in was and k not in told:
+                    new.append(("fail", [k])); told[k] = True
+            for k in sorted(told):
+                if k not in now:
+                    new.append(("back", [k]))
+            s["failing"], s["told"] = now, {k: True for k in told if k in now}
     boot = read(os.environ.get("VPN_REPORT_BOOT_ID", "/proc/sys/kernel/random/boot_id")).strip()
     if s.get("boot") and boot and boot != s["boot"]:
         new.append(("reboot", []))
@@ -377,7 +382,7 @@ def main(a):
     c = load(CONF)
     if cmd == "status":
         s = load(STATE)
-        print("NOTIFY\ton\t%s\t%s\t%d\t%s" % (c["kind"], c["label"], s.get("sent", 0), s.get("error") or "-") if c else "NOTIFY\toff")
+        print("NOTIFY\ton\t%s\t%s\t%d\t%s" % (c.get("kind", "?"), c.get("label", "?"), s.get("sent", 0), s.get("error") or "-") if c and c.get("kind") else "NOTIFY\toff")
         for n, w in sorted(s.get("watch", {}).items()):
             print("WATCH\t%s\t%s\t%d\t%s\t%s" % (n, "down" if w.get("down") else "up", w.get("miss", 0), w["addr"], w["port"]))
         if beat_url():
@@ -427,7 +432,14 @@ def main(a):
             if not re.match(r"^[A-Za-z0-9_-]{1,40}$", name) or name.lower() == c["label"].lower():
                 print("the name of another server is needed", file=sys.stderr)
                 return 64
-            if not re.match(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$", addr) or not re.match(r"^[0-9]{1,5}$", port) or not 0 < int(port) < 65536:
+            addr_ok = bool(re.match(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$", addr))
+            if not addr_ok and ":" in addr:
+                try:
+                    socket.inet_pton(socket.AF_INET6, addr)
+                    addr_ok = True
+                except OSError:
+                    addr_ok = False
+            if not addr_ok or not re.match(r"^[0-9]{1,5}$", port) or not 0 < int(port) < 65536:
                 print("an address and a port are needed", file=sys.stderr)
                 return 64
             s = load(STATE)
@@ -458,7 +470,7 @@ def main(a):
             except ValueError:
                 given = None
             url = given.get("url") if isinstance(given, dict) else None
-            if not isinstance(url, str) or len(url) > 300 or re.search(r"[\x00-\x20\x7f]", url) or not re.match(r"^https://[^/@]+\.?[^/@]*(/|$)", url) or not host_of(url):
+            if not isinstance(url, str) or len(url) > 300 or re.search(r"[\x00-\x20\x7f]", url) or not re.match(r"^https://[^/@]+(/|$)", url) or not host_of(url):
                 print("an https:// address is needed", file=sys.stderr)
                 return 64
             save(BEAT, {"url": url})

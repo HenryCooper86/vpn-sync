@@ -34,7 +34,7 @@ jobs:
       - name: ShellCheck
         run: |
           # what runs on a Mac or a server: warnings count too. The tests: errors
-          shellcheck -S warning vpn-sync install-mac.sh app/build.sh server/install.sh $(grep -lE '^#!.*bash' server/bin/*) server/addons/*.sh server/lib/*.sh packaging/homebrew/*.sh
+          shellcheck -S warning vpn-sync install-mac.sh install-linux.sh app/build.sh server/install.sh $(grep -lE '^#!.*bash' server/bin/*) server/addons/*.sh server/lib/*.sh packaging/homebrew/*.sh
           shellcheck -S error demo/*.sh tests/*.sh tests/server/*.sh
       - name: Report, alerts, subscriptions, the add-ons' data counter, version, docs
         run: for t in version docs vpn_report vpn_notify subserve sbcount; do python3 tests/test_$t.py; done
@@ -42,7 +42,9 @@ jobs:
         run: |
           rc=0
           for t in tests/test_vpn_usage.sh tests/test_vpn_status.sh tests/server/test_tools.sh tests/server/test_upkeep.sh tests/server/test_invite.sh tests/server/test_usage.sh tests/server/test_ddns.sh tests/server/test_ipv6.sh tests/server/test_uninstall.sh tests/server/test_pins.sh; do
-            echo "== $t"; "$t" > out.txt 2>&1 && grep -vE '^ok' out.txt || { grep -vE '^ok' out.txt; rc=1; }
+            echo "== $t"
+            if "$t" > out.txt 2>&1; then grep -vE '^ok' out.txt || true
+            else grep -vE '^ok' out.txt || true; rc=1; fi
           done
           exit $rc
 
@@ -85,6 +87,8 @@ jobs:
       - name: The Mac app's sources, also with the oldest Xcode 26 here
         run: |
           tests/test_mac_sources.sh
+          (cd app && SRC=(); for f in *.swift; do [ "$f" = make-icon.swift ] || SRC+=("$f"); done; xcrun swiftc -swift-version 5 -parse-as-library -DUI_TEST_HOOKS -target arm64-apple-macos14.0 -typecheck "${SRC[@]}" ../shared/*.swift)
+          xcrun swiftc -swift-version 5 -O -o "$RUNNER_TEMP/vpn-sync-demo" demo/main.swift shared/DemoData.swift shared/ServerTools.swift
           old=$(ls -d /Applications/Xcode_26*.app | sort -V | head -n 1); echo "$old"
           DEVELOPER_DIR="$old/Contents/Developer" tests/test_mac_sources.sh
       - name: The Mac app, for Apple silicon and Intel (nothing is installed)
@@ -133,7 +137,7 @@ jobs:
       - name: Without the runner's AppArmor profile for unix_chkpwd
         run: |
           for f in /etc/apparmor.d/unix-chkpwd /etc/apparmor.d/unix_chkpwd; do
-            if [ -e "$f" ]; then sudo apparmor_parser -R "$f" && echo "taken out: $f"; fi
+            if [ -e "$f" ]; then sudo apparmor_parser -R "$f" 2>/dev/null && echo "taken out: $f" || true; fi
           done
           sudo aa-status 2>/dev/null | grep -i chkpwd || echo "no profile for unix_chkpwd is loaded"
       - run: tests/server/${{ matrix.test }}

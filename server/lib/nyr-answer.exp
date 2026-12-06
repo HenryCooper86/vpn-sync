@@ -14,12 +14,12 @@ spawn bash $script
 expect {
   -re {Press any key to install Wget}            { send "y"; exp_continue }
   -re {IPv4 address \[1\]: $}                    { send "\r"; exp_continue }
-  -re {Public IPv4 address / hostname[^:]*: $}   { send "$pubip\r"; exp_continue }
+  -re {Public IPv4 address / hostname[^:]*: $}   { send -- "$pubip\r"; exp_continue }
   -re {IPv6 address \[1\]: $}                    { send "\r"; exp_continue }
   -re {Protocol \[1\]: $}                        { send "$proto\r"; exp_continue }
   -re {Port \[[0-9]+\]: $}                       { send "$port\r"; exp_continue }
   -re {DNS server \[1\]: $}                      { send "$dns\r"; exp_continue }
-  -re {Name \[client\]: $}                       { send "$client\r"; exp_continue }
+  -re {Name \[client\]: $}                       { send -- "$client\r"; exp_continue }
   -re {automatic updates be enabled[^:]*: $}     { send "y\r"; exp_continue }
   -re {Press any key to continue}                { send " "; set timeout 1800; exp_continue }
   -re {: invalid (selection|port)|Invalid input}  { puts "\n!! prompt rejected an answer"; exit 2 }

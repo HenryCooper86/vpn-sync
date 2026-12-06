@@ -19,12 +19,9 @@ struct SetupLinkSheet: View {
     let server: String
     let device: String
 
-    /// A link that's out: when it ends, and when it was opened.
-    private struct Invite: Equatable { var ends: Date; var opened: Date? }
-
     @State private var on: Bool?
     @State private var hours = 24
-    @State private var invite: Invite?
+    @State private var invite: SetupLink.Invite?
     @State private var link: String?
     @State private var working = false
     @State private var copied = false
@@ -93,12 +90,7 @@ struct SetupLinkSheet: View {
     private func readInvites() async {
         let (code, out) = await m.runCLI(["sub", server, "invites"], quiet: true)
         guard code == 0 else { error = m.toolError(server, out); return }
-        invite = out.split(separator: "\n").compactMap { l -> Invite? in
-            let f = l.components(separatedBy: "\t")
-            guard f.count >= 3, f[0].hasSuffix("INVITE"), f[1] == device, let e = TimeInterval(f[2]) else { return nil }
-            let o = TimeInterval(f[safe: 3] ?? "") ?? 0
-            return Invite(ends: Date(timeIntervalSince1970: e), opened: o > 0 ? Date(timeIntervalSince1970: o) : nil)
-        }.last
+        invite = SetupLink.invite(in: out, for: device)
         if invite == nil { link = nil }
     }
 
@@ -113,7 +105,7 @@ struct SetupLinkSheet: View {
             return
         }
         link = a; copied = false
-        invite = Invite(ends: Date().addingTimeInterval(Double(hours) * 3600), opened: nil)
+        invite = SetupLink.Invite(ends: Date().addingTimeInterval(Double(hours) * 3600), opened: nil)
     }
 
     private func takeBack() async {

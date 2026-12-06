@@ -9,22 +9,37 @@ STATE="$ADDON_DIR/adguard"
 NAT=/etc/systemd/system/vpnsync-adguard-dnat.service
 SYS=/etc/sysctl.d/99-vpn-sync-adguard.conf
 
-# every VPN client subnet
+# every VPN client subnet (WireGuard, AmneziaWG, OpenVPN and its second port)
 subnets() {
-	awk -F'[ =,]+' '/^Address/ { for (i=2; i<=NF; i++) if ($i ~ /^[0-9.]+\/[0-9]+$/) { split($i, p, "/"); split(p[1], o, "."); print o[1]"."o[2]"."o[3]".0/"p[2] } }' "$WG_CONF" 2>/dev/null || true
-	for f in "$OVPN_SERVER_CONF" "$OVPN_FALLBACK_CONF"; do awk '$1=="server" { print $2"/24" }' "$f" 2>/dev/null || true; done
+	python3 -I -c 'import ipaddress, re, sys
+for p in sys.argv[1:3]:
+    try: t = open(p).read()
+    except OSError: continue
+    for m in re.finditer(r"(?m)^\s*Address\s*=\s*(.+)$", t):
+        for tok in re.split(r"[,\s]+", m.group(1).strip()):
+            if "/" in tok and ":" not in tok:
+                try: print(ipaddress.IPv4Interface(tok).network)
+                except ValueError: pass
+for p in sys.argv[3:]:
+    try: t = open(p).read()
+    except OSError: continue
+    for m in re.finditer(r"(?m)^\s*server\s+([0-9.]+)\s+([0-9.]+)", t):
+        try: print(ipaddress.IPv4Network((m.group(1), m.group(2)), strict=False))
+        except ValueError: pass
+' "$WG_CONF" "$ADDON_DIR/amneziawg/awg0.conf" "$OVPN_SERVER_CONF" "$OVPN_FALLBACK_CONF" 2>/dev/null || true
 }
 
 panel() { local p; p=$(cat "$STATE/web-port" 2>/dev/null || echo 80); [[ $p == 80 ]] && echo "http://$(vpn_ip)" || echo "http://$(vpn_ip):$p"; }
 
 # the service that sends the VPNs' DNS to it
 write_dnat() {
-	local s p ip; ip=$(vpn_ip)
+	local s p ip ipt; ip=$(vpn_ip)
+	ipt=$(command -v iptables || echo /usr/sbin/iptables)
 	{
 		printf '[Unit]\nDescription=DNS from the VPNs to AdGuard Home (vpn-sync)\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=oneshot\nRemainAfterExit=yes\n'
 		for s in $(subnets | sort -u); do for p in udp tcp; do
-			printf 'ExecStart=/usr/sbin/iptables -w 5 -t nat -I PREROUTING -s %s -p %s --dport 53 -j DNAT --to-destination %s:53\n' "$s" "$p" "$ip"
-			printf 'ExecStop=/usr/sbin/iptables -w 5 -t nat -D PREROUTING -s %s -p %s --dport 53 -j DNAT --to-destination %s:53\n' "$s" "$p" "$ip"
+			printf 'ExecStart=%s -w 5 -t nat -I PREROUTING -s %s -p %s --dport 53 -j DNAT --to-destination %s:53\n' "$ipt" "$s" "$p" "$ip"
+			printf 'ExecStop=%s -w 5 -t nat -D PREROUTING -s %s -p %s --dport 53 -j DNAT --to-destination %s:53\n' "$ipt" "$s" "$p" "$ip"
 		done; done
 		printf '[Install]\nWantedBy=multi-user.target\n'
 	} > "$NAT"
@@ -77,7 +92,6 @@ uninstall)
 	echo "AdGuard Home removed; the VPNs use their own DNS again" ;;
 info)
 	require_root
-	ip=$(vpn_ip)
 	echo "PANEL=$(panel)"
 	[[ -f "$STATE/login" ]] && read -r u p < "$STATE/login" && echo "USER=$u" && echo "PASSWORD=$p"
 	echo "NOTE=Open the panel while connected to this server's VPN." ;;

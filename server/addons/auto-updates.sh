@@ -29,7 +29,8 @@ install)
 		pkg_install dnf-automatic
 		# (the package brings the file)
 		[[ -f "$ADDON_DIR/auto-updates/automatic.conf.before" ]] || cp -p "$CONF" "$ADDON_DIR/auto-updates/automatic.conf.before"
-		sed -i 's/^upgrade_type.*/upgrade_type = security/; s/^apply_updates.*/apply_updates = yes/' "$CONF"
+		sed -i -E 's/^upgrade_type.*/upgrade_type = security/; s/^apply_updates.*/apply_updates = yes/; /^reboot[[:space:]]*=/d' "$CONF"
+		grep -qs '^\[commands\]' "$CONF" && sed -i '/^\[commands\]/a reboot = never' "$CONF" || true
 	fi
 	systemctl enable --now "$(unit)" >/dev/null 2>&1
 	echo "security updates install daily" ;;
@@ -45,6 +46,13 @@ uninstall)
 	[[ -f "$b/timer-was-on" ]] || systemctl disable --now "$(unit)" >/dev/null 2>&1 || true
 	rm -rf "$b"
 	echo "automatic updates are back to how they were before" ;;
-info) require_root; echo "LAST=$(ls -t /var/log/unattended-upgrades/*.log 2>/dev/null | head -1 | xargs -r stat -c %y 2>/dev/null | cut -d. -f1)" ;;
+info)
+	require_root
+	last=$(ls -t /var/log/unattended-upgrades/*.log 2>/dev/null | head -1 | xargs -r stat -c %y 2>/dev/null | cut -d. -f1 || true)
+	if [[ -z "$last" ]] && ! command -v apt-get >/dev/null; then
+		last=$(systemctl show -p LastTriggerUSec --value "$(unit)" 2>/dev/null || true)
+		[[ "$last" == "n/a" ]] && last=""
+	fi
+	echo "LAST=$last" ;;
 users|profiles) ;;
 esac

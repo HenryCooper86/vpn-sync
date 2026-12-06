@@ -758,11 +758,11 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
                                (("cloud", "list", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]), (("cloud", "stop", ""), ["home", "tokyo"]), (("cloud", "stop", "tokyo", ""), ["--dry-run", "--keep-ports", "--yes"]),
                                (("server", "edit", "tokyo", "--provider", ""), ["digitalocean", "hetzner", "none", "vultr"]),
                                (("sub", "tokyo", "push", "phone", ""), ["home", "tokyo"]), (("service", "tokyo", "all", ""), ["restart", "start", "status", "stop"]),
-                               (("--ip", ""), []), (("help", ""), []), (("completion", ""), ["zsh"]),
+                               (("--ip", ""), []), (("help", ""), []), (("completion", ""), ["bash", "install", "zsh"]),
                                # (--yes wherever a command may change a provider's firewall that guards other servers too)
                                (("ports", "open", "tokyo", ""), ["--yes"]), (("ports", "set", "tokyo", "wireguard", "51999", ""), ["--yes"]), (("ports", "fallback", "tokyo", "off", ""), ["--yes"]),
-                               (("reality", "tokyo", "xhttp", ""), ["on"]), (("reality", "tokyo", "xhttp", "on", ""), ["--yes"]),
-                               (("addon", "tokyo", "install", "bbr", ""), ["--port", "--yes"]), (("addon", "tokyo", "custom", "x", ""), ["--file", "--kind", "--name", "--ports", "--unit", "--url", "--yes"]),
+                               (("reality", "tokyo", "xhttp", ""), ["off", "on"]), (("reality", "tokyo", "xhttp", "on", ""), ["--yes"]),
+                               (("addon", "tokyo", "install", "bbr", ""), ["--no-snapshot", "--port", "--yes"]), (("addon", "tokyo", "custom", "x", ""), ["--file", "--kind", "--name", "--no-snapshot", "--ports", "--unit", "--url", "--yes"]),
                                (("addon", "tokyo", "hop", "hysteria2", "on", ""), ["--yes"]), (("sub", "tokyo", "on", ""), ["--accept-tos", "--yes"]), (("ssh-port", "tokyo", "on", ""), ["--yes"]),
                                (("restore", "tokyo", "f", ""), ["--no-snapshot", "--replace", "--yes"]), (("server", "install", "tokyo", ""), ["--client", "--dns", "--no-openvpn", "--no-wireguard",
                                 "--openvpn-port", "--openvpn-proto", "--reality", "--reality-port", "--wireguard-port", "--yes"])):
@@ -4350,6 +4350,42 @@ class Linux(CLI_):
         rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  vpn-sync 1.7.0\n", out)
         rc, out = self.run_cli("doctor", more=dict(self.DOCTOR, PATH=self.path_without("curl"))); self.assertIn("curl is missing: apt install curl, or dnf install curl", out)
         self.assertFalse(os.path.exists(self.conf + "/secrets"))
+
+
+class RoadmapRegressions(CLI_):
+    def test_completion_bash(self):
+        rc, out = self.run_cli("completion", "bash"); self.assertEqual(rc, 0, out)
+        self.assertIn("_vpn_sync_bash", out); self.assertIn("complete -o default -F _vpn_sync_bash vpn-sync", out)
+        chk = subprocess.run(["bash", "-n"], input=out, text=True, capture_output=True)
+        self.assertEqual(chk.returncode, 0, chk.stderr)
+
+    def test_backups_skip_whitespace_and_empty(self):
+        self.server("tokyo"); self.server("home")
+        rc, out = self.run_cli("backups", "set", "--skip", " tokyo , home "); self.assertEqual(rc, 0, out)
+        rc, out = self.run_cli("backups", "set", "--skip", "tokyo,,home"); self.assertEqual(rc, 1)
+        rc, out = self.run_cli("backups", "set", "--skip", " , "); self.assertEqual(rc, 1)
+
+    def test_server_lightsail_instance_flag(self):
+        self.server("tokyo")
+        rc, out = self.run_cli("server", "edit", "tokyo", "--region", "ap-northeast-1", "--instance", "MyLightsail-1")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("LIGHTSAIL_INSTANCE=MyLightsail-1", self.get(self.conf + "/tokyo.conf"))
+        rc, out = self.run_cli("server", "edit", "tokyo", "--instance", "none"); self.assertEqual(rc, 0, out)
+        self.assertIn("LIGHTSAIL_INSTANCE=tokyo", self.get(self.conf + "/tokyo.conf"))
+        rc, out = self.run_cli("server", "edit", "tokyo", "--instance", "bad name!"); self.assertEqual(rc, 1)
+
+    def test_online_replays_openvpn_events(self):
+        self.server("tokyo")
+        snap = "SNAPSHOT\t1000\nOVPNTIME\t950\nOVPN\tphone\t1.2.3.4\t10.8.0.2\t1\t1\t900\t-\nEVENT\t960\topenvpn\tphone\tdisconnected\t1.2.3.4\nEVENT\t970\topenvpn\tlaptop\tconnected\t5.6.7.8\nEVENT\t940\topenvpn\tignored\tconnected\t9.9.9.9\nEND\n"
+        self.ssh([["vpn-status", 0, snap]])
+        rc, out = self.run_cli("online", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("1 device online", out)
+
+    def test_homebrew_bundle_wrapper_doctor(self):
+        bundle = os.path.join(self.tmp.name, "brew-bundle")
+        os.makedirs(bundle + "/lib"); self.put(bundle + "/lib/VERSION", "1.7.0\n")
+        rc, out = self.run_cli("doctor", more={"VPN_SYNC_BUNDLE": bundle, "VPNSYNC_NO_LATEST": "1"})
+        self.assertIn("ok  vpn-sync 1.7.0", out)
 
 
 if __name__ == "__main__":

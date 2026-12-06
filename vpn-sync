@@ -36,8 +36,9 @@
 #                                         whether it answers, its tools' version, services, disk, clock and
 #                                         memory. Each line marked !! comes with the command that puts it
 #                                         right; nothing is changed
-#   vpn-sync completion zsh               commands, servers and devices after a tab. In ~/.zshrc, after
+#   vpn-sync completion zsh | bash        commands, servers and devices after a tab. In ~/.zshrc, after
 #                                         compinit:  source <(vpn-sync completion zsh)
+#                                         In ~/.bashrc:  source <(vpn-sync completion bash)
 #   vpn-sync completion install           adds those lines to ~/.zshrc (once)
 #   vpn-sync app [open|quit]              whether the Mac app is running; open it; have it quit
 #   vpn-sync iphone [server...] [--no-key] [--to FILE] [--airdrop] [--show]
@@ -312,10 +313,10 @@
 #   vpn-sync server list
 #   vpn-sync server hostkey --host H [--port N] | --jump SERVER --private-ip IP
 #   vpn-sync server add NAME --host H [--user U] [--key FILE.pem] [--port N]
-#                           [--jump SERVER --private-ip IP] [--region R] [--hostkey-line LINE]
+#                           [--jump SERVER --private-ip IP] [--region R] [--instance I] [--hostkey-line LINE]
 #                           [--provider hetzner|digitalocean|vultr --provider-id ID]
 #   vpn-sync server edit NAME [--host H] [--user U] [--key FILE.pem] [--port N]
-#                           [--jump SERVER|none] [--private-ip IP] [--region R|none]
+#                           [--jump SERVER|none] [--private-ip IP] [--region R|none] [--instance I|none]
 #                           [--provider hetzner|digitalocean|vultr|none] [--provider-id ID]
 #                           [--alt-port N|none]   (SSH's second port; "ssh-port on" sets it)
 #   vpn-sync server remove NAME
@@ -354,7 +355,7 @@ KEYS_DIR="$CONFIG_DIR/keys"
 BUNDLE_DIR="${VPN_SYNC_BUNDLE:-$HOME/.local/share/vpn-sync/server}"
 OVPN_CONNECT_PROFILES="$HOME/Library/Application Support/OpenVPN Connect/profiles"
 IPV4_RE='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
-HOST_RE='^[A-Za-z0-9.-]{1,253}$'
+HOST_RE='^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$'
 IPV6_RE='^[0-9A-Fa-f:]{3,39}$'
 SERVER_RE='^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$'
 ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
@@ -363,7 +364,7 @@ DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
 COMMANDS=" help version doctor completion prefs tui live events online reach iphone app traffic show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
 PROVIDERS="hetzner digitalocean vultr"          # the clouds besides Lightsail (vpn-sync cloud)
-SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6"      # kept per server next to NAME.conf
+SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6 devinfo"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
 die()  { printf 'vpn-sync: %s\n' "$*" >&2; exit 1; }
@@ -376,6 +377,10 @@ upper() { printf '%s' "$1" | tr 'a-z' 'A-Z'; }
 # command asks which system it is on (apart from the few that are about a Mac app, which say so on Linux).
 IS_MAC=0 IS_LINUX=0
 case "$(uname -s 2>/dev/null)" in Darwin) IS_MAC=1 ;; *) IS_LINUX=1 ;; esac
+# On macOS, /usr/bin/python3 is Apple's Command Line Tools Python (immune to Homebrew/pyenv shims);
+# on Linux, prefer /usr/bin/python3 and fall back to PATH for non-FHS distros (NixOS, Guix, etc.).
+if [ $IS_MAC -eq 1 ] || [ -x /usr/bin/python3 ]; then PYTHON=/usr/bin/python3
+else PYTHON=$(command -v python3 2>/dev/null || echo /usr/bin/python3); fi
 
 # file_mode FILE: its permissions, as octal digits (600).  file_size FILE: its size in bytes
 file_mode() { if [ $IS_MAC -eq 1 ]; then stat -f %Lp "$1"; else stat -c %a "$1"; fi; }
@@ -419,7 +424,7 @@ desktop_notify() {
 # is, true, false or a number; with json, any value as JSON. Fails when it isn't there. (Linux has no plutil.)
 json_get() {
 	if [ $IS_MAC -eq 1 ]; then plutil -extract "$1" "${3:-raw}" -o - "${2:--}"; return; fi
-	/usr/bin/python3 -I -c '
+	"$PYTHON" -I -c '
 import json, sys
 path, src, fmt = sys.argv[1], sys.argv[2], sys.argv[3]
 try:
@@ -450,8 +455,10 @@ ask_hidden() {
 }
 cleanup() { [ "${TUI_ON:-0}" = 0 ] || tui_leave; [ -z "${TUI_TTY:-}" ] || stty "$TUI_TTY" 2>/dev/null || true; [ -z "$TTY_WAS" ] || stty "$TTY_WAS" 2>/dev/null || true; local s; for s in ${STAGES[@]+"${STAGES[@]}"}; do rm -rf "$s"; done; [ "${BACKUPS_LOCKED:-0}" = 0 ] || rmdir "${BACKUPS_LOCK:?}" 2>/dev/null || true; }
 trap cleanup EXIT
-mkdir -p "$CONFIG_DIR" "$KEYS_DIR"; chmod 700 "$CONFIG_DIR" "$KEYS_DIR"
-touch "$KNOWN_HOSTS"; chmod 600 "$KNOWN_HOSTS"
+ensure_config_dir() {
+	mkdir -p "$CONFIG_DIR" "$KEYS_DIR"; chmod 700 "$CONFIG_DIR" "$KEYS_DIR"
+	touch "$KNOWN_HOSTS"; chmod 600 "$KNOWN_HOSTS"
+}
 
 # ---------------------------------------------------------------- server config
 
@@ -770,7 +777,7 @@ lightsail_call() {
 	msg=$(printf '%s' "$out" | json_get message 2>/dev/null || printf '%s' "$out" | json_get Message 2>/dev/null || true)
 	# an answer has a key besides an error's message (operations, instance, portStates, metricData…)
 	local ok=0
-	/usr/bin/python3 -c 'import json,sys; d=json.loads(sys.stdin.read() or "{}"); sys.exit(0 if isinstance(d, dict) and set(d) - {"message", "Message", "__type", "code"} else 1)' <<< "$out" 2>/dev/null && ok=1
+	"$PYTHON" -I -c 'import json,sys; d=json.loads(sys.stdin.read() or "{}"); sys.exit(0 if isinstance(d, dict) and set(d) - {"message", "Message", "__type", "code"} else 1)' <<< "$out" 2>/dev/null && ok=1
 	if printf '%s' "$out" | json_get __type >/dev/null 2>&1 || { [ -n "$msg" ] && [ $ok -eq 0 ]; }; then
 		[ -n "$msg" ] || msg=$(printf '%s' "$out" | json_get __type 2>/dev/null)
 		case "$msg" in
@@ -791,7 +798,7 @@ lightsail_allowance() {
 	local body inst m_in m_out now start end
 	body=$(printf '{"instanceName":"%s"}' "$S_INSTANCE")
 	inst=$(lightsail_call "$S_REGION" GetInstance "$body") || die "couldn't read $S_NAME from Lightsail"
-	read -r now start end < <(/usr/bin/python3 -c '
+	read -r now start end < <("$PYTHON" -I -c '
 import datetime as d, calendar
 n = d.datetime.now(d.timezone.utc)
 s = n.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
@@ -800,7 +807,7 @@ print(int(n.timestamp()), calendar.timegm(s.timetuple()), calendar.timegm(e.time
 	local q='{"instanceName":"%s","metricName":"%s","period":3600,"startTime":%s,"endTime":%s,"unit":"Bytes","statistics":["Sum"]}'
 	m_in=$(lightsail_call "$S_REGION" GetInstanceMetricData "$(printf "$q" "$S_INSTANCE" NetworkIn "$start" "$now")") || die "couldn't read $S_NAME's data use from Lightsail"
 	m_out=$(lightsail_call "$S_REGION" GetInstanceMetricData "$(printf "$q" "$S_INSTANCE" NetworkOut "$start" "$now")") || die "couldn't read $S_NAME's data use from Lightsail"
-	/usr/bin/python3 - "$inst" "$m_in" "$m_out" "$now" "$start" "$end" <<'PY'
+	"$PYTHON" -I - "$inst" "$m_in" "$m_out" "$now" "$start" "$end" <<'PY'
 import json, sys, datetime
 inst, m_in, m_out = (json.loads(a) for a in sys.argv[1:4])
 now, start, end = (int(a) for a in sys.argv[4:7])
@@ -876,7 +883,7 @@ lightsail_snapshots() {
 		[ -n "$tok" ] && [ "$tok" != "$page" ] || break
 		page="$tok"
 	done
-	local list; list=$(/usr/bin/python3 -c '
+	local list; list=$("$PYTHON" -I -c '
 import datetime, json, sys
 inst, prefix = sys.argv[1], "vpnsync-%s-" % sys.argv[1]
 def ts(t):      # the API answers with a number, the AWS CLI with a date
@@ -1171,7 +1178,7 @@ cloud_call() {
 		esac
 		break
 	done
-	msg=$(/usr/bin/python3 -I -c '
+	msg=$("$PYTHON" -I -c '
 import json, sys
 try: d = json.loads(sys.stdin.read())
 except ValueError: sys.exit()
@@ -1204,7 +1211,7 @@ cloud_pages() {
 		esac || return 1
 		all="$all$out"$'\n'
 		prev="$next"
-		next=$(/usr/bin/python3 -I -c '
+		next=$("$PYTHON" -I -c '
 import json, sys, urllib.parse
 p = sys.argv[1]
 try: d = json.loads(sys.stdin.read() or "{}")
@@ -1222,7 +1229,7 @@ else:
 		[ -n "$next" ] && [ "$next" != "$prev" ] && [ $n -lt 100 ] || break
 		n=$((n + 1))
 	done
-	/usr/bin/python3 -I -c '
+	"$PYTHON" -I -c '
 import json, sys
 items, text, dec = [], sys.stdin.read().strip(), json.JSONDecoder()
 while text:
@@ -1278,7 +1285,7 @@ cloud_info() {
 	local line
 	CI_ERR="" CI_NAME="" CI_IP="" CI_STATE="" CI_REGION=""
 	if ! CI_JSON=$(cloud_get 2>&1); then CI_ERR="$CI_JSON"; CI_JSON=""; return 1; fi
-	line=$(/usr/bin/python3 -I -c "$CLOUD_SERVER_PY" "$S_PROVIDER" one <<< "$CI_JSON" 2>/dev/null) || { CI_ERR="$(prov_label "$S_PROVIDER"): an answer this doesn't understand"; return 1; }
+	line=$("$PYTHON" -I -c "$CLOUD_SERVER_PY" "$S_PROVIDER" one <<< "$CI_JSON" 2>/dev/null) || { CI_ERR="$(prov_label "$S_PROVIDER"): an answer this doesn't understand"; return 1; }
 	IFS=$'\t' read -r CI_NAME CI_IP CI_STATE CI_REGION <<< "$line"
 	[[ "$CI_IP" =~ $IPV4_RE ]] || CI_IP=""
 	[ "$CI_NAME" != - ] || CI_NAME=""
@@ -1425,7 +1432,7 @@ cloud_snapshots() {
 		digitalocean) all=$(cloud_pages digitalocean "/droplets/$S_PID/snapshots" snapshots) ;;
 		vultr) all=$(cloud_pages vultr "/snapshots" snapshots) ;;
 	esac || return 1
-	list=$(/usr/bin/python3 -I -c '
+	list=$("$PYTHON" -I -c '
 import datetime, json, sys
 p, sid = sys.argv[1], sys.argv[2]
 prefix = "vpnsync-%s-" % sid
@@ -1484,7 +1491,7 @@ cloud_allowance() {
 	fi
 	cloud_info || die "couldn't read $S_NAME from $(prov_label "$S_PROVIDER") ($CI_ERR)"
 	if [ "$S_PROVIDER" = vultr ]; then bw=$(cloud_call vultr GET "/instances/$S_PID/bandwidth") || die "couldn't read $S_NAME's data use from Vultr"; fi
-	/usr/bin/python3 -I - "$S_PROVIDER" "$CI_JSON" "$bw" <<'PY'
+	"$PYTHON" -I - "$S_PROVIDER" "$CI_JSON" "$bw" <<'PY'
 import calendar, datetime as d, json, sys
 p, inst, bw = sys.argv[1], json.loads(sys.argv[2]), json.loads(sys.argv[3])
 n = d.datetime.now(d.timezone.utc)
@@ -1614,7 +1621,7 @@ cloud_list() {
 		digitalocean) all=$(cloud_pages digitalocean "/droplets" droplets) ;;
 		vultr) all=$(cloud_pages vultr "/instances" instances) ;;
 	esac || die "couldn't list $(prov_label "$1")'s servers"
-	all=$(/usr/bin/python3 -I -c "$CLOUD_SERVER_PY" "$1" list "$(cloud_here "$1")" <<< "$all")
+	all=$("$PYTHON" -I -c "$CLOUD_SERVER_PY" "$1" list "$(cloud_here "$1")" <<< "$all")
 	if [ -n "$all" ]; then printf '%s\n' "$all"; else info "no servers at $(prov_label "$1") that this token reaches"; fi
 }
 
@@ -1791,19 +1798,19 @@ json_flag() { local a; JSON=0; REST=(); for a in "$@"; do if [ "$a" = --json ]; 
 # json_each FN SERVER...: FN SERVER prints that server's JSON object on one line; one it fails for is {"name", "error"}
 # (the message goes to stderr too). {"servers": [...]}, and 1 when any failed, as the text's exit code is
 json_each() {
-	local fn="$1" s rc=0 out msg tmp; shift
-	tmp=$(mktemp)
+	local fn="$1" s rc=0 out msg tmp errf; shift
+	tmp=$(mktemp); errf=$(mktemp); STAGES+=("$tmp" "$errf")
 	for s in "$@"; do
-		out=$( ( STAGES=(); trap cleanup EXIT; "$fn" "$s" ) 2>"$tmp.err" ) || { rc=1; out=""; }
-		cat "$tmp.err" >&2
+		out=$( ( STAGES=(); trap cleanup EXIT; "$fn" "$s" ) 2>"$errf" ) || { rc=1; out=""; }
+		cat "$errf" >&2
 		if [ -z "$out" ]; then
-			msg=$(tail -n 1 "$tmp.err")
-			out=$(/usr/bin/python3 -I -c 'import json, sys; print(json.dumps({"name": sys.argv[1], "error": sys.argv[2]}))' "$s" "${msg#vpn-sync: }")
+			msg=$(tail -n 1 "$errf")
+			out=$("$PYTHON" -I -c 'import json, sys; print(json.dumps({"name": sys.argv[1], "error": sys.argv[2]}))' "$s" "${msg#vpn-sync: }")
 		fi
 		printf '%s\n' "$out" >> "$tmp"
 	done
-	/usr/bin/python3 -I -c 'import json, sys; print(json.dumps({"servers": [json.loads(l) for l in open(sys.argv[1]) if l.strip()]}, indent=2))' "$tmp"
-	rm -f "$tmp" "$tmp.err"
+	"$PYTHON" -I -c 'import json, sys; print(json.dumps({"servers": [json.loads(l) for l in open(sys.argv[1]) if l.strip()]}, indent=2))' "$tmp"
+	rm -f "$tmp" "$errf"
 	return $rc
 }
 
@@ -1813,7 +1820,7 @@ device_name() { # dies unless $1 is a device name that can't be taken for an opt
 
 # clean_text WHAT TEXT: the text without the spaces around it; dies when the server wouldn't take it
 clean_text() {
-	/usr/bin/python3 -I -c '
+	"$PYTHON" -I -c '
 import os, sys, unicodedata
 what = sys.argv[1]
 try: t = os.fsencode(sys.argv[2]).decode("utf-8").strip()
@@ -1888,8 +1895,8 @@ check_profiles() {
 	local sdev ldev
 	sdev=$(printf '%s\n' "$srv" | while IFS= read -r f; do [ -n "$f" ] && dev "$f" && echo; done | sort -u)
 	ldev=$(printf '%s\n' "$loc" | while IFS= read -r f; do [ -n "$f" ] && dev "$f" && echo; done | sort -u)
-	added=$(comm -23 <(printf '%s\n' "$sdev") <(printf '%s\n' "$ldev") | grep . | paste -sd, - | sed 's/,/, /g')
-	removed=$(comm -13 <(printf '%s\n' "$sdev") <(printf '%s\n' "$ldev") | grep . | paste -sd, - | sed 's/,/, /g')
+	added=$(comm -23 <(printf '%s\n' "$sdev") <(printf '%s\n' "$ldev") | grep . | paste -sd, - | sed 's/,/, /g' || true)
+	removed=$(comm -13 <(printf '%s\n' "$sdev") <(printf '%s\n' "$ldev") | grep . | paste -sd, - | sed 's/,/, /g' || true)
 	local both kinds d
 	both=$(comm -12 <(printf '%s\n' "$sdev") <(printf '%s\n' "$ldev") | grep . || true)
 	for d in $both; do
@@ -1924,7 +1931,7 @@ sync_server() {
 		info "  ! server tools aren't installed or failed (run: vpn-sync server install $S_NAME)"
 		return 1
 	fi
-	printf '%s\n' "$out" | grep -vE '^(ENDPOINT|HOST|IPV6)=' | sed 's/^/  server: /'
+	printf '%s\n' "$out" | grep -vE '^(ENDPOINT|HOST|IPV6)=' | sed 's/^/  server: /' || true
 	local ip; ip=$(printf '%s\n' "$out" | sed -n 's/^ENDPOINT=//p' | tail -1)
 	# with IPv6 on, its IPv6 address (OpenVPN's second remote, without dynamic DNS)
 	local ip6 was6=""; ip6=$(printf '%s\n' "$out" | sed -n 's/^IPV6=//p' | tail -1)
@@ -2072,7 +2079,7 @@ server_list() {
 
 # server list --json
 json_list() {
-	/usr/bin/python3 -I -c '
+	"$PYTHON" -I -c '
 import json, sys
 out = []
 for line in sys.stdin:
@@ -2083,8 +2090,8 @@ for line in sys.stdin:
 print(json.dumps({"servers": out}, indent=2))'
 }
 
-parse_server_opts() { # fills O_* from args; O_JUMP, O_REGION, O_ALT and O_PROVIDER are "-" when not given
-	O_HOST="" O_USER="" O_KEY="" O_PORT="" O_JUMP="-" O_PRIVATE_IP="" O_REGION="-" O_HOSTKEY="" O_ALT="-" O_PROVIDER="-" O_PID=""
+parse_server_opts() { # fills O_* from args; O_JUMP, O_REGION, O_INSTANCE, O_ALT and O_PROVIDER are "-" when not given
+	O_HOST="" O_USER="" O_KEY="" O_PORT="" O_JUMP="-" O_PRIVATE_IP="" O_REGION="-" O_INSTANCE="-" O_HOSTKEY="" O_ALT="-" O_PROVIDER="-" O_PID=""
 	while [ $# -gt 0 ]; do
 		case "$1" in --*) [ $# -ge 2 ] || die "$1 needs a value" ;; esac
 		case "$1" in
@@ -2098,6 +2105,8 @@ parse_server_opts() { # fills O_* from args; O_JUMP, O_REGION, O_ALT and O_PROVI
 			--private-ip) O_PRIVATE_IP="${2:-}"; [[ "$O_PRIVATE_IP" =~ $IPV4_RE ]] || die "--private-ip: not an IPv4 address"; shift ;;
 			--region) O_REGION="$2"; [ "$O_REGION" = none ] && O_REGION=""   # none or "": not on Lightsail
 				[[ "$O_REGION" =~ ^([a-z0-9][a-z0-9-]{0,29})?$ ]] || die "--region: invalid"; shift ;;
+			--instance) O_INSTANCE="$2"; [ "$O_INSTANCE" = none ] && O_INSTANCE=""
+				[[ "$O_INSTANCE" =~ ^([A-Za-z0-9][A-Za-z0-9._-]{0,254})?$ ]] || die "--instance: invalid Lightsail instance name"; shift ;;
 			--provider) O_PROVIDER="$2"; [ "$O_PROVIDER" = none ] && O_PROVIDER=""     # none or "": on none of them
 				case " $PROVIDERS  " in *" $O_PROVIDER "*) ;; *) die "--provider: hetzner, digitalocean, vultr or none (Lightsail: --region)" ;; esac; shift ;;
 			--provider-id) O_PID="$2"; [[ "$O_PID" =~ ^[A-Za-z0-9-]{1,64}$ ]] || die "--provider-id: the provider's id for the server"; shift ;;
@@ -2188,7 +2197,8 @@ server_add() {
 	W_KEY=$(import_key "$O_KEY" "$name")
 	W_HOST="$O_HOST" W_USER="${O_USER:-ubuntu}" W_PORT="${O_PORT:-22}" W_ALIAS=$(slug "$name")
 	W_JUMP="$O_JUMP" W_PRIVATE_IP="$O_PRIVATE_IP" W_TUNNELS="$DEFAULT_TUNNELS" W_DEST="$HOME/Desktop"
-	W_REGION="$O_REGION" W_INSTANCE="$name" W_ALT=""; [ "$O_ALT" = "-" ] || W_ALT="$O_ALT"
+	W_REGION="$O_REGION" W_INSTANCE="$name"; [ "$O_INSTANCE" = "-" ] || [ -z "$O_INSTANCE" ] || W_INSTANCE="$O_INSTANCE"
+	W_ALT=""; [ "$O_ALT" = "-" ] || W_ALT="$O_ALT"
 	W_PROVIDER="$O_PROVIDER" W_PID=""; [ -z "$O_PROVIDER" ] || W_PID="$O_PID"
 	# a renamed server keeps its alias, so this name's may be taken
 	local i=2; while alias_used "$W_ALIAS"; do W_ALIAS="$(slug "$name")-$i"; i=$((i + 1)); done
@@ -2216,6 +2226,7 @@ server_edit() {
 	W_PRIVATE_IP="${O_PRIVATE_IP:-$S_PRIVATE_IP}"
 	[ -z "$W_JUMP" ] || [ -n "$W_PRIVATE_IP" ] || die "--jump needs --private-ip"
 	[ "$O_REGION" = "-" ] || W_REGION="$O_REGION"
+	if [ "$O_INSTANCE" != "-" ]; then W_INSTANCE="${O_INSTANCE:-$name}"; fi
 	# one cloud at a time: a provider takes the Lightsail region's place, and a region the provider's
 	if [ "$O_PROVIDER" != "-" ]; then
 		[ "$O_REGION" = "-" ] || [ -z "$O_REGION" ] || [ -z "$O_PROVIDER" ] || die "--region is Lightsail's; a server is on one cloud (--provider none, or --region none)"
@@ -2248,6 +2259,7 @@ server_remove() {
 	alias_used "$S_ALIAS" "$name" || unpin_hostkey "$S_ALIAS"
 	rm -f "$CONFIG_DIR/$name.conf" "$KEYS_DIR/$name.pem"
 	for f in $SIDE_FILES; do rm -f "$CONFIG_DIR/$name.$f"; done
+	for f in json reach.tsv; do rm -f "$CONFIG_DIR/stats/$name.$f"; done
 	prefs_renamed "$name" ""
 	info "removed server $name from this Mac (the server itself and its Desktop folder are untouched)"
 	for f in $(watchers "$name"); do info "  ! $f still watches $name, and will tell you when it stops answering. To end that: vpn-sync alerts $f unwatch $name"; done
@@ -2377,11 +2389,11 @@ server_install() {
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			--openvpn-proto) [[ "${2:-}" =~ ^(tcp|udp)$ ]] || die "--openvpn-proto: tcp or udp"; args="$args $1 $2"; shift ;;
-			--openvpn-port|--wireguard-port) [[ "${2:-}" =~ ^[0-9]{1,5}$ ]] || die "$1: invalid port"; args="$args $1 $2"; shift ;;
+			--openvpn-port|--wireguard-port) [[ "${2:-}" =~ ^[0-9]{1,5}$ ]] && [ "$((10#$2))" -ge 1 ] && [ "$((10#$2))" -le 65535 ] || die "$1: invalid port"; args="$args $1 $((10#$2))"; shift ;;
 			--dns) [[ "${2:-}" =~ ^[1-7]$ ]] || die "--dns: 1-7"; args="$args $1 $2"; shift ;;
-			--client) [[ "${2:-}" =~ $NAME_RE ]] || die "--client: 1-15 letters, digits, _ or -"; args="$args $1 $2"; shift ;;
+			--client) [[ "${2:-}" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]{0,14}$ ]] || die "--client: 1-15 letters, digits, _ or - (not starting with -)"; args="$args $1 $2"; shift ;;
 			--no-openvpn|--no-wireguard|--reality) args="$args $1" ;;
-			--reality-port) [[ "${2:-}" =~ ^[0-9]{1,5}$ ]] || die "$1: invalid port"; args="$args $1 $2"; shift ;;
+			--reality-port) [[ "${2:-}" =~ ^[0-9]{1,5}$ ]] && [ "$((10#$2))" -ge 1 ] && [ "$((10#$2))" -le 65535 ] || die "$1: invalid port"; args="$args $1 $((10#$2))"; shift ;;
 			--no-snapshot) export VPNSYNC_NO_SNAPSHOT=1 ;;
 			*) die "unknown option: $1" ;;
 		esac
@@ -2450,7 +2462,7 @@ service_cmd() { # service_cmd SERVER VPN ACTION | reboot SERVER
 # ports_server SERVER: what it listens on and where each connected device comes from
 # ports --json: a vpn-status snapshot (stdin) as one JSON object
 json_ports() {
-	/usr/bin/python3 -I -c '
+	"$PYTHON" -I -c '
 import json, sys
 now, listens, devices = 0, [], []
 def num(v): return int(v) if v.isdigit() else None
@@ -2506,7 +2518,7 @@ fw_ports() { awk -F'\t' '$1=="PORT" && $2!="ssh" && $2!="ssh2" {print $2, $3, $4
 #                            choice, left as it is
 #   closed <portInfo JSON>   not allowed (a rule from only some addresses for a range it is in says nothing of it)
 fw_rule() {
-	/usr/bin/python3 -c '
+	"$PYTHON" -I -c '
 import json, sys
 states = json.load(sys.stdin).get("portStates", [])
 p = sys.argv[2].split("-")
@@ -2612,7 +2624,7 @@ fw_read() { # sets FW_STATES, or fails with the reason in FW_ERR (the AWS CLI's 
 
 # fw_allows STATES_JSON PORTINFO_JSON: every port of that rule is allowed already
 fw_allows() {
-	/usr/bin/python3 -c '
+	"$PYTHON" -I -c '
 import json, sys
 states = [r for r in json.load(sys.stdin).get("portStates", []) if r.get("state", "open") == "open"]
 w = json.loads(sys.argv[1])
@@ -2624,7 +2636,7 @@ sys.exit(0 if all(allowed(p) for p in range(w["fromPort"], w["toPort"] + 1)) els
 # 8444-8445). For a port inside such a range of its protocol: "CLOSE <range>" and one
 # "OPEN <rest>" line for each part of the range left over, with the same sources. Nothing otherwise.
 fw_split() {
-	/usr/bin/python3 -c '
+	"$PYTHON" -I -c '
 import json, sys
 states = json.load(sys.stdin).get("portStates", [])
 p = sys.argv[2].split("-")
@@ -2690,7 +2702,7 @@ fw_stop_plan() {
 			exact*) plan="$plan$vpn	${rule#exact }"$'\n' ;;
 			covered)
 				local rng; rng=$(fw_split "$FW_STATES" "$proto" "$port" | awk '$1=="CLOSE" {sub(/^CLOSE /, ""); print}')
-				if [ -n "$rng" ] && /usr/bin/python3 -c '
+				if [ -n "$rng" ] && "$PYTHON" -I -c '
 import json, sys
 r = json.loads(sys.argv[1]); want = set()
 for w in sys.argv[2].split():
@@ -2698,7 +2710,7 @@ for w in sys.argv[2].split():
     want |= {"%s/%d" % (proto, n) for n in range(int(p[0]), int(p[-1]) + 1)}
 sys.exit(0 if all("%s/%d" % (r["protocol"], p) in want for p in range(r["fromPort"], r["toPort"] + 1)) else 1)' "$rng" "$(awk '{printf "%s/%s ", $2, $3}' <<< "$want")"; then
 					# the full rule, with its sources, so a start opens it again as it was
-					local full; full=$(/usr/bin/python3 -c '
+					local full; full=$("$PYTHON" -I -c '
 import json, sys
 c = json.loads(sys.argv[1]); s = json.load(sys.stdin)["portStates"]
 r = next(x for x in s if x["protocol"] == c["protocol"] and x["fromPort"] == c["fromPort"] and x["toPort"] == c["toPort"])
@@ -2724,7 +2736,7 @@ fw_plan_labels() {
 	printf '%s' "$out"
 }
 fw_port_label() { # portInfo JSON -> "UDP 443"
-	/usr/bin/python3 -c 'import json,sys; r=json.loads(sys.argv[1]); p=r["fromPort"], r["toPort"]; print(r["protocol"].upper(), p[0] if p[0]==p[1] else "%d-%d" % p)' "$1"
+	"$PYTHON" -I -c 'import json,sys; r=json.loads(sys.argv[1]); p=r["fromPort"], r["toPort"]; print(r["protocol"].upper(), p[0] if p[0]==p[1] else "%d-%d" % p)' "$1"
 }
 
 # fw_close_plan PLAN: close each rule and remember it ($CONFIG_DIR/NAME.closed-ports) for start
@@ -2735,7 +2747,7 @@ fw_close_plan() {
 		[ -n "$json" ] || continue
 		# remembered first: a rule closed but not remembered would stay closed after a start
 		grep -qxF "$vpn	$json" "$saved" 2>/dev/null || printf '%s\t%s\n' "$vpn" "$json" >> "$saved"
-		local only; only=$(/usr/bin/python3 -c 'import json,sys; r=json.loads(sys.argv[1]); print(json.dumps({k: r[k] for k in ("fromPort","toPort","protocol")}))' "$json")
+		local only; only=$("$PYTHON" -I -c 'import json,sys; r=json.loads(sys.argv[1]); print(json.dumps({k: r[k] for k in ("fromPort","toPort","protocol")}))' "$json")
 		if err=$(fw_change Close "$only" 2>&1); then closed="$closed${closed:+, }$(fw_port_label "$json")"
 		else failed="$failed${failed:+, }$(fw_port_label "$json")"; info "  ! ${err#lightsail: }"; fi
 	done <<< "$1"
@@ -2971,7 +2983,7 @@ cfw_read() {
 	docs="$one"$'\n'
 	case "$p" in
 		hetzner)
-			ids=$(/usr/bin/python3 -I -c 'import json,sys; print(" ".join(str(f["id"]) for f in (json.load(sys.stdin)["server"].get("public_net") or {}).get("firewalls") or []))' <<< "$one") || { cfw_fail "an answer this doesn't understand"; return 1; }
+			ids=$("$PYTHON" -I -c 'import json,sys; print(" ".join(str(f["id"]) for f in (json.load(sys.stdin)["server"].get("public_net") or {}).get("firewalls") or []))' <<< "$one") || { cfw_fail "an answer this doesn't understand"; return 1; }
 			all=""
 			for id in $ids; do
 				cloud_id_ok number "$id" || { cfw_fail "an answer this doesn't understand"; return 1; }
@@ -2980,7 +2992,7 @@ cfw_read() {
 			done
 			all="[$all]"; docs="$docs$all"$'\n'
 			# names of the other servers they guard, when there are any (0 yes, 2 no, anything else: not understood)
-			/usr/bin/python3 -I -c '
+			"$PYTHON" -I -c '
 import json, sys
 sid, fws = sys.argv[1], json.loads(sys.stdin.read())
 for f in fws:
@@ -2998,7 +3010,7 @@ sys.exit(2)' "$S_PID" <<< "$all" 2>/dev/null || need=$?
 			docs="$docs$all"$'\n'
 			# (whether the droplets' names are needed: 0 yes, 2 no; anything else is an answer this doesn't understand,
 			# and never taken for a no. Both answers on stdin: the firewalls of a whole account can be long)
-			/usr/bin/python3 -I -c '
+			"$PYTHON" -I -c '
 import json, sys
 text, dec = sys.stdin.read().strip(), json.JSONDecoder()
 o, end = dec.raw_decode(text); d, fws = o["droplet"], json.loads(text[end:])
@@ -3013,7 +3025,7 @@ sys.exit(2)' <<< "$one$all" 2>/dev/null || need=$?
 				*) cfw_fail "an answer this doesn't understand"; return 1 ;;
 			esac ;;
 		vultr)
-			id=$(/usr/bin/python3 -I -c 'import json,sys; print(json.load(sys.stdin)["instance"].get("firewall_group_id") or "")' <<< "$one") || { cfw_fail "an answer this doesn't understand"; return 1; }
+			id=$("$PYTHON" -I -c 'import json,sys; print(json.load(sys.stdin)["instance"].get("firewall_group_id") or "")' <<< "$one") || { cfw_fail "an answer this doesn't understand"; return 1; }
 			if [ -n "$id" ]; then
 				cloud_id_ok uuid "$id" || { cfw_fail "an answer this doesn't understand"; return 1; }
 				one=$(cloud_call vultr GET "/firewalls/$id" 2>&1) || { cfw_fail "$one"; return 1; }
@@ -3021,7 +3033,7 @@ sys.exit(2)' <<< "$one$all" 2>/dev/null || need=$?
 				all=$(cloud_pages vultr "/firewalls/$id/rules" firewall_rules 2>&1) || { cfw_fail "$all"; return 1; }
 				docs="$docs$all"$'\n'
 				# (the instances, when the group has others: 0 yes, 2 no, anything else: not understood)
-				/usr/bin/python3 -I -c '
+				"$PYTHON" -I -c '
 import json, sys
 n = json.load(sys.stdin)["firewall_group"]["instance_count"]
 sys.exit((0 if n > 1 else 2) if isinstance(n, int) else 1)' <<< "$one" 2>/dev/null || need=$?
@@ -3032,11 +3044,11 @@ sys.exit((0 if n > 1 else 2) if isinstance(n, int) else 1)' <<< "$one" 2>/dev/nu
 				esac
 			fi ;;
 	esac
-	CFW=$(/usr/bin/python3 -I -c "$CFW_PY" "$p" "$S_PID" "$(cloud_here "$p")" "$(cat "$CLOUD_RULES" 2>/dev/null || true)" <<< "$docs" 2>/dev/null) \
+	CFW=$("$PYTHON" -I -c "$CFW_PY" "$p" "$S_PID" "$(cloud_here "$p")" "$(cat "$CLOUD_RULES" 2>/dev/null || true)" <<< "$docs" 2>/dev/null) \
 		|| { cfw_fail "an answer this doesn't understand"; return 1; }
 	# (DigitalOcean: a note of a rule that is no longer as VPN Sync added it is dropped)
 	local stale left
-	stale=$(/usr/bin/python3 -I -c 'import json,sys; [print("digitalocean\t" + "\t".join(k)) for k in json.load(sys.stdin)["stale"]]' <<< "$CFW" 2>/dev/null || true)
+	stale=$("$PYTHON" -I -c 'import json,sys; [print("digitalocean\t" + "\t".join(k)) for k in json.load(sys.stdin)["stale"]]' <<< "$CFW" 2>/dev/null || true)
 	if [ -n "$stale" ] && [ -f "$CLOUD_RULES" ]; then
 		left=$(grep -vxF "$stale" "$CLOUD_RULES" || true)
 		if [ -n "$left" ]; then printf '%s\n' "$left" > "$CLOUD_RULES"; else rm -f "$CLOUD_RULES"; fi
@@ -3059,7 +3071,7 @@ sys.exit((0 if n > 1 else 2) if isinstance(n, int) else 1)' <<< "$one" 2>/dev/nu
 #   covered                allowed by a rule VPN Sync didn't add, or a wider one
 #   closed FWID            no rule takes it in
 cfw_rule() {
-	/usr/bin/python3 -I -c '
+	"$PYTHON" -I -c '
 import json, sys
 m, proto, p = json.load(sys.stdin), sys.argv[1], sys.argv[2].split("-")
 a, b = int(p[0]), int(p[-1])
@@ -3084,7 +3096,7 @@ elif narrow: print("restricted", narrow[0][0]["id"], narrow[0][1]["src"])
 else: print("closed", where, *(["4"] if ok6 else []))' "$1" "$2" "${3:-open}" "$([ ! -f "$CONFIG_DIR/$S_NAME.ipv6" ] || echo 6)" <<< "$CFW"
 }
 cfw_get() { # cfw_get FWID name|others: the firewall's name, or the others it guards with commas
-	/usr/bin/python3 -I -c '
+	"$PYTHON" -I -c '
 import json, sys
 f = next(f for f in json.load(sys.stdin)["firewalls"] if f["id"] == sys.argv[1])
 print(f["name"] if sys.argv[2] == "name" else ", ".join(f["others"]))' "$1" "$2" <<< "$CFW"
@@ -3143,7 +3155,7 @@ cfw_add() {
 	case "$S_PROVIDER" in
 		hetzner)
 			cur=$(cloud_call hetzner GET "/firewalls/$fw") || return 1
-			body=$(/usr/bin/python3 -I -c '
+			body=$("$PYTHON" -I -c '
 import json, sys
 f, (proto, port, what, src) = json.loads(sys.stdin.read())["firewall"], sys.argv[1:5]
 keep = ("description", "direction", "source_ips", "destination_ips", "protocol", "port")
@@ -3176,7 +3188,7 @@ cfw_remove() {
 	case "$S_PROVIDER" in
 		hetzner)
 			cur=$(cloud_call hetzner GET "/firewalls/$fw") || return 1
-			body=$(/usr/bin/python3 -I -c '
+			body=$("$PYTHON" -I -c '
 import json, sys
 f, (proto, port) = json.loads(sys.stdin.read())["firewall"], sys.argv[1:3]
 keep = ("description", "direction", "source_ips", "destination_ips", "protocol", "port")
@@ -3186,7 +3198,7 @@ print(json.dumps({"rules": [{k: v for k, v in r.items() if k in keep and v not i
 		digitalocean)
 			# (the rule as cfw_add added it, and never what else the firewall has for the port: a DELETE takes away
 			# no more than was added)
-			body=$(/usr/bin/python3 -I -c '
+			body=$("$PYTHON" -I -c '
 import json, sys
 m, fw, proto, a, b = json.load(sys.stdin), sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 f = next(f for f in m["firewalls"] if f["id"] == fw)
@@ -3195,7 +3207,7 @@ print("there" if [r for r in f["rules"] if r["ours"] and r["proto"] == proto and
 			local left; left=$(grep -vxF "digitalocean	$fw	$proto	$port" "$CLOUD_RULES" 2>/dev/null || true)
 			if [ -n "$left" ]; then printf '%s\n' "$left" > "$CLOUD_RULES"; else rm -f "$CLOUD_RULES"; fi ;;
 		vultr)
-			ids=$(/usr/bin/python3 -I -c '
+			ids=$("$PYTHON" -I -c '
 import json, sys
 m, fw, proto, a, b = json.load(sys.stdin), sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 f = next(f for f in m["firewalls"] if f["id"] == fw)
@@ -3322,7 +3334,7 @@ cfw_plan_shared() {
 	done <<< "$1"
 }
 
-cfw_json_port() { /usr/bin/python3 -I -c 'import json,sys; r=json.loads(sys.argv[1]); print(r["protocol"], r["fromPort"] if r["fromPort"] == r["toPort"] else "%d-%d" % (r["fromPort"], r["toPort"]))' "$1"; }
+cfw_json_port() { "$PYTHON" -I -c 'import json,sys; r=json.loads(sys.argv[1]); print(r["protocol"], r["fromPort"] if r["fromPort"] == r["toPort"] else "%d-%d" % (r["fromPort"], r["toPort"]))' "$1"; }
 
 cfw_close_plan() {
 	local saved="$CONFIG_DIR/$S_NAME.closed-ports" vpn json proto port rule fw used closed="" failed="" rc label; label=$(fw_name)
@@ -3380,7 +3392,7 @@ fw_show() {
 	if [ "$S_PROVIDER" = lightsail ]; then
 		fw_read || die "couldn't read $S_NAME's Lightsail firewall ($FW_ERR)"
 		printf 'FIREWALL\tlightsail\t%s\t-\n' "$S_INSTANCE"
-		/usr/bin/python3 -I -c '
+		"$PYTHON" -I -c '
 import json, sys
 for r in json.load(sys.stdin).get("portStates", []):
     if r.get("state", "open") != "open" or r.get("protocol") not in ("tcp", "udp", "all"): continue
@@ -3390,7 +3402,7 @@ for r in json.load(sys.stdin).get("portStates", []):
 		return 0
 	fi
 	cfw_read || die "couldn't read $S_NAME's $(fw_name) ($CFW_ERR)"
-	/usr/bin/python3 -I -c '
+	"$PYTHON" -I -c '
 import json, sys
 m = json.load(sys.stdin)
 if not m["firewalls"]: print("FIREWALL\tnone")
@@ -3420,7 +3432,7 @@ fw_ipv6() {
 	fi
 	while read -r vpn proto port; do
 		P="$(upper "$proto") $port"
-		IFS=$'\t' read -r json keep4 < <(/usr/bin/python3 -c '
+		IFS=$'\t' read -r json keep4 < <("$PYTHON" -I -c '
 import json, sys
 mode, proto, p = sys.argv[1], sys.argv[2], sys.argv[3].split("-")
 a, b = int(p[0]), int(p[-1])
@@ -3454,7 +3466,7 @@ else:
 }
 # fw_allows4 STATES_JSON PORTINFO_JSON: every port of that rule is allowed over IPv4
 fw_allows4() {
-	/usr/bin/python3 -c '
+	"$PYTHON" -I -c '
 import json, sys
 states = [r for r in json.load(sys.stdin).get("portStates", []) if r.get("state", "open") == "open" and (r.get("cidrs") or r.get("cidrListAliases"))]
 w = json.loads(sys.argv[1])
@@ -3834,7 +3846,7 @@ limit_opts() { # sets L_ARGS from --daily, --monthly, --action and --clear
 # usage_server usage|limits|show SERVER [raw|DEVICE]: one server's table (or raw report).
 # usage --json: a vpn-usage report (stdin) as one JSON object; SERVER usage|limits
 json_usage() {
-	/usr/bin/python3 -I -c '
+	"$PYTHON" -I -c '
 import json, sys
 name, only = sys.argv[1], sys.argv[2] == "limits"
 out = {"name": name, "at": None, "day": None, "devices": [], "people": [], "uncounted": []}
@@ -4009,6 +4021,9 @@ addon_cmd() {
 	if [ "$sub" = hop ]; then
 		[ "${1:-}" = hysteria2 ] && [[ "${2:-}" =~ ^(on|off)$ ]] && [[ "$range" =~ ^[0-9]{4,5}-[0-9]{4,5}$ ]] && { [ $# -le 2 ] || { [ $# -eq 3 ] && [ "$2" = on ]; }; } \
 			|| die "usage: vpn-sync addon <server> hop hysteria2 on [FROM-TO] | off"
+		local r_a=$((10#${range%-*})) r_b=$((10#${range#*-}))
+		[ "$r_a" -ge 1024 ] && [ "$r_b" -le 65535 ] && [ "$r_a" -lt "$r_b" ] || die "hop range must be 1024-65535 with FROM < TO"
+		range="$r_a-$r_b"
 	fi
 	if [ "$sub" = count ]; then [[ "${1:-}" =~ ^(on|off|status)$ ]] && [ $# -eq 1 ] || die "usage: vpn-sync addon <server> count on | off | status"; fi
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
@@ -4090,7 +4105,16 @@ addon_cmd() {
 					--url) url="${2:-}"; shift ;;
 					--name) [[ "${2:-}" =~ ^[A-Za-z0-9\ ._+()-]{1,40}$ ]] || die "--name: up to 40 letters, digits, spaces, . _ + ( ) -"; opts="$opts --name '$2'"; shift ;;
 					--kind) [[ "${2:-}" =~ ^(vpn|service)$ ]] || die "--kind: vpn or service"; opts="$opts --kind $2"; shift ;;
-					--ports) [[ "${2:-}" =~ ^((tcp|udp)\ [0-9]{1,5}\ ?)+$ ]] || die "--ports: like \"udp 51820 tcp 8080\""; opts="$opts --ports '$2'"; shift ;;
+					--ports)
+						local pp=() p_i p_n
+						read -r -a pp <<< "${2:-}"
+						[ ${#pp[@]} -ge 2 ] && [ $(( ${#pp[@]} % 2 )) -eq 0 ] || die "--ports: like \"udp 51820 tcp 8080\""
+						for ((p_i=0; p_i<${#pp[@]}; p_i+=2)); do
+							[[ "${pp[$p_i]}" =~ ^(tcp|udp)$ ]] && [[ "${pp[$((p_i+1))]}" =~ ^[0-9]{1,5}$ ]] || die "--ports: like \"udp 51820 tcp 8080\""
+							p_n=$((10#${pp[$((p_i+1))]}))
+							[ "$p_n" -ge 1 ] && [ "$p_n" -le 65535 ] || die "--ports: port out of range (1-65535)"
+						done
+						opts="$opts --ports '$2'"; shift ;;
 					--unit) [[ "${2:-}" =~ ^[A-Za-z0-9@_.:-]+$ ]] || die "--unit: a systemd unit name"; opts="$opts --unit $2"; shift ;;
 					*) die "unknown option: $1" ;;
 				esac
@@ -4112,8 +4136,10 @@ addon_cmd() {
 	esac
 }
 
-# fw_open_port PROTO PORT [WHAT]: allow it in the provider's firewall; prints the rule when it wasn't before
+# fw_open_port PROTO PORT [WHAT]: allow it in the provider's firewall; sets FW_OPENED_PORT=1 when it wasn't before
+FW_OPENED_PORT=0
 fw_open_port() {
+	FW_OPENED_PORT=0
 	local states rule fw from
 	if [ "$S_PROVIDER" != lightsail ]; then
 		cfw_read || return 1
@@ -4121,7 +4147,7 @@ fw_open_port() {
 		read -r _ fw from <<< "$rule"
 		case "$rule" in
 			closed*) cfw_confirm "$fw" >&2 || return 1
-				cfw_add "$1" "$2" "$fw" "${3:-}" "$from" && printf '{"fromPort":%s,"toPort":%s,"protocol":"%s"}\n' "$2" "$2" "$1" ;;
+				cfw_add "$1" "$2" "$fw" "${3:-}" "$from" && FW_OPENED_PORT=1 ;;
 			half*) cfw_confirm "$fw" >&2 || return 1
 				cfw_add "$1" "$2" "$fw" "${3:-}" 6 >&2 || true ;;
 			restricted*) fw_restricted "$1" "$2" "$from" "$(cfw_get "$fw" name)" >&2 ;;
@@ -4131,7 +4157,7 @@ fw_open_port() {
 	states=$(fw_states) || return 1
 	rule=$(fw_rule "$states" "$1" "$2" open)
 	case "$rule" in
-		closed*) fw_change Open "${rule#closed }" && echo "${rule#closed }" ;;
+		closed*) fw_change Open "${rule#closed }" && FW_OPENED_PORT=1 ;;
 		more*) fw_change Open "${rule#more }" >/dev/null || true ;;
 		restricted*) fw_restricted "$1" "$2" "${rule#restricted }" >&2 ;;
 	esac
@@ -4179,14 +4205,16 @@ sub_cmd() {
 			if [ $already -eq 1 ]; then
 				info "subscriptions are already on for $name"
 				[ -n "$S_PROVIDER" ] || return 0
-				for p in 80 8446; do [ -z "$(fw_open_port tcp $p subscriptions)" ] || { mine="$mine $p"; info "  $(fw_name): opened TCP $p"; }; done
+				for p in 80 8446; do
+					if fw_open_port tcp $p subscriptions && [ $FW_OPENED_PORT -eq 1 ]; then mine="$mine $p"; info "  $(fw_name): opened TCP $p"; fi
+				done
 				[ -z "$mine" ] || printf '%s\n' "$(cat "$CONFIG_DIR/$name.sub-ports" 2>/dev/null)$mine" > "$CONFIG_DIR/$name.sub-ports"
 				return 0
 			fi
 			# only the ports opened here are closed again: TCP 80 may serve something else
 			if [ -n "$S_PROVIDER" ]; then
 				for p in 80 8446; do
-					if [ -n "$(fw_open_port tcp $p subscriptions)" ]; then mine="$mine $p"; info "  $(fw_name): opened TCP $p"
+					if fw_open_port tcp $p subscriptions && [ $FW_OPENED_PORT -eq 1 ]; then mine="$mine $p"; info "  $(fw_name): opened TCP $p"
 					else info "  $(fw_name): TCP $p was already allowed (or couldn't be changed)"; fi
 				done
 			else info "  allow TCP 80 and 8446 in $name's provider firewall first"; fi
@@ -4272,7 +4300,7 @@ alerts_cmd() {
 			if [ $# -eq 3 ]; then a="$kind"; else ask "https address of the heartbeat (https://hc-ping.com/…)" a; fi
 			[[ "$a" =~ ^https://[^[:space:]]+$ ]] || die "the heartbeat is fetched over https: an https:// address is needed"
 			# printf is part of bash, so nothing shows up in the list of processes
-			out=$(printf '%s\n' "$a" | /usr/bin/python3 -c 'import json, sys; print(json.dumps({"url": sys.stdin.readline().rstrip("\n")}))' \
+			out=$(printf '%s\n' "$a" | "$PYTHON" -I -c 'import json, sys; print(json.dumps({"url": sys.stdin.readline().rstrip("\n")}))' \
 				| remote "${sudo}/usr/local/sbin/vpn-notify heartbeat set" 2>&1) || rc=$?
 		elif [ "$sub" = heartbeat ]; then out=$(remote "${sudo}/usr/local/sbin/vpn-notify heartbeat off" </dev/null 2>&1) || rc=$?
 		else
@@ -4300,7 +4328,7 @@ alerts_cmd() {
 		webhook) ask "https address" a ;;
 	esac
 	# printf is part of bash, so nothing shows up in the list of processes
-	printf '%s\n' "$kind" "$a" "$b" "$name" "$lang" | /usr/bin/python3 -c '
+	printf '%s\n' "$kind" "$a" "$b" "$name" "$lang" | "$PYTHON" -I -c '
 import json, sys
 kind, a, b, name, lang = [x.rstrip("\n") for x in sys.stdin.readlines()]
 d = {"kind": kind, "label": name, "lang": lang}
@@ -4325,8 +4353,10 @@ def keys(salt):
     k = hashlib.pbkdf2_hmac("sha256", pw, salt, ROUNDS, 64)
     return k[:32].hex().encode(), k[32:]
 def openssl(mode, key, text):
+    import shutil
     r, w = os.pipe(); os.write(w, key + b"\n"); os.close(w)
-    p = subprocess.run(["/usr/bin/openssl", "enc", mode, "-aes-256-ctr", "-pbkdf2", "-md", "sha256", "-pass", "fd:%d" % r],
+    bin_path = shutil.which("openssl") or "/usr/bin/openssl"
+    p = subprocess.run([bin_path, "enc", mode, "-aes-256-ctr", "-pbkdf2", "-md", "sha256", "-pass", "fd:%d" % r],
                        input=text, stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds=(r,))
     os.close(r)
     if p.returncode: die("openssl: " + p.stderr.decode("utf-8", "replace").strip())
@@ -4356,7 +4386,7 @@ else:
     if op == "manifest": out = text
 sys.stdout.buffer.write(out)
 '
-backup_crypt() { /usr/bin/python3 -c "$BACKUP_PY" "$1" 3< <(printf '%s\n' "$PASS"); }
+backup_crypt() { "$PYTHON" -I -c "$BACKUP_PY" "$1" 3< <(printf '%s\n' "$PASS"); }
 
 PASS=""
 ask_passphrase() { # ask_passphrase [new]: sets PASS
@@ -4480,9 +4510,13 @@ speed_path() {
 		[ $((t1 - t0)) -lt $best ] && best=$((t1 - t0))
 	done
 	rtt=$best
-	t0=$(now_ms); got=$(ssh_run "$mode" "$addr" "head -c $down /dev/zero" </dev/null 2>/dev/null | wc -c | tr -d ' '); t1=$(now_ms)
+	t0=$(now_ms)
+	local dtmp; dtmp=$(mktemp)
+	if ! ssh_run "$mode" "$addr" "head -c $down /dev/zero" </dev/null 2>/dev/null > "$dtmp"; then rm -f "$dtmp"; return 1; fi
+	t1=$(now_ms); got=$(wc -c < "$dtmp" | tr -d ' '); rm -f "$dtmp"
+	[ "$got" -gt 0 ] || return 1
 	dms=$(( t1 - t0 - rtt )); [ $dms -gt 0 ] || dms=1
-	t0=$(now_ms); head -c "$up" /dev/zero | ssh_run "$mode" "$addr" "cat > /dev/null" 2>/dev/null; t1=$(now_ms)
+	t0=$(now_ms); head -c "$up" /dev/zero | ssh_run "$mode" "$addr" "cat > /dev/null" 2>/dev/null || return 1; t1=$(now_ms)
 	ums=$(( t1 - t0 - rtt )); [ $ums -gt 0 ] || ums=1
 	printf 'SPEED\t%s\t%s\t%s\t%s\n' "$label" "$rtt" "$(( got * 1000 / dms ))" "$(( up * 1000 / ums ))"
 	info "  $label: $rtt ms, down $(( got * 8 / dms / 1000 )) Mbit/s, up $(( up * 8 / ums / 1000 )) Mbit/s"
@@ -4498,8 +4532,9 @@ speed_cmd() {
 		mb=$((10#$3))
 	fi
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
-	local down=$(( mb * 1000000 )) up=$(( mb * 1000000 / 2 )) t vpn
-	info "$name: $mb MB down and $((mb / 2)) MB up per path"
+	local down=$(( mb * 1000000 )) up=$(( mb * 1000000 / 2 )) t vpn up_mb=$(( mb / 2 ))
+	[ $(( mb % 2 )) -eq 0 ] || up_mb="${up_mb}.5"
+	info "$name: $mb MB down and $up_mb MB up per path"
 	local first="network"; [ "$VIA_MODE" = jump ] && first="jump"
 	for t in $S_TUNNELS; do [ "$VIA_ADDR" = "$t" ] && first="tunnel"; done
 	if [ "$first" != tunnel ]; then speed_path "$VIA_MODE" "$VIA_ADDR" "$first" "$down" "$up" || true; fi
@@ -4639,7 +4674,7 @@ newer_version() { awk -v a="$1" -v b="$2" 'BEGIN { n=split(a, x, "."); m=split(b
 
 # update status --json: vpn-update status's lines (stdin) as one JSON object; SERVER and this Mac's tools version
 json_update() {
-	/usr/bin/python3 -I -c '
+	"$PYTHON" -I -c '
 import json, sys
 out = {"name": sys.argv[1], "reboot": False, "security_updates": None, "uptime_seconds": None, "tools_version": None, "tools_this_mac": sys.argv[2] or None, "memory_bytes": None, "swap_bytes": None, "updates": []}
 def v(x): return None if x in ("", "-") else x
@@ -4928,7 +4963,7 @@ ipv6_cmd() {
 		ipv6_say "$OUT"; return 0
 	fi
 	OUT=$(remote "${sudo}/usr/local/sbin/vpn-ipv6 $what" </dev/null 2>&1) || rc=$?
-	[ -z "$OUT" ] || printf '%s\n' "$OUT" | grep -v '^IPV6	' | sed 's/^vpn-ipv6: //; s/^/  server: /'
+	[ -z "$OUT" ] || printf '%s\n' "$OUT" | grep -v '^IPV6	' | sed 's/^vpn-ipv6: //; s/^/  server: /' || true
 	[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether that was done; when it answers: vpn-sync ipv6 $name status"
 	[ $rc -eq 0 ] || die "IPv6 on $name is as it was"
 	line=$(grep '^IPV6	' <<< "$OUT" | tail -1 || true)
@@ -4974,7 +5009,7 @@ networks_cmd() {
 	[ $rc -eq 0 ] || { printf '%s\n' "$OUT" >&2; exit $rc; }
 	grep -q '^END$' <<< "$OUT" || die "$name: couldn't read the networks"
 	if [ $raw -eq 1 ]; then printf '%s\n' "$OUT"; return 0; fi
-	/usr/bin/python3 -I -c '
+	"$PYTHON" -I -c '
 import sys, time
 rows, here = [], "-"
 for l in sys.stdin.buffer.read().decode("utf-8", "replace").splitlines():
@@ -5132,7 +5167,7 @@ for out, body, found in made:
 split_make() { # split_make SERVER_IP BASE OUT [BASE OUT]...
 	local ip="$1"; shift
 	[ -s "$GEO_DIR/ipv4-num.csv" ] || { echo "vpn-sync: no IP-to-country table yet (run: vpn-sync geo update)" >&2; return 1; }
-	/usr/bin/python3 -I -c "$SPLIT_PY" "$GEO_DIR/ipv4-num.csv" "$ip" "$S_TUNNELS" "$@"
+	"$PYTHON" -I -c "$SPLIT_PY" "$GEO_DIR/ipv4-num.csv" "$ip" "$S_TUNNELS" "$@"
 }
 
 # split_again OLD_DIR FRESH IP: in a sync, the China-direct profiles there are, from the new profiles in
@@ -5193,7 +5228,7 @@ RELEASES="https://github.com/HenryCooper86/vpn-sync/releases"
 latest_version() {
 	local v
 	v=$(curl -fsS --proto =https --connect-timeout "$1" -m "$1" -H 'Accept: application/vnd.github+json' https://api.github.com/repos/HenryCooper86/vpn-sync/releases/latest 2>/dev/null \
-		| /usr/bin/python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("tag_name") or "")' 2>/dev/null) || return 1
+		| "$PYTHON" -I -c 'import json, sys; print(json.load(sys.stdin).get("tag_name") or "")' 2>/dev/null) || return 1
 	v=${v#v}
 	[[ "$v" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || return 1
 	printf '%s' "$v"
@@ -5217,7 +5252,7 @@ version_cmd() {
 		fi
 	fi
 	if [ $JSON = 1 ]; then
-		/usr/bin/python3 -I -c '
+		"$PYTHON" -I -c '
 import json, sys
 v, want, latest, newer, url, err = sys.argv[1:]
 d = {"version": v or None}
@@ -5244,6 +5279,7 @@ doc_note() { printf '  --  %s\n' "$*"; }
 
 doctor_mac() { # doctor_mac LIGHTSAIL-SERVERS
 	local mine theirs app="${VPN_SYNC_APP:-/Applications/VPN Sync.app}" dir latest
+	[ -f "$app/Contents/Info.plist" ] || [ -n "${VPN_SYNC_APP:-}" ] || [ ! -f "$HOME/Applications/VPN Sync.app/Contents/Info.plist" ] || app="$HOME/Applications/VPN Sync.app"
 	info "This Mac"
 	mine=$(my_version)
 	if [ -n "$mine" ]; then doc_ok "vpn-sync $mine"
@@ -5257,12 +5293,14 @@ doctor_mac() { # doctor_mac LIGHTSAIL-SERVERS
 		doc_note "the Mac app isn't in /Applications (the command works without it)"
 	fi
 	dir=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P || true)
-	case ":$PATH:" in
-		*":$dir:"*|*":$HOME/.local/bin:"*) ;;
-		*) doc_note "vpn-sync isn't in your PATH; for ~/.zshrc: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
-	esac
+	if ! command -v vpn-sync >/dev/null 2>&1; then
+		case ":$PATH:" in
+			*":$dir:"*|*":$HOME/.local/bin:"*) ;;
+			*) doc_note "vpn-sync isn't in your PATH; for ~/.zshrc: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
+		esac
+	fi
 	# (asked of xcode-select first: without the tools, /usr/bin/python3 only opens a window that offers them)
-	if xcode-select -p >/dev/null 2>&1 && /usr/bin/python3 -I -c '' 2>/dev/null; then doc_ok "python3, from Apple's Command Line Tools"
+	if xcode-select -p >/dev/null 2>&1 && "$PYTHON" -I -c '' 2>/dev/null; then doc_ok "python3, from Apple's Command Line Tools"
 	else doc_bad "python3 is missing: xcode-select --install"; fi
 	if have_lightsail; then doc_ok "an AWS key, for Lightsail"
 	elif [ "$1" -gt 0 ]; then doc_note "no AWS key: a Lightsail server's new IP after a stop and start isn't found on its own (vpn-sync aws set)"; fi
@@ -5288,8 +5326,8 @@ doctor_linux() { # doctor_linux LIGHTSAIL-SERVERS CLOUDS: as doctor_mac, for a L
 		*":$dir:"*|*":$HOME/.local/bin:"*) ;;
 		*) doc_note "vpn-sync isn't in your PATH; for ~/.profile: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
 	esac
-	if [ -x /usr/bin/python3 ]; then doc_ok "python3"
-	else doc_bad "python3 isn't at /usr/bin/python3, where vpn-sync looks for it: apt install python3, or dnf install python3"; fi
+	if [ -x "$PYTHON" ]; then doc_ok "python3"
+	else doc_bad "python3 is missing: apt install python3, or dnf install python3"; fi
 	for t in ssh curl; do
 		command -v "$t" >/dev/null 2>&1 || doc_bad "$t is missing: apt install $([ "$t" = ssh ] && echo openssh-client || echo curl), or dnf install $([ "$t" = ssh ] && echo openssh-clients || echo curl)"
 	done
@@ -5430,7 +5468,7 @@ echo TIME \$(date +%s)" </dev/null 2>/dev/null) || rc=$?
 # right. Changes nothing. Exits 1 when a line is marked !!
 # doctor --json: its lines (stdin) as one JSON object: a section for this Mac and each server, each line a check
 json_doctor() {
-	/usr/bin/python3 -I -c '
+	"$PYTHON" -I -c '
 import json, sys
 secs, bad = [], 0
 for line in sys.stdin:
@@ -5483,10 +5521,11 @@ doctor_cmd() {
 completion_cmd() {
 	local d f
 	case "${1:-}" in
-	zsh) [ $# -eq 1 ] || die "usage: vpn-sync completion zsh | install"; completion_zsh ;;
+	zsh) [ $# -eq 1 ] || die "usage: vpn-sync completion zsh | bash | install"; completion_zsh ;;
+	bash) [ $# -eq 1 ] || die "usage: vpn-sync completion zsh | bash | install"; completion_bash ;;
 	install)
 		# the lines for ~/.zshrc, added once; what is there stays
-		[ $# -eq 1 ] || die "usage: vpn-sync completion zsh | install"
+		[ $# -eq 1 ] || die "usage: vpn-sync completion zsh | bash | install"
 		# (asked of zsh: a ZDOTDIR set in ~/.zshenv isn't in the app's surroundings)
 		f="${ZDOTDIR:-}"; [ -n "$f" ] || f=$(zsh -c 'print -r -- "${ZDOTDIR:-$HOME}"' 2>/dev/null) || f=""
 		[ -d "$f" ] || f="$HOME"
@@ -5514,8 +5553,106 @@ completion_cmd() {
 			[ -f "$f" ] || continue
 			f=${f##*/}; printf '%s\n' "${f%.*}"
 		done | sort -u ;;
-	*) die "usage: vpn-sync completion zsh | install   (install adds to ~/.zshrc what zsh prints: source <(vpn-sync completion zsh), after compinit)" ;;
+	*) die "usage: vpn-sync completion zsh | bash | install   (install adds to ~/.zshrc what zsh prints; bash prints bash completion)" ;;
 	esac
+}
+
+# Bash completion for vpn-sync: its commands, servers, and devices.
+# In ~/.bashrc:   source <(vpn-sync completion bash)
+completion_bash() {
+	cat <<'BASH'
+# bash completion for vpn-sync: its commands, your servers, and a server's devices.
+# In ~/.bashrc:   source <(vpn-sync completion bash)
+_vpn_sync_bash() {
+	local cur prev cmd a
+	cur="${COMP_WORDS[COMP_CWORD]}"
+	prev="${COMP_WORDS[COMP_CWORD-1]}"
+	cmd="${COMP_WORDS[1]:-}"
+	a="${COMP_WORDS[2]:-}"
+	local servers
+	servers=$(VPNSYNC_NESTED=1 vpn-sync server list 2>/dev/null </dev/null | cut -f1)
+	if [ "$COMP_CWORD" -eq 1 ]; then
+		local cmds="tui prefs live events online reach iphone app traffic show history backups status watch ports speed networks usage limits limit expire pause resume label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor completion version help --check --ip --add --remove --no-apps --help --version"
+		COMPREPLY=( $(compgen -W "$servers $cmds" -- "$cur") )
+		return
+	fi
+	case "$cmd" in
+	completion) [ "$COMP_CWORD" -eq 2 ] && COMPREPLY=( $(compgen -W "zsh bash install" -- "$cur") ) ;;
+	version) COMPREPLY=( $(compgen -W "--latest --json" -- "$cur") ) ;;
+	history) COMPREPLY=( $(compgen -W "--all" -- "$cur") ) ;;
+	geo) [ "$COMP_CWORD" -eq 2 ] && COMPREPLY=( $(compgen -W "update lookup" -- "$cur") ) ;;
+	server)
+		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "list hostkey add edit remove rename probe install uninstall" -- "$cur") )
+		elif [ "$COMP_CWORD" -eq 3 ]; then
+			case "$a" in edit|remove|rename|probe|install|uninstall) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;; esac
+		elif [ "$prev" = "--jump" ]; then COMPREPLY=( $(compgen -W "$servers" -- "$cur") )
+		elif [ "$prev" = "--provider" ]; then COMPREPLY=( $(compgen -W "hetzner digitalocean vultr none" -- "$cur") )
+		elif [ "$a" = add ] || [ "$a" = edit ]; then COMPREPLY=( $(compgen -W "--host --user --key --port --jump --private-ip --region --instance --provider --provider-id" -- "$cur") )
+		elif [ "$a" = hostkey ]; then COMPREPLY=( $(compgen -W "--host --port --jump --private-ip" -- "$cur") )
+		elif [ "$a" = uninstall ]; then COMPREPLY=( $(compgen -W "--dry-run --with-addons --yes" -- "$cur") )
+		elif [ "$a" = list ]; then COMPREPLY=( $(compgen -W "--json" -- "$cur") )
+		elif [ "$a" = install ]; then COMPREPLY=( $(compgen -W "--openvpn-proto --openvpn-port --wireguard-port --dns --client --no-openvpn --no-wireguard --reality --reality-port --yes" -- "$cur") )
+		fi ;;
+	aws)
+		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "set status remove policy ip state static-ip snapshot snapshots allowance stop start restart console" -- "$cur") )
+		elif [ "$COMP_CWORD" -eq 3 ]; then
+			case "$a" in set|status|remove|policy) ;; *) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;; esac
+		fi ;;
+	cloud)
+		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "token policy list ip state static-ip snapshot snapshots allowance stop start restart console firewall" -- "$cur") )
+		elif [ "$COMP_CWORD" -eq 3 ] && [ "$a" = token ]; then COMPREPLY=( $(compgen -W "set remove status" -- "$cur") )
+		elif [ "$COMP_CWORD" -eq 3 ]; then
+			case "$a" in policy|list) COMPREPLY=( $(compgen -W "hetzner digitalocean vultr lightsail" -- "$cur") ) ;; *) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;; esac
+		elif [ "$COMP_CWORD" -eq 4 ] && [ "$a" = token ]; then COMPREPLY=( $(compgen -W "hetzner digitalocean vultr lightsail" -- "$cur") )
+		fi ;;
+	ports)
+		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "set open fallback --json $servers" -- "$cur") )
+		elif [ "$COMP_CWORD" -eq 3 ]; then COMPREPLY=( $(compgen -W "$servers --json" -- "$cur") )
+		fi ;;
+	backups)
+		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "status now set passphrase auto" -- "$cur") )
+		elif [ "$a" = now ]; then COMPREPLY=( $(compgen -W "$servers --due --folder --keep" -- "$cur") )
+		elif [ "$a" = set ]; then COMPREPLY=( $(compgen -W "--folder --every --keep --skip --include" -- "$cur") )
+		elif [ "$a" = auto ]; then COMPREPLY=( $(compgen -W "on off status" -- "$cur") )
+		fi ;;
+	prefs)
+		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "language appearance units group warn notify limit-notify menubar live pin kind" -- "$cur") )
+		elif [ "$COMP_CWORD" -eq 3 ]; then
+			case "$a" in
+			warn) COMPREPLY=( $(compgen -W "off 50 70 80 90" -- "$cur") ) ;;
+			notify|limit-notify|menubar|live|group) COMPREPLY=( $(compgen -W "on off" -- "$cur") ) ;;
+			language) COMPREPLY=( $(compgen -W "system en zh" -- "$cur") ) ;;
+			appearance) COMPREPLY=( $(compgen -W "auto light dark" -- "$cur") ) ;;
+			units) COMPREPLY=( $(compgen -W "bytes bits" -- "$cur") ) ;;
+			pin|kind) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;;
+			esac
+		elif [ "$COMP_CWORD" -eq 4 ] && { [ "$a" = pin ] || [ "$a" = kind ]; }; then
+			local devs; devs=$(vpn-sync completion devices "${COMP_WORDS[3]}" 2>/dev/null </dev/null)
+			COMPREPLY=( $(compgen -W "$devs" -- "$cur") )
+		fi ;;
+	online|doctor|usage|limits) COMPREPLY=( $(compgen -W "$servers --json" -- "$cur") ) ;;
+	*)
+		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "$servers" -- "$cur") )
+		elif [ "$COMP_CWORD" -eq 3 ]; then
+			case "$cmd" in
+			rekey|split|pause|resume|limit|expire|label|cap|hours|show)
+				local devs; devs=$(vpn-sync completion devices "$a" 2>/dev/null </dev/null)
+				COMPREPLY=( $(compgen -W "$devs" -- "$cur") ) ;;
+			sub) COMPREPLY=( $(compgen -W "status on off link rotate push unput invite invites uninvite" -- "$cur") ) ;;
+			reality) COMPREPLY=( $(compgen -W "status on off target xhttp" -- "$cur") ) ;;
+			addon) COMPREPLY=( $(compgen -W "list install remove custom" -- "$cur") ) ;;
+			service) COMPREPLY=( $(compgen -W "status start stop restart" -- "$cur") ) ;;
+			update) COMPREPLY=( $(compgen -W "status check apply security tools" -- "$cur") ) ;;
+			ssh-port) COMPREPLY=( $(compgen -W "status on off" -- "$cur") ) ;;
+			ddns) COMPREPLY=( $(compgen -W "status set off" -- "$cur") ) ;;
+			ipv6) COMPREPLY=( $(compgen -W "status on off" -- "$cur") ) ;;
+			alerts) COMPREPLY=( $(compgen -W "status set off test watch unwatch heartbeat" -- "$cur") ) ;;
+			esac
+		fi ;;
+	esac
+}
+complete -o default -F _vpn_sync_bash vpn-sync
+BASH
 }
 
 # (on Linux without the words of what is about the Mac app)
@@ -5541,7 +5678,7 @@ _vpn_sync() {
 	version) compadd -- --latest --json ;;
 	help|tui|--help|--version|-h) ;;
 	history) compadd -- --all ;;
-	completion) (( CURRENT == 3 )) && compadd zsh ;;
+	completion) (( CURRENT == 3 )) && compadd zsh bash install ;;
 	geo) (( CURRENT == 3 )) && compadd update lookup ;;
 	server)
 		if (( CURRENT == 3 )); then compadd list hostkey add edit remove rename probe install uninstall
@@ -5549,7 +5686,7 @@ _vpn_sync() {
 		elif [[ $a == (add|edit|hostkey) && $words[CURRENT-1] == --key ]]; then _files
 		elif [[ $a == (add|edit|hostkey) && $words[CURRENT-1] == --jump ]]; then compadd -a servers
 		elif [[ $a == (add|edit) && $words[CURRENT-1] == --provider ]]; then compadd hetzner digitalocean vultr none
-		elif [[ $a == (add|edit) ]]; then compadd -- --host --user --key --port --jump --private-ip --region --provider --provider-id
+		elif [[ $a == (add|edit) ]]; then compadd -- --host --user --key --port --jump --private-ip --region --instance --provider --provider-id
 		elif [[ $a == hostkey ]]; then compadd -- --host --port --jump --private-ip
 		elif [[ $a == uninstall ]]; then compadd -- --dry-run --with-addons --yes
 		elif [[ $a == list ]]; then compadd -- --json
@@ -5640,13 +5777,13 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )) && [[ $b == hop ]]; then compadd hysteria2
 			elif (( CURRENT == 6 )) && [[ $b == hop ]]; then compadd on off
 			elif (( CURRENT == 5 )) && [[ $b == count ]]; then compadd on off status
-			elif [[ $b == install ]]; then compadd -- --port --yes
-			elif [[ $b == custom ]]; then compadd -- --name --kind --ports --unit --file --url --yes
+			elif [[ $b == install ]]; then compadd -- --port --no-snapshot --yes
+			elif [[ $b == custom ]]; then compadd -- --name --kind --ports --unit --file --url --no-snapshot --yes
 			elif [[ $b == hop && $words[6] == on ]]; then compadd -- --yes
 			fi ;;
 		reality)
-			if (( CURRENT == 4 )); then compadd status site xhttp off
-			elif (( CURRENT == 5 )) && [[ $b == xhttp ]]; then compadd on
+			if (( CURRENT == 4 )); then compadd status site xhttp
+			elif (( CURRENT == 5 )) && [[ $b == xhttp ]]; then compadd on off
 			elif [[ $b == xhttp && $words[5] == on ]]; then compadd -- --yes; fi ;;
 		sub)
 			if (( CURRENT == 4 )); then compadd on off status link rotate push invite uninvite invites
@@ -5665,7 +5802,7 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )) && [[ $b == status ]]; then compadd -- --json; fi ;;
 		ssh-port)
 			if (( CURRENT == 4 )); then compadd status on off
-			elif [[ $b == on ]]; then compadd -- --yes; fi ;;
+			elif [[ $b == (on|off) ]]; then compadd -- --yes; fi ;;
 		ddns) (( CURRENT == 4 )) && compadd status duckdns cloudflare off ;;
 		ipv6) (( CURRENT == 4 )) && compadd status on off ;;
 		alerts)
@@ -5967,7 +6104,7 @@ backups_newest() { # backups_newest FOLDER SERVER: its backups there by name, ne
 # backups_plan due NAME... | made NAME FILE | failed NAME WHY | set KEY=VALUE... | rename OLD NEW: the plan file, read and written
 # whole (what another version put in it stays). Dates as the app writes them.
 backups_plan() {
-	/usr/bin/python3 -I -c '
+	"$PYTHON" -I -c '
 import json, os, sys, time, calendar
 path, what, args = sys.argv[1], sys.argv[2], sys.argv[3:]
 try:
@@ -6133,8 +6270,17 @@ backups_cmd() {
 				--every) [[ "$2" =~ ^(day|week|off)$ ]] || die "--every: day, week or off"; sets+=("every=$2") ;;
 				--keep) [[ "$2" =~ ^[0-9]{1,3}$ ]] && [ "$((10#$2))" -ge 1 ] || die "--keep: 1 or more"; sets+=("keep=$((10#$2))") ;;
 				--skip|--include)
-					for s in ${2//,/ }; do [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"; done
-					sets+=("${1#--}=$2") ;;
+					local raw_list=() clean_list="" item
+					IFS=',' read -r -a raw_list <<< "$2"
+					[ ${#raw_list[@]} -gt 0 ] || die "$1 needs at least one server name"
+					for item in "${raw_list[@]}"; do
+						item="${item#"${item%%[![:space:]]*}"}"
+						item="${item%"${item##*[![:space:]]}"}"
+						[ -n "$item" ] || die "$1: empty server name"
+						[ -f "$CONFIG_DIR/$item.conf" ] || die "no server named '$item' (see: vpn-sync server list)"
+						clean_list="$clean_list${clean_list:+,}$item"
+					done
+					sets+=("${1#--}=$clean_list") ;;
 				*) die "$use" ;;
 			esac
 			shift 2
@@ -6167,14 +6313,24 @@ backups_cmd() {
 			[[ "$every" =~ ^(day|week)$ ]] || die "say how often first: vpn-sync backups set --every day (or week)"
 			backups_has_passphrase || die "no passphrase in $SECRET_IN yet: vpn-sync backups passphrase"
 			self="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
+			# Homebrew installs a stable wrapper in bin/ that sets VPN_SYNC_BUNDLE and execs the Cellar script
+			if [ -n "${VPN_SYNC_BUNDLE:-}" ]; then
+				local stable; stable=$(command -v vpn-sync 2>/dev/null || true)
+				if [ -n "$stable" ] && [ -x "$stable" ] && [ "$stable" != "$self" ]; then self="$stable"; fi
+			fi
 			if [ $IS_LINUX -eq 1 ]; then backups_timer_on "$self"; return; fi
 			case "$self$CONFIG_DIR" in *[\<\&]*) die "launchd can't be told about a folder with < or & in its name" ;; esac
+			local env_xml=""
+			if [ -n "${VPN_SYNC_CONFIG_DIR:-}" ]; then
+				env_xml="	<key>EnvironmentVariables</key><dict><key>VPN_SYNC_CONFIG_DIR</key><string>$CONFIG_DIR</string></dict>
+"
+			fi
 			job="<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
 <plist version=\"1.0\"><dict>
 	<key>Label</key><string>$BACKUPS_AGENT</string>
 	<key>ProgramArguments</key><array><string>$self</string><string>backups</string><string>now</string><string>--due</string></array>
-	<key>StartInterval</key><integer>3600</integer>
+${env_xml}	<key>StartInterval</key><integer>3600</integer>
 	<key>RunAtLoad</key><true/>
 	<key>ProcessType</key><string>Background</string>
 	<key>StandardOutPath</key><string>$CONFIG_DIR/backups.log</string>
@@ -6414,7 +6570,7 @@ prefs_cmd() {
 		if [ $IS_MAC -eq 1 ]; then info "(the Mac app's own choices on this Mac: set here, they are set there)"; else info "(kept in $PREFS_FILE)"; fi ;;
 	language)
 		case "$v" in
-			system) pref_delete AppleLanguages || true; info "Language: this Mac's." ;;
+			system) pref_delete AppleLanguages || true; info "Language: $(prefs_own)." ;;
 			en) pref_write AppleLanguages -array en; info "Language: English." ;;
 			zh) pref_write AppleLanguages -array zh-Hans; info "Language: Chinese." ;;
 			*) die "usage: vpn-sync prefs language system|en|zh" ;;
@@ -6641,7 +6797,7 @@ app_cmd() {
 
 # online --json: "NAME online paused" lines (stdin; just NAME for a server that didn't answer) as one JSON object
 json_online() {
-	/usr/bin/python3 -I -c '
+	"$PYTHON" -I -c '
 import json, sys
 out, on, paused = [], 0, 0
 for line in sys.stdin:
@@ -6661,10 +6817,18 @@ online_cmd() {
 	for s in "${LIST[@]}"; do
 		out=$("$0" status "$s" 2>/dev/null | awk -F'\t' '
 			$1=="SNAPSHOT" { now=$2; ok=1 }
-			$1=="OVPN" { d[$2]=1 }
-			$1=="WG" && $7>0 && now-$7 < 180 { d[$2]=1 }
+			$1=="OVPNTIME" { ovpn_t=$2+0 }
+			$1=="OVPN" { ovpn[$2]=1 }
+			$1=="EVENT" && $3=="openvpn" { ev_n++; ev_t[ev_n]=$2+0; ev_d[ev_n]=$4; ev_c[ev_n]=($5=="connected") }
+			$1=="WG" && $7>0 && now-$7 < 180 { wg[$2]=1 }
 			$1=="PAUSED" { p++ }
-			END { if (!ok) exit 1; n=0; for (k in d) n++; print n, p+0 }') || out=""
+			END {
+				if (!ok) exit 1
+				for (i=1; i<=ev_n; i++) if (ev_t[i] > ovpn_t) { if (ev_c[i]) ovpn[ev_d[i]]=1; else delete ovpn[ev_d[i]] }
+				for (k in ovpn) d[k]=1
+				for (k in wg) d[k]=1
+				n=0; for (k in d) n++; print n, p+0
+			}') || out=""
 		if [ -n "$out" ]; then
 			n=${out% *}; p=${out#* }; total=$((total + n)); paused=$((paused + p)); parts="$parts${parts:+, }$s $n"; rows="$rows$s	$n	$p"$'\n'
 		else parts="$parts${parts:+, }$s can't be reached"; rc=1; rows="$rows$s"$'\n'; fi
@@ -6881,6 +7045,7 @@ tui_key() {
 		$'\177'|$'\010') KEY=bs ;;
 		$'\t') KEY=tab ;;
 		$'\003'|$'\004') KEY=quit ;;
+		$'\025') KEY=$'\025' ;;
 		[[:cntrl:]]) KEY=other ;;
 		*) KEY="$c" ;;
 	esac
@@ -7057,7 +7222,7 @@ tui_show() {
 		case "$w" in *[!A-Za-z0-9_./:=@%+,-]*|"") w=$(rq "$w") ;; esac
 		out="$out $w"
 	done
-	tui_put '%s' "$out"
+	printf '%s' "$out"
 }
 
 # tui_run WORD...: that vpn-sync command, on the terminal's ordinary screen, where what it said stays to scroll
@@ -7074,6 +7239,7 @@ tui_run() {
 	tui_key
 	printf '\n'
 	tui_look      # (the command may have been the one that changes it)
+	tui_lang
 	tui_enter
 	trap - INT      # (only now: Ctrl-C once more, while this waited for a key, is a key like any other)
 }
@@ -7331,10 +7497,12 @@ menu_prefs() {
 	E "Units…" "speeds in MB/s or Mbit/s" 'prefs units; pick "bytes: MB/s. bits: Mbit/s" bytes bits'
 	E "Devices under their person…" "in vpn-sync usage and the app's list" 'prefs group; pick "Under the person they belong to?" on off'
 	E "Warn before a limit…" "the app warns then, and vpn-sync usage says near its limit" 'prefs warn; pick "At how much of a limit, in percent?" off 50 70 80 90'
-	E "The app's notifications…" "on this Mac" 'prefs notify; pick "Notifications from the app?" on off'
-	E "Its notifications about limits…" "" 'prefs limit-notify; pick "Notifications about usage limits?" on off'
-	E "Limits in the menu bar…" "in the app's item there" 'prefs menubar; pick "Limits in the menu bar item?" on off'
-	E "Live monitoring in the app…" "" 'prefs live; pick "Live monitoring?" on off'
+	if [ $IS_MAC -eq 1 ]; then
+		E "The app's notifications…" "on this Mac" 'prefs notify; pick "Notifications from the app?" on off'
+		E "Its notifications about limits…" "" 'prefs limit-notify; pick "Notifications about usage limits?" on off'
+		E "Limits in the menu bar…" "in the app's item there" 'prefs menubar; pick "Limits in the menu bar item?" on off'
+		E "Live monitoring in the app…" "" 'prefs live; pick "Live monitoring?" on off'
+	fi
 }
 
 menu_awskey() {
@@ -7638,7 +7806,7 @@ menu_entry() {
 	E "What is installed" "as KEY=VALUE lines" 'server probe "$SRV"'
 	E "Edit…" "what is left empty stays as it is" 'server edit "$SRV"; opt --host HOST "Its address: an IP or a host name. Empty: as it is"; opt --user USER "The user to log in as. Empty: as it is"; optfile --key FILE "Its private key: type the path or drag the file here. Empty: as it is"; opt --port PORT "Its SSH port. Empty: as it is"; opt --alt-port PORT "The second SSH port to try, or none. Empty: as it is"; opt --jump SERVER "The server it is reached through, or none. Empty: as it is"; opt --private-ip IP "Its private IP. Empty: as it is"; opt --region REGION "Its Lightsail region, or none. Empty: as it is"; optpick --provider "On Hetzner, DigitalOcean or Vultr? none: on none of them" hetzner digitalocean vultr none; opt --provider-id ID "The provider'"'"'s id for it (vpn-sync cloud list shows them). Empty: as it is"'
 	E "Rename…" "its Desktop folder too" 'server rename "$SRV"; arg NEW "Its new name: letters, digits, - and _"'
-	E "Install the VPNs and the server tools…" "what is installed already is kept; then syncs" 'server install "$SRV"; optpick --openvpn-proto "OpenVPN over:" tcp udp; opt --openvpn-port N "OpenVPN port. Empty: 443 for TCP, 1194 for UDP"; opt --wireguard-port N "WireGuard port. Empty: 51820"; opt --dns 1-7 "DNS for the devices: 1 what the server uses, 2 Google, 3 1.1.1.1, 4 OpenDNS, 5 Quad9, 6 Gcore, 7 AdGuard. Empty: 3"; opt --client NAME "The first device. Empty: client"; opt --reality-port N "Reality port, when it is installed. Empty: 8443"; flags --reality "also VLESS + Reality" --no-openvpn "without OpenVPN" --no-wireguard "without WireGuard" --no-snapshot "no cloud snapshot first"'
+	E "Install the VPNs and the server tools…" "what is installed already is kept; then syncs" 'server install "$SRV"; optpick --openvpn-proto "OpenVPN over:" tcp udp; opt --openvpn-port N "OpenVPN port. Empty: 443 for TCP, 1194 for UDP"; opt --wireguard-port N "WireGuard port. Empty: 443"; opt --dns 1-7 "DNS for the devices: 1 what the server uses, 2 Google, 3 1.1.1.1, 4 OpenDNS, 5 Quad9, 6 Gcore, 7 AdGuard. Empty: 3"; opt --client NAME "The first device. Empty: client"; opt --reality-port N "Reality port, when it is installed. Empty: 8443"; flags --reality "also VLESS + Reality" --no-openvpn "without OpenVPN" --no-wireguard "without WireGuard" --no-snapshot "no cloud snapshot first"'
 	E "Export it for the iPhone…" "this server in a file for the iPhone app, sealed with a passphrase" 'iphone "$SRV"; flags --no-key "without the Lightsail key"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
 	E "Take VPN Sync off it…" "its tools, timers and data go; the VPNs keep running" 'server uninstall "$SRV"; lit --yes; flags --with-addons "also remove Reality and the add-ons (never OpenVPN or WireGuard)" --dry-run "only say what would go and what stays"; sure "Take VPN Sync off $SRV? Paused and capped devices are free again, and every subscription address stops working. OpenVPN, WireGuard, Reality and the add-ons keep running as they are."'
 	E "Remove it from this Mac…" "the server itself is not touched" 'server remove "$SRV"; sure "Remove $SRV from this Mac? The server itself stays as it is."'
@@ -8088,7 +8256,7 @@ tui_zh() {
 	'Its new name: letters, digits, - and _') REPLY='它的新名称：字母、数字、- 和 _' ;;
 	'OpenVPN over:') REPLY='OpenVPN 使用：' ;;
 	'OpenVPN port. Empty: 443 for TCP, 1194 for UDP') REPLY='OpenVPN 端口。留空：TCP 用 443，UDP 用 1194' ;;
-	'WireGuard port. Empty: 51820') REPLY='WireGuard 端口。留空：51820' ;;
+	'WireGuard port. Empty: 443') REPLY='WireGuard 端口。留空：443' ;;
 	'DNS for the devices: 1 what the server uses, 2 Google, 3 1.1.1.1, 4 OpenDNS, 5 Quad9, 6 Gcore, 7 AdGuard. Empty: 3') REPLY='设备使用的 DNS：1 服务器所用的，2 Google，3 1.1.1.1，4 OpenDNS，5 Quad9，6 Gcore，7 AdGuard。留空：3' ;;
 	'The first device. Empty: client') REPLY='第一台设备。留空：client' ;;
 	'Reality port, when it is installed. Empty: 8443') REPLY='Reality 端口（安装时使用）。留空：8443' ;;
@@ -8247,7 +8415,8 @@ esac
 # (on Linux: the python3 that vpn-sync looks for, and where its secrets are kept, are known before any command runs)
 case "${1:-}" in
 	help|--help|-h|version|--version|completion|history) ;;
-	*) [ $IS_MAC -eq 1 ] || [ -x /usr/bin/python3 ] || [ "${1:-}" = doctor ] || die "python3 isn't at /usr/bin/python3, where vpn-sync looks for it: apt install python3, or dnf install python3"
+	*) ensure_config_dir
+	   [ $IS_MAC -eq 1 ] || [ -x "$PYTHON" ] || [ "${1:-}" = doctor ] || die "python3 is missing: apt install python3, or dnf install python3"
 	   [ $IS_MAC -eq 1 ] || trap 'exit 1' USR1          # (secret_ready: a keyring that doesn't answer ends the command)
 	   secret_pick ;;
 esac

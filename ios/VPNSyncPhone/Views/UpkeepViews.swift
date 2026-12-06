@@ -10,11 +10,12 @@ struct UpkeepCard: View {
     @Binding var busy: String?
     var onRestart: () -> Void
     @State private var updating: ServerUpkeep.Program?
+    @State private var updatingAll = false
     @State private var securing = false
 
     var body: some View {
-        // the stream doesn't name the programs; the card's own reading does
-        if let u = extras.upkeep ?? live.upkeep {
+        // the live stream's numbers stay fresh; the card's own reading fills in programs, uptime and memory
+        if let u = live.upkeep?.with(reading: extras.upkeep) ?? extras.upkeep {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Label(u.summary ?? String(localized: "Nothing to update"), systemImage: u.wantsAttention ? "wrench.and.screwdriver.fill" : "wrench.and.screwdriver")
@@ -26,7 +27,7 @@ struct UpkeepCard: View {
                             .buttonStyle(.borderless).accessibilityLabel("Look for newer versions")
                     }
                 }
-                ForEach(u.programs) { p in
+                ForEach(u.programs.filter { $0.installed != nil }) { p in
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(p.name).font(.subheadline)
@@ -39,8 +40,18 @@ struct UpkeepCard: View {
                         Button("Update") { update(p) }
                     } message: { Text("It's tried with every configuration first, and put back if anything fails. Devices on it reconnect on their own.") }
                 }
+                if u.programs.filter({ $0.installed != nil && $0.newer }).count > 1 {
+                    HStack {
+                        Text("Or all of them, one after the other.").font(.footnote).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Update All…") { updatingAll = true }.buttonStyle(.bordered).controlSize(.small).disabled(busy != nil)
+                    }
+                    .confirmationDialog("Update everything on \(server)?", isPresented: $updatingAll, titleVisibility: .visible) {
+                        Button("Update All") { updateAll() }
+                    } message: { Text("Each new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; one that doesn't start is put back.") }
+                }
                 if let t = u.toolsText {
-                    Text(u.toolsState == .older ? t + " " + String(localized: "Update them from the Mac.") : t).font(.footnote).foregroundStyle(.secondary)
+                    Text(u.toolsState == .older ? sentences(t, String(localized: "Update them from the Mac.")) : t).font(.footnote).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if u.reboot {
@@ -93,6 +104,14 @@ struct UpkeepCard: View {
         Task {
             defer { busy = nil }
             store.show(await extras.update(p.id, server, store))
+        }
+    }
+
+    private func updateAll() {
+        busy = String(localized: "Updating everything…")
+        Task {
+            defer { busy = nil }
+            store.show(await extras.updateAll(server, store))
         }
     }
 }

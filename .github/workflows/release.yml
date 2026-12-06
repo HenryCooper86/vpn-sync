@@ -32,6 +32,7 @@ jobs:
       - name: The tag and the versions agree
         run: |
           # (the tag comes in through the environment, never pasted into the script)
+          python3 tests/test_version.py
           [[ "$TAG" =~ ^v([0-9]+(\.[0-9]+){1,3})$ ]] || { echo "::error::the tag '$TAG' isn't a version tag (vX.Y.Z)"; exit 1; }
           v="${BASH_REMATCH[1]}"
           server=$(tr -d '[:space:]' < server/lib/VERSION)

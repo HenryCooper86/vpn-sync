@@ -350,10 +350,7 @@ struct TrafficView: View {
                 }
                 .chartOverlay { proxy in hoverLayer(proxy) { date in
                     guard let date else { hoverDay = nil; return }
-                    let key = { () -> String in
-                        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
-                        return f.string(from: date)
-                    }()
+                    let key = TrafficStats.dayString(date)
                     hoverDay = days.first { $0.day == key }
                 } }
                 .frame(height: 110)

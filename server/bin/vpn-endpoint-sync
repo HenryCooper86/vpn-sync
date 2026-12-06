@@ -23,8 +23,8 @@ dry_run=0 forced_ip="" forced_ip6="" print_only=0
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--dry-run) dry_run=1 ;;
-		--ip) forced_ip="${2:-}"; shift ;;
-		--ip6) forced_ip6="${2:-}"; shift ;;
+		--ip) [[ $# -ge 2 ]] || { echo "missing value for $1" >&2; exit 64; }; forced_ip="$2"; shift ;;
+		--ip6) [[ $# -ge 2 ]] || { echo "missing value for $1" >&2; exit 64; }; forced_ip6="$2"; shift ;;
 		--print-ip) print_only=1 ;;
 		-h|--help) show_usage; exit 0 ;;
 		*) echo "unknown option: $1" >&2; exit 64 ;;

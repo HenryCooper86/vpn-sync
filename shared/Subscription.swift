@@ -42,7 +42,8 @@ struct Subscription: Equatable {
     static func noLinksText(_ device: String, _ server: String) -> String {
         String(localized: "\(device) has no Reality, Hysteria2, Shadowsocks or TUIC link on \(server), so there's nothing to put in its address. Install one of them on \(server) first.")
     }
-    static let about = String(localized: "One address with the device's Reality, Hysteria2, Shadowsocks and TUIC servers. Add it as a subscription in Shadowrocket, Stash, Hiddify, Streisand or V2Box: the app picks up new and changed servers by itself. The address has this server's IP in it, so a new IP means a new address.")
-        + " " + String(localized: "With dynamic DNS on, it has the name instead, and stays the same when the IP changes.")
+    static let about = sentences(
+        String(localized: "One address with the device's Reality, Hysteria2, Shadowsocks and TUIC servers. Add it as a subscription in Shadowrocket, Stash, Hiddify, Streisand or V2Box: the app picks up new and changed servers by itself. The address has this server's IP in it, so a new IP means a new address."),
+        String(localized: "With dynamic DNS on, it has the name instead, and stays the same when the IP changes."))
     static let secret = String(localized: "Anyone with this address can use the VPN as this device. Send it only to whoever uses the device.")
 }

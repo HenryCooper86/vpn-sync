@@ -135,8 +135,12 @@ def network(addr):
     if re.match(r"^\d{1,3}(\.\d{1,3}){3}$", a):
         return a.rsplit(".", 1)[0] + ".0"
     if ":" in a:
-        parts = a.split("%")[0].split("::")[0].split(":")[:3]
-        return ":".join(p or "0" for p in parts) + "::"
+        try:
+            import ipaddress
+            return ipaddress.IPv6Network(a.split("%")[0] + "/48", strict=False).network_address.compressed
+        except (ImportError, ValueError):
+            parts = a.split("%")[0].split("::")[0].split(":")[:3]
+            return ":".join(p or "0" for p in parts) + "::"
     return "-"
 
 
@@ -581,7 +585,8 @@ class Recorder:
                 for name, p in self.s[kind].items():
                     if p.get("on"):
                         self.peer_down(vpn, name, p, off, "server")
-                    p["hs"] = 0
+                    if kind != "reality":
+                        p["hs"] = 0
             for u in self.s["svc"]:
                 self.s["svc"][u] = None
         elif gap:
@@ -681,7 +686,9 @@ def cert_names():
 def device_names(state):
     names = set(state.get("wg", {})) | set(state.get("awg", {})) | set(state.get("reality", {}))
     idx = os.path.join(conf("OVPN_PKI", "/etc/openvpn/server/easy-rsa/pki"), "index.txt")
-    for line in read(idx).splitlines():
+    for i, line in enumerate(read(idx).splitlines()):
+        if i == 0:
+            continue
         m = re.match(r"^V.*/CN=([A-Za-z0-9_-]{1,15})$", line)
         if m and m.group(1) != "server":
             names.add(m.group(1))
@@ -1125,7 +1132,7 @@ def issue_text(code, a, b="", c="", d=""):
         "resets": "OpenVPN's connection was reset %s times, by the device or on the way." % a,
         "handshake": "%s OpenVPN handshakes from this device or its network started but never finished: packets may be dropped on the way." % a,
         "server": "It was dropped %s because its VPN or the server stopped." % times(a),
-        "paused": "It was paused (%s)." % {"hand": "by hand", "daily": "daily limit", "monthly": "monthly limit"}.get(str(a), a),
+        "paused": "It was paused (%s)." % {"hand": "by hand", "daily": "daily limit", "monthly": "monthly limit", "hours": "outside internet hours", "expired": "expired"}.get(str(a), a),
         "notrecording": "Nothing has been recorded for %s." % span(n) if n else "Nothing has been recorded yet.",
         "since": "Recording began %s; the report covers less than it asks for. OpenVPN before that comes from its log." % time.strftime("%F %H:%M", time.localtime(n)),
         "svcdown": "%s isn't running (%s)." % (VPN.get(str(a), a), b),
@@ -1184,10 +1191,7 @@ def usage():
 def locked():
     os.makedirs(DIR, exist_ok=True)
     f = open(os.path.join(DIR, "lock"), "w")
-    try:
-        fcntl.flock(f, fcntl.LOCK_EX)
-    except OSError:
-        pass
+    fcntl.flock(f, fcntl.LOCK_EX)
     return f
 
 
@@ -1208,20 +1212,20 @@ def main(argv):
     elif rest and (len(rest) > 1 or not NAME_RE.match(rest[0])):
         sys.stderr.write("invalid device name\n")
         return 64
+    if cmd in ("show", "text", "networks"):
+        tz = read("/var/lib/vpn-sync/usage/tz").strip()     # the owner's time zone, as vpn-usage
+        if re.match(r"^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$", tz):
+            os.environ["TZ"] = tz
+            time.tzset()
+    os.umask(0o077)
+    if cmd in ("collect", "show", "text", "networks"):
+        stay_small()
     if cmd == "networks":
         if rest and not (len(rest) == 2 and rest[0] == "--at"):
             return usage()
         for r in networks(rest[1] if rest else None):
             print("\t".join(clean(x) for x in r))
         return 0
-    if cmd in ("show", "text"):
-        tz = read("/var/lib/vpn-sync/usage/tz").strip()     # the owner's time zone, as vpn-usage
-        if re.match(r"^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$", tz):
-            os.environ["TZ"] = tz
-            time.tzset()
-    os.umask(0o077)
-    if cmd in ("collect", "show", "text"):
-        stay_small()
     if cmd == "collect" and not rest:
         with locked():
             Recorder().collect()
@@ -1237,10 +1241,11 @@ def main(argv):
     if cmd == "forget" and rest:
         with locked():
             for f in glob.glob(os.path.join(DIR, "day-*.tsv")):
-                keep = [l for l in read(f).splitlines() if len(l.split("\t")) < 3 or l.split("\t")[2] != rest[0]]
+                keep = [l for l in read(f).splitlines() if len(l.split("\t")) < 3 or l.split("\t")[1] == "svc" or l.split("\t")[2] != rest[0]]
                 write(f, "".join(l + "\n" for l in keep))
             r = Recorder()
             r.s["ovpn"] = {k: v for k, v in r.s["ovpn"].items() if k.split("|")[1] != rest[0]}
+            r.s["closed"] = {k: v for k, v in r.s.get("closed", {}).items() if k.split("|")[1] != rest[0]}
             for kind in ("wg", "awg", "reality"):
                 r.s[kind].pop(rest[0], None)
             if not r.first:

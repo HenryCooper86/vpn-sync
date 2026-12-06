@@ -21,10 +21,18 @@ struct TrafficStats: Codable, Equatable {
         devices.values.reduce(into: ByteCount()) { $0.down += $1.down; $0.up += $1.up }
     }
 
-    static func today() -> String {
+    private static let dayLock = NSLock()
+    private static let dayFormatter: DateFormatter = {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
-        return f.string(from: Date())
+        return f
+    }()
+
+    static func dayString(_ date: Date = Date()) -> String {
+        dayLock.lock(); defer { dayLock.unlock() }
+        return dayFormatter.string(from: date)
     }
+
+    static func today() -> String { dayString() }
 
     /// Starts a fresh day at midnight.
     mutating func rollDay() {

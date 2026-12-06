@@ -59,6 +59,7 @@ health() {
 
 snapshot() {
 	local now; now=$(date +%s)
+	mapfile -t OVPN_STATUS < <(ovpn_status_files)
 	printf 'SNAPSHOT\t%s\n' "$now"
 	/usr/local/sbin/vpn-service all status 2>/dev/null || true
 	addons
@@ -90,18 +91,18 @@ events_since() { # OpenVPN connect/disconnect lines (both ports) from the journa
 	journalctl -u openvpn-server@server -u openvpn-server@server-b --since "@$1" -o short-unix --no-pager -q 2>/dev/null | awk -v since="$1" '
 		{ t=$1; if (t+0 <= since+0) next; sub(/\..*/,"",t) }
 		/Peer Connection Initiated/ && match($0, /\[[^]]+\] Peer Connection/) {
-			n=substr($0, RSTART+1, RLENGTH-18); ip=$0; sub(/.*\]/,"",ip); sub(/:[0-9]+$/,"",ip); if (ip ~ /^::ffff:[0-9.]+$/) ip=substr(ip, 8)
+			n=substr($0, RSTART+1, RLENGTH-18); ip=$0; sub(/.*Peer Connection Initiated with /,"",ip); sub(/^\[AF_INET6?\]/,"",ip); sub(/:[0-9]+$/,"",ip); gsub(/^\[|\]$/,"",ip); if (ip ~ /^::ffff:[0-9.]+$/) ip=substr(ip, 8)
 			print "EVENT\t"t"\topenvpn\t"n"\tconnected\t"ip; next }
 		/client-instance exiting|Inactivity timeout|Connection reset, restarting|connection-reset/ {
-			for (i=2;i<=NF;i++) if ($i ~ /^[A-Za-z0-9_.-]+\/[0-9a-fA-F.:]+:[0-9]+$/) {
-				split($i, p, "/"); ip=p[2]; sub(/:[0-9]+$/,"",ip); if (ip ~ /^::ffff:[0-9.]+$/) ip=substr(ip, 8)
+			for (i=2;i<=NF;i++) if ($i ~ /^[A-Za-z0-9_.-]+\/((udp|tcp)[46]?(-server)?:)?\[?[0-9a-fA-F.:]+\]?:[0-9]+$/) {
+				split($i, p, "/"); ip=p[2]; sub(/^(udp|tcp)[46]?(-server)?:/,"",ip); sub(/:[0-9]+$/,"",ip); gsub(/^\[|\]$/,"",ip); if (ip ~ /^::ffff:[0-9.]+$/) ip=substr(ip, 8)
 				print "EVENT\t"t"\topenvpn\t"p[1]"\tdisconnected\t"ip; break } }'
 }
 
 ports() { # what each VPN and SSH listen on (from their configs; the cloud firewall must allow these), and IPv6
 	local p
 	vpn_ports
-	for p in $(sshd -T 2>/dev/null | awk 'tolower($1)=="port"{print $2}' | sort -un); do printf 'PORT\tssh\ttcp\t%s\n' "$p"; done
+	for p in $(ssh_ports); do printf 'PORT\tssh\ttcp\t%s\n' "$p"; done
 	p=$(ssh2_port)
 	[[ -z "$p" ]] || printf 'PORT\tssh2\ttcp\t%s\n' "$p"
 	ipv6_line
@@ -122,7 +123,7 @@ daily() { # server traffic per day, last 30 days (vnstat JSON, read with python3
 	command -v vnstat >/dev/null && command -v python3 >/dev/null || return 0
 	local ifc; ifc=$(ip route show default 2>/dev/null | awk '{print $5; exit}')
 	[[ -n "$ifc" ]] || return 0
-	vnstat -i "$ifc" --json d 30 2>/dev/null | python3 -c '
+	vnstat -i "$ifc" --json d 30 2>/dev/null | python3 -I -c '
 import json, sys
 try:
     for d in json.load(sys.stdin)["interfaces"][0]["traffic"]["day"]:

@@ -50,11 +50,16 @@ enum CloudProvider: String, CaseIterable, Codable, Hashable {
         return nil
     }
 
+    /// AWS region names are ASCII letters, digits and hyphens (e.g. "ap-northeast-1").
+    static func isValidRegion(_ region: String) -> Bool {
+        !region.isEmpty && region.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+    }
+
     /// The server's page in the provider's console, as vpn-sync cloud console and aws console give it.
     func consoleURL(id: String?, region: String?) -> URL? {
         switch self {
         case .lightsail:
-            guard let region, !region.isEmpty, region.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else { return nil }
+            guard let region, Self.isValidRegion(region) else { return nil }
             return URL(string: "https://\(region).console.aws.amazon.com/lightsail/webapp/home/instances")
         case .hetzner: return URL(string: "https://console.hetzner.com/projects")
         case .digitalocean: return id.flatMap { isValidID($0) ? URL(string: "https://cloud.digitalocean.com/droplets/\($0)") : nil }
@@ -124,8 +129,8 @@ enum CloudServers {
                      transport: CloudTransport = URLSessionTransport()) -> CloudServer? {
         switch provider {
         case .lightsail:
-            guard let id, let region, !region.isEmpty, let aws else { return nil }
-            return LightsailServer(instance: id, region: region, key: aws)
+            guard let id, !id.isEmpty, let region, CloudProvider.isValidRegion(region), let aws else { return nil }
+            return LightsailServer(instance: id, region: region, key: aws, transport: transport)
         case .hetzner, .digitalocean, .vultr:
             guard let id, provider.isValidID(id), let token, !token.isEmpty else { return nil }
             switch provider {
@@ -203,7 +208,7 @@ enum FirewallPlan {
     static func newRule(_ p: ServerPort, provider: CloudProvider, in fws: [CloudFirewall], into f: CloudFirewall) -> PortRule {
         if provider == .lightsail { return PortRule.opening(p, like: f.rules) }
         let v6 = fws.contains { $0.rules.contains { $0.covers(p) && $0.letsAllIPv6In } }
-        return PortRule(fromPort: p.port, toPort: p.port, protocol: p.proto, cidrs: ["0.0.0.0/0"], ipv6Cidrs: v6 ? [] : ["::/0"])
+        return PortRule(fromPort: p.port, toPort: p.endPort, protocol: p.proto, cidrs: ["0.0.0.0/0"], ipv6Cidrs: v6 ? [] : ["::/0"])
     }
 
     /// What of a rule a stop took away (as it was saved) the firewalls don't let in yet: nil when all of it is back, or
@@ -244,7 +249,7 @@ enum FirewallPlan {
         case "wireguard": name = "WireGuard"
         case "reality": name = "Reality"
         case "ssh2": name = "second SSH port"
-        default: name = vpn
+        default: name = AddonNames.get(vpn) ?? vpn
         }
         return "VPN Sync: \(name)"
     }
@@ -341,7 +346,10 @@ struct CloudHTTP {
             }
             if code == 429, tries < 2 {
                 tries += 1
-                if retryWait > 0 { try await Task.sleep(nanoseconds: UInt64(retryWait * Double(tries) * 1_000_000_000)) }
+                if retryWait > 0 {
+                    let delay = Self.retryAfter(resp) ?? (retryWait * Double(tries))
+                    try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                }
                 continue
             }
             Log.cloud.error("\(provider.rawValue, privacy: .public) \(what, privacy: .private) was answered with HTTP \(code, privacy: .public)")
@@ -354,6 +362,13 @@ struct CloudHTTP {
             default: throw CloudError.api(provider, msg)
             }
         }
+    }
+
+    /// Parses an integer Retry-After header (seconds), clamped to 1...60 s.
+    static func retryAfter(_ resp: HTTPURLResponse) -> Double? {
+        guard let raw = resp.value(forHTTPHeaderField: "Retry-After")?.trimmingCharacters(in: .whitespaces),
+              let secs = Double(raw), secs >= 0 else { return nil }
+        return min(max(secs, 0), 60)
     }
 
     /// The error's message in each provider's way: Hetzner {"error": {"message"}}, Vultr {"error": "…"},

@@ -83,6 +83,12 @@ fw6_text() {
 			rules+="ExecStart=$ipt -w 5 -t nat -A $hp"$'\n'"ExecStopPost=-$ipt -w 5 -t nat -D $hp"$'\n'
 		fi
 	done < <(vpn_ports)
+	if sub_on; then
+		local sp; sp=$(sub_get port)
+		for a in 80 ${sp:+"$sp"}; do
+			rules+="ExecStart=$ipt -w 5 -I INPUT -p tcp $MARK --dport $a -j ACCEPT"$'\n'"ExecStopPost=-$ipt -w 5 -D INPUT -p tcp $MARK --dport $a -j ACCEPT"$'\n'
+		done
+	fi
 	[[ -n "$rules" ]] || return 0
 	printf '[Unit]\nDescription=VPN Sync: its VPN ports over IPv6\nAfter=network-online.target\nBefore=fail2ban.service\nWants=network-online.target\n[Service]\nType=oneshot\n%sRemainAfterExit=yes\n[Install]\nWantedBy=multi-user.target\n' "$rules"
 }
@@ -193,7 +199,10 @@ leftovers() {
 	if [[ -f "$UNIT_FILE" ]]; then echo "the firewall's IPv6 rules"; fi
 	# (VPN Sync's own Reality listens on 0.0.0.0, never on "::")
 	if have_reality && grep -Eq '"listen": *"::"' "$XRAY_CONF" 2>/dev/null; then echo "Reality's listening"; fi
-	for p in "$OVPN_TEMPLATE" $(ovpn_profiles); do
+	local ovpn_list=()
+	[[ -f "$OVPN_TEMPLATE" ]] && ovpn_list+=("$OVPN_TEMPLATE")
+	while IFS= read -r p; do [[ -n "$p" ]] && ovpn_list+=("$p"); done < <(ovpn_profiles)
+	for p in "${ovpn_list[@]}"; do
 		if [[ -f "$p" ]] && grep -q "^$IPV6_MARK" "$p"; then echo "an IPv6 address in the profiles"; break; fi
 	done
 }

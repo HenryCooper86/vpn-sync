@@ -447,7 +447,7 @@ addresses() {
 }
 
 enforce() { # rebuild the VPNSYNC-BLOCK chains from paused.tsv
-	local ipt n all="" restore
+	local ipt n all="" restore enforced=0
 	if [[ -s "$PAUSED" ]]; then
 		read_status
 		all=$(addresses | awk -F'\t' 'f=="p" { p[$1]=1; next } ($2 in p) { print $3 }' f=p "$PAUSED" f=a -)
@@ -474,7 +474,26 @@ enforce() { # rebuild the VPNSYNC-BLOCK chains from paused.tsv
 				"$ipt" -w 5 -D FORWARD "$n" || break
 			done
 		fi
+		[[ $ipt == iptables ]] && enforced=1
 	done
+	# pure nftables systems without iptables (e.g. RHEL 9+/Fedora with firewalld only)
+	if [[ $enforced -eq 0 ]] && command -v nft >/dev/null; then
+		local nft_rules=""
+		nft_rules=$(sort -u <<< "$all" | awk '
+			BEGIN { print "table inet vpnsync_block"; print "delete table inet vpnsync_block"; print "table inet vpnsync_block {"; print "  chain forward {"; print "    type filter hook forward priority -10; policy accept;" }
+			/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ { print "    ip saddr " $0 " drop"; print "    ip daddr " $0 " drop" }
+			/^[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*$/ { print "    ip6 saddr " $0 " drop"; print "    ip6 daddr " $0 " drop" }
+			END { print "  }"; print "}" }')
+		if nft -f - <<< "$nft_rules" 2>/dev/null; then
+			enforced=1
+		else
+			echo "couldn't set nftables rules for paused devices" >&2
+			rc_enforce=70
+		fi
+	elif [[ $enforced -eq 0 && -s "$PAUSED" ]]; then
+		echo "couldn't enforce pause: neither iptables nor nft is installed" >&2
+		rc_enforce=70
+	fi
 	return 0
 }
 

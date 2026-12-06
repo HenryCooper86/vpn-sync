@@ -45,15 +45,11 @@ extension Model {
     func applyUpdate(_ s: String, _ p: ServerUpkeep.Program) async -> (text: String, ok: Bool) {
         let (code, out) = await cli(["update", s, "apply", p.id], label: String(localized: "Updating \(p.name) on \(s)…"))
         if code == -2 { return (out, false) }
-        let words = out.split(separator: "\n").map { $0.split(whereSeparator: { " \t:".contains($0) }).map(String.init) }
-        let done = words.compactMap { w -> (String, String)? in
-            guard let i = w.firstIndex(of: "UPDATED"), w.count > i + 3, w[i + 1] == p.id else { return nil }
-            return (w[i + 2], w[i + 3])
-        }.last
+        let done = ServerUpkeep.updatedPrograms(out).last { $0.id == p.id }
         await readUpkeep(s)
         guard code == 0 else { return (String(localized: "\(p.name) wasn't updated; the old version is back: \(toolError(s, out))"), false) }
         guard let done else { return (String(localized: "\(p.name) is already the newest version."), true) }
-        return (String(localized: "\(p.name) is now \(done.1) (it was \(done.0))."), true)
+        return (String(localized: "\(p.name) is now \(done.new) (it was \(done.old))."), true)
     }
 }
 
@@ -76,7 +72,7 @@ extension Model {
     func applyAllUpdates(_ s: String) async -> (text: String, ok: Bool) {
         let (code, out) = await cli(["update", s, "apply", "all"], label: String(localized: "Updating everything on \(s)…"))
         if code == -2 { return (out, false) }
-        let done = out.split(separator: "\n").filter { $0.contains("UPDATED") }.count
+        let done = ServerUpkeep.updatedPrograms(out).count
         await readUpkeep(s)
         guard code == 0 else { return (String(localized: "Not everything was updated; what wasn't has its old version back: \(toolError(s, out))"), false) }
         return (done == 0 ? String(localized: "Everything is already the newest version.") : String(localized: "Everything is now the newest version."), true)
@@ -105,11 +101,9 @@ struct UpkeepBadge: View {
 struct UpkeepCard: View {
     @EnvironmentObject var m: Model
     let server: String
+    private enum ConfirmUpdate { case tools, security, all, program(ServerUpkeep.Program) }
     @State private var checking = false
-    @State private var confirm: ServerUpkeep.Program?
-    @State private var confirmTools = false
-    @State private var confirmAll = false
-    @State private var confirmSecurity = false
+    @State private var confirm: ConfirmUpdate?
     @State private var securing = false
     @State private var updating: String?
     @State private var updatingTools = false
@@ -139,7 +133,7 @@ struct UpkeepCard: View {
                 if let t = u.toolsText {
                     row("wrench", .orange, t) {
                         if u.toolsState == .older {
-                            Button("Update…") { confirmTools = true }.controlSize(.small).disabled(m.busy || updating != nil)
+                            Button("Update…") { confirm = .tools }.controlSize(.small).disabled(m.busy || updating != nil)
                         }
                     }
                 }
@@ -154,7 +148,7 @@ struct UpkeepCard: View {
                         if !hasAutoUpdates {
                             Button("Add VPN or Service…") { m.addonsTarget = PortsTarget(server: server) }.controlSize(.small)
                         }
-                        Button("Install Now…") { confirmSecurity = true }.controlSize(.small).disabled(m.busy || updating != nil)
+                        Button("Install Now…") { confirm = .security }.controlSize(.small).disabled(m.busy || updating != nil)
                             .help("Install the security updates on \(server) now")
                     }
                 }
@@ -166,7 +160,7 @@ struct UpkeepCard: View {
                 ForEach(u.programs.filter { $0.installed != nil }) { p in program(p) }
                 if u.programs.filter({ $0.installed != nil && $0.newer }).count > 1 {
                     row("wrench", .orange, String(localized: "Or all of them, one after the other.")) {
-                        Button("Update All…") { confirmAll = true }.controlSize(.small).disabled(m.busy || updating != nil)
+                        Button("Update All…") { confirm = .all }.controlSize(.small).disabled(m.busy || updating != nil)
                     }
                 }
                 if u.programs.isEmpty, u.updates > 0 {
@@ -195,29 +189,39 @@ struct UpkeepCard: View {
             result = nil
             if read == nil || Date().timeIntervalSince(read!.time) > 600 { await check(asking: false) }
         }
-        .alert("Update the server tools on \(server)?", isPresented: $confirmTools) {
-            Button("Update") { Task { await updateTools() } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("VPN Sync's own programs on the server are replaced; the VPNs, devices and settings stay. On Lightsail, Hetzner, DigitalOcean and Vultr a snapshot is taken first. If Reality is there, devices on it may drop for a few seconds.")
-        }
-        .alert("Install the security updates on \(server)?", isPresented: $confirmSecurity) {
-            Button("Install") { Task { await installSecurity() } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The server fetches its package lists and installs the security updates that wait. Nothing else is upgraded and the server isn't rebooted. A service that gets an update may restart, so devices can drop for a few seconds. It can take a few minutes.")
-        }
-        .alert("Update everything on \(server)?", isPresented: $confirmAll) {
-            Button("Update All") { Task { await updateAll() } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Each new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; one that doesn't start is put back.")
-        }
-        .alert("Update \(confirm?.name ?? "") on \(server)?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { p in
-            Button("Update") { Task { await update(p) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { p in
-            Text("From \(p.installed ?? "?") to \(p.latest ?? "?"). The new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; if it doesn't start, the old version is put back.")
+        .alert(confirm.map {
+            switch $0 {
+            case .tools: return String(localized: "Update the server tools on \(server)?")
+            case .security: return String(localized: "Install the security updates on \(server)?")
+            case .all: return String(localized: "Update everything on \(server)?")
+            case .program(let p): return String(localized: "Update \(p.name) on \(server)?")
+            }
+        } ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { action in
+            switch action {
+            case .tools:
+                Button("Update") { Task { await updateTools() } }
+                Button("Cancel", role: .cancel) {}
+            case .security:
+                Button("Install") { Task { await installSecurity() } }
+                Button("Cancel", role: .cancel) {}
+            case .all:
+                Button("Update All") { Task { await updateAll() } }
+                Button("Cancel", role: .cancel) {}
+            case .program(let p):
+                Button("Update") { Task { await update(p) } }
+                Button("Cancel", role: .cancel) {}
+            }
+        } message: { action in
+            switch action {
+            case .tools:
+                Text("VPN Sync's own programs on the server are replaced; the VPNs, devices and settings stay. On Lightsail, Hetzner, DigitalOcean and Vultr a snapshot is taken first. If Reality is there, devices on it may drop for a few seconds.")
+            case .security:
+                Text("The server fetches its package lists and installs the security updates that wait. Nothing else is upgraded and the server isn't rebooted. A service that gets an update may restart, so devices can drop for a few seconds. It can take a few minutes.")
+            case .all:
+                Text("Each new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; one that doesn't start is put back.")
+            case .program(let p):
+                Text("From \(p.installed ?? "?") to \(p.latest ?? "?"). The new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; if it doesn't start, the old version is put back.")
+            }
         }
     }
 
@@ -241,7 +245,7 @@ struct UpkeepCard: View {
             p.newer ? String(localized: "\(p.name) \(p.installed ?? "?"), newest \(p.latest ?? "?")")
                 : p.latest == nil ? String(localized: "\(p.name) \(p.installed ?? "?"), not checked for a newer one") : String(localized: "\(p.name) \(p.installed ?? "?"), the newest")) {
             if p.newer {
-                Button("Update…") { confirm = p }.controlSize(.small).disabled(m.busy || updating != nil)
+                Button("Update…") { confirm = .program(p) }.controlSize(.small).disabled(m.busy || updating != nil)
             }
         }
     }

@@ -39,7 +39,7 @@ on about one very short connection in a hundred, a request of 82 bytes each).
 """
 import collections, http.client, json, os, signal, socket, struct, sys, threading, time
 
-ADDONS = sys.argv[1] if len(sys.argv) > 2 else "/etc/vpn-sync/addons"
+ADDONS = sys.argv[1] if len(sys.argv) > 1 else "/etc/vpn-sync/addons"
 STATE = sys.argv[2] if len(sys.argv) > 2 else "/var/lib/vpn-sync/usage"
 TAG = "vpnsync-api"
 SAVE_EVERY = float(os.environ.get("VPNSYNC_COUNT_SAVE", 10))
@@ -75,8 +75,12 @@ def fields(b):
         elif t == 2:
             ln, i = varint(b, i); v = b[i:i + ln]; i += ln
             if i > n: raise ValueError("cut short")
-        elif t == 1: v = b[i:i + 8]; i += 8
-        elif t == 5: v = b[i:i + 4]; i += 4
+        elif t == 1:
+            if i + 8 > n: raise ValueError("cut short")
+            v = b[i:i + 8]; i += 8
+        elif t == 5:
+            if i + 4 > n: raise ValueError("cut short")
+            v = b[i:i + 4]; i += 4
         else: raise ValueError("wire type %d" % t)
         yield k >> 3, v
 
@@ -215,7 +219,7 @@ class Counts:
         elif typ == CLOSED:
             if con is not None:
                 c, u, a, b, e = connection(con)
-                self.ended(cid, u, a, b)
+                self.ended(c or cid, u, a, b)
             elif cid not in self.done:
                 if self.open.pop(cid, None) is not None: self.cut += 1
                 self.finish(cid)
@@ -254,6 +258,7 @@ class Counts:
 class Stream:
     def __init__(self, port, secret):
         self.port, self.secret, self.http, self.sock = port, secret, None, None
+        self._lock, self._stopped = threading.Lock(), False
 
     def call(self, method, msg=b""):
         """(connection, response, socket) of a call."""
@@ -309,20 +314,28 @@ class Stream:
     def subscribe(self):
         # (what sing-box sends while this is held up, on a busy machine, waits in the socket as far as the system
         # lets it grow; what doesn't fit, sing-box drops, and that shows as lost)
-        self.http, r, self.sock = self.call("SubscribeConnections")
-        # (a stream with nothing to say says nothing: no time limit on it. A sing-box that stops closes it)
-        self.sock.settimeout(None)
+        h, r, s = self.call("SubscribeConnections")
+        with self._lock:
+            if self._stopped:
+                h.close(); s.close()
+                raise ConnectionError("stopped")
+            self.http, self.sock = h, s
+            # (a stream with nothing to say says nothing: no time limit on it. A sing-box that stops closes it)
+            s.settimeout(None)
         return r
 
     def shutdown(self):
         """From another thread: the stream ends, and its reader goes on."""
-        s = self.sock
+        with self._lock:
+            self._stopped = True
+            s = self.sock
         if s:
             try: s.shutdown(socket.SHUT_RDWR)
             except OSError: pass
 
     def close(self):
-        h, s, self.http, self.sock = self.http, self.sock, None, None
+        with self._lock:
+            h, s, self.http, self.sock = self.http, self.sock, None, None
         if h: h.close()
         if s: s.close()
 

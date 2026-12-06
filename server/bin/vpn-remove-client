@@ -24,17 +24,32 @@ keep=0; [[ "${1:-}" != --keep-settings ]] || { keep=1; shift; }
 has_ovpn()  { has_line "$1" "$(ovpn_certs)"; }
 has_wg()    { has_line "$1" "$(wg_peers)"; }
 has_files() { [[ -e "$OVPN_DIR/$1.ovpn" || -e "$WG_DIR/$1.conf" ]]; }
+has_other() {
+	[[ "$1" =~ $NAME_RE ]] || return 1
+	[[ -e "$REALITY_DIR/$1-reality.txt" || -e "$LINKS_DIR/amneziawg/$1.conf" ]] && return 0
+	local id
+	for id in $(addon_ids); do [[ -e "$LINKS_DIR/$id/$1.txt" || -e "$LINKS_DIR/$id/$1.conf" ]] && return 0; done
+	return 1
+}
 
 # the OpenVPN services NAME is connected to
 connected_to() {
-	local f u
+	local f u seen=()
 	while IFS= read -r f; do
 		u=openvpn-server@server.service; [[ "$f" != *server-b* ]] || u=openvpn-server@server-b.service
+		seen+=("$u")
 		if n="$1" awk -F, '$1=="CLIENT_LIST" && $2==ENVIRON["n"] {f=1} END {exit !f}' "$f" \
 			|| [[ "$(journalctl -u "$u" --since -90s -o cat --no-pager -q 2>/dev/null)" == *"[$1] Peer Connection Initiated"* ]]; then
 			echo "$u"
 		fi
 	done < <(ovpn_status_files)
+	# if a status file doesn't exist yet (<60s after start), still check the journal
+	for u in openvpn-server@server.service $([[ -f "$OVPN_FALLBACK_CONF" ]] && echo openvpn-server@server-b.service); do
+		[[ " ${seen[*]} " == *" $u "* ]] && continue
+		if [[ "$(journalctl -u "$u" --since -90s -o cat --no-pager -q 2>/dev/null)" == *"[$1] Peer Connection Initiated"* ]]; then
+			echo "$u"
+		fi
+	done
 }
 
 take_lock
@@ -44,7 +59,7 @@ for name in "$@"; do
 	if [[ ! "$name" =~ $NAME_RE ]] && { [[ "$name" == */* ]] || { ! has_ovpn "$name" && ! has_wg "$name"; }; }; then
 		echo "invalid name '$name'" >&2; bad=64; continue
 	fi
-	if ! has_ovpn "$name" && ! has_wg "$name" && ! has_files "$name"; then
+	if ! has_ovpn "$name" && ! has_wg "$name" && ! has_files "$name" && ! has_other "$name"; then
 		echo "no device named '$name'" >&2; [[ $bad -eq 0 ]] && bad=66
 	fi
 done

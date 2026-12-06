@@ -47,6 +47,18 @@ final class ServerExtras: ObservableObject {
         return said
     }
 
+    /// Updates every program with a newer version, one after the other. Returns what to say.
+    func updateAll(_ server: String, _ store: Store) async -> String {
+        var said: String
+        do {
+            let out = try await store.newTool(server, "vpn-update", "apply", "all", timeout: 600)
+            let new = updatedPrograms(out)
+            said = new.isEmpty ? String(localized: "Everything is already the newest version.") : String(localized: "Everything is now the newest version.")
+        } catch { said = error.localizedDescription }
+        await loadUpkeep(server, store)
+        return said
+    }
+
     /// Installs the server's security updates now. Returns what to say.
     func installSecurity(_ server: String, _ store: Store) async -> String {
         var said: String
