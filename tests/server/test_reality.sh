@@ -216,8 +216,11 @@ for k in (\"wrong\", sys.argv[1]):
 	ok "which came back by itself" "$(s 'systemctl is-active vpnsync-count')" active
 	a=$(both); s 'systemctl restart vpnsync-hysteria2'; sleep 2; m=$(moved "$(slink hysteria2)" 5000000); sleep 15
 	ok "sing-box started again: counted from there, nothing twice" "$(since "$(both)" "$a")" "$m"
-	ok "nothing lost so far, but the last bytes noted above" "$(s 'vpn-addon count status' | awk -F'\t' '$1=="COUNTED" { print $2, $3, $5, $6 }' | paste -sd,)" \
-		"hysteria2 yes $(cat "$tmp/lost-hysteria2" 2>/dev/null || echo 0) 0,shadowsocks yes $(cat "$tmp/lost-shadowsocks" 2>/dev/null || echo 0) 0,tuic yes $(cat "$tmp/lost-tuic" 2>/dev/null || echo 0) 0"
+	# (what it says it missed is as far as sing-box's own total shows it: that total has the last bytes noted above on one
+	# run and not on another, so anything from none of them to all of them)
+	ok "nothing lost so far, but at most the last bytes noted above" "$(s 'vpn-addon count status' | awk -F'\t' -v d="$tmp" '$1=="COUNTED" {
+		l = 0; f = d "/lost-" $2; if ((getline v < f) > 0) l = v + 0
+		print $2, $3, ($5 >= 0 && $5 <= l) ? "within" : "missed " $5 " of " l, $6 }' | paste -sd,)" "hysteria2 yes within 0,shadowsocks yes within 0,tuic yes within 0"
 	s 'vpn-addon uninstall tuic' >/dev/null 2>&1; ok "an add-on removed: the rest is still counted" "$(s 'systemctl is-active vpnsync-count; vpn-addon count status | grep -c COUNTED' | paste -sd,)" active,2
 	s 'vpn-addon install tuic' >/dev/null 2>&1; ok "one added is counted" "$(s 'vpn-usage report | grep -c UNCOUNTED; vpn-addon count status | grep -c "^COUNTED	tuic	yes"' | paste -sd,)" 0,1
 	a=$(both); m=$(moved "$(slink tuic)" 5000000); sleep 15; ok "from its start" "$(since "$(both)" "$a")" "$m"
