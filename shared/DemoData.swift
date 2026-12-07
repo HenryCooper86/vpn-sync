@@ -115,6 +115,9 @@ enum DemoData {
         out.append("HEALTH\t\(7 + ti % 9)\t\(412 * 1_048_576)\t\(909 * 1_048_576)\t\(Int64(7.4 * 1_073_741_824))\t\(Int64(38.6 * 1_073_741_824))\t0.14")
         let fileTime = ti - ti % 10
         out.append("OVPNTIME\t\(fileTime)")
+        // TCP counters that grow with time: about 0.4% of segments sent again (Link quality)
+        let segs = Int64(t * 820) % 4_000_000_000
+        out.append("NETQ\t\(segs)\t\(segs / 240)\t\(18 + s.devices.filter { online($0, at: t) }.count * 3)")
         for (i, d) in s.devices.enumerated() {
             let on = online(d, at: t)
             let rx = deviceCounter(d, up: true, at: t), tx = deviceCounter(d, up: false, at: t)
@@ -175,6 +178,14 @@ enum DemoData {
             let a = s.devices[0].name, b = s.devices[1].name, c = s.devices[3].name
             out += ["PERSON\t\(a)\tAlex", "PERSON\t\(b)\tAlex", "PLIMIT\tAlex\t0\t\(107_374_182_400)\talert",
                     "LABEL\t\(c)\tLiving room", "CAP\t\(c)\t20000\t5000", "HOURS\t\(c)\t1-5 07:00-22:00;6-7 08:00-23:30"]
+        }
+        // today by the hour, quiet at night and busiest in the evening (Traffic by hour)
+        let hourNow = Calendar.current.component(.hour, from: now)
+        for h in 0...hourNow {
+            let shape = [0.18, 0.1, 0.06, 0.05, 0.05, 0.08, 0.22, 0.45, 0.6, 0.52, 0.48, 0.5, 0.62, 0.55, 0.5, 0.52,
+                         0.6, 0.72, 0.88, 1.0, 0.97, 0.85, 0.62, 0.35][h]
+            let mb = shape * (90 + 25 * sin(Double(h) * 1.7 + Double(name.count))) * Double(max(1, s.devices.count)) / 4
+            out.append(String(format: "HOUR\t%02d\t%.0f\t%.0f", h, mb * 0.88 * 1_048_576, mb * 0.12 * 1_048_576))
         }
         if !s.paused.isEmpty, let d = s.devices.last { out.append("EXPIRY\t\(d.name)\t\(f.string(from: now.addingTimeInterval(12 * 86_400)))") }
         return out
