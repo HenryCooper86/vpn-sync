@@ -29,6 +29,9 @@ final class ServerWatcher {
     /// Add-ons (vpn-addon) and the server's CPU/memory/disk, from every snapshot
     private(set) var addons: [AddonInfo] = []
     private(set) var health: ServerHealth?
+    private(set) var healthHistory: [HealthPoint] = []     // CPU/RAM/load, last 15 minutes
+    private(set) var linkQualityHistory: [LinkQualityPoint] = []  // TCP retransmit %, last 15 minutes
+    private var prevNetCounters: NetCounters?
     /// Restart needed, security updates, newer versions (UPKEEP lines, every ~5 min)
     private(set) var upkeep: ServerUpkeep?
     private(set) var upkeepTime = Date.distantPast
@@ -114,16 +117,22 @@ final class ServerWatcher {
         let text = UTF8Pieces()
         pipe.fileHandleForReading.readabilityHandler = { [weak self, weak p] h in
             let d = h.availableData
-            guard !d.isEmpty, let p else { return }
+            if d.isEmpty { h.readabilityHandler = nil; return }
+            guard let p else { return }
             let s = text.next(d)
-            Task { @MainActor in self?.consume(s, from: p) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.consume(s, from: p) } }
         }
         p.terminationHandler = { [weak self] proc in
             pipe.fileHandleForReading.readabilityHandler = nil
-            Task { @MainActor in self?.ended(proc) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.ended(proc) } }
         }
         do { try p.run(); process = p; Log.live.info("watching \(self.server, privacy: .private)") }
-        catch { link = .off; Log.live.error("couldn't start watching \(self.server, privacy: .private): \(Log.kind(error), privacy: .public)") }
+        catch {
+            pipe.fileHandleForReading.readabilityHandler = nil
+            p.terminationHandler = nil
+            link = .off
+            Log.live.error("couldn't start watching \(self.server, privacy: .private): \(Log.kind(error), privacy: .public)")
+        }
     }
 
     func stop() {
@@ -198,7 +207,20 @@ final class ServerWatcher {
                 Task { await m.refreshInstanceState(server) }
             }
         }
-        if let h = s.health, h != health { health = h; model?.healthChanged(server, h) }
+        if let h = s.health {
+            if h != health { health = h; model?.healthChanged(server, h) }
+            healthHistory.append(HealthPoint(time: s.time, cpu: h.cpu, memFraction: h.memFraction, load: h.load))
+            let cutoff = s.time.addingTimeInterval(-900)
+            if let i = healthHistory.firstIndex(where: { $0.time >= cutoff }), i > 0 { healthHistory.removeFirst(i) }
+        }
+        if let nc = s.netCounters {
+            if let prev = prevNetCounters, let pt = LinkQualityPoint.between(prev, nc, at: s.time) {
+                linkQualityHistory.append(pt)
+                let cutoff = s.time.addingTimeInterval(-900)
+                if let i = linkQualityHistory.firstIndex(where: { $0.time >= cutoff }), i > 0 { linkQualityHistory.removeFirst(i) }
+            }
+            prevNetCounters = nc
+        }
         if let u = s.upkeep { upkeep = u; upkeepTime = Date() }
         for (n, v) in s.devInfo { devInfo[n] = v }
         for d in s.days { serverDaily[d.day] = d }
@@ -332,26 +354,119 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// A general notice (IP changed, server unreachable…). A newer one with the same id replaces it.
-    func postInfo(id: String, title: String, body: String) {
+    private var lastInfoNotify: [String: (time: Date, title: String)] = [:]
+    private var lastDeviceNotify: [String: (time: Date, ip: String)] = [:]
+    private var suppressedFlaps: [String: Int] = [:]
+    private var sessionStart: [String: Date] = [:]
+    private var pendingDisconnects: [String: Task<Void, Never>] = [:]
+
+    /// A general notice (IP changed, server unreachable…). Deduplicates identical alerts within `cooldown`.
+    func postInfo(id: String, title: String, subtitle: String? = nil, body: String, sound: Bool = false, cooldown: TimeInterval = 600) {
+        let now = Date()
+        if cooldown > 0, let prev = lastInfoNotify[id], prev.title == title, now.timeIntervalSince(prev.time) < cooldown {
+            return
+        }
+        lastInfoNotify[id] = (now, title)
         let c = UNMutableNotificationContent()
         c.title = title
+        if let subtitle, !subtitle.isEmpty { c.subtitle = subtitle }
         c.body = body
+        if sound { c.sound = .default }
         c.threadIdentifier = id.components(separatedBy: "/").first ?? id
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
     }
 
     func post(_ e: LiveEvent, server: String) {
+        let m = Model.shared
+        // Suppress transient reconnect chatter right after Mac wakes from sleep.
+        if m?.inWakeGrace == true { return }
+        let mode = m?.notifyDevices ?? "connect"
+        let key = "\(server)/\(e.device)"
+
+        if e.connected {
+            // Reconnected within the 15s disconnect grace window: absorb brief hiccup silently.
+            if let pending = pendingDisconnects.removeValue(forKey: key) {
+                pending.cancel()
+                suppressedFlaps[key, default: 0] += 1
+                return
+            }
+            sessionStart[key] = e.time
+            guard mode != "off" else { return }
+            let cooldown = TimeInterval(m?.notifyCooldown ?? 900)
+            let prev = lastDeviceNotify[key]
+            let ipChanged = prev != nil && e.ip != "-" && prev!.ip != "-" && prev!.ip != e.ip
+            if cooldown > 0, let prev, !ipChanged, Date().timeIntervalSince(prev.time) < cooldown {
+                suppressedFlaps[key, default: 0] += 1
+                return
+            }
+            let skipped = suppressedFlaps.removeValue(forKey: key) ?? 0
+            lastDeviceNotify[key] = (Date(), e.ip)
+            deliverDeviceBanner(e, server: server, previousIP: ipChanged ? prev?.ip : nil, duration: nil, skipped: skipped)
+        } else {
+            let started = sessionStart.removeValue(forKey: key) ?? m?.watchers[server]?.ovpnLive[e.device]?.since
+            guard mode == "all" else { return }
+            pendingDisconnects[key]?.cancel()
+            pendingDisconnects[key] = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                self.pendingDisconnects.removeValue(forKey: key)
+                guard Model.shared?.watchers[server]?.isOnline(e.device) != true else { return }
+                let cooldown = TimeInterval(Model.shared?.notifyCooldown ?? 900)
+                if cooldown > 0, let prev = self.lastDeviceNotify[key], Date().timeIntervalSince(prev.time) < cooldown {
+                    self.suppressedFlaps[key, default: 0] += 1
+                    return
+                }
+                let skipped = self.suppressedFlaps.removeValue(forKey: key) ?? 0
+                self.lastDeviceNotify[key] = (Date(), e.ip)
+                let dur = started.map { max(1, Int(e.time.timeIntervalSince($0))) }
+                self.deliverDeviceBanner(e, server: server, previousIP: nil, duration: dur, skipped: skipped)
+            }
+        }
+    }
+
+    private func deliverDeviceBanner(_ e: LiveEvent, server: String, previousIP: String?, duration: Int?, skipped: Int) {
+        let m = Model.shared
         let c = UNMutableNotificationContent()
-        let name = Model.shared?.deviceTitle(e.device, server: server) ?? e.device
+        let name = m?.deviceTitle(e.device, server: server) ?? e.device
+        let person = m?.usageByServer[server]?.person[e.device]
         c.title = e.connected ? String(localized: "\(name) connected") : String(localized: "\(name) disconnected")
-        c.subtitle = server
-        c.body = e.ip == "-" ? e.vpn : (e.connected ? String(localized: "\(e.vpn) from \(e.ip)") : e.vpn + " · " + e.ip)
+        c.subtitle = person.map { "\(server) · \($0)" } ?? server
+
+        var parts: [String] = []
+        if e.ip == "-" {
+            parts.append(e.vpn)
+        } else if let prev = previousIP {
+            parts.append(String(localized: "\(e.vpn) from \(e.ip) (was \(prev))"))
+        } else {
+            parts.append(e.connected ? String(localized: "\(e.vpn) from \(e.ip)") : "\(e.vpn) · \(e.ip)")
+        }
+        if let dur = duration {
+            parts.append(String(localized: "online \(formatSessionDuration(dur))"))
+        }
+        if let today = m?.usageByServer[server]?.usage[e.device]?.today, today > 0 {
+            parts.append(String(localized: "\(formatBytes(today)) today"))
+        }
+        if let online = m?.watchers[server]?.onlineNames.count {
+            parts.append(String(localized: "\(online) online"))
+        }
+        if skipped > 0 {
+            parts.append(skipped == 1
+                         ? String(localized: "1 brief reconnect skipped")
+                         : String(localized: "\(skipped) brief reconnects skipped"))
+        }
+        c.body = parts.joined(separator: " · ")
         c.threadIdentifier = server
-        if e.connected { c.sound = .default }
         // One notification per device: a newer one replaces the older one.
         let req = UNNotificationRequest(identifier: "\(server)/\(e.device)", content: c, trigger: nil)
         UNUserNotificationCenter.current().add(req)
+    }
+
+    private func formatSessionDuration(_ seconds: Int) -> String {
+        if seconds < 60 { return "\(seconds)s" }
+        let mins = seconds / 60
+        if mins < 60 { return "\(mins)m" }
+        let hrs = mins / 60, rem = mins % 60
+        return rem == 0 ? "\(hrs)h" : "\(hrs)h \(rem)m"
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
@@ -488,7 +603,7 @@ extension Model {
             setFailed(code, a.action == "stop" ? String(localized: "\(a.vpnLabel) stop failed: \(err)")
                              : a.action == "start" ? String(localized: "\(a.vpnLabel) start failed: \(err)")
                              : a.action == "restart" ? String(localized: "\(a.vpnLabel) restart failed: \(err)")
-                             : a.action == "reboot" ? String(localized: "\(a.vpnLabel) reboot failed: \(err)")
+                             : a.action == "reboot" ? String(localized: "\(a.server) reboot failed: \(err)")
                              : "\(a.vpnLabel) \(a.action) failed: \(err)")
         }
     }

@@ -57,7 +57,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
     @State private var importing = false
 
-    /// Locked, or on the way to the app switcher, which shows a picture of the app.
+    /// Locked, or on the way to the app switcher.
     private var covered: Bool { store.locked || (phase != .active && store.lockEnabled && !store.servers.isEmpty) }
 
     var body: some View {
@@ -99,8 +99,11 @@ final class LockWindow {
 
     func show(_ on: Bool, _ store: Store) {
         guard on else {
-            if window?.isKeyWindow == true { before?.makeKey() }
-            window?.isHidden = true; window = nil
+            if let w = window {
+                if w.isKeyWindow { before?.makeKey() }
+                w.isHidden = true
+                window = nil
+            }
             return
         }
         if window == nil, let scene = Self.scene {
@@ -144,9 +147,12 @@ extension View {
 
 struct LockView: View {
     @EnvironmentObject var store: Store
+
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "lock.fill").font(.system(size: 44))
+            Image(systemName: "lock.fill")
+                .font(.system(size: 44, weight: .medium))
+                .foregroundStyle(.primary)
             if store.locked {
                 Text("VPN Sync is locked").font(.title3.weight(.semibold))
                 Button("Unlock") { store.unlock() }.buttonStyle(.borderedProminent)

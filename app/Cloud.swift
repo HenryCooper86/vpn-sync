@@ -41,6 +41,7 @@ struct CloudFields: View {
     /// "" (none of them), "lightsail", "hetzner", "digitalocean", "vultr"
     @Binding var provider: String
     @Binding var region: String
+    @Binding var instance: String
     @Binding var providerID: String
     /// Filled from the server picked, when it is still empty
     @Binding var host: String
@@ -69,6 +70,7 @@ struct CloudFields: View {
                 .labelsHidden().frame(width: 200)
                 if p == .lightsail {
                     TextField("Lightsail region, e.g. ap-northeast-1", text: $region).textFieldStyle(.roundedBorder).frame(width: 280)
+                    TextField("Lightsail instance name (optional)", text: $instance).textFieldStyle(.roundedBorder).frame(width: 280)
                 } else if let p {
                     picker(p)
                 }

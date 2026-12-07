@@ -21,6 +21,7 @@ struct ServerSnapshot {
     /// Add-ons (vpn-addon): extra VPNs and services, by id
     var addons: [AddonInfo] = []
     var health: ServerHealth?
+    var netCounters: NetCounters?
     var upkeep: ServerUpkeep?
 }
 
@@ -52,10 +53,16 @@ struct SnapshotParser {
             AddonNames.set(f[1], f[3])
         case "HEALTH" where f.count >= 7:
             cur.health = ServerHealth(cpu: i(1), memUsed: i64(2), memTotal: i64(3), diskUsed: i64(4), diskTotal: i64(5), load: Double(f[6]) ?? 0)
+        case "NETQ" where f.count >= 4:
+            cur.netCounters = NetCounters(outSegs: i64(1), retransSegs: i64(2), currEstab: i(3))
         case "UPKEEP":
             cur.upkeep = ServerUpkeep.live(f)
         case "PORT" where f.count >= 4:
             if let p = Int(f[3]) { cur.ports.append(ServerPort(vpn: f[1], proto: f[2], port: p)) }
+        case "PORTRANGE" where f.count >= 5:
+            if let a = Int(f[3]), let b = Int(f[4]), a <= b {
+                cur.ports.append(ServerPort(vpn: f[1], proto: f[2], port: a, toPort: b > a ? b : nil))
+            }
         case "EVENT" where f.count >= 6:
             cur.ovpnEvents.append((i(1) > 0 ? date(1) : cur.time,f[3], f[4] == "connected", f[5]))
         case "TOTALS" where f.count >= 6:
@@ -66,7 +73,7 @@ struct SnapshotParser {
             cur.devInfo[f[1]] = (f[2], f[3])
         case "USAGEAT":
             usage = UsageState(); _ = usage?.apply(f)
-        case "USAGE", "LIMIT", "PAUSED", "EXPIRY", "PERSON", "PLIMIT", "PEXPIRY", "LABEL", "CAP", "HOURS", "UNCOUNTED":
+        case "USAGE", "LIMIT", "PAUSED", "EXPIRY", "PERSON", "PLIMIT", "PEXPIRY", "LABEL", "CAP", "HOURS", "UNCOUNTED", "HOUR":
             _ = usage?.apply(f)
         case "END":
             cur.usage = usage

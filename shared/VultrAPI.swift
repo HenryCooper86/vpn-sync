@@ -105,8 +105,13 @@ struct VultrServer: CloudServer {
             if let src = r["source"] as? String, !src.isEmpty { cidr = "source:\(src)" }
             else if let s = r["subnet"] as? String, !s.isEmpty { cidr = "\(s)/\(Int(CloudJSON.num(r["subnet_size"]) ?? 0))" }
             let v6 = r["ip_type"] as? String == "v6"
-            if let n = rules.firstIndex(where: { $0.protocol == proto && $0.fromPort == a && $0.toPort == b && $0.ours == ours
-                                                && (v6 ? ($0.ipv6Cidrs ?? []).isEmpty : ($0.cidrs ?? []).isEmpty) }) {
+            let isNamedSource = cidr?.hasPrefix("source:") == true
+            if let n = rules.firstIndex(where: { r in
+                let existingHasSource = ((r.cidrs ?? []) + (r.ipv6Cidrs ?? [])).contains { $0.hasPrefix("source:") }
+                return r.protocol == proto && r.fromPort == a && r.toPort == b && r.ours == ours
+                    && existingHasSource == isNamedSource
+                    && (v6 ? (r.ipv6Cidrs ?? []).isEmpty : (r.cidrs ?? []).isEmpty)
+            }) {
                 rules[n].ids = (rules[n].ids ?? []) + [rid]
                 if let cidr { if v6 { rules[n].ipv6Cidrs = [cidr] } else { rules[n].cidrs = [cidr] } }
             } else {

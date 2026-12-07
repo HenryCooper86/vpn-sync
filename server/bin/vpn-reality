@@ -117,9 +117,14 @@ After=network-online.target
 Wants=network-online.target
 [Service]
 User=nobody
+Group=$(nobody_group)
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
 RuntimeDirectory=$(basename "$(dirname "$XRAY_API")")
 RuntimeDirectoryMode=0700
 Environment=XRAY_LOCATION_ASSET=$SHARE
@@ -425,15 +430,25 @@ repair)
 		echo "Reality's settings are as this version has them (each device's data counted, sing-box's API port refused)"
 	fi
 	drop_saved
-	# (a port that a restored backup brought with it)
+	# (a port that a restored backup brought with it — or an old xhttp port it dropped)
 	x=$(reality_key xhttp)
-	[[ -z "$x" ]] || grep -qs -- "--dport $x " "$(fw_unit reality)" || grep -qsx "tcp $x" "$FW_DIR/reality" || fw_again "tcp $(reality_key port)"
+	p=$(reality_key port)
+	if [[ -n "$x" ]]; then
+		grep -qs -- "--dport $x " "$(fw_unit reality)" || grep -qsx "tcp $x" "$FW_DIR/reality" || fw_again "tcp $p"
+	elif [[ -f "$(fw_unit reality)" ]]; then
+		old_ports=$(grep -oE -- '--dport [0-9]+' "$(fw_unit reality)" | awk '{print $2}' | sort -u | grep -vx "$p" || true)
+		[[ -z "$old_ports" ]] || fw_again "$(printf 'tcp %s ' "$p" $old_ports)"
+	elif [[ -f "$FW_DIR/reality" ]]; then
+		old_ports=$(grep -vx "tcp $p" "$FW_DIR/reality" || true)
+		[[ -z "$old_ports" ]] || fw_again "$(printf 'tcp %s\n%s\n' "$p" "$old_ports" | tr '\n' ' ')"
+	fi
 	;;
 
 uninstall)
 	take_lock
 	foreign && die "this server's Xray wasn't set up by vpn-sync; leaving it alone"
 	take_out "$([[ ! -f "$KEYS" ]] || reality_ports)"
+	ipv6_again
 	echo "VLESS + Reality removed"
 	sub_refresh
 	status

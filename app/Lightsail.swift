@@ -202,7 +202,8 @@ extension Model {
         let no = a.addButton(withTitle: String(localized: "Cancel"))
         yes.keyEquivalent = ""; no.keyEquivalent = "\r"
         NSApp.activate(ignoringOtherApps: true)
-        if let w = NSApp.keyWindow ?? NSApp.mainWindow {
+        if var w = NSApp.keyWindow ?? NSApp.mainWindow {
+            while let sheet = w.attachedSheet { w = sheet }
             return await withCheckedContinuation { c in a.beginSheetModal(for: w) { c.resume(returning: $0 == .alertFirstButtonReturn) } }
         }
         return a.runModal() == .alertFirstButtonReturn

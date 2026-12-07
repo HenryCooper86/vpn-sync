@@ -66,9 +66,15 @@ struct DigitalOceanServer: CloudServer {
 
     func firewalls() async throws -> [CloudFirewall] {
         let d = try await droplet()
-        guard let me = Int(id) else { throw unreadable }
+        guard let me = Int64(id) else { throw unreadable }
         let tags = Set(try list(d["tags"]) as [String])
-        func ids(_ f: [String: Any]) throws -> Set<Int> { Set((try list(f["droplet_ids"]) as [NSNumber]).map(\.intValue)) }
+        func ids(_ f: [String: Any]) throws -> Set<Int64> {
+            let raw: [Any] = try list(f["droplet_ids"])
+            return Set(try raw.map { v in
+                guard let i = CloudJSON.int64(v) else { throw unreadable }
+                return i
+            })
+        }
         let mine = try await pages("/firewalls", key: "firewalls").filter { (f: [String: Any]) throws -> Bool in
             let ftags: [String] = try list(f["tags"])
             return try ids(f).contains(me) || !tags.isDisjoint(with: ftags)
@@ -91,8 +97,8 @@ struct DigitalOceanServer: CloudServer {
             for v in droplets {
                 let vtags: [String] = try list(v["tags"])
                 guard !ftags.isDisjoint(with: vtags) else { continue }
-                guard let i = CloudJSON.num(v["id"]) else { throw unreadable }
-                others.insert(Int(i))
+                guard let i = CloudJSON.int64(v["id"]) else { throw unreadable }
+                others.insert(i)
             }
             others.remove(me)
             var rules: [PortRule] = []
@@ -133,10 +139,13 @@ struct DigitalOceanServer: CloudServer {
     func close(_ rule: PortRule, in firewall: CloudFirewall) async throws {
         let path = try firewallPath(firewall)
         guard let f = try await http.call("GET", "/firewalls/\(firewall.id)")["firewall"] as? [String: Any] else { throw unreadable }
+        let wantSrc = Set((rule.cidrs ?? []) + (rule.ipv6Cidrs ?? []))
         let match = (f["inbound_rules"] as? [[String: Any]] ?? []).first { r in
             guard r["protocol"] as? String == rule.protocol, (r["action"] as? String ?? "allow") == "allow",
-                  let (a, b) = CloudJSON.span(r["ports"]) else { return false }
-            return a == rule.fromPort && b == rule.toPort
+                  let (a, b) = CloudJSON.span(r["ports"]), a == rule.fromPort && b == rule.toPort else { return false }
+            if wantSrc.isEmpty { return true }
+            let addrs = (r["sources"] as? [String: Any])?["addresses"] as? [String] ?? []
+            return Set(addrs) == wantSrc
         }
         guard let match else { throw CloudError.notFound(.digitalocean, "rule") }
         let sources = match["sources"] as? [String: Any] ?? [:]

@@ -52,20 +52,16 @@ enum Headless {
         func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) { print("SENT"); exit(0) }
         func sharingService(_ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error) {
             if (error as NSError).code == NSUserCancelledError { print("CANCELLED"); exit(0) }
-            FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8)); exit(1)
+            try? FileHandle.standardError.write(contentsOf: Data((error.localizedDescription + "\n").utf8)); exit(1)
         }
     }
-    private static func fail(_ why: String) -> Int32 { FileHandle.standardError.write(Data((why + "\n").utf8)); return 1 }
+    private static func fail(_ why: String) -> Int32 { try? FileHandle.standardError.write(contentsOf: Data((why + "\n").utf8)); return 1 }
 
     /// --probe HOST FILE [--no-ssh]: FILE is what vpn-sync probe-info wrote (the keys, and a PORT line for each port).
     /// NETWORK <name>, then PROBE <vpn> <proto> <port> ok <ms> | none | refused | failed <why>.
     private static func probe(_ a: [String]) async -> Int32 {
         guard a.count >= 2, let text = try? String(contentsOfFile: a[1], encoding: .utf8) else { return fail("usage: --probe HOST FILE [--no-ssh]") }
-        var ports: [ServerPort] = text.split(separator: "\n").compactMap { l in
-            let x = l.split(separator: "\t")
-            guard x.count == 4, x[0] == "PORT", let n = Int(x[3]) else { return nil }
-            return ServerPort(vpn: String(x[1]), proto: String(x[2]), port: n)
-        }
+        var ports = ServerPort.parse(text)
         ports.removeAll { $0.vpn == "ssh2" }
         if a.contains("--no-ssh") { ports.removeAll { $0.vpn == "ssh" } }
         guard !ports.isEmpty else { return fail("no ports to check") }
@@ -98,7 +94,11 @@ enum Headless {
             names.append(w)
         }
         guard let to = a.first, !names.isEmpty else { return fail("usage: --export FILE [--key] [--token PROVIDER]... SERVER...") }
-        for s in names { if let j = configValue("JUMP", server: s), !j.isEmpty, !names.contains(j) { names.append(j) } }
+        var i = 0
+        while i < names.count {
+            if let j = configValue("JUMP", server: names[i]), !j.isEmpty, !names.contains(j) { names.append(j) }
+            i += 1
+        }
         var aws: AWSKey?
         if a.contains("--key") {
             aws = await PhoneSettings.lightsailKey()

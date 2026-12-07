@@ -315,7 +315,7 @@ apply)
 			any=1; "$0" apply "$id" || rc=$?
 		done
 		[[ $any -eq 1 ]] || echo "neither Xray nor sing-box was installed by VPN Sync here"
-		id="" ; exit $rc ;;
+		exit $rc ;;
 	*) show_usage >&2; exit 64 ;;
 	esac
 	;;

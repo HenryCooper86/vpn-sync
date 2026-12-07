@@ -31,7 +31,6 @@
 # the app's own code knock.
 
 # the server's window
-Check	vpn-sync --check Tokyo
 Sync Now	vpn-sync Tokyo
 Resume	vpn-sync resume Tokyo work-laptop
 Add Device;Device name, e.g. laptop=tv9;Create	vpn-sync --add tv9 Tokyo
@@ -68,7 +67,7 @@ Start, stop or restart|Power;choose:Reboot Server…;Reboot	vpn-sync reboot Toky
 Start, stop or restart|Power;choose:Stop Server…	vpn-sync aws stop Tokyo --dry-run
 Start, stop or restart|Power;choose:Stop Server…;Stop Server	vpn-sync aws stop Tokyo
 OpenVPN running since|OpenVPN;choose:Restart OpenVPN…;Restart	vpn-sync service Tokyo openvpn restart
-Add a VPN or service;Install	vpn-sync addon Tokyo install shadowsocks
+Add a VPN or service;Install	vpn-sync addon Tokyo install amneziawg
 Add a VPN or service;Turn On	vpn-sync addon Tokyo hop hysteria2 on 20000-20199
 Add a VPN or service;Remove;Remove	vpn-sync addon Tokyo uninstall hysteria2
 Add a VPN or service;Count Data	vpn-sync addon Tokyo count on
@@ -96,6 +95,7 @@ Settings;Dark appearance	saves appearance=dark	menus: vpn-sync prefs appearance 
 
 # the Tools menu
 bar:Tools > Check Setup…	vpn-sync doctor
+bar:Tools > Check	vpn-sync --check Tokyo
 bar:Tools > Check All Servers	vpn-sync --check
 bar:Tools > Command History…	vpn-sync history 200
 bar:Tools > Command Reference…	vpn-sync help

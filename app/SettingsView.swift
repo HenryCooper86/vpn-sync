@@ -53,7 +53,6 @@ struct SettingsView: View {
         }
         .frame(width: 560)
         .buttonStyle(ClearGlassButtonStyle())
-        .environmentObject(m)
     }
 }
 
@@ -111,11 +110,7 @@ struct LanguagePicker: View {
         }
     }
     private func relaunch() {
-        let path = Bundle.main.bundleURL.path
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", path]
-        try? p.run()
+        AppDelegate.relaunchOnTerminate = true
         NSApp.terminate(nil)
     }
 }
@@ -184,7 +179,20 @@ struct GeneralSettings: View {
                 }
                 Toggle("Notifications", isOn: Binding(get: { m.notify }, set: { m.setNotify($0) }))
                     .disabled(!m.monitoring)
-                Text("A banner when a device connects or disconnects, when a server gets a new IP, can't be reached or runs low on memory or disk, and when a VPN port seems blocked.")
+                if m.monitoring && m.notify {
+                    Picker("Device activity", selection: $m.notifyDevices) {
+                        Text("Server alerts only").tag("off")
+                        Text("Connects only").tag("connect")
+                        Text("Connects & disconnects").tag("all")
+                    }
+                    Picker("Repeat cooldown", selection: $m.notifyCooldown) {
+                        Text("Off").tag(0)
+                        Text("5 minutes").tag(300)
+                        Text("15 minutes").tag(900)
+                        Text("1 hour").tag(3600)
+                    }
+                }
+                Text("Banners include owner, IP, today's usage, and latency. Brief reconnects (<15s), wake-from-sleep blips, and repeats inside the cooldown window are suppressed.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -413,7 +421,7 @@ struct PhoneSettings: View {
     nonisolated private static func readLightsailKey() -> AWSKey? {
         func run(_ args: [String]) -> String? {
             let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/security"); p.arguments = args
-            let out = Pipe(); p.standardOutput = out; p.standardError = Pipe()
+            let out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
             guard (try? p.run()) != nil else { return nil }
             let d = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
             return p.terminationStatus == 0 ? String(decoding: d, as: UTF8.self) : nil
@@ -433,7 +441,7 @@ struct PhoneSettings: View {
         return await Task.detached { () -> String? in
             let proc = Process(); proc.executableURL = URL(fileURLWithPath: "/usr/bin/security")
             proc.arguments = ["find-generic-password", "-s", "vpn-sync-\(p.rawValue)", "-w"]
-            let out = Pipe(); proc.standardOutput = out; proc.standardError = Pipe()
+            let out = Pipe(); proc.standardOutput = out; proc.standardError = FileHandle.nullDevice
             guard (try? proc.run()) != nil else { return nil }
             let d = out.fileHandleForReading.readDataToEndOfFile(); proc.waitUntilExit()
             let t = String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -469,9 +477,11 @@ struct PhoneSettings: View {
             tokens[p.rawValue] = t
         }
         do {
-            // a jump server travels with the servers that need it
-            var names = chosen
-            for s in chosen { if let j = configValue("JUMP", server: s), !j.isEmpty { names.insert(j) } }
+            // jump servers travel with the servers that need them (transitive)
+            var names = chosen, queue = Array(chosen)
+            while let s = queue.popLast() {
+                if let j = configValue("JUMP", server: s), !j.isEmpty, names.insert(j).inserted { queue.append(j) }
+            }
             let list = try m.servers.filter { names.contains($0) }.map(exportedServer)
             let phrase = ServerBundle.makePassphrase()
             let data = try ServerBundle.seal(list, aws: aws, tokens: tokens.isEmpty ? nil : tokens, passphrase: phrase)
@@ -727,8 +737,8 @@ struct ExportError: LocalizedError { let errorDescription: String? }
 func exportedServer(_ s: String) throws -> ExportedServer {
     func v(_ k: String) -> String? { configValue(k, server: s).flatMap { $0.isEmpty ? nil : $0 } }
     guard let host = v("HOST"), let keyPath = v("SSH_KEY") else { throw ExportError(errorDescription: String(localized: "incomplete settings")) }
-    var path = keyPath.replacingOccurrences(of: "$HOME", with: NSHomeDirectory())
-    if path.hasPrefix("~/") { path = NSHomeDirectory() + path.dropFirst() }
+    var path = keyPath.replacingOccurrences(of: "$HOME", with: home.path)
+    if path.hasPrefix("~/") { path = home.path + path.dropFirst() }
     guard let key = try? String(contentsOfFile: path, encoding: .utf8) else { throw ExportError(errorDescription: String(localized: "key file not found")) }
     do { _ = try OpenSSHKey.ed25519(fromPEM: key) } catch { throw ExportError(errorDescription: error.localizedDescription) }
     let alias = v("HOST_ALIAS") ?? s.lowercased()

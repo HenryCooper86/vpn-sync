@@ -95,7 +95,8 @@ if [[ -s "$DIR/tz" ]]; then TZ=$(cat "$DIR/tz"); export TZ; fi
 
 clock() { # (all from one look at the clock, so that midnight can't fall between two)
 	read -r TODAY NOW DOW HM < <(date '+%F %s %u %H:%M')
-	MONTH=${TODAY%-*}; DAYFILE="$DIR/day-$TODAY.tsv"; touch "$DAYFILE"
+	HOUR=${HM%%:*}
+	MONTH=${TODAY%-*}; DAYFILE="$DIR/day-$TODAY.tsv"; HOURFILE="$DIR/hour-$TODAY.tsv"; (umask 077; touch "$DAYFILE" "$HOURFILE")
 }
 clock
 rc_enforce=0
@@ -309,6 +310,13 @@ collect_traffic() {
 	local tmp; tmp=$(mktemp "$DIR/.tmp.XXXXXX")
 	awk -F'\t' 'NF>=3 {d[$1]+=$2; u[$1]+=$3} END {for (n in d) printf "%s\t%.0f\t%.0f\n", n, d[n], u[n]}' "$DAYFILE" <(printf '%s\n' "$deltas") > "$tmp"
 	chmod 600 "$tmp"; mv "$tmp" "$DAYFILE"
+	local htmp; htmp=$(mktemp "$DIR/.tmp.XXXXXX")
+	awk -F'\t' -v hr="$HOUR" '
+		FILENAME==ARGV[1] { if (NF>=3) { d[$1]+=$2; u[$1]+=$3 } next }
+		NF>=3 { d[hr]+=$2; u[hr]+=$3 }
+		END { for (h in d) printf "%s\t%.0f\t%.0f\n", h, d[h], u[h] }' "$HOURFILE" <(printf '%s\n' "$deltas") | sort > "$htmp"
+	chmod 600 "$htmp"; mv "$htmp" "$HOURFILE"
+	find "$DIR" -maxdepth 1 -name 'hour-*.tsv' ! -name "hour-$TODAY.tsv" -mtime +2 -delete 2>/dev/null || true
 }
 
 # ---------------------------------------------------------------- limits and pauses
@@ -447,7 +455,7 @@ addresses() {
 }
 
 enforce() { # rebuild the VPNSYNC-BLOCK chains from paused.tsv
-	local ipt n all="" restore
+	local ipt n all="" restore enforced=0
 	if [[ -s "$PAUSED" ]]; then
 		read_status
 		all=$(addresses | awk -F'\t' 'f=="p" { p[$1]=1; next } ($2 in p) { print $3 }' f=p "$PAUSED" f=a -)
@@ -474,7 +482,26 @@ enforce() { # rebuild the VPNSYNC-BLOCK chains from paused.tsv
 				"$ipt" -w 5 -D FORWARD "$n" || break
 			done
 		fi
+		[[ $ipt == iptables ]] && enforced=1
 	done
+	# pure nftables systems without iptables (e.g. RHEL 9+/Fedora with firewalld only)
+	if [[ $enforced -eq 0 ]] && command -v nft >/dev/null; then
+		local nft_rules=""
+		nft_rules=$(sort -u <<< "$all" | awk '
+			BEGIN { print "table inet vpnsync_block"; print "delete table inet vpnsync_block"; print "table inet vpnsync_block {"; print "  chain forward {"; print "    type filter hook forward priority -10; policy accept;" }
+			/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ { print "    ip saddr " $0 " drop"; print "    ip daddr " $0 " drop" }
+			/^[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*$/ { print "    ip6 saddr " $0 " drop"; print "    ip6 daddr " $0 " drop" }
+			END { print "  }"; print "}" }')
+		if nft -f - <<< "$nft_rules" 2>/dev/null; then
+			enforced=1
+		else
+			echo "couldn't set nftables rules for paused devices" >&2
+			rc_enforce=70
+		fi
+	elif [[ $enforced -eq 0 && -s "$PAUSED" ]]; then
+		echo "couldn't enforce pause: neither iptables nor nft is installed" >&2
+		rc_enforce=70
+	fi
 	return 0
 }
 
@@ -731,6 +758,28 @@ report() { # the machine-readable report (see the top)
 		NF>=2 { print f, $1, $2 }' f=LIMIT "$LIMITS" f=PAUSED "$PAUSED" f=EXPIRY "$EXPIRY" f=PERSON "$PEOPLE" f=PLIMIT "$PLIMITS" \
 			f=PEXPIRY "$PEXPIRY" f=LABEL "$LABELS" f=CAP "$CAPS" f=HOURS "$HOURS"
 	uncounted | sed 's/^/UNCOUNTED\t/'
+	[[ -s "$HOURFILE" ]] && awk -F'\t' 'NF>=3 && ($2+0 > 0 || $3+0 > 0) { printf "HOUR\t%s\t%.0f\t%.0f\n", $1, $2, $3 }' "$HOURFILE" || true
+	[[ -s "$DIR/guest-cleanup" ]] && printf 'GUESTCLEAN\t%s\n' "$(cat "$DIR/guest-cleanup")" || true
+}
+
+guest_cleanup() { # remove expired guest-* devices older than N days past their last day
+	[[ -s "$DIR/guest-cleanup" && -s "$EXPIRY" && -x /usr/local/sbin/vpn-remove-client ]] || return 0
+	local days; days=$(cat "$DIR/guest-cleanup")
+	[[ "$days" =~ ^[0-9]+$ && "$days" -ge 1 ]] || return 0
+	local cutoff; cutoff=$(date -d "$TODAY - $days days" '+%F' 2>/dev/null) || return 0
+	local stale=() n d
+	while IFS=$'\t' read -r n d; do
+		[[ "$n" =~ ^[Gg][Uu][Ee][Ss][Tt]([-_][A-Za-z0-9_-]+|[0-9]+)$ && "$d" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || continue
+		[[ "$d" < "$cutoff" ]] && stale+=("$n")
+	done < "$EXPIRY"
+	[[ ${#stale[@]} -gt 0 ]] || return 0
+	# vpn-remove-client calls vpn-usage forget (which takes the usage lock), so release it first
+	flock -u 9 2>/dev/null || true
+	for n in "${stale[@]}"; do
+		if /usr/local/sbin/vpn-remove-client "$n" >/dev/null 2>&1; then
+			log_event "auto-removed expired guest pass $n (expired $days+ days ago)"
+		fi
+	done
 }
 
 show_table() { # show_table [name]: the report as a table, paused first, then closest to a limit
@@ -908,6 +957,7 @@ case "$cmd" in
 		enforce
 		caps_sync || { rc_enforce=70; echo "speed caps: $caps_why" >&2; }
 		hold || rc_enforce=$?
+		guest_cleanup || true
 		find "$DIR" \( -name 'day-*.tsv' -mtime +400 -o -name '.tmp.*' -mmin +60 \) -delete 2>/dev/null || true
 		;;
 	report)
@@ -1108,6 +1158,19 @@ case "$cmd" in
 		# (hold changes this one under its own lock, after it has let go of the other)
 		flock -u 9; exec 8> "$DIR/.held.lock"; flock -w 60 8 || true
 		set_line "$HELD" "$name" ""
+		;;
+	guest-cleanup)
+		val="${1:-status}"
+		case "$val" in
+			status)
+				if [[ -s "$DIR/guest-cleanup" ]]; then echo "on $(cat "$DIR/guest-cleanup")"; else echo "off"; fi ;;
+			off|0)
+				rm -f "$DIR/guest-cleanup"; echo "guest auto-cleanup off" ;;
+			*)
+				[[ "$val" =~ ^[0-9]{1,3}$ && "$val" -ge 1 && "$val" -le 365 ]] || { echo "usage: vpn-usage guest-cleanup <1..365|off|status>" >&2; exit 64; }
+				printf '%s\n' "$val" > "$DIR/guest-cleanup"; chmod 600 "$DIR/guest-cleanup"
+				echo "guest auto-cleanup on: $val days after expiry" ;;
+		esac
 		;;
 	resume)
 		name="${1:-}"

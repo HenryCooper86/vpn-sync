@@ -16,11 +16,7 @@ extension Model {
             if code != 0 && age == nil { return nil }
         }
         guard let text = try? String(contentsOf: f, encoding: .utf8) else { return nil }
-        var ports: [ServerPort] = text.split(separator: "\n").compactMap { l in
-            let x = l.split(separator: "\t")
-            guard x.count == 4, x[0] == "PORT", let n = Int(x[3]) else { return nil }
-            return ServerPort(vpn: String(x[1]), proto: String(x[2]), port: n)
-        }
+        var ports = ServerPort.parse(text)
         if let live = watchers[s]?.ports, !live.isEmpty { ports = live }
         ports.removeAll { $0.vpn == "ssh2" }       // not a VPN: nothing to say about it when it's closed
         // a server reached through another one has no public SSH
@@ -42,7 +38,7 @@ extension Model {
         reachLog(s).append(r) { self.reachStopped(s, $0) }     // for the 24-hour report
         if let network, network != r.network {
             // another network: what was silent on the old one says nothing about this one
-            reachMisses[s] = nil; reachAlerted[s] = nil
+            reachMisses[s] = nil; reachLastMiss[s] = nil; reachAlerted[s] = nil
         }
         alertReach(s, r)
     }
@@ -57,51 +53,111 @@ extension Model {
     /// silent port may just be a stopped VPN, so it isn't called blocked.
     private func reachRunning(_ s: String, _ vpn: String) -> Bool { watchers[s]?.services[vpn]?.state == "active" }
 
-    /// Every server now, every 5 minutes, and on every network change.
+    /// Every server now, every 5 minutes, and on every debounced network change.
     func watchReach() {
         guard reachTask == nil, ProcessInfo.processInfo.environment["VPNSYNC_HOME"] == nil else { return }
         let monitor = NWPathMonitor()
-        monitor.pathUpdateHandler = { [weak self] _ in
-            Task { @MainActor in
-                // let the new network settle, then check everything again
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
+        monitor.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            Task { @MainActor [weak self] in
                 guard let self else { return }
-                for s in self.servers { await self.checkReach(s) }
+                self.networkOnline = online
+                self.pathCheckTask?.cancel()
+                guard online else { return }
+                self.pathCheckTask = Task { @MainActor [weak self] in
+                    // Debounce rapid network/VPN toggles so we only probe once the route settles.
+                    try? await Task.sleep(nanoseconds: 6_000_000_000)
+                    guard let self, !Task.isCancelled, self.networkOnline, !self.inWakeGrace else { return }
+                    for s in self.servers { await self.checkReach(s) }
+                }
             }
         }
         monitor.start(queue: DispatchQueue(label: "reach.path"))
         pathMonitor = monitor
         reachTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 8_000_000_000)    // after the first connections settle
+            try? await Task.sleep(nanoseconds: 10_000_000_000)    // after the first connections settle
             while !Task.isCancelled {
                 guard let self else { return }
-                for s in self.servers { await self.checkReach(s) }
+                if self.networkOnline, !self.inWakeGrace {
+                    for s in self.servers { await self.checkReach(s) }
+                }
                 try? await Task.sleep(nanoseconds: 300 * 1_000_000_000)
             }
         }
     }
 
-    /// A notification when a VPN port stops answering twice in a row (and when it's back).
+    /// A notification when a VPN port stops answering twice in a row (at least 30s apart), with a 30m per-port cooldown.
     private func alertReach(_ s: String, _ r: ProbeReport) {
+        let now = Date()
         let silentNow = Set(r.silent.filter { reachRunning(s, $0.vpn) }.map(\.id))
         var counts = reachMisses[s] ?? [:]
-        for p in r.probes where p.vpn != "ssh" { counts[p.id] = silentNow.contains(p.id) ? (counts[p.id] ?? 0) + 1 : 0 }
+        var lastMiss = reachLastMiss[s] ?? [:]
+        for p in r.probes where p.vpn != "ssh" {
+            if silentNow.contains(p.id) {
+                // Only count a second miss if at least 30s passed since the previous miss (avoids momentary blips).
+                if let prev = lastMiss[p.id], now.timeIntervalSince(prev) < 30 {
+                    counts[p.id] = max(counts[p.id] ?? 1, 1)
+                } else {
+                    counts[p.id] = (counts[p.id] ?? 0) + 1
+                    lastMiss[p.id] = now
+                }
+            } else {
+                counts[p.id] = 0
+                lastMiss.removeValue(forKey: p.id)
+            }
+        }
         reachMisses[s] = counts
+        reachLastMiss[s] = lastMiss
         let blocked = Set(counts.filter { $0.value >= 2 }.keys)
         let before = reachAlerted[s] ?? []
         reachAlerted[s] = blocked
-        guard notify else { return }
-        let newly = r.probes.filter { blocked.contains($0.id) && !before.contains($0.id) }
+        guard notify, networkOnline, !inWakeGrace else { return }
+        var times = reachAlertTime[s] ?? [:]
+        let newly = r.probes.filter { p in
+            blocked.contains(p.id) && !before.contains(p.id)
+                && (times[p.id].map { now.timeIntervalSince($0) >= 1800 } ?? true)
+        }
         if !newly.isEmpty {
+            for p in newly { times[p.id] = now }
+            reachAlertTime[s] = times
             let names = ListFormatter.localizedString(byJoining: newly.map(label))
-            Notifier.shared.postInfo(id: "\(s)/reach", title: String(localized: "\(names) on \(s) doesn't answer from \(r.network)"),
-                body: getsThrough(working(r, blocked: blocked), server: s))
+            let workingWithMs = workingDetailed(r, blocked: blocked)
+            Notifier.shared.postInfo(
+                id: "\(s)/reach",
+                title: String(localized: "\(names) doesn't answer"),
+                subtitle: "\(s) · \(r.network)",
+                body: getsThrough(workingWithMs, server: s),
+                sound: true,
+                cooldown: 1800
+            )
         }
         let back = r.probes.filter { before.contains($0.id) && $0.result.ok }
         if !back.isEmpty {
-            Notifier.shared.postInfo(id: "\(s)/reach", title: String(localized: "\(ListFormatter.localizedString(byJoining: back.map(label))) on \(s) answers again"),
-                                     body: String(localized: "From \(r.network)."))
+            let details = back.map { p -> String in
+                if case .answered(let ms) = p.result { return "\(label(p)) (\(ms) ms)" }
+                return label(p)
+            }
+            Notifier.shared.postInfo(
+                id: "\(s)/reach",
+                title: String(localized: "\(ListFormatter.localizedString(byJoining: back.map(label))) answers again"),
+                subtitle: "\(s) · \(r.network)",
+                body: String(localized: "Verified on \(r.network): \(ListFormatter.localizedString(byJoining: details))."),
+                cooldown: 600
+            )
         }
+    }
+
+    /// Working VPNs formatted with latency for detailed reachability alerts.
+    private func workingDetailed(_ r: ProbeReport, blocked: Set<String>) -> [String] {
+        let partly = Set(r.probes.filter { blocked.contains($0.id) }.map(\.vpn))
+        var best: [String: (label: String, ms: Int)] = [:]
+        for p in r.probes where p.vpn != "ssh" {
+            guard case .answered(let ms) = p.result else { continue }
+            let name = partly.contains(p.vpn) ? "\(portLabel(p.vpn)) \(p.proto.uppercased()) \(p.port)" : portLabel(p.vpn)
+            if let cur = best[name], cur.ms <= ms { continue }
+            best[name] = (name, ms)
+        }
+        return best.values.sorted { $0.ms < $1.ms }.map { "\($0.label) (\($0.ms) ms)" }
     }
 
     /// The VPNs that answer. One that has another port blocked is named with the port that works.

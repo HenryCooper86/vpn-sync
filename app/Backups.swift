@@ -130,6 +130,7 @@ final class BackupKeeper: ObservableObject {
             if merged != plan { reading = true; plan = merged; reading = false }
         }
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601; enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         guard let d = try? enc.encode(plan), isDirectory(configDir) else { return }
         try? d.write(to: file, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
@@ -202,7 +203,9 @@ final class BackupKeeper: ObservableObject {
         } else if !byHand, r.warned.map({ Date().timeIntervalSince($0) > 86_400 }) ?? true {
             r.warned = Date()
             Notifier.shared.postInfo(id: "\(s)/backup", title: String(localized: "The backup of \(s) failed"),
-                                     body: String(localized: "\(r.error ?? "")\nVPN Sync tries again in a few hours."))
+                                     subtitle: s,
+                                     body: String(localized: "\(r.error ?? "")\nVPN Sync tries again in a few hours."),
+                                     sound: true, cooldown: 3600)
         }
         plan.results[s] = r
         if error == nil {
@@ -421,6 +424,7 @@ struct RestoreSheet: View {
     @State private var done = false
     @State private var confirm = false
     @State private var saved = false
+    @State private var recentBackups: [URL] = []
 
     private var ready: Bool { !server.isEmpty && file != nil && (!pass.isEmpty || saved) && !working }
 
@@ -432,17 +436,31 @@ struct RestoreSheet: View {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                 GridRow {
                     Text("Server").foregroundStyle(.secondary)
-                    Picker("Server", selection: $server) {
-                        Text("Choose…").tag("")
-                        ForEach(m.servers, id: \.self) { Text($0).tag($0) }
+                    HStack(spacing: 8) {
+                        Picker("Server", selection: $server) {
+                            Text("Choose…").tag("")
+                            ForEach(m.servers, id: \.self) { Text($0).tag($0) }
+                        }
+                        .labelsHidden().frame(width: 240)
+                        Button("New Server…") { dismiss(); m.showAddServer = true }.disabled(working)
                     }
-                    .labelsHidden().frame(width: 240)
                 }
                 GridRow {
                     Text("Backup").foregroundStyle(.secondary)
                     HStack {
-                        Text(file?.lastPathComponent ?? String(localized: "No file chosen")).lineLimit(1).truncationMode(.middle)
-                            .foregroundStyle(file == nil ? .secondary : .primary)
+                        if !recentBackups.isEmpty {
+                            Picker("Backup", selection: Binding(
+                                get: { file?.path ?? "" },
+                                set: { path in file = recentBackups.first { $0.path == path } ?? file; contents = ""; error = nil; done = false }
+                            )) {
+                                if let f = file, !recentBackups.contains(f) { Text(f.lastPathComponent).tag(f.path) }
+                                ForEach(recentBackups, id: \.path) { u in Text(u.lastPathComponent).tag(u.path) }
+                            }
+                            .labelsHidden().frame(width: 240)
+                        } else {
+                            Text(file?.lastPathComponent ?? String(localized: "No file chosen")).lineLimit(1).truncationMode(.middle)
+                                .foregroundStyle(file == nil ? .secondary : .primary)
+                        }
                         Button("Choose…") { choose() }
                         if file != nil { Button("What's in It") { Task { await look() } }.disabled(working || (pass.isEmpty && !saved)) }
                     }
@@ -477,7 +495,20 @@ struct RestoreSheet: View {
         .padding(24)
         .frame(width: 580)
         .glassSheet()
-        .task { saved = BackupPassphrase.exists() }
+        .task {
+            saved = BackupPassphrase.exists()
+            let folder = BackupKeeper.shared.plan.folder
+            if !folder.isEmpty {
+                let dir = URL(fileURLWithPath: folder)
+                let items = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+                recentBackups = items.filter { $0.pathExtension == "vpnbackup" }.sorted { a, b in
+                    let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                    let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                    return da > db
+                }.prefix(10).map { $0 }
+                if file == nil { file = recentBackups.first }
+            }
+        }
         .alert("Restore this backup on \(server)?", isPresented: $confirm) {
             Button("Restore", role: replace ? .destructive : nil) { Task { await restore() } }
             Button("Cancel", role: .cancel) {}
@@ -506,7 +537,9 @@ struct RestoreSheet: View {
     }
 
     private func look() async {
-        guard let file, let p = await phrase() else { return }
+        guard let file else { return }
+        if !pass.isEmpty, pass.contains(where: \.isNewline) { error = String(localized: "Passphrase can't contain a line break."); return }
+        guard let p = await phrase() else { error = String(localized: "There's no passphrase in this Mac's Keychain. Set it in Settings → Backups."); return }
         working = true; error = nil
         let (code, out) = await m.runCLI(["backup", "--show", file.path], input: p + "\n", quiet: true)
         working = false
@@ -514,7 +547,9 @@ struct RestoreSheet: View {
     }
 
     private func restore() async {
-        guard let file, let p = await phrase() else { error = String(localized: "There's no passphrase in this Mac's Keychain. Set it in Settings → Backups."); return }
+        guard let file else { return }
+        if !pass.isEmpty, pass.contains(where: \.isNewline) { error = String(localized: "Passphrase can't contain a line break."); return }
+        guard let p = await phrase() else { error = String(localized: "There's no passphrase in this Mac's Keychain. Set it in Settings → Backups."); return }
         working = true; error = nil; started = true
         let s = server
         let (code, out) = await m.cli(["restore", s, file.path] + (replace ? ["--replace"] : []), label: String(localized: "Restoring \(s)…"), input: p + "\n")

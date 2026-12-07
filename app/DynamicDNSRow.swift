@@ -71,7 +71,8 @@ struct DynamicDNSRow: View {
 
     private func change(_ args: [String], _ label: String, _ input: String? = nil) async {
         working = true; error = nil
-        let (code, out) = await m.cli(args, label: label, input: input.map { $0.trimmingCharacters(in: .whitespaces) + "\n" })
+        let clean = input.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .newlines).joined() + "\n" }
+        let (code, out) = await m.cli(args, label: label, input: clean)
         token = ""
         if code == 0, let s = DynamicDNS.parse(out) { state = .some(s); working = false }
         else if code == 0 { await load() }

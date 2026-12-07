@@ -64,7 +64,6 @@ struct WhosOnlineIntent: AppIntent, ForegroundContinuableIntent {
     static var parameterSummary: some ParameterSummary { Summary("Who's online on \(\.$server)") }
 
     init() {}
-    init(server: ServerEntity?) { self.server = server }
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
@@ -136,12 +135,93 @@ struct OpenServerIntent: AppIntent {
     }
 }
 
+struct BestServerIntent: AppIntent, ForegroundContinuableIntent {
+    static let title: LocalizedStringResource = "Best VPN Server"
+    static let description = IntentDescription("Probes all of your VPN servers from this network and picks the fastest reachable one.")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        try await ShortcutRunner.unlock(self)
+        let text = try await ShortcutRunner.bestServer()
+        return .result(value: text, dialog: "\(text)")
+    }
+}
+
+struct CreateGuestPassIntent: AppIntent, ForegroundContinuableIntent {
+    static let title: LocalizedStringResource = "Create Guest Pass"
+    static let description = IntentDescription("Creates a temporary guest device with an automatic last day, data cap, and setup link.")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @Parameter(title: "Server") var server: ServerEntity
+    @Parameter(title: "Days", default: 7) var days: Int
+    @Parameter(title: "Data Cap (GB)", default: 10) var capGB: Int
+
+    static var parameterSummary: some ParameterSummary { Summary("Create a \(\.$days)-day guest pass on \(\.$server)") }
+
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        try await ShortcutRunner.unlock(self)
+        let (value, spoken) = try await ShortcutRunner.createGuestPass(on: server.id, days: max(0, min(days, 90)), capGB: max(0, min(capGB, 500)))
+        return .result(value: value, dialog: "\(spoken)")
+    }
+}
+
+enum ServerPowerChoice: String, AppEnum {
+    case start, stop
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Power Action"
+    static let caseDisplayRepresentations: [ServerPowerChoice: DisplayRepresentation] = [
+        .start: "Start",
+        .stop: "Stop",
+    ]
+}
+
+struct ServerPowerIntent: AppIntent, ForegroundContinuableIntent {
+    static let title: LocalizedStringResource = "Start or Stop Server"
+    static let description = IntentDescription("Starts or stops a cloud VPN server using your saved provider credentials.")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @Parameter(title: "Action") var action: ServerPowerChoice
+    @Parameter(title: "Server") var server: ServerEntity
+
+    static var parameterSummary: some ParameterSummary { Summary("\(\.$action) \(\.$server)") }
+
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        try await ShortcutRunner.unlock(self)
+        if action == .stop {
+            let ask: IntentDialog = "Stop \(server.id)? Every connected device will be disconnected until you start it again."
+            if #available(iOS 18.0, *) { try await requestConfirmation(dialog: ask) }
+            else if try await !$server.requestConfirmation(for: server, dialog: ask) { throw ShortcutFailure(String(localized: "Nothing was changed.")) }
+        }
+        let text = try await ShortcutRunner.setPower(server.id, start: action == .start)
+        return .result(value: text, dialog: "\(text)")
+    }
+}
+
 struct VPNSyncShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: WhosOnlineIntent(), phrases: [
             "Who's online in \(.applicationName)",
             "Who's online on \(\.$server) in \(.applicationName)",
         ], shortTitle: "Who's Online", systemImageName: "person.2.wave.2")
+        AppShortcut(intent: BestServerIntent(), phrases: [
+            "Which server is fastest in \(.applicationName)",
+            "Best server in \(.applicationName)",
+        ], shortTitle: "Best Server", systemImageName: "gauge.with.dots.needle.67percent")
+        AppShortcut(intent: CreateGuestPassIntent(), phrases: [
+            "Create a guest pass in \(.applicationName)",
+            "Create a guest pass on \(\.$server) in \(.applicationName)",
+        ], shortTitle: "Guest Pass", systemImageName: "person.badge.clock")
+        AppShortcut(intent: ServerPowerIntent(), phrases: [
+            "\(\.$action) \(\.$server) in \(.applicationName)",
+        ], shortTitle: "Server Power", systemImageName: "power")
         AppShortcut(intent: PauseDeviceIntent(), phrases: [
             "Pause a device in \(.applicationName)",
             "Pause a device on \(\.$server) in \(.applicationName)",
@@ -246,23 +326,33 @@ enum ShortcutRunner {
     private static func with<T: Sendable>(_ what: @escaping @MainActor (Store) async throws -> T) async throws -> T {
         let store = Store(light: true)
         let patience = patience
+        let first = FirstOnly()
+        var workTask: Task<Void, Never>?
         do {
-            return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<T, Error>) in
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (cont: CheckedContinuation<T, Error>) in
+                    Task { @MainActor in
+                        let work = Task { @MainActor in
+                            let r: Result<T, Error>
+                            do { r = .success(try await what(store)) } catch { r = .failure(error) }
+                            store.end()          // also when the time ran out first: nothing more goes to the server
+                            first.timer?.cancel()
+                            if first.claim() { cont.resume(with: r) }
+                        }
+                        workTask = work
+                        first.timer = Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: patience * 1_000_000_000)
+                            guard !Task.isCancelled, first.claim() else { return }
+                            work.cancel(); store.end()        // (ended: it can't connect again either)
+                            cont.resume(throwing: SSHError.timeout)
+                        }
+                    }
+                }
+            } onCancel: {
                 Task { @MainActor in
-                    let first = FirstOnly()
-                    let work = Task { @MainActor in
-                        let r: Result<T, Error>
-                        do { r = .success(try await what(store)) } catch { r = .failure(error) }
-                        store.end()          // also when the time ran out first: nothing more goes to the server
-                        first.timer?.cancel()
-                        if first.claim() { cont.resume(with: r) }
-                    }
-                    first.timer = Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: patience * 1_000_000_000)
-                        guard !Task.isCancelled, first.claim() else { return }
-                        work.cancel(); store.end()        // (ended: it can't connect again either)
-                        cont.resume(throwing: SSHError.timeout)
-                    }
+                    first.timer?.cancel()
+                    workTask?.cancel()
+                    store.end()
                 }
             }
         } catch {
@@ -274,11 +364,12 @@ enum ShortcutRunner {
     static func whosOnline(_ server: String?) async throws -> String {
         let names = server.map { [$0] } ?? serverNames()
         guard !names.isEmpty else { throw ShortcutFailure(String(localized: "There are no servers on this iPhone yet. Open VPN Sync to import them.")) }
+        let perServer = names.count > 1 ? 12 : 20
         return try await with { store in
             var out: [String: Result<String, Error>] = [:]
             await withTaskGroup(of: (String, Result<String, Error>).self) { g in
                 for n in names {
-                    g.addTask { do { return (n, .success(try await online(n, store))) } catch { return (n, .failure(error)) } }
+                    g.addTask { do { return (n, .success(try await online(n, store, timeout: perServer))) } catch { return (n, .failure(error)) } }
                 }
                 for await (n, r) in g { out[n] = r }
             }
@@ -292,8 +383,8 @@ enum ShortcutRunner {
         }
     }
 
-    private static func online(_ name: String, _ store: Store) async throws -> String {
-        let out = try await store.tool(name, "/usr/local/sbin/vpn-status", timeout: 20)
+    private static func online(_ name: String, _ store: Store, timeout: Int = 20) async throws -> String {
+        let out = try await store.tool(name, "/usr/local/sbin/vpn-status", timeout: timeout)
         guard let who = onlineLabels(out, labels: labels(name)) else { throw StoreError.failed(String(localized: "The server's answer couldn't be read.")) }
         return who.isEmpty ? String(localized: "\(name): no one is online.") : String(localized: "\(name): \(ListFormatter.localizedString(byJoining: who)).")
     }
@@ -304,6 +395,58 @@ enum ShortcutRunner {
         }
         if let l = Store.current?.live[server], l.link == .live { Task { await l.refreshUsage() } }
         return pause ? String(localized: "\(title) is paused: connected, but no internet.") : String(localized: "\(title) is back online.")
+    }
+
+    static func bestServer() async throws -> String {
+        let configs = Store.current?.servers ?? Store.stored()
+        guard !configs.isEmpty else { throw ShortcutFailure(String(localized: "There are no servers on this iPhone yet.")) }
+        var reports: [(String, ProbeReport?)] = []
+        await withTaskGroup(of: (String, ProbeReport?).self) { g in
+            for s in configs {
+                let host = s.lastIP ?? s.host
+                guard !host.isEmpty else { continue }
+                let cached = ServerLive.cachedPorts(s.name)
+                let ports = cached.isEmpty ? [ServerPort(vpn: "ssh", proto: "tcp", port: s.port)] : cached
+                g.addTask { (s.name, await Prober.run(host: host, ports: ports, keys: nil, timeout: 4)) }
+            }
+            for await r in g { reports.append(r) }
+        }
+        let ranked = ServerRank.rank(reports)
+        guard let best = ranked.first(where: { $0.reachable }) else {
+            return String(localized: "None of your servers answered from this network.")
+        }
+        let ms = best.latencyMs.map { "\($0) ms" } ?? "–"
+        return best.blocked > 0
+            ? String(localized: "Best right now is \(best.server) (\(ms), \(best.blocked) port blocked).")
+            : String(localized: "Best right now is \(best.server) (\(ms), all ports open).")
+    }
+
+    static func createGuestPass(on server: String, days: Int, capGB: Int) async throws -> (value: String, spoken: String) {
+        try await with { store in
+            let existing = UserDefaults.standard.stringArray(forKey: "devices.\(server)") ?? []
+            let dev = GuestPass.nextName(existing: existing)
+            _ = try await store.tool(server, "/usr/local/sbin/vpn-add-client \(shellQuoted(dev))", timeout: 140)
+            let tz = TimeZone.current.identifier
+            _ = try? await store.newTool(server, "vpn-usage", "expire", "\(shellQuoted(dev)) \(GuestPass.lastDay(days: days)) --tz \(shellQuoted(tz))", timeout: 20)
+            if capGB > 0 {
+                _ = try? await store.newTool(server, "vpn-usage", "limit", "\(shellQuoted(dev)) --monthly \(capGB)G --pause --tz \(shellQuoted(tz))", timeout: 20)
+            }
+            let link = (try? await store.newTool(server, "vpn-sub", "invite", "\(shellQuoted(dev)) --hours 24", timeout: 30)).flatMap(SetupLink.address(in:))
+            if let l = Store.current?.live[server] { Task { await l.refreshDevices(); await l.refreshUsage() } }
+            if let link {
+                return (link, String(localized: "Created \(dev) on \(server). Setup link is ready."))
+            }
+            return (dev, String(localized: "Created \(dev) on \(server) (expires after \(ServerDay.label(GuestPass.lastDay(days: days))))."))
+        }
+    }
+
+    static func setPower(_ server: String, start: Bool) async throws -> String {
+        let store = Store.current ?? Store(light: true)
+        defer { if store.light { store.end() } }
+        guard store.canPower(server) else { throw ShortcutFailure(String(localized: "No cloud key or token is saved for \(server).")) }
+        let notes = try await store.power(server, start: start)
+        let base = start ? String(localized: "Starting \(server).") : String(localized: "Stopping \(server).")
+        return notes.isEmpty ? base : "\(base) \(notes.joined(separator: " "))"
     }
 }
 

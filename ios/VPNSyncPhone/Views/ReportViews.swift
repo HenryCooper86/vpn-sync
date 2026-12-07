@@ -6,13 +6,12 @@ import SwiftUI
 extension Store {
     func reachLog(_ name: String) -> ReachLog {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("reach")
-        let safe = name.map { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") ? $0 : "_" }
-        return ReachLog(file: dir.appendingPathComponent(String(safe) + ".tsv"))
+        return ReachLog(file: dir.appendingPathComponent(ReachLog.safeFileName(name) + ".tsv"))
     }
 
-    func loadReport(_ name: String, ports: [ServerPort]) async throws -> ConnectionReport {
+    func loadReport(_ name: String, ports: [ServerPort], hours: Int = 24) async throws -> ConnectionReport {
         let text: String
-        do { text = try await tool(name, "/usr/local/sbin/vpn-report show --hours 24", timeout: 60) }
+        do { text = try await tool(name, "/usr/local/sbin/vpn-report show --hours \(hours)", timeout: 60) }
         catch {
             // sudo or the shell says so when the tool isn't there
             if error.localizedDescription.localizedCaseInsensitiveContains("not found") || error.localizedDescription.contains("No such file") {
@@ -22,10 +21,10 @@ extension Store {
         }
         guard var r = ConnectionReport.parse(text) else { throw StoreError.failed(String(localized: "The report couldn't be read.")) }
         if let c = cloud(name), let fws = try? await c.firewalls() {
-            for p in ports where p.vpn != "ssh" && FirewallPlan.isClosed(p, in: fws) {
+            for p in ports where p.vpn != "ssh" && p.vpn != "ssh2" && FirewallPlan.isClosed(p, in: fws) {
                 // (a rule the owner narrowed to some sources is theirs, not a closed port: the Mac's report doesn't count it either)
                 if case .restricted = FirewallPlan.opening(p, in: fws) { continue }
-                r.issues.insert(ReportIssue(level: .bad, code: "fwclosed", values: [p.vpn, p.proto, String(p.port)]), at: 0)
+                r.issues.insert(ReportIssue(level: .bad, code: "fwclosed", values: [p.vpn, p.proto, p.portText]), at: 0)
             }
         }
         return r
@@ -39,12 +38,11 @@ final class ReportLoader: ObservableObject {
     @Published var loading = false
     @Published var checks: [ReachLog.Check] = []
 
-    func load(_ store: Store, _ server: String, ports: [ServerPort]) async {
-        guard !loading else { return }
+    func load(_ store: Store, _ server: String, ports: [ServerPort], hours: Int = 24) async {
         loading = true; defer { loading = false }
-        do { report = try await store.loadReport(server, ports: ports); error = nil }
-        catch { if report == nil { self.error = error.localizedDescription } }
-        checks = store.demo ? DemoReport.checks(server) : store.reachLog(server).checks(since: Date().addingTimeInterval(-86_400))
+        do { report = try await store.loadReport(server, ports: ports, hours: hours); error = nil }
+        catch { if !Task.isCancelled, report == nil { self.error = error.localizedDescription } }
+        checks = store.demo ? DemoReport.checks(server) : store.reachLog(server).checks(since: Date().addingTimeInterval(-Double(hours) * 3600))
     }
 }
 
@@ -55,10 +53,29 @@ struct ServerReportSheet: View {
     let server: String
     @ObservedObject var live: ServerLive
     @StateObject private var loader = ReportLoader()
+    @State private var hours = 24
+
+    private var title: String {
+        switch hours {
+        case 24: return String(localized: "Last 24 Hours")
+        case 72: return String(localized: "Last 3 Days")
+        default: return String(localized: "Last 7 Days")
+        }
+    }
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Picker("Range", selection: $hours) {
+                        Text("24 hours").tag(24)
+                        Text("3 days").tag(72)
+                        Text("7 days").tag(168)
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                }
                 if let r = loader.report {
                     Section("Devices") {
                         ForEach(r.devices) { d in
@@ -94,7 +111,7 @@ struct ServerReportSheet: View {
                     HStack { ProgressView(); Text("Reading \(server)'s last 24 hours…").foregroundStyle(.secondary) }
                 }
             }
-            .navigationTitle("Last 24 Hours")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -104,9 +121,9 @@ struct ServerReportSheet: View {
                     }
                 }
             }
-            .refreshable { await loader.load(store, server, ports: live.ports) }
+            .refreshable { await loader.load(store, server, ports: live.ports, hours: hours) }
         }
-        .task { await loader.load(store, server, ports: live.ports) }
+        .task(id: hours) { await loader.load(store, server, ports: live.ports, hours: hours) }
     }
 }
 

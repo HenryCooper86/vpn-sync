@@ -25,19 +25,19 @@ OVPN_SHA256=f0eec20caf429de62fde379d0fd13a8721708cee6a14cdce69b86b1a49e509f7
 WG_URL=https://raw.githubusercontent.com/Nyr/wireguard-install/775238b7f71bdb4f447179452e46eb4208a20b20/wireguard-install.sh
 WG_SHA256=14b5096b31df1750ec29660f49b50ee6490dc22521ce83222a11a6853e132b51
 
-public_ip="" ovpn_proto=tcp ovpn_port=443 wg_port=443 dns=3 client=client want_ovpn=1 want_wg=1 want_reality=0 reality_port=8443
+public_ip="" ovpn_proto=tcp ovpn_port="" wg_port=443 dns=3 dns_set=0 client=client want_ovpn=1 want_wg=1 want_reality=0 reality_port=8443
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		--public-ip) public_ip="$2"; shift ;;
-		--openvpn-proto) ovpn_proto="$2"; shift ;;
-		--openvpn-port) ovpn_port="$2"; shift ;;
-		--wireguard-port) wg_port="$2"; shift ;;
-		--dns) dns="$2"; shift ;;
-		--client) client="$2"; shift ;;
+		--public-ip) [[ $# -ge 2 ]] || { echo "missing value for $1" >&2; exit 64; }; public_ip="$2"; shift ;;
+		--openvpn-proto) [[ $# -ge 2 ]] || { echo "missing value for $1" >&2; exit 64; }; ovpn_proto="$2"; shift ;;
+		--openvpn-port) [[ $# -ge 2 ]] || { echo "missing value for $1" >&2; exit 64; }; ovpn_port="$2"; shift ;;
+		--wireguard-port) [[ $# -ge 2 ]] || { echo "missing value for $1" >&2; exit 64; }; wg_port="$2"; shift ;;
+		--dns) [[ $# -ge 2 ]] || { echo "missing value for $1" >&2; exit 64; }; dns="$2"; dns_set=1; shift ;;
+		--client) [[ $# -ge 2 ]] || { echo "missing value for $1" >&2; exit 64; }; client="$2"; shift ;;
 		--no-openvpn) want_ovpn=0 ;;
 		--no-wireguard) want_wg=0 ;;
 		--reality) want_reality=1 ;;
-		--reality-port) reality_port="$2"; shift ;;
+		--reality-port) [[ $# -ge 2 ]] || { echo "missing value for $1" >&2; exit 64; }; reality_port="$2"; shift ;;
 		-h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; exit 0 ;;
 		*) echo "unknown option: $1" >&2; exit 64 ;;
 	esac
@@ -48,9 +48,12 @@ say() { echo "==> $*"; }
 die() { echo "!! $*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "must run as root"
 [[ "$ovpn_proto" == tcp || "$ovpn_proto" == udp ]] || die "--openvpn-proto must be tcp or udp"
-for p in "$ovpn_port" "$wg_port"; do [[ "$p" =~ ^[0-9]+$ && $p -ge 1 && $p -le 65535 ]] || die "bad port: $p"; done
+if [[ -z "$ovpn_port" ]]; then
+	[[ "$ovpn_proto" == udp ]] && ovpn_port=1194 || ovpn_port=443
+fi
+for p in "$ovpn_port" "$wg_port" "$reality_port"; do [[ "$p" =~ ^[0-9]+$ && $p -ge 1 && $p -le 65535 ]] || die "bad port: $p"; done
 [[ "$dns" =~ ^[1-7]$ ]] || die "--dns must be 1-7"
-[[ "$client" =~ ^[A-Za-z0-9_-]{1,15}$ ]] || die "--client: use 1-15 letters, digits, _ or -"
+[[ "$client" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]{0,14}$ ]] || die "--client: use 1-15 letters, digits, _ or - (not starting with -)"
 
 # ---- 1. packages
 say "Installing helper packages (expect, qrencode, python3, vnstat)"
@@ -87,6 +90,7 @@ install -m 644 "$here"/systemd/vpn-endpoint-sync.service "$here"/systemd/vpn-end
 OVPN_DIR="" WG_DIR="" DNS_CHOICE="$dns"
 # shellcheck disable=SC1091
 [[ -f /etc/vpn-sync.conf ]] && . /etc/vpn-sync.conf
+[[ $dns_set -eq 1 ]] && DNS_CHOICE="$dns"
 find_script() { # find_script <file>: folder holding a Nyr script, if any
 	local d f
 	for d in /root/vpn-setup /root/openvpn-setup /root/wireguard-setup /root; do
@@ -141,7 +145,7 @@ if [[ -f /etc/wireguard/wg0.conf ]]; then
 		WG_DIR=/root/vpn-setup; install -d -m 700 "$WG_DIR"
 		fetch "$WG_URL" "$WG_SHA256" "$WG_DIR/wireguard-install.sh"
 	fi
-	say "WireGuard already installed (port $(awk -F' = ' '/^ListenPort/{print $2}' /etc/wireguard/wg0.conf)); keeping it. Profiles: $WG_DIR"
+	say "WireGuard already installed (port $(awk -F'[ =]+' '/^[[:space:]]*ListenPort[[:space:]]*=/{print $2; exit}' /etc/wireguard/wg0.conf)); keeping it. Profiles: $WG_DIR"
 	echo "RESULT_WIREGUARD=existing"
 elif [[ $want_wg -eq 1 ]]; then
 	if [[ -f /etc/openvpn/server/server.conf ]] && grep -qE '^proto udp' /etc/openvpn/server/server.conf \

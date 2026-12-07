@@ -64,6 +64,7 @@ struct PersonHeader: View {
             }
         }
         .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 2)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 

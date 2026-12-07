@@ -15,10 +15,8 @@ extension Model {
         var p = 0, n = 0
         for s in servers {
             guard let u = usageByServer[s] else { continue }
-            p += u.paused.filter { $0.value.reason != "hours" }.count      // outside its hours is nothing to look at
-            n += u.limits.filter { name, l in
-                u.paused[name] == nil && (l.tightest(u.usage[name] ?? DeviceUsage())?.fraction ?? 0) >= (usageWarnFraction ?? .infinity)
-            }.count
+            let a = u.limitAttention(warn: usageWarnFraction)
+            p += a.paused; n += a.near
         }
         return (p, n)
     }
@@ -56,7 +54,7 @@ extension Model {
                 usageEvents[s] = list
             }
         }
-        checkUsageAlerts(u, server: s, previous: old)
+        checkUsageAlerts(u, server: s)
     }
 
     /// Fetches the report now (after a change, or when live monitoring is off).
@@ -109,7 +107,7 @@ extension Model {
 
     private static let alertKey = "usageAlertsSent"
 
-    func checkUsageAlerts(_ u: UsageState, server s: String, previous: UsageState?) {
+    func checkUsageAlerts(_ u: UsageState, server s: String) {
         var sent = UserDefaults.standard.stringArray(forKey: Self.alertKey) ?? []
         let month = String(u.day.prefix(7))
         var changed = false
@@ -154,9 +152,9 @@ extension Model {
                     let base = isDay
                         ? String(localized: "\(formatBytes(value)) of \(formatBytes(cap)) today on \(s).")
                         : String(localized: "\(formatBytes(value)) of \(formatBytes(cap)) this month on \(s).")
-                    body = !limit.pauses ? base : base + " " + (person ? String(localized: "They'll be paused at 100%.") : String(localized: "It will be paused at 100%."))
+                    body = !limit.pauses ? base : sentences(base, person ? String(localized: "They'll be paused at 100%.") : String(localized: "It will be paused at 100%."))
                 }
-                Notifier.shared.postInfo(id: "\(s)/usage/\(id)/\(period)", title: title, body: body)
+                Notifier.shared.postInfo(id: "\(s)/usage/\(id)/\(period)", title: title, subtitle: s, body: body, sound: level == 100, cooldown: 3600)
             }
         }
         if changed {

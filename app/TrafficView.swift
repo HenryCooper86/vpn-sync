@@ -17,6 +17,8 @@ extension Model {
     var trafficStats: TrafficStats { live?.stats ?? TrafficStats() }
     var serverTotals: ServerTotals? { live?.serverTotals }
     var serverDaily: [DayTraffic] { (live?.serverDaily.values.map { $0 } ?? []).sorted { $0.day < $1.day } }
+    var healthHistory: [HealthPoint] { live?.healthHistory ?? [] }
+    var linkQualityHistory: [LinkQualityPoint] { live?.linkQualityHistory ?? [] }
     func deviceHistory(_ name: String) -> [TrafficPoint] { live?.deviceHistory[name] ?? [] }
 
     private var pinnedSet: Set<String> {
@@ -33,13 +35,22 @@ extension Model {
 }
 
 struct TrafficView: View {
+    private enum DataScope: String, CaseIterable { case today, month, session }
+    private enum UsageGroup: String, CaseIterable { case devices, people }
+
     @EnvironmentObject var m: Model
     @Environment(\.theme) private var t
     @AppStorage("rateUnit") private var rateUnit = "bytes"
     @State private var range: Double = 900           // seconds shown in the chart
+    @State private var scope: DataScope = .today
+    @State private var usageGroup: UsageGroup = .devices
+    @State private var selectedDevice: String?
     @State private var hover: TrafficPoint?
     @State private var hoverOnline: TrafficPoint?
     @State private var hoverDay: DayTraffic?
+
+    /// Effective scope: falls back to live session until the server's first usage report arrives.
+    private var activeScope: DataScope { m.usage == nil ? .session : scope }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -51,26 +62,30 @@ struct TrafficView: View {
                 }
                 figures
                 AllowanceCard(server: m.server)
+                linkQualityCard
                 HealthCard()
                 UpkeepCard(server: m.server)
+                hourlyChart
                 HStack(alignment: .top, spacing: 12) {
                     onlineChart
                     dailyChart
                 }
                 HStack(alignment: .top, spacing: 12) {
-                    ranked(title: "By device", rows: m.trafficStats.devices, pinnable: true)
+                    ranked(title: rankedDeviceTitle, rows: rankedDeviceRows, pinnable: true)
                     ranked(title: "By protocol", rows: m.trafficStats.protocols, pinnable: false)
                         .frame(width: 230)
                 }
                 usageSection
                 SpeedCard(server: m.server)
-                Text("Today's figures count from when VPN Sync started watching \(m.server) and reset at midnight. Server totals, usage and limits come from the server itself.")
+                exportRow
+                Text("Live session speeds and protocol counts start when VPN Sync watches \(m.server). Today, month, server totals, and limits come from the server itself.")
                     .font(.caption).foregroundStyle(.secondary)
                     .id("bottom")
             }
             .padding(2)
         }
         .scrollIndicators(.never)
+        .onChange(of: m.server) { selectedDevice = nil }
         .onAppear {   // test hook: VPNSYNC_TRAFFIC_SCROLL=bottom, for screenshots
             if ProcessInfo.processInfo.environment["VPNSYNC_TRAFFIC_SCROLL"] == "bottom" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -86,38 +101,108 @@ struct TrafficView: View {
 
     // MARK: donut
 
+    private var donutTotals: (down: Int64, up: Int64, uncounted: Int64, subtitle: LocalizedStringKey) {
+        switch activeScope {
+        case .today:
+            let u = m.usage?.totalUsage ?? DeviceUsage()
+            let other = m.serverTotals.map { UsageState.uncountedBytes(serverRx: $0.todayRx, serverTx: $0.todayTx, countedVPN: u.today) } ?? 0
+            return (u.todayDown, u.todayUp, other, "today")
+        case .month:
+            let u = m.usage?.totalUsage ?? DeviceUsage()
+            let other = m.serverTotals.map { UsageState.uncountedBytes(serverRx: $0.monthRx, serverTx: $0.monthTx, countedVPN: u.month) } ?? 0
+            return (u.monthDown, u.monthUp, other, "this month")
+        case .session:
+            let c = m.trafficStats.total
+            return (c.down, c.up, 0, "live session")
+        }
+    }
+
+    private var rankedDeviceTitle: LocalizedStringKey {
+        switch activeScope {
+        case .today: return "By device (today)"
+        case .month: return "By device (month)"
+        case .session: return "By device"
+        }
+    }
+
+    private var rankedDeviceRows: [String: ByteCount] {
+        switch activeScope {
+        case .session:
+            return m.trafficStats.devices
+        case .today:
+            var out: [String: ByteCount] = [:]
+            for (n, u) in m.usage?.usage ?? [:] where u.today > 0 {
+                out[n] = ByteCount(down: u.todayDown, up: u.todayUp)
+            }
+            return out
+        case .month:
+            var out: [String: ByteCount] = [:]
+            for (n, u) in m.usage?.usage ?? [:] where u.month > 0 {
+                out[n] = ByteCount(down: u.monthDown, up: u.monthUp)
+            }
+            return out
+        }
+    }
+
     private var donut: some View {
-        let total = m.trafficStats.total
-        let frac = total.total > 0 ? Double(total.down) / Double(total.total) : 0
+        let d = donutTotals
+        let grand = d.down + d.up + d.uncounted
+        let downEnd = grand > 0 ? Double(d.down) / Double(grand) : 0
+        let upEnd = grand > 0 ? Double(d.down + d.up) / Double(grand) : 0
+        let gap = 0.004
         return VStack(alignment: .leading, spacing: 10) {
-            Text("VPN data today").font(.system(.callout, design: .rounded).weight(.semibold))
+            HStack(spacing: 6) {
+                Text("VPN data").font(.system(.callout, design: .rounded).weight(.semibold)).fixedSize()
+                Spacer(minLength: 4)
+            }
+            if m.usage != nil {
+                Picker("Scope", selection: $scope) {
+                    Text("Today").tag(DataScope.today)
+                    Text("Month").tag(DataScope.month)
+                    Text("Live").tag(DataScope.session)
+                }
+                .pickerStyle(.segmented).labelsHidden().controlSize(.mini)
+            }
             ZStack {
                 Circle().stroke(Color.primary.opacity(0.08), lineWidth: 12)
-                if total.total > 0 {
-                    Circle().trim(from: 0, to: frac - 0.004)
-                        .stroke(TrafficColor.down(t.dark), style: StrokeStyle(lineWidth: 12, lineCap: .butt))
-                        .rotationEffect(.degrees(-90))
-                    Circle().trim(from: frac + 0.004, to: 1)
-                        .stroke(TrafficColor.up(t.dark), style: StrokeStyle(lineWidth: 12, lineCap: .butt))
-                        .rotationEffect(.degrees(-90))
+                if grand > 0 {
+                    if d.down > 0 {
+                        Circle().trim(from: 0, to: max(0, downEnd - gap))
+                            .stroke(TrafficColor.down(t.dark), style: StrokeStyle(lineWidth: 12, lineCap: .butt))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    if d.up > 0 {
+                        Circle().trim(from: min(1, downEnd + gap), to: max(downEnd + gap, upEnd - (d.uncounted > 0 ? gap : 0)))
+                            .stroke(TrafficColor.up(t.dark), style: StrokeStyle(lineWidth: 12, lineCap: .butt))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    if d.uncounted > 0 {
+                        Circle().trim(from: min(1, upEnd + gap), to: 1)
+                            .stroke(TrafficColor.daily(t.dark), style: StrokeStyle(lineWidth: 12, lineCap: .butt))
+                            .rotationEffect(.degrees(-90))
+                    }
                 }
                 VStack(spacing: 0) {
-                    Text(formatBytes(total.total)).font(.system(size: 17, weight: .semibold, design: .rounded))
+                    Text(formatBytes(grand)).font(.system(size: 16, weight: .semibold, design: .rounded))
                         .monospacedDigit()
-                    Text("total").font(.caption2).foregroundStyle(.secondary)
+                    Text(d.subtitle).font(.caption2).foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 118, height: 118)
+            .frame(width: 114, height: 114)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("VPN data today \(formatBytes(total.total)): download \(formatBytes(total.down)), upload \(formatBytes(total.up))")
+            .accessibilityLabel("VPN data \(formatBytes(grand)): download \(formatBytes(d.down)), upload \(formatBytes(d.up))")
             VStack(alignment: .leading, spacing: 4) {
-                legendRow(color: TrafficColor.down(t.dark), label: "Download", value: formatBytes(total.down))
-                legendRow(color: TrafficColor.up(t.dark), label: "Upload", value: formatBytes(total.up))
+                legendRow(color: TrafficColor.down(t.dark), label: "Download", value: formatBytes(d.down))
+                legendRow(color: TrafficColor.up(t.dark), label: "Upload", value: formatBytes(d.up))
+                if d.uncounted > 0 {
+                    legendRow(color: TrafficColor.daily(t.dark), label: "Other", value: formatBytes(d.uncounted))
+                        .help(m.usage?.uncountedNote ?? String(localized: "Server traffic outside counted VPNs (such as Reality, uncounted add-ons, or system updates)."))
+                }
             }
         }
         .padding(14)
-        .frame(width: 190)
+        .frame(width: 204)
         .glassPanel(20)
     }
 
@@ -132,18 +217,45 @@ struct TrafficView: View {
 
     // MARK: chart
 
+    private var speedSource: [TrafficPoint] {
+        if let dev = selectedDevice { return m.deviceHistory(dev) }
+        return m.history
+    }
+
     private var visible: [TrafficPoint] {
         guard let last = m.history.last?.time else { return [] }
         return m.history.filter { $0.time >= last.addingTimeInterval(-range) }
     }
 
+    private var visibleSpeed: [TrafficPoint] {
+        let src = speedSource
+        guard let last = src.last?.time else { return [] }
+        let span = selectedDevice == nil ? range : min(range, 900)
+        return src.filter { $0.time >= last.addingTimeInterval(-span) }
+    }
+
     private var chart: some View {
-        let pts = visible
+        let pts = visibleSpeed
+        let span = selectedDevice == nil ? range : min(range, 900)
         let maxV = max(pts.map { max($0.down, $0.up) }.max() ?? 0, 1024)
         let now = pts.last
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Text("Speed").font(.system(.callout, design: .rounded).weight(.semibold)).fixedSize()
+                if let dev = selectedDevice {
+                    Button { selectedDevice = nil } label: {
+                        HStack(spacing: 4) {
+                            Text(m.deviceLabel(dev) ?? dev).lineLimit(1)
+                            LucideIcon("x", size: 10)
+                        }
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .background(Color.accentColor.opacity(0.14), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Show all devices on the Speed chart")
+                }
                 Spacer()
                 Picker("Range", selection: $range) {
                     Text("5 min").tag(300.0); Text("15 min").tag(900.0); Text("1 h").tag(3600.0)
@@ -161,7 +273,9 @@ struct TrafficView: View {
                     .help("Show speeds in bytes or bits per second")
             }
             if pts.count < 2 {
-                Text(m.monitoring ? "Collecting speed samples…" : "Turn on Live to record speeds.")
+                Text(selectedDevice != nil
+                     ? String(localized: "No live speed samples for this device yet.")
+                     : (m.monitoring ? String(localized: "Collecting speed samples…") : String(localized: "Turn on Live to record speeds.")))
                     .font(.callout).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 150)
             } else {
@@ -200,7 +314,7 @@ struct TrafficView: View {
                     }
                 }
                 .chartYScale(domain: -maxV * 1.1 ... maxV * 1.1)
-                .chartXScale(domain: (pts.last!.time.addingTimeInterval(-range))...pts.last!.time)
+                .chartXScale(domain: (pts.last!.time.addingTimeInterval(-span))...pts.last!.time)
                 .chartYAxis {
                     AxisMarks(position: .leading, values: [-maxV, -maxV / 2, 0, maxV / 2, maxV]) { v in
                         AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
@@ -245,6 +359,136 @@ struct TrafficView: View {
             Text(value).font(.system(.caption, design: .rounded).weight(.semibold)).monospacedDigit()
         }
         .fixedSize()
+    }
+
+    // MARK: link quality & blocked-port fix
+
+    @ViewBuilder private var linkQualityCard: some View {
+        let q = m.linkQualityHistory
+        let reach = m.reach[m.server]
+        let blocked = reach?.silent ?? []
+        if !q.isEmpty || reach != nil {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Link quality").font(.system(.callout, design: .rounded).weight(.semibold))
+                    Spacer()
+                    if let ms = reach?.bestLatencyMs {
+                        Text("\(ms) ms").font(.caption.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    if let last = q.last {
+                        let color: Color = last.retransmitPct >= 3 ? .red : last.retransmitPct >= 1 ? .orange : .green
+                        Text(String(format: "%.1f%% retransmits", last.retransmitPct))
+                            .font(.caption.weight(.semibold)).foregroundStyle(color).monospacedDigit()
+                    }
+                }
+                if q.count >= 2 {
+                    let top = max(q.map(\.retransmitPct).max() ?? 1, 5)
+                    let lastPct = q.last?.retransmitPct ?? 0
+                    let tint: Color = lastPct >= 3 ? .red : lastPct >= 1 ? .orange : .green
+                    Chart {
+                        ForEach(q) { p in
+                            AreaMark(x: .value("Time", p.time), y: .value("Retransmits", p.retransmitPct))
+                                .foregroundStyle(tint.opacity(0.18)).interpolationMethod(.monotone)
+                            LineMark(x: .value("Time", p.time), y: .value("Retransmits", p.retransmitPct))
+                                .foregroundStyle(tint).lineStyle(StrokeStyle(lineWidth: 1.5)).interpolationMethod(.monotone)
+                        }
+                    }
+                    .chartXAxis(.hidden)
+                    .chartYAxis {
+                        AxisMarks(position: .leading, values: [0, top]) { v in
+                            AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
+                            AxisValueLabel { if let d = v.as(Double.self) { Text("\(Int(d))%").font(.caption2) } }
+                        }
+                    }
+                    .chartYScale(domain: 0...top)
+                    .frame(height: 54)
+                    .help("Kernel TCP segment retransmission rate on \(m.server) over the last 15 minutes. Above 3% usually indicates ISP congestion or throttling.")
+                }
+                if !blocked.isEmpty {
+                    let names = ListFormatter.localizedString(byJoining: blocked.map { "\(portLabel($0.vpn)) \($0.proto.uppercased()) \($0.port)" })
+                    HStack(spacing: 10) {
+                        LucideIcon("triangle-alert", size: 14).foregroundStyle(.orange)
+                        Text("Blocked on this network: \(names).")
+                            .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button("Change Ports…") { m.portsTarget = PortsTarget(server: m.server) }
+                            .glassButton().disabled(m.busy)
+                    }
+                    .padding(10)
+                    .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassPanel(20)
+        }
+    }
+
+    // MARK: hourly traffic (24h peak-hour chart)
+
+    @ViewBuilder private var hourlyChart: some View {
+        if let u = m.usage, !u.hourly.isEmpty {
+            let series = u.hourlySeries
+            let peak = series.max { $0.total < $1.total }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Traffic by hour (today)").font(.system(.callout, design: .rounded).weight(.semibold))
+                    Spacer()
+                    if let p = peak, p.total > 0 {
+                        Text("Peak \(p.label): \(formatBytes(p.total))")
+                            .font(.system(.caption, design: .rounded).weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                }
+                Chart {
+                    ForEach(series) { h in
+                        BarMark(x: .value("Hour", h.hour), y: .value("Data", Double(h.down)))
+                            .foregroundStyle(TrafficColor.down(t.dark).opacity(0.85))
+                        BarMark(x: .value("Hour", h.hour), y: .value("Data", Double(h.up)))
+                            .foregroundStyle(TrafficColor.up(t.dark).opacity(0.85))
+                            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3))
+                    }
+                }
+                .chartXScale(domain: -0.5...23.5)
+                .chartXAxis {
+                    AxisMarks(values: [0, 6, 12, 18, 23]) { v in
+                        AxisValueLabel { if let h = v.as(Int.self) { Text(String(format: "%02d:00", h)).font(.caption2) } }
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { v in
+                        AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
+                        AxisValueLabel { if let b = v.as(Double.self) { Text(formatBytes(Int64(b))).font(.caption2) } }
+                    }
+                }
+                .frame(height: 96)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassPanel(20)
+        }
+    }
+
+    // MARK: CSV / JSON export
+
+    private var exportRow: some View {
+        HStack(spacing: 10) {
+            Text("Export traffic & usage report").font(.callout).foregroundStyle(.secondary)
+            Spacer()
+            Button("Export CSV…") { saveExport(json: false) }.glassButton()
+            Button("Export JSON…") { saveExport(json: true) }.glassButton()
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .glassPanel(16)
+    }
+
+    private func saveExport(json: Bool) {
+        let p = NSSavePanel()
+        p.nameFieldStringValue = "\(m.server)-traffic-\(TrafficStats.today()).\(json ? "json" : "csv")"
+        guard p.runModal() == .OK, let url = p.url else { return }
+        let content = json
+            ? TrafficExport.json(server: m.server, days: m.serverDaily, usage: m.usage)
+            : TrafficExport.csv(server: m.server, days: m.serverDaily, usage: m.usage)
+        try? content.write(to: url, atomically: true, encoding: .utf8)
     }
 
     // MARK: devices online
@@ -313,6 +557,8 @@ struct TrafficView: View {
     private var dailyChart: some View {
         let days = m.serverDaily
         let today = TrafficStats.today()
+        let allowance = m.allowances[m.server]
+        let budget = (allowance != nil && !(allowance!.outOnly)) ? allowance!.dailyBudget : nil
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text("Server traffic per day").font(.system(.callout, design: .rounded).weight(.semibold))
@@ -324,15 +570,33 @@ struct TrafficView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            if let d = hoverDay ?? days.last {
+                HStack(spacing: 10) {
+                    Text("In \(formatBytes(d.rx))").font(.caption2).foregroundStyle(TrafficColor.down(t.dark)).monospacedDigit()
+                    Text("Out \(formatBytes(d.tx))").font(.caption2).foregroundStyle(TrafficColor.up(t.dark)).monospacedDigit()
+                    Spacer()
+                    if let budget {
+                        Text("Pace \(formatBytes(Int64(budget)))/day").font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                }
+            }
             if days.isEmpty {
                 Text("Builds up day by day from the server's own counter.")
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 110)
             } else {
                 Chart {
                     ForEach(days) { d in
-                        BarMark(x: .value("Day", d.date, unit: .day), y: .value("Traffic", Double(d.total)), width: .ratio(0.7))
-                            .foregroundStyle(TrafficColor.daily(t.dark).opacity(hoverDay == nil || hoverDay == d ? 1 : 0.45))
+                        let dim: Double = hoverDay == nil || hoverDay == d ? 0.9 : 0.4
+                        BarMark(x: .value("Day", d.date, unit: .day), y: .value("Traffic", Double(d.rx)), width: .ratio(0.7))
+                            .foregroundStyle(TrafficColor.down(t.dark).opacity(dim))
+                        BarMark(x: .value("Day", d.date, unit: .day), y: .value("Traffic", Double(d.tx)), width: .ratio(0.7))
+                            .foregroundStyle(TrafficColor.up(t.dark).opacity(dim))
                             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
+                    }
+                    if let budget, budget > 0 {
+                        RuleMark(y: .value("Pace", budget))
+                            .foregroundStyle(Color.secondary.opacity(0.65))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
                     }
                 }
                 .chartXScale(domain: Calendar.current.date(byAdding: .day, value: -29, to: Calendar.current.startOfDay(for: Date()))!
@@ -350,10 +614,7 @@ struct TrafficView: View {
                 }
                 .chartOverlay { proxy in hoverLayer(proxy) { date in
                     guard let date else { hoverDay = nil; return }
-                    let key = { () -> String in
-                        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
-                        return f.string(from: date)
-                    }()
+                    let key = TrafficStats.dayString(date)
                     hoverDay = days.first { $0.day == key }
                 } }
                 .frame(height: 110)
@@ -431,12 +692,22 @@ struct TrafficView: View {
 
     private var usageSection: some View {
         let rows = usageRows
-        let top = max(rows.map(\.usage.month).max() ?? 1, 1)
+        let hasPeople = !(m.usage?.people.isEmpty ?? true)
+        let showPeople = hasPeople && usageGroup == .people
+        let peopleRows = showPeople ? (m.usage?.personRows(byMonth: true) ?? []) : []
+        let top = max(showPeople ? (peopleRows.map(\.usage.month).max() ?? 1) : (rows.map(\.usage.month).max() ?? 1), 1)
         let monthTotal = rows.reduce(Int64(0)) { $0 + $1.usage.month }
         let limited = m.usage?.limits.count ?? 0, paused = m.usage?.paused.count ?? 0
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center, spacing: 8) {
                 Text("Usage and limits").font(.system(.callout, design: .rounded).weight(.semibold))
+                if hasPeople {
+                    Picker("Group", selection: $usageGroup) {
+                        Text("Devices").tag(UsageGroup.devices)
+                        Text("People").tag(UsageGroup.people)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.small)
+                }
                 Spacer()
                 if m.usage != nil {
                     let limitText = limited == 1 ? String(localized: "\(limited) limit") : String(localized: "\(limited) limits")
@@ -452,8 +723,11 @@ struct TrafficView: View {
             } else if rows.isEmpty {
                 Text("No data counted this month yet. Set a limit from a device's menu on the Devices tab.")
                     .font(.callout).foregroundStyle(.secondary)
+            } else if showPeople {
+                ForEach(peopleRows) { row in personUsageRow(row, top: top) }
+            } else {
+                ForEach(rows, id: \.name) { row in usageRow(row.name, row.usage, top: top) }
             }
-            ForEach(rows, id: \.name) { row in usageRow(row.name, row.usage, top: top) }
             if !rows.isEmpty {
                 HStack(spacing: 14) {
                     legendDot(TrafficColor.down(t.dark), "Download this month")
@@ -461,14 +735,48 @@ struct TrafficView: View {
                 }
                 .padding(.top, 2)
             }
+            if let note = m.usage?.uncountedNote {
+                Text(note).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassPanel(20)
     }
 
+    private func personUsageRow(_ row: UsageState.PersonUsageRow, top: Int64) -> some View {
+        let label = row.name ?? String(localized: "Other devices")
+        let countText = row.deviceCount == 1 ? String(localized: "1 device") : String(localized: "\(row.deviceCount) devices")
+        return HStack(alignment: .top, spacing: 10) {
+            LucideIcon(row.name == nil ? "smartphone" : "user", size: 14)
+                .foregroundStyle(.secondary)
+                .frame(width: 24, height: 24)
+                .background(Color.primary.opacity(0.07), in: Circle())
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Text(label).font(.system(size: 13, weight: .medium))
+                    Text(countText).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(formatBytes(row.usage.today)) today").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    Text(formatBytes(row.usage.month)).font(.system(.caption, design: .rounded).weight(.medium)).monospacedDigit()
+                        .frame(minWidth: 62, alignment: .trailing)
+                }
+                splitBar(ByteCount(down: row.usage.monthDown, up: row.usage.monthUp), top: top)
+                if let limit = row.limit, let (f, text) = limit.tightest(row.usage) {
+                    HStack(spacing: 8) {
+                        UsageMeter(fraction: f, width: 70)
+                        Text(f >= 1 ? String(localized: "\(text), reached") : limit.pauses ? String(localized: "\(text), pauses at 100%") : String(localized: "\(text), alerts only"))
+                            .font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                    }
+                }
+            }
+        }
+        .help("This month: download \(formatBytes(row.usage.monthDown)), upload \(formatBytes(row.usage.monthUp)). Today: \(formatBytes(row.usage.today)).")
+    }
+
     private func usageRow(_ name: String, _ u: DeviceUsage, top: Int64) -> some View {
         let limit = m.usageLimit(name), pause = m.pauseInfo(name)
+        let isSelected = selectedDevice == name
         return HStack(alignment: .top, spacing: 10) {
             DeviceAvatar(name: name, online: m.lastSnapshot == nil ? nil : m.isOnline(name), size: 24, kind: m.deviceKind(name))
             VStack(alignment: .leading, spacing: 5) {
@@ -496,7 +804,11 @@ struct TrafficView: View {
             .disabled(m.busy)
             .accessibilityLabel("Limit options for \(name)")
         }
-        .help("This month: download \(formatBytes(u.monthDown)), upload \(formatBytes(u.monthUp)). Today: \(formatBytes(u.today)).")
+        .padding(.horizontal, 6).padding(.vertical, 4)
+        .background(isSelected ? Color.accentColor.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture { selectedDevice = isSelected ? nil : name }
+        .help("This month: download \(formatBytes(u.monthDown)), upload \(formatBytes(u.monthUp)). Today: \(formatBytes(u.today)). Click to filter Speed.")
     }
 
     private func legendDot(_ c: Color, _ label: LocalizedStringKey) -> some View {
@@ -521,6 +833,7 @@ struct TrafficView: View {
                 Text("No traffic counted yet today.").font(.callout).foregroundStyle(.secondary)
             }
             ForEach(sorted, id: \.key) { row in
+                let isSelected = pinnable && selectedDevice == row.key
                 HStack(spacing: 10) {
                     if pinnable {
                         Button { m.togglePin(row.key) } label: {
@@ -541,7 +854,13 @@ struct TrafficView: View {
                         splitBar(row.value, top: top)
                     }
                 }
-                .help("Download \(formatBytes(row.value.down)), upload \(formatBytes(row.value.up))")
+                .padding(.horizontal, pinnable ? 6 : 0).padding(.vertical, pinnable ? 3 : 0)
+                .background(isSelected ? Color.accentColor.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(Rectangle())
+                .onTapGesture { if pinnable { selectedDevice = isSelected ? nil : row.key } }
+                .help(pinnable
+                      ? String(localized: "Download \(formatBytes(row.value.down)), upload \(formatBytes(row.value.up)). Click to filter Speed.")
+                      : String(localized: "Download \(formatBytes(row.value.down)), upload \(formatBytes(row.value.up))"))
             }
         }
         .padding(14)

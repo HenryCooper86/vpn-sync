@@ -34,6 +34,10 @@ final class ServerLive: ObservableObject, Identifiable {
     var wg: [String: WGPeer] { state.wg }
     var rates: [String: Rate] { state.rates }
     @Published private(set) var history: [TrafficPoint] = []          // all devices, last 15 minutes
+    @Published private(set) var deviceHistory: [String: [TrafficPoint]] = [:]  // per device, last 15 minutes
+    @Published private(set) var healthHistory: [HealthPoint] = []    // CPU/RAM/load, last 15 minutes
+    @Published private(set) var linkQualityHistory: [LinkQualityPoint] = []  // TCP retransmit %, last 15 minutes
+    private var prevNetCounters: NetCounters?
     @Published private(set) var events: [LiveEvent] = []
     @Published private(set) var usage: UsageState?
     @Published private(set) var usageEvents: [UsageEvent] = []
@@ -54,13 +58,26 @@ final class ServerLive: ObservableObject, Identifiable {
     private var instanceAsked = Date.distantPast
     private var altAsked = false
 
-    init(name: String, store: Store) { self.name = name; self.store = store }
+    init(name: String, store: Store) {
+        self.name = name; self.store = store
+        if !store.demo {
+            let cached = UserDefaults.standard.stringArray(forKey: "devices.\(name)") ?? []
+            if !cached.isEmpty { self.devices = cached.map(DeviceInfo.init(name:)) }
+            let savedPorts = Self.cachedPorts(name)
+            if !savedPorts.isEmpty { self.ports = savedPorts }
+        }
+    }
 
     /// The ports the server reported last time (kept for a stop while it doesn't answer).
     static func cachedPorts(_ name: String) -> [ServerPort] {
         (UserDefaults.standard.stringArray(forKey: "ports.\(name)") ?? []).compactMap { l in
             let f = l.split(separator: " ")
-            guard f.count == 3, let n = Int(f[2]) else { return nil }
+            guard f.count == 3 else { return nil }
+            let parts = f[2].split(separator: "-")
+            if parts.count == 2, let a = Int(parts[0]), let b = Int(parts[1]), a <= b {
+                return ServerPort(vpn: String(f[0]), proto: String(f[1]), port: a, toPort: b > a ? b : nil)
+            }
+            guard let n = Int(f[2]) else { return nil }
             return ServerPort(vpn: String(f[0]), proto: String(f[1]), port: n)
         }
     }
@@ -162,16 +179,27 @@ final class ServerLive: ObservableObject, Identifiable {
                 if Task.isCancelled { return }
                 // (a timeout here is a stream that went silent)
                 Log.live.error("the live view of \(self.name, privacy: .private) stopped: \(Log.kind(error), privacy: .public), trying again in \(delay, privacy: .public) s")
-                link = .retrying(error.localizedDescription)
+                if case SSHError.timeout = error, !store.vpnOn, store.server(name)?.altPort == nil {
+                    link = .retrying(String(localized: "Port 22 timed out — turn on VPN or enable 2nd SSH port."))
+                } else {
+                    link = .retrying(error.localizedDescription)
+                }
                 if let open, !open.isActive || open.lookedBlocked {
                     await store.lost(name, open)          // the next one may use the other SSH port
                     if Task.isCancelled { return }
                 }
                 // stopped at its provider, or back with a new IP (taken from the provider)?
-                if let i = await store.refreshInstance(name), i.isDown, !Task.isCancelled {
-                    Log.live.notice("\(self.name, privacy: .private) is \(i.state, privacy: .public) at its provider")
-                    link = .retrying(String(localized: "The server is \(i.label)."))
-                    delay = 30
+                let ipBefore = store.server(name)?.lastIP
+                if let i = await store.refreshInstance(name), !Task.isCancelled {
+                    if i.isDown {
+                        Log.live.notice("\(self.name, privacy: .private) is \(i.state, privacy: .public) at its provider")
+                        link = .retrying(String(localized: "The server is \(i.label)."))
+                        delay = 30
+                    } else if i.isRunning, store.server(name)?.lastIP != ipBefore {
+                        // Provider reported a new IP: reconnect right away without waiting for backoff.
+                        delay = 2
+                        continue
+                    }
                 }
             }
             try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
@@ -305,16 +333,19 @@ final class ServerLive: ObservableObject, Identifiable {
         do {
             var best = Int.max
             for _ in 0..<3 {
-                let t0 = Date(); _ = try await store.run(name, "true", timeout: 20, root: false)
+                let t0 = Date(); let ping = try await store.run(name, "true", timeout: 20, root: false)
+                guard ping.code == 0 else { throw ping.code < 0 ? SSHError.closed : StoreError.failed(String(localized: "Speed test failed.")) }
                 best = min(best, Int(Date().timeIntervalSince(t0) * 1000))
             }
             let rtt = Double(best) / 1000
             let down = 10_000_000, up = 5_000_000
             var t0 = Date()
             let r = try await store.run(name, "head -c \(down) /dev/zero", timeout: 120, root: false)
+            guard r.code == 0, !r.stdout.isEmpty else { throw r.code < 0 ? SSHError.closed : StoreError.failed(String(localized: "Download test failed.")) }
             let dSecs = max(Date().timeIntervalSince(t0) - rtt, 0.001)
             t0 = Date()
-            _ = try await store.run(name, "cat > /dev/null", stdin: Data(count: up), timeout: 120, root: false)
+            let ur = try await store.run(name, "cat > /dev/null", stdin: Data(count: up), timeout: 120, root: false)
+            guard ur.code == 0 else { throw ur.code < 0 ? SSHError.closed : StoreError.failed(String(localized: "Upload test failed.")) }
             let uSecs = max(Date().timeIntervalSince(t0) - rtt, 0.001)
             speed = Speed(rtt: best, down: Double(r.stdout.count) / dSecs, up: Double(up) / uSecs)
         } catch { speedError = error.localizedDescription }
@@ -379,7 +410,7 @@ final class ServerLive: ObservableObject, Identifiable {
     func setPaused(_ device: String, _ on: Bool) async {
         guard let store else { return }
         do {
-            _ = try await store.tool(name, "/usr/local/sbin/vpn-usage \(on ? "pause" : "resume") \(shellQuoted(device))")
+            _ = try await store.newTool(name, "vpn-usage", on ? "pause" : "resume", shellQuoted(device))
             await refreshUsage()
             store.show(on ? String(localized: "\(title(device)) is paused: connected, but no internet.") : String(localized: "\(title(device)) is back online."))
         } catch { store.show(error.localizedDescription) }
@@ -438,10 +469,23 @@ final class ServerLive: ObservableObject, Identifiable {
             Task { await store?.refreshInstance(name) }
         }
         if s.addons != addons { addons = s.addons }
-        if let h = s.health, h != health { health = h }
+        if let h = s.health {
+            if h != health { health = h }
+            healthHistory.append(HealthPoint(time: now, cpu: h.cpu, memFraction: h.memFraction, load: h.load))
+            let cutoff = now.addingTimeInterval(-900)
+            if let i = healthHistory.firstIndex(where: { $0.time >= cutoff }), i > 0 { healthHistory.removeFirst(i) }
+        }
+        if let nc = s.netCounters {
+            if let prev = prevNetCounters, let pt = LinkQualityPoint.between(prev, nc, at: now) {
+                linkQualityHistory.append(pt)
+                let cutoff = now.addingTimeInterval(-900)
+                if let i = linkQualityHistory.firstIndex(where: { $0.time >= cutoff }), i > 0 { linkQualityHistory.removeFirst(i) }
+            }
+            prevNetCounters = nc
+        }
         if !s.ports.isEmpty, s.ports != ports {
             ports = s.ports
-            UserDefaults.standard.set(ports.map { "\($0.vpn) \($0.proto) \($0.port)" }, forKey: "ports.\(name)")
+            UserDefaults.standard.set(ports.map { "\($0.vpn) \($0.proto) \($0.portText)" }, forKey: "ports.\(name)")
         }
         if !s.ports.isEmpty { noteSecondPort(s.ports) }
         if let k = s.upkeep, k != upkeep { upkeep = k }
@@ -449,8 +493,17 @@ final class ServerLive: ObservableObject, Identifiable {
         for e in state.apply(s) { addEvent(e) }
 
         let down = rates.values.reduce(0) { $0 + $1.down }, up = rates.values.reduce(0) { $0 + $1.up }
-        history.append(TrafficPoint(time: now, down: down, up: up, online: onlineNames.count))
-        if let i = history.firstIndex(where: { $0.time >= now.addingTimeInterval(-900) }), i > 0 { history.removeFirst(i) }
+        let online = onlineNames
+        history.append(TrafficPoint(time: now, down: down, up: up, online: online.count))
+        let cutoff = now.addingTimeInterval(-900)
+        if let i = history.firstIndex(where: { $0.time >= cutoff }), i > 0 { history.removeFirst(i) }
+        for n in online.union(deviceHistory.keys) {
+            var h = deviceHistory[n] ?? []
+            let r = rates[n]
+            h.append(TrafficPoint(time: now, down: r?.down ?? 0, up: r?.up ?? 0))
+            if let i = h.firstIndex(where: { $0.time >= cutoff }), i > 0 { h.removeFirst(i) }
+            deviceHistory[n] = h.allSatisfy({ $0.down == 0 && $0.up == 0 }) && !online.contains(n) ? nil : h
+        }
 
         if let u = s.usage { setUsage(u) }
         if let tt = s.totals { totals = tt }

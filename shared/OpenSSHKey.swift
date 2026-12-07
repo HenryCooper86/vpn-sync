@@ -19,11 +19,13 @@ enum SSHKeyError: LocalizedError {
 
 enum OpenSSHKey {
     static func ed25519(fromPEM text: String) throws -> Curve25519.Signing.PrivateKey {
-        let body = text.components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespaces) }       // (a pasted key may be indented)
-            .filter { !$0.hasPrefix("-----") }
-            .joined()
-        guard text.contains("BEGIN OPENSSH PRIVATE KEY"), let data = Data(base64Encoded: body) else {
+        let lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let begin = lines.firstIndex(of: "-----BEGIN OPENSSH PRIVATE KEY-----"),
+              let end = lines[(begin + 1)...].firstIndex(of: "-----END OPENSSH PRIVATE KEY-----") else {
+            throw SSHKeyError.notOpenSSH
+        }
+        let body = lines[(begin + 1)..<end].joined()
+        guard let data = Data(base64Encoded: body) else {
             throw SSHKeyError.notOpenSSH
         }
         var r = Reader(data)
@@ -38,10 +40,14 @@ enum OpenSSHKey {
         guard try p.uint32() == (try p.uint32()) else { throw SSHKeyError.malformed }   // check ints
         let type = try p.string()
         guard type == "ssh-ed25519" else { throw SSHKeyError.notEd25519(type) }
-        _ = try p.data()                                   // public key (32)
+        let pub = try p.data()                             // public key (32)
         let secret = try p.data()                          // seed (32) + public key (32)
-        guard secret.count == 64 else { throw SSHKeyError.malformed }
-        return try Curve25519.Signing.PrivateKey(rawRepresentation: secret.prefix(32))
+        guard pub.count == 32, secret.count == 64 else { throw SSHKeyError.malformed }
+        let key = try Curve25519.Signing.PrivateKey(rawRepresentation: secret.prefix(32))
+        guard key.publicKey.rawRepresentation == pub, key.publicKey.rawRepresentation == secret.suffix(32) else {
+            throw SSHKeyError.malformed
+        }
+        return key
     }
 
     private struct Reader {

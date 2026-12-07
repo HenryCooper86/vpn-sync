@@ -20,7 +20,11 @@ let isDemo = ProcessInfo.processInfo.environment["VPNSYNC_HOME"] != nil
 /// One place for each, so that tests/test_app_buttons.py can press the buttons that do these: with VPNSYNC_PREVIEW=press nothing leaves, what
 /// would have is written to stderr, and a panel answers with VPNSYNC_PREVIEW_FILE (or VPNSYNC_PREVIEW_FOLDER, when it asks for a folder).
 enum Outside {
+    #if UI_TEST_HOOKS
     static let recorded = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW"] == "press"
+    #else
+    static let recorded = false
+    #endif
     private static func note(_ what: String, _ text: String) { fputs("\(what)\t\(text.replacingOccurrences(of: "\n", with: "\\n"))\n", stderr) }
 
     static func copy(_ text: String) {
@@ -77,18 +81,85 @@ func nameProblem(_ name: String, existing: Set<String>) -> String? {
     return nil
 }
 
+/// In-memory cache of parsed ~/.config/vpn-sync/<server>.conf files, avoiding repeated disk reads during SwiftUI redraws.
+private final class ServerConfigCache: @unchecked Sendable {
+    static let shared = ServerConfigCache()
+    private let lock = NSLock()
+    private var entries: [String: (loadedAt: Date, values: [String: String])] = [:]
+    private let ttl: TimeInterval = 5
+
+    func value(_ key: String, server: String) -> String? {
+        guard !server.isEmpty else { return nil }
+        let now = Date()
+        lock.lock()
+        if let hit = entries[server], now.timeIntervalSince(hit.loadedAt) < ttl {
+            let v = hit.values[key]
+            lock.unlock()
+            return v
+        }
+        lock.unlock()
+        let url = configDir.appendingPathComponent("\(server).conf")
+        var parsed: [String: String] = [:]
+        if let text = try? String(contentsOf: url, encoding: .utf8) {
+            for line in text.split(separator: "\n") {
+                let l = line.trimmingCharacters(in: .whitespaces)
+                guard let eq = l.firstIndex(of: "="), !l.hasPrefix("#") else { continue }
+                let k = String(l[..<eq])
+                var v = String(l[l.index(after: eq)...])
+                if let hash = v.range(of: " #") { v = String(v[..<hash.lowerBound]) }
+                if parsed[k] == nil {
+                    parsed[k] = v.trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
+                }
+            }
+        }
+        lock.lock()
+        entries[server] = (now, parsed)
+        lock.unlock()
+        return parsed[key]
+    }
+
+    func invalidate(_ server: String? = nil) {
+        lock.lock()
+        if let server { entries.removeValue(forKey: server) } else { entries.removeAll() }
+        lock.unlock()
+    }
+}
+
+func invalidateConfigCache(_ server: String? = nil) { ServerConfigCache.shared.invalidate(server) }
+
 /// Reads KEY=value from a vpn-sync server config (shell syntax, simple values only).
 func configValue(_ key: String, server: String) -> String? {
-    let url = configDir.appendingPathComponent("\(server).conf")
-    guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-    for line in text.split(separator: "\n") {
-        let l = line.trimmingCharacters(in: .whitespaces)
-        guard l.hasPrefix("\(key)=") else { continue }
-        var v = String(l.dropFirst(key.count + 1))
-        if let hash = v.range(of: " #") { v = String(v[..<hash.lowerBound]) }
-        return v.trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
+    ServerConfigCache.shared.value(key, server: server)
+}
+
+/// Thread-safe handle for cancelling or timing out a running Process.
+private final class ProcessGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+    private var cancelled = false
+    private var timedOut = false
+
+    func attach(_ p: Process) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        process = p
+        return !cancelled
     }
-    return nil
+
+    func cancel(timeout: Bool = false) {
+        lock.lock()
+        cancelled = true
+        if timeout { timedOut = true }
+        let p = process
+        lock.unlock()
+        guard let p, p.isRunning else { return }
+        p.terminate()
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.0) {
+            if p.isRunning { kill(p.processIdentifier, SIGKILL) }
+        }
+    }
+
+    var wasCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+    var wasTimedOut: Bool { lock.lock(); defer { lock.unlock() }; return timedOut }
 }
 
 /// Thread-safe output buffer for a running process.
@@ -117,7 +188,9 @@ struct Device: Identifiable, Hashable {
     var hasQR: Bool { qr != nil || realityQR != nil || links.contains { $0.qr != nil } }
     static func == (a: Device, b: Device) -> Bool {
         a.name == b.name && a.ovpn == b.ovpn && a.wg == b.wg && a.qr == b.qr
-            && a.reality == b.reality && a.realityQR == b.realityQR && a.links.map(\.file) == b.links.map(\.file)
+            && a.reality == b.reality && a.realityQR == b.realityQR
+            && a.links.count == b.links.count
+            && zip(a.links, b.links).allSatisfy { $0.addon == $1.addon && $0.file == $1.file && $0.qr == $1.qr }
     }
     func hash(into h: inout Hasher) { h.combine(name) }
 }
@@ -144,6 +217,12 @@ final class Model: ObservableObject {
     @Published var qrDevice: Device?
     @Published var showAddDevice = false
     @Published var showBatchAdd = false
+    @Published var showGuestPass = false
+    @Published var showMultiLinks = false
+    @Published var showFleet = false
+    @Published var showRestore = false
+    @Published var showProvision = false
+    @Published var showAudit = false
     @Published var portsTarget: PortsTarget?
     @Published var addonsTarget: PortsTarget?
     @Published var reportTarget: ReportTarget?
@@ -154,6 +233,7 @@ final class Model: ObservableObject {
     /// The provider's firewalls that a stop would change and that guard other servers too: the question asks about them
     @Published var serviceShared: [SharedFirewall] = []
     @Published var subscriptionTarget: SubscriptionTarget?
+    @Published var lostDeviceTarget: SubscriptionTarget?
     /// A device's or a server's sheet: label, person, speed cap… (DeviceSettings.swift)
     @Published var deviceSheet: DeviceSheetTarget?
     @Published var confirmRekey: String?
@@ -181,6 +261,14 @@ final class Model: ObservableObject {
     @Published var notify = UserDefaults.standard.object(forKey: "notify") as? Bool ?? true {
         didSet { UserDefaults.standard.set(notify, forKey: "notify") }
     }
+    /// Which device connect/disconnect banners to post: "off" (server alerts only), "connect" (default), or "all".
+    @Published var notifyDevices = UserDefaults.standard.string(forKey: "notifyDevices") ?? "connect" {
+        didSet { UserDefaults.standard.set(notifyDevices, forKey: "notifyDevices") }
+    }
+    /// Per-device notification cooldown in seconds (default 15 minutes) to prevent reconnect flap spam.
+    @Published var notifyCooldown = UserDefaults.standard.object(forKey: "notifyCooldown") as? Int ?? 900 {
+        didSet { UserDefaults.standard.set(notifyCooldown, forKey: "notifyCooldown") }
+    }
     /// One live watcher per server, so notifications cover every server, not just the selected one.
     var watchers: [String: ServerWatcher] = [:]
     @Published var confirmService: ServiceAction?
@@ -194,9 +282,16 @@ final class Model: ObservableObject {
     @Published var reach: [String: ProbeReport] = [:]
     @Published var reachAlerted: [String: Set<String>] = [:]
     var reachMisses: [String: [String: Int]] = [:]
+    var reachLastMiss: [String: [String: Date]] = [:]
+    var reachAlertTime: [String: [String: Date]] = [:]
     var reachRunning: Set<String> = []
     var reachTask: Task<Void, Never>?
+    var pathCheckTask: Task<Void, Never>?
     var pathMonitor: NWPathMonitor?
+    var networkOnline = true
+    var lastWakeAt: Date = .distantPast
+    var inWakeGrace: Bool { Date().timeIntervalSince(lastWakeAt) < 45 }
+    private var wakeObserver: NSObjectProtocol?
     /// Latest usage report per server (Usage.swift).
     @Published var usageByServer: [String: UsageState] = [:]
     /// Banners for usage limits (warning level and 100%), separate from connect/disconnect banners.
@@ -218,6 +313,7 @@ final class Model: ObservableObject {
     @Published var desktopWaiting = false
     var recovering: Set<String> = []
     var unreachableNotified: Set<String> = []
+    var unreachableAlertTime: [String: Date] = [:]
     /// Servers whose watcher is stopped on purpose while the CLI renames or removes them.
     var parkedServers: Set<String> = []
     static weak var shared: Model?
@@ -243,6 +339,11 @@ final class Model: ObservableObject {
     init() {
         reloadServers(select: UserDefaults.standard.string(forKey: "selectedServer"))
         Model.shared = self
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.lastWakeAt = Date() }
+        }
         watchAllowances()
         watchReach()
         BackupKeeper.shared.watch(self)
@@ -250,6 +351,7 @@ final class Model: ObservableObject {
 
     /// Re-reads the server configs; selects `select` if given, else keeps the current one.
     func reloadServers(select: String? = nil) {
+        invalidateConfigCache()
         let files = (try? FileManager.default.contentsOfDirectory(atPath: configDir.path)) ?? []
         servers = files.filter { $0.hasSuffix(".conf") && !$0.hasPrefix(".") }
             .map { String($0.dropLast(5)) }
@@ -306,7 +408,7 @@ final class Model: ObservableObject {
         selection = selection.intersection(allDeviceNames)      // (devices only seen live can be selected too)
     }
 
-    nonisolated private static func findFolder(server: String, lastIP: String?) -> URL? {
+    nonisolated static func findFolder(server: String, lastIP: String?) -> URL? {
         if let ip = lastIP {
             let u = desktopDir.appendingPathComponent("\(server)-\(ip)")
             if isDirectory(u) { return u }
@@ -324,7 +426,7 @@ final class Model: ObservableObject {
             }
     }
 
-    nonisolated private static func loadDevices(in folder: URL?) -> [Device] {
+    nonisolated static func loadDevices(in folder: URL?) -> [Device] {
         guard let folder else { return [] }
         let fm = FileManager.default
         var byName: [String: Device] = [:]
@@ -389,8 +491,8 @@ final class Model: ObservableObject {
         let srv = server
         let (code, output) = await runCLI((check ? ["--check"] : []) + ipArgs + [srv])
         guard srv == server else { switchedAway(); return }
-        apply(output: output, code: code, check: check)
         await reloadAsync()
+        apply(output: output, code: code, check: check)
         if case .upToDate = status, !check { manualIP = "" }
     }
 
@@ -422,7 +524,7 @@ final class Model: ObservableObject {
         let (code, output) = await runCLI([adding ? "--add" : "--remove", names.joined(separator: ",")] + ipArgs + [srv])
         progressTotal = 0
         let here = srv == server      // the user may have switched servers meanwhile
-        if here { apply(output: output, code: code, check: false); await reloadAsync() } else { switchedAway() }
+        if here { await reloadAsync(); apply(output: output, code: code, check: false) } else { switchedAway() }
 
         let lines = output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
         let marker = adding ? "added device: " : "removed device: "
@@ -539,6 +641,8 @@ final class Model: ObservableObject {
         status = .working(progressAdding ? String(localized: "Adding \(n) of \(progressTotal)…") : String(localized: "Removing \(n) of \(progressTotal)…"))
     }
 
+    private static let historyDateFormatter = ISO8601DateFormatter()
+
     /// Appends one line per command to ~/.config/vpn-sync/history.log.
     private func appendHistory(_ line: String) {
         let url = configDir.appendingPathComponent("history.log")
@@ -548,10 +652,10 @@ final class Model: ObservableObject {
             let half = d.suffix(1_000_000)
             try? Data(half.drop { $0 != UInt8(ascii: "\n") }.dropFirst()).write(to: url, options: .atomic)
         }
-        let stamp = ISO8601DateFormatter().string(from: Date())
+        let stamp = Self.historyDateFormatter.string(from: Date())
         let data = Data("\(stamp) \(line)\n".utf8)
         if let h = try? FileHandle(forWritingTo: url) {
-            h.seekToEndOfFile(); h.write(data); try? h.close()
+            _ = try? h.seekToEnd(); try? h.write(contentsOf: data); try? h.close()
         } else {
             try? data.write(to: url)
         }
@@ -561,7 +665,7 @@ final class Model: ObservableObject {
     /// process arguments or logs). `quiet` keeps background runs out of the window's output panes. `fwOK`: the ids of
     /// the firewalls that guard other servers too that the owner said yes to (VPNSYNC_FW_OK; the app never sends
     /// --yes for those); `askFirewalls`: a firewall the run names is asked about (sharedFirewallQuestions).
-    func runCLI(_ args: [String], input: String? = nil, quiet: Bool = false, fwOK: [String] = [], askFirewalls: Bool = true) async -> (Int32, String) {
+    func runCLI(_ args: [String], input: String? = nil, quiet: Bool = false, fwOK: [String] = [], askFirewalls: Bool = true, timeout: TimeInterval? = nil) async -> (Int32, String) {
         guard cliKnows(args.first ?? "") else {
             Log.cli.error("the installed vpn-sync doesn't know \(args.first ?? "", privacy: .public)")
             return (-3, Self.oldCLI)
@@ -571,65 +675,123 @@ final class Model: ObservableObject {
         appendHistory("start \(cmd)\(quiet ? " (background)" : "")")
         defer { appendHistory("end \(cmd)") }
         let buffer = OutputBuffer()
-        let code: Int32 = await withCheckedContinuation { cont in
-            let p = Process()
-            p.executableURL = cliURL
-            p.arguments = args
-            var env = ProcessInfo.processInfo.environment
-            env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-            // Settings → General: what --no-apps and --no-snapshot do, for every command and the syncs they end with
-            if UserDefaults.standard.object(forKey: "updateOpenVPNConnect") as? Bool == false { env["VPNSYNC_NO_APPS"] = "1" }
-            if UserDefaults.standard.object(forKey: "snapshotFirst") as? Bool == false { env["VPNSYNC_NO_SNAPSHOT"] = "1" }
-            if !VersionCheck.enabled { env["VPNSYNC_NO_LATEST"] = "1" }       // (Settings → General: no command asks GitHub for the newest version)
-            env["VPNSYNC_FW_OK"] = fwOK.isEmpty ? nil : fwOK.joined(separator: " ")
-            p.environment = env
-            var inPipe: Pipe?
-            if input != nil { inPipe = Pipe(); p.standardInput = inPipe }
-            else { p.standardInput = FileHandle.nullDevice }   // no tty: vpn-sync never prompts
-            let pipe = Pipe()
-            p.standardOutput = pipe
-            p.standardError = pipe
-            let text = UTF8Pieces()
-            pipe.fileHandleForReading.readabilityHandler = { h in
-                let d = h.availableData
-                guard !d.isEmpty else { return }
-                buffer.append(d)
-                guard !quiet else { return }
-                let s = text.next(d)
-                Task { @MainActor in self.log += s; self.opLog += s; self.noteProgress(s) }
-            }
-            p.terminationHandler = { proc in
-                pipe.fileHandleForReading.readabilityHandler = nil
-                let rest = pipe.fileHandleForReading.readDataToEndOfFile()
-                buffer.append(rest)
-                let s = quiet ? "" : text.next(rest) + text.rest()
-                let status = proc.terminationStatus
-                Task { @MainActor in
-                    if !quiet { self.log += s; self.opLog += s }
-                    cont.resume(returning: status)
-                }
-            }
-            do {
-                try p.run()
-                if let inPipe, let input {
-                    inPipe.fileHandleForWriting.write(Data(input.utf8))
-                    try? inPipe.fileHandleForWriting.close()
-                }
-            } catch {
-                buffer.append(Data("could not start vpn-sync: \(error.localizedDescription)\n".utf8))
-                cont.resume(returning: -1)
-            }
+        let gate = ProcessGate()
+        let timerItem: DispatchWorkItem? = timeout.map { seconds in
+            let item = DispatchWorkItem { gate.cancel(timeout: true) }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + seconds, execute: item)
+            return item
         }
+        let code: Int32 = await withTaskCancellationHandler {
+            await withCheckedContinuation { cont in
+                let p = Process()
+                p.executableURL = cliURL
+                p.arguments = args
+                var env = ProcessInfo.processInfo.environment
+                env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+                // Settings → General: what --no-apps and --no-snapshot do, for every command and the syncs they end with
+                if UserDefaults.standard.object(forKey: "updateOpenVPNConnect") as? Bool == false { env["VPNSYNC_NO_APPS"] = "1" }
+                if UserDefaults.standard.object(forKey: "snapshotFirst") as? Bool == false { env["VPNSYNC_NO_SNAPSHOT"] = "1" }
+                if !VersionCheck.enabled { env["VPNSYNC_NO_LATEST"] = "1" }       // (Settings → General: no command asks GitHub for the newest version)
+                env["VPNSYNC_FW_OK"] = fwOK.isEmpty ? nil : fwOK.joined(separator: " ")
+                p.environment = env
+                var inPipe: Pipe?
+                if input != nil { inPipe = Pipe(); p.standardInput = inPipe }
+                else { p.standardInput = FileHandle.nullDevice }   // no tty: vpn-sync never prompts
+                let pipe = Pipe()
+                p.standardOutput = pipe
+                p.standardError = pipe
+                let text = UTF8Pieces()
+                let ioQueue = DispatchQueue(label: "vpnsync.cli.io")
+                var eof = false
+                pipe.fileHandleForReading.readabilityHandler = { h in
+                    ioQueue.sync {
+                        guard !eof else { return }
+                        let d = h.availableData
+                        if d.isEmpty {
+                            eof = true
+                            h.readabilityHandler = nil
+                            return
+                        }
+                        buffer.append(d)
+                        guard !quiet else { return }
+                        let s = text.next(d)
+                        DispatchQueue.main.async {
+                            MainActor.assumeIsolated { self.log += s; self.opLog += s; self.noteProgress(s) }
+                        }
+                    }
+                }
+                p.terminationHandler = { proc in
+                    timerItem?.cancel()
+                    ioQueue.sync {
+                        pipe.fileHandleForReading.readabilityHandler = nil
+                        let tail: String
+                        if !eof {
+                            eof = true
+                            let rest = (try? pipe.fileHandleForReading.readToEnd()) ?? Data()
+                            if !rest.isEmpty { buffer.append(rest) }
+                            tail = quiet ? "" : text.next(rest) + text.rest()
+                        } else {
+                            tail = quiet ? "" : text.rest()
+                        }
+                        let status: Int32 = gate.wasCancelled ? -4 : proc.terminationStatus
+                        DispatchQueue.main.async {
+                            MainActor.assumeIsolated {
+                                if !quiet, !tail.isEmpty { self.log += tail; self.opLog += tail }
+                                cont.resume(returning: status)
+                            }
+                        }
+                    }
+                }
+                guard gate.attach(p) else {
+                    timerItem?.cancel()
+                    pipe.fileHandleForReading.readabilityHandler = nil
+                    p.terminationHandler = nil
+                    cont.resume(returning: -4)
+                    return
+                }
+                do {
+                    try p.run()
+                    if gate.wasCancelled { gate.cancel() }
+                    if let inPipe, let input {
+                        try? inPipe.fileHandleForWriting.write(contentsOf: Data(input.utf8))
+                        try? inPipe.fileHandleForWriting.close()
+                    }
+                } catch {
+                    timerItem?.cancel()
+                    pipe.fileHandleForReading.readabilityHandler = nil
+                    p.terminationHandler = nil
+                    buffer.append(Data("could not start vpn-sync: \(error.localizedDescription)\n".utf8))
+                    cont.resume(returning: -1)
+                }
+            }
+        } onCancel: {
+            gate.cancel()
+        }
+        timerItem?.cancel()
         if !quiet { log += "\n" }
         // the words and the exit code, not the output (it may hold addresses); -1: it didn't start
         // (a sync is "vpn-sync <server>": the first word is then a name, not a command)
         let word = args.first.map { cliCommands.contains($0) || $0.hasPrefix("-") ? $0 : "(a server)" } ?? ""
-        if code != 0 { Log.cli.error("vpn-sync \(word, privacy: .public) exited \(code, privacy: .public): \(cmd, privacy: .private)") }
+        if code != 0, !gate.wasCancelled || gate.wasTimedOut {
+            Log.cli.error("vpn-sync \(word, privacy: .public) exited \(code, privacy: .public): \(cmd, privacy: .private)")
+        }
         let text = buffer.string
-        if !quiet, askFirewalls, let s = args.first(where: { servers.contains($0) }), !SharedFirewall.parse(text).isEmpty {
+        if !quiet, askFirewalls, !gate.wasCancelled, let s = serverArg(in: args), !SharedFirewall.parse(text).isEmpty {
             return await sharedFirewallQuestions(args, input: input, server: s, fwOK: fwOK, first: (code, text))
         }
         return (code, text)
+    }
+
+    /// The server argument of a vpn-sync invocation (checked at the command's own position before falling back).
+    private func serverArg(in args: [String]) -> String? {
+        let idx: Int
+        switch args.first {
+        case "ports", "server", "cloud", "aws": idx = 2
+        case "addon", "sub", "reality", "ssh-port", "restore": idx = 1
+        default: idx = 0
+        }
+        if let s = args[safe: idx], servers.contains(s) { return s }
+        return args.first(where: { servers.contains($0) })
     }
 
     /// vpn-sync named firewalls that guard other servers too (FIREWALL_SHARED=) and left them as they were: the owner is
@@ -680,8 +842,11 @@ final class Model: ObservableObject {
                 .first(where: { $0.hasPrefix("IP changed ") }), notify {
                 // "IP changed A -> B: re-import …"
                 let parts = line.dropFirst("IP changed ".count).components(separatedBy: ":")[0].components(separatedBy: " -> ")
+                let newIP = parts.last ?? "?", oldIP = parts.first ?? "?"
                 Notifier.shared.postInfo(id: "\(s)/ip", title: String(localized: "\(s) has a new IP"),
-                    body: String(localized: "Now \(parts.last ?? "?") (was \(parts.first ?? "?")). Profiles on the Desktop are updated; re-import them on phones and TVs."))
+                    subtitle: newIP,
+                    body: String(localized: "Changed from \(oldIP) to \(newIP). Desktop profiles are updated — re-import them on phones and TVs."),
+                    sound: true, cooldown: 0)
             }
             if s == server {
                 await reloadAsync(); serverIP = lastIP
@@ -695,8 +860,11 @@ final class Model: ObservableObject {
         if let st = await refreshInstanceState(s), st.isDown {
             // stopped on purpose (here or in the provider's console): no "unreachable" alarm
             unreachableNotified.insert(s)
-        } else if !unreachableNotified.contains(s) {
+        } else if !unreachableNotified.contains(s), networkOnline, !inWakeGrace {
             unreachableNotified.insert(s)
+            // Respect a 30-minute cooldown per server so flaky networks don't spam "unreachable".
+            let cooledDown = unreachableAlertTime[s].map { Date().timeIntervalSince($0) >= 1800 } ?? true
+            guard cooledDown else { return false }
             // (a key or token for its provider: TOKEN<TAB>provider<TAB>saved|aws-cli|none)
             let p = provider(s)
             var hasKey = false
@@ -705,11 +873,20 @@ final class Model: ObservableObject {
                 hasKey = st.contains("TOKEN\t\(p.rawValue)\tsaved") || st.contains("TOKEN\t\(p.rawValue)\taws-cli")
             }
             if notify {
+                unreachableAlertTime[s] = Date()
+                let ip = ServerInfo(name: s).address
+                let lastSeen: String = {
+                    guard let snap = watchers[s]?.lastSnapshot else { return "" }
+                    let mins = max(1, Int(Date().timeIntervalSince(snap) / 60))
+                    return String(localized: "Last answered \(mins)m ago.")
+                }()
+                let base = runsAtSameAddress(s) ? String(localized: "Running at the same address, but not answering (may be overloaded). VPN Sync keeps trying.")
+                             : hasKey && p == .lightsail ? String(localized: "Lightsail didn't return a reachable address; the server may be stopped. VPN Sync keeps trying.")
+                             : hasKey ? String(localized: "\(providerLabel(s)) reports it isn't running or isn't answering. VPN Sync keeps trying.")
+                             : String(localized: "Its IP may have changed after a restart. Add cloud access in Settings or enter the new IP.")
+                let body = lastSeen.isEmpty ? base : "\(lastSeen) \(base)"
                 Notifier.shared.postInfo(id: "\(s)/down", title: String(localized: "\(s) is unreachable"),
-                    body: runsAtSameAddress(s) ? String(localized: "It's running at the same address, but doesn't answer. It may be overloaded. VPN Sync keeps trying.")
-                                 : hasKey && p == .lightsail ? String(localized: "Lightsail didn't give a reachable address; the server may be stopped. VPN Sync keeps trying.")
-                                 : hasKey ? String(localized: "\(providerLabel(s)) says it isn't running, or it doesn't answer at its address. VPN Sync keeps trying.")
-                                 : String(localized: "If it was stopped and started, its IP may have changed. Add Lightsail access in VPN Sync Settings so it's found automatically, or enter the new IP in VPN Sync."))
+                    subtitle: ip.isEmpty ? nil : ip, body: body, sound: true, cooldown: 1800)
             }
         }
         return false
@@ -734,10 +911,16 @@ final class Model: ObservableObject {
 
 struct StatusPill: View {
     let status: SyncStatus
+    var busy = false
+    var interactive = false
+    @State private var hovering = false
+
     var body: some View {
+        let showSync = interactive && hovering && !busy
         let (text, color, icon): (String, Color, String) = {
+            if showSync { return (String(localized: "Sync Now"), .blue, "refresh-cw") }
             switch status {
-            case .idle: return (String(localized: "Not checked"), .secondary, "circle-dashed")
+            case .idle: return (String(localized: "Sync Now"), .blue, "refresh-cw")
             case .working(let t): return (t, .blue, "refresh-cw")
             case .upToDate: return (String(localized: "Up to date"), .green, "circle-check")
             case .needsSync: return (String(localized: "Sync needed"), .orange, "circle-alert")
@@ -746,12 +929,24 @@ struct StatusPill: View {
             case .failed: return (String(localized: "Error"), .red, "octagon-x")
             }
         }()
-        Label(text, lucide: icon)
-            .font(.system(.callout, design: .rounded).weight(.semibold))
-            .foregroundStyle(color)
-            .lineLimit(1)
-            .padding(.horizontal, 12).padding(.vertical, 6)
-            .glassCapsule(tint: color)
+        HStack(spacing: 6) {
+            if busy {
+                ProgressView().controlSize(.mini)
+            } else {
+                LucideIcon(icon)
+            }
+            Text(text)
+        }
+        .font(.system(.callout, design: .rounded).weight(.semibold))
+        .foregroundStyle(color)
+        .lineLimit(1)
+        .frame(minWidth: 104)
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .glassCapsule(tint: color)
+        .brightness(interactive && hovering ? 0.06 : 0)
+        .animation(.easeInOut(duration: 0.14), value: hovering)
+        .onHover { hovering = $0 }
+        .accessibilityValue(text)
     }
 }
 
@@ -825,7 +1020,7 @@ struct DeviceRow: View {
                         .accessibilityValue(kindLine)
                     // Most devices have both; only the exceptions are worth a badge.
                     if let b = profileBadge { Badge(text: b.text, color: b.color) }
-                    if m.isPinned(device.name) { LucideIcon("star", size: 11).foregroundStyle(.yellow).help("Pinned") }
+                    if m.isPinned(device.name) { LucideIcon("star", size: 11, label: String(localized: "Pinned")).foregroundStyle(.yellow).help("Pinned") }
                     if let p = m.pauseInfo(device.name) { PausedBadge(info: p) }
                 }
                 LiveLine(name: device.name)
@@ -882,22 +1077,29 @@ struct DeviceRow: View {
                 Menu {
                     if let u = device.ovpn { Button("Import OpenVPN Profile on This Mac") { m.importOnThisMac(u) } }
                     if let u = device.wg { Button("Import WireGuard Profile on This Mac") { m.importOnThisMac(u) } }
-                    if let u = device.reality, let link = try? String(contentsOf: u, encoding: .utf8) {
+                    if let u = device.reality {
                         Button("Copy Reality Link") {
-                            Outside.copy(link.trimmingCharacters(in: .whitespacesAndNewlines))
+                            if let link = try? String(contentsOf: u, encoding: .utf8) {
+                                Outside.copy(link.trimmingCharacters(in: .whitespacesAndNewlines))
+                            }
                         }
                     }
                     ForEach(device.links, id: \.file) { l in
                         if l.addon == Device.amnezia {
                             Button("Show AmneziaWG Profile in Finder") { Outside.reveal([l.file]) }
-                        } else if let link = try? String(contentsOf: l.file, encoding: .utf8) {
+                        } else {
                             Button("Copy \(portLabel(l.addon)) Link") {
-                                Outside.copy(link.trimmingCharacters(in: .whitespacesAndNewlines))
+                                if let link = try? String(contentsOf: l.file, encoding: .utf8) {
+                                    Outside.copy(link.trimmingCharacters(in: .whitespacesAndNewlines))
+                                }
                             }
                         }
                     }
                     Button("Subscription Address…") { m.subscriptionTarget = SubscriptionTarget(server: m.server, device: device.name) }
                     Button("One-Time Setup Link…") { m.open(.setupLink, device.name) }
+                    Button("Lost Device — Revoke & Re-issue…", role: .destructive) {
+                        m.lostDeviceTarget = SubscriptionTarget(server: m.server, device: device.name)
+                    }
                     if device.ovpn != nil || device.wg != nil {
                         Button("Make China-Direct Profiles…") { m.open(.split, device.name) }
                     }
@@ -1226,6 +1428,7 @@ struct ContentView: View {
         }
         .sheet(item: $m.qrDevice) { QRSheet(device: $0).environmentObject(m) }
         .sheet(item: $m.subscriptionTarget) { SubscriptionSheet(target: $0).environmentObject(m) }
+        .sheet(item: $m.lostDeviceTarget) { LostDeviceSheet(server: $0.server, device: $0.device).environmentObject(m) }
         // on its own view: many .sheet modifiers on one view don't all present
         .background(Color.clear.sheet(item: $m.limitTarget) { LimitSheet(target: $0).environmentObject(m) })
         .background(Color.clear.sheet(item: $m.portsTarget) { ChangePortsSheet(server: $0.server).environmentObject(m) })
@@ -1248,7 +1451,7 @@ struct ContentView: View {
         })
         // demo mode only (VPNSYNC_HOME): switch tabs from outside, for screenshots without clicking
         .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("local.vpnsync.demo.tab"))) { n in
-            guard ProcessInfo.processInfo.environment["VPNSYNC_HOME"] != nil, let t = n.object as? String else { return }
+            guard isDemo, let t = n.object as? String else { return }
             switch t { case "traffic": tab = .traffic; case "activity": tab = .activity; default: tab = .devices }
         }
         .alert(serviceTitle, isPresented: Binding(
@@ -1403,6 +1606,7 @@ struct ContentView: View {
                                 Toggle(s, isOn: Binding(get: { s == m.server }, set: { if $0 { m.selectServer(s) } }))
                             }
                             Divider()
+                            Button("All Servers Overview…") { m.showFleet = true }
                             Button("Add Server…") { m.showAddServer = true }
                             Button("Manage Servers…") { m.showServers = true }
                             Divider()
@@ -1444,22 +1648,19 @@ struct ContentView: View {
                 }
             }
             Spacer(minLength: 12)
-            VStack(alignment: .trailing, spacing: 12) {
-                HStack(spacing: 10) {
-                    SettingsButton()
-                    StatusPill(status: m.status)
+            HStack(spacing: 10) {
+                SettingsButton()
+                Button { Task { await m.sync() } } label: {
+                    StatusPill(status: m.status, busy: m.busy, interactive: !m.busy && !m.server.isEmpty)
                 }
-                HStack(spacing: 8) {
-                    if m.busy { ProgressView().controlSize(.small) }
-                    Button { Task { await m.check() } } label: { Label("Check", lucide: "search") }
-                        .glassButton()
-                        .disabled(m.busy || m.server.isEmpty)
-                        .help("Compares \(m.server)'s profiles with the ones on your Desktop and says what Sync would change. Changes nothing.")
-                    Button { Task { await m.sync() } } label: { Label("Sync Now", lucide: "refresh-cw") }
-                        .glassButton(prominent: true)
-                        .help("Updates the profiles for a new IP on the server, then copies every profile to your Desktop and updates OpenVPN Connect.")
-                        .keyboardShortcut("r", modifiers: .command)
-                        .disabled(m.busy || m.server.isEmpty)
+                .buttonStyle(.plain)
+                .disabled(m.busy || m.server.isEmpty)
+                .keyboardShortcut("r", modifiers: .command)
+                .help("Updates the profiles for a new IP on the server, then copies every profile to your Desktop and updates OpenVPN Connect.")
+                .accessibilityLabel("Sync Now")
+                .contextMenu {
+                    Button("Sync Now") { Task { await m.sync() } }
+                    Button("Check") { Task { await m.check() } }
                 }
             }
         }
@@ -1647,6 +1848,12 @@ struct ContentView: View {
             if let p = m.pendingQR { m.pendingQR = nil; m.qrDevice = p }
         }) { AddDeviceSheet().environmentObject(m) }
         .sheet(isPresented: $m.showBatchAdd) { BatchAddSheet().environmentObject(m) }
+        .sheet(isPresented: $m.showGuestPass) { GuestPassSheet().environmentObject(m) }
+        .sheet(isPresented: $m.showMultiLinks) { MultiServerLinksSheet().environmentObject(m) }
+        .sheet(isPresented: $m.showFleet) { FleetSheet().environmentObject(m) }
+        .sheet(isPresented: $m.showRestore) { RestoreSheet().environmentObject(m) }
+        .sheet(isPresented: $m.showProvision) { ProvisionSheet().environmentObject(m) }
+        .sheet(isPresented: $m.showAudit) { SecurityAuditSheet().environmentObject(m) }
     }
 
     /// Devices on the selected server with a usage limit or a pause.
@@ -1665,15 +1872,14 @@ struct ContentView: View {
     /// "2 usage limits, 1 paused, 1 at 80% or more" (the warning level) over the device list, with a filter.
     @ViewBuilder private var limitBar: some View {
         if let u = m.usage, !limitNames.isEmpty, !m.selecting {
-            let near = u.limits.filter { n, l in
-                u.paused[n] == nil && (l.tightest(u.usage[n] ?? DeviceUsage())?.fraction ?? 0) >= (usageWarnFraction ?? .infinity)
-            }.count
-            let parts = [u.limits.isEmpty ? nil : (u.limits.count == 1 ? String(localized: "1 usage limit") : String(localized: "\(u.limits.count) usage limits")),
-                         u.paused.isEmpty ? nil : String(localized: "\(u.paused.count) paused"),
-                         near == 0 ? nil : String(localized: "\(near) at \(m.warnAt)% or more")].compactMap { $0 }
+            let attn = u.limitAttention(warn: usageWarnFraction)
+            let totalLimits = u.limits.count + u.personLimits.count
+            let parts = [totalLimits == 0 ? nil : (totalLimits == 1 ? String(localized: "1 usage limit") : String(localized: "\(totalLimits) usage limits")),
+                         attn.paused == 0 ? nil : String(localized: "\(attn.paused) paused"),
+                         attn.near == 0 ? nil : String(localized: "\(attn.near) at \(m.warnAt)% or more")].compactMap { $0 }
             HStack(spacing: 8) {
                 LucideIcon("gauge", size: 13)
-                    .foregroundStyle(u.paused.isEmpty && near == 0 ? Color.secondary : Color.orange)
+                    .foregroundStyle(attn.paused == 0 && attn.near == 0 ? Color.secondary : Color.orange)
                 Text(parts.joined(separator: clauseSep)).font(.callout).monospacedDigit()
                 Spacer(minLength: 8)
                 Button(limitedOnly ? "Show All Devices" : "Show Only These") {
@@ -1718,12 +1924,13 @@ struct ContentView: View {
         }
     }
 
-    /// The rarer things: several devices at once, people, the folder.
+    /// The rarer things: several devices at once, guest pass, people, the folder.
     private var moreMenu: some View {
         Menu {
+            Button("Guest Pass…") { m.showGuestPass = true }
             Button("Batch Add…") { m.showBatchAdd = true }
             Button("Batch Remove…") { m.selection = []; m.selecting = true }
-                .disabled(m.devices.isEmpty)
+                .disabled(rows.isEmpty)
             Divider()
             PeopleMenuItems()
             if let f = m.folder {
@@ -1816,6 +2023,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let m = Model.shared { openPanelPreviewIfRequested(m); openSheetPreviewIfRequested(m) }
         }
     }
+    @MainActor static var relaunchOnTerminate = false
     /// Quitting mid-operation would cut a sync, add or remove off halfway: ask first. This covers
     /// ⌘Q, the menu bar's Quit and Settings' language restart.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -1825,10 +2033,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         a.informativeText = String(localized: "A command is still running on a server. Quitting now stops it halfway, which can leave profiles or the server half-changed.")
         a.addButton(withTitle: String(localized: "Keep Working"))
         a.addButton(withTitle: String(localized: "Quit Anyway"))
-        return a.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+        if a.runModal() == .alertSecondButtonReturn { return .terminateNow }
+        MainActor.assumeIsolated { Self.relaunchOnTerminate = false }
+        return .terminateCancel
     }
     func applicationWillTerminate(_ notification: Notification) {
-        MainActor.assumeIsolated { Model.shared?.stopMonitoring() }   // don't leave the SSH watcher running
+        MainActor.assumeIsolated {
+            Model.shared?.stopMonitoring()   // don't leave the SSH watcher running
+            if Self.relaunchOnTerminate {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/bin/sh")
+                p.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", Bundle.main.bundleURL.path]
+                try? p.run()
+            }
+        }
     }
 }
 

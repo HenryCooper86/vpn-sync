@@ -17,25 +17,57 @@ struct DataAllowance: Equatable {
     static let gib = 1_073_741_824.0
     var used: Int64 { outOnly ? outBytes : inBytes + outBytes }
     var allowanceBytes: Double { allowanceGB * Self.gib }
+    /// Even daily pace across the UTC billing month (bytes/day).
+    var dailyBudget: Double {
+        let (start, end) = Self.month(updated)
+        let days = max(end.timeIntervalSince(start) / 86400, 1)
+        return allowanceBytes / days
+    }
     /// Where the month ends up at the current rate.
     var projected: Int64 { used + Int64(Double(rate) * max(monthEnd.timeIntervalSince(updated), 0) / 3600) }
     var fraction: Double { allowanceBytes > 0 ? Double(used) / allowanceBytes : 0 }
     var projectedFraction: Double { allowanceBytes > 0 ? Double(projected) / allowanceBytes : 0 }
+
+    /// Normalized bar segments (0...1) for rendering usage and projection against the allowance.
+    struct BarMetrics: Equatable {
+        let scale: Double
+        let usedFraction: Double
+        let inFraction: Double
+        let outFraction: Double
+        let projectedFraction: Double
+    }
+
+    var barMetrics: BarMetrics {
+        let scale = max(1, projectedFraction, fraction)
+        let denom = allowanceBytes * scale
+        guard denom > 0 else {
+            return BarMetrics(scale: 1, usedFraction: 0, inFraction: 0, outFraction: 0, projectedFraction: 0)
+        }
+        return BarMetrics(
+            scale: scale,
+            usedFraction: max(0, fraction / scale),
+            inFraction: max(0, Double(inBytes) / denom),
+            outFraction: max(0, Double(outBytes) / denom),
+            projectedFraction: max(0, projectedFraction / scale)
+        )
+    }
 
     enum Level: String { case fine, heading, over }
     /// over: past the allowance; heading: on course to pass 90% of it by the month's end.
     var level: Level { fraction >= 1 ? .over : projectedFraction >= 0.9 ? .heading : .fine }
 
     var allowanceText: String { formatBytes(Int64(allowanceBytes)) }
-    /// "Dec 1"
-    var endText: String { monthEnd.formatted(.dateTime.month(.abbreviated).day()) }
+    /// "Dec 1" (in UTC, matching the server's billing month)
+    var endText: String {
+        monthEnd.formatted(Date.FormatStyle(timeZone: TimeZone(identifier: "UTC")!).month(.abbreviated).day())
+    }
 
     var summary: String {
         let pct = Int((fraction * 100).rounded())
         let head = String(localized: "\(formatBytes(used)) of \(allowanceText) used this month (\(pct)%).")
         switch level {
-        case .over: return head + " " + String(localized: "Data out over the allowance is billed per GB until \(endText).")
-        default: return head + " " + String(localized: "At this rate about \(formatBytes(projected)) by \(endText).")
+        case .over: return sentences(head, String(localized: "Data out over the allowance is billed per GB until \(endText)."))
+        default: return sentences(head, String(localized: "At this rate about \(formatBytes(projected)) by \(endText)."))
         }
     }
 

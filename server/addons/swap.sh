@@ -23,10 +23,13 @@ install)
 		[[ "$free" =~ ^[0-9]+$ ]] && (( free + left >= MB + 1024 )) || { echo "a 1 GB swap file wants 2 GB of free disk; there's ${free:-?} MB" >&2; exit 1; }
 	fi
 	# (from here vpn-addon runs uninstall when anything fails)
-	mkdir -p "$ADDON_DIR/swap"
+	mkdir -p "$ADDON_DIR/swap"; chmod 700 "$ADDON_DIR/swap"
 	# (one that an install which was cut off left on is kept: turning it off may need memory there isn't)
 	if ! ours_on; then
 		rm -f "$FILE"
+		# disable copy-on-write on btrfs (Fedora default) before writing blocks
+		( umask 077; : > "$FILE" )
+		command -v chattr >/dev/null && chattr +C "$FILE" 2>/dev/null || true
 		# written out, not just reserved: a file with holes can't be swap on every file system
 		( umask 077; dd if=/dev/zero of="$FILE" bs=1M count="$MB" status=none ) || { echo "the swap file couldn't be written" >&2; exit 1; }
 		chmod 600 "$FILE"

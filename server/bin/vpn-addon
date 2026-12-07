@@ -256,10 +256,10 @@ custom)
 	name="" kind="" ports="" units=()
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
-			--name) name="${2:-}"; shift ;;
-			--kind) kind="${2:-}"; shift ;;
-			--ports) ports="${2:-}"; shift ;;
-			--unit) [[ "${2:-}" =~ ^[A-Za-z0-9@_.:-]+$ ]] || die "--unit: a systemd unit name"; units+=("$2"); shift ;;
+			--name) [[ $# -ge 2 ]] || die "missing value for $1"; name="$2"; shift ;;
+			--kind) [[ $# -ge 2 ]] || die "missing value for $1"; kind="$2"; shift ;;
+			--ports) [[ $# -ge 2 ]] || die "missing value for $1"; ports="$2"; shift ;;
+			--unit) [[ $# -ge 2 && "$2" =~ ^[A-Za-z0-9@_.:-]+$ ]] || die "--unit: a systemd unit name"; units+=("$2"); shift ;;
 			*) die "unknown option: $1" ;;
 		esac
 		shift

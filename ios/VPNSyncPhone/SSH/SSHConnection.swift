@@ -36,9 +36,9 @@ final class SSHConnection: @unchecked Sendable {
 
     var isActive: Bool { !closed.withLock { $0 } && channel.isActive && (jump?.isActive ?? true) }
 
-    /// It stopped answering while it was open, or was cut off within a minute: what a network that
+    /// It stopped answering while it was open, or was cut off within a minute (not closed locally): what a network that
     /// blocks it looks like.
-    var lookedBlocked: Bool { silent.withLock { $0 } || (!isActive && Date().timeIntervalSince(opened) < 60) }
+    var lookedBlocked: Bool { silent.withLock { $0 } || (!closed.withLock { $0 } && !isActive && Date().timeIntervalSince(opened) < 60) }
 
     private func closeSilent() {
         silent.withLock { $0 = true }
@@ -57,8 +57,15 @@ final class SSHConnection: @unchecked Sendable {
     /// What went wrong during the handshake, so errors say "host key" or "key not accepted"
     /// instead of "connection closed".
     final class Checks: @unchecked Sendable {
-        var hostKeyMismatch = false
-        var authExhausted = false
+        private let state = OSAllocatedUnfairLock(initialState: (hostKeyMismatch: false, authExhausted: false))
+        var hostKeyMismatch: Bool {
+            get { state.withLock { $0.hostKeyMismatch } }
+            set { state.withLock { $0.hostKeyMismatch = newValue } }
+        }
+        var authExhausted: Bool {
+            get { state.withLock { $0.authExhausted } }
+            set { state.withLock { $0.authExhausted = newValue } }
+        }
         func explain(_ error: Error) -> Error {
             if hostKeyMismatch { return SSHError.hostKeyMismatch }
             if authExhausted { return SSHError.authFailed }
@@ -81,7 +88,7 @@ final class SSHConnection: @unchecked Sendable {
         }
     }
 
-    static func connect(_ e: SSHEndpoint, timeout: TimeAmount = .seconds(8)) async throws -> SSHConnection {
+    static func connect(_ e: SSHEndpoint, timeout: TimeAmount = .seconds(12)) async throws -> SSHConnection {
         let checks = Checks()
         let handler = try sshHandler(e, checks: checks), ear = Ear()
         let bootstrap = ClientBootstrap(group: group)
@@ -93,12 +100,19 @@ final class SSHConnection: @unchecked Sendable {
                 }
             }
         do {
-            return try await ready(bootstrap.connect(host: e.host, port: e.port).get(), jump: nil, port: e.port, checks: checks, ear: ear, timeout: timeout)
+            let fut = bootstrap.connect(host: e.host, port: e.port)
+            let ch = try await withTaskCancellationHandler {
+                try await fut.get()
+            } onCancel: {
+                fut.whenSuccess { $0.close(promise: nil) }
+            }
+            if Task.isCancelled { ch.close(promise: nil); throw CancellationError() }
+            return try await ready(ch, jump: nil, port: e.port, checks: checks, ear: ear, timeout: timeout)
         } catch { throw checks.explain(error) }
     }
 
     /// Connects to `e` (a private address) through an open connection to a jump server.
-    static func connect(_ e: SSHEndpoint, through jump: SSHConnection, timeout: TimeAmount = .seconds(8)) async throws -> SSHConnection {
+    static func connect(_ e: SSHEndpoint, through jump: SSHConnection, timeout: TimeAmount = .seconds(12)) async throws -> SSHConnection {
         let checks = Checks()
         let handler = try sshHandler(e, checks: checks), ear = Ear()
         let target = SSHChannelType.DirectTCPIP(targetHost: e.host, targetPort: e.port,
@@ -112,7 +126,7 @@ final class SSHConnection: @unchecked Sendable {
         } catch { throw checks.explain(error) }
     }
 
-    private static func sshHandler(_ e: SSHEndpoint, checks: Checks) throws -> (ByteBufferAllocator) -> NIOSSHHandler {
+    private static func sshHandler(_ e: SSHEndpoint, checks: Checks) throws -> @Sendable (ByteBufferAllocator) -> NIOSSHHandler {
         guard let pinned = try? NIOSSHPublicKey(openSSHPublicKey: e.hostKey) else { throw SSHError.badPinnedKey }
         let key = NIOSSHPrivateKey(ed25519Key: e.key), user = e.user
         return { alloc in
@@ -142,25 +156,27 @@ final class SSHConnection: @unchecked Sendable {
     /// after `timeout` (or `openPatience` of silence) it gives up, and closes this connection too if
     /// `closing` and nothing came from the server meanwhile.
     private func openChannel(_ type: SSHChannelType, timeout: TimeAmount, closing: Bool = true,
-                             _ setUp: @escaping (Channel) throws -> Void) async throws -> Channel {
+                             _ setUp: @escaping @Sendable (Channel) throws -> Void) async throws -> Channel {
         let ch = channel, loop = ch.eventLoop
         let promise = loop.makePromise(of: Channel.self), result = loop.makePromise(of: Channel.self)
+        final class OpenState: @unchecked Sendable { var finished = false; var timer: Scheduled<Void>? }
+        let state = OpenState()
         loop.execute {
             let start = NIODeadline.now(), deadline = start + timeout
-            var finished = false, timer: Scheduled<Void>?
-            func arm(_ at: NIODeadline) {
-                timer = loop.scheduleTask(deadline: at) {
+            @Sendable func arm(_ at: NIODeadline) {
+                state.timer = loop.scheduleTask(deadline: at) {
+                    guard !state.finished else { return }
                     // still hearing from it: busy (a big upload), not gone
                     if at < deadline, self.ear.last > at - Self.openPatience { arm(min(deadline, at + Self.openPatience)); return }
-                    finished = true
+                    state.finished = true
                     result.fail(SSHError.timeout)
                     if closing, self.ear.last <= start { self.closeSilent() }
                 }
             }
             arm(min(deadline, start + Self.openPatience))
             promise.futureResult.whenComplete { r in
-                timer?.cancel()
-                if !finished { result.completeWith(r) }
+                state.timer?.cancel()
+                if !state.finished { result.completeWith(r) }
                 else if case .success(let late) = r { late.close(promise: nil) }
             }
             do {
@@ -170,7 +186,16 @@ final class SSHConnection: @unchecked Sendable {
                 }
             } catch { promise.fail(error) }
         }
-        return try await result.futureResult.get()
+        return try await withTaskCancellationHandler {
+            try await result.futureResult.get()
+        } onCancel: {
+            loop.execute {
+                state.finished = true
+                state.timer?.cancel()
+                result.fail(CancellationError())
+            }
+            promise.futureResult.whenSuccess { $0.close(promise: nil) }
+        }
     }
 
     /// Runs a command and returns everything it printed. `stdin` is sent and then closed.
@@ -242,18 +267,19 @@ final class SSHConnection: @unchecked Sendable {
                 if now - state.last > limit { done.fail(SSHError.timeout); self.closeSilent() }
                 else if let ask, !state.asking, now - state.last > ask, now - self.ear.last > ask {
                     state.asking = true
-                    Task {
+                    state.probe = Task {
                         let answer = try? await self.run("true", timeout: .seconds(6))
                         loop.execute {
                             state.asking = false
-                            guard answer == nil, self.ear.last < now else { return }
+                            state.probe = nil
+                            guard !Task.isCancelled, !self.closed.withLock({ $0 }), (answer?.code ?? -1) < 0, self.ear.last < now else { return }
                             done.fail(SSHError.timeout); self.closeSilent()
                         }
                     }
                 }
             }
         }
-        defer { timer?.cancel(); watch?.cancel() }
+        defer { timer?.cancel(); watch?.cancel(); loop.execute { state.probe?.cancel(); state.probe = nil } }
         child.setOption(ChannelOptions.allowRemoteHalfClosure, value: true).flatMap {
             child.triggerUserOutboundEvent(SSHChannelRequestEvent.ExecRequest(command: command, wantReply: true))
         }.flatMap { () -> EventLoopFuture<Void> in
@@ -278,7 +304,7 @@ final class SSHConnection: @unchecked Sendable {
     }
 
     /// One command's progress. Used on the channel's event loop only.
-    private final class ExecState: @unchecked Sendable { var sent = false; var asking = false; var last = NIODeadline.now() }
+    private final class ExecState: @unchecked Sendable { var sent = false; var asking = false; var last = NIODeadline.now(); var probe: Task<Void, Never>? }
 }
 
 /// When the server last sent anything on a connection. Used on the channel's event loop only.
@@ -334,7 +360,7 @@ private final class PinnedHostKey: NIOSSHClientServerAuthenticationDelegate {
 
 /// One remote command: forwards stdout/stderr, records the exit status, completes `done` when
 /// the channel closes.
-private final class ExecHandler: ChannelInboundHandler {
+private final class ExecHandler: ChannelInboundHandler, @unchecked Sendable {
     typealias InboundIn = SSHChannelData
     let onOut: (Data) -> Void, onErr: (Data) -> Void, onExit: (Int) -> Void
     let done: Once

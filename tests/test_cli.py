@@ -8,7 +8,7 @@ On a Mac and on Linux. On Linux the stand-ins are those of what Linux has instea
 notify-send and systemctl; what is about the Mac's own apps is skipped there (the skips say so), and class Linux has the tests
 of what only Linux does.
 """
-import bisect, datetime, fcntl, ipaddress, json, os, pty, random, re, select, shutil, struct, subprocess, sys, tempfile, termios, time, unittest
+import bisect, codecs, datetime, fcntl, ipaddress, json, os, pty, random, re, select, shutil, struct, subprocess, sys, tempfile, termios, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LINUX = sys.platform.startswith("linux")
@@ -758,11 +758,11 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
                                (("cloud", "list", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]), (("cloud", "stop", ""), ["home", "tokyo"]), (("cloud", "stop", "tokyo", ""), ["--dry-run", "--keep-ports", "--yes"]),
                                (("server", "edit", "tokyo", "--provider", ""), ["digitalocean", "hetzner", "none", "vultr"]),
                                (("sub", "tokyo", "push", "phone", ""), ["home", "tokyo"]), (("service", "tokyo", "all", ""), ["restart", "start", "status", "stop"]),
-                               (("--ip", ""), []), (("help", ""), []), (("completion", ""), ["zsh"]),
+                               (("--ip", ""), []), (("help", ""), []), (("completion", ""), ["bash", "install", "zsh"]),
                                # (--yes wherever a command may change a provider's firewall that guards other servers too)
                                (("ports", "open", "tokyo", ""), ["--yes"]), (("ports", "set", "tokyo", "wireguard", "51999", ""), ["--yes"]), (("ports", "fallback", "tokyo", "off", ""), ["--yes"]),
-                               (("reality", "tokyo", "xhttp", ""), ["on"]), (("reality", "tokyo", "xhttp", "on", ""), ["--yes"]),
-                               (("addon", "tokyo", "install", "bbr", ""), ["--port", "--yes"]), (("addon", "tokyo", "custom", "x", ""), ["--file", "--kind", "--name", "--ports", "--unit", "--url", "--yes"]),
+                               (("reality", "tokyo", "xhttp", ""), ["off", "on"]), (("reality", "tokyo", "xhttp", "on", ""), ["--yes"]),
+                               (("addon", "tokyo", "install", "bbr", ""), ["--no-snapshot", "--port", "--yes"]), (("addon", "tokyo", "custom", "x", ""), ["--file", "--kind", "--name", "--no-snapshot", "--ports", "--unit", "--url", "--yes"]),
                                (("addon", "tokyo", "hop", "hysteria2", "on", ""), ["--yes"]), (("sub", "tokyo", "on", ""), ["--accept-tos", "--yes"]), (("ssh-port", "tokyo", "on", ""), ["--yes"]),
                                (("restore", "tokyo", "f", ""), ["--no-snapshot", "--replace", "--yes"]), (("server", "install", "tokyo", ""), ["--client", "--dns", "--no-openvpn", "--no-wireguard",
                                 "--openvpn-port", "--openvpn-proto", "--reality", "--reality-port", "--wireguard-port", "--yes"])):
@@ -3627,12 +3627,13 @@ class Term:
         if self.pid == 0: os.chdir(test.home); os.execve("/bin/bash", ["/bin/bash", CLI, *args], env)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         self.raw, self.seen, self.test = "", 0, test
+        self.dec = codecs.getincrementaldecoder("utf-8")("replace")
 
     def read(self, wait):
         if select.select([self.fd], [], [], wait)[0]:
             try: new = os.read(self.fd, 65536)
             except OSError: new = b""
-            if new: self.raw += new.decode("utf-8", "replace"); return True
+            if new: self.raw += self.dec.decode(new); return True
             time.sleep(min(wait, 0.05))       # it has ended: nothing more comes
         return False
 
@@ -3941,7 +3942,7 @@ class Taken(CLI_):
         word = {"<ADDRESS>": "203.0.113.9", "<DAY>": "2027-01-31", "<DEVICE>": "tv", "<FILE>": f, "<HOST>": "203.0.113.5", "<HOURS>": "1-5 07:00-22:00", "<ID>": "hysteria2",
                 "<IP>": "203.0.113.9", "<NAME>": "mine", "<NAMES>": "tv9", "<NEW>": "kyoto", "<OTHER_SERVER>": "osaka", "<PERSON>": "Alex", "<PORT>": "1194", "<TEXT>": "Desk",
                 "<VPN>": "openvpn", "SERVER": "tokyo", "DEVICE": "tv", "[FROM-TO]": "20000-30000", "[N]": "5", "[NAME_THERE]": "tv", "[PORT]": "1194", "[REASON]": "manual",
-                "[tcp|udp]": "udp", "[VPN]": "openvpn"}
+                "[tcp|udp]": "udp", "[VPN]": "openvpn", "[DOMAIN]": "example.com"}
         value = {"SIZE": "1GB", "PORT": "1194", "NAME": "tv", "N": "3", "1-7": "1", "MBIT": "5", "FILE": f, "DIR": d, "HOST": "203.0.113.5", "SERVERS": "osaka", "SECONDS": "5",
                  "SERVER": "osaka", "IP": "10.0.0.5", "PORTS": "udp 9000", "REGION": "ap-northeast-1", "UNIT": "x.service", "URL": "https://example.com/x.sh", "USER": "ubuntu"}
         rc, out = self.run_cli("tui", "--plan"); self.assertEqual(rc, 0, out); ran = 0
@@ -4041,7 +4042,7 @@ class Taken(CLI_):
         for n in sorted(os.listdir(app)):
             if n.endswith(".swift") and n != "make-icon.swift":
                 for o in set(re.findall(r'"(--[a-z][a-z-]+)"', MacApp.code(self.get(os.path.join(app, n))))):
-                    if o not in ("--probe", "--export", "--no-ssh", "--running", "--quit", "--token"): self.assertIn(o, options, "%s says %s" % (n, o))
+                    if o not in ("--probe", "--export", "--no-ssh", "--running", "--quit", "--token", "--nc"): self.assertIn(o, options, "%s says %s" % (n, o))
 
 
 class MacApp(unittest.TestCase):
@@ -4050,6 +4051,7 @@ class MacApp(unittest.TestCase):
     OTHERWISE = {
         "tui": (r"exec '.*' tui", "Tools → Open Menus in Terminal starts it"),
         "app": (r'Button\("Quit"\) \{ NSApp\.terminate\(nil\) \}', "it is the app: its Quit, and Open VPN Sync in the menu bar"),
+        "web": (r"struct MenuBarPanel", "localhost web dashboard for Linux/terminal users; Mac users have the native app"),
         "prefs": (r'@AppStorage\("appearance"\)', "Settings → Appearance, the chart's Units, Group by Person, and Pin and Device Type on each device: the same saved choices"),
         "live": (r'\["watch"', "the Live view, from vpn-sync watch"),
         "events": (r"func post\(_ e: LiveEvent", "its notifications and the list of what happened, from the same stream"),
@@ -4059,7 +4061,6 @@ class MacApp(unittest.TestCase):
         "traffic": (r"struct Sparkline", "the charts, from the same snapshots"),
         "show": (r"NSWorkspace\.shared\.(open|activateFileViewerSelecting)", "QR codes, links and Show in Finder on each device"),
         "limits": (r'\["usage", s, "--raw"\]', "Settings → Limits, from vpn-sync usage"),
-        "pause": (r'pause \? "pause" : "resume"', "run as one of two words"),
         "resume": (r'pause \? "pause" : "resume"', "run as one of two words"),
     }
     # An option the app never passes: what it has in its place, or None and why.
@@ -4350,6 +4351,42 @@ class Linux(CLI_):
         rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  vpn-sync 1.7.0\n", out)
         rc, out = self.run_cli("doctor", more=dict(self.DOCTOR, PATH=self.path_without("curl"))); self.assertIn("curl is missing: apt install curl, or dnf install curl", out)
         self.assertFalse(os.path.exists(self.conf + "/secrets"))
+
+
+class RoadmapRegressions(CLI_):
+    def test_completion_bash(self):
+        rc, out = self.run_cli("completion", "bash"); self.assertEqual(rc, 0, out)
+        self.assertIn("_vpn_sync_bash", out); self.assertIn("complete -o default -F _vpn_sync_bash vpn-sync", out)
+        chk = subprocess.run(["bash", "-n"], input=out, text=True, capture_output=True)
+        self.assertEqual(chk.returncode, 0, chk.stderr)
+
+    def test_backups_skip_whitespace_and_empty(self):
+        self.server("tokyo"); self.server("home")
+        rc, out = self.run_cli("backups", "set", "--skip", " tokyo , home "); self.assertEqual(rc, 0, out)
+        rc, out = self.run_cli("backups", "set", "--skip", "tokyo,,home"); self.assertEqual(rc, 1)
+        rc, out = self.run_cli("backups", "set", "--skip", " , "); self.assertEqual(rc, 1)
+
+    def test_server_lightsail_instance_flag(self):
+        self.server("tokyo")
+        rc, out = self.run_cli("server", "edit", "tokyo", "--region", "ap-northeast-1", "--instance", "MyLightsail-1")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("LIGHTSAIL_INSTANCE=MyLightsail-1", self.get(self.conf + "/tokyo.conf"))
+        rc, out = self.run_cli("server", "edit", "tokyo", "--instance", "none"); self.assertEqual(rc, 0, out)
+        self.assertIn("LIGHTSAIL_INSTANCE=tokyo", self.get(self.conf + "/tokyo.conf"))
+        rc, out = self.run_cli("server", "edit", "tokyo", "--instance", "bad name!"); self.assertEqual(rc, 1)
+
+    def test_online_replays_openvpn_events(self):
+        self.server("tokyo")
+        snap = "SNAPSHOT\t1000\nOVPNTIME\t950\nOVPN\tphone\t1.2.3.4\t10.8.0.2\t1\t1\t900\t-\nEVENT\t960\topenvpn\tphone\tdisconnected\t1.2.3.4\nEVENT\t970\topenvpn\tlaptop\tconnected\t5.6.7.8\nEVENT\t940\topenvpn\tignored\tconnected\t9.9.9.9\nEND\n"
+        self.ssh([["vpn-status", 0, snap]])
+        rc, out = self.run_cli("online", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("1 device online", out)
+
+    def test_homebrew_bundle_wrapper_doctor(self):
+        bundle = os.path.join(self.tmp.name, "brew-bundle")
+        os.makedirs(bundle + "/lib"); self.put(bundle + "/lib/VERSION", "1.7.0\n")
+        rc, out = self.run_cli("doctor", more={"VPN_SYNC_BUNDLE": bundle, "VPNSYNC_NO_LATEST": "1"})
+        self.assertIn("ok  vpn-sync 1.7.0", out)
 
 
 if __name__ == "__main__":

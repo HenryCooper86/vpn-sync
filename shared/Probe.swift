@@ -34,7 +34,10 @@ struct ProbeKeys: Equatable {
     /// "-----BEGIN OpenVPN Static key V1-----" hex lines -> 256 bytes.
     static func staticKey(_ file: Data) -> Data? {
         guard let text = String(data: file, encoding: .utf8) else { return nil }
-        let hex = text.split(separator: "\n").filter { !$0.hasPrefix("#") && !$0.hasPrefix("-----") }.joined()
+        let hex = text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("#") && !$0.hasPrefix("-----") }
+            .joined()
         var out = Data(); var i = hex.startIndex
         while i < hex.endIndex, let j = hex.index(i, offsetBy: 2, limitedBy: hex.endIndex), let b = UInt8(hex[i..<j], radix: 16) {
             out.append(b); i = j
@@ -73,7 +76,49 @@ struct ProbeReport: Equatable {
             switch p.result { case .noAnswer, .refused: return true; default: return false }   // "not checked" isn't blocked
         } : []
     }
-    func result(_ vpn: String, _ port: Int) -> ProbeResult? { probes.first { $0.vpn == vpn && $0.port == port }?.result }
+
+    /// Lowest answered round-trip time in milliseconds (preferring VPN ports over SSH).
+    var bestLatencyMs: Int? {
+        let vpnTimes = probes.compactMap { p -> Int? in
+            guard p.vpn != "ssh", case .answered(let ms) = p.result else { return nil }
+            return ms
+        }
+        if let best = vpnTimes.min() { return best }
+        return probes.compactMap { if case .answered(let ms) = $0.result { return ms }; return nil }.min()
+    }
+
+    /// Answered VPN probes (excluding SSH).
+    var openVPNCount: Int {
+        probes.filter { $0.vpn != "ssh" && $0.result.ok }.count
+    }
+}
+
+/// Ranks servers for "Best Server Right Now" from live reachability probes:
+/// reachable with open VPN ports first, fewest blocked ports, then lowest latency.
+struct ServerRank: Identifiable, Equatable {
+    let server: String
+    let latencyMs: Int?
+    let openVPNs: Int
+    let blocked: Int
+    let reachable: Bool
+    var id: String { server }
+
+    static func rank(_ reports: [(server: String, report: ProbeReport?)]) -> [ServerRank] {
+        reports.map { item in
+            guard let r = item.report else {
+                return ServerRank(server: item.server, latencyMs: nil, openVPNs: 0, blocked: 0, reachable: false)
+            }
+            return ServerRank(server: item.server, latencyMs: r.bestLatencyMs, openVPNs: r.openVPNCount, blocked: r.silent.count, reachable: r.anyAnswered)
+        }.sorted { a, b in
+            if a.reachable != b.reachable { return a.reachable }
+            let aHasVPN = a.openVPNs > 0, bHasVPN = b.openVPNs > 0
+            if aHasVPN != bHasVPN { return aHasVPN }
+            if a.blocked != b.blocked { return a.blocked < b.blocked }
+            let al = a.latencyMs ?? Int.max, bl = b.latencyMs ?? Int.max
+            if al != bl { return al < bl }
+            return a.server.localizedStandardCompare(b.server) == .orderedAscending
+        }
+    }
 }
 
 enum Prober {
@@ -82,7 +127,7 @@ enum Prober {
         let iface = await physicalInterface()
         var out: [PortProbe] = []
         await withTaskGroup(of: PortProbe.self) { g in
-            for p in ports where p.vpn != "ssh2" {          // the way in for the apps, not a VPN
+            for p in ports where p.vpn != "ssh2" && !p.isRange {          // the way in for the apps, and hop ranges, aren't probed
                 g.addTask {
                     let r = await probe(host: host, port: p, keys: keys, iface: iface, timeout: timeout)
                     return PortProbe(vpn: p.vpn, proto: p.proto, port: p.port, result: r)
@@ -137,22 +182,27 @@ enum Prober {
 
     /// The Wi-Fi, Ethernet or cellular interface in use (not a VPN's utun).
     static func physicalInterface() async -> NWInterface? {
-        await withCheckedContinuation { (c: CheckedContinuation<NWInterface?, Never>) in
-            let m = NWPathMonitor(prohibitedInterfaceTypes: [.other, .loopback])
-            let q = DispatchQueue(label: "probe.path")
-            let once = Once()
-            m.pathUpdateHandler = { path in
-                once.run { m.cancel(); c.resume(returning: path.availableInterfaces.first { [.wifi, .wiredEthernet, .cellular].contains($0.type) }) }
+        let m = NWPathMonitor(prohibitedInterfaceTypes: [.other, .loopback])
+        let once = Once()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (c: CheckedContinuation<NWInterface?, Never>) in
+                let q = DispatchQueue(label: "probe.path")
+                m.pathUpdateHandler = { path in
+                    once.run { m.cancel(); c.resume(returning: path.availableInterfaces.first { [.wifi, .wiredEthernet, .cellular].contains($0.type) }) }
+                }
+                m.start(queue: q)
+                q.asyncAfter(deadline: .now() + 2) { once.run { m.cancel(); c.resume(returning: nil) } }
+                if Task.isCancelled { once.run { m.cancel(); c.resume(returning: nil) } }
             }
-            m.start(queue: q)
-            q.asyncAfter(deadline: .now() + 2) { once.run { m.cancel(); c.resume(returning: nil) } }
+        } onCancel: {
+            m.cancel()
         }
     }
 
-    private static func params(_ tcp: Bool, _ iface: NWInterface?) -> NWParameters {
+    private static func params(_ tcp: Bool, _ iface: NWInterface?, timeout: Double = 4) -> NWParameters {
         let p: NWParameters
         if tcp {
-            let t = NWProtocolTCP.Options(); t.connectionTimeout = 4; t.noDelay = true
+            let t = NWProtocolTCP.Options(); t.connectionTimeout = max(1, Int(timeout.rounded(.up))); t.noDelay = true
             p = NWParameters(tls: nil, tcp: t)
         } else { p = .udp }
         if let iface { p.requiredInterface = iface }
@@ -169,51 +219,68 @@ enum Prober {
 
     private static func tcp(_ host: String, _ port: Int, _ iface: NWInterface?, _ timeout: Double, send: Data?,
                             connectOnly: Bool = false, accept: @escaping @Sendable (Data) -> Bool) async -> ProbeResult {
-        await exchange(host, port, params(true, iface), timeout, send: send.map { d in { @Sendable in d } }, connectOnly: connectOnly, accept: accept)
+        await exchange(host, port, params(true, iface, timeout: timeout), timeout, send: send.map { d in { @Sendable in d } }, connectOnly: connectOnly, accept: accept)
     }
 
     /// Sent again after 1 and 2 seconds: one lost packet isn't a blocked port.
     private static func udp(_ host: String, _ port: Int, _ iface: NWInterface?, _ timeout: Double, send: @escaping @Sendable () -> Data?,
                             accept: @escaping @Sendable (Data) -> Bool) async -> ProbeResult {
-        await exchange(host, port, params(false, iface), timeout, send: send, again: [1, 2], connectOnly: false, accept: accept)
+        await exchange(host, port, params(false, iface, timeout: timeout), timeout, send: send, again: [1, 2], connectOnly: false, accept: accept)
     }
 
     private static func exchange(_ host: String, _ port: Int, _ params: NWParameters, _ timeout: Double, send: (@Sendable () -> Data?)?,
                                  again: [Double] = [], connectOnly: Bool, accept: @escaping @Sendable (Data) -> Bool) async -> ProbeResult {
-        guard let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return .failed("port") }
+        guard let rawPort = UInt16(exactly: port), rawPort > 0, let nwPort = NWEndpoint.Port(rawValue: rawPort) else { return .failed("port") }
         let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
         let q = DispatchQueue(label: "probe.\(port)")
-        return await withCheckedContinuation { (c: CheckedContinuation<ProbeResult, Never>) in
-            let once = Once()
-            var start = Date()               // of the last packet, on q
-            func finish(_ r: ProbeResult) { once.run { conn.cancel(); c.resume(returning: r) } }
-            func ms() -> Int { Int(Date().timeIntervalSince(start) * 1000) }
-            func receive() {
-                conn.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, _, err in
-                    if let data, !data.isEmpty { finish(accept(data) ? .answered(ms: ms()) : .noAnswer); return }
-                    if err != nil { finish(.noAnswer) } else { receive() }
+        let isTCP = again.isEmpty
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (c: CheckedContinuation<ProbeResult, Never>) in
+                let once = Once()
+                final class ExchangeState: @unchecked Sendable { var start = Date(); var buf = Data() }
+                let state = ExchangeState()      // mutated exclusively on serial queue q
+                @Sendable func finish(_ r: ProbeResult) { once.run { conn.cancel(); c.resume(returning: r) } }
+                @Sendable func ms() -> Int { Int(Date().timeIntervalSince(state.start) * 1000) }
+                @Sendable func receive() {
+                    conn.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, isComplete, err in
+                        if let data, !data.isEmpty {
+                            if isTCP {
+                                state.buf.append(data)
+                                if accept(state.buf) { finish(.answered(ms: ms())); return }
+                                if isComplete || err != nil || state.buf.count >= 4096 { finish(.noAnswer) } else { receive() }
+                                return
+                            }
+                            finish(accept(data) ? .answered(ms: ms()) : .noAnswer); return
+                        }
+                        if err != nil || isComplete { finish(.noAnswer) } else { receive() }
+                    }
                 }
-            }
-            @Sendable func transmit() {
-                guard let data = send?() else { return }
-                conn.send(content: data, completion: .contentProcessed { e in if let e { finish(.failed(e.localizedDescription)) } })
-            }
-            conn.stateUpdateHandler = { st in
-                switch st {
-                case .ready:
-                    if connectOnly { finish(.answered(ms: ms())); return }
-                    transmit()
-                    receive()
-                    for s in again { q.asyncAfter(deadline: .now() + s) { if !once.done { start = Date(); transmit() } } }
-                case .waiting(let e), .failed(let e):
-                    if case .posix(let code) = e, code == .ECONNREFUSED { finish(.refused) }
-                    else if case .posix(let code) = e, code == .ENETUNREACH || code == .ENETDOWN { finish(.failed(String(localized: "no network"))) }
-                    else { finish(.noAnswer) }
-                default: break
+                @Sendable func transmit() {
+                    guard let data = send?() else { return }
+                    conn.send(content: data, completion: .contentProcessed { e in if let e { finish(.failed(e.localizedDescription)) } })
                 }
+                conn.stateUpdateHandler = { st in
+                    switch st {
+                    case .ready:
+                        if connectOnly { finish(.answered(ms: ms())); return }
+                        transmit()
+                        receive()
+                        for s in again { q.asyncAfter(deadline: .now() + s) { if !once.done { state.start = Date(); transmit() } } }
+                    case .waiting(let e), .failed(let e):
+                        if case .posix(let code) = e, code == .ECONNREFUSED { finish(.refused) }
+                        else if case .posix(let code) = e, code == .ENETUNREACH || code == .ENETDOWN { finish(.failed(String(localized: "no network"))) }
+                        else { finish(.noAnswer) }
+                    case .cancelled:
+                        finish(.noAnswer)
+                    default: break
+                    }
+                }
+                conn.start(queue: q)
+                q.asyncAfter(deadline: .now() + timeout) { finish(.noAnswer) }
+                if Task.isCancelled { finish(.noAnswer) }
             }
-            conn.start(queue: q)
-            q.asyncAfter(deadline: .now() + timeout) { finish(.noAnswer) }
+        } onCancel: {
+            conn.cancel()
         }
     }
 }

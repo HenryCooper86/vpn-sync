@@ -240,13 +240,17 @@ set)
 		die "$name doesn't lead to $ip yet (this server's resolver says ${l:-nothing}, public ones ${p:-nothing}); nothing was changed: try again in a few minutes" 70
 	fi
 	echo "$name leads here"
+	# drop ddns lock before taking vpn-sync.lock, then re-take ddns lock (order: vpn-sync.lock -> vpn-ddns.lock)
+	exec 8>&-
 	take_lock
+	exec 8> "$LOCK"; flock -w 60 8 || die "dynamic DNS is being changed already" 75
 	switch "$ip" "$(printf 'provider=%s\nname=%s\ntoken=%s\nzone=%s' "$provider" "$name" "$token" "$zone")"
 	state_put "$ip" "$(date +%s)" "" "" "$ip6"
 	logger -t vpn-sync "dynamic DNS on: profiles and links use $name" 2>/dev/null || true
 	echo "dynamic DNS is on: profiles and links use $name"
 	echo "devices keep working with the profiles they have until the IP changes: each needs its new profile once"
 	after "$ip"
+	exec 8>&-
 	drop_lock ;;
 update)
 	ip=""
@@ -284,16 +288,17 @@ off)
 	[[ $# -eq 1 ]] || usage
 	name=$(ddns_name)
 	[[ -n "$name" ]] || { echo "dynamic DNS is off"; exit 0; }
+	take_lock
 	exec 8> "$LOCK"; flock -w 60 8 || die "dynamic DNS is being changed already" 75
 	ip=$(detect_ip); [[ "$ip" =~ $ipv4_re ]] || ip=$(cat /var/lib/vpn-sync/endpoint 2>/dev/null || true)
 	[[ "$ip" =~ $ipv4_re ]] || die "couldn't tell this server's public IPv4; nothing was changed" 69
-	take_lock
 	switch "$ip"
 	rm -f "$DDNS_STATE"
 	logger -t vpn-sync "dynamic DNS off: profiles and links use $ip" 2>/dev/null || true
 	echo "dynamic DNS is off: profiles and links use $ip again; $name still leads to it until you change it"
 	echo "devices keep working with the profiles they have until the IP changes: each needs its new profile once"
 	after "$ip"
+	exec 8>&-
 	drop_lock ;;
 ipv6)
 	[[ $# -eq 1 ]] || usage

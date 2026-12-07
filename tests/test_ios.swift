@@ -455,5 +455,12 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         let awg = DemoAnswers.profiles("tv", server: "Tokyo")[0]
         check("its place", ProfileFile.place(awg.file).file, "amneziawg-tv.conf")
         check("with its own keys and no WireGuard address", [awg.text.contains("Jc = 5"), awg.text.contains("10.7.0.")], [true, false])
+        // Tar negative size rejection & ProfileFile.place traversal safety
+        var negHdr = Data(count: 1024)
+        negHdr.replaceSubrange(0..<4, with: Data("a.ov".utf8))
+        negHdr.replaceSubrange(124..<126, with: Data("-1".utf8))
+        negHdr[156] = UInt8(ascii: "0")
+        check("Tar rejects negative size", (try? Tar.read(negHdr)) == nil, true)
+        check("ProfileFile.place sanitizes traversal", [ProfileFile.place("../etc/passwd").file, ProfileFile.place("..").file, ProfileFile.place(".").file, ProfileFile.place("").file], ["passwd", "", "", ""])
     }
 }

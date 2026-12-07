@@ -85,7 +85,7 @@ struct ReportIssue: Equatable, Identifiable {
         case "strangers": return String(localized: "Failed OpenVPN attempts from addresses that never said who they were: \(n). Most are scans.")
         case "fwclosed":
             let port = values.count > 2 ? "\(values[1].uppercased()) \(values[2])" : ""
-            return String(localized: "The Lightsail firewall closes \(portLabel(values.first ?? "")) (\(port)).")
+            return String(localized: "The cloud firewall closes \(portLabel(values.first ?? "")) (\(port)).")
         default: return code
         }
     }
@@ -105,7 +105,7 @@ struct ReportIssue: Equatable, Identifiable {
         case "oom" where values[safe: 1] == "fwupd":
             return String(localized: "fwupd updates hardware firmware, which a virtual server doesn't need. It can be turned off.")
         case "oom": return String(localized: "Remove an add-on, or move to a plan with more memory.")
-        case "fwclosed": return String(localized: "Allow it on the instance's Networking tab.")
+        case "fwclosed": return String(localized: "Allow it in the server's cloud firewall.")
         case "notrecording": return String(localized: "Open Set Up… for the server to update its tools.")
         default: return nil
         }
@@ -290,9 +290,22 @@ struct ReachLog {
         var time: Date
         var network: String
         var ports: [(vpn: String, proto: String, port: Int, state: String)]
-        static func == (a: Check, b: Check) -> Bool { a.time == b.time && a.network == b.network }
+        static func == (a: Check, b: Check) -> Bool {
+            a.time == b.time && a.network == b.network
+                && a.ports.count == b.ports.count
+                && zip(a.ports, b.ports).allSatisfy { $0.vpn == $1.vpn && $0.proto == $1.proto && $0.port == $1.port && $0.state == $1.state }
+        }
     }
     static let keep: TimeInterval = 7 * 86_400
+
+    /// A collision-free, filesystem-safe stem for a server name.
+    static func safeFileName(_ name: String) -> String {
+        let allSafe = !name.isEmpty && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+        if allSafe { return name }
+        let prefix = String(name.map { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") ? $0 : "_" })
+        let hex = Data(name.utf8).map { String(format: "%02x", $0) }.joined()
+        return "\(prefix)-\(hex)"
+    }
 
     static func line(_ r: ProbeReport, stopped: (String) -> Bool) -> String {
         let net = r.network.components(separatedBy: CharacterSet(charactersIn: "\t\n;,")).joined(separator: " ")
@@ -369,7 +382,7 @@ extension ConnectionReport {
     func text(server: String, device: DeviceReport?, blocked: [BlockedPeriod], checked: Int) -> String {
         var l: [String] = []
         let range = "\(from.formatted(date: .abbreviated, time: .shortened)) – \(now.formatted(date: .abbreviated, time: .shortened))"
-        func add(_ i: ReportIssue) { l.append("- " + i.text + (i.advice.map { " " + $0 } ?? "")) }
+        func add(_ i: ReportIssue) { l.append("- " + (i.advice.map { sentences(i.text, $0) } ?? i.text)) }
         if let d = device {
             l.append(String(localized: "\(d.name) on \(server): \(d.verdict.label)"))
             l.append(range)

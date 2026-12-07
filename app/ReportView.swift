@@ -11,7 +11,7 @@ struct ReportTarget: Identifiable {
 
 extension Model {
     func reachLog(_ s: String) -> ReachLog {
-        ReachLog(file: configDir.appendingPathComponent("stats").appendingPathComponent("\(s).reach.tsv"))
+        ReachLog(file: configDir.appendingPathComponent("stats").appendingPathComponent("\(ReachLog.safeFileName(s)).reach.tsv"))
     }
 
     func loadReport(_ s: String, hours: Int = 24) async -> (ConnectionReport?, String?) {

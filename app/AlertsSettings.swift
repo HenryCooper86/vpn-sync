@@ -179,7 +179,7 @@ struct AlertsSettings: View {
 
     private func load() async {
         let s = server
-        guard !s.isEmpty else { return }
+        guard !s.isEmpty else { working = false; return }
         working = true
         let (_, out) = await m.runCLI(["alerts", s, "status"], quiet: true)
         guard s == server else { return }         // another server was picked meanwhile
@@ -192,7 +192,9 @@ struct AlertsSettings: View {
         working = true; message = nil
         let s = server
         let lang = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true ? "zh-Hans" : "en"
-        func one(_ t: String) -> String { t.trimmingCharacters(in: .whitespacesAndNewlines) }
+        func one(_ t: String) -> String {
+            t.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .newlines).joined()
+        }
         let lines = kind == "telegram" ? [one(token), one(chat)] : kind == "ntfy" ? [one(address), one(token)] : [one(address)]
         let (code, out) = await m.runCLI(["alerts", s, "set", kind, "--lang", lang], input: lines.joined(separator: "\n") + "\n", quiet: true)
         working = false

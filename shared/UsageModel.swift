@@ -69,8 +69,10 @@ enum ServerDay {
     /// Noon, so the day stays the day across clock changes; nil when it isn't one.
     static func date(_ s: String) -> Date? {
         let p = s.split(separator: "-").compactMap { Int($0) }
-        guard p.count == 3, s.count == 10 else { return nil }
-        return calendar.date(from: DateComponents(year: p[0], month: p[1], day: p[2], hour: 12))
+        guard p.count == 3, s.count == 10,
+              let d = calendar.date(from: DateComponents(year: p[0], month: p[1], day: p[2], hour: 12)) else { return nil }
+        let c = calendar.dateComponents([.year, .month, .day], from: d)
+        return c.year == p[0] && c.month == p[1] && c.day == p[2] ? d : nil
     }
     static func string(_ d: Date) -> String {
         let c = calendar.dateComponents([.year, .month, .day], from: d)
@@ -90,7 +92,8 @@ enum LimitSize {
 
     /// nil when it isn't a usable number (or is under a byte, or too large to mean anything).
     static func bytes(_ text: String, _ unit: Unit) -> Int64? {
-        guard let d = Double(text.replacingOccurrences(of: ",", with: ".")), d > 0, d < 1_000_000 else { return nil }
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        guard let d = Double(clean), d > 0, d < 1_000_000 else { return nil }
         let b = Int64(d * (unit == .gb ? 1_073_741_824 : 1_048_576))
         return b >= 1 ? b : nil
     }
@@ -150,19 +153,21 @@ struct UsageEvent: Identifiable, Equatable {
                 else { add(n, .limitRemoved, String(localized: "has no last day now")) }
             }
             if np?.reason == "expired", op?.reason != "expired" {
-                add(n, .paused, String(localized: "expired and was paused"), new.expiry[n].map { String(localized: "its last day was \(ServerDay.label($0))") } ?? "")
+                let last = np?.person.flatMap { new.personExpiry[$0] } ?? new.expiry[n]
+                add(n, .paused, String(localized: "expired and was paused"), last.map { String(localized: "its last day was \(ServerDay.label($0))") } ?? "")
             } else if op?.reason == "expired", np == nil {
                 add(n, .resumed, String(localized: "has internet again"), String(localized: "its last day was changed"))
             } else if op == nil, let np {
+                let pu = np.person.map { new.usage(ofPerson: $0) } ?? nu
                 switch np.reason {
                 case "hours":
                     add(n, .paused, String(localized: "is outside its internet hours"), "")
                 case "daily":
                     add(n, .paused, String(localized: "was paused at its daily limit"),
-                        String(localized: "\(formatBytes(nu.today)) today, back at midnight"))
+                        String(localized: "\(formatBytes(pu.today)) today, back at midnight"))
                 case "monthly":
                     add(n, .paused, String(localized: "was paused at its monthly limit"),
-                        String(localized: "\(formatBytes(nu.month)) this month, back on the 1st"))
+                        String(localized: "\(formatBytes(pu.month)) this month, back on the 1st"))
                 default:
                     add(n, .paused, String(localized: "was paused by you"), String(localized: "stays connected, no internet"))
                 }
@@ -196,6 +201,13 @@ struct UsageState: Equatable {
     var hours: [String: InternetHours] = [:]
     /// VPNs on this server whose data isn't in any of these numbers (reality, or an add-on).
     var uncounted: [String] = []
+    /// Today's hourly VPN traffic buckets (0...23), from HOUR lines in vpn-usage.
+    var hourly: [Int: HourTraffic] = [:]
+
+    /// All 24 hours (0...23), filling zeroes where no traffic was recorded.
+    var hourlySeries: [HourTraffic] {
+        (0..<24).map { h in hourly[h] ?? HourTraffic(hour: h, down: 0, up: 0) }
+    }
 
     /// The sing-box add-ons: counted once counting is switched on for the server (vpn-addon count).
     static let countable: Set<String> = ["hysteria2", "shadowsocks", "tuic"]
@@ -205,7 +217,22 @@ struct UsageState: Equatable {
         let list = { (ids: [String]) in ListFormatter.localizedString(byJoining: ids.map(portLabel)) }
         let notes = (never.isEmpty ? [] : [String(localized: "Data on \(list(never)) isn't counted here.")])
             + (later.isEmpty ? [] : [String(localized: "Data on \(list(later)) is counted when counting is switched on.")])
-        return notes.isEmpty ? nil : notes.joined(separator: " ")
+        if notes.isEmpty { return nil }
+        return notes.count == 2 ? sentences(notes[0], notes[1]) : notes[0]
+    }
+
+    /// Paused devices (not counting internet hours, which are scheduled) and devices or people at or past `warn`.
+    func limitAttention(warn: Double?) -> (paused: Int, near: Int) {
+        let p = paused.values.filter { $0.reason != "hours" }.count
+        guard let warn else { return (p, 0) }
+        var n = 0
+        for (name, lim) in limits where paused[name] == nil {
+            if let t = lim.tightest(usage[name] ?? DeviceUsage()), t.fraction >= warn { n += 1 }
+        }
+        for (who, lim) in personLimits where !lim.pauses || !paused.values.contains(where: { $0.person == who }) {
+            if let t = lim.tightest(usage(ofPerson: who)), t.fraction >= warn { n += 1 }
+        }
+        return (p, n)
     }
 
     /// What to call a device: its label, else its name.
@@ -222,6 +249,72 @@ struct UsageState: Equatable {
             let u = usage[d] ?? DeviceUsage()
             sum.todayDown += u.todayDown; sum.todayUp += u.todayUp; sum.monthDown += u.monthDown; sum.monthUp += u.monthUp
         }
+    }
+
+    /// Total counted VPN usage across every device.
+    var totalUsage: DeviceUsage {
+        usage.values.reduce(into: DeviceUsage()) { sum, u in
+            sum.todayDown += u.todayDown; sum.todayUp += u.todayUp
+            sum.monthDown += u.monthDown; sum.monthUp += u.monthUp
+        }
+    }
+
+    /// Usage rolled up by person, plus an unassigned bucket (person == nil) when any ungrouped device has usage.
+    struct PersonUsageRow: Identifiable, Equatable {
+        let name: String?          // nil = unassigned devices
+        let deviceCount: Int
+        let usage: DeviceUsage
+        let limit: UsageLimit?
+        let paused: Bool
+        var id: String { name ?? "\0unassigned" }
+    }
+
+    func personRows(byMonth: Bool) -> [PersonUsageRow] {
+        var rows: [PersonUsageRow] = []
+        for p in people {
+            let u = usage(ofPerson: p.name)
+            let lim = personLimits[p.name]
+            let isPaused = p.devices.contains { paused[$0] != nil }
+            let amount = byMonth ? u.month : u.today
+            if amount > 0 || lim != nil || isPaused {
+                rows.append(PersonUsageRow(name: p.name, deviceCount: p.devices.count, usage: u, limit: lim, paused: isPaused))
+            }
+        }
+        let assigned = Set(person.keys)
+        let unassignedNames = Set(usage.keys).union(limits.keys).union(paused.keys).subtracting(assigned)
+        let unassignedUsage = unassignedNames.reduce(into: DeviceUsage()) { sum, d in
+            let u = usage[d] ?? DeviceUsage()
+            sum.todayDown += u.todayDown; sum.todayUp += u.todayUp
+            sum.monthDown += u.monthDown; sum.monthUp += u.monthUp
+        }
+        let unassignedAmount = byMonth ? unassignedUsage.month : unassignedUsage.today
+        if unassignedAmount > 0 {
+            let count = unassignedNames.filter { (byMonth ? (usage[$0]?.month ?? 0) : (usage[$0]?.today ?? 0)) > 0 }.count
+            rows.append(PersonUsageRow(name: nil, deviceCount: count, usage: unassignedUsage, limit: nil, paused: false))
+        }
+        return rows.sorted { a, b in
+            if a.paused != b.paused { return a.paused }
+            let av = byMonth ? a.usage.month : a.usage.today
+            let bv = byMonth ? b.usage.month : b.usage.today
+            if av != bv { return av > bv }
+            switch (a.name, b.name) {
+            case (let x?, let y?): return x.localizedStandardCompare(y) == .orderedAscending
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil): return false
+            }
+        }
+    }
+
+    /// Estimates uncounted / non-VPN server traffic by comparing one-way NIC traffic (`max(rx, tx)`)
+    /// against counted VPN bytes. VPN encapsulation adds ~5-8% overhead, so only excess above 10%
+    /// (and at least 1 MB) is surfaced as uncounted traffic.
+    static func uncountedBytes(serverRx: Int64, serverTx: Int64, countedVPN: Int64) -> Int64 {
+        let oneWay = max(serverRx, serverTx)
+        guard oneWay > countedVPN else { return 0 }
+        let excess = oneWay - countedVPN
+        let threshold = max(Int64(1_048_576), oneWay / 10)
+        return excess >= threshold ? excess : 0
     }
     /// "until 31 Dec 2026" for a person's last day.
     func expiryNote(ofPerson p: String) -> (text: String, soon: Bool)? { personExpiry[p].flatMap(dayNote) }
@@ -266,6 +359,10 @@ struct UsageState: Equatable {
             if let h = InternetHours(spec: f[2]) { hours[f[1]] = h }
         case "UNCOUNTED" where f.count >= 2:
             uncounted.append(f[1])
+        case "HOUR" where f.count >= 4:
+            if let h = Int(f[1]), (0...23).contains(h) {
+                hourly[h] = HourTraffic(hour: h, down: n(2), up: n(3))
+            }
         default:
             return false
         }
@@ -280,5 +377,63 @@ struct UsageState: Equatable {
             if seen { _ = u.apply(f) }
         }
         return seen ? u : nil
+    }
+}
+
+/// CSV / JSON exporter for traffic & usage reports (30-day daily traffic, hourly buckets, and per-device usage).
+enum TrafficExport {
+    private static func csvEscape(_ s: String) -> String {
+        if s.contains(",") || s.contains("\"") || s.contains("\n") {
+            return "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return s
+    }
+
+    static func csv(server: String, days: [DayTraffic], usage: UsageState?) -> String {
+        var lines: [String] = ["# VPN Sync Traffic Report — \(server)"]
+        if let u = usage, !u.usage.isEmpty {
+            lines.append("")
+            lines.append("# Device Usage (bytes)")
+            lines.append("device,person,today_down,today_up,today_total,month_down,month_up,month_total")
+            for (name, du) in u.usage.sorted(by: { $0.value.month > $1.value.month }) {
+                let person = u.person[name] ?? ""
+                lines.append("\(csvEscape(name)),\(csvEscape(person)),\(du.todayDown),\(du.todayUp),\(du.today),\(du.monthDown),\(du.monthUp),\(du.month)")
+            }
+        }
+        if let u = usage, !u.hourly.isEmpty {
+            lines.append("")
+            lines.append("# Hourly Traffic Today (bytes)")
+            lines.append("hour,down,up,total")
+            for h in u.hourlySeries {
+                lines.append("\(h.label),\(h.down),\(h.up),\(h.total)")
+            }
+        }
+        if !days.isEmpty {
+            lines.append("")
+            lines.append("# Server Traffic Per Day (bytes)")
+            lines.append("day,in_bytes,out_bytes,total_bytes")
+            for d in days.sorted(by: { $0.day < $1.day }) {
+                lines.append("\(d.day),\(d.rx),\(d.tx),\(d.total)")
+            }
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    static func json(server: String, days: [DayTraffic], usage: UsageState?) -> String {
+        var root: [String: Any] = ["server": server, "exported_at": ISO8601DateFormatter().string(from: Date())]
+        if let u = usage {
+            root["day"] = u.day
+            root["devices"] = u.usage.sorted(by: { $0.value.month > $1.value.month }).map { name, du -> [String: Any] in
+                ["name": name, "person": u.person[name] ?? "", "today_down": du.todayDown, "today_up": du.todayUp,
+                 "month_down": du.monthDown, "month_up": du.monthUp]
+            }
+            if !u.hourly.isEmpty {
+                root["hourly"] = u.hourlySeries.map { ["hour": $0.label, "down": $0.down, "up": $0.up, "total": $0.total] as [String: Any] }
+            }
+        }
+        root["daily"] = days.sorted(by: { $0.day < $1.day }).map { ["day": $0.day, "in": $0.rx, "out": $0.tx, "total": $0.total] as [String: Any] }
+        guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]),
+              let str = String(data: data, encoding: .utf8) else { return "{}\n" }
+        return str + "\n"
     }
 }

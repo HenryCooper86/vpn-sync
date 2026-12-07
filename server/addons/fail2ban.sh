@@ -5,7 +5,7 @@ set -euo pipefail
 JAIL=/etc/fail2ban/jail.d/vpn-sync.local
 jail() { # watches SSH's ports, the second one (vpn-ssh-port) too. Prints them.
 	local ports p2
-	ports=$(sshd -T 2>/dev/null | awk 'tolower($1)=="port" {p = p (p ? "," : "") $2} END {print p ? p : "ssh"}'); p2=$(ssh2_port)
+	ports=$(ssh_ports | paste -sd, -); [[ -n "$ports" ]] || ports=ssh; p2=$(ssh2_port)
 	[[ -z "$p2" ]] || ports+=",$p2"
 	cat > "$JAIL" <<J
 [sshd]
@@ -57,7 +57,7 @@ uninstall)
 		systemctl restart fail2ban >/dev/null 2>&1 || true; echo "fail2ban was there before: kept, without VPN Sync's settings"
 	else
 		systemctl disable --now fail2ban >/dev/null 2>&1 || true
-		if command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq fail2ban >/dev/null || true; else dnf remove -y -q fail2ban >/dev/null || true; fi
+		if command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq fail2ban >/dev/null 9>&- || true; else dnf remove -y -q fail2ban >/dev/null 9>&- || true; fi
 		echo "fail2ban removed"
 	fi
 	rm -rf "$ADDON_DIR/fail2ban" ;;

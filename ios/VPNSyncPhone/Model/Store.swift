@@ -2,6 +2,7 @@
 // Keychain), one SSH connection per server (reused; through the jump server when needed),
 // a live view per server, the Face ID lock and a few settings.
 import SwiftUI
+import UIKit
 import CryptoKit
 import LocalAuthentication
 import Network
@@ -23,14 +24,19 @@ final class Store: ObservableObject {
     @Published var pendingImport: Data?
     /// A one-line message at the bottom of the screen ("tv is paused.").
     @Published var toast: String?
-    /// Lightsail instance state per server (when the export included a Lightsail key).
-    @Published var instances: [String: LightsailInstance] = [:]
-    /// The Lightsail plan's data allowance per server, and why it couldn't be read.
+    /// Cloud instance state per server (when the export included its key or token).
+    @Published var instances: [String: CloudInstance] = [:]
+    /// The plan's data allowance per server, and why it couldn't be read.
     @Published var allowances: [String: DataAllowance] = [:]
     @Published var allowanceErrors: [String: String] = [:]
 
     private var connections: [String: SSHConnection] = [:]
     private var connecting: [String: Task<SSHConnection, Error>] = [:]
+    private var stopPolls: [String: Task<Void, Never>] = [:]
+    private var needsProtectedLoad = false
+    private var protectedObserver: NSObjectProtocol?
+    private var unlocking = false
+    private var lockGeneration = 0
     /// The network each connection was opened on.
     private var openedOn: [String: String] = [:]
     /// The app's store; nil while only a shortcut is running.
@@ -50,7 +56,16 @@ final class Store: ObservableObject {
                              privateIP: $0.jump == nil ? nil : "172.31.0.20", lastIP: $0.ip, hostKey: "")
             }
         } else {
-            servers = Self.stored()
+            if !light && !UIApplication.shared.isProtectedDataAvailable {
+                needsProtectedLoad = true
+                servers = []
+                protectedObserver = NotificationCenter.default.addObserver(
+                    forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { [weak self] _ in
+                    Task { @MainActor in self?.reloadProtectedIfNeeded() }
+                }
+            } else {
+                servers = Self.stored()
+            }
         }
         if !light {
             locked = lockEnabled && !servers.isEmpty && !demo
@@ -112,8 +127,18 @@ final class Store: ObservableObject {
         return s
     }
 
+    private func reloadProtectedIfNeeded() {
+        guard needsProtectedLoad, UIApplication.shared.isProtectedDataAvailable else { return }
+        needsProtectedLoad = false
+        if let obs = protectedObserver { NotificationCenter.default.removeObserver(obs); protectedObserver = nil }
+        servers = Self.stored()
+        for s in servers where live[s.name] == nil { live[s.name] = ServerLive(name: s.name, store: self) }
+        locked = lockEnabled && !servers.isEmpty && !demo
+        if !locked { for l in live.values { l.start() } }
+    }
+
     private func save() {
-        guard !demo, !light else { return }
+        guard !demo, !light, !needsProtectedLoad else { return }
         if let d = try? JSONEncoder().encode(servers) {
             try? d.write(to: Self.fileURL, options: [.atomic, .completeFileProtection])
         }
@@ -184,10 +209,11 @@ final class Store: ObservableObject {
         serversChanged()
     }
 
-    /// Forgets the Lightsail key, and what it told about the servers.
+    /// Forgets the Lightsail key, and what it told about the Lightsail servers.
     func removeLightsailKey() {
+        let names = servers.filter { provider(of: $0.name) == .lightsail }.map(\.name)
         Keychain.deleteAWS()
-        instances = [:]; allowances = [:]; allowanceErrors = [:]
+        for n in names { instances[n] = nil; allowances[n] = nil; allowanceErrors[n] = nil }
     }
 
     /// Forgets a provider's API token, and what it told about the servers on that provider.
@@ -211,12 +237,16 @@ final class Store: ObservableObject {
     func connection(_ name: String) async throws -> SSHConnection {
         guard !locked, !ended else { throw SSHError.closed }
         if let c = connections[name], c.isActive { return c }
-        if let t = connecting[name] { return try await t.value }
+        if let t = connecting[name] {
+            let c = try await t.value
+            guard !locked, !ended, c.isActive else { throw SSHError.closed }
+            return c
+        }
         let t = Task { try await self.open(name) }
         connecting[name] = t
         defer { if connecting[name] == t { connecting[name] = nil } }
         let c = try await t.value
-        guard connecting[name] == t else { c.close(); throw SSHError.closed }      // disconnected meanwhile
+        guard !locked, !ended, connecting[name] == t else { c.close(); throw SSHError.closed }      // disconnected meanwhile
         connections[name] = c
         return c
     }
@@ -243,47 +273,106 @@ final class Store: ObservableObject {
                         guard !again, PortMemory.silence(error), !Task.isCancelled, await isGone(via) else { throw error }
                         await lost(j, via)
                     }
-                } catch SSHError.hostKeyMismatch {
-                    throw SSHError.hostKeyMismatch
+                } catch let e as SSHError {
+                    switch e {
+                    case .hostKeyMismatch, .authFailed, .badPinnedKey: throw e
+                    default: lastError = e; break
+                    }
+                } catch is CancellationError {
+                    throw CancellationError()
                 } catch { lastError = error; break }
             }
         }
         let net = await networkName()
         let hosts = s.hosts
         guard !hosts.isEmpty else { throw lastError }
-        let c = try await dial(s, hosts, PortMemory.ports(normal: s.port, alt: s.altPort, first: PortMemory.port(name, net)), key, through: nil)
+        var ports = PortMemory.ports(normal: s.port, alt: s.altPort, first: PortMemory.port(name, net))
+        // If no alt port is recorded yet and normal port isn't 8447, allow staggered fallback to VPN Sync's default 2nd SSH port (8447)
+        // in case cellular/ISP DPI blackholes port 22 (pinned host key still verified).
+        let probedDefaultAlt = s.altPort == nil && !ports.contains(8447)
+        if probedDefaultAlt { ports.append(8447) }
+        // When a jump server was already tried and timed out, use a tighter timeout on direct fallback so jump-only servers don't stall.
+        let directTimeout: Int64 = ServerList.jump(for: name, in: servers) != nil ? 5 : 12
+        let c = try await dial(s, hosts, ports, key, through: nil, timeoutSeconds: directTimeout)
         openedOn[name] = net
-        if s.altPort != nil { PortMemory.set(c.port, name, net) }
+        if probedDefaultAlt && c.port == 8447 { noteAltPort(name, 8447) }
+        if s.altPort != nil || c.port == 8447 { PortMemory.set(c.port, name, net) }
         return c
     }
 
     private func dial(_ s: ServerConfig, _ hosts: [String], _ ports: [Int], _ key: Curve25519.Signing.PrivateKey,
-                      through jump: SSHConnection?) async throws -> SSHConnection {
-        var lastError: Error = SSHError.closed
-        hosts: for h in hosts {
-            for p in ports {
-                try Task.checkCancellation()
-                let e = SSHEndpoint(host: h, port: p, user: s.user, key: key, hostKey: s.hostKey)
-                // which way this was, for the log (the address itself isn't written)
-                let way = jump != nil ? "jump" : h == s.lastIP ? "last IP" : "host"
-                let which = p == s.altPort && p != s.port ? "second port" : "normal port"
-                do {
-                    let c: SSHConnection
-                    if let jump { c = try await SSHConnection.connect(e, through: jump) } else { c = try await SSHConnection.connect(e) }
-                    Log.ssh.info("connected to \(s.name, privacy: .private) by \(way, privacy: .public), \(which, privacy: .public) \(p, privacy: .public)")
-                    return c
-                } catch SSHError.hostKeyMismatch {
-                    Log.ssh.error("host key of \(s.name, privacy: .private) doesn't match the pinned one, by \(way, privacy: .public), port \(p, privacy: .public): not connecting")
-                    throw SSHError.hostKeyMismatch
-                } catch {
-                    Log.ssh.error("couldn't connect to \(s.name, privacy: .private) by \(way, privacy: .public), \(which, privacy: .public) \(p, privacy: .public): \(Log.kind(error), privacy: .public)")
-                    lastError = error
-                    // it answered and said no: so would its other port
-                    if !PortMemory.silence(error) { continue hosts }
+                      through jump: SSHConnection?, timeoutSeconds: Int64 = 12) async throws -> SSHConnection {
+        // Build ordered (host, port) candidates: preferred host's ports first, then fallback host(s).
+        let candidates: [(host: String, port: Int)] = hosts.flatMap { h in ports.map { (h, $0) } }
+        guard !candidates.isEmpty else { throw SSHError.closed }
+        if candidates.count == 1 {
+            return try await dialOne(s, host: candidates[0].host, port: candidates[0].port, key: key, through: jump, timeoutSeconds: timeoutSeconds)
+        }
+        // Staggered parallel dialing (Happy-Eyeballs style): start preferred candidate immediately,
+        // launch each fallback 2.5 s later if none has succeeded yet; first authenticated connection wins.
+        return try await withThrowingTaskGroup(of: Result<SSHConnection, Error>.self) { group in
+            for (idx, cand) in candidates.enumerated() {
+                let delayNs = UInt64(idx) * 2_500_000_000
+                group.addTask {
+                    if delayNs > 0 {
+                        do { try await Task.sleep(nanoseconds: delayNs) }
+                        catch { return .failure(CancellationError()) }
+                    }
+                    do {
+                        let c = try await self.dialOne(s, host: cand.host, port: cand.port, key: key, through: jump, timeoutSeconds: timeoutSeconds)
+                        if Task.isCancelled { c.close(); return .failure(CancellationError()) }
+                        return .success(c)
+                    } catch {
+                        return .failure(error)
+                    }
                 }
             }
+            var firstError: Error?
+            var lastError: Error = SSHError.closed
+            while let res = try await group.next() {
+                switch res {
+                case .success(let conn):
+                    group.cancelAll()
+                    return conn
+                case .failure(SSHError.hostKeyMismatch):
+                    group.cancelAll()
+                    throw SSHError.hostKeyMismatch
+                case .failure(SSHError.authFailed):
+                    group.cancelAll()
+                    throw SSHError.authFailed
+                case .failure(SSHError.badPinnedKey):
+                    group.cancelAll()
+                    throw SSHError.badPinnedKey
+                case .failure(is CancellationError):
+                    continue
+                case .failure(let err):
+                    if firstError == nil { firstError = err }
+                    lastError = err
+                }
+            }
+            throw firstError ?? lastError
         }
-        throw lastError
+    }
+
+    private func dialOne(_ s: ServerConfig, host h: String, port p: Int, key: Curve25519.Signing.PrivateKey,
+                         through jump: SSHConnection?, timeoutSeconds: Int64) async throws -> SSHConnection {
+        try Task.checkCancellation()
+        let e = SSHEndpoint(host: h, port: p, user: s.user, key: key, hostKey: s.hostKey)
+        let way = jump != nil ? "jump" : h == s.lastIP ? "last IP" : "host"
+        let which = p != s.port ? "second port" : "normal port"
+        do {
+            let c: SSHConnection
+            if let jump { c = try await SSHConnection.connect(e, through: jump, timeout: .seconds(timeoutSeconds)) }
+            else { c = try await SSHConnection.connect(e, timeout: .seconds(timeoutSeconds)) }
+            Log.ssh.info("connected to \(s.name, privacy: .private) by \(way, privacy: .public), \(which, privacy: .public) \(p, privacy: .public)")
+            return c
+        } catch SSHError.hostKeyMismatch {
+            Log.ssh.error("host key of \(s.name, privacy: .private) doesn't match the pinned one, by \(way, privacy: .public), port \(p, privacy: .public): not connecting")
+            throw SSHError.hostKeyMismatch
+        } catch {
+            Log.ssh.error("couldn't connect to \(s.name, privacy: .private) by \(way, privacy: .public), \(which, privacy: .public) \(p, privacy: .public): \(Log.kind(error), privacy: .public)")
+            throw error
+        }
     }
 
     private func isGone(_ c: SSHConnection) async -> Bool {
@@ -441,9 +530,11 @@ final class Store: ObservableObject {
             instances[name] = CloudInstance(state: "stopping", ip: nil, staticIP: instances[name]?.staticIP ?? false)
             live[name]?.stop()
             disconnect(name)
-            Task {
+            stopPolls[name]?.cancel()
+            stopPolls[name] = Task { [weak self] in
                 for _ in 0..<24 {
                     try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    guard !Task.isCancelled, let self else { break }
                     if let i = await self.refreshInstance(name), i.state == "stopped" { break }
                 }
             }
@@ -631,12 +722,16 @@ final class Store: ObservableObject {
     // MARK: lifecycle and lock
 
     func becameActive() {
+        reloadProtectedIfNeeded()
         if locked, promptOnActive { unlock() }
         promptOnActive = false
         for l in live.values { l.start() }
     }
 
     func wentToBackground() {
+        lockGeneration &+= 1
+        for t in stopPolls.values { t.cancel() }
+        stopPolls.removeAll()
         for l in live.values { l.stop() }
         for n in Set(connections.keys).union(connecting.keys) { disconnect(n) }
         promptOnActive = true
@@ -645,11 +740,24 @@ final class Store: ObservableObject {
 
     func unlock() {
         if demo { locked = false; return }
+        guard !unlocking else { return }
         let ctx = LAContext()
         var err: NSError?
-        guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else { locked = false; return }
-        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Unlock your servers")) { ok, _ in
-            Task { @MainActor in if ok { self.locked = false; for l in self.live.values { l.start() } } }
+        guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else {
+            if (err as? LAError)?.code == .passcodeNotSet { locked = false }
+            return
+        }
+        let gen = lockGeneration
+        unlocking = true
+        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Unlock your servers")) { [weak self] ok, _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.unlocking = false
+                // Face ID's callback arrives while the system sheet is dismissing (.inactive), not yet .active.
+                guard ok, self.lockGeneration == gen, UIApplication.shared.applicationState != .background else { return }
+                self.locked = false
+                for l in self.live.values { l.start() }
+            }
         }
     }
 

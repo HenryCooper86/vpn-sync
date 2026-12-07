@@ -41,12 +41,6 @@ func shield(_ r: CGRect) -> CGPath {
     return p
 }
 
-/// The same path scaled toward a focal point (for the tunnel rings).
-func scaled(_ path: CGPath, by k: CGFloat, toward f: CGPoint) -> CGPath {
-    var t = CGAffineTransform(translationX: f.x, y: f.y).scaledBy(x: k, y: k).translatedBy(x: -f.x, y: -f.y)
-    return path.copy(using: &t)!
-}
-
 // A personal picture, if present (app/logo.local.png, kept out of git): use it as the icon.
 if let pic = NSImage(contentsOfFile: "logo.local.png"),
    let cg = pic.cgImage(forProposedRect: nil, context: nil, hints: nil) {

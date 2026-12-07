@@ -31,11 +31,11 @@ enum FirewallQuestions {
     /// open, which opens every VPN port of the server. Nil: nothing is asked (a stop or start says it in its notices; a
     /// port that would be closed stays open, which no single command can take back; an uninstall leaves them open).
     static func stepAgain(_ args: [String], code: Int32, server s: String) -> [String]? {
-        if code == 3 || args.starts(with: ["ports", "open"]) || (args.first == "sub" && args.contains("on")) { return args }
+        if code == 3 || args.starts(with: ["ports", "open"]) || (args.first == "sub" && args[safe: 2] == "on") { return args }
         guard code == 0 else { return nil }
         // (a start after Stop and Close Ports for All: the ports it closed in such a firewall stay closed without a yes)
-        if args.starts(with: ["server", "install"]) || args.first == "restore" || (args.first == "cloud" && args.dropFirst().first == "start")
-            || (args.first == "addon" && (args.contains("install") || args.contains("custom"))) { return ["ports", "open", s] }
+        if args.starts(with: ["server", "install"]) || args.first == "restore" || (args.first == "cloud" && args[safe: 1] == "start")
+            || (args.first == "addon" && (args[safe: 2] == "install" || args[safe: 2] == "custom")) { return ["ports", "open", s] }
         return nil
     }
 
@@ -57,7 +57,7 @@ enum FirewallQuestions {
             let opening: [String]? = next.starts(with: ["ports", "open"]) ? portsLeftClosed(last.1) : nil
             var yes: [String] = []
             for f in new {
-                asked.insert(f.id)
+                guard asked.insert(f.id).inserted else { continue }
                 if await question(f, opening) { yes.append(f.id) } else { declined.append(f) }
             }
             if yes.isEmpty { break }

@@ -107,8 +107,10 @@ struct DevicesList: View {
                 .contextMenu {
                     if !selecting {
                         Button("Open", systemImage: "info.circle") { selected = d }
-                        if live.usage?.paused[d.name] != nil {
-                            Button("Resume Internet", systemImage: "play") { onPause(d.name, false) }
+                        if let p = live.usage?.paused[d.name] {
+                            if p.reason != "expired" {
+                                Button("Resume Internet", systemImage: "play") { onPause(d.name, false) }
+                            }
                         } else {
                             Button("Pause Internet", systemImage: "pause") { onPause(d.name, true) }
                         }
@@ -222,6 +224,7 @@ struct DeviceSheet: View {
     @State private var busy = false
     @State private var editing: DeviceRule?
     @State private var confirmRekey = false
+    @State private var lostDevice = false
     @State private var rekeying = false
     @State private var problem: String?
     @StateObject private var sub = DeviceSubscription()
@@ -257,6 +260,7 @@ struct DeviceSheet: View {
                         .confirmationDialog("Replace the keys of \(live.title(n))?", isPresented: $confirmRekey, titleVisibility: .visible) {
                             Button("Replace Keys", role: .destructive) { rekey() }
                         } message: { Text("Its profiles, links, subscription address and setup link stop working at once, on every VPN. The device has no VPN until it gets its new profile. Its usage, limits and settings stay. This can't be undone.") }
+                    Button("Lost Device — Revoke & Re-issue…", systemImage: "exclamationmark.shield", role: .destructive) { lostDevice = true }
                 } footer: {
                     Text("For a lost device or a profile that got out: new keys on every VPN, with the same name and settings.")
                 }
@@ -275,6 +279,7 @@ struct DeviceSheet: View {
             .sheet(isPresented: $editingLimit) { LimitSheet(server: server, target: .device(n), live: live) }
             .sheet(isPresented: $editingLastDay) { LastDaySheet(server: server, target: .device(n), live: live) }
             .sheet(item: $editing) { DeviceRuleSheet(rule: $0, server: server, device: n, live: live) }
+            .sheet(isPresented: $lostDevice) { LostDeviceSheet(server: server, device: n, live: live) }
             .alert("The keys weren't replaced", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: { Text(problem ?? "") }
@@ -409,9 +414,9 @@ struct DeviceSheet: View {
         Task {
             defer { busy = false }
             do {
-                _ = try await store.tool(server, "/usr/local/sbin/vpn-usage limit \(shellQuoted(device.name)) --clear")
+                _ = try await store.newTool(server, "vpn-usage", "limit", "\(shellQuoted(device.name)) --clear")
                 await live.refreshUsage()
-                store.show(String(localized: "\(device.name) has no usage limit now."))
+                store.show(String(localized: "\(live.title(device.name)) has no usage limit now."))
             } catch { store.show(error.localizedDescription) }
         }
     }
@@ -554,7 +559,7 @@ struct QRView: View {
                  : isSetup ? "Scan with the device's camera"
                  : text.hasPrefix("https://") ? "Scan to add the subscription" : "Scan with Shadowrocket, Streisand or V2Box").font(.headline)
             Text(name).font(.largeTitle.weight(.bold))
-            if let img = qrImage(text) {
+            if let img = Self.image(text) {
                 Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
                     .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 20)).padding(.horizontal, 24)
             }
@@ -583,7 +588,7 @@ struct QRView: View {
         }
     }
 
-    private func qrImage(_ s: String) -> UIImage? {
+    static func image(_ s: String) -> UIImage? {
         let f = CIFilter.qrCodeGenerator()
         f.message = Data(s.utf8); f.correctionLevel = "M"
         guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 10, y: 10)),
@@ -654,9 +659,12 @@ struct LastDaySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { save(ServerDay.string(day)) } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if working { ProgressView() } else { Button("Save") { save(ServerDay.string(day)) } }
+                }
             }
             .disabled(working)
+            .interactiveDismissDisabled(working)
             .onAppear {
                 let month = Calendar.current.date(byAdding: .day, value: 30, to: Date()) ?? Date()
                 day = max(current.flatMap(ServerDay.date) ?? month, Calendar.current.startOfDay(for: Date()))
@@ -706,7 +714,7 @@ struct LimitSheet: View {
                     limitRow("Monthly", on: $monthlyOn, value: $monthlyValue, unit: $monthlyUnit)
                 } footer: {
                     let days = String(localized: "Days follow this iPhone's time zone (\(TimeZone.current.identifier)).")
-                    Text(verbatim: [days, live.usage?.uncountedNote].compactMap { $0 }.joined(separator: " "))
+                    Text(verbatim: live.usage?.uncountedNote.map { sentences(days, $0) } ?? days)
                 }
                 Section {
                     Picker("Action", selection: $pauses) {
@@ -724,10 +732,13 @@ struct LimitSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }.disabled(working || (!dailyOn && !monthlyOn) || bytes(dailyOn, dailyValue, dailyUnit) == nil || bytes(monthlyOn, monthlyValue, monthlyUnit) == nil)
+                    if working { ProgressView() } else {
+                        Button("Save") { save() }.disabled(working || (!dailyOn && !monthlyOn) || bytes(dailyOn, dailyValue, dailyUnit) == nil || bytes(monthlyOn, monthlyValue, monthlyUnit) == nil)
+                    }
                 }
             }
             .disabled(working)
+            .interactiveDismissDisabled(working)
             .onAppear(perform: load)
         }
         .presentationDetents([.medium, .large])

@@ -5,4 +5,5 @@ After=network-online.target openvpn-server@server.service wg-quick@wg0.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=120
 ExecStart=/usr/local/sbin/vpn-endpoint-sync

@@ -96,7 +96,7 @@ struct ServersSplit: View {
         #if DEBUG
         let s = UserDefaults.standard.string(forKey: "screen")
         if s == "settings" { settings = true }
-        if let s, store.server(s) != nil { chosen = s }
+        if let s, store.server(s) != nil { choose(s) }
         #endif
     }
 }

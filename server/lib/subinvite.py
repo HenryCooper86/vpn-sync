@@ -116,10 +116,13 @@ summary{cursor:pointer;padding:12px 2px;min-height:48px;font-weight:600}
 ol{margin:0 0 16px;padding-left:24px}
 li{margin:0 0 8px}
 a{color:var(--go)}
+.warn{background:#fff3cd;color:#664d03}@media(prefers-color-scheme:dark){.warn{background:#3a2f12;color:#f7d774}}
+.tag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;background:var(--tint);color:var(--go);font-size:13px;font-weight:600;vertical-align:middle}
+.mine{border-left:3px solid var(--go);padding-left:10px}
 :focus-visible{outline:3px solid var(--go);outline-offset:2px}
 """.replace("\n", "")
 
-# the copy buttons (shown by this: without scripts, the text can be selected whole)
+# copy buttons + device-aware guide highlighting + in-app browser warning
 SCRIPT = """
 document.querySelectorAll('button[data-copy]').forEach(function(b){
 b.hidden=false;
@@ -128,7 +131,25 @@ var t=document.getElementById(b.dataset.copy),was=b.textContent;
 function ok(){b.textContent=b.dataset.done;setTimeout(function(){b.textContent=was},2000)}
 function old(){var r=document.createRange(),s=getSelection();r.selectNodeContents(t);s.removeAllRanges();s.addRange(r);try{if(document.execCommand('copy'))ok()}catch(e){}}
 if(navigator.clipboard)navigator.clipboard.writeText(t.textContent).then(ok,old);else old();
-})})
+})});
+(function(){
+var u=navigator.userAgent||'',os='';
+if(/AppleTV|GoogleTV|Android TV|SMART-TV|Tizen|Web0S|BRAVIA|\\bAFT/i.test(u))os='tv';
+else if(/iPhone|iPad|iPod/i.test(u)||(/Macintosh/i.test(u)&&navigator.maxTouchPoints>1))os='ios';
+else if(/Android/i.test(u))os='android';
+else if(/Macintosh|Mac OS X/i.test(u))os='mac';
+else if(/Windows/i.test(u))os='windows';
+if(/MicroMessenger|WeChat|QQ\\/|DingTalk|Line\\/|FBAN|FBAV|Instagram|Telegram/i.test(u)){var w=document.getElementById('inapp');if(w)w.hidden=false;}
+if(!os)return;
+var m=document.querySelector('main'),tag=m&&m.dataset?m.dataset.this:'';
+document.querySelectorAll('section').forEach(function(sec){
+var first=sec.querySelector('details[data-os]'),d=sec.querySelector('details[data-os="'+os+'"]');
+if(!d)return;
+d.open=true;d.className='mine';
+if(first&&first!==d)sec.insertBefore(d,first);
+if(tag){var b=document.createElement('b');b.className='tag';b.textContent=tag;d.querySelector('summary').appendChild(b);}
+});
+})();
 """.strip().replace("\n", "")
 
 CSP = ("default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'self'; script-src 'sha256-%s'; base-uri 'none'; frame-ancestors 'none'"
@@ -136,6 +157,7 @@ CSP = ("default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-actio
 HEADERS = (("Cache-Control", "no-store"), ("Content-Security-Policy", CSP), ("Referrer-Policy", "no-referrer"),
            ("X-Robots-Tag", "noindex, nofollow"), ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"))
 
+OS_KEYS = ("ios", "android", "mac", "windows", "tv")
 PLATFORMS = (("iPhone, iPad", "iPhone、iPad"), ("Android", "安卓"), ("Mac", "Mac"), ("Windows", "Windows"), ("TV", "电视"))
 REGION = ("It isn't in the App Store of mainland China: sign in there with an Apple ID of another region.",
           "中国大陆区 App Store 里没有：请在 App Store 登录其他地区的 Apple ID。")
@@ -216,6 +238,7 @@ T = {
     "linkapp": ("Shadowrocket, Streisand, V2Box and Hiddify can use them.", "Shadowrocket、Streisand、V2Box、Hiddify 都能用。"),
     "qr": ("QR code", "二维码"),
     "sub": ("Subscription", "订阅地址"),
+    "this": ("This device", "当前设备"),
 }
 SITES = re.compile(r"\b(wireguard\.com/install|openvpn\.net/client|hiddify\.com)\b")
 esc = html.escape
@@ -243,8 +266,8 @@ class Page:
 
     def whole(self, body, script=False):
         return ('<!doctype html><html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-                '<meta name="format-detection" content="telephone=no"><title>%s</title><style>%s</style></head><body><main>%s</main>%s</body></html>\n'
-                % (("en", "zh-Hans")[self.i], esc(self.t("title")), STYLE, body, "<script>%s</script>" % SCRIPT if script else ""))
+                '<meta name="format-detection" content="telephone=no"><title>%s</title><style>%s</style></head><body><main data-this="%s">%s</main>%s</body></html>\n'
+                % (("en", "zh-Hans")[self.i], esc(self.t("title")), STYLE, esc(self.t("this")), body, "<script>%s</script>" % SCRIPT if script else ""))
 
     def langs(self, again):
         """The language switch: on the open page it opens the page again."""
@@ -269,8 +292,8 @@ class Page:
 
     def steps(self, guide):
         return "".join(
-            "<details><summary>%s</summary><ol>%s</ol></details>" % (esc(p[self.i]), "".join("<li>%s</li>" % self.site(s[self.i]) for s in steps))
-            for p, steps in zip(PLATFORMS, guide))
+            '<details data-os="%s"><summary>%s</summary><ol>%s</ol></details>' % (os_id, esc(p[self.i]), "".join("<li>%s</li>" % self.site(s[self.i]) for s in steps))
+            for os_id, p, steps in zip(OS_KEYS, PLATFORMS, guide))
 
     def open(self, name, server, files, address, links):
         cards = []          # id, what it's called, what's in it
@@ -287,8 +310,8 @@ class Page:
             cards.append(("links", self.t("links"), T["linkwhy"] if address else T["linkapp"], body))
         nav = "".join('<a href="#%s">%s</a>' % (c[0], esc(c[1])) for c in cards)
         body = "".join('<section id="%s"><h2>%s</h2><p class="soft">%s</p>%s</section>' % (c[0], esc(c[1]), esc(c[2][self.i]), c[3]) for c in cards)
-        return self.whole('%s<h1>%s</h1><p class="soft">%s</p><div class="note"><p>%s</p><p>%s</p></div>%s%s<p class="soft">%s</p>'
-                          % (self.langs(True), esc(self.t("h1") % name), esc(self.t("server") % server), esc(self.t("gone")), esc(self.t("keep")),
+        return self.whole('%s<h1>%s</h1><p class="soft">%s</p><div class="note"><p>%s</p><p>%s</p></div><div class="note warn" id="inapp" hidden><p>%s</p></div>%s%s<p class="soft">%s</p>'
+                          % (self.langs(True), esc(self.t("h1") % name), esc(self.t("server") % server), esc(self.t("gone")), esc(self.t("keep")), esc(self.t("inapp")),
                              '<nav aria-label="%s">%s</nav>' % (esc(self.t("jump")), nav) if len(cards) > 1 else "", body, esc(self.t("inapp"))), True)
 
 

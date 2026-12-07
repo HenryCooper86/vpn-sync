@@ -32,7 +32,9 @@ extension ProfileFile {
     static func place(_ path: String) -> (addon: String?, file: String) {
         let parts = path.split(separator: "/").map(String.init)
         let addon = parts.count >= 3 && parts[parts.count - 3] == "Links" ? parts[parts.count - 2] : nil
-        return (addon, addon.map { "\($0)-\(parts.last!)" } ?? (path as NSString).lastPathComponent)
+        let raw = addon.map { "\($0)-\(parts.last!)" } ?? (path as NSString).lastPathComponent
+        let file = (raw.isEmpty || raw == "." || raw == "..") ? "" : raw
+        return (addon, file)
     }
 
     /// WireGuard, OpenVPN, the add-ons' profiles (AmneziaWG), then the links
@@ -59,8 +61,9 @@ enum Tar {
             if !prefix.isEmpty && field(257, 5) == "ustar" { name = prefix + "/" + name }
             let size = Int(field(124, 12).trimmingCharacters(in: .whitespaces), radix: 8) ?? 0
             let type = d[i + 156]
+            guard size >= 0 else { throw StoreError.failed(String(localized: "The profiles came back incomplete.")) }
             let start = i + 512, end = start + size
-            guard end <= d.endIndex else { throw StoreError.failed(String(localized: "The profiles came back incomplete.")) }
+            guard end >= start, end <= d.endIndex else { throw StoreError.failed(String(localized: "The profiles came back incomplete.")) }
             let body = d.subdata(in: start..<end)
             switch type {
             case UInt8(ascii: "L"): longName = String(decoding: body.prefix { $0 != 0 }, as: UTF8.self)

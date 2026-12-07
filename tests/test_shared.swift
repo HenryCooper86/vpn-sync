@@ -1,5 +1,6 @@
 // Tests for shared/ that need no app:  tests/test_shared.sh
 import Foundation
+import CryptoKit
 
 var failed = 0
 func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok   \(what)") } else { print("FAIL \(what): got \(a), expected \(b)"); failed += 1 } }
@@ -58,6 +59,10 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         vultr()
         firewallQuestions()
         exportFile()
+        openSSHKeyTests()
+        lightsailAndRetryTests()
+        probeTests()
+        portRangeAndHelpers()
         print(failed == 0 ? "all passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
     }
 
@@ -1081,5 +1086,227 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("sealed: no tokens is none", plain.flatMap { try? ServerBundle.open($0, passphrase: "ABCD-EFGH-JKLM-NPQR") }?.tokens == nil, true)
         check("sealed: the version stays 1", (sealed.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })?["version"] as? Int, 1)
         check("sealed: a wrong passphrase", sealed.flatMap { try? ServerBundle.open($0, passphrase: "WXYZ") } == nil, true)
+        // regression checks for audit fixes
+        let badVer = Data(#"{"format":"vpnsync-servers","version":0,"kdf":"pbkdf2-sha256","rounds":600000,"salt":"AAAA","box":"AAAA"}"#.utf8)
+        do { _ = try ServerBundle.open(badVer, passphrase: "ABCD"); check("version 0 rejected", false, true) }
+        catch ServerBundleError.notABundle { check("version 0 rejected", true, true) }
+        catch { check("version 0 rejected", false, true) }
+        let shortBox = Data(#"{"format":"vpnsync-servers","version":1,"kdf":"pbkdf2-sha256","rounds":600000,"salt":"AAAAAAAAAAAAAAAAAAAAAA==","box":"AAAA"}"#.utf8)
+        do { _ = try ServerBundle.open(shortBox, passphrase: "ABCD"); check("short box is notABundle", false, true) }
+        catch ServerBundleError.notABundle { check("short box is notABundle", true, true) }
+        catch { check("short box is notABundle", false, true) }
+        check("lightsail bad region rejected", CloudServers.make(.lightsail, id: "tokyo", region: "evil.com#", aws: AWSKey(keyID: "k", secret: "s"), token: nil) == nil, true)
+        check("lightsail empty id rejected", CloudServers.make(.lightsail, id: "", region: "ap-northeast-1", aws: AWSKey(keyID: "k", secret: "s"), token: nil) == nil, true)
+        check("CloudJSON.span rejects dict/bool/huge", [CloudJSON.span(["a": 1]) == nil, CloudJSON.span(false) == nil, CloudJSON.span(true) == nil, CloudJSON.span(1e30) == nil], [true, true, true, true])
+        check("CloudJSON.int64 exact 64-bit", CloudJSON.int64(NSNumber(value: Int64(1234567890123456789))), Int64(1234567890123456789))
+        check("CloudJSON.num rejects bool", [CloudJSON.num(NSNumber(value: true)) == nil, CloudJSON.num(NSNumber(value: false)) == nil], [true, true])
+        // UTC month end stays Jan 1 across all timezones (including America/Santiago)
+        var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+        let jan1 = utc.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 0))!
+        let allow = DataAllowance(allowanceGB: 1000, inBytes: 0, outBytes: 0, rate: 0, monthEnd: jan1, updated: jan1.addingTimeInterval(-86400))
+        check("endText is UTC day", allow.endText.contains("1") && !allow.endText.contains("31"), true)
+        check("ServerDay rejects rolled-over date", ServerDay.date("2026-02-31") == nil, true)
+        check("prettyClientApp without underscore", prettyClientApp("net.openvpn.connect.ios"), "OpenVPN Connect")
+        check("LimitSize trims whitespace", LimitSize.bytes(" 20 ", .gb), 20 * 1_073_741_824)
+        check("FirewallQuestions positional check", FirewallQuestions.stepAgain(["addon", "on", "uninstall", "custom"], code: 0, server: "on") == nil, true)
+        var ua = UsageState(); ua.day = "2026-11-30"
+        ua.person = ["d1": "Pat"]; ua.usage["d1"] = DeviceUsage(todayDown: 90, todayUp: 0, monthDown: 90, monthUp: 0)
+        ua.personLimits["Pat"] = UsageLimit(daily: 100, monthly: 0, pauses: false)
+        ua.paused["d2"] = PauseInfo(reason: "hours", since: "2026-11-30")
+        let attn = ua.limitAttention(warn: 0.8)
+        check("limitAttention counts personLimits and ignores hours", [attn.paused, attn.near], [0, 1])
+    }
+
+    // MARK: OpenSSHKey, Lightsail/SigV4, Probe, PORTRANGE & deduplicated helpers
+
+    static func openSSHKeyTests() {
+        func sshStr(_ d: Data) -> Data {
+            var n = UInt32(d.count).bigEndian
+            return Data(bytes: &n, count: 4) + d
+        }
+        func makePEM(seed: Data, pubInField: Data, pubInSecret: Data, cipher: String = "none", type: String = "ssh-ed25519") -> String {
+            var priv = Data([0x11, 0x22, 0x33, 0x44, 0x11, 0x22, 0x33, 0x44])
+            priv += sshStr(Data(type.utf8))
+            priv += sshStr(pubInField)
+            priv += sshStr(seed + pubInSecret)
+            priv += sshStr(Data("test".utf8))
+            var body = Data("openssh-key-v1".utf8) + Data([0])
+            body += sshStr(Data(cipher.utf8)) + sshStr(Data("none".utf8)) + sshStr(Data())
+            var count = UInt32(1).bigEndian
+            body += Data(bytes: &count, count: 4)
+            body += sshStr(sshStr(Data(type.utf8)) + sshStr(pubInField))
+            body += sshStr(priv)
+            return "-----BEGIN OPENSSH PRIVATE KEY-----\n\(body.base64EncodedString())\n-----END OPENSSH PRIVATE KEY-----\n"
+        }
+        let k = Curve25519.Signing.PrivateKey()
+        let seed = k.rawRepresentation, pub = k.publicKey.rawRepresentation
+        let valid = makePEM(seed: seed, pubInField: pub, pubInSecret: pub)
+        check("OpenSSHKey valid Ed25519", (try? OpenSSHKey.ed25519(fromPEM: valid))?.rawRepresentation, seed)
+        let wrapped = "note before key\n  " + valid.replacingOccurrences(of: "\n", with: "\n  ") + "\ntrailing text\n"
+        check("OpenSSHKey strips surrounding prose & indentation", (try? OpenSSHKey.ed25519(fromPEM: wrapped))?.rawRepresentation, seed)
+        let badPub = makePEM(seed: seed, pubInField: Data(repeating: 0, count: 32), pubInSecret: pub)
+        do { _ = try OpenSSHKey.ed25519(fromPEM: badPub); check("OpenSSHKey rejects pubkey mismatch", false, true) }
+        catch SSHKeyError.malformed { check("OpenSSHKey rejects pubkey mismatch", true, true) }
+        catch { check("OpenSSHKey rejects pubkey mismatch", false, true) }
+        let enc = makePEM(seed: seed, pubInField: pub, pubInSecret: pub, cipher: "aes256-ctr")
+        do { _ = try OpenSSHKey.ed25519(fromPEM: enc); check("OpenSSHKey rejects encrypted", false, true) }
+        catch SSHKeyError.encrypted { check("OpenSSHKey rejects encrypted", true, true) }
+        catch { check("OpenSSHKey rejects encrypted", false, true) }
+        let rsa = makePEM(seed: seed, pubInField: pub, pubInSecret: pub, type: "ssh-rsa")
+        do { _ = try OpenSSHKey.ed25519(fromPEM: rsa); check("OpenSSHKey rejects non-ed25519", false, true) }
+        catch SSHKeyError.notEd25519("ssh-rsa") { check("OpenSSHKey rejects non-ed25519", true, true) }
+        catch { check("OpenSSHKey rejects non-ed25519", false, true) }
+        do { _ = try OpenSSHKey.ed25519(fromPEM: "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n"); check("OpenSSHKey requires END marker", false, true) }
+        catch SSHKeyError.notOpenSSH { check("OpenSSHKey requires END marker", true, true) }
+        catch { check("OpenSSHKey requires END marker", false, true) }
+    }
+
+    final class LightsailStub: CloudTransport {
+        var responses: [String: (Int, String)]
+        var targets: [String] = []
+        var auths: [String] = []
+        init(_ responses: [String: (Int, String)]) { self.responses = responses }
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let target = request.value(forHTTPHeaderField: "x-amz-target") ?? ""
+            targets.append(target)
+            auths.append(request.value(forHTTPHeaderField: "Authorization") ?? "")
+            let (code, body) = responses[target] ?? (404, "{}")
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    static func lightsailAndRetryTests() {
+        let key = AWSKey(keyID: "AKIAIOSFODNN7EXAMPLE", secret: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
+        let d = Date(timeIntervalSince1970: 1_700_000_000)
+        check("SigV4 amzDate UTC format", SigV4.amzDate(d), "20231114T221320Z")
+        let auth = SigV4.authorization(method: "POST", path: "/", query: "", headers: ["host": "lightsail.ap-northeast-1.amazonaws.com", "x-amz-date": "20231114T221320Z"],
+                                       body: Data("{}".utf8), region: "ap-northeast-1", service: "lightsail", date: "20231114T221320Z", key: key)
+        check("SigV4 auth header format", auth.hasPrefix("AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20231114/ap-northeast-1/lightsail/aws4_request, SignedHeaders=host;x-amz-date, Signature="), true)
+
+        let stub = LightsailStub([
+            "Lightsail_20161128.GetInstance": (200, #"{"instance":{"state":{"name":"running"},"publicIpAddress":"203.0.113.5","isStaticIp":true,"networking":{"monthlyTransfer":{"gbPerMonthAllocated":1000}}}}"#),
+            "Lightsail_20161128.GetInstancePortStates": (200, #"{"portStates":[{"fromPort":443,"toPort":443,"protocol":"tcp","state":"open","cidrs":["0.0.0.0/0"]},{"fromPort":20000,"toPort":50000,"protocol":"udp","state":"open","cidrs":["0.0.0.0/0"]}]}"#),
+            "Lightsail_20161128.StopInstance": (200, "{}"),
+            "Lightsail_20161128.StartInstance": (200, "{}"),
+            "Lightsail_20161128.OpenInstancePublicPorts": (200, "{}"),
+            "Lightsail_20161128.CloseInstancePublicPorts": (200, "{}"),
+            "Lightsail_20161128.GetInstanceMetricData": (200, #"{"metricData":[{"timestamp":1700000000,"sum":1073741824}]}"#)
+        ])
+        let srv = CloudServers.make(.lightsail, id: "tokyo", region: "ap-northeast-1", aws: key, token: nil, transport: stub)!
+        let inst = ok(run { try await srv.state() })
+        check("LightsailServer state via transport", inst, CloudInstance(state: "running", ip: "203.0.113.5", staticIP: true))
+        let fws = ok(run { try await srv.firewalls() }) ?? []
+        check("LightsailServer firewalls count", fws.first?.rules.count, 2)
+        let allow = ok(run { try await srv.allowance(now: d) }) ?? nil
+        check("LightsailServer allowance GB & used", [Int(allow?.allowanceGB ?? 0), Int(allow?.used ?? 0)], [1000, 2 * 1_073_741_824])
+        _ = ok(run { try await srv.stop(); try await srv.start() })
+        check("LightsailServer signed all requests", stub.auths.allSatisfy { $0.hasPrefix("AWS4-HMAC-SHA256 ") }, true)
+
+        let denied = LightsailStub(["Lightsail_20161128.StopInstance": (400, #"{"__type":"AccessDeniedException","message":"User is not authorized"}"#)])
+        let deniedSrv = CloudServers.make(.lightsail, id: "tokyo", region: "ap-northeast-1", aws: key, token: nil, transport: denied)!
+        var gotDenied = false
+        _ = run { do { try await deniedSrv.stop() } catch LightsailError.notAllowed("StopInstance") { gotDenied = true } catch {} }
+        check("LightsailServer AccessDenied maps to notAllowed", gotDenied, true)
+
+        // CloudHTTP Retry-After parsing
+        let url = URL(string: "https://example.test/")!
+        let r1 = HTTPURLResponse(url: url, statusCode: 429, httpVersion: nil, headerFields: ["Retry-After": "12"])!
+        let r2 = HTTPURLResponse(url: url, statusCode: 429, httpVersion: nil, headerFields: ["Retry-After": "999"])!
+        let r3 = HTTPURLResponse(url: url, statusCode: 429, httpVersion: nil, headerFields: ["Retry-After": "soon"])!
+        check("CloudHTTP.retryAfter parses and clamps", [CloudHTTP.retryAfter(r1), CloudHTTP.retryAfter(r2), CloudHTTP.retryAfter(r3)], [12.0, 60.0, nil])
+    }
+
+    static func probeTests() {
+        // RFC 7693 BLAKE2s-256("abc")
+        let h = SigV4.hex(BLAKE2s.hash(Data("abc".utf8)))
+        check("BLAKE2s RFC 7693 vector", h, "508c5e8c327c14e2e1a72ba34eeb452f37458b209ed63a294d999b4c86675982")
+        let sPriv = Curve25519.KeyAgreement.PrivateKey(), pPriv = Curve25519.KeyAgreement.PrivateKey()
+        let wgInit = try? WireGuardProbe.initiation(serverPublic: sPriv.publicKey.rawRepresentation, probePrivate: pPriv.rawRepresentation)
+        check("WireGuardProbe initiation is 148 bytes type 1", [wgInit?.count ?? 0, Int(wgInit?.first ?? 0)], [148, 1])
+        let ovpn = OpenVPNProbe.hardReset(key: Data(repeating: 0xAB, count: 256))
+        check("OpenVPNProbe hardReset length & opcode", [ovpn.count, Int(ovpn.first ?? 0)], [54, 7 << 3])
+        let hello = TLSProbe.clientHello(sni: "www.example.com")
+        check("TLSProbe ClientHello record header & SNI", [Array(hello.prefix(3)) == [0x16, 0x03, 0x01], hello.range(of: Data("www.example.com".utf8)) != nil], [true, true])
+        // ProbeKeys & staticKey CRLF parsing
+        let hexKey = String(repeating: "01", count: 256)
+        let keyFile = "-----BEGIN OpenVPN Static key V1-----\r\n\(hexKey)\r\n-----END OpenVPN Static key V1-----\r\n"
+        let probeText = "REALITY_SNI example.com\nWG_SERVER \(sPriv.publicKey.rawRepresentation.base64EncodedString())\nTLSCRYPT \(Data(keyFile.utf8).base64EncodedString())\n"
+        let pk = ProbeKeys(text: probeText)
+        check("ProbeKeys parses CRLF staticKey", [pk.realitySNI == "example.com", pk.wgServer == sPriv.publicKey.rawRepresentation, pk.tlsCrypt?.count == 256], [true, true, true])
+        let rep = ProbeReport(probes: [
+            PortProbe(vpn: "ssh", proto: "tcp", port: 22, result: .answered(ms: 10)),
+            PortProbe(vpn: "wireguard", proto: "udp", port: 51820, result: .noAnswer),
+            PortProbe(vpn: "openvpn", proto: "tcp", port: 443, result: .failed("no key"))
+        ], network: "Wi-Fi")
+        check("ProbeReport silent excludes ssh and failed", rep.silent.map(\.vpn), ["wireguard"])
+    }
+
+    static func portRangeAndHelpers() {
+        var sp = SnapshotParser()
+        var snap: ServerSnapshot?
+        for line in ["SNAPSHOT\t1000", "PORT\thysteria2\tudp\t8444", "PORTRANGE\thysteria2\tudp\t20000\t50000", "END"] {
+            if let s = sp.feed(line) { snap = s }
+        }
+        let ports = snap?.ports ?? []
+        check("SnapshotParser parses PORTRANGE", ports.count, 2)
+        check("ServerPort.text formats port + range", ports.text("hysteria2"), "UDP 8444, 20000-50000")
+        check("ServerPort.parse matches SnapshotParser", ServerPort.parse("PORT\thysteria2\tudp\t8444\nPORTRANGE\thysteria2\tudp\t20000\t50000\n"), ports)
+        let hop = ports[1]
+        let fw = CloudFirewall(id: "lightsail", name: "Lightsail", others: [], rules: [PortRule(fromPort: 20000, toPort: 50000, protocol: "udp", cidrs: ["0.0.0.0/0"], firewall: "lightsail")])
+        check("FirewallPlan handles PORTRANGE closable/open/closed", [
+            FirewallPlan.closable(hop, provider: .lightsail, in: [fw]).count == 1,
+            FirewallPlan.opening(hop, in: [fw]) == .allowed,
+            FirewallPlan.isClosed(hop, in: [fw]) == false,
+            FirewallPlan.newRule(hop, provider: .hetzner, in: [], into: fw).toPort == 50000
+        ], [true, true, true, true])
+        check("ReachLog.safeFileName", [ReachLog.safeFileName("Tokyo-1") == "Tokyo-1", !ReachLog.safeFileName("../a/b").contains("/")], [true, true])
+        check("SetupLink.invite", SetupLink.invite(in: "INVITE\tphone\t1800000000\t0\n", for: "phone")?.opened == nil, true)
+        check("ServerUpkeep.updatedPrograms", ServerUpkeep.updatedPrograms("server: UPDATED\txray\t1.0\t2.0\n").map(\.new), ["2.0"])
+        let allowOver = DataAllowance(kv: ["ALLOWANCE_GB": "100", "IN": "60000000000", "OUT": "80000000000", "RATE": "1000", "MONTH_END": "1800000000"], now: Date(timeIntervalSince1970: 1_799_000_000))!
+        check("DataAllowance barMetrics scales over 100%", allowOver.barMetrics.scale > 1.0 && allowOver.barMetrics.usedFraction <= 1.0, true)
+        // Daily budget pace (Dec has 31 days -> 310 GiB / 31 == 10 GiB/day)
+        let dec = Date(timeIntervalSince1970: 1_796_515_200) // 2026-12-06 UTC
+        let allowDec = DataAllowance(allowanceGB: 310, inBytes: 0, outBytes: 0, rate: 0, monthEnd: DataAllowance.month(dec).end, updated: dec)
+        check("DataAllowance.dailyBudget divides by month days", Int64(allowDec.dailyBudget.rounded()), Int64(10 * DataAllowance.gib))
+        // Uncounted traffic estimation (ignores ~5-8% VPN overhead, surfaces >10% excess & one-way server traffic)
+        let gb: Int64 = 1_073_741_824
+        check("uncountedBytes ignores 6% VPN encapsulation overhead", UsageState.uncountedBytes(serverRx: Int64(10.6 * Double(gb)), serverTx: Int64(10.6 * Double(gb)), countedVPN: 10 * gb), 0)
+        check("uncountedBytes detects uncounted Reality/add-on traffic", UsageState.uncountedBytes(serverRx: 16 * gb, serverTx: 16 * gb, countedVPN: 10 * gb), 6 * gb)
+        check("uncountedBytes detects one-way server updates", UsageState.uncountedBytes(serverRx: 2 * gb, serverTx: 50_000_000, countedVPN: 0), 2 * gb)
+        // UsageState.totalUsage and personRows rollup (including unassigned bucket)
+        var us = UsageState()
+        us.usage["tv"] = DeviceUsage(todayDown: 100, todayUp: 50, monthDown: 1000, monthUp: 200)
+        us.usage["phone"] = DeviceUsage(todayDown: 40, todayUp: 10, monthDown: 300, monthUp: 100)
+        us.usage["guest"] = DeviceUsage(todayDown: 20, todayUp: 5, monthDown: 500, monthUp: 50)
+        us.person["tv"] = "Alex"; us.person["phone"] = "Alex"
+        check("UsageState.totalUsage sums devices", [us.totalUsage.today, us.totalUsage.month], [225, 2150])
+        let pMonth = us.personRows(byMonth: true)
+        check("UsageState.personRows groups person + unassigned", pMonth.map { "\($0.name ?? "other"):\($0.deviceCount):\($0.usage.month)" }, ["Alex:2:1600", "other:1:550"])
+        // GuestPass helpers & Multi-Server link combiner
+        check("GuestPass.nextName picks first free", GuestPass.nextName(existing: ["Guest-1", "guest-2", "tv"]), "guest-3")
+        let combined = GuestPass.combineLinks([
+            ("Tokyo", ["vless://u@1.2.3.4:443#phone-reality"]),
+            ("USA", ["hysteria2://p@5.6.7.8:8444#phone-hy2", "vless://u@1.2.3.4:443#Tokyo%20%C2%B7%20phone-reality"])
+        ])
+        check("GuestPass.combineLinks prefixes server and dedupes", combined.count, 2)
+        check("GuestPass.combineLinks tags Tokyo and USA", [combined[0].contains("Tokyo"), combined[1].contains("USA")], [true, true])
+        // ProbeReport.bestLatencyMs & ServerRank
+        let rFast = ProbeReport(probes: [PortProbe(vpn: "ssh", proto: "tcp", port: 22, result: .answered(ms: 15)), PortProbe(vpn: "wireguard", proto: "udp", port: 51820, result: .answered(ms: 22))], network: "Wi-Fi")
+        let rBlocked = ProbeReport(probes: [PortProbe(vpn: "ssh", proto: "tcp", port: 22, result: .answered(ms: 10)), PortProbe(vpn: "wireguard", proto: "udp", port: 51820, result: .noAnswer), PortProbe(vpn: "reality", proto: "tcp", port: 443, result: .answered(ms: 12))], network: "Wi-Fi")
+        check("ServerRank prefers zero-blocked over lower-latency blocked", ServerRank.rank([("SlowClean", rFast), ("FastBlocked", rBlocked), ("Down", nil)]).map(\.server), ["SlowClean", "FastBlocked", "Down"])
+        // LinkQualityPoint + NETQ + HOUR SnapshotParser + TrafficExport
+        var sp2 = SnapshotParser()
+        var snap2: ServerSnapshot?
+        for line in ["SNAPSHOT\t2000", "NETQ\t1000\t25\t4", "USAGEAT\t2000\t2026-12-06", "USAGE\ttv\t500\t200\t5000\t2000", "HOUR\t21\t400\t100", "END"] {
+            if let s = sp2.feed(line) { snap2 = s }
+        }
+        check("SnapshotParser parses NETQ", snap2?.netCounters, NetCounters(outSegs: 1000, retransSegs: 25, currEstab: 4))
+        let lq = LinkQualityPoint.between(NetCounters(outSegs: 1000, retransSegs: 25, currEstab: 4), NetCounters(outSegs: 1500, retransSegs: 35, currEstab: 5), at: Date())
+        check("LinkQualityPoint computes 2.0% retransmits", lq?.retransmitPct, 2.0)
+        check("UsageState parses HOUR bucket 21", snap2?.usage?.hourly[21]?.total, 500)
+        let csvOut = TrafficExport.csv(server: "Tokyo", days: [DayTraffic(day: "2026-12-06", rx: 1000, tx: 500)], usage: snap2?.usage)
+        check("TrafficExport.csv includes device, hour, and day", [csvOut.contains("tv,,500,200,700"), csvOut.contains("21:00,400,100,500"), csvOut.contains("2026-12-06,1000,500,1500")], [true, true, true])
+        let jsonOut = TrafficExport.json(server: "Tokyo", days: [DayTraffic(day: "2026-12-06", rx: 1000, tx: 500)], usage: snap2?.usage)
+        check("TrafficExport.json is valid JSON", (try? JSONSerialization.jsonObject(with: Data(jsonOut.utf8))) != nil, true)
     }
 }

@@ -16,7 +16,8 @@ struct DynamicDNS: Equatable {
             guard f.first == "DDNS" else { continue }
             if f[safe: 1] == "off" { return .some(nil) }
             guard f[safe: 1] == "on", f.count >= 8 else { continue }
-            return .some(DynamicDNS(provider: f[2], name: f[3], ip: f[4], leads: f[5] == "-" ? [] : f[5].components(separatedBy: ","),
+            return .some(DynamicDNS(provider: f[2], name: f[3], ip: f[4],
+                                    leads: f[5] == "-" || f[5].isEmpty ? [] : f[5].components(separatedBy: ","),
                                     problem: f[7] == "-" || f[7].isEmpty ? nil : f[7]))
         }
         return nil

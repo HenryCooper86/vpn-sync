@@ -10,6 +10,7 @@ extension UTType {
 struct SettingsView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("rateUnit") private var rateUnit = "bytes"
     @State private var picking = false
     @State private var removing: String?
     @State private var removingKey = false
@@ -22,7 +23,7 @@ struct SettingsView: View {
                     ForEach(store.servers) { s in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(s.name).font(.body.weight(.medium))
-                            Text("\(s.user)@\(s.address)" + (s.jump.map { String(localized: ", through \($0)") } ?? "")).font(.caption).foregroundStyle(.secondary)
+                            Text(verbatim: "\(s.user)@\(s.address)" + (s.jump.map { String(localized: ", through \($0)") } ?? "")).font(.caption).foregroundStyle(.secondary)
                         }
                         .swipeActions { Button("Remove", role: .destructive) { removing = s.name } }
                     }
@@ -64,6 +65,13 @@ struct SettingsView: View {
                         Text("Off").tag(0)
                         ForEach([50, 70, 80, 90], id: \.self) { Text("\($0)%").tag($0) }
                     }
+                }
+                Section("Display") {
+                    Picker("Speed units", selection: $rateUnit) {
+                        Text("MB/s").tag("bytes")
+                        Text("Mbit/s").tag("bits")
+                    }
+                    .pickerStyle(.segmented)
                 }
                 Section {
                     // iOS keeps each app's language in the Settings app (VPN Sync → Language)

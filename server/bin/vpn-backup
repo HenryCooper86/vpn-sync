@@ -572,7 +572,7 @@ print(json.dumps(c, indent=2))' "$work/b/reality/config.json" "$XRAY_CONF" > "$w
 d = json.load(open(sys.argv[1])); d["label"] = sys.argv[2] or d.get("label", ""); print(json.dumps(d))' "$work/b/alerts/notify.json" "$label" \
 			| "$SBIN/vpn-notify" set || echo "! the alerts weren't set up again (vpn-sync alerts)"
 		while IFS=$'\t' read -r n p port; do
-			[[ "$n" == "$label" ]] || "$SBIN/vpn-notify" watch "$n" "$p" "$port" >/dev/null || echo "! $n isn't watched again (vpn-sync alerts)"
+			[[ "${n,,}" == "${label,,}" ]] || "$SBIN/vpn-notify" watch "$n" "$p" "$port" >/dev/null || echo "! $n isn't watched again (vpn-sync alerts)"
 		done < <(cat "$work/b/alerts/watch.tsv" 2>/dev/null)
 	fi
 	if [[ -f "$work/b/alerts/heartbeat.json" ]]; then

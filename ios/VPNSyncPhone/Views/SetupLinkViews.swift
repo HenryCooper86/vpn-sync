@@ -5,8 +5,7 @@ import SwiftUI
 /// Loaded by the device's sheet, like its subscription.
 @MainActor
 final class DeviceSetupLink: ObservableObject {
-    struct Open: Equatable { var until: Date; var opened: Date? }
-    @Published private(set) var open: Open?
+    @Published private(set) var open: SetupLink.Invite?
     @Published private(set) var address: String?
     @Published private(set) var note: String?
     @Published private(set) var working = false
@@ -20,10 +19,7 @@ final class DeviceSetupLink: ObservableObject {
     private func read(_ device: String, _ server: String, _ store: Store) async throws {
         let out = try await store.newTool(server, "vpn-sub", "invites", timeout: 30)
         known = true; note = nil
-        let mine = out.split(separator: "\n").map { $0.components(separatedBy: "\t") }.last { $0.first == "INVITE" && $0.count >= 4 && $0[1] == device }
-        open = mine.flatMap { f in
-            TimeInterval(f[2]).map { Open(until: Date(timeIntervalSince1970: $0), opened: TimeInterval(f[3]).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil }) }
-        }
+        open = SetupLink.invite(in: out, for: device)
         if open == nil { address = nil }
     }
 
@@ -81,7 +77,7 @@ struct SetupLinkSection: View {
                 }
                 if let o = setup.open {
                     Text(o.opened.map { String(localized: "Opened \(relative($0)). It's gone 15 minutes after that.") }
-                         ?? String(localized: "Can be opened until \(o.until.formatted(date: .abbreviated, time: .shortened)).")).font(.footnote).foregroundStyle(.secondary)
+                         ?? String(localized: "Can be opened until \(o.ends.formatted(date: .abbreviated, time: .shortened)).")).font(.footnote).foregroundStyle(.secondary)
                     Button("Take It Back", systemImage: "xmark.circle", role: .destructive) { confirmBack = true }.disabled(setup.working)
                         .confirmationDialog("Take back \(title)'s setup link?", isPresented: $confirmBack, titleVisibility: .visible) {
                             Button("Take It Back", role: .destructive) { Task { await setup.takeBack(device, server: server, store: store) } }
@@ -107,5 +103,294 @@ struct SetupLinkSection: View {
     private func span(_ h: Int) -> String {
         let units: Set<Duration.UnitsFormatStyle.Unit> = h < 48 ? [.hours] : [.days]
         return Duration.seconds(h * 3600).formatted(.units(allowed: units, width: .wide))
+    }
+}
+
+/// One-tap temporary guest pass: creates a device, sets its last day and optional data cap,
+/// and makes a 24-hour one-time setup link ready to share or scan.
+struct GuestPassSheet: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let server: String
+    @ObservedObject var live: ServerLive
+
+    @State private var name = ""
+    @State private var days = 7
+    @State private var capGB = 10
+    @State private var working = false
+    @State private var stepText = ""
+    @State private var error: String?
+    @State private var createdName: String?
+    @State private var setupLink: String?
+
+    private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var problem: String? {
+        if cleanName.isEmpty { return nil }
+        if cleanName.range(of: #"^[A-Za-z0-9_][A-Za-z0-9_-]{0,14}$"#, options: .regularExpression) == nil {
+            return String(localized: "Use 1–15 letters, numbers, - or _, not starting with -.")
+        }
+        if live.allDevices.contains(where: { $0.name.lowercased() == cleanName.lowercased() }) {
+            return String(localized: "\(cleanName) already exists.")
+        }
+        return nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let dev = createdName {
+                    Section {
+                        Label("\(dev) is ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        Text("Expires after \(ServerDay.label(GuestPass.lastDay(days: days)))\(capGB > 0 ? String(localized: " · \(capGB) GB cap") : "").")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if let link = setupLink {
+                        Section("One-Time Setup Link") {
+                            if let img = QRView.image(link) {
+                                Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
+                                    .frame(maxWidth: 220).padding(10)
+                                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            Button("Copy Setup Link", systemImage: "doc.on.doc") { copySecret(link); store.show(String(localized: "Setup link copied")) }
+                            ShareLink(item: link) { Label("Share Setup Link", systemImage: "square.and.arrow.up") }
+                        }
+                    } else {
+                        Section {
+                            Text("Open \(dev) from the Devices list to share its WireGuard QR code or turn on Subscriptions for one-time setup links.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    if let error { Section { Text(error).font(.footnote).foregroundStyle(.orange) } }
+                } else {
+                    Section {
+                        TextField("guest-1", text: $name)
+                            .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Picker("Duration", selection: $days) {
+                            Text("Today").tag(0); Text("3 days").tag(3); Text("7 days").tag(7); Text("30 days").tag(30)
+                        }
+                        Picker("Data cap", selection: $capGB) {
+                            Text("None").tag(0); Text("5 GB").tag(5); Text("10 GB").tag(10); Text("25 GB").tag(25); Text("50 GB").tag(50)
+                        }
+                    } footer: {
+                        if let p = problem { Text(p).foregroundStyle(.red) }
+                        else { Text("Pauses automatically after \(ServerDay.label(GuestPass.lastDay(days: days)))\(capGB > 0 ? String(localized: " or at \(capGB) GB") : "").") }
+                    }
+                    if working {
+                        Section { HStack(spacing: 10) { ProgressView(); Text(stepText).foregroundStyle(.secondary) } }
+                    }
+                    if let error { Section { Text(error).foregroundStyle(.red) } }
+                }
+            }
+            .navigationTitle("Guest Pass")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(createdName == nil ? "Cancel" : "Done") { dismiss() }.disabled(working) }
+                if createdName == nil {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Create") { Task { await create() } }
+                            .disabled(working || cleanName.isEmpty || problem != nil)
+                    }
+                }
+            }
+            .onAppear { if name.isEmpty { name = GuestPass.nextName(existing: live.allDevices.map(\.name)) } }
+        }
+    }
+
+    private func create() async {
+        let dev = cleanName
+        working = true; error = nil
+        do {
+            stepText = String(localized: "Creating \(dev)…")
+            _ = try await store.tool(server, "/usr/local/sbin/vpn-add-client \(shellQuoted(dev))", timeout: 140)
+            var notes: [String] = []
+            stepText = String(localized: "Setting last day…")
+            let tz = TimeZone.current.identifier
+            do { _ = try await store.newTool(server, "vpn-usage", "expire", "\(shellQuoted(dev)) \(GuestPass.lastDay(days: days)) --tz \(shellQuoted(tz))", timeout: 30) }
+            catch { notes.append(error.localizedDescription) }
+            if capGB > 0 {
+                stepText = String(localized: "Setting data cap…")
+                do { _ = try await store.newTool(server, "vpn-usage", "limit", "\(shellQuoted(dev)) --monthly \(capGB)G --pause --tz \(shellQuoted(tz))", timeout: 30) }
+                catch { notes.append(error.localizedDescription) }
+            }
+            stepText = String(localized: "Making setup link…")
+            if let out = try? await store.newTool(server, "vpn-sub", "invite", "\(shellQuoted(dev)) --hours 24", timeout: 60),
+               let addr = SetupLink.address(in: out) {
+                setupLink = addr
+            }
+            await live.refreshDevices()
+            await live.refreshUsage()
+            if !notes.isEmpty { error = notes.joined(separator: " ") }
+            createdName = dev
+        } catch {
+            self.error = error.localizedDescription
+        }
+        working = false
+    }
+}
+
+/// Combines one device's Reality / add-on share links across every server on this iPhone.
+struct MultiServerLinksSheet: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var picked = ""
+    @State private var loading = false
+    @State private var links: [String] = []
+    @State private var matchedServers = 0
+    @State private var error: String?
+
+    private var candidateDevices: [String] {
+        var counts: [String: Int] = [:]
+        for s in store.servers {
+            for d in store.live[s.name]?.allDevices ?? [] { counts[d.name, default: 0] += 1 }
+        }
+        return counts.keys.sorted { a, b in
+            if counts[a] != counts[b] { return (counts[a] ?? 0) > (counts[b] ?? 0) }
+            return a.localizedStandardCompare(b) == .orderedAscending
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if candidateDevices.isEmpty {
+                    Text("No devices loaded yet. Open a server first.").foregroundStyle(.secondary)
+                } else {
+                    Section {
+                        Picker("Device", selection: $picked) {
+                            ForEach(candidateDevices, id: \.self) { Text($0).tag($0) }
+                        }
+                        Button("Gather Links", systemImage: "arrow.down.circle") { Task { await gather() } }
+                            .disabled(loading || picked.isEmpty)
+                    } footer: {
+                        Text("Fetches \(picked.isEmpty ? "the device" : picked)'s Reality, Hysteria2, Shadowsocks and TUIC links across all \(store.servers.count) servers so you can import them together.")
+                    }
+                    if loading { Section { HStack(spacing: 10) { ProgressView(); Text("Fetching links from servers…").foregroundStyle(.secondary) } } }
+                    if let error { Section { Text(error).foregroundStyle(.red) } }
+                    if !links.isEmpty {
+                        Section {
+                            Text(String(localized: "\(links.count) links across \(matchedServers == 1 ? String(localized: "1 server") : String(localized: "\(matchedServers) servers"))"))
+                                .font(.subheadline.weight(.medium))
+                            Button("Copy All Links", systemImage: "doc.on.doc") {
+                                copySecret(links.joined(separator: "\n"))
+                                store.show(String(localized: "Copied \(links.count) links"))
+                            }
+                            ShareLink(item: links.joined(separator: "\n")) { Label("Share Links", systemImage: "square.and.arrow.up") }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Multi-Server Links")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .onAppear { if picked.isEmpty { picked = candidateDevices.first ?? "" } }
+            .onChange(of: picked) { links = []; error = nil }
+        }
+    }
+
+    private func gather() async {
+        let dev = picked
+        guard !dev.isEmpty else { return }
+        loading = true; error = nil; links = []; matchedServers = 0
+        var collected: [(server: String, links: [String])] = []
+        for s in store.servers {
+            guard let files = try? await Profiles.fetch(dev, server: s.name, store: store) else { continue }
+            let uris = files.filter { $0.url.pathExtension == "txt" }.flatMap {
+                ((try? String(contentsOf: $0.url, encoding: .utf8)) ?? "").split(whereSeparator: \.isNewline).map(String.init)
+            }
+            if !uris.isEmpty { collected.append((s.name, uris)) }
+        }
+        Profiles.clear()
+        matchedServers = collected.count
+        links = GuestPass.combineLinks(collected)
+        if links.isEmpty { error = String(localized: "No Reality or add-on links found for \(dev) on any server.") }
+        loading = false
+    }
+}
+
+/// Lost-Device Panic Button on iPhone: revokes old keys/certs, rotates subscription token, and
+/// issues a fresh 24-hour one-time setup link for the replacement device.
+struct LostDeviceSheet: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let server: String
+    let device: String
+    @ObservedObject var live: ServerLive
+
+    @State private var working = false
+    @State private var stepText = ""
+    @State private var done = false
+    @State private var newLink: String?
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if done {
+                    Section {
+                        Label("Old keys revoked & new keys ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        Text("The lost device can no longer connect to \(server).")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if let link = newLink {
+                        Section("New One-Time Setup Link") {
+                            if let img = QRView.image(link) {
+                                Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
+                                    .frame(maxWidth: 220).padding(10)
+                                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            Button("Copy New Setup Link", systemImage: "doc.on.doc") { copySecret(link); store.show(String(localized: "Setup link copied")) }
+                            ShareLink(item: link) { Label("Share Setup Link", systemImage: "square.and.arrow.up") }
+                        }
+                    } else {
+                        Section {
+                            Text("Open \(device) again to share its new WireGuard QR code or turn on Subscriptions for one-time setup links.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                } else {
+                    Section {
+                        Text("Immediately revokes \(live.title(device))'s OpenVPN certificate, replaces its WireGuard, Reality and add-on keys, rotates its subscription link, and creates a fresh setup link for the replacement device.")
+                            .font(.subheadline)
+                    } footer: {
+                        Text("The lost device will be disconnected immediately and its old profiles will stop working permanently.").foregroundStyle(.red)
+                    }
+                    if working { Section { HStack(spacing: 10) { ProgressView(); Text(stepText).foregroundStyle(.secondary) } } }
+                    if let error { Section { Text(error).foregroundStyle(.red) } }
+                }
+            }
+            .navigationTitle("Lost Device")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(done ? "Done" : "Cancel") { dismiss() }.disabled(working) }
+                if !done {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Revoke & Re-issue", role: .destructive) { Task { await execute() } }.disabled(working)
+                    }
+                }
+            }
+        }
+    }
+
+    private func execute() async {
+        working = true; error = nil
+        do {
+            stepText = String(localized: "Revoking old keys…")
+            _ = try await store.newTool(server, "vpn-rekey", shellQuoted(device), "", timeout: 140)
+            stepText = String(localized: "Rotating subscription…")
+            _ = try? await store.newTool(server, "vpn-sub", "rotate", shellQuoted(device), timeout: 40)
+            stepText = String(localized: "Creating new setup link…")
+            if let out = try? await store.newTool(server, "vpn-sub", "invite", "\(shellQuoted(device)) --hours 24", timeout: 60),
+               let addr = SetupLink.address(in: out) {
+                newLink = addr
+            }
+            await live.refreshDevices()
+            done = true
+        } catch {
+            self.error = error.localizedDescription
+        }
+        working = false
     }
 }

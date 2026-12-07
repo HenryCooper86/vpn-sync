@@ -1,15 +1,16 @@
 #!/bin/bash
 # Builds "VPN Sync.app" (for Apple silicon and Intel) and installs it to /Applications (~/Applications where that can't be written to).
 #   app/build.sh                        build and install
-#   app/build.sh --no-install [--out DIR]   build only: "VPN Sync.app" is left in DIR (app/build)
+#   app/build.sh --no-install [--out DIR] [--ui-test-hooks]   build only: "VPN Sync.app" is left in DIR (app/build)
 set -euo pipefail
 cd "$(dirname "$0")"
-install=1; out=""
+install=1; out=""; ui_hooks="${VPNSYNC_UI_TEST_HOOKS:-0}"
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--no-install) install=0 ;;
 		--out) [ -n "${2:-}" ] || { echo "--out needs a folder" >&2; exit 64; }; out="$2"; shift ;;
-		*) echo "usage: build.sh [--no-install [--out DIR]]" >&2; exit 64 ;;
+		--ui-test-hooks) ui_hooks=1 ;;
+		*) echo "usage: build.sh [--no-install [--out DIR]] [--ui-test-hooks]" >&2; exit 64 ;;
 	esac
 	shift
 done
@@ -36,8 +37,11 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/AppIcon.iconset
 SRC=()
 for f in *.swift; do [ "$f" = make-icon.swift ] || SRC+=("$f"); done
 # one build for each kind of Mac, joined into one program
+SWIFTC_FLAGS=()
+[ "$ui_hooks" = 1 ] && SWIFTC_FLAGS+=(-DUI_TEST_HOOKS)
 for arch in arm64 x86_64; do
 	swiftc -swift-version 5 -O -parse-as-library -target "$arch-apple-macos14.0" \
+		${SWIFTC_FLAGS[@]+"${SWIFTC_FLAGS[@]}"} \
 		-o "build/VPNSync-$arch" "${SRC[@]}" ../shared/*.swift
 done
 lipo -create build/VPNSync-arm64 build/VPNSync-x86_64 -output "$APP/Contents/MacOS/VPNSync"

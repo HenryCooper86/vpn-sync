@@ -11,9 +11,10 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 url="https://github.com/HenryCooper86/vpn-sync/archive/refs/tags/$tag.tar.gz"
 curl -fsSL --retry 3 -o "$tmp/src.tar.gz" "$url" || { echo "couldn't download $url" >&2; exit 1; }
-sum=$(shasum -a 256 "$tmp/src.tar.gz" | cut -d' ' -f1)
+if command -v sha256sum >/dev/null 2>&1; then sum=$(sha256sum "$tmp/src.tar.gz" | cut -d' ' -f1)
+else sum=$(shasum -a 256 "$tmp/src.tar.gz" | cut -d' ' -f1); fi
 # (to a new file and moved over the old: sed -i differs between macOS and Linux)
 sed -e "s|^  url \".*\"|  url \"$url\"|" -e "s|^  sha256 \".*\"|  sha256 \"$sum\"|" "$formula" > "$tmp/new.rb"
-grep -q "$url" "$tmp/new.rb" && grep -q "$sum" "$tmp/new.rb" || { echo "the formula has no url and sha256 lines to change" >&2; exit 1; }
-cat "$tmp/new.rb" > "$formula"
+grep -qF "$url" "$tmp/new.rb" && grep -qF "$sum" "$tmp/new.rb" || { echo "the formula has no url and sha256 lines to change" >&2; exit 1; }
+mv "$tmp/new.rb" "$formula"
 echo "$formula: $tag, sha256 $sum"

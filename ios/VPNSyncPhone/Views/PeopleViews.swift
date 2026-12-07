@@ -93,10 +93,10 @@ struct PersonView: View {
                 if let last = u.expiryNote(ofPerson: person) { LabeledContent("Internet", value: last.text) }
             }
             Section {
-                if pauses.count < devices.count || pauses.contains(where: { $0.reason == "hours" }) {
+                if pauses.count < devices.count || pauses.contains(where: { $0.person != person || $0.reason != "manual" }) {
                     Button("Pause All Devices", systemImage: "pause") { run("person-pause", String(localized: "\(person)'s devices are paused.")) }
                 }
-                if pauses.contains(where: { $0.reason != "expired" }) {
+                if pauses.contains(where: { $0.person == person && $0.reason != "expired" }) {
                     Button("Resume All Devices", systemImage: "play") { run("person-resume", String(localized: "\(person)'s devices have internet again.")) }
                 }
                 Button(u.personExpiry[person] == nil ? String(localized: "Set Last Day…") : String(localized: "Change Last Day…"), systemImage: "calendar") { dating = true }

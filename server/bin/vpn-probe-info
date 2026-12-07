@@ -33,28 +33,32 @@ fi
 # WireGuard
 if [[ -f "$WG" ]] && command -v wg >/dev/null && ip link show wg0 >/dev/null 2>&1; then
 	mkdir -p "$STATE"; chmod 755 "$STATE"
-	# only the first use changes anything
-	[[ -s "$PROBE_KEY" ]] && grep -qxF "PublicKey = $(wg pubkey < "$PROBE_KEY")" "$WG" || take_lock
-	if [[ ! -s "$PROBE_KEY" ]]; then
-		(umask 077; wg genkey > "$PROBE_KEY")
-	fi
-	wg pubkey < "$PROBE_KEY" > "$PROBE_PUB"
-	pub=$(cat "$PROBE_PUB")
-	if ! grep -qxF "PublicKey = $pub" "$WG"; then
-		# one with another key: it was made before the key file was lost
-		old=$(awk -v m="# $MARK" '$0==m {on=1} on && /^PublicKey/ {print $3; exit}' "$WG")
-		if [[ -n "$old" ]]; then
-			sed -i "/^# $MARK\$/,/^# ${MARK}_END\$/d" "$WG"
-			wg set wg0 peer "$old" remove
+	# only the first use (or a missing/stale probe peer or pub file) changes anything
+	pub=""
+	[[ -s "$PROBE_KEY" ]] && pub=$(wg pubkey < "$PROBE_KEY")
+	if [[ -z "$pub" || ! -s "$PROBE_PUB" ]] || [[ "$(cat "$PROBE_PUB" 2>/dev/null)" != "$pub" ]] || ! grep -qxF "PublicKey = $pub" "$WG"; then
+		take_lock
+		if [[ ! -s "$PROBE_KEY" ]]; then
+			(umask 077; wg genkey > "$PROBE_KEY")
 		fi
-		# the subnet's .254, or the highest free address below it
-		base=$(awk -F'[ =,/]+' '/^Address/ { for (i=2; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { split($i, o, "."); print o[1]"."o[2]"."o[3]; exit } }' "$WG")
-		[[ -n "$base" ]] || { echo "can't read wg0's address" >&2; exit 1; }
-		octet=254
-		while grep -qE "^AllowedIPs = ${base//./\\.}\.$octet/32" "$WG"; do octet=$((octet - 1)); [[ $octet -gt 1 ]] || { echo "no free WireGuard address" >&2; exit 1; }; done
-		cp -p "$WG" "$WG.vpnsync-probe.bak"
-		printf '\n# %s\n[Peer]\nPublicKey = %s\nAllowedIPs = %s.%s/32\n# %s_END\n' "$MARK" "$pub" "$base" "$octet" "$MARK" >> "$WG"
-		wg set wg0 peer "$pub" allowed-ips "$base.$octet/32"
+		pub=$(wg pubkey < "$PROBE_KEY")
+		printf '%s\n' "$pub" > "$PROBE_PUB.tmp" && mv -f "$PROBE_PUB.tmp" "$PROBE_PUB"
+		if ! grep -qxF "PublicKey = $pub" "$WG"; then
+			# one with another key: it was made before the key file was lost
+			old=$(awk -v m="# $MARK" '$0==m {on=1} on && /^PublicKey/ {print $3; exit}' "$WG")
+			if [[ -n "$old" ]]; then
+				sed -i "/^# $MARK\$/,/^# ${MARK}_END\$/d" "$WG"
+				wg set wg0 peer "$old" remove
+			fi
+			# the subnet's .254, or the highest free address below it
+			base=$(awk -F'[ =,/]+' '/^Address/ { for (i=2; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { split($i, o, "."); print o[1]"."o[2]"."o[3]; exit } }' "$WG")
+			[[ -n "$base" ]] || { echo "can't read wg0's address" >&2; exit 1; }
+			octet=254
+			while grep -qE "^AllowedIPs = ${base//./\\.}\.$octet/32" "$WG"; do octet=$((octet - 1)); [[ $octet -gt 1 ]] || { echo "no free WireGuard address" >&2; exit 1; }; done
+			cp -p "$WG" "$WG.vpnsync-probe.bak"
+			printf '\n# %s\n[Peer]\nPublicKey = %s\nAllowedIPs = %s.%s/32\n# %s_END\n' "$MARK" "$pub" "$base" "$octet" "$MARK" >> "$WG"
+			wg set wg0 peer "$pub" allowed-ips "$base.$octet/32"
+		fi
 	fi
 	echo "WG_SERVER $(wg show wg0 public-key)"
 	echo "WG_PROBE $(cat "$PROBE_KEY")"
