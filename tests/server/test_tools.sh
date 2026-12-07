@@ -513,4 +513,40 @@ printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgr
 ok "set to 1, on" "$(vpn-audit | awk -F'\t' '$3=="auto_updates" {print $2}')" ok
 rm -f /etc/apt/apt.conf.d/20auto-upgrades /usr/local/bin/unattended-upgrade
 
+# ---- ufw: only the rules VPN Sync added (its comment) are deleted, never someone's own for the same port. The stand-in
+# keeps rules as ufw does: one for IPv4 and one for IPv6, all IPv4 ones first, and an allow that is there takes the new comment
+bin ufw <<'X'
+#!/usr/bin/env python3
+import json, os, sys
+a, f = sys.argv[1:], "/run/ufw.json"
+rules = json.load(open(f)) if os.path.exists(f) else []
+listed = lambda: [r for r in rules if not r["v6"]] + [r for r in rules if r["v6"]]
+open("/run/ufw.calls", "a").write(" ".join(a) + "\n")
+if a == ["status"]: print("Status: active")
+elif a == ["status", "numbered"]:
+    print("Status: active\n\n     To                         Action      From\n     --                         ------      ----")
+    for i, r in enumerate(listed(), 1):
+        to, fr = r["to"] + (" (v6)" if r["v6"] else ""), "Anywhere" + (" (v6)" if r["v6"] else "")
+        print(("[%2d] %-26s ALLOW IN    %-26s" % (i, to, fr)) + (" # " + r["c"] if r["c"] else ""))
+elif a[0] == "allow":
+    c = a[a.index("comment") + 1] if "comment" in a else ""
+    same = [r for r in rules if r["to"] == a[1]]
+    for r in same: r["c"] = c
+    if not same: rules += [{"to": a[1], "v6": False, "c": c}, {"to": a[1], "v6": True, "c": c}]
+elif a[:2] == ["--force", "delete"]: gone = listed()[int(a[2]) - 1]; rules = [r for r in rules if r is not gone]
+elif a[:2] == ["delete", "allow"]: rules = [r for r in rules if r["to"] != a[2]]
+json.dump(rules, open(f, "w"))
+X
+rm -f /run/ufw.json /run/ufw.calls; ufw allow 22/tcp; ufw allow 8443/tcp; ufw allow 51820/udp comment mine
+fw() { ( . /usr/local/lib/vpn-sync/common.sh; "$@" ); }
+listed() { ufw status numbered | sed -n 's/^\[ *[0-9]*\] //p' | awk '{ c=""; i=index($0, " # "); if (i) c=substr($0, i+3); print $1 ($2=="(v6)" ? "6" : "") (c != "" ? "=" c : "") }' | paste -sd' ' -; }
+fw fw_open uftest "tcp 8443 udp 8444 tcp 9000"
+ok "ufw: someone's own rule for a port is left as it is" "$(listed)" "22/tcp 8443/tcp 51820/udp=mine 8444/udp=vpn-sync:uftest 9000/tcp=vpn-sync:uftest 22/tcp6 8443/tcp6 51820/udp6=mine 8444/udp6=vpn-sync:uftest 9000/tcp6=vpn-sync:uftest"
+ok "and isn't taken as one VPN Sync opened" "$(cat /etc/vpn-sync/firewall/uftest | paste -sd,)" "udp 8444,tcp 9000"
+fw fw_open uftest "tcp 8443 udp 8444 tcp 9000"; ok "opened again: nothing new" "$(grep -c '^allow' /run/ufw.calls)" 5
+echo 'tcp 8443' >> /etc/vpn-sync/firewall/uftest; echo 'udp 51820' >> /etc/vpn-sync/firewall/uftest
+fw fw_close uftest; ok "closed: only the rules with its comment go, and no ufw delete allow" "$(listed),$(grep -c '^delete allow' /run/ufw.calls)" "22/tcp 8443/tcp 51820/udp=mine 22/tcp6 8443/tcp6 51820/udp6=mine,0"
+ok "the record goes" "$(ls /etc/vpn-sync/firewall/uftest 2>/dev/null)" ""
+rm -f /usr/local/bin/ufw /run/ufw.json
+
 [[ $fails -eq 0 ]] && echo "all passed" || { echo "$fails failed"; exit 1; }

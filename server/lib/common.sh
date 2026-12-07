@@ -187,8 +187,21 @@ FW_DIR=${FW_DIR:-/etc/vpn-sync/firewall}
 fw_unit() { echo "/etc/systemd/system/vpn-${1:?}-iptables.service"; }
 firewalld_on() { systemctl is-active --quiet firewalld.service 2>/dev/null; }
 ufw_on() { command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; }
+# ufw_rules PORT/PROTO: "number<TAB>comment" of each rule of ufw's that lets anyone in to it (IPv4 and IPv6). ufw
+# takes a rule that is there already, whatever its comment, as the same one: rules are told apart by these.
+ufw_rules() {
+	ufw status numbered 2>/dev/null | awk -v spec="$1" '
+		match($0, /^\[ *[0-9]+\]/) {
+			n=substr($0, 2, RLENGTH-2); gsub(/ /, "", n); rest=substr($0, RLENGTH+1); c=""
+			i=index(rest, " # "); if (i) { c=substr(rest, i+3); rest=substr(rest, 1, i-1); sub(/[ \t]+$/, "", c) }
+			split(rest, f, " "); j=2; if (f[j]=="(v6)") j++
+			if (f[1] != spec || f[j] != "ALLOW") next
+			j++; if (f[j]=="IN") j++
+			if (f[j]=="Anywhere") print n "\t" c
+		}'
+}
 fw_open() {
-	local id="$1" ipt rules="" u
+	local id="$1" ipt rules="" u had
 	u=$(fw_unit "$id")
 	# shellcheck disable=SC2086
 	set -- $2
@@ -205,7 +218,11 @@ fw_open() {
 	elif ufw_on; then
 		mkdir -p "$FW_DIR"; touch "$FW_DIR/$id"
 		while [[ $# -ge 2 ]]; do
-			ufw allow "$2/$1" comment "vpn-sync:$id" >/dev/null 2>&1 || return 1
+			# a rule for the port that isn't this one's stays as it is, and isn't ours to close (ufw would only
+			# give it our comment)
+			had=$(ufw_rules "$2/$1")
+			if [[ -z "$had" ]]; then ufw allow "$2/$1" comment "vpn-sync:$id" >/dev/null 2>&1 || return 1
+			elif [[ -n "$(awk -F'\t' -v c="vpn-sync:$id" '$2 != c' <<< "$had")" ]]; then shift 2; continue; fi
 			grep -qxF "$1 $2" "$FW_DIR/$id" 2>/dev/null || echo "$1 $2" >> "$FW_DIR/$id"
 			shift 2
 		done
@@ -222,6 +239,8 @@ fw_open() {
 		systemctl daemon-reload
 		systemctl enable --now "${u##*/}" >/dev/null 2>&1 || return 1
 	elif command -v nft >/dev/null; then
+		# (an accept in a table of its own: a drop in another table's input hook still drops, nftables goes
+		# through every table. Only a server with nothing of the above has this, and nothing then drops)
 		local nft_bin; nft_bin=$(command -v nft)
 		mkdir -p "$FW_DIR"; : > "$FW_DIR/$id.nft"
 		{
@@ -259,10 +278,14 @@ fw_close() {
 				firewall-cmd -q --permanent --remove-port="$port/$proto" 2>/dev/null || true
 			done
 		elif ufw_on; then
+			# only the rules with this one's comment ("ufw delete allow" would take someone's own the same), from
+			# the highest number down: a deletion renumbers the rules after it
+			local nums=""
 			while [[ $# -ge 2 ]]; do
 				proto="$1" port="$2"; shift 2
-				ufw delete allow "$port/$proto" >/dev/null 2>&1 || true
+				nums+="$(ufw_rules "$port/$proto" | awk -F'\t' -v c="vpn-sync:$id" '$2 == c { print $1 }')"$'\n'
 			done
+			for n in $(sort -rnu <<< "$nums"); do ufw --force delete "$n" >/dev/null 2>&1 || true; done
 		elif command -v firewall-offline-cmd >/dev/null; then
 			while [[ $# -ge 2 ]]; do
 				proto="$1" port="$2"; shift 2
