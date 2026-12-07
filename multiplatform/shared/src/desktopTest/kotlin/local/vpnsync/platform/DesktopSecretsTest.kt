@@ -88,11 +88,24 @@ class DesktopSecretsTest {
         assertNull(s.get("key.tokyo"))
     }
 
+    /** A server whose name looks like a part's ("Tokyo#1") is a server of its own, and leaves Tokyo's parts alone. */
+    @Test fun aNameLikeAPartIsntOne() {
+        val k = FakeKeyring()
+        val s = KeyringSecrets(k, partSize = 10)
+        val long = "0123456789abcdefghij-"
+        s.set("key.Tokyo", long)
+        s.set("key.Tokyo#1", "other")
+        assertEquals(long, s.get("key.Tokyo"))
+        s.remove("key.Tokyo#1")
+        assertEquals(long, s.get("key.Tokyo"))
+        assertNull(s.get("key.Tokyo#1"))
+    }
+
     @Test fun aMissingPartIsAMissingValue() {
         val k = FakeKeyring()
         val s = KeyringSecrets(k, partSize = 10)
         s.set("aws", "0123456789abcdefghij-")
-        k.items.remove("VPN Sync" to "aws#2")
+        k.items.remove(KeyringSecrets.PART_SERVICE to "aws#2")
         assertNull(s.get("aws"))
     }
 }

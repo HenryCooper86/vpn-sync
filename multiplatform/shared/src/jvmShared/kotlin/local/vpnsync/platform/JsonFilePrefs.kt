@@ -8,7 +8,8 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Settings in one JSON file (prefs.json in the app's folder), written whole on each change through a
- * temporary file, so a crash never leaves half a file. Both platforms use it.
+ * temporary file moved over the old one in one step (on Windows too), so a crash never leaves half a file or none.
+ * Only this user can read it. Both platforms use it.
  */
 class JsonFilePrefs(private val file: File) : Prefs {
     private val lock = Any()
@@ -25,10 +26,8 @@ class JsonFilePrefs(private val file: File) : Prefs {
     override fun setString(key: String, value: String?) = synchronized(lock) {
         if (values[key] == value) return
         if (value == null) values.remove(key) else values[key] = value
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        file.parentFile?.mkdirs()
-        tmp.writeText(JsonObject(values.toSortedMap().mapValues { JsonPrimitive(it.value) }).toString())
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        val text = JsonObject(values.toSortedMap().mapValues { JsonPrimitive(it.value) }).toString()
+        try { SealedSecretsFile.writePrivately(file, text.toByteArray(Charsets.UTF_8)) } catch (_: java.io.IOException) {}
     }
 
     override fun keys(): Set<String> = synchronized(lock) { values.keys.toSet() }

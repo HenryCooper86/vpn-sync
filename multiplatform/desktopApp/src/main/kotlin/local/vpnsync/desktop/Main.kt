@@ -56,6 +56,12 @@ fun main(args: Array<String>) {
     runBlocking { Strings.load() }
     // Windows' file choosers (folders) look like the system's; Linux keeps Swing's own, without GTK's quirks
     if (platform.os == "windows") runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
+    // one copy at a time: each keeps the settings and secrets in memory and writes them whole, so a second one
+    // would write over what the first saved
+    if (!demo && !onlyCopy(platform.dataDir)) {
+        javax.swing.JOptionPane.showMessageDialog(null, tr("VPN Sync is already open."), "VPN Sync", javax.swing.JOptionPane.INFORMATION_MESSAGE)
+        return
+    }
 
     // --demo: the made-up demo servers, no network (pictures, tests)
     val store = AppStore.get(demo = demo)
@@ -132,4 +138,20 @@ private fun DragAndDropEvent.files(): List<File>? {
     val t = awtTransferable
     if (!t.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) return null
     return (runCatching { t.getTransferData(DataFlavor.javaFileListFlavor) }.getOrNull() as? List<*>)?.filterIsInstance<File>()
+}
+
+/** The lock that says this copy of the app is running; kept (never closed) while it runs, and the system lets go of it when it ends. */
+private var running: java.nio.channels.FileLock? = null
+
+/** Whether this is the only copy of the app running for this user (its lock file in the app's folder). */
+private fun onlyCopy(dir: java.io.File): Boolean = try {
+    dir.mkdirs()
+    val channel = java.io.RandomAccessFile(java.io.File(dir, "app.lock"), "rw").channel
+    running = channel.tryLock()
+    if (running == null) channel.close()
+    running != null
+} catch (_: java.nio.channels.OverlappingFileLockException) {
+    false
+} catch (_: java.io.IOException) {
+    true                                    // (a folder that can't be locked: open, as before)
 }

@@ -58,6 +58,26 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         AppStore.get().becameActive()
+        hideFromRecents()
+        platform().clearExpiredClip()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        hideFromRecents()
+    }
+
+    /**
+     * With the app lock on, the recents screen doesn't get a picture of the app (a QR code, a passphrase): Android
+     * takes it as the app leaves, before the lock is up. (The iPhone covers its window the same way.) Android 13 and
+     * later have a switch for just that; before, FLAG_SECURE, which also stops screenshots, so only while locking.
+     */
+    private fun hideFromRecents() {
+        val s = AppStore.get()
+        val hide = s.lockEnabled && s.servers.isNotEmpty() && !s.demo && platform().canLock
+        if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!hide)
+        else if (hide) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     override fun onStop() {

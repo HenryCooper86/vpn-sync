@@ -44,9 +44,17 @@ data class ProfileFile(
             val parts = path.split("/").filter { it.isNotEmpty() }
             val addon = if (parts.size >= 3 && parts[parts.size - 3] == "Links") parts[parts.size - 2] else null
             val raw = addon?.let { "$it-${parts.last()}" } ?: lastPathComponent(path)
-            val file = if (raw.isEmpty() || raw == "." || raw == "..") "" else raw
+            val file = if (raw.isEmpty() || raw == "." || raw == ".." || !safeName(raw) || (addon != null && !safeName(addon))) "" else raw
             return Place(addon, file)
         }
+
+        /**
+         * A name that is one file in the folder on every system: no separator of any of them (Windows takes `\` and
+         * a drive's `:` too), no control characters, not starting with a dot. What the server sends is otherwise
+         * trusted no further than this.
+         */
+        fun safeName(n: String): Boolean =
+            n.isNotEmpty() && n.length <= 200 && !n.startsWith(".") && n.none { it == '/' || it == '\\' || it == ':' || it < ' ' || it == '\u007f' }
 
         /** WireGuard, OpenVPN, the add-ons' profiles (AmneziaWG), then the links */
         fun sorted(files: List<ProfileFile>): List<ProfileFile> {

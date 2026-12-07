@@ -244,6 +244,12 @@ class ServerConfigTest : ModelTest() {
         check("the Reality link", place("tv/tv.txt"), "-: tv.txt")
         check("Links alone", place("Links/tv.txt"), "-: tv.txt")
         check("an add-on's profile", place("Links/amneziawg/tv.conf"), "amneziawg: amneziawg-tv.conf")
+        // names that would be more than one file on some system (a server isn't trusted with the computer's folders)
+        check("Windows' separator", place("..\\..\\Startup\\x.bat"), "-: ")
+        check("a drive", place("C:x.conf"), "-: ")
+        check("a hidden file", place("tv/.bashrc"), "-: ")
+        check("a control character", place("tv/a\u0007.conf"), "-: ")
+        check("an add-on's name with a separator", place("Links/..\\x/tv.txt"), "..\\x: ")
 
         fun file(n: String, addon: String? = null) = ProfileFile(java.io.File("/tmp/$n"), addon)
         val sorted = ProfileFile.sorted(listOf(file("a.txt"), file("a.conf", "amneziawg"), file("a.ovpn"), file("hysteria2-a.txt", "hysteria2"), file("a.conf"), file("a.zip")))
@@ -255,9 +261,10 @@ class ServerConfigTest : ModelTest() {
 
     @Test fun savingProfiles() {
         val dir = java.nio.file.Files.createTempDirectory("profiles").toFile().resolve("p")
-        val saved = Profiles.save(listOf("tv/" to ByteArray(0), "tv/tv.conf" to "[Interface]\n".toByteArray(), "tv/tv.png" to byteArrayOf(1), "Links/hysteria2/tv.txt" to "link".toByteArray(), ".." to byteArrayOf(2)), dir)
+        val saved = Profiles.save(listOf("tv/" to ByteArray(0), "tv/tv.conf" to "[Interface]\n".toByteArray(), "tv/tv.png" to byteArrayOf(1), "Links/hysteria2/tv.txt" to "link".toByteArray(), ".." to byteArrayOf(2), "..\\..\\x.bat" to byteArrayOf(3)), dir)
         check("what was kept", saved.map { it.name }, listOf("tv.conf", "hysteria2-tv.txt"))
         check("with its text", saved[0].url.readText(), "[Interface]\n")
+        check("nothing beside the folder", dir.parentFile.list()!!.toList(), listOf("p"))
         Profiles.clear(dir)
         check("and removed", dir.exists(), false)
         check("the command", Profiles.command("Mum's phone"), "/usr/local/sbin/vpn-export-profiles --device 'Mum'\\''s phone'")

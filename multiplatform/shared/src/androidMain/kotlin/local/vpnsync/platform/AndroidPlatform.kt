@@ -44,6 +44,8 @@ class AndroidPlatform(context: Context, val bridge: ActivityBridge = ActivityBri
     init {
         // the port checks go over the network under any VPN, as on the iPhone
         local.vpnsync.probe.Prober.physicalNetwork = { AndroidPhysicalNetwork.current(app) }
+        // what was last shared (profiles hold private keys): the app that took it has had it by now
+        File(app.cacheDir, SHARE_DIR).deleteRecursively()
     }
 
     override val systemIsChinese: Boolean get() = app.resources.configuration.locales[0].language == "zh"
@@ -112,15 +114,30 @@ class AndroidPlatform(context: Context, val bridge: ActivityBridge = ActivityBri
             }
         }
         try { cm.setPrimaryClip(clip) } catch (_: Exception) { return }
-        if (sensitive) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            // (Android lets the app read the clipboard only while it's in front: otherwise it's left, and Android 13
-            // and later clear it themselves within the hour)
-            try {
-                if (cm.primaryClip?.getItemAt(0)?.text?.toString() == text) {
-                    if (Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() else cm.setPrimaryClip(ClipData.newPlainText("", ""))
-                }
-            } catch (_: Exception) {}
-        }, SENSITIVE_CLIP_MS)
+        sensitiveClip = if (sensitive) Pair(text, android.os.SystemClock.elapsedRealtime() + SENSITIVE_CLIP_MS) else null
+        if (sensitive) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ clearExpiredClip() }, SENSITIVE_CLIP_MS)
+    }
+
+    /** The sensitive text last copied, and when it's to go. */
+    private var sensitiveClip: Pair<String, Long>? = null
+
+    /**
+     * Takes a sensitive copy off the clipboard once its 2 minutes are up, if it's still what's there. Android lets
+     * only the app in front read the clipboard, so this runs at the 2 minutes and again whenever the app comes back
+     * to the front (MainActivity.onResume); a copy whose time ran out while the app was away goes then. (Android 13
+     * and later also clear the clipboard themselves after a while.)
+     */
+    fun clearExpiredClip() {
+        val (text, until) = sensitiveClip ?: return
+        if (android.os.SystemClock.elapsedRealtime() < until) return
+        val cm = app.getSystemService(ClipboardManager::class.java) ?: return
+        try {
+            val now = cm.primaryClip ?: return          // (null when Android won't say: in the background)
+            if (now.getItemAt(0)?.text?.toString() == text) {
+                if (Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() else cm.setPrimaryClip(ClipData.newPlainText("", ""))
+            }
+            sensitiveClip = null
+        } catch (_: Exception) {}
     }
 
     /** The share sheet, with the files (copied where only the share sheet's apps can be let at them) and the text. */

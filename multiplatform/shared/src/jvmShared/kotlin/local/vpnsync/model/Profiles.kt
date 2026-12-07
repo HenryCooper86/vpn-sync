@@ -32,6 +32,8 @@ object Profiles {
             val (addon, file) = ProfileFile.place(path)
             if (file.isEmpty()) continue
             val url = File(dir, file)
+            // (and, whatever the name, only ever a file directly in this folder)
+            if (url.canonicalFile.parentFile != dir.canonicalFile) continue
             url.writeBytes(data)
             ownerOnly(url, "rw-------")
             out.add(ProfileFile(url, addon))

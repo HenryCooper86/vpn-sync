@@ -46,7 +46,8 @@ class JavaKeyring private constructor(private val keyring: Keyring) : KeyringAcc
 /**
  * The secrets in the system's keyring, under the service "VPN Sync" and the iPhone's account names. Windows keeps
  * at most 2,560 bytes in a credential (1,280 characters, as java-keyring writes UTF-16), less than an RSA key:
- * there a longer value is kept in parts ("account#1", "account#2", …) and the account's own item says how many.
+ * there a longer value is kept in parts ("account#1", "account#2", …, under a service of their own, so no account's
+ * own name can be one: a server may be called "Tokyo#1") and the account's own item says how many.
  */
 class KeyringSecrets(
     private val keyring: KeyringAccess,
@@ -61,7 +62,7 @@ class KeyringSecrets(
         val v = keyring.get(SERVICE, account) ?: return null
         val n = parts(v) ?: return v
         val sb = StringBuilder()
-        for (i in 1..n) sb.append(keyring.get(SERVICE, "$account#$i") ?: return null)
+        for (i in 1..n) sb.append(keyring.get(PART_SERVICE, "$account#$i") ?: return null)
         return sb.toString()
     }
 
@@ -70,12 +71,12 @@ class KeyringSecrets(
         val size = partSize
         if (size == null || value.length <= size) {
             keyring.set(SERVICE, account, value)
-            for (i in 1..old) keyring.delete(SERVICE, "$account#$i")
+            for (i in 1..old) keyring.delete(PART_SERVICE, "$account#$i")
         } else {
             val chunks = value.chunked(size)
-            chunks.forEachIndexed { i, c -> keyring.set(SERVICE, "$account#${i + 1}", c) }
+            chunks.forEachIndexed { i, c -> keyring.set(PART_SERVICE, "$account#${i + 1}", c) }
             keyring.set(SERVICE, account, PARTS + chunks.size)
-            for (i in chunks.size + 1..old) keyring.delete(SERVICE, "$account#$i")
+            for (i in chunks.size + 1..old) keyring.delete(PART_SERVICE, "$account#$i")
         }
         onSave()
     }
@@ -83,7 +84,7 @@ class KeyringSecrets(
     override fun remove(account: String) = synchronized(lock) {
         val n = keyring.get(SERVICE, account)?.let { parts(it) } ?: 0
         keyring.delete(SERVICE, account)
-        for (i in 1..n) keyring.delete(SERVICE, "$account#$i")
+        for (i in 1..n) keyring.delete(PART_SERVICE, "$account#$i")
     }
 
     override val where: String get() = keyring.where
@@ -92,6 +93,8 @@ class KeyringSecrets(
 
     companion object {
         const val SERVICE = "VPN Sync"
+        /** Where the parts of a long value are. */
+        const val PART_SERVICE = "VPN Sync parts"
         /** (A key, a token or AWS JSON never starts with a NUL.) */
         private const val PARTS = "\u0000vpnsync-parts:"
         const val WINDOWS_PART = 1200
