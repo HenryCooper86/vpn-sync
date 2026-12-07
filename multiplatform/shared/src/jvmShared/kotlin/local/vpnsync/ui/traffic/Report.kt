@@ -117,15 +117,6 @@ private fun shareAction(store: Store, sheets: Sheets, enabled: () -> Boolean, te
     }
 }
 
-/** Replaces the sheet [old] in the stack with one of a new title (the range changed), keeping its content's state. */
-private fun Sheets.retitle(old: Sheet, title: String): Sheet {
-    val i = stack.indexOf(old)
-    if (i < 0 || old.title == title) return old
-    val n = Sheet(title, old.dismissLabel, old.action, old.content, old.scrolls)
-    stack[i] = n
-    return n
-}
-
 /** The report for a whole server, as a sheet (24 hours, 3 days, 7 days). */
 internal fun openReportSheet(sheets: Sheets, store: Store, name: String, live: ServerLive) {
     val loader = ReportLoader()
@@ -133,15 +124,14 @@ internal fun openReportSheet(sheets: Sheets, store: Store, name: String, live: S
     val action = shareAction(store, sheets, { loader.report != null }) {
         loader.report?.text(name, null, loader.blocked, loader.checks.size)
     }
-    sheets.show(rangeTitle(24), action = action) {
+    mine = sheets.show(rangeTitle(24), action = action) {
         var hours by remember { mutableIntStateOf(24) }
         LaunchedEffect(hours) {
-            mine = mine?.let { sheets.retitle(it, rangeTitle(hours)) }
+            mine?.title = rangeTitle(hours)
             loader.load(store, name, live.ports, hours)
         }
         ServerReportContent(store, sheets, name, live, loader, hours) { hours = it }
     }
-    mine = sheets.stack.lastOrNull()
 }
 
 /** The sheet's content: the range, each device with its timeline, what happened, the blocking checks, the services. */

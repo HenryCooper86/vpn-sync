@@ -53,7 +53,7 @@ import local.vpnsync.tr
 
 /** A sheet: its title, what closes it, and what's in it. */
 class Sheet internal constructor(
-    val title: String,
+    title: String,
     /** The leading button: "Done" by default; a sheet that changes things says "Cancel". */
     val dismissLabel: String,
     /** A trailing action ("Save", "Add"), when the sheet has one; null hides it. */
@@ -61,7 +61,10 @@ class Sheet internal constructor(
     val content: @Composable ColumnScope.() -> Unit,
     /** Whether the sheet scrolls its content itself (lists); otherwise the host scrolls it. */
     val scrolls: Boolean,
-)
+) {
+    /** Shown in the bar; a sheet may change it (the report's range). */
+    var title by mutableStateOf(title)
+}
 
 class SheetAction(val label: String, val enabled: () -> Boolean = { true }, val run: () -> Unit)
 
@@ -81,7 +84,7 @@ class Sheets {
         action: SheetAction? = null,
         scrolls: Boolean = false,
         content: @Composable ColumnScope.() -> Unit,
-    ) { stack += Sheet(title, dismissLabel, action, content, scrolls) }
+    ): Sheet = Sheet(title, dismissLabel, action, content, scrolls).also { stack += it }
 
     /** Closes the top sheet. */
     fun close() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
