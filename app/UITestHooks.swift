@@ -351,11 +351,22 @@ func openSheetPreviewIfRequested(_ m: Model) {
 func lookActiveIfRequested() {
     guard ProcessInfo.processInfo.environment["VPNSYNC_LOOK_ACTIVE"] != nil else { return }
     let methods: [(cls: AnyClass, names: [String])] = [(NSWindow.self, ["isKeyWindow", "isMainWindow"]), (NSApplication.self, ["isActive"])]
-    for (cls, names) in methods {
-        for name in names {
-            guard let m = class_getInstanceMethod(cls, NSSelectorFromString(name)) else { continue }
+    for entry in methods {
+        for name in entry.names {
+            guard let m = class_getInstanceMethod(entry.cls, NSSelectorFromString(name)) else { continue }
             let yes: @convention(block) (AnyObject) -> Bool = { _ in true }
             method_setImplementation(m, imp_implementationWithBlock(yes))
+        }
+    }
+    // AppKit and SwiftUI also follow the notifications of a change of focus (another Space, another app): say
+    // again, every second, that the app and its windows are the active ones
+    Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+        MainActor.assumeIsolated {
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+            for w in NSApp.windows where w.isVisible {
+                NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: w)
+                NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: w)
+            }
         }
     }
 }
