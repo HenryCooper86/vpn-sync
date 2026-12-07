@@ -109,9 +109,9 @@ val LocalWide = staticCompositionLocalOf { false }
 fun SheetHost(sheets: Sheets = remember { Sheets() }, content: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
-        CompositionLocalProvider(LocalSheets provides sheets, LocalWide provides wide) {
+        CompositionLocalProvider(LocalSheets provides sheets, LocalSheetsOrNull provides sheets, LocalWide provides wide) {
             content()
-            BackPress(enabled = sheets.stack.isNotEmpty()) { sheets.close() }
+            RawBackPress(enabled = sheets.stack.isNotEmpty()) { sheets.close() }
             if (wide) {
                 sheets.stack.forEach { s -> SheetDialog(s, sheets) }
             } else {
@@ -158,7 +158,7 @@ private fun SheetBar(s: Sheet, sheets: Sheets) {
 }
 
 @Composable
-private fun SheetPage(s: Sheet, sheets: Sheets) {
+private fun SheetPage(s: Sheet, sheets: Sheets) = CompositionLocalProvider(LocalInSheet provides true) {
     Scaffold(topBar = { SheetBar(s, sheets) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         val body = Modifier.padding(pad).fillMaxSize().imePadding()
         Column((if (s.scrolls) body else body.verticalScroll(rememberScrollState())).padding(horizontal = 16.dp, vertical = 8.dp)) { s.content(this) }
@@ -166,7 +166,7 @@ private fun SheetPage(s: Sheet, sheets: Sheets) {
 }
 
 @Composable
-private fun SheetDialog(s: Sheet, sheets: Sheets) {
+private fun SheetDialog(s: Sheet, sheets: Sheets) = CompositionLocalProvider(LocalInSheet provides true) {
     Dialog(onDismissRequest = { sheets.close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             Modifier.widthIn(max = 560.dp).fillMaxWidth(0.9f).heightIn(max = 720.dp),
