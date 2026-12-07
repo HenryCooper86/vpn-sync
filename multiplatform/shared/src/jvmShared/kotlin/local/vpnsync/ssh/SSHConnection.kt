@@ -105,8 +105,9 @@ class SSHConnection private constructor(
             if (hostKeyMismatch) return SSHError.HostKeyMismatch
             if (authExhausted) return SSHError.AuthFailed
             val e = (error as? NotSent)?.error ?: error
-            if (e is SSHError || e is SSHKeyError || e is CancellationException) return e
+            if (e is CancellationException) return e
             if (timedOut) return SSHError.Timeout
+            if (e is SSHError || e is SSHKeyError) return e
             return system(e)
         }
 
@@ -163,8 +164,7 @@ class SSHConnection private constructor(
             val factory = EarSocketFactory(ear)
             val client = client(pinned, checks, timeout).apply { socketFactory = factory }
             // the TCP connect has `timeout` (connectTimeout), and the login after it as long again, as on the iPhone
-            val watchdog = sshScope.launch {
-                delay(timeout * 2)
+            val watchdog = Watchdog(timeout * 2) {
                 checks.timedOut = true
                 factory.cancel()
                 closeLater(client)
@@ -173,7 +173,7 @@ class SSHConnection private constructor(
                 blockingIO(onCancel = { factory.cancel(); closeLater(client) }, onLate = { closeLater(client) }) {
                     client.connect(e.host, e.port)
                 }
-                return ready(client, null, null, e, checks, ear, timeout)
+                return watchdog.finish(ready(client, null, null, e, checks, ear, timeout))
             } catch (t: Throwable) {
                 closeLater(client)
                 currentCoroutineContext().ensureActive()
@@ -197,8 +197,7 @@ class SSHConnection private constructor(
                 tunnel = t
                 val c = client(pinned, checks, timeout)
                 client = c
-                val watchdog = sshScope.launch {
-                    delay(timeout)
+                val watchdog = Watchdog(timeout) {
                     checks.timedOut = true
                     closeLater(c)
                     closeLater(t)
@@ -207,7 +206,7 @@ class SSHConnection private constructor(
                     blockingIO(onCancel = { closeLater(c); closeLater(t) }, onLate = { closeLater(c); closeLater(t) }) {
                         c.connectVia(EarInputStream(t.inputStream, ear), t.outputStream)
                     }
-                    return ready(c, t, through, e, checks, ear, timeout)
+                    return watchdog.finish(ready(c, t, through, e, checks, ear, timeout))
                 } finally {
                     watchdog.cancel()
                 }
@@ -217,6 +216,21 @@ class SSHConnection private constructor(
                 currentCoroutineContext().ensureActive()
                 throw checks.explain(x)
             }
+        }
+
+        /** Gives up on a login that takes longer than [limit]: [expire] closes what it opened. */
+        private class Watchdog(limit: Duration, private val expire: () -> Unit) {
+            private val over = AtomicBoolean(false)
+            private val job = sshScope.launch {
+                delay(limit)
+                if (over.compareAndSet(false, true)) expire()
+            }
+            /** The login finished: it's [c]'s, unless the time ran out just now. */
+            fun finish(c: SSHConnection): SSHConnection {
+                if (!over.compareAndSet(false, true)) { c.close(); throw SSHError.Timeout }
+                return c
+            }
+            fun cancel() = job.cancel()
         }
 
         /** Logs in, and waits until a command runs (`true`); closes it otherwise, and when it's cancelled. */

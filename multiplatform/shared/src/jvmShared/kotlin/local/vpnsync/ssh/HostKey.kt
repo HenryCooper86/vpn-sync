@@ -36,6 +36,7 @@ class HostKey private constructor(val type: String, private val blob: ByteArray)
     companion object {
         /** "type base64 [comment]"; null when it isn't a key sshj can read or its blob is of another type. */
         fun parse(line: String): HostKey? {
+            SSHSetup.ensure()
             val parts = line.trim().split(Regex("\\s+"))
             if (parts.size < 2) return null
             val blob = try { Base64.getDecoder().decode(parts[1]) } catch (_: IllegalArgumentException) { return null }
