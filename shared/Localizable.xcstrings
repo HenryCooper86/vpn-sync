@@ -21379,6 +21379,16 @@
         }
       }
     },
+    "back when the next month starts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下个月开始时恢复"
+          }
+        }
+      }
+    },
     "before a port change": {
       "localizations": {
         "zh-Hans": {
@@ -22799,6 +22809,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "已被你暂停"
+          }
+        }
+      }
+    },
+    "was paused near the server's data allowance": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接近服务器的流量额度，已暂停"
           }
         }
       }

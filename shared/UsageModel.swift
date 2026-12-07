@@ -170,15 +170,18 @@ struct UsageEvent: Identifiable, Equatable {
                 case "monthly":
                     add(n, .paused, String(localized: "was paused at its monthly limit"),
                         String(localized: "\(formatBytes(pu.month)) this month, back on the 1st"))
+                case "overage":
+                    add(n, .paused, String(localized: "was paused near the server's data allowance"),
+                        String(localized: "back when the next month starts"))
                 default:
                     add(n, .paused, String(localized: "was paused by you"), String(localized: "stays connected, no internet"))
                 }
             } else if let op, np == nil {
-                let lifted = (op.reason == "daily" && !sameDay) || (op.reason == "monthly" && !sameMonth) || op.reason == "hours"
+                let lifted = (op.reason == "daily" && !sameDay) || ((op.reason == "monthly" || op.reason == "overage") && !sameMonth) || op.reason == "hours"
                 let resumedDetail: String
                 if op.reason == "hours" { resumedDetail = String(localized: "its internet hours began") }
                 else if lifted { resumedDetail = op.reason == "daily" ? String(localized: "a new day started") : String(localized: "a new month started") }
-                else if op.reason == "manual" { resumedDetail = "" }
+                else if op.reason == "manual" || op.reason == "overage" { resumedDetail = "" }
                 else { resumedDetail = op.reason == "daily" ? String(localized: "won't be paused again today") : String(localized: "won't be paused again this month") }
                 add(n, .resumed, lifted ? String(localized: "has internet again") : String(localized: "was resumed"), resumedDetail)
             }
