@@ -377,7 +377,7 @@ struct TrafficView: View {
                     }
                     if let last = q.last {
                         let color: Color = last.retransmitPct >= 3 ? .red : last.retransmitPct >= 1 ? .orange : .green
-                        Text(String(format: "%.1f%% retransmits", last.retransmitPct))
+                        Text(String(format: NSLocalizedString("%.1f%% retransmits", comment: "link quality"), last.retransmitPct))
                             .font(.caption.weight(.semibold)).foregroundStyle(color).monospacedDigit()
                     }
                 }
