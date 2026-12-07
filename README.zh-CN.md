@@ -65,6 +65,27 @@
   <img src="docs/images/zh/iphone-networks.png" alt="每个网络上哪些可用" width="195">
 </p>
 
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/zh/desktop.png" alt="Windows 和 Linux 上的应用"></td>
+    <td width="50%"><img src="docs/images/zh/desktop-device.png" alt="一台设备，深色模式"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Windows 和 Linux</b>：服务器列在旁边</td>
+    <td align="center"><b>设备</b>：连接、流量、配置文件和二维码</td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/images/zh/android-servers.png" alt="Android 上的服务器列表" width="195">
+  &nbsp;
+  <img src="docs/images/zh/android-server.png" alt="Android 上的服务器" width="195">
+  &nbsp;
+  <img src="docs/images/zh/android-devices.png" alt="Android 上的设备" width="195">
+  &nbsp;
+  <img src="docs/images/zh/android-traffic.png" alt="Android 上的流量" width="195">
+</p>
+
 <details>
 <summary><b>更多截图</b>：访客通行证、全部服务器、安全审计、菜单栏、附加组件、端口、检查、动态、人员、24 小时报告</summary>
 <br>

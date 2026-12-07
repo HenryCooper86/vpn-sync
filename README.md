@@ -67,6 +67,27 @@ Every feature in detail: **[the guide](docs/guide.md)**.
   <img src="docs/images/iphone-networks.png" alt="What works on each network" width="195">
 </p>
 
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/desktop.png" alt="The app on Windows and Linux"></td>
+    <td width="50%"><img src="docs/images/desktop-device.png" alt="A device, in dark mode"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Windows and Linux</b>: the servers beside the one you look at</td>
+    <td align="center"><b>A device</b>: its connection, data, profiles and QR codes</td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/images/android-servers.png" alt="The servers on Android" width="195">
+  &nbsp;
+  <img src="docs/images/android-server.png" alt="A server on Android" width="195">
+  &nbsp;
+  <img src="docs/images/android-devices.png" alt="Devices on Android" width="195">
+  &nbsp;
+  <img src="docs/images/android-traffic.png" alt="Traffic on Android" width="195">
+</p>
+
 <details>
 <summary><b>More screenshots</b>: guest pass, all servers, security audit, menu bar, add-ons, ports, check, activity, people, the 24-hour report</summary>
 <br>
