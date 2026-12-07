@@ -165,7 +165,7 @@ class StoreServersTest : StoreTest() {
         check("an address with a space", says("a", "a b", 22, "u"), "Type the server's address.")
         check("a port out of range", says("a", "h", 0, "u"), "The SSH port is a number from 1 to 65535.")
         check("no user", says("a", "h", 22, ""), "Type the user to log in as.")
-        check("not a key", says("a", "h", 22, "u", "ssh-ed25519 AAAA"), "The key isn't in OpenSSH format.")
+        check("not a key", says("a", "h", 22, "u", "ssh-ed25519 AAAA"), "This key's format can't be read. Use an OpenSSH, PEM (.pem) or PuTTY (.ppk) key.")
         check("the host key isn't asked for any of these", connector.hostKeysAsked.isEmpty(), true)
     }
 
