@@ -88,7 +88,7 @@ final class SSHConnection: @unchecked Sendable {
         }
     }
 
-    static func connect(_ e: SSHEndpoint, timeout: TimeAmount = .seconds(8)) async throws -> SSHConnection {
+    static func connect(_ e: SSHEndpoint, timeout: TimeAmount = .seconds(12)) async throws -> SSHConnection {
         let checks = Checks()
         let handler = try sshHandler(e, checks: checks), ear = Ear()
         let bootstrap = ClientBootstrap(group: group)
@@ -112,7 +112,7 @@ final class SSHConnection: @unchecked Sendable {
     }
 
     /// Connects to `e` (a private address) through an open connection to a jump server.
-    static func connect(_ e: SSHEndpoint, through jump: SSHConnection, timeout: TimeAmount = .seconds(8)) async throws -> SSHConnection {
+    static func connect(_ e: SSHEndpoint, through jump: SSHConnection, timeout: TimeAmount = .seconds(12)) async throws -> SSHConnection {
         let checks = Checks()
         let handler = try sshHandler(e, checks: checks), ear = Ear()
         let target = SSHChannelType.DirectTCPIP(targetHost: e.host, targetPort: e.port,

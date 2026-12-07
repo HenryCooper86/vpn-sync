@@ -286,39 +286,93 @@ final class Store: ObservableObject {
         let net = await networkName()
         let hosts = s.hosts
         guard !hosts.isEmpty else { throw lastError }
-        let c = try await dial(s, hosts, PortMemory.ports(normal: s.port, alt: s.altPort, first: PortMemory.port(name, net)), key, through: nil)
+        var ports = PortMemory.ports(normal: s.port, alt: s.altPort, first: PortMemory.port(name, net))
+        // If no alt port is recorded yet and normal port isn't 8447, allow staggered fallback to VPN Sync's default 2nd SSH port (8447)
+        // in case cellular/ISP DPI blackholes port 22 (pinned host key still verified).
+        let probedDefaultAlt = s.altPort == nil && !ports.contains(8447)
+        if probedDefaultAlt { ports.append(8447) }
+        // When a jump server was already tried and timed out, use a tighter timeout on direct fallback so jump-only servers don't stall.
+        let directTimeout: Int64 = ServerList.jump(for: name, in: servers) != nil ? 5 : 12
+        let c = try await dial(s, hosts, ports, key, through: nil, timeoutSeconds: directTimeout)
         openedOn[name] = net
-        if s.altPort != nil { PortMemory.set(c.port, name, net) }
+        if probedDefaultAlt && c.port == 8447 { noteAltPort(name, 8447) }
+        if s.altPort != nil || c.port == 8447 { PortMemory.set(c.port, name, net) }
         return c
     }
 
     private func dial(_ s: ServerConfig, _ hosts: [String], _ ports: [Int], _ key: Curve25519.Signing.PrivateKey,
-                      through jump: SSHConnection?) async throws -> SSHConnection {
-        var lastError: Error = SSHError.closed
-        hosts: for h in hosts {
-            for p in ports {
-                try Task.checkCancellation()
-                let e = SSHEndpoint(host: h, port: p, user: s.user, key: key, hostKey: s.hostKey)
-                // which way this was, for the log (the address itself isn't written)
-                let way = jump != nil ? "jump" : h == s.lastIP ? "last IP" : "host"
-                let which = p == s.altPort && p != s.port ? "second port" : "normal port"
-                do {
-                    let c: SSHConnection
-                    if let jump { c = try await SSHConnection.connect(e, through: jump) } else { c = try await SSHConnection.connect(e) }
-                    Log.ssh.info("connected to \(s.name, privacy: .private) by \(way, privacy: .public), \(which, privacy: .public) \(p, privacy: .public)")
-                    return c
-                } catch SSHError.hostKeyMismatch {
-                    Log.ssh.error("host key of \(s.name, privacy: .private) doesn't match the pinned one, by \(way, privacy: .public), port \(p, privacy: .public): not connecting")
-                    throw SSHError.hostKeyMismatch
-                } catch {
-                    Log.ssh.error("couldn't connect to \(s.name, privacy: .private) by \(way, privacy: .public), \(which, privacy: .public) \(p, privacy: .public): \(Log.kind(error), privacy: .public)")
-                    lastError = error
-                    // it answered and said no: so would its other port
-                    if !PortMemory.silence(error) { continue hosts }
+                      through jump: SSHConnection?, timeoutSeconds: Int64 = 12) async throws -> SSHConnection {
+        // Build ordered (host, port) candidates: preferred host's ports first, then fallback host(s).
+        let candidates: [(host: String, port: Int)] = hosts.flatMap { h in ports.map { (h, $0) } }
+        guard !candidates.isEmpty else { throw SSHError.closed }
+        if candidates.count == 1 {
+            return try await dialOne(s, host: candidates[0].host, port: candidates[0].port, key: key, through: jump, timeoutSeconds: timeoutSeconds)
+        }
+        // Staggered parallel dialing (Happy-Eyeballs style): start preferred candidate immediately,
+        // launch each fallback 2.5 s later if none has succeeded yet; first authenticated connection wins.
+        return try await withThrowingTaskGroup(of: Result<SSHConnection, Error>.self) { group in
+            for (idx, cand) in candidates.enumerated() {
+                let delayNs = UInt64(idx) * 2_500_000_000
+                group.addTask {
+                    if delayNs > 0 {
+                        do { try await Task.sleep(nanoseconds: delayNs) }
+                        catch { return .failure(CancellationError()) }
+                    }
+                    do {
+                        let c = try await self.dialOne(s, host: cand.host, port: cand.port, key: key, through: jump, timeoutSeconds: timeoutSeconds)
+                        if Task.isCancelled { c.close(); return .failure(CancellationError()) }
+                        return .success(c)
+                    } catch {
+                        return .failure(error)
+                    }
                 }
             }
+            var firstError: Error?
+            var lastError: Error = SSHError.closed
+            while let res = try await group.next() {
+                switch res {
+                case .success(let conn):
+                    group.cancelAll()
+                    return conn
+                case .failure(SSHError.hostKeyMismatch):
+                    group.cancelAll()
+                    throw SSHError.hostKeyMismatch
+                case .failure(SSHError.authFailed):
+                    group.cancelAll()
+                    throw SSHError.authFailed
+                case .failure(SSHError.badPinnedKey):
+                    group.cancelAll()
+                    throw SSHError.badPinnedKey
+                case .failure(is CancellationError):
+                    continue
+                case .failure(let err):
+                    if firstError == nil { firstError = err }
+                    lastError = err
+                }
+            }
+            throw firstError ?? lastError
         }
-        throw lastError
+    }
+
+    private func dialOne(_ s: ServerConfig, host h: String, port p: Int, key: Curve25519.Signing.PrivateKey,
+                         through jump: SSHConnection?, timeoutSeconds: Int64) async throws -> SSHConnection {
+        try Task.checkCancellation()
+        let e = SSHEndpoint(host: h, port: p, user: s.user, key: key, hostKey: s.hostKey)
+        let way = jump != nil ? "jump" : h == s.lastIP ? "last IP" : "host"
+        let which = p != s.port ? "second port" : "normal port"
+        do {
+            let c: SSHConnection
+            if let jump { c = try await SSHConnection.connect(e, through: jump, timeout: .seconds(timeoutSeconds)) }
+            else { c = try await SSHConnection.connect(e, timeout: .seconds(timeoutSeconds)) }
+            Log.ssh.info("connected to \(s.name, privacy: .private) by \(way, privacy: .public), \(which, privacy: .public) \(p, privacy: .public)")
+            return c
+        } catch SSHError.hostKeyMismatch {
+            Log.ssh.error("host key of \(s.name, privacy: .private) doesn't match the pinned one, by \(way, privacy: .public), port \(p, privacy: .public): not connecting")
+            throw SSHError.hostKeyMismatch
+        } catch {
+            Log.ssh.error("couldn't connect to \(s.name, privacy: .private) by \(way, privacy: .public), \(which, privacy: .public) \(p, privacy: .public): \(Log.kind(error), privacy: .public)")
+            throw error
+        }
     }
 
     private func isGone(_ c: SSHConnection) async -> Bool {

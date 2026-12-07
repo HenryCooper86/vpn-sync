@@ -179,16 +179,27 @@ final class ServerLive: ObservableObject, Identifiable {
                 if Task.isCancelled { return }
                 // (a timeout here is a stream that went silent)
                 Log.live.error("the live view of \(self.name, privacy: .private) stopped: \(Log.kind(error), privacy: .public), trying again in \(delay, privacy: .public) s")
-                link = .retrying(error.localizedDescription)
+                if case SSHError.timeout = error, !store.vpnOn, store.server(name)?.altPort == nil {
+                    link = .retrying(String(localized: "Port 22 timed out — turn on VPN or enable 2nd SSH port."))
+                } else {
+                    link = .retrying(error.localizedDescription)
+                }
                 if let open, !open.isActive || open.lookedBlocked {
                     await store.lost(name, open)          // the next one may use the other SSH port
                     if Task.isCancelled { return }
                 }
                 // stopped at its provider, or back with a new IP (taken from the provider)?
-                if let i = await store.refreshInstance(name), i.isDown, !Task.isCancelled {
-                    Log.live.notice("\(self.name, privacy: .private) is \(i.state, privacy: .public) at its provider")
-                    link = .retrying(String(localized: "The server is \(i.label)."))
-                    delay = 30
+                let ipBefore = store.server(name)?.lastIP
+                if let i = await store.refreshInstance(name), !Task.isCancelled {
+                    if i.isDown {
+                        Log.live.notice("\(self.name, privacy: .private) is \(i.state, privacy: .public) at its provider")
+                        link = .retrying(String(localized: "The server is \(i.label)."))
+                        delay = 30
+                    } else if i.isRunning, store.server(name)?.lastIP != ipBefore {
+                        // Provider reported a new IP: reconnect right away without waiting for backoff.
+                        delay = 2
+                        continue
+                    }
                 }
             }
             try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
