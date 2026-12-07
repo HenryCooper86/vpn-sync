@@ -66,6 +66,56 @@ jobs:
         working-directory: multiplatform
         run: ./gradlew --console=plain :shared:desktopTest :androidApp:assembleDebug :desktopApp:createDistributable
 
+  # The desktop app as people get it: the Windows .msi and the Linux .deb (and .rpm) built as the release builds
+  # them, installed, and opened on the runner's screen (.github/desktop-smoke.sh). The pictures are the artifact.
+  desktop:
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: rpmbuild, a screen and pictures of it
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q rpm xvfb imagemagick
+      - name: The installers
+        working-directory: multiplatform
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then ./gradlew --console=plain :desktopApp:packageMsi
+          else ./gradlew --console=plain :desktopApp:packageDeb :desktopApp:packageRpm; fi
+      - name: Installed, and opened
+        run: |
+          out=multiplatform/desktopApp/build/compose/binaries/main
+          mkdir -p smoke
+          if [ "$RUNNER_OS" = Windows ]; then
+            msi=$(cygpath -w "$(ls "$out"/msi/*.msi)")
+            powershell -NoProfile -Command "\$p = Start-Process msiexec -ArgumentList '/i','\"$msi\"','/qn','/l*v','smoke\\install.log' -Wait -PassThru; exit \$p.ExitCode"
+            app=$(find "$LOCALAPPDATA" "$PROGRAMFILES" -maxdepth 3 -name 'VPN Sync.exe' 2> /dev/null | head -n 1)
+            echo "installed: $app"
+            [ -n "$app" ] || { echo "::error::VPN Sync.exe isn't where the .msi put things"; exit 1; }
+            .github/desktop-smoke.sh "$app" smoke
+          else
+            rpm -qip "$out"/rpm/*.rpm | head -n 12
+            sudo apt-get install -y -q "./$(ls "$out"/deb/*.deb)"
+            xvfb-run -a -s "-screen 0 1440x900x24" .github/desktop-smoke.sh /opt/vpn-sync-app/bin/vpn-sync-app smoke
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-${{ runner.os }}
+          path: smoke
+
   # The Mac app's own buttons, menus and sheets, pressed on the demo servers: what each must hand to vpn-sync, keep, copy or open is
   # tests/app-buttons.txt. A scratch copy's windows open on the runner's desktop; nothing is installed. In four parts side by side: about forty minutes each on the runner.
   mac-controls:

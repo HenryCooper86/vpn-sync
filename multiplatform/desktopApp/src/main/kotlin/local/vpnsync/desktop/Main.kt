@@ -59,6 +59,7 @@ fun main(args: Array<String>) {
     // one copy at a time: each keeps the settings and secrets in memory and writes them whole, so a second one
     // would write over what the first saved
     if (!demo && !onlyCopy(platform.dataDir)) {
+        System.err.println("VPN Sync is already open.")      // (for whoever started it from a terminal, and CI's check)
         javax.swing.JOptionPane.showMessageDialog(null, tr("VPN Sync is already open."), "VPN Sync", javax.swing.JOptionPane.INFORMATION_MESSAGE)
         return
     }
