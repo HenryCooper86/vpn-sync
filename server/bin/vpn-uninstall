@@ -21,7 +21,7 @@ set -euo pipefail
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
 require_root
 
-TOOLS="vpn-add-client vpn-addon vpn-backup vpn-ddns vpn-endpoint-sync vpn-export-profiles vpn-ipv6 vpn-notify vpn-openvpn-fallback vpn-probe-info vpn-reality vpn-rekey vpn-remove-client vpn-report vpn-service vpn-set-port vpn-ssh-port vpn-status vpn-sub vpn-uninstall vpn-update vpn-usage"
+TOOLS="vpn-add-client vpn-addon vpn-audit vpn-backup vpn-ddns vpn-endpoint-sync vpn-export-profiles vpn-ipv6 vpn-notify vpn-openvpn-fallback vpn-probe-info vpn-reality vpn-rekey vpn-remove-client vpn-report vpn-service vpn-set-port vpn-ssh-port vpn-status vpn-sub vpn-uninstall vpn-update vpn-usage"
 SBIN=/usr/local/sbin SYSD=/etc/systemd/system
 UNITS="vpn-endpoint-sync.service vpn-endpoint-sync.timer vpn-usage.service vpn-usage.timer vpn-upkeep.service vpn-upkeep.timer"
 STATE=/var/lib/vpn-sync USAGE_DIR=/var/lib/vpn-sync/usage ETC=/etc/vpn-sync

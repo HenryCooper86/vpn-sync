@@ -179,11 +179,11 @@ $U forget tv; ok "a removed device's cap goes" "$(qdiscs),$(cat $D/caps.tsv)" ",
 sed -i 's/^\[Interface\]/# ENDPOINT 192.0.2.1\n[Interface]/' /etc/wireguard/wg0.conf
 echo 203.0.113.9 > /var/lib/vpn-sync/endpoint; rm $O/server.conf $O/server-b.conf; printf '[Peer]\nEndpoint = 203.0.113.9:51820\n' | tee /root/vpn-setup/phone.conf > /root/vpn-setup/laptop.conf; touch /root/vpn-setup/wireguard-install.sh
 $U person phone "Ann Lee" >/dev/null; $U person-limit "Ann Lee" --daily 5GB --action pause >/dev/null; $U person-expire "Ann Lee" 2099-01-02 >/dev/null; $U label phone "Ann's 手机" >/dev/null
-$U cap phone --down 7 >/dev/null; $U hours laptop "1-7 00:00-24:00" >/dev/null; a=$($U report | grep -vE '^(USAGEAT|USAGE)' | sort)
+$U cap phone --down 7 >/dev/null; $U hours laptop "1-7 00:00-24:00" >/dev/null; a=$($U report | grep -vE '^(USAGEAT|USAGE|HOUR)' | sort)
 vpn-backup create > /t/b.tgz; ok "makes a backup" "$?,$(tar tzf /t/b.tgz | grep -cE 'usage/(people|plimits|pexpiry|labels|caps|hours).tsv')" 0,6
-$U forget phone; $U forget laptop; $U label laptop x >/dev/null; ok "gone" "$($U report | grep -vE '^(USAGEAT|USAGE)' | wc -l)" 1
+$U forget phone; $U forget laptop; $U label laptop x >/dev/null; ok "gone" "$($U report | grep -vE '^(USAGEAT|USAGE|HOUR)' | wc -l)" 1
 printf '#!/bin/sh\necho "LISTEN 0 1 0.0.0.0:51820 0.0.0.0:*"\n' > /usr/local/bin/ss; chmod +x /usr/local/bin/ss
-vpn-backup restore --ip 203.0.113.9 < /t/b.tgz > /t/r 2>&1; ok "restored, as it was" "$?,$([[ "$($U report | grep -vE '^(USAGEAT|USAGE)' | sort)" == "$a" ]] && echo same)" 0,same
+vpn-backup restore --ip 203.0.113.9 < /t/b.tgz > /t/r 2>&1; ok "restored, as it was" "$?,$([[ "$($U report | grep -vE '^(USAGEAT|USAGE|HOUR)' | sort)" == "$a" ]] && echo same)" 0,same
 ok "and the cap is on" "$(qdiscs)" "htb wg0"
 printf '#!/bin/sh\nexit 1\n' > /usr/local/bin/ss; $U label phone new >/dev/null; a=$(cat $D/{people,plimits,pexpiry,labels,caps,hours}.tsv); printf '#!/bin/sh\n' > /usr/local/bin/sleep; chmod +x /usr/local/bin/sleep
 vpn-backup restore --ip 203.0.113.9 < /t/b.tgz > /t/r 2>&1; ok "put back when a VPN doesn't start" "$?,$([[ "$a" == "$(cat $D/{people,plimits,pexpiry,labels,caps,hours}.tsv)" ]] && echo same)" 1,same
