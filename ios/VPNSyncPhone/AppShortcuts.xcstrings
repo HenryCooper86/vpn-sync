@@ -88,6 +88,50 @@
           }
         }
       }
+    },
+    "Which server is fastest in ${applicationName}": {
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Which server is fastest in ${applicationName}",
+              "Best server in ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "用${applicationName}找最快的服务器",
+              "用${applicationName}找最佳服务器"
+            ]
+          }
+        }
+      }
+    },
+    "Create a guest pass in ${applicationName}": {
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Create a guest pass in ${applicationName}",
+              "Create a guest pass on ${server} in ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "用${applicationName}创建访客通行证",
+              "用${applicationName}在${server}上创建访客通行证"
+            ]
+          }
+        }
+      }
     }
   },
   "version": "1.0"
