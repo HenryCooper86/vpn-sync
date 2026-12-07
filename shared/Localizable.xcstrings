@@ -448,6 +448,16 @@
         }
       }
     },
+    "%@ asks for a password for sudo. VPN Sync needs a login that runs its server tools with sudo without a password, or root.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的 sudo 需要密码。VPN Sync 需要一个无需密码即可用 sudo 运行服务器工具的登录用户，或 root。"
+          }
+        }
+      }
+    },
     "%@ can check every minute whether another server still answers, and tell you through its own alerts when it doesn't for 3 checks in a row, and when it does again. A server that hangs or loses its network can't tell you itself.": {
       "localizations": {
         "zh-Hans": {
@@ -590,6 +600,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "从%2$@无法连接 %1$@；当前网络可能封锁了它。"
+          }
+        }
+      }
+    },
+    "%@ doesn't have VPN Sync's server tools. Set them up from a Mac, or with vpn-sync server install on Linux.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 上没有 VPN Sync 的服务器工具。请在 Mac 上配置，或在 Linux 上运行 vpn-sync server install。"
           }
         }
       }
@@ -3622,6 +3642,16 @@
         }
       }
     },
+    "A server named %@ is already saved.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已经保存了名为 %@ 的服务器。"
+          }
+        }
+      }
+    },
     "A server named “%@” already exists.": {
       "localizations": {
         "zh-Hans": {
@@ -5581,6 +5611,16 @@
         }
       }
     },
+    "Choose at least one server to export.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请至少选择一台要导出的服务器。"
+          }
+        }
+      }
+    },
     "Choose the server at %@.": {
       "localizations": {
         "zh-Hans": {
@@ -6433,12 +6473,32 @@
         }
       }
     },
+    "Couldn't save the %@ token: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存 %1$@ 令牌：%2$@"
+          }
+        }
+      }
+    },
     "Couldn't save the Lightsail key (%d).": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "无法保存 Lightsail 密钥（%d）。"
+          }
+        }
+      }
+    },
+    "Couldn't save the Lightsail key: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存 Lightsail 密钥：%@"
           }
         }
       }
@@ -6455,6 +6515,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法保存 %1$@ 的密钥（%2$d）。"
+          }
+        }
+      }
+    },
+    "Couldn't save the key for %@: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存 %1$@ 的密钥：%2$@"
           }
         }
       }
@@ -8390,6 +8460,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "请起个名字（最多 40 个字符）。"
+          }
+        }
+      }
+    },
+    "Give the server a name.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请为服务器起个名字。"
           }
         }
       }
@@ -15230,6 +15310,16 @@
         }
       }
     },
+    "SSH answers on TCP %@ too. This device uses it when the normal port doesn't get through.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 现在也在 TCP %@ 上响应。常用端口不通时，这台设备会改用它。"
+          }
+        }
+      }
+    },
     "SSH answers on TCP %@ too. This iPhone uses it when the normal port doesn't get through.": {
       "localizations": {
         "zh-Hans": {
@@ -17755,6 +17845,16 @@
         }
       }
     },
+    "The %@ firewall %@ also guards %@. This app leaves it as it is; VPN Sync on the Mac asks first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙 %2$@ 还保护着 %3$@。这个应用不会改动它；Mac 上的 VPN Sync 会先询问你。"
+          }
+        }
+      }
+    },
     "The %@ firewall %@ lets %@ in from %@ only. The iPhone leaves it as it is.": {
       "localizations": {
         "zh-Hans": {
@@ -17765,12 +17865,32 @@
         }
       }
     },
+    "The %@ firewall %@ lets %@ in from %@ only. This app leaves it as it is.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙 %2$@ 只允许来自 %4$@ 的 %3$@ 访问。这个应用不会改动它。"
+          }
+        }
+      }
+    },
     "The %@ firewall %@ lets %@ in from some sources only. The iPhone leaves it as it is.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 防火墙 %2$@ 只允许部分来源访问 %3$@。iPhone 不会改动它。"
+          }
+        }
+      }
+    },
+    "The %@ firewall %@ lets %@ in from some sources only. This app leaves it as it is.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 防火墙 %2$@ 只允许部分来源访问 %3$@。这个应用不会改动它。"
           }
         }
       }
@@ -17921,6 +18041,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "DigitalOcean 防火墙保持原样：iPhone 无法分辨其中哪些规则是 VPN Sync 添加的。"
+          }
+        }
+      }
+    },
+    "The DigitalOcean firewall is left as it is: this app can't tell which of its rules VPN Sync added.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DigitalOcean 防火墙保持原样：这个应用无法分辨其中哪些规则是 VPN Sync 添加的。"
           }
         }
       }
@@ -18103,6 +18233,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac 导出文件时显示过它。"
+          }
+        }
+      }
+    },
+    "The SSH port is a number from 1 to 65535.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 端口是 1 到 65535 之间的数字。"
           }
         }
       }
@@ -19237,6 +19377,26 @@
         }
       }
     },
+    "This device doesn't have the %@ token or %@'s %@ details.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备没有 %1$@ 令牌，也没有 %2$@ 的 %3$@ 详情。"
+          }
+        }
+      }
+    },
+    "This device doesn't have the Lightsail key or %@'s Lightsail details.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备没有 Lightsail 密钥或 %@ 的 Lightsail 信息。"
+          }
+        }
+      }
+    },
     "This file is from a newer VPN Sync; update the app.": {
       "localizations": {
         "zh-Hans": {
@@ -20048,6 +20208,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "VPN Sync 询问时在 iPhone 上输入。它不会被保存；如需新的口令，请重新导出。"
+          }
+        }
+      }
+    },
+    "Type the server's address.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入服务器的地址。"
+          }
+        }
+      }
+    },
+    "Type the user to log in as.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入登录用的用户名。"
           }
         }
       }

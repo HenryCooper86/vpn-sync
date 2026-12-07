@@ -19,7 +19,8 @@ object DemoAnswers {
         invites.clear(); updated.clear(); secured.clear(); demoFlip = false
     }
 
-    fun run(name: String, command: String): CommandResult {
+    /** [now]: the demo's clock (the store's, so a test can fix it). */
+    fun run(name: String, command: String, now: Instant = Instant.now()): CommandResult {
         var lines: List<String> = emptyList()
         val ip = DemoData.server(name)?.ip ?: "198.51.100.1"
         /** The words after a tool's name, without their quotes. */
@@ -33,14 +34,14 @@ object DemoAnswers {
         val ssh = words("vpn-ssh-port")
         val rekey = words("vpn-rekey")
         if (command.contains("vpn-export-profiles --list")) lines = DemoData.deviceList(name)
-        else if (command.contains("vpn-usage report")) lines = DemoData.usage(name)
+        else if (command.contains("vpn-usage report")) lines = DemoData.usage(name, now)
         else if (sub != null) {
             val f = sub
             val device = f.getOrNull(1) ?: ""
             when (f.firstOrNull()) {
                 "invite" -> {
                     val hours = swiftDouble(f.last()) ?: 24.0
-                    invites.getOrPut(name) { mutableMapOf() }[device] = Instant.now().plusSeconds(hours * 3600)
+                    invites.getOrPut(name) { mutableMapOf() }[device] = now.plusSeconds(hours * 3600)
                     lines = listOf(DemoData.setupLink(device, name))
                 }
                 "uninvite" -> invites[name]?.remove(device)
@@ -70,10 +71,10 @@ object DemoAnswers {
             }
             lines = listOf(secondPort[name]?.let { "SSHPORT\ton\t$it" } ?: "SSHPORT\toff")
         }
-        else if (command.endsWith("/vpn-status")) lines = DemoData.snapshot(name)
+        else if (command.endsWith("/vpn-status")) lines = DemoData.snapshot(name, now)
         else if (rekey != null) lines = listOf("REKEYED=${rekey.firstOrNull() ?: ""}")
-        else if (command.contains("vpn-report networks")) lines = DemoData.networks()
-        else if (command.contains("vpn-report show")) lines = DemoData.report(name)
+        else if (command.contains("vpn-report networks")) lines = DemoData.networks(now)
+        else if (command.contains("vpn-report show")) lines = DemoData.report(name, now)
         else if (command.contains("vpn-endpoint-sync")) lines = listOf("up to date: all configs use $ip", "ENDPOINT=$ip")
         else if (command.contains("vpn-export-profiles --hashes")) {
             // the first device's WireGuard profile looks changed on every other check
