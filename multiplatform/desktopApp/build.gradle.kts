@@ -9,7 +9,7 @@ plugins {
 // the desktop runtime (with Skia) for the system the build runs on: each package is built on its own system
 val hostOs = System.getProperty("os.name").lowercase().let { when { "win" in it -> "windows"; "mac" in it -> "macos"; else -> "linux" } }
 val hostArch = if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "arm64" else "x64"
-val vpnSyncVersion = rootProject.file("../server/lib/VERSION").readText().trim()
+val vpnSyncVersion = rootProject.extra["vpnSyncVersion"] as String
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 

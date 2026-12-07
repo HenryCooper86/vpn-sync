@@ -3,9 +3,13 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
-// one version for every VPN Sync: the server tools' VERSION file
-val vpnSyncVersion = rootProject.file("../server/lib/VERSION").readText().trim()
-val (major, minor, patch) = vpnSyncVersion.split(".").map { it.toInt() }
+// the apps' one version (the root build reads it from app/Info.plist)
+val vpnSyncVersion = rootProject.extra["vpnSyncVersion"] as String
+val (major, minor, patch) = (vpnSyncVersion.split(".").map { it.toInt() } + listOf(0, 0)).take(3)
+
+// The release key, from the environment (CI's secrets); without it a release build is signed with nothing and
+// can't be installed, so CI refuses to go on. Debug builds use the usual debug key.
+val releaseKey = System.getenv("VPNSYNC_ANDROID_KEYSTORE")?.takeIf { it.isNotEmpty() }
 
 android {
     namespace = "local.vpnsync.android"
@@ -19,9 +23,19 @@ android {
         versionName = vpnSyncVersion
         versionCode = major * 10_000 + minor * 100 + patch
     }
+    signingConfigs {
+        if (releaseKey != null) create("release") {
+            storeFile = file(releaseKey)
+            storePassword = System.getenv("VPNSYNC_ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("VPNSYNC_ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("VPNSYNC_ANDROID_KEY_PASSWORD")
+        }
+    }
     buildTypes {
         release {
+            // (no shrinking: sshj and BouncyCastle find classes by name)
             isMinifyEnabled = false
+            if (releaseKey != null) signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {

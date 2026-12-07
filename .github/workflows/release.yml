@@ -1,5 +1,7 @@
-# A published release gets the Mac app to download: built here, zipped, with a SHA256SUMS file next to it.
-# The app is signed ad hoc (there is no Developer ID certificate), so macOS asks the person to allow it once.
+# A published release gets the apps to download, built here: the Mac app (zip and DMG), the Android APK, the Windows
+# .msi and the Linux .deb, .rpm and .tar.gz (x64 and arm64), with one SHA256SUMS file for all of them at the end.
+# The Mac app is signed ad hoc (there is no Developer ID certificate), so macOS asks the person to allow it once; the
+# .msi isn't signed (SmartScreen warns); the APK is signed with VPN Sync's own release key from the secrets.
 # "Run workflow" with a tag does the same for a release that is already out.
 name: Release
 on:
@@ -73,3 +75,144 @@ jobs:
           dmg_sha=$(awk '/\.dmg$/ {print $1}' release/SHA256SUMS)
           echo "---- Casks/vpn-sync.rb in HenryCooper86/homebrew-vpn-sync ----"
           sed -e "s/version \"[^\"]*\"/version \"$version\"/" -e "s/sha256 .*/sha256 \"$dmg_sha\"/" packaging/vpn-sync-cask.rb
+
+  # The Android, Windows and Linux app (multiplatform/). Its version is the Mac app's (the build reads app/Info.plist).
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.event.release.tag_name }}
+      - name: The tag and the app's version agree
+        run: .github/release-version.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Android 37.2's platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+      - name: The release key
+        env:
+          KEY: ${{ secrets.VPNSYNC_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          # (an APK signed with another key won't install over the last one: no key, no APK)
+          [ -n "$KEY" ] || { echo "::error::the APK's release key isn't in the repository's secrets (VPNSYNC_ANDROID_KEYSTORE_BASE64 and the three others): see docs/multiplatform-app.md, Installing"; exit 1; }
+          umask 077
+          printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "VPNSYNC_ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: The APK
+        working-directory: multiplatform
+        env:
+          VPNSYNC_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.VPNSYNC_ANDROID_KEYSTORE_PASSWORD }}
+          VPNSYNC_ANDROID_KEY_ALIAS: ${{ secrets.VPNSYNC_ANDROID_KEY_ALIAS }}
+          VPNSYNC_ANDROID_KEY_PASSWORD: ${{ secrets.VPNSYNC_ANDROID_KEY_PASSWORD }}
+        run: ./gradlew --console=plain :androidApp:assembleRelease
+      - name: Its signature, and onto the release
+        run: |
+          apk=multiplatform/androidApp/build/outputs/apk/release/androidApp-release.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          "$tools/apksigner" verify --print-certs "$apk"
+          mkdir release && cp "$apk" "release/VPN-Sync-$version.apk"
+          gh release upload "$TAG" "release/VPN-Sync-$version.apk" --clobber --repo "$GITHUB_REPOSITORY"
+      - name: The key goes
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.event.release.tag_name }}
+      - name: The tag and the app's version agree
+        run: .github/release-version.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: The .msi
+        working-directory: multiplatform
+        run: ./gradlew --console=plain :desktopApp:packageMsi
+      - name: Onto the release
+        run: |
+          mkdir release
+          cp multiplatform/desktopApp/build/compose/binaries/main/msi/*.msi "release/VPN-Sync-$version-windows-x64.msi"
+          gh release upload "$TAG" "release/VPN-Sync-$version-windows-x64.msi" --clobber --repo "$GITHUB_REPOSITORY"
+
+  linux:
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.event.release.tag_name }}
+      - name: The tag and the app's version agree
+        run: .github/release-version.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: rpmbuild, for the .rpm
+        run: sudo apt-get update -q && sudo apt-get install -y -q rpm
+      - name: The .deb, the .rpm and the app folder
+        working-directory: multiplatform
+        run: ./gradlew --console=plain :desktopApp:packageDeb :desktopApp:packageRpm :desktopApp:createDistributable
+      - name: Onto the release
+        run: |
+          out=multiplatform/desktopApp/build/compose/binaries/main
+          mkdir release
+          cp "$out"/deb/*.deb "release/VPN-Sync-$version-linux-$ARCH.deb"
+          cp "$out"/rpm/*.rpm "release/VPN-Sync-$version-linux-$ARCH.rpm"
+          # (the app folder as it is, for systems without dpkg or rpm: unpack and run bin/vpn-sync-app)
+          tar -czf "release/VPN-Sync-$version-linux-$ARCH.tar.gz" -C "$out/app" vpn-sync-app
+          dpkg-deb --info "release/VPN-Sync-$version-linux-$ARCH.deb" | head -n 12
+          gh release upload "$TAG" release/VPN-Sync-* --clobber --repo "$GITHUB_REPOSITORY"
+
+  # One SHA256SUMS for every file on the release (each job above puts its own files there).
+  sums:
+    needs: [app, android, windows, linux]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: SHA256SUMS over all of them
+        run: |
+          mkdir all && cd all
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'VPN-Sync-*'
+          sha256sum VPN-Sync-* > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$TAG" SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"

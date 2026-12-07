@@ -105,8 +105,8 @@ servers, ported, with no network: for pictures and for the UI tests.
   `commonMain` holds the strings (`tr`) and the resources; `androidMain` / `desktopMain` the platform parts (key
   storage, file pickers, sharing, the app lock, opening links), behind interfaces in `jvmShared`.
 - `androidApp/` — the Android application (minSdk 26, Android 8). `local.vpnsync.android`.
-- `desktopApp/` — the desktop application and its packages: Windows `.msi` (x64), Linux `.deb` and `.rpm` (x64,
-  arm64) and an AppImage.
+- `desktopApp/` — the desktop application and its packages: Windows `.msi` (x64), Linux `.deb`, `.rpm` and a
+  `.tar.gz` of the app folder (x64, arm64).
 
 ## Tests
 
@@ -121,6 +121,12 @@ servers, ported, with no network: for pictures and for the UI tests.
 ## Installing
 
 From the GitHub release: the APK (Android asks to allow installs from the browser or Files), the `.msi` (Windows
-SmartScreen warns, since it isn't signed; More info → Run anyway), the `.deb`, `.rpm` or AppImage. The APK is
-signed with VPN Sync's own release key so updates install over the old version; the key lives in the repository's
-Actions secrets, and losing it means users must uninstall to update.
+SmartScreen warns, since it isn't signed; More info → Run anyway), the `.deb`, `.rpm` or the `.tar.gz` (unpack, run
+`vpn-sync-app/bin/vpn-sync-app`). One SHA256SUMS covers every file of the release. The version is the Mac app's
+(`app/Info.plist`); the Gradle build reads it there.
+
+The APK is signed with VPN Sync's own release key so updates install over the old version. The key lives in the
+repository's Actions secrets — `VPNSYNC_ANDROID_KEYSTORE_BASE64` (the keystore, base64),
+`VPNSYNC_ANDROID_KEYSTORE_PASSWORD`, `VPNSYNC_ANDROID_KEY_ALIAS`, `VPNSYNC_ANDROID_KEY_PASSWORD` — with a copy kept
+somewhere safe outside GitHub: losing it means users must uninstall to update. Without them the release's Android
+job stops with an error, and the other files still go out.
