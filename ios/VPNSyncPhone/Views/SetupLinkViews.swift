@@ -188,13 +188,15 @@ struct GuestPassSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button(createdName == nil ? "Cancel" : "Done") { dismiss() }.disabled(working) }
                 if createdName == nil {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Create") { Task { await create() } }
+                        // (working from the tap on: a second tap before the task starts doesn't make a second device)
+                        Button("Create") { working = true; Task { await create() } }
                             .disabled(working || cleanName.isEmpty || problem != nil)
                     }
                 }
             }
             .onAppear { if name.isEmpty { name = GuestPass.nextName(existing: live.allDevices.map(\.name)) } }
         }
+        .interactiveDismissDisabled(working)
     }
 
     private func create() async {
@@ -203,6 +205,8 @@ struct GuestPassSheet: View {
         do {
             stepText = String(localized: "Creating \(dev)…")
             _ = try await store.tool(server, "/usr/local/sbin/vpn-add-client \(shellQuoted(dev))", timeout: 140)
+            // a guest pass, which guest cleanup may remove (older servers don't know it)
+            _ = try? await store.newTool(server, "vpn-usage", "guest", shellQuoted(dev), timeout: 30)
             var notes: [String] = []
             stepText = String(localized: "Setting last day…")
             let tz = TimeZone.current.identifier
