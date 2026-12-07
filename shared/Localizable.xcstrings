@@ -8138,6 +8138,16 @@
         }
       }
     },
+    "File": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件"
+          }
+        }
+      }
+    },
     "Fill": {
       "localizations": {
         "zh-Hans": {
@@ -8701,6 +8711,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "心跳地址"
+          }
+        }
+      }
+    },
+    "Help": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帮助"
           }
         }
       }
@@ -14036,6 +14056,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "仍然退出"
+          }
+        }
+      }
+    },
+    "Quit VPN Sync": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出 VPN Sync"
           }
         }
       }
@@ -21422,6 +21452,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "VPN Sync %1$@ 已发布（当前是 %2$@）。"
+          }
+        }
+      }
+    },
+    "VPN Sync Website": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 网站"
           }
         }
       }

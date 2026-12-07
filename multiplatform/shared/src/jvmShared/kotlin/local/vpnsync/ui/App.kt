@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -45,12 +46,13 @@ val LocalStore = staticCompositionLocalOf<Store> { error("no store") }
 val LocalNav = staticCompositionLocalOf<Nav> { error("no nav") }
 
 @Composable
-fun App(store: Store, dark: Boolean = isSystemInDarkTheme()) {
+fun App(store: Store, dark: Boolean = isSystemInDarkTheme(), sheets: Sheets = remember { Sheets() }) {
     VPNSyncTheme(dark) {
         val nav = remember { Nav() }
-        Box(Modifier.fillMaxSize()) {
+        // (the theme's background and text colours for everything under it: without a Surface, text is black in dark mode)
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             CompositionLocalProvider(LocalStore provides store, LocalNav provides nav) {
-                SheetHost {
+                SheetHost(sheets) {
                     val sheets = LocalSheets.current
                     LaunchedEffect(store.toast) { store.toast?.let { sheets.toast(it) } }
                     // a .vpnsync file opened from Files, shared to the app or dropped on the window

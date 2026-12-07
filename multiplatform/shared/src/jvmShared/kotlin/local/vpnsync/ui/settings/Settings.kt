@@ -91,7 +91,8 @@ fun openSettings(sheets: Sheets, store: Store) {
 }
 
 /** Asks for a .vpnsync file; the passphrase sheet follows (the app root opens it when store.pendingImport is set). */
-internal fun pickServersFile(store: Store) {
+/** Import Servers…: the file picker, then the passphrase sheet (also the desktop's File menu). */
+fun pickServersFile(store: Store) {
     store.scope.launch {
         try { store.pickImport() } catch (e: CancellationException) { throw e } catch (e: Exception) { store.show(said(e)) }
     }

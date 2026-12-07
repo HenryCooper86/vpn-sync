@@ -28,6 +28,20 @@ import local.vpnsync.platform.PickedFile
 import local.vpnsync.platform.Platforms
 import local.vpnsync.ui.App
 import local.vpnsync.ui.AppStore
+import local.vpnsync.ui.Sheets
+import local.vpnsync.ui.settings.LocalImport
+import local.vpnsync.ui.settings.openAddServer
+import local.vpnsync.ui.settings.openExport
+import local.vpnsync.ui.settings.openLocalServers
+import local.vpnsync.ui.settings.openSettings
+import local.vpnsync.ui.settings.pickServersFile
+import local.vpnsync.store.Store
+import local.vpnsync.tr
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyShortcut
+import androidx.compose.ui.window.FrameWindowScope
+import androidx.compose.ui.window.MenuBar
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalWindowInfo
 
@@ -48,7 +62,10 @@ fun main(args: Array<String>) {
 
     application {
         val state = rememberWindowState(size = DpSize(1100.dp, 760.dp))
-        Window(onCloseRequest = { store.end(); exitApplication() }, state = state, title = "VPN Sync", icon = rememberVectorPainter(AppIcon.image)) {
+        val quit = { store.end(); exitApplication() }
+        Window(onCloseRequest = quit, state = state, title = "VPN Sync", icon = rememberVectorPainter(AppIcon.image)) {
+            val sheets = remember { Sheets() }
+            Menus(store, sheets, platform, quit)
             DisposableEffect(window) {
                 // (AWT sizes are in the same scaled units as dp)
                 window.minimumSize = Dimension(760, 560)
@@ -60,7 +77,29 @@ fun main(args: Array<String>) {
             val focused = LocalWindowInfo.current.isWindowFocused
             LaunchedEffect(focused) { if (focused) store.networkChanged() }
             val drop = remember { FileDrop() }
-            Box(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { it.hasFiles() }, target = drop)) { App(store) }
+            Box(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { it.hasFiles() }, target = drop)) { App(store, sheets = sheets) }
+        }
+    }
+}
+
+/** The menu bar: File (getting servers in and out, Settings, Quit) and Help. A server's own shortcuts (Ctrl+R, Ctrl+N,
+ * Ctrl+1/2/3) are on its page. */
+@Composable
+private fun FrameWindowScope.Menus(store: Store, sheets: Sheets, platform: DesktopPlatform, quit: () -> Unit) {
+    val mac = platform.os == "macos"
+    fun key(k: Key) = KeyShortcut(k, ctrl = !mac, meta = mac)
+    MenuBar {
+        Menu(tr("File")) {
+            Item(tr("Import Servers…"), shortcut = key(Key.O)) { pickServersFile(store) }
+            Item(tr("Add Server…")) { openAddServer(sheets, store) }
+            if (LocalImport.scan != null) Item(tr("This Computer's vpn-sync…")) { openLocalServers(sheets, store) }
+            Item(tr("Export for a Phone…"), shortcut = key(Key.E)) { openExport(sheets, store) }
+            Separator()
+            Item(tr("Settings…"), shortcut = key(Key.Comma)) { openSettings(sheets, store) }
+            if (!mac) { Separator(); Item(tr("Quit VPN Sync"), shortcut = key(Key.Q)) { quit() } }
+        }
+        Menu(tr("Help")) {
+            Item(tr("VPN Sync Website")) { platform.openUrl("https://vpnsync.bionicloud.net/" + if (Strings.chinese) "zh/" else "") }
         }
     }
 }
