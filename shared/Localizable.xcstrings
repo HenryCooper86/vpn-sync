@@ -3622,6 +3622,16 @@
         }
       }
     },
+    "A second SSH server on %@, for keys only. This app uses it on networks where the normal port doesn't get through. The normal one isn't touched.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 上再开一个只接受密钥的 SSH 服务。常用端口不通的网络上，这个 App 会改用它。原来的 SSH 不受影响。"
+          }
+        }
+      }
+    },
     "A second SSH server on %@, for keys only. This iPhone uses it on networks where the normal port doesn't get through. The normal one isn't touched.": {
       "localizations": {
         "zh-Hans": {
@@ -8314,6 +8324,16 @@
         }
       }
     },
+    "From this device to %@ over its current connection (through the VPN if one is on). Uses about 10 MB down and 5 MB up.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过当前连接测量这台设备到 %@ 的速度（如果开着 VPN 就经过 VPN）。约下载 10 MB、上传 5 MB。"
+          }
+        }
+      }
+    },
     "From this device's network": {
       "localizations": {
         "zh-Hans": {
@@ -9693,6 +9713,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "它的 VPN 端口已在 %1$@ 防火墙中关闭，直到再次启动：%2$@。SSH 保持开放。"
+          }
+        }
+      }
+    },
+    "Its VPN ports are closed in the %@ firewall while it's stopped and opened again when you start it, where this app may change that firewall; SSH stays open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止期间，它的 VPN 端口会在 %@ 防火墙中关闭（仅限这个 App 可以改动的防火墙），启动时再重新开放；SSH 保持开放。"
           }
         }
       }
@@ -12376,12 +12406,32 @@
         }
       }
     },
+    "On the Mac, open VPN Sync → Settings → iPhone, tick Include the %@ token, click Export for iPhone…, send the file to this device and open it with VPN Sync.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Mac 上打开 VPN Sync → 设置 → iPhone，勾选“包含 %@ 令牌”，点按“导出给 iPhone…”，把文件发到这台设备，并用 VPN Sync 打开。"
+          }
+        }
+      }
+    },
     "On the Mac, open VPN Sync → Settings → iPhone, tick Include the Lightsail key, click Export for iPhone…, AirDrop the file to this iPhone and open it with VPN Sync.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "在 Mac 上打开 VPN Sync → 设置 → iPhone，勾选“包含 Lightsail 密钥”，点“为 iPhone 导出…”，用隔空投送把文件发到这台 iPhone，再用 VPN Sync 打开。"
+          }
+        }
+      }
+    },
+    "On the Mac, open VPN Sync → Settings → iPhone, tick Include the Lightsail key, click Export for iPhone…, send the file to this device and open it with VPN Sync.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Mac 上打开 VPN Sync → 设置 → iPhone，勾选“包含 Lightsail 密钥”，点“为 iPhone 导出…”，把文件发到这台设备，再用 VPN Sync 打开。"
           }
         }
       }
@@ -17855,6 +17905,16 @@
         }
       }
     },
+    "TCP %@. This app is connected over it now.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TCP %@。这个 App 现在正通过它连接。"
+          }
+        }
+      }
+    },
     "TCP %@. This iPhone is connected over it now.": {
       "localizations": {
         "zh-Hans": {
@@ -19697,6 +19757,16 @@
         }
       }
     },
+    "This app is connected over it now. If this network blocks the normal port, %@ can't be reached from here any more.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 App 现在正通过它连接。如果当前网络封锁了常用端口，从这里将无法再连接 %@。"
+          }
+        }
+      }
+    },
     "This code holds the device's private key. Don't share it.": {
       "localizations": {
         "zh-Hans": {
@@ -19757,12 +19827,52 @@
         }
       }
     },
+    "This device doesn't have the %@ token yet. %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备还没有 %1$@ 令牌。%2$@"
+          }
+        }
+      }
+    },
     "This device doesn't have the Lightsail key or %@'s Lightsail details.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "这台设备没有 Lightsail 密钥或 %@ 的 Lightsail 信息。"
+          }
+        }
+      }
+    },
+    "This device doesn't have the Lightsail key yet. %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备还没有 Lightsail 密钥。%@"
+          }
+        }
+      }
+    },
+    "This device doesn't know %@'s Lightsail details or have the Lightsail key yet. %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备还不知道 %1$@ 的 Lightsail 信息，也没有 Lightsail 密钥。%2$@"
+          }
+        }
+      }
+    },
+    "This device doesn't know %@'s Lightsail details yet (it was imported before they were included). %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备还不知道 %1$@ 的 Lightsail 信息（导入时还没有包含这些信息）。%2$@"
           }
         }
       }
