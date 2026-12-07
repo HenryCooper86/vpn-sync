@@ -41,7 +41,7 @@ struct UsageLimit: Equatable {
     }
 }
 struct PauseInfo: Equatable {
-    var reason: String            // manual, daily, monthly, expired, hours
+    var reason: String            // manual, daily, monthly, expired, hours, overage
     var since: String             // yyyy-mm-dd
     var person: String? = nil     // the pause is the person's, not only this device's
     var label: String {
@@ -50,6 +50,7 @@ struct PauseInfo: Equatable {
             case "daily": return String(localized: "Paused: \(p)'s daily limit is reached. Back at midnight.")
             case "monthly": return String(localized: "Paused: \(p)'s monthly limit is reached. Back on the 1st.")
             case "expired": return String(localized: "Expired with \(p)'s last day. Change it to bring it back.")
+            case "overage": return String(localized: "Paused: the server is near its monthly data allowance. Back when the next month starts.")
             default: return String(localized: "Paused with \(p)'s devices")
             }
         }
@@ -58,6 +59,7 @@ struct PauseInfo: Equatable {
         case "daily": String(localized: "Paused: daily limit reached. Back at midnight.")
         case "monthly": String(localized: "Paused: monthly limit reached. Back on the 1st.")
         case "expired": String(localized: "Expired. Change its last day to bring it back.")
+        case "overage": String(localized: "Paused: the server is near its monthly data allowance. Back when the next month starts.")
         default: String(localized: "Paused by you")
         }
     }

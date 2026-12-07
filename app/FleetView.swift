@@ -82,10 +82,14 @@ struct FleetSheet: View {
                         }
                         .labelsHidden().controlSize(.small).frame(width: 72)
                     }
-                    .help("Automatically stops secondary cloud servers after this many hours with 0 devices connected.")
+                    .help("Stops the other servers after this many hours with no sign of use.")
                 }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            if m.servers.count >= 2 {
+                Text("Idle auto-stop stops servers other than the selected one after this many hours in a row with no device connected and no traffic, counted only while this Mac is watching. Providers still bill a stopped server (Lightsail, Hetzner, DigitalOcean, Vultr). A Lightsail server without a static IP gets a new address when started again, unless dynamic DNS is on.")
+                    .font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(24)

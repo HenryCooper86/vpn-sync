@@ -278,6 +278,7 @@ final class Model: ObservableObject {
     @Published var allowances: [String: DataAllowance] = [:]
     @Published var allowanceErrors: [String: String] = [:]
     var allowanceTask: Task<Void, Never>?
+    var idleClock = IdleClock()
     /// Reachability from this network per server (Reach.swift).
     @Published var reach: [String: ProbeReport] = [:]
     @Published var reachAlerted: [String: Set<String>] = [:]
