@@ -224,7 +224,8 @@ struct VPNSyncShortcuts: AppShortcutsProvider {
             "Create a guest pass on \(\.$server) in \(.applicationName)",
         ], shortTitle: "Guest Pass", systemImageName: "person.badge.clock")
         AppShortcut(intent: ServerPowerIntent(), phrases: [
-            "\(\.$action) \(\.$server) in \(.applicationName)",
+            "Start or stop a server in \(.applicationName)",
+            "Start or stop \(\.$server) in \(.applicationName)",
         ], shortTitle: "Server Power", systemImageName: "power")
         AppShortcut(intent: PauseDeviceIntent(), phrases: [
             "Pause a device in \(.applicationName)",

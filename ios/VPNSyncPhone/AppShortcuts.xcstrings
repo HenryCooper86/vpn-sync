@@ -132,6 +132,28 @@
           }
         }
       }
+    },
+    "Start or stop a server in ${applicationName}": {
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Start or stop a server in ${applicationName}",
+              "Start or stop ${server} in ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "用${applicationName}启动或停止服务器",
+              "用${applicationName}启动或停止${server}"
+            ]
+          }
+        }
+      }
     }
   },
   "version": "1.0"
