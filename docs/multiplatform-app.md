@@ -92,12 +92,18 @@ servers, ported, with no network: for pictures and for the UI tests.
 
 `multiplatform/` is one Gradle build (Gradle 9.9, Kotlin 2.4, AGP 9.5, Compose Multiplatform):
 
-- `shared/` — Kotlin Multiplatform, Android and desktop (JVM) targets.
-  - `commonMain`: models and parsing ported from `shared/` (live types, snapshot, usage, report, formatting,
-    device kinds and rules, allowance, upkeep, subscription, demo data), the store, the server watcher, the cloud
-    APIs, the screens (Compose), strings.
-  - `jvmShared` (both targets are JVM): SSH (sshj), the `.vpnsync` crypto, OpenSSH keys, the VPN handshake probes.
-  - `androidMain` / `desktopMain`: key storage, file pickers, sharing, the app lock, opening links.
+- `shared/` — Kotlin Multiplatform, Android and desktop (JVM) targets. Both targets are JVM, so nearly all the
+  code is in `jvmShared` (a source set of ours that both build on) with Java's time, regex, crypto and sockets:
+  - `local.vpnsync.model`: models and parsing ported from `shared/` and the iPhone's `Model/` (live types,
+    snapshot, usage, report, formatting, device kinds and rules, allowance, upkeep, subscription, server list,
+    profiles, demo data);
+  - `local.vpnsync.ssh`: SSH (sshj), OpenSSH keys, the `.vpnsync` file;
+  - `local.vpnsync.probe`: the VPN handshakes that colour the port dots;
+  - `local.vpnsync.cloud`: Lightsail, Hetzner, DigitalOcean and Vultr;
+  - `local.vpnsync.store`: the store, the server watcher, the extras (upkeep, networks, SSH port);
+  - `local.vpnsync.ui`: the screens (Compose).
+  `commonMain` holds the strings (`tr`) and the resources; `androidMain` / `desktopMain` the platform parts (key
+  storage, file pickers, sharing, the app lock, opening links), behind interfaces in `jvmShared`.
 - `androidApp/` — the Android application (minSdk 26, Android 8). `local.vpnsync.android`.
 - `desktopApp/` — the desktop application and its packages: Windows `.msi` (x64), Linux `.deb` and `.rpm` (x64,
   arm64) and an AppImage.
