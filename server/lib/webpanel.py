@@ -3,16 +3,24 @@
 
   webpanel.py CLI_PATH [PORT]
 
-Binds strictly to 127.0.0.1 with a random per-session token so nothing is ever exposed to the LAN
-or internet. Calls the local `vpn-sync` CLI for live status, doctor, audit, and guest-pass creation.
+Binds to 127.0.0.1 only, so nothing is exposed to the LAN or the internet. A page on another site can still
+reach 127.0.0.1 from the browser (and, through DNS rebinding, under a name of its own), so every request needs
+both a Host of 127.0.0.1:PORT or localhost:PORT and the random token made at start: the address printed at
+start has it (?token=…), and the page passes it on in a header. Lists the servers with how many devices are
+online, and runs the local `vpn-sync` CLI for a sync, usage, the security audit and doctor.
 """
-import html, http.server, json, os, secrets, subprocess, sys, urllib.parse
+import hmac, http.server, json, os, re, secrets, subprocess, sys, urllib.parse
 
 CLI = sys.argv[1]
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
-CSRF = secrets.token_hex(24)
+TOKEN = secrets.token_urlsafe(32)
+HOSTS = {"127.0.0.1:%d" % PORT, "localhost:%d" % PORT}
+SERVER_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,39}")
+# what the page may run: the command line's words for each, and whether it names a server
+ACTIONS = {"doctor": (["doctor"], False), "sync": ([], True), "usage": (["usage"], True), "audit": (["audit"], True)}
 
 HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>VPN Sync — Local Dashboard</title>
 <style>
 :root{color-scheme:light dark;--bg:#f3f5f8;--card:#fff;--ink:#161b22;--soft:#57606a;--line:#d0d7de;--accent:#0969da;--ok:#1a7f37;--warn:#9a6700;--bad:#cf222e}
@@ -35,24 +43,27 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding
 <div id="servers" class="grid"><div class="card soft">Loading servers…</div></div>
 <div class="card"><h2>Output</h2><pre id="out">Select a server action above.</pre></div>
 </main><script>
-const CSRF = "__CSRF__";
+const TOKEN = "__TOKEN__";
 async function api(path, body){
-  const r = await fetch(path, body ? {method:'POST',headers:{'Content-Type':'application/json','X-CSRF':CSRF},body:JSON.stringify(body)} : {});
+  const h = {'X-VPNSync-Token': TOKEN};
+  if (body) h['Content-Type'] = 'application/json';
+  const r = await fetch(path, body ? {method:'POST',headers:h,body:JSON.stringify(body)} : {headers:h});
   return r.json();
 }
-function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function loadAll(){
   const d = await api('/api/servers');
   const box = document.getElementById('servers');
   if(!d.servers || !d.servers.length){box.innerHTML='<div class="card soft">No servers configured yet. Run <code>vpn-sync server add</code>.</div>';return;}
-  box.innerHTML = d.servers.map(s=>`<div class="card">
+  box.innerHTML = d.servers.map((s,i)=>`<div class="card">
     <div class="row"><h2>${esc(s.name)}</h2><span class="soft">${esc(s.address||'')}</span></div>
     <div class="soft" style="margin-bottom:10px">${esc(s.online||'')}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
-      <button onclick="runCmd('sync','${esc(s.name)}')">Sync</button>
-      <button class="sec" onclick="runCmd('usage','${esc(s.name)}')">Usage</button>
-      <button class="sec" onclick="runCmd('audit','${esc(s.name)}')">Security Audit</button>
+      <button data-i="${i}" data-cmd="sync">Sync</button>
+      <button class="sec" data-i="${i}" data-cmd="usage">Usage</button>
+      <button class="sec" data-i="${i}" data-cmd="audit">Security Audit</button>
     </div></div>`).join('');
+  box.querySelectorAll('button[data-cmd]').forEach(b=>b.onclick=()=>runCmd(b.dataset.cmd, d.servers[+b.dataset.i].name));
 }
 async function runCmd(cmd, server){
   const pre = document.getElementById('out');
@@ -67,10 +78,29 @@ loadAll();
 
 def run_cli(*args, timeout=120):
     try:
-        p = subprocess.run([CLI, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
+        p = subprocess.run([CLI, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, timeout=timeout)
         return p.returncode, p.stdout
     except Exception as e:
         return 1, str(e)
+
+
+def cli_json(*args, timeout=30):
+    """What `vpn-sync ... --json` says, or {} when it says nothing that is a JSON object."""
+    _, out = run_cli(*args, "--json", timeout=timeout)
+    try:
+        d = json.loads(out)
+    except ValueError:
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def servers():
+    """The servers of `vpn-sync server list --json`: name, and the address it was last reached at (else its host)."""
+    out = []
+    for s in cli_json("server", "list", timeout=15).get("servers") or []:
+        if isinstance(s, dict) and isinstance(s.get("name"), str) and SERVER_RE.fullmatch(s["name"]):
+            out.append({"name": s["name"], "address": s.get("last_ip") or s.get("host") or ""})
+    return out
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -83,55 +113,69 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def allowed(self):
+        """Host one of ours (no rebound name) and the token, in the header or (for the page) the address."""
+        if self.headers.get("Host", "") not in HOSTS:
+            return False
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        token = self.headers.get("X-VPNSync-Token") or (query.get("token") or [""])[0]
+        return hmac.compare_digest(token.encode("utf-8", "replace"), TOKEN.encode("utf-8"))
+
     def do_GET(self):
-        if self.path == "/" or self.path == "/index.html":
-            body = HTML.replace("__CSRF__", CSRF).encode("utf-8")
+        if not self.allowed():
+            return self.send_json(403, {"error": "forbidden"})
+        path = urllib.parse.urlsplit(self.path).path
+        if path in ("/", "/index.html"):
+            body = HTML.replace("__TOKEN__", TOKEN).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
             return
-        if self.path == "/api/servers":
-            _, raw = run_cli("server", "list", timeout=15)
-            _, online_raw = run_cli("online", "--json", timeout=25)
-            try:
-                online_map = json.loads(online_raw)
-            except Exception:
-                online_map = {}
-            servers = []
-            for line in raw.splitlines():
-                parts = line.split()
-                if not parts or line.startswith((" ", "\t", "No ", "vpn-sync:")):
-                    continue
-                name = parts[0]
-                addr = parts[1] if len(parts) > 1 else ""
-                info = online_map.get(name)
-                summary = f"{len(info.get('online', []))} online" if isinstance(info, dict) and "online" in info else "status pending"
-                servers.append({"name": name, "address": addr, "online": summary})
-            return self.send_json(200, {"servers": servers})
-        self.send_error(404)
+        if path == "/api/servers":
+            # online --json: {"online": N, "paused": N, "servers": [{"name", "online", "paused"} | {"name", "error"}]}
+            online = {s.get("name"): s for s in cli_json("online", timeout=60).get("servers") or [] if isinstance(s, dict)}
+            out = []
+            for s in servers():
+                o = online.get(s["name"])
+                if not o: summary = "status pending"
+                elif "error" in o: summary = "can't be reached"
+                else: summary = "%d online" % o.get("online", 0) + (", %d paused" % o["paused"] if o.get("paused") else "")
+                out.append(dict(s, online=summary))
+            return self.send_json(200, {"servers": out})
+        self.send_json(404, {"error": "not found"})
 
     def do_POST(self):
-        if self.path != "/api/run" or self.headers.get("X-CSRF") != CSRF:
+        if not self.allowed():
             return self.send_json(403, {"error": "forbidden"})
-        n = int(self.headers.get("Content-Length") or "0")
+        if urllib.parse.urlsplit(self.path).path != "/api/run":
+            return self.send_json(404, {"error": "not found"})
+        try:
+            n = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            n = 0
         if n <= 0 or n > 4096:
             return self.send_json(400, {"error": "bad request"})
-        req = json.loads(self.rfile.read(n).decode("utf-8"))
-        cmd, srv = req.get("cmd", ""), req.get("server", "")
-        if cmd == "doctor":
-            rc, out = run_cli("doctor")
-        elif cmd == "sync" and srv:
-            rc, out = run_cli(srv)
-        elif cmd == "usage" and srv:
-            rc, out = run_cli("usage", srv)
-        elif cmd == "audit" and srv:
-            rc, out = run_cli("audit", srv)
-        else:
+        try:
+            req = json.loads(self.rfile.read(n).decode("utf-8"))
+        except ValueError:
+            return self.send_json(400, {"error": "bad request"})
+        if not isinstance(req, dict):
+            return self.send_json(400, {"error": "bad request"})
+        cmd, srv = req.get("cmd"), req.get("server") or ""
+        if cmd not in ACTIONS:
             return self.send_json(400, {"error": "unknown command"})
+        words, needs_server = ACTIONS[cmd]
+        if needs_server:
+            # one of the servers vpn-sync has, never anything else (an option, another command)
+            if not isinstance(srv, str) or not SERVER_RE.fullmatch(srv) or srv not in {s["name"] for s in servers()}:
+                return self.send_json(400, {"error": "unknown server"})
+            words = words + [srv]
+        rc, out = run_cli(*words)
         self.send_json(200, {"code": rc, "output": out})
 
     def log_message(self, *a):
@@ -140,7 +184,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     httpd = http.server.HTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"VPN Sync local web dashboard: http://127.0.0.1:{PORT}/  (Ctrl-C to stop)", flush=True)
+    print(f"VPN Sync local web dashboard: http://127.0.0.1:{PORT}/?token={TOKEN}  (Ctrl-C to stop)", flush=True)
     if os.environ.get("VPNSYNC_ROUNDS"):
         httpd.server_close()
         sys.exit(0)

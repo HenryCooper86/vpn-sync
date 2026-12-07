@@ -347,6 +347,7 @@
 #   vpn-sync sub SERVER routing china-direct|global|streaming|status   subscription routing preset
 #   vpn-sync sub SERVER bypass list|add DOMAIN|remove DOMAIN|clear     custom direct bypass domains
 #   vpn-sync web [--port N]               localhost-only (127.0.0.1) web dashboard (default 8765)
+#                                         at the address it prints, which has its token (each start makes a new one)
 #
 # Servers are found via --ip, else a jump server, the last known IP, the configured host,
 # its cloud (Lightsail with a key or the AWS CLI; the others with a token), then VPN tunnel addresses. Every server's SSH host
