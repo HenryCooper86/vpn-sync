@@ -1,5 +1,9 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
+// the desktop runtime (Skia) for the system the build runs on, for the tests that draw screens to pictures
+val hostOs = System.getProperty("os.name").lowercase().let { when { "win" in it -> "windows"; "mac" in it -> "macos"; else -> "linux" } }
+val hostArch = if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "arm64" else "x64"
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kmp.library)
@@ -72,6 +76,10 @@ kotlin {
         }
         val desktopTest = getByName("desktopTest") {
             dependsOn(jvmSharedTest)
+            dependencies {
+                implementation("org.jetbrains.compose.desktop:desktop-jvm-$hostOs-$hostArch:${libs.versions.compose.get()}")
+                implementation(libs.compose.ui.test)
+            }
         }
         val androidHostTest = getByName("androidHostTest") {
             dependsOn(jvmSharedTest)
