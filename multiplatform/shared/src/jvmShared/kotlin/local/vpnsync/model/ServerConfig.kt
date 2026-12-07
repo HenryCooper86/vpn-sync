@@ -16,9 +16,9 @@ data class ExportedServer(
     val host: String,
     val user: String,
     val port: Int,
-    val jump: String?,          // another exported server's name
-    val privateIP: String?,     // this server's address as seen from the jump server
-    val lastIP: String?,
+    val jump: String? = null,          // another exported server's name
+    val privateIP: String? = null,     // this server's address as seen from the jump server
+    val lastIP: String? = null,
     val hostKey: String,        // "ssh-ed25519 AAAA…"
     val key: String,            // OpenSSH private key (PEM text)
     val altPort: Int? = null,   // SSH's second port (vpn-ssh-port)
@@ -34,9 +34,9 @@ data class ServerConfig(
     val host: String,
     val user: String,
     val port: Int,
-    val jump: String?,
-    val privateIP: String?,
-    val lastIP: String?,
+    val jump: String? = null,
+    val privateIP: String? = null,
+    val lastIP: String? = null,
     val hostKey: String,
     val region: String? = null,      // Lightsail, for Start/Stop Server
     val instance: String? = null,

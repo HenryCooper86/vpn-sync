@@ -13,6 +13,12 @@ object DemoAnswers {
     private val secured = mutableSetOf<String>()
     private var demoFlip = false
 
+    /** Forgets what was switched on while the app ran (for tests, and for leaving the demo). */
+    fun reset() {
+        secondPort.clear(); secondPort["Frankfurt"] = SSHPort.usual
+        invites.clear(); updated.clear(); secured.clear(); demoFlip = false
+    }
+
     fun run(name: String, command: String): CommandResult {
         var lines: List<String> = emptyList()
         val ip = DemoData.server(name)?.ip ?: "198.51.100.1"
