@@ -1,22 +1,378 @@
 package local.vpnsync.ui.settings
 
-import androidx.compose.runtime.Composable
-import local.vpnsync.store.Store
-import local.vpnsync.ui.Sheets
+// Settings (SettingsView.swift): the servers and ways to get them in (import, by hand, this computer's vpn-sync,
+// export), provider keys and tokens, the app lock, the warning level, speed units and the language. Also the
+// passphrase sheet for an opened .vpnsync file, the first-run screen and the lock.
 
-// STUBS: the servers agent replaces this file (SettingsView.swift: settings, the import sheet, the welcome screen,
-// the lock; plus adding a server by hand, this computer's vpn-sync servers, and export for a phone).
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import local.vpnsync.Strings
+import local.vpnsync.cloud.CloudProvider
+import local.vpnsync.store.Store
+import local.vpnsync.store.awsKey
+import local.vpnsync.store.hasToken
+import local.vpnsync.store.openImport
+import local.vpnsync.store.pickImport
+import local.vpnsync.store.remove
+import local.vpnsync.store.removeLightsailKey
+import local.vpnsync.store.removeToken
+import local.vpnsync.store.said
+import local.vpnsync.tr
+import local.vpnsync.ui.BackPress
+import local.vpnsync.ui.Card
+import local.vpnsync.ui.LocalSheets
+import local.vpnsync.ui.LucideIcon
+import local.vpnsync.ui.SheetAction
+import local.vpnsync.ui.Sheets
+import local.vpnsync.ui.palette
+import local.vpnsync.ui.servers.Backdrop
+
+// MARK: Settings
 
 /** Settings, as a sheet. */
-fun openSettings(sheets: Sheets, store: Store) {}
+fun openSettings(sheets: Sheets, store: Store) {
+    sheets.show(tr("Settings")) { SettingsContent(store) }
+}
+
+/** Asks for a .vpnsync file; the passphrase sheet follows (the app root opens it when store.pendingImport is set). */
+internal fun pickServersFile(store: Store) {
+    store.scope.launch {
+        try { store.pickImport() } catch (e: CancellationException) { throw e } catch (e: Exception) { store.show(said(e)) }
+    }
+}
+
+/** Whether this computer's own vpn-sync can be read (the desktop's Main sets [LocalImport.scan]). */
+internal fun Store.hasLocalVpnSync(): Boolean = platform.os != "android" && LocalImport.scan != null
+
+@Composable
+internal fun SettingsContent(store: Store) {
+    // the language is read here, so choosing one draws this page again in it
+    key(store.language) {
+        val sheets = LocalSheets.current
+        Column {
+            ServersSection(store, sheets)
+            if (store.awsKey != null) {
+                Section(
+                    "Lightsail",
+                    footer = tr("Imported with the servers, for stopping and starting them. It's kept in this device's secure storage."),
+                ) {
+                    SettingsRow(
+                        tr("Remove Lightsail Key…"), icon = "trash", tint = palette.danger, titleColor = palette.danger,
+                        onClick = {
+                            sheets.confirm(
+                                tr("Remove the Lightsail key from this device?"),
+                                tr("This device can't stop and start servers or read their data allowance until you import the key again. The key itself keeps working; delete it in AWS if it shouldn't."),
+                                confirm = tr("Remove Key"),
+                            ) { store.removeLightsailKey(); store.show(tr("Key removed from this device.")) }
+                        },
+                    )
+                }
+            }
+            for (p in CloudProvider.withTokens.filter { store.hasToken(it) }) {
+                Section(p.label, footer = tr("Imported with the servers, for stopping and starting them. It's kept in this device's secure storage.")) {
+                    SettingsRow(
+                        tr("Remove %@ Token…", p.label), icon = "trash", tint = palette.danger, titleColor = palette.danger,
+                        onClick = {
+                            sheets.confirm(
+                                tr("Remove the %@ token from this device?", p.label),
+                                tr("This device can't stop and start %@ servers or read their data allowance until you import the token again. The token itself keeps working; delete it at %@ if it shouldn't.", p.label, p.label),
+                                confirm = tr("Remove Token"),
+                            ) { store.removeToken(p); store.show(tr("Token removed from this device.")) }
+                        },
+                    )
+                }
+            }
+            if (store.platform.canLock) {
+                Section(footer = tr("Asks for your fingerprint, face or screen lock when VPN Sync opens. Your servers' keys stay in this device's secure storage either way.")) {
+                    SettingsRow(tr("Lock the app"), icon = "lock", trailing = {
+                        Switch(store.lockEnabled, { store.lockEnabled = it })
+                    })
+                }
+            }
+            Section(tr("Usage limits")) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(tr("Warn at"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+                    Choices(listOf(0, 50, 70, 80, 90), store.warnAt, { if (it == 0) tr("Off") else "$it%" }) { store.warnAt = it }
+                }
+            }
+            Section(tr("Display")) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(tr("Speed units"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+                    Choices(listOf("bytes", "bits"), store.rateUnit, { if (it == "bytes") "MB/s" else "Mbit/s" }) { store.rateUnit = it }
+                }
+                RowDivider()
+                Column(Modifier.padding(12.dp)) {
+                    Text(tr("Language"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+                    Choices(Strings.Language.entries, store.language, {
+                        when (it) { Strings.Language.System -> tr("System"); Strings.Language.English -> "English"; Strings.Language.Chinese -> "中文" }
+                    }) { store.language = it }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ServersSection(store: Store, sheets: Sheets) {
+    Section(
+        tr("Servers"),
+        footer = tr("Import a .vpnsync file from the Mac or another VPN Sync app, or add a server by hand. Importing again updates the servers."),
+    ) {
+        for (s in store.servers) {
+            SettingsRow(
+                s.name, subtitle = "${s.user}@${s.address}" + (s.jump?.let { tr(", through %@", it) } ?: ""),
+                trailing = {
+                    IconButton(
+                        { askRemove(sheets, store, s.name) },
+                        Modifier.semantics { contentDescription = tr("Remove") },
+                    ) { LucideIcon("trash", size = 18.dp, tint = palette.danger) }
+                },
+            )
+            RowDivider()
+        }
+        SettingsRow(tr("Import Servers…"), icon = "square.and.arrow.down", onClick = { pickServersFile(store) })
+        RowDivider()
+        SettingsRow(tr("Add Server…"), icon = "plus", onClick = { openAddServer(sheets, store) })
+        if (store.hasLocalVpnSync()) {
+            RowDivider()
+            SettingsRow(tr("This Computer's vpn-sync…"), icon = "laptopcomputer", onClick = { openLocalServers(sheets, store) })
+        }
+        if (store.servers.isNotEmpty()) {
+            RowDivider()
+            SettingsRow(tr("Export for a Phone…"), icon = "square.and.arrow.up", onClick = { openExport(sheets, store) })
+        }
+    }
+}
+
+/** Asks before a server is forgotten: only this device forgets it, with its key. */
+internal fun askRemove(sheets: Sheets, store: Store, name: String) {
+    sheets.confirm(
+        tr("Remove %@?", name),
+        tr("Only this device forgets it, with its key. The server and its devices aren't touched."),
+        confirm = tr("Remove from This Device"),
+    ) { store.remove(name) }
+}
+
+/** A row of exclusive choices (segmented buttons). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun <T> Choices(options: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        options.forEachIndexed { i, o ->
+            SegmentedButton(
+                selected = o == selected, onClick = { onPick(o) },
+                shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = MaterialTheme.colorScheme.primaryContainer, activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+                label = { Text(label(o), maxLines = 1) },
+            )
+        }
+    }
+}
+
+// MARK: the passphrase of an opened file
+
+/** What the import sheet is doing: the passphrase, whether it's working, and what went wrong. */
+internal class ImportModel(val store: Store) {
+    var passphrase by mutableStateOf("")
+    var working by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    /** The sheet closed (or the file was imported): nothing waits any more. */
+    var finished = false
+
+    val canImport: Boolean get() = passphrase.isNotBlank() && !working
+
+    /** Opens the file with the passphrase and takes its servers; [done] when that worked. */
+    fun open(done: () -> Unit) {
+        if (!canImport) return
+        working = true; error = null
+        val phrase = passphrase.trim()
+        store.scope.launch {
+            try {
+                store.openImport(phrase)
+                finished = true
+                done()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = said(e)          // (a wrong passphrase, a file that isn't one, a key this app can't use)
+            } finally {
+                working = false
+            }
+        }
+    }
+}
 
 /** The passphrase sheet for store.pendingImport. */
-fun openImport(sheets: Sheets, store: Store) {}
+fun openImport(sheets: Sheets, store: Store) {
+    val model = ImportModel(store)
+    sheets.show(
+        tr("Import Servers"), dismissLabel = tr("Cancel"),
+        action = SheetAction(tr("Import"), enabled = { model.canImport }) { model.open { sheets.close() } },
+    ) { ImportContent(model, onDone = { sheets.close() }) }
+}
+
+@Composable
+internal fun ImportContent(model: ImportModel, onDone: () -> Unit) {
+    // closing the sheet gives the file up
+    DisposableEffect(Unit) { onDispose { model.store.pendingImport = null } }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Column {
+        Section(tr("Passphrase"), footer = null) {
+            OutlinedTextField(
+                value = model.passphrase, onValueChange = { model.passphrase = it.uppercase() },
+                modifier = Modifier.fillMaxWidth().padding(12.dp).focusRequester(focus),
+                singleLine = true, enabled = !model.working, isError = model.error != null,
+                placeholder = { Text("XXXX-XXXX-XXXX-XXXX", fontFamily = FontFamily.Monospace) },
+                textStyle = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(onDone = { model.open(onDone) }),
+            )
+        }
+        val error = model.error
+        if (error != null) ErrorLine(error) else Footnote(tr("The Mac showed it when it exported the file."))
+        if (model.working) {
+            Row(Modifier.padding(top = 16.dp, start = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Text(tr("Unlocking…"), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+// MARK: first run
 
 /** No servers yet: what the app is, and the ways to get servers in. */
 @Composable
-fun WelcomeScreen(store: Store) {}
+fun WelcomeScreen(store: Store) {
+    key(store.language) {
+        val sheets = LocalSheets.current
+        Backdrop {
+            Column(
+                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Column(Modifier.widthIn(max = 560.dp).padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    LucideIcon("lock.shield", size = 56.dp, tint = MaterialTheme.colorScheme.primary)
+                    Text("VPN Sync", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        tr("See who's on your VPN servers, how much data they use, pause them, set limits, and add or remove devices."),
+                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Card {
+                        Text(tr("Get your servers in"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(12.dp))
+                        Step(1, tr("Export your servers to a file: from VPN Sync on a Mac, or from this app on another computer."))
+                        Spacer(Modifier.height(10.dp))
+                        Step(2, tr("Open the file here, with Import Servers… or by dropping it on the window."))
+                        Spacer(Modifier.height(10.dp))
+                        Step(3, tr("Type the passphrase that was shown when the file was exported."))
+                    }
+                    Button({ pickServersFile(store) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        LucideIcon("square.and.arrow.down", size = 18.dp, tint = MaterialTheme.colorScheme.onPrimary)
+                        Text(tr("Import Servers…"), Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton({ openAddServer(sheets, store) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        LucideIcon("plus", size = 18.dp)
+                        Text(tr("Add Server…"), Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
+                    }
+                    if (store.hasLocalVpnSync()) {
+                        OutlinedButton({ openLocalServers(sheets, store) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            LucideIcon("laptopcomputer", size = 18.dp)
+                            Text(tr("This Computer's vpn-sync…"), Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Step(n: Int, text: String) {
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            "$n", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center,
+            modifier = Modifier.size(22.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)).padding(top = 2.dp),
+        )
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+// MARK: the lock
 
 /** Over everything while store.locked. */
 @Composable
-fun LockScreen(store: Store) {}
+fun LockScreen(store: Store) {
+    BackPress { }                       // Back mustn't reach what's underneath
+    Backdrop {
+        Column(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                // typing and touches stop here, whatever is underneath
+                .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } },
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        ) {
+            LucideIcon("lock", size = 44.dp)
+            Text(tr("VPN Sync is locked"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Button({ store.unlock() }) { Text(tr("Unlock")) }
+        }
+    }
+}
