@@ -57,8 +57,8 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
     @State private var importing = false
 
-    /// Locked, animating open right after unlock, or on the way to the app switcher.
-    private var covered: Bool { store.locked || store.unlockedReveal || (phase != .active && store.lockEnabled && !store.servers.isEmpty) }
+    /// Locked, or on the way to the app switcher.
+    private var covered: Bool { store.locked || (phase != .active && store.lockEnabled && !store.servers.isEmpty) }
 
     var body: some View {
         ZStack {
@@ -96,32 +96,17 @@ final class LockWindow {
     static var scene: UIWindowScene? { UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first }
     private var window: UIWindow?
     private weak var before: UIWindow?
-    private var hiding = false
 
     func show(_ on: Bool, _ store: Store) {
         guard on else {
-            guard let w = window, !hiding else { return }
-            hiding = true
-            if w.isKeyWindow { before?.makeKey() }
-            let duration = UIAccessibility.isReduceMotionEnabled ? 0.15 : 0.24
-            UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
-                w.alpha = 0
-            } completion: { _ in
-                Task { @MainActor in
-                    guard self.hiding, self.window === w else { return }
-                    w.isHidden = true
-                    self.window = nil
-                    self.hiding = false
-                }
+            if let w = window {
+                if w.isKeyWindow { before?.makeKey() }
+                w.isHidden = true
+                window = nil
             }
             return
         }
-        hiding = false
-        if let w = window {
-            w.layer.removeAllAnimations()
-            w.alpha = 1
-            w.isHidden = false
-        } else if let scene = Self.scene {
+        if window == nil, let scene = Self.scene {
             let w = UIWindow(windowScene: scene)
             w.windowLevel = .alert + 1
             w.rootViewController = UIHostingController(rootView: LockView().environmentObject(store))
@@ -162,42 +147,18 @@ extension View {
 
 struct LockView: View {
     @EnvironmentObject var store: Store
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Stays true after unlock until re-locked or the window is dismissed, so the icon never flips back to closed during fade-out.
-    @State private var opened = false
 
     var body: some View {
         VStack(spacing: 16) {
-            ZStack {
-                Circle()
-                    .fill(Color.green.opacity(0.16))
-                    .frame(width: 96, height: 96)
-                    .scaleEffect(opened ? 1 : 0.5)
-                    .opacity(opened ? 1 : 0)
-                Image(systemName: opened ? "lock.open.fill" : "lock.fill")
-                    .font(.system(size: 44, weight: .medium))
-                    .foregroundStyle(opened ? Color.green : Color.primary)
-                    .contentTransition(.symbolEffect(.replace))
-                    .scaleEffect(opened && !reduceMotion ? 1.12 : 1)
-            }
-            .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.36, dampingFraction: 0.65), value: opened)
-            if store.locked || opened {
-                VStack(spacing: 16) {
-                    Text("VPN Sync is locked").font(.title3.weight(.semibold))
-                    Button("Unlock") { store.unlock() }.buttonStyle(.borderedProminent)
-                }
-                .opacity(store.locked ? 1 : 0)
-                .allowsHitTesting(store.locked)
-                .animation(.easeOut(duration: 0.18), value: store.locked)
+            Image(systemName: "lock.fill")
+                .font(.system(size: 44, weight: .medium))
+                .foregroundStyle(.primary)
+            if store.locked {
+                Text("VPN Sync is locked").font(.title3.weight(.semibold))
+                Button("Unlock") { store.unlock() }.buttonStyle(.borderedProminent)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Backdrop())
-        .onChange(of: store.unlockedReveal, initial: true) { _, now in
-            if now { opened = true }
-        }
-        .onChange(of: store.locked) { _, now in
-            if now { opened = false }
-        }
     }
 }
