@@ -283,4 +283,23 @@ for i in $(seq 1 25); do $U collect & a=$!; $U pause phone >/dev/null & b=$!; $U
 	[[ "$(paused phone)" == manual ]] || bad=1; $U resume phone >/dev/null || bad=1; [[ -z "$(paused phone)" ]] || bad=1; done
 ok "collect and pause at the same time" "$bad" 0
 ok "no temporary files left" "$(find $D -name '.tmp.*' -o -name '*.new' | wc -l)" 0
+
+# guest passes: guest-cleanup removes only the devices marked as one, once their last day is long enough ago,
+# and doesn't wait for a lock it holds itself (vpn-remove-client calls vpn-usage forget)
+cp $WG_CONF /t/wg0.before; i=10
+for n in guest-old visitor visitor2 visitor3; do printf '# BEGIN_PEER %s\n[Peer]\nPublicKey = K%s\nAllowedIPs = 10.7.0.%s/32\n# END_PEER %s\n' $n $n $i $n >> $WG_CONF; i=$((i + 1)); done
+mkdir -p /usr/local/sbin; printf '#!/bin/sh\necho "$1" >> /t/removed\nexec %s forget "$1"\n' "$U" > /usr/local/sbin/vpn-remove-client; chmod +x /usr/local/sbin/vpn-remove-client
+fresh; : > /t/removed; $U expire guest-old "$(day '10 days ago')" >/dev/null; $U expire visitor "$(day '10 days ago')" >/dev/null; $U expire visitor2 "$(day '2 days ago')" >/dev/null
+for n in visitor visitor2 visitor3; do $U guest $n >/dev/null; done; $U guest visitor >/dev/null
+ok "the guest passes, since when" "$(cat $D/guests.tsv | paste -sd,),$(stat -c %a $D/guests.tsv)" "visitor	$(day today),visitor2	$(day today),visitor3	$(day today),600"
+ok "only a device" "$(rc $U guest nobody),$(rc $U guest visitor --what),$(rc $U guest)" "66,64,64"
+$U collect; ok "off: none goes" "$(cat /t/removed)" ""
+$U guest-cleanup 3 >/dev/null; s=$SECONDS; $U collect
+ok "the old one marked as a guest pass goes; one named like one, a recent one and one without a last day stay" "$(cat /t/removed)" visitor
+ok "without waiting for its own lock" "$(( SECONDS - s < 30 ))" 1
+ok "forget takes it off the list" "$(cut -f1 $D/guests.tsv | paste -sd,)" "visitor2,visitor3"
+ok "said so" "$(grep -c 'auto-removed expired guest pass visitor ' /t/log)" 1
+$U guest visitor2 --clear >/dev/null; $U guest gone --clear >/dev/null; ok "--clear" "$(cut -f1 $D/guests.tsv | paste -sd,)" visitor3
+$U expire visitor3 "$(day '10 days ago')" >/dev/null; $U collect; ok "a last day later on counts" "$(paste -sd, /t/removed),$(cat $D/guests.tsv)" "visitor,visitor3,"
+cp /t/wg0.before $WG_CONF; rm /usr/local/sbin/vpn-remove-client
 [[ $fails -eq 0 ]] && echo "all passed" || { echo "$fails failed"; exit 1; }
