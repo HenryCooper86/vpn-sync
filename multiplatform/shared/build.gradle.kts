@@ -1,0 +1,107 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kmp.library)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.compose.multiplatform)
+}
+
+kotlin {
+    android {
+        namespace = "local.vpnsync.shared"
+        compileSdk {
+            version = release(37) { minorApiLevel = 2 }
+        }
+        minSdk = 26
+        withHostTest {}
+        // (Compose resources, the strings among them, reach the APK as Android assets)
+        androidResources { enable = true }
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+    }
+    jvm("desktop") { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
+
+    sourceSets {
+        val commonMain = getByName("commonMain") {
+            dependencies {
+                implementation(libs.compose.runtime)
+                implementation(libs.compose.foundation)
+                implementation(libs.compose.material3)
+                implementation(libs.compose.ui)
+                implementation(libs.compose.resources)
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.serialization.json)
+                implementation(libs.ktor.client.core)
+            }
+        }
+        val commonTest = getByName("commonTest") {
+            dependencies { implementation(kotlin("test")) }
+        }
+        // what both targets share because both are JVM: SSH, the .vpnsync crypto, keys, sockets
+        val jvmShared = create("jvmShared") {
+            dependsOn(commonMain)
+            dependencies {
+                implementation(libs.sshj)
+                implementation(libs.zxing.core)
+                implementation(libs.ktor.client.okhttp)
+            }
+        }
+        val jvmSharedTest = create("jvmSharedTest") {
+            dependsOn(commonTest)
+            dependencies {
+                implementation(kotlin("test-junit"))
+                implementation(libs.junit)
+                implementation(libs.kotlinx.coroutines.test)
+            }
+        }
+        val androidMain = getByName("androidMain") {
+            dependsOn(jvmShared)
+            dependencies {
+                implementation(libs.androidx.biometric)
+                implementation(libs.androidx.core.ktx)
+                implementation(libs.androidx.activity.compose)
+            }
+        }
+        val desktopMain = getByName("desktopMain") {
+            dependsOn(jvmShared)
+            dependencies {
+                implementation(libs.java.keyring)
+                implementation(libs.kotlinx.coroutines.swing)
+            }
+        }
+        val desktopTest = getByName("desktopTest") {
+            dependsOn(jvmSharedTest)
+        }
+        val androidHostTest = getByName("androidHostTest") {
+            dependsOn(jvmSharedTest)
+        }
+    }
+}
+
+// The Chinese strings, from the Apple apps' catalog (shared/Localizable.xcstrings): English text -> zh-Hans, as
+// files/zh-Hans.json among the app's resources (made at build time, not kept in git). The code looks them up
+// with tr("English text").
+val catalog = rootProject.file("../shared/Localizable.xcstrings")
+val zhJson = file("src/commonMain/composeResources/files/zh-Hans.json")
+val zhStrings = tasks.register("zhStrings") {
+    val src = catalog
+    val out = zhJson
+    inputs.file(src)
+    outputs.file(out)
+    doLast {
+        @Suppress("UNCHECKED_CAST")
+        val all = (groovy.json.JsonSlurper().parse(src) as Map<String, Any?>)["strings"] as Map<String, Map<String, Any?>>
+        val zh = sortedMapOf<String, String>()
+        for ((key, entry) in all) {
+            @Suppress("UNCHECKED_CAST")
+            val unit = ((entry["localizations"] as? Map<String, Any?>)?.get("zh-Hans") as? Map<String, Any?>)?.get("stringUnit") as? Map<String, Any?>
+            (unit?.get("value") as? String)?.let { zh[key] = it }
+        }
+        out.parentFile.mkdirs()
+        out.writeText(groovy.json.JsonOutput.toJson(zh))
+    }
+}
+
+compose.resources { packageOfResClass = "local.vpnsync.resources" }
+tasks.configureEach { if (name != "zhStrings" && ("Resource" in name || "resource" in name)) dependsOn(zhStrings) }
