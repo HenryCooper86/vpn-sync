@@ -4,6 +4,9 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import kotlin.test.Test
+import local.vpnsync.probe.PortProbe
+import local.vpnsync.probe.ProbeReport
+import local.vpnsync.probe.ProbeResult
 
 /** Ports of the device kind, idle clock, upkeep, subscription, report and allowance tests in tests/test_shared.swift. */
 class ServerToolsTest : ModelTest() {
@@ -202,9 +205,9 @@ class ServerToolsTest : ModelTest() {
         check("while WireGuard answered", blocked[0].working, listOf("wireguard"))
         check("and a server that is fine has none", ReachLog.blocked(DemoReport.checks("Frankfurt", Instant.ofEpochSecond(1_800_000_000))).isEmpty(), true)
         check("no checks for an unknown server", DemoReport.checks("Nowhere").isEmpty(), true)
-        val line = ReachLog.line(Instant.ofEpochSecond(1_800_000_000), "Wi-Fi", listOf(
-            ReachProbe("openvpn", "tcp", 443, ReachResult.noAnswer), ReachProbe("wireguard", "udp", 51820, ReachResult.answered), ReachProbe("reality", "tcp", 8443, ReachResult.refused)
-        )) { it == "reality" }
+        val line = ReachLog.line(ProbeReport(listOf(
+            PortProbe("openvpn", "tcp", 443, ProbeResult.NoAnswer), PortProbe("wireguard", "udp", 51820, ProbeResult.Answered(20)), PortProbe("reality", "tcp", 8443, ProbeResult.Refused)
+        ), "Wi-Fi", Instant.ofEpochSecond(1_800_000_000))) { it == "reality" }
         check("a line of the log", line, "1800000000\tWi-Fi\topenvpn,tcp,443,silent;wireguard,udp,51820,ok;reality,tcp,8443,stopped")
         val parsed = ReachLog.parse(line)!!
         check("and back", listOf(parsed.network, parsed.ports.size, parsed.ports[2].state), listOf("Wi-Fi", 3, "stopped"))
@@ -213,7 +216,7 @@ class ServerToolsTest : ModelTest() {
         check("a name with Chinese in it", ReachLog.safeFileName("东京"), "__-e4b89ce4baac")
         val dir = java.nio.file.Files.createTempDirectory("reach").toFile()
         val log = ReachLog(java.io.File(dir, "a/Tokyo.log"))
-        log.append(Instant.now(), "Wi-Fi", listOf(ReachProbe("openvpn", "tcp", 443, ReachResult.answered))) { false }
+        log.append(ProbeReport(listOf(PortProbe("openvpn", "tcp", 443, ProbeResult.Answered(20))), "Wi-Fi")) { false }
         check("the log keeps what it was given", log.checks(Instant.now().plusSeconds(-60.0)).map { it.network }, listOf("Wi-Fi"))
         dir.deleteRecursively()
     }

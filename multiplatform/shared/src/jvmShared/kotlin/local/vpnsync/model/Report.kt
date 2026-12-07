@@ -3,6 +3,8 @@ package local.vpnsync.model
 import java.io.File
 import java.time.Instant
 import local.vpnsync.Strings
+import local.vpnsync.probe.ProbeReport
+import local.vpnsync.probe.ProbeResult
 import local.vpnsync.tr
 
 // The 24-hour connection report: what vpn-report found on the server (connections, drops and
@@ -343,11 +345,6 @@ data class BlockedPeriod(
     }
 }
 
-/** How a port answered a probe. (A stand-in for the probe's own result type, which the probe code owns.) */
-enum class ReachResult { answered, failed, noAnswer, refused }
-/** One port a probe asked. */
-data class ReachProbe(val vpn: String, val proto: String, val port: Int, val result: ReachResult)
-
 /** One port in a blocking check, with how it answered: ok, silent, stopped or unchecked. */
 data class ReachPort(val vpn: String, val proto: String, val port: Int, val state: String)
 
@@ -358,12 +355,12 @@ data class ReachPort(val vpn: String, val proto: String, val port: Int, val stat
 class ReachLog(val file: File) {
     data class Check(val time: Instant, val network: String, val ports: List<ReachPort>)
 
-    fun append(time: Instant, network: String, probes: List<ReachProbe>, stopped: (String) -> Boolean) {
+    fun append(r: ProbeReport, stopped: (String) -> Boolean) {
         file.absoluteFile.parentFile?.mkdirs()
         val lines = (if (file.exists()) file.readText().split("\n").filter { it.isNotEmpty() } else emptyList()).toMutableList()
         val cut = Instant.now().plusSeconds(-keep).epochSecondsD
         lines.removeAll { (swiftDouble(it.takeWhile { c -> c != '\t' }) ?: 0.0) < cut }
-        lines.add(line(time, network, probes, stopped))
+        lines.add(line(r, stopped))
         file.writeText(lines.joinToString("\n") + "\n")
         try {
             java.nio.file.Files.setPosixFilePermissions(file.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))
@@ -390,17 +387,17 @@ class ReachLog(val file: File) {
             return "$prefix-$hex"
         }
 
-        fun line(time: Instant, network: String, probes: List<ReachProbe>, stopped: (String) -> Boolean): String {
-            val net = network.split('\t', '\n', ';', ',').joinToString(" ")
-            val ports = probes.map { p ->
+        fun line(r: ProbeReport, stopped: (String) -> Boolean): String {
+            val net = r.network.split('\t', '\n', ';', ',').joinToString(" ")
+            val ports = r.probes.map { p ->
                 val s = when (p.result) {
-                    ReachResult.answered -> "ok"
-                    ReachResult.failed -> "unchecked"
-                    ReachResult.noAnswer, ReachResult.refused -> if (p.vpn != "ssh" && stopped(p.vpn)) "stopped" else "silent"
+                    is ProbeResult.Answered -> "ok"
+                    is ProbeResult.Failed -> "unchecked"
+                    ProbeResult.NoAnswer, ProbeResult.Refused -> if (p.vpn != "ssh" && stopped(p.vpn)) "stopped" else "silent"
                 }
                 "${p.vpn},${p.proto},${p.port},$s"
             }
-            return "${time.epochSecond}\t$net\t${ports.joinToString(";")}"
+            return "${r.time.epochSecond}\t$net\t${ports.joinToString(";")}"
         }
 
         fun parse(line: String): Check? {
