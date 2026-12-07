@@ -284,6 +284,8 @@ final class Model: ObservableObject {
     @Published var reachAlerted: [String: Set<String>] = [:]
     var reachMisses: [String: [String: Int]] = [:]
     var reachLastMiss: [String: [String: Date]] = [:]
+    /// Ports whose "doesn't answer" notice was shown, so "answers again" follows only those
+    var reachNotified: [String: Set<String>] = [:]
     var reachAlertTime: [String: [String: Date]] = [:]
     var reachRunning: Set<String> = []
     var reachTask: Task<Void, Never>?
