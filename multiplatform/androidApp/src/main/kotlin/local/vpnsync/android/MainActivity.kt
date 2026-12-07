@@ -82,12 +82,25 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        // (not for the app's own picker, save screen or unlock prompt in front, nor while it turns or changes theme)
-        if (!platform().bridge.waiting && !isChangingConfigurations) AppStore.get().wentToBackground()
+        if (isChangingConfigurations) return                // (it turns or changes theme)
+        if (!platform().bridge.waiting) { AppStore.get().wentToBackground(); return }
+        // The app's own picker, save screen or unlock prompt is in front: the connections close now, and if the
+        // person hasn't come back in a minute (they went Home from the picker), it's in the background as any time.
+        AppStore.get().behindSystemScreen()
+        handler.postDelayed(leftFromSystemScreen, SYSTEM_SCREEN_MS)
     }
+
+    override fun onStart() {
+        super.onStart()
+        handler.removeCallbacks(leftFromSystemScreen)
+    }
+
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val leftFromSystemScreen = Runnable { AppStore.get().wentToBackground() }
 
     override fun onDestroy() {
         super.onDestroy()
+        handler.removeCallbacks(leftFromSystemScreen)
         network?.let { runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it) } }
         network = null
     }
@@ -146,3 +159,6 @@ class MainActivity : FragmentActivity() {
         private var stringsLoaded = false
     }
 }
+
+/** How long the app waits behind a picker or the unlock prompt before it counts as in the background. */
+private const val SYSTEM_SCREEN_MS = 60_000L

@@ -16,6 +16,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -147,6 +148,15 @@ internal fun DeviceSheetContent(m: DeviceSheetModel) {
     val store = m.store
     val n = m.device
     LaunchedEffect(Unit) { m.start() }
+    // the files are deleted in the background (they hold private keys): back again and unlocked, the ones that went
+    // are fetched again, as on the iPhone
+    var wasAway by remember { mutableStateOf(false) }
+    val ready = !store.inBackground && !store.locked
+    LaunchedEffect(ready) {
+        if (!ready) { wasAway = true; return@LaunchedEffect }
+        if (wasAway && !m.loadingFiles && (m.files.isEmpty() || m.files.any { !it.url.exists() })) store.launchWork { m.loadFiles() }
+        wasAway = false
+    }
     // the files are deleted when the sheet goes (they hold private keys)
     DisposableEffect(Unit) { onDispose { Profiles.clear(store.profilesDir) } }
     BusyOverlay(m.busy || m.rekeying) {

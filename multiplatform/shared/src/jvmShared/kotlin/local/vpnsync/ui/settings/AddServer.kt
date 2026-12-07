@@ -46,6 +46,7 @@ import local.vpnsync.tr
 import local.vpnsync.ui.Card
 import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.Sheets
+import local.vpnsync.ui.Sheet
 
 /** What the add-server sheet holds and does. Nothing is saved until [accept]; the private key stays in memory. */
 internal class AddServerModel(val store: Store, private val scope: CoroutineScope = store.scope) {
@@ -108,7 +109,8 @@ internal class AddServerModel(val store: Store, private val scope: CoroutineScop
 /** Add Server by hand, as a sheet. */
 fun openAddServer(sheets: Sheets, store: Store) {
     val model = AddServerModel(store)
-    sheets.show(tr("Add Server"), dismissLabel = tr("Cancel")) { AddServerContent(model, onDone = { sheets.close() }) }
+    var me: Sheet? = null
+    me = sheets.show(tr("Add Server"), dismissLabel = tr("Cancel")) { AddServerContent(model, onDone = { sheets.close(me) }) }
 }
 
 @Composable

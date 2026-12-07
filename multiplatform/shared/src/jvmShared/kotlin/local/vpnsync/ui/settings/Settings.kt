@@ -82,6 +82,7 @@ import local.vpnsync.ui.SheetAction
 import local.vpnsync.ui.Sheets
 import local.vpnsync.ui.palette
 import local.vpnsync.ui.servers.Backdrop
+import local.vpnsync.ui.Sheet
 
 // MARK: Settings
 
@@ -237,8 +238,6 @@ internal class ImportModel(val store: Store) {
     var passphrase by mutableStateOf("")
     var working by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
-    /** The sheet closed (or the file was imported): nothing waits any more. */
-    var finished = false
 
     val canImport: Boolean get() = passphrase.isNotBlank() && !working
 
@@ -250,7 +249,6 @@ internal class ImportModel(val store: Store) {
         store.scope.launch {
             try {
                 store.openImport(phrase)
-                finished = true
                 done()
             } catch (e: CancellationException) {
                 throw e
@@ -266,10 +264,11 @@ internal class ImportModel(val store: Store) {
 /** The passphrase sheet for store.pendingImport. */
 fun openImport(sheets: Sheets, store: Store) {
     val model = ImportModel(store)
-    sheets.show(
+    var me: Sheet? = null
+    me = sheets.show(
         tr("Import Servers"), dismissLabel = tr("Cancel"),
-        action = SheetAction(tr("Import"), enabled = { model.canImport }) { model.open { sheets.close() } },
-    ) { ImportContent(model, onDone = { sheets.close() }) }
+        action = SheetAction(tr("Import"), enabled = { model.canImport }) { model.open { sheets.close(me) } },
+    ) { ImportContent(model, onDone = { sheets.close(me) }) }
 }
 
 @Composable

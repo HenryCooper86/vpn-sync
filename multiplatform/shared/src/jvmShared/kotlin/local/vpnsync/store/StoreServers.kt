@@ -57,6 +57,8 @@ suspend fun Store.openImport(passphrase: String): Int = withContext(main) {
     val data = pendingImport ?: throw ServerBundleNotWaiting()
     // the key derivation takes a moment: off the main thread
     val payload = withContext(Dispatchers.Default) { ServerBundle.open(data, passphrase) }
+    // (the sheet was cancelled, or another file came, while it was being opened: this one isn't taken)
+    if (pendingImport !== data) throw ServerBundleNotWaiting()
     val n = importExported(payload.servers, payload.aws, payload.tokens)
     pendingImport = null
     show(if (n == 1) tr("Imported 1 server.") else tr("Imported %lld servers.", n))

@@ -44,6 +44,7 @@ import local.vpnsync.ui.SheetAction
 import local.vpnsync.ui.Sheets
 import local.vpnsync.ui.UsageMeter
 import local.vpnsync.ui.palette
+import local.vpnsync.ui.LocalSheet
 
 /** People: who uses the devices, with a limit, a last day and pausing for all of their devices. */
 fun openPeople(sheets: Sheets, store: Store, name: String, live: ServerLive) {
@@ -108,7 +109,8 @@ private fun PersonView(store: Store, server: String, person: String, live: Serve
     val limit = u.personLimits[person]
     val pauses = devices.mapNotNull { u.paused[it] }
     // a person with no devices left is gone
-    LaunchedEffect(devices.isEmpty()) { if (devices.isEmpty()) sheets.close() }
+    val me = LocalSheet.current
+    LaunchedEffect(devices.isEmpty()) { if (devices.isEmpty()) sheets.close(me) }
 
     fun run(command: String, done: String, more: String = "") {
         busy = true

@@ -89,7 +89,8 @@ class Store(
     internal val stagger: Duration = Dialer.stagger,
     cloudTransport: CloudTransport? = null,
 ) {
-    internal val prefs: Prefs get() = platform.prefs
+    /** The settings; the demo's are its own, in memory, so its made-up servers never touch the real ones. */
+    internal val prefs: Prefs = if (demo) local.vpnsync.platform.MemoryPrefs() else platform.prefs
     internal val keychain = Keychain(platform.secrets)
     /** The store's own work; ServerLive's loops are jobs in it. */
     internal val scope = CoroutineScope(SupervisorJob() + main)
@@ -183,7 +184,9 @@ class Store(
     private var promptOnActive = true
     private var unlocking = false
     private var lockGeneration = 0
-    private var inBackground = false
+    /** In the background (Android: the activity stopped): nothing's live, and the profiles were deleted. */
+    var inBackground: Boolean by mutableStateOf(false)
+        private set
     /** end() was called: no connection is made any more. */
     var ended = false
         private set
@@ -305,8 +308,8 @@ class Store(
 
     private suspend fun open(name: String): ServerConnection {
         val s = server(name) ?: throw StoreError.UnknownServer(name)
-        val pem = keychain.key(name) ?: throw StoreError.NoKey(name)
-        val key = withContext(io) { OpenSSHKey.parse(pem) }
+        // (off the main thread: a locked desktop keyring may ask to be unlocked first)
+        val key = withContext(io) { OpenSSHKey.parse(keychain.key(name) ?: throw StoreError.NoKey(name)) }
         var lastError: Throwable = SSHError.Closed
         val jump = ServerList.jump(name, servers)
         if (jump != null) {
@@ -458,13 +461,24 @@ class Store(
     fun wentToBackground() {
         inBackground = true
         lockGeneration += 1
+        goQuiet()
+        promptOnActive = true
+        if (lockEnabled && servers.isNotEmpty() && !demo && platform.canLock) locked = true
+        Profiles.clear(profilesDir)
+    }
+
+    /**
+     * The app is behind a screen of the system's that answers it (a file picker, a save screen, the unlock prompt):
+     * none of those needs a server, so the live views stop and the connections close, but nothing locks and the
+     * profiles stay (a save screen is saving one). [becameActive] starts it all again.
+     */
+    fun behindSystemScreen() = goQuiet()
+
+    private fun goQuiet() {
         for (t in stopPolls.values) t.cancel()
         stopPolls.clear()
         for (l in _live.values) l.stop()
         for (n in connections.keys.toSet() + connecting.keys) disconnect(n)
-        promptOnActive = true
-        if (lockEnabled && servers.isNotEmpty() && !demo && platform.canLock) locked = true
-        Profiles.clear(profilesDir)
     }
 
     /** Asks the platform to unlock (biometrics, the screen lock); goes live when it did. */

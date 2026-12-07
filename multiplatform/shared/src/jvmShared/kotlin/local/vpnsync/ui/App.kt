@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -96,7 +97,8 @@ private fun ServersSplit(store: Store) {
         Box(Modifier.width(360.dp).fillMaxHeight()) { ServersList(store, selected = chosen, onOpen = { store.chosenServer = it }) }
         VerticalDivider()
         Box(Modifier.weight(1f).fillMaxHeight()) {
-            if (chosen != null && live != null) ServerPage(store, chosen, live, onBack = null)
+            // (a page of its own for each server: a selection or a tab's state never carries over to another)
+            if (chosen != null && live != null) key(chosen) { ServerPage(store, chosen, live, onBack = null) }
             else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(tr("Choose a server in the sidebar."), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

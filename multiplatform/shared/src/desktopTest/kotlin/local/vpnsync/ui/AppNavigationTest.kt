@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -27,6 +28,21 @@ class AppNavigationTest {
             onNodeWithText("Choose a server in the sidebar.").assertDoesNotExist()
             assertTrue(onAllNodesWithText("Tokyo").fetchSemanticsNodes().size >= 2, "the card and the page's title")
             onNodeWithContentDescription("Back").assertDoesNotExist()
+        }
+    }
+
+    /** Selecting devices on one server and choosing another: the other's list isn't selecting (it would remove there). */
+    @Test fun aSelectionStaysWithItsServer() = Demo().use { d ->
+        d.quiet()
+        runDesktopComposeUiTest(1100, 760) {
+            setContent { App(d.store, dark = false) }
+            onAllNodesWithText("Tokyo")[0].performClick(); waitForIdle()
+            onNodeWithText("Select").performScrollTo().performClick(); waitForIdle()
+            onNodeWithText("Cancel").assertExists()
+            onAllNodesWithText("Frankfurt")[0].performClick(); waitForIdle()
+            assertEquals("Frankfurt", d.store.chosenServer)
+            onNodeWithText("Cancel").assertDoesNotExist()
+            onNodeWithText("Select").assertExists()
         }
     }
 

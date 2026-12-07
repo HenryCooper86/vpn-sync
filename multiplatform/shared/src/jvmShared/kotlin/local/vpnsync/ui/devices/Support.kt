@@ -38,9 +38,6 @@ internal fun Sheets.open(
     return stack.last()
 }
 
-/** Closes that sheet wherever it is in the stack (nothing when it is already gone). */
-internal fun Sheets.close(sheet: Sheet?) { if (sheet != null) stack.remove(sheet) }
-
 /** Whether [sheet] is the one on top. */
 internal fun Sheets.isTop(sheet: Sheet?): Boolean = sheet != null && stack.lastOrNull() === sheet
 

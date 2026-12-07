@@ -14,11 +14,18 @@ import local.vpnsync.tr
 class Keychain(private val secrets: Secrets) {
     private val json = Json { ignoreUnknownKeys = true }
 
+    /**
+     * What was read or saved, by account (null: there is none). The screens ask often (can this server be started?),
+     * and a desktop keyring answers over D-Bus, or not at all until it's unlocked: it's asked once per account. Only
+     * this app writes these accounts, through here. A read that failed (a locked keyring) isn't remembered.
+     */
+    private val known = java.util.concurrent.ConcurrentHashMap<String, java.util.Optional<String>>()
+
     /** What the store refused with, without the secret: its message, else its kind. */
     private fun why(e: Exception): String = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
 
     fun setKey(pem: String, server: String) {
-        try { secrets.set("key.$server", pem) }
+        try { save("key.$server", pem) }
         catch (e: Exception) { throw StoreError.Failed(tr("Couldn't save the key for %@: %@", server, why(e))) }
     }
 
@@ -27,7 +34,7 @@ class Keychain(private val secrets: Secrets) {
     fun deleteKey(server: String) = remove("key.$server")
 
     fun setAWS(k: AWSKey) {
-        try { secrets.set("aws", json.encodeToString(AWSKey.serializer(), k)) }
+        try { save("aws", json.encodeToString(AWSKey.serializer(), k)) }
         catch (e: Exception) { throw StoreError.Failed(tr("Couldn't save the Lightsail key: %@", why(e))) }
     }
 
@@ -36,7 +43,7 @@ class Keychain(private val secrets: Secrets) {
     fun deleteAWS() = remove("aws")
 
     fun setToken(token: String, p: CloudProvider) {
-        try { secrets.set("cloud.${p.name}", token) }
+        try { save("cloud.${p.name}", token) }
         catch (e: Exception) { throw StoreError.Failed(tr("Couldn't save the %@ token: %@", p.label, why(e))) }
     }
 
@@ -45,6 +52,10 @@ class Keychain(private val secrets: Secrets) {
     fun deleteToken(p: CloudProvider) = remove("cloud.${p.name}")
 
     /** A locked keyring reads as nothing, as a Keychain item does before the first unlock. */
-    private fun read(account: String): String? = try { secrets.get(account) } catch (_: Exception) { null }
-    private fun remove(account: String) { try { secrets.remove(account) } catch (_: Exception) {} }
+    private fun read(account: String): String? {
+        known[account]?.let { return it.orElse(null) }
+        return try { secrets.get(account).also { known[account] = java.util.Optional.ofNullable(it) } } catch (_: Exception) { null }
+    }
+    private fun remove(account: String) { known.remove(account); try { secrets.remove(account) } catch (_: Exception) {} }
+    private fun save(account: String, value: String) { known.remove(account); secrets.set(account, value); known[account] = java.util.Optional.of(value) }
 }

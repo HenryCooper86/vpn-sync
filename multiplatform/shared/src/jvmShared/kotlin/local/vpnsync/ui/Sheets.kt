@@ -66,6 +66,9 @@ class Sheet internal constructor(
     var title by mutableStateOf(title)
 }
 
+/** The sheet this content is in (null outside one). */
+val LocalSheet = staticCompositionLocalOf<Sheet?> { null }
+
 class SheetAction(val label: String, val enabled: () -> Boolean = { true }, val run: () -> Unit)
 
 /** A question before something that can't be undone ("Remove pixel-8?"). */
@@ -88,6 +91,15 @@ class Sheets {
 
     /** Closes the top sheet. */
     fun close() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+
+    /**
+     * Closes [sheet] and what was opened on top of it, if it's still open; nothing else. For work that ends after a
+     * while (a login, an import): the person may have closed that sheet meanwhile and opened another.
+     */
+    fun close(sheet: Sheet?) {
+        val i = stack.indexOfFirst { it === sheet }
+        if (i >= 0) while (stack.size > i) stack.removeAt(stack.lastIndex)
+    }
     fun closeAll() = stack.clear()
     val open: Boolean get() = stack.isNotEmpty()
 
@@ -158,7 +170,7 @@ private fun SheetBar(s: Sheet, sheets: Sheets) {
 }
 
 @Composable
-private fun SheetPage(s: Sheet, sheets: Sheets) = CompositionLocalProvider(LocalInSheet provides true) {
+private fun SheetPage(s: Sheet, sheets: Sheets) = CompositionLocalProvider(LocalInSheet provides true, LocalSheet provides s) {
     Scaffold(topBar = { SheetBar(s, sheets) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         val body = Modifier.padding(pad).fillMaxSize().imePadding()
         Column((if (s.scrolls) body else body.verticalScroll(rememberScrollState())).padding(horizontal = 16.dp, vertical = 8.dp)) { s.content(this) }
@@ -166,7 +178,7 @@ private fun SheetPage(s: Sheet, sheets: Sheets) = CompositionLocalProvider(Local
 }
 
 @Composable
-private fun SheetDialog(s: Sheet, sheets: Sheets) = CompositionLocalProvider(LocalInSheet provides true) {
+private fun SheetDialog(s: Sheet, sheets: Sheets) = CompositionLocalProvider(LocalInSheet provides true, LocalSheet provides s) {
     Dialog(onDismissRequest = { sheets.close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             Modifier.widthIn(max = 560.dp).fillMaxWidth(0.9f).heightIn(max = 720.dp),

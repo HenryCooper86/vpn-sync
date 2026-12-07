@@ -186,8 +186,9 @@ class StoreServersTest : StoreTest() {
         val plain = ServerBundle.open(s.exportBundle(listOf("Tokyo", "Oregon"), includeAWS = false, includeTokens = false, passphrase = pass), pass)
         check("without them", listOf(plain.aws, plain.tokens, plain.servers.map { it.name }), listOf(null, null, listOf("Oregon", "Tokyo")))
         assertFailsWith<StoreError.Failed> { s.exportBundle(emptyList(), false, false, pass) }
+        // a key gone from the keyring (by hand, outside the app; the next start sees it)
         secrets.remove("key.Oregon")
-        assertFailsWith<StoreError.NoKey> { s.exportBundle(listOf("Oregon"), false, false, pass) }
+        assertFailsWith<StoreError.NoKey> { store().exportBundle(listOf("Oregon"), false, false, pass) }
     }
 
     @Test fun tokensAndKeysCanBeRemoved() = storeTest {
