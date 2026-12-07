@@ -2,43 +2,6 @@
 import SwiftUI
 import Security
 
-/// Reads the saved Lightsail AWSKey or cloud provider token directly from macOS Keychain
-/// (the same items vpn-sync saves under "vpn-sync-lightsail" / "vpn-sync-<provider>").
-enum MacCloudKeychain {
-    static func awsKey() -> AWSKey? {
-        let q: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "vpn-sync-lightsail",
-            kSecReturnAttributes as String: true,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess,
-              let dict = out as? [String: Any],
-              let id = dict[kSecAttrAccount as String] as? String,
-              let data = dict[kSecValueData as String] as? Data,
-              let secret = String(data: data, encoding: .utf8),
-              !id.isEmpty, !secret.isEmpty else { return nil }
-        return AWSKey(keyID: id, secret: secret)
-    }
-
-    static func token(for provider: CloudProvider) -> String? {
-        let q: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "vpn-sync-\(provider.rawValue)",
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess,
-              let data = out as? Data,
-              let tok = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !tok.isEmpty else { return nil }
-        return tok
-    }
-}
-
 struct ProvisionSheet: View {
     @EnvironmentObject var m: Model
     @Environment(\.dismiss) private var dismiss
@@ -52,6 +15,9 @@ struct ProvisionSheet: View {
     @State private var error: String?
     @State private var created: ProvisionedServer?
     @State private var keyPath: URL?
+    @State private var confirming = false
+    /// Whether a key or token is saved for the chosen provider, read once per provider (not on every redraw)
+    @State private var hasCredentials = false
 
     private var cleanName: String { serverName.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var nameProblem: String? {
@@ -64,8 +30,17 @@ struct ProvisionSheet: View {
         }
         return nil
     }
-    private var hasCredentials: Bool {
-        provider == .lightsail ? MacCloudKeychain.awsKey() != nil : MacCloudKeychain.token(for: provider) != nil
+    /// The plan as shown, with its monthly price where the plan list has one (Hetzner's depends on the location)
+    private var priceText: String {
+        let label = CloudProvision.plans(for: provider).first { $0.id == plan }?.label ?? plan
+        return label.contains("$") ? label : String(localized: "\(label) (price: see Hetzner's plan list)")
+    }
+    private var regionText: String { CloudProvision.regions(for: provider).first { $0.id == region }?.label ?? region }
+
+    private func loadCredentials() async {
+        let p = provider
+        let has = p == .lightsail ? await PhoneSettings.lightsailKey() != nil : await PhoneSettings.cloudToken(p) != nil
+        if p == provider { hasCredentials = has }
     }
 
     var body: some View {
@@ -131,8 +106,8 @@ struct ProvisionSheet: View {
                     if working { ProgressView().controlSize(.small); Text(statusLine).font(.caption).foregroundStyle(.secondary) }
                     Spacer()
                     Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
-                    Button("Create Server") { Task { await create() } }
-                        .keyboardShortcut(.defaultAction).glassButton(prominent: true)
+                    Button("Create Server…") { confirming = true }
+                        .glassButton(prominent: true)
                         .disabled(working || cleanName.isEmpty || nameProblem != nil || !hasCredentials)
                 }
             }
@@ -144,12 +119,37 @@ struct ProvisionSheet: View {
             region = CloudProvision.regions(for: provider).first?.id ?? ""
             plan = CloudProvision.plans(for: provider).first?.id ?? ""
             error = nil
+            hasCredentials = false
+        }
+        .task(id: provider) { await loadCredentials() }
+        .alert("Create \(cleanName) on \(provider.label)?", isPresented: $confirming) {
+            Button("Cancel", role: .cancel) {}
+            Button("Create Server") { Task { await create() } }
+        } message: {
+            Text("This starts a billed server.\n\nProvider: \(provider.label)\nName: \(cleanName)\nRegion: \(regionText)\nPlan: \(priceText)\n\nYou pay the provider for it until you delete it there.")
         }
     }
 
     private func create() async {
-        let name = cleanName
+        guard !working else { return }
+        let name = cleanName, prov = provider
         working = true; error = nil
+        defer { working = false }
+        // nothing is created before these: the provider's key or token, and no server of this name there yet
+        let awsKey = prov == .lightsail ? await PhoneSettings.lightsailKey() : nil
+        let token = prov == .lightsail ? nil : await PhoneSettings.cloudToken(prov)
+        guard awsKey != nil || token != nil else {
+            error = String(localized: "No \(prov.label) key/token saved yet. Add one in Settings → Cloud first."); return
+        }
+        statusLine = String(localized: "Checking \(prov.label) for a server named \(name)…")
+        do {
+            if try await CloudProvision.serverExists(provider: prov, name: name, region: region, token: token, key: awsKey) {
+                error = String(localized: "\(prov.label) already has a server named \(name) (maybe from an earlier try that timed out). Nothing was created. Check the \(prov.label) console, then delete it or pick another name.")
+                return
+            }
+        } catch {
+            self.error = error.localizedDescription; return
+        }
         statusLine = String(localized: "Generating Ed25519 SSH key…")
         let keysDir = configDir.appendingPathComponent("keys", isDirectory: true)
         try? FileManager.default.createDirectory(at: keysDir, withIntermediateDirectories: true)
@@ -166,27 +166,27 @@ struct ProvisionSheet: View {
         guard genOK,
               let pubKey = try? String(contentsOf: URL(fileURLWithPath: keyURL.path + ".pub"), encoding: .utf8)
                 .trimmingCharacters(in: .whitespacesAndNewlines) else {
-            working = false; error = String(localized: "Couldn't generate SSH key."); return
+            error = String(localized: "Couldn't generate SSH key."); return
         }
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: keyURL.path)
-        statusLine = String(localized: "Creating \(name) on \(provider.label)…")
+        statusLine = String(localized: "Creating \(name) on \(prov.label)…")
         do {
             let res: ProvisionedServer
-            if provider == .lightsail {
-                guard let key = MacCloudKeychain.awsKey() else { throw ProvisionError.message("Missing AWS Lightsail key.") }
-                res = try await CloudProvision.createLightsailServer(key: key, name: name, availabilityZone: region, bundleId: plan, sshPublicKey: pubKey)
-            } else {
-                guard let tok = MacCloudKeychain.token(for: provider) else { throw ProvisionError.message("Missing \(provider.label) token.") }
-                res = try await CloudProvision.createTokenServer(provider: provider, token: tok, name: name, region: region, plan: plan, sshPublicKey: pubKey)
-            }
+            if let awsKey {
+                res = try await CloudProvision.createLightsailServer(key: awsKey, name: name, availabilityZone: region, bundleId: plan, sshPublicKey: pubKey)
+            } else if let token {
+                res = try await CloudProvision.createTokenServer(provider: prov, token: token, name: name, region: region, plan: plan, sshPublicKey: pubKey)
+            } else { return }
             keyPath = keyURL
             created = res
+        } catch ProvisionError.sent(let why) {
+            // the create request went out: the server may exist and be billed, and this key is the only way in
+            error = String(localized: "\(prov.label) didn't confirm the new server (\(why)). It may have been created anyway: check the \(prov.label) console before trying again, and delete it there if you don't want it. The SSH key is kept at \(keyURL.path); \(prov.label) may also hold a key named vpnsync-\(name)-… under its SSH keys.")
         } catch {
             try? FileManager.default.removeItem(at: keyURL)
             try? FileManager.default.removeItem(atPath: keyURL.path + ".pub")
             self.error = error.localizedDescription
         }
-        working = false
     }
 }
 
@@ -207,6 +207,7 @@ struct SecurityAuditSheet: View {
     @State private var error: String?
     @State private var guestCleanupDays = 0
     @State private var savingCleanup = false
+    @State private var confirmHarden = false
 
     private var hasWarnings: Bool { findings.contains { $0.level != "ok" } }
 
@@ -258,7 +259,7 @@ struct SecurityAuditSheet: View {
             HStack {
                 if hasWarnings {
                     Button(hardening ? String(localized: "Hardening…") : String(localized: "Apply Safe Hardening")) {
-                        Task { await runAudit(harden: true) }
+                        confirmHarden = true
                     }
                     .glassButton(prominent: true).disabled(loading || hardening)
                     .help("Restricts key/state file permissions and disables SSH password login (only when SSH keys are verified).")
@@ -270,6 +271,12 @@ struct SecurityAuditSheet: View {
         .padding(24)
         .frame(width: 560)
         .glassSheet()
+        .alert("Apply safe hardening to \(m.server)?", isPresented: $confirmHarden) {
+            Button("Cancel", role: .cancel) {}
+            Button("Apply") { Task { await runAudit(harden: true) } }
+        } message: {
+            Text("This tightens the permissions on the server's secret files and turns off SSH password login, but only if a key login exists. Nothing else changes.")
+        }
         .task {
             await runAudit(harden: false)
             await loadCleanup()
