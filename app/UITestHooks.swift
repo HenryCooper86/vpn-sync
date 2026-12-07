@@ -350,7 +350,12 @@ func openSheetPreviewIfRequested(_ m: Model) {
 @MainActor
 func lookActiveIfRequested() {
     guard ProcessInfo.processInfo.environment["VPNSYNC_LOOK_ACTIVE"] != nil else { return }
-    let methods: [(cls: AnyClass, names: [String])] = [(NSWindow.self, ["isKeyWindow", "isMainWindow"]), (NSApplication.self, ["isActive"])]
+    // (the underscored ones are what AppKit draws by; any this macOS doesn't have are passed over)
+    let methods: [(cls: AnyClass, names: [String])] = [
+        (NSWindow.self, ["isKeyWindow", "isMainWindow", "hasKeyAppearance", "isOnActiveSpace", "_isOnActiveScreen", "_hasActiveAppearance",
+                         "_hasKeyAppearance", "_hasMainAppearance", "_hasActiveAppearanceIgnoringKeyFocus", "_hasActiveControls"]),
+        (NSClassFromString("NSThemeFrame") ?? NSView.self, ["_currentThemeStateIsActive"]),
+        (NSApplication.self, ["isActive", "_isActiveApp"])]
     for entry in methods {
         for name in entry.names {
             guard let m = class_getInstanceMethod(entry.cls, NSSelectorFromString(name)) else { continue }
@@ -364,6 +369,8 @@ func lookActiveIfRequested() {
         MainActor.assumeIsolated {
             NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
             for w in NSApp.windows where w.isVisible {
+                // (what AppKit calls on a window that becomes key)
+                if w.responds(to: NSSelectorFromString("acquireKeyAppearance")) { w.perform(NSSelectorFromString("acquireKeyAppearance")) }
                 NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: w)
                 NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: w)
             }
