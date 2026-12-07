@@ -34,6 +34,7 @@ struct ServerView: View {
     @StateObject private var extras = ServerExtras()
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header
@@ -52,6 +53,7 @@ struct ServerView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .id("sections")
                 switch tab {
                 case .devices:
                     DevicesList(live: live, selected: $selected, selecting: selecting, selection: $selection,
@@ -65,6 +67,14 @@ struct ServerView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
+        #if DEBUG
+        .task {   // test hook: with -tab, the sections start at the top of the screen (for screenshots)
+            guard UserDefaults.standard.string(forKey: "tab") != nil else { return }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            withAnimation { proxy.scrollTo("sections", anchor: .top) }
+        }
+        #endif
+        }
         .background(Backdrop())
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.large)
