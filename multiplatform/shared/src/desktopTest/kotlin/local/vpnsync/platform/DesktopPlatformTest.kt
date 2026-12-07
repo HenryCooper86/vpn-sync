@@ -18,7 +18,7 @@ class DesktopPlatformTest {
         assertEquals(File("/home/me/.cache/vpn-sync-app"), DesktopDirs.cache("linux", emptyMap(), home))
         assertEquals(File("/x/cache/vpn-sync-app"), DesktopDirs.cache("linux", mapOf("XDG_CACHE_HOME" to "/x/cache"), home))
         assertEquals(File("C:\\Users\\me\\AppData\\Roaming", "VPN Sync"), DesktopDirs.data("windows", mapOf("APPDATA" to "C:\\Users\\me\\AppData\\Roaming"), home))
-        assertEquals(File(File("C:\\L", "VPN Sync"), "Cache"), DesktopDirs.cache("windows", mapOf("LOCALAPPDATA" to "C:\\L"), home))
+        assertEquals(File("C:\\L", "VPN Sync Cache"), DesktopDirs.cache("windows", mapOf("LOCALAPPDATA" to "C:\\L"), home))
         assertEquals(File("/home/me/Library/Application Support/VPN Sync App"), DesktopDirs.data("macos", emptyMap(), home))
         assertEquals("windows", DesktopDirs.os("Windows 11"))
         assertEquals("linux", DesktopDirs.os("Linux"))

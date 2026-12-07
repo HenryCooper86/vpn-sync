@@ -38,3 +38,15 @@ compose.desktop {
         }
     }
 }
+
+// The .deb's install and removal scripts, made to go on where a menu entry can't be added (desktopApp/linux/fix-deb.sh).
+tasks.matching { it.name == "packageDeb" || it.name == "packageReleaseDeb" }.configureEach {
+    val debs = layout.buildDirectory.dir(if (name == "packageDeb") "compose/binaries/main/deb" else "compose/binaries/main-release/deb")
+    val script = file("linux/fix-deb.sh")
+    doLast {
+        debs.get().asFile.listFiles { f -> f.name.endsWith(".deb") }.orEmpty().forEach { deb ->
+            val code = ProcessBuilder("bash", script.path, deb.path).inheritIO().start().waitFor()
+            if (code != 0) throw GradleException("fix-deb.sh failed for ${deb.name}")
+        }
+    }
+}

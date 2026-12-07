@@ -40,9 +40,12 @@ object DesktopDirs {
         else -> File(xdg(env["XDG_DATA_HOME"]) ?: File(home, ".local/share"), "vpn-sync-app")
     }
 
-    /** Windows `%LOCALAPPDATA%\VPN Sync\Cache`, Linux `$XDG_CACHE_HOME/vpn-sync-app` (`~/.cache/…`), macOS `~/Library/Caches/VPN Sync App`. */
+    /**
+     * Windows `%LOCALAPPDATA%\VPN Sync Cache` (not in `%LOCALAPPDATA%\VPN Sync`: the .msi installs the app there),
+     * Linux `$XDG_CACHE_HOME/vpn-sync-app` (`~/.cache/…`), macOS `~/Library/Caches/VPN Sync App`.
+     */
     fun cache(os: String, env: Map<String, String>, home: File): File = when (os) {
-        "windows" -> File(File(env["LOCALAPPDATA"]?.takeIf { it.isNotBlank() } ?: File(home, "AppData\\Local").path, "VPN Sync"), "Cache")
+        "windows" -> File(env["LOCALAPPDATA"]?.takeIf { it.isNotBlank() } ?: File(home, "AppData\\Local").path, "VPN Sync Cache")
         "macos" -> File(home, "Library/Caches/VPN Sync App")
         else -> File(xdg(env["XDG_CACHE_HOME"]) ?: File(home, ".cache"), "vpn-sync-app")
     }

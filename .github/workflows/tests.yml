@@ -106,9 +106,15 @@ jobs:
             [ -n "$app" ] || { echo "::error::VPN Sync.exe isn't where the .msi put things"; exit 1; }
             .github/desktop-smoke.sh "$app" smoke
           else
+            # (a runner has no menu folder, as a server or WSL hasn't: installing and removing must work anyway)
             rpm -qip "$out"/rpm/*.rpm | head -n 12
+            rpm -qp --scripts "$out"/rpm/*.rpm
+            sudo rpm -i --nodeps "$out"/rpm/*.rpm && sudo rpm -e vpn-sync-app
+            dpkg-deb --ctrl-tarfile "$out"/deb/*.deb | tar -xO ./postinst | grep -n xdg
             sudo apt-get install -y -q "./$(ls "$out"/deb/*.deb)"
             xvfb-run -a -s "-screen 0 1440x900x24" .github/desktop-smoke.sh /opt/vpn-sync-app/bin/vpn-sync-app smoke
+            sudo apt-get remove -y -q vpn-sync-app
+            [ ! -e /opt/vpn-sync-app ] || { echo "::error::the .deb's removal left /opt/vpn-sync-app"; exit 1; }
           fi
       - uses: actions/upload-artifact@v4
         if: always()

@@ -68,7 +68,8 @@ fun main(args: Array<String>) {
     val store = AppStore.get(demo = demo)
 
     application {
-        val state = rememberWindowState(size = DpSize(1100.dp, 760.dp))
+        // 1100 x 760, or less on a smaller screen (less its taskbar), in the middle of it
+        val state = rememberWindowState(size = startSize(), position = androidx.compose.ui.window.WindowPosition(androidx.compose.ui.Alignment.Center))
         val quit = { store.end(); exitApplication() }
         Window(onCloseRequest = quit, state = state, title = "VPN Sync", icon = rememberVectorPainter(AppIcon.image)) {
             val sheets = remember { Sheets() }
@@ -155,4 +156,12 @@ private fun onlyCopy(dir: java.io.File): Boolean = try {
     false
 } catch (_: java.io.IOException) {
     true                                    // (a folder that can't be locked: open, as before)
+}
+
+/** The window's first size: 1100 x 760 where that fits, else what the screen has room for, but never under the window's least. */
+private fun startSize(): DpSize {
+    val room = runCatching { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }.getOrNull()
+        ?: return DpSize(1100.dp, 760.dp)
+    // (AWT's sizes are in the same scaled units as dp)
+    return DpSize(minOf(1100, maxOf(760, room.width - 40)).dp, minOf(760, maxOf(560, room.height - 40)).dp)
 }
