@@ -5634,7 +5634,7 @@ _vpn_sync_bash() {
 	local servers
 	servers=$(VPNSYNC_NESTED=1 vpn-sync server list 2>/dev/null </dev/null | cut -f1)
 	if [ "$COMP_CWORD" -eq 1 ]; then
-		local cmds="tui prefs live events online reach iphone app traffic show history backups status watch ports speed networks usage limits limit expire pause resume label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor completion version help --check --ip --add --remove --no-apps --help --version"
+		local cmds="tui prefs live events online reach iphone app traffic show history backups status watch ports speed networks usage limits limit expire pause resume label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor audit guest-cleanup web completion version help --check --ip --add --remove --no-apps --help --version"
 		COMPREPLY=( $(compgen -W "$servers $cmds" -- "$cur") )
 		return
 	fi
@@ -5700,7 +5700,7 @@ _vpn_sync_bash() {
 			rekey|split|pause|resume|limit|expire|label|cap|hours|show)
 				local devs; devs=$(vpn-sync completion devices "$a" 2>/dev/null </dev/null)
 				COMPREPLY=( $(compgen -W "$devs" -- "$cur") ) ;;
-			sub) COMPREPLY=( $(compgen -W "status on off link rotate push unput invite invites uninvite" -- "$cur") ) ;;
+			sub) COMPREPLY=( $(compgen -W "status on off link rotate push unput invite invites uninvite routing bypass" -- "$cur") ) ;;
 			reality) COMPREPLY=( $(compgen -W "status on off target xhttp" -- "$cur") ) ;;
 			addon) COMPREPLY=( $(compgen -W "list install remove custom" -- "$cur") ) ;;
 			service) COMPREPLY=( $(compgen -W "status start stop restart" -- "$cur") ) ;;
@@ -5733,7 +5733,7 @@ _vpn_sync() {
 		compadd -a servers
 		compadd -- tui prefs live events online reach iphone app traffic show history backups status watch ports speed networks usage limits limit expire pause resume label cap hours person report \
 			rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server \
-			doctor completion version help --check --ip --add --remove --no-apps --help --version
+			doctor audit guest-cleanup web completion version help --check --ip --add --remove --no-apps --help --version
 		return
 	fi
 	case $cmd in

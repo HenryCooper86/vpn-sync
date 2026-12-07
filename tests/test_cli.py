@@ -4050,6 +4050,7 @@ class MacApp(unittest.TestCase):
     OTHERWISE = {
         "tui": (r"exec '.*' tui", "Tools → Open Menus in Terminal starts it"),
         "app": (r'Button\("Quit"\) \{ NSApp\.terminate\(nil\) \}', "it is the app: its Quit, and Open VPN Sync in the menu bar"),
+        "web": (r"struct MenuBarPanel", "localhost web dashboard for Linux/terminal users; Mac users have the native app"),
         "prefs": (r'@AppStorage\("appearance"\)', "Settings → Appearance, the chart's Units, Group by Person, and Pin and Device Type on each device: the same saved choices"),
         "live": (r'\["watch"', "the Live view, from vpn-sync watch"),
         "events": (r"func post\(_ e: LiveEvent", "its notifications and the list of what happened, from the same stream"),
@@ -4059,7 +4060,6 @@ class MacApp(unittest.TestCase):
         "traffic": (r"struct Sparkline", "the charts, from the same snapshots"),
         "show": (r"NSWorkspace\.shared\.(open|activateFileViewerSelecting)", "QR codes, links and Show in Finder on each device"),
         "limits": (r'\["usage", s, "--raw"\]', "Settings → Limits, from vpn-sync usage"),
-        "pause": (r'pause \? "pause" : "resume"', "run as one of two words"),
         "resume": (r'pause \? "pause" : "resume"', "run as one of two words"),
     }
     # An option the app never passes: what it has in its place, or None and why.
