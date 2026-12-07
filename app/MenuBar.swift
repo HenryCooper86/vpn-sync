@@ -157,7 +157,8 @@ struct MenuBarPanel: View {
         .frame(width: 410)
         .task {
             await m.refreshStaleUsage()
-            localVPNs = await LocalVPN.list()
+            // (not with a demo home: pictures of it must not show this Mac's own VPNs)
+            if !isDemo { localVPNs = await LocalVPN.list() }
         }
     }
 
