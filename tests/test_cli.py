@@ -4084,7 +4084,6 @@ class MacApp(unittest.TestCase):
         "show": (r"NSWorkspace\.shared\.(open|activateFileViewerSelecting)", "QR codes, links and Show in Finder on each device"),
         "limits": (r'\["usage", s, "--raw"\]', "Settings → Limits, from vpn-sync usage"),
         "resume": (r'pause \? "pause" : "resume"', "run as one of two words"),
-        "guest": (None, "not yet: the app is to mark a Guest Pass with it right after it creates one"),
     }
     # An option the app never passes: what it has in its place, or None and why.
     OPTIONS = {
@@ -4101,7 +4100,6 @@ class MacApp(unittest.TestCase):
         "--every": (r"plan\.every", "Settings → Backups"), "--skip": (r"plan\.skipped", "Settings → Backups"), "--include": (r"plan\.skipped", "Settings → Backups"),
         "--due": (r"plan\.due\(s\)", "it makes those that are due while it runs"),
         "--notify": (r"Notifier\.shared\.post", "Settings → General → Notifications"),
-        "--until-next-month": (None, "not yet: the app's overage guard is to pause with it"),
         "--no-key": (r"includeAWS", "Include the Lightsail key, in the export"), "--to": (r'"VPN Sync servers\.vpnsync"', "the export goes to the Desktop"),
     }
 
