@@ -23,8 +23,18 @@ extension Model {
         let last = UserDefaults.standard.double(forKey: key)
         guard Date().timeIntervalSince1970 - last > 6 * 3600 else { return }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: key)
-        Notifier.shared.postInfo(id: "\(s)/health", title: String(localized: "\(s) is running low"),
-                                 body: ListFormatter.localizedString(byJoining: w).capitalizedFirst + ".")
+        let memPct = Int((h.memFraction * 100).rounded())
+        let diskPct = Int((h.diskFraction * 100).rounded())
+        let online = watchers[s]?.onlineNames.count ?? 0
+        let detail = String(localized: "RAM \(memPct)% (\(formatBytes(h.memUsed))/\(formatBytes(h.memTotal))) · Disk \(diskPct)% · CPU \(h.cpu)% · Load \(String(format: "%.2f", h.load)) · \(online) online.")
+        Notifier.shared.postInfo(
+            id: "\(s)/health",
+            title: String(localized: "\(s) is running low"),
+            subtitle: ListFormatter.localizedString(byJoining: w).capitalizedFirst,
+            body: detail,
+            sound: true,
+            cooldown: 6 * 3600
+        )
     }
 }
 

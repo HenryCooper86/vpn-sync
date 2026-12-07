@@ -261,6 +261,14 @@ final class Model: ObservableObject {
     @Published var notify = UserDefaults.standard.object(forKey: "notify") as? Bool ?? true {
         didSet { UserDefaults.standard.set(notify, forKey: "notify") }
     }
+    /// Which device connect/disconnect banners to post: "off" (server alerts only), "connect" (default), or "all".
+    @Published var notifyDevices = UserDefaults.standard.string(forKey: "notifyDevices") ?? "connect" {
+        didSet { UserDefaults.standard.set(notifyDevices, forKey: "notifyDevices") }
+    }
+    /// Per-device notification cooldown in seconds (default 15 minutes) to prevent reconnect flap spam.
+    @Published var notifyCooldown = UserDefaults.standard.object(forKey: "notifyCooldown") as? Int ?? 900 {
+        didSet { UserDefaults.standard.set(notifyCooldown, forKey: "notifyCooldown") }
+    }
     /// One live watcher per server, so notifications cover every server, not just the selected one.
     var watchers: [String: ServerWatcher] = [:]
     @Published var confirmService: ServiceAction?
@@ -274,9 +282,16 @@ final class Model: ObservableObject {
     @Published var reach: [String: ProbeReport] = [:]
     @Published var reachAlerted: [String: Set<String>] = [:]
     var reachMisses: [String: [String: Int]] = [:]
+    var reachLastMiss: [String: [String: Date]] = [:]
+    var reachAlertTime: [String: [String: Date]] = [:]
     var reachRunning: Set<String> = []
     var reachTask: Task<Void, Never>?
+    var pathCheckTask: Task<Void, Never>?
     var pathMonitor: NWPathMonitor?
+    var networkOnline = true
+    var lastWakeAt: Date = .distantPast
+    var inWakeGrace: Bool { Date().timeIntervalSince(lastWakeAt) < 45 }
+    private var wakeObserver: NSObjectProtocol?
     /// Latest usage report per server (Usage.swift).
     @Published var usageByServer: [String: UsageState] = [:]
     /// Banners for usage limits (warning level and 100%), separate from connect/disconnect banners.
@@ -298,6 +313,7 @@ final class Model: ObservableObject {
     @Published var desktopWaiting = false
     var recovering: Set<String> = []
     var unreachableNotified: Set<String> = []
+    var unreachableAlertTime: [String: Date] = [:]
     /// Servers whose watcher is stopped on purpose while the CLI renames or removes them.
     var parkedServers: Set<String> = []
     static weak var shared: Model?
@@ -323,6 +339,11 @@ final class Model: ObservableObject {
     init() {
         reloadServers(select: UserDefaults.standard.string(forKey: "selectedServer"))
         Model.shared = self
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.lastWakeAt = Date() }
+        }
         watchAllowances()
         watchReach()
         BackupKeeper.shared.watch(self)
@@ -821,8 +842,11 @@ final class Model: ObservableObject {
                 .first(where: { $0.hasPrefix("IP changed ") }), notify {
                 // "IP changed A -> B: re-import …"
                 let parts = line.dropFirst("IP changed ".count).components(separatedBy: ":")[0].components(separatedBy: " -> ")
+                let newIP = parts.last ?? "?", oldIP = parts.first ?? "?"
                 Notifier.shared.postInfo(id: "\(s)/ip", title: String(localized: "\(s) has a new IP"),
-                    body: String(localized: "Now \(parts.last ?? "?") (was \(parts.first ?? "?")). Profiles on the Desktop are updated; re-import them on phones and TVs."))
+                    subtitle: newIP,
+                    body: String(localized: "Changed from \(oldIP) to \(newIP). Desktop profiles are updated — re-import them on phones and TVs."),
+                    sound: true, cooldown: 0)
             }
             if s == server {
                 await reloadAsync(); serverIP = lastIP
@@ -836,8 +860,11 @@ final class Model: ObservableObject {
         if let st = await refreshInstanceState(s), st.isDown {
             // stopped on purpose (here or in the provider's console): no "unreachable" alarm
             unreachableNotified.insert(s)
-        } else if !unreachableNotified.contains(s) {
+        } else if !unreachableNotified.contains(s), networkOnline, !inWakeGrace {
             unreachableNotified.insert(s)
+            // Respect a 30-minute cooldown per server so flaky networks don't spam "unreachable".
+            let cooledDown = unreachableAlertTime[s].map { Date().timeIntervalSince($0) >= 1800 } ?? true
+            guard cooledDown else { return false }
             // (a key or token for its provider: TOKEN<TAB>provider<TAB>saved|aws-cli|none)
             let p = provider(s)
             var hasKey = false
@@ -846,11 +873,20 @@ final class Model: ObservableObject {
                 hasKey = st.contains("TOKEN\t\(p.rawValue)\tsaved") || st.contains("TOKEN\t\(p.rawValue)\taws-cli")
             }
             if notify {
+                unreachableAlertTime[s] = Date()
+                let ip = ServerInfo(name: s).address
+                let lastSeen: String = {
+                    guard let snap = watchers[s]?.lastSnapshot else { return "" }
+                    let mins = max(1, Int(Date().timeIntervalSince(snap) / 60))
+                    return String(localized: "Last answered \(mins)m ago.")
+                }()
+                let base = runsAtSameAddress(s) ? String(localized: "Running at the same address, but not answering (may be overloaded). VPN Sync keeps trying.")
+                             : hasKey && p == .lightsail ? String(localized: "Lightsail didn't return a reachable address; the server may be stopped. VPN Sync keeps trying.")
+                             : hasKey ? String(localized: "\(providerLabel(s)) reports it isn't running or isn't answering. VPN Sync keeps trying.")
+                             : String(localized: "Its IP may have changed after a restart. Add cloud access in Settings or enter the new IP.")
+                let body = lastSeen.isEmpty ? base : "\(lastSeen) \(base)"
                 Notifier.shared.postInfo(id: "\(s)/down", title: String(localized: "\(s) is unreachable"),
-                    body: runsAtSameAddress(s) ? String(localized: "It's running at the same address, but doesn't answer. It may be overloaded. VPN Sync keeps trying.")
-                                 : hasKey && p == .lightsail ? String(localized: "Lightsail didn't give a reachable address; the server may be stopped. VPN Sync keeps trying.")
-                                 : hasKey ? String(localized: "\(providerLabel(s)) says it isn't running, or it doesn't answer at its address. VPN Sync keeps trying.")
-                                 : String(localized: "If it was stopped and started, its IP may have changed. Add Lightsail access in VPN Sync Settings so it's found automatically, or enter the new IP in VPN Sync."))
+                    subtitle: ip.isEmpty ? nil : ip, body: body, sound: true, cooldown: 1800)
             }
         }
         return false

@@ -203,7 +203,9 @@ final class BackupKeeper: ObservableObject {
         } else if !byHand, r.warned.map({ Date().timeIntervalSince($0) > 86_400 }) ?? true {
             r.warned = Date()
             Notifier.shared.postInfo(id: "\(s)/backup", title: String(localized: "The backup of \(s) failed"),
-                                     body: String(localized: "\(r.error ?? "")\nVPN Sync tries again in a few hours."))
+                                     subtitle: s,
+                                     body: String(localized: "\(r.error ?? "")\nVPN Sync tries again in a few hours."),
+                                     sound: true, cooldown: 3600)
         }
         plan.results[s] = r
         if error == nil {

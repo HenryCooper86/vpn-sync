@@ -57,8 +57,10 @@ extension Model {
         if pausedCount > 0 {
             await refreshUsage(s)
             Notifier.shared.postInfo(id: "\(s)/overage-guard",
-                title: String(localized: "Overage guard paused \(pausedCount) device(s) on \(s)"),
-                body: String(localized: "\(s) reached \(Int((a.fraction * 100).rounded()))% of its monthly data allowance."))
+                title: String(localized: "Overage guard paused \(pausedCount) device(s)"),
+                subtitle: s,
+                body: String(localized: "\(s) reached \(Int((a.fraction * 100).rounded()))% of its monthly data allowance (\(a.summary))."),
+                sound: true, cooldown: 3600)
         }
     }
 
@@ -86,7 +88,9 @@ extension Model {
                 if code == 0 {
                     Notifier.shared.postInfo(id: "\(s)/idle-stop",
                         title: String(localized: "Stopped idle server \(s)"),
-                        body: String(localized: "No devices were connected to \(s) for \(hours) hours."))
+                        subtitle: providerLabel(s),
+                        body: String(localized: "No devices were connected to \(s) for \(hours) hours. Start it anytime in VPN Sync."),
+                        sound: true, cooldown: 3600)
                 }
             }
         }
@@ -102,7 +106,9 @@ extension Model {
         Notifier.shared.postInfo(id: "\(s)/allowance",
             title: a.level == .over ? String(localized: "\(s) is over its \(providerLabel(s)) data allowance")
                                     : String(localized: "\(s) may run over its \(providerLabel(s)) data allowance"),
-            body: a.summary)
+            subtitle: s,
+            body: a.summary,
+            sound: a.level == .over, cooldown: 3600)
     }
 }
 

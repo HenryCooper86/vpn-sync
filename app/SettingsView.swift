@@ -179,7 +179,20 @@ struct GeneralSettings: View {
                 }
                 Toggle("Notifications", isOn: Binding(get: { m.notify }, set: { m.setNotify($0) }))
                     .disabled(!m.monitoring)
-                Text("A banner when a device connects or disconnects, when a server gets a new IP, can't be reached or runs low on memory or disk, and when a VPN port seems blocked.")
+                if m.monitoring && m.notify {
+                    Picker("Device activity", selection: $m.notifyDevices) {
+                        Text("Server alerts only").tag("off")
+                        Text("Connects only").tag("connect")
+                        Text("Connects & disconnects").tag("all")
+                    }
+                    Picker("Repeat cooldown", selection: $m.notifyCooldown) {
+                        Text("Off").tag(0)
+                        Text("5 minutes").tag(300)
+                        Text("15 minutes").tag(900)
+                        Text("1 hour").tag(3600)
+                    }
+                }
+                Text("Banners include owner, IP, today's usage, and latency. Brief reconnects (<15s), wake-from-sleep blips, and repeats inside the cooldown window are suppressed.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

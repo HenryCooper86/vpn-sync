@@ -154,7 +154,7 @@ extension Model {
                         : String(localized: "\(formatBytes(value)) of \(formatBytes(cap)) this month on \(s).")
                     body = !limit.pauses ? base : sentences(base, person ? String(localized: "They'll be paused at 100%.") : String(localized: "It will be paused at 100%."))
                 }
-                Notifier.shared.postInfo(id: "\(s)/usage/\(id)/\(period)", title: title, body: body)
+                Notifier.shared.postInfo(id: "\(s)/usage/\(id)/\(period)", title: title, subtitle: s, body: body, sound: level == 100, cooldown: 3600)
             }
         }
         if changed {
