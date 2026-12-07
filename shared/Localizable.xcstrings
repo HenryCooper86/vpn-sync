@@ -3492,6 +3492,16 @@
         }
       }
     },
+    "A file only you can read (no keyring found)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有你能读取的文件（未找到密钥环）"
+          }
+        }
+      }
+    },
     "A free name from duckdns.org, and the token of that account. On some networks in China duckdns.org names don't always resolve; a domain of your own works better.": {
       "localizations": {
         "zh-Hans": {
@@ -4452,6 +4462,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "有更新需要重启才能生效。"
+          }
+        }
+      }
+    },
+    "Android Keystore": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 密钥库"
           }
         }
       }
@@ -5507,6 +5527,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "请先选择文件夹。"
+          }
+        }
+      }
+    },
+    "Choose a folder to save the files in": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择保存文件的文件夹"
           }
         }
       }
@@ -9623,6 +9653,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "它的工具、定时任务、计数、限额和报告数据会清除，第二个 SSH 端口、订阅和提醒也一并关掉。已暂停和已限速的设备会恢复，所有订阅地址都会失效。OpenVPN 和 WireGuard 绝不会被动；Reality 和附加组件除非你一起移除，否则照常运行。这台 Mac 会保留这台服务器的条目和配置文件。"
+          }
+        }
+      }
+    },
+    "KWallet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KWallet"
           }
         }
       }
@@ -18243,6 +18283,16 @@
         }
       }
     },
+    "The desktop's keyring (Secret Service)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "桌面密钥环（Secret Service）"
+          }
+        }
+      }
+    },
     "The devices stay, as nobody's. %@'s limit, last day and pause go.": {
       "localizations": {
         "zh-Hans": {
@@ -18259,6 +18309,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在 WireGuard 和 OpenVPN 上的最高速度；留空表示不限。Reality 和附加 VPN 不限速。"
+          }
+        }
+      }
+    },
+    "The file is too large to open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件太大，无法打开。"
           }
         }
       }
@@ -18469,6 +18529,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "丢失的设备会立刻断开，旧配置文件将永久失效。"
+          }
+        }
+      }
+    },
+    "The macOS Keychain": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 钥匙串"
           }
         }
       }
@@ -18973,6 +19043,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "网站必须是主机名，例如 www.microsoft.com。"
+          }
+        }
+      }
+    },
+    "The system's keyring isn't answering.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统密钥环没有响应。"
           }
         }
       }
@@ -21170,6 +21250,16 @@
         }
       }
     },
+    "Windows Credential Manager": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows 凭据管理器"
+          }
+        }
+      }
+    },
     "Windows PC": {
       "localizations": {
         "zh-Hans": {
@@ -22273,6 +22363,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这种 VPN 无法检查"
+          }
+        }
+      }
+    },
+    "no host key pinned": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有固定主机密钥"
           }
         }
       }

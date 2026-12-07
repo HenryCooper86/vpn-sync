@@ -4,6 +4,7 @@
 package local.vpnsync.platform
 
 import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Settings and small cached data (the iPhone's UserDefaults). Not for secrets. */
 interface Prefs {
@@ -34,6 +35,13 @@ interface Secrets {
     val where: String
     /** Set when the system had no keyring and the secrets are in a file only this user can read. */
     val weaker: Boolean get() = false
+    /**
+     * Set when secrets saved earlier couldn't be read: the key that locked them is gone (Android: the app's data
+     * was restored onto another device, or the Keystore was reset; desktop: the file store's key file or secrets
+     * file is damaged or missing). They count as missing ([get] gives null), so the app can say the keys and tokens
+     * have to be imported again. Saving a secret works as before.
+     */
+    val lost: Boolean get() = false
 }
 
 /** The system: one per app, set at start ([Platforms.current]). */
@@ -56,6 +64,11 @@ interface Platform {
 
     fun openUrl(url: String)
     fun copy(text: String)
+    /**
+     * Copies [text]; [sensitive] text (a private key, a passphrase, a setup link) is marked so: Android doesn't show
+     * it in the clipboard preview (ClipDescription.EXTRA_IS_SENSITIVE). The desktop copies it as any text.
+     */
+    fun copy(text: String, sensitive: Boolean) = copy(text)
     /** Hands files (or text) to the system's share sheet; on the desktop, saves them where the user picks. */
     suspend fun share(files: List<File>, text: String? = null)
     /** Asks where to save [bytes] as [name]; false when the user cancels. */
@@ -74,4 +87,10 @@ class PickedFile(val name: String, val bytes: ByteArray)
 object Platforms {
     lateinit var current: Platform
     val isSet: Boolean get() = ::current.isInitialized
+
+    /**
+     * A file the system handed to the app: a `.vpnsync` opened from Files or shared to the app (Android), or
+     * dropped on the window (desktop). The app takes it and sets this back to null.
+     */
+    val incoming = MutableStateFlow<PickedFile?>(null)
 }
