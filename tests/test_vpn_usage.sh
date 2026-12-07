@@ -270,6 +270,20 @@ ok "then the hours" "$($U resume phone | tail -n1),$(paused phone)" "phone is pa
 $U resume phone >/dev/null; ok "then nothing" "$(paused phone)" ""
 $U hours phone always >/dev/null; at "2026-03-10 23:59"; wg 15000 0; at "2026-03-11 00:00"; ok "midnight: traffic since is the new day's" "$(paused phone)" daily
 at "2026-03-12 00:01"; ok "over at the next one" "$(paused phone)" ""; ok "said once" "$(grep -c 'phone has internet again: a new day' /t/log)" 1
+# until the next month (the apps' guard against going over): it has internet again by itself on the 1st
+$U limit phone --clear >/dev/null; at "2026-03-20 12:00"; : > /t/log
+$U pause phone --until-next-month >/dev/null; ok "paused until the next month" "$(paused phone),$($U report | grep PAUSED)" "overage,PAUSED	phone	overage	2026-03-20"
+ok "blocked" "$(iptables -S VPNSYNC-BLOCK | grep -c 10.7.0.2)" 2; ok "shown" "$($U show phone | grep -c 'paused until the next month')" 1
+at "2026-03-31 23:59"; ok "all of that month" "$(paused phone)" overage
+at "2026-04-01 00:00"; ok "not in the next" "$(paused phone),$(iptables -S VPNSYNC-BLOCK | grep -c 10.7.0.2)" ",0"
+ok "said once" "$(grep -c 'phone has internet again: a new month started' /t/log)" 1; $U collect; ok "(once)" "$(grep -c 'has internet again' /t/log)" 1
+$U pause phone --until-next-month >/dev/null; $U resume phone >/dev/null; ok "a resume lifts it too" "$(paused phone)" ""
+$U pause phone >/dev/null; ok "a pause by hand stays one" "$($U pause phone --until-next-month),$(paused phone)" "phone stays paused by hand,manual"; $U resume phone >/dev/null
+ok "no other option" "$(rc $U pause phone --until-tomorrow),$(rc $U pause phone --until-next-month x),$(paused phone)" "64,64,"
+zone=America/New_York; echo $zone > $D/tz; at "2026-04-30 20:00"; $U pause phone --until-next-month >/dev/null
+at "2026-04-30 23:59"; ok "the 1st in the owner's time zone (UTC's is earlier)" "$(paused phone)" overage
+at "2026-05-01 00:01"; ok "and then over" "$(paused phone)" ""
+echo UTC > $D/tz; zone=UTC
 rm /t/now
 
 # an older version's files, and one without any of this

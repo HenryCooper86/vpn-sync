@@ -179,7 +179,10 @@
 #   vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>
 #                                         the last day it has internet (30d: 30 days from today); it's
 #                                         paused after that, and a later date or never brings it back
-#   vpn-sync pause <server> <device>      block its traffic (it stays connected; nothing is revoked)
+#   vpn-sync pause <server> <device> [--until-next-month]
+#                                         block its traffic (it stays connected; nothing is revoked);
+#                                         --until-next-month: it has internet again by itself when the next
+#                                         month begins (in the server's time zone), or when it's resumed
 #   vpn-sync resume <server> <device>     unblock it (a limit pause stays lifted until the period ends)
 #   vpn-sync label <server> <device> <text> | --clear       what to call it (its name stays)
 #   vpn-sync cap <server> <device> [--down MBIT] [--up MBIT] | --clear
@@ -3816,7 +3819,7 @@ usage_table() {
 				}
 				# (near: at the part of a limit where the app warns, vpn-sync prefs warn)
 				st=(warn > 0 && f < 1 && f * 100 >= warn) ? "active, near its limit" : "active"
-				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : (p[d]=="hours") ? "outside its hours" : "paused by you"
+				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : (p[d]=="hours") ? "outside its hours" : (p[d]=="overage") ? "paused until the next month" : "paused by you"
 				if (by[d] != "" && p[d] != "expired") st=st " (" by[d] ")"
 				if (d in ex) st=st (p[d]=="expired" ? " after " : ", until ") ex[d] of
 				if (d in hr) st=st ", hours " hr[d]
@@ -3943,6 +3946,10 @@ usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|expire|pause|
 		[[ "${3:-}" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,4}d|never)$ ]] && [ $# -eq 3 ] || die "usage: vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>"
 		args="$args $3"
 	fi
+	if [ "$cmd" = pause ] && [ $# -gt 2 ]; then
+		[ $# -eq 3 ] && [ "$3" = --until-next-month ] || die "usage: vpn-sync pause <server> <device> [--until-next-month]"
+		args="$args --until-next-month"
+	fi
 	if [ "$cmd" = guest ] && [ $# -gt 2 ]; then
 		[ $# -eq 3 ] && [ "$3" = --clear ] || die "usage: vpn-sync guest <server> <device> [--clear]"
 		args="$args --clear"
@@ -3955,6 +3962,9 @@ usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|expire|pause|
 	fi
 	if [ "$cmd" = guest ]; then
 		remote "grep -q 'vpn-usage guest <name>' /usr/local/sbin/vpn-usage" </dev/null || die "$name can't keep a list of guest passes yet: its server tools are too old (run: vpn-sync server install $name)"
+	fi
+	if [[ "$args" == *--until-next-month ]]; then
+		remote "grep -q -e --until-next-month /usr/local/sbin/vpn-usage" </dev/null || die "$name can't pause a device until the next month yet: its server tools are too old (run: vpn-sync server install $name)"
 	fi
 	if { [ "$cmd" = limit ] && [[ "$args" != *--clear* ]]; } || { [ "$cmd" = expire ] && [[ "$args" != *never ]]; }; then # days follow this Mac's time zone
 		args="$args$(mac_tz)"
@@ -5721,6 +5731,7 @@ _vpn_sync_bash() {
 			esac
 		elif [ "$COMP_CWORD" -eq 4 ]; then
 			case "$cmd" in
+			pause) COMPREPLY=( $(compgen -W "--until-next-month" -- "$cur") ) ;;
 			guest) COMPREPLY=( $(compgen -W "--clear" -- "$cur") ) ;;
 			esac
 		fi ;;
@@ -5830,7 +5841,8 @@ _vpn_sync() {
 		# the rest name one server first; a server's own name starts a sync of several
 		if (( CURRENT == 3 )); then compadd -a servers; return; fi
 		case $cmd in
-		rekey|split|pause|resume) (( CURRENT == 4 )) && _vpn_sync_devices $a ;;
+		rekey|split|resume) (( CURRENT == 4 )) && _vpn_sync_devices $a ;;
+		pause) if (( CURRENT == 4 )); then _vpn_sync_devices $a; elif (( CURRENT == 5 )); then compadd -- --until-next-month; fi ;;
 		guest) if (( CURRENT == 4 )); then _vpn_sync_devices $a; elif (( CURRENT == 5 )); then compadd -- --clear; fi ;;
 		limit) if (( CURRENT == 4 )); then _vpn_sync_devices $a; else compadd -- --daily --monthly --action --clear; fi ;;
 		expire) if (( CURRENT == 4 )); then _vpn_sync_devices $a; else compadd never 30d; fi ;;
@@ -5955,7 +5967,7 @@ live_show() {
 		$1=="OVPN" { nr++; dev[nr]=$2; vpn[nr]="openvpn"; from[nr]=$3; rx[nr]=$5; tx[nr]=$6; since[nr]=$7; orow[$2]=nr }
 		$1=="WG" && $7>0 && now-$7 < 180 { nr++; dev[nr]=$2; vpn[nr]="wireguard"; from[nr]=$3; rx[nr]=$5; tx[nr]=$6; since[nr]=0 }
 		$1=="USAGEAT" { split("", paused); split("", lab); np=0 }
-		$1=="PAUSED" { pd[++np]=$2; paused[$2]=($3=="manual" ? "by you" : $3=="daily" ? "until midnight" : $3=="monthly" ? "until the 1st" : $3=="expired" ? "past its last day" : $3=="hours" ? "outside its hours" : $3) }
+		$1=="PAUSED" { pd[++np]=$2; paused[$2]=($3=="manual" ? "by you" : $3=="daily" ? "until midnight" : $3=="monthly" ? "until the 1st" : $3=="expired" ? "past its last day" : $3=="hours" ? "outside its hours" : $3=="overage" ? "until the next month" : $3) }
 		$1=="LABEL" { lab[$2]=$3 }
 		$1=="END" {
 			for (i=1; i<=ne; i++) {
@@ -7683,6 +7695,7 @@ menu_device() {
 	E "Set a limit…" "" 'limit "$SRV" "$DEV"; opt --daily SIZE "The most in a day, like 500MB or 2GB. 0: none. Empty: as it is"; opt --monthly SIZE "The most in a month, like 50GB. 0: none. Empty: as it is"; optpick --action "At the limit:" alert pause'
 	E "Remove its limit" "" 'limit "$SRV" "$DEV" --clear'
 	E "Pause" "its traffic is blocked; it stays connected, and nothing is revoked" 'pause "$SRV" "$DEV"'
+	E "Pause until next month" "it has internet again by itself when the next month begins" 'pause "$SRV" "$DEV" --until-next-month'
 	E "Resume" "" 'resume "$SRV" "$DEV"'
 	E "Last day…" "the last day it has internet" 'expire "$SRV" "$DEV"; arg DAY "Its last day with internet: a date like 2027-01-31, 30d for 30 days from today, or never"'
 	E "Internet hours…" "when it has internet" 'hours "$SRV" "$DEV"; arg HOURS "When it has internet, like 1-5 07:00-22:00;6-7 08:00-23:30 (1 is Monday), or always"'
@@ -8039,6 +8052,8 @@ tui_zh() {
 	'Remove its limit') REPLY='移除它的限额' ;;
 	'Pause') REPLY='暂停' ;;
 	'its traffic is blocked; it stays connected, and nothing is revoked') REPLY='它的流量被拦截；连接保持，什么都不吊销' ;;
+	'Pause until next month') REPLY='暂停到下个月' ;;
+	'it has internet again by itself when the next month begins') REPLY='下个月开始时自动恢复上网' ;;
 	'A guest pass') REPLY='设为访客通行证' ;;
 	'guest pass auto-cleanup may remove it once its last day is past') REPLY='最后一天过后，访客通行证自动清理可能会删除它' ;;
 	'Not a guest pass') REPLY='不再是访客通行证' ;;
