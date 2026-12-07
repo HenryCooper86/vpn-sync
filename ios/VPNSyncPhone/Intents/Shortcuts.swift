@@ -166,7 +166,11 @@ struct CreateGuestPassIntent: AppIntent, ForegroundContinuableIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         try await ShortcutRunner.unlock(self)
-        let (value, spoken) = try await ShortcutRunner.createGuestPass(on: server.id, days: max(0, min(days, 90)), capGB: max(0, min(capGB, 500)))
+        let days = max(0, min(days, 90)), capGB = max(0, min(capGB, 500))
+        let ask: IntentDialog = "\(ShortcutRunner.guestPassQuestion(on: server.id, days: days, capGB: capGB))"
+        if #available(iOS 18.0, *) { try await requestConfirmation(dialog: ask) }
+        else if try await !$server.requestConfirmation(for: server, dialog: ask) { throw ShortcutFailure(String(localized: "Nothing was changed.")) }
+        let (value, spoken) = try await ShortcutRunner.createGuestPass(on: server.id, days: days, capGB: capGB)
         return .result(value: value, dialog: "\(spoken)")
     }
 }
@@ -323,9 +327,10 @@ enum ShortcutRunner {
 
     /// Runs with connections of its own, which are closed whatever happens. When the time is up it answers
     /// at once: a connection still being made doesn't stop for that, and Siri wouldn't wait for it.
-    private static func with<T: Sendable>(_ what: @escaping @MainActor (Store) async throws -> T) async throws -> T {
+    /// `patience`: seconds, for what may take longer than Siri waits and mustn't be cut off halfway.
+    private static func with<T: Sendable>(patience seconds: UInt64? = nil, _ what: @escaping @MainActor (Store) async throws -> T) async throws -> T {
         let store = Store(light: true)
-        let patience = patience
+        let patience = seconds ?? patience
         let first = FirstOnly()
         var workTask: Task<Void, Never>?
         do {
@@ -421,11 +426,41 @@ enum ShortcutRunner {
             : String(localized: "Best right now is \(best.server) (\(ms), all ports open).")
     }
 
+    /// What Create Guest Pass asks before it makes anything.
+    static func guestPassQuestion(on server: String, days: Int, capGB: Int) -> String {
+        let last = ServerDay.label(GuestPass.lastDay(days: days))
+        let span = days == 0 ? String(localized: "for today only")
+            : days == 1 ? String(localized: "for 1 day, until \(last)") : String(localized: "for \(days) days, until \(last)")
+        let cap = capGB > 0 ? String(localized: "with a \(capGB) GB data cap") : String(localized: "with no data cap")
+        return String(localized: "Create a guest device on \(server) \(span), \(cap)?")
+    }
+
+    /// vpn-add-client gets what the app's Add Device gives one device (120 s, and 60 s a device).
+    private static let addTimeout = 180
+
     static func createGuestPass(on server: String, days: Int, capGB: Int) async throws -> (value: String, spoken: String) {
-        try await with { store in
-            let existing = UserDefaults.standard.stringArray(forKey: "devices.\(server)") ?? []
-            let dev = GuestPass.nextName(existing: existing)
-            _ = try await store.tool(server, "/usr/local/sbin/vpn-add-client \(shellQuoted(dev))", timeout: 140)
+        // every step's own time limit, and connecting twice: what's begun is finished (a guest without its last day
+        // would stay), and a stuck step still ends
+        let patience = UInt64(30 + addTimeout + 30 + 20 + 20 + 20 + 30 + 60)
+        return try await with(patience: patience) { store in
+            @MainActor func devices() async throws -> [String] {
+                let names = DeviceInfo.parse(try await store.tool(server, "/usr/local/sbin/vpn-export-profiles --list", timeout: 30)).map(\.name)
+                if !store.demo { UserDefaults.standard.set(names, forKey: "devices.\(server)") }     // for shortcuts
+                return names
+            }
+            // the name comes from the server's list now: what this iPhone saw last may be out of date
+            let dev = GuestPass.nextName(existing: try await devices())
+            do {
+                _ = try await store.tool(server, "/usr/local/sbin/vpn-add-client \(shellQuoted(dev))", timeout: addTimeout)
+            } catch let e where Self.mayHaveRun(e) {
+                // it may have gone on without an answer: when the device is there, it was made, and isn't made twice
+                guard (try? await devices())?.contains(dev) == true else {
+                    throw StoreError.failed(String(localized: "\(e.localizedDescription) \(dev) may have been made on \(server) all the same: check its devices in VPN Sync before trying again."))
+                }
+                Log.app.notice("a guest pass's device was there after vpn-add-client didn't answer: going on")
+            }
+            // a guest pass, which guest cleanup may remove (older servers don't know it)
+            _ = try? await store.newTool(server, "vpn-usage", "guest", shellQuoted(dev), timeout: 20)
             let tz = TimeZone.current.identifier
             _ = try? await store.newTool(server, "vpn-usage", "expire", "\(shellQuoted(dev)) \(GuestPass.lastDay(days: days)) --tz \(shellQuoted(tz))", timeout: 20)
             if capGB > 0 {
@@ -437,6 +472,14 @@ enum ShortcutRunner {
                 return (link, String(localized: "Created \(dev) on \(server). Setup link is ready."))
             }
             return (dev, String(localized: "Created \(dev) on \(server) (expires after \(ServerDay.label(GuestPass.lastDay(days: days))))."))
+        }
+    }
+
+    /// The command may have been run although no answer came: it timed out, or the connection was cut.
+    private static func mayHaveRun(_ e: Error) -> Bool {
+        switch e {
+        case SSHError.timeout, SSHError.closed: true
+        default: false
         }
     }
 
