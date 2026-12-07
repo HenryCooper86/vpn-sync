@@ -49,6 +49,7 @@ kotlin {
                 implementation(libs.sshj)
                 implementation(libs.zxing.core)
                 implementation(libs.ktor.client.okhttp)
+                implementation(libs.navigationevent.compose)
             }
         }
         val jvmSharedTest = create("jvmSharedTest") {

@@ -13,10 +13,15 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import local.vpnsync.App
 import local.vpnsync.Strings
 import local.vpnsync.platform.AndroidPlatform
 import local.vpnsync.platform.Platforms
+import local.vpnsync.store.Store
+import local.vpnsync.ui.App
+import local.vpnsync.ui.AppStore
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 
 /** The app's one activity. A FragmentActivity for the unlock prompt (BiometricPrompt). */
 class MainActivity : FragmentActivity() {
@@ -34,7 +39,11 @@ class MainActivity : FragmentActivity() {
             stringsLoaded = true
             ready.value = true
         }
-        setContent { if (ready.value) App() }
+        // the made-up demo servers, for pictures and tests: debug builds, `--ez demo true`
+        val store = AppStore.get(demo = debuggable && intent.getBooleanExtra("demo", false))
+        store.vpnOn = { vpnOn() }
+        setContent { if (ready.value) App(store) }
+        watchNetwork(store)
 
         if (savedInstanceState == null) {
             receive(intent)
@@ -43,6 +52,42 @@ class MainActivity : FragmentActivity() {
                 SelfTest.scope.launch { SelfTest.run(applicationContext, platform, intent.getStringExtra("ask")) }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppStore.get().becameActive()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // (not for the app's own picker, save screen or unlock prompt in front, nor while it turns or changes theme)
+        if (!platform().bridge.waiting && !isChangingConfigurations) AppStore.get().wentToBackground()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        network?.let { runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it) } }
+        network = null
+    }
+
+    private var network: ConnectivityManager.NetworkCallback? = null
+
+    /** Another network (Wi-Fi, cellular, a VPN on or off): the store dials again and checks the ports again. */
+    private fun watchNetwork(store: Store) {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            private var last: Network? = null
+            override fun onAvailable(n: Network) { if (n != last) { last = n; changed() } }
+            override fun onLost(n: Network) { if (n == last) { last = null; changed() } }
+            private fun changed() = runOnUiThread { store.networkChanged() }
+        }
+        runCatching { cm.registerDefaultNetworkCallback(cb); network = cb }
+    }
+
+    private fun vpnOn(): Boolean {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return false
+        return cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
     }
 
     override fun onNewIntent(intent: Intent) {

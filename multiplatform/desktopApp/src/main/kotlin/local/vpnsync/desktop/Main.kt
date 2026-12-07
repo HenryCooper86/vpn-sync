@@ -22,14 +22,17 @@ import java.awt.datatransfer.DataFlavor
 import java.io.File
 import javax.swing.UIManager
 import kotlinx.coroutines.runBlocking
-import local.vpnsync.App
 import local.vpnsync.Strings
 import local.vpnsync.platform.DesktopPlatform
 import local.vpnsync.platform.PickedFile
 import local.vpnsync.platform.Platforms
+import local.vpnsync.ui.App
+import local.vpnsync.ui.AppStore
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalWindowInfo
 
 @OptIn(ExperimentalFoundationApi::class)
-fun main() {
+fun main(args: Array<String>) {
     val platform = DesktopPlatform()
     Platforms.current = platform
     Strings.systemIsChinese = platform.systemIsChinese
@@ -37,17 +40,24 @@ fun main() {
     // Windows' file choosers (folders) look like the system's; Linux keeps Swing's own, without GTK's quirks
     if (platform.os == "windows") runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
 
+    // --demo: the made-up demo servers, no network (pictures, tests)
+    val store = AppStore.get(demo = "--demo" in args)
+
     application {
         val state = rememberWindowState(size = DpSize(1100.dp, 760.dp))
-        Window(onCloseRequest = ::exitApplication, state = state, title = "VPN Sync", icon = rememberVectorPainter(AppIcon.image)) {
+        Window(onCloseRequest = { store.end(); exitApplication() }, state = state, title = "VPN Sync", icon = rememberVectorPainter(AppIcon.image)) {
             DisposableEffect(window) {
                 // (AWT sizes are in the same scaled units as dp)
                 window.minimumSize = Dimension(760, 560)
                 platform.window = window
                 onDispose { platform.window = null }
             }
+            // the window coming to the front after a while elsewhere: maybe another network (a laptop moved)
+            LaunchedEffect(Unit) { store.becameActive() }
+            val focused = LocalWindowInfo.current.isWindowFocused
+            LaunchedEffect(focused) { if (focused) store.networkChanged() }
             val drop = remember { FileDrop() }
-            Box(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { it.hasFiles() }, target = drop)) { App() }
+            Box(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { it.hasFiles() }, target = drop)) { App(store) }
         }
     }
 }

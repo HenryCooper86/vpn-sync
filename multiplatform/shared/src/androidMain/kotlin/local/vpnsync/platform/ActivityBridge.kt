@@ -37,6 +37,12 @@ class ActivityBridge {
     /** The activity on screen now, if there is one. */
     val current: Activity? get() = activity
 
+    /**
+     * A picker, the save screen or the unlock prompt is in front, waiting to answer: the app hasn't been left (as
+     * an iPhone's picker doesn't leave the app), so it isn't locked and its connections stay open meanwhile.
+     */
+    val waiting: Boolean get() = pendingResult?.isActive == true || pendingUnlock?.isActive == true
+
     fun attach(a: FragmentActivity) {
         activity = a
         launcher = a.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->

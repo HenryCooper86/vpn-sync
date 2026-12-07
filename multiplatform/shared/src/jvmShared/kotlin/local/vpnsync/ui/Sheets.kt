@@ -108,6 +108,7 @@ fun SheetHost(sheets: Sheets = remember { Sheets() }, content: @Composable () ->
         val wide = maxWidth >= 840.dp
         CompositionLocalProvider(LocalSheets provides sheets, LocalWide provides wide) {
             content()
+            BackPress(enabled = sheets.stack.isNotEmpty()) { sheets.close() }
             if (wide) {
                 sheets.stack.forEach { s -> SheetDialog(s, sheets) }
             } else {
