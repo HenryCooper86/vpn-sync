@@ -19379,6 +19379,16 @@
         }
       }
     },
+    "This key's format can't be read. Use an OpenSSH, PEM (.pem) or PuTTY (.ppk) key.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取这个密钥的格式。请使用 OpenSSH、PEM（.pem）或 PuTTY（.ppk）密钥。"
+          }
+        }
+      }
+    },
     "This kind of key isn't supported (%@). Use an Ed25519, ECDSA or RSA key.": {
       "localizations": {
         "zh-Hans": {

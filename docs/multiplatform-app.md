@@ -36,7 +36,7 @@ Three ways, since a Windows or Android user may have no Mac:
    AES-GCM, PBKDF2-SHA256 600,000 rounds), opened with its passphrase. Android opens it from Files or a share; the
    desktop from a file dialog or by dropping it on the window.
 2. **Add a server by hand** (all three): name, address, SSH port, user and private key (pasted or a file; Ed25519,
-   ECDSA or RSA, OpenSSH format). On the first connection the app shows the server's host key fingerprint and
+   ECDSA or RSA, in OpenSSH, PEM — Lightsail's `.pem` — or PuTTY `.ppk` format). On the first connection the app shows the server's host key fingerprint and
    pins it once it is accepted, as `ssh` does. The server needs VPN Sync's server tools (installed from a Mac or
    with `vpn-sync server install` on Linux); if they are missing the app says so.
 3. **This computer's `vpn-sync`** (desktop): the servers the command already knows (`~/.config/vpn-sync/*.conf`

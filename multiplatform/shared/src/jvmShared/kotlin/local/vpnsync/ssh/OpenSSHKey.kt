@@ -11,7 +11,7 @@ import net.schmizz.sshj.userauth.keyprovider.KeyProvider
 /** Why a private key can't be used. */
 sealed class SSHKeyError : Exception() {
     object NotOpenSSH : SSHKeyError() {
-        override val message: String get() = tr("The key isn't in OpenSSH format.")
+        override val message: String get() = tr("This key's format can't be read. Use an OpenSSH, PEM (.pem) or PuTTY (.ppk) key.")
     }
     object Encrypted : SSHKeyError() {
         override val message: String get() = tr("The key has a passphrase; use a key without one.")
@@ -26,9 +26,10 @@ sealed class SSHKeyError : Exception() {
 }
 
 /**
- * An unencrypted OpenSSH private key ("-----BEGIN OPENSSH PRIVATE KEY-----"), Ed25519, ECDSA or RSA: what
- * Lightsail and ssh-keygen write. A key with a passphrase, another type or another format is reported, not guessed
- * at. The checks are the Apple apps' (shared/OpenSSHKey.swift), for each of the three types; the private key also has
+ * An unencrypted private key, Ed25519, ECDSA or RSA: OpenSSH's own format ("-----BEGIN OPENSSH PRIVATE KEY-----",
+ * what ssh-keygen writes), and also PEM ("BEGIN RSA PRIVATE KEY", Lightsail's .pem; "BEGIN EC PRIVATE KEY"; PKCS#8
+ * "BEGIN PRIVATE KEY") and PuTTY's .ppk, which Windows users often have. A key with a passphrase, another type or
+ * another format is reported, not guessed at. The checks are the Apple apps' (shared/OpenSSHKey.swift), for each of the three types; the private key also has
  * to sign something its public key verifies.
  */
 class OpenSSHKey private constructor(
@@ -36,7 +37,10 @@ class OpenSSHKey private constructor(
     val type: String,
     private val publicBlob: ByteArray,
     private val pem: String,
+    private val format: Format = Format.OpenSSH,
 ) {
+    private enum class Format { OpenSSH, PEM, PuTTY }
+
     /** "ssh-ed25519 AAAA…", for authorized_keys. */
     val publicKeyLine: String get() = "$type ${Base64.getEncoder().encodeToString(publicBlob)}"
 
@@ -44,7 +48,11 @@ class OpenSSHKey private constructor(
     val fingerprint: String get() = HostKey.fingerprint(publicBlob)
 
     /** The key for sshj's login. */
-    internal fun keyProvider(): KeyProvider = OpenSSHKeyV1KeyFile().apply { init(pem, null, null) }
+    internal fun keyProvider(): KeyProvider = when (format) {
+        Format.OpenSSH -> OpenSSHKeyV1KeyFile().apply { init(pem, null, null) }
+        Format.PEM -> net.schmizz.sshj.userauth.keyprovider.PKCS8KeyFile().apply { init(pem, null) }
+        Format.PuTTY -> net.schmizz.sshj.userauth.keyprovider.PuTTYKeyFile().apply { init(pem, null) }
+    }
 
     /** Never the key itself. */
     override fun toString(): String = "OpenSSHKey($type $fingerprint)"
@@ -55,7 +63,11 @@ class OpenSSHKey private constructor(
         fun parse(text: String): OpenSSHKey {
             val lines = text.split("\r\n", "\n", "\r").map { it.trim(' ', '\t') }
             val begin = lines.indexOf("-----BEGIN OPENSSH PRIVATE KEY-----")
-            if (begin < 0) throw SSHKeyError.NotOpenSSH
+            if (begin < 0) {
+                if (lines.any { it.startsWith("PuTTY-User-Key-File-") }) return other(lines, Format.PuTTY)
+                if (lines.any { it in pemHeaders }) return other(lines, Format.PEM)
+                throw SSHKeyError.NotOpenSSH
+            }
             val endOffset = lines.subList(begin + 1, lines.size).indexOf("-----END OPENSSH PRIVATE KEY-----")
             if (endOffset < 0) throw SSHKeyError.NotOpenSSH
             val bodyLines = lines.subList(begin + 1, begin + 1 + endOffset)
@@ -105,6 +117,37 @@ class OpenSSHKey private constructor(
             val clean = (listOf("-----BEGIN OPENSSH PRIVATE KEY-----") + bodyLines.filter { it.isNotEmpty() } +
                 "-----END OPENSSH PRIVATE KEY-----").joinToString("\n", postfix = "\n")
             val key = OpenSSHKey(type, outerPublic, clean)
+            if (!key.signs()) throw SSHKeyError.Malformed
+            return key
+        }
+
+        private val pemHeaders = setOf("-----BEGIN RSA PRIVATE KEY-----", "-----BEGIN EC PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----")
+
+        /** A PEM or PuTTY key: sshj reads it, and it must be a type the app takes, without a passphrase, and sign. */
+        private fun other(lines: List<String>, format: Format): OpenSSHKey {
+            val clean: String
+            if (format == Format.PEM) {
+                val begin = lines.indexOfFirst { it in pemHeaders }
+                val end = lines.subList(begin, lines.size).indexOfFirst { it.startsWith("-----END ") }
+                if (end < 0) throw SSHKeyError.NotOpenSSH
+                val block = lines.subList(begin, begin + end + 1).filter { it.isNotEmpty() }
+                if (block.any { it.startsWith("Proc-Type:") && "ENCRYPTED" in it }) throw SSHKeyError.Encrypted
+                clean = block.joinToString("\n", postfix = "\n")
+            } else {
+                val enc = lines.firstOrNull { it.startsWith("Encryption:") }?.substringAfter(":")?.trim()
+                if (enc != null && enc != "none") throw SSHKeyError.Encrypted
+                clean = lines.dropWhile { !it.startsWith("PuTTY-User-Key-File-") }.joinToString("\n", postfix = "\n")
+            }
+            SSHSetup.ensure()
+            val public = try {
+                val provider = if (format == Format.PEM) net.schmizz.sshj.userauth.keyprovider.PKCS8KeyFile().apply { init(clean, null) }
+                               else net.schmizz.sshj.userauth.keyprovider.PuTTYKeyFile().apply { init(clean, null) }
+                provider.public
+            } catch (_: Exception) { throw SSHKeyError.Malformed }
+            val type = KeyType.fromKey(public).toString()
+            if (type !in supportedTypes) throw SSHKeyError.Unsupported(type)
+            val blob = Buffer.PlainBuffer().putPublicKey(public).compactData
+            val key = OpenSSHKey(type, blob, clean, format)
             if (!key.signs()) throw SSHKeyError.Malformed
             return key
         }

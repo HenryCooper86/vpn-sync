@@ -31,8 +31,32 @@ class KeysTest {
         assertEquals("ssh-ed25519", k.type)
     }
 
+    /** Lightsail's .pem (PKCS#1 RSA), EC PEM, PKCS#8 and PuTTY's .ppk: read, and the same key as ssh-keygen sees. */
+    @Test fun readsPemAndPutty() {
+        for ((file, type, fp) in listOf(
+            Triple("rsa-pem", "ssh-rsa", "rsa-pem.fp"),
+            Triple("ec-pem", "ecdsa-sha2-nistp256", "ec-pem.fp"),
+            Triple("rsa-pkcs8", "ssh-rsa", "rsa-pkcs8.fp"),
+            Triple("rsa.ppk", "ssh-rsa", "rsa.fp"),
+        )) {
+            val k = OpenSSHKey.parse(res(file))
+            assertEquals(type, k.type, file)
+            assertEquals(res(fp).trim(), k.fingerprint, file)
+            assertTrue(k.publicKeyLine.startsWith("$type AAAA"), file)
+        }
+        // a .pem pasted with Windows line endings and stray spaces
+        assertEquals("ssh-rsa", OpenSSHKey.parse(res("rsa-pem").lines().joinToString("\r\n") { "  $it" }).type)
+        assertFailsWith<SSHKeyError.Encrypted> { OpenSSHKey.parse(res("rsa-pem-passphrase")) }
+        assertFailsWith<SSHKeyError.Encrypted> { OpenSSHKey.parse(res("rsa.ppk").replace("Encryption: none", "Encryption: aes256-cbc")) }
+        // a PuTTY file whose private half isn't the public half's, and a PEM body that isn't a key
+        val ppk = res("rsa.ppk").lines().toMutableList()
+        val at = ppk.indexOfFirst { it.startsWith("Private-Lines:") } + 1
+        ppk[at] = ppk[at].reversed()
+        assertFailsWith<SSHKeyError.Malformed> { OpenSSHKey.parse(ppk.joinToString("\n")) }
+        assertFailsWith<SSHKeyError.Malformed> { OpenSSHKey.parse("-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n") }
+    }
+
     @Test fun refusesWhatItCantUse() {
-        assertFailsWith<SSHKeyError.NotOpenSSH> { OpenSSHKey.parse(res("rsa-pem")) }
         assertFailsWith<SSHKeyError.NotOpenSSH> { OpenSSHKey.parse("ssh-ed25519 AAAA") }
         assertFailsWith<SSHKeyError.NotOpenSSH> { OpenSSHKey.parse("-----BEGIN OPENSSH PRIVATE KEY-----\n!!!!\n-----END OPENSSH PRIVATE KEY-----") }
         assertFailsWith<SSHKeyError.NotOpenSSH> { OpenSSHKey.parse(res("ed25519").replace("-----END OPENSSH PRIVATE KEY-----", "")) }

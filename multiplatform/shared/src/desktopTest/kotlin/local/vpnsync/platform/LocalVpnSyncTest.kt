@@ -23,7 +23,7 @@ class LocalVpnSyncTest {
     @Test fun findsEveryServerFile() {
         // not the temporary files, nor the side files next to them
         assertEquals(listOf("Inner", "nohost", "nokey", "nopin", "old", "provider-bad", "tokyo"), LocalVpnSync.scan(config, home).map { it.name })
-        assertEquals(listOf("Inner", "provider-bad", "tokyo"), LocalVpnSync.servers(config, home).map { it.name })
+        assertEquals(listOf("Inner", "old", "provider-bad", "tokyo"), LocalVpnSync.servers(config, home).map { it.name })
     }
 
     @Test fun aLightsailServer() {
@@ -72,7 +72,7 @@ class LocalVpnSyncTest {
     @Test fun whyTheOthersCanNotBeImported() {
         assertEquals("no host key pinned", found["nopin"]?.problem)
         assertEquals("key file not found", found["nokey"]?.problem)
-        assertEquals("The key isn't in OpenSSH format.", found["old"]?.problem)
+        assertEquals(null, found["old"]?.problem)          // a PEM key (Lightsail's .pem) is read
         assertEquals("incomplete settings", found["nohost"]?.problem)
     }
 
