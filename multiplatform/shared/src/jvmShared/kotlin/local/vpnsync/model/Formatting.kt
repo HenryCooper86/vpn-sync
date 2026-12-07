@@ -23,8 +23,20 @@ var usageWarnAt: Int = 80
 /** The warning level as a fraction, or null when it's off. */
 val usageWarnFraction: Double? get() = if (usageWarnAt > 0) usageWarnAt.toDouble() / 100 else null
 
-/** The locale dates and numbers are written in. */
-var formatLocale: Locale = Locale.getDefault()
+/** A locale the tests fix; null follows the app's language. */
+var fixedFormatLocale: Locale? = null
+
+/**
+ * The locale dates and numbers are written in: the system's, but Chinese when the app is in Chinese ("下午10:46", not
+ * "10:46 PM"), and US English when the app is in English on a Chinese system.
+ */
+var formatLocale: Locale
+    get() = fixedFormatLocale ?: when {
+        local.vpnsync.Strings.chinese -> Locale.SIMPLIFIED_CHINESE
+        Locale.getDefault().language == "zh" -> Locale.US
+        else -> Locale.getDefault()
+    }
+    set(v) { fixedFormatLocale = v }
 
 /** Seconds from `other` to this, as Swift's timeIntervalSince. */
 fun Instant.secondsSince(other: Instant): Double = (toEpochMilli() - other.toEpochMilli()) / 1000.0

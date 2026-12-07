@@ -34,11 +34,11 @@ fun inZones(block: (String) -> Unit) {
 /** English words and numbers, and the settings at their defaults, whatever machine this runs on. */
 abstract class ModelTest {
     private var savedLanguage = Strings.language
-    private var savedLocale = formatLocale
+    private var savedLocale: java.util.Locale? = null
     private var savedZone: TimeZone = TimeZone.getDefault()
 
     @BeforeTest fun english() {
-        savedLanguage = Strings.language; savedLocale = formatLocale; savedZone = TimeZone.getDefault()
+        savedLanguage = Strings.language; savedLocale = fixedFormatLocale; savedZone = TimeZone.getDefault()
         Strings.language = Strings.Language.English
         formatLocale = Locale.US
         rateUnit = "bytes"
@@ -46,7 +46,7 @@ abstract class ModelTest {
     }
     @AfterTest fun restore() {
         Strings.language = savedLanguage
-        formatLocale = savedLocale
+        fixedFormatLocale = savedLocale
         TimeZone.setDefault(savedZone)
         rateUnit = "bytes"
         usageWarnAt = 80

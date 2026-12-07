@@ -151,7 +151,7 @@ internal fun ServersSummary(store: Store) {
     fun servers(n: Int) = if (n == 1) tr("1 server") else tr("%lld servers", n)
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // the speeds go under the sentence when the two don't fit side by side (a sidebar)
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = BetweenWithGap, verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             Text(
                 tr("%@ online on %@", devices(n), servers(store.servers.size)),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -174,6 +174,14 @@ internal fun ServersSummary(store: Store) {
             }
         }
     }
+}
+
+/** Ends apart, as SpaceBetween, but never closer than 12 dp: a FlowRow wraps rather than letting them touch. */
+private object BetweenWithGap : Arrangement.Horizontal {
+    override val spacing = 12.dp
+    override fun androidx.compose.ui.unit.Density.arrange(
+        totalSize: Int, sizes: IntArray, layoutDirection: androidx.compose.ui.unit.LayoutDirection, outPositions: IntArray,
+    ) = with(Arrangement.SpaceBetween) { arrange(totalSize, sizes, layoutDirection, outPositions) }
 }
 
 /** The best server from here, with its answer time and blocked ports; opens that server. */

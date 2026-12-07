@@ -43,6 +43,8 @@ class MainActivity : FragmentActivity() {
         // the made-up demo servers, for pictures and tests: debug builds, `--ez demo true`
         val store = AppStore.get(demo = debuggable && intent.getBooleanExtra("demo", false))
         store.vpnOn = { vpnOn() }
+        // (and its language, for the pictures: `--es language Chinese`; the demo's settings are its own)
+        if (store.demo) intent.getStringExtra("language")?.let { l -> Strings.Language.entries.firstOrNull { it.name == l }?.let { store.language = it } }
         setContent { if (ready.value) App(store) }
         watchNetwork(store)
 

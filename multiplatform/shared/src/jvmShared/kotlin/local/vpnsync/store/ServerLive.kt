@@ -342,10 +342,12 @@ class ServerLive internal constructor(val name: String, private val store: Store
         try {
             if (store.demo) {
                 delay(700.milliseconds)
+                // (each made-up server as far away as its city)
+                val ms = when (name) { "Tokyo" -> 92; "Frankfurt" -> 168; "Oregon" -> 131; else -> 120 }
                 reach = ProbeReport(listOf(
-                    PortProbe("openvpn", "tcp", 443, ProbeResult.Answered(92)),
+                    PortProbe("openvpn", "tcp", 443, ProbeResult.Answered(ms)),
                     PortProbe("wireguard", "udp", 51820, ProbeResult.NoAnswer),
-                    PortProbe("reality", "tcp", 8443, ProbeResult.Answered(96))), tr("Wi-Fi"), store.clock())
+                    PortProbe("reality", "tcp", 8443, ProbeResult.Answered(ms + 4))), tr("Wi-Fi"), store.clock())
                 return@withContext
             }
             var r: ProbeReport
