@@ -8,7 +8,7 @@ On a Mac and on Linux. On Linux the stand-ins are those of what Linux has instea
 notify-send and systemctl; what is about the Mac's own apps is skipped there (the skips say so), and class Linux has the tests
 of what only Linux does.
 """
-import bisect, datetime, fcntl, ipaddress, json, os, pty, random, re, select, shutil, struct, subprocess, sys, tempfile, termios, time, unittest
+import bisect, codecs, datetime, fcntl, ipaddress, json, os, pty, random, re, select, shutil, struct, subprocess, sys, tempfile, termios, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LINUX = sys.platform.startswith("linux")
@@ -3627,12 +3627,13 @@ class Term:
         if self.pid == 0: os.chdir(test.home); os.execve("/bin/bash", ["/bin/bash", CLI, *args], env)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         self.raw, self.seen, self.test = "", 0, test
+        self.dec = codecs.getincrementaldecoder("utf-8")("replace")
 
     def read(self, wait):
         if select.select([self.fd], [], [], wait)[0]:
             try: new = os.read(self.fd, 65536)
             except OSError: new = b""
-            if new: self.raw += new.decode("utf-8", "replace"); return True
+            if new: self.raw += self.dec.decode(new); return True
             time.sleep(min(wait, 0.05))       # it has ended: nothing more comes
         return False
 
