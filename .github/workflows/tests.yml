@@ -48,8 +48,8 @@ jobs:
           done
           exit $rc
 
-  # The Android, Windows and Linux app (multiplatform/): its tests on the desktop JVM, the Android app and the
-  # desktop app built. The Windows and Linux packages are made by the release.
+  # The Android, Windows and Linux app (multiplatform/): its tests on the desktop JVM, the Android app built, and
+  # the desktop app's folder with its own Java runtime (what the packages hold). The packages are made by the release.
   multiplatform:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -64,7 +64,7 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
       - name: Tests, the Android app, the desktop app
         working-directory: multiplatform
-        run: ./gradlew --console=plain :shared:desktopTest :androidApp:assembleDebug :desktopApp:compileKotlin
+        run: ./gradlew --console=plain :shared:desktopTest :androidApp:assembleDebug :desktopApp:createDistributable
 
   # The Mac app's own buttons, menus and sheets, pressed on the demo servers: what each must hand to vpn-sync, keep, copy or open is
   # tests/app-buttons.txt. A scratch copy's windows open on the runner's desktop; nothing is installed. In four parts side by side: about forty minutes each on the runner.

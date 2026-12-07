@@ -33,7 +33,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 
 @OptIn(ExperimentalFoundationApi::class)
 fun main(args: Array<String>) {
-    val platform = DesktopPlatform()
+    val demo = "--demo" in args
+    val platform = if (demo) demoPlatform() else DesktopPlatform()
     Platforms.current = platform
     Strings.systemIsChinese = platform.systemIsChinese
     runBlocking { Strings.load() }
@@ -41,7 +42,7 @@ fun main(args: Array<String>) {
     if (platform.os == "windows") runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
 
     // --demo: the made-up demo servers, no network (pictures, tests)
-    val store = AppStore.get(demo = "--demo" in args)
+    val store = AppStore.get(demo = demo)
 
     application {
         val state = rememberWindowState(size = DpSize(1100.dp, 760.dp))
@@ -60,6 +61,14 @@ fun main(args: Array<String>) {
             Box(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { it.hasFiles() }, target = drop)) { App(store) }
         }
     }
+}
+
+/** The demo's platform: settings in a folder of its own that goes when the app quits, and no keyring at all. */
+private fun demoPlatform(): DesktopPlatform {
+    val tmp = java.nio.file.Files.createTempDirectory("vpn-sync-demo").toFile().apply { deleteOnExit() }
+    Runtime.getRuntime().addShutdownHook(Thread { tmp.deleteRecursively() })
+    val env = mapOf("APPDATA" to "$tmp", "LOCALAPPDATA" to "$tmp", "XDG_DATA_HOME" to "$tmp/data", "XDG_CACHE_HOME" to "$tmp/cache")
+    return DesktopPlatform(env = env, home = tmp, keyring = { null })
 }
 
 /** A file dropped on the window goes to the app as if it were opened (the first one, when there are several). */
