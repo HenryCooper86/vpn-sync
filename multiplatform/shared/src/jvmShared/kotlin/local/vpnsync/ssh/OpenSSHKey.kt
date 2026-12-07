@@ -18,7 +18,7 @@ sealed class SSHKeyError : Exception() {
     }
     /** A key type other than Ed25519, ECDSA or RSA (DSA, a security key…). */
     class Unsupported(val type: String) : SSHKeyError() {
-        override val message: String get() = tr("Only Ed25519 keys are supported (this one is %@).", type)
+        override val message: String get() = tr("This kind of key isn't supported (%@). Use an Ed25519, ECDSA or RSA key.", type)
     }
     object Malformed : SSHKeyError() {
         override val message: String get() = tr("The key file is damaged.")

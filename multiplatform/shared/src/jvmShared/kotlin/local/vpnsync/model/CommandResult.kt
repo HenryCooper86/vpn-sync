@@ -19,7 +19,7 @@ sealed class SSHError(message: String) : Exception(message) {
     object Timeout : SSHError(tr("The server didn't answer in time."))
     /** A command that went on until now ended with this exit code and these error lines. */
     class Command(val code: Int, val err: String) : SSHError(
-        err.split("\n").takeLast(2).joinToString(" ").ifEmpty { tr("The server said no (exit %lld).", code) })
+        err.split("\n").filter { it.isNotEmpty() }.takeLast(2).joinToString(" ").ifEmpty { tr("The server said no (exit %lld).", code) })
 }
 
 /** The command never reached the server (the connection was already gone), so it's safe to run again. */

@@ -19299,6 +19299,16 @@
         }
       }
     },
+    "This kind of key isn't supported (%@). Use an Ed25519, ECDSA or RSA key.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支持这种密钥（%@）。请使用 Ed25519、ECDSA 或 RSA 密钥。"
+          }
+        }
+      }
+    },
     "This month": {
       "localizations": {
         "zh-Hans": {

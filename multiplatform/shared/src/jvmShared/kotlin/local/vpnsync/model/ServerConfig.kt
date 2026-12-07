@@ -1,32 +1,11 @@
 package local.vpnsync.model
 
 import kotlinx.serialization.Serializable
+import local.vpnsync.ssh.ExportedServer
 import local.vpnsync.tr
 
 // A saved server, and the choices made from the saved servers (who is jumped through, what an import
 // replaces).
-
-/**
- * A server in the file the Mac exports (ServerBundle). A stand-in with the fields ServerList.merge reads:
- * ServerBundle itself (its crypto and file format) is ported elsewhere and should take this over.
- */
-@Serializable
-data class ExportedServer(
-    val name: String,
-    val host: String,
-    val user: String,
-    val port: Int,
-    val jump: String? = null,          // another exported server's name
-    val privateIP: String? = null,     // this server's address as seen from the jump server
-    val lastIP: String? = null,
-    val hostKey: String,        // "ssh-ed25519 AAAA…"
-    val key: String,            // OpenSSH private key (PEM text)
-    val altPort: Int? = null,   // SSH's second port (vpn-ssh-port)
-    val region: String? = null, // Lightsail region and instance name, for Start/Stop Server
-    val instance: String? = null,
-    val provider: String? = null,    // hetzner, digitalocean or vultr, and the provider's id for it (1.7.0)
-    val providerID: String? = null,
-)
 
 @Serializable
 data class ServerConfig(

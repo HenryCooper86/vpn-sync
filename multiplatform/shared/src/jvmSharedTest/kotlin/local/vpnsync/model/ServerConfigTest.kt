@@ -1,5 +1,6 @@
 package local.vpnsync.model
 
+import local.vpnsync.ssh.ExportedServer
 import java.time.Instant
 import kotlin.test.Test
 import kotlinx.serialization.json.Json
