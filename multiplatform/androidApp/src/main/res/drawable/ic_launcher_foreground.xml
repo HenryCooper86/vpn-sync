@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A light shield with a cyan key inside, the Mac icon's idea, from Lucide's shield and key-round (ISC licence,
+     multiplatform/scripts/LUCIDE-LICENSE); the desktop window's icon is the same drawing (desktopApp AppIcon.kt).
+     108 units, the shield inside the middle 66 that every launcher's mask shows. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="2.6" android:scaleY="2.6" android:translateX="22.8" android:translateY="22.8">
+        <path
+            android:pathData="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
+            android:fillColor="#24FFFFFF" android:strokeColor="#FFD6F3FF" android:strokeWidth="1.5"
+            android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <group android:scaleX="0.42" android:scaleY="0.42" android:translateX="7.0" android:translateY="7.3">
+            <path
+                android:pathData="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"
+                android:fillColor="#00000000" android:strokeColor="#FF67E8F9" android:strokeWidth="3.6"
+                android:strokeLineCap="round" android:strokeLineJoin="round" />
+            <path
+                android:pathData="M16,7.5a0.5,0.5 0 1,0 1,0a0.5,0.5 0 1,0 -1,0"
+                android:fillColor="#00000000" android:strokeColor="#FF67E8F9" android:strokeWidth="3.6"
+                android:strokeLineCap="round" android:strokeLineJoin="round" />
+        </group>
+    </group>
+</vector>

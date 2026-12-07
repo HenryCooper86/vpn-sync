@@ -39,6 +39,8 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 dependencies {
     implementation(project(":shared"))
     implementation(libs.androidx.activity.compose)
+    // (MainActivity is a FragmentActivity, for the unlock prompt: the fragment library comes with it)
+    implementation(libs.androidx.biometric)
     implementation(libs.androidx.core.ktx)
     implementation(libs.compose.material3)
     implementation(libs.compose.ui)

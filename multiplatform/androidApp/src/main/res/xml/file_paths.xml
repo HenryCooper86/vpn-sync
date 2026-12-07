@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the share sheet's apps can be let at: only the files AndroidPlatform.share copies into the cache's
+     share folder; never the app's own files (secrets.json, prefs.json, servers). -->
+<paths>
+    <cache-path name="share" path="share/" />
+</paths>

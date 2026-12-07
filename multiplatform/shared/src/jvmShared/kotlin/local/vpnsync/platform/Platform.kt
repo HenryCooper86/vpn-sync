@@ -58,7 +58,9 @@ interface Platform {
 
     /**
      * A name for the network this device is on now, to remember what works where (which SSH port, Networks):
-     * the Wi-Fi's name when the system tells it, else "Wi-Fi", "Ethernet", "Cellular" or "" when unknown.
+     * the Wi-Fi's name when the system tells it (desktop), else "Wi-Fi", "Ethernet", "Cellular" or "" when unknown.
+     * Android adds the router's address to Wi-Fi and Ethernet ("Wi-Fi 192.168.1.1"), since it gives the Wi-Fi's
+     * name only with the location permission. A key to remember things by, in English; not for showing as it is.
      */
     suspend fun networkName(): String
 
@@ -73,7 +75,7 @@ interface Platform {
     suspend fun share(files: List<File>, text: String? = null)
     /** Asks where to save [bytes] as [name]; false when the user cancels. */
     suspend fun saveAs(name: String, bytes: ByteArray): Boolean
-    /** Asks for a file; its name and bytes, or null when the user cancels. */
+    /** Asks for a file; its name and bytes, or null when the user cancels. Throws (an IOException with a message to show) when it can't be read. */
     suspend fun pickFile(extensions: List<String> = emptyList()): PickedFile?
 
     /** Whether the app lock can be used here (biometrics or the screen lock on Android). */

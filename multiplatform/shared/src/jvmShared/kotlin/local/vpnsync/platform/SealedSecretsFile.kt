@@ -170,7 +170,7 @@ open class SealedSecretsFile(private val file: File, private val keys: KeySource
          * (0600 where the system has POSIX permissions), synced to disk, then moved over the old one.
          */
         fun writePrivately(file: File, bytes: ByteArray) {
-            val dir = file.absoluteFile.parentFile
+            val dir = file.absoluteFile.parentFile ?: throw java.io.IOException("no folder for ${file.name}")
             dir.mkdirs()
             val tmp = File(dir, ".${file.name}.${System.nanoTime()}.tmp").toPath()
             try {
