@@ -11348,6 +11348,16 @@
         }
       }
     },
+    "No public TCP ports are listening": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有公开监听的 TCP 端口"
+          }
+        }
+      }
+    },
     "No security update was installed.": {
       "localizations": {
         "zh-Hans": {
@@ -13584,6 +13594,16 @@
         }
       }
     },
+    "Public TCP ports listening: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "公开监听的 TCP 端口：%@"
+          }
+        }
+      }
+    },
     "Pushes %@'s links from every other server into %@'s auto-updating HTTPS subscription URL.": {
       "localizations": {
         "en": {
@@ -15206,6 +15226,16 @@
         }
       }
     },
+    "SSH lets root log in with a password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 允许 root 用密码登录"
+          }
+        }
+      }
+    },
     "SSH on a second port": {
       "localizations": {
         "zh-Hans": {
@@ -15216,12 +15246,52 @@
         }
       }
     },
+    "SSH password login is off (key only)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 密码登录已关闭（仅限密钥）"
+          }
+        }
+      }
+    },
+    "SSH password login is on: turn it off so only keys work": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 密码登录已开启：关闭它，只允许密钥登录"
+          }
+        }
+      }
+    },
     "SSH port must be 1–65535.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "SSH 端口必须在 1–65535 之间。"
+          }
+        }
+      }
+    },
+    "SSH root login is restricted": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH root 登录受限"
+          }
+        }
+      }
+    },
+    "SSH root login is restricted (%@)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH root 登录受限（%@）"
           }
         }
       }
@@ -15642,6 +15712,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "安全更新"
+          }
+        }
+      }
+    },
+    "Security updates don't install automatically: add Security updates from Add-ons": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全更新不会自动安装：从附加组件中添加“安全更新”"
+          }
+        }
+      }
+    },
+    "Security updates install automatically": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全更新会自动安装"
           }
         }
       }
@@ -20758,6 +20848,26 @@
         }
       }
     },
+    "VPN keys are %lld days old: consider new keys for older devices": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 密钥已使用 %lld 天：考虑为较旧的设备更换新密钥"
+          }
+        }
+      }
+    },
+    "VPN keys, tokens and passwords are readable only by root or the service that needs them": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 密钥、令牌和密码只有 root 或需要它们的服务可读"
+          }
+        }
+      }
+    },
     "VPNs": {
       "localizations": {
         "zh-Hans": {
@@ -21666,6 +21776,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "已到期并暂停"
+          }
+        }
+      }
+    },
+    "fail2ban is running": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fail2ban 正在运行"
+          }
+        }
+      }
+    },
+    "fail2ban is running (%lld SSH addresses banned so far)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fail2ban 正在运行（已封禁 %lld 个 SSH 地址）"
+          }
+        }
+      }
+    },
+    "fail2ban isn't running: add it from Add-ons to block SSH password guessing": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fail2ban 未运行：从附加组件中添加它，以阻止 SSH 密码猜测"
           }
         }
       }
