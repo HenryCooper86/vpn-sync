@@ -1,5 +1,27 @@
 # Release notes
 
+## 1.9.0 (not released yet)
+
+VPN Sync for Android, Windows and Linux.
+
+**A new app, for Android phones and tablets, Windows and Linux**
+- It does what the iPhone app does, with the same servers over SSH and no Mac needed once a server is set up:
+  every server and its VPNs, who's online and how fast, which ports answer from this network, Check Profiles, the
+  data allowance, the speed test, devices with their QR codes, files, links, limits, last day, people, speed
+  cap and internet hours, Guest Pass, Lost Device, Traffic, Activity and the 24-hour report, upkeep and the second
+  SSH port, and starting or stopping a cloud server with its key or token. English and Chinese.
+- Servers come in three ways: the `.vpnsync` file the Mac exports (open it from Files, share it to the app, or drop
+  it on the window), **Add Server…** by hand (an Ed25519, ECDSA or RSA key in OpenSSH, PEM — Lightsail's `.pem` —
+  or PuTTY `.ppk` format; the server's host key is shown to check and is pinned once accepted), and on a computer
+  the servers its own `vpn-sync` command already knows. A computer can export a `.vpnsync` file for a phone.
+- Keys and tokens stay in the Android Keystore, Windows' Credential Manager or the Linux keyring (a file only you
+  can read, encrypted, where there's no keyring, and the app says so). Android can lock the app with the
+  fingerprint, face or screen lock.
+- On a wide window or a tablet the servers sit in a sidebar beside the server, as on the iPad. On a computer there
+  is a menu bar and keyboard shortcuts (Ctrl+R checks, Ctrl+N adds a device, Ctrl+1/2/3 the tabs).
+- On the release: the Android APK, the Windows `.msi`, and the Linux `.deb`, `.rpm` and `.tar.gz` for x64 and
+  arm64, with one SHA256SUMS for every file.
+
 ## 1.8.0 (7 December 2026)
 
 Guests, a look at every server at once, a security check, and a Traffic tab that says more.

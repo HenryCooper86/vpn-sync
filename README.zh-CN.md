@@ -7,7 +7,7 @@
 <h1 align="center">VPN Sync</h1>
 
 <p align="center">
-  <b>在 Mac、iPhone 和 iPad 上查看并控制你自己的 VPN 服务器。</b><br>
+  <b>在 Mac、iPhone、iPad、Android 手机以及 Windows 或 Linux 电脑上查看并控制你自己的 VPN 服务器。</b><br>
   支持 OpenVPN、WireGuard 和 VLESS + Reality。免费开源。
 </p>
 
@@ -37,6 +37,7 @@
 | **服务器维护** | CPU、内存和磁盘状态及提醒，也可由服务器自行发送；服务器之间互相监视。更新自带的服务器工具、Xray 和 sing-box，并可随时安装系统的安全更新。定时加密备份，并可迁移到另一台服务器。一键附加组件：AdGuard Home、fail2ban、安全更新、适合小内存服务器的交换文件。安全审计及安全加固。`vpn-sync doctor` 检查整套配置 |
 | **云服务器** | 在 AWS Lightsail、Hetzner Cloud、DigitalOcean 和 Vultr 上：创建服务器、启动、停止、快照、防火墙端口和每月流量额度（服务商提供时），额度用完前可自动暂停设备，在 Lightsail 上还有静态 IP |
 | **iPhone 和 iPad** | 通过 SSH 管理同样的服务器，Mac 可以关机。支持快捷指令和 Siri：谁在线、最快的服务器、访客通行证、暂停设备、启动或停止服务器。在 iPad 上，服务器列在侧边栏，旁边是服务器页面 |
+| **Android、Windows 和 Linux** | 在 Android 手机或平板、Windows 或 Linux 电脑上使用 iPhone 应用的功能。服务器可以来自 Mac 的导出文件、手动输入的地址和密钥，或电脑上已有的 `vpn-sync` 命令；电脑也能为手机导出服务器 |
 | **终端** | `vpn-sync` 命令，可用于脚本，支持 `--json` 输出、zsh 和 bash 补全，以及浏览器中的小页面（`vpn-sync web`） |
 
 每项功能的详细说明见[**指南**](docs/guide.zh-CN.md)。
@@ -142,6 +143,14 @@ cd vpn-sync
 哪些能用、哪些不能：[在 Linux 上](docs/guide.zh-CN.md#在-linux-上)
 
 **iPhone 和 iPad**：iOS 17 或更高版本。在 `ios/Local.xcconfig` 中填入你的开发团队（`DEVELOPMENT_TEAM = …`），用 Xcode 打开 `ios/VPNSyncPhone.xcodeproj` 并在手机上运行。使用免费 Apple ID 时，每 7 天需要重新安装一次。
+
+**Android**：8 或更高版本。在手机上从[最新发布](https://github.com/HenryCooper86/vpn-sync/releases/latest)下载 `VPN-Sync-….apk` 并打开；Android 会询问一次是否允许从浏览器或"文件"安装。之后的更新可以直接覆盖安装。
+
+**Windows**：10 或更高版本，x64，下载 `VPN-Sync-…-windows-x64.msi`。它没有签名，SmartScreen 会提示：点 **更多信息 → 仍要运行**。
+
+**Linux** 应用，x64 或 arm64：`VPN-Sync-…-linux-….deb`（Debian、Ubuntu）或 `.rpm`（Fedora、RHEL 等），其他发行版用 `.tar.gz`：解压后运行 `vpn-sync-app/bin/vpn-sync-app`。它能读取你的 `vpn-sync` 命令已有的服务器（**文件 → 这台电脑的 vpn-sync…**）。
+
+服务器可以通过 `.vpnsync` 文件导入：Mac 可以导出它（**设置 → iPhone → 为 iPhone 导出…**），电脑上的这个应用也可以（**文件 → 为手机导出…**）；也可以用 **添加服务器…** 输入地址和密钥。服务器上的工具需要从 Mac 安装，或用 `vpn-sync server install` 安装。
 
 **服务器**：Ubuntu 22.04 至 26.04、Debian 12 或 13、AlmaLinux、Rocky Linux 或 CentOS Stream 9 或 10，或 Fedora，需有 SSH 和 `sudo`。所需工具由 Mac 安装。
 
