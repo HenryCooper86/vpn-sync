@@ -8264,6 +8264,16 @@
         }
       }
     },
+    "From this device's network": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这台设备的网络"
+          }
+        }
+      }
+    },
     "From this iPhone to %@ over its current connection (through the VPN if one is on). Uses about 10 MB down and 5 MB up.": {
       "localizations": {
         "zh-Hans": {
@@ -16472,6 +16482,16 @@
         }
       }
     },
+    "Share": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享"
+          }
+        }
+      }
+    },
     "Share %@": {
       "localizations": {
         "zh-Hans": {
@@ -19373,6 +19393,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这个二维码包含设备的私钥，请不要分享。"
+          }
+        }
+      }
+    },
+    "This device checks when you open a server. The Mac checks every 5 minutes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备会在你打开服务器时检查。Mac 每 5 分钟检查一次。"
           }
         }
       }
