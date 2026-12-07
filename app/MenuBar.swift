@@ -137,9 +137,10 @@ struct MenuBarPanel: View {
                     VStack(spacing: 10) {
                         ForEach(m.servers, id: \.self) { s in serverCard(s) }
                     }
+                    .frame(maxWidth: .infinity)
                 }
                 .scrollIndicators(.never)
-                .frame(maxHeight: 460)
+                .frame(maxWidth: .infinity, maxHeight: 460)
                 .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
@@ -389,6 +390,7 @@ private extension MenuBarPanel {
             }
             PanelLimits(m: m, server: s) { showMainWindow(openWindow) }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .glassPanel(16)
     }
@@ -437,7 +439,7 @@ private extension MenuBarPanel {
     }
 }
 
-/// A server's listening ports on its menu bar card: small chips, wrapping to a second line if needed.
+/// A server's listening ports on its menu bar card: small chips, wrapping across as many lines as needed.
 struct PanelPorts: View {
     let ports: [ServerPort]
     let server: String
@@ -445,18 +447,14 @@ struct PanelPorts: View {
         ports.listed.compactMap { v in ports.text(v).map { (portLabel(v), $0) } }
     }
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) { chips }
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) { ForEach(items.prefix(2), id: \.0) { chip($0.0, $0.1) } }
-                HStack(spacing: 6) { ForEach(items.dropFirst(2), id: \.0) { chip($0.0, $0.1) } }
-            }
+        ChipFlowLayout(spacing: 6, lineSpacing: 4) {
+            ForEach(items, id: \.0) { chip($0.0, $0.1) }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .help("Ports \(server) listens on; its firewall must allow them. Each device line shows the device's own address and port.")
         .accessibilityElement(children: .combine)
         .accessibilityLabel(String(localized: "Ports: \(items.map { "\($0.0) \($0.1)" }.joined(separator: clauseSep))"))
     }
-    @ViewBuilder private var chips: some View { ForEach(items, id: \.0) { chip($0.0, $0.1) } }
     private func chip(_ label: String, _ value: String) -> some View {
         HStack(spacing: 4) {
             Text(label).foregroundStyle(.secondary)
@@ -466,6 +464,41 @@ struct PanelPorts: View {
         .lineLimit(1).fixedSize()
         .padding(.horizontal, 7).padding(.vertical, 3)
         .background(.secondary.opacity(0.12), in: Capsule())
+    }
+}
+
+/// Horizontal wrapping layout so any number of port chips stay strictly within the panel width.
+private struct ChipFlowLayout: Layout {
+    var spacing: CGFloat = 6
+    var lineSpacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxW = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, usedW: CGFloat = 0
+        for sub in subviews {
+            let s = sub.sizeThatFits(.unspecified)
+            if x > 0 && x + s.width > maxW {
+                x = 0; y += rowH + lineSpacing; rowH = 0
+            }
+            usedW = max(usedW, x + s.width)
+            x += s.width + spacing
+            rowH = max(rowH, s.height)
+        }
+        let width = maxW.isFinite ? min(maxW, usedW) : usedW
+        return CGSize(width: width, height: y + rowH)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowH: CGFloat = 0
+        for sub in subviews {
+            let s = sub.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + s.width > bounds.maxX {
+                x = bounds.minX; y += rowH + lineSpacing; rowH = 0
+            }
+            sub.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+            x += s.width + spacing
+            rowH = max(rowH, s.height)
+        }
     }
 }
 
