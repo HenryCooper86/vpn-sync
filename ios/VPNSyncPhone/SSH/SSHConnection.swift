@@ -88,27 +88,59 @@ final class SSHConnection: @unchecked Sendable {
         }
     }
 
+    /// The sockets one connect has made so far (one per address it tries), so that giving up on it
+    /// closes them at once instead of leaving them to the connect timeout.
+    private final class Sockets: @unchecked Sendable {
+        private let state = OSAllocatedUnfairLock(initialState: (cancelled: false, open: [Channel]()))
+        /// false: the connect was given up on already, so this socket isn't to be used.
+        func add(_ ch: Channel) -> Bool {
+            state.withLockUnchecked { s in
+                if s.cancelled { return false }
+                s.open.append(ch); return true
+            }
+        }
+        func cancel() -> [Channel] {
+            state.withLockUnchecked { s in
+                s.cancelled = true
+                defer { s.open = [] }
+                return s.open
+            }
+        }
+    }
+
+    /// Cancelling it gives up at once, in the middle of the TCP connect or the login: what it opened is closed.
     static func connect(_ e: SSHEndpoint, timeout: TimeAmount = .seconds(12)) async throws -> SSHConnection {
         let checks = Checks()
         let handler = try sshHandler(e, checks: checks), ear = Ear()
+        let sockets = Sockets()
         let bootstrap = ClientBootstrap(group: group)
             .connectTimeout(timeout)
             .channelOption(ChannelOptions.socketOption(.so_keepalive), value: 1)
             .channelInitializer { ch in
-                ch.eventLoop.makeCompletedFuture {
+                // (before the socket connects: closing it then fails the connect at once)
+                guard sockets.add(ch) else { return ch.eventLoop.makeFailedFuture(CancellationError()) }
+                return ch.eventLoop.makeCompletedFuture {
                     try ch.pipeline.syncOperations.addHandlers([ear, handler(ch.allocator), ErrorSink()])
                 }
             }
         do {
             let fut = bootstrap.connect(host: e.host, port: e.port)
+            // answers as soon as it's cancelled, even while the name is still being looked up
+            let answer = fut.eventLoop.makePromise(of: Channel.self)
+            fut.cascade(to: answer)
             let ch = try await withTaskCancellationHandler {
-                try await fut.get()
+                try await answer.futureResult.get()
             } onCancel: {
+                answer.fail(CancellationError())
+                for s in sockets.cancel() { s.close(promise: nil) }
                 fut.whenSuccess { $0.close(promise: nil) }
             }
             if Task.isCancelled { ch.close(promise: nil); throw CancellationError() }
             return try await ready(ch, jump: nil, port: e.port, checks: checks, ear: ear, timeout: timeout)
-        } catch { throw checks.explain(error) }
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            throw checks.explain(error)
+        }
     }
 
     /// Connects to `e` (a private address) through an open connection to a jump server.
@@ -123,7 +155,10 @@ final class SSHConnection: @unchecked Sendable {
                 try ch.pipeline.syncOperations.addHandlers([DataToBuffer(), ear, handler(ch.allocator), ErrorSink()])
             }
             return try await ready(ch, jump: jump, port: e.port, checks: checks, ear: ear, timeout: timeout)
-        } catch { throw checks.explain(error) }
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            throw checks.explain(error)
+        }
     }
 
     private static func sshHandler(_ e: SSHEndpoint, checks: Checks) throws -> @Sendable (ByteBufferAllocator) -> NIOSSHHandler {
@@ -136,11 +171,13 @@ final class SSHConnection: @unchecked Sendable {
         }
     }
 
-    /// Waits until the session is authenticated (an exec of `true` succeeds); closes it otherwise.
+    /// Waits until the session is authenticated (an exec of `true` succeeds); closes it otherwise, and when
+    /// it's cancelled (opening the channel and the command both stop at once for that).
     private static func ready(_ ch: Channel, jump: SSHConnection?, port: Int, checks: Checks, ear: Ear, timeout: TimeAmount) async throws -> SSHConnection {
         let c = SSHConnection(channel: ch, jump: jump, port: port, checks: checks, ear: ear)
         do {
             let r = try await c.run("true", timeout: timeout)
+            try Task.checkCancellation()                       // given up on while it logged in
             if r.code < 0 { throw SSHError.closed }          // it went away after the login
             if r.code != 0 { throw SSHError.authFailed }
             return c

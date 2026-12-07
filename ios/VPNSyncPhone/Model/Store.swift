@@ -238,17 +238,22 @@ final class Store: ObservableObject {
         guard !locked, !ended else { throw SSHError.closed }
         if let c = connections[name], c.isActive { return c }
         if let t = connecting[name] {
-            let c = try await t.value
+            let c = try await Self.opened(t)
             guard !locked, !ended, c.isActive else { throw SSHError.closed }
             return c
         }
         let t = Task { try await self.open(name) }
         connecting[name] = t
         defer { if connecting[name] == t { connecting[name] = nil } }
-        let c = try await t.value
+        let c = try await Self.opened(t)
         guard !locked, !ended, connecting[name] == t else { c.close(); throw SSHError.closed }      // disconnected meanwhile
         connections[name] = c
         return c
+    }
+
+    /// A connection being made; one that was given up on (disconnect) is "closed" for whoever waited for it.
+    private static func opened(_ t: Task<SSHConnection, Error>) async throws -> SSHConnection {
+        do { return try await t.value } catch is CancellationError where !Task.isCancelled { throw SSHError.closed }
     }
 
     /// Closes a server's connection, and gives up on one still being made.
@@ -310,47 +315,29 @@ final class Store: ObservableObject {
         }
         // Staggered parallel dialing (Happy-Eyeballs style): start preferred candidate immediately,
         // launch each fallback 2.5 s later if none has succeeded yet; first authenticated connection wins.
-        return try await withThrowingTaskGroup(of: Result<SSHConnection, Error>.self) { group in
-            for (idx, cand) in candidates.enumerated() {
-                let delayNs = UInt64(idx) * 2_500_000_000
-                group.addTask {
-                    if delayNs > 0 {
-                        do { try await Task.sleep(nanoseconds: delayNs) }
-                        catch { return .failure(CancellationError()) }
-                    }
-                    do {
-                        let c = try await self.dialOne(s, host: cand.host, port: cand.port, key: key, through: jump, timeoutSeconds: timeoutSeconds)
-                        if Task.isCancelled { c.close(); return .failure(CancellationError()) }
-                        return .success(c)
-                    } catch {
-                        return .failure(error)
-                    }
+        // It answers as soon as one has logged in: the others are cancelled (which closes what they opened at
+        // once) and not waited for, and one that still logs in after that is closed.
+        let race = DialRace(attempts: candidates.count)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<SSHConnection, Error>) in
+                race.start(cont)
+                for (idx, cand) in candidates.enumerated() {
+                    let delayNs = UInt64(idx) * 2_500_000_000
+                    race.add(Task {
+                        if delayNs > 0 {
+                            do { try await Task.sleep(nanoseconds: delayNs) }
+                            catch { race.failed(CancellationError()); return }
+                        }
+                        do {
+                            race.won(try await self.dialOne(s, host: cand.host, port: cand.port, key: key, through: jump, timeoutSeconds: timeoutSeconds))
+                        } catch {
+                            race.failed(error)
+                        }
+                    })
                 }
             }
-            var firstError: Error?
-            var lastError: Error = SSHError.closed
-            while let res = try await group.next() {
-                switch res {
-                case .success(let conn):
-                    group.cancelAll()
-                    return conn
-                case .failure(SSHError.hostKeyMismatch):
-                    group.cancelAll()
-                    throw SSHError.hostKeyMismatch
-                case .failure(SSHError.authFailed):
-                    group.cancelAll()
-                    throw SSHError.authFailed
-                case .failure(SSHError.badPinnedKey):
-                    group.cancelAll()
-                    throw SSHError.badPinnedKey
-                case .failure(is CancellationError):
-                    continue
-                case .failure(let err):
-                    if firstError == nil { firstError = err }
-                    lastError = err
-                }
-            }
-            throw firstError ?? lastError
+        } onCancel: {
+            race.cancel()
         }
     }
 
@@ -369,6 +356,9 @@ final class Store: ObservableObject {
         } catch SSHError.hostKeyMismatch {
             Log.ssh.error("host key of \(s.name, privacy: .private) doesn't match the pinned one, by \(way, privacy: .public), port \(p, privacy: .public): not connecting")
             throw SSHError.hostKeyMismatch
+        } catch where Task.isCancelled {
+            Log.ssh.info("stopped connecting to \(s.name, privacy: .private) by \(way, privacy: .public), \(which, privacy: .public) \(p, privacy: .public): another way answered first, or it was given up on")
+            throw CancellationError()
         } catch {
             Log.ssh.error("couldn't connect to \(s.name, privacy: .private) by \(way, privacy: .public), \(which, privacy: .public) \(p, privacy: .public): \(Log.kind(error), privacy: .public)")
             throw error
@@ -775,5 +765,82 @@ final class Store: ObservableObject {
             let a = l.limitAttention
             return (acc.0 + a.paused, acc.1 + a.near)
         }
+    }
+}
+
+/// The attempts of one staggered dial. The first to log in answers; the others are cancelled then. One that
+/// still logs in after the answer (or after the dial was given up on) is closed, so no session is left open.
+/// A host key or key that's refused answers at once too.
+private final class DialRace: @unchecked Sendable {
+    typealias Answer = CheckedContinuation<SSHConnection, Error>
+    private struct State {
+        var answer: Answer?
+        var attempts: [Task<Void, Never>] = []
+        var over = false
+        var left: Int
+        var error: Error?
+    }
+    private let state: OSAllocatedUnfairLock<State>
+
+    init(attempts: Int) { state = OSAllocatedUnfairLock(uncheckedState: State(left: attempts)) }
+
+    func start(_ c: Answer) {
+        let cancelled = state.withLockUnchecked { s in
+            if s.over { return true }
+            s.answer = c
+            return false
+        }
+        if cancelled { c.resume(throwing: CancellationError()) }
+    }
+
+    func add(_ t: Task<Void, Never>) {
+        let over = state.withLockUnchecked { s in
+            if !s.over { s.attempts.append(t) }
+            return s.over
+        }
+        if over { t.cancel() }
+    }
+
+    func won(_ c: SSHConnection) {
+        let (answer, others) = state.withLockUnchecked { s -> (Answer?, [Task<Void, Never>]) in
+            s.left -= 1
+            return s.over ? (nil, []) : Self.finish(&s)
+        }
+        guard let answer else { c.close(); return }      // too late: another one answered, or the dial was given up on
+        for t in others { t.cancel() }
+        answer.resume(returning: c)
+    }
+
+    func failed(_ e: Error) {
+        let refused: Bool
+        switch e {
+        case SSHError.hostKeyMismatch, SSHError.authFailed, SSHError.badPinnedKey: refused = true
+        default: refused = false
+        }
+        let (answer, others, error) = state.withLockUnchecked { s -> (Answer?, [Task<Void, Never>], Error) in
+            s.left -= 1
+            if s.over { return (nil, [], e) }
+            if !refused, !(e is CancellationError), s.error == nil { s.error = e }
+            guard refused || s.left == 0 else { return (nil, [], e) }
+            let (a, o) = Self.finish(&s)
+            return (a, o, refused ? e : s.error ?? SSHError.closed)
+        }
+        for t in others { t.cancel() }
+        answer?.resume(throwing: error)
+    }
+
+    /// The dial itself was cancelled.
+    func cancel() {
+        let (answer, others) = state.withLockUnchecked { s -> (Answer?, [Task<Void, Never>]) in
+            s.over ? (nil, []) : Self.finish(&s)
+        }
+        for t in others { t.cancel() }
+        answer?.resume(throwing: CancellationError())
+    }
+
+    private static func finish(_ s: inout State) -> (Answer?, [Task<Void, Never>]) {
+        s.over = true
+        defer { s.answer = nil; s.attempts = [] }
+        return (s.answer, s.attempts)
     }
 }
