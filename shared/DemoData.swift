@@ -136,10 +136,17 @@ enum DemoData {
             out += ["PORT\topenvpn\ttcp\t443", "PORT\twireguard\tudp\t51820"]
             if s.name == "Tokyo" { out += ["PORT\treality\ttcp\t8443", "PORT\thysteria2\tudp\t8444"] }
             out.append("PORT\tssh\ttcp\t22")
-            out += usage(name, at: now)
-            let today = s.devices.reduce(0.0) { $0 + Double(deviceCounter($1, up: false, at: t) + deviceCounter($1, up: true, at: t)) } + 7.2e9
-            let month = today + s.devices.reduce(0.0) { $0 + $1.monthMB * 1_048_576 }
-            out.append("TOTALS\tens5\t\(Int64(today * 0.52))\t\(Int64(today * 0.48))\t\(Int64(month * 0.52))\t\(Int64(month * 0.48))")
+            let u = usage(name, at: now)
+            out += u
+            // each way through the network card: what the VPNs counted, plus the server's own (updates, DNS, other
+            // services), so that Traffic shows a slice of "Other"
+            var countedToday = 0.0, countedMonth = 0.0
+            for l in u where l.hasPrefix("USAGE\t") {
+                let f = l.components(separatedBy: "\t")
+                countedToday += (Double(f[2]) ?? 0) + (Double(f[3]) ?? 0); countedMonth += (Double(f[4]) ?? 0) + (Double(f[5]) ?? 0)
+            }
+            let today = countedToday * 1.12, month = countedMonth * 1.12
+            out.append("TOTALS\tens5\t\(Int64(today * 1.01))\t\(Int64(today))\t\(Int64(month * 1.01))\t\(Int64(month))")
             let cal = Calendar(identifier: .gregorian)
             let f = DateFormatter(); f.calendar = cal; f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
             for k in stride(from: 29, through: 0, by: -1) {
