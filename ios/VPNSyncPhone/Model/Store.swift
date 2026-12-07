@@ -268,7 +268,7 @@ final class Store: ObservableObject {
         let key = try OpenSSHKey.ed25519(fromPEM: pem)
         var lastError: Error = SSHError.closed
         if let (j, ip) = ServerList.jump(for: name, in: servers) {
-            for again in [false, true] {
+            jumping: for again in [false, true] {
                 do {
                     let via = try await connection(j)
                     do {
@@ -281,11 +281,11 @@ final class Store: ObservableObject {
                 } catch let e as SSHError {
                     switch e {
                     case .hostKeyMismatch, .authFailed, .badPinnedKey: throw e
-                    default: lastError = e; break
+                    default: lastError = e; break jumping      // (a plain break would only leave the switch)
                     }
                 } catch is CancellationError {
                     throw CancellationError()
-                } catch { lastError = error; break }
+                } catch { lastError = error; break jumping }
             }
         }
         let net = await networkName()
