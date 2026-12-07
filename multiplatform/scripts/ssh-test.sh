@@ -1,7 +1,7 @@
 #!/bin/bash
 # The SSH layer (local.vpnsync.ssh) against real OpenSSH servers: two small sshd containers (Alpine, keys only) on a
-# private Docker network, "jump" reachable from here and "target" only through it, then SSHIntegrationTest with their
-# addresses and keys, then the containers go. Needs Docker (OrbStack: `orbctl start`).
+# private Docker network, "jump" reachable from here and "target" only through it, then SSHIntegrationTest and the
+# store's StoreIntegrationTest with their addresses and keys, then the containers go. Needs Docker (OrbStack: `orbctl start`).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -72,6 +72,9 @@ export VPNSYNC_SSH_JUMP_CONTAINER=$jump
 export VPNSYNC_SSH_TARGET_CONTAINER=$target
 
 echo "jump 127.0.0.1:$port, target $target_ip (through the jump only)"
-(cd "$PWD" && ./gradlew --console=plain --no-configuration-cache :shared:desktopTest --tests 'local.vpnsync.ssh.SSHIntegrationTest' --rerun "$@")
-results=shared/build/test-results/desktopTest/TEST-local.vpnsync.ssh.SSHIntegrationTest.xml
-[ -f "$results" ] && grep -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' "$results" | head -1
+(cd "$PWD" && ./gradlew --console=plain --no-configuration-cache :shared:desktopTest --tests 'local.vpnsync.ssh.SSHIntegrationTest' \
+    --tests 'local.vpnsync.store.StoreIntegrationTest' --rerun "$@")
+for t in ssh.SSHIntegrationTest store.StoreIntegrationTest; do
+    results=shared/build/test-results/desktopTest/TEST-local.vpnsync.$t.xml
+    [ -f "$results" ] && echo "$t: $(grep -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' "$results" | head -1)"
+done
