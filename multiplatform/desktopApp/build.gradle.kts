@@ -24,6 +24,7 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "local.vpnsync.desktop.MainKt"
+        jvmArgs += "-Dvpnsync.version=$vpnSyncVersion"
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage)
             packageName = "VPN Sync"

@@ -36,7 +36,10 @@ class StringsTest {
         Strings.language = Strings.Language.System
     }
 
-    /** Every tr("…") in the Kotlin code has its Chinese in the catalog, so the apps can't drift apart. */
+    /**
+     * Every tr("…") in the Kotlin code has its Chinese in the catalog, so the apps can't drift apart; or is there on
+     * purpose with no translation, which the Apple apps show as it is.
+     */
     @Test fun everyStringHasChinese() {
         val call = Regex("""\btr\(\s*"((?:[^"\\]|\\.)*)"""")
         val missing = mutableListOf<String>()
@@ -45,7 +48,9 @@ class StringsTest {
             .forEach { f ->
                 for (m in call.findAll(f.readText())) {
                     val key = m.groupValues[1].replace("\\\"", "\"").replace("\\n", "\n").replace("\\$", "$").replace("\\\\", "\\")
-                    if (zh(key) == null) missing += "${f.name}: $key"
+                    // (a key the catalog has with no translations at all — "VPN Sync", "MB/s" — is the same in Chinese, as in the Apple apps)
+                    val same = (catalog[key] as? JsonObject)?.let { it["localizations"] == null } == true
+                    if (zh(key) == null && !same) missing += "${f.name}: $key"
                 }
             }
         assertTrue(missing.isEmpty(), "No Chinese in shared/Localizable.xcstrings for:\n" + missing.joinToString("\n"))

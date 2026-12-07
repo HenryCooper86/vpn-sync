@@ -32,7 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,8 +66,7 @@ import androidx.compose.foundation.clickable
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ServersList(store: Store, selected: String?, onOpen: (String) -> Unit) {
-    // the language is read here, so a change in Settings draws the whole list again
-    key(store.language) {
+    run {
         val sheets = LocalSheets.current
         val scope = rememberCoroutineScope()
         var refreshing by remember { mutableStateOf(false) }

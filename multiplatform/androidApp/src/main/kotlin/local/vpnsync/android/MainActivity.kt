@@ -30,6 +30,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         val platform = platform()
         Strings.systemIsChinese = platform.systemIsChinese
+        local.vpnsync.platform.AppInfo.version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
         platform.bridge.attach(this)
 
         // nothing is drawn until the words are there (a few milliseconds, once for the process)

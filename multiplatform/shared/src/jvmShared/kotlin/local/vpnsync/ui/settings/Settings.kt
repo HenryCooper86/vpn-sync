@@ -41,7 +41,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,6 +64,7 @@ import kotlinx.coroutines.launch
 import local.vpnsync.Strings
 import local.vpnsync.cloud.CloudProvider
 import local.vpnsync.store.Store
+import local.vpnsync.platform.AppInfo
 import local.vpnsync.store.awsKey
 import local.vpnsync.store.hasToken
 import local.vpnsync.store.openImport
@@ -102,8 +102,7 @@ internal fun Store.hasLocalVpnSync(): Boolean = platform.os != "android" && Loca
 
 @Composable
 internal fun SettingsContent(store: Store) {
-    // the language is read here, so choosing one draws this page again in it
-    key(store.language) {
+    run {
         val sheets = LocalSheets.current
         Column {
             ServersSection(store, sheets)
@@ -163,6 +162,9 @@ internal fun SettingsContent(store: Store) {
                         when (it) { Strings.Language.System -> tr("System"); Strings.Language.English -> "English"; Strings.Language.Chinese -> "中文" }
                     }) { store.language = it }
                 }
+            }
+            if (AppInfo.version.isNotEmpty()) Section {
+                SettingsRow(tr("Version"), trailing = { Text(AppInfo.version, color = MaterialTheme.colorScheme.onSurfaceVariant) })
             }
         }
     }
@@ -303,7 +305,7 @@ internal fun ImportContent(model: ImportModel, onDone: () -> Unit) {
 /** No servers yet: what the app is, and the ways to get servers in. */
 @Composable
 fun WelcomeScreen(store: Store) {
-    key(store.language) {
+    run {
         val sheets = LocalSheets.current
         Backdrop {
             Column(

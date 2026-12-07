@@ -1,5 +1,8 @@
 package local.vpnsync
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -15,9 +18,10 @@ object Strings {
 
     private var zh: Map<String, String> = emptyMap()
     /** Set by Settings; System follows the device. */
-    var language: Language = Language.System
+    /** Compose state: changing it redraws every screen that shows text. */
+    var language: Language by mutableStateOf(Language.System)
     /** The device's language, set at start by the platform (true for zh, zh-Hans, zh-CN…). */
-    var systemIsChinese: Boolean = false
+    var systemIsChinese: Boolean by mutableStateOf(false)
 
     val chinese: Boolean get() = when (language) {
         Language.System -> systemIsChinese

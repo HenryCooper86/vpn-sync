@@ -37,6 +37,7 @@ fun main(args: Array<String>) {
     val platform = if (demo) demoPlatform() else DesktopPlatform()
     Platforms.current = platform
     Strings.systemIsChinese = platform.systemIsChinese
+    local.vpnsync.platform.AppInfo.version = System.getProperty("vpnsync.version").orEmpty()
     local.vpnsync.ui.settings.LocalImport.scan = { local.vpnsync.platform.LocalVpnSync.scan().map { local.vpnsync.ui.settings.LocalServerRow(it.name, it.server, it.problem) } }
     runBlocking { Strings.load() }
     // Windows' file choosers (folders) look like the system's; Linux keeps Swing's own, without GTK's quirks
