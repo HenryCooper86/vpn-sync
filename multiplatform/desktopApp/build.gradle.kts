@@ -39,14 +39,18 @@ compose.desktop {
     }
 }
 
-// The .deb's install and removal scripts, made to go on where a menu entry can't be added (desktopApp/linux/fix-deb.sh).
-tasks.matching { it.name == "packageDeb" || it.name == "packageReleaseDeb" }.configureEach {
-    val debs = layout.buildDirectory.dir(if (name == "packageDeb") "compose/binaries/main/deb" else "compose/binaries/main-release/deb")
-    val script = file("linux/fix-deb.sh")
-    doLast {
-        debs.get().asFile.listFiles { f -> f.name.endsWith(".deb") }.orEmpty().forEach { deb ->
-            val code = ProcessBuilder("bash", script.path, deb.path).inheritIO().start().waitFor()
-            if (code != 0) throw GradleException("fix-deb.sh failed for ${deb.name}")
+// The .deb's and .rpm's install and removal scripts, made to go on where a menu entry can't be added
+// (desktopApp/linux/fix-deb.sh and fix-rpm.sh).
+for ((kind, release) in listOf("Deb" to false, "Deb" to true, "Rpm" to false, "Rpm" to true)) {
+    tasks.matching { it.name == "package${if (release) "Release" else ""}$kind" }.configureEach {
+        val dir = layout.buildDirectory.dir("compose/binaries/${if (release) "main-release" else "main"}/${kind.lowercase()}")
+        val script = file("linux/fix-${kind.lowercase()}.sh")
+        val ext = ".${kind.lowercase()}"
+        doLast {
+            dir.get().asFile.listFiles { f -> f.name.endsWith(ext) }.orEmpty().forEach { pkg ->
+                val code = ProcessBuilder("bash", script.path, pkg.path).inheritIO().start().waitFor()
+                if (code != 0) throw GradleException("${script.name} failed for ${pkg.name}")
+            }
         }
     }
 }
