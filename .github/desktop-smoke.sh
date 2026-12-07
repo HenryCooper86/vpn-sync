@@ -16,8 +16,12 @@ shot() {
         import -window root "$out/$1.png"
     fi
 }
+started=()
 stop_all() {
-    if [ "$RUNNER_OS" = Windows ]; then taskkill //F //IM "VPN Sync.exe" > /dev/null 2>&1; else pkill -f vpn-sync-app; fi
+    # (by what was started here: a name to match would match this script's own command line too)
+    if [ "$RUNNER_OS" = Windows ]; then taskkill //F //IM "VPN Sync.exe" > /dev/null 2>&1; fi
+    for p in "${started[@]}"; do kill "$p" 2> /dev/null; done
+    started=()
     sleep 3
 }
 alive() { kill -0 "$1" 2> /dev/null; }
@@ -25,6 +29,7 @@ alive() { kill -0 "$1" 2> /dev/null; }
 echo "--- the demo"
 "$app" --demo > "$out/demo.log" 2>&1 &
 demo=$!
+started+=("$demo")
 sleep 40
 alive "$demo" || fail "the app with the demo servers ended by itself: see demo.log"
 shot demo
@@ -33,9 +38,11 @@ stop_all
 echo "--- one copy at a time"
 "$app" > "$out/first.log" 2>&1 &
 first=$!
+started+=("$first")
 sleep 30
 alive "$first" || fail "the app ended by itself: see first.log"
 "$app" > "$out/second.log" 2>&1 &
+started+=("$!")
 sleep 20
 shot second-copy
 grep -q "VPN Sync is already open." "$out/second.log" || fail "a second copy wasn't turned away: see second.log"

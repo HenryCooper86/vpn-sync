@@ -122,7 +122,7 @@ servers, ported, with no network: for pictures and for the UI tests.
 
 From the GitHub release: the APK (Android asks to allow installs from the browser or Files), the `.msi` (Windows
 SmartScreen warns, since it isn't signed; More info → Run anyway), the `.deb`, `.rpm` or the `.tar.gz` (unpack, run
-`vpn-sync-app/bin/vpn-sync-app`). One SHA256SUMS covers every file of the release. The version is the Mac app's
+`vpn-sync-app/vpn-sync-app`). One SHA256SUMS covers every file of the release. The version is the Mac app's
 (`app/Info.plist`); the Gradle build reads it there.
 
 The APK is signed with VPN Sync's own release key so updates install over the old version. The key lives in the

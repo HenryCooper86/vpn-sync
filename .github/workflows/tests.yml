@@ -93,7 +93,7 @@ jobs:
         working-directory: multiplatform
         run: |
           if [ "$RUNNER_OS" = Windows ]; then ./gradlew --console=plain :desktopApp:packageMsi
-          else ./gradlew --console=plain :desktopApp:packageDeb :desktopApp:packageRpm; fi
+          else ./gradlew --console=plain :desktopApp:packageDeb :desktopApp:packageRpm :desktopApp:createDistributable; fi
       - name: Installed, and opened
         run: |
           out=multiplatform/desktopApp/build/compose/binaries/main
@@ -112,7 +112,14 @@ jobs:
             sudo rpm -i --nodeps "$out"/rpm/*.rpm && sudo rpm -e vpn-sync-app
             dpkg-deb --ctrl-tarfile "$out"/deb/*.deb | tar -xO ./postinst | grep -n xdg
             sudo apt-get install -y -q "./$(ls "$out"/deb/*.deb)"
-            xvfb-run -a -s "-screen 0 1440x900x24" .github/desktop-smoke.sh /opt/vpn-sync-app/bin/vpn-sync-app smoke
+            ls -l /opt/vpn-sync-app/bin
+            app=$(find /opt/vpn-sync-app/bin -maxdepth 1 -type f -perm -u+x | head -n 1)
+            xvfb-run -a -s "-screen 0 1440x900x24" .github/desktop-smoke.sh "$app" smoke
+            # the .tar.gz, as the release makes it: vpn-sync-app/vpn-sync-app is the program
+            .github/linux-tarball.sh "$out/app" "$RUNNER_TEMP/app.tar.gz"
+            mkdir "$RUNNER_TEMP/unpacked" && tar -xzf "$RUNNER_TEMP/app.tar.gz" -C "$RUNNER_TEMP/unpacked"
+            [ -x "$RUNNER_TEMP/unpacked/vpn-sync-app/vpn-sync-app" ] && [ "$(readlink -f "$RUNNER_TEMP/unpacked/vpn-sync-app/vpn-sync-app")" = "$(readlink -f "$RUNNER_TEMP/unpacked/vpn-sync-app/bin/$(basename "$app")")" ] \
+              || { echo "::error::the .tar.gz's vpn-sync-app/vpn-sync-app isn't the program"; ls -lR "$RUNNER_TEMP/unpacked" | head -n 20; exit 1; }
             sudo apt-get remove -y -q vpn-sync-app
             [ ! -e /opt/vpn-sync-app ] || { echo "::error::the .deb's removal left /opt/vpn-sync-app"; exit 1; }
           fi

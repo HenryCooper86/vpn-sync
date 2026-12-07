@@ -192,8 +192,8 @@ jobs:
           mkdir release
           cp "$out"/deb/*.deb "release/VPN-Sync-$version-linux-$ARCH.deb"
           cp "$out"/rpm/*.rpm "release/VPN-Sync-$version-linux-$ARCH.rpm"
-          # (the app folder as it is, for systems without dpkg or rpm: unpack and run bin/vpn-sync-app)
-          tar -czf "release/VPN-Sync-$version-linux-$ARCH.tar.gz" -C "$out/app" vpn-sync-app
+          # (the app folder as it is, for systems without dpkg or rpm: unpack and run vpn-sync-app/vpn-sync-app)
+          .github/linux-tarball.sh "$out/app" "release/VPN-Sync-$version-linux-$ARCH.tar.gz"
           dpkg-deb --info "release/VPN-Sync-$version-linux-$ARCH.deb" | head -n 12
           gh release upload "$TAG" release/VPN-Sync-* --clobber --repo "$GITHUB_REPOSITORY"
 

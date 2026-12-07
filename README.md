@@ -181,7 +181,7 @@ once to allow installs from the browser or Files. Updates install over it.
 Run anyway**.
 
 **Linux** app, x64 or arm64: `VPN-Sync-…-linux-….deb` (Debian, Ubuntu) or `.rpm` (Fedora, RHEL and the like), or
-the `.tar.gz` for any other: unpack it and run `vpn-sync-app/bin/vpn-sync-app`. It reads the servers your
+the `.tar.gz` for any other: unpack it and run `vpn-sync-app/vpn-sync-app`. It reads the servers your
 `vpn-sync` command already has (**File → This Computer's vpn-sync…**).
 
 The servers come in by a `.vpnsync` file, which the Mac exports (**Settings → iPhone → Export for iPhone…**) and
