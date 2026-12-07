@@ -121,6 +121,7 @@ A review of this release before it went out found these, and they are fixed:
 - With ufw, closing a port could delete a rule of your own for the same port.
 - The Mac said a port "answers again" when it had never said it stopped answering.
 - `vpn-sync sub unput` was offered by completion but never worked; it's gone from completion.
+- In Chinese, the Security Audit's findings and Link quality's retransmit figure were in English.
 
 **Tests**
 - New: the web page (`tests/test_webpanel.py`), guest passes and pauses until the next month on the command line
