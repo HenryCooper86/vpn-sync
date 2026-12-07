@@ -27,6 +27,7 @@ UNITS="vpn-endpoint-sync.service vpn-endpoint-sync.timer vpn-usage.service vpn-u
 STATE=/var/lib/vpn-sync USAGE_DIR=/var/lib/vpn-sync/usage ETC=/etc/vpn-sync
 POLICY="limits paused expiry people plimits pexpiry hours caps allow"      # *.tsv in USAGE_DIR: what pauses and caps devices
 PROBES="VPNSYNC_PROBE VPNSYNC_PROBE_IPHONE"
+HARDENING="/etc/ssh/sshd_config.d/00-vpnsync-hardening.conf /etc/ssh/sshd_config.d/99-vpnsync-hardening.conf"     # (vpn-audit --harden)
 
 dry=0 addons=0
 for a in "$@"; do
@@ -43,6 +44,7 @@ units_here() { local u; for u in $UNITS; do [[ -e "$SYSD/$u" ]] && echo "$u"; do
 tsv_names() { [[ -s "$USAGE_DIR/$1.tsv" ]] && cut -f1 "$USAGE_DIR/$1.tsv" | sort -u | paste -sd, - | sed 's/,/, /g'; return 0; }
 caps_names() { [[ -s "$USAGE_DIR/caps.tsv" ]] && awk -F'\t' '$2 > 0 || $3 > 0 {print $1}' "$USAGE_DIR/caps.tsv" | sort -u | paste -sd, - | sed 's/,/, /g'; return 0; }
 probe_marks() { local m; for m in $PROBES; do grep -qxF "# $m" "$WG_CONF" 2>/dev/null && echo "$m"; done; return 0; }
+hardening_files() { local f; for f in $HARDENING; do [[ ! -f "$f" ]] || echo "$f"; done; return 0; }
 ssh2_on() { [[ -d "$SSH2_DIR" || -e "$SYSD/vpnsync-ssh.service" ]]; }
 sub_here() { [[ -d "$SUB_DIR" || -d /var/lib/vpn-sync-sub || -e "$SYSD/vpnsync-sub.service" ]]; }
 reality_name() { have_reality && echo "VLESS + Reality"; return 0; }
@@ -82,6 +84,7 @@ plan() {
 	n=$(ddns_name)
 	[[ -z "$n" ]] || echo "  dynamic DNS: the profiles keep $n, and nothing moves it to a new IP any more"
 	[[ ! -f /etc/vpn-sync.conf ]] || echo "  its settings (/etc/vpn-sync.conf)"
+	[[ -z "$(hardening_files)" ]] || echo "  SSH's key-only setting from the security audit ($(hardening_files | paste -sd' ' -)): password login is as the server's own settings say"
 	if counting; then
 		if [[ $addons -eq 1 ]]; then echo "  the counter of each device's data on the sing-box add-ons"
 		else echo "  the counter of each device's data on the sing-box add-ons, and their API (they start again, for a moment)"; fi
@@ -108,7 +111,7 @@ plan() {
 lib_files() { local k; [[ -d "$LIB_DIR" ]] || return 0; k=$(keep_files); find "$LIB_DIR" -type f | while read -r f; do has_line "$f" "$k" || echo "$f"; done; }
 nothing_here() {
 	[[ -z "$(tools_here)$(units_here)$(lib_files)" && ! -d "$STATE" && ! -d /var/lib/vpn-sync-sub && ! -f /etc/vpn-sync.conf ]] && ! counting \
-		&& [[ -z "$(other_files)" ]] && ! ssh2_on && ! sub_here && [[ -z "$(probe_marks)" && ! -e "$WG_CONF.vpnsync-probe.bak" ]] \
+		&& [[ -z "$(other_files)$(hardening_files)" ]] && ! ssh2_on && ! sub_here && [[ -z "$(probe_marks)" && ! -e "$WG_CONF.vpnsync-probe.bak" ]] \
 		&& { [[ $addons -eq 0 ]] || [[ -z "$(reality_name)$(addon_names)" ]]; }
 }
 
@@ -211,6 +214,14 @@ fi
 # (the firewall rules VPN Sync's tools opened for what it turned off; nothing else's. A second SSH port that is
 # still on keeps its rule, and its keys below: it may be the only way in)
 ssh2_on || fw_close ssh2 || true
+
+# SSH's key-only setting from vpn-audit --harden: sshd goes by the server's own settings again
+if [[ -n "$(hardening_files)" ]]; then
+	# shellcheck disable=SC2086
+	rm -f $HARDENING
+	if sshd -t 2>/dev/null; then systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true; fi
+	say "  SSH's key-only setting from the security audit is gone"
+fi
 
 # its timers and settings
 for u in $UNITS; do rm -f "${SYSD:?}/$u"; done

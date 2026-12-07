@@ -3,15 +3,22 @@
 #
 # Usage:
 #   vpn-audit             prints TSV lines: AUDIT <ok|warn|fail> <id> <message>
-#   vpn-audit --harden    applies safe non-destructive hardening (permissions, SSH password off
-#                         only when authorized_keys exists), then prints the updated audit
+#   vpn-audit --harden    applies safe non-destructive hardening (takes group and other access off the
+#                         files that hold keys, tokens and passwords; SSH password login off, only when
+#                         an authorized_keys file has a key), then prints the updated audit
+#
+# Folders are never changed: /etc/vpn-sync and /var/lib/vpn-sync stay as the tools made them (the sing-box
+# add-ons run as nobody and read their settings in /etc/vpn-sync/addons). What a service reads by its group
+# (the sing-box add-ons' and Xray's settings) keeps that group.
 set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
 
 harden=0
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--harden) harden=1 ;;
-		-h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; exit 0 ;;
+		-h|--help) show_usage; exit 0 ;;
 		*) echo "usage: vpn-audit [--harden]" >&2; exit 64 ;;
 	esac
 	shift
@@ -19,23 +26,62 @@ done
 
 emit() { printf 'AUDIT\t%s\t%s\t%s\n' "$1" "$2" "$3"; }
 
-# Optional safe hardening (never locks out SSH keys)
+STATE=${VPN_AUDIT_STATE:-/var/lib/vpn-sync}
+ETC=${VPN_AUDIT_ETC:-/etc/vpn-sync}
+SSHD_D=${VPN_AUDIT_SSHD_D:-/etc/ssh/sshd_config.d}
+HARDEN_CONF="$SSHD_D/00-vpnsync-hardening.conf"        # (sshd takes the first value it reads: this is before 50-cloud-init.conf)
+OLD_HARDEN_CONF="$SSHD_D/99-vpnsync-hardening.conf"    # (where an earlier vpn-audit put it, read too late to count)
+
+# secrets only root reads: keys, tokens, passwords, the devices' profiles and links, and the folders of them
+root_only() {
+	local f
+	for f in "$WG_CONF" "$REALITY_KEYS" "$REALITY_HELD" "$DDNS_CONF" "$ETC/notify.json" "$ETC/heartbeat.json" \
+		"$ADDON_DIR"/*.held "$ADDON_DIR/amneziawg/config.json" "$ADDON_DIR/amneziawg/awg0.conf" "$ADDON_DIR/adguard/login" \
+		"$STATE"/probe-wg*.key "$SUB_DIR" "$SSH2_DIR" "$STATE/usage" "$STATE/report" "$BACKUP_DIR"; do
+		[[ -e "$f" && ! -L "$f" ]] && echo "$f"
+	done
+	{ ovpn_profiles; wg_profiles; reality_profiles; } 2>/dev/null | while read -r f; do [[ -L "$f" ]] || echo "$f"; done
+	return 0
+}
+# secrets a service reads by its group (sb_perms, vpn-reality): nobody else
+group_only() {
+	local f
+	for f in "$ADDON_DIR"/*/config.json "$ADDON_DIR"/*/key.pem "$XRAY_CONF"; do
+		[[ -e "$f" && ! -L "$f" ]] || continue
+		case "$f" in "$ADDON_DIR"/amneziawg/*) continue ;; esac
+		echo "$f"
+	done
+	return 0
+}
+mode() { stat -c %a "$1" 2>/dev/null || echo 0; }
+# too_open MASK FILE: it has one of those permission bits
+too_open() { local m; m=$(mode "$2"); (( (8#$m & $1) != 0 )); }
+
+# ---- optional safe hardening (never locks out SSH keys, never changes a folder the services go through)
 if [[ $harden -eq 1 && $EUID -eq 0 ]]; then
-	[[ -f /etc/wireguard/wg0.conf ]] && chmod 600 /etc/wireguard/wg0.conf 2>/dev/null || true
-	[[ -d /etc/vpn-sync ]] && chmod 700 /etc/vpn-sync 2>/dev/null || true
-	[[ -d /var/lib/vpn-sync ]] && chmod 700 /var/lib/vpn-sync 2>/dev/null || true
+	while read -r f; do [[ -z "$f" ]] || ! too_open 077 "$f" || chmod go-rwx "$f" 2>/dev/null || true; done < <(root_only)
+	while read -r f; do [[ -z "$f" ]] || ! too_open 007 "$f" || chmod o-rwx "$f" 2>/dev/null || true; done < <(group_only)
 	# Only disable SSH password auth if at least one authorized_keys file has a key
 	has_key=0
 	for k in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
 		[[ -s "$k" ]] && grep -qE '^(ssh-|ecdsa-|sk-)' "$k" 2>/dev/null && { has_key=1; break; }
 	done
-	if [[ $has_key -eq 1 && -d /etc/ssh/sshd_config.d ]]; then
-		printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/99-vpnsync-hardening.conf
-		chmod 644 /etc/ssh/sshd_config.d/99-vpnsync-hardening.conf
+	if [[ $has_key -eq 1 && -d "$SSHD_D" ]]; then
+		rm -f "$OLD_HARDEN_CONF"
+		printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' > "$HARDEN_CONF"
+		chmod 644 "$HARDEN_CONF"
+		# (an older sshd that doesn't know the second word: the first alone)
+		sshd -t 2>/dev/null || printf 'PasswordAuthentication no\n' > "$HARDEN_CONF"
 		if sshd -t 2>/dev/null; then
 			systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
+			# what sshd goes by now: a value it reads before this file (in sshd_config above its Include) wins
+			now=$(sshd -T 2>/dev/null | awk '$1=="passwordauthentication" {print tolower($2); exit}' || true)
+			if [[ "$now" != "no" ]]; then
+				emit warn ssh_harden "SSH password login is still on (sshd -T: ${now:-nothing}): a setting sshd reads before $HARDEN_CONF keeps it; set PasswordAuthentication no in /etc/ssh/sshd_config"
+			fi
 		else
-			rm -f /etc/ssh/sshd_config.d/99-vpnsync-hardening.conf
+			rm -f "$HARDEN_CONF"
+			emit warn ssh_harden "SSH password login was left as it was: sshd doesn't take the change"
 		fi
 	fi
 fi
@@ -46,7 +92,8 @@ if command -v sshd >/dev/null 2>&1; then
 	pw_auth=$(sshd -T 2>/dev/null | awk '$1=="passwordauthentication" {print tolower($2); exit}' || true)
 fi
 if [[ -z "$pw_auth" && -r /etc/ssh/sshd_config ]]; then
-	pw_auth=$(awk 'tolower($1)=="passwordauthentication" {v=tolower($2)} END {print v}' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null || true)
+	# (the first value sshd reads counts; the files of sshd_config.d are included at the top of sshd_config)
+	pw_auth=$(awk 'tolower($1)=="passwordauthentication" && v=="" {v=tolower($2)} END {print v}' /etc/ssh/sshd_config.d/*.conf /etc/ssh/sshd_config 2>/dev/null || true)
 fi
 if [[ "$pw_auth" == "no" ]]; then
 	emit ok ssh_password "SSH password login is disabled (key-only)"
@@ -82,24 +129,40 @@ else
 	emit warn fail2ban "fail2ban is not running — install it from Add-ons to block SSH brute-force attempts"
 fi
 
-# 4. Automatic security updates
-if systemctl is-active --quiet unattended-upgrades 2>/dev/null || systemctl is-enabled --quiet dnf-automatic.timer 2>/dev/null || [[ -f /etc/apt/apt.conf.d/20auto-upgrades ]]; then
+# 4. Automatic security updates: unattended-upgrades as apt has it set (20auto-upgrades may be there with "0"), or
+# dnf's timer (the one the Security updates add-on turns on)
+auto_updates=0
+if command -v apt-config >/dev/null 2>&1; then
+	v=$(apt-config dump 2>/dev/null | awk '$1=="APT::Periodic::Unattended-Upgrade" { v=$2; gsub(/[";]/, "", v) } END { print v }' || true)
+	t=$(systemctl is-enabled apt-daily-upgrade.timer 2>/dev/null || true)
+	if [[ -n "$v" && "$v" != 0 && "$t" != disabled && "$t" != masked ]] && command -v unattended-upgrade >/dev/null 2>&1; then auto_updates=1; fi
+else
+	for t in dnf-automatic-install.timer dnf5-automatic.timer dnf-automatic.timer; do
+		if systemctl is-enabled --quiet "$t" 2>/dev/null; then auto_updates=1; break; fi
+	done
+fi
+if [[ $auto_updates -eq 1 ]]; then
 	emit ok auto_updates "Automatic security updates are enabled"
 else
 	emit warn auto_updates "Automatic security updates are not enabled — install Security updates from Add-ons"
 fi
 
-# 5. Sensitive file permissions
+# 5. Sensitive file permissions: the files with keys, tokens and passwords (not the folders around them, which
+# the services that run as nobody go through), and folders of ours that anyone may write to
 perm_bad=()
-for f in /etc/wireguard/wg0.conf /etc/vpn-sync /var/lib/vpn-sync; do
-	[[ -e "$f" ]] || continue
-	m=$(stat -c %a "$f" 2>/dev/null || true)
-	[[ -n "$m" && "${m: -2}" == "00" ]] || perm_bad+=("$f ($m)")
+while read -r f; do [[ -z "$f" ]] || ! too_open 077 "$f" || perm_bad+=("$f ($(mode "$f"))"); done < <(root_only)
+while read -r f; do [[ -z "$f" ]] || ! too_open 007 "$f" || perm_bad+=("$f ($(mode "$f"))"); done < <(group_only)
+writable=()
+for f in "$ETC" "$STATE" "$ADDON_DIR"; do
+	[[ -d "$f" && ! -L "$f" ]] && too_open 022 "$f" && writable+=("$f ($(mode "$f"))")
 done
-if [[ ${#perm_bad[@]} -eq 0 ]]; then
-	emit ok file_perms "VPN keys and state directories are root-only"
+if [[ ${#perm_bad[@]} -eq 0 && ${#writable[@]} -eq 0 ]]; then
+	emit ok file_perms "VPN keys, tokens and passwords are readable only by root (or the service that needs them)"
+elif [[ ${#perm_bad[@]} -gt 0 ]]; then
+	list="${perm_bad[*]:0:5}"; [[ ${#perm_bad[@]} -le 5 ]] || list="$list and $(( ${#perm_bad[@]} - 5 )) more"
+	emit fail file_perms "Others can read secrets: $list${writable[*]:+; others can write in ${writable[*]}}"
 else
-	emit fail file_perms "Overly broad permissions on: ${perm_bad[*]}"
+	emit fail file_perms "Others can write in ${writable[*]} (fix by hand: chmod go-w; --harden leaves folders alone)"
 fi
 
 # 6. Key / certificate age
