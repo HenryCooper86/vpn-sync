@@ -68,7 +68,8 @@ interface Platform {
     fun copy(text: String)
     /**
      * Copies [text]; [sensitive] text (a private key, a passphrase, a setup link) is marked so: Android doesn't show
-     * it in the clipboard preview (ClipDescription.EXTRA_IS_SENSITIVE). The desktop copies it as any text.
+     * it in the clipboard preview (ClipDescription.EXTRA_IS_SENSITIVE). Either way sensitive text goes from the
+     * clipboard after 2 minutes, as on the iPhone, if it's still what's there.
      */
     fun copy(text: String, sensitive: Boolean) = copy(text)
     /** Hands files (or text) to the system's share sheet; on the desktop, saves them where the user picks. */

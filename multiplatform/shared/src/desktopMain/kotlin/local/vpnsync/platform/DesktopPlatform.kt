@@ -113,6 +113,20 @@ class DesktopPlatform(
         try { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) } catch (_: Exception) {}
     }
 
+    override fun copy(text: String, sensitive: Boolean) {
+        copy(text)
+        if (!sensitive) return
+        // gone after 2 minutes, if it's still what's on the clipboard
+        java.util.Timer("clipboard", true).schedule(object : java.util.TimerTask() {
+            override fun run() {
+                try {
+                    val cb = Toolkit.getDefaultToolkit().systemClipboard
+                    if (cb.getData(java.awt.datatransfer.DataFlavor.stringFlavor) == text) cb.setContents(StringSelection(""), null)
+                } catch (_: Exception) {}
+            }
+        }, 120_000L)
+    }
+
     /** Asks for a folder and saves the files there (beside what's there, never over it); text goes to the clipboard. */
     override suspend fun share(files: List<File>, text: String?) {
         if (text != null) copy(text)

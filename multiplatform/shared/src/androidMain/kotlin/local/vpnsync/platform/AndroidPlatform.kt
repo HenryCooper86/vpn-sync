@@ -111,7 +111,16 @@ class AndroidPlatform(context: Context, val bridge: ActivityBridge = ActivityBri
                 putBoolean(if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE", true)
             }
         }
-        try { cm.setPrimaryClip(clip) } catch (_: Exception) {}
+        try { cm.setPrimaryClip(clip) } catch (_: Exception) { return }
+        if (sensitive) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            // (Android lets the app read the clipboard only while it's in front: otherwise it's left, and Android 13
+            // and later clear it themselves within the hour)
+            try {
+                if (cm.primaryClip?.getItemAt(0)?.text?.toString() == text) {
+                    if (Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() else cm.setPrimaryClip(ClipData.newPlainText("", ""))
+                }
+            } catch (_: Exception) {}
+        }, SENSITIVE_CLIP_MS)
     }
 
     /** The share sheet, with the files (copied where only the share sheet's apps can be let at them) and the text. */
@@ -242,3 +251,6 @@ class AndroidPlatform(context: Context, val bridge: ActivityBridge = ActivityBri
         }
     }
 }
+
+/** How long a sensitive copy stays on the clipboard. */
+internal const val SENSITIVE_CLIP_MS = 120_000L
