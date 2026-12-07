@@ -345,7 +345,24 @@ func openSheetPreviewIfRequested(_ m: Model) {
     }
 }
 
+/// Test hook: with VPNSYNC_LOOK_ACTIVE set, every window draws as the active one (blue selection, coloured window
+/// buttons) while the app is in the background, so screenshots can be taken without bringing it to the front.
+@MainActor
+func lookActiveIfRequested() {
+    guard ProcessInfo.processInfo.environment["VPNSYNC_LOOK_ACTIVE"] != nil else { return }
+    let methods: [(cls: AnyClass, names: [String])] = [(NSWindow.self, ["isKeyWindow", "isMainWindow"]), (NSApplication.self, ["isActive"])]
+    for (cls, names) in methods {
+        for name in names {
+            guard let m = class_getInstanceMethod(cls, NSSelectorFromString(name)) else { continue }
+            let yes: @convention(block) (AnyObject) -> Bool = { _ in true }
+            method_setImplementation(m, imp_implementationWithBlock(yes))
+        }
+    }
+}
+
 #else
+
+@MainActor func lookActiveIfRequested() {}
 
 @MainActor func openPanelPreviewIfRequested(_ m: Model) {}
 @MainActor func openSheetPreviewIfRequested(_ m: Model) {}

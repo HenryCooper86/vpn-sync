@@ -2018,6 +2018,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
+            lookActiveIfRequested()
             Notifier.shared.setup()
             // Device locations: load the offline country table; fetch it once if it's missing.
             GeoDB.shared.load { Model.shared?.objectWillChange.send() }
