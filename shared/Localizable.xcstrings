@@ -2717,6 +2717,17 @@
         }
       }
     },
+    "%lld hours": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 小时"
+          }
+        }
+      }
+    },
     "%lld limit": {
       "localizations": {
         "zh-Hans": {
@@ -7091,6 +7102,17 @@
         }
       }
     },
+    "Days follow this device's time zone (%@).": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日期按这台设备的时区（%@）计算。"
+          }
+        }
+      }
+    },
     "Days follow this iPhone's time zone (%@).": {
       "localizations": {
         "zh-Hans": {
@@ -7978,6 +8000,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@%2$@ 后到期。"
+          }
+        }
+      }
+    },
+    "Expires after %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有效期至 %@。"
           }
         }
       }
@@ -9461,6 +9494,17 @@
         }
       }
     },
+    "It has internet during these hours and is paused outside them. Times follow this device's time zone (%@). Resuming it outside them lasts until its next hours begin.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它在这些时段内可以上网，其余时间暂停。时间按这台设备的时区（%@）计算。在时段外恢复上网，会持续到下一个时段开始。"
+          }
+        }
+      }
+    },
     "It has internet during these hours and is paused outside them. Times follow this iPhone's time zone (%@). Resuming it outside them lasts until its next hours begin.": {
       "localizations": {
         "zh-Hans": {
@@ -10265,6 +10309,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lightsail 防火墙由我自己管理"
+          }
+        }
+      }
+    },
+    "Less": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "减少"
           }
         }
       }
@@ -14000,6 +14055,17 @@
         }
       }
     },
+    "QR code": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "二维码"
+          }
+        }
+      }
+    },
     "QR code of the setup link": {
       "localizations": {
         "zh-Hans": {
@@ -15776,6 +15842,17 @@
         }
       }
     },
+    "Save %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存 %@"
+          }
+        }
+      }
+    },
     "Save File…": {
       "localizations": {
         "zh-Hans": {
@@ -15872,6 +15949,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存并发送测试"
+          }
+        }
+      }
+    },
+    "Saved %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存 %@"
           }
         }
       }
@@ -16222,6 +16310,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "查看谁在使用你的 VPN 服务器、用了多少流量，还可以暂停设备、设置限额，以及添加或移除设备。"
+          }
+        }
+      }
+    },
+    "Select": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择"
           }
         }
       }
@@ -23526,6 +23625,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "VPN 或服务器停止"
+          }
+        }
+      }
+    },
+    "the device": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该设备"
           }
         }
       }
