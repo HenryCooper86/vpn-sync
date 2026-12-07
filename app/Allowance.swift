@@ -49,49 +49,41 @@ extension Model {
         let targets = u.usage.keys.filter { u.paused[$0] == nil && !pinned.contains("\(s)/\($0)") }.sorted()
         guard !targets.isEmpty else { return }
         UserDefaults.standard.set(a.monthKey, forKey: key)
-        var pausedCount = 0
+        var pausedCount = 0, failedCount = 0
         for device in targets {
-            let (code, _) = await runCLI(["pause", s, device], quiet: true)
-            if code == 0 { pausedCount += 1 }
+            // lifted when the next month starts; older server tools don't know the flag, and then nothing is paused for good
+            let (code, _) = await runCLI(["pause", s, device, "--until-next-month"], quiet: true)
+            if code == 0 { pausedCount += 1 } else { failedCount += 1 }
         }
-        if pausedCount > 0 {
-            await refreshUsage(s)
-            Notifier.shared.postInfo(id: "\(s)/overage-guard",
-                title: String(localized: "Overage guard paused \(pausedCount) device(s)"),
-                subtitle: s,
-                body: String(localized: "\(s) reached \(Int((a.fraction * 100).rounded()))% of its monthly data allowance (\(a.summary))."),
-                sound: true, cooldown: 3600)
+        if pausedCount > 0 { await refreshUsage(s) }
+        if pausedCount > 0 || failedCount > 0 {
+            let title = pausedCount > 0 ? String(localized: "Overage guard paused \(pausedCount) device(s)")
+                                        : String(localized: "Overage guard could not pause devices")
+            let reached = String(localized: "\(s) reached \(Int((a.fraction * 100).rounded()))% of its monthly data allowance (\(a.summary)).")
+            let note = failedCount > 0 ? " " + String(localized: "\(failedCount) device(s) could not be paused: the tools on \(s) probably need updating.") : ""
+            Notifier.shared.postInfo(id: "\(s)/overage-guard", title: title, subtitle: s, body: reached + note, sound: true, cooldown: 3600)
         }
     }
 
-    /// Idle Auto-Stop: when enabled ("idleStopHours" > 0) and there are multiple servers, stops any
-    /// secondary cloud server that has had 0 devices online continuously for that many hours.
+    /// Idle Auto-Stop: when enabled ("idleStopHours" > 0) and there are multiple servers, stops any other
+    /// cloud server that this Mac has watched live, without a gap, for that many hours with no sign of use
+    /// (no device on any VPN, no traffic; see ServerWatcher.lastUse). Time while the Mac slept or the link
+    /// was down doesn't count: the clock starts again.
     private func checkIdleServers() async {
         let hours = UserDefaults.standard.integer(forKey: "idleStopHours")
         guard hours > 0, servers.count >= 2 else { return }
         let now = Date()
-        for s in servers where s != server {
-            guard let p = provider(s), let w = watchers[s], w.link == .live else { continue }
-            let key = "lastActive.\(s)"
-            if !w.onlineNames.isEmpty {
-                UserDefaults.standard.set(now.timeIntervalSince1970, forKey: key)
-                continue
-            }
-            let last = UserDefaults.standard.double(forKey: key)
-            if last == 0 {
-                UserDefaults.standard.set(now.timeIntervalSince1970, forKey: key)
-                continue
-            }
-            if now.timeIntervalSince1970 - last >= Double(hours) * 3600 {
-                UserDefaults.standard.set(now.timeIntervalSince1970, forKey: key)
-                let (code, _) = await runCLI(p == .lightsail ? ["aws", "stop", s] : ["cloud", "stop", s], quiet: true)
-                if code == 0 {
-                    Notifier.shared.postInfo(id: "\(s)/idle-stop",
-                        title: String(localized: "Stopped idle server \(s)"),
-                        subtitle: providerLabel(s),
-                        body: String(localized: "No devices were connected to \(s) for \(hours) hours. Start it anytime in VPN Sync."),
-                        sound: true, cooldown: 3600)
-                }
+        for s in servers {
+            guard s != server, let p = provider(s), let w = watchers[s], w.link == .live else { idleClock.lost(s); continue }
+            guard idleClock.shouldStop(s, now: now, lastUse: w.lastUse, liveSince: w.liveSince, lastSnapshot: w.lastArrival, hours: hours) else { continue }
+            // keep the ports open, so starting it again brings the VPNs back
+            let (code, _) = await runCLI(p == .lightsail ? ["aws", "stop", s, "--keep-ports"] : ["cloud", "stop", s, "--keep-ports"], quiet: true)
+            if code == 0 {
+                Notifier.shared.postInfo(id: "\(s)/idle-stop",
+                    title: String(localized: "Stopped idle server \(s)"),
+                    subtitle: providerLabel(s),
+                    body: String(localized: "VPN Sync saw no use of \(s) for \(hours) hours. Start it anytime in VPN Sync; \(providerLabel(s)) still bills a stopped server."),
+                    sound: true, cooldown: 3600)
             }
         }
     }
@@ -143,6 +135,8 @@ struct AllowanceCard: View {
                         .font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
                     Toggle("Overage guard: pause non-pinned devices at 95%", isOn: $overageGuard)
                         .font(.caption).toggleStyle(.switch).controlSize(.mini)
+                    Text("Pauses every device that isn't pinned, so pin your own first. They resume when the next month starts.")
+                        .font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
                 } else if let e = m.allowanceErrors[server] {
                     Text(p == .lightsail && (e.contains("GetInstanceMetricData") || e.contains("not allowed"))
                          ? String(localized: "The Lightsail key needs lightsail:GetInstanceMetricData to read this (Settings → Cloud shows the policy).")

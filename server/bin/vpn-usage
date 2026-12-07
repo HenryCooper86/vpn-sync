@@ -21,7 +21,10 @@
 #                                     its top speed on WireGuard and OpenVPN (0.1 to 10000, 0: none;
 #                                     an option left out keeps its value). Not on Reality or add-ons
 #   vpn-usage label <name> <text> | --clear      what people call the device
-#   vpn-usage pause <name>            block the device's traffic (nothing is revoked)
+#   vpn-usage pause <name> [--until-next-month]
+#                                     block the device's traffic (nothing is revoked); --until-next-month:
+#                                     it has internet again by itself when the next month begins (the
+#                                     reason is "overage"), or when it's resumed
 #   vpn-usage resume <name>           unblock it; if it was paused by a limit, it stays allowed
 #                                     for the rest of that day/month; outside its hours, until the
 #                                     next ones begin
@@ -35,6 +38,9 @@
 #   vpn-usage person-resume <person>  unblock those that were paused with them, as resume does
 #   vpn-usage forget <name>           drop everything kept for a removed device; a person without
 #                                     devices loses their limit and last day
+#   vpn-usage guest <name> [--clear]  it's a guest pass (or not any more): guest-cleanup removes only these
+#   vpn-usage guest-cleanup <N | off | status>
+#                                     remove the guest passes whose last day was more than N days ago (1-365)
 #   vpn-usage log [N]                 the last N limit events (default 20): pauses, resumes,
 #                                     limit changes; they're in the journal as "vpn-usage"
 #
@@ -42,7 +48,7 @@
 #   USAGEAT <epoch> <today yyyy-mm-dd>   (first line; the lines below are the complete state)
 #   USAGE  <name> <today down> <today up> <month down> <month up>
 #   LIMIT  <name> <daily|0> <monthly|0> <alert|pause>
-#   PAUSED <name> <manual|daily|monthly|expired|hours> <since yyyy-mm-dd> [<person>]
+#   PAUSED <name> <manual|overage|daily|monthly|expired|hours> <since yyyy-mm-dd> [<person>]
 #                                        (the person when the pause is theirs, not only the device's)
 #   EXPIRY <name> <yyyy-mm-dd>           (the last day it has internet)
 #   PERSON <name> <person>
@@ -61,7 +67,7 @@
 # add-ons the device is taken out until it's resumed. Data lives in /var/lib/vpn-sync/usage/ (one
 # file per day).
 # Why a device is paused is worked out again from the settings and the usage every time: by hand
-# first, then its last day, then limits, then hours.
+# first (until the next month, too, while that month lasts), then its last day, then limits, then hours.
 set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
@@ -70,6 +76,7 @@ require_root
 DIR=/var/lib/vpn-sync/usage
 LIMITS="$DIR/limits.tsv"        # name daily monthly action
 PAUSED="$DIR/paused.tsv"        # name reason since [person]
+GUESTS="$DIR/guests.tsv"        # name date     (a guest pass, since that day: guest-cleanup may remove it)
 EXPIRY="$DIR/expiry.tsv"        # name date     (the last day it has internet)
 PEOPLE="$DIR/people.tsv"        # name person
 PLIMITS="$DIR/plimits.tsv"      # person daily monthly action
@@ -89,7 +96,7 @@ case "${1:-}" in
 	""|report|show|log) ;;
 	*) exec 9> "$DIR/.lock"; flock -w 50 9 || { echo "vpn-usage is busy; try again" >&2; exit 75; } ;;
 esac
-(umask 077; touch "$LIMITS" "$PAUSED" "$ALLOW" "$EXPIRY" "$HELD" "$LAST" "$PEOPLE" "$PLIMITS" "$PEXPIRY" "$LABELS" "$CAPS" "$HOURS" "$MARKS")
+(umask 077; touch "$LIMITS" "$PAUSED" "$ALLOW" "$EXPIRY" "$HELD" "$LAST" "$PEOPLE" "$PLIMITS" "$PEXPIRY" "$LABELS" "$CAPS" "$HOURS" "$MARKS" "$GUESTS")
 # days and months follow the owner's time zone (set by "limit --tz", e.g. from the Mac)
 if [[ -s "$DIR/tz" ]]; then TZ=$(cat "$DIR/tz"); export TZ; fi
 
@@ -390,6 +397,7 @@ apply_limits() {
 				n=order[i]; p=(n in person) ? person[n] "" : ""; was=reason[n]; whose=by[n] ""; r=w=why=""
 				own=last[n] ""; theirs=(p != "") ? plast[p] "" : ""
 				if (was=="manual" && (whose=="" || whose==p)) { r=was; w=whose }
+				else if (was=="overage" && whose=="" && substr(since[n], 1, 7)==m) r=was
 				else if (own != "" && own < d && (theirs=="" || own <= theirs)) { r="expired"; why="its last day was " own }
 				else if (theirs != "" && theirs < d) { r="expired"; w=p; why="the last day of " p " was " theirs }
 				else {
@@ -418,6 +426,7 @@ apply_limits() {
 					if (was=="daily") why=(since[n]==d) ? "it is under its limits" : "a new day started"
 					else if (was=="monthly") why=(substr(since[n], 1, 7)==m) ? "it is under its limits" : "a new month started"
 					else if (was=="expired") why="its last day was changed"
+					else if (was=="overage") why="a new month started"
 					else if (was=="hours") why=(n in hours) ? "its hours began" : "it has no hours now"
 					else why="it is no longer a device of " whose
 					print "L", n " has internet again: " why
@@ -762,21 +771,21 @@ report() { # the machine-readable report (see the top)
 	[[ -s "$DIR/guest-cleanup" ]] && printf 'GUESTCLEAN\t%s\n' "$(cat "$DIR/guest-cleanup")" || true
 }
 
-guest_cleanup() { # remove expired guest-* devices older than N days past their last day
-	[[ -s "$DIR/guest-cleanup" && -s "$EXPIRY" && -x /usr/local/sbin/vpn-remove-client ]] || return 0
-	local days; days=$(cat "$DIR/guest-cleanup")
+guest_cleanup() { # remove the guest passes (vpn-usage guest) whose last day was more than N days ago
+	[[ -s "$DIR/guest-cleanup" && -s "$GUESTS" && -s "$EXPIRY" && -x /usr/local/sbin/vpn-remove-client ]] || return 0
+	local days cutoff stale=() n
+	days=$(cat "$DIR/guest-cleanup")
 	[[ "$days" =~ ^[0-9]+$ && "$days" -ge 1 ]] || return 0
-	local cutoff; cutoff=$(date -d "$TODAY - $days days" '+%F' 2>/dev/null) || return 0
-	local stale=() n d
-	while IFS=$'\t' read -r n d; do
-		[[ "$n" =~ ^[Gg][Uu][Ee][Ss][Tt]([-_][A-Za-z0-9_-]+|[0-9]+)$ && "$d" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || continue
-		[[ "$d" < "$cutoff" ]] && stale+=("$n")
-	done < "$EXPIRY"
+	cutoff=$(date -d "$TODAY - $days days" '+%F' 2>/dev/null) || return 0
+	mapfile -t stale < <(c="$cutoff" awk -F'\t' 'f=="g" { g[$1""]=1; next }
+		($1"" in g) && $2 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ && $2 < ENVIRON["c"] { print $1 }' f=g "$GUESTS" f=e "$EXPIRY")
 	[[ ${#stale[@]} -gt 0 ]] || return 0
-	# vpn-remove-client calls vpn-usage forget (which takes the usage lock), so release it first
+	# vpn-remove-client calls vpn-usage forget, which takes both of this run's locks: let go of them first
 	flock -u 9 2>/dev/null || true
+	flock -u 8 2>/dev/null || true; exec 8>&-
 	for n in "${stale[@]}"; do
-		if /usr/local/sbin/vpn-remove-client "$n" >/dev/null 2>&1; then
+		[[ "$n" =~ $NAME_RE ]] || continue
+		if /usr/local/sbin/vpn-remove-client "$n" >/dev/null 2>&1 9>&-; then
 			log_event "auto-removed expired guest pass $n (expired $days+ days ago)"
 		fi
 	done
@@ -808,7 +817,7 @@ show_table() { # show_table [name]: the report as a table, paused first, then cl
 					lim=lim (la[d]=="pause" ? ", pause" : ", alert")
 				}
 				st="active"
-				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : (p[d]=="hours") ? "outside its hours" : "paused by hand"
+				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : (p[d]=="hours") ? "outside its hours" : (p[d]=="overage") ? "paused until the next month" : "paused by hand"
 				if ((d in p) && by[d] != "") st=st " (with " by[d] ")"
 				if (d in ex) st=st (p[d]=="expired" && by[d]=="" ? " after " : ", until ") ex[d]
 				if (d in hours) st=st ", hours " hours[d]
@@ -994,8 +1003,18 @@ case "$cmd" in
 	pause)
 		name="${1:-}"
 		need_device "$name"
-		set_line "$PAUSED" "$name" "$(printf '%s\tmanual\t%s' "$name" "$TODAY")"
-		enforce; log_event "$name paused by hand"; hold 20 || rc_enforce=$?; echo "paused $name"
+		case "${2:-}" in
+			"")
+				set_line "$PAUSED" "$name" "$(printf '%s\tmanual\t%s' "$name" "$TODAY")"
+				enforce; log_event "$name paused by hand"; hold 20 || rc_enforce=$?; echo "paused $name" ;;
+			--until-next-month)
+				[[ $# -eq 2 ]] || { echo "unexpected: $3" >&2; exit 64; }
+				# (a pause by hand stays one: only a resume ends it)
+				if [[ "$(get "$PAUSED" "$name" 2)" == manual ]]; then echo "$name stays paused by hand"; exit 0; fi
+				set_line "$PAUSED" "$name" "$(printf '%s\toverage\t%s' "$name" "$TODAY")"
+				enforce; log_event "$name paused until the next month"; hold 20 || rc_enforce=$?; echo "paused $name until the next month" ;;
+			*) echo "unknown option: $2" >&2; exit 64 ;;
+		esac
 		;;
 	expire)
 		name="${1:-}"
@@ -1150,7 +1169,7 @@ case "$cmd" in
 		name="${1:-}"
 		[[ "$name" =~ $NAME_RE ]] || { echo "invalid device name" >&2; exit 64; }
 		had=$(cat "$LIMITS" "$PAUSED" "$EXPIRY" "$PEOPLE" "$LABELS" "$CAPS" "$HOURS" | n="$name" awk -F'\t' '$1""==ENVIRON["n"]"" { f=1 } END { if (f) print 1 }')
-		for f in "$LIMITS" "$PAUSED" "$ALLOW" "$EXPIRY" "$PEOPLE" "$LABELS" "$CAPS" "$HOURS"; do set_line "$f" "$name" ""; done
+		for f in "$LIMITS" "$PAUSED" "$ALLOW" "$EXPIRY" "$PEOPLE" "$LABELS" "$CAPS" "$HOURS" "$GUESTS"; do set_line "$f" "$name" ""; done
 		drop_people
 		[[ -z "$had" ]] || log_event "$name removed: its settings, limit, last day and pause are gone"
 		enforce
@@ -1158,6 +1177,23 @@ case "$cmd" in
 		# (hold changes this one under its own lock, after it has let go of the other)
 		flock -u 9; exec 8> "$DIR/.held.lock"; flock -w 60 8 || true
 		set_line "$HELD" "$name" ""
+		;;
+	guest)
+		name="${1:-}"
+		[[ "$name" =~ $NAME_RE ]] || { echo "invalid device name" >&2; exit 64; }
+		case "$#,${2:-}" in
+			1,)
+				need_device "$name"
+				if [[ -z "$(get "$GUESTS" "$name")" ]]; then
+					set_line "$GUESTS" "$name" "$(printf '%s\t%s' "$name" "$TODAY")"
+					log_event "$name is a guest pass"
+				fi
+				echo "$name is a guest pass" ;;
+			2,--clear)
+				if [[ -n "$(get "$GUESTS" "$name")" ]]; then set_line "$GUESTS" "$name" ""; log_event "$name is no guest pass now"; fi
+				echo "$name is not a guest pass" ;;
+			*) echo "usage: vpn-usage guest NAME [--clear]" >&2; exit 64 ;;
+		esac
 		;;
 	guest-cleanup)
 		val="${1:-status}"
@@ -1184,7 +1220,7 @@ case "$cmd" in
 		set_line "$PAUSED" "$name" ""
 		# resumed from a limit pause: stay allowed until that day/month ends
 		case "$reason" in
-			manual) log_event "$name resumed by hand" ;;
+			manual|overage) log_event "$name resumed by hand" ;;
 			daily) allow_add "$name" "$TODAY"; log_event "$name resumed by hand; not paused again today" ;;
 			monthly) allow_add "$name" "$MONTH"; log_event "$name resumed by hand; not paused again this month" ;;
 			hours) until=$(next_hours "$(get "$HOURS" "$name" 2)"); allow_hours "$name" "$until"

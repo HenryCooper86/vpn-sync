@@ -48,6 +48,15 @@ final class ServerWatcher {
     private var prevBytes: [String: (rx: Int64, tx: Int64)] = [:]
     private var snapshotsSinceSave = 0
 
+    /// For idle auto-stop (IdleClock): when the live link began, when a snapshot last arrived and when use was last seen
+    /// (this Mac's clock): connected devices on any VPN, speed, a counted device's data growing, or the server's network
+    /// interface moving more than the watch itself does (the only sign of Reality and the add-ons that aren't counted).
+    private(set) var liveSince: Date?
+    private(set) var lastArrival: Date?
+    private(set) var lastUse: Date?
+    private var prevIfaceBytes: (total: Int64, time: Date)?
+    private var prevUsageBytes: Int64?
+
     private var process: Process?
     private var lineBuffer = ""
     private var parser = SnapshotParser()
@@ -150,6 +159,7 @@ final class ServerWatcher {
         state = LiveState(); parser = SnapshotParser()
         lineBuffer = ""; firstSnapshot = true
         prevBytes = [:]       // what was used while not watching isn't today's to count
+        liveSince = nil; lastArrival = nil; prevIfaceBytes = nil; prevUsageBytes = nil
     }
 
     private func ended(_ proc: Process) {
@@ -191,7 +201,7 @@ final class ServerWatcher {
     }
 
     private func handle(_ line: String) {
-        if line.hasPrefix("WATCHING\t") { link = .live }
+        if line.hasPrefix("WATCHING\t") { link = .live; liveSince = Date() }
         else if let s = parser.feed(line) { commit(s) }
     }
 
@@ -229,11 +239,32 @@ final class ServerWatcher {
         if !s.ports.isEmpty, s.ports != ports { ports = s.ports }
         if s.addons != addons { addons = s.addons }
         for e in state.apply(s) { addEvent(e) }
+        noteUse(s)
         accumulate(s)
         if firstSnapshot { injectSampleEventsIfRequested() }
         firstSnapshot = false
         changed()
         if model?.server == server { writeDebugState() }
+    }
+
+    private func noteUse(_ s: ServerSnapshot) {
+        let now = Date()
+        lastArrival = now
+        var used = !onlineNames.isEmpty || rates.values.contains { $0.down + $0.up > IdleClock.useRate }
+        if let t = s.totals {
+            let total = t.todayRx + t.todayTx
+            if let p = prevIfaceBytes, total >= p.total {
+                let dt = max(1, now.timeIntervalSince(p.time))
+                if dt < IdleClock.maxGap, Double(total - p.total) / dt > IdleClock.useRate { used = true }
+            }
+            prevIfaceBytes = (total, now)
+        }
+        if let u = s.usage {
+            let total = u.usage.values.reduce(Int64(0)) { $0 + $1.today }
+            if let p = prevUsageBytes, total > p { used = true }
+            prevUsageBytes = total
+        }
+        if used { lastUse = now }
     }
 
     /// Test hook (VPNSYNC_SAMPLE_EVENTS=1): fill the Activity list with sample events for a

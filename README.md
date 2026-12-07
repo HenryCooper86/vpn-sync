@@ -32,14 +32,14 @@ the install you have, or makes a new one, and puts every server and device in on
 
 | | |
 |---|---|
-| **See** | Who's online, on which VPN, from which country, how fast, and how much data each device used. A 24-hour report of connects, drops and why |
-| **Control** | Add and remove devices on every VPN at once, set data limits and a last day per device or person, internet hours and a speed cap per device, pause a device, restart a VPN |
+| **See** | Who's online, on which VPN, from which country, how fast, and how much data each device used, today, this month and by the hour. How well the link holds up and which VPN is blocked where you are. Every server at once, and the best one to use now. A 24-hour report of connects, drops and why |
+| **Control** | Add and remove devices on every VPN at once, set data limits and a last day per device or person, internet hours and a speed cap per device, pause a device, restart a VPN. A guest pass in one step, removed by itself later. New keys for a lost device |
 | **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes, or with a dynamic DNS name that follows it. One subscription address per device for the link VPNs, a one-time setup link, and profiles with Chinese sites direct |
 | **Blocked networks** | Finds out which VPN your network blocks, and which one still works. Remembers what worked on each network. Adds VLESS + Reality (with XHTTP), AmneziaWG, Hysteria2 (with port hopping), Shadowsocks 2022 or TUIC |
-| **Server care** | CPU, memory and disk, with alerts, also sent by the server itself; servers watch each other. Updates its own tools, Xray and sing-box, and installs the system's security updates when you say so. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, fail2ban, security updates, a swap file for small servers. `vpn-sync doctor` checks the whole setup |
-| **Cloud servers** | On AWS Lightsail, Hetzner Cloud, DigitalOcean and Vultr: start, stop, snapshots, firewall ports and the monthly data allowance (where the provider has one), and a static IP on Lightsail |
-| **iPhone and iPad** | The same servers over SSH, with the Mac switched off. Shortcuts and Siri. On the iPad the servers sit in a sidebar beside the server's page |
-| **Terminal** | The `vpn-sync` command, for scripts, with `--json` output |
+| **Server care** | CPU, memory and disk, with alerts, also sent by the server itself; servers watch each other. Updates its own tools, Xray and sing-box, and installs the system's security updates when you say so. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, fail2ban, security updates, a swap file for small servers. A security audit with safe hardening. `vpn-sync doctor` checks the whole setup |
+| **Cloud servers** | On AWS Lightsail, Hetzner Cloud, DigitalOcean and Vultr: create a server, start, stop, snapshots, firewall ports and the monthly data allowance (where the provider has one), with a guard that pauses devices before it runs out, and a static IP on Lightsail |
+| **iPhone and iPad** | The same servers over SSH, with the Mac switched off. Shortcuts and Siri: who's online, the fastest server, a guest pass, pause a device, start or stop a server. On the iPad the servers sit in a sidebar beside the server's page |
+| **Terminal** | The `vpn-sync` command, for scripts, with `--json` output, zsh and bash completion, and a small page in your browser (`vpn-sync web`) |
 
 Every feature in detail: **[the guide](docs/guide.md)**.
 
@@ -52,7 +52,7 @@ Every feature in detail: **[the guide](docs/guide.md)**.
   </tr>
   <tr>
     <td align="center"><b>Devices</b>: who's online, limits and pauses</td>
-    <td align="center"><b>Traffic</b>: speed, data allowance, server health</td>
+    <td align="center"><b>Traffic</b>: today, this month, link quality, data allowance</td>
   </tr>
 </table>
 
@@ -61,44 +61,54 @@ Every feature in detail: **[the guide](docs/guide.md)**.
   &nbsp;
   <img src="docs/images/iphone-server.png" alt="A server on the iPhone" width="195">
   &nbsp;
-  <img src="docs/images/iphone-device.png" alt="A device on the iPhone" width="195">
+  <img src="docs/images/iphone-traffic.png" alt="Traffic on the iPhone" width="195">
   &nbsp;
   <img src="docs/images/iphone-networks.png" alt="What works on each network" width="195">
 </p>
 
 <details>
-<summary><b>More screenshots</b>: add-ons, menu bar, ports, check, activity, people, the 24-hour report</summary>
+<summary><b>More screenshots</b>: guest pass, all servers, security audit, menu bar, add-ons, ports, check, activity, people, the 24-hour report</summary>
 <br>
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/mac-addons.png" alt="Add a VPN or service"></td>
-    <td width="50%"><img src="docs/images/mac-menubar.png" alt="Menu bar"></td>
+    <td width="50%"><img src="docs/images/mac-guest.png" alt="Guest Pass"></td>
+    <td width="50%"><img src="docs/images/mac-fleet.png" alt="All Servers Overview"></td>
   </tr>
   <tr>
-    <td align="center"><b>Add-ons</b>: more VPNs and services</td>
+    <td align="center"><b>Guest Pass</b>: a device, a last day and a setup link in one go</td>
+    <td align="center"><b>All servers</b>: each one at a glance, and the best one now</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/mac-audit.png" alt="Security Audit"></td>
+    <td><img src="docs/images/mac-menubar.png" alt="Menu bar"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Security audit</b>: what to fix, and safe hardening</td>
     <td align="center"><b>Menu bar</b>: every server at a glance</td>
   </tr>
   <tr>
+    <td><img src="docs/images/mac-addons.png" alt="Add a VPN or service"></td>
     <td><img src="docs/images/mac-ports.png" alt="Change Ports"></td>
-    <td><img src="docs/images/mac-check.png" alt="Check"></td>
   </tr>
   <tr>
+    <td align="center"><b>Add-ons</b>: more VPNs and services</td>
     <td align="center"><b>Change Ports</b>: profiles and firewall follow</td>
-    <td align="center"><b>Check</b>: what a sync would change</td>
   </tr>
   <tr>
+    <td><img src="docs/images/mac-check.png" alt="Check"></td>
     <td><img src="docs/images/mac-activity.png" alt="Activity"></td>
-    <td><img src="docs/images/mac-people.png" alt="People"></td>
   </tr>
   <tr>
+    <td align="center"><b>Check</b>: what a sync would change</td>
     <td align="center"><b>Activity</b>: connects, disconnects, limits</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/mac-people.png" alt="People"></td>
+    <td><img src="docs/images/mac-report.png" alt="The 24-hour report"></td>
+  </tr>
+  <tr>
     <td align="center"><b>People</b>: one limit for all of someone's devices</td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><img src="docs/images/mac-report.png" alt="The 24-hour report" width="50%"></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><b>24-hour report</b>: connects, drops and why</td>
+    <td align="center"><b>24-hour report</b>: connects, drops and why</td>
   </tr>
 </table>
 </details>

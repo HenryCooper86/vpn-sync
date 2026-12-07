@@ -1,5 +1,133 @@
 # Release notes
 
+## 1.8.0 (7 December 2026)
+
+Guests, a look at every server at once, a security check, and a Traffic tab that says more.
+
+**Guests and lost devices**
+- **Guest Pass** makes a device for a visitor in one go: a name (`guest-1`, `guest-2`, …), a last day (today,
+  3, 7 or 30 days), a monthly data cap if you want one (5 to 50 GB, it pauses there), and a one-time setup link
+  with its QR code that works for 24 hours. On the Mac it's in the devices' **…** menu, on the iPhone and iPad in
+  the server's **…** menu, and Siri and Shortcuts have **Create Guest Pass** (it asks first). Without
+  subscriptions it shows the WireGuard QR code instead.
+- **Guests can be removed by themselves** some days after their last day (3, 7 or 30; off by default; in
+  **Tools → Security Audit…**, or `vpn-sync guest-cleanup <server> status|off|DAYS`). Only devices made as a Guest
+  Pass are ever removed, never one you named `guest-…` yourself (`vpn-sync guest <server> <device>` marks one by
+  hand).
+- **Lost Device — Revoke & Re-issue…** (right-click a device on the Mac; the device's menu on the iPhone): new
+  keys on every VPN, a new subscription address and a new setup link, in one step.
+- The page a setup link opens finds out what it's opened on: it opens and puts first the guide for that system,
+  and says when it was opened inside WeChat, QQ, DingTalk, Line, Facebook, Instagram or Telegram, whose
+  browsers can't hand a profile to the VPN app.
+
+**Every server at once**
+- **All Servers Overview…** (**Tools**, ⇧⌘A, or the server menu in the window's header): each server's devices
+  online, speed, CPU and memory, data allowance, and which ports answer from here. **Best Server Now** tries them
+  all and offers to switch to the fastest that isn't blocked. On the iPhone and iPad the server list shows the
+  total speed, how long each server takes to answer, and a "Best right now" line; Siri has **Best VPN Server**.
+- **Multi-Server Links…** puts one device's Reality, Hysteria2, Shadowsocks and TUIC links from every server in
+  one list to paste, each named after its server, or into one server's subscription.
+- **Idle auto-stop** (off unless you choose 2, 4, 8 or 24 hours, in the overview) stops a cloud server other than
+  the one you have chosen after that long with no device on any VPN and no traffic. It only counts time this Mac
+  watched the server without a break: a night of sleep or a lost connection starts the count again. The VPN ports
+  stay open, so a start brings everything back. Providers still bill a stopped server, and a Lightsail server
+  without a static IP gets a new address when it starts again (unless it has dynamic DNS).
+- **Create Cloud Server…** (Tools) makes a new Ubuntu 24.04 server at Lightsail, Hetzner, DigitalOcean or Vultr
+  with a new SSH key, after it shows you the region, the plan and its price and you say yes; then **Add Server…**
+  and **Set Up…** as usual. It won't make a second server of the same name, and if the provider doesn't answer
+  after the request went out it keeps the key and tells you to look in the provider's console.
+
+**Traffic**
+- The data circle shows **Today**, **Month** or **Live**, and a slice of **Other** when the server's network
+  card moved clearly more than the VPNs counted (the server's own updates, other services, uncounted add-ons).
+- Click a device under **By device** to see only its speed. **Usage** can be shown per person.
+- **Link quality**: how many packets the server had to send again in the last 15 minutes, how long it takes to
+  answer from here, and which VPNs are blocked on this network, with **Change Ports…** next to it.
+- **Traffic by hour** for today, the busiest hour named.
+- The daily chart splits data in and out and draws the pace the month is on against the allowance.
+- CPU and memory have small charts of the last minutes.
+- **Export CSV…** and **Export JSON…** (the Mac) and **Share CSV** (iPhone and iPad) save each device's data
+  today and this month, today's hours and the server's last 30 days.
+- **Overage guard** (in the data allowance card, off by default): at 95% of the provider's monthly allowance it
+  pauses every device you haven't pinned, until the next month starts. Pin your own first.
+
+**Security**
+- **Security Audit…** (Tools, or `vpn-sync audit <server>`): SSH password and root logins, fail2ban, automatic
+  updates, who can read the VPN keys and secrets, how old the keys are, and which TCP ports are open to the
+  internet. **Apply Safe Hardening** (it asks first; `--harden`) makes the secret files root's alone and turns
+  off SSH password logins, but only when a key login is set up, and checks that sshd really took it.
+- Subscriptions have **routing presets**: China Direct (as before), Global VPN, or Streaming & AI. Domains that
+  should always go direct: `vpn-sync sub <server> bypass list|add|remove|clear`.
+
+**The Mac app**
+- The header has one button: it says **Up to date**, **Sync needed** or the like, and syncs when clicked (⌘R).
+  **Check** is in its right-click menu and in **Tools** (⇧⌘R).
+- Notifications: **Device activity** (server alerts only, connects only, or connects and disconnects) and a
+  **Repeat cooldown** in **Settings → General**. Disconnects are off by default now. A banner says whose the
+  device is, where it connected from (and from where before), how many are online and today's data. No banner
+  for a reconnect within 15 seconds, in the first 45 seconds after the Mac wakes, or for the same thing again
+  within the cooldown.
+- The menu bar panel's port chips wrap onto more lines when a server has many, and the panel lists this Mac's own
+  VPNs from System Settings with a button to connect them.
+- **Add Server** and **Edit Server** take a Lightsail instance name (`--instance`).
+
+**iPhone and iPad**
+- Connecting tries the server's addresses and SSH ports side by side, 2.5 seconds apart, and uses the first that
+  logs in; port 8447 is tried too when no second SSH port is known, and kept when it works. When the provider says
+  the server's address changed, it connects again at once.
+- Speeds in MB/s or Mbit/s (**Settings → Display**), reports over 24 hours, 3 days or 7 days, **Update All…** for
+  the server's programs, landscape on the iPhone, and the devices and ports from the last connection while the next
+  one comes up.
+- Siri: **Start or Stop Server** for cloud servers (it asks before a stop).
+
+**Command line and Linux**
+- `vpn-sync web` opens a small page in the browser, on this computer only, with every server, sync, usage, the
+  security audit and doctor. The address it prints carries a key, and the page answers nothing without it.
+- `vpn-sync completion bash` (and zsh, as before); `vpn-sync completion install`.
+- Homebrew's formula works on Linux too, and installs the completions.
+- Releases carry a `.dmg` next to the `.zip`.
+
+**Servers**
+- Paused devices are blocked with nftables where the server uses it, as with iptables.
+- Subscriptions are served over IPv6 too when IPv6 is on.
+- Ubuntu 24.04's `ssh.socket` ports are found.
+- Downloads are checked as they arrive (SHA-256), and the Reality service runs with a tighter sandbox.
+
+**Fixes**
+A review of this release before it went out found these, and they are fixed:
+- **Apply Safe Hardening** made `/etc/vpn-sync` root's alone, and Hysteria2, Shadowsocks and TUIC (which run as
+  `nobody` and read their settings there) would not have started again. The audit no longer touches folders,
+  and no longer calls their normal permissions a failure; it tightens only the files that hold secrets, and
+  leaves the sing-box add-ons' files readable by their group. Its SSH setting comes before cloud-init's, which
+  had overruled it, and automatic updates count as on only when they really are. `vpn-sync server uninstall`
+  takes the SSH setting away again.
+- **Idle auto-stop** counted only OpenVPN and WireGuard devices seen in the last three minutes, so a server in use
+  over Reality or an add-on looked idle, and after a night of sleep the Mac could stop a server at once. It also
+  closed the Lightsail ports.
+- **Overage guard** paused devices for good; it pauses them until the next month now, and says so when old
+  server tools can't.
+- **Guest cleanup** removed any device whose name began with `guest` once its last day had passed, and held up
+  the server's counting for a minute for each one. It removes only devices made as a Guest Pass now, without
+  waiting.
+- `vpn-sync web` could be driven by any web page you opened, through a name that points at 127.0.0.1, and gave
+  out the server list to anyone on the computer; it now checks the address it was asked by and needs the key in
+  its own address on every request. It said "status pending" for every server.
+- **Create Cloud Server…** deleted the new server's key when the provider was slow to answer, which could leave a
+  server running (and billed) that nobody can log into, and a second try made a second server; it also asked the
+  Keychain again on every redraw.
+- The iPhone's quicker connecting waited for the slowest port all the same, and could leave a second SSH
+  session open; a failing jump server was tried twice.
+- **Create Guest Pass** in Siri could make a second guest when Siri gave up waiting.
+- With ufw, closing a port could delete a rule of your own for the same port.
+- The Mac said a port "answers again" when it had never said it stopped answering.
+- `vpn-sync sub unput` was offered by completion but never worked; it's gone from completion.
+- In Chinese, the Security Audit's findings and Link quality's retransmit figure were in English.
+
+**Tests**
+- New: the web page (`tests/test_webpanel.py`), guest passes and pauses until the next month on the command line
+  and in a server container, the audit and ufw in the server tools, the idle clock and the overage label in the
+  shared code.
+
 ## 1.7.0 (5 December 2026)
 
 More places a server can live, more ways to reach it, and the command on Linux.

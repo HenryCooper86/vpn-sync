@@ -2348,6 +2348,28 @@ class Other(CLI_):
         self.assertTrue(any("vpn-usage expire tv 2026-12-31 --tz " in l for l in self.log("ssh")), self.log("ssh"))
         self.run_cli("expire", "tokyo", "tv", "never"); self.assertTrue(any(json.loads(l)[2].endswith("vpn-usage expire tv never") for l in self.log("ssh")))
 
+    def test_guest_passes_and_a_pause_until_the_next_month(self):
+        self.server("tokyo")
+        for bad in (("guest", "tokyo", "tv", "--cleer"), ("guest", "tokyo", "tv", "--clear", "x"), ("guest", "tokyo"), ("guest", "tokyo", "a b"),
+                    ("pause", "tokyo", "tv", "--until"), ("pause", "tokyo", "tv", "--until-next-month", "x")):
+            rc, out = self.run_cli(*bad); self.assertNotEqual(rc, 0, bad)
+        self.assertEqual(self.log("ssh"), [])
+        sent = lambda: [json.loads(l)[2] for l in self.log("ssh")]
+        for words, tail in ((("guest", "tokyo", "tv"), "vpn-usage guest tv"), (("guest", "tokyo", "tv", "--clear"), "vpn-usage guest tv --clear"),
+                            (("pause", "tokyo", "tv", "--until-next-month"), "vpn-usage pause tv --until-next-month"), (("pause", "tokyo", "tv"), "vpn-usage pause tv")):
+            rc, out = self.run_cli(*words); self.assertEqual(rc, 0, out); self.assertTrue(any(c.endswith(tail) for c in sent()), (tail, sent()))
+        # a server whose tools are older says so, and nothing is changed
+        self.ssh([["grep -q 'vpn-usage guest <name>'", 1, ""]]); os.remove(self.fake + "/ssh.log")
+        rc, out = self.run_cli("guest", "tokyo", "tv"); self.assertEqual(rc, 1, out)
+        self.assertIn("tokyo can't keep a list of guest passes yet: its server tools are too old (run: vpn-sync server install tokyo)", out)
+        self.ssh([["grep -q -e --until-next-month", 1, ""]])
+        rc, out = self.run_cli("pause", "tokyo", "tv", "--until-next-month"); self.assertEqual(rc, 1, out)
+        self.assertIn("tokyo can't pause a device until the next month yet: its server tools are too old (run: vpn-sync server install tokyo)", out)
+        self.assertFalse(any(re.search(r"sbin/vpn-usage (guest|pause) ", c) for c in sent()), sent())
+        # and how such a pause reads
+        self.ssh([["vpn-usage report", 0, "USAGEAT\t1\t2026-12-07\nUSAGE\ttv\t1\t1\t1\t1\nPAUSED\ttv\toverage\t2026-12-03\n"]])
+        rc, out = self.run_cli("limits", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("paused until the next month", out)
+
     def test_limits_list_devices_with_a_last_day(self):
         self.server("tokyo"); self.ssh([["vpn-usage report", 0, "USAGEAT\t1\t2026-11-30\nUSAGE\ttv\t1\t1\t1\t1\nUSAGE\tpc\t1\t1\t1\t1\nEXPIRY\ttv\t2026-12-31\nEXPIRY\tguest\t2026-11-01\nPAUSED\tguest\texpired\t2026-11-02\n"]])
         rc, out = self.run_cli("limits", "tokyo"); self.assertIn("active, until 2026-12-31", out); self.assertIn("expired after 2026-11-01", out); self.assertNotIn("pc ", out)

@@ -57,7 +57,7 @@ func isValidServerName(_ s: String) -> Bool {
         && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
 }
 /// COMMANDS in vpn-sync: "vpn-sync status" can't also mean a server named status.
-let cliCommands: Set<String> = ["help", "version", "doctor", "audit", "guest-cleanup", "web", "completion", "prefs", "tui", "live", "events", "online", "reach", "iphone", "app", "traffic", "show", "history", "backups", "addon", "alerts", "backup", "restore", "sub", "reality", "speed", "probe-info", "report", "status", "watch", "ports", "update", "ssh-port", "rekey",
+let cliCommands: Set<String> = ["help", "version", "doctor", "audit", "guest", "guest-cleanup", "web", "completion", "prefs", "tui", "live", "events", "online", "reach", "iphone", "app", "traffic", "show", "history", "backups", "addon", "alerts", "backup", "restore", "sub", "reality", "speed", "probe-info", "report", "status", "watch", "ports", "update", "ssh-port", "rekey",
                                 "usage", "limits", "limit", "expire", "pause", "resume", "label", "person", "cap", "hours", "networks", "split",
                                 "service", "aws", "cloud", "geo", "reboot", "server", "ddns", "ipv6"]
 func isValidHost(_ s: String) -> Bool {

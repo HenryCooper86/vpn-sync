@@ -37,7 +37,7 @@ jobs:
           shellcheck -S warning vpn-sync install-mac.sh install-linux.sh app/build.sh server/install.sh $(grep -lE '^#!.*bash' server/bin/*) server/addons/*.sh server/lib/*.sh packaging/homebrew/*.sh
           shellcheck -S error demo/*.sh tests/*.sh tests/server/*.sh
       - name: Report, alerts, subscriptions, the add-ons' data counter, version, docs
-        run: for t in version docs vpn_report vpn_notify subserve sbcount; do python3 tests/test_$t.py; done
+        run: for t in version docs vpn_report vpn_notify subserve sbcount webpanel; do python3 tests/test_$t.py; done
       - name: Server tools, in containers
         run: |
           rc=0

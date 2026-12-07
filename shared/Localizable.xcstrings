@@ -32,6 +32,16 @@
         }
       }
     },
+    "${action} ${server}": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "${action} ${server}"
+          }
+        }
+      }
+    },
     "%.1f%% retransmits": {
       "localizations": {
         "zh-Hans": {
@@ -102,6 +112,22 @@
         }
       }
     },
+    "%@ %@ may have been made on %@ all the same: check its devices in VPN Sync before trying again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ %2$@ may have been made on %3$@ all the same: check its devices in VPN Sync before trying again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ %2$@ 可能仍已在 %3$@ 上创建：再试之前，请先在 VPN Sync 中查看它的设备。"
+          }
+        }
+      }
+    },
     "%@ %@, newest %@": {
       "localizations": {
         "zh-Hans": {
@@ -132,6 +158,16 @@
         }
       }
     },
+    "%@ (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ (%2$@)"
+          }
+        }
+      }
+    },
     "%@ (%@) — VPN Sync's %@": {
       "localizations": {
         "zh-Hans": {
@@ -148,6 +184,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@（根据名称推测）"
+          }
+        }
+      }
+    },
+    "%@ (price: see Hetzner's plan list)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（价格：见 Hetzner 的套餐列表）"
           }
         }
       }
@@ -252,6 +298,16 @@
         }
       }
     },
+    "%@ Traffic Report": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 流量报告"
+          }
+        }
+      }
+    },
     "%@ a day and %@ a month, %@": {
       "localizations": {
         "en": {
@@ -310,6 +366,22 @@
         }
       }
     },
+    "%@ already has a server named %@ (maybe from an earlier try that timed out). Nothing was created. Check the %@ console, then delete it or pick another name.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ already has a server named %2$@ (maybe from an earlier try that timed out). Nothing was created. Check the %3$@ console, then delete it or pick another name."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 上已有名为 %2$@ 的服务器（可能是之前超时的那次尝试创建的）。没有创建任何东西。请查看 %3$@ 的控制台，然后删除它或换一个名称。"
+          }
+        }
+      }
+    },
     "%@ already has the static IP %@.": {
       "localizations": {
         "zh-Hans": {
@@ -352,6 +424,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 的回复 VPN Sync 看不懂。"
+          }
+        }
+      }
+    },
+    "%@ answers again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已恢复响应"
           }
         }
       }
@@ -446,6 +528,22 @@
         }
       }
     },
+    "%@ didn't confirm the new server (%@). It may have been created anyway: check the %@ console before trying again, and delete it there if you don't want it. The SSH key is kept at %@; %@ may also hold a key named vpnsync-%@-… under its SSH keys.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ didn't confirm the new server (%2$@). It may have been created anyway: check the %3$@ console before trying again, and delete it there if you don't want it. The SSH key is kept at %4$@; %5$@ may also hold a key named vpnsync-%6$@-… under its SSH keys."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 没有确认新服务器（%2$@）。它可能仍已创建：再试之前，请查看 %3$@ 的控制台，不需要的话在那里删除。SSH 密钥保存在 %4$@；%5$@ 的 SSH 密钥中也可能有一个名为 vpnsync-%6$@-… 的密钥。"
+          }
+        }
+      }
+    },
     "%@ didn't report a data allowance for this server.": {
       "localizations": {
         "zh-Hans": {
@@ -462,6 +560,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 已断开"
+          }
+        }
+      }
+    },
+    "%@ doesn't answer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有响应"
           }
         }
       }
@@ -544,6 +652,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@，来自 %2$@"
+          }
+        }
+      }
+    },
+    "%@ from %@ (was %@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ from %2$@ (was %3$@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@，来自 %2$@（原为 %3$@）"
           }
         }
       }
@@ -1396,12 +1520,44 @@
         }
       }
     },
+    "%@ online · ↓ %@ · ↑ %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ online · ↓ %2$@ · ↑ %3$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 在线 · ↓ %2$@ · ↑ %3$@"
+          }
+        }
+      }
+    },
     "%@ only": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "仅 %@"
+          }
+        }
+      }
+    },
+    "%@ reached %lld%% of its monthly data allowance (%@).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ reached %2$lld%% of its monthly data allowance (%3$@)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 已使用本月流量额度（%3$@）的 %2$lld%%。"
           }
         }
       }
@@ -1458,6 +1614,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 拒绝了这个令牌：令牌不对，或者已被删除。"
+          }
+        }
+      }
+    },
+    "%@ reports it isn't running or isn't answering. VPN Sync keeps trying.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 显示它没有运行或没有响应。VPN Sync 会继续尝试。"
           }
         }
       }
@@ -2403,6 +2569,16 @@
         }
       }
     },
+    "%lld brief reconnects skipped": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已略过 %lld 次短暂重连"
+          }
+        }
+      }
+    },
     "%lld connect": {
       "localizations": {
         "zh-Hans": {
@@ -2429,6 +2605,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 天"
+          }
+        }
+      }
+    },
+    "%lld device(s) could not be paused: the tools on %@ probably need updating.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$lld device(s) could not be paused: the tools on %2$@ probably need updating."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有 %1$lld 台设备无法暂停：%2$@ 上的工具可能需要更新。"
           }
         }
       }
@@ -2784,6 +2976,22 @@
       }
     },
     "%lld%%": {},
+    "%lld%% of %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$lld%% of %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ 的 %1$lld%%"
+          }
+        }
+      }
+    },
     "%lld%% of %@ a day": {
       "localizations": {
         "en": {
@@ -2863,6 +3071,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "用 1 GB 磁盘空间充当内存，让只有 512 MB 或 1 GB 内存的服务器能顺利完成自身的更新。内存有 2 GB 或更多时不需要。"
+          }
+        }
+      }
+    },
+    "1 brief reconnect skipped": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已略过 1 次短暂重连"
           }
         }
       }
@@ -3017,12 +3235,33 @@
         }
       }
     },
+    "10 GB": {},
     "15 min": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "15 分钟"
+          }
+        }
+      }
+    },
+    "15 minutes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "15 分钟"
+          }
+        }
+      }
+    },
+    "2 h": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2 小时"
           }
         }
       }
@@ -3039,6 +3278,16 @@
     },
     "203.0.113.10": {},
     "22": {},
+    "24 h": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "24 小时"
+          }
+        }
+      }
+    },
     "24 hours": {
       "localizations": {
         "zh-Hans": {
@@ -3059,6 +3308,7 @@
         }
       }
     },
+    "25 GB": {},
     "3 days": {
       "localizations": {
         "zh-Hans": {
@@ -3079,7 +3329,28 @@
         }
       }
     },
+    "30 days": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 天"
+          }
+        }
+      }
+    },
+    "4 h": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4 小时"
+          }
+        }
+      }
+    },
     "443": {},
+    "5 GB": {},
     "5 min": {
       "localizations": {
         "zh-Hans": {
@@ -3090,12 +3361,33 @@
         }
       }
     },
+    "5 minutes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5 分钟"
+          }
+        }
+      }
+    },
+    "50 GB": {},
     "7 days": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "7 天"
+          }
+        }
+      }
+    },
+    "8 h": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 小时"
           }
         }
       }
@@ -4255,12 +4547,32 @@
         }
       }
     },
+    "Apply": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用"
+          }
+        }
+      }
+    },
     "Apply Safe Hardening": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "应用安全加固"
+          }
+        }
+      }
+    },
+    "Apply safe hardening to %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要对 %@ 应用安全加固吗？"
           }
         }
       }
@@ -4351,6 +4663,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在审计 %@…"
+          }
+        }
+      }
+    },
+    "Auto-delete": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动清理"
           }
         }
       }
@@ -4455,6 +4777,16 @@
         }
       }
     },
+    "Banners include owner, IP, today's usage, and latency. Brief reconnects (<15s), wake-from-sleep blips, and repeats inside the cooldown window are suppressed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横幅通知包含所属人员、IP、今天的用量和延迟。短暂重连（不到 15 秒）、唤醒睡眠时的瞬间波动，以及冷却时间内的重复通知不会显示。"
+          }
+        }
+      }
+    },
     "Bans addresses that keep failing SSH logins for 10 minutes. VPN Sync's own connections use keys and aren't affected.": {
       "localizations": {
         "zh-Hans": {
@@ -4491,6 +4823,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "批量移除…"
+          }
+        }
+      }
+    },
+    "Best Server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最佳服务器"
           }
         }
       }
@@ -4675,6 +5017,22 @@
         }
       }
     },
+    "CPU %lld%% · RAM %lld%%": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "CPU %1$lld%% · RAM %2$lld%%"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CPU %1$lld%% · 内存 %2$lld%%"
+          }
+        }
+      }
+    },
     "Can be opened for": {
       "localizations": {
         "zh-Hans": {
@@ -4771,6 +5129,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "只在服务器上更改第二个端口，不改配置文件"
+          }
+        }
+      }
+    },
+    "Changed from %@ to %@. Desktop profiles are updated — re-import them on phones and TVs.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Changed from %1$@ to %2$@. Desktop profiles are updated — re-import them on phones and TVs."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已从 %1$@ 改为 %2$@。桌面上的配置文件已更新 — 请在手机和电视上重新导入。"
           }
         }
       }
@@ -4987,6 +5361,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "检查于 %@"
+          }
+        }
+      }
+    },
+    "Checking %@ for a server named %@…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Checking %1$@ for a server named %2$@…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在 %1$@ 上查找名为 %2$@ 的服务器…"
           }
         }
       }
@@ -5481,12 +5871,32 @@
         }
       }
     },
+    "Connects & disconnects": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接和断开"
+          }
+        }
+      }
+    },
     "Connects (above) and disconnects (below) per minute, last hour": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "每分钟的连接（上方）和断开（下方），最近一小时"
+          }
+        }
+      }
+    },
+    "Connects only": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅连接"
           }
         }
       }
@@ -6069,6 +6479,22 @@
         }
       }
     },
+    "Create %@ on %@?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Create %1$@ on %2$@?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要在 %2$@ 上创建 %1$@ 吗？"
+          }
+        }
+      }
+    },
     "Create %lld Devices": {
       "localizations": {
         "zh-Hans": {
@@ -6125,6 +6551,42 @@
           "stringUnit": {
             "state": "translated",
             "value": "创建服务器"
+          }
+        }
+      }
+    },
+    "Create Server…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建服务器…"
+          }
+        }
+      }
+    },
+    "Create a ${days}-day guest pass on ${server}": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 ${server} 上创建 ${days} 天的访客通行证"
+          }
+        }
+      }
+    },
+    "Create a guest device on %@ %@, %@?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Create a guest device on %1$@ %2$@, %3$@?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要在 %1$@ %2$@，%3$@ 上创建访客设备吗？"
           }
         }
       }
@@ -6205,6 +6667,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在 %@ 上创建一个临时设备，自动设置到期日、可选流量上限，并生成可分享的一次性设置链接。"
+          }
+        }
+      }
+    },
+    "Creates a temporary guest device with an automatic last day, data cap, and setup link.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建一台临时访客设备，带有自动的最后一天、流量上限和设置链接。"
           }
         }
       }
@@ -6369,6 +6841,16 @@
         }
       }
     },
+    "Data Cap (GB)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "流量上限（GB）"
+          }
+        }
+      }
+    },
     "Data cap": {
       "localizations": {
         "zh-Hans": {
@@ -6459,6 +6941,16 @@
         }
       }
     },
+    "Days": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "天数"
+          }
+        }
+      }
+    },
     "Days follow this Mac's time zone.": {
       "localizations": {
         "zh-Hans": {
@@ -6525,6 +7017,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "设备类型"
+          }
+        }
+      }
+    },
+    "Device activity": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备动态"
           }
         }
       }
@@ -6818,6 +7320,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这台设备的下载和上传速度"
+          }
+        }
+      }
+    },
+    "Download test failed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载测试失败。"
           }
         }
       }
@@ -7324,6 +7836,22 @@
         }
       }
     },
+    "Expires after %@%@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Expires after %1$@%2$@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@%2$@ 后到期。"
+          }
+        }
+      }
+    },
     "Export CSV…": {
       "localizations": {
         "zh-Hans": {
@@ -7410,6 +7938,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "获取新的主机密钥…"
+          }
+        }
+      }
+    },
+    "Fetches %@'s Reality, Hysteria2, Shadowsocks and TUIC links across all %lld servers so you can import them together.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Fetches %1$@'s Reality, Hysteria2, Shadowsocks and TUIC links across all %2$lld servers so you can import them together."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取 %1$@ 在全部 %2$lld 台服务器上的 Reality、Hysteria2、Shadowsocks 和 TUIC 链接，方便一起导入。"
           }
         }
       }
@@ -7871,6 +8415,16 @@
         }
       }
     },
+    "Group": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分组"
+          }
+        }
+      }
+    },
     "Group by Person": {
       "localizations": {
         "zh-Hans": {
@@ -7957,6 +8511,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "主机密钥"
+          }
+        }
+      }
+    },
+    "Hour": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小时"
           }
         }
       }
@@ -8051,6 +8615,16 @@
         }
       }
     },
+    "Idle auto-stop stops servers other than the selected one after this many hours in a row with no device connected and no traffic, counted only while this Mac is watching. Providers still bill a stopped server (Lightsail, Hetzner, DigitalOcean, Vultr). A Lightsail server without a static IP gets a new address when started again, unless dynamic DNS is on.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空闲自动关机会在连续这么多小时没有设备连接、也没有流量后，停止所选服务器以外的服务器；只在这台 Mac 监控期间计时。云服务商仍会对已停止的服务器收费（Lightsail、Hetzner、DigitalOcean、Vultr）。没有静态 IP 的 Lightsail 服务器再次启动时会得到新地址，除非开启了动态 DNS。"
+          }
+        }
+      }
+    },
     "If it was stopped and started, its IP may have changed. Add Lightsail access in VPN Sync Settings so it's found automatically, or enter the new IP in VPN Sync.": {
       "localizations": {
         "zh-Hans": {
@@ -8097,6 +8671,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "立即吊销 %@ 的 OpenVPN 证书，更换其 WireGuard、Reality 和扩展密钥，重置订阅链接，并为新设备生成全新一次性设置链接。"
+          }
+        }
+      }
+    },
+    "Immediately revokes %@'s OpenVPN certificate, replaces its WireGuard, Reality and add-on keys, rotates its subscription link, and creates a fresh setup link for the replacement device.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即吊销 %@ 的 OpenVPN 证书，更换它的 WireGuard、Reality 和附加组件密钥，更新它的订阅链接，并为替换的设备创建新的设置链接。"
           }
         }
       }
@@ -8843,6 +9427,16 @@
         }
       }
     },
+    "Its IP may have changed after a restart. Add cloud access in Settings or enter the new IP.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重启后它的 IP 可能已变化。请在设置中添加云服务访问权限，或输入新的 IP。"
+          }
+        }
+      }
+    },
     "Its OpenVPN certificate has expired; it was refused %@.": {
       "localizations": {
         "zh-Hans": {
@@ -9083,6 +9677,16 @@
         }
       }
     },
+    "Kernel TCP segment retransmission rate on %@ over the last 15 minutes. Above 3%% usually indicates ISP congestion or throttling.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 过去 15 分钟的内核 TCP 分段重传率。高于 3%% 通常表示运营商拥堵或限速。"
+          }
+        }
+      }
+    },
     "Key removed from the Keychain.": {
       "localizations": {
         "zh-Hans": {
@@ -9235,6 +9839,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 的最后一天"
+          }
+        }
+      }
+    },
+    "Last answered %lldm ago.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次响应在 %lld 分钟前。"
           }
         }
       }
@@ -9452,6 +10066,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lightsail 没有返回实例 %@ 的流量额度。"
+          }
+        }
+      }
+    },
+    "Lightsail didn't return a reachable address; the server may be stopped. VPN Sync keeps trying.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lightsail 没有返回可连接的地址；服务器可能已停止。VPN Sync 会继续尝试。"
           }
         }
       }
@@ -10720,6 +11344,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "桌面上还没有配置文件。"
+          }
+        }
+      }
+    },
+    "No public TCP ports are listening": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有公开监听的 TCP 端口"
           }
         }
       }
@@ -12209,6 +12843,26 @@
         }
       }
     },
+    "Overage guard could not pause devices": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超额保护无法暂停设备"
+          }
+        }
+      }
+    },
+    "Overage guard paused %lld device(s)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超额保护已暂停 %lld 台设备"
+          }
+        }
+      }
+    },
     "Overage guard paused %lld device(s) on %@": {
       "localizations": {
         "zh-Hans": {
@@ -12225,6 +12879,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "超额保护：月流量达 95% 时暂停未置顶设备"
+          }
+        }
+      }
+    },
+    "Pace": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日均预算"
           }
         }
       }
@@ -12255,6 +12919,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "口令"
+          }
+        }
+      }
+    },
+    "Passphrase can't contain a line break.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "口令不能包含换行。"
           }
         }
       }
@@ -12429,6 +13103,16 @@
         }
       }
     },
+    "Paused: the server is near its monthly data allowance. Back when the next month starts.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已暂停：服务器接近本月流量额度。下月开始时恢复。"
+          }
+        }
+      }
+    },
     "Pauses a device's internet. It stays connected to the VPN.": {
       "localizations": {
         "zh-Hans": {
@@ -12455,6 +13139,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在 %@ 午夜后%@自动暂停。"
+          }
+        }
+      }
+    },
+    "Pauses every device that isn't pinned, so pin your own first. They resume when the next month starts.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会暂停所有未置顶的设备，所以请先置顶你自己的设备。下月开始时它们会恢复。"
           }
         }
       }
@@ -12525,6 +13219,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "人员…"
+          }
+        }
+      }
+    },
+    "Period": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "周期"
           }
         }
       }
@@ -12629,6 +13333,16 @@
         }
       }
     },
+    "Port 22 timed out — turn on VPN or enable 2nd SSH port.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口 22 连接超时 — 请打开 VPN，或启用 SSH 第二端口。"
+          }
+        }
+      }
+    },
     "Port 443 is the one ordinary web traffic uses, which makes it harder to block. Moving away from it can make the VPN easier to block.": {
       "localizations": {
         "zh-Hans": {
@@ -12709,6 +13423,16 @@
         }
       }
     },
+    "Power Action": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电源操作"
+          }
+        }
+      }
+    },
     "Prefix": {
       "localizations": {
         "zh-Hans": {
@@ -12735,6 +13459,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "私钥"
+          }
+        }
+      }
+    },
+    "Probes all of your VPN servers from this network and picks the fastest reachable one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从当前网络探测你的所有 VPN 服务器，并选出最快的可用服务器。"
           }
         }
       }
@@ -12860,6 +13594,32 @@
         }
       }
     },
+    "Public TCP ports listening: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "公开监听的 TCP 端口：%@"
+          }
+        }
+      }
+    },
+    "Pushes %@'s links from every other server into %@'s auto-updating HTTPS subscription URL.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Pushes %1$@'s links from every other server into %2$@'s auto-updating HTTPS subscription URL."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把其他每台服务器上 %1$@ 的链接推送到 %2$@ 的自动更新 HTTPS 订阅地址中。"
+          }
+        }
+      }
+    },
     "QR code of the setup link": {
       "localizations": {
         "zh-Hans": {
@@ -12926,6 +13686,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "VPN Sync 正在工作，仍要退出吗？"
+          }
+        }
+      }
+    },
+    "RAM %lld%% (%@/%@) · Disk %lld%% · CPU %lld%% · Load %@ · %lld online.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "RAM %1$lld%% (%2$@/%3$@) · Disk %4$lld%% · CPU %5$lld%% · Load %6$@ · %7$lld online."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内存 %1$lld%%（%2$@/%3$@）· 磁盘 %4$lld%% · CPU %5$lld%% · 负载 %6$@ · %7$lld 台在线。"
           }
         }
       }
@@ -13206,6 +13982,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "区域"
+          }
+        }
+      }
+    },
+    "Region: %@ · ID: %@%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Region: %1$@ · ID: %2$@%3$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "区域：%1$@ · ID：%2$@%3$@"
           }
         }
       }
@@ -13762,6 +14554,16 @@
         }
       }
     },
+    "Repeat cooldown": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重复通知冷却时间"
+          }
+        }
+      }
+    },
     "Repeat passphrase": {
       "localizations": {
         "zh-Hans": {
@@ -14098,6 +14900,16 @@
         }
       }
     },
+    "Restricts key/state file permissions and disables SSH password login (only when SSH keys are verified).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "限制密钥和状态文件的权限，并关闭 SSH 密码登录（仅在 SSH 密钥验证通过时）。"
+          }
+        }
+      }
+    },
     "Resume": {
       "localizations": {
         "zh-Hans": {
@@ -14184,6 +14996,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在恢复 %@…"
+          }
+        }
+      }
+    },
+    "Retransmits": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重传"
           }
         }
       }
@@ -14308,6 +15130,16 @@
         }
       }
     },
+    "Running at the same address, but not answering (may be overloaded). VPN Sync keeps trying.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仍在原地址运行，但没有响应（可能负载过高）。VPN Sync 会继续尝试。"
+          }
+        }
+      }
+    },
     "Running low: %@.": {
       "localizations": {
         "zh-Hans": {
@@ -14378,6 +15210,32 @@
         }
       }
     },
+    "SSH key saved to %@. Once the server finishes booting (~30 s), click Add Server and paste its IP + key (or use vpn-sync cloud list %@ to check its IP).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "SSH key saved to %1$@. Once the server finishes booting (~30 s), click Add Server and paste its IP + key (or use vpn-sync cloud list %2$@ to check its IP)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 密钥已保存到 %1$@。服务器启动完成后（约 30 秒），点按“添加服务器”，粘贴它的 IP 和密钥（或用 vpn-sync cloud list %2$@ 查看它的 IP）。"
+          }
+        }
+      }
+    },
+    "SSH lets root log in with a password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 允许 root 用密码登录"
+          }
+        }
+      }
+    },
     "SSH on a second port": {
       "localizations": {
         "zh-Hans": {
@@ -14388,12 +15246,52 @@
         }
       }
     },
+    "SSH password login is off (key only)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 密码登录已关闭（仅限密钥）"
+          }
+        }
+      }
+    },
+    "SSH password login is on: turn it off so only keys work": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 密码登录已开启：关闭它，只允许密钥登录"
+          }
+        }
+      }
+    },
     "SSH port must be 1–65535.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "SSH 端口必须在 1–65535 之间。"
+          }
+        }
+      }
+    },
+    "SSH root login is restricted": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH root 登录受限"
+          }
+        }
+      }
+    },
+    "SSH root login is restricted (%@)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH root 登录受限（%@）"
           }
         }
       }
@@ -14738,6 +15636,16 @@
         }
       }
     },
+    "Scope": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "范围"
+          }
+        }
+      }
+    },
     "Second SSH port": {
       "localizations": {
         "zh-Hans": {
@@ -14804,6 +15712,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "安全更新"
+          }
+        }
+      }
+    },
+    "Security updates don't install automatically: add Security updates from Add-ons": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全更新不会自动安装：从附加组件中添加“安全更新”"
+          }
+        }
+      }
+    },
+    "Security updates install automatically": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全更新会自动安装"
           }
         }
       }
@@ -14938,12 +15866,32 @@
         }
       }
     },
+    "Server Power": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器电源"
+          }
+        }
+      }
+    },
     "Server actions": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "服务器操作"
+          }
+        }
+      }
+    },
+    "Server alerts only": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅服务器提醒"
           }
         }
       }
@@ -15764,6 +16712,16 @@
         }
       }
     },
+    "Speed test failed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测速失败。"
+          }
+        }
+      }
+    },
     "Speed units": {
       "localizations": {
         "zh-Hans": {
@@ -15940,6 +16898,16 @@
         }
       }
     },
+    "Starts or stops a cloud VPN server using your saved provider credentials.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用你保存的云服务商凭据启动或停止云端 VPN 服务器。"
+          }
+        }
+      }
+    },
     "Static IP failed: %@": {
       "localizations": {
         "zh-Hans": {
@@ -15972,6 +16940,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "停止 %2$@ 上的 %1$@？"
+          }
+        }
+      }
+    },
+    "Stop %@? Every connected device will be disconnected until you start it again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要停止 %@ 吗？在你再次启动它之前，所有已连接的设备都会断开。"
           }
         }
       }
@@ -16112,6 +17090,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "停止和启动需要 Lightsail 密钥"
+          }
+        }
+      }
+    },
+    "Stops the other servers after this many hours with no sign of use.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连续这么多小时没有使用迹象后，停止其他服务器。"
           }
         }
       }
@@ -18049,6 +19037,16 @@
         }
       }
     },
+    "There are no servers on this iPhone yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPhone 上还没有服务器。"
+          }
+        }
+      }
+    },
     "There are no servers on this iPhone yet. Open VPN Sync to import them.": {
       "localizations": {
         "zh-Hans": {
@@ -18407,12 +19405,38 @@
         }
       }
     },
+    "This starts a billed server.\n\nProvider: %@\nName: %@\nRegion: %@\nPlan: %@\n\nYou pay the provider for it until you delete it there.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "This starts a billed server.\n\nProvider: %1$@\nName: %2$@\nRegion: %3$@\nPlan: %4$@\n\nYou pay the provider for it until you delete it there."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这会启动一台收费的服务器。\n\n云服务商：%1$@\n名称：%2$@\n区域：%3$@\n套餐：%4$@\n\n在你于云服务商处删除它之前，需要向其付费。"
+          }
+        }
+      }
+    },
     "This system isn't supported (needs apt or dnf).": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "不支持这个系统（需要 apt 或 dnf）。"
+          }
+        }
+      }
+    },
+    "This tightens the permissions on the server's secret files and turns off SSH password login, but only if a key login exists. Nothing else changes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这会收紧服务器上机密文件的权限，并关闭 SSH 密码登录，但仅在已有密钥登录时才会执行。其他内容不会改变。"
           }
         }
       }
@@ -19371,6 +20395,16 @@
         }
       }
     },
+    "Upload test failed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上传测试失败。"
+          }
+        }
+      }
+    },
     "Upload this month": {
       "localizations": {
         "zh-Hans": {
@@ -19451,6 +20485,16 @@
         }
       }
     },
+    "Use 1–15 letters, numbers, - or _, not starting with -.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请使用 1–15 个字母、数字、- 或 _，且不能以 - 开头。"
+          }
+        }
+      }
+    },
     "Use It on This Mac": {
       "localizations": {
         "zh-Hans": {
@@ -19501,6 +20545,16 @@
         }
       }
     },
+    "Use letters, digits, - or _, not starting with -.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请使用字母、数字、- 或 _，且不能以 - 开头。"
+          }
+        }
+      }
+    },
     "Use letters, numbers, - and _ (no spaces), up to 40.": {
       "localizations": {
         "zh-Hans": {
@@ -19517,6 +20571,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "当 SSH 不对互联网开放，但这台服务器与另一台共享私有网络时使用（例如同一区域的 Lightsail 服务器）。"
+          }
+        }
+      }
+    },
+    "Used": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已用"
           }
         }
       }
@@ -19638,6 +20702,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "VPN Sync 会先在 Lightsail 防火墙中开放新端口，之后再关闭旧端口。Lightsail 密钥需要端口权限（“设置 → Lightsail”中有策略）。"
+          }
+        }
+      }
+    },
+    "VPN Sync saw no use of %@ for %lld hours. Start it anytime in VPN Sync; %@ still bills a stopped server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "VPN Sync saw no use of %1$@ for %2$lld hours. Start it anytime in VPN Sync; %3$@ still bills a stopped server."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 发现 %1$@ 已有 %2$lld 小时没有被使用。随时可以在 VPN Sync 中启动它；%3$@ 对已停止的服务器仍会收费。"
           }
         }
       }
@@ -19768,12 +20848,48 @@
         }
       }
     },
+    "VPN keys are %lld days old: consider new keys for older devices": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 密钥已使用 %lld 天：考虑为较旧的设备更换新密钥"
+          }
+        }
+      }
+    },
+    "VPN keys, tokens and passwords are readable only by root or the service that needs them": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 密钥、令牌和密码只有 root 或需要它们的服务可读"
+          }
+        }
+      }
+    },
     "VPNs": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "VPN"
+          }
+        }
+      }
+    },
+    "Verified on %@: %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Verified on %1$@: %2$@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在 %1$@ 上验证：%2$@。"
           }
         }
       }
@@ -20373,6 +21489,16 @@
         }
       }
     },
+    "back when the next month starts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下个月开始时恢复"
+          }
+        }
+      }
+    },
     "before a port change": {
       "localizations": {
         "zh-Hans": {
@@ -20614,6 +21740,16 @@
         }
       }
     },
+    "e.g. Tokyo-2": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如 Tokyo-2"
+          }
+        }
+      }
+    },
     "everything": {
       "localizations": {
         "zh-Hans": {
@@ -20640,6 +21776,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "已到期并暂停"
+          }
+        }
+      }
+    },
+    "fail2ban is running": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fail2ban 正在运行"
+          }
+        }
+      }
+    },
+    "fail2ban is running (%lld SSH addresses banned so far)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fail2ban 正在运行（已封禁 %lld 个 SSH 地址）"
+          }
+        }
+      }
+    },
+    "fail2ban isn't running: add it from Add-ons to block SSH password guessing": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fail2ban 未运行：从附加组件中添加它，以阻止 SSH 密码猜测"
           }
         }
       }
@@ -20675,6 +21841,32 @@
         }
       }
     },
+    "for %lld days, until %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "for %1$lld days, until %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共 %1$lld 天，到 %2$@ 为止"
+          }
+        }
+      }
+    },
+    "for 1 day, until %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共 1 天，到 %@ 为止"
+          }
+        }
+      }
+    },
     "for OpenVPN Connect": {
       "localizations": {
         "zh-Hans": {
@@ -20691,6 +21883,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "用于各系统的 WireGuard 应用"
+          }
+        }
+      }
+    },
+    "for today only": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅限今天"
           }
         }
       }
@@ -20725,6 +21927,7 @@
         }
       }
     },
+    "guest-1": {},
     "has a new usage limit": {
       "localizations": {
         "zh-Hans": {
@@ -21242,6 +22445,16 @@
         }
       }
     },
+    "online %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在线 %@"
+          }
+        }
+      }
+    },
     "optional": {
       "localizations": {
         "zh-Hans": {
@@ -21740,6 +22953,16 @@
         }
       }
     },
+    "was paused near the server's data allowance": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接近服务器的流量额度，已暂停"
+          }
+        }
+      }
+    },
     "was resumed": {
       "localizations": {
         "zh-Hans": {
@@ -21786,6 +23009,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "将会安装"
+          }
+        }
+      }
+    },
+    "with a %lld GB data cap": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "流量上限 %lld GB"
+          }
+        }
+      }
+    },
+    "with no data cap": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不设流量上限"
           }
         }
       }
@@ -21928,6 +23171,16 @@
           "stringUnit": {
             "state": "new",
             "value": "↓ %1$@   ↑ %2$@"
+          }
+        }
+      }
+    },
+    "↓ %@ · ↑ %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "↓ %1$@ · ↑ %2$@"
           }
         }
       }

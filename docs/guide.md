@@ -12,10 +12,24 @@ English | [简体中文](guide.zh-CN.md)
 ## See
 
 - **All servers:** switch between them, or see all of them in the menu bar. A server behind a
-  firewall is reached through another one over a private network.
+  firewall is reached through another one over a private network. The menu bar panel wraps its port chips onto
+  more lines when a server has many, and lists this Mac's own VPNs from System Settings with a button to connect
+  them. To see every server side by side, see [Every server at once](#every-server-at-once).
 - **Live view:** who's connected, on which VPN, from which country and port, since when and how
-  fast, with a log and a notification for each connect and disconnect.
+  fast, with a log and a notification for each connect (and each disconnect, if you turn those on in
+  [Settings](#settings)).
 - **Traffic:** speed over time, data per device and protocol, and the server's traffic per day.
+  - The data circle shows **Today**, **Month** or **Live**. A slice named **Other** appears when the server's
+    network card moved clearly more than the VPNs counted: the server's own updates, other services, add-ons
+    that aren't counted.
+  - Click a device under **By device** to see only its speed. **Usage** can be shown per person.
+  - **Link quality:** how many packets the server had to send again in the last 15 minutes, how long it takes to
+    answer from here, and which VPNs are blocked on this network, with **Change Ports…** next to it.
+  - **Traffic by hour** for today, with the busiest hour named.
+  - The daily chart splits data in and out, and draws the pace the month is on against the data allowance. CPU
+    and memory have small charts of the last minutes.
+  - **Export CSV…** and **Export JSON…** on the Mac, **Share CSV** on the iPhone and iPad: each device's data
+    today and this month, today's hours and the server's last 30 days.
 - **Server health:** CPU, memory, disk and load. An alert when memory or disk passes 90%.
 - **Upkeep** (Traffic tab): whether the server wants a restart, its pending security updates, and newer
   versions of Xray and sing-box. **Update** downloads the new one, checks it against its checksum, tests your
@@ -41,11 +55,27 @@ English | [简体中文](guide.zh-CN.md)
   - A device that a network blocks never reaches the server, so the server can't see that. "Probably
     blocked" comes from the Mac's, iPhone's or iPad's own checks, on the network it was on.
 
+### Every server at once
+
+**All Servers Overview…** (**Tools**, ⇧⌘A, or the server menu in the window's header) shows each server's
+devices online, speed, CPU and memory, data allowance, and which ports answer from here.
+
+- **Best Server Now** tries them all and offers to switch to the fastest one that isn't blocked. On the iPhone and
+  iPad the server list shows the total speed, how long each server takes to answer, and a "Best right now" line.
+- **Multi-Server Links…** (**Tools**) puts one device's Reality, Hysteria2, Shadowsocks and TUIC links from every
+  server in one list to paste, each named after its server, or into one server's subscription.
+- **Idle auto-stop** is off unless you choose 2, 4, 8 or 24 hours in the overview. After that long with no device
+  on any VPN and no traffic, it stops a cloud server other than the one you have chosen. The VPN ports stay open, so
+  a start brings everything back. It saves no money: see [Limits](#limits-worth-knowing).
+
 ## Control
 
 - **Devices:** add or remove one or many, on every VPN at once. Names are checked first.
 - **Usage limits:** a daily or monthly limit per device that alerts at 80% and 100%, or also pauses
-  it. Pause by hand too: the device stays connected, and nothing is revoked.
+  it. Pause by hand too: the device stays connected, and nothing is revoked. A pause can end by itself when the
+  next month begins (`vpn-sync pause <server> <device> --until-next-month`).
+- **Overage guard** (in the data allowance card, off by default): at 95% of the provider's monthly allowance it
+  pauses every device you haven't pinned, until the next month starts. Pin your own devices first.
 - **Last day:** the last day a device has internet, for a guest or a trial. After it the device is
   paused on every VPN until you change the day; nothing is revoked, and its profiles stay the same.
 - **People:** give devices to a person. They count together for one limit and one last day, and pause with
@@ -56,6 +86,9 @@ English | [简体中文](guide.zh-CN.md)
   itself. **Resume** gives it internet until its next hours begin.
 - **Replace Keys:** for a lost phone. The old profile stops working on every VPN at once, as do its
   subscription address and setup link; the limit, person, label and the rest stay.
+- **Lost Device — Revoke & Re-issue…** (right-click a device on the Mac; the device's menu on the iPhone and
+  iPad): the same, in one step, with a new subscription address and a new setup link for the replacement device.
+  The lost one is cut off at once, for good.
 - **Services:** start, stop or restart each VPN, or reboot the server. Each asks first.
 - **Ports:** move OpenVPN, WireGuard or Reality to another port. The server, its firewall, every profile and
   the cloud's firewall (Lightsail, Hetzner, DigitalOcean or Vultr) change together.
@@ -74,11 +107,38 @@ English | [简体中文](guide.zh-CN.md)
   stop; it works without alerts being set up. `vpn-sync doctor` notices a watch at an address that is out of
   date, and when servers with alerts don't watch each other.
 
+### Guest passes
+
+**Guest Pass** makes a device for a visitor in one go. On the Mac it is in the devices' **…** menu, on the iPhone
+and iPad in the server's **…** menu, and Siri and Shortcuts have **Create Guest Pass** (it asks first).
+
+- It asks for a last day (today, 3, 7 or 30 days) and, if you want one, a monthly data cap (5 to 50 GB; the device
+  pauses there). The device is named `guest-1`, `guest-2` and so on.
+- It gives a one-time setup link with its QR code, which works for 24 hours. Without subscriptions it shows the
+  WireGuard QR code instead.
+- **Remove guests by themselves** (**Tools → Security Audit…**, or `vpn-sync guest-cleanup <server>
+  status|off|DAYS`): a guest is removed some days after its last day (3, 7 or 30 in the app). It is off by
+  default. Only devices made as a Guest Pass are ever removed, never one you named `guest-…` yourself. To mark a
+  device you made by hand, run `vpn-sync guest <server> <device>`; `--clear` takes the mark off.
+
+### Security audit
+
+**Security Audit…** (**Tools**, or `vpn-sync audit <server>`) checks SSH password and root logins, fail2ban,
+automatic updates, who can read the VPN keys and secrets, how old the keys are, and which TCP ports are open to the
+internet. It changes nothing by itself.
+
+**Apply Safe Hardening** (it asks first; `--harden` on the command line) does two things: it makes the files that
+hold secrets readable by root alone, and it turns off SSH password logins, but only when a key login is set up, and
+then it checks that sshd took the change. It leaves folders, the sing-box add-ons' files (which their group reads),
+firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes the SSH setting away again.
+
 ## Profiles and IP changes
 
 - **Files:** `.ovpn` and WireGuard `.conf` with a QR code. Reality and add-on VPNs give a link and a
   QR code. They land in `~/Desktop/<server>-<ip>/`.
-- **Check** compares the server's profiles with your copies and lists what a sync would change.
+- **Sync and Check:** the window's header has one status button. It says **Up to date**, **Sync needed** or the
+  like, and syncs when you click it (⌘R). **Check** compares the server's profiles with your copies and lists what
+  a sync would change; it is in the button's right-click menu and in **Tools → Check** (⇧⌘R).
 - **A new IP:** the server rewrites its own profiles at boot and every 15 minutes. The Mac pulls
   fresh copies and fixes OpenVPN Connect. With a Lightsail key, it finds the new IP by itself.
 - **Dynamic DNS** (**Edit Server…** on the Mac, or `vpn-sync ddns`): profiles and links get a name instead of
@@ -189,7 +249,14 @@ without sending anything. Apps that read Clash profiles also get Chinese sites g
 - **One-time setup link** (on the Mac with the address, on the iPhone on the device's page): a page with the
   device's profiles, QR codes and which app to install, in English or Chinese. It can be opened once, within 1 hour
   to 7 days, and stays for 15 minutes after that. Opening it takes a press, so a chat app's preview doesn't use it
-  up. **Take Back** ends it.
+  up. **Take Back** ends it. The page finds out what it was opened on and puts the guide for that system first. It
+  says so when it was opened inside WeChat, QQ, DingTalk, Line, Facebook, Instagram or Telegram, whose browsers
+  can't hand a profile to the VPN app.
+- **Routing preset** (in the subscription's settings, or `vpn-sync sub <server> routing
+  china-direct|global|streaming|status`): **China Direct** (as before), **Global VPN** or **Streaming & AI**.
+  Domains that should always go direct are kept with `vpn-sync sub <server> bypass list|add DOMAIN|remove
+  DOMAIN|clear`.
+- Subscriptions are served over IPv6 too when the server's IPv6 is on.
 - **Several servers in one address** is for the terminal, as it gives the holder those servers too:
   `vpn-sync sub <server> push <device> <other server>`.
 
@@ -250,13 +317,16 @@ With a Lightsail key (**Settings → Cloud → Lightsail** shows the policy it n
 - **Start and stop** servers from the Mac, menu bar or iPhone. Stopping closes their VPN ports in the
   Lightsail firewall (SSH stays open); starting opens them again.
 - **Make IP Static:** one click. The address changes once, then stays.
-- **Data allowance:** this month's data against the plan, and where the month is heading.
+- **Data allowance:** this month's data against the plan, and where the month is heading. The **Overage guard**
+  is in this card (see [Control](#control)).
 - **Snapshots:** one before an install or a port change; only the newest finished one is kept.
   Going back is done by hand in the Lightsail console. Lightsail charges for snapshots.
 - **Firewall:** ports are opened and closed as you install, move or remove VPNs.
 
 The key can read instances and their data use, start and stop them, change their firewall ports,
 attach a static IP, and take and delete snapshots. It can't create or delete instances.
+
+**Add Server…** and **Edit Server…** take a Lightsail instance name (`--instance` on the command line).
 
 ## Hetzner, DigitalOcean and Vultr
 
@@ -327,16 +397,35 @@ What the tokens can reach: a Hetzner token reaches every server of its project, 
 A DigitalOcean token can have only the scopes VPN Sync needs (`vpn-sync cloud policy digitalocean` lists them).
 Vultr's key only works from the addresses in its access control, so add this Mac's.
 
+### Create Cloud Server
+
+**Create Cloud Server…** (**Tools**) makes a new Ubuntu 24.04 server at Lightsail, Hetzner, DigitalOcean or Vultr,
+with a new SSH key. It shows you the region, the plan and its price first, and creates nothing until you say yes.
+The server is bare: then use **Add Server…** and **Set Up…** as usual. It won't make a second server of the same
+name. If the provider doesn't answer after the request went out, it keeps the key and tells you to look in the
+provider's console.
+
 ## iPhone and iPad
 
 The same app runs on both. The same servers over SSH, without the Mac: live view, the 24-hour report, ports, data allowance, server health, speed
 test, limits, devices and profiles, services, start and stop. **Check Profiles** says whether the
 profiles use the current IP and what changed since last time.
 
+- **Guest Pass** is in the server's **…** menu, and **Lost Device — Revoke & Re-issue…** in the device's menu.
+- The server list shows the total speed, how long each server takes to answer, and a "Best right now" line.
+- Speeds can be MB/s or Mbit/s (**Settings → Display**). Reports cover 24 hours, 3 days or 7 days. **Update All…**
+  updates the server's programs. The iPhone also works in landscape.
+- Connecting tries the server's addresses and SSH ports side by side, 2.5 seconds apart, and uses the first that
+  logs in. Port 8447 is tried too when no second SSH port is known, and kept when it works. When the provider says
+  the server's address changed, it connects again at once. While the next connection comes up, the app shows the
+  devices and ports from the last one.
+
 **On the iPad** the servers are a sidebar and the chosen server's page is beside it; the app opens on the server you looked at last. In a narrow window (Slide Over, a narrow Split View) it works like the iPhone: the list, then the server. All four orientations work, and the sheets open as panels in the middle of the screen.
 
-**Shortcuts and Siri:** "Who's online", "Pause device", "Resume device" and "Open server". With the app's lock on
-they ask for Face ID, and pausing asks first. There are no widgets: they need a paid Apple account.
+**Shortcuts and Siri:** **Who's Online**, **Best VPN Server**, **Create Guest Pass**, **Start or Stop Server**
+(for cloud servers), **Pause Device**, **Resume Device** and **Open Server**. With the app's lock on they ask for
+Face ID, and pausing, stopping a server and making a guest pass ask first. There are no widgets: they need a paid
+Apple account.
 
 Set it up with **Settings → iPhone → Export for iPhone…** on the Mac. Tick **Include the Lightsail
 key** for the Lightsail features, and **Include the Hetzner token** (or DigitalOcean's, Vultr's) for a server
@@ -348,7 +437,15 @@ add `VPNSYNC_APP_ICON = AppIconLocal` to `ios/Local.xcconfig`.
 ## Settings
 
 Open with the gear or ⌘, for notifications, limit alerts, appearance, the iPhone export, and in **Cloud** the
-Lightsail key and the Hetzner, DigitalOcean and Vultr tokens. **General** also has two switches for what a change
+Lightsail key and the Hetzner, DigitalOcean and Vultr tokens.
+
+**Notifications** (**Settings → General**): **Device activity** is **Server alerts only**, **Connects only** or
+**Connects & disconnects**. Disconnects are off by default. **Repeat cooldown** (off, 5 minutes, 15 minutes or
+1 hour) keeps the same thing from showing again. A banner says whose the device is, where it connected from (and
+from where before), how many are online and today's data. There is no banner for a reconnect within 15 seconds,
+in the first 45 seconds after the Mac wakes, or for the same thing again within the cooldown.
+
+**General** also has two switches for what a change
 does on the way: updating the profiles saved in OpenVPN Connect on this Mac, and taking a snapshot at the provider
 before an install or a port change. A field
 there says which country an address is in. Both apps are in English and Simplified Chinese. To choose one: on the Mac,
@@ -365,7 +462,12 @@ vpn-sync status | watch <server>           who's connected, once or live
 vpn-sync usage | limits [server...]        data per device; only those with a limit
 vpn-sync limit <server> <device> --daily 2GB --monthly 50GB --action alert|pause
 vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>    its last day with internet
-vpn-sync pause | resume <server> <device>
+vpn-sync pause <server> <device> [--until-next-month]    with the option, it has internet again next month
+vpn-sync resume <server> <device>
+vpn-sync guest <server> <device> [--clear]   mark a device as a guest pass, or not any more
+vpn-sync guest-cleanup <server> status | off | DAYS    remove guest passes DAYS after their last day
+vpn-sync audit <server> [--harden]         security audit; --harden: apply safe hardening
+vpn-sync web [--port N]                    a page in the browser, on this computer only (default port 8765)
 vpn-sync alerts <server> set ntfy|telegram|webhook | status | test | off
 vpn-sync alerts <server> watch <other server> | unwatch <other server>   tells when the other stops answering
 vpn-sync alerts <server> heartbeat [<https address>] | heartbeat off      fetched every 5 minutes
@@ -382,6 +484,8 @@ vpn-sync ssh-port <server> status | on [port] | off
 vpn-sync ddns <server> status | duckdns <name> | cloudflare <host name> | off    a name that follows the IP
 vpn-sync ipv6 <server> status | on | off     also reachable over the server's IPv6 address
 vpn-sync sub <server> invite <device> [--hours N] | uninvite <device> | invites
+vpn-sync sub <server> routing china-direct | global | streaming | status
+vpn-sync sub <server> bypass list | add DOMAIN | remove DOMAIN | clear    domains that always go direct
 vpn-sync ports [server...]                 ports, and each device's port
 vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port> | reality <port>
 vpn-sync ports fallback <server> on | off  OpenVPN's second port
@@ -395,7 +499,7 @@ vpn-sync addon <server> hop hysteria2 on [from-to] | off
 vpn-sync addon <server> count on | off | status    each device's data on Hysteria2, Shadowsocks and TUIC
 vpn-sync sub <server> on --accept-tos | off | link <device> | push <device> <other-server>
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
-vpn-sync server add | edit | install | list | remove | rename
+vpn-sync server add | edit | install | list | remove | rename    add and edit take --instance for Lightsail
 vpn-sync server edit <server> --provider hetzner|digitalocean|vultr|none --provider-id <id>    where it is
 vpn-sync server uninstall <server> [--dry-run] [--with-addons]    take VPN Sync off a server; its VPNs stay
 vpn-sync server install <server> --reality also install VLESS + Reality
@@ -421,7 +525,7 @@ vpn-sync iphone [server...] [--to FILE] [--airdrop] [--show]    the servers in a
 vpn-sync app [open|quit]                   is the Mac app running; open it; have it quit
 vpn-sync prefs [language|appearance|units|group|warn|notify|limit-notify|menubar|live|pin|kind ...]    the app's choices, here and in the app
 vpn-sync doctor [server...]                this Mac's setup and each server, checked
-vpn-sync completion zsh | install          completion for zsh; install adds it to ~/.zshrc
+vpn-sync completion bash | zsh | install   tab completion; install adds the zsh lines to ~/.zshrc
 vpn-sync version [--latest]                this version; --latest: whether GitHub has a newer one
 vpn-sync server list | usage | limits | online | ports | doctor | version | update <server> status --json    one JSON document, for scripts
 ```
@@ -480,7 +584,19 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
     memory_bytes, swap_bytes, updates: [{id, name, installed, newest, newer}]}`
 - **Completion:** `vpn-sync completion install` (in the app: **Tools → Set Up Tab Completion for zsh**) adds the
   lines to `~/.zshrc`, once. After that a tab completes commands, your servers, and a server's devices (those of
-  its last sync).
+  its last sync). For bash, put `source <(vpn-sync completion bash)` in `~/.bashrc`. Homebrew's formula installs the
+  completions too.
+- **`vpn-sync web`** opens a small page for this computer's browser, with every server, sync, usage, the security
+  audit and doctor. `--port N` chooses the port. The address it prints carries a key that is new at every start,
+  and the page answers nothing without it. See [Privacy and security](#privacy-and-security).
+- **`vpn-sync audit <server>`** prints the security audit: each check is ok, a warning or a failure. `--harden`
+  applies the safe hardening first, then prints the audit again. It needs the server tools of 1.8.0; on older ones it
+  says to run `vpn-sync server install <server>`.
+- **`vpn-sync guest <server> <device>`** marks a device as a guest pass, for `vpn-sync guest-cleanup <server>
+  status|off|DAYS`, which removes guests (DAYS is 1 to 365) after their last day. It removes only devices marked
+  so. **Guest Pass** in the apps marks the device for you.
+- **`vpn-sync pause <server> <device> --until-next-month`** pauses a device until the next month begins in the
+  server's time zone, or until you resume it.
 - **`vpn-sync live`** is the Live view for a terminal: each device with its VPN, where it connects from, since
   when, and how fast it's going now, with the server's health above. `--once` prints it and stops.
 - **`vpn-sync show`** lists what a device has in the Desktop folder. With one link it copies it; `--qr` opens the
@@ -569,13 +685,15 @@ an entry runs, and after it has run, the command as it was typed for you, so the
 Ctrl-C stops a command and returns to the menu. The menus are in English or Chinese, whichever the app is in
 (`vpn-sync prefs language`); `/` finds an entry by its name in either. What commands print is English.
 
-**Tools menu in the app:** **Check Setup…** (`vpn-sync doctor`, with a mark on each line), **Sync All Servers**,
-**Check All Servers**, **Command History…**, **Open Menus in Terminal**, **Command Reference…** (what
-`vpn-sync help` says, with a field to find a word) and **Set Up Tab Completion for zsh**.
+**Tools menu in the app:** **Check Setup…** (`vpn-sync doctor`, with a mark on each line), **Security Audit…**,
+**Check** (⇧⌘R), **All Servers Overview…** (⇧⌘A), **Create Cloud Server…**, **Multi-Server Links…**,
+**Sync All Servers**, **Check All Servers**, **Command History…**, **Move or Restore Server…**,
+**Open Menus in Terminal**, **Command Reference…** (what `vpn-sync help` says, with a field to find a word) and
+**Set Up Tab Completion for zsh**.
 
 | To do | Mac app | Menus (`vpn-sync tui`) | Command |
 |---|---|---|---|
-| Sync profiles, or see what would change | **Sync**; **Tools → Sync All Servers**, **Check All Servers** | *server* → Sync, Check | `vpn-sync`, `vpn-sync --check` |
+| Sync profiles, or see what would change | the header's status button (⌘R), and Check in its right-click menu; **Tools → Check**, **Sync All Servers**, **Check All Servers** | *server* → Sync, Check | `vpn-sync`, `vpn-sync --check` |
 | Who's connected, how fast | Devices and Traffic tabs | *server* → Live | `vpn-sync live`, `watch`, `status` |
 | Data a day | Traffic tab | *server* → Traffic | `vpn-sync traffic` |
 | Add, remove, rekey a device | **+**, the device's menu | *server* → Devices, *device* | `--add`, `--remove`, `rekey` |
@@ -589,6 +707,9 @@ Ctrl-C stops a command and returns to the menu. The menus are in English or Chin
 | Start, stop, restart a VPN or an add-on's service | the VPN's menu; **Power** | *server* → Services | `vpn-sync service` |
 | Add-ons | **+** next to the VPNs | *server* → Add-ons | `vpn-sync addon` |
 | Subscription address, setup link, one address for several servers | **Subscription Address…** | *device* → Its address, Add it to an address on another server… | `vpn-sync sub` |
+| Routing preset for a subscription | the subscription's settings | *server* → Subscription routing… | `sub routing`, `sub bypass` |
+| A device for a visitor; removing guests by themselves | **Guest Pass…** in the devices' **…** menu; **Tools → Security Audit…** | *device* → A guest pass; *server* → Guest pass auto-cleanup… | `guest`, `guest-cleanup` |
+| Security audit, safe hardening | **Tools → Security Audit…** | *server* → Security audit… | `vpn-sync audit`, `audit --harden` |
 | Updates: tools, Xray, sing-box, all at once | Traffic tab → **Upkeep** | *server* → Updates | `vpn-sync update` |
 | Backups, restore | **Settings → Backups** | Backups; *server* → Backup | `backup`, `backups`, `restore` |
 | Backups by themselves | **Settings → Backups**: Back up, Also while VPN Sync is closed | Backups → By itself | `backups set --every`, `backups auto on` |
@@ -683,6 +804,18 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   server and the device, never where it connects from. The address is kept on the server, readable by
   root, and not on the Mac. A heartbeat address is kept the same way; it is a secret too, and only its host is
   ever shown. Alerts about a watched server name it by its VPN Sync name, not its address.
+- **The web page** (`vpn-sync web`) listens on 127.0.0.1 only, so nothing on your network or the internet can reach
+  it. Every request must also name 127.0.0.1 or localhost as its Host, which stops a web page you open from
+  driving it through a name that points back to your computer, and must carry the key that is in the page's own
+  address. The key is new at every start. It can run a sync, the usage list, the security audit and doctor, and
+  nothing else.
+- **Safe hardening** (**Apply Safe Hardening**, `vpn-sync audit <server> --harden`) makes the files that hold keys
+  and secrets readable by root alone, and turns off SSH password logins when a key login is set up. It doesn't touch
+  firewalls, ports, folders or VPN settings, and it doesn't check anything beyond SSH, fail2ban, updates,
+  permissions, key age and open TCP ports. Servers still download software as before; the downloads of 1.8.0 are
+  checked against their SHA-256 as they arrive.
+- **Create Cloud Server…** talks to the provider you choose with the token or key you saved, and keeps the new SSH
+  key in the same place as your other keys.
 - **Subscription addresses** hold a device's VPN secrets. Treat them like passwords;
   **New Address…**, or `vpn-sync sub <server> rotate <device>`, replaces one.
 
@@ -711,6 +844,14 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   dynamic DNS is on and their profile has the name.
 - **IPv6 and profiles:** without dynamic DNS only OpenVPN profiles hold the IPv6 address (as a second one, after
   the IPv4 address). WireGuard profiles and the links stay on IPv4.
+- **Idle auto-stop** saves no money: providers bill a stopped server, and a Lightsail server without a static IP
+  gets a new address when it starts again, unless it has dynamic DNS. It only counts time this Mac watched the
+  server without a break, so a night of sleep or a lost connection starts the count again.
+- **Create Cloud Server…** only makes a bare Ubuntu 24.04 server. Add it with **Add Server…** and set it up with
+  **Set Up…**. It has not been run against real provider accounts yet, so check the provider's console for what it
+  made.
+- **Link quality** and **Traffic by hour** need the server tools of 1.8.0. Update the server's tools first
+  (**Upkeep → Update**, or `vpn-sync server install <server>`).
 - **macOS** asks once for access to the Desktop folder and for notifications.
 
 ### IKEv2 (IPsec)

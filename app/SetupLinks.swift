@@ -244,12 +244,15 @@ struct GuestPassSheet: View {
     }
 
     private func create() async {
+        guard !working, createdName == nil else { return }    // a double click must not create it twice
         let server = m.server, device = cleanName
         working = true; error = nil
         stepText = String(localized: "Creating \(device)…")
         if let err = await m.changeDevices(adding: true, [device]) {
             working = false; error = err; return
         }
+        // marks it a guest pass, so guest auto-cleanup may remove it later; older server tools don't know it: ignored
+        _ = await m.runCLI(["guest", server, device], quiet: true)
         stepText = String(localized: "Setting last day…")
         var notes: [String] = []
         if let err = await m.saveExpiry(device, server: server, GuestPass.lastDay(days: days)) { notes.append(err) }

@@ -38,7 +38,7 @@ extension Model {
         reachLog(s).append(r) { self.reachStopped(s, $0) }     // for the 24-hour report
         if let network, network != r.network {
             // another network: what was silent on the old one says nothing about this one
-            reachMisses[s] = nil; reachLastMiss[s] = nil; reachAlerted[s] = nil
+            reachMisses[s] = nil; reachLastMiss[s] = nil; reachAlerted[s] = nil; reachNotified[s] = nil
         }
         alertReach(s, r)
     }
@@ -111,14 +111,16 @@ extension Model {
         let blocked = Set(counts.filter { $0.value >= 2 }.keys)
         let before = reachAlerted[s] ?? []
         reachAlerted[s] = blocked
-        guard notify, networkOnline, !inWakeGrace else { return }
+        // "answers again" is only for a "doesn't answer" the user was shown
+        var shown = (reachNotified[s] ?? []).intersection(blocked.union(r.probes.filter { $0.result.ok }.map(\.id)))
+        guard notify, networkOnline, !inWakeGrace else { reachNotified[s] = shown; return }
         var times = reachAlertTime[s] ?? [:]
         let newly = r.probes.filter { p in
             blocked.contains(p.id) && !before.contains(p.id)
                 && (times[p.id].map { now.timeIntervalSince($0) >= 1800 } ?? true)
         }
         if !newly.isEmpty {
-            for p in newly { times[p.id] = now }
+            for p in newly { times[p.id] = now; shown.insert(p.id) }
             reachAlertTime[s] = times
             let names = ListFormatter.localizedString(byJoining: newly.map(label))
             let workingWithMs = workingDetailed(r, blocked: blocked)
@@ -131,7 +133,9 @@ extension Model {
                 cooldown: 1800
             )
         }
-        let back = r.probes.filter { before.contains($0.id) && $0.result.ok }
+        let back = r.probes.filter { shown.contains($0.id) && $0.result.ok }
+        shown.subtract(back.map(\.id))
+        reachNotified[s] = shown
         if !back.isEmpty {
             let details = back.map { p -> String in
                 if case .answered(let ms) = p.result { return "\(label(p)) (\(ms) ms)" }

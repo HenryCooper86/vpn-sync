@@ -39,6 +39,11 @@ the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
     day (vnstat), data per device this month (server-side counts).
   - Activity: connects/disconnects and limit events while the app is open, and the 24-hour report
     the server keeps (`vpn-report`).
+  - Guest Pass (the server's **…** menu: a device with a last day, an optional data cap and a one-time setup link;
+    the WireGuard QR code without subscriptions) and Lost Device — Revoke & Re-issue… (the device's menu).
+  - The servers list also shows the total speed, how long each server takes to answer and a "Best right now"
+    line. Settings → Display has speeds in MB/s or Mbit/s; reports cover 24 hours, 3 days or 7 days; Update All…
+    updates the server's programs; the iPhone also turns to landscape; Share CSV saves each device's data.
   - Upkeep (`vpn-update`), People, Networks (`vpn-report networks`) and the second SSH port
     (`vpn-ssh-port`).
   - Toolbar: Add Device; services menu (start/stop/restart each VPN, reboot, with confirmation;
@@ -91,12 +96,16 @@ the last server removes them. The demo servers never read a token.
   `~/.config/vpn-sync/known_hosts`; a different key refuses the connection.
 - **Order:** through the jump server first when the server has one (a direct-tcpip channel to the
   private IP, with a second SSH session inside it), then the last known IP, then the configured
-  host. One connection per server is shared by the live stream and every command.
+  host. The addresses and SSH ports are tried side by side, 2.5 seconds apart, and the first that logs in is used;
+  port 8447 is tried too when no second SSH port is known, and kept when it works. When the provider says the
+  server's address changed, the app connects again at once. One connection per server is shared by the live
+  stream and every command.
 - **A second SSH port,** when the server has one: tried when the normal port times out, is refused or goes
   silent, with the same pinned key. The one that worked last on this network is tried first. The live view notices
   a silent connection in about 15 seconds.
-- **Shortcuts** (App Intents): who's online, pause and resume a device, open a server. Each opens its own
-  connection and closes it. No widgets: they need App Groups, which a free Apple ID doesn't have.
+- **Shortcuts** (App Intents): Who's Online, Best VPN Server, Create Guest Pass, Start or Stop Server (cloud
+  servers), Pause Device, Resume Device and Open Server. Pausing, stopping a server and making a guest pass ask
+  first. Each opens its own connection and closes it. No widgets: they need App Groups, which a free Apple ID doesn't have.
 - **Commands:** exactly the Mac CLI's remote commands, with `sudo -n` when the user isn't root:
   `vpn-status --watch 3` (one stream per server while the app is open), `vpn-usage report |
   limit | expire | person | label | cap | hours | pause | resume`, `vpn-report`,

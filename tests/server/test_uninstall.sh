@@ -118,6 +118,8 @@ turn_on() {
 	cp /etc/wireguard/wg0.conf /run/wg0.now
 	vpn-probe-info >/dev/null; vpn-probe-info iphone >/dev/null
 	printf 'ID=x\n' > /etc/vpn-sync.conf
+	# vpn-audit --harden's key-only SSH (and where an earlier one put it)
+	mkdir -p /etc/ssh/sshd_config.d; echo 'PasswordAuthentication no' | tee /etc/ssh/sshd_config.d/00-vpnsync-hardening.conf > /etc/ssh/sshd_config.d/99-vpnsync-hardening.conf
 }
 # each device's data on the sing-box add-ons counted
 counter() { touch $A/.count; printf '[Service]\nExecStart=/usr/bin/python3 -I /usr/local/lib/vpn-sync/sbcount.py\n' > /etc/systemd/system/vpnsync-count.service; }
@@ -132,6 +134,7 @@ left() {
 	for t in /var/lib/vpn-sync /var/lib/vpn-sync-sub /etc/vpn-sync/sub /etc/vpn-sync/ssh /etc/vpn-sync/notify.json /etc/vpn-sync.conf /run/vpn-sync-caps; do [ -e $t ] && echo "$t"; done
 	grep -ci probe /etc/wireguard/wg0.conf | grep -v '^0$'; [ -e /etc/wireguard/wg0.conf.vpnsync-probe.bak ] && echo bak
 	[ -e /etc/systemd/system/vpnsync-count.service ] && echo counter; [ -e $A/.count ] && echo counting
+	ls /etc/ssh/sshd_config.d 2>/dev/null | grep vpnsync
 	[ -e /run/ipt-chain ] && echo chain; [ -e /run/ipt-jump ] && echo jump; [ -e /run/tc-cap ] && echo cap
 	return 0
 }
@@ -143,7 +146,7 @@ cp -a $L /run/lib0; cp $S/vpn-uninstall /run/vpn-uninstall0
 
 # ---- --dry-run
 vpn-uninstall --dry-run > /run/dry; ok "a dry run" "$?" 0
-ok "says what goes" "$(grep -cE 'paused devices are un-paused: kept|speed caps are lifted: kept|every subscription address stops working|second port \(TCP 8447\)|WireGuard.s peer for reachability checks \(2|alert settings|counter of each device.s data on the sing-box add-ons, and their API' /run/dry)" 6
+ok "says what goes" "$(grep -cE 'paused devices are un-paused: kept|speed caps are lifted: kept|every subscription address stops working|second port \(TCP 8447\)|WireGuard.s peer for reachability checks \(2|alert settings|counter of each device.s data on the sing-box add-ons, and their API|key-only setting from the security audit' /run/dry)" 7
 ok "and what stays" "$(grep -cE 'OpenVPN, as it is|WireGuard, as it is|running as they are, but no longer managed: VLESS \+ Reality, AmneziaWG, TUIC v5|needed by what stays.*amneziawg.sh|backups' /run/dry)" "$(grep -c backups /run/dry | awk '{print 4 + $1}')"
 ok "with --with-addons it says which" "$(vpn-uninstall --dry-run --with-addons | grep -c 'with their own uninstall: VLESS + Reality, AmneziaWG, TUIC v5')" 1
 ok "changes nothing" "$(find /var/lib/vpn-sync /etc/vpn-sync $S $L -type f | sort | xargs sha256sum | sha256sum)" "$b2"

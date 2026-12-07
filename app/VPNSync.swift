@@ -278,11 +278,14 @@ final class Model: ObservableObject {
     @Published var allowances: [String: DataAllowance] = [:]
     @Published var allowanceErrors: [String: String] = [:]
     var allowanceTask: Task<Void, Never>?
+    var idleClock = IdleClock()
     /// Reachability from this network per server (Reach.swift).
     @Published var reach: [String: ProbeReport] = [:]
     @Published var reachAlerted: [String: Set<String>] = [:]
     var reachMisses: [String: [String: Int]] = [:]
     var reachLastMiss: [String: [String: Date]] = [:]
+    /// Ports whose "doesn't answer" notice was shown, so "answers again" follows only those
+    var reachNotified: [String: Set<String>] = [:]
     var reachAlertTime: [String: [String: Date]] = [:]
     var reachRunning: Set<String> = []
     var reachTask: Task<Void, Never>?
@@ -2015,6 +2018,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
+            lookActiveIfRequested()
             Notifier.shared.setup()
             // Device locations: load the offline country table; fetch it once if it's missing.
             GeoDB.shared.load { Model.shared?.objectWillChange.send() }

@@ -230,6 +230,19 @@ case "cloud":
         for l in ["ALLOWANCE_GB=2048", "IN=640000000000", "OUT=760000000000", "RATE=2100000000", "MONTH_END=\(Int(end.timeIntervalSince1970))"] { say(l) }
     default: say("vpn-sync: the demo servers are all on Lightsail"); exit(1)
     }
+case "audit":
+    // Tools → Security Audit…: a server in good shape with one thing to look at
+    guard let s = server(after: 1), DemoData.server(s) != nil else { exit(1) }
+    if args.contains("--harden") { say("hardened \(s)") }
+    for l in ["ok\tssh_password\tSSH password login is disabled (key-only)",
+              "ok\tssh_root\tSSH root login is restricted (prohibit-password)",
+              "ok\tfail2ban\tfail2ban active (214 SSH IPs banned total)",
+              "ok\tauto_updates\tAutomatic security updates are enabled",
+              "ok\tfile_perms\tVPN keys and secrets are readable by root only",
+              "warn\tkey_age\tVPN keys are 412 days old — consider rotating keys on older devices",
+              "ok\tports\tPublic TCP listening ports: 22 443 8443"] { say("AUDIT\t" + l) }
+case "guest-cleanup":
+    say(server(after: 2) == "status" || server(after: 2) == nil ? "on 7" : "guest auto-cleanup on: \(server(after: 2) ?? "7") days after expiry")
 case "backup":
     // what a backup holds, or a backup of a demo server: a small file where it was asked for (the app looks for it there)
     if server(after: 1) == "--show" {

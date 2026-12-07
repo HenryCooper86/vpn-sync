@@ -21,6 +21,37 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         v.expiry["tv"] = "soon"; check("a broken date is no date", v.expiryNote("tv") == nil, true)
         check("an older server's report", UsageState.parse("USAGEAT\t1\t2026-11-30\n")!.expiry.isEmpty, true)
 
+        // idle auto-stop: only continuous observation counts
+        do {
+            var c = IdleClock()
+            let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+            func at(_ m: Double) -> Date { t0.addingTimeInterval(m * 60) }
+            func ask(_ m: Double, use: Double? = nil, live: Double = -1, snap: Double? = nil) -> Bool {
+                c.shouldStop("s", now: at(m), lastUse: use.map(at), liveSince: at(live), lastSnapshot: at(snap ?? m), hours: 2)
+            }
+            func every5(_ from: Double, _ to: Double, _ f: (Double) -> Bool) -> Bool { stride(from: from, through: to, by: 5).contains { f($0) } }
+            check("the first look never stops", ask(0), false)
+            check("idle, not long enough", every5(5, 100) { ask($0) }, false)
+            check("2 hours of watching and no use", every5(105, 125) { ask($0) }, true)
+            check("then the clock starts over", ask(130), false)
+            check("a sleep longer than 10 minutes restarts it", ask(130 + 8 * 60, snap: 130 + 8 * 60 - 1), false)
+            check("it didn't stop right after the sleep", ask(130 + 8 * 60 + 5), false)
+            var d = IdleClock()
+            func ask2(_ m: Double, use: Double?, live: Double = -1) -> Bool {
+                d.shouldStop("s", now: at(m), lastUse: use.map(at), liveSince: at(live), lastSnapshot: at(m), hours: 1)
+            }
+            _ = ask2(0, use: nil)
+            check("use restarts the idle time", stride(from: 5.0, through: 70, by: 5).contains { ask2($0, use: $0 >= 55 ? 55 : nil) }, false)
+            check("an hour after that use", stride(from: 75.0, through: 130, by: 5).contains { ask2($0, use: 55) }, true)
+            var e = IdleClock()
+            _ = e.shouldStop("s", now: at(0), lastUse: nil, liveSince: at(-1), lastSnapshot: at(0), hours: 1)
+            check("a link that came back in between isn't continuous", e.shouldStop("s", now: at(70), lastUse: nil, liveSince: at(65), lastSnapshot: at(70), hours: 1), false)
+            _ = e.shouldStop("s", now: at(75), lastUse: nil, liveSince: at(65), lastSnapshot: at(75), hours: 1)
+            e.lost("s")
+            check("a lost link forgets", e.shouldStop("s", now: at(140), lastUse: nil, liveSince: at(65), lastSnapshot: at(140), hours: 1), false)
+        }
+        check("an overage pause is not 'by you'", PauseInfo(reason: "overage", since: "2026-12-01").label != PauseInfo(reason: "manual", since: "2026-12-01").label, true)
+
         // days, also where a clock change skips midnight, and with another calendar set
         check("days between", ServerDay.days(from: "2026-11-30", to: "2026-12-31"), 31)
         check("backwards", ServerDay.days(from: "2026-12-01", to: "2026-11-30"), -1)

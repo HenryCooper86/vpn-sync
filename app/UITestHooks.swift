@@ -28,7 +28,7 @@ func openPanelPreview(_ m: Model) {
 @MainActor var panelPreviewWindow: NSWindow?
 
 /// Test hook: VPNSYNC_PREVIEW=settings|servers|addserver|edit|add|batch|qr|limit|report|subscription|people|label|person|cap|hours|
-/// setuplink|split|rekey|backups|restore|doctor|history|reference|stop|static|completion opens that window or sheet (or asks that question, or
+/// setuplink|split|rekey|backups|restore|doctor|history|reference|stop|static|completion|guestpass|fleet|audit|provision|multilinks opens that window or sheet (or asks that question, or
 /// does what that Tools item does) a few seconds after launch, for screenshots without clicking. VPNSYNC_PREVIEW_SECOND=PORT: Change Ports… with
 /// a second OpenVPN port as if typed. VPNSYNC_PREVIEW=menu with VPNSYNC_PREVIEW_MENU="Tools>Command Reference…": that item of the menu bar
 /// is chosen as a click chooses it, and the menu's items are written to stderr. VPNSYNC_PREVIEW=press with VPNSYNC_PREVIEW_PRESS="Check;Sync Now":
@@ -57,6 +57,11 @@ func openSheetPreviewIfRequested(_ m: Model) {
             let kinds: [String: DeviceSheetTarget.Kind] = ["label": .label, "person": .person, "cap": .cap, "hours": .hours, "setuplink": .setupLink, "split": .split]
             if let d = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_DEVICE"] ?? m.devices.first?.name { m.open(kinds[what] ?? .label, d) }
         case "people": m.open(.people)
+        case "guestpass": m.showGuestPass = true
+        case "fleet": m.showFleet = true
+        case "audit": m.showAudit = true
+        case "provision": m.showProvision = true
+        case "multilinks": m.showMultiLinks = true
         case "rekey": m.confirmRekey = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_DEVICE"] ?? m.devices.first?.name
         case "backups", "restore":      // with VPNSYNC_SETTINGS_TAB=backups
             NotificationCenter.default.post(name: .vpnSyncOpenSettings, object: nil)
@@ -340,7 +345,42 @@ func openSheetPreviewIfRequested(_ m: Model) {
     }
 }
 
+/// Test hook: with VPNSYNC_LOOK_ACTIVE set, every window draws as the active one (blue selection, coloured window
+/// buttons) while the app is in the background, so screenshots can be taken without bringing it to the front.
+@MainActor
+func lookActiveIfRequested() {
+    guard ProcessInfo.processInfo.environment["VPNSYNC_LOOK_ACTIVE"] != nil else { return }
+    // (the underscored ones are what AppKit draws by; any this macOS doesn't have are passed over)
+    let methods: [(cls: AnyClass, names: [String])] = [
+        (NSWindow.self, ["isKeyWindow", "isMainWindow", "hasKeyAppearance", "isOnActiveSpace", "_isOnActiveScreen", "_hasActiveAppearance",
+                         "_hasKeyAppearance", "_hasMainAppearance", "_hasActiveAppearanceIgnoringKeyFocus", "_hasActiveControls"]),
+        (NSClassFromString("NSThemeFrame") ?? NSView.self, ["_currentThemeStateIsActive"]),
+        (NSApplication.self, ["isActive", "_isActiveApp"])]
+    for entry in methods {
+        for name in entry.names {
+            guard let m = class_getInstanceMethod(entry.cls, NSSelectorFromString(name)) else { continue }
+            let yes: @convention(block) (AnyObject) -> Bool = { _ in true }
+            method_setImplementation(m, imp_implementationWithBlock(yes))
+        }
+    }
+    // AppKit and SwiftUI also follow the notifications of a change of focus (another Space, another app): say
+    // again, every second, that the app and its windows are the active ones
+    Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+        MainActor.assumeIsolated {
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+            for w in NSApp.windows where w.isVisible {
+                // (what AppKit calls on a window that becomes key)
+                if w.responds(to: NSSelectorFromString("acquireKeyAppearance")) { w.perform(NSSelectorFromString("acquireKeyAppearance")) }
+                NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: w)
+                NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: w)
+            }
+        }
+    }
+}
+
 #else
+
+@MainActor func lookActiveIfRequested() {}
 
 @MainActor func openPanelPreviewIfRequested(_ m: Model) {}
 @MainActor func openSheetPreviewIfRequested(_ m: Model) {}

@@ -179,7 +179,10 @@
 #   vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>
 #                                         the last day it has internet (30d: 30 days from today); it's
 #                                         paused after that, and a later date or never brings it back
-#   vpn-sync pause <server> <device>      block its traffic (it stays connected; nothing is revoked)
+#   vpn-sync pause <server> <device> [--until-next-month]
+#                                         block its traffic (it stays connected; nothing is revoked);
+#                                         --until-next-month: it has internet again by itself when the next
+#                                         month begins (in the server's time zone), or when it's resumed
 #   vpn-sync resume <server> <device>     unblock it (a limit pause stays lifted until the period ends)
 #   vpn-sync label <server> <device> <text> | --clear       what to call it (its name stays)
 #   vpn-sync cap <server> <device> [--down MBIT] [--up MBIT] | --clear
@@ -339,9 +342,12 @@
 #       every device a link; once installed it's kept.
 #   vpn-sync audit SERVER [--harden]      security posture audit (SSH, fail2ban, perms, key age)
 #   vpn-sync guest-cleanup SERVER status|off|N   auto-remove expired guest passes after N days
+#   vpn-sync guest <server> <device> [--clear]   mark a device as a guest pass (or not any more): guest-cleanup
+#                                         removes only the devices marked so
 #   vpn-sync sub SERVER routing china-direct|global|streaming|status   subscription routing preset
 #   vpn-sync sub SERVER bypass list|add DOMAIN|remove DOMAIN|clear     custom direct bypass domains
 #   vpn-sync web [--port N]               localhost-only (127.0.0.1) web dashboard (default 8765)
+#                                         at the address it prints, which has its token (each start makes a new one)
 #
 # Servers are found via --ip, else a jump server, the last known IP, the configured host,
 # its cloud (Lightsail with a key or the AWS CLI; the others with a token), then VPN tunnel addresses. Every server's SSH host
@@ -367,7 +373,7 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor audit guest-cleanup web completion prefs tui live events online reach iphone app traffic show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
+COMMANDS=" help version doctor audit guest-cleanup web completion prefs tui live events online reach iphone app traffic show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
 PROVIDERS="hetzner digitalocean vultr"          # the clouds besides Lightsail (vpn-sync cloud)
 SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6 devinfo"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
@@ -3814,7 +3820,7 @@ usage_table() {
 				}
 				# (near: at the part of a limit where the app warns, vpn-sync prefs warn)
 				st=(warn > 0 && f < 1 && f * 100 >= warn) ? "active, near its limit" : "active"
-				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : (p[d]=="hours") ? "outside its hours" : "paused by you"
+				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : (p[d]=="hours") ? "outside its hours" : (p[d]=="overage") ? "paused until the next month" : "paused by you"
 				if (by[d] != "" && p[d] != "expired") st=st " (" by[d] ")"
 				if (d in ex) st=st (p[d]=="expired" ? " after " : ", until ") ex[d] of
 				if (d in hr) st=st ", hours " hr[d]
@@ -3905,7 +3911,7 @@ usage_server() {
 	esac
 }
 
-usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|expire|pause|resume SERVER DEVICE [options]
+usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|expire|pause|resume|guest SERVER DEVICE [options]
 	local cmd="$1"; shift
 	if [ "$cmd" = usage ] || [ "$cmd" = limits ]; then
 		local raw="" list=() s rc=0
@@ -3941,11 +3947,25 @@ usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|expire|pause|
 		[[ "${3:-}" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,4}d|never)$ ]] && [ $# -eq 3 ] || die "usage: vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>"
 		args="$args $3"
 	fi
+	if [ "$cmd" = pause ] && [ $# -gt 2 ]; then
+		[ $# -eq 3 ] && [ "$3" = --until-next-month ] || die "usage: vpn-sync pause <server> <device> [--until-next-month]"
+		args="$args --until-next-month"
+	fi
+	if [ "$cmd" = guest ] && [ $# -gt 2 ]; then
+		[ $# -eq 3 ] && [ "$3" = --clear ] || die "usage: vpn-sync guest <server> <device> [--clear]"
+		args="$args --clear"
+	fi
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	local sudo out; sudo=$(sudo_prefix)
 	need_tool "$name" vpn-usage "doesn't have usage tracking yet"
 	if [ "$cmd" = expire ]; then
 		remote "grep -q 'vpn-usage expire' /usr/local/sbin/vpn-usage" </dev/null || die "$name can't let a device expire yet: its server tools are too old (run: vpn-sync server install $name)"
+	fi
+	if [ "$cmd" = guest ]; then
+		remote "grep -q 'vpn-usage guest <name>' /usr/local/sbin/vpn-usage" </dev/null || die "$name can't keep a list of guest passes yet: its server tools are too old (run: vpn-sync server install $name)"
+	fi
+	if [[ "$args" == *--until-next-month ]]; then
+		remote "grep -q -e --until-next-month /usr/local/sbin/vpn-usage" </dev/null || die "$name can't pause a device until the next month yet: its server tools are too old (run: vpn-sync server install $name)"
 	fi
 	if { [ "$cmd" = limit ] && [[ "$args" != *--clear* ]]; } || { [ "$cmd" = expire ] && [[ "$args" != *never ]]; }; then # days follow this Mac's time zone
 		args="$args$(mac_tz)"
@@ -5634,7 +5654,7 @@ _vpn_sync_bash() {
 	local servers
 	servers=$(VPNSYNC_NESTED=1 vpn-sync server list 2>/dev/null </dev/null | cut -f1)
 	if [ "$COMP_CWORD" -eq 1 ]; then
-		local cmds="tui prefs live events online reach iphone app traffic show history backups status watch ports speed networks usage limits limit expire pause resume label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor audit guest-cleanup web completion version help --check --ip --add --remove --no-apps --help --version"
+		local cmds="tui prefs live events online reach iphone app traffic show history backups status watch ports speed networks usage limits limit expire pause resume guest label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor audit guest-cleanup web completion version help --check --ip --add --remove --no-apps --help --version"
 		COMPREPLY=( $(compgen -W "$servers $cmds" -- "$cur") )
 		return
 	fi
@@ -5697,10 +5717,10 @@ _vpn_sync_bash() {
 		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "$servers" -- "$cur") )
 		elif [ "$COMP_CWORD" -eq 3 ]; then
 			case "$cmd" in
-			rekey|split|pause|resume|limit|expire|label|cap|hours|show)
+			rekey|split|pause|resume|limit|expire|label|cap|hours|show|guest)
 				local devs; devs=$(vpn-sync completion devices "$a" 2>/dev/null </dev/null)
 				COMPREPLY=( $(compgen -W "$devs" -- "$cur") ) ;;
-			sub) COMPREPLY=( $(compgen -W "status on off link rotate push unput invite invites uninvite routing bypass" -- "$cur") ) ;;
+			sub) COMPREPLY=( $(compgen -W "status on off link rotate push invite invites uninvite routing bypass" -- "$cur") ) ;;
 			reality) COMPREPLY=( $(compgen -W "status on off target xhttp" -- "$cur") ) ;;
 			addon) COMPREPLY=( $(compgen -W "list install remove custom" -- "$cur") ) ;;
 			service) COMPREPLY=( $(compgen -W "status start stop restart" -- "$cur") ) ;;
@@ -5709,6 +5729,11 @@ _vpn_sync_bash() {
 			ddns) COMPREPLY=( $(compgen -W "status set off" -- "$cur") ) ;;
 			ipv6) COMPREPLY=( $(compgen -W "status on off" -- "$cur") ) ;;
 			alerts) COMPREPLY=( $(compgen -W "status set off test watch unwatch heartbeat" -- "$cur") ) ;;
+			esac
+		elif [ "$COMP_CWORD" -eq 4 ]; then
+			case "$cmd" in
+			pause) COMPREPLY=( $(compgen -W "--until-next-month" -- "$cur") ) ;;
+			guest) COMPREPLY=( $(compgen -W "--clear" -- "$cur") ) ;;
 			esac
 		fi ;;
 	esac
@@ -5731,7 +5756,7 @@ _vpn_sync() {
 	_vpn_sync_devices() { local -a d; d=(${(f)"$(vpn-sync completion devices "$1" 2>/dev/null </dev/null)"}); compadd -a d }
 	if (( CURRENT == 2 )); then
 		compadd -a servers
-		compadd -- tui prefs live events online reach iphone app traffic show history backups status watch ports speed networks usage limits limit expire pause resume label cap hours person report \
+		compadd -- tui prefs live events online reach iphone app traffic show history backups status watch ports speed networks usage limits limit expire pause resume guest label cap hours person report \
 			rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server \
 			doctor audit guest-cleanup web completion version help --check --ip --add --remove --no-apps --help --version
 		return
@@ -5817,7 +5842,9 @@ _vpn_sync() {
 		# the rest name one server first; a server's own name starts a sync of several
 		if (( CURRENT == 3 )); then compadd -a servers; return; fi
 		case $cmd in
-		rekey|split|pause|resume) (( CURRENT == 4 )) && _vpn_sync_devices $a ;;
+		rekey|split|resume) (( CURRENT == 4 )) && _vpn_sync_devices $a ;;
+		pause) if (( CURRENT == 4 )); then _vpn_sync_devices $a; elif (( CURRENT == 5 )); then compadd -- --until-next-month; fi ;;
+		guest) if (( CURRENT == 4 )); then _vpn_sync_devices $a; elif (( CURRENT == 5 )); then compadd -- --clear; fi ;;
 		limit) if (( CURRENT == 4 )); then _vpn_sync_devices $a; else compadd -- --daily --monthly --action --clear; fi ;;
 		expire) if (( CURRENT == 4 )); then _vpn_sync_devices $a; else compadd never 30d; fi ;;
 		label|cap|hours)
@@ -5848,11 +5875,13 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )) && [[ $b == xhttp ]]; then compadd on off
 			elif [[ $b == xhttp && $words[5] == on ]]; then compadd -- --yes; fi ;;
 		sub)
-			if (( CURRENT == 4 )); then compadd on off status link rotate push invite uninvite invites
+			if (( CURRENT == 4 )); then compadd on off status link rotate push invite uninvite invites routing bypass
 			elif (( CURRENT == 5 )) && [[ $b == (link|rotate|push|invite|uninvite) ]]; then _vpn_sync_devices $a
 			elif [[ $b == on ]]; then compadd -- --accept-tos --yes
 			elif (( CURRENT == 6 )) && [[ $b == push ]]; then compadd -a servers
 			elif (( CURRENT == 6 )) && [[ $b == invite ]]; then compadd -- --hours
+			elif (( CURRENT == 5 )) && [[ $b == routing ]]; then compadd china-direct global streaming status
+			elif (( CURRENT == 5 )) && [[ $b == bypass ]]; then compadd list add remove clear
 			fi ;;
 		service)
 			if (( CURRENT == 4 )); then compadd openvpn wireguard reality all
@@ -5941,7 +5970,7 @@ live_show() {
 		$1=="OVPN" { nr++; dev[nr]=$2; vpn[nr]="openvpn"; from[nr]=$3; rx[nr]=$5; tx[nr]=$6; since[nr]=$7; orow[$2]=nr }
 		$1=="WG" && $7>0 && now-$7 < 180 { nr++; dev[nr]=$2; vpn[nr]="wireguard"; from[nr]=$3; rx[nr]=$5; tx[nr]=$6; since[nr]=0 }
 		$1=="USAGEAT" { split("", paused); split("", lab); np=0 }
-		$1=="PAUSED" { pd[++np]=$2; paused[$2]=($3=="manual" ? "by you" : $3=="daily" ? "until midnight" : $3=="monthly" ? "until the 1st" : $3=="expired" ? "past its last day" : $3=="hours" ? "outside its hours" : $3) }
+		$1=="PAUSED" { pd[++np]=$2; paused[$2]=($3=="manual" ? "by you" : $3=="daily" ? "until midnight" : $3=="monthly" ? "until the 1st" : $3=="expired" ? "past its last day" : $3=="hours" ? "outside its hours" : $3=="overage" ? "until the next month" : $3) }
 		$1=="LABEL" { lab[$2]=$3 }
 		$1=="END" {
 			for (i=1; i<=ne; i++) {
@@ -7669,6 +7698,7 @@ menu_device() {
 	E "Set a limit…" "" 'limit "$SRV" "$DEV"; opt --daily SIZE "The most in a day, like 500MB or 2GB. 0: none. Empty: as it is"; opt --monthly SIZE "The most in a month, like 50GB. 0: none. Empty: as it is"; optpick --action "At the limit:" alert pause'
 	E "Remove its limit" "" 'limit "$SRV" "$DEV" --clear'
 	E "Pause" "its traffic is blocked; it stays connected, and nothing is revoked" 'pause "$SRV" "$DEV"'
+	E "Pause until next month" "it has internet again by itself when the next month begins" 'pause "$SRV" "$DEV" --until-next-month'
 	E "Resume" "" 'resume "$SRV" "$DEV"'
 	E "Last day…" "the last day it has internet" 'expire "$SRV" "$DEV"; arg DAY "Its last day with internet: a date like 2027-01-31, 30d for 30 days from today, or never"'
 	E "Internet hours…" "when it has internet" 'hours "$SRV" "$DEV"; arg HOURS "When it has internet, like 1-5 07:00-22:00;6-7 08:00-23:30 (1 is Monday), or always"'
@@ -7681,6 +7711,8 @@ menu_device() {
 	E "Person…" "whose it is: their devices count together" 'person "$SRV" set "$DEV"; arg PERSON "Whose it is. none: nobody"'
 	E "What it is…" "a Mac, an iPhone, a TV: as the app shows it. auto: worked out from its name" 'prefs kind "$SRV" "$DEV"; pick "What is it?" '"$KINDS"' auto'
 	E "Pin it" "first in the lists of its server, here and in the app" 'prefs pin "$SRV" "$DEV"'
+	E "A guest pass" "guest pass auto-cleanup may remove it once its last day is past" 'guest "$SRV" "$DEV"'
+	E "Not a guest pass" "" 'guest "$SRV" "$DEV" --clear'
 	E "Take its pin off" "" 'prefs pin "$SRV" "$DEV" off'
 	H "Keys and profiles"
 	E "Its profiles, links and QR codes" "what the last sync left on this Mac" 'show "$SRV" "$DEV"'
@@ -8023,6 +8055,11 @@ tui_zh() {
 	'Remove its limit') REPLY='移除它的限额' ;;
 	'Pause') REPLY='暂停' ;;
 	'its traffic is blocked; it stays connected, and nothing is revoked') REPLY='它的流量被拦截；连接保持，什么都不吊销' ;;
+	'Pause until next month') REPLY='暂停到下个月' ;;
+	'it has internet again by itself when the next month begins') REPLY='下个月开始时自动恢复上网' ;;
+	'A guest pass') REPLY='设为访客通行证' ;;
+	'guest pass auto-cleanup may remove it once its last day is past') REPLY='最后一天过后，访客通行证自动清理可能会删除它' ;;
+	'Not a guest pass') REPLY='不再是访客通行证' ;;
 	'Resume') REPLY='恢复' ;;
 	'Last day…') REPLY='最后一天…' ;;
 	'the last day it has internet') REPLY='它能上网的最后一天' ;;
@@ -8537,7 +8574,7 @@ case "${1:-}" in
 	report) shift; report_cmd "$@"; exit ;;
 	status|watch) monitor "$@"; exit ;;
 	ports) shift; ports_cmd "$@"; exit ;;
-	usage|limits|limit|expire|pause|resume) usage_cmd "$@"; exit ;;
+	usage|limits|limit|expire|pause|resume|guest) usage_cmd "$@"; exit ;;
 	service) shift; service_cmd "$@"; exit ;;
 	aws) shift; aws_cmd "$@"; exit ;;
 	cloud) shift; cloud_cmd "$@"; exit ;;

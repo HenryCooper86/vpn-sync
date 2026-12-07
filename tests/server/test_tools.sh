@@ -472,4 +472,81 @@ vpn-backup create > /run/b2.tgz 2>/dev/null          # (one of the server as it 
 rm -rf /run/m; mkdir /run/m; tar xzf /run/b2.tgz -C /run/m; echo 'count on' >> /run/m/manifest; tar czf /run/m.tgz -C /run/m manifest $(ls /run/m | grep -v manifest)
 touch /run/listening; vpn-backup restore --ip 203.0.113.9 < /run/m.tgz > /run/r 2>&1; ok "a restore turns counting on, as it was" "$?,$(ls $D/.count)" "0,$D/.count"; [[ -f $D/.count ]] || cat /run/r
 rm -f /run/counter-runs /run/busy
+# ---- the security audit: only the files with secrets are tightened, never a folder sing-box (as nobody) goes through
+chmod 755 /etc/vpn-sync /var/lib/vpn-sync $D; mkdir -p $D/tuic; echo '{}' > $D/tuic/config.json; echo k > $D/tuic/key.pem
+chgrp -R nogroup $D/tuic; chmod 750 $D/tuic; chmod 640 $D/tuic/*
+vpn-audit --harden >/dev/null
+ok "--harden leaves the folders as they are" "$(stat -c %a /etc/vpn-sync /var/lib/vpn-sync $D $D/tuic | paste -sd,)" "755,755,755,750"
+ok "and what sing-box reads by its group" "$(stat -c '%a %G' $D/tuic/config.json $D/tuic/key.pem | paste -sd,)" "640 nogroup,640 nogroup"
+ok "the layout the tools make passes" "$(vpn-audit | awk -F'\t' '$3=="file_perms" {print $2}')" ok
+chmod 644 /etc/wireguard/wg0.conf; chmod 644 $D/tuic/config.json
+ok "a secret others can read fails" "$(vpn-audit | awk -F'\t' '$3=="file_perms" {print $2 ": " $4}')" "fail: Others can read secrets: /etc/wireguard/wg0.conf (644) $D/tuic/config.json (644)"
+vpn-audit --harden >/dev/null; ok "--harden takes their access away, and keeps the group's" "$(stat -c %a /etc/wireguard/wg0.conf $D/tuic/config.json | paste -sd,)" "600,640"
+chmod 777 /etc/vpn-sync; ok "a folder anyone can write in fails, and stays" "$(vpn-audit --harden | awk -F'\t' '$3=="file_perms" {print $2}'),$(stat -c %a /etc/vpn-sync)" "fail,777"
+chmod 755 /etc/vpn-sync
+# sshd: the first value it reads counts, and sshd_config.d's files are where sshd_config includes them
+bin sshd <<'X'
+#!/bin/bash
+case "$1" in
+	-t) ! grep -qs NoSuchWord /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf ;;
+	-T) awk '/^Include/ { system("cat /etc/ssh/sshd_config.d/*.conf 2>/dev/null"); next } { print }' /etc/ssh/sshd_config |
+		awk 'tolower($1)=="passwordauthentication" && v=="" { v=tolower($2) } END { print "passwordauthentication " (v=="" ? "yes" : v) }' ;;
+esac
+X
+mkdir -p /etc/ssh/sshd_config.d /root/.ssh; echo 'Include /etc/ssh/sshd_config.d/*.conf' > /etc/ssh/sshd_config
+echo 'PasswordAuthentication yes' > /etc/ssh/sshd_config.d/50-cloud-init.conf; echo 'PasswordAuthentication no' > /etc/ssh/sshd_config.d/99-vpnsync-hardening.conf
+ok "password login on (cloud-init's file comes before the one of an earlier audit)" "$(vpn-audit | awk -F'\t' '$3=="ssh_password" {print $2}')" warn
+rm -f /root/.ssh/authorized_keys; vpn-audit --harden >/dev/null; ok "no key: left alone" "$(ls /etc/ssh/sshd_config.d | paste -sd,)" "50-cloud-init.conf,99-vpnsync-hardening.conf"
+echo 'ssh-ed25519 AAAAC3 me' > /root/.ssh/authorized_keys
+: > /run/calls; vpn-audit --harden > /run/audit
+ok "key-only, in a file read before cloud-init's" "$(ls /etc/ssh/sshd_config.d | paste -sd,),$(awk -F'\t' '$3=="ssh_password" || $3=="ssh_harden" {print $3 " " $2}' /run/audit | paste -sd,),$(grep -c '^reload ssh' /run/calls)" "00-vpnsync-hardening.conf,50-cloud-init.conf,ssh_password ok,1"
+printf 'PasswordAuthentication yes\nInclude /etc/ssh/sshd_config.d/*.conf\n' > /etc/ssh/sshd_config
+ok "one read before it: said so" "$(vpn-audit --harden | awk -F'\t' '$3=="ssh_password" || $3=="ssh_harden" {print $3 " " $2}' | paste -sd,)" "ssh_harden warn,ssh_password warn"
+echo 'Include /etc/ssh/sshd_config.d/*.conf' > /etc/ssh/sshd_config; rm /etc/ssh/sshd_config.d/00-*; echo 'NoSuchWord yes' > /etc/ssh/sshd_config.d/10-x.conf
+ok "settings sshd won't take: none of ours" "$(vpn-audit --harden | awk -F'\t' '$3=="ssh_harden" {print $2}'),$(ls /etc/ssh/sshd_config.d | grep -c vpnsync)" "warn,0"
+rm -f /etc/ssh/sshd_config.d/10-x.conf /usr/local/bin/sshd
+# automatic updates: what apt says, not whether its file is there
+echo '#!/bin/sh' | bin unattended-upgrade
+printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "0";\n' > /etc/apt/apt.conf.d/20auto-upgrades
+ok "automatic updates set to 0 are off" "$(vpn-audit | awk -F'\t' '$3=="auto_updates" {print $2}')" warn
+printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades
+ok "set to 1, on" "$(vpn-audit | awk -F'\t' '$3=="auto_updates" {print $2}')" ok
+rm -f /etc/apt/apt.conf.d/20auto-upgrades /usr/local/bin/unattended-upgrade
+
+# ---- ufw: only the rules VPN Sync added (its comment) are deleted, never someone's own for the same port. The stand-in
+# keeps rules as ufw does: one for IPv4 and one for IPv6, all IPv4 ones first, and an allow that is there takes the new comment
+bin ufw <<'X'
+#!/usr/bin/env python3
+import json, os, sys
+a, f = sys.argv[1:], "/run/ufw.json"
+rules = json.load(open(f)) if os.path.exists(f) else []
+listed = lambda: [r for r in rules if not r["v6"]] + [r for r in rules if r["v6"]]
+open("/run/ufw.calls", "a").write(" ".join(a) + "\n")
+if a == ["status"]: print("Status: active")
+elif a == ["status", "numbered"]:
+    print("Status: active\n\n     To                         Action      From\n     --                         ------      ----")
+    for i, r in enumerate(listed(), 1):
+        to, fr = r["to"] + (" (v6)" if r["v6"] else ""), "Anywhere" + (" (v6)" if r["v6"] else "")
+        print(("[%2d] %-26s ALLOW IN    %-26s" % (i, to, fr)) + (" # " + r["c"] if r["c"] else ""))
+elif a[0] == "allow":
+    c = a[a.index("comment") + 1] if "comment" in a else ""
+    same = [r for r in rules if r["to"] == a[1]]
+    for r in same: r["c"] = c
+    if not same: rules += [{"to": a[1], "v6": False, "c": c}, {"to": a[1], "v6": True, "c": c}]
+elif a[:2] == ["--force", "delete"]: gone = listed()[int(a[2]) - 1]; rules = [r for r in rules if r is not gone]
+elif a[:2] == ["delete", "allow"]: rules = [r for r in rules if r["to"] != a[2]]
+json.dump(rules, open(f, "w"))
+X
+rm -f /run/ufw.json /run/ufw.calls; ufw allow 22/tcp; ufw allow 8443/tcp; ufw allow 51820/udp comment mine
+fw() { ( . /usr/local/lib/vpn-sync/common.sh; "$@" ); }
+listed() { ufw status numbered | sed -n 's/^\[ *[0-9]*\] //p' | awk '{ c=""; i=index($0, " # "); if (i) c=substr($0, i+3); print $1 ($2=="(v6)" ? "6" : "") (c != "" ? "=" c : "") }' | paste -sd' ' -; }
+fw fw_open uftest "tcp 8443 udp 8444 tcp 9000"
+ok "ufw: someone's own rule for a port is left as it is" "$(listed)" "22/tcp 8443/tcp 51820/udp=mine 8444/udp=vpn-sync:uftest 9000/tcp=vpn-sync:uftest 22/tcp6 8443/tcp6 51820/udp6=mine 8444/udp6=vpn-sync:uftest 9000/tcp6=vpn-sync:uftest"
+ok "and isn't taken as one VPN Sync opened" "$(cat /etc/vpn-sync/firewall/uftest | paste -sd,)" "udp 8444,tcp 9000"
+fw fw_open uftest "tcp 8443 udp 8444 tcp 9000"; ok "opened again: nothing new" "$(grep -c '^allow' /run/ufw.calls)" 5
+echo 'tcp 8443' >> /etc/vpn-sync/firewall/uftest; echo 'udp 51820' >> /etc/vpn-sync/firewall/uftest
+fw fw_close uftest; ok "closed: only the rules with its comment go, and no ufw delete allow" "$(listed),$(grep -c '^delete allow' /run/ufw.calls)" "22/tcp 8443/tcp 51820/udp=mine 22/tcp6 8443/tcp6 51820/udp6=mine,0"
+ok "the record goes" "$(ls /etc/vpn-sync/firewall/uftest 2>/dev/null)" ""
+rm -f /usr/local/bin/ufw /run/ufw.json
+
 [[ $fails -eq 0 ]] && echo "all passed" || { echo "$fails failed"; exit 1; }
