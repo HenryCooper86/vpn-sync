@@ -41,6 +41,11 @@ class AndroidPlatform(context: Context, val bridge: ActivityBridge = ActivityBri
     override val cacheDir: File = app.cacheDir
     override val prefs: Prefs = JsonFilePrefs(File(app.filesDir, "prefs.json"))
     override val secrets: KeystoreSecrets = KeystoreSecrets(File(app.filesDir, "secrets.json"))
+    init {
+        // the port checks go over the network under any VPN, as on the iPhone
+        local.vpnsync.probe.Prober.physicalNetwork = { AndroidPhysicalNetwork.current(app) }
+    }
+
     override val systemIsChinese: Boolean get() = app.resources.configuration.locales[0].language == "zh"
 
     /**
