@@ -5720,7 +5720,7 @@ _vpn_sync_bash() {
 			rekey|split|pause|resume|limit|expire|label|cap|hours|show|guest)
 				local devs; devs=$(vpn-sync completion devices "$a" 2>/dev/null </dev/null)
 				COMPREPLY=( $(compgen -W "$devs" -- "$cur") ) ;;
-			sub) COMPREPLY=( $(compgen -W "status on off link rotate push unput invite invites uninvite routing bypass" -- "$cur") ) ;;
+			sub) COMPREPLY=( $(compgen -W "status on off link rotate push invite invites uninvite routing bypass" -- "$cur") ) ;;
 			reality) COMPREPLY=( $(compgen -W "status on off target xhttp" -- "$cur") ) ;;
 			addon) COMPREPLY=( $(compgen -W "list install remove custom" -- "$cur") ) ;;
 			service) COMPREPLY=( $(compgen -W "status start stop restart" -- "$cur") ) ;;
@@ -5875,11 +5875,13 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )) && [[ $b == xhttp ]]; then compadd on off
 			elif [[ $b == xhttp && $words[5] == on ]]; then compadd -- --yes; fi ;;
 		sub)
-			if (( CURRENT == 4 )); then compadd on off status link rotate push invite uninvite invites
+			if (( CURRENT == 4 )); then compadd on off status link rotate push invite uninvite invites routing bypass
 			elif (( CURRENT == 5 )) && [[ $b == (link|rotate|push|invite|uninvite) ]]; then _vpn_sync_devices $a
 			elif [[ $b == on ]]; then compadd -- --accept-tos --yes
 			elif (( CURRENT == 6 )) && [[ $b == push ]]; then compadd -a servers
 			elif (( CURRENT == 6 )) && [[ $b == invite ]]; then compadd -- --hours
+			elif (( CURRENT == 5 )) && [[ $b == routing ]]; then compadd china-direct global streaming status
+			elif (( CURRENT == 5 )) && [[ $b == bypass ]]; then compadd list add remove clear
 			fi ;;
 		service)
 			if (( CURRENT == 4 )); then compadd openvpn wireguard reality all
