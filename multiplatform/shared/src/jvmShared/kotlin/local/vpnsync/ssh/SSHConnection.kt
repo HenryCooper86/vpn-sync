@@ -313,6 +313,8 @@ class SSHConnection private constructor(
      */
     private suspend fun exec(command: String, stdin: ByteArray?, timeout: Duration?, idle: Duration? = null, ask: Duration? = null,
                              onOut: (ByteArray) -> Unit, onErr: (ByteArray) -> Unit): Int? {
+        // closed here (its socket may still be on its way down): nothing goes out
+        if (closed.get()) throw NotSent(SSHError.Closed)
         val deadline = timeout?.let { now() + it.inWholeNanoseconds }
         val session: Session = try {
             openChannel(timeout ?: idle ?: 60.seconds) { client.startSession() }
