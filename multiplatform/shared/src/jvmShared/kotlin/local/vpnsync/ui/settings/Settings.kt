@@ -65,6 +65,7 @@ import local.vpnsync.Strings
 import local.vpnsync.cloud.CloudProvider
 import local.vpnsync.store.Store
 import local.vpnsync.platform.AppInfo
+import local.vpnsync.platform.Platforms
 import local.vpnsync.store.awsKey
 import local.vpnsync.store.hasToken
 import local.vpnsync.store.openImport
@@ -324,7 +325,10 @@ fun WelcomeScreen(store: Store) {
                         Spacer(Modifier.height(12.dp))
                         Step(1, tr("Export your servers to a file: from VPN Sync on a Mac, or from this app on another computer."))
                         Spacer(Modifier.height(10.dp))
-                        Step(2, tr("Open the file here, with Import Servers… or by dropping it on the window."))
+                        // (a phone has no window to drop on: a file opens from Files, or is shared to the app)
+                        val phone = Platforms.isSet && Platforms.current.os == "android"
+                        Step(2, if (phone) tr("Open the file here with Import Servers…, or open it in Files or share it to VPN Sync.")
+                            else tr("Open the file here, with Import Servers… or by dropping it on the window."))
                         Spacer(Modifier.height(10.dp))
                         Step(3, tr("Type the passphrase that was shown when the file was exported."))
                     }
