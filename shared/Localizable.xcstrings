@@ -12887,6 +12887,16 @@
         }
       }
     },
+    "Open the file here with Import Servers…, or open it in Files or share it to VPN Sync.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这里用“导入服务器…”打开该文件，或在“文件”中打开它、把它分享给 VPN Sync。"
+          }
+        }
+      }
+    },
     "Open the file here, with Import Servers… or by dropping it on the window.": {
       "localizations": {
         "zh-Hans": {

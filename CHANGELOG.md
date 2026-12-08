@@ -1,5 +1,10 @@
 # Release notes
 
+## 1.9.1 (not released yet)
+
+- Android: the welcome screen no longer says to drop the servers file on the window. On a phone it says to open the
+  file with Import Servers…, open it in Files, or share it to VPN Sync.
+
 ## 1.9.0 (8 December 2026)
 
 VPN Sync for Android, Windows and Linux.
