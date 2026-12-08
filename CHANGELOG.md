@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.9.0 (not released yet)
+## 1.9.0 (8 December 2026)
 
 VPN Sync for Android, Windows and Linux.
 
@@ -21,6 +21,10 @@ VPN Sync for Android, Windows and Linux.
   is a menu bar and keyboard shortcuts (Ctrl+R checks, Ctrl+N adds a device, Ctrl+1/2/3 the tabs).
 - On the release: the Android APK, the Windows `.msi`, and the Linux `.deb`, `.rpm` and `.tar.gz` for x64 and
   arm64, with one SHA256SUMS for every file.
+
+**Servers, the Mac and the iPhone**
+- Nothing changes for them. The server tools are 1.9.0 only because the versions go together; a server on 1.8.0
+  works with every app of 1.9.0, and updating it is up to you.
 
 ## 1.8.0 (7 December 2026)
 
