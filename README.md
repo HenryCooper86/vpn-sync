@@ -7,7 +7,7 @@ English | [简体中文](README.zh-CN.md)
 <h1 align="center">VPN Sync</h1>
 
 <p align="center">
-  <b>See and control your own VPN servers from your Mac, iPhone and iPad.</b><br>
+  <b>See and control your own VPN servers from your Mac, iPhone, iPad, Android phone, or Windows or Linux computer.</b><br>
   OpenVPN, WireGuard and VLESS + Reality. Free and open source.
 </p>
 
@@ -39,6 +39,7 @@ the install you have, or makes a new one, and puts every server and device in on
 | **Server care** | CPU, memory and disk, with alerts, also sent by the server itself; servers watch each other. Updates its own tools, Xray and sing-box, and installs the system's security updates when you say so. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, fail2ban, security updates, a swap file for small servers. A security audit with safe hardening. `vpn-sync doctor` checks the whole setup |
 | **Cloud servers** | On AWS Lightsail, Hetzner Cloud, DigitalOcean and Vultr: create a server, start, stop, snapshots, firewall ports and the monthly data allowance (where the provider has one), with a guard that pauses devices before it runs out, and a static IP on Lightsail |
 | **iPhone and iPad** | The same servers over SSH, with the Mac switched off. Shortcuts and Siri: who's online, the fastest server, a guest pass, pause a device, start or stop a server. On the iPad the servers sit in a sidebar beside the server's page |
+| **Android, Windows and Linux** | The iPhone app's features on an Android phone or tablet and on a Windows or Linux computer. Servers come from the Mac's export, from a key and address typed in, or from the computer's own `vpn-sync` command; a computer can export them for a phone |
 | **Terminal** | The `vpn-sync` command, for scripts, with `--json` output, zsh and bash completion, and a small page in your browser (`vpn-sync web`) |
 
 Every feature in detail: **[the guide](docs/guide.md)**.
@@ -64,6 +65,27 @@ Every feature in detail: **[the guide](docs/guide.md)**.
   <img src="docs/images/iphone-traffic.png" alt="Traffic on the iPhone" width="195">
   &nbsp;
   <img src="docs/images/iphone-networks.png" alt="What works on each network" width="195">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/desktop.png" alt="The app on Windows and Linux"></td>
+    <td width="50%"><img src="docs/images/desktop-device.png" alt="A device, in dark mode"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Windows and Linux</b>: the servers beside the one you look at</td>
+    <td align="center"><b>A device</b>: its connection, data, profiles and QR codes</td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/images/android-servers.png" alt="The servers on Android" width="195">
+  &nbsp;
+  <img src="docs/images/android-server.png" alt="A server on Android" width="195">
+  &nbsp;
+  <img src="docs/images/android-devices.png" alt="Devices on Android" width="195">
+  &nbsp;
+  <img src="docs/images/android-traffic.png" alt="Traffic on Android" width="195">
 </p>
 
 <details>
@@ -150,6 +172,21 @@ What works there and what doesn't: [On Linux](docs/guide.md#on-linux)
 **iPhone and iPad**, iOS 17 or later: put your team in `ios/Local.xcconfig` (`DEVELOPMENT_TEAM = …`), open
 `ios/VPNSyncPhone.xcodeproj` in Xcode and run it on your phone. With a free Apple ID, reinstall it
 every 7 days.
+
+**Android**, 8 or later: download `VPN-Sync-….apk` from the
+[newest release](https://github.com/HenryCooper86/vpn-sync/releases/latest) on the phone and open it; Android asks
+once to allow installs from the browser or Files. Updates install over it.
+
+**Windows**, 10 or later, x64: `VPN-Sync-…-windows-x64.msi`. It isn't signed, so SmartScreen warns: **More info →
+Run anyway**.
+
+**Linux** app, x64 or arm64: `VPN-Sync-…-linux-….deb` (Debian, Ubuntu) or `.rpm` (Fedora, RHEL and the like), or
+the `.tar.gz` for any other: unpack it and run `vpn-sync-app/vpn-sync-app`. It reads the servers your
+`vpn-sync` command already has (**File → This Computer's vpn-sync…**).
+
+The servers come in by a `.vpnsync` file, which the Mac exports (**Settings → iPhone → Export for iPhone…**) and
+so does this app on a computer (**File → Export for a Phone…**), or by **Add Server…** with an address and a key.
+The server's own tools are installed from the Mac or with `vpn-sync server install`.
 
 **Server**: Ubuntu 22.04 to 26.04, Debian 12 or 13, AlmaLinux, Rocky Linux or CentOS Stream 9 or 10, or
 Fedora, with SSH and `sudo`. The Mac installs what's needed.

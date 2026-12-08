@@ -1,0 +1,61 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.compose.compiler)
+}
+
+// the apps' one version (the root build reads it from app/Info.plist)
+val vpnSyncVersion = rootProject.extra["vpnSyncVersion"] as String
+val (major, minor, patch) = (vpnSyncVersion.split(".").map { it.toInt() } + listOf(0, 0)).take(3)
+
+// The release key, from the environment (CI's secrets); without it a release build is signed with nothing and
+// can't be installed, so CI refuses to go on. Debug builds use the usual debug key.
+val releaseKey = System.getenv("VPNSYNC_ANDROID_KEYSTORE")?.takeIf { it.isNotEmpty() }
+
+android {
+    namespace = "local.vpnsync.android"
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
+    defaultConfig {
+        applicationId = "local.vpnsync.android"
+        minSdk = 26
+        targetSdk = 36
+        versionName = vpnSyncVersion
+        versionCode = major * 10_000 + minor * 100 + patch
+    }
+    signingConfigs {
+        if (releaseKey != null) create("release") {
+            storeFile = file(releaseKey)
+            storePassword = System.getenv("VPNSYNC_ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("VPNSYNC_ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("VPNSYNC_ANDROID_KEY_PASSWORD")
+        }
+    }
+    buildTypes {
+        release {
+            // (no shrinking: sshj and BouncyCastle find classes by name)
+            isMinifyEnabled = false
+            if (releaseKey != null) signingConfig = signingConfigs.getByName("release")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures { compose = true }
+    packaging {
+        resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/*.kotlin_module")
+    }
+}
+
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+dependencies {
+    implementation(project(":shared"))
+    implementation(libs.androidx.activity.compose)
+    // (MainActivity is a FragmentActivity, for the unlock prompt: the fragment library comes with it)
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.ui)
+}

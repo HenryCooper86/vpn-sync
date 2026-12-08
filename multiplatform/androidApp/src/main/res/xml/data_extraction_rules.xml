@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and later. The keys and tokens (sealed with a Keystore key that never leaves this phone, so of no use
+     anywhere else) and the settings stay on this device, as the iPhone keeps its Keychain items. Cloud backup is
+     off altogether (allowBackup="false"); these rules are for moving to a new phone, which Android does anyway. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="secrets.json" />
+        <exclude domain="file" path="prefs.json" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="secrets.json" />
+        <exclude domain="file" path="prefs.json" />
+    </device-transfer>
+</data-extraction-rules>

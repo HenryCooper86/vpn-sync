@@ -48,6 +48,87 @@ jobs:
           done
           exit $rc
 
+  # The Android, Windows and Linux app (multiplatform/): its tests on the desktop JVM, the Android app built, and
+  # the desktop app's folder with its own Java runtime (what the packages hold). The packages are made by the release.
+  multiplatform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Android SDK platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+      - name: Tests, the Android app, the desktop app
+        working-directory: multiplatform
+        run: ./gradlew --console=plain :shared:desktopTest :androidApp:assembleDebug :desktopApp:createDistributable
+
+  # The desktop app as people get it: the Windows .msi and the Linux .deb (and .rpm) built as the release builds
+  # them, installed, and opened on the runner's screen (.github/desktop-smoke.sh). The pictures are the artifact.
+  desktop:
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: rpmbuild, a screen and pictures of it
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q rpm cpio xvfb imagemagick
+      - name: The installers
+        working-directory: multiplatform
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then ./gradlew --console=plain :desktopApp:packageMsi
+          else ./gradlew --console=plain :desktopApp:packageDeb :desktopApp:packageRpm :desktopApp:createDistributable; fi
+      - name: Installed, and opened
+        run: |
+          out=multiplatform/desktopApp/build/compose/binaries/main
+          mkdir -p smoke
+          if [ "$RUNNER_OS" = Windows ]; then
+            msi=$(cygpath -w "$(ls "$out"/msi/*.msi)")
+            powershell -NoProfile -Command "\$p = Start-Process msiexec -ArgumentList '/i','\"$msi\"','/qn','/l*v','smoke\\install.log' -Wait -PassThru; exit \$p.ExitCode"
+            app=$(find "$LOCALAPPDATA" "$PROGRAMFILES" -maxdepth 3 -name 'VPN Sync.exe' 2> /dev/null | head -n 1)
+            echo "installed: $app"
+            [ -n "$app" ] || { echo "::error::VPN Sync.exe isn't where the .msi put things"; exit 1; }
+            .github/desktop-smoke.sh "$app" smoke
+          else
+            # (a runner has no menu folder, as a server or WSL hasn't: installing and removing must work anyway)
+            rpm -qip "$out"/rpm/*.rpm | head -n 12
+            rpm -qp --scripts "$out"/rpm/*.rpm
+            sudo rpm -i --nodeps "$out"/rpm/*.rpm && sudo rpm -e vpn-sync-app
+            dpkg-deb --ctrl-tarfile "$out"/deb/*.deb | tar -xO ./postinst | grep -n xdg
+            sudo apt-get install -y -q "./$(ls "$out"/deb/*.deb)"
+            ls -l /opt/vpn-sync-app/bin
+            app=$(find /opt/vpn-sync-app/bin -maxdepth 1 -type f -perm -u+x | head -n 1)
+            xvfb-run -a -s "-screen 0 1440x900x24" .github/desktop-smoke.sh "$app" smoke
+            # the .tar.gz, as the release makes it: vpn-sync-app/vpn-sync-app is the program
+            .github/linux-tarball.sh "$out/app" "$RUNNER_TEMP/app.tar.gz"
+            mkdir "$RUNNER_TEMP/unpacked" && tar -xzf "$RUNNER_TEMP/app.tar.gz" -C "$RUNNER_TEMP/unpacked"
+            [ -x "$RUNNER_TEMP/unpacked/vpn-sync-app/vpn-sync-app" ] && [ "$(readlink -f "$RUNNER_TEMP/unpacked/vpn-sync-app/vpn-sync-app")" = "$(readlink -f "$RUNNER_TEMP/unpacked/vpn-sync-app/bin/$(basename "$app")")" ] \
+              || { echo "::error::the .tar.gz's vpn-sync-app/vpn-sync-app isn't the program"; ls -lR "$RUNNER_TEMP/unpacked" | head -n 20; exit 1; }
+            sudo apt-get remove -y -q vpn-sync-app
+            [ ! -e /opt/vpn-sync-app ] || { echo "::error::the .deb's removal left /opt/vpn-sync-app"; exit 1; }
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-${{ runner.os }}
+          path: smoke
+
   # The Mac app's own buttons, menus and sheets, pressed on the demo servers: what each must hand to vpn-sync, keep, copy or open is
   # tests/app-buttons.txt. A scratch copy's windows open on the runner's desktop; nothing is installed. In four parts side by side: about forty minutes each on the runner.
   mac-controls:

@@ -19,3 +19,5 @@ xcuserdata/
 demo/build/
 ios/VPNSyncPhone/Assets.xcassets/AppIconLocal.appiconset/
 ios/build-device/
+# (test fixtures: a made-up vpn-sync folder, with keys made for the tests only)
+!multiplatform/shared/src/desktopTest/resources/local-vpn-sync/**

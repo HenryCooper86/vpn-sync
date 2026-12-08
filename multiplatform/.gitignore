@@ -1,0 +1,6 @@
+.gradle/
+build/
+*/build/
+local.properties
+.kotlin/
+shared/src/commonMain/composeResources/files/zh-Hans.json

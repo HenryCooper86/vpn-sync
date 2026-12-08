@@ -1,0 +1,543 @@
+package local.vpnsync.store
+
+// The app's state (ios/VPNSyncPhone/Model/Store.swift and the app-level parts of VPNSyncPhoneApp.swift): the saved
+// servers (settings in Prefs, private keys in Secrets), one SSH connection per server (reused; through the jump
+// server when needed), a live view per server, the app lock, toasts and a few settings.
+//
+// Everything the screens read is Compose snapshot state, changed on the main thread only (Dispatchers.Main: the
+// Android main looper, the Swing thread on the desktop); network and SSH work happens on Dispatchers.IO.
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.io.File
+import java.time.Instant
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
+import local.vpnsync.Strings
+import local.vpnsync.cloud.CloudInstance
+import local.vpnsync.cloud.CloudTransport
+import local.vpnsync.cloud.KtorTransport
+import local.vpnsync.model.CommandResult
+import local.vpnsync.model.DataAllowance
+import local.vpnsync.model.DemoAnswers
+import local.vpnsync.model.DemoData
+import local.vpnsync.model.NotSent
+import local.vpnsync.model.Profiles
+import local.vpnsync.model.ReachLog
+import local.vpnsync.model.SSHError
+import local.vpnsync.model.ServerConfig
+import local.vpnsync.model.ServerList
+import local.vpnsync.model.ServerPort
+import local.vpnsync.model.StoreError
+import local.vpnsync.model.reason
+import local.vpnsync.model.tooOld
+import local.vpnsync.model.toolsTooOld
+import local.vpnsync.platform.Platform
+import local.vpnsync.platform.Platforms
+import local.vpnsync.platform.Prefs
+import local.vpnsync.probe.ProbeKeys
+import local.vpnsync.probe.ProbeReport
+import local.vpnsync.probe.Prober
+import local.vpnsync.probe.ServerRank
+import local.vpnsync.ssh.Dialer
+import local.vpnsync.ssh.OpenSSHKey
+import local.vpnsync.ssh.PortMemory
+import local.vpnsync.ssh.SSHEndpoint
+import local.vpnsync.tr
+import local.vpnsync.model.rateUnit as globalRateUnit
+import local.vpnsync.model.usageWarnAt as globalWarnAt
+
+/** Paused devices, and devices or people at or past the warning level. */
+data class Attention(val paused: Int, val near: Int)
+
+/**
+ * @param demo the made-up servers instead of SSH (DemoData, DemoAnswers): no network at all.
+ * @param clock now; a test or a picture fixes it (the demo's traffic and usage come from it).
+ * @param connector how connections are made; the tests give their own.
+ */
+class Store(
+    val demo: Boolean = false,
+    val platform: Platform = Platforms.current,
+    internal val connector: Connector = SSHConnector,
+    val clock: () -> Instant = { Instant.now() },
+    internal val io: CoroutineDispatcher = Dispatchers.IO,
+    internal val main: CoroutineDispatcher = Dispatchers.Main,
+    /** Each address and port of a dial starts this long after the one before. */
+    internal val stagger: Duration = Dialer.stagger,
+    cloudTransport: CloudTransport? = null,
+) {
+    /** The settings; the demo's are its own, in memory, so its made-up servers never touch the real ones. */
+    internal val prefs: Prefs = if (demo) local.vpnsync.platform.MemoryPrefs() else platform.prefs
+    internal val keychain = Keychain(platform.secrets)
+    /** The store's own work; ServerLive's loops are jobs in it. */
+    internal val scope = CoroutineScope(SupervisorJob() + main)
+    internal val transport: CloudTransport by lazy { cloudTransport ?: KtorTransport() }
+
+    // MARK: what the screens read
+
+    var servers: List<ServerConfig> by mutableStateOf(emptyList())
+        private set
+    private val _live = mutableStateMapOf<String, ServerLive>()
+    /** The live view of each saved server, by name. */
+    val live: Map<String, ServerLive> get() = _live
+    var locked: Boolean by mutableStateOf(false)
+        internal set
+    /** A .vpnsync file waiting for its passphrase (openImport). */
+    var pendingImport: ByteArray? by mutableStateOf(null)
+    /** A one-line message at the bottom of the screen ("tv is paused."); show() sets it. */
+    var toast: String? by mutableStateOf(null)
+    /** Cloud instance state per server (when the import included its key or token). */
+    val instances = mutableStateMapOf<String, CloudInstance>()
+    /** The plan's data allowance per server, and why it couldn't be read. */
+    val allowances = mutableStateMapOf<String, DataAllowance>()
+    val allowanceErrors = mutableStateMapOf<String, String>()
+    /** Goes up when a key or token is saved or removed (awsKey, hasToken and canPower read it). */
+    internal var secretsChanged by mutableIntStateOf(0)
+
+    // settings
+
+    private var _lockEnabled by mutableStateOf(prefs.bool("lockEnabled") ?: true)
+    /** Ask to unlock (biometrics, the screen lock) when the app opens. */
+    var lockEnabled: Boolean
+        get() = _lockEnabled
+        set(v) { _lockEnabled = v; prefs.setBool("lockEnabled", v) }
+
+    private var _warnAt by mutableIntStateOf(prefs.int("usageWarnAt") ?: 80)
+    /** Early warning at this percentage of a limit (0 = off); the model reads it as usageWarnAt. */
+    var warnAt: Int
+        get() = _warnAt
+        set(v) { _warnAt = v; globalWarnAt = v; prefs.setInt("usageWarnAt", v) }
+
+    private var _rateUnit by mutableStateOf(prefs.string("rateUnit") ?: "bytes")
+    /** Speeds in "bytes" (MB/s) or "bits" (Mbit/s). */
+    var rateUnit: String
+        get() = _rateUnit
+        set(v) { _rateUnit = v; globalRateUnit = v; prefs.setString("rateUnit", v) }
+
+    private var _groupByPerson by mutableStateOf(prefs.bool("groupByPerson") ?: false)
+    /** The device list grouped by person. */
+    var groupByPerson: Boolean
+        get() = _groupByPerson
+        set(v) { _groupByPerson = v; prefs.setBool("groupByPerson", v) }
+
+    private var _chosenServer by mutableStateOf(prefs.string("chosenServer"))
+    /** The server the wide layout shows (kept for the next start); null when it was removed or renamed away. */
+    var chosenServer: String?
+        get() = _chosenServer?.takeIf { server(it) != null }
+        set(v) { _chosenServer = v; prefs.setString("chosenServer", v) }
+
+    /** An import renamed a server: what's kept under its name moves, and the chosen server follows. */
+    internal fun moveKept(old: String, new: String) {
+        prefs.moveKept(old, new)
+        if (_chosenServer == old) _chosenServer = new
+    }
+
+    private var _language by mutableStateOf(prefs.string("language")?.let { l -> Strings.Language.entries.firstOrNull { it.name == l } } ?: Strings.Language.System)
+    /** System, English or Chinese. */
+    var language: Strings.Language
+        get() = _language
+        set(v) { _language = v; Strings.language = v; prefs.setString("language", v.name) }
+
+    // MARK: hooks for the platform
+
+    /** Whether a VPN is on (the platform knows; the live view words a timeout differently without one). */
+    var vpnOn: () -> Boolean = { false }
+
+    /**
+     * The blocking check's probes. Android binds them to the physical network through Prober.physicalNetwork;
+     * the tests put their own here.
+     */
+    var probe: suspend (host: String, ports: List<ServerPort>, keys: ProbeKeys?) -> ProbeReport =
+        { host, ports, keys -> Prober.run(host, ports, keys) }
+
+    // MARK: what isn't shown
+
+    private val connections = mutableStateMapOf<String, ServerConnection>()
+    private val connecting = mutableMapOf<String, Deferred<ServerConnection>>()
+    internal val stopPolls = mutableMapOf<String, Job>()
+    /** The network each connection was opened on. */
+    private val openedOn = mutableMapOf<String, String>()
+    private var network: String? = null
+    private var promptOnActive = true
+    private var unlocking = false
+    private var lockGeneration = 0
+    /** In the background (Android: the activity stopped): nothing's live, and the profiles were deleted. */
+    var inBackground: Boolean by mutableStateOf(false)
+        private set
+    /** end() was called: no connection is made any more. */
+    var ended = false
+        private set
+
+    /** Where a device's profiles are downloaded to (cleared at start and in the background: they hold private keys). */
+    val profilesDir: File get() = File(platform.cacheDir, "profiles")
+
+    init {
+        globalWarnAt = _warnAt
+        globalRateUnit = _rateUnit
+        Strings.language = _language
+        Profiles.clear(profilesDir)          // what a killed app left
+        servers = if (demo) demoServers() else stored()
+        locked = lockEnabled && servers.isNotEmpty() && !demo && platform.canLock
+        for (s in servers) _live[s.name] = ServerLive(s.name, this)
+    }
+
+    /** Closes everything: no connection is made any more. */
+    fun end() {
+        ended = true
+        for (l in _live.values) l.stop()
+        for (n in connections.keys.toSet() + connecting.keys) disconnect(n)
+        scope.cancel()
+    }
+
+    // MARK: this device's network
+
+    /**
+     * This network's name, as what's remembered about it is kept by. A different one than before means the blocking
+     * checks start over.
+     */
+    suspend fun networkName(): String {
+        if (demo) return ""
+        val now = try { withContext(io) { platform.networkName() } } catch (e: CancellationException) { throw e } catch (_: Exception) { network ?: "" }
+        withContext(main) { noteNetwork(now) }
+        return now
+    }
+
+    /** The platform saw the network change (Android's connectivity callback, a desktop's interfaces): look again. */
+    fun networkChanged() {
+        if (demo || ended) return
+        scope.launch { networkName() }
+    }
+
+    private fun noteNetwork(now: String) {
+        if (network == now) return
+        val known = network != null
+        network = now
+        if (known) for (l in _live.values) l.networkChanged()
+    }
+
+    // MARK: persistence
+
+    /** The servers as they were saved last. */
+    fun stored(): List<ServerConfig> = prefs.get("servers", serverList) ?: emptyList()
+
+    internal fun save() {
+        if (demo) return
+        prefs.put("servers", serverList, servers)
+    }
+
+    internal fun setServers(list: List<ServerConfig>) { servers = list }
+
+    fun server(name: String): ServerConfig? = servers.firstOrNull { it.name == name }
+
+    internal fun addLive(name: String): ServerLive = _live.getOrPut(name) { ServerLive(name, this) }
+    internal fun dropLive(name: String) { _live.remove(name)?.stop() }
+
+    /** The blocking checks of the last 7 days for a server (the 24-hour report shows them). */
+    fun reachLog(name: String): ReachLog = ReachLog(File(File(platform.dataDir, "reach"), ReachLog.safeFileName(name) + ".tsv"))
+
+    // MARK: connections
+
+    /**
+     * The open connection to a server: through its jump server first when it has one (such servers usually don't
+     * answer SSH from outside), then its last known IP, then its configured host; at each of them the normal SSH port,
+     * then the second one (the one that worked last on this network first). A host key that doesn't match the pinned
+     * one stops right there.
+     */
+    suspend fun connection(name: String): ServerConnection = withContext(main) {
+        if (locked || ended) throw SSHError.Closed
+        connections[name]?.let { if (it.isActive) return@withContext it }
+        val t = connecting[name] ?: startOpening(name)
+        val c = opened(t)
+        if (locked || ended || !c.isActive) throw SSHError.Closed
+        c
+    }
+
+    /** One opening per server: who asks meanwhile waits for it. disconnect() gives up on it. */
+    private fun startOpening(name: String): Deferred<ServerConnection> {
+        lateinit var t: Deferred<ServerConnection>
+        t = scope.async(start = CoroutineStart.LAZY) {
+            try {
+                val c = open(name)
+                if (locked || ended || connecting[name] !== t) { c.close(); throw SSHError.Closed }      // disconnected meanwhile
+                connections[name] = c
+                c
+            } finally {
+                if (connecting[name] === t) connecting.remove(name)
+            }
+        }
+        connecting[name] = t
+        t.start()
+        return t
+    }
+
+    /** A connection being made; one that was given up on (disconnect) is "closed" for whoever waited for it. */
+    private suspend fun opened(t: Deferred<ServerConnection>): ServerConnection =
+        try { t.await() } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            throw SSHError.Closed
+        }
+
+    /** Closes a server's connection, and gives up on one still being made. */
+    fun disconnect(name: String) {
+        connections.remove(name)?.close()
+        connecting.remove(name)?.cancel()
+    }
+
+    private suspend fun open(name: String): ServerConnection {
+        val s = server(name) ?: throw StoreError.UnknownServer(name)
+        // (off the main thread: a locked desktop keyring may ask to be unlocked first)
+        val key = withContext(io) { OpenSSHKey.parse(keychain.key(name) ?: throw StoreError.NoKey(name)) }
+        var lastError: Throwable = SSHError.Closed
+        val jump = ServerList.jump(name, servers)
+        if (jump != null) {
+            jumping@ for (again in listOf(false, true)) {
+                try {
+                    val via = connection(jump.name)
+                    try {
+                        return dial(s, listOf(jump.ip), PortMemory.ports(s.port, s.altPort, null), key, via)
+                    } catch (e: Throwable) {
+                        // the jump server's own connection may be what died: then again over a new one
+                        if (again || !PortMemory.silence(e) || !currentCoroutineContext().isActive || !isGone(via)) throw e
+                        lost(jump.name, via)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: SSHError) {
+                    when (e) {
+                        SSHError.HostKeyMismatch, SSHError.AuthFailed, SSHError.BadPinnedKey -> throw e
+                        else -> { lastError = e; break@jumping }
+                    }
+                } catch (e: Throwable) {
+                    lastError = e; break@jumping
+                }
+            }
+        }
+        val net = networkName()
+        val hosts = s.hosts
+        if (hosts.isEmpty()) throw lastError
+        // a server that has a jump server and didn't answer through it: a shorter wait, so it doesn't stall
+        val timeout = if (jump != null) 5.seconds else 12.seconds
+        val d = Dialer.direct(hosts, s.port, s.altPort, PortMemory.port(prefs, name, net), stagger,
+            connect = { c -> dialOne(s, c.host, c.port, key, null, timeout) }, close = { it.close() })
+        openedOn[name] = net
+        d.secondPort?.let { noteAltPort(name, it) }
+        d.remember?.let { PortMemory.set(prefs, it, name, net) }
+        return d.dialed.connection
+    }
+
+    private suspend fun dial(s: ServerConfig, hosts: List<String>, ports: List<Int>, key: OpenSSHKey,
+                             through: ServerConnection?, timeout: Duration = 12.seconds): ServerConnection =
+        Dialer.race(Dialer.candidates(hosts, ports), stagger,
+            connect = { c -> dialOne(s, c.host, c.port, key, through, timeout) }, close = { it.close() }).connection
+
+    private suspend fun dialOne(s: ServerConfig, host: String, port: Int, key: OpenSSHKey, through: ServerConnection?,
+                                timeout: Duration): ServerConnection {
+        currentCoroutineContext().ensureActive()
+        return connector.connect(SSHEndpoint(host, port, s.user, key, s.hostKey), through, timeout)
+    }
+
+    internal suspend fun isGone(c: ServerConnection): Boolean {
+        if (!c.isActive) return true
+        return try { c.run("true", timeout = 5.seconds); false } catch (e: CancellationException) { throw e } catch (_: Throwable) { true }
+    }
+
+    /**
+     * A connection went silent or was cut off. When that's what a network blocking its port looks like, the next one
+     * tries the other port first.
+     */
+    suspend fun lost(name: String, c: ServerConnection): Unit = withContext(main) {
+        val via = c.jump
+        val j = server(name)?.jump
+        if (via != null && j != null) {
+            if (isGone(via)) lost(j, via)
+        } else if (c.lookedBlocked) {
+            val s = server(name)
+            val alt = s?.altPort
+            if (s != null && alt != null && openedOn[name] == network) {
+                PortMemory.set(prefs, if (c.port == alt) s.port else alt, name, network ?: "")
+            }
+        }
+        c.close()
+        if (connections[name] === c) connections.remove(name)
+    }
+
+    /** The port the open connection to a server uses (not through a jump server). */
+    fun portInUse(name: String): Int? = connections[name]?.takeIf { it.isActive && it.jump == null }?.port
+
+    /** The server's second SSH port, as it or a check reported it; null: it has none. */
+    fun noteAltPort(name: String, port: Int?) {
+        val i = servers.indexOfFirst { it.name == name }
+        if (i < 0 || servers[i].altPort == port) return
+        servers = servers.toMutableList().also { it[i] = it[i].copy(altPort = port) }
+        if (port == null) prefs.remove(PortMemory.key(name))
+        save()
+    }
+
+    /** The server reported its current public IP: connect there next time. */
+    fun noteIP(name: String, ip: String) {
+        val i = servers.indexOfFirst { it.name == name }
+        if (i < 0 || servers[i].lastIP == ip) return
+        servers = servers.toMutableList().also { it[i] = it[i].copy(lastIP = ip) }
+        save()
+    }
+
+    fun sudo(name: String): String = if (server(name)?.user == "root") "" else "sudo -n "
+
+    // MARK: commands
+
+    /**
+     * Runs one of the server tools (as root via sudo unless the login is root). A dropped connection is reopened
+     * once, but only while the command hasn't been sent: once it may have run (a timeout, a reboot), running it again
+     * would do it twice. `root = false` for what needs no rights (a speed test shouldn't time sudo).
+     */
+    suspend fun run(name: String, command: String, stdin: ByteArray? = null, timeout: Int = 120, root: Boolean = true): CommandResult =
+        withContext(main) {
+            if (demo) return@withContext DemoAnswers.run(name, command, clock())
+            val line = if (root) sudo(name) + command else command
+            val c = connection(name)
+            try {
+                c.run(line, stdin, timeout.seconds)
+            } catch (e: NotSent) {
+                if (c.isActive) throw e         // refused, not dropped; the live view still uses it
+                lost(name, c)
+                connection(name).run(line, stdin, timeout.seconds)
+            }
+        }
+
+    /** Runs a tool and turns a non-zero exit into an error with its last lines. */
+    suspend fun tool(name: String, command: String, timeout: Int = 120): String {
+        val r = run(name, command, timeout = timeout)
+        if (r.code < 0) throw SSHError.Closed        // it ended without saying how
+        if (r.code != 0) {
+            val msg = (if (r.stderr.isEmpty()) r.text else r.stderr).split("\n").takeLast(2).joinToString(" ")
+            throw StoreError.Failed(if (msg.isEmpty()) tr("The server said no (exit %lld).", r.code) else msg)
+        }
+        return r.text
+    }
+
+    /** The same for a command that older server tools don't have: it says so then. */
+    suspend fun newTool(name: String, tool: String, command: String, args: String = "", timeout: Int = 120): String {
+        val r = run(name, "/usr/local/sbin/$tool " + listOf(command, args).filter { it.isNotEmpty() }.joinToString(" "), timeout = timeout)
+        if (r.code < 0) throw SSHError.Closed
+        if (r.code == 0) return r.text
+        throw StoreError.Failed(if (r.tooOld(tool, command)) toolsTooOld(name) else r.reason(tool))
+    }
+
+    // MARK: lifecycle and lock
+
+    /** The app is in front (Android onResume, the desktop window at start): unlock if it's locked, go live. */
+    fun becameActive() {
+        inBackground = false
+        if (locked && promptOnActive) unlock()
+        promptOnActive = false
+        for (l in _live.values) l.start()
+        networkChanged()
+    }
+
+    /** The app went to the background (Android onStop): everything closes, profiles go, and it locks. */
+    fun wentToBackground() {
+        inBackground = true
+        lockGeneration += 1
+        goQuiet()
+        promptOnActive = true
+        if (lockEnabled && servers.isNotEmpty() && !demo && platform.canLock) locked = true
+        Profiles.clear(profilesDir)
+    }
+
+    /**
+     * The app is behind a screen of the system's that answers it (a file picker, a save screen, the unlock prompt):
+     * none of those needs a server, so the live views stop and the connections close, but nothing locks and the
+     * profiles stay (a save screen is saving one). [becameActive] starts it all again.
+     */
+    fun behindSystemScreen() = goQuiet()
+
+    private fun goQuiet() {
+        for (t in stopPolls.values) t.cancel()
+        stopPolls.clear()
+        for (l in _live.values) l.stop()
+        for (n in connections.keys.toSet() + connecting.keys) disconnect(n)
+    }
+
+    /** Asks the platform to unlock (biometrics, the screen lock); goes live when it did. */
+    fun unlock() {
+        if (demo) { locked = false; return }
+        if (unlocking) return
+        if (!platform.canLock) { locked = false; return }       // nothing to unlock with
+        val gen = lockGeneration
+        unlocking = true
+        scope.launch {
+            val ok = try { platform.unlock(tr("Unlock your servers")) } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+            unlocking = false
+            if (!ok || lockGeneration != gen || inBackground) return@launch
+            locked = false
+            for (l in _live.values) l.start()
+        }
+    }
+
+    /** A one-line message at the bottom of the screen, long enough to read. */
+    fun show(message: String) {
+        toast = message
+        val seconds = maxOf(3.5, message.length / 18.0)
+        scope.launch {
+            delay((seconds * 1000).toLong())
+            if (toast == message) toast = null
+        }
+    }
+
+    // MARK: everything at once
+
+    val onlineEverywhere: Int get() = _live.values.sumOf { it.onlineNames.size }
+    val limitAttention: Attention get() = _live.values.fold(Attention(0, 0)) { a, l ->
+        val x = l.limitAttention
+        Attention(a.paused + x.paused, a.near + x.near)
+    }
+    /** All servers' speeds together, bytes/s. */
+    val totalDown: Double get() = _live.values.sumOf { l -> l.rates.values.sumOf { it.down } }
+    val totalUp: Double get() = _live.values.sumOf { l -> l.rates.values.sumOf { it.up } }
+
+    /** The servers by how well they answer from here (their last blocking checks). */
+    val ranked: List<ServerRank> get() = ServerRank.rank(servers.map { Pair(it.name, _live[it.name]?.reach) })
+    /** "Best right now": the first that answers with a VPN open, else the first that answers. */
+    val bestServer: ServerRank? get() = ranked.let { r -> r.firstOrNull { it.reachable && it.openVPNs > 0 } ?: r.firstOrNull { it.reachable } }
+
+    /** Best Server Now: every server's blocking check at once. */
+    suspend fun probeAll() = coroutineScope {
+        servers.mapNotNull { _live[it.name] }.map { l -> async { l.checkReach() } }.awaitAll()
+        Unit
+    }
+
+    /** Pull to refresh: every live view starts over. */
+    fun restartAll() { for (l in _live.values) l.restart() }
+
+    internal fun demoServers(): List<ServerConfig> = DemoData.servers.map {
+        ServerConfig(it.name, it.ip, "ubuntu", 22, it.jump, if (it.jump == null) null else "172.31.0.20", it.ip, "")
+    }
+}
+
+private val serverList = ListSerializer(ServerConfig.serializer())
+
+/** What an error says, as Swift's localizedDescription does. */
+internal fun said(e: Throwable): String = e.message?.takeIf { it.isNotEmpty() } ?: e.javaClass.simpleName
