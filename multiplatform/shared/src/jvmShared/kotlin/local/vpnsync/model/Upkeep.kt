@@ -67,6 +67,14 @@ data class ServerUpkeep(
     data class Updated(val id: String, val old: String, val new: String)
 
     companion object {
+        /**
+         * What to show: the live stream's numbers when they came after the last reading, or else the reading's. The stream
+         * says them every few minutes, so right after an install or an update the reading knows better until then.
+         * The times are System.nanoTime()'s; null: never.
+         */
+        fun newest(live: ServerUpkeep?, liveTime: Long?, reading: ServerUpkeep?, readTime: Long?): ServerUpkeep? =
+            if (live != null && liveTime != null && (readTime == null || liveTime - readTime > 0)) live.with(reading) else reading ?: live
+
         /** "UPKEEP <reboot> <security|-> <updates> <tools|->" in the live stream. */
         fun live(f: List<String>): ServerUpkeep? {
             if (f.firstOrNull() != "UPKEEP" || f.size < 4) return null

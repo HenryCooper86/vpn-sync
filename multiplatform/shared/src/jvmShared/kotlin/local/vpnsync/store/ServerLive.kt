@@ -106,6 +106,8 @@ class ServerLive internal constructor(val name: String, private val store: Store
     var health: ServerHealth? by mutableStateOf(null); private set
     /** Restart needed, security updates, newer versions (UPKEEP lines, every ~5 min). */
     var upkeep: ServerUpkeep? by mutableStateOf(null); private set
+    /** When the stream last said them (System.nanoTime(); the card shows its own reading when that came after). */
+    var upkeepTime: Long? = null; private set
 
     private var task: Job? = null
     private var parser = SnapshotParser()
@@ -567,7 +569,7 @@ class ServerLive internal constructor(val name: String, private val store: Store
             prefs.put("ports.$name", Kept.strings, ports.map { "${it.vpn} ${it.proto} ${it.portText}" })
         }
         if (s.ports.isNotEmpty()) noteSecondPort(s.ports)
-        s.upkeep?.let { if (it != upkeep) upkeep = it }
+        s.upkeep?.let { upkeepTime = System.nanoTime(); if (it != upkeep) upkeep = it }
 
         val st = state.copy()
         val happened = st.apply(s)
