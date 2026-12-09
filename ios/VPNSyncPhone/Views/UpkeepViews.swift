@@ -14,8 +14,9 @@ struct UpkeepCard: View {
     @State private var securing = false
 
     var body: some View {
-        // the live stream's numbers stay fresh; the card's own reading fills in programs, uptime and memory
-        if let u = live.upkeep?.with(reading: extras.upkeep) ?? extras.upkeep {
+        // the newer of the live stream's numbers and the card's own reading (right after Install, the reading's);
+        // the reading also has the programs, uptime and memory
+        if let u = ServerUpkeep.newest(live: live.upkeep, at: live.upkeepTime, reading: extras.upkeep, at: extras.upkeepTime) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Label(u.summary ?? String(localized: "Nothing to update"), systemImage: u.wantsAttention ? "wrench.and.screwdriver.fill" : "wrench.and.screwdriver")
@@ -56,9 +57,9 @@ struct UpkeepCard: View {
                 }
                 if u.reboot {
                     HStack {
-                        Text("An update needs a restart of the server.").font(.footnote).foregroundStyle(.secondary)
+                        Text("An update needs a restart to take effect.").font(.footnote).foregroundStyle(.secondary)
                         Spacer()
-                        Button("Restart…", action: onRestart).buttonStyle(.bordered).controlSize(.small).disabled(busy != nil)
+                        Button("Reboot…", action: onRestart).buttonStyle(.bordered).controlSize(.small).disabled(busy != nil)
                     }
                 }
                 if let n = u.security, n > 0 {

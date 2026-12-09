@@ -12,9 +12,8 @@ struct UpkeepRead: Equatable {
 extension Model {
     /// What's known of a server's upkeep: the live stream's numbers, or the last reading when that's newer.
     func upkeep(_ s: String) -> ServerUpkeep? {
-        let read = upkeepReads[s]
-        guard let w = watchers[s], let u = w.upkeep, w.upkeepTime > read?.time ?? .distantPast else { return read?.upkeep ?? watchers[s]?.upkeep }
-        return u.with(reading: read?.upkeep)
+        let read = upkeepReads[s], w = watchers[s]
+        return ServerUpkeep.newest(live: w?.upkeep, at: w?.upkeepTime ?? .distantPast, reading: read?.upkeep, at: read?.time ?? .distantPast)
     }
 
     /// check: the server asks GitHub for newer versions first.

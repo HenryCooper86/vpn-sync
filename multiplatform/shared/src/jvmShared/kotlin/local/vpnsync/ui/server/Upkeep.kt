@@ -54,7 +54,8 @@ import local.vpnsync.ui.relative
 /** Restart needed, security updates with a button that installs them now, newer Xray and sing-box. */
 @Composable
 internal fun UpkeepCard(store: Store, server: String, live: ServerLive, extras: ServerExtras, busy: MutableState<String?>, onRestart: () -> Unit) {
-    val u = live.upkeep?.with(extras.upkeep) ?: extras.upkeep ?: return
+    // the newer of the live stream's numbers and the card's own reading (right after Install, the reading's)
+    val u = ServerUpkeep.newest(live.upkeep, live.upkeepTime, extras.upkeep, extras.upkeepTime) ?: return
     val sheets = LocalSheets.current
     val scope = rememberStore()
     val p = palette
@@ -110,8 +111,8 @@ internal fun UpkeepCard(store: Store, server: String, live: ServerLive, extras: 
         }
         if (u.reboot) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("An update needs a restart of the server."), fontSize = 13.sp, color = secondaryColor, modifier = Modifier.weight(1f))
-                SmallButton(tr("Restart…"), enabled = enabled, onClick = onRestart)
+                Text(tr("An update needs a restart to take effect."), fontSize = 13.sp, color = secondaryColor, modifier = Modifier.weight(1f))
+                SmallButton(tr("Reboot…"), enabled = enabled, onClick = onRestart)
             }
         }
         val n = u.security

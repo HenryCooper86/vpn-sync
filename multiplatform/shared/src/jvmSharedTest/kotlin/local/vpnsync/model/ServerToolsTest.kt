@@ -112,6 +112,14 @@ class ServerToolsTest : ModelTest() {
         val live = ServerUpkeep.live(listOf("UPKEEP", "0", "-", "0", ServerTools.version))!!
         check("the live numbers keep what a reading said of the memory", listOf(live.shortOfMemory, live.with(small).shortOfMemory, live.with(small).memoryText == small.memoryText, live.with(null).shortOfMemory),
             listOf(false, true, true, false))
+        // the stream still says what was there before Install; the reading after it says it's done, and a restart
+        val stale = ServerUpkeep.live(listOf("UPKEEP", "0", "1", "0", ServerTools.version))!!
+        val after = ServerUpkeep.parse("REBOOT\t1\nSECURITY\t0\nUPTIME\t60\n")!!
+        val t0 = Long.MAX_VALUE - 2; val t1 = t0 + 5          // (nanoTime may go past the largest Long)
+        val shown = listOf(ServerUpkeep.newest(stale, t0, after, t1), ServerUpkeep.newest(stale, t1, after, t0),
+            ServerUpkeep.newest(null, null, after, t0), ServerUpkeep.newest(stale, t0, null, null))
+        check("after Install, the reading until the stream says it again", shown.map { listOf(it?.security, if (it?.reboot == true) 1 else 0, it?.uptime?.toInt()) },
+            listOf(listOf(0, 1, 60), listOf(1, 0, 60), listOf(0, 1, 60), listOf(1, 0, null)))
         check("the swap file has a name here", listOf(AddonText.name("swap", "x"), AddonText.name("mine", "Mine")), listOf("Swap file", "Mine"))
         check("live upkeep", ServerUpkeep.live(listOf("UPKEEP", "0", "3", "1")), ServerUpkeep(reboot = false, security = 3, updates = 1, tools = ""))
         check("with the tools' version", ServerUpkeep.live(listOf("UPKEEP", "0", "-", "0", ServerTools.version))!!.wantsAttention, false)

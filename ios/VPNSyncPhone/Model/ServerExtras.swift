@@ -6,6 +6,7 @@ import SwiftUI
 @MainActor
 final class ServerExtras: ObservableObject {
     @Published private(set) var upkeep: ServerUpkeep?
+    private(set) var upkeepTime = Date.distantPast
     @Published private(set) var upkeepNote: String?
     @Published private(set) var checking = false
     /// nil: not known (older tools, or not read yet)
@@ -30,7 +31,8 @@ final class ServerExtras: ObservableObject {
         defer { if check { checking = false } }
         do {
             if check { _ = try await store.newTool(server, "vpn-update", "check", "--now", timeout: 90) }
-            upkeep = ServerUpkeep.parse(try await store.newTool(server, "vpn-update", "status", timeout: 30))
+            let u = ServerUpkeep.parse(try await store.newTool(server, "vpn-update", "status", timeout: 30))
+            upkeepTime = Date(); upkeep = u
             upkeepNote = nil
         } catch { if check { upkeepNote = error.localizedDescription } }
     }

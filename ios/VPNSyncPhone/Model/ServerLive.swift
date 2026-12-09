@@ -52,6 +52,8 @@ final class ServerLive: ObservableObject, Identifiable {
     @Published private(set) var health: ServerHealth?
     /// Restart needed, security updates, newer versions (UPKEEP lines, every ~5 min)
     @Published private(set) var upkeep: ServerUpkeep?
+    /// When the stream last said them (the card shows its own reading when that came after).
+    private(set) var upkeepTime = Date.distantPast
 
     private var task: Task<Void, Never>?
     private var parser = SnapshotParser()
@@ -488,7 +490,7 @@ final class ServerLive: ObservableObject, Identifiable {
             UserDefaults.standard.set(ports.map { "\($0.vpn) \($0.proto) \($0.portText)" }, forKey: "ports.\(name)")
         }
         if !s.ports.isEmpty { noteSecondPort(s.ports) }
-        if let k = s.upkeep, k != upkeep { upkeep = k }
+        if let k = s.upkeep { upkeepTime = Date(); if k != upkeep { upkeep = k } }
 
         for e in state.apply(s) { addEvent(e) }
 
