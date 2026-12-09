@@ -69,6 +69,8 @@ struct RootView: View {
             if let d = store.pendingImport { ImportSheet(data: d) }
         }
         .toasts()
+        // everything still scrolls; the bars aren't drawn (sheets get this from here too)
+        .scrollIndicators(.hidden)
         .task(id: store.pendingImport != nil && !store.locked) { await showImport() }
         .onChange(of: [covered, store.locked], initial: true) { LockWindow.shared.show(covered, store) }
     }
@@ -132,7 +134,8 @@ struct ToastOverlay: ViewModifier {
             .overlay(alignment: .bottom) {
                 if let t = store.toast {
                     Text(t).font(.subheadline).multilineTextAlignment(.center)
-                        .card(18, padding: 14).padding(.horizontal, 20).padding(.bottom, 12)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .banner().padding(.horizontal, 20).padding(.bottom, 12)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .onTapGesture { store.toast = nil }
                 }

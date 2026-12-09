@@ -88,39 +88,24 @@ struct ServerView: View {
                 Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add Devices")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("Add Devices…", systemImage: "plus") { adding = true }
-                    Button("Guest Pass…", systemImage: "person.badge.clock") { guestPass = true }
-                    Button("Select Devices to Remove…", systemImage: "checkmark.circle") { tab = .devices; selecting = true }
-                    Divider()
-                    Button("Refresh", systemImage: "arrow.clockwise") { live.restart() }
-                    Button("Check Profiles", systemImage: "checklist") { runCheck() }
-                        .disabled(live.checking)
-                    Button("Last 24 Hours", systemImage: "chart.bar.doc.horizontal") { reporting = true }
-                    Button("People", systemImage: "person.2") { people = true }
-                    Button("Networks", systemImage: "wifi") { networks = true }
-                    Divider()
-                    Button("Restart All VPNs…", systemImage: "arrow.triangle.2.circlepath") { confirm = ServiceAction(server: name, vpn: "all", action: "restart") }
-                    Button("Reboot Server…", systemImage: "power", role: .destructive) { confirm = ServiceAction(server: name, vpn: "reboot", action: "reboot") }
-                    Divider()
-                    if store.canPower(name) {
-                        let st = store.instances[name]
-                        Button("Stop Server…", systemImage: "stop.circle", role: .destructive) { confirm = ServiceAction(server: name, vpn: "instance", action: "stop") }
-                            .disabled(st?.isDown == true || st?.state == "pending")
-                        Button("Start Server", systemImage: "play.circle") { run(ServiceAction(server: name, vpn: "instance", action: "start")) }
-                            .disabled(st?.isRunning == true || st?.state == "pending" || st?.state == "stopping")
-                    } else {
-                        // not set up yet: say what's missing instead of hiding the actions
-                        Button("Stop Server…", systemImage: "stop.circle") { powerHelp = true }
-                        Button("Start Server", systemImage: "play.circle") { powerHelp = true }
-                    }
-                } label: { Image(systemName: "ellipsis.circle") }
-                .accessibilityLabel("Server actions")
+                // its own view, redrawn only when what it shows changes: rebuilt with every live update,
+                // an open menu was put up again each time
+                ServerActionsMenu(canPower: store.canPower(name), power: store.instances[name]?.state, checking: live.checking) { menuAction($0) }
+                    .equatable()
             }
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if selecting {
+            // in the safe area, not over it: the last cards can be scrolled up clear of it
+            if let busy {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text(busy).font(.subheadline).lineLimit(2)
+                }
+                .banner()
+                .padding(.horizontal, 16).padding(.bottom, 4)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if selecting {
                 HStack {
                     Button(selection.count == live.allDevices.count ? String(localized: "Select None") : String(localized: "Select All")) {
                         selection = selection.count == live.allDevices.count ? [] : Set(live.allDevices.map(\.name))
@@ -161,7 +146,7 @@ struct ServerView: View {
         } message: {
             Text(confirmMessage)
         }
-        .overlay(alignment: .bottom) { if let busy { ProgressView(busy).padding().card(16, padding: 4).padding() } }
+        .animation(.snappy, value: busy)
         .alert(store.provider(of: name).map { $0 == .lightsail } ?? true
                ? String(localized: "Stopping and starting needs the Lightsail key")
                : String(localized: "Stopping and starting needs the \(store.providerLabel(name)) token"), isPresented: $powerHelp) {
@@ -184,6 +169,24 @@ struct ServerView: View {
         .task { await store.refreshInstance(name) }
         // once it answers, again on another network, and when its stream says something else
         .task(id: "\(live.link == .live)/\(live.recheck)/\(live.upkeep?.summary ?? "")") { if live.link == .live { await extras.load(name, store) } }
+    }
+
+    private func menuAction(_ a: ServerActionsMenu.Action) {
+        switch a {
+        case .add: adding = true
+        case .guestPass: guestPass = true
+        case .select: tab = .devices; selecting = true
+        case .refresh: live.restart()
+        case .check: runCheck()
+        case .report: reporting = true
+        case .people: people = true
+        case .networks: networks = true
+        case .restartAll: confirm = ServiceAction(server: name, vpn: "all", action: "restart")
+        case .reboot: confirm = ServiceAction(server: name, vpn: "reboot", action: "reboot")
+        case .stop: confirm = ServiceAction(server: name, vpn: "instance", action: "stop")
+        case .start: run(ServiceAction(server: name, vpn: "instance", action: "start"))
+        case .powerHelp: powerHelp = true
+        }
     }
 
     private var activityCount: Int { live.events.count + live.usageEvents.count }
@@ -219,25 +222,11 @@ struct ServerView: View {
             Group {
                 ForEach(live.vpns, id: \.key) { key, label in
                     if let s = live.services[key] {
-                        Menu {
-                            if s.state == "active" {
-                                Button("Restart \(label)…") { confirm = ServiceAction(server: name, vpn: key, action: "restart") }
-                                Button("Stop \(label)…", role: .destructive) { confirm = ServiceAction(server: name, vpn: key, action: "stop") }
-                            } else {
-                                Button("Start \(label)") { run(ServiceAction(server: name, vpn: key, action: "start")) }
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                StatusDot(color: s.state == "active" ? Palette.online : s.state == "failed" ? .red : .secondary, on: s.state == "active")
-                                Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                                if s.state != "active" {
-                                    Text(serviceStateLabel(s.state)).font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            }
-                            .pill(s.state == "failed" ? .red : nil)
+                        ServicePillMenu(label: label, state: s.state) { action in
+                            if action == "start" { run(ServiceAction(server: name, vpn: key, action: action)) }
+                            else { confirm = ServiceAction(server: name, vpn: key, action: action) }
                         }
-                        .tint(.primary)
-                        .accessibilityLabel("\(label), \(s.state == "active" ? String(localized: "running") : serviceStateLabel(s.state))")
+                        .equatable()
                     }
                 }
             }
@@ -660,18 +649,6 @@ struct ServerView: View {
             : String(localized: "Every profile uses \(ip); no device was added, removed or given a new profile since your last check.")
     }
 
-    private func serviceStateLabel(_ state: String) -> String {
-        switch state {
-        case "inactive": return String(localized: "stopped")
-        case "failed": return String(localized: "failed")
-        case "active": return String(localized: "running")
-        case "activating": return String(localized: "starting…")
-        case "deactivating": return String(localized: "stopping…")
-        case "unknown": return String(localized: "unknown")
-        default: return state
-        }
-    }
-
     private var removeTitle: String {
         guard let r = removing else { return "" }
         let list = r.prefix(6).joined(separator: listSep) + (r.count > 6 ? "…" : "")
@@ -786,4 +763,93 @@ private var fullScreenSheets: Bool {
     #else
     false
     #endif
+}
+
+/// The server's "…" menu. Equatable on what it shows (not the action), so the server's live updates
+/// don't rebuild it while it's open. The power actions share one submenu: all in one list, the menu was
+/// taller than the screen and scrolled (the Mac calls the same group Power).
+struct ServerActionsMenu: View, Equatable {
+    enum Action { case add, guestPass, select, refresh, check, report, people, networks, restartAll, reboot, stop, start, powerHelp }
+    let canPower: Bool
+    let power: String?          // the cloud instance's state, when known
+    let checking: Bool
+    let act: (Action) -> Void
+
+    static func == (a: Self, b: Self) -> Bool { a.canPower == b.canPower && a.power == b.power && a.checking == b.checking }
+
+    var body: some View {
+        Menu {
+            Button("Add Devices…", systemImage: "plus") { act(.add) }
+            Button("Guest Pass…", systemImage: "person.badge.clock") { act(.guestPass) }
+            Button("Select Devices to Remove…", systemImage: "checkmark.circle") { act(.select) }
+            Divider()
+            Button("Refresh", systemImage: "arrow.clockwise") { act(.refresh) }
+            Button("Check Profiles", systemImage: "checklist") { act(.check) }.disabled(checking)
+            Button("Last 24 Hours", systemImage: "chart.bar.doc.horizontal") { act(.report) }
+            Button("People", systemImage: "person.2") { act(.people) }
+            Button("Networks", systemImage: "wifi") { act(.networks) }
+            Divider()
+            Menu {
+                Button("Restart All VPNs…", systemImage: "arrow.triangle.2.circlepath") { act(.restartAll) }
+                Button("Reboot Server…", systemImage: "power", role: .destructive) { act(.reboot) }
+                Divider()
+                if canPower {
+                    Button("Stop Server…", systemImage: "stop.circle", role: .destructive) { act(.stop) }
+                        .disabled(power == "stopped" || power == "stopping" || power == "pending")
+                    Button("Start Server", systemImage: "play.circle") { act(.start) }
+                        .disabled(power == "running" || power == "pending" || power == "stopping")
+                } else {
+                    // not set up yet: say what's missing instead of hiding the actions
+                    Button("Stop Server…", systemImage: "stop.circle") { act(.powerHelp) }
+                    Button("Start Server", systemImage: "play.circle") { act(.powerHelp) }
+                }
+            } label: { Label("Power", systemImage: "power") }
+        } label: { Image(systemName: "ellipsis.circle") }
+        .accessibilityLabel("Server actions")
+    }
+}
+
+/// A VPN's pill with its start, stop and restart menu; like ServerActionsMenu, redrawn only when its
+/// state changes, so an open menu stays put through live updates.
+struct ServicePillMenu: View, Equatable {
+    let label: String
+    let state: String
+    let act: (String) -> Void          // start, stop or restart
+
+    static func == (a: Self, b: Self) -> Bool { a.label == b.label && a.state == b.state }
+
+    var body: some View {
+        Menu {
+            if state == "active" {
+                Button("Restart \(label)…") { act("restart") }
+                Button("Stop \(label)…", role: .destructive) { act("stop") }
+            } else {
+                Button("Start \(label)") { act("start") }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                StatusDot(color: state == "active" ? Palette.online : state == "failed" ? .red : .secondary, on: state == "active")
+                Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                if state != "active" {
+                    Text(serviceStateLabel(state)).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .pill(state == "failed" ? .red : nil)
+        }
+        .tint(.primary)
+        .accessibilityLabel("\(label), \(state == "active" ? String(localized: "running") : serviceStateLabel(state))")
+    }
+}
+
+/// A VPN service's state in words.
+func serviceStateLabel(_ state: String) -> String {
+    switch state {
+    case "inactive": return String(localized: "stopped")
+    case "failed": return String(localized: "failed")
+    case "active": return String(localized: "running")
+    case "activating": return String(localized: "starting…")
+    case "deactivating": return String(localized: "stopping…")
+    case "unknown": return String(localized: "unknown")
+    default: return state
+    }
 }

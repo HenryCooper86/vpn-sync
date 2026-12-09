@@ -28,6 +28,9 @@ struct MenuBarLabel: View {
             }
         }
         .help(help)
+        // this Mac's own VPNs, read before the panel first opens: read only once it was open, their card
+        // came in after it and pushed the list down while it was on screen
+        .task { if !isDemo { LocalVPN.known = await LocalVPN.list() } }
         .onAppear { debugNote("menubar label appeared icon=\(icon) count=\(n) paused=\(a.paused) near=\(a.near)") }
         .onChange(of: n) { debugNote("menubar count=\(n) icon=\(icon)") }
         .onChange(of: a.paused) { debugNote("menubar paused=\(a.paused) near=\(a.near)") }
@@ -120,7 +123,7 @@ struct MenuBarPanel: View {
     @State private var renaming: String?
     @State private var newName = ""
     @FocusState private var nameFocused: Bool
-    @State private var localVPNs: [LocalVPN] = []
+    @State private var localVPNs: [LocalVPN] = LocalVPN.known
     @State private var togglingVPN: String?
 
     var body: some View {
@@ -133,13 +136,19 @@ struct MenuBarPanel: View {
                     .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                     .glassPanel(16)
             } else {
-                ScrollView {
-                    VStack(spacing: 10) {
-                        ForEach(m.servers, id: \.self) { s in serverCard(s) }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 10) {
+                            ForEach(m.servers, id: \.self) { s in serverCard(s) }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .id(Self.listTop)
                     }
-                    .frame(maxWidth: .infinity)
+                    .scrollIndicators(.never)
+                    .defaultScrollAnchor(.top)
+                    // each time the panel opens it starts at the first server, not where it was left
+                    .onAppear { proxy.scrollTo(Self.listTop, anchor: .top) }
                 }
-                .scrollIndicators(.never)
                 .frame(maxWidth: .infinity, maxHeight: 460)
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -158,9 +167,15 @@ struct MenuBarPanel: View {
         .task {
             await m.refreshStaleUsage()
             // (not with a demo home: pictures of it must not show this Mac's own VPNs)
-            if !isDemo { localVPNs = await LocalVPN.list() }
+            if !isDemo {
+                let now = await LocalVPN.list()
+                LocalVPN.known = now
+                if now != localVPNs { localVPNs = now }
+            }
         }
     }
+
+    private static let listTop = "panel-top"
 
     private var localVPNCard: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -191,6 +206,7 @@ struct MenuBarPanel: View {
         await LocalVPN.setConnected(v.name, !v.connected)
         try? await Task.sleep(nanoseconds: 600_000_000)
         localVPNs = await LocalVPN.list()
+        LocalVPN.known = localVPNs
         togglingVPN = nil
     }
 
@@ -227,6 +243,8 @@ struct LocalVPN: Identifiable, Equatable {
     let name: String
     let connected: Bool
     var id: String { name }
+    /// The last list read, so the panel opens with it already there.
+    @MainActor static var known: [LocalVPN] = []
 
     static func list() async -> [LocalVPN] {
         await Task.detached(priority: .utility) {
