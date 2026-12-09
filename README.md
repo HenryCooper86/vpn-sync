@@ -200,6 +200,21 @@ Fedora, with SSH and `sudo`. The Mac installs what's needed.
 3. **Add Device**: scan its QR code, or import its file from the Desktop.
 4. **iPhone**: on the Mac, **Settings → iPhone → Export for iPhone…**, then open the file on the phone.
 
+## Connecting devices
+
+VPN Sync runs the servers; each device connects with a free app made for that kind of VPN. Send it a
+**one-time setup link** (the device's menu, or a Guest Pass): the page shows the app to install and the profile
+for the system it's opened on.
+
+| | iPhone, iPad | Android | Mac | Windows, Linux |
+|---|---|---|---|---|
+| **WireGuard** | [WireGuard](https://www.wireguard.com/install/) | WireGuard | WireGuard | WireGuard |
+| **Subscription** (Reality, Hysteria2, Shadowsocks, TUIC) | Streisand, V2Box, Shadowrocket | [Hiddify](https://hiddify.com), V2Box | Hiddify, Streisand, V2Box | Hiddify |
+| **AmneziaWG** | [AmneziaWG](https://amnezia.org) | AmneziaWG | AmneziaWG | AmneziaVPN |
+| **OpenVPN** | [OpenVPN Connect](https://openvpn.net/client/) | OpenVPN Connect | OpenVPN Connect | OpenVPN Connect, `openvpn` on Linux |
+
+Which to use, TVs, and mainland China's App Store: [the apps page](https://vpnsync.bionicloud.net/apps/).
+
 ## Good to know
 
 - **Private:** it talks to your servers over SSH with pinned host keys. No account with us, no

@@ -184,6 +184,19 @@ cd vpn-sync
 3. **添加设备**：扫描它的二维码，或从桌面导入它的文件。
 4. **iPhone**：在 Mac 上点击**设置 → iPhone → 为 iPhone 导出…**，然后在手机上打开该文件。
 
+## 连接设备
+
+VPN Sync 管理服务器；每台设备用一个免费的、专门用于这种 VPN 的应用来连接。发给它一个**一次性设置链接**（在设备的菜单里，或者用访客通行证）：在哪个系统上打开，页面就显示那个系统该装的应用和配置。
+
+| | iPhone、iPad | 安卓 | Mac | Windows、Linux |
+|---|---|---|---|---|
+| **WireGuard** | [WireGuard](https://www.wireguard.com/install/) | WireGuard | WireGuard | WireGuard |
+| **订阅地址**（Reality、Hysteria2、Shadowsocks、TUIC） | Streisand、V2Box、Shadowrocket | [Hiddify](https://hiddify.com)、V2Box | Hiddify、Streisand、V2Box | Hiddify |
+| **AmneziaWG** | [AmneziaWG](https://amnezia.org) | AmneziaWG | AmneziaWG | AmneziaVPN |
+| **OpenVPN** | [OpenVPN Connect](https://openvpn.net/client/) | OpenVPN Connect | OpenVPN Connect | OpenVPN Connect，Linux 上用 `openvpn` |
+
+用哪一种、电视、中国大陆区 App Store：见[应用页面](https://vpnsync.bionicloud.net/zh/apps/)。
+
 ## 使用须知
 
 - **隐私：** 通过 SSH 连接你自己的服务器，主机密钥固定。无需在我们这里注册账号，没有遥测。[它还会连接什么](docs/guide.zh-CN.md#隐私与安全)
