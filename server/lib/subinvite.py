@@ -10,9 +10,10 @@
 A page is one file, PAGES/<sha256 of its token>.json: the two texts (the button, and what it opens) in
 both languages, the profiles to download, and when it was made. The token isn't in it: the pages'
 links are relative ("?file=wireguard"). Names, links and addresses are escaped, and no link is ever
-made from them.
+made from them, but for the one into Hiddify, made from a subscription address only when it's one of
+ours (https://HOST:PORT/s/TOKEN).
 """
-import base64, hashlib, html, json, os, re, subprocess, sys, time
+import base64, hashlib, html, json, os, re, subprocess, sys, time, urllib.parse
 
 WINDOW = 15 * 60          # seconds a page stays after it was first opened
 KINDS = ("wireguard", "openvpn", "amneziawg")
@@ -105,6 +106,7 @@ nav{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
 nav a{line-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:22px;background:var(--card);color:inherit;text-decoration:none}
 section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 16px;margin:16px 0}
 .go{display:block;width:100%;min-height:54px;margin:12px 0;padding:13px 16px;border:0;border-radius:12px;background:var(--go);color:var(--on);font:inherit;font-weight:600;line-height:28px;text-align:center;text-decoration:none;cursor:pointer}
+.go.alt{background:var(--tint);color:var(--go)}
 [hidden]{display:none!important}
 figure{margin:16px 0;text-align:center}
 figure img{width:260px;max-width:100%;height:auto;background:#fff;border:8px solid #fff;border-radius:12px;image-rendering:pixelated}
@@ -231,6 +233,8 @@ T = {
     "down": ("Download the profile", "下载配置文件"),
     "scan": ("This page is on another screen? Scan this in the app (%s).", "页面开在别的屏幕上？用应用（%s）扫描。"),
     "copy": ("Copy the address", "复制地址"),
+    "tap": ("Add it to Hiddify", "添加到 Hiddify"),
+    "tapwhy": ("Hiddify is on this device? This adds the address to it in one go.", "这台设备上装了 Hiddify？点这里直接把地址添加进去。"),
     "copylink": ("Copy the link", "复制链接"),
     "done": ("Copied", "已复制"),
     "links": ("Single links", "单个链接"),
@@ -240,6 +244,8 @@ T = {
     "sub": ("Subscription", "订阅地址"),
     "this": ("This device", "当前设备"),
 }
+# a subscription address of ours, and only that, goes into the link that opens Hiddify
+OURS = re.compile(r"https://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\]):[0-9]{1,5}/s/[A-Za-z0-9_-]{43}")
 SITES = re.compile(r"\b(wireguard\.com/install|openvpn\.net/client|hiddify\.com)\b")
 esc = html.escape
 
@@ -295,10 +301,17 @@ class Page:
             '<details data-os="%s"><summary>%s</summary><ol>%s</ol></details>' % (os_id, esc(p[self.i]), "".join("<li>%s</li>" % self.site(s[self.i]) for s in steps))
             for os_id, p, steps in zip(OS_KEYS, PLATFORMS, guide))
 
+    def tap(self, address, server):
+        """The button that hands the address to Hiddify (hiddify://import/ADDRESS#NAME), for one of ours."""
+        if not OURS.fullmatch(address): return ""
+        return ('<a class="go alt" href="%s">%s</a><p class="soft">%s</p>'
+                % (esc("hiddify://import/%s#%s" % (address, urllib.parse.quote(server, safe=""))), esc(self.t("tap")), esc(self.t("tapwhy"))))
+
     def open(self, name, server, files, address, links):
         cards = []          # id, what it's called, what's in it
         if address:
-            cards.append(("sub", self.t("sub"), SUB[1], self.copy("a0", address[0], self.t("copy")) + self.qr(address[1], "Shadowrocket, Hiddify") + self.steps(SUB[2])))
+            cards.append(("sub", self.t("sub"), SUB[1], self.copy("a0", address[0], self.t("copy")) + self.tap(address[0], server)
+                          + self.qr(address[1], "Shadowrocket, Hiddify") + self.steps(SUB[2])))
         for kind, (title, why, guide), app in (("wireguard", WG, "WireGuard"), ("openvpn", OVPN, ""), ("amneziawg", AWG, "AmneziaWG")):
             if kind not in files: continue
             cards.append((kind, title, why, '<a class="go" href="?file=%s" download>%s</a>' % (kind, esc(self.t("down"))) + self.qr(files[kind][2], app) + self.steps(guide)))
