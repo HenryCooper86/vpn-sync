@@ -22,6 +22,22 @@ extension View {
         }
     }
 
+    /// A message floating over the content (progress, toasts): glass with a solid backing, so the
+    /// cards scrolling under it don't show through its text.
+    @ViewBuilder func banner(_ radius: CGFloat = 18) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        if #available(iOS 26.0, *) {
+            self.padding(.horizontal, 16).padding(.vertical, 12)
+                .background(shape.fill(.ultraThickMaterial))
+                .glassEffect(.regular, in: shape)
+                .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+        } else {
+            self.padding(.horizontal, 16).padding(.vertical, 12)
+                .background(.ultraThickMaterial, in: shape)
+                .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+        }
+    }
+
     /// A small capsule (status pills, badges).
     @ViewBuilder func pill(_ tint: Color? = nil) -> some View {
         if #available(iOS 26.0, *) {
