@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.9.4 (not released yet)
+
+- iPhone, Android, Windows and Linux: after **Install…** for security updates, the server's card shows what's true
+  right away: no more Install button when nothing waits, and **Reboot…** when the server needs a reboot to finish.
+  Until now the card kept the old count for up to 8 minutes. The button is called Reboot… as on the Mac.
+
 ## 1.9.3 (9 December 2026)
 
 - Setup links: the subscription card has **Add it to Hiddify**, which puts the address into Hiddify in one press

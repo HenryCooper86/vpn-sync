@@ -20,6 +20,7 @@ import local.vpnsync.tr
 
 class ServerExtras {
     var upkeep: ServerUpkeep? by mutableStateOf(null); private set
+    var upkeepTime: Long? = null; private set
     var upkeepNote: String? by mutableStateOf(null); private set
     var checking: Boolean by mutableStateOf(false); private set
     /** null: not known (older tools, or not read yet); SSHPortAnswer(null): it has none. */
@@ -43,7 +44,8 @@ class ServerExtras {
         if (check) checking = true
         try {
             if (check) store.newTool(server, "vpn-update", "check", "--now", timeout = 90)
-            upkeep = ServerUpkeep.parse(store.newTool(server, "vpn-update", "status", timeout = 30))
+            val u = ServerUpkeep.parse(store.newTool(server, "vpn-update", "status", timeout = 30))
+            upkeepTime = System.nanoTime(); upkeep = u
             upkeepNote = null
         } catch (e: CancellationException) {
             throw e

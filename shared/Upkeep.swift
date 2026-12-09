@@ -46,6 +46,12 @@ struct ServerUpkeep: Equatable {
         u.updates = u.programs.filter(\.newer).count
         return seen ? u : nil
     }
+    /// What to show: the live stream's numbers when they came after the last reading, or else the reading's. The stream
+    /// says them every few minutes, so right after an install or an update the reading knows better until then.
+    static func newest(live: ServerUpkeep?, at liveTime: Date, reading: ServerUpkeep?, at readTime: Date) -> ServerUpkeep? {
+        guard let live, liveTime > readTime else { return reading ?? live }
+        return live.with(reading: reading)
+    }
     /// The live stream's numbers, with what only a reading says: the programs, the uptime, the memory.
     func with(reading r: ServerUpkeep?) -> ServerUpkeep {
         var u = self

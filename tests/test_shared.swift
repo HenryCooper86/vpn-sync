@@ -295,6 +295,13 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
             ServerUpkeep.parse("REBOOT\t0\nMEMORY\t-\t-\n")!.memoryText == nil], [false, false, false, true])
         let live = ServerUpkeep.live(["UPKEEP", "0", "-", "0", ServerTools.version])!
         check("the live numbers keep what a reading said of the memory", [live.shortOfMemory, live.with(reading: small).shortOfMemory, live.with(reading: small).memoryText == small.memoryText, live.with(reading: nil).shortOfMemory], [false, true, true, false])
+        // the stream still says what was there before Install; the reading after it says it's done, and a restart
+        let stale = ServerUpkeep.live(["UPKEEP", "0", "1", "0", ServerTools.version])!, after = ServerUpkeep.parse("REBOOT\t1\nSECURITY\t0\nUPTIME\t60\n")!
+        let t0 = Date(timeIntervalSince1970: 1000), t1 = t0.addingTimeInterval(5)
+        let shown = [ServerUpkeep.newest(live: stale, at: t0, reading: after, at: t1), ServerUpkeep.newest(live: stale, at: t1, reading: after, at: t0),
+                     ServerUpkeep.newest(live: nil, at: .distantPast, reading: after, at: t0), ServerUpkeep.newest(live: stale, at: t0, reading: nil, at: .distantPast)]
+        check("after Install, the reading until the stream says it again", shown.map { [$0?.security, $0?.reboot == true ? 1 : 0, $0?.uptime.map { Int($0) }] },
+              [[0, 1, 60], [1, 0, 60], [0, 1, 60], [1, 0, nil]])
         check("the swap file has a name here", [AddonText.name("swap", "x"), AddonText.name("mine", "Mine")], [String(localized: "Swap file"), "Mine"])
         check("live upkeep", ServerUpkeep.live(["UPKEEP", "0", "3", "1"]), ServerUpkeep(reboot: false, security: 3, updates: 1, tools: ""))
         check("with the tools' version", ServerUpkeep.live(["UPKEEP", "0", "-", "0", ServerTools.version])!.wantsAttention, false)
