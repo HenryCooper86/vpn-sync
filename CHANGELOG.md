@@ -1,10 +1,12 @@
 # Release notes
 
-## 1.9.3 (not released yet)
+## 1.9.3 (9 December 2026)
 
 - Setup links: the subscription card has **Add it to Hiddify**, which puts the address into Hiddify in one press
   when it's on that device. Only an address of the server's own makes the button. Servers show it once their tools
   are updated.
+- Homebrew: the `vpn-sync` command installs on Linux too, with zsh and bash completion.
+- The servers' tools are 1.9.3: the apps offer **Update** for them, which leaves the VPNs as they are.
 - Which app connects to which VPN, on every system: a new page on the website (English and Chinese), and a short
   table in the README.
 
