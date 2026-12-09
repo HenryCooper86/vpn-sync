@@ -1,5 +1,17 @@
 # Release notes
 
+## 1.9.2 (9 December 2026)
+
+- iPhone: the server's "…" menu stays open while the live numbers update behind it, instead of being put up again
+  every few seconds; the same for the VPN buttons (OpenVPN, WireGuard…). Restart All VPNs, Reboot, Stop and Start
+  are together under **Power**, so the menu fits the screen and no longer scrolls.
+- iPhone: "Installing security updates…" and the other progress and result messages have a solid background, so
+  the cards under them no longer show through their text; progress sits at the bottom of the screen, and the last
+  card can be scrolled clear of it. Lists scroll without scroll bars.
+- Mac: the menu bar panel opens at the first server. This Mac's VPNs are read when the app starts, so their card
+  is already there instead of appearing after the panel opens and pushing the list down.
+- Nothing changes on the servers: their tools stay 1.9.0, and there's nothing to update there.
+
 ## 1.9.1 (8 December 2026)
 
 - Android: the welcome screen no longer says to drop the servers file on the window. On a phone it says to open the
