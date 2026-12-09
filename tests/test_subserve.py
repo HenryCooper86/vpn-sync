@@ -294,6 +294,20 @@ class Setup(unittest.TestCase):
                     if k in a: self.assertRegex(a[k], r"^(\?(lang|file)=[a-z]+|#[a-z]+|data:image/png;base64,[A-Za-z0-9+/=]+|https://(www\.wireguard\.com/install|openvpn\.net/client|hiddify\.com))$")
                 if a.get("href", "").startswith("https:"): self.assertEqual(a["rel"], "noopener noreferrer")
 
+    def test_into_hiddify(self):
+        sub = "https://203.0.113.9:8446/s/" + "A_b-" * 10 + "xyz"
+        for address in (sub, sub.replace("203.0.113.9", "vpn.example.net"), sub.replace("203.0.113.9", "[2001:db8::9]")):
+            self.make(address=address)
+            for lang in ("en", "zh"):
+                links = re.findall(r'href="(hiddify://[^"]*)"', self.ask("POST", "?lang=" + lang)[2])
+                self.assertEqual(links, ["hiddify://import/%s#tokyo" % address], address)
+        # an address that isn't one of ours gets no link, only its text
+        for bad in ("https://h:1/s/t", sub + "#x", sub + '"><b', "javascript:" + sub, sub.replace("https", "http"), sub + "/", "https://a b:1/s/" + "a" * 43):
+            self.make(address=bad)
+            self.assertNotIn("hiddify://", self.ask("POST")[2], bad)
+        self.make(items=(("wireguard", "-", "w"),), address="")
+        self.assertNotIn("hiddify://", self.ask("POST")[2])
+
     def test_language(self):
         self.make()
         zh = lambda **k: 'lang="zh-Hans"' in self.ask(**k)[2]

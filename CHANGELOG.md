@@ -1,5 +1,13 @@
 # Release notes
 
+## 1.9.3 (not released yet)
+
+- Setup links: the subscription card has **Add it to Hiddify**, which puts the address into Hiddify in one press
+  when it's on that device. Only an address of the server's own makes the button. Servers show it once their tools
+  are updated.
+- Which app connects to which VPN, on every system: a new page on the website (English and Chinese), and a short
+  table in the README.
+
 ## 1.9.2 (9 December 2026)
 
 - iPhone: the server's "…" menu stays open while the live numbers update behind it, instead of being put up again

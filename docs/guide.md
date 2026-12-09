@@ -251,7 +251,8 @@ without sending anything. Apps that read Clash profiles also get Chinese sites g
   to 7 days, and stays for 15 minutes after that. Opening it takes a press, so a chat app's preview doesn't use it
   up. **Take Back** ends it. The page finds out what it was opened on and puts the guide for that system first. It
   says so when it was opened inside WeChat, QQ, DingTalk, Line, Facebook, Instagram or Telegram, whose browsers
-  can't hand a profile to the VPN app.
+  can't hand a profile to the VPN app. **Add it to Hiddify** puts the subscription into Hiddify in one press,
+  when it's on that device. Which app each system uses: [the apps page](https://vpnsync.bionicloud.net/apps/).
 - **Routing preset** (in the subscription's settings, or `vpn-sync sub <server> routing
   china-direct|global|streaming|status`): **China Direct** (as before), **Global VPN** or **Streaming & AI**.
   Domains that should always go direct are kept with `vpn-sync sub <server> bypass list|add DOMAIN|remove
