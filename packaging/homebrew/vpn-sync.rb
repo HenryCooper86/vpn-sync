@@ -16,14 +16,16 @@ class VpnSync < Formula
     chmod 0755, Dir[libexec/"server/lib/*.exp"]
     (libexec/"bin").install "vpn-sync"
     (bin/"vpn-sync").write_env_script libexec/"bin/vpn-sync", VPN_SYNC_BUNDLE: opt_libexec/"server"
-    (zsh_completion/"_vpn-sync").write("#{Utils.safe_popen_read(bin/"vpn-sync", "completion", "zsh")}_vpn_sync \"$@\"\n")
-    (bash_completion/"vpn-sync").write(Utils.safe_popen_read(bin/"vpn-sync", "completion", "bash"))
+    generate_completions_from_executable(bin/"vpn-sync", "completion", shells: [:bash])
+    # zsh loads the file as the function, so it ends by calling what it defines
+    zsh = Utils.safe_popen_read(bin/"vpn-sync", "completion", "zsh")
+    (zsh_completion/"_vpn-sync").write "#{zsh}_vpn_sync \"$@\"\n"
   end
 
   def caveats
     <<~EOS
-      This is the command only. The Mac app is a separate download:
-        https://github.com/HenryCooper86/vpn-sync/releases
+      This is the command only. The apps (Mac, Android, Windows, Linux) are a separate download:
+        https://vpnsync.bionicloud.net/download/
     EOS
   end
 
