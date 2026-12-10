@@ -17,6 +17,10 @@ SECRET_IN = "the keyring or the secrets folder" if LINUX else "the Keychain"    
 SECRET_MINE = "this computer's keyring" if LINUX else "this Mac's Keychain"
 THIS = "This computer" if LINUX else "This Mac"
 CLI = os.environ.get("VPNSYNC_CLI", os.path.join(HERE, "..", "vpn-sync"))
+# the command's own version, and others around it: a newer one, an older one, and one that is newer only by number (1.19 > 1.9)
+MINE = re.search(r'^VPN_SYNC_VERSION="([^"]+)"$', open(CLI, encoding="utf-8").read(), re.M).group(1)
+_MAJOR, _MINOR = (int(x) for x in MINE.split(".")[:2])
+NEW, OLD, WIDER = "%d.0.0" % (_MAJOR + 1), "0.1.0", "%d.%d.0" % (_MAJOR, _MINOR + 10)
 FAKE = tempfile.mkdtemp(prefix="vpnsync-fake.")       # written once: macOS checks each new program
 
 SSH = r'''#!/usr/bin/env python3
@@ -496,9 +500,10 @@ class Servers(CLI_):
         self.put(d + "/VERSION", version + "\n")
 
     def test_version(self):
-        self.assertEqual(self.run_cli("--version"), (0, "vpn-sync of an unknown version (no server tools in %s/.local/share/vpn-sync/server)\n" % self.home))
+        # its own version, with or without server tools, and not theirs: they stay behind when a release changes only the apps
+        self.assertEqual(self.run_cli("--version"), (0, "vpn-sync %s\n" % MINE))
         self.bundle("1.3.0")
-        for a in ("version", "--version"): self.assertEqual(self.run_cli(a), (0, "vpn-sync 1.3.0\n"))
+        for a in ("version", "--version"): self.assertEqual(self.run_cli(a), (0, "vpn-sync %s\n" % MINE))
 
     def test_json_server_list_and_version(self):
         self.server("tokyo"); self.server("home", host="203.0.113.2", extra="JUMP=tokyo\n"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.1")
@@ -506,8 +511,8 @@ class Servers(CLI_):
                                                                      {"name": "tokyo", "host": "203.0.113.1", "last_ip": "203.0.113.1", "user": "root", "jump": None, "provider": None, "provider_id": None}]})
         self.assertEqual(self.json_of("server", "list")["servers"][1]["name"], "tokyo")
         self.assertEqual(self.run_cli("server", "list", "--json", "x")[0], 1)
-        self.assertEqual(self.json_of("version"), {"version": None}); self.bundle("1.3.0")
-        self.assertEqual(self.json_of("version"), {"version": "1.3.0"}); self.assertEqual(self.json_of("--version"), {"version": "1.3.0"})
+        self.assertEqual(self.json_of("version"), {"version": MINE, "tools": None}); self.bundle("1.3.0")
+        self.assertEqual(self.json_of("version"), {"version": MINE, "tools": "1.3.0"}); self.assertEqual(self.json_of("--version"), {"version": MINE, "tools": "1.3.0"})
         self.assertEqual(self.run_cli("version", "--nonsense")[0], 1)
         self.assertEqual(self.log("ssh"), [])
 
@@ -515,45 +520,47 @@ class Servers(CLI_):
         self.put(self.fake + "/latest.json", json.dumps({"url": "https://api.github.com/x", "tag_name": tag, "name": "VPN Sync " + tag, "draft": False}))
 
     def test_version_latest(self):
-        self.bundle("1.5.0")
+        self.bundle("1.5.0")        # (server tools older than the command, as after a release that changed only the apps)
+        mine = "vpn-sync %s\n" % MINE
         # without a way to ask: the version, one line of its own, and 1; nothing is asked unless it's wanted
-        self.assertEqual(self.run_cli("version"), (0, "vpn-sync 1.5.0\n")); self.assertEqual(self.log("curl"), [])
-        rc, out, err = self.run_cli("version", "--latest", split=True); self.assertEqual((rc, out), (1, "vpn-sync 1.5.0\n")); self.assertEqual(err, "vpn-sync: couldn't ask GitHub for the newest version (is this Mac online?)\n")
+        self.assertEqual(self.run_cli("version"), (0, mine)); self.assertEqual(self.log("curl"), [])
+        rc, out, err = self.run_cli("version", "--latest", split=True); self.assertEqual((rc, out), (1, mine)); self.assertEqual(err, "vpn-sync: couldn't ask GitHub for the newest version (is this Mac online?)\n")
         # what is asked: one request for the public list of releases, over https, with a short timeout and nothing else
         (asked,) = self.log("curl"); self.assertEqual(asked.split("\t")[:-1][-1], "https://api.github.com/repos/HenryCooper86/vpn-sync/releases/latest")
         self.assertIn("--proto\t=https\t", asked); self.assertRegex(asked, r"\t-m\t6\t"); self.assertNotRegex(asked, r"(?i)authorization|token|--data|-d\t|-u\t|--user|-K\t|cookie|-e\t")
-        self.latest("v1.6.0"); self.put(self.fake + "/curl.log", "")
-        text = "vpn-sync 1.5.0\n  1.6.0 is out (this is 1.5.0): https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0\n  to update: " + ("git pull in VPN Sync's folder and then ./install-linux.sh, as you installed it\n" if LINUX else "the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it\n")
+        self.latest("v" + NEW); self.put(self.fake + "/curl.log", "")
+        text = mine + "  %s is out (this is %s): https://github.com/HenryCooper86/vpn-sync/releases/tag/v%s\n  to update: " % (NEW, MINE, NEW) + ("git pull in VPN Sync's folder and then ./install-linux.sh, as you installed it\n" if LINUX else "the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it\n")
         self.assertEqual(self.run_cli("version", "--latest"), (0, text)); self.assertEqual(self.run_cli("version", "--json", "--latest")[0], 0)
-        self.latest("1.5.0"); self.assertEqual(self.run_cli("version", "--latest"), (0, "vpn-sync 1.5.0\n  this is the newest version\n"))
-        self.latest("v1.4.0"); self.assertEqual(self.run_cli("version", "--latest"), (0, "vpn-sync 1.5.0\n  this is newer than the newest release (1.4.0)\n"))
-        self.latest("v1.10.0"); self.assertIn("1.10.0 is out", self.run_cli("version", "--latest")[1])
+        # its own release is the newest, whatever the server tools' version is
+        self.latest(MINE); self.assertEqual(self.run_cli("version", "--latest"), (0, mine + "  this is the newest version\n"))
+        self.latest("v" + OLD); self.assertEqual(self.run_cli("version", "--latest"), (0, mine + "  this is newer than the newest release (%s)\n" % OLD))
+        self.latest("v" + WIDER); self.assertIn(WIDER + " is out", self.run_cli("version", "--latest")[1])
         for bad in ("latest", "", "v1.6; rm -rf /"): self.latest(bad); self.assertEqual(self.run_cli("version", "--latest")[0], 1, bad)
         self.put(self.fake + "/latest.json", "<html>"); self.assertEqual(self.run_cli("version", "--latest")[0], 1)
         # as JSON: what it asked and what it found, in numbers and words a script can read; one that can't ask has "error", and 1
-        self.latest("v1.6.0"); got = self.json_of("version", "--latest")
-        self.assertEqual(got, {"version": "1.5.0", "latest": "1.6.0", "newer": True, "url": "https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0", "error": None})
-        self.latest("v1.5.0"); got = self.json_of("version", "--latest"); self.assertEqual((got["newer"], got["url"]), (False, None))
+        self.latest("v" + NEW); got = self.json_of("version", "--latest")
+        self.assertEqual(got, {"version": MINE, "tools": "1.5.0", "latest": NEW, "newer": True, "url": "https://github.com/HenryCooper86/vpn-sync/releases/tag/v" + NEW, "error": None})
+        self.latest("v" + MINE); got = self.json_of("version", "--latest"); self.assertEqual((got["newer"], got["url"]), (False, None))
         os.remove(self.fake + "/latest.json"); rc, out, err = self.run_cli("version", "--latest", "--json", split=True); self.assertEqual(rc, 1)
-        self.assertEqual(json.loads(out), {"version": "1.5.0", "latest": None, "newer": None, "url": None, "error": "couldn't ask GitHub for the newest version (is this Mac online?)"})
+        self.assertEqual(json.loads(out), {"version": MINE, "tools": "1.5.0", "latest": None, "newer": None, "url": None, "error": "couldn't ask GitHub for the newest version (is this Mac online?)"})
         # a Mac without the tools can still ask what is out
-        shutil.rmtree(self.home + "/.local/share"); self.latest("v1.6.0"); rc, out = self.run_cli("version", "--latest"); self.assertEqual(rc, 0); self.assertIn("the newest version is 1.6.0", out)
+        shutil.rmtree(self.home + "/.local/share"); self.latest("v" + NEW); rc, out = self.run_cli("version", "--latest"); self.assertEqual(rc, 0); self.assertIn("%s is out (this is %s)" % (NEW, MINE), out)
         self.assertEqual(self.run_cli("version", "--now")[0], 1); self.assertEqual(self.run_cli("version", "--latest", "x")[0], 1)
 
     def test_doctor_says_when_a_newer_version_is_out(self):
         self.bundle("1.3.0"); self.server("tokyo"); self.ssh([self.answers()])
-        note = "  --  vpn-sync 1.6.0 is out (this is 1.3.0): https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.6.0 (to update: " + ("git pull in VPN Sync's folder and then ./install-linux.sh, as you installed it" if LINUX else "the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it") + ")\n"
+        note = "  --  vpn-sync %s is out (this is %s): https://github.com/HenryCooper86/vpn-sync/releases/tag/v%s (to update: " % (NEW, MINE, NEW) + ("git pull in VPN Sync's folder and then ./install-linux.sh, as you installed it" if LINUX else "the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it") + ")\n"
         # not online: nothing is said, and it is as it was
         rc, out = self.run_cli("doctor"); self.assertEqual(rc, 0, out); self.assertNotIn("is out", out); self.assertTrue(out.endswith("\nNothing to fix.\n"), out)
         (asked,) = self.log("curl"); self.assertRegex(asked, r"\t-m\t3\t"); self.assertRegex(asked, r"--connect-timeout\t3\t")
-        self.latest("v1.6.0"); rc, out = self.run_cli("doctor"); self.assertEqual(rc, 0, out); self.assertIn(THIS + "\n  ok  vpn-sync 1.3.0\n", out); self.assertIn(note, out); self.assertTrue(out.endswith("\nNothing to fix.\n"), out)
+        self.latest("v" + NEW); rc, out = self.run_cli("doctor"); self.assertEqual(rc, 0, out); self.assertIn(THIS + "\n  ok  vpn-sync %s, with server tools 1.3.0\n" % MINE, out); self.assertIn(note, out); self.assertTrue(out.endswith("\nNothing to fix.\n"), out)
         self.assertIn({"status": "note", "text": note[6:-1]}, self.json_of("doctor")["sections"][0]["checks"])
-        # this version, or a newer one: nothing
-        for tag in ("v1.3.0", "v1.2.0"): self.latest(tag); self.assertNotIn("is out", self.run_cli("doctor")[1])
+        # this version, or an older one: nothing, though the server tools (1.3.0) are older than the newest release
+        for tag in ("v" + MINE, "v" + OLD): self.latest(tag); self.assertNotIn("is out", self.run_cli("doctor")[1])
         # the Mac app's switch: no command asks
-        self.latest("v1.6.0"); self.put(self.fake + "/curl.log", ""); rc, out = self.run_cli("doctor", more={"VPNSYNC_NO_LATEST": "1"}); self.assertEqual(rc, 0, out); self.assertNotIn("is out", out); self.assertEqual(self.log("curl"), [])
-        # no tools here to say what this is
-        shutil.rmtree(self.home + "/.local/share"); self.assertNotIn("is out", self.run_cli("doctor")[1])
+        self.latest("v" + NEW); self.put(self.fake + "/curl.log", ""); rc, out = self.run_cli("doctor", more={"VPNSYNC_NO_LATEST": "1"}); self.assertEqual(rc, 0, out); self.assertNotIn("is out", out); self.assertEqual(self.log("curl"), [])
+        # no server tools here: the command still knows its own version
+        shutil.rmtree(self.home + "/.local/share"); self.assertIn(note, self.run_cli("doctor")[1])
 
     def test_json_online(self):
         self.server("tokyo"); self.server("usa", host="203.0.113.9", extra="VPN_HOSTS=\n")
@@ -572,7 +579,7 @@ class Servers(CLI_):
         got = self.json_of("doctor", rc=1); self.assertFalse(got["ok"]); self.assertEqual(got["problems"], 2)
         self.assertEqual([x["name"] for x in got["sections"]], [THIS, "tokyo"])
         mac, tokyo = got["sections"]
-        self.assertEqual(mac["checks"][0], {"status": "ok", "text": "vpn-sync 1.3.0"})
+        self.assertEqual(mac["checks"][0], {"status": "ok", "text": "vpn-sync %s, with server tools 1.3.0" % MINE})
         self.assertIn({"status": "problem", "text": "server tools 1.2.3, this Mac has 1.3.0: vpn-sync update tokyo tools"}, tokyo["checks"])
         self.assertIn({"status": "problem", "text": "its disk is 95% full"}, tokyo["checks"]); self.assertIn({"status": "note", "text": "needs a reboot to finish an update: vpn-sync reboot tokyo"}, tokyo["checks"])
         self.assertEqual(sum(c["status"] == "problem" for x in got["sections"] for c in x["checks"]), got["problems"])
@@ -594,7 +601,7 @@ class Servers(CLI_):
         rc, out = self.run_cli("doctor")
         self.assertEqual(rc, 0, out)
         self.assertEqual(out.count("  ok  answers at 203.0.113."), 2, out)
-        for line in (THIS + "\n  ok  vpn-sync 1.3.0\n", "  --  the Mac app isn't in /Applications" if not LINUX else "  ok  secrets are kept ", "  ok  python3", "  ok  an AWS key, for Lightsail", "\ntokyo\n  ok  its SSH key and pinned host key\n",
+        for line in (THIS + "\n  ok  vpn-sync %s, with server tools 1.3.0\n" % MINE, "  --  the Mac app isn't in /Applications" if not LINUX else "  ok  secrets are kept ", "  ok  python3", "  ok  an AWS key, for Lightsail", "\ntokyo\n  ok  its SSH key and pinned host key\n",
                      "  ok  server tools 1.3.0\n  ok  running: openvpn wireguard hysteria2\n  ok  disk 41% used\n  ok  its clock agrees with this Mac's\n"):
             self.assertIn(line, out)
         self.assertTrue(out.endswith("\nNothing to fix.\n"), out); self.assertNotIn("!!", out)
@@ -692,14 +699,16 @@ class Servers(CLI_):
     def test_doctor_on_a_mac_that_isnt_set_up(self):
         rc, out = self.run_cli("doctor", more={"PATH": FAKE + ":/usr/bin:/bin:/usr/sbin:/sbin"})
         self.assertEqual(rc, 1, out)
-        self.assertIn("  !!  the server tools that vpn-sync uploads aren't in ", out); self.assertIn("  --  no servers yet: vpn-sync server add ", out); self.assertIn("  --  vpn-sync isn't in your PATH", out)
+        self.assertIn("  !!  vpn-sync %s, but the server tools it uploads aren't in " % MINE, out); self.assertIn("  --  no servers yet: vpn-sync server add ", out); self.assertIn("  --  vpn-sync isn't in your PATH", out)
         # the app and the command go together
         app = self.home + "/VPN Sync.app"; os.makedirs(app + "/Contents")
         self.put(app + "/Contents/Info.plist", '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>1.2.9</string></dict></plist>\n')
         self.bundle("1.3.0"); rc, out = self.run_cli("doctor", more={"VPN_SYNC_APP": app})
-        self.assertEqual(rc, 1, out); self.assertIn("  !!  the Mac app is 1.2.9 and this command 1.3.0: run ./install-mac.sh again, which installs both\n", out)
+        self.assertEqual(rc, 1, out); self.assertIn("  !!  the Mac app is 1.2.9 and this command %s: run ./install-mac.sh again, which installs both\n" % MINE, out)
+        # (an app of the command's x.y goes with it, whatever the server tools' version)
+        same = "%d.%d.0" % (_MAJOR, _MINOR); self.put(app + "/Contents/Info.plist", self.get(app + "/Contents/Info.plist").replace("1.2.9", same))
         self.bundle("1.2.3"); rc, out = self.run_cli("doctor", more={"VPN_SYNC_APP": app, "PATH": FAKE + ":/usr/bin:/bin:/usr/sbin:/sbin:" + self.home + "/.local/bin"})
-        self.assertEqual(rc, 0, out); self.assertIn("  ok  the Mac app, 1.2.9\n", out); self.assertNotIn("PATH", out)
+        self.assertEqual(rc, 0, out); self.assertIn("  ok  the Mac app, %s\n" % same, out); self.assertNotIn("PATH", out)
 
     def test_the_build_says_what_it_needs_before_it_starts(self):
         # stand-ins for Apple's tools; a build that could start isn't tried here (it installs the app)
@@ -3812,7 +3821,7 @@ class Menus(CLI_):
         t = Term(self)
         try:
             first = t.expect("q quit")
-            for line in (" VPN Sync 1.4.0\n", " Servers\n", "  ▸ home ›", "203.0.113.2", "    tokyo ›", "203.0.113.9", " All servers\n", "    Doctor ", " This Mac\n", "    Add a server…"): self.assertIn(line, first)
+            for line in (" VPN Sync %s\n" % MINE, " Servers\n", "  ▸ home ›", "203.0.113.2", "    tokyo ›", "203.0.113.9", " All servers\n", "    Doctor ", " This Mac\n", "    Add a server…"): self.assertIn(line, first)
             t.keys("down", "enter"); server = t.expect("q quit")
             self.assertIn(" VPN Sync › tokyo (203.0.113.9)\n", server); self.assertIn("  ▸ Sync ", server); self.assertIn(" $ vpn-sync tokyo\n", server)
             # / finds an entry by what it says
@@ -4367,10 +4376,10 @@ class Linux(CLI_):
         self.server("tokyo"); self.ssh([["", 0, ""]])
         rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertEqual(out.splitlines()[0], "This computer", out)
         for line in ("  ok  python3\n", "  ok  secrets are kept in the desktop's keyring when it answers, else in files under %s/secrets (the first one saved decides, from then on)\n" % self.conf): self.assertIn(line, out)
-        self.assertIn("the server tools that vpn-sync uploads aren't in", out); self.assertIn("./install-linux.sh", out); self.assertNotIn("Mac", out.split("tokyo\n")[0].replace("the Mac app", ""))
+        self.assertIn("the server tools it uploads aren't in", out); self.assertIn("./install-linux.sh", out); self.assertNotIn("Mac", out.split("tokyo\n")[0].replace("the Mac app", ""))
         self.assertEqual([x["name"] for x in self.json_of("doctor", "tokyo", more=self.DOCTOR, rc=1)["sections"]][0], "This computer")
         os.makedirs(self.home + "/.local/share/vpn-sync/server/lib"); self.put(self.home + "/.local/share/vpn-sync/server/lib/VERSION", "1.7.0\n")
-        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  vpn-sync 1.7.0\n", out)
+        rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  vpn-sync %s, with server tools 1.7.0\n" % MINE, out)
         rc, out = self.run_cli("doctor", more=dict(self.DOCTOR, PATH=self.path_without("curl"))); self.assertIn("curl is missing: apt install curl, or dnf install curl", out)
         self.assertFalse(os.path.exists(self.conf + "/secrets"))
 
@@ -4408,7 +4417,7 @@ class RoadmapRegressions(CLI_):
         bundle = os.path.join(self.tmp.name, "brew-bundle")
         os.makedirs(bundle + "/lib"); self.put(bundle + "/lib/VERSION", "1.7.0\n")
         rc, out = self.run_cli("doctor", more={"VPN_SYNC_BUNDLE": bundle, "VPNSYNC_NO_LATEST": "1"})
-        self.assertIn("ok  vpn-sync 1.7.0", out)
+        self.assertIn("ok  vpn-sync %s, with server tools 1.7.0" % MINE, out)
 
 
 if __name__ == "__main__":

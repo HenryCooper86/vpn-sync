@@ -24,6 +24,8 @@ class Version(unittest.TestCase):
             self.assertGreaterEqual(num(app), num(v))
             self.assertIn("## %s" % app, read("CHANGELOG.md"))
         self.assertIn("## %s" % v, read("CHANGELOG.md"))
+        # the command goes with the apps: a release brings all of them, so it is their version, not the server tools'
+        self.assertEqual(re.search(r'^VPN_SYNC_VERSION="([^"]+)"$', read("vpn-sync"), re.M).group(1), mac)
 
 
 if __name__ == "__main__":
