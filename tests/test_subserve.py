@@ -419,10 +419,11 @@ class Left(unittest.TestCase):
         self.assertEqual(head.split("\r\n")[0], "HTTP/1.1 200 OK")
 
     def test_each_file_has_its_own_device_only(self):
-        self.assertEqual(sorted(os.listdir(self.d + "/info")), sorted(self.hashes[n] + ".json" for n in self.USAGE))          # (not "gone": no address)
+        pages = {n: "u-" + hashlib.sha256(subinvite.page_token(t).encode()).hexdigest() for n, t in self.tokens.items()}          # (its page's: the same file)
+        self.assertEqual(sorted(os.listdir(self.d + "/info")), sorted([self.hashes[n] + ".json" for n in self.USAGE] + [pages[n] + ".json" for n in self.USAGE]))          # (not "gone": no address)
         for n in self.USAGE:
             with open(os.path.join(self.d, "info", self.hashes[n] + ".json")) as f: text = f.read()
-            self.assertLessEqual(set(json.loads(text)), {"upload", "download", "total", "expire", "period", "day", "v", "name", "server", "date", "off", "used", "days", "hours"})
+            self.assertLessEqual(set(json.loads(text)), {"upload", "download", "total", "expire", "period", "day", "v", "name", "server", "date", "at", "off", "used", "days", "hours"})
             for x in self.others(n) + list(self.tokens.values()) + [x for x in self.USAGE if x != n]: self.assertNotIn(x, text)
             self.assertEqual(os.stat(os.path.join(self.d, "info", self.hashes[n] + ".json")).st_mode & 0o777, 0o640)
 
@@ -517,6 +518,8 @@ class DevicePage(unittest.TestCase):
         return subprocess.run([sys.executable, "-I", os.path.join(LIB, "subinvite.py"), "userinfo", cls.d + "/info", cls.d + "/tokens.tsv", cls.d + "/usage", "tokyo"],
                               input="\n".join(report) + "\n", env=dict(os.environ, TZ="JST-9"), universal_newlines=True).returncode
 
+    def own(self, name): return "/u/" + subinvite.page_token(self.tokens[name])
+
     def record(self, name):
         with open(os.path.join(self.d, "info", hashlib.sha256(self.tokens[name].encode()).hexdigest() + ".json")) as f: return json.load(f)
 
@@ -530,8 +533,9 @@ class DevicePage(unittest.TestCase):
         self.assertEqual(r["days"][-1], [300 * self.MB, 20 * self.MB]); self.assertEqual(r["days"][-11], [900 * self.MB, 50 * self.MB])
         self.assertEqual(sum(sum(x) for x in r["days"]), 1270 * self.MB)          # (not the day more than 30 days ago)
         self.assertEqual(r["hours"][9], [100 * self.MB, 5 * self.MB]); self.assertEqual(sum(sum(x) for x in r["hours"]), 105 * self.MB)
-        self.assertEqual(r["seen"], ["wg", self.at - 3600, self.at - 30])
-        self.assertEqual(r["paused"], ["hours", self.at + 5 * 3600 + 30 * 60])          # today at 16:00
+        self.assertEqual(r["seen"], ["wg", self.at - 3600, self.at - 30, 9 * 3600, 9 * 3600])
+        self.assertEqual(r["paused"], ["hours", self.at + 5 * 3600 + 30 * 60, 9 * 3600])          # today at 16:00
+        self.assertEqual(r["at"], self.at)
         self.assertEqual((r["name"], r["server"], r["off"], r["date"]), ("Alex <iPhone>", "tokyo", 9 * 3600, "2026-12-11"))
         text = json.dumps(r)
         for x in ("777000", "theirs", "reality", "555000"): self.assertNotIn(x, text)
@@ -548,7 +552,7 @@ class DevicePage(unittest.TestCase):
             del os.environ["TZ"]; time.tzset()
 
     def test_the_page(self):
-        head, body = self.fetch("/u/%s?lang=en" % self.tokens["mine"])
+        head, body = self.fetch(self.own("mine") + "?lang=en")
         self.assertIn(" 200 ", head.split("\r\n")[0])
         for h in ("Cache-Control: no-store", "Referrer-Policy: no-referrer", "X-Frame-Options: DENY", "Content-Type: text/html; charset=utf-8"): self.assertIn(h, head)
         self.assertNotIn("<script", body); self.assertNotIn("script-src", head); self.assertIn("default-src 'none'", head)
@@ -565,32 +569,49 @@ class DevicePage(unittest.TestCase):
 
     def test_connected_or_not(self):
         r = subinvite.good(self.record("mine"))
-        self.assertIn("Connected over WireGuard since 09:30", subinvite.Status(r, "en", self.at).page())
-        self.assertIn("正在通过 WireGuard 连接，09:30起", subinvite.Status(r, "zh", self.at).page())
+        self.assertIn("Last used the VPN today at 10:29", subinvite.Status(r, "en", self.at).page())          # (paused: its own tries don't count)
+        r = dict(r); del r["paused"]
+        self.assertIn("In use over WireGuard since 09:30", subinvite.Status(r, "en", self.at).page())
+        self.assertIn("正在通过 WireGuard 使用，09:30起", subinvite.Status(r, "zh", self.at).page())
         self.assertIn("Last used the VPN today at 10:29", subinvite.Status(r, "en", self.at + 600).page())
         self.assertIn("Last used the VPN yesterday at 10:29", subinvite.Status(r, "en", self.at + 86400).page())
-        self.assertIn("Last used the VPN on 9 December at 10:30", subinvite.Status(dict(r, seen=["wg", self.at - 2 * 86400, self.at - 2 * 86400]), "en", self.at).page())
-        self.assertIn("上次使用 VPN：12月9日 10:30", subinvite.Status(dict(r, seen=["wg", self.at - 2 * 86400, self.at - 2 * 86400]), "zh", self.at).page())
-        self.assertIn("Not used on this server yet", self.fetch("/u/%s" % self.tokens["idle"])[1])
-        self.assertIn("还没有在这台服务器上用过", self.fetch("/u/%s" % self.tokens["idle"], lang="zh-CN,zh;q=0.9")[1])
+        old = dict(r, seen=["wg", self.at - 2 * 86400, self.at - 2 * 86400, 9 * 3600, 9 * 3600])
+        self.assertIn("Last used the VPN on 9 December at 10:30", subinvite.Status(old, "en", self.at).page())
+        self.assertIn("上次使用 VPN：12月9日 10:30", subinvite.Status(old, "zh", self.at).page())
+        self.assertIn("Not used on this server yet", self.fetch(self.own("idle"))[1])
+        self.assertIn("还没有在这台服务器上用过", self.fetch(self.own("idle"), lang="zh-CN,zh;q=0.9")[1])
+
+    def test_old_numbers_say_so(self):
+        r = subinvite.good(self.record("mine"))
+        self.assertNotIn("brought them up to date", subinvite.Status(r, "en", self.at + 300).page())
+        self.assertIn("These numbers are from today at 10:30: the server hasn&#x27;t brought them up to date since.", subinvite.Status(r, "en", self.at + 301).page())
+
+    def test_each_time_with_its_own_offset(self):
+        # written in winter (UTC+1), its end in summer: 1 April 00:00 at UTC+2, which UTC+1 would call 31 March
+        import calendar
+        r = dict(subinvite.good(self.record("mine")), off=3600, paused=["monthly", calendar.timegm((2026, 3, 31, 22, 0, 0)), 2 * 3600])
+        self.assertIn("It has internet again on 1 April.", subinvite.Status(r, "en", calendar.timegm((2026, 3, 10, 12, 0, 0))).page())
 
     def test_unknown_and_bad_are_404(self):
-        same = None
-        for path in ("/u/" + "Z" * 43, "/u/short", "/u/%s/x" % self.tokens["mine"], "/u/"):
+        for path in ("/u/" + "Z" * 43, "/u/short", "/u/%s/x" % self.tokens["mine"], "/u/", "/u/" + self.tokens["mine"]):          # (not the address's secret)
             head, body = self.fetch(path)
             self.assertIn(" 404 ", head.split("\r\n")[0]); self.assertEqual(body, "not found\n")
-        path = os.path.join(self.d, "info", hashlib.sha256(self.tokens["idle"].encode()).hexdigest() + ".json")
+        path = os.path.join(self.d, "info", "u-" + hashlib.sha256(subinvite.page_token(self.tokens["idle"]).encode()).hexdigest() + ".json")
+        mine = self.record("mine")
         try:
-            for bad in ('{"v": 2}', '[]', 'x', json.dumps(dict(self.record("mine"), days=[[0, 0]] * 29)), json.dumps(dict(self.record("mine"), seen=["wg", -1, 2])),
-                        json.dumps(dict(self.record("mine"), paused=["why", 0])), json.dumps(dict(self.record("mine"), spec="1 25:00-26:00;<b>"))):
+            for bad in ('{"v": 3}', '[]', 'x', dict(days=[[0, 0]] * 29), dict(seen=["wg", -1, 2, 0, 0]), dict(seen=["wg", 10 ** 17, 2, 0, 0]), dict(paused=["why", 0, 0]),
+                        dict(spec="1 25:00-26:00;<b>"), dict(total="x"), dict(day="2026-13-01"), dict(date="2026-00-10"), dict(at=10 ** 17), dict(period="week"), dict(off=10 ** 6)):
+                bad = bad if isinstance(bad, str) else json.dumps(dict(mine, **bad))
                 with open(path, "w") as f: f.write(bad)
-                self.assertIn(" 404 ", self.fetch("/u/%s" % self.tokens["idle"])[0].split("\r\n")[0], bad)
+                head = self.fetch(self.own("idle"))[0]
+                self.assertIn(" 404 ", head.split("\r\n")[0], bad)
         finally:
             self.assertEqual(self.userinfo(self.report), 0)
 
     def test_the_subscription_names_it(self):
         head, _ = self.fetch("/s/%s" % self.tokens["mine"])
-        self.assertIn("profile-web-page-url: https://vpn.example:8446/u/%s\r\n" % self.tokens["mine"], head + "\r\n")
+        self.assertIn("profile-web-page-url: https://vpn.example:8446%s\r\n" % self.own("mine"), head + "\r\n")
+        self.assertNotIn(self.tokens["mine"], subinvite.page_token(self.tokens["mine"])); self.assertEqual(len(subinvite.page_token(self.tokens["mine"])), 43)
         self.assertIn("subscription-userinfo: ", head)
         head, _ = self.fetch("/s/%s" % self.tokens["idle"], host="[2001:db8::1]:8446")
         self.assertIn("profile-web-page-url: https://[2001:db8::1]:8446/u/", head); self.assertNotIn("subscription-userinfo", head)
@@ -601,7 +622,8 @@ class DevicePage(unittest.TestCase):
     def test_the_setup_page_links_to_it(self):
         address = "https://vpn.example:8446/s/" + self.tokens["mine"]
         page = subinvite.Page("en").open("mine", "tokyo", {}, (address, ""), [])
-        self.assertIn('href="https://vpn.example:8446/u/%s">Open this device&#x27;s page</a>' % self.tokens["mine"], page)
+        self.assertIn('href="https://vpn.example:8446%s">Open this device&#x27;s page</a>' % self.own("mine"), page)
+        self.assertNotIn("/u/" + self.tokens["mine"], page)
         self.assertNotIn("/u/", subinvite.Page("en").open("mine", "tokyo", {}, ("https://elsewhere/s/x", ""), []))
 
 

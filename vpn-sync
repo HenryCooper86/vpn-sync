@@ -147,6 +147,8 @@
 #   vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE
 #                                         one https address per device with its Reality, Hysteria2,
 #                                         Shadowsocks and TUIC servers
+#   vpn-sync sub <server> page DEVICE     the device's own page, for whoever uses it: what it used and has
+#                                         left, and whether it's in use (its secret doesn't open the VPN)
 #   vpn-sync sub <server> push DEVICE OTHER_SERVER [NAME_THERE]   add this device's servers to the same
 #                                         person's address on another server
 #   vpn-sync sub <server> invite DEVICE [--hours N] | uninvite DEVICE | invites
@@ -4055,12 +4057,12 @@ fw_open_port() {
 	esac
 }
 
-# sub_cmd SERVER on --accept-tos | off | status | link DEVICE | rotate DEVICE
+# sub_cmd SERVER on --accept-tos | off | status | link DEVICE | rotate DEVICE | page DEVICE
 #         | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites
 # Subscriptions (vpn-sub): one https address per device with all its link VPNs.
 sub_cmd() {
 	local name="${1:-}" sub="${2:-}" dev="${3:-}" sudo p
-	case "$sub" in on|off|status|link|rotate|push|invite|uninvite|invites|routing|bypass) ;; *) die "usage: vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites | routing china-direct|global|streaming|status | bypass list|add DOMAIN|remove DOMAIN|clear" ;; esac
+	case "$sub" in on|off|status|link|rotate|page|push|invite|uninvite|invites|routing|bypass) ;; *) die "usage: vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE | page DEVICE | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites | routing china-direct|global|streaming|status | bypass list|add DOMAIN|remove DOMAIN|clear" ;; esac
 	local hours=24
 	case "$sub" in
 		invite)
@@ -4095,7 +4097,7 @@ sub_cmd() {
 			[ -n "$url" ] || die "$name didn't give an address for $dev's set-up page"
 			printf '%s\n' "$url" ;;
 		uninvite|invites) tool_run "$name" vpn-sub "$sub${dev:+ $dev}"; [ -z "$OUT" ] || printf '%s\n' "$OUT" ;;
-		link|rotate) [ -n "$dev" ] || die "which device?"; device_name "$dev"; remote "${sudo}/usr/local/sbin/vpn-sub $sub $dev" </dev/null ;;
+		link|rotate|page) [ -n "$dev" ] || die "which device?"; device_name "$dev"; remote "${sudo}/usr/local/sbin/vpn-sub $sub $dev" </dev/null ;;
 		on)
 			[ "$dev" = --accept-tos ] || die "this makes a Let's Encrypt account and accepts its terms (https://letsencrypt.org/repository/): add --accept-tos"
 			local mine="" already=0
@@ -5588,7 +5590,7 @@ _vpn_sync_bash() {
 			rekey|split|pause|resume|limit|expire|label|cap|hours|show|guest)
 				local devs; devs=$(vpn-sync completion devices "$a" 2>/dev/null </dev/null)
 				COMPREPLY=( $(compgen -W "$devs" -- "$cur") ) ;;
-			sub) COMPREPLY=( $(compgen -W "status on off link rotate push invite invites uninvite routing bypass" -- "$cur") ) ;;
+			sub) COMPREPLY=( $(compgen -W "status on off link rotate page push invite invites uninvite routing bypass" -- "$cur") ) ;;
 			reality) COMPREPLY=( $(compgen -W "status on off target xhttp" -- "$cur") ) ;;
 			addon) COMPREPLY=( $(compgen -W "list install remove custom" -- "$cur") ) ;;
 			service) COMPREPLY=( $(compgen -W "status start stop restart" -- "$cur") ) ;;
@@ -5741,8 +5743,8 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )) && [[ $b == xhttp ]]; then compadd on off
 			elif [[ $b == xhttp && $words[5] == on ]]; then compadd -- --yes; fi ;;
 		sub)
-			if (( CURRENT == 4 )); then compadd on off status link rotate push invite uninvite invites routing bypass
-			elif (( CURRENT == 5 )) && [[ $b == (link|rotate|push|invite|uninvite) ]]; then _vpn_sync_devices $a
+			if (( CURRENT == 4 )); then compadd on off status link rotate page push invite uninvite invites routing bypass
+			elif (( CURRENT == 5 )) && [[ $b == (link|rotate|page|push|invite|uninvite) ]]; then _vpn_sync_devices $a
 			elif [[ $b == on ]]; then compadd -- --accept-tos --yes
 			elif (( CURRENT == 6 )) && [[ $b == push ]]; then compadd -a servers
 			elif (( CURRENT == 6 )) && [[ $b == invite ]]; then compadd -- --hours
@@ -7592,6 +7594,7 @@ menu_device() {
 	H "Subscription"
 	E "Its address" "one https address with its servers" 'sub "$SRV" link "$DEV"'
 	E "A new address…" "the old one stops working" 'sub "$SRV" rotate "$DEV"; sure "Give $DEV a new subscription address? The old one stops working."'
+	E "Its own page" "what it used and has left, for whoever uses it" 'sub "$SRV" page "$DEV"'
 	E "One-time setup link…" "a page with its profiles and QR codes, to send to whoever has it" 'sub "$SRV" invite "$DEV"; opt --hours N "Good for how many hours? Empty: 24"'
 	E "Take the setup link back" "" 'sub "$SRV" uninvite "$DEV"'
 	E "Add it to an address on another server…" "whoever has that address gets these servers too" 'sub "$SRV" push "$DEV"; among OTHER_SERVER "The other server" ${TUI_OTHERS[@]+"${TUI_OTHERS[@]}"}; maybe NAME_THERE "The name of the device there. Empty: the same"'
@@ -7965,6 +7968,8 @@ tui_zh() {
 	'one https address with its servers') REPLY='一个包含它所有服务器的 https 地址' ;;
 	'A new address…') REPLY='换一个新地址…' ;;
 	'the old one stops working') REPLY='旧地址随即失效' ;;
+	'Its own page') REPLY='它自己的页面' ;;
+	'what it used and has left, for whoever uses it') REPLY='用了多少、还剩多少，给使用它的人看' ;;
 	'One-time setup link…') REPLY='一次性设置链接…' ;;
 	'a page with its profiles and QR codes, to send to whoever has it') REPLY='一个带有它的配置文件和二维码的页面，可以发给使用它的人' ;;
 	'Take the setup link back') REPLY='收回设置链接' ;;

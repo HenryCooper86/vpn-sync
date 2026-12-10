@@ -1196,6 +1196,8 @@ case "$cmd" in
 		[[ "$name" =~ $NAME_RE ]] || { echo "invalid device name" >&2; exit 64; }
 		had=$(cat "$LIMITS" "$PAUSED" "$EXPIRY" "$PEOPLE" "$LABELS" "$CAPS" "$HOURS" | n="$name" awk -F'\t' '$1""==ENVIRON["n"]"" { f=1 } END { if (f) print 1 }')
 		for f in "$LIMITS" "$PAUSED" "$ALLOW" "$EXPIRY" "$PEOPLE" "$LABELS" "$CAPS" "$HOURS" "$GUESTS" "$SEEN"; do set_line "$f" "$name" ""; done
+		# and what it used: a new device of the same name starts with nothing (its page shows the days and hours)
+		while IFS= read -r f; do set_line "$f" "$name" ""; done < <(grep -l -- "^$name	" "$DIR"/day-*.tsv "$DIR"/dhour-*.tsv 2>/dev/null || true)
 		drop_people
 		[[ -z "$had" ]] || log_event "$name removed: its settings, limit, last day and pause are gone"
 		enforce

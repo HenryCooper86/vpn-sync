@@ -57,6 +57,7 @@ ok "and the hour adds up" "$(cut -f3,4 $D/dhour-$(date +%F).tsv)" "100	200"
 printf 'phone\twg\t1000\t1000\n' > $D/seen.tsv; wg 300 150; $U collect; ok "a new session after a quiet while" "$(( $(cut -f3 $D/seen.tsv) > 1000 ))" 1
 status 500 500 $'END\n'; $U collect; ok "OpenVPN too" "$(grep -c '^tv	ovpn	' $D/seen.tsv)" 1
 $U forget phone >/dev/null; ok "forget drops it" "$(cut -f1 $D/seen.tsv)" tv
+ok "and what it used: a new one of that name starts with nothing" "$(grep -c '^phone' $D/day-$(date +%F).tsv $D/dhour-$(date +%F).tsv | cut -d: -f2 | paste -sd,),$(grep -c '^tv' $D/day-$(date +%F).tsv)" "0,0,1"
 # the status file caught half written keeps the session
 fresh; status 1000 1000 $'END\n'; $U collect; a=$(used tv); status 5000 5000 ""; $U collect; status 6000 6000 $'END\n'; $U collect
 ok "a half-written status file loses nothing" "$(used tv)" "$((a + 10000))"

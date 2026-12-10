@@ -9,9 +9,10 @@ With BASE, a device with a limit or a last day has BASE/info/<the same hash>.jso
 and its answers say what it has left: subscription-userinfo: upload=N; download=N; total=N; expire=EPOCH,
 without the fields it has no number for. Its setup page shows the same.
 
-/u/TOKEN -> the device's own page (with BASE): what it used each day and hour, what it has left, whether it's
-connected and why it's paused, from the same BASE/info file; no file, no page. Its subscription's answers name it
-(profile-web-page-url), which Hiddify shows.
+/u/PAGE -> the device's own page (with BASE): what it used each day and hour, what it has left, whether it's in
+use and why it's paused, from BASE/info/u-<sha256 of PAGE>.json (the same file under another name). PAGE is
+subinvite.page_token(TOKEN): it opens the page, and can't be turned back into the address. No file, no page.
+Its subscription's answers name it (profile-web-page-url), which Hiddify shows.
 
 /p/TOKEN -> a one-time setup page, BASE/pages/<sha256 of TOKEN>.json (subinvite.py): GET shows a button,
 POST opens it. The first time leaves a mark in BASE/opened, the one thing written here; without a mark
@@ -74,8 +75,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 pass
         headers = (("subscription-userinfo", subinvite.header(left)),) if left else ()
         host = self.headers.get("Host", "")
-        if body is not None and INFO and HOST.fullmatch(host) and os.path.isfile(os.path.join(INFO, h + ".json")):
-            headers += (("profile-web-page-url", "https://%s/u/%s" % (host, m.group(1))),)
+        if body is not None and INFO and HOST.fullmatch(host):
+            page = subinvite.page_token(m.group(1))
+            if os.path.isfile(os.path.join(INFO, "u-" + hashlib.sha256(page.encode()).hexdigest() + ".json")):
+                headers += (("profile-web-page-url", "https://%s/u/%s" % (host, page)),)
         self.answer(body, headers=headers)
 
     def own_page(self):
@@ -83,7 +86,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = None
         if m and INFO:
             lang = m.group(2) or language(self.headers.get("Accept-Language", ""))
-            body = subinvite.status(INFO, hashlib.sha256(m.group(1).encode()).hexdigest(), lang)
+            try:
+                body = subinvite.status(INFO, hashlib.sha256(m.group(1).encode()).hexdigest(), lang)
+            except Exception as e:          # (a file good() let through: a plain 404, and a line without the secret)
+                print("a device page couldn't be made: %s" % type(e).__name__, file=sys.stderr, flush=True)
         if body is None:
             return self.answer(None)
         self.answer(body.encode(), "text/html; charset=utf-8", subinvite.STATUS_HEADERS)
