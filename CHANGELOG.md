@@ -12,6 +12,8 @@
 - Server tools 1.9.8: update the servers to get it. They keep each device's use by the hour for today, and when it
   last used the VPN and over which. Removing a device now also drops what it used, so a new device of the same
   name starts with nothing.
+- Updating a server's tools brings its subscriptions' file server up to date at once. It used to wait for the next
+  certificate check, up to 6 hours later, so a new setup page or subscription feature arrived late.
 
 ## 1.9.7 (10 December 2026)
 
