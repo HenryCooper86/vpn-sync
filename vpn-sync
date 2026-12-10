@@ -265,21 +265,18 @@
 #   vpn-sync aws snapshots <server>       VPN Sync's snapshots of it, newest first
 #   vpn-sync aws allowance <server>       this month's data in and out against the plan's allowance
 #                                         (needs lightsail:GetInstanceMetricData)
-#   vpn-sync aws stop <server>            stop the Lightsail instance (every device disconnects) and
-#                                         close its VPN ports in the Lightsail firewall (SSH stays
-#                                         open); --keep-ports leaves the firewall alone, --dry-run
-#                                         only says which rules it would close
-#   vpn-sync aws start <server>           start it again and reopen the ports the stop closed; add
-#                                         --wait to wait until it's running (stopped elsewhere, it
-#                                         then opens the ports the server listens on)
+#   vpn-sync aws stop <server>            stop the Lightsail instance (every device disconnects); the
+#                                         firewall stays as it is
+#   vpn-sync aws start <server>           start it again; add --wait to wait until it's running. Ports
+#                                         an older VPN Sync closed at a stop are opened again
+#                                         (--keep-ports: leave the firewall alone)
 #   vpn-sync aws restart <server>         stop it and start it again, for a server that doesn't answer; the
 #                                         firewall stays as it is
 #   vpn-sync aws policy                   the IAM policy the key needs, to paste where you make the key
 #   vpn-sync aws console <server>         the address of Lightsail's page for its region (opened too, from a
 #                                         terminal)
-#       stop/start need a key allowed lightsail:StopInstance and lightsail:StartInstance, and for
-#       the firewall GetInstancePortStates, OpenInstancePublicPorts and CloseInstancePublicPorts; a
-#       server without a static IP comes back with a new IP (VPN Sync finds it and resyncs)
+#       stop/start need a key allowed lightsail:StopInstance and lightsail:StartInstance; a server
+#       without a static IP comes back with a new IP (VPN Sync finds it and resyncs)
 #
 # Other clouds: Hetzner Cloud, DigitalOcean and Vultr (with the provider's API token; for a server on Lightsail
 # each of these does what vpn-sync aws does). A server's provider and its id there: server add/edit --provider:
@@ -291,11 +288,10 @@
 #   vpn-sync cloud list <provider>        the servers the token reaches, with their ids
 #   vpn-sync cloud state <server>         running, stopped, stopping or pending (and the IP)
 #   vpn-sync cloud ip <server>            its public IPv4, as the provider has it
-#   vpn-sync cloud stop <server> [--keep-ports] [--dry-run]
-#                                         shut it down (every device disconnects) and close the VPN ports
-#                                         VPN Sync opened in the provider's firewall (SSH stays open)
+#   vpn-sync cloud stop <server>          shut it down (every device disconnects); the firewall stays as it is
 #   vpn-sync cloud start <server> [--wait] [--keep-ports]
-#                                         start it again and reopen the ports the stop closed
+#                                         start it again; ports an older VPN Sync closed at a stop are opened
+#                                         again
 #   vpn-sync cloud restart <server>       shut it down and start it again, for a server that doesn't answer
 #                                         (its power is cut when it doesn't stop within 2 minutes)
 #   vpn-sync cloud snapshot <server> [reason] | snapshots <server>
@@ -366,7 +362,7 @@ KEYS_DIR="$CONFIG_DIR/keys"
 BUNDLE_DIR="${VPN_SYNC_BUNDLE:-$HOME/.local/share/vpn-sync/server}"
 # this command's version: the apps' (tests/test_version.py). The server tools it uploads have their own, in
 # $BUNDLE_DIR/lib/VERSION, which stays behind when a release changes only the apps and this command
-VPN_SYNC_VERSION="1.9.5"
+VPN_SYNC_VERSION="1.9.6"
 OVPN_CONNECT_PROFILES="$HOME/Library/Application Support/OpenVPN Connect/profiles"
 IPV4_RE='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
 HOST_RE='^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$'
@@ -1033,16 +1029,11 @@ aws_cmd() {
 			local body; body=$(printf '{"instanceName":"%s"}' "$S_INSTANCE")
 			case "$cmd" in
 				stop)
-					local plan=""
-					[ $keep -eq 1 ] || plan=$(fw_stop_plan)
-					if [ $dry -eq 1 ]; then
-						if [ $keep -eq 1 ]; then info "would leave the Lightsail firewall as it is"; return 0; fi
-						[ -n "$plan" ] && info "would close in the Lightsail firewall: $(fw_plan_labels "$plan")" || info "no VPN ports to close"
-						return 0
-					fi
+					# (the firewall stays as it is: the VPNs' ports stay open while it's stopped. --keep-ports and
+					# --dry-run, from when a stop closed them, are still taken)
+					if [ $dry -eq 1 ]; then info "would stop $name; the Lightsail firewall stays as it is"; return 0; fi
 					lightsail_call "$S_REGION" StopInstance "$body" >/dev/null || die "stop failed"
-					info "stopping $name (Lightsail instance $S_INSTANCE)"; echo "REQUESTED=stop"
-					[ -n "$plan" ] && fw_close_plan "$plan" ;;
+					info "stopping $name (Lightsail instance $S_INSTANCE)"; echo "REQUESTED=stop" ;;
 				start)
 					lightsail_call "$S_REGION" StartInstance "$body" >/dev/null || die "start failed"
 					info "starting $name (Lightsail instance $S_INSTANCE)"; echo "REQUESTED=start"
@@ -1354,16 +1345,10 @@ cloud_power() {
 	label=$(prov_label "$S_PROVIDER"); thing=$(prov_thing "$S_PROVIDER")
 	case "$cmd" in
 		stop)
-			local plan=""
-			[ $keep -eq 1 ] || plan=$(fw_stop_plan)
-			if [ $dry -eq 1 ]; then
-				if [ $keep -eq 1 ]; then info "would leave the $label firewall as it is"; return 0; fi
-				if [ -n "$plan" ]; then info "would close in the $label firewall: $(fw_plan_labels "$plan")"; cfw_plan_shared "$plan"; else info "no VPN ports to close"; fi
-				return 0
-			fi
+			# (the firewall stays as it is; --keep-ports and --dry-run, from when a stop closed the ports, are still taken)
+			if [ $dry -eq 1 ]; then info "would stop $S_NAME; the $label firewall stays as it is"; return 0; fi
 			cloud_act stop || die "stop failed"
-			info "stopping $S_NAME ($label $thing $S_PID)"; echo "REQUESTED=stop"
-			[ -z "$plan" ] || fw_close_plan "$plan" ;;
+			info "stopping $S_NAME ($label $thing $S_PID)"; echo "REQUESTED=stop" ;;
 		start)
 			cloud_act start || die "start failed"
 			info "starting $S_NAME ($label $thing $S_PID)"; echo "REQUESTED=start"
@@ -2701,74 +2686,10 @@ fw_vpn_ports() {
 	printf '%s' "$want"
 }
 
-# fw_stop_plan: the Lightsail firewall rules to close when the server stops, one "vpn<TAB>portInfo"
-# a line: each rule for exactly one VPN port. SSH stays open, so the apps can reach the server
-# once it's started again. Rules wider than the VPNs' ports are left alone. Notes go to stderr.
-fw_stop_plan() {
-	local want vpn proto port rule plan=""
-	want=$(fw_vpn_ports)
-	if [ -z "$want" ]; then info "  ! couldn't tell which ports $S_NAME's VPNs use; the $(fw_name) is left as it is" >&2; return 0; fi
-	[ "$S_PROVIDER" = lightsail ] || { cfw_stop_plan "$want"; return; }
-	if ! fw_read; then info "  ! Lightsail firewall left open: $FW_ERR" >&2; return 0; fi
-	while read -r vpn proto port; do
-		rule=$(fw_rule "$FW_STATES" "$proto" "$port")
-		case "$rule" in
-			exact*) plan="$plan$vpn	${rule#exact }"$'\n' ;;
-			covered)
-				local rng; rng=$(fw_split "$FW_STATES" "$proto" "$port" | awk '$1=="CLOSE" {sub(/^CLOSE /, ""); print}')
-				if [ -n "$rng" ] && "$PYTHON" -I -c '
-import json, sys
-r = json.loads(sys.argv[1]); want = set()
-for w in sys.argv[2].split():
-    proto, p = w.split("/"); p = p.split("-")
-    want |= {"%s/%d" % (proto, n) for n in range(int(p[0]), int(p[-1]) + 1)}
-sys.exit(0 if all("%s/%d" % (r["protocol"], p) in want for p in range(r["fromPort"], r["toPort"] + 1)) else 1)' "$rng" "$(awk '{printf "%s/%s ", $2, $3}' <<< "$want")"; then
-					# the full rule, with its sources, so a start opens it again as it was
-					local full; full=$("$PYTHON" -I -c '
-import json, sys
-c = json.loads(sys.argv[1]); s = json.load(sys.stdin)["portStates"]
-r = next(x for x in s if x["protocol"] == c["protocol"] and x["fromPort"] == c["fromPort"] and x["toPort"] == c["toPort"])
-print(json.dumps({k: r[k] for k in ("fromPort", "toPort", "protocol", "cidrs", "ipv6Cidrs", "cidrListAliases") if r.get(k)}))' "$rng" <<< "$FW_STATES")
-					plan="$plan$vpn	$full"$'\n'
-				else
-					info "  Lightsail firewall: $(upper "$proto") $port is part of a wider rule; left open" >&2
-				fi ;;
-		esac
-	done <<< "$want"
-	printf '%s' "$plan" | awk '!seen[$0]++'
-}
-
 fw_vpn_label() { case "$1" in openvpn) echo OpenVPN ;; wireguard) echo WireGuard ;; reality) echo Reality ;; ssh2) echo "second SSH port" ;; *) echo "$1" ;; esac; }
 
-# fw_plan_labels PLAN -> "TCP 443 (OpenVPN), UDP 443 (WireGuard)"
-fw_plan_labels() {
-	local vpn json out=""
-	while IFS=$'\t' read -r vpn json; do
-		[ -n "$json" ] || continue
-		out="$out${out:+, }$(fw_port_label "$json") ($(fw_vpn_label "$vpn"))"
-	done <<< "$1"
-	printf '%s' "$out"
-}
 fw_port_label() { # portInfo JSON -> "UDP 443"
 	"$PYTHON" -I -c 'import json,sys; r=json.loads(sys.argv[1]); p=r["fromPort"], r["toPort"]; print(r["protocol"].upper(), p[0] if p[0]==p[1] else "%d-%d" % p)' "$1"
-}
-
-# fw_close_plan PLAN: close each rule and remember it ($CONFIG_DIR/NAME.closed-ports) for start
-fw_close_plan() {
-	[ "$S_PROVIDER" = lightsail ] || { cfw_close_plan "$@"; return; }
-	local saved="$CONFIG_DIR/$S_NAME.closed-ports" vpn json closed="" failed="" err
-	while IFS=$'\t' read -r vpn json; do
-		[ -n "$json" ] || continue
-		# remembered first: a rule closed but not remembered would stay closed after a start
-		grep -qxF "$vpn	$json" "$saved" 2>/dev/null || printf '%s\t%s\n' "$vpn" "$json" >> "$saved"
-		local only; only=$("$PYTHON" -I -c 'import json,sys; r=json.loads(sys.argv[1]); print(json.dumps({k: r[k] for k in ("fromPort","toPort","protocol")}))' "$json")
-		if err=$(fw_change Close "$only" 2>&1); then closed="$closed${closed:+, }$(fw_port_label "$json")"
-		else failed="$failed${failed:+, }$(fw_port_label "$json")"; info "  ! ${err#lightsail: }"; fi
-	done <<< "$1"
-	chmod 600 "$saved" 2>/dev/null || true
-	[ -n "$closed" ] && { info "  Lightsail firewall: closed $closed (SSH stays open; starting $S_NAME opens them again)"; echo "PORTS_CLOSED=$closed"; }
-	[ -n "$failed" ] && { info "  ! couldn't close $failed in the Lightsail firewall"; echo "PORTS_FAILED=$failed"; }
-	return 0
 }
 
 # fw_reopen_saved: open the rules the last stop closed. Sets FW_REOPENED when there were any.
@@ -2783,6 +2704,8 @@ fw_reopen_saved() {
 		[ -n "$json" ] || continue
 		if [ -n "$states" ] && fw_allows "$states" "$json"; then opened="$opened${opened:+, }$(fw_port_label "$json")"; continue; fi
 		if err=$(fw_change Open "$json" 2>&1); then opened="$opened${opened:+, }$(fw_port_label "$json")"
+		# (asked again: while the instance is starting, Lightsail can refuse to open a rule that is there already)
+		elif states=$(fw_states 2>/dev/null) && fw_allows "$states" "$json"; then opened="$opened${opened:+, }$(fw_port_label "$json")"
 		else failed="$failed${failed:+, }$(fw_port_label "$json")"; left="$left$vpn	$json"$'\n'; info "  ! ${err#lightsail: }"; fi
 	done < "$saved"
 	if [ -n "$left" ]; then printf '%s' "$left" > "$saved"; else rm -f "$saved"; fi
@@ -3311,66 +3234,7 @@ cfw_close_port() {
 	info "  $label: closed $P $2"
 }
 
-# cfw_stop_plan WANT: VPN Sync's own rules for the VPNs' ports (WANT: "vpn proto port" lines), "vpn<TAB>portInfo"
-# a line as Lightsail's plan has them. Notes go to stderr
-cfw_stop_plan() {
-	local want="$1" vpn proto port rule plan="" label; label=$(fw_name)
-	if ! cfw_read; then info "  ! $label left open: $CFW_ERR" >&2; return 0; fi
-	while read -r vpn proto port; do
-		[ -n "$port" ] || continue
-		rule=$(cfw_rule "$proto" "$port" close)
-		case "$rule" in
-			none) info "  no $label guards $S_NAME: nothing to close there" >&2; return 0 ;;
-			ours*) plan="$plan$vpn	{\"fromPort\":${port%-*},\"toPort\":${port#*-},\"protocol\":\"$proto\"}"$'\n' ;;
-			covered) info "  $label: $(upper "$proto") $port is allowed by a rule VPN Sync didn't add; left open" >&2 ;;
-		esac
-	done <<< "$want"
-	printf '%s' "$plan" | awk '!seen[$0]++'
-}
-
-# cfw_plan_shared PLAN: for a stop's --dry-run, FIREWALL_SHARED=ID<TAB>NAME<TAB>OTHERS for each firewall of the plan that
-# guards other servers too (unless a yes was given), as a change says it: so that an app asks before the stop, not after
-# it. A port that another server of this Mac behind it uses stays open anyway, so that one asks nothing
-cfw_plan_shared() {
-	local vpn json proto port rule fw others seen=""
-	[ "${VPNSYNC_YES:-}" != 1 ] && cfw_read || return 0
-	while IFS=$'\t' read -r vpn json; do
-		[ -n "$json" ] || continue
-		read -r proto port <<< "$(cfw_json_port "$json")"
-		rule=$(cfw_rule "$proto" "$port" close); fw="${rule#ours }"
-		[ "$rule" != "$fw" ] || continue
-		case " $seen " in *" $fw "*) continue ;; esac
-		others=$(cfw_get "$fw" others)
-		[ -n "$others" ] && [ -z "$(cfw_used_elsewhere "$proto" "$port" "$fw")" ] || continue
-		seen="$seen $fw"
-		info "  the $(fw_name) $(cfw_get "$fw" name) guards other servers too: $others (a stop leaves its ports open there without a yes: --yes)"
-		printf 'FIREWALL_SHARED=%s\t%s\t%s\n' "$fw" "$(cfw_get "$fw" name)" "$others"
-	done <<< "$1"
-}
-
 cfw_json_port() { "$PYTHON" -I -c 'import json,sys; r=json.loads(sys.argv[1]); print(r["protocol"], r["fromPort"] if r["fromPort"] == r["toPort"] else "%d-%d" % (r["fromPort"], r["toPort"]))' "$1"; }
-
-cfw_close_plan() {
-	local saved="$CONFIG_DIR/$S_NAME.closed-ports" vpn json proto port rule fw used closed="" failed="" rc label; label=$(fw_name)
-	cfw_read || { info "  ! $label left open: $CFW_ERR"; return 0; }
-	while IFS=$'\t' read -r vpn json; do
-		[ -n "$json" ] || continue
-		read -r proto port <<< "$(cfw_json_port "$json")"
-		rule=$(cfw_rule "$proto" "$port" close); fw="${rule#ours }"
-		[ "$rule" != "$fw" ] || continue
-		used=$(cfw_used_elsewhere "$proto" "$port" "$fw")
-		if [ -n "$used" ]; then info "  $label: $(upper "$proto") $port stays open ($used, behind the same firewall, uses it too)"; continue; fi
-		rc=0; cfw_confirm "$fw" || rc=$?
-		if [ $rc -ne 0 ]; then info "  $label: $(upper "$proto") $port left open (run this again with --yes to close it for the others too)"; continue; fi
-		grep -qxF "$vpn	$json" "$saved" 2>/dev/null || printf '%s\t%s\n' "$vpn" "$json" >> "$saved"
-		if cfw_remove "$proto" "$port" "$fw"; then closed="$closed${closed:+, }$(fw_port_label "$json")"
-		else failed="$failed${failed:+, }$(fw_port_label "$json")"; fi
-	done <<< "$1"
-	chmod 600 "$saved" 2>/dev/null || true
-	[ -n "$closed" ] && { info "  $label: closed $closed (SSH stays open; starting $S_NAME opens them again)"; echo "PORTS_CLOSED=$closed"; }
-	[ -n "$failed" ] && { info "  ! couldn't close $failed in the $label"; echo "PORTS_FAILED=$failed"; }
-	return 0
-}
 
 cfw_reopen_saved() {
 	local saved="$CONFIG_DIR/$S_NAME.closed-ports" vpn json proto port rule opened="" failed="" left="" rc label fw from; label=$(fw_name)
@@ -5786,7 +5650,6 @@ _vpn_sync() {
 	aws)
 		if (( CURRENT == 3 )); then compadd set status remove policy ip state static-ip snapshot snapshots allowance stop start restart console
 		elif (( CURRENT == 4 )) && [[ $a != (set|status|remove|policy) ]]; then compadd -a servers
-		elif [[ $a == stop ]]; then compadd -- --keep-ports --dry-run
 		elif [[ $a == start ]]; then compadd -- --wait
 		elif [[ $a == static-ip ]]; then compadd -- --dry-run
 		fi ;;
@@ -5795,7 +5658,6 @@ _vpn_sync() {
 		elif (( CURRENT == 4 )) && [[ $a == token ]]; then compadd set remove status
 		elif [[ $a == token ]] || { (( CURRENT == 4 )) && [[ $a == (policy|list) ]] }; then (( CURRENT == 5 || CURRENT == 4 )) && compadd hetzner digitalocean vultr lightsail
 		elif (( CURRENT == 4 )); then compadd -a servers
-		elif [[ $a == stop ]]; then compadd -- --keep-ports --dry-run --yes
 		elif [[ $a == start ]]; then compadd -- --wait --keep-ports --yes
 		fi ;;
 	ports)
@@ -7868,8 +7730,8 @@ menu_aws() {
 	E "Its address, as Lightsail has it" "" 'aws ip "$SRV"'
 	E "Data allowance" "this month's data against the plan" 'aws allowance "$SRV"'
 	H "Power"
-	E "Start…" "and open the ports a stop closed" 'aws start "$SRV"; flags --wait "wait until it is running" --keep-ports "leave the firewall alone"'
-	E "Stop…" "every device disconnects; its VPN ports are closed in the firewall" 'aws stop "$SRV"; flags --keep-ports "leave the firewall alone" --dry-run "only say which rules it would close"; sure "Stop $SRV? Every device disconnects. Without a static IP it comes back with a new address."'
+	E "Start…" "every device can connect again once it is running" 'aws start "$SRV"; flags --wait "wait until it is running" --keep-ports "leave the firewall alone"'
+	E "Stop…" "every device disconnects; the firewall stays as it is" 'aws stop "$SRV"; sure "Stop $SRV? Every device disconnects. Without a static IP it comes back with a new address."'
 	E "Restart…" "stop and start, for a server that does not answer; the firewall stays as it is" 'aws restart "$SRV"; sure "Stop $SRV and start it again? Every device disconnects until it is back."'
 	H "Address"
 	E "Give it a static IP…" "free while attached; the address changes once, then stays" 'aws static-ip "$SRV"; flags --dry-run "only say what it would do"; sure "Give $SRV a static IP? Its address changes once."'
@@ -7887,8 +7749,8 @@ menu_cloud() {
 	E "Its address, as the provider has it" "" 'cloud ip "$SRV"'
 	E "Data allowance" "this month's data out against the plan; DigitalOcean has none" 'cloud allowance "$SRV"'
 	H "Power"
-	E "Start…" "and open the ports a stop closed" 'cloud start "$SRV"; flags --wait "wait until it is running" --keep-ports "leave the firewall alone"'
-	E "Stop…" "every device disconnects; the VPN ports VPN Sync opened are closed" 'cloud stop "$SRV"; flags --keep-ports "leave the firewall alone" --dry-run "only say which rules it would close"; sure "Stop $SRV? Every device disconnects until it is started again."'
+	E "Start…" "every device can connect again once it is running" 'cloud start "$SRV"; flags --wait "wait until it is running" --keep-ports "leave the firewall alone"'
+	E "Stop…" "every device disconnects; the firewall stays as it is" 'cloud stop "$SRV"; sure "Stop $SRV? Every device disconnects until it is started again."'
 	E "Restart…" "stop and start, for a server that does not answer; the firewall stays as it is" 'cloud restart "$SRV"; sure "Stop $SRV and start it again? Every device disconnects until it is back."'
 	E "A static IP?" "these providers keep the address across a stop and start" 'cloud static-ip "$SRV"'
 	H "Snapshots"
@@ -7964,7 +7826,6 @@ tui_zh() {
 	'For a server on Hetzner, DigitalOcean or Vultr. On Lightsail, the Lightsail menu does the same.') REPLY='用于 Hetzner、DigitalOcean 或 Vultr 上的服务器。在 Lightsail 上，Lightsail 菜单做同样的事。' ;;
 	'Its address, as the provider has it') REPLY='云服务商记录的它的地址' ;;
 	'this month'\''s data out against the plan; DigitalOcean has none') REPLY='本月出站流量与套餐配额对比；DigitalOcean 没有配额' ;;
-	'every device disconnects; the VPN ports VPN Sync opened are closed') REPLY='所有设备都会断开；VPN Sync 打开的 VPN 端口会被关闭' ;;
 	'A static IP?') REPLY='静态 IP？' ;;
 	'these providers keep the address across a stop and start') REPLY='这些云服务商在停止和启动之后保留地址' ;;
 	'only the newest finished one is kept; the provider charges for them') REPLY='只保留最新完成的那一份；云服务商对快照收费' ;;
@@ -8312,9 +8173,9 @@ tui_zh() {
 	'this month'\''s data against the plan') REPLY='本月流量与套餐的对比' ;;
 	'Power') REPLY='电源' ;;
 	'Start…') REPLY='启动…' ;;
-	'and open the ports a stop closed') REPLY='并打开停止时关闭的端口' ;;
+	'every device can connect again once it is running') REPLY='运行后所有设备都能重新连接' ;;
 	'Stop…') REPLY='停止…' ;;
-	'every device disconnects; its VPN ports are closed in the firewall') REPLY='所有设备都会断开；它的 VPN 端口会在防火墙中关闭' ;;
+	'every device disconnects; the firewall stays as it is') REPLY='所有设备都会断开；防火墙保持不变' ;;
 	'Restart…') REPLY='重新启动…' ;;
 	'stop and start, for a server that does not answer; the firewall stays as it is') REPLY='先停止再启动，用于没有响应的服务器；防火墙保持不变' ;;
 	'Address') REPLY='地址' ;;
@@ -8329,7 +8190,6 @@ tui_zh() {
 	'its region'\''s page, in the browser') REPLY='在浏览器中打开它所在地区的页面' ;;
 	'wait until it is running') REPLY='等到它运行起来' ;;
 	'leave the firewall alone') REPLY='不动防火墙' ;;
-	'only say which rules it would close') REPLY='只说明会关闭哪些规则' ;;
 	"Stop ${SRV}? Every device disconnects. Without a static IP it comes back with a new address.") REPLY="停止 ${SRV}？所有设备都会断开。没有静态 IP 的话，它回来时会换一个新地址。" ;;
 	"Stop ${SRV}? Every device disconnects until it is started again.") REPLY="停止 ${SRV}？在它再次启动之前，所有设备都会断开。" ;;
 	"Stop ${SRV} and start it again? Every device disconnects until it is back.") REPLY="停止 ${SRV} 再启动？在它恢复之前，所有设备都会断开。" ;;

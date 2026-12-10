@@ -489,9 +489,9 @@ final class Store: ObservableObject {
     }
 
     /// Stops or starts the server at its provider; starting waits until it's running, then
-    /// reconnects the live view. Stopping closes the server's VPN ports in the provider's firewall
-    /// where the phone may (SSH stays open) and starting opens them again. Returns what happened in
-    /// the firewall, as sentences; throws when the server isn't running in the end.
+    /// reconnects the live view. A stop leaves the provider's firewall as it is; a start opens again
+    /// the VPN ports an older VPN Sync closed at a stop. Returns what happened in the firewall, as
+    /// sentences; throws when the server isn't running in the end.
     @discardableResult
     func power(_ name: String, start: Bool) async throws -> [String] {
         guard let c = cloud(name) else { return [] }
@@ -514,9 +514,7 @@ final class Store: ObservableObject {
             try? await Task.sleep(nanoseconds: 20_000_000_000)    // the VPNs and SSH need a moment
             live[name]?.restart()
         } else {
-            let plan = await portsToClose(name, c, notes: &notes)
             try await c.stop()
-            notes += await closePorts(plan, name, c)
             instances[name] = CloudInstance(state: "stopping", ip: nil, staticIP: instances[name]?.staticIP ?? false)
             live[name]?.stop()
             disconnect(name)
@@ -570,56 +568,6 @@ final class Store: ObservableObject {
     func sharedRule(_ p: ServerPort, _ provider: CloudProvider, in fws: [CloudFirewall]) -> CloudFirewall? {
         guard provider == .hetzner || provider == .vultr else { return nil }
         return fws.first { f in !f.others.isEmpty && f.rules.contains { $0.isExactly(p) && $0.ours == true } }
-    }
-
-    /// The firewall rules for exactly one VPN port each (and the firewall they are in) that may be taken away;
-    /// rules wider than that, and firewalls the phone may not change, are left alone.
-    private func portsToClose(_ name: String, _ c: CloudServer, notes: inout [String]) async -> [(CloudFirewall, PortRule)] {
-        if c.provider == .digitalocean {
-            notes.append(String(localized: "The DigitalOcean firewall is left as it is: the iPhone can't tell which of its rules VPN Sync added."))
-            return []
-        }
-        let ports = vpnPorts(name)
-        guard !ports.isEmpty else { return [] }
-        do {
-            let fws = try await c.firewalls()
-            var plan: [(CloudFirewall, PortRule)] = []
-            var shared: [CloudFirewall] = []
-            for p in ports {
-                let mine = FirewallPlan.closable(p, provider: c.provider, in: fws)
-                for (f, r) in mine where !plan.contains(where: { $0.0.id == f.id && $0.1 == r }) { plan.append((f, r)) }
-                if mine.isEmpty, let f = sharedRule(p, c.provider, in: fws), !shared.contains(where: { $0.id == f.id }) {
-                    shared.append(f)
-                }
-            }
-            for f in shared { notes.append(sharedFirewallNote(c.provider, f)) }
-            return plan
-        } catch {
-            notes.append(String(localized: "The \(c.provider.label) firewall is left as it is: \(error.localizedDescription)"))
-            return []
-        }
-    }
-
-    private func closePorts(_ plan: [(CloudFirewall, PortRule)], _ name: String, _ c: CloudServer) async -> [String] {
-        guard !plan.isEmpty else { return [] }
-        let label = c.provider.label
-        // remembered first (with its firewall): a rule closed but not remembered would stay closed after a start
-        let rules = plan.map { f, r -> PortRule in var r = r; r.firewall = f.id; return r }
-        let saved = closedRules(name)
-        saveClosed(saved + rules.filter { !saved.contains($0) }, name)
-        var closed: [String] = [], failed: [String] = []
-        for (f, r) in plan {
-            do { try await c.close(r, in: f); closed.append(r.label) }
-            catch { failed.append(r.label) }
-        }
-        var notes: [String] = []
-        if !closed.isEmpty { notes.append(String(localized: "Its VPN ports are closed in the \(label) firewall until it starts again: \(closed.joined(separator: listSep)). SSH stays open.")) }
-        if !failed.isEmpty {
-            notes.append(c.provider == .lightsail
-                ? String(localized: "Couldn't close \(failed.joined(separator: listSep)) in the Lightsail firewall. Check the key's policy (VPN Sync on the Mac: Settings → Cloud).")
-                : String(localized: "Couldn't close \(failed.joined(separator: listSep)) in the \(label) firewall. Check the token's permissions (VPN Sync on the Mac: Settings → Cloud)."))
-        }
-        return notes
     }
 
     /// Opens what the last stop closed; stopped elsewhere (the Mac, the provider's console), it
