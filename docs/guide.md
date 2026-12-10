@@ -315,8 +315,7 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 
 With a Lightsail key (**Settings → Cloud → Lightsail** shows the policy it needs):
 
-- **Start and stop** servers from the Mac, menu bar or iPhone. Stopping closes their VPN ports in the
-  Lightsail firewall (SSH stays open); starting opens them again.
+- **Start and stop** servers from the Mac, menu bar or iPhone. The Lightsail firewall stays as it is.
 - **Make IP Static:** one click. The address changes once, then stays.
 - **Data allowance:** this month's data against the plan, and where the month is heading. The **Overage guard**
   is in this card (see [Control](#control)).
@@ -358,8 +357,8 @@ right key from an address its Access Control doesn't list; it says so then.)
 Then `vpn-sync cloud` does for that server what `vpn-sync aws` does on Lightsail. The words are the same, and
 for a server on Lightsail `vpn-sync cloud` simply runs `vpn-sync aws`:
 
-- **Start and stop:** `cloud stop`, `cloud start`, `cloud restart`, `cloud state`. Stopping closes the VPN ports that
-  VPN Sync opened in the provider's firewall; starting opens them again. A restart cuts the power of a server that
+- **Start and stop:** `cloud stop`, `cloud start`, `cloud restart`, `cloud state`. The provider's firewall stays as it
+  is. A restart cuts the power of a server that
   hasn't shut down after 2 minutes. On Vultr a stop is always a hard stop: its API has no other.
 - **The address stays** across a stop and start on all three, so there is no static IP to set up.
   `cloud static-ip` says so, and the IP that VPN Sync looks up is only used when the old one doesn't answer.
@@ -387,10 +386,9 @@ What VPN Sync does in a provider's firewall is kept narrow:
   Hetzner firewall on several servers or given to a label, which counts even while only this server has it), it names them and asks before it changes anything. Add `--yes` to say yes
   ahead to every such firewall, for a script; `VPNSYNC_FW_OK="ID ID"` says yes to those firewalls only (their ids, as
   `vpn-sync cloud firewall` lists them), and any other is left as without a yes. Without a yes nothing in that firewall changes: a port change stops before it starts (and
-  before its snapshot, so none is paid for), and a stop leaves the ports open, and says so. A port that another of your servers behind it uses stays open.
+  before its snapshot, so none is paid for), and says so. A port that another of your servers behind it uses stays open.
   The Mac app asks the same about each such firewall, in a window of its own that names the other servers, and changes nothing there until
-  you click **Change It for Them Too**; Cancel leaves the firewall as it is. Before a stop, its question has
-  **Stop and Close Ports for All** next to Stop Server. After an install, a restore or an add-on, whose ports a
+  you click **Change It for Them Too**; Cancel leaves the firewall as it is. After an install, a restore or an add-on, whose ports a
   shared firewall left closed, a yes opens all of the server's VPN ports in it (as `vpn-sync ports open`). The iPhone never changes such a
   firewall: it says which one, and leaves it to the Mac.
 

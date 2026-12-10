@@ -590,17 +590,14 @@ extension Model {
         else { setFailed(code, toolError(s, out)) }
     }
 
-    /// Asks before a server is stopped or given a static IP, with what its provider would be told (vpn-sync aws …
-    /// --dry-run, vpn-sync cloud stop … --dry-run), and which of its firewalls guard other servers too: for those the
-    /// question has a button of its own (serviceShared).
+    /// Asks before a server is stopped or given a static IP; for a static IP, with what Lightsail would be told
+    /// (vpn-sync aws static-ip … --dry-run). A stop leaves the firewall as it is, so there's nothing to ask of it first.
     func askWithPlan(_ a: ServiceAction) async {
-        servicePlan = nil; serviceShared = []
-        let lightsail = isLightsail(a.server)
-        let args = a.vpn == "staticip" ? ["aws", "static-ip", a.server, "--dry-run"]
-            : lightsail ? ["aws", "stop", a.server, "--dry-run"] : ["cloud", "stop", a.server, "--dry-run"]
-        let (code, out) = await runCLI(args, quiet: true)
-        if code == 0, let plan = out.split(separator: "\n").last(where: { $0.hasPrefix("would ") || $0.hasPrefix("no VPN ports") }) { servicePlan = String(plan) }
-        if code == 0, a.vpn == "instance" { serviceShared = SharedFirewall.parse(out) }
+        servicePlan = nil
+        if a.vpn == "staticip" {
+            let (code, out) = await runCLI(["aws", "static-ip", a.server, "--dry-run"], quiet: true)
+            if code == 0, let plan = out.split(separator: "\n").last(where: { $0.hasPrefix("would ") }) { servicePlan = String(plan) }
+        }
         confirmService = a
     }
 
@@ -615,8 +612,7 @@ extension Model {
     /// Runs a confirmed service action.
     func runService(_ a: ServiceAction) async {
         if a.vpn == "instance", a.action == "restart" { await restartInstance(a.server); return }
-        // (Stop and Close Ports for All: a yes for the firewalls the question named, and no other)
-        if a.vpn == "instance" { await powerServer(a.server, start: a.action == "start", fwOK: a.action == "stop-all" ? serviceShared.map(\.id) : []); return }
+        if a.vpn == "instance" { await powerServer(a.server, start: a.action == "start"); return }
         if a.vpn == "staticip" { await makeStaticIP(a.server); return }
         let args = a.action == "reboot" ? ["reboot", a.server] : ["service", a.server, a.vpn, a.action]
         let label = a.action == "reboot" ? String(localized: "Rebooting \(a.server)…")

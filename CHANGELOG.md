@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.9.6 (10 December 2026)
+
+- Stopping a server leaves its provider's firewall as it is: the VPN ports stay open while it's stopped, as SSH
+  always did. Until now a stop closed them and a start opened them again, which needed more of the Lightsail key's
+  policy than it might allow: a stop could end with "Couldn't close TCP 443…". A start still opens ports that an
+  older version closed, and no longer says it couldn't open one that is already open.
+- The Mac app's notices, and its "doesn't answer from this network" card, have a × that closes them. So do the
+  messages at the bottom of the iPhone, Android, Windows and Linux apps, which also stay up longer when they're long.
+- Nothing changes on the servers: their tools stay 1.9.3, and there's nothing to update there.
+
 ## 1.9.5 (10 December 2026)
 
 - The `vpn-sync` command and the Mac app no longer say a newer VPN Sync is out when it's already installed. They

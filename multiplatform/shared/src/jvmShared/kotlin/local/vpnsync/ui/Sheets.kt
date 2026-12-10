@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -147,9 +148,12 @@ fun SheetHost(sheets: Sheets = remember { Sheets() }, content: @Composable () ->
                 )
             }
             sheets.toast?.let { t ->
-                LaunchedEffect(t) { delay(3500); if (sheets.toast == t) sheets.toast = null }
+                // long enough to read, as on the iPhone; × closes it sooner
+                LaunchedEffect(t) { delay(maxOf(3500L, t.length * 1000L / 18)); if (sheets.toast == t) sheets.toast = null }
                 Box(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
-                    Snackbar(Modifier.widthIn(max = 520.dp)) { Text(t) }
+                    Snackbar(Modifier.widthIn(max = 520.dp), dismissAction = {
+                        IconButton({ sheets.toast = null }) { LucideIcon("x", 16.dp, label = tr("Close")) }
+                    }) { Text(t) }
                 }
             }
         }

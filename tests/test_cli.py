@@ -764,7 +764,7 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
                                (("ports", "fallback", "tokyo", "on", ""), ["--yes", "tcp", "udp"]), (("aws", "stop", ""), ["home", "tokyo"]), (("aws", "set", ""), []),
                                (("cloud", ""), ["allowance", "console", "firewall", "ip", "list", "policy", "restart", "snapshot", "snapshots", "start", "state", "static-ip", "stop", "token"]),
                                (("cloud", "token", ""), ["remove", "set", "status"]), (("cloud", "token", "set", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]),
-                               (("cloud", "list", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]), (("cloud", "stop", ""), ["home", "tokyo"]), (("cloud", "stop", "tokyo", ""), ["--dry-run", "--keep-ports", "--yes"]),
+                               (("cloud", "list", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]), (("cloud", "stop", ""), ["home", "tokyo"]), (("cloud", "stop", "tokyo", ""), []),
                                (("server", "edit", "tokyo", "--provider", ""), ["digitalocean", "hetzner", "none", "vultr"]),
                                (("sub", "tokyo", "push", "phone", ""), ["home", "tokyo"]), (("service", "tokyo", "all", ""), ["restart", "start", "status", "stop"]),
                                (("--ip", ""), []), (("help", ""), []), (("completion", ""), ["bash", "install", "zsh"]),
@@ -1542,25 +1542,24 @@ class Firewall(CLI_):
         self.hop("20000-20199"); self.run_cli("addon", "tokyo", "hop", "hysteria2", "off")
         self.assertEqual(self.changes(), [("close", "udp", 19990, 20250), ("open", "udp", 19990, 19999), ("open", "udp", 20200, 20250)])
 
-    def test_stop_closes_the_range_too(self):
+    def test_a_stop_leaves_the_firewall_as_it_is(self):
         self.hop("20000-20199")
         self.aws({"get-instance-port-states": {"portStates": [rule("udp", 20000, 20199), rule("tcp", 443), rule("tcp", 22)]}, "get-instance": {"instance": {"state": {"name": "stopping"}}}})
-        rc, out = self.run_cli("aws", "stop", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn(("close", "udp", 20000, 20199), self.changes())
-        # (a rule that has more in it than the VPNs' ports stays)
-        self.hop("20000-20199"); self.aws({"get-instance-port-states": {"portStates": [rule("udp", 20000, 20300)]}, "get-instance": {"instance": {"state": {"name": "stopping"}}}})
-        self.run_cli("aws", "stop", "tokyo"); self.assertEqual(self.changes(), [])
+        rc, out = self.run_cli("aws", "stop", "tokyo"); self.assertEqual(rc, 0, out); self.assertEqual(self.changes(), [])
+        self.assertNotIn("PORTS_", out); self.assertFalse(os.path.exists(self.conf + "/tokyo.closed-ports"))
+        rc, out = self.run_cli("aws", "stop", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out); self.assertIn("would stop tokyo; the Lightsail firewall stays as it is", out)
 
     def test_open_all_has_the_range(self):
         self.hop("20000-20199"); self.aws({"get-instance-port-states": OPEN}); self.run_cli("ports", "open", "tokyo"); self.assertIn(("open", "udp", 20000, 20199), self.changes())
 
-    def test_stop_closes_a_merged_range_and_start_reopens_it(self):
+    def test_a_start_reopens_what_an_older_stop_closed(self):
+        # (a stop from before 1.9.6 closed the VPNs' ports and wrote them down; a start still opens them, a merged range whole)
         self.ssh([["vpn-status", 0, STATUS]])
-        self.aws({"get-instance-port-states": {"portStates": [rule("udp", 8444, 8445), rule("tcp", 443), rule("udp", 51820), rule("tcp", 22)]},
-                  "get-instance": {"instance": {"state": {"name": "stopping"}}}})
-        rc, out = self.run_cli("aws", "stop", "tokyo"); self.assertEqual(rc, 0, out); self.assertNotIn("SyntaxError", out)
-        self.assertIn(("close", "udp", 8444, 8445), self.changes()); self.assertNotIn(("close", "tcp", 22, 22), self.changes())
-        self.aws({"get-instance-port-states": {"portStates": [rule("udp", 8444)]}, "get-instance": {"instance": {"state": {"name": "pending"}}}})
-        self.run_cli("aws", "start", "tokyo"); self.assertIn(("open", "udp", 8444, 8445), self.changes())
+        self.put(self.conf + "/tokyo.closed-ports", 'hysteria2\t{"fromPort": 8444, "toPort": 8445, "protocol": "udp"}\nopenvpn\t{"fromPort": 443, "toPort": 443, "protocol": "tcp"}\n')
+        self.aws({"get-instance-port-states": {"portStates": [rule("udp", 8444), rule("tcp", 443), rule("tcp", 22)]}, "get-instance": {"instance": {"state": {"name": "pending"}}}})
+        rc, out = self.run_cli("aws", "start", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.changes(), [("open", "udp", 8444, 8445)]); self.assertIn("PORTS_OPENED=UDP 8444-8445, TCP 443\n", out); self.assertNotIn("PORTS_FAILED", out)
+        self.assertFalse(os.path.exists(self.conf + "/tokyo.closed-ports"))
 
     def test_snapshots_through_the_aws_cli(self):
         self.aws({"get-instance-snapshots": {"instanceSnapshots": [
@@ -2029,16 +2028,10 @@ class Cloud(CLI_):
             self.assertEqual(moved(), before + (rc_want == 0), ok)
             if named: self.assertIn("FIREWALL_SHARED=%s\n" % named, out, ok); self.assertEqual(out.count("FIREWALL_SHARED="), 1, ok)
             else: self.assertNotIn("FIREWALL_SHARED", out, ok)
-        # a stop (it goes on without a yes): closes in 7 only, leaves 8 and names it
-        self.ssh([["vpn-status", 0, STATUS]])
-        for ok, changed, named in (("7", ["/firewalls/7/actions/set_rules"], "8\tfw-8\tlab-1 (not on this Mac)"),
-                                   ("7 8", ["/firewalls/7/actions/set_rules", "/firewalls/8/actions/set_rules"], None),
-                                   ("12", [], "7\tfw-7\tweb-1 (not on this Mac)")):
-            self.cloud(answers); self.put(self.conf + "/tokyo.closed-ports", "")
-            rc, out = self.run_cli("cloud", "stop", "tokyo", more={"VPNSYNC_FW_OK": ok}); self.assertEqual(rc, 0, (ok, out))
-            self.assertEqual(posts(), ["/servers/42/actions/shutdown"] + changed, ok)
-            if named: self.assertIn("FIREWALL_SHARED=%s\n" % named, out, ok)
-            else: self.assertNotIn("FIREWALL_SHARED", out, ok)
+        # a stop asks nothing of a firewall, shared or not
+        self.ssh([["vpn-status", 0, STATUS]]); self.cloud(answers)
+        rc, out = self.run_cli("cloud", "stop", "tokyo", more={"VPNSYNC_FW_OK": "7 8"}); self.assertEqual(rc, 0, out)
+        self.assertEqual(posts(), ["/servers/42/actions/shutdown"]); self.assertNotIn("FIREWALL_SHARED", out)
 
     def test_no_snapshot_for_a_change_a_shared_firewall_refuses(self):
         """the question comes before the snapshot: without a yes nothing but reads is asked of the provider, the server is
@@ -2080,17 +2073,17 @@ class Cloud(CLI_):
         rc, out = self.run_cli("ports", "fallback", "tokyo", "on"); self.assertEqual(rc, 3, out)
         self.assertEqual({c[0] for c in self.calls()}, {"GET"}); self.assertFalse(any("vpn-openvpn-fallback enable" in l for l in self.log("ssh")))
 
-    def test_stop_closes_its_own_rules_and_start_opens_them_again(self):
+    def test_a_stop_leaves_the_firewall_and_a_start_opens_what_an_older_stop_closed(self):
         self.on("hetzner"); self.ssh([["vpn-status", 0, STATUS]])
         fw = hzfw([hzrule("tcp", 22, "VPN Sync: SSH"), hzrule("tcp", 443, "VPN Sync: OpenVPN"), hzrule("udp", 51820, "VPN Sync: WireGuard"), hzrule("udp", 8444)])
         self.cloud({"GET /servers/42": hz("stopping", fws=(7,)), "GET /firewalls/7": fw, "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}, "POST /servers/42/actions/shutdown": {}})
-        rc, out = self.run_cli("cloud", "stop", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out); self.assertIn("would close in the Hetzner firewall: TCP 443 (OpenVPN), UDP 51820 (WireGuard)", out)
+        rc, out = self.run_cli("cloud", "stop", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out); self.assertIn("would stop tokyo; the Hetzner firewall stays as it is", out)
         self.assertEqual(self.calls("POST"), [])
-        rc, out = self.run_cli("cloud", "stop", "tokyo"); self.assertEqual(rc, 0, out)
-        self.assertIn("PORTS_CLOSED=TCP 443, UDP 51820\n", out); self.assertTrue(out.endswith("STATE=stopping\nIP=203.0.113.7\nSTATIC_IP=yes\n"), out)
-        a, b = self.set_rules(); self.assertNotIn("443", [r["port"] for r in a]); self.assertNotIn("51820", [r["port"] for r in b])
-        self.assertTrue(all("22" in [r["port"] for r in x] for x in (a, b)))
-        self.assertEqual(self.get(self.conf + "/tokyo.closed-ports").splitlines(), ['openvpn\t{"fromPort":443,"toPort":443,"protocol":"tcp"}', 'wireguard\t{"fromPort":51820,"toPort":51820,"protocol":"udp"}'])
+        rc, out = self.run_cli("cloud", "stop", "tokyo"); self.assertEqual(rc, 0, out); self.assertNotIn("PORTS_", out)
+        self.assertTrue(out.endswith("STATE=stopping\nIP=203.0.113.7\nSTATIC_IP=yes\n"), out)
+        self.assertEqual([c[1] for c in self.calls("POST")], ["/servers/42/actions/shutdown"]); self.assertFalse(os.path.exists(self.conf + "/tokyo.closed-ports"))
+        # (what a stop from before 1.9.6 closed and wrote down)
+        self.put(self.conf + "/tokyo.closed-ports", 'openvpn\t{"fromPort":443,"toPort":443,"protocol":"tcp"}\nwireguard\t{"fromPort":51820,"toPort":51820,"protocol":"udp"}\n')
         self.cloud({"GET /servers/42": hz("running", fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22)]), "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}, "POST /servers/42/actions/poweron": {}})
         rc, out = self.run_cli("cloud", "start", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("PORTS_OPENED=TCP 443, UDP 51820\n", out)
         self.assertEqual([r[-1]["description"] for r in self.set_rules()], ["VPN Sync: OpenVPN", "VPN Sync: WireGuard"]); self.assertFalse(os.path.exists(self.conf + "/tokyo.closed-ports"))
@@ -2109,29 +2102,6 @@ class Cloud(CLI_):
         self.assertIn("subscriptions are already on for tokyo", out); self.assertNotIn("FIREWALL_SHARED", out)
         self.assertEqual([r[-1]["port"] for r in self.set_rules()], ["80", "8446"]); self.assertEqual(self.get(self.conf + "/tokyo.sub-ports").split(), ["80", "8446"])
         self.assertFalse(any("vpn-sub enable" in l for l in self.log("ssh")[-3:]))
-
-    def test_a_stop_says_ahead_which_firewall_guards_others_too(self):
-        # (the Mac app asks before the stop: the dry run names the shared firewall as a change does, and asks nothing itself)
-        self.on("hetzner"); self.ssh([["vpn-status", 0, STATUS]])
-        fw = hzfw([hzrule("tcp", 22), hzrule("tcp", 443, "VPN Sync: OpenVPN"), hzrule("udp", 51820, "VPN Sync: WireGuard")], servers=(42, 43))
-        answers = {"GET /servers/42": hz("running", fws=(7,)), "GET /firewalls/7": fw, "GET /servers?per_page=50&page=1": page("servers", [hz()["server"], dict(hz()["server"], id=43, name="web-1")]),
-                   "POST /firewalls/7/actions/set_rules": {"status": 201, "body": {}}, "POST /servers/42/actions/shutdown": {}}
-        self.cloud(answers)
-        rc, out = self.run_cli("cloud", "stop", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out)
-        self.assertIn("would close in the Hetzner firewall: TCP 443 (OpenVPN), UDP 51820 (WireGuard)", out)
-        self.assertEqual(out.count("FIREWALL_SHARED="), 1); self.assertIn("FIREWALL_SHARED=7\tfw-7\tweb-1 (not on this Mac)\n", out); self.assertEqual(self.calls("POST"), [])
-        # with a yes given ahead it has nothing to ask
-        rc, out = self.run_cli("cloud", "stop", "tokyo", "--dry-run", "--yes"); self.assertEqual(rc, 0, out); self.assertNotIn("FIREWALL_SHARED", out)
-        # the stop without a yes leaves them open and says so; with one it closes them
-        self.cloud(answers)
-        rc, out = self.run_cli("cloud", "stop", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("FIREWALL_SHARED=7\tfw-7\tweb-1 (not on this Mac)\n", out)
-        self.assertEqual(self.set_rules(), []); self.assertEqual([c[1] for c in self.calls("POST")], ["/servers/42/actions/shutdown"])
-        self.cloud(answers)
-        rc, out = self.run_cli("cloud", "stop", "tokyo", "--yes"); self.assertEqual(rc, 0, out); self.assertNotIn("FIREWALL_SHARED", out)
-        self.assertIn("PORTS_CLOSED=TCP 443, UDP 51820\n", out)
-        # no firewall of its own to close anything in: nothing to ask
-        self.cloud(dict(answers, **{"GET /firewalls/7": hzfw([hzrule("tcp", 22), hzrule("tcp", 443)], servers=(42, 43))}))
-        rc, out = self.run_cli("cloud", "stop", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out); self.assertNotIn("FIREWALL_SHARED", out)
 
     def test_ssh_s_rule_is_never_touched(self):
         self.on("hetzner", extra="ALT_PORT=8447\n"); self.put(self.conf + "/tokyo.sub-ports", "22 8447 8446\n")
@@ -2457,7 +2427,7 @@ class Found(CLI_):
         self.server("tokyo", region="ap-northeast-1")
         for bad in (("state", "tokyo", "--dry-run"), ("stop", "tokyo", "--wait"), ("start", "tokyo", "--dry-run"), ("state", "tokyo", "--wait")):
             rc, out = self.run_cli("aws", *bad); self.assertNotEqual(rc, 0, bad); self.assertIn("for s", out)
-        rc, out = self.run_cli("aws", "stop", "tokyo", "--keep-ports", "--dry-run"); self.assertEqual(rc, 0, out); self.assertIn("leave the Lightsail firewall", out)
+        rc, out = self.run_cli("aws", "stop", "tokyo", "--keep-ports", "--dry-run"); self.assertEqual(rc, 0, out); self.assertIn("the Lightsail firewall stays as it is", out)
         self.assertEqual(self.log("aws"), [])
 
 
@@ -3315,7 +3285,7 @@ class SSHPort(Firewall):
     def test_the_second_port_isnt_a_vpn_port(self):
         self.ssh([["vpn-status", 0, STATUS + "PORT\tssh2\ttcp\t8447\n"], ["vpn-report show", 0, "REPORT\t1\nEND\n"]])
         self.aws({"get-instance-port-states": {"portStates": [rule("tcp", 443), rule("tcp", 8447), rule("tcp", 22)]}, "get-instance": {"instance": {"state": {"name": "stopping"}}}})
-        rc, out = self.run_cli("aws", "stop", "tokyo"); self.assertEqual(rc, 0, out); self.assertEqual(self.changes(), [("close", "tcp", 443, 443)])
+        rc, out = self.run_cli("aws", "stop", "tokyo"); self.assertEqual(rc, 0, out); self.assertEqual(self.changes(), [])
         rc, out = self.run_cli("report", "tokyo", "--raw"); self.assertNotIn("8447", out)
         rc, out = self.run_cli("ports", "open", "tokyo"); self.assertNotIn("8447", out)
         rc, out = self.run_cli("ports", "tokyo"); self.assertRegex(out, r"SSH 2nd +TCP 8447")
@@ -4154,7 +4124,7 @@ class MacApp(unittest.TestCase):
         self.check(options, lambda o: '"%s"' % o in self.app, self.OPTIONS)
 
     def test_what_the_app_adds_is_in_its_menus_and_runs_the_command(self):
-        for words in ('["completion", "install"]', '["backups", "auto", on ? "on" : "off"]', '["aws", "stop", a.server, "--dry-run"]', '["aws", "static-ip", a.server, "--dry-run"]', '["--no-profiles"]',
+        for words in ('["completion", "install"]', '["backups", "auto", on ? "on" : "off"]', '["aws", "static-ip", a.server, "--dry-run"]', '["--no-profiles"]',
                       '["doctor"]', '["history", "200"]', '["update", s, "apply", "all"]', '["check", "--now"]', '["ports", "open", s]',
                       '["sub", target.server, "push", target.device, other]', '["--hours", String(hours)]', '["aws", "console", s]', '["--no-firewall"]'):
             self.assertTrue(words in self.app, words)
