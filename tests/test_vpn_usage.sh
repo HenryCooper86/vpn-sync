@@ -49,6 +49,14 @@ if ip link add wg0 type dummy 2>/dev/null || ip link add wg0 type veth peer name
 	fresh; wg 1000 0; $U collect; ip link del wg0; ip link add wg0 type dummy 2>/dev/null || ip link add wg0 type veth peer name wg0p
 	wg 5000 5000; $U collect; ok "a new interface's counters count in full" "$(used phone)" 11000; ip link del wg0
 else echo "skip a new interface's counters (can't make one here)"; fi
+# each device's own hours of today, and when it last used the VPN and over which (its page)
+fresh; wg 100 50; $U collect; ok "its hour of today" "$(cat $D/dhour-$(date +%F).tsv)" "phone	$(date +%H)	50	100"
+ok "when it last used it, over which" "$(cut -f1,2 $D/seen.tsv),$(( $(date +%s) - $(cut -f4 $D/seen.tsv) < 60 ))" "phone	wg,1"
+s=$(cut -f3 $D/seen.tsv); wg 200 100; $U collect; ok "the same session a minute on" "$(cut -f3 $D/seen.tsv)" "$s"
+ok "and the hour adds up" "$(cut -f3,4 $D/dhour-$(date +%F).tsv)" "100	200"
+printf 'phone\twg\t1000\t1000\n' > $D/seen.tsv; wg 300 150; $U collect; ok "a new session after a quiet while" "$(( $(cut -f3 $D/seen.tsv) > 1000 ))" 1
+status 500 500 $'END\n'; $U collect; ok "OpenVPN too" "$(grep -c '^tv	ovpn	' $D/seen.tsv)" 1
+$U forget phone >/dev/null; ok "forget drops it" "$(cut -f1 $D/seen.tsv)" tv
 # the status file caught half written keeps the session
 fresh; status 1000 1000 $'END\n'; $U collect; a=$(used tv); status 5000 5000 ""; $U collect; status 6000 6000 $'END\n'; $U collect
 ok "a half-written status file loses nothing" "$(used tv)" "$((a + 10000))"

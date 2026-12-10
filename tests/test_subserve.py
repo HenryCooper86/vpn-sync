@@ -419,10 +419,10 @@ class Left(unittest.TestCase):
         self.assertEqual(head.split("\r\n")[0], "HTTP/1.1 200 OK")
 
     def test_each_file_has_its_own_device_only(self):
-        self.assertEqual(sorted(os.listdir(self.d + "/info")), sorted(self.hashes[n] + ".json" for n in ("cap", "trial", "guest")))
-        for n in ("cap", "trial", "guest"):
+        self.assertEqual(sorted(os.listdir(self.d + "/info")), sorted(self.hashes[n] + ".json" for n in self.USAGE))          # (not "gone": no address)
+        for n in self.USAGE:
             with open(os.path.join(self.d, "info", self.hashes[n] + ".json")) as f: text = f.read()
-            self.assertLessEqual(set(json.loads(text)), {"upload", "download", "total", "expire", "period", "day"})
+            self.assertLessEqual(set(json.loads(text)), {"upload", "download", "total", "expire", "period", "day", "v", "name", "server", "date", "off", "used", "days", "hours"})
             for x in self.others(n) + list(self.tokens.values()) + [x for x in self.USAGE if x != n]: self.assertNotIn(x, text)
             self.assertEqual(os.stat(os.path.join(self.d, "info", self.hashes[n] + ".json")).st_mode & 0o777, 0o640)
 
@@ -457,7 +457,8 @@ class Left(unittest.TestCase):
             self.assertEqual(self.userinfo(["USAGE\tcap\t1\t1\t1\t1"]), 65)          # not whole: nothing changes
             self.assertIsNotNone(self.get("cap")[1])
             self.assertEqual(self.userinfo([x for x in self.report if not x.startswith("LIMIT\tcap")] + ["LIMIT\ttrial\t%d\t%d\talert" % (1000000, 10 * self.GB)]), 0)
-            self.assertIsNone(self.get("cap")[1]); self.assertFalse(os.path.exists(os.path.join(self.d, "info", self.hashes["cap"] + ".json")))
+            self.assertIsNone(self.get("cap")[1])
+            with open(os.path.join(self.d, "info", self.hashes["cap"] + ".json")) as f: self.assertNotIn("total", json.load(f))
             # a day's limit with less left than the month's: today's numbers
             self.assertEqual(self.get("trial")[1], "upload=82000022; download=82000021; total=1000000; expire=%d" % self.end(self.YEAR, 12, 31))
             body = self.page("trial")
@@ -472,7 +473,136 @@ class Left(unittest.TestCase):
                 with open(path, "w") as f: f.write(bad)
                 self.assertIsNone(self.get("plain")[1], bad); self.assertNotIn("<progress", self.page("plain"))
         finally:
-            os.unlink(path)
+            self.assertEqual(self.userinfo(self.report), 0)
+
+
+class DevicePage(unittest.TestCase):
+    """The device's own page, /u/TOKEN: what it used each day and hour, its last session, pause and hours."""
+    MB = 1024 ** 2
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(); cls.d = d = cls.tmp.name
+        certificate(d)
+        for n in ("pages", "opened", "www", "info", "usage"): os.mkdir(os.path.join(d, n))
+        cls.names = ("mine", "theirs", "idle")
+        cls.tokens = {n: base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=") for n in cls.names}
+        with open(d + "/tokens.tsv", "w") as f:
+            for n, t in cls.tokens.items(): f.write("%s\t%s\n" % (n, t))
+        for n, t in cls.tokens.items():
+            os.mkdir(os.path.join(d, "www", hashlib.sha256(t.encode()).hexdigest()))
+            with open(os.path.join(d, "www", hashlib.sha256(t.encode()).hexdigest(), "links"), "w") as f: f.write("links")
+        # a Friday, 9 hours ahead of UTC: 2026-12-11 10:30
+        cls.at = 1796952600
+        with open(d + "/usage/day-2026-12-11.tsv", "w") as f: f.write("mine\t%d\t%d\ntheirs\t777000001\t777000002\n" % (300 * cls.MB, 20 * cls.MB))
+        with open(d + "/usage/day-2026-12-01.tsv", "w") as f: f.write("mine\t%d\t%d\n" % (900 * cls.MB, 50 * cls.MB))
+        with open(d + "/usage/day-2026-11-01.tsv", "w") as f: f.write("mine\t555000001\t555000002\n")          # more than 30 days ago
+        with open(d + "/usage/dhour-2026-12-11.tsv", "w") as f: f.write("mine\t09\t%d\t%d\ntheirs\t09\t777000003\t777000004\nmine\t99\t1\t1\n" % (100 * cls.MB, 5 * cls.MB))
+        with open(d + "/usage/seen.tsv", "w") as f: f.write("mine\twg\t%d\t%d\ntheirs\treality\t1\t2\n" % (cls.at - 3600, cls.at - 30))
+        cls.report = ["USAGEAT\t%d\t2026-12-11" % cls.at, "USAGE\tmine\t%d\t%d\t%d\t%d" % (300 * cls.MB, 20 * cls.MB, 1200 * cls.MB, 70 * cls.MB),
+                      "USAGE\ttheirs\t777000001\t777000002\t777000005\t777000006", "LIMIT\tmine\t0\t%d\tpause" % (10 * 1024 * cls.MB),
+                      "LABEL\tmine\tAlex <iPhone>", "HOURS\tmine\t1-5 16:00-21:30;6-7 09:00-24:00", "PAUSED\tmine\thours\t2026-12-11"]
+        assert cls.userinfo(cls.report) == 0
+        cls.p, cls.port = start(d, d)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.p.kill(); cls.p.wait()
+        with open(os.path.join(cls.d, "log")) as f: log = f.read()
+        cls.tmp.cleanup()
+        assert "Traceback" not in log, log
+
+    @classmethod
+    def userinfo(cls, report):
+        return subprocess.run([sys.executable, "-I", os.path.join(LIB, "subinvite.py"), "userinfo", cls.d + "/info", cls.d + "/tokens.tsv", cls.d + "/usage", "tokyo"],
+                              input="\n".join(report) + "\n", env=dict(os.environ, TZ="JST-9"), universal_newlines=True).returncode
+
+    def record(self, name):
+        with open(os.path.join(self.d, "info", hashlib.sha256(self.tokens[name].encode()).hexdigest() + ".json")) as f: return json.load(f)
+
+    def fetch(self, path, host="vpn.example:8446", lang=""):
+        r = exchange(self.port, ("GET %s HTTP/1.1\r\nHost: %s\r\n%s\r\n" % (path, host, "Accept-Language: %s\r\n" % lang if lang else "")).encode())
+        head, body = r.split(b"\r\n\r\n", 1)
+        return head.decode(), body.decode()
+
+    def test_the_file_has_its_own_numbers(self):
+        r = self.record("mine")
+        self.assertEqual(r["days"][-1], [300 * self.MB, 20 * self.MB]); self.assertEqual(r["days"][-11], [900 * self.MB, 50 * self.MB])
+        self.assertEqual(sum(sum(x) for x in r["days"]), 1270 * self.MB)          # (not the day more than 30 days ago)
+        self.assertEqual(r["hours"][9], [100 * self.MB, 5 * self.MB]); self.assertEqual(sum(sum(x) for x in r["hours"]), 105 * self.MB)
+        self.assertEqual(r["seen"], ["wg", self.at - 3600, self.at - 30])
+        self.assertEqual(r["paused"], ["hours", self.at + 5 * 3600 + 30 * 60])          # today at 16:00
+        self.assertEqual((r["name"], r["server"], r["off"], r["date"]), ("Alex <iPhone>", "tokyo", 9 * 3600, "2026-12-11"))
+        text = json.dumps(r)
+        for x in ("777000", "theirs", "reality", "555000"): self.assertNotIn(x, text)
+        self.assertNotIn("seen", self.record("idle")); self.assertEqual(sum(sum(x) for x in self.record("idle")["days"]), 0)
+
+    def test_next_hours(self):
+        os.environ["TZ"] = "JST-9"; time.tzset()
+        try:
+            self.assertEqual(subinvite.next_start("1-5 16:00-21:30;6-7 09:00-24:00", self.at), self.at + 5 * 3600 + 30 * 60)
+            self.assertEqual(subinvite.next_start("1-5 16:00-21:30;6-7 09:00-24:00", self.at + 12 * 3600), self.at + 22 * 3600 + 30 * 60)          # Saturday 09:00
+            self.assertEqual(subinvite.next_start("1 08:00-09:00", self.at), self.at + 2 * 86400 + 21 * 3600 + 30 * 60)          # Monday 08:00
+            self.assertEqual(subinvite.next_start("", self.at), 0); self.assertEqual(subinvite.next_start("x", self.at), 0)
+        finally:
+            del os.environ["TZ"]; time.tzset()
+
+    def test_the_page(self):
+        head, body = self.fetch("/u/%s?lang=en" % self.tokens["mine"])
+        self.assertIn(" 200 ", head.split("\r\n")[0])
+        for h in ("Cache-Control: no-store", "Referrer-Policy: no-referrer", "X-Frame-Options: DENY", "Content-Type: text/html; charset=utf-8"): self.assertIn(h, head)
+        self.assertNotIn("<script", body); self.assertNotIn("script-src", head); self.assertIn("default-src 'none'", head)
+        self.assertIn("<h1>Alex &lt;iPhone&gt;</h1>", body)
+        self.assertIn("Paused: it&#x27;s outside its internet hours. Internet again today at 16:00.", body)
+        self.assertIn("8.8 GB of 10 GB left this month", body)
+        self.assertIn("The limit starts again on 1 January.", body)
+        self.assertIn("<li>Mon–Fri 16:00–21:30</li>", body); self.assertIn("Times are UTC+9.", body)
+        self.assertIn('title="1 Dec: 950 MB"', body)
+        at10 = subinvite.Status(subinvite.good(self.record("mine")), "en", self.at).page()          # (the hours so far: on the test's own clock)
+        self.assertIn('title="09:00: 105 MB"', at10); self.assertIn('title="10:00: 0 B"', at10); self.assertNotIn('"11:00', at10)
+        self.assertIn("<b>320 MB</b>", body); self.assertIn("<b>1.2 GB</b>", body)
+        for x in ("777000", "555000", "theirs"): self.assertNotIn(x, body)
+
+    def test_connected_or_not(self):
+        r = subinvite.good(self.record("mine"))
+        self.assertIn("Connected over WireGuard since 09:30", subinvite.Status(r, "en", self.at).page())
+        self.assertIn("正在通过 WireGuard 连接，09:30起", subinvite.Status(r, "zh", self.at).page())
+        self.assertIn("Last used the VPN today at 10:29", subinvite.Status(r, "en", self.at + 600).page())
+        self.assertIn("Last used the VPN yesterday at 10:29", subinvite.Status(r, "en", self.at + 86400).page())
+        self.assertIn("Last used the VPN on 9 December at 10:30", subinvite.Status(dict(r, seen=["wg", self.at - 2 * 86400, self.at - 2 * 86400]), "en", self.at).page())
+        self.assertIn("上次使用 VPN：12月9日 10:30", subinvite.Status(dict(r, seen=["wg", self.at - 2 * 86400, self.at - 2 * 86400]), "zh", self.at).page())
+        self.assertIn("Not used on this server yet", self.fetch("/u/%s" % self.tokens["idle"])[1])
+        self.assertIn("还没有在这台服务器上用过", self.fetch("/u/%s" % self.tokens["idle"], lang="zh-CN,zh;q=0.9")[1])
+
+    def test_unknown_and_bad_are_404(self):
+        same = None
+        for path in ("/u/" + "Z" * 43, "/u/short", "/u/%s/x" % self.tokens["mine"], "/u/"):
+            head, body = self.fetch(path)
+            self.assertIn(" 404 ", head.split("\r\n")[0]); self.assertEqual(body, "not found\n")
+        path = os.path.join(self.d, "info", hashlib.sha256(self.tokens["idle"].encode()).hexdigest() + ".json")
+        try:
+            for bad in ('{"v": 2}', '[]', 'x', json.dumps(dict(self.record("mine"), days=[[0, 0]] * 29)), json.dumps(dict(self.record("mine"), seen=["wg", -1, 2])),
+                        json.dumps(dict(self.record("mine"), paused=["why", 0])), json.dumps(dict(self.record("mine"), spec="1 25:00-26:00;<b>"))):
+                with open(path, "w") as f: f.write(bad)
+                self.assertIn(" 404 ", self.fetch("/u/%s" % self.tokens["idle"])[0].split("\r\n")[0], bad)
+        finally:
+            self.assertEqual(self.userinfo(self.report), 0)
+
+    def test_the_subscription_names_it(self):
+        head, _ = self.fetch("/s/%s" % self.tokens["mine"])
+        self.assertIn("profile-web-page-url: https://vpn.example:8446/u/%s\r\n" % self.tokens["mine"], head + "\r\n")
+        self.assertIn("subscription-userinfo: ", head)
+        head, _ = self.fetch("/s/%s" % self.tokens["idle"], host="[2001:db8::1]:8446")
+        self.assertIn("profile-web-page-url: https://[2001:db8::1]:8446/u/", head); self.assertNotIn("subscription-userinfo", head)
+        for host in ("evil.example/x", "a b", "x\"y", ""):
+            self.assertNotIn("profile-web-page-url", self.fetch("/s/%s" % self.tokens["mine"], host=host)[0], host)
+        self.assertNotIn("profile-web-page-url", self.fetch("/s/" + "Z" * 43)[0])
+
+    def test_the_setup_page_links_to_it(self):
+        address = "https://vpn.example:8446/s/" + self.tokens["mine"]
+        page = subinvite.Page("en").open("mine", "tokyo", {}, (address, ""), [])
+        self.assertIn('href="https://vpn.example:8446/u/%s">Open this device&#x27;s page</a>' % self.tokens["mine"], page)
+        self.assertNotIn("/u/", subinvite.Page("en").open("mine", "tokyo", {}, ("https://elsewhere/s/x", ""), []))
 
 
 class Clock(unittest.TestCase):

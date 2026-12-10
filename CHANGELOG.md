@@ -1,5 +1,16 @@
 # Release notes
 
+## 1.9.8 (not released yet)
+
+- Each device has a page of its own, for whoever uses it: its subscription address with `/u/` in place of `/s/`.
+  It says whether the device is connected and over which VPN (or when it last was), why it's paused and when it
+  has internet again, what it has left, and what it used today and this month, with a chart of each of the last 30
+  days and one of today's hours, and its internet hours. In English and Chinese, light and dark, without scripts,
+  and it updates every minute. Only that device's own use of that server is on it. The setup page links to it, and
+  the subscription names it to the device's app (Hiddify shows it).
+- Server tools 1.9.8: update the servers to get it. They keep each device's use by the hour for today, and when it
+  last used the VPN and over which.
+
 ## 1.9.7 (10 December 2026)
 
 - Subscriptions say what each device has left: a device with a data limit or a last day sends its app the usage,

@@ -9,6 +9,10 @@ With BASE, a device with a limit or a last day has BASE/info/<the same hash>.jso
 and its answers say what it has left: subscription-userinfo: upload=N; download=N; total=N; expire=EPOCH,
 without the fields it has no number for. Its setup page shows the same.
 
+/u/TOKEN -> the device's own page (with BASE): what it used each day and hour, what it has left, whether it's
+connected and why it's paused, from the same BASE/info file; no file, no page. Its subscription's answers name it
+(profile-web-page-url), which Hiddify shows.
+
 /p/TOKEN -> a one-time setup page, BASE/pages/<sha256 of TOKEN>.json (subinvite.py): GET shows a button,
 POST opens it. The first time leaves a mark in BASE/opened, the one thing written here; without a mark
 nothing is shown, so a folder that can't be written keeps the pages shut. While it's open,
@@ -30,6 +34,8 @@ PATH = re.compile(r"/s/([A-Za-z0-9_-]{43})(?:\?format=(links|clash))?")
 CLASH = re.compile(r"clash|mihomo|stash|shadowrocket|hiddify|meta", re.I)
 # (what chat apps add to a link's end doesn't matter)
 PAGE = re.compile(r"/p/([A-Za-z0-9_-]{43})(?:\?([!-~]{0,300}))?")
+OWN = re.compile(r"/u/([A-Za-z0-9_-]{43})(?:\?(?:lang=(en|zh)|[!-~]{0,300}))?")
+HOST = re.compile(r"(?:[A-Za-z0-9.-]{1,253}|\[[0-9A-Fa-f:.]{2,45}\])(?::[0-9]{1,5})?")
 ASKED = re.compile(r"(?:^|&)(?:lang=(en|zh)|file=(wireguard|openvpn|amneziawg))(?=&|$)")
 FILE = re.compile(r"[A-Za-z0-9_-]{1,15}\.(?:conf|ovpn)")
 BODY = 1024          # bytes a POST may have; the button's has none
@@ -53,6 +59,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/p/"):
             return self.setup_page(False)
+        if self.path.startswith("/u/"):
+            return self.own_page()
         m = PATH.fullmatch(self.path)
         body, left = None, None
         if m:
@@ -64,7 +72,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 left = INFO and subinvite.left(INFO, h)
             except OSError:
                 pass
-        self.answer(body, headers=(("subscription-userinfo", subinvite.header(left)),) if left else ())
+        headers = (("subscription-userinfo", subinvite.header(left)),) if left else ()
+        host = self.headers.get("Host", "")
+        if body is not None and INFO and HOST.fullmatch(host) and os.path.isfile(os.path.join(INFO, h + ".json")):
+            headers += (("profile-web-page-url", "https://%s/u/%s" % (host, m.group(1))),)
+        self.answer(body, headers=headers)
+
+    def own_page(self):
+        m = OWN.fullmatch(self.path)
+        body = None
+        if m and INFO:
+            lang = m.group(2) or language(self.headers.get("Accept-Language", ""))
+            body = subinvite.status(INFO, hashlib.sha256(m.group(1).encode()).hexdigest(), lang)
+        if body is None:
+            return self.answer(None)
+        self.answer(body.encode(), "text/html; charset=utf-8", subinvite.STATUS_HEADERS)
 
     def do_POST(self):
         if not self.path.startswith("/p/"):

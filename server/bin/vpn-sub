@@ -10,7 +10,8 @@
 #                                   gives every address the other one once there's a certificate for it.
 #                                   --accept-tos: you accept Let's Encrypt's terms; an account is made
 #   vpn-sub disable                 everything off and deleted, every link dead
-#   vpn-sub link NAME               the device's address (made on first use); 66: it has no links to put in it
+#   vpn-sub link NAME               the device's address (made on first use); 66: it has no links to put in it.
+#                                   The same with /u/ for /s/ is the device's own page: what it used and has left
 #   vpn-sub rotate NAME             a new address; the old one stops working
 #   vpn-sub invite NAME [--hours N] a setup page for the device, for N hours (1-168, default 24): the last
 #                                   line is its address. Press its button and it shows the device's
