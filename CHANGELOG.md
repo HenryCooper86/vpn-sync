@@ -1,5 +1,13 @@
 # Release notes
 
+## 1.9.6 (not released yet)
+
+- Subscriptions say what each device has left: a device with a data limit or a last day sends its app the usage,
+  the limit and the end date (the `subscription-userinfo` header), so Hiddify, Clash and mihomo apps, v2rayN and
+  sing-box based apps show how much data and how many days remain. Its setup page shows the same as a line and a
+  bar, in English and Chinese. A device with neither sends nothing new, and no device's numbers reach another's.
+  Servers show it once their tools are updated.
+
 ## 1.9.5 (10 December 2026)
 
 - The `vpn-sync` command and the Mac app no longer say a newer VPN Sync is out when it's already installed. They

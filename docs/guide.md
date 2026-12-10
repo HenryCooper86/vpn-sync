@@ -257,6 +257,10 @@ without sending anything. Apps that read Clash profiles also get Chinese sites g
   china-direct|global|streaming|status`): **China Direct** (as before), **Global VPN** or **Streaming & AI**.
   Domains that should always go direct are kept with `vpn-sync sub <server> bypass list|add DOMAIN|remove
   DOMAIN|clear`.
+- **What's left:** a device with a monthly or daily limit, or a last day, tells its app how much data and how
+  many days it has left (the `subscription-userinfo` header, which Hiddify, Clash and mihomo apps, v2rayN and
+  sing-box based apps show), and its setup page says it too, for example "3.2 GB of 10 GB left this month, last
+  day 31 December". The device's own limit counts, not its person's, and the numbers are at most a minute old.
 - Subscriptions are served over IPv6 too when the server's IPv6 is on.
 - **Several servers in one address** is for the terminal, as it gives the holder those servers too:
   `vpn-sync sub <server> push <device> <other server>`.
