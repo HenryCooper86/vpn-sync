@@ -1,5 +1,12 @@
 # Release notes
 
+## 1.9.5 (not released yet)
+
+- The `vpn-sync` command and the Mac app no longer say a newer VPN Sync is out when it's already installed. They
+  went by the server tools' version, which stays behind when a release changes only the apps: after 1.9.4,
+  `vpn-sync doctor` said "1.9.4 is out (this is 1.9.3)". `vpn-sync version` now says the command's own version, and
+  `doctor` names the server tools' version next to it.
+
 ## 1.9.4 (9 December 2026)
 
 - iPhone, Android, Windows and Linux: after **Install…** for security updates, the server's card shows what's true

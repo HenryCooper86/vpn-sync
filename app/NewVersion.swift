@@ -18,9 +18,11 @@ enum VersionCheck {
               let v = json["latest"] as? String, valid(v) else { return nil }
         return v
     }
+    /// This app's version, which is what a release brings; the server tools' (ServerTools.version) can be older.
+    static var mine: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ServerTools.version }
     /// v when it is newer than this app's version.
-    static func ifNewer(_ v: String?) -> String? {
-        guard let v, valid(v), ServerTools.state(v) == .newer else { return nil }
+    static func ifNewer(_ v: String?, mine: String = mine) -> String? {
+        guard let v, valid(v), ServerTools.state(v, mine: mine) == .newer else { return nil }
         return v
     }
 }
@@ -62,7 +64,7 @@ struct NewVersionNote: View {
         if let v = m.newVersion {
             HStack(spacing: 8) {
                 LucideIcon("arrow-up", size: 14).foregroundStyle(.secondary)
-                Text("VPN Sync \(v) is out (this is \(ServerTools.version)).").font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text("VPN Sync \(v) is out (this is \(VersionCheck.mine)).").font(.callout).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 Button("Release Page") { if let u = VersionCheck.page(v) { Outside.open(u) } }.controlSize(.small)
             }

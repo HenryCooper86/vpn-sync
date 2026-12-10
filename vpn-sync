@@ -364,6 +364,9 @@ CONFIG_DIR="${VPN_SYNC_CONFIG_DIR:-$HOME/.config/vpn-sync}"
 KNOWN_HOSTS="$CONFIG_DIR/known_hosts"
 KEYS_DIR="$CONFIG_DIR/keys"
 BUNDLE_DIR="${VPN_SYNC_BUNDLE:-$HOME/.local/share/vpn-sync/server}"
+# this command's version: the apps' (tests/test_version.py). The server tools it uploads have their own, in
+# $BUNDLE_DIR/lib/VERSION, which stays behind when a release changes only the apps and this command
+VPN_SYNC_VERSION="1.9.4"
 OVPN_CONNECT_PROFILES="$HOME/Library/Application Support/OpenVPN Connect/profiles"
 IPV4_RE='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
 HOST_RE='^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$'
@@ -4776,7 +4779,7 @@ update_cmd() {
 		return 0
 	fi
 	tool_run "$name" vpn-update "$sub${what:+ $what}"
-	if [ $JSON = 1 ]; then json_update "$name" "$(my_version)" <<< "$OUT"; return; fi
+	if [ $JSON = 1 ]; then json_update "$name" "$(tools_version)" <<< "$OUT"; return; fi
 	printf '%s\n' "$OUT"
 	awk -F'\t' '
 		$1=="REBOOT" && $2==1 { print "  needs a reboot to finish an update (vpn-sync reboot '"$name"')" }
@@ -5253,7 +5256,9 @@ split_cmd() {
 
 # ---------------------------------------------------------------- doctor, version, completion
 
-my_version() { # of this Mac's vpn-sync (the server tools it uploads carry it); nothing when they aren't there
+my_version() { printf '%s' "$VPN_SYNC_VERSION"; } # of this command, which is what a release brings
+
+tools_version() { # of the server tools this command uploads; nothing when they aren't there
 	local v=""
 	{ read -r v < "$BUNDLE_DIR/lib/VERSION"; } 2>/dev/null || true
 	if [[ "$v" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then printf '%s' "$v"; fi
@@ -5273,17 +5278,17 @@ latest_version() {
 HOW_TO_UPDATE="the app from that page, or brew upgrade vpn-sync, or git pull in VPN Sync's folder and then ./install-mac.sh, as you installed it"
 [ $IS_MAC -eq 1 ] || HOW_TO_UPDATE="git pull in VPN Sync's folder and then ./install-linux.sh, as you installed it"
 
-# version [--latest] [--json]: this Mac's version. --latest: and whether GitHub has a newer one (1 when it can't be asked).
-# --json: {"version"}, null when the server tools it carries aren't there; with --latest also latest, newer, url and error
+# version [--latest] [--json]: this command's version. --latest: and whether GitHub has a newer one (1 when it can't be asked).
+# --json: {"version", "tools"}, tools null when the server tools it carries aren't there; with --latest also latest, newer, url and error
 version_cmd() {
-	local v latest="" newer="" url="" err="" want=0 rc=0
+	local v tools latest="" newer="" url="" err="" want=0 rc=0
 	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
 	if [ "${1:-}" = --latest ]; then want=1; shift; fi
 	[ $# -eq 0 ] || die "usage: vpn-sync version [--latest] [--json]"
-	v=$(my_version)
+	v=$(my_version); tools=$(tools_version)
 	if [ $want = 1 ]; then
 		if latest=$(latest_version 6); then
-			if [ -n "$v" ] && newer_version "$latest" "$v"; then newer=true; url="$RELEASES/tag/v$latest"; elif [ -n "$v" ]; then newer=false; fi
+			if newer_version "$latest" "$v"; then newer=true; url="$RELEASES/tag/v$latest"; else newer=false; fi
 		else
 			latest=""; rc=1; err="couldn't ask GitHub for the newest version (is this Mac online?)"
 		fi
@@ -5291,22 +5296,21 @@ version_cmd() {
 	if [ $JSON = 1 ]; then
 		"$PYTHON" -I -c '
 import json, sys
-v, want, latest, newer, url, err = sys.argv[1:]
-d = {"version": v or None}
+v, tools, want, latest, newer, url, err = sys.argv[1:]
+d = {"version": v, "tools": tools or None}
 if want == "1": d.update({"latest": latest or None, "newer": {"true": True, "false": False}.get(newer), "url": url or None, "error": err or None})
-print(json.dumps(d, indent=2))' "$v" "$want" "$latest" "$newer" "$url" "$err"
+print(json.dumps(d, indent=2))' "$v" "$tools" "$want" "$latest" "$newer" "$url" "$err"
 		[ -z "$err" ] || info "vpn-sync: $err" >&2
 		return $rc
 	fi
-	echo "vpn-sync ${v:-of an unknown version (no server tools in $BUNDLE_DIR)}"
+	echo "vpn-sync $v"
 	[ $want = 1 ] || return 0
 	if [ -n "$err" ]; then info "vpn-sync: $err" >&2; return 1; fi
 	if [ "$newer" = true ]; then
 		info "  $latest is out (this is $v): $url"
 		info "  to update: $HOW_TO_UPDATE"
 	elif [ "$newer" = false ] && [ "$latest" = "$v" ]; then info "  this is the newest version"
-	elif [ "$newer" = false ]; then info "  this is newer than the newest release ($latest)"
-	else info "  the newest version is $latest"; fi
+	else info "  this is newer than the newest release ($latest)"; fi
 }
 
 DOC_BAD=0
@@ -5318,13 +5322,13 @@ doctor_mac() { # doctor_mac LIGHTSAIL-SERVERS
 	local mine theirs app="${VPN_SYNC_APP:-/Applications/VPN Sync.app}" dir latest
 	[ -f "$app/Contents/Info.plist" ] || [ -n "${VPN_SYNC_APP:-}" ] || [ ! -f "$HOME/Applications/VPN Sync.app/Contents/Info.plist" ] || app="$HOME/Applications/VPN Sync.app"
 	info "This Mac"
-	mine=$(my_version)
-	if [ -n "$mine" ]; then doc_ok "vpn-sync $mine"
-	else doc_bad "the server tools that vpn-sync uploads aren't in $BUNDLE_DIR: run ./install-mac.sh in VPN Sync's folder"; fi
+	mine=$(my_version); theirs=$(tools_version)
+	if [ -n "$theirs" ]; then doc_ok "vpn-sync $mine, with server tools $theirs"
+	else doc_bad "vpn-sync $mine, but the server tools it uploads aren't in $BUNDLE_DIR: run ./install-mac.sh in VPN Sync's folder"; fi
 	if [ -f "$app/Contents/Info.plist" ]; then
 		theirs=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null || true)
 		# (the app and the command go together by their first two numbers)
-		if [ -z "$mine" ] || [ "$(cut -d. -f1,2 <<< "$theirs")" = "$(cut -d. -f1,2 <<< "$mine")" ]; then doc_ok "the Mac app, ${theirs:-of an unknown version}"
+		if [ "$(cut -d. -f1,2 <<< "$theirs")" = "$(cut -d. -f1,2 <<< "$mine")" ]; then doc_ok "the Mac app, ${theirs:-of an unknown version}"
 		else doc_bad "the Mac app is $theirs and this command $mine: run ./install-mac.sh again, which installs both"; fi
 	else
 		doc_note "the Mac app isn't in /Applications (the command works without it)"
@@ -5347,17 +5351,17 @@ doctor_mac() { # doctor_mac LIGHTSAIL-SERVERS
 		else doc_note "no $(prov_label "$p") token: vpn-sync cloud can't stop, start or snapshot a server there, nor change its firewall (vpn-sync cloud token set $p)"; fi
 	done
 	# a newer VPN Sync: asked of GitHub, for 3 seconds at most; not at all when the app's switch is off, and nothing is said when it can't be asked
-	if [ -n "$mine" ] && [ -z "${VPNSYNC_NO_LATEST:-}" ] && latest=$(latest_version 3) && newer_version "$latest" "$mine"; then
+	if [ -z "${VPNSYNC_NO_LATEST:-}" ] && latest=$(latest_version 3) && newer_version "$latest" "$mine"; then
 		doc_note "vpn-sync $latest is out (this is $mine): $RELEASES/tag/v$latest (to update: $HOW_TO_UPDATE)"
 	fi
 }
 
 doctor_linux() { # doctor_linux LIGHTSAIL-SERVERS CLOUDS: as doctor_mac, for a Linux computer
-	local mine dir latest p t
+	local mine theirs dir latest p t
 	info "This computer"
-	mine=$(my_version)
-	if [ -n "$mine" ]; then doc_ok "vpn-sync $mine"
-	else doc_bad "the server tools that vpn-sync uploads aren't in $BUNDLE_DIR: run ./install-linux.sh in VPN Sync's folder"; fi
+	mine=$(my_version); theirs=$(tools_version)
+	if [ -n "$theirs" ]; then doc_ok "vpn-sync $mine, with server tools $theirs"
+	else doc_bad "vpn-sync $mine, but the server tools it uploads aren't in $BUNDLE_DIR: run ./install-linux.sh in VPN Sync's folder"; fi
 	dir=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P || true)
 	case ":$PATH:" in
 		*":$dir:"*|*":$HOME/.local/bin:"*) ;;
@@ -5386,7 +5390,7 @@ doctor_linux() { # doctor_linux LIGHTSAIL-SERVERS CLOUDS: as doctor_mac, for a L
 		else doc_note "no $(prov_label "$p") token: vpn-sync cloud can't stop, start or snapshot a server there, nor change its firewall (vpn-sync cloud token set $p)"; fi
 	done
 	if [ -f "$(backups_agent_file)" ]; then doc_ok "backups every hour, by a systemd timer"; fi
-	if [ -n "$mine" ] && [ -z "${VPNSYNC_NO_LATEST:-}" ] && latest=$(latest_version 3) && newer_version "$latest" "$mine"; then
+	if [ -z "${VPNSYNC_NO_LATEST:-}" ] && latest=$(latest_version 3) && newer_version "$latest" "$mine"; then
 		doc_note "vpn-sync $latest is out (this is $mine): $RELEASES/tag/v$latest (to update: $HOW_TO_UPDATE)"
 	fi
 }
@@ -5579,7 +5583,7 @@ doctor_cmd() {
 		case "$p" in "") ;; lightsail) regions=$((regions + 1)) ;; *) case " $clouds " in *" $p "*) ;; *) clouds="$clouds $p" ;; esac ;; esac
 	done
 	if [ $IS_MAC -eq 1 ]; then doctor_mac $regions "$clouds"; else doctor_linux $regions "$clouds"; fi; bad=$DOC_BAD
-	mine=$(my_version)
+	mine=$(tools_version)
 	LIST=()
 	if [ $# -gt 0 ] || ls "$CONFIG_DIR"/*.conf >/dev/null 2>&1; then server_names "$@"; fi
 	[ ${#LIST[@]} -gt 0 ] || doc_note "no servers yet: vpn-sync server add NAME --host ADDRESS --key FILE.pem"
