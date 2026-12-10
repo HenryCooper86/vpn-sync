@@ -631,7 +631,7 @@ S = {
     "spec": ("Internet hours", "上网时段"),
     "everyday": ("Every day", "每天"),
     "foot": ("Times are %s. The page updates every minute.", "时间为 %s。页面每分钟更新。"),
-    "secret": ("This page's address works like a password for the VPN. Don't pass it on.", "这个页面的地址相当于 VPN 的密码，请不要转给别人。"),
+    "secret": ("Keep this page's address to yourself: it shows this device's use. It doesn't open the VPN.", "请不要把这个页面的地址转给别人：上面有这台设备的用量。它不能用来连接 VPN。"),
 }
 
 

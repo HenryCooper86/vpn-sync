@@ -560,7 +560,7 @@ class DevicePage(unittest.TestCase):
         self.assertIn("Paused: it&#x27;s outside its internet hours. Internet again today at 16:00.", body)
         self.assertIn("8.8 GB of 10 GB left this month", body)
         self.assertIn("The limit starts again on 1 January.", body)
-        self.assertIn("<li>Mon–Fri 16:00–21:30</li>", body); self.assertIn("Times are UTC+9.", body)
+        self.assertIn("<li>Mon–Fri 16:00–21:30</li>", body); self.assertIn("Times are UTC+9.", body); self.assertIn("It doesn&#x27;t open the VPN.", body)
         self.assertIn('title="1 Dec: 950 MB"', body)
         at10 = subinvite.Status(subinvite.good(self.record("mine")), "en", self.at).page()          # (the hours so far: on the test's own clock)
         self.assertIn('title="09:00: 105 MB"', at10); self.assertIn('title="10:00: 0 B"', at10); self.assertNotIn('"11:00', at10)
