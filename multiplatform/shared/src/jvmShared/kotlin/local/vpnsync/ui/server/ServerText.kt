@@ -139,17 +139,12 @@ internal fun confirmMessage(a: ServiceAction, store: Store, name: String, live: 
     if (a.vpn == "instance") {
         val p = store.provider(name) ?: CloudProvider.lightsail
         val label = p.label
-        // DigitalOcean's firewall isn't touched (its rules don't say who added them); the others' only where VPN Sync may
-        val fw = if (p == CloudProvider.digitalocean) tr("The DigitalOcean firewall is left as it is.")
-        else tr("Its VPN ports are closed in the %@ firewall while it's stopped and opened again when you start it, where this app may change that firewall; SSH stays open.", label)
         val down = if (p == CloudProvider.lightsail) tr("The Lightsail instance shuts down: every device is disconnected until you start it again.")
         else tr("The %@ server shuts down: every device is disconnected until you start it again.", label)
-        if (p.keepsAddress) return sentences(down, fw)
+        if (p.keepsAddress) return down
         val keeps = store.instances[name]?.staticIP == true || live.lastCheck?.host != null
-        return sentences(
-            if (keeps) down
-            else tr("The Lightsail instance shuts down: every device is disconnected until you start it again. Without a static IP it gets a new address when it starts; phones and TVs then need their WireGuard profiles again."),
-            fw)
+        return if (keeps) down
+            else tr("The Lightsail instance shuts down: every device is disconnected until you start it again. Without a static IP it gets a new address when it starts; phones and TVs then need their WireGuard profiles again.")
     }
     return when (a.action) {
         "reboot" -> tr("Every device is disconnected for about a minute.")

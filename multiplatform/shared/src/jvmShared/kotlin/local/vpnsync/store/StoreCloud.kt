@@ -1,9 +1,9 @@
 package local.vpnsync.store
 
 // A server at its cloud provider (Store.swift's "the provider" and "the provider's firewall"): its state, Stop and
-// Start, the month's data allowance, and the VPN ports in its firewall, with the same care the command takes: only a
-// rule VPN Sync added is taken away, what's taken away is remembered (closedPorts.<server>) and opened again on start,
-// and a firewall that guards other servers too is left alone. Never in demo mode.
+// Start, the month's data allowance, and the VPN ports in its firewall, with the same care the command takes. A stop
+// leaves the firewall as it is; a start opens again what an older version closed at a stop (closedPorts.<server>), and a
+// firewall that guards other servers too is left alone. Never in demo mode.
 
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
@@ -131,8 +131,8 @@ suspend fun Store.refreshAllowance(name: String): Unit = withContext(main) {
 
 /**
  * Stops or starts the server at its provider; starting waits until it's running, then reconnects the live view.
- * Stopping closes the server's VPN ports in the provider's firewall where the app may (SSH stays open) and starting
- * opens them again. Returns what happened in the firewall, as sentences; throws when the server isn't running in the end.
+ * A stop leaves the provider's firewall as it is; a start opens again the VPN ports an older version closed at a stop.
+ * Returns what happened in the firewall, as sentences; throws when the server isn't running in the end.
  */
 suspend fun Store.power(name: String, start: Boolean): List<String> = withContext(main) {
     val c = cloud(name) ?: return@withContext emptyList()
@@ -156,9 +156,7 @@ suspend fun Store.power(name: String, start: Boolean): List<String> = withContex
         delay(20.seconds)        // the VPNs and SSH need a moment
         live[name]?.restart()
     } else {
-        val plan = portsToClose(name, c, notes)
         withContext(io) { c.stop() }
-        notes += closePorts(plan, name, c)
         instances[name] = CloudInstance("stopping", null, instances[name]?.staticIP ?: false)
         live[name]?.stop()
         disconnect(name)
@@ -209,62 +207,6 @@ fun narrowedNote(p: CloudProvider, f: CloudFirewall, port: ServerPort): String {
 fun sharedRule(p: ServerPort, provider: CloudProvider, fws: List<CloudFirewall>): CloudFirewall? {
     if (provider != CloudProvider.hetzner && provider != CloudProvider.vultr) return null
     return fws.firstOrNull { f -> f.others.isNotEmpty() && f.rules.any { it.isExactly(p) && it.ours == true } }
-}
-
-private data class Planned(val firewall: CloudFirewall, val rule: PortRule)
-
-/**
- * The firewall rules for exactly one VPN port each (and the firewall they are in) that may be taken away; rules wider
- * than that, and firewalls the app may not change, are left alone.
- */
-private suspend fun Store.portsToClose(name: String, c: CloudServer, notes: MutableList<String>): List<Planned> {
-    if (c.provider == CloudProvider.digitalocean) {
-        notes += tr("The DigitalOcean firewall is left as it is: this app can't tell which of its rules VPN Sync added.")
-        return emptyList()
-    }
-    val ports = vpnPorts(name)
-    if (ports.isEmpty()) return emptyList()
-    return try {
-        val fws = withContext(io) { c.firewalls() }
-        val plan = mutableListOf<Planned>()
-        val shared = mutableListOf<CloudFirewall>()
-        for (p in ports) {
-            val mine = FirewallPlan.closable(p, c.provider, fws)
-            for (m in mine) if (plan.none { it.firewall.id == m.firewall.id && it.rule == m.rule }) plan += Planned(m.firewall, m.rule)
-            if (mine.isEmpty()) sharedRule(p, c.provider, fws)?.let { f -> if (shared.none { it.id == f.id }) shared += f }
-        }
-        for (f in shared) notes += sharedFirewallNote(c.provider, f)
-        plan
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        notes += tr("The %@ firewall is left as it is: %@", c.provider.label, said(e))
-        emptyList()
-    }
-}
-
-private suspend fun Store.closePorts(plan: List<Planned>, name: String, c: CloudServer): List<String> {
-    if (plan.isEmpty()) return emptyList()
-    val label = c.provider.label
-    // remembered first (with its firewall): a rule closed but not remembered would stay closed after a start
-    val rules = plan.map { it.rule.copy(firewall = it.firewall.id) }
-    val saved = closedRules(name)
-    saveClosed(saved + rules.filter { it !in saved }, name)
-    val closed = mutableListOf<String>()
-    val failed = mutableListOf<String>()
-    for ((f, r) in plan) {
-        try { withContext(io) { c.close(r, f) }; closed += r.label }
-        catch (e: CancellationException) { throw e }
-        catch (_: Exception) { failed += r.label }
-    }
-    val notes = mutableListOf<String>()
-    if (closed.isNotEmpty()) notes += tr("Its VPN ports are closed in the %@ firewall until it starts again: %@. SSH stays open.", label, closed.joinToString(listSep))
-    if (failed.isNotEmpty()) {
-        notes += if (c.provider == CloudProvider.lightsail)
-            tr("Couldn't close %@ in the Lightsail firewall. Check the key's policy (VPN Sync on the Mac: Settings → Cloud).", failed.joinToString(listSep))
-        else tr("Couldn't close %@ in the %@ firewall. Check the token's permissions (VPN Sync on the Mac: Settings → Cloud).", failed.joinToString(listSep), label)
-    }
-    return notes
 }
 
 private data class Opening(val firewall: CloudFirewall, val rule: PortRule, val note: String)

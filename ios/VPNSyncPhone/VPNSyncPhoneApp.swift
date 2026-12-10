@@ -133,8 +133,17 @@ struct ToastOverlay: ViewModifier {
         content
             .overlay(alignment: .bottom) {
                 if let t = store.toast {
-                    Text(t).font(.subheadline).multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .top, spacing: 10) {
+                        Text(t).font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button { store.toast = nil } label: {
+                            Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                                .frame(width: 28, height: 28).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Close"))
+                    }
                         .banner().padding(.horizontal, 20).padding(.bottom, 12)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .onTapGesture { store.toast = nil }

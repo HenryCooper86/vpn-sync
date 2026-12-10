@@ -228,10 +228,8 @@ final class Model: ObservableObject {
     @Published var reportTarget: ReportTarget?
     /// Check Setup or Command History (the Tools menu)
     @Published var toolSheet: ToolSheet?
-    /// What stopping a server, or giving it a static IP, would do at its provider (vpn-sync aws|cloud … --dry-run), for the question
+    /// What giving a server a static IP would do at Lightsail (vpn-sync aws static-ip … --dry-run), for the question
     @Published var servicePlan: String?
-    /// The provider's firewalls that a stop would change and that guard other servers too: the question asks about them
-    @Published var serviceShared: [SharedFirewall] = []
     @Published var subscriptionTarget: SubscriptionTarget?
     @Published var lostDeviceTarget: SubscriptionTarget?
     /// A device's or a server's sheet: label, person, speed cap… (DeviceSettings.swift)
@@ -1463,13 +1461,6 @@ struct ContentView: View {
             Button(a.vpn == "staticip" ? "Make IP Static" : a.vpn == "instance" ? (a.action == "restart" ? "Restart Server" : "Stop Server") : a.action == "reboot" ? "Reboot" : a.action == "stop" ? "Stop" : "Restart", role: .destructive) {
                 Task { await m.runService(a) }
             }
-            // a firewall that guards other servers too: closing its ports there is a yes of its own, for those named here
-            // (VPNSYNC_FW_OK)
-            if a.vpn == "instance", a.action == "stop", !m.serviceShared.isEmpty {
-                Button("Stop and Close Ports for All", role: .destructive) {
-                    Task { await m.runService(ServiceAction(server: a.server, vpn: "instance", action: "stop-all")) }
-                }
-            }
             Button("Cancel", role: .cancel) {}
         } message: { a in
             Text(serviceMessage(a))
@@ -1531,14 +1522,8 @@ struct ContentView: View {
 
     private func serviceMessage(_ a: ServiceAction) -> String {
         let text = serviceText(a)
-        guard a.vpn == "instance" && a.action == "stop" || a.vpn == "staticip", let plan = m.servicePlan else { return text }
-        var out = text + "\n\n" + String(localized: "Asked of \(m.providerLabel(a.server)) just now: \(plan).")
-        if a.vpn == "instance" {
-            for f in m.serviceShared {
-                out += "\n\n" + String(localized: "The \(m.providerLabel(a.server)) firewall “\(f.name)” guards other servers too: \(f.others). Stop Server leaves its VPN ports open there; Stop and Close Ports for All closes them for those servers as well.")
-            }
-        }
-        return out
+        guard a.vpn == "staticip", let plan = m.servicePlan else { return text }
+        return text + "\n\n" + String(localized: "Asked of \(m.providerLabel(a.server)) just now: \(plan).")
     }
 
     /// What a new address after a start means for the devices: with dynamic DNS (vpn-sync keeps its name next to the
@@ -1560,8 +1545,7 @@ struct ContentView: View {
         }
         if a.vpn == "instance", !m.isLightsail(a.server) {
             let label = m.providerLabel(a.server)
-            let fw = String(localized: "The VPN ports VPN Sync opened in the \(label) firewall are closed while it's stopped and opened again when you start it; SSH stays open.")
-            return String(localized: "The \(label) server is shut down: every device is disconnected, and nothing reconnects until you start it again (Power → Start Server). Its address stays the same. \(mac)") + " " + fw
+            return String(localized: "The \(label) server is shut down: every device is disconnected, and nothing reconnects until you start it again (Power → Start Server). Its address stays the same. \(mac)")
         }
         if a.vpn == "instance", a.action == "restart" {
             let ip = m.instanceStates[a.server]?.staticIP == true
@@ -1574,8 +1558,7 @@ struct ContentView: View {
             let ip = st?.staticIP == true
                 ? String(localized: "Its static IP stays the same.")
                 : newAddressText(a.server)
-            let fw = String(localized: "Its VPN ports are closed in the Lightsail firewall while it's stopped and opened again when you start it; SSH stays open.")
-            return String(localized: "The Lightsail instance is shut down: every device is disconnected, and nothing reconnects until you start it again (Power → Start Server). \(ip) \(mac)") + " " + fw
+            return String(localized: "The Lightsail instance is shut down: every device is disconnected, and nothing reconnects until you start it again (Power → Start Server). \(ip) \(mac)")
         }
         if m.addons.contains(where: { $0.id == a.vpn && !$0.isVPN }) {
             return a.action == "stop" ? String(localized: "\(a.vpnLabel) stops until you start it again, or the server reboots. The VPNs go on.")
@@ -1748,16 +1731,24 @@ struct ContentView: View {
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                 .glassPanel(16, tint: .orange)
         case .failed(let msg):
-            VStack(alignment: .leading, spacing: 4) {
-                Text(msg).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-                ForEach(m.notices, id: \.self) { Text($0).font(.callout) }
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(msg).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                    ForEach(m.notices, id: \.self) { Text($0).font(.callout).fixedSize(horizontal: false, vertical: true) }
+                }
+                Spacer(minLength: 0)
+                CloseNoticeButton { m.status = .idle; m.notices = [] }
             }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
             .glassPanel(16, tint: .red)
         default:
             if !m.notices.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(m.notices, id: \.self) { Text($0).font(.callout) }
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(m.notices, id: \.self) { Text($0).font(.callout).fixedSize(horizontal: false, vertical: true) }
+                    }
+                    Spacer(minLength: 0)
+                    CloseNoticeButton { m.notices = [] }
                 }
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                 .glassPanel(16, tint: theme.online)

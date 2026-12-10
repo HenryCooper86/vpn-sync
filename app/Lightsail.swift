@@ -1,11 +1,10 @@
 // Stopping and starting a server at its provider: on Lightsail with vpn-sync aws state | stop | start (a key that
 // may call lightsail:StopInstance and lightsail:StartInstance), on Hetzner, DigitalOcean and Vultr with vpn-sync
-// cloud state | stop | start | restart (the provider's token). Both are saved in Settings → Cloud. Stopping also
-// closes the VPN ports VPN Sync opened in the provider's firewall and starting opens them again (SSH stays open),
-// which on Lightsail needs GetInstancePortStates, OpenInstancePublicPorts and CloseInstancePublicPorts, the same as
-// Change Ports. A firewall that guards other servers too is changed only after a question that names them
-// (SharedFirewall). A Lightsail server without a static IP comes back with a new address: VPN Sync looks it up and
-// resyncs. The other three keep their address.
+// cloud state | stop | start | restart (the provider's token). Both are saved in Settings → Cloud. A stop leaves the
+// provider's firewall as it is; a start opens again the VPN ports an older VPN Sync closed at a stop (on Lightsail
+// that needs GetInstancePortStates and OpenInstancePublicPorts, as Change Ports does). A firewall that guards other
+// servers too isn't opened without a question that names them (SharedFirewall). A Lightsail server without a static
+// IP comes back with a new address: VPN Sync looks it up and resyncs. The other three keep their address.
 import SwiftUI
 import AppKit
 import os
@@ -83,24 +82,20 @@ extension Model {
         await backAgain(s, fw: [])
     }
 
-    /// What a stop or start did in the provider's firewall, as notices.
-    private func portNotices(_ s: String, _ out: String, start: Bool) -> [String] {
+    /// What a start did in the provider's firewall (ports an older VPN Sync closed at a stop), as notices.
+    private func portNotices(_ s: String, _ out: String) -> [String] {
         let kv = parseKV(out), label = providerLabel(s)
         var n: [String] = []
-        if let c = kv["PORTS_CLOSED"] { n.append(String(localized: "Its VPN ports are closed in the \(label) firewall until it starts again: \(c). SSH stays open.")) }
         if let o = kv["PORTS_OPENED"] { n.append(String(localized: "Its VPN ports are open again in the \(label) firewall: \(o).")) }
         for f in SharedFirewall.parse(out) {
-            n.append(start ? String(localized: "The \(label) firewall “\(f.name)” guards other servers too (\(f.others)), so VPN Sync didn't open its ports there. Ports → Allow Them in the \(label) Firewall asks first.")
-                           : String(localized: "The \(label) firewall “\(f.name)” guards other servers too (\(f.others)), so its ports there were left open."))
+            n.append(String(localized: "The \(label) firewall “\(f.name)” guards other servers too (\(f.others)), so VPN Sync didn't open its ports there. Ports → Allow Them in the \(label) Firewall asks first."))
         }
         if let f = kv["PORTS_FAILED"] {
-            Log.lightsail.error("the firewall of a server couldn't be changed on \(start ? "start" : "stop", privacy: .public): \(f, privacy: .public)")
+            Log.lightsail.error("the firewall of a server couldn't be changed on start: \(f, privacy: .public)")
             if isLightsail(s) {
-                n.append(start ? String(localized: "Couldn't open \(f) in the Lightsail firewall. Open them on the instance's Networking tab, or check the key's policy in Settings → Cloud.")
-                               : String(localized: "Couldn't close \(f) in the Lightsail firewall. Check the key's policy in Settings → Cloud."))
+                n.append(String(localized: "Couldn't open \(f) in the Lightsail firewall. Open them on the instance's Networking tab, or check the key's policy in Settings → Cloud."))
             } else if SharedFirewall.parse(out).isEmpty {
-                n.append(start ? String(localized: "Couldn't open \(f) in the \(label) firewall. Open them in \(label)'s console, or check what the token may do in Settings → Cloud.")
-                               : String(localized: "Couldn't close \(f) in the \(label) firewall. Check what the token may do in Settings → Cloud."))
+                n.append(String(localized: "Couldn't open \(f) in the \(label) firewall. Open them in \(label)'s console, or check what the token may do in Settings → Cloud."))
             }
         }
         return n
@@ -128,9 +123,8 @@ extension Model {
 
     /// Stops or starts a server at its provider. Starting waits until it's running and reachable again,
     /// then resyncs (a new IP is found and the profiles updated) and reconnects live monitoring.
-    /// `fwOK`: the firewalls that guard other servers too that the stop's question named and got a yes for
-    /// (VPNSYNC_FW_OK: those only, never one it didn't name).
-    func powerServer(_ s: String, start: Bool, keepPorts: Bool = false, fwOK: [String] = []) async {
+    /// A stop leaves the provider's firewall as it is.
+    func powerServer(_ s: String, start: Bool, keepPorts: Bool = false) async {
         let lightsail = isLightsail(s)
         if start {
             instanceStates[s] = InstanceState(state: "pending", ip: nil, staticIP: instanceStates[s]?.staticIP ?? !lightsail)
@@ -143,19 +137,19 @@ extension Model {
                 return
             }
             await refreshInstanceState(s)
-            let fw = portNotices(s, out, start: true)
+            let fw = portNotices(s, out)
             notices = [String(localized: "\(s) is running again. Waiting for it to finish booting…")] + fw
             await backAgain(s, fw: fw)
         } else {
             let args = lightsail ? ["aws", "stop", s] : ["cloud", "stop", s]
-            let (code, out) = await cli(args, label: String(localized: "Stopping \(s)…"), fwOK: fwOK)
+            let (code, out) = await cli(args, label: String(localized: "Stopping \(s)…"))
             guard code == 0 else {
                 Log.lightsail.error("stop of \(s, privacy: .private) failed, exit \(code, privacy: .public)")
                 setFailed(code, String(localized: "Stop failed: \(lastLines(out, 2).replacingOccurrences(of: "vpn-sync: ", with: ""))"))
                 return
             }
             instanceStates[s] = InstanceState(state: "stopping", ip: nil, staticIP: instanceStates[s]?.staticIP ?? !lightsail)
-            notices = [String(localized: "\(s) is stopping. Every device is disconnected until you start it again.")] + portNotices(s, out, start: false)
+            notices = [String(localized: "\(s) is stopping. Every device is disconnected until you start it again.")]
             // follow it until the provider says stopped
             Task { @MainActor in
                 for _ in 0..<24 {

@@ -208,6 +208,16 @@ struct ReachRows: View {
     }
 }
 
+/// The small × that closes a notice (what it said comes back only when it's true again).
+struct CloseNoticeButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) { LucideIcon("x", size: 12).padding(4).contentShape(Rectangle()) }
+            .buttonStyle(.plain).foregroundStyle(.secondary)
+            .help("Close").accessibilityLabel(Text("Close"))
+    }
+}
+
 /// Above the device list when a VPN port doesn't answer from this network.
 struct ReachBanner: View {
     @EnvironmentObject var m: Model
@@ -226,6 +236,7 @@ struct ReachBanner: View {
                 }
                 Spacer()
                 Button("Check Again") { Task { await m.checkReach(server) } }
+                CloseNoticeButton { m.reachAlerted[server] = nil }
             }
             .padding(12)
             .glassPanel(16)

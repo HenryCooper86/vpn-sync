@@ -64,7 +64,6 @@ Start, stop or restart|Power;choose:Restart All VPNs…;Restart	vpn-sync service
 Start, stop or restart|Power;choose:Stop All VPNs…;Stop	vpn-sync service Tokyo all stop
 Start, stop or restart|Power;choose:AdGuard Home: running > Restart AdGuard Home…;Restart	vpn-sync service Tokyo adguard restart
 Start, stop or restart|Power;choose:Reboot Server…;Reboot	vpn-sync reboot Tokyo
-Start, stop or restart|Power;choose:Stop Server…	vpn-sync aws stop Tokyo --dry-run
 Start, stop or restart|Power;choose:Stop Server…;Stop Server	vpn-sync aws stop Tokyo
 OpenVPN running since|OpenVPN;choose:Restart OpenVPN…;Restart	vpn-sync service Tokyo openvpn restart
 Add a VPN or service;Install	vpn-sync addon Tokyo install amneziawg

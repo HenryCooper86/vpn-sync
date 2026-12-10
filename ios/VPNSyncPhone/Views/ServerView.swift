@@ -597,18 +597,14 @@ struct ServerView: View {
         if confirm?.vpn == "instance" {
             let p = store.provider(of: name) ?? .lightsail
             let label = p.label
-            // DigitalOcean's firewall isn't touched (its rules don't say who added them); the others' only where VPN Sync may
-            let fw = p == .digitalocean
-                ? String(localized: "The DigitalOcean firewall is left as it is.")
-                : String(localized: "Its VPN ports are closed in the \(label) firewall while it's stopped and opened again when you start it, where this iPhone may change that firewall; SSH stays open.")
             // (with dynamic DNS, devices whose profiles have the name follow a new address)
             let down = p == .lightsail
                 ? String(localized: "The Lightsail instance shuts down: every device is disconnected until you start it again.")
                 : String(localized: "The \(label) server shuts down: every device is disconnected until you start it again.")
-            if p.keepsAddress { return sentences(down, fw) }
-            return sentences(store.instances[name]?.staticIP == true || live.lastCheck?.host != nil
+            if p.keepsAddress { return down }
+            return store.instances[name]?.staticIP == true || live.lastCheck?.host != nil
                 ? down
-                : String(localized: "The Lightsail instance shuts down: every device is disconnected until you start it again. Without a static IP it gets a new address when it starts; phones and TVs then need their WireGuard profiles again."), fw)
+                : String(localized: "The Lightsail instance shuts down: every device is disconnected until you start it again. Without a static IP it gets a new address when it starts; phones and TVs then need their WireGuard profiles again.")
         }
         return confirm?.action == "reboot" ? String(localized: "Every device is disconnected for about a minute.")
             : confirm?.action == "stop" ? String(localized: "Devices on it are disconnected and can't connect until you start it again.")
