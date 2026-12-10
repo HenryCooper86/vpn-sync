@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
 """One-time setup pages: what's on them, and how long each one works (vpn-sub and subserve use this).
 
-  subinvite.py render OUT NAME SERVER SECONDS|keep [KIND LABEL FILE]... < subscription address
+  subinvite.py render OUT NAME SERVER SECONDS|keep [--info HASH] [KIND LABEL FILE]... < subscription address
         writes a device's page. KIND: wireguard, openvpn, amneziawg (a profile) or link (LABEL names
-        it). The address may be empty. "keep": as long as OUT itself still works. 66: nothing to show
+        it). The address may be empty. "keep": as long as OUT itself still works. 66: nothing to show.
+        HASH: its subscription token's, for what it has left
   subinvite.py list PAGES OPENED
         <hash> <name> <expires epoch> <first opened epoch | 0> of each page that still works
+  subinvite.py userinfo INFO TOKENS < vpn-usage report
+        what each device has left, for its subscription's subscription-userinfo header and its page:
+        INFO/<sha256 of its token>.json, for a device with a limit or a last day; the others' go.
+        Each file has its own device's numbers and nothing else
 
 A page is one file, PAGES/<sha256 of its token>.json: the two texts (the button, and what it opens) in
 both languages, the profiles to download, and when it was made. The token isn't in it: the pages'
-links are relative ("?file=wireguard"). Names, links and addresses are escaped, and no link is ever
+links are relative ("?file=wireguard"). What the device has left is filled in when the page is served,
+from INFO (the page names its file). Names, links and addresses are escaped, and no link is ever
 made from them, but for the one into Hiddify, made from a subscription address only when it's one of
 ours (https://HOST:PORT/s/TOKEN).
 """
@@ -85,6 +91,101 @@ def works(p, first):
     return bool(p) and (first is None or age(first) < WINDOW)
 
 
+# ---- what a device has left: root writes it from vpn-usage's numbers, the file server reads it
+# Its own limit counts (of the day or the month, whichever has less left), and its last day or its
+# person's, whichever is earlier, as vpn-usage pauses it. A person's limit isn't in it: that would
+# tell how much the person's other devices used.
+DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+FIELDS = ("upload", "download", "total", "expire")          # (upload: from the device)
+
+
+def userinfo(info, tokens, report):
+    """INFO/<hash>.json for each device with a limit or a last day; the others' go. A report that
+    isn't whole (no USAGEAT first) changes nothing: 65."""
+    rows = [line.rstrip("\n").split("\t") for line in report]
+    if not rows or rows[0][0] != "USAGEAT":
+        return 65
+    usage, limit, last, person, plast = {}, {}, {}, {}, {}
+    for r in rows[1:]:
+        try:
+            if r[0] == "USAGE" and len(r) >= 6: usage[r[1]] = [int(x) for x in r[2:6]]
+            elif r[0] == "LIMIT": limit[r[1]] = (int(r[2]), int(r[3]))
+            elif r[0] == "EXPIRY" and DAY.fullmatch(r[2]): last[r[1]] = r[2]
+            elif r[0] == "PERSON": person[r[1]] = r[2]
+            elif r[0] == "PEXPIRY" and DAY.fullmatch(r[2]): plast[r[1]] = r[2]
+        except (IndexError, ValueError):
+            continue
+
+    def left(n):
+        td, tu, md, mu = usage.get(n, (0, 0, 0, 0))
+        daily, monthly = limit.get(n, (0, 0))
+        days = [d for d in (last.get(n), plast.get(person.get(n))) if d]
+        ways = [(monthly - md - mu, 0, "month", mu, md, monthly)] if monthly > 0 else []
+        if daily > 0: ways.append((daily - td - tu, 1, "day", tu, td, daily))
+        if not ways and not days: return None
+        _, _, period, up, down, total = min(ways) if ways else (0, 0, "month", mu, md, 0)
+        r = {"upload": up, "download": down, "period": period}
+        if total: r["total"] = total
+        if days:
+            r["day"] = min(days)
+            y, m, d = map(int, r["day"].split("-"))
+            r["expire"] = int(time.mktime((y, m, d + 1, 0, 0, 0, 0, 0, -1)))          # when that day is over, in TZ
+        return r
+
+    want = {}
+    try:
+        with open(tokens) as f:
+            for line in f:
+                n, _, t = line.rstrip("\n").partition("\t")
+                r = left(n) if n and t else None
+                if r: want[hashlib.sha256(t.encode()).hexdigest()] = json.dumps(r, sort_keys=True)
+    except FileNotFoundError:          # no device has an address yet
+        pass
+    rc = 0
+    for f in os.listdir(info):
+        if f[-5:] != ".json" or f[:-5] not in want:
+            try: os.unlink(os.path.join(info, f))
+            except OSError: pass
+    for h, text in want.items():
+        path = os.path.join(info, h + ".json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                if f.read() == text: continue
+        except OSError:
+            pass
+        tmp = os.path.join(info, ".new-%d-%s" % (os.getpid(), h))
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                os.fchmod(fd, 0o640)          # (its group is its folder's)
+                f.write(text)
+            os.replace(tmp, path)
+        except OSError:          # (the folder went: subscriptions were turned off)
+            rc = 1
+    return rc
+
+
+def left(info, h):
+    """What the device whose token has this hash has left, or None."""
+    if not info or not isinstance(h, str) or not HASH.fullmatch(h):
+        return None
+    try:
+        with open(os.path.join(info, h + ".json"), encoding="utf-8") as f: r = json.load(f)
+        out = {k: r[k] for k in FIELDS if k in r}
+        if not {"upload", "download"} <= out.keys() or not all(type(v) is int and 0 <= v < 10 ** 18 for v in out.values()):
+            return None
+        out["period"] = "day" if r.get("period") == "day" else "month"
+        if isinstance(r.get("day"), str) and DAY.fullmatch(r["day"]): out["day"] = r["day"]
+        return out
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def header(r):
+    """The subscription-userinfo header's value."""
+    return "; ".join("%s=%d" % (k, r[k]) for k in FIELDS if k in r)
+
+
 # ---- what's on it
 STYLE = """
 :root{color-scheme:light dark;--bg:#f4f5f2;--card:#fff;--ink:#1a211d;--soft:#57615b;--line:#dde1dc;--go:#0b6b4a;--on:#fff;--tint:#e6f1ec}
@@ -111,6 +212,7 @@ section{background:var(--card);border:1px solid var(--line);border-radius:16px;p
 figure{margin:16px 0;text-align:center}
 figure img{width:260px;max-width:100%;height:auto;background:#fff;border:8px solid #fff;border-radius:12px;image-rendering:pixelated}
 figcaption{color:var(--soft);font-size:15px;margin-top:6px}
+progress{display:block;width:100%;height:10px;margin:8px 0 0;accent-color:var(--go)}
 code{display:block;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;word-break:break-all;-webkit-user-select:all;user-select:all}
 details{border-top:1px solid var(--line)}
 details:last-child{border-bottom:1px solid var(--line)}
@@ -243,7 +345,14 @@ T = {
     "qr": ("QR code", "二维码"),
     "sub": ("Subscription", "订阅地址"),
     "this": ("This device", "当前设备"),
+    "leftmonth": ("%s of %s left this month", "本月还剩 %s（共 %s）"),
+    "leftday": ("%s of %s left today", "今天还剩 %s（共 %s）"),
+    "lastday": ("last day %s", "最后一天是%s"),
+    "lastonly": ("Last day: %s", "最后一天：%s"),
+    "used": ("Used", "已用"),
 }
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+LEFT = "<!--left-->"          # where what the device has left goes, when the page is served
 # a subscription address of ours, and only that, goes into the link that opens Hiddify
 OURS = re.compile(r"https://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\]):[0-9]{1,5}/s/[A-Za-z0-9_-]{43}")
 SITES = re.compile(r"\b(wireguard\.com/install|openvpn\.net/client|hiddify\.com)\b")
@@ -257,6 +366,34 @@ def png(data):
     except (OSError, subprocess.SubprocessError):
         return ""
     return base64.b64encode(p.stdout).decode() if p.returncode == 0 and p.stdout[:4] == b"\x89PNG" else ""
+
+
+def size(b):
+    """As vpn-usage says it: 1.5 GB."""
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if b < 1024 or unit == "TB": break
+        b /= 1024
+    if unit == "B": return "%d B" % b
+    t = "%.1f" % b
+    return "%s %s" % (t[:-2] if t.endswith(".0") else t, unit)
+
+
+def left_html(r, lang):
+    """What the device has left, as a line and a bar on its page."""
+    i = LANGS.index(lang)
+    if not r: return ""
+    parts, bar = [], ""
+    if r.get("total"):
+        used = r["upload"] + r["download"]
+        parts.append(T["leftday" if r["period"] == "day" else "leftmonth"][i] % (size(max(r["total"] - used, 0)), size(r["total"])))
+        bar = '<progress max="1000" value="%d" aria-label="%s"></progress>' % (min(used * 1000 // r["total"], 1000), esc(T["used"][i]))
+    if r.get("day"):
+        y, m, d = map(int, r["day"].split("-"))
+        year = y != time.localtime().tm_year
+        if i: day = ("%d年" % y if year else "") + "%d月%d日" % (m, d)
+        else: day = "%d %s" % (d, MONTHS[m - 1]) + (" %d" % y if year else "")
+        parts.append(T["lastday" if parts else "lastonly"][i] % day)
+    return '<div class="note"><p>%s</p>%s</div>' % (esc(("，" if i else ", ").join(parts)), bar) if parts else ""
 
 
 class Page:
@@ -323,12 +460,12 @@ class Page:
             cards.append(("links", self.t("links"), T["linkwhy"] if address else T["linkapp"], body))
         nav = "".join('<a href="#%s">%s</a>' % (c[0], esc(c[1])) for c in cards)
         body = "".join('<section id="%s"><h2>%s</h2><p class="soft">%s</p>%s</section>' % (c[0], esc(c[1]), esc(c[2][self.i]), c[3]) for c in cards)
-        return self.whole('%s<h1>%s</h1><p class="soft">%s</p><div class="note"><p>%s</p><p>%s</p></div><div class="note warn" id="inapp" hidden><p>%s</p></div>%s%s<p class="soft">%s</p>'
-                          % (self.langs(True), esc(self.t("h1") % name), esc(self.t("server") % server), esc(self.t("gone")), esc(self.t("keep")), esc(self.t("inapp")),
+        return self.whole('%s<h1>%s</h1><p class="soft">%s</p>%s<div class="note"><p>%s</p><p>%s</p></div><div class="note warn" id="inapp" hidden><p>%s</p></div>%s%s<p class="soft">%s</p>'
+                          % (self.langs(True), esc(self.t("h1") % name), esc(self.t("server") % server), LEFT, esc(self.t("gone")), esc(self.t("keep")), esc(self.t("inapp")),
                              '<nav aria-label="%s">%s</nav>' % (esc(self.t("jump")), nav) if len(cards) > 1 else "", body, esc(self.t("inapp"))), True)
 
 
-def render(out, name, server, life, items, address):
+def render(out, name, server, life, items, address, info=None):
     files, links = {}, []
     for kind, label, path in items:
         with open(path, "rb") as f: data = f.read(200000)
@@ -346,7 +483,7 @@ def render(out, name, server, life, items, address):
     else:
         made, seconds = now(), int(life)
     address = (address, png(address.encode())) if address else None
-    page = {"name": name, "made": made, "seconds": seconds, "files": {k: v[:2] for k, v in files.items()},
+    page = {"name": name, "made": made, "seconds": seconds, "files": {k: v[:2] for k, v in files.items()}, "info": info if info and HASH.fullmatch(info) else None,
             "ask": {l: Page(l).ask() for l in LANGS}, "page": {l: Page(l).open(name, server, files, address, links) for l in LANGS}}
     tmp = os.path.join(os.path.dirname(out), ".new-" + os.path.basename(out))
     try:
@@ -362,9 +499,13 @@ def render(out, name, server, life, items, address):
 
 
 def main(a):
+    info = a[6] if a[:1] == ["render"] and a[5:6] == ["--info"] and len(a) >= 7 else None
+    if info: a = a[:5] + a[7:]
     if a[:1] == ["render"] and len(a) >= 5 and len(a) % 3 == 2:
         items = [a[i:i + 3] for i in range(5, len(a), 3)]
-        return render(a[1], a[2], a[3], a[4], items, sys.stdin.read().strip())
+        return render(a[1], a[2], a[3], a[4], items, sys.stdin.read().strip(), info)
+    if a[:1] == ["userinfo"] and len(a) == 3:
+        return userinfo(a[1], a[2], sys.stdin)
     if a[:1] == ["list"] and len(a) == 3:
         rows = []
         for f in os.listdir(a[1]):

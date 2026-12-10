@@ -5,6 +5,9 @@
 
 GET /s/TOKEN -> WWW/<sha256 of TOKEN>/{clash.yaml,links}. The token is never logged, and only its
 hash is here (vpn-sub keeps the tokens, readable by root). Everything else is a plain 404; there's no listing.
+With BASE, a device with a limit or a last day has BASE/info/<the same hash>.json (subinvite.py userinfo),
+and its answers say what it has left: subscription-userinfo: upload=N; download=N; total=N; expire=EPOCH,
+without the fields it has no number for. Its setup page shows the same.
 
 /p/TOKEN -> a one-time setup page, BASE/pages/<sha256 of TOKEN>.json (subinvite.py): GET shows a button,
 POST opens it. The first time leaves a mark in BASE/opened, the one thing written here; without a mark
@@ -20,7 +23,7 @@ except ImportError:          # half installed: the subscriptions go on
     subinvite = None
 
 WWW, PORT = sys.argv[1], int(sys.argv[2])
-PAGES, OPENED = (os.path.join(sys.argv[3], d) for d in ("pages", "opened")) if len(sys.argv) > 3 and subinvite else (None, None)
+PAGES, OPENED, INFO = (os.path.join(sys.argv[3], d) for d in ("pages", "opened", "info")) if len(sys.argv) > 3 and subinvite else (None, None, None)
 CRED = os.environ["CREDENTIALS_DIRECTORY"]
 PATH = re.compile(r"/s/([A-Za-z0-9_-]{43})(?:\?format=(links|clash))?")
 # apps that read a Clash profile (and so get the China-direct rules); the rest get the link list
@@ -51,16 +54,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path.startswith("/p/"):
             return self.setup_page(False)
         m = PATH.fullmatch(self.path)
-        body = None
+        body, left = None, None
         if m:
             kind = m.group(2) or ("clash" if CLASH.search(self.headers.get("User-Agent", "")) else "links")
-            f = os.path.join(WWW, hashlib.sha256(m.group(1).encode()).hexdigest(), "clash.yaml" if kind == "clash" else "links")
+            h = hashlib.sha256(m.group(1).encode()).hexdigest()
             try:
-                with open(f, "rb") as h:
-                    body = h.read()
+                with open(os.path.join(WWW, h, "clash.yaml" if kind == "clash" else "links"), "rb") as f:
+                    body = f.read()
+                left = INFO and subinvite.left(INFO, h)
             except OSError:
                 pass
-        self.answer(body)
+        self.answer(body, headers=(("subscription-userinfo", subinvite.header(left)),) if left else ())
 
     def do_POST(self):
         if not self.path.startswith("/p/"):
@@ -101,17 +105,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body, what = base64.b64decode(data), "application/x-openvpn-profile" if kind == "openvpn" else "application/octet-stream"
                 headers += (("Content-Disposition", 'attachment; filename="%s"' % FILE.fullmatch(name).group()),)
             else:
-                body, what = page["page" if press else "ask"][lang].encode(), "text/html; charset=utf-8"
+                body, what = page["page" if press else "ask"][lang], "text/html; charset=utf-8"
+                if press:
+                    body = body.replace(subinvite.LEFT, subinvite.left_html(subinvite.left(INFO, page.get("info")), lang), 1)
+                body = body.encode()
         except (KeyError, TypeError, ValueError, AttributeError):          # it has no such file
             return self.answer(None)
         self.answer(body, what, headers)
 
     def answer(self, body, kind=None, headers=()):
-        """A setup page or its file when kind is given, else a subscription; no body: 404."""
+        """A setup page or its file when kind is given, else a subscription (headers: more of its own); no body: 404."""
         self.send_response(200 if body is not None else 404)
-        body = body if body is not None else b"not found\n"
+        if body is None:
+            body, headers = b"not found\n", ()
         if not kind:
-            kind, headers = "text/plain; charset=utf-8", (("Cache-Control", "no-store"), ("Profile-Update-Interval", "6"))
+            kind, headers = "text/plain; charset=utf-8", (("Cache-Control", "no-store"), ("Profile-Update-Interval", "6")) + tuple(headers)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         for k, v in headers:

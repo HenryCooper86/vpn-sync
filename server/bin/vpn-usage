@@ -948,7 +948,9 @@ parse_mbit() { # kbit
 # what a command that may pause or unpause ends with
 settle() {
 	apply_limits; enforce; hold 20 || rc_enforce=$?
+	left
 }
+left() { [[ ! -d "$SUB_INFO" ]] || report | sub_userinfo || true; }      # what each device has left, for its subscription
 still_paused() { # (a device can have more than one reason)
 	case "$(get "$PAUSED" "$1" 2)" in
 		daily) echo "$1 is paused now: daily limit reached" ;;
@@ -967,6 +969,7 @@ case "$cmd" in
 		caps_sync || { rc_enforce=70; echo "speed caps: $caps_why" >&2; }
 		hold || rc_enforce=$?
 		guest_cleanup || true
+		left
 		find "$DIR" \( -name 'day-*.tsv' -mtime +400 -o -name '.tmp.*' -mmin +60 \) -delete 2>/dev/null || true
 		;;
 	report)

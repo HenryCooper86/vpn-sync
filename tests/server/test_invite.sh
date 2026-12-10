@@ -94,8 +94,16 @@ X
 for i in 0 1 2; do zbarimg -q --nodbus --raw /run/qr$i.png; done > /run/codes
 ok "its codes are the profile, the address and the link" "$(sed '/^$/d' /run/codes)" "$(cat $P/full.conf; echo "$sub"; cat $P/reality/full.txt)"
 ok "the address on it works" "$(code "$(at "$sub")")" 200
+# what the device has left: in its address's answers and on its page, from what vpn-usage keeps
+left() { web -D - -o /dev/null "$(at "$sub")" | tr -d '\r' | grep -i '^subscription-userinfo' | sed 's/expire=[0-9]*/expire=E/'; }
+vpn-usage limit full --monthly 5GB --action pause >/dev/null 2>&1; vpn-usage expire full 2099-12-31 >/dev/null 2>&1
+ok "its address says what it has left" "$(left)" "subscription-userinfo: upload=0; download=0; total=5368709120; expire=E"
+ok "and so does its page" "$(web -X POST "$A" | grep -c '5 GB of 5 GB left this month, last day 31 December 2099')" 1
+ok "only root writes that" "$(stat -c '%a %U %G' $W/info "$W/info/$(hash "$sub").json" | paste -sd,)" "2750 root vpnsync-sub,640 root vpnsync-sub"
+vpn-usage limit full --clear >/dev/null 2>&1; vpn-usage expire full never >/dev/null 2>&1
+ok "nothing without a limit or a last day" "$(left),$(ls -A $W/info | wc -l)" ",0"
 systemctl restart vpnsync-sub; sleep 1; ok "a restart remembers" "$(code -X POST "$A"),$(stat -c %U "$W/opened/$(hash "$u")")" 200,vpnsync-sub
-ok "the file server can write nowhere else" "$(setpriv --reuid=vpnsync-sub --regid=vpnsync-sub --clear-groups sh -c "touch $W/x $W/pages/x $W/www/x /etc/vpn-sync/sub/x $P/x; cat $P/full.conf /etc/vpn-sync/sub/tokens.tsv" 2>/dev/null; ls $W/x $W/pages/x 2>/dev/null)" ""
+ok "the file server can write nowhere else" "$(setpriv --reuid=vpnsync-sub --regid=vpnsync-sub --clear-groups sh -c "touch $W/x $W/pages/x $W/www/x $W/info/x /etc/vpn-sync/sub/x $P/x; cat $P/full.conf /etc/vpn-sync/sub/tokens.tsv" 2>/dev/null; ls $W/x $W/pages/x $W/info/x 2>/dev/null)" ""
 
 # ---- one per device, and the ways it ends
 u2=$(vpn-sub invite full --hours 2 | tail -1); A2=$(at "$u2"); ok "a new one replaces it" "$(code "$A"),$(code "$A2"),$(vpn-sub invites | wc -l),$(ls -A $W/opened | wc -l)" 404,200,1,0

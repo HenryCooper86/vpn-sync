@@ -339,6 +339,142 @@ class Setup(unittest.TestCase):
         self.assertEqual((line[1], line[3]), ("pad_7", str(t[0] - 5))); self.assertAlmostEqual(int(line[2]), t[0] + 3600, delta=2); self.assertNotIn(over, out)
 
 
+class Left(unittest.TestCase):
+    """What a device has left: its subscription's subscription-userinfo header, and its setup page."""
+    YEAR = time.localtime().tm_year
+    GB = 1024 ** 3
+    # name: (today down, today up, month down, month up); every number is one device's own
+    USAGE = {"cap": (81000011, 81000012, 81000013, 81000014), "trial": (82000021, 82000022, 82000023, 82000024),
+             "guest": (83000031, 83000032, 83000033, 83000034), "plain": (84000041, 84000042, 84000043, 84000044)}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(); cls.d = d = cls.tmp.name
+        certificate(d)
+        for n in ("pages", "opened", "www", "info"): os.mkdir(os.path.join(d, n))
+        cls.tokens = {n: base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=") for n in cls.USAGE}
+        cls.hashes = {n: hashlib.sha256(t.encode()).hexdigest() for n, t in cls.tokens.items()}
+        with open(d + "/tokens.tsv", "w") as f:
+            for n, t in cls.tokens.items(): f.write("%s\t%s\n" % (n, t))
+        for n, h in cls.hashes.items():
+            os.mkdir(os.path.join(d, "www", h))
+            with open(os.path.join(d, "www", h, "links"), "w") as f: f.write("links of " + n)
+        with open(d + "/w", "w") as f: f.write("[Interface]\n")
+        y = cls.YEAR
+        cls.report = ["USAGEAT\t1765000000\t%d-12-10" % y] + ["USAGE\t%s\t%d\t%d\t%d\t%d" % ((n,) + u) for n, u in cls.USAGE.items()] + [
+            "LIMIT\tcap\t0\t%d\tpause" % (10 * cls.GB),
+            "EXPIRY\ttrial\t%d-12-31" % y,
+            "LIMIT\tguest\t0\t%d\tpause" % (5 * cls.GB), "EXPIRY\tguest\t%d-01-15" % (y + 1),
+            "PERSON\tguest\tvisitors", "PEXPIRY\tvisitors\t%d-01-10" % (y + 1),          # the earlier day counts
+            "PERSON\tplain\tfamily", "PLIMIT\tfamily\t0\t55555555\tpause",                   # a person's limit isn't the device's
+            "LIMIT\tgone\t0\t77777777\tpause", "EXPIRY\tgone\t%d-12-01" % y]                 # a device without an address
+        assert cls.userinfo(cls.report) == 0
+        cls.p, cls.port = start(d, d)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.p.kill(); cls.p.wait()
+        with open(os.path.join(cls.d, "log")) as f: log = f.read()
+        cls.tmp.cleanup()
+        assert "Traceback" not in log, log
+
+    @classmethod
+    def userinfo(cls, report):
+        # days end in the owner's time zone: here 9 hours ahead of UTC, all year
+        return subprocess.run([sys.executable, "-I", os.path.join(LIB, "subinvite.py"), "userinfo", cls.d + "/info", cls.d + "/tokens.tsv"],
+                              input="\n".join(report) + "\n", env=dict(os.environ, TZ="JST-9"), universal_newlines=True).returncode
+
+    def end(self, *day):
+        """When that day is over, 9 hours ahead of UTC."""
+        import calendar
+        return calendar.timegm(day + (0, 0, 0)) + 86400 - 9 * 3600
+
+    def get(self, name):
+        head = exchange(self.port, ("GET /s/%s HTTP/1.1\r\nHost: x\r\n\r\n" % self.tokens[name]).encode()).split(b"\r\n\r\n")[0].decode()
+        return head, dict(x.split(": ", 1) for x in head.split("\r\n")[1:]).get("subscription-userinfo")
+
+    def others(self, name):
+        """Every number of the other devices', as text."""
+        return [str(x) for n, u in self.USAGE.items() if n != name for x in u]
+
+    def test_a_device_with_a_limit(self):
+        head, info = self.get("cap")
+        self.assertEqual(info, "upload=81000014; download=81000013; total=%d" % (10 * self.GB))
+        for x in self.others("cap"): self.assertNotIn(x, head)
+
+    def test_a_device_with_a_last_day(self):
+        head, info = self.get("trial")
+        self.assertEqual(info, "upload=82000024; download=82000023; expire=%d" % self.end(self.YEAR, 12, 31))
+        for x in self.others("trial"): self.assertNotIn(x, head)
+
+    def test_a_device_with_both(self):
+        head, info = self.get("guest")
+        self.assertEqual(info, "upload=83000034; download=83000033; total=%d; expire=%d" % (5 * self.GB, self.end(self.YEAR + 1, 1, 10)))
+        for x in self.others("guest") + ["55555555", "77777777"]: self.assertNotIn(x, head)
+
+    def test_a_device_with_neither(self):
+        head, info = self.get("plain")
+        self.assertIsNone(info); self.assertNotIn("userinfo", head.lower())
+        for x in self.others("plain") + [str(u) for u in self.USAGE["plain"]]: self.assertNotIn(x, head)
+        self.assertEqual(head.split("\r\n")[0], "HTTP/1.1 200 OK")
+
+    def test_each_file_has_its_own_device_only(self):
+        self.assertEqual(sorted(os.listdir(self.d + "/info")), sorted(self.hashes[n] + ".json" for n in ("cap", "trial", "guest")))
+        for n in ("cap", "trial", "guest"):
+            with open(os.path.join(self.d, "info", self.hashes[n] + ".json")) as f: text = f.read()
+            self.assertLessEqual(set(json.loads(text)), {"upload", "download", "total", "expire", "period", "day"})
+            for x in self.others(n) + list(self.tokens.values()) + [x for x in self.USAGE if x != n]: self.assertNotIn(x, text)
+            self.assertEqual(os.stat(os.path.join(self.d, "info", self.hashes[n] + ".json")).st_mode & 0o777, 0o640)
+
+    def page(self, name, lang="en", press=True):
+        token = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
+        subinvite.render(os.path.join(self.d, "pages", hashlib.sha256(token.encode()).hexdigest() + ".json"), name, "tokyo", "3600",
+                         [("wireguard", "-", self.d + "/w")], "", self.hashes[name])
+        r = exchange(self.port, ("%s /p/%s?lang=%s HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n" % ("POST" if press else "GET", token, lang)).encode())
+        head, body = r.split(b"\r\n\r\n", 1)
+        self.assertIn(b" 200 ", head.split(b"\r\n")[0])
+        self.assertEqual(int(re.search(rb"Content-Length: (\d+)", head).group(1)), len(body))
+        return body.decode()
+
+    def test_the_setup_page_says_it_too(self):
+        body, left = self.page("guest"), subinvite.size(5 * self.GB - 166000067)
+        self.assertEqual(left, "4.8 GB")
+        self.assertIn("<p>4.8 GB of 5 GB left this month, last day 10 January %d</p>" % (self.YEAR + 1), body)
+        self.assertIn('<progress max="1000" value="30" aria-label="Used"></progress>', body)
+        self.assertIn("<p>本月还剩 4.8 GB（共 5 GB），最后一天是%d年1月10日</p>" % (self.YEAR + 1), self.page("guest", "zh"))
+        self.assertIn("<p>9.8 GB of 10 GB left this month</p>", self.page("cap"))
+        body = self.page("trial")
+        self.assertIn("<p>Last day: 31 December</p>", body); self.assertNotIn("<progress", body)
+        self.assertIn("<p>最后一天：12月31日</p>", self.page("trial", "zh"))
+        for body in (self.page("plain"), self.page("guest", press=False)):
+            for x in ("left this month", "Last day", "<progress", subinvite.LEFT): self.assertNotIn(x, body)
+        for n in self.USAGE:
+            body = self.page(n)
+            for x in [x for o in self.USAGE if o != n for x in (self.hashes[o], self.tokens[o]) + self.USAGE[o]]: self.assertNotIn(str(x), body)
+
+    def test_the_numbers_follow_the_report(self):
+        try:
+            self.assertEqual(self.userinfo(["USAGE\tcap\t1\t1\t1\t1"]), 65)          # not whole: nothing changes
+            self.assertIsNotNone(self.get("cap")[1])
+            self.assertEqual(self.userinfo([x for x in self.report if not x.startswith("LIMIT\tcap")] + ["LIMIT\ttrial\t%d\t%d\talert" % (1000000, 10 * self.GB)]), 0)
+            self.assertIsNone(self.get("cap")[1]); self.assertFalse(os.path.exists(os.path.join(self.d, "info", self.hashes["cap"] + ".json")))
+            # a day's limit with less left than the month's: today's numbers
+            self.assertEqual(self.get("trial")[1], "upload=82000022; download=82000021; total=1000000; expire=%d" % self.end(self.YEAR, 12, 31))
+            body = self.page("trial")
+            self.assertIn("<p>0 B of 976.6 KB left today, last day 31 December</p>", body); self.assertIn('value="1000"', body)
+        finally:
+            self.assertEqual(self.userinfo(self.report), 0)
+
+    def test_a_file_that_isnt_ours_is_nothing(self):
+        path = os.path.join(self.d, "info", self.hashes["plain"] + ".json")
+        try:
+            for bad in ('{"upload": 1}', '{"upload": -1, "download": 2}', '{"upload": true, "download": 2}', '{"upload": "1\\r\\nX: y", "download": 2}', "[]", "x"):
+                with open(path, "w") as f: f.write(bad)
+                self.assertIsNone(self.get("plain")[1], bad); self.assertNotIn("<progress", self.page("plain"))
+        finally:
+            os.unlink(path)
+
+
 class Clock(unittest.TestCase):
     def test_age(self):
         age, gone = subinvite.age, float("inf")
