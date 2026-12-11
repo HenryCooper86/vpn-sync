@@ -21,7 +21,8 @@ server's tools.
 ## What counts
 
 - A way to read or change what's on a server, a Mac or an iPhone without the key that should be needed: through
-  the command, either app, the server tools, a setup link, a subscription address or a backup file.
+  the command, either app, the server tools, a setup link, a subscription address, a device's own page or a
+  backup file.
 - Something the server tools download and run that isn't checked against a checksum.
 - A secret that ends up where it shouldn't: in a process list, a log, a notification, a file others can read.
 - A profile, link or page that sends a device somewhere other than your server.

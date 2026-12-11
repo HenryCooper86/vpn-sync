@@ -507,7 +507,8 @@ vpn-sync restore <server> <file> [--replace]    set up a server from it
 vpn-sync addon <server> catalog | install <id> | uninstall <id>
 vpn-sync addon <server> hop hysteria2 on [from-to] | off
 vpn-sync addon <server> count on | off | status    each device's data on Hysteria2, Shadowsocks and TUIC
-vpn-sync sub <server> on --accept-tos | off | link <device> | push <device> <other-server>
+vpn-sync sub <server> on --accept-tos | off | link <device> | rotate <device> | push <device> <other-server>
+vpn-sync sub <server> page <device>     the device's own page: what it used and has left
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 vpn-sync server add | edit | install | list | remove | rename    add and edit take --instance for Lightsail
 vpn-sync server edit <server> --provider hetzner|digitalocean|vultr|none --provider-id <id>    where it is
