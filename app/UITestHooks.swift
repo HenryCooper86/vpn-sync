@@ -216,11 +216,26 @@ func openSheetPreviewIfRequested(_ m: Model) {
                         let all = controls().filter { $0.role == "AXTextField" }
                         return names.lazy.compactMap { n in all.filter { $0.name == n.name }.dropFirst(n.nth).first }.first
                     }) {
-                        // (as typing does it: the field takes the keyboard, what is in it is selected, the text goes in)
-                        if let field = (c.element as? NSCell)?.controlView as? NSTextField, let w = field.window, w.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView {
-                            editor.selectAll(nil); editor.insertText(typed[1], replacementRange: editor.selectedRange())
+                        // (as typing does it: the field's window is the one typed in, the field takes the keyboard, what is in it is
+                        // selected, the text goes in. A sheet that has just opened becomes the window typed in only at the end of its
+                        // opening, and what was typed before that may not stay, as on a slow Mac nobody sits at: the field is read
+                        // back after a moment, as a person looks at what they typed, and typed in again where it didn't stay)
+                        var how = "into its accessibility value"
+                        if let field = (c.element as? NSCell)?.controlView as? NSTextField, let w = field.window {
+                            for attempt in 1...3 {
+                                if !NSApp.isActive || !w.isKeyWindow {
+                                    NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil)
+                                    for _ in 0..<25 where !(NSApp.isActive && w.isKeyWindow) { try? await Task.sleep(nanoseconds: 200_000_000) }
+                                }
+                                guard w.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView else { how = "into a field that didn't take the keyboard"; break }
+                                editor.selectAll(nil); editor.insertText(typed[1], replacementRange: editor.selectedRange())
+                                try? await Task.sleep(nanoseconds: 800_000_000)
+                                how = "typed \(attempt) time\(attempt == 1 ? "" : "s")\(w.isKeyWindow ? "" : ", its window not the one typed in")"
+                                if field.stringValue == typed[1] { break }
+                                how += ", it didn't stay"
+                            }
                         } else { (c.element as? NSObject)?.setValue(typed[1], forKey: "accessibilityValue") }
-                        fputs("TYPED\t\(name)\t\(typed[1])\n", stderr)
+                        fputs("TYPED\t\(name)\t\(typed[1])\t\(how)\n", stderr)
                     } else { fputs("NOFIELD\t\(name)\n", stderr) }
                     try? await Task.sleep(nanoseconds: 800_000_000); continue
                 }
@@ -320,7 +335,12 @@ func openSheetPreviewIfRequested(_ m: Model) {
                             fputs("PRESSED\t\(name)\tclick \(attempt) on a \(type(of: target.element)) at \(Int(at.x)),\(Int(at.y)) of a screen \(Int(screen.width))x\(Int(screen.height)), \(front), held \(String(format: "%.1f", Date().timeIntervalSince(began))) s: \(came ? "its menu opened" : "no menu")\n", stderr)
                         }
                     }
-                } else { fputs("NOCONTROL\t\(name)\n", stderr) }
+                } else {
+                    // (one that is there but greyed out says so: what it waits for hasn't come)
+                    let greyed = controls().contains { c in names.contains { c.name == $0.name } && c.element.responds(to: NSSelectorFromString("isAccessibilityEnabled"))
+                        && (c.element as? NSObject)?.value(forKey: "accessibilityEnabled") as? Bool == false }
+                    fputs("NOCONTROL\t\(name)\(greyed ? "\tthere, greyed out" : "")\n", stderr)
+                }
                 await settle()
             }
             opened.menu?.cancelTrackingWithoutAnimation()
