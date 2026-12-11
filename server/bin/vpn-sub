@@ -11,6 +11,8 @@
 #                                   --accept-tos: you accept Let's Encrypt's terms; an account is made
 #   vpn-sub disable                 everything off and deleted, every link dead
 #   vpn-sub link NAME               the device's address (made on first use); 66: it has no links to put in it
+#   vpn-sub page NAME               the device's own page, for whoever uses it: what it used and has left, and
+#                                   whether it's in use. Its secret opens the page only, not the VPN
 #   vpn-sub rotate NAME             a new address; the old one stops working
 #   vpn-sub invite NAME [--hours N] a setup page for the device, for N hours (1-168, default 24): the last
 #                                   line is its address. Press its button and it shows the device's
@@ -262,7 +264,7 @@ disable)
 	rm -f "$UNIT" /etc/systemd/system/vpnsync-sub-renew.service /etc/systemd/system/vpnsync-sub-renew.timer
 	systemctl daemon-reload; rm -rf "${ST:?}" "${WWW:?}"; userdel vpnsync-sub >/dev/null 2>&1 || true
 	echo "subscriptions are off"; printf 'SUB\toff\n' ;;
-link|rotate)
+link|rotate|page)
 	take_lock
 	on || die "subscriptions are off"
 	n="${2:-}"; [[ "$n" =~ $NAME_RE ]] && has_line "$n" "$(names)" || die "no device named '$n'"
@@ -271,7 +273,8 @@ link|rotate)
 	d="$WWW/www/$(printf %s "$t" | sha256sum | cut -d' ' -f1)"
 	[[ -d "$d" ]] || render
 	[[ -d "$d" ]] || { echo "vpn-sub: $n has no Reality, Hysteria2, Shadowsocks or TUIC link on this server yet" >&2; exit 66; }
-	echo "https://$(get ip):$(get port)/s/$t" ;;
+	if [[ "$1" == page ]]; then echo "https://$(get ip):$(get port)/u/$(printf %s "$t" | python3 -I "$LIB_DIR/subinvite.py" page)"
+	else echo "https://$(get ip):$(get port)/s/$t"; fi ;;
 forget)
 	shift
 	[[ $# -gt 0 ]] || die "usage: vpn-sub forget NAME..."

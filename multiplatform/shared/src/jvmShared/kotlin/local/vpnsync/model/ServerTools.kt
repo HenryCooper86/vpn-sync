@@ -2,7 +2,7 @@ package local.vpnsync.model
 
 /** The server tools that belong to these apps (server/lib/VERSION; a test compares them). */
 object ServerTools {
-    const val version = "1.9.7"
+    const val version = "1.9.8"
     enum class State { current, older, newer }
 
     /** `theirs` as the server says it; "": it doesn't, so they're from before 1.2.0. */

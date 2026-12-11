@@ -1,5 +1,20 @@
 # Release notes
 
+## 1.9.8 (11 December 2026)
+
+- Each device with a subscription address has a page of its own, for whoever uses it. It says whether the device
+  is in use and over which VPN (or when it last was), why it's paused and when it has internet again, what it has
+  left, and what it used today and this month, with a chart of each of the last 30 days and one of today's hours,
+  and its internet hours. In English and Chinese, light and dark, without scripts; it updates every minute, and says
+  so when its numbers are old. Only that device's own use of that server is on it. The setup page links to it, the
+  subscription names it to the device's app (Hiddify shows it), and `vpn-sync sub <server> page DEVICE` prints its
+  address. Its secret opens the page only, not the VPN.
+- Server tools 1.9.8: update the servers to get it. They keep each device's use by the hour for today, and when it
+  last used the VPN and over which. Removing a device now also drops what it used, so a new device of the same
+  name starts with nothing.
+- Updating a server's tools brings its subscriptions' file server up to date at once. It used to wait for the next
+  certificate check, up to 6 hours later, so a new setup page or subscription feature arrived late.
+
 ## 1.9.7 (10 December 2026)
 
 - Subscriptions say what each device has left: a device with a data limit or a last day sends its app the usage,

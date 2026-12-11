@@ -398,15 +398,16 @@ vpn_ip() {
 SUB_DIR=${SUB_DIR:-/etc/vpn-sync/sub}
 sub_on() { [[ -f "$SUB_DIR/conf" ]]; }
 sub_get() { awk -F= -v k="$1" '$1==k { sub(/^[^=]*=/, ""); print; exit }' "$SUB_DIR/conf" 2>/dev/null || true; }
-# what each device has left, for its subscription and setup page (vpn-usage report on stdin; see
-# subinvite.py userinfo). Only into the folder vpn-sub made, and without the lock: what a change at the same
-# time leaves out of date is put right the next minute, by vpn-usage collect.
+# what each device has left, used and last did, for its subscription and its pages (vpn-usage report on stdin,
+# and its files of each day, hour and session; see subinvite.py userinfo). Only into the folder vpn-sub made,
+# and without the lock: what a change at the same time leaves out of date is put right the next minute, by
+# vpn-usage collect.
 SUB_INFO=${SUB_INFO:-/var/lib/vpn-sync-sub/info}
 sub_userinfo() {
 	if [[ ! -d "$SUB_INFO" ]]; then cat > /dev/null; return 0; fi
 	( # days end in the owner's time zone
 		if [[ -s /var/lib/vpn-sync/usage/tz ]]; then TZ=$(cat /var/lib/vpn-sync/usage/tz); export TZ; fi
-		python3 -I "$LIB_DIR/subinvite.py" userinfo "$SUB_INFO" "$SUB_DIR/tokens.tsv"
+		python3 -I "$LIB_DIR/subinvite.py" userinfo "$SUB_INFO" "$SUB_DIR/tokens.tsv" /var/lib/vpn-sync/usage "$(sub_get label)"
 	) || echo "! what the devices have left wasn't put in their subscriptions" >&2
 }
 # after links changed: the subscriptions again. The tool that was called first does it, once, at its end.

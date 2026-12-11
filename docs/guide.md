@@ -261,6 +261,13 @@ without sending anything. Apps that read Clash profiles also get Chinese sites g
   many days it has left (the `subscription-userinfo` header, which Hiddify, Clash and mihomo apps, v2rayN and
   sing-box based apps show), and its setup page says it too, for example "3.2 GB of 10 GB left this month, last
   day 31 December". The device's own limit counts, not its person's, and the numbers are at most a minute old.
+- **The device's own page:** a page for whoever uses the device, in English or Chinese, that stays: whether it's
+  in use and over which VPN (or when it last was), why it's paused and when it has internet again, what it has
+  left, what it used today and this month, a chart of each of the last 30 days and of today's hours, and its
+  internet hours. Only that device's own use of that server is on it, and it updates every minute; old numbers
+  say so. The setup page links to it, the subscription names it to its app (the `profile-web-page-url` header,
+  which Hiddify shows), and `vpn-sync sub <server> page DEVICE` prints its address. Its secret is its own: it
+  opens the page, not the VPN. A new address for the device (**A new address…**) gives the page a new one too.
 - Subscriptions are served over IPv6 too when the server's IPv6 is on.
 - **Several servers in one address** is for the terminal, as it gives the holder those servers too:
   `vpn-sync sub <server> push <device> <other server>`.

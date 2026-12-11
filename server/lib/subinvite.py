@@ -5,12 +5,15 @@
         writes a device's page. KIND: wireguard, openvpn, amneziawg (a profile) or link (LABEL names
         it). The address may be empty. "keep": as long as OUT itself still works. 66: nothing to show.
         HASH: its subscription token's, for what it has left
+  subinvite.py page < token
+        the secret of the device's own page (/u/), from its address's token
   subinvite.py list PAGES OPENED
         <hash> <name> <expires epoch> <first opened epoch | 0> of each page that still works
-  subinvite.py userinfo INFO TOKENS < vpn-usage report
-        what each device has left, for its subscription's subscription-userinfo header and its page:
-        INFO/<sha256 of its token>.json, for a device with a limit or a last day; the others' go.
-        Each file has its own device's numbers and nothing else
+  subinvite.py userinfo INFO TOKENS [USAGE [SERVER]] < vpn-usage report
+        for each device with an address, INFO/<sha256 of its token>.json: what it has left (its
+        subscription's subscription-userinfo header and its setup page, with a limit or a last day), and
+        for its own page what it used each day and hour, its last session, its pause and its hours (from
+        vpn-usage's folder USAGE); the others' go. Each file has its own device's numbers and nothing else
 
 A page is one file, PAGES/<sha256 of its token>.json: the two texts (the button, and what it opens) in
 both languages, the profiles to download, and when it was made. The token isn't in it: the pages'
@@ -97,15 +100,26 @@ def works(p, first):
 # tell how much the person's other devices used.
 DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 FIELDS = ("upload", "download", "total", "expire")          # (upload: from the device)
+PAUSES = ("manual", "overage", "daily", "monthly", "expired", "hours")
+RULE = re.compile(r"([1-7])(?:-([1-7]))? ([0-9]{2}):([0-9]{2})-([0-9]{2}):([0-9]{2})")          # as vpn-usage keeps them
+RULES = re.compile(r"[1-7](?:-[1-7])? [0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2}(?:;[1-7](?:-[1-7])? [0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2}){0,6}")
+KIND = re.compile(r"[a-z][a-z0-9-]{1,23}")          # wg, ovpn, reality or an add-on's id
 
 
-def userinfo(info, tokens, report):
-    """INFO/<hash>.json for each device with a limit or a last day; the others' go. A report that
-    isn't whole (no USAGEAT first) changes nothing: 65."""
+def userinfo(info, tokens, report, folder=None, server=""):
+    """INFO/<hash>.json for each device with an address: what it has left (with a limit or a last day), and
+    for its page what it used each day and hour, when it last used the VPN and why it's paused (from the
+    usage folder's files, when it's given). The others' go. A report that isn't whole (no USAGEAT first)
+    changes nothing: 65."""
     rows = [line.rstrip("\n").split("\t") for line in report]
     if not rows or rows[0][0] != "USAGEAT":
         return 65
-    usage, limit, last, person, plast = {}, {}, {}, {}, {}
+    try:
+        at, today = int(rows[0][1]), rows[0][2]
+        if not DAY.fullmatch(today): raise ValueError
+    except (IndexError, ValueError):
+        return 65
+    usage, limit, last, person, plast, paused, spec, label = {}, {}, {}, {}, {}, {}, {}, {}
     for r in rows[1:]:
         try:
             if r[0] == "USAGE" and len(r) >= 6: usage[r[1]] = [int(x) for x in r[2:6]]
@@ -113,6 +127,9 @@ def userinfo(info, tokens, report):
             elif r[0] == "EXPIRY" and DAY.fullmatch(r[2]): last[r[1]] = r[2]
             elif r[0] == "PERSON": person[r[1]] = r[2]
             elif r[0] == "PEXPIRY" and DAY.fullmatch(r[2]): plast[r[1]] = r[2]
+            elif r[0] == "PAUSED" and r[2] in PAUSES: paused[r[1]] = r[2]
+            elif r[0] == "HOURS" and RULES.fullmatch(r[2]): spec[r[1]] = r[2]
+            elif r[0] == "LABEL" and r[2].strip(): label[r[1]] = r[2].strip()[:40]
         except (IndexError, ValueError):
             continue
 
@@ -122,7 +139,7 @@ def userinfo(info, tokens, report):
         days = [d for d in (last.get(n), plast.get(person.get(n))) if d]
         ways = [(monthly - md - mu, 0, "month", mu, md, monthly)] if monthly > 0 else []
         if daily > 0: ways.append((daily - td - tu, 1, "day", tu, td, daily))
-        if not ways and not days: return None
+        if not ways and not days: return {}
         _, _, period, up, down, total = min(ways) if ways else (0, 0, "month", mu, md, 0)
         r = {"upload": up, "download": down, "period": period}
         if total: r["total"] = total
@@ -132,15 +149,36 @@ def userinfo(info, tokens, report):
             r["expire"] = int(time.mktime((y, m, d + 1, 0, 0, 0, 0, 0, -1)))          # when that day is over, in TZ
         return r
 
-    want = {}
+    names = {}          # the hash of its address's token, and u- and its page's: the same file under each
     try:
         with open(tokens) as f:
             for line in f:
                 n, _, t = line.rstrip("\n").partition("\t")
-                r = left(n) if n and t else None
-                if r: want[hashlib.sha256(t.encode()).hexdigest()] = json.dumps(r, sort_keys=True)
+                if n and t:
+                    names[hashlib.sha256(t.encode()).hexdigest()] = n
+                    names["u-" + hashlib.sha256(page_token(t).encode()).hexdigest()] = n
     except FileNotFoundError:          # no device has an address yet
         pass
+    days, hours, seen = history(folder, today, set(names.values()))
+    y, m, d = map(int, today.split("-"))
+    off = lambda t: time.localtime(t).tm_gmtoff          # each time with its own offset: a clock change may lie between
+    want, made = {}, {}
+    for h, n in names.items():
+        if n in made:
+            want[h] = made[n]; continue
+        td, tu, md, mu = usage.get(n, (0, 0, 0, 0))
+        r = left(n)
+        r.update({"v": 3, "name": label.get(n, n), "server": server[:40], "date": today, "at": at, "off": off(at),
+                  "used": [td, tu, md, mu], "days": days.get(n, [[0, 0]] * 30), "hours": hours.get(n, [[0, 0]] * 24)})
+        if n in seen: r["seen"] = seen[n] + [off(seen[n][1]), off(seen[n][2])]
+        if n in spec: r["spec"] = spec[n]
+        if n in paused:
+            why = paused[n]
+            until = int(time.mktime((y, m, d + 1, 0, 0, 0, 0, 0, -1)) if why == "daily" else
+                        time.mktime((y, m + 1, 1, 0, 0, 0, 0, 0, -1)) if why in ("monthly", "overage") else
+                        next_start(spec.get(n, ""), at) if why == "hours" else 0)
+            r["paused"] = [why, until, off(until) if until else 0]
+        want[h] = made[n] = json.dumps(r, sort_keys=True)
     rc = 0
     for f in os.listdir(info):
         if f[-5:] != ".json" or f[:-5] not in want:
@@ -165,19 +203,81 @@ def userinfo(info, tokens, report):
     return rc
 
 
-def left(info, h):
-    """What the device whose token has this hash has left, or None."""
+def page_token(token):
+    """The secret of the device's own page, from its address's: it opens the page, but not the VPN."""
+    return base64.urlsafe_b64encode(hashlib.sha256(b"vpn-sync device page\n" + token.encode()).digest()).decode().rstrip("=")
+
+
+def history(folder, today, names):
+    """From vpn-usage's files: each device's last 30 days and today's hours, as [down, up], oldest first, and
+    [kind, since, last] of its latest session."""
+    days, hours, seen = {}, {}, {}
+    if not folder: return days, hours, seen
+
+    def rows(name, width):
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    r = line.rstrip("\n").split("\t")
+                    if len(r) >= width and r[0] in names: yield r
+        except OSError:
+            return
+
+    y, m, d = map(int, today.split("-"))
+    for i in range(30):
+        day = time.strftime("%Y-%m-%d", time.localtime(time.mktime((y, m, d - 29 + i, 12, 0, 0, 0, 0, -1))))
+        for r in rows("day-%s.tsv" % day, 3):
+            try: days.setdefault(r[0], [[0, 0] for _ in range(30)])[i] = [int(r[1]), int(r[2])]
+            except ValueError: pass
+    for r in rows("dhour-%s.tsv" % today, 4):
+        try:
+            if 0 <= int(r[1]) < 24: hours.setdefault(r[0], [[0, 0] for _ in range(24)])[int(r[1])] = [int(r[2]), int(r[3])]
+        except ValueError: pass
+    for r in rows("seen.tsv", 4):
+        try:
+            if KIND.fullmatch(r[1]): seen[r[0]] = [r[1], int(r[2]), int(r[3])]
+        except ValueError: pass
+    return days, hours, seen
+
+
+def next_start(spec, at):
+    """When the next of these hours begins after at (0: none): "1-5 16:00-21:30;6-7 09:00-24:00", 1 = Monday."""
+    lt, best = time.localtime(at), 0
+    for rule in spec.split(";") if RULES.fullmatch(spec) else ():
+        m = RULE.fullmatch(rule.strip())
+        a, b, hh, mm = int(m.group(1)), int(m.group(2) or m.group(1)), int(m.group(3)), int(m.group(4))
+        for k in range(8):
+            t = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + k, hh, mm, 0, 0, 0, -1))
+            if t > at and a <= time.localtime(t).tm_wday + 1 <= b:
+                best = min(best, t) if best else t
+                break
+    return int(best)
+
+
+def record(info, h, page=False):
+    """The whole file of the device whose token (page: whose page's secret) has this hash, or None."""
     if not info or not isinstance(h, str) or not HASH.fullmatch(h):
         return None
     try:
-        with open(os.path.join(info, h + ".json"), encoding="utf-8") as f: r = json.load(f)
+        with open(os.path.join(info, ("u-" if page else "") + h + ".json"), encoding="utf-8") as f: r = json.load(f)
+        return r if isinstance(r, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def left(info, h):
+    """What the device whose token has this hash has left, or None: only one with a limit or a last day."""
+    r = record(info, h)
+    try:
         out = {k: r[k] for k in FIELDS if k in r}
         if not {"upload", "download"} <= out.keys() or not all(type(v) is int and 0 <= v < 10 ** 18 for v in out.values()):
+            return None
+        if "total" not in out and "expire" not in out:
             return None
         out["period"] = "day" if r.get("period") == "day" else "month"
         if isinstance(r.get("day"), str) and DAY.fullmatch(r["day"]): out["day"] = r["day"]
         return out
-    except (OSError, ValueError, TypeError, AttributeError):
+    except (TypeError, AttributeError):
         return None
 
 
@@ -350,6 +450,9 @@ T = {
     "lastday": ("last day %s", "最后一天是%s"),
     "lastonly": ("Last day: %s", "最后一天：%s"),
     "used": ("Used", "已用"),
+    "mine": ("This device's own page shows what it has used and has left, at any time. Keep it: this setup page is gone soon.",
+             "这台设备自己的页面随时显示用了多少、还剩多少。请收藏它：这个设置页面很快就会失效。"),
+    "openmine": ("Open this device's page", "打开这台设备的页面"),
 }
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 LEFT = "<!--left-->"          # where what the device has left goes, when the page is served
@@ -444,6 +547,12 @@ class Page:
         return ('<a class="go alt" href="%s">%s</a><p class="soft">%s</p>'
                 % (esc("hiddify://import/%s#%s" % (address, urllib.parse.quote(server, safe=""))), esc(self.t("tap")), esc(self.t("tapwhy"))))
 
+    def mine(self, address):
+        """The link to the device's own page (/u/ and its own secret), for an address of ours."""
+        if not OURS.fullmatch(address): return ""
+        own = address[:-46] + "/u/" + page_token(address[-43:])
+        return '<div class="note"><p>%s</p><a class="go alt" href="%s">%s</a></div>' % (esc(self.t("mine")), esc(own), esc(self.t("openmine")))
+
     def open(self, name, server, files, address, links):
         cards = []          # id, what it's called, what's in it
         if address:
@@ -461,8 +570,259 @@ class Page:
         nav = "".join('<a href="#%s">%s</a>' % (c[0], esc(c[1])) for c in cards)
         body = "".join('<section id="%s"><h2>%s</h2><p class="soft">%s</p>%s</section>' % (c[0], esc(c[1]), esc(c[2][self.i]), c[3]) for c in cards)
         return self.whole('%s<h1>%s</h1><p class="soft">%s</p>%s<div class="note"><p>%s</p><p>%s</p></div><div class="note warn" id="inapp" hidden><p>%s</p></div>%s%s<p class="soft">%s</p>'
-                          % (self.langs(True), esc(self.t("h1") % name), esc(self.t("server") % server), LEFT, esc(self.t("gone")), esc(self.t("keep")), esc(self.t("inapp")),
+                          % (self.langs(True), esc(self.t("h1") % name), esc(self.t("server") % server), LEFT + (self.mine(address[0]) if address else ""), esc(self.t("gone")), esc(self.t("keep")), esc(self.t("inapp")),
                              '<nav aria-label="%s">%s</nav>' % (esc(self.t("jump")), nav) if len(cards) > 1 else "", body, esc(self.t("inapp"))), True)
+
+
+# ---- the device's own page: what it used and has left, at any time (GET /u/TOKEN; subserve.py)
+# It's made when it's asked for, from the device's file, and has no script: it loads again every minute.
+CHART = """
+.state{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:16px 0}
+.state p{margin:0}.dot{flex:none;width:12px;height:12px;border-radius:6px;border:2px solid var(--soft)}.on .dot{background:var(--go);border-color:var(--go)}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
+.tiles div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 16px}
+.tiles span{display:block;color:var(--soft);font-size:15px}.tiles b{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}
+.chart{display:grid;grid-template-columns:4.5em 1fr;column-gap:8px;margin:16px 0 8px}
+.ys{position:relative;height:140px;font-size:12px;color:var(--soft)}.ys span{position:absolute;right:0;transform:translateY(50%);white-space:nowrap}
+.plot{height:140px;display:flex;align-items:flex-end;gap:2px;border-bottom:1px solid var(--soft);background:linear-gradient(var(--line),var(--line)) 0 0/100% 1px no-repeat,linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}
+.plot i{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;min-width:0}
+.plot b{display:block;width:100%;max-width:24px;background:var(--go);border-radius:4px 4px 0 0}
+.xs{grid-column:2;display:flex;gap:2px;font-size:12px;color:var(--soft);margin-top:4px;height:18px}
+.xs span{flex:1;width:0;display:flex;justify-content:center;white-space:nowrap}.xs span:first-child{justify-content:flex-start}.xs span:last-child{justify-content:flex-end}
+table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:6px 4px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{color:var(--soft);font-weight:400}
+""".replace("\n", "")
+STATUS_HEADERS = (("Cache-Control", "no-store"), ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
+                  ("Referrer-Policy", "no-referrer"), ("X-Robots-Tag", "noindex, nofollow"), ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"))
+KINDS_SHOWN = {"wg": "WireGuard", "ovpn": "OpenVPN", "reality": "Reality", "amneziawg": "AmneziaWG", "hysteria2": "Hysteria2", "shadowsocks": "Shadowsocks", "tuic": "TUIC"}
+WEEKDAYS = (("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), ("周一", "周二", "周三", "周四", "周五", "周六", "周日"))
+S = {
+    "title": ("VPN usage", "VPN 用量"),
+    "server": ("Server: %s. Only what this device used on this server is here.", "服务器：%s。这里只有这台设备在这台服务器上的用量。"),
+    "on": ("In use over %s since %s", "正在通过 %s 使用，%s起"),
+    "off": ("Last used the VPN %s", "上次使用 VPN：%s"),
+    "never": ("Not used on this server yet", "还没有在这台服务器上用过"),
+    "today": ("today at %s", "今天 %s"),
+    "yesterday": ("yesterday at %s", "昨天 %s"),
+    "tomorrow": ("tomorrow at %s", "明天 %s"),
+    "stale": ("These numbers are from %s: the server hasn't brought them up to date since.", "这些数字是%s的：服务器之后没有再更新。"),
+    "on_day": ("on %s at %s", "%s %s"),
+    "manual": ("Paused by the owner.", "已被管理者暂停。"),
+    "overage": ("Paused until the next month.", "暂停到下个月。"),
+    "daily": ("Paused: today's data limit is used up. It has internet again at midnight.", "已暂停：今天的流量额度用完了，午夜恢复。"),
+    "monthly": ("Paused: this month's data limit is used up. It has internet again on %s.", "已暂停：本月的流量额度用完了，%s恢复。"),
+    "hours": ("Paused: it's outside its internet hours. Internet again %s.", "已暂停：现在不在上网时段内，%s恢复。"),
+    "outside": ("Paused: it's outside its internet hours.", "已暂停：现在不在上网时段内。"),
+    "expired": ("Paused: its last day is over.", "已暂停：最后一天已经过去。"),
+    "again_day": ("The limit starts again at midnight.", "额度在午夜重新开始。"),
+    "again_month": ("The limit starts again on %s.", "额度在%s重新开始。"),
+    "tile_today": ("Today", "今天"),
+    "tile_month": ("This month", "本月"),
+    "days": ("Data used each day, last 30 days", "最近 30 天每天的用量"),
+    "hourly": ("Today, by hour", "今天每小时的用量"),
+    "hourly_on": ("%s, by hour", "%s每小时的用量"),
+    "none": ("Nothing used in this time.", "这段时间没有用量。"),
+    "chartname": ("%s. Most: %s on %s.", "%s。最多：%s，%s。"),
+    "numbers": ("The numbers", "具体数字"),
+    "day": ("Day", "日期"),
+    "hour": ("Hour", "时间"),
+    "down": ("Down", "下载"),
+    "up": ("Up", "上传"),
+    "total": ("Total", "合计"),
+    "spec": ("Internet hours", "上网时段"),
+    "everyday": ("Every day", "每天"),
+    "foot": ("Times are %s. The page updates every minute.", "时间为 %s。页面每分钟更新。"),
+    "secret": ("Keep this page's address to yourself: it shows this device's use. It doesn't open the VPN.", "请不要把这个页面的地址转给别人：上面有这台设备的用量。它不能用来连接 VPN。"),
+}
+
+
+def good(r):
+    """The file as the page needs it, or None when anything in it isn't what userinfo writes."""
+    num = lambda x: type(x) is int and 0 <= x < 10 ** 18
+    when = lambda x: type(x) is int and 0 <= x < 2 ** 33          # (a time gmtime can always take)
+    zone = lambda x: type(x) is int and -86400 < x < 86400
+    pairs = lambda x, n: isinstance(x, list) and len(x) == n and all(isinstance(p, list) and len(p) == 2 and all(num(v) for v in p) for p in x)
+    try:
+        if not (r.get("v") == 3 and isinstance(r["name"], str) and isinstance(r["server"], str) and date(r["date"])
+                and when(r["at"]) and zone(r["off"]) and isinstance(r["used"], list) and len(r["used"]) == 4 and all(num(v) for v in r["used"])
+                and pairs(r["days"], 30) and pairs(r["hours"], 24)):
+            return None
+        if ("total" in r or "expire" in r) and not (all(num(r[k]) for k in ("upload", "download")) and all(num(r[k]) for k in ("total", "expire") if k in r)
+                                                    and r.get("period") in ("day", "month") and ("day" not in r or date(r["day"]))):
+            return None
+        s = r.get("seen")
+        if s is not None and not (isinstance(s, list) and len(s) == 5 and isinstance(s[0], str) and KIND.fullmatch(s[0])
+                                  and when(s[1]) and when(s[2]) and zone(s[3]) and zone(s[4])):
+            return None
+        p = r.get("paused")
+        if p is not None and not (isinstance(p, list) and len(p) == 3 and p[0] in PAUSES and when(p[1]) and zone(p[2])):
+            return None
+        if "spec" in r and not (isinstance(r["spec"], str) and RULES.fullmatch(r["spec"])):
+            return None
+        return r
+    except (KeyError, TypeError, AttributeError):
+        return None
+
+
+def date(text):
+    """A real yyyy-mm-dd."""
+    try:
+        return isinstance(text, str) and bool(DAY.fullmatch(text)) and time.strptime(text, "%Y-%m-%d") is not None
+    except ValueError:
+        return False
+
+
+class Status:
+    def __init__(self, r, lang, at=None):
+        self.r, self.i, self.lang = r, LANGS.index(lang), lang
+        self.at = int(time.time() if at is None else at)
+
+    def t(self, key): return S[key][self.i]
+
+    def local(self, t, off=None):
+        """That time as a struct_time on the owner's clock (with the offset it had then, when it's known)."""
+        return time.gmtime(t + (self.r["off"] if off is None else off))
+
+    def day(self, t, off=None, year=False):
+        """10 December, 12月10日"""
+        lt = self.local(t, off)
+        return ("%d年" % lt.tm_year if year and self.i else "") + "%d月%d日" % (lt.tm_mon, lt.tm_mday) if self.i else \
+            "%d %s" % (lt.tm_mday, MONTHS[lt.tm_mon - 1]) + (" %d" % lt.tm_year if year else "")
+
+    def short(self, date):
+        """yyyy-mm-dd as 10 Dec, 12月10日"""
+        y, m, d = map(int, date.split("-"))
+        return "%d月%d日" % (m, d) if self.i else "%d %s" % (d, MONTHS[m - 1][:3])
+
+    def days(self, t, off):
+        """How many days on the owner's clock it is from that time to now."""
+        return (self.at + self.r["off"]) // 86400 - (t + off) // 86400
+
+    def when(self, t, off):
+        """today at 08:10, yesterday at 22:40, on 3 December at 22:40; tomorrow at 09:00 (from the clock, not today's date)"""
+        clock, days = time.strftime("%H:%M", self.local(t, off)), self.days(t, off)
+        if days == 0: return self.t("today") % clock
+        if days == 1: return self.t("yesterday") % clock
+        if days == -1: return self.t("tomorrow") % clock
+        return self.t("on_day") % (self.day(t, off), clock)
+
+    def zone(self):
+        o = self.r["off"]
+        return "UTC" + ("" if not o else "%s%d" % ("+" if o > 0 else "-", abs(o) // 3600) + (":%02d" % (abs(o) % 3600 // 60) if o % 3600 else ""))
+
+    def dates(self):
+        """The 30 days of the file, oldest first."""
+        y, m, d = map(int, self.r["date"].split("-"))
+        import calendar
+        base = calendar.timegm((y, m, d, 12, 0, 0))
+        return [time.strftime("%Y-%m-%d", time.gmtime(base - (29 - i) * 86400)) for i in range(30)]
+
+    def state(self):
+        """In use (traffic in the last 3 minutes; a paused device's own tries don't count), or when it last was."""
+        s = self.r.get("seen")
+        if not s: return '<div class="state"><span class="dot"></span><p>%s</p></div>' % esc(self.t("never"))
+        kind, since, last, soff, loff = KINDS_SHOWN.get(s[0], s[0]), s[1], s[2], s[3], s[4]
+        if self.at - last <= 180 and not self.r.get("paused"):
+            when = time.strftime("%H:%M", self.local(since, soff)) if self.days(since, soff) == 0 else self.when(since, soff)
+            return '<div class="state on"><span class="dot"></span><p>%s</p></div>' % esc(self.t("on") % (kind, when))
+        return '<div class="state"><span class="dot"></span><p>%s</p></div>' % esc(self.t("off") % self.when(last, loff))
+
+    def stale(self):
+        """Numbers the server hasn't brought up to date for a while say so."""
+        if self.at - self.r["at"] <= 300: return ""
+        return '<div class="note warn"><p>%s</p></div>' % esc(self.t("stale") % self.when(self.r["at"], self.r["off"]))
+
+    def pause(self):
+        p = self.r.get("paused")
+        if not p: return ""
+        why, until, off = p
+        if why == "monthly": text = self.t(why) % self.day(until, off)
+        elif why == "hours": text = self.t(why) % self.when(until, off) if until else self.t("outside")
+        else: text = self.t(why)
+        return '<div class="note warn"><p>%s</p></div>' % esc(text)
+
+    def left(self):
+        r = left_html({k: self.r[k] for k in ("upload", "download", "total", "period", "day") if k in self.r} if ("total" in self.r or "expire" in self.r) else None, self.lang)
+        if not r or "total" not in self.r: return r
+        if self.r.get("period") == "day": again = self.t("again_day")
+        else:
+            y, m, _ = map(int, self.r["date"].split("-"))
+            again = self.t("again_month") % (("%d月1日" % (m % 12 + 1)) if self.i else "1 %s" % MONTHS[m % 12])
+        return r.replace("</div>", '<p class="soft">%s</p></div>' % esc(again), 1)
+
+    def tiles(self):
+        td, tu, md, mu = self.r["used"]
+        return '<div class="tiles"><div><span>%s</span><b>%s</b></div><div><span>%s</span><b>%s</b></div></div>' % (
+            esc(self.t("tile_today")), esc(size(td + tu)), esc(self.t("tile_month")), esc(size(md + mu)))
+
+    def chart(self, title, labels, values, ticks, column):
+        """Columns from one baseline, one per value, with a tooltip each and the numbers in a table below."""
+        totals = [d + u for d, u in values]
+        top = nice(max(totals))
+        if not top:
+            return '<section><h2>%s</h2><p class="soft">%s</p></section>' % (esc(title), esc(self.t("none")))
+        most = max(range(len(totals)), key=lambda k: totals[k])
+        bars = "".join('<i title="%s"><b style="height:%.1f%%"></b></i>' % (esc("%s: %s" % (labels[k], size(v))), max(v * 100 / top, 1.5)) if v else
+                       '<i title="%s"></i>' % esc("%s: 0 B" % labels[k]) for k, v in enumerate(totals))
+        xs = "".join("<span>%s</span>" % (esc(labels[k]) if k in ticks else "") for k in range(len(totals)))
+        rows = "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (esc(labels[k]), size(values[k][0]), size(values[k][1]), size(totals[k]))
+                       for k in reversed(range(len(totals))) if totals[k])
+        name = self.t("chartname") % (title, size(totals[most]), labels[most])
+        return ('<section><h2>%s</h2><div class="chart" role="img" aria-label="%s"><div class="ys" aria-hidden="true"><span style="bottom:100%%">%s</span><span style="bottom:50%%">%s</span>'
+                '<span style="bottom:0">0</span></div><div class="plot">%s</div><div class="xs" aria-hidden="true">%s</div></div>'
+                '<details><summary>%s</summary><table><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>%s</table></details></section>'
+                % (esc(title), esc(name), esc(size(top)), esc(size(top // 2)), bars, xs, esc(self.t("numbers")), esc(self.t(column)),
+                   esc(self.t("down")), esc(self.t("up")), esc(self.t("total")), rows))
+
+    def hours(self):
+        spec = self.r.get("spec")
+        if not spec: return ""
+        out = []
+        for rule in spec.split(";"):
+            m = RULE.fullmatch(rule)
+            a, b = int(m.group(1)), int(m.group(2) or m.group(1))
+            days = self.t("everyday") if (a, b) == (1, 7) else WEEKDAYS[self.i][a - 1] if a == b else ("%s至%s" if self.i else "%s–%s") % (WEEKDAYS[self.i][a - 1], WEEKDAYS[self.i][b - 1])
+            out.append("<li>%s %s:%s–%s:%s</li>" % ((esc(days),) + m.group(3, 4, 5, 6)))
+        return '<section><h2>%s</h2><ul>%s</ul></section>' % (esc(self.t("spec")), "".join(out))
+
+    def page(self):
+        dates, today = self.dates(), (self.at + self.r["off"]) // 86400 == calendar_day(self.r["date"])
+        labels = [self.short(d) for d in dates]
+        days = self.chart(self.t("days"), labels, self.r["days"], (0, 15, 29), "day")
+        now_hour = self.local(self.at).tm_hour if today else 23
+        hourly = self.chart(self.t("hourly") if today else self.t("hourly_on") % self.short(self.r["date"]),
+                            ["%02d:00" % k for k in range(now_hour + 1)], self.r["hours"][:now_hour + 1],
+                            {k for k in range(0, now_hour + 1, 6) if now_hour - k >= 3} | {now_hour}, "hour")
+        langs = "".join("<b>%s</b>" % n if c == self.lang else '<a href="?lang=%s">%s</a>' % (c, n) for c, n in zip(LANGS, ("English", "简体中文")))
+        body = ('<div class="lang">%s</div><h1>%s</h1><p class="soft">%s</p>%s%s%s%s%s%s%s<p class="soft">%s</p><p class="soft">%s</p>'
+                % (langs, esc(self.r["name"]), esc(self.t("server") % self.r["server"]) if self.r["server"] else "", self.stale() + self.state(), self.pause(), self.left(), self.tiles(),
+                   days, hourly, self.hours(), esc(self.t("foot") % self.zone()), esc(self.t("secret"))))
+        return ('<!doctype html><html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                '<meta name="format-detection" content="telephone=no"><meta http-equiv="refresh" content="60"><title>%s</title><style>%s%s</style></head><body><main>%s</main></body></html>\n'
+                % (("en", "zh-Hans")[self.i], esc("%s · %s" % (self.r["name"], self.t("title"))), STYLE, CHART, body))
+
+
+def calendar_day(date):
+    import calendar
+    y, m, d = map(int, date.split("-"))
+    return calendar.timegm((y, m, d, 0, 0, 0)) // 86400
+
+
+def nice(b):
+    """The top of the scale: the smallest 1, 2 or 5 times a power of ten, in the unit size() would use, that b fits under."""
+    if b <= 0: return 0
+    unit = 1
+    while b >= 1024 * unit and unit < 1024 ** 4: unit *= 1024
+    v, step = b / unit, 1
+    while True:
+        for k in (1, 2, 5):
+            if v <= k * step: return int(k * step * unit)
+        step *= 10
+
+
+def status(info, h, lang, at=None):
+    """The device's own page, from the hash of its page's secret, or None."""
+    r = good(record(info, h, page=True) or {})
+    return Status(r, lang, at).page() if r else None
 
 
 def render(out, name, server, life, items, address, info=None):
@@ -504,8 +864,11 @@ def main(a):
     if a[:1] == ["render"] and len(a) >= 5 and len(a) % 3 == 2:
         items = [a[i:i + 3] for i in range(5, len(a), 3)]
         return render(a[1], a[2], a[3], a[4], items, sys.stdin.read().strip(), info)
-    if a[:1] == ["userinfo"] and len(a) == 3:
-        return userinfo(a[1], a[2], sys.stdin)
+    if a == ["page"]:          # stdin: a token; stdout: its page's
+        print(page_token(sys.stdin.read().strip()))
+        return 0
+    if a[:1] == ["userinfo"] and 3 <= len(a) <= 5:
+        return userinfo(a[1], a[2], sys.stdin, *a[3:])
     if a[:1] == ["list"] and len(a) == 3:
         rows = []
         for f in os.listdir(a[1]):

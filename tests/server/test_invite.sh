@@ -101,7 +101,14 @@ ok "its address says what it has left" "$(left)" "subscription-userinfo: upload=
 ok "and so does its page" "$(web -X POST "$A" | grep -c '5 GB of 5 GB left this month, last day 31 December 2099')" 1
 ok "only root writes that" "$(stat -c '%a %U %G' $W/info "$W/info/$(hash "$sub").json" | paste -sd,)" "2750 root vpnsync-sub,640 root vpnsync-sub"
 vpn-usage limit full --clear >/dev/null 2>&1; vpn-usage expire full never >/dev/null 2>&1
-ok "nothing without a limit or a last day" "$(left),$(ls -A $W/info | wc -l)" ",0"
+ok "nothing in its answers without a limit or a last day" "$(left)" ""
+# its own page, with a secret of its own: named in its answers, linked from the setup page
+page=$(vpn-sub page full); own=$(at "$page")
+ok "its own page" "$(code "$own"),$(web "$own" | grep -c 'Data used each day, last 30 days')" 200,1
+ok "its secret isn't the address's" "$([[ "${page##*/}" != "${sub##*/}" && ${#page} == ${#sub} ]] && echo different),$(code "$(at "${sub/\/s\//\/u\/}")")" different,404
+ok "its answers name it" "$(web -D - -o /dev/null -H 'Host: vpn.example:8446' "$(at "$sub")" | tr -d '\r' | grep -i '^profile-web-page-url')" "profile-web-page-url: https://vpn.example:8446/u/${page##*/}"
+ok "the setup page links to it" "$(web -X POST "$A" | grep -c "href=\"$page\"")" 1
+ok "an unknown one is nothing" "$(code "https://127.0.0.1:8446/u/$(printf 'Z%.0s' {1..43})")" 404
 systemctl restart vpnsync-sub; sleep 1; ok "a restart remembers" "$(code -X POST "$A"),$(stat -c %U "$W/opened/$(hash "$u")")" 200,vpnsync-sub
 ok "the file server can write nowhere else" "$(setpriv --reuid=vpnsync-sub --regid=vpnsync-sub --clear-groups sh -c "touch $W/x $W/pages/x $W/www/x $W/info/x /etc/vpn-sync/sub/x $P/x; cat $P/full.conf /etc/vpn-sync/sub/tokens.tsv" 2>/dev/null; ls $W/x $W/pages/x $W/info/x 2>/dev/null)" ""
 

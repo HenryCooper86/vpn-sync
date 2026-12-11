@@ -1,5 +1,5 @@
 cask "vpn-sync" do
-  version "1.9.7"
+  version "1.9.8"
   sha256 :no_check
 
   url "https://github.com/HenryCooper86/vpn-sync/releases/download/v#{version}/VPN-Sync-#{version}.dmg"
