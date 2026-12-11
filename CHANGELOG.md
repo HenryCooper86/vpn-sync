@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.9.8 (not released yet)
+## 1.9.8 (11 December 2026)
 
 - Each device with a subscription address has a page of its own, for whoever uses it. It says whether the device
   is in use and over which VPN (or when it last was), why it's paused and when it has internet again, what it has
