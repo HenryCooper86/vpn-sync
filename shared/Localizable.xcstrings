@@ -8788,6 +8788,16 @@
         }
       }
     },
+    "How VPN Sync Works": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 工作原理"
+          }
+        }
+      }
+    },
     "How far back": {
       "localizations": {
         "zh-Hans": {

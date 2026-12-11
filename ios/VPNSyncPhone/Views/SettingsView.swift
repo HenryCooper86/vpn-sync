@@ -16,6 +16,12 @@ struct SettingsView: View {
     @State private var removingKey = false
     @State private var removingToken: CloudProvider?
 
+    /// A page of the website, in the language the app shows.
+    static func website(_ path: String) -> URL {
+        let zh = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
+        return URL(string: "https://vpnsync.bionicloud.net/" + (zh ? "zh/" : "") + path)!
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -84,6 +90,10 @@ struct SettingsView: View {
                     }
                 } footer: {
                     Text("Opens VPN Sync in the Settings app, where you can choose English or Simplified Chinese.")
+                }
+                Section {
+                    Link("How VPN Sync Works", destination: Self.website("how-it-works/"))
+                    Link("VPN Sync Website", destination: Self.website(""))
                 }
                 Section {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")

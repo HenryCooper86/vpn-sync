@@ -19,6 +19,14 @@ let isDemo = ProcessInfo.processInfo.environment["VPNSYNC_HOME"] != nil
 /// What leaves the app: the clipboard, Finder, another app, a file the Mac's panel asks for, the system's question about notifications.
 /// One place for each, so that tests/test_app_buttons.py can press the buttons that do these: with VPNSYNC_PREVIEW=press nothing leaves, what
 /// would have is written to stderr, and a panel answers with VPNSYNC_PREVIEW_FILE (or VPNSYNC_PREVIEW_FOLDER, when it asks for a folder).
+/// The website, in the language the app shows: its plain account of how VPN Sync works and its home page are in the Help menu.
+enum Website {
+    static func page(_ path: String) -> URL {
+        let zh = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
+        return URL(string: "https://vpnsync.bionicloud.net/" + (zh ? "zh/" : "") + path)!
+    }
+}
+
 enum Outside {
     #if UI_TEST_HOOKS
     static let recorded = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW"] == "press"
@@ -2065,6 +2073,10 @@ struct VPNSyncApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("Tools") { ToolsMenu(m: model) }
+            CommandGroup(replacing: .help) {
+                Button("How VPN Sync Works") { Outside.open(Website.page("how-it-works/")) }
+                Button("VPN Sync Website") { Outside.open(Website.page("")) }
+            }
         }
 
         // Menu bar: devices online across all servers. Keeps monitoring and notifications

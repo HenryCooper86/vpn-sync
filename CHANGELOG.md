@@ -1,5 +1,14 @@
 # Release notes
 
+## 1.9.9 (11 December 2026)
+
+- How VPN Sync works, in plain words: the website has a new page (vpnsync.bionicloud.net/how-it-works/), in English
+  and Chinese, on what runs where, what each server does every minute, what a device gets and where your secrets stay.
+  The apps open it from **Help → How VPN Sync Works** on the Mac, Windows and Linux, and from Settings on the iPhone,
+  next to a link to the website. For contributors, the repository has the technical account of the same:
+  [docs/architecture.md](docs/architecture.md).
+- No new server tools: servers stay on 1.9.8 and need no update.
+
 ## 1.9.8 (11 December 2026)
 
 - Each device with a subscription address has a page of its own, for whoever uses it. It says whether the device

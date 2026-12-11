@@ -107,6 +107,7 @@ private fun FrameWindowScope.Menus(store: Store, sheets: Sheets, platform: Deskt
             if (!mac) { Separator(); Item(tr("Quit VPN Sync"), shortcut = key(Key.Q)) { quit() } }
         }
         Menu(tr("Help")) {
+            Item(tr("How VPN Sync Works")) { platform.openUrl("https://vpnsync.bionicloud.net/" + (if (Strings.chinese) "zh/" else "") + "how-it-works/") }
             Item(tr("VPN Sync Website")) { platform.openUrl("https://vpnsync.bionicloud.net/" + if (Strings.chinese) "zh/" else "") }
         }
     }
