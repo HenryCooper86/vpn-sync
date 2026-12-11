@@ -702,6 +702,10 @@ Ctrl-C stops a command and returns to the menu. The menus are in English or Chin
 **Open Menus in Terminal**, **Command Reference…** (what `vpn-sync help` says, with a field to find a word) and
 **Set Up Tab Completion for zsh**.
 
+**Help menu in the app:** **How VPN Sync Works** opens the website's page on how it all fits together (its
+technical twin is [architecture.md](architecture.md)), and **VPN Sync Website** its home page, in the app's
+language. On the iPhone both are in **Settings**; on Windows and Linux in **Help**.
+
 | To do | Mac app | Menus (`vpn-sync tui`) | Command |
 |---|---|---|---|
 | Sync profiles, or see what would change | the header's status button (⌘R), and Check in its right-click menu; **Tools → Check**, **Sync All Servers**, **Check All Servers** | *server* → Sync, Check | `vpn-sync`, `vpn-sync --check` |
