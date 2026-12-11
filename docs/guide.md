@@ -796,8 +796,9 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   Console.app on a Mac it's connected to by cable, with `subsystem:local.vpnsync.phone` in the search field.
 - **Keys:** on the Mac in `~/.config/vpn-sync/`, readable by you; the Lightsail key and the providers' tokens are
   in the Keychain, and a token reaches curl on its input, never on its command line. On Linux they are in the desktop's keyring or, without one, in
-  files only you can read ([On Linux](#on-linux)). The iPhone export doesn't
-  carry the providers' tokens.
+  files only you can read ([On Linux](#on-linux)). The iPhone export from the Mac app carries the Lightsail key or
+  a provider's token only when you tick it (**Include the Lightsail key**, **Include the Hetzner token** and so on);
+  `vpn-sync iphone` includes the saved ones unless you add `--no-key`.
   On the iPhone or iPad in its Keychain, on that device only; Face ID locks the app, not the Keychain items.
 - **iPhone export:** encrypted (AES-GCM) with a passphrase shown once.
 - **Backups** are encrypted on the Mac (AES-256, with HMAC-SHA256 and PBKDF2) and hold every key of the server.

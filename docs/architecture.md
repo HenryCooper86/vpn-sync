@@ -1,0 +1,300 @@
+# How VPN Sync works
+
+This is the inside view, for whoever wants to change VPN Sync or check what it does. It covers what runs where,
+how the apps reach a server, what the server does every minute, how subscriptions and the pages for devices
+work, where every secret lives, and how a change gets from a pull request to a release and onto the servers.
+For what each feature does and how to use it, see [the guide](guide.md). 中文版：[architecture.zh-CN.md](architecture.zh-CN.md).
+
+- [The big picture](#the-big-picture)
+- [What's in the repository](#whats-in-the-repository)
+- [How the apps reach a server](#how-the-apps-reach-a-server)
+- [On the server](#on-the-server)
+- [How data moves](#how-data-moves)
+- [Security model](#security-model)
+- [Build, test and release](#build-test-and-release)
+
+## The big picture
+
+VPN Sync has no service of its own: no account, no cloud, no telemetry. Everything is between your devices and
+your own servers. There are three kinds of machines:
+
+- **Your Mac, iPhone, Android phone or PC**, where VPN Sync runs. It manages the servers over SSH.
+- **Your servers** (any Linux machine with SSH: Lightsail, Hetzner, DigitalOcean, Vultr, a box at home). They run
+  the VPNs and a small set of VPN Sync tools that count, limit and report.
+- **The devices that connect** (phones, laptops, TVs), which use ordinary VPN apps: WireGuard, OpenVPN Connect,
+  AmneziaWG, Hiddify, Shadowrocket and others. They don't need VPN Sync at all.
+
+```mermaid
+flowchart LR
+    subgraph you["Where you manage"]
+        mac["Mac app"] --> cli["vpn-sync command"]
+        term["Terminal (Mac or Linux)"] --> cli
+        phone["iPhone and iPad app"]
+        kmp["Android, Windows and Linux app"]
+    end
+    subgraph server["Each of your servers"]
+        tools["Server tools<br/>/usr/local/sbin/vpn-*"]
+        vpns["The VPNs<br/>OpenVPN, WireGuard, AmneziaWG,<br/>Xray Reality, sing-box add-ons"]
+        sub["HTTPS file server<br/>subscriptions and pages"]
+        tools --> vpns
+        tools --> sub
+    end
+    cli -- "SSH" --> tools
+    phone -- "SSH" --> tools
+    kmp -- "SSH" --> tools
+    devices["Devices with ordinary VPN apps"] -- "VPN traffic" --> vpns
+    devices -- "HTTPS: subscription,<br/>setup page, own page" --> sub
+```
+
+The server tools are the one place that knows how to do things on a server. Every client, whether the command,
+the Mac app or the phone apps, asks them; none edits the server's files directly. That is why the Mac app, the
+iPhone app and the Android/desktop app can all do the same things and agree on what they see.
+
+## What's in the repository
+
+| Folder or file | What it is | Language |
+|---|---|---|
+| `vpn-sync` | The command for the Mac and Linux. Sync, devices, limits, servers, backups, cloud providers, the `tui` menus, the local `web` dashboard and `doctor` | bash 3.2 |
+| `app/` | The Mac app: a window and a menu bar panel. It runs the `vpn-sync` command for everything it does | SwiftUI |
+| `ios/` | The iPhone and iPad app, with its own SSH client (`ios/VPNSyncPhone/SSH/`, on swift-nio-ssh) | SwiftUI |
+| `shared/` | Swift used by the Mac app, the iPhone app and the demo: parsers for what the server tools print, cloud provider APIs, the sealed export file, the English and Chinese strings | Swift |
+| `multiplatform/` | The Android, Windows and Linux app, one codebase, with its own SSH client (sshj) | Kotlin, Compose Multiplatform |
+| `server/` | Everything that goes onto a server: `install.sh`, the tools in `bin/`, their libraries in `lib/`, add-ons in `addons/`, systemd units in `systemd/` | bash, Python |
+| `install-mac.sh`, `install-linux.sh` | Put the command and the server bundle on this computer, and build the Mac app | bash |
+| `packaging/` | The Homebrew formula and cask | Ruby |
+| `demo/` | Made-up servers for screenshots and the Mac app's button tests | Swift |
+| `tests/` | Everything that is tested; see [Build, test and release](#build-test-and-release) | Python, bash, Swift |
+| `docs/` | The guide, the phone app notes and this file | Markdown |
+
+## How the apps reach a server
+
+There are two paths, and both end at the same server tools.
+
+**The Mac app runs the command.** For each action it starts `~/.local/bin/vpn-sync` with the right arguments
+(`runCLI` in `app/VPNSync.swift`) and shows what it prints. So everything the app does can be done in a terminal,
+and the app, the `tui` menus and the command stay level; `tests/test_cli.py` and the button test check that.
+
+**The phone and desktop apps speak SSH themselves.** The iPhone app (swift-nio-ssh) and the Android/Windows/Linux
+app (sshj) log in to the server and run the tools directly, as `sudo -n /usr/local/sbin/<tool>` (without sudo
+when they log in as root). No Mac is needed
+once a server is set up; the Mac hands its servers to the iPhone in a sealed file (`vpn-sync iphone`).
+
+**The command** logs in with OpenSSH: key only (`BatchMode`, `IdentitiesOnly`), the server's host key pinned in its
+own `~/.config/vpn-sync/known_hosts` with `StrictHostKeyChecking=yes`, and one shared connection per server for two
+minutes (`ControlMaster`). To find a server it tries, in order, its private IP through another server when it is set
+up behind one (`JUMP`, an SSH `-W` hop), the last IP it saw, the configured address, the cloud provider's idea
+of the address, and the VPN tunnel addresses; at each address the usual SSH port first, then the second one.
+
+**What the tools print** is a small line protocol: one record per line, tab-separated, an upper-case word first.
+For example `vpn-update status` prints, among other lines,
+
+```
+TOOLS	1.9.8
+UPDATE	xray	Xray	26.11.9	26.11.9	0
+```
+
+`vpn-status` streams `SNAPSHOT`, `WG`, `OVPN`, `USAGE`, `LIMIT`, `PAUSED` and other lines, and ends a snapshot
+with `END`; `vpn-status --watch 3` keeps sending one every 3 seconds, which is what the live views show. Each
+tool's header comment defines its lines and its exit codes (64 usage, 65 refused, 66 not installed, 69 no answer,
+70 failed, 75 busy). The Swift parsers in `shared/` (`Snapshot.swift`, `UsageModel.swift`, `Report.swift`,
+`Upkeep.swift`) and their Kotlin twins read them. For scripts, the command also gives JSON (`--json`).
+
+**Versions.** The server tools have a version (`server/lib/VERSION`, on the server in
+`/usr/local/lib/vpn-sync/VERSION`). Every client knows the version it was built with
+(`shared/ServerTools.swift`, `ServerTools.kt`) and says when a server's tools are older or newer.
+
+## On the server
+
+`install.sh` runs as root. It installs OpenVPN and WireGuard with Nyr's installers (pinned to a commit and
+checked against a SHA-256 before they run, and driven by `expect`), keeps them if they're already there, copies
+the tools, and enables the timers. Other VPNs are added later with their own tools.
+
+| What | How it runs |
+|---|---|
+| OpenVPN, WireGuard | Nyr's road-warrior setups: `openvpn-server@server`, `wg-quick@wg0` |
+| VLESS + Reality | Xray, `xray.service`, set up by `vpn-reality` |
+| Hysteria2, Shadowsocks 2022, TUIC | sing-box, one `vpnsync-<id>.service` each, as `nobody`, by `vpn-addon` |
+| AmneziaWG, AdGuard Home, Netdata, fail2ban, swap, BBR, automatic security updates | add-ons, `vpn-addon install <id>` |
+| The tools | `/usr/local/sbin/vpn-*`, libraries in `/usr/local/lib/vpn-sync/` |
+| Settings | `/etc/vpn-sync.conf`, `/etc/vpn-sync/` (add-ons, subscriptions, alerts, dynamic DNS, IPv6, second SSH port) |
+| State | `/var/lib/vpn-sync/` (usage, the 24-hour report, alert state, upkeep), `/var/lib/vpn-sync-sub/` (the subscription web root) |
+
+**What runs by itself:**
+
+| Unit | When | What it does |
+|---|---|---|
+| `vpn-usage.timer` | every minute | `vpn-usage collect` (count, enforce limits, pauses and hours), then `vpn-report collect` (connects and drops), then `vpn-notify check` (alerts) |
+| `vpn-endpoint-sync.timer` | every 15 minutes | Rewrites the profiles' endpoint when the server's public IP changes, and updates dynamic DNS |
+| `vpn-upkeep.timer` | daily | `vpn-update check`: are Xray and sing-box current, are security updates or a reboot waiting. Changes nothing |
+| `vpnsync-sub.service` | always, when subscriptions are on | The HTTPS file server for subscriptions and pages |
+| `vpnsync-sub-renew.timer` | every 6 hours | Renews the Let's Encrypt certificate when it's due, writes the files and restarts the file server on new code |
+| `vpnsync-count.service` | always, when counting is on | Counts the sing-box add-ons' data per device |
+| `vpnsync-ssh.service` | always, when a second SSH port is on | A second sshd on another port, kept in step with the main one |
+
+## How data moves
+
+### Sync: profiles onto the Mac
+
+`vpn-sync` (or **Sync Now**) finds the server, fixes its address in the profiles if the IP changed, and copies
+each device's profiles to `~/Desktop/<server>-<ip>/` (OpenVPN, WireGuard, Reality, links). It also rewrites the
+profiles already saved in OpenVPN Connect, so they follow the server's new IP. `--check` looks without changing
+anything.
+
+### Usage, limits and pauses
+
+```mermaid
+flowchart LR
+    t["vpn-usage.timer<br/>every minute"] --> c["vpn-usage collect"]
+    c --> r1["Read counters:<br/>OpenVPN status, WireGuard,<br/>Xray stats, AmneziaWG,<br/>sing-box via vpnsync-count"]
+    r1 --> d["Add the change to<br/>day, hour and per-device<br/>hour files"]
+    d --> e{"Paused, past its last day,<br/>over a limit, outside<br/>its hours?"}
+    e -- "yes" --> b["Block the device:<br/>firewall chain VPNSYNC-BLOCK;<br/>taken out of Reality and<br/>sing-box until resumed"]
+    e -- "no" --> u["Let it through"]
+    d --> s["Subscription info files<br/>(what's left, the device page)"]
+    c --> rep["vpn-report collect"] --> n["vpn-notify check<br/>ntfy, Telegram, webhook"]
+```
+
+- Counts live in `/var/lib/vpn-sync/usage/`: one file per day (`day-YYYY-MM-DD.tsv`), per hour, and per device per
+  hour, plus `seen.tsv` (which VPN a device last used, and since when). Hour files go after 2 days, day files
+  after 400.
+- Limits are daily or monthly, per device or per person (the sum of their devices), and either alert or pause. A
+  last day, internet hours (up to 7 rules, in the owner's time zone) and a manual pause work the same way. Each
+  run works it out again, in this order: manual pause, last day, limits, hours.
+- A pause doesn't revoke anything: the device's VPN addresses are dropped in the `VPNSYNC-BLOCK` chain, first in
+  `FORWARD`, for IPv4 and IPv6. On Reality and the sing-box add-ons the device is taken out of the running
+  configuration until it is resumed.
+- A speed cap is a `tc` policer on WireGuard and OpenVPN.
+- `vpn-notify` sends alerts through ntfy, Telegram or a webhook: a VPN down or back, a reboot, a new IP, memory or
+  disk over 90%, a pause, a last day close, a certificate or dynamic DNS problem, a watched server down. Failed
+  sends are tried again for a day. A server can watch others (`vpn-notify watch`) and send a heartbeat.
+
+### Subscriptions, setup pages and device pages
+
+When subscriptions are on, the server gets a Let's Encrypt certificate for its IP (or its dynamic DNS name) with
+`lego`, and `subserve.py` serves HTTPS, by default on TCP 8446, as its own unprivileged user. It answers three
+kinds of addresses, each with a secret in it:
+
+| Address | What it is | Its secret |
+|---|---|---|
+| `/s/TOKEN` | The subscription: the device's VLESS + Reality, Hysteria2, Shadowsocks and TUIC links, or a Clash config for apps that ask for one | 43 random characters. It holds the device's VPN keys, like a password; `vpn-sync sub <server> rotate <device>` replaces it |
+| `/p/TOKEN` | The one-time setup page: the right app for the system it's opened on, the profiles and QR codes, "Add it to Hiddify" | Opens with a button press (so a chat preview can't use it up), then stays readable for 15 minutes. Expires after 24 hours unless set otherwise |
+| `/u/PAGE` | The device's own page: in use or not, why it's paused, what it has left, today's and the last 30 days' use | Derived one way from the subscription token (SHA-256), so it can't be turned back into it. Opens the page only, not the VPN |
+
+```mermaid
+sequenceDiagram
+    participant D as Device app (e.g. Hiddify)
+    participant S as File server on your server
+    participant U as vpn-usage (every minute)
+    U->>S: info files: used, total, last day, page data
+    D->>S: GET /s/TOKEN
+    S-->>D: links or Clash config<br/>subscription-userinfo: upload, download, total, expire<br/>profile-web-page-url: https://…/u/PAGE
+    D->>S: GET /u/PAGE (when the person opens it)
+    S-->>D: the device's page (no scripts, updates every minute)
+```
+
+The web root keeps files under the SHA-256 of each token, not the token, and no token is written to a log.
+
+### Alerts, upkeep and the rest
+
+- **Upkeep:** `vpn-update check` (daily) and `vpn-update apply` (when you press Update): new Xray or sing-box
+  releases are downloaded, checked against GitHub's SHA-256, tried, and rolled back if they don't start.
+  Security updates come from the system's package manager.
+- **Backups:** `vpn-backup` on the server; the command encrypts the copy on your computer (AES-256 with
+  HMAC-SHA256, the key from your passphrase with PBKDF2), and can do it every hour by itself.
+- **Dynamic DNS** (DuckDNS, Cloudflare), **IPv6**, a **second SSH port**, a **security audit** (`vpn-audit`,
+  `--harden`) and **servers watching each other** are each one tool on the server.
+- **Cloud providers:** the apps ask Lightsail, Hetzner, DigitalOcean or Vultr for a server's address, its data
+  allowance, its firewall, and can create, stop and start servers. VPN Sync only removes firewall rules it added.
+
+## Security model
+
+**Where secrets live:**
+
+| Secret | Mac | iPhone and iPad | Android | Windows, Linux | On the server |
+|---|---|---|---|---|---|
+| SSH key | `~/.config/vpn-sync/keys/` (only you can read it) | Keychain, this device only, when unlocked | Android Keystore wraps it; private app storage | Credential Manager; Secret Service (or a file only you can read) | your public key in `authorized_keys` |
+| Lightsail key, provider tokens | Keychain; passed to curl on its input, never its command line | Keychain | as the SSH key | as the SSH key | not there |
+| Backup passphrase | Keychain | not there | not there | not there | not there |
+| Subscription tokens | asked of the server when needed | the same | the same | the same | `/etc/vpn-sync/sub/tokens.tsv` (root only) |
+| Devices' VPN keys | in the profiles you sync to the Desktop | read from the server when shown | the same | the same | in each VPN's configuration |
+
+- **The apps lock:** Face ID on the iPhone, the biometric prompt on Android.
+- **Host keys are pinned** when a server is added, and a changed key stops every connection until you trust the
+  new one (**Fetch New Host Key…**). The iPhone gets the pinned keys in the Mac's export; the Android and desktop
+  app shows the fingerprint on the first connection and pins it.
+- **The iPhone export** is sealed (AES-GCM) with a passphrase shown once. From the Mac app it carries the
+  Lightsail key or a provider's token only when you tick it; `vpn-sync iphone` includes the saved ones unless
+  you add `--no-key`.
+- **What a secret opens:** a subscription address or a setup link gives the VPN to whoever has it; a device page
+  address shows that device's use and nothing else; the local `vpn-sync web` dashboard listens on 127.0.0.1 only,
+  with a key that is new at every start.
+- **Downloads are checked:** Nyr's installers are pinned by commit and SHA-256; Xray, sing-box, lego and AdGuard
+  Home are checked against the SHA-256 published with their GitHub release (which catches a damaged or swapped
+  download, not a release that was itself tampered with). AmneziaWG comes from its package repository through
+  the system's package manager.
+- **On the server**, files with secrets are root only (written with umask 077); `vpn-audit --harden` also turns
+  off SSH password login when a key is in place. The 24-hour report keeps only a device's /24 (or /48), not its
+  address.
+- **What leaves your devices:** SSH to your servers; your cloud provider's API; GitHub's API once a day for the
+  newest version number (can be turned off); Let's Encrypt; an IP lookup service; your dynamic DNS provider;
+  your alert service. Nothing else. The full list is in the guide's
+  [Privacy and security](guide.md#privacy-and-security).
+
+How to report a problem: [SECURITY.md](../SECURITY.md).
+
+## Build, test and release
+
+```mermaid
+flowchart LR
+    pr["Pull request"] --> ci["Tests workflow"]
+    ci --> m["main<br/>(pull requests only,<br/>required checks passing)"]
+    m --> rel["GitHub release vX.Y.Z"]
+    rel --> rw["Release workflow:<br/>Mac zip and dmg, APK,<br/>Windows msi, Linux deb, rpm,<br/>tar.gz (x64, arm64), SHA256SUMS"]
+    rw -.->|updated from it| site["Website download pages"]
+    rw -.->|updated from it| brew["Homebrew tap"]
+    m --> mac["Your Mac: install-mac.sh"]
+    mac --> srv["Your servers:<br/>vpn-sync update SERVER tools"]
+    m --> ios["iPhone: built from source in Xcode"]
+```
+
+**Tests** (`.github/workflows/tests.yml`) run on every pull request and push to `main`. `main` takes pull requests
+only, and only with the `server`, `mac` and `mac-controls` checks passing. Every Monday `server`, `multiplatform`
+and `real` run again on their own:
+
+| Job | Runs on | What it checks |
+|---|---|---|
+| `server` | Ubuntu | ShellCheck; the Python tests (subscriptions, reports, alerts, counters, the web dashboard, docs, versions); the server tools in throwaway Docker containers with real WireGuard, OpenVPN, iptables and `tc` |
+| `linux` | Ubuntu | The command (`tests/test_cli.py`, with stand-ins for ssh, the cloud and the Keychain) and the Linux install |
+| `mac` | macOS | The command again, the shared Swift, the iPhone app's logic, the Mac app built for Apple silicon and Intel, the iPhone app built for the simulator, and a build with the oldest supported Xcode |
+| `mac-controls (1)`–`(4)` | macOS | The Mac app's own buttons, pressed one by one on made-up servers (`tests/app-buttons.txt`): each must run exactly the command its line names, and the menus must have the same |
+| `multiplatform` | Ubuntu | The Kotlin tests, the Android app and the desktop app |
+| `desktop` | Ubuntu, Windows | The desktop app packaged, installed and started (`.msi`, `.deb`, `.rpm`, `.tar.gz`) |
+| `real` | Ubuntu | Weekly or on request: real installs on Debian, Ubuntu, AlmaLinux, Rocky, Fedora and CentOS Stream, real Reality, AmneziaWG, AdGuard and certificates |
+
+**Versions** live in `app/Info.plist` (the Mac app; the Android and desktop app take theirs from it), the
+iPhone project's `MARKETING_VERSION`, the `VPN_SYNC_VERSION` line of `vpn-sync` (the command) and
+`server/lib/VERSION` (the server tools, also in `shared/ServerTools.swift` and `ServerTools.kt`).
+`tests/test_version.py` keeps them in step: the Mac app and the command have the same version, the server tools
+match `ServerTools.swift`, the apps share the server tools' major and minor and are at least as new, and
+`CHANGELOG.md` has a section for each.
+
+**A release** is published on GitHub with the changelog section as its notes. `.github/workflows/release.yml` then
+builds and attaches the files: the Mac app as a zip and a dmg (signed ad hoc, so macOS asks once), the Android APK
+(signed with VPN Sync's own key, kept in GitHub secrets, so updates install over the old one), the Windows `.msi`,
+and for Linux `.deb`, `.rpm` and `.tar.gz` for x64 and arm64, then one `SHA256SUMS` over all of them. It checks that
+the tag matches the app's version before it builds anything.
+
+**After a release:**
+
+- The website's download pages are filled in from that release, every file with its size and SHA-256 (a script
+  in the website's own repository).
+- The Homebrew tap (`HenryCooper86/homebrew-vpn-sync`) is given the new tag's URL and SHA-256 with
+  `packaging/homebrew/update-formula.sh`; the release workflow prints the formula and cask to compare, and
+  pushes nothing.
+- Servers get the new tools with `vpn-sync update <server> tools` (or **Update** in the apps): the command packs
+  the server bundle, pipes it over SSH into a private folder on the server, runs `install.sh` there with sudo and
+  removes it. `install.sh` writes the version last, so an install that stopped half way still counts as the old one.
+- The iPhone app isn't in the release: it is built from source with Xcode ([ios-app.md](ios-app.md)).
+
+How to make a change, and what a new command needs (help, completion, a menu entry, a place in the Mac app,
+both languages, a test): [CONTRIBUTING.md](../CONTRIBUTING.md).

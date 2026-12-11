@@ -17,6 +17,7 @@ English | [简体中文](README.zh-CN.md)
   <a href="#install">Install</a> ·
   <a href="#first-steps">First steps</a> ·
   <a href="docs/guide.md">Guide</a> ·
+  <a href="docs/architecture.md">How it works</a> ·
   <a href="https://vpnsync.bionicloud.net">Website</a>
 </p>
 
@@ -42,7 +43,7 @@ the install you have, or makes a new one, and puts every server and device in on
 | **Android, Windows and Linux** | The iPhone app's features on an Android phone or tablet and on a Windows or Linux computer. Servers come from the Mac's export, from a key and address typed in, or from the computer's own `vpn-sync` command; a computer can export them for a phone |
 | **Terminal** | The `vpn-sync` command, for scripts, with `--json` output, zsh and bash completion, and a small page in your browser (`vpn-sync web`) |
 
-Every feature in detail: **[the guide](docs/guide.md)**.
+Every feature in detail: **[the guide](docs/guide.md)**. How it works inside, from the apps to the servers to a release: **[architecture](docs/architecture.md)**.
 
 ## Screenshots
 

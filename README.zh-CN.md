@@ -17,6 +17,7 @@
   <a href="#安装">安装</a> ·
   <a href="#上手">上手</a> ·
   <a href="docs/guide.zh-CN.md">指南</a> ·
+  <a href="docs/architecture.zh-CN.md">工作原理</a> ·
   <a href="https://vpnsync.bionicloud.net/zh/">网站</a>
 </p>
 
@@ -40,7 +41,7 @@
 | **Android、Windows 和 Linux** | 在 Android 手机或平板、Windows 或 Linux 电脑上使用 iPhone 应用的功能。服务器可以来自 Mac 的导出文件、手动输入的地址和密钥，或电脑上已有的 `vpn-sync` 命令；电脑也能为手机导出服务器 |
 | **终端** | `vpn-sync` 命令，可用于脚本，支持 `--json` 输出、zsh 和 bash 补全，以及浏览器中的小页面（`vpn-sync web`） |
 
-每项功能的详细说明见[**指南**](docs/guide.zh-CN.md)。
+每项功能的详细说明见[**指南**](docs/guide.zh-CN.md)。从应用到服务器再到发布，内部如何工作见[**架构说明**](docs/architecture.zh-CN.md)。
 
 ## 截图
 

@@ -52,7 +52,8 @@ Each file says at its top what it covers and how it runs. The ones that download
 (`tests/server/test_reality.sh` and others) take longer and need the network. `tests/test_app_buttons.py`
 presses the Mac app's own controls on your desktop: leave it to GitHub unless you're working on it.
 
-A pull request runs all of them on GitHub. `main` takes pull requests only, and only with the tests passing.
+A pull request runs all of them on GitHub. `main` takes pull requests only, and only with the `server`, `mac` and
+`mac-controls` checks passing; keep the others green too.
 
 ## Style
 
