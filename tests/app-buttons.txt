@@ -99,6 +99,8 @@ bar:Tools > Check All Servers	vpn-sync --check
 bar:Tools > Command History…	vpn-sync history 200
 bar:Tools > Command Reference…	vpn-sync help
 bar:Tools > Set Up Tab Completion for zsh	vpn-sync completion install
+bar:Help > How VPN Sync Works	opens https://vpnsync.bionicloud.net/how-it-works/	only the app: the website's page on how VPN Sync works, for reading in a browser
+bar:Help > VPN Sync Website	opens https://vpnsync.bionicloud.net/	only the app: the website, for reading in a browser
 
 # what leaves the app (written down by the copy, and nothing leaves it); in a terminal a thing is copied from what the command prints
 Copy IP	copies 198.51.100.24	menus: vpn-sync server list
