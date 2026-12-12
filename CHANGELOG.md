@@ -1,10 +1,11 @@
 # Release notes
 
-## 1.9.10 (not released yet)
+## 1.9.10 (12 December 2026)
 
 - The Android app has the iPhone and Mac app's icon, the glass shield with the glowing key, instead of a simpler
   drawing of it, and follows the launcher's themed icons with the same shapes. Its welcome screen shows the iPhone's
   shield with a lock, and so does the Windows and Linux app's.
+- The Mac and iPhone apps are the same as 1.9.9 but for the version, and servers stay on 1.9.8: no update needed.
 
 ## 1.9.9 (11 December 2026)
 
