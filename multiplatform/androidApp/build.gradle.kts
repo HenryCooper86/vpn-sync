@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
@@ -10,6 +12,11 @@ val (major, minor, patch) = (vpnSyncVersion.split(".").map { it.toInt() } + list
 // The release key, from the environment (CI's secrets); without it a release build is signed with nothing and
 // can't be installed, so CI refuses to go on. Debug builds use the usual debug key.
 val releaseKey = System.getenv("VPNSYNC_ANDROID_KEYSTORE")?.takeIf { it.isNotEmpty() }
+
+// An icon from your own picture (scripts/android-icon.sh --mine): vpnsync.icon=mine in local.properties, which isn't
+// in git, so the released app always has its own icon.
+val ownIcon = rootProject.file("local.properties").takeIf { it.exists() }
+    ?.let { f -> Properties().apply { f.inputStream().use { load(it) } }.getProperty("vpnsync.icon") } == "mine"
 
 android {
     namespace = "local.vpnsync.android"
@@ -38,6 +45,8 @@ android {
             if (releaseKey != null) signingConfig = signingConfigs.getByName("release")
         }
     }
+    // (in the build types' resources, which replace the main ones)
+    if (ownIcon) for (type in listOf("debug", "release")) sourceSets.getByName(type).res.directories.add("local-icon/res")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
