@@ -39,7 +39,7 @@ struct SettingsView: View {
                 .tabItem { Label { Text("Alerts") } icon: { Lucide.image("bell", size: 18) } }
                 .tag("alerts")
             PhoneSettings()
-                .tabItem { Label { Text("iPhone") } icon: { Lucide.image("smartphone", size: 18) } }
+                .tabItem { Label { Text("Phones") } icon: { Lucide.image("smartphone", size: 18) } }
                 .tag("iphone")
             CloudSettings()
                 .tabItem { Label { Text("Cloud") } icon: { Lucide.image("cloud", size: 18) } }
@@ -324,7 +324,7 @@ struct LimitsSettings: View {
     }
 }
 
-/// Exports the servers (address, login, pinned host key, private key) for the iPhone app, in a
+/// Exports the servers (address, login, pinned host key, private key) for the iPhone or Android app, in a
 /// file encrypted with a passphrase shown here once.
 struct PhoneSettings: View {
     @EnvironmentObject var m: Model
@@ -333,6 +333,9 @@ struct PhoneSettings: View {
     @State private var passphrase: String?
     @State private var file: URL?
     @State private var error: String?
+    /// What became of Copy to Android Phone: copying now, or what to say about it
+    @State private var copying = false
+    @State private var copied: String?
     @State private var includeAWS = false
     @State private var hasAWS = false
     /// The providers whose token is saved on this Mac (vpn-sync cloud token set), and those ticked for the file
@@ -344,9 +347,19 @@ struct PhoneSettings: View {
     }
 
     var body: some View {
+        // (what the buttons say comes under them, below the window's edge: it scrolls there)
+        ScrollViewReader { proxy in
+            form
+                .onChange(of: file) { if file != nil { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
+                .onChange(of: copied) { if copied != nil { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
+                .onChange(of: error) { if error != nil { withAnimation { proxy.scrollTo("error", anchor: .bottom) } } }
+        }
+    }
+
+    private var form: some View {
         Form {
             Section {
-                Text("The VPN Sync iPhone app connects to your servers over SSH itself, so it needs their addresses and keys. Export them to an encrypted file, AirDrop it to the iPhone, open it with VPN Sync and type the passphrase.")
+                Text("The VPN Sync apps for iPhone and Android connect to your servers over SSH themselves, so they need their addresses and keys. Export them to an encrypted file, send it to the phone, open it there with VPN Sync and type the passphrase.")
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(m.servers, id: \.self) { s in
                     // why it can't go, or its jump server, under the name: the switches stay in one column
@@ -359,23 +372,23 @@ struct PhoneSettings: View {
                 }
                 Toggle("Include the Lightsail key", isOn: $includeAWS)
                     .disabled(!hasAWS)
-                Text(hasAWS ? "Lets the iPhone stop and start your Lightsail servers. The key goes into the encrypted file and then the iPhone's Keychain."
-                            : "Save a Lightsail key in the Cloud tab first to stop and start servers from the iPhone.")
+                Text(hasAWS ? "Lets the phone stop and start your Lightsail servers. The key goes into the encrypted file and then the phone's own secure storage."
+                            : "Save a Lightsail key in the Cloud tab first to stop and start servers from the phone.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 // each other cloud a chosen server is on: its token goes along only when ticked here
                 ForEach(chosenProviders, id: \.self) { p in
                     Toggle(String(localized: "Include the \(p.label) token"), isOn: Binding(get: { includeTokens.contains(p) },
                                                                                        set: { if $0 { includeTokens.insert(p) } else { includeTokens.remove(p) } }))
                         .disabled(!hasToken.contains(p))
-                    Text(hasToken.contains(p) ? String(localized: "Lets the iPhone stop and start your \(p.label) servers and close and open their VPN ports. The token goes into the encrypted file and then the iPhone's Keychain.")
-                                              : String(localized: "Save a \(p.label) token in the Cloud tab first to stop and start servers there from the iPhone."))
+                    Text(hasToken.contains(p) ? String(localized: "Lets the phone stop and start your \(p.label) servers. The token goes into the encrypted file and then the phone's own secure storage.")
+                                              : String(localized: "Save a \(p.label) token in the Cloud tab first to stop and start servers there from the phone."))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
                     Text("Includes each server's private key. Anyone with the file and the passphrase can log in to these servers.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button("Export for iPhone…") { Task { await export() } }
+                    Button("Export for a Phone…") { Task { await export() } }
                         .glassButton(prominent: true)
                         .disabled(chosen.isEmpty)
                 }
@@ -387,19 +400,24 @@ struct PhoneSettings: View {
                         Spacer()
                         Button("Copy") { Outside.copy(passphrase) }
                     }
-                    Text("Type it on the iPhone when VPN Sync asks. It isn't saved anywhere; export again for a new one.")
+                    Text("Type it on the phone when VPN Sync asks. It isn't saved anywhere; export again for a new one.")
                         .font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Text(file.lastPathComponent).font(.callout)
                         Spacer()
                         Button("Show in Finder") { Outside.reveal([file]) }
+                        Button("Copy to Android Phone") { Task { await copyToAndroid(file) } }.disabled(copying)
                         Button("AirDrop…") { Outside.airdrop([file]) }
                             .glassButton(prominent: true)
                     }
-                    Text("Delete the file after importing it.").font(.caption).foregroundStyle(.secondary)
+                    if copying { Text("Copying to the phone…").font(.callout).foregroundStyle(.secondary) }
+                    else if let copied { Text(copied).font(.callout).fixedSize(horizontal: false, vertical: true) }
+                    Text("For an iPhone, AirDrop it. For an Android phone, connect it with a cable and copy it, or show it in Finder and send it with any app you like.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text("Delete the file after importing it.").font(.caption).foregroundStyle(.secondary).id("end")
                 }
             }
-            if let error { Text(error).foregroundStyle(.red) }
+            if let error { Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).id("error") }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
@@ -458,8 +476,17 @@ struct PhoneSettings: View {
         chosen = Set(m.servers.filter { problems[$0] == nil })
     }
 
+    /// The file to the Downloads of the Android phone on the cable (vpn-sync has adb do it, and says what is missing)
+    private func copyToAndroid(_ file: URL) async {
+        error = nil; copied = nil; copying = true
+        let (code, out) = await m.cli(["iphone", "--send", file.path], label: String(localized: "Copying to the phone…"))
+        copying = false
+        if code == 0 { copied = String(localized: "Copied to the phone's Downloads. In VPN Sync there, tap Import Servers… and pick it.") }
+        else { error = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "") }
+    }
+
     private func export() async {
-        error = nil
+        error = nil; copied = nil
         let aws = includeAWS ? await PhoneSettings.lightsailKey() : nil
         if includeAWS, aws == nil, !isDemo {
             Log.importing.error("export for the iPhone: the Lightsail key couldn't be read from the Keychain")

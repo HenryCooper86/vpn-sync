@@ -1,5 +1,12 @@
 # Release notes
 
+## 1.9.11 (not released yet)
+
+- The Mac app's **Settings → iPhone** is now **Phones**: the file it exports always worked for the Android app too, and
+  now it says so. **Copy to Android Phone** puts it in the Downloads of the phone on the Mac's cable and checks the
+  copy (`vpn-sync iphone --android` does the same). That needs USB debugging on in the phone's developer options and
+  Google's `adb` on the Mac; **Show in Finder** is there for sending it any other way.
+
 ## 1.9.10 (12 December 2026)
 
 - The Android app has the iPhone and Mac app's icon, the glass shield with the glowing key, instead of a simpler

@@ -5722,12 +5722,12 @@
         }
       }
     },
-    "Click Export for iPhone… and AirDrop the file to this iPhone.": {
+    "Click Export for a Phone… and AirDrop the file to this iPhone.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "点击“为 iPhone 导出…”，然后用隔空投送把文件发送到这台 iPhone。"
+            "value": "点击“为手机导出…”，然后用隔空投送把文件发送到这台 iPhone。"
           }
         }
       }
@@ -6082,6 +6082,16 @@
         }
       }
     },
+    "Copied to the phone's Downloads. In VPN Sync there, tap Import Servers… and pick it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制到手机的“下载”文件夹。在手机上的 VPN Sync 中点“导入服务器…”并选择它。"
+          }
+        }
+      }
+    },
     "Copy": {
       "localizations": {
         "zh-Hans": {
@@ -6228,6 +6238,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "拷贝密码"
+          }
+        }
+      }
+    },
+    "Copy to Android Phone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制到 Android 手机"
+          }
+        }
+      }
+    },
+    "Copying to the phone…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在复制到手机…"
           }
         }
       }
@@ -8055,16 +8085,6 @@
         }
       }
     },
-    "Export for iPhone…": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "为 iPhone 导出…"
-          }
-        }
-      }
-    },
     "Export traffic & usage": {
       "localizations": {
         "zh-Hans": {
@@ -8283,6 +8303,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "适用于设备丢失或配置文件泄露：在每个 VPN 上换用新密钥，名称和设置不变。"
+          }
+        }
+      }
+    },
+    "For an iPhone, AirDrop it. For an Android phone, connect it with a cable and copy it, or show it in Finder and send it with any app you like.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone：用隔空投送发送。Android 手机：用数据线连接后复制，或在访达中显示，再用你喜欢的任何应用发送。"
           }
         }
       }
@@ -10344,22 +10374,22 @@
         }
       }
     },
-    "Lets the iPhone stop and start your %@ servers and close and open their VPN ports. The token goes into the encrypted file and then the iPhone's Keychain.": {
+    "Lets the phone stop and start your %@ servers. The token goes into the encrypted file and then the phone's own secure storage.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "让 iPhone 可以停止和启动你在 %@ 上的服务器，并关闭和放行它们的 VPN 端口。令牌会放进加密文件，然后存入 iPhone 的钥匙串。"
+            "value": "让手机可以停止和启动你在 %@ 上的服务器。令牌会放进加密文件，然后存入手机自己的安全存储。"
           }
         }
       }
     },
-    "Lets the iPhone stop and start your Lightsail servers. The key goes into the encrypted file and then the iPhone's Keychain.": {
+    "Lets the phone stop and start your Lightsail servers. The key goes into the encrypted file and then the phone's own secure storage.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "让 iPhone 可以停止和启动你的 Lightsail 服务器。密钥会放进加密文件，然后存入 iPhone 的钥匙串。"
+            "value": "让手机可以停止和启动你的 Lightsail 服务器。密钥会放进加密文件，然后存入手机自己的安全存储。"
           }
         }
       }
@@ -12481,52 +12511,52 @@
         }
       }
     },
-    "On the Mac, open VPN Sync → Settings → iPhone, tick Include the %@ token, click Export for iPhone…, AirDrop the file to this iPhone and open it with VPN Sync.": {
+    "On the Mac, open VPN Sync → Settings → Phones, tick Include the %@ token, click Export for a Phone…, AirDrop the file to this iPhone and open it with VPN Sync.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 Mac 上打开 VPN Sync → 设置 → iPhone，勾选“包含 %@ 令牌”，点按“导出给 iPhone…”，把文件隔空投送到这台 iPhone，并用 VPN Sync 打开。"
+            "value": "在 Mac 上打开 VPN Sync → 设置 → 手机，勾选“包含 %@ 令牌”，点“为手机导出…”，用隔空投送把文件发到这台 iPhone，再用 VPN Sync 打开。"
           }
         }
       }
     },
-    "On the Mac, open VPN Sync → Settings → iPhone, tick Include the %@ token, click Export for iPhone…, send the file to this device and open it with VPN Sync.": {
+    "On the Mac, open VPN Sync → Settings → Phones, tick Include the %@ token, click Export for a Phone…, send the file to this device and open it with VPN Sync.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 Mac 上打开 VPN Sync → 设置 → iPhone，勾选“包含 %@ 令牌”，点按“导出给 iPhone…”，把文件发到这台设备，并用 VPN Sync 打开。"
+            "value": "在 Mac 上打开 VPN Sync → 设置 → 手机，勾选“包含 %@ 令牌”，点“为手机导出…”，把文件发到这台设备，再用 VPN Sync 打开。"
           }
         }
       }
     },
-    "On the Mac, open VPN Sync → Settings → iPhone, tick Include the Lightsail key, click Export for iPhone…, AirDrop the file to this iPhone and open it with VPN Sync.": {
+    "On the Mac, open VPN Sync → Settings → Phones, tick Include the Lightsail key, click Export for a Phone…, AirDrop the file to this iPhone and open it with VPN Sync.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 Mac 上打开 VPN Sync → 设置 → iPhone，勾选“包含 Lightsail 密钥”，点“为 iPhone 导出…”，用隔空投送把文件发到这台 iPhone，再用 VPN Sync 打开。"
+            "value": "在 Mac 上打开 VPN Sync → 设置 → 手机，勾选“包含 Lightsail 密钥”，点“为手机导出…”，用隔空投送把文件发到这台 iPhone，再用 VPN Sync 打开。"
           }
         }
       }
     },
-    "On the Mac, open VPN Sync → Settings → iPhone, tick Include the Lightsail key, click Export for iPhone…, send the file to this device and open it with VPN Sync.": {
+    "On the Mac, open VPN Sync → Settings → Phones, tick Include the Lightsail key, click Export for a Phone…, send the file to this device and open it with VPN Sync.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 Mac 上打开 VPN Sync → 设置 → iPhone，勾选“包含 Lightsail 密钥”，点“为 iPhone 导出…”，把文件发到这台设备，再用 VPN Sync 打开。"
+            "value": "在 Mac 上打开 VPN Sync → 设置 → 手机，勾选“包含 Lightsail 密钥”，点“为手机导出…”，把文件发到这台设备，再用 VPN Sync 打开。"
           }
         }
       }
     },
-    "On the Mac: VPN Sync Settings → iPhone → Export for iPhone…, then AirDrop the file here and open it with VPN Sync. Importing again updates the servers.": {
+    "On the Mac: VPN Sync Settings → Phones → Export for a Phone…, then AirDrop the file here and open it with VPN Sync. Importing again updates the servers.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 Mac 上：VPN Sync 设置 → iPhone → 为 iPhone 导出…，然后用隔空投送把文件发到这里，用 VPN Sync 打开。再次导入会更新服务器。"
+            "value": "在 Mac 上：VPN Sync 设置 → 手机 → 为手机导出…，然后用隔空投送把文件发到这里，用 VPN Sync 打开。再次导入会更新服务器。"
           }
         }
       }
@@ -12857,12 +12887,12 @@
         }
       }
     },
-    "Open VPN Sync on the Mac, then Settings → iPhone.": {
+    "Open VPN Sync on the Mac, then Settings → Phones.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 Mac 上打开 VPN Sync，然后进入“设置 → iPhone”。"
+            "value": "在 Mac 上打开 VPN Sync，然后进入“设置 → 手机”。"
           }
         }
       }
@@ -13699,6 +13729,16 @@
       }
     },
     "Phone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机"
+          }
+        }
+      }
+    },
+    "Phones": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
@@ -15933,22 +15973,22 @@
         }
       }
     },
-    "Save a %@ token in the Cloud tab first to stop and start servers there from the iPhone.": {
+    "Save a %@ token in the Cloud tab first to stop and start servers there from the phone.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "先在“云服务”标签页中保存 %@ 令牌，才能从 iPhone 停止和启动那里的服务器。"
+            "value": "先在“云服务”标签页中保存 %@ 令牌，才能从手机停止和启动那里的服务器。"
           }
         }
       }
     },
-    "Save a Lightsail key in the Cloud tab first to stop and start servers from the iPhone.": {
+    "Save a Lightsail key in the Cloud tab first to stop and start servers from the phone.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "先在“云服务”标签页中保存 Lightsail 密钥，才能从 iPhone 停止和启动服务器。"
+            "value": "先在“云服务”标签页中保存 Lightsail 密钥，才能从手机停止和启动服务器。"
           }
         }
       }
@@ -18786,12 +18826,12 @@
         }
       }
     },
-    "The VPN Sync iPhone app connects to your servers over SSH itself, so it needs their addresses and keys. Export them to an encrypted file, AirDrop it to the iPhone, open it with VPN Sync and type the passphrase.": {
+    "The VPN Sync apps for iPhone and Android connect to your servers over SSH themselves, so they need their addresses and keys. Export them to an encrypted file, send it to the phone, open it there with VPN Sync and type the passphrase.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VPN Sync 的 iPhone 应用自己通过 SSH 连接你的服务器，所以需要它们的地址和密钥。把它们导出成一个加密文件，用隔空投送发到 iPhone，用 VPN Sync 打开并输入口令。"
+            "value": "VPN Sync 的 iPhone 和 Android 应用自己通过 SSH 连接你的服务器，所以需要它们的地址和密钥。把它们导出成一个加密文件，发到手机，在手机上用 VPN Sync 打开并输入口令。"
           }
         }
       }
@@ -20841,22 +20881,22 @@
         }
       }
     },
-    "Type it on the iPhone when VPN Sync asks. It isn't saved anywhere; export again for a new one.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VPN Sync 询问时在 iPhone 上输入。它不会被保存；如需新的口令，请重新导出。"
-          }
-        }
-      }
-    },
     "Type it on the other device when it opens the file. It isn't kept anywhere: write it down before you close this.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "另一台设备打开文件时输入它。它不会保存在任何地方：关闭前请先记下来。"
+          }
+        }
+      }
+    },
+    "Type it on the phone when VPN Sync asks. It isn't saved anywhere; export again for a new one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 询问时在手机上输入。它不会被保存；如需新的口令，请重新导出。"
           }
         }
       }

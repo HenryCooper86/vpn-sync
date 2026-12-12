@@ -571,10 +571,10 @@ struct ServerView: View {
         if store.demo { return String(localized: "Not available with the made-up demo servers.") }
         let p = store.provider(of: name)
         if let p, p != .lightsail {
-            let steps = String(localized: "On the Mac, open VPN Sync → Settings → iPhone, tick Include the \(p.label) token, click Export for iPhone…, AirDrop the file to this iPhone and open it with VPN Sync.")
+            let steps = String(localized: "On the Mac, open VPN Sync → Settings → Phones, tick Include the \(p.label) token, click Export for a Phone…, AirDrop the file to this iPhone and open it with VPN Sync.")
             return String(localized: "This iPhone doesn't have the \(p.label) token yet. \(steps)")
         }
-        let steps = String(localized: "On the Mac, open VPN Sync → Settings → iPhone, tick Include the Lightsail key, click Export for iPhone…, AirDrop the file to this iPhone and open it with VPN Sync.")
+        let steps = String(localized: "On the Mac, open VPN Sync → Settings → Phones, tick Include the Lightsail key, click Export for a Phone…, AirDrop the file to this iPhone and open it with VPN Sync.")
         if s?.region == nil && store.awsKey == nil {
             return String(localized: "This iPhone doesn't know \(name)'s Lightsail details or have the Lightsail key yet. \(steps)")
         }

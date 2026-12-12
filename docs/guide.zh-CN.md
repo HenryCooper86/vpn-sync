@@ -201,7 +201,7 @@ VPN Sync 在服务商防火墙中做的事被限制得很窄：
 
 **快捷指令和 Siri：** **谁在线**、**最佳 VPN 服务器**、**创建访客通行证**、**启动或停止服务器**（云服务器）、**暂停设备**、**恢复设备**和**打开服务器**。应用锁开启时会要求 Face ID，暂停、停止服务器和创建访客通行证前会先询问。没有小组件：它们需要付费的 Apple 账户。
 
-在 Mac 上通过**设置 → iPhone → 为 iPhone 导出…** 完成设置。要使用 Lightsail 功能，请勾选**包含 Lightsail 密钥**；服务器在 Hetzner（或 DigitalOcean、Vultr）上时，勾选**包含 Hetzner 令牌**。每一项都单独询问，并且只放进加密文件。更多内容见 [iPhone 和 iPad 说明（英文）](ios-app.md)。
+在 Mac 上通过**设置 → 手机 → 为手机导出…** 完成设置。要使用 Lightsail 功能，请勾选**包含 Lightsail 密钥**；服务器在 Hetzner（或 DigitalOcean、Vultr）上时，勾选**包含 Hetzner 令牌**。每一项都单独询问，并且只放进加密文件。同一个文件也可以设置 Android 应用：**复制到 Android 手机**会把它放进用数据线连接的手机的“下载”文件夹。这需要在手机的开发者选项中打开 USB 调试，并在 Mac 上安装 Google 的 `adb`（`brew install android-platform-tools`）；也可以用任何其他方式发送这个文件。更多内容见 [iPhone 和 iPad 说明（英文）](ios-app.md)。
 
 如需使用 Mac 应用的图标（`app/logo.local.png`），请在 `ios/` 中运行 `swift make-local-icon.swift`，并在 `ios/Local.xcconfig` 中添加 `VPNSYNC_APP_ICON = AppIconLocal`。自行构建 Android 应用时，请运行 `multiplatform/scripts/android-icon.sh --mine`，并在 `multiplatform/local.properties` 中添加 `vpnsync.icon=mine`。
 
@@ -284,7 +284,8 @@ vpn-sync reach [server...] [--interval SECONDS] [--notify]    which VPN ports an
 vpn-sync backups | backups now [server...] every server into the backups folder
 vpn-sync backups set [--folder DIR] [--every day|week|off] [--keep N]    the plan
 vpn-sync backups passphrase | backups auto on|off    their passphrase; by themselves every hour
-vpn-sync iphone [server...] [--to FILE] [--airdrop] [--show]    the servers in a file for the iPhone app
+vpn-sync iphone [server...] [--to FILE] [--airdrop] [--android] [--show]    the servers in a file for the iPhone or Android app
+vpn-sync iphone --send FILE                copy that file to the Android phone on the cable
 vpn-sync app [open|quit]                   is the Mac app running; open it; have it quit
 vpn-sync prefs [language|appearance|units|group|warn|notify|limit-notify|menubar|live|pin|kind ...]    the app's choices, here and in the app
 vpn-sync doctor [server...]                this Mac's setup and each server, checked
@@ -378,7 +379,7 @@ cd vpn-sync
 | 一眼看到多少设备在线 | 菜单栏 | 多少设备在线 | `vpn-sync online` |
 | 当前网络下哪些端口可以连通 | **端口**，每 5 分钟检查一次 | 从这里能连上 VPN 端口吗？、持续检查端口… | `vpn-sync reach`、`--interval 300` |
 | 打开 Mac 应用、退出它 | 菜单栏图标 → 打开 VPN Sync、退出 | Mac 上的 App… | `vpn-sync app open`、`app quit` |
-| 给 iPhone 用的服务器文件 | **设置 → iPhone** → 为 iPhone 导出…，然后隔空投送…或在访达中显示 | 导出到 iPhone… | `vpn-sync iphone`、`--airdrop`、`--show` |
+| 给 iPhone 或 Android 手机用的服务器文件 | **设置 → 手机** → 为手机导出…，然后隔空投送…、复制到 Android 手机或在访达中显示 | 为手机导出… | `vpn-sync iphone`、`--airdrop`、`--android`、`--show` |
 | 语言、外观、单位、设备按人员归类 | **设置 → 外观**；图表的单位；按人员分组 | 显示方式 | `vpn-sync prefs` |
 | 何时提醒限额、通知、菜单栏里的限额、实时监控 | **设置 → 限额**和**通用** | 显示方式 | `prefs warn`、`prefs notify`、`prefs limit-notify`、`prefs menubar`、`prefs live` |
 | 把配置文件导入这台 Mac 上的 OpenVPN Connect 或 WireGuard | 设备菜单 → 在这台 Mac 上导入配置文件 | *设备* → 用对应的 App 打开配置文件… | `show <server> <device> --import` |

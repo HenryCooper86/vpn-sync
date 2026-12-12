@@ -11,7 +11,7 @@ import local.vpnsync.tr
 
 /**
  * The servers this computer's `vpn-sync` command knows, for importing them: as the command keeps them (and as the
- * Mac app's Export for iPhone reads them, app/SettingsView.swift `exportedServer`):
+ * Mac app's Export for a Phone reads them, app/SettingsView.swift `exportedServer`):
  *
  * - `~/.config/vpn-sync/NAME.conf` (or `$VPN_SYNC_CONFIG_DIR`), shell assignments the command sources: HOST,
  *   SSH_USER (ubuntu), SSH_KEY (the key file's path), SSH_PORT (22), ALT_PORT, HOST_ALIAS (the name in lower case),

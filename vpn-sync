@@ -41,12 +41,15 @@
 #                                         In ~/.bashrc:  source <(vpn-sync completion bash)
 #   vpn-sync completion install           adds those lines to ~/.zshrc (once)
 #   vpn-sync app [open|quit]              whether the Mac app is running; open it; have it quit
-#   vpn-sync iphone [server...] [--no-key] [--to FILE] [--airdrop] [--show]
-#                                         the servers in one file for the iPhone app (on the Desktop), sealed
+#   vpn-sync iphone [server...] [--no-key] [--to FILE] [--airdrop] [--android] [--show]
+#                                         the servers in one file for the iPhone or Android app (on the Desktop), sealed
 #                                         with a passphrase that is printed; the Lightsail key, and the Hetzner,
 #                                         DigitalOcean or Vultr token of the servers there, go along when one is
 #                                         saved, unless --no-key. Made by the Mac app, which must be installed.
-#                                         --airdrop: AirDrop's window opens for the file; --show: the Finder shows it
+#                                         --airdrop: AirDrop's window opens for the file; --android: it's copied to
+#                                         the Downloads of the Android phone on this Mac's cable (with adb, and USB
+#                                         debugging on there); --show: the Finder shows it
+#   vpn-sync iphone --send FILE           copies a file made before to the Android phone, as --android does
 #   vpn-sync prefs                        how things look, here and in the Mac app (they are the app's own
 #                                         saved choices: set here, they are set there)
 #   vpn-sync prefs language system|en|zh  the language of the app and of the menus (vpn-sync tui)
@@ -5697,7 +5700,7 @@ _vpn_sync() {
 		elif [[ $a == pin ]]; then compadd off
 		elif [[ $a == kind ]]; then compadd mac iphone ipad android androidtv appletv windows linux laptop auto; fi ;;
 	app) (( CURRENT == 3 )) && compadd open quit ;;
-	iphone) if [[ $words[CURRENT-1] == --to ]]; then _files; else compadd -a servers; compadd -- --no-key --to --airdrop --show; fi ;;
+	iphone) if [[ $words[CURRENT-1] == (--to|--send) ]]; then _files; else compadd -a servers; compadd -- --no-key --to --airdrop --android --send --show; fi ;;
 	restore)
 		if (( CURRENT == 3 )); then compadd -a servers
 		elif (( CURRENT == 4 )); then _files
@@ -6684,21 +6687,58 @@ reach_once() {
 	return $rc
 }
 
-# iphone [SERVER...] [--no-key] [--to FILE]: the servers in one file for the iPhone app, as Settings → iPhone →
-# Export for iPhone… makes it: their addresses, SSH keys and pinned host keys, sealed with a passphrase made here.
+# adb, where Homebrew, Android Studio or the SDK put it (the app starts this with a short PATH)
+find_adb() {
+	local a
+	for a in "$(command -v adb 2>/dev/null || true)" "${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb" /opt/homebrew/bin/adb /usr/local/bin/adb; do
+		[ -n "$a" ] && [ -x "$a" ] && { printf '%s' "$a"; return 0; }
+	done
+	return 1
+}
+
+# send_android FILE: copies the file to the Downloads of the one Android phone adb reaches, and reads it back there.
+# Emulators don't count. The name there is always the same, so a newer file takes the older one's place.
+send_android() {
+	local adb list id state n=0 phone="" waiting="" there="/sdcard/Download/VPN Sync servers.vpnsync" mine theirs
+	adb=$(find_adb) || die "copying to an Android phone needs Google's adb: brew install android-platform-tools. Or send $1 to the phone another way"
+	list=$("$adb" devices </dev/null 2>/dev/null) || die "adb didn't answer: try again, or send $1 to the phone another way"
+	while IFS=$'\t' read -r id state; do
+		case "$id" in ""|emulator-*) continue ;; esac
+		case "$state" in
+			device) n=$((n + 1)); phone=$id ;;
+			unauthorized|authorizing) waiting=1 ;;
+		esac
+	done <<< "$list"
+	if [ $n -eq 0 ]; then
+		[ -z "$waiting" ] || die "the phone doesn't trust this Mac yet: unlock it, allow USB debugging when it asks, and try again"
+		die "no Android phone answers: connect it with a cable and turn on USB debugging in its developer options"
+	fi
+	[ $n -eq 1 ] || die "$n Android phones are connected: leave only the one this is for"
+	"$adb" -s "$phone" push "$1" "$there" </dev/null >/dev/null 2>&1 || die "the phone didn't take the file: unlock it and try again"
+	mine=$(shasum -a 256 < "$1" | cut -c1-64)
+	theirs=$("$adb" -s "$phone" shell "sha256sum '$there'" </dev/null 2>/dev/null | cut -c1-64)
+	[ "$mine" = "$theirs" ] || die "the copy on the phone isn't the same as $1: try again"
+	info "Copied to the phone's Downloads. In VPN Sync there: Import Servers…, then \"VPN Sync servers.vpnsync\"."
+}
+
+# iphone [SERVER...] [--no-key] [--to FILE]: the servers in one file for the iPhone or Android app, as Settings →
+# Phones → Export for a Phone… makes it: their addresses, SSH keys and pinned host keys, sealed with a passphrase made here.
 iphone_cmd() {
-	local prog to="" key=1 names=() out phrase s air=0 show=0
+	local prog to="" key=1 names=() out phrase s air=0 show=0 android=0 send=""
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			--no-key) key=0 ;;
 			--airdrop) air=1 ;;
+			--android) android=1 ;;
 			--show) show=1 ;;
 			--to) to="${2:-}"; [ -n "$to" ] || die "--to needs a file"; shift ;;
-			-*) die "usage: vpn-sync iphone [server...] [--no-key] [--to FILE] [--airdrop] [--show]" ;;
+			--send) send="${2:-}"; [ -f "$send" ] || die "--send needs a file made before"; shift ;;
+			-*) die "usage: vpn-sync iphone [server...] [--no-key] [--to FILE] [--airdrop] [--android] [--show], or vpn-sync iphone --send FILE" ;;
 			*) names+=("$1") ;;
 		esac
 		shift
 	done
+	if [ -n "$send" ]; then needs_mac_app iphone; send_android "$send"; return 0; fi
 	prog=$(app_helper iphone) || exit 1
 	server_names ${names[@]+"${names[@]}"}
 	for s in "${LIST[@]}"; do [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"; done
@@ -6722,15 +6762,16 @@ iphone_cmd() {
 	phrase=$(sed -n 's/^PASSPHRASE	//p' <<< "$out")
 	[ -n "$phrase" ] && [ -f "$to" ] || die "nothing was exported"
 	info "saved $to: ${LIST[*]}$([ $key -eq 1 ] && echo ", the Lightsail key")$also"
-	info "Send it to the iPhone (AirDrop or Files) and open it there. It asks for this passphrase:"
+	info "Send it to the phone and open it there with VPN Sync. It asks for this passphrase:"
 	printf '%s\n' "$phrase"
-	info "The file holds the servers' SSH keys: delete it from both when the iPhone has them."
+	info "The file holds the servers' SSH keys: delete it from both when the phone has them."
 	if [ $show -eq 1 ]; then open -R "$to" && info "The Finder shows it."; fi
 	if [ $air -eq 1 ]; then
 		info "AirDrop's window is open: choose the iPhone there."
 		out=$("$prog" --airdrop "$to") || die "AirDrop didn't take it: send $to another way"
 		if [ "$out" = SENT ]; then info "Sent."; else info "Not sent: the file is still at $to"; fi
 	fi
+	[ $android -eq 0 ] || send_android "$to"
 }
 
 # app [status|open|quit]: the Mac app itself, as its Quit button and Open VPN Sync in the menu bar do
@@ -7437,7 +7478,8 @@ menu_home() {
 	S "Cloud tokens" "Hetzner, DigitalOcean, Vultr: start and stop, the firewall, snapshots" 'tui_menu menu_cloudkeys'
 	S "Countries" "the table that says where a device connects from" 'tui_menu menu_geo'
 	S "How things look" "language, appearance, units, devices under their person: the app's own choices" 'tui_menu menu_prefs'
-	E "Export for the iPhone…" "the servers in one file for the iPhone app, sealed with a passphrase" 'iphone; flags --no-key "without the Lightsail key" --airdrop "open the AirDrop window for it" --show "show it in the Finder"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
+	E "Export for a phone…" "the servers in one file for the iPhone or Android app, sealed with a passphrase" 'iphone; flags --no-key "without the Lightsail key" --airdrop "open the AirDrop window for it" --android "copy it to the Android phone on the cable" --show "show it in the Finder"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
+	E "Copy an exported file to an Android phone…" "to the Downloads of the phone on the cable; it needs adb and USB debugging" 'iphone --send; argfile FILE "The exported file: type its path or drag it here"'
 	E "The Mac app…" "is it running; open it; have it quit" 'app; pick "What of the Mac app?" status open quit'
 	E "Set up completion for zsh" "adds to ~/.zshrc what makes a tab complete commands, servers and devices" 'completion install'
 	E "Completion for zsh" "those lines themselves" 'completion zsh'
@@ -7774,7 +7816,7 @@ menu_entry() {
 	E "Edit…" "what is left empty stays as it is" 'server edit "$SRV"; opt --host HOST "Its address: an IP or a host name. Empty: as it is"; opt --user USER "The user to log in as. Empty: as it is"; optfile --key FILE "Its private key: type the path or drag the file here. Empty: as it is"; opt --port PORT "Its SSH port. Empty: as it is"; opt --alt-port PORT "The second SSH port to try, or none. Empty: as it is"; opt --jump SERVER "The server it is reached through, or none. Empty: as it is"; opt --private-ip IP "Its private IP. Empty: as it is"; opt --region REGION "Its Lightsail region, or none. Empty: as it is"; opt --instance INSTANCE "Its Lightsail instance name, or none. Empty: as it is"; optpick --provider "On Hetzner, DigitalOcean or Vultr? none: on none of them" hetzner digitalocean vultr none; opt --provider-id ID "The provider'"'"'s id for it (vpn-sync cloud list shows them). Empty: as it is"'
 	E "Rename…" "its Desktop folder too" 'server rename "$SRV"; arg NEW "Its new name: letters, digits, - and _"'
 	E "Install the VPNs and the server tools…" "what is installed already is kept; then syncs" 'server install "$SRV"; optpick --openvpn-proto "OpenVPN over:" tcp udp; opt --openvpn-port N "OpenVPN port. Empty: 443 for TCP, 1194 for UDP"; opt --wireguard-port N "WireGuard port. Empty: 443"; opt --dns 1-7 "DNS for the devices: 1 what the server uses, 2 Google, 3 1.1.1.1, 4 OpenDNS, 5 Quad9, 6 Gcore, 7 AdGuard. Empty: 3"; opt --client NAME "The first device. Empty: client"; opt --reality-port N "Reality port, when it is installed. Empty: 8443"; flags --reality "also VLESS + Reality" --no-openvpn "without OpenVPN" --no-wireguard "without WireGuard" --no-snapshot "no cloud snapshot first"'
-	E "Export it for the iPhone…" "this server in a file for the iPhone app, sealed with a passphrase" 'iphone "$SRV"; flags --no-key "without the Lightsail key"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
+	E "Export it for a phone…" "this server in a file for the iPhone or Android app, sealed with a passphrase" 'iphone "$SRV"; flags --no-key "without the Lightsail key"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
 	E "Take VPN Sync off it…" "its tools, timers and data go; the VPNs keep running" 'server uninstall "$SRV"; lit --yes; flags --with-addons "also remove Reality and the add-ons (never OpenVPN or WireGuard)" --dry-run "only say what would go and what stays"; sure "Take VPN Sync off $SRV? Paused and capped devices are free again, and every subscription address stops working. OpenVPN, WireGuard, Reality and the add-ons keep running as they are."'
 	E "Remove it from this Mac…" "the server itself is not touched" 'server remove "$SRV"; sure "Remove $SRV from this Mac? The server itself stays as it is."'
 }
@@ -7847,8 +7889,11 @@ tui_zh() {
 	'the table that says where a device connects from') REPLY='用来判断设备从哪里连接的表' ;;
 	'How things look') REPLY='显示方式' ;;
 	'language, appearance, units, devices under their person: the app'\''s own choices') REPLY='语言、外观、单位、设备按人员归类：都是 App 自己保存的选择' ;;
-	'Export for the iPhone…') REPLY='导出到 iPhone…' ;;
-	'the servers in one file for the iPhone app, sealed with a passphrase') REPLY='把服务器放进一个给 iPhone App 用的文件，用口令加密' ;;
+	'Export for a phone…') REPLY='为手机导出…' ;;
+	'Copy an exported file to an Android phone…') REPLY='把导出的文件复制到 Android 手机…' ;;
+	'to the Downloads of the phone on the cable; it needs adb and USB debugging') REPLY='放到用数据线连接的手机的“下载”文件夹；需要 adb 和 USB 调试' ;;
+	'The exported file: type its path or drag it here') REPLY='导出的文件：输入路径或拖到这里' ;;
+	'the servers in one file for the iPhone or Android app, sealed with a passphrase') REPLY='把服务器放进一个给 iPhone 或 Android 应用用的文件，用口令加密' ;;
 	'Set up completion for zsh') REPLY='为 zsh 设置补全' ;;
 	'adds to ~/.zshrc what makes a tab complete commands, servers and devices') REPLY='在 ~/.zshrc 中加入内容，让 Tab 补全命令、服务器和设备' ;;
 	'Completion for zsh') REPLY='zsh 补全脚本' ;;
@@ -8209,8 +8254,8 @@ tui_zh() {
 	'its Desktop folder too') REPLY='它在桌面上的文件夹也一起改' ;;
 	'Install the VPNs and the server tools…') REPLY='安装 VPN 和服务器工具…' ;;
 	'what is installed already is kept; then syncs') REPLY='已安装的会保留；然后同步' ;;
-	'Export it for the iPhone…') REPLY='把它导出到 iPhone…' ;;
-	'this server in a file for the iPhone app, sealed with a passphrase') REPLY='把这台服务器放进一个给 iPhone App 用的文件，用口令加密' ;;
+	'Export it for a phone…') REPLY='为手机导出它…' ;;
+	'this server in a file for the iPhone or Android app, sealed with a passphrase') REPLY='把这台服务器放进一个给 iPhone 或 Android 应用用的文件，用口令加密' ;;
 	'Take VPN Sync off it…') REPLY='把 VPN Sync 从它上面撤下…' ;;
 	'its tools, timers and data go; the VPNs keep running') REPLY='它的工具、定时任务和数据会清除；各个 VPN 继续运行' ;;
 	'also remove Reality and the add-ons (never OpenVPN or WireGuard)') REPLY='同时移除 Reality 和附加组件（绝不动 OpenVPN 和 WireGuard）' ;;
@@ -8347,6 +8392,7 @@ tui_zh() {
 	'is it running; open it; have it quit') REPLY='它在运行吗；打开它；让它退出' ;;
 	'What of the Mac app?') REPLY='对 Mac 上的 App 做什么？' ;;
 	'open the AirDrop window for it') REPLY='为它打开“隔空投送”窗口' ;;
+	'copy it to the Android phone on the cable') REPLY='把它复制到用数据线连接的 Android 手机' ;;
 	'show it in the Finder') REPLY='在“访达”中显示它' ;;
 	'Warn before a limit…') REPLY='在达到限额之前提醒…' ;;
 	'the app warns then, and vpn-sync usage says near its limit') REPLY='这时 App 会提醒，vpn-sync usage 也会标出接近限额' ;;
