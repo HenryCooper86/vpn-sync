@@ -2,7 +2,7 @@ package local.vpnsync.store
 
 // Getting servers in and out: a .vpnsync file (Store.importBundle and the import sheet on the iPhone), the desktop's
 // own vpn-sync servers (the same path), a server added by hand (new here: its host key is shown and pinned once it's
-// accepted, as ssh does), removing one, and a .vpnsync file for a phone (as the Mac's Export for iPhone). Also what
+// accepted, as ssh does), removing one, and a .vpnsync file for a phone (as the Mac's Export for a Phone). Also what
 // the server's page fetches through the store: a device's profiles and the 24-hour report.
 
 import java.time.Instant

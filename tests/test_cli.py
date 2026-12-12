@@ -84,6 +84,20 @@ case "$1" in
 esac
 '''
 NOTHING = "#!/bin/sh\nexit 44\n"
+# adb: the phones of $FAKE/adb.devices ("ID<tab>state" lines; one phone until a test writes it), whose files are in $FAKE/phone.
+# Always there, so that no test reaches a real phone on this Mac's cable
+ADB = '''#!/bin/sh
+for a in "$@"; do printf "%s\\t" "$a" >> "$FAKE/adb.log"; done; echo >> "$FAKE/adb.log"
+if [ "$1" = devices ]; then
+	echo "List of devices attached"; if [ -f "$FAKE/adb.devices" ]; then cat "$FAKE/adb.devices"; else printf "PHONE1\\tdevice\\n"; fi; echo; exit 0
+fi
+[ "$1" = -s ] || exit 1; shift 2
+case "$1" in
+push) [ ! -f "$FAKE/adb.fails" ] || { echo "adb: error: failed to copy" >&2; exit 1; }
+	mkdir -p "$FAKE/phone$(dirname "$3")"; cat "$2" > "$FAKE/phone$3"; [ ! -f "$FAKE/adb.cuts" ] || : > "$FAKE/phone$3"; echo "1 file pushed" ;;
+shell) f=${2#*\\'}; f=${f%\\'*}; h=$(shasum -a 256 < "$FAKE/phone$f"); echo "${h%% *}  $f" ;;
+esac
+'''
 # curl: nothing, but for GitHub's list of releases, which it answers from $FAKE/latest.json when a test put one there, and the
 # cloud providers' APIs (CLOUD); every call is in curl.log
 CURL = '''#!/bin/sh
@@ -247,7 +261,7 @@ esac
 
 
 def setUpModule():
-    for n, text in (("ssh", SSH), ("aws", AWS), ("ssh-keyscan", KEYSCAN), ("security", KEYCHAIN), ("curl", CURL), ("open", OPENER), ("pbcopy", PBCOPY), ("launchctl", NOTED), ("osascript", NOTED), ("defaults", DEFAULTS), ("cloudapi", CLOUD), ("secret-tool", SECRET_TOOL), ("xclip", PBCOPY), ("wl-copy", '#!/bin/sh\ncat > "$FAKE/clip.wl"\n'), ("xdg-open", OPENER), ("notify-send", NOTED), ("systemctl", SYSTEMCTL)):
+    for n, text in (("ssh", SSH), ("aws", AWS), ("ssh-keyscan", KEYSCAN), ("security", KEYCHAIN), ("curl", CURL), ("open", OPENER), ("pbcopy", PBCOPY), ("launchctl", NOTED), ("osascript", NOTED), ("defaults", DEFAULTS), ("cloudapi", CLOUD), ("secret-tool", SECRET_TOOL), ("xclip", PBCOPY), ("wl-copy", '#!/bin/sh\ncat > "$FAKE/clip.wl"\n'), ("xdg-open", OPENER), ("adb", ADB), ("notify-send", NOTED), ("systemctl", SYSTEMCTL)):
         p = os.path.join(FAKE, n)
         with open(p, "w") as f: f.write(text)
         os.chmod(p, 0o755)
@@ -870,6 +884,25 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         self.assertEqual(rc, 1); self.assertIn("tokyo: key file not found", out); self.assertIn("nothing was exported", out); self.assertFalse(os.path.exists(self.home + "/y.vpnsync"))
         for args, why in ((("iphone", "nobody"), "no server named 'nobody'"), (("iphone", "--to", self.home + "/none/x"), "no folder"), (("iphone", "--what"), "usage: vpn-sync iphone")):
             rc, out = self.run_cli(*args, more=app); self.assertEqual(rc, 1, args); self.assertIn(why, out)
+
+    @MAC_ONLY
+    def test_the_file_goes_to_the_android_phone_on_the_cable(self):
+        self.server("tokyo"); app = self.app(); f = self.home + "/Desktop/VPN Sync servers.vpnsync"; there = self.fake + "/phone/sdcard/Download/VPN Sync servers.vpnsync"
+        rc, out = self.run_cli("iphone", "tokyo", "--android", more=app); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.get(there), "sealed\n"); self.assertIn("Copied to the phone's Downloads.", out); self.assertIn("ABCD-EFGH-JKLM-NPQR", out)
+        self.assertNotIn("ABCD", "".join(self.log("adb")))
+        # --send: a file made before (the app's Copy to Android Phone); an emulator isn't a phone
+        self.put(f, "newer\n"); self.put(self.fake + "/adb.devices", "emulator-5554\tdevice\nPHONE2\tdevice\n"); n = len(self.log("app"))
+        rc, out = self.run_cli("iphone", "--send", f, more=app); self.assertEqual(rc, 0, out); self.assertEqual(self.get(there), "newer\n")
+        self.assertEqual(self.log("adb")[-1].split("\t")[:2], ["-s", "PHONE2"]); self.assertEqual(len(self.log("app")), n)
+        # what can be in the way, each with what to do
+        for devices, why in (("", "no Android phone answers: connect it with a cable"), ("emulator-5554\tdevice\n", "no Android phone answers"), ("PHONE1\toffline\n", "no Android phone answers"),
+                             ("PHONE1\tunauthorized\n", "doesn't trust this Mac yet"), ("PHONE1\tdevice\nPHONE2\tdevice\n", "2 Android phones are connected")):
+            self.put(self.fake + "/adb.devices", devices); rc, out = self.run_cli("iphone", "--send", f, more=app); self.assertEqual(rc, 1, devices); self.assertIn(why, out)
+        os.remove(self.fake + "/adb.devices")
+        for name, why in (("adb.fails", "the phone didn't take the file"), ("adb.cuts", "the copy on the phone isn't the same")):
+            self.put(self.fake + "/" + name, ""); rc, out = self.run_cli("iphone", "--send", f, more=app); self.assertEqual(rc, 1, out); self.assertIn(why, out); os.remove(self.fake + "/" + name)
+        rc, out = self.run_cli("iphone", "--send", self.home + "/none", more=app); self.assertEqual(rc, 1); self.assertIn("--send needs a file made before", out)
 
     @MAC_ONLY
     def test_the_iphones_file_takes_the_tokens_of_the_servers_clouds(self):
@@ -4058,7 +4091,6 @@ class MacApp(unittest.TestCase):
         "events": (r"func post\(_ e: LiveEvent", "its notifications and the list of what happened, from the same stream"),
         "online": (r"struct MenuBarLabel", "the number in the menu bar"),
         "reach": (r"Prober\.run\(host:", "it sends the handshakes itself, every 5 minutes and from Ports → Check Now; the command borrows its program"),
-        "iphone": (r"ServerBundle\.seal\(", "Settings → iPhone → Export for iPhone…; the command borrows its program"),
         "traffic": (r"struct Sparkline", "the charts, from the same snapshots"),
         "show": (r"NSWorkspace\.shared\.(open|activateFileViewerSelecting)", "QR codes, links and Show in Finder on each device"),
         "limits": (r'\["usage", s, "--raw"\]', "Settings → Limits, from vpn-sync usage"),

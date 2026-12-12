@@ -106,10 +106,10 @@ internal fun powerHelpText(store: Store, name: String): String {
     val s = store.server(name)
     val p = store.provider(name)
     if (p != null && p != CloudProvider.lightsail) {
-        val steps = tr("On the Mac, open VPN Sync → Settings → iPhone, tick Include the %@ token, click Export for iPhone…, send the file to this device and open it with VPN Sync.", p.label)
+        val steps = tr("On the Mac, open VPN Sync → Settings → Phones, tick Include the %@ token, click Export for a Phone…, send the file to this device and open it with VPN Sync.", p.label)
         return tr("This device doesn't have the %@ token yet. %@", p.label, steps)
     }
-    val steps = tr("On the Mac, open VPN Sync → Settings → iPhone, tick Include the Lightsail key, click Export for iPhone…, send the file to this device and open it with VPN Sync.")
+    val steps = tr("On the Mac, open VPN Sync → Settings → Phones, tick Include the Lightsail key, click Export for a Phone…, send the file to this device and open it with VPN Sync.")
     if (s?.region == null && store.awsKey == null) return tr("This device doesn't know %@'s Lightsail details or have the Lightsail key yet. %@", name, steps)
     if (s?.region == null) return tr("This device doesn't know %@'s Lightsail details yet (it was imported before they were included). %@", name, steps)
     return tr("This device doesn't have the Lightsail key yet. %@", steps)

@@ -185,7 +185,7 @@ Run anyway**.
 the `.tar.gz` for any other: unpack it and run `vpn-sync-app/vpn-sync-app`. It reads the servers your
 `vpn-sync` command already has (**File → This Computer's vpn-sync…**).
 
-The servers come in by a `.vpnsync` file, which the Mac exports (**Settings → iPhone → Export for iPhone…**) and
+The servers come in by a `.vpnsync` file, which the Mac exports (**Settings → Phones → Export for a Phone…**) and
 so does this app on a computer (**File → Export for a Phone…**), or by **Add Server…** with an address and a key.
 The server's own tools are installed from the Mac or with `vpn-sync server install`.
 
@@ -199,7 +199,7 @@ Fedora, with SSH and `sudo`. The Mac installs what's needed.
 1. **Add Server…**: its address, SSH user and key.
 2. **Set Up…**: keep the VPNs it has, or install new ones.
 3. **Add Device**: scan its QR code, or import its file from the Desktop.
-4. **iPhone**: on the Mac, **Settings → iPhone → Export for iPhone…**, then open the file on the phone.
+4. **iPhone or Android phone**: on the Mac, **Settings → Phones → Export for a Phone…**, then open the file on the phone.
 
 ## Connecting devices
 

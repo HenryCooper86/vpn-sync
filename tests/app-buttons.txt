@@ -179,18 +179,19 @@ panel;Oregon	vpn-sync --check Oregon
 panel;Rename Frankfurt;New name=Kyoto;Rename	vpn-sync server rename Frankfurt Kyoto
 panel;Remove Oregon;Remove	vpn-sync server remove Oregon
 
-# Settings: the iPhone's file, the other ways an alert is sent, and the app's choices about limits
-Settings;iPhone;Export for iPhone…	makes {home}/Desktop/VPN Sync servers.vpnsync	menus: vpn-sync iphone --no-key
+# Settings: the phones' file, the other ways an alert is sent, and the app's choices about limits
+Settings;Phones;Export for a Phone…	makes {home}/Desktop/VPN Sync servers.vpnsync	menus: vpn-sync iphone --no-key
 Settings;Alerts;Send with;choose:Telegram;••••••••=123456:ABCdef;123456789=987654321;Save and Send a Test	vpn-sync alerts Tokyo set telegram --lang en	vpn-sync alerts Tokyo test
 Settings;Alerts;Send with;choose:Webhook;https://=https://example.com/hook;Save and Send a Test	vpn-sync alerts Tokyo set webhook --lang en	vpn-sync alerts Tokyo test
 Settings;Limits;Usage-limit notifications	saves limitAlerts=1	asks notifications	menus: vpn-sync prefs limit-notify on
 Settings;Limits;Show in the menu bar	saves menuBarLimits=0	menus: vpn-sync prefs menubar off
 Settings;Limits;Warn at;choose:70%	saves usageWarnAt=70	menus: vpn-sync prefs warn 70
 
-# the iPhone's file, once made; a device's limit from the menu bar's panel and from Settings; leaving
-Settings;iPhone;Export for iPhone…;AirDrop…	shares {home}/Desktop/VPN Sync servers.vpnsync	menus: vpn-sync iphone --no-key --airdrop
-Settings;iPhone;Export for iPhone…;Show in Finder	shows {home}/Desktop/VPN Sync servers.vpnsync	menus: vpn-sync iphone --show
-Settings;iPhone;Export for iPhone…;Copy	copies *	menus: vpn-sync iphone --no-key
+# the phones' file, once made; a device's limit from the menu bar's panel and from Settings; leaving
+Settings;Phones;Export for a Phone…;AirDrop…	shares {home}/Desktop/VPN Sync servers.vpnsync	menus: vpn-sync iphone --no-key --airdrop
+Settings;Phones;Export for a Phone…;Show in Finder	shows {home}/Desktop/VPN Sync servers.vpnsync	menus: vpn-sync iphone --show
+Settings;Phones;Export for a Phone…;Copy to Android Phone	vpn-sync iphone --send "{home}/Desktop/VPN Sync servers.vpnsync"	menus: vpn-sync iphone --android
+Settings;Phones;Export for a Phone…;Copy	copies *	menus: vpn-sync iphone --no-key
 panel;922.7 MB today|Limit options for work-laptop;choose:Resume Internet	vpn-sync resume Tokyo work-laptop
 panel;922.7 MB today|Limit options for work-laptop;choose:Remove Limit	vpn-sync limit Tokyo work-laptop --clear
 Settings;Limits;922.7 MB today|Limit options for work-laptop;choose:Set Last Day…;30 days;Save	vpn-sync expire Tokyo work-laptop {+30d}

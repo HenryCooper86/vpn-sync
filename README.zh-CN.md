@@ -172,7 +172,7 @@ cd vpn-sync
 
 **Linux** 应用，x64 或 arm64：`VPN-Sync-…-linux-….deb`（Debian、Ubuntu）或 `.rpm`（Fedora、RHEL 等），其他发行版用 `.tar.gz`：解压后运行 `vpn-sync-app/vpn-sync-app`。它能读取你的 `vpn-sync` 命令已有的服务器（**文件 → 这台电脑的 vpn-sync…**）。
 
-服务器可以通过 `.vpnsync` 文件导入：Mac 可以导出它（**设置 → iPhone → 为 iPhone 导出…**），电脑上的这个应用也可以（**文件 → 为手机导出…**）；也可以用 **添加服务器…** 输入地址和密钥。服务器上的工具需要从 Mac 安装，或用 `vpn-sync server install` 安装。
+服务器可以通过 `.vpnsync` 文件导入：Mac 可以导出它（**设置 → 手机 → 为手机导出…**），电脑上的这个应用也可以（**文件 → 为手机导出…**）；也可以用 **添加服务器…** 输入地址和密钥。服务器上的工具需要从 Mac 安装，或用 `vpn-sync server install` 安装。
 
 **服务器**：Ubuntu 22.04 至 26.04、Debian 12 或 13、AlmaLinux、Rocky Linux 或 CentOS Stream 9 或 10，或 Fedora，需有 SSH 和 `sudo`。所需工具由 Mac 安装。
 
@@ -183,7 +183,7 @@ cd vpn-sync
 1. **添加服务器…**：填写地址、SSH 用户和密钥。
 2. **配置…**：保留已有的 VPN，或安装新的。
 3. **添加设备**：扫描它的二维码，或从桌面导入它的文件。
-4. **iPhone**：在 Mac 上点击**设置 → iPhone → 为 iPhone 导出…**，然后在手机上打开该文件。
+4. **iPhone 或 Android 手机**：在 Mac 上点击**设置 → 手机 → 为手机导出…**，然后在手机上打开该文件。
 
 ## 连接设备
 

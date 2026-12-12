@@ -437,9 +437,11 @@ profiles use the current IP and what changed since last time.
 Face ID, and pausing, stopping a server and making a guest pass ask first. There are no widgets: they need a paid
 Apple account.
 
-Set it up with **Settings → iPhone → Export for iPhone…** on the Mac. Tick **Include the Lightsail
+Set it up with **Settings → Phones → Export for a Phone…** on the Mac. Tick **Include the Lightsail
 key** for the Lightsail features, and **Include the Hetzner token** (or DigitalOcean's, Vultr's) for a server
-there; each is asked for on its own, and goes only into the encrypted file. More in [the iPhone and iPad notes](ios-app.md).
+there; each is asked for on its own, and goes only into the encrypted file. The same file sets up the Android app:
+**Copy to Android Phone** puts it in the Downloads of a phone on the cable. That needs USB debugging on in the phone's
+developer options and Google's `adb` on the Mac (`brew install android-platform-tools`); or send the file any other way. More in [the iPhone and iPad notes](ios-app.md).
 
 To use the Mac app's own icon (`app/logo.local.png`), run `swift make-local-icon.swift` in `ios/` and
 add `VPNSYNC_APP_ICON = AppIconLocal` to `ios/Local.xcconfig`. For an Android app you build yourself, run
@@ -533,7 +535,8 @@ vpn-sync reach [server...] [--interval SECONDS] [--notify]    which VPN ports an
 vpn-sync backups | backups now [server...] every server into the backups folder
 vpn-sync backups set [--folder DIR] [--every day|week|off] [--keep N]    the plan
 vpn-sync backups passphrase | backups auto on|off    their passphrase; by themselves every hour
-vpn-sync iphone [server...] [--to FILE] [--airdrop] [--show]    the servers in a file for the iPhone app
+vpn-sync iphone [server...] [--to FILE] [--airdrop] [--android] [--show]    the servers in a file for the iPhone or Android app
+vpn-sync iphone --send FILE                copy that file to the Android phone on the cable
 vpn-sync app [open|quit]                   is the Mac app running; open it; have it quit
 vpn-sync prefs [language|appearance|units|group|warn|notify|limit-notify|menubar|live|pin|kind ...]    the app's choices, here and in the app
 vpn-sync doctor [server...]                this Mac's setup and each server, checked
@@ -628,8 +631,8 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
   does. **`vpn-sync online`** is the number from the app's menu bar: `4 devices online (tokyo 2, usa 2), 1 paused`.
 - **`vpn-sync reach`** sends a real handshake to each VPN port from the network you're on, and says which answer
   and which are blocked on the way. `--interval 300 --notify` keeps checking, as the app does every 5 minutes, and
-  says what changed. **`vpn-sync iphone`** writes the file for the iPhone app; with `--airdrop` AirDrop's window opens for it, as the
-  app's AirDrop… button does, and with `--show` the Finder shows it. Both borrow the Mac app's program,
+  says what changed. **`vpn-sync iphone`** writes the file for the iPhone or Android app; with `--airdrop` AirDrop's window opens for it, as the
+  app's AirDrop… button does, with `--android` it goes to the Downloads of the Android phone on the cable, and with `--show` the Finder shows it. Both borrow the Mac app's program,
   so the app has to be installed.
 - **`vpn-sync prefs`** are the app's own saved choices: language, appearance, MB/s or Mbit/s, devices under their
   person, pinned devices, what a device is, how full a limit is when it warns (`prefs warn 70`; `vpn-sync usage`
@@ -734,7 +737,7 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | How many are online, at a glance | the menu bar | How many are online | `vpn-sync online` |
 | Which ports answer from this network | **Ports**, checked every 5 minutes | Do the VPN ports answer from here?, Keep checking the ports… | `vpn-sync reach`, `--interval 300` |
 | Open the Mac app, quit it | the menu bar item → Open VPN Sync, Quit | The Mac app… | `vpn-sync app open`, `app quit` |
-| The servers for the iPhone | **Settings → iPhone** → Export for iPhone…, then AirDrop… or Show in Finder | Export for the iPhone… | `vpn-sync iphone`, `--airdrop`, `--show` |
+| The servers for an iPhone or Android phone | **Settings → Phones** → Export for a Phone…, then AirDrop…, Copy to Android Phone or Show in Finder | Export for a phone… | `vpn-sync iphone`, `--airdrop`, `--android`, `--show` |
 | Language, appearance, units, devices under their person | **Settings → Appearance**; the chart's Units; Group by Person | How things look | `vpn-sync prefs` |
 | Pin a device, say what it is | the device's menu | *device* → Pin it, What it is… | `prefs pin`, `prefs kind` |
 | When a limit warns, notifications, limits in the menu bar, live monitoring | **Settings → Limits** and **General** | How things look | `prefs warn`, `prefs notify`, `prefs limit-notify`, `prefs menubar`, `prefs live` |
@@ -802,11 +805,11 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   Console.app on a Mac it's connected to by cable, with `subsystem:local.vpnsync.phone` in the search field.
 - **Keys:** on the Mac in `~/.config/vpn-sync/`, readable by you; the Lightsail key and the providers' tokens are
   in the Keychain, and a token reaches curl on its input, never on its command line. On Linux they are in the desktop's keyring or, without one, in
-  files only you can read ([On Linux](#on-linux)). The iPhone export from the Mac app carries the Lightsail key or
+  files only you can read ([On Linux](#on-linux)). The phone export from the Mac app carries the Lightsail key or
   a provider's token only when you tick it (**Include the Lightsail key**, **Include the Hetzner token** and so on);
   `vpn-sync iphone` includes the saved ones unless you add `--no-key`.
   On the iPhone or iPad in its Keychain, on that device only; Face ID locks the app, not the Keychain items.
-- **iPhone export:** encrypted (AES-GCM) with a passphrase shown once.
+- **Phone export:** encrypted (AES-GCM) with a passphrase shown once.
 - **Backups** are encrypted on the Mac (AES-256, with HMAC-SHA256 and PBKDF2) and hold every key of the server.
 - **Labels and people's names** stay on your servers and in your apps.
 - **A setup link** holds a device's VPN keys: whoever opens it first gets them. The server keeps only a hash of
