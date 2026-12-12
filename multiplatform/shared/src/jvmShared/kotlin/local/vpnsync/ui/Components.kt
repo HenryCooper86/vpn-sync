@@ -88,7 +88,8 @@ fun StatusDot(color: Color, on: Boolean = true, size: Dp = 8.dp) {
  */
 @Composable
 fun LucideIcon(name: String, size: Dp = 16.dp, label: String? = null, tint: Color = LocalContentColor.current, modifier: Modifier = Modifier) {
-    val res = Res.allDrawableResources["lucide_" + lucideName(name).replace('-', '_')]
+    val file = lucideName(name).replace('-', '_')
+    val res = Res.allDrawableResources["lucide_$file"] ?: Res.allDrawableResources[file]      // (shield_lock is our own)
         ?: Res.allDrawableResources["lucide_circle_question_mark"]!!
     Icon(painterResource(res), contentDescription = label, tint = tint, modifier = modifier.size(size))
 }
@@ -107,7 +108,7 @@ private val sfToLucide = mapOf(
     "ellipsis" to "ellipsis", "exclamationmark.circle" to "circle-alert", "exclamationmark.shield" to "shield-alert",
     "exclamationmark.triangle" to "triangle-alert", "gauge.with.dots.needle.50percent" to "gauge",
     "gauge.with.dots.needle.67percent" to "gauge", "gearshape" to "settings", "info.circle" to "info", "key" to "key-round",
-    "link.badge.plus" to "link-2", "link" to "link", "list.bullet" to "list", "lock" to "lock", "lock.shield" to "shield",
+    "link.badge.plus" to "link-2", "link" to "link", "list.bullet" to "list", "lock" to "lock", "lock.shield" to "shield-lock",
     "network" to "network", "pause" to "pause", "pause.circle" to "circle-pause", "person.2" to "users",
     "person.2.wave.2" to "users", "person.badge.clock" to "calendar-clock", "person.badge.plus" to "user-plus",
     "person" to "user", "play" to "play", "play.circle" to "circle-play", "plus" to "plus", "power" to "power",

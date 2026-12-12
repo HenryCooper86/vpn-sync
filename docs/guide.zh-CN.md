@@ -203,7 +203,7 @@ VPN Sync 在服务商防火墙中做的事被限制得很窄：
 
 在 Mac 上通过**设置 → iPhone → 为 iPhone 导出…** 完成设置。要使用 Lightsail 功能，请勾选**包含 Lightsail 密钥**；服务器在 Hetzner（或 DigitalOcean、Vultr）上时，勾选**包含 Hetzner 令牌**。每一项都单独询问，并且只放进加密文件。更多内容见 [iPhone 和 iPad 说明（英文）](ios-app.md)。
 
-如需使用 Mac 应用的图标（`app/logo.local.png`），请在 `ios/` 中运行 `swift make-local-icon.swift`，并在 `ios/Local.xcconfig` 中添加 `VPNSYNC_APP_ICON = AppIconLocal`。
+如需使用 Mac 应用的图标（`app/logo.local.png`），请在 `ios/` 中运行 `swift make-local-icon.swift`，并在 `ios/Local.xcconfig` 中添加 `VPNSYNC_APP_ICON = AppIconLocal`。自行构建 Android 应用时，请运行 `multiplatform/scripts/android-icon.sh --mine`，并在 `multiplatform/local.properties` 中添加 `vpnsync.icon=mine`。
 
 ## 设置
 

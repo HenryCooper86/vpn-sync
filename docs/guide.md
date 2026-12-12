@@ -442,7 +442,8 @@ key** for the Lightsail features, and **Include the Hetzner token** (or DigitalO
 there; each is asked for on its own, and goes only into the encrypted file. More in [the iPhone and iPad notes](ios-app.md).
 
 To use the Mac app's own icon (`app/logo.local.png`), run `swift make-local-icon.swift` in `ios/` and
-add `VPNSYNC_APP_ICON = AppIconLocal` to `ios/Local.xcconfig`.
+add `VPNSYNC_APP_ICON = AppIconLocal` to `ios/Local.xcconfig`. For an Android app you build yourself, run
+`multiplatform/scripts/android-icon.sh --mine` and add `vpnsync.icon=mine` to `multiplatform/local.properties`.
 
 ## Settings
 

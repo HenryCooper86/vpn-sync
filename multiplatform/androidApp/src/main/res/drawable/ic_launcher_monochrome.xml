@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app icon's shield and key as plain lines, for Android's themed icons (one colour, the launcher's). The same
+     shapes and places as app/make-icon.swift; the key is Lucide's key-round (ISC licence,
+     multiplatform/scripts/LUCIDE-LICENSE). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path
+        android:pathData="M29.10,38.20Q29.10,30.23 37.07,30.23Q54.00,32.88 70.93,30.23Q78.90,30.23 78.90,38.20L78.90,56.71C78.90,71.54 63.96,80.01 54.00,83.18C44.04,80.01 29.10,71.54 29.10,56.71Z"
+        android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6"
+        android:strokeLineJoin="round" />
+    <group android:scaleX="1.3835" android:scaleY="1.3835" android:translateX="37.40" android:translateY="40.11">
+        <path
+            android:pathData="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"
+            android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="2"
+            android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path
+            android:pathData="M16,7.5a0.5,0.5 0 1,0 1,0a0.5,0.5 0 1,0 -1,0"
+            android:fillColor="#FFFFFFFF" android:strokeColor="#FFFFFFFF" android:strokeWidth="2" />
+    </group>
+</vector>
