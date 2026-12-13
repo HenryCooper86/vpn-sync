@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.9.12 (not released yet)
+## 1.9.12 (13 December 2026)
 
 - Android: the lock no longer looks cut in half while the phone asks for a fingerprint. The phone's own fingerprint
   panel covers the lower part of the screen (more than half on a OnePlus), and the app's lock sat in the middle, behind
