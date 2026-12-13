@@ -318,6 +318,8 @@ def run(args):
             if wrong: bad += 1
             # (how a menu was opened, where a press didn't open it: for reading a run on another Mac)
             how = ["how: " + " ".join(s[2:])[:260] for s in said if s[0] == "PRESSED" and len(s) > 2]
+            # (and a field that wasn't simply typed in once: its text box came late, the text didn't stay, or it went into its accessibility value)
+            how += ["how: %s %s" % (s[1], s[3][:220]) for s in said if s[0] == "TYPED" and len(s) > 3 and s[3] != "typed 1 time"]
             if how and not wrong: menu = menu + how
             if twice and not wrong: menu = menu + ["how: at the second try"]
             print("%s line %d: %s\n     %s%s" % ("FAIL" if wrong else "ok  ", n, steps, "\n     ".join(c for c in open(REPO + "/tests/app-buttons.txt").read().split("\n")[n - 1].split("\t")[1:]),
