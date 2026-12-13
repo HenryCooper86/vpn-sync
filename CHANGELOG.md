@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.9.12 (not released yet)
+
+- Android: the lock no longer looks cut in half while the phone asks for a fingerprint. The phone's own fingerprint
+  panel covers the lower part of the screen (more than half on a OnePlus), and the app's lock sat in the middle, behind
+  it, with an empty strip above. Now the lock is in the upper part while the panel is up, and in the middle without it.
+- Android: after a cancelled fingerprint prompt, **Unlock** asks again. The button didn't answer taps, so the only way
+  back in was to leave the app and open it again.
+- Android 15 and later: the prompt says the app's name once, not twice.
+- No new server tools: servers stay on 1.9.8 and need no update.
+
 ## 1.9.11 (12 December 2026)
 
 - The Mac app's **Settings → iPhone** is now **Phones**: the file it exports always worked for the Android app too, and

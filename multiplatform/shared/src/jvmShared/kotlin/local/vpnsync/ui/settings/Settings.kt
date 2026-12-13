@@ -4,7 +4,9 @@ package local.vpnsync.ui.settings
 // export), provider keys and tokens, the app lock, the warning level, speed units and the language. Also the
 // passphrase sheet for an opened .vpnsync file, the first-run screen and the lock.
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,11 +47,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -365,20 +367,31 @@ private fun Step(n: Int, text: String) {
 
 // MARK: the lock
 
-/** Over everything while store.locked. */
+/**
+ * Over everything while store.locked. While the phone's unlock prompt is up, the lock is in the upper part of the
+ * screen: the prompt is a panel of the system's over the lower part (the lower 62% on a OnePlus), and what's in the
+ * middle would be behind it, leaving an empty strip above. Without the prompt (it was cancelled) it's in the middle.
+ */
 @Composable
 fun LockScreen(store: Store) {
     BackPress { }                       // Back mustn't reach what's underneath
+    val bias by animateFloatAsState(if (store.unlocking) LOCK_BIAS_BEHIND_PROMPT else 0f)
     Backdrop {
-        Column(
+        Box(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-                // typing and touches stop here, whatever is underneath
-                .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } },
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                // touches stop here, whatever is underneath: after the button has had them (the main pass, where a
+                // child comes first; taken on the way down, the Unlock button never saw a tap)
+                .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } },
+            contentAlignment = BiasAlignment(0f, bias),
         ) {
-            LucideIcon("lock", size = 44.dp)
-            Text(tr("VPN Sync is locked"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Button({ store.unlock() }) { Text(tr("Unlock")) }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                LucideIcon("lock", size = 44.dp)
+                Text(tr("VPN Sync is locked"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Button({ store.unlock() }) { Text(tr("Unlock")) }
+            }
         }
     }
 }
+
+/** Where the lock is while the unlock prompt is up: -1 is the top of the screen, 0 the middle. */
+internal const val LOCK_BIAS_BEHIND_PROMPT = -0.75f
