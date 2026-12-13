@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.9.13 (not released yet)
+## 1.9.13 (13 December 2026)
 
 - Android: while the app is locked, a screen reader (TalkBack) reads only the lock. The servers' names and addresses
   and the devices underneath were hidden from the eye but still read out.
