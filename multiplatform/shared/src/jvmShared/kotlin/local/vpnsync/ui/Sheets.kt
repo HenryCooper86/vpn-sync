@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
@@ -114,6 +115,20 @@ class Sheets {
 
 val LocalSheets = staticCompositionLocalOf<Sheets> { error("no SheetHost") }
 
+/**
+ * True while the lock is over the app. What's drawn in the app's own window is behind the lock by itself; a menu or a
+ * question is a window of its own on Android, in front of the lock, so those read this and aren't shown meanwhile.
+ */
+val LocalCovered = staticCompositionLocalOf { false }
+
+/** A menu that closes when the app locks (see [LocalCovered]): it would be in front of the lock, and usable. */
+@Composable
+fun Menu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val covered = LocalCovered.current
+    LaunchedEffect(covered) { if (covered) onDismiss() }
+    DropdownMenu(expanded && !covered, onDismiss, modifier, content = content)
+}
+
 /** Whether the window is wide enough for sidebars and dialogs (tablets, desktops): 840 dp and more. */
 val LocalWide = staticCompositionLocalOf { false }
 
@@ -134,7 +149,8 @@ fun SheetHost(sheets: Sheets = remember { Sheets() }, content: @Composable () ->
                     }
                 }
             }
-            sheets.asking?.let { c ->
+            // (a question asked before the app locked waits for the unlock: see LocalCovered)
+            sheets.asking?.takeIf { !LocalCovered.current }?.let { c ->
                 AlertDialog(
                     onDismissRequest = { sheets.asking = null },
                     title = { Text(c.title) },

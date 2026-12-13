@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +45,7 @@ import local.vpnsync.ui.Card
 import local.vpnsync.ui.DeviceAvatar
 import local.vpnsync.ui.LocalSheets
 import local.vpnsync.ui.LucideIcon
+import local.vpnsync.ui.Menu
 import local.vpnsync.ui.PausedBadge
 import local.vpnsync.ui.Sheets
 import local.vpnsync.ui.UsageMeter
@@ -204,7 +204,7 @@ private fun DeviceListRow(
             if (selecting) Box(Modifier.padding(start = 8.dp)) { Tick(selected) }
             DeviceRow(store, d, live, showChevron = !selecting, showPerson = showPerson)
         }
-        DropdownMenu(menu, { menu = false }) {
+        Menu(menu, { menu = false }) {
             DropdownMenuItem(text = { Text(tr("Open")) }, leadingIcon = { LucideIcon("info.circle", size = 18.dp) },
                 onClick = { menu = false; openDevice(sheets, store, server, d.name, live) })
             if (paused == null) {

@@ -1,5 +1,14 @@
 # Release notes
 
+## 1.9.13 (13 December 2026)
+
+- Android: while the app is locked, a screen reader (TalkBack) reads only the lock. The servers' names and addresses
+  and the devices underneath were hidden from the eye but still read out.
+- Android: a menu that was open when the app locked closes, and a question that was open ("Remove…?") waits until the
+  app is unlocked. Both are drawn in front of the lock, where they could be seen and pressed.
+- Android: with a keyboard connected, Tab and Enter stay on **Unlock** and nothing typed reaches a form underneath.
+- No new server tools: servers stay on 1.9.8 and need no update.
+
 ## 1.9.12 (13 December 2026)
 
 - Android: the lock no longer looks cut in half while the phone asks for a fingerprint. The phone's own fingerprint

@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -73,6 +72,7 @@ import local.vpnsync.store.refreshAllowance
 import local.vpnsync.tr
 import local.vpnsync.ui.Card
 import local.vpnsync.ui.LucideIcon
+import local.vpnsync.ui.Menu
 import local.vpnsync.ui.Pill
 import local.vpnsync.ui.StatusDot
 import local.vpnsync.ui.palette
@@ -197,7 +197,7 @@ internal fun ServicesRow(name: String, live: ServerLive, ask: (ServiceAction) ->
                         if (!active) Text(serviceStateLabel(s.state), fontSize = 15.sp, color = secondaryColor)
                     }
                 }
-                DropdownMenu(open, { open = false }) {
+                Menu(open, { open = false }) {
                     if (active) {
                         DropdownMenuItem({ Text(tr("Restart %@…", label)) }, { open = false; ask(ServiceAction(name, key, "restart")) })
                         DropdownMenuItem({ Text(tr("Stop %@…", label), color = p.danger) }, { open = false; ask(ServiceAction(name, key, "stop")) })
@@ -282,7 +282,7 @@ internal fun PortsCard(store: Store, name: String, live: ServerLive, extras: Ser
             ReachLine(name, live)
             SecondPortRow(store, name, extras, busy)
         }
-        DropdownMenu(menu, { menu = false }) {
+        Menu(menu, { menu = false }) {
             DropdownMenuItem({ Text(tr("Copy Ports")) }, leadingIcon = { LucideIcon("doc.on.doc") }, onClick = {
                 menu = false
                 Platforms.current.copy(vpns.joinToString("\n") { "${portLabel(it)}: ${live.ports.text(it) ?: ""}" })

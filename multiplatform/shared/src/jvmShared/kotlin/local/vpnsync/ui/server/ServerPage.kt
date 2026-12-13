@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -72,6 +71,7 @@ import local.vpnsync.store.refreshInstance
 import local.vpnsync.tr
 import local.vpnsync.ui.LocalSheets
 import local.vpnsync.ui.LucideIcon
+import local.vpnsync.ui.Menu
 import local.vpnsync.ui.Sheets
 import local.vpnsync.ui.devices.DevicesTab
 import local.vpnsync.ui.devices.openAddDevice
@@ -213,7 +213,7 @@ private fun ServerBar(
             IconButton(onAdd) { LucideIcon("plus", size = 22.dp, label = tr("Add Devices")) }
             Box {
                 IconButton({ menu = true }) { LucideIcon("ellipsis.circle", size = 22.dp, label = tr("Server actions")) }
-                DropdownMenu(menu, { menu = false }) {
+                Menu(menu, { menu = false }) {
                     MenuItem(tr("Add Devices…"), "plus", shortcut = if (desktop) "Ctrl+N" else null) { menu = false; onAdd() }
                     MenuItem(tr("Guest Pass…"), "person.badge.clock") { menu = false; openGuestPass(sheets, store, name, live) }
                     HorizontalDivider()

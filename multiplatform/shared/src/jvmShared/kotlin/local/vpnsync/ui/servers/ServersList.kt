@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
@@ -54,6 +53,7 @@ import local.vpnsync.tr
 import local.vpnsync.ui.Card
 import local.vpnsync.ui.LocalSheets
 import local.vpnsync.ui.LucideIcon
+import local.vpnsync.ui.Menu
 import local.vpnsync.ui.palette
 import local.vpnsync.ui.devices.openMultiServerLinks
 import local.vpnsync.ui.settings.openSettings
@@ -115,7 +115,7 @@ private fun TopRow(many: Boolean, probing: Boolean, onProbe: () -> Unit, onLinks
                 if (probing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 else LucideIcon("ellipsis.circle", size = 22.dp)
             }
-            DropdownMenu(menu, { menu = false }) {
+            Menu(menu, { menu = false }) {
                 if (many) {
                     DropdownMenuItem(
                         text = { Text(if (probing) tr("Probing…") else tr("Best Server Now")) }, enabled = !probing,

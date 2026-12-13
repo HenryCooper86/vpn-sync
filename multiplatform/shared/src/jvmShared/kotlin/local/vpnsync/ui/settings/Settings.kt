@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.rememberScrollState
@@ -376,6 +377,12 @@ private fun Step(n: Int, text: String) {
 fun LockScreen(store: Store) {
     BackPress { }                       // Back mustn't reach what's underneath
     val bias by animateFloatAsState(if (store.unlocking) LOCK_BIAS_BEHIND_PROMPT else 0f)
+    // A keyboard's keys go to the button from the start, not to a field that was being typed in when the app locked.
+    // (Touching the screen, Android gives a button no focus: the field's is taken away first, which also puts the
+    // on-screen keyboard down.)
+    val button = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
+    LaunchedEffect(Unit) { focus.clearFocus(force = true); runCatching { button.requestFocus() } }
     Backdrop {
         Box(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
@@ -387,7 +394,7 @@ fun LockScreen(store: Store) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 LucideIcon("lock", size = 44.dp)
                 Text(tr("VPN Sync is locked"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Button({ store.unlock() }) { Text(tr("Unlock")) }
+                Button({ store.unlock() }, Modifier.focusRequester(button)) { Text(tr("Unlock")) }
             }
         }
     }

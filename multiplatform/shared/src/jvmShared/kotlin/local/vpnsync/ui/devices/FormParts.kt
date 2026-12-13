@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import local.vpnsync.ui.LucideIcon
+import local.vpnsync.ui.Menu
 import local.vpnsync.ui.palette
 
 /** The rows of one section, collected so the section can put its dividers between them. */
@@ -231,7 +231,7 @@ internal fun <T> MenuPicker(label: String, options: List<Pair<T, String>>, selec
                 Text(options.firstOrNull { it.first == selected }?.second ?: "", fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
                 LucideIcon("chevron.down", size = 14.dp, tint = MaterialTheme.colorScheme.primary)
             }
-            DropdownMenu(open, { open = false }) {
+            Menu(open, { open = false }) {
                 for ((v, text) in options) DropdownMenuItem(text = { Text(text) }, onClick = { open = false; onSelect(v) })
             }
         }
@@ -282,7 +282,7 @@ internal fun NumberMenu(value: Int, range: IntRange, label: (Int) -> String, onP
             Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
                 .clickable(role = Role.DropdownList) { open = true }.padding(horizontal = 12.dp, vertical = 8.dp),
         ) { Text(label(value), fontSize = 16.sp) }
-        DropdownMenu(open, { open = false }, modifier = Modifier.heightIn(max = 320.dp)) {
+        Menu(open, { open = false }, modifier = Modifier.heightIn(max = 320.dp)) {
             for (n in range) DropdownMenuItem(text = { Text(label(n)) }, onClick = { open = false; onPick(n) })
         }
     }

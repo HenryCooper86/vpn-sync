@@ -2,6 +2,7 @@
 // phone, a sidebar beside the server on a wide window (tablet, desktop), as the iPhone and iPad apps do.
 package local.vpnsync.ui
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import local.vpnsync.platform.Platforms
 import local.vpnsync.store.Store
@@ -52,7 +55,11 @@ fun App(store: Store, dark: Boolean = isSystemInDarkTheme(), sheets: Sheets = re
         val nav = remember { Nav() }
         // (the theme's background and text colours for everything under it: without a Surface, text is black in dark mode)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            CompositionLocalProvider(LocalStore provides store, LocalNav provides nav) {
+            val locked = store.locked
+            CompositionLocalProvider(LocalStore provides store, LocalNav provides nav, LocalCovered provides locked) {
+                // Under the lock everything stays as it was (a form keeps what was typed), but none of it is there for a
+                // screen reader, and a keyboard's Tab doesn't go into it: the lock only covers what the eye sees.
+                Box(if (locked) Modifier.fillMaxSize().clearAndSetSemantics { }.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup() else Modifier.fillMaxSize()) {
                 SheetHost(sheets) {
                     val sheets = LocalSheets.current
                     LaunchedEffect(store.toast) { store.toast?.let { sheets.toast(it) } }
@@ -69,7 +76,8 @@ fun App(store: Store, dark: Boolean = isSystemInDarkTheme(), sheets: Sheets = re
                         else -> ServersStack(store, nav)
                     }
                 }
-                if (store.locked) LockScreen(store)        // over everything, sheets too
+                }
+                if (locked) LockScreen(store)              // over everything, sheets too
             }
         }
     }
