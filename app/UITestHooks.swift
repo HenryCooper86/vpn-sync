@@ -212,16 +212,32 @@ func openSheetPreviewIfRequested(_ m: Model) {
                     let n = a.components(separatedBy: "#"); return n.count == 2 ? (n[0], max((Int(n[1]) ?? 1) - 1, 0)) : (a, 0)
                 }
                 if typed.count == 2 {
-                    if let c = await awaited({ () -> (name: String, role: String, element: AnyObject)? in
+                    @MainActor func field() -> (name: String, role: String, element: AnyObject)? {
                         let all = controls().filter { $0.role == "AXTextField" }
                         return names.lazy.compactMap { n in all.filter { $0.name == n.name }.dropFirst(n.nth).first }.first
-                    }) {
+                    }
+                    // (the text box that is typed in: the field's own, once it is in a window)
+                    @MainActor func box(_ e: AnyObject) -> NSTextField? {
+                        guard let b = ((e as? NSCell)?.controlView ?? e) as? NSTextField, b.window != nil else { return nil }
+                        return b
+                    }
+                    if var c = await awaited({ field() }) {
+                        // (a field a command has only just filled its row with, as Dynamic DNS's are once the server has answered, is named a
+                        // moment before its text box is in the window, a long moment on a slow Mac nobody sits at. Its accessibility value
+                        // can be set then, but the app doesn't take that as typing and the button that waits for the text stays greyed out:
+                        // the text box is waited for, the field looked for afresh each time)
+                        var waited = 0.0
+                        while box(c.element) == nil, waited < 15 {
+                            try? await Task.sleep(nanoseconds: 250_000_000); waited += 0.25
+                            if waited.truncatingRemainder(dividingBy: 3) == 0 { enhanced(false); enhanced(true); try? await Task.sleep(nanoseconds: 500_000_000) }
+                            if let again = field() { c = again }
+                        }
                         // (as typing does it: the field's window is the one typed in, the field takes the keyboard, what is in it is
                         // selected, the text goes in. A sheet that has just opened becomes the window typed in only at the end of its
                         // opening, and what was typed before that may not stay, as on a slow Mac nobody sits at: the field is read
                         // back after a moment, as a person looks at what they typed, and typed in again where it didn't stay)
-                        var how = "into its accessibility value"
-                        if let field = (c.element as? NSCell)?.controlView as? NSTextField, let w = field.window {
+                        var how = "into its accessibility value, as \(type(of: c.element)) had no text box in a window after \(Int(waited)) s"
+                        if let field = box(c.element), let w = field.window {
                             for attempt in 1...3 {
                                 if !NSApp.isActive || !w.isKeyWindow {
                                     NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil)
@@ -234,6 +250,7 @@ func openSheetPreviewIfRequested(_ m: Model) {
                                 if field.stringValue == typed[1] { break }
                                 how += ", it didn't stay"
                             }
+                            if waited > 0 { how += String(format: ", its text box there after %.2f s", waited) }
                         } else { (c.element as? NSObject)?.setValue(typed[1], forKey: "accessibilityValue") }
                         fputs("TYPED\t\(name)\t\(typed[1])\t\(how)\n", stderr)
                     } else { fputs("NOFIELD\t\(name)\n", stderr) }
