@@ -31,5 +31,8 @@ class MemoryPlatform(var network: String = "Wi-Fi") : Platform {
     override suspend fun saveAs(name: String, bytes: ByteArray) = true
     override suspend fun pickFile(extensions: List<String>) = nextPick
     override val canLock = true
-    override suspend fun unlock(reason: String) = unlockAnswer
+    /** Set, the unlock prompt stays up until the test answers it. */
+    var unlockPrompt: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+    var unlockAsked = 0
+    override suspend fun unlock(reason: String): Boolean { unlockAsked += 1; return unlockPrompt?.await() ?: unlockAnswer }
 }

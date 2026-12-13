@@ -182,7 +182,9 @@ class Store(
     private val openedOn = mutableMapOf<String, String>()
     private var network: String? = null
     private var promptOnActive = true
-    private var unlocking = false
+    /** The platform's unlock prompt is up (Android: the system's panel over the lower part of the screen). */
+    var unlocking: Boolean by mutableStateOf(false)
+        private set
     private var lockGeneration = 0
     /** In the background (Android: the activity stopped): nothing's live, and the profiles were deleted. */
     var inBackground: Boolean by mutableStateOf(false)

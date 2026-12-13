@@ -225,9 +225,11 @@ class AndroidPlatform(context: Context, val bridge: ActivityBridge = ActivityBri
     }
 
     override suspend fun unlock(reason: String): Boolean {
+        // Android 15 and later head the prompt with the app's icon and name themselves: the name isn't said twice
+        val named = Build.VERSION.SDK_INT >= 35
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("VPN Sync")
-            .setSubtitle(reason)
+            .setTitle(if (named) reason else "VPN Sync")
+            .apply { if (!named) setSubtitle(reason) }
             .setAllowedAuthenticators(authenticators)
             .build()
         return bridge.unlock(info)
