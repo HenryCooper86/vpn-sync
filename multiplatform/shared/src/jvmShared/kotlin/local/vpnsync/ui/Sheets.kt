@@ -116,8 +116,9 @@ class Sheets {
 val LocalSheets = staticCompositionLocalOf<Sheets> { error("no SheetHost") }
 
 /**
- * True while the lock is over the app. What's drawn in the app's own window is behind the lock by itself; a menu or a
- * question is a window of its own on Android, in front of the lock, so those read this and aren't shown meanwhile.
+ * True while the lock is over the app. What's drawn in the app's own window is behind the lock by itself; a menu, a
+ * question or a wide screen's sheet is a window of its own on Android, in front of the lock, so those read this: the
+ * menu closes, the question isn't shown meanwhile, and the sheet's window is hidden ([HideDialogWindow]).
  */
 val LocalCovered = staticCompositionLocalOf { false }
 
@@ -200,6 +201,7 @@ private fun SheetPage(s: Sheet, sheets: Sheets) = CompositionLocalProvider(Local
 @Composable
 private fun SheetDialog(s: Sheet, sheets: Sheets) = CompositionLocalProvider(LocalInSheet provides true, LocalSheet provides s) {
     Dialog(onDismissRequest = { sheets.close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        HideDialogWindow(LocalCovered.current)          // (under the lock: see LocalCovered)
         Surface(
             Modifier.widthIn(max = 560.dp).fillMaxWidth(0.9f).heightIn(max = 720.dp),
             shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.background, shadowElevation = 12.dp,
