@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.9.14 (not released yet)
+## 1.9.14 (13 December 2026)
 
 - Android tablets and other wide screens: a sheet that was open when the app locked (Settings, Add Server, a device)
   is hidden until the app is unlocked, and comes back with what was typed in it. On a wide screen a sheet is a window
