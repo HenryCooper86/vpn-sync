@@ -1,5 +1,12 @@
 # Release notes
 
+## 1.9.14 (not released yet)
+
+- Android tablets and other wide screens: a sheet that was open when the app locked (Settings, Add Server, a device)
+  is hidden until the app is unlocked, and comes back with what was typed in it. On a wide screen a sheet is a window
+  of its own, and it stayed in front of the lock, where it could be read and used.
+- No new server tools: servers stay on 1.9.8 and need no update.
+
 ## 1.9.13 (13 December 2026)
 
 - Android: while the app is locked, a screen reader (TalkBack) reads only the lock. The servers' names and addresses
