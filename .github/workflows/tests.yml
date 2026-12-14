@@ -62,9 +62,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Android SDK platform
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+      # (the release build too, without its key: what it downloads is then in the cache that release.yml's job uses)
       - name: Tests, the Android app, the desktop app
         working-directory: multiplatform
-        run: ./gradlew --console=plain :shared:desktopTest :androidApp:assembleDebug :desktopApp:createDistributable
+        run: ./gradlew --console=plain :shared:desktopTest :androidApp:assembleDebug :androidApp:assembleRelease :desktopApp:createDistributable
 
   # The desktop app as people get it: the Windows .msi and the Linux .deb (and .rpm) built as the release builds
   # them, installed, and opened on the runner's screen (.github/desktop-smoke.sh). The pictures are the artifact.
@@ -169,7 +170,7 @@ jobs:
         run: |
           tests/test_mac_sources.sh
           (cd app && SRC=(); for f in *.swift; do [ "$f" = make-icon.swift ] || SRC+=("$f"); done; xcrun swiftc -swift-version 5 -parse-as-library -DUI_TEST_HOOKS -target arm64-apple-macos14.0 -typecheck "${SRC[@]}" ../shared/*.swift)
-          xcrun swiftc -swift-version 5 -O -o "$RUNNER_TEMP/vpn-sync-demo" demo/main.swift shared/DemoData.swift shared/ServerTools.swift
+          xcrun swiftc -swift-version 5 -O -o "$RUNNER_TEMP/vpn-sync-demo" demo/main.swift shared/*.swift
           old=$(ls -d /Applications/Xcode_26*.app | sort -V | head -n 1); echo "$old"
           DEVELOPER_DIR="$old/Contents/Developer" tests/test_mac_sources.sh
       - name: The Mac app, for Apple silicon and Intel (nothing is installed)

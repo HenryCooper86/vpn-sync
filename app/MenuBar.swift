@@ -204,9 +204,13 @@ struct MenuBarPanel: View {
     private func toggleVPN(_ v: LocalVPN) async {
         togglingVPN = v.name
         await LocalVPN.setConnected(v.name, !v.connected)
-        try? await Task.sleep(nanoseconds: 600_000_000)
-        localVPNs = await LocalVPN.list()
-        LocalVPN.known = localVPNs
+        // a tunnel takes a few seconds to come up or go down: look again until the button can change (up to 10 s)
+        for _ in 0..<16 {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            localVPNs = await LocalVPN.list()
+            LocalVPN.known = localVPNs
+            if let now = localVPNs.first(where: { $0.name == v.name }), now.connected != v.connected { break }
+        }
         togglingVPN = nil
     }
 

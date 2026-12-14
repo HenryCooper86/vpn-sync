@@ -213,14 +213,17 @@ struct DeviceRuleSheet: View {
     private func save() {
         guard let a = arguments else { return }
         working = true; error = nil
-        Task {
+        store.change {
             defer { working = false }
             do {
                 _ = try await store.newTool(server, "vpn-usage", rule.rawValue, "\(shellQuoted(device)) \(a)")
                 await live.refreshUsage()
                 store.show(String(localized: "Saved for \(live.title(device))."))
                 dismiss()
-            } catch { self.error = error.localizedDescription }
+            } catch {
+                if answerLost(error) { await live.refreshUsage() }       // it may be set all the same
+                self.error = error.localizedDescription
+            }
         }
     }
 }

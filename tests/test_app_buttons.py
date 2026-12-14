@@ -41,7 +41,8 @@ def build(work):
     """The demo stand-in and a scratch copy of the app."""
     demo, app = work + "/vpn-sync-demo", work + "/VPN Sync.app"
     if os.path.exists(app + "/Contents/MacOS/VPNSync") and os.path.exists(demo): return demo, app + "/Contents/MacOS/VPNSync"
-    r = sh("xcrun", "swiftc", "-swift-version", "5", "-O", "-o", demo, "demo/main.swift", "shared/DemoData.swift", "shared/ServerTools.swift", cwd=REPO)
+    r = sh("xcrun", "swiftc", "-swift-version", "5", "-O", "-o", demo, "demo/main.swift",
+           *("shared/" + f for f in sorted(os.listdir(REPO + "/shared")) if f.endswith(".swift")), cwd=REPO)
     if r.returncode: sys.exit("the demo stand-in doesn't build:\n" + r.stdout)
     os.makedirs(app + "/Contents/MacOS"); os.makedirs(app + "/Contents/Resources/lucide")
     plist = open(REPO + "/app/Info.plist").read()

@@ -109,6 +109,13 @@ ok "its secret isn't the address's" "$([[ "${page##*/}" != "${sub##*/}" && ${#pa
 ok "its answers name it" "$(web -D - -o /dev/null -H 'Host: vpn.example:8446' "$(at "$sub")" | tr -d '\r' | grep -i '^profile-web-page-url')" "profile-web-page-url: https://vpn.example:8446/u/${page##*/}"
 ok "the setup page links to it" "$(web -X POST "$A" | grep -c "href=\"$page\"")" 1
 ok "an unknown one is nothing" "$(code "https://127.0.0.1:8446/u/$(printf 'Z%.0s' {1..43})")" 404
+printf 'The server moves on Sunday' | vpn-sub notice set --days 3 > /run/o 2>&1; ok "a notice for everyone" "$?,$(web "$own" | grep -c 'The server moves on Sunday'),$(web -X POST "$A" | grep -c 'The server moves on Sunday')" 0,1,1
+vpn-sub contact https://t.me/alex > /run/o 2>&1; ok "and a contact" "$(cut -f1,4 /run/o | paste -sd,),$(web "$own" | grep -c 'href="https://t.me/alex"')" "NOTICE	The server moves on Sunday,CONTACT,1"
+ok "only root writes it" "$(stat -c '%a %U %G' $W/notice.json)" "640 root vpnsync-sub"
+vpn-sub notice clear >/dev/null 2>&1; ok "taken away again" "$(vpn-sub notice),$(web "$own" | grep -c Sunday)" "CONTACT	https://t.me/alex,0"
+vpn-sub contact clear >/dev/null 2>&1; vpn-sub contact javascript:x >/dev/null 2>&1; ok "a contact that can't be is refused" "$?,$(vpn-sub notice)" 64,
+printf x | vpn-sub notice set --days 0 >/dev/null 2>&1; ok "and so are no days" "$?,$(vpn-sub notice)" 1,
+ok "the app is told its name, not its secret" "$(web -D - -o /dev/null "$(at "$sub")" | tr -d '\r' | grep -i '^profile-title')" "profile-title: base64:$(printf lab | base64)"
 systemctl restart vpnsync-sub; sleep 1; ok "a restart remembers" "$(code -X POST "$A"),$(stat -c %U "$W/opened/$(hash "$u")")" 200,vpnsync-sub
 ok "the file server can write nowhere else" "$(setpriv --reuid=vpnsync-sub --regid=vpnsync-sub --clear-groups sh -c "touch $W/x $W/pages/x $W/www/x $W/info/x /etc/vpn-sync/sub/x $P/x; cat $P/full.conf /etc/vpn-sync/sub/tokens.tsv" 2>/dev/null; ls $W/x $W/pages/x $W/info/x 2>/dev/null)" ""
 

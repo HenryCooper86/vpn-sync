@@ -89,7 +89,7 @@ of the address, and the VPN tunnel addresses; at each address the usual SSH port
 For example `vpn-update status` prints, among other lines,
 
 ```
-TOOLS	1.9.8
+TOOLS	1.10.0
 UPDATE	xray	Xray	26.11.9	26.11.9	0
 ```
 
@@ -156,7 +156,8 @@ flowchart LR
 
 - Counts live in `/var/lib/vpn-sync/usage/`: one file per day (`day-YYYY-MM-DD.tsv`), per hour, and per device per
   hour, plus `seen.tsv` (which VPN a device last used, and since when). Hour files go after 2 days, day files
-  after 400.
+  after 400. `vpn-usage history` adds the day files up: each day, and each device's months. The apps work out the
+  trends from that (`UsageHistory`), the same way in Swift, Kotlin and the command (`tests/parity/history.txt`).
 - Limits are daily or monthly, per device or per person (the sum of their devices), and either alert or pause. A
   last day, internet hours (up to 7 rules, in the owner's time zone) and a manual pause work the same way. Each
   run works it out again, in this order: manual pause, last day, limits, hours.
@@ -178,7 +179,7 @@ kinds of addresses, each with a secret in it:
 |---|---|---|
 | `/s/TOKEN` | The subscription: the device's VLESS + Reality, Hysteria2, Shadowsocks and TUIC links, or a Clash config for apps that ask for one | 43 random characters. It holds the device's VPN keys, like a password; `vpn-sync sub <server> rotate <device>` replaces it |
 | `/p/TOKEN` | The one-time setup page: the right app for the system it's opened on, the profiles and QR codes, "Add it to Hiddify" | Opens with a button press (so a chat preview can't use it up), then stays readable for 15 minutes. Expires after 24 hours unless set otherwise |
-| `/u/PAGE` | The device's own page: in use or not, why it's paused, what it has left, today's and the last 30 days' use | Derived one way from the subscription token (SHA-256), so it can't be turned back into it. Opens the page only, not the VPN |
+| `/u/PAGE` | The device's own page: in use or not, why it's paused, what it has left, today's and the last 30 days' use, and the owner's message and contact (`notice.json` in the web root) | Derived one way from the subscription token (SHA-256), so it can't be turned back into it. Opens the page only, not the VPN |
 
 ```mermaid
 sequenceDiagram
@@ -187,7 +188,7 @@ sequenceDiagram
     participant U as vpn-usage (every minute)
     U->>S: info files: used, total, last day, page data
     D->>S: GET /s/TOKEN
-    S-->>D: links or Clash config<br/>subscription-userinfo: upload, download, total, expire<br/>profile-web-page-url: https://…/u/PAGE
+    S-->>D: links or Clash config<br/>subscription-userinfo: upload, download, total, expire<br/>profile-web-page-url: https://…/u/PAGE<br/>support-url: the owner's contact
     D->>S: GET /u/PAGE (when the person opens it)
     S-->>D: the device's page (no scripts, updates every minute)
 ```

@@ -13,6 +13,7 @@ import local.vpnsync.model.NetworkHistory
 import local.vpnsync.model.SSHPort
 import local.vpnsync.model.SSHPortAnswer
 import local.vpnsync.model.SecurityInstall
+import local.vpnsync.model.Subscription
 import local.vpnsync.model.ServerUpkeep
 import local.vpnsync.model.shellQuoted
 import local.vpnsync.model.updatedPrograms
@@ -31,10 +32,21 @@ class ServerExtras {
     /** This network, as the server calls it. */
     var here: String? by mutableStateOf(null); private set
 
+    /** Subscriptions are on, and the devices' own pages with them. */
+    var pages: Boolean by mutableStateOf(false); private set
+
     suspend fun load(server: String, store: Store) {
         loadUpkeep(server, store)
         loadSSHPort(server, store)
         loadNetworks(server, store)
+        loadPages(server, store)
+    }
+
+    private suspend fun loadPages(server: String, store: Store): Unit = withContext(store.main) {
+        try {
+            val r = store.run(server, "/usr/local/sbin/vpn-sub status", timeout = 30)
+            pages = r.code == 0 && Subscription.parse(r.text)?.on == true
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {}
     }
 
     // MARK: upkeep

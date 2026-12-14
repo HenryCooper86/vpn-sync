@@ -11,7 +11,7 @@ struct ServersStack: View {
     @ObservedObject private var router = Router.shared
 
     private var ranked: [ServerRank] {
-        ServerRank.rank(store.servers.map { ($0.name, store.live[$0.name]?.reach) })
+        ServerRank.rank(store.servers.map { ($0.name, store.live[$0.name]?.reach) }) { store.live[$0]?.notRunning($1) ?? false }
     }
     private var bestServer: ServerRank? {
         ranked.first { $0.reachable && $0.openVPNs > 0 } ?? ranked.first { $0.reachable }
@@ -172,9 +172,9 @@ struct ServerCard: View {
                         if let ms = live.reach?.bestLatencyMs {
                             Text("\(ms) ms")
                                 .font(.caption2.weight(.semibold)).monospacedDigit()
-                                .foregroundStyle((live.reach?.silent.isEmpty ?? true) ? .green : .orange)
+                                .foregroundStyle(latencyColor)
                                 .padding(.horizontal, 6).padding(.vertical, 2)
-                                .background(((live.reach?.silent.isEmpty ?? true) ? Color.green : Color.orange).opacity(0.14), in: Capsule())
+                                .background(latencyColor.opacity(0.14), in: Capsule())
                         }
                     }
                     Text(linkText).font(.caption).foregroundStyle(linkColor)
@@ -214,6 +214,9 @@ struct ServerCard: View {
         .card()
         .contentShape(Rectangle())
     }
+
+    /// Orange: a VPN that runs doesn't answer from here. One that's stopped isn't blocked.
+    private var latencyColor: Color { (live.reach?.silent ?? []).contains { !live.notRunning($0.vpn) } ? .orange : .green }
 
     private var linkText: String {
         if let st = store.instances[server.name], !st.isRunning { return String(localized: "Server \(st.label)") }

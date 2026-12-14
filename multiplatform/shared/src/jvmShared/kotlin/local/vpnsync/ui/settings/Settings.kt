@@ -41,7 +41,6 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,7 +91,9 @@ import local.vpnsync.ui.Sheet
 
 /** Settings, as a sheet. */
 fun openSettings(sheets: Sheets, store: Store) {
-    sheets.show(tr("Settings")) { SettingsContent(store) }
+    // (a menu or a shortcut asks again while it's open)
+    if (sheets.stack.any { it.id == "settings" }) return
+    sheets.show(tr("Settings"), id = "settings") { SettingsContent(store) }
 }
 
 /** Asks for a .vpnsync file; the passphrase sheet follows (the app root opens it when store.pendingImport is set). */
@@ -268,17 +269,18 @@ internal class ImportModel(val store: Store) {
 /** The passphrase sheet for store.pendingImport. */
 fun openImport(sheets: Sheets, store: Store) {
     val model = ImportModel(store)
+    val file = store.pendingImport
     var me: Sheet? = null
     me = sheets.show(
         tr("Import Servers"), dismissLabel = tr("Cancel"),
         action = SheetAction(tr("Import"), enabled = { model.canImport }) { model.open { sheets.close(me) } },
+        // closing the sheet gives the file up
+        onClose = { if (store.pendingImport === file) store.pendingImport = null },
     ) { ImportContent(model, onDone = { sheets.close(me) }) }
 }
 
 @Composable
 internal fun ImportContent(model: ImportModel, onDone: () -> Unit) {
-    // closing the sheet gives the file up
-    DisposableEffect(Unit) { onDispose { model.store.pendingImport = null } }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Column {

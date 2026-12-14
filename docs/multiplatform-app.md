@@ -15,11 +15,11 @@ The iPhone app's set, screen for screen:
   allowance (Lightsail, Hetzner, Vultr), the speed test, then Devices · Traffic · Activity.
   - Devices: who's online (live, `vpn-status --watch`), from where, speed, usage, limit meter, Paused.
   - A device: its connections, Pause/Resume, usage limit, last day, profiles (QR codes; share or save the
-    `.conf`, `.ovpn` and links), subscription address and one-time setup link, label, person, speed cap, internet
+    `.conf`, `.ovpn` and links), subscription address, its own page and one-time setup link, label, person, speed cap, internet
     hours, Replace Keys, Lost Device — Revoke & Re-issue, Remove.
-  - Traffic: speed chart, today and this month, Other, link quality, by hour, by day, per device, Share CSV.
+  - Traffic: speed chart, today and this month, Other, link quality, by hour, by day, per device, Trends, Share CSV.
   - Activity: events while the app is open, and the 24-hour (3-day, 7-day) report.
-  - Guest Pass, People, Networks, Upkeep (updates, security updates, Update All), the second SSH port, services
+  - Guest Pass, People, Message… (on every device's page), Networks, Upkeep (updates, security updates, Update All), the second SSH port, services
     (start/stop/restart a VPN, reboot), Start/Stop Server at the cloud provider when its key or token was imported.
 - **Settings:** servers (import, add, remove), app lock, warning level, language (system, English, 中文), speeds in
   MB/s or Mbit/s, remove a provider's key or token.

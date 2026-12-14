@@ -417,7 +417,8 @@ enum ShortcutRunner {
             }
             for await r in g { reports.append(r) }
         }
-        let ranked = ServerRank.rank(reports)
+        // (only the app itself, when it's there too, knows which VPNs are stopped)
+        let ranked = ServerRank.rank(reports) { Store.current?.live[$0]?.notRunning($1) ?? false }
         guard let best = ranked.first(where: { $0.reachable }) else {
             return String(localized: "None of your servers answered from this network.")
         }
@@ -441,8 +442,8 @@ enum ShortcutRunner {
 
     static func createGuestPass(on server: String, days: Int, capGB: Int) async throws -> (value: String, spoken: String) {
         // every step's own time limit, and connecting twice: what's begun is finished (a guest without its last day
-        // would stay), and a stuck step still ends
-        let patience = UInt64(30 + addTimeout + 30 + 20 + 20 + 20 + 30 + 60)
+        // would stay), and a stuck step still ends; the guest's three rules are tried twice
+        let patience = UInt64(30 + addTimeout + 45 + 30 + 2 * 3 * 20 + 30 + 90)
         return try await with(patience: patience) { store in
             @MainActor func devices() async throws -> [String] {
                 let names = DeviceInfo.parse(try await store.tool(server, "/usr/local/sbin/vpn-export-profiles --list", timeout: 30)).map(\.name)
@@ -453,34 +454,25 @@ enum ShortcutRunner {
             let dev = GuestPass.nextName(existing: try await devices())
             do {
                 _ = try await store.tool(server, "/usr/local/sbin/vpn-add-client \(shellQuoted(dev))", timeout: addTimeout)
-            } catch let e where Self.mayHaveRun(e) {
+            } catch let e where answerLost(e) {
                 // it may have gone on without an answer: when the device is there, it was made, and isn't made twice
+                await store.waitForTools(server, seconds: 30)
                 guard (try? await devices())?.contains(dev) == true else {
                     throw StoreError.failed(String(localized: "\(e.localizedDescription) \(dev) may have been made on \(server) all the same: check its devices in VPN Sync before trying again."))
                 }
                 Log.app.notice("a guest pass's device was there after vpn-add-client didn't answer: going on")
             }
-            // a guest pass, which guest cleanup may remove (older servers don't know it)
-            _ = try? await store.newTool(server, "vpn-usage", "guest", shellQuoted(dev), timeout: 20)
-            let tz = TimeZone.current.identifier
-            _ = try? await store.newTool(server, "vpn-usage", "expire", "\(shellQuoted(dev)) \(GuestPass.lastDay(days: days)) --tz \(shellQuoted(tz))", timeout: 20)
-            if capGB > 0 {
-                _ = try? await store.newTool(server, "vpn-usage", "limit", "\(shellQuoted(dev)) --monthly \(capGB)G --pause --tz \(shellQuoted(tz))", timeout: 20)
+            let (missing, why) = await store.setGuestRules(dev, on: server, days: days, capGB: capGB, timeout: 20)
+            let lacks = missing.map(\.missing).joined(separator: " ")
+            if missing.contains(.lastDay) || missing.contains(.cap) {
+                if let l = Store.current?.live[server] { Task { await l.refreshDevices(); await l.refreshUsage() } }
+                throw StoreError.failed(String(localized: "\(dev) was made on \(server), but isn't set up as a guest. \(lacks) Open it in VPN Sync to set that, or remove it there. (\(why ?? ""))"))
             }
             let link = (try? await store.newTool(server, "vpn-sub", "invite", "\(shellQuoted(dev)) --hours 24", timeout: 30)).flatMap(SetupLink.address(in:))
             if let l = Store.current?.live[server] { Task { await l.refreshDevices(); await l.refreshUsage() } }
-            if let link {
-                return (link, String(localized: "Created \(dev) on \(server). Setup link is ready."))
-            }
-            return (dev, String(localized: "Created \(dev) on \(server) (expires after \(ServerDay.label(GuestPass.lastDay(days: days))))."))
-        }
-    }
-
-    /// The command may have been run although no answer came: it timed out, or the connection was cut.
-    private static func mayHaveRun(_ e: Error) -> Bool {
-        switch e {
-        case SSHError.timeout, SSHError.closed: true
-        default: false
+            let said = link != nil ? String(localized: "Created \(dev) on \(server). Setup link is ready.")
+                : String(localized: "Created \(dev) on \(server) (expires after \(ServerDay.label(GuestPass.lastDay(days: days)))).")
+            return (link ?? dev, missing.isEmpty ? said : sentences(said, lacks))
         }
     }
 
@@ -488,7 +480,7 @@ enum ShortcutRunner {
         let store = Store.current ?? Store(light: true)
         defer { if store.light { store.end() } }
         guard store.canPower(server) else { throw ShortcutFailure(String(localized: "No cloud key or token is saved for \(server).")) }
-        let notes = try await store.power(server, start: start)
+        let notes = try await store.power(server, start: start, wait: false)       // (Siri doesn't wait until it runs)
         let base = start ? String(localized: "Starting \(server).") : String(localized: "Stopping \(server).")
         return notes.isEmpty ? base : "\(base) \(notes.joined(separator: " "))"
     }

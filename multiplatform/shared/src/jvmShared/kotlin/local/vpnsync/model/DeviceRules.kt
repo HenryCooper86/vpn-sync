@@ -2,6 +2,7 @@ package local.vpnsync.model
 
 import java.time.DayOfWeek
 import java.time.format.TextStyle
+import java.util.Locale
 import local.vpnsync.tr
 
 // A device's speed cap and internet hours (vpn-usage cap / hours).
@@ -44,7 +45,7 @@ data class InternetHours(val rules: List<Rule>) {
     ) {
         val spec: String get() = (if (from == to) "$from" else "$from-$to") + " " + clock(start) + "-" + clock(end)
         companion object {
-            fun clock(m: Int): String = "%02d:%02d".format(m / 60, m % 60)
+            fun clock(m: Int): String = "%02d:%02d".format(Locale.ROOT, m / 60, m % 60)
         }
     }
 

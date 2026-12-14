@@ -20,6 +20,13 @@
 #                                   a new one replaces it
 #   vpn-sub uninvite NAME           its setup page is gone
 #   vpn-sub invites                 INVITE <name> <expires epoch> <first opened epoch | 0>: the ones that work
+#   vpn-sub notice [show]           what everyone is told: NOTICE <posted epoch> <until epoch | 0> <text>, and
+#                                   CONTACT <address>; nothing when there's neither
+#   vpn-sub notice set [--days N] < text    on every device's own page and setup page, for N days (1-365) or
+#                                   until it's taken away. Up to 500 characters
+#   vpn-sub notice clear            take it away
+#   vpn-sub contact ADDRESS | clear    where to reach you: an https:// or e-mail address, on the same pages (an
+#                                   app such as Hiddify shows a web address as its support button)
 #   vpn-sub put SERVER < tar        links on another server for named devices here (<name>.txt each);
 #                                   VPN Sync sends only the ones you say belong to the same person
 #   vpn-sub forget NAME...          drop removed devices: their addresses and setup pages stop working
@@ -45,7 +52,7 @@ fail() { echo "vpn-sub: $*" >&2; logger -t vpn-sync -p user.err -- "subscription
 
 names() { { all_devices; reality_profiles | sed 's#.*/##; s#\.txt$##'; } | sort -u | grep -E "$NAME_RE" || true; }
 token() { # token NAME: from tokens.tsv, made when missing
-	local t; t=$(awk -F'\t' -v n="$1" '$1==n {print $2; exit}' "$ST/tokens.tsv" 2>/dev/null || true)
+	local t; t=$(n="$1" awk -F'\t' '$1""==ENVIRON["n"]"" {print $2; exit}' "$ST/tokens.tsv" 2>/dev/null || true)
 	if [[ -z "$t" ]]; then
 		t=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
 		( umask 077; printf '%s\t%s\n' "$1" "$t" >> "$ST/tokens.tsv" )
@@ -323,6 +330,30 @@ invites)
 	on || exit 0
 	list=$(pages)
 	while IFS=$'\t' read -r h n e o; do [[ -z "$h" ]] || printf 'INVITE\t%s\t%s\t%s\n' "$n" "$e" "$o"; done <<< "$list" ;;
+notice|contact)
+	on || die "subscriptions are off, and the pages are served with them: turn them on first"
+	what="$1" op="${2:-show}"; shift; [[ $# -eq 0 ]] || shift
+	told() { python3 -I "$LIB_DIR/subinvite.py" notice "$WWW/notice.json" "$@"; }
+	days=""
+	case "$what $op" in
+		"notice show"|"contact show") [[ $# -eq 0 ]] || die "unexpected: $1"; told show; exit ;;
+		"notice set")
+			if [[ $# -gt 0 ]]; then
+				[[ $# -eq 2 && "$1" == --days && "$2" =~ ^[1-9][0-9]{0,2}$ ]] && (( $2 <= 365 )) || die "--days: 1-365"
+				days=$2
+			fi ;;
+		*) [[ $# -eq 0 ]] || die "unexpected: $1" ;;
+	esac
+	case "$what $op" in
+		"notice set") text=$(head -c 8192; echo .); take_lock; told set ${days:+"$days"} <<< "${text%.}" || exit ;;
+		"notice clear") take_lock; told clear ;;
+		"contact clear") take_lock; told nocontact ;;
+		contact\ *) take_lock; told contact "$op" || exit ;;
+		*) die "usage: vpn-sub notice [show] | set [--days N] | clear; vpn-sub contact ADDRESS | clear" ;;
+	esac
+	chgrp vpnsync-sub "$WWW/notice.json"
+	# (a file server of an earlier version doesn't show it)
+	bring_up || die "the file server didn't start" ;;
 unput)
 	on || exit 0
 	s="${2:-}"; [[ "$s" =~ ^[A-Za-z0-9_.-]{1,40}$ && "$s" != .* ]] || die "bad server name"

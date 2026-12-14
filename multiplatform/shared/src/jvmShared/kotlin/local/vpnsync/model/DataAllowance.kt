@@ -3,6 +3,7 @@ package local.vpnsync.model
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import local.vpnsync.tr
 
 // A plan's monthly data allowance, per UTC calendar month. On Lightsail data in and out both count against it
@@ -70,10 +71,10 @@ data class DataAllowance(
         }
     }
 
-    /** The month this allowance is for, "2026-11" (alerts are once a month). */
+    /** The month this allowance is for, "2026-11" (alerts are once a month): the one that ends at [monthEnd], also when the answer only came after that. */
     val monthKey: String get() {
-        val d = updated.atZone(ZoneOffset.UTC)
-        return "%04d-%02d".format(d.year, d.monthValue)
+        val d = monthEnd.minusSeconds(1).atZone(ZoneOffset.UTC)
+        return "%04d-%02d".format(Locale.ROOT, d.year, d.monthValue)
     }
 
     companion object {

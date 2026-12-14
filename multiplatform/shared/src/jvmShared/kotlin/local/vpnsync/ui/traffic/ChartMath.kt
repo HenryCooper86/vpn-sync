@@ -6,33 +6,14 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.floor
-import kotlin.math.log10
-import kotlin.math.pow
 import local.vpnsync.Strings
 import local.vpnsync.model.DayTraffic
 import local.vpnsync.model.UsageState
+import local.vpnsync.model.byteTicks
 import local.vpnsync.model.formatLocale
 
-private val niceSteps = listOf(1.0, 1.2, 1.6, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0)
-
-/**
- * The top of a bytes axis: [max] rounded up to a round number of its binary unit (108.8 MB -> 120 MB), so the
- * labels at 0, half and the top read well ("60 MB", "120 MB"). At least 1 KB.
- */
-internal fun niceBytesTop(max: Double): Double {
-    if (max <= 1024.0) return 1024.0
-    var unit = 1.0
-    while (max / unit >= 1024.0) unit *= 1024.0
-    val m = max / unit
-    val e = 10.0.pow(floor(log10(m)))
-    val f = m / e
-    val step = niceSteps.firstOrNull { it >= f - 1e-9 } ?: 10.0
-    return step * e * unit
-}
-
-/** The values of the axis labels of a bytes chart: 0, half, top. */
-internal fun byteTicks(top: Double): List<Double> = listOf(0.0, top / 2, top)
+/** The top of a bytes chart: its largest bar, or the highest round line if that is above it (at least 1 KB). */
+internal fun bytesTop(largest: Double): Double = maxOf(largest, byteTicks(largest).last(), 1024.0)
 
 /** The 5-minute marks (or [stepMinutes]) inside a stretch of time, as the speed chart's x axis has them. */
 internal fun timeTicks(first: Instant, last: Instant, stepMinutes: Int = 5): List<Instant> {

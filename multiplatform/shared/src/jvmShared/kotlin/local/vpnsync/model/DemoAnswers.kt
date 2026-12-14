@@ -9,6 +9,9 @@ import java.time.Instant
 object DemoAnswers {
     private val secondPort = mutableMapOf<String, Int>("Frankfurt" to SSHPort.usual)
     private val invites = mutableMapOf<String, MutableMap<String, Instant>>()         // server: device: until
+    /** What each server's pages say to everyone: the text, when it ends (epoch, 0: never), and where to ask. */
+    private class Said(var text: String = "", var until: Long = 0, var contact: String = "")
+    private val said = mutableMapOf<String, Said>()
     private val updated = mutableSetOf<String>()
     private val secured = mutableSetOf<String>()
     private var demoFlip = false
@@ -16,11 +19,11 @@ object DemoAnswers {
     /** Forgets what was switched on while the app ran (for tests, and for leaving the demo). */
     fun reset() {
         secondPort.clear(); secondPort["Frankfurt"] = SSHPort.usual
-        invites.clear(); updated.clear(); secured.clear(); demoFlip = false
+        invites.clear(); said.clear(); updated.clear(); secured.clear(); demoFlip = false
     }
 
     /** [now]: the demo's clock (the store's, so a test can fix it). */
-    fun run(name: String, command: String, now: Instant = Instant.now()): CommandResult {
+    fun run(name: String, command: String, now: Instant = Instant.now(), stdin: ByteArray? = null): CommandResult {
         var lines: List<String> = emptyList()
         val ip = DemoData.server(name)?.ip ?: "198.51.100.1"
         /** The words after a tool's name, without their quotes. */
@@ -35,6 +38,7 @@ object DemoAnswers {
         val rekey = words("vpn-rekey")
         if (command.contains("vpn-export-profiles --list")) lines = DemoData.deviceList(name)
         else if (command.contains("vpn-usage report")) lines = DemoData.usage(name, now)
+        else if (command.contains("vpn-usage history")) lines = DemoData.history(name, command.substringAfter("vpn-usage history").split(" ").filter { it.isNotEmpty() }.map { it.replace("'", "") }, now)
         else if (sub != null) {
             val f = sub
             val device = f.getOrNull(1) ?: ""
@@ -45,6 +49,25 @@ object DemoAnswers {
                     lines = listOf(DemoData.setupLink(device, name))
                 }
                 "uninvite" -> invites[name]?.remove(device)
+                "page" -> lines = listOf("https://$ip:8446/u/" + (device + "-page-demo-demo-demo-demo-demo-demo-demo").filter { it.isLetterOrDigit() || it == '-' }.take(43))
+                "notice" -> {
+                    val n = said.getOrPut(name) { Said() }
+                    when (f.getOrNull(1)) {
+                        "set" -> {
+                            n.text = stdin?.decodeToString()?.trimEnd('\n') ?: ""
+                            val days = f.getOrNull(3)?.toLongOrNull()
+                            n.until = if (days != null) now.epochSecond + days * 86_400 else 0
+                        }
+                        "clear" -> { n.text = ""; n.until = 0 }
+                        else -> {}
+                    }
+                    lines = noticeLines(n)
+                }
+                "contact" -> {
+                    val n = said.getOrPut(name) { Said() }
+                    when (val c = f.getOrNull(1)) { null, "show" -> {}; "clear" -> n.contact = ""; else -> n.contact = c }
+                    lines = noticeLines(n)
+                }
                 "invites" -> lines = (invites[name] ?: emptyMap<String, Instant>()).map { "INVITE\t${it.key}\t${it.value.epochSecond}\t0" }
                 else -> lines = DemoData.subscription(f.firstOrNull() ?: "", device, name)
             }
@@ -87,6 +110,12 @@ object DemoAnswers {
         }
         return CommandResult(0, lines.joinToString("\n").toByteArray(Charsets.UTF_8), "")
     }
+
+    private fun noticeLines(n: Said): List<String> =
+        listOfNotNull(
+            if (n.text.isEmpty()) null else "NOTICE\t0\t${n.until}\t" + n.text.replace("\\", "\\\\").replace("\n", "\\n"),
+            if (n.contact.isEmpty()) null else "CONTACT\t${n.contact}",
+        )
 
     /** An AmneziaWG profile on the first server, made from the WireGuard one. */
     fun profiles(device: String, server: String): List<DemoData.ProfileText> {

@@ -54,6 +54,8 @@ trap finish EXIT
 # each link there is now, to see afterwards that none of them still works
 links() { local f; for f in "$REALITY_DIR/$name.txt" "$LINKS_DIR"/*/"$name.txt" "$LINKS_DIR"/*/"$name.conf"; do [[ ! -s "$f" ]] || printf '%s\t%s\n' "$f" "$(sha256sum < "$f" | cut -d' ' -f1)"; done; return 0; }
 old_links=$(links)
+# other servers' links in its subscription go with its address (vpn-sub push): the old keys there still work
+pushed=""; for f in "$SUB_DIR"/peers/*/"$name.txt"; do [[ ! -s "$f" ]] || { f=${f%/*}; pushed+="${pushed:+, }${f##*/}"; }; done
 started=1
 "$SBIN/vpn-remove-client" --keep-settings "$name" >> "$out" 2>&1 < /dev/null 9>&- || rc=70
 if exists; then
@@ -87,5 +89,6 @@ while IFS=$'\t' read -r f sum; do
 	if [[ ! -s "$f" ]]; then tell "! it has no new link on $(basename "$(dirname "$f")")"; rc=70
 	elif [[ "$(sha256sum < "$f" | cut -d' ' -f1)" == "$sum" ]]; then tell "! its old link on $(basename "$(dirname "$f")") still works"; rc=70; fi
 done <<< "$old_links"
+[[ -z "$pushed" ]] || tell "! its subscription no longer has its links from $pushed. Its old keys still work there: replace them there too, then add its links again"
 [[ $rc -eq 0 ]] || tell "$name has new keys, but not everything went right (see above)"
 exit $rc

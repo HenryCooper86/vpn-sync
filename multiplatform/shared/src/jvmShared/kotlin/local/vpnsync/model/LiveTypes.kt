@@ -2,6 +2,7 @@ package local.vpnsync.model
 
 import java.time.Instant
 import java.time.LocalDate
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import local.vpnsync.tr
@@ -192,7 +193,7 @@ data class HourTraffic(
 ) {
     val id: Int get() = hour
     val total: Long get() = down + up
-    val label: String get() = "%02d:00".format(hour)
+    val label: String get() = "%02d:00".format(Locale.ROOT, hour)
 }
 
 /** Server traffic for one day (vnstat; in = received, out = sent). */

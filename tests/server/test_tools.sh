@@ -115,6 +115,7 @@ vpn-reality profiles; ok "its link stays" "$(cat $P/reality/phone.txt)" "$link"
 vpn-reality unsuspend phone >/dev/null; ok "and back, the same" "$(grep -c "$(cut -d/ -f3 <<< "$link" | cut -d@ -f1)" $X),$(find /usr/local/etc/xray -name "*held" | wc -l)" 1,0
 cp $X /run/x2; touch /run/no-xray; vpn-reality add laptop 2>/dev/null; ok "put back when Xray doesn't restart" "$?,$(cmp $X /run/x2 && echo same)" 1,same
 vpn-remove-client phone > /run/o 2>/dev/null; ok "a device still on Reality is an error" "$?,$(grep -c REMOVED=phone /run/o)" 70,1; rm /run/no-xray
+vpn-remove-client phone > /run/o 2>&1; ok "and can be removed again" "$?,$(grep -c '^Reality: removed phone' /run/o),$(grep -c phone $X)" 0,1,0
 vpn-reality suspend tablet >/dev/null; vpn-reality remove tablet; ok "remove drops a suspended one" "$(find /usr/local/etc/xray -name "*held" | wc -l)" 0
 
 # ---- a Reality device can't reach sing-box's API ports by any name: "geoip:private" only judges an address
@@ -367,6 +368,16 @@ vpn-backup create > /run/c.tgz; vpn-remove-client kept >/dev/null; echo 'remote 
 ok "another server's profile by the same name is kept" "$(cat /root/vpn-sync-backups/replaced-*/kept.ovpn | grep -c 192.0.2.9)" 1
 # Reality is here and wasn't in the backup: who is paused there follows the restored pauses
 vpn-add-client pad >/dev/null; vpn-usage pause kept >/dev/null; vpn-backup create > /run/c.tgz; vpn-usage resume kept >/dev/null
+vpn-usage guest pad >/dev/null; vpn-usage guest-cleanup 7 >/dev/null; vpn-backup create > /run/g.tgz; vpn-usage guest pad --clear >/dev/null; vpn-usage guest-cleanup off >/dev/null
+ok "guest passes are in a backup: format 2" "$(tar xzOf /run/g.tgz manifest | head -1)" "format 2"
+vpn-backup restore --ip 203.0.113.9 < /run/g.tgz >/dev/null 2>&1; ok "and back after a restore, with their cleanup" "$?,$(cut -f1 /var/lib/vpn-sync/usage/guests.tsv),$(vpn-usage guest-cleanup status)" "0,pad,on 7"
+# a backup by older tools doesn't say who is a guest: the server's own marks stay
+mkdir /run/old; tar xzf /run/g.tgz -C /run/old; rm -f /run/old/usage/guests.tsv /run/old/usage/guest-cleanup; sed -i '/^guests /d; s/^format 2/format 1/' /run/old/manifest
+printf 'gone\t1\n' >> /var/lib/vpn-sync/usage/guests.tsv; tar czf /run/o.tgz -C /run/old manifest $(ls /run/old | grep -v '^manifest$')
+vpn-backup restore --ip 203.0.113.9 < /run/o.tgz >/dev/null 2>&1; ok "a backup that doesn't know guests leaves them, of the devices in it" "$?,$(cut -f1 /var/lib/vpn-sync/usage/guests.tsv | paste -sd+ -),$(vpn-usage guest-cleanup status)" "0,pad,on 7"
+vpn-usage guest pad --clear >/dev/null; vpn-usage guest-cleanup off >/dev/null
+vpn-backup create > /run/n.tgz; vpn-usage guest pad >/dev/null; vpn-usage guest-cleanup 7 >/dev/null; vpn-backup restore --ip 203.0.113.9 < /run/n.tgz >/dev/null 2>&1
+ok "one that knows there are none takes them off" "$?,$(cut -f1 /var/lib/vpn-sync/usage/guests.tsv 2>/dev/null),$(vpn-usage guest-cleanup status)" "0,,off"
 /bin/cp /run/x $X; printf 'port 1194\nsni a.example\npublic k\nshortid s\n' > /usr/local/etc/xray/vpn-sync-keys; vpn-reality add kept pad; vpn-usage pause pad >/dev/null
 vpn-backup restore --ip 203.0.113.9 < /run/c.tgz >/dev/null 2>&1; ok "paused on Reality, as restored" "$?,$(grep -c '"kept"' $X),$(grep -c '"pad"' $X),$(grep -c kept /usr/local/etc/xray/vpn-sync-held)" 0,0,1,2
 # one that this installed goes again when the rest fails
@@ -496,6 +507,12 @@ X
 mkdir -p /etc/ssh/sshd_config.d /root/.ssh; echo 'Include /etc/ssh/sshd_config.d/*.conf' > /etc/ssh/sshd_config
 echo 'PasswordAuthentication yes' > /etc/ssh/sshd_config.d/50-cloud-init.conf; echo 'PasswordAuthentication no' > /etc/ssh/sshd_config.d/99-vpnsync-hardening.conf
 ok "password login on (cloud-init's file comes before the one of an earlier audit)" "$(vpn-audit | awk -F'\t' '$3=="ssh_password" {print $2}')" warn
+cp /usr/local/bin/sshd /run/sshd.was; printf '#!/bin/sh\necho "PasswordAuthentication yes"; echo "PermitRootLogin yes"\n' | bin sshd
+audit() { vpn-audit | awk -F'\t' '$3=="ssh_password" || $3=="ssh_root" {print $2}' | paste -sd,; }
+ok "an sshd that writes its settings with capitals" "$(audit)" "warn,warn"
+printf '#!/bin/sh\necho "passwordauthentication no"; echo "permitrootlogin yes"\n' | bin sshd; ok "root with a key only, as passwords are off" "$(audit)" "ok,ok"
+printf '#!/bin/sh\necho "passwordauthentication no"; echo "permitrootlogin yes"; echo "kbdinteractiveauthentication yes"\n' | bin sshd; ok "but keyboard-interactive asks for a password too" "$(audit)" "ok,warn"
+bin sshd < /run/sshd.was
 rm -f /root/.ssh/authorized_keys; vpn-audit --harden >/dev/null; ok "no key: left alone" "$(ls /etc/ssh/sshd_config.d | paste -sd,)" "50-cloud-init.conf,99-vpnsync-hardening.conf"
 echo 'ssh-ed25519 AAAAC3 me' > /root/.ssh/authorized_keys
 : > /run/calls; vpn-audit --harden > /run/audit

@@ -9,6 +9,7 @@ import local.vpnsync.cloud.AWSKey
 import local.vpnsync.cloud.CloudProvider
 import local.vpnsync.model.StoreError
 import local.vpnsync.platform.Secrets
+import local.vpnsync.platform.SecretsUnavailable
 import local.vpnsync.tr
 
 class Keychain(private val secrets: Secrets) {
@@ -29,7 +30,8 @@ class Keychain(private val secrets: Secrets) {
         catch (e: Exception) { throw StoreError.Failed(tr("Couldn't save the key for %@: %@", server, why(e))) }
     }
 
-    fun key(server: String): String? = read("key.$server")
+    /** A key that can't be read because the keyring doesn't answer says so ([SecretsUnavailable]); it isn't missing. */
+    fun key(server: String): String? = read("key.$server", passOn = true)
 
     fun deleteKey(server: String) = remove("key.$server")
 
@@ -52,9 +54,11 @@ class Keychain(private val secrets: Secrets) {
     fun deleteToken(p: CloudProvider) = remove("cloud.${p.name}")
 
     /** A locked keyring reads as nothing, as a Keychain item does before the first unlock. */
-    private fun read(account: String): String? {
+    private fun read(account: String, passOn: Boolean = false): String? {
         known[account]?.let { return it.orElse(null) }
-        return try { secrets.get(account).also { known[account] = java.util.Optional.ofNullable(it) } } catch (_: Exception) { null }
+        return try { secrets.get(account).also { known[account] = java.util.Optional.ofNullable(it) } }
+        catch (e: SecretsUnavailable) { if (passOn) throw e else null }
+        catch (_: Exception) { null }
     }
     private fun remove(account: String) { known.remove(account); try { secrets.remove(account) } catch (_: Exception) {} }
     private fun save(account: String, value: String) { known.remove(account); secrets.set(account, value); known[account] = java.util.Optional.of(value) }

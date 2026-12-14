@@ -103,12 +103,15 @@ struct ServerRank: Identifiable, Equatable {
     let reachable: Bool
     var id: String { server }
 
-    static func rank(_ reports: [(server: String, report: ProbeReport?)]) -> [ServerRank] {
+    /// `stopped(server, vpn)` says a VPN was stopped on purpose: its silent port isn't blocked.
+    static func rank(_ reports: [(server: String, report: ProbeReport?)],
+                     stopped: (_ server: String, _ vpn: String) -> Bool = { _, _ in false }) -> [ServerRank] {
         reports.map { item in
             guard let r = item.report else {
                 return ServerRank(server: item.server, latencyMs: nil, openVPNs: 0, blocked: 0, reachable: false)
             }
-            return ServerRank(server: item.server, latencyMs: r.bestLatencyMs, openVPNs: r.openVPNCount, blocked: r.silent.count, reachable: r.anyAnswered)
+            let blocked = r.silent.filter { !stopped(item.server, $0.vpn) }.count
+            return ServerRank(server: item.server, latencyMs: r.bestLatencyMs, openVPNs: r.openVPNCount, blocked: blocked, reachable: r.anyAnswered)
         }.sorted { a, b in
             if a.reachable != b.reachable { return a.reachable }
             let aHasVPN = a.openVPNs > 0, bHasVPN = b.openVPNs > 0

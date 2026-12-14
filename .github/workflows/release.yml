@@ -85,6 +85,9 @@ jobs:
     env:
       TAG: ${{ inputs.tag || github.event.release.tag_name }}
       GH_TOKEN: ${{ github.token }}
+      # Gradle's cache is looked up by the job's name: the one of tests.yml's job that builds the Android app. Without
+      # this it was the desktop job's, with no Android libraries in it, and Maven Central refused them (429) one time in two
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB: multiplatform
     steps:
       - uses: actions/checkout@v4
         with:
@@ -113,7 +116,13 @@ jobs:
           VPNSYNC_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.VPNSYNC_ANDROID_KEYSTORE_PASSWORD }}
           VPNSYNC_ANDROID_KEY_ALIAS: ${{ secrets.VPNSYNC_ANDROID_KEY_ALIAS }}
           VPNSYNC_ANDROID_KEY_PASSWORD: ${{ secrets.VPNSYNC_ANDROID_KEY_PASSWORD }}
-        run: ./gradlew --console=plain :androidApp:assembleRelease
+        run: |
+          # (what was downloaded stays: a try after a minute goes on from there)
+          for try in 1 2 3; do
+            ./gradlew --console=plain :androidApp:assembleRelease && exit 0
+            [ $try = 3 ] || { echo "::warning::the build failed (try $try): again in a minute"; sleep 60; }
+          done
+          exit 1
       - name: Its signature, and onto the release
         run: |
           apk=multiplatform/androidApp/build/outputs/apk/release/androidApp-release.apk

@@ -129,7 +129,7 @@ struct PersonView: View {
 
     private func run(_ command: String, _ done: String, _ more: String = "") {
         busy = true
-        Task {
+        store.change {
             defer { busy = false }
             do {
                 _ = try await store.newTool(server, "vpn-usage", command, shellQuoted(person) + more)
@@ -205,7 +205,7 @@ private struct AssignSheet: View {
         guard let who else { return }
         let had = Set(live.usage?.people.first { $0.name == who }?.devices ?? [])
         working = true; error = nil
-        Task {
+        store.change {
             defer { working = false }
             do {
                 // the new ones first: a person with no devices left loses its limit and last day

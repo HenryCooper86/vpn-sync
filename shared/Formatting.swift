@@ -7,6 +7,22 @@ func formatBytes(_ b: Int64) -> String {
     return f.string(fromByteCount: b)
 }
 
+/// Where a chart of data has its lines: 0 and two or three round amounts up to the largest (100 GB, not 93.13 GB).
+func byteTicks(_ largest: Double) -> [Double] {
+    guard largest >= 1 else { return [0] }
+    var unit = 1.0
+    while largest / unit >= 1024, unit < 1_099_511_627_776 { unit *= 1024 }
+    let top = largest / unit
+    // (above 500 the next round one is a whole unit: 512 MB, 1 GB)
+    for step in [1.0, 2, 5, 10, 20, 50, 100, 200, 256, 512, 1024, 2048, 5120, 10240] where top / step < 4 {
+        let n = max(1, Int(top / step))
+        // (a single line at a third of the height says little: halves below one)
+        if step == 1, top < 1.5 { return [0, unit / 2, unit] }
+        return (0...n).map { Double($0) * step * unit }
+    }
+    return [0, largest]
+}
+
 /// A speed in bytes or bits per second, following the MB/s / Mbit/s choice in the Traffic tab.
 func formatRate(_ bytesPerSec: Double) -> String {
     if UserDefaults.standard.string(forKey: "rateUnit") == "bits" {

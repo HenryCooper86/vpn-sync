@@ -387,6 +387,8 @@ X
 	vpn-usage resume phone >/dev/null; ok "until it's resumed" "$(grep -c '"phone"' /usr/local/etc/xray/config.json)" 1
 	( flock 8; flock 9; /bin/sleep 2 ) 8>$U/.held.lock 9>$U/.lock & ok "doesn't hang on vpn-usage" "$(timeout 30 vpn-rekey phone 2>/dev/null | tail -1)" REKEYED=phone; wait
 	a=$(set_)
+	install -d /etc/vpn-sync/sub/peers/usa; echo 'vless://x' > /etc/vpn-sync/sub/peers/usa/phone.txt; vpn-rekey phone > $T 2>&1
+	ok "it says which other servers' links its subscription lost" "$?,$(grep -c 'no longer has its links from usa. Its old keys still work there' $T)" 0,1; rm -rf /etc/vpn-sync/sub
 	vpn-rekey nobody 2>/dev/null; ok "no such device" $? 66; vpn-rekey 'a.b' 2>/dev/null; ok "a bad name" $? 64
 	k=$(key phone); mv /run/ip /run/ip2; echo x > /run/ip; vpn-rekey phone >/dev/null 2>&1; ok "no public IP: nothing is touched" "$?,$([[ "$k" == "$(key phone)" ]] && echo same)" 69,same; mv /run/ip2 /run/ip
 	touch /run/no-rm-ovpn; vpn-rekey phone > $T 2>&1; ok "revoking fails: the old one works on" "$?,$([[ "$k" == "$(key phone)" ]] && echo same),$(grep -c 'old profile still works' $T)" 70,same,2; rm /run/no-rm-ovpn

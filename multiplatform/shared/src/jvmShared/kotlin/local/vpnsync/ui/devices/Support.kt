@@ -32,9 +32,10 @@ internal fun Store.launchWork(block: suspend () -> Unit): Job = scope.launch {
 /** Opens a sheet and gives back its handle, so it can be closed later even when others are above it. */
 internal fun Sheets.open(
     title: String, dismissLabel: String = tr("Done"), action: SheetAction? = null, scrolls: Boolean = false,
+    onClose: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ): Sheet {
-    show(title, dismissLabel, action, scrolls, content)
+    show(title, dismissLabel, action, scrolls, onClose = onClose, content = content)
     return stack.last()
 }
 

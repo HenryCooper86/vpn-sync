@@ -14,7 +14,7 @@ extension Model {
         // (a failure is only kept for a minute: it may have been a moment without the server)
         if !always, let r = networkReads[s], Date().timeIntervalSince(r.time) < (r.error == nil ? 600 : 60) { return }
         let (code, out) = await runCLI(["networks", s, "--raw"], quiet: true)
-        guard servers.contains(s) else { return }
+        guard servers.contains(s), code != -4, !Task.isCancelled else { return }     // (cut off by leaving the tab: no reading)
         let h = code == 0 ? NetworkHistory.parse(out) : nil
         networkReads[s] = NetworkRead(history: h, error: h != nil ? nil : code == 0 ? String(localized: "\(s)'s server tools are older than this. Run Set Up for \(s) once (it keeps everything), then try again.") : toolError(s, out))
     }

@@ -42,6 +42,7 @@ import local.vpnsync.store.Store
 import local.vpnsync.store.awsKey
 import local.vpnsync.store.exportBundle
 import local.vpnsync.store.hasToken
+import local.vpnsync.store.keyWorksOnIPhone
 import local.vpnsync.store.newPassphrase
 import local.vpnsync.store.provider
 import local.vpnsync.store.said
@@ -49,6 +50,7 @@ import local.vpnsync.tr
 import local.vpnsync.ui.Card
 import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.Sheets
+import local.vpnsync.ui.palette
 
 /** What the export sheet holds: the chosen servers, the extras, the passphrase, and the work of saving. */
 internal class ExportModel(val store: Store, private val scope: CoroutineScope = store.scope) {
@@ -60,6 +62,9 @@ internal class ExportModel(val store: Store, private val scope: CoroutineScope =
     var working by mutableStateOf(false)
     var saved by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
+
+    /** The servers whose key the iPhone can't use (RSA, ECDSA): a file with one is refused there, as a whole. */
+    val notForIPhone: Set<String> by lazy { store.servers.map { it.name }.filter { !store.keyWorksOnIPhone(it) }.toSet() }
 
     val hasAWK: Boolean get() = store.awsKey != null
     /** The providers (Hetzner, DigitalOcean, Vultr) the chosen servers are on that this device has a token for. */
@@ -105,6 +110,10 @@ internal fun ExportContent(m: ExportModel, onDone: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text(srv.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                         Text("${srv.user}@${srv.address}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (srv.name in m.notForIPhone) {
+                            Text(tr("Not for an iPhone: its key isn't Ed25519, and the iPhone refuses a file with it."), Modifier.testTag("iphone-${srv.name}"),
+                                style = MaterialTheme.typography.bodySmall, color = palette.danger)
+                        }
                     }
                 }
             }

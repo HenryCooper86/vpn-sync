@@ -89,6 +89,11 @@
 #                                         in a notification of this Mac
 #   vpn-sync traffic <server> [--days N]  what went through the server today, this month, and on each of the
 #                                         last N days (30)
+#   vpn-sync trends <server> [device...] [--json | --raw]
+#                                         from every day the server has kept (about a year): this month against
+#                                         the last one, the busiest weekday, each month, who used the most, and
+#                                         what this month comes to at the pace of the last days. With names:
+#                                         only those devices, together. --raw: as the server reports it
 #   vpn-sync ports [server...]            the ports each server listens on (VPNs and SSH; the cloud
 #                                         firewall must allow them) and, for each connected device,
 #                                         its VPN, the server port and its own address and port
@@ -152,6 +157,12 @@
 #                                         Shadowsocks and TUIC servers
 #   vpn-sync sub <server> page DEVICE     the device's own page, for whoever uses it: what it used and has
 #                                         left, and whether it's in use (its secret doesn't open the VPN)
+#   vpn-sync sub <server> notice [set TEXT [--days N] | clear | --raw]
+#                                         a message at the top of every device's page ("moving to a new address
+#                                         on Sunday"), until you take it off or for N days. TEXT - reads it from
+#                                         stdin. --raw: what there is, as the server reports it
+#   vpn-sync sub <server> contact [ADDRESS | clear]
+#                                         where to ask you: a web or mail address, at the foot of every device's page
 #   vpn-sync sub <server> push DEVICE OTHER_SERVER [NAME_THERE]   add this device's servers to the same
 #                                         person's address on another server
 #   vpn-sync sub <server> invite DEVICE [--hours N] | uninvite DEVICE | invites
@@ -367,7 +378,7 @@ KEYS_DIR="$CONFIG_DIR/keys"
 BUNDLE_DIR="${VPN_SYNC_BUNDLE:-$HOME/.local/share/vpn-sync/server}"
 # this command's version: the apps' (tests/test_version.py). The server tools it uploads have their own, in
 # $BUNDLE_DIR/lib/VERSION, which stays behind when a release changes only the apps and this command
-VPN_SYNC_VERSION="1.9.14"
+VPN_SYNC_VERSION="1.10.0"
 OVPN_CONNECT_PROFILES="$HOME/Library/Application Support/OpenVPN Connect/profiles"
 IPV4_RE='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
 HOST_RE='^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$'
@@ -377,7 +388,7 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor audit guest-cleanup web completion prefs tui live events online reach iphone app traffic show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
+COMMANDS=" help version doctor audit guest-cleanup web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
 PROVIDERS="hetzner digitalocean vultr"          # the clouds besides Lightsail (vpn-sync cloud)
 SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6 devinfo"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
@@ -1780,6 +1791,9 @@ need_tool() {
 	[ $rc -ne 255 ] || die "lost the connection to $1"
 	[ $rc -eq 0 ] || die "$1 $3 (run: vpn-sync server install $1)"
 }
+
+# sq WORD: as one word in a command for the server
+sq() { printf '%q' "$1"; }
 
 # tool_run SERVER TOOL ARGS: the answer of a tool on the server, in OUT. When it fails, what it said goes to
 # stderr and its exit code is ours.
@@ -4062,12 +4076,25 @@ fw_open_port() {
 
 # sub_cmd SERVER on --accept-tos | off | status | link DEVICE | rotate DEVICE | page DEVICE
 #         | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites
+#         | notice [set TEXT [--days N] | clear] | contact [ADDRESS | clear]
 # Subscriptions (vpn-sub): one https address per device with all its link VPNs.
 sub_cmd() {
 	local name="${1:-}" sub="${2:-}" dev="${3:-}" sudo p
-	case "$sub" in on|off|status|link|rotate|page|push|invite|uninvite|invites|routing|bypass) ;; *) die "usage: vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE | page DEVICE | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites | routing china-direct|global|streaming|status | bypass list|add DOMAIN|remove DOMAIN|clear" ;; esac
-	local hours=24
+	case "$sub" in on|off|status|link|rotate|page|push|invite|uninvite|invites|notice|contact|routing|bypass) ;; *) die "usage: vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE | page DEVICE | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites | notice [set TEXT [--days N] | clear] | contact [ADDRESS | clear] | routing china-direct|global|streaming|status | bypass list|add DOMAIN|remove DOMAIN|clear" ;; esac
+	local hours=24 text="" days=""
 	case "$sub" in
+		notice)
+			case "$dev" in
+				""|clear|--raw) [ $# -le 3 ] || die "unexpected: $4" ;;
+				set)
+					[ $# -eq 4 ] || { [ $# -eq 6 ] && [ "$5" = --days ]; } || die "usage: vpn-sync sub <server> notice set TEXT [--days N]   (several words in quotes)"
+					text="$4"; [ "$text" != - ] || text=$(cat)
+					[[ "$text" =~ [^[:space:]] ]] || die "the message is empty (vpn-sync sub $name notice clear takes it off)"
+					[ $# -eq 4 ] || days="$6"
+					[ -z "$days" ] || { [[ "$days" =~ ^[0-9]{1,3}$ ]] && [ "$((10#$days))" -ge 1 ] && [ "$((10#$days))" -le 365 ]; } || die "--days: 1 to 365" ;;
+				*) die "usage: vpn-sync sub <server> notice [set TEXT [--days N] | clear]" ;;
+			esac ;;
+		contact) [ $# -le 3 ] || die "unexpected: $4" ;;
 		invite)
 			device_name "$dev"
 			if [ $# -gt 3 ]; then
@@ -4100,6 +4127,27 @@ sub_cmd() {
 			[ -n "$url" ] || die "$name didn't give an address for $dev's set-up page"
 			printf '%s\n' "$url" ;;
 		uninvite|invites) tool_run "$name" vpn-sub "$sub${dev:+ $dev}"; [ -z "$OUT" ] || printf '%s\n' "$OUT" ;;
+		notice|contact)
+			remote "grep -q '^notice|contact)' /usr/local/sbin/vpn-sub" </dev/null || too_old "$name"
+			if [ "$dev" = set ]; then printf '%s' "$text" | remote "${sudo}/usr/local/sbin/vpn-sub notice set${days:+ --days $((10#$days))}" || exit
+			elif [ -n "$dev" ] && [ "$dev" != --raw ]; then remote "${sudo}/usr/local/sbin/vpn-sub $sub $(sq "$dev")" </dev/null || exit
+			else
+				tool_run "$name" vpn-sub "notice"
+				if [ "$dev" = --raw ]; then printf '%s\n' "$OUT"; return 0; fi
+				# NOTICE <set at> <until, 0: no end> <text, \n for a new line>, CONTACT <address>
+				"$PYTHON" -I -c '
+import sys, time
+said = False
+for l in sys.stdin.read().split("\n"):
+    f = l.split("\t")
+    if f[0] == "NOTICE" and len(f) >= 4:
+        said = True
+        t = f[3].replace("\\\\", "\0").replace("\\n", "\n").replace("\0", "\\")
+        print("On every device\x27s page since %s%s:" % (time.strftime("%Y-%m-%d", time.localtime(int(f[1]))), ", until " + time.strftime("%Y-%m-%d %H:%M", time.localtime(int(f[2]))) if f[2] != "0" else ""))
+        print("\n".join("  " + x for x in t.split("\n")))
+    elif f[0] == "CONTACT" and len(f) >= 2: print("Where to ask you: " + f[1]); said = True
+if not said: print("Nothing: no message and no address to ask at.")' <<< "$OUT"
+			fi ;;
 		link|rotate|page) [ -n "$dev" ] || die "which device?"; device_name "$dev"; remote "${sudo}/usr/local/sbin/vpn-sub $sub $dev" </dev/null ;;
 		on)
 			[ "$dev" = --accept-tos ] || die "this makes a Let's Encrypt account and accepts its terms (https://letsencrypt.org/repository/): add --accept-tos"
@@ -5527,7 +5575,7 @@ _vpn_sync_bash() {
 	local servers
 	servers=$(VPNSYNC_NESTED=1 vpn-sync server list 2>/dev/null </dev/null | cut -f1)
 	if [ "$COMP_CWORD" -eq 1 ]; then
-		local cmds="tui prefs live events online reach iphone app traffic show history backups status watch ports speed networks usage limits limit expire pause resume guest label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor audit guest-cleanup web completion version help --check --ip --add --remove --no-apps --help --version"
+		local cmds="tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor audit guest-cleanup web completion version help --check --ip --add --remove --no-apps --help --version"
 		COMPREPLY=( $(compgen -W "$servers $cmds" -- "$cur") )
 		return
 	fi
@@ -5590,10 +5638,10 @@ _vpn_sync_bash() {
 		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "$servers" -- "$cur") )
 		elif [ "$COMP_CWORD" -eq 3 ]; then
 			case "$cmd" in
-			rekey|split|pause|resume|limit|expire|label|cap|hours|show|guest)
+			rekey|split|pause|resume|limit|expire|label|cap|hours|show|guest|trends)
 				local devs; devs=$(vpn-sync completion devices "$a" 2>/dev/null </dev/null)
 				COMPREPLY=( $(compgen -W "$devs" -- "$cur") ) ;;
-			sub) COMPREPLY=( $(compgen -W "status on off link rotate page push invite invites uninvite routing bypass" -- "$cur") ) ;;
+			sub) COMPREPLY=( $(compgen -W "status on off link rotate page push invite invites uninvite notice contact routing bypass" -- "$cur") ) ;;
 			reality) COMPREPLY=( $(compgen -W "status on off target xhttp" -- "$cur") ) ;;
 			addon) COMPREPLY=( $(compgen -W "list install remove custom" -- "$cur") ) ;;
 			service) COMPREPLY=( $(compgen -W "status start stop restart" -- "$cur") ) ;;
@@ -5629,7 +5677,7 @@ _vpn_sync() {
 	_vpn_sync_devices() { local -a d; d=(${(f)"$(vpn-sync completion devices "$1" 2>/dev/null </dev/null)"}); compadd -a d }
 	if (( CURRENT == 2 )); then
 		compadd -a servers
-		compadd -- tui prefs live events online reach iphone app traffic show history backups status watch ports speed networks usage limits limit expire pause resume guest label cap hours person report \
+		compadd -- tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest label cap hours person report \
 			rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server \
 			doctor audit guest-cleanup web completion version help --check --ip --add --remove --no-apps --help --version
 		return
@@ -5727,6 +5775,7 @@ _vpn_sync() {
 		watch) compadd -- --interval ;;
 		live) compadd -- --once --interval ;;
 		traffic) compadd -- --days ;;
+		trends) _vpn_sync_devices $a; compadd -- --json --raw ;;
 		show) if (( CURRENT == 4 )); then _vpn_sync_devices $a; else compadd -- --open --qr --copy --import; fi ;;
 		speed) compadd -- --mb ;;
 		networks) compadd -- --raw ;;
@@ -5746,13 +5795,16 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )) && [[ $b == xhttp ]]; then compadd on off
 			elif [[ $b == xhttp && $words[5] == on ]]; then compadd -- --yes; fi ;;
 		sub)
-			if (( CURRENT == 4 )); then compadd on off status link rotate page push invite uninvite invites routing bypass
+			if (( CURRENT == 4 )); then compadd on off status link rotate page push invite uninvite invites notice contact routing bypass
 			elif (( CURRENT == 5 )) && [[ $b == (link|rotate|page|push|invite|uninvite) ]]; then _vpn_sync_devices $a
 			elif [[ $b == on ]]; then compadd -- --accept-tos --yes
 			elif (( CURRENT == 6 )) && [[ $b == push ]]; then compadd -a servers
 			elif (( CURRENT == 6 )) && [[ $b == invite ]]; then compadd -- --hours
 			elif (( CURRENT == 5 )) && [[ $b == routing ]]; then compadd china-direct global streaming status
 			elif (( CURRENT == 5 )) && [[ $b == bypass ]]; then compadd list add remove clear
+			elif (( CURRENT == 5 )) && [[ $b == notice ]]; then compadd set clear
+			elif (( CURRENT == 5 )) && [[ $b == contact ]]; then compadd clear
+			elif [[ $b == notice ]]; then compadd -- --days
 			fi ;;
 		service)
 			if (( CURRENT == 4 )); then compadd openvpn wireguard reality all
@@ -5946,6 +5998,92 @@ traffic_cmd() {
 				printf "%-12s %10s %10s  %s\n", day[i], sz(r[i]), sz(t[i]), bar
 			}
 		}' <<< "$snap"
+}
+
+# trends SERVER [DEVICE...] [--json | --raw]: what follows from every day the server has kept (vpn-usage history). The apps
+# work the same things out in shared/UsageHistory.swift and UsageHistory.kt; tests/parity/history.txt is for all three
+trends_cmd() {
+	local name d raw=0 names=()
+	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
+	name="${1:-}"; [ -n "$name" ] || die "usage: vpn-sync trends <server> [device...] [--json | --raw]"
+	shift
+	for d in "$@"; do case "$d" in --raw) raw=1 ;; -*) die "unknown option: $d" ;; *) device_name "$d"; names+=("$d") ;; esac; done
+	[ $raw$JSON != 11 ] || die "--json or --raw, not both"
+	set -- ${names[@]+"${names[@]}"}
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	tool_run "$name" vpn-usage "history${*:+ $*}"
+	if [ $raw -eq 1 ]; then printf '%s\n' "$OUT"; return 0; fi
+	"$PYTHON" -I -c '
+import datetime, json, sys
+name, js, devices = sys.argv[1], sys.argv[2] == "1", sys.argv[3:]
+D = datetime.timedelta
+def day(s):
+    try: return datetime.datetime.strptime(s, "%Y-%m-%d").date() if len(s) == 10 else None
+    except ValueError: return None
+def sz(b):
+    for u in ("B", "KB", "MB", "GB", "TB"):
+        if b < 1024 or u == "TB": return ("%d %s" if u == "B" else "%.1f %s") % (b, u)
+        b /= 1024.0
+today, days, shares = None, {}, []
+for l in sys.stdin:
+    f = l.rstrip("\n").split("\t")
+    try:
+        if f[0] == "HISTORYAT": today = day(f[2])
+        elif f[0] == "DAY" and day(f[1]): days[day(f[1])] = (int(f[2]), int(f[3]))
+        elif f[0] == "MONTH" and day(f[1] + "-01"): shares.append((f[1], f[2], int(f[3]) + int(f[4])))
+    except (IndexError, ValueError): pass
+if not today: sys.exit("vpn-sync: " + name + " gave no history")
+days = {d: v for d, v in days.items() if today - D(500) < d <= today}
+total = {d: a + b for d, (a, b) in days.items()}
+start = min(days) if days else today
+span = [start + D(i) for i in range((today - start).days + 1)]
+def add(a, b): return sum(v for d, v in total.items() if a <= d <= b)
+first = today.replace(day=1)
+nxt = (first + D(31)).replace(day=1)
+month = add(first, today)
+# whole days of this month against the same ones of the last (today is not over)
+change, n = None, 0
+before = (first - D(1)).replace(day=1)
+if today > first and days and start <= before:
+    n = min((today - first).days, (first - before).days)
+    then = add(before, before + D(n - 1))
+    if then: change = int(abs(add(first, first + D(n - 1)) - then) * 100.0 / then + 0.5) * (1 if add(first, first + D(n - 1)) >= then else -1)
+past = [total.get(d, 0) for d in span if d < today][-7:]
+pace = sum(past) // len(past) if len(past) >= 3 else 0
+ends = month + max(0, pace - total.get(today, 0)) + pace * ((nxt - today).days - 1) if pace and nxt - today > D(1) else None
+weeks = [d for d in span if today - D(84) <= d < today]
+week = None
+if len(weeks) >= 14 and any(total.get(d) for d in weeks):
+    week = []
+    for w in range(7):
+        of = [total.get(d, 0) for d in weeks if d.weekday() == w]
+        week.append(sum(of) // len(of) if of else 0)
+months = {}
+for d in span: months[str(d)[:7]] = months.get(str(d)[:7], 0) + total.get(d, 0)
+months = sorted(months.items())[-12:]
+WEEK = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+if js:
+    print(json.dumps({"name": name, "devices": devices or None, "today": str(today), "month_bytes": month, "change_percent": change, "change_days": n if change is not None else None,
+        "pace_bytes_a_day": pace or None, "month_at_this_pace_bytes": ends, "weekdays": dict(zip((w.lower() for w in WEEK), week)) if week else None,
+        "months": [{"month": m, "bytes": v, "devices": {x[1]: x[2] for x in shares if x[0] == m}} for m, v in months],
+        "days": [{"day": str(d), "down_bytes": days.get(d, (0, 0))[0], "up_bytes": days.get(d, (0, 0))[1]} for d in span]}, indent=2))
+    sys.exit()
+who = ", ".join(devices) + " on " + name if devices else name
+if not any(total.values()): print("%s: nothing counted yet" % who); sys.exit()
+print("%s, counted since %s" % (who, start))
+print("%-12s %10s%s" % ("This month", sz(month), "" if change is None else "   the same as in these days last month" if change == 0 else "   %d%% %s than in the same days last month" % (abs(change), "more" if change > 0 else "less")))
+if ends: print("%-12s %10s   by the end of the month, at the pace of the last days (%s a day)" % ("Heading for", sz(ends), sz(pace)))
+def bars(rows):
+    top = max(v for _, v, _ in rows) or 1
+    for k, v, more in rows: print(("%-12s %10s  %-30s %s" % (k, sz(v), "#" * int(30.0 * v / top + 0.5), more)).rstrip())
+if week:
+    print("\nA DAY, ON AVERAGE (the last 12 weeks)")
+    bars([(w, v, "busiest" if v == max(week) else "") for w, v in zip(WEEK, week)])
+print("\nMONTH")
+def most(m):
+    of = sorted((x for x in shares if x[0] == m and x[2] > 0), key=lambda x: (-x[2], x[1]))[:3]
+    return ", ".join("%s %s" % (x[1], sz(x[2])) for x in of) if len(devices) != 1 else ""
+bars([(m, v, most(m)) for m, v in reversed(months)])' "$name" "$JSON" "$@" <<< "$OUT"
 }
 
 show_add() { # show_add ID FILE QR: one more thing the device has, when the file is there (ids, files and qrs are show_cmd's)
@@ -7547,6 +7685,7 @@ menu_server() {
 	E "Do its ports answer from here?" "a real handshake to each VPN port, from this network" 'reach "$SRV"'
 	E "Keep checking its ports…" "again and again: what changed is said. Until Ctrl-C" 'reach "$SRV"; opt --interval SECONDS "Every how many seconds? 300 is the app'"'"'s 5 minutes; 30 or more. Empty: one time"; flags --notify "also a notification of this Mac"'
 	E "Traffic" "what went through it today, this month and each day" 'traffic "$SRV"; opt --days N "How many days back, up to 30? Empty: 30"'
+	E "Trends" "this month against the last one, the busiest day, each month, and where this one is heading" 'trends "$SRV"'
 	E "Data usage" "today and this month, for each device" 'usage "$SRV"'
 	E "Limits and pauses" "only the devices that have one" 'limits "$SRV"'
 	E "Data usage, as the server reports it" "" 'usage "$SRV" --raw'
@@ -7615,6 +7754,7 @@ menu_device() {
 	E "Speed cap…" "its top speed on OpenVPN and WireGuard" 'cap "$SRV" "$DEV"; opt --down MBIT "The most it downloads, in Mbit/s. 0: no cap. Empty: as it is"; opt --up MBIT "The most it uploads, in Mbit/s. 0: no cap. Empty: as it is"'
 	E "Remove its speed cap" "" 'cap "$SRV" "$DEV" --clear'
 	E "The last 24 hours" "connects, drops and why" 'report "$SRV" "$DEV"; opt --hours N "How many hours back, up to 168? Empty: 24"'
+	E "Its trends" "this month against the last one, the busiest day, each month, and where this one is heading" 'trends "$SRV" "$DEV"'
 	H "Who it is"
 	E "Label…" "what to call it; its name stays" 'label "$SRV" "$DEV"; arg TEXT "What to call it"'
 	E "Remove its label" "" 'label "$SRV" "$DEV" --clear'
@@ -7719,6 +7859,10 @@ menu_sub() {
 	E "Turn them on…" "a Let's Encrypt certificate for the server's address; needs TCP 80 and 8446" 'sub "$SRV" on --accept-tos; sure "This makes a Let’s Encrypt account for $SRV, and you accept Let’s Encrypt’s terms of service. Go on?"'
 	E "Turn them off…" "every address stops working" 'sub "$SRV" off; sure "Turn subscriptions off on $SRV? Every address stops working."'
 	E "Setup links that are out" "" 'sub "$SRV" invites'
+	E "Your message on every device's page" "what it says now, and where to ask you" 'sub "$SRV" notice'
+	E "A message for everyone…" "at the top of every device's page" 'sub "$SRV" notice set; arg TEXT "What to tell them (up to 500 characters)"; opt --days N "For how many days? Empty: until you take it off"'
+	E "Take the message off" "" 'sub "$SRV" notice clear'
+	E "Where to ask you…" "a link at the foot of every device's page" 'sub "$SRV" contact; arg ADDRESS "A web or mail address, like https://t.me/you or you@example.com. clear: none"'
 	E "Subscription routing…" "China direct, global VPN, or streaming & AI only" 'sub "$SRV" routing; pick "Routing mode?" china-direct global streaming status'
 	E "Direct bypass domains…" "domains that skip the VPN in Clash subscriptions" 'sub "$SRV" bypass; pick "Bypass action?" list add remove clear; maybe DOMAIN "Domain to add or remove (empty for list/clear)"'
 	T "A device's address and setup link are on its own page, under Devices."
@@ -7928,6 +8072,9 @@ tui_zh() {
 	'Keep checking its ports…') REPLY='持续检查它的端口…' ;;
 	'again and again: what changed is said. Until Ctrl-C') REPLY='一遍遍检查：有变化时才说。按 Ctrl-C 结束' ;;
 	'Traffic') REPLY='流量' ;;
+	'Trends') REPLY='趋势' ;;
+	'Its trends') REPLY='它的趋势' ;;
+	'this month against the last one, the busiest day, each month, and where this one is heading') REPLY='本月与上月的对比、最忙的一天、每个月的用量，以及本月的走向' ;;
 	'what went through it today, this month and each day') REPLY='今天、本月和每一天经过它的流量' ;;
 	'Data usage, as the server reports it') REPLY='流量用量（服务器的原始报告）' ;;
 	'A snapshot, as the server reports it') REPLY='一份快照（服务器的原始报告）' ;;
@@ -8158,6 +8305,16 @@ tui_zh() {
 	'Turn them off…') REPLY='关闭订阅…' ;;
 	'every address stops working') REPLY='所有地址都会失效' ;;
 	'Setup links that are out') REPLY='已发出的设置链接' ;;
+	'Your message on every device'\''s page') REPLY='每台设备页面上你的留言' ;;
+	'what it says now, and where to ask you') REPLY='现在的内容，以及在哪里找你' ;;
+	'A message for everyone…') REPLY='给所有人留言…' ;;
+	'at the top of every device'\''s page') REPLY='显示在每台设备页面的顶部' ;;
+	'What to tell them (up to 500 characters)') REPLY='要告诉他们什么（最多 500 个字符）' ;;
+	'For how many days? Empty: until you take it off') REPLY='显示多少天？留空：直到你撤下它' ;;
+	'Take the message off') REPLY='撤下留言' ;;
+	'Where to ask you…') REPLY='在哪里找你…' ;;
+	'a link at the foot of every device'\''s page') REPLY='每台设备页面底部的链接' ;;
+	'A web or mail address, like https://t.me/you or you@example.com. clear: none') REPLY='网址或邮箱地址，例如 https://t.me/you 或 you@example.com。clear：不显示' ;;
 	'A device'\''s address and setup link are on its own page, under Devices.') REPLY='设备的地址和设置链接在它自己的页面里，位于「设备」下。' ;;
 	"This makes a Let’s Encrypt account for ${SRV}, and you accept Let’s Encrypt’s terms of service. Go on?") REPLY="这会为 ${SRV} 创建一个 Let’s Encrypt 账户，并表示你接受 Let’s Encrypt 的服务条款。继续吗？" ;;
 	"Turn subscriptions off on ${SRV}? Every address stops working.") REPLY="在 ${SRV} 上关闭订阅？所有地址都会失效。" ;;
@@ -8469,6 +8626,7 @@ case "${1:-}" in
 	prefs) shift; prefs_cmd "$@"; exit ;;
 	live) shift; live_cmd "$@"; exit ;;
 	traffic) shift; traffic_cmd "$@"; exit ;;
+	trends) shift; trends_cmd "$@"; exit ;;
 	show) shift; show_cmd "$@"; exit ;;
 	history) shift; history_cmd "$@"; exit ;;
 	backups) shift; backups_cmd "$@"; exit ;;

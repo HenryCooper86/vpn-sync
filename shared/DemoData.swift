@@ -257,8 +257,50 @@ enum DemoData {
     static func subscription(_ what: String, _ device: String, server: String) -> [String] {
         let ip = DemoData.server(server)?.ip ?? "198.51.100.1"
         if what == "status" { return ["SUB\ton\t8446\t\(ip)\t\(Int(Date().timeIntervalSince1970) + 5 * 86400)"] }
+        if what == "page" { return ["https://\(ip):8446/u/" + String((device + "-page-demo-demo-demo-demo-demo-demo-demo-demo").filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(43))] }
+        if what == "notice" { return ["NOTICE\t\(Int(Date().timeIntervalSince1970) - 86400)\t0\tThe server restarts on Sunday at 4:00. It takes a minute.", "CONTACT\thttps://t.me/example"] }
         let mark = (device + "-" + what + "-demo-demo-demo-demo-demo-demo-demo-demo-demo").filter { $0.isLetter || $0.isNumber || $0 == "-" }
         return ["https://\(ip):8446/s/" + String(mark.prefix(43))]
+    }
+
+    /// vpn-usage history: seven months, with a rhythm (weekends are busier), of all devices or only some.
+    static func history(_ name: String, only: [String] = [], now: Date = Date()) -> [String] {
+        guard let s = server(name) else { return [] }
+        let usage = DemoData.usage(name).compactMap { l -> (String, Int64, Int64)? in
+            let f = l.components(separatedBy: "\t")
+            return f[0] == "USAGE" && f.count > 3 ? (f[1], Int64(f[2]) ?? 0, Int64(f[3]) ?? 0) : nil
+        }
+        let todayName = ServerDay.string(now)
+        guard let today = DayNumber.of(todayName) else { return [] }
+        var out = ["HISTORYAT\t\(Int(now.timeIntervalSince1970))\t\(todayName)"]
+        var months: [String: [String: (Int64, Int64)]] = [:]
+        /// How busy a day was for the i-th device.
+        func busy(_ n: Int, _ i: Int) -> Double {
+            var h = UInt64(n &* 31 &+ i &* 7919) &* 6364136223846793005; h ^= h >> 29
+            let chance = Double(h % 1000) / 1000
+            let weekend = DayNumber.weekday(n) == 5 ? 1.9 : DayNumber.weekday(n) == 6 ? 1.6 : DayNumber.weekday(n) == 4 ? 1.2 : 0.8
+            return chance < 0.06 ? 0 : weekend * (0.55 + 0.45 * Double(n - today + 205) / 205) * (0.5 + chance)
+        }
+        // (so that this month's days come to what usage() says of it)
+        let first = today - (Int(todayName.suffix(2)) ?? 1) + 1
+        let sums = s.devices.indices.map { i in (first..<today).reduce(0.0) { $0 + busy($1, i) } }
+        for n in (today - 205)...today {
+            var down: Int64 = 0, up: Int64 = 0
+            for (i, d) in s.devices.enumerated() where only.isEmpty || only.contains(d.name) {
+                var a: Int64, b: Int64
+                if n == today { let u = usage.first { $0.0 == d.name }; a = u?.1 ?? 0; b = u?.2 ?? 0 }
+                else {
+                    let mb = d.monthMB / (sums[i] > 0 ? sums[i] : 22) * busy(n, i)
+                    a = Int64(mb * 0.9 * 1_048_576); b = Int64(mb * 0.1 * 1_048_576)
+                }
+                down += a; up += b
+                let m = String(DayNumber.string(n).prefix(7)), was = months[m]?[d.name] ?? (0, 0)
+                months[m, default: [:]][d.name] = (was.0 + a, was.1 + b)
+            }
+            out.append("DAY\t\(DayNumber.string(n))\t\(down)\t\(up)")
+        }
+        for (m, by) in months.sorted(by: { $0.key < $1.key }) { for (n, v) in by.sorted(by: { $0.key < $1.key }) { out.append("MONTH\t\(m)\t\(n)\t\(v.0)\t\(v.1)") } }
+        return out
     }
 
     /// vpn-export-profiles --list

@@ -56,8 +56,28 @@ s=$(cut -f3 $D/seen.tsv); wg 200 100; $U collect; ok "the same session a minute 
 ok "and the hour adds up" "$(cut -f3,4 $D/dhour-$(date +%F).tsv)" "100	200"
 printf 'phone\twg\t1000\t1000\n' > $D/seen.tsv; wg 300 150; $U collect; ok "a new session after a quiet while" "$(( $(cut -f3 $D/seen.tsv) > 1000 ))" 1
 status 500 500 $'END\n'; $U collect; ok "OpenVPN too" "$(grep -c '^tv	ovpn	' $D/seen.tsv)" 1
+# history: every day kept, all devices or only some
+printf 'phone\t10\t1\ntv\t5\t2\n' > $D/day-2001-02-03.tsv; printf '007\t1\t1\n7\t2\t2\n' > $D/day-2001-02-04.tsv; : > $D/day-2001-03-01.tsv
+h=$($U history)
+ok "history: its first line" "$(head -1 <<< "$h" | cut -f1,3)" "HISTORYAT	$(date +%F)"
+ok "history: the days, oldest first, with one nothing was used on" "$(grep ^DAY <<< "$h" | head -3 | tr '\n' ' ')" "DAY	2001-02-03	15	3 DAY	2001-02-04	3	3 DAY	2001-03-01	0	0 "
+ok "history: each device's months" "$(grep '^MONTH	2001' <<< "$h" | sort | tr '\n' ' ')" "MONTH	2001-02	007	1	1 MONTH	2001-02	7	2	2 MONTH	2001-02	phone	10	1 MONTH	2001-02	tv	5	2 "
+ok "history: of one device" "$($U history tv | grep '	2001-' | tr '\n' ' ')" "DAY	2001-02-03	5	2 DAY	2001-02-04	0	0 DAY	2001-03-01	0	0 MONTH	2001-02	tv	5	2 "
+ok "history: 7 is not 007, and two together" "$($U history 7 tv | grep '2001-02-0' | tr '\n' ' ')" "DAY	2001-02-03	5	2 DAY	2001-02-04	2	2 "
+ok "history: a name that can't be" "$($U history 'a b' 2>&1; echo $?)" "invalid device name
+64"
+rm -f $D/day-2001-*
 $U forget phone >/dev/null; ok "forget drops it" "$(cut -f1 $D/seen.tsv)" tv
 ok "and what it used: a new one of that name starts with nothing" "$(grep -c '^phone' $D/day-$(date +%F).tsv $D/dhour-$(date +%F).tsv | cut -d: -f2 | paste -sd,),$(grep -c '^tv' $D/day-$(date +%F).tsv)" "0,0,1"
+# OpenVPN writes its file on its own clock: a session that began between that and the last count is new
+ostatus() { # WRITTEN [SINCE RX TX]
+	{ printf 'TITLE,x\nTIME,x,%s\n' "$1"; [ $# -eq 1 ] || printf 'CLIENT_LIST,tv,1.2.3.4:5,10.8.0.2,,%s,%s,x,%s,UNDEF,0,0\n' "$3" "$4" "$2"; printf 'END\n'; } > /run/openvpn-server/status-server.log; }
+t=$(date +%s); rm -rf $D; mkdir -p $D; wg 0 0; ostatus $((t - 50)); $U collect; ostatus $((t + 10)) $((t - 30)) 700 300; $U collect
+ok "a session that began before the last count, after OpenVPN's last file" "$(used tv)" 1000
+ostatus $((t + 70)) $((t - 30)) 900 300; $U collect; ok "only what's new after that" "$(used tv)" 1200
+$U collect; ok "nothing new, nothing counted" "$(used tv)" 1200
+ostatus $((t + 130)) $((t - 600)) 5000 5000; $U collect; ok "one older than the last file isn't new" "$(used tv)" 1200
+rm $D/ovpn-read $D/last*; ostatus $((t + 190)) $((t - 600)) 5000 5000; $U collect; ok "nor is anything at the first count" "$(used tv)" 1200
 # the status file caught half written keeps the session
 fresh; status 1000 1000 $'END\n'; $U collect; a=$(used tv); status 5000 5000 ""; $U collect; status 6000 6000 $'END\n'; $U collect
 ok "a half-written status file loses nothing" "$(used tv)" "$((a + 10000))"
@@ -292,6 +312,13 @@ ok "no other option" "$(rc $U pause phone --until-tomorrow),$(rc $U pause phone 
 zone=America/New_York; echo $zone > $D/tz; at "2026-04-30 20:00"; $U pause phone --until-next-month >/dev/null
 at "2026-04-30 23:59"; ok "the 1st in the owner's time zone (UTC's is earlier)" "$(paused phone)" overage
 at "2026-05-01 00:01"; ok "and then over" "$(paused phone)" ""
+# east of UTC the owner's month begins first, while the provider still counts the old one
+zone=Asia/Tokyo; echo $zone > $D/tz; at "2026-05-20 12:00"; $U pause phone --until-next-month >/dev/null
+at "2026-06-01 08:59"; ok "until the provider's month begins too (UTC)" "$(paused phone)" overage
+at "2026-06-01 09:00"; ok "and then over, in the east" "$(paused phone)" ""
+at "2026-07-01 03:00"; $U pause phone --until-next-month >/dev/null; ok "paused on the 1st, with the old month still on at the provider" "$(paused phone)" overage
+at "2026-07-01 09:00"; ok "isn't paused for all of the new one" "$(paused phone)" ""
+zone=America/New_York; echo $zone > $D/tz
 echo UTC > $D/tz; zone=UTC
 rm /t/now
 

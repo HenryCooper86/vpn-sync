@@ -14,6 +14,8 @@
         subscription's subscription-userinfo header and its setup page, with a limit or a last day), and
         for its own page what it used each day and hour, its last session, its pause and its hours (from
         vpn-usage's folder USAGE); the others' go. Each file has its own device's numbers and nothing else
+  subinvite.py notice FILE show | set [DAYS] | clear | contact ADDRESS | nocontact    (set: the text on stdin)
+        what the owner tells everyone, and where to reach them: on every device's page and setup page
 
 A page is one file, PAGES/<sha256 of its token>.json: the two texts (the button, and what it opens) in
 both languages, the profiles to download, and when it was made. The token isn't in it: the pages'
@@ -286,6 +288,91 @@ def header(r):
     return "; ".join("%s=%d" % (k, r[k]) for k in FIELDS if k in r)
 
 
+# ---- what the owner tells everyone (vpn-sub notice): BASE/notice.json, written by root, read when a page is served
+NOTICE_MAX = 500
+WEB = re.compile(r"https://[A-Za-z0-9.-]{1,253}(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~/?#@!$&()*+,;=%:-]{0,300})?")
+MAIL = re.compile(r"[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}")
+
+
+def told(path, at=None):
+    """{"text", "at", "until"} (until 0: until it's taken away) and {"contact"}, each only when it's there and good."""
+    try:
+        with open(path, encoding="utf-8") as f: r = json.load(f)
+    except (OSError, ValueError, TypeError):
+        return {}
+    if not isinstance(r, dict): return {}
+    out, at = {}, time.time() if at is None else at
+    when = lambda x: type(x) is int and 0 <= x < 2 ** 33
+    if isinstance(r.get("text"), str) and 0 < len(r["text"]) <= NOTICE_MAX and when(r.get("at")) and when(r.get("until")) and not 0 < r["until"] <= at:
+        out.update({k: r[k] for k in ("text", "at", "until")})
+    c = r.get("contact")
+    if isinstance(c, str) and (WEB.fullmatch(c) or MAIL.fullmatch(c)): out["contact"] = c
+    return out
+
+
+def tell(path, what, *a):
+    """notice FILE ...: changes it, or shows it. 64: not something it takes."""
+    r = told(path)
+    if what == "set" and len(a) <= 1:
+        text = "\n".join(line.strip() for line in sys.stdin.buffer.read(8192).decode("utf-8", "replace").replace("\t", " ").splitlines()).strip()
+        days = a[0] if a else "0"
+        if not text or len(text) > NOTICE_MAX or re.search("[\0-\x09\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ufffd]", text):
+            print("a notice is 1 to %d characters of text" % NOTICE_MAX, file=sys.stderr)
+            return 64
+        if not re.fullmatch("[0-9]{1,3}", days) or int(days) > 365:
+            print("a notice stays for 1 to 365 days (or until it's taken away)", file=sys.stderr)
+            return 64
+        t = int(time.time())
+        r.update({"text": text, "at": t, "until": t + int(days) * 86400 if int(days) else 0})
+    elif what == "clear" and not a:
+        for k in ("text", "at", "until"): r.pop(k, None)
+    elif what == "contact" and len(a) == 1:
+        if not (WEB.fullmatch(a[0]) or MAIL.fullmatch(a[0])):
+            print("the contact is an https:// address or an e-mail address", file=sys.stderr)
+            return 64
+        r["contact"] = a[0]
+    elif what == "nocontact" and not a:
+        r.pop("contact", None)
+    elif what != "show" or a:
+        return 64
+    if what != "show":
+        tmp = path + ".new"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            os.fchmod(fd, 0o640)
+            json.dump(r, f)
+        os.replace(tmp, path)
+    if "text" in r: print("NOTICE", r["at"], r["until"], r["text"].replace("\\", "\\\\").replace("\n", "\\n"), sep="\t")
+    if "contact" in r: print("CONTACT", r["contact"], sep="\t")
+    return 0
+
+
+def told_html(r, lang, off=None):
+    """The notice as a box on a page ("": there's none)."""
+    if "text" not in r: return ""
+    i = LANGS.index(lang)
+    lt = time.localtime(r["at"]) if off is None else time.gmtime(r["at"] + off)
+    day = "%d月%d日" % (lt.tm_mon, lt.tm_mday) if i else "%d %s" % (lt.tm_mday, MONTHS[lt.tm_mon - 1])
+    return '<div class="note told"><p>%s</p><p class="soft">%s</p></div>' % (esc(r["text"]).replace("\n", "<br>"), esc(T["told"][i] % day))
+
+
+def contact_html(r, lang):
+    """Where to reach the owner. It's a link made from one of two strict patterns, and escaped all the same."""
+    c = r.get("contact")
+    if not c: return ""
+    web = c.startswith("https://")
+    return '<p>%s <a href="%s"%s>%s</a></p>' % (esc(T["contact"][LANGS.index(lang)]), esc(c if web else "mailto:" + c),
+                                                ' target="_blank" rel="noopener noreferrer"' if web else "", esc(c[8:].rstrip("/") if web else c))
+
+
+def titles(name):
+    """The headers that give a subscription its name in the app: without one, apps show the end of its address,
+    which is the secret."""
+    if not isinstance(name, str) or not name: return ()
+    return (("profile-title", "base64:" + base64.b64encode(name.encode()).decode()),
+            ("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(name, safe="")))
+
+
 # ---- what's on it
 STYLE = """
 :root{color-scheme:light dark;--bg:#f4f5f2;--card:#fff;--ink:#1a211d;--soft:#57615b;--line:#dde1dc;--go:#0b6b4a;--on:#fff;--tint:#e6f1ec}
@@ -322,6 +409,7 @@ li{margin:0 0 8px}
 a{color:var(--go)}
 .warn{background:#fff3cd;color:#664d03}@media(prefers-color-scheme:dark){.warn{background:#3a2f12;color:#f7d774}}
 .tag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;background:var(--tint);color:var(--go);font-size:13px;font-weight:600;vertical-align:middle}
+.told{border-left:4px solid var(--go)}.told p{margin:0}.told .soft{font-size:14px;margin-top:4px}
 .mine{border-left:3px solid var(--go);padding-left:10px}
 :focus-visible{outline:3px solid var(--go);outline-offset:2px}
 """.replace("\n", "")
@@ -453,6 +541,8 @@ T = {
     "mine": ("This device's own page shows what it has used and has left, at any time. Keep it: this setup page is gone soon.",
              "这台设备自己的页面随时显示用了多少、还剩多少。请收藏它：这个设置页面很快就会失效。"),
     "openmine": ("Open this device's page", "打开这台设备的页面"),
+    "told": ("From the owner, %s", "管理者的通知，%s"),
+    "contact": ("Questions? Ask:", "有问题请联系："),
 }
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 LEFT = "<!--left-->"          # where what the device has left goes, when the page is served
@@ -672,8 +762,8 @@ def date(text):
 
 
 class Status:
-    def __init__(self, r, lang, at=None):
-        self.r, self.i, self.lang = r, LANGS.index(lang), lang
+    def __init__(self, r, lang, at=None, said=None):
+        self.r, self.i, self.lang, self.said = r, LANGS.index(lang), lang, said or {}
         self.at = int(time.time() if at is None else at)
 
     def t(self, key): return S[key][self.i]
@@ -794,8 +884,8 @@ class Status:
                             {k for k in range(0, now_hour + 1, 6) if now_hour - k >= 3} | {now_hour}, "hour")
         langs = "".join("<b>%s</b>" % n if c == self.lang else '<a href="?lang=%s">%s</a>' % (c, n) for c, n in zip(LANGS, ("English", "简体中文")))
         body = ('<div class="lang">%s</div><h1>%s</h1><p class="soft">%s</p>%s%s%s%s%s%s%s<p class="soft">%s</p><p class="soft">%s</p>'
-                % (langs, esc(self.r["name"]), esc(self.t("server") % self.r["server"]) if self.r["server"] else "", self.stale() + self.state(), self.pause(), self.left(), self.tiles(),
-                   days, hourly, self.hours(), esc(self.t("foot") % self.zone()), esc(self.t("secret"))))
+                % (langs, esc(self.r["name"]), esc(self.t("server") % self.r["server"]) if self.r["server"] else "", told_html(self.said, self.lang, self.r["off"]) + self.stale() + self.state(), self.pause(), self.left(), self.tiles(),
+                   days, hourly, self.hours() + contact_html(self.said, self.lang), esc(self.t("foot") % self.zone()), esc(self.t("secret"))))
         return ('<!doctype html><html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
                 '<meta name="format-detection" content="telephone=no"><meta http-equiv="refresh" content="60"><title>%s</title><style>%s%s</style></head><body><main>%s</main></body></html>\n'
                 % (("en", "zh-Hans")[self.i], esc("%s · %s" % (self.r["name"], self.t("title"))), STYLE, CHART, body))
@@ -819,10 +909,10 @@ def nice(b):
         step *= 10
 
 
-def status(info, h, lang, at=None):
-    """The device's own page, from the hash of its page's secret, or None."""
+def status(info, h, lang, at=None, said=None):
+    """The device's own page, from the hash of its page's secret, or None (said: the owner's notice, told())."""
     r = good(record(info, h, page=True) or {})
-    return Status(r, lang, at).page() if r else None
+    return Status(r, lang, at, said).page() if r else None
 
 
 def render(out, name, server, life, items, address, info=None):
@@ -867,6 +957,8 @@ def main(a):
     if a == ["page"]:          # stdin: a token; stdout: its page's
         print(page_token(sys.stdin.read().strip()))
         return 0
+    if a[:1] == ["notice"] and len(a) >= 3:
+        return tell(*a[1:])
     if a[:1] == ["userinfo"] and 3 <= len(a) <= 5:
         return userinfo(a[1], a[2], sys.stdin, *a[3:])
     if a[:1] == ["list"] and len(a) == 3:

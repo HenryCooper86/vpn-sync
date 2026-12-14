@@ -5,7 +5,6 @@ package local.vpnsync.ui.server
 // Devices · Traffic · Activity. A phone shows a back arrow; the wide window's detail pane doesn't, and keeps its
 // content to 820 dp like the iPad.
 
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,14 +40,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
@@ -70,12 +70,14 @@ import local.vpnsync.store.refreshAllowance
 import local.vpnsync.store.refreshInstance
 import local.vpnsync.tr
 import local.vpnsync.ui.LocalSheets
+import local.vpnsync.ui.LocalWindowKeys
 import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.Menu
 import local.vpnsync.ui.Sheets
 import local.vpnsync.ui.devices.DevicesTab
 import local.vpnsync.ui.devices.openAddDevice
 import local.vpnsync.ui.devices.openGuestPass
+import local.vpnsync.ui.devices.openNotice
 import local.vpnsync.ui.devices.openPeople
 import local.vpnsync.ui.palette
 import local.vpnsync.ui.traffic.ActivityTab
@@ -102,7 +104,6 @@ internal fun ServerPage(store: Store, name: String, live: ServerLive, onBack: ((
     var tab by remember(name) { mutableStateOf(ServerTab.Devices) }
     val actions = remember(name) { ServerActions(store, name, live, busy) }
     val desktop = Platforms.isSet && Platforms.current.os != "android"
-    val focus = remember { FocusRequester() }
 
     // like the Mac at launch: check once when the server is first opened
     LaunchedEffect(name) { if (live.lastCheck == null && !live.checking && live.checkError == null) actions.runCheck() }
@@ -118,25 +119,30 @@ internal fun ServerPage(store: Store, name: String, live: ServerLive, onBack: ((
     LaunchedEffect(name, store.canPower(name)) { store.refreshAllowance(name) }
     // each time the server is opened, and again on another network
     LaunchedEffect(live.recheck, live.ports.isEmpty()) { if (live.ports.isNotEmpty()) live.checkReach() }
-    LaunchedEffect(desktop) { if (desktop) runCatching { focus.requestFocus() } }
-
-    val keys = if (!desktop) Modifier else Modifier.focusRequester(focus).onPreviewKeyEvent { e ->
-        if (e.type != KeyEventType.KeyDown || !e.isCtrlPressed || sheets.open) return@onPreviewKeyEvent false
-        when (e.key) {
-            Key.R -> { actions.runCheck(); store.scope.launch { live.checkReach() }; true }
-            Key.N -> { openAddDevice(sheets, store, name, live); true }
-            Key.One -> { tab = ServerTab.Devices; true }
-            Key.Two -> { tab = ServerTab.Traffic; true }
-            Key.Three -> { tab = ServerTab.Activity; true }
-            else -> false
+    // Ctrl+R/N/1/2/3 on a computer, taken at the root (see WindowKeys). Not with a sheet or a question open, and not with
+    // Alt: Windows reports AltGr as Ctrl+Alt, and AltGr+N or +1 types a letter on some keyboards.
+    val windowKeys = LocalWindowKeys.current
+    DisposableEffect(desktop, name) {
+        if (!desktop) return@DisposableEffect onDispose { }
+        val mine: (KeyEvent) -> Boolean = { e ->
+            if (e.type != KeyEventType.KeyDown || !e.isCtrlPressed || e.isAltPressed || e.isMetaPressed || sheets.open || sheets.asking != null) false
+            else when (e.key) {
+                Key.R -> { actions.runCheck(); store.scope.launch { live.checkReach() }; true }
+                Key.N -> { openAddDevice(sheets, store, name, live); true }
+                Key.One -> { tab = ServerTab.Devices; true }
+                Key.Two -> { tab = ServerTab.Traffic; true }
+                Key.Three -> { tab = ServerTab.Activity; true }
+                else -> false
+            }
         }
-    }.focusable()
+        windowKeys.handler = mine
+        onDispose { if (windowKeys.handler === mine) windowKeys.handler = null }
+    }
 
     val ld = LocalLayoutDirection.current
     // (Material's body text is 16/24; the iPhone's page is tighter)
     ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = 1.3.em)) {
     Scaffold(
-        modifier = keys,
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { ServerBar(store, name, live, onBack, sheets, actions, extras, desktop) { openAddDevice(sheets, store, name, live) } },
     ) { pad ->
@@ -222,6 +228,7 @@ private fun ServerBar(
                     MenuItem(tr("Last 24 Hours"), "chart.bar.doc.horizontal") { menu = false; openServerReport(sheets, store, name, live) }
                     MenuItem(tr("People"), "person.2") { menu = false; openPeople(sheets, store, name, live) }
                     MenuItem(tr("Networks"), "wifi") { menu = false; openNetworks(sheets, store, name, extras) }
+                    if (extras.pages) MenuItem(tr("Message…"), "megaphone", note = tr("A message on every device's page")) { menu = false; openNotice(sheets, store, name) }
                     HorizontalDivider()
                     MenuItem(tr("Restart All VPNs…"), "arrow.triangle.2.circlepath") { menu = false; actions.ask(sheets, ServiceAction(name, "all", "restart")) }
                     MenuItem(tr("Reboot Server…"), "power", danger = true) { menu = false; actions.ask(sheets, ServiceAction(name, "reboot", "reboot")) }
@@ -247,10 +254,15 @@ private fun ServerBar(
 }
 
 @Composable
-private fun MenuItem(label: String, icon: String, enabled: Boolean = true, danger: Boolean = false, shortcut: String? = null, onClick: () -> Unit) {
+private fun MenuItem(label: String, icon: String, enabled: Boolean = true, danger: Boolean = false, shortcut: String? = null, note: String? = null, onClick: () -> Unit) {
     val p = palette
     DropdownMenuItem(
-        text = { Text(label, color = if (danger && enabled) p.danger else Color.Unspecified) },
+        text = {
+            Column {
+                Text(label, color = if (danger && enabled) p.danger else Color.Unspecified)
+                if (note != null) Text(note, fontSize = 12.sp, color = secondaryColor)
+            }
+        },
         leadingIcon = { LucideIcon(icon, size = 18.dp, tint = if (danger && enabled) p.danger else LocalContentColor.current) },
         trailingIcon = shortcut?.let { s -> { Text(s, fontSize = 12.sp, color = secondaryColor) } },
         enabled = enabled, onClick = onClick,

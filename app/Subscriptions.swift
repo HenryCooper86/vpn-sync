@@ -31,8 +31,11 @@ struct SubscriptionSwitch: View {
     /// true = confirm turning on, false = confirm turning off
     @State private var confirmToggle: Bool?
     @State private var routing = "china-direct"
+    /// What the server has: the picker goes back to it when saving fails.
+    @State private var savedRouting = "china-direct"
     @State private var loadedRouting = false
     @State private var savingRouting = false
+    @State private var noticeSheet = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -68,6 +71,12 @@ struct SubscriptionSwitch: View {
                     .onChange(of: routing) { if loadedRouting { Task { await saveRouting() } } }
                 }
                 .padding(.top, 4)
+                HStack(spacing: 8) {
+                    Text("A message on every device's page").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Message…") { noticeSheet = true }.controlSize(.small).disabled(working)
+                        .help("What the pages of all devices on \(server) say at the top, and where they can ask you")
+                }
             }
             if let p = state?.certificateProblem() { Text(p).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
             if let error { Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
@@ -75,6 +84,7 @@ struct SubscriptionSwitch: View {
         .padding(12)
         .glassPanel(14)
         .task(id: server) { await load() }
+        .sheet(isPresented: $noticeSheet) { NoticeSheet(server: server).environmentObject(m) }
         .alert(confirmToggle == true ? String(localized: "Turn on subscriptions for \(server)?") : String(localized: "Turn off subscriptions for \(server)?"),
                isPresented: Binding(get: { confirmToggle != nil }, set: { if !$0 { confirmToggle = nil } }),
                presenting: confirmToggle) { turnOn in
@@ -104,17 +114,21 @@ struct SubscriptionSwitch: View {
             let (rc, out) = await m.runCLI(["sub", s, "routing", "status"], quiet: true)
             if rc == 0 {
                 let v = out.trimmingCharacters(in: .whitespacesAndNewlines)
-                if ["china-direct", "global", "streaming"].contains(v) { routing = v }
+                if ["china-direct", "global", "streaming"].contains(v) { savedRouting = v; routing = v }
             }
             loadedRouting = true
         }
     }
 
     private func saveRouting() async {
-        savingRouting = true
         let s = server, what = routing
-        _ = await m.runCLI(["sub", s, "routing", what], quiet: true)
+        guard what != savedRouting else { return }       // (the picker put back after a failure, or read from the server)
+        savingRouting = true
+        let (code, out) = await m.runCLI(["sub", s, "routing", what], quiet: true)
         savingRouting = false
+        guard s == server else { return }
+        if code == 0 { savedRouting = what; error = nil }
+        else { error = m.toolError(s, out); routing = savedRouting }
     }
 
     private func turn(on: Bool) async {
@@ -147,6 +161,9 @@ struct SubscriptionSheet: View {
     @State private var working = false
     private enum AlertAction { case push(String), rotate }
     @State private var copied = false
+    /// The device's own page (vpn-sub page). Its secret doesn't open the VPN.
+    @State private var page: String?
+    @State private var copiedPage = false
     @State private var alertAction: AlertAction?
     @State private var setupLink = false
     @State private var pushed: String?
@@ -170,6 +187,13 @@ struct SubscriptionSheet: View {
                     Button("New Address…") { alertAction = .rotate }.disabled(working)
                     Button("One-Time Setup Link…") { setupLink = true }.disabled(working)
                 }
+                HStack(spacing: 8) {
+                    Text("Its own page shows what it used and has left.").font(.caption).foregroundStyle(.secondary)
+                    Button("Open") { if let page, let u = URL(string: page) { Outside.open(u) } }.disabled(page == nil).accessibilityLabel("Open the device's page")
+                    Button(copiedPage ? "Copied" : "Copy Link") { if let page { Outside.copy(page); copiedPage = true } }.disabled(page == nil).accessibilityLabel("Copy the link to the device's page")
+                }
+                .controlSize(.small)
+                .help("A page for whoever uses the device: today, this month, its limit and last day. The link opens the page, not the VPN.")
                 Text(Subscription.secret).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 let others = m.servers.filter { $0 != target.server }
                 if !others.isEmpty {
@@ -226,7 +250,12 @@ struct SubscriptionSheet: View {
         working = true; error = nil
         let (code, out) = await m.runCLI(["sub", target.server, what, target.device], quiet: true)
         working = false
-        if code == 0, let a = Subscription.address(in: out) { address = a; copied = false }
+        if code == 0, let a = Subscription.address(in: out) {
+            address = a; copied = false; page = nil; copiedPage = false
+            // (a new address has a new page)
+            let (rc, text) = await m.runCLI(["sub", target.server, "page", target.device], quiet: true)
+            if rc == 0 { page = Subscription.page(in: text) }
+        }
         else if Int(code) == Subscription.noLinks { address = nil; error = Subscription.noLinksText(target.device, target.server) }
         else { error = m.toolError(target.server, out) }
     }
@@ -243,5 +272,71 @@ struct SubscriptionSheet: View {
         working = false
         if code == 0 { pushed = String(localized: "The address of \(target.device) on \(other) now has \(target.server)'s servers too.") }
         else if code != -2 { error = m.toolError(target.server, out) }
+    }
+}
+
+/// What the owner tells everyone on their devices' pages: a message, for how long, and where to ask.
+struct NoticeSheet: View {
+    @EnvironmentObject var m: Model
+    let server: String
+    @State private var was: PageNotice?
+    @State private var text = ""
+    @State private var days = 0
+    @State private var contact = ""
+    @State private var error: String?
+
+    private var clean: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var contactFits: Bool { contact.trimmingCharacters(in: .whitespaces).isEmpty || PageNotice.contact(contact) != nil }
+
+    var body: some View {
+        SettingSheet(title: String(localized: "Message on \(server)'s Pages"), about: PageNotice.about,
+                     clear: (was?.text ?? "").isEmpty ? nil : ("Remove Message", { await change(["sub", server, "notice", "clear"]) }),
+                     canSave: was != nil && contactFits && clean.count <= PageNotice.longest, save: save) {
+            VStack(alignment: .leading, spacing: 6) {
+                TextEditor(text: $text).font(.body).frame(height: 96).scrollContentBackground(.hidden)
+                    .padding(6).background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .accessibilityLabel("Message")
+                if clean.count > PageNotice.longest { Text("Up to \(PageNotice.longest) characters; this is \(clean.count).").font(.caption).foregroundStyle(.red) }
+                HStack {
+                    Text("Show it")
+                    Picker("Show it", selection: $days) {
+                        Text("until I remove it").tag(0); Text("for a day").tag(1); Text("for 3 days").tag(3); Text("for a week").tag(7); Text("for 30 days").tag(30)
+                    }
+                    .labelsHidden().fixedSize()
+                    if let u = was?.until { Text("(now until \(u.formatted(date: .abbreviated, time: .shortened)))").font(.caption).foregroundStyle(.secondary) }
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Where they can ask you")
+                TextField("https://t.me/you or you@example.com", text: $contact).textFieldStyle(.roundedBorder).accessibilityLabel("Contact")
+                Text(contactFits ? "A link at the foot of every page. Leave it empty for none." : "A web address (https://) or a mail address.")
+                    .font(.caption).foregroundStyle(contactFits ? Color.secondary : .red)
+            }
+            if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+        }
+        .task {
+            let (code, out) = await m.runCLI(["sub", server, "notice", "--raw"], quiet: true)
+            guard code == 0 else { error = m.toolError(server, out); return }
+            let n = PageNotice.parse(out)
+            text = n.text; contact = n.contact; was = n
+        }
+    }
+
+    private func change(_ args: [String]) async -> String? {
+        let (code, out) = await m.cli(args, label: String(localized: "Saving the message…"))
+        return code == 0 ? nil : m.toolError(server, out)
+    }
+
+    /// Only what changed: a message saved again would count as new, from today.
+    private func save() async -> String? {
+        guard let was else { return nil }
+        if clean != was.text || (days > 0 && !clean.isEmpty) {
+            let args = clean.isEmpty ? ["sub", server, "notice", "clear"] : ["sub", server, "notice", "set", clean] + (days > 0 ? ["--days", "\(days)"] : [])
+            if let e = await change(args) { return e }
+            self.was?.text = clean
+        }
+        let c = contact.trimmingCharacters(in: .whitespaces).isEmpty ? "" : PageNotice.contact(contact) ?? ""
+        if c != was.contact { return await change(c.isEmpty ? ["sub", server, "contact", "clear"] : ["sub", server, "contact", c]) }
+        return nil
     }
 }

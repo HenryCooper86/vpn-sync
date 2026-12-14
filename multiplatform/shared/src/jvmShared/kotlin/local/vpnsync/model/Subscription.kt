@@ -46,6 +46,17 @@ data class Subscription(
                 .map { it.trimBlanks() }
                 .lastOrNull { shape.matches(it) }      // (a name: dynamic DNS)
 
+        private val pageShape = Regex("""https://([0-9.]+|[a-z0-9-]+(\.[a-z0-9-]+)+):[0-9]+/u/[A-Za-z0-9_-]+""")
+
+        /**
+         * The device's own page in the output of "vpn-sub page": what it used and has left, for whoever uses it. Its secret
+         * opens the page, not the VPN.
+         */
+        fun page(out: String): String? =
+            out.split(Regex("[\n\r\u000B\u000C\u0085\u2028\u2029]")).filter { it.isNotEmpty() }
+                .map { it.trimBlanks() }
+                .lastOrNull { pageShape.matches(it) }
+
         /** vpn-sub link's exit code for a device with no link to put in it. */
         const val noLinks = 66
         fun noLinksText(device: String, server: String): String =
@@ -55,6 +66,51 @@ data class Subscription(
             tr("One address with the device's Reality, Hysteria2, Shadowsocks and TUIC servers. Add it as a subscription in Shadowrocket, Stash, Hiddify, Streisand or V2Box: the app picks up new and changed servers by itself. The address has this server's IP in it, so a new IP means a new address."),
             tr("With dynamic DNS on, it has the name instead, and stays the same when the IP changes."))
         val secret: String get() = tr("Anyone with this address can use the VPN as this device. Send it only to whoever uses the device.")
+    }
+}
+
+/**
+ * What the owner tells everyone: a message at the top of each device's page and setup page, and where to ask them
+ * (vpn-sub notice: NOTICE <set at> <until, 0: no end> <text, \n for a new line> and CONTACT <address>).
+ */
+data class PageNotice(val text: String = "", val until: Instant? = null, val contact: String = "") {
+    companion object {
+        const val longest = 500
+
+        fun parse(out: String): PageNotice {
+            var r = PageNotice()
+            for (line in out.split(Regex("[\n\r\u000B\u000C\u0085\u2028\u2029]")).filter { it.isNotEmpty() }) {
+                val f = line.split("\t")
+                if (f[0] == "NOTICE" && f.size >= 4) {
+                    val until = swiftDouble(f[2])?.takeIf { it > 0 }?.let { instantOf(it) }
+                    val s = StringBuilder()
+                    var slash = false
+                    for (c in f[3]) {
+                        if (slash) { s.append(if (c == 'n') '\n' else c); slash = false }
+                        else if (c == '\\') slash = true
+                        else s.append(c)
+                    }
+                    r = r.copy(text = s.toString(), until = until)
+                } else if (f[0] == "CONTACT" && f.size >= 2) r = r.copy(contact = f[1])
+            }
+            return r
+        }
+
+        /** A contact as typed: https:// may be left out. null: neither a web nor a mail address. (The server looks closer.) */
+        fun contact(typed: String): String? {
+            val s = typed.trimSpaces()
+            fun fits(p: Regex) = s.toByteArray().size <= 200 && p.matches(s)
+            if (fits(web)) return s
+            if (fits(mail)) return s
+            if (fits(bare)) return "https://$s"
+            return null
+        }
+
+        private val web = Regex("""https://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(:[0-9]{1,5})?(/[!-~]*)?""")
+        private val mail = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+""")
+        private val bare = Regex("""[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(/[!-~]*)?""")
+
+        val about: String get() = tr("Shown on every device's own page and on setup pages: “Moving to a new address on Sunday.” Whoever opens the page sees it.")
     }
 }
 

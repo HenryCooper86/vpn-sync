@@ -12,7 +12,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,11 +48,13 @@ import local.vpnsync.ui.Sheets
 import local.vpnsync.ui.UsageMeter
 import local.vpnsync.ui.palette
 import local.vpnsync.ui.traffic.DeviceReportSection
+import local.vpnsync.ui.traffic.TrendsCard
 
 /** Opens a device's sheet. */
 internal fun openDevice(sheets: Sheets, store: Store, server: String, device: String, live: ServerLive): DeviceSheetModel {
     val m = DeviceSheetModel(sheets, store, server, device, live)
-    m.me = sheets.open(live.title(device)) { DeviceSheetContent(m) }
+    // the profile files hold private keys: they are deleted when the sheet closes, not when its content is composed again
+    m.me = sheets.open(live.title(device), onClose = { Profiles.clear(store.profilesDir) }) { DeviceSheetContent(m) }
     return m
 }
 
@@ -157,8 +158,6 @@ internal fun DeviceSheetContent(m: DeviceSheetModel) {
         if (wasAway && !m.loadingFiles && (m.files.isEmpty() || m.files.any { !it.url.exists() })) store.launchWork { m.loadFiles() }
         wasAway = false
     }
-    // the files are deleted when the sheet goes (they hold private keys)
-    DisposableEffect(Unit) { onDispose { Profiles.clear(store.profilesDir) } }
     BusyOverlay(m.busy || m.rekeying) {
         Column {
             if (m.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 4.dp))
@@ -216,6 +215,11 @@ private fun ConnectionSection(live: ServerLive, n: String) {
     }
 }
 
+/** A device's trends, from its sheet. */
+private fun openDeviceTrends(sheets: Sheets, live: ServerLive, device: String) {
+    sheets.show(live.title(device), id = "trends:$device") { Column { TrendsCard(live, device) } }
+}
+
 @Composable
 private fun DataSection(m: DeviceSheetModel) {
     val live = m.live
@@ -246,6 +250,7 @@ private fun DataSection(m: DeviceSheetModel) {
                 Text(pause.label, fontSize = 15.sp, color = palette.warning)
             }
         }
+        row { NavRow("chart.bar.xaxis", tr("Trends"), null) { openDeviceTrends(sheets, live, n) } }
         usage?.expiryNote(n)?.let { last -> row { ValueRow(tr("Internet"), last.text) } }
         if (pause?.reason != "expired") {        // only a later last day brings that one back
             row {

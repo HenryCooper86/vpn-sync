@@ -1097,6 +1097,49 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         self.ssh([["vpn-status$", 0, "SNAPSHOT\t1\nEND\n"]]); rc, out = self.run_cli("traffic", "tokyo"); self.assertEqual(rc, 0); self.assertIn("tokyo has no numbers yet", out)
         for bad in (("traffic",), ("traffic", "tokyo", "--days", "31"), ("traffic", "tokyo", "--days")): self.assertEqual(self.run_cli(*bad)[0], 1, bad)
 
+    def test_trends_from_every_day_the_server_kept(self):
+        self.server("tokyo"); parity = os.path.join(os.path.dirname(os.path.abspath(__file__)), "parity")
+        self.ssh([["vpn-usage history$", 0, self.get(parity + "/history.txt")], ["vpn-usage history tv phone$", 0, "HISTORYAT\t1\t2026-12-14\n"]])
+        # the same answers as the apps' (shared/UsageHistory.swift and UsageHistory.kt)
+        want = {}
+        for l in self.get(parity + "/history-expected.txt").splitlines():
+            k, v = l.split(" ", 1)
+            want.setdefault(k, v)
+            if k == "monthly": want.setdefault("months", []).append(v.split(" ")[:2])
+        d = self.json_of("trends", "tokyo")
+        self.assertEqual([len(d["days"]), d["days"][0]["day"], d["days"][-1]["day"]], [int(want["days"].split()[0])] + want["days"].split()[1:])
+        self.assertEqual([d["month_bytes"], d["change_percent"], d["change_days"]], [int(want["month"])] + [int(x) for x in want["change"].split()])
+        self.assertEqual([d["pace_bytes_a_day"], d["month_at_this_pace_bytes"]], [int(x) for x in want["pace"].split()])
+        self.assertEqual(list(d["weekdays"].values()), [int(x) for x in want["week"].split()[:7]]); self.assertEqual(list(d["weekdays"])[0], "monday")
+        self.assertEqual([[m["month"], str(m["bytes"])] for m in d["months"]], want["months"])
+        rc, out = self.run_cli("trends", "tokyo"); self.assertEqual(rc, 0, out)
+        for s in ("tokyo, counted since 2026-08-16", "61% more than in the same days last month", "by the end of the month", "2026-12"): self.assertIn(s, out)
+        self.assertRegex(out, r"Saturday .* busiest\n"); self.assertRegex(out, r"2026-12 .* 7 \S+ GB, 007 ")
+        rc, out = self.run_cli("trends", "tokyo", "tv", "phone"); self.assertEqual(rc, 0, out); self.assertIn("tv, phone on tokyo: nothing counted yet", out)
+        self.assertIn("HISTORYAT\t1\t2026-12-14", self.run_cli("trends", "tokyo", "tv", "phone", "--raw")[1])
+        for bad in (("trends",), ("trends", "tokyo", "--days"), ("trends", "tokyo", "a b"), ("trends", "tokyo", "--raw", "--json")): self.assertEqual(self.run_cli(*bad)[0], 1, bad)
+        self.ssh([["vpn-usage history", 64, "  vpn-usage report\n  vpn-usage show\n  vpn-usage log\n"]]); rc, out = self.run_cli("trends", "tokyo"); self.assertEqual(rc, 1); self.assertIn("server tools are too old", out)
+
+    def test_a_message_and_a_contact_on_the_devices_pages(self):
+        self.server("tokyo")
+        self.ssh([["vpn-sub notice$", 0, "NOTICE\t1765000000\t0\tMoving on Sunday.\\nNew links follow \\\\o/\nCONTACT\thttps://t.me/me\n"]])
+        rc, out = self.run_cli("sub", "tokyo", "notice"); self.assertEqual(rc, 0, out)
+        self.assertRegex(out, r"On every device's page since 20\d\d-\d\d-\d\d:\n  Moving on Sunday\.\n  New links follow \\o/\nWhere to ask you: https://t\.me/me\n")
+        self.ssh([["vpn-sub notice$", 0, ""]]); self.assertIn("Nothing: no message and no address", self.run_cli("sub", "tokyo", "contact")[1])
+        for args, sent in ((("notice", "set", "Back at 8"), "vpn-sub notice set"), (("notice", "set", "Back at 8", "--days", "07"), "vpn-sub notice set --days 7"), (("notice", "clear"), "vpn-sub notice clear"),
+                           (("contact", "me@example.com"), "vpn-sub contact me@example.com"), (("contact", "clear"), "vpn-sub contact clear")):
+            rc, out = self.run_cli("sub", "tokyo", *args); self.assertEqual(rc, 0, out); self.assertEqual(json.loads(self.log("ssh")[-1])[2].split("/")[-1], sent)
+            self.assertNotIn("Back at 8", self.log("ssh")[-1])                  # (over stdin: not in a list of processes)
+        for bad in (("notice", "set"), ("notice", "set", " "), ("notice", "set", "a", "b"), ("notice", "set", "x", "--days", "0"), ("notice", "set", "x", "--days", "366"), ("notice", "what"), ("notice", "clear", "x"), ("contact", "a", "b")):
+            self.assertEqual(self.run_cli("sub", "tokyo", *bad)[0], 1, bad)
+        self.ssh([["grep -q", 1, ""]]); rc, out = self.run_cli("sub", "tokyo", "notice", "clear"); self.assertEqual(rc, 1); self.assertIn("server tools are too old", out)
+
+    def test_a_domain_that_skips_the_vpn(self):
+        self.server("tokyo"); self.ssh([["vpn-sub bypass", 0, "example.cn\n"]])
+        for args, sent in ((("add", "example.cn"), "add example.cn"), (("remove", "x; reboot"), "remove x\\;\\ reboot"), (("list",), "list")):
+            rc, out = self.run_cli("sub", "tokyo", "bypass", *args); self.assertEqual(rc, 0, out); self.assertNotIn("not found", out)
+            self.assertEqual(json.loads(self.log("ssh")[-1])[2].split("/")[-1], "vpn-sub bypass " + sent)
+
     def test_show_is_what_a_device_has_on_this_mac(self):
         self.server("tokyo"); rc, out = self.run_cli("show", "tokyo", "phone"); self.assertEqual(rc, 1); self.assertIn("no profiles of tokyo on this Mac yet (run: vpn-sync tokyo)", out)
         self.put(self.conf + "/tokyo.last-ip", "203.0.113.1"); d = self.home + "/Desktop/tokyo-203.0.113.1"
@@ -4021,7 +4064,7 @@ class Taken(CLI_):
               "a.action": "restart", "action": "on", "arg(ovpnPort)": "1194", "ovpnProto": "udp", "arg(wgPort)": "51821", "arg(realityPort)": "8443", "fbProto": "udp", "arg(fbPort)": "1195",
               "arg(xhPort)": "8448", "siteTyped": "www.microsoft.com", "curOVPNPort": "1194", "curOVPNProto": "udp", "curWGPort": "51820", "info.port": "22", "port": "22",
               "a.down": "20", "a.up": "5", "InternetHours(rules: rules).spec": "1-5 07:00-22:00", 'ServerText.clean(text) ?? ""': "Desk",
-              "name.trimmingCharacters(in: .whitespaces)": "Mine", "ip": "203.0.113.9", "p.rawValue": "hetzner", "provider.rawValue": "vultr"}
+              "name.trimmingCharacters(in: .whitespaces)": "Mine", "clean": "Back at 8", "c": "https://t.me/you", "ip": "203.0.113.9", "p.rawValue": "hetzner", "provider.rawValue": "vultr"}
 
     def test_every_command_line_in_the_app(self):
         """Each list of words the Mac app's code hands to vpn-sync, with an example for what it works out."""
@@ -4103,7 +4146,7 @@ class MacApp(unittest.TestCase):
         "--no-apps": (r'env\["VPNSYNC_NO_APPS"\]', "Settings → General"),
         "--no-snapshot": (r'env\["VPNSYNC_NO_SNAPSHOT"\]', "Settings → General"),
         "--url": (r"URLSession", "the app downloads a script itself and hands over the file"),
-        "--once": (r'\["watch"', "the Live view"), "--days": (r"struct Sparkline", "the charts"),
+        "--once": (r'\["watch"', "the Live view"),
         "--open": (r"activateFileViewerSelecting|NSWorkspace\.shared\.open", "Show in Finder"),
         "--qr": (r"qrCodeGenerator", "the QR code of each device"),
         "--copy": (r"NSPasteboard", "Copy on each link"),

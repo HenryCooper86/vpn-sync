@@ -477,8 +477,8 @@ class Left(unittest.TestCase):
             self.assertEqual(self.userinfo(self.report), 0)
 
 
-class DevicePage(unittest.TestCase):
-    """The device's own page, /u/TOKEN: what it used each day and hour, its last session, pause and hours."""
+class Devices(unittest.TestCase):
+    """A server with three devices' addresses and pages, for the tests below."""
     MB = 1024 ** 2
 
     @classmethod
@@ -528,6 +528,9 @@ class DevicePage(unittest.TestCase):
         head, body = r.split(b"\r\n\r\n", 1)
         return head.decode(), body.decode()
 
+
+class DevicePage(Devices):
+    """The device's own page, /u/TOKEN: what it used each day and hour, its last session, pause and hours."""
     def test_the_file_has_its_own_numbers(self):
         r = self.record("mine")
         self.assertEqual(r["days"][-1], [300 * self.MB, 20 * self.MB]); self.assertEqual(r["days"][-11], [900 * self.MB, 50 * self.MB])
@@ -625,6 +628,78 @@ class DevicePage(unittest.TestCase):
         self.assertIn('href="https://vpn.example:8446%s">Open this device&#x27;s page</a>' % self.own("mine"), page)
         self.assertNotIn("/u/" + self.tokens["mine"], page)
         self.assertNotIn("/u/", subinvite.Page("en").open("mine", "tokyo", {}, ("https://elsewhere/s/x", ""), []))
+
+
+class Notice(Devices):
+    """What the owner tells everyone, where to reach them, and the subscription's name in the app."""
+    def setUp(self): self.path = os.path.join(self.d, "notice.json")
+
+    def tearDown(self):
+        if os.path.exists(self.path): os.unlink(self.path)
+
+    def tell(self, *a, text=""):
+        r = subprocess.run([sys.executable, "-I", os.path.join(LIB, "subinvite.py"), "notice", self.path] + list(a), input=text.encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        return r.returncode, r.stdout.decode()
+
+    def test_on_the_page(self):
+        self.assertNotIn('class="note told"', self.fetch(self.own("mine"))[1])
+        self.assertEqual(self.tell("show"), (0, ""))
+        rc, out = self.tell("set", text="The server moves on <Sunday>.\n\tBack at\t9 & fine.  \n")
+        self.assertEqual(rc, 0); self.assertRegex(out, r"\ANOTICE\t[0-9]+\t0\tThe server moves on <Sunday>\.\\nBack at 9 & fine\.\n\Z")
+        for n in self.names:
+            body = self.fetch(self.own(n), lang="en")[1]
+            self.assertIn("<p>The server moves on &lt;Sunday&gt;.<br>Back at 9 &amp; fine.</p>", body); self.assertIn("From the owner, ", body)
+        self.assertIn("管理者的通知，", self.fetch(self.own("mine"), lang="zh")[1])
+        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o640)
+        self.assertEqual(self.tell("clear"), (0, "")); self.assertNotIn("Sunday", self.fetch(self.own("mine"))[1])
+
+    def test_it_ends_by_itself(self):
+        self.assertEqual(self.tell("set", "3", text="x")[0], 0)
+        r = subinvite.told(self.path)
+        self.assertEqual(r["until"], r["at"] + 3 * 86400)
+        self.assertIn("text", subinvite.told(self.path, r["until"] - 1)); self.assertEqual(subinvite.told(self.path, r["until"]), {})
+
+    def test_the_date_is_on_the_owners_clock(self):
+        self.assertIn("From the owner, 12 December<", subinvite.told_html({"text": "x", "at": self.at + 14 * 3600, "until": 0}, "en", 9 * 3600))
+        self.assertIn("管理者的通知，12月12日<", subinvite.told_html({"text": "x", "at": self.at + 14 * 3600, "until": 0}, "zh", 9 * 3600))
+
+    def test_contact(self):
+        for good, shown in (("https://t.me/alex", '<a href="https://t.me/alex" target="_blank" rel="noopener noreferrer">t.me/alex</a>'), ("alex+vpn@example.com", '<a href="mailto:alex+vpn@example.com">alex+vpn@example.com</a>')):
+            self.assertEqual(self.tell("contact", good), (0, "CONTACT\t%s\n" % good))
+            self.assertIn(shown, self.fetch(self.own("mine"))[1])
+            head = self.fetch("/s/" + self.tokens["mine"])[0]
+            self.assertEqual("support-url: " + good in head, good.startswith("https"))          # (an app opens it as a web address)
+        self.tell("set", text="hello"); self.assertEqual(self.tell("nocontact")[0], 0)
+        self.assertEqual(sorted(subinvite.told(self.path)), ["at", "text", "until"])          # (one doesn't take the other away)
+
+    def test_what_it_doesnt_take(self):
+        self.tell("set", text="stays")
+        for a, text in ((("set",), ""), (("set",), " \n "), (("set",), "x" * 501), (("set",), "a\x1bb"), (("set",), "a\u202eb"), (("set", "366"), "x"), (("set", "-1"), "x"),
+                        (("contact", "http://x.example/"), ""), (("contact", "javascript:alert(1)"), ""), (("contact", 'https://x.example/"onclick='), ""), (("contact", "https://x.example/\r\nSet-Cookie:x"), ""),
+                        (("contact", "a b@c.d"), ""), (("what",), "")):
+            self.assertEqual(self.tell(*a, text=text)[0], 64, a)
+        self.assertEqual(subinvite.told(self.path)["text"], "stays")
+        for bad in ("x", "[]", '{"text": 5, "at": 1, "until": 0}', '{"text": "x", "at": "1", "until": 0}', '{"contact": "https://x/\\r\\nA: b"}'):
+            with open(self.path, "w") as f: f.write(bad)
+            self.assertEqual(subinvite.told(self.path), {}, bad); self.assertIn(" 200 ", self.fetch(self.own("mine"))[0].split("\r\n")[0])
+
+    def test_on_the_setup_page(self):
+        token = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
+        h = hashlib.sha256(token.encode()).hexdigest()
+        subprocess.run([sys.executable, "-I", os.path.join(LIB, "subinvite.py"), "render", self.d + "/pages/%s.json" % h, "mine", "tokyo", "3600"],
+                       input=b"https://vpn.example:8446/s/" + self.tokens["mine"].encode(), check=True)
+        self.tell("set", text="Read <this> first"); self.tell("contact", "https://t.me/alex")          # (after the page was made)
+        self.assertNotIn("Read", self.fetch("/p/%s?lang=en" % token)[1])          # (the button's page says nothing)
+        body = exchange(self.port, ("POST /p/%s?lang=en HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n" % token).encode()).decode()
+        self.assertIn("<p>Read &lt;this&gt; first</p>", body); self.assertIn('href="https://t.me/alex"', body)
+
+    def test_the_apps_name_for_it(self):
+        head = self.fetch("/s/" + self.tokens["mine"])[0]
+        self.assertIn("profile-title: base64:" + base64.b64encode(b"tokyo").decode() + "\r\n", head + "\r\n")
+        self.assertIn("Content-Disposition: attachment; filename*=UTF-8''tokyo\r\n", head + "\r\n")
+        self.assertNotIn("profile-title", self.fetch("/s/" + "Z" * 43)[0])
+        self.assertEqual(dict(subinvite.titles("a \"é\r\n"))["Content-Disposition"], "attachment; filename*=UTF-8''a%20%22%C3%A9%0D%0A")
+        self.assertEqual(subinvite.titles(""), ()); self.assertEqual(subinvite.titles(None), ())
 
 
 class Clock(unittest.TestCase):

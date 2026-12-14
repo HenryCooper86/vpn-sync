@@ -212,6 +212,8 @@ final class ServerWatcher {
         // banner (Lightsail state) that's still up is out of date
         if let m = model {
             m.unreachableNotified.remove(server)
+            // the "Can't reach" card is over too (not over a command that's running, nor a sync that recovers it)
+            if m.server == server, m.status == .unreachable, !m.recovering.contains(server) { m.status = .idle }
             if let st = m.instanceStates[server], !st.isRunning, Date().timeIntervalSince(stateCheck) > 20 {
                 stateCheck = Date()
                 Task { await m.refreshInstanceState(server) }
@@ -413,6 +415,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         if m?.inWakeGrace == true { return }
         let mode = m?.notifyDevices ?? "connect"
         let key = "\(server)/\(e.device)"
+        // a connect and a disconnect each have their own cooldown: a disconnect soon after a connect is news
+        let upKey = key + "\tup", downKey = key + "\tdown"
 
         if e.connected {
             // Reconnected within the 15s disconnect grace window: absorb brief hiccup silently.
@@ -424,14 +428,14 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             sessionStart[key] = e.time
             guard mode != "off" else { return }
             let cooldown = TimeInterval(m?.notifyCooldown ?? 900)
-            let prev = lastDeviceNotify[key]
+            let prev = lastDeviceNotify[upKey]
             let ipChanged = prev != nil && e.ip != "-" && prev!.ip != "-" && prev!.ip != e.ip
             if cooldown > 0, let prev, !ipChanged, Date().timeIntervalSince(prev.time) < cooldown {
                 suppressedFlaps[key, default: 0] += 1
                 return
             }
             let skipped = suppressedFlaps.removeValue(forKey: key) ?? 0
-            lastDeviceNotify[key] = (Date(), e.ip)
+            lastDeviceNotify[upKey] = (Date(), e.ip)
             deliverDeviceBanner(e, server: server, previousIP: ipChanged ? prev?.ip : nil, duration: nil, skipped: skipped)
         } else {
             let started = sessionStart.removeValue(forKey: key) ?? m?.watchers[server]?.ovpnLive[e.device]?.since
@@ -443,12 +447,12 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                 self.pendingDisconnects.removeValue(forKey: key)
                 guard Model.shared?.watchers[server]?.isOnline(e.device) != true else { return }
                 let cooldown = TimeInterval(Model.shared?.notifyCooldown ?? 900)
-                if cooldown > 0, let prev = self.lastDeviceNotify[key], Date().timeIntervalSince(prev.time) < cooldown {
+                if cooldown > 0, let prev = self.lastDeviceNotify[downKey], Date().timeIntervalSince(prev.time) < cooldown {
                     self.suppressedFlaps[key, default: 0] += 1
                     return
                 }
                 let skipped = self.suppressedFlaps.removeValue(forKey: key) ?? 0
-                self.lastDeviceNotify[key] = (Date(), e.ip)
+                self.lastDeviceNotify[downKey] = (Date(), e.ip)
                 let dur = started.map { max(1, Int(e.time.timeIntervalSince($0))) }
                 self.deliverDeviceBanner(e, server: server, previousIP: nil, duration: dur, skipped: skipped)
             }

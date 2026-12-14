@@ -70,6 +70,25 @@ class DesktopSecretsTest {
         assertFalse(File(dir, FileSecrets.FILE).exists())
     }
 
+    /** A keyring that isn't there at start isn't "no keys": reading says it isn't answering, and it's tried again later. */
+    @Test fun aKeyringThatDoesntAnswerSaysSoAndIsTriedAgain() {
+        var now = 0L
+        var keyring: KeyringAccess? = null
+        var opened = 0
+        val s = KeyringSecrets(DesktopSecrets.Reopening({ opened++; keyring }, pause = 5_000, clock = { now }))
+        val e = assertFailsWith<SecretsUnavailable> { s.get("key.tokyo") }
+        assertEquals("The system's keyring isn't answering.", e.message)
+        assertFailsWith<SecretsUnavailable> { s.get("key.tokyo") }
+        assertEquals(1, opened, "not asked again at once")
+        keyring = FakeKeyring().also { it.items[KeyringSecrets.SERVICE to "key.tokyo"] = "pem" }
+        now = 4_999
+        assertFailsWith<SecretsUnavailable> { s.get("key.tokyo") }
+        now = 5_000
+        assertEquals("pem", s.get("key.tokyo"), "the keyring is there now")
+        assertEquals(2, opened)
+        assertEquals("fake keyring", s.where)
+    }
+
     @Test fun windowsKeepsLongValuesInParts() {
         val k = FakeKeyring()
         val s = KeyringSecrets(k, partSize = KeyringSecrets.WINDOWS_PART)

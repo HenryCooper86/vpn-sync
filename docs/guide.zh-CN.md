@@ -14,6 +14,7 @@
   - **链路质量：** 服务器最近 15 分钟里重发了多少数据包、从这里到服务器要多久得到响应，以及在这个网络上哪些 VPN 被封锁，旁边有**更改端口…**。
   - **今日按小时流量**，并指出最忙的那一小时。
   - 每日图表把进出流量分开，并画出本月按当前速度会用到的量与流量额度的对比。CPU 和内存有最近几分钟的小图。
+  - **趋势：** 本月和上月同期相比、照最近几天的速度到月底会用多少、过去半年每一天的日历、一周中每天通常用多少，以及每个月的用量和用得最多的设备。可以看所有设备、一个人或一台设备；有每月限额时，还会说明大约哪天用完。数据来自服务器保存的每日记录（约一年），所以新服务器一开始内容不多。
   - Mac 上的**导出 CSV…** 和**导出 JSON…**，iPhone 和 iPad 上的**分享 CSV**：保存每台设备今天和本月的流量、今天每小时的流量，以及服务器最近 30 天的流量。
 - **服务器状态：** CPU、内存、磁盘和负载。内存或磁盘超过 90% 时提醒。
 - **维护**（流量标签页）：服务器是否需要重启、待安装的安全更新，以及 Xray 和 sing-box 的新版本。**更新**会下载新版本、校验其校验和，用它测试你的设置，如果 VPN 没有恢复就退回旧版本。不会自动更新。服务器自带的工具比应用旧时也会提示；在那里点**更新**会替换它们，VPN 保持不变。安全更新旁边的**立即安装…**（iPhone 上是**安装…**，命令行是 `vpn-sync update <server> security`）让服务器马上获取并安装它们，不用等“安全更新”附加组件每天的那一次：不升级别的软件，也不重启服务器，但有更新的服务可能会重启。
@@ -37,7 +38,7 @@
 
 - **设备：** 在所有 VPN 上一次添加或删除一台或多台设备，会先检查名称。
 - **用量限额：** 为每台设备设置每日或每月限额，用量达到 80% 和 100% 时提醒，也可以同时暂停。还可以手动暂停：设备保持连接，不会吊销任何东西。暂停可以在下个月开始时自动解除（`vpn-sync pause <server> <device> --until-next-month`）。
-- **超额保护**（在流量额度卡片里，默认关闭）：用到服务商每月额度的 95% 时，暂停所有你没有置顶的设备，直到下个月开始。请先置顶你自己的设备。
+- **超额保护**（在流量额度卡片里，默认关闭）：用到服务商每月额度的 95% 时，暂停所有你没有置顶的设备，直到下个月开始。服务商按 UTC 计算月份，你按自己的时区，两边都进入新的月份后暂停才会解除。请先置顶你自己的设备。
 - **最后一天：** 设备可以上网的最后一天，适合访客或试用。过后设备会在所有 VPN 上暂停，直到你更改日期；不会吊销任何东西，配置文件也不变。
 - **人员：** 把设备分给一个人。这些设备合并计算，共用一个限额和最后一天，可一键暂停。设备自己的限额仍然有效。
 - **标签：** 为设备起一个自己的名字。设备的真实名称和配置文件不变。
@@ -110,7 +111,8 @@
 - 地址中带有服务器的 IP。使用静态 IP 时保持不变；否则 IP 变化后地址也会改变。开启动态 DNS 后，地址里是域名，并带有该域名的证书，不会再变。开启或关闭动态 DNS 会让每个地址变一次（新证书就位后，旧地址失效）。
 - **一次性设置链接**（Mac 上与地址在一起，iPhone 上在设备页面）：一个包含设备配置文件、二维码和所需应用的页面，支持中英文。在 1 小时到 7 天内可以打开一次，打开后保留 15 分钟。打开需要点按，因此聊天应用的预览不会用掉它。**收回**会使其失效。这个页面会判断它是在什么设备上打开的，并把那个系统的指南放在最前面。在微信、QQ、钉钉、Line、Facebook、Instagram 或 Telegram 里打开时，它会说明：这些应用的浏览器无法把配置文件交给 VPN 应用。设备上装了 Hiddify 的话，**添加到 Hiddify** 一步就能把订阅地址添加进去。各个系统用哪个应用：见[应用页面](https://vpnsync.bionicloud.net/zh/apps/)。
 - **还剩多少：** 设备有每月或每日限额、或者有最后一天时，会告诉它的应用还剩多少流量和多少天（`subscription-userinfo` 头，Hiddify、Clash 和 mihomo 类应用、v2rayN 以及基于 sing-box 的应用会显示），设置页面上也会写出来，例如“本月还剩 3.2 GB（共 10 GB），最后一天是12月31日”。算的是设备自己的限额，不是它所属人员的；数字最多晚一分钟。
-- **设备自己的页面：** 给设备使用者看的长期页面，支持中英文：是否正在使用、通过哪种 VPN（或者上次是什么时候），为什么被暂停、什么时候恢复，还剩多少，今天和本月用了多少，最近 30 天每天和今天每小时的图表，以及上网时段。上面只有这台设备在这台服务器上的用量，每分钟更新；数字过时的话会写明。设置页面上有它的链接，订阅也会把它告诉应用（`profile-web-page-url` 头，Hiddify 会显示），`vpn-sync sub <server> page DEVICE` 会显示它的地址。它有自己的密钥：只能打开这个页面，不能用 VPN。给设备换新地址（**换一个新地址…**）时，页面地址也会随之更换。
+- **设备自己的页面：** 给设备使用者看的长期页面，支持中英文：是否正在使用、通过哪种 VPN（或者上次是什么时候），为什么被暂停、什么时候恢复，还剩多少，今天和本月用了多少，最近 30 天每天和今天每小时的图表，以及上网时段。上面只有这台设备在这台服务器上的用量，每分钟更新；数字过时的话会写明。设置页面上有它的链接，订阅也会把它告诉应用（`profile-web-page-url` 头，Hiddify 会显示），`vpn-sync sub <server> page DEVICE` 会显示它的地址。它有自己的密钥：只能打开这个页面，不能用 VPN。给设备换新地址（**换一个新地址…**）时，页面地址也会随之更换。**订阅地址…** 里可以**打开**它或**拷贝链接**。
+- **给所有人留言：** Mac 上分流模式旁边的**留言…**，其他应用在服务器的 **…** 菜单里（或 `vpn-sync sub <server> notice set "周日换新地址" --days 7`）会在每台设备的页面和设置页面顶部显示一段留言，最多 500 个字符，直到你移除它，或只显示几天。**在哪里可以找你**（`vpn-sync sub <server> contact ADDRESS`）会在每个页面底部放上联系你的链接：网址或邮箱地址。如果是网址，能显示联系方式的 VPN 应用也会得到它（`support-url` 头）。有页面地址的人都能看到这两项。
 - **分流模式**（在订阅的设置里，或 `vpn-sync sub <server> routing china-direct|global|streaming|status`）：**中国直连**（和以前一样）、**全局代理**或**流媒体与 AI**。要一直直连的域名用 `vpn-sync sub <server> bypass list|add DOMAIN|remove DOMAIN|clear` 管理。
 - 服务器开启 IPv6 后，订阅也通过 IPv6 提供。
 - **一个地址包含多台服务器**需在终端操作，因为持有者也能使用那些服务器：`vpn-sync sub <server> push <device> <other server>`。
@@ -261,6 +263,8 @@ vpn-sync addon <server> hop hysteria2 on [from-to] | off
 vpn-sync addon <server> count on | off | status    Hysteria2、Shadowsocks 和 TUIC 上每台设备的流量
 vpn-sync sub <server> on --accept-tos | off | link <device> | rotate <device> | push <device> <other-server>
 vpn-sync sub <server> page <device>     设备自己的页面：用了多少、还剩多少
+vpn-sync sub <server> notice [set TEXT [--days N] | clear]    每台设备页面上的留言
+vpn-sync sub <server> contact [ADDRESS | clear]    每台设备页面上的联系方式
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 vpn-sync server add | edit | install | list | remove | rename    add and edit take --instance for Lightsail
 vpn-sync server edit <server> --provider hetzner|digitalocean|vultr|none --provider-id <id>    where it is
@@ -276,6 +280,7 @@ vpn-sync reboot <server>
 vpn-sync tui                               every command here from menus, in the terminal
 vpn-sync live <server> [--once]            who's connected and how fast, as a table that updates
 vpn-sync traffic <server> [--days N]       data a day
+vpn-sync trends <server> [device...] [--json]    本月和上月相比、平常的一周、每个月、谁用得最多
 vpn-sync show <server> <device> [--open | --qr | --copy | --import]    its profiles, QR codes and links on this Mac
 vpn-sync history [N] [--all]               the commands that were run from this Mac, and when
 vpn-sync events <server> [--notify]        a line when a device connects or leaves, a VPN stops, memory runs low
@@ -357,6 +362,7 @@ cd vpn-sync
 | 同步配置文件，或查看会有哪些变化 | 窗口顶部的状态按钮（⌘R），右键菜单里有检查；**工具 → 检查**、**同步所有服务器**、**检查所有服务器** | *服务器* → 同步、检查 | `vpn-sync`、`vpn-sync --check` |
 | 谁在线、速度多快 | “设备”和“流量”标签页 | *服务器* → 实时 | `vpn-sync live`、`watch`、`status` |
 | 每天的流量 | “流量”标签页 | *服务器* → 流量 | `vpn-sync traffic` |
+| 本月和上月相比、平常的一周、每个月 | “流量”标签页 → **趋势** | *服务器* → 趋势；*设备* → 它的趋势 | `vpn-sync trends` |
 | 添加、删除设备，更换密钥 | **+**、设备的菜单 | *服务器* → 设备、*设备* | `--add`、`--remove`、`rekey` |
 | 设备的二维码、链接和文件 | 设备卡片 | *设备* → 它的配置文件、链接和二维码 | `vpn-sync show` |
 | 限额、最后一天、上网时段、限速、暂停 | 设备的设置 | *设备* | `limit`、`expire`、`hours`、`cap`、`pause` |
@@ -369,6 +375,7 @@ cd vpn-sync
 | 附加组件 | VPN 旁边的 **+** | *服务器* → 附加组件 | `vpn-sync addon` |
 | 订阅地址、设置链接、多台服务器共用一个地址 | **订阅地址…** | *设备* → 它的地址、把它加到另一台服务器上的地址里… | `vpn-sync sub` |
 | 订阅的分流模式 | 订阅的设置 | *服务器* → 订阅分流模式… | `sub routing`、`sub bypass` |
+| 设备自己的页面；所有页面上的留言和联系方式 | **订阅地址…** → 打开、拷贝链接、**留言…** | *设备* → 它自己的页面；*服务器* → 订阅 | `sub page`、`sub notice`、`sub contact` |
 | 为来访的人创建设备；自动清理访客 | 设备的 **…** 菜单里的**访客通行证…**；**工具 → 安全审计…** | *设备* → 设为访客通行证；*服务器* → 访客通行证自动清理… | `guest`、`guest-cleanup` |
 | 安全审计、安全加固 | **工具 → 安全审计…** | *服务器* → 安全检查… | `vpn-sync audit`、`audit --harden` |
 | 更新：服务器工具、Xray、sing-box，或全部一起 | “流量”标签页 → **维护** | *服务器* → 更新 | `vpn-sync update` |
@@ -388,8 +395,8 @@ cd vpn-sync
 | Tab 补全 | **工具 → 为 zsh 设置 Tab 补全** | 为 zsh 设置补全 | `vpn-sync completion install` |
 | 命令本身 | **工具 → 命令参考…** | 所有命令 | `vpn-sync help` |
 | 停止、启动、重启服务器；静态 IP；控制台 | **电源** | *服务器* → Lightsail | `vpn-sync aws`、`reboot` |
-| 在 Hetzner、DigitalOcean 或 Vultr 上做同样的事；它的防火墙 | 暂无：随应用的云服务商界面一起提供 | *服务器* → 云 | `vpn-sync cloud` |
-| 服务商的令牌，以及它能碰到的服务器 | 暂无 | 云令牌 | `vpn-sync cloud token`、`cloud list` |
+| 在 Hetzner、DigitalOcean 或 Vultr 上做同样的事；它的防火墙 | **电源**和**端口** | *服务器* → 云 | `vpn-sync cloud` |
+| 服务商的令牌，以及它能碰到的服务器 | **设置 → 云服务**；**管理服务器…** → 编辑… 里的列表 | 云令牌 | `vpn-sync cloud token`、`cloud list` |
 | 检查整套配置 | **工具 → 检查设置…** | 体检 | `vpn-sync doctor` |
 | 有没有更新的 VPN Sync | **设置 → 通用**和服务器的**维护**卡片，其中有**发布页面**；**检查新版本**可将其关闭 | 有新版本吗？ | `vpn-sync version --latest` |
 | 运行过哪些命令 | **工具 → 命令历史…** | 历史记录 | `vpn-sync history` |

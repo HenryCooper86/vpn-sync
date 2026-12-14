@@ -191,6 +191,38 @@ class StoreServersTest : StoreTest() {
         assertFailsWith<StoreError.NoKey> { store().exportBundle(listOf("Oregon"), false, false, pass) }
     }
 
+    /** The iPhone takes OpenSSH Ed25519 keys only, and refuses a whole file for one other key. */
+    @Test fun anExportCarriesKeysTheIPhoneReads() = storeTest {
+        val s = store()
+        val ppk = TestKeys.res("ed25519.ppk")
+        s.importExported(listOf(exported("Tokyo").copy(key = ppk), exported("Oregon", host = "203.0.113.2").copy(key = TestKeys.res("rsa-pem")),
+            exported("Osaka", host = "203.0.113.3")))
+        check("a PuTTY Ed25519 key works", s.keyWorksOnIPhone("Tokyo"), true)
+        check("an RSA one doesn't", s.keyWorksOnIPhone("Oregon"), false)
+        check("an OpenSSH one does", s.keyWorksOnIPhone("Osaka"), true)
+        val pass = s.newPassphrase()
+        val p = ServerBundle.open(s.exportBundle(listOf("Tokyo", "Oregon", "Osaka"), false, false, pass), pass)
+        val keys = p.servers.associate { it.name to it.key }
+        assertTrue(keys["Tokyo"]!!.startsWith("-----BEGIN OPENSSH PRIVATE KEY-----"), "rewritten for the iPhone")
+        check("the same key", local.vpnsync.ssh.OpenSSHKey.parse(keys["Tokyo"]!!).publicKeyLine, TestKeys.res("ed25519.ppk.pub").trim())
+        check("an OpenSSH key as it was", keys["Osaka"], TestKeys.clientPEM)
+        check("RSA as it was", keys["Oregon"], TestKeys.res("rsa-pem"))
+    }
+
+    /** A keyring that doesn't answer isn't a key that is missing: the key says so, and what screens ask often stays quiet. */
+    @Test fun aKeyringThatDoesntAnswerIsNotAMissingKey() {
+        val down = object : local.vpnsync.platform.Secrets {
+            override fun get(account: String): String? = throw local.vpnsync.platform.SecretsUnavailable()
+            override fun set(account: String, value: String) = throw local.vpnsync.platform.SecretsUnavailable()
+            override fun remove(account: String) {}
+            override val where = "none"
+        }
+        val k = Keychain(down)
+        assertEquals("The system's keyring isn't answering.", assertFailsWith<local.vpnsync.platform.SecretsUnavailable> { k.key("Tokyo") }.message)
+        assertNull(k.token(CloudProvider.hetzner))
+        assertNull(k.aws())
+    }
+
     @Test fun tokensAndKeysCanBeRemoved() = storeTest {
         val s = store()
         s.importExported(listOf(exported("Tokyo", region = "ap-northeast-1", instance = "i-1"), exported("Helsinki", host = "203.0.113.3", provider = "hetzner", providerID = "7")),

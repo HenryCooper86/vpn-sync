@@ -21,16 +21,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import local.vpnsync.Strings
 import local.vpnsync.model.GuestPass
 import local.vpnsync.model.Profiles
 import local.vpnsync.model.ServerDay
+import local.vpnsync.model.SSHError
 import local.vpnsync.model.SetupLink
 import local.vpnsync.model.StoreError
 import local.vpnsync.model.Subscription
 import local.vpnsync.model.abbreviatedDateTime
+import local.vpnsync.model.answerLost
 import local.vpnsync.model.localizedStandardCompare
 import local.vpnsync.model.reason
 import local.vpnsync.model.shellQuoted
@@ -59,6 +60,8 @@ import local.vpnsync.ui.relative
 class DeviceSubscription {
     var state by mutableStateOf<Subscription?>(null); private set
     var address by mutableStateOf<String?>(null); private set
+    /** The device's own page: what it used and has left, for whoever uses it. Its secret opens the page, not the VPN. */
+    var page by mutableStateOf<String?>(null); private set
     var note by mutableStateOf<String?>(null); private set
     var loading by mutableStateOf(false); private set
 
@@ -89,8 +92,12 @@ class DeviceSubscription {
     private suspend fun fetch(what: String, device: String, server: String, store: Store) {
         val r = store.run(server, "/usr/local/sbin/vpn-sub $what ${shellQuoted(device)}", timeout = 60)
         val a = if (r.code == 0) Subscription.address(r.text) else null
-        if (a != null) address = a
-        else if (r.code == Subscription.noLinks) { address = null; note = Subscription.noLinksText(device, server) }
+        if (a != null) {
+            // (a new address has a new page; older tools have no page, and the address is there all the same)
+            address = a; page = null
+            page = attempt { store.newTool(server, "vpn-sub", "page", shellQuoted(device), timeout = 60) }?.let { Subscription.page(it) }
+        }
+        else if (r.code == Subscription.noLinks) { address = null; page = null; note = Subscription.noLinksText(device, server) }
         else note = r.reason("vpn-sub")
     }
 }
@@ -115,6 +122,7 @@ internal fun SubscriptionSection(store: Store, sub: DeviceSubscription, server: 
                     if (store.canShareText) IconAction("square.and.arrow.up", tr("Share the subscription address")) { store.shareText(address) }
                 }
             }
+            sub.page?.let { page -> row { PageRow(store, page) } }
             row {
                 ActionRow(tr("New Address…"), "arrow.triangle.2.circlepath", enabled = !sub.loading) {
                     sheets.confirm(
@@ -127,6 +135,22 @@ internal fun SubscriptionSection(store: Store, sub: DeviceSubscription, server: 
         }
         sub.state?.certificateProblem(store.clock())?.let { p -> row { NoteRow(p, palette.warning) } }
         sub.note?.let { n -> row { NoteRow(n) } }
+    }
+}
+
+/** The device's own page: open it, copy its link, share it. */
+@Composable
+private fun PageRow(store: Store, page: String) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LucideIcon("file-text", size = 20.dp, tint = MaterialTheme.colorScheme.primary)
+            Text(tr("Its own page shows what it used and has left."), fontSize = 14.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            IconAction("external-link", tr("Open the device's page")) { store.platform.openUrl(page) }
+            IconAction("doc.on.doc", tr("Copy the link to the device's page")) { store.copySecret(page, tr("Copied")) }
+            if (store.canShareText) IconAction("square.and.arrow.up", tr("Share the link to the device's page")) { store.shareText(page) }
+        }
     }
 }
 
@@ -284,28 +308,34 @@ internal class GuestPassModel(val sheets: Sheets, val store: Store, val server: 
         error = null
         try {
             stepText = tr("Creating %@…", dev)
-            store.tool(server, "/usr/local/sbin/vpn-add-client ${shellQuoted(dev)}", timeout = 140)
-            // a guest pass, which guest cleanup may remove (older servers don't know it)
-            attempt { store.newTool(server, "vpn-usage", "guest", shellQuoted(dev), timeout = 30) }
-            val notes = mutableListOf<String>()
-            stepText = tr("Setting last day…")
-            val tz = ZoneId.systemDefault().id
-            try { store.newTool(server, "vpn-usage", "expire", "${shellQuoted(dev)} ${GuestPass.lastDay(days, store.clock())} --tz ${shellQuoted(tz)}", timeout = 30) }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { notes += said(e) }
-            if (capGB > 0) {
-                stepText = tr("Setting data cap…")
-                try { store.newTool(server, "vpn-usage", "limit", "${shellQuoted(dev)} --monthly ${capGB}G --pause --tz ${shellQuoted(tz)}", timeout = 30) }
-                catch (e: CancellationException) { throw e } catch (e: Exception) { notes += said(e) }
+            live.refreshDevices()             // made elsewhere meanwhile: that one isn't this guest's
+            if (problem != null) return
+            try {
+                store.tool(server, "/usr/local/sbin/vpn-add-client ${shellQuoted(dev)}", timeout = 140)
+                created = dev
+                finish(dev, GuestRule.entries)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (created != null) throw e
+                // with its answer lost, the device may be there all the same: the server says so once it's done with it
+                if (answerLost(e)) store.waitForTools(server, 60)
+                val read = live.refreshDevices()
+                if (live.allDevices.none { it.name == dev }) {
+                    error = if (answerLost(e) && !read) tr("%@ %@ may have been made on %@ all the same: check its devices in VPN Sync before trying again.", said(e), dev, server) else said(e)
+                    return
+                }
+                created = dev
+                if (answerLost(e)) finish(dev, GuestRule.entries)
+                else {          // one of its VPNs failed: whether to keep it is yours to say
+                    missing = GuestRule.entries.filter { it != GuestRule.Cap || capGB > 0 }
+                    error = said(e)
+                }
             }
-            stepText = tr("Making setup link…")
-            val link = attempt { store.newTool(server, "vpn-sub", "invite", "${shellQuoted(dev)} --hours 24", timeout = 60) }?.let { SetupLink.address(it) }
-            live.refreshDevices()
-            live.refreshUsage()
             working = false
             // the link is shown now and not again: the result opens even if the form was closed meanwhile
-            val expires = lastDay + (if (capGB > 0) tr(" · %lld GB cap", capGB) else "")
             if (sheets.isTop(me)) sheets.close(me)
-            sheets.show(tr("Guest Pass")) { GuestPassResult(store, dev, expires, link, notes.joinToString(" ").ifEmpty { null }) }
+            resultSheet = sheets.show(tr("Guest Pass")) { GuestPassResult(this@GuestPassModel) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -314,6 +344,93 @@ internal class GuestPassModel(val sheets: Sheets, val store: Store, val server: 
             working = false
         }
     }
+
+    /**
+     * The last day, the cap and the mark, then the setup link for a guest that has its limits. What the server has
+     * counts, not the answer that didn't come: [missing] is what it still lacks.
+     */
+    suspend fun finish(dev: String, rules: List<GuestRule>) {
+        working = true; error = null
+        try {
+            val r = store.setGuestRules(server, dev, rules, days, capGB) { stepText = if (it == GuestRule.Cap) tr("Setting data cap…") else tr("Setting last day…") }
+            live.refreshDevices()
+            live.refreshUsage()
+            val u = live.usage
+            missing = r.first.filter {
+                when (it) {
+                    GuestRule.LastDay -> u?.expiry?.get(dev) != GuestPass.lastDay(days, store.clock())
+                    GuestRule.Cap -> u?.limits?.get(dev)?.let { l -> l.monthly == capGB.toLong() shl 30 && l.pauses } != true
+                    GuestRule.Mark -> true
+                }
+            }
+            error = if (missing.isEmpty()) null else r.second
+            if (GuestRule.LastDay !in missing && GuestRule.Cap !in missing) {
+                stepText = tr("Making setup link…")
+                link = attempt { store.newTool(server, "vpn-sub", "invite", "${shellQuoted(dev)} --hours 24", timeout = 60) }?.let { SetupLink.address(it) }
+            }
+        } finally { working = false }
+    }
+
+    /** Takes the half-made guest back. */
+    fun removeIt() {
+        val dev = created ?: return
+        working = true
+        store.launchWork { try { if (live.remove(listOf(dev))) sheets.close(resultSheet) } finally { working = false } }
+    }
+
+    var created by mutableStateOf<String?>(null)
+    var missing by mutableStateOf<List<GuestRule>>(emptyList())
+    var link by mutableStateOf<String?>(null)
+    var resultSheet: Sheet? = null
+}
+
+/** What makes a device a guest's: its last day, its data cap, and the mark that guest cleanup goes by. */
+internal enum class GuestRule {
+    LastDay, Cap, Mark;
+
+    /** What it means that it's missing. */
+    val missing: String get() = when (this) {
+        LastDay -> tr("It has no last day: its internet doesn't end by itself.")
+        Cap -> tr("It has no data cap.")
+        Mark -> tr("It isn't marked as a guest pass, so cleaning up expired guests leaves it there.")
+    }
+}
+
+/**
+ * Sets them on a guest's new device. What fails is tried once more (a connection that was gone is dialled again by the
+ * store). Gives what is still missing then, and why.
+ */
+internal suspend fun Store.setGuestRules(
+    server: String, dev: String, rules: List<GuestRule>, days: Int, capGB: Int, step: (GuestRule) -> Unit = {},
+): Pair<List<GuestRule>, String?> {
+    var left = rules.filter { it != GuestRule.Cap || capGB > 0 }
+    var why: String? = null
+    for (again in listOf(false, true)) {
+        if (left.isEmpty()) break
+        why = null
+        val failed = mutableListOf<GuestRule>()
+        var unreachable = false
+        for (r in left) {
+            if (unreachable) { failed += r; continue }
+            step(r)
+            try {
+                when (r) {
+                    GuestRule.LastDay -> newTool(server, "vpn-usage", "expire", "${shellQuoted(dev)} ${GuestPass.lastDay(days, clock())}${timeZoneArg()}", timeout = 30)
+                    GuestRule.Cap -> newTool(server, "vpn-usage", "limit", "${shellQuoted(dev)} --monthly ${capGB}G --action pause${timeZoneArg()}", timeout = 30)
+                    GuestRule.Mark -> newTool(server, "vpn-usage", "guest", shellQuoted(dev), timeout = 30)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // (older servers don't know the mark, nor the cleanup that goes by it)
+                if (r == GuestRule.Mark && e.message == toolsTooOld(server)) continue
+                failed += r; why = why ?: said(e)
+                unreachable = e is SSHError.Closed
+            }
+        }
+        left = failed
+    }
+    return left to (if (left.isEmpty()) null else why)
 }
 
 @Composable
@@ -335,26 +452,44 @@ private fun GuestPassForm(m: GuestPassModel) {
 }
 
 @Composable
-private fun GuestPassResult(store: Store, dev: String, expires: String, link: String?, notes: String?) {
+private fun GuestPassResult(m: GuestPassModel) {
+    val dev = m.created ?: return
+    val link = m.link
     Column {
-        FormSection {
-            row {
-                Row(RowPadding.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LucideIcon("checkmark.circle.fill", size = 20.dp, tint = palette.online)
-                    Text(tr("%@ is ready", dev), fontSize = 16.sp, color = palette.online)
+        if (m.missing.isEmpty()) {
+            FormSection {
+                row {
+                    Row(RowPadding.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LucideIcon("checkmark.circle.fill", size = 20.dp, tint = palette.online)
+                        Text(tr("%@ is ready", dev), fontSize = 16.sp, color = palette.online)
+                    }
                 }
+                val expires = m.lastDay + (if (m.capGB > 0) tr(" · %lld GB cap", m.capGB) else "")
+                row { NoteRow(tr("Expires after %@.", expires)) }
             }
-            row { NoteRow(tr("Expires after %@.", expires)) }
+        } else {
+            FormSection {
+                row {
+                    Row(RowPadding.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LucideIcon("exclamationmark.triangle.fill", size = 20.dp, tint = palette.warning)
+                        Text(tr("%@ was made, but isn't set up as a guest", dev), fontSize = 16.sp, color = palette.warning)
+                    }
+                }
+                m.missing.forEach { row { NoteRow(it.missing) } }
+                m.error?.let { row { NoteRow(it) } }
+                if (m.working) row { ProgressRow(m.stepText) }
+                row { ActionRow(tr("Set Again"), "arrow.clockwise", enabled = !m.working) { m.store.launchWork { m.finish(dev, m.missing) } } }
+                row { ActionRow(tr("Remove %@", dev), "trash", destructive = true, enabled = !m.working) { m.removeIt() } }
+            }
         }
         if (link != null) {
             Spacer(Modifier.padding(top = 2.dp))
             Text(tr("One-Time Setup Link"), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp, top = 14.dp, bottom = 6.dp))
-            LinkRows(store, link, tr("Copy Setup Link"), tr("Setup link copied"))
-        } else {
+            LinkRows(m.store, link, tr("Copy Setup Link"), tr("Setup link copied"))
+        } else if (m.missing.isEmpty()) {
             FormSection { row { NoteRow(tr("Open %@ from the Devices list to share its WireGuard QR code or turn on Subscriptions for one-time setup links.", dev)) } }
         }
-        if (notes != null) FormSection { row { NoteRow(notes, palette.warning) } }
     }
 }
 

@@ -5,6 +5,7 @@ package local.vpnsync.platform
 
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
+import local.vpnsync.tr
 
 /** Settings and small cached data (the iPhone's UserDefaults). Not for secrets. */
 interface Prefs {
@@ -19,6 +20,11 @@ interface Prefs {
     fun setBool(key: String, value: Boolean?) = setString(key, value?.toString())
     fun double(key: String): Double? = string(key)?.toDoubleOrNull()
     fun setDouble(key: String, value: Double?) = setString(key, value?.toString())
+}
+
+/** The store the secrets are in can't be reached now (a desktop keyring that doesn't answer): not that they're missing. */
+class SecretsUnavailable : IllegalStateException() {
+    override val message: String get() = tr("The system's keyring isn't answering.")
 }
 
 /**
