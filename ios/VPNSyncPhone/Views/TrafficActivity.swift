@@ -21,6 +21,7 @@ struct TrafficSection: View {
             if let t = live.totals { totalsCard(t) }
             hourlyCard
             perDevice
+            TrendsCard(live: live)
             if !live.days.isEmpty { perDay }
             exportCard
         }
@@ -184,9 +185,9 @@ struct TrafficSection: View {
                     }
                 }
                 .chartYAxis {
-                    AxisMarks(values: .automatic(desiredCount: 3)) { v in
+                    AxisMarks(values: byteTicks(Double(peak?.total ?? 0))) { v in
                         AxisGridLine().foregroundStyle(.secondary.opacity(0.15))
-                        AxisValueLabel { if let b = v.as(Int64.self) { Text(formatBytes(b)).font(.caption2) } }
+                        AxisValueLabel { if let b = v.as(Double.self) { Text(formatBytes(Int64(b))).font(.caption2) } }
                     }
                 }
                 .frame(height: 110)
@@ -388,9 +389,9 @@ struct TrafficSection: View {
                 }
             }
             .chartXSelection(value: $selectedDay)
-            .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) { v in
+            .chartYAxis { AxisMarks(values: byteTicks(max(live.days.map { Double($0.total) }.max() ?? 0, budget ?? 0))) { v in
                 AxisGridLine().foregroundStyle(.secondary.opacity(0.15))
-                AxisValueLabel { if let b = v.as(Int64.self) { Text(formatBytes(b)).font(.caption2) } }
+                AxisValueLabel { if let b = v.as(Double.self) { Text(formatBytes(Int64(b))).font(.caption2) } }
             } }
             .frame(height: 140)
         }

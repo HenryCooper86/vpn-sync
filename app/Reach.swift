@@ -38,9 +38,37 @@ extension Model {
         reachLog(s).append(r) { self.reachStopped(s, $0) }     // for the 24-hour report
         if let network, network != r.network {
             // another network: what was silent on the old one says nothing about this one
-            reachMisses[s] = nil; reachLastMiss[s] = nil; reachAlerted[s] = nil; reachNotified[s] = nil
+            reachMisses[s] = nil; reachLastMiss[s] = nil; reachAlerted[s] = nil; reachDismissed[s] = nil; reachNotified[s] = nil
         }
         alertReach(s, r)
+    }
+
+    /// After a sleep or a change of network, vpn-sync's shared SSH connections (ControlMaster sockets in
+    /// /tmp/vpnsync-UID) may be dead but still in use: the next command waits about 40 s for the keepalive to give up,
+    /// and the live view keeps its old numbers as "Live". They take nothing new from here on (`ssh -O stop`: what runs
+    /// on one, from here or a terminal, goes on to its end), so the next command connects anew, and so do the watchers.
+    func resetSharedConnections() async {
+        guard !resettingConnections else { return }
+        resettingConnections = true; defer { resettingConnections = false }
+        let left = await Task.detached { Self.leaveSharedSockets() }.value
+        Log.live.info("shared connections left: \(left, privacy: .public)")
+        for s in Array(watchers.keys) { restartWatcher(s) }
+    }
+
+    nonisolated private static func leaveSharedSockets() -> Int {
+        let dir = "/tmp/vpnsync-\(getuid())"
+        let fm = FileManager.default
+        var n = 0
+        for name in (try? fm.contentsOfDirectory(atPath: dir)) ?? [] {
+            let path = "\(dir)/\(name)"
+            guard (try? fm.attributesOfItem(atPath: path))?[.type] as? FileAttributeType == .typeSocket else { continue }
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+            p.arguments = ["-F", "/dev/null", "-O", "stop", "-o", "ControlPath=\(path)", "vpn-sync"]
+            p.standardInput = FileHandle.nullDevice; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+            if (try? p.run()) != nil { p.waitUntilExit(); n += 1 }
+        }
+        return n
     }
 
     /// Stopped VPNs don't count as blocked.
@@ -59,14 +87,22 @@ extension Model {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
+            // the kind of network, not the VPN tunnels on top of it (a VPN switching on isn't a new network)
+            let key = path.availableInterfaces.filter { $0.type != .other && $0.type != .loopback }
+                .map { "\($0.type):\($0.name)" }.sorted().joined(separator: ",")
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.networkOnline = online
                 self.pathCheckTask?.cancel()
-                guard online else { return }
+                // (offline in between, as between two Wi-Fi networks on the same interface, counts as another one)
+                guard online else { self.lastPathKey = ""; return }
+                // (kept until it's done: the next update, of the same network, cancels this one's wait)
+                if self.lastPathKey != nil && self.lastPathKey != key { self.networkMoved = true }
+                self.lastPathKey = key
                 self.pathCheckTask = Task { @MainActor [weak self] in
                     // Debounce rapid network/VPN toggles so we only probe once the route settles.
                     try? await Task.sleep(nanoseconds: 6_000_000_000)
+                    if let self, self.networkMoved, !Task.isCancelled, self.networkOnline { self.networkMoved = false; await self.resetSharedConnections() }
                     guard let self, !Task.isCancelled, self.networkOnline, !self.inWakeGrace else { return }
                     for s in self.servers { await self.checkReach(s) }
                 }
@@ -109,8 +145,11 @@ extension Model {
         reachMisses[s] = counts
         reachLastMiss[s] = lastMiss
         let blocked = Set(counts.filter { $0.value >= 2 }.keys)
-        let before = reachAlerted[s] ?? []
-        reachAlerted[s] = blocked
+        // a closed banner stays closed until its port answers again (or the network changes)
+        let dismissed = (reachDismissed[s] ?? []).intersection(blocked)
+        reachDismissed[s] = dismissed
+        let before = (reachAlerted[s] ?? []).union(dismissed)
+        reachAlerted[s] = blocked.subtracting(dismissed)
         // "answers again" is only for a "doesn't answer" the user was shown
         var shown = (reachNotified[s] ?? []).intersection(blocked.union(r.probes.filter { $0.result.ok }.map(\.id)))
         guard notify, networkOnline, !inWakeGrace else { reachNotified[s] = shown; return }
@@ -236,7 +275,7 @@ struct ReachBanner: View {
                 }
                 Spacer()
                 Button("Check Again") { Task { await m.checkReach(server) } }
-                CloseNoticeButton { m.reachAlerted[server] = nil }
+                CloseNoticeButton { m.reachDismissed[server, default: []].formUnion(m.reachAlerted[server] ?? []); m.reachAlerted[server] = nil }
             }
             .padding(12)
             .glassPanel(16)

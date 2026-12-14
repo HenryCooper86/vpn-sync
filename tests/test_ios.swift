@@ -43,6 +43,11 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("nothing answered, wrapped", PortMemory.silence(NotSent(error: SSHError.timeout)), true)
         check("refused", PortMemory.silence(POSIXError(.ECONNREFUSED)), true)
         check("cancelled, wrapped", PortMemory.silence(NotSent(error: CancellationError())), false)
+
+        // a change whose answer was lost may be done: only that is looked up on the server before anything is said
+        check("sent, and no answer", [SSHError.timeout, SSHError.closed, POSIXError(.ECONNRESET)].map(answerLost), [true, true, true])
+        check("never sent", [NotSent(error: SSHError.closed), NotSent(error: SSHError.timeout), CancellationError()].map(answerLost), [false, false, false])
+        check("the server said no", [StoreError.failed("busy"), SSHError.command(1, "x"), SSHError.authFailed].map(answerLost), [false, false, false])
     }
 
     /// What it keeps in UserDefaults, per server and network.
@@ -400,6 +405,10 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("a usage report", [usage.code == 0, UsageState.parse(usage.text) != nil], [true, true])
         check("the device list", DeviceInfo.parse(run("Tokyo", "/usr/local/sbin/vpn-export-profiles --list")).count, DemoData.server("Tokyo")!.devices.count)
         check("an unknown server has none", DeviceInfo.parse(run("Nowhere", "/usr/local/sbin/vpn-export-profiles --list")).isEmpty, true)
+        let all = UsageHistory.parse(run("Tokyo", "sudo -n /usr/local/sbin/vpn-usage history")), ofOne = UsageHistory.parse(run("Tokyo", "sudo -n /usr/local/sbin/vpn-usage history 'work-laptop'"))
+        check("trends of everything and of one device", [(all?.monthSoFar ?? 0) > (ofOne?.monthSoFar ?? 0), (ofOne?.monthSoFar ?? 0) > 0], [true, true])
+        check("a device's own page", Subscription.page(in: run("Tokyo", "/usr/local/sbin/vpn-sub page 'ipad'"))?.hasPrefix("https://"), true)
+        check("the message on the pages", PageNotice.parse(run("Tokyo", "/usr/local/sbin/vpn-sub notice")).text.isEmpty, false)
         check("an unknown command just succeeds", [DemoAnswers.run("Tokyo", "/usr/local/sbin/vpn-nothing x").code == 0, run("Tokyo", "/usr/local/sbin/vpn-nothing x").isEmpty], [true, true])
         check("a snapshot", onlineLabels(run("Tokyo", "/usr/local/sbin/vpn-status"), labels: [:]) != nil, true)
         check("an unknown server's address", ProfileCheck.endpoint(run("Nowhere", "vpn-endpoint-sync --dry-run")).ip, "198.51.100.1")

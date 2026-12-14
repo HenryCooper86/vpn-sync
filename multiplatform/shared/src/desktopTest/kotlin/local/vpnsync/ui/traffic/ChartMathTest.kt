@@ -11,20 +11,17 @@ import local.vpnsync.model.DayTraffic
 import local.vpnsync.model.DeviceUsage
 import local.vpnsync.model.HourTraffic
 import local.vpnsync.model.UsageState
+import local.vpnsync.model.byteTicks
 
 class ChartMathTest {
     private val mb = 1024.0 * 1024
 
-    @Test fun niceTopRoundsUpInTheBinaryUnit() {
-        assertEquals(1024.0, niceBytesTop(0.0))
-        assertEquals(1024.0, niceBytesTop(900.0))
-        assertEquals(120 * mb, niceBytesTop(108.8 * mb), 1.0)
-        assertEquals(100 * mb, niceBytesTop(100 * mb), 1.0)
-        assertEquals(5 * 1024 * mb, niceBytesTop(4.2 * 1024 * mb), 1.0)
-        assertEquals(60 * mb, niceBytesTop(50.5 * mb), 1.0)
-        // never below the data
-        for (v in listOf(1500.0, 20_000.0, 3.3 * mb, 777.0 * mb, 12.1 * 1024 * mb)) assertTrue(niceBytesTop(v) >= v, "$v")
-        assertEquals(listOf(0.0, 60 * mb, 120 * mb), byteTicks(120 * mb))
+    @Test fun theTopIsTheLargestBarOrTheHighestLine() {
+        assertEquals(1024.0, bytesTop(0.0))
+        assertEquals(1024.0, bytesTop(900.0))
+        assertEquals(108.8 * mb, bytesTop(108.8 * mb), 1.0)
+        // never below the data, nor below a line
+        for (v in listOf(1500.0, 20_000.0, 3.3 * mb, 777.0 * mb, 12.1 * 1024 * mb)) assertTrue(bytesTop(v) >= v && bytesTop(v) >= byteTicks(v).last(), "$v")
     }
 
     @Test fun timeMarksAreEveryFiveMinutes() {

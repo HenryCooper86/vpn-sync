@@ -19,7 +19,7 @@ struct FleetSheet: View {
         }
     }
     private var ranked: [ServerRank] {
-        ServerRank.rank(m.servers.map { ($0, m.reach[$0]) })
+        ServerRank.rank(m.servers.map { ($0, m.reach[$0]) }, stopped: m.reachStopped)
     }
     private var bestServer: ServerRank? {
         ranked.first { $0.reachable && $0.openVPNs > 0 } ?? ranked.first { $0.reachable }

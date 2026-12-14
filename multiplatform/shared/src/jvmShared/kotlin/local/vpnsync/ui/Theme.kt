@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.Color
 class Palette(val dark: Boolean) {
     val online = Color(0xFF1CB07A)
     val other = Color(0xFFA68CFA)
+    /** The server's traffic per day, and with it the trends (violet). */
+    val daily = if (dark) Color(0xFF9085E9) else Color(0xFF6250D6)
     val download = if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)
     val upload = if (dark) Color(0xFFFF9F0A) else Color(0xFFFF9500)
     val warning = if (dark) Color(0xFFFF9F0A) else Color(0xFFFF9500)

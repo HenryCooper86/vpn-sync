@@ -227,6 +227,8 @@ struct DeviceSheet: View {
     @State private var lostDevice = false
     @State private var rekeying = false
     @State private var problem: String?
+    /// Only when that's certain: the keys are still the old ones.
+    @State private var notReplaced = false
     @StateObject private var sub = DeviceSubscription()
     @StateObject private var setup = DeviceSetupLink()
 
@@ -280,7 +282,7 @@ struct DeviceSheet: View {
             .sheet(isPresented: $editingLastDay) { LastDaySheet(server: server, target: .device(n), live: live) }
             .sheet(item: $editing) { DeviceRuleSheet(rule: $0, server: server, device: n, live: live) }
             .sheet(isPresented: $lostDevice) { LostDeviceSheet(server: server, device: n, live: live) }
-            .alert("The keys weren't replaced", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            .alert(notReplaced ? String(localized: "The keys weren't replaced") : String(localized: "Replace Keys"), isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: { Text(problem ?? "") }
             .fullScreenCover(item: Binding(get: { qr.map(QRText.init) }, set: { qr = $0?.text })) { QRView(name: n, text: $0.text) }
@@ -295,7 +297,7 @@ struct DeviceSheet: View {
             .task { openRequestedRule() }
             // the files are deleted in the background (they hold private keys)
             .onChange(of: phase == .active && !store.locked) { _, ready in
-                if ready, !loadingFiles, !files.allSatisfy({ FileManager.default.fileExists(atPath: $0.url.path) }) || files.isEmpty { Task { await loadFiles() } }
+                if ready, !rekeying, !loadingFiles, !files.allSatisfy({ FileManager.default.fileExists(atPath: $0.url.path) }) || files.isEmpty { Task { await loadFiles() } }
             }
             .onChange(of: store.pendingImport) { _, d in if d != nil { editingLimit = false; editingLastDay = false; editing = nil; qr = nil } }
             .onDisappear { Profiles.clear() }
@@ -331,6 +333,7 @@ struct DeviceSheet: View {
         Section("Data") {
             LabeledContent("Today", value: formatBytes(u.today))
             LabeledContent("This month", value: formatBytes(u.month))
+            NavigationLink { DeviceTrendsView(device: n, live: live) } label: { Label("Trends", systemImage: "chart.bar.xaxis") }
             if let limit {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(limit.summary).font(.subheadline)
@@ -403,7 +406,7 @@ struct DeviceSheet: View {
 
     private func setPaused(_ pause: Bool) {
         busy = true
-        Task {
+        store.change {
             defer { busy = false }
             await live.setPaused(device.name, pause)
         }
@@ -411,29 +414,36 @@ struct DeviceSheet: View {
 
     private func clearLimit() {
         busy = true
-        Task {
+        store.change {
             defer { busy = false }
             do {
                 _ = try await store.newTool(server, "vpn-usage", "limit", "\(shellQuoted(device.name)) --clear")
                 await live.refreshUsage()
                 store.show(String(localized: "\(live.title(device.name)) has no usage limit now."))
-            } catch { store.show(error.localizedDescription) }
+            } catch {
+                if answerLost(error) { await live.refreshUsage() }
+                store.show(error.localizedDescription)
+            }
         }
     }
 
     private func rekey() {
         rekeying = true
-        Task {
+        store.change {
             defer { rekeying = false }
             do {
                 _ = try await store.newTool(server, "vpn-rekey", shellQuoted(device.name), timeout: 180)
                 store.show(String(localized: "\(live.title(device.name)) has new keys. Give it its new profile."))
-            } catch { problem = error.localizedDescription }
+            } catch {
+                notReplaced = error is NotSent
+                problem = await store.rekeyProblem(error, live.title(device.name), on: server)
+            }
             // what's there now, whichever way it went
             await live.refreshDevices()
             await live.refreshUsage()
             files = []
-            await loadFiles()
+            // (no keys in files while the app is locked or in the background: they're fetched when it's back)
+            if !store.locked, UIApplication.shared.applicationState != .background { await loadFiles() }
             await sub.load(device.name, server: server, store: store)
             if sub.state?.on == true { await setup.load(device.name, server: server, store: store) }
         }
@@ -450,10 +460,20 @@ struct DeviceSheet: View {
 
     private func remove() {
         busy = true
-        Task {
+        store.change {
             defer { busy = false }
             if await live.remove([device.name]) { dismiss() }
         }
+    }
+}
+
+extension Store {
+    /// What to say when vpn-rekey failed. It goes through to the end whoever still listens, so with its answer lost
+    /// nobody knows yet what became of the keys: this waits for the server first, so that what's read next is the result.
+    func rekeyProblem(_ e: Error, _ device: String, on server: String) async -> String {
+        guard answerLost(e) else { return e.localizedDescription }
+        await waitForTools(server, seconds: 180)
+        return String(localized: "\(e.localizedDescription) The server finishes replacing the keys by itself, within 3 minutes. The old profile of \(device) probably no longer works: look at the device then, and give it its new profile.")
     }
 }
 
@@ -469,6 +489,8 @@ func copySecret(_ text: String) {
 final class DeviceSubscription: ObservableObject {
     @Published private(set) var state: Subscription?
     @Published private(set) var address: String?
+    /// The device's own page. Its secret opens the page, not the VPN.
+    @Published private(set) var page: String?
     @Published private(set) var note: String?
     @Published private(set) var loading = false
 
@@ -502,8 +524,13 @@ final class DeviceSubscription: ObservableObject {
 
     private func fetch(_ what: String, _ device: String, _ server: String, _ store: Store) async throws {
         let r = try await store.run(server, "/usr/local/sbin/vpn-sub \(what) \(shellQuoted(device))", timeout: 60)
-        if r.code == 0, let a = Subscription.address(in: r.text) { address = a }
-        else if r.code == Subscription.noLinks { address = nil; note = Subscription.noLinksText(device, server) }
+        if r.code == 0, let a = Subscription.address(in: r.text) {
+            if a != address { page = nil }          // a new address has a new page
+            address = a
+            // (older tools have none)
+            if let p = try? await store.newTool(server, "vpn-sub", "page", shellQuoted(device), timeout: 60) { page = Subscription.page(in: p) }
+        }
+        else if r.code == Subscription.noLinks { address = nil; page = nil; note = Subscription.noLinksText(device, server) }
         else { note = r.reason("vpn-sub") }
     }
 }
@@ -511,6 +538,8 @@ final class DeviceSubscription: ObservableObject {
 /// Turning subscriptions on is for the Mac.
 struct SubscriptionSection: View {
     @EnvironmentObject var store: Store
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var type
     @ObservedObject var sub: DeviceSubscription
     let server: String
     let device: String
@@ -533,8 +562,23 @@ struct SubscriptionSection: View {
                 }
                 Button("New Address…", systemImage: "arrow.triangle.2.circlepath") { confirmNew = true }.disabled(sub.loading)
                     .confirmationDialog("Make a new address for \(device)?", isPresented: $confirmNew, titleVisibility: .visible) {
-                        Button("Make New Address", role: .destructive) { Task { await sub.rotate(device, server: server, store: store) } }
+                        Button("Make New Address", role: .destructive) { store.change { await sub.rotate(device, server: server, store: store) } }
                     } message: { Text("The old address stops working at once. Apps that use it need the new one; what they already loaded keeps working.") }
+            }
+            if sub.address != nil, let page = sub.page {
+                let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
+                row {
+                    Label("Its own page shows what it used and has left.", systemImage: "person.text.rectangle")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 14) {
+                        Button { if let u = URL(string: page) { openURL(u) } } label: { Image(systemName: "safari") }.buttonStyle(.borderless)
+                            .accessibilityLabel("Open the device's page")
+                        Button { copySecret(page); store.show(String(localized: "Copied")) } label: { Image(systemName: "doc.on.doc") }.buttonStyle(.borderless)
+                            .accessibilityLabel("Copy the link to the device's page")
+                        ShareLink(item: page) { Image(systemName: "square.and.arrow.up") }.buttonStyle(.borderless)
+                            .accessibilityLabel("Share the link to the device's page")
+                    }
+                }
             }
             if let p = sub.state?.certificateProblem() { Text(p).font(.footnote).foregroundStyle(.orange) }
             if let note = sub.note { Text(note).font(.footnote).foregroundStyle(.secondary) }
@@ -675,14 +719,17 @@ struct LastDaySheet: View {
 
     private func save(_ d: String?) {
         working = true; error = nil
-        Task {
+        store.change {
             defer { working = false }
             do {
                 _ = try await store.newTool(server, "vpn-usage", target.command("expire"), "\(target.arg) \(d ?? "never")\(d == nil ? "" : timeZoneArg)")
                 await live.refreshUsage()
                 store.show(d.map { String(localized: "\(device) has internet until \(ServerDay.label($0)).") } ?? String(localized: "\(device) has no last day now."))
                 dismiss()
-            } catch { self.error = error.localizedDescription }
+            } catch {
+                if answerLost(error) { await live.refreshUsage() }       // it may be set all the same
+                self.error = error.localizedDescription
+            }
         }
     }
 }
@@ -774,14 +821,17 @@ struct LimitSheet: View {
     private func save() {
         guard let d = bytes(dailyOn, dailyValue, dailyUnit), let m = bytes(monthlyOn, monthlyValue, monthlyUnit) else { return }
         working = true; error = nil
-        Task {
+        store.change {
             defer { working = false }
             do {
                 _ = try await store.newTool(server, "vpn-usage", target.command("limit"), "\(target.arg) --daily \(d) --monthly \(m) --action \(pauses ? "pause" : "alert")\(timeZoneArg)")
                 await live.refreshUsage()
                 store.show(String(localized: "Saved the limit for \(device)."))
                 dismiss()
-            } catch { self.error = error.localizedDescription }
+            } catch {
+                if answerLost(error) { await live.refreshUsage() }       // it may be set all the same
+                self.error = error.localizedDescription
+            }
         }
     }
 }
@@ -861,18 +911,32 @@ struct AddDeviceSheet: View {
     private func add() {
         let list = names
         working = true; error = nil
-        Task {
+        store.change {
             defer { working = false }
             do {
                 _ = try await store.tool(server, "/usr/local/sbin/vpn-add-client \(list.map(shellQuoted).joined(separator: " "))", timeout: 120 + 60 * list.count)
                 await live.refreshDevices()
-                store.show(list.count == 1 ? String(localized: "Created \(list[0]). Sync on the Mac to copy its profiles to the Desktop.")
-                                           : String(localized: "Created \(list.count) devices. Sync on the Mac to copy their profiles to the Desktop."))
-                dismiss()
+                created(list)
             } catch {
-                await live.refreshDevices()        // some may have been created before the failure
+                // (cut off, the server still finishes the device it's at, and makes no more)
+                if answerLost(error) { await store.waitForTools(server, seconds: 60) }
+                let read = await live.refreshDevices()        // some may have been created before the failure
+                let there = Set(live.devices.map(\.name)), left = list.filter { !there.contains($0) }
+                if answerLost(error), read, left.isEmpty { created(list); return }
                 self.error = error.localizedDescription
+                focused = false            // the keyboard would cover it
+                if answerLost(error), read, left.count < list.count {
+                    let made = list.filter(there.contains).joined(separator: listSep)
+                    self.error = String(localized: "\(error.localizedDescription) Created: \(made). Not created: \(left.joined(separator: listSep)). Tap Add to create the rest.")
+                    text = left.joined(separator: ", ")
+                }
             }
         }
+    }
+
+    private func created(_ list: [String]) {
+        store.show(list.count == 1 ? String(localized: "Created \(list[0]). Sync on the Mac to copy its profiles to the Desktop.")
+                                   : String(localized: "Created \(list.count) devices. Sync on the Mac to copy their profiles to the Desktop."))
+        dismiss()
     }
 }

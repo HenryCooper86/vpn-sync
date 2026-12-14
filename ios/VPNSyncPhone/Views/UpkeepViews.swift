@@ -94,7 +94,7 @@ struct UpkeepCard: View {
 
     private func installSecurity() {
         busy = String(localized: "Installing security updates…")
-        Task {
+        store.change {
             defer { busy = nil }
             store.show(await extras.installSecurity(server, store))
         }
@@ -102,7 +102,7 @@ struct UpkeepCard: View {
 
     private func update(_ p: ServerUpkeep.Program) {
         busy = String(localized: "Updating \(p.name)…")
-        Task {
+        store.change {
             defer { busy = nil }
             store.show(await extras.update(p.id, server, store))
         }
@@ -110,7 +110,7 @@ struct UpkeepCard: View {
 
     private func updateAll() {
         busy = String(localized: "Updating everything…")
-        Task {
+        store.change {
             defer { busy = nil }
             store.show(await extras.updateAll(server, store))
         }
@@ -163,7 +163,7 @@ struct SecondPortRow: View {
 
     private func set(_ p: Int?) {
         busy = p == nil ? String(localized: "Turning off the second SSH port…") : String(localized: "Turning on the second SSH port…")
-        Task {
+        store.change {
             defer { busy = nil }
             store.show(await extras.setSSHPort(p, server, store))
         }

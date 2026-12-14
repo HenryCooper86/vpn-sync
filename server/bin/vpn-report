@@ -600,11 +600,11 @@ class Recorder:
 
     def pauses(self, since):
         for e in journal(["-t", "vpn-usage"], "usage", self.s, since):
-            m = re.match(r"^([A-Za-z0-9_-]{1,15}) (paused by hand|paused: daily|paused: monthly|paused: expired|paused: hours|resumed by hand|has internet again)", e["MESSAGE"])
+            m = re.match(r"^([A-Za-z0-9_-]{1,15}) (paused by hand|paused until the next month|paused: daily|paused: monthly|paused: expired|paused: hours|resumed by hand|has internet again)", e["MESSAGE"])
             if not m:
                 continue
             kind = "pause" if m.group(2).startswith("paused") else "resume"
-            why = "hand" if "hand" in m.group(2) else "daily" if "daily" in m.group(2) else "monthly" if "monthly" in m.group(2) else "expired" if "expired" in m.group(2) else "hours" if "hours" in m.group(2) and "paused" in m.group(2) else "period"
+            why = "hand" if "hand" in m.group(2) else "overage" if "next month" in m.group(2) else "daily" if "daily" in m.group(2) else "monthly" if "monthly" in m.group(2) else "expired" if "expired" in m.group(2) else "hours" if "hours" in m.group(2) and "paused" in m.group(2) else "period"
             self.add(e["t"], kind, m.group(1), why)
         for e in journal(["-k"], "kernel", self.s, since):
             m = re.search(r"out of memory: Killed process \d+ \(([^)]{1,30})\)", e["MESSAGE"], re.I)
@@ -1132,7 +1132,7 @@ def issue_text(code, a, b="", c="", d=""):
         "resets": "OpenVPN's connection was reset %s times, by the device or on the way." % a,
         "handshake": "%s OpenVPN handshakes from this device or its network started but never finished: packets may be dropped on the way." % a,
         "server": "It was dropped %s because its VPN or the server stopped." % times(a),
-        "paused": "It was paused (%s)." % {"hand": "by hand", "daily": "daily limit", "monthly": "monthly limit", "hours": "outside internet hours", "expired": "expired"}.get(str(a), a),
+        "paused": "It was paused (%s)." % {"hand": "by hand", "daily": "daily limit", "monthly": "monthly limit", "hours": "outside internet hours", "expired": "expired", "overage": "until the next month"}.get(str(a), a),
         "notrecording": "Nothing has been recorded for %s." % span(n) if n else "Nothing has been recorded yet.",
         "since": "Recording began %s; the report covers less than it asks for. OpenVPN before that comes from its log." % time.strftime("%F %H:%M", time.localtime(n)),
         "svcdown": "%s isn't running (%s)." % (VPN.get(str(a), a), b),

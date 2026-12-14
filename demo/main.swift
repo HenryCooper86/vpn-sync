@@ -90,6 +90,9 @@ case "status":
 case "usage", "limits":
     guard let s = server(after: 1) else { exit(1) }
     for line in DemoData.usage(s) { say(line) }
+case "trends":
+    guard let s = server(after: 1) else { exit(1) }
+    for line in DemoData.history(s, only: args.dropFirst(2).filter { !$0.hasPrefix("-") }) { say(line) }
 case "report":
     guard let s = server(after: 1) else { exit(1) }
     for line in DemoData.report(s) { say(line) }

@@ -3,6 +3,7 @@
 package local.vpnsync.ui
 
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -24,7 +25,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import local.vpnsync.platform.Platforms
@@ -43,8 +49,27 @@ object AppStore {
     fun get(demo: Boolean = false): Store = store ?: Store(demo = demo).also { store = it }
 }
 
-/** Where a phone is: the servers list, or one server's page. (A wide window uses Store.chosenServer.) */
-class Nav { var server by mutableStateOf<String?>(null) }
+/**
+ * Which server's page is open (null: a phone shows its list). A phone and a wide window share it, so turning the screen
+ * or resizing the window stays on the same server; a wide window also keeps it in Store.chosenServer, for the next start.
+ */
+class Nav {
+    var server by mutableStateOf<String?>(null)
+
+    /** Opens [name]'s page. */
+    fun open(store: Store, name: String) { server = name; store.chosenServer = name }
+
+    /** The server a wide window shows: the one open, or the one chosen last time. */
+    fun shown(store: Store): String? = server?.takeIf { store.live[it] != null } ?: store.chosenServer
+}
+
+/**
+ * Keyboard shortcuts of the page on show (Ctrl+1/2/3/R/N on a computer). They're taken at the root, where a key goes
+ * whatever has the focus: after a sheet closed, or a click in the sidebar, the focus is not in the page.
+ */
+class WindowKeys { var handler: ((KeyEvent) -> Boolean)? = null }
+
+val LocalWindowKeys = staticCompositionLocalOf<WindowKeys> { WindowKeys() }
 
 val LocalStore = staticCompositionLocalOf<Store> { error("no store") }
 val LocalNav = staticCompositionLocalOf<Nav> { error("no nav") }
@@ -53,13 +78,24 @@ val LocalNav = staticCompositionLocalOf<Nav> { error("no nav") }
 fun App(store: Store, dark: Boolean = isSystemInDarkTheme(), sheets: Sheets = remember { Sheets() }) {
     VPNSyncTheme(dark) {
         val nav = remember { Nav() }
+        val keys = remember { WindowKeys() }
         // (the theme's background and text colours for everything under it: without a Surface, text is black in dark mode)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             val locked = store.locked
-            CompositionLocalProvider(LocalStore provides store, LocalNav provides nav, LocalCovered provides locked) {
+            CompositionLocalProvider(LocalStore provides store, LocalNav provides nav, LocalWindowKeys provides keys, LocalCovered provides locked) {
                 // Under the lock everything stays as it was (a form keeps what was typed), but none of it is there for a
                 // screen reader, and a keyboard's Tab doesn't go into it: the lock only covers what the eye sees.
-                Box(if (locked) Modifier.fillMaxSize().clearAndSetSemantics { }.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup() else Modifier.fillMaxSize()) {
+                // A computer's keys go to what has the focus: with a sheet just closed, or a click on nothing, that's nothing, and
+                // the shortcuts would not be heard. So the window keeps the focus itself when nothing in it has.
+                val desktop = Platforms.isSet && Platforms.current.os != "android"
+                val anchor = remember { FocusRequester() }
+                var focused by remember { mutableStateOf(false) }
+                LaunchedEffect(desktop, focused, locked, sheets.open) { if (desktop && !focused && !locked && !sheets.open) runCatching { anchor.requestFocus() } }
+                val base = Modifier.fillMaxSize().onPreviewKeyEvent { e -> !locked && keys.handler?.invoke(e) == true }
+                Box(
+                    if (locked) base.clearAndSetSemantics { }.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
+                    else if (desktop) base.focusRequester(anchor).onFocusChanged { focused = it.hasFocus }.focusable() else base,
+                ) {
                 SheetHost(sheets) {
                     val sheets = LocalSheets.current
                     LaunchedEffect(store.toast) { store.toast?.let { sheets.toast(it) } }
@@ -72,7 +108,7 @@ fun App(store: Store, dark: Boolean = isSystemInDarkTheme(), sheets: Sheets = re
                     }
                     when {
                         store.servers.isEmpty() -> WelcomeScreen(store)
-                        LocalWide.current -> ServersSplit(store)
+                        LocalWide.current -> ServersSplit(store, nav)
                         else -> ServersStack(store, nav)
                     }
                 }
@@ -92,17 +128,19 @@ private fun ServersStack(store: Store, nav: Nav) {
         BackPress { nav.server = null }
         ServerPage(store, name, live, onBack = { nav.server = null })
     } else {
-        ServersList(store, selected = null, onOpen = { nav.server = it })
+        ServersList(store, selected = null, onOpen = { nav.open(store, it) })
     }
 }
 
 /** A wide window: the servers in a sidebar beside the chosen server, as on the iPad. */
 @Composable
-private fun ServersSplit(store: Store) {
-    val chosen = store.chosenServer
+private fun ServersSplit(store: Store, nav: Nav) {
+    val chosen = nav.shown(store)
+    // (so a phone's page is this one when the window narrows again)
+    LaunchedEffect(chosen) { if (nav.server != chosen) nav.server = chosen }
     val live = chosen?.let { store.live[it] }
     Row(Modifier.fillMaxSize()) {
-        Box(Modifier.width(360.dp).fillMaxHeight()) { ServersList(store, selected = chosen, onOpen = { store.chosenServer = it }) }
+        Box(Modifier.width(360.dp).fillMaxHeight()) { ServersList(store, selected = chosen, onOpen = { nav.open(store, it) }) }
         VerticalDivider()
         Box(Modifier.weight(1f).fillMaxHeight()) {
             // (a page of its own for each server: a selection or a tab's state never carries over to another)

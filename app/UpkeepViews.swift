@@ -20,7 +20,7 @@ extension Model {
     func readUpkeep(_ s: String, check: Bool = false) async {
         // (asked for by hand: --now, as the server otherwise asks for newer versions every 6 hours)
         let (code, out) = await runCLI(["update", s] + (check ? ["check", "--now"] : ["status"]), quiet: true)
-        guard servers.contains(s) else { return }
+        guard servers.contains(s), code != -4, !Task.isCancelled else { return }     // (leaving the tab cuts the command: its empty answer isn't a reading)
         if let u = ServerUpkeep.parse(out) {
             // "check" may answer with the versions alone
             var u = u

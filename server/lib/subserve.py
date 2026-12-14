@@ -14,6 +14,10 @@ use and why it's paused, from BASE/info/u-<sha256 of PAGE>.json (the same file u
 subinvite.page_token(TOKEN): it opens the page, and can't be turned back into the address. No file, no page.
 Its subscription's answers name it (profile-web-page-url), which Hiddify shows.
 
+An answer also has the subscription's name, the server's (profile-title and Content-Disposition: an app shows the
+end of the address without one, and that's the secret). BASE/notice.json is what the owner tells everyone and where
+to reach them (vpn-sub notice): on the pages, and to the app (support-url, for a web address).
+
 /p/TOKEN -> a one-time setup page, BASE/pages/<sha256 of TOKEN>.json (subinvite.py): GET shows a button,
 POST opens it. The first time leaves a mark in BASE/opened, the one thing written here; without a mark
 nothing is shown, so a folder that can't be written keeps the pages shut. While it's open,
@@ -28,7 +32,7 @@ except ImportError:          # half installed: the subscriptions go on
     subinvite = None
 
 WWW, PORT = sys.argv[1], int(sys.argv[2])
-PAGES, OPENED, INFO = (os.path.join(sys.argv[3], d) for d in ("pages", "opened", "info")) if len(sys.argv) > 3 and subinvite else (None, None, None)
+PAGES, OPENED, INFO, TOLD = (os.path.join(sys.argv[3], d) for d in ("pages", "opened", "info", "notice.json")) if len(sys.argv) > 3 and subinvite else (None,) * 4
 CRED = os.environ["CREDENTIALS_DIRECTORY"]
 PATH = re.compile(r"/s/([A-Za-z0-9_-]{43})(?:\?format=(links|clash))?")
 # apps that read a Clash profile (and so get the China-direct rules); the rest get the link list
@@ -74,6 +78,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except OSError:
                 pass
         headers = (("subscription-userinfo", subinvite.header(left)),) if left else ()
+        if body is not None and INFO:
+            headers += subinvite.titles((subinvite.record(INFO, h) or {}).get("server"))
+            contact = subinvite.told(TOLD).get("contact", "")
+            if contact.startswith("https://"): headers += (("support-url", contact),)
         host = self.headers.get("Host", "")
         if body is not None and INFO and HOST.fullmatch(host):
             page = subinvite.page_token(m.group(1))
@@ -87,7 +95,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if m and INFO:
             lang = m.group(2) or language(self.headers.get("Accept-Language", ""))
             try:
-                body = subinvite.status(INFO, hashlib.sha256(m.group(1).encode()).hexdigest(), lang)
+                body = subinvite.status(INFO, hashlib.sha256(m.group(1).encode()).hexdigest(), lang, said=subinvite.told(TOLD))
             except Exception as e:          # (a file good() let through: a plain 404, and a line without the secret)
                 print("a device page couldn't be made: %s" % type(e).__name__, file=sys.stderr, flush=True)
         if body is None:
@@ -135,7 +143,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 body, what = page["page" if press else "ask"][lang], "text/html; charset=utf-8"
                 if press:
-                    body = body.replace(subinvite.LEFT, subinvite.left_html(subinvite.left(INFO, page.get("info")), lang), 1)
+                    said = subinvite.told(TOLD)
+                    body = body.replace(subinvite.LEFT, subinvite.told_html(said, lang) + subinvite.left_html(subinvite.left(INFO, page.get("info")), lang)
+                                        + subinvite.contact_html(said, lang), 1)
                 body = body.encode()
         except (KeyError, TypeError, ValueError, AttributeError):          # it has no such file
             return self.answer(None)

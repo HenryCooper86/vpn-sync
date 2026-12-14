@@ -35,6 +35,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import local.vpnsync.model.CommandResult
 import local.vpnsync.model.NotSent
 import local.vpnsync.model.SSHError
+import local.vpnsync.tr
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.DisconnectReason
 import net.schmizz.sshj.common.SSHException
@@ -117,10 +118,13 @@ class SSHConnection private constructor(
             if (chain.any { it is SocketTimeoutException || it is java.util.concurrent.TimeoutException }) return SSHError.Timeout
             if (chain.any { it is UserAuthException }) return SSHError.AuthFailed
             if (chain.any { it is SSHException && it.disconnectReason == DisconnectReason.HOST_KEY_NOT_VERIFIABLE }) return SSHError.HostKeyMismatch
-            // "Connection refused", "No route to host", "Connection reset": the system's own words
-            chain.firstOrNull { it is ConnectException || it is NoRouteToHostException }?.let { return it }
+            if (chain.any { it is UnknownHostException }) return SSHError.AddressNotFound
+            // "Connection refused" in our words (still a ConnectException: the dialer and the tests know it by that);
+            // "No route to host", "Connection reset", and Android's "Network is unreachable" (a ConnectException too): the system's own
+            chain.firstOrNull { it is ConnectException }?.let { return if (it is ConnectionRefused || "refused" !in (it.message ?: "").lowercase()) it else ConnectionRefused(it as ConnectException) }
+            chain.firstOrNull { it is NoRouteToHostException }?.let { return it }
             chain.firstOrNull { it is SocketException && it.message?.contains("reset", ignoreCase = true) == true }?.let { return it }
-            if (chain.any { it is UnknownHostException || it is EOFException || it is SocketException || it is SSHException || it is OpenFailException }) {
+            if (chain.any { it is EOFException || it is SocketException || it is SSHException || it is OpenFailException }) {
                 return SSHError.Closed
             }
             return e
@@ -425,4 +429,10 @@ class SSHConnection private constructor(
         }
     }
 
+}
+
+/** What Java says for a port nobody listens on, in the app's words. Still a ConnectException: the dialer and the tests know it by that. */
+class ConnectionRefused(cause: ConnectException) : ConnectException() {
+    init { initCause(cause) }
+    override val message: String get() = tr("The server refused the connection. Check the SSH port, and that the server is running.")
 }

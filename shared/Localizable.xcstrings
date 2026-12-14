@@ -238,6 +238,16 @@
         }
       }
     },
+    "%@ Created: %@. Not created: %@. Tap Add to create the rest.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 已创建：%2$@。未创建：%3$@。点按“添加”可创建其余设备。"
+          }
+        }
+      }
+    },
     "%@ Mbit/s down": {
       "localizations": {
         "zh-Hans": {
@@ -284,6 +294,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 在“设置 → Lightsail”中可以看到这个密钥需要的策略。"
+          }
+        }
+      }
+    },
+    "%@ The server finishes replacing the keys by itself, within 3 minutes. The old profile of %@ probably no longer works: look at the device then, and give it its new profile.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 服务器会在 3 分钟内自行完成密钥更换。%2$@ 的旧配置文件很可能已失效：请稍后查看这台设备，并把新的配置文件交给它。"
           }
         }
       }
@@ -2032,6 +2052,26 @@
         }
       }
     },
+    "%@ was made on %@, but isn't set up as a guest. %@ Open it in VPN Sync to set that, or remove it there. (%@)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 已在 %2$@ 上创建，但尚未设为访客。%3$@ 请在 VPN Sync 中打开它进行设置，或在那里移除它。（%4$@）"
+          }
+        }
+      }
+    },
+    "%@ was made, but isn't set up as a guest": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已创建，但尚未设为访客"
+          }
+        }
+      }
+    },
     "%@ was paused": {
       "localizations": {
         "zh-Hans": {
@@ -3007,6 +3047,26 @@
       }
     },
     "%lld%%": {},
+    "%lld%% less than in the same days last month": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "比上月同期少 %lld%%"
+          }
+        }
+      }
+    },
+    "%lld%% more than in the same days last month": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "比上月同期多 %lld%%"
+          }
+        }
+      }
+    },
     "%lld%% of %@": {
       "localizations": {
         "en": {
@@ -3061,6 +3121,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "（新）"
+          }
+        }
+      }
+    },
+    "(now until %@)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "（目前到 %@）"
           }
         }
       }
@@ -3543,6 +3613,26 @@
         }
       }
     },
+    "A link at the foot of every page. Leave it empty for none.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个页面底部的链接。留空则不显示。"
+          }
+        }
+      }
+    },
+    "A message on every device's page": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在每台设备的页面上留言"
+          }
+        }
+      }
+    },
     "A name in a domain of yours on Cloudflare, and an API token that may edit its DNS (Zone → DNS → Edit).": {
       "localizations": {
         "zh-Hans": {
@@ -3569,6 +3659,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "新链接会取代之前的链接。"
+          }
+        }
+      }
+    },
+    "A page for whoever uses the device: today, this month, its limit and last day. The link opens the page, not the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "给使用这台设备的人看的页面：今天、本月、限额和最后一天。这个链接只能打开页面，不能连接 VPN。"
           }
         }
       }
@@ -3689,6 +3789,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "已有 VPN 的服务器不会被改动。"
+          }
+        }
+      }
+    },
+    "A usual week": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "平常的一周"
+          }
+        }
+      }
+    },
+    "A web address (https://) or a mail address.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网址（https://）或邮箱地址。"
           }
         }
       }
@@ -4728,6 +4848,26 @@
         }
       }
     },
+    "At this pace about %@ by the end of the month": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "照这个速度，到月底约 %@"
+          }
+        }
+      }
+    },
+    "At this pace its limit is used up around %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "照这个速度，限额大约在 %@ 用完"
+          }
+        }
+      }
+    },
     "At this rate %@": {
       "localizations": {
         "zh-Hans": {
@@ -5054,6 +5194,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "根据服务器自己的计数器逐日累计。"
+          }
+        }
+      }
+    },
+    "Busiest: %@, %@ on average": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最忙：%1$@，平均 %2$@"
           }
         }
       }
@@ -6042,6 +6192,16 @@
         }
       }
     },
+    "Contact": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "联系方式"
+          }
+        }
+      }
+    },
     "Contacting %@…": {
       "localizations": {
         "zh-Hans": {
@@ -6228,6 +6388,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "复制设置链接"
+          }
+        }
+      }
+    },
+    "Copy the link to the device's page": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝设备页面的链接"
           }
         }
       }
@@ -7102,12 +7272,32 @@
         }
       }
     },
+    "Data used each day of the last half year": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "过去半年每天的用量"
+          }
+        }
+      }
+    },
     "Day": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "天"
+          }
+        }
+      }
+    },
+    "Day by day": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每一天"
           }
         }
       }
@@ -9565,6 +9755,36 @@
         }
       }
     },
+    "It has no data cap.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它没有流量上限。"
+          }
+        }
+      }
+    },
+    "It has no last day: its internet doesn't end by itself.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它没有最后一天：不会自动停止上网。"
+          }
+        }
+      }
+    },
+    "It isn't marked as a guest pass, so cleaning up expired guests leaves it there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它没有标记为访客通行证，清理过期访客时不会移除它。"
+          }
+        }
+      }
+    },
     "It isn't running at %@, so no device can connect.": {
       "localizations": {
         "zh-Hans": {
@@ -9615,6 +9835,16 @@
         }
       }
     },
+    "It was outside its internet hours.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它当时不在上网时段内。"
+          }
+        }
+      }
+    },
     "It was paused after its last day.": {
       "localizations": {
         "zh-Hans": {
@@ -9651,6 +9881,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "被手动暂停。"
+          }
+        }
+      }
+    },
+    "It was paused near the server's data allowance.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器流量额度将尽时，它被暂停了。"
           }
         }
       }
@@ -9907,6 +10147,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "服务器上的设备会变成备份中的设备：之后添加的会失效，之后移除的会重新可用。原有内容会保存在服务器上的一个文件中。"
+          }
+        }
+      }
+    },
+    "Its own page shows what it used and has left.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它自己的页面显示已用和剩余的流量。"
           }
         }
       }
@@ -11023,6 +11273,36 @@
         }
       }
     },
+    "Message": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "留言"
+          }
+        }
+      }
+    },
+    "Message on %@'s Pages": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 页面上的留言"
+          }
+        }
+      }
+    },
+    "Message…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "留言…"
+          }
+        }
+      }
+    },
     "Minute": {
       "localizations": {
         "zh-Hans": {
@@ -11039,6 +11319,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "本月"
+          }
+        }
+      }
+    },
+    "Month by month": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个月"
           }
         }
       }
@@ -12073,6 +12363,16 @@
         }
       }
     },
+    "Not for an iPhone: its key isn't Ed25519, and the iPhone refuses a file with it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不适用于 iPhone：它的密钥不是 Ed25519，iPhone 会拒绝含有它的文件。"
+          }
+        }
+      }
+    },
     "Not in the table: a private address, or one nobody has yet.": {
       "localizations": {
         "zh-Hans": {
@@ -12149,6 +12449,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有做任何更改：%1$@ 防火墙“%2$@”同时保护着其他服务器。"
+          }
+        }
+      }
+    },
+    "Nothing counted yet. This fills up day by day.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有统计数据。这里会一天天充实起来。"
           }
         }
       }
@@ -12923,6 +13233,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开 Lightsail 控制台"
+          }
+        }
+      }
+    },
+    "Open the device's page": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开设备的页面"
           }
         }
       }
@@ -14694,6 +15014,16 @@
         }
       }
     },
+    "Remove Message": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除留言"
+          }
+        }
+      }
+    },
     "Remove These Hours": {
       "localizations": {
         "zh-Hans": {
@@ -16164,6 +16494,16 @@
         }
       }
     },
+    "Saving the message…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在保存留言…"
+          }
+        }
+      }
+    },
     "Saving the speed cap…": {
       "localizations": {
         "zh-Hans": {
@@ -16691,6 +17031,16 @@
         }
       }
     },
+    "Set Again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新设置"
+          }
+        }
+      }
+    },
     "Set Last Day…": {
       "localizations": {
         "zh-Hans": {
@@ -17041,6 +17391,16 @@
         }
       }
     },
+    "Share the link to the device's page": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享设备页面的链接"
+          }
+        }
+      }
+    },
     "Share the setup link": {
       "localizations": {
         "zh-Hans": {
@@ -17191,6 +17551,16 @@
         }
       }
     },
+    "Show it": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示"
+          }
+        }
+      }
+    },
     "Show only devices with a usage limit or a pause": {
       "localizations": {
         "zh-Hans": {
@@ -17257,6 +17627,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "代替 %@ 显示；在服务器和配置文件中的名称不变。最多 40 个字符。"
+          }
+        }
+      }
+    },
+    "Shown on every device's own page and on setup pages: “Moving to a new address on Sunday.” Whoever opens the page sees it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示在每台设备自己的页面和设置页面上，例如“周日换新地址”。打开页面的人都能看到。"
           }
         }
       }
@@ -18886,6 +19266,16 @@
         }
       }
     },
+    "The address wasn't found. Check it, and your internet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到这个地址。请检查地址和网络。"
+          }
+        }
+      }
+    },
     "The backup of %@ failed": {
       "localizations": {
         "zh-Hans": {
@@ -19352,6 +19742,16 @@
         }
       }
     },
+    "The same as in these days last month": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与上月同期相同"
+          }
+        }
+      }
+    },
     "The same profile may be in use on two devices: they replaced each other %lld times.": {
       "localizations": {
         "zh-Hans": {
@@ -19544,6 +19944,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "服务器内存不足 %1$@，被终止最多的是 %2$@。"
+          }
+        }
+      }
+    },
+    "The server refused the connection. Check the SSH port, and that the server is running.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器拒绝了连接。请检查 SSH 端口，并确认服务器正在运行。"
           }
         }
       }
@@ -20521,6 +20931,26 @@
         }
       }
     },
+    "Trends": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "趋势"
+          }
+        }
+      }
+    },
+    "Trends of": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "谁的趋势"
+          }
+        }
+      }
+    },
     "Trust and Add": {
       "localizations": {
         "zh-Hans": {
@@ -21060,6 +21490,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "已运行 %@"
+          }
+        }
+      }
+    },
+    "Up to %lld characters; this is %lld.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多 %1$lld 个字符；现在是 %2$lld 个。"
           }
         }
       }
@@ -22019,12 +22459,32 @@
         }
       }
     },
+    "What a day of each weekday used on average over the last 12 weeks": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "过去 12 周里，一周中每一天的平均用量"
+          }
+        }
+      }
+    },
     "What happened": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "发生了什么"
+          }
+        }
+      }
+    },
+    "What the pages of all devices on %@ say at the top, and where they can ask you": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 上所有设备的页面顶部显示什么，以及在哪里可以找你"
           }
         }
       }
@@ -22075,6 +22535,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "达到限额时"
+          }
+        }
+      }
+    },
+    "Where they can ask you": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在哪里可以找你"
           }
         }
       }
@@ -22135,6 +22605,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "使用这台设备的人。一个人的所有设备可以共用流量限额和最后一天，也可以一起暂停。"
+          }
+        }
+      }
+    },
+    "Whose data the trends are about": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "趋势统计的是谁的流量"
           }
         }
       }
@@ -22886,12 +23366,52 @@
         }
       }
     },
+    "for 3 days": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3 天"
+          }
+        }
+      }
+    },
+    "for 30 days": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 天"
+          }
+        }
+      }
+    },
     "for OpenVPN Connect": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "用于 OpenVPN Connect"
+          }
+        }
+      }
+    },
+    "for a day": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一天"
+          }
+        }
+      }
+    },
+    "for a week": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一周"
           }
         }
       }
@@ -22993,6 +23513,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "现在没有流量限额"
+          }
+        }
+      }
+    },
+    "https://t.me/you or you@example.com": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "https://t.me/you 或 you@example.com"
           }
         }
       }
@@ -23918,6 +24448,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "至 %@"
+          }
+        }
+      }
+    },
+    "until I remove it": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直到我移除它"
           }
         }
       }

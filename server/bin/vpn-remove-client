@@ -6,7 +6,7 @@
 #   --keep-settings: its limit, last day, pause and the rest of what vpn-usage knows about it stay, for a
 #   device that gets the same name again (vpn-rekey); so does its part of the 24-hour report
 # Exit codes: 0 ok, 64 bad name, 66 a name doesn't exist, 75 busy, 70 installer failed, or the
-# device is still on Reality or an add-on.
+# device is still on Reality or an add-on (it keeps what vpn-usage knows about it; run this again).
 # Revoking an OpenVPN certificate can't be undone.
 #
 # A revoked certificate only stops the next key exchange (up to an hour away), and OpenVPN as these
@@ -26,7 +26,7 @@ has_wg()    { has_line "$1" "$(wg_peers)"; }
 has_files() { [[ -e "$OVPN_DIR/$1.ovpn" || -e "$WG_DIR/$1.conf" ]]; }
 has_other() {
 	[[ "$1" =~ $NAME_RE ]] || return 1
-	[[ -e "$REALITY_DIR/$1-reality.txt" || -e "$LINKS_DIR/amneziawg/$1.conf" ]] && return 0
+	[[ -e "$REALITY_DIR/$1.txt" || -e "$LINKS_DIR/reality-xhttp/$1.txt" || -e "$LINKS_DIR/amneziawg/$1.conf" ]] && return 0
 	local id
 	for id in $(addon_ids); do [[ -e "$LINKS_DIR/$id/$1.txt" || -e "$LINKS_DIR/$id/$1.conf" ]] && return 0; done
 	return 1
@@ -66,7 +66,7 @@ done
 [[ $bad -eq 0 ]] || { echo "nothing was removed" >&2; exit $bad; }
 
 # what's left to do for the devices that are gone, also when a later one fails
-gone=() live="" rc=0
+gone=() still=() live="" rc=0
 finish() {
 	local code=$? u n
 	set +e
@@ -82,6 +82,8 @@ finish() {
 		exit "$code"
 	fi
 	for n in ${gone[@]+"${gone[@]}"}; do
+		# one that can still connect somewhere keeps its limit, last day and pause, for when this is run again
+		[[ " ${still[*]+"${still[*]}"} " != *" $n "* ]] || continue
 		[[ ! -x /usr/local/sbin/vpn-usage ]] || /usr/local/sbin/vpn-usage forget "$n" >/dev/null 2>&1
 		[[ ! -x /usr/local/sbin/vpn-report ]] || /usr/local/sbin/vpn-report forget "$n" >/dev/null 2>&1
 	done
@@ -113,10 +115,10 @@ for name in "$@"; do
 	done
 	if [[ "$name" =~ $NAME_RE ]]; then          # (no others are on them)
 		[[ -z "$(addon_ids)" ]] || /usr/local/sbin/vpn-addon users remove "$name" >/dev/null \
-			|| { echo "add-ons: couldn't remove '$name': it can still connect there" >&2; rc=70; }
+			|| { echo "add-ons: couldn't remove '$name': it can still connect there" >&2; rc=70; still+=("$name"); }
 		if have_reality; then
 			if /usr/local/sbin/vpn-reality remove "$name" >/dev/null; then echo "Reality: removed $name"
-			else echo "Reality: removing '$name' failed: it can still connect there" >&2; rc=70; fi
+			else echo "Reality: removing '$name' failed: it can still connect there" >&2; rc=70; still+=("$name"); fi
 		fi
 		gone+=("$name")
 	fi

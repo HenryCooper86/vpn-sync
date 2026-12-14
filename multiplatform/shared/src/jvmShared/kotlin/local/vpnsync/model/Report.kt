@@ -74,6 +74,8 @@ data class ReportIssue(
                 "daily" -> tr("It was paused at its daily limit.")
                 "monthly" -> tr("It was paused at its monthly limit.")
                 "expired" -> tr("It was paused after its last day.")
+                "hours" -> tr("It was outside its internet hours.")
+                "overage" -> tr("It was paused near the server's data allowance.")
                 else -> tr("It was paused by hand.")
             }
         "notrecording" ->

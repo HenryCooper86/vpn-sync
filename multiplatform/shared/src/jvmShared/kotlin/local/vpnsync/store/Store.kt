@@ -417,7 +417,7 @@ class Store(
      */
     suspend fun run(name: String, command: String, stdin: ByteArray? = null, timeout: Int = 120, root: Boolean = true): CommandResult =
         withContext(main) {
-            if (demo) return@withContext DemoAnswers.run(name, command, clock())
+            if (demo) return@withContext DemoAnswers.run(name, command, clock(), stdin)
             val line = if (root) sudo(name) + command else command
             val c = connection(name)
             try {
@@ -428,6 +428,15 @@ class Store(
                 connection(name).run(line, stdin, timeout.seconds)
             }
         }
+
+    /**
+     * After a command whose answer was lost: waits until the server has finished what it's at. Its tools hold this lock
+     * while they change something (take_lock in server/lib/common.sh), also when nobody listens any more.
+     */
+    suspend fun waitForTools(name: String, seconds: Int): Unit = withContext(main) {
+        connections[name]?.let { if (isGone(it)) lost(name, it) }
+        try { run(name, "flock -w $seconds /run/vpn-sync.lock true", timeout = seconds + 15) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+    }
 
     /** Runs a tool and turns a non-zero exit into an error with its last lines. */
     suspend fun tool(name: String, command: String, timeout: Int = 120): String {
@@ -441,8 +450,8 @@ class Store(
     }
 
     /** The same for a command that older server tools don't have: it says so then. */
-    suspend fun newTool(name: String, tool: String, command: String, args: String = "", timeout: Int = 120): String {
-        val r = run(name, "/usr/local/sbin/$tool " + listOf(command, args).filter { it.isNotEmpty() }.joinToString(" "), timeout = timeout)
+    suspend fun newTool(name: String, tool: String, command: String, args: String = "", timeout: Int = 120, stdin: ByteArray? = null): String {
+        val r = run(name, "/usr/local/sbin/$tool " + listOf(command, args).filter { it.isNotEmpty() }.joinToString(" "), stdin = stdin, timeout = timeout)
         if (r.code < 0) throw SSHError.Closed
         if (r.code == 0) return r.text
         throw StoreError.Failed(if (r.tooOld(tool, command)) toolsTooOld(name) else r.reason(tool))

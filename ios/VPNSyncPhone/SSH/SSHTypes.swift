@@ -25,6 +25,16 @@ struct NotSent: LocalizedError {
     var errorDescription: String? { error.localizedDescription }
 }
 
+/// A command was sent, and nobody knows how it ended: the connection closed or went silent while it ran. The server may
+/// have finished it, or be at it still; an error the server or the login gave, or a command never sent, isn't that.
+func answerLost(_ e: Error) -> Bool {
+    switch e {
+    case is NotSent, is StoreError, is CancellationError: false
+    case SSHError.hostKeyMismatch, SSHError.badPinnedKey, SSHError.authFailed, SSHError.command: false
+    default: true
+    }
+}
+
 struct CommandResult {
     var code: Int
     var stdout: Data

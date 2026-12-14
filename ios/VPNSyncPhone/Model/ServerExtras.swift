@@ -16,11 +16,14 @@ final class ServerExtras: ObservableObject {
     @Published private(set) var loadingNetworks = false
     /// This network, as the server calls it.
     @Published private(set) var here: String?
+    /// Subscriptions are on, and the devices' own pages with them.
+    @Published private(set) var pages = false
 
     func load(_ server: String, _ store: Store) async {
         await loadUpkeep(server, store)
         await loadSSHPort(server, store)
         await loadNetworks(server, store)
+        if let r = try? await store.run(server, "/usr/local/sbin/vpn-sub status", timeout: 30) { pages = r.code == 0 && Subscription.parse(r.text)?.on == true }
     }
 
     // MARK: upkeep

@@ -56,6 +56,47 @@ class KeysTest {
         assertFailsWith<SSHKeyError.Malformed> { OpenSSHKey.parse("-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n") }
     }
 
+    /** What the iPhone is given: OpenSSH's format for Ed25519, and nothing for the other types. */
+    @Test fun writesEd25519AsOpenSSH() {
+        val ppk = OpenSSHKey.parse(res("ed25519.ppk"))
+        val text = ppk.toOpenSSH()!!
+        assertTrue(text.startsWith("-----BEGIN OPENSSH PRIVATE KEY-----\n") && text.endsWith("-----END OPENSSH PRIVATE KEY-----\n"))
+        val again = OpenSSHKey.parse(text)                      // read (and made to sign) as ssh-keygen's own
+        assertEquals(res("ed25519.ppk.pub").trim(), again.publicKeyLine)
+        assertEquals(ppk.fingerprint, again.fingerprint)
+        assertEquals(text, again.toOpenSSH(), "an OpenSSH key is left as it is")
+        for (f in listOf("rsa", "rsa-pem", "ec-pem", "ecdsa256", "rsa.ppk")) assertNull(OpenSSHKey.parse(res(f)).toOpenSSH(), f)
+    }
+
+    /** The key as written signs, and the original public key verifies it. */
+    @Test fun theWrittenKeySigns() {
+        val original = OpenSSHKey.parse(res("ed25519.ppk"))
+        val written = OpenSSHKey.parse(original.toOpenSSH()!!)
+        SSHSetup.ensure()
+        val publicOfOriginal = original.keyProvider().public
+        val provider = written.keyProvider()
+        val algorithm = SSHSetup.config.keyAlgorithms.first { it.name == "ssh-ed25519" }.create()
+        val message = "same key".toByteArray()
+        val signer = algorithm.newSignature().apply { initSign(provider.private); update(message) }
+        val signature = net.schmizz.sshj.common.Buffer.PlainBuffer().putString(signer.signatureName).putBytes(signer.encode(signer.sign())).compactData
+        val verifier = algorithm.newSignature().apply { initVerify(publicOfOriginal); update(message) }
+        assertTrue(verifier.verify(signature))
+    }
+
+    /** Version 1 and version 2 PKCS#8 (which has the public key after the seed): the seed is the same. */
+    @Test fun seedOfPkcs8() {
+        val seed = ByteArray(32) { (it + 1).toByte() }
+        val pub = ByteArray(32) { (100 + it).toByte() }
+        fun der(tag: Int, body: ByteArray) = byteArrayOf(tag.toByte(), body.size.toByte()) + body
+        val algorithm = der(0x30, der(0x06, byteArrayOf(0x2b, 0x65, 0x70)))
+        val field = der(0x04, der(0x04, seed))
+        val v1 = der(0x30, der(0x02, byteArrayOf(0)) + algorithm + field)
+        val v2 = der(0x30, der(0x02, byteArrayOf(1)) + algorithm + field + der(0x81, byteArrayOf(0) + pub))
+        assertEquals(seed.toList(), OpenSSHKey.ed25519Seed(v1).toList())
+        assertEquals(seed.toList(), OpenSSHKey.ed25519Seed(v2).toList())
+        assertFailsWith<SSHKeyError.Malformed> { OpenSSHKey.ed25519Seed(v1.copyOf(20)) }
+    }
+
     @Test fun refusesWhatItCantUse() {
         assertFailsWith<SSHKeyError.NotOpenSSH> { OpenSSHKey.parse("ssh-ed25519 AAAA") }
         assertFailsWith<SSHKeyError.NotOpenSSH> { OpenSSHKey.parse("-----BEGIN OPENSSH PRIVATE KEY-----\n!!!!\n-----END OPENSSH PRIVATE KEY-----") }

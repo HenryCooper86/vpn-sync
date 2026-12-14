@@ -36,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -45,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,9 +66,22 @@ class Sheet internal constructor(
     val content: @Composable ColumnScope.() -> Unit,
     /** Whether the sheet scrolls its content itself (lists); otherwise the host scrolls it. */
     val scrolls: Boolean,
+    /** Names a kind of sheet that only one of may be open (Settings); null for the rest. */
+    val id: String? = null,
+    /** What to do when the sheet leaves the stack, by whatever way (see [Sheets.close]); never when only its content is composed again. */
+    private val onClose: (() -> Unit)? = null,
 ) {
     /** Shown in the bar; a sheet may change it (the report's range). */
     var title by mutableStateOf(title)
+
+    private var closed = false
+
+    /** Runs [onClose], once. */
+    internal fun closedNow() {
+        if (closed) return
+        closed = true
+        onClose?.invoke()
+    }
 }
 
 /** The sheet this content is in (null outside one). */
@@ -88,11 +104,13 @@ class Sheets {
         dismissLabel: String = tr("Done"),
         action: SheetAction? = null,
         scrolls: Boolean = false,
+        id: String? = null,
+        onClose: (() -> Unit)? = null,
         content: @Composable ColumnScope.() -> Unit,
-    ): Sheet = Sheet(title, dismissLabel, action, content, scrolls).also { stack += it }
+    ): Sheet = Sheet(title, dismissLabel, action, content, scrolls, id, onClose).also { stack += it }
 
     /** Closes the top sheet. */
-    fun close() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    fun close() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex).closedNow() }
 
     /**
      * Closes [sheet] and what was opened on top of it, if it's still open; nothing else. For work that ends after a
@@ -100,9 +118,9 @@ class Sheets {
      */
     fun close(sheet: Sheet?) {
         val i = stack.indexOfFirst { it === sheet }
-        if (i >= 0) while (stack.size > i) stack.removeAt(stack.lastIndex)
+        if (i >= 0) while (stack.size > i) stack.removeAt(stack.lastIndex).closedNow()
     }
-    fun closeAll() = stack.clear()
+    fun closeAll() { while (stack.isNotEmpty()) stack.removeAt(stack.lastIndex).closedNow() }
     val open: Boolean get() = stack.isNotEmpty()
 
     fun confirm(title: String, message: String? = null, confirm: String, destructive: Boolean = true, run: () -> Unit) {
@@ -138,11 +156,14 @@ val LocalWide = staticCompositionLocalOf { false }
 fun SheetHost(sheets: Sheets = remember { Sheets() }, content: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
+        // the app going away (the window closed, the activity gone): what the sheets clean up runs now, top one first. A
+        // sheet's content being composed again (the window crossing 840 dp) is not that.
+        DisposableEffect(sheets) { onDispose { sheets.stack.reversed().forEach { it.closedNow() } } }
         CompositionLocalProvider(LocalSheets provides sheets, LocalSheetsOrNull provides sheets, LocalWide provides wide) {
             content()
             RawBackPress(enabled = sheets.stack.isNotEmpty()) { sheets.close() }
             if (wide) {
-                sheets.stack.forEach { s -> SheetDialog(s, sheets) }
+                sheets.stack.forEach { s -> SheetDialog(s, sheets, top = s === sheets.stack.last()) }
             } else {
                 sheets.stack.forEachIndexed { i, s ->
                     AnimatedVisibility(true, enter = slideInVertically { it / 3 } + fadeIn(), exit = slideOutVertically { it / 3 } + fadeOut()) {
@@ -164,15 +185,22 @@ fun SheetHost(sheets: Sheets = remember { Sheets() }, content: @Composable () ->
                     dismissButton = { TextButton({ sheets.asking = null }) { Text(tr("Cancel")) } },
                 )
             }
-            sheets.toast?.let { t ->
-                // long enough to read, as on the iPhone; × closes it sooner
-                LaunchedEffect(t) { delay(maxOf(3500L, t.length * 1000L / 18)); if (sheets.toast == t) sheets.toast = null }
-                Box(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
-                    Snackbar(Modifier.widthIn(max = 520.dp), dismissAction = {
-                        IconButton({ sheets.toast = null }) { LucideIcon("x", 16.dp, label = tr("Close")) }
-                    }) { Text(t) }
-                }
-            }
+            // (over a wide screen's sheets the top one's dialog shows it: they are windows above this one)
+            if (!(wide && sheets.open)) ToastView(sheets)
+        }
+    }
+}
+
+/** The toast, if there is one, at the bottom of the box it's in. */
+@Composable
+private fun ToastView(sheets: Sheets) {
+    sheets.toast?.let { t ->
+        // long enough to read, as on the iPhone; × closes it sooner
+        LaunchedEffect(t) { delay(maxOf(3500L, t.length * 1000L / 18)); if (sheets.toast == t) sheets.toast = null }
+        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
+            Snackbar(Modifier.widthIn(max = 520.dp).pointerInput(Unit) { detectTapGestures { } }, dismissAction = {
+                IconButton({ sheets.toast = null }) { LucideIcon("x", 16.dp, label = tr("Close")) }
+            }) { Text(t) }
         }
     }
 }
@@ -199,18 +227,26 @@ private fun SheetPage(s: Sheet, sheets: Sheets) = CompositionLocalProvider(Local
 }
 
 @Composable
-private fun SheetDialog(s: Sheet, sheets: Sheets) = CompositionLocalProvider(LocalInSheet provides true, LocalSheet provides s) {
+private fun SheetDialog(s: Sheet, sheets: Sheets, top: Boolean) = CompositionLocalProvider(LocalInSheet provides true, LocalSheet provides s) {
     Dialog(onDismissRequest = { sheets.close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        HideDialogWindow(LocalCovered.current)          // (under the lock: see LocalCovered)
-        Surface(
-            Modifier.widthIn(max = 560.dp).fillMaxWidth(0.9f).heightIn(max = 720.dp),
-            shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.background, shadowElevation = 12.dp,
+        HideDialogWindow(LocalCovered.current)          // (under the lock: see LocalCovered; the toast goes with it)
+        // The dialog's window is the whole screen, so a tap beside the sheet is a tap on the box, which closes it as the
+        // dialog's own outside tap would. The sheet takes its own taps, so they don't reach the box.
+        Box(
+            Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { sheets.close() } },
+            contentAlignment = Alignment.Center,
         ) {
-            Column {
-                SheetBar(s, sheets)
-                val body = Modifier.fillMaxWidth().weight(1f, fill = false)
-                Column((if (s.scrolls) body else body.verticalScroll(rememberScrollState())).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp)) { s.content(this) }
+            Surface(
+                Modifier.widthIn(max = 560.dp).fillMaxWidth(0.9f).heightIn(max = 720.dp).pointerInput(Unit) { detectTapGestures { } },
+                shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.background, shadowElevation = 12.dp,
+            ) {
+                Column {
+                    SheetBar(s, sheets)
+                    val body = Modifier.fillMaxWidth().weight(1f, fill = false)
+                    Column((if (s.scrolls) body else body.verticalScroll(rememberScrollState())).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp)) { s.content(this) }
+                }
             }
+            if (top) ToastView(sheets)
         }
     }
 }

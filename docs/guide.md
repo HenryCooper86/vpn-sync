@@ -28,6 +28,10 @@ English | [简体中文](guide.zh-CN.md)
   - **Traffic by hour** for today, with the busiest hour named.
   - The daily chart splits data in and out, and draws the pace the month is on against the data allowance. CPU
     and memory have small charts of the last minutes.
+  - **Trends:** this month against the same days of last month, what it comes to at the pace of the last days, every
+    day of the last half year as a calendar, how much each weekday usually takes, and each month with who used the
+    most. For all devices, one person or one device; with a monthly limit it says around which day that is used up.
+    It comes from the days the server has kept (about a year), so a new server has little to say at first.
   - **Export CSV…** and **Export JSON…** on the Mac, **Share CSV** on the iPhone and iPad: each device's data
     today and this month, today's hours and the server's last 30 days.
 - **Server health:** CPU, memory, disk and load. An alert when memory or disk passes 90%.
@@ -75,7 +79,8 @@ devices online, speed, CPU and memory, data allowance, and which ports answer fr
   it. Pause by hand too: the device stays connected, and nothing is revoked. A pause can end by itself when the
   next month begins (`vpn-sync pause <server> <device> --until-next-month`).
 - **Overage guard** (in the data allowance card, off by default): at 95% of the provider's monthly allowance it
-  pauses every device you haven't pinned, until the next month starts. Pin your own devices first.
+  pauses every device you haven't pinned, until the next month starts. The provider's month goes by UTC and yours by
+  your own clock, so the pause ends when both have begun. Pin your own devices first.
 - **Last day:** the last day a device has internet, for a guest or a trial. After it the device is
   paused on every VPN until you change the day; nothing is revoked, and its profiles stay the same.
 - **People:** give devices to a person. They count together for one limit and one last day, and pause with
@@ -268,6 +273,13 @@ without sending anything. Apps that read Clash profiles also get Chinese sites g
   say so. The setup page links to it, the subscription names it to its app (the `profile-web-page-url` header,
   which Hiddify shows), and `vpn-sync sub <server> page DEVICE` prints its address. Its secret is its own: it
   opens the page, not the VPN. A new address for the device (**A new address…**) gives the page a new one too.
+  **Subscription Address…** has **Open** and **Copy Link** for it.
+- **A message for everyone:** **Message…** next to the routing preset on the Mac, in the server's **…** menu in the
+  other apps (or `vpn-sync sub <server> notice set "We move to
+  a new address on Sunday" --days 7`) puts a message of up to 500 characters at the top of every device's page and
+  the setup pages, until you remove it or for some days. **Where they can ask you** (`vpn-sync sub <server>
+  contact ADDRESS`) puts a link to you, a web or mail address, at the foot of each. A web
+  address is also told to the VPN apps that show one (the `support-url` header). Whoever has a page's address can read both.
 - Subscriptions are served over IPv6 too when the server's IPv6 is on.
 - **Several servers in one address** is for the terminal, as it gives the holder those servers too:
   `vpn-sync sub <server> push <device> <other server>`.
@@ -512,6 +524,8 @@ vpn-sync addon <server> hop hysteria2 on [from-to] | off
 vpn-sync addon <server> count on | off | status    each device's data on Hysteria2, Shadowsocks and TUIC
 vpn-sync sub <server> on --accept-tos | off | link <device> | rotate <device> | push <device> <other-server>
 vpn-sync sub <server> page <device>     the device's own page: what it used and has left
+vpn-sync sub <server> notice [set TEXT [--days N] | clear]    a message on every device's page
+vpn-sync sub <server> contact [ADDRESS | clear]    where to ask you, on every device's page
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 vpn-sync server add | edit | install | list | remove | rename    add and edit take --instance for Lightsail
 vpn-sync server edit <server> --provider hetzner|digitalocean|vultr|none --provider-id <id>    where it is
@@ -527,6 +541,7 @@ vpn-sync reboot <server>
 vpn-sync tui                               every command here from menus, in the terminal
 vpn-sync live <server> [--once]            who's connected and how fast, as a table that updates
 vpn-sync traffic <server> [--days N]       data a day
+vpn-sync trends <server> [device...] [--json]    this month against the last, the usual week, each month, who used the most
 vpn-sync show <server> <device> [--open | --qr | --copy | --import]    its profiles, QR codes and links on this Mac
 vpn-sync history [N] [--all]               the commands that were run from this Mac, and when
 vpn-sync events <server> [--notify]        a line when a device connects or leaves, a VPN stops, memory runs low
@@ -715,6 +730,7 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | Sync profiles, or see what would change | the header's status button (⌘R), and Check in its right-click menu; **Tools → Check**, **Sync All Servers**, **Check All Servers** | *server* → Sync, Check | `vpn-sync`, `vpn-sync --check` |
 | Who's connected, how fast | Devices and Traffic tabs | *server* → Live | `vpn-sync live`, `watch`, `status` |
 | Data a day | Traffic tab | *server* → Traffic | `vpn-sync traffic` |
+| This month against the last, the usual week, each month | Traffic tab → **Trends** | *server* → Trends; *device* → Its trends | `vpn-sync trends` |
 | Add, remove, rekey a device | **+**, the device's menu | *server* → Devices, *device* | `--add`, `--remove`, `rekey` |
 | A device's QR codes, links, files | the device's card | *device* → Its profiles, links and QR codes | `vpn-sync show` |
 | Limits, last day, hours, speed cap, pause | the device's settings | *device* | `limit`, `expire`, `hours`, `cap`, `pause` |
@@ -727,6 +743,7 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | Add-ons | **+** next to the VPNs | *server* → Add-ons | `vpn-sync addon` |
 | Subscription address, setup link, one address for several servers | **Subscription Address…** | *device* → Its address, Add it to an address on another server… | `vpn-sync sub` |
 | Routing preset for a subscription | the subscription's settings | *server* → Subscription routing… | `sub routing`, `sub bypass` |
+| A device's own page; a message and a contact on all of them | **Subscription Address…** → Open, Copy Link, **Message…** | *device* → Its own page; *server* → Subscriptions | `sub page`, `sub notice`, `sub contact` |
 | A device for a visitor; removing guests by themselves | **Guest Pass…** in the devices' **…** menu; **Tools → Security Audit…** | *device* → A guest pass; *server* → Guest pass auto-cleanup… | `guest`, `guest-cleanup` |
 | Security audit, safe hardening | **Tools → Security Audit…** | *server* → Security audit… | `vpn-sync audit`, `audit --harden` |
 | Updates: tools, Xray, sing-box, all at once | Traffic tab → **Upkeep** | *server* → Updates | `vpn-sync update` |
@@ -746,8 +763,8 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | Tab completion | **Tools → Set Up Tab Completion for zsh** | Set up completion for zsh | `vpn-sync completion install` |
 | The commands themselves | **Tools → Command Reference…** | Every command | `vpn-sync help` |
 | Stop, start, restart the server; static IP; console | **Power** | *server* → Lightsail | `vpn-sync aws`, `reboot` |
-| The same on Hetzner, DigitalOcean or Vultr; its firewall | not yet: comes with the apps' provider screens | *server* → Cloud | `vpn-sync cloud` |
-| A provider's token, the servers it reaches | not yet | Cloud tokens | `vpn-sync cloud token`, `cloud list` |
+| The same on Hetzner, DigitalOcean or Vultr; its firewall | **Power** and **Ports** | *server* → Cloud | `vpn-sync cloud` |
+| A provider's token, the servers it reaches | **Settings → Cloud**; the list in **Manage Servers…** → Edit… | Cloud tokens | `vpn-sync cloud token`, `cloud list` |
 | Check the whole setup | **Tools → Check Setup…** | Doctor | `vpn-sync doctor` |
 | Whether a newer VPN Sync is out | **Settings → General** and a server's **Upkeep** card, with **Release Page**; **Check for new versions** turns it off | Is there a newer version? | `vpn-sync version --latest` |
 | What was run | **Tools → Command History…** | History | `vpn-sync history` |

@@ -37,6 +37,7 @@ Add Device;Device name, e.g. laptop=tv9;Create	vpn-sync --add tv9 Tokyo
 2 security updates, 1 newer version;Check for Updates	vpn-sync update Tokyo check --now
 2 security updates, 1 newer version;Release Page	opens https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.99.0	menus: vpn-sync version --latest
 Traffic;Run	vpn-sync speed Tokyo --mb 20
+Traffic;Trends of;choose:macbook-pro	vpn-sync trends Tokyo macbook-pro --raw	menus: vpn-sync trends Tokyo macbook-pro
 Traffic;Mbit/s	saves rateUnit=bits	menus: vpn-sync prefs units bits
 
 # a device's menu
@@ -55,6 +56,11 @@ Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Replac
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Remove Device…;Remove	vpn-sync --remove living-room-tv Tokyo
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:One-Time Setup Link…;Make Link	vpn-sync sub Tokyo invite living-room-tv --hours 24
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Subscription Address…	vpn-sync sub Tokyo link living-room-tv
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Subscription Address…;Open the device's page	vpn-sync sub Tokyo page living-room-tv	opens https://198.51.100.24:8446/u/living-room-tv-page-demo-demo-demo-demo-dem
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Subscription Address…;Copy the link to the device's page	vpn-sync sub Tokyo page living-room-tv	copies https://198.51.100.24:8446/u/living-room-tv-page-demo-demo-demo-demo-dem
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Subscription Address…;Message…;Contact=https://t.me/you;Save	vpn-sync sub Tokyo contact https://t.me/you
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Subscription Address…;Message…;Show it;choose:for a week;Save	vpn-sync sub Tokyo notice set "The server restarts on Sunday at 4:00. It takes a minute." --days 7
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Subscription Address…;Message…;Remove Message	vpn-sync sub Tokyo notice clear
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Make China-Direct Profiles…;Make Profiles	vpn-sync split Tokyo living-room-tv
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Device Type > Mac	saves deviceKinds={ "Tokyo/living-room-tv" = mac; }	menus: vpn-sync prefs kind Tokyo living-room-tv mac
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Pin to Top	saves pinned=Tokyo/living-room-tv	menus: vpn-sync prefs pin Tokyo living-room-tv

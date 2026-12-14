@@ -85,10 +85,11 @@ struct DataAllowance: Equatable {
         self.rate = rate; self.monthEnd = monthEnd; self.updated = updated; self.outOnly = outOnly
     }
 
-    /// The month this allowance is for, "2026-11" (alerts are once a month).
+    /// The month this allowance is for, "2026-11" (alerts are once a month): the one that ends at `monthEnd`, also when
+    /// the answer only came after that.
     var monthKey: String {
         var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!
-        let d = c.dateComponents([.year, .month], from: updated)
+        let d = c.dateComponents([.year, .month], from: monthEnd.addingTimeInterval(-1))
         return String(format: "%04d-%02d", d.year ?? 0, d.month ?? 0)
     }
 
@@ -108,5 +109,32 @@ struct DataAllowance: Equatable {
         return DataAllowance(allowanceGB: allowanceGB, inBytes: Int64(inPoints.reduce(0) { $0 + $1.1 }),
                              outBytes: Int64(outPoints.reduce(0) { $0 + $1.1 }), rate: Int64(recent / hours),
                              monthEnd: end, updated: now)
+    }
+}
+
+/// What the Overage Guard pauses, apart from the part that talks to the server.
+enum OverageGuard {
+    /// Whether a reading is one to pause devices by: not one of a month that's over, and not in the first hours of a
+    /// new one, when a provider's counter may still say last month's data (95% of a month isn't used up in two hours).
+    static func counts(_ a: DataAllowance) -> Bool {
+        a.fraction >= 0.95 && a.updated < a.monthEnd && a.updated >= DataAllowance.month(a.monthEnd.addingTimeInterval(-1)).start.addingTimeInterval(2 * 3600)
+    }
+
+    /// Pauses that last or are the owner's own: the guard leaves these devices as they are (a pause for hours
+    /// or for the day is replaced, as the server's `pause --until-next-month` does).
+    static let keeps: Set<String> = ["manual", "overage", "expired", "monthly"]
+
+    /// The devices to pause now: not pinned, not held by a pause in `keeps`, and not one the guard already
+    /// paused this month (if it's unpaused now, the owner resumed it by hand).
+    static func targets(names: Set<String>, paused: [String: PauseInfo], pinned: Set<String>, server: String, done: Set<String>) -> [String] {
+        names.filter { n in
+            !pinned.contains("\(server)/\(n)") && !done.contains(n) && !keeps.contains(paused[n]?.reason ?? "")
+        }.sorted()
+    }
+
+    /// What's kept in UserDefaults: the month, then the devices the guard has paused in it.
+    static func stored(_ done: Set<String>, month: String) -> [String] { [month] + done.sorted() }
+    static func paused(in stored: [String], month: String) -> Set<String> {
+        stored.first == month ? Set(stored.dropFirst()) : []
     }
 }

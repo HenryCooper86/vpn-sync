@@ -1305,6 +1305,12 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         // Daily budget pace (Dec has 31 days -> 310 GiB / 31 == 10 GiB/day)
         let dec = Date(timeIntervalSince1970: 1_796_515_200) // 2026-12-06 UTC
         let allowDec = DataAllowance(allowanceGB: 310, inBytes: 0, outBytes: 0, rate: 0, monthEnd: DataAllowance.month(dec).end, updated: dec)
+        // the overage guard goes by the month of the reading: not one that's over by the time it's there, nor a new month's first hours
+        let (decStart, decEnd) = DataAllowance.month(dec)
+        let nearly = { (at: Date) in DataAllowance(allowanceGB: 100, inBytes: 0, outBytes: 96 << 30, rate: 0, monthEnd: decEnd, updated: at) }
+        check("the month of a reading that came late", [nearly(dec).monthKey, nearly(decEnd.addingTimeInterval(5)).monthKey], ["2026-12", "2026-12"])
+        check("the readings the guard goes by", [dec, decEnd.addingTimeInterval(5), decStart.addingTimeInterval(600), decStart.addingTimeInterval(7200)].map { OverageGuard.counts(nearly($0)) }, [true, false, false, true])
+        check("under 95%: not", OverageGuard.counts(DataAllowance(allowanceGB: 100, inBytes: 0, outBytes: 94 << 30, rate: 0, monthEnd: decEnd, updated: dec)), false)
         check("DataAllowance.dailyBudget divides by month days", Int64(allowDec.dailyBudget.rounded()), Int64(10 * DataAllowance.gib))
         // Uncounted traffic estimation (ignores ~5-8% VPN overhead, surfaces >10% excess & one-way server traffic)
         let gb: Int64 = 1_073_741_824
@@ -1328,10 +1334,28 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         ])
         check("GuestPass.combineLinks prefixes server and dedupes", combined.count, 2)
         check("GuestPass.combineLinks tags Tokyo and USA", [combined[0].contains("Tokyo"), combined[1].contains("USA")], [true, true])
+        trends()
+        let G = 1_073_741_824.0
+        check("round lines on a chart of data", [byteTicks(0), byteTicks(350 * G).map { $0 / G }, byteTicks(13.2 * G).map { $0 / G }, byteTicks(1.2 * G).map { $0 / G }, byteTicks(900 * G).map { $0 / G }], [[0], [0, 100, 200, 300], [0, 5, 10], [0, 0.5, 1], [0, 256, 512, 768]])
+        check("never more than four", stride(from: 1.0, to: 60, by: 0.37).allSatisfy { let t = byteTicks(pow(2, $0)); return t.count <= 4 && t.count >= 2 && t.last! <= pow(2, $0) * 2 }, true)
+        // what the owner tells everyone, and a device's own page
+        let note = PageNotice.parse("NOTICE\t5\t0\tMoving\\non Sunday \\\\o/\nCONTACT\thttps://t.me/me\n")
+        check("a message, with its lines", [note.text, note.contact, note.until == nil ? "no end" : ""], ["Moving\non Sunday \\o/", "https://t.me/me", "no end"])
+        check("none", PageNotice.parse("\n"), PageNotice())
+        check("contacts as typed", ["https://t.me/me", " t.me/me ", "me@example.com", "http://x.example", "me", "javascript:x"].map { PageNotice.contact($0) }, ["https://t.me/me", "https://t.me/me", "me@example.com", nil, nil, nil])
+        check("a device's page", [Subscription.page(in: "x\nhttps://vpn.example.org:8446/u/abc_-9\n"), Subscription.page(in: "https://1.2.3.4:8446/s/abc")], ["https://vpn.example.org:8446/u/abc_-9", nil])
+        check("the demo's history", UsageHistory.parse(DemoData.history("Tokyo").joined(separator: "\n")).map { [$0.days.count, $0.busiestWeekday ?? -1] }, [206, 5])
+        // the overage guard: whom it pauses, and whom never twice in a month
+        let held = ["tv": "hours", "phone": "manual", "pad": "monthly", "old": "expired", "mac": "daily", "pc": "overage"].mapValues { PauseInfo(reason: $0, since: "2026-12-01") }
+        let guarded = OverageGuard.targets(names: ["tv", "phone", "pad", "old", "mac", "pc", "new", "pinned", "back"], paused: held, pinned: ["tokyo/pinned", "osaka/new"], server: "tokyo", done: ["back"])
+        check("the overage guard's devices", guarded, ["mac", "new", "tv"])
+        let noted = OverageGuard.stored(["b", "a"], month: "2026-12")
+        check("what it has paused is kept for the month", [OverageGuard.paused(in: noted, month: "2026-12"), OverageGuard.paused(in: noted, month: "2027-01"), OverageGuard.paused(in: [], month: "2026-12")], [["a", "b"], [], []])
         // ProbeReport.bestLatencyMs & ServerRank
         let rFast = ProbeReport(probes: [PortProbe(vpn: "ssh", proto: "tcp", port: 22, result: .answered(ms: 15)), PortProbe(vpn: "wireguard", proto: "udp", port: 51820, result: .answered(ms: 22))], network: "Wi-Fi")
         let rBlocked = ProbeReport(probes: [PortProbe(vpn: "ssh", proto: "tcp", port: 22, result: .answered(ms: 10)), PortProbe(vpn: "wireguard", proto: "udp", port: 51820, result: .noAnswer), PortProbe(vpn: "reality", proto: "tcp", port: 443, result: .answered(ms: 12))], network: "Wi-Fi")
         check("ServerRank prefers zero-blocked over lower-latency blocked", ServerRank.rank([("SlowClean", rFast), ("FastBlocked", rBlocked), ("Down", nil)]).map(\.server), ["SlowClean", "FastBlocked", "Down"])
+        check("a VPN you stopped isn't blocked", [ServerRank.rank([("b", rBlocked)])[0].blocked, ServerRank.rank([("b", rBlocked)], stopped: { $0 == "b" && $1 == "wireguard" })[0].blocked], [1, 0])
         // LinkQualityPoint + NETQ + HOUR SnapshotParser + TrafficExport
         var sp2 = SnapshotParser()
         var snap2: ServerSnapshot?
@@ -1346,5 +1370,42 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("TrafficExport.csv includes device, hour, and day", [csvOut.contains("tv,,500,200,700"), csvOut.contains("21:00,400,100,500"), csvOut.contains("2026-12-06,1000,500,1500")], [true, true, true])
         let jsonOut = TrafficExport.json(server: "Tokyo", days: [DayTraffic(day: "2026-12-06", rx: 1000, tx: 500)], usage: snap2?.usage)
         check("TrafficExport.json is valid JSON", (try? JSONSerialization.jsonObject(with: Data(jsonOut.utf8))) != nil, true)
+    }
+
+    /// Trends (UsageHistory): the same answers as the Kotlin app's, from tests/parity/history.txt, and the edges.
+    static func trends() {
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("parity")
+        guard let text = try? String(contentsOf: dir.appendingPathComponent("history.txt"), encoding: .utf8), let h = UsageHistory.parse(text) else { check("tests/parity/history.txt is there", false, true); return }
+        var got = ["days \(h.days.count) \(h.days[0].date) \(h.days.last!.date)", "month \(h.monthSoFar)", "change \(h.change.map { "\($0.percent) \($0.days)" } ?? "-")",
+                   "week \((h.week ?? []).map(String.init).joined(separator: " ")) busiest \(h.busiestWeekday ?? -1)", "pace \(h.pace ?? -1) \(h.monthAtThisPace ?? -1)",
+                   "reaches \([30, 40, 60, 100].map { h.reaches($0 << 30) ?? "-" }.joined(separator: " "))"]
+        got += h.monthly.map { m in "monthly \(m.month) \(m.total) " + h.top(m.month).map { "\($0.name)=\($0.total)" }.joined(separator: ",") }
+        let level = h.levels(weeks: 26)
+        got += h.calendar(weeks: 26).map { w in "week " + w.map { $0.map { String(level($0.total)) } ?? "." }.joined() }
+        let expected = (try? String(contentsOf: dir.appendingPathComponent("history-expected.txt"), encoding: .utf8)) ?? ""
+        if ProcessInfo.processInfo.environment["WRITE_PARITY"] != nil { try? (got.joined(separator: "\n") + "\n").write(to: dir.appendingPathComponent("history-expected.txt"), atomically: true, encoding: .utf8) }
+        else { check("trends match history-expected.txt", got, expected.split(separator: "\n").map(String.init)) }
+
+        for s in ["1970-01-01", "2000-02-29", "2026-12-31", "2100-02-28"] { check("DayNumber \(s)", DayNumber.of(s).map(DayNumber.string), s) }
+        check("1970-01-01 is day 0, a Thursday", [DayNumber.of("1970-01-01")!, DayNumber.weekday(0), DayNumber.weekday(DayNumber.of("2026-12-14")!)], [0, 3, 0])
+        check("what isn't a day", ["2026-02-29", "2100-02-29", "2026-13-01", "2026-1-01", "x", "2026-12-00"].compactMap(DayNumber.of), [])
+        func made(_ today: String, _ from: String, _ each: (Int) -> Int64) -> UsageHistory {
+            let a = DayNumber.of(from)!, b = DayNumber.of(today)!
+            return UsageHistory.parse("HISTORYAT\t1\t\(today)\n" + (a...b).map { "DAY\t\(DayNumber.string($0))\t\(each($0))\t0" }.joined(separator: "\n"))!
+        }
+        check("no history yet", UsageHistory.parse("HISTORYAT\t1\t2026-12-14\n")!.isEmpty, true)
+        check("not a history", UsageHistory.parse("vpn-usage: usage") == nil, true)
+        check("nothing to compare on the 1st", made("2026-12-01", "2026-10-01") { _ in 100 }.change == nil, true)
+        check("nor with a month that wasn't counted from its start", made("2026-12-14", "2026-11-02") { _ in 100 }.change == nil, true)
+        let march = made("2026-03-31", "2026-02-01") { _ in 100 }          // 30 whole days against February's 28
+        check("against a shorter month", march.change.map { [$0.percent, $0.days] }, [0, 28])
+        let steady = made("2026-12-14", "2026-12-01") { $0 == DayNumber.of("2026-12-14")! ? 40 : 100 }
+        check("at this pace: today fills up first", steady.monthAtThisPace, 3100)
+        check("a limit's day", [steady.reaches(1400), steady.reaches(1401), steady.reaches(3100), steady.reaches(3101), steady.reaches(1340)], ["2026-12-14", "2026-12-15", "2026-12-31", nil, nil])
+        check("too little to say", made("2026-12-14", "2026-12-12") { _ in 100 }.pace == nil, true)
+        let even = made("2026-12-14", "2026-12-01") { _ in 100 }
+        check("every day the same is one shade", Set(even.days.map { even.levels(weeks: 26)($0.total) }), [1])
+        check("change in words", made("2026-12-14", "2026-11-01") { $0 < DayNumber.of("2026-12-01")! ? 100 : 88 }.changeText, "12% less than in the same days last month")
+        check("Monday first", [UsageHistory.weekdayName(0), UsageHistory.weekdayName(6)], ["Monday", "Sunday"])
     }
 }

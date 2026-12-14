@@ -76,6 +76,7 @@ struct TrafficView: View {
                         .frame(width: 230)
                 }
                 usageSection
+                TrendsCard(server: m.server)
                 SpeedCard(server: m.server)
                 exportRow
                 Text("Live session speeds and protocol counts start when VPN Sync watches \(m.server). Today, month, server totals, and limits come from the server itself.")
@@ -366,7 +367,7 @@ struct TrafficView: View {
     @ViewBuilder private var linkQualityCard: some View {
         let q = m.linkQualityHistory
         let reach = m.reach[m.server]
-        let blocked = reach?.silent ?? []
+        let blocked = (reach?.silent ?? []).filter { !m.reachStopped(m.server, $0.vpn) }
         if !q.isEmpty || reach != nil {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline) {
@@ -455,7 +456,7 @@ struct TrafficView: View {
                     }
                 }
                 .chartYAxis {
-                    AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { v in
+                    AxisMarks(position: .leading, values: byteTicks(Double(series.map(\.total).max() ?? 0))) { v in
                         AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
                         AxisValueLabel { if let b = v.as(Double.self) { Text(formatBytes(Int64(b))).font(.caption2) } }
                     }
@@ -602,7 +603,7 @@ struct TrafficView: View {
                 .chartXScale(domain: Calendar.current.date(byAdding: .day, value: -29, to: Calendar.current.startOfDay(for: Date()))!
                              ... Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date()))!)
                 .chartYAxis {
-                    AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { v in
+                    AxisMarks(position: .leading, values: byteTicks(max(days.map { Double($0.rx + $0.tx) }.max() ?? 0, budget ?? 0))) { v in
                         AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
                         AxisValueLabel { if let b = v.as(Double.self) { Text(formatBytes(Int64(b))).font(.caption2) } }
                     }

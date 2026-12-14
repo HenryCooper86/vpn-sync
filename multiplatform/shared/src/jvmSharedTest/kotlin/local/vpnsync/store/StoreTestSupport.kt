@@ -46,12 +46,15 @@ class FakeConnection(
     var closed = false
     var silent = false
     val runs = mutableListOf<String>()
+    /** What was sent in as input, by command. */
+    val inputs = mutableMapOf<String, ByteArray>()
     val stream = Channel<String>(Channel.UNLIMITED)
     override val isActive: Boolean get() = !closed && (jump?.isActive ?: true)
     override val lookedBlocked: Boolean get() = silent
     override suspend fun run(command: String, stdin: ByteArray?, timeout: Duration): CommandResult {
         if (closed) throw NotSent(SSHError.Closed)
         runs += command
+        if (stdin != null) inputs[command] = stdin
         return connector.answer(this, command)
     }
     override fun lines(command: String, idle: Duration, ask: Duration?): Flow<String> {
@@ -81,7 +84,11 @@ class FakeConnector : Connector {
     /** command contains key → answer; the first that matches. */
     val answers = linkedMapOf<String, CommandResult>()
 
+    /** Before a command is answered: the test changes what the server has, or throws what its answer is lost with. */
+    var before: (String) -> Unit = {}
+
     fun answer(c: FakeConnection, command: String): CommandResult {
+        before(command)
         for ((k, v) in answers) if (command.contains(k)) return v
         return ok("")
     }

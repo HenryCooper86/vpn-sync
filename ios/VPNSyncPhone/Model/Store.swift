@@ -235,21 +235,26 @@ final class Store: ObservableObject {
     /// configured host; at each of them the normal SSH port, then the second one (the one that worked
     /// last on this network first). A host key that doesn't match the pinned one stops right there.
     func connection(_ name: String) async throws -> SSHConnection {
-        guard !locked, !ended else { throw SSHError.closed }
+        guard mayConnect else { throw SSHError.closed }
+        // the time in the background ran out: what's left of a change goes on once the app is open again
+        while timeIsUp { try await Task.sleep(nanoseconds: 500_000_000) }
         if let c = connections[name], c.isActive { return c }
         if let t = connecting[name] {
             let c = try await Self.opened(t)
-            guard !locked, !ended, c.isActive else { throw SSHError.closed }
+            guard mayConnect, c.isActive else { throw SSHError.closed }
             return c
         }
         let t = Task { try await self.open(name) }
         connecting[name] = t
         defer { if connecting[name] == t { connecting[name] = nil } }
         let c = try await Self.opened(t)
-        guard !locked, !ended, connecting[name] == t else { c.close(); throw SSHError.closed }      // disconnected meanwhile
+        guard mayConnect, connecting[name] == t else { c.close(); throw SSHError.closed }      // disconnected meanwhile
         connections[name] = c
         return c
     }
+
+    /// Not while the app is locked, but a change that was begun before that still gets to its end.
+    private var mayConnect: Bool { !ended && (!locked || changes > 0) }
 
     /// A connection being made; one that was given up on (disconnect) is "closed" for whoever waited for it.
     private static func opened(_ t: Task<SSHConnection, Error>) async throws -> SSHConnection {
@@ -401,14 +406,34 @@ final class Store: ObservableObject {
     func run(_ name: String, _ command: String, stdin: Data? = nil, timeout: Int = 120, root: Bool = true) async throws -> CommandResult {
         if demo { return DemoAnswers.run(name, command) }
         let line = root ? sudo(name) + command : command
-        let c = try await connection(name)
+        let c = try await toSend(name)
         do {
             return try await c.run(line, stdin: stdin, timeout: .seconds(Int64(timeout)))
         } catch let e as NotSent {
             guard !c.isActive else { throw e }       // refused, not dropped; the live view still uses it
             await lost(name, c)
-            return try await connection(name).run(line, stdin: stdin, timeout: .seconds(Int64(timeout)))
+            return try await toSend(name).run(line, stdin: stdin, timeout: .seconds(Int64(timeout)))
         }
+    }
+
+    /// The connection for a command. No connection: the command wasn't sent, which its error says (answerLost).
+    private func toSend(_ name: String) async throws -> SSHConnection {
+        do { return try await connection(name) }
+        catch where !(error is CancellationError || error is StoreError) { throw NotSent(error: error) }
+    }
+
+    /// Closes a connection that no longer answers, so that what comes next gets a new one.
+    func dropIfGone(_ name: String) async {
+        if let c = connections[name], await isGone(c) { await lost(name, c) }
+    }
+
+    /// After a command whose answer was lost: waits until the server has finished what it's at. Its tools hold this
+    /// lock while they change something (take_lock in server/lib/common.sh), also when nobody listens any more.
+    /// false: not known.
+    @discardableResult
+    func waitForTools(_ name: String, seconds: Int) async -> Bool {
+        await dropIfGone(name)
+        return (try? await run(name, "flock -w \(seconds) /run/vpn-sync.lock true", timeout: seconds + 15))?.code == 0
     }
 
     /// The server reported its current public IP: connect there next time.
@@ -491,30 +516,30 @@ final class Store: ObservableObject {
     /// Stops or starts the server at its provider; starting waits until it's running, then
     /// reconnects the live view. A stop leaves the provider's firewall as it is; a start opens again
     /// the VPN ports an older VPN Sync closed at a stop. Returns what happened in the firewall, as
-    /// sentences; throws when the server isn't running in the end.
+    /// sentences; throws when the server isn't running in the end. `wait: false`: returns once the provider took the
+    /// start and the ports are open (for Siri); the app, when it's there too, waits for the rest by itself.
     @discardableResult
-    func power(_ name: String, start: Bool) async throws -> [String] {
+    func power(_ name: String, start: Bool, wait: Bool = true) async throws -> [String] {
         guard let c = cloud(name) else { return [] }
         let label = c.provider.label
         var notes: [String] = []
         if start {
-            try await c.start()
-            instances[name] = CloudInstance(state: "pending", ip: nil, staticIP: instances[name]?.staticIP ?? false)
-            notes = await reopenPorts(name, c)
-            var running = false
-            for _ in 0..<40 where !running {
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
-                running = await refreshInstance(name)?.isRunning ?? false
+            notes = try await changing {
+                try await c.start()
+                instances[name] = CloudInstance(state: "pending", ip: nil, staticIP: instances[name]?.staticIP ?? false)
+                return await reopenPorts(name, c)
             }
-            guard running else {
-                live[name]?.restart()
+            guard wait else {
+                stopPolls[name]?.cancel()
+                if !light { stopPolls[name] = Task { [weak self] in _ = await self?.waitUntilUp(name) } }
+                return notes
+            }
+            guard await waitUntilUp(name) else {
                 let why = String(localized: "\(name) isn't running 3 minutes after the start. Look at it in the \(label) console.")
                 throw StoreError.failed(([why] + notes).joined(separator: " "))
             }
-            try? await Task.sleep(nanoseconds: 20_000_000_000)    // the VPNs and SSH need a moment
-            live[name]?.restart()
         } else {
-            try await c.stop()
+            try await changing { try await c.stop() }
             instances[name] = CloudInstance(state: "stopping", ip: nil, staticIP: instances[name]?.staticIP ?? false)
             live[name]?.stop()
             disconnect(name)
@@ -528,6 +553,18 @@ final class Store: ObservableObject {
             }
         }
         return notes
+    }
+
+    /// After a start: waits until the server runs (its new IP is kept then), and reconnects the live view.
+    private func waitUntilUp(_ name: String) async -> Bool {
+        var running = false
+        for _ in 0..<40 where !running && !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            running = await refreshInstance(name)?.isRunning ?? false
+        }
+        if running { try? await Task.sleep(nanoseconds: 20_000_000_000) }    // the VPNs and SSH need a moment
+        if !Task.isCancelled { live[name]?.restart() }
+        return running
     }
 
     // MARK: the provider's firewall
@@ -648,8 +685,8 @@ final class Store: ObservableObject {
     }
 
     /// The same for a command that older server tools don't have: it says so then.
-    func newTool(_ name: String, _ tool: String, _ command: String, _ args: String = "", timeout: Int = 120) async throws -> String {
-        let r = try await run(name, "/usr/local/sbin/\(tool) " + [command, args].filter { !$0.isEmpty }.joined(separator: " "), timeout: timeout)
+    func newTool(_ name: String, _ tool: String, _ command: String, _ args: String = "", stdin: Data? = nil, timeout: Int = 120) async throws -> String {
+        let r = try await run(name, "/usr/local/sbin/\(tool) " + [command, args].filter { !$0.isEmpty }.joined(separator: " "), stdin: stdin, timeout: timeout)
         guard r.code >= 0 else { throw SSHError.closed }
         guard r.code != 0 else { return r.text }
         // (the word after the tool is a device's name for vpn-rekey, so it is kept private like the server's)
@@ -657,9 +694,81 @@ final class Store: ObservableObject {
         throw StoreError.failed(r.tooOld(tool, command) ? toolsTooOld(name) : r.reason(tool))
     }
 
+    // MARK: a change that's running
+
+    /// How many changes run now. Meanwhile the screen stays on, and in the background the connections stay open as long
+    /// as iOS allows: cut off, a server tool stops halfway or the steps after it are missing. Reading and the live view
+    /// don't count.
+    private var changes = 0
+    private var background = UIBackgroundTaskIdentifier.invalid
+    /// The app went to the background during a change: the connections are still to be closed.
+    private var closeLater = false
+    /// The time in the background ran out, and the app isn't open again yet.
+    private var timeIsUp = false
+
+    /// Runs a change as one that counts, whatever becomes of it.
+    func changing<T>(_ what: () async throws -> T) async rethrows -> T {
+        changeBegan(); defer { changeEnded() }
+        return try await what()
+    }
+
+    /// The same in a task of its own, for a button.
+    func change(_ what: @escaping @MainActor () async -> Void) {
+        changeBegan()
+        Task { defer { changeEnded() }; await what() }
+    }
+
+    private func changeBegan() { changes += 1; hold() }
+
+    private func changeEnded() {
+        changes -= 1
+        guard changes == 0 else { return }
+        if closeLater || locked {
+            if closeLater { Log.app.notice("the change is done: closing the connections") }
+            closeConnections()
+        }
+        letGo()
+    }
+
+    private func hold() {
+        guard !light else { return }          // (a shortcut's time is Siri's)
+        UIApplication.shared.isIdleTimerDisabled = true
+        guard background == .invalid, !timeIsUp else { return }
+        background = UIApplication.shared.beginBackgroundTask(withName: "change") { [weak self] in self?.backgroundOver() }
+    }
+
+    private func letGo() {
+        guard !light else { return }
+        UIApplication.shared.isIdleTimerDisabled = false
+        endBackground()
+    }
+
+    private func endBackground() {
+        guard background != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(background)
+        background = .invalid
+    }
+
+    /// iOS stops the app now, whether the change is done or not.
+    private func backgroundOver() {
+        if closeLater {
+            Log.app.error("the time in the background ran out during a change: closing the connections")
+            timeIsUp = true
+            closeConnections()
+        }
+        endBackground()
+    }
+
+    private func closeConnections() {
+        closeLater = false
+        for n in Set(connections.keys).union(connecting.keys) { disconnect(n) }
+    }
+
     // MARK: lifecycle and lock
 
     func becameActive() {
+        closeLater = false; timeIsUp = false
+        if changes > 0 { hold() }
         reloadProtectedIfNeeded()
         if locked, promptOnActive { unlock() }
         promptOnActive = false
@@ -671,7 +780,10 @@ final class Store: ObservableObject {
         for t in stopPolls.values { t.cancel() }
         stopPolls.removeAll()
         for l in live.values { l.stop() }
-        for n in Set(connections.keys).union(connecting.keys) { disconnect(n) }
+        if changes > 0, background != .invalid {
+            Log.app.notice("in the background during a change: the connections stay open until it's done")
+            closeLater = true
+        } else { timeIsUp = changes > 0; closeConnections() }
         promptOnActive = true
         if lockEnabled && !servers.isEmpty { locked = true }
     }

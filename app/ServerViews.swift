@@ -57,7 +57,7 @@ func isValidServerName(_ s: String) -> Bool {
         && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
 }
 /// COMMANDS in vpn-sync: "vpn-sync status" can't also mean a server named status.
-let cliCommands: Set<String> = ["help", "version", "doctor", "audit", "guest", "guest-cleanup", "web", "completion", "prefs", "tui", "live", "events", "online", "reach", "iphone", "app", "traffic", "show", "history", "backups", "addon", "alerts", "backup", "restore", "sub", "reality", "speed", "probe-info", "report", "status", "watch", "ports", "update", "ssh-port", "rekey",
+let cliCommands: Set<String> = ["help", "version", "doctor", "audit", "guest", "guest-cleanup", "web", "completion", "prefs", "tui", "live", "events", "online", "reach", "iphone", "app", "traffic", "trends", "show", "history", "backups", "addon", "alerts", "backup", "restore", "sub", "reality", "speed", "probe-info", "report", "status", "watch", "ports", "update", "ssh-port", "rekey",
                                 "usage", "limits", "limit", "expire", "pause", "resume", "label", "person", "cap", "hours", "networks", "split",
                                 "service", "aws", "cloud", "geo", "reboot", "server", "ddns", "ipv6"]
 func isValidHost(_ s: String) -> Bool {
@@ -155,10 +155,10 @@ extension Model {
     /// Drops what's held in memory about a server.
     private func forget(_ s: String) {
         instanceStates[s] = nil; allowances[s] = nil; allowanceErrors[s] = nil; reach[s] = nil
-        reachAlerted[s] = nil; reachMisses[s] = nil; reachLastMiss[s] = nil; reachAlertTime[s] = nil
+        reachAlerted[s] = nil; reachDismissed[s] = nil; reachMisses[s] = nil; reachLastMiss[s] = nil; reachAlertTime[s] = nil
         usageByServer[s] = nil; usageEvents[s] = nil
         unreachableNotified.remove(s); unreachableAlertTime[s] = nil
-        upkeepReads[s] = nil; networkReads[s] = nil
+        upkeepReads[s] = nil; networkReads[s] = nil; trendReads = trendReads.filter { $0.key.split(separator: "\t").first != Substring(s) }
     }
 
     /// Removes a server from VPN Sync (the Servers sheet and the menu bar share this). Returns why

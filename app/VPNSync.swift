@@ -247,6 +247,7 @@ final class Model: ObservableObject {
     @Published var upkeepReads: [String: UpkeepRead] = [:]
     /// What worked on each network, per server (Networks.swift).
     @Published var networkReads: [String: NetworkRead] = [:]
+    @Published var trendReads: [String: TrendRead] = [:]
     @Published var selecting = false
     @Published var selection: Set<String> = []
     @Published var confirmRemoval: [String]?
@@ -292,6 +293,8 @@ final class Model: ObservableObject {
     var reachLastMiss: [String: [String: Date]] = [:]
     /// Ports whose "doesn't answer" notice was shown, so "answers again" follows only those
     var reachNotified: [String: Set<String>] = [:]
+    /// Ports whose "doesn't answer" banner was closed: it stays closed while they stay silent on this network.
+    var reachDismissed: [String: Set<String>] = [:]
     var reachAlertTime: [String: [String: Date]] = [:]
     var reachRunning: Set<String> = []
     var reachTask: Task<Void, Never>?
@@ -321,6 +324,11 @@ final class Model: ObservableObject {
     /// The Desktop read is taking long: probably waiting for the user to allow access.
     @Published var desktopWaiting = false
     var recovering: Set<String> = []
+    var overageGuardRunning: Set<String> = []
+    var resettingConnections = false
+    /// The kind of network the Mac is on (Reach.swift): a change of it is what resets the shared connections.
+    var lastPathKey: String?
+    var networkMoved = false
     var unreachableNotified: Set<String> = []
     var unreachableAlertTime: [String: Date] = [:]
     /// Servers whose watcher is stopped on purpose while the CLI renames or removes them.
@@ -351,7 +359,12 @@ final class Model: ObservableObject {
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.lastWakeAt = Date() }
+            Task { @MainActor in
+                guard let self else { return }
+                self.lastWakeAt = Date()
+                try? await Task.sleep(nanoseconds: 3_000_000_000)     // the network is usually back by then; a change after it resets again
+                await self.resetSharedConnections()
+            }
         }
         watchAllowances()
         watchReach()
@@ -550,7 +563,6 @@ final class Model: ObservableObject {
         }
         if code == 0 && done.count == names.count {
             if here {
-                if adding && names.count == 1 { pendingQR = devices.first { $0.name == names[0] && $0.hasQR } }
                 // not a green "up to date" when a step failed (the IKEv2 line is only a warning)
                 if warnings.contains(where: { $0.contains("failed") || $0.contains("couldn't") }) {
                     status = .failed(String(localized: "Done, but some steps failed. See Details for the log."))
@@ -870,10 +882,10 @@ final class Model: ObservableObject {
             // stopped on purpose (here or in the provider's console): no "unreachable" alarm
             unreachableNotified.insert(s)
         } else if !unreachableNotified.contains(s), networkOnline, !inWakeGrace {
-            unreachableNotified.insert(s)
             // Respect a 30-minute cooldown per server so flaky networks don't spam "unreachable".
             let cooledDown = unreachableAlertTime[s].map { Date().timeIntervalSince($0) >= 1800 } ?? true
             guard cooledDown else { return false }
+            unreachableNotified.insert(s)     // (only once it's really announced, so a second outage within the cooldown still is)
             // (a key or token for its provider: TOKEN<TAB>provider<TAB>saved|aws-cli|none)
             let p = provider(s)
             var hasKey = false
@@ -1253,9 +1265,14 @@ struct AddDeviceSheet: View {
         working = true
         error = nil
         Task {
+            let srv = m.server
             let err = await m.changeDevices(adding: true, [name])
             working = false
-            if let err { error = err } else { dismiss() }
+            if let err { error = err } else {
+                // only this sheet's own add shows the new device's QR code (a guest pass or a batch of one doesn't)
+                if m.server == srv { m.pendingQR = m.devices.first { $0.name == name && $0.hasQR } }
+                dismiss()
+            }
         }
     }
 }

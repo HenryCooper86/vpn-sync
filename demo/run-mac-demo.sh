@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 DEMO_HOME="${DEMO_HOME:-${TMPDIR:-/tmp}/vpn-sync-demo-home}"
 mkdir -p demo/build
-swiftc -swift-version 5 -O -o demo/build/vpn-sync-demo demo/main.swift shared/DemoData.swift shared/ServerTools.swift
+swiftc -swift-version 5 -O -o demo/build/vpn-sync-demo demo/main.swift shared/*.swift
 rm -rf "$DEMO_HOME"
 demo/build/vpn-sync-demo setup "$DEMO_HOME"
 APP="/Applications/VPN Sync.app"

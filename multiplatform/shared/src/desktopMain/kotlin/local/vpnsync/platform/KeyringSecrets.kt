@@ -116,7 +116,7 @@ object DesktopSecrets {
         val file = FileSecrets(dataDir)
         if (recorded == "file" || (recorded != "keyring" && file.inUse)) return file
         val k = keyring()
-        if (recorded == "keyring") return KeyringSecrets(k ?: Unavailable(), partSize(os))
+        if (recorded == "keyring") return KeyringSecrets(if (k != null) k else Reopening(keyring), partSize(os))
         // nothing saved yet: the keyring if it works now
         if (k == null || !works(k)) return file
         return KeyringSecrets(k, partSize(os)) {
@@ -137,12 +137,31 @@ object DesktopSecrets {
         false
     }
 
-    /** The recorded keyring isn't there any more: reading finds nothing, saving says why. */
-    private class Unavailable : KeyringAccess {
-        override fun get(service: String, account: String): String? = null
-        override fun set(service: String, account: String, value: String) =
-            throw IllegalStateException(tr("The system's keyring isn't answering."))
-        override fun delete(service: String, account: String) {}
-        override val where: String get() = tr("The desktop's keyring (Secret Service)")
+    /**
+     * The recorded keyring didn't open at start (a session bus that isn't up yet, a wallet that's locked). Reading and
+     * saving say so ([SecretsUnavailable]), not "missing", and open it again when asked, at most every few seconds.
+     */
+    internal class Reopening(
+        private val open: () -> KeyringAccess?,
+        private val pause: Long = 5_000,
+        private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    ) : KeyringAccess {
+        private var keyring: KeyringAccess? = null
+        private var tried = Long.MIN_VALUE
+
+        @Synchronized private fun now(): KeyringAccess {
+            keyring?.let { return it }
+            val t = clock()
+            if (tried == Long.MIN_VALUE || t - tried >= pause) {
+                tried = t
+                open()?.let { keyring = it; return it }
+            }
+            throw SecretsUnavailable()
+        }
+
+        override fun get(service: String, account: String): String? = now().get(service, account)
+        override fun set(service: String, account: String, value: String) = now().set(service, account, value)
+        override fun delete(service: String, account: String) = now().delete(service, account)
+        override val where: String get() = keyring?.where ?: tr("The desktop's keyring (Secret Service)")
     }
 }

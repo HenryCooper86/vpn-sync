@@ -19,6 +19,7 @@ enum DemoAnswers {
         }
         if command.contains("vpn-export-profiles --list") { lines = DemoData.deviceList(name) }
         else if command.contains("vpn-usage report") { lines = DemoData.usage(name) }
+        else if let f = words("vpn-usage history") ?? (command.hasSuffix("vpn-usage history") ? [] : nil) { lines = DemoData.history(name, only: f) }
         else if let f = words("vpn-sub") {
             let device = f[safe: 1] ?? ""
             switch f.first {

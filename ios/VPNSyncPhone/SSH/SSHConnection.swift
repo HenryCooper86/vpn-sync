@@ -76,6 +76,7 @@ final class SSHConnection: @unchecked Sendable {
             case .ioOnClosedChannel, .alreadyClosed, .outputClosed, .inputClosed, .eof: return SSHError.closed
             default: break
             }
+            if let s = e as? NIOSSHError, s.type == .tcpShutdown { return SSHError.closed }      // cut off with a command running
             if let c = e as? NIOConnectionError {
                 let timedOut = c.connectionErrors.contains { if case ChannelError.connectTimeout = $0.error { return true }; return false }
                 return timedOut ? SSHError.timeout : c.connectionErrors.first.map { Self.system($0.error) } ?? SSHError.closed

@@ -187,14 +187,14 @@ internal fun FormError(text: String?) {
 internal fun RowTextField(
     value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
     keyboard: KeyboardType = KeyboardType.Text, enabled: Boolean = true, singleLine: Boolean = true,
-    align: TextAlign = TextAlign.Start, description: String? = null,
+    align: TextAlign = TextAlign.Start, description: String? = null, sentences: Boolean = false,
 ) {
-    Box(modifier.then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier), contentAlignment = Alignment.CenterStart) {
+    Box(modifier.then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier), contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart) {
         BasicTextField(
             value, onChange, enabled = enabled, singleLine = singleLine,
             textStyle = TextStyle(fontSize = 16.sp, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, textAlign = align),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            keyboardOptions = KeyboardOptions(keyboardType = keyboard, capitalization = KeyboardCapitalization.None),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboard, capitalization = if (sentences) KeyboardCapitalization.Sentences else KeyboardCapitalization.None),
             modifier = Modifier.fillMaxWidth(),
         )
         if (value.isEmpty()) Text(placeholder, fontSize = 16.sp, color = MaterialTheme.colorScheme.outline, textAlign = align, modifier = Modifier.fillMaxWidth())

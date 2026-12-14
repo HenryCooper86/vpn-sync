@@ -55,6 +55,9 @@ final class ServerLive: ObservableObject, Identifiable {
     /// When the stream last said them (the card shows its own reading when that came after).
     private(set) var upkeepTime = Date.distantPast
 
+    /// Trends, by the devices they are of (none: all of them).
+    @Published private(set) var trends: [[String]: TrendRead] = [:]
+
     private var task: Task<Void, Never>?
     private var parser = SnapshotParser()
     private var instanceAsked = Date.distantPast
@@ -393,11 +396,13 @@ final class ServerLive: ObservableObject, Identifiable {
         try await check()
     }
 
-    /// The device list (profiles on the server).
-    func refreshDevices() async {
-        guard let out = try? await store?.tool(name, "/usr/local/sbin/vpn-export-profiles --list", timeout: 30) else { return }
+    /// The device list (profiles on the server). false: it couldn't be read.
+    @discardableResult
+    func refreshDevices() async -> Bool {
+        guard let out = try? await store?.tool(name, "/usr/local/sbin/vpn-export-profiles --list", timeout: 30) else { return false }
         devices = DeviceInfo.parse(out)
         if store?.demo == false { UserDefaults.standard.set(devices.map(\.name), forKey: "devices.\(name)") }     // for shortcuts
+        return true
     }
 
     /// The usage report right now (after a limit or pause change).
@@ -407,6 +412,22 @@ final class ServerLive: ObservableObject, Identifiable {
         setUsage(u)
     }
 
+    /// Every day the server has kept, of these devices together. Kept for ten minutes.
+    func readTrends(_ devices: [String]) async {
+        guard let store, trends[devices]?.isFresh != true else { return }
+        do {
+            let out = try await store.newTool(name, "vpn-usage", "history", devices.map(shellQuoted).joined(separator: " "), timeout: 60)
+            let h = UsageHistory.parse(out)
+            guard !Task.isCancelled else { return }
+            trends[devices] = TrendRead(history: h, error: h == nil ? String(localized: "The server's answer couldn't be read.") : nil)
+        } catch {
+            guard !Task.isCancelled else { return }
+            if error is StoreError { trends[devices] = TrendRead(error: error.localizedDescription) }
+            // cut off: said, but not kept, and an older reading stays
+            else if trends[devices]?.history == nil { trends[devices] = TrendRead(error: error.localizedDescription, time: .distantPast) }
+        }
+    }
+
     // MARK: what the device list and a device's page both do; the result is a toast
 
     func setPaused(_ device: String, _ on: Bool) async {
@@ -414,8 +435,11 @@ final class ServerLive: ObservableObject, Identifiable {
         do {
             _ = try await store.newTool(name, "vpn-usage", on ? "pause" : "resume", shellQuoted(device))
             await refreshUsage()
-            store.show(on ? String(localized: "\(title(device)) is paused: connected, but no internet.") : String(localized: "\(title(device)) is back online."))
-        } catch { store.show(error.localizedDescription) }
+        } catch {
+            if answerLost(error) { await refreshUsage() }        // it may have been done all the same
+            guard answerLost(error), let u = usage, (u.paused[device] != nil) == on else { store.show(error.localizedDescription); return }
+        }
+        store.show(on ? String(localized: "\(title(device)) is paused: connected, but no internet.") : String(localized: "\(title(device)) is back online."))
     }
 
     /// Removes devices; true when all are gone. What's left is read again either way: some may have
@@ -424,7 +448,13 @@ final class ServerLive: ObservableObject, Identifiable {
         guard let store else { return false }
         var failure: String?
         do { _ = try await store.tool(name, "/usr/local/sbin/vpn-remove-client \(names.map(shellQuoted).joined(separator: " "))", timeout: 140 + 40 * names.count) }
-        catch { failure = error.localizedDescription }
+        catch {
+            failure = error.localizedDescription
+            if answerLost(error) {
+                await store.waitForTools(name, seconds: 60)
+                if await refreshDevices(), !devices.contains(where: { names.contains($0.name) }) { failure = nil }
+            }
+        }
         await refreshDevices()
         await refreshUsage()
         store.show(failure ?? (names.count == 1 ? String(localized: "Removed \(names[0]). Sync on the Mac to update its Desktop folder.")

@@ -45,6 +45,7 @@ import local.vpnsync.model.SnapshotParser
 import local.vpnsync.model.StoreError
 import local.vpnsync.model.TrafficPoint
 import local.vpnsync.model.UsageEvent
+import local.vpnsync.model.UsageHistory
 import local.vpnsync.model.UsageState
 import local.vpnsync.model.WGPeer
 import local.vpnsync.model.addressWithPort
@@ -467,17 +468,45 @@ class ServerLive internal constructor(val name: String, private val store: Store
         check()
     }
 
-    /** The device list (profiles on the server). */
-    suspend fun refreshDevices(): Unit = withContext(store.main) {
-        val out = try { store.tool(name, "/usr/local/sbin/vpn-export-profiles --list", timeout = 30) } catch (e: CancellationException) { throw e } catch (_: Exception) { return@withContext }
+    /** The device list (profiles on the server). false: it couldn't be read. */
+    suspend fun refreshDevices(): Boolean = withContext(store.main) {
+        val out = try { store.tool(name, "/usr/local/sbin/vpn-export-profiles --list", timeout = 30) } catch (e: CancellationException) { throw e } catch (_: Exception) { return@withContext false }
         devices = DeviceInfo.parse(out)
         if (!store.demo) prefs.put("devices.$name", Kept.strings, devices.map { it.name })
+        true
     }
 
     /** The usage report right now (after a limit or pause change). */
     suspend fun refreshUsage(): Unit = withContext(store.main) {
         val out = try { store.tool(name, "/usr/local/sbin/vpn-usage report", timeout = 30) } catch (e: CancellationException) { throw e } catch (_: Exception) { return@withContext }
         UsageState.parse(out)?.let { takeUsage(it) }
+    }
+
+    // MARK: trends
+
+    /** What vpn-usage history said about some devices (none: all), and when. */
+    class TrendRead(val history: UsageHistory? = null, val error: String? = null, val time: Instant = Instant.now()) {
+        /** A server that said no is asked again after a minute; an answer is kept for ten. */
+        fun isFresh(now: Instant): Boolean = now.secondsSince(time) < (if (error == null) 600 else 60)
+    }
+
+    /** By the devices they are of, sorted. */
+    var trends: Map<List<String>, TrendRead> by mutableStateOf(emptyMap()); private set
+
+    /** Every day the server has kept, of these devices together. Kept for ten minutes. */
+    suspend fun readTrends(devices: List<String>): Unit = withContext(store.main) {
+        if (trends[devices]?.isFresh(store.clock()) == true) return@withContext
+        try {
+            val out = store.newTool(name, "vpn-usage", "history", devices.joinToString(" ") { shellQuoted(it) }, timeout = 60)
+            val h = UsageHistory.parse(out)
+            trends = trends + (devices to TrendRead(h, if (h == null) tr("The server's answer couldn't be read.") else null, store.clock()))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e is StoreError) trends = trends + (devices to TrendRead(error = said(e), time = store.clock()))
+            // cut off: said, but not kept, and an older reading stays
+            else if (trends[devices]?.history == null) trends = trends + (devices to TrendRead(error = said(e), time = Instant.EPOCH))
+        }
     }
 
     // MARK: what the device list and a device's page both do; the result is a toast

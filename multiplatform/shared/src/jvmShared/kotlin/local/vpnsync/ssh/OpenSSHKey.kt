@@ -54,6 +54,26 @@ class OpenSSHKey private constructor(
         Format.PuTTY -> net.schmizz.sshj.userauth.keyprovider.PuTTYKeyFile().apply { init(pem, null) }
     }
 
+    /**
+     * The key in OpenSSH's own format, which is the only one the iPhone app reads, and only for Ed25519 (its only type):
+     * a PuTTY Ed25519 key is written again, the same key (the app reads no PEM Ed25519). Null for RSA and ECDSA, which it can't take.
+     */
+    fun toOpenSSH(): String? {
+        if (type != "ssh-ed25519") return null
+        if (format == Format.OpenSSH) return pem
+        SSHSetup.ensure()
+        val seed = ed25519Seed(keyProvider().private.encoded)
+        val pk = publicBlob.takeLast(32).toByteArray()
+        val check = java.security.SecureRandom().nextInt()
+        val priv = Blob().u32(check).u32(check).string(type.toByteArray()).string(pk).string(seed + pk).string(ByteArray(0))
+        val padded = priv.bytes().let { b -> b + ByteArray((8 - b.size % 8) % 8) { (it + 1).toByte() } }
+        val file = Blob().raw("openssh-key-v1".toByteArray() + 0).string("none".toByteArray()).string("none".toByteArray())
+            .string(ByteArray(0)).u32(1).string(publicBlob).string(padded).bytes()
+        seed.fill(0)
+        val body = Base64.getEncoder().encodeToString(file).chunked(70)
+        return (listOf("-----BEGIN OPENSSH PRIVATE KEY-----") + body + "-----END OPENSSH PRIVATE KEY-----").joinToString("\n", postfix = "\n")
+    }
+
     /** Never the key itself. */
     override fun toString(): String = "OpenSSHKey($type $fingerprint)"
 
@@ -119,6 +139,33 @@ class OpenSSHKey private constructor(
             val key = OpenSSHKey(type, outerPublic, clean)
             if (!key.signs()) throw SSHKeyError.Malformed
             return key
+        }
+
+        /**
+         * The 32-byte seed in an Ed25519 PKCS#8 key: PrivateKeyInfo { version, algorithm, OCTET STRING { OCTET STRING seed }, ...}.
+         * A version 2 key has the public key after that, so the end of the encoding is not the seed.
+         */
+        internal fun ed25519Seed(pkcs8: ByteArray): ByteArray {
+            var i = 0
+            fun tlv(expect: Int): Pair<Int, Int> {                  // (start, end) of the content of the next element
+                if (i + 2 > pkcs8.size || (pkcs8[i].toInt() and 0xff) != expect) throw SSHKeyError.Malformed
+                var n = pkcs8[i + 1].toInt() and 0xff
+                i += 2
+                if (n >= 0x80) {
+                    val k = n and 0x7f
+                    if (k !in 1..3 || i + k > pkcs8.size) throw SSHKeyError.Malformed
+                    n = 0; repeat(k) { n = (n shl 8) or (pkcs8[i++].toInt() and 0xff) }
+                }
+                if (n < 0 || i + n > pkcs8.size) throw SSHKeyError.Malformed
+                return i to i + n
+            }
+            tlv(0x30)                                                // the key (its content follows)
+            val version = tlv(0x02); i = version.second
+            val algorithm = tlv(0x30); i = algorithm.second
+            tlv(0x04)                                                // the private key field
+            val seed = tlv(0x04)
+            if (seed.second - seed.first != 32) throw SSHKeyError.Malformed
+            return pkcs8.copyOfRange(seed.first, seed.second)
         }
 
         private val pemHeaders = setOf("-----BEGIN RSA PRIVATE KEY-----", "-----BEGIN EC PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----")
@@ -194,11 +241,12 @@ class OpenSSHKey private constructor(
 
     private class Blob {
         private val out = ByteArrayOutputStream()
-        fun string(b: ByteArray): Blob {
-            out.write(byteArrayOf((b.size ushr 24).toByte(), (b.size ushr 16).toByte(), (b.size ushr 8).toByte(), b.size.toByte()))
-            out.write(b)
+        fun u32(n: Int): Blob {
+            out.write(byteArrayOf((n ushr 24).toByte(), (n ushr 16).toByte(), (n ushr 8).toByte(), n.toByte()))
             return this
         }
+        fun raw(b: ByteArray): Blob { out.write(b); return this }
+        fun string(b: ByteArray): Blob = u32(b.size).raw(b)
         fun bytes(): ByteArray = out.toByteArray()
     }
 }

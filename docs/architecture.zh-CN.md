@@ -72,7 +72,7 @@ flowchart LR
 **工具的输出**是一种简单的按行协议：每行一条记录，用制表符分隔，开头是一个大写单词。例如 `vpn-update status` 输出的内容里有
 
 ```
-TOOLS	1.9.8
+TOOLS	1.10.0
 UPDATE	xray	Xray	26.11.9	26.11.9	0
 ```
 
@@ -140,7 +140,7 @@ flowchart LR
 |---|---|---|
 | `/s/TOKEN` | 订阅：设备的 VLESS + Reality、Hysteria2、Shadowsocks 和 TUIC 链接，或为需要它的应用提供的 Clash 配置 | 43 个随机字符。它包含设备的 VPN 密钥，要像密码一样对待；`vpn-sync sub <server> rotate <device>` 会替换它 |
 | `/p/TOKEN` | 一次性设置页面：适合所打开系统的应用、配置文件和二维码、“添加到 Hiddify” | 按一下按钮才会打开（所以聊天预览不会用掉它），之后 15 分钟内仍可读取。除非另行设置，24 小时后过期 |
-| `/u/PAGE` | 设备自己的页面：是否在使用、为什么被暂停、还剩多少、今天和最近 30 天的用量 | 由订阅令牌单向派生（SHA-256），无法还原成令牌。只能打开这个页面，不能用 VPN |
+| `/u/PAGE` | 设备自己的页面：是否在使用、为什么被暂停、还剩多少、今天和最近 30 天的用量，以及服务器主人的留言和联系方式（网站根目录里的 `notice.json`） | 由订阅令牌单向派生（SHA-256），无法还原成令牌。只能打开这个页面，不能用 VPN |
 
 ```mermaid
 sequenceDiagram
@@ -149,7 +149,7 @@ sequenceDiagram
     participant U as vpn-usage（每分钟）
     U->>S: 信息文件：已用、总量、最后一天、页面数据
     D->>S: GET /s/TOKEN
-    S-->>D: 链接或 Clash 配置<br/>subscription-userinfo: upload, download, total, expire<br/>profile-web-page-url: https://…/u/PAGE
+    S-->>D: 链接或 Clash 配置<br/>subscription-userinfo: upload, download, total, expire<br/>profile-web-page-url: https://…/u/PAGE<br/>support-url: 主人的联系方式
     D->>S: GET /u/PAGE（使用者打开它时）
     S-->>D: 设备自己的页面（没有脚本，每分钟更新）
 ```

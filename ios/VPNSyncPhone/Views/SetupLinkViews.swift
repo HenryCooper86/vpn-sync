@@ -80,7 +80,7 @@ struct SetupLinkSection: View {
                          ?? String(localized: "Can be opened until \(o.ends.formatted(date: .abbreviated, time: .shortened)).")).font(.footnote).foregroundStyle(.secondary)
                     Button("Take It Back", systemImage: "xmark.circle", role: .destructive) { confirmBack = true }.disabled(setup.working)
                         .confirmationDialog("Take back \(title)'s setup link?", isPresented: $confirmBack, titleVisibility: .visible) {
-                            Button("Take It Back", role: .destructive) { Task { await setup.takeBack(device, server: server, store: store) } }
+                            Button("Take It Back", role: .destructive) { store.change { await setup.takeBack(device, server: server, store: store) } }
                         } message: { Text("The link stops working at once. Profiles that were already downloaded keep working.") }
                 }
                 if setup.known {
@@ -88,7 +88,7 @@ struct SetupLinkSection: View {
                         ForEach([1, 6, 24, 72, 168], id: \.self) { h in Text(span(h)).tag(h) }
                     }
                     Button(setup.open == nil ? String(localized: "Make Setup Link") : String(localized: "Make a New One"), systemImage: "wand.and.stars") {
-                        Task { await setup.make(device, hours: hours, server: server, store: store) }
+                        store.change { await setup.make(device, hours: hours, server: server, store: store) }
                     }
                     .disabled(setup.working)
                 }
@@ -103,6 +103,52 @@ struct SetupLinkSection: View {
     private func span(_ h: Int) -> String {
         let units: Set<Duration.UnitsFormatStyle.Unit> = h < 48 ? [.hours] : [.days]
         return Duration.seconds(h * 3600).formatted(.units(allowed: units, width: .wide))
+    }
+}
+
+/// What makes a device a guest's: its last day, its data cap, and the mark that guest cleanup goes by.
+enum GuestRule: CaseIterable {
+    case lastDay, cap, mark
+
+    /// What it means that it's missing.
+    var missing: String {
+        switch self {
+        case .lastDay: String(localized: "It has no last day: its internet doesn't end by itself.")
+        case .cap: String(localized: "It has no data cap.")
+        case .mark: String(localized: "It isn't marked as a guest pass, so cleaning up expired guests leaves it there.")
+        }
+    }
+}
+
+extension Store {
+    /// Sets them on a guest's new device. What fails is tried once more, over a new connection when the first one is
+    /// gone. Returns what is still missing then, and why.
+    func setGuestRules(_ dev: String, on server: String, _ rules: [GuestRule] = GuestRule.allCases, days: Int, capGB: Int,
+                       timeout: Int = 30, step: (GuestRule) -> Void = { _ in }) async -> (missing: [GuestRule], why: String?) {
+        var left = rules.filter { $0 != .cap || capGB > 0 }, why: String?
+        for again in [false, true] where !left.isEmpty {
+            if again { await dropIfGone(server) }
+            why = nil
+            var failed: [GuestRule] = [], unreachable = false
+            for r in left {
+                if unreachable { failed.append(r); continue }
+                step(r)
+                do {
+                    switch r {
+                    case .lastDay: _ = try await newTool(server, "vpn-usage", "expire", "\(shellQuoted(dev)) \(GuestPass.lastDay(days: days))\(timeZoneArg)", timeout: timeout)
+                    case .cap: _ = try await newTool(server, "vpn-usage", "limit", "\(shellQuoted(dev)) --monthly \(capGB)G --action pause\(timeZoneArg)", timeout: timeout)
+                    case .mark: _ = try await newTool(server, "vpn-usage", "guest", shellQuoted(dev), timeout: timeout)
+                    }
+                } catch {
+                    // (older servers don't know the mark, nor the cleanup that goes by it)
+                    if r == .mark, error.localizedDescription == toolsTooOld(server) { continue }
+                    failed.append(r); why = why ?? error.localizedDescription
+                    unreachable = error is NotSent
+                }
+            }
+            left = failed
+        }
+        return (left, left.isEmpty ? nil : why)
     }
 }
 
@@ -121,6 +167,8 @@ struct GuestPassSheet: View {
     @State private var stepText = ""
     @State private var error: String?
     @State private var createdName: String?
+    /// What the device that was made still lacks.
+    @State private var missing: [GuestRule] = []
     @State private var setupLink: String?
 
     private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -139,10 +187,21 @@ struct GuestPassSheet: View {
         NavigationStack {
             Form {
                 if let dev = createdName {
-                    Section {
-                        Label("\(dev) is ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                        Text("Expires after \(ServerDay.label(GuestPass.lastDay(days: days)))\(capGB > 0 ? String(localized: " · \(capGB) GB cap") : "").")
-                            .font(.footnote).foregroundStyle(.secondary)
+                    if missing.isEmpty {
+                        Section {
+                            Label("\(dev) is ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                            Text("Expires after \(ServerDay.label(GuestPass.lastDay(days: days)))\(capGB > 0 ? String(localized: " · \(capGB) GB cap") : "").")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    } else {
+                        Section {
+                            Label("\(dev) was made, but isn't set up as a guest", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            ForEach(missing, id: \.self) { Text($0.missing).font(.subheadline) }
+                            if let error { Text(error).font(.footnote).foregroundStyle(.secondary) }
+                            if working { HStack(spacing: 10) { ProgressView(); Text(stepText).foregroundStyle(.secondary) } }
+                            Button("Set Again", systemImage: "arrow.clockwise") { working = true; store.change { await finish(dev, missing) } }.disabled(working)
+                            Button("Remove \(dev)", systemImage: "trash", role: .destructive) { working = true; store.change { await remove(dev) } }.disabled(working)
+                        }
                     }
                     if let link = setupLink {
                         Section("One-Time Setup Link") {
@@ -155,13 +214,12 @@ struct GuestPassSheet: View {
                             Button("Copy Setup Link", systemImage: "doc.on.doc") { copySecret(link); store.show(String(localized: "Setup link copied")) }
                             ShareLink(item: link) { Label("Share Setup Link", systemImage: "square.and.arrow.up") }
                         }
-                    } else {
+                    } else if missing.isEmpty {
                         Section {
                             Text("Open \(dev) from the Devices list to share its WireGuard QR code or turn on Subscriptions for one-time setup links.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
-                    if let error { Section { Text(error).font(.footnote).foregroundStyle(.orange) } }
                 } else {
                     Section {
                         TextField("guest-1", text: $name)
@@ -189,47 +247,79 @@ struct GuestPassSheet: View {
                 if createdName == nil {
                     ToolbarItem(placement: .confirmationAction) {
                         // (working from the tap on: a second tap before the task starts doesn't make a second device)
-                        Button("Create") { working = true; Task { await create() } }
+                        Button("Create") { working = true; store.change { await create() } }
                             .disabled(working || cleanName.isEmpty || problem != nil)
                     }
                 }
             }
             .onAppear { if name.isEmpty { name = GuestPass.nextName(existing: live.allDevices.map(\.name)) } }
         }
+        .toasts()
         .interactiveDismissDisabled(working)
     }
 
     private func create() async {
         let dev = cleanName
         working = true; error = nil
+        defer { working = false }
+        stepText = String(localized: "Creating \(dev)…")
+        await live.refreshDevices()             // made elsewhere meanwhile: that one isn't this guest's
+        guard problem == nil else { return }
         do {
-            stepText = String(localized: "Creating \(dev)…")
             _ = try await store.tool(server, "/usr/local/sbin/vpn-add-client \(shellQuoted(dev))", timeout: 140)
-            // a guest pass, which guest cleanup may remove (older servers don't know it)
-            _ = try? await store.newTool(server, "vpn-usage", "guest", shellQuoted(dev), timeout: 30)
-            var notes: [String] = []
-            stepText = String(localized: "Setting last day…")
-            let tz = TimeZone.current.identifier
-            do { _ = try await store.newTool(server, "vpn-usage", "expire", "\(shellQuoted(dev)) \(GuestPass.lastDay(days: days)) --tz \(shellQuoted(tz))", timeout: 30) }
-            catch { notes.append(error.localizedDescription) }
-            if capGB > 0 {
-                stepText = String(localized: "Setting data cap…")
-                do { _ = try await store.newTool(server, "vpn-usage", "limit", "\(shellQuoted(dev)) --monthly \(capGB)G --pause --tz \(shellQuoted(tz))", timeout: 30) }
-                catch { notes.append(error.localizedDescription) }
+        } catch {
+            // with its answer lost, the device may be there all the same: the server says so once it's done with it
+            if answerLost(error) { await store.waitForTools(server, seconds: 60) }
+            let read = await live.refreshDevices()
+            guard live.devices.contains(where: { $0.name == dev }) else {
+                self.error = answerLost(error) && !read
+                    ? String(localized: "\(error.localizedDescription) \(dev) may have been made on \(server) all the same: check its devices in VPN Sync before trying again.")
+                    : error.localizedDescription
+                return
             }
+            guard answerLost(error) else {       // one of its VPNs failed: whether to keep it is yours to say
+                missing = GuestRule.allCases.filter { $0 != .cap || capGB > 0 }
+                self.error = error.localizedDescription
+                createdName = dev
+                return
+            }
+        }
+        await finish(dev, GuestRule.allCases)
+    }
+
+    /// The last day, the cap and the mark; then the setup link, for a guest that has its limits.
+    private func finish(_ dev: String, _ rules: [GuestRule]) async {
+        working = true
+        defer { working = false }
+        let r = await store.setGuestRules(dev, on: server, rules, days: days, capGB: capGB) {
+            stepText = $0 == .cap ? String(localized: "Setting data cap…") : String(localized: "Setting last day…")
+        }
+        await live.refreshDevices()
+        await live.refreshUsage()
+        // what the server has now counts, not the answer that didn't come
+        let u = live.usage
+        missing = r.missing.filter {
+            switch $0 {
+            case .lastDay: u?.expiry[dev] != GuestPass.lastDay(days: days)
+            case .cap: u?.limits[dev].map { $0.monthly == Int64(capGB) << 30 && $0.pauses } != true
+            case .mark: true
+            }
+        }
+        error = missing.isEmpty ? nil : r.why
+        if !missing.contains(.lastDay), !missing.contains(.cap) {
             stepText = String(localized: "Making setup link…")
             if let out = try? await store.newTool(server, "vpn-sub", "invite", "\(shellQuoted(dev)) --hours 24", timeout: 60),
                let addr = SetupLink.address(in: out) {
                 setupLink = addr
             }
-            await live.refreshDevices()
-            await live.refreshUsage()
-            if !notes.isEmpty { error = notes.joined(separator: " ") }
-            createdName = dev
-        } catch {
-            self.error = error.localizedDescription
         }
-        working = false
+        createdName = dev
+    }
+
+    private func remove(_ dev: String) async {
+        stepText = String(localized: "Removing \(dev)…")
+        defer { working = false }
+        if await live.remove([dev]) { dismiss() }
     }
 }
 
@@ -371,7 +461,7 @@ struct LostDeviceSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button(done ? "Done" : "Cancel") { dismiss() }.disabled(working) }
                 if !done {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Revoke & Re-issue", role: .destructive) { Task { await execute() } }.disabled(working)
+                        Button("Revoke & Re-issue", role: .destructive) { store.change { await execute() } }.disabled(working)
                     }
                 }
             }
@@ -382,7 +472,7 @@ struct LostDeviceSheet: View {
         working = true; error = nil
         do {
             stepText = String(localized: "Revoking old keys…")
-            _ = try await store.newTool(server, "vpn-rekey", shellQuoted(device), "", timeout: 140)
+            _ = try await store.newTool(server, "vpn-rekey", shellQuoted(device), timeout: 180)
             stepText = String(localized: "Rotating subscription…")
             _ = try? await store.newTool(server, "vpn-sub", "rotate", shellQuoted(device), timeout: 40)
             stepText = String(localized: "Creating new setup link…")
@@ -393,7 +483,8 @@ struct LostDeviceSheet: View {
             await live.refreshDevices()
             done = true
         } catch {
-            self.error = error.localizedDescription
+            self.error = await store.rekeyProblem(error, live.title(device), on: server)
+            await live.refreshDevices()
         }
         working = false
     }

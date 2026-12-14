@@ -31,6 +31,7 @@ struct ServerView: View {
     @State private var confirmUpdate = false
     @State private var people = false
     @State private var networks = false
+    @State private var notice = false
     @StateObject private var extras = ServerExtras()
 
     var body: some View {
@@ -57,7 +58,7 @@ struct ServerView: View {
                 switch tab {
                 case .devices:
                     DevicesList(live: live, selected: $selected, selecting: selecting, selection: $selection,
-                                onPause: { n, p in Task { await live.setPaused(n, p) } }, onRemove: { removing = $0 })
+                                onPause: { n, p in store.change { await live.setPaused(n, p) } }, onRemove: { removing = $0 })
                 case .traffic: TrafficSection(live: live)
                 case .activity: ActivitySection(live: live)
                 }
@@ -90,7 +91,7 @@ struct ServerView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 // its own view, redrawn only when what it shows changes: rebuilt with every live update,
                 // an open menu was put up again each time
-                ServerActionsMenu(canPower: store.canPower(name), power: store.instances[name]?.state, checking: live.checking) { menuAction($0) }
+                ServerActionsMenu(canPower: store.canPower(name), power: store.instances[name]?.state, checking: live.checking, pages: extras.pages) { menuAction($0) }
                     .equatable()
             }
             }
@@ -131,7 +132,7 @@ struct ServerView: View {
         // the import sheet is next: it can't be shown while one of these is
         .onChange(of: store.pendingImport) { _, d in
             guard d != nil else { return }
-            selected = nil; adding = false; guestPass = false; reporting = false; people = false; networks = false; removing = nil; confirm = nil; powerHelp = false; confirmUpdate = false
+            selected = nil; adding = false; guestPass = false; reporting = false; people = false; networks = false; notice = false; removing = nil; confirm = nil; powerHelp = false; confirmUpdate = false
         }
         .screenSheet(item: $selected) { d in DeviceSheet(server: name, device: d, live: live) }
         .sheet(isPresented: $adding) { AddDeviceSheet(server: name, live: live) }
@@ -139,6 +140,7 @@ struct ServerView: View {
         .sheet(isPresented: $reporting) { ServerReportSheet(server: name, live: live) }
         .screenSheet(isPresented: $people) { PeopleSheet(server: name, live: live) }
         .screenSheet(isPresented: $networks) { NetworksSheet(server: name, extras: extras) }
+        .screenSheet(isPresented: $notice) { NoticeSheet(server: name) }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
             if let a = confirm {
                 Button(confirmButtonTitle(a), role: .destructive) { run(a) }
@@ -181,6 +183,7 @@ struct ServerView: View {
         case .report: reporting = true
         case .people: people = true
         case .networks: networks = true
+        case .notice: notice = true
         case .restartAll: confirm = ServiceAction(server: name, vpn: "all", action: "restart")
         case .reboot: confirm = ServiceAction(server: name, vpn: "reboot", action: "reboot")
         case .stop: confirm = ServiceAction(server: name, vpn: "instance", action: "stop")
@@ -308,7 +311,7 @@ struct ServerView: View {
 
     private func updateProfiles() {
         busy = String(localized: "Updating profiles…")
-        Task {
+        store.change {
             defer { busy = nil }
             do {
                 try await live.updateProfiles()
@@ -654,7 +657,7 @@ struct ServerView: View {
     private func remove(_ names: [String]) {
         removing = nil
         busy = names.count == 1 ? String(localized: "Removing \(names[0])…") : String(localized: "Removing \(names.count) devices…")
-        Task {
+        store.change {
             defer { busy = nil }
             if await live.remove(names) { selecting = false; selection = [] }
         }
@@ -712,7 +715,7 @@ struct ServerView: View {
         case "stop": busy = String(localized: "Stopping \(a.vpnLabel)…")
         default: busy = String(localized: "Restarting \(a.vpnLabel)…")
         }
-        Task {
+        store.change {
             defer { busy = nil }
             do {
                 if a.action == "reboot" {
@@ -729,8 +732,8 @@ struct ServerView: View {
     /// Test hook (DEBUG): -tab traffic|activity, -device NAME, -report YES.
     private func openRequestedTab() {
         #if DEBUG
-        if let x = UserDefaults.standard.string(forKey: "open") {        // -open people|networks
-            Task { try? await Task.sleep(nanoseconds: 2_500_000_000); people = x == "people"; networks = x == "networks" }
+        if let x = UserDefaults.standard.string(forKey: "open") {        // -open people|networks|message
+            Task { try? await Task.sleep(nanoseconds: 2_500_000_000); people = x == "people"; networks = x == "networks"; notice = x == "message" }
         }
         if UserDefaults.standard.bool(forKey: "report") { Task { try? await Task.sleep(nanoseconds: 2_500_000_000); reporting = true } }
         if let t = UserDefaults.standard.string(forKey: "tab"), let v = Tab(rawValue: t.capitalized) { tab = v }
@@ -765,13 +768,14 @@ private var fullScreenSheets: Bool {
 /// don't rebuild it while it's open. The power actions share one submenu: all in one list, the menu was
 /// taller than the screen and scrolled (the Mac calls the same group Power).
 struct ServerActionsMenu: View, Equatable {
-    enum Action { case add, guestPass, select, refresh, check, report, people, networks, restartAll, reboot, stop, start, powerHelp }
+    enum Action { case add, guestPass, select, refresh, check, report, people, networks, notice, restartAll, reboot, stop, start, powerHelp }
     let canPower: Bool
     let power: String?          // the cloud instance's state, when known
     let checking: Bool
+    let pages: Bool            // its devices have pages of their own (subscriptions are on)
     let act: (Action) -> Void
 
-    static func == (a: Self, b: Self) -> Bool { a.canPower == b.canPower && a.power == b.power && a.checking == b.checking }
+    static func == (a: Self, b: Self) -> Bool { a.canPower == b.canPower && a.power == b.power && a.checking == b.checking && a.pages == b.pages }
 
     var body: some View {
         Menu {
@@ -784,6 +788,13 @@ struct ServerActionsMenu: View, Equatable {
             Button("Last 24 Hours", systemImage: "chart.bar.doc.horizontal") { act(.report) }
             Button("People", systemImage: "person.2") { act(.people) }
             Button("Networks", systemImage: "wifi") { act(.networks) }
+            if pages {
+                Button { act(.notice) } label: {
+                    Text("Message…")
+                    Text("A message on every device's page")
+                    Image(systemName: "megaphone")
+                }
+            }
             Divider()
             Menu {
                 Button("Restart All VPNs…", systemImage: "arrow.triangle.2.circlepath") { act(.restartAll) }

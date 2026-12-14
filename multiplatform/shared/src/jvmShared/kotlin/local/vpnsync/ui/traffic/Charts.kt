@@ -33,6 +33,7 @@ import local.vpnsync.model.DayTraffic
 import local.vpnsync.model.HourTraffic
 import local.vpnsync.model.LinkQualityPoint
 import local.vpnsync.model.TrafficPoint
+import local.vpnsync.model.byteTicks
 import local.vpnsync.model.formatBytes
 import local.vpnsync.model.formatRate
 import local.vpnsync.model.shortTime
@@ -157,8 +158,9 @@ internal fun HourChart(hours: List<HourTraffic>, modifier: Modifier = Modifier, 
     val ink = chartInk()
     val measurer = rememberTextMeasurer()
     Canvas(modifier.fillMaxWidth().height(height)) {
-        val top = niceBytesTop(hours.maxOfOrNull { it.total }?.toDouble() ?: 0.0)
-        val ticks = byteTicks(top)
+        val largest = hours.maxOfOrNull { it.total }?.toDouble() ?: 0.0
+        val top = bytesTop(largest)
+        val ticks = byteTicks(largest)
         val labels = ticks.map { formatBytes(it.toLong()) }
         val labelW = labels.maxOf { measurer.measure(it, ink.label).size.width }
         val xLabelH = measurer.measure("0", ink.label).size.height.toFloat() + 3.dp.toPx()
@@ -193,8 +195,9 @@ internal fun DayChart(
         }.semantics { contentDescription = tr("Server traffic per day") }
     ) {
         if (days.isEmpty()) return@Canvas
-        val top = niceBytesTop(maxOf(days.maxOf { it.total }.toDouble(), pace ?: 0.0))
-        val ticks = byteTicks(top)
+        val largest = maxOf(days.maxOf { it.total }.toDouble(), pace ?: 0.0)
+        val top = bytesTop(largest)
+        val ticks = byteTicks(largest)
         val labels = ticks.map { formatBytes(it.toLong()) }
         val labelW = labels.maxOf { measurer.measure(it, ink.label).size.width }
         val xLabelH = measurer.measure("0", ink.label).size.height.toFloat() + 3.dp.toPx()

@@ -220,7 +220,10 @@ suspend fun Store.exportBundle(names: List<String>, includeAWS: Boolean, include
     if (chosen.isEmpty()) throw StoreError.Failed(tr("Choose at least one server to export."))
     val out = chosen.map { s ->
         val pem = keychain.key(s.name) ?: throw StoreError.NoKey(s.name)
-        ExportedServer(s.name, s.host, s.user, s.port, s.jump, s.privateIP, s.lastIP, s.hostKey, pem, s.altPort,
+        // the iPhone reads OpenSSH Ed25519 keys only, and refuses the whole file for any other: a PuTTY Ed25519 key goes
+        // in OpenSSH's format (RSA and ECDSA can't; the export sheet marks those servers)
+        val key = try { OpenSSHKey.parse(pem).toOpenSSH() } catch (e: Exception) { null } ?: pem
+        ExportedServer(s.name, s.host, s.user, s.port, s.jump, s.privateIP, s.lastIP, s.hostKey, key, s.altPort,
             s.region, s.instance, s.provider, s.providerID)
     }
     val aws = if (includeAWS) keychain.aws() else null
@@ -284,4 +287,12 @@ suspend fun Store.reachChecks(name: String, hours: Int = 24): List<ReachLog.Chec
     val now: Instant = clock()
     if (demo) return DemoReport.checks(name, now)
     return withContext(io) { reachLog(name).checks(now.plusSeconds(-hours * 3600.0)) }
+}
+
+/** Whether the iPhone app can use [name]'s key: only an Ed25519 one (it is written for it on export). A key that can't be read isn't flagged. */
+fun Store.keyWorksOnIPhone(name: String): Boolean {
+    return try {
+        val pem = keychain.key(name) ?: return true
+        OpenSSHKey.parse(pem).toOpenSSH() != null
+    } catch (e: Exception) { true }
 }

@@ -3,6 +3,7 @@ package local.vpnsync.model
 import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import java.util.UUID
 import local.vpnsync.tr
 
@@ -88,7 +89,7 @@ object ServerDay {
     }
     fun string(d: Instant): String {
         val c = localDate(d)
-        return "%04d-%02d-%02d".format(c.year, c.monthValue, c.dayOfMonth)
+        return "%04d-%02d-%02d".format(Locale.ROOT, c.year, c.monthValue, c.dayOfMonth)
     }
     fun days(from: String, to: String): Int? {
         val x = date(from) ?: return null

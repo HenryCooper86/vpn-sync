@@ -7,6 +7,9 @@ enum Palette {
     static let other = Color(red: 0.65, green: 0.55, blue: 0.98)
     static let download = Color.blue
     static let upload = Color.orange
+    /// Trends (the Mac's colour for traffic per day).
+    static let daily = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.565, green: 0.522, blue: 0.914, alpha: 1)
+                                                                      : UIColor(red: 0.384, green: 0.314, blue: 0.839, alpha: 1) })
 }
 
 extension View {

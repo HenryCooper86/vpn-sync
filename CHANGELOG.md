@@ -1,5 +1,49 @@
 # Release notes
 
+## 1.10.0 (14 December 2026)
+
+New:
+
+- **Trends** (Traffic tab on the Mac, iPhone, iPad, Android, Windows and Linux; `vpn-sync trends`): this month against
+  the same days of last month, what it comes to at the pace of the last days, every day of the last half year as a
+  calendar, how much each weekday usually takes, and each month with who used the most. For all devices, a person or
+  one device, and with a monthly limit around which day it is used up.
+- **A message for everyone:** a text of yours at the top of every device's page and the setup pages ("We move to a new
+  address on Sunday"), for some days or until you remove it, and a link for asking you at the foot. On the Mac it is under
+  **Subscription Address…**, in the other apps in the server's **…** menu, in the terminal `vpn-sync sub <server>
+  notice` and `contact`. VPN apps that show a contact get a web address too.
+- The apps open, copy and share **a device's own page**. Until now only the command printed its address.
+- A subscription has the server's name in the VPN app, instead of its address.
+- The charts of data have round lines (100 GB, not 93.13 GB).
+
+Fixed, on the server:
+
+- The first minute of an OpenVPN connection was sometimes left out of a device's data.
+- The overage guard's pause could end while the provider's month was still running, as that goes by UTC.
+- Removing a device whose removal failed on one VPN can be run again: its settings are kept until it is off all of them.
+- A guest whose automatic removal failed is tried again every day, and it's logged. Backups include who is a guest
+  and the automatic removal.
+- Restoring a backup made by older tools keeps the guest marks and the automatic removal that server has.
+- The security audit reads `PermitRootLogin` the way sshd does, and doesn't warn about root when it can only use a key.
+- The 24-hour report tells a pause by the overage guard from other pauses.
+
+Fixed, in the apps and the command:
+
+- `vpn-sync sub <server> bypass add` and `remove` sent an empty domain.
+- iPhone and Android: the data cap of a guest pass was never set. When its last day, cap or mark can't be set, the app
+  now says which one and offers to set it again.
+- iPhone: a change that is running when the app goes to the background or the phone locks is finished first, and
+  Shortcuts say what was done when only a part was.
+- Android, Windows and Linux: a guest pass whose answer was lost on the way is looked up and gets its limits, and one
+  that was made on only a part of the VPNs is shown, to set up or remove.
+- Mac: the overage guard goes by the provider's month, and doesn't pause devices by last month's count on the 1st.
+- Mac: after a switch of network the shared SSH connections are made anew without cutting off what is running.
+- Android, Windows and Linux: on a wide screen a message is in front of an open sheet; turning a tablet or resizing
+  the window keeps the server you were on; the shortcuts work after Settings was open; a host name that
+  isn't found and a refused connection are named as such; a keyring that doesn't answer isn't a missing key; numbers sent
+  to the server are right with Arabic, Persian or Bengali digits; a PuTTY key is exported in the form the iPhone reads.
+- Servers are offered the new tools (1.10.0): **Update** on the Upkeep card, or `vpn-sync update <server> tools`.
+
 ## 1.9.14 (13 December 2026)
 
 - Android tablets and other wide screens: a sheet that was open when the app locked (Settings, Add Server, a device)

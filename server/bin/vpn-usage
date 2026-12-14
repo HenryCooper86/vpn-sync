@@ -6,6 +6,8 @@
 #   vpn-usage show [name]             a readable table: usage today and this month, the limit,
 #                                     how much of it is used, and why a device is paused
 #   vpn-usage report                  USAGE / LIMIT / PAUSED lines (see below)
+#   vpn-usage history [name...]       every day kept (up to 400), all devices together or only these:
+#                                     HISTORYAT / DAY / MONTH lines (see below)
 #   vpn-usage limit <name> [--daily SIZE] [--monthly SIZE] [--action alert|pause]
 #   vpn-usage limit <name> --clear    (SIZE: bytes, or 500MB, 5GB, 1.5TB; options left out keep
 #                                     their value; --tz Area/City sets the time zone days and
@@ -58,6 +60,11 @@
 #   CAP    <name> <down kbit|0> <up kbit|0>
 #   HOURS  <name> <spec>
 #   UNCOUNTED <reality|add-on id>        (a VPN here whose data isn't in any of these numbers)
+# History lines (a removed device's data is in none of them):
+#   HISTORYAT <epoch> <today yyyy-mm-dd>
+#   DAY    <yyyy-mm-dd> <down> <up>      (oldest first; 0 0: counted, and nothing was used. A day that's missing
+#                                        wasn't counted: the server was off, or it was before the first one)
+#   MONTH  <yyyy-mm> <name> <down> <up>
 #
 # Counted are OpenVPN, WireGuard, Reality (Xray's statistics) and AmneziaWG, and Hysteria2, Shadowsocks 2022 and
 # TUIC when counting is on for them (vpn-addon count; vpnsync-count adds up what sing-box says).
@@ -94,7 +101,7 @@ SEEN="$DIR/seen.tsv"            # name kind since last   (when it last used the 
 mkdir -p "$DIR"; chmod 700 "$DIR"
 # the timer and a command by hand change the same files: one at a time (reading needs no lock)
 case "${1:-}" in
-	""|report|show|log) ;;
+	""|report|show|log|history) ;;
 	*) exec 9> "$DIR/.lock"; flock -w 50 9 || { echo "vpn-usage is busy; try again" >&2; exit 75; } ;;
 esac
 (umask 077; touch "$LIMITS" "$PAUSED" "$ALLOW" "$EXPIRY" "$HELD" "$LAST" "$PEOPLE" "$PLIMITS" "$PEXPIRY" "$LABELS" "$CAPS" "$HOURS" "$MARKS" "$GUESTS" "$SEEN")
@@ -164,7 +171,7 @@ month_totals() { # name down up, this month
 # read_status: OpenVPN's CLIENT_LIST lines, each with the number of its listener (0, or 1 for the second
 # port) and a comma before it. OpenVPN rewrites its status file in place once a minute, so one caught half
 # written (no END line) is read again; STATUS_OK is 0 when it stays that way. Read once a run.
-STATUS="" STATUS_OK=1 STATUS_READ=0
+STATUS="" STATUS_OK=1 STATUS_READ=0 STATUS_AT=""        # (STATUS_AT: listener, tab, when its file was written)
 read_status() {
 	local f text t k
 	[[ $STATUS_READ -eq 0 ]] || return 0
@@ -176,11 +183,14 @@ read_status() {
 			[[ "$text" == *END ]] && break
 			sleep 0.3
 		done
-		if [[ "$text" == *END ]]; then STATUS+=$(awk -F, -v k="$k" '$1=="CLIENT_LIST" && $2!="UNDEF" { print k "," $0 }' <<< "$text")$'\n'; else STATUS_OK=0; fi
+		if [[ "$text" == *END ]]; then
+			STATUS+=$(awk -F, -v k="$k" '$1=="CLIENT_LIST" && $2!="UNDEF" { print k "," $0 }' <<< "$text")$'\n'
+			STATUS_AT+=$(awk -F, -v k="$k" '$1=="TIME" && $3 ~ /^[0-9]+$/ { print k "\t" $3; exit }' <<< "$text")$'\n'
+		else STATUS_OK=0; fi
 	done
 }
 
-current_counters() { # key name rx tx since    (server view: rx = from device, tx = to device)
+current_counters() { # WGSINCE NOW: key name rx tx since    (server view: rx = from device, tx = to device)
 	local wgsince="${1:-0}"
 	if [[ -f "$WG_CONF" ]] && command -v wg >/dev/null; then
 		# public key → name from wg0.conf, then the live counters
@@ -190,7 +200,10 @@ current_counters() { # key name rx tx since    (server view: rx = from device, t
 			<(wg_table) \
 			<(wg show wg0 dump 2>/dev/null)
 	fi
-	awk -F, 'NF>1 { print "ovpn:"$3":"$10"\t"$3"\t"$7"\t"$8"\t"$10 }' <<< "$STATUS"
+	# (OpenVPN writes its file once a minute, on its own clock: a session that began after the one read last time
+	# and before that run is as new as one that began after the run, so it says it began now)
+	awk -F, -v now="$2" 'FILENAME==ARGV[1] { split($0, x, "\t"); at[x[1]]=x[2]+0; next }
+		NF>1 { print "ovpn:"$3":"$10"\t"$3"\t"$7"\t"$8"\t"(($1 in at) ? ($10+0 >= at[$1] ? now : 0) : $10) }' <(cat "$DIR/ovpn-read" 2>/dev/null) <(printf '%s\n' "$STATUS")
 }
 
 # wg_created: changes whenever the WireGuard interface is made anew, which starts its counters at 0
@@ -291,7 +304,7 @@ collect_traffic() {
 	fi
 	local cur whole; read_status; whole=$STATUS_OK
 	read_more "$now"
-	cur=$(current_counters "$wgsince"; printf '%s' "$MORE")
+	cur=$(current_counters "$wgsince" "$now"; printf '%s' "$MORE")
 	# deltas since the last run; a counter that went down is a new session (count from zero);
 	# a session seen for the first time counts in full only if it started after the last run
 	local deltas
@@ -313,6 +326,8 @@ collect_traffic() {
 	  awk -F'\t' -v skipped="$SKIPPED " 'FILENAME==ARGV[1] {seen[$1]=1; next} index(skipped, " " substr($1, 1, index($1, ":") - 1) " ") && !($1 in seen)' <(printf '%s\n' "$cur") "$LAST"
 	} > "$LAST.new" && mv "$LAST.new" "$LAST"
 	echo "$now" > "$DIR/lastrun"
+	# (a listener whose file couldn't be read keeps the time of the one that could)
+	{ printf '%s' "$STATUS_AT"; cat "$DIR/ovpn-read" 2>/dev/null || true; } | awk -F'\t' 'NF==2 && !s[$1]++' > "$DIR/ovpn-read.new" && mv "$DIR/ovpn-read.new" "$DIR/ovpn-read"
 	sb_let_go
 	[[ -n "$deltas" ]] || return 0
 	# add to today's totals
@@ -392,7 +407,7 @@ next_hours() {
 # What's kept from before: pauses by hand, since when, and which limit it was while that still holds.
 apply_limits() {
 	local out line
-	out=$(month_totals | awk -F'\t' -v OFS='\t' -v d="$TODAY" -v m="$MONTH" -v now="$NOW" -v dow="$DOW" -v hm="$(hm)" "$AWK_HOURS$AWK_SIZE"'
+	out=$(month_totals | awk -F'\t' -v OFS='\t' -v d="$TODAY" -v m="$MONTH" -v utc="$(date -u +%Y-%m)" -v now="$NOW" -v dow="$DOW" -v hm="$(hm)" "$AWK_HOURS$AWK_SIZE"'
 		NF < 2 { next }
 		function dev(n) { if (!(n in known)) { known[n]=1; order[++count]=n } }
 		f=="paused"  { dev($1); reason[$1]=$2; since[$1]=$3; by[$1]=$4; next }
@@ -420,7 +435,7 @@ apply_limits() {
 				n=order[i]; p=(n in person) ? person[n] "" : ""; was=reason[n]; whose=by[n] ""; r=w=why=""
 				own=last[n] ""; theirs=(p != "") ? plast[p] "" : ""
 				if (was=="manual" && (whose=="" || whose==p)) { r=was; w=whose }
-				else if (was=="overage" && whose=="" && substr(since[n], 1, 7)==m) r=was
+				else if (was=="overage" && whose=="" && (substr(since[n], 1, 7)==m || substr(since[n], 1, 7)==utc)) r=was
 				else if (own != "" && own < d && (theirs=="" || own <= theirs)) { r="expired"; why="its last day was " own }
 				else if (theirs != "" && theirs < d) { r="expired"; w=p; why="the last day of " p " was " theirs }
 				else {
@@ -808,8 +823,13 @@ guest_cleanup() { # remove the guest passes (vpn-usage guest) whose last day was
 	flock -u 8 2>/dev/null || true; exec 8>&-
 	for n in "${stale[@]}"; do
 		[[ "$n" =~ $NAME_RE ]] || continue
+		# (once a day: each try restarts what it couldn't be taken off)
+		has_line "$TODAY"$'\t'"$n" "$(cat "$DIR/guest-tried" 2>/dev/null)" && continue
 		if /usr/local/sbin/vpn-remove-client "$n" >/dev/null 2>&1 9>&-; then
 			log_event "auto-removed expired guest pass $n (expired $days+ days ago)"
+		else
+			printf '%s\t%s\n' "$TODAY" "$n" >> "$DIR/guest-tried"
+			log_event "couldn't remove the expired guest pass $n everywhere: tried again tomorrow"
 		fi
 	done
 }
@@ -998,6 +1018,26 @@ case "$cmd" in
 	report)
 		report
 		;;
+	history)
+		for name in "$@"; do [[ "$name" =~ $NAME_RE ]] || { echo "invalid device name" >&2; exit 64; }; done
+		printf 'HISTORYAT\t%s\t%s\n' "$NOW" "$TODAY"
+		# (the day is in the file's name; a device is compared as text, see above)
+		only="$*" awk -F'\t' '
+			BEGIN {
+				k=split(ENVIRON["only"], x, " "); for (i=1; i<=k; i++) want[x[i]]=1
+				for (i=1; i<ARGC; i++) day[++n]=substr(ARGV[i], length(ARGV[i]) - 13, 10)
+			}
+			FILENAME != file { file=FILENAME; d=substr(file, length(file) - 13, 10); m=substr(d, 1, 7) }
+			NF>=3 && (!k || ($1 in want)) {
+				down[d]+=$2; up[d]+=$3
+				key=m "\t" $1; if (!(key in mdown)) keys[++c]=key
+				mdown[key]+=$2; mup[key]+=$3
+			}
+			END {
+				for (i=1; i<=n; i++) printf "DAY\t%s\t%.0f\t%.0f\n", day[i], down[day[i]], up[day[i]]
+				for (i=1; i<=c; i++) printf "MONTH\t%s\t%.0f\t%.0f\n", keys[i], mdown[keys[i]], mup[keys[i]]
+			}' "$DIR"/day-????-??-??.tsv
+		;;
 	show)
 		name="${1:-}"
 		[[ -z "$name" || "$name" =~ $NAME_RE ]] || { echo "invalid device name" >&2; exit 64; }
@@ -1037,7 +1077,10 @@ case "$cmd" in
 				[[ $# -eq 2 ]] || { echo "unexpected: $3" >&2; exit 64; }
 				# (a pause by hand stays one: only a resume ends it)
 				if [[ "$(get "$PAUSED" "$name" 2)" == manual ]]; then echo "$name stays paused by hand"; exit 0; fi
-				set_line "$PAUSED" "$name" "$(printf '%s\toverage\t%s' "$name" "$TODAY")"
+				# (a provider counts its months in UTC: until the new one has begun there as well as here. From
+				# the earlier of the two dates, or a pause on the 1st, with the old month still on there, lasts all of the new one)
+				day=$(date -u +%F); [[ "$day" < "$TODAY" ]] || day=$TODAY
+				set_line "$PAUSED" "$name" "$(printf '%s\toverage\t%s' "$name" "$day")"
 				enforce; log_event "$name paused until the next month"; hold 20 || rc_enforce=$?; echo "paused $name until the next month" ;;
 			*) echo "unknown option: $2" >&2; exit 64 ;;
 		esac

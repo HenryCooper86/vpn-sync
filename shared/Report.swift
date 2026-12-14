@@ -62,6 +62,8 @@ struct ReportIssue: Equatable, Identifiable {
             case "daily": return String(localized: "It was paused at its daily limit.")
             case "monthly": return String(localized: "It was paused at its monthly limit.")
             case "expired": return String(localized: "It was paused after its last day.")
+            case "hours": return String(localized: "It was outside its internet hours.")
+            case "overage": return String(localized: "It was paused near the server's data allowance.")
             default: return String(localized: "It was paused by hand.")
             }
         case "notrecording":

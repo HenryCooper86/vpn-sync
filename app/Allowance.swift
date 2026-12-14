@@ -8,7 +8,7 @@ extension Model {
     func refreshAllowance(_ s: String) async {
         guard let p = provider(s), p.hasAllowance else { return }
         let (code, out) = await runCLI(p == .lightsail ? ["aws", "allowance", s] : ["cloud", "allowance", s], quiet: true)
-        guard servers.contains(s) else { return }
+        guard servers.contains(s), code != -4, !Task.isCancelled else { return }     // (cut off: no reading, and no error)
         if code == 0, let a = DataAllowance(kv: parseKV(out)) {
             allowances[s] = a
             allowanceErrors[s] = nil
@@ -38,31 +38,56 @@ extension Model {
         }
     }
 
-    /// Monthly Overage Guard: when enabled in UserDefaults ("overageGuard"), pauses non-pinned devices
-    /// once a server reaches 95% of its monthly allowance (once per billing month).
+    /// Monthly Overage Guard: when enabled in UserDefaults ("overageGuard"), at each reading of 95% or more it
+    /// pauses every device that isn't pinned and isn't already held by a pause that lasts (OverageGuard.targets),
+    /// until the next month. A device that fails is tried again at the next reading; one the owner resumed by hand
+    /// after the guard paused it isn't paused again that month.
     private func enforceOverageGuard(_ s: String, _ a: DataAllowance) async {
-        guard UserDefaults.standard.bool(forKey: "overageGuard"), a.fraction >= 0.95 else { return }
-        let key = "overageGuardTriggered.\(s)"
-        guard UserDefaults.standard.string(forKey: key) != a.monthKey else { return }
+        guard UserDefaults.standard.bool(forKey: "overageGuard"), OverageGuard.counts(a), !overageGuardRunning.contains(s) else { return }
+        overageGuardRunning.insert(s); defer { overageGuardRunning.remove(s) }
+        if usageByServer[s] == nil { await refreshUsage(s) }
         guard let u = usageByServer[s] else { return }
-        let pinned = Set((UserDefaults.standard.string(forKey: "pinned") ?? "").split(separator: "\n").map(String.init))
-        let targets = u.usage.keys.filter { u.paused[$0] == nil && !pinned.contains("\(s)/\($0)") }.sorted()
+        let d = UserDefaults.standard
+        let doneKey = "overageGuardPaused.\(s)"
+        var done = OverageGuard.paused(in: d.stringArray(forKey: doneKey) ?? [], month: a.monthKey)
+        var names = Set(u.usage.keys).union(watchers[s]?.ovpnLive.keys.map { $0 } ?? []).union(watchers[s]?.wgLive.keys.map { $0 } ?? [])
+        if s == server { names.formUnion(allDeviceNames) }      // (only this server's profiles are read; a device with no traffic yet is in them)
+        let pinned = Set((d.string(forKey: "pinned") ?? "").split(separator: "\n").map(String.init))
+        // before 1.10.0 only the month was kept once it had paused: whoever is free again in it was resumed by hand
+        let before = "overageGuardTriggered.\(s)"
+        if let month = d.string(forKey: before) {
+            if month == a.monthKey, d.stringArray(forKey: doneKey) == nil {
+                done = names.filter { !pinned.contains("\(s)/\($0)") }
+                d.set(OverageGuard.stored(done, month: a.monthKey), forKey: doneKey)
+            }
+            d.removeObject(forKey: before)
+        }
+        let targets = OverageGuard.targets(names: names, paused: u.paused, pinned: pinned, server: s, done: done)
         guard !targets.isEmpty else { return }
-        UserDefaults.standard.set(a.monthKey, forKey: key)
         var pausedCount = 0, failedCount = 0
         for device in targets {
             // lifted when the next month starts; older server tools don't know the flag, and then nothing is paused for good
             let (code, _) = await runCLI(["pause", s, device, "--until-next-month"], quiet: true)
-            if code == 0 { pausedCount += 1 } else { failedCount += 1 }
+            guard servers.contains(s) else { return }
+            if code == 0 {
+                pausedCount += 1
+                done.insert(device)
+                d.set(OverageGuard.stored(done, month: a.monthKey), forKey: doneKey)      // at once: a crash must not lose it
+            } else { failedCount += 1 }
         }
         if pausedCount > 0 { await refreshUsage(s) }
-        if pausedCount > 0 || failedCount > 0 {
-            let title = pausedCount > 0 ? String(localized: "Overage guard paused \(pausedCount) device(s)")
-                                        : String(localized: "Overage guard could not pause devices")
-            let reached = String(localized: "\(s) reached \(Int((a.fraction * 100).rounded()))% of its monthly data allowance (\(a.summary)).")
-            let note = failedCount > 0 ? " " + String(localized: "\(failedCount) device(s) could not be paused: the tools on \(s) probably need updating.") : ""
-            Notifier.shared.postInfo(id: "\(s)/overage-guard", title: title, subtitle: s, body: reached + note, sound: true, cooldown: 3600)
-        }
+        // a notice once a month for what worked and once for what failed (not every 30 minutes)
+        let okKey = "overageGuardNoticeOK.\(s)", failKey = "overageGuardNoticeFailed.\(s)"
+        let tellOK = pausedCount > 0 && d.string(forKey: okKey) != a.monthKey
+        let tellFailed = failedCount > 0 && d.string(forKey: failKey) != a.monthKey
+        guard tellOK || tellFailed else { return }
+        if pausedCount > 0 { d.set(a.monthKey, forKey: okKey) }
+        if failedCount > 0 { d.set(a.monthKey, forKey: failKey) }
+        let title = pausedCount > 0 ? String(localized: "Overage guard paused \(pausedCount) device(s)")
+                                    : String(localized: "Overage guard could not pause devices")
+        let reached = String(localized: "\(s) reached \(Int((a.fraction * 100).rounded()))% of its monthly data allowance (\(a.summary)).")
+        let note = failedCount > 0 ? " " + String(localized: "\(failedCount) device(s) could not be paused: the tools on \(s) probably need updating.") : ""
+        Notifier.shared.postInfo(id: "\(s)/overage-guard", title: title, subtitle: s, body: reached + note, sound: true, cooldown: 3600)
     }
 
     /// Idle Auto-Stop: when enabled ("idleStopHours" > 0) and there are multiple servers, stops any other

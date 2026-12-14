@@ -15,14 +15,14 @@ import org.jetbrains.skia.EncodedImageFormat
 
 /**
  * Draws [content] in the app's theme to a PNG (build/snapshots/<name>.png), at [width]x[height] dp and 2x, so a
- * screen can be looked at without running the app. `chinese` draws it in Chinese.
+ * screen can be looked at without running the app. `chinese` draws it in Chinese; `fontScale` is the system's text size.
  */
-fun snapshot(name: String, width: Int = 400, height: Int = 860, dark: Boolean = false, chinese: Boolean = false, content: @Composable () -> Unit): File {
+fun snapshot(name: String, width: Int = 400, height: Int = 860, dark: Boolean = false, chinese: Boolean = false, fontScale: Float = 1f, content: @Composable () -> Unit): File {
     runBlocking { Strings.load() }
     val was = Strings.language
     Strings.language = if (chinese) Strings.Language.Chinese else Strings.Language.English
     try {
-        val scene = ImageComposeScene(width * 2, height * 2, density = Density(2f)) {
+        val scene = ImageComposeScene(width * 2, height * 2, density = Density(2f, fontScale)) {
             VPNSyncTheme(darkTheme = dark) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }
             }

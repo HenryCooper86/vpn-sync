@@ -75,7 +75,7 @@ if [[ $harden -eq 1 && $EUID -eq 0 ]]; then
 		if sshd -t 2>/dev/null; then
 			systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
 			# what sshd goes by now: a value it reads before this file (in sshd_config above its Include) wins
-			now=$(sshd -T 2>/dev/null | awk '$1=="passwordauthentication" {print tolower($2); exit}' || true)
+			now=$(sshd -T 2>/dev/null | awk 'tolower($1)=="passwordauthentication" {print tolower($2); exit}' || true)
 			if [[ "$now" != "no" ]]; then
 				emit warn ssh_harden "SSH password login is still on (sshd -T: ${now:-nothing}): a setting sshd reads before $HARDEN_CONF keeps it; set PasswordAuthentication no in /etc/ssh/sshd_config"
 			fi
@@ -86,10 +86,10 @@ if [[ $harden -eq 1 && $EUID -eq 0 ]]; then
 	fi
 fi
 
-# 1. SSH password authentication
+# 1. SSH password authentication (some builds of sshd write the names with capitals)
 pw_auth=""
 if command -v sshd >/dev/null 2>&1; then
-	pw_auth=$(sshd -T 2>/dev/null | awk '$1=="passwordauthentication" {print tolower($2); exit}' || true)
+	pw_auth=$(sshd -T 2>/dev/null | awk 'tolower($1)=="passwordauthentication" {print tolower($2); exit}' || true)
 fi
 if [[ -z "$pw_auth" && -r /etc/ssh/sshd_config ]]; then
 	# (the first value sshd reads counts; the files of sshd_config.d are included at the top of sshd_config)
@@ -106,12 +106,14 @@ fi
 # 2. SSH root login
 root_login=""
 if command -v sshd >/dev/null 2>&1; then
-	root_login=$(sshd -T 2>/dev/null | awk '$1=="permitrootlogin" {print tolower($2); exit}' || true)
+	root_login=$(sshd -T 2>/dev/null | awk 'tolower($1)=="permitrootlogin" {print tolower($2); exit}' || true)
 fi
-if [[ "$root_login" == "yes" ]]; then
+# (with passwords off for everyone, "yes" still means a key; keyboard-interactive, "challengeresponse" before OpenSSH 8.7, asks for one too)
+ask_auth=$(sshd -T 2>/dev/null | awk 'tolower($1)=="kbdinteractiveauthentication" || tolower($1)=="challengeresponseauthentication" {print tolower($2); exit}' || true)
+if [[ "$root_login" == "yes" ]] && [[ "$pw_auth" != "no" || "$ask_auth" == "yes" ]]; then
 	emit warn ssh_root "SSH permits direct password root login"
 else
-	emit ok ssh_root "SSH root login is restricted (${root_login:-key-only})"
+	emit ok ssh_root "SSH root login is restricted ($([[ "$root_login" == yes ]] && echo key-only || echo "${root_login:-key-only}"))"
 fi
 
 # 3. fail2ban status & recent ban count

@@ -3,6 +3,7 @@ package local.vpnsync.model
 import java.time.DayOfWeek
 import java.time.Instant
 import java.util.Base64
+import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sin
@@ -216,7 +217,7 @@ object DemoData {
         for (h in 0..hourNow) {
             val shape = shapes[h]
             val mb = shape * (90 + 25 * sin(h.toDouble() * 1.7 + name.length.toDouble())) * maxOf(1, s.devices.size).toDouble() / 4
-            out.add("HOUR\t%02d\t%s\t%s".format(h, cFormat(mb * 0.88 * 1_048_576, 0), cFormat(mb * 0.12 * 1_048_576, 0)))
+            out.add("HOUR\t%02d\t%s\t%s".format(Locale.ROOT, h, cFormat(mb * 0.88 * 1_048_576, 0), cFormat(mb * 0.12 * 1_048_576, 0)))
         }
         if (s.paused.isNotEmpty()) s.devices.lastOrNull()?.let { d ->
             out.add("EXPIRY\t${d.name}\t${ServerDay.string(now.plusSeconds(12 * 86_400.0))}")
@@ -300,6 +301,54 @@ object DemoData {
         if (what == "status") return listOf("SUB\ton\t8446\t$ip\t${Instant.now().epochSecond + 5 * 86400}")
         val mark = (device + "-" + what + "-demo-demo-demo-demo-demo-demo-demo-demo-demo").filter { it.isLetterOrDigit() || it == '-' }
         return listOf("https://$ip:8446/s/" + mark.take(43))
+    }
+
+    /** vpn-usage history: seven months, with a rhythm (weekends are busier), of all devices or only some. */
+    fun history(name: String, only: List<String> = emptyList(), now: Instant = Instant.now()): List<String> {
+        val s = server(name) ?: return emptyList()
+        val usage = usage(name).mapNotNull { l ->
+            val f = l.split("\t")
+            if (f[0] == "USAGE" && f.size > 3) Triple(f[1], f[2].toLongOrNull() ?: 0L, f[3].toLongOrNull() ?: 0L) else null
+        }
+        val todayName = ServerDay.string(now)
+        val today = DayNumber.of(todayName) ?: return emptyList()
+        val out = mutableListOf("HISTORYAT\t${now.epochSecond}\t$todayName")
+        val months = java.util.TreeMap<String, java.util.TreeMap<String, Pair<Long, Long>>>()
+        // how busy a day was for the i-th device
+        fun busy(n: Int, i: Int): Double {
+            var h = (n * 31L + i * 7919L) * 6364136223846793005L
+            h = h xor (h ushr 29)
+            val chance = java.lang.Long.remainderUnsigned(h, 1000L).toDouble() / 1000
+            val weekend = when (DayNumber.weekday(n)) { 5 -> 1.9; 6 -> 1.6; 4 -> 1.2; else -> 0.8 }
+            return if (chance < 0.06) 0.0 else weekend * (0.55 + 0.45 * (n - today + 205).toDouble() / 205) * (0.5 + chance)
+        }
+        // (so that this month's days come to what usage() says of it)
+        val first = today - (todayName.takeLast(2).toIntOrNull() ?: 1) + 1
+        val sums = s.devices.indices.map { i -> (first until today).sumOf { busy(it, i) } }
+        for (n in (today - 205)..today) {
+            var down = 0L
+            var up = 0L
+            for ((i, d) in s.devices.withIndex()) {
+                if (only.isNotEmpty() && d.name !in only) continue
+                val a: Long
+                val b: Long
+                if (n == today) {
+                    val u = usage.firstOrNull { it.first == d.name }
+                    a = u?.second ?: 0L; b = u?.third ?: 0L
+                } else {
+                    val mb = d.monthMB / (if (sums[i] > 0) sums[i] else 22.0) * busy(n, i)
+                    a = (mb * 0.9 * 1_048_576).toLong(); b = (mb * 0.1 * 1_048_576).toLong()
+                }
+                down += a; up += b
+                val m = DayNumber.string(n).take(7)
+                val by = months.getOrPut(m) { java.util.TreeMap() }
+                val was = by[d.name] ?: (0L to 0L)
+                by[d.name] = (was.first + a) to (was.second + b)
+            }
+            out.add("DAY\t${DayNumber.string(n)}\t$down\t$up")
+        }
+        for ((m, by) in months) for ((n, v) in by) out.add("MONTH\t$m\t$n\t${v.first}\t${v.second}")
+        return out
     }
 
     /** vpn-export-profiles --list */
