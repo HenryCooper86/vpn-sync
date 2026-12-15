@@ -40,6 +40,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -169,6 +170,9 @@ internal fun SettingsContent(store: Store) {
                         when (it) { Strings.Language.System -> tr("System"); Strings.Language.English -> "English"; Strings.Language.Chinese -> "中文" }
                     }) { store.language = it }
                 }
+            }
+            Section {
+                SettingsRow(tr("Privacy"), onClick = { store.platform.openUrl(websiteUrl("privacy/")) })
             }
             if (AppInfo.version.isNotEmpty()) Section {
                 SettingsRow(tr("Version"), trailing = { Text(AppInfo.version, color = MaterialTheme.colorScheme.onSurfaceVariant) })
@@ -308,6 +312,9 @@ internal fun ImportContent(model: ImportModel, onDone: () -> Unit) {
 
 // MARK: first run
 
+/** A page of the website, in the language the app shows. */
+fun websiteUrl(path: String): String = "https://vpnsync.bionicloud.net/" + (if (Strings.chinese) "zh/" else "") + path
+
 /** No servers yet: what the app is, and the ways to get servers in. */
 @Composable
 fun WelcomeScreen(store: Store) {
@@ -318,6 +325,7 @@ fun WelcomeScreen(store: Store) {
                 Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                local.vpnsync.ui.servers.SampleBar()
                 Column(Modifier.widthIn(max = 560.dp).padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     LucideIcon("lock.shield", size = 56.dp, tint = MaterialTheme.colorScheme.primary)
                     Text("VPN Sync", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
@@ -350,6 +358,17 @@ fun WelcomeScreen(store: Store) {
                             LucideIcon("laptopcomputer", size = 18.dp)
                             Text(tr("This Computer's vpn-sync…"), Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
                         }
+                    }
+                    if (!local.vpnsync.ui.AppStore.inSample) {
+                        // made-up servers to look at, for anyone who has none yet (nothing of the real app is touched)
+                        TextButton({ local.vpnsync.ui.AppStore.trySample() }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(tr("Try It With Sample Servers"), fontWeight = FontWeight.SemiBold)
+                        }
+                        Text(
+                            tr("Made-up servers, to look around. Your own aren't touched."),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }

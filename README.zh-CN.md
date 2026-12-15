@@ -66,6 +66,14 @@
   <img src="docs/images/zh/iphone-networks.png" alt="每个网络上哪些可用" width="195">
 </p>
 
+<p align="center">
+  <img src="docs/images/zh/iphone-cover-site.png" alt="为 Reality 查找更好的伪装网站" width="195">
+  &nbsp;
+  <img src="docs/images/zh/iphone-sample.png" alt="用示例服务器试用应用" width="195">
+  <br>
+  <sub>为 Reality 查找更好的伪装网站；还没有服务器时，先用示例服务器看看</sub>
+</p>
+
 <table>
   <tr>
     <td width="50%"><img src="docs/images/zh/desktop.png" alt="Windows 和 Linux 上的应用"></td>

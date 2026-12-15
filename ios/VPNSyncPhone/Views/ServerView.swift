@@ -32,6 +32,7 @@ struct ServerView: View {
     @State private var people = false
     @State private var networks = false
     @State private var notice = false
+    @State private var sites = false
     @StateObject private var extras = ServerExtras()
 
     var body: some View {
@@ -132,7 +133,7 @@ struct ServerView: View {
         // the import sheet is next: it can't be shown while one of these is
         .onChange(of: store.pendingImport) { _, d in
             guard d != nil else { return }
-            selected = nil; adding = false; guestPass = false; reporting = false; people = false; networks = false; notice = false; removing = nil; confirm = nil; powerHelp = false; confirmUpdate = false
+            selected = nil; adding = false; guestPass = false; reporting = false; people = false; networks = false; notice = false; sites = false; removing = nil; confirm = nil; powerHelp = false; confirmUpdate = false
         }
         .screenSheet(item: $selected) { d in DeviceSheet(server: name, device: d, live: live) }
         .sheet(isPresented: $adding) { AddDeviceSheet(server: name, live: live) }
@@ -141,6 +142,7 @@ struct ServerView: View {
         .screenSheet(isPresented: $people) { PeopleSheet(server: name, live: live) }
         .screenSheet(isPresented: $networks) { NetworksSheet(server: name, extras: extras) }
         .screenSheet(isPresented: $notice) { NoticeSheet(server: name) }
+        .screenSheet(isPresented: $sites) { CoverSiteSheet(server: name, live: live) }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
             if let a = confirm {
                 Button(confirmButtonTitle(a), role: .destructive) { run(a) }
@@ -341,6 +343,7 @@ struct ServerView: View {
                 }
                 reachLine
                 SecondPortRow(server: name, extras: extras, busy: $busy)
+                if live.ports.text("reality") != nil { CoverSiteRow(busy: busy != nil) { sites = true } }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .card(18, padding: 14)
@@ -732,8 +735,8 @@ struct ServerView: View {
     /// Test hook (DEBUG): -tab traffic|activity, -device NAME, -report YES.
     private func openRequestedTab() {
         #if DEBUG
-        if let x = UserDefaults.standard.string(forKey: "open") {        // -open people|networks|message
-            Task { try? await Task.sleep(nanoseconds: 2_500_000_000); people = x == "people"; networks = x == "networks"; notice = x == "message" }
+        if let x = UserDefaults.standard.string(forKey: "open") {        // -open people|networks|message|sites
+            Task { try? await Task.sleep(nanoseconds: 2_500_000_000); people = x == "people"; networks = x == "networks"; notice = x == "message"; sites = x == "sites" }
         }
         if UserDefaults.standard.bool(forKey: "report") { Task { try? await Task.sleep(nanoseconds: 2_500_000_000); reporting = true } }
         if let t = UserDefaults.standard.string(forKey: "tab"), let v = Tab(rawValue: t.capitalized) { tab = v }

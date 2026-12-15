@@ -36,6 +36,13 @@
 #   END
 #   (ISSUE <name> warn cuts <vpn> <network> <cut> <sessions> is added for a device whose newest network
 #   cuts connections: the counts are the network's, over all devices, as in networks)
+#   (ISSUE <name> warn moved <from vpn> <to vpn> <yyyy-mm-dd> is added for a device that connected over <from> on at
+#   least 3 of the 6 days before the last 24 hours, not at all in the last 24 hours, and did connect over <to>, another
+#   of openvpn, wireguard, amneziawg and reality, in them: the network it is on now may block <from>. The date is the
+#   last day it used <from> (a date in the owner's time zone, as usage's days are). Looks at the 7 days kept whatever
+#   --hours is; one per device, the <from> it used most. Not given when the owner or a fault explains it: <from> isn't
+#   installed or has no profile for the device, its service stopped or failed in the last 24 hours or isn't running,
+#   or a tool changed it (port, Reality's site, put in or taken out: changed.tsv, see report_mark) in the last 2 days)
 #
 # networks prints, from the last 7 days (reads only, like show):
 #   HERE <network|->      only with --at: the /24 (IPv6: /48) of IP; - if it is private or not an address
@@ -628,6 +635,10 @@ class Recorder:
         for f in glob.glob(os.path.join(DIR, "day-*.tsv")):
             if f < oldest:
                 os.unlink(f)
+        marks = os.path.join(DIR, "changed.tsv")
+        if os.path.exists(marks):
+            keep = [l for l in read(marks).splitlines() if re.fullmatch(r"[0-9]{1,12}", l.split("\t")[0]) and self.now - int(l.split("\t")[0]) < MARK_KEEP]
+            write(marks, "".join(l + "\n" for l in keep))
         self.s["closed"] = {k: t for k, t in self.s["closed"].items() if t > self.now - 900}
         self.s["last"] = self.now
         if self.first:
@@ -883,6 +894,65 @@ def networks(at):
     return out
 
 
+MARK_KEEP = 2 * 86400    # what the owner changed counts this long (changed.tsv, written by the tools: report_mark)
+MOVE_DAYS = 3            # a VPN counts as the one a device used when it was connected over it on this many of the 6 days before the last 24 hours
+
+
+def changed_lately(now):
+    """The VPNs the owner changed in the last 2 days (a line of changed.tsv: epoch, VPN)."""
+    out = set()
+    for line in read(os.path.join(DIR, "changed.tsv")).splitlines():
+        f = line.split("\t")
+        if len(f) == 2 and re.fullmatch(r"[0-9]{1,12}", f[0]) and now - int(f[0]) < MARK_KEEP:
+            out.add(f[1])
+    return out
+
+
+def moves(ev, st, now, end):
+    """device -> (the VPN it left, the VPN it uses now, its last day on the first, as yyyy-mm-dd). A device that used one
+    VPN most days and none in the last 24 hours, while it used another: a network that blocks the first would look
+    like this. Days are 24 hours back from now, not calendar days (the same day the report's last 24 hours is)."""
+    sess = {}                                 # (device, vpn) -> [(start, end)]
+    for e in ev:
+        if e[1] == "down" and len(e) >= 7 and e[5].isdigit():
+            sess.setdefault((e[2], e[3]), []).append((int(e[5]), e[0]))
+    for dev, vpn, t, _ in open_now(st):
+        sess.setdefault((dev, vpn), []).append((t, end))
+    day = 86400
+    out = {}
+    skip = changed_lately(now)
+    here = service_units()
+    # what the owner or a fault explains: a service that isn't here, or was down in the last 24 hours, or was changed
+    # (a port, Reality's cover site, put in, taken out) in the last 2 days
+    for e in ev:
+        if e[1] == "svc" and len(e) > 3 and e[3] in ("stop", "fail") and e[0] >= now - day:
+            skip.add(e[2])
+    for vpn, units in here.items():
+        if any(st.get("svc", {}).get(u, "active") != "active" for u in units):
+            skip.add(vpn)
+    has = {"wireguard": set(st.get("wg", {})), "amneziawg": set(st.get("awg", {})), "reality": set(st.get("reality", {})),
+           "openvpn": set(m.group(1) for m in (re.match(r"^V\t.*/CN=([A-Za-z0-9_-]{1,15})$", l) for l in read(os.path.join(
+               conf("OVPN_PKI", "/etc/openvpn/server/easy-rsa/pki"), "index.txt")).splitlines()) if m)}
+    for dev in sorted(set(k[0] for k in sess)):
+        left, now_on = [], {}
+        for (d, vpn), ss in sess.items():
+            if d != dev or vpn not in VPN:
+                continue
+            lately0 = any(a < now and b > now - day for a, b in ss)
+            if not lately0 and (vpn in skip or vpn not in here or dev not in has[vpn]):
+                continue                           # (the one it moved to is never skipped: it's where it is)
+            used = sum(1 for k in range(1, 7) if any(a < now - k * day and b > now - (k + 1) * day for a, b in ss))
+            lately = sum(min(b, now) - max(a, now - day) for a, b in ss if a < now and b > now - day)
+            if lately > 0:
+                now_on[vpn] = lately
+            elif used >= MOVE_DAYS:
+                left.append((used, sum(b - a for a, b in ss), vpn, max(b for a, b in ss)))
+        if left and now_on:
+            *_, vpn, last = max(left)
+            out[dev] = (vpn, max(sorted(now_on), key=now_on.get), time.strftime("%Y-%m-%d", time.localtime(last)))
+    return out
+
+
 def analyse(hours):
     st = load_state()
     now = int(os.environ.get("VPN_REPORT_NOW", time.time()))
@@ -900,6 +970,7 @@ def analyse(hours):
     for dev, vpn, t, net in open_now(st):
         segs.setdefault(dev, []).append((t, end, vpn, "open", net))
     win = [e for e in ev if e[0] >= start]
+    moved = moves(ev, st, now, end)
     reboots = [(int(e[3]) if e[3].isdigit() else e[0], e[0]) for e in win if e[1] == "reboot" and len(e) > 3]
     # networks each device used, for failed attempts that don't say who they were
     nets = {}
@@ -974,7 +1045,7 @@ def analyse(hours):
 
     out, issues = [], []
     devs = []
-    for d in sorted(set(device_names(st)) | set(segs) | set(k[0] for k in errs if k[0] != "-")):
+    for d in sorted(set(device_names(st)) | set(segs) | set(moved) | set(k[0] for k in errs if k[0] != "-")):
         ss = sorted((max(a, start), b, v, r, n) for a, b, v, r, n in segs.get(d, []) if b >= start)
         spans = merged([(a, b) for a, b, _, _, _ in ss])
         online = sum(b - a for a, b in spans)
@@ -1019,6 +1090,8 @@ def analyse(hours):
             x = nstat[(net_, vpn_)]
             if net_verdict(x[0], x[1], vpn_) == "cuts":
                 iss.append(("warn", "cuts", vpn_, net_, x[1], x[0]))
+        if d in moved:
+            iss.append(("warn", "moved") + moved[d])
         if faults >= 3:
             iss.append(("warn", "interrupted", faults))
         if quiet >= 3:
@@ -1126,6 +1199,7 @@ def issue_text(code, a, b="", c="", d=""):
             a, time.strftime("%H:%M", time.localtime(m)),
             "Another device from the same network range stayed connected, so the cause is probably on this one." if str(c) not in ("", "0") else ""),
         "cuts": "Connections on one network (%s, %s) keep being cut: %s of %s ended in silence within 5 minutes." % (b, VPN.get(str(a), a), c, d),
+        "moved": "It moved from %s to %s on %s: %s may be blocked where it is now." % (VPN.get(str(a), a), VPN.get(str(b), b), c, VPN.get(str(a), a)),
         "interrupted": "The connection was interrupted %s times and came back within 10 minutes." % a,
         "quiet": "WireGuard went quiet and came back within 10 minutes, %s times. A sleeping phone does this too." % a,
         "timeouts": "OpenVPN timed out %s times: the device lost its network, or the connection was dropped on the way." % a,

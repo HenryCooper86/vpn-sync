@@ -49,9 +49,11 @@ struct ServersStack: View {
                 }
                 .padding(.horizontal, 16).padding(.bottom, 24)
             }
+            .sampleBar()
             .scrollIndicators(.hidden)
             .background(Backdrop())
             .navigationTitle("VPN Sync")
+            .navigationBarTitleDisplayMode(Sample.chosen ? .inline : .automatic)      // the sample bar sits right below
             .toolbar {
                 if store.servers.count >= 2 {
                     ToolbarItem(placement: .topBarTrailing) {

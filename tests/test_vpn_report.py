@@ -844,6 +844,120 @@ class Report(unittest.TestCase):
                     (T0 - 90, "up", "ok", "wireguard", ".*"), (T0 - 10, "down", "ok", "wireguard", "quiet", T0 - 90, ".*"))
         self.assertEqual(self.nets(), [])
 
+    # ------------------------------------------------------------ moved
+
+    def known(self, name):
+        """The server has every VPN, and name has a profile on each (what a device that moved has to have)."""
+        os.makedirs(self.p("report"), exist_ok=True)
+        path = self.p("report/state.json")
+        st = json.loads(self.read("report", "state.json")) if os.path.exists(path) else {}
+        for k in ("wg", "awg", "reality"):
+            st.setdefault(k, {}).setdefault(name, {"hs": 0, "on": False, "t": 0, "net": "-", "seen": 0})
+        with open(path, "w") as f: json.dump(st, f)
+        self.put("xray.json", '{"x": "reality"}')
+        self.put("addons/amneziawg.conf", 'ID=amneziawg\nKIND=vpn\nUNITS="vpnsync-amneziawg.service"\n')
+        idx = self.read("pki", "index.txt")
+        if "/CN=%s\n" % name not in idx:
+            self.put("pki/index.txt", idx + "V\t350101000000Z\t\t09\tunknown\t/CN=%s\n" % name)
+
+    def used(self, name, vpn, days_ago, net="198.51.100.0", length=3000, reason="left"):
+        """One connection of name over vpn, that many days (24-hour periods) before now, and 10 hours into it."""
+        self.known(name)
+        a = T0 - days_ago * 86400 - 10 * 3600
+        self.events((a, "up", name, vpn, net), (a + length, "down", name, vpn, reason, a, net))
+
+    def moved(self, name="phone", **more):
+        rows = self.show(**more)
+        return self.issues(rows, name).get("moved")
+
+    def test_moved_to_another_vpn(self):
+        for k in (2, 3, 4, 6):
+            self.used("phone", "wireguard", k)
+        self.used("phone", "reality", 0, "203.0.113.0")
+        day = time.strftime("%Y-%m-%d", time.localtime(T0 - 2 * 86400 - 10 * 3600 + 3000))
+        self.assertEqual(self.moved(), ["wireguard", "reality", day])
+        rows = self.show()
+        self.assertEqual([r for r in rows if r[0] == "ISSUE" and r[1] == "phone"], [["ISSUE", "phone", "warn", "moved", "wireguard", "reality", day]])
+        self.assertEqual(self.dev(rows, "phone")["verdict"], "good")
+        # the same wherever the report's window ends: it looks at the 7 days kept
+        self.assertEqual(self.moved(hours=1), ["wireguard", "reality", day])
+        self.assertEqual(self.moved(hours=168), ["wireguard", "reality", day])
+        out = self.tool("text", "phone")[1]
+        self.assertIn("It moved from WireGuard to Reality on %s: WireGuard may be blocked where it is now." % day, out)
+        self.assertNotIn("moved", self.tool("text")[1])
+
+    def test_moved_needs_three_days_and_a_gap(self):
+        for k in (2, 5):
+            self.used("phone", "wireguard", k)
+        self.used("phone", "reality", 0)
+        self.assertIsNone(self.moved())                              # two days aren't a habit
+        self.used("phone", "wireguard", 3)
+        self.assertEqual(self.moved()[:2], ["wireguard", "reality"])
+        self.used("phone", "wireguard", 0, length=600)               # back on it in the last 24 hours
+        self.assertIsNone(self.moved())
+
+    def test_moved_not_without_another_vpn_or_for_days_off(self):
+        for k in (1, 2, 3):
+            self.used("phone", "wireguard", k)
+        self.assertIsNone(self.moved())                              # it just isn't connected: it may be off
+        self.used("phone", "openvpn", 0)
+        self.assertEqual(self.moved()[:2], ["wireguard", "openvpn"])
+        # a day counts once however many connections it has, and the 7th day isn't one of the six
+        for n in range(5):
+            self.used("tv", "wireguard", 2, length=100 + n)
+        self.used("tv", "wireguard", 7); self.used("tv", "reality", 0)
+        self.assertIsNone(self.moved("tv"))
+
+    def test_moved_not_when_the_owner_explains_it(self):
+        def gone(change, why, who="phone"):
+            self.tearDown(); self.setUp()
+            for k in (2, 3, 4):
+                self.used("phone", "wireguard", k)
+            self.used("phone", "reality", 0)
+            self.assertEqual(self.moved()[:2], ["wireguard", "reality"], why)
+            change()
+            self.assertIsNone(self.moved(), why)
+        # taken out (its records stay)
+        gone(lambda: os.unlink(self.p("wg0.conf")), "WireGuard uninstalled")
+        # the device has no profile on it any more
+        gone(lambda: self.put("report/state.json", json.dumps({"awg": {"phone": {}}, "reality": {"phone": {}}, "wg": {}})), "profile removed")
+        # a port or a site changed by a tool: the mark it leaves
+        gone(lambda: self.put("report/changed.tsv", "%d\twireguard\n" % (T0 - 3600)), "port changed")
+        # ... which is forgotten after two days
+        self.tearDown(); self.setUp()
+        for k in (2, 3, 4):
+            self.used("phone", "wireguard", k)
+        self.used("phone", "reality", 0); self.put("report/changed.tsv", "%d\twireguard\n%d\treality\n" % (T0 - 3 * 86400, T0 - 3600))
+        self.assertEqual(self.moved()[:2], ["wireguard", "reality"])        # (the move is to Reality: only the VPN left counts)
+        # its service stopped, or failed, in the last 24 hours
+        gone(lambda: self.events((T0 - 5 * 3600, "svc", "wireguard", "stop", "wg-quick@wg0.service")), "service stopped")
+        gone(lambda: self.events((T0 - 5 * 3600, "svc", "wireguard", "fail", "wg-quick@wg0.service")), "service failed")
+        # ... and isn't running now
+        gone(lambda: self.put("report/state.json", json.dumps({"wg": {"phone": {}}, "awg": {"phone": {}}, "reality": {"phone": {}}, "svc": {"wg-quick@wg0.service": "failed"}})), "not running")
+
+    def test_the_tools_leave_the_mark(self):
+        # (server/bin: the ones that change a VPN call report_mark; a container test runs them for real)
+        import re
+        for tool, n in (("vpn-reality", 3), ("vpn-set-port", 1), ("vpn-addon", 2)):
+            src = open(os.path.join(os.path.dirname(TOOL), tool)).read()
+            self.assertGreaterEqual(len(re.findall(r"report_mark", src)), n, tool)
+
+    def test_moved_one_per_device_the_most_used(self):
+        for k in (2, 3, 4):
+            self.used("phone", "openvpn", k)
+        for k in (2, 3, 4, 5):
+            self.used("phone", "amneziawg", k)
+        self.used("phone", "reality", 0, length=100); self.used("phone", "wireguard", 0, length=2000)
+        rows = self.show()
+        self.assertEqual([r[3:6] for r in rows if r[0] == "ISSUE" and r[1] == "phone" and r[3] == "moved"], [["moved", "amneziawg", "wireguard"]])
+
+    def test_moved_counts_a_connection_that_is_open(self):
+        for k in (2, 3, 4):
+            self.used("phone", "reality", k)
+        self.handshakes = {"phone": (T0 - 10, "198.51.100.7:1")}
+        self.collect(T0 - 1)
+        self.assertEqual(self.moved()[:2], ["reality", "wireguard"])
+
 
 if __name__ == "__main__":
     unittest.main()

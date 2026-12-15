@@ -65,12 +65,14 @@ fun main(args: Array<String>) {
     }
 
     // --demo: the made-up demo servers, no network (pictures, tests)
-    val store = AppStore.get(demo = demo)
+    AppStore.get(demo = demo)
 
     application {
+        // (read here, so a swap to the sample's store, or back, redraws the window with the new one)
+        val store = AppStore.get()
         // 1100 x 760, or less on a smaller screen (less its taskbar), in the middle of it
         val state = rememberWindowState(size = startSize(), position = androidx.compose.ui.window.WindowPosition(androidx.compose.ui.Alignment.Center))
-        val quit = { store.end(); exitApplication() }
+        val quit = { AppStore.get().end(); exitApplication() }
         Window(onCloseRequest = quit, state = state, title = "VPN Sync", icon = rememberVectorPainter(AppIcon.image)) {
             val sheets = remember { Sheets() }
             Menus(store, sheets, platform, quit)
@@ -109,6 +111,7 @@ private fun FrameWindowScope.Menus(store: Store, sheets: Sheets, platform: Deskt
         Menu(tr("Help")) {
             Item(tr("How VPN Sync Works")) { platform.openUrl("https://vpnsync.bionicloud.net/" + (if (Strings.chinese) "zh/" else "") + "how-it-works/") }
             Item(tr("VPN Sync Website")) { platform.openUrl("https://vpnsync.bionicloud.net/" + if (Strings.chinese) "zh/" else "") }
+            Item(tr("Privacy")) { platform.openUrl("https://vpnsync.bionicloud.net/" + (if (Strings.chinese) "zh/" else "") + "privacy/") }
         }
     }
 }

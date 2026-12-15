@@ -63,19 +63,22 @@ final class ServerLive: ObservableObject, Identifiable {
     private var instanceAsked = Date.distantPast
     private var altAsked = false
 
+    /// The store's settings as they were when this was made (see Store.prefs).
+    private let prefs: UserDefaults
+
     init(name: String, store: Store) {
-        self.name = name; self.store = store
+        self.name = name; self.store = store; self.prefs = store.prefs
         if !store.demo {
-            let cached = UserDefaults.standard.stringArray(forKey: "devices.\(name)") ?? []
+            let cached = prefs.stringArray(forKey: "devices.\(name)") ?? []
             if !cached.isEmpty { self.devices = cached.map(DeviceInfo.init(name:)) }
-            let savedPorts = Self.cachedPorts(name)
+            let savedPorts = Self.cachedPorts(name, in: prefs)
             if !savedPorts.isEmpty { self.ports = savedPorts }
         }
     }
 
     /// The ports the server reported last time (kept for a stop while it doesn't answer).
-    static func cachedPorts(_ name: String) -> [ServerPort] {
-        (UserDefaults.standard.stringArray(forKey: "ports.\(name)") ?? []).compactMap { l in
+    static func cachedPorts(_ name: String, in prefs: UserDefaults = Prefs.d) -> [ServerPort] {
+        (prefs.stringArray(forKey: "ports.\(name)") ?? []).compactMap { l in
             let f = l.split(separator: " ")
             guard f.count == 3 else { return nil }
             let parts = f[2].split(separator: "-")
@@ -302,7 +305,7 @@ final class ServerLive: ObservableObject, Identifiable {
             // the iPhone's own probe peer; older tools ignore the argument and give the Mac's
             if probeKeys == nil { probeKeys = (try? await store.tool(name, "/usr/local/sbin/vpn-probe-info iphone", timeout: 30)).map(ProbeKeys.init(text:)) }
             guard let host = await reachHost() else { return }
-            var list = ports.isEmpty ? Self.cachedPorts(name) : ports
+            var list = ports.isEmpty ? Self.cachedPorts(name, in: prefs) : ports
             list.removeAll { $0.vpn == "ssh2" || ($0.vpn == "ssh" && store.server(name)?.jump != nil) }
             guard !list.isEmpty, !store.locked else { return }
             r = await Prober.run(host: host, ports: list, keys: probeKeys)
@@ -378,13 +381,13 @@ final class ServerLive: ObservableObject, Identifiable {
         // fingerprints now: device → VPN → hash
         let h = try await store.tool(name, "/usr/local/sbin/vpn-export-profiles --hashes", timeout: 30)
         let now = ProfileCheck.hashes(h)
-        if let data = UserDefaults.standard.data(forKey: hashKey),
+        if let data = prefs.data(forKey: hashKey),
            let before = try? JSONDecoder().decode([String: [String: String]].self, from: data) {
             (r.added, r.removed, r.updated) = ProfileCheck.changes(before: before, now: now)
         } else {
             r.firstCheck = true
         }
-        if let data = try? JSONEncoder().encode(now) { UserDefaults.standard.set(data, forKey: hashKey) }
+        if let data = try? JSONEncoder().encode(now) { prefs.set(data, forKey: hashKey) }
         lastCheck = r
         if !r.added.isEmpty || !r.removed.isEmpty { await refreshDevices() }
     }
@@ -401,7 +404,7 @@ final class ServerLive: ObservableObject, Identifiable {
     func refreshDevices() async -> Bool {
         guard let out = try? await store?.tool(name, "/usr/local/sbin/vpn-export-profiles --list", timeout: 30) else { return false }
         devices = DeviceInfo.parse(out)
-        if store?.demo == false { UserDefaults.standard.set(devices.map(\.name), forKey: "devices.\(name)") }     // for shortcuts
+        if store?.demo == false { prefs.set(devices.map(\.name), forKey: "devices.\(name)") }     // for shortcuts
         return true
     }
 
@@ -467,7 +470,7 @@ final class ServerLive: ObservableObject, Identifiable {
             let new = UsageEvent.changes(from: old, to: u)
             if !new.isEmpty { usageEvents = Array((new.reversed() + usageEvents).prefix(200)) }
         }
-        if store?.demo == false, usage?.labels != u.labels { UserDefaults.standard.set(u.labels, forKey: "labels.\(name)") }
+        if store?.demo == false, usage?.labels != u.labels { prefs.set(u.labels, forKey: "labels.\(name)") }
         usage = u
     }
 
@@ -517,7 +520,7 @@ final class ServerLive: ObservableObject, Identifiable {
         }
         if !s.ports.isEmpty, s.ports != ports {
             ports = s.ports
-            UserDefaults.standard.set(ports.map { "\($0.vpn) \($0.proto) \($0.portText)" }, forKey: "ports.\(name)")
+            prefs.set(ports.map { "\($0.vpn) \($0.proto) \($0.portText)" }, forKey: "ports.\(name)")
         }
         if !s.ports.isEmpty { noteSecondPort(s.ports) }
         if let k = s.upkeep { upkeepTime = Date(); if k != upkeep { upkeep = k } }

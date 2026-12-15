@@ -107,6 +107,10 @@ data class ReportIssue(
             val port = if (values.size > 2) "${values[1].uppercase()} ${values[2]}" else ""
             tr("The cloud firewall closes %@ (%@).", portLabel(values.firstOrNull() ?: ""), port)
         }
+        "moved" -> {
+            val from = portLabel(values.getOrNull(0) ?: "")
+            tr("It moved from %@ to %@ on %@: %@ may be blocked where it is now.", from, portLabel(values.getOrNull(1) ?: ""), ServerDay.label(values.getOrNull(2) ?: ""), from)
+        }
         else -> code
     }
 
@@ -124,6 +128,7 @@ data class ReportIssue(
         code == "oom" && values.getOrNull(1) == "fwupd" ->
             tr("fwupd updates hardware firmware, which a virtual server doesn't need. It can be turned off.")
         code == "oom" -> tr("Remove an add-on, or move to a plan with more memory.")
+        code == "moved" -> tr("Nothing to do while it works. If other devices move off the same VPN, it's blocked on their networks: offer them another one.")
         code == "fwclosed" -> tr("Allow it in the server's cloud firewall.")
         code == "notrecording" -> tr("Open Set Up… for the server to update its tools.")
         else -> null

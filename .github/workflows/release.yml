@@ -2,6 +2,9 @@
 # .msi and the Linux .deb, .rpm and .tar.gz (x64 and arm64), with one SHA256SUMS file for all of them at the end.
 # The Mac app is signed ad hoc (there is no Developer ID certificate), so macOS asks the person to allow it once; the
 # .msi isn't signed (SmartScreen warns); the APK is signed with VPN Sync's own release key from the secrets.
+# With the five Apple secrets (APPLE_DEVELOPER_ID_P12_BASE64, APPLE_DEVELOPER_ID_P12_PASSWORD, APPLE_API_KEY_P8_BASE64,
+# APPLE_API_KEY_ID, APPLE_API_ISSUER_ID: docs/apple-release.md) the Mac app is signed with the Developer ID certificate,
+# notarized by Apple and stapled instead, and opens without a warning. Without them nothing changes.
 # "Run workflow" with a tag does the same for a release that is already out.
 name: Release
 on:
@@ -21,7 +24,8 @@ concurrency:
 jobs:
   app:
     runs-on: macos-26
-    timeout-minutes: 60
+    # (room for Apple's notary service, which app/notarize.sh waits up to 60 minutes for, on top of the build)
+    timeout-minutes: 120
     permissions:
       contents: write   # to put the files on the release; nothing else here writes
     env:
@@ -49,7 +53,58 @@ jobs:
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"; xcodebuild -version
       - name: The Mac app, for Apple silicon and Intel
         run: app/build.sh --no-install --out "$RUNNER_TEMP/out"
+      - name: Are the Apple secrets there
+        id: apple
+        env:
+          P12: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          KEY: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          # (all five, or the app stays as it is: signed ad hoc)
+          if [ -n "$P12" ] && [ -n "$P12_PASSWORD" ] && [ -n "$KEY" ] && [ -n "$KEY_ID" ] && [ -n "$ISSUER_ID" ]; then
+            echo "have=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "have=no" >> "$GITHUB_OUTPUT"
+            echo "::notice::the Apple secrets aren't all set: the Mac app stays signed ad hoc and isn't notarized"
+          fi
+      - name: The Developer ID certificate, in a keychain of its own
+        if: steps.apple.outputs.have == 'yes'
+        env:
+          P12: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          umask 077
+          kc="$RUNNER_TEMP/vpnsync-signing.keychain-db"
+          pw=$(openssl rand -hex 24)
+          echo "::add-mask::$pw"
+          # (the keychain is named for the cleanup step first, so that it is deleted even if what follows fails)
+          echo "VPNSYNC_KEYCHAIN=$kc" >> "$GITHUB_ENV"
+          printf '%s' "$P12" | base64 -d > "$RUNNER_TEMP/developer-id.p12"
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security > /dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$kc" > /dev/null
+          # (it joins the list the system looks in; the ones there stay)
+          old=(); while IFS= read -r l; do old+=("$l"); done < <(security list-keychains -d user | sed 's/^[[:space:]]*"//; s/"$//')
+          security list-keychains -d user -s "$kc" "${old[@]}"
+          ids=$(security find-identity -v -p codesigning "$kc")
+          case "$ids" in *"Developer ID Application"*) ;; *) echo "::error::the .p12 has no Developer ID Application certificate with its key"; exit 1 ;; esac
+      - name: Sign with it, notarize, staple
+        if: steps.apple.outputs.have == 'yes'
+        env:
+          KEY: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          umask 077
+          printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/AuthKey.p8"
+          APPLE_API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" app/notarize.sh --app "$RUNNER_TEMP/out/VPN Sync.app"
       - name: Zip, DMG, and check
+        env:
+          HAVE_APPLE: ${{ steps.apple.outputs.have }}
         run: |
           mkdir release dmg-stage
           zip="VPN-Sync-$version.zip"
@@ -60,6 +115,8 @@ jobs:
           mkdir check
           ditto -x -k "release/$zip" check
           codesign --verify --deep --strict "check/VPN Sync.app"
+          # (the ticket has to come through the zip: a Mac with no network opens the app on it alone)
+          [ "$HAVE_APPLE" != yes ] || xcrun stapler validate "check/VPN Sync.app"
           ditto "$RUNNER_TEMP/out/VPN Sync.app" "dmg-stage/VPN Sync.app"
           ln -s /Applications dmg-stage/Applications
           hdiutil create -volname "VPN Sync $version" -srcfolder dmg-stage -ov -format UDZO "release/$dmg"
@@ -75,6 +132,11 @@ jobs:
           dmg_sha=$(awk '/\.dmg$/ {print $1}' release/SHA256SUMS)
           echo "---- Casks/vpn-sync.rb in HenryCooper86/homebrew-vpn-sync ----"
           sed -e "s/version \"[^\"]*\"/version \"$version\"/" -e "s/sha256 .*/sha256 \"$dmg_sha\"/" packaging/vpn-sync-cask.rb
+      - name: The certificate and the key go
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/AuthKey.p8"
+          if [ -n "${VPNSYNC_KEYCHAIN:-}" ]; then security delete-keychain "$VPNSYNC_KEYCHAIN" || true; fi
 
   # The Android, Windows and Linux app (multiplatform/). Its version is the Mac app's (the build reads app/Info.plist).
   android:

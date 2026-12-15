@@ -41,12 +41,12 @@ class MainActivity : FragmentActivity() {
             ready.value = true
         }
         // the made-up demo servers, for pictures and tests: debug builds, `--ez demo true`
+        AppStore.vpnOn = { vpnOn() }
         val store = AppStore.get(demo = debuggable && intent.getBooleanExtra("demo", false))
-        store.vpnOn = { vpnOn() }
         // (and its language, for the pictures: `--es language Chinese`; the demo's settings are its own)
         if (store.demo) intent.getStringExtra("language")?.let { l -> Strings.Language.entries.firstOrNull { it.name == l }?.let { store.language = it } }
-        setContent { if (ready.value) App(store) }
-        watchNetwork(store)
+        setContent { if (ready.value) App(AppStore.get()) }       // (read here: a swap to the sample's store redraws)
+        watchNetwork()
 
         if (savedInstanceState == null) {
             receive(intent)
@@ -110,13 +110,13 @@ class MainActivity : FragmentActivity() {
     private var network: ConnectivityManager.NetworkCallback? = null
 
     /** Another network (Wi-Fi, cellular, a VPN on or off): the store dials again and checks the ports again. */
-    private fun watchNetwork(store: Store) {
+    private fun watchNetwork() {
         val cm = getSystemService(ConnectivityManager::class.java) ?: return
         val cb = object : ConnectivityManager.NetworkCallback() {
             private var last: Network? = null
             override fun onAvailable(n: Network) { if (n != last) { last = n; changed() } }
             override fun onLost(n: Network) { if (n == last) { last = null; changed() } }
-            private fun changed() = runOnUiThread { store.networkChanged() }
+            private fun changed() = runOnUiThread { AppStore.get().networkChanged() }
         }
         runCatching { cm.registerDefaultNetworkCallback(cb); network = cb }
     }

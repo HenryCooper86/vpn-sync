@@ -5324,6 +5324,16 @@
         }
       }
     },
+    "Certificate not valid": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书无效"
+          }
+        }
+      }
+    },
     "Change It for Them Too": {
       "localizations": {
         "zh-Hans": {
@@ -8427,6 +8437,16 @@
         }
       }
     },
+    "Find a Better Site…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找更好的网站…"
+          }
+        }
+      }
+    },
     "Find a command or a word": {
       "localizations": {
         "zh-Hans": {
@@ -9805,6 +9825,16 @@
         }
       }
     },
+    "It moved from %@ to %@ on %@: %@ may be blocked where it is now.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它在 %3$@ 从 %1$@ 换到了 %2$@：%4$@ 在它现在所处的网络可能被屏蔽。"
+          }
+        }
+      }
+    },
     "It runs on %@ as root, so only use a script you trust. At a cloud provider VPN Sync takes a snapshot first.": {
       "localizations": {
         "zh-Hans": {
@@ -10603,6 +10633,16 @@
         }
       }
     },
+    "Leave the Sample": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离开示例"
+          }
+        }
+      }
+    },
     "Less": {
       "extractionState": "manual",
       "localizations": {
@@ -11092,6 +11132,16 @@
       }
     },
     "MB/s": {},
+    "Made-up servers, to look around. Your own aren't touched.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "虚构的服务器，用来四处看看，不会动到你自己的。"
+          }
+        }
+      }
+    },
     "Make Again": {
       "localizations": {
         "zh-Hans": {
@@ -11653,6 +11703,16 @@
         }
       }
     },
+    "No HTTP/2": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支持 HTTP/2"
+          }
+        }
+      }
+    },
     "No Label": {
       "localizations": {
         "zh-Hans": {
@@ -11713,12 +11773,42 @@
         }
       }
     },
+    "No TLS 1.3": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支持 TLS 1.3"
+          }
+        }
+      }
+    },
+    "No X25519 key exchange": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支持 X25519 密钥交换"
+          }
+        }
+      }
+    },
     "No address yet": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "暂无地址"
+          }
+        }
+      }
+    },
+    "No answer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无响应"
           }
         }
       }
@@ -12503,6 +12593,16 @@
         }
       }
     },
+    "Nothing to do while it works. If other devices move off the same VPN, it's blocked on their networks: offer them another one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只要它能正常使用，就无需处理。如果其他设备也离开同一个 VPN，说明它在这些设备的网络上被屏蔽了：请为它们提供另一个 VPN。"
+          }
+        }
+      }
+    },
     "Nothing to do.": {
       "localizations": {
         "zh-Hans": {
@@ -12639,6 +12739,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "通知我并暂停它的网络"
+          }
+        }
+      }
+    },
+    "Now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前"
           }
         }
       }
@@ -14248,6 +14358,16 @@
         }
       }
     },
+    "Privacy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐私"
+          }
+        }
+      }
+    },
     "Private IP must be an IPv4 address.": {
       "localizations": {
         "zh-Hans": {
@@ -14702,12 +14822,42 @@
         }
       }
     },
+    "Reality looks like a visit to the site it's set to. These were tried from %@ just now: a good one answers with TLS 1.3 and HTTP/2, and quickly. The fastest is usually best.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reality 看起来就像在访问所设置的网站。以下网站刚才已从 %@ 试过：好的网站支持 TLS 1.3 和 HTTP/2，并且响应很快。通常最快的最好。"
+          }
+        }
+      }
+    },
     "Reality port must be 1–65535.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "Reality 端口必须在 1–65535 之间。"
+          }
+        }
+      }
+    },
+    "Reality restarts, so devices on it reconnect. Devices with a subscription get the change at their next refresh; a vless link or QR code given out by hand has to be given again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reality 会重新启动，使用它的设备将重新连接。使用订阅的设备会在下次刷新时获得更改；手动发出的 vless 链接或二维码需要重新发送。"
+          }
+        }
+      }
+    },
+    "Reality's Cover Site": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reality 的伪装网站"
           }
         }
       }
@@ -16218,6 +16368,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "SSH 第二端口"
+          }
+        }
+      }
+    },
+    "Sample servers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "示例服务器"
           }
         }
       }
@@ -20971,6 +21131,16 @@
         }
       }
     },
+    "Try It With Sample Servers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用示例服务器试试"
+          }
+        }
+      }
+    },
     "Try Reality or OpenVPN's second port.": {
       "localizations": {
         "zh-Hans": {
@@ -20997,6 +21167,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "请在该网络上尝试其他 VPN，或 OpenVPN 的第二个端口。"
+          }
+        }
+      }
+    },
+    "Trying sites from %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在从 %@ 试连网站…"
           }
         }
       }
@@ -21904,6 +22084,16 @@
         }
       }
     },
+    "Use %@ as Reality's cover site?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将 %@ 用作 Reality 的伪装网站？"
+          }
+        }
+      }
+    },
     "Use 1–15 letters, numbers, - or _, not starting with -.": {
       "localizations": {
         "zh-Hans": {
@@ -21920,6 +22110,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在这台 Mac 上使用"
+          }
+        }
+      }
+    },
+    "Use This": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用此网站"
           }
         }
       }

@@ -2,5 +2,7 @@
 // (git-ignored), for example:
 //   DEVELOPMENT_TEAM = ABCDE12345
 //   VPNSYNC_APP_ICON = AppIconLocal      (an icon made from your picture: swift make-local-icon.swift)
+// A build for the App Store has its own bundle ID (store/upload.sh passes it): a new ID is a new app on the phone.
 VPNSYNC_APP_ICON = AppIcon
+VPNSYNC_BUNDLE_ID = local.vpnsync.phone
 #include? "Local.xcconfig"

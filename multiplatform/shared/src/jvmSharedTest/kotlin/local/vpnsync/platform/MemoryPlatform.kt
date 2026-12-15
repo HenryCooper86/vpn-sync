@@ -3,14 +3,6 @@ package local.vpnsync.platform
 import java.io.File
 import java.nio.file.Files
 
-class MemorySecrets : Secrets {
-    val values = mutableMapOf<String, String>()
-    override fun get(account: String) = values[account]
-    override fun set(account: String, value: String) { values[account] = value }
-    override fun remove(account: String) { values.remove(account) }
-    override val where = "memory"
-}
-
 /** A platform for the tests: everything in memory or in a temporary folder; what the app asked for is recorded. */
 class MemoryPlatform(var network: String = "Wi-Fi") : Platform {
     override val prefs = MemoryPrefs()

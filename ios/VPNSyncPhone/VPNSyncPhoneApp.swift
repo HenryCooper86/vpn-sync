@@ -1,15 +1,39 @@
 // VPN Sync for iPhone: manage the same servers as the Mac app, over SSH from the phone.
 import SwiftUI
 
+/// Holds the app's store. Going into the sample, or back, makes a new one: the two never share a store,
+/// so nothing of one is in the other.
+@MainActor
+final class Session: ObservableObject {
+    @Published private(set) var store = Store()
+
+    func trySample() { switchTo(sample: true) }
+    func leaveSample() { switchTo(sample: false) }
+
+    private func switchTo(sample: Bool) {
+        guard sample != Sample.chosen else { return }
+        store.end()
+        Sample.forget()                  // the sample starts from nothing, and leaves nothing
+        DemoAnswers.reset()
+        Sample.chosen = sample
+        store = Store()
+        Profiles.clear()
+        store.becameActive(); store.serversChanged()      // what the app's root does once at launch
+    }
+}
+
 @main
 struct VPNSyncPhoneApp: App {
-    @StateObject private var store = Store()
+    @StateObject private var session = Session()
     @Environment(\.scenePhase) private var phase
+    private var store: Store { session.store }
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environmentObject(store)
+                .id(ObjectIdentifier(session.store))
+                .environmentObject(session)
+                .environmentObject(session.store)
                 .onOpenURL { url in store.startImport(url) }
                 .onChange(of: phase) { _, p in
                     switch p {
@@ -44,6 +68,13 @@ struct VPNSyncPhoneApp: App {
         if d.double(forKey: "lockAfter") > 0 {
             try? await Task.sleep(nanoseconds: UInt64(d.double(forKey: "lockAfter") * 1e9)); store.locked = true
         }
+        // -sampleAfter <seconds> taps "Try It With Sample Servers", -leaveAfter <seconds> then "Leave the Sample"
+        if d.double(forKey: "sampleAfter") > 0 {
+            try? await Task.sleep(nanoseconds: UInt64(d.double(forKey: "sampleAfter") * 1e9)); session.trySample()
+        }
+        if d.double(forKey: "leaveAfter") > 0 {
+            try? await Task.sleep(nanoseconds: UInt64(d.double(forKey: "leaveAfter") * 1e9)); session.leaveSample()
+        }
         if d.double(forKey: "openAfter") > 0, let f = d.string(forKey: "openFile") {
             try? await Task.sleep(nanoseconds: UInt64(d.double(forKey: "openAfter") * 1e9))
             store.pendingImport = readImport(URL(fileURLWithPath: f.hasPrefix("/") ? f : NSHomeDirectory() + "/" + f))
@@ -56,6 +87,7 @@ struct RootView: View {
     @EnvironmentObject var store: Store
     @Environment(\.scenePhase) private var phase
     @State private var importing = false
+    @EnvironmentObject var session: Session
 
     /// Locked, or on the way to the app switcher.
     private var covered: Bool { store.locked || (phase != .active && store.lockEnabled && !store.servers.isEmpty) }
@@ -172,5 +204,34 @@ struct LockView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Backdrop())
+    }
+}
+
+/// Stays at the top of the server list in the sample, so nobody takes the made-up servers for their own.
+struct SampleBar: View {
+    @EnvironmentObject var session: Session
+
+    var body: some View {
+        if Sample.chosen { bar }
+    }
+
+    private var bar: some View {
+        HStack {
+            Label("Sample servers", systemImage: "eye").font(.subheadline.weight(.semibold))
+            Spacer()
+            Button("Leave the Sample") { session.leaveSample() }
+                .font(.subheadline.weight(.semibold))
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+}
+
+extension View {
+    /// The sample's bar above the list. On iOS 26 as a bar of its own (the large title stays clear of it).
+    @ViewBuilder func sampleBar() -> some View {
+        if #available(iOS 26, *) { safeAreaBar(edge: .top, spacing: 0) { SampleBar() } }
+        else { safeAreaInset(edge: .top, spacing: 0) { SampleBar() } }
     }
 }

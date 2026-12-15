@@ -43,10 +43,40 @@ import local.vpnsync.ui.settings.LockScreen
 import local.vpnsync.ui.settings.WelcomeScreen
 import local.vpnsync.ui.settings.openImport
 
-/** One store for the process: Android's activity comes and goes (rotation, a picker), the store stays. */
+/**
+ * One store for the process: Android's activity comes and goes (rotation, a picker), the store stays.
+ *
+ * "Try It With Sample Servers" swaps it for a store of made-up servers, and "Leave the Sample" for a real one again.
+ * The sample's store keeps its settings, keys and files in memory (Store with demo = true), so nothing of one reaches the
+ * other. Which one it is isn't kept: a new start is the real app (unless it was started as a demo, for pictures and tests).
+ */
 object AppStore {
-    private var store: Store? = null
-    fun get(demo: Boolean = false): Store = store ?: Store(demo = demo).also { store = it }
+    private var store: Store? by mutableStateOf(null)
+    private var startedAsDemo = false
+    /** What the platform says about a VPN being on (Android); every store gets it. */
+    var vpnOn: () -> Boolean = { false }
+        set(v) { field = v; store?.vpnOn = v }
+
+    /** The store now; read in a composable, it makes that recompose when the store is swapped. */
+    fun get(demo: Boolean = false): Store = store ?: Store(demo = demo).also { it.vpnOn = vpnOn; store = it; startedAsDemo = demo }
+
+    /** The sample was chosen in the app (a demo from the start has no way out of it). */
+    val inSample: Boolean get() = store?.demo == true && !startedAsDemo
+
+    fun trySample() { if (store?.demo == false) swap(sample = true) }
+    fun leaveSample() { if (inSample) swap(sample = false) }
+
+    private fun swap(sample: Boolean) {
+        val old = store ?: return
+        old.end()
+        // what the sample remembers (a cover site, the second port, a message) is for one visit
+        local.vpnsync.model.DemoAnswers.reset()
+        val next = Store(demo = sample)
+        next.vpnOn = vpnOn
+        if (sample) next.language = old.language          // (the words stay as they were; the sample keeps it in memory only)
+        store = next
+        next.becameActive()
+    }
 }
 
 /**
@@ -77,7 +107,7 @@ val LocalNav = staticCompositionLocalOf<Nav> { error("no nav") }
 @Composable
 fun App(store: Store, dark: Boolean = isSystemInDarkTheme(), sheets: Sheets = remember { Sheets() }) {
     VPNSyncTheme(dark) {
-        val nav = remember { Nav() }
+        val nav = remember(store) { Nav() }
         val keys = remember { WindowKeys() }
         // (the theme's background and text colours for everything under it: without a Surface, text is black in dark mode)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

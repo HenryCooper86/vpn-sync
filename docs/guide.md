@@ -46,6 +46,10 @@ English | [简体中文](guide.zh-CN.md)
   goes silent within 5 minutes, most times, is named as probably blocked there, with what works instead.
   Only networks are kept (203.0.113.0). Reality is said to work once a connection lasted 5 minutes, and never to be
   cut: it doesn't show why it went quiet. Of the add-ons only AmneziaWG is recorded.
+- **A device that moved off a VPN** (24-hour report, and an alert when alerts are on): it connected over one VPN on
+  at least 3 of the 6 days before the last 24 hours, not at all in the last 24, and did over another. That VPN may be
+  blocked where the device is now; if other devices move off it too, give them another one. Told once a week per
+  device and VPN.
 - **Speed test:** latency, download and upload over your network, and through the VPN you're on.
 - **24-hour report** (Activity → **24-Hour Report…**, or **Last 24 Hours…** in a device's menu): when
   each device was connected, how often it dropped and why, refused certificates, VPN and server
@@ -101,7 +105,8 @@ devices online, speed, CPU and memory, data allowance, and which ports answer fr
   client can try the second when the first doesn't answer. Older profiles keep working.
 - **Alerts from the server** (Settings → Alerts): each server can message you by itself through ntfy,
   Telegram or a webhook, also while your Mac, iPhone and iPad are off: a VPN that failed or works again, a
-  restart, a new IP, memory or disk over 90%, devices that reached a limit or their last day, and subscriptions that
+  restart, a new IP, memory or disk over 90%, devices that reached a limit or their last day, a device that moved from
+  one VPN to another (the first may be blocked where it is), and subscriptions that
   stopped or whose certificate isn't renewed. Off until you set it up.
   A server that hangs or loses its network can't say so itself, so a server can **watch** another (a checkbox
   per server, "Also tell me when … stops answering", or `vpn-sync alerts <server> watch <other>`): every minute
@@ -188,7 +193,11 @@ firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes 
   downloaded from its release and checked against its checksum. Use it with V2Box, Streisand,
   FoXray or Shadowrocket. **Change Ports…** also has the site it looks like, and XHTTP: a second link for every device,
   over HTTP requests instead of one long connection, for networks that cut the first (TCP 8448). Not every app knows
-  XHTTP; a Clash profile leaves it out.
+  XHTTP; a Clash profile leaves it out. **Find a Better Site…** (next to the site) tries about twenty big sites from
+  the server and lists them, quickest first: a good one answers with TLS 1.3, HTTP/2, a valid certificate and an X25519
+  key exchange, and one near the server's datacenter is quickest. Choosing one restarts Reality and every device's link
+  changes (subscriptions follow by themselves). On the iPhone, iPad and Android, Windows and Linux app it is in the
+  server's **Ports** card, under **Reality's Cover Site**.
 - **A second SSH port** (**Edit Server…** on the Mac, the server's page on the iPhone): when a network cuts SSH,
   the apps try this port next, and remember which one worked. Off until you turn it on, as it opens another port
   (TCP 8447) to the internet. It takes keys only and runs apart from the server's own SSH, which isn't touched.
@@ -433,6 +442,11 @@ The same app runs on both. The same servers over SSH, without the Mac: live view
 test, limits, devices and profiles, services, start and stop. **Check Profiles** says whether the
 profiles use the current IP and what changed since last time.
 
+- **Try It With Sample Servers**, on the first screen when there are no servers yet, opens made-up servers to look
+  around; **Leave the Sample** at the top goes back. Your own servers, keys and settings aren't touched. The Android,
+  Windows and Linux app has the same.
+- **Settings** links to the website, how VPN Sync works, and the privacy page (what the apps keep, and whom they
+  talk to).
 - **Guest Pass** is in the server's **…** menu, and **Lost Device — Revoke & Re-issue…** in the device's menu.
 - The server list shows the total speed, how long each server takes to answer, and a "Best right now" line.
 - Speeds can be MB/s or Mbit/s (**Settings → Display**). Reports cover 24 hours, 3 days or 7 days. **Update All…**
@@ -505,6 +519,7 @@ vpn-sync networks <server>                 what worked on each network, 7 days
 vpn-sync split <server> <device>           profiles with Chinese addresses direct
 vpn-sync update <server> status | check [--now] | apply xray|sing-box|all | security | tools
 vpn-sync reality <server> status | site HOST | xhttp on [port] | off
+vpn-sync reality <server> sites [HOST...] [--json]    which sites Reality could look like, tried from the server, quickest first
 vpn-sync ssh-port <server> status | on [port] | off
 vpn-sync ddns <server> status | duckdns <name> | cloudflare <host name> | off    a name that follows the IP
 vpn-sync ipv6 <server> status | on | off     also reachable over the server's IPv6 address

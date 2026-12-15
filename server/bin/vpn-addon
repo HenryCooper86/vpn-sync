@@ -219,6 +219,7 @@ install)
 		sub_refresh
 	fi
 	done_install
+	report_mark "$id"
 	ipv6_again; echo "INSTALLED=$id"
 	;;
 
@@ -236,6 +237,7 @@ uninstall)
 	rm -f "${ADDON_DIR:?}/${id:?}.conf"
 	[[ ! -f "$COUNT_ON" ]] || count_sync || true          # (the counter stops with the last one)
 	sub_refresh
+	report_mark "$id"
 	ipv6_again; echo "REMOVED=$id"
 	;;
 

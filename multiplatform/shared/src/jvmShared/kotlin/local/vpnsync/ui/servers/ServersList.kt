@@ -85,6 +85,7 @@ fun ServersList(store: Store, selected: String?, onOpen: (String) -> Unit) {
                     onRefresh = ::refresh,
                     onSettings = { openSettings(sheets, store) },
                 )
+                SampleBar()
                 PullToRefreshBox(isRefreshing = refreshing, onRefresh = ::refresh, modifier = Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(
                         Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -102,6 +103,21 @@ fun ServersList(store: Store, selected: String?, onOpen: (String) -> Unit) {
             }
         }
     }
+}
+
+/** In the sample, a bar that stays above the list: these servers are made up, and this is the way out. */
+@Composable
+fun SampleBar() {
+    if (!local.vpnsync.ui.AppStore.inSample) return
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LucideIcon("eye", size = 18.dp)
+        Text(tr("Sample servers"), Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        androidx.compose.material3.TextButton({ local.vpnsync.ui.AppStore.leaveSample() }) { Text(tr("Leave the Sample")) }
+    }
+    androidx.compose.material3.HorizontalDivider()
 }
 
 /** "VPN Sync" in large type, with the all-server menu and Settings at the right. */

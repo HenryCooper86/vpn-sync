@@ -281,29 +281,28 @@ enum ShortcutRunner {
 
     static func serverNames() -> [String] {
         if let s = Store.current { return s.servers.map(\.name) }
-        return UserDefaults.standard.bool(forKey: "demo") ? DemoData.servers.map(\.name) : Store.stored().map(\.name)
+        return Sample.on ? DemoData.servers.map(\.name) : Store.stored().map(\.name)
     }
 
     /// The devices the app saw last; nil: on every server.
     static func devices(_ server: String?) -> [DeviceEntity] {
-        let demo = UserDefaults.standard.bool(forKey: "demo")
+        let demo = Sample.on
         return serverNames().filter { server == nil || $0 == server }.flatMap { s -> [DeviceEntity] in
-            let names = demo ? DemoData.server(s)?.devices.map(\.name) ?? [] : UserDefaults.standard.stringArray(forKey: "devices.\(s)") ?? []
+            let names = demo ? DemoData.server(s)?.devices.map(\.name) ?? [] : Prefs.d.stringArray(forKey: "devices.\(s)") ?? []
             let labels = labels(s)
             return names.map { DeviceEntity(server: s, name: $0, label: labels[$0]) }
         }
     }
 
     private static func labels(_ s: String) -> [String: String] {
-        UserDefaults.standard.bool(forKey: "demo") ? UsageState.parse(DemoData.usage(s).joined(separator: "\n"))?.labels ?? [:]
-            : UserDefaults.standard.dictionary(forKey: "labels.\(s)") as? [String: String] ?? [:]
+        Sample.on ? UsageState.parse(DemoData.usage(s).joined(separator: "\n"))?.labels ?? [:]
+            : Prefs.d.dictionary(forKey: "labels.\(s)") as? [String: String] ?? [:]
     }
 
     /// With the app lock on: Face ID or the passcode, as for the app. Where those can't be asked for
     /// from the background, the app comes to the front and asks itself.
     static func unlock(_ intent: some ForegroundContinuableIntent) async throws {
-        let d = UserDefaults.standard
-        guard d.object(forKey: "lockEnabled") as? Bool ?? true, !d.bool(forKey: "demo"), !serverNames().isEmpty else { return }
+        guard Prefs.d.object(forKey: "lockEnabled") as? Bool ?? true, !Sample.on, !serverNames().isEmpty else { return }
         if let s = Store.current, !s.locked, UIApplication.shared.applicationState == .active { return }
         let ctx = LAContext()
         do {
@@ -447,7 +446,7 @@ enum ShortcutRunner {
         return try await with(patience: patience) { store in
             @MainActor func devices() async throws -> [String] {
                 let names = DeviceInfo.parse(try await store.tool(server, "/usr/local/sbin/vpn-export-profiles --list", timeout: 30)).map(\.name)
-                if !store.demo { UserDefaults.standard.set(names, forKey: "devices.\(server)") }     // for shortcuts
+                if !store.demo { store.prefs.set(names, forKey: "devices.\(server)") }     // for shortcuts
                 return names
             }
             // the name comes from the server's list now: what this iPhone saw last may be out of date

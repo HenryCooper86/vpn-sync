@@ -185,6 +185,8 @@ if [[ $firewalld == 1 && "$port/$proto" != "$old_port/$old_proto" ]]; then
 fi
 # the firewall unit inserted its FORWARD rules on top: put the pause chain first again
 # (and open setup pages show the new port)
+# (marked first: devices still on the old port mustn't look blocked to the report, whatever fails after this)
+[[ $DRY == 1 ]] || report_mark "$vpn"
 [[ $DRY == 1 ]] || { sub_refresh; ipv6_again; drop_lock; usage_collect; }
 
 [[ $DRY == 1 ]] || logger -t vpn-sync "$vpn moved from ${old_proto^^} $old_port to ${proto^^} $port ($n profiles rewritten; backup $bk)"

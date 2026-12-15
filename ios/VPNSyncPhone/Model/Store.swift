@@ -15,11 +15,11 @@ final class Store: ObservableObject {
     @Published var locked = false
     /// Ask for Face ID by itself at launch and after the background, not after its own Cancel.
     private var promptOnActive = true
-    @Published var lockEnabled = UserDefaults.standard.object(forKey: "lockEnabled") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(lockEnabled, forKey: "lockEnabled") }
+    @Published var lockEnabled = Prefs.d.object(forKey: "lockEnabled") as? Bool ?? true {
+        didSet { Prefs.d.set(lockEnabled, forKey: "lockEnabled") }
     }
     /// Early warning at this percentage of a limit (0 = off); shared code reads it as usageWarnAt.
-    @Published var warnAt = usageWarnAt { didSet { UserDefaults.standard.set(warnAt, forKey: "usageWarnAt") } }
+    @Published var warnAt = Sample.chosen ? 80 : usageWarnAt { didSet { if !Sample.chosen { UserDefaults.standard.set(warnAt, forKey: "usageWarnAt") } } }
     /// A .vpnsync file waiting for its passphrase.
     @Published var pendingImport: Data?
     /// A one-line message at the bottom of the screen ("tv is paused.").
@@ -44,11 +44,17 @@ final class Store: ObservableObject {
     /// For one shortcut: no live views, and nothing is saved (the app's own store may be there too).
     let light: Bool
 
-    /// Made-up servers and devices instead of SSH (launch argument -demo YES; for screenshots).
-    let demo = UserDefaults.standard.bool(forKey: "demo")
+    /// Made-up servers and devices instead of SSH: the sample (see Sample), or launch argument -demo YES for screenshots.
+    let demo: Bool
 
-    init(light: Bool = false) {
+    /// Where this store keeps what belongs to its servers (ports, hashes, labels…): the sample's own settings or the real
+    /// ones, decided once. A task of the old store that ends after the app changed over writes into its own, never the other's.
+    let prefs: UserDefaults
+
+    init(light: Bool = false, demo: Bool = Sample.on) {
         self.light = light
+        self.demo = demo
+        self.prefs = demo ? Sample.suite : .standard
         if !light { Profiles.clear() }          // what a killed app left
         if demo {
             servers = DemoData.servers.map {
@@ -80,6 +86,8 @@ final class Store: ObservableObject {
     private(set) var ended = false
     func end() {
         ended = true
+        if let obs = protectedObserver { NotificationCenter.default.removeObserver(obs); protectedObserver = nil }
+        for l in live.values { l.stop() }
         for n in Set(connections.keys).union(connecting.keys) { disconnect(n) }
         pathMonitor.cancel(); vpnMonitor.cancel()
     }
@@ -154,6 +162,8 @@ final class Store: ObservableObject {
     /// Takes over an exported file's servers, all or none; returns how many were added or updated.
     @discardableResult
     func importBundle(_ payload: ServerBundle.Payload) throws -> Int {
+        // the sample has its own made-up servers; a file would put real keys beside them
+        guard !demo else { throw StoreError.failed(String(localized: "Not available with the made-up demo servers.")) }
         for e in payload.servers { _ = try OpenSSHKey.ed25519(fromPEM: e.key) }     // refuse keys the phone can't use
         let before = payload.servers.map { ($0.name, Keychain.key(for: $0.name)) }
         // only the providers' tokens this app knows, and no empty one
@@ -182,7 +192,7 @@ final class Store: ObservableObject {
             live[old]?.stop(); live[old] = nil
             disconnect(old)
             Keychain.deleteKey(for: old)
-            ServerList.moveKept(from: old, to: new, perServer: Self.perServer, in: UserDefaults.standard)
+            ServerList.moveKept(from: old, to: new, perServer: Self.perServer, in: prefs)
             let log = reachLog(old).file
             try? FileManager.default.moveItem(at: log, to: reachLog(new).file)
             try? FileManager.default.removeItem(at: log)
@@ -200,8 +210,9 @@ final class Store: ObservableObject {
         live[name]?.stop(); live[name] = nil
         disconnect(name)
         servers.removeAll { $0.name == name }
+        if demo { instances[name] = nil; allowances[name] = nil; allowanceErrors[name] = nil; return }     // nothing real to forget
         Keychain.deleteKey(for: name)
-        for k in Self.perServer { UserDefaults.standard.removeObject(forKey: k + name) }
+        for k in Self.perServer { prefs.removeObject(forKey: k + name) }
         try? FileManager.default.removeItem(at: reachLog(name).file)
         instances[name] = nil; allowances[name] = nil; allowanceErrors[name] = nil
         if servers.isEmpty { removeLightsailKey(); for p in CloudProvider.withTokens { removeToken(p) } }
@@ -212,14 +223,14 @@ final class Store: ObservableObject {
     /// Forgets the Lightsail key, and what it told about the Lightsail servers.
     func removeLightsailKey() {
         let names = servers.filter { provider(of: $0.name) == .lightsail }.map(\.name)
-        Keychain.deleteAWS()
+        if !demo { Keychain.deleteAWS() }
         for n in names { instances[n] = nil; allowances[n] = nil; allowanceErrors[n] = nil }
     }
 
     /// Forgets a provider's API token, and what it told about the servers on that provider.
     func removeToken(_ p: CloudProvider) {
         let names = servers.filter { provider(of: $0.name) == p }.map(\.name)
-        Keychain.deleteToken(for: p)
+        if !demo { Keychain.deleteToken(for: p) }
         for n in names { instances[n] = nil; allowances[n] = nil; allowanceErrors[n] = nil }
     }
 
@@ -296,7 +307,7 @@ final class Store: ObservableObject {
         let net = await networkName()
         let hosts = s.hosts
         guard !hosts.isEmpty else { throw lastError }
-        var ports = PortMemory.ports(normal: s.port, alt: s.altPort, first: PortMemory.port(name, net))
+        var ports = PortMemory.ports(normal: s.port, alt: s.altPort, first: PortMemory.port(name, net, in: prefs))
         // If no alt port is recorded yet and normal port isn't 8447, allow staggered fallback to VPN Sync's default 2nd SSH port (8447)
         // in case cellular/ISP DPI blackholes port 22 (pinned host key still verified).
         let probedDefaultAlt = s.altPort == nil && !ports.contains(8447)
@@ -306,7 +317,7 @@ final class Store: ObservableObject {
         let c = try await dial(s, hosts, ports, key, through: nil, timeoutSeconds: directTimeout)
         openedOn[name] = net
         if probedDefaultAlt && c.port == 8447 { noteAltPort(name, 8447) }
-        if s.altPort != nil || c.port == 8447 { PortMemory.set(c.port, name, net) }
+        if s.altPort != nil || c.port == 8447 { PortMemory.set(c.port, name, net, in: prefs) }
         return c
     }
 
@@ -381,7 +392,7 @@ final class Store: ObservableObject {
         if let via = c.jump, let j = server(name)?.jump {
             if await isGone(via) { await lost(j, via) }
         } else if c.lookedBlocked, let s = server(name), let alt = s.altPort, openedOn[name] == network {
-            PortMemory.set(c.port == alt ? s.port : alt, name, network ?? "")
+            PortMemory.set(c.port == alt ? s.port : alt, name, network ?? "", in: prefs)
             Log.ssh.notice("the connection to \(name, privacy: .private) on port \(c.port, privacy: .public) looked blocked: the other port goes first next time")
         }
         c.close()
@@ -395,7 +406,7 @@ final class Store: ObservableObject {
     func noteAltPort(_ name: String, _ port: Int?) {
         guard !light, let i = servers.firstIndex(where: { $0.name == name }), servers[i].altPort != port else { return }
         servers[i].altPort = port
-        if port == nil { UserDefaults.standard.removeObject(forKey: PortMemory.key(name)) }
+        if port == nil { prefs.removeObject(forKey: PortMemory.key(name)) }
         save()
     }
 
@@ -572,18 +583,18 @@ final class Store: ObservableObject {
     private func closedKey(_ name: String) -> String { "closedPorts.\(name)" }
     /// The rules the last stop closed (on this phone), to open again on start.
     private func closedRules(_ name: String) -> [PortRule] {
-        guard let d = UserDefaults.standard.data(forKey: closedKey(name)) else { return [] }
+        guard let d = prefs.data(forKey: closedKey(name)) else { return [] }
         return (try? JSONDecoder().decode([PortRule].self, from: d)) ?? []
     }
     private func saveClosed(_ rules: [PortRule], _ name: String) {
-        if rules.isEmpty { UserDefaults.standard.removeObject(forKey: closedKey(name)) }
-        else if let d = try? JSONEncoder().encode(rules) { UserDefaults.standard.set(d, forKey: closedKey(name)) }
+        if rules.isEmpty { prefs.removeObject(forKey: closedKey(name)) }
+        else if let d = try? JSONEncoder().encode(rules) { prefs.set(d, forKey: closedKey(name)) }
     }
 
     /// The server's VPN ports (not SSH's): live, else the last ones it reported to this phone.
     private func vpnPorts(_ name: String) -> [ServerPort] {
         let p = live[name]?.ports ?? []
-        return (p.isEmpty ? ServerLive.cachedPorts(name) : p).filter { $0.vpn != "ssh" && $0.vpn != "ssh2" }
+        return (p.isEmpty ? ServerLive.cachedPorts(name, in: prefs) : p).filter { $0.vpn != "ssh" && $0.vpn != "ssh2" }
     }
 
     /// "The Hetzner firewall web also guards a and b. The iPhone leaves it as it is; VPN Sync on the Mac asks first."
