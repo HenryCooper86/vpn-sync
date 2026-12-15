@@ -1,11 +1,13 @@
 // Composes GitHub's social preview image (docs/images/social.jpg, 1280x640): the name and a line on the left, the Mac
-// window with the iPhone in front of it on the right. Usage: swift demo/make-social.swift mac.png iphone.png out.png
+// window with the iPhone in front of it on the right, and the Android phone in front of the window's left edge.
+// Usage: swift demo/make-social.swift mac.png iphone.png android.png out.png
 import AppKit
 
 let a = CommandLine.arguments
-guard a.count >= 4, let mac = NSImage(contentsOfFile: a[1])?.cgImage(forProposedRect: nil, context: nil, hints: nil),
-      let phone = NSImage(contentsOfFile: a[2])?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-    print("usage: swift make-social.swift mac.png iphone.png out.png"); exit(1)
+guard a.count >= 5, let mac = NSImage(contentsOfFile: a[1])?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+      let phone = NSImage(contentsOfFile: a[2])?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+      let android = NSImage(contentsOfFile: a[3])?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+    print("usage: swift make-social.swift mac.png iphone.png android.png out.png"); exit(1)
 }
 let W = 1280.0, H = 640.0
 let cs = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -54,6 +56,16 @@ ctx.addPath(CGPath(roundedRect: bezel, cornerWidth: 38, cornerHeight: 38, transf
 ctx.setFillColor(CGColor(red: 0.06, green: 0.06, blue: 0.08, alpha: 1)); ctx.fillPath()
 ctx.restoreGState()
 _ = place(phone, height: ph, x: px, y: py, radius: 31, shadow: 0)
+// the Android phone: smaller, lower, over the window's left edge (a thinner, squarer bezel than the iPhone's)
+let ah = 400.0, aw = ah * Double(android.width) / Double(android.height)
+let ax = left - aw * 0.55, ay = 18.0
+let abezel = CGRect(x: ax - 6, y: ay - 6, width: aw + 12, height: ah + 12)
+ctx.saveGState()
+ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 36, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.55))
+ctx.addPath(CGPath(roundedRect: abezel, cornerWidth: 26, cornerHeight: 26, transform: nil))
+ctx.setFillColor(CGColor(red: 0.06, green: 0.06, blue: 0.08, alpha: 1)); ctx.fillPath()
+ctx.restoreGState()
+_ = place(android, height: ah, x: ax, y: ay, radius: 21, shadow: 0)
 
 // the words
 func text(_ s: String, size: CGFloat, weight: NSFont.Weight, alpha: CGFloat, x: CGFloat, y: CGFloat) {
@@ -64,10 +76,10 @@ func text(_ s: String, size: CGFloat, weight: NSFont.Weight, alpha: CGFloat, x: 
     CTLineDraw(line, ctx)
 }
 text("VPN Sync", size: 68, weight: .bold, alpha: 1, x: 52, y: 362)
-for (i, l) in ["Your own VPN servers,", "from your Mac", "and iPhone"].enumerated() {
+for (i, l) in ["Your own VPN servers,", "from your Mac, iPhone,", "Android, Windows and Linux"].enumerated() {
     text(l, size: 27, weight: .regular, alpha: 0.82, x: 52, y: 306 - CGFloat(i) * 31)
 }
 
 let img = NSBitmapImageRep(cgImage: ctx.makeImage()!)
-try! img.representation(using: .jpeg, properties: [.compressionFactor: 0.86])!.write(to: URL(fileURLWithPath: a[3]))
-print("wrote \(a[3])")
+try! img.representation(using: .jpeg, properties: [.compressionFactor: 0.86])!.write(to: URL(fileURLWithPath: a[4]))
+print("wrote \(a[4])")
