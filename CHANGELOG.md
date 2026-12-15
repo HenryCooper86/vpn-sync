@@ -1,5 +1,19 @@
 # Release notes
 
+## 1.11.1 (15 December 2026)
+
+Fixed, on the iPhone and iPad with iOS 27.2:
+
+- Menus closed by themselves when Face ID locked the app: iOS now counts an open menu as the app not being active,
+  and the lock's cover came up over it. The cover now waits until the app is really in the background, and is drawn
+  at once, so the app switcher's picture still shows the lock.
+- A server's **…** menu was taller than the screen and iOS no longer scrolls such a menu: **Power** was out of reach.
+  **Add Devices**, **Guest Pass** and **Select Devices to Remove** are now one row of icons at its top.
+- The row of VPNs on a server's page scrolls with a swipe again; a tap on one gives Restart, Stop or Start.
+- No scroll bars anywhere, also in lists and sheets.
+
+The server tools stay 1.11.0.
+
 ## 1.11.0 (15 December 2026)
 
 New:

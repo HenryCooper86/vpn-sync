@@ -68,7 +68,7 @@ struct ServerView: View {
             .frame(maxWidth: 820)               // a wide window (iPad) doesn't stretch the cards
             .frame(maxWidth: .infinity)
         }
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.never)
         #if DEBUG
         .task {   // test hook: with -tab, the sections start at the top of the screen (for screenshots)
             guard UserDefaults.standard.string(forKey: "tab") != nil else { return }
@@ -768,8 +768,9 @@ private var fullScreenSheets: Bool {
 }
 
 /// The server's "…" menu. Equatable on what it shows (not the action), so the server's live updates
-/// don't rebuild it while it's open. The power actions share one submenu: all in one list, the menu was
-/// taller than the screen and scrolled (the Mac calls the same group Power).
+/// don't rebuild it while it's open. It has to fit the screen: iOS 27 doesn't scroll a menu that is taller
+/// (a drag only stretches it), so the device actions share one row and the power actions one submenu
+/// (the Mac calls the same group Power).
 struct ServerActionsMenu: View, Equatable {
     enum Action { case add, guestPass, select, refresh, check, report, people, networks, notice, restartAll, reboot, stop, start, powerHelp }
     let canPower: Bool
@@ -782,22 +783,20 @@ struct ServerActionsMenu: View, Equatable {
 
     var body: some View {
         Menu {
-            Button("Add Devices…", systemImage: "plus") { act(.add) }
-            Button("Guest Pass…", systemImage: "person.badge.clock") { act(.guestPass) }
-            Button("Select Devices to Remove…", systemImage: "checkmark.circle") { act(.select) }
+            // (a row of icons; the titles are what VoiceOver reads)
+            ControlGroup {
+                Button("Add Devices…", systemImage: "plus") { act(.add) }
+                Button("Guest Pass…", systemImage: "person.badge.clock") { act(.guestPass) }
+                Button("Select Devices to Remove…", systemImage: "minus.circle") { act(.select) }
+            }
+            .controlGroupStyle(.compactMenu)
             Divider()
             Button("Refresh", systemImage: "arrow.clockwise") { act(.refresh) }
             Button("Check Profiles", systemImage: "checklist") { act(.check) }.disabled(checking)
             Button("Last 24 Hours", systemImage: "chart.bar.doc.horizontal") { act(.report) }
             Button("People", systemImage: "person.2") { act(.people) }
             Button("Networks", systemImage: "wifi") { act(.networks) }
-            if pages {
-                Button { act(.notice) } label: {
-                    Text("Message…")
-                    Text("A message on every device's page")
-                    Image(systemName: "megaphone")
-                }
-            }
+            if pages { Button("Message…", systemImage: "megaphone") { act(.notice) } }
             Divider()
             Menu {
                 Button("Restart All VPNs…", systemImage: "arrow.triangle.2.circlepath") { act(.restartAll) }
@@ -819,24 +818,19 @@ struct ServerActionsMenu: View, Equatable {
     }
 }
 
-/// A VPN's pill with its start, stop and restart menu; like ServerActionsMenu, redrawn only when its
-/// state changes, so an open menu stays put through live updates.
+/// A VPN's pill: a tap gives its start, stop and restart. A plain button, not a Menu: a Menu takes the finger
+/// as soon as it touches, so swiping the row of pills pulled at a menu instead of scrolling. Equatable on what it
+/// shows, so the server's live updates don't rebuild it while its choices are open.
 struct ServicePillMenu: View, Equatable {
     let label: String
     let state: String
     let act: (String) -> Void          // start, stop or restart
+    @State private var choosing = false
 
     static func == (a: Self, b: Self) -> Bool { a.label == b.label && a.state == b.state }
 
     var body: some View {
-        Menu {
-            if state == "active" {
-                Button("Restart \(label)…") { act("restart") }
-                Button("Stop \(label)…", role: .destructive) { act("stop") }
-            } else {
-                Button("Start \(label)") { act("start") }
-            }
-        } label: {
+        Button { choosing = true } label: {
             HStack(spacing: 6) {
                 StatusDot(color: state == "active" ? Palette.online : state == "failed" ? .red : .secondary, on: state == "active")
                 Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
@@ -846,8 +840,23 @@ struct ServicePillMenu: View, Equatable {
             }
             .pill(state == "failed" ? .red : nil)
         }
-        .tint(.primary)
+        .buttonStyle(.plain)
+        .confirmationDialog(label, isPresented: $choosing, titleVisibility: .visible) {
+            if state == "active" {
+                Button("Restart \(label)…") { later("restart") }
+                Button("Stop \(label)…", role: .destructive) { later("stop") }
+            } else {
+                Button("Start \(label)") { act("start") }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
         .accessibilityLabel("\(label), \(state == "active" ? String(localized: "running") : serviceStateLabel(state))")
+    }
+
+    /// Restart and stop are asked again on the server's page, once this dialog has gone: two at once and
+    /// the second isn't shown.
+    private func later(_ action: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { act(action) }
     }
 }
 

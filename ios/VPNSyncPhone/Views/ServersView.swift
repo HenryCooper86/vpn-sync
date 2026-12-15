@@ -50,7 +50,7 @@ struct ServersStack: View {
                 .padding(.horizontal, 16).padding(.bottom, 24)
             }
             .sampleBar()
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.never)
             .background(Backdrop())
             .navigationTitle("VPN Sync")
             .navigationBarTitleDisplayMode(Sample.chosen ? .inline : .automatic)      // the sample bar sits right below

@@ -276,7 +276,7 @@ struct DeviceTrendsView: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
         }
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.never)
         .background(Backdrop())
         .navigationTitle("Trends").navigationBarTitleDisplayMode(.inline)
     }
