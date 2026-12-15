@@ -177,7 +177,8 @@ site_probe() {
 	# (the name is checked against the certificate when this openssl can)
 	[[ $VERIFY_NAME -eq 0 ]] || check=(-verify_hostname "$h")
 	t0=$(date +%s%N)
-	out=$(timeout 6 openssl s_client -connect "$h:443" -servername "$h" -tls1_3 -alpn h2 ${check[@]+"${check[@]}"} </dev/null 2>/dev/null) || rc=$?
+	# (some sites' answers hold a null byte, which bash warns about: taken out first; with pipefail, rc is still timeout's)
+	out=$(timeout 6 openssl s_client -connect "$h:443" -servername "$h" -tls1_3 -alpn h2 ${check[@]+"${check[@]}"} </dev/null 2>/dev/null | tr -d '\000') || rc=$?
 	t1=$(date +%s%N)
 	if [[ $rc -eq 124 || "$out" != *CONNECTED* ]]; then why=noanswer
 	else

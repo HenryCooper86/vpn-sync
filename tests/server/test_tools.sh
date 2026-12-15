@@ -407,6 +407,7 @@ case "$h" in
 	down.example.com) echo "connect:errno=111"; exit 1 ;;
 esac
 echo "CONNECTED(00000003)"
+[[ $h == b.example.com ]] && printf 'session ticket \000\000 bytes\n'     # (some sites' answers hold null bytes)
 case "$h" in
 	old.example.com) echo "New, TLSv1.2"; echo "no" ; exit 0 ;;
 esac
@@ -423,6 +424,7 @@ ok "sites: all at once, the slow one cut off, nothing changed" "$rc,$(( SECONDS 
 ok "sites: the current one is named first" "$(head -n 1 <<< "$out")" "CURRENT	now.example.com"
 ok "sites: the good ones" "$(awk -F'\t' '$3 == "ok" {print $2}' <<< "$out" | sort | paste -sd, -)" "a.example.com,b.example.com,mlkem.example.com,now.example.com"
 ok "sites: the others by name, with why" "$(awk -F'\t' '$3 == "no" {print $2 ":" $5}' <<< "$out" | paste -sd, -)" "badcert.example.com:cert,down.example.com:noanswer,nofast.example.com:h2,old.example.com:tls13,p256.example.com:x25519,slow.example.com:noanswer"
+ok "sites: a null byte in an answer goes by without a warning" "$(grep -c 'null byte' <<< "$out")" 0
 ok "sites: no time for one that didn't answer" "$(grep -P '^SITE\t(down|slow)\.' <<< "$out" | cut -f4 | paste -sd,)" "-,-"
 ok "sites: the good ones are above the others" "$(grep '^SITE' <<< "$out" | cut -f3 | uniq | paste -sd,)" "ok,no"
 echo 0 > /run/peak; t0=$SECONDS; PATH=/run/fakebin:$PATH vpn-reality sites c1.example.com c2.example.com c3.example.com c4.example.com c5.example.com c6.example.com c7.example.com c8.example.com c9.example.com c10.example.com c11.example.com c12.example.com c13.example.com c14.example.com c15.example.com c16.example.com >/dev/null 2>&1
