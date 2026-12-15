@@ -28,6 +28,12 @@ struct VPNSyncPhoneApp: App {
     @Environment(\.scenePhase) private var phase
     private var store: Store { session.store }
 
+    init() {
+        // no scroll bars anywhere, also in the lists, forms and sheets SwiftUI's own setting doesn't reach
+        UIScrollView.appearance().showsVerticalScrollIndicator = false
+        UIScrollView.appearance().showsHorizontalScrollIndicator = false
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -89,8 +95,9 @@ struct RootView: View {
     @State private var importing = false
     @EnvironmentObject var session: Session
 
-    /// Locked, or on the way to the app switcher.
-    private var covered: Bool { store.locked || (phase != .active && store.lockEnabled && !store.servers.isEmpty) }
+    /// Locked, or in the background (what the app switcher's picture shows). Not when merely inactive: from
+    /// iOS 27.2 a menu opening makes the app inactive, and the cover coming up closed every menu at once.
+    private var covered: Bool { store.locked || (phase == .background && store.lockEnabled && !store.servers.isEmpty) }
 
     var body: some View {
         ZStack {
@@ -102,7 +109,7 @@ struct RootView: View {
         }
         .toasts()
         // everything still scrolls; the bars aren't drawn (sheets get this from here too)
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.never)
         .task(id: store.pendingImport != nil && !store.locked) { await showImport() }
         .onChange(of: [covered, store.locked], initial: true) { LockWindow.shared.show(covered, store) }
     }
@@ -147,6 +154,7 @@ final class LockWindow {
             w.accessibilityViewIsModal = true
             before = scene.keyWindow
             w.isHidden = false
+            w.layoutIfNeeded()          // drawn now, before the system takes the app switcher's picture
             window = w
         }
         // locked, not just covered for a moment: typing mustn't reach what's underneath either
