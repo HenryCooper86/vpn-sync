@@ -39,6 +39,14 @@ struct ReportIssue: Equatable, Identifiable {
     var id: String { code + values.joined(separator: "/") }
     private var n: Int { Int(values.first ?? "") ?? 0 }
 
+    /// "2026-12-09" (a day as the server's report gives it) in the reader's words; what isn't one stays as it is.
+    private func reportDay(_ s: String) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        guard let d = f.date(from: s) else { return s }
+        return d.formatted(date: .abbreviated, time: .omitted)
+    }
+
     /// What happened, in a sentence.
     var text: String {
         switch code {
@@ -56,6 +64,9 @@ struct ReportIssue: Equatable, Identifiable {
         case "timeouts": return String(localized: "OpenVPN timed out \(n) times: the device lost its network, or the connection was dropped on the way.")
         case "resets": return String(localized: "OpenVPN's connection was reset \(n) times, by the device or on the way.")
         case "handshake": return String(localized: "\(n) OpenVPN handshakes from this device or its network started but never finished: packets may be dropped on the way.")
+        case "moved":
+            let from = portLabel(values.first ?? "")
+            return String(localized: "It moved from \(from) to \(portLabel(values[safe: 1] ?? "")) on \(reportDay(values[safe: 2] ?? "")): \(from) may be blocked where it is now.")
         case "server": return String(localized: "It was dropped \(reportTimes(n)) because its VPN or the server stopped.")
         case "paused":
             switch values.first ?? "" {
@@ -98,6 +109,7 @@ struct ReportIssue: Equatable, Identifiable {
         case "revoked", "expired", "cert": return String(localized: "Remove the device and add it again for a new profile.")
         case "shared": return String(localized: "Give each device its own profile.")
         case "handshake", "cuts": return String(localized: "Try another VPN on that network, or OpenVPN's second port.")
+        case "moved": return String(localized: "Nothing to do while it works. If other devices move off the same VPN, it's blocked on their networks: offer them another one.")
         case "svcdown", "svcfail": return String(localized: "Restart it from the services bar.")
         case "crl": return String(localized: "Open Set Up… for the server, or renew the list on it.")
         case "loop":

@@ -14,12 +14,13 @@ object DemoAnswers {
     private val said = mutableMapOf<String, Said>()
     private val updated = mutableSetOf<String>()
     private val secured = mutableSetOf<String>()
+    private val coverSite = mutableMapOf<String, String>()                           // server: the site Reality is set to
     private var demoFlip = false
 
     /** Forgets what was switched on while the app ran (for tests, and for leaving the demo). */
     fun reset() {
         secondPort.clear(); secondPort["Frankfurt"] = SSHPort.usual
-        invites.clear(); said.clear(); updated.clear(); secured.clear(); demoFlip = false
+        invites.clear(); said.clear(); updated.clear(); secured.clear(); coverSite.clear(); demoFlip = false
     }
 
     /** [now]: the demo's clock (the store's, so a test can fix it). */
@@ -36,6 +37,7 @@ object DemoAnswers {
         val upd = words("vpn-update")
         val ssh = words("vpn-ssh-port")
         val rekey = words("vpn-rekey")
+        val reality = words("vpn-reality")
         if (command.contains("vpn-export-profiles --list")) lines = DemoData.deviceList(name)
         else if (command.contains("vpn-usage report")) lines = DemoData.usage(name, now)
         else if (command.contains("vpn-usage history")) lines = DemoData.history(name, command.substringAfter("vpn-usage history").split(" ").filter { it.isNotEmpty() }.map { it.replace("'", "") }, now)
@@ -93,6 +95,10 @@ object DemoAnswers {
                 else -> {}
             }
             lines = listOf(secondPort[name]?.let { "SSHPORT\ton\t$it" } ?: "SSHPORT\toff")
+        }
+        else if (reality != null) {
+            if (reality.firstOrNull() == "set") reality.getOrNull(2)?.let { coverSite[name] = it }
+            lines = DemoData.coverSites(coverSite[name] ?: DemoData.coverSite)
         }
         else if (command.endsWith("/vpn-status")) lines = DemoData.snapshot(name, now)
         else if (rekey != null) lines = listOf("REKEYED=${rekey.firstOrNull() ?: ""}")

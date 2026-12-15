@@ -18,7 +18,7 @@
 
 Off until it's set up. It tells: a VPN or add-on that failed or works again, a restart, a new IP
 address, memory or disk over 90%, devices paused at a limit, expired, or about to, subscriptions whose
-certificate isn't renewed, a dynamic DNS name that couldn't be moved to the new IP (and when it could again), and
+certificate isn't renewed, a device that stopped using one VPN for another (that VPN may be blocked where it is now), a dynamic DNS name that couldn't be moved to the new IP (and when it could again), and
 a server it watches that didn't answer 3 checks in a row. Nothing about where devices connect from. What can't be
 sent is tried again for a day. A heartbeat works without alerts being set up.
 """
@@ -37,6 +37,9 @@ HIGH, LOW = 90, 85                  # percent: tell at one, and only again after
 SOON = 3                            # days before a device's last day
 CERT = 36 * 3600                    # a certificate that ends this soon: it's renewed 3 days before, and tried every 6 hours
 QUEUE, KEEP = 30, 86400
+REPORT = os.environ.get("VPN_NOTIFY_REPORT", "/usr/local/sbin/vpn-report")
+MOVED_LOOK = int(os.environ.get("VPN_NOTIFY_MOVED_EVERY", 1800))     # seconds between looks at the report for devices that moved (it reads a week of records)
+MOVED_QUIET = 7 * 86400                                              # one alert per device and VPN left in this long
 MISSES, WAIT, HEART, WATCHED = 3, 5, 300, 20     # checks without an answer before a server is told silent; seconds a check waits for answers; seconds between heartbeats; most servers watched
 
 TEXT = {
@@ -58,6 +61,7 @@ TEXT = {
     "certok": ("The subscriptions' certificate is renewed.", "订阅的证书已续期。"),
     "watchdown": ("{0} has stopped answering ({1} checks in a row).", "{0} 已停止响应（连续 {1} 次检查无响应）。"),
     "watchback": ("{0} answers again.", "{0} 已恢复响应。"),
+    "moved": ("{0} moved from {1} to {2}: {1} may be blocked where it is now.", "{0} 已从 {1} 换到 {2}：{1} 在它现在所在的网络可能被屏蔽。"),
     "soon": ("{0} has internet until {1}.", "{0} 的联网权限到 {1} 为止。"),
 }
 UNITS = {"OpenVPN": ["openvpn-server@server.service", "openvpn-server@server-b.service"], "WireGuard": ["wg-quick@wg0.service"], "Reality": ["xray.service"]}
@@ -350,6 +354,31 @@ def look(s):
         if today <= d <= soon and told.get(n) != d:
             new.append(("soon", [n, d])); told[n] = d
     s["soon"] = {n: d for n, d in told.items() if dates.get(n) == d}
+    return new + moved(s, first)
+
+
+def moved(s, first):
+    """Devices that left one VPN for another, from the report's own judgement (vpn-report: ISSUE ... moved), as (event, values).
+    Once per device and VPN left per week. Looked at every half hour: it isn't news any sooner, and the report reads days of records.
+    What is so the first time it looks (alerts just set up, or an upgrade from a version that didn't look) is recorded
+    and not told."""
+    first = first or "moved" not in s
+    if time.time() - s.get("movedlook", 0) < MOVED_LOOK:
+        return []
+    out = run([REPORT, "show", "--hours", "1"])
+    if not out.rstrip().endswith("END"):
+        return []           # no answer (an update half way, a slow disk): nothing is recorded, so the first look stays quiet
+    s["movedlook"] = int(time.time())
+    told, new, label = {k: t for k, t in s.get("moved", {}).items() if time.time() - t < MOVED_QUIET}, [], {"openvpn": "OpenVPN", "wireguard": "WireGuard", "amneziawg": "AmneziaWG", "reality": "Reality"}
+    for r in out.splitlines():
+        f = r.split("\t")
+        if len(f) >= 7 and f[:1] + f[3:4] == ["ISSUE", "moved"] and f[4] in label and f[5] in label and re.match(r"^[A-Za-z0-9_-]{1,15}$", f[1]):
+            key = f[1] + "|" + f[4]
+            if key not in told:
+                told[key] = int(time.time())
+                if not first:
+                    new.append(("moved", [f[1], label[f[4]], label[f[5]]]))
+    s["moved"] = told
     return new
 
 

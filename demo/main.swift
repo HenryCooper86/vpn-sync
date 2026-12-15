@@ -114,7 +114,29 @@ case "update":
         for line in DemoData.upkeep() { say(done && line.hasPrefix("SECURITY\t") ? "SECURITY\t0" : line) }
     }
 case "reality":
-    say(args.count > 2 && args[2] == "status" ? "REALITY\ton\t8443\twww.microsoft.com" : "")
+    // the site is kept in the demo home as the command keeps it on the server
+    let siteMark = (ProcessInfo.processInfo.environment["VPNSYNC_HOME"] ?? NSTemporaryDirectory()) + "/.config/vpn-sync/demo-site-" + (args.count > 1 ? args[1] : "")
+    let site = (try? String(contentsOfFile: siteMark, encoding: .utf8)) ?? "www.microsoft.com"
+    switch args.count > 2 ? args[2] : "" {
+    case "status": say("REALITY\ton\t8443\t\(site)")
+    case "sites":
+        // (made up: a few sites, the fastest first, one that isn't good, and the one now among them)
+        let list = [("www.apple.com", "ok", "38", "-"), ("www.microsoft.com", "ok", "52", "-"), ("addons.mozilla.org", "ok", "71", "-"),
+                    ("www.oracle.com", "no", "64", "h2"), ("www.lovelive-anime.jp", "no", "-", "noanswer")]
+        if args.contains("--json") {
+            let rows = list.map { "    {\"host\": \"\($0.0)\", \"ok\": \($0.1 == "ok"), \"ms\": \($0.2 == "-" ? "null" : $0.2), \"why\": \($0.3 == "-" ? "null" : "\"\($0.3)\""), \"current\": \($0.0 == site)}" }
+            say("{\n  \"name\": \"\(args[1])\",\n  \"current\": \"\(site)\",\n  \"sites\": [\n" + rows.joined(separator: ",\n") + "\n  ]\n}")
+        } else {
+            say("CURRENT\t\(site)")
+            for l in list { say("SITE\t\(l.0)\t\(l.1)\t\(l.2)\t\(l.3)") }
+        }
+    case "site" where args.count > 3:
+        try? args[3].write(toFile: siteMark, atomically: true, encoding: .utf8)
+        // (addons.mozilla.org is changed, but the answer is lost: the app has to ask where it stands)
+        if args[3] == "addons.mozilla.org" { say("vpn-sync: lost the connection to \(args[1]); see: vpn-sync reality \(args[1]) status"); exit(1) }
+        say("SITE=\(args[3])")
+    default: say("")
+    }
 case "ssh-port":
     say("SSHPORT\toff")
 case "ddns":

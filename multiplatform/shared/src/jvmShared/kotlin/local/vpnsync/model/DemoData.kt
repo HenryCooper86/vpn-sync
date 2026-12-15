@@ -290,6 +290,20 @@ object DemoData {
             "NET\t198.51.100.0\twireguard\t12\t0\t86000\t${t - 90000}\tworks", "END")
     }
 
+    /** The site the demo servers' Reality starts out on. */
+    const val coverSite = "www.microsoft.com"
+
+    /** vpn-reality sites: a few that do well and a few that don't, [current] among them. */
+    fun coverSites(current: String): List<String> {
+        val all = listOf(
+            "www.apple.com" to 14, "www.microsoft.com" to 21, "www.samsung.com" to 38, "www.amazon.com" to 55, "www.nvidia.com" to 71,
+        ).sortedBy { it.second }
+        val bad = listOf("www.lovelive-anime.jp" to "tls13", "www.oracle.com" to "h2", "www.yahoo.co.jp" to "noanswer")
+        return listOf("CURRENT\t$current") + all.map { "SITE\t${it.first}\tok\t${it.second}\t-" } +
+            (if (all.none { it.first == current }) listOf("SITE\t$current\tok\t30\t-") else emptyList()) +
+            bad.map { "SITE\t${it.first}\tno\t${if (it.second == "noanswer") "-" else "40"}\t${it.second}" }
+    }
+
     /** vpn-sub invite's answer. */
     fun setupLink(device: String, server: String): String =
         "https://${server(server)?.ip ?: "198.51.100.1"}:8446/p/" +

@@ -164,12 +164,12 @@ extension Store {
     func noteHere(_ name: String, _ seen: String?) async -> String? {
         guard !demo else { return seen }
         let net = await networkName(), key = "here.\(name)"
-        var known = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+        var known = prefs.dictionary(forKey: key) as? [String: String] ?? [:]
         guard let seen, !vpnOn else { return known[net] }
         if known[net] != seen {
             if known.count >= 30 { known = [:] }
             known[net] = seen
-            UserDefaults.standard.set(known, forKey: key)
+            prefs.set(known, forKey: key)
         }
         return seen
     }

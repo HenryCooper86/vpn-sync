@@ -1,0 +1,26 @@
+VPN Sync shows and manages VPN servers that you run yourself. It talks to each server over SSH, from your iPhone or iPad, with the Mac switched off.
+
+It does not provide a VPN and does not connect your phone to one. For that you use a VPN app. VPN Sync is for the person who runs the server.
+
+What you can do
+
+- See who is online on each server, on which VPN, from which country, and how fast.
+- See how much data each device and each person used today and this month, and trends against last month.
+- Add and remove devices, set data limits and a last day, pause a device, and make a guest pass that removes itself.
+- Show a device's QR code or setup link to scan or share.
+- Restart a VPN, check that the profiles still point at the server's address, and install the server's updates.
+- On AWS Lightsail, Hetzner Cloud, DigitalOcean and Vultr: start and stop a server and read this month's data allowance, when you give the app that account's key or token.
+- Shortcuts and Siri: who is online, pause a device, start or stop a server.
+
+How it is kept private
+
+- The app talks only to your servers, and to a cloud provider's API if you add that provider's key. Nothing goes to us. There are no accounts, no analytics and no ads.
+- Keys and tokens stay in the iPhone's Keychain, on this device only and out of backups; Face ID or Touch ID locks the app.
+- Each server's host key is pinned: a different key refuses the connection.
+
+What you need
+
+- A server of your own with VPN Sync's server tools installed, and an SSH key for it. The Mac app (also free) installs the tools and exports your servers to the phone in one file.
+- iOS 17 or later.
+
+VPN Sync is free and open source: github.com/HenryCooper86/vpn-sync

@@ -37,7 +37,7 @@ class Notify(unittest.TestCase):
         os.chmod(d + "/systemctl", 0o755)
         os.environ.update(VPN_NOTIFY_CONF=d + "/notify.json", VPN_NOTIFY_STATE=d + "/state.json", VPN_NOTIFY_USAGE=d + "/usage", ADDON_DIR=d + "/addons",
                           SYSTEMCTL=d + "/systemctl", VPN_NOTIFY_HEARTBEAT=d + "/heartbeat.json", VPN_REPORT_BOOT_ID=d + "/boot", VPN_REPORT_ENDPOINT=d + "/endpoint", VPN_NOTIFY_MEMINFO=d + "/mem", SUB_DIR=d + "/sub")
-        os.environ.update(DDNS_CONF=d + "/ddns.conf", DDNS_STATE=d + "/ddns.state")
+        os.environ.update(DDNS_CONF=d + "/ddns.conf", DDNS_STATE=d + "/ddns.state", VPN_NOTIFY_REPORT=d + "/vpn-report", VPN_NOTIFY_MOVED_EVERY="0")
         self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Service); threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         Service.got.clear(); Service.beats.clear(); Service.answer = 200
         self.url = "http://127.0.0.1:%d" % self.srv.server_port
@@ -110,6 +110,65 @@ class Notify(unittest.TestCase):
         self.put("usage/paused.tsv", "tv\texpired\tx\nkid\tmanual\tx\npad\tmonthly\tx\n"); self.put("usage/expiry.tsv", "guest\t%s\nlater\t%s\n" % (day(2), day(20)))
         self.assertEqual(self.check(), ["pad reached its monthly limit and is paused until the 1st.", "tv expired and is paused.", "guest has internet until %s." % day(2)])
         self.assertEqual(self.check(), [])
+
+    def report(self, *issues):
+        """vpn-report show, with these lines: ISSUE rows of (device, from, to)."""
+        with open(self.d + "/vpn-report", "w") as f:
+            f.write("#!/bin/sh\ncat <<'EOF'\nREPORT\t1\t1\t1\t1\n%sEND\nEOF\n" % "".join("ISSUE\t%s\twarn\tmoved\t%s\t%s\t2026-12-01\n" % i for i in issues))
+        os.chmod(self.d + "/vpn-report", 0o755)
+
+    def test_a_device_that_moved_is_told_once_a_week_for_each_vpn_it_left(self):
+        self.report(); self.check()
+        self.report(("phone", "wireguard", "reality"), ("tv", "openvpn", "wireguard"))
+        self.assertEqual(self.check(), ["phone moved from WireGuard to Reality: WireGuard may be blocked where it is now.",
+                                        "tv moved from OpenVPN to WireGuard: OpenVPN may be blocked where it is now."])
+        self.assertEqual(self.check(), [])
+        self.report(("phone", "wireguard", "openvpn"))                # the same VPN left: not again
+        self.assertEqual(self.check(), [])
+        self.report(("phone", "openvpn", "reality"))                  # another one left: told
+        self.assertEqual(len(self.check()), 1)
+        with open(self.d + "/state.json") as f: st = json.load(f)
+        st["moved"]["phone|wireguard"] -= 8 * 86400
+        with open(self.d + "/state.json", "w") as f: json.dump(st, f)
+        self.report(("phone", "wireguard", "reality"))
+        self.assertEqual(len(self.check()), 1)                        # a week on
+
+    def test_moved_in_chinese_and_not_at_once_when_alerts_are_set_up_and_looked_for_every_half_hour(self):
+        self.report(("phone", "wireguard", "reality"))
+        with open(self.d + "/notify.json", "w") as f: json.dump({"kind": "webhook", "url": self.url + "/hook", "label": "Tokyo", "lang": "zh-Hans"}, f)
+        self.assertEqual(self.check(), [])                            # what's so from the first look isn't news
+        self.report(("tv", "openvpn", "reality"))
+        self.assertEqual(self.check(), ["tv 已从 OpenVPN 换到 Reality：OpenVPN 在它现在所在的网络可能被屏蔽。"])
+        os.environ["VPN_NOTIFY_MOVED_EVERY"] = "1800"; m = module()
+        self.report(("pad", "openvpn", "reality")); Service.got.clear()
+        self.assertEqual(m.main(["check"]), 0); self.assertEqual(Service.got, [])
+
+    def test_moved_after_an_upgrade_tells_nothing_about_what_is_already_so(self):
+        self.check()
+        with open(self.d + "/state.json") as f: st = json.load(f)
+        for k in ("moved", "movedlook"): st.pop(k, None)               # (state of a version that didn't look yet)
+        with open(self.d + "/state.json", "w") as f: json.dump(st, f)
+        self.report(("phone", "wireguard", "reality"))
+        self.assertEqual(self.check(), [])
+        self.report(("phone", "wireguard", "reality"), ("tv", "openvpn", "reality"))
+        self.assertEqual(self.check(), ["tv moved from OpenVPN to Reality: OpenVPN may be blocked where it is now."])
+
+    def test_a_first_look_without_an_answer_keeps_the_next_one_quiet(self):
+        self.check()
+        with open(self.d + "/state.json") as f: st = json.load(f)
+        for k in ("moved", "movedlook"): st.pop(k, None)               # (an upgrade)
+        with open(self.d + "/state.json", "w") as f: json.dump(st, f)
+        with open(self.d + "/vpn-report", "w") as f: f.write("#!/bin/sh\nexit 1\n")      # (the report not there yet)
+        os.chmod(self.d + "/vpn-report", 0o755)
+        self.assertEqual(self.check(), [])
+        self.report(("phone", "wireguard", "reality"))
+        self.assertEqual(self.check(), [])                            # what's so when it first answers isn't news
+
+    def test_moved_ignores_what_the_report_says_oddly_and_no_report(self):
+        self.check()
+        self.report(("x;id", "wireguard", "reality"), ("phone", "tuic", "reality"), ("phone", "wireguard", "wireguard; x"))
+        self.assertEqual(self.check(), [])
+        os.unlink(self.d + "/vpn-report"); self.assertEqual(self.check(), [])
 
     def test_subscriptions(self):
         self.check(); end = [None]

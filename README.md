@@ -68,6 +68,14 @@ Every feature in detail: **[the guide](docs/guide.md)**. How it works inside, fr
   <img src="docs/images/iphone-networks.png" alt="What works on each network" width="195">
 </p>
 
+<p align="center">
+  <img src="docs/images/iphone-cover-site.png" alt="Finding a better cover site for Reality" width="195">
+  &nbsp;
+  <img src="docs/images/iphone-sample.png" alt="Trying the app with sample servers" width="195">
+  <br>
+  <sub>Finding a better cover site for Reality, and looking around with sample servers before you have one</sub>
+</p>
+
 <table>
   <tr>
     <td width="50%"><img src="docs/images/desktop.png" alt="The app on Windows and Linux"></td>

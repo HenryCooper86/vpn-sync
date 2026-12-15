@@ -152,6 +152,10 @@
 #                                         the site Reality looks like (another one; devices need their new
 #                                         links), and XHTTP: a second way in, over HTTP requests, for networks
 #                                         that cut the first (default TCP 8448)
+#   vpn-sync reality <server> sites [HOST...] [--json]
+#                                         which sites would do for Reality to look like, tried from the server
+#                                         (under 20 seconds): TLS 1.3, HTTP/2, a valid certificate, X25519; the
+#                                         quickest first. Changes nothing: pick one with "site HOST"
 #   vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE
 #                                         one https address per device with its Reality, Hysteria2,
 #                                         Shadowsocks and TUIC servers
@@ -378,7 +382,7 @@ KEYS_DIR="$CONFIG_DIR/keys"
 BUNDLE_DIR="${VPN_SYNC_BUNDLE:-$HOME/.local/share/vpn-sync/server}"
 # this command's version: the apps' (tests/test_version.py). The server tools it uploads have their own, in
 # $BUNDLE_DIR/lib/VERSION, which stays behind when a release changes only the apps and this command
-VPN_SYNC_VERSION="1.10.0"
+VPN_SYNC_VERSION="1.11.0"
 OVPN_CONNECT_PROFILES="$HOME/Library/Application Support/OpenVPN Connect/profiles"
 IPV4_RE='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
 HOST_RE='^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$'
@@ -3466,12 +3470,43 @@ ports_set() {
 	info "Devices on $vpn need their new profile (the port is in it): scan the new QR code or import the new file."
 }
 
+# reality sites --json: vpn-reality sites's lines (stdin) as one JSON object: {"name", "current", "sites": [{"host", "ok",
+# "ms", "why", "current"}]}, best first. ms and why are null where there's none
+json_sites() {
+	"$PYTHON" -I -c '
+import json, sys
+out = {"name": sys.argv[1], "current": None, "sites": []}
+for line in sys.stdin:
+	f = line.rstrip("\n").split("\t")
+	if f[0] == "CURRENT" and len(f) > 1: out["current"] = f[1]
+	elif f[0] == "SITE" and len(f) >= 5:
+		out["sites"].append({"host": f[1], "ok": f[2] == "ok", "ms": int(f[3]) if f[3].isdigit() else None, "why": None if f[4] in ("", "-") else f[4], "current": False})
+for x in out["sites"]: x["current"] = x["host"] == out["current"]
+print(json.dumps(out, indent=2))' "$1"
+}
+# reality sites, as a table (stdin: vpn-reality sites's lines), SERVER
+text_sites() {
+	awk -F'\t' -v n="$1" '
+		function why(w) { return w=="tls13" ? "no TLS 1.3" : w=="h2" ? "no HTTP/2" : w=="cert" ? "certificate not valid" : w=="x25519" ? "no X25519 key exchange" : "no answer" }
+		$1=="CURRENT" { cur=$2 }
+		$1=="SITE" { host[++k]=$2; ok[k]=$3; ms[k]=$4; w[k]=$5 }
+		END {
+			print "Sites Reality could look like, tried from " n " just now (best first):"
+			for (i=1; i<=k; i++) printf "  %-26s %s%s\n", host[i], (ok[i]=="ok" ? ms[i] " ms" : why(w[i])), (host[i]==cur ? "   <- now" : "")
+			print "use one: vpn-sync reality " n " site HOST"
+		}'
+}
 # reality_cmd SERVER status | site HOST | xhttp on [PORT] | off: vpn-reality's settings. In the provider's
 # firewall XHTTP's port is opened first and closed after "off".
 reality_cmd() {
-	local name="${1:-}" sub="${2:-}" arg="${3:-}" port="${4:-}" use="usage: vpn-sync reality <server> status | site HOST | xhttp on [port] | off"
+	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
+	local name="${1:-}" sub="${2:-}" arg="${3:-}" port="${4:-}" use="usage: vpn-sync reality <server> status | sites [HOST...] [--json] | site HOST | xhttp on [port] | off"
+	[ $JSON = 0 ] || [ "$sub" = sites ] || die "--json works with: vpn-sync reality <server> sites"
 	case "$sub" in
 		status) [ $# -eq 2 ] || die "$use" ;;
+		sites)
+			[ $# -le 32 ] || die "sites: at most 30 sites at a time"
+			local h; for h in "${@:3}"; do [[ "$h" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "sites: '$h' isn't a host name like www.microsoft.com"; done ;;
 		site) [ $# -eq 3 ] && [[ "$arg" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "site: a host name like www.microsoft.com" ;;
 		xhttp)
 			[[ "$arg" =~ ^(on|off)$ ]] && [ $# -le 4 ] || die "$use"
@@ -3484,6 +3519,15 @@ reality_cmd() {
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	local sudo st out rc=0 old; sudo=$(sudo_prefix)
 	need_tool "$name" vpn-reality "can't do this yet: its server tools are too old"
+	if [ "$sub" = sites ]; then
+		remote "grep -q 'sites) shift' /usr/local/sbin/vpn-reality" </dev/null || too_old "$name"
+		# the tool tries 8 at a time and cuts each off at 6 seconds, so this ends in about 20 at worst
+		out=$(remote "${sudo}/usr/local/sbin/vpn-reality sites ${*:3}" </dev/null) || rc=$?
+		[ $rc -ne 255 ] || die "lost the connection to $name"
+		[ $rc -eq 0 ] || die "$name: couldn't try the sites"
+		if [ $JSON = 1 ]; then json_sites "$name" <<< "$out"; else text_sites "$name" <<< "$out"; fi
+		return 0
+	fi
 	st=$(remote "${sudo}/usr/local/sbin/vpn-reality status" </dev/null) || die "$name: couldn't read Reality's settings"
 	if [ "$sub" = status ]; then printf '%s\n' "$st"; return 0; fi
 	[[ "$st" == REALITY$'\t'on* ]] || die "VLESS + Reality isn't installed on $name"
@@ -5642,7 +5686,7 @@ _vpn_sync_bash() {
 				local devs; devs=$(vpn-sync completion devices "$a" 2>/dev/null </dev/null)
 				COMPREPLY=( $(compgen -W "$devs" -- "$cur") ) ;;
 			sub) COMPREPLY=( $(compgen -W "status on off link rotate page push invite invites uninvite notice contact routing bypass" -- "$cur") ) ;;
-			reality) COMPREPLY=( $(compgen -W "status on off target xhttp" -- "$cur") ) ;;
+			reality) COMPREPLY=( $(compgen -W "status sites site on off target xhttp --json" -- "$cur") ) ;;
 			addon) COMPREPLY=( $(compgen -W "list install remove custom" -- "$cur") ) ;;
 			service) COMPREPLY=( $(compgen -W "status start stop restart" -- "$cur") ) ;;
 			update) COMPREPLY=( $(compgen -W "status check apply security tools" -- "$cur") ) ;;
@@ -5791,7 +5835,8 @@ _vpn_sync() {
 			elif [[ $b == hop && $words[6] == on ]]; then compadd -- --yes
 			fi ;;
 		reality)
-			if (( CURRENT == 4 )); then compadd status site xhttp
+			if (( CURRENT == 4 )); then compadd status sites site xhttp
+			elif [[ $b == sites ]]; then compadd -- --json
 			elif (( CURRENT == 5 )) && [[ $b == xhttp ]]; then compadd on off
 			elif [[ $b == xhttp && $words[5] == on ]]; then compadd -- --yes; fi ;;
 		sub)
@@ -7847,6 +7892,7 @@ menu_addons() {
 menu_reality() {
 	M_HEAD="VPN Sync › $SRV › Reality"
 	E "How it is set" "its port, the site it looks like, XHTTP" 'reality "$SRV" status'
+	E "Find a better site" "tries sites from the server and lists the quickest that Reality can look like" 'reality "$SRV" sites'
 	E "Look like another site…" "devices need their new links afterwards" 'reality "$SRV" site; arg HOST "The site, like www.example.com: one that answers on port 443 with TLS 1.3"; sure "Change the site? Devices need their new links afterwards."'
 	E "XHTTP on…" "a second way in, over HTTP requests, for networks that cut the first" 'reality "$SRV" xhttp on; maybe PORT "Its port. Empty: 8448"'
 	E "XHTTP off" "" 'reality "$SRV" xhttp off'
@@ -8291,6 +8337,8 @@ tui_zh() {
 	"Run this script as root on ${SRV}?") REPLY="在 ${SRV} 上以 root 身份运行这个脚本？" ;;
 	'How it is set') REPLY='目前的设置' ;;
 	'its port, the site it looks like, XHTTP') REPLY='它的端口、伪装成的网站、XHTTP' ;;
+	'Find a better site') REPLY='寻找更好的网站' ;;
+	'tries sites from the server and lists the quickest that Reality can look like') REPLY='从服务器试连一批网站，列出 Reality 最适合伪装的、最快的几个' ;;
 	'Look like another site…') REPLY='伪装成另一个网站…' ;;
 	'devices need their new links afterwards') REPLY='之后设备需要新的链接' ;;
 	'XHTTP on…') REPLY='打开 XHTTP…' ;;

@@ -1,0 +1,20 @@
+VPN Sync manages VPN servers that its owner runs. It does not provide a VPN service, does not connect this device to a VPN, and does not use NEVPNManager or any other Network Extension API. Connecting is done in separate VPN apps.
+
+There is no account and no sign-in. Two ways to try it:
+
+A. Without a server: on the first screen, tap "Try It With Sample Servers". Three made-up servers appear (Tokyo, Frankfurt, Oregon) with their devices, traffic, ports, People, Networks and the 24-hour report; nothing leaves the device, and "Leave the Sample" at the top goes back to the first screen.
+
+B. With a real server: a test server is running for the length of the review, and the file that adds it to the app is attached to this submission:
+
+1. Open the attached file "review-server.vpnsync" on the iPhone (Files, Mail or AirDrop: "Open in VPN Sync"), or share it into the app from Files.
+2. The app asks for a passphrase: PASSPHRASE-HERE
+3. The server "Review" appears. Open it: devices that are online, today's traffic, a device's page, People, Networks, and the 24-hour report. If Face ID is asked at launch, the device passcode works too, also in the simulator.
+
+The app connects to that server over SSH (port 22, an Ed25519 key that is inside the file; the server's host key is pinned in the file as well). It talks to no other server. It sends nothing to the developer. If the app can't reach the server, tell us the time and we will look: the test server is at ADDRESS-HERE.
+
+Some things the app does that may look unusual in review:
+- It runs commands on the user's own server over SSH (a few of them as root through sudo). That is its purpose: the person who installed the server tools has chosen to let it.
+- It stores SSH keys and optional cloud API tokens (AWS Lightsail, Hetzner, DigitalOcean, Vultr) in the Keychain, on this device only.
+- The server tools it manages are open source: https://github.com/HenryCooper86/vpn-sync
+
+Contact for the review: see the contact fields of this submission.

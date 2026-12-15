@@ -1,6 +1,6 @@
 // Change Ports: move OpenVPN (port, TCP or UDP), WireGuard and Reality to other ports with
 // `vpn-sync ports set`, turn OpenVPN's second port on or off (`vpn-sync ports fallback`), and choose the
-// site Reality looks like and its second way in, XHTTP (`vpn-sync reality`).
+// site Reality looks like (with the sites the server tried, CoverSiteSheet) and its second way in, XHTTP (`vpn-sync reality`).
 // On Lightsail, Hetzner, DigitalOcean and Vultr it also opens the new port in the provider's firewall and closes the old one.
 import SwiftUI
 
@@ -23,6 +23,7 @@ struct ChangePortsSheet: View {
     @State private var fbPort = ""
     @State private var fbProto = "udp"
     @State private var loaded = false
+    @State private var finding = false
     @State private var working = false
     @State private var error: String?
     @State private var done: [String] = []
@@ -158,7 +159,10 @@ struct ChangePortsSheet: View {
                         }
                         if siteNow != nil {
                             FormRow(label: "Looks like", hint: "The site Reality looks like to a network. The server checks that it can be used (TLS 1.3 and HTTP/2).") {
-                                TextField("www.microsoft.com", text: $site).textFieldStyle(.roundedBorder).frame(width: 220)
+                                HStack {
+                                    TextField("www.microsoft.com", text: $site).textFieldStyle(.roundedBorder).frame(width: 220)
+                                    Button("Find a Better Site…") { finding = true }
+                                }
                             }
                             FormRow(label: "XHTTP", hint: "A second Reality link for every device, over HTTP requests instead of one long connection, for networks that cut the first. It needs an app that knows XHTTP.") {
                                 HStack {
@@ -224,6 +228,7 @@ struct ChangePortsSheet: View {
         .glassSheet()
         .onAppear(perform: load)
         .task { await loadSite() }
+        .sheet(isPresented: $finding) { CoverSiteSheet(server: server) { siteNow = $0; site = $0 } }
         .onChange(of: ports) { if !loaded { load() } }
     }
 

@@ -784,6 +784,7 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
                                (("--ip", ""), []), (("help", ""), []), (("completion", ""), ["bash", "install", "zsh"]),
                                # (--yes wherever a command may change a provider's firewall that guards other servers too)
                                (("ports", "open", "tokyo", ""), ["--yes"]), (("ports", "set", "tokyo", "wireguard", "51999", ""), ["--yes"]), (("ports", "fallback", "tokyo", "off", ""), ["--yes"]),
+                               (("reality", "tokyo", ""), ["site", "sites", "status", "xhttp"]), (("reality", "tokyo", "sites", ""), ["--json"]),
                                (("reality", "tokyo", "xhttp", ""), ["off", "on"]), (("reality", "tokyo", "xhttp", "on", ""), ["--yes"]),
                                (("addon", "tokyo", "install", "bbr", ""), ["--no-snapshot", "--port", "--yes"]), (("addon", "tokyo", "custom", "x", ""), ["--file", "--kind", "--name", "--no-snapshot", "--ports", "--unit", "--url", "--yes"]),
                                (("addon", "tokyo", "hop", "hysteria2", "on", ""), ["--yes"]), (("sub", "tokyo", "on", ""), ["--accept-tos", "--yes"]), (("ssh-port", "tokyo", "on", ""), ["--yes"]),
@@ -1575,6 +1576,36 @@ class Firewall(CLI_):
         self.reality(rc=1); rc, out = self.run_cli("reality", "tokyo", "site", "www.apple.com"); self.assertNotEqual(rc, 0); self.assertIn("wasn't changed", out)
         self.put(self.fake + "/ssh.log", "")
         for bad in (("site",), ("site", "a b"), ("site", "x;id.com"), ("site", "localhost"), ("xhttp",), ("xhttp", "on", "0"), ("xhttp", "on", "x"), ("xhttp", "off", "8448"), ("status", "x"), ()):
+            self.assertNotEqual(self.run_cli("reality", "tokyo", *bad)[0], 0, bad)
+        self.assertEqual(self.log("ssh"), [])
+
+    SITES = ("CURRENT\twww.microsoft.com\nSITE\twww.apple.com\tok\t41\t-\nSITE\twww.microsoft.com\tok\t120\t-\nSITE\twww.cisco.com\tno\t80\th2\n"
+             "SITE\twww.google.com\tno\t-\tnoanswer\nSITE\twww.sony.com\tno\t90\tx25519\n")
+
+    def test_sites(self):
+        self.ssh([["test -x|grep -q", 0, ""], ["vpn-reality sites", 0, self.SITES]])
+        rc, out = self.run_cli("reality", "tokyo", "sites"); self.assertEqual(rc, 0, out)
+        self.assertIn("tried from tokyo just now", out); self.assertIn("www.apple.com", out); self.assertIn("41 ms", out)
+        self.assertRegex(out, r"www\.microsoft\.com +120 ms   <- now\n"); self.assertIn("no HTTP/2", out); self.assertIn("no answer", out); self.assertIn("no X25519 key exchange", out)
+        self.assertLess(out.index("www.apple.com"), out.index("www.microsoft.com")); self.assertLess(out.index("www.microsoft.com"), out.index("www.cisco.com"))
+        self.assertIn("use one: vpn-sync reality tokyo site HOST", out)
+        rc, out = self.run_cli("reality", "tokyo", "sites", "www.apple.com", "www.sony.com"); self.assertEqual(rc, 0, out)
+        self.assertIn("vpn-reality sites www.apple.com www.sony.com", "\n".join(self.log("ssh")))
+        rc, out, err = self.run_cli("reality", "tokyo", "sites", "--json", split=True); self.assertEqual(rc, 0, err)
+        j = json.loads(out); self.assertEqual((j["name"], j["current"]), ("tokyo", "www.microsoft.com"))
+        self.assertEqual(j["sites"][0], {"host": "www.apple.com", "ok": True, "ms": 41, "why": None, "current": False})
+        self.assertEqual(j["sites"][1]["current"], True); self.assertEqual(j["sites"][2], {"host": "www.cisco.com", "ok": False, "ms": 80, "why": "h2", "current": False})
+        self.assertEqual(j["sites"][3], {"host": "www.google.com", "ok": False, "ms": None, "why": "noanswer", "current": False})
+        # (a server that has no Reality has no current site)
+        self.ssh([["test -x|grep -q", 0, ""], ["vpn-reality sites", 0, "SITE\twww.apple.com\tok\t41\t-\n"]])
+        rc, out, err = self.run_cli("reality", "tokyo", "sites", "--json", split=True); self.assertEqual((rc, json.loads(out)["current"]), (0, None), err)
+        self.assertNotIn("<- now", self.run_cli("reality", "tokyo", "sites")[1])
+
+    def test_sites_wrong(self):
+        self.ssh([["grep -q", 1, ""], ["test -x", 0, ""]])
+        rc, out = self.run_cli("reality", "tokyo", "sites"); self.assertNotEqual(rc, 0); self.assertIn("too old", out)
+        self.put(self.fake + "/ssh.log", "")
+        for bad in (("sites", "a b"), ("sites", "x;id.com"), ("sites", "localhost"), ("status", "--json"), ("site", "www.apple.com", "--json"), ("sites", "--json", "x;y.com")):
             self.assertNotEqual(self.run_cli("reality", "tokyo", *bad)[0], 0, bad)
         self.assertEqual(self.log("ssh"), [])
 
@@ -4062,7 +4093,7 @@ class Taken(CLI_):
               "other": "osaka", "id": "hysteria2", "a.id": "hysteria2", "p.id": "xray", "kind": "ntfy", "lang": "en", "person": "Alex", 'person ?? "none"': "none", "String(p)": "2222",
               "String(hours)": "12", "String(watchInterval)": "5", "String(dns)": "1", "client": "tv", 'names.joined(separator: ",")': "tv9", "what": "status", "a.vpn": "openvpn",
               "a.action": "restart", "action": "on", "arg(ovpnPort)": "1194", "ovpnProto": "udp", "arg(wgPort)": "51821", "arg(realityPort)": "8443", "fbProto": "udp", "arg(fbPort)": "1195",
-              "arg(xhPort)": "8448", "siteTyped": "www.microsoft.com", "curOVPNPort": "1194", "curOVPNProto": "udp", "curWGPort": "51820", "info.port": "22", "port": "22",
+              "arg(xhPort)": "8448", "siteTyped": "www.microsoft.com", "host": "www.apple.com", "curOVPNPort": "1194", "curOVPNProto": "udp", "curWGPort": "51820", "info.port": "22", "port": "22",
               "a.down": "20", "a.up": "5", "InternetHours(rules: rules).spec": "1-5 07:00-22:00", 'ServerText.clean(text) ?? ""': "Desk",
               "name.trimmingCharacters(in: .whitespaces)": "Mine", "clean": "Back at 8", "c": "https://t.me/you", "ip": "203.0.113.9", "p.rawValue": "hetzner", "provider.rawValue": "vultr"}
 

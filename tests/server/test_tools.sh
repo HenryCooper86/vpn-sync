@@ -382,12 +382,56 @@ ok "one that knows there are none takes them off" "$?,$(cut -f1 /var/lib/vpn-syn
 vpn-backup restore --ip 203.0.113.9 < /run/c.tgz >/dev/null 2>&1; ok "paused on Reality, as restored" "$?,$(grep -c '"kept"' $X),$(grep -c '"pad"' $X),$(grep -c kept /usr/local/etc/xray/vpn-sync-held)" 0,0,1,2
 # one that this installed goes again when the rest fails
 mkdir /run/sbin; for t in /usr/local/sbin/*; do ln -s "$t" /run/sbin/; done; rm /run/sbin/vpn-reality; vpn-reality uninstall >/dev/null
+ok "taking Reality out leaves a mark for the report" "$(( $(grep -c '	reality$' /var/lib/vpn-sync/report/changed.tsv) >= 1 )),$(stat -c %a /var/lib/vpn-sync/report/changed.tsv)" "1,600"
 cat > /run/sbin/vpn-reality <<'X'
 #!/bin/bash
 echo "$1" >> /run/reality-calls
 X
 chmod +x /run/sbin/vpn-reality; rm -rf /run/m; mkdir /run/m; tar xzf /run/c.tgz -C /run/m; echo 'reality 8443 a.example' >> /run/m/manifest; mkdir /run/m/reality; echo x > /run/m/reality/keys; tar czf /run/m.tgz -C /run/m manifest $(ls /run/m | grep -v manifest)
 rm /run/listening; VPNSYNC_SBIN=/run/sbin vpn-backup restore --ip 203.0.113.9 < /run/m.tgz > /run/r 2>&1; touch /run/listening; ok "what it installed goes again" "$(paste -sd, /run/reality-calls)" install,uninstall
+
+# ---- vpn-reality sites: a stand-in openssl answers differently for each name
+mkdir -p /run/fakebin
+cat > /run/fakebin/openssl <<'X'
+#!/bin/bash
+# $2 is the host (-connect HOST:443); what it says is what OpenSSL 3.0 prints
+[[ "$1" == s_client && "$2" == -help ]] && { echo " -verify_hostname val"; exit 0; }
+h=${3%:443}
+case "$h" in
+	c*.example.com)
+		mkdir -p /run/act; touch /run/act/$$; ls /run/act | wc -l | awk '{ getline m < "/run/peak"; if ($1 > m) print $1 > "/run/peak" }' 2>/dev/null
+		/bin/sleep 1; rm -f /run/act/$$ ;;
+esac
+case "$h" in
+	slow.example.com) exec /bin/sleep 30 ;;
+	down.example.com) echo "connect:errno=111"; exit 1 ;;
+esac
+echo "CONNECTED(00000003)"
+[[ $h == b.example.com ]] && printf 'session ticket \000\000 bytes\n'     # (some sites' answers hold null bytes)
+case "$h" in
+	old.example.com) echo "New, TLSv1.2"; echo "no" ; exit 0 ;;
+esac
+echo "Server Temp Key: $([[ $h == p256.example.com ]] && echo "ECDH, prime256v1, 256 bits" || echo "X25519, 253 bits")"
+[[ $h == mlkem.example.com ]] && echo "Negotiated TLS1.3 group: X25519MLKEM768"
+echo "New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384"
+[[ $h == nofast.example.com ]] || echo "ALPN protocol: h2"
+echo "Verify return code: $([[ $h == badcert.example.com ]] && echo "62 (Hostname mismatch)" || echo "0 (ok)")"
+X
+chmod +x /run/fakebin/openssl
+printf 'port 8443\nsni now.example.com\npublic k\nshortid s\n' > /usr/local/etc/xray/vpn-sync-keys; echo '"reality"' > /usr/local/etc/xray/config.json
+t0=$SECONDS; out=$(PATH=/run/fakebin:$PATH vpn-reality sites b.example.com slow.example.com old.example.com nofast.example.com badcert.example.com p256.example.com mlkem.example.com down.example.com a.example.com now.example.com 2>&1); rc=$?
+ok "sites: all at once, the slow one cut off, nothing changed" "$rc,$(( SECONDS - t0 < 15 )),$(cat /usr/local/etc/xray/vpn-sync-keys | grep -c 'sni now.example.com')" "0,1,1"
+ok "sites: the current one is named first" "$(head -n 1 <<< "$out")" "CURRENT	now.example.com"
+ok "sites: the good ones" "$(awk -F'\t' '$3 == "ok" {print $2}' <<< "$out" | sort | paste -sd, -)" "a.example.com,b.example.com,mlkem.example.com,now.example.com"
+ok "sites: the others by name, with why" "$(awk -F'\t' '$3 == "no" {print $2 ":" $5}' <<< "$out" | paste -sd, -)" "badcert.example.com:cert,down.example.com:noanswer,nofast.example.com:h2,old.example.com:tls13,p256.example.com:x25519,slow.example.com:noanswer"
+ok "sites: a null byte in an answer goes by without a warning" "$(grep -c 'null byte' <<< "$out")" 0
+ok "sites: no time for one that didn't answer" "$(grep -P '^SITE\t(down|slow)\.' <<< "$out" | cut -f4 | paste -sd,)" "-,-"
+ok "sites: the good ones are above the others" "$(grep '^SITE' <<< "$out" | cut -f3 | uniq | paste -sd,)" "ok,no"
+echo 0 > /run/peak; t0=$SECONDS; PATH=/run/fakebin:$PATH vpn-reality sites c1.example.com c2.example.com c3.example.com c4.example.com c5.example.com c6.example.com c7.example.com c8.example.com c9.example.com c10.example.com c11.example.com c12.example.com c13.example.com c14.example.com c15.example.com c16.example.com >/dev/null 2>&1
+ok "sites: no more than 8 at once, and still quick" "$(( $(cat /run/peak) <= 8 )),$(( $(cat /run/peak) >= 6 )),$(( SECONDS - t0 < 10 ))" "1,1,1"
+many=$(for i in $(seq 31); do printf 'h%s.example.com ' $i; done); out=$(vpn-reality sites $many 2>&1); ok "sites: more than 30 are refused" "$?,$(grep -c 'at most 30' <<< "$out")" "1,1"
+out=$(vpn-reality sites 'not a host' 2>&1); ok "sites: a bad name is refused" "$?" 1
+rm -f /usr/local/etc/xray/vpn-sync-keys /usr/local/etc/xray/config.json; rm -rf /run/fakebin
 
 # ---- moving a port: put back whatever stops it
 bin sed <<'X'

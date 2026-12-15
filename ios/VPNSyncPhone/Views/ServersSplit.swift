@@ -24,7 +24,8 @@ struct ServersSplit: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var router = Router.shared
     /// The server shown, kept for the next launch.
-    @AppStorage("chosenServer") private var chosen = ""
+    /// (kept in the store's own settings: the sample's names never reach the real ones)
+    @State private var chosen = ""
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var column: NavigationSplitViewColumn = .sidebar
     @State private var settings = false
@@ -53,7 +54,8 @@ struct ServersSplit: View {
             settings = false
             choose(name)
         }
-        .onAppear { openRequestedScreen() }
+        .onAppear { chosen = store.prefs.string(forKey: "chosenServer") ?? ""; openRequestedScreen() }
+        .onChange(of: chosen) { store.prefs.set(chosen, forKey: "chosenServer") }
     }
 
     private func choose(_ name: String) {
@@ -77,9 +79,11 @@ struct ServersSplit: View {
             }
             .padding(.horizontal, 16).padding(.bottom, 24)
         }
+        .sampleBar()
         .scrollIndicators(.hidden)
         .background(Backdrop())
         .navigationTitle("VPN Sync")
+        .navigationBarTitleDisplayMode(Sample.chosen ? .inline : .automatic)      // the sample bar sits right below
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { settings = true } label: { Image(systemName: "gearshape") }

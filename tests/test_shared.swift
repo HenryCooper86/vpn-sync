@@ -81,6 +81,7 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         deviceKinds()
         utf8Pieces()
         report()
+        coverSites()
         toolReports()
         subscriptions()
         rules()
@@ -370,6 +371,34 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("no range", TimelineScale(from: a, to: a, width: 200).x(a), 0)
         check("axis", TimelineScale.axis(from: a, to: z).count, 5)
         check("marks", [ReportVerdict.unstable.mark, ReportIssue(level: .bad, code: "x", values: []).mark], [.warning, .problem])
+        // a device that moved to another VPN: the sentence names both, and says which may be blocked
+        let moved = ReportIssue(level: .warn, code: "moved", values: ["openvpn", "reality", "2026-12-09"])
+        check("moved, in words", [moved.text.hasPrefix("It moved from OpenVPN to Reality on "), moved.text.contains("2026"), moved.text.hasSuffix(": OpenVPN may be blocked where it is now.")], [true, true, true])
+        check("moved, its advice", moved.advice?.hasPrefix("Nothing to do while it works."), true)
+        check("moved, a day that isn't one", ReportIssue(level: .warn, code: "moved", values: ["wireguard", "openvpn", "soon"]).text, "It moved from WireGuard to OpenVPN on soon: WireGuard may be blocked where it is now.")
+        let r = ConnectionReport.parse("REPORT\t1000\t900\t100\t990\nDEV\tphone\tgood\t0\t0\t0\t0\t0\t1\t0\nISSUE\tphone\twarn\tmoved\topenvpn\treality\t2026-12-09\nEND\n")
+        check("moved, read from the report", r?.devices.first?.issues.map { [$0.code] + $0.values }, [["moved", "openvpn", "reality", "2026-12-09"]])
+    }
+
+    // MARK: the sites Reality could look like
+
+    static func coverSites() {
+        let out = "CURRENT\twww.microsoft.com\nSITE\twww.apple.com\tok\t38\t-\nSITE\twww.microsoft.com\tok\t52\t-\nSITE\twww.oracle.com\tno\t64\th2\nSITE\twww.sony.com\tno\t-\tnoanswer\nSITE\twww.lg.com\tno\t-\tx25519\n"
+        let r = CoverSites.parse(out)
+        check("sites, in the server's order", r?.sites.map(\.host), ["www.apple.com", "www.microsoft.com", "www.oracle.com", "www.sony.com", "www.lg.com"])
+        check("sites, the one now", r?.sites.filter(\.isCurrent).map(\.host), ["www.microsoft.com"])
+        check("sites, what can be chosen", r?.sites.map(\.canUse), [true, false, false, false, false])
+        check("sites, how fast", r?.sites.map { $0.time }, ["38 ms", "52 ms", "64 ms", nil, nil])
+        check("sites, why not", r?.sites.dropFirst(2).map(\.reason), ["No HTTP/2", "No answer", "No X25519 key exchange"])
+        check("sites, another one now", r?.using("www.apple.com").sites.map(\.isCurrent), [true, false, false, false, false])
+        check("sites, none listed", [CoverSites.parse(""), CoverSites.parse("CURRENT\twww.apple.com\n"), CoverSites.parse("a table\nwith words\n")], [nil, nil, nil])
+        let j = CoverSites.parseJSON("trying\n{\n  \"name\": \"Tokyo\",\n  \"current\": \"www.microsoft.com\",\n  \"sites\": [\n    {\"host\": \"www.apple.com\", \"ok\": true, \"ms\": 38, \"why\": null, \"current\": false},\n    {\"host\": \"www.microsoft.com\", \"ok\": true, \"ms\": 52, \"why\": null, \"current\": true},\n    {\"host\": \"www.sony.com\", \"ok\": false, \"ms\": null, \"why\": \"noanswer\", \"current\": false}\n  ]\n}\n")
+        check("sites, from the command's JSON", j?.sites.map(\.host), ["www.apple.com", "www.microsoft.com", "www.sony.com"])
+        check("sites, JSON: what can be chosen", j?.sites.map(\.canUse), [true, false, false])
+        check("sites, JSON: how fast", j?.sites.map { $0.time }, ["38 ms", "52 ms", nil])
+        check("sites, JSON: why not", j?.sites.last?.reason, "No answer")
+        check("sites, JSON that isn't", [CoverSites.parseJSON("usage: nope"), CoverSites.parseJSON("{\"sites\": []}")], [nil, nil])
+        check("sites, a reason it doesn't know", CoverSites.parse("SITE\ta.example.com\tno\t-\tweird\n")?.sites.first?.reason, "weird")
     }
 
     // MARK: vpn-sync doctor and history

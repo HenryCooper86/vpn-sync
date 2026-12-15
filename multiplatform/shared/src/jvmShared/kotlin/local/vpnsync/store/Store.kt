@@ -91,7 +91,10 @@ class Store(
 ) {
     /** The settings; the demo's are its own, in memory, so its made-up servers never touch the real ones. */
     internal val prefs: Prefs = if (demo) local.vpnsync.platform.MemoryPrefs() else platform.prefs
-    internal val keychain = Keychain(platform.secrets)
+    /** The demo's keys and tokens too: in memory, never the real keyring. */
+    internal val keychain = Keychain(if (demo) local.vpnsync.platform.MemorySecrets() else platform.secrets)
+    /** The demo's own folder for what would be files (the reach log, downloaded profiles): gone with it (end). */
+    private val demoDir: File? by lazy { if (demo) java.nio.file.Files.createTempDirectory("vpnsync-sample").toFile() else null }
     /** The store's own work; ServerLive's loops are jobs in it. */
     internal val scope = CoroutineScope(SupervisorJob() + main)
     internal val transport: CloudTransport by lazy { cloudTransport ?: KtorTransport() }
@@ -194,7 +197,7 @@ class Store(
         private set
 
     /** Where a device's profiles are downloaded to (cleared at start and in the background: they hold private keys). */
-    val profilesDir: File get() = File(platform.cacheDir, "profiles")
+    val profilesDir: File get() = File(demoDir ?: platform.cacheDir, "profiles")
 
     init {
         globalWarnAt = _warnAt
@@ -212,6 +215,7 @@ class Store(
         for (l in _live.values) l.stop()
         for (n in connections.keys.toSet() + connecting.keys) disconnect(n)
         scope.cancel()
+        if (demo) demoDir?.deleteRecursively()
     }
 
     // MARK: this device's network
@@ -258,7 +262,7 @@ class Store(
     internal fun dropLive(name: String) { _live.remove(name)?.stop() }
 
     /** The blocking checks of the last 7 days for a server (the 24-hour report shows them). */
-    fun reachLog(name: String): ReachLog = ReachLog(File(File(platform.dataDir, "reach"), ReachLog.safeFileName(name) + ".tsv"))
+    fun reachLog(name: String): ReachLog = ReachLog(File(File(demoDir ?: platform.dataDir, "reach"), ReachLog.safeFileName(name) + ".tsv"))
 
     // MARK: connections
 

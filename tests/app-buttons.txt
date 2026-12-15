@@ -172,6 +172,8 @@ Add a VPN or service;Turn Off…;Turn Off	vpn-sync sub Tokyo off
 2 security updates, 1 newer version;Update…;Update	vpn-sync update Tokyo apply xray
 2 security updates, 1 newer version;Install Now…;Install	vpn-sync update Tokyo security	sees 1 newer version
 The ports Tokyo listens on|Ports;choose:Change Ports…;Second port;Change Ports	vpn-sync ports fallback Tokyo on udp 1194
+The ports Tokyo listens on|Ports;choose:Change Ports…;Find a Better Site…;Use This;Use This	vpn-sync reality Tokyo site www.apple.com
+The ports Tokyo listens on|Ports;choose:Change Ports…;Find a Better Site…;Use This#2;Use This	vpn-sync reality Tokyo site addons.mozilla.org
 The ports Tokyo listens on|Ports;choose:Change Ports…;Port=1194;Leave the Lightsail firewall to me;Change Ports	vpn-sync ports set Tokyo openvpn 1194 tcp --no-firewall
 
 # a person

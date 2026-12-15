@@ -1,0 +1,1 @@
+server,SSH,WireGuard,OpenVPN,Reality,admin,devices,traffic,Lightsail,Hetzner,monitor,QR,self-hosted

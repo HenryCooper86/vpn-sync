@@ -280,6 +280,7 @@ internal fun PortsCard(store: Store, name: String, live: ServerLive, extras: Ser
                 }
             }
             ReachLine(name, live)
+            if ("reality" in vpns) CoverSiteRow(store, name)
             SecondPortRow(store, name, extras, busy)
         }
         Menu(menu, { menu = false }) {

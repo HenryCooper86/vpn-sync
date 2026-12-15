@@ -94,6 +94,7 @@ struct SettingsView: View {
                 Section {
                     Link("How VPN Sync Works", destination: Self.website("how-it-works/"))
                     Link("VPN Sync Website", destination: Self.website(""))
+                    Link("Privacy", destination: Self.website("privacy/"))
                 }
                 Section {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
@@ -200,6 +201,7 @@ struct ImportSheet: View {
 
 struct WelcomeView: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var session: Session
     @State private var picking = false
     var body: some View {
         ScrollView {
@@ -217,9 +219,16 @@ struct WelcomeView: View {
                 .card()
                 Button { picking = true } label: { Label("Import Servers…", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent).controlSize(.large)
+                if !Sample.chosen { VStack(spacing: 6) {
+                    Button { session.trySample() } label: { Text("Try It With Sample Servers").frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered).controlSize(.large)
+                    Text("Made-up servers, to look around. Your own aren't touched.")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                } }
             }
             .padding(24)
         }
+        .sampleBar()
         .background(Backdrop())
         .fileImporter(isPresented: $picking, allowedContentTypes: [.vpnSyncServers, .data]) { result in
             if case .success(let url) = result { store.startImport(url) }

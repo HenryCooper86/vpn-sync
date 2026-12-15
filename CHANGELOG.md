@@ -1,5 +1,26 @@
 # Release notes
 
+## 1.11.0 (15 December 2026)
+
+New:
+
+- **Find a better cover site for Reality** (**Find a Better Site…** next to Reality's site on the Mac, in the server's
+  **Ports** card on the iPhone, iPad, Android, Windows and Linux; `vpn-sync reality <server> sites`): the server tries
+  about twenty big sites and lists the ones Reality can look like, quickest first, with why the others can't be used.
+  One press uses it; devices with a subscription follow by themselves.
+- **A device that moved off a VPN** is in the 24-hour report: "It moved from WireGuard to Reality on 12 Dec: WireGuard
+  may be blocked where it is now." With alerts on, the server tells you too, once a week per device and VPN.
+- **Try It With Sample Servers** on the first screen of the iPhone, iPad, Android, Windows and Linux app: made-up
+  servers to look around before you have one. Your own servers, keys and settings aren't touched.
+- A **privacy page** on the website (what the apps keep, and whom they talk to), linked from the apps' Settings.
+- Ready for the App Store and a notarized Mac app once there is a paid Apple Developer account:
+  [docs/apple-release.md](docs/apple-release.md). Until then everything is built and installed as before.
+
+Fixed:
+
+- Android: the demo used the phone's real keyring and folders. It has its own now, and leaves nothing behind.
+- Servers are offered the new tools (1.11.0): **Update** on the Upkeep card, or `vpn-sync update <server> tools`.
+
 ## 1.10.0 (14 December 2026)
 
 New:

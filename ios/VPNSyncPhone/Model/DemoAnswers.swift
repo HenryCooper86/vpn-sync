@@ -8,6 +8,13 @@ enum DemoAnswers {
     private static var invites: [String: [String: Date]] = [:]         // server: device: until
     private static var updated: Set<String> = []
     private static var secured: Set<String> = []
+    private static var coverSite: [String: String] = [:]          // server: the site Reality looks like
+    private static var flip = false
+
+    /// Back to the start: what the made-up servers remember is for one visit.
+    static func reset() {
+        secondPort = ["Frankfurt": SSHPort.usual]; invites = [:]; updated = []; secured = []; coverSite = [:]; flip = false
+    }
 
     static func run(_ name: String, _ command: String) -> CommandResult {
         var lines: [String] = []
@@ -54,6 +61,18 @@ enum DemoAnswers {
             }
             lines = [secondPort[name].map { "SSHPORT\ton\t\($0)" } ?? "SSHPORT\toff"]
         }
+        else if let f = words("vpn-reality") {
+            let site = coverSite[name] ?? "www.microsoft.com"
+            switch f.first {
+            case "sites":
+                // (made up: the fastest first, one that isn't good, and the one now among them)
+                lines = ["CURRENT\t\(site)"] + [("www.apple.com", "ok", "38", "-"), ("www.microsoft.com", "ok", "52", "-"), ("addons.mozilla.org", "ok", "71", "-"),
+                                                ("www.oracle.com", "no", "64", "h2"), ("www.lovelive-anime.jp", "no", "-", "noanswer")]
+                    .map { "SITE\t\($0.0)\t\($0.1)\t\($0.2)\t\($0.3)" }
+            case "set": if f.count > 2, f[1] == "--sni" { coverSite[name] = f[2] }
+            default: lines = ["REALITY\ton\t8443\t\(site)\t"]
+            }
+        }
         else if command.hasSuffix("/vpn-status") { lines = DemoData.snapshot(name) }
         else if let f = words("vpn-rekey") { lines = ["REKEYED=\(f.first ?? "")"] }
         else if command.contains("vpn-report networks") { lines = DemoData.networks() }
@@ -61,7 +80,7 @@ enum DemoAnswers {
         else if command.contains("vpn-endpoint-sync") { lines = ["up to date: all configs use \(ip)", "ENDPOINT=\(ip)"] }
         else if command.contains("vpn-export-profiles --hashes") {
             // the first device's WireGuard profile looks changed on every other check
-            let flip = UserDefaults.standard.bool(forKey: "demoFlip"); UserDefaults.standard.set(!flip, forKey: "demoFlip")
+            let flip = Self.flip; Self.flip.toggle()
             lines = DemoData.deviceList(name).enumerated().flatMap { i, l -> [String] in
                 let n = l.split(separator: "\t").dropFirst().first.map(String.init) ?? "device"
                 return ["FILE\t\(n)\topenvpn\to-\(n)",

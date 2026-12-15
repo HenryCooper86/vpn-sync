@@ -63,6 +63,12 @@ A pull request runs all of them on GitHub. `main` takes pull requests only, and 
 - What runs as root on someone's server fails before it changes anything, or puts things back.
 - Nothing is downloaded and run without a checksum.
 
+## Apple's store and notarizing
+
+`ios/store/` (the App Store upload, its texts and pictures) and `app/notarize.sh` (the Mac app, notarized) are for when there
+is a paid Apple Developer account, and change nothing without one. What to do, in order: [docs/apple-release.md](docs/apple-release.md).
+Nothing of the account (team ID, keys) goes in the repository; `ios/Local.xcconfig` stays your own.
+
 ## Security
 
 Not in an issue, please: see [SECURITY.md](SECURITY.md).

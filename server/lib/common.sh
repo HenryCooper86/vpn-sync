@@ -83,6 +83,12 @@ warn_ikev2() {
 	echo "! this server still runs IKEv2 (IPsec), which VPN Sync no longer manages${1:+: $1 may still connect with it (sudo ikev2.sh --revokeclient $1)}" >&2
 }
 
+# report_mark VPN: the owner changed this VPN (its port, its cover site, or took it out or put it in). vpn-report
+# doesn't read a device that stopped using it as having moved somewhere it is blocked, for the next two days.
+report_mark() {
+	local d="${VPN_REPORT_DIR:-/var/lib/vpn-sync/report}"
+	( umask 077; mkdir -p "$d"; printf '%s\t%s\n' "$(date +%s)" "$1" >> "$d/changed.tsv" ) 2>/dev/null || true
+}
 ensure_backup_dir() { mkdir -p "$BACKUP_DIR"; chmod 700 "$BACKUP_DIR"; }
 require_root() { [[ $EUID -eq 0 ]] || { echo "must run as root" >&2; exit 77; }; }
 # the comment at the top of the tool, as its usage
