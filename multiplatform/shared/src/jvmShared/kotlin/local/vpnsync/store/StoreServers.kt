@@ -96,6 +96,7 @@ suspend fun Store.importExported(servers: List<ExportedServer>, aws: AWSKey? = n
     val merged = ServerList.merge(this@importExported.servers, servers)
     for (e in servers) disconnect(e.name)
     for ((old, new) in merged.renamed) {
+        dropSetup(old)
         dropLive(old)
         disconnect(old)
         keychain.deleteKey(old)
@@ -108,11 +109,14 @@ suspend fun Store.importExported(servers: List<ExportedServer>, aws: AWSKey? = n
     save()
     for (s in merged.servers) addLive(s.name)
     for (s in servers) live[s.name]?.restart()
+    // a setup that was going under the old name is followed under the new one
+    for ((_, new) in merged.renamed) resumeSetUp(new)
     servers.size
 }
 
 /** Forgets a server on this device, with its key and what's kept about it. The server itself isn't touched. */
 fun Store.remove(name: String) {
+    dropSetup(name)
     dropLive(name)
     disconnect(name)
     setServers(servers.filter { it.name != name })

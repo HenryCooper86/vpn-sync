@@ -528,6 +528,16 @@
         }
       }
     },
+    "%@ couldn't be reached for a long while.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "很长时间都无法连接 %@。"
+          }
+        }
+      }
+    },
     "%@ couldn't be reached.": {
       "localizations": {
         "zh-Hans": {
@@ -944,6 +954,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 已恢复。如果它的 IP 变了，桌面上的配置文件会更新；手机和电视需要重新导入。"
+          }
+        }
+      }
+    },
+    "%@ is being set up already, from this device or another. Wait until that has finished, then Check Again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已经在配置中（由这台设备或另一台设备发起）。请等它完成，然后点“再次检查”。"
           }
         }
       }
@@ -6814,6 +6834,16 @@
         }
       }
     },
+    "Couldn't follow the setup on %@: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法跟踪 %1$@ 上的配置：%2$@"
+          }
+        }
+      }
+    },
     "Couldn't generate SSH key.": {
       "localizations": {
         "zh-Hans": {
@@ -8819,6 +8849,16 @@
         }
       }
     },
+    "Following the setup that was started on %@ before.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在继续跟踪之前在 %@ 上开始的配置。"
+          }
+        }
+      }
+    },
     "For a lost device or a profile that got out: new keys on every VPN, with the same name and settings.": {
       "localizations": {
         "zh-Hans": {
@@ -9926,6 +9966,16 @@
         }
       }
     },
+    "Installing… a fresh OpenVPN install takes a few minutes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在安装… 全新安装 OpenVPN 需要几分钟。"
+          }
+        }
+      }
+    },
     "Installing… a fresh OpenVPN install takes a few minutes. Keep this window open.": {
       "localizations": {
         "zh-Hans": {
@@ -10092,6 +10142,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "它还没有指向服务器的 IP %@。服务器会在 15 分钟内自动把它改过来。"
+          }
+        }
+      }
+    },
+    "It goes on on the server by itself: open Set Up again later to see how it ended.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它会在服务器上自行继续：稍后再次打开配置，即可查看结果。"
           }
         }
       }
@@ -18196,6 +18256,16 @@
         }
       }
     },
+    "Setting up %@ didn't finish.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的配置没有完成。"
+          }
+        }
+      }
+    },
     "Setting up %@…": {
       "localizations": {
         "zh-Hans": {
@@ -18642,6 +18712,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "显示在每台设备自己的页面和设置页面上，例如“周日换新地址”。打开页面的人都能看到。"
+          }
+        }
+      }
+    },
+    "Show…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示…"
           }
         }
       }
@@ -20377,12 +20457,22 @@
         }
       }
     },
-    "The connection to %@ was lost. It may still be setting up: wait a few minutes, then Check Again. Setup keeps what is already there.": {
+    "The connection to %@ was lost before the installer started. Nothing was installed: Check Again.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "与 %@ 的连接断开了。它可能仍在配置：请等几分钟，然后点“重新检查”。配置会保留已有的内容。"
+            "value": "安装程序启动前，与 %@ 的连接断开了。什么都没有安装：请点“再次检查”。"
+          }
+        }
+      }
+    },
+    "The connection to %@ was lost. The installer goes on there by itself; connecting again…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与 %@ 的连接断开了。安装程序会在那里自行继续；正在重新连接…"
           }
         }
       }
@@ -20493,6 +20583,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "安装完成"
+          }
+        }
+      }
+    },
+    "The installer couldn't be started on %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在 %@ 上启动安装程序。"
+          }
+        }
+      }
+    },
+    "The installer is running on %@. It goes on by itself while this app is closed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装程序正在 %@ 上运行。即使关闭此应用，它也会自行继续。"
+          }
+        }
+      }
+    },
+    "The installer on %@ stopped before it finished and left no exit code: the server may have restarted, or the installer was ended. A VPN it was installing may be only half set up. Check Again, then run Set Up again: it keeps what is already there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 上的安装程序在完成前停止了，没有留下退出码：服务器可能重启过，或者安装程序被终止了。它正在安装的 VPN 可能只配置了一半。请点“再次检查”，然后重新运行配置：它会保留已有的内容。"
+          }
+        }
+      }
+    },
+    "The installer runs on the server by itself: closing this, leaving the app or a lost connection doesn't stop it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装程序在服务器上自行运行：关闭此窗口、离开应用或连接断开都不会让它停止。"
           }
         }
       }
@@ -21967,6 +22097,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "这台服务器没有公网 IPv6 地址。"
+          }
+        }
+      }
+    },
+    "This server's devices haven't been read yet: only those kept already are listed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有读取到此服务器的设备：这里只列出已保留的设备。"
+          }
+        }
+      }
+    },
+    "This setup can't be found on %@ any more. Check Again to see what the server has.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 上找不到这次配置了。请点“再次检查”，查看服务器上现有的内容。"
           }
         }
       }

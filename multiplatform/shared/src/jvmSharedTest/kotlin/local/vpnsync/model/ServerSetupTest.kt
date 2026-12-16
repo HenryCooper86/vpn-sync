@@ -67,17 +67,21 @@ class ServerSetupTest : ModelTest() {
         val p = probe("OPENVPN" to "tcp 443", "WIREGUARD" to "udp 51820", "TOOLS" to "installed")
         val c = SetupChoices.defaults(p)
         check("nothing to install", listOf(c.openvpn, c.wireguard, c.reality), listOf(false, false, false))
-        check("so only the tools", c.arguments(p), listOf("--dns", "3", "--client", "client"))
+        check("so only the tools: the server keeps its DNS, no device is made", c.arguments(p), emptyList<String>())
         check("no device", c.installsAnything(p), false)
+        check("a DNS that was picked goes (for new devices)", c.copy(dns = 5, dnsChosen = true).arguments(p), listOf("--dns", "5"))
+        check("a name isn't checked or sent then", c.copy(client = "bad name!").let { it.problem(p) to it.arguments(p) }, null to emptyList<String>())
         check("and the ports are theirs", c.ports(p), listOf(ServerPort("openvpn", "tcp", 443), ServerPort("wireguard", "udp", 51820)))
         // Reality next to an OpenVPN on TCP 443 goes to 8443
         val r = c.copy(reality = true).placed(p)
         check("Reality leaves TCP 443 to OpenVPN", r.realityPort, "8443")
-        check("and asks for it", r.arguments(p), listOf("--dns", "3", "--client", "client", "--reality", "--reality-port", "8443"))
+        check("and asks for it, and nothing else", r.arguments(p), listOf("--reality", "--reality-port", "8443"))
+        check("Reality makes no first device", r.installsVPN(p), false)
         check("an OpenVPN on UDP lets Reality have TCP 443", SetupChoices(reality = true, realityPort = "8443").placed(probe("OPENVPN" to "udp 1194")).realityPort, "443")
         // OpenVPN there, WireGuard not: only WireGuard is asked for, and OpenVPN isn't mentioned
         val half = probe("OPENVPN" to "udp 1194")
-        check("WireGuard alone", SetupChoices.defaults(half).copy(reality = false).arguments(half), listOf("--dns", "3", "--client", "client", "--wireguard-port", "443"))
+        check("WireGuard alone, with its DNS and first device", SetupChoices.defaults(half).copy(reality = false).arguments(half), listOf("--dns", "3", "--client", "client", "--wireguard-port", "443"))
+        check("WireGuard left out too: only that", SetupChoices.defaults(half).copy(reality = false, wireguard = false).arguments(half), listOf("--no-wireguard"))
         check("Reality that's there is kept", SetupChoices.defaults(probe("REALITY" to "tcp 443")).reality, false)
     }
 
@@ -112,19 +116,31 @@ class ServerSetupTest : ModelTest() {
         assertFailsWith<IllegalArgumentException> { c.copy(openvpnPort = "99999").arguments(fresh) }
     }
 
-    @Test fun theInstallerIsRunAsTheCommandRunsIt() {
-        check("as root through sudo", SetupCommand.run("sudo -n ", listOf("--dns", "3", "--client", "phone", "--no-openvpn")),
-            "sudo -n bash /tmp/vpn-sync-bundle/install.sh --dns 3 --client phone --no-openvpn 2>&1; rc=\$?; rm -rf /tmp/vpn-sync-bundle; exit \$rc")
-        check("as root itself", SetupCommand.run("", SetupCommand.toolsOnly), "bash /tmp/vpn-sync-bundle/install.sh --no-openvpn --no-wireguard 2>&1; rc=\$?; rm -rf /tmp/vpn-sync-bundle; exit \$rc")
-        check("the upload", SetupCommand.UNPACK, "rm -rf /tmp/vpn-sync-bundle && mkdir -m 700 /tmp/vpn-sync-bundle && tar xzf - -C /tmp/vpn-sync-bundle")
+    @Test fun theInstallerRunsOnTheServerByItself() {
+        val id = "0123456789abcdef"
+        val script = SetupCommand.start(id, listOf("--dns", "3", "--client", "phone", "--no-openvpn"))
+        assertTrue(script.contains("""bash "${'$'}d/bundle/install.sh" --dns 3 --client phone --no-openvpn </dev/null >>"${'$'}d/log" 2>&1"""), "the installer, its output in the log")
+        assertTrue(script.contains("d=/var/lib/vpn-sync-setup/$id"), "in a folder of its own")
+        assertTrue(script.contains("mkdir -p -m 700 \"${'$'}base\" && chown 0:0 \"${'$'}base\" && chmod 700 \"${'$'}base\""), "that only root can read")
+        assertTrue(script.contains("setsid bash \"${'$'}d/run\"") && script.contains("nohup bash \"${'$'}d/run\""), "in a session of its own, or without setsid with nohup")
+        assertTrue(script.contains("echo \"STARTED $id\""), "it says so")
+        check("the upload, as the login's user", SetupCommand.upload(id), "mkdir -m 700 /tmp/vpn-sync-bundle-$id && tar xzf - -C /tmp/vpn-sync-bundle-$id")
+        check("following, as root", SetupCommand.follow("sudo -n ", id, 12), "sudo -n bash /var/lib/vpn-sync-setup/$id/follow 12")
+        check("the end", SetupCommand.finish(id), "rm -rf /var/lib/vpn-sync-setup/$id")
         for (bad in listOf("x;y", "x y", "\$(id)", "`id`", "a'b", "a\nb", "")) {
-            assertFailsWith<IllegalArgumentException>("[$bad]") { SetupCommand.run("", listOf(bad)) }
+            assertFailsWith<IllegalArgumentException>("[$bad]") { SetupCommand.start(id, listOf(bad)) }
         }
+        for (bad in listOf("../x", "0123", "0123456789ABCDEF", "0123456789abcdef; id")) {
+            assertFailsWith<IllegalArgumentException>("[$bad]") { SetupCommand.follow("", bad, 0) }
+        }
+        val ids = List(50) { SetupCommand.newId() }
+        check("names of their own", ids.all { Regex("[0-9a-f]{16}").matches(it) } to ids.toSet().size, true to 50)
+        check("the follower's lines", listOf("|==> a", "|", "=RC 0", "=RC 100", "=GONE", "=RC x", "other").map { SetupCommand.Followed.parse(it) },
+            listOf(SetupCommand.Followed.Line("==> a"), SetupCommand.Followed.Line(""), SetupCommand.Followed.Ended(0), SetupCommand.Followed.Ended(100),
+                SetupCommand.Followed.Gone, null, null))
         // what the command checks of its options is what the app checks
         val src = File(repoRoot, "vpn-sync").readText()
         assertTrue(src.contains("""[[ "${'$'}{2:-}" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]{0,14}${'$'} ]]"""), "the command's name check")
-        assertTrue(src.contains("remote \"\${sudo}bash /tmp/vpn-sync-bundle/install.sh\$args; rc=\\\$?; rm -rf /tmp/vpn-sync-bundle; exit \\\$rc\""), "the command's own line")
-        assertTrue(src.contains("rm -rf /tmp/vpn-sync-bundle && mkdir -m 700 /tmp/vpn-sync-bundle && tar xzf - -C /tmp/vpn-sync-bundle"), "its upload")
         assertTrue(src.contains("tools) [ \$# -eq 2 ] || die \"\$use\"; server_install \"\$name\" --no-openvpn --no-wireguard; return ;;"), "update tools")
     }
 

@@ -52,16 +52,23 @@ data class ServerGuard(
         /** The devices the server can be told to keep: its rule for a name (the ones it makes fit). */
         fun keepable(names: List<String>): List<String> = names.filter { keepableName.matches(it) }.sorted()
 
-        /** What follows `vpn-usage guard` to turn it on: the allowance as the provider says it, what counts, what is used now, and the devices never paused. */
-        fun onArguments(allowance: Long, outOnly: Boolean, used: Long, keep: List<String>): String {
-            val k = keepable(keep)
-            return "on --allowance $allowance --counts ${if (outOnly) "out" else "both"} --used $used" + (if (k.isEmpty()) "" else " --keep ${k.joinToString(",")}")
+        /**
+         * What follows `vpn-usage guard` to turn it on: the allowance as the provider says it, what counts, what is used now
+         * (null: nothing, and the server keeps its own count), and the devices never paused.
+         */
+        fun onArguments(allowance: Long, outOnly: Boolean, used: Long?, keep: List<String>): String {
+            val k = keepable(keep).distinct()
+            return "on --allowance $allowance --counts ${if (outOnly) "out" else "both"}" + (if (used == null) "" else " --used $used") +
+                (if (k.isEmpty()) "" else " --keep ${k.joinToString(",")}")
         }
 
-        /** What follows `vpn-usage guard` to pass on what the provider says is used this month (UTC), as the command does. */
-        fun usedArguments(used: Long, now: Instant = Instant.now()): String {
-            val d = now.atZone(ZoneOffset.UTC)
-            return "used $used " + "%04d-%02d".format(java.util.Locale.ROOT, d.year, d.monthValue)
+        /** The month (UTC) a moment is in, as the server counts them: "2026-12". */
+        fun month(t: Instant): String {
+            val d = t.atZone(ZoneOffset.UTC)
+            return "%04d-%02d".format(java.util.Locale.ROOT, d.year, d.monthValue)
         }
+
+        /** What follows `vpn-usage guard` to pass on what the provider said is used in the month (UTC) it was read in, as the command does. */
+        fun usedArguments(used: Long, readAt: Instant = Instant.now()): String = "used $used ${month(readAt)}"
     }
 }
