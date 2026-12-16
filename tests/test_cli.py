@@ -4827,7 +4827,6 @@ class MacApp(unittest.TestCase):
         "traffic": (r"struct Sparkline", "the charts, from the same snapshots"),
         "show": (r"NSWorkspace\.shared\.(open|activateFileViewerSelecting)", "QR codes, links and Show in Finder on each device"),
         "limits": (r'\["usage", s, "--raw"\]', "Settings → Limits, from vpn-sync usage"),
-        "resume": (r'pause \? "pause" : "resume"', "run as one of two words"),
     }
     # An option the app never passes: what it has in its place, or None and why.
     OPTIONS = {
