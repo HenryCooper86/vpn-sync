@@ -490,6 +490,21 @@ before an install or a port change. A field
 there says which country an address is in. Both apps are in English and Simplified Chinese. To choose one: on the Mac,
 **Settings → Appearance → Language**; on the iPhone, **Settings → Language**.
 
+**Lock VPN Sync** (**Settings → General**, off until you turn it on): VPN Sync then asks for Touch ID, an Apple Watch
+or the Mac's password when it opens, after the Mac was locked, asleep or switched to another user, after a time
+without use (1, 5 or 15 minutes or an hour; 15 minutes at first), and after **VPN Sync → Lock VPN Sync Now**. Until
+then its windows are put away, with any sheet or question that was open on them, and a lock stands where the main
+window was (a minimised one stays in the Dock, with a lock for its picture); the menu bar panel shows only the lock,
+the number in the menu bar goes, and the menus' commands are greyed out. What it does by itself goes on: watching, notifications, limit alerts and scheduled backups.
+Notifications still name devices as before; set **Device activity** to **Server alerts only** if that's too much.
+Turning the lock off asks too. A Mac account without a password can't have it, and Settings says why.
+The Windows app has the same lock with Windows Hello (your face, a fingerprint or the PIN; a PIN is enough), in its
+**Settings**. The Linux app has none: there is no dependable way for it to ask for your password without a helper
+installed as root, so its Settings says so rather than offer a lock that doesn't hold.
+What the lock is: a cover over the app. It encrypts nothing, and the `vpn-sync` command and the files in
+`~/.config/vpn-sync` aren't behind it, so anyone who can use your account can still read those, or turn the lock off
+in the app's saved settings.
+
 ## Command line
 
 ```
@@ -842,6 +857,10 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   a provider's token only when you tick it (**Include the Lightsail key**, **Include the Hetzner token** and so on);
   `vpn-sync iphone` includes the saved ones unless you add `--no-key`.
   On the iPhone or iPad in its Keychain, on that device only; Face ID locks the app, not the Keychain items.
+- **The app lock** (Mac, iPhone, iPad, Android, Windows) covers the app, not your data: nothing is encrypted by it.
+  On a computer the `vpn-sync` command and the files in `~/.config/vpn-sync` (and the Windows app's own folder) aren't
+  behind it, and notifications go on naming devices while the Mac app is locked. The Linux app has no lock
+  ([Settings](#settings)).
 - **Phone export:** encrypted (AES-GCM) with a passphrase shown once.
 - **Backups** are encrypted on the Mac (AES-256, with HMAC-SHA256 and PBKDF2) and hold every key of the server.
 - **Labels and people's names** stay on your servers and in your apps.
