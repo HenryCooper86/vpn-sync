@@ -447,9 +447,10 @@ struct GuardSheet: View {
                             HStack {
                                 Text(live.title(n)).foregroundStyle(.primary)
                                 Spacer()
-                                if keep.contains(n) { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                                Image(systemName: keep.contains(n) ? "checkmark.circle.fill" : "circle").foregroundStyle(keep.contains(n) ? Color.accentColor : .secondary)
                             }
                         }
+                        .buttonStyle(.plain)
                         .accessibilityAddTraits(keep.contains(n) ? .isSelected : [])
                     }
                 } header: { Text("Devices to keep").textCase(nil) } footer: {
