@@ -21991,6 +21991,16 @@
         }
       }
     },
+    "This server's devices haven't been read yet: only those kept already are listed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有读取到此服务器的设备：这里只列出已保留的设备。"
+          }
+        }
+      }
+    },
     "This setup can't be found on %@ any more. Check Again to see what the server has.": {
       "localizations": {
         "zh-Hans": {

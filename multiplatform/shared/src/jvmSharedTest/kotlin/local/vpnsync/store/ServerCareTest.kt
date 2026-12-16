@@ -2,7 +2,10 @@ package local.vpnsync.store
 
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import local.vpnsync.model.AlertsSetup
 import local.vpnsync.model.BackupSeal
 import local.vpnsync.model.DemoAnswers
@@ -172,6 +175,104 @@ class ServerCareTest : StoreTest() {
         connector.answers["vpn-usage guard"] = ok("", 1, "vpn-usage: refused")
         check("a failure is said", s.setGuard("Tokyo", emptyList()), "refused")
         check("and nothing is left changing", s.guardChanging.isEmpty(), true)
+    }
+
+    @Test fun aSaveWhileAReadingIsPassedOnWaitsForItAndIsThenSent() = storeTest {
+        val s = tokyo()
+        val a = local.vpnsync.model.DataAllowance(2.0, 1_000_000_000, 500_000_000, 1000, start.plusSeconds(86400 * 10), start)
+        s.allowances["Tokyo"] = a
+        connector.answers["vpn-usage guard"] = ok(onLine)
+        s.readGuard("Tokyo")
+        // passing the reading on takes 90 seconds
+        connector.takes = { if ("guard used" in it) 90_000L else 0L }
+        val follow = async { s.followGuard("Tokyo", a) }
+        runCurrent()
+        check("changing", "Tokyo" in s.guardChanging, true)
+        val saved = async { s.setGuard("Tokyo", listOf("pixel-8", "tv")) }
+        advanceTimeBy(30_000); runCurrent()
+        check("not done while the other runs", saved.isCompleted, false)
+        advanceTimeBy(61_000); runCurrent()
+        follow.await()
+        check("done", saved.await(), null)
+        check("and sent, after it", asked().filter { "vpn-usage guard" in it }.map { it.substringAfter("guard ").substringBefore(" ") }, listOf("status", "used", "on"))
+        check("with what was asked", asked().last().endsWith("--keep pixel-8,tv"), true)
+        check("nothing left changing", s.guardChanging.isEmpty(), true)
+        // a reading that comes while a change is made isn't passed on: the change does that
+        connector.takes = { if ("guard on" in it) 60_000L else 0L }
+        val again = async { s.setGuard("Tokyo", listOf("pixel-8")) }
+        runCurrent()
+        s.followGuard("Tokyo", a)
+        advanceTimeBy(61_000)
+        check("done too", again.await(), null)
+        check("no reading passed on meanwhile", asked().count { "guard used" in it }, 1)
+    }
+
+    @Test fun anOldReadingIsReadAgainAndOtherwiseNotPassedOnAsTheMonths() = storeTest {
+        val s = tokyo()
+        // 20 minutes old; this device can't read it again (no key for the provider)
+        val old = local.vpnsync.model.DataAllowance(2.0, 1_000_000_000, 500_000_000, 1000, start.plusSeconds(86400 * 10), start.minusSeconds(20 * 60))
+        s.allowances["Tokyo"] = old
+        connector.answers["vpn-usage guard"] = ok(onLine)
+        s.readGuard("Tokyo")
+        check("done", s.setGuard("Tokyo", listOf("pixel-8")), null)
+        check("a guard that is on keeps its own count", asked().last(), "sudo -n /usr/local/sbin/vpn-usage guard on --allowance ${old.allowanceBytes.toLong()} --counts both --keep pixel-8")
+        // one that is off: the old reading of this month, as nothing would be worse
+        connector.answers["vpn-usage guard"] = ok("GUARD\toff\n")
+        s.readGuard("Tokyo")
+        connector.answers["vpn-usage guard"] = ok(onLine)
+        check("done", s.setGuard("Tokyo", listOf("pixel-8")), null)
+        check("off before: the old reading goes", asked().last().contains("--used 1500000000"), true)
+        // a reading of last month never
+        connector.answers["vpn-usage guard"] = ok("GUARD\toff\n")
+        s.readGuard("Tokyo")
+        s.allowances["Tokyo"] = old.copy(updated = java.time.Instant.parse("2026-11-30T23:00:00Z"))
+        connector.answers["vpn-usage guard"] = ok(onLine)
+        check("done", s.setGuard("Tokyo", listOf("pixel-8")), null)
+        check("last month's: left out", asked().last().contains("--used"), false)
+        // a fresh one goes as it is
+        s.allowances["Tokyo"] = old.copy(updated = start.minusSeconds(60))
+        s.setGuard("Tokyo", listOf("pixel-8"))
+        check("fresh: passed on", asked().last().contains("--used 1500000000"), true)
+    }
+
+    @Test fun anOldReadingIsReadAgainFirst() = storeTest {
+        val s = store(demo = true)
+        try {
+            s.allowances["Tokyo"] = local.vpnsync.model.DataAllowance(2048.0, 1, 1, 1, start.plusSeconds(86400), start.minusSeconds(3600))
+            check("on", s.setGuard("Tokyo", listOf("pixel-8")), null)
+            check("read again", s.allowances["Tokyo"]!!.updated, start)
+            check("its number", s.guards["Tokyo"]!!.used, s.allowances["Tokyo"]!!.used)
+        } finally { DemoAnswers.reset() }
+    }
+
+    @Test fun hardeningWhoseAnswerWasLostIsReadBack() = storeTest {
+        val s = tokyo(); val care = ServerCare()
+        connector.answers["vpn-audit"] = ok(audit)
+        care.audit("Tokyo", s)
+        connector.before = { if ("--harden" in it) { connector.answers["vpn-audit"] = ok(audit.replace("warn", "ok")); throw SSHError.Closed } }
+        check("the card shows what the server has", care.audit("Tokyo", s, harden = true), null)
+        check("hardened", local.vpnsync.model.SecurityAudit.problems(care.findings!!), 0)
+        check("read with a plain audit", asked().last().trim(), "sudo -n /usr/local/sbin/vpn-audit")
+        // and when it can't be read either
+        connector.before = { if ("vpn-audit" in it) throw SSHError.Timeout }
+        check("said", care.audit("Tokyo", s, harden = true), SSHError.Timeout.message)
+    }
+
+    @Test fun alertsWhoseAnswerWasLostAreReadBack() = storeTest {
+        val s = tokyo(); val care = ServerCare()
+        connector.answers["vpn-notify status"] = ok("NOTIFY\toff\n")
+        care.loadAlerts("Tokyo", s)
+        connector.before = { if ("vpn-notify set" in it) { connector.answers["vpn-notify status"] = ok("NOTIFY\ton\ttelegram\tTokyo\t0\t-\n"); throw SSHError.Closed } }
+        val r = care.setUpAlerts(AlertsSetup.Kind.telegram, "", "123456:SECRET-TOKEN", "42", "en", "Tokyo", s)
+        check("done all the same, and tested", r.ok to asked().any { it.endsWith("vpn-notify test") }, true to true)
+        check("on", care.alerts?.kind, "telegram")
+        // the same kind as before: can't be told, so it's said, and the card is what the server has
+        connector.before = { if ("vpn-notify set" in it) { connector.answers["vpn-notify status"] = ok("NOTIFY\ton\ttelegram\tTokyo\t0\tboom\n"); throw SSHError.Timeout } }
+        val tests = asked().count { it.endsWith("vpn-notify test") }
+        val again = care.setUpAlerts(AlertsSetup.Kind.telegram, "", "123456:OTHER", "42", "en", "Tokyo", s)
+        check("not said as done", again, CareResult(SSHError.Timeout.message!!, false))
+        check("read again", care.alerts?.error, "boom")
+        check("no test", asked().count { it.endsWith("vpn-notify test") }, tests)
     }
 
     @Test fun theSampleServersAnswerAll() = storeTest {

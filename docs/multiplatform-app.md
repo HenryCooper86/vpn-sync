@@ -26,7 +26,11 @@ The iPhone app's set, screen for screen:
     and an encrypted backup (`vpn-backup create`, sealed here with a passphrase typed twice into the file
     `vpn-sync backup` makes and opened again before it's handed out; Android shares or saves it, a computer saves it
     where you pick). In the data allowance card, the **overage guard** (`vpn-usage guard`): a switch, a sheet to tick
-    the devices to keep, and the provider's own number passed on after each allowance reading while it's on.
+    the devices to keep (one the guard keeps stays listed and kept also before the device list is read), and the
+    provider's own number passed on after each allowance reading while it's on. Turning it on or saving waits for a
+    reading being passed on and is then sent; the number goes with it only from a reading of the last 15 minutes (an
+    older one is read again first; if that fails a guard that is on keeps its own count, and one that is off gets the
+    old reading when it is of this month, UTC).
     Tokens, the heartbeat address and the passphrase go over stdin or stay on the device, are in no command line, log
     or saved state, and are cleared when the sheet closes. Servers with older tools say so where the feature is.
     Code: `model/SecurityAudit.kt`, `ServerAlerts.kt`, `DynamicDNS.kt`, `BackupFile.kt`, `BackupSeal.kt`,

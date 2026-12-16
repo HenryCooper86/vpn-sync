@@ -75,7 +75,12 @@ internal class GuardModel(val sheets: Sheets, val store: Store, val server: Stri
     var working by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
 
-    val names: List<String> get() = ServerGuard.keepable(live?.allDevices?.map { it.name } ?: emptyList())
+    /** The devices loaded so far, and the ones the guard keeps already (also when they aren't loaded: they stay kept until they are unticked). */
+    val names: List<String> get() = ServerGuard.keepable((live?.allDevices?.map { it.name } ?: emptyList()) + (store.guards[server]?.kept ?: emptyList())).distinct()
+    /** The device list isn't there yet: what is listed may not be all. */
+    val notLoaded: Boolean get() = live?.allDevices.isNullOrEmpty()
+    /** What is sent as the devices to keep: every ticked one, loaded or not. */
+    val kept: List<String> get() = ServerGuard.keepable(keep).distinct()
     val on: Boolean get() = store.guards[server]?.on == true
     val canApply: Boolean get() = !working && store.allowances[server] != null
 
@@ -84,7 +89,7 @@ internal class GuardModel(val sheets: Sheets, val store: Store, val server: Stri
     fun apply() {
         if (!canApply) return
         working = true; error = null
-        val k = names.filter { it in keep }
+        val k = kept
         store.launchCareWork {
             try {
                 val e = store.setGuard(server, k)
@@ -114,7 +119,8 @@ internal fun GuardContent(m: GuardModel) {
                 }
             }
         }
-        if (m.keep.isEmpty()) NoteText(ServerGuard().keptText, palette.warning)
+        if (m.notLoaded) NoteText(tr("This server's devices haven't been read yet: only those kept already are listed."), palette.warning)
+        if (m.kept.isEmpty()) NoteText(ServerGuard().keptText, palette.warning)
         FormError(m.error)
     }
 }

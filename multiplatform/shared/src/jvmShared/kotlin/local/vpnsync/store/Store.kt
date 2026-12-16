@@ -123,6 +123,7 @@ class Store(
     val guards = mutableStateMapOf<String, local.vpnsync.model.ServerGuard>()
     val guardNotes = mutableStateMapOf<String, String>()
     val guardChanging = androidx.compose.runtime.mutableStateListOf<String>()
+    internal val guardLocks = mutableMapOf<String, kotlinx.coroutines.sync.Mutex>()
     /** The setup going on on each server, or one that ended and wasn't seen yet (StoreSetup.kt). */
     val setups = mutableStateMapOf<String, SetupRun>()
     /** Goes up when a key or token is saved or removed (awsKey, hasToken and canPower read it). */

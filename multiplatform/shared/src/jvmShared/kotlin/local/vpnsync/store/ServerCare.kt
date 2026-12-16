@@ -9,8 +9,11 @@ package local.vpnsync.store
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import local.vpnsync.model.AlertsSetup
 import local.vpnsync.model.AuditFinding
@@ -68,6 +71,12 @@ class ServerCare {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // with its answer lost, the hardening may be done all the same: the card shows what the server has now
+            if (harden && answerLost(e)) {
+                store.waitForTools(server, 60)
+                val again = try { SecurityAudit.parse(store.newTool(server, "vpn-audit", "", timeout = 180)) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                if (again.isNotEmpty()) { findings = again; auditNote = null; return@withContext null }
+            }
             auditNote = said(e)
             said(e)
         } finally { auditing = false }
@@ -87,8 +96,14 @@ class ServerCare {
         kind: AlertsSetup.Kind, address: String, token: String, chat: String, lang: String, server: String, store: Store,
     ): CareResult {
         val input = AlertsSetup.settings(kind, server, lang, address, token, chat) ?: return CareResult(tr("That isn't enough to set alerts up."), false)
+        val before = alerts?.kind
         try { store.newTool(server, "vpn-notify", "set", stdin = input, timeout = 60) }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { return CareResult(said(e), false) }
+        catch (e: CancellationException) { throw e } catch (e: Exception) {
+            // the card shows what the server has; with the answer lost, a change it shows was made all the same
+            if (answerLost(e)) store.waitForTools(server, 60)
+            loadAlerts(server, store)
+            if (!(answerLost(e) && before != null && before != kind.raw && alerts?.kind == kind.raw)) return CareResult(said(e), false)
+        }
         loadAlerts(server, store)
         return testAlerts(server, store)
     }
@@ -178,16 +193,27 @@ class ServerCare {
 
 // MARK: the overage guard
 
-/** With each reading of the allowance the server is told what the provider says is used, while its guard is on. */
+/** One change of a server's guard at a time: a reading passed on, or turning it on or off. */
+private fun Store.guardLock(s: String): Mutex = guardLocks.getOrPut(s) { Mutex() }
+
+/** A reading of the allowance older than this isn't passed on as the month's use: the server's own count is newer. */
+internal val freshReading = 15.minutes
+
+/**
+ * With each reading of the allowance the server is told what the provider says is used, while its guard is on. While the
+ * guard is being changed it isn't: the change passes the number on itself.
+ */
 suspend fun Store.followGuard(s: String, a: DataAllowance): Unit = withContext(main) {
     if (guards[s] == null) readGuard(s)
-    if (guards[s]?.on != true || s in guardChanging) return@withContext
+    if (guards[s]?.on != true) return@withContext
+    val lock = guardLock(s)
+    if (!lock.tryLock()) return@withContext
     guardChanging += s
     try {
-        val out = newTool(s, "vpn-usage", "guard", ServerGuard.usedArguments(a.used, clock()), timeout = 60)
+        val out = newTool(s, "vpn-usage", "guard", ServerGuard.usedArguments(a.used, a.updated), timeout = 60)
         ServerGuard.parse(out)?.let { guards[s] = it }
     } catch (e: CancellationException) { throw e } catch (_: Exception) {
-    } finally { guardChanging -= s }
+    } finally { guardChanging -= s; lock.unlock() }
 }
 
 suspend fun Store.readGuard(s: String): Unit = withContext(main) {
@@ -197,20 +223,39 @@ suspend fun Store.readGuard(s: String): Unit = withContext(main) {
     } catch (e: CancellationException) { throw e } catch (e: Exception) { guardNotes[s] = said(e) }
 }
 
-/** On, with the allowance as it was read and the devices to keep (the others are paused at 95%), or off ([keep] null). Null: done; else what went wrong. */
+/**
+ * On, with the allowance as it was read and the devices to keep (the others are paused at 95%), or off ([keep] null).
+ * A change going on (a reading being passed on) is waited for, and then this one is made. Null: done; else what went wrong.
+ *
+ * What is used goes with it only from a reading of the last 15 minutes: an older one is read again first. When that
+ * fails, a guard that is on keeps its own count (no --used), and one that is off gets the old reading when it is of this
+ * month (UTC), else it starts from nothing.
+ */
 suspend fun Store.setGuard(s: String, keep: List<String>?): String? = withContext(main) {
-    if (s in guardChanging) return@withContext null
     guardChanging += s
     try {
-        val out = if (keep != null) {
-            val a = allowances[s] ?: return@withContext tr("The data allowance hasn't been read yet.")
-            newTool(s, "vpn-usage", "guard", ServerGuard.onArguments(a.allowanceBytes.toLong(), a.outOnly, a.used, keep), timeout = 90)
-        } else newTool(s, "vpn-usage", "guard", "off", timeout = 60)
-        ServerGuard.parse(out)?.let { guards[s] = it; guardNotes.remove(s) }
-        null
+        guardLock(s).withLock {
+            val out = if (keep != null) {
+                var a = allowances[s] ?: return@withLock tr("The data allowance hasn't been read yet.")
+                if (!a.freshAt(clock())) { refreshAllowance(s); a = allowances[s] ?: a }
+                if (guards[s] == null) readGuard(s)
+                val used = when {
+                    a.freshAt(clock()) -> a.used
+                    guards[s]?.on == true -> null
+                    ServerGuard.month(a.updated) == ServerGuard.month(clock()) -> a.used
+                    else -> null
+                }
+                newTool(s, "vpn-usage", "guard", ServerGuard.onArguments(a.allowanceBytes.toLong(), a.outOnly, used, keep), timeout = 90)
+            } else newTool(s, "vpn-usage", "guard", "off", timeout = 60)
+            ServerGuard.parse(out)?.let { guards[s] = it; guardNotes.remove(s) }
+            null
+        }
     } catch (e: CancellationException) { throw e } catch (e: Exception) { said(e) }
     finally { guardChanging -= s }
 }
+
+/** Read in the last 15 minutes. */
+private fun DataAllowance.freshAt(now: java.time.Instant): Boolean = java.time.Duration.between(updated, now).toMillis() <= freshReading.inWholeMilliseconds
 
 /** Runs [block] on the store's scope: what went wrong is said in a toast, as for every other piece of work. */
 internal fun Store.launchCareWork(block: suspend () -> Unit): kotlinx.coroutines.Job = scope.launch {
