@@ -2535,6 +2535,8 @@ class CloudMake(CLI_):
 
     def make(self, *more, provider="hetzner", name="newbox", region="fsn1", size="cx22", yes=True, extra=None):
         args = ["cloud", "create", provider, name, "--region", region, "--size", size, *more] + (["--yes"] if yes else [])
+        # (a new server's key is named after the second: one of the last try's, still there, is refused before anything is asked)
+        while any(f.startswith("%s-%d." % (name, time.time())) for f in os.listdir(self.conf + "/keys")): time.sleep(0.05)
         return self.run_cli(*args, more=dict({"VPNSYNC_POLL": "0", "VPNSYNC_CREATE_TRIES": "4"}, **(extra or {})))
 
     def posts(self, path=None):
