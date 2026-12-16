@@ -22,8 +22,6 @@
 		A100000000000000000005E1 /* Exceptions for "shared" folder in "VPNSyncPhone" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				BackupPlan.swift,
-				DynamicDNS.swift,
 				IPv6.swift,
 				SharedFirewall.swift,
 				ToolReports.swift,

@@ -1,0 +1,185 @@
+// What a server's "Server care" card does: the security audit (vpn-audit), the server's own alerts (vpn-notify),
+// dynamic DNS (vpn-ddns), an encrypted backup (vpn-backup), and the overage guard (vpn-usage guard) in the data
+// allowance card. Secrets (a token, a heartbeat address, the passphrase) go over stdin or stay on this iPhone; they are
+// in no command line and no log, and aren't shown again. Servers with older tools say so, as everywhere. Kept by the
+// page, not by its sheets.
+import SwiftUI
+
+@MainActor
+final class ServerCare: ObservableObject {
+    // The audit
+    @Published private(set) var findings: [AuditFinding]?
+    @Published private(set) var auditing = false
+    @Published private(set) var auditNote: String?
+    // The server's own alerts
+    @Published private(set) var alerts: ServerAlerts?
+    @Published private(set) var alertsNote: String?
+    // Dynamic DNS: nil: not read; .some(nil): off
+    @Published private(set) var ddns: DynamicDNS??
+    @Published private(set) var ddnsNote: String?
+    var ddnsNow: DynamicDNS? { ddns ?? nil }
+    var ddnsKnown: Bool { ddns != nil }
+
+    /// What the card says it knows: alerts and dynamic DNS are read when the page opens (a few lines each).
+    func load(_ server: String, _ store: Store) async {
+        await loadAlerts(server, store)
+        await loadDDNS(server, store)
+    }
+
+    // MARK: security audit
+
+    /// `harden`: vpn-audit --harden (what's safe: the permissions of the secret files, SSH passwords off when a key login exists, MPTCP off),
+    /// which prints the audit again. Returns what went wrong, or nil.
+    @discardableResult
+    func audit(_ server: String, _ store: Store, harden: Bool = false) async -> String? {
+        auditing = true; defer { auditing = false }
+        do {
+            let out = try await store.newTool(server, "vpn-audit", harden ? "--harden" : "", timeout: 180)
+            let list = SecurityAudit.parse(out)
+            guard !list.isEmpty else { throw StoreError.failed(String(localized: "The server's answer couldn't be read.")) }
+            findings = list; auditNote = nil
+            return nil
+        } catch {
+            if !Task.isCancelled { auditNote = error.localizedDescription }
+            return error.localizedDescription
+        }
+    }
+
+    // MARK: alerts
+
+    func loadAlerts(_ server: String, _ store: Store) async {
+        do {
+            alerts = ServerAlerts.parse(try await store.newTool(server, "vpn-notify", "status", timeout: 30))
+            alertsNote = alerts == nil ? String(localized: "The server's answer couldn't be read.") : nil
+        } catch { if !Task.isCancelled { alertsNote = error.localizedDescription } }
+    }
+
+    /// Sets alerts up, then sends a test. Returns what to say and whether it went well.
+    func setUpAlerts(_ kind: AlertsSetup.Kind, address: String, token: String, chat: String, lang: String, _ server: String, _ store: Store) async -> (text: String, ok: Bool) {
+        guard let input = AlertsSetup.settings(kind, server: server, lang: lang, address: address, token: token, chat: chat) else {
+            return (String(localized: "That isn't enough to set alerts up."), false)
+        }
+        do { _ = try await store.newTool(server, "vpn-notify", "set", stdin: input, timeout: 60) }
+        catch { return (error.localizedDescription, false) }
+        await loadAlerts(server, store)
+        return await testAlerts(server, store)
+    }
+
+    func testAlerts(_ server: String, _ store: Store) async -> (text: String, ok: Bool) {
+        do {
+            _ = try await store.newTool(server, "vpn-notify", "test", timeout: 60)
+            return (String(localized: "Sent a test. If it doesn't arrive, check the address."), true)
+        } catch { await loadAlerts(server, store); return (error.localizedDescription, false) }
+    }
+
+    /// nil: done; else what went wrong.
+    func turnOffAlerts(_ server: String, _ store: Store) async -> String? {
+        do { _ = try await store.newTool(server, "vpn-notify", "off", timeout: 60) } catch { await loadAlerts(server, store); return error.localizedDescription }
+        await loadAlerts(server, store)
+        return nil
+    }
+
+    /// The heartbeat's address (nil: stop it) goes over stdin. nil: done; else what went wrong.
+    func setHeartbeat(_ address: String?, _ server: String, _ store: Store) async -> String? {
+        do {
+            if let address {
+                guard let input = AlertsSetup.heartbeat(address) else { return String(localized: "The heartbeat is fetched over https: an https:// address is needed.") }
+                _ = try await store.newTool(server, "vpn-notify", "heartbeat", "set", stdin: input, timeout: 60)
+            } else { _ = try await store.newTool(server, "vpn-notify", "heartbeat", "off", timeout: 60) }
+        } catch { await loadAlerts(server, store); return error.localizedDescription }
+        await loadAlerts(server, store)
+        return nil
+    }
+
+    // MARK: dynamic DNS
+
+    func loadDDNS(_ server: String, _ store: Store) async {
+        do {
+            guard let d = DynamicDNS.parse(try await store.newTool(server, "vpn-ddns", "status", timeout: 30)) else { throw StoreError.failed(String(localized: "The server's answer couldn't be read.")) }
+            ddns = .some(d); ddnsNote = nil
+        } catch { if !Task.isCancelled { ddnsNote = error.localizedDescription } }
+    }
+
+    /// Dynamic DNS on (the token over stdin), or off: nil. The server points the name at itself and waits until it leads there (up to
+    /// 3 minutes) before every profile and link gets it. nil: done; else what went wrong.
+    func setDDNS(_ p: DynamicDNS.Provider?, name: String, token: String, _ server: String, _ store: Store, live: ServerLive) async -> String? {
+        do {
+            if let p {
+                guard DynamicDNS.validName(name, p), let input = DynamicDNS.tokenInput(token) else { return String(localized: "That name or token can't be used.") }
+                _ = try await store.newTool(server, "vpn-ddns", "set", DynamicDNS.setArguments(p, name), stdin: input, timeout: 420)
+            } else { _ = try await store.newTool(server, "vpn-ddns", "off", timeout: 300) }
+        } catch {
+            // with its answer lost, it may be done all the same: the server says so once it's done with it
+            if answerLost(error) {
+                await store.waitForTools(server, seconds: 120)
+                await loadDDNS(server, store)
+                if ddnsKnown, (p != nil) == (ddnsNow != nil) { return nil }
+            } else { await loadDDNS(server, store) }
+            return error.localizedDescription
+        }
+        await loadDDNS(server, store)
+        // the server changed its profiles; the page's check shows what's new
+        try? await live.check()
+        return nil
+    }
+
+    // MARK: backup
+
+    /// Makes a backup of the server, sealed with the passphrase, in a file of its own that the share sheet can take. The passphrase is
+    /// used here and kept nowhere. Throws what went wrong.
+    func backup(_ server: String, passphrase: String, _ store: Store) async throws -> URL {
+        let r = try await store.run(server, "/usr/local/sbin/vpn-backup create", timeout: 600)
+        guard r.code >= 0 else { throw SSHError.closed }
+        guard r.code == 0 else { throw StoreError.failed(r.tooOld("vpn-backup", "create") ? toolsTooOld(server) : r.reason("vpn-backup")) }
+        let tgz = r.stdout
+        // (the key stretching takes a moment: off the main thread)
+        let file = try await Task.detached(priority: .userInitiated) { () -> Data in
+            let file = try BackupSeal.seal(tgz, passphrase: passphrase)
+            // opened again, as the command does: nothing is handed out that can't be read back
+            _ = try BackupSeal.open(file, passphrase: passphrase)
+            return file
+        }.value
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("backup-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        let url = dir.appendingPathComponent(BackupFile.fileName(server))
+        try file.write(to: url, options: [.atomic, .completeFileProtection])
+        return url
+    }
+
+    /// Takes a backup file off this iPhone once it has been handed on.
+    static func discard(_ url: URL) { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+}
+
+// MARK: the overage guard
+
+extension Store {
+    /// With each reading of the allowance the server is told what the provider says is used, while its guard is on.
+    func followGuard(_ s: String, _ a: DataAllowance) async {
+        if guards[s] == nil { await readGuard(s) }
+        guard guards[s]?.on == true, !guardChanging.contains(s) else { return }
+        guardChanging.insert(s); defer { guardChanging.remove(s) }
+        if let out = try? await newTool(s, "vpn-usage", "guard", ServerGuard.usedArguments(a.used), timeout: 60), let g = ServerGuard.parse(out) { guards[s] = g }
+    }
+
+    func readGuard(_ s: String) async {
+        do {
+            guard let g = ServerGuard.parse(try await newTool(s, "vpn-usage", "guard", "status", timeout: 30)) else { throw StoreError.failed(toolsTooOld(s)) }
+            guards[s] = g; guardNotes[s] = nil
+        } catch { if !Task.isCancelled { guardNotes[s] = error.localizedDescription } }
+    }
+
+    /// On, with the allowance as it was read and the devices to keep (the others are paused at 95%), or off. nil: done; else what went wrong.
+    func setGuard(_ s: String, keep: [String]?) async -> String? {
+        guard !guardChanging.contains(s) else { return nil }
+        guardChanging.insert(s); defer { guardChanging.remove(s) }
+        do {
+            let out: String
+            if let keep {
+                guard let a = allowances[s] else { return String(localized: "The data allowance hasn't been read yet.") }
+                out = try await newTool(s, "vpn-usage", "guard", ServerGuard.onArguments(allowance: Int64(a.allowanceBytes), outOnly: a.outOnly, used: a.used, keep: keep), timeout: 90)
+            } else { out = try await newTool(s, "vpn-usage", "guard", "off", timeout: 60) }
+            if let g = ServerGuard.parse(out) { guards[s] = g; guardNotes[s] = nil }
+            return nil
+        } catch { return error.localizedDescription }
+    }
+}

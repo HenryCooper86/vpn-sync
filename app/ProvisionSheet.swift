@@ -192,45 +192,10 @@ struct ProvisionSheet: View {
 
 /// Server Security Posture Audit + Guest Pass Auto-Cleanup control sheet.
 struct SecurityAuditSheet: View {
-    struct Finding: Identifiable {
-        let level: String      // ok, warn, fail
-        let id: String
-        let message: String
-
-        /// The finding in the app's language: the ones vpn-audit prints worded here from their id and level, with the
-        /// figures it gave; anything else as the server put it.
-        var text: String {
-            func first(_ pattern: String) -> String? {
-                (try? Regex(pattern)).flatMap { message.firstMatch(of: $0) }.flatMap { $0.output[1].substring.map(String.init) }
-            }
-            switch (id, level) {
-            case ("ssh_password", "ok") where message.contains("disabled"): return String(localized: "SSH password login is off (key only)")
-            case ("ssh_password", "warn"): return String(localized: "SSH password login is on: turn it off so only keys work")
-            case ("ssh_root", "ok"):
-                if let v = first(#"\((.+)\)"#) { return String(localized: "SSH root login is restricted (\(v))") }
-                return String(localized: "SSH root login is restricted")
-            case ("ssh_root", "warn"): return String(localized: "SSH lets root log in with a password")
-            case ("fail2ban", "ok"):
-                if let n = first(#"\((\d+)"#).flatMap({ Int($0) }) { return String(localized: "fail2ban is running (\(n) SSH addresses banned so far)") }
-                return String(localized: "fail2ban is running")
-            case ("fail2ban", "warn"): return String(localized: "fail2ban isn't running: add it from Add-ons to block SSH password guessing")
-            case ("auto_updates", "ok"): return String(localized: "Security updates install automatically")
-            case ("auto_updates", "warn"): return String(localized: "Security updates don't install automatically: add Security updates from Add-ons")
-            case ("file_perms", "ok"): return String(localized: "VPN keys, tokens and passwords are readable only by root or the service that needs them")
-            case ("key_age", "warn"):
-                if let n = first(#"(\d+) days"#).flatMap({ Int($0) }) { return String(localized: "VPN keys are \(n) days old: consider new keys for older devices") }
-            case ("ports", "ok"):
-                if let v = first(#": (.+)$"#) { return v == "none" ? String(localized: "No public TCP ports are listening") : String(localized: "Public TCP ports listening: \(v)") }
-            default: break
-            }
-            return message
-        }
-    }
-
     @EnvironmentObject var m: Model
     @Environment(\.dismiss) private var dismiss
 
-    @State private var findings: [Finding] = []
+    @State private var findings: [AuditFinding] = []
     @State private var loading = true
     @State private var hardening = false
     @State private var error: String?
@@ -238,7 +203,7 @@ struct SecurityAuditSheet: View {
     @State private var savingCleanup = false
     @State private var confirmHarden = false
 
-    private var hasWarnings: Bool { findings.contains { $0.level != "ok" } }
+    private var hasWarnings: Bool { SecurityAudit.problems(findings) > 0 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -261,8 +226,8 @@ struct SecurityAuditSheet: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(findings) { f in
                         HStack(alignment: .top, spacing: 10) {
-                            LucideIcon(f.level == "ok" ? "circle-check" : f.level == "fail" ? "octagon-x" : "triangle-alert", size: 15)
-                                .foregroundStyle(f.level == "ok" ? .green : f.level == "fail" ? .red : .orange)
+                            LucideIcon(f.level == .ok ? "circle-check" : f.level == .fail ? "octagon-x" : "triangle-alert", size: 15)
+                                .foregroundStyle(f.level == .ok ? .green : f.level == .fail ? .red : .orange)
                             Text(f.text).font(.callout).fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -321,14 +286,7 @@ struct SecurityAuditSheet: View {
         let (code, out) = await m.runCLI(args, quiet: true)
         loading = false; hardening = false
         guard code == 0 else { error = m.toolError(server, out); return }
-        var list: [Finding] = []
-        for line in out.split(separator: "\n") {
-            let f = line.components(separatedBy: "\t")
-            if f.count >= 4, f[0] == "AUDIT" {
-                list.append(Finding(level: f[1], id: f[2], message: f[3]))
-            }
-        }
-        findings = list
+        findings = SecurityAudit.parse(out)
     }
 
     private func loadCleanup() async {

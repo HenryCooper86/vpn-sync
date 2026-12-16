@@ -33,7 +33,9 @@ struct ServerView: View {
     @State private var networks = false
     @State private var notice = false
     @State private var sites = false
+    @State private var careSheet: CareSheet?
     @StateObject private var extras = ServerExtras()
+    @StateObject private var care = ServerCare()
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -44,6 +46,7 @@ struct ServerView: View {
                 servicesRow
                 NetworkAdviceCard(extras: extras) { networks = true }
                 UpkeepCard(server: name, live: live, extras: extras, busy: $busy) { confirm = ServiceAction(server: name, vpn: "reboot", action: "reboot") }
+                ServerCareCard(server: name, care: care, busy: busy != nil) { careSheet = $0 }
                 checkCard
                 portsCard
                 allowanceCard
@@ -133,7 +136,7 @@ struct ServerView: View {
         // the import sheet is next: it can't be shown while one of these is
         .onChange(of: store.pendingImport) { _, d in
             guard d != nil else { return }
-            selected = nil; adding = false; guestPass = false; reporting = false; people = false; networks = false; notice = false; sites = false; removing = nil; confirm = nil; powerHelp = false; confirmUpdate = false
+            selected = nil; adding = false; guestPass = false; reporting = false; people = false; networks = false; notice = false; sites = false; careSheet = nil; removing = nil; confirm = nil; powerHelp = false; confirmUpdate = false
         }
         .screenSheet(item: $selected) { d in DeviceSheet(server: name, device: d, live: live) }
         .sheet(isPresented: $adding) { AddDeviceSheet(server: name, live: live) }
@@ -143,6 +146,15 @@ struct ServerView: View {
         .screenSheet(isPresented: $networks) { NetworksSheet(server: name, extras: extras) }
         .screenSheet(isPresented: $notice) { NoticeSheet(server: name) }
         .screenSheet(isPresented: $sites) { CoverSiteSheet(server: name, live: live) }
+        .screenSheet(item: $careSheet) { s in
+            switch s {
+            case .audit: SecurityAuditSheet(server: name, care: care)
+            case .alerts: AlertsSheet(server: name, care: care)
+            case .ddns: DynamicDNSSheet(server: name, care: care, live: live)
+            case .backup: BackupSheet(server: name, care: care)
+            case .guardKeep: GuardSheet(server: name, live: live)
+            }
+        }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
             if let a = confirm {
                 Button(confirmButtonTitle(a), role: .destructive) { run(a) }
@@ -172,7 +184,7 @@ struct ServerView: View {
         }
         .task { await store.refreshInstance(name) }
         // once it answers, again on another network, and when its stream says something else
-        .task(id: "\(live.link == .live)/\(live.recheck)/\(live.upkeep?.summary ?? "")") { if live.link == .live { await extras.load(name, store) } }
+        .task(id: "\(live.link == .live)/\(live.recheck)/\(live.upkeep?.summary ?? "")") { if live.link == .live { await extras.load(name, store); await care.load(name, store) } }
     }
 
     private func menuAction(_ a: ServerActionsMenu.Action) {
@@ -486,6 +498,7 @@ struct ServerView: View {
                     Text("Only data out counts against the \(store.providerLabel(name)) allowance; data in is free.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
+                GuardRow(server: name) { careSheet = .guardKeep }
             } else if !store.canPower(name) && !store.demo {
                 // without the key or token (or the server's provider details) say how to get it
                 Text(powerHelpText).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -735,8 +748,8 @@ struct ServerView: View {
     /// Test hook (DEBUG): -tab traffic|activity, -device NAME, -report YES.
     private func openRequestedTab() {
         #if DEBUG
-        if let x = UserDefaults.standard.string(forKey: "open") {        // -open people|networks|message|sites
-            Task { try? await Task.sleep(nanoseconds: 2_500_000_000); people = x == "people"; networks = x == "networks"; notice = x == "message"; sites = x == "sites" }
+        if let x = UserDefaults.standard.string(forKey: "open") {        // -open people|networks|message|sites|audit|alerts|ddns|backup|guardKeep
+            Task { try? await Task.sleep(nanoseconds: 2_500_000_000); people = x == "people"; networks = x == "networks"; notice = x == "message"; sites = x == "sites"; careSheet = CareSheet(rawValue: x) }
         }
         if UserDefaults.standard.bool(forKey: "report") { Task { try? await Task.sleep(nanoseconds: 2_500_000_000); reporting = true } }
         if let t = UserDefaults.standard.string(forKey: "tab"), let v = Tab(rawValue: t.capitalized) { tab = v }

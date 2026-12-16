@@ -17,6 +17,8 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         commands()
         shortcuts()
         demo()
+        care()
+        backupFile()
         print(failed == 0 ? "all passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
     }
 
@@ -471,5 +473,82 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         negHdr[156] = UInt8(ascii: "0")
         check("Tar rejects negative size", (try? Tar.read(negHdr)) == nil, true)
         check("ProfileFile.place sanitizes traversal", [ProfileFile.place("../etc/passwd").file, ProfileFile.place("..").file, ProfileFile.place(".").file, ProfileFile.place("").file], ["passwd", "", "", ""])
+    }
+    // MARK: server care on the sample servers
+
+    @MainActor static func care() {
+        DemoAnswers.reset()
+        func run(_ server: String, _ command: String, _ stdin: String? = nil) -> CommandResult { DemoAnswers.run(server, "/usr/local/sbin/" + command, stdin: stdin.map { Data($0.utf8) }) }
+        // the audit: warnings first, and fewer after "--harden"
+        let before = SecurityAudit.parse(run("Tokyo", "vpn-audit").text)
+        let after = SecurityAudit.parse(run("Tokyo", "vpn-audit --harden").text)
+        check("the sample's audit has things to fix", SecurityAudit.problems(before), 4)
+        check("and fewer after it was fixed", SecurityAudit.problems(after), 1)
+        check("it stays fixed", SecurityAudit.problems(SecurityAudit.parse(run("Tokyo", "vpn-audit").text)), 1)
+        check("not on the other server", SecurityAudit.problems(SecurityAudit.parse(run("Frankfurt", "vpn-audit").text)), 4)
+
+        // alerts: only the kind is kept, never what was sent
+        check("alerts are off", ServerAlerts.parse(run("Tokyo", "vpn-notify status").text)?.isOn, false)
+        let set = AlertsSetup.settings(.telegram, server: "Tokyo", lang: "en", address: "", token: "123456:SECRET-TOKEN-VALUE-123456", chat: "42")
+        _ = DemoAnswers.run("Tokyo", "/usr/local/sbin/vpn-notify set", stdin: set)
+        let on = run("Tokyo", "vpn-notify status")
+        check("alerts are on with Telegram", ServerAlerts.parse(on.text)?.kind, "telegram")
+        check("and nothing of the token is in the answer", on.text.contains("SECRET"), false)
+        _ = DemoAnswers.run("Tokyo", "/usr/local/sbin/vpn-notify heartbeat set", stdin: AlertsSetup.heartbeat("https://hc-ping.com/secret-uuid"))
+        let beat = ServerAlerts.parse(run("Tokyo", "vpn-notify status").text)
+        check("the heartbeat says only its host", "\(beat?.heartbeat ?? "") \(run("Tokyo", "vpn-notify status").text.contains("secret-uuid"))", "hc-ping.com false")
+        _ = run("Tokyo", "vpn-notify heartbeat off"); _ = run("Tokyo", "vpn-notify off")
+        check("off again", ServerAlerts.parse(run("Tokyo", "vpn-notify status").text)?.isOn, false)
+
+        // dynamic DNS
+        check("no dynamic DNS", DynamicDNS.parse(run("Tokyo", "vpn-ddns status").text) == .some(nil), true)
+        _ = run("Tokyo", "vpn-ddns set \(DynamicDNS.setArguments(.duckdns, "mytokyo"))", "tok\n")
+        let d = DynamicDNS.parse(run("Tokyo", "vpn-ddns status").text)!!
+        check("dynamic DNS on", [d.provider, d.name, "\(d.leadsHere)"], ["duckdns", "mytokyo", "true"])
+        _ = run("Tokyo", "vpn-ddns off")
+        check("and off", DynamicDNS.parse(run("Tokyo", "vpn-ddns status").text) == .some(nil), true)
+
+        // the guard: what it was told is what it says
+        check("the guard is off", ServerGuard.parse(run("Tokyo", "vpn-usage guard status").text)?.on, false)
+        _ = run("Tokyo", "vpn-usage guard " + ServerGuard.onArguments(allowance: 2_000_000_000_000, outOnly: true, used: 1_000_000_000_000, keep: ["alex-iphone", "pixel-8"]))
+        _ = run("Tokyo", "vpn-usage guard " + ServerGuard.usedArguments(1_500_000_000_000))
+        let g = ServerGuard.parse(run("Tokyo", "vpn-usage guard status").text)!
+        check("the guard is on", "\(g.on) \(g.allowance) \(g.outOnly) \(g.used) \(g.kept.joined(separator: ","))", "true 2000000000000 true 1500000000000 alex-iphone,pixel-8")
+        _ = run("Tokyo", "vpn-usage guard off")
+        check("and off", ServerGuard.parse(run("Tokyo", "vpn-usage guard status").text)?.on, false)
+
+        // the server with older tools says so, as the app does everywhere
+        for (tool, command) in [("vpn-audit", "vpn-audit"), ("vpn-notify", "vpn-notify status"), ("vpn-ddns", "vpn-ddns status"), ("vpn-backup", "vpn-backup create"), ("vpn-usage", "vpn-usage guard status")] {
+            let r = run(DemoAnswers.oldTools, command)
+            check("\(tool) is too old on \(DemoAnswers.oldTools)", r.tooOld(tool, command.split(separator: " ").dropFirst().first.map(String.init) ?? ""), true)
+        }
+        check("its wording", toolsTooOld("Oregon"), "Oregon's tools are too old for this. Run Set Up for it on the Mac.")
+    }
+
+    // MARK: the backup file
+
+    /// A backup made by `vpn-sync backup` itself (its BACKUP_PY, with the passphrase below) from the tar.gz of the next line.
+    static let command = "VlBOU1lOQy1CQUNLVVAgMQqy1P1t/CgZ3LLPnNCinwpHU2FsdGVkX18bMuOXrkftEhyXN2lrtyLspnpOOl0m9dzCbhOWLj7Kxm2c+1jtlV28GziE55VH6fRNQmAH49RvMtjiuM4bipX6PeOIcmnqPTzQrYVDvntWnDkIT9HoSl35v0F3oan+QmlDnvevYCayWpRanrNAMfhYHLUGBN8IVYXVzOYFmD2N+aLPLEkwsucvgkblp3eUb1JKYWDckUWOrrgmYvMB/VRolq1MVoQHlClrXT4AMVOmUYhts43FKKIGntjB8yNgKNKZaSBXI4Nnmg312+hrwAiN+Q5DQj3mlaMl6Dpe"
+    static let plain = "H4sICKANImsC/3BsYWluLnRnegDt00EOgjAQQNGuOUUvAJnW0upxCNRAgoUAen4J7nQtRv1vM8nMcvIvVerOcV7UG8nKO7fN1fNcj14ZV1oXgrhtH0qxSovawXVeqklr9afqKVZLbLQV63Njc+OzmJpx6NKizelYlKYwIkXImnjr6qjHdkgxU/gRj7fO6qP9y0v/ByP0v4c29v1AzwAAAAAAAAAAAAAAAF/rDuUHlhsAKAAA"
+
+    @MainActor static func backupFile() {
+        let file = Data(base64Encoded: command)!, tgz = Data(base64Encoded: plain)!
+        check("the command's own backup is a whole backup", BackupSeal.isWholeBackup(tgz), true)
+        check("it opens with the passphrase, as the command sealed it", (try? BackupSeal.open(file, passphrase: "correct horse battery")) == tgz, true)
+        check("not with another", (try? BackupSeal.open(file, passphrase: "correct horse batterY")) == nil, true)
+        var bent = file; bent[40] ^= 1
+        check("nor when it was changed", (try? BackupSeal.open(bent, passphrase: "correct horse battery")) == nil, true)
+        check("nor when it's cut", (try? BackupSeal.open(file.dropLast(), passphrase: "correct horse battery")) == nil, true)
+        check("nor something else", (try? BackupSeal.open(Data("hello".utf8), passphrase: "x")) == nil, true)
+        // sealed here: the command opens that too (checked with its own BACKUP_PY), and here it opens again
+        let sealed = try? BackupSeal.seal(tgz, passphrase: "pässword with spaces 口令")
+        check("sealed here", sealed.map { $0.starts(with: BackupFile.magic) && $0.count > BackupFile.magic.count + 48 }, true)
+        check("and opened again", sealed.flatMap { try? BackupSeal.open($0, passphrase: "pässword with spaces 口令") } == tgz, true)
+        check("two backups of the same differ (a salt each)", (try? BackupSeal.seal(tgz, passphrase: "pässword with spaces 口令")) != sealed, true)
+        check("the plain data isn't in it", sealed.map { $0.range(of: Data("198.51.100.7".utf8)) == nil }, true)
+        // what isn't a backup isn't sealed
+        check("a cut tar.gz isn't sealed", (try? BackupSeal.seal(tgz.prefix(60), passphrase: "long enough pass")) == nil, true)
+        check("nor something that isn't a tar.gz", (try? BackupSeal.seal(Data("hello, not a backup, but long enough".utf8), passphrase: "long enough pass")) == nil, true)
+        check("the sample's backup is whole", BackupSeal.isWholeBackup(DemoAnswers.run("Tokyo", "/usr/local/sbin/vpn-backup create").stdout), true)
     }
 }

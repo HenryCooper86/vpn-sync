@@ -461,6 +461,15 @@ profiles use the current IP and what changed since last time.
 - **Settings** links to the website, how VPN Sync works, and the privacy page (what the apps keep, and whom they
   talk to).
 - **Guest Pass** is in the server's **…** menu, and **Lost Device — Revoke & Re-issue…** in the device's menu.
+- **Server care** (a card on the server's page; servers whose tools are older than 1.12.0 say so and need Set Up on the Mac):
+  the **security audit** (`vpn-audit`: each check as ok, warning or problem, and **Fix What's Safe…**, which tightens
+  the secret files' permissions, turns SSH passwords off when a key login exists, and turns MPTCP off); **server
+  alerts** (ntfy, Telegram or a webhook, in English or Chinese, a test, off, and the heartbeat address); **dynamic DNS**
+  (DuckDNS or Cloudflare, or off); and **Backup**, an encrypted file made with a passphrase typed twice (without the
+  passphrase it is of no use), handed to the share sheet or Files. It is the file `vpn-sync backup` makes. Restoring
+  stays on the computer. The tokens and addresses go to the server over SSH, are never shown again and are not kept on the phone.
+- The **Overage guard** switch is in the data allowance card: turning it on asks which devices to keep (the phone has no
+  pins), and each reading of the allowance tells the server what the provider says is used.
 - The server list shows the total speed, how long each server takes to answer, and a "Best right now" line.
 - Speeds can be MB/s or Mbit/s (**Settings → Display**). Reports cover 24 hours, 3 days or 7 days. **Update All…**
   updates the server's programs. The iPhone also works in landscape.
@@ -813,7 +822,7 @@ Where they differ is in how a thing is shown, not in what can be done:
 - Light or dark (`vpn-sync prefs appearance`) is the app's windows and the menus alike. On automatic the app
   follows the Mac, and the menus the terminal they are in.
 - `--raw`, `status`, `watch` and `probe-info` print what the apps read. In the app they are the views themselves.
-- The iPhone and iPad app watches and controls; it sets up nothing. [What it does](ios-app.md)
+- The iPhone and iPad app watches and controls, and looks after the server (audit, alerts, dynamic DNS, backups, the overage guard); it installs nothing. [What it does](ios-app.md)
 
 ## How it works
 

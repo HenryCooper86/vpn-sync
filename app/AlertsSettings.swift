@@ -3,44 +3,6 @@
 // Mac, and can't be read back: to change them, set them up again.
 import SwiftUI
 
-/// What a server says about its alerts: "NOTIFY on <kind> <label> <last sent> <last error>", then a
-/// "WATCH <name> up|down …" for each server it watches and "HEARTBEAT <host> <last ok> <last error>".
-struct ServerAlerts: Equatable {
-    var kind = ""                 // ntfy, telegram, webhook; empty: off
-    var sent: Date?
-    var error: String?
-    var watching: Set<String> = []
-    var heartbeat: String?        // the host it fetches, never the whole address
-    var heartbeatError: String?
-
-    static func parse(_ out: String) -> ServerAlerts? {
-        var found: ServerAlerts?
-        var watching = Set<String>(), beat: String?, beatError: String?
-        for line in out.split(separator: "\n") {
-            let f = line.components(separatedBy: "\t")
-            switch f.first {
-            case "NOTIFY" where found == nil:
-                let t = Double(f[safe: 4] ?? "") ?? 0
-                found = f[safe: 1] == "on" ? ServerAlerts(kind: f[safe: 2] ?? "", sent: t > 0 ? Date(timeIntervalSince1970: t) : nil,
-                                                          error: f[safe: 5].flatMap { $0 == "-" || $0.isEmpty ? nil : $0 }) : ServerAlerts()
-            case "WATCH": if let n = f[safe: 1] { watching.insert(n) }
-            case "HEARTBEAT":
-                beat = f[safe: 1]; beatError = f[safe: 3].flatMap { $0 == "-" || $0.isEmpty ? nil : $0 }
-            default: break
-            }
-        }
-        found?.watching = watching; found?.heartbeat = beat; found?.heartbeatError = beatError
-        return found
-    }
-    var kindName: String {
-        switch kind {
-        case "ntfy": "ntfy"
-        case "telegram": "Telegram"
-        default: String(localized: "Webhook")
-        }
-    }
-}
-
 struct AlertsSettings: View {
     @EnvironmentObject var m: Model
     @State private var server = ""

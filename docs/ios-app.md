@@ -26,6 +26,15 @@ the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
   - A device's VLESS + Reality link (from `vpn-reality`) and its add-on links (Hysteria2,
     Shadowsocks 2022, TUIC: `vpn-export-profiles` puts them in Links/<add-on>/) show as QR
     codes and can be copied.
+  - Server care card (`Views/ServerCareViews.swift`, `Model/ServerCare.swift`), over the app's own SSH; older tools say
+    so (`toolsTooOld`). Security audit: `vpn-audit`, read by `SecurityAudit`/`AuditFinding` in shared/, **Fix What's Safe…**
+    is `vpn-audit --harden` behind a confirmation. Server alerts: `vpn-notify status|set|test|off|heartbeat`; the settings are
+    JSON on stdin (`AlertsSetup`), never in a command line, never kept or shown again. Dynamic DNS: `vpn-ddns status|set|off`,
+    the token on stdin. Backup: `vpn-backup create` sealed on the phone (`BackupSeal`, CommonCrypto + Compression, no
+    new dependency) in the file `vpn-sync backup` makes (format in `shared/BackupFile.swift`; opened again before it is
+    handed to the share sheet; the temporary file is deleted when the sheet closes); restoring stays on the computer.
+  - Overage guard: a switch in the data allowance card. The phone has no pins, so turning it on asks which devices to
+    keep (`--keep`); after each allowance reading `vpn-usage guard used BYTES YYYY-MM` is passed on while it is on.
   - Add-on VPNs join the services row (it scrolls); Server health shows CPU, memory and disk
     with the add-on services underneath. Add-ons are installed from the Mac or the CLI.
   - Devices: who's online (live, from `vpn-status --watch`), how and from where (address and
