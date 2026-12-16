@@ -3979,6 +3979,16 @@ guard_cmd() {
 		[ -n "$used" ] || used=$(sed -n 's/^USED=//p' <<< "$out")
 		[ -n "$counts" ] || counts=$(sed -n 's/^COUNTS=//p' <<< "$out")
 	fi
+	# (with the allowance given, the provider may still know what is used; when it doesn't say, the server counts from now)
+	if [ "$sub" = on ] && [ -z "$used" ]; then
+		case "$S_PROVIDER" in
+			""|digitalocean) out="" ;;
+			lightsail) out=$(lightsail_allowance 2>/dev/null) || out="" ;;
+			*) out=""; ! have_key "$S_PROVIDER" || out=$(cloud_allowance 2>/dev/null) || out="" ;;
+		esac
+		used=$(sed -n 's/^USED=//p' <<< "$out")
+		[ -n "$used" ] || echo "nobody says how much $name has used this month, so it counts from now (--used SIZE says it)" >&2
+	fi
 	if [ "$sub" = on ] && [ -z "$counts" ]; then
 		case "$S_PROVIDER" in hetzner|vultr|digitalocean) counts=out ;; *) counts=both ;; esac
 	fi
@@ -3996,7 +4006,7 @@ guard_cmd() {
 			print "The overage guard is on: at 95% of " sz($3) " a month it pauses the devices on " s " until the next month."
 			print "  " sz($5) " used in " $6 " (" ($4=="out" ? "only data out counts" : "data in and out both count") "; months are UTC)"
 			print "  never paused: " ($9=="-" ? "none (pin a device, or use --keep)" : $9)
-			if ($8 > 0) print "  paused by it this month: " $8 " (vpn-sync resume " s " DEVICE brings one back, and it stays so)"
+			if ($8 > 0) print "  paused until the next month: " $8 " (vpn-sync resume " s " DEVICE brings one back, and it stays so)"
 			next }
 		{ print "The overage guard is off on " s "." }' <<< "$line"
 }

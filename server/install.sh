@@ -61,6 +61,11 @@ fi
 for p in "$ovpn_port" "$wg_port" ${reality_port:+"$reality_port"}; do [[ "$p" =~ ^[0-9]+$ && $p -ge 1 && $p -le 65535 ]] || die "bad port: $p"; done
 [[ "$dns" =~ ^[1-7]$ ]] || die "--dns must be 1-7"
 [[ "$client" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]{0,14}$ ]] || die "--client: use 1-15 letters, digits, _ or - (not starting with -)"
+# (a port for Reality that another program has is said before anything is installed, not after the VPNs are)
+if [[ $want_reality -eq 1 && -n "$reality_port" && ! -f /usr/local/etc/xray/vpn-sync-keys ]] && command -v ss >/dev/null; then
+	who=$(ss -Hltnp "sport = :$reality_port" 2>/dev/null | sed -n 's/.*(("\([^"]*\)".*/\1/p' | sort -u | head -n 1)
+	[[ -z "$who" || "$who" == openvpn ]] || die "TCP $reality_port is used by $who: stop it, or choose another port for Reality"
+fi
 
 # ---- 1. packages
 say "Installing helper packages (expect, qrencode, python3, vnstat)"

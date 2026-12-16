@@ -154,7 +154,7 @@ extension Model {
 
     /// Drops what's held in memory about a server.
     private func forget(_ s: String) {
-        instanceStates[s] = nil; allowances[s] = nil; allowanceErrors[s] = nil; guards[s] = nil; guardErrors[s] = nil; reach[s] = nil
+        instanceStates[s] = nil; allowances[s] = nil; allowanceErrors[s] = nil; guards[s] = nil; guardErrors[s] = nil; guardTooOld.remove(s); reach[s] = nil
         reachAlerted[s] = nil; reachDismissed[s] = nil; reachMisses[s] = nil; reachLastMiss[s] = nil; reachAlertTime[s] = nil
         usageByServer[s] = nil; usageEvents[s] = nil
         unreachableNotified.remove(s); unreachableAlertTime[s] = nil

@@ -2036,12 +2036,17 @@ class Cloud(CLI_):
         self.ssh([["grep -q", 0, ""], ["vpn-usage guard", 0, on % (20 * 1024 * G, "out", 3 * G, "mac,tv")]])
         rc, out = self.run_cli("guard", "tokyo", "on"); self.assertEqual(rc, 0, out); self.assertTokenSafe("hetzner", out)
         self.assertEqual(sent(), ["on --allowance %d --counts out --used %d --keep mac,tv" % (20 * 1024 * G, 3 * G)])
-        for t in ("at 95% of 20 TB a month", "3 GB used in 2026-12 (only data out counts", "never paused: mac,tv", "paused by it this month: 2 "): self.assertIn(t, out)
+        for t in ("at 95% of 20 TB a month", "3 GB used in 2026-12 (only data out counts", "never paused: mac,tv", "paused until the next month: 2 "): self.assertIn(t, out)
         self.assertFalse(any("hetzner-token" in l or "Bearer" in l for l in self.log("ssh")))
         # said by hand, nobody is asked
         self.put(self.fake + "/ssh.log", ""); self.cloud({})
         rc, out = self.run_cli("guard", "tokyo", "on", "--allowance", "1.5TB", "--used", "20GB", "--counts", "both", "--keep", "none"); self.assertEqual(rc, 0, out)
         self.assertEqual(sent(), ["on --allowance 1.5TB --counts both --used 20GB"]); self.assertEqual(self.calls(), [])
+        # only the allowance said: the provider still knows what is used; when it can't be asked, the server counts from now
+        self.put(self.fake + "/ssh.log", ""); rc, out = self.run_cli("guard", "tokyo", "on", "--allowance", "1.5TB", "--keep", "none"); self.assertEqual(rc, 0, out)
+        self.assertEqual(sent(), ["on --allowance 1.5TB --counts out"]); self.assertIn("so it counts from now", out)
+        self.cloud({"GET /servers/42": hz(included_traffic=20 * 1024 * G, outgoing_traffic=3 * G, ingoing_traffic=5 * G)}); self.put(self.fake + "/ssh.log", "")
+        rc, out = self.run_cli("guard", "tokyo", "on", "--allowance", "1.5TB", "--keep", "none"); self.assertEqual(rc, 0, out); self.assertEqual(sent(), ["on --allowance 1.5TB --counts out --used %d" % (3 * G)])
         self.assertEqual(self.json_of("guard", "tokyo"), {"name": "tokyo", "on": True, "allowance_bytes": 20 * 1024 * G, "counts": "out", "used_bytes": 3 * G, "month": month,
                          "provider_read_at": 1765800000, "paused": 2, "kept": ["mac", "tv"]})
         self.ssh([["grep -q", 0, ""], ["vpn-usage guard", 0, "GUARD\toff\n"]]); self.put(self.fake + "/ssh.log", "")
