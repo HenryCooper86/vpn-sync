@@ -18784,26 +18784,6 @@
         }
       }
     },
-    "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. Open the same ports in the server's firewall.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "TCP 443 看起来像普通的 HTTPS 流量，能通过大多数网络；WireGuard 用 UDP 443 更快。请在服务器防火墙中开放同样的端口。"
-          }
-        }
-      }
-    },
-    "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. VPN Sync opens the ports in the %@ firewall (the key or token needs the port permissions; Settings → Cloud).": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "TCP 443 看起来像普通的 HTTPS 流量，能通过大多数网络；WireGuard 使用 UDP 443 更快。VPN Sync 会在 %@ 防火墙中放行这些端口（密钥或令牌需要端口相关的权限；设置 → 云服务）。"
-          }
-        }
-      }
-    },
     "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. VPN Sync opens the ports in the Lightsail firewall (the key needs the port permissions; Settings → Lightsail).": {
       "localizations": {
         "zh-Hans": {
@@ -21060,12 +21040,12 @@
         }
       }
     },
-    "This tightens the permissions on the server's secret files and turns off SSH password login, but only if a key login exists. Nothing else changes.": {
+    "This tightens the permissions on the server's secret files, turns off MPTCP in the kernel (no VPN here needs it), and turns off SSH password login, but only if a key login exists. Nothing else changes.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这会收紧服务器上机密文件的权限，并关闭 SSH 密码登录，但仅在已有密钥登录时才会执行。其他内容不会改变。"
+            "value": "这会收紧服务器上机密文件的权限，在内核中关闭 MPTCP（这里没有 VPN 需要它），并关闭 SSH 密码登录，但只在已有密钥登录时才关闭。其他都不变。"
           }
         }
       }
@@ -23016,6 +22996,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "WireGuard 二维码（开启订阅即可生成一次性设置链接）。"
+          }
+        }
+      }
+    },
+    "WireGuard is the fastest. OpenVPN gets through most networks on TCP 443, as long as Reality doesn't need that port. Open the same ports in the server's firewall.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WireGuard 最快。OpenVPN 用 TCP 443 能通过大多数网络，前提是 Reality 不需要这个端口。请在服务器防火墙中开放同样的端口。"
+          }
+        }
+      }
+    },
+    "WireGuard is the fastest. OpenVPN gets through most networks on TCP 443, as long as Reality doesn't need that port. VPN Sync opens the ports in the %@ firewall (the key or token needs the port permissions; Settings → Cloud).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WireGuard 最快。OpenVPN 用 TCP 443 能通过大多数网络，前提是 Reality 不需要这个端口。VPN Sync 会在 %@ 防火墙中放行这些端口（密钥或令牌需要端口相关的权限；设置 → 云服务）。"
           }
         }
       }

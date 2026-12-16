@@ -114,9 +114,9 @@ class CoverSiteTest : StoreTest() {
         try {
             local.vpnsync.ui.AppStore.trySample()
             val m1 = CoverSiteModel(Sheets(), local.vpnsync.ui.AppStore.get(), "Tokyo")
-            m1.load(); m1.ask("www.apple.com"); m1.sheets.asking!!.run()
+            m1.load(); m1.ask("www.asus.com"); m1.sheets.asking!!.run()
             testScheduler.runCurrent()
-            check("changed in the sample", m1.current, "www.apple.com")
+            check("changed in the sample", m1.current, "www.asus.com")
             local.vpnsync.ui.AppStore.leaveSample()
             local.vpnsync.ui.AppStore.trySample()
             val m2 = CoverSiteModel(Sheets(), local.vpnsync.ui.AppStore.get(), "Tokyo")

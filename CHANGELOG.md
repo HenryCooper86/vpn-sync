@@ -23,6 +23,7 @@ New:
 Fixed:
 
 - A second OpenVPN port on TCP no longer defaults to 443 where another VPN has it.
+- Mac: **Find a Better Site…** was cut off in **Change Ports…**.
 - Servers are offered the new tools (1.12.0): **Update** on the Upkeep card, or `vpn-sync update <server> tools`.
 
 ## 1.11.1 (15 December 2026)

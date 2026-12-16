@@ -296,7 +296,7 @@ object DemoData {
     /** vpn-reality sites: a few that do well and a few that don't, [current] among them. */
     fun coverSites(current: String): List<String> {
         val all = listOf(
-            "www.apple.com" to 14, "www.microsoft.com" to 21, "www.samsung.com" to 38, "www.amazon.com" to 55, "www.nvidia.com" to 71,
+            "www.asus.com" to 14, "www.microsoft.com" to 21, "www.samsung.com" to 38, "www.amazon.com" to 55, "www.nvidia.com" to 71,
         ).sortedBy { it.second }
         val bad = listOf("www.lovelive-anime.jp" to "tls13", "www.oracle.com" to "h2", "www.yahoo.co.jp" to "noanswer")
         return listOf("CURRENT\t$current") + all.map { "SITE\t${it.first}\tok\t${it.second}\t-" } +

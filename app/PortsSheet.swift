@@ -160,8 +160,8 @@ struct ChangePortsSheet: View {
                         if siteNow != nil {
                             FormRow(label: "Looks like", hint: "The site Reality looks like to a network. The server checks that it can be used (TLS 1.3 and HTTP/2).") {
                                 HStack {
-                                    TextField("www.microsoft.com", text: $site).textFieldStyle(.roundedBorder).frame(width: 220)
-                                    Button("Find a Better Site…") { finding = true }
+                                    TextField("www.microsoft.com", text: $site).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 220)
+                                    Button("Find a Better Site…") { finding = true }.fixedSize()
                                 }
                             }
                             FormRow(label: "XHTTP", hint: "A second Reality link for every device, over HTTP requests instead of one long connection, for networks that cut the first. It needs an app that knows XHTTP.") {

@@ -910,8 +910,8 @@ struct InstallPanel: View {
                             TextField("client", text: $client).textFieldStyle(.roundedBorder).frame(width: 140)
                         }
                         Text(m.provider(name) != nil
-                             ? String(localized: "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. VPN Sync opens the ports in the \(m.providerLabel(name)) firewall (the key or token needs the port permissions; Settings → Cloud).")
-                             : String(localized: "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. Open the same ports in the server's firewall."))
+                             ? String(localized: "WireGuard is the fastest. OpenVPN gets through most networks on TCP 443, as long as Reality doesn't need that port. VPN Sync opens the ports in the \(m.providerLabel(name)) firewall (the key or token needs the port permissions; Settings → Cloud).")
+                             : String(localized: "WireGuard is the fastest. OpenVPN gets through most networks on TCP 443, as long as Reality doesn't need that port. Open the same ports in the server's firewall."))
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(14)

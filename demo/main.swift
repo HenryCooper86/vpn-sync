@@ -121,7 +121,7 @@ case "reality":
     case "status": say("REALITY\ton\t8443\t\(site)")
     case "sites":
         // (made up: a few sites, the fastest first, one that isn't good, and the one now among them)
-        let list = [("www.apple.com", "ok", "38", "-"), ("www.microsoft.com", "ok", "52", "-"), ("addons.mozilla.org", "ok", "71", "-"),
+        let list = [("www.asus.com", "ok", "38", "-"), ("www.microsoft.com", "ok", "52", "-"), ("addons.mozilla.org", "ok", "71", "-"),
                     ("www.oracle.com", "no", "64", "h2"), ("www.lovelive-anime.jp", "no", "-", "noanswer")]
         if args.contains("--json") {
             let rows = list.map { "    {\"host\": \"\($0.0)\", \"ok\": \($0.1 == "ok"), \"ms\": \($0.2 == "-" ? "null" : $0.2), \"why\": \($0.3 == "-" ? "null" : "\"\($0.3)\""), \"current\": \($0.0 == site)}" }
