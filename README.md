@@ -195,10 +195,10 @@ the `.tar.gz` for any other: unpack it and run `vpn-sync-app/vpn-sync-app`. It r
 
 The servers come in by a `.vpnsync` file, which the Mac exports (**Settings → Phones → Export for a Phone…**) and
 so does this app on a computer (**File → Export for a Phone…**), or by **Add Server…** with an address and a key.
-The server's own tools are installed from the Mac or with `vpn-sync server install`.
+The server's own tools are installed by this app, by the Mac app, or with `vpn-sync server install`.
 
 **Server**: Ubuntu 22.04 to 26.04, Debian 12 or 13, AlmaLinux, Rocky Linux or CentOS Stream 9 or 10, or
-Fedora, with SSH and `sudo`. The Mac installs what's needed.
+Fedora, with SSH and `sudo`. The app installs what's needed.
 
 **Just looking?** `demo/run-mac-demo.sh` runs the app on made-up servers and leaves your own alone.
 
