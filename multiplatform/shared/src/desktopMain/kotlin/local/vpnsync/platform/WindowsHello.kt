@@ -153,13 +153,24 @@ internal object WindowsHello {
         val buf = PointerByReference()
         val bytes = IntByReference()
         // WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfoEx
-        if (!wtsapi.WTSQuerySessionInformationW(null, -1, 25, buf, bytes)) false
+        if (!wtsapi.WTSQuerySessionInformationW(null, -1, 25, buf, bytes) || buf.value == null) false
         else try {
-            // WTSINFOEXW: Level (1), then WTSINFOEX_LEVEL1_W: SessionId, SessionState, SessionFlags (0 locked, 1 unlocked)
-            buf.value.getInt(0) == 1 && buf.value.getInt(12) == 0
+            locked(buf.value.getByteArray(0, minOf(bytes.value, 64).coerceAtLeast(0)))
         } finally { wtsapi.WTSFreeMemory(buf.value) }
     } catch (_: Throwable) {
         false
+    }
+
+    /**
+     * What WTSQuerySessionInformation's WTSINFOEXW says ([b], as many of its bytes as it gave): DWORD Level (1), then
+     * WTSINFOEX_LEVEL1_W, aligned to 8 since it holds LARGE_INTEGERs: SessionId at 8, SessionState at 12, SessionFlags
+     * at 16 (WTS_SESSIONSTATE_LOCK 0, UNLOCK 1, UNKNOWN 0xFFFFFFFF). Locked only for a plain 0 there; anything it
+     * can't read is not locked (the app locks for that only, and must not lock again and again for nothing).
+     */
+    internal fun locked(b: ByteArray): Boolean {
+        if (b.size < 20) return false
+        val le = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        return le.getInt(0) == 1 && le.getInt(16) == 0
     }
 
     /** What to say under the lock, or in Settings, for an answer or an availability that isn't a yes. */

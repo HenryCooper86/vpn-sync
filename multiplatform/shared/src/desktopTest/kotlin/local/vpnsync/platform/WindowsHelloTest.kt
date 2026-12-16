@@ -63,4 +63,25 @@ class WindowsHelloTest {
         for (a in WindowsHello.Answer.entries - setOf(WindowsHello.Answer.Verified, WindowsHello.Answer.Canceled)) assertNotNull(WindowsHello.problem(a), "$a")
         assertTrue(WindowsHello.problem(WindowsHello.Availability.NotConfiguredForUser)!!.contains("Sign-in options"))
     }
+
+    /** WTSINFOEXW as Windows gives it: Level, 4 bytes of padding, then SessionId, SessionState, SessionFlags, the rest. */
+    private fun session(level: Int, id: Int, state: Int, flags: Int, size: Int = 40) =
+        java.nio.ByteBuffer.allocate(size).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+            putInt(0, level); putInt(8, id); putInt(12, state); putInt(16, flags)
+        }.array()
+
+    @Test fun whenTheSessionIsLocked() {
+        assertFalse(WindowsHello.locked(session(1, 1, 0, 1)), "an active session, unlocked (WTSActive is 0)")
+        assertTrue(WindowsHello.locked(session(1, 1, 0, 0)), "locked")
+        assertFalse(WindowsHello.locked(session(1, 1, 0, -1)), "unknown")
+        assertFalse(WindowsHello.locked(session(2, 1, 0, 0)), "another level")
+        assertFalse(WindowsHello.locked(session(1, 1, 0, 0).copyOf(16)), "too short to hold the flags")
+        assertFalse(WindowsHello.locked(ByteArray(0)), "nothing")
+    }
+
+    @Test fun theSessionOnWindows() {
+        if (!System.getProperty("os.name").lowercase().startsWith("windows")) return
+        // (a runner's session isn't locked; and the call comes back, whatever it finds)
+        assertFalse(WindowsHello.sessionLocked())
+    }
 }
