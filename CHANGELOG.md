@@ -1,5 +1,21 @@
 # Release notes
 
+## 1.13.0 (16 December 2026)
+
+New:
+
+- **Server care on the iPhone, iPad, Android, Windows and Linux**: the security audit with its safe hardening, the server's
+  own alerts, dynamic DNS, an encrypted backup (the same file the Mac and the command make) and the overage guard, in a
+  card on the server's page.
+- **The Windows, Linux and Android app sets a server up**: installs the VPNs on a fresh Debian or Ubuntu server, or updates
+  the tools, with no Mac and no terminal.
+- **In the terminal**: `vpn-sync cloud create` makes a server at Lightsail, Hetzner, DigitalOcean or Vultr (the price is
+  shown and asked about first); `vpn-sync guest-pass` makes a visitor's device with its last day, limit and setup link in
+  one step; `vpn-sync overview` and `vpn-sync best` show all servers and the one to use now; `vpn-sync idle` stops cloud
+  servers nobody uses, also by a timer.
+
+The server tools have the same number and are otherwise those of 1.12.0.
+
 ## 1.12.0 (16 December 2026)
 
 **Update your servers:** Xray 26.10.31 closes a hole by which a stranger could get root through MPTCP in the Linux kernel
