@@ -94,7 +94,7 @@ struct SecurityAuditSheet: View {
             .confirmationDialog("Apply safe hardening to \(server)?", isPresented: $confirming, titleVisibility: .visible) {
                 Button("Apply") { fix() }
             } message: {
-                Text("This tightens the permissions on the server's secret files, turns off MPTCP in the kernel (no VPN here needs it), and turns off SSH password login, but only if a key login exists. Nothing else changes.")
+                Text("This tightens the permissions on the server's secret files, turns off MPTCP in the kernel (no VPN here needs it; Reality and the add-ons may restart for a moment), and turns off SSH password login, but only if a key login exists. Nothing else changes.")
             }
         }
         .interactiveDismissDisabled(fixing)
