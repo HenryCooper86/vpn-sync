@@ -70,11 +70,19 @@ devices online, speed, CPU and memory, data allowance, and which ports answer fr
 
 - **Best Server Now** tries them all and offers to switch to the fastest one that isn't blocked. On the iPhone and
   iPad the server list shows the total speed, how long each server takes to answer, and a "Best right now" line.
+- The command line has both: `vpn-sync overview` lists every server (devices online, CPU and memory, today's traffic,
+  the month's data allowance and the handshakes of `vpn-sync reach`) and marks the best one; `vpn-sync best` prints
+  only that one, by the same rule as **Best Server Now**: it answers from this network, a VPN port answers, the
+  fewest ports are blocked (a VPN you stopped on purpose isn't blocked), the quickest, then the name. Both take
+  `--json`; `best` ends with exit status 1 when no server answers. They need the Mac app's handshakes, as `reach`
+  does; `vpn-sync overview --no-reach` doesn't, and has no best server. The list shows today's traffic where the app
+  shows the speed it sees live.
 - **Multi-Server Links…** (**Tools**) puts one device's Reality, Hysteria2, Shadowsocks and TUIC links from every
   server in one list to paste, each named after its server, or into one server's subscription.
 - **Idle auto-stop** is off unless you choose 2, 4, 8 or 24 hours in the overview. After that long with no device
   on any VPN and no traffic, it stops a cloud server other than the one you have chosen. The VPN ports stay open, so
-  a start brings everything back. It saves no money: see [Limits](#limits-worth-knowing).
+  a start brings everything back. It saves no money: see [Limits](#limits-worth-knowing). `vpn-sync idle` does the
+  same from a terminal or a timer: see [Idle auto-stop on the command line](#idle-auto-stop-on-the-command-line).
 
 ## Control
 
@@ -130,6 +138,13 @@ and iPad in the server's **…** menu, and Siri and Shortcuts have **Create Gues
   status|off|DAYS`): a guest is removed some days after its last day (3, 7 or 30 in the app). It is off by
   default. Only devices made as a Guest Pass are ever removed, never one you named `guest-…` yourself. To mark a
   device you made by hand, run `vpn-sync guest <server> <device>`; `--clear` takes the mark off.
+- **On the command line,** `vpn-sync idle [status] | set off|2|4|8|24 | keep [server on|off] | check | watch | auto on|off|status    idle auto-stop
+vpn-sync guest-pass <server> [device] [--days N] [--limit SIZE] [--cap MBIT] [--label TEXT]`
+  does it in one step: it makes the device (`guest-1`, `guest-2`… unless you name it), marks it as a guest pass,
+  sets its last day (7 days from today unless `--days` says; `--days 0` is today), and, if asked, a monthly data limit
+  that pauses it (`--limit 5GB`), a top speed (`--cap 20`, in Mbit/s) and a label. It then says where the profiles
+  and QR codes are, and gives the setup link when subscriptions are on. If a step fails it says what was done and the
+  commands to finish by hand; nothing is undone. `--json` prints it as one document.
 
 ### Security audit
 
@@ -436,6 +451,61 @@ The server is bare: then use **Add Server…** and **Set Up…** as usual. It wo
 name. If the provider doesn't answer after the request went out, it keeps the key and tells you to look in the
 provider's console.
 
+On the command line, `vpn-sync cloud create <provider> <name> --region REGION --size SIZE` does the same, for
+`lightsail`, `hetzner`, `digitalocean` and `vultr`:
+
+```
+vpn-sync cloud regions hetzner                 the regions, with the word --region takes
+vpn-sync cloud sizes hetzner --region fsn1     the sizes with their monthly prices, as the provider gives them
+vpn-sync cloud create hetzner tokyo2 --region fsn1 --size cx22 --dry-run     only show the plan and the price
+vpn-sync cloud create hetzner tokyo2 --region fsn1 --size cx22 --install     make it, then install the VPNs on it
+```
+
+- The region and size are checked with the provider, and the plan is shown with its monthly price (Hetzner's is
+  gross, for that region). It asks before it makes anything; `--yes` says yes beforehand, for a script, and without
+  a terminal and without `--yes` nothing is made. `--dry-run` stops after the plan.
+- The request that makes the server is sent once and never repeated. If its answer is lost, the provider is asked
+  for a server of that name: if there is one it is used, if not, you are told it may still be being made.
+- A new ed25519 key is made in `~/.config/vpn-sync/keys/`. The token goes to curl on its standard input, as for
+  the other `cloud` commands, never on a command line.
+- When the server is up, it is added to VPN Sync's servers with the host key it showed, whose fingerprint is
+  printed (nothing else could have checked it yet). `--install` then runs `vpn-sync server install`; otherwise it
+  offers to, or says to.
+- When a step fails it says what exists at the provider now and where to remove it. VPN Sync never deletes
+  anything by itself. `--json` prints one document of what was made and what is left.
+
+### Idle auto-stop on the command line
+
+`vpn-sync idle` is the app's **Idle auto-stop** for a terminal or a timer, with the same rule and the same setting:
+what `vpn-sync idle set 4` saves is what the app's overview shows, and the other way round.
+
+```
+vpn-sync idle                          the setting, the timer, and each server's clock
+vpn-sync idle set 4                    stop a cloud server after 4 hours with no use (off, 2, 4, 8 or 24)
+vpn-sync idle check --dry-run          look once and say what it would stop, saving and stopping nothing
+vpn-sync idle check                    look once: stop what has been idle long enough
+vpn-sync idle watch --interval 300     look again and again, until Ctrl-C
+vpn-sync idle auto on                  a timer that looks every 5 minutes, also when the Mac app is closed
+vpn-sync idle keep tokyo on            never stop this one (the app never stops the server that is chosen)
+```
+
+- A server is stopped with `cloud stop --keep-ports` (`aws stop --keep-ports` on Lightsail): the VPN ports stay
+  open, so a start brings everything back. It still saves no money, as in the app.
+- Each `idle check` is one look at each server. Only looks that follow one another within 10 minutes count, so a
+  night of sleep, a lost connection, or a timer that didn't run starts the clock again. The first look of a server
+  only starts its clock.
+- A server is in use when a device is online, when its traffic between two looks is above 10,000 bytes a second, or
+  when the usage it counts grew. A traffic counter that went back counts as use too.
+- It never stops: a server on the keep list; one that other servers are reached through; one with no cloud token or
+  key saved here; one it can't read over SSH; one with no traffic counter (without `vnstat` there is no way to see
+  use); and the only server you have. A server that another one watches with `alerts` will say that it stopped
+  answering.
+- `--json` prints what happened to each server. `--hours N` looks with another limit than the saved one, and
+  without any hours set `idle check` does nothing. A stop that fails is said, ends with exit status 1, and is tried
+  at the next look.
+- `auto on` is a LaunchAgent on a Mac and a systemd user timer on Linux; without a user manager it prints the one
+  crontab line that does it. What it said is in `~/.config/vpn-sync/idle.log`.
+
 ## iPhone and iPad
 
 The same app runs on both. The same servers over SSH, without the Mac: live view, the 24-hour report, ports, data allowance, server health, speed
@@ -505,6 +575,7 @@ vpn-sync pause <server> <device> [--until-next-month]    with the option, it has
 vpn-sync resume <server> <device>
 vpn-sync guest <server> <device> [--clear]   mark a device as a guest pass, or not any more
 vpn-sync guest-cleanup <server> status | off | DAYS    remove guest passes DAYS after their last day
+vpn-sync guest-pass <server> [device] [--days N] [--limit SIZE] [--cap MBIT] [--label TEXT] [--json]    a visitor in one step
 vpn-sync audit <server> [--harden]         security audit; --harden: apply safe hardening
 vpn-sync web [--port N]                    a page in the browser, on this computer only (default port 8765)
 vpn-sync alerts <server> set ntfy|telegram|webhook | status | test | off
@@ -551,6 +622,11 @@ vpn-sync aws restart | console <server>    stop it and start it again; its page 
 vpn-sync aws policy                        the permissions the Lightsail key needs
 vpn-sync cloud token set | remove <provider> | status    a Hetzner, DigitalOcean or Vultr token, in the Keychain
 vpn-sync cloud list | policy <provider>    the servers a token reaches; what it needs
+vpn-sync cloud regions <provider> [--json]    the regions to make a server in
+vpn-sync cloud sizes <provider> [--region R] [--json]    the sizes with their monthly prices
+vpn-sync cloud create <provider> <name> --region R --size S [--dry-run] [--install] [--yes] [--json]    make a billed server
+vpn-sync overview [server...] [--no-reach] [--no-allowance] [--json]    all servers in one list
+vpn-sync best [server...] [--json]         the server to use right now
 vpn-sync cloud state | stop | start | restart | allowance | snapshot | snapshots | firewall <server>
 vpn-sync reboot <server>
 vpn-sync tui                               every command here from menus, in the terminal
@@ -759,7 +835,7 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | Subscription address, setup link, one address for several servers | **Subscription Address…** | *device* → Its address, Add it to an address on another server… | `vpn-sync sub` |
 | Routing preset for a subscription | the subscription's settings | *server* → Subscription routing… | `sub routing`, `sub bypass` |
 | A device's own page; a message and a contact on all of them | **Subscription Address…** → Open, Copy Link, **Message…** | *device* → Its own page; *server* → Subscriptions | `sub page`, `sub notice`, `sub contact` |
-| A device for a visitor; removing guests by themselves | **Guest Pass…** in the devices' **…** menu; **Tools → Security Audit…** | *device* → A guest pass; *server* → Guest pass auto-cleanup… | `guest`, `guest-cleanup` |
+| A device for a visitor; removing guests by themselves | **Guest Pass…** in the devices' **…** menu; **Tools → Security Audit…** | *device* → A guest pass; *server* → New guest pass…, Guest pass auto-cleanup… | `guest-pass`, `guest`, `guest-cleanup` |
 | Security audit, safe hardening | **Tools → Security Audit…** | *server* → Security audit… | `vpn-sync audit`, `audit --harden` |
 | Updates: tools, Xray, sing-box, all at once | Traffic tab → **Upkeep** | *server* → Updates | `vpn-sync update` |
 | Backups, restore | **Settings → Backups** | Backups; *server* → Backup | `backup`, `backups`, `restore` |
@@ -780,6 +856,9 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | Stop, start, restart the server; static IP; console | **Power** | *server* → Lightsail | `vpn-sync aws`, `reboot` |
 | The same on Hetzner, DigitalOcean or Vultr; its firewall | **Power** and **Ports** | *server* → Cloud | `vpn-sync cloud` |
 | A provider's token, the servers it reaches | **Settings → Cloud**; the list in **Manage Servers…** → Edit… | Cloud tokens | `vpn-sync cloud token`, `cloud list` |
+| Stop a cloud server that nothing uses | **All Servers Overview…** → Idle auto-stop | Idle auto-stop | `vpn-sync idle set`, `idle check`, `idle auto on` |
+| All servers in one list; the best one right now | **Tools → All Servers Overview…** (⇧⌘A), **Best Server Now** | Overview of all servers, Best server right now | `vpn-sync overview`, `vpn-sync best` |
+| Make a server at a provider, with its price first | **Tools → Create Cloud Server…** | Make a server | `vpn-sync cloud regions`, `cloud sizes`, `cloud create` |
 | Check the whole setup | **Tools → Check Setup…** | Doctor | `vpn-sync doctor` |
 | Whether a newer VPN Sync is out | **Settings → General** and a server's **Upkeep** card, with **Release Page**; **Check for new versions** turns it off | Is there a newer version? | `vpn-sync version --latest` |
 | What was run | **Tools → Command History…** | History | `vpn-sync history` |
