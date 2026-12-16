@@ -81,6 +81,16 @@
 #                                         memory or disk passes 90%, or the server can't be reached; with
 #                                         --notify also a notification of this Mac. Until Ctrl-C
 #   vpn-sync online [server...]           how many devices are connected, in one line (for a status bar)
+#   vpn-sync overview [server...] [--no-reach] [--no-allowance] [--json]
+#                                         every server at once, as the Mac app's All Servers Overview: devices online,
+#                                         CPU and memory, today's traffic, how much of the month's data allowance is
+#                                         used (servers at a provider), and the ports' handshakes with the best server
+#                                         marked (--no-reach: without them; --no-allowance: without asking the providers)
+#   vpn-sync best [server...] [--json]    the server to use right now, by the app's rule (Best Server Now): one that
+#                                         answers from this network first, then one with a VPN port that answers, then
+#                                         the fewest blocked ports (a VPN stopped on purpose isn't blocked), then the
+#                                         quickest, then the name. Needs the Mac app's handshakes, as reach does.
+#                                         Exit 1 when none answers
 #   vpn-sync reach [server...] [--interval SECONDS] [--notify]
 #                                         a real handshake to each VPN port from the network this Mac is on:
 #                                         which answer, and which are blocked on the way. Sent by the Mac app,
@@ -427,7 +437,7 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor audit guest-cleanup guest-pass web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
+COMMANDS=" help version doctor audit guest-cleanup guest-pass overview best web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
 PROVIDERS="hetzner digitalocean vultr"          # the clouds besides Lightsail (vpn-sync cloud)
 SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6 devinfo"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
@@ -6290,7 +6300,7 @@ _vpn_sync_bash() {
 	local servers
 	servers=$(VPNSYNC_NESTED=1 vpn-sync server list 2>/dev/null </dev/null | cut -f1)
 	if [ "$COMP_CWORD" -eq 1 ]; then
-		local cmds="tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor audit guest-cleanup guest-pass web completion version help --check --ip --add --remove --no-apps --help --version"
+		local cmds="tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor audit guest-cleanup guest-pass overview best web completion version help --check --ip --add --remove --no-apps --help --version"
 		COMPREPLY=( $(compgen -W "$servers $cmds" -- "$cur") )
 		return
 	fi
@@ -6351,7 +6361,8 @@ _vpn_sync_bash() {
 			local devs; devs=$(vpn-sync completion devices "${COMP_WORDS[3]}" 2>/dev/null </dev/null)
 			COMPREPLY=( $(compgen -W "$devs" -- "$cur") )
 		fi ;;
-	online|doctor|usage|limits) COMPREPLY=( $(compgen -W "$servers --json" -- "$cur") ) ;;
+	online|doctor|usage|limits|best) COMPREPLY=( $(compgen -W "$servers --json" -- "$cur") ) ;;
+	overview) COMPREPLY=( $(compgen -W "$servers --no-reach --no-allowance --json" -- "$cur") ) ;;
 	guest-pass)
 		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "$servers" -- "$cur") )
 		else COMPREPLY=( $(compgen -W "--days --limit --cap --label --json" -- "$cur") ); fi ;;
@@ -6402,7 +6413,7 @@ _vpn_sync() {
 		compadd -a servers
 		compadd -- tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report \
 			rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server \
-			doctor audit guest-cleanup guest-pass web completion version help --check --ip --add --remove --no-apps --help --version
+			doctor audit guest-cleanup guest-pass overview best web completion version help --check --ip --add --remove --no-apps --help --version
 		return
 	fi
 	case $cmd in
@@ -6459,7 +6470,8 @@ _vpn_sync() {
 		elif [[ $a == set ]]; then compadd -- --folder --every --keep --skip --include
 		elif [[ $a == auto ]]; then compadd on off status; fi ;;
 	events) if (( CURRENT == 3 )); then compadd -a servers; else compadd -- --notify --interval; fi ;;
-	online) compadd -a servers; compadd -- --json ;;
+	online|best) compadd -a servers; compadd -- --json ;;
+	overview) compadd -a servers; compadd -- --no-reach --no-allowance --json ;;
 	reach) compadd -a servers; compadd -- --interval --notify ;;
 	prefs)
 		if (( CURRENT == 3 )); then compadd language appearance units group warn notify limit-notify menubar live pin kind
@@ -7678,6 +7690,204 @@ print(json.dumps({"online": on, "paused": paused, "servers": out}, indent=2))'
 }
 # online [SERVER...]: how many devices are connected, in one line, as the Mac app's menu bar says it
 # (for a status bar or a prompt: tmux, SwiftBar…)
+# ---------------------------------------------------------------- all servers at once, and the best one right now
+# What the Mac app's All Servers Overview and "Best right now" show. The best server is ranked by the same rule
+# (shared/Probe.swift, ServerRank.rank): reachable first, then one with a VPN port that answers, then the fewest VPN
+# ports blocked on the way (a VPN stopped on purpose isn't blocked), then the lowest round trip, then the name. The
+# handshakes are the Mac app's program's, as for vpn-sync reach.
+FLEET_PY='
+import json, re, sys
+
+def natural(s):                                  # (as Finder and the app put "tokyo2" before "tokyo10")
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", s)]
+
+def size(n):
+    n = float(n)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB": return ("%d %s" % (n, unit)) if unit == "B" else ("%.1f %s" % (n, unit))
+        n /= 1024
+
+def detail(r):
+    if not r["reachable"]: return "unreachable from this network"
+    ms = "%d ms" % r["latency_ms"] if r["latency_ms"] is not None else "-"
+    if r["blocked"]: return "%s, %d port%s blocked" % (ms, r["blocked"], "" if r["blocked"] == 1 else "s")
+    return "%s, all ports open" % ms
+
+mode = sys.argv[1]
+if mode == "row":
+    name, snap, probe, allow, reach, online = sys.argv[2:8]
+    r = {"name": name, "error": None, "online": None, "paused": None, "cpu_percent": None, "memory_percent": None, "disk_percent": None,
+         "today_down_bytes": None, "today_up_bytes": None, "month_allowance_gb": None, "month_used_bytes": None, "month_percent": None,
+         "reach": reach.split(":", 1)[0], "network": None, "probes": [], "reachable": False, "latency_ms": None, "open_vpns": 0, "blocked": 0, "stopped": []}
+    if reach.startswith("error:"): r["reach_error"] = reach[6:]
+    svc, rx, tx, have_totals = {}, 0, 0, False
+    for l in snap.splitlines():
+        f = l.split("\t")
+        if f[0] == "SERVICE" and len(f) >= 3: svc[f[1]] = f[2]
+        elif f[0] == "HEALTH" and len(f) >= 6:
+            try:
+                r["cpu_percent"] = int(f[1]); r["memory_percent"] = round(100.0 * int(f[2]) / int(f[3])) if int(f[3]) else None
+                r["disk_percent"] = round(100.0 * int(f[4]) / int(f[5])) if int(f[5]) else None
+            except ValueError: pass
+        elif f[0] == "TOTALS" and len(f) >= 4:
+            try: rx += int(f[2]); tx += int(f[3]); have_totals = True
+            except ValueError: pass
+    if online.strip():
+        n, p = online.split(); r["online"], r["paused"] = int(n), int(p)
+    else: r["error"] = "can'"'"'t be read over SSH"
+    if have_totals: r["today_down_bytes"], r["today_up_bytes"] = tx, rx          # (what the server sent out is what a device downloaded)
+    a = dict(l.split("=", 1) for l in allow.splitlines() if re.match(r"^[A-Z_]+=", l))
+    try:
+        gb, used = int(a.get("ALLOWANCE_GB", "0")), int(a.get("USED", "0"))
+        if gb > 0: r["month_allowance_gb"], r["month_used_bytes"], r["month_percent"] = gb, used, round(100.0 * used / (gb * 1024 ** 3))
+    except ValueError: pass
+    probes = []
+    for l in probe.splitlines():
+        f = l.split("\t")
+        if f[0] == "NETWORK" and len(f) > 1: r["network"] = f[1]
+        elif f[0] == "PROBE" and len(f) >= 5:
+            try: probes.append({"vpn": f[1], "proto": f[2], "port": int(f[3]), "result": f[4], "ms": int(f[5]) if len(f) > 5 and f[4] == "ok" else None})
+            except ValueError: pass
+    r["probes"] = probes
+    anyok = any(p["result"] == "ok" for p in probes)
+    r["reachable"] = anyok
+    vpn_ms = [p["ms"] for p in probes if p["vpn"] != "ssh" and p["result"] == "ok" and p["ms"] is not None]
+    any_ms = [p["ms"] for p in probes if p["result"] == "ok" and p["ms"] is not None]
+    r["latency_ms"] = min(vpn_ms) if vpn_ms else (min(any_ms) if any_ms else None)
+    r["open_vpns"] = len([p for p in probes if p["vpn"] != "ssh" and p["result"] == "ok"])
+    silent = [p for p in probes if anyok and p["vpn"] != "ssh" and p["result"] in ("none", "refused")]
+    r["stopped"] = sorted({p["vpn"] for p in silent if p["vpn"] in svc and svc[p["vpn"]] != "active"})
+    r["blocked"] = len([p for p in silent if not (p["vpn"] in svc and svc[p["vpn"]] != "active")])
+    print(json.dumps(r))
+elif mode == "final":
+    rows = [json.loads(l) for l in open(sys.argv[2]) if l.strip()]
+    probed = sys.argv[3] == "1"
+    best = None
+    if probed:
+        rows.sort(key=lambda r: (not r["reachable"], r["open_vpns"] == 0, r["blocked"], r["latency_ms"] if r["latency_ms"] is not None else 1 << 60, natural(r["name"])))
+        best = next((r for r in rows if r["reachable"] and r["open_vpns"] > 0), None) or next((r for r in rows if r["reachable"]), None)
+    for i, r in enumerate(rows):
+        r["rank"] = i + 1 if probed else None
+        r["best"] = best is not None and r is best
+        r["detail"] = detail(r) if probed else None
+    on = [r["online"] for r in rows if r["online"] is not None]
+    doc = {"best": best["name"] if best else None, "probed": probed, "devices_online": sum(on), "servers": rows}
+    print(json.dumps(doc, indent=2))
+elif mode == "text":
+    doc = json.load(sys.stdin)
+    only_best = sys.argv[2] == "1"
+    if only_best:
+        b = next((r for r in doc["servers"] if r["best"]), None)
+        if b is None: print("No server answers from this network"); sys.exit(1)
+        print("Best right now: %s (%s)" % (b["name"], b["detail"])); sys.exit(0)
+    rows = doc["servers"]
+    n = doc["devices_online"]
+    parts = ", ".join("%s %s" % (r["name"], r["online"]) for r in rows if r["online"] is not None)
+    down = sum(r["today_down_bytes"] or 0 for r in rows); up = sum(r["today_up_bytes"] or 0 for r in rows)
+    print("%s online%s; today down %s, up %s" % ("1 device" if n == 1 else "%d devices" % n, " (%s)" % parts if len(rows) > 1 else "", size(down), size(up)))
+    if doc["probed"]:
+        print("Best right now: %s" % ("%s (%s)" % (doc["best"], next(r["detail"] for r in rows if r["best"])) if doc["best"] else "none answers from this network"))
+    print()
+    w = max(len(r["name"]) for r in rows)
+    for r in rows:
+        bits = []
+        if r["reach"] == "error": bits.append("not probed: %s" % r.get("reach_error", ""))
+        elif r["detail"]: bits.append(r["detail"])
+        if r["error"]: bits.append(r["error"])
+        else:
+            bits.append("%d online%s" % (r["online"], ", %d paused" % r["paused"] if r["paused"] else ""))
+            if r["cpu_percent"] is not None: bits.append("CPU %d%%%s" % (r["cpu_percent"], ", RAM %d%%" % r["memory_percent"] if r["memory_percent"] is not None else ""))
+            if r["today_down_bytes"] is not None: bits.append("today down %s, up %s" % (size(r["today_down_bytes"]), size(r["today_up_bytes"])))
+        if r["month_percent"] is not None: bits.append("%d%% of %d GB" % (r["month_percent"], r["month_allowance_gb"]))
+        print("  %-*s %s %s" % (w, r["name"], "(fastest)" if r["best"] else "         " if doc["probed"] else "", " · ".join(bits)))
+'
+
+# fleet_one SERVER: one JSON line about it (FLEET_PROG: the Mac app's program, when it is to be probed; FLEET_ALLOW)
+fleet_one() {
+	local s="$1" snap="" probe="" allow="" reach=skipped online="" host flag f
+	read_server "$s"
+	snap=$("$0" status "$s" 2>/dev/null) || snap=""
+	online=$(printf '%s\n' "$snap" | snap_online) || online=""
+	if [ -n "${FLEET_PROG:-}" ]; then
+		"$0" probe-info "$s" >/dev/null 2>&1 || true
+		f="$CONFIG_DIR/$s.probe"
+		if [ ! -s "$f" ]; then reach="error:couldn't be asked for its ports (vpn-sync probe-info $s)"
+		else
+			host="$S_LAST"; [ -n "$host" ] || host="$S_HOST"
+			flag=""; [ -z "$S_JUMP" ] || flag="--no-ssh"
+			if probe=$("$FLEET_PROG" --probe "$host" "$f" $flag 2>&1); then reach=ok; else reach="error:${probe%%$'\n'*}"; probe=""; fi
+		fi
+	elif [ "${FLEET_NEEDED:-0}" = 1 ]; then reach="error:needs the Mac app (vpn-sync reach says how)"
+	fi
+	if [ "${FLEET_ALLOW:-0}" = 1 ] && [ -n "$S_PROVIDER" ]; then allow=$("$0" cloud allowance "$s" 2>/dev/null) || allow=""; fi
+	"$PYTHON" -I -c "$FLEET_PY" row "$s" "$snap" "$probe" "$allow" "$reach" "$online"
+}
+
+# fleet_cmd overview|best [server...] [--no-reach] [--no-allowance] [--json]
+fleet_cmd() {
+	local mode="$1" json=0 reach=1 allow=1 a d i s n=0 running=0 rc=0 probed
+	local use="usage: vpn-sync $mode [server...] [--json]"
+	local -a names
+	[ "$mode" != overview ] || use="usage: vpn-sync overview [server...] [--no-reach] [--no-allowance] [--json]"
+	shift; names=()
+	for a in "$@"; do
+		case "$a" in
+			--json) json=1 ;;
+			--no-reach) [ "$mode" = overview ] || die "$use"; reach=0 ;;
+			--no-allowance) [ "$mode" = overview ] || die "$use"; allow=0 ;;
+			-*) die "$use" ;;
+			*) names+=("$a") ;;
+		esac
+	done
+	server_names ${names[@]+"${names[@]}"}
+	for s in "${LIST[@]}"; do [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"; done
+	FLEET_PROG="" FLEET_NEEDED=0 FLEET_ALLOW=$allow
+	if [ "$mode" = best ]; then FLEET_PROG=$(app_helper reach) || exit 1; FLEET_ALLOW=0; FLEET_NEEDED=1
+	elif [ $reach -eq 1 ]; then FLEET_NEEDED=1; FLEET_PROG=$(app_helper reach 2>/dev/null) || FLEET_PROG=""; fi
+	probed=0; [ $FLEET_NEEDED = 0 ] || [ -z "$FLEET_PROG" ] || probed=1
+	d=$(mktemp -d) || die "couldn't make a temporary folder"; STAGES+=("$d")
+	# (all at once: a server that doesn't answer costs its timeout, not everyone's)
+	for s in "${LIST[@]}"; do
+		( STAGES=(); trap cleanup EXIT; fleet_one "$s" > "$d/$n.json" 2> "$d/$n.err" ) &
+		n=$((n + 1)); running=$((running + 1))
+		if [ $running -ge 8 ]; then wait; running=0; fi
+	done
+	wait
+	: > "$d/all"
+	for ((i = 0; i < n; i++)); do
+		if [ -s "$d/$i.json" ]; then cat "$d/$i.json" >> "$d/all"
+		else
+			"$PYTHON" -I -c 'import json, sys; print(json.dumps({"name": sys.argv[1], "error": sys.argv[2], "online": None, "paused": None, "reach": "error", "reachable": False, "probes": [], "latency_ms": None, "open_vpns": 0, "blocked": 0, "stopped": [], "cpu_percent": None, "memory_percent": None, "disk_percent": None, "today_down_bytes": None, "today_up_bytes": None, "month_allowance_gb": None, "month_used_bytes": None, "month_percent": None, "network": None}))' "${LIST[$i]}" "$(tail -n 1 "$d/$i.err" | sed 's/^vpn-sync: //')" >> "$d/all"
+			rc=1
+		fi
+	done
+	"$PYTHON" -I -c "$FLEET_PY" final "$d/all" "$probed" > "$d/doc" || die "couldn't put the answers together"
+	if [ "$mode" = best ] && ! grep -q '"best": "' "$d/doc"; then rc=1; fi
+	if [ $json = 1 ]; then cat "$d/doc"
+	else "$PYTHON" -I -c "$FLEET_PY" text "$([ "$mode" = best ] && echo 1 || echo 0)" < "$d/doc" || rc=1; fi
+	[ "$mode" = best ] || { grep -q '"error": "' "$d/doc" && rc=1 || true; }
+	rm -rf "$d"
+	return $rc
+}
+
+# snap_online: from a status snapshot on stdin, "devices-online paused" (fails when it is no snapshot)
+snap_online() {
+	awk -F'\t' '
+		$1=="SNAPSHOT" { now=$2; ok=1 }
+		$1=="OVPNTIME" { ovpn_t=$2+0 }
+		$1=="OVPN" { ovpn[$2]=1 }
+		$1=="EVENT" && $3=="openvpn" { ev_n++; ev_t[ev_n]=$2+0; ev_d[ev_n]=$4; ev_c[ev_n]=($5=="connected") }
+		$1=="WG" && $7>0 && now-$7 < 180 { wg[$2]=1 }
+		$1=="PAUSED" { p++ }
+		END {
+			if (!ok) exit 1
+			for (i=1; i<=ev_n; i++) if (ev_t[i] > ovpn_t) { if (ev_c[i]) ovpn[ev_d[i]]=1; else delete ovpn[ev_d[i]] }
+			for (k in ovpn) d[k]=1
+			for (k in wg) d[k]=1
+			n=0; for (k in d) n++; print n, p+0
+		}'
+}
+
 online_cmd() {
 	local s n p total=0 paused=0 parts="" rc=0 out rows=""
 	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
@@ -7685,20 +7895,7 @@ online_cmd() {
 	server_names "$@"
 	for s in "${LIST[@]}"; do [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"; done
 	for s in "${LIST[@]}"; do
-		out=$("$0" status "$s" 2>/dev/null | awk -F'\t' '
-			$1=="SNAPSHOT" { now=$2; ok=1 }
-			$1=="OVPNTIME" { ovpn_t=$2+0 }
-			$1=="OVPN" { ovpn[$2]=1 }
-			$1=="EVENT" && $3=="openvpn" { ev_n++; ev_t[ev_n]=$2+0; ev_d[ev_n]=$4; ev_c[ev_n]=($5=="connected") }
-			$1=="WG" && $7>0 && now-$7 < 180 { wg[$2]=1 }
-			$1=="PAUSED" { p++ }
-			END {
-				if (!ok) exit 1
-				for (i=1; i<=ev_n; i++) if (ev_t[i] > ovpn_t) { if (ev_c[i]) ovpn[ev_d[i]]=1; else delete ovpn[ev_d[i]] }
-				for (k in ovpn) d[k]=1
-				for (k in wg) d[k]=1
-				n=0; for (k in d) n++; print n, p+0
-			}') || out=""
+		out=$("$0" status "$s" 2>/dev/null | snap_online) || out=""
 		if [ -n "$out" ]; then
 			n=${out% *}; p=${out#* }; total=$((total + n)); paused=$((paused + p)); parts="$parts${parts:+, }$s $n"; rows="$rows$s	$n	$p"$'\n'
 		else parts="$parts${parts:+, }$s can't be reached"; rc=1; rows="$rows$s"$'\n'; fi
@@ -8337,6 +8534,9 @@ menu_home() {
 	E "Ports" "what each server listens on, and where its devices come from" 'ports'
 	E "Doctor" "this Mac's setup and every server, checked; changes nothing" 'doctor'
 	E "How many are online" "in one line, as the app's menu bar says it" 'online'
+	E "Overview of all servers" "online, load, today's traffic, the data allowance and the best server, in one list" 'overview; maybe SERVER "Only this server? Empty: all of them"'
+	E "Overview, without the handshakes" "when the Mac app isn't there, or nothing should be probed" 'overview; flags --no-reach "no handshakes: no best server" --no-allowance "don'"'"'t ask the providers for the data allowance"'
+	E "Best server right now" "by the app's rule: answers first, then open VPN ports, fewest blocked, quickest" 'best; maybe SERVER "Only this server? Empty: all of them"'
 	E "Do the VPN ports answer from here?" "a real handshake to each, from this network: what is blocked on the way" 'reach'
 	E "Keep checking the ports…" "again and again, as the app does: what changed is said. Until Ctrl-C" 'reach; opt --interval SECONDS "Every how many seconds? 300 is the app'"'"'s 5 minutes; 30 or more. Empty: one time"; flags --notify "also a notification of this Mac"'
 	S "Backups" "every server into one folder: where, how often, by itself" 'tui_menu menu_backups'
@@ -8732,6 +8932,15 @@ tui_zh() {
 	'this Mac'\''s setup and every server, checked; changes nothing') REPLY='检查这台 Mac 的设置和每台服务器；不做任何更改' ;;
 	'How many are online') REPLY='多少设备在线' ;;
 	'in one line, as the app'\''s menu bar says it') REPLY='一行文字，和 App 菜单栏里的数字一样' ;;
+	'Overview of all servers') REPLY='所有服务器总览' ;;
+	'online, load, today'\''s traffic, the data allowance and the best server, in one list') REPLY='在线设备、负载、今日流量、流量额度和最佳服务器，列在一起' ;;
+	'Only this server? Empty: all of them') REPLY='只看这台服务器？留空：全部' ;;
+	'Overview, without the handshakes') REPLY='总览，不做握手检测' ;;
+	'when the Mac app isn'\''t there, or nothing should be probed') REPLY='没有 Mac App，或不想探测时' ;;
+	'no handshakes: no best server') REPLY='不握手：也就没有最佳服务器' ;;
+	'don'\''t ask the providers for the data allowance') REPLY='不向云服务商查询流量额度' ;;
+	'Best server right now') REPLY='现在最佳的服务器' ;;
+	'by the app'\''s rule: answers first, then open VPN ports, fewest blocked, quickest') REPLY='按 App 的规则：先看能否连通，再看开放的 VPN 端口、被拦截最少、最快' ;;
 	'Do the VPN ports answer from here?') REPLY='从这里能连上 VPN 端口吗？' ;;
 	'a real handshake to each, from this network: what is blocked on the way') REPLY='从当前网络对每个端口做一次真实握手：看哪些在途中被拦截' ;;
 	'Keep checking the ports…') REPLY='持续检查端口…' ;;
@@ -9404,6 +9613,7 @@ case "${1:-}" in
 	audit) shift; audit_cmd "$@"; exit ;;
 	guest-cleanup) shift; guest_cleanup_cmd "$@"; exit ;;
 	guest-pass) shift; guest_pass_cmd "$@"; exit ;;
+	overview|best) fleet_cmd "$@"; exit ;;
 	web) shift; web_cmd "$@"; exit ;;
 	tui) shift; tui_cmd "$@"; exit ;;
 	prefs) shift; prefs_cmd "$@"; exit ;;

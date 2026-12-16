@@ -75,7 +75,7 @@ NOTED = '#!/bin/sh\nn=${0##*/}\nfor a in "$@"; do printf "%s\\t" "$a" >> "$FAKE/
 APP = '''#!/bin/sh
 for a in "$@"; do printf "%s\\t" "$a" >> "$FAKE/app.log"; done; echo >> "$FAKE/app.log"
 case "$1" in
---probe) [ -f "$3" ] || { echo "usage" >&2; exit 1; }; cat "$FAKE/probe.out"; [ ! -f "$FAKE/probe.next" ] || mv "$FAKE/probe.next" "$FAKE/probe.out" ;;
+--probe) [ -f "$3" ] || { echo "usage" >&2; exit 1; }; if [ -f "$FAKE/probe.$2" ]; then cat "$FAKE/probe.$2"; else cat "$FAKE/probe.out"; fi; [ ! -f "$FAKE/probe.next" ] || mv "$FAKE/probe.next" "$FAKE/probe.out" ;;
 --export) [ -f "$FAKE/export.fails" ] && { echo "tokyo: key file not found" >&2; exit 1; }; echo sealed > "$2"; printf "PASSPHRASE\\tABCD-EFGH-JKLM-NPQR\\n" ;;
 --running) if [ -f "$FAKE/app.runs" ]; then echo RUNNING; else echo NONE; fi ;;
 --quit) if [ -f "$FAKE/app.asks" ]; then echo ASKED; elif [ -f "$FAKE/app.runs" ]; then rm "$FAKE/app.runs"; echo QUIT; else echo NONE; fi ;;
@@ -796,7 +796,8 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
                                (("ports", "fallback", "tokyo", "on", ""), ["--yes", "tcp", "udp"]), (("aws", "stop", ""), ["home", "tokyo"]), (("aws", "set", ""), []),
                                (("cloud", ""), ["allowance", "console", "create", "firewall", "ip", "list", "policy", "regions", "restart", "sizes", "snapshot", "snapshots", "start", "state", "static-ip", "stop", "token"]),
                                (("cloud", "create", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]), (("cloud", "create", "hetzner", "x", ""), ["--dry-run", "--install", "--json", "--region", "--size", "--yes"]),
-                               (("cloud", "sizes", "vultr", ""), ["--json", "--region"]), (("cloud", "regions", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]),
+                               (("cloud", "sizes", "vultr", ""), ["--json", "--region"]), (("overview", ""), ["--json", "--no-allowance", "--no-reach", "home", "tokyo"]), (("best", ""), ["--json", "home", "tokyo"]), (("guest-pass", "tokyo", ""), ["--cap", "--days", "--json", "--label", "--limit"]),
+                               (("cloud", "regions", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]),
                                (("cloud", "token", ""), ["remove", "set", "status"]), (("cloud", "token", "set", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]),
                                (("cloud", "list", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]), (("cloud", "stop", ""), ["home", "tokyo"]), (("cloud", "stop", "tokyo", ""), []),
                                (("server", "edit", "tokyo", "--provider", ""), ["digitalocean", "hetzner", "none", "vultr"]),
@@ -3363,6 +3364,118 @@ class GuestPass(Calls):
             rc, out = self.run_cli("guest-pass", *args); self.assertEqual(rc, 1, args); self.assertEqual(self.cmds(), [], args)
 
 
+class Fleet(CLI_):
+    """overview and best: all servers at once, and the one to use now, by the Mac app's rule (ServerRank.rank)"""
+    G = 1024 ** 3
+    on, cloud, calls, assertTokenSafe, app = Cloud.on, Cloud.cloud, Cloud.calls, Cloud.assertTokenSafe, Servers.app
+
+    def snap(self, ovpn=0, wg=0, services="", cpu=7, today=(1073741824, 2147483648)):
+        now = int(time.time())
+        return ("SNAPSHOT\t%d\nOVPNTIME\t%d\nSERVICE\topenvpn\tactive\t5\nSERVICE\twireguard\tactive\t5\n%sHEALTH\t%d\t432013312\t953155584\t7945689497\t41446998016\t0.14\nTOTALS\teth0\t%d\t%d\t5368709120\t5368709120\n%s%sEND\n"
+                % (now, now, services, cpu, today[0], today[1], "".join("OVPN\tdev%d\t198.51.100.9\t10.8.0.2\t1\t1\t400\t50000\n" % i for i in range(ovpn)),
+                   "".join("WG\tw%d\t203.0.113.77\t10.7.0.2\t1\t1\t%d\t40000\n" % (i, now - 5) for i in range(wg))))
+
+    def servers(self, *rows):
+        """rows: (name, host, snapshot or None for one that can't be read, probe rows or None)"""
+        rules = []
+        for i, (name, host, snap, probe) in enumerate(rows):
+            self.server(name, host=host)
+            rules.append([host.replace(".", r"\.") + r" .*vpn-status$", 0 if snap else 255, snap or ""])
+            self.put(self.conf + "/" + name + ".last-ip", host + "\n")
+            self.put(self.conf + "/" + name + ".probe", "PORT\twireguard\tudp\t51820\n")
+            if probe is not None: self.put(self.fake + "/probe." + host, probe)
+        self.ssh(rules + [["vpn-probe-info", 0, "WG_SERVER\tAAAA\n"]])
+
+    def probe(self, **ports):
+        """ports: ssh, openvpn, wireguard as "ok:MS", "none" or "refused" -> the app's rows"""
+        out = "NETWORK\tWi-Fi\n"
+        for vpn, proto, port in (("ssh", "tcp", 22), ("openvpn", "tcp", 443), ("wireguard", "udp", 51820)):
+            v = ports.get(vpn)
+            if v is None: continue
+            out += "PROBE\t%s\t%s\t%d\t%s\n" % (vpn, proto, port, v.replace(":", "\t"))
+        return out
+
+    def test_the_overview_of_every_server(self):
+        self.servers(("tokyo", "203.0.113.1", self.snap(ovpn=2, wg=1), None), ("osaka", "203.0.113.5", self.snap(ovpn=0, wg=1, cpu=40, today=(5 * self.G, self.G)), None))
+        rc, out = self.run_cli("overview", "--no-reach", "--no-allowance"); self.assertEqual(rc, 0, out)
+        self.assertEqual(out.splitlines()[0], "4 devices online (osaka 1, tokyo 3); today down 3.0 GB, up 6.0 GB")
+        self.assertIn("  tokyo  3 online · CPU 7%, RAM 45% · today down 2.0 GB, up 1.0 GB", out); self.assertIn("  osaka  1 online · CPU 40%, RAM 45% · today down 1.0 GB, up 5.0 GB", out)
+        self.assertNotIn("Best right now", out); self.assertEqual(self.log("app"), [])
+        doc = self.json_of("overview", "--no-reach", "--no-allowance", "tokyo")
+        r = doc["servers"][0]; self.assertEqual((doc["devices_online"], doc["best"], doc["probed"], r["name"], r["online"], r["cpu_percent"], r["memory_percent"], r["disk_percent"], r["today_up_bytes"], r["today_down_bytes"], r["reach"], r["rank"]),
+                                               (3, None, False, "tokyo", 3, 7, 45, 19, self.G, 2 * self.G, "skipped", None))
+        self.assertEqual(len(doc["servers"]), 1)
+
+    def test_a_server_that_cant_be_read_is_said(self):
+        self.servers(("tokyo", "203.0.113.1", self.snap(ovpn=1), None), ("osaka", "203.0.113.5", None, None))
+        rc, out = self.run_cli("overview", "--no-reach"); self.assertEqual(rc, 1, out)
+        self.assertIn("  osaka  can't be read over SSH", out); self.assertIn("  tokyo  1 online", out)
+        code, o, e = self.run_cli("overview", "--no-reach", "--json", split=True); self.assertEqual(code, 1); doc = json.loads(o)
+        self.assertEqual([(r["name"], r["online"], r["error"]) for r in doc["servers"]], [("osaka", None, "can't be read over SSH"), ("tokyo", 1, None)])
+
+    def test_the_allowance_of_a_server_at_a_provider(self):
+        self.on("hetzner"); self.cloud({"GET /servers/42": hz(included_traffic=20 * self.G, outgoing_traffic=5 * self.G, ingoing_traffic=1 * self.G)})
+        self.ssh([["vpn-status$", 0, self.snap(ovpn=1)]])
+        rc, out = self.run_cli("overview", "--no-reach"); self.assertEqual(rc, 0, out); self.assertIn(" · 25% of 20 GB", out)
+        r = self.json_of("overview", "--no-reach", "tokyo")["servers"][0]; self.assertEqual((r["month_allowance_gb"], r["month_used_bytes"], r["month_percent"]), (20, 5 * self.G, 25))
+        self.assertTokenSafe("hetzner")
+        n = len(self.calls()); rc, out = self.run_cli("overview", "--no-reach", "--no-allowance"); self.assertEqual(rc, 0, out); self.assertNotIn("% of", out); self.assertEqual(len(self.calls()), n)
+        self.cloud({"GET /servers/42": {"status": 401, "body": {}}}); rc, out = self.run_cli("overview", "--no-reach"); self.assertEqual(rc, 0, out); self.assertNotIn("% of", out)
+
+    @MAC_ONLY
+    def test_the_best_server_by_the_apps_rule(self):
+        everything = self.probe(ssh="ok:30", openvpn="ok:60", wireguard="ok:62")
+        self.servers(("tokyo", "203.0.113.1", self.snap(ovpn=1), everything),
+                     ("osaka", "203.0.113.5", self.snap(wg=1), self.probe(ssh="ok:10", openvpn="ok:20", wireguard="none")),         # quicker, but a VPN is blocked
+                     ("sydney", "203.0.113.9", self.snap(), self.probe(ssh="none", openvpn="none", wireguard="none")),                 # nothing answers
+                     ("lima", "203.0.113.11", self.snap(), self.probe(ssh="ok:5")))                                                    # up, but no VPN answers
+        app = self.app()
+        rc, out = self.run_cli("best", more=app); self.assertEqual(rc, 0, out); self.assertEqual(out, "Best right now: tokyo (60 ms, all ports open)\n")
+        doc = json.loads(self.run_cli("best", "--json", more=app)[1])
+        self.assertEqual([(r["name"], r["rank"], r["best"], r["reachable"], r["open_vpns"], r["blocked"], r["latency_ms"]) for r in doc["servers"]],
+                         [("tokyo", 1, True, True, 2, 0, 60), ("osaka", 2, False, True, 1, 1, 20), ("lima", 3, False, True, 0, 0, 5), ("sydney", 4, False, False, 0, 0, None)])
+        self.assertEqual(doc["best"], "tokyo"); self.assertEqual(doc["servers"][1]["detail"], "20 ms, 1 port blocked"); self.assertEqual(doc["servers"][3]["detail"], "unreachable from this network")
+        # a VPN stopped on purpose isn't blocked: then the quicker one is the best
+        self.servers(("tokyo", "203.0.113.1", self.snap(ovpn=1), everything),
+                     ("osaka", "203.0.113.5", self.snap(wg=1, services=""), self.probe(ssh="ok:10", openvpn="ok:20", wireguard="none")))
+        self.ssh([["203\\.0\\.113\\.5 .*vpn-status$", 0, self.snap().replace("SERVICE\twireguard\tactive", "SERVICE\twireguard\tinactive")], ["203\\.0\\.113\\.1 .*vpn-status$", 0, self.snap()], ["vpn-probe-info", 0, "WG_SERVER\tAAAA\n"]])
+        doc = json.loads(self.run_cli("best", "--json", more=app)[1]); self.assertEqual((doc["best"], doc["servers"][0]["stopped"], doc["servers"][0]["blocked"]), ("osaka", ["wireguard"], 0))
+        # the names given are the only ones asked; the ports and keys were asked of each server, the handshakes sent to its address
+        n = len(self.log("app")); rc, out = self.run_cli("best", "tokyo", more=app); self.assertEqual(rc, 0, out); self.assertEqual(out, "Best right now: tokyo (60 ms, all ports open)\n"); self.assertEqual(len(self.log("app")), n + 1)
+        self.assertEqual(self.log("app")[-1].split("\t")[:3], ["--probe", "203.0.113.1", self.conf + "/tokyo.probe"])
+
+    @MAC_ONLY
+    def test_the_overview_with_the_best_marked(self):
+        self.servers(("tokyo", "203.0.113.1", self.snap(ovpn=1), self.probe(ssh="ok:30", openvpn="ok:60")), ("osaka", "203.0.113.5", self.snap(wg=2), self.probe(ssh="ok:10", wireguard="ok:20")))
+        rc, out = self.run_cli("overview", "--no-allowance", more=self.app()); self.assertEqual(rc, 0, out)
+        self.assertEqual(out.splitlines()[:2], ["3 devices online (osaka 2, tokyo 1); today down 4.0 GB, up 2.0 GB", "Best right now: osaka (20 ms, all ports open)"])
+        self.assertIn("  osaka (fastest) 20 ms, all ports open · 2 online", out); self.assertIn("  tokyo           60 ms, all ports open · 1 online", out)
+
+    @MAC_ONLY
+    def test_a_server_that_cant_be_probed(self):
+        self.servers(("tokyo", "203.0.113.1", self.snap(ovpn=1), self.probe(ssh="ok:30", openvpn="ok:60")), ("osaka", "203.0.113.5", self.snap(), None))
+        os.remove(self.conf + "/osaka.probe")
+        self.ssh([["203\\.0\\.113\\.5 .*vpn-status$", 0, self.snap()], ["203\\.0\\.113\\.1 .*vpn-status$", 0, self.snap(ovpn=1)], ["vpn-probe-info", 1, ""]])
+        rc, out = self.run_cli("overview", "--no-allowance", more=self.app()); self.assertEqual(rc, 0, out)
+        self.assertIn("  osaka           not probed: couldn't be asked for its ports (vpn-sync probe-info osaka) · 0 online", out); self.assertIn("  tokyo (fastest) 60 ms", out)
+
+    @MAC_ONLY
+    def test_nothing_answers(self):
+        self.servers(("tokyo", "203.0.113.1", self.snap(), self.probe(ssh="none", wireguard="none")))
+        rc, out = self.run_cli("best", more=self.app()); self.assertEqual(rc, 1); self.assertEqual(out, "No server answers from this network\n")
+        rc, o, e = self.run_cli("best", "--json", more=self.app(), split=True); self.assertEqual(rc, 1); self.assertIsNone(json.loads(o)["best"])
+
+    def test_without_the_mac_app(self):
+        self.servers(("tokyo", "203.0.113.1", self.snap(ovpn=1), None))
+        rc, out = self.run_cli("best"); self.assertEqual(rc, 1); self.assertIn("needs the Mac app", out); self.assertEqual(self.log("ssh"), [])
+        rc, out = self.run_cli("overview", "--no-allowance"); self.assertEqual(rc, 0, out); self.assertIn("  tokyo  not probed: needs the Mac app", out); self.assertNotIn("Best right now", out)
+
+    def test_the_words_are_checked(self):
+        self.servers(("tokyo", "203.0.113.1", self.snap(), None))
+        for args in (("overview", "--often"), ("best", "--no-reach"), ("best", "--no-allowance"), ("overview", "nobody"), ("best", "nobody"), ("overview", "x;touch ran"), ("best", "-x")):
+            rc, out = self.run_cli(*args); self.assertEqual(rc, 1, args); self.assertEqual(self.log("ssh"), [], args)
+
+
 class Upkeep(Calls):
     def test_status_and_check(self):
         text = "REBOOT\t1\nSECURITY\t2\nUPTIME\t99\nUPDATE\txray\tXray\t26.1\t26.2\t1\nUPDATE\tsing-box\tsing-box\t1.1\t1.1\t0\n"
@@ -4408,7 +4521,7 @@ class Taken(CLI_):
         f, d = self.samples()
         word = {"<ADDRESS>": "203.0.113.9", "<DAY>": "2027-01-31", "<DEVICE>": "tv", "<FILE>": f, "<HOST>": "203.0.113.5", "<HOURS>": "1-5 07:00-22:00", "<ID>": "hysteria2",
                 "<IP>": "203.0.113.9", "<NAME>": "mine", "<NAMES>": "tv9", "<NEW>": "kyoto", "<OTHER_SERVER>": "osaka", "<PERSON>": "Alex", "<PORT>": "1194", "<TEXT>": "Desk", "<REGION>": "ap-northeast-1a", "<SIZE>": "nano_3_0",
-                "<VPN>": "openvpn", "SERVER": "tokyo", "DEVICE": "tv", "[FROM-TO]": "20000-30000", "[N]": "5", "[DEVICE]": "guest-3", "[NAME_THERE]": "tv", "[PORT]": "1194", "[REASON]": "manual", "[SIZE]": "1GB",
+                "<VPN>": "openvpn", "SERVER": "tokyo", "DEVICE": "tv", "[FROM-TO]": "20000-30000", "[N]": "5", "[DEVICE]": "guest-3", "[SERVER]": "tokyo", "[NAME_THERE]": "tv", "[PORT]": "1194", "[REASON]": "manual", "[SIZE]": "1GB",
                 "[tcp|udp]": "udp", "[VPN]": "openvpn", "[DOMAIN]": "example.com"}
         value = {"SIZE": "1GB", "PORT": "1194", "NAME": "tv", "N": "3", "1-7": "1", "MBIT": "5", "FILE": f, "DIR": d, "HOST": "203.0.113.5", "SERVERS": "osaka", "SECONDS": "5",
                  "SERVER": "osaka", "IP": "10.0.0.5", "PORTS": "udp 9000", "REGION": "ap-northeast-1", "UNIT": "x.service", "URL": "https://example.com/x.sh", "USER": "ubuntu"}
@@ -4517,6 +4630,8 @@ class MacApp(unittest.TestCase):
     # A command the app never runs under its own name: what it has in its place (a pattern in its sources), or None and why.
     OTHERWISE = {
         "guest-pass": (r"struct GuestPassSheet", "Guest Pass… in a device's … menu: its sheet runs the same steps, one command each (add, guest, expire, limit, label, sub invite)"),
+        "overview": (r"struct FleetSheet", "All Servers Overview… in the Tools menu: the same list, from the same snapshots"),
+        "best": (r'String\(localized: "Best Server Now"\)', "Best Server Now in the overview; the same rule, ServerRank.rank"),
         "tui": (r"exec '.*' tui", "Tools → Open Menus in Terminal starts it"),
         "app": (r'Button\("Quit"\) \{ NSApp\.terminate\(nil\) \}', "it is the app: its Quit, and Open VPN Sync in the menu bar"),
         "web": (r"struct MenuBarPanel", "localhost web dashboard for Linux/terminal users; Mac users have the native app"),
@@ -4536,6 +4651,8 @@ class MacApp(unittest.TestCase):
         "--cap": (r'"--down", a\.down, "--up", a\.up', "a device's settings → Speed cap (the Guest Pass sheet has no field for it: the command sets it in the same step)"),
         "--label": (r'\["label", server, device, ServerText\.clean', "the label field of the Guest Pass sheet"),
         "--limit": (r"UsageLimit\(daily: 0, monthly: Int64\(capGB\)", "the Guest Pass sheet's monthly cap, in GB"),
+        "--no-reach": (r"struct FleetSheet", "the overview probes when it is opened and from Probe All: it has no switch for it"),
+        "--no-allowance": (r"struct FleetSheet", "the app shows the allowance it has already read; it asks the providers on its own"),
         "--import": (r"func importOnThisMac", "a device's menu → Import … Profile on This Mac"),
         "--no-apps": (r'env\["VPNSYNC_NO_APPS"\]', "Settings → General"),
         "--no-snapshot": (r'env\["VPNSYNC_NO_SNAPSHOT"\]', "Settings → General"),
