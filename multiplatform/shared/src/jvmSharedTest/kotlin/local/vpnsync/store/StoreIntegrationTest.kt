@@ -20,7 +20,7 @@ import org.junit.Before
 
 /**
  * The store over real SSH, against the sshd containers multiplatform/scripts/ssh-test.sh starts (VPNSYNC_SSH_TEST=1):
- * a server through its jump server, a pin that doesn't match, a server added by hand that has no server tools.
+ * a server through its jump server, a pin that doesn't match, a server added by hand that has no server tools (it is saved, and says it needs setting up).
  * Skipped otherwise.
  */
 class StoreIntegrationTest {
@@ -68,8 +68,11 @@ class StoreIntegrationTest {
         val offer = s.addServerByHand("bare", env("VPNSYNC_SSH_HOST"), env("VPNSYNC_SSH_PORT").toInt(), env("VPNSYNC_SSH_USER"), pem)
         assertEquals(env("VPNSYNC_SSH_HOSTKEY_FP"), offer.fingerprint)
         assertTrue(s.servers.isEmpty())
-        val e = assertFailsWith<StoreError.Failed> { s.acceptHostKey(offer) }
-        assertEquals("bare doesn't have VPN Sync's server tools. Set them up from a Mac, or with vpn-sync server install on Linux.", e.message)
-        assertTrue(s.servers.isEmpty() && s.platform.secrets.get("key.bare") == null, "nothing saved")
+        // saved all the same: Set Up This Server puts the tools on it
+        val added = s.addServer(offer)
+        quiet(s)
+        assertTrue(added.needsSetUp)
+        assertEquals(listOf("bare"), s.servers.map { it.name })
+        assertEquals(pem, s.platform.secrets.get("key.bare"))
     }
 }

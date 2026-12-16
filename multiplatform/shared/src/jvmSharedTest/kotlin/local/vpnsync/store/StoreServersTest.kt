@@ -137,13 +137,23 @@ class StoreServersTest : StoreTest() {
         assertFailsWith<StoreError.Failed> { s.addServerByHand("Home", "198.51.100.10", 22, "root", TestKeys.clientPEM) }
     }
 
-    @Test fun addingByHandWithoutTheToolsSaysSoAndSavesNothing() = storeTest {
+    @Test fun addingByHandWithoutTheToolsSavesItAndSaysItNeedsSettingUp() = storeTest {
         val s = store()
         connector.answers["vpn-update"] = ok("", 1, "sudo: /usr/local/sbin/vpn-update: command not found\n")
         val offer = s.addServerByHand("Bare", "198.51.100.9", 22, "ubuntu", TestKeys.clientPEM)
-        val e = assertFailsWith<StoreError.Failed> { s.acceptHostKey(offer) }
-        check("what to do", e.message, "Bare doesn't have VPN Sync's server tools. Set them up from a Mac, or with vpn-sync server install on Linux.")
-        check("nothing saved", listOf(s.servers.isEmpty(), secrets.isEmpty()), listOf(true, true))
+        val added = s.addServer(offer)
+        check("what to do next", added, AddedServer("Added Bare. VPN Sync's server tools aren't on it yet: set it up next.", true))
+        check("saved, with its key", listOf(s.servers.map { it.name }, secrets["key.Bare"]), listOf(listOf("Bare"), TestKeys.clientPEM))
+        s.remove("Bare")
+        // (root's shell says it another way)
+        connector.answers.clear()
+        connector.answers["vpn-update"] = ok("", 127, "bash: /usr/local/sbin/vpn-update: No such file or directory\n")
+        check("as root", s.addServer(offer).needsSetUp, true)
+        s.remove("Bare")
+        connector.answers.clear()
+        connector.answers["vpn-update"] = ok("TOOLS\t1.8.0\n")
+        check("a server with them isn't sent to set up", s.addServer(offer), AddedServer("Added Bare.", false))
+        s.remove("Bare")
 
         connector.answers.clear()
         connector.answers["vpn-update"] = ok("", 1, "sudo: a password is required\n")
