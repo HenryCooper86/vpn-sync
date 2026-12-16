@@ -21040,12 +21040,12 @@
         }
       }
     },
-    "This tightens the permissions on the server's secret files, turns off MPTCP in the kernel (no VPN here needs it), and turns off SSH password login, but only if a key login exists. Nothing else changes.": {
+    "This tightens the permissions on the server's secret files, turns off MPTCP in the kernel (no VPN here needs it; Reality and the add-ons may restart for a moment), and turns off SSH password login, but only if a key login exists. Nothing else changes.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这会收紧服务器上机密文件的权限，在内核中关闭 MPTCP（这里没有 VPN 需要它），并关闭 SSH 密码登录，但只在已有密钥登录时才关闭。其他都不变。"
+            "value": "这会收紧服务器上机密文件的权限，在内核中关闭 MPTCP（这里没有 VPN 需要它；Reality 和附加组件可能会短暂重启），并关闭 SSH 密码登录，但只在已有密钥登录时才关闭。其他都不变。"
           }
         }
       }

@@ -626,6 +626,20 @@ urgent() {
 # themselves. Nothing VPN Sync sets up needs it
 MPTCP_SYSCTL=${VPNSYNC_MPTCP_SYSCTL:-/proc/sys/net/mptcp/enabled}
 mptcp_open() { [[ "$(cat "$MPTCP_SYSCTL" 2>/dev/null)" == 1 ]]; }
+# mptcp_listeners: "PID PROGRAM" of what listens with MPTCP now. Turning it off in the kernel changes no socket that's
+# open already: the program has to be started again
+mptcp_listeners() { # (no -t: that adds the ordinary TCP ones)
+	ss -HMlnp 2>/dev/null | awk '{ p="-"; n="-"; if (match($0, /pid=[0-9]+/)) p=substr($0, RSTART+4, RLENGTH-4)
+		if (match($0, /\(\("[^"]+"/)) n=substr($0, RSTART+3, RLENGTH-4); print p, n }' | sort -u
+}
+# mptcp_units: the services of VPN Sync's among them (xray, the add-ons), to start again
+mptcp_units() {
+	local p u
+	while read -r p _; do
+		if [[ "$p" == - ]]; then u=xray.service; else u=$(sed -n 's|.*/\([^/]*\.service\).*|\1|p' "${VPNSYNC_PROC:-/proc}/$p/cgroup" 2>/dev/null | head -n 1); fi
+		case "$u" in xray.service|vpnsync-*.service|AdGuardHome.service) echo "$u" ;; esac
+	done < <(mptcp_listeners) | sort -u
+}
 
 # xray_download DIR: Xray's newest release, checked against the release's SHA-256 and unpacked in DIR/x.
 # Prints the tag.

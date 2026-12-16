@@ -145,7 +145,8 @@ no VPN here needs: through it a flaw of December 2026 (CVE-2026-98432) could giv
 older Xray.
 
 **Apply Safe Hardening** (it asks first; `--harden` on the command line) does three things: it makes the files that
-hold secrets readable by root alone, it turns MPTCP off in the kernel, and it turns off SSH password logins, but only
+hold secrets readable by root alone, it turns MPTCP off in the kernel (what still listened
+with it restarts for a moment), and it turns off SSH password logins, but only
 when a key login is set up, and then it checks that sshd took the change. It leaves folders, the sing-box add-ons' files (which their group reads),
 firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes the SSH and the MPTCP setting away again.
 

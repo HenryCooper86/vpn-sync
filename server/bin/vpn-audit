@@ -63,11 +63,16 @@ too_open() { local m; m=$(mode "$2"); (( (8#$m & $1) != 0 )); }
 if [[ $harden -eq 1 && $EUID -eq 0 ]]; then
 	while read -r f; do [[ -z "$f" ]] || ! too_open 077 "$f" || chmod go-rwx "$f" 2>/dev/null || true; done < <(root_only)
 	while read -r f; do [[ -z "$f" ]] || ! too_open 007 "$f" || chmod o-rwx "$f" 2>/dev/null || true; done < <(group_only)
-	# MPTCP off, now and after a restart. What listens with it goes on with plain TCP once it's started again
+	# MPTCP off, now and after a restart
 	if mptcp_open; then
+		mkdir -p "${MPTCP_CONF%/*}"
 		printf '# VPN Sync (vpn-audit --harden): CVE-2026-98432. Nothing it sets up needs MPTCP\nnet.mptcp.enabled = 0\n' > "$MPTCP_CONF"
 		chmod 644 "$MPTCP_CONF"
 		sysctl -q -p "$MPTCP_CONF" >/dev/null 2>&1 || { echo 0 > "$MPTCP_SYSCTL"; } 2>/dev/null || true
+	fi
+	# what listens with it already goes on doing so until it's started again, and then uses plain TCP
+	if ! mptcp_open; then
+		for u in $(mptcp_units); do timeout 60 systemctl restart "$u" >/dev/null 2>&1 || true; done
 	fi
 	# Only disable SSH password auth if at least one authorized_keys file has a key
 	has_key=0
@@ -214,10 +219,13 @@ if have_reality; then
 	v=$(timeout 20 "$XRAY_BIN" version 2>/dev/null | awk 'NR==1 && $1=="Xray" { print $2 }' || true)
 	! urgent xray "$v" || old_xray=$v
 fi
+still=$(mptcp_listeners | awk '{ print $2 }' | sort -u | paste -sd, - | sed 's/,/, /g')
 if [[ -n "$old_xray" ]] && mptcp_open; then
 	emit fail mptcp "Xray $old_xray listens with MPTCP, by which a flaw in the Linux kernel (CVE-2026-98432) can give a stranger root: update Xray, install the security updates and restart"
 elif mptcp_open; then
 	emit warn mptcp "MPTCP is on in the kernel and no VPN needs it (CVE-2026-98432): hardening turns it off"
+elif [[ -n "$still" ]]; then
+	emit fail mptcp "MPTCP is off in the kernel, but what was started before still listens with it (${still/#-/a program}; CVE-2026-98432): restart the server"
 else
 	emit ok mptcp "MPTCP is off in the kernel"
 fi

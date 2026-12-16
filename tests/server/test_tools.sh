@@ -570,7 +570,7 @@ echo 'Include /etc/ssh/sshd_config.d/*.conf' > /etc/ssh/sshd_config; rm /etc/ssh
 ok "settings sshd won't take: none of ours" "$(vpn-audit --harden | awk -F'\t' '$3=="ssh_harden" {print $2}'),$(ls /etc/ssh/sshd_config.d | grep -c vpnsync)" "warn,0"
 rm -f /etc/ssh/sshd_config.d/10-x.conf /usr/local/bin/sshd
 # Reality's port and site, and the kernel's MPTCP
-cp -a /usr/local/etc/xray /run/xray.was; X=/usr/local/etc/xray; echo '"reality"' > $X/config.json; export VPNSYNC_MPTCP_SYSCTL=/run/mptcp; echo 1 > /run/mptcp
+cp -a /usr/local/etc/xray /run/xray.was; X=/usr/local/etc/xray; echo '"reality"' > $X/config.json; export VPNSYNC_MPTCP_SYSCTL=/run/mptcp; echo 1 > /run/mptcp; mv /usr/local/bin/ss /run/ss.was
 xver() { printf '#!/bin/sh\necho "Xray %s (Xray)"\n' "$1" | bin xray; }
 look() { vpn-audit | awk -F'\t' '$3 ~ /^(reality_|mptcp)/ {print $3 " " $2}' | paste -sd,; }
 printf 'port 8443\nsni www.icloud.com\npublic k\nshortid s\n' > $X/vpn-sync-keys; xver 26.10.21
@@ -579,6 +579,16 @@ printf 'port 443\nsni www.microsoft.com\npublic k\nshortid s\n' > $X/vpn-sync-ke
 echo '#!/bin/sh' | bin sysctl; mkdir -p /etc/sysctl.d; vpn-audit --harden >/dev/null; printf '#!/bin/sh\necho 0 > /run/mptcp\n' | bin sysctl; echo 1 > /run/mptcp
 vpn-audit --harden >/dev/null; ok "--harden turns MPTCP off, now and from then on" "$(look | cut -d, -f3),$(grep -c '^net.mptcp.enabled = 0' /etc/sysctl.d/60-vpnsync-mptcp.conf)" "mptcp ok,1"
 xver 26.10.21; ok "an old Xray is no danger then" "$(look | cut -d, -f3)" "mptcp ok"
+# (a socket from before keeps MPTCP until its program is started again)
+cat > /run/listens <<'E'
+LISTEN 0 4096 *:443 *:* users:(("xray",pid=71,fd=3))
+LISTEN 0 4096 *:99 *:* users:(("other",pid=72,fd=3))
+E
+printf '#!/bin/sh\ncase "$1" in -HMlnp) cat /run/listens ;; *) exec /usr/bin/ss "$@" ;; esac\n' | bin ss; mkdir -p /run/p/71 /run/p/72; echo '0::/system.slice/xray.service' > /run/p/71/cgroup; echo '0::/system.slice/other.service' > /run/p/72/cgroup
+ok "what still listens with it is said" "$(vpn-audit | grep -P '\tmptcp\t' | cut -f2,4 | cut -d: -f1)" "fail	MPTCP is off in the kernel, but what was started before still listens with it (other, xray; CVE-2026-98432)"
+mv /usr/local/bin/systemctl /run/systemctl.was; printf '#!/bin/sh\necho "$*" >> /run/asked\nsed -i /xray/d /run/listens\n' | bin systemctl; : > /run/asked
+VPNSYNC_PROC=/run/p vpn-audit --harden > /run/o; ok "--harden starts ours again, and nothing else" "$(grep -c 'restart xray.service' /run/asked),$(grep -c other /run/asked),$(grep -c 'with it (other;' /run/o)" "1,0,1"
+mv /run/ss.was /usr/local/bin/ss; rm -rf /run/listens /run/p /run/asked /run/o; mv /run/systemctl.was /usr/local/bin/systemctl
 u() { ( set +u; . $L/common.sh; urgent "$1" "$2" && echo urgent || echo no ); }
 ok "which versions can't wait" "$(u xray 26.10.21),$(u xray 26.10.31),$(u xray 26.11.9),$(u xray 25.12.8),$(u xray ''),$(u xray -),$(u sing-box 1.0.0)" "urgent,no,no,urgent,no,no,no"
 rm -rf $X /etc/sysctl.d/60-vpnsync-mptcp.conf /usr/local/bin/sysctl /usr/local/bin/xray /run/mptcp; mv /run/xray.was $X; unset VPNSYNC_MPTCP_SYSCTL

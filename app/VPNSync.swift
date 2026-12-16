@@ -328,6 +328,8 @@ final class Model: ObservableObject {
     /// The overage guard on each server itself (Allowance.swift); none: not read yet, or its tools are too old.
     @Published var guards: [String: ServerGuard] = [:]
     @Published var guardErrors: [String: String] = [:]
+    /// Servers whose tools don't have the guard yet (before 1.12.0)
+    @Published var guardTooOld: Set<String> = []
     @Published var guardChanging: Set<String> = []
     var resettingConnections = false
     /// The kind of network the Mac is on (Reach.swift): a change of it is what resets the shared connections.

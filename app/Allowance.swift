@@ -41,14 +41,22 @@ extension Model {
     /// The overage guard is the server's own (vpn-sync guard). With each reading the server is told what the provider
     /// says is used. A server whose tools are too old for it is still guarded from here, as before 1.12.0.
     private func followGuard(_ s: String, _ a: DataAllowance) async {
-        if upkeep(s)?.toolsState == .older { await enforceOverageGuard(s, a); return }
         if guards[s] == nil { await readGuard(s) }
-        guard let g = guards[s], !guardChanging.contains(s) else { if guards[s] == nil { await enforceOverageGuard(s, a) }; return }
-        // who had it on in this app has it on the server from now on, once for each server
         let moved = "overageGuardMoved.\(s)", d = UserDefaults.standard
+        // (only for tools that are too old: one that didn't answer just now may have its own on, or have it off on purpose)
+        guard let g = guards[s] else { if guardTooOld.contains(s), !d.bool(forKey: moved) { await enforceOverageGuard(s, a) }; return }
+        guard !guardChanging.contains(s) else { return }
+        // who had it on in this app has it on the server from now on, once for each server
         if d.bool(forKey: "overageGuard"), !d.bool(forKey: moved) {
+            // who was paused from here this month and has internet again was resumed by hand: that stays so there too
+            await refreshUsage(s)
+            let resumed = OverageGuard.paused(in: d.stringArray(forKey: "overageGuardPaused.\(s)") ?? [], month: a.monthKey)
+                .filter { usageByServer[s]?.paused[$0] == nil }.sorted()
             if !g.on { await setGuard(s, on: true) }
-            if guards[s]?.on == true { d.set(true, forKey: moved) }
+            guard guards[s]?.on == true else { return }
+            d.set(true, forKey: moved)
+            for device in resumed where usageByServer[s]?.paused[device]?.reason == "overage" { _ = await runCLI(["resume", s, device], quiet: true) }
+            if !resumed.isEmpty { await refreshUsage(s) }
         } else if g.on {
             let (code, _) = await runCLI(["guard", s, "used", String(a.used)], quiet: true)
             if code == 0 { await readGuard(s) }
@@ -57,8 +65,9 @@ extension Model {
 
     func readGuard(_ s: String) async {
         let (code, out) = await runCLI(["guard", s, "status", "--json"], quiet: true)
-        guard servers.contains(s), code == 0, let g = ServerGuard.parseJSON(out) else { return }
-        guards[s] = g
+        guard servers.contains(s) else { return }
+        if code == 0, let g = ServerGuard.parseJSON(out) { guards[s] = g; guardTooOld.remove(s) }
+        else if out.contains("tools are too old") { guards[s] = nil; guardTooOld.insert(s) }
     }
 
     /// On: with the allowance as it was read here, and the pinned devices as those it never pauses (the command knows them).
@@ -237,7 +246,7 @@ struct AllowanceCard: View {
                 }
             }
             if let e = m.guardErrors[server] { Text(e).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
-        } else {
+        } else if m.guardTooOld.contains(server) {
             Toggle("Overage guard: pause non-pinned devices at 95%", isOn: $overageGuard)
                 .font(.caption).toggleStyle(.switch).controlSize(.mini)
             Text("Pauses every device that isn't pinned, so pin your own first. They resume when the next month starts. This works while this Mac is on; with the newest server tools the server does it by itself.")
