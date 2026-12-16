@@ -3833,6 +3833,17 @@
         }
       }
     },
+    "A server can message you by itself, also while this device is off: when a VPN stops working, the server restarts or gets a new IP, memory or disk passes 90%, or a device reaches its limit or last day. The messages name the server and the device, and go through the service you choose.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器可以自己给你发消息，这台设备关机时也一样：VPN 停止工作、服务器重启或换了新 IP、内存或磁盘超过 90%、设备达到上限或最后一天。消息会写明服务器和设备，并通过你选择的服务发送。"
+          }
+        }
+      }
+    },
     "A server can message you by itself, also while this iPhone is off: when a VPN stops working, the server restarts or gets a new IP, memory or disk passes 90%, or a device reaches its limit or last day. The messages name the server and the device, and go through the service you choose.": {
       "localizations": {
         "zh-Hans": {
@@ -4723,6 +4734,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "服务器密钥和设备的加密副本，可存到这台 iPhone 的“文件”或其他地方。"
+          }
+        }
+      }
+    },
+    "An encrypted copy of the server's keys and devices, to keep in a safe place.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器密钥和设备的加密副本，请存放在安全的地方。"
           }
         }
       }
@@ -10501,6 +10523,17 @@
         }
       }
     },
+    "Keep it somewhere other than this device, such as a cloud drive or another computer.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请把它存到这台设备之外的地方，例如网盘或另一台电脑。"
+          }
+        }
+      }
+    },
     "Keep of each server": {
       "localizations": {
         "zh-Hans": {
@@ -10537,6 +10570,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存在服务器上，仅 root 可读。"
+          }
+        }
+      }
+    },
+    "Kept on the server, readable by root. It's not kept on this device and can't be shown again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存在服务器上，仅 root 可读。不会保存在这台设备上，也无法再次显示。"
           }
         }
       }
@@ -11639,6 +11683,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "消息语言"
+          }
+        }
+      }
+    },
+    "Messages you when something goes wrong, also while this device is off.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出问题时给你发消息，这台设备关机时也一样。"
           }
         }
       }
@@ -20592,6 +20647,17 @@
         }
       }
     },
+    "The server does this by itself, also while this device is off. Devices you keep are never paused; the others resume when the next month starts.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这由服务器自己完成，这台设备关机时也一样。你保留的设备永远不会被暂停；其他设备在下个月开始时恢复。"
+          }
+        }
+      }
+    },
     "The server does this by itself, also while this iPhone is off. Devices you keep are never paused; the others resume when the next month starts.": {
       "localizations": {
         "zh-Hans": {
@@ -20932,6 +20998,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "系统密钥环没有响应。"
+          }
+        }
+      }
+    },
+    "The token goes to %@ and is kept there, readable by root. It's not kept on this device and can't be shown again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "令牌会发到 %@ 并保存在那里，仅 root 可读。不会保存在这台设备上，也无法再次显示。"
           }
         }
       }
@@ -23716,6 +23793,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有静态 IP 的话，服务器启动时会换一个新地址。动态 DNS 会把 %@ 指向新地址，配置文件里用这个域名的设备会自动跟上。"
+          }
+        }
+      }
+    },
+    "Without this passphrase the file is of no use: nobody can open it, and it can't be found out. Write it down somewhere else too. It isn't kept on this device or on %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有这个口令，文件就毫无用处：任何人都打不开它，也无法找回口令。请在别处也记下来。口令不会保存在这台设备或 %@ 上。"
           }
         }
       }

@@ -53,7 +53,7 @@ fun Store.removeToken(p: CloudProvider) {
 }
 
 internal fun Store.forgetCloud(name: String) {
-    instances.remove(name); allowances.remove(name); allowanceErrors.remove(name)
+    instances.remove(name); allowances.remove(name); allowanceErrors.remove(name); guards.remove(name); guardNotes.remove(name)
 }
 
 /** Where the server runs, when it is known: Hetzner, DigitalOcean or Vultr by its provider and id, Lightsail by its region. */
@@ -101,6 +101,7 @@ suspend fun Store.refreshAllowance(name: String): Unit = withContext(main) {
     if (demo) {
         allowances[name] = DataAllowance(2048.0, 640_000_000_000, 760_000_000_000, 2_100_000_000,
             DataAllowance.month(clock()).second, updated = clock())
+        followGuard(name, allowances[name]!!)
         return@withContext
     }
     val label = providerLabel(name)
@@ -119,7 +120,7 @@ suspend fun Store.refreshAllowance(name: String): Unit = withContext(main) {
         // never "Reading…" forever: give up after 40 seconds and say so
         val a = try { withTimeout(40.seconds) { withContext(io) { c.allowance(clock()) } } }
                 catch (_: TimeoutCancellationException) { throw StoreError.Failed(tr("%@ didn't answer within 40 seconds.", label)) }
-        if (a != null) allowances[name] = a
+        if (a != null) { allowances[name] = a; followGuard(name, a) }
         else if (c.provider == CloudProvider.lightsail) allowanceErrors[name] = tr("Lightsail didn't report a data allowance for the instance %@.", instance)
         else allowanceErrors[name] = tr("%@ didn't report a data allowance for this server.", label)
     } catch (e: CancellationException) {

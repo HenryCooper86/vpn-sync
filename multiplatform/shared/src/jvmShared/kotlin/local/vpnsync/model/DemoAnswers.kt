@@ -16,11 +16,23 @@ object DemoAnswers {
     private val secured = mutableSetOf<String>()
     private val coverSite = mutableMapOf<String, String>()                           // server: the site Reality is set to
     private var demoFlip = false
+    private val hardened = mutableSetOf<String>()                                    // vpn-audit --harden was run here
+    private class Alerts(var kind: String = "", var beat: String? = null)              // only what's shown: never an address or a token
+    private val alerts = mutableMapOf<String, Alerts>()
+    private val ddns = mutableMapOf<String, Pair<String, String>>()                  // server: provider, name
+    private class Guard(var allowance: Long, var counts: String, var used: Long, var kept: List<String>)
+    private val guards = mutableMapOf<String, Guard>()
+
+    /** The server whose tools are made too old for the care that came with 1.12.0 (the others answer it). */
+    const val oldTools = "Oregon"
+    /** The first server's backup, as the server would send it: a tar.gz that starts with its manifest (made up). */
+    private const val backup = "H4sICKANImsC/3BsYWluLnRnegDt00EOgjAQQNGuOUUvAJnW0upxCNRAgoUAen4J7nQtRv1vM8nMcvIvVerOcV7UG8nKO7fN1fNcj14ZV1oXgrhtH0qxSovawXVeqklr9afqKVZLbLQV63Njc+OzmJpx6NKizelYlKYwIkXImnjr6qjHdkgxU/gRj7fO6qP9y0v/ByP0v4c29v1AzwAAAAAAAAAAAAAAAF/rDuUHlhsAKAAA"
 
     /** Forgets what was switched on while the app ran (for tests, and for leaving the demo). */
     fun reset() {
         secondPort.clear(); secondPort["Frankfurt"] = SSHPort.usual
         invites.clear(); said.clear(); updated.clear(); secured.clear(); coverSite.clear(); demoFlip = false
+        hardened.clear(); alerts.clear(); ddns.clear(); guards.clear()
     }
 
     /** [now]: the demo's clock (the store's, so a test can fix it). */
@@ -38,7 +50,67 @@ object DemoAnswers {
         val ssh = words("vpn-ssh-port")
         val rekey = words("vpn-rekey")
         val reality = words("vpn-reality")
-        if (command.contains("vpn-export-profiles --list")) lines = DemoData.deviceList(name)
+        val notify = words("vpn-notify")
+        val dyn = words("vpn-ddns")
+        val guard = words("vpn-usage guard")
+        if (name == oldTools) {
+            val tool = listOf("vpn-audit", "vpn-notify", "vpn-ddns", "vpn-backup", "vpn-usage guard").firstOrNull { command.contains(it) }
+            if (tool != null) return CommandResult(if (tool == "vpn-usage guard") 64 else 127, ByteArray(0),
+                if (tool == "vpn-usage guard") "usage: vpn-usage report | pause | resume" else "bash: $tool: command not found")
+        }
+        if (command.contains("vpn-backup create")) return CommandResult(0, java.util.Base64.getDecoder().decode(backup), "")
+        else if (command.contains("vpn-audit")) {
+            if (command.contains("--harden")) hardened += name
+            val fixed = name in hardened
+            lines = listOf(
+                if (fixed) Triple("ok", "ssh_password", "SSH password login is disabled (key-only)") else Triple("warn", "ssh_password", "SSH password login is enabled — disable it for key-only access"),
+                Triple("ok", "ssh_root", "SSH root login is restricted (key-only)"),
+                Triple("ok", "fail2ban", "fail2ban active (14 SSH IPs banned total)"),
+                Triple("warn", "auto_updates", "Automatic security updates are not enabled — install Security updates from Add-ons"),
+                if (fixed) Triple("ok", "file_perms", "VPN keys, tokens and passwords are readable only by root (or the service that needs them)")
+                else Triple("fail", "file_perms", "Others can read secrets: /etc/vpn-sync/notify.json (644) /var/lib/vpn-sync/usage (755)"),
+                Triple("ok", "key_age", "VPN keys age: 41d"),
+                Triple("ok", "ports", "Public TCP listening ports: 22 443 8443"),
+                Triple("warn", "reality_port", "Reality is on TCP 8443: on another port than 443 a server's IP address is blocked more easily. Moving it gives every device a new link"),
+                Triple("ok", "reality_site", "Reality looks like www.microsoft.com"),
+                if (fixed) Triple("ok", "mptcp", "MPTCP is off in the kernel") else Triple("warn", "mptcp", "MPTCP is on in the kernel and no VPN needs it (CVE-2026-98432): hardening turns it off"),
+            ).map { "AUDIT\t${it.first}\t${it.second}\t${it.third}" }
+        }
+        else if (notify != null) {
+            val sent = now.epochSecond - 600
+            val a = alerts.getOrPut(name) { Alerts() }
+            when (notify.firstOrNull()) {
+                "set" -> a.kind = try { kotlinx.serialization.json.Json.parseToJsonElement(stdin?.decodeToString() ?: "").let { (it as kotlinx.serialization.json.JsonObject)["kind"] }
+                    ?.let { (it as kotlinx.serialization.json.JsonPrimitive).content } ?: "webhook" } catch (_: Exception) { "webhook" }
+                "off" -> a.kind = ""
+                "heartbeat" ->
+                    if (notify.getOrNull(1) == "set") {
+                        val url = try { kotlinx.serialization.json.Json.parseToJsonElement(stdin?.decodeToString() ?: "").let { (it as kotlinx.serialization.json.JsonObject)["url"] }
+                            ?.let { (it as kotlinx.serialization.json.JsonPrimitive).content } } catch (_: Exception) { null }
+                        a.beat = url?.let { runCatching { java.net.URI(it).host }.getOrNull() } ?: "hc-ping.com"
+                    } else a.beat = null
+            }
+            lines = listOfNotNull(if (a.kind.isNotEmpty()) "NOTIFY\ton\t${a.kind}\t$name\t$sent\t-" else "NOTIFY\toff", a.beat?.let { "HEARTBEAT\t$it\t$sent\t-" })
+        }
+        else if (dyn != null) {
+            when (dyn.firstOrNull()) {
+                "set" -> if (dyn.size > 2) ddns[name] = dyn[1] to dyn[2]
+                "off" -> ddns.remove(name)
+            }
+            lines = listOf(ddns[name]?.let { "DDNS\ton\t${it.first}\t${it.second}\t$ip\t$ip\t${now.epochSecond}\t-" } ?: "DDNS\toff")
+        }
+        else if (guard != null) {
+            val month = ServerGuard.usedArguments(0, now).split(" ").last()
+            fun value(k: String): String? = guard.indexOf(k).takeIf { it >= 0 }?.let { guard.getOrNull(it + 1) }
+            when (guard.firstOrNull()) {
+                "on" -> guards[name] = Guard(value("--allowance")?.toLongOrNull() ?: 0, value("--counts") ?: "both", value("--used")?.toLongOrNull() ?: 0,
+                    (value("--keep") ?: "").split(",").filter { it.isNotEmpty() })
+                "used" -> guard.getOrNull(1)?.toLongOrNull()?.let { u -> guards[name]?.used = u }
+                "off" -> guards.remove(name)
+            }
+            lines = listOf(guards[name]?.let { "GUARD\ton\t${it.allowance}\t${it.counts}\t${it.used}\t$month\t${now.epochSecond}\t0\t${if (it.kept.isEmpty()) "-" else it.kept.joinToString(",")}" } ?: "GUARD\toff")
+        }
+        else if (command.contains("vpn-export-profiles --list")) lines = DemoData.deviceList(name)
         else if (command.contains("vpn-usage report")) lines = DemoData.usage(name, now)
         else if (command.contains("vpn-usage history")) lines = DemoData.history(name, command.substringAfter("vpn-usage history").split(" ").filter { it.isNotEmpty() }.map { it.replace("'", "") }, now)
         else if (sub != null) {
