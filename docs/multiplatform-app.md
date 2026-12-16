@@ -19,12 +19,25 @@ The iPhone app's set, screen for screen:
     hours, Replace Keys, Lost Device — Revoke & Re-issue, Remove.
   - Traffic: speed chart, today and this month, Other, link quality, by hour, by day, per device, Trends, Share CSV.
   - Activity: events while the app is open, and the 24-hour (3-day, 7-day) report.
+  - **Server care** (a card under Upkeep): the security audit (`vpn-audit`, each check ok, warning or problem, and
+    **Apply Safe Hardening** behind a question, `vpn-audit --harden`); the server's own alerts (`vpn-notify`: ntfy,
+    Telegram or a webhook, their language, a test, off, and a heartbeat); dynamic DNS (`vpn-ddns`: DuckDNS or
+    Cloudflare, off; the token goes over stdin, the command may take minutes, and a lost answer is read back);
+    and an encrypted backup (`vpn-backup create`, sealed here with a passphrase typed twice into the file
+    `vpn-sync backup` makes and opened again before it's handed out; Android shares or saves it, a computer saves it
+    where you pick). In the data allowance card, the **overage guard** (`vpn-usage guard`): a switch, a sheet to tick
+    the devices to keep, and the provider's own number passed on after each allowance reading while it's on.
+    Tokens, the heartbeat address and the passphrase go over stdin or stay on the device, are in no command line, log
+    or saved state, and are cleared when the sheet closes. Servers with older tools say so where the feature is.
+    Code: `model/SecurityAudit.kt`, `ServerAlerts.kt`, `DynamicDNS.kt`, `BackupFile.kt`, `BackupSeal.kt`,
+    `ServerGuard.kt`; `store/ServerCare.kt`; `ui/server/ServerCareCard.kt`, `ServerAlertsSheet.kt`, `BackupSheet.kt`,
+    `OverageGuard.kt`.
   - Guest Pass, People, Message… (on every device's page), Networks, Upkeep (updates, security updates, Update All), the second SSH port, services
     (start/stop/restart a VPN, reboot), Start/Stop Server at the cloud provider when its key or token was imported.
 - **Settings:** servers (import, add, remove), app lock, warning level, language (system, English, 中文), speeds in
   MB/s or Mbit/s, remove a provider's key or token.
 
-Not in this app, as on the iPhone: setting up a new server, add-ons, changing ports, backups, cloud accounts
+Not in this app, as on the iPhone: setting up a new server, add-ons, changing ports, restoring a backup, cloud accounts
 (the Mac app and the `vpn-sync` command do these). Siri and Shortcuts are the iPhone's own; nothing stands in for
 them here. No background notifications in the first version.
 
