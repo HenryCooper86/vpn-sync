@@ -31,9 +31,10 @@
 
 **全部服务器概览…**（**工具**，⇧⌘A，或窗口顶部的服务器菜单）显示每台服务器的在线设备、速度、CPU 和内存、流量额度，以及从这里能连通哪些端口。
 
+- 命令行里两样都有：`vpn-sync overview` 把每台服务器列出来（在线设备、CPU 和内存、今天的流量、本月的流量额度，以及 `vpn-sync reach` 的握手结果）并标出最佳的一台；`vpn-sync best` 只打印那一台，规则和**检测最佳服务器**相同：先看能否从这个网络连通，再看有没有 VPN 端口应答，被拦截的端口最少（你特意停掉的 VPN 不算被拦截），最快，最后按名字。两者都有 `--json`；没有任何服务器应答时 `best` 以状态 1 结束。它们和 `reach` 一样需要 Mac 应用的握手；`vpn-sync overview --no-reach` 不需要，但也就没有最佳服务器。应用显示的是实时看到的速度，列表里显示的是今天的流量。
 - **检测最佳服务器**会逐台试一遍，并提议切换到最快且没有被封锁的那台。在 iPhone 和 iPad 上，服务器列表会显示总速度、每台服务器的响应时间，以及一行“当前最佳”。
 - **多服务器合并链接…**（**工具**）把一台设备在每台服务器上的 Reality、Hysteria2、Shadowsocks 和 TUIC 链接放进同一个列表，方便一次粘贴，每条以服务器命名；也可以放进某台服务器的订阅里。
-- **空闲自动关机**默认关闭，在概览里选择 2、4、8 或 24 小时后才生效。任何 VPN 上都没有设备、也没有流量达到这么久时，它会停止你当前所选之外的云服务器。VPN 端口保持开放，所以再启动就一切恢复。它不会省钱：见[限制](#需要知道的限制)。
+- **空闲自动关机**默认关闭，在概览里选择 2、4、8 或 24 小时后才生效。任何 VPN 上都没有设备、也没有流量达到这么久时，它会停止你当前所选之外的云服务器。VPN 端口保持开放，所以再启动就一切恢复。它不会省钱：见[限制](#需要知道的限制)。`vpn-sync idle` 在终端或定时任务里做同样的事：见[命令行里的空闲自动关机](#命令行里的空闲自动关机)。
 
 ## 控制
 
@@ -59,6 +60,8 @@
 - 它会询问最后一天（今天、3 天、7 天或 30 天），以及你需要的话，每月的流量上限（5 到 50 GB，达到后设备暂停）。设备名为 `guest-1`、`guest-2`，依此类推。
 - 它会给出一个一次性设置链接和二维码，24 小时内有效。没有订阅时，改为显示 WireGuard 二维码。
 - **自动清理访客**（**工具 → 安全审计…**，或 `vpn-sync guest-cleanup <server> status|off|DAYS`）：访客在最后一天过后若干天被删除（应用里可选 3、7 或 30 天）。默认关闭。只有以访客通行证创建的设备才会被删除，你自己起名为 `guest-…` 的设备绝不会。手动创建的设备可以用 `vpn-sync guest <server> <device>` 标记；`--clear` 取消标记。
+- **在命令行里，**`vpn-sync idle [status] | set off|2|4|8|24 | keep [server on|off] | check | watch | auto on|off|status    idle auto-stop
+vpn-sync guest-pass <server> [device] [--days N] [--limit SIZE] [--cap MBIT] [--label TEXT]` 一步完成：创建设备（不指定名字就叫 `guest-1`、`guest-2`……），把它标记为访客通行证，设置最后一天（默认从今天起 7 天，`--days` 可改，`--days 0` 表示今天），并按需设置每月流量上限（达到后暂停，`--limit 5GB`）、最高速度（`--cap 20`，单位 Mbit/s）和标签。随后告诉你配置文件和二维码在哪里；开启了订阅时还会给出设置链接。某一步失败时，它会说明已完成的部分和需要手动完成的命令，不会撤销任何东西。`--json` 以一份文档输出。
 
 ### 安全审计
 
@@ -192,6 +195,42 @@ VPN Sync 在服务商防火墙中做的事被限制得很窄：
 
 **创建云服务器…**（**工具**）在 Lightsail、Hetzner、DigitalOcean 或 Vultr 上创建一台新的 Ubuntu 24.04 服务器，并生成一把新的 SSH 密钥。它会先给你看区域、套餐和价格，你同意之后才会创建。服务器是空的：之后照常用**添加服务器…** 和**配置…**。同名的服务器它不会再建第二台。如果请求发出后服务商没有应答，它会保留密钥，并提示你去服务商的控制台查看。
 
+在命令行里，`vpn-sync cloud create <provider> <name> --region REGION --size SIZE` 做同样的事，支持 `lightsail`、`hetzner`、`digitalocean` 和 `vultr`：
+
+```
+vpn-sync cloud regions hetzner                 the regions, with the word --region takes
+vpn-sync cloud sizes hetzner --region fsn1     the sizes with their monthly prices, as the provider gives them
+vpn-sync cloud create hetzner tokyo2 --region fsn1 --size cx22 --dry-run     only show the plan and the price
+vpn-sync cloud create hetzner tokyo2 --region fsn1 --size cx22 --install     make it, then install the VPNs on it
+```
+
+- 区域和规格会向服务商核对，并显示方案和每月价格（Hetzner 的是含税价，按该区域计）。创建之前会先询问；`--yes` 表示事先同意，供脚本使用；没有终端又没有 `--yes` 时什么也不会创建。`--dry-run` 在显示方案后停止。
+- 创建服务器的请求只发送一次，绝不重发。如果应答丢了，就向服务商查询这个名字的服务器：有就接着用，没有就告诉你它可能仍在创建中。
+- 新的 ed25519 密钥保存在 `~/.config/vpn-sync/keys/`。令牌和其他 `cloud` 命令一样通过 curl 的标准输入传递，绝不出现在命令行里。
+- 服务器启动后，会连同它出示的主机密钥一起加入 VPN Sync 的服务器列表，并打印密钥指纹（此时还没有别的办法核对它）。`--install` 随后运行 `vpn-sync server install`；否则会询问或提示你去运行。
+- 某一步失败时，它会说明服务商那里现在有什么、到哪里去删除。VPN Sync 绝不会自己删除任何东西。`--json` 输出一份文档，说明做了什么、还剩什么。
+
+### 命令行里的空闲自动关机
+
+`vpn-sync idle` 是应用里**空闲自动关机**的终端或定时任务版本，规则和设置都相同：`vpn-sync idle set 4` 保存的设置就是应用概览里显示的，反过来也一样。
+
+```
+vpn-sync idle                          the setting, the timer, and each server's clock
+vpn-sync idle set 4                    stop a cloud server after 4 hours with no use (off, 2, 4, 8 or 24)
+vpn-sync idle check --dry-run          look once and say what it would stop, saving and stopping nothing
+vpn-sync idle check                    look once: stop what has been idle long enough
+vpn-sync idle watch --interval 300     look again and again, until Ctrl-C
+vpn-sync idle auto on                  a timer that looks every 5 minutes, also when the Mac app is closed
+vpn-sync idle keep tokyo on            never stop this one (the app never stops the server that is chosen)
+```
+
+- 停止服务器用 `cloud stop --keep-ports`（Lightsail 上是 `aws stop --keep-ports`）：VPN 端口保持开放，所以再启动就一切恢复。和应用里一样，它不会省钱。
+- 每次 `idle check` 对每台服务器看一次。只有彼此相隔不超过 10 分钟的检查才连续计时，所以睡眠一夜、断线或定时器没有运行，都会让计时重新开始。一台服务器的第一次检查只是开始计时。
+- 有设备在线、两次检查之间的流量超过每秒 10,000 字节，或它统计的用量增加了，都算在使用。流量计数器回退也算使用。
+- 它绝不会停止：在保留名单上的服务器；其他服务器经由它连接的服务器；这里没有保存云令牌或密钥的服务器；无法通过 SSH 读取的服务器；没有流量计数器的服务器（没有 `vnstat` 就看不到使用情况）；以及你唯一的一台服务器。被另一台用 `alerts` 监视的服务器停止后，那一台会提醒说它不再应答。
+- `--json` 输出每台服务器的处理结果。`--hours N` 用保存值之外的时限检查；没有设置小时数时，`idle check` 什么也不做。停止失败会说明，以状态 1 结束，并在下一次检查时重试。
+- `auto on` 在 Mac 上是 LaunchAgent，在 Linux 上是 systemd 用户定时器；没有用户管理器时，会打印做同样事情的那一行 crontab。它的输出记录在 `~/.config/vpn-sync/idle.log`。
+
 ## iPhone 和 iPad
 
 同一个应用在两者上运行。无需 Mac，通过 SSH 管理同样的服务器：实时视图、24 小时报告、端口、流量额度、服务器状态、测速、限额、设备与配置文件、服务、启动与停止。**检查配置文件**会告诉你配置文件是否使用当前 IP，以及自上次以来有什么变化。
@@ -239,6 +278,7 @@ vpn-sync guard <server> status | off | used [SIZE]      the overage guard, on th
 vpn-sync guard <server> on [--allowance SIZE] [--counts both|out] [--used SIZE] [--keep a,b]
 vpn-sync guest <server> <device> [--clear]   mark a device as a guest pass, or not any more
 vpn-sync guest-cleanup <server> status | off | DAYS    remove guest passes DAYS after their last day
+vpn-sync guest-pass <server> [device] [--days N] [--limit SIZE] [--cap MBIT] [--label TEXT] [--json]    a visitor in one step
 vpn-sync audit <server> [--harden]         security audit; --harden: apply safe hardening
 vpn-sync web [--port N]                    a page in the browser, on this computer only (default port 8765)
 vpn-sync alerts <server> set ntfy|telegram|webhook | status | test | off
@@ -284,6 +324,11 @@ vpn-sync aws state | stop | start | allowance | static-ip | snapshot <server>
 vpn-sync aws restart | console <server>    stop it and start it again; its page at Lightsail
 vpn-sync aws policy                        the permissions the Lightsail key needs
 vpn-sync cloud token set | remove <provider> | status    a Hetzner, DigitalOcean or Vultr token, in the Keychain
+vpn-sync cloud regions <provider> [--json]    the regions to make a server in
+vpn-sync cloud sizes <provider> [--region R] [--json]    the sizes with their monthly prices
+vpn-sync cloud create <provider> <name> --region R --size S [--dry-run] [--install] [--yes] [--json]    make a billed server
+vpn-sync overview [server...] [--no-reach] [--no-allowance] [--json]    all servers in one list
+vpn-sync best [server...] [--json]         the server to use right now
 vpn-sync cloud list | policy <provider>    the servers a token reaches; what it needs
 vpn-sync cloud state | stop | start | restart | allowance | snapshot | snapshots | firewall <server>
 vpn-sync reboot <server>
@@ -388,7 +433,7 @@ cd vpn-sync
 | 订阅地址、设置链接、多台服务器共用一个地址 | **订阅地址…** | *设备* → 它的地址、把它加到另一台服务器上的地址里… | `vpn-sync sub` |
 | 订阅的分流模式 | 订阅的设置 | *服务器* → 订阅分流模式… | `sub routing`、`sub bypass` |
 | 设备自己的页面；所有页面上的留言和联系方式 | **订阅地址…** → 打开、拷贝链接、**留言…** | *设备* → 它自己的页面；*服务器* → 订阅 | `sub page`、`sub notice`、`sub contact` |
-| 为来访的人创建设备；自动清理访客 | 设备的 **…** 菜单里的**访客通行证…**；**工具 → 安全审计…** | *设备* → 设为访客通行证；*服务器* → 访客通行证自动清理… | `guest`、`guest-cleanup` |
+| 为来访的人创建设备；自动清理访客 | 设备的 **…** 菜单里的**访客通行证…**；**工具 → 安全审计…** | *设备* → 设为访客通行证；*服务器* → 新建访客通行证…、访客通行证自动清理… | `guest-pass`、`guest`、`guest-cleanup` |
 | 超额保护 | **流量** → 流量额度卡片 | *服务器* → 超额保护、开启超额保护… | `vpn-sync guard` |
 | 安全审计、安全加固 | **工具 → 安全审计…** | *服务器* → 安全检查… | `vpn-sync audit`、`audit --harden` |
 | 更新：服务器工具、Xray、sing-box，或全部一起 | “流量”标签页 → **维护** | *服务器* → 更新 | `vpn-sync update` |
@@ -410,6 +455,9 @@ cd vpn-sync
 | 停止、启动、重启服务器；静态 IP；控制台 | **电源** | *服务器* → Lightsail | `vpn-sync aws`、`reboot` |
 | 在 Hetzner、DigitalOcean 或 Vultr 上做同样的事；它的防火墙 | **电源**和**端口** | *服务器* → 云 | `vpn-sync cloud` |
 | 服务商的令牌，以及它能碰到的服务器 | **设置 → 云服务**；**管理服务器…** → 编辑… 里的列表 | 云令牌 | `vpn-sync cloud token`、`cloud list` |
+| 停止没人使用的云服务器 | **全部服务器概览…** → 空闲自动关机 | 空闲自动关机 | `vpn-sync idle set`、`idle check`、`idle auto on` |
+| 所有服务器列在一起；现在最佳的一台 | **工具 → 全部服务器概览…**（⇧⌘A）、**检测最佳服务器** | 所有服务器总览、现在最佳的服务器 | `vpn-sync overview`、`vpn-sync best` |
+| 在服务商那里创建服务器，先看价格 | **工具 → 创建云服务器…** | 创建服务器 | `vpn-sync cloud regions`、`cloud sizes`、`cloud create` |
 | 检查整套配置 | **工具 → 检查设置…** | 体检 | `vpn-sync doctor` |
 | 有没有更新的 VPN Sync | **设置 → 通用**和服务器的**维护**卡片，其中有**发布页面**；**检查新版本**可将其关闭 | 有新版本吗？ | `vpn-sync version --latest` |
 | 运行过哪些命令 | **工具 → 命令历史…** | 历史记录 | `vpn-sync history` |
