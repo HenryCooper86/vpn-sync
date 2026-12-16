@@ -96,6 +96,33 @@ Private keys and provider tokens never sit in plain files:
   the same folder (no better than ssh's own key files, and the app says that too).
 - Everything else (server list, cached ports and devices, profile fingerprints, settings) is plain app data.
 
+## The app lock on a computer
+
+As the Mac app's (`app/AppLock.swift`), and only on Windows: off until it's turned on in **Settings → Lock VPN Sync**,
+and turning it off asks too. It asks for **Windows Hello** (face, fingerprint or PIN) through the system's
+`UserConsentVerifier`, its window belonging to the app's (`IUserConsentVerifierInterop`), reached over COM with JNA,
+which the app already ships for the keyring (`WindowsHello.kt`). It locks when the app opens, when the Windows session
+is locked (`WTSQuerySessionInformation`, looked at every 5 seconds), after the computer slept (a look that comes more
+than a minute late, on either clock), and after 1, 5, 15 minutes or an hour without a key, click or scroll in the
+window (`DesktopLockWatch`, `LockClock`; System.nanoTime, so setting the date doesn't stretch it). While locked the
+window is covered as on Android (not in the semantics tree, the keyboard stays on Unlock), the File menu's items and
+their shortcuts are greyed out, a file dropped on the window isn't taken, and the live views and connections stop.
+Two Unlock presses ask once; a yes to a question that was up when it locked again doesn't count; a cancel or an error
+(no Windows Hello, a policy that turns it off, the call failing) is a no, and the lock says why. Without Windows
+Hello set up for the account, Settings says so and the lock can't be turned on.
+
+Linux has no app lock (`canLock` false; Settings says why). polkit would need an action installed for the app as root,
+and asking PAM from the app's own user needs a service file of its own; a stock one (`login`, `other`) varies between
+distributions, can refuse outright, and on some counts a wrong password towards the account's own lockout
+(`pam_faillock`). A lock that can't be counted on to ask, or that can lock the user out of their own account, is
+worse than none.
+
+It covers the app, and encrypts nothing: the `vpn-sync` command and the app's files aren't behind it.
+
+What of the Windows side was tried, and how: the interface IDs are worked out again from their Windows Runtime
+signatures in `WindowsHelloTest`, and off Windows every call is a no (the app stays locked); the question itself,
+the session check and the menus have only been compiled here, not run on Windows.
+
 ## Connection
 
 sshj (pure Java, works on Android and the desktop) with the server's pinned host key, key-only login, a jump

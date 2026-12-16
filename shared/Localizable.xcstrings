@@ -3346,6 +3346,16 @@
         }
       }
     },
+    "1 minute": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 分钟"
+          }
+        }
+      }
+    },
     "1 newer version": {
       "localizations": {
         "zh-Hans": {
@@ -5016,6 +5026,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开 VPN Sync 时要求面容 ID（或密码）。无论是否开启，你的服务器密钥都保存在这台 iPhone 的钥匙串中。"
+          }
+        }
+      }
+    },
+    "Asks for Touch ID, an Apple Watch or this Mac's password when VPN Sync opens, after the Mac was locked or asleep, and after the time above without use. While it's locked, its windows and the menu bar show nothing of your servers; watching, notifications, limits and backups go on, and notifications still name devices.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 VPN Sync 时、Mac 锁定或睡眠之后，以及闲置达到上面所选的时间后，会要求 Touch ID、Apple Watch 或这台 Mac 的密码。锁定期间，它的窗口和菜单栏不显示你的服务器的任何内容；监控、通知、限额和备份照常进行，通知中仍会出现设备名称。"
+          }
+        }
+      }
+    },
+    "Asks for Windows Hello (your face, a fingerprint or your PIN) when VPN Sync opens, after the computer was locked or asleep, and after the time above without use. Turning it off asks too. It covers the app, and encrypts nothing: the vpn-sync command and the app's files aren't behind it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 VPN Sync 时、电脑锁定或睡眠之后，以及闲置达到上面所选的时间后，会要求 Windows Hello（面部、指纹或 PIN）。关闭它时也会询问。它只保护这个应用，并不加密任何东西：vpn-sync 命令和应用的文件不受它保护。"
           }
         }
       }
@@ -10036,6 +10066,16 @@
         }
       }
     },
+    "It covers the app, and encrypts nothing: the vpn-sync command and the files in ~/.config/vpn-sync aren't behind it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它只保护这个应用，并不加密任何东西：vpn-sync 命令和 ~/.config/vpn-sync 中的文件不受它保护。"
+          }
+        }
+      }
+    },
     "It doesn't lead to the server's IP %@ yet. Sync the server to move it.": {
       "localizations": {
         "zh-Hans": {
@@ -11381,6 +11421,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在载入设备…"
+          }
+        }
+      }
+    },
+    "Lock VPN Sync": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "锁定 VPN Sync"
+          }
+        }
+      }
+    },
+    "Lock VPN Sync Now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即锁定 VPN Sync"
+          }
+        }
+      }
+    },
+    "Lock after": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "闲置多久后锁定"
           }
         }
       }
@@ -13024,6 +13094,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "未撤下：%@"
+          }
+        }
+      }
+    },
+    "Not unlocked: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未解锁：%@"
           }
         }
       }
@@ -20211,6 +20291,16 @@
         }
       }
     },
+    "The app lock is for Windows here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这里，应用锁只用于 Windows。"
+          }
+        }
+      }
+    },
     "The backup couldn't be encrypted here.": {
       "localizations": {
         "zh-Hans": {
@@ -21453,6 +21543,16 @@
         }
       }
     },
+    "This Mac's account has no password, so there's nothing to unlock VPN Sync with. Set one in System Settings → Users & Groups.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 Mac 的账户没有设置密码，因此没有可用来解锁 VPN Sync 的方式。请在“系统设置”→“用户与群组”中设置一个密码。"
+          }
+        }
+      }
+    },
     "This Mac's setup and each server: its key, whether it answers, its tools, services, disk, clock and memory. Nothing is changed.": {
       "localizations": {
         "zh-Hans": {
@@ -22037,6 +22137,16 @@
         }
       }
     },
+    "Too many tries. Try again in a moment.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尝试次数过多，请稍后再试。"
+          }
+        }
+      }
+    },
     "Tools": {
       "localizations": {
         "zh-Hans": {
@@ -22264,6 +22374,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "关闭 %@ 的订阅？"
+          }
+        }
+      }
+    },
+    "Turn off the app lock": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭应用锁"
           }
         }
       }
@@ -23342,6 +23462,16 @@
         }
       }
     },
+    "VPN Sync can't lock itself on Linux: there's no dependable way for it to ask for your password without a helper installed as root. Lock your screen when you leave the computer; the files and the vpn-sync command aren't behind an app lock anyway.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 在 Linux 上无法锁定自己：不安装以 root 身份运行的辅助程序，就没有可靠的方式让它询问你的密码。离开电脑时请锁定屏幕；无论如何，文件和 vpn-sync 命令本来就不受应用锁保护。"
+          }
+        }
+      }
+    },
     "VPN Sync can't stop, start or look up your %@ servers, or change their firewall, until you save a token again.": {
       "localizations": {
         "zh-Hans": {
@@ -23932,6 +24062,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Windows 凭据管理器"
+          }
+        }
+      }
+    },
+    "Windows Hello didn't answer.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows Hello 没有响应。"
+          }
+        }
+      }
+    },
+    "Windows Hello is busy. Try again in a moment.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows Hello 正忙，请稍后再试。"
+          }
+        }
+      }
+    },
+    "Windows Hello is turned off on this computer by its administrator.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑的管理员已关闭 Windows Hello。"
+          }
+        }
+      }
+    },
+    "Windows Hello isn't set up for this account. Set up a PIN, your face or a fingerprint in Windows Settings → Accounts → Sign-in options.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个账户尚未设置 Windows Hello。请在 Windows“设置”→“帐户”→“登录选项”中设置 PIN、面部或指纹。"
           }
         }
       }
@@ -25493,6 +25663,16 @@
         }
       }
     },
+    "show your servers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示你的服务器"
+          }
+        }
+      }
+    },
     "starting…": {
       "comment": "server state, lowercase",
       "localizations": {
@@ -25704,6 +25884,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "总计"
+          }
+        }
+      }
+    },
+    "turn off the app lock": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭应用锁"
           }
         }
       }

@@ -98,6 +98,7 @@ Manage servers;Menu after Set Up…|More for Frankfurt;choose:Take VPN Sync Off�
 
 # Settings
 Settings;Dark appearance	saves appearance=dark	menus: vpn-sync prefs appearance dark
+Settings;General;Lock VPN Sync	saves lockApp=1	only the app: it locks the app's own windows; the vpn-sync command and its files aren't behind it
 
 # the Tools menu
 bar:Tools > Check Setup…	vpn-sync doctor

@@ -128,8 +128,8 @@ class Store(
 
     // settings
 
-    private var _lockEnabled by mutableStateOf(prefs.bool("lockEnabled") ?: true)
-    /** Ask to unlock (biometrics, the screen lock) when the app opens. */
+    private var _lockEnabled by mutableStateOf(prefs.bool("lockEnabled") ?: !onComputer)
+    /** Ask to unlock (biometrics, the screen lock) when the app opens. On a phone until it's turned off; on a computer once it's turned on (ComputerLock.kt). */
     var lockEnabled: Boolean
         get() = _lockEnabled
         set(v) { _lockEnabled = v; prefs.setBool("lockEnabled", v) }
@@ -208,8 +208,11 @@ class Store(
     private var promptOnActive = true
     /** The platform's unlock prompt is up (Android: the system's panel over the lower part of the screen). */
     var unlocking: Boolean by mutableStateOf(false)
-        private set
-    private var lockGeneration = 0
+        internal set
+    /** Why the last unlock didn't (Windows Hello isn't set up), under the lock or in Settings; null after a cancel. */
+    var lockProblem: String? by mutableStateOf(null)
+        internal set
+    internal var lockGeneration = 0
     /** In the background (Android: the activity stopped): nothing's live, and the profiles were deleted. */
     var inBackground: Boolean by mutableStateOf(false)
         private set
@@ -512,7 +515,7 @@ class Store(
      */
     fun behindSystemScreen() = goQuiet()
 
-    private fun goQuiet() {
+    internal fun goQuiet() {
         for (t in stopPolls.values) t.cancel()
         stopPolls.clear()
         for (l in _live.values) l.stop()
@@ -529,8 +532,10 @@ class Store(
         scope.launch {
             val ok = try { platform.unlock(tr("Unlock your servers")) } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
             unlocking = false
+            if (!ok && lockGeneration == gen) lockProblem = platform.unlockProblem
             if (!ok || lockGeneration != gen || inBackground) return@launch
             locked = false
+            lockProblem = null
             for (l in _live.values) l.start()
         }
     }

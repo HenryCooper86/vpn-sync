@@ -78,6 +78,7 @@ import local.vpnsync.store.removeLightsailKey
 import local.vpnsync.store.removeToken
 import local.vpnsync.store.said
 import local.vpnsync.store.setCheckNewVersions
+import local.vpnsync.store.onComputer
 import local.vpnsync.tr
 import local.vpnsync.ui.BackPress
 import local.vpnsync.ui.Card
@@ -146,13 +147,7 @@ internal fun SettingsContent(store: Store) {
                     )
                 }
             }
-            if (store.platform.canLock) {
-                Section(footer = tr("Asks for your fingerprint, face or screen lock when VPN Sync opens. Your servers' keys stay in this device's secure storage either way.")) {
-                    SettingsRow(tr("Lock the app"), icon = "lock", trailing = {
-                        Switch(store.lockEnabled, { store.lockEnabled = it })
-                    })
-                }
-            }
+            LockSection(store)
             Section(tr("Usage limits")) {
                 Column(Modifier.padding(12.dp)) {
                     Text(tr("Warn at"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
@@ -403,7 +398,8 @@ private fun Step(n: Int, text: String) {
 @Composable
 fun LockScreen(store: Store) {
     BackPress { }                       // Back mustn't reach what's underneath
-    val bias by animateFloatAsState(if (store.unlocking) LOCK_BIAS_BEHIND_PROMPT else 0f)
+    // (a computer's question is a window of its own, not a panel over the lower part: the lock stays in the middle)
+    val bias by animateFloatAsState(if (store.unlocking && !store.onComputer) LOCK_BIAS_BEHIND_PROMPT else 0f)
     // A keyboard's keys go to the button from the start, not to a field that was being typed in when the app locked.
     // (Touching the screen, Android gives a button no focus: the field's is taken away first, which also puts the
     // on-screen keyboard down.)
@@ -422,6 +418,7 @@ fun LockScreen(store: Store) {
                 LucideIcon("lock", size = 44.dp)
                 Text(tr("VPN Sync is locked"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 Button({ store.unlock() }, Modifier.focusRequester(button)) { Text(tr("Unlock")) }
+                store.lockProblem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 360.dp)) }
             }
         }
     }
