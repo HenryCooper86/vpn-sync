@@ -123,6 +123,8 @@ class Store(
     val guards = mutableStateMapOf<String, local.vpnsync.model.ServerGuard>()
     val guardNotes = mutableStateMapOf<String, String>()
     val guardChanging = androidx.compose.runtime.mutableStateListOf<String>()
+    /** The setup going on on each server, or one that ended and wasn't seen yet (StoreSetup.kt). */
+    val setups = mutableStateMapOf<String, SetupRun>()
     /** Goes up when a key or token is saved or removed (awsKey, hasToken and canPower read it). */
     internal var secretsChanged by mutableIntStateOf(0)
 
@@ -229,6 +231,7 @@ class Store(
         servers = if (demo) demoServers() else stored()
         locked = lockEnabled && servers.isNotEmpty() && !demo && platform.canLock
         for (s in servers) _live[s.name] = ServerLive(s.name, this)
+        resumeSetups()
     }
 
     /** Closes everything: no connection is made any more. */

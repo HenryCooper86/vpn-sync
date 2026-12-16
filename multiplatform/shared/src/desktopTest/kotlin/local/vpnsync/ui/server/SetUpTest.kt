@@ -15,10 +15,12 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import local.vpnsync.Strings
 import local.vpnsync.store.FakeConnection
 import local.vpnsync.store.ServerToolsBundle
+import local.vpnsync.store.SetupRun
 import local.vpnsync.store.exported
 import local.vpnsync.store.importExported
 import local.vpnsync.store.ok
@@ -97,27 +99,87 @@ class SetUpTest {
         fx.close()
     }
 
+    /** The server's side: the start says it started, and each follow is a stream the test writes to. */
+    private fun serverSide(fx: StoreFixture): MutableList<Pair<String, Channel<String>>> {
+        val follows = mutableListOf<Pair<String, Channel<String>>>()
+        fx.connector.respond = { cmd, stdin ->
+            val text = stdin?.decodeToString()
+            if (cmd.endsWith("bash -s") && text != null && "STARTED" in text) ok("STARTED " + Regex("echo \"STARTED ([0-9a-f]{16})\"").find(text)!!.groupValues[1] + "\n") else null
+        }
+        fx.connector.linesFor = { _, cmd -> if ("/follow " in cmd) Channel<String>(Channel.UNLIMITED).also { follows += cmd to it } else null }
+        return follows
+    }
+
     @Test fun anInstallShowsItsOutputThenWhatMustBeOpen() = runComposeUiTest {
         val (fx, m) = fixture()
         val was = ServerToolsBundle.load
         ServerToolsBundle.load = { "bundle".toByteArray() }
         try {
+            val follows = serverSide(fx)
             m.check()
-            val c = runBlocking { fx.store.connection("Tokyo") } as FakeConnection
             setContent { Scrolled(m) }
-            c.stream.trySend("==> Installing OpenVPN (udp 1194) with Nyr's openvpn-install")
             onNodeWithText("Install").performScrollTo().performClick()
             waitForIdle()
             assertEquals(SetUpModel.Phase.Installing, m.phase)
-            onNodeWithText("Installing… a fresh OpenVPN install takes a few minutes. Keep this window open.").assertExists()
-            assertTrue(m.output.contains("==> Installing OpenVPN (udp 1194) with Nyr's openvpn-install"))
-            c.stream.trySend("SETUP_OK"); c.stream.close()
+            onNodeWithText("Installing… a fresh OpenVPN install takes a few minutes.").assertExists()
+            onNodeWithText("The installer runs on the server by itself: closing this, leaving the app or a lost connection doesn't stop it.").assertExists()
+            val f = follows.last().second
+            f.trySend("|==> Installing OpenVPN (udp 1194) with Nyr's openvpn-install")
             waitForIdle()
-            assertEquals(SetUpModel.Phase.Finished, m.phase, m.error ?: "")
+            assertTrue(m.output.contains("==> Installing OpenVPN (udp 1194) with Nyr's openvpn-install"))
+            // the connection goes: it says so, and goes on
+            (runBlocking { fx.store.connection("Tokyo") } as FakeConnection).drop()
+            waitForIdle()
+            onNodeWithText("The connection to Tokyo was lost. The installer goes on there by itself; connecting again…").assertExists()
+            waitUntil(timeoutMillis = 10_000) { follows.size == 2 }
+            assertTrue(follows.last().first.endsWith("/follow 1"), follows.last().first)
+            follows.last().second.trySend("|SETUP_OK"); follows.last().second.trySend("=RC 0"); follows.last().second.close()
+            waitUntil(timeoutMillis = 5_000) { m.phase == SetUpModel.Phase.Finished }
             onNodeWithText("Tokyo is ready.").assertExists()
             onNodeWithText("These ports must be open in the server's firewall: UDP 1194, UDP 443, TCP 443.").assertExists()
             onNodeWithText("Its first device, client, is on its page now: open it for the profile and QR code.").assertExists()
-            assertTrue(c.runs.any { it.contains("--openvpn-proto udp --openvpn-port 1194 --wireguard-port 443 --reality --reality-port 443") })
+            val start = fx.connector.opened.flatMap { it.inputs.entries }.first { it.key.endsWith("bash -s") && "STARTED" in it.value.decodeToString() }.value.decodeToString()
+            assertTrue(start.contains("--dns 3 --client client --openvpn-proto udp --openvpn-port 1194 --wireguard-port 443 --reality --reality-port 443"))
+            assertEquals(null, fx.store.toast, "a sheet showed it: no toast")
+        } finally { ServerToolsBundle.load = was; fx.close() }
+    }
+
+    @Test fun aSheetOpenedAgainShowsTheRunThatIsGoing() = runComposeUiTest {
+        val (fx, m) = fixture()
+        val was = ServerToolsBundle.load
+        ServerToolsBundle.load = { "bundle".toByteArray() }
+        try {
+            val follows = serverSide(fx)
+            m.check()
+            m.install()
+            follows.last().second.trySend("|==> one")
+            // closed, and Set Up or Update Tools… opened again: the same run, not another
+            val again = SetUpModel(fx.store, "Tokyo")
+            val tools = SetUpModel(fx.store, "Tokyo", toolsOnly = true)
+            assertTrue(again.run === m.run && tools.run === m.run)
+            assertEquals(SetUpModel.Phase.Installing, tools.phase)
+            assertEquals(false, tools.toolsOnly, "it shows what the run is")
+            again.check(); tools.install()
+            assertEquals(1, fx.connector.opened.flatMap { it.runs }.count { "tar xzf" in it }, "one upload")
+            setContent { Scrolled(again) }
+            onNodeWithText("==> one", substring = true).assertExists()
+            follows.last().second.trySend("=RC 0"); follows.last().second.close()
+            waitUntil(timeoutMillis = 5_000) { again.phase == SetUpModel.Phase.Finished }
+        } finally { ServerToolsBundle.load = was; fx.close() }
+    }
+
+    @Test fun anEndWithNoSheetIsSaidInAToast() {
+        val (fx, m) = fixture()
+        val was = ServerToolsBundle.load
+        ServerToolsBundle.load = { "bundle".toByteArray() }
+        try {
+            val follows = serverSide(fx)
+            m.check(); m.install()
+            follows.last().second.trySend("=GONE"); follows.last().second.close()
+            assertEquals(SetUpModel.Phase.Failed, m.phase)
+            assertTrue(fx.store.toast?.startsWith("Setting up Tokyo didn't finish. The installer on Tokyo stopped before it finished") == true, fx.store.toast)
+            // the page's card and the next sheet show how it ended, once
+            assertEquals(m.run, SetUpModel(fx.store, "Tokyo").run)
         } finally { ServerToolsBundle.load = was; fx.close() }
     }
 
@@ -145,13 +207,13 @@ class SetUpTest {
         val was = ServerToolsBundle.load
         ServerToolsBundle.load = { "bundle".toByteArray() }
         try {
-            val c = runBlocking { fx.store.connection("Tokyo") } as FakeConnection
-            c.stream.close()
+            val follows = serverSide(fx)
             setContent { Scrolled(m) }
             onNodeWithText("Update Tools").performScrollTo().performClick()
             waitForIdle()
-            assertEquals(SetUpModel.Phase.Finished, m.phase, m.error ?: "")
-            assertTrue(c.runs.any { it.contains("install.sh --no-openvpn --no-wireguard 2>&1") })
+            follows.last().second.trySend("=RC 0"); follows.last().second.close()
+            waitUntil(timeoutMillis = 5_000) { m.phase == SetUpModel.Phase.Finished }
+            assertTrue(fx.connector.opened.flatMap { it.inputs.values }.any { it.decodeToString().contains("install.sh\" --no-openvpn --no-wireguard <") })
         } finally { ServerToolsBundle.load = was; fx.close() }
     }
 
@@ -162,16 +224,19 @@ class SetUpTest {
         for ((name, dark, zh) in listOf(Triple("setup-choose", false, false), Triple("setup-choose-dark-zh", true, true))) {
             assertTrue(snapshot(name, height = 1500, dark = dark, chinese = zh) { SheetHost { SetUpContent(m) } }.length() > 1000)
         }
-        m.output += listOf("Installing on Tokyo", "Uploading the tools", "==> Installing helper packages (expect, qrencode, python3, vnstat)")
-        m.phase = SetUpModel.Phase.Installing
+        val r = SetupRun("Tokyo", "0123456789abcdef", false, "client")
+        m.run = r
+        r.output += listOf("Installing on Tokyo", "Uploading the tools", "==> Installing helper packages (expect, qrencode, python3, vnstat)")
         assertTrue(snapshot("setup-installing") { SheetHost { SetUpContent(m) } }.length() > 1000)
-        m.outcome = local.vpnsync.store.SetupOutcome(
+        r.phase = SetupRun.Phase.Reconnecting
+        assertTrue(snapshot("setup-reconnecting-zh", chinese = true) { SheetHost { SetUpContent(m) } }.length() > 1000)
+        r.outcome = local.vpnsync.store.SetupOutcome(
             listOf(local.vpnsync.model.ServerPort("openvpn", "udp", 1194), local.vpnsync.model.ServerPort("wireguard", "udp", 443)),
             listOf("UDP 1194 is open in the Hetzner firewall.", "UDP 443 is already allowed in the Hetzner firewall."))
-        m.phase = SetUpModel.Phase.Finished
+        r.phase = SetupRun.Phase.Finished
         assertTrue(snapshot("setup-finished", height = 900) { SheetHost { SetUpContent(m) } }.length() > 1000)
-        m.error = "The connection to Tokyo was lost. It may still be setting up: wait a few minutes, then Check Again. Setup keeps what is already there."
-        m.phase = SetUpModel.Phase.Failed
+        r.error = "The installer on Tokyo stopped before it finished and left no exit code: the server may have restarted, or the installer was ended. A VPN it was installing may be only half set up. Check Again, then run Set Up again: it keeps what is already there."
+        r.phase = SetupRun.Phase.Failed
         assertTrue(snapshot("setup-failed-zh", height = 900, chinese = true) { SheetHost { SetUpContent(m) } }.length() > 1000)
         fx.close()
     }

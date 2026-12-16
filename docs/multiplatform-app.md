@@ -37,9 +37,9 @@ The iPhone app's set, screen for screen:
 - **Settings:** servers (import, add, remove), app lock, warning level, language (system, English, 中文), speeds in
   MB/s or Mbit/s, remove a provider's key or token.
 
-Not in this app, as on the iPhone: setting up a new server, add-ons, changing ports, restoring a backup, cloud accounts
-(the Mac app and the `vpn-sync` command do these). Siri and Shortcuts are the iPhone's own; nothing stands in for
-them here. No background notifications in the first version.
+Not in this app, as on the iPhone: add-ons, changing ports, restoring a backup, cloud accounts (the Mac app and the
+`vpn-sync` command do these). Setting up a new server is in this app (see below). Siri and Shortcuts are the iPhone's
+own; nothing stands in for them here. No background notifications in the first version.
 
 ## Getting servers in
 
@@ -70,13 +70,32 @@ answers but its tools aren't there, and straight after adding such a server) doe
    443 and VLESS + Reality on TCP 443 (without Reality OpenVPN takes TCP 443), DNS, the first device's name. VPNs
    that are installed are kept and their ports are not changed here.
 3. **Install.** The server folder is packed by the Gradle build (`serverTools` in `shared/build.gradle.kts`: the same
-   bytes every time) into the resource `files/server-tools.tgz`, not kept in git. It is uploaded as the command does
-   (`rm -rf /tmp/vpn-sync-bundle && mkdir -m 700 … && tar xzf -`) and `install.sh` runs as root with the command's
-   arguments; the output shows as it comes. The run needs an exit code 0. A dropped connection is reported and the
-   run can be repeated: the installer keeps what is there, as with the command. After it the ports the server listens on are
-   read; where the app holds the provider's key or token they are opened in its firewall with the care of the
-   other firewall code (a shared firewall or a rule the owner narrowed stays as it is), and otherwise the sheet
-   says which ports to open and where. The app takes no provider snapshot first (the Mac does).
+   bytes every time) into the resource `files/server-tools.tgz`, not kept in git. `install.sh` gets the command's
+   arguments, but `--dns` only when a VPN is installed or a DNS was picked (else the server keeps its own), and
+   `--client` only when a VPN is installed. The installer runs on the server by itself, not over the app's connection,
+   since a phone in the background, or a network that drops, would end it halfway:
+   - each run has a name of its own (16 hex digits). The bundle is unpacked as the login's user into
+     `/tmp/vpn-sync-bundle-<name>` (mode 700, never a folder that is there already); a fixed script then runs as root
+     (`sudo -n bash -s`, or as root itself) and, under a lock, moves it into `/var/lib/vpn-sync-setup/<name>/`
+     (root's only: arguments and output may be private), writes the runner and the follower there, and starts the
+     runner in a session of its own (`setsid`, or `nohup` without it). The runner sends the installer's output to
+     `log`, takes the bundle away, and writes the exit code to `rc`;
+   - when a run is going (a runner or installer of this kind, a `vpn-sync server install` from
+     `/tmp/vpn-sync-bundle`, or one started in the last minute) nothing starts and the app says so. Ended runs lose
+     their bundle at the next start and are taken away after a week;
+   - the app follows `log` over SSH from the line it got to (`follow N`: "|line", then `=RC <code>`, or `=GONE` when
+     neither the runner nor the installer is there and no exit code was left: the server restarted or it was ended,
+     and a VPN may be half set up, which the sheet says). When the connection goes it connects again and follows on;
+     in the background or locked it waits, and after about half an hour without the server it stops following and
+     says the setup goes on there. Once the end is known the run's folder is taken away.
+   - one run per server: the Store keeps it (`SetupRun`), every way in (the page's card and menu, Update Tools…)
+     shows it instead of starting another, and its end is said in a toast when no sheet shows it. Its name is kept in
+     the settings until the end is known, so an app that Android ended follows it again when it opens.
+
+   The run needs an exit code 0. After it the ports the server listens on are read; where the app holds the
+   provider's key or token they are opened in its firewall with the care of the other firewall code (a shared firewall
+   or a rule the owner narrowed stays as it is), and otherwise the sheet says which ports to open and where. The app
+   takes no provider snapshot first (the Mac does).
 4. **Update the server tools** (Upkeep card, when they are older than the app) is the same run with
    `--no-openvpn --no-wireguard`, as `vpn-sync update NAME tools`.
 5. The live view starts again and the device list is read: the first device's profile and QR code are on the page.
