@@ -1,0 +1,62 @@
+package local.vpnsync.model
+
+import local.vpnsync.tr
+
+// Dynamic DNS (vpn-ddns; shared/DynamicDNS.swift): a name that follows the server's IP, in every profile and link
+// instead of the IP. "DDNS on <provider> <name> <IP> <where the name leads|-> <last update> <problem|->" or "DDNS off".
+
+data class DynamicDNS(
+    val provider: String = "", val name: String = "", val ip: String = "", val leads: List<String> = emptyList(), val problem: String? = null,
+) {
+    val leadsHere: Boolean get() = ip in leads
+
+    /** What `vpn-ddns status` said: [dns] is null when it's off. */
+    data class Status(val dns: DynamicDNS?)
+
+    enum class Provider(val raw: String, val label: String) { duckdns("duckdns", "DuckDNS"), cloudflare("cloudflare", "Cloudflare") }
+
+    /** Where it stands, in words: it leads here, doesn't yet, or the last update failed. */
+    val statusText: String get() {
+        problem?.let { return tr("The last update failed: %@. It's tried again every 15 minutes.", it) }
+        if (!leadsHere) return tr("It doesn't lead to the server's IP %@ yet. The server moves it by itself within 15 minutes.", ip)
+        return tr("It leads to %@, the server's IP.", ip)
+    }
+    val providerName: String get() = Provider.entries.firstOrNull { it.raw == provider }?.label ?: provider
+
+    companion object {
+        /** Null: neither on nor off (older tools, or something else). */
+        fun parse(out: String): Status? {
+            for (line in out.split("\n").filter { it.isNotEmpty() }.reversed()) {
+                val f = line.split("\t")
+                if (f.first() != "DDNS") continue
+                if (f.getOrNull(1) == "off") return Status(null)
+                if (f.getOrNull(1) != "on" || f.size < 8) continue
+                return Status(DynamicDNS(f[2], f[3], f[4], if (f[5] == "-" || f[5].isEmpty()) emptyList() else f[5].split(","),
+                    if (f[7] == "-" || f[7].isEmpty()) null else f[7]))
+            }
+            return null
+        }
+
+        private val duckName = Regex("""[A-Za-z0-9-]+(\.duckdns\.org)?""")
+        private val hostName = Regex("""[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+""")
+        private val ipv4 = Regex("""([0-9]{1,3}\.){3}[0-9]{1,3}""")
+
+        /** A name the provider can have: DuckDNS's own (with or without .duckdns.org); Cloudflare's full host name, which isn't an IP address. */
+        fun validName(name: String, p: Provider): Boolean {
+            val n = name.trim()
+            return when (p) {
+                Provider.duckdns -> duckName.matches(n)
+                Provider.cloudflare -> hostName.matches(n) && !ipv4.matches(n)
+            }
+        }
+
+        /** The token as the server reads it from stdin: no spaces or breaks inside, one line. Null: none. */
+        fun tokenInput(token: String): ByteArray? {
+            val t = token.filter { !it.isWhitespace() }
+            return if (t.isEmpty()) null else (t + "\n").encodeToByteArray()
+        }
+
+        /** What follows `vpn-ddns set`: "duckdns 'mytokyo'" (the name quoted for the server's shell; it's checked first). */
+        fun setArguments(p: Provider, name: String): String = "${p.raw} " + shellQuoted(name.trim())
+    }
+}

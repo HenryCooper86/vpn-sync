@@ -828,7 +828,7 @@ Where they differ is in how a thing is shown, not in what can be done:
 - Light or dark (`vpn-sync prefs appearance`) is the app's windows and the menus alike. On automatic the app
   follows the Mac, and the menus the terminal they are in.
 - `--raw`, `status`, `watch` and `probe-info` print what the apps read. In the app they are the views themselves.
-- The iPhone and iPad app watches and controls, and looks after the server (audit, alerts, dynamic DNS, backups, the overage guard); it installs nothing. [What it does](ios-app.md)
+- The iPhone and iPad app, and the Android, Windows and Linux app, watch and control, and look after the server (audit, alerts, dynamic DNS, backups, the overage guard); neither installs anything on a Mac. [What the iPhone app does](ios-app.md), [the Android, Windows and Linux app](multiplatform-app.md)
 
 ## How it works
 

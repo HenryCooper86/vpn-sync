@@ -104,8 +104,8 @@ internal fun Spinner(size: Dp = 16.dp) = CircularProgressIndicator(Modifier.size
 
 /** A small text button ("Again", "Run", "Try Again"). */
 @Composable
-internal fun LinkButton(label: String, enabled: Boolean = true, size: Int = 14, onClick: () -> Unit) =
-    TextButton(onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
+internal fun LinkButton(label: String, enabled: Boolean = true, size: Int = 14, modifier: Modifier = Modifier, onClick: () -> Unit) =
+    TextButton(onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = modifier.height(32.dp)) {
         Text(label, fontSize = size.sp, fontWeight = FontWeight.SemiBold)
     }
 
@@ -329,7 +329,7 @@ private fun ReachLine(name: String, live: ServerLive) {
 
 /** The plan's data allowance this month (Lightsail's key, Hetzner's or Vultr's token). DigitalOcean has none. */
 @Composable
-internal fun AllowanceCard(store: Store, name: String) {
+internal fun AllowanceCard(store: Store, name: String, live: ServerLive? = null) {
     if (!(store.provider(name)?.hasAllowance ?: true)) return
     val scope = rememberStore()
     val p = palette
@@ -354,6 +354,7 @@ internal fun AllowanceCard(store: Store, name: String) {
                 }
                 Text(a.summary, fontSize = 13.sp, color = when (a.level) { DataAllowance.Level.fine -> secondaryColor; DataAllowance.Level.over -> p.danger; else -> p.warning })
                 if (a.outOnly) Text(tr("Only data out counts against the %@ allowance; data in is free.", label), fontSize = 12.sp, color = secondaryColor)
+                GuardRow(store, name, live)
             }
             // without the key or token (or the server's provider details) say how to get it
             !store.canPower(name) && !store.demo -> Text(powerHelpText(store, name), fontSize = 13.sp, color = secondaryColor)

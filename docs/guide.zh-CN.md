@@ -418,7 +418,7 @@ cd vpn-sync
 三者的差别在于呈现方式，而不在于能做什么：
 
 - 应用里的图表，在终端里用字符画出：`vpn-sync traffic` 每天画一条横条，`vpn-sync live` 在每台设备的当前速度旁边画出它最近速度的小图。
-- iPhone 和 iPad 应用用于查看和控制，也能照看服务器（审计、提醒、动态 DNS、备份、超额保护），但不做任何安装。[它能做什么](ios-app.md)
+- iPhone 和 iPad 应用，以及 Android、Windows 和 Linux 应用，都用于查看和控制，也能照看服务器（审计、提醒、动态 DNS、备份、超额保护），但不在 Mac 上做任何安装。[iPhone 应用能做什么](ios-app.md)、[Android、Windows 和 Linux 应用](multiplatform-app.md)
 - `--raw`、`status`、`watch` 和 `probe-info` 输出的是应用读取的内容；在应用里，它们就是各个视图本身。
 - iPhone 和 iPad 应用用于查看和控制，不做任何安装设置。[它能做什么](ios-app.md)
 

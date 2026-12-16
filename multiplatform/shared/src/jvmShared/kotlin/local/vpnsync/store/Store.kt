@@ -119,6 +119,10 @@ class Store(
     /** The plan's data allowance per server, and why it couldn't be read. */
     val allowances = mutableStateMapOf<String, DataAllowance>()
     val allowanceErrors = mutableStateMapOf<String, String>()
+    /** The overage guard on each server (vpn-usage guard), what it said when it couldn't be read, and where it's being changed (ServerCare.kt). */
+    val guards = mutableStateMapOf<String, local.vpnsync.model.ServerGuard>()
+    val guardNotes = mutableStateMapOf<String, String>()
+    val guardChanging = androidx.compose.runtime.mutableStateListOf<String>()
     /** Goes up when a key or token is saved or removed (awsKey, hasToken and canPower read it). */
     internal var secretsChanged by mutableIntStateOf(0)
 
