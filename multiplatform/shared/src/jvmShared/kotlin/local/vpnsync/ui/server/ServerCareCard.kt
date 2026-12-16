@@ -266,7 +266,7 @@ internal fun DynamicDNSContent(m: DDNSModel) {
             ) {
                 row { Segments(DynamicDNS.Provider.entries.map { it to it.label }, m.provider, enabled = !busy, modifier = RowPadding.fillMaxWidth()) { m.provider = it } }
                 row { CareField(m.name, { m.name = it }, if (m.provider == DynamicDNS.Provider.cloudflare) "vpn.example.com" else "mytokyo", "ddns-name", enabled = !busy, url = true) }
-                row { CareField(m.token, { m.token = it }, "••••••••", "ddns-token", enabled = !busy, secret = true) }
+                row { CareField(m.token, { m.token = it }, tr("Dynamic DNS token"), "ddns-token", enabled = !busy, secret = true) }
                 row { ActionRow(tr("Use This Name"), enabled = m.typed && !busy) { m.set(m.provider) } }
             }
         } else if (care.ddnsNote != null) {

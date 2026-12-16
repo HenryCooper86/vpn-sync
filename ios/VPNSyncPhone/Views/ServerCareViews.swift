@@ -227,7 +227,7 @@ struct AlertsSheet: View {
             .keyboardType(url ? .URL : .asciiCapable).textContentType(url ? .URL : nil).textInputAutocapitalization(.never).autocorrectionDisabled()
     }
     private func secret(_ title: LocalizedStringKey, _ text: Binding<String>) -> some View {
-        SecureField(title, text: text, prompt: Text(verbatim: "••••••••")).textInputAutocapitalization(.never).autocorrectionDisabled()
+        SecureField(title, text: text).textInputAutocapitalization(.never).autocorrectionDisabled()
     }
 
     private func run(_ what: @escaping () async -> Void) {
@@ -281,7 +281,7 @@ struct DynamicDNSSheet: View {
                         Picker("Provider", selection: $provider) { ForEach(DynamicDNS.Provider.allCases) { Text(verbatim: $0.label).tag($0) } }.pickerStyle(.segmented)
                         TextField("Dynamic DNS name", text: $name, prompt: Text(verbatim: provider == .cloudflare ? "vpn.example.com" : "mytokyo"))
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        SecureField("Dynamic DNS token", text: $token, prompt: Text(verbatim: "••••••••")).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        SecureField("Dynamic DNS token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
                         Button("Use This Name") { set(provider) }.disabled(!typed)
                     } header: { Text("Set up").textCase(nil) } footer: {
                         Text(provider == .cloudflare ? "A name in a domain of yours on Cloudflare, and an API token that may edit its DNS (Zone → DNS → Edit)."
