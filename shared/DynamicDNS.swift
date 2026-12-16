@@ -23,3 +23,45 @@ struct DynamicDNS: Equatable {
         return nil
     }
 }
+
+/// Setting dynamic DNS up: what the apps check before they ask the server (which checks again), and what they send. The token
+/// goes in over stdin and is in no command line, log or answer.
+extension DynamicDNS {
+    enum Provider: String, CaseIterable, Identifiable {
+        case duckdns, cloudflare
+        var id: String { rawValue }
+        var label: String { self == .duckdns ? "DuckDNS" : "Cloudflare" }
+    }
+
+    /// A name the provider can have: DuckDNS's own name (with or without .duckdns.org); Cloudflare's full host name, which
+    /// isn't an IP address.
+    static func validName(_ name: String, _ p: Provider) -> Bool {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        switch p {
+        case .duckdns: return n.range(of: #"^[A-Za-z0-9-]+(\.duckdns\.org)?$"#, options: .regularExpression) != nil
+        case .cloudflare:
+            return n.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil
+                && n.range(of: #"^([0-9]{1,3}\.){3}[0-9]{1,3}$"#, options: .regularExpression) == nil
+        }
+    }
+
+    /// The token as the server reads it from stdin: no spaces or breaks inside, one line. nil: none.
+    static func tokenInput(_ token: String) -> Data? {
+        let t = token.filter { !$0.isWhitespace }
+        return t.isEmpty ? nil : Data((t + "\n").utf8)
+    }
+
+    /// What follows `vpn-ddns set`: "duckdns 'mytokyo'" (the name quoted for the server's shell; it's checked first).
+    static func setArguments(_ p: Provider, _ name: String) -> String {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        return "\(p.rawValue) '" + n.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    /// Where it stands, in words: it leads here, doesn't yet, or the last update failed.
+    var statusText: String {
+        if let p = problem { return String(localized: "The last update failed: \(p). It's tried again every 15 minutes.") }
+        if !leadsHere { return String(localized: "It doesn't lead to the server's IP \(ip) yet. The server moves it by itself within 15 minutes.") }
+        return String(localized: "It leads to \(ip), the server's IP.")
+    }
+    var providerName: String { Provider(rawValue: provider)?.label ?? provider }
+}

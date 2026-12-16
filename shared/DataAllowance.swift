@@ -179,6 +179,25 @@ struct ServerGuard: Equatable {
                            month: o["month"] as? String, told: n("provider_read_at").map { Date(timeIntervalSince1970: TimeInterval($0)) },
                            paused: Int(n("paused") ?? 0), kept: o["kept"] as? [String] ?? [])
     }
+    /// The devices the server can be told to keep: its rule for a name (the ones it makes fit).
+    static func keepable(_ names: [String]) -> [String] {
+        names.filter { $0.range(of: #"^[A-Za-z0-9_-]{1,15}$"#, options: .regularExpression) != nil }.sorted()
+    }
+
+    /// What follows `vpn-usage guard` to turn it on: the allowance as the provider says it, what counts, what is used
+    /// now, and the devices that are never paused (none: left out, as the command does).
+    static func onArguments(allowance: Int64, outOnly: Bool, used: Int64, keep: [String]) -> String {
+        let k = keepable(keep)
+        return "on --allowance \(allowance) --counts \(outOnly ? "out" : "both") --used \(used)" + (k.isEmpty ? "" : " --keep \(k.joined(separator: ","))")
+    }
+
+    /// What follows `vpn-usage guard` to pass on what the provider says is used this month (UTC), as the command does.
+    static func usedArguments(_ used: Int64, now: Date = Date()) -> String {
+        var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!
+        let d = c.dateComponents([.year, .month], from: now)
+        return "used \(used) " + String(format: "%04d-%02d", d.year ?? 0, d.month ?? 0)
+    }
+
     /// "Never paused: mac, phone." or, with none kept, what that means.
     var keptText: String {
         kept.isEmpty ? String(localized: "No device is kept: it would pause all of them.") : String(localized: "Never paused: \(kept.sorted().joined(separator: listSep)).")
