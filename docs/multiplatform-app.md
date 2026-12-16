@@ -143,8 +143,10 @@ worse than none.
 It covers the app, and encrypts nothing: the `vpn-sync` command and the app's files aren't behind it.
 
 What of the Windows side was tried, and how: the interface IDs are worked out again from their Windows Runtime
-signatures in `WindowsHelloTest`, and off Windows every call is a no (the app stays locked); the question itself,
-the session check and the menus have only been compiled here, not run on Windows.
+signatures in `WindowsHelloTest`, and off Windows every call is a no (the app stays locked). CI runs the same test on
+Windows itself, on a machine without Windows Hello: the system has to answer, the app has to stay locked and say why,
+and the session check has to find the session unlocked. Nobody has yet answered the question itself with a face, a
+fingerprint or a PIN, and the menus have only been compiled.
 
 ## Connection
 

@@ -94,7 +94,10 @@ jobs:
       - name: What only Windows can test
         if: runner.os == 'Windows'
         working-directory: multiplatform
-        run: ../.github/gradle.sh :shared:desktopTest --tests '*WindowsHelloTest*'
+        run: |
+          rc=0; ../.github/gradle.sh :shared:desktopTest --tests '*WindowsHelloTest*' || rc=$?
+          cat shared/build/test-results/desktopTest/*WindowsHelloTest.xml || true          # (what Windows said)
+          exit $rc
       - name: The installers
         working-directory: multiplatform
         run: |

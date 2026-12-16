@@ -6,6 +6,7 @@ import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -40,7 +41,10 @@ class WindowsHelloTest {
         return DesktopPlatform(os = os, env = env, home = tmp, keyring = { null })
     }
 
+    private val onWindows = System.getProperty("os.name").lowercase().startsWith("windows")
+
     @Test fun windowsHelloThatIsntThereIsANo() = runBlocking {
+        if (onWindows) return@runBlocking
         // (here, off Windows, combase can't be loaded: as on a Windows where the call fails)
         val p = platform("windows")
         assertTrue(p.canLock)
@@ -48,6 +52,21 @@ class WindowsHelloTest {
         assertEquals("Windows Hello didn't answer.", p.unlockProblem)
         assertNotNull(p.lockUnavailable(), "and it can't be turned on")
         assertFalse(WindowsHello.sessionLocked(), "a session that can't be asked about isn't taken as locked")
+    }
+
+    /** On Windows itself: Windows Hello is reached and says how it is; where it isn't set up, as on CI, that is a no. */
+    @Test fun windowsItselfAnswers() = runBlocking {
+        if (!onWindows) return@runBlocking
+        val there = WindowsHello.availability()
+        println("Windows Hello here: $there")
+        assertNotEquals(WindowsHello.Availability.Failed, there, "Windows Hello can't be reached")
+        if (there == WindowsHello.Availability.Available) return@runBlocking       // (it would ask whoever sits there)
+        val p = platform("windows")
+        assertEquals(WindowsHello.problem(there), p.lockUnavailable(), "the lock can't be turned on, and it says why")
+        assertFalse(p.unlock("show your servers"), "not set up is no unlock")
+        println("and asked to unlock: ${p.unlockProblem}")
+        assertNotNull(p.unlockProblem, "it says why")
+        assertNotEquals(WindowsHello.problem(WindowsHello.Answer.Failed), p.unlockProblem, "the question can't be put")
     }
 
     @Test fun linuxHasNoLockAndSaysWhy() = runBlocking {
@@ -80,7 +99,7 @@ class WindowsHelloTest {
     }
 
     @Test fun theSessionOnWindows() {
-        if (!System.getProperty("os.name").lowercase().startsWith("windows")) return
+        if (!onWindows) return
         // (a runner's session isn't locked; and the call comes back, whatever it finds)
         assertFalse(WindowsHello.sessionLocked())
     }
