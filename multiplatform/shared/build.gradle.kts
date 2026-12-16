@@ -119,8 +119,9 @@ val serverFolder = rootProject.file("../server")
 val serverToolsFile = file("src/commonMain/composeResources/files/server-tools.tgz")
 val serverTools = tasks.register<Tar>("serverTools") {
     // (a checkout on Windows can give them Windows line endings, which no server's bash reads: .gitattributes keeps them out)
+    val folder = serverFolder       // (a script's own variable can't go in Gradle's configuration cache)
     doFirst {
-        val bad = serverFolder.walkTopDown().filter { f -> f.isFile && f.readBytes().any { it == 13.toByte() } }.toList()
+        val bad = folder.walkTopDown().filter { f -> f.isFile && f.readBytes().any { it == 13.toByte() } }.toList()
         if (bad.isNotEmpty()) throw GradleException("Windows line endings in ${bad.joinToString { it.name }}: check the files out again with .gitattributes")
     }
     from(serverFolder) {

@@ -267,8 +267,8 @@ private fun FinishedStep(m: SetUpModel) {
 private fun PortsHint(m: SetUpModel) {
     val label = m.store.provider(m.name)?.let { m.store.providerLabel(m.name) }
     Text(
-        if (label != null) tr("TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. VPN Sync opens the ports in the %@ firewall (the key or token needs the port permissions; Settings → Cloud).", label)
-        else tr("TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. Open the same ports in the server's firewall."),
+        if (label != null) tr("WireGuard is the fastest. OpenVPN gets through most networks on TCP 443, as long as Reality doesn't need that port. VPN Sync opens the ports in the %@ firewall (the key or token needs the port permissions; Settings → Cloud).", label)
+        else tr("WireGuard is the fastest. OpenVPN gets through most networks on TCP 443, as long as Reality doesn't need that port. Open the same ports in the server's firewall."),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
