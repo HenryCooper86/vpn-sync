@@ -2705,10 +2705,12 @@ class CloudMake(CLI_):
 
     def test_stopped_halfway_it_says_what_exists(self):
         # (SIGTERM here: a suite started in the background has SIGINT ignored, which no script can undo)
-        for where, says in (("waiting for its address", "server newbox (id 4242) in fsn1"), ("making the server", "was sent, and may have made it")):
+        # (the third never waits between its looks, so it is stopped while it asks, with what the asking says kept quiet)
+        for where, says, poll in (("waiting for its address", "server newbox (id 4242) in fsn1", "2"), ("making the server", "was sent, and may have made it", "2"),
+                                  ("waiting for its address", "server newbox (id 4242) in fsn1", "0")):
             self.hetzner(**{"GET /servers/4242": hzs(ip=None, status="initializing")} if "address" in where else {"POST /servers": {"status": 504, "body": {}}, "GET /servers": page("servers", [])})
             env = {"PATH": FAKE + ":/usr/bin:/bin:/usr/sbin:/sbin", "HOME": self.home, "TMPDIR": self.home + "/tmp", "FAKE": self.fake, "VPNSYNC_NO_MUX": self.no_mux, "VPNSYNC_RETRY": "0",
-                   "LANG": self.lang, "VPN_SYNC_APP": self.home + "/no app", "VPNSYNC_POLL": "2", "VPNSYNC_CREATE_TRIES": "20"}
+                   "LANG": self.lang, "VPN_SYNC_APP": self.home + "/no app", "VPNSYNC_POLL": poll, "VPNSYNC_CREATE_TRIES": "20" if poll == "2" else "5000"}
             log = self.home + "/out"; f = open(log, "w")
             p = subprocess.Popen(["/bin/bash", CLI, "cloud", "create", "hetzner", "newbox", "--region", "fsn1", "--size", "cx22", "--yes"], stdin=subprocess.DEVNULL, stdout=f, stderr=f, env=env, cwd=self.home, start_new_session=True)
             wait = "waiting for its address" if "address" in where else "asking Hetzner whether"

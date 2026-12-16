@@ -2039,7 +2039,9 @@ print("%s vCPU, %s RAM, %s GB disk%s" % (r["vcpus"], "%g GB" % (mb / 1024.0) if 
 	ssh-keygen -q -t ed25519 -N "" -C "vpnsync-$name" -f "$CR_KEYFILE" </dev/null >/dev/null 2>&1 && [ -f "$CR_KEYFILE.pub" ] || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; die "couldn't make the SSH key: nothing was made"; }
 	chmod 600 "$CR_KEYFILE"
 	# (Ctrl-C or a closed terminal from here on: what exists is said as after any other failure)
-	trap 'trap "" INT TERM HUP; create_stop "stopped halfway"' INT TERM HUP
+	# (4: where messages go. Stopped while something runs with 2>/dev/null, the trap would say it there)
+	exec 4>&2
+	trap 'trap "" INT TERM HUP; exec 2>&4; create_stop "stopped halfway"' INT TERM HUP
 	pub=$(tr -d '\r\n' < "$CR_KEYFILE.pub")
 	[[ "$pub" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+(\ vpnsync-[A-Za-z0-9_-]+)?$ ]] || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; die "the SSH key looks wrong: nothing was made"; }
 	info "importing the key at $label"
@@ -2119,7 +2121,7 @@ print("%s vCPU, %s RAM, %s GB disk%s" % (r["vcpus"], "%g GB" % (mb / 1024.0) if 
 	( server_add "$name" --host "$CR_IP" --key "$CR_KEYFILE" --user "$CR_USER" $CR_PROVOPTS --hostkey-line "$key" ) || rc=$?
 	[ -f "$CONFIG_DIR/$name.conf" ] || create_stop "couldn't add $name to VPN Sync's servers"
 	[ $rc -eq 0 ] || info "  (it is added; the login didn't work yet: vpn-sync doctor $name says when it does)"
-	trap - INT TERM HUP
+	trap - INT TERM HUP; exec 4>&-
 	if [ $CR_JSON = 1 ]; then create_json true "" >&3; fi
 	if [ $install -eq 1 ]; then
 		info "installing the VPNs (vpn-sync server install $name)"
