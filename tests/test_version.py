@@ -26,6 +26,8 @@ class Version(unittest.TestCase):
         self.assertIn("## %s" % v, read("CHANGELOG.md"))
         # the command goes with the apps: a release brings all of them, so it is their version, not the server tools'
         self.assertEqual(re.search(r'^VPN_SYNC_VERSION="([^"]+)"$', read("vpn-sync"), re.M).group(1), mac)
+        # Homebrew's file names the disk image of this release
+        self.assertEqual(re.search(r'^  version "([^"]+)"$', read("packaging", "vpn-sync-cask.rb"), re.M).group(1), mac)
 
 
 if __name__ == "__main__":
