@@ -78,9 +78,9 @@ ok "nothing was made of those" "$(ls -A $W/pages | wc -l),$(vpn-sub invites)" "0
 u=$(vpn-sub invite full | tail -1); ok "its address" "$([[ "$u" =~ ^https://203\.0\.113\.9:8446/p/[A-Za-z0-9_-]{43}$ ]] && echo yes)" yes
 ok "a day by default" "$(vpn-sub invites | awk -F'\t' -v now="$(date +%s)" '{print $1, $2, int(($3 - now + 5) / 3600), $4}')" "INVITE full 24 0"
 ok "only root and the file server read it" "$(stat -c '%a %U %G' $W/pages "$W/pages/$(hash "$u").json" $W/opened | paste -sd,)" "2750 root vpnsync-sub,640 root vpnsync-sub,700 vpnsync-sub vpnsync-sub"
-ok "its token is in no file" "$(grep -rlF "${u##*/}" /etc /var/lib /var/log /root /run /tmp 2>/dev/null)" ""
+ok "its token is in no file" "$(grep -rlF -e "${u##*/}" /etc /var/lib /var/log /root /run /tmp 2>/dev/null)" ""
 sub=$(vpn-sub link full)
-ok "no secret was an argument of anything" "$(grep -cE "${u##*/}|${sub##*/}|wgkey|ovkey|vless://" /run/argv),$(grep -q subinvite.py /run/argv && grep -q 'bin/qrencode' /run/argv && echo some)" "0,some"
+ok "no secret was an argument of anything" "$(grep -cE -e "${u##*/}|${sub##*/}|wgkey|ovkey|vless://" /run/argv),$(grep -q subinvite.py /run/argv && grep -q 'bin/qrencode' /run/argv && echo some)" "0,some"
 A=$(at "$u")
 for _ in 1 2 3; do code "$A" >/dev/null; done; ok "looking at it" "$(code "$A"),$(web "$A" | grep -c 'method="post"'),$(ls -A $W/opened | wc -l)" 200,1,0
 ok "no file before" "$(code "$A?file=wireguard")" 404
