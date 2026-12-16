@@ -35,6 +35,7 @@ import local.vpnsync.model.ProfileCheck
 import local.vpnsync.model.Rate
 import local.vpnsync.model.SSHError
 import local.vpnsync.model.SSHPort
+import local.vpnsync.model.SetupCommand
 import local.vpnsync.model.ServerHealth
 import local.vpnsync.model.ServerPort
 import local.vpnsync.model.ServerSnapshot
@@ -107,6 +108,8 @@ class ServerLive internal constructor(val name: String, private val store: Store
     var health: ServerHealth? by mutableStateOf(null); private set
     /** Restart needed, security updates, newer versions (UPKEEP lines, every ~5 min). */
     var upkeep: ServerUpkeep? by mutableStateOf(null); private set
+    /** The server answered, but VPN Sync's tools aren't on it (never set up, or taken off): Set Up This Server is what it needs. */
+    var toolsMissing: Boolean by mutableStateOf(false); private set
     /** When the stream last said them (System.nanoTime(); the card shows its own reading when that came after). */
     var upkeepTime: Long? = null; private set
 
@@ -235,6 +238,7 @@ class ServerLive internal constructor(val name: String, private val store: Store
                 throw e
             } catch (e: Throwable) {
                 if (!currentCoroutineContext().isActive) return
+                toolsMissing = SetupCommand.missingTools(e) && (e.message ?: "").contains("vpn-status")
                 // (a timeout here is a stream that went silent)
                 link = if (e === SSHError.Timeout && !store.vpnOn() && store.server(name)?.altPort == null)
                     Link.Retrying(tr("Port 22 timed out — turn on VPN or enable 2nd SSH port."))
@@ -575,6 +579,7 @@ class ServerLive internal constructor(val name: String, private val store: Store
     internal fun apply(s: ServerSnapshot) {
         val now = s.time
         link = Link.Live
+        toolsMissing = false
         // it's up, whatever the provider last said ("stopped" stays on screen otherwise)
         val inst = store.instances[name]
         if (inst != null && !inst.isRunning && now.secondsSince(instanceAsked) > 15) {

@@ -108,7 +108,10 @@ internal fun UpkeepCard(store: Store, server: String, live: ServerLive, extras: 
             }
         }
         u.toolsText?.let { t ->
-            Text(if (u.toolsState == ServerTools.State.older) sentences(t, tr("Update them from the Mac.")) else t, fontSize = 13.sp, color = secondaryColor)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(t, fontSize = 13.sp, color = secondaryColor, modifier = Modifier.weight(1f))
+                if (u.toolsState == ServerTools.State.older) SmallButton(tr("Update Tools…"), enabled = enabled) { openSetUp(sheets, store, server, toolsOnly = true) }
+            }
         }
         if (u.reboot) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

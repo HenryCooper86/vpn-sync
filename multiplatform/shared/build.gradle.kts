@@ -112,5 +112,29 @@ val zhStrings = tasks.register("zhStrings") {
     }
 }
 
+// The server tools the app uploads when it sets a server up (Set Up This Server): the repo's server/ folder as one
+// .tgz, files/server-tools.tgz among the app's resources (made at build time, not kept in git). The same bytes on every
+// build: files in name order, no dates, no owners, a program is 755 and the rest 644, and the gzip header has no date.
+val serverFolder = rootProject.file("../server")
+val serverToolsFile = file("src/commonMain/composeResources/files/server-tools.tgz")
+val serverTools = tasks.register<Tar>("serverTools") {
+    from(serverFolder) {
+        exclude("**/.DS_Store")
+        // (the programs the installer puts in place, as the Mac's copy has them: install-mac.sh's chmod)
+        eachFile {
+            val program = path == "install.sh" || path.startsWith("bin/") || (path.startsWith("lib/") && path.endsWith(".exp")) ||
+                (path.startsWith("addons/") && path.endsWith(".sh"))
+            permissions { unix(if (program) "rwxr-xr-x" else "rw-r--r--") }
+        }
+    }
+    dirPermissions { unix("rwxr-xr-x") }
+    includeEmptyDirs = false
+    isReproducibleFileOrder = true
+    isPreserveFileTimestamps = false
+    compression = Compression.GZIP
+    destinationDirectory.set(serverToolsFile.parentFile)
+    archiveFileName.set(serverToolsFile.name)
+}
+
 compose.resources { packageOfResClass = "local.vpnsync.resources" }
-tasks.configureEach { if (name != "zhStrings" && ("Resource" in name || "resource" in name)) dependsOn(zhStrings) }
+tasks.configureEach { if (name != "zhStrings" && name != "serverTools" && ("Resource" in name || "resource" in name)) dependsOn(zhStrings, serverTools) }

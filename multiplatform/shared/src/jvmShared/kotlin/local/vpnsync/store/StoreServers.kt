@@ -169,24 +169,29 @@ suspend fun Store.addServerByHand(name: String, host: String, port: Int, user: S
     NewServer(n, h, port, u, hk.line, hk.fingerprint, hk.type, key, keyText)
 }
 
+/** A server added by hand: what was said, and whether it has no VPN Sync server tools yet (so Set Up This Server is next). */
+data class AddedServer(val text: String, val needsSetUp: Boolean)
+
+/** [addServer], for the words alone. */
+suspend fun Store.acceptHostKey(s: NewServer): String = addServer(s).text
+
 /**
- * Step two, once the user accepted the host key: logs in once with it pinned, checks that VPN Sync's server tools
- * answer, then saves the server and its key. Says so and returns what it said; throws with what went wrong (nothing is
- * saved then).
+ * Step two, once the user accepted the host key: logs in once with it pinned, checks whether VPN Sync's server tools
+ * answer, then saves the server and its key. A server without the tools is saved too: Set Up This Server puts them on
+ * it. Says so and returns what it said; throws with what went wrong (nothing is saved then).
  */
-suspend fun Store.acceptHostKey(s: NewServer): String = withContext(main) {
+suspend fun Store.addServer(s: NewServer): AddedServer = withContext(main) {
     if (server(s.name) != null) throw StoreError.Failed(tr("A server named %@ is already saved.", s.name))
     val c = connector.connect(SSHEndpoint(s.host, s.port, s.user, s.key, s.hostKey), null, 12.seconds)
+    var missing = false
     try {
         val sudo = if (s.user == "root") "" else "sudo -n "
         val r = c.run(sudo + "/usr/local/sbin/vpn-update status", timeout = 30.seconds)
         if (r.code < 0) throw SSHError.Closed
         val said = (r.stderr + "\n" + r.text).lowercase()
         // not there at all (an older vpn-update that answers with its usage is there: its page says to update it)
-        if (r.code == 127 || said.contains("command not found") || said.contains("no such file")) {
-            throw StoreError.Failed(tr("%@ doesn't have VPN Sync's server tools. Set them up from a Mac, or with vpn-sync server install on Linux.", s.name))
-        }
-        if (r.code != 0 && (said.contains("password is required") || said.contains("a terminal is required") || said.contains("not in the sudoers"))) {
+        missing = r.code == 127 || said.contains("command not found") || said.contains("no such file")
+        if (!missing && r.code != 0 && (said.contains("password is required") || said.contains("a terminal is required") || said.contains("not in the sudoers"))) {
             throw StoreError.Failed(tr("%@ asks for a password for sudo. VPN Sync needs a login that runs its server tools with sudo without a password, or root.", s.name))
         }
     } finally {
@@ -199,9 +204,9 @@ suspend fun Store.acceptHostKey(s: NewServer): String = withContext(main) {
     setServers((servers + cfg).sortedWith { a, b -> localizedStandardCompare(a.name, b.name) })
     save()
     addLive(s.name).start()
-    val text = tr("Added %@.", s.name)
+    val text = if (missing) tr("Added %@. VPN Sync's server tools aren't on it yet: set it up next.", s.name) else tr("Added %@.", s.name)
     show(text)
-    text
+    AddedServer(text, missing)
 }
 
 // MARK: a .vpnsync file for a phone
@@ -262,7 +267,7 @@ suspend fun Store.loadReport(name: String, ports: List<ServerPort>, hours: Int =
         // sudo or the shell says so when the tool isn't there
         val m = said(e)
         if (m.contains("not found", ignoreCase = true) || m.contains("No such file")) {
-            throw StoreError.Failed(tr("%@'s server tools are older than this app. On the Mac, open Set Up… for %@ to update them.", name, name))
+            throw StoreError.Failed(tr("%@'s server tools are older than this app. Choose Set Up This Server… in its menu to update them.", name))
         }
         throw e
     }

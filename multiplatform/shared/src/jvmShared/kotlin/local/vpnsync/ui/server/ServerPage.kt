@@ -153,6 +153,7 @@ internal fun ServerPage(store: Store, name: String, live: ServerLive, onBack: ((
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 HeaderCard(store, name, live)
+                SetUpCard(store, name, live) { openSetUp(sheets, store, name) }
                 StoppedBanner(store, name, busy) { actions.run(ServiceAction(name, "instance", "start")) }
                 ServicesRow(name, live, ask = { actions.ask(sheets, it) }, run = { actions.run(it) })
                 NetworkAdviceCard(extras) { openNetworks(sheets, store, name, extras) }
@@ -223,6 +224,7 @@ private fun ServerBar(
                     MenuItem(tr("Add Devices…"), "plus", shortcut = if (desktop) "Ctrl+N" else null) { menu = false; onAdd() }
                     MenuItem(tr("Guest Pass…"), "person.badge.clock") { menu = false; openGuestPass(sheets, store, name, live) }
                     HorizontalDivider()
+                    MenuItem(tr("Set Up This Server…"), "wrench.and.screwdriver") { menu = false; openSetUp(sheets, store, name) }
                     MenuItem(tr("Refresh"), "arrow.clockwise") { menu = false; live.restart() }
                     MenuItem(tr("Check Profiles"), "checklist", enabled = !live.checking, shortcut = if (desktop) "Ctrl+R" else null) { menu = false; actions.runCheck() }
                     MenuItem(tr("Last 24 Hours"), "chart.bar.doc.horizontal") { menu = false; openServerReport(sheets, store, name, live) }
@@ -279,7 +281,7 @@ internal class ServerActions(private val store: Store, private val name: String,
             catch (e: Exception) {
                 val msg = e.message?.takeIf { it.isNotEmpty() } ?: e.javaClass.simpleName
                 live.checkError = if (msg.contains("--hashes") || msg.contains("usage: vpn-export-profiles"))
-                    tr("%@'s server tools are older than this app. On the Mac, open Set Up… for %@ to update them.", name, name)
+                    tr("%@'s server tools are older than this app. Choose Set Up This Server… in its menu to update them.", name)
                 else msg
             }
         }

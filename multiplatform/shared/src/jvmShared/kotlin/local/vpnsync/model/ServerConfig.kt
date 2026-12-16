@@ -136,4 +136,4 @@ fun CommandResult.reason(tool: String): String {
     else t.replace("$tool: ", "")
 }
 
-fun toolsTooOld(server: String): String = tr("%@'s tools are too old for this. Run Set Up for it on the Mac.", server)
+fun toolsTooOld(server: String): String = tr("%@'s tools are too old for this. Choose Set Up This Server… in its menu to update them.", server)

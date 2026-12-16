@@ -132,7 +132,7 @@ abstract class StoreTest : ModelTest() {
         }
     }
 
-    private val made = mutableListOf<Store>()
+    internal val made = mutableListOf<Store>()
 
     /** A store on this test's clock: now is `start` plus the virtual time gone by. */
     fun TestScope.store(demo: Boolean = false): Store =

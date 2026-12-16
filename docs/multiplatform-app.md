@@ -37,13 +37,40 @@ Three ways, since a Windows or Android user may have no Mac:
    desktop from a file dialog or by dropping it on the window.
 2. **Add a server by hand** (all three): name, address, SSH port, user and private key (pasted or a file; Ed25519,
    ECDSA or RSA, in OpenSSH, PEM — Lightsail's `.pem` — or PuTTY `.ppk` format). On the first connection the app shows the server's host key fingerprint and
-   pins it once it is accepted, as `ssh` does. The server needs VPN Sync's server tools (installed from a Mac or
-   with `vpn-sync server install` on Linux); if they are missing the app says so.
+   pins it once it is accepted, as `ssh` does. A server with no VPN Sync tools on it is saved all the same, and
+   **Set Up This Server** opens for it (see below).
 3. **This computer's `vpn-sync`** (desktop): the servers the command already knows (`~/.config/vpn-sync/*.conf`
    and their keys), with their pinned host keys from its known_hosts. On Linux this is the usual way in.
 
 The desktop app can also **export a `.vpnsync` file** for a phone (same format, same passphrase rules as the Mac),
 so an Android phone can be set up from Windows or Linux.
+
+## Setting a server up
+
+A fresh server needs no Mac. **Set Up This Server…** (the server page's menu, a card on the page when the server
+answers but its tools aren't there, and straight after adding such a server) does what `vpn-sync server probe` and
+`server install` do, over the app's own SSH (`store/StoreSetup.kt`, `model/ServerSetup.kt`, `ui/server/SetUp.kt`):
+
+1. **Probe.** The command's own probe script (a test compares it with `vpn-sync`'s) runs as root: system, package
+   manager, OpenVPN, WireGuard, Reality, tools. The login needs `sudo` without a password, or root.
+2. **Choices**, with the Mac panel's defaults and checks: a fresh server gets OpenVPN on UDP 1194, WireGuard on UDP
+   443 and VLESS + Reality on TCP 443 (without Reality OpenVPN takes TCP 443), DNS, the first device's name. VPNs
+   that are installed are kept and their ports are not changed here.
+3. **Install.** The server folder is packed by the Gradle build (`serverTools` in `shared/build.gradle.kts`: the same
+   bytes every time) into the resource `files/server-tools.tgz`, not kept in git. It is uploaded as the command does
+   (`rm -rf /tmp/vpn-sync-bundle && mkdir -m 700 … && tar xzf -`) and `install.sh` runs as root with the command's
+   arguments; the output shows as it comes. The run needs an exit code 0. A dropped connection is reported and the
+   run can be repeated: the installer keeps what is there, as with the command. After it the ports the server listens on are
+   read; where the app holds the provider's key or token they are opened in its firewall with the care of the
+   other firewall code (a shared firewall or a rule the owner narrowed stays as it is), and otherwise the sheet
+   says which ports to open and where. The app takes no provider snapshot first (the Mac does).
+4. **Update the server tools** (Upkeep card, when they are older than the app) is the same run with
+   `--no-openvpn --no-wireguard`, as `vpn-sync update NAME tools`.
+5. The live view starts again and the device list is read: the first device's profile and QR code are on the page.
+
+`scripts/` has no container script for it: `SetupIntegrationTest` (`VPNSYNC_SETUP_TEST=1`, with
+`VPNSYNC_SETUP_HOST`, `_PORT`, `_USER`, `_KEY`, `_HOSTKEY`) runs it against a Debian or Ubuntu container with systemd and
+sshd.
 
 ## Keys and storage
 

@@ -121,7 +121,7 @@ class ServerLiveTest : StoreTest() {
         check("the message goes after a while", s.toast, null)
         connector.answers["vpn-usage resume"] = ok("", 127, "sudo: /usr/local/sbin/vpn-usage: command not found")
         s.live["Tokyo"]!!.setPaused("tv", false)
-        check("older tools", s.toast, "Tokyo's tools are too old for this. Run Set Up for it on the Mac.")
+        check("older tools", s.toast, "Tokyo's tools are too old for this. Choose Set Up This Server… in its menu to update them.")
     }
 
     // MARK: the made-up servers
