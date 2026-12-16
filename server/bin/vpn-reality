@@ -4,7 +4,7 @@
 # link (REALITY_DIR/<name>.txt) with a QR code (<name>-reality-qr.png); phones use V2Box,
 # Streisand, FoXray or Shadowrocket, Macs V2Box or FoXray.
 # Usage: vpn-reality status                      REALITY on|off [port sni]
-#        vpn-reality install [--port N] [--sni HOST]   default TCP 8443, www.microsoft.com;
+#        vpn-reality install [--port N] [--sni HOST]   default TCP 443 (8443 when that's taken), www.microsoft.com;
 #                                                  every device that exists gets a profile
 #        vpn-reality add NAME...  |  remove NAME...    (vpn-add-client / vpn-remove-client call these)
 #        vpn-reality suspend NAME...  |  unsuspend NAME...   take a device out of the running Xray and put
@@ -165,10 +165,13 @@ site_ok() {
 		|| die "$1 can't be used: from this server it has to answer on TCP 443 with TLS 1.3, HTTP/2 and a valid certificate"
 }
 
+# Xray itself warns since 26.3.27 (REALITY config): a server that looks like one of Apple's sites, or that has
+# Reality on another port than 443, very easily gets its IP address blocked
+apple_site() { [[ "${1,,}" == *apple* || "${1,,}" == *icloud* ]]; }
+
 # The sites that "sites" tries when it's given none: big ones that answer from a datacenter, are open in mainland
-# China (Google's aren't) and have been known to do what Reality needs
-SITE_LIST="www.microsoft.com www.apple.com www.icloud.com swdist.apple.com itunes.apple.com gateway.icloud.com
-	www.amazon.com aws.amazon.com www.nvidia.com www.samsung.com www.cisco.com www.oracle.com www.yahoo.co.jp
+# China (Google's aren't) and have been known to do what Reality needs. None of Apple's (apple_site)
+SITE_LIST="www.microsoft.com www.amazon.com aws.amazon.com www.nvidia.com www.samsung.com www.cisco.com www.oracle.com www.yahoo.co.jp
 	www.lovelive-anime.jp www.speedtest.net addons.mozilla.org www.mozilla.org www.lg.com www.sony.com www.asus.com"
 # site_probe HOST: one line (SITE host ok|no ms|- why|-) on stdout. The same things site_ok asks, plus the key
 # exchange; 6 seconds at most
@@ -189,6 +192,7 @@ site_probe() {
 		elif [[ "$out" != *"ALPN protocol: h2"* ]]; then why=h2
 		elif [[ "$out" != *"Verify return code: 0 "* ]]; then why=cert
 		elif [[ -n "$group" && "${group,,}" != *x25519* ]]; then why=x25519
+		elif apple_site "$h"; then why=apple          # (it would work, and get the server blocked)
 		fi
 	fi
 	if [[ -z "$why" ]]; then printf 'SITE\t%s\tok\t%s\t-\n' "$h" "$ms"; else printf 'SITE\t%s\tno\t%s\t%s\n' "$h" "$ms" "$why"; fi
@@ -315,7 +319,7 @@ sites) shift; sites "$@" ;;
 
 install)
 	shift
-	port=8443 sni=www.microsoft.com
+	port="" sni=www.microsoft.com
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
 			--port) port="${2:-}"; valid_port "$port" || die "--port: 1-65535"; shift ;;
@@ -327,6 +331,7 @@ install)
 	take_lock
 	have_reality && { echo "VLESS + Reality is installed already"; status; exit 0; }
 	foreign && die "this server has an Xray that vpn-sync didn't set up ($CONF or xray.service); leaving it alone"
+	if [[ -z "$port" ]]; then port=443; if [[ -n "$(port_owner tcp 443)" ]] || listening tcp 443; then port=8443; fi; fi
 	owner=$(port_owner tcp "$port"); [[ -z "$owner" ]] || die "TCP $port is used by $owner"
 	listening tcp "$port" && die "TCP $port is already in use"
 	tmp=$(mktemp -d); written=0
@@ -436,6 +441,8 @@ set)
 	fi
 	[[ -z "$new_port" ]] || port_free "$new_port"
 	[[ -z "$new_sni" ]] || site_ok "$new_sni"
+	[[ -z "$new_sni" ]] || ! apple_site "$new_sni" || echo "! $new_sni is one of Apple's sites: Xray warns that looking like one gets a server's IP address blocked"
+	[[ -z "$new_port" || "$new_port" == 443 ]] || echo "! Xray warns that Reality on another port than 443 gets a server's IP address blocked more easily"
 	save_now
 	trap '' HUP PIPE INT TERM          # (whoever called may be coming through the very VPN that's changed)
 	# shellcheck disable=SC2086

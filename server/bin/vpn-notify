@@ -17,7 +17,8 @@
   vpn-notify check           (every minute, with vpn-usage) sends what's new
 
 Off until it's set up. It tells: a VPN or add-on that failed or works again, a restart, a new IP
-address, memory or disk over 90%, devices paused at a limit, expired, or about to, subscriptions whose
+address, memory or disk over 90%, devices paused at a limit or by the overage guard, expired, or about to, an Xray
+or sing-box with a hole that can't wait, subscriptions whose
 certificate isn't renewed, a device that stopped using one VPN for another (that VPN may be blocked where it is now), a dynamic DNS name that couldn't be moved to the new IP (and when it could again), and
 a server it watches that didn't answer 3 checks in a row. Nothing about where devices connect from. What can't be
 sent is tried again for a day. A heartbeat works without alerts being set up.
@@ -28,6 +29,7 @@ CONF = os.environ.get("VPN_NOTIFY_CONF", "/etc/vpn-sync/notify.json")
 BEAT = os.environ.get("VPN_NOTIFY_HEARTBEAT", "/etc/vpn-sync/heartbeat.json")
 STATE = os.environ.get("VPN_NOTIFY_STATE", "/var/lib/vpn-sync/notify-state.json")
 USAGE = os.environ.get("VPN_NOTIFY_USAGE", "/var/lib/vpn-sync/usage")
+UPKEEP = os.environ.get("UPKEEP", "/var/lib/vpn-sync/upkeep.tsv")
 ADDONS = os.environ.get("ADDON_DIR", "/etc/vpn-sync/addons")
 SUB = os.environ.get("SUB_DIR", "/etc/vpn-sync/sub")
 DDNS = os.environ.get("DDNS_CONF", "/etc/vpn-sync/ddns.conf")
@@ -55,6 +57,8 @@ TEXT = {
     "disk": ("The disk is {0}% full.", "磁盘已用 {0}%。"),
     "daily": ("{0} reached its daily limit and is paused until midnight.", "{0} 已达到每日上限，暂停至午夜。"),
     "monthly": ("{0} reached its monthly limit and is paused until the 1st.", "{0} 已达到每月上限，暂停至下月 1 日。"),
+    "overage": ("The overage guard paused {0} device(s) until the next month: nearly all of the provider's data allowance is used.", "超量保护已将 {0} 台设备暂停至下个月：服务商的流量额度即将用完。"),
+    "urgent": ("{0} {1} has a security hole that can't wait. Update it in VPN Sync (Upkeep), and install the system's security updates.", "{0} {1} 有需要立即处理的安全漏洞。请在 VPN Sync 的“维护”中更新，并安装系统的安全更新。"),
     "expired": ("{0} expired and is paused.", "{0} 已到期并暂停。"),
     "cert": ("The subscriptions' certificate ends {0} UTC and couldn't be renewed. Is TCP 80 open? Devices can't update after that.", "订阅的证书将于 {0} UTC 到期且未能续期。TCP 80 是否开放？到期后设备将无法更新订阅。"),
     "certend": ("The subscriptions' certificate has ended. Devices can't update until it's renewed (is TCP 80 open?).", "订阅的证书已到期，续期之前设备无法更新订阅（TCP 80 是否开放？）。"),
@@ -335,10 +339,21 @@ def look(s):
             new.append(("certok", []))
         s["cert"] = now
     paused = {r[0]: r[1] for r in rows("paused.tsv")}
+    guarded = {r[0] for r in rows("guard-done.tsv")}          # (not those paused until the next month by hand)
     for n, why in sorted(paused.items()):
         if why in ("daily", "monthly", "expired") and s.get("paused", {}).get(n) != why and not first:
             new.append((why, [n]))
+    over = [n for n, why in paused.items() if why == "overage" and s.get("paused", {}).get(n) != why and n in guarded]
+    if over and not first:
+        new.append(("overage", [len(over)]))
     s["paused"] = paused
+    # (also one that's so the first time it looks: it's the one thing that mustn't wait for news)
+    told = s.get("urgent", {})
+    now = {r[1]: r[3] for r in (l.split("\t") for l in read(UPKEEP).splitlines()) if len(r) >= 7 and r[0] == "UPDATE" and r[6] == "urgent"}
+    for k, v in sorted(now.items()):
+        if told.get(k) != v:
+            new.append(("urgent", [{"xray": "Xray"}.get(k, k), v]))
+    s["urgent"] = now
     tz = read(os.path.join(USAGE, "tz")).strip()
     if tz:
         os.environ["TZ"] = tz; time.tzset()

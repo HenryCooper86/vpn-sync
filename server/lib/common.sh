@@ -611,6 +611,22 @@ gh_latest() {
 	echo "$tag"
 }
 
+# The versions below which Xray and sing-box have a hole that can't wait, as this version of the tools knows.
+# Xray 26.10.31: it no longer listens with MPTCP, by which CVE-2026-98432 in the Linux kernel gives a stranger root
+URGENT_XRAY=26.10.31 URGENT_SING_BOX=""
+# urgent ID VERSION: the installed version is one of those
+urgent() {
+	local safe=""
+	case "$1" in xray) safe=$URGENT_XRAY ;; sing-box) safe=$URGENT_SING_BOX ;; esac
+	[[ -n "$safe" && "${2:-}" =~ ^[0-9] && "$2" != "$safe" ]] || return 1
+	[[ "$(printf '%s\n%s\n' "${2//-/\~}" "$safe" | sort -V | head -n 1)" == "${2//-/\~}" ]]
+}
+
+# mptcp_open: this kernel takes MPTCP connections, which Go's programs (Xray before 26.10.31, sing-box) listen for by
+# themselves. Nothing VPN Sync sets up needs it
+MPTCP_SYSCTL=${VPNSYNC_MPTCP_SYSCTL:-/proc/sys/net/mptcp/enabled}
+mptcp_open() { [[ "$(cat "$MPTCP_SYSCTL" 2>/dev/null)" == 1 ]]; }
+
 # xray_download DIR: Xray's newest release, checked against the release's SHA-256 and unpacked in DIR/x.
 # Prints the tag.
 xray_download() {
@@ -655,14 +671,14 @@ reboot_needed() { # nothing slow: what the packages left, the kernels, and what 
 	local boot; boot=$(awk -v n="$(date +%s)" '{printf "%.0f\n", n - $1}' /proc/uptime)
 	[[ "$(awk -F'\t' -v b="$boot" '$1=="LOCAL" && $2 > b {print $3}' "$UPKEEP" 2>/dev/null)" == 1 ]]
 }
-upkeep_line() { # UPKEEP <reboot> <security|-> <updates> <tools' version|->, for vpn-status
+upkeep_line() { # UPKEEP <reboot> <security|-> <updates> <tools' version|-> <of the updates, urgent ones>, for vpn-status
 	local r=0; ! reboot_needed || r=1
-	[[ -f "$UPKEEP" ]] || { printf 'UPKEEP\t%s\t-\t0\t%s\n' $r "$(tools_version)"; return; }
+	[[ -f "$UPKEEP" ]] || { printf 'UPKEEP\t%s\t-\t0\t%s\t0\n' $r "$(tools_version)"; return; }
 	# (a count from days ago says nothing; nor does a newer version of what's no longer here)
 	awk -F'\t' -v r=$r -v tools="$(tools_version)" -v now="$(date +%s)" -v x="$(have_reality && echo 1)" -v s="$([[ -f "$ADDON_DIR/.sing-box" ]] && echo 1)" '
 		$1=="LOCAL" && now - $2 < 2*86400 { sec=$4 }
-		$1=="UPDATE" && $6==1 && (($2=="xray" && x) || ($2=="sing-box" && s)) { n++ }
-		END { printf "UPKEEP\t%s\t%s\t%d\t%s\n", r, (sec == "" ? "-" : sec), n, tools }' "$UPKEEP"
+		$1=="UPDATE" && $6==1 && (($2=="xray" && x) || ($2=="sing-box" && s)) { n++; if ($7=="urgent") u++ }
+		END { printf "UPKEEP\t%s\t%s\t%d\t%s\t%d\n", r, (sec == "" ? "-" : sec), n, tools, u }' "$UPKEEP"
 }
 
 # gh_download REPO ASSET_REGEX OUT: the newest release's asset whose name matches, checked

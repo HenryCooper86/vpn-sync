@@ -9,8 +9,8 @@
 #                                  MEMORY <bytes> <bytes> the server's memory, and its swap (0: none)
 #                                  UPDATE …               as check last found
 #   vpn-update check [--now]     asks GitHub, every 6 hours at most (--now: in any case):
-#                                  UPDATE <xray|sing-box> <name> <installed|-> <newest|-> <newer 0|1>
-#                                only for what VPN Sync installed
+#                                  UPDATE <xray|sing-box> <name> <installed|-> <newest|-> <newer 0|1> [urgent]
+#                                only for what VPN Sync installed; urgent: the installed one has a hole that can't wait
 #   vpn-update apply xray|sing-box|all
 #                                the newest release, checked against its SHA-256: tries our settings with it
 #                                first, then swaps it in, restarts what uses it and sees that it listens.
@@ -51,9 +51,10 @@ newer() { # newer OLD NEW (a beta comes before its release)
 }
 known() { awk -F'\t' -v i="$1" '$1=="UPDATE" && $2==i {print $5; exit}' "$UPKEEP" 2>/dev/null || true; }     # the newest one, as last found
 line() { # line ID NEWEST
-	local v n=0; v=$(version_of "$1")
+	local v n=0 u=""; v=$(version_of "$1")
 	newer "$v" "$2" && n=1
-	printf 'UPDATE\t%s\t%s\t%s\t%s\t%s\n' "$1" "$(name_of "$1")" "${v:--}" "${2:--}" "$n"
+	[[ $n -eq 0 ]] || ! urgent "$1" "$v" || u=$'\turgent'
+	printf 'UPDATE\t%s\t%s\t%s\t%s\t%s%s\n' "$1" "$(name_of "$1")" "${v:--}" "${2:--}" "$n" "$u"
 }
 remember() { upkeep_put $'UPDATE\t'"$1" "$(line "$1" "$2")" || true; }     # for the live view
 

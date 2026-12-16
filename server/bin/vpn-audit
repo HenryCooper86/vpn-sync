@@ -5,7 +5,8 @@
 #   vpn-audit             prints TSV lines: AUDIT <ok|warn|fail> <id> <message>
 #   vpn-audit --harden    applies safe non-destructive hardening (takes group and other access off the
 #                         files that hold keys, tokens and passwords; SSH password login off, only when
-#                         an authorized_keys file has a key), then prints the updated audit
+#                         an authorized_keys file has a key; MPTCP off in the kernel, which no VPN here
+#                         needs: CVE-2026-98432), then prints the updated audit
 #
 # Folders are never changed: /etc/vpn-sync and /var/lib/vpn-sync stay as the tools made them (the sing-box
 # add-ons run as nobody and read their settings in /etc/vpn-sync/addons). What a service reads by its group
@@ -30,6 +31,7 @@ STATE=${VPN_AUDIT_STATE:-/var/lib/vpn-sync}
 ETC=${VPN_AUDIT_ETC:-/etc/vpn-sync}
 SSHD_D=${VPN_AUDIT_SSHD_D:-/etc/ssh/sshd_config.d}
 HARDEN_CONF="$SSHD_D/00-vpnsync-hardening.conf"        # (sshd takes the first value it reads: this is before 50-cloud-init.conf)
+MPTCP_CONF=${VPN_AUDIT_SYSCTL_D:-/etc/sysctl.d}/60-vpnsync-mptcp.conf
 OLD_HARDEN_CONF="$SSHD_D/99-vpnsync-hardening.conf"    # (where an earlier vpn-audit put it, read too late to count)
 
 # secrets only root reads: keys, tokens, passwords, the devices' profiles and links, and the folders of them
@@ -61,6 +63,12 @@ too_open() { local m; m=$(mode "$2"); (( (8#$m & $1) != 0 )); }
 if [[ $harden -eq 1 && $EUID -eq 0 ]]; then
 	while read -r f; do [[ -z "$f" ]] || ! too_open 077 "$f" || chmod go-rwx "$f" 2>/dev/null || true; done < <(root_only)
 	while read -r f; do [[ -z "$f" ]] || ! too_open 007 "$f" || chmod o-rwx "$f" 2>/dev/null || true; done < <(group_only)
+	# MPTCP off, now and after a restart. What listens with it goes on with plain TCP once it's started again
+	if mptcp_open; then
+		printf '# VPN Sync (vpn-audit --harden): CVE-2026-98432. Nothing it sets up needs MPTCP\nnet.mptcp.enabled = 0\n' > "$MPTCP_CONF"
+		chmod 644 "$MPTCP_CONF"
+		sysctl -q -p "$MPTCP_CONF" >/dev/null 2>&1 || { echo 0 > "$MPTCP_SYSCTL"; } 2>/dev/null || true
+	fi
 	# Only disable SSH password auth if at least one authorized_keys file has a key
 	has_key=0
 	for k in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
@@ -188,3 +196,28 @@ if command -v ss >/dev/null 2>&1; then
 	pub_ports=$(ss -tlnH 2>/dev/null | awk '$4 ~ /^(\*|0\.0\.0\.0|\[::\]):/ { sub(/.*:/, "", $4); p[$4]=1 } END { for (k in p) print k }' | sort -n | tr '\n' ' ' | sed 's/ $//')
 fi
 emit ok ports "Public TCP listening ports: ${pub_ports:-none}"
+
+# 8. Reality, as Xray's own warnings have it (REALITY config, since 26.3.27)
+if have_reality; then
+	r_port=$(reality_key port) r_site=$(reality_key sni) r_x=$(reality_key xhttp)
+	if [[ "$r_port" != 443 ]]; then
+		emit warn reality_port "Reality is on TCP $r_port${r_x:+ (and $r_x)}: on another port than 443 a server's IP address is blocked more easily. Moving it gives every device a new link"
+	else emit ok reality_port "Reality is on TCP 443"; fi
+	if [[ "${r_site,,}" == *apple* || "${r_site,,}" == *icloud* ]]; then
+		emit warn reality_site "Reality looks like $r_site: looking like one of Apple's sites gets a server's IP address blocked. Find a better site"
+	else emit ok reality_site "Reality looks like $r_site"; fi
+fi
+
+# 9. The kernel's MPTCP (CVE-2026-98432), and an Xray that listens with it
+old_xray=""
+if have_reality; then
+	v=$(timeout 20 "$XRAY_BIN" version 2>/dev/null | awk 'NR==1 && $1=="Xray" { print $2 }' || true)
+	! urgent xray "$v" || old_xray=$v
+fi
+if [[ -n "$old_xray" ]] && mptcp_open; then
+	emit fail mptcp "Xray $old_xray listens with MPTCP, by which a flaw in the Linux kernel (CVE-2026-98432) can give a stranger root: update Xray, install the security updates and restart"
+elif mptcp_open; then
+	emit warn mptcp "MPTCP is on in the kernel and no VPN needs it (CVE-2026-98432): hardening turns it off"
+else
+	emit ok mptcp "MPTCP is off in the kernel"
+fi

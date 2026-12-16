@@ -66,6 +66,18 @@ class Notify(unittest.TestCase):
         self.put("usage/paused.tsv", "tv\tdaily\t2026-01-01\n")
         self.assertEqual(self.check(), []); self.assertEqual(self.check(), [])
 
+    def test_the_overage_guard(self):
+        self.check()
+        self.put("usage/paused.tsv", "tv\toverage\t2026-01-20\nphone\toverage\t2026-01-20\nmac\toverage\t2026-01-20\n"); self.put("usage/guard-done.tsv", "tv\t2026-01\nphone\t2026-01\n")
+        self.assertEqual(self.check(), ["The overage guard paused 2 device(s) until the next month: nearly all of the provider's data allowance is used."])        # (the Mac was paused by hand)
+        self.assertEqual(self.check(), [])
+
+    def test_a_version_that_cant_wait(self):
+        self.m.UPKEEP = self.d + "/upkeep"; self.put("upkeep", "CHECKED\t1\nUPDATE\txray\tXray\t26.10.21\t26.11.9\t1\turgent\nUPDATE\tsing-box\tsing-box\t1.14.1\t1.14.9\t1\n")
+        self.assertEqual(self.check(), ["Xray 26.10.21 has a security hole that can't wait. Update it in VPN Sync (Upkeep), and install the system's security updates."])
+        self.assertEqual(self.check(), [])
+        self.put("upkeep", "UPDATE\txray\tXray\t26.11.9\t26.11.9\t0\n"); self.assertEqual(self.check(), [])
+
     def test_a_failure_is_told_once_and_so_is_its_end(self):
         self.check(); self.unit("failed", "failed")
         self.assertEqual(self.check(), []); self.assertEqual(self.check(), ["Reality stopped working."]); self.assertEqual(self.check(), [])

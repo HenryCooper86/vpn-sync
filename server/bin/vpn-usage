@@ -43,6 +43,13 @@
 #   vpn-usage guest <name> [--clear]  it's a guest pass (or not any more): guest-cleanup removes only these
 #   vpn-usage guest-cleanup <N | off | status>
 #                                     remove the guest passes whose last day was more than N days ago (1-365)
+#   vpn-usage guard on --allowance SIZE --counts both|out [--used SIZE] [--keep name,name…]
+#                                     the overage guard: when 95% of the provider's monthly allowance for this server is
+#                                     used, every device but those kept is paused until the next month (as pause
+#                                     --until-next-month), once a month each: one that's resumed by hand stays so.
+#                                     both: data in and out count (Lightsail); out: only what the server sends
+#   vpn-usage guard used <SIZE> <yyyy-mm>    what the provider says is used of that month (UTC); the server counts on from it
+#   vpn-usage guard off | status      (status: the GUARD line below)
 #   vpn-usage log [N]                 the last N limit events (default 20): pauses, resumes,
 #                                     limit changes; they're in the journal as "vpn-usage"
 #
@@ -60,6 +67,9 @@
 #   CAP    <name> <down kbit|0> <up kbit|0>
 #   HOURS  <name> <spec>
 #   UNCOUNTED <reality|add-on id>        (a VPN here whose data isn't in any of these numbers)
+# The guard's line (bytes; the month is UTC's, as providers bill):
+#   GUARD  off
+#   GUARD  on <allowance> <both|out> <used> <yyyy-mm> <when the provider last said: epoch|0> <paused by it this month> <kept name,name|->
 # History lines (a removed device's data is in none of them):
 #   HISTORYAT <epoch> <today yyyy-mm-dd>
 #   DAY    <yyyy-mm-dd> <down> <up>      (oldest first; 0 0: counted, and nothing was used. A day that's missing
@@ -96,6 +106,10 @@ ALLOW="$DIR/allow.tsv"          # name period   (resumed until that day/month en
                                 # name "hours" epoch  (until its next hours begin)
 LAST="$DIR/last.tsv"            # key rx tx     (counters at the previous run)
 MARKS="$DIR/marks.tsv"          # reality|amneziawg|add-on id mark   (changes when its counters begin again)
+GUARD="$DIR/guard.conf"         # allowance counts kept      (the overage guard, when it's on)
+GUARDED="$DIR/guard.tsv"        # month used iface boot rx tx said   (its count, and the interface's counters then)
+GUARDDONE="$DIR/guard-done.tsv" # name month   (paused by it already)
+GUARD_AT=95                     # percent
 SEEN="$DIR/seen.tsv"            # name kind since last   (when it last used the VPN, and over which; its page)
                                 # sb-<add-on id>.json: what vpnsync-count added up (server/lib/sbcount.py)
 mkdir -p "$DIR"; chmod 700 "$DIR"
@@ -988,6 +1002,79 @@ parse_mbit() { # kbit
 	awk -v v="$1" 'BEGIN { k=sprintf("%.0f", v*1000)+0; if (k != 0 && (k < 100 || k > 10000000)) exit 1; print k }' \
 		|| { echo "speeds are in Mbit/s: 0.1 to 10000, or 0 for none" >&2; exit 64; }
 }
+# ---------------------------------------------------------------- the overage guard
+# The server counts what goes through its own network interface, which is what providers bill, from the last number the
+# provider gave (a Mac with VPN Sync passes it on). So it works with every Mac and phone switched off, and no key of
+# the provider's is ever on the server.
+
+# overage_day: the day to write with a pause "until the next month". A provider counts its months in UTC: until the new
+# one has begun there as well as here. From the earlier of the two dates, or a pause on the 1st, with the old month
+# still on there, lasts all of the new one
+overage_day() { local day; day=$(date -u +%F); [[ "$day" < "$TODAY" ]] || day=$TODAY; echo "$day"; }
+guard_wire() { # iface boot rx tx, of the interface that leads to the internet; nothing when there's none
+	local i d; i=${VPNSYNC_GUARD_IFACE:-$(ip route show default 2>/dev/null | awk '{ for (i=1; i<NF; i++) if ($i=="dev") { print $(i+1); exit } }')}
+	d=${VPNSYNC_NET_DIR:-/sys/class/net}/$i/statistics
+	[[ -n "$i" && -r "$d/rx_bytes" ]] || return 0
+	echo "$i $(cat "${VPNSYNC_BOOT_ID:-/proc/sys/kernel/random/boot_id}") $(cat "$d/rx_bytes") $(cat "$d/tx_bytes")"
+}
+guard_put() { (umask 077; printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@" > "$GUARDED.new"); mv "$GUARDED.new" "$GUARDED"; }
+# guard_count: GMONTH GUSED GSAID as of now, and kept
+GMONTH="" GUSED=0 GSAID=0
+guard_count() {
+	local counts utc iface boot rx tx month="" used=0 wasif=- wasboot=- wasrx=0 wastx=0 said=0 drx=0 dtx=0          # (-: nothing; read takes two tabs for one)
+	counts=$(cut -f2 "$GUARD"); utc=$(date -u +%Y-%m)
+	read -r iface boot rx tx < <(guard_wire) || true
+	[[ ! -s "$GUARDED" ]] || IFS=$'\t' read -r month used wasif wasboot wasrx wastx said < "$GUARDED"
+	if [[ -n "${iface:-}" && "$iface" == "$wasif" ]]; then
+		# (counters begin again with the server; one that went down did as well)
+		if [[ "$boot" == "$wasboot" ]] && (( rx >= wasrx && tx >= wastx )); then drx=$((rx - wasrx)) dtx=$((tx - wastx)); else drx=$rx dtx=$tx; fi
+	fi
+	# (the minute in which the month begins is counted in the new one)
+	if [[ "$month" != "$utc" ]]; then month=$utc used=0 said=0; fi
+	used=$(( used + dtx )); [[ "$counts" == out ]] || used=$(( used + drx ))
+	GMONTH=$month GUSED=$used GSAID=$said
+	guard_put "$month" "$used" "${iface:-$wasif}" "${boot:-$wasboot}" "${rx:-$wasrx}" "${tx:-$wastx}" "$said"
+}
+# guard_run: count, and pause when it's time
+guard_run() {
+	local allowance kept n day k=0
+	[[ -s "$GUARD" ]] || return 0
+	guard_count
+	IFS=$'\t' read -r allowance _ kept < "$GUARD"
+	[[ ! -s "$GUARDDONE" ]] || { awk -F'\t' -v m="$GMONTH" '$2==m' "$GUARDDONE" > "$GUARDDONE.new" || true; mv "$GUARDDONE.new" "$GUARDDONE"; }
+	(( GUSED >= allowance / 100 * GUARD_AT )) || return 0
+	day=$(overage_day)
+	while IFS= read -r n; do
+		[[ -n "$n" ]] || continue
+		[[ ",$kept," != *",$n,"* ]] || continue
+		[[ -z "$(get "$GUARDDONE" "$n" 2)" ]] || continue
+		# (pauses that last, or are the owner's own, stay; one for the day or the hours is replaced)
+		case "$(get "$PAUSED" "$n" 2)" in manual|overage|expired|monthly) continue ;; esac
+		set_line "$PAUSED" "$n" "$(printf '%s\toverage\t%s' "$n" "$day")"
+		printf '%s\t%s\n' "$n" "$GMONTH" >> "$GUARDDONE"; k=$((k + 1))
+	done < <({ ovpn_certs; wg_peers; } | sort -u)
+	[[ $k -eq 0 ]] || log_event "the overage guard paused $k devices until the next month: $(size "$GUSED") of $(size "$allowance") used"
+}
+guard_line() {
+	local allowance counts kept done=0
+	if [[ ! -s "$GUARD" ]]; then printf 'GUARD\toff\n'; return; fi
+	IFS=$'\t' read -r allowance counts kept < "$GUARD"
+	if [[ -s "$GUARDED" ]]; then IFS=$'\t' read -r GMONTH GUSED _ _ _ _ GSAID < "$GUARDED"; fi
+	[[ ! -s "$GUARDDONE" ]] || done=$(awk -F'\t' -v m="$GMONTH" '$2==m { n++ } END { print n+0 }' "$GUARDDONE")
+	printf 'GUARD\ton\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$allowance" "$counts" "$GUSED" "${GMONTH:--}" "$GSAID" "$done" "${kept:--}"
+}
+# guard_said BYTES MONTH: the provider's number. Not one of another month, nor in the first two hours of a new one, when
+# its counter may still say the old month's
+guard_said() {
+	[[ "$2" == "$(date -u +%Y-%m)" ]] || { echo "that isn't this month (UTC); the server's own count stays"; return 0; }
+	if (( 10#$(date -u +%d%H) < 102 )); then echo "the month has just begun; the server's own count stays"; return 0; fi
+	guard_count
+	local month used iface boot rx tx
+	IFS=$'\t' read -r month used iface boot rx tx _ < "$GUARDED"
+	GUSED=$1 GSAID=$NOW
+	guard_put "$month" "$1" "$iface" "$boot" "$rx" "$tx" "$NOW"
+}
+
 # what a command that may pause or unpause ends with
 settle() {
 	apply_limits; enforce; hold 20 || rc_enforce=$?
@@ -1007,6 +1094,7 @@ cmd="${1:-}"; shift || true
 case "$cmd" in
 	collect)
 		collect_traffic
+		guard_run || true
 		apply_limits
 		enforce
 		caps_sync || { rc_enforce=70; echo "speed caps: $caps_why" >&2; }
@@ -1077,13 +1165,45 @@ case "$cmd" in
 				[[ $# -eq 2 ]] || { echo "unexpected: $3" >&2; exit 64; }
 				# (a pause by hand stays one: only a resume ends it)
 				if [[ "$(get "$PAUSED" "$name" 2)" == manual ]]; then echo "$name stays paused by hand"; exit 0; fi
-				# (a provider counts its months in UTC: until the new one has begun there as well as here. From
-				# the earlier of the two dates, or a pause on the 1st, with the old month still on there, lasts all of the new one)
-				day=$(date -u +%F); [[ "$day" < "$TODAY" ]] || day=$TODAY
+				day=$(overage_day)
 				set_line "$PAUSED" "$name" "$(printf '%s\toverage\t%s' "$name" "$day")"
 				enforce; log_event "$name paused until the next month"; hold 20 || rc_enforce=$?; echo "paused $name until the next month" ;;
 			*) echo "unknown option: $2" >&2; exit 64 ;;
 		esac
+		;;
+	guard)
+		sub="${1:-}"; shift || true
+		case "$sub" in
+			status) [[ $# -eq 0 ]] || { echo "unexpected: $1" >&2; exit 64; }; guard_line ;;
+			off)
+				[[ $# -eq 0 ]] || { echo "unexpected: $1" >&2; exit 64; }
+				[[ ! -s "$GUARD" ]] || log_event "the overage guard is off"
+				rm -f "$GUARD" "$GUARDED" "$GUARDDONE"; guard_line ;;
+			used)
+				[[ $# -eq 2 && "$2" =~ ^[0-9]{4}-[0-9]{2}$ ]] || { echo "usage: vpn-usage guard used <size> <yyyy-mm>" >&2; exit 64; }
+				used=$(parse_bytes "$1")
+				[[ -s "$GUARD" ]] || { echo "the overage guard is off" >&2; exit 66; }
+				guard_said "$((10#$used))" "$2"; guard_run; settle; guard_line ;;
+			on)
+				allowance="" counts="" used="" kept=""
+				while [[ $# -gt 0 ]]; do
+					case "$1" in
+						--allowance) allowance=$(parse_bytes "${2:-}"); shift ;;
+						--counts) counts="${2:-}"; [[ "$counts" == both || "$counts" == out ]] || { echo "--counts: both or out" >&2; exit 64; }; shift ;;
+						--used) used=$(parse_bytes "${2:-}"); shift ;;
+						--keep) kept="${2:-}"; [[ -z "$kept" || "$kept" =~ ^[A-Za-z0-9_-]{1,15}(,[A-Za-z0-9_-]{1,15})*$ ]] || { echo "--keep: names with commas between them" >&2; exit 64; }; shift ;;
+						*) echo "unknown option: $1" >&2; exit 64 ;;
+					esac
+					shift || { echo "missing value" >&2; exit 64; }
+				done
+				[[ -n "$allowance" && -n "$counts" ]] && (( allowance > 0 )) || { echo "usage: vpn-usage guard on --allowance SIZE --counts both|out [--used SIZE] [--keep name,name]" >&2; exit 64; }
+				[[ -s "$GUARD" ]] || log_event "the overage guard is on: $(size "$allowance") a month"
+				(umask 077; printf '%s\t%s\t%s\n' "$allowance" "$counts" "$kept" > "$GUARD.new"); mv "$GUARD.new" "$GUARD"
+				[[ -z "$used" ]] || guard_said "$((10#$used))" "$(date -u +%Y-%m)"
+				guard_run; settle; guard_line ;;
+			*) echo "usage: vpn-usage guard on | used | off | status" >&2; exit 64 ;;
+		esac
+		exit $rc_enforce
 		;;
 	expire)
 		name="${1:-}"

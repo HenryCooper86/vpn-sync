@@ -194,7 +194,7 @@ case "$1 ${*: -1}" in
 	is-active*) case "$*" in *firewalld*) exit 3 ;; esac; s=$(cat /run/up/${*: -1} 2>/dev/null || echo inactive); case "$*" in *--quiet*) ;; *) echo "$s" ;; esac; [ "$s" = active ] ;;
 	restart*) u=${*: -1}; rm -f /run/up/$u /run/up/$u.ports
 		[ -e /run/hook ] && . /run/hook
-		case "$u" in xray.service) b=/usr/local/bin/xray p=8443 ;; vpnsync-hysteria2.service) b=/usr/local/bin/sing-box p=8444 ;; vpnsync-tuic.service) b=/usr/local/bin/sing-box p=8445 ;; *) exit 0 ;; esac
+		case "$u" in xray.service) b=/usr/local/bin/xray p=$(sed -n 's/^port //p' /usr/local/etc/xray/vpn-sync-keys) ;; vpnsync-hysteria2.service) b=/usr/local/bin/sing-box p=8444 ;; vpnsync-tuic.service) b=/usr/local/bin/sing-box p=8445 ;; *) exit 0 ;; esac
 		v=$($b version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
 		case "$v" in 3.*) echo failed > /run/up/$u; exit 1 ;; 4.*) echo active > /run/up/$u ;; 5.*) [ $u = vpnsync-hysteria2.service ] && echo $p > /run/up/$u.ports; echo active > /run/up/$u; [ $u = vpnsync-hysteria2.service ] || { echo $p > /run/up/$u.ports; (/bin/sleep 0.7; rm -f /run/up/$u.ports; echo activating > /run/up/$u) >/dev/null 2>&1 & } ;; "") echo failed > /run/up/$u; exit 1 ;; *) echo active > /run/up/$u; echo $p > /run/up/$u.ports ;; esac ;;
 esac
@@ -267,11 +267,11 @@ X
 	echo '{"inbounds":[{"protocol":"vless","settings":{"clients":[]},"streamSettings":{"security":"reality"}}]}' > /usr/local/etc/xray/config.json
 	printf 'port 8443\nsni a.example\npublic k\nshortid s\nversion v1.0.0\n' > /usr/local/etc/xray/vpn-sync-keys; chmod 600 /usr/local/etc/xray/vpn-sync-keys
 	have xray 1.0.0; echo "geo 1.0.0" | tee /usr/local/share/xray/geoip.dat > /usr/local/share/xray/geosite.dat; systemctl restart xray.service
-	rm -f /run/calls; ok "check" "$(vpn-update check)" "UPDATE	xray	Xray	1.0.0	2.0.0	1"
+	rm -f /run/calls; ok "check" "$(vpn-update check)" "UPDATE	xray	Xray	1.0.0	2.0.0	1	urgent"
 	: > /run/calls; vpn-update check >/dev/null; ok "GitHub is asked every 6 hours" "$(grep -c curl /run/calls)" 0; vpn-update check --now >/dev/null; ok "or when told to" "$(grep -c curl /run/calls)" 1
-	: > /run/calls; ok "status needs no network" "$(vpn-update status | sed -E 's/^UPTIME.*/UPTIME/; s/^MEMORY\t[0-9]+\t[0-9]+$/MEMORY/' | paste -sd' '),$(grep -c curl /run/calls)" "REBOOT	0 SECURITY	2 UPTIME TOOLS	$VER MEMORY UPDATE	xray	Xray	1.0.0	2.0.0	1,0"
+	: > /run/calls; ok "status needs no network" "$(vpn-update status | sed -E 's/^UPTIME.*/UPTIME/; s/^MEMORY\t[0-9]+\t[0-9]+$/MEMORY/' | paste -sd' '),$(grep -c curl /run/calls)" "REBOOT	0 SECURITY	2 UPTIME TOOLS	$VER MEMORY UPDATE	xray	Xray	1.0.0	2.0.0	1	urgent,0"
 	V=/usr/local/lib/vpn-sync/VERSION; mv $V /run/v; ok "tools that don't know their version" "$(vpn-update status | grep TOOLS),$(vpn-status | grep UPKEEP | cut -f5)" "TOOLS	-,-"; echo 'x; y' > $V; ok "nor one that isn't" "$(vpn-update status | grep TOOLS)" "TOOLS	-"; mv /run/v $V
-	ok "the live view has it" "$(vpn-status | grep UPKEEP)" "UPKEEP	0	2	1	$VER"; ok "asking nobody" "$(grep -c curl /run/calls)" 0
+	ok "the live view has it" "$(vpn-status | grep UPKEEP)" "UPKEEP	0	2	1	$VER	1"; ok "asking nobody" "$(grep -c curl /run/calls)" 0
 	# ---- the system's security updates, now
 	touch /run/apt-busy; vpn-update security > $T 2>&1; ok "security updates, while the system installs packages itself" "$?,$(grep -c '^SECURED	0	2$' $T),$(grep -c 'try again in a few minutes' $T),$(left)" 75,1,1,0; rm /run/apt-busy
 	touch /run/apt-broken; vpn-update security > $T 2>&1; ok "one that fails: said, with what was installed" "$?,$(grep -E '^(SECURED|REBOOT)' $T | paste -sd' '),$(grep -c 'dpkg returned an error' $T)" "70,SECURED	1	1 REBOOT	0,1"; rm /run/apt-broken
@@ -281,18 +281,18 @@ X
 	ok "nothing waits any more" "$(vpn-update security | paste -sd'|'),$(vpn-update status | grep SECURITY),$(left)" "fetching the package lists|SECURED	0	0|REBOOT	0,SECURITY	0,0"
 	ok "nothing after it" "$(vpn-update security now 2>/dev/null; echo $?)" 64
 	rm -f /run/apt-done; sed -i '/^LOCAL/d' /var/lib/vpn-sync/upkeep.tsv; vpn-update status >/dev/null
-	touch /run/reboot-required; ok "a restart that's due" "$(vpn-status | grep UPKEEP),$(vpn-update status | head -1)" "UPKEEP	1	2	1	$VER,REBOOT	1"; rm /run/reboot-required
-	touch /run/offline; vpn-update check --now > $T 2>/dev/null; ok "GitHub out of reach: what was known stays" "$?,$(cat $T)" "69,UPDATE	xray	Xray	1.0.0	2.0.0	1"
+	touch /run/reboot-required; ok "a restart that's due" "$(vpn-status | grep UPKEEP),$(vpn-update status | head -1)" "UPKEEP	1	2	1	$VER	1,REBOOT	1"; rm /run/reboot-required
+	touch /run/offline; vpn-update check --now > $T 2>/dev/null; ok "GitHub out of reach: what was known stays" "$?,$(cat $T)" "69,UPDATE	xray	Xray	1.0.0	2.0.0	1	urgent"
 	vpn-update apply xray >/dev/null 2>&1; ok "and nothing is updated" "$?,$(ver xray),$(left)" 69,1.0.0,0; rm /run/offline
 	# GitHub's API refuses an address that asked too often (a cloud's are shared): the release page says where "latest" leads
 	mv /run/rel/xray /run/rel/xray.kept; echo v2.0.0 > /run/latest
-	vpn-update check --now > $T 2>/dev/null; ok "the API refuses: the release page is asked" "$?,$(cat $T)" "0,UPDATE	xray	Xray	1.0.0	2.0.0	1"
+	vpn-update check --now > $T 2>/dev/null; ok "the API refuses: the release page is asked" "$?,$(cat $T)" "0,UPDATE	xray	Xray	1.0.0	2.0.0	1	urgent"
 	echo 'v2.0.0"; rm -rf /' > /run/latest; vpn-update check --now > $T 2>&1; ok "a name that is no version isn't taken" "$?,$(grep -c 'unexpected release name' $T)" 69,1
 	rm /run/latest; vpn-update check --now >/dev/null 2>&1; ok "neither answers: as out of reach" $? 69; mv /run/rel/xray.kept /run/rel/xray
-	sed -i 's/^LOCAL.*/LOCAL\t1\t1\t7/' /var/lib/vpn-sync/upkeep.tsv; ok "what was found before the last start doesn't count" "$(vpn-status | grep UPKEEP)" "UPKEEP	0	-	1	$VER"
+	sed -i 's/^LOCAL.*/LOCAL\t1\t1\t7/' /var/lib/vpn-sync/upkeep.tsv; ok "what was found before the last start doesn't count" "$(vpn-status | grep UPKEEP)" "UPKEEP	0	-	1	$VER	1"
 	ok "updates" "$(vpn-update apply xray)" "UPDATED	xray	1.0.0	2.0.0"
 	ok "with its files, and nothing left" "$(ver xray),$(cat /usr/local/share/xray/geoip.dat),$(left),$(stat -c %a /usr/local/bin/xray)" "2.0.0,geo 2.0.0,0,755"
-	ok "said so everywhere" "$(grep version /usr/local/etc/xray/vpn-sync-keys),$(stat -c %a /usr/local/etc/xray/vpn-sync-keys),$(vpn-status | grep UPKEEP)" "version v2.0.0,600,UPKEEP	0	-	0	$VER"
+	ok "said so everywhere" "$(grep version /usr/local/etc/xray/vpn-sync-keys),$(stat -c %a /usr/local/etc/xray/vpn-sync-keys),$(vpn-status | grep UPKEEP)" "version v2.0.0,600,UPKEEP	0	-	0	$VER	0"
 	: > /run/calls; ok "the newest already" "$(vpn-update apply xray),$(grep -c restart /run/calls)" "CURRENT	xray	2.0.0,0"
 	release xray 1.9.0; ok "never an older one" "$(vpn-update apply xray),$(vpn-update check --now | cut -f5,6)" "CURRENT	xray	2.0.0,1.9.0	0"
 	release xray 2.10.0; ok "2.10 is newer than 2.9" "$(have xray 2.9.0; vpn-update check --now | cut -f6)" 1
@@ -337,7 +337,7 @@ X
 x25519) echo "PrivateKey: p"; echo "Password (PublicKey): q" ;;
 X
 	release xray 2.0.0; d=$(mktemp -d); fake xray 2.0.0 | sed 's/^case "$1" in/case "$1" in x25519) echo "PrivateKey: p"; echo "Password (PublicKey): q" ;;/' > $d/xray; chmod 755 $d/xray; rm /run/dl/$XA; (cd $d && zip -q /run/dl/$XA xray); echo "SHA2-256= $(sha256sum < /run/dl/$XA | cut -d' ' -f1)" > /run/dl/$XA.dgst
-	rm -f /run/up/*; vpn-reality install > $T 2>&1; ok "Reality installs with it" "$?,$(ver xray),$(grep version /usr/local/etc/xray/vpn-sync-keys)" "0,2.0.0,version v2.0.0"
+	rm -f /run/up/*; vpn-reality install > $T 2>&1; ok "Reality installs with it" "$?,$(ver xray),$(grep version /usr/local/etc/xray/vpn-sync-keys)" "0,2.0.0,version v2.0.0"; ok "on TCP 443, which is free" "$(grep '^port' /usr/local/etc/xray/vpn-sync-keys)" "port 443"
 	. $L/common.sh; . $L/singbox.sh; rm -f /usr/local/bin/sing-box; ok "and sing-box" "$(sb_install),$(ver sing-box)" "installed sing-box v6.1.0,6.1.0"; rm -f /usr/local/bin/sing-box /etc/vpn-sync/addons/.sing-box
 	# GitHub's API refuses: the release's page lists the files and the SHA-256 recorded for each
 	echo v6.2.0 > /run/latest-sb
@@ -435,9 +435,9 @@ X
 	new=$(gh_latest XTLS/Xray-core); case "$(uname -m)" in x86_64) XA=Xray-linux-64.zip SA=amd64 ;; *) XA=Xray-linux-arm64-v8a.zip SA=arm64 ;; esac
 	w=$(mktemp -d); curl -fsSL -o $w/x.zip https://github.com/XTLS/Xray-core/releases/download/v25.3.6/$XA; unzip -q $w/x.zip -d $w/x
 	systemctl stop xray; cp $w/x/xray /usr/local/bin/xray; cp $w/x/geo*.dat /usr/local/share/xray/; systemctl start xray; sleep 2
-	ok "an older one runs" "$(xray version | awk 'NR==1 {print $2}'),$(ss -Hltn 'sport = :8443' | wc -l)" 25.3.6,1
+	ok "an older one runs" "$(xray version | awk 'NR==1 {print $2}'),$(ss -Hltn 'sport = :443' | wc -l)" 25.3.6,1
 	ok "updates to the newest" "$(vpn-update apply xray)" "UPDATED	xray	25.3.6	${new#v}"
-	ok "it runs and listens" "$(xray version | awk 'NR==1 {print $2}'),$(systemctl is-active xray),$(ss -Hltn 'sport = :8443' | wc -l),$(find /usr/local /var/tmp -name '*vpnsync-*' -o -name 'vpn-update.*' | grep -vc systemd)" "${new#v},active,1,0"
+	ok "it runs and listens" "$(xray version | awk 'NR==1 {print $2}'),$(systemctl is-active xray),$(ss -Hltn 'sport = :443' | wc -l),$(find /usr/local /var/tmp -name '*vpnsync-*' -o -name 'vpn-update.*' | grep -vc systemd)" "${new#v},active,1,0"
 	vpn-addon install hysteria2 >/dev/null 2>&1; vpn-addon install shadowsocks >/dev/null 2>&1; snew=$(gh_latest SagerNet/sing-box)
 	curl -fsSL -o $w/s.tgz https://github.com/SagerNet/sing-box/releases/download/v1.12.0/sing-box-1.12.0-linux-$SA.tar.gz; tar xzf $w/s.tgz -C $w
 	systemctl stop vpnsync-hysteria2 vpnsync-shadowsocks; cp $w/sing-box-*/sing-box /usr/local/bin/sing-box; systemctl start vpnsync-hysteria2 vpnsync-shadowsocks; sleep 2
@@ -451,9 +451,9 @@ gh_latest() { echo v99.0.0; }
 xray_download() { mkdir "\$1/x"; cp $w/bad/xray "\$1/x/xray"; echo v99.0.0; }
 X
 	cp /usr/local/lib/vpn-sync/common.sh /run/common.sh; cat /usr/local/lib/vpn-sync/common.sh.add >> /usr/local/lib/vpn-sync/common.sh
-	vpn-update apply xray > /run/o 2>&1; ok "one that dies is put back" "$?,$(cmp /usr/local/bin/xray /run/good && echo same),$(systemctl is-active xray),$(ss -Hltn 'sport = :8443' | wc -l),$(grep -c 'runs again' /run/o)" 70,same,active,1,1
+	vpn-update apply xray > /run/o 2>&1; ok "one that dies is put back" "$?,$(cmp /usr/local/bin/xray /run/good && echo same),$(systemctl is-active xray),$(ss -Hltn 'sport = :443' | wc -l),$(grep -c 'runs again' /run/o)" 70,same,active,1,1
 	printf '#!/bin/bash\ncase "$1" in version) echo "Xray 99.0.0 x" ;; run) [ "$2" = -test ] && exit 0; exec sleep 1000 ;; esac\n' > $w/bad/xray
-	vpn-update apply xray > /run/o 2>&1; ok "one that doesn't listen too" "$?,$(cmp /usr/local/bin/xray /run/good && echo same),$(ss -Hltn 'sport = :8443' | wc -l),$(grep -c 'runs again' /run/o)" 70,same,1,1
+	vpn-update apply xray > /run/o 2>&1; ok "one that doesn't listen too" "$?,$(cmp /usr/local/bin/xray /run/good && echo same),$(ss -Hltn 'sport = :443' | wc -l),$(grep -c 'runs again' /run/o)" 70,same,1,1
 	cp /run/common.sh /usr/local/lib/vpn-sync/common.sh
 
 	# ---- vpn-rekey with the real installers

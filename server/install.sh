@@ -5,12 +5,14 @@
 # - OpenVPN / WireGuard already installed (Nyr or compatible): keeps them as they are
 #   and only records where their client profiles live.
 # - Not installed: installs them with Nyr's road-warrior scripts using the options below.
-# - VLESS + Reality (--reality [--reality-port N], default TCP 8443): Xray, checked against its
+# - VLESS + Reality (--reality [--reality-port N], default TCP 443, or 8443 when that's taken): Xray, checked against its
 #   release's SHA-256; every existing device gets a vless:// link. Never without --reality.
 #
 # Usage: install.sh [--public-ip IP] [--openvpn-proto tcp|udp] [--openvpn-port N]
 #                   [--wireguard-port N] [--dns N] [--client NAME]
 #                   [--no-openvpn] [--no-wireguard] [--reality [--reality-port N]]
+#   OpenVPN is on TCP 443 unless it's told otherwise. With --reality it's on UDP 1194: Reality needs TCP 443 more
+#   (Xray warns that on another port it gets the server's IP address blocked).
 #   --dns: Nyr menu number: 1 system, 2 Google, 3 1.1.1.1 (default), 4 OpenDNS, 5 Quad9,
 #          6 Gcore, 7 AdGuard
 # Prints "SETUP_OK" as its last line on success.
@@ -25,7 +27,7 @@ OVPN_SHA256=f0eec20caf429de62fde379d0fd13a8721708cee6a14cdce69b86b1a49e509f7
 WG_URL=https://raw.githubusercontent.com/Nyr/wireguard-install/775238b7f71bdb4f447179452e46eb4208a20b20/wireguard-install.sh
 WG_SHA256=14b5096b31df1750ec29660f49b50ee6490dc22521ce83222a11a6853e132b51
 
-public_ip="" ovpn_proto=tcp ovpn_port="" wg_port=443 dns=3 dns_set=0 client=client want_ovpn=1 want_wg=1 want_reality=0 reality_port=8443
+public_ip="" ovpn_proto="" ovpn_port="" wg_port=443 dns=3 dns_set=0 client=client want_ovpn=1 want_wg=1 want_reality=0 reality_port=""
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--public-ip) [[ $# -ge 2 ]] || { echo "missing value for $1" >&2; exit 64; }; public_ip="$2"; shift ;;
@@ -47,11 +49,16 @@ done
 say() { echo "==> $*"; }
 die() { echo "!! $*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "must run as root"
+# (a port without a protocol is TCP, as it always was; only when neither was said does Reality decide)
+if [[ -z "$ovpn_proto" ]]; then
+	ovpn_proto=tcp
+	[[ $want_reality -eq 0 || -n "$ovpn_port" || ( -n "$reality_port" && "$reality_port" != 443 ) ]] || ovpn_proto=udp
+fi
 [[ "$ovpn_proto" == tcp || "$ovpn_proto" == udp ]] || die "--openvpn-proto must be tcp or udp"
 if [[ -z "$ovpn_port" ]]; then
 	[[ "$ovpn_proto" == udp ]] && ovpn_port=1194 || ovpn_port=443
 fi
-for p in "$ovpn_port" "$wg_port" "$reality_port"; do [[ "$p" =~ ^[0-9]+$ && $p -ge 1 && $p -le 65535 ]] || die "bad port: $p"; done
+for p in "$ovpn_port" "$wg_port" ${reality_port:+"$reality_port"}; do [[ "$p" =~ ^[0-9]+$ && $p -ge 1 && $p -le 65535 ]] || die "bad port: $p"; done
 [[ "$dns" =~ ^[1-7]$ ]] || die "--dns must be 1-7"
 [[ "$client" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]{0,14}$ ]] || die "--client: use 1-15 letters, digits, _ or - (not starting with -)"
 
@@ -203,8 +210,8 @@ if have_reality; then
 	/usr/local/sbin/vpn-reality profiles >/dev/null 2>&1 || true
 	echo "RESULT_REALITY=existing"
 elif [[ $want_reality -eq 1 ]]; then
-	say "Installing VLESS + Reality (Xray) on TCP $reality_port"
-	/usr/local/sbin/vpn-reality install --port "$reality_port" || die "VLESS + Reality install failed"
+	say "Installing VLESS + Reality (Xray)${reality_port:+ on TCP $reality_port}"
+	/usr/local/sbin/vpn-reality install ${reality_port:+--port "$reality_port"} || die "VLESS + Reality install failed"
 	echo "RESULT_REALITY=installed"
 else
 	echo "RESULT_REALITY=skipped"
