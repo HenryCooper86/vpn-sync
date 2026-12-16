@@ -77,6 +77,7 @@ import local.vpnsync.store.remove
 import local.vpnsync.store.removeLightsailKey
 import local.vpnsync.store.removeToken
 import local.vpnsync.store.said
+import local.vpnsync.store.setCheckNewVersions
 import local.vpnsync.tr
 import local.vpnsync.ui.BackPress
 import local.vpnsync.ui.Card
@@ -170,6 +171,11 @@ internal fun SettingsContent(store: Store) {
                         when (it) { Strings.Language.System -> tr("System"); Strings.Language.English -> "English"; Strings.Language.Chinese -> "中文" }
                     }) { store.language = it }
                 }
+            }
+            Section(footer = tr("Once a day, while VPN Sync is open, it asks GitHub for the number of the newest release. Nothing else is sent. Off: it never asks.")) {
+                SettingsRow(tr("Check for new versions"), icon = "arrow.up", trailing = {
+                    Switch(store.checkNewVersions, { store.setCheckNewVersions(it) })
+                })
             }
             Section {
                 SettingsRow(tr("Privacy"), onClick = { store.platform.openUrl(websiteUrl("privacy/")) })

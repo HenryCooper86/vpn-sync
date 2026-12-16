@@ -828,7 +828,8 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   request: no account, no token, nothing about you or your servers. **Settings → General → Check for new versions**
   turns it off: the app doesn't ask, and the commands it runs for you don't either. In a terminal,
   `vpn-sync version --latest` and `vpn-sync doctor` ask when you run them; `doctor` gives up after 3 seconds, and
-  says nothing when it can't ask. The iPhone and iPad app never asks.
+  says nothing when it can't ask. The Android, Windows and Linux app asks the same way, once a day while it is
+  open, and has the same switch in **Settings → Check for new versions**; its sample never asks. The iPhone and iPad app never asks.
 - **Country flags** come from that offline table; no device address is looked up online.
 - **A trail on the device:** when something goes wrong (a command that failed, a connection that was refused,
   a backup that wasn't made), the apps write a line to the system log of that Mac or iPhone. Server names are

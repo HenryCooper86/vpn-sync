@@ -73,8 +73,21 @@ through Ktor's client.
 Material 3, light and dark following the system, with the iPhone app's colours where they carry meaning (the
 VPNs' dots, download blue and upload orange, limit amber and red). Narrow windows and phones: the servers list,
 then a server. Wide windows, tablets and desktops: the servers in a sidebar beside the server's page, as on the
-iPad. Desktop has a menu bar (File: Import, Add Server, Export for Phone; View: tabs; Help) and keyboard shortcuts
-(Ctrl+R check, Ctrl+N add device, Ctrl+1/2/3 tabs).
+iPad. Desktop has a menu bar (File: Import, Add Server, Export for Phone, Settings, Quit; Help) and keyboard shortcuts
+on a server's page (Ctrl+R check, Ctrl+N add device, Ctrl+1/2/3 tabs).
+
+## A newer version
+
+As on the Mac, the app says when a newer VPN Sync is out: once a day while it is open it asks GitHub's public
+releases API (`api.github.com/repos/HenryCooper86/vpn-sync/releases/latest`) for the newest release's `tag_name`
+and reads nothing else of the answer. The request has no query, token or identifying header (a plain
+`User-Agent`); a failure is silent and keeps the last answer. Only a tag of the form `v1.12.0` is accepted, compared
+numerically with the app's own version, and the release page's address is built in the app from that number. When
+it is newer, a line at the top of the servers list ("VPN Sync 1.12.0 is out (this is 1.11.1).") has **Release
+Page**, which opens the page in the browser, and a button to hide it for that version; nothing is downloaded or
+installed. **Settings → Check for new versions** (on by default) turns it off: no request, and the line goes.
+The sample never asks, and under the app lock the line is covered like the rest of the screen. The logic is
+`model/VersionCheck.kt` and `store/NewVersion.kt`; the request goes through the store's `CloudTransport`, which tests replace.
 
 ## Languages
 
