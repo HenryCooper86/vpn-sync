@@ -49,7 +49,7 @@ enum DemoAnswers {
                            : ("fail", "file_perms", "Others can read secrets: /etc/vpn-sync/notify.json (644) /var/lib/vpn-sync/usage (755)"),
                      ("ok", "key_age", "VPN keys age: 41d"),
                      ("ok", "ports", "Public TCP listening ports: 22 443 8443"),
-                     ("ok", "reality_port", "Reality is on TCP 443"),
+                     ("warn", "reality_port", "Reality is on TCP 8443: on another port than 443 a server's IP address is blocked more easily. Moving it gives every device a new link"),
                      ("ok", "reality_site", "Reality looks like www.microsoft.com"),
                      fixed ? ("ok", "mptcp", "MPTCP is off in the kernel") : ("warn", "mptcp", "MPTCP is on in the kernel and no VPN needs it (CVE-2026-98432): hardening turns it off")]
                 .map { "AUDIT\t\($0.0)\t\($0.1)\t\($0.2)" }
