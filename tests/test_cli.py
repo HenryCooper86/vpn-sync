@@ -3476,6 +3476,169 @@ class Fleet(CLI_):
             rc, out = self.run_cli(*args); self.assertEqual(rc, 1, args); self.assertEqual(self.log("ssh"), [], args)
 
 
+class Idle(CLI_):
+    """idle: the Mac app's Idle auto-stop for a terminal or a timer. The clock is VPNSYNC_NOW; the servers are Hetzner's, answered by stand-ins"""
+    on, cloud, calls, asked, assertTokenSafe = Cloud.on, Cloud.cloud, Cloud.calls, Cloud.asked, Cloud.assertTokenSafe
+    T0 = 1_800_000_000
+    STOP = {"GET /servers/42": hz("stopping"), "POST /servers/42/actions/shutdown": {"status": 204, "body": None}}
+
+    def snap(self, online=0, month=5000000, usage=0, totals=True):
+        now = self.T0
+        return ("SNAPSHOT\t%d\nOVPNTIME\t%d\nSERVICE\topenvpn\tactive\t5\nHEALTH\t7\t432013312\t953155584\t7945689497\t41446998016\t0.14\n%s%sUSAGE\ttv\t1\t2\t%d\t%d\nEND\n"
+                % (now, now, "TOTALS\teth0\t1\t2\t%d\t0\n" % month if totals else "", "".join("OVPN\tdev%d\t198.51.100.9\t10.8.0.2\t1\t1\t400\t50000\n" % i for i in range(online)), usage, 0))
+
+    def set_up(self, snap=None, snap_osaka=None):
+        """tokyo at Hetzner (42), which can be stopped; osaka, a second server that is on no cloud here"""
+        self.on("hetzner", "42", name="tokyo"); self.server("osaka", host="203.0.113.5")
+        self.set_snaps(snap or self.snap(), snap_osaka or self.snap())
+        self.cloud(self.STOP)
+
+    def set_snaps(self, tokyo, osaka=None):
+        rules = [[r"203\.0\.113\.1 .*vpn-status$", 0 if tokyo else 255, tokyo or ""]]
+        if osaka is not None: rules.append([r"203\.0\.113\.5 .*vpn-status$", 0 if osaka else 255, osaka or ""])
+        self.ssh(rules)
+
+    def look(self, at, *args, **kw):
+        return self.run_cli("idle", "check", "tokyo", *args, more={"VPNSYNC_NOW": str(self.T0 + at)}, **kw)
+
+    def test_a_quiet_server_is_stopped_after_the_hours(self):
+        self.set_up()
+        for at in range(0, 3600, 600):
+            rc, out = self.look(at, "--hours", "1"); self.assertEqual(rc, 0, out)
+            self.assertEqual(self.calls("POST"), [], at)
+        rc, out = self.look(3600, "--hours", "1"); self.assertEqual(rc, 0, out)
+        self.assertRegex(out, r"  tokyo  stopped: no use for 1 h 0 min \(the limit is 1 h\); the VPN ports stay open \(start it again: vpn-sync cloud start tokyo")
+        self.assertEqual([c[:2] for c in self.calls("POST")], [["POST", "/servers/42/actions/shutdown"]]); self.assertTokenSafe("hetzner")
+        self.assertFalse(os.path.exists(self.conf + "/tokyo.idle"))              # (stopped: the clock is over)
+        self.assertEqual(len(self.notified()), 1)
+        # a stopped server can't be read: nothing more is said or done about it
+        self.set_snaps(None); rc, out = self.look(4200, "--hours", "1"); self.assertEqual(rc, 0, out); self.assertIn("not looked at: it can't be read right now", out); self.assertEqual(len(self.calls("POST")), 1)
+
+    def test_the_first_look_only_starts_the_clock(self):
+        self.set_up(); rc, out = self.look(0, "--hours", "1"); self.assertEqual(rc, 0, out); self.assertEqual(out, "  tokyo  watching from now\n")
+        self.assertEqual(sorted(self.get(self.conf + "/tokyo.idle").split()), sorted(["seen=%d" % self.T0, "since=%d" % self.T0, "month=5000000", "usage=0"]))
+        self.assertEqual(os.stat(self.conf + "/tokyo.idle").st_mode & 0o777, 0o600)
+        rc, out = self.look(600, "--hours", "1"); self.assertEqual(out, "  tokyo  idle for 10 min of 1 h\n")
+
+    def test_use_starts_the_clock_again(self):
+        self.set_up()
+        self.look(0, "--hours", "1"); self.look(600, "--hours", "1"); self.look(1200, "--hours", "1")
+        # a device is online at 1800: the idle time counts from there
+        self.set_snaps(self.snap(online=1), self.snap()); rc, out = self.look(1800, "--hours", "1"); self.assertIn("in use: 1 device online", out)
+        self.set_snaps(self.snap(), self.snap())
+        for at in range(2400, 5400, 600): rc, out = self.look(at, "--hours", "1"); self.assertEqual(self.calls("POST"), [], at)
+        rc, out = self.look(5400, "--hours", "1"); self.assertIn("no use for 1 h 0 min", out); self.assertEqual(len(self.calls("POST")), 1)
+
+    def test_traffic_and_counted_usage_are_use(self):
+        self.set_up(); self.look(0, "--hours", "1")
+        # 10,000 bytes a second is the line: a little under, over 10 minutes, is the watch connection itself
+        self.set_snaps(self.snap(month=5000000 + 9000 * 600), self.snap()); rc, out = self.look(600, "--hours", "1"); self.assertEqual(out, "  tokyo  idle for 10 min of 1 h\n")
+        self.set_snaps(self.snap(month=5000000 + 9000 * 600 + 11000 * 600), self.snap()); rc, out = self.look(1200, "--hours", "1"); self.assertEqual(out, "  tokyo  in use: traffic\n")
+        self.set_snaps(self.snap(month=5000000 + 9000 * 600 + 11000 * 600, usage=4096), self.snap()); rc, out = self.look(1800, "--hours", "1"); self.assertEqual(out, "  tokyo  in use: usage counted\n")
+        # a counter that went back (a new month, a reinstall) is not something to stop on
+        self.set_snaps(self.snap(month=100, usage=4096), self.snap()); rc, out = self.look(2400, "--hours", "1"); self.assertEqual(out, "  tokyo  in use: traffic\n")
+
+    def test_a_gap_starts_the_clock_again(self):
+        self.set_up(); self.look(0, "--hours", "1"); self.look(600, "--hours", "1")
+        rc, out = self.look(2000, "--hours", "1"); self.assertEqual(out, "  tokyo  watching from now\n")           # (the Mac slept, or no one looked)
+        self.look(2600, "--hours", "1"); rc, out = self.look(3200, "--hours", "1"); self.assertEqual(out, "  tokyo  idle for 20 min of 1 h\n"); self.assertEqual(self.calls("POST"), [])
+        # and a clock that runs backwards
+        rc, out = self.look(100, "--hours", "1"); self.assertEqual(out, "  tokyo  watching from now\n")
+
+    def test_never_a_server_that_is_kept_or_reached_through_or_without_a_token(self):
+        self.set_up()
+        # on the keep list
+        rc, out = self.run_cli("idle", "keep", "tokyo", "on"); self.assertEqual(rc, 0, out); self.assertEqual(self.run_cli("idle", "keep"), (0, "tokyo\n"))
+        rc, out = self.look(0, "--hours", "1"); self.assertEqual(out, "  tokyo  kept: it is on the keep list (vpn-sync idle keep tokyo off)\n"); self.assertEqual(self.log("ssh"), [])
+        self.run_cli("idle", "keep", "tokyo", "off"); self.assertEqual(self.run_cli("idle", "keep"), (0, "none: every cloud server may be stopped, but one that others are reached through\n"))
+        # another is reached through it
+        self.server("inner", host="", extra="JUMP=tokyo\nPRIVATE_IP=10.0.0.2\n")
+        rc, out = self.look(0, "--hours", "1"); self.assertEqual(out, "  tokyo  kept: inner is reached through it\n"); self.assertEqual(self.log("ssh"), [])
+        os.remove(self.conf + "/inner.conf")
+        # no cloud account for it, or no token saved
+        self.server("home"); rc, out = self.run_cli("idle", "check", "home", "--hours", "1"); self.assertEqual(out, "  home  kept: it has no cloud account here to stop it with\n")
+        os.remove(self.fake + "/keychain-vpn-sync-hetzner"); rc, out = self.look(0, "--hours", "1"); self.assertEqual(out, "  tokyo  kept: no Hetzner token or key is saved to stop it with\n")
+        self.assertEqual(self.log("ssh"), []); self.assertEqual(self.calls("POST"), [])
+        # the only server
+        for n in ("osaka", "home"): os.remove(self.conf + "/%s.conf" % n)
+        self.put(self.fake + "/keychain-vpn-sync-hetzner", TOKENS["hetzner"]); rc, out = self.look(0, "--hours", "1"); self.assertEqual(out, "  tokyo  kept: it is the only server\n")
+
+    def test_one_that_cant_be_read_is_never_stopped(self):
+        self.set_up(); self.look(0, "--hours", "1")
+        self.set_snaps(None, self.snap()); rc, out = self.look(600, "--hours", "1"); self.assertEqual(rc, 0, out); self.assertIn("not looked at: it can't be read right now", out)
+        self.assertFalse(os.path.exists(self.conf + "/tokyo.idle"))                  # (what was counted is not trusted any more)
+        # no traffic counter: there is no way to see use
+        self.set_snaps(self.snap(totals=False), self.snap()); rc, out = self.look(1200, "--hours", "1"); self.assertIn("not looked at: it keeps no traffic counter (vnstat)", out)
+        self.assertEqual(self.calls("POST"), [])
+
+    def test_a_dry_run_says_and_saves_nothing(self):
+        self.set_up()
+        for at in range(0, 3600, 600): self.look(at, "--hours", "1")
+        before = self.get(self.conf + "/tokyo.idle")
+        rc, out = self.look(3600, "--hours", "1", "--dry-run"); self.assertEqual(rc, 0, out); self.assertRegex(out, r"  tokyo  would stop it: no use for 1 h 0 min \(the limit is 1 h\)")
+        self.assertEqual(self.get(self.conf + "/tokyo.idle"), before); self.assertEqual(self.calls("POST"), []); self.assertEqual(self.notified(), [])
+        # a first look with --dry-run starts nothing
+        os.remove(self.conf + "/tokyo.idle"); self.look(0, "--hours", "1", "--dry-run"); self.assertFalse(os.path.exists(self.conf + "/tokyo.idle"))
+
+    def test_a_stop_that_fails_is_said_and_tried_again(self):
+        self.set_up()
+        for at in range(0, 3600, 600): self.look(at, "--hours", "1")
+        self.cloud({"GET /servers/42": hz("running"), "POST /servers/42/actions/shutdown": {"status": 500, "body": {"error": {"message": "try later"}}}})
+        rc, out = self.look(3600, "--hours", "1"); self.assertEqual(rc, 1, out); self.assertRegex(out, r"  tokyo  stop-failed: no use for 1 h 0 min \(the limit is 1 h\); stopping it failed: "); self.assertEqual(self.notified(), [])
+        self.assertTrue(os.path.exists(self.conf + "/tokyo.idle"))
+        self.cloud(self.STOP); rc, out = self.look(3900, "--hours", "1"); self.assertEqual(rc, 0, out); self.assertIn("  tokyo  stopped:", out)
+
+    def test_off_means_nothing_is_looked_at(self):
+        self.set_up()
+        rc, out = self.run_cli("idle", "check"); self.assertEqual(rc, 0, out); self.assertIn("idle auto-stop is off", out); self.assertEqual(self.log("ssh"), [])
+        self.assertEqual(self.json_of("idle", "check"), {"hours": 0, "dry_run": False, "servers": []})
+
+    def test_the_setting_is_the_apps_own(self):
+        self.set_up()
+        for bad in (("set",), ("set", "3"), ("set", "off", "x"), ("keep", "tokyo"), ("keep", "nobody", "on"), ("keep", "tokyo", "maybe"), ("check", "--hours", "0"), ("check", "--hours", "x"), ("check", "--often"), ("check", "nobody"), ("auto",), ("auto", "maybe"), ("later",), ("watch", "--interval", "5")):
+            rc, out = self.run_cli("idle", *bad); self.assertEqual(rc, 1, bad); self.assertIn("vpn-sync", out)
+        rc, out = self.run_cli("idle", "set", "4"); self.assertEqual(rc, 0, out); self.assertIn("a cloud server with no use for 4 hours is stopped", out)
+        d = self.json_of("idle"); self.assertEqual((d["hours"], d["timer"]), (4, False)); self.assertEqual([(x["name"], x["state"]) for x in d["servers"]], [("osaka", "kept"), ("tokyo", "unwatched")])
+        self.assertIn("no cloud account here", d["servers"][0]["reason"])
+        # the setting is the one that is used when none is given
+        self.look(0); rc, out = self.look(600); self.assertEqual(out, "  tokyo  idle for 10 min of 4 h\n")
+        rc, out = self.run_cli("idle", "status", more={"VPNSYNC_NOW": str(self.T0 + 700)}); self.assertEqual(rc, 0, out)
+        self.assertIn("on: a cloud server with no use for 4 hours is stopped", out); self.assertIn("  tokyo  watching: idle for 11 min", out); self.assertIn("  osaka  kept:", out)
+        d = self.json_of("idle", "status", more={"VPNSYNC_NOW": str(self.T0 + 700)}); self.assertEqual(d["servers"][1]["idle_seconds"], 700)
+        # looked at long ago: not watched
+        rc, out = self.run_cli("idle", "status", more={"VPNSYNC_NOW": str(self.T0 + 5000)}); self.assertIn("  tokyo  unwatched: not looked at for 1 h 13 min: the clock starts again at the next look", out)
+        rc, out = self.run_cli("idle", "set", "off"); self.assertEqual(rc, 0, out); self.assertIn("off: no server is stopped", self.run_cli("idle")[1])
+
+    def test_json_of_a_look(self):
+        self.set_up(); self.look(0, "--hours", "1")
+        d = self.json_of("idle", "check", "--hours", "1", more={"VPNSYNC_NOW": str(self.T0 + 600)})
+        self.assertEqual(d, {"hours": 1, "dry_run": False, "servers": [{"name": "osaka", "action": "kept", "reason": "it has no cloud account here to stop it with"},
+                                                                   {"name": "tokyo", "action": "wait", "reason": "idle for 10 min of 1 h"}]})
+
+    def test_watch_looks_again_and_again(self):
+        self.set_up()
+        rc, out = self.run_cli("idle", "watch", "--hours", "1", "--dry-run", more={"VPNSYNC_ROUNDS": "3", "VPNSYNC_NOW": str(self.T0)}); self.assertEqual(rc, 0, out)
+        self.assertEqual(out, "")      # (quiet but for a stop)
+        asked = len([l for l in self.log("ssh") if "vpn-status" in l]); self.run_cli("idle", "check", "--hours", "1", "--dry-run"); once = len([l for l in self.log("ssh") if "vpn-status" in l]) - asked
+        self.assertEqual(asked, 3 * once); self.assertGreater(once, 0)
+
+    @MAC_ONLY
+    def test_by_itself_is_launchds(self):
+        self.set_up(); agent = self.home + "/Library/LaunchAgents/com.vpnsync.idle.plist"
+        rc, out = self.run_cli("idle", "auto", "on"); self.assertEqual(rc, 1, out); self.assertIn("choose the hours first: vpn-sync idle set 4", out); self.assertFalse(os.path.exists(agent)); self.assertEqual(self.log("launchctl"), [])
+        self.assertEqual(self.run_cli("idle", "auto", "status"), (0, "off\n")); self.run_cli("idle", "set", "8")
+        rc, out = self.run_cli("idle", "auto", "on"); self.assertEqual(rc, 0, out); self.assertIn("looked at every 5 minutes", out)
+        import plistlib
+        with open(agent, "rb") as f: job = plistlib.load(f)
+        self.assertEqual(job["ProgramArguments"], [os.path.realpath(CLI), "idle", "check"]); self.assertEqual(job["StartInterval"], 300); self.assertEqual(job["Label"], "com.vpnsync.idle")
+        self.assertEqual([l.split("\t")[0] for l in self.log("launchctl")], ["bootout", "bootstrap"]); self.assertEqual(self.log("launchctl")[1].split("\t")[2], agent)
+        self.assertIn("by a timer", self.run_cli("idle")[1]); self.assertTrue(self.json_of("idle")["timer"]); n = len(self.log("launchctl"))
+        rc, out = self.run_cli("idle", "auto", "on"); self.assertEqual(rc, 0, out); self.assertEqual([l.split("\t")[0] for l in self.log("launchctl")[n:]], ["print"])
+        rc, out = self.run_cli("idle", "auto", "off"); self.assertEqual(rc, 0, out); self.assertFalse(os.path.exists(agent)); self.assertEqual(self.log("launchctl")[-1].split("\t")[0], "bootout")
+        rc, out = self.run_cli("idle", "auto", "on", more={"VPN_SYNC_CONFIG_DIR": self.conf}); self.assertEqual(rc, 0, out)
+        with open(agent, "rb") as f: self.assertEqual(plistlib.load(f)["EnvironmentVariables"], {"VPN_SYNC_CONFIG_DIR": self.conf})
+
+
 class Upkeep(Calls):
     def test_status_and_check(self):
         text = "REBOOT\t1\nSECURITY\t2\nUPTIME\t99\nUPDATE\txray\tXray\t26.1\t26.2\t1\nUPDATE\tsing-box\tsing-box\t1.1\t1.1\t0\n"
@@ -4521,7 +4684,7 @@ class Taken(CLI_):
         f, d = self.samples()
         word = {"<ADDRESS>": "203.0.113.9", "<DAY>": "2027-01-31", "<DEVICE>": "tv", "<FILE>": f, "<HOST>": "203.0.113.5", "<HOURS>": "1-5 07:00-22:00", "<ID>": "hysteria2",
                 "<IP>": "203.0.113.9", "<NAME>": "mine", "<NAMES>": "tv9", "<NEW>": "kyoto", "<OTHER_SERVER>": "osaka", "<PERSON>": "Alex", "<PORT>": "1194", "<TEXT>": "Desk", "<REGION>": "ap-northeast-1a", "<SIZE>": "nano_3_0",
-                "<VPN>": "openvpn", "SERVER": "tokyo", "DEVICE": "tv", "[FROM-TO]": "20000-30000", "[N]": "5", "[DEVICE]": "guest-3", "[SERVER]": "tokyo", "[NAME_THERE]": "tv", "[PORT]": "1194", "[REASON]": "manual", "[SIZE]": "1GB",
+                "<VPN>": "openvpn", "SERVER": "tokyo", "DEVICE": "tv", "[FROM-TO]": "20000-30000", "[N]": "5", "[DEVICE]": "guest-3", "[SERVER]": "tokyo", "<SERVER>": "tokyo", "[NAME_THERE]": "tv", "[PORT]": "1194", "[REASON]": "manual", "[SIZE]": "1GB",
                 "[tcp|udp]": "udp", "[VPN]": "openvpn", "[DOMAIN]": "example.com"}
         value = {"SIZE": "1GB", "PORT": "1194", "NAME": "tv", "N": "3", "1-7": "1", "MBIT": "5", "FILE": f, "DIR": d, "HOST": "203.0.113.5", "SERVERS": "osaka", "SECONDS": "5",
                  "SERVER": "osaka", "IP": "10.0.0.5", "PORTS": "udp 9000", "REGION": "ap-northeast-1", "UNIT": "x.service", "URL": "https://example.com/x.sh", "USER": "ubuntu"}
@@ -4618,7 +4781,7 @@ class Taken(CLI_):
         self.assertEqual(set(self.GOES_ON) - seen, set(), "not in the app any more")
         self.assertGreater(ran, 90)
         # and an option the app spells out is one the command line has
-        options = set(re.findall(r"(?<![\w-])--[a-z][a-z-]+", "\n".join(l for l in src.split("\n")[1:400] if l.startswith("#"))))
+        options = set(re.findall(r"(?<![\w-])--[a-z][a-z-]+", "\n".join(l for l in src.split("\n")[1:600] if l.startswith("#"))))
         for n in sorted(os.listdir(app)):
             if n.endswith(".swift") and n != "make-icon.swift":
                 for o in set(re.findall(r'"(--[a-z][a-z-]+)"', MacApp.code(self.get(os.path.join(app, n))))):
@@ -4630,6 +4793,7 @@ class MacApp(unittest.TestCase):
     # A command the app never runs under its own name: what it has in its place (a pattern in its sources), or None and why.
     OTHERWISE = {
         "guest-pass": (r"struct GuestPassSheet", "Guest Pass… in a device's … menu: its sheet runs the same steps, one command each (add, guest, expire, limit, label, sub invite)"),
+        "idle": (r"func checkIdleServers", "Idle auto-stop in the All Servers Overview: the same rule and setting (idleStopHours); the command can also look by itself, with a timer"),
         "overview": (r"struct FleetSheet", "All Servers Overview… in the Tools menu: the same list, from the same snapshots"),
         "best": (r'String\(localized: "Best Server Now"\)', "Best Server Now in the overview; the same rule, ServerRank.rank"),
         "tui": (r"exec '.*' tui", "Tools → Open Menus in Terminal starts it"),
@@ -4866,6 +5030,18 @@ class Linux(CLI_):
         self.assertEqual(os.listdir(self.home + "/.config/systemd/user"), [])                  # (what it added, it took away)
         rc, out = self.run_cli("backups", "auto", "on", more={"VPN_SYNC_CONFIG_DIR": self.conf}); self.assertEqual(rc, 0, out)
         self.assertIn('Environment="VPN_SYNC_CONFIG_DIR=%s"\n' % self.conf, self.get(unit + ".service"))
+
+    def test_idle_auto_stop_by_itself_is_a_systemd_timer(self):
+        self.server("tokyo"); unit = self.home + "/.config/systemd/user/vpn-sync-idle"
+        rc, out = self.run_cli("idle", "auto", "on"); self.assertEqual(rc, 1, out); self.assertIn("choose the hours first", out); self.assertEqual(self.log("systemctl"), [])
+        self.run_cli("idle", "set", "4"); rc, out = self.run_cli("idle", "auto", "on"); self.assertEqual(rc, 0, out); self.assertIn("looked at every 5 minutes", out)
+        service, timer = self.get(unit + ".service"), self.get(unit + ".timer")
+        self.assertIn('ExecStart="%s" idle check\n' % os.path.realpath(CLI), service); self.assertIn("StandardOutput=append:%s/idle.log\n" % self.conf, service); self.assertIn("OnUnitActiveSec=5min\n", timer)
+        self.assertEqual(self.log("systemctl"), ["--user show-environment", "--user daemon-reload", "--user enable --now vpn-sync-idle.timer"])
+        self.assertIn("on:", self.run_cli("idle", "auto", "status")[1]); n = len(self.log("systemctl")); rc, out = self.run_cli("idle", "auto", "on"); self.assertEqual(rc, 0, out); self.assertNotIn("enable", " ".join(self.log("systemctl")[n:]))
+        rc, out = self.run_cli("idle", "auto", "off"); self.assertEqual(rc, 0, out); self.assertEqual([os.path.exists(unit + e) for e in (".timer", ".service")], [False, False])
+        self.assertIn("--user disable --now vpn-sync-idle.timer", self.log("systemctl")); self.put(self.fake + "/systemd.down", "")
+        rc, out = self.run_cli("idle", "auto", "on"); self.assertEqual(rc, 1, out); self.assertIn("*/5 * * * * %s idle check >> %s/idle.log 2>&1\n" % (os.path.realpath(CLI), self.conf.replace(" ", "\\ ")), out)
 
     def test_without_a_user_manager_it_says_the_crontab_line(self):
         self.server("tokyo"); d = self.folder(); self.run_cli("backups", "set", "--folder", d, "--every", "day"); self.put(self.fake + "/keychain-vpn-sync-backups", self.PW)

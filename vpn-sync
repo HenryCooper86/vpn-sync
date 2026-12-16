@@ -91,6 +91,18 @@
 #                                         the fewest blocked ports (a VPN stopped on purpose isn't blocked), then the
 #                                         quickest, then the name. Needs the Mac app's handshakes, as reach does.
 #                                         Exit 1 when none answers
+#   vpn-sync idle [status] [--json] | set off|2|4|8|24 | keep [server on|off]
+#   vpn-sync idle check [server...] [--hours N] [--dry-run] [--json] | watch [--interval SECONDS] | auto on|off|status
+#                                         the Mac app's Idle auto-stop, for a terminal or a timer: a cloud server with
+#                                         no use for 2, 4, 8 or 24 hours (set is the app's own setting) is stopped,
+#                                         its VPN ports left open. Each check is one look at each server; looks must
+#                                         follow within 10 minutes or the clock starts again (auto on: a timer looks
+#                                         every 5). Use is a device online, traffic between two looks above 10,000
+#                                         bytes a second, or counted usage that grew. Never stopped: a server on the
+#                                         keep list, one that another is reached through, one with no cloud token or
+#                                         key here, and one that can't be read (SSH, or no traffic counter). Nothing
+#                                         is stopped with --dry-run, which saves nothing either; the first look of a
+#                                         server only starts its clock
 #   vpn-sync reach [server...] [--interval SECONDS] [--notify]
 #                                         a real handshake to each VPN port from the network this Mac is on:
 #                                         which answer, and which are blocked on the way. Sent by the Mac app,
@@ -437,9 +449,9 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor audit guest-cleanup guest-pass overview best web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
+COMMANDS=" help version doctor audit guest-cleanup guest-pass overview best idle web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
 PROVIDERS="hetzner digitalocean vultr"          # the clouds besides Lightsail (vpn-sync cloud)
-SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6 devinfo"      # kept per server next to NAME.conf
+SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6 devinfo idle"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
 die()  { printf 'vpn-sync: %s\n' "$*" >&2; exit 1; }
@@ -6300,7 +6312,7 @@ _vpn_sync_bash() {
 	local servers
 	servers=$(VPNSYNC_NESTED=1 vpn-sync server list 2>/dev/null </dev/null | cut -f1)
 	if [ "$COMP_CWORD" -eq 1 ]; then
-		local cmds="tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor audit guest-cleanup guest-pass overview best web completion version help --check --ip --add --remove --no-apps --help --version"
+		local cmds="tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor audit guest-cleanup guest-pass overview best idle web completion version help --check --ip --add --remove --no-apps --help --version"
 		COMPREPLY=( $(compgen -W "$servers $cmds" -- "$cur") )
 		return
 	fi
@@ -6361,6 +6373,19 @@ _vpn_sync_bash() {
 			local devs; devs=$(vpn-sync completion devices "${COMP_WORDS[3]}" 2>/dev/null </dev/null)
 			COMPREPLY=( $(compgen -W "$devs" -- "$cur") )
 		fi ;;
+	idle)
+		case "$prev" in
+			set) COMPREPLY=( $(compgen -W "off 2 4 8 24" -- "$cur") ) ;;
+			auto) COMPREPLY=( $(compgen -W "on off status" -- "$cur") ) ;;
+			keep) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;;
+			*) if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "status set keep check watch auto --json" -- "$cur") )
+			   else case "${COMP_WORDS[2]}" in
+				check) COMPREPLY=( $(compgen -W "$servers --hours --dry-run --json" -- "$cur") ) ;;
+				watch) COMPREPLY=( $(compgen -W "--interval --hours --dry-run" -- "$cur") ) ;;
+				keep) COMPREPLY=( $(compgen -W "on off" -- "$cur") ) ;;
+				status) COMPREPLY=( $(compgen -W "--json" -- "$cur") ) ;;
+			   esac; fi ;;
+		esac ;;
 	online|doctor|usage|limits|best) COMPREPLY=( $(compgen -W "$servers --json" -- "$cur") ) ;;
 	overview) COMPREPLY=( $(compgen -W "$servers --no-reach --no-allowance --json" -- "$cur") ) ;;
 	guest-pass)
@@ -6413,7 +6438,7 @@ _vpn_sync() {
 		compadd -a servers
 		compadd -- tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report \
 			rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server \
-			doctor audit guest-cleanup guest-pass overview best web completion version help --check --ip --add --remove --no-apps --help --version
+			doctor audit guest-cleanup guest-pass overview best idle web completion version help --check --ip --add --remove --no-apps --help --version
 		return
 	fi
 	case $cmd in
@@ -6471,6 +6496,16 @@ _vpn_sync() {
 		elif [[ $a == auto ]]; then compadd on off status; fi ;;
 	events) if (( CURRENT == 3 )); then compadd -a servers; else compadd -- --notify --interval; fi ;;
 	online|best) compadd -a servers; compadd -- --json ;;
+	idle)
+		if (( CURRENT == 3 )); then compadd status set keep check watch auto --json
+		else case $words[3] in
+			set) compadd off 2 4 8 24 ;;
+			auto) compadd on off status ;;
+			keep) if (( CURRENT == 4 )); then compadd -a servers; else compadd on off; fi ;;
+			check) compadd -a servers; compadd -- --hours --dry-run --json ;;
+			watch) compadd -- --interval --hours --dry-run ;;
+			status) compadd -- --json ;;
+		esac; fi ;;
 	overview) compadd -a servers; compadd -- --no-reach --no-allowance --json ;;
 	reach) compadd -a servers; compadd -- --interval --notify ;;
 	prefs)
@@ -7870,6 +7905,358 @@ fleet_cmd() {
 	return $rc
 }
 
+# ---------------------------------------------------------------- idle auto-stop, from a terminal or a timer
+# What the Mac app's Idle auto-stop does (shared/IdleClock.swift), for when it isn't open: a cloud server with no use for
+# some hours is stopped (its VPN ports stay open: a start brings everything back). The setting is the app's own (the
+# preference idleStopHours: 0, 2, 4, 8 or 24), so what is set here is set there. Each `idle check` is one look at each
+# server, and the clock only counts looks that follow one another within 10 minutes (the timer looks every 5), so a
+# night of sleep or a lost connection starts it again, as in the app. Use is any device online, traffic between two
+# looks above 10,000 bytes a second, or counted usage that grew. Never stopped, whatever its clock says: one on the
+# keep list (the app never stops the server that is chosen), one that other servers are reached through, one with no
+# cloud account here to stop it with, and one that can't be read (SSH, or no traffic counter on it).
+IDLE_AGENT="com.vpnsync.idle" IDLE_UNIT="vpn-sync-idle" IDLE_KEEP="$CONFIG_DIR/idle-keep" IDLE_GAP=600 IDLE_RATE=10000
+IDLE_PY='
+import json, sys
+state_text, snap, now, hours, online = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
+GAP, RATE = int(sys.argv[6]), int(sys.argv[7])
+old = {}
+for l in state_text.splitlines():
+    k, _, v = l.partition("=")
+    if v.lstrip("-").isdigit(): old[k] = int(v)
+month = usage = 0; have_month = False
+for l in snap.splitlines():
+    f = l.split("\t")
+    try:
+        if f[0] == "TOTALS" and len(f) >= 6: month += int(f[4]) + int(f[5]); have_month = True
+        elif f[0] == "USAGE" and len(f) >= 6: usage += int(f[4]) + int(f[5])
+    except ValueError: pass
+n_online = int(online.split()[0]) if online.strip() else 0
+if not have_month:
+    print(json.dumps({"action": "unreadable", "reason": "it keeps no traffic counter (vnstat), so use can'"'"'t be seen"})); sys.exit(0)
+seen = old.get("seen")
+continuous = seen is not None and 0 < now - seen <= GAP
+use = n_online > 0
+why = "%d device%s online" % (n_online, "" if n_online == 1 else "s") if use else ""
+if continuous:
+    gap = now - seen
+    if "month" in old and (month < old["month"] or (month - old["month"]) / float(gap) > RATE): use, why = True, why or "traffic"
+    if "usage" in old and usage != old["usage"]: use, why = True, why or "usage counted"
+new = {"seen": now, "month": month, "usage": usage}
+if not continuous:
+    new["since"] = now
+    if use: new["lastuse"] = now
+    print(json.dumps({"action": "wait", "idle_seconds": 0, "reason": "watching from now" + ("; in use: " + why if use else ""), "state": new})); sys.exit(0)
+if use: new["lastuse"] = now
+else:
+    if "lastuse" in old: new["lastuse"] = old["lastuse"]
+start = max(old.get("since", now), new.get("lastuse", 0))
+new["since"] = start
+idle = max(0, now - start)
+if use: print(json.dumps({"action": "wait", "idle_seconds": 0, "reason": "in use: " + why, "state": new}))
+elif idle >= hours * 3600: print(json.dumps({"action": "stop", "idle_seconds": idle, "reason": "no use for %d seconds" % idle, "state": new}))
+else: print(json.dumps({"action": "wait", "idle_seconds": idle, "reason": "idle for %d seconds of %d" % (idle, hours * 3600), "state": new}))
+'
+
+idle_hours() { local h; h=$(pref_get idleStopHours); if [[ "$h" =~ ^[0-9]{1,3}$ ]]; then printf '%s' "$((10#$h))"; else printf 0; fi; }
+idle_now() { local n="${VPNSYNC_NOW:-}"; if [[ "$n" =~ ^[0-9]+$ ]]; then printf '%s' "$n"; else date +%s; fi; }
+
+# idle_never SERVER: succeeds, and says why in IDLE_WHY, for a server that is never stopped
+idle_never() {
+	local s="$1" f o
+	IDLE_WHY=""
+	if [ -f "$IDLE_KEEP" ] && grep -qxF -- "$s" "$IDLE_KEEP"; then IDLE_WHY="it is on the keep list (vpn-sync idle keep $s off)"; return 0; fi
+	for f in "$CONFIG_DIR"/*.conf; do
+		[ -f "$f" ] || continue
+		o=$(basename "$f" .conf); [ "$o" != "$s" ] || continue
+		if [ "$(sed -n 's/^JUMP=//p' "$f" | tail -n 1 | tr -d "\"'")" = "$s" ]; then IDLE_WHY="$o is reached through it"; return 0; fi
+	done
+	read_server "$s"
+	if [ -z "$S_PROVIDER" ]; then IDLE_WHY="it has no cloud account here to stop it with"; return 0; fi
+	if ! have_key "$S_PROVIDER"; then IDLE_WHY="no $(prov_label "$S_PROVIDER") token or key is saved to stop it with"; return 0; fi
+	return 1
+}
+
+idle_span() { # 4500 -> "1 h 15 min"
+	local s=$1; if [ "$s" -ge 3600 ]; then printf '%d h %d min' $((s / 3600)) $((s % 3600 / 60)); else printf '%d min' $((s / 60)); fi
+}
+
+# idle_timer on|off|status: a LaunchAgent (Mac) or systemd user timer (Linux) that runs `idle check` every 5 minutes
+idle_timer_file() {
+	if [ $IS_MAC -eq 1 ]; then printf '%s' "$HOME/Library/LaunchAgents/$IDLE_AGENT.plist"
+	else printf '%s' "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$IDLE_UNIT.timer"; fi
+}
+idle_timer() {
+	local what="$1" file self job had=0 tries=0 service q envline=""
+	file=$(idle_timer_file); service="${file%.timer}.service"
+	case "$what" in
+		status) [ -f "$file" ] ;;
+		off)
+			if [ $IS_LINUX -eq 1 ]; then
+				systemctl --user disable --now "$IDLE_UNIT.timer" >/dev/null 2>&1 || true
+				rm -f "${file:?}" "${service:?}"; systemctl --user daemon-reload >/dev/null 2>&1 || true
+			else launchctl bootout "gui/$(id -u)/$IDLE_AGENT" >/dev/null 2>&1 || true; rm -f "${file:?}"; fi ;;
+		on)
+			self="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
+			if [ -n "${VPN_SYNC_BUNDLE:-}" ]; then
+				local stable; stable=$(command -v vpn-sync 2>/dev/null || true)
+				if [ -n "$stable" ] && [ -x "$stable" ] && [ "$stable" != "$self" ]; then self="$stable"; fi
+			fi
+			if [ $IS_LINUX -eq 1 ]; then
+				if ! command -v systemctl >/dev/null 2>&1 || ! systemctl --user show-environment >/dev/null 2>&1; then
+					q=$(printf '%q' "$self" | sed 's/%/\\%/g')
+					info "systemd's user manager doesn't answer here (systemctl --user), so nothing was installed."
+					info "Every 5 minutes, from cron: add this line with crontab -e"
+					info "*/5 * * * * $q idle check >> $(printf '%q' "$CONFIG_DIR/idle.log" | sed 's/%/\\%/g') 2>&1"
+					return 1
+				fi
+				case "$self$CONFIG_DIR" in *[%\$\"\\]*|*$'\n'*) die "systemd can't be told about a folder with %, \$, \" or \\ in its name" ;; esac
+				[ -z "${VPN_SYNC_CONFIG_DIR:-}" ] || envline="Environment=\"VPN_SYNC_CONFIG_DIR=$CONFIG_DIR\"
+"
+				job="[Unit]
+Description=VPN Sync: stop the cloud servers that nothing uses
+
+[Service]
+Type=oneshot
+${envline}ExecStart=\"$self\" idle check
+StandardOutput=append:$CONFIG_DIR/idle.log
+StandardError=append:$CONFIG_DIR/idle.log"
+				if [ -f "$service" ] && [ "$(cat "$service")" = "$job" ] && [ -f "$file" ] && systemctl --user is-active --quiet "$IDLE_UNIT.timer" 2>/dev/null; then return 0; fi
+				[ ! -f "$file" ] || had=1
+				mkdir -p "$(dirname "$file")"
+				printf '%s\n' "$job" > "$service"
+				printf '%s\n' "[Unit]
+Description=VPN Sync: look at the cloud servers every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target" > "$file"
+				systemctl --user daemon-reload >/dev/null 2>&1 || true
+				if ! systemctl --user enable --now "$IDLE_UNIT.timer" >/dev/null 2>&1; then
+					[ $had -eq 1 ] || rm -f "${file:?}" "${service:?}"
+					systemctl --user daemon-reload >/dev/null 2>&1 || true
+					die "systemd didn't take it; try once more in a moment: vpn-sync idle auto on"
+				fi
+				return 0
+			fi
+			case "$self$CONFIG_DIR" in *[\<\&]*) die "launchd can't be told about a folder with < or & in its name" ;; esac
+			[ -z "${VPN_SYNC_CONFIG_DIR:-}" ] || envline="	<key>EnvironmentVariables</key><dict><key>VPN_SYNC_CONFIG_DIR</key><string>$CONFIG_DIR</string></dict>
+"
+			job="<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
+<plist version=\"1.0\"><dict>
+	<key>Label</key><string>$IDLE_AGENT</string>
+	<key>ProgramArguments</key><array><string>$self</string><string>idle</string><string>check</string></array>
+${envline}	<key>StartInterval</key><integer>300</integer>
+	<key>RunAtLoad</key><true/>
+	<key>ProcessType</key><string>Background</string>
+	<key>StandardOutPath</key><string>$CONFIG_DIR/idle.log</string>
+	<key>StandardErrorPath</key><string>$CONFIG_DIR/idle.log</string>
+</dict></plist>"
+			if [ -f "$file" ] && [ "$(cat "$file")" = "$job" ] && launchctl print "gui/$(id -u)/$IDLE_AGENT" >/dev/null 2>&1; then return 0; fi
+			[ ! -f "$file" ] || had=1
+			mkdir -p "$(dirname "$file")"
+			printf '%s\n' "$job" > "$file"
+			launchctl bootout "gui/$(id -u)/$IDLE_AGENT" >/dev/null 2>&1 || true
+			until launchctl bootstrap "gui/$(id -u)" "$file" 2>/dev/null; do
+				tries=$((tries + 1))
+				if [ $tries -ge 5 ]; then
+					[ $had -eq 1 ] || rm -f "${file:?}"
+					die "launchd didn't take it; try once more in a moment: vpn-sync idle auto on"
+				fi
+				sleep "${VPNSYNC_RETRY:-1}"
+			done ;;
+	esac
+}
+
+# idle_check [server...] [--hours N] [--dry-run] [--json]: one look at each server; stops those that have had no use for long enough
+idle_check() {
+	local hours="" dry=0 json=0 a s now n=0 rc=0 out res act state sf desc why f
+	local -a names; names=()
+	local rows=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--hours) [ $# -ge 2 ] || die "--hours needs a number"; hours="$2"; [[ "$hours" =~ ^[0-9]{1,3}$ ]] && hours=$((10#$hours)) && [ "$hours" -ge 1 ] && [ "$hours" -le 168 ] || die "--hours: 1 to 168"; shift ;;
+			--dry-run) dry=1 ;;
+			--json) json=1 ;;
+			-*) die "unknown option: $1 (usage: vpn-sync idle check [server...] [--hours N] [--dry-run] [--json])" ;;
+			*) names+=("$1") ;;
+		esac
+		shift
+	done
+	[ -n "$hours" ] || hours=$(idle_hours)
+	server_names ${names[@]+"${names[@]}"}
+	for s in "${LIST[@]}"; do [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"; done
+	for f in "$CONFIG_DIR"/*.conf; do [ -f "$f" ] && n=$((n + 1)); done
+	if [ "$hours" -eq 0 ]; then
+		if [ $json = 1 ]; then printf '{\n  "hours": 0,\n  "dry_run": %s,\n  "servers": []\n}\n' "$([ $dry = 1 ] && echo true || echo false)"; else info "idle auto-stop is off: vpn-sync idle set 4 (or look once with --hours 4)"; fi
+		return 0
+	fi
+	now=$(idle_now)
+	for s in "${LIST[@]}"; do
+		act="" why=""
+		if [ "$n" -lt 2 ]; then act=kept why="it is the only server"
+		elif idle_never "$s"; then act=kept why="$IDLE_WHY"
+		else
+			sf="$CONFIG_DIR/$s.idle"
+			out=$("$0" status "$s" 2>/dev/null) || out=""
+			state=$(printf '%s\n' "$out" | snap_online) || state=""
+			if [ -z "$state" ]; then
+				act=unreadable why="it can't be read right now, so nothing is known about its use"
+				[ $dry = 1 ] || rm -f "$sf"
+			else
+				res=$("$PYTHON" -I -c "$IDLE_PY" "$([ -f "$sf" ] && cat "$sf" || true)" "$out" "$now" "$hours" "$state" "$IDLE_GAP" "$IDLE_RATE") || res=""
+				act=$(printf '%s' "$res" | json_get action 2>/dev/null) || act=""
+				why=$(printf '%s' "$res" | json_get reason 2>/dev/null) || why=""
+				case "$act" in
+					unreadable) [ $dry = 1 ] || rm -f "$sf" ;;
+					wait|stop)
+						if [ $dry = 0 ]; then
+							(umask 077; printf '%s' "$res" | "$PYTHON" -I -c 'import json, sys; print("".join("%s=%s\n" % (k, v) for k, v in json.load(sys.stdin)["state"].items()), end="")' > "$sf.new.$$") && mv "$sf.new.$$" "$sf"
+						fi
+						case "$why" in "idle for "*) why="idle for $(idle_span "$(printf '%s' "$res" | json_get idle_seconds)") of $hours h" ;; esac
+						if [ "$act" = stop ]; then
+							why="no use for $(idle_span "$(printf '%s' "$res" | json_get idle_seconds)") (the limit is $hours h)"
+							if [ $dry = 1 ]; then act="would-stop"
+							else
+								if [ "$S_PROVIDER" = lightsail ]; then a=aws; else a=cloud; fi
+								if out=$("$0" "$a" stop "$s" --keep-ports 2>&1); then
+									act=stopped; rm -f "$sf"
+									desktop_notify "VPN Sync: stopped $s" "No use of $s for $hours hours. Start it anytime: vpn-sync $a start $s. The provider still bills a stopped server."
+								else act="stop-failed"; why="$why; stopping it failed: ${out##*$'\n'}"; rc=1; fi
+							fi
+						fi ;;
+					*) act=unreadable why="couldn't work out its use" ;;
+				esac
+			fi
+		fi
+		rows="$rows$s	$act	$why"$'\n'
+	done
+	if [ $json = 1 ]; then
+		printf '%s' "$rows" | "$PYTHON" -I -c '
+import json, sys
+rows = [l.split("\t", 2) for l in sys.stdin.read().splitlines() if l]
+print(json.dumps({"hours": int(sys.argv[1]), "dry_run": sys.argv[2] == "1", "servers": [{"name": r[0], "action": r[1], "reason": r[2]} for r in rows]}, indent=2))' "$hours" "$dry"
+	elif [ "${VPNSYNC_IDLE_QUIET:-0}" = 1 ]; then
+		printf '%s' "$rows" | awk -F'\t' -v t="$(date '+%Y-%m-%d %H:%M')" '$2=="stopped" || $2=="stop-failed" { print t " " $1 ": " $2 " (" $3 ")" }'
+	else
+		while IFS=$'\t' read -r s act why; do
+			[ -n "$s" ] || continue
+			case "$act" in
+				kept) desc="kept: $why" ;; unreadable) desc="not looked at: $why" ;; wait) desc="$why" ;;
+				would-stop) desc="would stop it: $why" ;; stopped) desc="stopped: $why; the VPN ports stay open (start it again: vpn-sync cloud start $s, or vpn-sync aws start $s on Lightsail)" ;;
+				*) desc="$act: $why" ;;
+			esac
+			info "  $s  $desc"
+		done <<< "$rows"
+	fi
+	return $rc
+}
+
+# idle_status [--json]: the setting, the keep list, the timer, and what each server's clock says (read from what the last looks left; asks no server)
+idle_status() {
+	local json=0 hours timer=off s act why f now sf seen since lastuse idle rows=""
+	[ $# -eq 0 ] || { [ $# -eq 1 ] && [ "$1" = --json ]; } || die "usage: vpn-sync idle status [--json]"
+	[ $# -eq 0 ] || json=1
+	hours=$(idle_hours); now=$(idle_now)
+	if idle_timer status; then timer=on; fi
+	for f in "$CONFIG_DIR"/*.conf; do
+		[ -f "$f" ] || continue
+		s=$(basename "$f" .conf); why=""; idle=""
+		if idle_never "$s"; then act=kept why="$IDLE_WHY"
+		else
+			sf="$CONFIG_DIR/$s.idle"
+			if [ ! -f "$sf" ]; then act=unwatched why="not looked at yet"
+			else
+				seen=$(sed -n 's/^seen=//p' "$sf"); since=$(sed -n 's/^since=//p' "$sf"); lastuse=$(sed -n 's/^lastuse=//p' "$sf")
+				[[ "$seen" =~ ^[0-9]+$ ]] || seen=0; [[ "$since" =~ ^[0-9]+$ ]] || since=$seen; [[ "$lastuse" =~ ^[0-9]+$ ]] || lastuse=0
+				if [ $((now - seen)) -gt "$IDLE_GAP" ]; then act=unwatched why="not looked at for $(idle_span $((now - seen))): the clock starts again at the next look"
+				else
+					[ "$lastuse" -le "$since" ] || since=$lastuse
+					idle=$((now - since)); [ $idle -ge 0 ] || idle=0
+					act=watching why="idle for $(idle_span $idle)"
+				fi
+			fi
+		fi
+		rows="$rows$s	$act	$why	$idle"$'\n'
+	done
+	if [ $json = 1 ]; then
+		printf '%s' "$rows" | "$PYTHON" -I -c '
+import json, sys
+rows = [l.split("\t") for l in sys.stdin.read().splitlines() if l]
+print(json.dumps({"hours": int(sys.argv[1]), "timer": sys.argv[2] == "on", "servers": [{"name": r[0], "state": r[1], "reason": r[2], "idle_seconds": int(r[3]) if len(r) > 3 and r[3] else None} for r in rows]}, indent=2))' "$hours" "$timer"
+		return 0
+	fi
+	if [ "$hours" -eq 0 ]; then info "off: no server is stopped for being idle (vpn-sync idle set 4)"
+	else info "on: a cloud server with no use for $hours hours is stopped; its VPN ports stay open"; fi
+	if [ "$timer" = on ]; then info "Looked at every 5 minutes, by a timer (vpn-sync idle auto off stops that)."
+	else info "Looked at by vpn-sync idle check, or by the Mac app while it is open; by itself with: vpn-sync idle auto on"; fi
+	while IFS=$'\t' read -r s act why idle; do
+		[ -n "$s" ] || continue
+		info "  $s  $act: $why"
+	done <<< "$rows"
+}
+
+idle_cmd() {
+	local use="usage: vpn-sync idle [status] [--json] | set off|2|4|8|24 | keep [server on|off] | check [server...] [--hours N] [--dry-run] [--json] | watch [--interval SECONDS] [--hours N] [--dry-run] | auto on|off|status"
+	local sub="${1:-status}" h s on rc=0 interval=300 a
+	[ $# -eq 0 ] || shift
+	case "$sub" in
+		status|--json) if [ "$sub" = --json ]; then idle_status --json; else idle_status "$@"; fi ;;
+		set)
+			[ $# -eq 1 ] || die "$use"
+			case "$1" in
+				off|0) pref_write idleStopHours -int 0; info "off: no server is stopped for being idle" ;;
+				2|4|8|24) pref_write idleStopHours -int "$1"; info "on: a cloud server with no use for $1 hours is stopped (the Mac app has the same setting; vpn-sync idle auto on looks at the servers when it is closed)" ;;
+				*) die "idle hours: off, 2, 4, 8 or 24 (as in the Mac app)" ;;
+			esac ;;
+		keep)
+			if [ $# -eq 0 ]; then
+				if [ -s "$IDLE_KEEP" ]; then while read -r s; do [ ! -f "$CONFIG_DIR/$s.conf" ] || info "$s"; done < "$IDLE_KEEP"; else info "none: every cloud server may be stopped, but one that others are reached through"; fi
+				return 0
+			fi
+			[ $# -eq 2 ] || die "$use"
+			s="$1"; on="$2"; [[ "$s" =~ $SERVER_RE ]] && [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"
+			case "$on" in
+				on) { [ ! -f "$IDLE_KEEP" ] || grep -vxF -- "$s" "$IDLE_KEEP" || true; printf '%s\n' "$s"; } > "$IDLE_KEEP.new.$$" && mv "$IDLE_KEEP.new.$$" "$IDLE_KEEP"; info "$s is kept: it is never stopped for being idle" ;;
+				off) if [ -f "$IDLE_KEEP" ]; then { grep -vxF -- "$s" "$IDLE_KEEP" || true; } > "$IDLE_KEEP.new.$$" && mv "$IDLE_KEEP.new.$$" "$IDLE_KEEP"; fi; info "$s may be stopped when it is idle" ;;
+				*) die "$use" ;;
+			esac ;;
+		check) idle_check "$@" ;;
+		watch)
+			local -a pass; pass=()
+			while [ $# -gt 0 ]; do
+				case "$1" in
+					--interval) interval="${2:-}"; [[ "$interval" =~ ^[0-9]{2,5}$ ]] && [ "$interval" -ge 30 ] || die "--interval: 30 seconds or more"; shift ;;
+					--hours) pass+=(--hours "${2:-}"); shift ;;
+					--dry-run) pass+=(--dry-run) ;;
+					*) die "$use" ;;
+				esac
+				shift
+			done
+			local round=0
+			while :; do
+				VPNSYNC_IDLE_QUIET=1 idle_check ${pass[@]+"${pass[@]}"} || rc=$?
+				round=$((round + 1)); [ "${VPNSYNC_ROUNDS:-0}" -ne $round ] || return $rc      # (VPNSYNC_ROUNDS: for the tests)
+				sleep "${VPNSYNC_RETRY:-$interval}"
+			done ;;
+		auto)
+			[ $# -eq 1 ] || die "$use"
+			case "$1" in
+				status) if idle_timer status; then info "on: the servers are looked at every 5 minutes (what it said: $CONFIG_DIR/idle.log)"; else info "off"; fi ;;
+				off) idle_timer off; info "off: servers are looked at by vpn-sync idle check, or by the Mac app while it is open" ;;
+				on)
+					[ "$(idle_hours)" -gt 0 ] || die "choose the hours first: vpn-sync idle set 4"
+					idle_timer on || exit 1
+					info "on: the servers are looked at every 5 minutes (what it said: $CONFIG_DIR/idle.log)." ;;
+				*) die "$use" ;;
+			esac ;;
+		*) die "$use" ;;
+	esac
+}
+
 # snap_online: from a status snapshot on stdin, "devices-online paused" (fails when it is no snapshot)
 snap_online() {
 	awk -F'\t' '
@@ -8534,6 +8921,12 @@ menu_home() {
 	E "Ports" "what each server listens on, and where its devices come from" 'ports'
 	E "Doctor" "this Mac's setup and every server, checked; changes nothing" 'doctor'
 	E "How many are online" "in one line, as the app's menu bar says it" 'online'
+	E "Idle auto-stop" "the setting, the timer and each server's clock" 'idle'
+	E "Idle auto-stop: how long…" "off, 2, 4, 8 or 24 hours with no device and no traffic; the app has the same setting" 'idle set; pick "After how many hours with no use? (off: never)" off 2 4 8 24'
+	E "Idle auto-stop: look now…" "one look at each cloud server; stops those idle for long enough" 'idle check; opt --hours N "Another limit than the saved one: how many hours (1 to 168)? Empty: the saved one"; flags --dry-run "only say what it would stop"'
+	E "Idle auto-stop: keep looking…" "again and again, until Ctrl-C" 'idle watch; opt --interval SECONDS "Every how many seconds? 30 or more. Empty: 300"; flags --dry-run "only say what it would stop"'
+	E "Idle auto-stop: keep a server…" "one that is never stopped for being idle; off lets it be stopped again" 'idle keep; among SERVER "Which server?" ${TUI_SERVERS[@]+"${TUI_SERVERS[@]}"}; pick "Keep it, or not any more?" on off'
+	E "Idle auto-stop: by itself…" "a timer that looks every 5 minutes, also when the Mac app is closed" 'idle auto; pick "A timer that looks every 5 minutes?" on off status'
 	E "Overview of all servers" "online, load, today's traffic, the data allowance and the best server, in one list" 'overview; maybe SERVER "Only this server? Empty: all of them"'
 	E "Overview, without the handshakes" "when the Mac app isn't there, or nothing should be probed" 'overview; flags --no-reach "no handshakes: no best server" --no-allowance "don'"'"'t ask the providers for the data allowance"'
 	E "Best server right now" "by the app's rule: answers first, then open VPN ports, fewest blocked, quickest" 'best; maybe SERVER "Only this server? Empty: all of them"'
@@ -8932,6 +9325,25 @@ tui_zh() {
 	'this Mac'\''s setup and every server, checked; changes nothing') REPLY='检查这台 Mac 的设置和每台服务器；不做任何更改' ;;
 	'How many are online') REPLY='多少设备在线' ;;
 	'in one line, as the app'\''s menu bar says it') REPLY='一行文字，和 App 菜单栏里的数字一样' ;;
+	'Idle auto-stop') REPLY='空闲自动关机' ;;
+	'the setting, the timer and each server'\''s clock') REPLY='设置、定时器和每台服务器的计时' ;;
+	'Idle auto-stop: how long…') REPLY='空闲自动关机：多久…' ;;
+	'off, 2, 4, 8 or 24 hours with no device and no traffic; the app has the same setting') REPLY='关闭，或没有设备也没有流量达 2、4、8、24 小时；应用里是同一个设置' ;;
+	'After how many hours with no use? (off: never)') REPLY='没有使用多少小时后？（off：永不）' ;;
+	'Idle auto-stop: look now…') REPLY='空闲自动关机：现在检查…' ;;
+	'one look at each cloud server; stops those idle for long enough') REPLY='对每台云服务器看一次；空闲够久的就停止' ;;
+	'only say what it would stop') REPLY='只说明会停止哪些' ;;
+	'Idle auto-stop: keep looking…') REPLY='空闲自动关机：持续检查…' ;;
+	'again and again, until Ctrl-C') REPLY='一遍又一遍，直到按 Ctrl-C' ;;
+	'Every how many seconds? 30 or more. Empty: 300') REPLY='每隔多少秒？30 以上。留空：300' ;;
+	'Another limit than the saved one: how many hours (1 to 168)? Empty: the saved one') REPLY='不用已保存的时限，改用几小时（1 到 168）？留空：用已保存的' ;;
+	'Which server?') REPLY='哪台服务器？' ;;
+	'Idle auto-stop: keep a server…') REPLY='空闲自动关机：保留一台服务器…' ;;
+	'one that is never stopped for being idle; off lets it be stopped again') REPLY='不会因空闲而被停止；off 则让它重新可以被停止' ;;
+	'Keep it, or not any more?') REPLY='保留它，还是不再保留？' ;;
+	'Idle auto-stop: by itself…') REPLY='空闲自动关机：自动进行…' ;;
+	'a timer that looks every 5 minutes, also when the Mac app is closed') REPLY='每 5 分钟检查一次的定时器，Mac 应用关闭时也会运行' ;;
+	'A timer that looks every 5 minutes?') REPLY='要不要每 5 分钟检查一次的定时器？' ;;
 	'Overview of all servers') REPLY='所有服务器总览' ;;
 	'online, load, today'\''s traffic, the data allowance and the best server, in one list') REPLY='在线设备、负载、今日流量、流量额度和最佳服务器，列在一起' ;;
 	'Only this server? Empty: all of them') REPLY='只看这台服务器？留空：全部' ;;
@@ -9614,6 +10026,7 @@ case "${1:-}" in
 	guest-cleanup) shift; guest_cleanup_cmd "$@"; exit ;;
 	guest-pass) shift; guest_pass_cmd "$@"; exit ;;
 	overview|best) fleet_cmd "$@"; exit ;;
+	idle) shift; idle_cmd "$@"; exit ;;
 	web) shift; web_cmd "$@"; exit ;;
 	tui) shift; tui_cmd "$@"; exit ;;
 	prefs) shift; prefs_cmd "$@"; exit ;;
