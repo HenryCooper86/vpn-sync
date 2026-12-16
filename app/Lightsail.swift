@@ -181,6 +181,7 @@ extension Model {
     /// `opening`: the yes runs vpn-sync ports open, which opens every VPN port of the server there (those named, when
     /// vpn-sync named them).
     func askSharedFirewall(_ f: SharedFirewall, server s: String, opening: [String]? = nil) async -> Bool {
+        await AppLock.shared.whenOpen()          // (it names servers: not over the lock, nor on a window put away)
         let label = providerLabel(s)
         let a = NSAlert()
         a.alertStyle = .warning

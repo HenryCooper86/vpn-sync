@@ -2039,6 +2039,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
             lookActiveIfRequested()
+            AppLock.shared.start()           // (locked from the start when the lock is on)
             Notifier.shared.setup()
             // Device locations: load the offline country table; fetch it once if it's missing.
             GeoDB.shared.load { Model.shared?.objectWillChange.send() }
@@ -2087,12 +2088,13 @@ struct VPNSyncApp: App {
         // WindowGroup (not Window) so the window also appears when launched in the
         // background or reopened from the Dock; New Window is removed to keep one window.
         WindowGroup("VPN Sync", id: "main") {
-            Themed { ContentView().environmentObject(model).modifier(SettingsOpener()) }
+            Themed { ContentView().environmentObject(model).modifier(SettingsOpener()).lockGate() }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 700, height: 780)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .appSettings) { LockNowButton() }
             CommandMenu("Tools") { ToolsMenu(m: model) }
             CommandGroup(replacing: .help) {
                 Button("How VPN Sync Works") { Outside.open(Website.page("how-it-works/")) }
@@ -2103,7 +2105,7 @@ struct VPNSyncApp: App {
         // Menu bar: devices online across all servers. Keeps monitoring and notifications
         // running after the window is closed; quit from here or with ⌘Q.
         Settings {
-            Themed { SettingsView().environmentObject(model) }
+            Themed { SettingsView().environmentObject(model).lockGate() }
         }
 
         MenuBarExtra {

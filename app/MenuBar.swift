@@ -6,7 +6,23 @@ import AppKit
 
 struct MenuBarLabel: View {
     @ObservedObject var m: Model
+    @ObservedObject private var lock = AppLock.shared
+    @Environment(\.openWindow) private var openWindow
     var body: some View {
+        // (locked: a lock, without the number of devices or the limits' mark)
+        Group {
+            if lock.locked {
+                Lucide.image("lock", size: 16)
+                    .accessibilityLabel(Text("VPN Sync is locked"))
+                    .help(Text("VPN Sync is locked"))
+            } else {
+                label
+            }
+        }
+        .onAppear { let open = openWindow; lock.openMain = { showMainWindow(open) } }
+    }
+
+    @ViewBuilder private var label: some View {
         let n = m.onlineEverywhere
         let a = m.limitAttention
         let showMark = m.menuBarLimits && (a.paused > 0 || a.near > 0)
@@ -113,6 +129,7 @@ func showMainWindow(_ openWindow: OpenWindowAction) {
 
 struct MenuBarPanel: View {
     @ObservedObject var m: Model
+    @ObservedObject private var lock = AppLock.shared
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @Environment(\.theme) private var theme
@@ -164,7 +181,10 @@ struct MenuBarPanel: View {
         }
         .padding(16)
         .frame(width: 410)
-        .task {
+        .lockGate(compact: true)
+        // (nothing is fetched for a panel that shows the lock: once it's unlocked there)
+        .task(id: lock.locked) {
+            guard !lock.locked else { return }
             await m.refreshStaleUsage()
             // (not with a demo home: pictures of it must not show this Mac's own VPNs)
             if !isDemo {
