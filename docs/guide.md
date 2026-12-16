@@ -462,7 +462,7 @@ profiles use the current IP and what changed since last time.
   talk to).
 - **Guest Pass** is in the server's **…** menu, and **Lost Device — Revoke & Re-issue…** in the device's menu.
 - **Server care** (a card on the server's page; servers whose tools are older than 1.12.0 say so and need Set Up on the Mac):
-  the **security audit** (`vpn-audit`: each check as ok, warning or problem, and **Fix What's Safe…**, which tightens
+  the **security audit** (`vpn-audit`: each check as ok, warning or problem, and **Apply Safe Hardening**, which tightens
   the secret files' permissions, turns SSH passwords off when a key login exists, and turns MPTCP off); **server
   alerts** (ntfy, Telegram or a webhook, in English or Chinese, a test, off, and the heartbeat address); **dynamic DNS**
   (DuckDNS or Cloudflare, or off); and **Backup**, an encrypted file made with a passphrase typed twice (without the

@@ -27,7 +27,7 @@ the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
     Shadowsocks 2022, TUIC: `vpn-export-profiles` puts them in Links/<add-on>/) show as QR
     codes and can be copied.
   - Server care card (`Views/ServerCareViews.swift`, `Model/ServerCare.swift`), over the app's own SSH; older tools say
-    so (`toolsTooOld`). Security audit: `vpn-audit`, read by `SecurityAudit`/`AuditFinding` in shared/, **Fix What's Safe…**
+    so (`toolsTooOld`). Security audit: `vpn-audit`, read by `SecurityAudit`/`AuditFinding` in shared/, **Apply Safe Hardening**
     is `vpn-audit --harden` behind a confirmation. Server alerts: `vpn-notify status|set|test|off|heartbeat`; the settings are
     JSON on stdin (`AlertsSetup`), never in a command line, never kept or shown again. Dynamic DNS: `vpn-ddns status|set|off`,
     the token on stdin. Backup: `vpn-backup create` sealed on the phone (`BackupSeal`, CommonCrypto + Compression, no

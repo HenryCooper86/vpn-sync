@@ -8647,52 +8647,12 @@
         }
       }
     },
-    "Fix What's Safe": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "修复安全可改的项目"
-          }
-        }
-      }
-    },
-    "Fix What's Safe…": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "修复安全可改的项目…"
-          }
-        }
-      }
-    },
-    "Fix what's safe on %@?": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "修复 %@ 上安全可改的项目？"
-          }
-        }
-      }
-    },
     "Fixes a security hole: update it now.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "修复了一个安全漏洞：请立即更新。"
-          }
-        }
-      }
-    },
-    "Fixing what's safe on %@…": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在修复 %@ 上安全可改的项目…"
           }
         }
       }
@@ -9164,6 +9124,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "从%@握手："
+          }
+        }
+      }
+    },
+    "Hardening %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加固 %@…"
           }
         }
       }
@@ -21606,16 +21576,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "这会收紧服务器上机密文件的权限，在内核中关闭 MPTCP（这里没有 VPN 需要它），并关闭 SSH 密码登录，但只在已有密钥登录时才关闭。其他都不变。"
-          }
-        }
-      }
-    },
-    "This tightens the permissions on the server's secret files, turns off SSH password login but only if a key login exists, and turns off MPTCP in the kernel, which no VPN here needs. Nothing else changes.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这会收紧服务器上机密文件的权限，关闭 SSH 密码登录（仅在存在密钥登录时），并关闭内核中的 MPTCP（这里的 VPN 都用不到它）。其他一概不变。"
           }
         }
       }

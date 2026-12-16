@@ -70,7 +70,7 @@ struct SecurityAuditSheet: View {
             List {
                 Section {
                     if care.auditing && care.findings == nil || fixing {
-                        HStack(spacing: 8) { ProgressView(); Text(fixing ? "Fixing what's safe on \(server)…" : "Auditing \(server)…").foregroundStyle(.secondary) }
+                        HStack(spacing: 8) { ProgressView(); Text(fixing ? "Hardening \(server)…" : "Auditing \(server)…").foregroundStyle(.secondary) }
                     }
                     if let f = care.findings, !fixing { ForEach(f) { row($0) } }
                     if let e = error ?? care.auditNote { Text(e).font(.footnote).foregroundStyle(.red) }
@@ -79,7 +79,7 @@ struct SecurityAuditSheet: View {
                 }
                 if let f = care.findings, SecurityAudit.problems(f) > 0, !fixing {
                     Section {
-                        Button("Fix What's Safe…") { confirming = true }.disabled(care.auditing)
+                        Button("Apply Safe Hardening") { confirming = true }.disabled(care.auditing)
                     } footer: {
                         Text("Tightens the permissions of the secret files, turns off SSH password login (only when a key login exists) and MPTCP. Nothing is changed that could lock you out.")
                     }
@@ -91,10 +91,10 @@ struct SecurityAuditSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Check Again") { check() }.disabled(care.auditing || fixing) }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(fixing) }
             }
-            .confirmationDialog("Fix what's safe on \(server)?", isPresented: $confirming, titleVisibility: .visible) {
-                Button("Fix What's Safe") { fix() }
+            .confirmationDialog("Apply safe hardening to \(server)?", isPresented: $confirming, titleVisibility: .visible) {
+                Button("Apply") { fix() }
             } message: {
-                Text("This tightens the permissions on the server's secret files, turns off SSH password login but only if a key login exists, and turns off MPTCP in the kernel, which no VPN here needs. Nothing else changes.")
+                Text("This tightens the permissions on the server's secret files, turns off MPTCP in the kernel (no VPN here needs it), and turns off SSH password login, but only if a key login exists. Nothing else changes.")
             }
         }
         .interactiveDismissDisabled(fixing)
