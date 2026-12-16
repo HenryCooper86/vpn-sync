@@ -309,13 +309,30 @@
 #       without a static IP comes back with a new IP (VPN Sync finds it and resyncs)
 #
 # Other clouds: Hetzner Cloud, DigitalOcean and Vultr (with the provider's API token; for a server on Lightsail
-# each of these does what vpn-sync aws does). A server's provider and its id there: server add/edit --provider:
+# each of these does what vpn-sync aws does; regions, sizes and create are for Lightsail too). A server's provider and its id there: server add/edit --provider:
 #   vpn-sync cloud token set <provider>   save hetzner's, digitalocean's or vultr's API token in the Keychain
 #                                         (asks, or reads it from stdin); the provider is asked whether it
 #                                         takes it first, and one it refuses isn't kept (the one saved before stays)
 #   vpn-sync cloud token remove <provider> | status
 #   vpn-sync cloud policy <provider>      what the token needs, and where to make it
 #   vpn-sync cloud list <provider>        the servers the token reaches, with their ids
+#   vpn-sync cloud regions <provider> [--json]
+#                                         the regions the provider has, with the words to give --region (Lightsail's
+#                                         are its availability zones, like ap-northeast-1a)
+#   vpn-sync cloud sizes <provider> [--region REGION] [--json]
+#                                         the sizes with their monthly prices as the provider gives them, the
+#                                         cheapest first; with --region only those it offers there (Hetzner's price
+#                                         depends on the region; Lightsail's list is of one region)
+#   vpn-sync cloud create <provider> <name> --region REGION --size SIZE [--dry-run] [--install] [--yes] [--json]
+#                                         makes a server, as the Mac app's Create Cloud Server does: Ubuntu 24.04 with
+#                                         a new ed25519 key (kept in ~/.config/vpn-sync/keys) and no firewall of its
+#                                         own. It costs money: the region and size are checked with the provider, the
+#                                         plan with its monthly price is shown, and you say yes (--yes in a script;
+#                                         --dry-run: only show it). The request that makes it is sent once, never again:
+#                                         when its answer is lost, the provider is asked for it by name. Then it is added
+#                                         to VPN Sync's servers with its host key pinned, and server install is offered
+#                                         (--install: done). When a step fails, what exists now and where to remove it is
+#                                         said; VPN Sync never deletes anything by itself
 #   vpn-sync cloud state <server>         running, stopped, stopping or pending (and the IP)
 #   vpn-sync cloud ip <server>            its public IPv4, as the provider has it
 #   vpn-sync cloud stop <server>          shut it down (every device disconnects); the firewall stays as it is
@@ -336,7 +353,7 @@
 #       and a server that has none there gets none. A firewall that guards other servers too is changed only
 #       after they are named and you say yes; --yes (or VPNSYNC_YES=1) says yes before it is asked, to ports
 #       set, open and fallback, reality xhttp on, addon install, custom and hop, sub on, ssh-port on, restore,
-#       server install and cloud stop and start
+#       server install and cloud create, stop and start
 #
 # Servers:
 #   vpn-sync server list
@@ -1195,6 +1212,9 @@ provider_found() {
 #   Vultr: https://api.vultr.com/v2, errors {"error", "status"}, 429 past 30 requests a second
 cloud_call() {
 	local p="$1" method="$2" path="$3" body="${4:-}" tok out code try=0 msg label
+	# (CLOUD_ONCE: ask once, whatever it says: a request that makes something is never sent again. CLOUD_CODE_FILE: where the HTTP
+	# status goes, or 0 when there was no answer, for the one who has to tell a refusal from a lost answer)
+	[ -z "${CLOUD_CODE_FILE:-}" ] || : > "$CLOUD_CODE_FILE"
 	# (CLOUD_TRY_TOKEN: one to try before it is saved; a variable of this shell, never exported)
 	label=$(prov_label "$p"); tok=${CLOUD_TRY_TOKEN:-$(cloud_token "$p")}
 	[ -n "$tok" ] || { echo "$label: no token saved (vpn-sync cloud token set $p)" >&2; return 1; }
@@ -1204,16 +1224,17 @@ cloud_call() {
 	[ -z "$body" ] || curl_args+=(-H "Content-Type: application/json" --data-binary "$body")
 	while :; do
 		out=$(printf 'header = "Authorization: Bearer %s"\n' "$tok" | curl "${curl_args[@]}" -K - "$(prov_api "$p")$path" 2>/dev/null) \
-			|| { echo "$label: couldn't reach its API (is this Mac online?)" >&2; return 1; }
+			|| { [ -z "${CLOUD_CODE_FILE:-}" ] || echo 0 > "$CLOUD_CODE_FILE"; echo "$label: couldn't reach its API (is this Mac online?)" >&2; return 1; }
 		code=${out##*$'\n'}; out=${out%$'\n'*}
 		[ "$code" != "$out" ] || out=""
 		case "$code" in
-			2[0-9][0-9]) printf '%s' "$out"; return 0 ;;
+			2[0-9][0-9]) [ -z "${CLOUD_CODE_FILE:-}" ] || printf '%s' "$code" > "$CLOUD_CODE_FILE"; printf '%s' "$out"; return 0 ;;
 			# (and Hetzner's 409 conflict and 423 locked: an action on the firewall or server still running)
-			429|409|423) if [ $try -lt 2 ]; then try=$((try + 1)); sleep $(( ${VPNSYNC_RATE_WAIT:-10} * try )); continue; fi ;;
+			429|409|423) if [ $try -lt 2 ] && [ -z "${CLOUD_ONCE:-}" ]; then try=$((try + 1)); sleep $(( ${VPNSYNC_RATE_WAIT:-10} * try )); continue; fi ;;
 		esac
 		break
 	done
+	[ -z "${CLOUD_CODE_FILE:-}" ] || printf '%s' "${code:-0}" > "$CLOUD_CODE_FILE"
 	msg=$("$PYTHON" -I -c '
 import json, sys
 try: d = json.loads(sys.stdin.read())
@@ -1655,12 +1676,444 @@ cloud_list() {
 	if [ -n "$all" ]; then printf '%s\n' "$all"; else info "no servers at $(prov_label "$1") that this token reaches"; fi
 }
 
+# ---------------------------------------------------------------- making a server: cloud regions, sizes and create
+# What the Mac app's Create Cloud Server does (shared/CloudProvision.swift, app/ProvisionSheet.swift), for the four clouds:
+# a new ed25519 key whose public half the provider is given, then one server of Ubuntu 24.04 with it, no firewall of its
+# own made and no cloud-init. It costs money, so nothing is made before the provider's regions and sizes were asked, the
+# plan with its monthly price is shown and answered yes (--yes in a script; --dry-run stops there), and the request that
+# makes the server is sent once and never again. What is made is never deleted from here: when a step fails, what exists
+# now is said, with where to remove it.
+
+# CLOUD_CATALOG_PY PROVIDER regions|sizes text|json REGION AUX: the provider's list on stdin (an array of its
+# items, or Lightsail's answer), as lines to read, or as JSON. AUX: Hetzner's currency
+CLOUD_CATALOG_PY='
+import json, sys
+p, what, fmt, region, aux = sys.argv[1:6]
+d = json.loads(sys.stdin.read() or "[]")
+def items(key): return (d.get(key) or []) if isinstance(d, dict) else d
+def num(v):
+    try: return float(v)
+    except (TypeError, ValueError): return None
+def clean(v): return " ".join("".join(c if c.isprintable() else " " if c.isspace() else "" for c in str(v if v is not None else "")).split())
+def gb(v): return None if v is None else v
+rows = []
+if what == "regions":
+    if p == "hetzner":
+        for l in items("locations"): rows.append({"id": l.get("name"), "label": ", ".join(x for x in (l.get("city"), l.get("country")) if x) or l.get("description")})
+    elif p == "digitalocean":
+        for r in items("regions"):
+            if r.get("available", True): rows.append({"id": r.get("slug"), "label": r.get("name")})
+    elif p == "vultr":
+        for r in items("regions"): rows.append({"id": r.get("id"), "label": ", ".join(x for x in (r.get("city"), r.get("country")) if x)})
+    else:
+        for r in items("regions"):
+            for z in r.get("availabilityZones") or []:
+                if z.get("state") == "available": rows.append({"id": z.get("zoneName"), "label": "%s (%s)" % (r.get("displayName") or r.get("name"), r.get("name"))})
+else:
+    cur = {"hetzner": aux, "digitalocean": "USD", "vultr": "USD", "lightsail": "USD"}[p]
+    for s in (items("server_types") if p == "hetzner" else items("sizes") if p == "digitalocean" else items("plans") if p == "vultr" else items("bundles")):
+        row = None
+        if p == "hetzner":
+            if s.get("deprecated") or s.get("deprecation"): continue
+            pr = {x.get("location"): x for x in s.get("prices") or []}
+            if not pr or (region and region not in pr): continue
+            g = lambda x: num((x.get("price_monthly") or {}).get("gross"))
+            at = pr[region] if region else min(pr.values(), key=lambda x: g(x) if g(x) is not None else 1e9)
+            row = {"id": s.get("name"), "vcpus": s.get("cores"), "memory_mb": int(round((num(s.get("memory")) or 0) * 1024)), "disk_gb": s.get("disk"),
+                   "transfer_gb": int(round((at.get("included_traffic") or 0) / 1024 ** 3)) or None, "price_monthly": g(at), "from": not region,
+                   "kind": " ".join(x for x in (s.get("cpu_type"), "ARM" if s.get("architecture") == "arm" else "") if x)}
+        elif p == "digitalocean":
+            if not s.get("available", True) or (region and region not in (s.get("regions") or [])): continue
+            row = {"id": s.get("slug"), "vcpus": s.get("vcpus"), "memory_mb": s.get("memory"), "disk_gb": s.get("disk"),
+                   "transfer_gb": int(round((num(s.get("transfer")) or 0) * 1024)) or None, "price_monthly": num(s.get("price_monthly")), "kind": ""}
+        elif p == "vultr":
+            if region and s.get("locations") and region not in s["locations"]: continue
+            row = {"id": s.get("id"), "vcpus": s.get("vcpu_count"), "memory_mb": s.get("ram"), "disk_gb": s.get("disk"),
+                   "transfer_gb": s.get("bandwidth"), "price_monthly": num(s.get("monthly_cost")), "kind": s.get("type") or ""}
+        else:
+            if not s.get("isActive", True) or "LINUX_UNIX" not in (s.get("supportedPlatforms") or ["LINUX_UNIX"]): continue
+            row = {"id": s.get("bundleId"), "vcpus": s.get("cpuCount"), "memory_mb": int(round((num(s.get("ramSizeInGb")) or 0) * 1024)), "disk_gb": s.get("diskSizeInGb"),
+                   "transfer_gb": s.get("transferPerMonthInGb"), "price_monthly": num(s.get("price")), "kind": ""}
+        row["currency"] = cur or None
+        rows.append(row)
+    rows.sort(key=lambda r: (r["price_monthly"] if r["price_monthly"] is not None else 1e9, str(r["id"])))
+for r in rows:
+    for k, v in list(r.items()):
+        if isinstance(v, str): r[k] = clean(v)
+rows = [r for r in rows if r.get("id")]
+if fmt == "json":
+    out = {"provider": p, "region": region or None}
+    out["regions" if what == "regions" else "sizes"] = rows
+    print(json.dumps(out, indent=2)); sys.exit(0)
+def amount(mb): return "%g GB" % (mb / 1024.0) if mb >= 1024 else "%g MB" % mb
+def traffic(g): return "%g TB" % (g / 1024.0) if g >= 1024 else "%g GB" % g
+for r in rows:
+    if what == "regions": print("%-16s %s" % (r["id"], r["label"] or ""))
+    else:
+        bits = ["%s vCPU" % r["vcpus"], amount(r["memory_mb"] or 0) + " RAM", "%s GB disk" % r["disk_gb"]]
+        if r["transfer_gb"]: bits.append(traffic(r["transfer_gb"]) + " traffic")
+        price = "price not given" if r["price_monthly"] is None else ("%s%.2f %s" % ("from " if r.get("from") else "", r["price_monthly"], r["currency"] or "")).rstrip() + " a month"
+        print("%-18s %s; %s%s" % (r["id"], ", ".join(bits), price, " (%s)" % r["kind"] if r["kind"] else ""))
+'
+
+# cloud_catalog PROVIDER regions|sizes FMT REGION: the provider's regions or sizes (REGION: only those it offers there)
+cloud_catalog() {
+	local p="$1" what="$2" fmt="$3" region="${4:-}" all aux="" lreg
+	have_key "$p" || die "no $(prov_label "$p") token saved: vpn-sync cloud token set $p"
+	if [ "$p" = lightsail ]; then
+		if [ "$what" = regions ]; then
+			ls_try us-east-1 GetRegions '{"includeAvailabilityZones":true}'
+			[ $LS_RC -eq 0 ] || die "couldn't list Lightsail's regions: ${LS_ERR#lightsail: }"
+		else
+			lreg="${region%[a-z]}"; [ -n "$lreg" ] || lreg=us-east-1
+			ls_try "$lreg" GetBundles '{"includeInactive":false}'
+			[ $LS_RC -eq 0 ] || die "couldn't list Lightsail's sizes: ${LS_ERR#lightsail: }"
+			region="$lreg"
+		fi
+		all="$LS_OUT"
+	else
+		case "$p:$what" in
+			hetzner:regions) all=$(cloud_pages hetzner "/locations" locations) ;;
+			hetzner:sizes) all=$(cloud_pages hetzner "/server_types" server_types)
+				aux=$(cloud_call hetzner GET "/pricing" 2>/dev/null | json_get pricing.currency 2>/dev/null) || aux="" ;;
+			digitalocean:regions) all=$(cloud_pages digitalocean "/regions" regions) ;;
+			digitalocean:sizes) all=$(cloud_pages digitalocean "/sizes" sizes) ;;
+			vultr:regions) all=$(cloud_pages vultr "/regions" regions) ;;
+			vultr:sizes) all=$(cloud_pages vultr "/plans?type=vc2" plans) ;;
+		esac || die "couldn't list $(prov_label "$p")'s $what"
+	fi
+	"$PYTHON" -I -c "$CLOUD_CATALOG_PY" "$p" "$what" "$fmt" "$region" "$aux" <<< "$all"
+}
+
+# cloud_pick regions|sizes ID: the row with that id, from cloud_catalog's JSON on stdin; fails when there is none
+cloud_pick() {
+	"$PYTHON" -I -c '
+import json, sys
+for r in json.loads(sys.stdin.read()).get(sys.argv[1]) or []:
+    if r.get("id") == sys.argv[2]: print(json.dumps(r)); sys.exit(0)
+sys.exit(1)' "$1" "$2"
+}
+
+# row_get ROW KEY: a value of a row of cloud_pick (a price with two decimals), nothing when it has none
+row_get() {
+	"$PYTHON" -I -c '
+import json, sys
+v = json.loads(sys.argv[1]).get(sys.argv[2])
+if isinstance(v, float): v = "%.2f" % v
+if v is not None: print(v)' "$1" "$2"
+}
+
+# CLOUD_MAKE_PY key|server|keyid|serverid PROVIDER …: the bodies of the two requests that make a server, and the id in the answer
+CLOUD_MAKE_PY='
+import json, sys
+mode, p = sys.argv[1], sys.argv[2]
+if mode == "key":
+    name, pub = sys.argv[3], sys.argv[4]
+    print(json.dumps({"keyPairName": name, "publicKeyBase64": pub} if p == "lightsail" else {"name": name, "ssh_key" if p == "vultr" else "public_key": pub}))
+elif mode == "server":
+    name, region, size, kid = sys.argv[3:7]
+    if p == "hetzner": b = {"name": name, "server_type": size, "image": "ubuntu-24.04", "location": region, "ssh_keys": [int(kid)]}
+    elif p == "digitalocean": b = {"name": name, "region": region, "size": size, "image": "ubuntu-24-04-x64", "ssh_keys": [int(kid)]}
+    elif p == "vultr": b = {"region": region, "plan": size, "os_id": 2284, "label": name, "hostname": name, "sshkey_id": [kid]}
+    else: b = {"instanceNames": [name], "availabilityZone": region, "blueprintId": "ubuntu_24_04", "bundleId": size, "keyPairName": kid}
+    print(json.dumps(b))
+else:
+    try:
+        d = json.loads(sys.stdin.read())
+        v = d["ssh_key"]["id"] if mode == "keyid" else d[{"hetzner": "server", "digitalocean": "droplet"}.get(p, "instance")]["id"]
+    except (ValueError, KeyError, TypeError): sys.exit(1)
+    if isinstance(v, bool) or not isinstance(v, (int, str)): sys.exit(1)
+    print(v)
+'
+
+# ls_try REGION ACTION JSON: lightsail_call, with its answer in LS_OUT and its status in LS_RC, and what it said on stderr in LS_ERR (the
+# AWS CLI's warnings go there, and stay out of the JSON)
+ls_try() {
+	local f; f=$(mktemp)
+	LS_RC=0; LS_OUT=$(lightsail_call "$@" 2>"$f") || LS_RC=$?
+	LS_ERR=$(tail -n 3 "$f" | tr '\n' ' ' | sed 's/ *$//'); rm -f "$f"
+	return 0
+}
+
+# cloud_named PROVIDER NAME REGION: "id<TAB>address<TAB>state" of the server of that name there (any case). 0: there is one;
+# 1: there is none; 2: it can't be told (the provider didn't answer)
+cloud_named() {
+	local p="$1" name="$2" region="$3" all out lower
+	lower=$(slug "$name")
+	if [ "$p" = lightsail ]; then
+		ls_try "${region%[a-z]}" GetInstance "$(printf '{"instanceName":"%s"}' "$name")"
+		if [ $LS_RC -eq 0 ]; then
+			printf '%s\t%s\t%s\n' "$name" "$(printf '%s' "$LS_OUT" | json_get instance.publicIpAddress 2>/dev/null || true)" "$(printf '%s' "$LS_OUT" | json_get instance.state.name 2>/dev/null || echo unknown)"; return 0
+		fi
+		# (what the answer says when there isn't one: in AWS's words, which is all there is to go by)
+		case "$(slug "$LS_ERR")" in *notfound*|*"not found"*|*"does not exist"*|*"doesn't exist"*|*"could not be found"*|*"no such"*) return 1 ;; esac
+		return 2
+	fi
+	case "$p" in
+		hetzner) all=$(cloud_pages hetzner "/servers?name=$name" servers 2>/dev/null) ;;
+		digitalocean) all=$(cloud_pages digitalocean "/droplets?name=$name" droplets 2>/dev/null) ;;
+		vultr) all=$(cloud_pages vultr "/instances?label=$name" instances 2>/dev/null) ;;
+	esac || return 2
+	out=$("$PYTHON" -I -c "$CLOUD_SERVER_PY" "$p" list "" <<< "$all" 2>/dev/null) || return 2
+	out=$(printf '%s\n' "$out" | awk -F'\t' -v n="$lower" 'tolower($3) == n { print $2 "\t" ($4 == "-" ? "" : $4) "\t" $5; exit }')
+	[ -n "$out" ] || return 1
+	printf '%s\n' "$out"
+}
+
+# create_url PROVIDER ID REGION: where the provider's console shows it
+create_url() {
+	case "$1" in
+		hetzner) echo "https://console.hetzner.com/projects" ;;
+		digitalocean) echo "https://cloud.digitalocean.com/droplets/$2" ;;
+		vultr) echo "https://my.vultr.com/subs/?id=$2" ;;
+		lightsail) echo "https://${3%[a-z]}.console.aws.amazon.com/lightsail/webapp/home/instances" ;;
+	esac
+}
+create_keys_url() {
+	case "$1" in
+		hetzner) echo "https://console.hetzner.com/projects (a project's Security, then SSH keys)" ;;
+		digitalocean) echo "https://cloud.digitalocean.com/account/security (SSH keys)" ;;
+		vultr) echo "https://my.vultr.com/settings/#settingssshkeys" ;;
+		lightsail) echo "https://lightsail.aws.amazon.com/ls/webapp/account/keys (SSH keys, in the region ${2%[a-z]})" ;;
+	esac
+}
+
+# create_say: what exists now after a failure, and how to take it away. CR_* say what was made
+create_say() {
+	local label thing; label=$(prov_label "$CR_P"); thing=$(prov_thing "$CR_P")
+	info "What exists now:"
+	if [ -n "$CR_ID" ]; then
+		info "  at $label: the $thing $CR_NAME (id $CR_ID) in $CR_REGION${CR_IP:+, address $CR_IP}. It is billed until it is deleted"
+		info "  To remove it: delete it in $label's console, $(create_url "$CR_P" "$CR_ID" "$CR_REGION"). VPN Sync never deletes anything by itself"
+	elif [ "$CR_SENT" = 1 ]; then
+		info "  at $label: the request that makes the $thing $CR_NAME was sent, and may have made it. Look in $label's console, $(create_url "$CR_P" "$CR_NAME" "$CR_REGION"),"
+		info "  and delete it there if you don't want it. Don't run this again before you have looked"
+	else
+		info "  at $label: no $thing was made"
+	fi
+	[ -z "$CR_KEYNAME" ] || info "  at $label: an SSH key named $CR_KEYNAME (free); remove it when you don't need it: $(create_keys_url "$CR_P" "$CR_REGION")"
+	[ ! -f "$CR_KEYFILE" ] || info "  on this Mac: its private key $CR_KEYFILE (and $CR_KEYFILE.pub)$([ -n "$CR_ID" ] || [ "$CR_SENT" = 1 ] || echo "; nothing else uses it")"
+	if [ -n "$CR_ID" ] && [ -n "$CR_HOST" ]; then
+		info "  To add it to VPN Sync once it answers: vpn-sync server add $CR_NAME --host $CR_HOST --key $(printf '%q' "$CR_KEYFILE") --user $CR_USER $CR_PROVOPTS"
+	fi
+	return 0
+}
+
+# create_stop MESSAGE: says it, what exists now, and ends
+create_stop() {
+	info "vpn-sync: $1" >&2
+	create_say
+	[ "$CR_JSON" = 0 ] || create_json false "$1" >&3
+	exit 1
+}
+
+# create_json ADDED ERROR: the one JSON document of cloud create --json
+create_json() {
+	"$PYTHON" -I -c '
+import json, sys
+a = sys.argv[1:]
+d = {"provider": a[0], "name": a[1], "region": a[2], "size": a[3], "monthly_price": float(a[4]) if a[4] else None, "currency": a[5] or None,
+     "created": a[6] == "1", "may_exist": a[7] == "1", "id": a[8] or None, "address": a[9] or None, "user": a[10] or None, "key_file": a[11] or None,
+     "provider_key": a[12] or None, "host_key_fingerprint": a[13] or None, "added_to_vpn_sync": a[14] == "true", "error": a[15] or None}
+print(json.dumps(d, indent=2))' "$CR_P" "$CR_NAME" "$CR_REGION" "$CR_SIZE" "$CR_PRICE" "$CR_CUR" "$([ -n "$CR_ID" ] && echo 1 || echo 0)" "$CR_SENT" "$CR_ID" "$CR_IP" "$CR_USER" \
+		"$([ -f "$CR_KEYFILE" ] && echo "$CR_KEYFILE")" "$CR_KEYNAME" "$CR_FP" "$1" "${2:-}"
+}
+
+# cloud create PROVIDER NAME --region R --size S [--yes] [--dry-run] [--install] [--json]
+cloud_create() {
+	local p="${1:-}" name="${2:-}" region="" size="" dry=0 install=0 a thing label epoch pub body out rc code cfile path tries i line row key
+	local use="usage: vpn-sync cloud create <provider> <name> --region REGION --size SIZE [--dry-run] [--install] [--yes] [--json]   (vpn-sync cloud regions|sizes <provider> list them)"
+	CR_JSON=0 CR_P="$p" CR_NAME="$name" CR_REGION="" CR_SIZE="" CR_PRICE="" CR_CUR="" CR_ID="" CR_IP="" CR_USER="root" CR_KEYFILE="" CR_KEYNAME="" CR_SENT=0 CR_FP="" CR_HOST="" CR_PROVOPTS=""
+	[ -n "$p" ] && [ -n "$name" ] || die "$use"
+	shift 2
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--region|--size) [ $# -ge 2 ] || die "$1 needs a value"; if [ "$1" = --region ]; then region="$2"; else size="$2"; fi; shift ;;
+			--dry-run) dry=1 ;;
+			--install) install=1 ;;
+			--json) CR_JSON=1 ;;
+			-*) die "unknown option: $1" ;;
+			*) die "unexpected: $1" ;;
+		esac
+		shift
+	done
+	prov_word "$p" lightsail
+	label=$(prov_label "$p"); thing=$(prov_thing "$p")
+	[ -n "$region" ] || die "which region? vpn-sync cloud regions $p lists them"
+	[ -n "$size" ] || die "which size? vpn-sync cloud sizes $p --region $region lists them with their prices"
+	# (all of it checked before anything is asked of the provider: what goes into its requests, and into the files here)
+	[[ "$name" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]{0,30}$ ]] || die "the name: 1 to 31 letters, digits, - or _, not starting with -"
+	new_server_name "$name"
+	[ ! -f "$CONFIG_DIR/$name.conf" ] || die "VPN Sync has a server called $name already (vpn-sync server list)"
+	case "$p" in hetzner|digitalocean) [[ "$name" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$ ]] || die "$label takes a name that is a host name: letters, digits and -, not starting or ending with -" ;; esac
+	if [ "$p" = lightsail ]; then [[ "$region" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+[a-z]$ ]] || die "Lightsail needs an availability zone, like ap-northeast-1a (vpn-sync cloud regions lightsail)"
+	else [[ "$region" =~ ^[A-Za-z0-9_-]{2,30}$ ]] || die "--region: not a region of $label (vpn-sync cloud regions $p)"; fi
+	[[ "$size" =~ ^[A-Za-z0-9._-]{1,50}$ ]] || die "--size: not a size of $label (vpn-sync cloud sizes $p)"
+	[ -x "$(command -v ssh-keygen)" ] || die "ssh-keygen is needed to make the server's key"
+	have_key "$p" || die "no $label $([ "$p" = lightsail ] && echo "key saved: vpn-sync aws set" || echo "token saved: vpn-sync cloud token set $p")"
+	if [ $CR_JSON = 1 ]; then exec 3>&1 1>&2; fi
+	CR_REGION="$region" CR_SIZE="$size"
+	CR_USER=root; [ "$p" != lightsail ] || CR_USER=ubuntu
+	# the provider's own lists: the region and the size must be there, and the size has its price
+	local rrow rows
+	rows=$(cloud_catalog "$p" regions json "")
+	rrow=$(cloud_pick regions "$region" <<< "$rows") || die "$region isn't a region of $label (vpn-sync cloud regions $p)"
+	rows=$(cloud_catalog "$p" sizes json "$region")
+	row=$(cloud_pick sizes "$size" <<< "$rows") || die "$size isn't a size of $label that can be made in $region (vpn-sync cloud sizes $p --region $region)"
+	CR_PRICE=$(row_get "$row" price_monthly); CR_CUR=$(row_get "$row" currency)
+	local spec; spec=$("$PYTHON" -I -c '
+import json, sys
+r = json.loads(sys.argv[1])
+mb = r["memory_mb"] or 0
+print("%s vCPU, %s RAM, %s GB disk%s" % (r["vcpus"], "%g GB" % (mb / 1024.0) if mb >= 1024 else "%g MB" % mb, r["disk_gb"], ", %g TB traffic a month" % (r["transfer_gb"] / 1024.0) if r["transfer_gb"] and r["transfer_gb"] >= 1024 else ", %s GB traffic a month" % r["transfer_gb"] if r["transfer_gb"] else ""))' "$row")
+	# nothing is made if the provider already has a server of that name (an earlier try that was cut short may have made one)
+	rc=0; line=$(cloud_named "$p" "$name" "$region") || rc=$?
+	case $rc in
+		0) die "$label already has a $thing called $name (id ${line%%$'\t'*}): nothing was made. Look in its console, then delete it or pick another name" ;;
+		1) ;;
+		*) die "couldn't ask $label whether it has a $thing called $name: nothing was made" ;;
+	esac
+	epoch=$(date +%s)
+	CR_KEYFILE="$KEYS_DIR/$name-$epoch.pem"; CR_KEYNAME="vpnsync-$name-$epoch"
+	[ ! -e "$CR_KEYFILE" ] || die "$CR_KEYFILE is there already: try again in a second"
+	info "About to make a server at $label. This is billed to your $label account until you delete it there."
+	info "  Provider   $label"
+	info "  Name       $name"
+	info "  Region     $region ($(row_get "$rrow" label))"
+	info "  Size       $size: $spec"
+	if [ -n "$CR_PRICE" ]; then info "  Price      $CR_PRICE ${CR_CUR:-(currency not given by $label)} a month, as $label gives it$([ "$p" != hetzner ] || echo " (gross, for $region)")"
+	else info "  Price      $label gives none: look at its pricing page before you go on"; fi
+	info "  Image      Ubuntu 24.04"
+	info "  SSH key    a new ed25519 key, $CR_KEYFILE; its public half goes to $label as $CR_KEYNAME"
+	info "  Firewall   none is made$([ "$p" != lightsail ] || echo "; Lightsail's own rules apply (SSH and HTTP) until server install opens the VPN ports")"
+	if [ $dry -eq 1 ]; then
+		info "dry run: nothing was made"
+		CR_KEYNAME=""
+		if [ $CR_JSON = 1 ]; then create_json false "" >&3; fi
+		return 0
+	fi
+	if [ "${VPNSYNC_YES:-}" != 1 ]; then
+		[ -t 0 ] || die "this makes a billed server and nobody can be asked: nothing was made. Say yes beforehand with --yes (or look with --dry-run)"
+		printf 'Make it? [y/N] ' >&2; read -r a || a=""
+		[[ "$a" =~ ^[yY] ]] || die "not made"
+	fi
+
+	# ---- from here on something exists at the provider whenever a step fails: create_stop says what
+	umask 077
+	ssh-keygen -q -t ed25519 -N "" -C "vpnsync-$name" -f "$CR_KEYFILE" </dev/null >/dev/null 2>&1 && [ -f "$CR_KEYFILE.pub" ] || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; die "couldn't make the SSH key: nothing was made"; }
+	chmod 600 "$CR_KEYFILE"
+	pub=$(tr -d '\r\n' < "$CR_KEYFILE.pub")
+	[[ "$pub" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+(\ vpnsync-[A-Za-z0-9_-]+)?$ ]] || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; die "the SSH key looks wrong: nothing was made"; }
+	info "importing the key at $label"
+	body=$("$PYTHON" -I -c "$CLOUD_MAKE_PY" key "$p" "$CR_KEYNAME" "$pub" "" "")
+	key=""
+	if [ "$p" = lightsail ]; then
+		ls_try "${region%[a-z]}" ImportKeyPair "$body"
+		[ $LS_RC -eq 0 ] || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; CR_KEYNAME=""; die "$label didn't take the SSH key: ${LS_ERR#lightsail: }. Nothing was made"; }
+		key="$CR_KEYNAME"
+	else
+		case "$p" in hetzner) path=/ssh_keys ;; digitalocean) path=/account/keys ;; vultr) path=/ssh-keys ;; esac
+		out=$(cloud_call "$p" POST "$path" "$body" 2>&1) || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; CR_KEYNAME=""; die "${out}. Nothing was made"; }
+		key=$(printf '%s' "$out" | "$PYTHON" -I -c "$CLOUD_MAKE_PY" keyid "$p") && cloud_id_ok either "$key" || { CR_SENT=0; create_stop "$label's answer to the SSH key has no key id: nothing was made, but the key may be there"; }
+	fi
+	info "making the $thing (one request: it is not sent again)"
+	body=$("$PYTHON" -I -c "$CLOUD_MAKE_PY" server "$p" "$name" "$region" "$size" "$key")
+	CR_SENT=1; cfile=$(mktemp); STAGES+=("$cfile")
+	if [ "$p" = lightsail ]; then
+		ls_try "${region%[a-z]}" CreateInstances "$body"; rc=$LS_RC; out="${LS_ERR#lightsail: }"
+		[ $rc -ne 0 ] || { CR_ID="$name"; CR_SENT=0; }
+	else
+		case "$p" in hetzner) path=/servers ;; digitalocean) path=/droplets ;; vultr) path=/instances ;; esac
+		rc=0; out=$(CLOUD_ONCE=1 CLOUD_CODE_FILE="$cfile" cloud_call "$p" POST "$path" "$body" 2>&1) || rc=$?
+		if [ $rc -eq 0 ]; then
+			CR_ID=$(printf '%s' "$out" | "$PYTHON" -I -c "$CLOUD_MAKE_PY" serverid "$p" 2>/dev/null) || CR_ID=""
+			cloud_id_ok either "$CR_ID" || CR_ID=""
+			[ -z "$CR_ID" ] || CR_SENT=0
+		fi
+	fi
+	if [ -z "$CR_ID" ]; then
+		# a refusal with a reason (4xx: a quota, a refused token, a size not there) is a server that wasn't made; anything else
+		# (the answer lost, a 5xx, an answer without an id) may be one that was. The provider is asked, and nothing is sent again
+		out=${out#"$label: "}; code=$(cat "$cfile" 2>/dev/null || true)
+		case "$code" in 4[0-9][0-9]) CR_SENT=0; rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; create_stop "$label refused: ${out}. Nothing was made" ;; esac
+		info "  no answer that says a $thing was made: asking $label whether there is one called $name"
+		for ((i = 0; i < 3; i++)); do
+			rc=0; line=$(cloud_named "$p" "$name" "$region") || rc=$?
+			[ $rc -ne 0 ] || break
+			sleep "${VPNSYNC_POLL:-5}"
+		done
+		case $rc in
+			0) CR_ID=${line%%$'\t'*}; CR_SENT=0; info "  $label has it: it was made, though its answer didn't say so" ;;
+			1) if [ "$p" = lightsail ]; then CR_SENT=0; rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; create_stop "no $thing called $name is there: it wasn't made (${out:-no answer})"
+			   else create_stop "no answer to the request that makes $name, and $label doesn't show it yet: it may still be being made (${out:-no answer})"; fi ;;
+			*) create_stop "no answer to the request that makes $name, and $label can't say whether it was made (${out:-no answer})" ;;
+		esac
+	fi
+	if [ "$p" != lightsail ] && ! prov_id_ok "$p" "$CR_ID"; then CR_ID=""; CR_SENT=1; create_stop "$label's id for $name isn't one this understands"; fi
+	info "made: the $thing $name at $label (id $CR_ID) in $region. It is billed from now until it is deleted there."
+
+	# ---- an address, its host key, and the entry here
+	CR_PROVOPTS="--provider $p --provider-id $CR_ID"; [ "$p" != lightsail ] || CR_PROVOPTS="--region ${region%[a-z]}"
+	info "waiting for its address"
+	tries=${VPNSYNC_CREATE_TRIES:-60}; CR_IP=""
+	for ((i = 0; i < tries; i++)); do
+		if [ "$p" = lightsail ]; then CR_IP=$(lightsail_ip "${region%[a-z]}" "$name" 2>/dev/null) || CR_IP=""
+		else S_PROVIDER="$p" S_PID="$CR_ID"; cloud_info 2>/dev/null && CR_IP="$CI_IP" || CR_IP=""; fi
+		[[ "$CR_IP" =~ $IPV4_RE ]] && break; CR_IP=""
+		sleep "${VPNSYNC_POLL:-5}"
+	done
+	[ -n "$CR_IP" ] || create_stop "$label hasn't given $name an address yet. It is made; look again in a minute: vpn-sync cloud list $p"
+	CR_HOST="$CR_IP"; info "its address: $CR_IP"
+	info "waiting for SSH"
+	line=""
+	for ((i = 0; i < tries; i++)); do
+		line=$(ssh-keyscan -T 5 -t ed25519 -p 22 "$CR_IP" 2>/dev/null | grep -v '^#' | head -1 || true)
+		[ -z "$line" ] || break
+		sleep "${VPNSYNC_POLL:-5}"
+	done
+	[ -n "$line" ] || create_stop "$name doesn't answer on SSH yet ($CR_IP, port 22)"
+	key="${line#* }"
+	[[ "$key" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+$ ]] || create_stop "$name showed a host key this doesn't understand"
+	CR_FP=$(printf 'x %s\n' "$key" | ssh-keygen -lf - 2>/dev/null | awk '{print $2}' || true)
+	info "its host key fingerprint, as it showed itself just now: ${CR_FP:-unknown}"
+	info "(it is pinned as it is: the server is a minute old, and this is the first look. The $label console can show the same one)"
+	rc=0
+	( server_add "$name" --host "$CR_IP" --key "$CR_KEYFILE" --user "$CR_USER" $CR_PROVOPTS --hostkey-line "$key" ) || rc=$?
+	[ -f "$CONFIG_DIR/$name.conf" ] || create_stop "couldn't add $name to VPN Sync's servers"
+	[ $rc -eq 0 ] || info "  (it is added; the login didn't work yet: vpn-sync doctor $name says when it does)"
+	if [ $CR_JSON = 1 ]; then create_json true "" >&3; fi
+	if [ $install -eq 1 ]; then
+		info "installing the VPNs (vpn-sync server install $name)"
+		"$0" server install "$name" --no-snapshot || { info "vpn-sync: the install failed; $name is made and added: vpn-sync server install $name tries again"; exit 1; }
+	elif [ $CR_JSON = 0 ] && [ "${VPNSYNC_YES:-}" != 1 ] && [ -t 0 ]; then
+		printf 'Install the VPNs on it now (vpn-sync server install %s)? [y/N] ' "$name" >&2; read -r a || a=""
+		if [[ "$a" =~ ^[yY] ]]; then "$0" server install "$name" --no-snapshot || { info "vpn-sync: the install failed; vpn-sync server install $name tries again"; exit 1; }
+		else info "Next: vpn-sync server install $name"; fi
+	else info "Next: vpn-sync server install $name"; fi
+	return 0
+}
+
 # cloud_cmd: vpn-sync cloud …, for a server on any of them (on Lightsail it is vpn-sync aws …)
 cloud_cmd() {
-	local sub="${1:-}" name="${2:-}" use="usage: vpn-sync cloud token set|remove <provider> | token status | policy <provider> | list <provider> | ip | state | allowance | static-ip | snapshot | snapshots | stop | start | restart | console | firewall <server>"
+	local sub="${1:-}" name="${2:-}" use="usage: vpn-sync cloud token set|remove <provider> | token status | policy <provider> | list <provider> | regions <provider> | sizes <provider> | create <provider> <name> | ip | state | allowance | static-ip | snapshot | snapshots | stop | start | restart | console | firewall <server>"
 	case "$sub" in
 		token) shift; cloud_token_cmd "$@" ;;
 		policy) [ $# -eq 2 ] || die "usage: vpn-sync cloud policy <provider>"; prov_word "$name" lightsail; cloud_policy "$name" ;;
+		regions|sizes)
+			local fmt=text region="" a
+			[ -n "$name" ] || die "usage: vpn-sync cloud $sub <provider>$([ "$sub" = sizes ] && echo " [--region REGION]") [--json]"
+			prov_word "$name" lightsail; shift 2
+			while [ $# -gt 0 ]; do
+				case "$1" in
+					--json) fmt=json ;;
+					--region) [ "$sub" = sizes ] || die "--region is for sizes: a size is offered, and priced, in a region"; [ $# -ge 2 ] || die "--region needs a value"; region="$2"; shift
+						[[ "$region" =~ ^[A-Za-z0-9_-]{2,30}$ ]] || die "--region: not a region" ;;
+					*) die "usage: vpn-sync cloud $sub <provider>$([ "$sub" = sizes ] && echo " [--region REGION]") [--json]" ;;
+				esac
+				shift
+			done
+			cloud_catalog "$name" "$sub" "$fmt" "$region" ;;
+		create) shift; cloud_create "$@" ;;
 		list)
 			[ $# -eq 2 ] || die "usage: vpn-sync cloud list <provider>"; prov_word "$name" lightsail
 			if [ "$name" = lightsail ]; then info "Lightsail's instances are listed by region in its console: vpn-sync aws console <server>"; echo "UNSUPPORTED=list"; return 0; fi
@@ -5739,11 +6192,14 @@ _vpn_sync_bash() {
 			case "$a" in set|status|remove|policy) ;; *) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;; esac
 		fi ;;
 	cloud)
-		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "token policy list ip state static-ip snapshot snapshots allowance stop start restart console firewall" -- "$cur") )
+		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "token policy list regions sizes create ip state static-ip snapshot snapshots allowance stop start restart console firewall" -- "$cur") )
 		elif [ "$COMP_CWORD" -eq 3 ] && [ "$a" = token ]; then COMPREPLY=( $(compgen -W "set remove status" -- "$cur") )
 		elif [ "$COMP_CWORD" -eq 3 ]; then
-			case "$a" in policy|list) COMPREPLY=( $(compgen -W "hetzner digitalocean vultr lightsail" -- "$cur") ) ;; *) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;; esac
+			case "$a" in policy|list|regions|sizes|create) COMPREPLY=( $(compgen -W "hetzner digitalocean vultr lightsail" -- "$cur") ) ;; *) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;; esac
 		elif [ "$COMP_CWORD" -eq 4 ] && [ "$a" = token ]; then COMPREPLY=( $(compgen -W "hetzner digitalocean vultr lightsail" -- "$cur") )
+		elif [ "$a" = regions ]; then COMPREPLY=( $(compgen -W "--json" -- "$cur") )
+		elif [ "$a" = sizes ]; then COMPREPLY=( $(compgen -W "--region --json" -- "$cur") )
+		elif [ "$a" = create ] && [ "$COMP_CWORD" -ge 5 ]; then COMPREPLY=( $(compgen -W "--region --size --dry-run --install --yes --json" -- "$cur") )
 		fi ;;
 	ports)
 		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "set open fallback --json $servers" -- "$cur") )
@@ -5846,9 +6302,12 @@ _vpn_sync() {
 		elif [[ $a == static-ip ]]; then compadd -- --dry-run
 		fi ;;
 	cloud)
-		if (( CURRENT == 3 )); then compadd token policy list ip state static-ip snapshot snapshots allowance stop start restart console firewall
+		if (( CURRENT == 3 )); then compadd token policy list regions sizes create ip state static-ip snapshot snapshots allowance stop start restart console firewall
 		elif (( CURRENT == 4 )) && [[ $a == token ]]; then compadd set remove status
-		elif [[ $a == token ]] || { (( CURRENT == 4 )) && [[ $a == (policy|list) ]] }; then (( CURRENT == 5 || CURRENT == 4 )) && compadd hetzner digitalocean vultr lightsail
+		elif [[ $a == token ]] || { (( CURRENT == 4 )) && [[ $a == (policy|list|regions|sizes|create) ]] }; then (( CURRENT == 5 || CURRENT == 4 )) && compadd hetzner digitalocean vultr lightsail
+		elif [[ $a == regions ]]; then compadd -- --json
+		elif [[ $a == sizes ]]; then compadd -- --region --json
+		elif [[ $a == create ]]; then (( CURRENT >= 6 )) && compadd -- --region --size --dry-run --install --yes --json
 		elif (( CURRENT == 4 )); then compadd -a servers
 		elif [[ $a == start ]]; then compadd -- --wait --keep-ports --yes
 		fi ;;
@@ -7758,6 +8217,7 @@ menu_home() {
 	E "A host key…" "the fingerprint a server shows, before it is added" 'server hostkey; opt --host HOST "The address of the server. Empty: it is reached through another server"; opt --port PORT "Its SSH port. Empty: 22"; opt --jump SERVER "The server it is reached through. Empty: none"; opt --private-ip IP "Its private IP, when it is reached through another server. Empty: none"'
 	S "Lightsail key" "for new addresses, start and stop, the firewall, snapshots" 'tui_menu menu_awskey'
 	S "Cloud tokens" "Hetzner, DigitalOcean, Vultr: start and stop, the firewall, snapshots" 'tui_menu menu_cloudkeys'
+	S "Make a server" "at Hetzner, DigitalOcean, Vultr or Lightsail: regions, sizes with their prices, and the server itself" 'tui_menu menu_makeserver'
 	S "Countries" "the table that says where a device connects from" 'tui_menu menu_geo'
 	S "How things look" "language, appearance, units, devices under their person: the app's own choices" 'tui_menu menu_prefs'
 	E "Export for a phone…" "the servers in one file for the iPhone or Android app, sealed with a passphrase" 'iphone; flags --no-key "without the Lightsail key" --airdrop "open the AirDrop window for it" --android "copy it to the Android phone on the cable" --show "show it in the Finder"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
@@ -7803,6 +8263,14 @@ menu_cloudkeys() {
 	E "Remove a token…" "" 'cloud token remove; pick "Of which provider?" hetzner digitalocean vultr; sure "Remove that token from the Keychain?"'
 	E "What a token needs…" "and where to make it" 'cloud policy; pick "Of which provider?" hetzner digitalocean vultr lightsail'
 	E "The servers a token reaches…" "with their ids, for Add a server and Edit" 'cloud list; pick "Of which provider?" hetzner digitalocean vultr'
+}
+
+menu_makeserver() {
+	M_HEAD="VPN Sync › Make a server"
+	T "It costs money: the plan and its monthly price are shown first, and you are asked before anything is made."
+	E "Regions…" "the regions a provider has" 'cloud regions; pick "Of which provider?" hetzner digitalocean vultr lightsail'
+	E "Sizes and prices…" "what each size costs a month, as the provider says" 'cloud sizes; pick "Of which provider?" hetzner digitalocean vultr lightsail; opt --region REGION "Only those of one region? Empty: all of them"'
+	E "Make a server…" "a billed server with a new key, added here when it is there; the plan and its price come first" 'cloud create; pick "At which provider?" hetzner digitalocean vultr lightsail; arg NAME "A name for it: letters, digits, - and _"; lit --region; arg REGION "In which region? (Regions, above, lists them; Lightsail needs a zone like ap-northeast-1a)"; lit --size; arg SIZE "Which size? (Sizes and prices, above, lists them)"; flags --dry-run "only show the plan and its price" --install "install the VPNs on it once it is made"'
 }
 
 menu_geo() {
@@ -8726,6 +9194,21 @@ tui_zh() {
 	'Limits in the menu bar item?') REPLY='在菜单栏图标里显示限额吗？' ;;
 	'Live monitoring in the app…') REPLY='App 的实时监控…' ;;
 	'Live monitoring?') REPLY='要实时监控吗？' ;;
+	'Make a server') REPLY='创建云服务器' ;;
+	'at Hetzner, DigitalOcean, Vultr or Lightsail: regions, sizes with their prices, and the server itself') REPLY='在 Hetzner、DigitalOcean、Vultr 或 Lightsail：地区、带价格的规格，以及服务器本身' ;;
+	'It costs money: the plan and its monthly price are shown first, and you are asked before anything is made.') REPLY='这要花钱：先显示方案和每月价格，创建之前会先征求你的同意。' ;;
+	'Regions…') REPLY='地区…' ;;
+	'the regions a provider has') REPLY='云服务商有哪些地区' ;;
+	'Sizes and prices…') REPLY='规格和价格…' ;;
+	'what each size costs a month, as the provider says') REPLY='每种规格每月多少钱，按云服务商给出的价格' ;;
+	'Only those of one region? Empty: all of them') REPLY='只看某个地区的？留空：全部' ;;
+	'Make a server…') REPLY='创建服务器…' ;;
+	'a billed server with a new key, added here when it is there; the plan and its price come first') REPLY='一台要付费的服务器，用一把新密钥，创建好后加到这里；先显示方案和价格' ;;
+	'At which provider?') REPLY='在哪家云服务商创建？' ;;
+	'In which region? (Regions, above, lists them; Lightsail needs a zone like ap-northeast-1a)') REPLY='在哪个地区？（上面的“地区”会列出；Lightsail 要填可用区，如 ap-northeast-1a）' ;;
+	'Which size? (Sizes and prices, above, lists them)') REPLY='哪种规格？（上面的“规格和价格”会列出）' ;;
+	'only show the plan and its price') REPLY='只显示方案和价格' ;;
+	'install the VPNs on it once it is made') REPLY='创建后在上面安装 VPN' ;;
 	*) return 1 ;;
 	esac
 }
