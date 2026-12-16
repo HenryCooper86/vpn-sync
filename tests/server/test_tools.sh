@@ -589,8 +589,8 @@ ok "what still listens with it is said" "$(vpn-audit | grep -P '\tmptcp\t' | cut
 mv /usr/local/bin/systemctl /run/systemctl.was; printf '#!/bin/sh\necho "$*" >> /run/asked\nsed -i /xray/d /run/listens\n' | bin systemctl; : > /run/asked
 VPNSYNC_PROC=/run/p vpn-audit --harden > /run/o; ok "--harden starts ours again, and nothing else" "$(grep -c 'restart xray.service' /run/asked),$(grep -c other /run/asked),$(grep -c 'with it (other;' /run/o)" "1,0,1"
 mv /run/ss.was /usr/local/bin/ss; rm -rf /run/listens /run/p /run/asked /run/o; mv /run/systemctl.was /usr/local/bin/systemctl
-u() { ( set +u; . $L/common.sh; urgent "$1" "$2" && echo urgent || echo no ); }
-ok "which versions can't wait" "$(u xray 26.10.21),$(u xray 26.10.31),$(u xray 26.11.9),$(u xray 25.12.8),$(u xray ''),$(u xray -),$(u sing-box 1.0.0)" "urgent,no,no,urgent,no,no,no"
+urgency() { ( set +u; . $L/common.sh; urgent "$1" "$2" && echo urgent || echo no ); }
+ok "which versions can't wait" "$(urgency xray 26.10.21),$(urgency xray 26.10.31),$(urgency xray 26.11.9),$(urgency xray 25.12.8),$(urgency xray ''),$(urgency xray -),$(urgency sing-box 1.0.0)" "urgent,no,no,urgent,no,no,no"
 rm -rf $X /etc/sysctl.d/60-vpnsync-mptcp.conf /usr/local/bin/sysctl /usr/local/bin/xray /run/mptcp; mv /run/xray.was $X; unset VPNSYNC_MPTCP_SYSCTL
 # the installer's ports: Reality takes TCP 443, and OpenVPN leaves it to it unless it's told otherwise
 ports() { bash -c "$(sed '/^# ---- 1\. packages/,$d' /repo/server/install.sh)"$'\n''echo "$ovpn_proto $ovpn_port,${reality_port:--}"' install "$@" 2>&1 | tail -1; }
