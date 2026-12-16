@@ -13,7 +13,7 @@ extension Model {
             allowances[s] = a
             allowanceErrors[s] = nil
             alertAllowance(s, a)
-            await enforceOverageGuard(s, a)
+            await followGuard(s, a)
         } else {
             let why = out.split(separator: "\n").first { $0.hasPrefix("lightsail: ") }.map { String($0.dropFirst("lightsail: ".count)) }
                 ?? out.split(separator: "\n").first { $0.hasPrefix("\(p.label): ") }.map(String.init)
@@ -38,7 +38,48 @@ extension Model {
         }
     }
 
-    /// Monthly Overage Guard: when enabled in UserDefaults ("overageGuard"), at each reading of 95% or more it
+    /// The overage guard is the server's own (vpn-sync guard). With each reading the server is told what the provider
+    /// says is used. A server whose tools are too old for it is still guarded from here, as before 1.12.0.
+    private func followGuard(_ s: String, _ a: DataAllowance) async {
+        if upkeep(s)?.toolsState == .older { await enforceOverageGuard(s, a); return }
+        if guards[s] == nil { await readGuard(s) }
+        guard let g = guards[s], !guardChanging.contains(s) else { if guards[s] == nil { await enforceOverageGuard(s, a) }; return }
+        // who had it on in this app has it on the server from now on, once for each server
+        let moved = "overageGuardMoved.\(s)", d = UserDefaults.standard
+        if d.bool(forKey: "overageGuard"), !d.bool(forKey: moved) {
+            if !g.on { await setGuard(s, on: true) }
+            if guards[s]?.on == true { d.set(true, forKey: moved) }
+        } else if g.on {
+            let (code, _) = await runCLI(["guard", s, "used", String(a.used)], quiet: true)
+            if code == 0 { await readGuard(s) }
+        }
+    }
+
+    func readGuard(_ s: String) async {
+        let (code, out) = await runCLI(["guard", s, "status", "--json"], quiet: true)
+        guard servers.contains(s), code == 0, let g = ServerGuard.parseJSON(out) else { return }
+        guards[s] = g
+    }
+
+    /// On: with the allowance as it was read here, and the pinned devices as those it never pauses (the command knows them).
+    func setGuard(_ s: String, on: Bool) async {
+        guard !guardChanging.contains(s) else { return }
+        guardChanging.insert(s); defer { guardChanging.remove(s) }
+        guardErrors[s] = nil
+        let code: Int32, out: String
+        if on {
+            guard let a = allowances[s] else { return }
+            (code, out) = await runCLI(["guard", s, "on", "--allowance", String(Int64(a.allowanceBytes)), "--counts", a.outOnly ? "out" : "both", "--used", String(a.used)], quiet: true)
+        } else { (code, out) = await runCLI(["guard", s, "off"], quiet: true) }
+        guard servers.contains(s) else { return }
+        if code != 0 { guardErrors[s] = toolError(s, out) }
+        // (turned off by hand: what this app had on before doesn't turn it on again)
+        else if !on { UserDefaults.standard.set(true, forKey: "overageGuardMoved.\(s)") }
+        await readGuard(s)
+        if on { await refreshUsage(s) }
+    }
+
+    /// Monthly Overage Guard from this Mac, for a server whose tools are older than 1.12.0: when enabled in UserDefaults ("overageGuard"), at each reading of 95% or more it
     /// pauses every device that isn't pinned and isn't already held by a pause that lasts (OverageGuard.targets),
     /// until the next month. A device that fails is tried again at the next reading; one the owner resumed by hand
     /// after the guard paused it isn't paused again that month.
@@ -158,10 +199,7 @@ struct AllowanceCard: View {
                     Text(a.outOnly ? String(localized: "Counted by \(p.label) for the whole server, so it includes more than VPN traffic. Only data out counts against the allowance, and only data out over it is billed.")
                          : String(localized: "Counted by Lightsail for the whole server, so it includes more than VPN traffic. Data in and out both count; only data out over the allowance is billed."))
                         .font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
-                    Toggle("Overage guard: pause non-pinned devices at 95%", isOn: $overageGuard)
-                        .font(.caption).toggleStyle(.switch).controlSize(.mini)
-                    Text("Pauses every device that isn't pinned, so pin your own first. They resume when the next month starts.")
-                        .font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+                    guardRow
                 } else if let e = m.allowanceErrors[server] {
                     Text(p == .lightsail && (e.contains("GetInstanceMetricData") || e.contains("not allowed"))
                          ? String(localized: "The Lightsail key needs lightsail:GetInstanceMetricData to read this (Settings → Cloud shows the policy).")
@@ -176,6 +214,38 @@ struct AllowanceCard: View {
             .glassPanel(20)
             .task(id: server) { if m.allowances[server] == nil { await m.refreshAllowance(server) } }
         }
+    }
+
+    /// The server's own guard; for one whose tools don't have it yet, the one from this Mac.
+    @ViewBuilder private var guardRow: some View {
+        if let g = m.guards[server] {
+            HStack(spacing: 8) {
+                Toggle("Overage guard: pause non-pinned devices at 95%", isOn: Binding(get: { g.on }, set: { on in Task { await m.setGuard(server, on: on) } }))
+                    .font(.caption).toggleStyle(.switch).controlSize(.mini).disabled(m.guardChanging.contains(server))
+                if m.guardChanging.contains(server) { ProgressView().controlSize(.mini) }
+            }
+            Text("The server does this by itself, also while this Mac is off. Pin your own devices first: pinned ones are never paused. The others resume when the next month starts.")
+                .font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+            if g.on {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text([g.keptText, g.pausedText].compactMap { $0 }.reduce("") { $0.isEmpty ? $1 : sentences($0, $1) })
+                        .font(.caption).foregroundStyle(g.kept.isEmpty || g.paused > 0 ? .orange : .secondary).fixedSize(horizontal: false, vertical: true)
+                    if Set(g.kept) != pins {
+                        Button("Keep the Pinned Ones") { Task { await m.setGuard(server, on: true) } }.controlSize(.mini).disabled(m.guardChanging.contains(server))
+                            .help("The server goes by the devices that were pinned when the guard was turned on")
+                    }
+                }
+            }
+            if let e = m.guardErrors[server] { Text(e).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+        } else {
+            Toggle("Overage guard: pause non-pinned devices at 95%", isOn: $overageGuard)
+                .font(.caption).toggleStyle(.switch).controlSize(.mini)
+            Text("Pauses every device that isn't pinned, so pin your own first. They resume when the next month starts. This works while this Mac is on; with the newest server tools the server does it by itself.")
+                .font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+    private var pins: Set<String> {
+        Set((UserDefaults.standard.string(forKey: "pinned") ?? "").split(separator: "\n").filter { $0.hasPrefix(server + "/") }.map { String($0.dropFirst(server.count + 1)) })
     }
 
     private func color(_ a: DataAllowance) -> Color { a.level == .over ? .red : .orange }

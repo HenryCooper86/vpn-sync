@@ -17,8 +17,8 @@ class CoverSitesTest : ModelTest() {
     }
 
     @Test fun saysWhyInWords() {
-        val why = listOf("tls13", "h2", "cert", "x25519", "noanswer").map { CoverSite("a", false, null, it).reason }
-        check("reasons", why, listOf("No TLS 1.3", "No HTTP/2", "Certificate not valid", "No X25519 key exchange", "No answer"))
+        val why = listOf("tls13", "h2", "cert", "x25519", "noanswer", "apple").map { CoverSite("a", false, null, it).reason }
+        check("reasons", why, listOf("No TLS 1.3", "No HTTP/2", "Certificate not valid", "No X25519 key exchange", "No answer", "Apple's sites get a server blocked"))
         check("an unknown one is shown as it is", CoverSite("a", false, null, "odd").reason, "odd")
     }
 

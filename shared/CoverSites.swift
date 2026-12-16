@@ -3,7 +3,8 @@
 // prints, in the words the sheets use.
 //   CURRENT <host>
 //   SITE <host> ok <ms> -
-//   SITE <host> no <ms or -> <why>        why: tls13, h2, cert, x25519 or noanswer
+//   SITE <host> no <ms or -> <why>        why: tls13, h2, cert, x25519, noanswer, or apple (one of Apple's: it
+//                                       would work, and servers that look like them very easily get blocked)
 import Foundation
 
 struct CoverSite: Equatable, Identifiable {
@@ -25,9 +26,13 @@ struct CoverSite: Equatable, Identifiable {
         case "cert": return String(localized: "Certificate not valid")
         case "x25519": return String(localized: "No X25519 key exchange")
         case "noanswer": return String(localized: "No answer")
+        case "apple": return String(localized: "Apple's sites get a server blocked")
         default: return why == "-" ? String(localized: "No answer") : why
         }
     }
+
+    /// Xray's own warning (since 26.3.27): a server that looks like one of Apple's sites very easily gets its address blocked.
+    static func isApple(_ host: String) -> Bool { let h = host.lowercased(); return h.contains("apple") || h.contains("icloud") }
 
     /// How fast it answered.
     var time: String? { ms.map { String(localized: "\($0) ms") } }

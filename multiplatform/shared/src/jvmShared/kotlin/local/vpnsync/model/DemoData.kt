@@ -126,7 +126,7 @@ object DemoData {
             out += listOf("SERVICE\treality\tactive\t$up", "ADDON\thysteria2\tvpn\tHysteria2", "SERVICE\thysteria2\tactive\t$up",
                 "ADDON\tadguard\tservice\tAdGuard Home", "SERVICE\tadguard\tactive\t$up")
         }
-        if (full) out.add("UPKEEP\t0\t2\t1\t${ServerTools.version}")
+        if (full) out.add("UPKEEP\t0\t2\t1\t${ServerTools.version}\t0")
         out.add("HEALTH\t${7 + ti % 9}\t${412 * 1_048_576L}\t${909 * 1_048_576L}\t${(7.4 * 1_073_741_824).toLong()}\t${(38.6 * 1_073_741_824).toLong()}\t0.14")
         val fileTime = ti - ti % 10
         out.add("OVPNTIME\t$fileTime")

@@ -325,6 +325,10 @@ final class Model: ObservableObject {
     @Published var desktopWaiting = false
     var recovering: Set<String> = []
     var overageGuardRunning: Set<String> = []
+    /// The overage guard on each server itself (Allowance.swift); none: not read yet, or its tools are too old.
+    @Published var guards: [String: ServerGuard] = [:]
+    @Published var guardErrors: [String: String] = [:]
+    @Published var guardChanging: Set<String> = []
     var resettingConnections = false
     /// The kind of network the Mac is on (Reach.swift): a change of it is what resets the shared connections.
     var lastPathKey: String?

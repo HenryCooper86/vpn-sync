@@ -18,11 +18,15 @@ data class ServerUpkeep(
     /** The server's memory and its swap, in bytes; null when its tools don't say (before 1.3.0). */
     var memory: Long? = null,
     var swap: Long? = null,
+    /** How many of the newer versions fix a security hole. */
+    var urgent: Int = 0,
 ) {
     data class Program(
         val id: String, val name: String,
         val installed: String?, val latest: String?,
         val newer: Boolean,
+        /** The newer one fixes a security hole this one has (server tools from 1.12.0 on say so). */
+        val urgent: Boolean = false,
     )
 
     /** The live stream's numbers, with what only a reading says: the programs, the uptime, the memory. */
@@ -42,9 +46,11 @@ data class ServerUpkeep(
         return tr("%@ of memory and no swap: an update can use it all up, and the server stops answering.", formatBytes(m))
     }
     val wantsAttention: Boolean get() = reboot || (security ?: 0) > 0 || updates > 0 || toolsState == ServerTools.State.older
-    /** "Restart needed, 3 security updates, 1 newer version"; null when there's nothing to do. */
+    /** "Urgent update, restart needed, 3 security updates, 1 newer version"; null when there's nothing to do. */
     val summary: String? get() {
         val p = mutableListOf<String>()
+        if (urgent > 0) p.add(tr("Urgent update"))
+        val updates = updates - minOf(urgent, updates)
         if (reboot) p.add(tr("Restart needed"))
         security?.let { s -> if (s > 0) p.add(if (s == 1) tr("1 security update") else tr("%lld security updates", s)) }
         if (updates > 0) p.add(if (updates == 1) tr("1 newer version") else tr("%lld newer versions", updates))
@@ -75,11 +81,11 @@ data class ServerUpkeep(
         fun newest(live: ServerUpkeep?, liveTime: Long?, reading: ServerUpkeep?, readTime: Long?): ServerUpkeep? =
             if (live != null && liveTime != null && (readTime == null || liveTime - readTime > 0)) live.with(reading) else reading ?: live
 
-        /** "UPKEEP <reboot> <security|-> <updates> <tools|->" in the live stream. */
+        /** "UPKEEP <reboot> <security|-> <updates> <tools|-> <urgent>" in the live stream (the last from 1.12.0 on). */
         fun live(f: List<String>): ServerUpkeep? {
             if (f.firstOrNull() != "UPKEEP" || f.size < 4) return null
             return ServerUpkeep(reboot = f[1] == "1", security = f[2].toIntOrNull(), updates = f[3].toIntOrNull() ?: 0,
-                tools = f.getOrNull(4)?.let { if (it == "-") "" else it } ?: "")
+                tools = f.getOrNull(4)?.let { if (it == "-") "" else it } ?: "", urgent = f.getOrNull(5)?.toIntOrNull() ?: 0)
         }
 
         /** What "vpn-update status" or "check" prints; null when there's none of it (older server tools). */
@@ -96,11 +102,12 @@ data class ServerUpkeep(
                     "UPTIME" -> u.uptime = v(1)?.let { swiftDouble(it) }
                     "MEMORY" -> { u.memory = v(1)?.toLongOrNull(); u.swap = f.getOrNull(2)?.toLongOrNull() }
                     "UPDATE" -> if (f.size >= 6) {
-                        u.programs = u.programs + Program(f[1], f[2], v(3), v(4), f[5] == "1"); seen = true
+                        u.programs = u.programs + Program(f[1], f[2], v(3), v(4), f[5] == "1", f[5] == "1" && f.getOrNull(6) == "urgent"); seen = true
                     }
                 }
             }
             u.updates = u.programs.count { it.newer }
+            u.urgent = u.programs.count { it.urgent }
             return if (seen) u else null
         }
 

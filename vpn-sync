@@ -196,6 +196,16 @@
 #   vpn-sync limit <server> <device> [--daily SIZE] [--monthly SIZE] [--action alert|pause]
 #                                         set or change it (options left out keep their value)
 #   vpn-sync limit <server> <device> --clear
+#   vpn-sync guard <server> [status] | off
+#   vpn-sync guard <server> on [--allowance SIZE] [--counts both|out] [--used SIZE] [--keep NAMES]
+#                                         the overage guard, on the server itself: when 95% of the provider's
+#                                         monthly data for this server is used, every device but the kept ones
+#                                         (--keep, with commas; else the pinned ones) is paused until the next
+#                                         month. Lightsail, Hetzner and Vultr say what the allowance is and what
+#                                         is used so far; for another provider give --allowance, and --counts out
+#                                         where only data out counts. "on" again takes over what has changed
+#   vpn-sync guard <server> used [SIZE]   what the provider says is used this month (it's asked when SIZE is left
+#                                         out): the server counts on from it. The Mac app does this by itself
 #   vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>
 #                                         the last day it has internet (30d: 30 days from today); it's
 #                                         paused after that, and a later date or never brings it back
@@ -354,8 +364,9 @@
 #                           [--wireguard-port N] [--dns 1-7] [--client NAME]
 #                           [--no-openvpn] [--no-wireguard] [--reality [--reality-port N]]
 #       installs OpenVPN/WireGuard if missing (keeps existing installs), plus the
-#       server tools; then syncs. --reality also installs VLESS + Reality (TCP 8443) and gives
-#       every device a link; once installed it's kept.
+#       server tools; then syncs. --reality also installs VLESS + Reality (TCP 443, or 8443 when that's
+#       taken) and gives every device a link; once installed it's kept. OpenVPN is on TCP 443, or with
+#       --reality on UDP 1194, unless you say otherwise.
 #   vpn-sync audit SERVER [--harden]      security posture audit (SSH, fail2ban, perms, key age)
 #   vpn-sync guest-cleanup SERVER status|off|N   auto-remove expired guest passes after N days
 #   vpn-sync guest <server> <device> [--clear]   mark a device as a guest pass (or not any more): guest-cleanup
@@ -392,7 +403,7 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor audit guest-cleanup web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
+COMMANDS=" help version doctor audit guest-cleanup web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
 PROVIDERS="hetzner digitalocean vultr"          # the clouds besides Lightsail (vpn-sync cloud)
 SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6 devinfo"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
@@ -3487,7 +3498,7 @@ print(json.dumps(out, indent=2))' "$1"
 # reality sites, as a table (stdin: vpn-reality sites's lines), SERVER
 text_sites() {
 	awk -F'\t' -v n="$1" '
-		function why(w) { return w=="tls13" ? "no TLS 1.3" : w=="h2" ? "no HTTP/2" : w=="cert" ? "certificate not valid" : w=="x25519" ? "no X25519 key exchange" : "no answer" }
+		function why(w) { return w=="apple" ? "Apple: blocked more and more" : w=="tls13" ? "no TLS 1.3" : w=="h2" ? "no HTTP/2" : w=="cert" ? "certificate not valid" : w=="x25519" ? "no X25519 key exchange" : "no answer" }
 		$1=="CURRENT" { cur=$2 }
 		$1=="SITE" { host[++k]=$2; ok[k]=$3; ms[k]=$4; w[k]=$5 }
 		END {
@@ -3590,13 +3601,14 @@ ports_fallback() {
 	local out rc=0 P
 	if [ "$what" = on ]; then
 		if [[ "$st" == FALLBACK$'\t'on* ]]; then info "$name already has a second OpenVPN port: $(cut -f3,4 <<< "$st" | tr '\t' ' ' | tr a-z A-Z)"; return 0; fi
-		local mproto mport
-		read -r mproto mport < <(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null | awk -F'\t' '$1=="PORT" && $2=="openvpn" {print $3, $4; exit}') \
+		local mproto mport taken
+		read -r mproto mport taken < <(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null | awk -F'\t' '$1=="PORT" && $2=="openvpn" && p=="" {p=$3 " " $4} $1=="PORT" && $3=="tcp" && $4==443 {t=1} END {if (p!="") print p, t+0}') \
 			|| die "couldn't read OpenVPN's port on $name"
 		[ -n "$proto" ] || { [ "$mproto" = tcp ] && proto=udp || proto=tcp; }
 		if [ -z "$port" ]; then
 			if [ "$proto" = udp ]; then port=1194; else port=443; fi
 			[ "$proto" = "$mproto" ] && [ "$port" = "$mport" ] && port=8443
+			[ "$proto" != tcp ] || [ "$port" != 443 ] || [ "$taken" = 0 ] || port=8443          # (Reality's, or another VPN's)
 		fi
 		P=$(upper "$proto"); FW_OPENED=""
 		[ -z "$S_PROVIDER" ] || fw_check_for "$name" "$proto" "$port"
@@ -3910,6 +3922,83 @@ usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|expire|pause|
 		{ print }'
 	# where the device stands now
 	remote "${sudo}/usr/local/sbin/vpn-usage report" </dev/null | usage_table 0 "$dev" || true
+}
+
+# guard --json: vpn-usage guard's line (stdin) as one JSON object
+json_guard() {
+	"$PYTHON" -I -c '
+import json, sys
+n = lambda x: int(x) if x.isdigit() else None
+out = {"name": sys.argv[1], "on": False, "allowance_bytes": None, "counts": None, "used_bytes": None, "month": None, "provider_read_at": None, "paused": 0, "kept": []}
+for line in sys.stdin:
+	f = line.rstrip("\n").split("\t")
+	if f[0] == "GUARD" and f[1] == "on" and len(f) >= 9:
+		out.update(on=True, allowance_bytes=n(f[2]), counts=f[3], used_bytes=n(f[4]), month=None if f[5] == "-" else f[5], provider_read_at=n(f[6]) or None, paused=n(f[7]) or 0, kept=[] if f[8] == "-" else f[8].split(","))
+print(json.dumps(out, indent=2))' "$1"
+}
+# guard_cmd SERVER status | off | on [--allowance SIZE] [--counts both|out] [--used SIZE] [--keep NAMES]: the overage
+# guard (vpn-usage guard on the server). What isn't said is asked of the provider, with the key or token on this Mac;
+# neither goes to the server.
+guard_cmd() {
+	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
+	local name="${1:-}" sub="${2:-status}" allowance="" counts="" used="" keep="" kept=0 out gb line
+	local use="usage: vpn-sync guard <server> [status] | off | used [SIZE] | on [--allowance SIZE] [--counts both|out] [--used SIZE] [--keep NAMES]"
+	[ -n "$name" ] || die "$use"
+	shift; [ $# -eq 0 ] || shift
+	case "$sub" in
+		status|off) [ $# -eq 0 ] || die "$use" ;;
+		used) [ $# -le 1 ] || die "$use"; [ $# -eq 0 ] || { [[ "$1" =~ $SIZE_RE ]] || die "used: a size like 120GB"; used="$1"; } ;;
+		on)
+			while [ $# -gt 0 ]; do
+				[ $# -ge 2 ] || die "$use"
+				case "$1" in
+					--allowance) [[ "$2" =~ $SIZE_RE ]] || die "--allowance: a size like 500GB or 1TB"; allowance="$2" ;;
+					--used) [[ "$2" =~ $SIZE_RE ]] || die "--used: a size like 120GB"; used="$2" ;;
+					--counts) [[ "$2" =~ ^(both|out)$ ]] || die "--counts: both or out"; counts="$2" ;;
+					--keep) [[ "$2" =~ ^([A-Za-z0-9_-]{1,15}(,[A-Za-z0-9_-]{1,15})*|none)$ ]] || die "--keep: device names with commas between them, or none"; keep="${2/#none/}"; kept=1 ;;
+					*) die "unknown option: $1" ;;
+				esac
+				shift 2
+			done ;;
+		*) die "$use" ;;
+	esac
+	[ $JSON = 0 ] || [ "$sub" = status ] || die "--json works with: vpn-sync guard <server> status"
+	load_server "$name"
+	if { [ "$sub" = on ] && [ -z "$allowance" ]; } || { [ "$sub" = used ] && [ -z "$used" ]; }; then
+		case "$S_PROVIDER" in
+			""|digitalocean) [ "$sub" = on ] || die "nobody says how much data $name has used: vpn-sync guard $name used SIZE"
+				die "nothing says how much data $name has a month: add --allowance SIZE, like --allowance 1TB (and --counts out, where only data out counts)" ;;
+			lightsail) out=$(lightsail_allowance) || exit 1 ;;
+			*) have_key "$S_PROVIDER" || die "no $(prov_label "$S_PROVIDER") token saved: vpn-sync cloud token set $S_PROVIDER (or say --allowance SIZE)"
+				out=$(cloud_allowance) || exit 1 ;;
+		esac
+		gb=$(sed -n 's/^ALLOWANCE_GB=//p' <<< "$out")
+		[ "$sub" = on ] || gb=1          # (only what is used is asked for)
+		[[ "$gb" =~ ^[0-9]+$ ]] && [ "$gb" -gt 0 ] || die "$(prov_label "$S_PROVIDER") doesn't say how much data $name has a month: add --allowance SIZE"
+		allowance=$(( gb * 1073741824 ))
+		[ -n "$used" ] || used=$(sed -n 's/^USED=//p' <<< "$out")
+		[ -n "$counts" ] || counts=$(sed -n 's/^COUNTS=//p' <<< "$out")
+	fi
+	if [ "$sub" = on ] && [ -z "$counts" ]; then
+		case "$S_PROVIDER" in hetzner|vultr|digitalocean) counts=out ;; *) counts=both ;; esac
+	fi
+	[ $kept = 1 ] || keep=$(pref_get pinned | awk -F/ -v s="$name" 'NF==2 && $1==s && $2 ~ /^[A-Za-z0-9_-]+$/ && length($2) <= 15 { printf "%s%s", (n++ ? "," : ""), $2 }')
+	connect "" >&2 || die "can't reach $name"
+	need_tool "$name" vpn-usage "doesn't have usage tracking yet"
+	remote "grep -q 'vpn-usage guard on' /usr/local/sbin/vpn-usage" </dev/null || too_old "$name"
+	if [ "$sub" = on ]; then tool_run "$name" vpn-usage "guard on --allowance $allowance --counts $counts${used:+ --used $used}${keep:+ --keep $keep}"
+	elif [ "$sub" = used ]; then tool_run "$name" vpn-usage "guard used $used $(date -u +%Y-%m)"
+	else tool_run "$name" vpn-usage "guard $sub"; fi
+	line=$(grep $'^GUARD\t' <<< "$OUT" | tail -1 || true)
+	if [ $JSON = 1 ]; then json_guard "$name" <<< "$line"; return; fi
+	awk -F'\t' -v s="$name" "$AWK_SZ"'
+		$2=="on" {
+			print "The overage guard is on: at 95% of " sz($3) " a month it pauses the devices on " s " until the next month."
+			print "  " sz($5) " used in " $6 " (" ($4=="out" ? "only data out counts" : "data in and out both count") "; months are UTC)"
+			print "  never paused: " ($9=="-" ? "none (pin a device, or use --keep)" : $9)
+			if ($8 > 0) print "  paused by it this month: " $8 " (vpn-sync resume " s " DEVICE brings one back, and it stays so)"
+			next }
+		{ print "The overage guard is off on " s "." }' <<< "$line"
 }
 
 # report_cmd SERVER [DEVICE] [--hours N] [--raw]: what vpn-report on the server found. --raw adds a
@@ -4687,7 +4776,7 @@ for line in sys.stdin:
 	elif k == "UPTIME": out["uptime_seconds"] = n(f[1])
 	elif k == "TOOLS": out["tools_version"] = v(f[1]) if len(f) > 1 else None
 	elif k == "MEMORY": out["memory_bytes"], out["swap_bytes"] = n(f[1]), n(f[2])
-	elif k == "UPDATE" and len(f) >= 6: out["updates"].append({"id": f[1], "name": f[2], "installed": v(f[3]), "newest": v(f[4]), "newer": f[5] == "1"})
+	elif k == "UPDATE" and len(f) >= 6: out["updates"].append({"id": f[1], "name": f[2], "installed": v(f[3]), "newest": v(f[4]), "newer": f[5] == "1", "urgent": len(f) > 6 and f[6] == "urgent"})
 print(json.dumps(out, indent=2))' "$1" "$2"
 }
 # update_cmd SERVER [status | check [--now] | apply xray|sing-box|all | security | tools]: vpn-update on the server. Its
@@ -4746,7 +4835,7 @@ update_cmd() {
 		$1=="REBOOT" && $2==1 { print "  needs a reboot to finish an update (vpn-sync reboot '"$name"')" }
 		$1=="SECURITY" && $2+0 > 0 { print "  " $2 " security update" ($2==1 ? "" : "s") " to install" }
 		$1=="MEMORY" && $2+0 > 0 && $2+0 < 1200000000 && $3 == "0" { printf "  %d MB of memory and no swap: an update can use it all up (vpn-sync addon '"$name"' install swap)\n", $2 / 1048576 }
-		$1=="UPDATE" && $6==1 { print "  " $3 ": " $5 " is out (this is " $4 "): vpn-sync update '"$name"' apply " $2 }' <<< "$OUT"
+		$1=="UPDATE" && $6==1 { print "  " ($7=="urgent" ? "URGENT, it fixes a security hole: " : "") $3 ": " $5 " is out (this is " $4 "): vpn-sync update '"$name"' apply " $2 }' <<< "$OUT"
 	mine=$(cat "$BUNDLE_DIR/lib/VERSION" 2>/dev/null || true)
 	if [ "$sub" = status ] && [ -n "$mine" ]; then
 		theirs=$(awk -F'\t' '$1=="TOOLS" {print $2}' <<< "$OUT")
@@ -5451,7 +5540,11 @@ echo TIME \$(date +%s)" </dev/null 2>/dev/null) || rc=$?
 	awk -F'\t' '
 		$1=="REBOOT" && $2==1 { print "  --  needs a reboot to finish an update: vpn-sync reboot '"$name"'" }
 		$1=="MEMORY" && $2+0 > 0 && $2+0 < 1200000000 && $3 == "0" { printf "  --  %d MB of memory and no swap, so an update can use it all up: vpn-sync addon '"$name"' install swap\n", $2 / 1048576 }
-		$1=="UPDATE" && $6==1 { print "  --  " $3 " " $5 " is out (this is " $4 "): vpn-sync update '"$name"' apply " $2 }' <<< "$out"
+		$1=="UPDATE" && $6==1 && $7!="urgent" { print "  --  " $3 " " $5 " is out (this is " $4 "): vpn-sync update '"$name"' apply " $2 }' <<< "$out"
+	local uid uname uwas unew
+	while IFS=$'\t' read -r _ uid uname uwas unew _; do
+		doc_bad "$uname $unew fixes a security hole (this is $uwas): vpn-sync update $name apply $uid"
+	done < <(awk -F'\t' '$1=="UPDATE" && $6==1 && $7=="urgent"' <<< "$out")
 	# the servers it watches: at the address this Mac has for each one now?
 	local w st addr port cur ok=""
 	[ -z "${DOC_NOTES:-}" ] || awk -F'\t' -v n="$name" '$1=="NOTIFY" && $2=="on" { print "alerts " n }' <<< "$out" >> "$DOC_NOTES"
@@ -5619,7 +5712,7 @@ _vpn_sync_bash() {
 	local servers
 	servers=$(VPNSYNC_NESTED=1 vpn-sync server list 2>/dev/null </dev/null | cut -f1)
 	if [ "$COMP_CWORD" -eq 1 ]; then
-		local cmds="tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor audit guest-cleanup web completion version help --check --ip --add --remove --no-apps --help --version"
+		local cmds="tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor audit guest-cleanup web completion version help --check --ip --add --remove --no-apps --help --version"
 		COMPREPLY=( $(compgen -W "$servers $cmds" -- "$cur") )
 		return
 	fi
@@ -5692,6 +5785,7 @@ _vpn_sync_bash() {
 			update) COMPREPLY=( $(compgen -W "status check apply security tools" -- "$cur") ) ;;
 			ssh-port) COMPREPLY=( $(compgen -W "status on off" -- "$cur") ) ;;
 			ddns) COMPREPLY=( $(compgen -W "status set off" -- "$cur") ) ;;
+			guard) COMPREPLY=( $(compgen -W "status on used off" -- "$cur") ) ;;
 			ipv6) COMPREPLY=( $(compgen -W "status on off" -- "$cur") ) ;;
 			alerts) COMPREPLY=( $(compgen -W "status set off test watch unwatch heartbeat" -- "$cur") ) ;;
 			esac
@@ -5699,6 +5793,7 @@ _vpn_sync_bash() {
 			case "$cmd" in
 			pause) COMPREPLY=( $(compgen -W "--until-next-month" -- "$cur") ) ;;
 			guest) COMPREPLY=( $(compgen -W "--clear" -- "$cur") ) ;;
+			guard) [ "${COMP_WORDS[3]}" != on ] || COMPREPLY=( $(compgen -W "--allowance --counts --used --keep" -- "$cur") ) ;;
 			esac
 		fi ;;
 	esac
@@ -5721,7 +5816,7 @@ _vpn_sync() {
 	_vpn_sync_devices() { local -a d; d=(${(f)"$(vpn-sync completion devices "$1" 2>/dev/null </dev/null)"}); compadd -a d }
 	if (( CURRENT == 2 )); then
 		compadd -a servers
-		compadd -- tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest label cap hours person report \
+		compadd -- tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report \
 			rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server \
 			doctor audit guest-cleanup web completion version help --check --ip --add --remove --no-apps --help --version
 		return
@@ -5863,6 +5958,10 @@ _vpn_sync() {
 			if (( CURRENT == 4 )); then compadd status on off
 			elif [[ $b == (on|off) ]]; then compadd -- --yes; fi ;;
 		ddns) (( CURRENT == 4 )) && compadd status duckdns cloudflare off ;;
+		guard)
+			if (( CURRENT == 4 )); then compadd status on used off
+			elif [[ $b == on ]]; then compadd -- --allowance --counts --used --keep
+			elif [[ $b == status ]]; then compadd -- --json; fi ;;
 		ipv6) (( CURRENT == 4 )) && compadd status on off ;;
 		alerts)
 			if (( CURRENT == 4 )); then compadd set status test off watch unwatch heartbeat
@@ -7733,6 +7832,10 @@ menu_server() {
 	E "Trends" "this month against the last one, the busiest day, each month, and where this one is heading" 'trends "$SRV"'
 	E "Data usage" "today and this month, for each device" 'usage "$SRV"'
 	E "Limits and pauses" "only the devices that have one" 'limits "$SRV"'
+	E "Overage guard" "is it on, and how much of the data for this month is used" 'guard "$SRV" status'
+	E "Turn the overage guard on…" "at 95% of the monthly data the server pauses its devices until the next month" 'guard "$SRV" on; opt --allowance SIZE "The data it has a month, like 1TB. Empty: the provider is asked"; optpick --counts "Which data counts:" both out; opt --used SIZE "Used this month so far, like 120GB. Empty: the provider is asked"; opt --keep NAMES "Devices it never pauses, with commas between them. Empty: the pinned ones"'
+	E "Correct its count…" "what the provider says is used this month; the server counts on from it" 'guard "$SRV" used; maybe SIZE "Used this month so far, like 120GB. Empty: the provider is asked"'
+	E "Turn the overage guard off" "" 'guard "$SRV" off'
 	E "Data usage, as the server reports it" "" 'usage "$SRV" --raw'
 	E "A snapshot, as the server reports it" "what the apps read" 'status "$SRV"'
 	E "Snapshots, as the server reports them" "one every few seconds, until Ctrl-C" 'watch "$SRV"; opt --interval SECONDS "A snapshot every how many seconds? Empty: 3"'
@@ -8005,7 +8108,7 @@ menu_entry() {
 	E "What is installed" "as KEY=VALUE lines" 'server probe "$SRV"'
 	E "Edit…" "what is left empty stays as it is" 'server edit "$SRV"; opt --host HOST "Its address: an IP or a host name. Empty: as it is"; opt --user USER "The user to log in as. Empty: as it is"; optfile --key FILE "Its private key: type the path or drag the file here. Empty: as it is"; opt --port PORT "Its SSH port. Empty: as it is"; opt --alt-port PORT "The second SSH port to try, or none. Empty: as it is"; opt --jump SERVER "The server it is reached through, or none. Empty: as it is"; opt --private-ip IP "Its private IP. Empty: as it is"; opt --region REGION "Its Lightsail region, or none. Empty: as it is"; opt --instance INSTANCE "Its Lightsail instance name, or none. Empty: as it is"; optpick --provider "On Hetzner, DigitalOcean or Vultr? none: on none of them" hetzner digitalocean vultr none; opt --provider-id ID "The provider'"'"'s id for it (vpn-sync cloud list shows them). Empty: as it is"'
 	E "Rename…" "its Desktop folder too" 'server rename "$SRV"; arg NEW "Its new name: letters, digits, - and _"'
-	E "Install the VPNs and the server tools…" "what is installed already is kept; then syncs" 'server install "$SRV"; optpick --openvpn-proto "OpenVPN over:" tcp udp; opt --openvpn-port N "OpenVPN port. Empty: 443 for TCP, 1194 for UDP"; opt --wireguard-port N "WireGuard port. Empty: 443"; opt --dns 1-7 "DNS for the devices: 1 what the server uses, 2 Google, 3 1.1.1.1, 4 OpenDNS, 5 Quad9, 6 Gcore, 7 AdGuard. Empty: 3"; opt --client NAME "The first device. Empty: client"; opt --reality-port N "Reality port, when it is installed. Empty: 8443"; flags --reality "also VLESS + Reality" --no-openvpn "without OpenVPN" --no-wireguard "without WireGuard" --no-snapshot "no cloud snapshot first"'
+	E "Install the VPNs and the server tools…" "what is installed already is kept; then syncs" 'server install "$SRV"; optpick --openvpn-proto "OpenVPN over:" tcp udp; opt --openvpn-port N "OpenVPN port. Empty: 443 for TCP, 1194 for UDP"; opt --wireguard-port N "WireGuard port. Empty: 443"; opt --dns 1-7 "DNS for the devices: 1 what the server uses, 2 Google, 3 1.1.1.1, 4 OpenDNS, 5 Quad9, 6 Gcore, 7 AdGuard. Empty: 3"; opt --client NAME "The first device. Empty: client"; opt --reality-port N "Reality port, when it is installed. Empty: 443, or 8443 when that is taken"; flags --reality "also VLESS + Reality" --no-openvpn "without OpenVPN" --no-wireguard "without WireGuard" --no-snapshot "no cloud snapshot first"'
 	E "Export it for a phone…" "this server in a file for the iPhone or Android app, sealed with a passphrase" 'iphone "$SRV"; flags --no-key "without the Lightsail key"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
 	E "Take VPN Sync off it…" "its tools, timers and data go; the VPNs keep running" 'server uninstall "$SRV"; lit --yes; flags --with-addons "also remove Reality and the add-ons (never OpenVPN or WireGuard)" --dry-run "only say what would go and what stays"; sure "Take VPN Sync off $SRV? Paused and capped devices are free again, and every subscription address stops working. OpenVPN, WireGuard, Reality and the add-ons keep running as they are."'
 	E "Remove it from this Mac…" "the server itself is not touched" 'server remove "$SRV"; sure "Remove $SRV from this Mac? The server itself stays as it is."'
@@ -8156,6 +8259,17 @@ tui_zh() {
 	'Remove devices…') REPLY='移除设备…' ;;
 	'revokes them on every VPN; then syncs') REPLY='在每个 VPN 上吊销它们；然后同步' ;;
 	'Data and time') REPLY='流量和时间' ;;
+	'Overage guard') REPLY='超额保护' ;;
+	'is it on, and how much of the data for this month is used') REPLY='是否开启，以及本月流量已用多少' ;;
+	'Turn the overage guard on…') REPLY='开启超额保护…' ;;
+	'at 95% of the monthly data the server pauses its devices until the next month') REPLY='用到服务商每月流量的 95% 时，服务器会把设备暂停到下个月' ;;
+	'The data it has a month, like 1TB. Empty: the provider is asked') REPLY='每月有多少流量，例如 1TB。留空：询问服务商' ;;
+	'Used this month so far, like 120GB. Empty: the provider is asked') REPLY='本月已用多少，例如 120GB。留空：询问服务商' ;;
+	'Correct its count…') REPLY='更正它的计数…' ;;
+	'what the provider says is used this month; the server counts on from it') REPLY='服务商所说的本月用量；服务器从这个数继续计' ;;
+	'Which data counts:') REPLY='计入哪些流量：' ;;
+	'Devices it never pauses, with commas between them. Empty: the pinned ones') REPLY='从不暂停的设备，用逗号分隔。留空：已置顶的设备' ;;
+	'Turn the overage guard off') REPLY='关闭超额保护' ;;
 	'Its usage and limit') REPLY='它的用量和限额' ;;
 	'Set a limit…') REPLY='设置限额…' ;;
 	'Remove its limit') REPLY='移除它的限额' ;;
@@ -8482,7 +8596,7 @@ tui_zh() {
 	'WireGuard port. Empty: 443') REPLY='WireGuard 端口。留空：443' ;;
 	'DNS for the devices: 1 what the server uses, 2 Google, 3 1.1.1.1, 4 OpenDNS, 5 Quad9, 6 Gcore, 7 AdGuard. Empty: 3') REPLY='设备使用的 DNS：1 服务器所用的，2 Google，3 1.1.1.1，4 OpenDNS，5 Quad9，6 Gcore，7 AdGuard。留空：3' ;;
 	'The first device. Empty: client') REPLY='第一台设备。留空：client' ;;
-	'Reality port, when it is installed. Empty: 8443') REPLY='Reality 端口（安装时使用）。留空：8443' ;;
+	'Reality port, when it is installed. Empty: 443, or 8443 when that is taken') REPLY='Reality 端口（安装时使用）。留空：443，已被占用时用 8443' ;;
 	'also VLESS + Reality') REPLY='同时安装 VLESS + Reality' ;;
 	'without OpenVPN') REPLY='不装 OpenVPN' ;;
 	'without WireGuard') REPLY='不装 WireGuard' ;;
@@ -8696,6 +8810,7 @@ case "${1:-}" in
 	status|watch) monitor "$@"; exit ;;
 	ports) shift; ports_cmd "$@"; exit ;;
 	usage|limits|limit|expire|pause|resume|guest) usage_cmd "$@"; exit ;;
+	guard) shift; guard_cmd "$@"; exit ;;
 	service) shift; service_cmd "$@"; exit ;;
 	aws) shift; aws_cmd "$@"; exit ;;
 	cloud) shift; cloud_cmd "$@"; exit ;;

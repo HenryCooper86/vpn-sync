@@ -122,6 +122,10 @@ class ServerToolsTest : ModelTest() {
             listOf(listOf(0, 1, 60), listOf(1, 0, 60), listOf(0, 1, 60), listOf(1, 0, null)))
         check("the swap file has a name here", listOf(AddonText.name("swap", "x"), AddonText.name("mine", "Mine")), listOf("Swap file", "Mine"))
         check("live upkeep", ServerUpkeep.live(listOf("UPKEEP", "0", "3", "1")), ServerUpkeep(reboot = false, security = 3, updates = 1, tools = ""))
+        // one that fixes a security hole (server tools from 1.12.0 on say which)
+        val hole = ServerUpkeep.parse("REBOOT\t0\nTOOLS\t${ServerTools.version}\nUPDATE\txray\tXray\t26.10.2\t26.10.31\t1\turgent\nUPDATE\tsing-box\tsing-box\t1\t2\t1\nUPDATE\tx\tX\t2\t2\t0\turgent\n")!!
+        check("an urgent update", listOf(hole.programs.map { it.urgent }, hole.urgent, hole.updates, hole.summary), listOf(listOf(true, false, false), 1, 2, "Urgent update, 1 newer version"))
+        check("an urgent update, live", listOf("1", "0", "-").map { ServerUpkeep.live(listOf("UPKEEP", "0", "-", "1", ServerTools.version, it))!!.summary }, listOf("Urgent update", "1 newer version", "1 newer version"))
         check("with the tools' version", ServerUpkeep.live(listOf("UPKEEP", "0", "-", "0", ServerTools.version))!!.wantsAttention, false)
         check("older tools want attention", ServerUpkeep.live(listOf("UPKEEP", "0", "-", "0", "1.1.9"))!!.toolsState, ServerTools.State.older)
         check("tools that don't say are older", listOf(ServerUpkeep.live(listOf("UPKEEP", "0", "-", "0", "-"))!!.toolsState, ServerUpkeep.parse("REBOOT\t0\n")!!.toolsState),

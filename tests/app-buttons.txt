@@ -37,6 +37,7 @@ Add Device;Device name, e.g. laptop=tv9;Create	vpn-sync --add tv9 Tokyo
 2 security updates, 1 newer version;Check for Updates	vpn-sync update Tokyo check --now
 2 security updates, 1 newer version;Release Page	opens https://github.com/HenryCooper86/vpn-sync/releases/tag/v1.99.0	menus: vpn-sync version --latest
 Traffic;Run	vpn-sync speed Tokyo --mb 20
+Traffic;Overage guard	vpn-sync guard Tokyo on --allowance 2199023255552 --counts both --used 1400000000000
 Traffic;Trends of;choose:macbook-pro	vpn-sync trends Tokyo macbook-pro --raw	menus: vpn-sync trends Tokyo macbook-pro
 Traffic;Mbit/s	saves rateUnit=bits	menus: vpn-sync prefs units bits
 

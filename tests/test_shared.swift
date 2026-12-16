@@ -305,6 +305,10 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
               [[0, 1, 60], [1, 0, 60], [0, 1, 60], [1, 0, nil]])
         check("the swap file has a name here", [AddonText.name("swap", "x"), AddonText.name("mine", "Mine")], [String(localized: "Swap file"), "Mine"])
         check("live upkeep", ServerUpkeep.live(["UPKEEP", "0", "3", "1"]), ServerUpkeep(reboot: false, security: 3, updates: 1, tools: ""))
+        // one that fixes a security hole (server tools from 1.12.0 on say which)
+        let hole = ServerUpkeep.parse("REBOOT\t0\nTOOLS\t\(ServerTools.version)\nUPDATE\txray\tXray\t26.10.2\t26.10.31\t1\turgent\nUPDATE\tsing-box\tsing-box\t1\t2\t1\nUPDATE\tx\tX\t2\t2\t0\turgent\n")!
+        check("an urgent update", [hole.programs.map(\.urgent) == [true, false, false], hole.urgent == 1, hole.updates == 2, hole.summary == "Urgent update, 1 newer version"], [true, true, true, true])
+        check("an urgent update, live", ["1", "0", "-"].map { ServerUpkeep.live(["UPKEEP", "0", "-", "1", ServerTools.version, $0])!.summary }, ["Urgent update", "1 newer version", "1 newer version"])
         check("with the tools' version", ServerUpkeep.live(["UPKEEP", "0", "-", "0", ServerTools.version])!.wantsAttention, false)
         check("older tools want attention", ServerUpkeep.live(["UPKEEP", "0", "-", "0", "1.1.9"])!.toolsState, .older)
         check("tools that don't say are older", [ServerUpkeep.live(["UPKEEP", "0", "-", "0", "-"])!.toolsState, ServerUpkeep.parse("REBOOT\t0\n")!.toolsState], [.older, .older])
@@ -398,6 +402,8 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("sites, JSON: how fast", j?.sites.map { $0.time }, ["38 ms", "52 ms", nil])
         check("sites, JSON: why not", j?.sites.last?.reason, "No answer")
         check("sites, JSON that isn't", [CoverSites.parseJSON("usage: nope"), CoverSites.parseJSON("{\"sites\": []}")], [nil, nil])
+        check("sites, one of Apple's", CoverSites.parse("SITE\twww.icloud.com\tno\t35\tapple\n")?.sites.first?.reason, "Apple's sites get a server blocked")
+        check("Apple's sites by their names", ["www.apple.com", "Gateway.iCloud.com", "www.microsoft.com"].map(CoverSite.isApple), [true, true, false])
         check("sites, a reason it doesn't know", CoverSites.parse("SITE\ta.example.com\tno\t-\tweird\n")?.sites.first?.reason, "weird")
     }
 
@@ -1339,6 +1345,14 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         let nearly = { (at: Date) in DataAllowance(allowanceGB: 100, inBytes: 0, outBytes: 96 << 30, rate: 0, monthEnd: decEnd, updated: at) }
         check("the month of a reading that came late", [nearly(dec).monthKey, nearly(decEnd.addingTimeInterval(5)).monthKey], ["2026-12", "2026-12"])
         check("the readings the guard goes by", [dec, decEnd.addingTimeInterval(5), decStart.addingTimeInterval(600), decStart.addingTimeInterval(7200)].map { OverageGuard.counts(nearly($0)) }, [true, false, false, true])
+        let g = ServerGuard.parse("that isn't this month\nGUARD\ton\t2199023255552\tout\t1400000000000\t2026-12\t1765800000\t2\ttv,mac\n")
+        check("the server's guard", g, ServerGuard(on: true, allowance: 2_199_023_255_552, outOnly: true, used: 1_400_000_000_000, month: "2026-12", told: Date(timeIntervalSince1970: 1_765_800_000), paused: 2, kept: ["tv", "mac"]))
+        check("its words", [g?.keptText, g?.pausedText], ["Never paused: mac, tv.", "It has paused 2 devices until the next month."])
+        let g0 = ServerGuard.parse("GUARD\ton\t1000\tboth\t0\t-\t0\t0\t-\n")
+        check("a new one", [g0?.on == true, g0?.month == nil, g0?.told == nil, g0?.kept == [], g0?.pausedText == nil, g0?.keptText == "No device is kept: it would pause all of them."], [true, true, true, true, true, true])
+        check("off, and none", [ServerGuard.parse("GUARD\toff\n"), ServerGuard.parse("usage: vpn-usage\n"), ServerGuard.parse("GUARD\ton\t5\n")], [ServerGuard(), nil, nil])
+        check("the guard, in JSON", [ServerGuard.parseJSON("connected\n{\"on\": true, \"allowance_bytes\": 2199023255552, \"counts\": \"out\", \"used_bytes\": 1400000000000, \"month\": \"2026-12\", \"provider_read_at\": 1765800000, \"paused\": 2, \"kept\": [\"tv\", \"mac\"]}"),
+                                     ServerGuard.parseJSON("{\"on\": false, \"kept\": []}"), ServerGuard.parseJSON("vpn-sync: no")], [g, ServerGuard(), nil])
         check("under 95%: not", OverageGuard.counts(DataAllowance(allowanceGB: 100, inBytes: 0, outBytes: 94 << 30, rate: 0, monthEnd: decEnd, updated: dec)), false)
         check("DataAllowance.dailyBudget divides by month days", Int64(allowDec.dailyBudget.rounded()), Int64(10 * DataAllowance.gib))
         // Uncounted traffic estimation (ignores ~5-8% VPN overhead, surfaces >10% excess & one-way server traffic)

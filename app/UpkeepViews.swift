@@ -87,13 +87,13 @@ struct UpkeepBadge: View {
     var body: some View {
         if let u = m.upkeep(server), u.wantsAttention, let text = u.summary {
             if let open {
-                Button(action: open) { icon }.buttonStyle(.borderless).help(text).accessibilityLabel(text)
+                Button(action: open) { icon(u.urgent > 0) }.buttonStyle(.borderless).help(text).accessibilityLabel(text)
             } else {
-                icon.help(text).accessibilityElement().accessibilityLabel(text)
+                icon(u.urgent > 0).help(text).accessibilityElement().accessibilityLabel(text)
             }
         }
     }
-    private var icon: some View { LucideIcon("wrench", size: size).foregroundStyle(.orange) }
+    private func icon(_ urgent: Bool) -> some View { LucideIcon(urgent ? "shield-alert" : "wrench", size: size).foregroundStyle(urgent ? .red : .orange) }
 }
 
 /// On the Traffic tab, under the server's health.
@@ -163,7 +163,8 @@ struct UpkeepCard: View {
                     }
                 }
                 if u.programs.isEmpty, u.updates > 0 {
-                    row("wrench", .orange, u.updates == 1 ? String(localized: "1 newer version") : String(localized: "\(u.updates) newer versions")) { EmptyView() }
+                    row(u.urgent > 0 ? "shield-alert" : "wrench", u.urgent > 0 ? .red : .orange,
+                        u.urgent > 0 ? String(localized: "A newer version fixes a security hole: update it now.") : u.updates == 1 ? String(localized: "1 newer version") : String(localized: "\(u.updates) newer versions")) { EmptyView() }
                 }
                 if !u.wantsAttention, !u.shortOfMemory || hasSwapFile { row("circle-check", .green, String(localized: "Nothing to do.")) { EmptyView() } }
             } else if let e = read?.error {
@@ -240,8 +241,9 @@ struct UpkeepCard: View {
     }
 
     private func program(_ p: ServerUpkeep.Program) -> some View {
-        row(p.newer ? "wrench" : "circle-check", p.newer ? .orange : .green,
-            p.newer ? String(localized: "\(p.name) \(p.installed ?? "?"), newest \(p.latest ?? "?")")
+        row(p.urgent ? "shield-alert" : p.newer ? "wrench" : "circle-check", p.urgent ? .red : p.newer ? .orange : .green,
+            p.urgent ? sentences(String(localized: "\(p.name) \(p.installed ?? "?"), newest \(p.latest ?? "?")."), String(localized: "Fixes a security hole: update it now."))
+                : p.newer ? String(localized: "\(p.name) \(p.installed ?? "?"), newest \(p.latest ?? "?")")
                 : p.latest == nil ? String(localized: "\(p.name) \(p.installed ?? "?"), not checked for a newer one") : String(localized: "\(p.name) \(p.installed ?? "?"), the newest")) {
             if p.newer {
                 Button("Update…") { confirm = .program(p) }.controlSize(.small).disabled(m.busy || updating != nil)
