@@ -16,6 +16,10 @@ New:
   one step; `vpn-sync overview` and `vpn-sync best` show all servers and the one to use now; `vpn-sync idle` stops cloud
   servers nobody uses, also by a timer.
 
+Fixed:
+
+- Mac: running **Set Up…** again on a server no longer sets its devices' DNS back to Cloudflare.
+
 The server tools are those of 1.12.0 with a new number: a server that has 1.12.0 doesn't need the update it's offered.
 
 ## 1.12.0 (16 December 2026)
