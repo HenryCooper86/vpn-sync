@@ -295,7 +295,7 @@ class ServerConfigTest : ModelTest() {
         check("an error that was never sent", NotSent(SSHError.Timeout).message, SSHError.Timeout.message)
         check("a result with the same bytes is equal", result(0, "ok") == result(0, "ok"), true)
         check("the store's words", listOf(StoreError.UnknownServer("x").message, StoreError.NoKey("x").message, StoreError.Failed("boom").message, toolsTooOld("Tokyo")),
-            listOf("No server named x.", "The key for x is missing; import the servers again.", "boom", "Tokyo's tools are too old for this. Run Set Up for it on the Mac."))
+            listOf("No server named x.", "The key for x is missing; import the servers again.", "boom", "Tokyo's tools are too old for this. Choose Set Up This Server… in its menu to update them."))
     }
 
     // MARK: Shortcuts: who's online (onlineLabels)

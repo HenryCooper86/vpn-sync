@@ -39,7 +39,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import local.vpnsync.store.NewServer
 import local.vpnsync.store.Store
-import local.vpnsync.store.acceptHostKey
+import local.vpnsync.store.addServer
 import local.vpnsync.store.addServerByHand
 import local.vpnsync.store.said
 import local.vpnsync.tr
@@ -47,6 +47,7 @@ import local.vpnsync.ui.Card
 import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.Sheets
 import local.vpnsync.ui.Sheet
+import local.vpnsync.ui.server.openSetUp
 
 /** What the add-server sheet holds and does. Nothing is saved until [accept]; the private key stays in memory. */
 internal class AddServerModel(val store: Store, private val scope: CoroutineScope = store.scope) {
@@ -89,15 +90,15 @@ internal class AddServerModel(val store: Store, private val scope: CoroutineScop
     }
 
     /** Step two, only on the user's yes: logs in with the host key pinned, then saves; [done] when that worked. */
-    fun accept(done: () -> Unit) {
+    fun accept(done: (needsSetUp: Boolean) -> Unit) {
         val s = found ?: return
         if (working) return
         working = true; error = null
         scope.launch {
             try {
-                store.acceptHostKey(s)
+                val added = store.addServer(s)
                 key = ""            // (the key is saved in the secret store now)
-                done()
+                done(added.needsSetUp)
             } catch (e: CancellationException) { throw e } catch (e: Exception) { error = said(e) } finally { working = false }
         }
     }
@@ -110,11 +111,15 @@ internal class AddServerModel(val store: Store, private val scope: CoroutineScop
 fun openAddServer(sheets: Sheets, store: Store) {
     val model = AddServerModel(store)
     var me: Sheet? = null
-    me = sheets.show(tr("Add Server"), dismissLabel = tr("Cancel")) { AddServerContent(model, onDone = { sheets.close(me) }) }
+    me = sheets.show(tr("Add Server"), dismissLabel = tr("Cancel")) { AddServerContent(model, onDone = { setUp ->
+        sheets.close(me)
+        // a server with no VPN Sync tools on it: what it needs is next
+        if (setUp) model.found?.let { openSetUp(sheets, store, it.name) }
+    }) }
 }
 
 @Composable
-internal fun AddServerContent(model: AddServerModel, onDone: () -> Unit) {
+internal fun AddServerContent(model: AddServerModel, onDone: (needsSetUp: Boolean) -> Unit) {
     val found = model.found
     if (found == null) FormStep(model) else HostKeyStep(model, found, onDone)
 }
@@ -173,7 +178,7 @@ private fun FormStep(m: AddServerModel) {
 }
 
 @Composable
-private fun HostKeyStep(m: AddServerModel, s: NewServer, onDone: () -> Unit) {
+private fun HostKeyStep(m: AddServerModel, s: NewServer, onDone: (needsSetUp: Boolean) -> Unit) {
     Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(tr("Check the server's identity"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text(

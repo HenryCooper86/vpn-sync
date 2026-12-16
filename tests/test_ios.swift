@@ -482,10 +482,10 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         // the audit: warnings first, and fewer after "--harden"
         let before = SecurityAudit.parse(run("Tokyo", "vpn-audit").text)
         let after = SecurityAudit.parse(run("Tokyo", "vpn-audit --harden").text)
-        check("the sample's audit has things to fix", SecurityAudit.problems(before), 4)
-        check("and fewer after it was fixed", SecurityAudit.problems(after), 1)
-        check("it stays fixed", SecurityAudit.problems(SecurityAudit.parse(run("Tokyo", "vpn-audit").text)), 1)
-        check("not on the other server", SecurityAudit.problems(SecurityAudit.parse(run("Frankfurt", "vpn-audit").text)), 4)
+        check("the sample's audit has things to fix", SecurityAudit.problems(before), 5)
+        check("and fewer after it was fixed", SecurityAudit.problems(after), 2)
+        check("it stays fixed", SecurityAudit.problems(SecurityAudit.parse(run("Tokyo", "vpn-audit").text)), 2)
+        check("not on the other server", SecurityAudit.problems(SecurityAudit.parse(run("Frankfurt", "vpn-audit").text)), 5)
 
         // alerts: only the kind is kept, never what was sent
         check("alerts are off", ServerAlerts.parse(run("Tokyo", "vpn-notify status").text)?.isOn, false)

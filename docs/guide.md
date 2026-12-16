@@ -458,6 +458,11 @@ profiles use the current IP and what changed since last time.
 - **Try It With Sample Servers**, on the first screen when there are no servers yet, opens made-up servers to look
   around; **Leave the Sample** at the top goes back. Your own servers, keys and settings aren't touched. The Android,
   Windows and Linux app has the same.
+- **Set a new server up without a Mac** (Android, Windows and Linux app): add the server by hand, then **Set Up This
+  Server…** looks at what it has, offers OpenVPN, WireGuard and VLESS + Reality with the same defaults as the Mac, uploads
+  the server tools and runs the installer, showing its output. It says which ports must be open, and opens them in the
+  provider's firewall where the app holds the key or token. **Update Tools…** in the upkeep card does the same for
+  tools that are older than the app.
 - **Settings** links to the website, how VPN Sync works, and the privacy page (what the apps keep, and whom they
   talk to).
 - **Guest Pass** is in the server's **…** menu, and **Lost Device — Revoke & Re-issue…** in the device's menu.

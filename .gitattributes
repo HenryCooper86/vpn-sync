@@ -1,0 +1,6 @@
+# Scripts that run on a server or in a runner's bash never have Windows line endings, also in a checkout on Windows
+# (the Windows app is built from one, and takes server/ with it).
+server/** text eol=lf
+*.sh text eol=lf
+vpn-sync text eol=lf
+gradlew text eol=lf
