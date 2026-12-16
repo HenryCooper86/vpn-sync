@@ -111,7 +111,7 @@ enum DemoData {
             out += ["SERVICE\treality\tactive\t\(up)", "ADDON\thysteria2\tvpn\tHysteria2", "SERVICE\thysteria2\tactive\t\(up)",
                     "ADDON\tadguard\tservice\tAdGuard Home", "SERVICE\tadguard\tactive\t\(up)"]
         }
-        if full { out.append("UPKEEP\t0\t2\t1\t\(ServerTools.version)") }
+        if full { out.append("UPKEEP\t0\t2\t1\t\(ServerTools.version)\t0") }
         out.append("HEALTH\t\(7 + ti % 9)\t\(412 * 1_048_576)\t\(909 * 1_048_576)\t\(Int64(7.4 * 1_073_741_824))\t\(Int64(38.6 * 1_073_741_824))\t0.14")
         let fileTime = ti - ti % 10
         out.append("OVPNTIME\t\(fileTime)")

@@ -66,7 +66,7 @@ enum DemoAnswers {
             switch f.first {
             case "sites":
                 // (made up: the fastest first, one that isn't good, and the one now among them)
-                lines = ["CURRENT\t\(site)"] + [("www.apple.com", "ok", "38", "-"), ("www.microsoft.com", "ok", "52", "-"), ("addons.mozilla.org", "ok", "71", "-"),
+                lines = ["CURRENT\t\(site)"] + [("www.asus.com", "ok", "38", "-"), ("www.microsoft.com", "ok", "52", "-"), ("addons.mozilla.org", "ok", "71", "-"),
                                                 ("www.oracle.com", "no", "64", "h2"), ("www.lovelive-anime.jp", "no", "-", "noanswer")]
                     .map { "SITE\t\($0.0)\t\($0.1)\t\($0.2)\t\($0.3)" }
             case "set": if f.count > 2, f[1] == "--sni" { coverSite[name] = f[2] }

@@ -651,6 +651,9 @@ class Servers(CLI_):
             self.assertIn(line, out)
         self.assertRegex(out, r"  !!  its clock is (39\d|40\d) seconds from this Mac's")
         self.assertTrue(out.endswith("\n6 things to fix: the lines marked !!\n"), out)
+        # an update that fixes a security hole is one of them
+        self.ssh([self.answers(more="UPDATE\txray\tXray (Reality)\t26.10.2\t26.10.31\t1\turgent\n")]); rc, out = self.run_cli("doctor"); self.assertEqual(rc, 1, out)
+        self.assertIn("  !!  Xray (Reality) 26.10.31 fixes a security hole (this is 26.10.2): vpn-sync update tokyo apply xray\n", out); self.assertNotIn("  --  Xray", out)
         self.ssh([self.answers(more="SECURITY\t1\nADDON\tauto-updates\tservice\tnone\tcatalog\tSecurity updates\t\n")])
         self.assertIn("  --  1 security update to install; the Security updates add-on does that every day\n", self.run_cli("doctor")[1])
         # with swap, or enough memory, the memory isn't mentioned
@@ -784,6 +787,7 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
                                (("--ip", ""), []), (("help", ""), []), (("completion", ""), ["bash", "install", "zsh"]),
                                # (--yes wherever a command may change a provider's firewall that guards other servers too)
                                (("ports", "open", "tokyo", ""), ["--yes"]), (("ports", "set", "tokyo", "wireguard", "51999", ""), ["--yes"]), (("ports", "fallback", "tokyo", "off", ""), ["--yes"]),
+                               (("guard", "tokyo", ""), ["off", "on", "status", "used"]), (("guard", "tokyo", "on", ""), ["--allowance", "--counts", "--keep", "--used"]), (("guard", "tokyo", "status", ""), ["--json"]),
                                (("reality", "tokyo", ""), ["site", "sites", "status", "xhttp"]), (("reality", "tokyo", "sites", ""), ["--json"]),
                                (("reality", "tokyo", "xhttp", ""), ["off", "on"]), (("reality", "tokyo", "xhttp", "on", ""), ["--yes"]),
                                (("addon", "tokyo", "install", "bbr", ""), ["--no-snapshot", "--port", "--yes"]), (("addon", "tokyo", "custom", "x", ""), ["--file", "--kind", "--name", "--no-snapshot", "--ports", "--unit", "--url", "--yes"]),
@@ -1580,13 +1584,13 @@ class Firewall(CLI_):
         self.assertEqual(self.log("ssh"), [])
 
     SITES = ("CURRENT\twww.microsoft.com\nSITE\twww.apple.com\tok\t41\t-\nSITE\twww.microsoft.com\tok\t120\t-\nSITE\twww.cisco.com\tno\t80\th2\n"
-             "SITE\twww.google.com\tno\t-\tnoanswer\nSITE\twww.sony.com\tno\t90\tx25519\n")
+             "SITE\twww.google.com\tno\t-\tnoanswer\nSITE\twww.icloud.com\tno\t35\tapple\nSITE\twww.sony.com\tno\t90\tx25519\n")
 
     def test_sites(self):
         self.ssh([["test -x|grep -q", 0, ""], ["vpn-reality sites", 0, self.SITES]])
         rc, out = self.run_cli("reality", "tokyo", "sites"); self.assertEqual(rc, 0, out)
         self.assertIn("tried from tokyo just now", out); self.assertIn("www.apple.com", out); self.assertIn("41 ms", out)
-        self.assertRegex(out, r"www\.microsoft\.com +120 ms   <- now\n"); self.assertIn("no HTTP/2", out); self.assertIn("no answer", out); self.assertIn("no X25519 key exchange", out)
+        self.assertRegex(out, r"www\.microsoft\.com +120 ms   <- now\n"); self.assertIn("no HTTP/2", out); self.assertIn("no answer", out); self.assertRegex(out, r"www\.icloud\.com +Apple: blocked more and more\n"); self.assertIn("no X25519 key exchange", out)
         self.assertLess(out.index("www.apple.com"), out.index("www.microsoft.com")); self.assertLess(out.index("www.microsoft.com"), out.index("www.cisco.com"))
         self.assertIn("use one: vpn-sync reality tokyo site HOST", out)
         rc, out = self.run_cli("reality", "tokyo", "sites", "www.apple.com", "www.sony.com"); self.assertEqual(rc, 0, out)
@@ -2021,6 +2025,44 @@ class Cloud(CLI_):
             str(old): {"incoming_bytes": 9 * G, "outgoing_bytes": 9 * G}, str(today): {"incoming_bytes": G, "outgoing_bytes": 2 * G}}}})
         rc, out = self.run_cli("cloud", "allowance", "tokyo"); self.assertEqual(rc, 0, out); kv = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
         self.assertEqual((kv["ALLOWANCE_GB"], kv["IN"], kv["OUT"], kv["USED"]), ("2000", str(G), str(2 * G), str(2 * G)))
+
+    def test_the_overage_guard(self):
+        G, month = 1024 ** 3, "2026-12"
+        on = "GUARD\ton\t%d\t%s\t%d\t" + month + "\t1765800000\t2\t%s\n"
+        sent = lambda: [c.split("vpn-usage guard ", 1)[1] for c in (json.loads(l)[-1] for l in self.log("ssh")) if "sbin/vpn-usage guard " in c]
+        # what the provider says: the allowance, what's used, and what counts; the pinned devices are kept
+        self.on("hetzner"); self.cloud({"GET /servers/42": hz(included_traffic=20 * 1024 * G, outgoing_traffic=3 * G, ingoing_traffic=5 * G)})
+        for d in ("tv", "mac"): self.assertEqual(self.run_cli("prefs", "pin", "tokyo", d)[0], 0)
+        self.ssh([["grep -q", 0, ""], ["vpn-usage guard", 0, on % (20 * 1024 * G, "out", 3 * G, "mac,tv")]])
+        rc, out = self.run_cli("guard", "tokyo", "on"); self.assertEqual(rc, 0, out); self.assertTokenSafe("hetzner", out)
+        self.assertEqual(sent(), ["on --allowance %d --counts out --used %d --keep mac,tv" % (20 * 1024 * G, 3 * G)])
+        for t in ("at 95% of 20 TB a month", "3 GB used in 2026-12 (only data out counts", "never paused: mac,tv", "paused until the next month: 2 "): self.assertIn(t, out)
+        self.assertFalse(any("hetzner-token" in l or "Bearer" in l for l in self.log("ssh")))
+        # said by hand, nobody is asked
+        self.put(self.fake + "/ssh.log", ""); self.cloud({})
+        rc, out = self.run_cli("guard", "tokyo", "on", "--allowance", "1.5TB", "--used", "20GB", "--counts", "both", "--keep", "none"); self.assertEqual(rc, 0, out)
+        self.assertEqual(sent(), ["on --allowance 1.5TB --counts both --used 20GB"]); self.assertEqual(self.calls(), [])
+        # only the allowance said: the provider still knows what is used; when it can't be asked, the server counts from now
+        self.put(self.fake + "/ssh.log", ""); rc, out = self.run_cli("guard", "tokyo", "on", "--allowance", "1.5TB", "--keep", "none"); self.assertEqual(rc, 0, out)
+        self.assertEqual(sent(), ["on --allowance 1.5TB --counts out"]); self.assertIn("so it counts from now", out)
+        self.cloud({"GET /servers/42": hz(included_traffic=20 * 1024 * G, outgoing_traffic=3 * G, ingoing_traffic=5 * G)}); self.put(self.fake + "/ssh.log", "")
+        rc, out = self.run_cli("guard", "tokyo", "on", "--allowance", "1.5TB", "--keep", "none"); self.assertEqual(rc, 0, out); self.assertEqual(sent(), ["on --allowance 1.5TB --counts out --used %d" % (3 * G)])
+        self.assertEqual(self.json_of("guard", "tokyo"), {"name": "tokyo", "on": True, "allowance_bytes": 20 * 1024 * G, "counts": "out", "used_bytes": 3 * G, "month": month,
+                         "provider_read_at": 1765800000, "paused": 2, "kept": ["mac", "tv"]})
+        self.ssh([["grep -q", 0, ""], ["vpn-usage guard", 0, "GUARD\toff\n"]]); self.put(self.fake + "/ssh.log", "")
+        for a in ((), ("status",), ("off",)): rc, out = self.run_cli("guard", "tokyo", *a); self.assertEqual((rc, out.split("\n")[-2]), (0, "The overage guard is off on tokyo."), out)
+        self.assertEqual(sent(), ["status", "status", "off"])
+        # the provider's number, said or asked for
+        self.put(self.fake + "/ssh.log", ""); self.cloud({"GET /servers/42": hz(included_traffic=20 * 1024 * G, outgoing_traffic=7 * G, ingoing_traffic=5 * G)})
+        for a in (("120GB",), ()): self.assertEqual(self.run_cli("guard", "tokyo", "used", *a)[0], 0)
+        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m"); self.assertEqual(sent(), ["used 120GB " + now, "used %d %s" % (7 * G, now)])
+        # a provider that says nothing, a server on none, no token, an older server
+        self.put(self.fake + "/ssh.log", ""); self.on("digitalocean"); rc, out = self.run_cli("guard", "tokyo", "on"); self.assertEqual(rc, 1); self.assertIn("add --allowance SIZE", out)
+        for bad in (("on", "--allowance", "much"), ("on", "--counts", "in", "--allowance", "1TB"), ("on", "--keep", "a b", "--allowance", "1TB"), ("on", "--allowance"), ("on", "x", "y"), ("off", "x"), ("status", "x"), ("maybe",), ("off", "--json"), ("used",), ("used", "much"), ("used", "1GB", "x")):
+            self.assertNotEqual(self.run_cli("guard", "tokyo", *bad)[0], 0, bad)
+        self.assertEqual(sent(), [])
+        self.ssh([["grep -q 'vpn-usage guard on'", 1, ""], ["test -x", 0, ""]]); rc, out = self.run_cli("guard", "tokyo", "on", "--allowance", "1TB"); self.assertEqual(rc, 1); self.assertIn("tokyo can't do this yet: its server tools are too old", out)
+        self.assertEqual(sent(), [])
 
     # ---- what else asks the provider: a new address, the doctor, backups
 
@@ -2525,6 +2567,13 @@ class Found(CLI_):
         self.server("tokyo"); self.ssh([["vpn-openvpn-fallback status", 0, "FALLBACK\toff\n"], ["vpn-status", 0, "SNAPSHOT\n"]])
         rc, out = self.run_cli("ports", "fallback", "tokyo", "on", "--no-snapshot"); self.assertNotEqual(rc, 0); self.assertIn("couldn't read OpenVPN's port", out)
 
+    def test_a_second_port_on_tcp_443_when_thats_free(self):
+        for more, port in (("", "443"), ("PORT\treality\ttcp\t443\n", "8443"), ("PORT\treality\ttcp\t8443\n", "443")):
+            self.server("tokyo"); self.put(self.fake + "/ssh.log", "")
+            self.ssh([["test -x", 0, ""], ["vpn-openvpn-fallback status", 0, "FALLBACK\toff\n"], ["vpn-status", 0, "SNAPSHOT\t1\nPORT\topenvpn\tudp\t1194\n" + more], ["vpn-openvpn-fallback enable", 1, "no\n"]])
+            self.run_cli("ports", "fallback", "tokyo", "on", "--no-snapshot")
+            self.assertTrue(any("vpn-openvpn-fallback enable tcp %s " % port in l for l in self.log("ssh")), (more, self.log("ssh")))
+
     def test_names_that_mean_something_to_ports(self):
         for n in ("set", "open", "fallback"):
             rc, out = self.run_cli("server", "add", n, "--host", "203.0.113.1", "--key", self.key, "--hostkey-line", HOSTKEY % "x")
@@ -3025,11 +3074,17 @@ class Upkeep(Calls):
             rc, out, err = self.run_cli("update", "tokyo", *a, "--json", split=True); self.assertEqual(rc, 0, err)
             self.assertEqual(json.loads(out), {"name": "tokyo", "reboot": True, "security_updates": 2, "uptime_seconds": 99, "tools_version": "1.4.0", "tools_this_mac": None,
                                                "memory_bytes": 1073741824, "swap_bytes": 0,
-                                               "updates": [{"id": "xray", "name": "Xray", "installed": "26.1", "newest": "26.2", "newer": True}, {"id": "sing-box", "name": "sing-box", "installed": None, "newest": None, "newer": False}]})
+                                               "updates": [{"id": "xray", "name": "Xray", "installed": "26.1", "newest": "26.2", "newer": True, "urgent": False}, {"id": "sing-box", "name": "sing-box", "installed": None, "newest": None, "newer": False, "urgent": False}]})
         self.ssh([["vpn-update status", 0, "REBOOT\t0\nSECURITY\t-\nUPTIME\t5\nTOOLS\t-\n"], ["test -x", 0, ""]])
         got = self.json_of("update", "tokyo", "status"); self.assertEqual((got["security_updates"], got["tools_version"], got["reboot"], got["updates"]), (None, None, False, []))
         for bad in (("check",), ("apply", "xray"), ("security",), ("tools",)): self.assertEqual(self.run_cli("update", "tokyo", *bad, "--json")[0], 1, bad)
         self.ssh([["vpn-update status", 70, "no\n"], ["test -x", 0, ""]]); rc, out, err = self.run_cli("update", "tokyo", "status", "--json", split=True); self.assertEqual((rc, out), (70, ""))
+
+    def test_one_that_fixes_a_hole_stands_out(self):
+        self.ssh([["vpn-update status", 0, "REBOOT\t0\nSECURITY\t0\nUPTIME\t5\nTOOLS\t1.12.0\nUPDATE\txray\tXray (Reality)\t26.10.2\t26.10.31\t1\turgent\nUPDATE\tsing-box\tsing-box\t1.1\t1.2\t1\n"], ["test -x", 0, ""]])
+        rc, out = self.run_cli("update", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("  URGENT, it fixes a security hole: Xray (Reality): 26.10.31 is out (this is 26.10.2): vpn-sync update tokyo apply xray\n", out); self.assertIn("\n  sing-box: 1.2 is out", out)
+        self.assertEqual([u["urgent"] for u in self.json_of("update", "tokyo", "status")["updates"]], [True, False])
 
     def test_apply(self):
         self.ssh([["vpn-update apply", 0, "downloading\nUPDATED\txray\t1\t2\nCURRENT\tsing-box\t3\n"], ["test -x", 0, ""]])
@@ -4049,7 +4104,7 @@ class Taken(CLI_):
         f, d = self.samples()
         word = {"<ADDRESS>": "203.0.113.9", "<DAY>": "2027-01-31", "<DEVICE>": "tv", "<FILE>": f, "<HOST>": "203.0.113.5", "<HOURS>": "1-5 07:00-22:00", "<ID>": "hysteria2",
                 "<IP>": "203.0.113.9", "<NAME>": "mine", "<NAMES>": "tv9", "<NEW>": "kyoto", "<OTHER_SERVER>": "osaka", "<PERSON>": "Alex", "<PORT>": "1194", "<TEXT>": "Desk",
-                "<VPN>": "openvpn", "SERVER": "tokyo", "DEVICE": "tv", "[FROM-TO]": "20000-30000", "[N]": "5", "[NAME_THERE]": "tv", "[PORT]": "1194", "[REASON]": "manual",
+                "<VPN>": "openvpn", "SERVER": "tokyo", "DEVICE": "tv", "[FROM-TO]": "20000-30000", "[N]": "5", "[NAME_THERE]": "tv", "[PORT]": "1194", "[REASON]": "manual", "[SIZE]": "1GB",
                 "[tcp|udp]": "udp", "[VPN]": "openvpn", "[DOMAIN]": "example.com"}
         value = {"SIZE": "1GB", "PORT": "1194", "NAME": "tv", "N": "3", "1-7": "1", "MBIT": "5", "FILE": f, "DIR": d, "HOST": "203.0.113.5", "SERVERS": "osaka", "SECONDS": "5",
                  "SERVER": "osaka", "IP": "10.0.0.5", "PORTS": "udp 9000", "REGION": "ap-northeast-1", "UNIT": "x.service", "URL": "https://example.com/x.sh", "USER": "ubuntu"}
@@ -4091,8 +4146,8 @@ class Taken(CLI_):
     # What stands for a value the app works out.
     VALUES = {"s": "tokyo", "server": "tokyo", "srv": "tokyo", "a.server": "tokyo", "target.server": "tokyo", "old": "tokyo", "new": "kyoto", "device": "tv", "target.device": "tv",
               "other": "osaka", "id": "hysteria2", "a.id": "hysteria2", "p.id": "xray", "kind": "ntfy", "lang": "en", "person": "Alex", 'person ?? "none"': "none", "String(p)": "2222",
-              "String(hours)": "12", "String(watchInterval)": "5", "String(dns)": "1", "client": "tv", 'names.joined(separator: ",")': "tv9", "what": "status", "a.vpn": "openvpn",
-              "a.action": "restart", "action": "on", "arg(ovpnPort)": "1194", "ovpnProto": "udp", "arg(wgPort)": "51821", "arg(realityPort)": "8443", "fbProto": "udp", "arg(fbPort)": "1195",
+              "String(hours)": "12", "String(watchInterval)": "5", "String(a.used)": "1400000000000", "String(Int64(a.allowanceBytes))": "2199023255552", "String(dns)": "1", "client": "tv", 'names.joined(separator: ",")': "tv9", "what": "status", "a.vpn": "openvpn",
+              "a.action": "restart", "action": "on", "arg(ovpnPort)": "1194", "ovpnProto": "udp", "arg(wgPort)": "51821", "arg(realityPort)": "443", "fbProto": "udp", "arg(fbPort)": "1195",
               "arg(xhPort)": "8448", "siteTyped": "www.microsoft.com", "host": "www.apple.com", "curOVPNPort": "1194", "curOVPNProto": "udp", "curWGPort": "51820", "info.port": "22", "port": "22",
               "a.down": "20", "a.up": "5", "InternetHours(rules: rules).spec": "1-5 07:00-22:00", 'ServerText.clean(text) ?? ""': "Desk",
               "name.trimmingCharacters(in: .whitespaces)": "Mine", "clean": "Back at 8", "c": "https://t.me/you", "ip": "203.0.113.9", "p.rawValue": "hetzner", "provider.rawValue": "vultr"}
@@ -4168,7 +4223,6 @@ class MacApp(unittest.TestCase):
         "traffic": (r"struct Sparkline", "the charts, from the same snapshots"),
         "show": (r"NSWorkspace\.shared\.(open|activateFileViewerSelecting)", "QR codes, links and Show in Finder on each device"),
         "limits": (r'\["usage", s, "--raw"\]', "Settings → Limits, from vpn-sync usage"),
-        "resume": (r'pause \? "pause" : "resume"', "run as one of two words"),
     }
     # An option the app never passes: what it has in its place, or None and why.
     OPTIONS = {

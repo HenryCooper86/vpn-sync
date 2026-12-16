@@ -320,6 +320,43 @@ at "2026-07-01 03:00"; $U pause phone --until-next-month >/dev/null; ok "paused 
 at "2026-07-01 09:00"; ok "isn't paused for all of the new one" "$(paused phone)" ""
 zone=America/New_York; echo $zone > $D/tz
 echo UTC > $D/tz; zone=UTC
+# ---- the overage guard, on a made-up interface
+export VPNSYNC_GUARD_IFACE=wan0 VPNSYNC_NET_DIR=/t/net VPNSYNC_BOOT_ID=/t/boot; mkdir -p /t/net/wan0/statistics; echo b1 > /t/boot
+wire() { echo "$1" > /t/net/wan0/statistics/rx_bytes; echo "$2" > /t/net/wan0/statistics/tx_bytes; }
+guard() { $U guard status | cut -f"${1:-2-}" | tr '\t' ' '; }
+both() { echo "$(paused phone),$(paused tv)"; }
+wg 0 0; status 0 0 $'END\n'; echo 0 > /t/now; at "2026-03-20 12:00"; fresh; echo UTC > $D/tz; : > /t/log
+ok "off" "$(guard),$(rc $U guard used 5 2026-03)" "off,66"
+wire 500 500; $U guard on --allowance 1000 --counts both --used 100 >/dev/null; ok "on, from the provider's number" "$(guard)" "on 1000 both 100 2026-03 $(cat /t/now) 0 -"
+wire 600 700; $U collect; ok "counts in and out" "$(guard 5),$(both)" "400,,"
+wire 800 1049; $U collect; ok "not yet at 94%" "$(guard 5),$(both)" "949,,"
+$U hours phone "1 00:00-00:01" >/dev/null; $U collect; ok "(phone is outside its hours)" "$(paused phone)" hours
+wire 800 1050; $U collect; ok "at 95% all are paused, also one that's outside its hours" "$(guard 5),$(both),$(guard 8)" "950,overage,overage,5"          # (with 7, 007 and 1e1)
+ok "said once" "$(grep -c 'the overage guard paused 5 devices' /t/log)" 1
+$U hours phone always >/dev/null; $U resume phone >/dev/null; wire 900 1500; $U collect; ok "one that's resumed by hand stays so" "$(both),$(guard 8)" ",overage,4"
+echo b2 > /t/boot; wire 10 20; $U collect; ok "the server restarted: its counters begin again" "$(guard 5)" 1530
+at "2026-04-01 00:00"; ok "a new month: from nothing, and all have internet" "$(guard 5-6),$(both),$(guard 8)" "0 2026-04,,,0"
+wire 30 40; at "2026-04-01 00:30"; $U guard used 1530 2026-04 >/dev/null; ok "the old month's number, just after midnight, isn't taken" "$(guard 5),$(both)" "40,,"
+$U guard used 990 2026-03 >/dev/null; ok "nor another month's" "$(guard 5)" 40
+at "2026-04-02 12:00"; $U guard on --allowance 1000 --counts out --keep tv >/dev/null; wire 5030 50; $U collect; ok "only what's sent, and one that's kept" "$(guard 4-5),$(guard 9)" "out 50,tv"
+$U pause phone >/dev/null; $U guard used 950 2026-04 >/dev/null; ok "the provider's number counts at once, with the last hour's 10; by hand stays, kept isn't paused" "$(both),$(guard 5)" "manual,,960"
+$U guard on --allowance 1000 --counts out >/dev/null; ok "no longer kept" "$(both)" "manual,overage"
+$U resume phone >/dev/null; $U collect; ok "resumed from a pause by hand, with the guard at its limit: it stays so too" "$(both)" ",overage"
+at "2026-04-02 13:30"; $U guard used 960 2026-04 >/dev/null; ok "what was counted longer ago, the provider has" "$(guard 5)" 960
+rm -r /t/net/wan0; $U collect; ok "no such interface: what was counted stays" "$(guard 5),$?" 960,0
+mkdir -p /t/net/wan0/statistics; wire 5030 70; $U collect; ok "and it goes on from there" "$(guard 5)" 980
+$U guard off >/dev/null; ok "off again: nothing of it is left" "$(guard),$(ls $D | grep -c guard)" "off,0"
+# paused until the next month before the guard was there (by an app, or by hand): a resume holds
+$U resume tv >/dev/null; $U guard off >/dev/null; for n in phone tv; do $U pause $n --until-next-month >/dev/null; done
+$U guard on --allowance 1000 --counts both --used 990 >/dev/null; $U resume tv >/dev/null; $U collect; $U collect; ok "paused before the guard came, and resumed: it stays so" "$(both)" "overage,"
+$U guard off >/dev/null; $U resume phone >/dev/null; for n in phone tv; do $U pause $n --until-next-month >/dev/null; done; $U resume phone >/dev/null
+$U guard on --allowance 1000 --counts both --used 990 >/dev/null; ok "resumed before the guard came: it isn't paused" "$(both)" ",overage"; $U guard off >/dev/null; $U resume tv >/dev/null
+# west of UTC the provider's month begins while the owner's still has hours to go
+echo America/New_York > $D/tz; zone=America/New_York; at "2026-04-30 23:30"; $U guard on --allowance 1000 --counts both --used 990 >/dev/null; ok "in May's first hours at the provider" "$(both)" "overage,overage"
+at "2026-05-01 00:01"; ok "the owner's midnight doesn't end it" "$(both)" "overage,overage"; $U guard off >/dev/null; for n in phone tv; do $U resume $n >/dev/null; done
+echo UTC > $D/tz; zone=UTC; at "2026-04-02 14:00"
+ok "what it can't use" "$(rc $U guard on --allowance 0 --counts out),$(rc $U guard on --allowance 5GB),$(rc $U guard on --allowance 5GB --counts in),$(rc $U guard on --allowance 5GB --counts out --keep 'a b'),$(rc $U guard used x 2026-04),$(rc $U guard)" "64,64,64,64,64,64"
+unset VPNSYNC_GUARD_IFACE VPNSYNC_NET_DIR VPNSYNC_BOOT_ID
 rm /t/now
 
 # an older version's files, and one without any of this

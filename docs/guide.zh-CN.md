@@ -39,7 +39,7 @@
 
 - **设备：** 在所有 VPN 上一次添加或删除一台或多台设备，会先检查名称。
 - **用量限额：** 为每台设备设置每日或每月限额，用量达到 80% 和 100% 时提醒，也可以同时暂停。还可以手动暂停：设备保持连接，不会吊销任何东西。暂停可以在下个月开始时自动解除（`vpn-sync pause <server> <device> --until-next-month`）。
-- **超额保护**（在流量额度卡片里，默认关闭）：用到服务商每月额度的 95% 时，暂停所有你没有置顶的设备，直到下个月开始。服务商按 UTC 计算月份，你按自己的时区，两边都进入新的月份后暂停才会解除。请先置顶你自己的设备。
+- **超额保护**（在流量额度卡片里，或 `vpn-sync guard <server> on`；默认关闭）：用到服务商每月额度的 95% 时，暂停所有你没有置顶的设备，直到下个月开始。这由服务器自己完成，Mac 关机时也一样：它统计经过自己网络接口的流量，Mac 读到服务商的数字时会转告它。服务器上没有服务商的任何密钥。你手动恢复的设备，当月不会再被暂停。服务商按 UTC 计算月份，你按自己的时区，两边都进入新的月份后暂停才会解除。请先置顶你自己的设备。它需要 1.12.0 的服务器工具；工具较旧时，由 Mac 应用在运行期间完成。
 - **最后一天：** 设备可以上网的最后一天，适合访客或试用。过后设备会在所有 VPN 上暂停，直到你更改日期；不会吊销任何东西，配置文件也不变。
 - **人员：** 把设备分给一个人。这些设备合并计算，共用一个限额和最后一天，可一键暂停。设备自己的限额仍然有效。
 - **标签：** 为设备起一个自己的名字。设备的真实名称和配置文件不变。
@@ -62,9 +62,9 @@
 
 ### 安全审计
 
-**安全审计…**（**工具**，或 `vpn-sync audit <server>`）检查 SSH 的密码登录和 root 登录、fail2ban、自动更新、谁能读取 VPN 密钥和机密、密钥有多旧，以及哪些 TCP 端口对互联网开放。它本身不会改动任何东西。
+**安全审计…**（**工具**，或 `vpn-sync audit <server>`）检查 SSH 的密码登录和 root 登录、fail2ban、自动更新、谁能读取 VPN 密钥和机密、密钥有多旧，以及哪些 TCP 端口对互联网开放。它本身不会改动任何东西。如果 Reality 不在 TCP 443 上、伪装成了苹果的网站，或内核开启了 MPTCP，它也会指出。这里没有任何 VPN 需要 MPTCP：2026 年 12 月公布的一个漏洞（CVE-2026-98432）可能让陌生人经由它在装有旧版 Xray 的服务器上取得 root 权限。
 
-**应用安全加固**（会先询问；命令行里是 `--harden`）做两件事：让保存机密的文件只有 root 可读，并关闭 SSH 密码登录，但只在已设置密钥登录时才关闭，随后会确认 sshd 确实采用了这项更改。文件夹、sing-box 附加组件的文件（它们的用户组要读取）、防火墙、端口和所有 VPN 设置都保持不变。`vpn-sync server uninstall` 会把 SSH 的这项设置撤销。
+**应用安全加固**（会先询问；命令行里是 `--harden`）做三件事：让保存机密的文件只有 root 可读，在内核中关闭 MPTCP（仍在用它监听的服务会短暂重启），并关闭 SSH 密码登录，但只在已设置密钥登录时才关闭，随后会确认 sshd 确实采用了这项更改。文件夹、sing-box 附加组件的文件（它们的用户组要读取）、防火墙、端口和所有 VPN 设置都保持不变。`vpn-sync server uninstall` 会把 SSH 和 MPTCP 的这两项设置撤销。
 
 ## 配置文件与 IP 变化
 
@@ -79,7 +79,8 @@
 ## 被封锁的网络
 
 - **封锁提醒：** Mac 每隔几分钟以及网络变化时，会通过 Wi-Fi 或以太网（而不是经过 VPN）向每个 VPN 端口发送真实的握手。如果某个端口没有响应，而同一服务器的其他端口有响应，它会告诉你哪个可能被封锁、哪个可用。iPhone 会在打开服务器时检查。Hysteria2 和 TUIC 无法用这种方式检查。
-- **VLESS + Reality：** 看起来像在访问普通的 HTTPS 网站，因此很难被封锁。Xray 从官方发布版下载并校验其校验和。可用于 V2Box、Streisand、FoXray 或 Shadowrocket。**更改端口…** 中还可以选择它伪装的网站，以及开启 XHTTP：每台设备的第二个链接，用 HTTP 请求代替一条长连接，适合会切断第一个的网络（TCP 8448）。不是所有应用都支持 XHTTP；Clash 配置中不包含它。**查找更好的网站…**（在网站旁边）会从服务器试连大约二十个大型网站，并按速度从快到慢列出：合适的网站要能用 TLS 1.3、HTTP/2、有效证书和 X25519 密钥交换应答，离服务器机房近的最快。选定一个后 Reality 会重启，每台设备的链接都会改变（订阅会自动跟上）。在 iPhone、iPad 以及 Android、Windows 和 Linux 应用中，它在服务器的**端口**卡片里的 **Reality 的伪装网站**下。
+- **VLESS + Reality：** 看起来像在访问普通的 HTTPS 网站，因此很难被封锁。Xray 从官方发布版下载并校验其校验和。可用于 V2Box、Streisand、FoXray 或 Shadowrocket。**更改端口…** 中还可以选择它伪装的网站，以及开启 XHTTP：每台设备的第二个链接，用 HTTP 请求代替一条长连接，适合会切断第一个的网络（TCP 8448）。不是所有应用都支持 XHTTP；Clash 配置中不包含它。**查找更好的网站…**（在网站旁边）会从服务器试连大约二十个大型网站，并按速度从快到慢列出：合适的网站要能用 TLS 1.3、HTTP/2、有效证书和 X25519 密钥交换应答，离服务器机房近的最快。选定一个后 Reality 会重启，每台设备的链接都会改变（订阅会自动跟上）。不再提供苹果的网站：Xray 的作者提醒，伪装成它们的服务器更容易被封锁。在 iPhone、iPad 以及 Android、Windows 和 Linux 应用中，它在服务器的**端口**卡片里的 **Reality 的伪装网站**下。
+- **Reality 应当用 TCP 443**，普通的 HTTPS 网站都在这个端口；用其他端口，服务器更容易被封锁。新服务器会把它装在这里，OpenVPN 则用 UDP 1194。1.12.0 之前设置的服务器保持原样（多半是 OpenVPN 用 TCP 443，Reality 用 8443），因为更改后每台设备都需要新的配置文件。要更改：在**更改端口…** 中先把 OpenVPN 移到 UDP 1194，再把 Reality 移到 443；或运行 `vpn-sync ports set <server> openvpn 1194 udp`，然后 `vpn-sync ports set <server> reality 443`。如果你所在的网络只放行 TCP 443，就让 OpenVPN 留在那里。
 - **SSH 第二端口**（Mac 上的**编辑服务器…**，iPhone 上的服务器页面）：网络切断 SSH 时，应用会改用这个端口，并记住哪个可用。默认关闭，因为它会向互联网多开放一个端口（TCP 8447）。只接受密钥登录，与服务器自己的 SSH 分开运行，不会改动后者。
 
 ## 附加组件
@@ -231,6 +232,8 @@ vpn-sync limit <server> <device> --daily 2GB --monthly 50GB --action alert|pause
 vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>    its last day with internet
 vpn-sync pause <server> <device> [--until-next-month]    with the option, it has internet again next month
 vpn-sync resume <server> <device>
+vpn-sync guard <server> status | off | used [SIZE]      the overage guard, on the server itself
+vpn-sync guard <server> on [--allowance SIZE] [--counts both|out] [--used SIZE] [--keep a,b]
 vpn-sync guest <server> <device> [--clear]   mark a device as a guest pass, or not any more
 vpn-sync guest-cleanup <server> status | off | DAYS    remove guest passes DAYS after their last day
 vpn-sync audit <server> [--harden]         security audit; --harden: apply safe hardening
@@ -317,11 +320,13 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
   - `ports`：`{"servers": [{name, listens, devices}]}`：`listens` 是 `{vpn, proto, from, to}`（单个端口：两者相同），`devices` 是当前已连接设备的 `{name, vpn, from_ip, from_port}`。
   - `doctor`：`{ok, problems, sections: [{name, checks: [{status, text}]}]}`：`status` 是 `ok`、`problem`（标有 `!!` 的行）或 `note`（`--`）；第一个部分是这台 Mac，其余是服务器。
   - `version`：`{version}`；服务器上没有它所带的服务器工具时为 `null`
-  - `update <server> status`：`{name, reboot, security_updates, uptime_seconds, tools_version, tools_this_mac, memory_bytes, swap_bytes, updates: [{id, name, installed, newest, newer}]}`
+  - `update <server> status`：`{name, reboot, security_updates, uptime_seconds, tools_version, tools_this_mac, memory_bytes, swap_bytes, updates: [{id, name, installed, newest, newer, urgent}]}`
+  - `guard <server> status`：`{name, on, allowance_bytes, counts, used_bytes, month, provider_read_at, paused, kept}`
 - **补全：** 运行 `vpn-sync completion install`（在应用中：**工具 → 为 zsh 设置 Tab 补全**），它会把所需内容加入 `~/.zshrc`，只加一次。之后按 Tab 即可补全命令、你的服务器，以及服务器上的设备（以最近一次同步为准）。bash 用户把 `source <(vpn-sync completion bash)` 放进 `~/.bashrc`。Homebrew 的安装公式也会装上补全。
 - **`vpn-sync web`** 为这台电脑的浏览器打开一个小页面，里面有每台服务器、同步、用量、安全审计和 doctor。`--port N` 指定端口。它打印的地址带有一个每次启动都会更新的密钥，没有这个密钥，页面什么都不回答。见[隐私与安全](#隐私与安全)。
 - **`vpn-sync audit <server>`** 打印安全审计：每项检查的结果是正常、警告或失败。加 `--harden` 会先应用安全加固，再把审计重新打印一遍。它需要 1.8.0 的服务器工具；工具较旧时，它会提示运行 `vpn-sync server install <server>`。
 - **`vpn-sync guest <server> <device>`** 把设备标记为访客通行证，供 `vpn-sync guest-cleanup <server> status|off|DAYS` 使用；后者在最后一天过后 DAYS 天（1 到 365）删除访客，而且只删除这样标记过的设备。应用里的**访客通行证**会替你做标记。
+- **`vpn-sync guard <server> on`** 开启超额保护。Lightsail、Hetzner 和 Vultr 会给出额度和已用流量；其他服务商请加上 `--allowance 1TB`，只计算流出流量的再加 `--counts out`。`--keep` 指定从不暂停的设备（省略时为已置顶的设备）。`guard <server> used` 再次转告服务商的数字，适合没有 Mac 应用照看的服务器。
 - **`vpn-sync pause <server> <device> --until-next-month`** 把设备暂停到下个月开始（按服务器的时区），或直到你恢复它。
 - **`vpn-sync live`**：终端里的实时视图。每台设备使用的 VPN、从哪里连接、连接了多久、当前速度，上方是服务器的状态。加 `--once` 只显示一次。
 - **`vpn-sync show`**：列出某台设备在桌面文件夹中的内容。只有一个链接时会直接复制；`--qr` 打开二维码，`--open` 打开文件夹，`--copy wireguard` 把配置文件放到剪贴板，`--import wireguard`（或 `openvpn`）在这台 Mac 上用对应的 App 打开配置文件。
@@ -381,6 +386,7 @@ cd vpn-sync
 | 订阅的分流模式 | 订阅的设置 | *服务器* → 订阅分流模式… | `sub routing`、`sub bypass` |
 | 设备自己的页面；所有页面上的留言和联系方式 | **订阅地址…** → 打开、拷贝链接、**留言…** | *设备* → 它自己的页面；*服务器* → 订阅 | `sub page`、`sub notice`、`sub contact` |
 | 为来访的人创建设备；自动清理访客 | 设备的 **…** 菜单里的**访客通行证…**；**工具 → 安全审计…** | *设备* → 设为访客通行证；*服务器* → 访客通行证自动清理… | `guest`、`guest-cleanup` |
+| 超额保护 | **流量** → 流量额度卡片 | *服务器* → 超额保护、开启超额保护… | `vpn-sync guard` |
 | 安全审计、安全加固 | **工具 → 安全审计…** | *服务器* → 安全检查… | `vpn-sync audit`、`audit --harden` |
 | 更新：服务器工具、Xray、sing-box，或全部一起 | “流量”标签页 → **维护** | *服务器* → 更新 | `vpn-sync update` |
 | 备份与恢复 | **设置 → 备份** | 备份；*服务器* → 备份 | `backup`、`backups`、`restore` |
@@ -431,7 +437,7 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具，`
 
 - **只连接你的服务器：** 使用固定主机密钥的 SSH。VPN Sync 没有账号，没有自己的服务器，也没有遥测。
 - **它还会连接：** 添加密钥后的 Lightsail，以及添加了令牌的 Hetzner、DigitalOcean 或 Vultr。没有给令牌的服务商，不会收到任何内容。服务器会向公共服务查询自己的 IP（checkip.amazonaws.com，其次是 ipify.org 或 no-ip.com），并从其开发者和 GitHub 下载你安装的软件。订阅使用 Let's Encrypt。Mac 大约每月从 GitHub 更新一次国家数据表。被你设为监视另一台服务器的服务器，每分钟会连接那台服务器的 SSH 端口（不发送任何内容），设有心跳的服务器每 5 分钟获取你给它的地址。开启动态 DNS 后，服务器会在 IP 变化时以及每天一次与它的提供商（DuckDNS 或 Cloudflare 的 API）通信，开启时还会向公共 DNS 解析器（Cloudflare 和 Google 的，经 HTTPS）询问域名是否指向它。开启 IPv6 后，服务器还会经 IPv6 向公共地址服务（api6.ipify.org，其次是 ipv6.icanhazip.com）询问自己的 IPv6 地址。
-- **更新的 VPN Sync：** Mac 应用打开时每天一次，向 GitHub 的公开发布列表（api.github.com）询问最新一版的编号，以便在有新版本时告诉你。除这个请求外不发送任何东西：没有账号，没有令牌，没有关于你或你的服务器的任何信息。**设置 → 通用 → 检查新版本**可以把它关掉：应用不再询问，它替你运行的命令也不再询问。在终端里，`vpn-sync version --latest` 和 `vpn-sync doctor` 在你运行时才询问；`doctor` 3 秒后放弃，无法询问时不显示任何内容。iPhone 应用从不询问。
+- **更新的 VPN Sync：** Mac 应用打开时每天一次，向 GitHub 的公开发布列表（api.github.com）询问最新一版的编号，以便在有新版本时告诉你。除这个请求外不发送任何东西：没有账号，没有令牌，没有关于你或你的服务器的任何信息。**设置 → 通用 → 检查新版本**可以把它关掉：应用不再询问，它替你运行的命令也不再询问。在终端里，`vpn-sync version --latest` 和 `vpn-sync doctor` 在你运行时才询问；`doctor` 3 秒后放弃，无法询问时不显示任何内容。Android、Windows 和 Linux 应用的做法相同：打开时每天询问一次，开关在**设置 → 检查新版本**；它的示例从不询问。iPhone 和 iPad 应用从不询问。
 - **国旗**来自这个离线数据表，不会在线查询任何设备地址。
 - **设备上的记录：** 出问题时（命令失败、连接被拒绝、备份没有做成），应用会向这台 Mac 或 iPhone 的系统日志写一行。服务器名称在那里标为私密，不会写入任何密钥、口令或地址。没有任何内容离开设备。在 Mac 上：`log show --last 1h --info --predicate 'subsystem == "local.vpn-sync"'`，或用“控制台”。在 iPhone 上：用线缆连接的 Mac 上的“控制台”，在搜索栏中输入 `subsystem:local.vpnsync.phone`。
 - **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥和各服务商的令牌保存在钥匙串，令牌通过输入交给 curl，从不出现在它的命令行里。在 Linux 上它们保存在桌面的钥匙环，没有钥匙环时保存在只有你能读的文件里（[在 Linux 上](#在-linux-上)）。从 Mac 应用导出给 iPhone 时，只有你勾选了（**包含 Lightsail 密钥**、**包含 Hetzner 令牌**等）才会带上 Lightsail 密钥或服务商的令牌；`vpn-sync iphone` 默认会带上已保存的，加 `--no-key` 则不带。在 iPhone 或 iPad 上保存在钥匙串，仅限该设备；Face ID 锁定的是应用，而不是钥匙串中的项目。

@@ -8,6 +8,8 @@ struct ServerUpkeep: Equatable {
         var id: String, name: String
         var installed: String?, latest: String?
         var newer: Bool
+        /// The newer one fixes a security hole this one has (server tools from 1.12.0 on say so).
+        var urgent = false
     }
     var reboot = false
     var security: Int?               // nil: the server can't say
@@ -15,15 +17,17 @@ struct ServerUpkeep: Equatable {
     var programs: [Program] = []
     /// Newer versions known; from the live stream, which doesn't name them.
     var updates = 0
+    /// How many of them fix a security hole.
+    var urgent = 0
     /// The version of the server's tools; "" when they're from before they said, nil when it wasn't asked.
     var tools: String?
     /// The server's memory and its swap, in bytes; nil when its tools don't say (before 1.3.0).
     var memory: Int64?, swap: Int64?
 
-    /// "UPKEEP <reboot> <security|-> <updates> <tools|->" in the live stream.
+    /// "UPKEEP <reboot> <security|-> <updates> <tools|-> <urgent>" in the live stream (the last from 1.12.0 on).
     static func live(_ f: [String]) -> ServerUpkeep? {
         guard f.first == "UPKEEP", f.count >= 4 else { return nil }
-        return ServerUpkeep(reboot: f[1] == "1", security: Int(f[2]), updates: Int(f[3]) ?? 0,
+        return ServerUpkeep(reboot: f[1] == "1", security: Int(f[2]), updates: Int(f[3]) ?? 0, urgent: f[safe: 5].flatMap { Int($0) } ?? 0,
                             tools: f[safe: 4].map { $0 == "-" ? "" : $0 } ?? "")
     }
     /// What "vpn-update status" or "check" prints; nil when there's none of it (older server tools).
@@ -39,11 +43,12 @@ struct ServerUpkeep: Equatable {
             case "UPTIME": u.uptime = v(1).flatMap { TimeInterval($0) }
             case "MEMORY": u.memory = v(1).flatMap { Int64($0) }; u.swap = f[safe: 2].flatMap { Int64($0) }
             case "UPDATE" where f.count >= 6:
-                u.programs.append(Program(id: f[1], name: f[2], installed: v(3), latest: v(4), newer: f[5] == "1")); seen = true
+                u.programs.append(Program(id: f[1], name: f[2], installed: v(3), latest: v(4), newer: f[5] == "1", urgent: f[5] == "1" && f[safe: 6] == "urgent")); seen = true
             default: break
             }
         }
         u.updates = u.programs.filter(\.newer).count
+        u.urgent = u.programs.filter(\.urgent).count
         return seen ? u : nil
     }
     /// What to show: the live stream's numbers when they came after the last reading, or else the reading's. The stream
@@ -68,9 +73,11 @@ struct ServerUpkeep: Equatable {
         return String(localized: "\(formatBytes(memory)) of memory and no swap: an update can use it all up, and the server stops answering.")
     }
     var wantsAttention: Bool { reboot || (security ?? 0) > 0 || updates > 0 || toolsState == .older }
-    /// "Restart needed, 3 security updates, 1 newer version"; nil when there's nothing to do.
+    /// "Urgent update, restart needed, 3 security updates, 1 newer version"; nil when there's nothing to do.
     var summary: String? {
         var p: [String] = []
+        if urgent > 0 { p.append(String(localized: "Urgent update")) }
+        let updates = updates - min(urgent, updates)
         if reboot { p.append(String(localized: "Restart needed")) }
         if let s = security, s > 0 { p.append(s == 1 ? String(localized: "1 security update") : String(localized: "\(s) security updates")) }
         if updates > 0 { p.append(updates == 1 ? String(localized: "1 newer version") : String(localized: "\(updates) newer versions")) }

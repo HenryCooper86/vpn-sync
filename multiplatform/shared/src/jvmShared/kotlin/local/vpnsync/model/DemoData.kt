@@ -126,7 +126,7 @@ object DemoData {
             out += listOf("SERVICE\treality\tactive\t$up", "ADDON\thysteria2\tvpn\tHysteria2", "SERVICE\thysteria2\tactive\t$up",
                 "ADDON\tadguard\tservice\tAdGuard Home", "SERVICE\tadguard\tactive\t$up")
         }
-        if (full) out.add("UPKEEP\t0\t2\t1\t${ServerTools.version}")
+        if (full) out.add("UPKEEP\t0\t2\t1\t${ServerTools.version}\t0")
         out.add("HEALTH\t${7 + ti % 9}\t${412 * 1_048_576L}\t${909 * 1_048_576L}\t${(7.4 * 1_073_741_824).toLong()}\t${(38.6 * 1_073_741_824).toLong()}\t0.14")
         val fileTime = ti - ti % 10
         out.add("OVPNTIME\t$fileTime")
@@ -296,7 +296,7 @@ object DemoData {
     /** vpn-reality sites: a few that do well and a few that don't, [current] among them. */
     fun coverSites(current: String): List<String> {
         val all = listOf(
-            "www.apple.com" to 14, "www.microsoft.com" to 21, "www.samsung.com" to 38, "www.amazon.com" to 55, "www.nvidia.com" to 71,
+            "www.asus.com" to 14, "www.microsoft.com" to 21, "www.samsung.com" to 38, "www.amazon.com" to 55, "www.nvidia.com" to 71,
         ).sortedBy { it.second }
         val bad = listOf("www.lovelive-anime.jp" to "tls13", "www.oracle.com" to "h2", "www.yahoo.co.jp" to "noanswer")
         return listOf("CURRENT\t$current") + all.map { "SITE\t${it.first}\tok\t${it.second}\t-" } +

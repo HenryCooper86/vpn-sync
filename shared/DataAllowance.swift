@@ -138,3 +138,53 @@ enum OverageGuard {
         stored.first == month ? Set(stored.dropFirst()) : []
     }
 }
+
+/// The overage guard on the server itself (vpn-usage guard, server tools 1.12.0): it counts what goes through the server's
+/// own network interface and pauses the devices at 95% of the allowance, with every Mac and phone switched off.
+struct ServerGuard: Equatable {
+    var on = false
+    var allowance: Int64 = 0
+    /// Only data out counts.
+    var outOnly = false
+    var used: Int64 = 0
+    /// The month it counts, in UTC ("2026-12").
+    var month: String?
+    /// When the provider's own number was last passed on to it.
+    var told: Date?
+    /// Devices it has paused this month.
+    var paused = 0
+    /// Devices it never pauses.
+    var kept: [String] = []
+
+    /// "GUARD on <allowance> <both|out> <used> <month> <told|0> <paused> <kept|->" or "GUARD off"; nil: no such line (older tools).
+    static func parse(_ out: String) -> ServerGuard? {
+        for line in out.split(separator: "\n").reversed() {
+            let f = line.components(separatedBy: "\t")
+            guard f[0] == "GUARD", f.count >= 2 else { continue }
+            guard f[1] == "on" else { return ServerGuard() }
+            guard f.count >= 9, let a = Int64(f[2]), let u = Int64(f[4]) else { return nil }
+            return ServerGuard(on: true, allowance: a, outOnly: f[3] == "out", used: u, month: f[5] == "-" ? nil : f[5],
+                               told: TimeInterval(f[6]).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil }, paused: Int(f[7]) ?? 0,
+                               kept: f[8] == "-" ? [] : f[8].split(separator: ",").map(String.init))
+        }
+        return nil
+    }
+    /// `vpn-sync guard NAME status --json`, which the Mac app asks. Messages before the JSON are skipped.
+    static func parseJSON(_ out: String) -> ServerGuard? {
+        guard let a = out.firstIndex(of: "{"), let b = out.lastIndex(of: "}"), a < b,
+              let o = try? JSONSerialization.jsonObject(with: Data(out[a...b].utf8)) as? [String: Any], let on = o["on"] as? Bool else { return nil }
+        guard on else { return ServerGuard() }
+        func n(_ k: String) -> Int64? { (o[k] as? NSNumber)?.int64Value }
+        return ServerGuard(on: true, allowance: n("allowance_bytes") ?? 0, outOnly: o["counts"] as? String == "out", used: n("used_bytes") ?? 0,
+                           month: o["month"] as? String, told: n("provider_read_at").map { Date(timeIntervalSince1970: TimeInterval($0)) },
+                           paused: Int(n("paused") ?? 0), kept: o["kept"] as? [String] ?? [])
+    }
+    /// "Never paused: mac, phone." or, with none kept, what that means.
+    var keptText: String {
+        kept.isEmpty ? String(localized: "No device is kept: it would pause all of them.") : String(localized: "Never paused: \(kept.sorted().joined(separator: listSep)).")
+    }
+    /// "It has paused 3 devices until the next month."; nil when none.
+    var pausedText: String? {
+        paused == 0 ? nil : paused == 1 ? String(localized: "It has paused 1 device until the next month.") : String(localized: "It has paused \(paused) devices until the next month.")
+    }
+}

@@ -88,6 +88,8 @@ class Store(
     /** Each address and port of a dial starts this long after the one before. */
     internal val stagger: Duration = Dialer.stagger,
     cloudTransport: CloudTransport? = null,
+    /** This app's version, which is what a release brings ([local.vpnsync.platform.AppInfo.version]; "" when unknown). */
+    internal val appVersion: () -> String = { local.vpnsync.platform.AppInfo.version },
 ) {
     /** The settings; the demo's are its own, in memory, so its made-up servers never touch the real ones. */
     internal val prefs: Prefs = if (demo) local.vpnsync.platform.MemoryPrefs() else platform.prefs
@@ -164,6 +166,21 @@ class Store(
         get() = _language
         set(v) { _language = v; Strings.language = v; prefs.setString("language", v.name) }
 
+    private var _checkNewVersions by mutableStateOf(prefs.bool("checkNewVersions") ?: true)
+    /** Ask GitHub once a day whether a newer VPN Sync is out (on until it's turned off; set it with setCheckNewVersions). */
+    var checkNewVersions: Boolean
+        get() = _checkNewVersions
+        internal set(v) { _checkNewVersions = v }
+    internal var newestSeen: String? by mutableStateOf(null)
+    internal var dismissedVersion: String? by mutableStateOf(null)
+    internal var versionLoop: Job? = null
+    /** The newest release's number when it is newer than this app and the switch is on, and wasn't dismissed; else null. */
+    val newVersion: String? get() {
+        val v = newestSeen
+        if (!checkNewVersions || demo || v == null || v == dismissedVersion) return null
+        return v.takeIf { local.vpnsync.model.VersionCheck.isNewer(it, appVersion()) }
+    }
+
     // MARK: hooks for the platform
 
     /** Whether a VPN is on (the platform knows; the live view words a timeout differently without one). */
@@ -204,6 +221,7 @@ class Store(
         globalRateUnit = _rateUnit
         Strings.language = _language
         Profiles.clear(profilesDir)          // what a killed app left
+        loadNewVersion()
         servers = if (demo) demoServers() else stored()
         locked = lockEnabled && servers.isNotEmpty() && !demo && platform.canLock
         for (s in servers) _live[s.name] = ServerLive(s.name, this)
@@ -470,6 +488,7 @@ class Store(
         promptOnActive = false
         for (l in _live.values) l.start()
         networkChanged()
+        keepVersionFresh()
     }
 
     /** The app went to the background (Android onStop): everything closes, profiles go, and it locks. */

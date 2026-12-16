@@ -429,6 +429,9 @@ ok "sites: no time for one that didn't answer" "$(grep -P '^SITE\t(down|slow)\.'
 ok "sites: the good ones are above the others" "$(grep '^SITE' <<< "$out" | cut -f3 | uniq | paste -sd,)" "ok,no"
 echo 0 > /run/peak; t0=$SECONDS; PATH=/run/fakebin:$PATH vpn-reality sites c1.example.com c2.example.com c3.example.com c4.example.com c5.example.com c6.example.com c7.example.com c8.example.com c9.example.com c10.example.com c11.example.com c12.example.com c13.example.com c14.example.com c15.example.com c16.example.com >/dev/null 2>&1
 ok "sites: no more than 8 at once, and still quick" "$(( $(cat /run/peak) <= 8 )),$(( $(cat /run/peak) >= 6 )),$(( SECONDS - t0 < 10 ))" "1,1,1"
+out=$(PATH=/run/fakebin:$PATH vpn-reality sites www.apple.com gateway.icloud.com a.example.com 2>&1)
+ok "sites: Apple's are never good ones" "$(awk -F'\t' '$1 == "SITE" {print $2 ":" $3 ":" $5}' <<< "$out" | sort -t: -k2,2r -k1,1 | paste -sd, -)" "a.example.com:ok:-,now.example.com:ok:-,gateway.icloud.com:no:apple,www.apple.com:no:apple"
+ok "sites: nor among the ones it tries by itself" "$(PATH=/run/fakebin:$PATH vpn-reality sites 2>&1 | grep -ciE 'apple|icloud')" 0
 many=$(for i in $(seq 31); do printf 'h%s.example.com ' $i; done); out=$(vpn-reality sites $many 2>&1); ok "sites: more than 30 are refused" "$?,$(grep -c 'at most 30' <<< "$out")" "1,1"
 out=$(vpn-reality sites 'not a host' 2>&1); ok "sites: a bad name is refused" "$?" 1
 rm -f /usr/local/etc/xray/vpn-sync-keys /usr/local/etc/xray/config.json; rm -rf /run/fakebin
@@ -566,6 +569,34 @@ ok "one read before it: said so" "$(vpn-audit --harden | awk -F'\t' '$3=="ssh_pa
 echo 'Include /etc/ssh/sshd_config.d/*.conf' > /etc/ssh/sshd_config; rm /etc/ssh/sshd_config.d/00-*; echo 'NoSuchWord yes' > /etc/ssh/sshd_config.d/10-x.conf
 ok "settings sshd won't take: none of ours" "$(vpn-audit --harden | awk -F'\t' '$3=="ssh_harden" {print $2}'),$(ls /etc/ssh/sshd_config.d | grep -c vpnsync)" "warn,0"
 rm -f /etc/ssh/sshd_config.d/10-x.conf /usr/local/bin/sshd
+# Reality's port and site, and the kernel's MPTCP
+cp -a /usr/local/etc/xray /run/xray.was; X=/usr/local/etc/xray; echo '"reality"' > $X/config.json; export VPNSYNC_MPTCP_SYSCTL=/run/mptcp; echo 1 > /run/mptcp; mv /usr/local/bin/ss /run/ss.was
+xver() { printf '#!/bin/sh\necho "Xray %s (Xray)"\n' "$1" | bin xray; }
+look() { vpn-audit | awk -F'\t' '$3 ~ /^(reality_|mptcp)/ {print $3 " " $2}' | paste -sd,; }
+printf 'port 8443\nsni www.icloud.com\npublic k\nshortid s\n' > $X/vpn-sync-keys; xver 26.10.21
+ok "Reality on 8443, like Apple, with an Xray that listens with MPTCP" "$(look)" "reality_port warn,reality_site warn,mptcp fail"
+printf 'port 443\nsni www.microsoft.com\npublic k\nshortid s\n' > $X/vpn-sync-keys; xver 26.10.31; ok "as it should be, but for the kernel" "$(look)" "reality_port ok,reality_site ok,mptcp warn"
+echo '#!/bin/sh' | bin sysctl; mkdir -p /etc/sysctl.d; vpn-audit --harden >/dev/null; printf '#!/bin/sh\necho 0 > /run/mptcp\n' | bin sysctl; echo 1 > /run/mptcp
+vpn-audit --harden >/dev/null; ok "--harden turns MPTCP off, now and from then on" "$(look | cut -d, -f3),$(grep -c '^net.mptcp.enabled = 0' /etc/sysctl.d/60-vpnsync-mptcp.conf)" "mptcp ok,1"
+xver 26.10.21; ok "an old Xray is no danger then" "$(look | cut -d, -f3)" "mptcp ok"
+# (a socket from before keeps MPTCP until its program is started again)
+cat > /run/listens <<'E'
+LISTEN 0 4096 *:443 *:* users:(("xray",pid=71,fd=3))
+LISTEN 0 4096 *:99 *:* users:(("other",pid=72,fd=3))
+E
+printf '#!/bin/sh\ncase "$1" in -HMlnp) cat /run/listens ;; *) exec /usr/bin/ss "$@" ;; esac\n' | bin ss; mkdir -p /run/p/71 /run/p/72; echo '0::/system.slice/xray.service' > /run/p/71/cgroup; echo '0::/system.slice/other.service' > /run/p/72/cgroup
+ok "what still listens with it is said" "$(vpn-audit | grep -P '\tmptcp\t' | cut -f2,4 | cut -d: -f1)" "fail	MPTCP is off in the kernel, but what was started before still listens with it (other, xray; CVE-2026-98432)"
+mv /usr/local/bin/systemctl /run/systemctl.was; printf '#!/bin/sh\necho "$*" >> /run/asked\nsed -i /xray/d /run/listens\n' | bin systemctl; : > /run/asked
+VPNSYNC_PROC=/run/p vpn-audit --harden > /run/o; ok "--harden starts ours again, and nothing else" "$(grep -c 'restart xray.service' /run/asked),$(grep -c other /run/asked),$(grep -c 'with it (other;' /run/o)" "1,0,1"
+mv /run/ss.was /usr/local/bin/ss; rm -rf /run/listens /run/p /run/asked /run/o; mv /run/systemctl.was /usr/local/bin/systemctl
+urgency() { ( set +u; . $L/common.sh; urgent "$1" "$2" && echo urgent || echo no ); }
+ok "which versions can't wait" "$(urgency xray 26.10.21),$(urgency xray 26.10.31),$(urgency xray 26.11.9),$(urgency xray 25.12.8),$(urgency xray ''),$(urgency xray -),$(urgency sing-box 1.0.0)" "urgent,no,no,urgent,no,no,no"
+rm -rf $X /etc/sysctl.d/60-vpnsync-mptcp.conf /usr/local/bin/sysctl /usr/local/bin/xray /run/mptcp; mv /run/xray.was $X; unset VPNSYNC_MPTCP_SYSCTL
+# the installer's ports: Reality takes TCP 443, and OpenVPN leaves it to it unless it's told otherwise
+ports() { bash -c "$(sed '/^# ---- 1\. packages/,$d' /repo/server/install.sh)"$'\n''echo "$ovpn_proto $ovpn_port,${reality_port:--}"' install "$@" 2>&1 | tail -1; }
+ok "without Reality OpenVPN is on TCP 443, as ever" "$(ports)" "tcp 443,-"
+ok "with it, on UDP 1194" "$(ports --reality)" "udp 1194,-"
+ok "what's said counts" "$(ports --reality --openvpn-proto tcp),$(ports --reality --openvpn-port 993),$(ports --reality --reality-port 8443),$(ports --openvpn-proto udp)" "tcp 443,-,tcp 993,-,tcp 443,8443,udp 1194,-"
 # automatic updates: what apt says, not whether its file is there
 echo '#!/bin/sh' | bin unattended-upgrade
 printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "0";\n' > /etc/apt/apt.conf.d/20auto-upgrades

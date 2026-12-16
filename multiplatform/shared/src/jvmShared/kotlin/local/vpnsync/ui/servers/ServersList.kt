@@ -92,6 +92,7 @@ fun ServersList(store: Store, selected: String?, onOpen: (String) -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         item("summary") { ServersSummary(store) }
+                        if (store.newVersion != null) item("newVersion") { NewVersionNote(store) }
                         val best = store.bestServer
                         if (best != null && store.servers.size >= 2) item("best") { BestRightNow(best) { onOpen(best.server) } }
                         items(store.servers, key = { it.name }) { s ->

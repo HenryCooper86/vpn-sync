@@ -119,6 +119,7 @@ turn_on() {
 	vpn-probe-info >/dev/null; vpn-probe-info iphone >/dev/null
 	printf 'ID=x\n' > /etc/vpn-sync.conf
 	# vpn-audit --harden's key-only SSH (and where an earlier one put it)
+	mkdir -p /etc/sysctl.d; echo 'net.mptcp.enabled = 0' > /etc/sysctl.d/60-vpnsync-mptcp.conf
 	mkdir -p /etc/ssh/sshd_config.d; echo 'PasswordAuthentication no' | tee /etc/ssh/sshd_config.d/00-vpnsync-hardening.conf > /etc/ssh/sshd_config.d/99-vpnsync-hardening.conf
 }
 # each device's data on the sing-box add-ons counted
@@ -134,7 +135,7 @@ left() {
 	for t in /var/lib/vpn-sync /var/lib/vpn-sync-sub /etc/vpn-sync/sub /etc/vpn-sync/ssh /etc/vpn-sync/notify.json /etc/vpn-sync.conf /run/vpn-sync-caps; do [ -e $t ] && echo "$t"; done
 	grep -ci probe /etc/wireguard/wg0.conf | grep -v '^0$'; [ -e /etc/wireguard/wg0.conf.vpnsync-probe.bak ] && echo bak
 	[ -e /etc/systemd/system/vpnsync-count.service ] && echo counter; [ -e $A/.count ] && echo counting
-	ls /etc/ssh/sshd_config.d 2>/dev/null | grep vpnsync
+	ls /etc/ssh/sshd_config.d /etc/sysctl.d 2>/dev/null | grep vpnsync
 	[ -e /run/ipt-chain ] && echo chain; [ -e /run/ipt-jump ] && echo jump; [ -e /run/tc-cap ] && echo cap
 	return 0
 }

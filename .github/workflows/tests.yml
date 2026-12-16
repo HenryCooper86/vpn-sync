@@ -65,7 +65,7 @@ jobs:
       # (the release build too, without its key: what it downloads is then in the cache that release.yml's job uses)
       - name: Tests, the Android app, the desktop app
         working-directory: multiplatform
-        run: ./gradlew --console=plain :shared:desktopTest :androidApp:assembleDebug :androidApp:assembleRelease :desktopApp:createDistributable
+        run: ../.github/gradle.sh :shared:desktopTest :androidApp:assembleDebug :androidApp:assembleRelease :desktopApp:createDistributable
 
   # The desktop app as people get it: the Windows .msi and the Linux .deb (and .rpm) built as the release builds
   # them, installed, and opened on the runner's screen (.github/desktop-smoke.sh). The pictures are the artifact.
@@ -93,8 +93,8 @@ jobs:
       - name: The installers
         working-directory: multiplatform
         run: |
-          if [ "$RUNNER_OS" = Windows ]; then ./gradlew --console=plain :desktopApp:packageMsi
-          else ./gradlew --console=plain :desktopApp:packageDeb :desktopApp:packageRpm :desktopApp:createDistributable; fi
+          if [ "$RUNNER_OS" = Windows ]; then ../.github/gradle.sh :desktopApp:packageMsi
+          else ../.github/gradle.sh :desktopApp:packageDeb :desktopApp:packageRpm :desktopApp:createDistributable; fi
       - name: Installed, and opened
         run: |
           out=multiplatform/desktopApp/build/compose/binaries/main

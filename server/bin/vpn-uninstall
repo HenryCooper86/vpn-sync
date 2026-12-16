@@ -29,6 +29,8 @@ POLICY="limits paused expiry people plimits pexpiry hours caps allow"      # *.t
 PROBES="VPNSYNC_PROBE VPNSYNC_PROBE_IPHONE"
 HARDENING="/etc/ssh/sshd_config.d/00-vpnsync-hardening.conf /etc/ssh/sshd_config.d/99-vpnsync-hardening.conf"     # (vpn-audit --harden)
 
+MPTCP_CONF=/etc/sysctl.d/60-vpnsync-mptcp.conf         # (vpn-audit --harden too: MPTCP off in the kernel)
+
 dry=0 addons=0
 for a in "$@"; do
 	case "$a" in
@@ -85,6 +87,7 @@ plan() {
 	[[ -z "$n" ]] || echo "  dynamic DNS: the profiles keep $n, and nothing moves it to a new IP any more"
 	[[ ! -f /etc/vpn-sync.conf ]] || echo "  its settings (/etc/vpn-sync.conf)"
 	[[ -z "$(hardening_files)" ]] || echo "  SSH's key-only setting from the security audit ($(hardening_files | paste -sd' ' -)): password login is as the server's own settings say"
+	[[ ! -f "$MPTCP_CONF" ]] || echo "  the security audit's setting that keeps MPTCP off ($MPTCP_CONF): it's as the system has it after the next restart"
 	if counting; then
 		if [[ $addons -eq 1 ]]; then echo "  the counter of each device's data on the sing-box add-ons"
 		else echo "  the counter of each device's data on the sing-box add-ons, and their API (they start again, for a moment)"; fi
@@ -111,7 +114,7 @@ plan() {
 lib_files() { local k; [[ -d "$LIB_DIR" ]] || return 0; k=$(keep_files); find "$LIB_DIR" -type f | while read -r f; do has_line "$f" "$k" || echo "$f"; done; }
 nothing_here() {
 	[[ -z "$(tools_here)$(units_here)$(lib_files)" && ! -d "$STATE" && ! -d /var/lib/vpn-sync-sub && ! -f /etc/vpn-sync.conf ]] && ! counting \
-		&& [[ -z "$(other_files)$(hardening_files)" ]] && ! ssh2_on && ! sub_here && [[ -z "$(probe_marks)" && ! -e "$WG_CONF.vpnsync-probe.bak" ]] \
+		&& [[ -z "$(other_files)$(hardening_files)" && ! -f "$MPTCP_CONF" ]] && ! ssh2_on && ! sub_here && [[ -z "$(probe_marks)" && ! -e "$WG_CONF.vpnsync-probe.bak" ]] \
 		&& { [[ $addons -eq 0 ]] || [[ -z "$(reality_name)$(addon_names)" ]]; }
 }
 
@@ -222,6 +225,8 @@ if [[ -n "$(hardening_files)" ]]; then
 	if sshd -t 2>/dev/null; then systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true; fi
 	say "  SSH's key-only setting from the security audit is gone"
 fi
+
+if [[ -f "$MPTCP_CONF" ]]; then rm -f "$MPTCP_CONF"; say "  the security audit's MPTCP setting is gone (it's as the system has it after the next restart)"; fi
 
 # its timers and settings
 for u in $UNITS; do rm -f "${SYSD:?}/$u"; done

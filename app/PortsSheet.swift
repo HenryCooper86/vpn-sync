@@ -139,7 +139,7 @@ struct ChangePortsSheet: View {
                         FormRow(label: "Second port", hint: "Every OpenVPN profile also gets this port, so a client can try it when the first one doesn't answer. Profiles from before keep working.") {
                             HStack {
                                 Toggle("", isOn: $fbOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                                    .onChange(of: fbOn) { if fbOn && fbPort.isEmpty { fbProto = ovpnProto == "tcp" ? "udp" : "tcp"; fbPort = fbProto == "udp" ? "1194" : "443" } }
+                                    .onChange(of: fbOn) { if fbOn && fbPort.isEmpty { fbProto = ovpnProto == "tcp" ? "udp" : "tcp"; fbPort = fbProto == "udp" ? "1194" : current("reality")?.port == 443 ? "8443" : "443" } }
                                 if fbOn {
                                     TextField("Port", text: $fbPort).textFieldStyle(.roundedBorder).frame(width: 90)
                                     Picker("", selection: $fbProto) { Text("TCP").tag("tcp"); Text("UDP").tag("udp") }
@@ -160,8 +160,8 @@ struct ChangePortsSheet: View {
                         if siteNow != nil {
                             FormRow(label: "Looks like", hint: "The site Reality looks like to a network. The server checks that it can be used (TLS 1.3 and HTTP/2).") {
                                 HStack {
-                                    TextField("www.microsoft.com", text: $site).textFieldStyle(.roundedBorder).frame(width: 220)
-                                    Button("Find a Better Site…") { finding = true }
+                                    TextField("www.microsoft.com", text: $site).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 220)
+                                    Button("Find a Better Site…") { finding = true }.fixedSize()
                                 }
                             }
                             FormRow(label: "XHTTP", hint: "A second Reality link for every device, over HTTP requests instead of one long connection, for networks that cut the first. It needs an app that knows XHTTP.") {
@@ -185,6 +185,13 @@ struct ChangePortsSheet: View {
                               : n == 1 ? String(localized: "1 device (\(names)) disconnects until it gets its new profile: VPN Sync updates the Desktop folder and OpenVPN Connect; phones and TVs need the new QR code or file.")
                               : String(localized: "\(n) devices (\(names)) disconnect until they get their new profile: VPN Sync updates the Desktop folder and OpenVPN Connect; phones and TVs need the new QR code or file."),
                               lucide: "circle-alert", size: 13)
+                    }
+                    if hasReality, let p = valid(realityPort), p != 443 {
+                        Label(String(localized: "Reality imitates an ordinary HTTPS site, and those are on TCP 443. On another port a server is blocked much more easily; move OpenVPN to UDP 1194 if it has TCP 443."),
+                              lucide: "shield-off", size: 13)
+                    }
+                    if siteNow != nil, CoverSite.isApple(siteTyped) {
+                        Label(String(localized: "Servers that look like one of Apple's sites are blocked much more easily. Find a Better Site… shows others."), lucide: "shield-off", size: 13)
                     }
                     if (ovpnChanged && current("openvpn")?.port == 443) || (wgChanged && current("wireguard")?.port == 443) {
                         Label(String(localized: "Port 443 is the one ordinary web traffic uses, which makes it harder to block. Moving away from it can make the VPN easier to block."),

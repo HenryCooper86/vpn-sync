@@ -5,7 +5,8 @@ import local.vpnsync.tr
 // What `vpn-reality sites` says: the site Reality is set to look like, and how each candidate did from the server.
 //   CURRENT <host>
 //   SITE <host> ok <ms> -
-//   SITE <host> no <ms|-> <why>        why: tls13 | h2 | cert | x25519 | noanswer
+//   SITE <host> no <ms|-> <why>        why: tls13 | h2 | cert | x25519 | noanswer, or apple (one of Apple's: it would work, and servers that look
+//                                  like them very easily get blocked)
 // (Tab separated, the good ones first. Same words as ios/VPNSyncPhone/Model/CoverSites.swift.)
 
 data class CoverSite(val host: String, val good: Boolean, val ms: Int?, val why: String) {
@@ -16,6 +17,7 @@ data class CoverSite(val host: String, val good: Boolean, val ms: Int?, val why:
         "cert" -> tr("Certificate not valid")
         "x25519" -> tr("No X25519 key exchange")
         "noanswer", "-", "" -> tr("No answer")
+        "apple" -> tr("Apple's sites get a server blocked")
         else -> why
     }
 }

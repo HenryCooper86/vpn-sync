@@ -89,7 +89,7 @@ run() {
 		install -m 644 /repo/server/lib/* /usr/local/lib/vpn-sync/; install -m 755 /repo/server/addons/*.sh /usr/local/lib/vpn-sync/addons/; install -m 755 /repo/server/bin/* /usr/local/sbin/
 		echo $IP > /var/lib/vpn-sync/endpoint; printf '[Interface]\nAddress = 10.66.0.1/24\nListenPort = 51820\n' > /etc/wireguard/wg0.conf
 		i=2; for n in phone tablet; do printf '# BEGIN_PEER %s\n[Peer]\nPublicKey = P%s\nAllowedIPs = 10.66.0.%s/32\n# END_PEER %s\n' \$n \$n \$i \$n >> /etc/wireguard/wg0.conf; printf '[Peer]\nEndpoint = $IP:51820\n' > /root/vpn-setup/\$n.conf; i=\$((i+1)); done; touch /root/vpn-setup/wireguard-install.sh"
-	s 'vpn-reality install' > "$tmp/o" 2>&1 || { cat "$tmp/o"; ok "installs" no yes; return; }
+	s 'vpn-reality install --port 8443' > "$tmp/o" 2>&1 || { cat "$tmp/o"; ok "installs" no yes; return; }
 	docker cp -q $T-srv:/usr/local/bin/xray "$tmp/xray"; docker cp -q "$tmp/xray" $T-cli:/usr/local/bin/xray
 
 	# ---- counted

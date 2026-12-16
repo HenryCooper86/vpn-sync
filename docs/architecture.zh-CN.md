@@ -72,8 +72,8 @@ flowchart LR
 **工具的输出**是一种简单的按行协议：每行一条记录，用制表符分隔，开头是一个大写单词。例如 `vpn-update status` 输出的内容里有
 
 ```
-TOOLS	1.11.0
-UPDATE	xray	Xray	26.11.9	26.11.9	0
+TOOLS	1.12.0
+UPDATE	xray	Xray	26.10.2	26.11.9	1	urgent
 ```
 
 `vpn-status` 持续输出 `SNAPSHOT`、`WG`、`OVPN`、`USAGE`、`LIMIT`、`PAUSED` 等行，并以 `END` 结束一份快照；`vpn-status --watch 3` 每 3 秒再发一份，实时视图用的就是它。每个工具的头部注释定义了它的各种行和退出码（64 用法错误，65 被拒绝，66 未安装，69 没有响应，70 失败，75 忙）。`shared/` 里的 Swift 解析器（`Snapshot.swift`、`UsageModel.swift`、`Report.swift`、`Upkeep.swift`）和它们对应的 Kotlin 版本读取这些输出。需要脚本处理时，命令也能输出 JSON（`--json`）。

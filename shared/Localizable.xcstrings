@@ -138,6 +138,16 @@
         }
       }
     },
+    "%@ %@, newest %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ %2$@，最新为 %3$@。"
+          }
+        }
+      }
+    },
     "%@ %@, not checked for a newer one": {
       "localizations": {
         "zh-Hans": {
@@ -3663,6 +3673,16 @@
         }
       }
     },
+    "A newer version fixes a security hole: update it now.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "较新的版本修复了一个安全漏洞：请立即更新。"
+          }
+        }
+      }
+    },
     "A page for whoever uses the device: today, this month, its limit and last day. The link opens the page, not the VPN.": {
       "localizations": {
         "zh-Hans": {
@@ -4744,6 +4764,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "外观"
+          }
+        }
+      }
+    },
+    "Apple's sites get a server blocked": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伪装成苹果的网站会让服务器被封锁"
           }
         }
       }
@@ -8487,6 +8517,16 @@
         }
       }
     },
+    "Fixes a security hole: update it now.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修复了一个安全漏洞：请立即更新。"
+          }
+        }
+      }
+    },
     "Flags show which country each device connects from. The lookup uses a local table (ip-location-db, public domain, updated daily upstream), so no address is sent anywhere. VPN Sync fetches a fresh copy automatically every month.": {
       "localizations": {
         "zh-Hans": {
@@ -9795,6 +9835,26 @@
         }
       }
     },
+    "It has paused %lld devices until the next month.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它已将 %lld 台设备暂停到下个月。"
+          }
+        }
+      }
+    },
+    "It has paused 1 device until the next month.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它已将 1 台设备暂停到下个月。"
+          }
+        }
+      }
+    },
     "It isn't marked as a guest pass, so cleaning up expired guests leaves it there.": {
       "localizations": {
         "zh-Hans": {
@@ -10287,6 +10347,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "每台服务器保留"
+          }
+        }
+      }
+    },
+    "Keep the Pinned Ones": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留已置顶的"
           }
         }
       }
@@ -11081,12 +11151,12 @@
         }
       }
     },
-    "Looks like a visit to an ordinary HTTPS site, which makes it hard to block. Uses Xray; every device gets a vless:// link and QR code for V2Box, Streisand, FoXray or Shadowrocket.": {
+    "Looks like a visit to an ordinary HTTPS site, which makes it hard to block. Uses Xray; every device gets a vless:// link and QR code for V2Box, Streisand, FoXray or Shadowrocket. It belongs on TCP 443: on another port a server is blocked much more easily.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "看起来像在访问普通的 HTTPS 网站，因此很难被封锁。使用 Xray；每台设备都会得到一个 vless:// 链接和二维码，可用于 V2Box、Streisand、FoXray 或 Shadowrocket。"
+            "value": "看起来像在访问普通的 HTTPS 网站，因此很难被封锁。使用 Xray；每台设备都会得到一个 vless:// 链接和二维码，可用于 V2Box、Streisand、FoXray 或 Shadowrocket。它应当用 TCP 443：用其他端口，服务器更容易被封锁。"
           }
         }
       }
@@ -11553,6 +11623,16 @@
         }
       }
     },
+    "Never paused: %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从不暂停：%@。"
+          }
+        }
+      }
+    },
     "New Address…": {
       "localizations": {
         "zh-Hans": {
@@ -11939,6 +12019,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "停止期间任何设备都无法连接。"
+          }
+        }
+      }
+    },
+    "No device is kept: it would pause all of them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有保留任何设备：它会暂停全部设备。"
           }
         }
       }
@@ -14048,12 +14138,12 @@
         }
       }
     },
-    "Pauses every device that isn't pinned, so pin your own first. They resume when the next month starts.": {
+    "Pauses every device that isn't pinned, so pin your own first. They resume when the next month starts. This works while this Mac is on; with the newest server tools the server does it by itself.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "会暂停所有未置顶的设备，所以请先置顶你自己的设备。下月开始时它们会恢复。"
+            "value": "会暂停所有未置顶的设备，所以请先置顶你自己的设备。下月开始时它们会恢复。这只在这台 Mac 开着时有效；服务器工具更新到最新后，由服务器自己完成。"
           }
         }
       }
@@ -14798,6 +14888,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reality"
+          }
+        }
+      }
+    },
+    "Reality imitates an ordinary HTTPS site, and those are on TCP 443. On another port a server is blocked much more easily; move OpenVPN to UDP 1194 if it has TCP 443.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reality 模仿普通的 HTTPS 网站，而这些网站都在 TCP 443 上。用其他端口，服务器更容易被封锁；如果 OpenVPN 占用了 TCP 443，请把它移到 UDP 1194。"
           }
         }
       }
@@ -17161,6 +17261,16 @@
         }
       }
     },
+    "Servers that look like one of Apple's sites are blocked much more easily. Find a Better Site… shows others.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伪装成苹果网站的服务器更容易被封锁。“查找更好的网站…”会列出其他网站。"
+          }
+        }
+      }
+    },
     "Service": {
       "localizations": {
         "zh-Hans": {
@@ -18674,26 +18784,6 @@
         }
       }
     },
-    "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. Open the same ports in the server's firewall.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "TCP 443 看起来像普通的 HTTPS 流量，能通过大多数网络；WireGuard 用 UDP 443 更快。请在服务器防火墙中开放同样的端口。"
-          }
-        }
-      }
-    },
-    "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. VPN Sync opens the ports in the %@ firewall (the key or token needs the port permissions; Settings → Cloud).": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "TCP 443 看起来像普通的 HTTPS 流量，能通过大多数网络；WireGuard 使用 UDP 443 更快。VPN Sync 会在 %@ 防火墙中放行这些端口（密钥或令牌需要端口相关的权限；设置 → 云服务）。"
-          }
-        }
-      }
-    },
     "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. VPN Sync opens the ports in the Lightsail firewall (the key needs the port permissions; Settings → Lightsail).": {
       "localizations": {
         "zh-Hans": {
@@ -19992,6 +20082,16 @@
         }
       }
     },
+    "The server does this by itself, also while this Mac is off. Pin your own devices first: pinned ones are never paused. The others resume when the next month starts.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器自己完成，这台 Mac 关机时也一样。请先置顶你自己的设备：置顶的设备从不暂停。其他设备在下月开始时恢复。"
+          }
+        }
+      }
+    },
     "The server fetches its package lists and installs the security updates that wait. Nothing else is upgraded and the server isn't rebooted. A service that gets an update may restart, so devices can drop for a few seconds. It can take a few minutes.": {
       "localizations": {
         "zh-Hans": {
@@ -20008,6 +20108,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "服务器会忘记这个地址。要再次开启，需要重新输入。"
+          }
+        }
+      }
+    },
+    "The server goes by the devices that were pinned when the guard was turned on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器以开启保护时已置顶的设备为准"
           }
         }
       }
@@ -20930,12 +21040,12 @@
         }
       }
     },
-    "This tightens the permissions on the server's secret files and turns off SSH password login, but only if a key login exists. Nothing else changes.": {
+    "This tightens the permissions on the server's secret files, turns off MPTCP in the kernel (no VPN here needs it; Reality and the add-ons may restart for a moment), and turns off SSH password login, but only if a key login exists. Nothing else changes.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这会收紧服务器上机密文件的权限，并关闭 SSH 密码登录，但仅在已有密钥登录时才会执行。其他内容不会改变。"
+            "value": "这会收紧服务器上机密文件的权限，在内核中关闭 MPTCP（这里没有 VPN 需要它；Reality 和附加组件可能会短暂重启），并关闭 SSH 密码登录，但只在已有密钥登录时才关闭。其他都不变。"
           }
         }
       }
@@ -22014,6 +22124,16 @@
         }
       }
     },
+    "Urgent update": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "紧急更新"
+          }
+        }
+      }
+    },
     "Usage": {
       "localizations": {
         "zh-Hans": {
@@ -22876,6 +22996,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "WireGuard 二维码（开启订阅即可生成一次性设置链接）。"
+          }
+        }
+      }
+    },
+    "WireGuard is the fastest. OpenVPN gets through most networks on TCP 443, as long as Reality doesn't need that port. Open the same ports in the server's firewall.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WireGuard 最快。OpenVPN 用 TCP 443 能通过大多数网络，前提是 Reality 不需要这个端口。请在服务器防火墙中开放同样的端口。"
+          }
+        }
+      }
+    },
+    "WireGuard is the fastest. OpenVPN gets through most networks on TCP 443, as long as Reality doesn't need that port. VPN Sync opens the ports in the %@ firewall (the key or token needs the port permissions; Settings → Cloud).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WireGuard 最快。OpenVPN 用 TCP 443 能通过大多数网络，前提是 Reality 不需要这个端口。VPN Sync 会在 %@ 防火墙中放行这些端口（密钥或令牌需要端口相关的权限；设置 → 云服务）。"
           }
         }
       }

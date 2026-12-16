@@ -20,7 +20,7 @@ struct UpkeepCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Label(u.summary ?? String(localized: "Nothing to update"), systemImage: u.wantsAttention ? "wrench.and.screwdriver.fill" : "wrench.and.screwdriver")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(u.wantsAttention ? Color.orange : .primary)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(u.urgent > 0 ? Color.red : u.wantsAttention ? .orange : .primary)
                     Spacer()
                     if extras.checking { ProgressView().controlSize(.small) }
                     else {
@@ -33,6 +33,7 @@ struct UpkeepCard: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(p.name).font(.subheadline)
                             Text(versions(p)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                            if p.urgent { Text("Fixes a security hole: update it now.").font(.caption).foregroundStyle(.red) }
                         }
                         Spacer()
                         if p.newer { Button("Update…") { updating = p }.buttonStyle(.bordered).controlSize(.small).disabled(busy != nil) }

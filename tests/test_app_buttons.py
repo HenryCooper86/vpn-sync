@@ -89,7 +89,7 @@ def press(binary, home, steps, wait=300, expected=()):
     env = dict(os.environ, HOME=home, VPNSYNC_HOME=home, VPNSYNC_PREVIEW="press", VPNSYNC_PREVIEW_PRESS=steps,
                VPNSYNC_PREVIEW_FILE=home + "/chosen.sh", VPNSYNC_PREVIEW_FOLDER=home + "/Chosen")
     err = open(home + "/app.err", "w")
-    p = subprocess.Popen([binary, "-selectedServer", "Tokyo", "-notify", "<false/>", "-limitAlerts", "<false/>", "-monitoring", "<true/>", "-AppleLanguages", "(en)"],
+    p = subprocess.Popen([binary, "-selectedServer", "Tokyo", "-notify", "<false/>", "-limitAlerts", "<false/>", "-monitoring", "<true/>", "-AppleLanguages", "(en)", "-ApplePersistenceIgnoreState", "YES"],
                          env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err, start_new_session=True)
     try:
         until = time.time() + wait
@@ -122,7 +122,7 @@ def quits(binary, home):
     cli = dict(os.environ, HOME=home, VPNSYNC_HOME=home, VPNSYNC_APP_DOMAIN=CLI_DOMAIN, VPNSYNC_LANG="en", VPN_SYNC_APP=os.path.dirname(os.path.dirname(os.path.dirname(binary))))
     ask = lambda *words: sh("/bin/bash", REPO + "/vpn-sync", "app", *words, env=cli).stdout.strip()
     with open(home + "/quit.err", "w") as err:
-        p = subprocess.Popen([binary, "-AppleLanguages", "(en)"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err, start_new_session=True)
+        p = subprocess.Popen([binary, "-AppleLanguages", "(en)", "-ApplePersistenceIgnoreState", "YES"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err, start_new_session=True)
         try:
             until = time.time() + 60
             while time.time() < until and p.poll() is None and "DONE\n" not in open(home + "/quit.err").read(): time.sleep(0.3)

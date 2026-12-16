@@ -72,7 +72,7 @@ internal fun UpkeepCard(store: Store, server: String, live: ServerLive, extras: 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             CardTitle(
                 "wrench.and.screwdriver", u.summary ?: tr("Nothing to update"),
-                tint = if (u.wantsAttention) p.warning else MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f),
+                tint = if (u.urgent > 0) p.danger else if (u.wantsAttention) p.warning else MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f),
             )
             if (extras.checking) Spinner()
             else TextButton({ scope.launch { extras.loadUpkeep(server, store, check = true) } }, contentPadding = PaddingValues(8.dp), modifier = Modifier.size(32.dp)) {
@@ -85,6 +85,7 @@ internal fun UpkeepCard(store: Store, server: String, live: ServerLive, extras: 
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(prog.name, fontSize = 15.sp)
                     Text(versions(prog), fontSize = 12.sp, color = secondaryColor)
+                    if (prog.urgent) Text(tr("Fixes a security hole: update it now."), fontSize = 12.sp, color = p.danger)
                 }
                 if (prog.newer) SmallButton(tr("Update…"), enabled = enabled) {
                     sheets.confirm(

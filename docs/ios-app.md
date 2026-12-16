@@ -144,8 +144,8 @@ iOS 17–18.
 
 ## iPad
 
-The same app (device family iPhone and iPad, all four orientations on the iPad, iPhone portrait
-only). `ServersView` picks by device: the iPhone keeps its NavigationStack (`ServersStack`), the
+The same app (device family iPhone and iPad, all four orientations on the iPad, the iPhone
+upright and on its side). `ServersView` picks by device: the iPhone keeps its NavigationStack (`ServersStack`), the
 iPad gets `ServersSplit`: the server cards in the sidebar, the server's page in the detail column
 (its own NavigationStack), and a "No server chosen" empty state until one is picked. The chosen
 server is kept (`chosenServer` in UserDefaults) and shown at the next launch; a server that was

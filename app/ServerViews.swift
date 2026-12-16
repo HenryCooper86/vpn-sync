@@ -58,7 +58,7 @@ func isValidServerName(_ s: String) -> Bool {
 }
 /// COMMANDS in vpn-sync: "vpn-sync status" can't also mean a server named status.
 let cliCommands: Set<String> = ["help", "version", "doctor", "audit", "guest", "guest-cleanup", "web", "completion", "prefs", "tui", "live", "events", "online", "reach", "iphone", "app", "traffic", "trends", "show", "history", "backups", "addon", "alerts", "backup", "restore", "sub", "reality", "speed", "probe-info", "report", "status", "watch", "ports", "update", "ssh-port", "rekey",
-                                "usage", "limits", "limit", "expire", "pause", "resume", "label", "person", "cap", "hours", "networks", "split",
+                                "usage", "limits", "limit", "expire", "pause", "resume", "guard", "label", "person", "cap", "hours", "networks", "split",
                                 "service", "aws", "cloud", "geo", "reboot", "server", "ddns", "ipv6"]
 func isValidHost(_ s: String) -> Bool {
     !s.isEmpty && s.count <= 253 && !s.hasPrefix("-") && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
@@ -154,7 +154,7 @@ extension Model {
 
     /// Drops what's held in memory about a server.
     private func forget(_ s: String) {
-        instanceStates[s] = nil; allowances[s] = nil; allowanceErrors[s] = nil; reach[s] = nil
+        instanceStates[s] = nil; allowances[s] = nil; allowanceErrors[s] = nil; guards[s] = nil; guardErrors[s] = nil; guardTooOld.remove(s); reach[s] = nil
         reachAlerted[s] = nil; reachDismissed[s] = nil; reachMisses[s] = nil; reachLastMiss[s] = nil; reachAlertTime[s] = nil
         usageByServer[s] = nil; usageEvents[s] = nil
         unreachableNotified.remove(s); unreachableAlertTime[s] = nil
@@ -738,7 +738,7 @@ struct InstallPanel: View {
     @State private var wgPort = "443"
     @State private var dns = 3
     @State private var installReality = false
-    @State private var realityPort = "8443"
+    @State private var realityPort = "443"
     @State private var client = "client"
     // ports of VPNs that are already installed (from the probe); changed after setup if edited
     @State private var curOVPNProto = "tcp"
@@ -910,8 +910,8 @@ struct InstallPanel: View {
                             TextField("client", text: $client).textFieldStyle(.roundedBorder).frame(width: 140)
                         }
                         Text(m.provider(name) != nil
-                             ? String(localized: "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. VPN Sync opens the ports in the \(m.providerLabel(name)) firewall (the key or token needs the port permissions; Settings → Cloud).")
-                             : String(localized: "TCP 443 looks like normal HTTPS traffic and gets through most networks; WireGuard on UDP 443 is faster. Open the same ports in the server's firewall."))
+                             ? String(localized: "WireGuard is the fastest. OpenVPN gets through most networks on TCP 443, as long as Reality doesn't need that port. VPN Sync opens the ports in the \(m.providerLabel(name)) firewall (the key or token needs the port permissions; Settings → Cloud).")
+                             : String(localized: "WireGuard is the fastest. OpenVPN gets through most networks on TCP 443, as long as Reality doesn't need that port. Open the same ports in the server's firewall."))
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(14)
@@ -926,13 +926,13 @@ struct InstallPanel: View {
             if probe["REALITY"] != nil && !hasReality {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Toggle("Also install VLESS + Reality", isOn: $installReality)
+                        Toggle("Also install VLESS + Reality", isOn: $installReality).onChange(of: installReality) { placeOpenVPN() }
                         if installReality {
                             Text("TCP").foregroundStyle(.secondary)
                             TextField("Port", text: $realityPort).textFieldStyle(.roundedBorder).frame(width: 80)
                         }
                     }
-                    Text("Looks like a visit to an ordinary HTTPS site, which makes it hard to block. Uses Xray; every device gets a vless:// link and QR code for V2Box, Streisand, FoXray or Shadowrocket.")
+                    Text("Looks like a visit to an ordinary HTTPS site, which makes it hard to block. Uses Xray; every device gets a vless:// link and QR code for V2Box, Streisand, FoXray or Shadowrocket. It belongs on TCP 443: on another port a server is blocked much more easily.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(14)
@@ -949,6 +949,15 @@ struct InstallPanel: View {
         }
     }
 
+    /// Reality belongs on TCP 443, so OpenVPN leaves it that port and takes UDP 1194, unless its port was typed. (When
+    /// an installed OpenVPN is on TCP 443, Reality goes to 8443 until that one is moved.)
+    private func placeOpenVPN() {
+        if hasOVPN {
+            if realityPort == "443" || realityPort == "8443" { realityPort = curOVPNProto == "tcp" && curOVPNPort == "443" ? "8443" : "443" }
+        } else if installReality, ovpnProto == "tcp", ovpnPort == "443" { ovpnProto = "udp"; ovpnPort = "1194" }
+        else if !installReality, ovpnProto == "udp", ovpnPort == "1194" { ovpnProto = "tcp"; ovpnPort = "443" }
+    }
+
     private func runProbe() async {
         phase = .probing; error = nil
         let (code, out) = await m.cli(["server", "probe", name], label: String(localized: "Checking \(name)…"))
@@ -960,6 +969,9 @@ struct InstallPanel: View {
         }
         if let o = probed("OPENVPN") { installOVPN = false; curOVPNProto = o.proto; curOVPNPort = o.port }
         if let w = probed("WIREGUARD") { installWG = false; curWGPort = w.port }
+        // a new server gets Reality too, unless it's unticked: it's what still gets through where the other two are blocked
+        if !hasOVPN, !hasWG, probe["REALITY"] == "none" { installReality = true }
+        placeOpenVPN()
         phase = .ready
     }
 

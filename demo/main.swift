@@ -121,7 +121,7 @@ case "reality":
     case "status": say("REALITY\ton\t8443\t\(site)")
     case "sites":
         // (made up: a few sites, the fastest first, one that isn't good, and the one now among them)
-        let list = [("www.apple.com", "ok", "38", "-"), ("www.microsoft.com", "ok", "52", "-"), ("addons.mozilla.org", "ok", "71", "-"),
+        let list = [("www.asus.com", "ok", "38", "-"), ("www.microsoft.com", "ok", "52", "-"), ("addons.mozilla.org", "ok", "71", "-"),
                     ("www.oracle.com", "no", "64", "h2"), ("www.lovelive-anime.jp", "no", "-", "noanswer")]
         if args.contains("--json") {
             let rows = list.map { "    {\"host\": \"\($0.0)\", \"ok\": \($0.1 == "ok"), \"ms\": \($0.2 == "-" ? "null" : $0.2), \"why\": \($0.3 == "-" ? "null" : "\"\($0.3)\""), \"current\": \($0.0 == site)}" }
@@ -255,6 +255,16 @@ case "cloud":
         for l in ["ALLOWANCE_GB=2048", "IN=640000000000", "OUT=760000000000", "RATE=2100000000", "MONTH_END=\(Int(end.timeIntervalSince1970))"] { say(l) }
     default: say("vpn-sync: the demo servers are all on Lightsail"); exit(1)
     }
+case "guard":
+    // the overage guard: off until it's turned on, and remembered
+    let guarding = securedMark("guard-" + (args.count > 1 ? args[1] : ""))
+    if args.count > 2 && args[2] == "on" { FileManager.default.createFile(atPath: guarding, contents: nil) }
+    if args.count > 2 && args[2] == "off" { try? FileManager.default.removeItem(atPath: guarding) }
+    let on = FileManager.default.fileExists(atPath: guarding)
+    if args.contains("--json") {
+        say(on ? "{\"name\": \"\(args[1])\", \"on\": true, \"allowance_bytes\": 2199023255552, \"counts\": \"both\", \"used_bytes\": 1400000000000, \"month\": \"2026-12\", \"provider_read_at\": \(Int(Date().timeIntervalSince1970)), \"paused\": 0, \"kept\": [\"macbook-pro\"]}"
+               : "{\"name\": \"\(args[1])\", \"on\": false, \"allowance_bytes\": null, \"counts\": null, \"used_bytes\": null, \"month\": null, \"provider_read_at\": null, \"paused\": 0, \"kept\": []}")
+    } else { say("The overage guard is \(on ? "on" : "off") on \(args[1]).") }
 case "audit":
     // Tools → Security Audit…: a server in good shape with one thing to look at
     guard let s = server(after: 1), DemoData.server(s) != nil else { exit(1) }
