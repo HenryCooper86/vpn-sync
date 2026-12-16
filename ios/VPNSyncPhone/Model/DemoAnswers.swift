@@ -10,21 +10,90 @@ enum DemoAnswers {
     private static var secured: Set<String> = []
     private static var coverSite: [String: String] = [:]          // server: the site Reality looks like
     private static var flip = false
+    private static var hardened: Set<String> = []                       // vpn-audit --harden was run here
+    private static var alerts: [String: (kind: String, beat: String?)] = [:]     // only what's shown: never an address or a token
+    private static var ddns: [String: (provider: String, name: String)] = [:]
+    private static var guards: [String: (allowance: Int64, counts: String, used: Int64, kept: [String])] = [:]
 
     /// Back to the start: what the made-up servers remember is for one visit.
     static func reset() {
         secondPort = ["Frankfurt": SSHPort.usual]; invites = [:]; updated = []; secured = []; coverSite = [:]; flip = false
+        hardened = []; alerts = [:]; ddns = [:]; guards = [:]
     }
 
-    static func run(_ name: String, _ command: String) -> CommandResult {
+    /// The server whose tools are made too old for the care that came with 1.12.0 (the others answer it).
+    static let oldTools = "Oregon"
+    /// The first server's backup, as the server would send it: a tar.gz that starts with its manifest (made up).
+    private static let backup = Data(base64Encoded: "H4sICKANImsC/3BsYWluLnRnegDt00EOgjAQQNGuOUUvAJnW0upxCNRAgoUAen4J7nQtRv1vM8nMcvIvVerOcV7UG8nKO7fN1fNcj14ZV1oXgrhtH0qxSovawXVeqklr9afqKVZLbLQV63Njc+OzmJpx6NKizelYlKYwIkXImnjr6qjHdkgxU/gRj7fO6qP9y0v/ByP0v4c29v1AzwAAAAAAAAAAAAAAAF/rDuUHlhsAKAAA")!
+
+    static func run(_ name: String, _ command: String, stdin: Data? = nil) -> CommandResult {
         var lines: [String] = []
+        if name == oldTools, let tool = ["vpn-audit", "vpn-notify", "vpn-ddns", "vpn-backup", "vpn-usage guard"].first(where: { command.contains($0) }) {
+            return CommandResult(code: tool == "vpn-usage guard" ? 64 : 127, stdout: Data(), stderr: tool == "vpn-usage guard" ? "usage: vpn-usage report | pause | resume" : "bash: \(tool): command not found")
+        }
         let ip = DemoData.server(name)?.ip ?? "198.51.100.1"
         /// The words after a tool's name, without their quotes.
         func words(_ tool: String) -> [String]? {
             guard let r = command.range(of: tool + " ") else { return nil }
             return command[r.upperBound...].split(separator: " ").map { String($0).replacingOccurrences(of: "'", with: "") }
         }
-        if command.contains("vpn-export-profiles --list") { lines = DemoData.deviceList(name) }
+        if command.contains("vpn-backup create") { return CommandResult(code: 0, stdout: backup, stderr: "") }
+        else if command.contains("vpn-audit") {
+            if command.contains("--harden") { hardened.insert(name) }
+            let fixed = hardened.contains(name)
+            lines = [fixed ? ("ok", "ssh_password", "SSH password login is disabled (key-only)") : ("warn", "ssh_password", "SSH password login is enabled — disable it for key-only access"),
+                     ("ok", "ssh_root", "SSH root login is restricted (key-only)"),
+                     ("ok", "fail2ban", "fail2ban active (14 SSH IPs banned total)"),
+                     ("warn", "auto_updates", "Automatic security updates are not enabled — install Security updates from Add-ons"),
+                     fixed ? ("ok", "file_perms", "VPN keys, tokens and passwords are readable only by root (or the service that needs them)")
+                           : ("fail", "file_perms", "Others can read secrets: /etc/vpn-sync/notify.json (644) /var/lib/vpn-sync/usage (755)"),
+                     ("ok", "key_age", "VPN keys age: 41d"),
+                     ("ok", "ports", "Public TCP listening ports: 22 443 8443"),
+                     ("ok", "reality_port", "Reality is on TCP 443"),
+                     ("ok", "reality_site", "Reality looks like www.microsoft.com"),
+                     fixed ? ("ok", "mptcp", "MPTCP is off in the kernel") : ("warn", "mptcp", "MPTCP is on in the kernel and no VPN needs it (CVE-2026-98432): hardening turns it off")]
+                .map { "AUDIT\t\($0.0)\t\($0.1)\t\($0.2)" }
+        }
+        else if let f = words("vpn-notify") {
+            let sent = Int(Date().timeIntervalSince1970) - 600
+            switch f.first {
+            case "set":
+                let d = (try? JSONSerialization.jsonObject(with: stdin ?? Data())) as? [String: Any]
+                alerts[name] = (d?["kind"] as? String ?? "webhook", alerts[name]?.beat)
+            case "off": alerts[name] = (kind: "", beat: alerts[name]?.beat)
+            case "heartbeat":
+                if f.count > 1, f[1] == "set" {
+                    let url = ((try? JSONSerialization.jsonObject(with: stdin ?? Data())) as? [String: Any])?["url"] as? String
+                    alerts[name] = (alerts[name]?.kind ?? "", url.flatMap { URL(string: $0)?.host } ?? "hc-ping.com")
+                } else { alerts[name] = (alerts[name]?.kind ?? "", nil) }
+            default: break
+            }
+            let a = alerts[name]
+            lines = [a?.kind.isEmpty == false ? "NOTIFY\ton\t\(a!.kind)\t\(name)\t\(sent)\t-" : "NOTIFY\toff"]
+            if let b = a?.beat { lines.append("HEARTBEAT\t\(b)\t\(sent)\t-") }
+        }
+        else if let f = words("vpn-ddns") {
+            switch f.first {
+            case "set": if f.count > 2 { ddns[name] = (f[1], f[2]) }
+            case "off": ddns[name] = nil
+            default: break
+            }
+            lines = [ddns[name].map { "DDNS\ton\t\($0.provider)\t\($0.name)\t\(ip)\t\(ip)\t\(Int(Date().timeIntervalSince1970))\t-" } ?? "DDNS\toff"]
+        }
+        else if let f = words("vpn-usage guard") {
+            let month = ServerGuard.usedArguments(0).split(separator: " ").last ?? ""
+            switch f.first {
+            case "on":
+                func value(_ k: String) -> String? { f.firstIndex(of: k).flatMap { f[safe: $0 + 1] } }
+                guards[name] = (Int64(value("--allowance") ?? "") ?? 0, value("--counts") ?? "both", Int64(value("--used") ?? "") ?? 0,
+                                (value("--keep") ?? "").split(separator: ",").map(String.init))
+            case "used": if let u = f[safe: 1].flatMap({ Int64($0) }), guards[name] != nil { guards[name]?.used = u }
+            case "off": guards[name] = nil
+            default: break
+            }
+            lines = [guards[name].map { "GUARD\ton\t\($0.allowance)\t\($0.counts)\t\($0.used)\t\(month)\t\(Int(Date().timeIntervalSince1970))\t0\t\($0.kept.isEmpty ? "-" : $0.kept.joined(separator: ","))" } ?? "GUARD\toff"]
+        }
+        else if command.contains("vpn-export-profiles --list") { lines = DemoData.deviceList(name) }
         else if command.contains("vpn-usage report") { lines = DemoData.usage(name) }
         else if let f = words("vpn-usage history") ?? (command.hasSuffix("vpn-usage history") ? [] : nil) { lines = DemoData.history(name, only: f) }
         else if let f = words("vpn-sub") {

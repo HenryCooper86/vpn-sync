@@ -29,6 +29,10 @@ final class Store: ObservableObject {
     /// The plan's data allowance per server, and why it couldn't be read.
     @Published var allowances: [String: DataAllowance] = [:]
     @Published var allowanceErrors: [String: String] = [:]
+    /// The overage guard on each server (vpn-usage guard), what it said when it couldn't be read, and where it's being changed.
+    @Published var guards: [String: ServerGuard] = [:]
+    @Published var guardNotes: [String: String] = [:]
+    @Published var guardChanging: Set<String> = []
 
     private var connections: [String: SSHConnection] = [:]
     private var connecting: [String: Task<SSHConnection, Error>] = [:]
@@ -196,7 +200,7 @@ final class Store: ObservableObject {
             let log = reachLog(old).file
             try? FileManager.default.moveItem(at: log, to: reachLog(new).file)
             try? FileManager.default.removeItem(at: log)
-            instances[old] = nil; allowances[old] = nil; allowanceErrors[old] = nil
+            instances[old] = nil; allowances[old] = nil; allowanceErrors[old] = nil; guards[old] = nil
         }
         servers = merged.servers
         save()
@@ -210,11 +214,11 @@ final class Store: ObservableObject {
         live[name]?.stop(); live[name] = nil
         disconnect(name)
         servers.removeAll { $0.name == name }
-        if demo { instances[name] = nil; allowances[name] = nil; allowanceErrors[name] = nil; return }     // nothing real to forget
+        if demo { instances[name] = nil; allowances[name] = nil; allowanceErrors[name] = nil; guards[name] = nil; return }     // nothing real to forget
         Keychain.deleteKey(for: name)
         for k in Self.perServer { prefs.removeObject(forKey: k + name) }
         try? FileManager.default.removeItem(at: reachLog(name).file)
-        instances[name] = nil; allowances[name] = nil; allowanceErrors[name] = nil
+        instances[name] = nil; allowances[name] = nil; allowanceErrors[name] = nil; guards[name] = nil
         if servers.isEmpty { removeLightsailKey(); for p in CloudProvider.withTokens { removeToken(p) } }
         save()
         serversChanged()
@@ -224,14 +228,14 @@ final class Store: ObservableObject {
     func removeLightsailKey() {
         let names = servers.filter { provider(of: $0.name) == .lightsail }.map(\.name)
         if !demo { Keychain.deleteAWS() }
-        for n in names { instances[n] = nil; allowances[n] = nil; allowanceErrors[n] = nil }
+        for n in names { instances[n] = nil; allowances[n] = nil; allowanceErrors[n] = nil; guards[n] = nil }
     }
 
     /// Forgets a provider's API token, and what it told about the servers on that provider.
     func removeToken(_ p: CloudProvider) {
         let names = servers.filter { provider(of: $0.name) == p }.map(\.name)
         if !demo { Keychain.deleteToken(for: p) }
-        for n in names { instances[n] = nil; allowances[n] = nil; allowanceErrors[n] = nil }
+        for n in names { instances[n] = nil; allowances[n] = nil; allowanceErrors[n] = nil; guards[n] = nil }
     }
 
     /// Whether this iPhone has the provider's token (the Lightsail key for Lightsail). Never reads it out loud.
@@ -415,7 +419,7 @@ final class Store: ObservableObject {
     /// run (a timeout, a reboot), running it again would do it twice.
     /// `root: false` for what needs no rights (a speed test shouldn't time sudo).
     func run(_ name: String, _ command: String, stdin: Data? = nil, timeout: Int = 120, root: Bool = true) async throws -> CommandResult {
-        if demo { return DemoAnswers.run(name, command) }
+        if demo { return DemoAnswers.run(name, command, stdin: stdin) }
         let line = root ? sudo(name) + command : command
         let c = try await toSend(name)
         do {
@@ -496,6 +500,7 @@ final class Store: ObservableObject {
         if demo {
             allowances[name] = DataAllowance(allowanceGB: 2048, inBytes: 640_000_000_000, outBytes: 760_000_000_000,
                                              rate: 2_100_000_000, monthEnd: DataAllowance.month().end)
+            await followGuard(name, allowances[name]!)
             return
         }
         let label = providerLabel(name)
@@ -518,7 +523,7 @@ final class Store: ObservableObject {
                 g.cancelAll()
                 return first
             }
-            if let a { allowances[name] = a }
+            if let a { allowances[name] = a; await followGuard(name, a) }
             else if isLightsail { allowanceErrors[name] = String(localized: "Lightsail didn't report a data allowance for the instance \(instance).") }
             else { allowanceErrors[name] = String(localized: "\(label) didn't report a data allowance for this server.") }
         } catch { allowanceErrors[name] = error.localizedDescription }
