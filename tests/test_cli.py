@@ -3305,6 +3305,64 @@ class Devices(Calls):
         self.ssh([["vpn-usage report", 0, "USAGEAT\t1\t2026-11-30\n"]]); rc, out = self.run_cli("person", "tokyo"); self.assertEqual(rc, 0); self.assertIn("no people yet", out)
 
 
+class GuestPass(Calls):
+    """guest-pass: the steps of the Mac app's Guest Pass, run one after the other, with stand-ins for the server"""
+    URL = "https://203.0.113.1:8446/p/" + "a_-B" * 10
+
+    def setUp(self):
+        super().setUp()
+        self.ok = [["vpn-add-client", 0, "ADDED=guest-1\n"], ["test -x", 0, ""], ["vpn-sub invite", 0, "made a page for guest-1\n" + self.URL + "\n"], ["vpn-usage", 0, "OK\n"]] + self.profiles({"guest-1": "x"})
+        self.ssh(self.ok)
+
+    def test_one_step_makes_it_all_and_says_where_it_is(self):
+        day = (datetime.date.today() + datetime.timedelta(days=7)).isoformat()
+        rc, out = self.run_cli("guest-pass", "tokyo"); self.assertEqual(rc, 0, out)
+        for line in ("guest pass guest-1 on tokyo: last day %s\n" % day, "  ok  the device\n", "  ok  the mark as a guest pass\n", "  ok  its last day, %s\n" % day, "  made a setup link, good for 24 hours\n",
+                     "Its profiles and QR codes are in %s/Desktop/tokyo-203.0.113.1:\n" % self.home, "  openvpn: OpenVPN/guest-1.ovpn\n", "  wireguard: WireGuard/guest-1.conf\n", "Setup link: " + self.URL + "\n"): self.assertIn(line, out)
+        cmds = self.cmds()
+        self.assertTrue(any(c.endswith("vpn-add-client  guest-1") for c in cmds), cmds); self.assertTrue(any("guest guest-1" in c for c in cmds), cmds)
+        self.assertTrue(any("vpn-usage expire guest-1 %s" % day in c for c in cmds)); self.assertTrue(any("vpn-sub invite guest-1 --hours 24" in c for c in cmds))
+        self.assertFalse(any("vpn-usage limit" in c or "vpn-usage cap" in c or "vpn-usage label" in c for c in cmds))
+        # the next one is the next name
+        os.makedirs(self.home + "/Desktop/tokyo-203.0.113.1/WireGuard", exist_ok=True)
+        rc, out = self.run_cli("guest-pass", "tokyo", "--days", "0"); self.assertIn("guest pass guest-2 on tokyo: last day %s\n" % datetime.date.today().isoformat(), out)
+
+    def test_a_limit_a_cap_and_a_label(self):
+        rc, out = self.run_cli("guest-pass", "tokyo", "guest-1", "--days", "3", "--limit", "5GB", "--cap", "20", "--label", "Alex's phone"); self.assertEqual(rc, 0, out)
+        cmds = self.cmds(); self.assertTrue(any("vpn-usage limit guest-1 --monthly 5GB --action pause" in c for c in cmds), cmds)
+        self.assertTrue(any("vpn-usage cap guest-1 --down 20 --up 20" in c for c in cmds)); labelled = [c for c in cmds if "vpn-usage label" in c]
+        self.assertEqual(self.words(labelled[0], "vpn-usage"), ["label", "guest-1", "Alex's phone"])
+        self.assertIn("  ok  its data limit, 5GB a month\n", out); self.assertIn("  ok  its speed cap, 20 Mbit/s\n", out)
+
+    def test_a_step_that_fails_says_what_was_done_and_what_is_left(self):
+        self.ssh([["vpn-usage expire", 1, "no\n"]] + self.ok)
+        rc, out = self.run_cli("guest-pass", "tokyo", "guest-1", "--limit", "5GB"); self.assertEqual(rc, 1, out)
+        day = (datetime.date.today() + datetime.timedelta(days=7)).isoformat()
+        self.assertIn("vpn-sync: the guest pass isn't finished: its last day, %s failed\n" % day, out); self.assertIn("  Done: the device; the mark as a guest pass\n", out)
+        self.assertIn("  Still to do, by hand:\n    vpn-sync expire tokyo guest-1 %s\n    vpn-sync limit tokyo guest-1 --monthly 5GB --action pause\n" % day, out)
+        self.assertIn("Nothing was undone. To take the device away: vpn-sync --remove guest-1 tokyo\n", out)
+        self.assertFalse(any("vpn-usage limit" in c or "vpn-remove-client" in c for c in self.cmds()))      # (and nothing after it was tried, nothing undone)
+        # the first step: nothing is known to have worked
+        self.ssh([["vpn-add-client", 1, "no\n"]] + self.ok[1:]); rc, out = self.run_cli("guest-pass", "tokyo", "guest-1"); self.assertEqual(rc, 1, out); self.assertIn("  Done: nothing that is known to have worked", out)
+        self.assertFalse(any("vpn-usage expire guest-1 " in c and not c.startswith("grep") for c in self.cmds()))       # (it never got to the last day)
+
+    def test_no_setup_link_without_subscriptions(self):
+        self.ssh([["vpn-sub invite", 1, "subscriptions are off\n"]] + self.ok); rc, out = self.run_cli("guest-pass", "tokyo", "guest-1"); self.assertEqual(rc, 0, out)
+        self.assertIn("  no setup link (it needs subscriptions: vpn-sync sub tokyo on --accept-tos)\n", out); self.assertNotIn("Setup link:", out)
+
+    def test_json(self):
+        doc = self.json_of("guest-pass", "tokyo", "guest-1", "--limit", "5GB", "--cap", "20", "--label", "Alex")
+        self.assertEqual((doc["server"], doc["device"], doc["monthly_limit"], doc["speed_cap_mbit"], doc["label"], doc["setup_link"], doc["error"]), ("tokyo", "guest-1", "5GB", 20.0, "Alex", self.URL, None))
+        self.assertEqual(sorted(p["id"] for p in doc["profiles"]), ["openvpn", "wireguard"]); self.assertTrue(doc["folder"].endswith("/Desktop/tokyo-203.0.113.1")); self.assertEqual(doc["done"][0], "the device")
+        self.ssh([["vpn-usage guest", 1, "no\n"]] + self.ok); code, out, err = self.run_cli("guest-pass", "tokyo", "guest-1", "--json", split=True)
+        self.assertEqual(code, 1); doc = json.loads(out); self.assertEqual(doc["done"], ["the device"]); self.assertIn("the mark as a guest pass failed", doc["error"])
+
+    def test_the_words_are_checked_first(self):
+        for args in ((), ("--days", "3"), ("nobody",), ("tokyo", "-x"), ("tokyo", "a b"), ("tokyo", "guest-1", "--days", "400"), ("tokyo", "guest-1", "--days", "x"), ("tokyo", "guest-1", "--limit", "lots"), ("tokyo", "guest-1", "--cap", "0"),
+                     ("tokyo", "guest-1", "--cap", "fast"), ("tokyo", "guest-1", "--label"), ("tokyo", "guest-1", "--label", "-x"), ("tokyo", "guest-1", "extra"), ("tokyo", "guest-1", "--nope"), ("tokyo", "x;touch ran")):
+            rc, out = self.run_cli("guest-pass", *args); self.assertEqual(rc, 1, args); self.assertEqual(self.cmds(), [], args)
+
+
 class Upkeep(Calls):
     def test_status_and_check(self):
         text = "REBOOT\t1\nSECURITY\t2\nUPTIME\t99\nUPDATE\txray\tXray\t26.1\t26.2\t1\nUPDATE\tsing-box\tsing-box\t1.1\t1.1\t0\n"
@@ -4350,7 +4408,7 @@ class Taken(CLI_):
         f, d = self.samples()
         word = {"<ADDRESS>": "203.0.113.9", "<DAY>": "2027-01-31", "<DEVICE>": "tv", "<FILE>": f, "<HOST>": "203.0.113.5", "<HOURS>": "1-5 07:00-22:00", "<ID>": "hysteria2",
                 "<IP>": "203.0.113.9", "<NAME>": "mine", "<NAMES>": "tv9", "<NEW>": "kyoto", "<OTHER_SERVER>": "osaka", "<PERSON>": "Alex", "<PORT>": "1194", "<TEXT>": "Desk", "<REGION>": "ap-northeast-1a", "<SIZE>": "nano_3_0",
-                "<VPN>": "openvpn", "SERVER": "tokyo", "DEVICE": "tv", "[FROM-TO]": "20000-30000", "[N]": "5", "[NAME_THERE]": "tv", "[PORT]": "1194", "[REASON]": "manual", "[SIZE]": "1GB",
+                "<VPN>": "openvpn", "SERVER": "tokyo", "DEVICE": "tv", "[FROM-TO]": "20000-30000", "[N]": "5", "[DEVICE]": "guest-3", "[NAME_THERE]": "tv", "[PORT]": "1194", "[REASON]": "manual", "[SIZE]": "1GB",
                 "[tcp|udp]": "udp", "[VPN]": "openvpn", "[DOMAIN]": "example.com"}
         value = {"SIZE": "1GB", "PORT": "1194", "NAME": "tv", "N": "3", "1-7": "1", "MBIT": "5", "FILE": f, "DIR": d, "HOST": "203.0.113.5", "SERVERS": "osaka", "SECONDS": "5",
                  "SERVER": "osaka", "IP": "10.0.0.5", "PORTS": "udp 9000", "REGION": "ap-northeast-1", "UNIT": "x.service", "URL": "https://example.com/x.sh", "USER": "ubuntu"}
@@ -4458,6 +4516,7 @@ class MacApp(unittest.TestCase):
     """The Mac app next to the command line: what one can do, the other can, or it's written here why not."""
     # A command the app never runs under its own name: what it has in its place (a pattern in its sources), or None and why.
     OTHERWISE = {
+        "guest-pass": (r"struct GuestPassSheet", "Guest Pass… in a device's … menu: its sheet runs the same steps, one command each (add, guest, expire, limit, label, sub invite)"),
         "tui": (r"exec '.*' tui", "Tools → Open Menus in Terminal starts it"),
         "app": (r'Button\("Quit"\) \{ NSApp\.terminate\(nil\) \}', "it is the app: its Quit, and Open VPN Sync in the menu bar"),
         "web": (r"struct MenuBarPanel", "localhost web dashboard for Linux/terminal users; Mac users have the native app"),
@@ -4474,6 +4533,9 @@ class MacApp(unittest.TestCase):
     # An option the app never passes: what it has in its place, or None and why.
     OPTIONS = {
         "--help": (r'runCLI\(\["help"\]', "Tools → Command Reference…"), "--version": (r"ServerTools\.version", "its own version, next to each server's"),
+        "--cap": (r'"--down", a\.down, "--up", a\.up', "a device's settings → Speed cap (the Guest Pass sheet has no field for it: the command sets it in the same step)"),
+        "--label": (r'\["label", server, device, ServerText\.clean', "the label field of the Guest Pass sheet"),
+        "--limit": (r"UsageLimit\(daily: 0, monthly: Int64\(capGB\)", "the Guest Pass sheet's monthly cap, in GB"),
         "--import": (r"func importOnThisMac", "a device's menu → Import … Profile on This Mac"),
         "--no-apps": (r'env\["VPNSYNC_NO_APPS"\]', "Settings → General"),
         "--no-snapshot": (r'env\["VPNSYNC_NO_SNAPSHOT"\]', "Settings → General"),

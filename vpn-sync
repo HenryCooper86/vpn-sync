@@ -388,6 +388,13 @@
 #   vpn-sync guest-cleanup SERVER status|off|N   auto-remove expired guest passes after N days
 #   vpn-sync guest <server> <device> [--clear]   mark a device as a guest pass (or not any more): guest-cleanup
 #                                         removes only the devices marked so
+#   vpn-sync guest-pass <server> [device] [--days N] [--limit SIZE] [--cap MBIT] [--label TEXT] [--json]
+#                                         a visitor in one step, as the Mac app's Guest Pass: makes the device (guest-1,
+#                                         guest-2… unless named), marks it as a guest pass, sets its last day (--days, 7
+#                                         until said; 0: today) and, if asked, a data limit a month that pauses it
+#                                         (--limit 5GB), a top speed (--cap, Mbit/s) and a label. Then it says where its
+#                                         profiles and QR codes are, with a setup link when subscriptions are on. A step
+#                                         that fails ends it, with what was done and what is left; nothing is undone
 #   vpn-sync sub SERVER routing china-direct|global|streaming|status   subscription routing preset
 #   vpn-sync sub SERVER bypass list|add DOMAIN|remove DOMAIN|clear     custom direct bypass domains
 #   vpn-sync web [--port N]               localhost-only (127.0.0.1) web dashboard (default 8765)
@@ -420,7 +427,7 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor audit guest-cleanup web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
+COMMANDS=" help version doctor audit guest-cleanup guest-pass web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
 PROVIDERS="hetzner digitalocean vultr"          # the clouds besides Lightsail (vpn-sync cloud)
 SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6 devinfo"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
@@ -6058,6 +6065,124 @@ guest_cleanup_cmd() {
 	[ -z "$OUT" ] || printf '%s\n' "$OUT"
 }
 
+# ---------------------------------------------------------------- one-step guest pass
+# What the Mac app's Guest Pass does: a device, marked as a guest pass (so guest-cleanup may remove it), with its last day, a
+# data limit that pauses it and a setup link when subscriptions are on; and where its profiles and QR codes are. Each step is
+# a command of its own, run in this order. When one fails the rest isn't run, what was done is said, and nothing is undone.
+
+# guest_where SERVER DEVICE: sets GP_DIR and GP_FILES ("id<TAB>file<TAB>qr" lines) from the profiles the last sync left
+guest_where() {
+	local ids=() files=() qrs=() d f id i n
+	GP_DIR="" GP_FILES=""
+	read_server "$1"
+	d="$S_DEST/$S_NAME-$S_LAST"
+	[ -n "$S_LAST" ] && [ -d "$d" ] || return 1
+	show_add openvpn "$d/OpenVPN/$2.ovpn" ""
+	show_add wireguard "$d/WireGuard/$2.conf" "$d/WireGuard/$2-wireguard-qr.png"
+	show_add reality "$d/Reality/$2.txt" "$d/Reality/$2-reality-qr.png"
+	for f in "$d"/Links/*/"$2".txt "$d"/Links/*/"$2".conf; do
+		[ -f "$f" ] || continue
+		id=${f%/*}; id=${id##*/}; show_add "$id" "$f" "${f%.*}-qr.png"
+	done
+	n=${#ids[@]}; GP_DIR="$d"
+	for ((i = 0; i < n; i++)); do GP_FILES="$GP_FILES${ids[$i]}	${files[$i]}	${qrs[$i]}"$'\n'; done
+	[ "$n" -gt 0 ]
+}
+
+# guest-pass SERVER [DEVICE] [--days N] [--limit SIZE] [--cap MBIT] [--label TEXT] [--json]
+guest_pass_cmd() {
+	local name="" dev="" days=7 limit="" cap="" label="" json=0 last link="" steps="" left a out rc id
+	local use="usage: vpn-sync guest-pass <server> [device] [--days N] [--limit SIZE] [--cap MBIT] [--label TEXT] [--json]"
+	[ $# -ge 1 ] && [[ "$1" != -* ]] || die "$use"
+	name="$1"; shift
+	case "${1:-}" in ""|-*) ;; *) dev="$1"; shift ;; esac
+	while [ $# -gt 0 ]; do
+		case "$1" in --days|--limit|--cap|--label) [ $# -ge 2 ] || die "$1 needs a value" ;; esac
+		case "$1" in
+			--days) days="$2"; [[ "$days" =~ ^[0-9]{1,3}$ ]] && days=$((10#$days)) && [ "$days" -le 365 ] || die "--days: 0 (today only) to 365"; shift ;;
+			--limit) limit="$2"; [[ "$limit" =~ $SIZE_RE ]] || die "--limit: a size like 5GB"; shift ;;
+			--cap) cap="$2"; [[ "$cap" =~ ^[0-9]{1,5}(\.[0-9]{1,3})?$ ]] && awk -v m="$cap" 'BEGIN { exit !(m >= 0.1 && m <= 10000) }' || die "--cap: 0.1 to 10000 Mbit/s"; shift ;;
+			--label) label=$(clean_text "--label" "$2") || exit 1; shift ;;
+			--json) json=1 ;;
+			-*) die "unknown option: $1" ;;
+			*) die "unexpected: $1 ($use)" ;;
+		esac
+		shift
+	done
+	read_server "$name"
+	if [ -z "$dev" ]; then
+		# (as the app: the first guest-1, guest-2… that no device of this server has)
+		local taken i; taken=$(completion_cmd devices "$name" 2>/dev/null | tr 'A-Z' 'a-z') || taken=""
+		for ((i = 1; i < 1000; i++)); do case $'\n'"$taken"$'\n' in *$'\n'"guest-$i"$'\n'*) ;; *) dev="guest-$i"; break ;; esac; done
+	fi
+	device_name "$dev"
+	last=$("$PYTHON" -I -c 'import datetime, sys; print(datetime.date.today() + datetime.timedelta(days=int(sys.argv[1])))' "$days")
+	if [ $json = 1 ]; then exec 3>&1 1>&2; fi
+	info "guest pass $dev on $name: last day $last${limit:+, at most $limit a month}${cap:+, at most $cap Mbit/s}${label:+, called $label}"
+	# the steps, each a command of its own, in this order
+	local plan="add mark expire" st what shown; local -a GP_W
+	[ -z "$limit" ] || plan="$plan limit"
+	[ -z "$cap" ] || plan="$plan cap"
+	[ -z "$label" ] || plan="$plan label"
+	for st in $plan; do
+		case $st in
+			add) what="the device"; GP_W=(--add "$dev" "$name") ;;
+			mark) what="the mark as a guest pass"; GP_W=(guest "$name" "$dev") ;;
+			expire) what="its last day, $last"; GP_W=(expire "$name" "$dev" "$last") ;;
+			limit) what="its data limit, $limit a month"; GP_W=(limit "$name" "$dev" --monthly "$limit" --action pause) ;;
+			cap) what="its speed cap, $cap Mbit/s"; GP_W=(cap "$name" "$dev" --down "$cap" --up "$cap") ;;
+			label) what="its label"; GP_W=(label "$name" "$dev" "$label") ;;
+		esac
+		rc=0; out=$("$0" ${GP_W[@]+"${GP_W[@]}"} 2>&1) || rc=$?
+		[ -z "$out" ] || printf '%s\n' "$out" | sed 's/^/    /'
+		if [ $rc -ne 0 ]; then
+			info "vpn-sync: the guest pass isn't finished: $what failed"
+			info "  Done: ${steps:-nothing that is known to have worked (vpn-sync show $name $dev says whether the device is there)}"
+			left=""
+			for a in $plan; do
+				[ -n "$left" ] || [ "$a" = "$st" ] || continue
+				case $a in
+					add) shown="--add $dev $name" ;; mark) shown="guest $name $dev" ;; expire) shown="expire $name $dev $last" ;;
+					limit) shown="limit $name $dev --monthly $limit --action pause" ;; cap) shown="cap $name $dev --down $cap --up $cap" ;; label) shown="label $name $dev $(rq "$label")" ;;
+				esac
+				left="$left
+    vpn-sync $shown"
+			done
+			info "  Still to do, by hand:$left"
+			info "  Nothing was undone. To take the device away: vpn-sync --remove $dev $name"
+			if [ $json = 1 ]; then guest_json "$name" "$dev" "$last" "$limit" "$cap" "$label" "" "$steps" "the guest pass stopped: $what failed" >&3; fi
+			exit 1
+		fi
+		steps="${steps}${steps:+; }$what"
+		info "  ok  $what"
+	done
+	# a setup link, when subscriptions are on: a page that sets the device up, good for 24 hours (the app makes it too)
+	rc=0; out=$("$0" sub "$name" invite "$dev" --hours 24 2>&1) || rc=$?
+	if [ $rc -eq 0 ]; then link=$(printf '%s\n' "$out" | tail -n 1); [[ "$link" =~ ^https://[^[:space:]]+$ ]] || link=""; fi
+	if [ -n "$link" ]; then info "  made a setup link, good for 24 hours"; else info "  no setup link (it needs subscriptions: vpn-sync sub $name on --accept-tos)"; fi
+	if guest_where "$name" "$dev"; then
+		info "Its profiles and QR codes are in $GP_DIR:"
+		while IFS=$'\t' read -r id out left; do
+			[ -n "$id" ] || continue
+			info "  $id: ${out#"$GP_DIR"/}${left:+ (QR code: ${left#"$GP_DIR"/})}"
+		done <<< "$GP_FILES"
+	else info "No profiles of $dev on this Mac yet: vpn-sync $name brings them"; fi
+	[ -z "$link" ] || info "Setup link: $link"
+	if [ $json = 1 ]; then guest_json "$name" "$dev" "$last" "$limit" "$cap" "$label" "$link" "$steps" "" >&3; fi
+	return 0
+}
+
+# guest_json SERVER DEVICE LAST LIMIT CAP LABEL LINK STEPS ERROR (GP_DIR and GP_FILES, from guest_where): the one document of guest-pass --json
+guest_json() {
+	printf '%s' "${GP_FILES:-}" | "$PYTHON" -I -c '
+import json, sys
+a = sys.argv[1:]
+files = [l.split("\t") for l in sys.stdin.read().splitlines() if l]
+print(json.dumps({"server": a[0], "device": a[1], "last_day": a[2], "monthly_limit": a[3] or None, "speed_cap_mbit": float(a[4]) if a[4] else None, "label": a[5] or None,
+                  "setup_link": a[6] or None, "folder": a[9] or None, "profiles": [{"id": f[0], "file": f[1], "qr": f[2] if len(f) > 2 and f[2] else None} for f in files],
+                  "done": [s for s in a[7].split("; ") if s], "error": a[8] or None}, indent=2))' "$@" "${GP_DIR:-}"
+}
+
 web_cmd() {
 	local port=8765
 	while [ $# -gt 0 ]; do
@@ -6165,7 +6290,7 @@ _vpn_sync_bash() {
 	local servers
 	servers=$(VPNSYNC_NESTED=1 vpn-sync server list 2>/dev/null </dev/null | cut -f1)
 	if [ "$COMP_CWORD" -eq 1 ]; then
-		local cmds="tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor audit guest-cleanup web completion version help --check --ip --add --remove --no-apps --help --version"
+		local cmds="tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor audit guest-cleanup guest-pass web completion version help --check --ip --add --remove --no-apps --help --version"
 		COMPREPLY=( $(compgen -W "$servers $cmds" -- "$cur") )
 		return
 	fi
@@ -6227,6 +6352,9 @@ _vpn_sync_bash() {
 			COMPREPLY=( $(compgen -W "$devs" -- "$cur") )
 		fi ;;
 	online|doctor|usage|limits) COMPREPLY=( $(compgen -W "$servers --json" -- "$cur") ) ;;
+	guest-pass)
+		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "$servers" -- "$cur") )
+		else COMPREPLY=( $(compgen -W "--days --limit --cap --label --json" -- "$cur") ); fi ;;
 	*)
 		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "$servers" -- "$cur") )
 		elif [ "$COMP_CWORD" -eq 3 ]; then
@@ -6274,7 +6402,7 @@ _vpn_sync() {
 		compadd -a servers
 		compadd -- tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report \
 			rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server \
-			doctor audit guest-cleanup web completion version help --check --ip --add --remove --no-apps --help --version
+			doctor audit guest-cleanup guest-pass web completion version help --check --ip --add --remove --no-apps --help --version
 		return
 	fi
 	case $cmd in
@@ -6362,6 +6490,7 @@ _vpn_sync() {
 		rekey|split|resume) (( CURRENT == 4 )) && _vpn_sync_devices $a ;;
 		pause) if (( CURRENT == 4 )); then _vpn_sync_devices $a; elif (( CURRENT == 5 )); then compadd -- --until-next-month; fi ;;
 		guest) if (( CURRENT == 4 )); then _vpn_sync_devices $a; elif (( CURRENT == 5 )); then compadd -- --clear; fi ;;
+		guest-pass) (( CURRENT >= 4 )) && compadd -- --days --limit --cap --label --json ;;
 		limit) if (( CURRENT == 4 )); then _vpn_sync_devices $a; else compadd -- --daily --monthly --action --clear; fi ;;
 		expire) if (( CURRENT == 4 )); then _vpn_sync_devices $a; else compadd never 30d; fi ;;
 		label|cap|hours)
@@ -8349,6 +8478,7 @@ menu_devices() {
 		S "A device that is not listed…" "" 'if tui_ask "The name of the device" && [[ "$REPLY" =~ $NAME_RE ]]; then DEV=$REPLY; tui_menu menu_device; fi'
 	fi
 	H "Change"
+	E "New guest pass…" "a visitor in one step: the device, its last day, and if you like a limit and a speed cap; then where its profiles and QR codes are" 'guest-pass "$SRV"; maybe DEVICE "Its name: letters, digits, - and _, up to 15. Empty: guest-1, guest-2 and so on"; opt --days N "How many days from today is its last day? 0 is today. Empty: 7"; opt --limit SIZE "The most it uses in a month, like 5GB; it is paused there. Empty: none"; opt --cap MBIT "Its top speed in Mbit/s. Empty: none"; opt --label TEXT "What to call it. Empty: nothing"'
 	E "Add devices…" "on every VPN at once; then syncs" '--add; arg NAMES "Their names, with commas between them: letters, digits, - and _, up to 15"; lit "$SRV"'
 	E "Remove devices…" "revokes them on every VPN; then syncs" '--remove; arg NAMES "Their names, with commas between them"; lit "$SRV"; sure "Remove them from $SRV? Their profiles stop working."'
 }
@@ -9194,6 +9324,13 @@ tui_zh() {
 	'Limits in the menu bar item?') REPLY='在菜单栏图标里显示限额吗？' ;;
 	'Live monitoring in the app…') REPLY='App 的实时监控…' ;;
 	'Live monitoring?') REPLY='要实时监控吗？' ;;
+	'New guest pass…') REPLY='新建访客通行证…' ;;
+	'a visitor in one step: the device, its last day, and if you like a limit and a speed cap; then where its profiles and QR codes are') REPLY='一步为访客开通：设备、最后一天，还可以加上流量上限和限速；然后告诉你它的配置文件和二维码在哪里' ;;
+	'Its name: letters, digits, - and _, up to 15. Empty: guest-1, guest-2 and so on') REPLY='它的名字：字母、数字、- 和 _，最多 15 个。留空：guest-1、guest-2 依次取用' ;;
+	'How many days from today is its last day? 0 is today. Empty: 7') REPLY='最后一天是从今天起第几天？0 表示今天。留空：7' ;;
+	'The most it uses in a month, like 5GB; it is paused there. Empty: none') REPLY='一个月最多用多少，如 5GB；用到这里就暂停。留空：不限' ;;
+	'Its top speed in Mbit/s. Empty: none') REPLY='它的最高速度，单位 Mbit/s。留空：不限' ;;
+	'What to call it. Empty: nothing') REPLY='叫它什么。留空：不叫什么' ;;
 	'Make a server') REPLY='创建云服务器' ;;
 	'at Hetzner, DigitalOcean, Vultr or Lightsail: regions, sizes with their prices, and the server itself') REPLY='在 Hetzner、DigitalOcean、Vultr 或 Lightsail：地区、带价格的规格，以及服务器本身' ;;
 	'It costs money: the plan and its monthly price are shown first, and you are asked before anything is made.') REPLY='这要花钱：先显示方案和每月价格，创建之前会先征求你的同意。' ;;
@@ -9266,6 +9403,7 @@ case "${1:-}" in
 	doctor) shift; doctor_cmd "$@"; exit ;;
 	audit) shift; audit_cmd "$@"; exit ;;
 	guest-cleanup) shift; guest_cleanup_cmd "$@"; exit ;;
+	guest-pass) shift; guest_pass_cmd "$@"; exit ;;
 	web) shift; web_cmd "$@"; exit ;;
 	tui) shift; tui_cmd "$@"; exit ;;
 	prefs) shift; prefs_cmd "$@"; exit ;;
