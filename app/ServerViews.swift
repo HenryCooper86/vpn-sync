@@ -977,7 +977,9 @@ struct InstallPanel: View {
 
     private func install() async {
         phase = .installing
-        var args = ["server", "install", name, "--dns", String(dns), "--client", client]
+        var args = ["server", "install", name]
+        // (both only for a VPN that is installed now: the server keeps the DNS it has)
+        if (!hasOVPN && installOVPN) || (!hasWG && installWG) { args += ["--dns", String(dns), "--client", client] }
         if !hasOVPN {
             if installOVPN { args += ["--openvpn-proto", ovpnProto, "--openvpn-port", ovpnPort] } else { args.append("--no-openvpn") }
         }

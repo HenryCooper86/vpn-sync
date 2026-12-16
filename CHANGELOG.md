@@ -14,7 +14,7 @@ New:
   one step; `vpn-sync overview` and `vpn-sync best` show all servers and the one to use now; `vpn-sync idle` stops cloud
   servers nobody uses, also by a timer.
 
-The server tools have the same number and are otherwise those of 1.12.0.
+The server tools are those of 1.12.0 with a new number: a server that has 1.12.0 doesn't need the update it's offered.
 
 ## 1.12.0 (16 December 2026)
 

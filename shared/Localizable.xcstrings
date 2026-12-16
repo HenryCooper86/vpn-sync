@@ -1188,6 +1188,16 @@
         }
       }
     },
+    "%@ is still busy with the last change. Try again in a moment.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 仍在处理上一次更改。请稍后再试。"
+          }
+        }
+      }
+    },
     "%@ is still stopping. Start it when it has stopped (Power → Start Server).": {
       "localizations": {
         "zh-Hans": {

@@ -60,8 +60,7 @@
 - 它会询问最后一天（今天、3 天、7 天或 30 天），以及你需要的话，每月的流量上限（5 到 50 GB，达到后设备暂停）。设备名为 `guest-1`、`guest-2`，依此类推。
 - 它会给出一个一次性设置链接和二维码，24 小时内有效。没有订阅时，改为显示 WireGuard 二维码。
 - **自动清理访客**（**工具 → 安全审计…**，或 `vpn-sync guest-cleanup <server> status|off|DAYS`）：访客在最后一天过后若干天被删除（应用里可选 3、7 或 30 天）。默认关闭。只有以访客通行证创建的设备才会被删除，你自己起名为 `guest-…` 的设备绝不会。手动创建的设备可以用 `vpn-sync guest <server> <device>` 标记；`--clear` 取消标记。
-- **在命令行里，**`vpn-sync idle [status] | set off|2|4|8|24 | keep [server on|off] | check | watch | auto on|off|status    idle auto-stop
-vpn-sync guest-pass <server> [device] [--days N] [--limit SIZE] [--cap MBIT] [--label TEXT]` 一步完成：创建设备（不指定名字就叫 `guest-1`、`guest-2`……），把它标记为访客通行证，设置最后一天（默认从今天起 7 天，`--days` 可改，`--days 0` 表示今天），并按需设置每月流量上限（达到后暂停，`--limit 5GB`）、最高速度（`--cap 20`，单位 Mbit/s）和标签。随后告诉你配置文件和二维码在哪里；开启了订阅时还会给出设置链接。某一步失败时，它会说明已完成的部分和需要手动完成的命令，不会撤销任何东西。`--json` 以一份文档输出。
+- **在命令行里**，`vpn-sync guest-pass <server> [device] [--days N] [--limit SIZE] [--cap MBIT] [--label TEXT]` 一步完成：创建设备（不指定名字就叫 `guest-1`、`guest-2`……），把它标记为访客通行证，设置最后一天（默认从今天起 7 天，`--days` 可改，`--days 0` 表示今天），并按需设置每月流量上限（达到后暂停，`--limit 5GB`）、最高速度（`--cap 20`，单位 Mbit/s）和标签。随后告诉你配置文件和二维码在哪里；开启了订阅时还会给出设置链接。某一步失败时，它会说明已完成的部分和需要手动完成的命令，不会撤销任何东西。`--json` 以一份文档输出。
 
 ### 安全审计
 
@@ -212,7 +211,7 @@ vpn-sync cloud create hetzner tokyo2 --region fsn1 --size cx22 --install     mak
 
 ### 命令行里的空闲自动关机
 
-`vpn-sync idle` 是应用里**空闲自动关机**的终端或定时任务版本，规则和设置都相同：`vpn-sync idle set 4` 保存的设置就是应用概览里显示的，反过来也一样。
+`vpn-sync idle` 是应用里**空闲自动关机**的终端或定时任务版本，设置相同：`vpn-sync idle set 4` 保存的设置就是应用概览里显示的，反过来也一样。
 
 ```
 vpn-sync idle                          the setting, the timer, and each server's clock
@@ -226,8 +225,8 @@ vpn-sync idle keep tokyo on            never stop this one (the app never stops 
 
 - 停止服务器用 `cloud stop --keep-ports`（Lightsail 上是 `aws stop --keep-ports`）：VPN 端口保持开放，所以再启动就一切恢复。和应用里一样，它不会省钱。
 - 每次 `idle check` 对每台服务器看一次。只有彼此相隔不超过 10 分钟的检查才连续计时，所以睡眠一夜、断线或定时器没有运行，都会让计时重新开始。一台服务器的第一次检查只是开始计时。
-- 有设备在线、两次检查之间的流量超过每秒 10,000 字节，或它统计的用量增加了，都算在使用。流量计数器回退也算使用。
-- 它绝不会停止：在保留名单上的服务器；其他服务器经由它连接的服务器；这里没有保存云令牌或密钥的服务器；无法通过 SSH 读取的服务器；没有流量计数器的服务器（没有 `vnstat` 就看不到使用情况）；以及你唯一的一台服务器。被另一台用 `alerts` 监视的服务器停止后，那一台会提醒说它不再应答。
+- 有设备通过 OpenVPN 或 WireGuard 在线、它统计的用量增加了，或自上次检查以来经过它的流量超过 300,000 字节，都算在使用。流量计数器回退也算使用。如果 Reality 或附加组件没有统计用量，已连接但几乎没有流量的设备就和没人使用分不清：请保留这样的服务器（`idle keep`），或开启用量统计。
+- 它绝不会停止：在保留名单上的服务器；其他服务器经由它连接的服务器；这里没有保存云令牌或密钥的服务器；无法通过 SSH 读取的服务器；没有流量计数器或计数器停住不动的服务器（没有 `vnstat` 就看不到使用情况）；以及你唯一的一台服务器。被另一台用 `alerts` 监视的服务器停止后，那一台会提醒说它不再应答。
 - `--json` 输出每台服务器的处理结果。`--hours N` 用保存值之外的时限检查；没有设置小时数时，`idle check` 什么也不做。停止失败会说明，以状态 1 结束，并在下一次检查时重试。
 - `auto on` 在 Mac 上是 LaunchAgent，在 Linux 上是 systemd 用户定时器；没有用户管理器时，会打印做同样事情的那一行 crontab。它的输出记录在 `~/.config/vpn-sync/idle.log`。
 
@@ -328,6 +327,7 @@ vpn-sync cloud regions <provider> [--json]    the regions to make a server in
 vpn-sync cloud sizes <provider> [--region R] [--json]    the sizes with their monthly prices
 vpn-sync cloud create <provider> <name> --region R --size S [--dry-run] [--install] [--yes] [--json]    make a billed server
 vpn-sync overview [server...] [--no-reach] [--no-allowance] [--json]    all servers in one list
+vpn-sync idle [status] | set off|2|4|8|24 | keep [server on|off] | check | watch | auto on|off|status    idle auto-stop
 vpn-sync best [server...] [--json]         the server to use right now
 vpn-sync cloud list | policy <provider>    the servers a token reaches; what it needs
 vpn-sync cloud state | stop | start | restart | allowance | snapshot | snapshots | firewall <server>

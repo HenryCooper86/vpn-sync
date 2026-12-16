@@ -40,6 +40,14 @@ final class ServerCare: ObservableObject {
             findings = list; auditNote = nil
             return nil
         } catch {
+            // with its answer lost, the hardening may be done all the same: the list is read again, so that it says what is
+            if harden, answerLost(error), !Task.isCancelled {
+                await store.waitForTools(server, seconds: 60)
+                if let out = try? await store.newTool(server, "vpn-audit", "", timeout: 180) {
+                    let list = SecurityAudit.parse(out)
+                    if !list.isEmpty { findings = list }
+                }
+            }
             if !Task.isCancelled { auditNote = error.localizedDescription }
             return error.localizedDescription
         }
@@ -60,7 +68,11 @@ final class ServerCare: ObservableObject {
             return (String(localized: "That isn't enough to set alerts up."), false)
         }
         do { _ = try await store.newTool(server, "vpn-notify", "set", stdin: input, timeout: 60) }
-        catch { return (error.localizedDescription, false) }
+        catch {
+            // (the answer lost: they may be set up all the same, and the server says so)
+            await loadAlerts(server, store)
+            guard answerLost(error), alertsNote == nil, alerts?.kind == kind.rawValue else { return (error.localizedDescription, false) }
+        }
         await loadAlerts(server, store)
         return await testAlerts(server, store)
     }
@@ -170,13 +182,17 @@ extension Store {
 
     /// On, with the allowance as it was read and the devices to keep (the others are paused at 95%), or off. nil: done; else what went wrong.
     func setGuard(_ s: String, keep: [String]?) async -> String? {
-        guard !guardChanging.contains(s) else { return nil }
+        // an old reading is behind what the server has counted: read it again first
+        if keep != nil, let a = allowances[s], Date().timeIntervalSince(a.updated) > ServerGuard.readingIsOld { await refreshAllowance(s) }
+        // a reading may just be told to the server: after that, and never "done" without having asked
+        for _ in 0..<600 where guardChanging.contains(s) { try? await Task.sleep(nanoseconds: 200_000_000) }
+        guard !guardChanging.contains(s) else { return String(localized: "\(s) is still busy with the last change. Try again in a moment.") }
         guardChanging.insert(s); defer { guardChanging.remove(s) }
         do {
             let out: String
             if let keep {
                 guard let a = allowances[s] else { return String(localized: "The data allowance hasn't been read yet.") }
-                out = try await newTool(s, "vpn-usage", "guard", ServerGuard.onArguments(allowance: Int64(a.allowanceBytes), outOnly: a.outOnly, used: a.used, keep: keep), timeout: 90)
+                out = try await newTool(s, "vpn-usage", "guard", ServerGuard.onArguments(allowance: Int64(a.allowanceBytes), outOnly: a.outOnly, used: ServerGuard.usedToSend(a, guardOn: guards[s]?.on == true), keep: keep), timeout: 90)
             } else { out = try await newTool(s, "vpn-usage", "guard", "off", timeout: 60) }
             if let g = ServerGuard.parse(out) { guards[s] = g; guardNotes[s] = nil }
             return nil

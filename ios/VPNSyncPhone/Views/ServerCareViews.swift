@@ -435,7 +435,8 @@ struct GuardSheet: View {
     @State private var working = false
     @State private var error: String?
 
-    private var names: [String] { ServerGuard.keepable(live.allDevices.map(\.name)) }
+    /// The server's devices, and those it keeps already: they stay kept while the list of devices isn't there yet.
+    private var names: [String] { ServerGuard.keepable(Array(Set(live.allDevices.map(\.name)).union(store.guards[server]?.kept ?? []))) }
     private var on: Bool { store.guards[server]?.on == true }
 
     var body: some View {
@@ -468,7 +469,7 @@ struct GuardSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(working) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(on ? "Save" : "Turn On") { apply() }.disabled(working || store.allowances[server] == nil)
+                    Button(on ? "Save" : "Turn On") { apply() }.disabled(working || store.allowances[server] == nil || names.isEmpty)
                 }
             }
         }

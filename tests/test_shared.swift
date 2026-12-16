@@ -1520,6 +1520,13 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("guard on", ServerGuard.onArguments(allowance: 2_199_023_255_552, outOnly: false, used: 1_400_000_000_000, keep: ["pixel-8", "alex-iphone"]),
               "on --allowance 2199023255552 --counts both --used 1400000000000 --keep alex-iphone,pixel-8")
         check("guard on, only data out, none kept", ServerGuard.onArguments(allowance: 1000, outOnly: true, used: 5, keep: []), "on --allowance 1000 --counts out --used 5")
+        check("guard on, the server's own count goes on", ServerGuard.onArguments(allowance: 1000, outOnly: false, used: nil, keep: []), "on --allowance 1000 --counts both")
+        let noon = Date(timeIntervalSince1970: 1_766_923_200)           // 28 December 2025, 12:00 UTC
+        let reading = DataAllowance(allowanceGB: 1, inBytes: 3, outBytes: 4, rate: 0, monthEnd: DataAllowance.month(noon).end, updated: noon)
+        func told(_ after: TimeInterval, on: Bool) -> Int64? { ServerGuard.usedToSend(reading, guardOn: on, now: noon.addingTimeInterval(after)) }
+        check("a fresh reading is told", [told(0, on: true), told(900, on: true), told(900, on: false)], [7, 7, 7])
+        check("an old one not to a guard that has counted since", told(901, on: true), nil)
+        check("but to one that is off, in the same month", [told(7200, on: false), told(5 * 86400, on: false)], [7, nil])
         check("names the server can't keep are left out", ServerGuard.keepable(["ok_1", "a b", "x;y", "this-name-is-too-long", "", "a,b", "Zed"]), ["Zed", "ok_1"])
         check("guard used, the UTC month", [ServerGuard.usedArguments(100, now: Date(timeIntervalSince1970: 1_767_225_599)), ServerGuard.usedArguments(100, now: Date(timeIntervalSince1970: 1_767_225_600))],
               ["used 100 2025-12", "used 100 2026-01"])

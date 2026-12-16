@@ -8,7 +8,7 @@ On a Mac and on Linux. On Linux the stand-ins are those of what Linux has instea
 notify-send and systemctl; what is about the Mac's own apps is skipped there (the skips say so), and class Linux has the tests
 of what only Linux does.
 """
-import bisect, codecs, datetime, fcntl, ipaddress, json, os, pty, random, re, select, shutil, struct, subprocess, sys, tempfile, termios, time, unittest
+import bisect, codecs, datetime, fcntl, ipaddress, json, os, pty, random, re, select, shutil, signal, struct, subprocess, sys, tempfile, termios, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LINUX = sys.platform.startswith("linux")
@@ -2701,6 +2701,24 @@ class CloudMake(CLI_):
         m = re.search(r"vpn-sync server add newbox --host 203.0.113.50 --key ((?:\\ |\S)+) --user root --provider hetzner --provider-id 4242", out); self.assertTrue(m, out); self.assertTrue(os.path.exists(m.group(1).replace("\\ ", " ")))
         self.assertFalse(os.path.exists(self.conf + "/newbox.conf")); self.assertEqual(len(self.posts("/servers")), 1)
 
+    def test_stopped_halfway_it_says_what_exists(self):
+        # (SIGTERM here: a suite started in the background has SIGINT ignored, which no script can undo)
+        for where, says in (("waiting for its address", "server newbox (id 4242) in fsn1"), ("making the server", "was sent, and may have made it")):
+            self.hetzner(**{"GET /servers/4242": hzs(ip=None, status="initializing")} if "address" in where else {"POST /servers": {"status": 504, "body": {}}, "GET /servers": page("servers", [])})
+            env = {"PATH": FAKE + ":/usr/bin:/bin:/usr/sbin:/sbin", "HOME": self.home, "TMPDIR": self.home + "/tmp", "FAKE": self.fake, "VPNSYNC_NO_MUX": self.no_mux, "VPNSYNC_RETRY": "0",
+                   "LANG": self.lang, "VPN_SYNC_APP": self.home + "/no app", "VPNSYNC_POLL": "2", "VPNSYNC_CREATE_TRIES": "20"}
+            log = self.home + "/out"; f = open(log, "w")
+            p = subprocess.Popen(["/bin/bash", CLI, "cloud", "create", "hetzner", "newbox", "--region", "fsn1", "--size", "cx22", "--yes"], stdin=subprocess.DEVNULL, stdout=f, stderr=f, env=env, cwd=self.home, start_new_session=True)
+            wait = "waiting for its address" if "address" in where else "asking Hetzner whether"
+            for _ in range(200):
+                if wait in self.get(log): break
+                time.sleep(0.1)
+            time.sleep(0.3); os.killpg(p.pid, signal.SIGTERM); rc = p.wait(timeout=30); f.close(); out = self.get(log)
+            self.assertEqual(rc, 1, out); self.assertIn("vpn-sync: stopped halfway", out); self.assertIn("What exists now:", out); self.assertIn(says, out); self.assertEqual(out.count("What exists now:"), 1)
+            self.assertEqual(len(self.posts("/servers")), 1); self.assertEqual(len([k for k in os.listdir(self.conf + "/keys") if k.endswith(".pem")]), 1)
+            for k in os.listdir(self.conf + "/keys"): os.remove(self.conf + "/keys/" + k)
+            self.put(self.fake + "/curl.log", ""); [os.remove(self.fake + "/" + x) for x in os.listdir(self.fake) if x.startswith("seq-") or x == "cloud.log"]
+
     def test_one_that_is_there_already_is_not_made_again(self):
         self.hetzner(**{"GET /servers": page("servers", [dict(hzs()["server"], name="NewBox")])})
         rc, out = self.make(); self.assertEqual(rc, 1, out); self.assertIn("Hetzner already has a server called newbox (id 4242): nothing was made", out); self.assertEqual(self.posts(), [])
@@ -3499,7 +3517,7 @@ class Fleet(CLI_):
 class Idle(CLI_):
     """idle: the Mac app's Idle auto-stop for a terminal or a timer. The clock is VPNSYNC_NOW; the servers are Hetzner's, answered by stand-ins"""
     on, cloud, calls, asked, assertTokenSafe = Cloud.on, Cloud.cloud, Cloud.calls, Cloud.asked, Cloud.assertTokenSafe
-    T0 = 1_800_000_000
+    T0 = 1_800_000_000; snaps = None; counting = True      # (counting: looking at it is traffic too, a byte a second here)
     STOP = {"GET /servers/42": hz("stopping"), "POST /servers/42/actions/shutdown": {"status": 204, "body": None}}
 
     def snap(self, online=0, month=5000000, usage=0, totals=True):
@@ -3516,9 +3534,10 @@ class Idle(CLI_):
     def set_snaps(self, tokyo, osaka=None):
         rules = [[r"203\.0\.113\.1 .*vpn-status$", 0 if tokyo else 255, tokyo or ""]]
         if osaka is not None: rules.append([r"203\.0\.113\.5 .*vpn-status$", 0 if osaka else 255, osaka or ""])
-        self.ssh(rules)
+        self.snaps = rules; self.ssh(rules)
 
     def look(self, at, *args, **kw):
+        if self.snaps: self.ssh([[w, rc, re.sub(r"(TOTALS\teth0\t1\t2\t)(\d+)", lambda m: m.group(1) + str(int(m.group(2)) + (at if self.counting else 0)), o)] for w, rc, o in self.snaps])
         return self.run_cli("idle", "check", "tokyo", *args, more={"VPNSYNC_NOW": str(self.T0 + at)}, **kw)
 
     def test_a_quiet_server_is_stopped_after_the_hours(self):
@@ -3536,7 +3555,7 @@ class Idle(CLI_):
 
     def test_the_first_look_only_starts_the_clock(self):
         self.set_up(); rc, out = self.look(0, "--hours", "1"); self.assertEqual(rc, 0, out); self.assertEqual(out, "  tokyo  watching from now\n")
-        self.assertEqual(sorted(self.get(self.conf + "/tokyo.idle").split()), sorted(["seen=%d" % self.T0, "since=%d" % self.T0, "month=5000000", "usage=0"]))
+        self.assertEqual(sorted(self.get(self.conf + "/tokyo.idle").split()), sorted(["seen=%d" % self.T0, "since=%d" % self.T0, "month=5000000", "usage=0", "moved=%d" % self.T0]))
         self.assertEqual(os.stat(self.conf + "/tokyo.idle").st_mode & 0o777, 0o600)
         rc, out = self.look(600, "--hours", "1"); self.assertEqual(out, "  tokyo  idle for 10 min of 1 h\n")
 
@@ -3551,12 +3570,25 @@ class Idle(CLI_):
 
     def test_traffic_and_counted_usage_are_use(self):
         self.set_up(); self.look(0, "--hours", "1")
-        # 10,000 bytes a second is the line: a little under, over 10 minutes, is the watch connection itself
-        self.set_snaps(self.snap(month=5000000 + 9000 * 600), self.snap()); rc, out = self.look(600, "--hours", "1"); self.assertEqual(out, "  tokyo  idle for 10 min of 1 h\n")
-        self.set_snaps(self.snap(month=5000000 + 9000 * 600 + 11000 * 600), self.snap()); rc, out = self.look(1200, "--hours", "1"); self.assertEqual(out, "  tokyo  in use: traffic\n")
-        self.set_snaps(self.snap(month=5000000 + 9000 * 600 + 11000 * 600, usage=4096), self.snap()); rc, out = self.look(1800, "--hours", "1"); self.assertEqual(out, "  tokyo  in use: usage counted\n")
+        # 300,000 bytes since the last look is the line: a little under is the looking itself
+        self.set_snaps(self.snap(month=5000000 + 299000), self.snap()); rc, out = self.look(600, "--hours", "1"); self.assertEqual(out, "  tokyo  idle for 10 min of 1 h\n")
+        self.set_snaps(self.snap(month=5000000 + 600000), self.snap()); rc, out = self.look(1200, "--hours", "1"); self.assertEqual(out, "  tokyo  in use: traffic\n")
+        self.set_snaps(self.snap(month=5000000 + 600000, usage=4096), self.snap()); rc, out = self.look(1800, "--hours", "1"); self.assertEqual(out, "  tokyo  in use: usage counted\n")
         # a counter that went back (a new month, a reinstall) is not something to stop on
         self.set_snaps(self.snap(month=100, usage=4096), self.snap()); rc, out = self.look(2400, "--hours", "1"); self.assertEqual(out, "  tokyo  in use: traffic\n")
+
+    def test_someone_on_reality_that_isnt_counted_is_use(self):
+        # nothing of it shows but the server's traffic: 1.5 MB in 5 minutes is a chat, not nobody
+        self.set_up()
+        for i in range(15):
+            self.set_snaps(self.snap(month=5000000 + i * 1500000), self.snap()); rc, out = self.look(i * 300, "--hours", "1"); self.assertEqual(rc, 0, out)
+        self.assertEqual(out, "  tokyo  in use: traffic\n"); self.assertEqual(self.calls("POST"), [])
+
+    def test_a_counter_that_stands_still_stops_nothing(self):
+        self.set_up(); self.counting = False
+        for at in range(0, 7800, 600):
+            rc, out = self.look(at, "--hours", "1"); self.assertEqual(rc, 0, out); self.assertEqual(self.calls("POST"), [], at)
+            if at == 1800: self.assertEqual(out, "  tokyo  not looked at: its traffic counter (vnstat) stands still, so use can't be seen\n"); self.assertFalse(os.path.exists(self.conf + "/tokyo.idle"))
 
     def test_a_gap_starts_the_clock_again(self):
         self.set_up(); self.look(0, "--hours", "1"); self.look(600, "--hours", "1")

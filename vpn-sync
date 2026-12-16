@@ -2038,6 +2038,8 @@ print("%s vCPU, %s RAM, %s GB disk%s" % (r["vcpus"], "%g GB" % (mb / 1024.0) if 
 	umask 077
 	ssh-keygen -q -t ed25519 -N "" -C "vpnsync-$name" -f "$CR_KEYFILE" </dev/null >/dev/null 2>&1 && [ -f "$CR_KEYFILE.pub" ] || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; die "couldn't make the SSH key: nothing was made"; }
 	chmod 600 "$CR_KEYFILE"
+	# (Ctrl-C or a closed terminal from here on: what exists is said as after any other failure)
+	trap 'trap "" INT TERM HUP; create_stop "stopped halfway"' INT TERM HUP
 	pub=$(tr -d '\r\n' < "$CR_KEYFILE.pub")
 	[[ "$pub" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+(\ vpnsync-[A-Za-z0-9_-]+)?$ ]] || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; die "the SSH key looks wrong: nothing was made"; }
 	info "importing the key at $label"
@@ -2117,6 +2119,7 @@ print("%s vCPU, %s RAM, %s GB disk%s" % (r["vcpus"], "%g GB" % (mb / 1024.0) if 
 	( server_add "$name" --host "$CR_IP" --key "$CR_KEYFILE" --user "$CR_USER" $CR_PROVOPTS --hostkey-line "$key" ) || rc=$?
 	[ -f "$CONFIG_DIR/$name.conf" ] || create_stop "couldn't add $name to VPN Sync's servers"
 	[ $rc -eq 0 ] || info "  (it is added; the login didn't work yet: vpn-sync doctor $name says when it does)"
+	trap - INT TERM HUP
 	if [ $CR_JSON = 1 ]; then create_json true "" >&3; fi
 	if [ $install -eq 1 ]; then
 		info "installing the VPNs (vpn-sync server install $name)"
@@ -7927,15 +7930,17 @@ fleet_cmd() {
 # some hours is stopped (its VPN ports stay open: a start brings everything back). The setting is the app's own (the
 # preference idleStopHours: 0, 2, 4, 8 or 24), so what is set here is set there. Each `idle check` is one look at each
 # server, and the clock only counts looks that follow one another within 10 minutes (the timer looks every 5), so a
-# night of sleep or a lost connection starts it again, as in the app. Use is any device online, traffic between two
-# looks above 10,000 bytes a second, or counted usage that grew. Never stopped, whatever its clock says: one on the
+# night of sleep or a lost connection starts it again, as in the app. Use is any device online, counted usage that grew,
+# or more than 300,000 bytes through the server since the last look. (The app's line is 10,000 bytes a second between two
+# looks 30 seconds apart, and the server's counter is written every 5 minutes: what came in those goes over it at once.
+# Reality and the add-ons show in nothing else here when they aren't counted, so it isn't spread over the 5 minutes.) Never stopped, whatever its clock says: one on the
 # keep list (the app never stops the server that is chosen), one that other servers are reached through, one with no
 # cloud account here to stop it with, and one that can't be read (SSH, or no traffic counter on it).
-IDLE_AGENT="com.vpnsync.idle" IDLE_UNIT="vpn-sync-idle" IDLE_KEEP="$CONFIG_DIR/idle-keep" IDLE_GAP=600 IDLE_RATE=10000
+IDLE_AGENT="com.vpnsync.idle" IDLE_UNIT="vpn-sync-idle" IDLE_KEEP="$CONFIG_DIR/idle-keep" IDLE_GAP=600 IDLE_BYTES=300000 IDLE_STILL=1800
 IDLE_PY='
 import json, sys
 state_text, snap, now, hours, online = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
-GAP, RATE = int(sys.argv[6]), int(sys.argv[7])
+GAP, BYTES, STILL = int(sys.argv[6]), int(sys.argv[7]), int(sys.argv[8])
 old = {}
 for l in state_text.splitlines():
     k, _, v = l.partition("=")
@@ -7955,10 +7960,13 @@ continuous = seen is not None and 0 < now - seen <= GAP
 use = n_online > 0
 why = "%d device%s online" % (n_online, "" if n_online == 1 else "s") if use else ""
 if continuous:
-    gap = now - seen
-    if "month" in old and (month < old["month"] or (month - old["month"]) / float(gap) > RATE): use, why = True, why or "traffic"
+    if "month" in old and (month < old["month"] or month - old["month"] > BYTES): use, why = True, why or "traffic"
     if "usage" in old and usage != old["usage"]: use, why = True, why or "usage counted"
 new = {"seen": now, "month": month, "usage": usage}
+# looking at a server is traffic too: a counter that says the same for half an hour has stopped counting
+new["moved"] = old.get("moved", now) if continuous and month == old.get("month") else now
+if now - new["moved"] >= STILL and not use:
+    print(json.dumps({"action": "unreadable", "reason": "its traffic counter (vnstat) stands still, so use can'"'"'t be seen"})); sys.exit(0)
 if not continuous:
     new["since"] = now
     if use: new["lastuse"] = now
@@ -8124,7 +8132,7 @@ idle_check() {
 				act=unreadable why="it can't be read right now, so nothing is known about its use"
 				[ $dry = 1 ] || rm -f "$sf"
 			else
-				res=$("$PYTHON" -I -c "$IDLE_PY" "$([ -f "$sf" ] && cat "$sf" || true)" "$out" "$now" "$hours" "$state" "$IDLE_GAP" "$IDLE_RATE") || res=""
+				res=$("$PYTHON" -I -c "$IDLE_PY" "$([ -f "$sf" ] && cat "$sf" || true)" "$out" "$now" "$hours" "$state" "$IDLE_GAP" "$IDLE_BYTES" "$IDLE_STILL") || res=""
 				act=$(printf '%s' "$res" | json_get action 2>/dev/null) || act=""
 				why=$(printf '%s' "$res" | json_get reason 2>/dev/null) || why=""
 				case "$act" in

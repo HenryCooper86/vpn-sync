@@ -141,8 +141,7 @@ and iPad in the server's **…** menu, and Siri and Shortcuts have **Create Gues
   status|off|DAYS`): a guest is removed some days after its last day (3, 7 or 30 in the app). It is off by
   default. Only devices made as a Guest Pass are ever removed, never one you named `guest-…` yourself. To mark a
   device you made by hand, run `vpn-sync guest <server> <device>`; `--clear` takes the mark off.
-- **On the command line,** `vpn-sync idle [status] | set off|2|4|8|24 | keep [server on|off] | check | watch | auto on|off|status    idle auto-stop
-vpn-sync guest-pass <server> [device] [--days N] [--limit SIZE] [--cap MBIT] [--label TEXT]`
+- **On the command line,** `vpn-sync guest-pass <server> [device] [--days N] [--limit SIZE] [--cap MBIT] [--label TEXT]`
   does it in one step: it makes the device (`guest-1`, `guest-2`… unless you name it), marks it as a guest pass,
   sets its last day (7 days from today unless `--days` says; `--days 0` is today), and, if asked, a monthly data limit
   that pauses it (`--limit 5GB`), a top speed (`--cap 20`, in Mbit/s) and a label. It then says where the profiles
@@ -490,7 +489,7 @@ vpn-sync cloud create hetzner tokyo2 --region fsn1 --size cx22 --install     mak
 
 ### Idle auto-stop on the command line
 
-`vpn-sync idle` is the app's **Idle auto-stop** for a terminal or a timer, with the same rule and the same setting:
+`vpn-sync idle` is the app's **Idle auto-stop** for a terminal or a timer, with the same setting:
 what `vpn-sync idle set 4` saves is what the app's overview shows, and the other way round.
 
 ```
@@ -508,11 +507,13 @@ vpn-sync idle keep tokyo on            never stop this one (the app never stops 
 - Each `idle check` is one look at each server. Only looks that follow one another within 10 minutes count, so a
   night of sleep, a lost connection, or a timer that didn't run starts the clock again. The first look of a server
   only starts its clock.
-- A server is in use when a device is online, when its traffic between two looks is above 10,000 bytes a second, or
-  when the usage it counts grew. A traffic counter that went back counts as use too.
+- A server is in use when a device is online over OpenVPN or WireGuard, when the usage it counts grew, or when more
+  than 300,000 bytes went through it since the last look. A traffic counter that went back counts as use too. Over
+  Reality or an add-on whose usage isn't counted, a device that is connected but moves next to nothing can't be told
+  from nobody: keep such a server (`idle keep`), or turn counting on.
 - It never stops: a server on the keep list; one that other servers are reached through; one with no cloud token or
-  key saved here; one it can't read over SSH; one with no traffic counter (without `vnstat` there is no way to see
-  use); and the only server you have. A server that another one watches with `alerts` will say that it stopped
+  key saved here; one it can't read over SSH; one with no traffic counter, or one that stands still (without
+  `vnstat` there is no way to see use); and the only server you have. A server that another one watches with `alerts` will say that it stopped
   answering.
 - `--json` prints what happened to each server. `--hours N` looks with another limit than the saved one, and
   without any hours set `idle check` does nothing. A stop that fails is said, ends with exit status 1, and is tried
@@ -656,6 +657,7 @@ vpn-sync cloud regions <provider> [--json]    the regions to make a server in
 vpn-sync cloud sizes <provider> [--region R] [--json]    the sizes with their monthly prices
 vpn-sync cloud create <provider> <name> --region R --size S [--dry-run] [--install] [--yes] [--json]    make a billed server
 vpn-sync overview [server...] [--no-reach] [--no-allowance] [--json]    all servers in one list
+vpn-sync idle [status] | set off|2|4|8|24 | keep [server on|off] | check | watch | auto on|off|status    idle auto-stop
 vpn-sync best [server...] [--json]         the server to use right now
 vpn-sync cloud state | stop | start | restart | allowance | snapshot | snapshots | firewall <server>
 vpn-sync reboot <server>

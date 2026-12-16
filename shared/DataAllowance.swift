@@ -185,10 +185,20 @@ struct ServerGuard: Equatable {
     }
 
     /// What follows `vpn-usage guard` to turn it on: the allowance as the provider says it, what counts, what is used
-    /// now, and the devices that are never paused (none: left out, as the command does).
-    static func onArguments(allowance: Int64, outOnly: Bool, used: Int64, keep: [String]) -> String {
+    /// now (nil: the server's own count goes on), and the devices that are never paused (none: left out, as the command does).
+    static func onArguments(allowance: Int64, outOnly: Bool, used: Int64?, keep: [String]) -> String {
         let k = keepable(keep)
-        return "on --allowance \(allowance) --counts \(outOnly ? "out" : "both") --used \(used)" + (k.isEmpty ? "" : " --keep \(k.joined(separator: ","))")
+        return "on --allowance \(allowance) --counts \(outOnly ? "out" : "both")" + (used.map { " --used \($0)" } ?? "") + (k.isEmpty ? "" : " --keep \(k.joined(separator: ","))")
+    }
+
+    /// A reading older than this is behind what the server has counted since.
+    static let readingIsOld: TimeInterval = 15 * 60
+
+    /// What the server is told is used when its guard is turned on or changed: the server puts it in place of its own count, so
+    /// an old reading isn't sent to a guard that is on. For one that is off it's better than nothing, in the same month (UTC).
+    static func usedToSend(_ a: DataAllowance, guardOn: Bool, now: Date = Date()) -> Int64? {
+        if now.timeIntervalSince(a.updated) <= readingIsOld { return a.used }
+        return !guardOn && DataAllowance.month(now).start == DataAllowance.month(a.updated).start ? a.used : nil
     }
 
     /// What follows `vpn-usage guard` to pass on what the provider says is used this month (UTC), as the command does.
