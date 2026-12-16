@@ -17,5 +17,6 @@ Points the page makes that a reviewer may ask about:
   (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, ios/VPNSyncPhone/Model/Keychain.swift). Face ID locks the app; it doesn't guard the
   Keychain items themselves.
 - The app connects only to the servers the user adds (SSH), to the cloud provider whose key the user adds, and, from links, to websites
-  in the browser. The phone apps never check for a newer version.
+  in the browser. The iPhone and iPad app never checks for a newer version; the Android, Windows
+  and Linux app asks GitHub's public list of releases once a day, and says nothing else there (a switch in its Settings turns it off).
 - iOS may keep Keychain items after the app is deleted, so the page asks people to remove servers and cloud keys in the app first.

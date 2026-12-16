@@ -1,5 +1,30 @@
 # Release notes
 
+## 1.12.0 (16 December 2026)
+
+**Update your servers:** Xray 26.10.31 closes a hole by which a stranger could get root through MPTCP in the Linux kernel
+(CVE-2026-98432). Update the server tools, then Xray (**Upkeep** on the Traffic tab, or `vpn-sync update <server> tools` and
+`vpn-sync update <server> apply xray`), install the security updates and restart. Until then **Security Audit → Apply Safe
+Hardening** turns MPTCP off.
+
+New:
+
+- **An update that fixes a security hole stands out**: in red in every app, marked URGENT in the command, a problem in
+  `vpn-sync doctor`, and the server's own alerts tell of it. The security audit checks for the hole above.
+- **The overage guard is on the server itself** and works with every Mac switched off: it counts the server's traffic
+  against the provider's monthly allowance and pauses the devices you haven't pinned at 95%. Who had it on in the Mac app
+  has it on the server once its tools are updated. `vpn-sync guard <server> on` in the terminal, also for a provider that
+  doesn't say what the allowance is.
+- **New servers get Reality on TCP 443** and OpenVPN on UDP 1194; the Mac app ticks Reality for a new server. On another
+  port, and looking like one of Apple's sites, a server is blocked much more easily, so those sites are no longer offered.
+  Servers you already have keep their ports and site; the audit and **Change Ports…** say when they aren't the best.
+- **The Android, Windows and Linux app says when a newer VPN Sync is out**, once a day, with a switch in its Settings.
+
+Fixed:
+
+- A second OpenVPN port on TCP no longer defaults to 443 where another VPN has it.
+- Servers are offered the new tools (1.12.0): **Update** on the Upkeep card, or `vpn-sync update <server> tools`.
+
 ## 1.11.1 (15 December 2026)
 
 Fixed, on the iPhone and iPad with iOS 27.2:

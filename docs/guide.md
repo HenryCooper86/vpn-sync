@@ -82,9 +82,12 @@ devices online, speed, CPU and memory, data allowance, and which ports answer fr
 - **Usage limits:** a daily or monthly limit per device that alerts at 80% and 100%, or also pauses
   it. Pause by hand too: the device stays connected, and nothing is revoked. A pause can end by itself when the
   next month begins (`vpn-sync pause <server> <device> --until-next-month`).
-- **Overage guard** (in the data allowance card, off by default): at 95% of the provider's monthly allowance it
-  pauses every device you haven't pinned, until the next month starts. The provider's month goes by UTC and yours by
-  your own clock, so the pause ends when both have begun. Pin your own devices first.
+- **Overage guard** (in the data allowance card, or `vpn-sync guard <server> on`; off by default): at 95% of the
+  provider's monthly allowance it pauses every device you haven't pinned, until the next month starts. The server does
+  this by itself, also while the Mac is off: it counts what goes through its own network interface, and the Mac passes
+  on the provider's number when it reads it. No key of the provider's is on the server. A device you resume stays
+  resumed that month. The provider's month goes by UTC and yours by your own clock, so the pause ends when both have
+  begun. Pin your own devices first. It needs the server tools of 1.12.0; on older ones the Mac app does it while it runs.
 - **Last day:** the last day a device has internet, for a guest or a trial. After it the device is
   paused on every VPN until you change the day; nothing is revoked, and its profiles stay the same.
 - **People:** give devices to a person. They count together for one limit and one last day, and pause with
@@ -137,10 +140,14 @@ and iPad in the server's **…** menu, and Siri and Shortcuts have **Create Gues
 automatic updates, who can read the VPN keys and secrets, how old the keys are, and which TCP ports are open to the
 internet. It changes nothing by itself.
 
-**Apply Safe Hardening** (it asks first; `--harden` on the command line) does two things: it makes the files that
-hold secrets readable by root alone, and it turns off SSH password logins, but only when a key login is set up, and
-then it checks that sshd took the change. It leaves folders, the sing-box add-ons' files (which their group reads),
-firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes the SSH setting away again.
+It also says when Reality isn't on TCP 443 or looks like one of Apple's sites, and when the kernel has MPTCP on, which
+no VPN here needs: through it a flaw of December 2026 (CVE-2026-98432) could give a stranger root on a server with an
+older Xray.
+
+**Apply Safe Hardening** (it asks first; `--harden` on the command line) does three things: it makes the files that
+hold secrets readable by root alone, it turns MPTCP off in the kernel, and it turns off SSH password logins, but only
+when a key login is set up, and then it checks that sshd took the change. It leaves folders, the sing-box add-ons' files (which their group reads),
+firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes the SSH and the MPTCP setting away again.
 
 ## Profiles and IP changes
 
@@ -196,8 +203,14 @@ firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes 
   XHTTP; a Clash profile leaves it out. **Find a Better Site…** (next to the site) tries about twenty big sites from
   the server and lists them, quickest first: a good one answers with TLS 1.3, HTTP/2, a valid certificate and an X25519
   key exchange, and one near the server's datacenter is quickest. Choosing one restarts Reality and every device's link
-  changes (subscriptions follow by themselves). On the iPhone, iPad and Android, Windows and Linux app it is in the
+  changes (subscriptions follow by themselves). Apple's sites are no longer offered: Xray's makers warn that servers
+  looking like them are blocked much more easily. On the iPhone, iPad and Android, Windows and Linux app it is in the
   server's **Ports** card, under **Reality's Cover Site**.
+- **Reality belongs on TCP 443**, where ordinary HTTPS sites are; on another port a server is blocked much more easily.
+  New servers get it there, with OpenVPN on UDP 1194. A server set up before 1.12.0 keeps what it has (often OpenVPN on
+  TCP 443 and Reality on 8443), as changing it needs new profiles on every device. To change it: **Change Ports…**, OpenVPN
+  to UDP 1194 first, then Reality to 443, or `vpn-sync ports set <server> openvpn 1194 udp` and `vpn-sync ports set
+  <server> reality 443`. Keep OpenVPN on TCP 443 if a network you use lets nothing else through.
 - **A second SSH port** (**Edit Server…** on the Mac, the server's page on the iPhone): when a network cuts SSH,
   the apps try this port next, and remember which one worked. Off until you turn it on, as it opens another port
   (TCP 8447) to the internet. It takes keys only and runs apart from the server's own SSH, which isn't touched.
@@ -503,6 +516,8 @@ vpn-sync limit <server> <device> --daily 2GB --monthly 50GB --action alert|pause
 vpn-sync expire <server> <device> <yyyy-mm-dd | 30d | never>    its last day with internet
 vpn-sync pause <server> <device> [--until-next-month]    with the option, it has internet again next month
 vpn-sync resume <server> <device>
+vpn-sync guard <server> status | off | used [SIZE]      the overage guard, on the server itself
+vpn-sync guard <server> on [--allowance SIZE] [--counts both|out] [--used SIZE] [--keep a,b]
 vpn-sync guest <server> <device> [--clear]   mark a device as a guest pass, or not any more
 vpn-sync guest-cleanup <server> status | off | DAYS    remove guest passes DAYS after their last day
 vpn-sync audit <server> [--harden]         security audit; --harden: apply safe hardening
@@ -626,7 +641,8 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
     marked `!!`) or `note` (`--`); the first section is This Mac, the others are servers.
   - `version`: `{version}`, `null` when the server tools it carries aren't there
   - `update <server> status`: `{name, reboot, security_updates, uptime_seconds, tools_version, tools_this_mac,
-    memory_bytes, swap_bytes, updates: [{id, name, installed, newest, newer}]}`
+    memory_bytes, swap_bytes, updates: [{id, name, installed, newest, newer, urgent}]}`
+  - `guard <server> status`: `{name, on, allowance_bytes, counts, used_bytes, month, provider_read_at, paused, kept}`
 - **Completion:** `vpn-sync completion install` (in the app: **Tools → Set Up Tab Completion for zsh**) adds the
   lines to `~/.zshrc`, once. After that a tab completes commands, your servers, and a server's devices (those of
   its last sync). For bash, put `source <(vpn-sync completion bash)` in `~/.bashrc`. Homebrew's formula installs the
@@ -640,6 +656,10 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
 - **`vpn-sync guest <server> <device>`** marks a device as a guest pass, for `vpn-sync guest-cleanup <server>
   status|off|DAYS`, which removes guests (DAYS is 1 to 365) after their last day. It removes only devices marked
   so. **Guest Pass** in the apps marks the device for you.
+- **`vpn-sync guard <server> on`** turns the overage guard on. Lightsail, Hetzner and Vultr say what the allowance is and
+  what is used; for another provider add `--allowance 1TB`, and `--counts out` where only data out counts. `--keep`
+  names the devices it never pauses (the pinned ones when it's left out). `guard <server> used` passes on the provider's
+  number again, for a server no Mac app looks after.
 - **`vpn-sync pause <server> <device> --until-next-month`** pauses a device until the next month begins in the
   server's time zone, or until you resume it.
 - **`vpn-sync live`** is the Live view for a terminal: each device with its VPN, where it connects from, since
@@ -760,6 +780,7 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | Routing preset for a subscription | the subscription's settings | *server* → Subscription routing… | `sub routing`, `sub bypass` |
 | A device's own page; a message and a contact on all of them | **Subscription Address…** → Open, Copy Link, **Message…** | *device* → Its own page; *server* → Subscriptions | `sub page`, `sub notice`, `sub contact` |
 | A device for a visitor; removing guests by themselves | **Guest Pass…** in the devices' **…** menu; **Tools → Security Audit…** | *device* → A guest pass; *server* → Guest pass auto-cleanup… | `guest`, `guest-cleanup` |
+| The overage guard | **Traffic** → the data allowance card | *server* → Overage guard, Turn the overage guard on… | `vpn-sync guard` |
 | Security audit, safe hardening | **Tools → Security Audit…** | *server* → Security audit… | `vpn-sync audit`, `audit --harden` |
 | Updates: tools, Xray, sing-box, all at once | Traffic tab → **Upkeep** | *server* → Updates | `vpn-sync update` |
 | Backups, restore | **Settings → Backups** | Backups; *server* → Backup | `backup`, `backups`, `restore` |
