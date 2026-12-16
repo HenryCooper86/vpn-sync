@@ -57,7 +57,7 @@ func isValidServerName(_ s: String) -> Bool {
         && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
 }
 /// COMMANDS in vpn-sync: "vpn-sync status" can't also mean a server named status.
-let cliCommands: Set<String> = ["help", "version", "doctor", "audit", "guest", "guest-cleanup", "web", "completion", "prefs", "tui", "live", "events", "online", "reach", "iphone", "app", "traffic", "trends", "show", "history", "backups", "addon", "alerts", "backup", "restore", "sub", "reality", "speed", "probe-info", "report", "status", "watch", "ports", "update", "ssh-port", "rekey",
+let cliCommands: Set<String> = ["help", "version", "doctor", "audit", "guest", "guest-cleanup", "guest-pass", "overview", "best", "idle", "web", "completion", "prefs", "tui", "live", "events", "online", "reach", "iphone", "app", "traffic", "trends", "show", "history", "backups", "addon", "alerts", "backup", "restore", "sub", "reality", "speed", "probe-info", "report", "status", "watch", "ports", "update", "ssh-port", "rekey",
                                 "usage", "limits", "limit", "expire", "pause", "resume", "guard", "label", "person", "cap", "hours", "networks", "split",
                                 "service", "aws", "cloud", "geo", "reboot", "server", "ddns", "ipv6"]
 func isValidHost(_ s: String) -> Bool {
@@ -977,7 +977,9 @@ struct InstallPanel: View {
 
     private func install() async {
         phase = .installing
-        var args = ["server", "install", name, "--dns", String(dns), "--client", client]
+        var args = ["server", "install", name]
+        // (both only for a VPN that is installed now: the server keeps the DNS it has)
+        if (!hasOVPN && installOVPN) || (!hasWG && installWG) { args += ["--dns", String(dns), "--client", client] }
         if !hasOVPN {
             if installOVPN { args += ["--openvpn-proto", ovpnProto, "--openvpn-port", ovpnPort] } else { args.append("--no-openvpn") }
         }

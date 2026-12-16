@@ -89,6 +89,10 @@ interface Platform {
     val canLock: Boolean
     /** Asks the user to unlock (fingerprint, face, PIN); true when they did. */
     suspend fun unlock(reason: String): Boolean
+    /** Why the last [unlock] didn't, to show under the lock (Windows Hello isn't set up); null after a cancel. */
+    val unlockProblem: String? get() = null
+    /** Why the lock can't be turned on here now (Windows Hello isn't set up for this account), or null. */
+    suspend fun lockUnavailable(): String? = null
 }
 
 class PickedFile(val name: String, val bytes: ByteArray)

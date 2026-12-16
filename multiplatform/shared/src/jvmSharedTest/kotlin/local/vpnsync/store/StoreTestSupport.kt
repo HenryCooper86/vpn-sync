@@ -49,23 +49,27 @@ class FakeConnection(
     /** What was sent in as input, by command. */
     val inputs = mutableMapOf<String, ByteArray>()
     val stream = Channel<String>(Channel.UNLIMITED)
+    /** The streams of their own the test gave for some commands (FakeConnector.linesFor). */
+    val others = mutableListOf<Channel<String>>()
     override val isActive: Boolean get() = !closed && (jump?.isActive ?: true)
     override val lookedBlocked: Boolean get() = silent
     override suspend fun run(command: String, stdin: ByteArray?, timeout: Duration): CommandResult {
         if (closed) throw NotSent(SSHError.Closed)
         runs += command
         if (stdin != null) inputs[command] = stdin
-        return connector.answer(this, command)
+        connector.takes(command).let { if (it > 0) kotlinx.coroutines.delay(it) }
+        return connector.answer(this, command, stdin)
     }
     override fun lines(command: String, idle: Duration, ask: Duration?): Flow<String> {
         if (closed) throw NotSent(SSHError.Closed)
         runs += command
+        connector.linesFor(this, command)?.let { others += it; return it.receiveAsFlow() }
         return stream.receiveAsFlow()
     }
-    override fun close() { closed = true; stream.close(SSHError.Closed) }
+    override fun close() { closed = true; stream.close(SSHError.Closed); others.forEach { it.close(SSHError.Closed) } }
 
     /** The server went away: the stream ends with an error, as the real one does. */
-    fun drop(error: Throwable = SSHError.Closed) { closed = true; stream.close(error) }
+    fun drop(error: Throwable = SSHError.Closed) { closed = true; stream.close(error); others.forEach { it.close(error) } }
 }
 
 /** Stands in for sshj: records each dial, refuses or accepts it as the test says, answers commands from a script. */
@@ -86,9 +90,16 @@ class FakeConnector : Connector {
 
     /** Before a command is answered: the test changes what the server has, or throws what its answer is lost with. */
     var before: (String) -> Unit = {}
+    /** An answer that depends on what came in on stdin; null: the others. */
+    var respond: (String, ByteArray?) -> CommandResult? = { _, _ -> null }
+    /** A long command's own stream; null: the connection's. */
+    var linesFor: (FakeConnection, String) -> Channel<String>? = { _, _ -> null }
+    /** How long a command takes (virtual time). */
+    var takes: (String) -> Long = { 0L }
 
-    fun answer(c: FakeConnection, command: String): CommandResult {
+    fun answer(c: FakeConnection, command: String, stdin: ByteArray? = null): CommandResult {
         before(command)
+        respond(command, stdin)?.let { return it }
         for ((k, v) in answers) if (command.contains(k)) return v
         return ok("")
     }
@@ -132,7 +143,7 @@ abstract class StoreTest : ModelTest() {
         }
     }
 
-    private val made = mutableListOf<Store>()
+    internal val made = mutableListOf<Store>()
 
     /** A store on this test's clock: now is `start` plus the virtual time gone by. */
     fun TestScope.store(demo: Boolean = false): Store =

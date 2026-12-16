@@ -19,14 +19,31 @@ The iPhone app's set, screen for screen:
     hours, Replace Keys, Lost Device — Revoke & Re-issue, Remove.
   - Traffic: speed chart, today and this month, Other, link quality, by hour, by day, per device, Trends, Share CSV.
   - Activity: events while the app is open, and the 24-hour (3-day, 7-day) report.
+  - **Server care** (a card under Upkeep): the security audit (`vpn-audit`, each check ok, warning or problem, and
+    **Apply Safe Hardening** behind a question, `vpn-audit --harden`); the server's own alerts (`vpn-notify`: ntfy,
+    Telegram or a webhook, their language, a test, off, and a heartbeat); dynamic DNS (`vpn-ddns`: DuckDNS or
+    Cloudflare, off; the token goes over stdin, the command may take minutes, and a lost answer is read back);
+    and an encrypted backup (`vpn-backup create`, sealed here with a passphrase typed twice into the file
+    `vpn-sync backup` makes and opened again before it's handed out; Android shares or saves it, a computer saves it
+    where you pick). In the data allowance card, the **overage guard** (`vpn-usage guard`): a switch, a sheet to tick
+    the devices to keep (one the guard keeps stays listed and kept also before the device list is read), and the
+    provider's own number passed on after each allowance reading while it's on. Turning it on or saving waits for a
+    reading being passed on and is then sent; the number goes with it only from a reading of the last 15 minutes (an
+    older one is read again first; if that fails a guard that is on keeps its own count, and one that is off gets the
+    old reading when it is of this month, UTC).
+    Tokens, the heartbeat address and the passphrase go over stdin or stay on the device, are in no command line, log
+    or saved state, and are cleared when the sheet closes. Servers with older tools say so where the feature is.
+    Code: `model/SecurityAudit.kt`, `ServerAlerts.kt`, `DynamicDNS.kt`, `BackupFile.kt`, `BackupSeal.kt`,
+    `ServerGuard.kt`; `store/ServerCare.kt`; `ui/server/ServerCareCard.kt`, `ServerAlertsSheet.kt`, `BackupSheet.kt`,
+    `OverageGuard.kt`.
   - Guest Pass, People, Message… (on every device's page), Networks, Upkeep (updates, security updates, Update All), the second SSH port, services
     (start/stop/restart a VPN, reboot), Start/Stop Server at the cloud provider when its key or token was imported.
 - **Settings:** servers (import, add, remove), app lock, warning level, language (system, English, 中文), speeds in
   MB/s or Mbit/s, remove a provider's key or token.
 
-Not in this app, as on the iPhone: setting up a new server, add-ons, changing ports, backups, cloud accounts
-(the Mac app and the `vpn-sync` command do these). Siri and Shortcuts are the iPhone's own; nothing stands in for
-them here. No background notifications in the first version.
+Not in this app, as on the iPhone: add-ons, changing ports, restoring a backup, cloud accounts (the Mac app and the
+`vpn-sync` command do these). Setting up a new server is in this app (see below). Siri and Shortcuts are the iPhone's
+own; nothing stands in for them here. No background notifications in the first version.
 
 ## Getting servers in
 
@@ -37,13 +54,59 @@ Three ways, since a Windows or Android user may have no Mac:
    desktop from a file dialog or by dropping it on the window.
 2. **Add a server by hand** (all three): name, address, SSH port, user and private key (pasted or a file; Ed25519,
    ECDSA or RSA, in OpenSSH, PEM — Lightsail's `.pem` — or PuTTY `.ppk` format). On the first connection the app shows the server's host key fingerprint and
-   pins it once it is accepted, as `ssh` does. The server needs VPN Sync's server tools (installed from a Mac or
-   with `vpn-sync server install` on Linux); if they are missing the app says so.
+   pins it once it is accepted, as `ssh` does. A server with no VPN Sync tools on it is saved all the same, and
+   **Set Up This Server** opens for it (see below).
 3. **This computer's `vpn-sync`** (desktop): the servers the command already knows (`~/.config/vpn-sync/*.conf`
    and their keys), with their pinned host keys from its known_hosts. On Linux this is the usual way in.
 
 The desktop app can also **export a `.vpnsync` file** for a phone (same format, same passphrase rules as the Mac),
 so an Android phone can be set up from Windows or Linux.
+
+## Setting a server up
+
+A fresh server needs no Mac. **Set Up This Server…** (the server page's menu, a card on the page when the server
+answers but its tools aren't there, and straight after adding such a server) does what `vpn-sync server probe` and
+`server install` do, over the app's own SSH (`store/StoreSetup.kt`, `model/ServerSetup.kt`, `ui/server/SetUp.kt`):
+
+1. **Probe.** The command's own probe script (a test compares it with `vpn-sync`'s) runs as root: system, package
+   manager, OpenVPN, WireGuard, Reality, tools. The login needs `sudo` without a password, or root.
+2. **Choices**, with the Mac panel's defaults and checks: a fresh server gets OpenVPN on UDP 1194, WireGuard on UDP
+   443 and VLESS + Reality on TCP 443 (without Reality OpenVPN takes TCP 443), DNS, the first device's name. VPNs
+   that are installed are kept and their ports are not changed here.
+3. **Install.** The server folder is packed by the Gradle build (`serverTools` in `shared/build.gradle.kts`: the same
+   bytes every time) into the resource `files/server-tools.tgz`, not kept in git. `install.sh` gets the command's
+   arguments, but `--dns` only when a VPN is installed or a DNS was picked (else the server keeps its own), and
+   `--client` only when a VPN is installed. The installer runs on the server by itself, not over the app's connection,
+   since a phone in the background, or a network that drops, would end it halfway:
+   - each run has a name of its own (16 hex digits). The bundle is unpacked as the login's user into
+     `/tmp/vpn-sync-bundle-<name>` (mode 700, never a folder that is there already); a fixed script then runs as root
+     (`sudo -n bash -s`, or as root itself) and, under a lock, moves it into `/var/lib/vpn-sync-setup/<name>/`
+     (root's only: arguments and output may be private), writes the runner and the follower there, and starts the
+     runner in a session of its own (`setsid`, or `nohup` without it). The runner sends the installer's output to
+     `log`, takes the bundle away, and writes the exit code to `rc`;
+   - when a run is going (a runner or installer of this kind, a `vpn-sync server install` from
+     `/tmp/vpn-sync-bundle`, or one started in the last minute) nothing starts and the app says so. Ended runs lose
+     their bundle at the next start and are taken away after a week;
+   - the app follows `log` over SSH from the line it got to (`follow N`: "|line", then `=RC <code>`, or `=GONE` when
+     neither the runner nor the installer is there and no exit code was left: the server restarted or it was ended,
+     and a VPN may be half set up, which the sheet says). When the connection goes it connects again and follows on;
+     in the background or locked it waits, and after about half an hour without the server it stops following and
+     says the setup goes on there. Once the end is known the run's folder is taken away.
+   - one run per server: the Store keeps it (`SetupRun`), every way in (the page's card and menu, Update Tools…)
+     shows it instead of starting another, and its end is said in a toast when no sheet shows it. Its name is kept in
+     the settings until the end is known, so an app that Android ended follows it again when it opens.
+
+   The run needs an exit code 0. After it the ports the server listens on are read; where the app holds the
+   provider's key or token they are opened in its firewall with the care of the other firewall code (a shared firewall
+   or a rule the owner narrowed stays as it is), and otherwise the sheet says which ports to open and where. The app
+   takes no provider snapshot first (the Mac does).
+4. **Update the server tools** (Upkeep card, when they are older than the app) is the same run with
+   `--no-openvpn --no-wireguard`, as `vpn-sync update NAME tools`.
+5. The live view starts again and the device list is read: the first device's profile and QR code are on the page.
+
+`scripts/` has no container script for it: `SetupIntegrationTest` (`VPNSYNC_SETUP_TEST=1`, with
+`VPNSYNC_SETUP_HOST`, `_PORT`, `_USER`, `_KEY`, `_HOSTKEY`) runs it against a Debian or Ubuntu container with systemd and
+sshd.
 
 ## Keys and storage
 
@@ -55,6 +118,35 @@ Private keys and provider tokens never sit in plain files:
   desktop has neither, the app says so and keeps them in a file only its user can read, encrypted with a key in
   the same folder (no better than ssh's own key files, and the app says that too).
 - Everything else (server list, cached ports and devices, profile fingerprints, settings) is plain app data.
+
+## The app lock on a computer
+
+As the Mac app's (`app/AppLock.swift`), and only on Windows: off until it's turned on in **Settings → Lock VPN Sync**,
+and turning it off asks too. It asks for **Windows Hello** (face, fingerprint or PIN) through the system's
+`UserConsentVerifier`, its window belonging to the app's (`IUserConsentVerifierInterop`), reached over COM with JNA,
+which the app already ships for the keyring (`WindowsHello.kt`). It locks when the app opens, when the Windows session
+is locked (`WTSQuerySessionInformation`, looked at every 5 seconds), after the computer slept (a look that comes more
+than a minute late, on either clock), and after 1, 5, 15 minutes or an hour without a key, click or scroll in the
+window (`DesktopLockWatch`, `LockClock`; System.nanoTime, so setting the date doesn't stretch it). While locked the
+window is covered as on Android (not in the semantics tree, the keyboard stays on Unlock), the File menu's items and
+their shortcuts are greyed out, a file dropped on the window isn't taken, and the live views and connections stop.
+Two Unlock presses ask once; a yes to a question that was up when it locked again doesn't count; a cancel or an error
+(no Windows Hello, a policy that turns it off, the call failing) is a no, and the lock says why. Without Windows
+Hello set up for the account, Settings says so and the lock can't be turned on.
+
+Linux has no app lock (`canLock` false; Settings says why). polkit would need an action installed for the app as root,
+and asking PAM from the app's own user needs a service file of its own; a stock one (`login`, `other`) varies between
+distributions, can refuse outright, and on some counts a wrong password towards the account's own lockout
+(`pam_faillock`). A lock that can't be counted on to ask, or that can lock the user out of their own account, is
+worse than none.
+
+It covers the app, and encrypts nothing: the `vpn-sync` command and the app's files aren't behind it.
+
+What of the Windows side was tried, and how: the interface IDs are worked out again from their Windows Runtime
+signatures in `WindowsHelloTest`, and off Windows every call is a no (the app stays locked). CI runs the same test on
+Windows itself, on a machine without Windows Hello: the system has to answer, the app has to stay locked and say why,
+and the session check has to find the session unlocked. Nobody has yet answered the question itself with a face, a
+fingerprint or a PIN, and the menus have only been compiled.
 
 ## Connection
 

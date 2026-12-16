@@ -1,7 +1,8 @@
 package local.vpnsync.store
 
 // What the iPhone keeps in UserDefaults, kept in Prefs under the same names, as JSON where it's structured:
-// per server "ports.", "devices.", "labels.", "profileHashes.", "closedPorts.", "sshPort.", "here." + its name.
+// per server "ports.", "devices.", "labels.", "profileHashes.", "closedPorts.", "sshPort.", "here." + its name; this app's
+// own "setup." (a setup whose end isn't known yet).
 
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
@@ -19,7 +20,7 @@ internal object Kept {
     val hashes: KSerializer<Map<String, Map<String, String>>> = MapSerializer(String.serializer(), stringMap)
 
     /** What's kept about each server, under its name (moved on a rename, removed with it). */
-    val perServer = listOf("profileHashes.", "ports.", "closedPorts.", "sshPort.", "here.", "devices.", "labels.")
+    val perServer = listOf("profileHashes.", "ports.", "closedPorts.", "sshPort.", "here.", "devices.", "labels.", "setup.")
 }
 
 internal fun <T> Prefs.get(key: String, s: KSerializer<T>): T? =

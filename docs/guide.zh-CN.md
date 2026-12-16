@@ -31,9 +31,10 @@
 
 **全部服务器概览…**（**工具**，⇧⌘A，或窗口顶部的服务器菜单）显示每台服务器的在线设备、速度、CPU 和内存、流量额度，以及从这里能连通哪些端口。
 
+- 命令行里两样都有：`vpn-sync overview` 把每台服务器列出来（在线设备、CPU 和内存、今天的流量、本月的流量额度，以及 `vpn-sync reach` 的握手结果）并标出最佳的一台；`vpn-sync best` 只打印那一台，规则和**检测最佳服务器**相同：先看能否从这个网络连通，再看有没有 VPN 端口应答，被拦截的端口最少（你特意停掉的 VPN 不算被拦截），最快，最后按名字。两者都有 `--json`；没有任何服务器应答时 `best` 以状态 1 结束。它们和 `reach` 一样需要 Mac 应用的握手；`vpn-sync overview --no-reach` 不需要，但也就没有最佳服务器。应用显示的是实时看到的速度，列表里显示的是今天的流量。
 - **检测最佳服务器**会逐台试一遍，并提议切换到最快且没有被封锁的那台。在 iPhone 和 iPad 上，服务器列表会显示总速度、每台服务器的响应时间，以及一行“当前最佳”。
 - **多服务器合并链接…**（**工具**）把一台设备在每台服务器上的 Reality、Hysteria2、Shadowsocks 和 TUIC 链接放进同一个列表，方便一次粘贴，每条以服务器命名；也可以放进某台服务器的订阅里。
-- **空闲自动关机**默认关闭，在概览里选择 2、4、8 或 24 小时后才生效。任何 VPN 上都没有设备、也没有流量达到这么久时，它会停止你当前所选之外的云服务器。VPN 端口保持开放，所以再启动就一切恢复。它不会省钱：见[限制](#需要知道的限制)。
+- **空闲自动关机**默认关闭，在概览里选择 2、4、8 或 24 小时后才生效。任何 VPN 上都没有设备、也没有流量达到这么久时，它会停止你当前所选之外的云服务器。VPN 端口保持开放，所以再启动就一切恢复。它不会省钱：见[限制](#需要知道的限制)。`vpn-sync idle` 在终端或定时任务里做同样的事：见[命令行里的空闲自动关机](#命令行里的空闲自动关机)。
 
 ## 控制
 
@@ -59,6 +60,7 @@
 - 它会询问最后一天（今天、3 天、7 天或 30 天），以及你需要的话，每月的流量上限（5 到 50 GB，达到后设备暂停）。设备名为 `guest-1`、`guest-2`，依此类推。
 - 它会给出一个一次性设置链接和二维码，24 小时内有效。没有订阅时，改为显示 WireGuard 二维码。
 - **自动清理访客**（**工具 → 安全审计…**，或 `vpn-sync guest-cleanup <server> status|off|DAYS`）：访客在最后一天过后若干天被删除（应用里可选 3、7 或 30 天）。默认关闭。只有以访客通行证创建的设备才会被删除，你自己起名为 `guest-…` 的设备绝不会。手动创建的设备可以用 `vpn-sync guest <server> <device>` 标记；`--clear` 取消标记。
+- **在命令行里**，`vpn-sync guest-pass <server> [device] [--days N] [--limit SIZE] [--cap MBIT] [--label TEXT]` 一步完成：创建设备（不指定名字就叫 `guest-1`、`guest-2`……），把它标记为访客通行证，设置最后一天（默认从今天起 7 天，`--days` 可改，`--days 0` 表示今天），并按需设置每月流量上限（达到后暂停，`--limit 5GB`）、最高速度（`--cap 20`，单位 Mbit/s）和标签。随后告诉你配置文件和二维码在哪里；开启了订阅时还会给出设置链接。某一步失败时，它会说明已完成的部分和需要手动完成的命令，不会撤销任何东西。`--json` 以一份文档输出。
 
 ### 安全审计
 
@@ -192,13 +194,52 @@ VPN Sync 在服务商防火墙中做的事被限制得很窄：
 
 **创建云服务器…**（**工具**）在 Lightsail、Hetzner、DigitalOcean 或 Vultr 上创建一台新的 Ubuntu 24.04 服务器，并生成一把新的 SSH 密钥。它会先给你看区域、套餐和价格，你同意之后才会创建。服务器是空的：之后照常用**添加服务器…** 和**配置…**。同名的服务器它不会再建第二台。如果请求发出后服务商没有应答，它会保留密钥，并提示你去服务商的控制台查看。
 
+在命令行里，`vpn-sync cloud create <provider> <name> --region REGION --size SIZE` 做同样的事，支持 `lightsail`、`hetzner`、`digitalocean` 和 `vultr`：
+
+```
+vpn-sync cloud regions hetzner                 the regions, with the word --region takes
+vpn-sync cloud sizes hetzner --region fsn1     the sizes with their monthly prices, as the provider gives them
+vpn-sync cloud create hetzner tokyo2 --region fsn1 --size cx22 --dry-run     only show the plan and the price
+vpn-sync cloud create hetzner tokyo2 --region fsn1 --size cx22 --install     make it, then install the VPNs on it
+```
+
+- 区域和规格会向服务商核对，并显示方案和每月价格（Hetzner 的是含税价，按该区域计）。创建之前会先询问；`--yes` 表示事先同意，供脚本使用；没有终端又没有 `--yes` 时什么也不会创建。`--dry-run` 在显示方案后停止。
+- 创建服务器的请求只发送一次，绝不重发。如果应答丢了，就向服务商查询这个名字的服务器：有就接着用，没有就告诉你它可能仍在创建中。
+- 新的 ed25519 密钥保存在 `~/.config/vpn-sync/keys/`。令牌和其他 `cloud` 命令一样通过 curl 的标准输入传递，绝不出现在命令行里。
+- 服务器启动后，会连同它出示的主机密钥一起加入 VPN Sync 的服务器列表，并打印密钥指纹（此时还没有别的办法核对它）。`--install` 随后运行 `vpn-sync server install`；否则会询问或提示你去运行。
+- 某一步失败时，它会说明服务商那里现在有什么、到哪里去删除。VPN Sync 绝不会自己删除任何东西。`--json` 输出一份文档，说明做了什么、还剩什么。
+
+### 命令行里的空闲自动关机
+
+`vpn-sync idle` 是应用里**空闲自动关机**的终端或定时任务版本，设置相同：`vpn-sync idle set 4` 保存的设置就是应用概览里显示的，反过来也一样。
+
+```
+vpn-sync idle                          the setting, the timer, and each server's clock
+vpn-sync idle set 4                    stop a cloud server after 4 hours with no use (off, 2, 4, 8 or 24)
+vpn-sync idle check --dry-run          look once and say what it would stop, saving and stopping nothing
+vpn-sync idle check                    look once: stop what has been idle long enough
+vpn-sync idle watch --interval 300     look again and again, until Ctrl-C
+vpn-sync idle auto on                  a timer that looks every 5 minutes, also when the Mac app is closed
+vpn-sync idle keep tokyo on            never stop this one (the app never stops the server that is chosen)
+```
+
+- 停止服务器用 `cloud stop --keep-ports`（Lightsail 上是 `aws stop --keep-ports`）：VPN 端口保持开放，所以再启动就一切恢复。和应用里一样，它不会省钱。
+- 每次 `idle check` 对每台服务器看一次。只有彼此相隔不超过 10 分钟的检查才连续计时，所以睡眠一夜、断线或定时器没有运行，都会让计时重新开始。一台服务器的第一次检查只是开始计时。
+- 有设备通过 OpenVPN 或 WireGuard 在线、它统计的用量增加了，或自上次检查以来经过它的流量超过 300,000 字节，都算在使用。流量计数器回退也算使用。如果 Reality 或附加组件没有统计用量，已连接但几乎没有流量的设备就和没人使用分不清：请保留这样的服务器（`idle keep`），或开启用量统计。
+- 它绝不会停止：在保留名单上的服务器；其他服务器经由它连接的服务器；这里没有保存云令牌或密钥的服务器；无法通过 SSH 读取的服务器；没有流量计数器或计数器停住不动的服务器（没有 `vnstat` 就看不到使用情况）；以及你唯一的一台服务器。被另一台用 `alerts` 监视的服务器停止后，那一台会提醒说它不再应答。
+- `--json` 输出每台服务器的处理结果。`--hours N` 用保存值之外的时限检查；没有设置小时数时，`idle check` 什么也不做。停止失败会说明，以状态 1 结束，并在下一次检查时重试。
+- `auto on` 在 Mac 上是 LaunchAgent，在 Linux 上是 systemd 用户定时器；没有用户管理器时，会打印做同样事情的那一行 crontab。它的输出记录在 `~/.config/vpn-sync/idle.log`。
+
 ## iPhone 和 iPad
 
 同一个应用在两者上运行。无需 Mac，通过 SSH 管理同样的服务器：实时视图、24 小时报告、端口、流量额度、服务器状态、测速、限额、设备与配置文件、服务、启动与停止。**检查配置文件**会告诉你配置文件是否使用当前 IP，以及自上次以来有什么变化。
 
 - 还没有服务器时，首屏的**用示例服务器试试**会打开虚构的服务器，供你四处看看；顶部的**离开示例**返回。不会动到你自己的服务器、密钥和设置。Android、Windows 和 Linux 应用也一样。
+- **无需 Mac 配置新服务器**（Android、Windows 和 Linux 应用）：手动添加服务器后，**配置此服务器…** 会检查它上面已有的内容，按与 Mac 相同的默认值提供 OpenVPN、WireGuard 和 VLESS + Reality，上传服务器工具并运行安装程序，同时显示它的输出。它会说明哪些端口必须开放；应用保存了服务商的密钥或令牌时，会在服务商的防火墙中替你开放。服务器工具比应用旧时，维护卡片里的**更新工具…** 做同样的事。
 - **设置**里有网站、工作原理和隐私页面（应用保存什么、和谁通信）的链接。
 - **访客通行证**在服务器的 **…** 菜单里，**设备丢失 — 吊销并重新签发…** 在设备的菜单里。
+- **服务器维护**（服务器页面上的一张卡片；工具早于 1.12.0 的服务器会提示，需要在 Mac 上“设置”）：**安全审计**（`vpn-audit`：每项检查标为正常、警告或问题，以及**应用安全加固**：收紧机密文件的权限，存在密钥登录时关闭 SSH 密码登录，并关闭 MPTCP）；**服务器提醒**（ntfy、Telegram 或 Webhook，中文或英文，测试、关闭，以及心跳地址）；**动态 DNS**（DuckDNS 或 Cloudflare，或关闭）；以及**备份**：用输入两次的口令加密成一个文件（没有口令，文件毫无用处），交给分享面板或“文件”。它与 `vpn-sync backup` 做出的文件相同。恢复仍在电脑上进行。令牌和地址通过 SSH 发给服务器，不会再次显示，也不会保存在手机上。
+- **超额保护**开关在流量额度卡片里：开启时会让你选择要保留的设备（手机上没有置顶），每次读取额度后，也会把服务商给出的已用流量告诉服务器。
 - 服务器列表会显示总速度、每台服务器的响应时间，以及一行“当前最佳”。
 - 速度可以用 MB/s 或 Mbit/s（**设置 → 显示**）。报告可以看 24 小时、3 天或 7 天。**全部更新…** 会更新服务器上的程序。iPhone 也支持横屏。
 - 连接时，应用会并行尝试服务器的各个地址和 SSH 端口，每次间隔 2.5 秒，使用第一个能登录的。没有已知的第二个 SSH 端口时，也会试 8447 端口，可用就记住它。服务商告知服务器地址变了时，会立即重新连接。下一次连接建立期间，应用会先显示上一次连接时的设备和端口。
@@ -219,6 +260,10 @@ VPN Sync 在服务商防火墙中做的事被限制得很窄：
 
 **通用**中还有两个开关，决定更改时顺带做什么：更新这台 Mac 上 OpenVPN Connect 里保存的配置文件，以及在安装或更改端口前先在服务商处创建快照。那里还有一个输入框，可以查询某个地址属于哪个国家或地区。两个应用都支持英文和简体中文。单独选择语言：在 Mac 上打开**设置 → 外观 → 语言**；在 iPhone 上打开**设置 → 语言**。
 
+**锁定 VPN Sync**（**设置 → 通用**，默认关闭）：打开后，VPN Sync 会在以下时候要求 Touch ID、Apple Watch 或这台 Mac 的密码：应用打开时，Mac 锁定、睡眠或切换到其他用户之后，闲置一段时间之后（1、5、15 分钟或 1 小时，默认 15 分钟），以及选择 **VPN Sync → 立即锁定 VPN Sync** 之后。在此之前，它的窗口会被收起，窗口上打开的表单或询问也一起收起，主窗口的位置上只显示一把锁（最小化的窗口留在程序坞中，缩略图换成一把锁）；菜单栏面板只显示锁，菜单栏里的数字消失，菜单中的命令变为灰色。它自己在后台做的事照常进行：监控、通知、限额提醒和定时备份。通知仍会像以前一样显示设备名称；如果不想这样，可以把**设备动态**设为**仅服务器提醒**。关闭锁时也会询问。没有密码的 Mac 账户无法打开它，设置中会说明原因。
+Windows 应用的**设置**中有同样的锁，使用 Windows Hello（面部、指纹或 PIN；有 PIN 就够了）。Linux 应用没有锁：不安装以 root 身份运行的辅助程序，就没有可靠的方式让它询问你的密码，所以它的设置会说明这一点，而不是提供一把锁不住的锁。
+这把锁是什么：盖在应用上的一层遮挡。它不加密任何东西，`vpn-sync` 命令和 `~/.config/vpn-sync` 中的文件也不受它保护，所以能使用你账户的人仍然可以读取这些文件，或者在应用保存的设置里把锁关掉。
+
 ## 命令行
 
 ```
@@ -236,6 +281,7 @@ vpn-sync guard <server> status | off | used [SIZE]      the overage guard, on th
 vpn-sync guard <server> on [--allowance SIZE] [--counts both|out] [--used SIZE] [--keep a,b]
 vpn-sync guest <server> <device> [--clear]   mark a device as a guest pass, or not any more
 vpn-sync guest-cleanup <server> status | off | DAYS    remove guest passes DAYS after their last day
+vpn-sync guest-pass <server> [device] [--days N] [--limit SIZE] [--cap MBIT] [--label TEXT] [--json]    a visitor in one step
 vpn-sync audit <server> [--harden]         security audit; --harden: apply safe hardening
 vpn-sync web [--port N]                    a page in the browser, on this computer only (default port 8765)
 vpn-sync alerts <server> set ntfy|telegram|webhook | status | test | off
@@ -281,6 +327,12 @@ vpn-sync aws state | stop | start | allowance | static-ip | snapshot <server>
 vpn-sync aws restart | console <server>    stop it and start it again; its page at Lightsail
 vpn-sync aws policy                        the permissions the Lightsail key needs
 vpn-sync cloud token set | remove <provider> | status    a Hetzner, DigitalOcean or Vultr token, in the Keychain
+vpn-sync cloud regions <provider> [--json]    the regions to make a server in
+vpn-sync cloud sizes <provider> [--region R] [--json]    the sizes with their monthly prices
+vpn-sync cloud create <provider> <name> --region R --size S [--dry-run] [--install] [--yes] [--json]    make a billed server
+vpn-sync overview [server...] [--no-reach] [--no-allowance] [--json]    all servers in one list
+vpn-sync idle [status] | set off|2|4|8|24 | keep [server on|off] | check | watch | auto on|off|status    idle auto-stop
+vpn-sync best [server...] [--json]         the server to use right now
 vpn-sync cloud list | policy <provider>    the servers a token reaches; what it needs
 vpn-sync cloud state | stop | start | restart | allowance | snapshot | snapshots | firewall <server>
 vpn-sync reboot <server>
@@ -385,7 +437,7 @@ cd vpn-sync
 | 订阅地址、设置链接、多台服务器共用一个地址 | **订阅地址…** | *设备* → 它的地址、把它加到另一台服务器上的地址里… | `vpn-sync sub` |
 | 订阅的分流模式 | 订阅的设置 | *服务器* → 订阅分流模式… | `sub routing`、`sub bypass` |
 | 设备自己的页面；所有页面上的留言和联系方式 | **订阅地址…** → 打开、拷贝链接、**留言…** | *设备* → 它自己的页面；*服务器* → 订阅 | `sub page`、`sub notice`、`sub contact` |
-| 为来访的人创建设备；自动清理访客 | 设备的 **…** 菜单里的**访客通行证…**；**工具 → 安全审计…** | *设备* → 设为访客通行证；*服务器* → 访客通行证自动清理… | `guest`、`guest-cleanup` |
+| 为来访的人创建设备；自动清理访客 | 设备的 **…** 菜单里的**访客通行证…**；**工具 → 安全审计…** | *设备* → 设为访客通行证；*服务器* → 新建访客通行证…、访客通行证自动清理… | `guest-pass`、`guest`、`guest-cleanup` |
 | 超额保护 | **流量** → 流量额度卡片 | *服务器* → 超额保护、开启超额保护… | `vpn-sync guard` |
 | 安全审计、安全加固 | **工具 → 安全审计…** | *服务器* → 安全检查… | `vpn-sync audit`、`audit --harden` |
 | 更新：服务器工具、Xray、sing-box，或全部一起 | “流量”标签页 → **维护** | *服务器* → 更新 | `vpn-sync update` |
@@ -407,6 +459,9 @@ cd vpn-sync
 | 停止、启动、重启服务器；静态 IP；控制台 | **电源** | *服务器* → Lightsail | `vpn-sync aws`、`reboot` |
 | 在 Hetzner、DigitalOcean 或 Vultr 上做同样的事；它的防火墙 | **电源**和**端口** | *服务器* → 云 | `vpn-sync cloud` |
 | 服务商的令牌，以及它能碰到的服务器 | **设置 → 云服务**；**管理服务器…** → 编辑… 里的列表 | 云令牌 | `vpn-sync cloud token`、`cloud list` |
+| 停止没人使用的云服务器 | **全部服务器概览…** → 空闲自动关机 | 空闲自动关机 | `vpn-sync idle set`、`idle check`、`idle auto on` |
+| 所有服务器列在一起；现在最佳的一台 | **工具 → 全部服务器概览…**（⇧⌘A）、**检测最佳服务器** | 所有服务器总览、现在最佳的服务器 | `vpn-sync overview`、`vpn-sync best` |
+| 在服务商那里创建服务器，先看价格 | **工具 → 创建云服务器…** | 创建服务器 | `vpn-sync cloud regions`、`cloud sizes`、`cloud create` |
 | 检查整套配置 | **工具 → 检查设置…** | 体检 | `vpn-sync doctor` |
 | 有没有更新的 VPN Sync | **设置 → 通用**和服务器的**维护**卡片，其中有**发布页面**；**检查新版本**可将其关闭 | 有新版本吗？ | `vpn-sync version --latest` |
 | 运行过哪些命令 | **工具 → 命令历史…** | 历史记录 | `vpn-sync history` |
@@ -415,7 +470,7 @@ cd vpn-sync
 三者的差别在于呈现方式，而不在于能做什么：
 
 - 应用里的图表，在终端里用字符画出：`vpn-sync traffic` 每天画一条横条，`vpn-sync live` 在每台设备的当前速度旁边画出它最近速度的小图。
-- 浅色或深色（`vpn-sync prefs appearance`）对应用的窗口和终端菜单同样生效。设为自动时，应用跟随这台 Mac，菜单跟随所在的终端。
+- iPhone 和 iPad 应用，以及 Android、Windows 和 Linux 应用，都用于查看和控制，也能照看服务器（审计、提醒、动态 DNS、备份、超额保护），但不在 Mac 上做任何安装。[iPhone 应用能做什么](ios-app.md)、[Android、Windows 和 Linux 应用](multiplatform-app.md)
 - `--raw`、`status`、`watch` 和 `probe-info` 输出的是应用读取的内容；在应用里，它们就是各个视图本身。
 - iPhone 和 iPad 应用用于查看和控制，不做任何安装设置。[它能做什么](ios-app.md)
 
@@ -441,6 +496,7 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具，`
 - **国旗**来自这个离线数据表，不会在线查询任何设备地址。
 - **设备上的记录：** 出问题时（命令失败、连接被拒绝、备份没有做成），应用会向这台 Mac 或 iPhone 的系统日志写一行。服务器名称在那里标为私密，不会写入任何密钥、口令或地址。没有任何内容离开设备。在 Mac 上：`log show --last 1h --info --predicate 'subsystem == "local.vpn-sync"'`，或用“控制台”。在 iPhone 上：用线缆连接的 Mac 上的“控制台”，在搜索栏中输入 `subsystem:local.vpnsync.phone`。
 - **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥和各服务商的令牌保存在钥匙串，令牌通过输入交给 curl，从不出现在它的命令行里。在 Linux 上它们保存在桌面的钥匙环，没有钥匙环时保存在只有你能读的文件里（[在 Linux 上](#在-linux-上)）。从 Mac 应用导出给 iPhone 时，只有你勾选了（**包含 Lightsail 密钥**、**包含 Hetzner 令牌**等）才会带上 Lightsail 密钥或服务商的令牌；`vpn-sync iphone` 默认会带上已保存的，加 `--no-key` 则不带。在 iPhone 或 iPad 上保存在钥匙串，仅限该设备；Face ID 锁定的是应用，而不是钥匙串中的项目。
+- **应用锁**（Mac、iPhone、iPad、Android、Windows）只遮挡应用，不保护你的数据：它不加密任何东西。在电脑上，`vpn-sync` 命令和 `~/.config/vpn-sync` 中的文件（以及 Windows 应用自己的文件夹）不受它保护，Mac 应用锁定时通知仍会显示设备名称。Linux 应用没有锁（[设置](#设置)）。
 - **iPhone 导出**经过加密（AES-GCM），口令只显示一次。
 - **备份**在 Mac 上加密（AES-256，配合 HMAC-SHA256 和 PBKDF2），其中包含服务器的全部密钥。
 - **标签和人员姓名**只保存在你的服务器和应用中。

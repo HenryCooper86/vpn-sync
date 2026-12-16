@@ -90,6 +90,14 @@ jobs:
       - name: rpmbuild, a screen and pictures of it
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y -q rpm cpio xvfb imagemagick
+      # (the app lock's calls into Windows itself: only Windows can say whether they're right)
+      - name: What only Windows can test
+        if: runner.os == 'Windows'
+        working-directory: multiplatform
+        run: |
+          rc=0; ../.github/gradle.sh :shared:desktopTest --tests '*WindowsHelloTest*' || rc=$?
+          cat shared/build/test-results/desktopTest/*WindowsHelloTest.xml || true          # (what Windows said)
+          exit $rc
       - name: The installers
         working-directory: multiplatform
         run: |

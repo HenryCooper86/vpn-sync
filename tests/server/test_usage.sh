@@ -77,12 +77,18 @@ ovpn_client() { ip netns exec tv openvpn --client --dev tun --proto udp --remote
 connected() { for _ in $(seq 60); do grep -q "^CLIENT_LIST,$1," /run/openvpn-server/status-server.log 2>/dev/null && ip netns exec tv ping -c1 -W1 10.8.0.1 >/dev/null 2>&1 && return 0; sleep 0.5; done; echo "FAIL $1 didn't connect"; tail -n 3 /t/ovpn.log /t/client.log; fails=$((fails + 1)); }
 ovpn_up; ovpn_client tv; connected tv
 iperf3 -s -D >/dev/null 2>&1; iperf3 -s -p 5202 -D >/dev/null 2>&1; sleep 1
-# speed NAMESPACE down|up ADDRESS: kbit/s, over 4 seconds after one that doesn't count (a burst is let through)
+# speed NAMESPACE down|up ADDRESS: kbit/s, over 4 seconds after one that doesn't count (a burst is let through). iperf3's server
+# takes one at a time and turns the next away while it's still at the end of a slow one: that is asked again, not a speed of 0
 speed() {
-	local o=(); [[ $2 != down ]] || o=(-R)
-	timeout 60 ip netns exec "$1" iperf3 -c "$3" -p "${4:-5201}" -t "${5:-4}" -O 2 -J "${o[@]}" 2>/dev/null | python3 -c 'import json, sys
+	local o=() out i; [[ $2 != down ]] || o=(-R)
+	for i in 1 2 3 4 5 6; do
+		out=$(timeout 60 ip netns exec "$1" iperf3 -c "$3" -p "${4:-5201}" -t "${5:-4}" -O 2 -J "${o[@]}" 2>/dev/null) || true
+		[[ "$out" == *"server is busy"* ]] || break
+		sleep 3
+	done
+	python3 -c 'import json, sys
 try: print(int(json.load(sys.stdin)["end"]["sum_received"]["bits_per_second"] / 1000))
-except Exception: print(0)'
+except Exception: print(0)' <<< "$out"
 }
 qdiscs() { tc qdisc show | grep -E ' (5653:|ingress|clsact)' | grep -vE 'parent 5653' | awk '{print $2, $5}' | sort | paste -sd,; }
 U=/usr/local/sbin/vpn-usage

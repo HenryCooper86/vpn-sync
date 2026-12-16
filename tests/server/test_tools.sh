@@ -503,7 +503,7 @@ ok "the counter as a unit that holds back" "$(grep -cE '^(ExecStart=.* -I /usr/l
 ok "started and kept on" "$(grep -cE '^(enable -q|restart) vpnsync-count.service$' /run/calls)" 2
 secret=$(grep -ho '"secret": "[^"]*"' $D/hysteria2/config.json | cut -d'"' -f4)
 vpn-addon count status > /run/o; vpn-addon info hysteria2 >> /run/o
-ok "status, and never the secret" "$(head -2 /run/o | paste -sd' '),$(grep -c "COUNTED	hysteria2	yes" /run/o),$(grep -cF "$secret" /run/o),$(grep COUNT= /run/o)" "COUNT	on COUNTER	active	19000000,1,0,COUNT=on"
+ok "status, and never the secret" "$(head -2 /run/o | paste -sd' '),$(grep -c "COUNTED	hysteria2	yes" /run/o),$(grep -cF -e "$secret" /run/o),$(grep COUNT= /run/o)" "COUNT	on COUNTER	active	19000000,1,0,COUNT=on"
 ok "vpn-usage counts them" "$(vpn-usage report | grep -cE 'UNCOUNTED	(hysteria2|shadowsocks)')" 0
 on=$(sums); vpn-addon count on >/dev/null 2>&1; ok "on again changes nothing" "$?,$(sums)" "0,$on"
 vpn-addon count again >/dev/null 2>&1; ok "nor does again" "$?,$(sums),$(grep -c '^restart vpnsync-count' /run/calls)" "0,$on,3"

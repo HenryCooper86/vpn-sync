@@ -203,8 +203,31 @@ class DesktopPlatform(
         }
     }
 
-    override val canLock: Boolean = false
-    override suspend fun unlock(reason: String): Boolean = true
+    /**
+     * The app lock: Windows only, with Windows Hello (WindowsHello.kt). Linux has no dependable way to ask for the
+     * user's password without a helper installed as root (polkit needs an action installed for the app; PAM from
+     * the app's own user needs a service file, and a wrong password counts towards the account's own lockout), so
+     * it doesn't lock rather than lock in a way that doesn't hold; Settings says so.
+     */
+    override val canLock: Boolean = os == "windows"
+    @Volatile override var unlockProblem: String? = null
+        private set
+
+    /** Windows Hello, over the app's window; anything but a yes (a cancel, an error, another system) is a no. */
+    override suspend fun unlock(reason: String): Boolean {
+        unlockProblem = null
+        if (!canLock) return false
+        val hwnd = withContext(Dispatchers.Swing) { WindowsHello.handle(window) }
+        val answer = withContext(Dispatchers.IO) { WindowsHello.verify(hwnd, reason) }
+        unlockProblem = WindowsHello.problem(answer)
+        return answer == WindowsHello.Answer.Verified
+    }
+
+    override suspend fun lockUnavailable(): String? = when {
+        canLock -> WindowsHello.problem(withContext(Dispatchers.IO) { WindowsHello.availability() })
+        os == "linux" -> linuxLockText()
+        else -> tr("The app lock is for Windows here.")
+    }
 
     private suspend fun chooseFolder(title: String): File? = withContext(Dispatchers.Swing) {
         if (os == "macos") {
@@ -234,6 +257,9 @@ class DesktopPlatform(
     }
 
     companion object {
+        /** Why Linux has no app lock (Settings). */
+        fun linuxLockText() = tr("VPN Sync can't lock itself on Linux: there's no dependable way for it to ask for your password without a helper installed as root. Lock your screen when you leave the computer; the files and the vpn-sync command aren't behind an app lock anyway.")
+
         /** More than any key or `.vpnsync` file. */
         const val MAX_PICK = 16L * 1024 * 1024
     }

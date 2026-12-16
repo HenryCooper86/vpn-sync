@@ -46,9 +46,15 @@ extension Model {
 /// The Tools menu in the menu bar.
 struct ToolsMenu: View {
     @ObservedObject var m: Model
+    @ObservedObject private var lock = AppLock.shared
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        // (greyed out while the app is locked: each of them opens a server's window or runs something on it)
+        Group { items }.disabled(lock.locked)
+    }
+
+    @ViewBuilder private var items: some View {
         Button("Check Setup…") { show(.doctor) }.keyboardShortcut("d", modifiers: [.command, .shift])
         Button("Security Audit…") { showMainWindow(openWindow); m.showAudit = true }.disabled(m.server.isEmpty)
         Divider()

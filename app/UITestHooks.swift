@@ -19,6 +19,7 @@ func openPanelPreview(_ m: Model) {
     let w = NSWindow(contentRect: NSRect(x: 80, y: 120, width: 410, height: 520),
                      styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
     w.title = "Menu bar panel preview"
+    w.identifier = NSUserInterfaceItemIdentifier("panel-preview")     // (shows the lock itself while locked, as the panel does: AppLock)
     w.titlebarAppearsTransparent = true
     w.contentView = host
     w.isReleasedWhenClosed = false
@@ -194,6 +195,11 @@ func openSheetPreviewIfRequested(_ m: Model) {
                 }
                 // "panel": what the app's item in the menu bar shows, in a window of its own (the item itself answers only the real mouse)
                 if step == "panel" { openPanelPreview(m); fputs("PRESSED\tpanel\n", stderr); await settle(); continue }
+                // the app lock (tests/test_app_lock.py): "lock" as Lock VPN Sync Now does it, "sleep" and "switch" as the Mac going to sleep
+                // and another user being switched to tell it (told to this app only), "reopen" as a click on the Dock's icon, "openfile" as
+                // a file opened with the app, "minimise" and "unminimise" the main window, "wait:N" N seconds without use, "look" what is
+                // there, "picture:NAME" each window as a picture
+                if let done = await lockStep(step) { fputs("PRESSED\t\(step)\(done)\n", stderr); await settle(); continue }
                 // "bar:Tools > Check Setup…": that item of the menu bar
                 if step.hasPrefix("bar:") {
                     let path = step.dropFirst(4).components(separatedBy: " > ")
@@ -380,6 +386,77 @@ func openSheetPreviewIfRequested(_ m: Model) {
         default: break
         }
     }
+}
+
+/// The press steps for the app lock (see above); nil for a step that isn't one of them.
+@MainActor
+private func lockStep(_ step: String) async -> String? {
+    @MainActor func event(_ id: Int, _ files: [String] = []) {
+        let e = NSAppleEventDescriptor(eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(id),
+                                       targetDescriptor: NSAppleEventDescriptor(processIdentifier: getpid()),
+                                       returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+        if !files.isEmpty {
+            let list = NSAppleEventDescriptor.list()
+            for f in files { list.insert(NSAppleEventDescriptor(fileURL: URL(fileURLWithPath: f)), at: 0) }
+            e.setParam(list, forKeyword: AEKeyword(keyDirectObject))
+        }
+        _ = try? e.sendEvent(options: [.noReply], timeout: 5)
+    }
+    switch step {
+    case "lock": AppLock.shared.lock()
+    case "sleep": NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: NSWorkspace.shared)
+    case "switch": NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.sessionDidResignActiveNotification, object: NSWorkspace.shared)
+    case "reopen": event(Int(kAEReopenApplication))
+    case "minimise": NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible }?.miniaturize(nil)
+    case "unminimise": NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isMiniaturized }?.deminiaturize(nil)
+    case "openfile": event(Int(kAEOpenDocuments), [ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_FILE"] ?? "/etc/hosts"])
+    case "look":
+        // every window the app has (put away or not), everything a screen reader can be told from the app, and the menu bar's menus
+        fputs("LOCKED\t\(AppLock.shared.locked)\n", stderr)
+        fputs("WINDOWS\t" + NSApp.windows.map { w in
+            "\(w.className) id=\(w.identifier?.rawValue ?? "") title=\(w.title) visible=\(w.isVisible) mini=\(w.isMiniaturized) dock=\(w.miniwindowImage === AppLock.dockPicture ? "lock" : "window") sheet=\(w.sheetParent != nil)"
+        }.joined(separator: "\t") + "\n", stderr)
+        @MainActor func said(_ e: AnyObject, _ what: String) -> String {
+            guard e.responds(to: NSSelectorFromString(what)) else { return "" }
+            let v = e.perform(NSSelectorFromString(what))?.takeUnretainedValue()
+            return (v as? String) ?? (v as? NSAttributedString)?.string ?? ""
+        }
+        // (AXTEXT: from the app, as a screen reader reaches it; AXALL: from every window object the app has, put away or not)
+        @MainActor func texts(from start: [AnyObject]) -> [String] {
+        var texts: [String] = [], seen = Set<ObjectIdentifier>(), stack: [(AnyObject, Int)] = start.map { ($0, 0) }
+        while let (e, depth) = stack.popLast(), texts.count < 20000 {
+            guard seen.insert(ObjectIdentifier(e)).inserted else { continue }
+            for what in ["accessibilityLabel", "accessibilityTitle", "accessibilityValue", "accessibilityHelp", "accessibilityPlaceholderValue"] {
+                let t = said(e, what); if !t.isEmpty { texts.append(t.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\t", with: " ")) }
+            }
+            guard depth < 80, e.responds(to: NSSelectorFromString("accessibilityChildren")),
+                  let kids = e.perform(NSSelectorFromString("accessibilityChildren"))?.takeUnretainedValue() as? [AnyObject] else { continue }
+            stack += kids.map { ($0, depth + 1) }
+        }
+        return texts
+        }
+        // (a screen reader is given the app's windows that are on screen, the menu bar's and the menus)
+        fputs("AXTEXT\t" + texts(from: [NSApp] + NSApp.windows.filter { $0.isVisible } + ((NSApp.accessibilityWindows() as [Any]?) ?? []).map { $0 as AnyObject }).joined(separator: "\t") + "\n", stderr)
+        fputs("AXALL\t" + texts(from: NSApp.windows).joined(separator: "\t") + "\n", stderr)
+        for top in NSApp.mainMenu?.items ?? [] {
+            guard let menu = top.submenu else { continue }
+            menu.update()
+            fputs("MENU\t\(top.title)\t" + menu.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map { $0.title + ($0.isEnabled ? "" : " (off)") }.joined(separator: "\t") + "\n", stderr)
+        }
+    default:
+        if step.hasPrefix("wait:") { try? await Task.sleep(nanoseconds: UInt64((Double(step.dropFirst(5)) ?? 1) * 1e9)); return "" }
+        guard step.hasPrefix("picture:"), let dir = ProcessInfo.processInfo.environment["VPNSYNC_PICTURES"] else { return nil }
+        // what each window on screen shows, drawn by the app itself (no permission to record the screen is needed for it)
+        var made: [String] = []
+        for (i, w) in NSApp.windows.enumerated() where w.isVisible && !AppLock.menuBarItem(w) {
+            guard let v = w.contentView?.superview ?? w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            let name = "\(step.dropFirst(8))-\(i)-\(w.identifier?.rawValue.replacingOccurrences(of: "/", with: "_") ?? "window").png"
+            if let png = rep.representation(using: .png, properties: [:]), (try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))) != nil { made.append(name) }
+        }
+        return "\t" + made.joined(separator: " ")
+    }
+    return ""
 }
 
 /// Test hook: with VPNSYNC_LOOK_ACTIVE set, every window draws as the active one (blue selection, coloured window

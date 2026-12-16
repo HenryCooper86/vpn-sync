@@ -176,7 +176,7 @@ for k in (\"wrong\", sys.argv[1]):
     try: print(\"answered\" if sbcount.Stream(29812, k).started() > 0 else \"no\")
     except Exception: print(\"refused\")' '$secret'" | paste -sd,)" refused,answered
 	ok "that only root and sing-box read" "${#secret},$(s 'stat -c "%a %U" /etc/vpn-sync/addons/tuic/config.json')" "32,640 root"
-	ok "and that's never shown" "$(s 'vpn-addon count status; vpn-addon info tuic; vpn-addon count on; journalctl -u vpnsync-count --no-pager' 2>&1 | grep -cF "$secret")" 0
+	ok "and that's never shown" "$(s 'vpn-addon count status; vpn-addon info tuic; vpn-addon count on; journalctl -u vpnsync-count --no-pager' 2>&1 | grep -cF -e "$secret")" 0
 	slink() { s "cat /root/vpn-setup/addons/$1/phone.txt"; }
 	both() { s 'vpn-usage collect' >/dev/null 2>&1; s 'vpn-usage report' | awk -F'\t' '$1=="USAGE" && $2=="phone" { print $3 + 0, $4 + 0 }'; }          # (to the device, from it)
 	since() { awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, " "); split(b, y, " "); print x[1] - y[1], x[2] - y[2] }'; }

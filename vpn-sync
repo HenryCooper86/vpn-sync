@@ -81,6 +81,28 @@
 #                                         memory or disk passes 90%, or the server can't be reached; with
 #                                         --notify also a notification of this Mac. Until Ctrl-C
 #   vpn-sync online [server...]           how many devices are connected, in one line (for a status bar)
+#   vpn-sync overview [server...] [--no-reach] [--no-allowance] [--json]
+#                                         every server at once, as the Mac app's All Servers Overview: devices online,
+#                                         CPU and memory, today's traffic, how much of the month's data allowance is
+#                                         used (servers at a provider), and the ports' handshakes with the best server
+#                                         marked (--no-reach: without them; --no-allowance: without asking the providers)
+#   vpn-sync best [server...] [--json]    the server to use right now, by the app's rule (Best Server Now): one that
+#                                         answers from this network first, then one with a VPN port that answers, then
+#                                         the fewest blocked ports (a VPN stopped on purpose isn't blocked), then the
+#                                         quickest, then the name. Needs the Mac app's handshakes, as reach does.
+#                                         Exit 1 when none answers
+#   vpn-sync idle [status] [--json] | set off|2|4|8|24 | keep [server on|off]
+#   vpn-sync idle check [server...] [--hours N] [--dry-run] [--json] | watch [--interval SECONDS] | auto on|off|status
+#                                         the Mac app's Idle auto-stop, for a terminal or a timer: a cloud server with
+#                                         no use for 2, 4, 8 or 24 hours (set is the app's own setting) is stopped,
+#                                         its VPN ports left open. Each check is one look at each server; looks must
+#                                         follow within 10 minutes or the clock starts again (auto on: a timer looks
+#                                         every 5). Use is a device online, traffic between two looks above 10,000
+#                                         bytes a second, or counted usage that grew. Never stopped: a server on the
+#                                         keep list, one that another is reached through, one with no cloud token or
+#                                         key here, and one that can't be read (SSH, or no traffic counter). Nothing
+#                                         is stopped with --dry-run, which saves nothing either; the first look of a
+#                                         server only starts its clock
 #   vpn-sync reach [server...] [--interval SECONDS] [--notify]
 #                                         a real handshake to each VPN port from the network this Mac is on:
 #                                         which answer, and which are blocked on the way. Sent by the Mac app,
@@ -309,13 +331,30 @@
 #       without a static IP comes back with a new IP (VPN Sync finds it and resyncs)
 #
 # Other clouds: Hetzner Cloud, DigitalOcean and Vultr (with the provider's API token; for a server on Lightsail
-# each of these does what vpn-sync aws does). A server's provider and its id there: server add/edit --provider:
+# each of these does what vpn-sync aws does; regions, sizes and create are for Lightsail too). A server's provider and its id there: server add/edit --provider:
 #   vpn-sync cloud token set <provider>   save hetzner's, digitalocean's or vultr's API token in the Keychain
 #                                         (asks, or reads it from stdin); the provider is asked whether it
 #                                         takes it first, and one it refuses isn't kept (the one saved before stays)
 #   vpn-sync cloud token remove <provider> | status
 #   vpn-sync cloud policy <provider>      what the token needs, and where to make it
 #   vpn-sync cloud list <provider>        the servers the token reaches, with their ids
+#   vpn-sync cloud regions <provider> [--json]
+#                                         the regions the provider has, with the words to give --region (Lightsail's
+#                                         are its availability zones, like ap-northeast-1a)
+#   vpn-sync cloud sizes <provider> [--region REGION] [--json]
+#                                         the sizes with their monthly prices as the provider gives them, the
+#                                         cheapest first; with --region only those it offers there (Hetzner's price
+#                                         depends on the region; Lightsail's list is of one region)
+#   vpn-sync cloud create <provider> <name> --region REGION --size SIZE [--dry-run] [--install] [--yes] [--json]
+#                                         makes a server, as the Mac app's Create Cloud Server does: Ubuntu 24.04 with
+#                                         a new ed25519 key (kept in ~/.config/vpn-sync/keys) and no firewall of its
+#                                         own. It costs money: the region and size are checked with the provider, the
+#                                         plan with its monthly price is shown, and you say yes (--yes in a script;
+#                                         --dry-run: only show it). The request that makes it is sent once, never again:
+#                                         when its answer is lost, the provider is asked for it by name. Then it is added
+#                                         to VPN Sync's servers with its host key pinned, and server install is offered
+#                                         (--install: done). When a step fails, what exists now and where to remove it is
+#                                         said; VPN Sync never deletes anything by itself
 #   vpn-sync cloud state <server>         running, stopped, stopping or pending (and the IP)
 #   vpn-sync cloud ip <server>            its public IPv4, as the provider has it
 #   vpn-sync cloud stop <server>          shut it down (every device disconnects); the firewall stays as it is
@@ -336,7 +375,7 @@
 #       and a server that has none there gets none. A firewall that guards other servers too is changed only
 #       after they are named and you say yes; --yes (or VPNSYNC_YES=1) says yes before it is asked, to ports
 #       set, open and fallback, reality xhttp on, addon install, custom and hop, sub on, ssh-port on, restore,
-#       server install and cloud stop and start
+#       server install and cloud create, stop and start
 #
 # Servers:
 #   vpn-sync server list
@@ -371,6 +410,13 @@
 #   vpn-sync guest-cleanup SERVER status|off|N   auto-remove expired guest passes after N days
 #   vpn-sync guest <server> <device> [--clear]   mark a device as a guest pass (or not any more): guest-cleanup
 #                                         removes only the devices marked so
+#   vpn-sync guest-pass <server> [device] [--days N] [--limit SIZE] [--cap MBIT] [--label TEXT] [--json]
+#                                         a visitor in one step, as the Mac app's Guest Pass: makes the device (guest-1,
+#                                         guest-2… unless named), marks it as a guest pass, sets its last day (--days, 7
+#                                         until said; 0: today) and, if asked, a data limit a month that pauses it
+#                                         (--limit 5GB), a top speed (--cap, Mbit/s) and a label. Then it says where its
+#                                         profiles and QR codes are, with a setup link when subscriptions are on. A step
+#                                         that fails ends it, with what was done and what is left; nothing is undone
 #   vpn-sync sub SERVER routing china-direct|global|streaming|status   subscription routing preset
 #   vpn-sync sub SERVER bypass list|add DOMAIN|remove DOMAIN|clear     custom direct bypass domains
 #   vpn-sync web [--port N]               localhost-only (127.0.0.1) web dashboard (default 8765)
@@ -393,7 +439,7 @@ KEYS_DIR="$CONFIG_DIR/keys"
 BUNDLE_DIR="${VPN_SYNC_BUNDLE:-$HOME/.local/share/vpn-sync/server}"
 # this command's version: the apps' (tests/test_version.py). The server tools it uploads have their own, in
 # $BUNDLE_DIR/lib/VERSION, which stays behind when a release changes only the apps and this command
-VPN_SYNC_VERSION="1.12.0"
+VPN_SYNC_VERSION="1.13.0"
 OVPN_CONNECT_PROFILES="$HOME/Library/Application Support/OpenVPN Connect/profiles"
 IPV4_RE='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
 HOST_RE='^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$'
@@ -403,9 +449,9 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor audit guest-cleanup web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
+COMMANDS=" help version doctor audit guest-cleanup guest-pass overview best idle web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
 PROVIDERS="hetzner digitalocean vultr"          # the clouds besides Lightsail (vpn-sync cloud)
-SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6 devinfo"      # kept per server next to NAME.conf
+SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6 devinfo idle"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
 die()  { printf 'vpn-sync: %s\n' "$*" >&2; exit 1; }
@@ -1195,6 +1241,9 @@ provider_found() {
 #   Vultr: https://api.vultr.com/v2, errors {"error", "status"}, 429 past 30 requests a second
 cloud_call() {
 	local p="$1" method="$2" path="$3" body="${4:-}" tok out code try=0 msg label
+	# (CLOUD_ONCE: ask once, whatever it says: a request that makes something is never sent again. CLOUD_CODE_FILE: where the HTTP
+	# status goes, or 0 when there was no answer, for the one who has to tell a refusal from a lost answer)
+	[ -z "${CLOUD_CODE_FILE:-}" ] || : > "$CLOUD_CODE_FILE"
 	# (CLOUD_TRY_TOKEN: one to try before it is saved; a variable of this shell, never exported)
 	label=$(prov_label "$p"); tok=${CLOUD_TRY_TOKEN:-$(cloud_token "$p")}
 	[ -n "$tok" ] || { echo "$label: no token saved (vpn-sync cloud token set $p)" >&2; return 1; }
@@ -1204,16 +1253,17 @@ cloud_call() {
 	[ -z "$body" ] || curl_args+=(-H "Content-Type: application/json" --data-binary "$body")
 	while :; do
 		out=$(printf 'header = "Authorization: Bearer %s"\n' "$tok" | curl "${curl_args[@]}" -K - "$(prov_api "$p")$path" 2>/dev/null) \
-			|| { echo "$label: couldn't reach its API (is this Mac online?)" >&2; return 1; }
+			|| { [ -z "${CLOUD_CODE_FILE:-}" ] || echo 0 > "$CLOUD_CODE_FILE"; echo "$label: couldn't reach its API (is this Mac online?)" >&2; return 1; }
 		code=${out##*$'\n'}; out=${out%$'\n'*}
 		[ "$code" != "$out" ] || out=""
 		case "$code" in
-			2[0-9][0-9]) printf '%s' "$out"; return 0 ;;
+			2[0-9][0-9]) [ -z "${CLOUD_CODE_FILE:-}" ] || printf '%s' "$code" > "$CLOUD_CODE_FILE"; printf '%s' "$out"; return 0 ;;
 			# (and Hetzner's 409 conflict and 423 locked: an action on the firewall or server still running)
-			429|409|423) if [ $try -lt 2 ]; then try=$((try + 1)); sleep $(( ${VPNSYNC_RATE_WAIT:-10} * try )); continue; fi ;;
+			429|409|423) if [ $try -lt 2 ] && [ -z "${CLOUD_ONCE:-}" ]; then try=$((try + 1)); sleep $(( ${VPNSYNC_RATE_WAIT:-10} * try )); continue; fi ;;
 		esac
 		break
 	done
+	[ -z "${CLOUD_CODE_FILE:-}" ] || printf '%s' "${code:-0}" > "$CLOUD_CODE_FILE"
 	msg=$("$PYTHON" -I -c '
 import json, sys
 try: d = json.loads(sys.stdin.read())
@@ -1655,12 +1705,456 @@ cloud_list() {
 	if [ -n "$all" ]; then printf '%s\n' "$all"; else info "no servers at $(prov_label "$1") that this token reaches"; fi
 }
 
+# ---------------------------------------------------------------- making a server: cloud regions, sizes and create
+# What the Mac app's Create Cloud Server does (shared/CloudProvision.swift, app/ProvisionSheet.swift), for the four clouds:
+# a new ed25519 key whose public half the provider is given, then one server of Ubuntu 24.04 with it, no firewall of its
+# own made and no cloud-init. It costs money, so nothing is made before the provider's regions and sizes were asked, the
+# plan with its monthly price is shown and answered yes (--yes in a script; --dry-run stops there), and the request that
+# makes the server is sent once and never again. What is made is never deleted from here: when a step fails, what exists
+# now is said, with where to remove it.
+
+# CLOUD_CATALOG_PY PROVIDER regions|sizes text|json REGION AUX: the provider's list on stdin (an array of its
+# items, or Lightsail's answer), as lines to read, or as JSON. AUX: Hetzner's currency
+CLOUD_CATALOG_PY='
+import json, sys
+p, what, fmt, region, aux = sys.argv[1:6]
+d = json.loads(sys.stdin.read() or "[]")
+def items(key): return (d.get(key) or []) if isinstance(d, dict) else d
+def num(v):
+    try: return float(v)
+    except (TypeError, ValueError): return None
+def clean(v): return " ".join("".join(c if c.isprintable() else " " if c.isspace() else "" for c in str(v if v is not None else "")).split())
+def gb(v): return None if v is None else v
+rows = []
+if what == "regions":
+    if p == "hetzner":
+        for l in items("locations"): rows.append({"id": l.get("name"), "label": ", ".join(x for x in (l.get("city"), l.get("country")) if x) or l.get("description")})
+    elif p == "digitalocean":
+        for r in items("regions"):
+            if r.get("available", True): rows.append({"id": r.get("slug"), "label": r.get("name")})
+    elif p == "vultr":
+        for r in items("regions"): rows.append({"id": r.get("id"), "label": ", ".join(x for x in (r.get("city"), r.get("country")) if x)})
+    else:
+        for r in items("regions"):
+            for z in r.get("availabilityZones") or []:
+                if z.get("state") == "available": rows.append({"id": z.get("zoneName"), "label": "%s (%s)" % (r.get("displayName") or r.get("name"), r.get("name"))})
+else:
+    cur = {"hetzner": aux, "digitalocean": "USD", "vultr": "USD", "lightsail": "USD"}[p]
+    for s in (items("server_types") if p == "hetzner" else items("sizes") if p == "digitalocean" else items("plans") if p == "vultr" else items("bundles")):
+        row = None
+        if p == "hetzner":
+            if s.get("deprecated") or s.get("deprecation"): continue
+            pr = {x.get("location"): x for x in s.get("prices") or []}
+            if not pr or (region and region not in pr): continue
+            g = lambda x: num((x.get("price_monthly") or {}).get("gross"))
+            at = pr[region] if region else min(pr.values(), key=lambda x: g(x) if g(x) is not None else 1e9)
+            row = {"id": s.get("name"), "vcpus": s.get("cores"), "memory_mb": int(round((num(s.get("memory")) or 0) * 1024)), "disk_gb": s.get("disk"),
+                   "transfer_gb": int(round((at.get("included_traffic") or 0) / 1024 ** 3)) or None, "price_monthly": g(at), "from": not region,
+                   "kind": " ".join(x for x in (s.get("cpu_type"), "ARM" if s.get("architecture") == "arm" else "") if x)}
+        elif p == "digitalocean":
+            if not s.get("available", True) or (region and region not in (s.get("regions") or [])): continue
+            row = {"id": s.get("slug"), "vcpus": s.get("vcpus"), "memory_mb": s.get("memory"), "disk_gb": s.get("disk"),
+                   "transfer_gb": int(round((num(s.get("transfer")) or 0) * 1024)) or None, "price_monthly": num(s.get("price_monthly")), "kind": ""}
+        elif p == "vultr":
+            if region and s.get("locations") and region not in s["locations"]: continue
+            row = {"id": s.get("id"), "vcpus": s.get("vcpu_count"), "memory_mb": s.get("ram"), "disk_gb": s.get("disk"),
+                   "transfer_gb": s.get("bandwidth"), "price_monthly": num(s.get("monthly_cost")), "kind": s.get("type") or ""}
+        else:
+            if not s.get("isActive", True) or "LINUX_UNIX" not in (s.get("supportedPlatforms") or ["LINUX_UNIX"]): continue
+            row = {"id": s.get("bundleId"), "vcpus": s.get("cpuCount"), "memory_mb": int(round((num(s.get("ramSizeInGb")) or 0) * 1024)), "disk_gb": s.get("diskSizeInGb"),
+                   "transfer_gb": s.get("transferPerMonthInGb"), "price_monthly": num(s.get("price")), "kind": ""}
+        row["currency"] = cur or None
+        rows.append(row)
+    rows.sort(key=lambda r: (r["price_monthly"] if r["price_monthly"] is not None else 1e9, str(r["id"])))
+for r in rows:
+    for k, v in list(r.items()):
+        if isinstance(v, str): r[k] = clean(v)
+rows = [r for r in rows if r.get("id")]
+if fmt == "json":
+    out = {"provider": p, "region": region or None}
+    out["regions" if what == "regions" else "sizes"] = rows
+    print(json.dumps(out, indent=2)); sys.exit(0)
+def amount(mb): return "%g GB" % (mb / 1024.0) if mb >= 1024 else "%g MB" % mb
+def traffic(g): return "%g TB" % (g / 1024.0) if g >= 1024 else "%g GB" % g
+for r in rows:
+    if what == "regions": print("%-16s %s" % (r["id"], r["label"] or ""))
+    else:
+        bits = ["%s vCPU" % r["vcpus"], amount(r["memory_mb"] or 0) + " RAM", "%s GB disk" % r["disk_gb"]]
+        if r["transfer_gb"]: bits.append(traffic(r["transfer_gb"]) + " traffic")
+        price = "price not given" if r["price_monthly"] is None else ("%s%.2f %s" % ("from " if r.get("from") else "", r["price_monthly"], r["currency"] or "")).rstrip() + " a month"
+        print("%-18s %s; %s%s" % (r["id"], ", ".join(bits), price, " (%s)" % r["kind"] if r["kind"] else ""))
+'
+
+# cloud_catalog PROVIDER regions|sizes FMT REGION: the provider's regions or sizes (REGION: only those it offers there)
+cloud_catalog() {
+	local p="$1" what="$2" fmt="$3" region="${4:-}" all aux="" lreg
+	have_key "$p" || die "no $(prov_label "$p") token saved: vpn-sync cloud token set $p"
+	if [ "$p" = lightsail ]; then
+		if [ "$what" = regions ]; then
+			ls_try us-east-1 GetRegions '{"includeAvailabilityZones":true}'
+			[ $LS_RC -eq 0 ] || die "couldn't list Lightsail's regions: ${LS_ERR#lightsail: }"
+		else
+			lreg="${region%[a-z]}"; [ -n "$lreg" ] || lreg=us-east-1
+			ls_try "$lreg" GetBundles '{"includeInactive":false}'
+			[ $LS_RC -eq 0 ] || die "couldn't list Lightsail's sizes: ${LS_ERR#lightsail: }"
+			region="$lreg"
+		fi
+		all="$LS_OUT"
+	else
+		case "$p:$what" in
+			hetzner:regions) all=$(cloud_pages hetzner "/locations" locations) ;;
+			hetzner:sizes) all=$(cloud_pages hetzner "/server_types" server_types)
+				aux=$(cloud_call hetzner GET "/pricing" 2>/dev/null | json_get pricing.currency 2>/dev/null) || aux="" ;;
+			digitalocean:regions) all=$(cloud_pages digitalocean "/regions" regions) ;;
+			digitalocean:sizes) all=$(cloud_pages digitalocean "/sizes" sizes) ;;
+			vultr:regions) all=$(cloud_pages vultr "/regions" regions) ;;
+			vultr:sizes) all=$(cloud_pages vultr "/plans?type=vc2" plans) ;;
+		esac || die "couldn't list $(prov_label "$p")'s $what"
+	fi
+	"$PYTHON" -I -c "$CLOUD_CATALOG_PY" "$p" "$what" "$fmt" "$region" "$aux" <<< "$all"
+}
+
+# cloud_pick regions|sizes ID: the row with that id, from cloud_catalog's JSON on stdin; fails when there is none
+cloud_pick() {
+	"$PYTHON" -I -c '
+import json, sys
+for r in json.loads(sys.stdin.read()).get(sys.argv[1]) or []:
+    if r.get("id") == sys.argv[2]: print(json.dumps(r)); sys.exit(0)
+sys.exit(1)' "$1" "$2"
+}
+
+# row_get ROW KEY: a value of a row of cloud_pick (a price with two decimals), nothing when it has none
+row_get() {
+	"$PYTHON" -I -c '
+import json, sys
+v = json.loads(sys.argv[1]).get(sys.argv[2])
+if isinstance(v, float): v = "%.2f" % v
+if v is not None: print(v)' "$1" "$2"
+}
+
+# CLOUD_MAKE_PY key|server|keyid|serverid PROVIDER …: the bodies of the two requests that make a server, and the id in the answer
+CLOUD_MAKE_PY='
+import json, sys
+mode, p = sys.argv[1], sys.argv[2]
+if mode == "key":
+    name, pub = sys.argv[3], sys.argv[4]
+    print(json.dumps({"keyPairName": name, "publicKeyBase64": pub} if p == "lightsail" else {"name": name, "ssh_key" if p == "vultr" else "public_key": pub}))
+elif mode == "server":
+    name, region, size, kid = sys.argv[3:7]
+    if p == "hetzner": b = {"name": name, "server_type": size, "image": "ubuntu-24.04", "location": region, "ssh_keys": [int(kid)]}
+    elif p == "digitalocean": b = {"name": name, "region": region, "size": size, "image": "ubuntu-24-04-x64", "ssh_keys": [int(kid)]}
+    elif p == "vultr": b = {"region": region, "plan": size, "os_id": 2284, "label": name, "hostname": name, "sshkey_id": [kid]}
+    else: b = {"instanceNames": [name], "availabilityZone": region, "blueprintId": "ubuntu_24_04", "bundleId": size, "keyPairName": kid}
+    print(json.dumps(b))
+else:
+    try:
+        d = json.loads(sys.stdin.read())
+        v = d["ssh_key"]["id"] if mode == "keyid" else d[{"hetzner": "server", "digitalocean": "droplet"}.get(p, "instance")]["id"]
+    except (ValueError, KeyError, TypeError): sys.exit(1)
+    if isinstance(v, bool) or not isinstance(v, (int, str)): sys.exit(1)
+    print(v)
+'
+
+# ls_try REGION ACTION JSON: lightsail_call, with its answer in LS_OUT and its status in LS_RC, and what it said on stderr in LS_ERR (the
+# AWS CLI's warnings go there, and stay out of the JSON)
+ls_try() {
+	local f; f=$(mktemp)
+	LS_RC=0; LS_OUT=$(lightsail_call "$@" 2>"$f") || LS_RC=$?
+	LS_ERR=$(tail -n 3 "$f" | tr '\n' ' ' | sed 's/ *$//'); rm -f "$f"
+	return 0
+}
+
+# ls_refused MESSAGE: Lightsail answered, and said no. A lost connection, a time-out or a fault of its own isn't that: what was
+# asked may have been done all the same
+ls_refused() {
+	case "$(slug "$1")" in ""|*"curl: ("*|*"timed out"*|*timeout*|*"could not connect"*|*"connection was closed"*|*"connection reset"*|*internal*|*unavailable*|*serviceexception*|*"service failure"*) return 1 ;; esac
+	return 0
+}
+
+# cloud_named PROVIDER NAME REGION: "id<TAB>address<TAB>state" of the server of that name there (any case). 0: there is one;
+# 1: there is none; 2: it can't be told (the provider didn't answer)
+cloud_named() {
+	local p="$1" name="$2" region="$3" all out lower
+	lower=$(slug "$name")
+	if [ "$p" = lightsail ]; then
+		ls_try "${region%[a-z]}" GetInstance "$(printf '{"instanceName":"%s"}' "$name")"
+		if [ $LS_RC -eq 0 ]; then
+			printf '%s\t%s\t%s\n' "$name" "$(printf '%s' "$LS_OUT" | json_get instance.publicIpAddress 2>/dev/null || true)" "$(printf '%s' "$LS_OUT" | json_get instance.state.name 2>/dev/null || echo unknown)"; return 0
+		fi
+		# (what the answer says when there isn't one: in AWS's words, which is all there is to go by)
+		case "$(slug "$LS_ERR")" in *notfound*|*"not found"*|*"does not exist"*|*"doesn't exist"*|*"could not be found"*|*"no such"*) return 1 ;; esac
+		return 2
+	fi
+	case "$p" in
+		hetzner) all=$(cloud_pages hetzner "/servers?name=$name" servers 2>/dev/null) ;;
+		digitalocean) all=$(cloud_pages digitalocean "/droplets?name=$name" droplets 2>/dev/null) ;;
+		vultr) all=$(cloud_pages vultr "/instances?label=$name" instances 2>/dev/null) ;;
+	esac || return 2
+	out=$("$PYTHON" -I -c "$CLOUD_SERVER_PY" "$p" list "" <<< "$all" 2>/dev/null) || return 2
+	out=$(printf '%s\n' "$out" | awk -F'\t' -v n="$lower" 'tolower($3) == n { print $2 "\t" ($4 == "-" ? "" : $4) "\t" $5; exit }')
+	[ -n "$out" ] || return 1
+	printf '%s\n' "$out"
+}
+
+# create_url PROVIDER ID REGION: where the provider's console shows it
+create_url() {
+	case "$1" in
+		hetzner) echo "https://console.hetzner.com/projects" ;;
+		digitalocean) echo "https://cloud.digitalocean.com/droplets/$2" ;;
+		vultr) echo "https://my.vultr.com/subs/?id=$2" ;;
+		lightsail) echo "https://${3%[a-z]}.console.aws.amazon.com/lightsail/webapp/home/instances" ;;
+	esac
+}
+create_keys_url() {
+	case "$1" in
+		hetzner) echo "https://console.hetzner.com/projects (a project's Security, then SSH keys)" ;;
+		digitalocean) echo "https://cloud.digitalocean.com/account/security (SSH keys)" ;;
+		vultr) echo "https://my.vultr.com/settings/#settingssshkeys" ;;
+		lightsail) echo "https://lightsail.aws.amazon.com/ls/webapp/account/keys (SSH keys, in the region ${2%[a-z]})" ;;
+	esac
+}
+
+# create_say: what exists now after a failure, and how to take it away. CR_* say what was made
+create_say() {
+	local label thing; label=$(prov_label "$CR_P"); thing=$(prov_thing "$CR_P")
+	info "What exists now:"
+	if [ -n "$CR_ID" ]; then
+		info "  at $label: the $thing $CR_NAME (id $CR_ID) in $CR_REGION${CR_IP:+, address $CR_IP}. It is billed until it is deleted"
+		info "  To remove it: delete it in $label's console, $(create_url "$CR_P" "$CR_ID" "$CR_REGION"). VPN Sync never deletes anything by itself"
+	elif [ "$CR_SENT" = 1 ]; then
+		info "  at $label: the request that makes the $thing $CR_NAME was sent, and may have made it. Look in $label's console, $(create_url "$CR_P" "$CR_NAME" "$CR_REGION"),"
+		info "  and delete it there if you don't want it. Don't run this again before you have looked"
+	else
+		info "  at $label: no $thing was made"
+	fi
+	[ -z "$CR_KEYNAME" ] || info "  at $label: an SSH key named $CR_KEYNAME (free); remove it when you don't need it: $(create_keys_url "$CR_P" "$CR_REGION")"
+	[ ! -f "$CR_KEYFILE" ] || info "  on this Mac: its private key $CR_KEYFILE (and $CR_KEYFILE.pub)$([ -n "$CR_ID" ] || [ "$CR_SENT" = 1 ] || echo "; nothing else uses it")"
+	if [ -n "$CR_ID" ] && [ -n "$CR_HOST" ]; then
+		info "  To add it to VPN Sync once it answers: vpn-sync server add $CR_NAME --host $CR_HOST --key $(printf '%q' "$CR_KEYFILE") --user $CR_USER $CR_PROVOPTS"
+	fi
+	return 0
+}
+
+# create_stop MESSAGE: says it, what exists now, and ends
+create_stop() {
+	info "vpn-sync: $1" >&2
+	create_say
+	[ "$CR_JSON" = 0 ] || create_json false "$1" >&3
+	exit 1
+}
+
+# create_json ADDED ERROR: the one JSON document of cloud create --json
+create_json() {
+	"$PYTHON" -I -c '
+import json, sys
+a = sys.argv[1:]
+d = {"provider": a[0], "name": a[1], "region": a[2], "size": a[3], "monthly_price": float(a[4]) if a[4] else None, "currency": a[5] or None,
+     "created": a[6] == "1", "may_exist": a[7] == "1", "id": a[8] or None, "address": a[9] or None, "user": a[10] or None, "key_file": a[11] or None,
+     "provider_key": a[12] or None, "host_key_fingerprint": a[13] or None, "added_to_vpn_sync": a[14] == "true", "error": a[15] or None}
+print(json.dumps(d, indent=2))' "$CR_P" "$CR_NAME" "$CR_REGION" "$CR_SIZE" "$CR_PRICE" "$CR_CUR" "$([ -n "$CR_ID" ] && echo 1 || echo 0)" "$CR_SENT" "$CR_ID" "$CR_IP" "$CR_USER" \
+		"$([ -f "$CR_KEYFILE" ] && echo "$CR_KEYFILE")" "$CR_KEYNAME" "$CR_FP" "$1" "${2:-}"
+}
+
+# cloud create PROVIDER NAME --region R --size S [--yes] [--dry-run] [--install] [--json]
+cloud_create() {
+	local p="${1:-}" name="${2:-}" region="" size="" dry=0 install=0 a thing label epoch pub body out rc code cfile path tries i line row key
+	local use="usage: vpn-sync cloud create <provider> <name> --region REGION --size SIZE [--dry-run] [--install] [--yes] [--json]   (vpn-sync cloud regions|sizes <provider> list them)"
+	CR_JSON=0 CR_P="$p" CR_NAME="$name" CR_REGION="" CR_SIZE="" CR_PRICE="" CR_CUR="" CR_ID="" CR_IP="" CR_USER="root" CR_KEYFILE="" CR_KEYNAME="" CR_SENT=0 CR_FP="" CR_HOST="" CR_PROVOPTS=""
+	[ -n "$p" ] && [ -n "$name" ] || die "$use"
+	shift 2
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--region|--size) [ $# -ge 2 ] || die "$1 needs a value"; if [ "$1" = --region ]; then region="$2"; else size="$2"; fi; shift ;;
+			--dry-run) dry=1 ;;
+			--install) install=1 ;;
+			--json) CR_JSON=1 ;;
+			-*) die "unknown option: $1" ;;
+			*) die "unexpected: $1" ;;
+		esac
+		shift
+	done
+	prov_word "$p" lightsail
+	label=$(prov_label "$p"); thing=$(prov_thing "$p")
+	[ -n "$region" ] || die "which region? vpn-sync cloud regions $p lists them"
+	[ -n "$size" ] || die "which size? vpn-sync cloud sizes $p --region $region lists them with their prices"
+	# (all of it checked before anything is asked of the provider: what goes into its requests, and into the files here)
+	[[ "$name" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]{0,30}$ ]] || die "the name: 1 to 31 letters, digits, - or _, not starting with -"
+	new_server_name "$name"
+	[ ! -f "$CONFIG_DIR/$name.conf" ] || die "VPN Sync has a server called $name already (vpn-sync server list)"
+	case "$p" in hetzner|digitalocean) [[ "$name" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$ ]] || die "$label takes a name that is a host name: letters, digits and -, not starting or ending with -" ;; esac
+	if [ "$p" = lightsail ]; then [[ "$region" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+[a-z]$ ]] || die "Lightsail needs an availability zone, like ap-northeast-1a (vpn-sync cloud regions lightsail)"
+	else [[ "$region" =~ ^[A-Za-z0-9_-]{2,30}$ ]] || die "--region: not a region of $label (vpn-sync cloud regions $p)"; fi
+	[[ "$size" =~ ^[A-Za-z0-9._-]{1,50}$ ]] || die "--size: not a size of $label (vpn-sync cloud sizes $p)"
+	[ -x "$(command -v ssh-keygen)" ] || die "ssh-keygen is needed to make the server's key"
+	have_key "$p" || die "no $label $([ "$p" = lightsail ] && echo "key saved: vpn-sync aws set" || echo "token saved: vpn-sync cloud token set $p")"
+	if [ $CR_JSON = 1 ]; then exec 3>&1 1>&2; fi
+	CR_REGION="$region" CR_SIZE="$size"
+	CR_USER=root; [ "$p" != lightsail ] || CR_USER=ubuntu
+	# the provider's own lists: the region and the size must be there, and the size has its price
+	local rrow rows
+	rows=$(cloud_catalog "$p" regions json "")
+	rrow=$(cloud_pick regions "$region" <<< "$rows") || die "$region isn't a region of $label (vpn-sync cloud regions $p)"
+	rows=$(cloud_catalog "$p" sizes json "$region")
+	row=$(cloud_pick sizes "$size" <<< "$rows") || die "$size isn't a size of $label that can be made in $region (vpn-sync cloud sizes $p --region $region)"
+	CR_PRICE=$(row_get "$row" price_monthly); CR_CUR=$(row_get "$row" currency)
+	local spec; spec=$("$PYTHON" -I -c '
+import json, sys
+r = json.loads(sys.argv[1])
+mb = r["memory_mb"] or 0
+print("%s vCPU, %s RAM, %s GB disk%s" % (r["vcpus"], "%g GB" % (mb / 1024.0) if mb >= 1024 else "%g MB" % mb, r["disk_gb"], ", %g TB traffic a month" % (r["transfer_gb"] / 1024.0) if r["transfer_gb"] and r["transfer_gb"] >= 1024 else ", %s GB traffic a month" % r["transfer_gb"] if r["transfer_gb"] else ""))' "$row")
+	# nothing is made if the provider already has a server of that name (an earlier try that was cut short may have made one)
+	rc=0; line=$(cloud_named "$p" "$name" "$region") || rc=$?
+	case $rc in
+		0) die "$label already has a $thing called $name (id ${line%%$'\t'*}): nothing was made. Look in its console, then delete it or pick another name" ;;
+		1) ;;
+		*) die "couldn't ask $label whether it has a $thing called $name: nothing was made" ;;
+	esac
+	epoch=$(date +%s)
+	CR_KEYFILE="$KEYS_DIR/$name-$epoch.pem"; CR_KEYNAME="vpnsync-$name-$epoch"
+	[ ! -e "$CR_KEYFILE" ] || die "$CR_KEYFILE is there already: try again in a second"
+	info "About to make a server at $label. This is billed to your $label account until you delete it there."
+	info "  Provider   $label"
+	info "  Name       $name"
+	info "  Region     $region ($(row_get "$rrow" label))"
+	info "  Size       $size: $spec"
+	if [ -n "$CR_PRICE" ]; then info "  Price      $CR_PRICE ${CR_CUR:-(currency not given by $label)} a month, as $label gives it$([ "$p" != hetzner ] || echo " (gross, for $region)")"
+	else info "  Price      $label gives none: look at its pricing page before you go on"; fi
+	info "  Image      Ubuntu 24.04"
+	info "  SSH key    a new ed25519 key, $CR_KEYFILE; its public half goes to $label as $CR_KEYNAME"
+	info "  Firewall   none is made$([ "$p" != lightsail ] || echo "; Lightsail's own rules apply (SSH and HTTP) until server install opens the VPN ports")"
+	if [ $dry -eq 1 ]; then
+		info "dry run: nothing was made"
+		CR_KEYNAME=""
+		if [ $CR_JSON = 1 ]; then create_json false "" >&3; fi
+		return 0
+	fi
+	if [ "${VPNSYNC_YES:-}" != 1 ]; then
+		[ -t 0 ] || die "this makes a billed server and nobody can be asked: nothing was made. Say yes beforehand with --yes (or look with --dry-run)"
+		printf 'Make it? [y/N] ' >&2; read -r a || a=""
+		[[ "$a" =~ ^[yY] ]] || die "not made"
+	fi
+
+	# ---- from here on something exists at the provider whenever a step fails: create_stop says what
+	umask 077
+	ssh-keygen -q -t ed25519 -N "" -C "vpnsync-$name" -f "$CR_KEYFILE" </dev/null >/dev/null 2>&1 && [ -f "$CR_KEYFILE.pub" ] || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; die "couldn't make the SSH key: nothing was made"; }
+	chmod 600 "$CR_KEYFILE"
+	# (Ctrl-C or a closed terminal from here on: what exists is said as after any other failure)
+	# (4: where messages go. Stopped while something runs with 2>/dev/null, the trap would say it there)
+	exec 4>&2
+	trap 'trap "" INT TERM HUP; exec 2>&4; create_stop "stopped halfway"' INT TERM HUP
+	pub=$(tr -d '\r\n' < "$CR_KEYFILE.pub")
+	[[ "$pub" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+(\ vpnsync-[A-Za-z0-9_-]+)?$ ]] || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; die "the SSH key looks wrong: nothing was made"; }
+	info "importing the key at $label"
+	body=$("$PYTHON" -I -c "$CLOUD_MAKE_PY" key "$p" "$CR_KEYNAME" "$pub" "" "")
+	key=""
+	if [ "$p" = lightsail ]; then
+		ls_try "${region%[a-z]}" ImportKeyPair "$body"
+		[ $LS_RC -eq 0 ] || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; CR_KEYNAME=""; die "$label didn't take the SSH key: ${LS_ERR#lightsail: }. Nothing was made"; }
+		key="$CR_KEYNAME"
+	else
+		case "$p" in hetzner) path=/ssh_keys ;; digitalocean) path=/account/keys ;; vultr) path=/ssh-keys ;; esac
+		out=$(cloud_call "$p" POST "$path" "$body" 2>&1) || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; CR_KEYNAME=""; die "${out}. Nothing was made"; }
+		key=$(printf '%s' "$out" | "$PYTHON" -I -c "$CLOUD_MAKE_PY" keyid "$p") && cloud_id_ok either "$key" || { CR_SENT=0; create_stop "$label's answer to the SSH key has no key id: nothing was made, but the key may be there"; }
+	fi
+	info "making the $thing (one request: it is not sent again)"
+	body=$("$PYTHON" -I -c "$CLOUD_MAKE_PY" server "$p" "$name" "$region" "$size" "$key")
+	CR_SENT=1; cfile=$(mktemp); STAGES+=("$cfile")
+	if [ "$p" = lightsail ]; then
+		ls_try "${region%[a-z]}" CreateInstances "$body"; rc=$LS_RC; out="${LS_ERR#lightsail: }"
+		[ $rc -ne 0 ] || { CR_ID="$name"; CR_SENT=0; }
+	else
+		case "$p" in hetzner) path=/servers ;; digitalocean) path=/droplets ;; vultr) path=/instances ;; esac
+		rc=0; out=$(CLOUD_ONCE=1 CLOUD_CODE_FILE="$cfile" cloud_call "$p" POST "$path" "$body" 2>&1) || rc=$?
+		if [ $rc -eq 0 ]; then
+			CR_ID=$(printf '%s' "$out" | "$PYTHON" -I -c "$CLOUD_MAKE_PY" serverid "$p" 2>/dev/null) || CR_ID=""
+			cloud_id_ok either "$CR_ID" || CR_ID=""
+			[ -z "$CR_ID" ] || CR_SENT=0
+		fi
+	fi
+	if [ -z "$CR_ID" ]; then
+		# a refusal with a reason (4xx: a quota, a refused token, a size not there) is a server that wasn't made; anything else
+		# (the answer lost, a 5xx, an answer without an id) may be one that was. The provider is asked, and nothing is sent again
+		out=${out#"$label: "}; code=$(cat "$cfile" 2>/dev/null || true)
+		case "$code" in 4[0-9][0-9]) CR_SENT=0; rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; create_stop "$label refused: ${out}. Nothing was made" ;; esac
+		info "  no answer that says a $thing was made: asking $label whether there is one called $name"
+		for ((i = 0; i < 3; i++)); do
+			rc=0; line=$(cloud_named "$p" "$name" "$region") || rc=$?
+			[ $rc -ne 0 ] || break
+			sleep "${VPNSYNC_POLL:-5}"
+		done
+		case $rc in
+			0) CR_ID=${line%%$'\t'*}; CR_SENT=0; info "  $label has it: it was made, though its answer didn't say so" ;;
+			1) if [ "$p" = lightsail ] && ls_refused "$out"; then CR_SENT=0; rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; create_stop "no $thing called $name is there: it wasn't made (${out:-no answer})"
+			   else create_stop "no answer to the request that makes $name, and $label doesn't show it yet: it may still be being made (${out:-no answer})"; fi ;;
+			*) create_stop "no answer to the request that makes $name, and $label can't say whether it was made (${out:-no answer})" ;;
+		esac
+	fi
+	if [ "$p" != lightsail ] && ! prov_id_ok "$p" "$CR_ID"; then CR_ID=""; CR_SENT=1; create_stop "$label's id for $name isn't one this understands"; fi
+	info "made: the $thing $name at $label (id $CR_ID) in $region. It is billed from now until it is deleted there."
+
+	# ---- an address, its host key, and the entry here
+	CR_PROVOPTS="--provider $p --provider-id $CR_ID"; [ "$p" != lightsail ] || CR_PROVOPTS="--region ${region%[a-z]}"
+	info "waiting for its address"
+	tries=${VPNSYNC_CREATE_TRIES:-60}; CR_IP=""
+	for ((i = 0; i < tries; i++)); do
+		if [ "$p" = lightsail ]; then CR_IP=$(lightsail_ip "${region%[a-z]}" "$name" 2>/dev/null) || CR_IP=""
+		else S_PROVIDER="$p" S_PID="$CR_ID"; cloud_info 2>/dev/null && CR_IP="$CI_IP" || CR_IP=""; fi
+		[[ "$CR_IP" =~ $IPV4_RE ]] && break; CR_IP=""
+		sleep "${VPNSYNC_POLL:-5}"
+	done
+	[ -n "$CR_IP" ] || create_stop "$label hasn't given $name an address yet. It is made; look again in a minute: vpn-sync cloud list $p"
+	CR_HOST="$CR_IP"; info "its address: $CR_IP"
+	info "waiting for SSH"
+	line=""
+	for ((i = 0; i < tries; i++)); do
+		line=$(ssh-keyscan -T 5 -t ed25519 -p 22 "$CR_IP" 2>/dev/null | grep -v '^#' | head -1 || true)
+		[ -z "$line" ] || break
+		sleep "${VPNSYNC_POLL:-5}"
+	done
+	[ -n "$line" ] || create_stop "$name doesn't answer on SSH yet ($CR_IP, port 22)"
+	key="${line#* }"
+	[[ "$key" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+$ ]] || create_stop "$name showed a host key this doesn't understand"
+	CR_FP=$(printf 'x %s\n' "$key" | ssh-keygen -lf - 2>/dev/null | awk '{print $2}' || true)
+	info "its host key fingerprint, as it showed itself just now: ${CR_FP:-unknown}"
+	info "(it is pinned as it is: the server is a minute old, and this is the first look. The $label console can show the same one)"
+	rc=0
+	( server_add "$name" --host "$CR_IP" --key "$CR_KEYFILE" --user "$CR_USER" $CR_PROVOPTS --hostkey-line "$key" ) || rc=$?
+	[ -f "$CONFIG_DIR/$name.conf" ] || create_stop "couldn't add $name to VPN Sync's servers"
+	[ $rc -eq 0 ] || info "  (it is added; the login didn't work yet: vpn-sync doctor $name says when it does)"
+	trap - INT TERM HUP; exec 4>&-
+	if [ $CR_JSON = 1 ]; then create_json true "" >&3; fi
+	if [ $install -eq 1 ]; then
+		info "installing the VPNs (vpn-sync server install $name)"
+		"$0" server install "$name" --no-snapshot || { info "vpn-sync: the install failed; $name is made and added: vpn-sync server install $name tries again"; exit 1; }
+	elif [ $CR_JSON = 0 ] && [ "${VPNSYNC_YES:-}" != 1 ] && [ -t 0 ]; then
+		printf 'Install the VPNs on it now (vpn-sync server install %s)? [y/N] ' "$name" >&2; read -r a || a=""
+		if [[ "$a" =~ ^[yY] ]]; then "$0" server install "$name" --no-snapshot || { info "vpn-sync: the install failed; vpn-sync server install $name tries again"; exit 1; }
+		else info "Next: vpn-sync server install $name"; fi
+	else info "Next: vpn-sync server install $name"; fi
+	return 0
+}
+
 # cloud_cmd: vpn-sync cloud …, for a server on any of them (on Lightsail it is vpn-sync aws …)
 cloud_cmd() {
-	local sub="${1:-}" name="${2:-}" use="usage: vpn-sync cloud token set|remove <provider> | token status | policy <provider> | list <provider> | ip | state | allowance | static-ip | snapshot | snapshots | stop | start | restart | console | firewall <server>"
+	local sub="${1:-}" name="${2:-}" use="usage: vpn-sync cloud token set|remove <provider> | token status | policy <provider> | list <provider> | regions <provider> | sizes <provider> | create <provider> <name> | ip | state | allowance | static-ip | snapshot | snapshots | stop | start | restart | console | firewall <server>"
 	case "$sub" in
 		token) shift; cloud_token_cmd "$@" ;;
 		policy) [ $# -eq 2 ] || die "usage: vpn-sync cloud policy <provider>"; prov_word "$name" lightsail; cloud_policy "$name" ;;
+		regions|sizes)
+			local fmt=text region="" a
+			[ -n "$name" ] || die "usage: vpn-sync cloud $sub <provider>$([ "$sub" = sizes ] && echo " [--region REGION]") [--json]"
+			prov_word "$name" lightsail; shift 2
+			while [ $# -gt 0 ]; do
+				case "$1" in
+					--json) fmt=json ;;
+					--region) [ "$sub" = sizes ] || die "--region is for sizes: a size is offered, and priced, in a region"; [ $# -ge 2 ] || die "--region needs a value"; region="$2"; shift
+						[[ "$region" =~ ^[A-Za-z0-9_-]{2,30}$ ]] || die "--region: not a region" ;;
+					*) die "usage: vpn-sync cloud $sub <provider>$([ "$sub" = sizes ] && echo " [--region REGION]") [--json]" ;;
+				esac
+				shift
+			done
+			cloud_catalog "$name" "$sub" "$fmt" "$region" ;;
+		create) shift; cloud_create "$@" ;;
 		list)
 			[ $# -eq 2 ] || die "usage: vpn-sync cloud list <provider>"; prov_word "$name" lightsail
 			if [ "$name" = lightsail ]; then info "Lightsail's instances are listed by region in its console: vpn-sync aws console <server>"; echo "UNSUPPORTED=list"; return 0; fi
@@ -5615,6 +6109,124 @@ guest_cleanup_cmd() {
 	[ -z "$OUT" ] || printf '%s\n' "$OUT"
 }
 
+# ---------------------------------------------------------------- one-step guest pass
+# What the Mac app's Guest Pass does: a device, marked as a guest pass (so guest-cleanup may remove it), with its last day, a
+# data limit that pauses it and a setup link when subscriptions are on; and where its profiles and QR codes are. Each step is
+# a command of its own, run in this order. When one fails the rest isn't run, what was done is said, and nothing is undone.
+
+# guest_where SERVER DEVICE: sets GP_DIR and GP_FILES ("id<TAB>file<TAB>qr" lines) from the profiles the last sync left
+guest_where() {
+	local ids=() files=() qrs=() d f id i n
+	GP_DIR="" GP_FILES=""
+	read_server "$1"
+	d="$S_DEST/$S_NAME-$S_LAST"
+	[ -n "$S_LAST" ] && [ -d "$d" ] || return 1
+	show_add openvpn "$d/OpenVPN/$2.ovpn" ""
+	show_add wireguard "$d/WireGuard/$2.conf" "$d/WireGuard/$2-wireguard-qr.png"
+	show_add reality "$d/Reality/$2.txt" "$d/Reality/$2-reality-qr.png"
+	for f in "$d"/Links/*/"$2".txt "$d"/Links/*/"$2".conf; do
+		[ -f "$f" ] || continue
+		id=${f%/*}; id=${id##*/}; show_add "$id" "$f" "${f%.*}-qr.png"
+	done
+	n=${#ids[@]}; GP_DIR="$d"
+	for ((i = 0; i < n; i++)); do GP_FILES="$GP_FILES${ids[$i]}	${files[$i]}	${qrs[$i]}"$'\n'; done
+	[ "$n" -gt 0 ]
+}
+
+# guest-pass SERVER [DEVICE] [--days N] [--limit SIZE] [--cap MBIT] [--label TEXT] [--json]
+guest_pass_cmd() {
+	local name="" dev="" days=7 limit="" cap="" label="" json=0 last link="" steps="" left a out rc id
+	local use="usage: vpn-sync guest-pass <server> [device] [--days N] [--limit SIZE] [--cap MBIT] [--label TEXT] [--json]"
+	[ $# -ge 1 ] && [[ "$1" != -* ]] || die "$use"
+	name="$1"; shift
+	case "${1:-}" in ""|-*) ;; *) dev="$1"; shift ;; esac
+	while [ $# -gt 0 ]; do
+		case "$1" in --days|--limit|--cap|--label) [ $# -ge 2 ] || die "$1 needs a value" ;; esac
+		case "$1" in
+			--days) days="$2"; [[ "$days" =~ ^[0-9]{1,3}$ ]] && days=$((10#$days)) && [ "$days" -le 365 ] || die "--days: 0 (today only) to 365"; shift ;;
+			--limit) limit="$2"; [[ "$limit" =~ $SIZE_RE ]] || die "--limit: a size like 5GB"; shift ;;
+			--cap) cap="$2"; [[ "$cap" =~ ^[0-9]{1,5}(\.[0-9]{1,3})?$ ]] && awk -v m="$cap" 'BEGIN { exit !(m >= 0.1 && m <= 10000) }' || die "--cap: 0.1 to 10000 Mbit/s"; shift ;;
+			--label) label=$(clean_text "--label" "$2") || exit 1; shift ;;
+			--json) json=1 ;;
+			-*) die "unknown option: $1" ;;
+			*) die "unexpected: $1 ($use)" ;;
+		esac
+		shift
+	done
+	read_server "$name"
+	if [ -z "$dev" ]; then
+		# (as the app: the first guest-1, guest-2… that no device of this server has)
+		local taken i; taken=$(completion_cmd devices "$name" 2>/dev/null | tr 'A-Z' 'a-z') || taken=""
+		for ((i = 1; i < 1000; i++)); do case $'\n'"$taken"$'\n' in *$'\n'"guest-$i"$'\n'*) ;; *) dev="guest-$i"; break ;; esac; done
+	fi
+	device_name "$dev"
+	last=$("$PYTHON" -I -c 'import datetime, sys; print(datetime.date.today() + datetime.timedelta(days=int(sys.argv[1])))' "$days")
+	if [ $json = 1 ]; then exec 3>&1 1>&2; fi
+	info "guest pass $dev on $name: last day $last${limit:+, at most $limit a month}${cap:+, at most $cap Mbit/s}${label:+, called $label}"
+	# the steps, each a command of its own, in this order
+	local plan="add mark expire" st what shown; local -a GP_W
+	[ -z "$limit" ] || plan="$plan limit"
+	[ -z "$cap" ] || plan="$plan cap"
+	[ -z "$label" ] || plan="$plan label"
+	for st in $plan; do
+		case $st in
+			add) what="the device"; GP_W=(--add "$dev" "$name") ;;
+			mark) what="the mark as a guest pass"; GP_W=(guest "$name" "$dev") ;;
+			expire) what="its last day, $last"; GP_W=(expire "$name" "$dev" "$last") ;;
+			limit) what="its data limit, $limit a month"; GP_W=(limit "$name" "$dev" --monthly "$limit" --action pause) ;;
+			cap) what="its speed cap, $cap Mbit/s"; GP_W=(cap "$name" "$dev" --down "$cap" --up "$cap") ;;
+			label) what="its label"; GP_W=(label "$name" "$dev" "$label") ;;
+		esac
+		rc=0; out=$("$0" ${GP_W[@]+"${GP_W[@]}"} 2>&1) || rc=$?
+		[ -z "$out" ] || printf '%s\n' "$out" | sed 's/^/    /'
+		if [ $rc -ne 0 ]; then
+			info "vpn-sync: the guest pass isn't finished: $what failed"
+			info "  Done: ${steps:-nothing that is known to have worked (vpn-sync show $name $dev says whether the device is there)}"
+			left=""
+			for a in $plan; do
+				[ -n "$left" ] || [ "$a" = "$st" ] || continue
+				case $a in
+					add) shown="--add $dev $name" ;; mark) shown="guest $name $dev" ;; expire) shown="expire $name $dev $last" ;;
+					limit) shown="limit $name $dev --monthly $limit --action pause" ;; cap) shown="cap $name $dev --down $cap --up $cap" ;; label) shown="label $name $dev $(rq "$label")" ;;
+				esac
+				left="$left
+    vpn-sync $shown"
+			done
+			info "  Still to do, by hand:$left"
+			info "  Nothing was undone. To take the device away: vpn-sync --remove $dev $name"
+			if [ $json = 1 ]; then guest_json "$name" "$dev" "$last" "$limit" "$cap" "$label" "" "$steps" "the guest pass stopped: $what failed" >&3; fi
+			exit 1
+		fi
+		steps="${steps}${steps:+; }$what"
+		info "  ok  $what"
+	done
+	# a setup link, when subscriptions are on: a page that sets the device up, good for 24 hours (the app makes it too)
+	rc=0; out=$("$0" sub "$name" invite "$dev" --hours 24 2>&1) || rc=$?
+	if [ $rc -eq 0 ]; then link=$(printf '%s\n' "$out" | tail -n 1); [[ "$link" =~ ^https://[^[:space:]]+$ ]] || link=""; fi
+	if [ -n "$link" ]; then info "  made a setup link, good for 24 hours"; else info "  no setup link (it needs subscriptions: vpn-sync sub $name on --accept-tos)"; fi
+	if guest_where "$name" "$dev"; then
+		info "Its profiles and QR codes are in $GP_DIR:"
+		while IFS=$'\t' read -r id out left; do
+			[ -n "$id" ] || continue
+			info "  $id: ${out#"$GP_DIR"/}${left:+ (QR code: ${left#"$GP_DIR"/})}"
+		done <<< "$GP_FILES"
+	else info "No profiles of $dev on this Mac yet: vpn-sync $name brings them"; fi
+	[ -z "$link" ] || info "Setup link: $link"
+	if [ $json = 1 ]; then guest_json "$name" "$dev" "$last" "$limit" "$cap" "$label" "$link" "$steps" "" >&3; fi
+	return 0
+}
+
+# guest_json SERVER DEVICE LAST LIMIT CAP LABEL LINK STEPS ERROR (GP_DIR and GP_FILES, from guest_where): the one document of guest-pass --json
+guest_json() {
+	printf '%s' "${GP_FILES:-}" | "$PYTHON" -I -c '
+import json, sys
+a = sys.argv[1:]
+files = [l.split("\t") for l in sys.stdin.read().splitlines() if l]
+print(json.dumps({"server": a[0], "device": a[1], "last_day": a[2], "monthly_limit": a[3] or None, "speed_cap_mbit": float(a[4]) if a[4] else None, "label": a[5] or None,
+                  "setup_link": a[6] or None, "folder": a[9] or None, "profiles": [{"id": f[0], "file": f[1], "qr": f[2] if len(f) > 2 and f[2] else None} for f in files],
+                  "done": [s for s in a[7].split("; ") if s], "error": a[8] or None}, indent=2))' "$@" "${GP_DIR:-}"
+}
+
 web_cmd() {
 	local port=8765
 	while [ $# -gt 0 ]; do
@@ -5722,7 +6334,7 @@ _vpn_sync_bash() {
 	local servers
 	servers=$(VPNSYNC_NESTED=1 vpn-sync server list 2>/dev/null </dev/null | cut -f1)
 	if [ "$COMP_CWORD" -eq 1 ]; then
-		local cmds="tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor audit guest-cleanup web completion version help --check --ip --add --remove --no-apps --help --version"
+		local cmds="tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor audit guest-cleanup guest-pass overview best idle web completion version help --check --ip --add --remove --no-apps --help --version"
 		COMPREPLY=( $(compgen -W "$servers $cmds" -- "$cur") )
 		return
 	fi
@@ -5749,11 +6361,14 @@ _vpn_sync_bash() {
 			case "$a" in set|status|remove|policy) ;; *) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;; esac
 		fi ;;
 	cloud)
-		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "token policy list ip state static-ip snapshot snapshots allowance stop start restart console firewall" -- "$cur") )
+		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "token policy list regions sizes create ip state static-ip snapshot snapshots allowance stop start restart console firewall" -- "$cur") )
 		elif [ "$COMP_CWORD" -eq 3 ] && [ "$a" = token ]; then COMPREPLY=( $(compgen -W "set remove status" -- "$cur") )
 		elif [ "$COMP_CWORD" -eq 3 ]; then
-			case "$a" in policy|list) COMPREPLY=( $(compgen -W "hetzner digitalocean vultr lightsail" -- "$cur") ) ;; *) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;; esac
+			case "$a" in policy|list|regions|sizes|create) COMPREPLY=( $(compgen -W "hetzner digitalocean vultr lightsail" -- "$cur") ) ;; *) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;; esac
 		elif [ "$COMP_CWORD" -eq 4 ] && [ "$a" = token ]; then COMPREPLY=( $(compgen -W "hetzner digitalocean vultr lightsail" -- "$cur") )
+		elif [ "$a" = regions ]; then COMPREPLY=( $(compgen -W "--json" -- "$cur") )
+		elif [ "$a" = sizes ]; then COMPREPLY=( $(compgen -W "--region --json" -- "$cur") )
+		elif [ "$a" = create ] && [ "$COMP_CWORD" -ge 5 ]; then COMPREPLY=( $(compgen -W "--region --size --dry-run --install --yes --json" -- "$cur") )
 		fi ;;
 	ports)
 		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "set open fallback --json $servers" -- "$cur") )
@@ -5780,7 +6395,24 @@ _vpn_sync_bash() {
 			local devs; devs=$(vpn-sync completion devices "${COMP_WORDS[3]}" 2>/dev/null </dev/null)
 			COMPREPLY=( $(compgen -W "$devs" -- "$cur") )
 		fi ;;
-	online|doctor|usage|limits) COMPREPLY=( $(compgen -W "$servers --json" -- "$cur") ) ;;
+	idle)
+		case "$prev" in
+			set) COMPREPLY=( $(compgen -W "off 2 4 8 24" -- "$cur") ) ;;
+			auto) COMPREPLY=( $(compgen -W "on off status" -- "$cur") ) ;;
+			keep) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;;
+			*) if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "status set keep check watch auto --json" -- "$cur") )
+			   else case "${COMP_WORDS[2]}" in
+				check) COMPREPLY=( $(compgen -W "$servers --hours --dry-run --json" -- "$cur") ) ;;
+				watch) COMPREPLY=( $(compgen -W "--interval --hours --dry-run" -- "$cur") ) ;;
+				keep) COMPREPLY=( $(compgen -W "on off" -- "$cur") ) ;;
+				status) COMPREPLY=( $(compgen -W "--json" -- "$cur") ) ;;
+			   esac; fi ;;
+		esac ;;
+	online|doctor|usage|limits|best) COMPREPLY=( $(compgen -W "$servers --json" -- "$cur") ) ;;
+	overview) COMPREPLY=( $(compgen -W "$servers --no-reach --no-allowance --json" -- "$cur") ) ;;
+	guest-pass)
+		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "$servers" -- "$cur") )
+		else COMPREPLY=( $(compgen -W "--days --limit --cap --label --json" -- "$cur") ); fi ;;
 	*)
 		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "$servers" -- "$cur") )
 		elif [ "$COMP_CWORD" -eq 3 ]; then
@@ -5828,7 +6460,7 @@ _vpn_sync() {
 		compadd -a servers
 		compadd -- tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report \
 			rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server \
-			doctor audit guest-cleanup web completion version help --check --ip --add --remove --no-apps --help --version
+			doctor audit guest-cleanup guest-pass overview best idle web completion version help --check --ip --add --remove --no-apps --help --version
 		return
 	fi
 	case $cmd in
@@ -5856,9 +6488,12 @@ _vpn_sync() {
 		elif [[ $a == static-ip ]]; then compadd -- --dry-run
 		fi ;;
 	cloud)
-		if (( CURRENT == 3 )); then compadd token policy list ip state static-ip snapshot snapshots allowance stop start restart console firewall
+		if (( CURRENT == 3 )); then compadd token policy list regions sizes create ip state static-ip snapshot snapshots allowance stop start restart console firewall
 		elif (( CURRENT == 4 )) && [[ $a == token ]]; then compadd set remove status
-		elif [[ $a == token ]] || { (( CURRENT == 4 )) && [[ $a == (policy|list) ]] }; then (( CURRENT == 5 || CURRENT == 4 )) && compadd hetzner digitalocean vultr lightsail
+		elif [[ $a == token ]] || { (( CURRENT == 4 )) && [[ $a == (policy|list|regions|sizes|create) ]] }; then (( CURRENT == 5 || CURRENT == 4 )) && compadd hetzner digitalocean vultr lightsail
+		elif [[ $a == regions ]]; then compadd -- --json
+		elif [[ $a == sizes ]]; then compadd -- --region --json
+		elif [[ $a == create ]]; then (( CURRENT >= 6 )) && compadd -- --region --size --dry-run --install --yes --json
 		elif (( CURRENT == 4 )); then compadd -a servers
 		elif [[ $a == start ]]; then compadd -- --wait --keep-ports --yes
 		fi ;;
@@ -5882,7 +6517,18 @@ _vpn_sync() {
 		elif [[ $a == set ]]; then compadd -- --folder --every --keep --skip --include
 		elif [[ $a == auto ]]; then compadd on off status; fi ;;
 	events) if (( CURRENT == 3 )); then compadd -a servers; else compadd -- --notify --interval; fi ;;
-	online) compadd -a servers; compadd -- --json ;;
+	online|best) compadd -a servers; compadd -- --json ;;
+	idle)
+		if (( CURRENT == 3 )); then compadd status set keep check watch auto --json
+		else case $words[3] in
+			set) compadd off 2 4 8 24 ;;
+			auto) compadd on off status ;;
+			keep) if (( CURRENT == 4 )); then compadd -a servers; else compadd on off; fi ;;
+			check) compadd -a servers; compadd -- --hours --dry-run --json ;;
+			watch) compadd -- --interval --hours --dry-run ;;
+			status) compadd -- --json ;;
+		esac; fi ;;
+	overview) compadd -a servers; compadd -- --no-reach --no-allowance --json ;;
 	reach) compadd -a servers; compadd -- --interval --notify ;;
 	prefs)
 		if (( CURRENT == 3 )); then compadd language appearance units group warn notify limit-notify menubar live pin kind
@@ -5913,6 +6559,7 @@ _vpn_sync() {
 		rekey|split|resume) (( CURRENT == 4 )) && _vpn_sync_devices $a ;;
 		pause) if (( CURRENT == 4 )); then _vpn_sync_devices $a; elif (( CURRENT == 5 )); then compadd -- --until-next-month; fi ;;
 		guest) if (( CURRENT == 4 )); then _vpn_sync_devices $a; elif (( CURRENT == 5 )); then compadd -- --clear; fi ;;
+		guest-pass) (( CURRENT >= 4 )) && compadd -- --days --limit --cap --label --json ;;
 		limit) if (( CURRENT == 4 )); then _vpn_sync_devices $a; else compadd -- --daily --monthly --action --clear; fi ;;
 		expire) if (( CURRENT == 4 )); then _vpn_sync_devices $a; else compadd never 30d; fi ;;
 		label|cap|hours)
@@ -7100,6 +7747,561 @@ print(json.dumps({"online": on, "paused": paused, "servers": out}, indent=2))'
 }
 # online [SERVER...]: how many devices are connected, in one line, as the Mac app's menu bar says it
 # (for a status bar or a prompt: tmux, SwiftBar…)
+# ---------------------------------------------------------------- all servers at once, and the best one right now
+# What the Mac app's All Servers Overview and "Best right now" show. The best server is ranked by the same rule
+# (shared/Probe.swift, ServerRank.rank): reachable first, then one with a VPN port that answers, then the fewest VPN
+# ports blocked on the way (a VPN stopped on purpose isn't blocked), then the lowest round trip, then the name. The
+# handshakes are the Mac app's program's, as for vpn-sync reach.
+FLEET_PY='
+import json, re, sys
+
+def natural(s):                                  # (as Finder and the app put "tokyo2" before "tokyo10")
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", s)]
+
+def size(n):
+    n = float(n)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB": return ("%d %s" % (n, unit)) if unit == "B" else ("%.1f %s" % (n, unit))
+        n /= 1024
+
+def detail(r):
+    if not r["reachable"]: return "unreachable from this network"
+    ms = "%d ms" % r["latency_ms"] if r["latency_ms"] is not None else "-"
+    if r["blocked"]: return "%s, %d port%s blocked" % (ms, r["blocked"], "" if r["blocked"] == 1 else "s")
+    return "%s, all ports open" % ms
+
+mode = sys.argv[1]
+if mode == "row":
+    name, snap, probe, allow, reach, online = sys.argv[2:8]
+    r = {"name": name, "error": None, "online": None, "paused": None, "cpu_percent": None, "memory_percent": None, "disk_percent": None,
+         "today_down_bytes": None, "today_up_bytes": None, "month_allowance_gb": None, "month_used_bytes": None, "month_percent": None,
+         "reach": reach.split(":", 1)[0], "network": None, "probes": [], "reachable": False, "latency_ms": None, "open_vpns": 0, "blocked": 0, "stopped": []}
+    if reach.startswith("error:"): r["reach_error"] = reach[6:]
+    svc, rx, tx, have_totals = {}, 0, 0, False
+    for l in snap.splitlines():
+        f = l.split("\t")
+        if f[0] == "SERVICE" and len(f) >= 3: svc[f[1]] = f[2]
+        elif f[0] == "HEALTH" and len(f) >= 6:
+            try:
+                r["cpu_percent"] = int(f[1]); r["memory_percent"] = round(100.0 * int(f[2]) / int(f[3])) if int(f[3]) else None
+                r["disk_percent"] = round(100.0 * int(f[4]) / int(f[5])) if int(f[5]) else None
+            except ValueError: pass
+        elif f[0] == "TOTALS" and len(f) >= 4:
+            try: rx += int(f[2]); tx += int(f[3]); have_totals = True
+            except ValueError: pass
+    if online.strip():
+        n, p = online.split(); r["online"], r["paused"] = int(n), int(p)
+    else: r["error"] = "can'"'"'t be read over SSH"
+    if have_totals: r["today_down_bytes"], r["today_up_bytes"] = tx, rx          # (what the server sent out is what a device downloaded)
+    a = dict(l.split("=", 1) for l in allow.splitlines() if re.match(r"^[A-Z_]+=", l))
+    try:
+        gb, used = int(a.get("ALLOWANCE_GB", "0")), int(a.get("USED", "0"))
+        if gb > 0: r["month_allowance_gb"], r["month_used_bytes"], r["month_percent"] = gb, used, round(100.0 * used / (gb * 1024 ** 3))
+    except ValueError: pass
+    probes = []
+    for l in probe.splitlines():
+        f = l.split("\t")
+        if f[0] == "NETWORK" and len(f) > 1: r["network"] = f[1]
+        elif f[0] == "PROBE" and len(f) >= 5:
+            try: probes.append({"vpn": f[1], "proto": f[2], "port": int(f[3]), "result": f[4], "ms": int(f[5]) if len(f) > 5 and f[4] == "ok" else None})
+            except ValueError: pass
+    r["probes"] = probes
+    anyok = any(p["result"] == "ok" for p in probes)
+    r["reachable"] = anyok
+    vpn_ms = [p["ms"] for p in probes if p["vpn"] != "ssh" and p["result"] == "ok" and p["ms"] is not None]
+    any_ms = [p["ms"] for p in probes if p["result"] == "ok" and p["ms"] is not None]
+    r["latency_ms"] = min(vpn_ms) if vpn_ms else (min(any_ms) if any_ms else None)
+    r["open_vpns"] = len([p for p in probes if p["vpn"] != "ssh" and p["result"] == "ok"])
+    silent = [p for p in probes if anyok and p["vpn"] != "ssh" and p["result"] in ("none", "refused")]
+    r["stopped"] = sorted({p["vpn"] for p in silent if p["vpn"] in svc and svc[p["vpn"]] != "active"})
+    r["blocked"] = len([p for p in silent if not (p["vpn"] in svc and svc[p["vpn"]] != "active")])
+    print(json.dumps(r))
+elif mode == "final":
+    rows = [json.loads(l) for l in open(sys.argv[2]) if l.strip()]
+    probed = sys.argv[3] == "1"
+    best = None
+    if probed:
+        rows.sort(key=lambda r: (not r["reachable"], r["open_vpns"] == 0, r["blocked"], r["latency_ms"] if r["latency_ms"] is not None else 1 << 60, natural(r["name"])))
+        best = next((r for r in rows if r["reachable"] and r["open_vpns"] > 0), None) or next((r for r in rows if r["reachable"]), None)
+    for i, r in enumerate(rows):
+        r["rank"] = i + 1 if probed else None
+        r["best"] = best is not None and r is best
+        r["detail"] = detail(r) if probed else None
+    on = [r["online"] for r in rows if r["online"] is not None]
+    doc = {"best": best["name"] if best else None, "probed": probed, "devices_online": sum(on), "servers": rows}
+    print(json.dumps(doc, indent=2))
+elif mode == "text":
+    doc = json.load(sys.stdin)
+    only_best = sys.argv[2] == "1"
+    if only_best:
+        b = next((r for r in doc["servers"] if r["best"]), None)
+        if b is None: print("No server answers from this network"); sys.exit(1)
+        print("Best right now: %s (%s)" % (b["name"], b["detail"])); sys.exit(0)
+    rows = doc["servers"]
+    n = doc["devices_online"]
+    parts = ", ".join("%s %s" % (r["name"], r["online"]) for r in rows if r["online"] is not None)
+    down = sum(r["today_down_bytes"] or 0 for r in rows); up = sum(r["today_up_bytes"] or 0 for r in rows)
+    print("%s online%s; today down %s, up %s" % ("1 device" if n == 1 else "%d devices" % n, " (%s)" % parts if len(rows) > 1 else "", size(down), size(up)))
+    if doc["probed"]:
+        print("Best right now: %s" % ("%s (%s)" % (doc["best"], next(r["detail"] for r in rows if r["best"])) if doc["best"] else "none answers from this network"))
+    print()
+    w = max(len(r["name"]) for r in rows)
+    for r in rows:
+        bits = []
+        if r["reach"] == "error": bits.append("not probed: %s" % r.get("reach_error", ""))
+        elif r["detail"]: bits.append(r["detail"])
+        if r["error"]: bits.append(r["error"])
+        else:
+            bits.append("%d online%s" % (r["online"], ", %d paused" % r["paused"] if r["paused"] else ""))
+            if r["cpu_percent"] is not None: bits.append("CPU %d%%%s" % (r["cpu_percent"], ", RAM %d%%" % r["memory_percent"] if r["memory_percent"] is not None else ""))
+            if r["today_down_bytes"] is not None: bits.append("today down %s, up %s" % (size(r["today_down_bytes"]), size(r["today_up_bytes"])))
+        if r["month_percent"] is not None: bits.append("%d%% of %d GB" % (r["month_percent"], r["month_allowance_gb"]))
+        print("  %-*s %s %s" % (w, r["name"], "(fastest)" if r["best"] else "         " if doc["probed"] else "", " · ".join(bits)))
+'
+
+# fleet_one SERVER: one JSON line about it (FLEET_PROG: the Mac app's program, when it is to be probed; FLEET_ALLOW)
+fleet_one() {
+	local s="$1" snap="" probe="" allow="" reach=skipped online="" host flag f
+	read_server "$s"
+	snap=$("$0" status "$s" 2>/dev/null) || snap=""
+	online=$(printf '%s\n' "$snap" | snap_online) || online=""
+	if [ -n "${FLEET_PROG:-}" ]; then
+		"$0" probe-info "$s" >/dev/null 2>&1 || true
+		f="$CONFIG_DIR/$s.probe"
+		if [ ! -s "$f" ]; then reach="error:couldn't be asked for its ports (vpn-sync probe-info $s)"
+		else
+			host="$S_LAST"; [ -n "$host" ] || host="$S_HOST"
+			flag=""; [ -z "$S_JUMP" ] || flag="--no-ssh"
+			if probe=$("$FLEET_PROG" --probe "$host" "$f" $flag 2>&1); then reach=ok; else reach="error:${probe%%$'\n'*}"; probe=""; fi
+		fi
+	elif [ "${FLEET_NEEDED:-0}" = 1 ]; then reach="error:needs the Mac app (vpn-sync reach says how)"
+	fi
+	if [ "${FLEET_ALLOW:-0}" = 1 ] && [ -n "$S_PROVIDER" ]; then allow=$("$0" cloud allowance "$s" 2>/dev/null) || allow=""; fi
+	"$PYTHON" -I -c "$FLEET_PY" row "$s" "$snap" "$probe" "$allow" "$reach" "$online"
+}
+
+# fleet_cmd overview|best [server...] [--no-reach] [--no-allowance] [--json]
+fleet_cmd() {
+	local mode="$1" json=0 reach=1 allow=1 a d i s n=0 running=0 rc=0 probed
+	local use="usage: vpn-sync $mode [server...] [--json]"
+	local -a names
+	[ "$mode" != overview ] || use="usage: vpn-sync overview [server...] [--no-reach] [--no-allowance] [--json]"
+	shift; names=()
+	for a in "$@"; do
+		case "$a" in
+			--json) json=1 ;;
+			--no-reach) [ "$mode" = overview ] || die "$use"; reach=0 ;;
+			--no-allowance) [ "$mode" = overview ] || die "$use"; allow=0 ;;
+			-*) die "$use" ;;
+			*) names+=("$a") ;;
+		esac
+	done
+	server_names ${names[@]+"${names[@]}"}
+	for s in "${LIST[@]}"; do [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"; done
+	FLEET_PROG="" FLEET_NEEDED=0 FLEET_ALLOW=$allow
+	if [ "$mode" = best ]; then FLEET_PROG=$(app_helper reach) || exit 1; FLEET_ALLOW=0; FLEET_NEEDED=1
+	elif [ $reach -eq 1 ]; then FLEET_NEEDED=1; FLEET_PROG=$(app_helper reach 2>/dev/null) || FLEET_PROG=""; fi
+	probed=0; [ $FLEET_NEEDED = 0 ] || [ -z "$FLEET_PROG" ] || probed=1
+	d=$(mktemp -d) || die "couldn't make a temporary folder"; STAGES+=("$d")
+	# (all at once: a server that doesn't answer costs its timeout, not everyone's)
+	for s in "${LIST[@]}"; do
+		( STAGES=(); trap cleanup EXIT; fleet_one "$s" > "$d/$n.json" 2> "$d/$n.err" ) &
+		n=$((n + 1)); running=$((running + 1))
+		if [ $running -ge 8 ]; then wait; running=0; fi
+	done
+	wait
+	: > "$d/all"
+	for ((i = 0; i < n; i++)); do
+		if [ -s "$d/$i.json" ]; then cat "$d/$i.json" >> "$d/all"
+		else
+			"$PYTHON" -I -c 'import json, sys; print(json.dumps({"name": sys.argv[1], "error": sys.argv[2], "online": None, "paused": None, "reach": "error", "reachable": False, "probes": [], "latency_ms": None, "open_vpns": 0, "blocked": 0, "stopped": [], "cpu_percent": None, "memory_percent": None, "disk_percent": None, "today_down_bytes": None, "today_up_bytes": None, "month_allowance_gb": None, "month_used_bytes": None, "month_percent": None, "network": None}))' "${LIST[$i]}" "$(tail -n 1 "$d/$i.err" | sed 's/^vpn-sync: //')" >> "$d/all"
+			rc=1
+		fi
+	done
+	"$PYTHON" -I -c "$FLEET_PY" final "$d/all" "$probed" > "$d/doc" || die "couldn't put the answers together"
+	if [ "$mode" = best ] && ! grep -q '"best": "' "$d/doc"; then rc=1; fi
+	if [ $json = 1 ]; then cat "$d/doc"
+	else "$PYTHON" -I -c "$FLEET_PY" text "$([ "$mode" = best ] && echo 1 || echo 0)" < "$d/doc" || rc=1; fi
+	[ "$mode" = best ] || { grep -q '"error": "' "$d/doc" && rc=1 || true; }
+	rm -rf "$d"
+	return $rc
+}
+
+# ---------------------------------------------------------------- idle auto-stop, from a terminal or a timer
+# What the Mac app's Idle auto-stop does (shared/IdleClock.swift), for when it isn't open: a cloud server with no use for
+# some hours is stopped (its VPN ports stay open: a start brings everything back). The setting is the app's own (the
+# preference idleStopHours: 0, 2, 4, 8 or 24), so what is set here is set there. Each `idle check` is one look at each
+# server, and the clock only counts looks that follow one another within 10 minutes (the timer looks every 5), so a
+# night of sleep or a lost connection starts it again, as in the app. Use is any device online, counted usage that grew,
+# or more than 300,000 bytes through the server since the last look. (The app's line is 10,000 bytes a second between two
+# looks 30 seconds apart, and the server's counter is written every 5 minutes: what came in those goes over it at once.
+# Reality and the add-ons show in nothing else here when they aren't counted, so it isn't spread over the 5 minutes.) Never stopped, whatever its clock says: one on the
+# keep list (the app never stops the server that is chosen), one that other servers are reached through, one with no
+# cloud account here to stop it with, and one that can't be read (SSH, or no traffic counter on it).
+IDLE_AGENT="com.vpnsync.idle" IDLE_UNIT="vpn-sync-idle" IDLE_KEEP="$CONFIG_DIR/idle-keep" IDLE_GAP=600 IDLE_BYTES=300000 IDLE_STILL=1800
+IDLE_PY='
+import json, sys
+state_text, snap, now, hours, online = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
+GAP, BYTES, STILL = int(sys.argv[6]), int(sys.argv[7]), int(sys.argv[8])
+old = {}
+for l in state_text.splitlines():
+    k, _, v = l.partition("=")
+    if v.lstrip("-").isdigit(): old[k] = int(v)
+month = usage = 0; have_month = False
+for l in snap.splitlines():
+    f = l.split("\t")
+    try:
+        if f[0] == "TOTALS" and len(f) >= 6: month += int(f[4]) + int(f[5]); have_month = True
+        elif f[0] == "USAGE" and len(f) >= 6: usage += int(f[4]) + int(f[5])
+    except ValueError: pass
+n_online = int(online.split()[0]) if online.strip() else 0
+if not have_month:
+    print(json.dumps({"action": "unreadable", "reason": "it keeps no traffic counter (vnstat), so use can'"'"'t be seen"})); sys.exit(0)
+seen = old.get("seen")
+continuous = seen is not None and 0 < now - seen <= GAP
+use = n_online > 0
+why = "%d device%s online" % (n_online, "" if n_online == 1 else "s") if use else ""
+if continuous:
+    if "month" in old and (month < old["month"] or month - old["month"] > BYTES): use, why = True, why or "traffic"
+    if "usage" in old and usage != old["usage"]: use, why = True, why or "usage counted"
+new = {"seen": now, "month": month, "usage": usage}
+# looking at a server is traffic too: a counter that says the same for half an hour has stopped counting
+new["moved"] = old.get("moved", now) if continuous and month == old.get("month") else now
+if now - new["moved"] >= STILL and not use:
+    print(json.dumps({"action": "unreadable", "reason": "its traffic counter (vnstat) stands still, so use can'"'"'t be seen"})); sys.exit(0)
+if not continuous:
+    new["since"] = now
+    if use: new["lastuse"] = now
+    print(json.dumps({"action": "wait", "idle_seconds": 0, "reason": "watching from now" + ("; in use: " + why if use else ""), "state": new})); sys.exit(0)
+if use: new["lastuse"] = now
+else:
+    if "lastuse" in old: new["lastuse"] = old["lastuse"]
+start = max(old.get("since", now), new.get("lastuse", 0))
+new["since"] = start
+idle = max(0, now - start)
+if use: print(json.dumps({"action": "wait", "idle_seconds": 0, "reason": "in use: " + why, "state": new}))
+elif idle >= hours * 3600: print(json.dumps({"action": "stop", "idle_seconds": idle, "reason": "no use for %d seconds" % idle, "state": new}))
+else: print(json.dumps({"action": "wait", "idle_seconds": idle, "reason": "idle for %d seconds of %d" % (idle, hours * 3600), "state": new}))
+'
+
+idle_hours() { local h; h=$(pref_get idleStopHours); if [[ "$h" =~ ^[0-9]{1,3}$ ]]; then printf '%s' "$((10#$h))"; else printf 0; fi; }
+idle_now() { local n="${VPNSYNC_NOW:-}"; if [[ "$n" =~ ^[0-9]+$ ]]; then printf '%s' "$n"; else date +%s; fi; }
+
+# idle_never SERVER: succeeds, and says why in IDLE_WHY, for a server that is never stopped
+idle_never() {
+	local s="$1" f o
+	IDLE_WHY=""
+	if [ -f "$IDLE_KEEP" ] && grep -qxF -- "$s" "$IDLE_KEEP"; then IDLE_WHY="it is on the keep list (vpn-sync idle keep $s off)"; return 0; fi
+	for f in "$CONFIG_DIR"/*.conf; do
+		[ -f "$f" ] || continue
+		o=$(basename "$f" .conf); [ "$o" != "$s" ] || continue
+		if [ "$(sed -n 's/^JUMP=//p' "$f" | tail -n 1 | tr -d "\"'")" = "$s" ]; then IDLE_WHY="$o is reached through it"; return 0; fi
+	done
+	read_server "$s"
+	if [ -z "$S_PROVIDER" ]; then IDLE_WHY="it has no cloud account here to stop it with"; return 0; fi
+	if ! have_key "$S_PROVIDER"; then IDLE_WHY="no $(prov_label "$S_PROVIDER") token or key is saved to stop it with"; return 0; fi
+	return 1
+}
+
+idle_span() { # 4500 -> "1 h 15 min"
+	local s=$1; if [ "$s" -ge 3600 ]; then printf '%d h %d min' $((s / 3600)) $((s % 3600 / 60)); else printf '%d min' $((s / 60)); fi
+}
+
+# idle_timer on|off|status: a LaunchAgent (Mac) or systemd user timer (Linux) that runs `idle check` every 5 minutes
+idle_timer_file() {
+	if [ $IS_MAC -eq 1 ]; then printf '%s' "$HOME/Library/LaunchAgents/$IDLE_AGENT.plist"
+	else printf '%s' "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$IDLE_UNIT.timer"; fi
+}
+idle_timer() {
+	local what="$1" file self job had=0 tries=0 service q envline=""
+	file=$(idle_timer_file); service="${file%.timer}.service"
+	case "$what" in
+		status) [ -f "$file" ] ;;
+		off)
+			if [ $IS_LINUX -eq 1 ]; then
+				systemctl --user disable --now "$IDLE_UNIT.timer" >/dev/null 2>&1 || true
+				rm -f "${file:?}" "${service:?}"; systemctl --user daemon-reload >/dev/null 2>&1 || true
+			else launchctl bootout "gui/$(id -u)/$IDLE_AGENT" >/dev/null 2>&1 || true; rm -f "${file:?}"; fi ;;
+		on)
+			self="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
+			if [ -n "${VPN_SYNC_BUNDLE:-}" ]; then
+				local stable; stable=$(command -v vpn-sync 2>/dev/null || true)
+				if [ -n "$stable" ] && [ -x "$stable" ] && [ "$stable" != "$self" ]; then self="$stable"; fi
+			fi
+			if [ $IS_LINUX -eq 1 ]; then
+				if ! command -v systemctl >/dev/null 2>&1 || ! systemctl --user show-environment >/dev/null 2>&1; then
+					q=$(printf '%q' "$self" | sed 's/%/\\%/g')
+					info "systemd's user manager doesn't answer here (systemctl --user), so nothing was installed."
+					info "Every 5 minutes, from cron: add this line with crontab -e"
+					info "*/5 * * * * $q idle check >> $(printf '%q' "$CONFIG_DIR/idle.log" | sed 's/%/\\%/g') 2>&1"
+					return 1
+				fi
+				case "$self$CONFIG_DIR" in *[%\$\"\\]*|*$'\n'*) die "systemd can't be told about a folder with %, \$, \" or \\ in its name" ;; esac
+				[ -z "${VPN_SYNC_CONFIG_DIR:-}" ] || envline="Environment=\"VPN_SYNC_CONFIG_DIR=$CONFIG_DIR\"
+"
+				job="[Unit]
+Description=VPN Sync: stop the cloud servers that nothing uses
+
+[Service]
+Type=oneshot
+${envline}ExecStart=\"$self\" idle check
+StandardOutput=append:$CONFIG_DIR/idle.log
+StandardError=append:$CONFIG_DIR/idle.log"
+				if [ -f "$service" ] && [ "$(cat "$service")" = "$job" ] && [ -f "$file" ] && systemctl --user is-active --quiet "$IDLE_UNIT.timer" 2>/dev/null; then return 0; fi
+				[ ! -f "$file" ] || had=1
+				mkdir -p "$(dirname "$file")"
+				printf '%s\n' "$job" > "$service"
+				printf '%s\n' "[Unit]
+Description=VPN Sync: look at the cloud servers every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target" > "$file"
+				systemctl --user daemon-reload >/dev/null 2>&1 || true
+				if ! systemctl --user enable --now "$IDLE_UNIT.timer" >/dev/null 2>&1; then
+					[ $had -eq 1 ] || rm -f "${file:?}" "${service:?}"
+					systemctl --user daemon-reload >/dev/null 2>&1 || true
+					die "systemd didn't take it; try once more in a moment: vpn-sync idle auto on"
+				fi
+				return 0
+			fi
+			case "$self$CONFIG_DIR" in *[\<\&]*) die "launchd can't be told about a folder with < or & in its name" ;; esac
+			[ -z "${VPN_SYNC_CONFIG_DIR:-}" ] || envline="	<key>EnvironmentVariables</key><dict><key>VPN_SYNC_CONFIG_DIR</key><string>$CONFIG_DIR</string></dict>
+"
+			job="<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
+<plist version=\"1.0\"><dict>
+	<key>Label</key><string>$IDLE_AGENT</string>
+	<key>ProgramArguments</key><array><string>$self</string><string>idle</string><string>check</string></array>
+${envline}	<key>StartInterval</key><integer>300</integer>
+	<key>RunAtLoad</key><true/>
+	<key>ProcessType</key><string>Background</string>
+	<key>StandardOutPath</key><string>$CONFIG_DIR/idle.log</string>
+	<key>StandardErrorPath</key><string>$CONFIG_DIR/idle.log</string>
+</dict></plist>"
+			if [ -f "$file" ] && [ "$(cat "$file")" = "$job" ] && launchctl print "gui/$(id -u)/$IDLE_AGENT" >/dev/null 2>&1; then return 0; fi
+			[ ! -f "$file" ] || had=1
+			mkdir -p "$(dirname "$file")"
+			printf '%s\n' "$job" > "$file"
+			launchctl bootout "gui/$(id -u)/$IDLE_AGENT" >/dev/null 2>&1 || true
+			until launchctl bootstrap "gui/$(id -u)" "$file" 2>/dev/null; do
+				tries=$((tries + 1))
+				if [ $tries -ge 5 ]; then
+					[ $had -eq 1 ] || rm -f "${file:?}"
+					die "launchd didn't take it; try once more in a moment: vpn-sync idle auto on"
+				fi
+				sleep "${VPNSYNC_RETRY:-1}"
+			done ;;
+	esac
+}
+
+# idle_check [server...] [--hours N] [--dry-run] [--json]: one look at each server; stops those that have had no use for long enough
+idle_check() {
+	local hours="" dry=0 json=0 a s now n=0 rc=0 out res act state sf desc why f
+	local -a names; names=()
+	local rows=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--hours) [ $# -ge 2 ] || die "--hours needs a number"; hours="$2"; [[ "$hours" =~ ^[0-9]{1,3}$ ]] && hours=$((10#$hours)) && [ "$hours" -ge 1 ] && [ "$hours" -le 168 ] || die "--hours: 1 to 168"; shift ;;
+			--dry-run) dry=1 ;;
+			--json) json=1 ;;
+			-*) die "unknown option: $1 (usage: vpn-sync idle check [server...] [--hours N] [--dry-run] [--json])" ;;
+			*) names+=("$1") ;;
+		esac
+		shift
+	done
+	[ -n "$hours" ] || hours=$(idle_hours)
+	server_names ${names[@]+"${names[@]}"}
+	for s in "${LIST[@]}"; do [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"; done
+	for f in "$CONFIG_DIR"/*.conf; do [ -f "$f" ] && n=$((n + 1)); done
+	if [ "$hours" -eq 0 ]; then
+		if [ $json = 1 ]; then printf '{\n  "hours": 0,\n  "dry_run": %s,\n  "servers": []\n}\n' "$([ $dry = 1 ] && echo true || echo false)"; else info "idle auto-stop is off: vpn-sync idle set 4 (or look once with --hours 4)"; fi
+		return 0
+	fi
+	now=$(idle_now)
+	for s in "${LIST[@]}"; do
+		act="" why=""
+		if [ "$n" -lt 2 ]; then act=kept why="it is the only server"
+		elif idle_never "$s"; then act=kept why="$IDLE_WHY"
+		else
+			sf="$CONFIG_DIR/$s.idle"
+			out=$("$0" status "$s" 2>/dev/null) || out=""
+			state=$(printf '%s\n' "$out" | snap_online) || state=""
+			if [ -z "$state" ]; then
+				act=unreadable why="it can't be read right now, so nothing is known about its use"
+				[ $dry = 1 ] || rm -f "$sf"
+			else
+				res=$("$PYTHON" -I -c "$IDLE_PY" "$([ -f "$sf" ] && cat "$sf" || true)" "$out" "$now" "$hours" "$state" "$IDLE_GAP" "$IDLE_BYTES" "$IDLE_STILL") || res=""
+				act=$(printf '%s' "$res" | json_get action 2>/dev/null) || act=""
+				why=$(printf '%s' "$res" | json_get reason 2>/dev/null) || why=""
+				case "$act" in
+					unreadable) [ $dry = 1 ] || rm -f "$sf" ;;
+					wait|stop)
+						if [ $dry = 0 ]; then
+							(umask 077; printf '%s' "$res" | "$PYTHON" -I -c 'import json, sys; print("".join("%s=%s\n" % (k, v) for k, v in json.load(sys.stdin)["state"].items()), end="")' > "$sf.new.$$") && mv "$sf.new.$$" "$sf"
+						fi
+						case "$why" in "idle for "*) why="idle for $(idle_span "$(printf '%s' "$res" | json_get idle_seconds)") of $hours h" ;; esac
+						if [ "$act" = stop ]; then
+							why="no use for $(idle_span "$(printf '%s' "$res" | json_get idle_seconds)") (the limit is $hours h)"
+							if [ $dry = 1 ]; then act="would-stop"
+							else
+								if [ "$S_PROVIDER" = lightsail ]; then a=aws; else a=cloud; fi
+								if out=$("$0" "$a" stop "$s" --keep-ports 2>&1); then
+									act=stopped; rm -f "$sf"
+									desktop_notify "VPN Sync: stopped $s" "No use of $s for $hours hours. Start it anytime: vpn-sync $a start $s. The provider still bills a stopped server."
+								else act="stop-failed"; why="$why; stopping it failed: ${out##*$'\n'}"; rc=1; fi
+							fi
+						fi ;;
+					*) act=unreadable why="couldn't work out its use" ;;
+				esac
+			fi
+		fi
+		rows="$rows$s	$act	$why"$'\n'
+	done
+	if [ $json = 1 ]; then
+		printf '%s' "$rows" | "$PYTHON" -I -c '
+import json, sys
+rows = [l.split("\t", 2) for l in sys.stdin.read().splitlines() if l]
+print(json.dumps({"hours": int(sys.argv[1]), "dry_run": sys.argv[2] == "1", "servers": [{"name": r[0], "action": r[1], "reason": r[2]} for r in rows]}, indent=2))' "$hours" "$dry"
+	elif [ "${VPNSYNC_IDLE_QUIET:-0}" = 1 ]; then
+		printf '%s' "$rows" | awk -F'\t' -v t="$(date '+%Y-%m-%d %H:%M')" '$2=="stopped" || $2=="stop-failed" { print t " " $1 ": " $2 " (" $3 ")" }'
+	else
+		while IFS=$'\t' read -r s act why; do
+			[ -n "$s" ] || continue
+			case "$act" in
+				kept) desc="kept: $why" ;; unreadable) desc="not looked at: $why" ;; wait) desc="$why" ;;
+				would-stop) desc="would stop it: $why" ;; stopped) desc="stopped: $why; the VPN ports stay open (start it again: vpn-sync cloud start $s, or vpn-sync aws start $s on Lightsail)" ;;
+				*) desc="$act: $why" ;;
+			esac
+			info "  $s  $desc"
+		done <<< "$rows"
+	fi
+	return $rc
+}
+
+# idle_status [--json]: the setting, the keep list, the timer, and what each server's clock says (read from what the last looks left; asks no server)
+idle_status() {
+	local json=0 hours timer=off s act why f now sf seen since lastuse idle rows=""
+	[ $# -eq 0 ] || { [ $# -eq 1 ] && [ "$1" = --json ]; } || die "usage: vpn-sync idle status [--json]"
+	[ $# -eq 0 ] || json=1
+	hours=$(idle_hours); now=$(idle_now)
+	if idle_timer status; then timer=on; fi
+	for f in "$CONFIG_DIR"/*.conf; do
+		[ -f "$f" ] || continue
+		s=$(basename "$f" .conf); why=""; idle=""
+		if idle_never "$s"; then act=kept why="$IDLE_WHY"
+		else
+			sf="$CONFIG_DIR/$s.idle"
+			if [ ! -f "$sf" ]; then act=unwatched why="not looked at yet"
+			else
+				seen=$(sed -n 's/^seen=//p' "$sf"); since=$(sed -n 's/^since=//p' "$sf"); lastuse=$(sed -n 's/^lastuse=//p' "$sf")
+				[[ "$seen" =~ ^[0-9]+$ ]] || seen=0; [[ "$since" =~ ^[0-9]+$ ]] || since=$seen; [[ "$lastuse" =~ ^[0-9]+$ ]] || lastuse=0
+				if [ $((now - seen)) -gt "$IDLE_GAP" ]; then act=unwatched why="not looked at for $(idle_span $((now - seen))): the clock starts again at the next look"
+				else
+					[ "$lastuse" -le "$since" ] || since=$lastuse
+					idle=$((now - since)); [ $idle -ge 0 ] || idle=0
+					act=watching why="idle for $(idle_span $idle)"
+				fi
+			fi
+		fi
+		rows="$rows$s	$act	$why	$idle"$'\n'
+	done
+	if [ $json = 1 ]; then
+		printf '%s' "$rows" | "$PYTHON" -I -c '
+import json, sys
+rows = [l.split("\t") for l in sys.stdin.read().splitlines() if l]
+print(json.dumps({"hours": int(sys.argv[1]), "timer": sys.argv[2] == "on", "servers": [{"name": r[0], "state": r[1], "reason": r[2], "idle_seconds": int(r[3]) if len(r) > 3 and r[3] else None} for r in rows]}, indent=2))' "$hours" "$timer"
+		return 0
+	fi
+	if [ "$hours" -eq 0 ]; then info "off: no server is stopped for being idle (vpn-sync idle set 4)"
+	else info "on: a cloud server with no use for $hours hours is stopped; its VPN ports stay open"; fi
+	if [ "$timer" = on ]; then info "Looked at every 5 minutes, by a timer (vpn-sync idle auto off stops that)."
+	else info "Looked at by vpn-sync idle check, or by the Mac app while it is open; by itself with: vpn-sync idle auto on"; fi
+	while IFS=$'\t' read -r s act why idle; do
+		[ -n "$s" ] || continue
+		info "  $s  $act: $why"
+	done <<< "$rows"
+}
+
+idle_cmd() {
+	local use="usage: vpn-sync idle [status] [--json] | set off|2|4|8|24 | keep [server on|off] | check [server...] [--hours N] [--dry-run] [--json] | watch [--interval SECONDS] [--hours N] [--dry-run] | auto on|off|status"
+	local sub="${1:-status}" h s on rc=0 interval=300 a
+	[ $# -eq 0 ] || shift
+	case "$sub" in
+		status|--json) if [ "$sub" = --json ]; then idle_status --json; else idle_status "$@"; fi ;;
+		set)
+			[ $# -eq 1 ] || die "$use"
+			case "$1" in
+				off|0) pref_write idleStopHours -int 0; info "off: no server is stopped for being idle" ;;
+				2|4|8|24) pref_write idleStopHours -int "$1"; info "on: a cloud server with no use for $1 hours is stopped (the Mac app has the same setting; vpn-sync idle auto on looks at the servers when it is closed)" ;;
+				*) die "idle hours: off, 2, 4, 8 or 24 (as in the Mac app)" ;;
+			esac ;;
+		keep)
+			if [ $# -eq 0 ]; then
+				if [ -s "$IDLE_KEEP" ]; then while read -r s; do [ ! -f "$CONFIG_DIR/$s.conf" ] || info "$s"; done < "$IDLE_KEEP"; else info "none: every cloud server may be stopped, but one that others are reached through"; fi
+				return 0
+			fi
+			[ $# -eq 2 ] || die "$use"
+			s="$1"; on="$2"; [[ "$s" =~ $SERVER_RE ]] && [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"
+			case "$on" in
+				on) { [ ! -f "$IDLE_KEEP" ] || grep -vxF -- "$s" "$IDLE_KEEP" || true; printf '%s\n' "$s"; } > "$IDLE_KEEP.new.$$" && mv "$IDLE_KEEP.new.$$" "$IDLE_KEEP"; info "$s is kept: it is never stopped for being idle" ;;
+				off) if [ -f "$IDLE_KEEP" ]; then { grep -vxF -- "$s" "$IDLE_KEEP" || true; } > "$IDLE_KEEP.new.$$" && mv "$IDLE_KEEP.new.$$" "$IDLE_KEEP"; fi; info "$s may be stopped when it is idle" ;;
+				*) die "$use" ;;
+			esac ;;
+		check) idle_check "$@" ;;
+		watch)
+			local -a pass; pass=()
+			while [ $# -gt 0 ]; do
+				case "$1" in
+					--interval) interval="${2:-}"; [[ "$interval" =~ ^[0-9]{2,5}$ ]] && [ "$interval" -ge 30 ] || die "--interval: 30 seconds or more"; shift ;;
+					--hours) pass+=(--hours "${2:-}"); shift ;;
+					--dry-run) pass+=(--dry-run) ;;
+					*) die "$use" ;;
+				esac
+				shift
+			done
+			local round=0
+			while :; do
+				VPNSYNC_IDLE_QUIET=1 idle_check ${pass[@]+"${pass[@]}"} || rc=$?
+				round=$((round + 1)); [ "${VPNSYNC_ROUNDS:-0}" -ne $round ] || return $rc      # (VPNSYNC_ROUNDS: for the tests)
+				sleep "${VPNSYNC_RETRY:-$interval}"
+			done ;;
+		auto)
+			[ $# -eq 1 ] || die "$use"
+			case "$1" in
+				status) if idle_timer status; then info "on: the servers are looked at every 5 minutes (what it said: $CONFIG_DIR/idle.log)"; else info "off"; fi ;;
+				off) idle_timer off; info "off: servers are looked at by vpn-sync idle check, or by the Mac app while it is open" ;;
+				on)
+					[ "$(idle_hours)" -gt 0 ] || die "choose the hours first: vpn-sync idle set 4"
+					idle_timer on || exit 1
+					info "on: the servers are looked at every 5 minutes (what it said: $CONFIG_DIR/idle.log)." ;;
+				*) die "$use" ;;
+			esac ;;
+		*) die "$use" ;;
+	esac
+}
+
+# snap_online: from a status snapshot on stdin, "devices-online paused" (fails when it is no snapshot)
+snap_online() {
+	awk -F'\t' '
+		$1=="SNAPSHOT" { now=$2; ok=1 }
+		$1=="OVPNTIME" { ovpn_t=$2+0 }
+		$1=="OVPN" { ovpn[$2]=1 }
+		$1=="EVENT" && $3=="openvpn" { ev_n++; ev_t[ev_n]=$2+0; ev_d[ev_n]=$4; ev_c[ev_n]=($5=="connected") }
+		$1=="WG" && $7>0 && now-$7 < 180 { wg[$2]=1 }
+		$1=="PAUSED" { p++ }
+		END {
+			if (!ok) exit 1
+			for (i=1; i<=ev_n; i++) if (ev_t[i] > ovpn_t) { if (ev_c[i]) ovpn[ev_d[i]]=1; else delete ovpn[ev_d[i]] }
+			for (k in ovpn) d[k]=1
+			for (k in wg) d[k]=1
+			n=0; for (k in d) n++; print n, p+0
+		}'
+}
+
 online_cmd() {
 	local s n p total=0 paused=0 parts="" rc=0 out rows=""
 	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
@@ -7107,20 +8309,7 @@ online_cmd() {
 	server_names "$@"
 	for s in "${LIST[@]}"; do [ -f "$CONFIG_DIR/$s.conf" ] || die "no server named '$s' (see: vpn-sync server list)"; done
 	for s in "${LIST[@]}"; do
-		out=$("$0" status "$s" 2>/dev/null | awk -F'\t' '
-			$1=="SNAPSHOT" { now=$2; ok=1 }
-			$1=="OVPNTIME" { ovpn_t=$2+0 }
-			$1=="OVPN" { ovpn[$2]=1 }
-			$1=="EVENT" && $3=="openvpn" { ev_n++; ev_t[ev_n]=$2+0; ev_d[ev_n]=$4; ev_c[ev_n]=($5=="connected") }
-			$1=="WG" && $7>0 && now-$7 < 180 { wg[$2]=1 }
-			$1=="PAUSED" { p++ }
-			END {
-				if (!ok) exit 1
-				for (i=1; i<=ev_n; i++) if (ev_t[i] > ovpn_t) { if (ev_c[i]) ovpn[ev_d[i]]=1; else delete ovpn[ev_d[i]] }
-				for (k in ovpn) d[k]=1
-				for (k in wg) d[k]=1
-				n=0; for (k in d) n++; print n, p+0
-			}') || out=""
+		out=$("$0" status "$s" 2>/dev/null | snap_online) || out=""
 		if [ -n "$out" ]; then
 			n=${out% *}; p=${out#* }; total=$((total + n)); paused=$((paused + p)); parts="$parts${parts:+, }$s $n"; rows="$rows$s	$n	$p"$'\n'
 		else parts="$parts${parts:+, }$s can't be reached"; rc=1; rows="$rows$s"$'\n'; fi
@@ -7759,6 +8948,15 @@ menu_home() {
 	E "Ports" "what each server listens on, and where its devices come from" 'ports'
 	E "Doctor" "this Mac's setup and every server, checked; changes nothing" 'doctor'
 	E "How many are online" "in one line, as the app's menu bar says it" 'online'
+	E "Idle auto-stop" "the setting, the timer and each server's clock" 'idle'
+	E "Idle auto-stop: how long…" "off, 2, 4, 8 or 24 hours with no device and no traffic; the app has the same setting" 'idle set; pick "After how many hours with no use? (off: never)" off 2 4 8 24'
+	E "Idle auto-stop: look now…" "one look at each cloud server; stops those idle for long enough" 'idle check; opt --hours N "Another limit than the saved one: how many hours (1 to 168)? Empty: the saved one"; flags --dry-run "only say what it would stop"'
+	E "Idle auto-stop: keep looking…" "again and again, until Ctrl-C" 'idle watch; opt --interval SECONDS "Every how many seconds? 30 or more. Empty: 300"; flags --dry-run "only say what it would stop"'
+	E "Idle auto-stop: keep a server…" "one that is never stopped for being idle; off lets it be stopped again" 'idle keep; among SERVER "Which server?" ${TUI_SERVERS[@]+"${TUI_SERVERS[@]}"}; pick "Keep it, or not any more?" on off'
+	E "Idle auto-stop: by itself…" "a timer that looks every 5 minutes, also when the Mac app is closed" 'idle auto; pick "A timer that looks every 5 minutes?" on off status'
+	E "Overview of all servers" "online, load, today's traffic, the data allowance and the best server, in one list" 'overview; maybe SERVER "Only this server? Empty: all of them"'
+	E "Overview, without the handshakes" "when the Mac app isn't there, or nothing should be probed" 'overview; flags --no-reach "no handshakes: no best server" --no-allowance "don'"'"'t ask the providers for the data allowance"'
+	E "Best server right now" "by the app's rule: answers first, then open VPN ports, fewest blocked, quickest" 'best; maybe SERVER "Only this server? Empty: all of them"'
 	E "Do the VPN ports answer from here?" "a real handshake to each, from this network: what is blocked on the way" 'reach'
 	E "Keep checking the ports…" "again and again, as the app does: what changed is said. Until Ctrl-C" 'reach; opt --interval SECONDS "Every how many seconds? 300 is the app'"'"'s 5 minutes; 30 or more. Empty: one time"; flags --notify "also a notification of this Mac"'
 	S "Backups" "every server into one folder: where, how often, by itself" 'tui_menu menu_backups'
@@ -7768,6 +8966,7 @@ menu_home() {
 	E "A host key…" "the fingerprint a server shows, before it is added" 'server hostkey; opt --host HOST "The address of the server. Empty: it is reached through another server"; opt --port PORT "Its SSH port. Empty: 22"; opt --jump SERVER "The server it is reached through. Empty: none"; opt --private-ip IP "Its private IP, when it is reached through another server. Empty: none"'
 	S "Lightsail key" "for new addresses, start and stop, the firewall, snapshots" 'tui_menu menu_awskey'
 	S "Cloud tokens" "Hetzner, DigitalOcean, Vultr: start and stop, the firewall, snapshots" 'tui_menu menu_cloudkeys'
+	S "Make a server" "at Hetzner, DigitalOcean, Vultr or Lightsail: regions, sizes with their prices, and the server itself" 'tui_menu menu_makeserver'
 	S "Countries" "the table that says where a device connects from" 'tui_menu menu_geo'
 	S "How things look" "language, appearance, units, devices under their person: the app's own choices" 'tui_menu menu_prefs'
 	E "Export for a phone…" "the servers in one file for the iPhone or Android app, sealed with a passphrase" 'iphone; flags --no-key "without the Lightsail key" --airdrop "open the AirDrop window for it" --android "copy it to the Android phone on the cable" --show "show it in the Finder"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
@@ -7813,6 +9012,14 @@ menu_cloudkeys() {
 	E "Remove a token…" "" 'cloud token remove; pick "Of which provider?" hetzner digitalocean vultr; sure "Remove that token from the Keychain?"'
 	E "What a token needs…" "and where to make it" 'cloud policy; pick "Of which provider?" hetzner digitalocean vultr lightsail'
 	E "The servers a token reaches…" "with their ids, for Add a server and Edit" 'cloud list; pick "Of which provider?" hetzner digitalocean vultr'
+}
+
+menu_makeserver() {
+	M_HEAD="VPN Sync › Make a server"
+	T "It costs money: the plan and its monthly price are shown first, and you are asked before anything is made."
+	E "Regions…" "the regions a provider has" 'cloud regions; pick "Of which provider?" hetzner digitalocean vultr lightsail'
+	E "Sizes and prices…" "what each size costs a month, as the provider says" 'cloud sizes; pick "Of which provider?" hetzner digitalocean vultr lightsail; opt --region REGION "Only those of one region? Empty: all of them"'
+	E "Make a server…" "a billed server with a new key, added here when it is there; the plan and its price come first" 'cloud create; pick "At which provider?" hetzner digitalocean vultr lightsail; arg NAME "A name for it: letters, digits, - and _"; lit --region; arg REGION "In which region? (Regions, above, lists them; Lightsail needs a zone like ap-northeast-1a)"; lit --size; arg SIZE "Which size? (Sizes and prices, above, lists them)"; flags --dry-run "only show the plan and its price" --install "install the VPNs on it once it is made"'
 }
 
 menu_geo() {
@@ -7891,6 +9098,7 @@ menu_devices() {
 		S "A device that is not listed…" "" 'if tui_ask "The name of the device" && [[ "$REPLY" =~ $NAME_RE ]]; then DEV=$REPLY; tui_menu menu_device; fi'
 	fi
 	H "Change"
+	E "New guest pass…" "a visitor in one step: the device, its last day, and if you like a limit and a speed cap; then where its profiles and QR codes are" 'guest-pass "$SRV"; maybe DEVICE "Its name: letters, digits, - and _, up to 15. Empty: guest-1, guest-2 and so on"; opt --days N "How many days from today is its last day? 0 is today. Empty: 7"; opt --limit SIZE "The most it uses in a month, like 5GB; it is paused there. Empty: none"; opt --cap MBIT "Its top speed in Mbit/s. Empty: none"; opt --label TEXT "What to call it. Empty: nothing"'
 	E "Add devices…" "on every VPN at once; then syncs" '--add; arg NAMES "Their names, with commas between them: letters, digits, - and _, up to 15"; lit "$SRV"'
 	E "Remove devices…" "revokes them on every VPN; then syncs" '--remove; arg NAMES "Their names, with commas between them"; lit "$SRV"; sure "Remove them from $SRV? Their profiles stop working."'
 }
@@ -8144,6 +9352,34 @@ tui_zh() {
 	'this Mac'\''s setup and every server, checked; changes nothing') REPLY='检查这台 Mac 的设置和每台服务器；不做任何更改' ;;
 	'How many are online') REPLY='多少设备在线' ;;
 	'in one line, as the app'\''s menu bar says it') REPLY='一行文字，和 App 菜单栏里的数字一样' ;;
+	'Idle auto-stop') REPLY='空闲自动关机' ;;
+	'the setting, the timer and each server'\''s clock') REPLY='设置、定时器和每台服务器的计时' ;;
+	'Idle auto-stop: how long…') REPLY='空闲自动关机：多久…' ;;
+	'off, 2, 4, 8 or 24 hours with no device and no traffic; the app has the same setting') REPLY='关闭，或没有设备也没有流量达 2、4、8、24 小时；应用里是同一个设置' ;;
+	'After how many hours with no use? (off: never)') REPLY='没有使用多少小时后？（off：永不）' ;;
+	'Idle auto-stop: look now…') REPLY='空闲自动关机：现在检查…' ;;
+	'one look at each cloud server; stops those idle for long enough') REPLY='对每台云服务器看一次；空闲够久的就停止' ;;
+	'only say what it would stop') REPLY='只说明会停止哪些' ;;
+	'Idle auto-stop: keep looking…') REPLY='空闲自动关机：持续检查…' ;;
+	'again and again, until Ctrl-C') REPLY='一遍又一遍，直到按 Ctrl-C' ;;
+	'Every how many seconds? 30 or more. Empty: 300') REPLY='每隔多少秒？30 以上。留空：300' ;;
+	'Another limit than the saved one: how many hours (1 to 168)? Empty: the saved one') REPLY='不用已保存的时限，改用几小时（1 到 168）？留空：用已保存的' ;;
+	'Which server?') REPLY='哪台服务器？' ;;
+	'Idle auto-stop: keep a server…') REPLY='空闲自动关机：保留一台服务器…' ;;
+	'one that is never stopped for being idle; off lets it be stopped again') REPLY='不会因空闲而被停止；off 则让它重新可以被停止' ;;
+	'Keep it, or not any more?') REPLY='保留它，还是不再保留？' ;;
+	'Idle auto-stop: by itself…') REPLY='空闲自动关机：自动进行…' ;;
+	'a timer that looks every 5 minutes, also when the Mac app is closed') REPLY='每 5 分钟检查一次的定时器，Mac 应用关闭时也会运行' ;;
+	'A timer that looks every 5 minutes?') REPLY='要不要每 5 分钟检查一次的定时器？' ;;
+	'Overview of all servers') REPLY='所有服务器总览' ;;
+	'online, load, today'\''s traffic, the data allowance and the best server, in one list') REPLY='在线设备、负载、今日流量、流量额度和最佳服务器，列在一起' ;;
+	'Only this server? Empty: all of them') REPLY='只看这台服务器？留空：全部' ;;
+	'Overview, without the handshakes') REPLY='总览，不做握手检测' ;;
+	'when the Mac app isn'\''t there, or nothing should be probed') REPLY='没有 Mac App，或不想探测时' ;;
+	'no handshakes: no best server') REPLY='不握手：也就没有最佳服务器' ;;
+	'don'\''t ask the providers for the data allowance') REPLY='不向云服务商查询流量额度' ;;
+	'Best server right now') REPLY='现在最佳的服务器' ;;
+	'by the app'\''s rule: answers first, then open VPN ports, fewest blocked, quickest') REPLY='按 App 的规则：先看能否连通，再看开放的 VPN 端口、被拦截最少、最快' ;;
 	'Do the VPN ports answer from here?') REPLY='从这里能连上 VPN 端口吗？' ;;
 	'a real handshake to each, from this network: what is blocked on the way') REPLY='从当前网络对每个端口做一次真实握手：看哪些在途中被拦截' ;;
 	'Keep checking the ports…') REPLY='持续检查端口…' ;;
@@ -8736,6 +9972,28 @@ tui_zh() {
 	'Limits in the menu bar item?') REPLY='在菜单栏图标里显示限额吗？' ;;
 	'Live monitoring in the app…') REPLY='App 的实时监控…' ;;
 	'Live monitoring?') REPLY='要实时监控吗？' ;;
+	'New guest pass…') REPLY='新建访客通行证…' ;;
+	'a visitor in one step: the device, its last day, and if you like a limit and a speed cap; then where its profiles and QR codes are') REPLY='一步为访客开通：设备、最后一天，还可以加上流量上限和限速；然后告诉你它的配置文件和二维码在哪里' ;;
+	'Its name: letters, digits, - and _, up to 15. Empty: guest-1, guest-2 and so on') REPLY='它的名字：字母、数字、- 和 _，最多 15 个。留空：guest-1、guest-2 依次取用' ;;
+	'How many days from today is its last day? 0 is today. Empty: 7') REPLY='最后一天是从今天起第几天？0 表示今天。留空：7' ;;
+	'The most it uses in a month, like 5GB; it is paused there. Empty: none') REPLY='一个月最多用多少，如 5GB；用到这里就暂停。留空：不限' ;;
+	'Its top speed in Mbit/s. Empty: none') REPLY='它的最高速度，单位 Mbit/s。留空：不限' ;;
+	'What to call it. Empty: nothing') REPLY='叫它什么。留空：不叫什么' ;;
+	'Make a server') REPLY='创建云服务器' ;;
+	'at Hetzner, DigitalOcean, Vultr or Lightsail: regions, sizes with their prices, and the server itself') REPLY='在 Hetzner、DigitalOcean、Vultr 或 Lightsail：地区、带价格的规格，以及服务器本身' ;;
+	'It costs money: the plan and its monthly price are shown first, and you are asked before anything is made.') REPLY='这要花钱：先显示方案和每月价格，创建之前会先征求你的同意。' ;;
+	'Regions…') REPLY='地区…' ;;
+	'the regions a provider has') REPLY='云服务商有哪些地区' ;;
+	'Sizes and prices…') REPLY='规格和价格…' ;;
+	'what each size costs a month, as the provider says') REPLY='每种规格每月多少钱，按云服务商给出的价格' ;;
+	'Only those of one region? Empty: all of them') REPLY='只看某个地区的？留空：全部' ;;
+	'Make a server…') REPLY='创建服务器…' ;;
+	'a billed server with a new key, added here when it is there; the plan and its price come first') REPLY='一台要付费的服务器，用一把新密钥，创建好后加到这里；先显示方案和价格' ;;
+	'At which provider?') REPLY='在哪家云服务商创建？' ;;
+	'In which region? (Regions, above, lists them; Lightsail needs a zone like ap-northeast-1a)') REPLY='在哪个地区？（上面的“地区”会列出；Lightsail 要填可用区，如 ap-northeast-1a）' ;;
+	'Which size? (Sizes and prices, above, lists them)') REPLY='哪种规格？（上面的“规格和价格”会列出）' ;;
+	'only show the plan and its price') REPLY='只显示方案和价格' ;;
+	'install the VPNs on it once it is made') REPLY='创建后在上面安装 VPN' ;;
 	*) return 1 ;;
 	esac
 }
@@ -8793,6 +10051,9 @@ case "${1:-}" in
 	doctor) shift; doctor_cmd "$@"; exit ;;
 	audit) shift; audit_cmd "$@"; exit ;;
 	guest-cleanup) shift; guest_cleanup_cmd "$@"; exit ;;
+	guest-pass) shift; guest_pass_cmd "$@"; exit ;;
+	overview|best) fleet_cmd "$@"; exit ;;
+	idle) shift; idle_cmd "$@"; exit ;;
 	web) shift; web_cmd "$@"; exit ;;
 	tui) shift; tui_cmd "$@"; exit ;;
 	prefs) shift; prefs_cmd "$@"; exit ;;

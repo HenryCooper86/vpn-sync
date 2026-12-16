@@ -98,6 +98,7 @@ Manage servers;Menu after Set Up…|More for Frankfurt;choose:Take VPN Sync Off�
 
 # Settings
 Settings;Dark appearance	saves appearance=dark	menus: vpn-sync prefs appearance dark
+Settings;General;Lock VPN Sync	saves lockApp=1	only the app: it locks the app's own windows; the vpn-sync command and its files aren't behind it
 
 # the Tools menu
 bar:Tools > Check Setup…	vpn-sync doctor
@@ -131,7 +132,7 @@ Manage servers;Edit…;Dynamic DNS name=mytokyo;Dynamic DNS token=demo-token-012
 Manage servers;Edit…;Cloudflare;Dynamic DNS name=vpn.example.com;Dynamic DNS token=demo-token-0123456789;Use This Name;Turn Off Dynamic DNS	vpn-sync ddns Frankfurt cloudflare vpn.example.com	vpn-sync ddns Frankfurt off
 Manage servers;Edit…;Also Use IPv6;Stop Using IPv6	vpn-sync ipv6 Frankfurt on	vpn-sync ipv6 Frankfurt off
 Manage servers;Edit…;Fetch New Host Key…	vpn-sync server hostkey --port 22 --host 198.51.100.77	menus: vpn-sync server hostkey --host 198.51.100.77 --port 22
-Manage servers;Set Up…;Update Tools	vpn-sync server install Frankfurt --dns 3 --client client
+Manage servers;Set Up…;Update Tools	vpn-sync server install Frankfurt
 Add a VPN or service;Custom Script…;e.g. Outline=Mine;Choose File…;I've read this script;Run on Tokyo	vpn-sync addon Tokyo custom mine --name Mine --kind vpn --file *
 
 # Settings: what the app passes along with a command, alerts, the Lightsail key, limits

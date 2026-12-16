@@ -61,6 +61,7 @@ import kotlinx.coroutines.launch
 import local.vpnsync.model.ServiceAction
 import local.vpnsync.model.shellQuoted
 import local.vpnsync.platform.Platforms
+import local.vpnsync.store.ServerCare
 import local.vpnsync.store.ServerExtras
 import local.vpnsync.store.ServerLive
 import local.vpnsync.store.Store
@@ -98,7 +99,7 @@ fun ServerPage(store: Store, name: String, live: ServerLive, onBack: (() -> Unit
 /** [ServerPage] with the page's [ServerExtras] given (the tests give a loaded one). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ServerPage(store: Store, name: String, live: ServerLive, onBack: (() -> Unit)?, extras: ServerExtras) {
+internal fun ServerPage(store: Store, name: String, live: ServerLive, onBack: (() -> Unit)?, extras: ServerExtras, care: ServerCare = remember(name) { ServerCare() }) {
     val sheets = LocalSheets.current
     val busy = remember(name) { mutableStateOf<String?>(null) }
     var tab by remember(name) { mutableStateOf(ServerTab.Devices) }
@@ -114,7 +115,7 @@ internal fun ServerPage(store: Store, name: String, live: ServerLive, onBack: ((
     LaunchedEffect(name) { store.refreshInstance(name) }
     // once it answers, again on another network, and when its stream says something else
     LaunchedEffect(live.link == ServerLive.Link.Live, live.recheck, live.upkeep?.summary) {
-        if (live.link == ServerLive.Link.Live) extras.load(name, store)
+        if (live.link == ServerLive.Link.Live) { extras.load(name, store); care.load(name, store) }
     }
     LaunchedEffect(name, store.canPower(name)) { store.refreshAllowance(name) }
     // each time the server is opened, and again on another network
@@ -153,13 +154,15 @@ internal fun ServerPage(store: Store, name: String, live: ServerLive, onBack: ((
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 HeaderCard(store, name, live)
+                SetUpCard(store, name, live) { openSetUp(sheets, store, name) }
                 StoppedBanner(store, name, busy) { actions.run(ServiceAction(name, "instance", "start")) }
                 ServicesRow(name, live, ask = { actions.ask(sheets, it) }, run = { actions.run(it) })
                 NetworkAdviceCard(extras) { openNetworks(sheets, store, name, extras) }
                 UpkeepCard(store, name, live, extras, busy) { actions.ask(sheets, ServiceAction(name, "reboot", "reboot")) }
+                ServerCareCard(store, name, live, care, busy.value != null)
                 CheckCard(live, onCheck = { actions.runCheck() }, onUpdateProfiles = { actions.askUpdateProfiles(sheets) })
                 PortsCard(store, name, live, extras, busy)
-                AllowanceCard(store, name)
+                AllowanceCard(store, name, live)
                 HealthCard(live)
                 SpeedCard(name, live)
                 TabPicker(tab, activityCount(live)) { tab = it }
@@ -223,6 +226,7 @@ private fun ServerBar(
                     MenuItem(tr("Add Devices…"), "plus", shortcut = if (desktop) "Ctrl+N" else null) { menu = false; onAdd() }
                     MenuItem(tr("Guest Pass…"), "person.badge.clock") { menu = false; openGuestPass(sheets, store, name, live) }
                     HorizontalDivider()
+                    MenuItem(tr("Set Up This Server…"), "wrench.and.screwdriver") { menu = false; openSetUp(sheets, store, name) }
                     MenuItem(tr("Refresh"), "arrow.clockwise") { menu = false; live.restart() }
                     MenuItem(tr("Check Profiles"), "checklist", enabled = !live.checking, shortcut = if (desktop) "Ctrl+R" else null) { menu = false; actions.runCheck() }
                     MenuItem(tr("Last 24 Hours"), "chart.bar.doc.horizontal") { menu = false; openServerReport(sheets, store, name, live) }
@@ -279,7 +283,7 @@ internal class ServerActions(private val store: Store, private val name: String,
             catch (e: Exception) {
                 val msg = e.message?.takeIf { it.isNotEmpty() } ?: e.javaClass.simpleName
                 live.checkError = if (msg.contains("--hashes") || msg.contains("usage: vpn-export-profiles"))
-                    tr("%@'s server tools are older than this app. On the Mac, open Set Up… for %@ to update them.", name, name)
+                    tr("%@'s server tools are older than this app. Choose Set Up This Server… in its menu to update them.", name)
                 else msg
             }
         }

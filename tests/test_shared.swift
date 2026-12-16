@@ -95,6 +95,7 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         lightsailAndRetryTests()
         probeTests()
         portRangeAndHelpers()
+        serverCare()
         print(failed == 0 ? "all passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
     }
 
@@ -1450,5 +1451,88 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("every day the same is one shade", Set(even.days.map { even.levels(weeks: 26)($0.total) }), [1])
         check("change in words", made("2026-12-14", "2026-11-01") { $0 < DayNumber.of("2026-12-01")! ? 100 : 88 }.changeText, "12% less than in the same days last month")
         check("Monday first", [UsageHistory.weekdayName(0), UsageHistory.weekdayName(6)], ["Monday", "Sunday"])
+    }
+    // MARK: server care: the audit, alerts, dynamic DNS, backup and overage guard
+
+    static func serverCare() {
+        // the audit, as vpn-audit prints it
+        let out = "AUDIT\tok\tssh_password\tSSH password login is disabled (key-only)\nAUDIT\twarn\tauto_updates\tAutomatic security updates are not enabled — x\n"
+            + "AUDIT\tfail\tfile_perms\tOthers can read secrets: /etc/vpn-sync/notify.json (644)\nAUDIT\tok\tfail2ban\tfail2ban active (14 SSH IPs banned total)\n"
+            + "AUDIT\tok\tports\tPublic TCP listening ports: 22 443\nAUDIT\twarn\treality_port\tReality is on TCP 8443 (and 8444): on another port\n"
+            + "AUDIT\twarn\treality_site\tReality looks like www.apple.com: looking like one of Apple's sites gets a server's IP address blocked. Find a better site\n"
+            + "AUDIT\tok\tmptcp\tMPTCP is off in the kernel\nAUDIT\tweird\tsomething\tNew thing\nnoise\nAUDIT\tok\n"
+        let found = SecurityAudit.parse(out)
+        check("every AUDIT line, and no other", found.map(\.id), ["ssh_password", "auto_updates", "file_perms", "fail2ban", "ports", "reality_port", "reality_site", "mptcp", "something"])
+        check("levels, an unknown one is a warning", found.map(\.level.rawValue), ["ok", "warn", "fail", "ok", "ok", "warn", "warn", "ok", "warn"])
+        check("worded: ssh", found[0].text, "SSH password login is off (key only)")
+        check("worded: fail2ban's figure", found[3].text, "fail2ban is running (14 SSH addresses banned so far)")
+        check("worded: ports", found[4].text, "Public TCP ports listening: 22 443")
+        check("worded: Reality's port", found[5].text, "Reality is on TCP 8443: on another port than 443 a server's address is blocked more easily")
+        check("worded: Reality's site", found[6].text, "Reality looks like www.apple.com: looking like one of Apple's sites gets a server's address blocked")
+        check("worded: MPTCP", found[7].text, "MPTCP is off in the kernel")
+        check("an unknown one as the server put it", [found[2].text, found[8].text], ["Others can read secrets: /etc/vpn-sync/notify.json (644)", "New thing"])
+        check("how many need a look", SecurityAudit.problems(found), 5)
+        check("summary", [SecurityAudit.summary(found), SecurityAudit.summary(Array(found.prefix(1))), SecurityAudit.summary([])], ["5 checks need a look.", "All 1 checks passed.", "Nothing was checked."])
+        check("not an audit", SecurityAudit.parse("vpn-audit: usage").isEmpty, true)
+
+        // the alerts
+        let al = ServerAlerts.parse("NOTIFY\ton\tntfy\tTokyo\t1765000000\t-\nWATCH\tOregon\tup\t0\t1.2.3.4\t22\nHEARTBEAT\thc-ping.com\t0\tthe service answered 404\n")!
+        check("alerts on", "\(al.kind) \(al.isOn) \(al.watching.count) \(al.heartbeat ?? "") \(al.heartbeatError ?? "") \(al.error == nil)", "ntfy true 1 hc-ping.com the service answered 404 true")
+        check("alerts off", ServerAlerts.parse("NOTIFY\toff\n")!.isOn, false)
+        check("not alerts", ServerAlerts.parse("usage: vpn-notify") == nil, true)
+        check("the alerts' words", [al.summary, ServerAlerts().summary, ServerAlerts(kind: "telegram").kindName], ["On, with ntfy", "Off", "Telegram"])
+        func json(_ d: Data?) -> [String: String]? { d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } }
+        check("ntfy's settings", json(AlertsSetup.settings(.ntfy, server: "Tokyo", lang: "en", address: " https://ntfy.sh/topic\n", token: " tk_abc\n", chat: "")),
+              ["kind": "ntfy", "label": "Tokyo", "lang": "en", "url": "https://ntfy.sh/topic", "token": "tk_abc"])
+        check("Telegram's settings", json(AlertsSetup.settings(.telegram, server: "Tokyo", lang: "zh-Hans", address: "", token: "123456:ABC", chat: "42")),
+              ["kind": "telegram", "label": "Tokyo", "lang": "zh-Hans", "token": "123456:ABC", "chat": "42"])
+        check("the webhook's settings", json(AlertsSetup.settings(.webhook, server: "Tokyo", lang: "en", address: "https://example.com/x", token: "ignored", chat: "ignored")),
+              ["kind": "webhook", "label": "Tokyo", "lang": "en", "url": "https://example.com/x"])
+        check("not ready: http, nothing, a bot without its chat", [AlertsSetup.settings(.webhook, server: "T", lang: "en", address: "http://x", token: "", chat: "") == nil,
+              AlertsSetup.settings(.ntfy, server: "T", lang: "en", address: "", token: "", chat: "") == nil, AlertsSetup.settings(.telegram, server: "T", lang: "en", address: "", token: "1:x", chat: " ") == nil], [true, true, true])
+        check("a secret with a quote in it stays one value", json(AlertsSetup.settings(.telegram, server: "T", lang: "en", address: "", token: "a\"b'c", chat: "1"))?["token"], "a\"b'c")
+        check("language", [AlertsSetup.language("zh-Hans"), AlertsSetup.language("zh-Hant"), AlertsSetup.language("en"), AlertsSetup.language(nil)], ["zh-Hans", "zh-Hans", "en", "en"])
+        check("the heartbeat", [json(AlertsSetup.heartbeat(" https://hc-ping.com/abc \n")), json(AlertsSetup.heartbeat("http://hc-ping.com/abc")), json(AlertsSetup.heartbeat("https://")), json(AlertsSetup.heartbeat("https://a b"))].map { $0?["url"] ?? "" },
+              ["https://hc-ping.com/abc", "", "", ""])
+
+        // dynamic DNS
+        check("DuckDNS names", ["mytokyo", "mytokyo.duckdns.org", "my-tokyo", "a.b.c", "x'y", "", "a b", "$(id)"].map { DynamicDNS.validName($0, .duckdns) }, [true, true, true, false, false, false, false, false])
+        check("Cloudflare names", ["vpn.example.com", "vpn", "1.2.3.4", "a.b-c.d", "a..b", "a.b;ls", "vpn.example.com "].map { DynamicDNS.validName($0, .cloudflare) }, [true, false, false, true, false, false, true])
+        check("the token as one line", [String(decoding: DynamicDNS.tokenInput(" ab cd\n ef\t")!, as: UTF8.self), DynamicDNS.tokenInput(" \n") == nil ? "none" : "some"], ["abcdef\n", "none"])
+        check("the arguments", [DynamicDNS.setArguments(.duckdns, " mytokyo "), DynamicDNS.setArguments(.cloudflare, "vpn.example.com")], ["duckdns 'mytokyo'", "cloudflare 'vpn.example.com'"])
+        check("a name is quoted whatever is in it", DynamicDNS.setArguments(.duckdns, "a'b"), "duckdns 'a'\\''b'")
+        let dd = DynamicDNS.parse("DDNS\ton\tduckdns\tmytokyo.duckdns.org\t198.51.100.24\t198.51.100.24\t0\t-\n")!!
+        check("it leads here", [dd.statusText, dd.providerName], ["It leads to 198.51.100.24, the server's IP.", "DuckDNS"])
+        var off = dd; off.leads = []
+        check("it doesn't yet", off.statusText, "It doesn't lead to the server's IP 198.51.100.24 yet. The server moves it by itself within 15 minutes.")
+        off.problem = "token refused"
+        check("the last update failed", off.statusText, "The last update failed: token refused. It's tried again every 15 minutes.")
+
+        // the backup's passphrase
+        check("a passphrase", [BackupFile.problem("", ""), BackupFile.problem("short", "short"), BackupFile.problem("long enough pass", "long enough pasz"), BackupFile.problem("long enough pass", "long enough pass")],
+              [.empty, .short, .differ, nil])
+        check("ten characters, not bytes", [BackupFile.problem("口令口令口令口令口令", "口令口令口令口令口令"), BackupFile.problem("口令口令口令口令口", "口令口令口令口令口")], [nil, .short])
+        check("the passphrase's words", [BackupFile.words(.short), BackupFile.words(.differ)], ["Use a passphrase of at least 10 characters.", "The two passphrases differ."])
+        let bn = BackupFile.fileName("Tokyo", at: Date(timeIntervalSince1970: 0))
+        check("the file's name is the command's", bn.hasPrefix("VPNSync-Tokyo-19") && bn.hasSuffix(".vpnbackup") || bn.hasPrefix("VPNSync-Tokyo-") && bn.hasSuffix(".vpnbackup"), true)
+
+        // the overage guard
+        check("guard on", ServerGuard.onArguments(allowance: 2_199_023_255_552, outOnly: false, used: 1_400_000_000_000, keep: ["pixel-8", "alex-iphone"]),
+              "on --allowance 2199023255552 --counts both --used 1400000000000 --keep alex-iphone,pixel-8")
+        check("guard on, only data out, none kept", ServerGuard.onArguments(allowance: 1000, outOnly: true, used: 5, keep: []), "on --allowance 1000 --counts out --used 5")
+        check("guard on, the server's own count goes on", ServerGuard.onArguments(allowance: 1000, outOnly: false, used: nil, keep: []), "on --allowance 1000 --counts both")
+        let noon = Date(timeIntervalSince1970: 1_766_923_200)           // 28 December 2025, 12:00 UTC
+        let reading = DataAllowance(allowanceGB: 1, inBytes: 3, outBytes: 4, rate: 0, monthEnd: DataAllowance.month(noon).end, updated: noon)
+        func told(_ after: TimeInterval, on: Bool) -> Int64? { ServerGuard.usedToSend(reading, guardOn: on, now: noon.addingTimeInterval(after)) }
+        check("a fresh reading is told", [told(0, on: true), told(900, on: true), told(900, on: false)], [7, 7, 7])
+        check("an old one not to a guard that has counted since", told(901, on: true), nil)
+        check("but to one that is off, in the same month", [told(7200, on: false), told(5 * 86400, on: false)], [7, nil])
+        check("names the server can't keep are left out", ServerGuard.keepable(["ok_1", "a b", "x;y", "this-name-is-too-long", "", "a,b", "Zed"]), ["Zed", "ok_1"])
+        check("guard used, the UTC month", [ServerGuard.usedArguments(100, now: Date(timeIntervalSince1970: 1_767_225_599)), ServerGuard.usedArguments(100, now: Date(timeIntervalSince1970: 1_767_225_600))],
+              ["used 100 2025-12", "used 100 2026-01"])
+        let g = ServerGuard.parse("GUARD\ton\t2199023255552\tout\t1400\t2026-12\t1765000000\t2\talex-iphone,pixel-8\n")!
+        check("guard status", "\(g.on) \(g.outOnly) \(g.kept.count) \(g.paused)", "true true 2 2")
+        check("guard off", ServerGuard.parse("GUARD\toff\n")?.on, false)
+        check("an older vpn-usage has no GUARD line", ServerGuard.parse("usage: vpn-usage report") == nil, true)
     }
 }

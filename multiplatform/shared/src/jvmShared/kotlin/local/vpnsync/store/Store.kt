@@ -119,13 +119,20 @@ class Store(
     /** The plan's data allowance per server, and why it couldn't be read. */
     val allowances = mutableStateMapOf<String, DataAllowance>()
     val allowanceErrors = mutableStateMapOf<String, String>()
+    /** The overage guard on each server (vpn-usage guard), what it said when it couldn't be read, and where it's being changed (ServerCare.kt). */
+    val guards = mutableStateMapOf<String, local.vpnsync.model.ServerGuard>()
+    val guardNotes = mutableStateMapOf<String, String>()
+    val guardChanging = androidx.compose.runtime.mutableStateListOf<String>()
+    internal val guardLocks = mutableMapOf<String, kotlinx.coroutines.sync.Mutex>()
+    /** The setup going on on each server, or one that ended and wasn't seen yet (StoreSetup.kt). */
+    val setups = mutableStateMapOf<String, SetupRun>()
     /** Goes up when a key or token is saved or removed (awsKey, hasToken and canPower read it). */
     internal var secretsChanged by mutableIntStateOf(0)
 
     // settings
 
-    private var _lockEnabled by mutableStateOf(prefs.bool("lockEnabled") ?: true)
-    /** Ask to unlock (biometrics, the screen lock) when the app opens. */
+    private var _lockEnabled by mutableStateOf(prefs.bool("lockEnabled") ?: !onComputer)
+    /** Ask to unlock (biometrics, the screen lock) when the app opens. On a phone until it's turned off; on a computer once it's turned on (ComputerLock.kt). */
     var lockEnabled: Boolean
         get() = _lockEnabled
         set(v) { _lockEnabled = v; prefs.setBool("lockEnabled", v) }
@@ -204,8 +211,11 @@ class Store(
     private var promptOnActive = true
     /** The platform's unlock prompt is up (Android: the system's panel over the lower part of the screen). */
     var unlocking: Boolean by mutableStateOf(false)
-        private set
-    private var lockGeneration = 0
+        internal set
+    /** Why the last unlock didn't (Windows Hello isn't set up), under the lock or in Settings; null after a cancel. */
+    var lockProblem: String? by mutableStateOf(null)
+        internal set
+    internal var lockGeneration = 0
     /** In the background (Android: the activity stopped): nothing's live, and the profiles were deleted. */
     var inBackground: Boolean by mutableStateOf(false)
         private set
@@ -225,6 +235,7 @@ class Store(
         servers = if (demo) demoServers() else stored()
         locked = lockEnabled && servers.isNotEmpty() && !demo && platform.canLock
         for (s in servers) _live[s.name] = ServerLive(s.name, this)
+        resumeSetups()
     }
 
     /** Closes everything: no connection is made any more. */
@@ -508,7 +519,7 @@ class Store(
      */
     fun behindSystemScreen() = goQuiet()
 
-    private fun goQuiet() {
+    internal fun goQuiet() {
         for (t in stopPolls.values) t.cancel()
         stopPolls.clear()
         for (l in _live.values) l.stop()
@@ -525,8 +536,10 @@ class Store(
         scope.launch {
             val ok = try { platform.unlock(tr("Unlock your servers")) } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
             unlocking = false
+            if (!ok && lockGeneration == gen) lockProblem = platform.unlockProblem
             if (!ok || lockGeneration != gen || inBackground) return@launch
             locked = false
+            lockProblem = null
             for (l in _live.values) l.start()
         }
     }

@@ -66,6 +66,8 @@ fun main(args: Array<String>) {
 
     // --demo: the made-up demo servers, no network (pictures, tests)
     AppStore.get(demo = demo)
+    // the app lock (Windows): the session locked, the computer asleep, the window unused for a while
+    if (!demo && platform.canLock) local.vpnsync.platform.DesktopLockWatch({ AppStore.get() }).start()
 
     application {
         // (read here, so a swap to the sample's store, or back, redraws the window with the new one)
@@ -87,7 +89,8 @@ fun main(args: Array<String>) {
             val focused = LocalWindowInfo.current.isWindowFocused
             LaunchedEffect(focused) { if (focused) store.networkChanged() }
             val drop = remember { FileDrop() }
-            Box(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { it.hasFiles() }, target = drop)) { App(store, sheets = sheets) }
+            // (nothing is taken while the app is locked)
+            Box(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { it.hasFiles() && !AppStore.get().locked }, target = drop)) { App(store, sheets = sheets) }
         }
     }
 }
@@ -98,14 +101,16 @@ fun main(args: Array<String>) {
 private fun FrameWindowScope.Menus(store: Store, sheets: Sheets, platform: DesktopPlatform, quit: () -> Unit) {
     val mac = platform.os == "macos"
     fun key(k: Key) = KeyShortcut(k, ctrl = !mac, meta = mac)
+    // (greyed out while the app is locked, their shortcuts too)
+    val open = !store.locked
     MenuBar {
         Menu(tr("File")) {
-            Item(tr("Import Servers…"), shortcut = key(Key.O)) { pickServersFile(store) }
-            Item(tr("Add Server…")) { openAddServer(sheets, store) }
-            if (LocalImport.scan != null) Item(tr("This Computer's vpn-sync…")) { openLocalServers(sheets, store) }
-            Item(tr("Export for a Phone…"), shortcut = key(Key.E)) { openExport(sheets, store) }
+            Item(tr("Import Servers…"), shortcut = key(Key.O), enabled = open) { pickServersFile(store) }
+            Item(tr("Add Server…"), enabled = open) { openAddServer(sheets, store) }
+            if (LocalImport.scan != null) Item(tr("This Computer's vpn-sync…"), enabled = open) { openLocalServers(sheets, store) }
+            Item(tr("Export for a Phone…"), shortcut = key(Key.E), enabled = open) { openExport(sheets, store) }
             Separator()
-            Item(tr("Settings…"), shortcut = key(Key.Comma)) { openSettings(sheets, store) }
+            Item(tr("Settings…"), shortcut = key(Key.Comma), enabled = open) { openSettings(sheets, store) }
             if (!mac) { Separator(); Item(tr("Quit VPN Sync"), shortcut = key(Key.Q)) { quit() } }
         }
         Menu(tr("Help")) {
@@ -127,6 +132,7 @@ private fun demoPlatform(): DesktopPlatform {
 /** A file dropped on the window goes to the app as if it were opened (the first one, when there are several). */
 private class FileDrop : DragAndDropTarget {
     override fun onDrop(event: DragAndDropEvent): Boolean {
+        if (AppStore.get().locked) return false
         val f = event.files()?.firstOrNull { it.isFile && it.length() <= DesktopPlatform.MAX_PICK } ?: return false
         Thread {
             runCatching { f.readBytes() }.getOrNull()?.let { Platforms.incoming.value = PickedFile(f.name, it) }
