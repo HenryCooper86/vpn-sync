@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.layout.heightIn
@@ -410,8 +412,21 @@ fun LockScreen(store: Store) {
         Box(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                 // touches stop here, whatever is underneath: after the button has had them (the main pass, where a
-                // child comes first; taken on the way down, the Unlock button never saw a tap)
-                .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } },
+                // child comes first; taken on the way down, the Unlock button never saw a tap). Only those that didn't
+                // start on the button: a finger sends moves between down and up even when it stays put, and a tap
+                // whose move was taken is cancelled, so on a phone Unlock did nothing.
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        val ours = mutableSetOf<PointerId>()        // pointers that went down off the button
+                        while (true) {
+                            for (c in awaitPointerEvent().changes) {
+                                if (c.changedToDownIgnoreConsumed() && !c.isConsumed) ours += c.id
+                                if (c.id in ours) c.consume()
+                                if (!c.pressed) ours -= c.id
+                            }
+                        }
+                    }
+                },
             contentAlignment = BiasAlignment(0f, bias),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {

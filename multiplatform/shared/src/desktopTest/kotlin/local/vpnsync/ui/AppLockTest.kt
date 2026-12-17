@@ -11,6 +11,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
@@ -72,6 +75,24 @@ class AppLockTest {
         unlock(fx)
         onAllNodesWithText("Tokyo")[0].assertExists()
         onNodeWithContentDescription("Settings").assertExists()
+    }
+
+    /** A finger on the lock (moves between down and up, as on a phone) reaches nothing underneath, only Unlock. */
+    @Test fun aFingerReachesOnlyUnlock() = app { fx, sheets ->
+        val settings = onNodeWithContentDescription("Settings").getBoundsInRoot()
+        val server = onAllNodesWithText("Tokyo")[0].getBoundsInRoot()
+        lock(fx)
+        val asked = fx.platform.unlockAsked
+        for (b in listOf(settings, server)) {
+            val at = with(density) { Offset(((b.left + b.right) / 2).toPx(), ((b.top + b.bottom) / 2).toPx()) }
+            onRoot().performTouchInput { down(at); moveBy(Offset(0f, 1f)); moveBy(Offset(1f, 0f)); up() }
+            waitForIdle()
+        }
+        assertEquals(asked, fx.platform.unlockAsked, "touches off the button ask for nothing")
+        onNodeWithText("Unlock").performTouchInput { down(center); moveBy(Offset(0f, 1f)); up() }; waitForIdle()
+        assertEquals(asked + 1, fx.platform.unlockAsked, "a finger on Unlock asks")
+        unlock(fx)
+        assertEquals(0, sheets.stack.size, "neither Settings nor the server opened under the lock")
     }
 
     @Test fun anOpenSheetIsNotReadAndKeepsWhatWasTyped() = app { fx, sheets ->
