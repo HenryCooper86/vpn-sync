@@ -67,6 +67,8 @@ class AndroidSelfUpdate(context: Context, private val bridge: ActivityBridge) : 
                         file.inputStream().use { it.copyTo(out, 64 * 1024) }
                         s.fsync(out)
                     }
+                    // (the session has its own copy; Android ends the app while it installs, before the store's clean-up)
+                    file.delete()
                     // (mutable: the installer adds its answer to the intent; to this app only)
                     val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
                     val sent = PendingIntent.getBroadcast(app, id, Intent(action).setPackage(app.packageName), flags)
