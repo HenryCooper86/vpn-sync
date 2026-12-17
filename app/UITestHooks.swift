@@ -492,6 +492,31 @@ func lookActiveIfRequested() {
     }
 }
 
+/// Test hook for the Update button (Updater.swift), for a run on this Mac against an HTTPS server of the test's own, with a key and a
+/// certificate made for the test. Nothing of it is in a build without UI_TEST_HOOKS.
+///   VPNSYNC_UPDATE_TEST_ADDRESS=https://127.0.0.1:PORT/download   the release's files are taken from <address>/v<version>/<name>
+///   VPNSYNC_UPDATE_TEST_KEY=BASE64    the one key a SHA256SUMS is taken with, in place of SignedRelease.keys
+///   VPNSYNC_UPDATE_TEST_CERT=HEX      the SHA-256 of the server's certificate: that certificate, and no other, is taken for it
+///   VPNSYNC_UPDATE_TEST_LOG=PATH      where what the reopened app writes to stderr goes
+/// The new app must have this one's own bundle id (a test copy has one of its own, so that it never shares the installed app's
+/// settings), and the reopened app is given this one's HOME and VPNSYNC_ variables, so that it opens on the same demo home (not the
+/// steps to press: it only says what it shows).
+func updateTestSource() -> UpdateSource? {
+    let env = ProcessInfo.processInfo.environment
+    guard let address = env["VPNSYNC_UPDATE_TEST_ADDRESS"], let key = env["VPNSYNC_UPDATE_TEST_KEY"] else { return nil }
+    var s = UpdateSource()
+    s.address = address
+    s.keys = [key]
+    s.bundleID = Bundle.main.bundleIdentifier ?? s.bundleID
+    s.certificate = env["VPNSYNC_UPDATE_TEST_CERT"]
+    // (open hands the app its own environment too, the steps with it: they are emptied)
+    for (k, v) in env.sorted(by: { $0.key < $1.key }) where k == "HOME" || k.hasPrefix("VPNSYNC_") {
+        s.reopenOptions += ["--env", k == "VPNSYNC_PREVIEW_PRESS" ? "\(k)=" : "\(k)=\(v)"]
+    }
+    if let log = env["VPNSYNC_UPDATE_TEST_LOG"] { s.reopenOptions += ["--stderr", log] }
+    return s
+}
+
 #else
 
 @MainActor func lookActiveIfRequested() {}

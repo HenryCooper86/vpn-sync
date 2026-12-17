@@ -39,7 +39,8 @@ def sh(*cmd, **kw):
 
 def build(work):
     """The demo stand-in and a scratch copy of the app."""
-    demo, app = work + "/vpn-sync-demo", work + "/VPN Sync.app"
+    # (in a folder named Applications, as the Update button is there only for a copy in one: Updater.swift)
+    demo, app = work + "/vpn-sync-demo", work + "/Applications/VPN Sync.app"
     if os.path.exists(app + "/Contents/MacOS/VPNSync") and os.path.exists(demo): return demo, app + "/Contents/MacOS/VPNSync"
     r = sh("xcrun", "swiftc", "-swift-version", "5", "-O", "-o", demo, "demo/main.swift",
            *("shared/" + f for f in sorted(os.listdir(REPO + "/shared")) if f.endswith(".swift")), cwd=REPO)
@@ -104,7 +105,7 @@ def press(binary, home, steps, wait=300, expected=()):
         try: os.killpg(p.pid, signal.SIGTERM)
         except ProcessLookupError: pass
         p.wait(); err.close()
-    said = [l.split("\t") for l in open(home + "/app.err").read().split("\n") if re.match(r"(CONTROLS|ITEMS|PRESSED|CHOSEN|TYPED|NOCONTROL|NOITEM|NOFIELD|NOMENU|COPIED|OPENED|SHOWN|SHARED|CHOSE|ASKED|LOG|DONE)(\t|$)", l)]
+    said = [l.split("\t") for l in open(home + "/app.err").read().split("\n") if re.match(r"(CONTROLS|ITEMS|PRESSED|CHOSEN|TYPED|NOCONTROL|NOITEM|NOFIELD|NOMENU|COPIED|OPENED|SHOWN|SHARED|CHOSE|ASKED|UPDATING|LOG|DONE)(\t|$)", l)]
     asked = open(home + "/asked.log").read().split("\n")[:-1] if os.path.exists(home + "/asked.log") else []
     if left is not None: said.append(["LEFT", str(left)])
     return said, asked
@@ -171,7 +172,7 @@ def plan(servers):
     return out
 
 
-DOES = {"copies": "COPIED", "opens": "OPENED", "shows": "SHOWN", "shares": "SHARED", "asks": "ASKED", "leaves": "LEFT"}        # what a line says the app does, and how the app says it did
+DOES = {"copies": "COPIED", "opens": "OPENED", "shows": "SHOWN", "shares": "SHARED", "asks": "ASKED", "leaves": "LEFT", "updates": "UPDATING"}        # what a line says the app does, and how the app says it did
 HARMLESS = ("prefs", "backups set", "aws policy", "iphone --no-key")       # (the app's own program, when vpn-sync iphone asks it, is this copy: recorded too)      # what of the real vpn-sync is run here, on a demo home: nothing that reaches a server
 
 

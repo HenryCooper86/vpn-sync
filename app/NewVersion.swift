@@ -57,16 +57,41 @@ extension Model {
     }
 }
 
-/// "VPN Sync 1.6.0 is out" with a button for its page; nothing when there is no newer version.
+/// "VPN Sync 1.6.0 is out" with a button for its page, and one that updates the app where it can (Updater.swift), with how that goes;
+/// nothing when there is no newer version.
 struct NewVersionNote: View {
     @EnvironmentObject var m: Model
+    @ObservedObject private var updater = Updater.shared
     var body: some View {
         if let v = m.newVersion {
-            HStack(spacing: 8) {
-                LucideIcon("arrow-up", size: 14).foregroundStyle(.secondary)
-                Text("VPN Sync \(v) is out (this is \(VersionCheck.mine)).").font(.callout).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Button("Release Page") { if let u = VersionCheck.page(v) { Outside.open(u) } }.controlSize(.small)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    LucideIcon("arrow-up", size: 14).foregroundStyle(.secondary)
+                    Text("VPN Sync \(v) is out (this is \(VersionCheck.mine)).").font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button("Release Page") { if let u = VersionCheck.page(v) { Outside.open(u) } }.controlSize(.small)
+                    if UpdatePlace.mine == .here, !updater.busy {
+                        Button("Update") { updater.start(v, m) }.controlSize(.small)
+                    }
+                }
+                switch updater.phase {
+                case .downloading(let version, let part):
+                    HStack(spacing: 8) {
+                        Text("Downloading VPN Sync \(version)…").font(.caption).foregroundStyle(.secondary)
+                        ProgressView(value: part).progressViewStyle(.linear).frame(maxWidth: 160)
+                        Button("Cancel") { updater.cancel() }.controlSize(.small)
+                    }
+                case .checking: Text("Checking the download…").font(.caption).foregroundStyle(.secondary)
+                case .installing(let version): Text("Installing VPN Sync \(version)…").font(.caption).foregroundStyle(.secondary)
+                case .failed(let words): Text(words).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                case .idle:
+                    switch UpdatePlace.mine {
+                    case .moveIt: Text("Move VPN Sync to the Applications folder to update it from here.").font(.caption).foregroundStyle(.secondary)
+                    case .cannot: Text("This copy of VPN Sync can't replace itself. Download the new version from the release page.").font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    case .here, .none: EmptyView()
+                    }
+                }
             }
         }
     }
