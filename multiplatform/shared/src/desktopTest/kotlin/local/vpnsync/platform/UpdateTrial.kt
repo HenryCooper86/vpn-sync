@@ -17,9 +17,10 @@ import local.vpnsync.store.startUpdate
  * app (tests/updates/linux-trial.sh runs it in a container). It runs on the installed copy's own jars and its
  * launcher's path, so it finds how that copy was installed as the app does; asks "GitHub" (a stand-in in the
  * container) for the newest version; and does what pressing Update does, with a throwaway key given here. What it
- * changes is only the key, and, with --root-stand-in, pkexec (run as root already, with pkexec's clean environment).
+ * changes is only the key, and, with --root-stand-in, pkexec: `sudo -n` with pkexec's clean environment (a container
+ * has no password window).
  *
- *   java -cp "<app>/lib/app/*:<these classes>" "-Djpackage.app-path=<app>/bin/VPN Sync" \
+ *   <app>/lib/runtime/bin/java -cp <the jars in <app>/lib/app, and these classes> "-Djpackage.app-path=<app>/bin/VPN Sync" \
  *       local.vpnsync.platform.UpdateTrialKt <public key> [--root-stand-in]
  */
 fun main(args: Array<String>) {
@@ -34,7 +35,7 @@ fun main(args: Array<String>) {
     val way = platform.selfUpdate as? DesktopSelfUpdate
     println("trial: this copy is ${AppInfo.version}, installed as ${way?.install}")
     if (way == null) exitProcess(2)
-    if ("--root-stand-in" in args) way.elevate = listOf("env", "-i", "PATH=/usr/sbin:/usr/bin:/sbin:/bin")
+    if ("--root-stand-in" in args) way.elevate = listOf("sudo", "-n", "env", "-i", "PATH=/usr/sbin:/usr/bin:/sbin:/bin")
     val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     val store = Store(platform = platform, main = main)
     platform.quit = { println("trial: the app quits"); store.end(); exitProcess(0) }
