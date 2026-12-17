@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The iPhone and Mac icon in two layers, drawn by app/make-icon.swift (multiplatform/scripts/android-icon.sh). -->
+<!-- VPN Sync's picture as one layer, drawn by app/make-icon.swift (multiplatform/scripts/android-icon.sh). -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@mipmap/ic_launcher_background" />
-    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+    <foreground android:drawable="@android:color/transparent" />
 </adaptive-icon>

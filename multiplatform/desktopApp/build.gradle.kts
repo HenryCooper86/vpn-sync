@@ -33,8 +33,8 @@ compose.desktop {
             vendor = "VPN Sync"
             licenseFile.set(rootProject.file("../LICENSE"))
             modules("java.naming", "jdk.crypto.ec", "java.net.http", "jdk.unsupported")
-            linux { packageName = "vpn-sync-app"; debMaintainer = "vpn-sync@users.noreply.github.com"; menuGroup = "Network"; appCategory = "Network" }
-            windows { menuGroup = "VPN Sync"; upgradeUuid = "6f4d0c2e-5b7a-4e1f-9a8d-2c3b4e5f6a71"; perUserInstall = true; shortcut = true }
+            linux { packageName = "vpn-sync-app"; iconFile.set(project.file("icons/vpn-sync.png")); debMaintainer = "vpn-sync@users.noreply.github.com"; menuGroup = "Network"; appCategory = "Network" }
+            windows { menuGroup = "VPN Sync"; iconFile.set(project.file("icons/vpn-sync.ico")); upgradeUuid = "6f4d0c2e-5b7a-4e1f-9a8d-2c3b4e5f6a71"; perUserInstall = true; shortcut = true }
         }
     }
 }

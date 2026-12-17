@@ -250,7 +250,7 @@ vpn-sync idle keep tokyo on            never stop this one (the app never stops 
 
 在 Mac 上通过**设置 → 手机 → 为手机导出…** 完成设置。要使用 Lightsail 功能，请勾选**包含 Lightsail 密钥**；服务器在 Hetzner（或 DigitalOcean、Vultr）上时，勾选**包含 Hetzner 令牌**。每一项都单独询问，并且只放进加密文件。同一个文件也可以设置 Android 应用：**复制到 Android 手机**会把它放进用数据线连接的手机的“下载”文件夹。这需要在手机的开发者选项中打开 USB 调试，并在 Mac 上安装 Google 的 `adb`（`brew install android-platform-tools`）；也可以用任何其他方式发送这个文件。更多内容见 [iPhone 和 iPad 说明（英文）](ios-app.md)。
 
-如需使用 Mac 应用的图标（`app/logo.local.png`），请在 `ios/` 中运行 `swift make-local-icon.swift`，并在 `ios/Local.xcconfig` 中添加 `VPNSYNC_APP_ICON = AppIconLocal`。自行构建 Android 应用时，请运行 `multiplatform/scripts/android-icon.sh --mine`，并在 `multiplatform/local.properties` 中添加 `vpnsync.icon=mine`。
+应用的图标是 VPN Sync 的图片 `app/logo.png`。如果想让自己构建的版本使用你自己的图片，请把它放在 `app/logo.local.png`（不进入 git）：Mac 应用会自动使用它。iPhone 上，请在 `ios/` 中运行 `swift make-local-icon.swift`，并在 `ios/Local.xcconfig` 中添加 `VPNSYNC_APP_ICON = AppIconLocal`；Android 上，请运行 `multiplatform/scripts/android-icon.sh --mine`，并在 `multiplatform/local.properties` 中添加 `vpnsync.icon=mine`。
 
 ## 设置
 

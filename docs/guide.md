@@ -568,8 +568,9 @@ there; each is asked for on its own, and goes only into the encrypted file. The 
 **Copy to Android Phone** puts it in the Downloads of a phone on the cable. That needs USB debugging on in the phone's
 developer options and Google's `adb` on the Mac (`brew install android-platform-tools`); or send the file any other way. More in [the iPhone and iPad notes](ios-app.md).
 
-To use the Mac app's own icon (`app/logo.local.png`), run `swift make-local-icon.swift` in `ios/` and
-add `VPNSYNC_APP_ICON = AppIconLocal` to `ios/Local.xcconfig`. For an Android app you build yourself, run
+The apps' icon is VPN Sync's picture, `app/logo.png`. To give a copy you build yourself a picture of your own, put it
+at `app/logo.local.png` (kept out of git): the Mac app takes it by itself. For the iPhone, run `swift make-local-icon.swift`
+in `ios/` and add `VPNSYNC_APP_ICON = AppIconLocal` to `ios/Local.xcconfig`; for Android, run
 `multiplatform/scripts/android-icon.sh --mine` and add `vpnsync.icon=mine` to `multiplatform/local.properties`.
 
 ## Settings
