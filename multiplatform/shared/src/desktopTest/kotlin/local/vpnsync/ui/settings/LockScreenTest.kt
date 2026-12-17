@@ -5,6 +5,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
@@ -47,6 +49,22 @@ class LockScreenTest {
             assertEquals(1, fx.platform.unlockAsked)
             onNodeWithText("Unlock").performClick(); waitForIdle()
             assertEquals(2, fx.platform.unlockAsked)
+        }
+    }
+
+    /**
+     * A finger isn't a click: between down and up a phone sends moves, even when the finger stays put. The lock took
+     * every touch, moves too, and a tap whose move was taken is no tap, so on the phone Unlock did nothing.
+     */
+    @Test fun aFingerOnUnlockAsksAgain() {
+        val fx = StoreFixture()
+        fx.platform.unlockAnswer = false                // (cancelled each time)
+        lock(fx) {
+            for (n in 1..2) {
+                onNodeWithText("Unlock").performTouchInput { down(center); moveBy(Offset(0f, 1f)); moveBy(Offset(1f, 0f)); up() }
+                waitForIdle()
+                assertEquals(n, fx.platform.unlockAsked, "press $n")
+            }
         }
     }
 
