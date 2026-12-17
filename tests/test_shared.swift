@@ -96,6 +96,7 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         probeTests()
         portRangeAndHelpers()
         serverCare()
+        signedRelease()
         print(failed == 0 ? "all passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
     }
 
@@ -1534,5 +1535,108 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("guard status", "\(g.on) \(g.outOnly) \(g.kept.count) \(g.paused)", "true true 2 2")
         check("guard off", ServerGuard.parse("GUARD\toff\n")?.on, false)
         check("an older vpn-usage has no GUARD line", ServerGuard.parse("usage: vpn-usage report") == nil, true)
+    }
+    // MARK: the Update button's signed release (SignedRelease, docs/updates.md)
+
+    /// The files in tests/updates, which the Kotlin app and a shell script check too, and lists signed here with keys made for the run.
+    static func signedRelease() {
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("updates")
+        func file(_ n: String) -> Data { (try? Data(contentsOf: dir.appendingPathComponent(n))) ?? Data() }
+        let sums = file("SHA256SUMS"), sig = file("SHA256SUMS.sig"), noPrefix = file("SHA256SUMS.no-prefix.sig")
+        let testKey = String(decoding: file("test-public.txt"), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        check("tests/updates is there", !sums.isEmpty && !sig.isEmpty && !noPrefix.isEmpty && testKey.count == 44, true)
+        let zip = "83bf7fcd913e81d35f0d0e94ed1ec0611e8e3b4909c23b00ef9f076f205e67c6"
+        func mac(_ s: Data = sums, _ g: Data = sig, keys: [String] = [testKey], version: String = "1.15.0", mine: String = "1.13.0", file: String = "VPN-Sync-1.15.0.zip") -> Result<String, SignedRelease.Problem> {
+            SignedRelease.check(sums: s, sig: g, file: file, version: version, mine: mine, keys: keys)
+        }
+        check("the signed list gives the zip's SHA-256", mac(), .success(zip))
+        check("and the APK's", SignedRelease.sha256(of: "VPN-Sync-1.15.0.apk", in: sums), "fe7f1034d4a63dde9192739732fb553a720788f422c5723ec7ca1c683280837e")
+        check("the test key isn't one the app trusts", SignedRelease.keys.contains(testKey), false)
+        check("so the app itself refuses the test files", mac(keys: SignedRelease.keys), .failure(.notSigned))
+        check("the same list as packaging/update-keys.txt", SignedRelease.keys,
+              String(decoding: (try? Data(contentsOf: dir.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("packaging/update-keys.txt"))) ?? Data(), as: UTF8.self)
+                .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("#") })
+        check("every trusted key is a key", SignedRelease.keys.allSatisfy { Data(base64Encoded: $0).flatMap { try? Curve25519.Signing.PublicKey(rawRepresentation: $0) } != nil }, true)
+
+        // what has to be refused
+        check("a signature over the file without the prefix line", mac(sums, noPrefix), .failure(.notSigned))
+        for i in [0, 40, 70, sums.count - 1] {
+            var changed = sums; changed[i] ^= 0x01
+            check("one byte of SHA256SUMS changed (\(i))", mac(changed), .failure(.notSigned))
+        }
+        check("a byte more", mac(sums + Data("\n".utf8)), .failure(.notSigned))
+        let other = Curve25519.Signing.PrivateKey()
+        check("another key", mac(keys: [other.publicKey.rawRepresentation.base64EncodedString()]), .failure(.notSigned))
+        check("the right one among others", mac(keys: [other.publicKey.rawRepresentation.base64EncodedString(), "not a key", testKey]), .success(zip))
+        let good = String(decoding: sig, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = Data(base64Encoded: good)!
+        var flipped = raw; flipped[10] ^= 0x80
+        let bad: [(String, Data)] = [
+            ("an empty signature", Data()),
+            ("a newline only", Data("\n".utf8)),
+            ("garbage", Data("this is not a signature at all\n".utf8)),
+            ("a signature in two lines", Data((String(good.prefix(40)) + "\n" + String(good.dropFirst(40)) + "\n").utf8)),
+            ("a signature with a byte changed", Data((flipped.base64EncodedString() + "\n").utf8)),
+            ("63 bytes of it", Data(raw.prefix(63).base64EncodedString().utf8)),
+            ("65 bytes", Data((raw + Data([0])).base64EncodedString().utf8)),
+            ("the signature twice", Data((raw + raw).base64EncodedString().utf8)),
+            ("more than 1 KB", Data((good + String(repeating: " ", count: 1100)).utf8)),
+            ("the raw 64 bytes, not base64", raw),
+        ]
+        for (what, s) in bad { check(what, mac(sums, s), .failure(.notSigned)) }
+        check("the signature with no newline at its end", mac(sums, Data(good.utf8)), .success(zip))
+        check("or with CRLF", mac(sums, Data((good + "\r\n").utf8)), .success(zip))
+        check("an empty SHA256SUMS", mac(Data()), .failure(.notSigned))
+
+        // the version
+        check("the same version as the app's", mac(mine: "1.15.0"), .failure(.notNewer))
+        check("an older one than the app's", mac(mine: "1.16.0"), .failure(.notNewer))
+        check("older, the numbers' way", mac(mine: "1.15.10"), .failure(.notNewer))
+        check("1.15.0 is newer than 1.9.9", mac(mine: "1.9.9"), .success(zip))
+        check("not a version", mac(version: "1.15.0-beta"), .failure(.notNewer))
+        check("versions", [SignedRelease.isNewer("1.10.0", than: "1.9.0"), SignedRelease.isNewer("1.13", than: "1.13.0"), SignedRelease.isNewer("1.13.0.1", than: "1.13"),
+                           SignedRelease.isNewer("2.0", than: "10.0"), SignedRelease.isNewer("1.2.3", than: "x")], [true, false, true, false, nil])
+        check("not versions", ["", "1", "1.", ".1", "1..2", "1.2.3.4.5", "1.2a", "v1.2", "1.2 ", "1.-2", "1.1234567890", "１.２"].filter(SignedRelease.isVersion), [])
+        check("the address of a file", SignedRelease.address(SignedRelease.macFile("1.15.0"), version: "1.15.0")?.absoluteString,
+              "https://github.com/HenryCooper86/vpn-sync/releases/download/v1.15.0/VPN-Sync-1.15.0.zip")
+        check("none for what isn't a version", SignedRelease.address("x", version: "1.15/../../evil"), nil)
+
+        // the line for the app's file: lists signed here, so that only what is in them is refused
+        let key = Curve25519.Signing.PrivateKey(), pub = key.publicKey.rawRepresentation.base64EncodedString()
+        func signedList(_ text: String) -> Result<String, SignedRelease.Problem> {
+            let d = Data(text.utf8)
+            let s = Data(((try? key.signature(for: SignedRelease.prefix + d))!.base64EncodedString() + "\n").utf8)
+            return mac(d, s, keys: [pub])
+        }
+        let a = String(repeating: "a", count: 64), b = String(repeating: "b", count: 64)
+        check("a list signed here", signedList("\(a)  VPN-Sync-1.15.0.zip\n\(b)  VPN-Sync-1.15.0.apk\n"), .success(a))
+        check("with no newline at its end", signedList("\(b)  VPN-Sync-1.15.0.apk\n\(a)  VPN-Sync-1.15.0.zip"), .success(a))
+        check("the zip's line missing", mac(file: "VPN-Sync-1.15.0.dmg"), .failure(.noLine))
+        check("another version's zip only", signedList("\(a)  VPN-Sync-1.14.0.zip\n"), .failure(.noLine))
+        check("the zip twice", signedList("\(a)  VPN-Sync-1.15.0.zip\n\(b)  VPN-Sync-1.15.0.apk\n\(a)  VPN-Sync-1.15.0.zip\n"), .failure(.noLine))
+        check("the zip twice, two SHA-256s", signedList("\(a)  VPN-Sync-1.15.0.zip\n\(b)  VPN-Sync-1.15.0.zip\n"), .failure(.noLine))
+        let malformed = [
+            ("capital hex", "\(a.uppercased())  VPN-Sync-1.15.0.zip\n"),
+            ("63 hex digits", "\(a.dropFirst())  VPN-Sync-1.15.0.zip\n"),
+            ("65", "\(a)a  VPN-Sync-1.15.0.zip\n"),
+            ("not hex", "\(String(repeating: "g", count: 64))  VPN-Sync-1.15.0.zip\n"),
+            ("one space", "\(a) VPN-Sync-1.15.0.zip\n"),
+            ("three spaces", "\(a)   VPN-Sync-1.15.0.zip\n"),
+            ("a tab", "\(a)\tVPN-Sync-1.15.0.zip\n"),
+            ("binary mode's star", "\(a) *VPN-Sync-1.15.0.zip\n"),
+            ("CRLF", "\(a)  VPN-Sync-1.15.0.zip\r\n"),
+            ("a space after the name", "\(a)  VPN-Sync-1.15.0.zip \n"),
+            ("an empty line between", "\(b)  VPN-Sync-1.15.0.apk\n\n\(a)  VPN-Sync-1.15.0.zip\n"),
+            ("a bad line for another file", "\(a)  VPN-Sync-1.15.0.zip\n\(b)VPN-Sync-1.15.0.apk\n"),
+            ("a hash without a name", "\(a)  VPN-Sync-1.15.0.zip\n\(b)  \n"),
+            ("a comment", "# made by the release\n\(a)  VPN-Sync-1.15.0.zip\n"),
+        ]
+        for (what, text) in malformed { check("a list with \(what) is refused", SignedRelease.sha256(of: "VPN-Sync-1.15.0.zip", in: Data(text.utf8)), nil) }
+        // (a name in Latin-1, which isn't UTF-8)
+        check("a list that isn't UTF-8 is refused", SignedRelease.sha256(of: "VPN-Sync-1.15.0.zip", in: Data("\(a)  VPN-Sync-1.15.0.zip\n\(b)  caf".utf8) + Data([0xe9, 0x0a])), nil)
+        check("and signed, too", signedList("\(a.uppercased())  VPN-Sync-1.15.0.zip\n"), .failure(.noLine))
+        check("a list longer than 64 KB", signedList(String(repeating: "\(b)  VPN-Sync-1.15.0.apk\n", count: 1000) + "\(a)  VPN-Sync-1.15.0.zip\n"), .failure(.notSigned))
+        check("a long list under it", signedList(String(repeating: "\(b)  VPN-Sync-1.15.0.apk\n", count: 600) + "\(a)  VPN-Sync-1.15.0.zip\n"), .success(a))
+        check("SHA-256 as hex", SignedRelease.hex(SHA256.hash(data: Data("abc".utf8))), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
     }
 }
