@@ -22,15 +22,20 @@ import local.vpnsync.tr
 /**
  * The Update button on Android: the checked APK goes to Android's own package installer (a PackageInstaller session),
  * which wants the same signing key as the installed app and a higher version, and asks the person to confirm. Android
- * ends the app while it replaces it; the installer's Open button opens the new one.
+ * ends the app while it replaces it and doesn't open the new one (an install the app asked for itself has no Open
+ * button, tried on an API 37 emulator): the person opens it again from the launcher.
  *
- * The first time, Android asks to let VPN Sync install apps: [ready] opens that switch in Settings, and the person
- * presses Update again.
+ * The first time, Android asks to let VPN Sync install apps: [note] says so before Update is pressed, [ready] opens
+ * that switch in Settings, and the person presses Update again.
  */
 class AndroidSelfUpdate(context: Context, private val bridge: ActivityBridge) : SelfUpdate {
     private val app: Context = context.applicationContext
 
     override fun fileName(version: String): String? = SignedRelease.fileFor(version, "android", null)
+
+    override fun note(version: String): String? =
+        if (app.packageManager.canRequestPackageInstalls()) null
+        else tr("Allow VPN Sync to install apps, then press Update again.")
 
     override suspend fun ready(): String? {
         if (app.packageManager.canRequestPackageInstalls()) return null
@@ -44,7 +49,7 @@ class AndroidSelfUpdate(context: Context, private val bridge: ActivityBridge) : 
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(app.packageName)
             setSize(file.length())
-            // (always the system's question, so its Open button is there to open the new version)
+            // (always the system's question, also once VPN Sync is the installer of record and Android would let it skip it)
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
         }
         val id = withContext(Dispatchers.IO) { installer.createSession(params) }
