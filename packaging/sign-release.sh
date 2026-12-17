@@ -141,7 +141,12 @@ newest=$(cat "$tmp/newest")
 apksigner=$sdk/build-tools/$newest/apksigner
 if [ -z "$newest" ] || [ ! -x "$apksigner" ]; then die "no apksigner under $sdk/build-tools"; fi
 "$apksigner" verify --print-certs "$apk" > "$tmp/apk.out" 2>&1 || { cat "$tmp/apk.out" >&2; die "the APK's signature isn't good"; }
-grep -E '^Signer #[0-9]+ certificate SHA-256 digest: ' "$tmp/apk.out" | sed 's/.*: //' > "$tmp/apk-certs" || true
+# (apksigner writes "V2 Signer: certificate SHA-256 digest: …", a line per signing scheme, or in older versions
+# "Signer #1 certificate SHA-256 digest: …"; as "<signer> <digest>", the scheme left out, one line each)
+grep -E '^(V[0-9.]+ )?Signer( #[0-9]+)?:? certificate SHA-256 digest: [0-9a-f]{64}$' "$tmp/apk.out" \
+	| sed -E 's/^(V[0-9.]+ )?(Signer( #[0-9]+)?):? certificate SHA-256 digest: /\2 /' | sort -u > "$tmp/apk-signers" || true
+[ "$(awk '{ $NF = ""; print }' "$tmp/apk-signers" | sort -u | wc -l | tr -d ' ')" = 1 ] || die "the APK doesn't have exactly one signer"
+awk '{ print $NF }' "$tmp/apk-signers" | sort -u > "$tmp/apk-certs"
 [ "$(wc -l < "$tmp/apk-certs" | tr -d ' ')" = 1 ] || die "the APK doesn't have exactly one signer"
 [ "$(cat "$tmp/apk-certs")" = "$apk_cert" ] || die "the APK isn't signed with the release key (certificate $(cat "$tmp/apk-certs"))"
 say "ok: the APK is signed with the release key"

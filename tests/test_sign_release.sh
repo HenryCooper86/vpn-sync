@@ -64,9 +64,19 @@ for v in 9.0.0 10.0.0; do
 # only the newest build-tools folder (10.0.0, which sorts above 9.0.0 as a version) is the right one
 case "$0" in */10.0.0/*) ;; *) echo "wrong apksigner" >&2; exit 98 ;; esac
 [ -z "${FAKE_APK_FAIL:-}" ] || { echo "DOES NOT VERIFY" >&2; exit 1; }
-echo "Signer #1 certificate DN: CN=Test"
-echo "Signer #1 certificate SHA-256 digest: ${FAKE_APK_CERT:-ea4e673172a7487334fe493dbd06de43cb1e453ae8887709fadd64be274236cd}"
-[ -z "${FAKE_APK_TWO:-}" ] || echo "Signer #2 certificate SHA-256 digest: ${FAKE_APK_CERT}"
+c=${FAKE_APK_CERT:-ea4e673172a7487334fe493dbd06de43cb1e453ae8887709fadd64be274236cd}
+if [ -n "${FAKE_APK_OLD:-}" ]; then
+	# what older build-tools wrote
+	echo "Signer #1 certificate DN: CN=Test"
+	echo "Signer #1 certificate SHA-256 digest: $c"
+	[ -z "${FAKE_APK_TWO:-}" ] || echo "Signer #2 certificate SHA-256 digest: $c"
+elif [ -n "${FAKE_APK_TWO:-}" ]; then
+	echo "V2 Signer #1: certificate SHA-256 digest: $c"; echo "V2 Signer #2: certificate SHA-256 digest: $c"
+else
+	# what build-tools 37 writes for the release APK (a line per scheme, the same signer)
+	echo "V2 Signer: certificate DN: CN=Test"; echo "V2 Signer: certificate SHA-256 digest: $c"
+	echo "V2 Signer: certificate SHA-1 digest: 0123"; echo "V3 Signer: certificate SHA-256 digest: $c"
+fi
 exit 0
 AS
 	chmod +x "$t/sdk/build-tools/$v/apksigner"
@@ -191,6 +201,8 @@ run "two apps in the zip" 1 "exactly one app" v$ver; no_upload "two apps"
 fresh; FAKE_APK_CERT=$(printf 'a%.0s' $(seq 64)) run "a wrong APK certificate" 1 "isn't signed with the release key" v$ver; no_upload "apk cert"
 fresh; FAKE_APK_FAIL=1 run "an APK that doesn't verify" 1 "APK's signature isn't good" v$ver; no_upload "apk fail"
 fresh; FAKE_APK_TWO=1 FAKE_APK_CERT=$good_cert run "an APK with two signers" 1 "exactly one signer" v$ver; no_upload "apk two"
+fresh; FAKE_APK_OLD=1 FAKE_APK_TWO=1 FAKE_APK_CERT=$good_cert run "two signers, as older apksigner says it" 1 "exactly one signer" v$ver; no_upload "apk two old"
+fresh; FAKE_APK_OLD=1 run "one signer, as older apksigner says it" 0 "signed with the release key" --check v$ver
 
 # --- the key
 fresh; VPNSYNC_UPDATE_KEYS_FILE=$t/keys-without.txt run "a key that isn't in update-keys.txt" 1 "public half isn't in" v$ver; no_upload "key not listed"
