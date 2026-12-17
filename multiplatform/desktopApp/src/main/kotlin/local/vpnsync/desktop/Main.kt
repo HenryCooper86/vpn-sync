@@ -75,6 +75,8 @@ fun main(args: Array<String>) {
         // 1100 x 760, or less on a smaller screen (less its taskbar), in the middle of it
         val state = rememberWindowState(size = startSize(), position = androidx.compose.ui.window.WindowPosition(androidx.compose.ui.Alignment.Center))
         val quit = { AppStore.get().end(); exitApplication() }
+        // (the Update button ends the app this way once the new version is on its way in)
+        platform.quit = quit
         Window(onCloseRequest = quit, state = state, title = "VPN Sync", icon = rememberVectorPainter(AppIcon.image)) {
             val sheets = remember { Sheets() }
             Menus(store, sheets, platform, quit)
