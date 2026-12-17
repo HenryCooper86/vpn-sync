@@ -50,6 +50,9 @@ class AndroidPlatform(context: Context, val bridge: ActivityBridge = ActivityBri
 
     override val systemIsChinese: Boolean get() = app.resources.configuration.locales[0].language == "zh"
 
+    /** The Update button: Android's package installer takes the APK (AndroidUpdate.kt). */
+    override val selfUpdate: SelfUpdate = AndroidSelfUpdate(app, bridge)
+
     /**
      * What kind of network this is and, for Wi-Fi and Ethernet, its router's address: "Wi-Fi 192.168.1.1",
      * "Ethernet 10.0.0.1", "Cellular", or "" when offline or unknown. A VPN that's on is looked through to the

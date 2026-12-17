@@ -93,7 +93,33 @@ interface Platform {
     val unlockProblem: String? get() = null
     /** Why the lock can't be turned on here now (Windows Hello isn't set up for this account), or null. */
     suspend fun lockUnavailable(): String? = null
+
+    /**
+     * How this copy of the app puts a newer release in its own place (docs/updates.md): Android's package installer,
+     * the .msi on Windows, the .deb, .rpm or .tar.gz on Linux. Null where it can't (a copy run from the build folder,
+     * a Linux app that came some other way, the Mac): there the line has only Release Page.
+     */
+    val selfUpdate: SelfUpdate? get() = null
 }
+
+/** What a platform does for the Update button; the store downloads and checks the file first (store/Update.kt). */
+interface SelfUpdate {
+    /** This copy's file in release [version] ("VPN-Sync-1.15.0.apk"), or null when there is none for it. */
+    fun fileName(version: String): String?
+    /** What to say beside Update before it is pressed (Windows: the app closes; Linux: the password), or null. */
+    fun note(version: String): String? = null
+    /** Before anything is downloaded: null to go on, or what to say instead (Android: allow installing apps). */
+    suspend fun ready(): String? = null
+    /**
+     * Installs [file], release [version] whose SHA-256 is [sha256] (checked already), and opens the app again: this
+     * app is ended on the way. False when the person said no to the system's own question. Throws [UpdateFailed] when
+     * it couldn't be installed. The file may be moved away from where it is (the Windows helper takes it along).
+     */
+    suspend fun install(file: File, version: String, sha256: String): Boolean
+}
+
+/** The update wasn't installed; [message] says so, to be shown as it is. */
+class UpdateFailed(message: String) : Exception(message)
 
 class PickedFile(val name: String, val bytes: ByteArray)
 

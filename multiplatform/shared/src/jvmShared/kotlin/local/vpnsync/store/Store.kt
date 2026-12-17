@@ -187,6 +187,14 @@ class Store(
         if (!checkNewVersions || demo || v == null || v == dismissedVersion) return null
         return v.takeIf { local.vpnsync.model.VersionCheck.isNewer(it, appVersion()) }
     }
+    /** The Update button's work (Update.kt): downloading, checking, installing, or why it stopped; null when none. */
+    var updating: Updating? by mutableStateOf(null)
+        internal set
+    internal var updateJob: Job? = null
+    /** The keys an update has to be signed with; only the tests put another one here (with a throwaway key). */
+    internal var updateKeys: List<String> = local.vpnsync.model.SignedRelease.trustedKeys
+    /** How an update's files are downloaded; only the tests put another one here. */
+    internal var downloads: local.vpnsync.cloud.Downloads = local.vpnsync.cloud.HttpsDownloads()
 
     // MARK: hooks for the platform
 
@@ -232,6 +240,7 @@ class Store(
         Strings.language = _language
         Profiles.clear(profilesDir)          // what a killed app left
         loadNewVersion()
+        if (!demo) clearUpdate()            // (what a killed app downloaded)
         servers = if (demo) demoServers() else stored()
         locked = lockEnabled && servers.isNotEmpty() && !demo && platform.canLock
         for (s in servers) _live[s.name] = ServerLive(s.name, this)

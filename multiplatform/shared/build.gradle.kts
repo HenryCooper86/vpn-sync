@@ -47,6 +47,7 @@ kotlin {
             dependsOn(commonMain)
             dependencies {
                 implementation(libs.sshj)
+                implementation(libs.bouncycastle.bcprov)
                 implementation(libs.zxing.core)
                 implementation(libs.ktor.client.okhttp)
                 implementation(libs.navigationevent.compose)
