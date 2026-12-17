@@ -1,6 +1,7 @@
 #!/bin/bash
 # Signs a release for the apps' Update button (docs/updates.md), after checking what is on it. Run it on the maintainer's Mac
-# once the release workflow is done. It needs the gh command (logged in), jq, codesign, and the Android SDK's apksigner.
+# once the release workflow is done. It needs the gh command (logged in), jq, codesign, and the Android SDK's apksigner
+# (with Java: $JAVA_HOME's, or Android Studio's when there is no other).
 #   packaging/sign-release.sh vX.Y.Z           check the release, sign its SHA256SUMS, upload SHA256SUMS.sig, check that again
 #   packaging/sign-release.sh --check vX.Y.Z   every check, and nothing is signed or uploaded
 #   packaging/sign-release.sh --new-key        makes the key in ~/.config/vpn-sync/update-signing/key (the folder only you can enter)
@@ -140,6 +141,17 @@ for d in "$sdk"/build-tools/*/; do [ -d "$d" ] && printf '%s\n' "$(basename "$d"
 newest=$(cat "$tmp/newest")
 apksigner=$sdk/build-tools/$newest/apksigner
 if [ -z "$newest" ] || [ ! -x "$apksigner" ]; then die "no apksigner under $sdk/build-tools"; fi
+# (apksigner is a Java program, and the Mac's own java is only a stub until a JDK is installed: then $JAVA_HOME's,
+# or the one Android Studio brings)
+if ! java -version > /dev/null 2>&1; then
+	for home in "${JAVA_HOME:-}" "/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+		"$HOME/Applications/Android Studio.app/Contents/jbr/Contents/Home"; do
+		if [ -n "$home" ] && [ -x "$home/bin/java" ] && "$home/bin/java" -version > /dev/null 2>&1; then
+			export JAVA_HOME="$home" PATH="$home/bin:$PATH"; break
+		fi
+	done
+	java -version > /dev/null 2>&1 || say "sign-release.sh: no Java for apksigner: install Android Studio or a JDK, or set JAVA_HOME"
+fi
 "$apksigner" verify --print-certs "$apk" > "$tmp/apk.out" 2>&1 || { cat "$tmp/apk.out" >&2; die "the APK's signature isn't good"; }
 # (apksigner writes "V2 Signer: certificate SHA-256 digest: …", a line per signing scheme, or in older versions
 # "Signer #1 certificate SHA-256 digest: …"; as "<signer> <digest>", the scheme left out, one line each)
