@@ -913,7 +913,7 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | All servers in one list; the best one right now | **Tools → All Servers Overview…** (⇧⌘A), **Best Server Now** | Overview of all servers, Best server right now | `vpn-sync overview`, `vpn-sync best` |
 | Make a server at a provider, with its price first | **Tools → Create Cloud Server…** | Make a server | `vpn-sync cloud regions`, `cloud sizes`, `cloud create` |
 | Check the whole setup | **Tools → Check Setup…** | Doctor | `vpn-sync doctor` |
-| Whether a newer VPN Sync is out | **Settings → General** and a server's **Upkeep** card, with **Release Page**; **Check for new versions** turns it off | Is there a newer version? | `vpn-sync version --latest` |
+| Whether a newer VPN Sync is out, and install it | **Settings → General** and a server's **Upkeep** card, with **Update** and **Release Page**; **Check for new versions** turns it off | Is there a newer version? (**Update** on Android, Windows and Linux) | `vpn-sync version --latest` |
 | What was run | **Tools → Command History…** | History | `vpn-sync history` |
 | Add, edit, set up, rename, remove a server; take VPN Sync off one | **Manage Servers…** (the ⋯ menu: Take VPN Sync Off…) | Add a server…; *server* → Its entry on this Mac | `vpn-sync server` |
 
@@ -962,6 +962,14 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   `vpn-sync version --latest` and `vpn-sync doctor` ask when you run them; `doctor` gives up after 3 seconds, and
   says nothing when it can't ask. The Android, Windows and Linux app asks the same way, once a day while it is
   open, and has the same switch in **Settings → Check for new versions**; its sample never asks. The iPhone and iPad app never asks.
+- **Update:** nothing is downloaded until you press **Update** beside a newer version. Then the app downloads from
+  github.com the release's list of files and its signature, and then its own file. It installs that file only when the
+  list is signed with VPN Sync's key and the file is the one listed; otherwise it deletes it and says why. On a Mac the
+  app replaces itself and opens again. On Android, Android asks first (the first time also to let VPN Sync install
+  apps), and you open the app again yourself. On Windows the app closes, installs the update and opens again. On Linux
+  the `.deb` or `.rpm` asks for your password; a `.tar.gz` folder is replaced. A copy that can't replace itself (a Mac
+  app in Downloads or on the disk image, a Linux app installed another way) has only **Release Page**. The iPhone and
+  iPad app has no Update button.
 - **Country flags** come from that offline table; no device address is looked up online.
 - **A trail on the device:** when something goes wrong (a command that failed, a connection that was refused,
   a backup that wasn't made), the apps write a line to the system log of that Mac or iPhone. Server names are

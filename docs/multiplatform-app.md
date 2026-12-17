@@ -176,10 +176,42 @@ and reads nothing else of the answer. The request has no query, token or identif
 `User-Agent`); a failure is silent and keeps the last answer. Only a tag of the form `v1.12.0` is accepted, compared
 numerically with the app's own version, and the release page's address is built in the app from that number. When
 it is newer, a line at the top of the servers list ("VPN Sync 1.12.0 is out (this is 1.11.1).") has **Release
-Page**, which opens the page in the browser, and a button to hide it for that version; nothing is downloaded or
-installed. **Settings → Check for new versions** (on by default) turns it off: no request, and the line goes.
+Page**, which opens the page in the browser, **Update** where this copy can replace itself, and a button to hide it
+for that version. **Settings → Check for new versions** (on by default) turns it off: no request, and the line goes.
 The sample never asks, and under the app lock the line is covered like the rest of the screen. The logic is
 `model/VersionCheck.kt` and `store/NewVersion.kt`; the request goes through the store's `CloudTransport`, which tests replace.
+
+### Update
+
+As [updates.md](updates.md) says: `SHA256SUMS` and `SHA256SUMS.sig` of that version, the signature checked against the
+public keys in `model/SignedRelease.kt` (the same list as `packaging/update-keys.txt`, which a test compares), then
+this app's file, its SHA-256 checked, then the platform's installer. The download (`cloud/Downloads.kt`) is HTTPS
+only, redirects too, with the sizes capped; the file goes to the app's cache folder (`update/`), which is emptied
+after every try and when the app starts. The states (downloading with progress and **Cancel**, checking, installing,
+or a sentence when it stopped) are `store/Update.kt`; an update waits while a server is being set up. The sample and
+a locked app have no Update button.
+
+Each platform's part is a `SelfUpdate` (`platform/Platform.kt`), or none, and then only **Release Page** (with "This
+copy of VPN Sync can't replace itself…" on Windows and Linux):
+
+- **Android** (`AndroidUpdate.kt`): a PackageInstaller session, with Android's own question every time. The first
+  time, Android has to let VPN Sync install apps (`REQUEST_INSTALL_PACKAGES`): the note says so, and Update opens that
+  switch in Settings. Android ends the app while it replaces it and, for an install the app asked for itself, shows
+  no **Open** button: the new version is opened from the launcher. Play Protect may ask to scan an app it hasn't seen.
+- **Windows** (`DesktopUpdate.kt`): only the per-user MSI in `%LOCALAPPDATA%\VPN Sync`. The app hands the `.msi` to a
+  hidden PowerShell helper (its script fixed in the app, the values in its environment), and quits; the helper waits
+  for it to end, checks the SHA-256 again, runs `msiexec /i … /passive`, and opens the app again. If the installer
+  fails, the app says so the next time it starts.
+- **Linux** `.deb` / `.rpm` (the package `vpn-sync-app` owns `/opt/vpn-sync-app`): one `pkexec` call runs a fixed
+  script that copies the file to a folder only root can write to, checks its SHA-256 there, and installs it with
+  `apt-get`, `dnf` or `zypper` (or `dpkg` / `rpm`); then the app opens again. **`.tar.gz`** (a `vpn-sync-app` folder the
+  person can write to, with its `vpn-sync-app` link): the new folder is unpacked beside it and the two change places,
+  and the old one is deleted once the app has closed, before the new one opens. Anything else on Linux, and macOS, has no Update button.
+
+The tests: `SignedReleaseTest` (on `tests/updates/`), `UpdateTest` (every outcome, with a fake download and a fake
+installer), `HttpsDownloadsTest` (a local HTTPS server), `DesktopUpdateTest` (finding the install, the helper's and
+`pkexec`'s command lines, a real `.tar.gz` swap) and `NewVersionNoteTest`. `tests/updates/linux-trial.sh` does the whole
+Linux update for real in a container: old and new builds, a stand-in GitHub, a throwaway key.
 
 ## Languages
 

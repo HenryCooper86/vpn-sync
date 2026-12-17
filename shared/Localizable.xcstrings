@@ -4688,6 +4688,16 @@
         }
       }
     },
+    "Allow VPN Sync to install apps, then press Update again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请允许 VPN Sync 安装应用，然后再按“更新”。"
+          }
+        }
+      }
+    },
     "Allow it in the server's cloud firewall.": {
       "localizations": {
         "zh-Hans": {
@@ -5330,6 +5340,16 @@
         }
       }
     },
+    "Best": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最佳"
+          }
+        }
+      }
+    },
     "Best Server": {
       "localizations": {
         "zh-Hans": {
@@ -5940,6 +5960,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在检查配置文件…"
+          }
+        }
+      }
+    },
+    "Checking the download…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查下载的文件…"
           }
         }
       }
@@ -8068,6 +8098,16 @@
         }
       }
     },
+    "Downloading VPN Sync %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在下载 VPN Sync %@…"
+          }
+        }
+      }
+    },
     "Drops": {
       "localizations": {
         "zh-Hans": {
@@ -8663,16 +8703,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "来自未表明身份的地址的 OpenVPN 失败尝试：%lld 次。多数是扫描。"
-          }
-        }
-      }
-    },
-    "Fastest": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最快"
           }
         }
       }
@@ -9912,6 +9942,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在 %2$@ 上安装 %1$@…"
+          }
+        }
+      }
+    },
+    "Installing VPN Sync %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在安装 VPN Sync %@…"
           }
         }
       }
@@ -12034,6 +12074,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "同时在线最多"
+          }
+        }
+      }
+    },
+    "Move VPN Sync to the Applications folder to update it from here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把 VPN Sync 移到“应用程序”文件夹后，就能在这里更新。"
           }
         }
       }
@@ -20527,6 +20577,26 @@
         }
       }
     },
+    "The download failed. Check the connection and try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载失败。请检查网络连接后重试。"
+          }
+        }
+      }
+    },
+    "The download isn't the signed release, so it wasn't installed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载的文件与已签名的版本不符，所以没有安装。"
+          }
+        }
+      }
+    },
     "The fastest it gets on WireGuard and OpenVPN; leave one empty for no cap. Reality and the add-on VPNs aren't capped.": {
       "localizations": {
         "zh-Hans": {
@@ -21422,6 +21492,16 @@
         }
       }
     },
+    "The system asks for your password to install it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统会要求输入密码来安装。"
+          }
+        }
+      }
+    },
     "The system's keyring isn't answering.": {
       "localizations": {
         "zh-Hans": {
@@ -21499,6 +21579,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "两次输入的口令不一致。"
+          }
+        }
+      }
+    },
+    "The update couldn't be installed. VPN Sync is as it was.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法安装更新。VPN Sync 保持原样。"
+          }
+        }
+      }
+    },
+    "The update to %@ isn't ready yet. Try again in a while.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的更新还没准备好，请过一会儿再试。"
           }
         }
       }
@@ -21719,6 +21819,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这台电脑的 vpn-sync 里没有服务器。"
+          }
+        }
+      }
+    },
+    "This copy of VPN Sync can't replace itself. Download the new version from the release page.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 VPN Sync 副本无法自行替换。请从发布页面下载新版本。"
           }
         }
       }
@@ -22153,6 +22263,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这会收紧服务器上机密文件的权限，在内核中关闭 MPTCP（这里没有 VPN 需要它；Reality 和附加组件可能会短暂重启），并关闭 SSH 密码登录，但只在已有密钥登录时才关闭。其他都不变。"
+          }
+        }
+      }
+    },
+    "This update isn't signed by VPN Sync, so it wasn't installed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个更新没有 VPN Sync 的签名，所以没有安装。"
           }
         }
       }
@@ -23638,6 +23758,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在你重新保存密钥之前，VPN Sync 无法停止、启动或查询你的 Lightsail 服务器。"
+          }
+        }
+      }
+    },
+    "VPN Sync closes, installs %@ and opens again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 会关闭，安装 %@ 后重新打开。"
           }
         }
       }

@@ -119,8 +119,8 @@ struct FleetSheet: View {
                             .padding(.horizontal, 6).padding(.vertical, 1)
                             .background(Color.accentColor.opacity(0.14), in: Capsule())
                     }
-                    if isBest {
-                        Text("Fastest").font(.caption2.weight(.semibold)).foregroundStyle(.green)
+                    if isBest {        // (not "fastest": open ports count before speed, as in "Best right now")
+                        Text("Best").font(.caption2.weight(.semibold)).foregroundStyle(.green)
                             .padding(.horizontal, 6).padding(.vertical, 1)
                             .background(Color.green.opacity(0.14), in: Capsule())
                     }

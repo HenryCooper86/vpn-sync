@@ -44,6 +44,7 @@ tests/test_install_linux.sh        # install-linux.sh, into a temporary home
 tests/test_shared.sh               # what both apps share
 tests/test_ios.sh                  # the iPhone app's own logic
 tests/test_mac_sources.sh          # the Mac app's sources
+tests/test_sign_release.sh         # packaging/sign-release.sh, with stand-ins for gh and apksigner and a throwaway key
 tests/server/test_tools.sh         # the server tools, in a container (needs Docker)
 for t in version docs vpn_report vpn_notify subserve sbcount; do python3 tests/test_$t.py; done
 ```

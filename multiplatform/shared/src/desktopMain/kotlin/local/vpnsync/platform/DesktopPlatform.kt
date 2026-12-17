@@ -74,8 +74,10 @@ object DesktopDirs {
  */
 class DesktopPlatform(
     override val os: String = DesktopDirs.os(),
-    env: Map<String, String> = System.getenv(),
+    private val env: Map<String, String> = System.getenv(),
     home: File = File(System.getProperty("user.home")),
+    /** The launcher jpackage made, which started this copy (null: gradle run, the tests); how it updates itself goes by it. */
+    private val appPath: String? = System.getProperty("jpackage.app-path"),
     keyring: () -> KeyringAccess? = { JavaKeyring.open() },
 ) : Platform {
     override val dataDir: File = DesktopDirs.makePrivate(DesktopDirs.data(os, env, home))
@@ -86,6 +88,14 @@ class DesktopPlatform(
 
     /** The window the dialogs belong to. */
     @Volatile var window: Frame? = null
+
+    /** Ends the app as closing its window does (Main.kt sets it): the Update button's last step. */
+    @Volatile var quit: (() -> Unit)? = null
+
+    /** How this copy replaces itself (DesktopUpdate.kt), found the first time it's asked. */
+    override val selfUpdate: SelfUpdate? by lazy {
+        DesktopInstall.find(os, appPath, env)?.let { DesktopSelfUpdate(it, this, env) }
+    }
 
     override suspend fun networkName(): String = DesktopNetwork.name(os)
 

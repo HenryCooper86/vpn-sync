@@ -4,10 +4,9 @@ import java.io.File
 import java.nio.file.Files
 
 /** A platform for the tests: everything in memory or in a temporary folder; what the app asked for is recorded. */
-class MemoryPlatform(var network: String = "Wi-Fi") : Platform {
+class MemoryPlatform(var network: String = "Wi-Fi", override val os: String = "test") : Platform {
     override val prefs = MemoryPrefs()
     override val secrets = MemorySecrets()
-    override val os = "test"
     override val dataDir: File = Files.createTempDirectory("vpnsync-data").toFile()
     override val cacheDir: File = Files.createTempDirectory("vpnsync-cache").toFile()
     override val systemIsChinese = false
@@ -27,4 +26,7 @@ class MemoryPlatform(var network: String = "Wi-Fi") : Platform {
     var unlockPrompt: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
     var unlockAsked = 0
     override suspend fun unlock(reason: String): Boolean { unlockAsked += 1; return unlockPrompt?.await() ?: unlockAnswer }
+    /** How the Update button installs here; none unless the test gives one. */
+    var update: SelfUpdate? = null
+    override val selfUpdate: SelfUpdate? get() = update
 }

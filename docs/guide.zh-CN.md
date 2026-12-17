@@ -463,7 +463,7 @@ cd vpn-sync
 | 所有服务器列在一起；现在最佳的一台 | **工具 → 全部服务器概览…**（⇧⌘A）、**检测最佳服务器** | 所有服务器总览、现在最佳的服务器 | `vpn-sync overview`、`vpn-sync best` |
 | 在服务商那里创建服务器，先看价格 | **工具 → 创建云服务器…** | 创建服务器 | `vpn-sync cloud regions`、`cloud sizes`、`cloud create` |
 | 检查整套配置 | **工具 → 检查设置…** | 体检 | `vpn-sync doctor` |
-| 有没有更新的 VPN Sync | **设置 → 通用**和服务器的**维护**卡片，其中有**发布页面**；**检查新版本**可将其关闭 | 有新版本吗？ | `vpn-sync version --latest` |
+| 有没有更新的 VPN Sync，并安装它 | **设置 → 通用**和服务器的**维护**卡片，其中有**更新**和**发布页面**；**检查新版本**可将其关闭 | 有新版本吗？（Android、Windows 和 Linux 上有**更新**） | `vpn-sync version --latest` |
 | 运行过哪些命令 | **工具 → 命令历史…** | 历史记录 | `vpn-sync history` |
 | 添加、编辑、安装、重命名、删除服务器；把 VPN Sync 从服务器上撤下 | **管理服务器…**（⋯ 菜单：撤下 VPN Sync…） | 添加服务器…；*服务器* → 它在这台 Mac 上的条目 | `vpn-sync server` |
 
@@ -493,6 +493,7 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具，`
 - **只连接你的服务器：** 使用固定主机密钥的 SSH。VPN Sync 没有账号，没有自己的服务器，也没有遥测。
 - **它还会连接：** 添加密钥后的 Lightsail，以及添加了令牌的 Hetzner、DigitalOcean 或 Vultr。没有给令牌的服务商，不会收到任何内容。服务器会向公共服务查询自己的 IP（checkip.amazonaws.com，其次是 ipify.org 或 no-ip.com），并从其开发者和 GitHub 下载你安装的软件。订阅使用 Let's Encrypt。Mac 大约每月从 GitHub 更新一次国家数据表。被你设为监视另一台服务器的服务器，每分钟会连接那台服务器的 SSH 端口（不发送任何内容），设有心跳的服务器每 5 分钟获取你给它的地址。开启动态 DNS 后，服务器会在 IP 变化时以及每天一次与它的提供商（DuckDNS 或 Cloudflare 的 API）通信，开启时还会向公共 DNS 解析器（Cloudflare 和 Google 的，经 HTTPS）询问域名是否指向它。开启 IPv6 后，服务器还会经 IPv6 向公共地址服务（api6.ipify.org，其次是 ipv6.icanhazip.com）询问自己的 IPv6 地址。
 - **更新的 VPN Sync：** Mac 应用打开时每天一次，向 GitHub 的公开发布列表（api.github.com）询问最新一版的编号，以便在有新版本时告诉你。除这个请求外不发送任何东西：没有账号，没有令牌，没有关于你或你的服务器的任何信息。**设置 → 通用 → 检查新版本**可以把它关掉：应用不再询问，它替你运行的命令也不再询问。在终端里，`vpn-sync version --latest` 和 `vpn-sync doctor` 在你运行时才询问；`doctor` 3 秒后放弃，无法询问时不显示任何内容。Android、Windows 和 Linux 应用的做法相同：打开时每天询问一次，开关在**设置 → 检查新版本**；它的示例从不询问。iPhone 和 iPad 应用从不询问。
+- **更新：** 在你按下新版本旁的**更新**之前，什么都不会下载。按下后，应用从 github.com 下载该发布版的文件列表及其签名，然后下载它自己的文件。只有当列表由 VPN Sync 的密钥签名、且文件与列表中的一致时才会安装；否则删除文件并说明原因。在 Mac 上，应用替换自身后重新打开。在 Android 上，Android 会先询问（第一次还会请你允许 VPN Sync 安装应用），之后需要你自己重新打开应用。在 Windows 上，应用关闭、安装更新后重新打开。在 Linux 上，`.deb` 或 `.rpm` 会要求输入密码；`.tar.gz` 的文件夹会被替换。不能替换自身的副本（放在“下载”文件夹或磁盘映像中的 Mac 应用、以其他方式安装的 Linux 应用）只有**发布页面**。iPhone 和 iPad 应用没有更新按钮。
 - **国旗**来自这个离线数据表，不会在线查询任何设备地址。
 - **设备上的记录：** 出问题时（命令失败、连接被拒绝、备份没有做成），应用会向这台 Mac 或 iPhone 的系统日志写一行。服务器名称在那里标为私密，不会写入任何密钥、口令或地址。没有任何内容离开设备。在 Mac 上：`log show --last 1h --info --predicate 'subsystem == "local.vpn-sync"'`，或用“控制台”。在 iPhone 上：用线缆连接的 Mac 上的“控制台”，在搜索栏中输入 `subsystem:local.vpnsync.phone`。
 - **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥和各服务商的令牌保存在钥匙串，令牌通过输入交给 curl，从不出现在它的命令行里。在 Linux 上它们保存在桌面的钥匙环，没有钥匙环时保存在只有你能读的文件里（[在 Linux 上](#在-linux-上)）。从 Mac 应用导出给 iPhone 时，只有你勾选了（**包含 Lightsail 密钥**、**包含 Hetzner 令牌**等）才会带上 Lightsail 密钥或服务商的令牌；`vpn-sync iphone` 默认会带上已保存的，加 `--no-key` 则不带。在 iPhone 或 iPad 上保存在钥匙串，仅限该设备；Face ID 锁定的是应用，而不是钥匙串中的项目。

@@ -3491,7 +3491,7 @@ class Fleet(CLI_):
         self.servers(("tokyo", "203.0.113.1", self.snap(ovpn=1), self.probe(ssh="ok:30", openvpn="ok:60")), ("osaka", "203.0.113.5", self.snap(wg=2), self.probe(ssh="ok:10", wireguard="ok:20")))
         rc, out = self.run_cli("overview", "--no-allowance", more=self.app()); self.assertEqual(rc, 0, out)
         self.assertEqual(out.splitlines()[:2], ["3 devices online (osaka 2, tokyo 1); today down 4.0 GB, up 2.0 GB", "Best right now: osaka (20 ms, all ports open)"])
-        self.assertIn("  osaka (fastest) 20 ms, all ports open · 2 online", out); self.assertIn("  tokyo           60 ms, all ports open · 1 online", out)
+        self.assertIn("  osaka (best) 20 ms, all ports open · 2 online", out); self.assertIn("  tokyo        60 ms, all ports open · 1 online", out)
 
     @MAC_ONLY
     def test_a_server_that_cant_be_probed(self):
@@ -3499,7 +3499,14 @@ class Fleet(CLI_):
         os.remove(self.conf + "/osaka.probe")
         self.ssh([["203\\.0\\.113\\.5 .*vpn-status$", 0, self.snap()], ["203\\.0\\.113\\.1 .*vpn-status$", 0, self.snap(ovpn=1)], ["vpn-probe-info", 1, ""]])
         rc, out = self.run_cli("overview", "--no-allowance", more=self.app()); self.assertEqual(rc, 0, out)
-        self.assertIn("  osaka           not probed: couldn't be asked for its ports (vpn-sync probe-info osaka) · 0 online", out); self.assertIn("  tokyo (fastest) 60 ms", out)
+        self.assertIn("  osaka        not probed: couldn't be asked for its ports (vpn-sync probe-info osaka) · 0 online", out); self.assertIn("  tokyo (best) 60 ms", out)
+
+    @MAC_ONLY
+    def test_the_best_isnt_called_the_fastest(self):
+        # open ports count before speed: the slower server with nothing blocked is the best one, and no line says it's the fastest
+        self.servers(("tokyo", "203.0.113.1", self.snap(), self.probe(ssh="ok:70", openvpn="none", wireguard="ok:70")), ("usa", "203.0.113.5", self.snap(), self.probe(ssh="ok:260", openvpn="ok:260", wireguard="ok:260")))
+        rc, out = self.run_cli("overview", "--no-allowance", more=self.app()); self.assertEqual(rc, 0, out)
+        self.assertIn("  usa   (best) 260 ms, all ports open", out); self.assertIn("  tokyo        70 ms, 1 port blocked", out); self.assertNotIn("fastest", out)
 
     @MAC_ONLY
     def test_nothing_answers(self):
@@ -4840,7 +4847,9 @@ class Taken(CLI_):
         options = set(re.findall(r"(?<![\w-])--[a-z][a-z-]+", "\n".join(l for l in src.split("\n")[1:600] if l.startswith("#"))))
         for n in sorted(os.listdir(app)):
             if n.endswith(".swift") and n != "make-icon.swift":
-                for o in set(re.findall(r'"(--[a-z][a-z-]+)"', MacApp.code(self.get(os.path.join(app, n))))):
+                # (not the lines that run another program: codesign, and open reopening the app after an update)
+                own = "\n".join(l for l in MacApp.code(self.get(os.path.join(app, n))).split("\n") if '"/usr/bin/' not in l and "reopenOptions" not in l)
+                for o in set(re.findall(r'"(--[a-z][a-z-]+)"', own)):
                     if o not in ("--probe", "--export", "--no-ssh", "--running", "--quit", "--token", "--nc"): self.assertIn(o, options, "%s says %s" % (n, o))
 
 

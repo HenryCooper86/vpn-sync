@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- (the fingerprint or face for the app lock; the screen lock needs no permission) -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- (the Update button hands the new version's APK to Android's package installer; Android asks first) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Nothing is backed up, and the keys and settings don't move to another phone: like the iPhone's Keychain
          items they are this device's only (data_extraction_rules.xml: Android 12 and later move app data
