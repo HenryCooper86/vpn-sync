@@ -130,6 +130,8 @@ class DesktopSelfUpdate(
             DesktopInstall.Kind.Deb, DesktopInstall.Kind.Rpm -> { if (!asRoot(file, sha256)) return false }
             DesktopInstall.Kind.TarGz -> unpackBeside(file)
         }
+        // (the app ends before the store's own clean-up runs; the .msi has gone to the helper already)
+        withContext(Dispatchers.IO) { file.delete() }
         quit()
         return true
     }

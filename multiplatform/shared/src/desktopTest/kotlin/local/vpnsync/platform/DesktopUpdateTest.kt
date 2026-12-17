@@ -168,6 +168,7 @@ class DesktopUpdateTest {
         assertEquals("1.15.0", File(folder, "lib/app/version").readText())
         assertTrue(File(folder, "bin/VPN Sync").canExecute())
         assertEquals(1, quit)
+        assertFalse(tarball.exists(), "the download is deleted before the app ends")
         // the old one waits beside it until the app has ended; the helper deletes it then and opens the new one
         val old = apps.listFiles()!!.single { it.name.startsWith(".vpn-sync-app-old-") }
         assertEquals("1.13.0", File(old, "lib/app/version").readText())
