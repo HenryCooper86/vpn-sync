@@ -64,6 +64,8 @@ for v in 9.0.0 10.0.0; do
 # only the newest build-tools folder (10.0.0, which sorts above 9.0.0 as a version) is the right one
 case "$0" in */10.0.0/*) ;; *) echo "wrong apksigner" >&2; exit 98 ;; esac
 [ -z "${FAKE_APK_FAIL:-}" ] || { echo "DOES NOT VERIFY" >&2; exit 1; }
+# (a Java program, as the real one is)
+[ -z "${FAKE_APK_JAVA:-}" ] || java -version > /dev/null 2>&1 || { echo "Unable to locate a Java Runtime" >&2; exit 1; }
 c=${FAKE_APK_CERT:-ea4e673172a7487334fe493dbd06de43cb1e453ae8887709fadd64be274236cd}
 if [ -n "${FAKE_APK_OLD:-}" ]; then
 	# what older build-tools wrote
@@ -203,6 +205,11 @@ fresh; FAKE_APK_FAIL=1 run "an APK that doesn't verify" 1 "APK's signature isn't
 fresh; FAKE_APK_TWO=1 FAKE_APK_CERT=$good_cert run "an APK with two signers" 1 "exactly one signer" v$ver; no_upload "apk two"
 fresh; FAKE_APK_OLD=1 FAKE_APK_TWO=1 FAKE_APK_CERT=$good_cert run "two signers, as older apksigner says it" 1 "exactly one signer" v$ver; no_upload "apk two old"
 fresh; FAKE_APK_OLD=1 run "one signer, as older apksigner says it" 0 "signed with the release key" --check v$ver
+# Java: the Mac's java stub, which only says there is none, first on the PATH; a JDK in $JAVA_HOME
+mkdir -p "$t/stub" "$t/jdk/bin"
+printf '#!/bin/sh\necho "Unable to locate a Java Runtime." >&2\nexit 1\n' > "$t/stub/java"
+printf '#!/bin/sh\nexit 0\n' > "$t/jdk/bin/java"; chmod +x "$t/stub/java" "$t/jdk/bin/java"
+fresh; PATH=$t/stub:$PATH JAVA_HOME=$t/jdk FAKE_APK_JAVA=1 run "only the java stub on the PATH, a JDK in JAVA_HOME" 0 "signed with the release key" --check v$ver
 
 # --- the key
 fresh; VPNSYNC_UPDATE_KEYS_FILE=$t/keys-without.txt run "a key that isn't in update-keys.txt" 1 "public half isn't in" v$ver; no_upload "key not listed"
