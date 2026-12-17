@@ -14,7 +14,8 @@ The first version with the button has to be installed the old way. From then on 
 
 Not GitHub, not the network: one Ed25519 key. Its private half is on the maintainer's Mac only, never in the repository, in
 GitHub's secrets or in a workflow. Its public half is in the apps (`shared/SignedRelease.swift`, `model/SignedRelease.kt`), in a
-list, so that a later key can be added before an old one goes.
+list, so that a later key can be added before an old one goes. `packaging/update-keys.txt` has the same list, for
+`packaging/sign-release.sh`; tests check that the three agree.
 
 A release has `SHA256SUMS`, made by the release workflow, with the SHA-256 and the name of each file. The maintainer's Mac
 signs it, and puts the signature beside it as `SHA256SUMS.sig`:
@@ -42,15 +43,15 @@ The version is in each file's name (`VPN-Sync-1.15.0.zip`), so the signature cov
 | Mac | `.zip` | the app: unpacked beside the installed one, checked (signature whole, the same bundle ID, the version asked for), then the two change places; the old one is put back if that fails |
 | Android | `.apk` | Android's package installer, which also wants the same release key and a higher version. The first time, Android asks to allow VPN Sync to install apps |
 | Windows | `.msi` | Windows Installer, for this user only, after the app has closed |
-| Linux | `.deb`, `.rpm` | `dpkg` or `rpm`, through the system's password question (`pkexec`); the file is copied to a folder only root can write to and its SHA-256 checked again there |
+| Linux | `.deb`, `.rpm` | `apt-get`, `dnf` or `zypper` (else `dpkg` or `rpm`), through the system's password question (`pkexec`); the file is copied to a folder only root can write to and its SHA-256 checked again there |
 | Linux | `.tar.gz` | the app: the folder is unpacked beside the old one and they change places |
 
-7. The app opens again (on Android the installer's **Open** button does it: Android ends the app while it is replaced). What was
-   downloaded is deleted, also after a failure or Cancel.
+7. The app opens again. On Android it doesn't: Android ends the app while it replaces it, and an install the app asked for itself
+   has no **Open** button, so the person opens it from the launcher. What was downloaded is deleted, also after a failure or Cancel.
 
 Where an app can't replace itself (a Mac app run from the disk image or from Downloads, a folder that can't be written to, a Linux
-app that came some other way), the button is **Release Page**, as before. While the app is doing something on a server
-(setting one up, a backup), Update waits for it.
+app that came some other way), the button is **Release Page**, as before. While the app is doing something on a server,
+Update waits for it: on the Mac any server command, in the other apps a server being set up.
 
 The app lock covers all of this: a locked app shows no Update button.
 

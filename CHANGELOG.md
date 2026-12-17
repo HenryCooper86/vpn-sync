@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+New:
+
+- **Update from the app** on the Mac, Android, Windows and Linux: when a newer VPN Sync is out, **Update** downloads it,
+  checks it and installs it, and the app opens again (on Android you open it again yourself). Nothing is downloaded
+  until you press it. An update is installed only when its release is signed with VPN Sync's own key; anything else is
+  deleted and the app says why. Where a copy can't replace itself (a Mac app in Downloads, a Linux app installed some
+  other way), there is **Release Page** as before. This version has to be installed the old way; later ones come
+  through the button. The iPhone and iPad app is updated as before.
+
 Fixed:
 
 - The overview of all servers marks the server to use now as **Best**, not "fastest": a slower server with every port open
