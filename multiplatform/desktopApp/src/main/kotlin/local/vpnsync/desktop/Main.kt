@@ -11,7 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draganddrop.DragAndDropEvent
 import androidx.compose.ui.draganddrop.DragAndDropTarget
 import androidx.compose.ui.draganddrop.awtTransferable
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -77,7 +77,7 @@ fun main(args: Array<String>) {
         val quit = { AppStore.get().end(); exitApplication() }
         // (the Update button ends the app this way once the new version is on its way in)
         platform.quit = quit
-        Window(onCloseRequest = quit, state = state, title = "VPN Sync", icon = rememberVectorPainter(AppIcon.image)) {
+        Window(onCloseRequest = quit, state = state, title = "VPN Sync", icon = remember { BitmapPainter(AppIcon.image) }) {
             val sheets = remember { Sheets() }
             Menus(store, sheets, platform, quit)
             DisposableEffect(window) {

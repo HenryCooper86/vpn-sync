@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased
+
+Changed:
+
+- **A new icon**, VPN Sync's picture (the one on its GitHub profile) instead of the shield and key, on the Mac, iPhone, iPad,
+  Android, Windows and Linux, in the window and the installers too.
+
 ## 1.14.0 (17 December 2026)
 
 New:
