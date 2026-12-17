@@ -5330,6 +5330,16 @@
         }
       }
     },
+    "Best": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最佳"
+          }
+        }
+      }
+    },
     "Best Server": {
       "localizations": {
         "zh-Hans": {
@@ -8663,16 +8673,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "来自未表明身份的地址的 OpenVPN 失败尝试：%lld 次。多数是扫描。"
-          }
-        }
-      }
-    },
-    "Fastest": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最快"
           }
         }
       }

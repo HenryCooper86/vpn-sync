@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased
+
+Fixed:
+
+- The overview of all servers marks the server to use now as **Best**, not "fastest": a slower server with every port open
+  comes before a quicker one with a port blocked. In the Mac app and in `vpn-sync overview`.
+
 ## 1.13.0 (16 December 2026)
 
 New:

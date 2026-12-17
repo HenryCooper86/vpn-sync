@@ -7856,7 +7856,7 @@ elif mode == "text":
             if r["cpu_percent"] is not None: bits.append("CPU %d%%%s" % (r["cpu_percent"], ", RAM %d%%" % r["memory_percent"] if r["memory_percent"] is not None else ""))
             if r["today_down_bytes"] is not None: bits.append("today down %s, up %s" % (size(r["today_down_bytes"]), size(r["today_up_bytes"])))
         if r["month_percent"] is not None: bits.append("%d%% of %d GB" % (r["month_percent"], r["month_allowance_gb"]))
-        print("  %-*s %s %s" % (w, r["name"], "(fastest)" if r["best"] else "         " if doc["probed"] else "", " · ".join(bits)))
+        print("  %-*s %s %s" % (w, r["name"], "(best)" if r["best"] else "      " if doc["probed"] else "", " · ".join(bits)))
 '
 
 # fleet_one SERVER: one JSON line about it (FLEET_PROG: the Mac app's program, when it is to be probed; FLEET_ALLOW)
