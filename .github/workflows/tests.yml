@@ -34,7 +34,7 @@ jobs:
       - name: ShellCheck
         run: |
           # what runs on a Mac or a server: warnings count too. The tests: errors
-          shellcheck -S warning vpn-sync install-mac.sh install-linux.sh app/build.sh server/install.sh $(grep -lE '^#!.*bash' server/bin/*) server/addons/*.sh server/lib/*.sh packaging/homebrew/*.sh
+          shellcheck -S warning vpn-sync install-mac.sh install-linux.sh app/build.sh server/install.sh $(grep -lE '^#!.*bash' server/bin/*) server/addons/*.sh server/lib/*.sh packaging/homebrew/*.sh packaging/sign-release.sh
           shellcheck -S error demo/*.sh tests/*.sh tests/server/*.sh
       - name: Report, alerts, subscriptions, the add-ons' data counter, version, docs
         run: for t in version docs vpn_report vpn_notify subserve sbcount webpanel; do python3 tests/test_$t.py; done
@@ -174,6 +174,8 @@ jobs:
         run: tests/test_shared.sh
       - name: The iPhone app's own logic
         run: tests/test_ios.sh
+      - name: The release signing script, with stand-ins for GitHub (nothing is signed for real)
+        run: tests/test_sign_release.sh
       - name: The Mac app's sources, also with the oldest Xcode 26 here
         run: |
           tests/test_mac_sources.sh

@@ -81,7 +81,23 @@ has to refuse. The Swift, Kotlin and shell tests all check these same files.
 ## Releasing
 
 After the release workflow is done: `packaging/sign-release.sh v1.15.0`. Until then the apps say the update isn't ready yet.
-Running the workflow again for a release makes a new `SHA256SUMS`: sign again.
+Running the workflow again for a release makes a new `SHA256SUMS`: sign again. (The workflow deletes the old `SHA256SUMS.sig` when
+it uploads the new `SHA256SUMS`, because it no longer matches, and says in its log that the release has to be signed again.)
+
+`packaging/sign-release.sh --check v1.15.0` does every check below and signs and uploads nothing. Before signing, the script
+downloads all the release's files into a private temporary folder and checks that:
+
+- the key's public half is in `packaging/update-keys.txt`;
+- `SHA256SUMS` is well-formed, lists exactly the `VPN-Sync-*` files of the release (none missing, none extra, none twice), each
+  name has the version, and every file matches its line;
+- GitHub's own SHA-256 of each file is the same as its line;
+- the Mac zip holds exactly one `VPN Sync.app`, whose signature is whole, whose bundle ID is `local.vpn-sync` and whose version is
+  the tag's;
+- the APK is signed with the release certificate (SHA-256 `ea4e6731...4236cd`), checked with `apksigner` from the newest
+  build-tools of the Android SDK.
+
+Then it signs, uploads `SHA256SUMS.sig`, downloads both files again and checks the pair once more. It never prints the key.
+`packaging/sign-release.sh --public` prints the key's public half.
 
 The key is made once with `packaging/sign-release.sh --new-key` and kept in `~/.config/vpn-sync/update-signing/key` (only you can read
 it). **Keep a copy somewhere safe.** Without it no installed app takes another update, and everyone has to download the app once more.

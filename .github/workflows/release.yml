@@ -283,7 +283,15 @@ jobs:
       - name: SHA256SUMS over all of them
         run: |
           mkdir all && cd all
+          # (the pattern is VPN-Sync-* only: SHA256SUMS and SHA256SUMS.sig are never part of the list)
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'VPN-Sync-*'
           sha256sum VPN-Sync-* > SHA256SUMS
           cat SHA256SUMS
           gh release upload "$TAG" SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          # a signature that is already on the release is of the old SHA256SUMS: take it away (there may be none)
+          names=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          if grep -qx 'SHA256SUMS.sig' <<< "$names"; then
+            gh release delete-asset "$TAG" SHA256SUMS.sig --yes --repo "$GITHUB_REPOSITORY"
+            echo "::notice::The release's SHA256SUMS is new, so its old SHA256SUMS.sig was deleted."
+          fi
+          echo "::notice::$TAG has to be signed again before the apps' Update button takes it: packaging/sign-release.sh $TAG"
