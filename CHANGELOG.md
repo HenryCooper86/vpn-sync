@@ -1,12 +1,14 @@
 # Release notes
 
-## Unreleased
+## 1.14.2 (18 December 2026)
 
 Fixed:
 
 - On Android, **Unlock** under the app lock did nothing when pressed with a finger, so after a cancelled fingerprint
   prompt the app had to be closed and opened again. (A finger sends tiny moves between touching and lifting; the lock
   took those, and the button counted the touch as cancelled.)
+
+The server tools stay 1.14.0: nothing on the servers changed.
 
 ## 1.14.1 (17 December 2026)
 
