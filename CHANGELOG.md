@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 1.14.0 (17 December 2026)
 
 New:
 
@@ -15,6 +15,8 @@ Fixed:
 
 - The overview of all servers marks the server to use now as **Best**, not "fastest": a slower server with every port open
   comes before a quicker one with a port blocked. In the Mac app and in `vpn-sync overview`.
+
+The server tools are those of 1.13.0 with a new number: a server that has 1.13.0 doesn't need the update it's offered.
 
 ## 1.13.0 (16 December 2026)
 

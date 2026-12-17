@@ -89,7 +89,7 @@ of the address, and the VPN tunnel addresses; at each address the usual SSH port
 For example `vpn-update status` prints, among other lines,
 
 ```
-TOOLS	1.13.0
+TOOLS	1.14.0
 UPDATE	xray	Xray	26.10.2	26.11.9	1	urgent
 ```
 
