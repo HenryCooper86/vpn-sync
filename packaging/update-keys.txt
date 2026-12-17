@@ -1,0 +1,5 @@
+# The public keys the apps take updates from (docs/updates.md), one per line, in base64: the Ed25519 key's 32 bytes.
+# shared/SignedRelease.swift and the Kotlin app's model/SignedRelease.kt have the same list (a test checks that), and
+# packaging/sign-release.sh signs only with a key that is here. Add a new key here and in the apps a release before the
+# old one goes.
+EI2XYyDtAK6uvdfw3Wmu74yad9IXHRRuaCQ308ovv+w=
