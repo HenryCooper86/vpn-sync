@@ -4847,7 +4847,9 @@ class Taken(CLI_):
         options = set(re.findall(r"(?<![\w-])--[a-z][a-z-]+", "\n".join(l for l in src.split("\n")[1:600] if l.startswith("#"))))
         for n in sorted(os.listdir(app)):
             if n.endswith(".swift") and n != "make-icon.swift":
-                for o in set(re.findall(r'"(--[a-z][a-z-]+)"', MacApp.code(self.get(os.path.join(app, n))))):
+                # (not the lines that run another program: codesign, and open reopening the app after an update)
+                own = "\n".join(l for l in MacApp.code(self.get(os.path.join(app, n))).split("\n") if '"/usr/bin/' not in l and "reopenOptions" not in l)
+                for o in set(re.findall(r'"(--[a-z][a-z-]+)"', own)):
                     if o not in ("--probe", "--export", "--no-ssh", "--running", "--quit", "--token", "--nc"): self.assertIn(o, options, "%s says %s" % (n, o))
 
 
