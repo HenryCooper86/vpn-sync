@@ -176,10 +176,15 @@ DOES = {"copies": "COPIED", "opens": "OPENED", "shows": "SHOWN", "shares": "SHAR
 HARMLESS = ("prefs", "backups set", "aws policy", "iphone --no-key")       # (the app's own program, when vpn-sync iphone asks it, is this copy: recorded too)      # what of the real vpn-sync is run here, on a demo home: nothing that reaches a server
 
 
-def lines(words):
+def in30():
+    """The day in 30 days, as the app's 30 days button gives it."""
+    return (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
+
+
+def lines(words, day=None):
     """(line number, the steps, [the commands the app must run], KEY=VALUE it must save or None, KEY=JSON its backups plan must have or None,
     [(COPIED…, text)], the menus' command or None, [files it must make], [controls that must be there at the end])"""
-    out, day = [], (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
+    out, day = [], day or in30()
     for n, l in enumerate(open(REPO + "/tests/app-buttons.txt").read().split("\n"), 1):
         if not l.strip() or l.startswith("#"): continue
         f = l.replace("{+30d}", day).split("\t")
@@ -239,7 +244,7 @@ def run(args):
             if os.path.exists(home + "/.config/vpn-sync/backups.json"): print("the backups plan: " + re.sub(r"\s+", " ", open(home + "/.config/vpn-sync/backups.json").read()))
             sh("defaults", "delete", DOMAIN)
             return 0
-        todo, bad, entries, compared = lines(args), 0, None, 0
+        in30_then = in30(); todo, bad, entries, compared = lines(args, in30_then), 0, None, 0
         # (VPNSYNC_BUTTONS_PART=2/4: the second of four parts of the lines, every fourth one, for running the parts side by side)
         part = os.environ.get("VPNSYNC_BUTTONS_PART", "")
         if part: todo = todo[int(part.split("/")[0]) - 1::int(part.split("/")[1])]
@@ -278,9 +283,10 @@ def run(args):
                 if found: menu.append(found[0])
                 else: wrong.append("no entry of the menus runs " + c)
             for c in cmds:
-                # (a * in the line is any one word: the name of a temporary file)
-                want = words_of(here(c))
-                if not any(len(a.split(SEP)) == len(want) and all(w in ("*", x) for w, x in zip(want, a.split(SEP))) for a in asked):
+                # (a * in the line is any one word: the name of a temporary file; the day in 30 days was read when the lines were, and is
+                # a day later if midnight came since)
+                want, later = words_of(here(c)), {in30()} - {in30_then}
+                if not any(len(a.split(SEP)) == len(want) and all(w in ("*", x) or (w == in30_then and x in later) for w, x in zip(want, a.split(SEP))) for a in asked):
                     wrong.append("the app didn't run %s; it ran: %s" % (c, ", ".join("vpn-sync " + a.replace(SEP, " ") for a in asked if not QUIET.match(a + SEP)) or "nothing"))
             # the real command, where the line has it keep or print the same thing: on a demo home of its own
             ran = None
