@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.14.3 (18 December 2026)
+
+Fixed:
+
+- On the Mac, a narrow window no longer leaves a gap at the right of the server card at the top. The Trends card on the
+  Traffic tab was wider than the window could be: its week chart now goes under the calendar when they don't fit side
+  by side, and Download and Upload over the speed chart stack when they don't fit beside the units.
+
+The server tools stay 1.14.0: nothing on the servers changed.
+
 ## 1.14.2 (18 December 2026)
 
 Fixed:
