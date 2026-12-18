@@ -96,9 +96,16 @@ struct TrendsCard: View {
                 Label(r, lucide: "triangle-alert", size: 12).font(.callout).foregroundStyle(.orange)
             }
         }
-        HStack(alignment: .top, spacing: 24) {
-            heat(h)
-            if h.week != nil { week(h) }
+        // the week beside the calendar, or under it when the window is too narrow for both
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 24) {
+                heat(h)
+                if h.week != nil { week(h) }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                heat(h)
+                if h.week != nil { week(h) }
+            }
         }
         if h.monthly.count > 1 { months(h) }
     }
@@ -177,7 +184,7 @@ struct TrendsCard: View {
             }
             .chartXAxis { AxisMarks { v in AxisValueLabel { if let i = v.as(String.self).flatMap({ Int($0) }) { Text(UsageHistory.weekdayLetter(i)).font(.caption2) } } } }
             .chartYAxis { bytesAxis(w.max() ?? 0) }
-            .frame(minWidth: 180, maxWidth: .infinity).frame(height: 112)
+            .frame(minWidth: 180, idealWidth: 180, maxWidth: .infinity).frame(height: 112)
         }
         .help("What a day of each weekday used on average over the last 12 weeks")
     }
