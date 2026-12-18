@@ -263,15 +263,17 @@ struct TrafficView: View {
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
             }
-            HStack(spacing: 14) {
-                // legend + live readout (direct labels for the two series)
-                legendChip(TrafficColor.down(t.dark), "Download", now.map { formatRate($0.down) } ?? "–")
-                legendChip(TrafficColor.up(t.dark), "Upload", now.map { formatRate($0.up) } ?? "–")
-                Spacer()
-                Picker("Units", selection: $rateUnit) { Text("MB/s").tag("bytes"); Text("Mbit/s").tag("bits") }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
-                    .controlSize(.small)
-                    .help("Show speeds in bytes or bits per second")
+            // legend + live readout (direct labels for the two series); in a narrow window the two stack, so
+            // that the card (beside the donut) isn't wider than the window
+            let down = legendChip(TrafficColor.down(t.dark), "Download", now.map { formatRate($0.down) } ?? "–")
+            let up = legendChip(TrafficColor.up(t.dark), "Upload", now.map { formatRate($0.up) } ?? "–")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { down; up; Spacer(); unitsPicker }
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) { down; up }
+                    Spacer(minLength: 8)
+                    unitsPicker
+                }
             }
             if pts.count < 2 {
                 Text(selectedDevice != nil
@@ -351,6 +353,13 @@ struct TrafficView: View {
         .padding(14)
         .frame(maxWidth: .infinity)
         .glassPanel(20)
+    }
+
+    private var unitsPicker: some View {
+        Picker("Units", selection: $rateUnit) { Text("MB/s").tag("bytes"); Text("Mbit/s").tag("bits") }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .controlSize(.small)
+            .help("Show speeds in bytes or bits per second")
     }
 
     private func legendChip(_ color: Color, _ label: LocalizedStringKey, _ value: String) -> some View {
