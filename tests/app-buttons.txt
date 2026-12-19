@@ -161,7 +161,8 @@ Settings;Limits;Set a usage limit for a device on Tokyo|Add a Limit#3;choose:ipa
 Settings;Backups;Choose…	plans folder="{folder}"	menus: vpn-sync backups set --folder {folder}
 Settings;Backups;Back up;choose:Every day	plans every="day"	menus: vpn-sync backups set --every day
 Settings;Backups;Keep of each server;choose:The newest 3	plans keep=3	menus: vpn-sync backups set --keep 3
-Settings;Backups;Oregon	plans skipped=["Oregon"]	menus: vpn-sync backups set --skip Oregon
+# (#2: the first Oregon is the server's pill in the main window's title bar)
+Settings;Backups;Oregon#2	plans skipped=["Oregon"]	menus: vpn-sync backups set --skip Oregon
 Settings;Backups;Choose…;••••••••=correct horse battery;••••••••#2=correct horse battery;Save Passphrase;Back Up Now	vpn-sync backup Tokyo *	menus: vpn-sync backups now
 Settings;Backups;Choose…;••••••••=correct horse battery;••••••••#2=correct horse battery;Save Passphrase;Back up;choose:Every day;Also while VPN Sync is closed	vpn-sync backups auto on
 Settings;Backups;Restore…;Choose…;Passphrase=correct horse battery;What's in It	vpn-sync backup --show {file}

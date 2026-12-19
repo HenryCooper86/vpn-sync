@@ -1507,7 +1507,9 @@ struct ContentView: View {
         }
     }
 
-    var body: some View {
+    /// The window with its title bar and the devices' sheets. (The window's modifiers are in two parts, here and in
+    /// `body`: as one chain, Xcode 26's compiler gives up on type-checking it.)
+    private var windowWithSheets: some View {
         layout
         .frame(minWidth: 660, minHeight: 720)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -1539,6 +1541,10 @@ struct ContentView: View {
             case .reference: ReferenceSheet().environmentObject(m)
             }
         })
+    }
+
+    var body: some View {
+        windowWithSheets
         .background(Color.clear.alert("Replace the keys of “\(m.confirmRekey.map(m.fullTitle) ?? "")”?", isPresented: Binding(
             get: { m.confirmRekey != nil }, set: { if !$0 { m.confirmRekey = nil } }), presenting: m.confirmRekey) { n in
             Button("Replace Keys", role: .destructive) { Task { await m.rekey(n) } }
@@ -1554,7 +1560,7 @@ struct ContentView: View {
         .alert(serviceTitle, isPresented: Binding(
             get: { m.confirmService != nil },
             set: { if !$0 { m.confirmService = nil } }), presenting: m.confirmService) { a in
-            Button(a.vpn == "staticip" ? "Make IP Static" : a.vpn == "instance" ? (a.action == "restart" ? "Restart Server" : "Stop Server") : a.action == "reboot" ? "Reboot" : a.action == "stop" ? "Stop" : "Restart", role: .destructive) {
+            Button(serviceButton(a), role: .destructive) {
                 Task { await m.runService(a) }
             }
             Button("Cancel", role: .cancel) {}
@@ -1581,6 +1587,13 @@ struct ContentView: View {
         } message: { names in
             Text("\(names.joined(separator: listSep)) will stop working right away on every VPN. Revoking the OpenVPN certificate can't be undone; the profile files are kept in a backup on the server.")
         }
+    }
+
+    /// What the button that goes ahead with a service action says.
+    private func serviceButton(_ a: ServiceAction) -> LocalizedStringKey {
+        if a.vpn == "staticip" { return "Make IP Static" }
+        if a.vpn == "instance" { return a.action == "restart" ? "Restart Server" : "Stop Server" }
+        return a.action == "reboot" ? "Reboot" : a.action == "stop" ? "Stop" : "Restart"
     }
 
     enum ServerSheet: Identifiable {
