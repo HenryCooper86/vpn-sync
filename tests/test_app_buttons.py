@@ -96,6 +96,13 @@ def press(binary, home, steps, wait=300, expected=()):
         until = time.time() + wait
         while time.time() < until and p.poll() is None and "\nDONE\n" not in "\n" + open(home + "/app.err").read(): time.sleep(0.3)
         left = p.poll()        # (None unless it left by itself: Quit)
+        # (one that stopped answering part-way is asked where it is: what its main thread is in, for the lines of a failure)
+        if left is None and "\nDONE\n" not in "\n" + open(home + "/app.err").read():
+            try:
+                graph = subprocess.run(["/usr/bin/sample", str(p.pid), "2", "-mayDie"], capture_output=True, text=True, timeout=60).stdout
+                main = graph[graph.find("Call graph:"):].split("\n")[1:140]
+                with open(home + "/app.err", "a") as f: f.write("\nSTUCK\t" + " < ".join(re.sub(r"^[ +!:|]*\d+ +| +\(in [^)]*\).*$", "", l) for l in main if l.strip())[:9000] + "\n")
+            except Exception as e: pass
         # (what the last press started may still be on its way: a command after the one before it has ended)
         until = time.time() + 180
         while left is None and time.time() < until and not expected_all(home, expected): time.sleep(0.5)
@@ -105,7 +112,7 @@ def press(binary, home, steps, wait=300, expected=()):
         try: os.killpg(p.pid, signal.SIGTERM)
         except ProcessLookupError: pass
         p.wait(); err.close()
-    said = [l.split("\t") for l in open(home + "/app.err").read().split("\n") if re.match(r"(CONTROLS|ITEMS|PRESSED|CHOSEN|TYPED|NOCONTROL|NOITEM|NOFIELD|NOMENU|COPIED|OPENED|SHOWN|SHARED|CHOSE|ASKED|UPDATING|LOG|DONE)(\t|$)", l)]
+    said = [l.split("\t") for l in open(home + "/app.err").read().split("\n") if re.match(r"(CONTROLS|ITEMS|PRESSED|CHOSEN|TYPED|NOCONTROL|NOITEM|NOFIELD|NOMENU|COPIED|OPENED|SHOWN|SHARED|CHOSE|ASKED|UPDATING|LOG|STUCK|DONE)(\t|$)", l)]
     asked = open(home + "/asked.log").read().split("\n")[:-1] if os.path.exists(home + "/asked.log") else []
     if left is not None: said.append(["LEFT", str(left)])
     return said, asked
@@ -270,6 +277,7 @@ def run(args):
                 wrong.append("there then: " + " | ".join(([s for s in said[:at + 1] if s[0] == "CONTROLS"] or [[""]])[-1][1:])[:6000])
             if ["DONE"] not in said and not leaves:
                 wrong.append("the app didn't get through the steps")
+                wrong += ["its main thread was in: " + x[1] for x in said if x[0] == "STUCK" and len(x) > 1]
                 wrong.append("it did: " + "; ".join(" ".join(s)[:300] for s in said if s[0] in ("PRESSED", "CHOSEN", "TYPED", "ITEMS")))
             # what its window shows of a command is what the command printed, to the letter
             for line, text in shown(said).items():
