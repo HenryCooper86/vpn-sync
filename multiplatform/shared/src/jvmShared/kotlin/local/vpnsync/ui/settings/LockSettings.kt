@@ -6,7 +6,6 @@ package local.vpnsync.ui.settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +21,7 @@ import local.vpnsync.store.lockAfterMinutes
 import local.vpnsync.store.onComputer
 import local.vpnsync.store.setLock
 import local.vpnsync.tr
+import local.vpnsync.ui.Switch
 
 @Composable
 internal fun LockSection(store: Store) {

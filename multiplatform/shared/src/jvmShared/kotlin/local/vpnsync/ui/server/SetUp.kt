@@ -26,7 +26,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,27 +46,29 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import local.vpnsync.model.ServerPort
 import local.vpnsync.model.SetupChoices
 import local.vpnsync.model.SetupCommand
 import local.vpnsync.model.SetupProbe
-import local.vpnsync.model.ServerPort
+import local.vpnsync.store.ServerLive
 import local.vpnsync.store.SetupOutcome
 import local.vpnsync.store.SetupRun
-import local.vpnsync.store.resumeSetUp
-import local.vpnsync.store.startSetUp
-import local.vpnsync.store.ServerLive
 import local.vpnsync.store.Store
 import local.vpnsync.store.probeServer
 import local.vpnsync.store.provider
 import local.vpnsync.store.providerLabel
+import local.vpnsync.store.resumeSetUp
 import local.vpnsync.store.said
 import local.vpnsync.store.spoken
+import local.vpnsync.store.startSetUp
 import local.vpnsync.tr
 import local.vpnsync.ui.Card
 import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.Menu
 import local.vpnsync.ui.Sheets
+import local.vpnsync.ui.Switch
 import local.vpnsync.ui.palette
+import local.vpnsync.ui.segmentColors
 import local.vpnsync.ui.settings.ErrorLine
 import local.vpnsync.ui.settings.PrimaryButton
 
@@ -332,7 +333,7 @@ private fun Check(label: String, on: Boolean, tag: String, onChange: (Boolean) -
 private fun Proto(proto: String, enabled: Boolean, onPick: (String) -> Unit) {
     SingleChoiceSegmentedButtonRow {
         listOf("tcp" to "TCP", "udp" to "UDP").forEachIndexed { i, (v, label) ->
-            SegmentedButton(proto == v, { onPick(v) }, SegmentedButtonDefaults.itemShape(i, 2), enabled = enabled, icon = {},
+            SegmentedButton(proto == v, { onPick(v) }, SegmentedButtonDefaults.itemShape(i, 2), enabled = enabled, icon = {}, colors = segmentColors(),
                 modifier = Modifier.testTag("openvpn-$v")) { Text(label) }
         }
     }

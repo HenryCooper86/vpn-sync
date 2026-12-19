@@ -146,7 +146,7 @@ private fun LimitRow(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(title, fontSize = 16.sp, modifier = Modifier.width(66.dp), maxLines = 1)
-        androidx.compose.material3.Switch(on, setOn, modifier = Modifier.scale(0.8f))
+        local.vpnsync.ui.Switch(on, setOn, modifier = Modifier.scale(0.8f))
         Spacer(Modifier.weight(1f))
         RowTextField(value, setValue, "0", Modifier.width(52.dp), keyboard = KeyboardType.Decimal, enabled = on, align = TextAlign.End, description = title)
         Segments(LimitSize.Unit.entries.map { it to it.raw }, unit, enabled = on, modifier = Modifier.width(104.dp)) { setUnit(it) }

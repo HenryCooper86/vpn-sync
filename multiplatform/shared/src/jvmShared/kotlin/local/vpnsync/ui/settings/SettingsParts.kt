@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import local.vpnsync.ui.Card
 import local.vpnsync.ui.LucideIcon
+import local.vpnsync.ui.mainButtonColors
 import local.vpnsync.ui.palette
 
 /** A header, a card of rows and a footnote: one section of a settings page. */
@@ -80,8 +81,8 @@ internal fun SettingsRow(
 /** A filled button across the page; shows progress instead of its icon while [working]. */
 @Composable
 internal fun PrimaryButton(text: String, enabled: Boolean = true, working: Boolean = false, onClick: () -> Unit) {
-    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled && !working) {
-        if (working) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled && !working, colors = mainButtonColors()) {
+        if (working) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
         else Text(text, fontWeight = FontWeight.SemiBold)
     }
 }

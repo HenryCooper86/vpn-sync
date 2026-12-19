@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -23,8 +24,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,7 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -167,7 +168,7 @@ fun SheetHost(sheets: Sheets = remember { Sheets() }, content: @Composable () ->
             } else {
                 sheets.stack.forEachIndexed { i, s ->
                     AnimatedVisibility(true, enter = slideInVertically { it / 3 } + fadeIn(), exit = slideOutVertically { it / 3 } + fadeOut()) {
-                        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { SheetPage(s, sheets) }
+                        Surface(Modifier.fillMaxSize().backdrop(), color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) { SheetPage(s, sheets) }
                     }
                 }
             }
@@ -214,13 +215,13 @@ private fun SheetBar(s: Sheet, sheets: Sheets) {
         actions = {
             s.action?.let { a -> TextButton(a.run, enabled = a.enabled()) { Text(a.label, fontWeight = FontWeight.SemiBold) } }
         },
-        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
     )
 }
 
 @Composable
 private fun SheetPage(s: Sheet, sheets: Sheets) = CompositionLocalProvider(LocalInSheet provides true, LocalSheet provides s) {
-    Scaffold(topBar = { SheetBar(s, sheets) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
+    Scaffold(topBar = { SheetBar(s, sheets) }, containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) { pad ->
         val body = Modifier.padding(pad).fillMaxSize().imePadding()
         Column((if (s.scrolls) body else body.verticalScroll(rememberScrollState())).padding(horizontal = 16.dp, vertical = 8.dp)) { s.content(this) }
     }
@@ -240,7 +241,7 @@ private fun SheetDialog(s: Sheet, sheets: Sheets, top: Boolean) = CompositionLoc
                 Modifier.widthIn(max = 560.dp).fillMaxWidth(0.9f).heightIn(max = 720.dp).pointerInput(Unit) { detectTapGestures { } },
                 shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.background, shadowElevation = 12.dp,
             ) {
-                Column {
+                Column(Modifier.backdrop()) {
                     SheetBar(s, sheets)
                     val body = Modifier.fillMaxWidth().weight(1f, fill = false)
                     Column((if (s.scrolls) body else body.verticalScroll(rememberScrollState())).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp)) { s.content(this) }
