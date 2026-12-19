@@ -26,6 +26,7 @@
 #                   what it is for, or by "Menu after" the control before it, or by the words written before it
 #   panel           what the app's item in the menu bar shows, in a window of its own (the item answers only the real mouse)
 #   narrow          the main window is made as narrow as it goes
+#   wide            the main window is made 1280 wide
 #   Field=text      typed into that field
 #   Name#2          the second control of that name
 # {+30d} is the day thirty days from today, {home} the demo home, {file} and {folder} what a file panel is answered with.
@@ -172,9 +173,9 @@ Settings;Backups;Restore…;Server;choose:Tokyo;Choose…;Passphrase=correct hor
 # the rest of the server's window
 Live;Live off	vpn-sync watch Tokyo --interval 3	saves monitoring=1
 Show Only These	sees Show All Devices	menus: vpn-sync limits Tokyo
-# on a device's row, and the servers in the title bar (a window wide enough for them, as a new one is)
-Pause	vpn-sync pause Tokyo alex-iphone
-Limit;Monthly limit;Monthly limit amount=50;Save Limit	vpn-sync limit Tokyo alex-iphone --daily 0 --monthly 53687091200 --action alert
+# on a device's row (in a wide window: a new one is narrower on a small screen), and the servers in the title bar
+wide;Pause	vpn-sync pause Tokyo alex-iphone
+wide;Limit;Monthly limit;Monthly limit amount=50;Save Limit	vpn-sync limit Tokyo alex-iphone --daily 0 --monthly 53687091200 --action alert
 Oregon	vpn-sync --check Oregon
 Show QR code for living-room-tv	sees Done	menus: vpn-sync show Tokyo living-room-tv --qr
 Activity;24-Hour Report…	vpn-sync report Tokyo --raw

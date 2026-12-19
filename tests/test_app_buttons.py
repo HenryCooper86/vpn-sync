@@ -291,6 +291,7 @@ def run(args):
             missed = [" ".join(s) for s in said if s[0].startswith("NO")]
             if missed:
                 wrong.append("not there to press: " + "; ".join(missed))
+                wrong += ["the window: " + "; ".join(" ".join(x[1:]) for x in said if x[0] == "TRACE")[-600:]] if any(x[0] == "TRACE" for x in said) else []
                 wrong.append("it did: " + "; ".join(" ".join(s)[:300] for s in said if s[0] in ("PRESSED", "CHOSEN", "TYPED", "ITEMS")))
                 at = [i for i, s in enumerate(said) if s[0].startswith("NO")][0]
                 wrong.append("there then: " + " | ".join(([s for s in said[:at + 1] if s[0] == "CONTROLS"] or [[""]])[-1][1:])[:6000])

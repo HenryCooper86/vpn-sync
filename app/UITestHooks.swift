@@ -35,7 +35,7 @@ func openPanelPreview(_ m: Model) {
 /// is chosen as a click chooses it, and the menu's items are written to stderr. VPNSYNC_PREVIEW=press with VPNSYNC_PREVIEW_PRESS="Check;Sync Now":
 /// each named control of the app's windows is pressed in turn, as a click presses it (through the app's own accessibility, so nothing else on the
 /// Mac is touched); the controls there are written to stderr first, and again after each press. A step "choose:Item" (or "choose:Submenu > Item")
-/// chooses that item of the menu the press before it opened, "bar:Tools > Item" one of the menu bar, "panel" opens what the app's item in the menu bar shows in a window of its own, "narrow" makes the main window as narrow as it goes, "Field=text" types into a field, and "Name#2" is the second control of that name. tests/test_app_buttons.py runs on this.
+/// chooses that item of the menu the press before it opened, "bar:Tools > Item" one of the menu bar, "panel" opens what the app's item in the menu bar shows in a window of its own, "narrow" makes the main window as narrow as it goes and "wide" 1280 wide, "Field=text" types into a field, and "Name#2" is the second control of that name. tests/test_app_buttons.py runs on this.
 @MainActor
 func openSheetPreviewIfRequested(_ m: Model) {
     guard let what = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW"] else { return }
@@ -202,6 +202,15 @@ func openSheetPreviewIfRequested(_ m: Model) {
                         w.setFrame(f, display: true)
                     }
                     fputs("PRESSED\tnarrow\n", stderr); await settle(); continue
+                }
+                // "wide": the main window 1280 wide, past the edge of a small screen if it has to be (rows then have Pause and Limit; a new
+                // window is that wide only where the screen is)
+                if step == "wide" {
+                    for w in NSApp.windows where w.isVisible && w.sheetParent == nil && w.styleMask.contains(.titled) && w.contentMinSize.width > 0 && w.frame.width < 1280 {
+                        var f = w.frame; f.size.width = 1280
+                        w.setFrame(f, display: true)
+                    }
+                    fputs("PRESSED\twide\n", stderr); await settle(); continue
                 }
                 // the app lock (tests/test_app_lock.py): "lock" as Lock VPN Sync Now does it, "sleep" and "switch" as the Mac going to sleep
                 // and another user being switched to tell it (told to this app only), "reopen" as a click on the Dock's icon, "openfile" as
