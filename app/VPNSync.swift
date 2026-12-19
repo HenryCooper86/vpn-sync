@@ -1440,6 +1440,8 @@ struct ContentView: View {
         }
     }()
     @State private var showDetails = false
+    /// How tall the rows of a short device list are, as last measured (the list is made that tall).
+    @State private var rowsHeight: CGFloat = 0
     @AppStorage("groupByPerson") private var groupByPerson = false
     @ObservedObject private var lock = AppLock.shared
     /// The window's width: what is laid out beside what follows it.
@@ -2094,15 +2096,15 @@ struct ContentView: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 140)
                 } else if visibleRows.count <= 7 {
-                    // A short list hugs its rows, and scrolls when it doesn't fit (a banner above, or a short window).
-                    ViewThatFits(in: .vertical) {
+                    // A short list hugs its rows, and scrolls when it doesn't fit (a banner above, or a short window). (It is as tall
+                    // as its rows were last measured, not "whichever fits": for that the rows were all measured again every time a
+                    // stack above asked how tall the list could be, and on macOS 26 the window stopped answering.)
+                    ScrollView {
                         VStack(spacing: 0) { deviceRows }
-                        ScrollView {
-                            VStack(spacing: 0) { deviceRows }
-                        }
-                        .scrollFade()
-                        .frame(maxHeight: .infinity)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { rowsHeight = $0 }
                     }
+                    .scrollFade()
+                    .frame(maxHeight: rowsHeight > 0 ? rowsHeight : .infinity)
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 0) { deviceRows }
