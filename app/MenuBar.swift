@@ -382,7 +382,7 @@ private extension MenuBarPanel {
                         Spacer()
                         Button("Cancel") { confirmRemove = nil }.glassButton().disabled(removing)
                         Button("Remove", role: .destructive) { remove(s) }
-                            .tint(.red).glassButton(prominent: true).disabled(removing || m.busy)
+                            .glassButton(prominent: true, danger: true).disabled(removing || m.busy)
                     }
                 }
                 .padding(10)

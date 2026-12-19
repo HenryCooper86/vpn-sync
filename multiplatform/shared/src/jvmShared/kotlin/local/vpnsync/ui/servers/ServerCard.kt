@@ -41,13 +41,13 @@ import local.vpnsync.ui.Card
 import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.Sparkline
 import local.vpnsync.ui.StatusDot
+import local.vpnsync.ui.backdrop
 import local.vpnsync.ui.palette
 
-/** A soft gradient behind the cards, as the iPhone's Backdrop. */
+/** The dusk backdrop behind a page, as the iPhone's Backdrop. */
 @Composable
 internal fun Backdrop(content: @Composable () -> Unit) {
-    val colors = if (palette.dark) listOf(Color(0xFF0F1429), Color(0xFF1A1233)) else listOf(Color(0xFFE6F0FF), Color(0xFFF5EDFF))
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(colors))) { content() }
+    Box(Modifier.fillMaxSize().backdrop()) { content() }
 }
 
 @Composable

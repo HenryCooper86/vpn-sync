@@ -59,24 +59,25 @@ internal object Ty {
 internal fun Secondary(text: String, style: TextStyle = Ty.caption, modifier: Modifier = Modifier) =
     Text(text, style = style, color = palette.secondary, modifier = modifier)
 
-/** The iPhone's segmented control: a grey track, the chosen one raised. */
+/** The Mac's tabs: a faint capsule track, the chosen one a white pill. */
 @Composable
 internal fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier, fill: Boolean = false) {
     Row(
-        modifier.clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(2.dp),
+        modifier.clip(CircleShape).background(palette.track).padding(2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         for ((value, title) in options) {
             val on = value == selected
             Box(
                 Modifier.then(if (fill) Modifier.weight(1f) else Modifier)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(if (on) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent)
+                    .clip(CircleShape)
+                    .background(if (on) palette.chosen else Color.Transparent)
                     .clickable(role = Role.Tab) { onSelect(value) }
                     .padding(horizontal = 14.dp, vertical = 5.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(title, style = Ty.caption.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, fontSize = 13.sp), maxLines = 1)
+                Text(title, style = Ty.caption.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, fontSize = 13.sp), maxLines = 1,
+                    color = if (on) palette.chosenInk else MaterialTheme.colorScheme.onSurface)
             }
         }
     }

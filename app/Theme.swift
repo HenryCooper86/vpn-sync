@@ -1,6 +1,6 @@
-// Visual system: Light and Dark palettes that sit with macOS (Automatic follows the system),
-// the soft backdrop behind the glass, glass helpers with macOS 14 fallbacks, the signal orb,
-// avatars. Accent colour = the user's macOS accent colour, like Apple's own apps.
+// Visual system: the dusk look of the website's demo (indigo to violet, purple main buttons, pills, flat rows
+// with hairlines) and its pale counterpart for Light, the backdrop, panels, pills and buttons, the signal orb,
+// avatars. The accent is VPN Sync's own purple, whatever macOS is set to.
 import SwiftUI
 import AppKit
 
@@ -9,17 +9,47 @@ import AppKit
 struct Theme: Identifiable, Equatable {
     let id: String
     let dark: Bool
-    let deep: Color       // backdrop base
-    let glowA: Color      // soft glow, one corner
-    let glowB: Color      // soft glow, the other corner
-    let online: Color     // "connected" (Apple system green)
+    let top: Color        // backdrop, from the top left corner…
+    let mid: Color
+    let bottom: Color     // …to the bottom right
+    let glow: Color       // soft light in the top left corner
+    let online: Color     // "connected" (signal green)
+    let accent: Color     // main buttons
+    let accentInk: Color  // the accent as text, icons and thin strokes
+    let line: Color       // hairlines
+    let panel: Color      // a card on the backdrop
+    let rim: Color        // its edge, and a pill's
+    let pill: Color       // ordinary buttons and capsules
+    let track: Color      // behind a row of tabs
+    let chosen: Color     // the chosen tab
+    let chosenInk: Color  // its text
+    let well: Color       // set-back areas: the Activity column, command output
+    let ring: Color       // around an avatar's status dot (the backdrop's colour there)
 
     static let light = Theme(id: "light", dark: false,
-        deep: Color(hex: 0xEEF0F4), glowA: Color(hex: 0xD8E3F1), glowB: Color(hex: 0xE5E1EE),
-        online: Color(hex: 0x28A745))
+        top: Color(hex: 0xEFEDFB), mid: Color(hex: 0xF4F3FB), bottom: Color(hex: 0xEAEEFA),
+        glow: Color(hex: 0x606EFF, alpha: 0.16), online: Color(hex: 0x16A06E),
+        accent: Color(hex: 0x5B4EE0), accentInk: Color(hex: 0x5B4EE0),
+        line: Color(hex: 0xDCD9EC), panel: Color.white.opacity(0.74), rim: Color(hex: 0xDCD9EC),
+        pill: Color.white.opacity(0.92), track: Color(hex: 0x16142D, alpha: 0.07),
+        chosen: .white, chosenInk: Color(hex: 0x16142D),
+        well: Color(hex: 0x16142D, alpha: 0.035), ring: Color(hex: 0xF4F3FB))
     static let dark = Theme(id: "dark", dark: true,
-        deep: Color(hex: 0x16181D), glowA: Color(hex: 0x27303D), glowB: Color(hex: 0x2E2A3C),
-        online: Color(hex: 0x30D158))
+        top: Color(hex: 0x2C245F), mid: Color(hex: 0x1D1A44), bottom: Color(hex: 0x142142),
+        glow: Color(hex: 0x606EFF, alpha: 0.28), online: Color(hex: 0x1BAF7A),
+        accent: Color(hex: 0x5B4EE0), accentInk: Color(hex: 0xB3AAFF),
+        line: Color.white.opacity(0.08), panel: Color.white.opacity(0.07), rim: Color.white.opacity(0.13),
+        pill: Color.white.opacity(0.10), track: Color.white.opacity(0.08),
+        chosen: Color.white.opacity(0.94), chosenInk: Color(hex: 0x231D4F),
+        well: Color.black.opacity(0.14), ring: Color(hex: 0x211C4C))
+}
+
+extension Color {
+    /// The accent as text or an icon: the purple on Light, a paler one on Dark (by the app's appearance).
+    static let brandInk = Color(nsColor: NSColor(name: nil) { a in
+        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(srgbRed: 0xB3 / 255.0, green: 0xAA / 255.0, blue: 1, alpha: 1)
+                                                         : NSColor(srgbRed: 0x5B / 255.0, green: 0x4E / 255.0, blue: 0xE0 / 255.0, alpha: 1)
+    })
 }
 
 /// Appearance choice: follow macOS, or force light or dark.
@@ -57,6 +87,7 @@ struct Themed<Content: View>: View {
         content
             .scrollIndicators(.never)     // everything still scrolls; the bars are only drawn over the content
             .background { if backdrop { Backdrop().ignoresSafeArea() } }
+            .tint(t.accent)               // switches, checkboxes, links and progress bars: the purple, not the macOS accent
             .environment(\.theme, t)      // outermost, so the backdrop sees it too
             .onAppear { apply() }
             .onChange(of: mode) { apply() }
@@ -81,30 +112,20 @@ struct Themed<Content: View>: View {
 
 // MARK: - Backdrop
 
-/// What sits behind the glass: a live blur of whatever is behind the window (desktop, other
-/// windows), under a tint deep enough to read on.
+/// What sits behind everything: the dusk gradient with a soft light in its top left corner (Light: the same in
+/// pale), over a blur of whatever is behind the window, of which only a hint comes through.
 struct Backdrop: View {
     @Environment(\.theme) private var t
     var body: some View {
         ZStack {
             WindowBlur()
-            tint.opacity(t.dark ? 0.72 : 0.60)
-        }
-    }
-
-    @ViewBuilder private var tint: some View {
-        if #available(macOS 15.0, *) {
-            MeshGradient(
-                width: 3, height: 3,
-                points: [[0, 0], [0.5, 0], [1, 0],
-                         [0, 0.5], [0.58, 0.42], [1, 0.5],
-                         [0, 1], [0.5, 1], [1, 1]],
-                colors: [t.deep, t.deep.mix(with: t.glowB, by: 0.4), t.deep.mix(with: t.glowB, by: 0.8),
-                         t.deep.mix(with: t.glowA, by: 0.2), t.deep, t.deep.mix(with: t.glowB, by: 0.3),
-                         t.deep.mix(with: t.glowA, by: 0.8), t.deep.mix(with: t.glowA, by: 0.3), t.deep],
-                smoothsColors: true)
-        } else {
-            LinearGradient(colors: [t.glowB, t.deep, t.glowA], startPoint: .topTrailing, endPoint: .bottomLeading)
+            ZStack {
+                LinearGradient(stops: [.init(color: t.top, location: 0), .init(color: t.mid, location: 0.55), .init(color: t.bottom, location: 1)],
+                               startPoint: UnitPoint(x: 0.2, y: 0), endPoint: UnitPoint(x: 0.8, y: 1))
+                EllipticalGradient(colors: [t.glow, t.glow.opacity(0)], center: UnitPoint(x: 0.1, y: 0),
+                                   startRadiusFraction: 0, endRadiusFraction: 0.7)
+            }
+            .opacity(t.dark ? 0.95 : 0.93)
         }
     }
 }
@@ -140,69 +161,136 @@ final class SeeThroughBlur: NSVisualEffectView {
     }
 }
 
-// MARK: - Glass
+// MARK: - Panels, pills and buttons
+// (The helpers keep their names from when these were glass: they're used all over the app.)
+
+private struct PanelStyle<S: InsettableShape>: ViewModifier {
+    @Environment(\.theme) private var t
+    let shape: S
+    let tint: Color?
+    let pill: Bool
+    func body(content: Content) -> some View {
+        content
+            .background(shape.fill(tint.map { $0.opacity(t.dark ? 0.16 : 0.10) } ?? (pill ? t.pill : t.panel)))
+            .overlay(shape.strokeBorder(tint.map { $0.opacity(t.dark ? 0.5 : 0.4) } ?? t.rim, lineWidth: 1))
+    }
+}
 
 extension View {
-    /// A Liquid Glass panel (macOS 26+), or a material panel with a hairline rim before that.
-    @ViewBuilder func glassPanel(_ radius: CGFloat = 20, tint: Color? = nil) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        if #available(macOS 26.0, *) {
-            self.glassEffect(tint.map { Glass.regular.tint($0.opacity(0.22)) } ?? .regular, in: shape)
-        } else {
-            self.background(.ultraThinMaterial, in: shape)
-                .background(tint.map { shape.fill($0.opacity(0.10)) })
-                .overlay(shape.strokeBorder(.white.opacity(0.14), lineWidth: 1))
-        }
+    /// A card on the backdrop: a faint fill and a hairline edge; a tint makes it a notice (orange, red, green).
+    func glassPanel(_ radius: CGFloat = 20, tint: Color? = nil) -> some View {
+        modifier(PanelStyle(shape: RoundedRectangle(cornerRadius: radius, style: .continuous), tint: tint, pill: false))
     }
 
-    @ViewBuilder func glassCapsule(tint: Color? = nil) -> some View {
-        if #available(macOS 26.0, *) {
-            self.glassEffect(tint.map { Glass.regular.tint($0.opacity(0.25)) } ?? .regular, in: Capsule())
-        } else {
-            self.background(.ultraThinMaterial, in: Capsule())
-                .background(tint.map { Capsule().fill($0.opacity(0.12)) })
-                .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 1))
-        }
+    func glassCapsule(tint: Color? = nil) -> some View {
+        modifier(PanelStyle(shape: Capsule(), tint: tint, pill: true))
     }
 
-    /// Glass buttons. Only prominent ones take the theme colour; the rest stay clear glass so the
-    /// accent marks the one or two main actions on screen.
-    @ViewBuilder func glassButton(prominent: Bool = false) -> some View {
-        if #available(macOS 26.0, *) {
-            if prominent { self.buttonStyle(.glassProminent).tint(.accentColor) } else { self.buttonStyle(ClearGlassButtonStyle()) }
-        } else {
-            if prominent { self.buttonStyle(.borderedProminent).tint(.accentColor) } else { self.buttonStyle(.bordered) }
-        }
+    /// Pill buttons. Only prominent ones are purple (red for one that removes), so the colour marks the one or two
+    /// main actions on screen.
+    func glassButton(prominent: Bool = false, danger: Bool = false) -> some View {
+        buttonStyle(PillButtonStyle(prominent: prominent, danger: danger))
     }
 
     /// A menu that shows its whole custom label (macOS otherwise reduces it to plain text).
     func fullLabelMenu() -> some View {
         self.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
     }
+
+    /// A menu that looks like a pill button (a menu doesn't take the buttons' own style).
+    func pillMenu() -> some View {
+        self.fullLabelMenu()
+            .font(.system(size: 13, weight: .semibold))
+            .padding(.horizontal, 12).frame(height: 28)
+            .glassCapsule()
+    }
 }
 
-/// Ordinary buttons in sheets and Settings: clear glass (macOS 26+), bordered before that.
-struct ClearGlassButtonStyle: PrimitiveButtonStyle {
+/// Buttons in the window, sheets and Settings: a pill, purple with a soft shadow when it's the main action.
+struct PillButtonStyle: ButtonStyle {
+    var prominent = false
+    var danger = false
+    func makeBody(configuration: Configuration) -> some View {
+        PillButtonBody(configuration: configuration, prominent: prominent, danger: danger)
+    }
+}
+
+private struct PillButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let prominent: Bool
+    let danger: Bool
+    @Environment(\.theme) private var t
     @Environment(\.isEnabled) private var enabled
-    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
-        if #available(macOS 26.0, *) {
-            // .clear, not nil: a nil tint falls back to the system accent colour in active windows.
-            // The label's colour is set because a clear tint makes it white, in light mode too.
-            Button(role: configuration.role, action: configuration.trigger) {
-                configuration.label.foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.7))
+    @Environment(\.controlSize) private var size
+    @State private var hovering = false
+
+    var body: some View {
+        let small = size == .small || size == .mini
+        let fill = danger ? Color(hex: 0xE5484D) : t.accent
+        configuration.label
+            .font(.system(size: small ? 11.5 : 13, weight: .semibold))
+            .lineLimit(1)
+            .foregroundStyle(prominent ? Color.white : configuration.role == .destructive || danger ? Color.red : Color.primary)
+            .padding(.horizontal, small ? 10 : 14)
+            .frame(minHeight: small ? 22 : 28)
+            .background {
+                if prominent { Capsule().fill(fill).shadow(color: fill.opacity(enabled ? 0.45 : 0), radius: 7, y: 3) }
+                else { Capsule().fill(t.pill).overlay(Capsule().strokeBorder(t.rim, lineWidth: 1)) }
             }
-            .buttonStyle(.glass).tint(.clear)
-        } else {
-            Button(configuration).buttonStyle(.bordered)
+            .brightness(configuration.isPressed ? -0.07 : hovering && enabled ? (t.dark || prominent ? 0.07 : -0.03) : 0)
+            .opacity(enabled ? 1 : 0.45)
+            .contentShape(Capsule())
+            .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: hovering)
+    }
+}
+
+/// Resume, on a paused device's row: the signal green (it's the way back to "connected").
+struct ResumeButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10).frame(minHeight: 22)
+            .background(Color(hex: 0x1BAF7A), in: Capsule())
+            .brightness(configuration.isPressed ? -0.07 : 0)
+            .contentShape(Capsule())
+    }
+}
+
+/// A row of pills of which one is chosen: the servers in the title bar, the window's tabs.
+struct PillTabs<ID: Hashable>: View {
+    @Environment(\.theme) private var t
+    let items: [(id: ID, title: String)]
+    @Binding var selection: ID
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items, id: \.id) { item in
+                let on = item.id == selection
+                Button { selection = item.id } label: {
+                    Text(verbatim: item.title)
+                        .font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                        .foregroundStyle(on ? t.chosenInk : Color.primary.opacity(0.78))
+                        .padding(.horizontal, 13).frame(height: 26)
+                        .background {
+                            if on { Capsule().fill(t.chosen).shadow(color: .black.opacity(t.dark ? 0 : 0.12), radius: 4, y: 1) }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
         }
+        .padding(3)
+        .background(t.track, in: Capsule())
     }
 }
 
 extension View {
-    /// Sheet chrome: the backdrop behind it and clear-glass buttons (main actions opt in to
-    /// the accent with glassButton(prominent: true)).
+    /// Sheet chrome: the backdrop behind it and pill buttons (main actions opt in to the purple with
+    /// glassButton(prominent: true)).
     func glassSheet() -> some View {
-        self.buttonStyle(ClearGlassButtonStyle())
+        self.buttonStyle(PillButtonStyle())
             .scrollIndicators(.never)
             .background { Backdrop().ignoresSafeArea() }
     }
@@ -240,16 +328,12 @@ private struct ScrollFade: ViewModifier {
     }
 }
 
-/// Groups glass shapes so they blend like one material (macOS 26+).
-struct GlassGroup<Content: View>: View {
-    var spacing: CGFloat = 10
-    @ViewBuilder let content: Content
+/// A hairline in the theme's colour.
+struct Hairline: View {
+    @Environment(\.theme) private var t
+    var vertical = false
     var body: some View {
-        if #available(macOS 26.0, *) {
-            GlassEffectContainer(spacing: spacing) { content }
-        } else {
-            content
-        }
+        if vertical { t.line.frame(width: 1) } else { t.line.frame(height: 1) }
     }
 }
 
@@ -267,17 +351,14 @@ struct SignalOrb: View {
 
     var body: some View {
         ZStack {
-            Circle()
-                .fill(AngularGradient(colors: [Color.accentColor, Color.accentColor.opacity(0.35), t.glowB, Color.accentColor], center: .center))
-                .blur(radius: size * 0.18)
-                .opacity(live ? 0.35 : 0.10)
-                .scaleEffect(1.05)
             if ripple > 0 { RippleRing(color: t.online).id(ripple) }
+            // a lit dusk disc, on Light too (the count is always white on it)
             Circle()
-                .fill(.ultraThinMaterial)
-                .overlay(Circle().fill(LinearGradient(colors: [.white.opacity(0.28), .clear], startPoint: .top, endPoint: .center)))
-                .overlay(Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.65), .white.opacity(0.08)],
-                                                              startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2))
+                .fill(RadialGradient(colors: [Color(hex: 0x5665C4), Color(hex: 0x1C2350)], center: UnitPoint(x: 0.3, y: 0.25),
+                                     startRadius: 0, endRadius: size * 0.75))
+                .overlay(Circle().strokeBorder(.white.opacity(0.2), lineWidth: 1))
+                .shadow(color: Color(hex: 0x5B6EFF, alpha: live ? 0.45 : 0.12), radius: size * 0.2)
+                .saturation(live ? 1 : 0.55)
             VStack(spacing: -3) {
                 Text(count.map(String.init) ?? "–")
                     .font(.system(size: size * 0.385, weight: .semibold, design: .rounded))
@@ -287,7 +368,7 @@ struct SignalOrb: View {
                     Text("online").font(.system(size: 11, weight: .medium, design: .rounded)).opacity(0.75)
                 }
             }
-            .foregroundStyle(.primary)
+            .foregroundStyle(.white)
         }
         .frame(width: size, height: size)
         .animation(.snappy, value: count)
@@ -323,8 +404,9 @@ struct DeviceAvatar: View {
 
     var body: some View {
         let h = Double(stableHash(name) % 1000) / 1000
-        let top = Color(hue: h, saturation: 0.26, brightness: t.dark ? 0.54 : 0.72)
-        let bottom = Color(hue: h, saturation: 0.34, brightness: t.dark ? 0.38 : 0.54)
+        // (the demo's hsl(h 42% 44%), a little lighter at the top)
+        let top = Color(hue: h, saturation: 0.56, brightness: t.dark ? 0.68 : 0.74)
+        let bottom = Color(hue: h, saturation: 0.60, brightness: t.dark ? 0.56 : 0.62)
         ZStack {
             Circle().fill(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom))
             Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1)
@@ -340,10 +422,9 @@ struct DeviceAvatar: View {
         .overlay(alignment: .bottomTrailing) {
             if let online {
                 Circle()
-                    .fill(online ? t.online : Color.gray.opacity(0.7))
+                    .fill(online ? t.online : Color(hex: 0x8A87A8))
                     .frame(width: size * 0.32, height: size * 0.32)
-                    .overlay(Circle().stroke(t.dark ? Color.black.opacity(0.55) : .white, lineWidth: 2))
-                    .shadow(color: online ? t.online.opacity(0.8) : .clear, radius: 4)
+                    .overlay(Circle().stroke(t.ring, lineWidth: 2.5))
                     .offset(x: 2, y: 2)
             }
         }
@@ -409,7 +490,7 @@ private struct AppearanceSwatch: View {
             .frame(width: 120, height: 78)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.15), lineWidth: selected ? 3 : 1))
+                .strokeBorder(selected ? Color.brandInk : Color.primary.opacity(0.15), lineWidth: selected ? 3 : 1))
             Text(mode.label).font(.callout.weight(selected ? .semibold : .regular))
         }
     }
@@ -418,12 +499,12 @@ private struct AppearanceSwatch: View {
         ZStack(alignment: .topLeading) {
             Backdrop().environment(\.theme, t)
             VStack(alignment: .leading, spacing: 5) {
-                Capsule().fill(t.dark ? Color.white.opacity(0.22) : Color.white.opacity(0.9)).frame(width: 40, height: 8)
+                Capsule().fill(t.dark ? Color.white.opacity(0.9) : Color(hex: 0x16142D, alpha: 0.75)).frame(width: 40, height: 8)
                 HStack(spacing: 4) {
                     Circle().fill(t.online).frame(width: 7, height: 7)
                     Capsule().fill(t.dark ? Color.white.opacity(0.14) : Color.black.opacity(0.10)).frame(width: 30, height: 6)
                 }
-                Capsule().fill(Color.accentColor).frame(width: 26, height: 8)
+                Capsule().fill(t.accent).frame(width: 26, height: 8)
             }
             .padding(10)
         }

@@ -58,8 +58,8 @@ struct NetworksSection: View {
             HStack(spacing: 6) {
                 Text(verbatim: m.networkTitle(name)).font(.system(.callout, design: .rounded).weight(.semibold)).monospacedDigit()
                 if here {
-                    Text("this Mac's network").font(.caption.weight(.medium)).foregroundStyle(Color.accentColor)
-                        .padding(.horizontal, 6).padding(.vertical, 1).background(Color.accentColor.opacity(0.14), in: Capsule())
+                    Text("this Mac's network").font(.caption.weight(.medium)).foregroundStyle(Color.brandInk)
+                        .padding(.horizontal, 6).padding(.vertical, 1).background(Color.brandInk.opacity(0.14), in: Capsule())
                 }
                 Spacer()
                 if let last = rows.map(\.last).max() { Text(last.formatted(.relative(presentation: .named))).font(.caption).foregroundStyle(.secondary) }

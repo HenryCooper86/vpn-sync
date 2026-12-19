@@ -1,4 +1,4 @@
-// Small pieces every screen uses, ported from the iPhone's Style.swift: cards, pills, the status dot, the
+// Small pieces every screen uses, ported from the iPhone's Style.swift: cards, pills, switches, the status dot, the
 // device's avatar, the Paused badge, the usage meter, the speed sparkline, Lucide icons, relative times.
 package local.vpnsync.ui
 
@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -50,16 +51,17 @@ import local.vpnsync.resources.allDrawableResources
 import local.vpnsync.tr
 import org.jetbrains.compose.resources.painterResource
 
-/** A rounded card, like the iPhone's glass cards. */
+/** A rounded card: a faint fill and a hairline edge on the backdrop. */
 @Composable
 fun Card(modifier: Modifier = Modifier, radius: Dp = 22.dp, padding: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(radius),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = palette.panel,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = androidx.compose.foundation.BorderStroke(1.dp, palette.rim),
     ) {
         Column(Modifier.padding(padding), content = content)
     }
@@ -68,8 +70,15 @@ fun Card(modifier: Modifier = Modifier, radius: Dp = 22.dp, padding: Dp = 16.dp,
 /** A small capsule (status pills, badges), tinted when [tint] is given. */
 @Composable
 fun Pill(tint: Color? = null, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val bg = tint?.copy(alpha = 0.18f) ?: MaterialTheme.colorScheme.surfaceVariant
-    Box(modifier.clip(CircleShape).background(bg).padding(horizontal = 11.dp, vertical = 6.dp)) { content() }
+    val bg = tint?.copy(alpha = 0.18f) ?: palette.pill
+    val edge = tint?.copy(alpha = 0.45f) ?: palette.rim
+    Box(modifier.clip(CircleShape).background(bg).border(1.dp, edge, CircleShape).padding(horizontal = 11.dp, vertical = 6.dp)) { content() }
+}
+
+/** Material's switch in the app's colours. */
+@Composable
+fun Switch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    androidx.compose.material3.Switch(checked, onCheckedChange, modifier, enabled = enabled, colors = switchColors())
 }
 
 /** A coloured dot, glowing when on. */
@@ -133,20 +142,36 @@ fun DeviceKind.icon(): String = when (this) {
     DeviceKind.unknown -> "circle-question-mark"
 }
 
-/** The device's icon with an online dot. */
+/** The device's icon on a colour picked from its [name] (the Mac's and the iPhone's colour for it), with an online dot. */
 @Composable
-fun DeviceAvatar(kind: DeviceKind, online: Boolean, size: Dp = 40.dp) {
+fun DeviceAvatar(kind: DeviceKind, online: Boolean, size: Dp = 40.dp, name: String = "") {
     val p = palette
+    val hue = avatarHue(name)
+    // (an offline device's colour is quieter)
+    val s = if (online) 1f else 0.45f
+    val a = if (online) 1f else 0.75f
+    val fill = Brush.verticalGradient(listOf(
+        Color.hsv(hue, 0.56f * s, if (p.dark) 0.68f else 0.74f, a), Color.hsv(hue, 0.60f * s, if (p.dark) 0.56f else 0.62f, a),
+    ))
     Box(Modifier.size(size).semantics { contentDescription = if (online) tr("Online") else tr("Offline") }) {
-        Box(Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-            LucideIcon(kind.icon(), size = size * 0.46f)
+        Box(
+            Modifier.size(size).clip(CircleShape).background(fill).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            LucideIcon(kind.icon(), size = size * 0.46f, tint = Color.White)
         }
         Box(
             Modifier.align(Alignment.BottomEnd).size(size * 0.3f).clip(CircleShape)
-                .border(2.dp, MaterialTheme.colorScheme.surfaceContainer, CircleShape)
                 .background(if (online) p.online else p.offline)
+                .border(2.dp, p.ring, CircleShape)
         )
     }
+}
+
+/** The hue (0 to 360) of a device's avatar: the same sum over the name's bytes as the Apple apps make. */
+fun avatarHue(name: String): Float {
+    val sum = name.encodeToByteArray().fold(5381uL) { h, b -> (h shl 5) + h + b.toUByte().toULong() }
+    return (sum % 1000uL).toFloat() / 1000f * 360f
 }
 
 /** The "Paused" capsule (or "Expired", "Off hours"). */
@@ -166,7 +191,7 @@ fun PausedBadge(info: PauseInfo) {
     }
 }
 
-/** A small capsule meter: the accent below the warning level, orange from it, red at 100%. */
+/** A small capsule meter: download blue below the warning level, orange from it, red at 100%. */
 @Composable
 fun UsageMeter(fraction: Double, width: Dp = 60.dp) {
     val f = fraction.coerceIn(0.0, 1.0).toFloat()
@@ -174,7 +199,7 @@ fun UsageMeter(fraction: Double, width: Dp = 60.dp) {
     val color = when {
         fraction >= 1 -> p.danger
         fraction >= (usageWarnFraction ?: 1.0) -> p.warning
-        else -> MaterialTheme.colorScheme.primary
+        else -> p.download
     }
     Box(
         Modifier.width(width).height(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))

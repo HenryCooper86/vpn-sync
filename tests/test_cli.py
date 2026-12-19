@@ -2747,6 +2747,9 @@ class CloudMake(CLI_):
         self.assertEqual((doc["created"], doc["id"], doc["address"], doc["user"], doc["added_to_vpn_sync"], doc["error"]), (True, "4242", "203.0.113.50", "root", True, None))
         self.assertTrue(doc["key_file"].endswith(".pem")); self.assertRegex(doc["provider_key"], r"^vpnsync-newbox-\d+$"); self.assertTrue(doc["host_key_fingerprint"].startswith("SHA256:"))
         os.remove(self.conf + "/newbox.conf"); os.remove(self.fake + "/keyscan.out")
+        # (the key file is named from the second it was made in: a fast machine would still have the first call's, and the command refuses to write over it)
+        for k in os.listdir(self.conf + "/keys"):
+            if k.startswith("newbox-"): os.remove(self.conf + "/keys/" + k)
         self.hetzner(); code, out, err = self.run_cli("cloud", "create", "hetzner", "newbox", "--region", "fsn1", "--size", "cx22", "--yes", "--json", more={"VPNSYNC_POLL": "0", "VPNSYNC_CREATE_TRIES": "2"}, split=True)
         self.assertEqual(code, 1); doc = json.loads(out); self.assertEqual((doc["created"], doc["may_exist"], doc["added_to_vpn_sync"]), (True, False, False)); self.assertIn("doesn't answer on SSH", doc["error"])
 

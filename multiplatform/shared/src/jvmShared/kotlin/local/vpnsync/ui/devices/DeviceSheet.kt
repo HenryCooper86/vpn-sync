@@ -27,8 +27,8 @@ import kotlinx.coroutines.CancellationException
 import local.vpnsync.model.DeviceUsage
 import local.vpnsync.model.ProfileFile
 import local.vpnsync.model.Profiles
-import local.vpnsync.model.clientPlatformName
 import local.vpnsync.model.clauseSep
+import local.vpnsync.model.clientPlatformName
 import local.vpnsync.model.formatBytes
 import local.vpnsync.model.formatRate
 import local.vpnsync.model.portLabel
@@ -178,7 +178,7 @@ internal fun DeviceSheetContent(m: DeviceSheetModel) {
 private fun DeviceHeader(live: ServerLive, n: String) {
     Card(radius = 22.dp, padding = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            DeviceAvatar(live.kind(n), live.isOnline(n), size = 52.dp)
+            DeviceAvatar(live.kind(n), live.isOnline(n), size = 52.dp, name = n)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (live.title(n) != n) SelectionContainer { Text(n, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Text(live.via(n) ?: tr("Not connected"), fontSize = 15.sp)

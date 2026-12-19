@@ -110,7 +110,8 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then
             msi=$(cygpath -w "$(ls "$out"/msi/*.msi)")
             powershell -NoProfile -Command "\$p = Start-Process msiexec -ArgumentList '/i','\"$msi\"','/qn','/l*v','smoke\\install.log' -Wait -PassThru; exit \$p.ExitCode"
-            app=$(find "$LOCALAPPDATA" "$PROGRAMFILES" -maxdepth 3 -name 'VPN Sync.exe' 2> /dev/null | head -n 1)
+            # (|| true: find ends with an error for a folder it may not read, and when head has what it wants and leaves)
+            app=$(find "$LOCALAPPDATA" "$PROGRAMFILES" -maxdepth 3 -name 'VPN Sync.exe' 2> /dev/null | head -n 1 || true)
             echo "installed: $app"
             [ -n "$app" ] || { echo "::error::VPN Sync.exe isn't where the .msi put things"; exit 1; }
             .github/desktop-smoke.sh "$app" smoke

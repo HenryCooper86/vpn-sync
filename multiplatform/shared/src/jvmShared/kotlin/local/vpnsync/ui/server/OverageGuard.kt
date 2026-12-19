@@ -9,14 +9,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -33,6 +32,7 @@ import local.vpnsync.tr
 import local.vpnsync.ui.LocalSheets
 import local.vpnsync.ui.SheetAction
 import local.vpnsync.ui.Sheets
+import local.vpnsync.ui.Switch
 import local.vpnsync.ui.devices.FormError
 import local.vpnsync.ui.devices.FormSection
 import local.vpnsync.ui.devices.RowPadding

@@ -115,9 +115,9 @@ struct FleetSheet: View {
                     Circle().fill(w?.link == .live ? Color.green : Color.secondary.opacity(0.4)).frame(width: 8, height: 8)
                     Text(s).font(.system(.body, design: .rounded).weight(.semibold))
                     if s == m.server {
-                        Text("Current").font(.caption2.weight(.semibold)).foregroundStyle(Color.accentColor)
+                        Text("Current").font(.caption2.weight(.semibold)).foregroundStyle(Color.brandInk)
                             .padding(.horizontal, 6).padding(.vertical, 1)
-                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                            .background(Color.brandInk.opacity(0.14), in: Capsule())
                     }
                     if isBest {        // (not "fastest": open ports count before speed, as in "Best right now")
                         Text("Best").font(.caption2.weight(.semibold)).foregroundStyle(.green)

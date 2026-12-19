@@ -162,8 +162,9 @@ through Ktor's client.
 
 ## Look
 
-Material 3, light and dark following the system, with the iPhone app's colours where they carry meaning (the
-VPNs' dots, download blue and upload orange, limit amber and red). Narrow windows and phones: the servers list,
+Material 3 pieces in the Mac app's look (`ui/Theme.kt`), light and dark following the system: a dusk backdrop from
+indigo to violet (a pale version on Light), flat cards with a hairline edge, pills, the purple accent, and the colours
+that carry meaning (the VPNs' dots, download blue and upload orange, limit amber and red). Narrow windows and phones: the servers list,
 then a server. Wide windows, tablets and desktops: the servers in a sidebar beside the server's page, as on the
 iPad. Desktop has a menu bar (File: Import, Add Server, Export for Phone, Settings, Quit; Help) and keyboard shortcuts
 on a server's page (Ctrl+R check, Ctrl+N add device, Ctrl+1/2/3 tabs).

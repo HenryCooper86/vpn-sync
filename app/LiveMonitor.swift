@@ -713,13 +713,13 @@ struct LiveToggle: View {
     @EnvironmentObject var m: Model
     @Environment(\.theme) private var t
     var body: some View {
-        GlassGroup(spacing: 6) {
+        Group {
             HStack(spacing: 6) {
                 Button { m.setMonitoring(!m.monitoring) } label: {
                     HStack(spacing: 6) {
                         Circle().fill(color).frame(width: 8, height: 8)
                             .shadow(color: m.liveState == .live ? color.opacity(0.9) : .clear, radius: 4)
-                        Text(label).font(.system(.callout, design: .rounded).weight(.medium))
+                        Text(label)
                     }
                 }
                 .glassButton()
@@ -756,19 +756,28 @@ struct LiveToggle: View {
 struct ServicesBar: View {
     @EnvironmentObject var m: Model
     @Environment(\.theme) private var t
+    /// At the right of the server's name, in a wide window: each VPN with its port (the dot says whether it runs),
+    /// as wide as it is and no wider. Otherwise a row of its own, with more or less in it as the window allows.
+    var inline = false
     var body: some View {
-        // ports next to each service when the window is wide enough; otherwise in the Ports menu only
-        // narrower and narrower: without the ports, then without "running" (the dot still shows it),
-        // then Power as an icon; never wider than the window (it scrolls as a last resort)
-        ViewThatFits(in: .horizontal) {
-            bar(ports: true, compactPorts: false)
-            bar(ports: false, compactPorts: false)
-            bar(ports: false, compactPorts: true)
-            bar(ports: false, compactPorts: true, state: false)
-            bar(ports: false, compactPorts: true, state: false, compactPower: true)
-            bar(ports: false, compactPorts: true, state: false, compactPower: true, collapsed: true)
-            ScrollView(.horizontal) { bar(ports: false, compactPorts: true, state: false, compactPower: true, collapsed: true) }
-                .scrollIndicators(.never)
+        Group {
+            if inline {
+                bar(ports: true, compactPorts: true, state: false, inline: true).fixedSize()
+            } else {
+                // narrower and narrower: without "running" (the dot still shows it), then Ports as an icon, then
+                // without each VPN's port (the Ports menu has them), then Power as an icon; never wider than the
+                // window (it scrolls as a last resort)
+                ViewThatFits(in: .horizontal) {
+                    bar(ports: true, compactPorts: false)
+                    bar(ports: true, compactPorts: false, state: false)
+                    bar(ports: true, compactPorts: true, state: false)
+                    bar(ports: false, compactPorts: true, state: false)
+                    bar(ports: false, compactPorts: true, state: false, compactPower: true)
+                    bar(ports: false, compactPorts: true, state: false, compactPower: true, collapsed: true)
+                    ScrollView(.horizontal) { bar(ports: false, compactPorts: true, state: false, compactPower: true, collapsed: true) }
+                        .scrollIndicators(.never)
+                }
+            }
         }
         .disabled(m.busy || m.server.isEmpty)
         .task(id: m.server) { await m.refreshInstanceState(m.server) }
@@ -794,12 +803,12 @@ struct ServicesBar: View {
         } label: {
             HStack(spacing: 5) {
                 ForEach(list, id: \.id) { sv in Circle().fill(dotColor(m.services[sv.id])).frame(width: 7, height: 7) }
-                Text("VPNs").font(.system(.callout, design: .rounded).weight(.semibold)).padding(.leading, 3)
-                Text("\(running) of \(list.count) running").font(.system(.callout, design: .rounded)).foregroundStyle(.secondary)
+                Text("VPNs").font(.system(size: 13, weight: .semibold)).padding(.leading, 3)
+                Text("\(running) of \(list.count) running").font(.system(size: 13)).foregroundStyle(.secondary)
             }
         }
         .fullLabelMenu()
-        .padding(.horizontal, 12).padding(.vertical, 7)
+        .padding(.horizontal, 12).frame(height: 28)
         .glassCapsule()
         .help(list.map { "\($0.label): \(stateText(m.services[$0.id]))" }.joined(separator: "\n"))
     }
@@ -814,9 +823,9 @@ struct ServicesBar: View {
         }
     }
 
-    private func bar(ports: Bool, compactPorts: Bool, state: Bool = true, compactPower: Bool = false, collapsed: Bool = false) -> some View {
-        HStack(spacing: 10) {
-            GlassGroup(spacing: 8) {
+    private func bar(ports: Bool, compactPorts: Bool, state: Bool = true, compactPower: Bool = false, collapsed: Bool = false, inline: Bool = false) -> some View {
+        HStack(spacing: 8) {
+            Group {
                 HStack(spacing: 8) {
                   if collapsed {
                     collapsedServices
@@ -831,7 +840,7 @@ struct ServicesBar: View {
                         .help("Add a VPN or service to \(m.server): Hysteria2, Shadowsocks 2022, TUIC, AdGuard Home, fail2ban, your own script…")
                 }
             }
-            Spacer(minLength: 8)
+            if !inline { Spacer(minLength: 8) }
             PortsMenu(compact: compactPorts)
             Menu {
                 let all = allServices.count > 2 ? String(localized: "All VPNs") : String(localized: "Both VPNs")
@@ -867,10 +876,10 @@ struct ServicesBar: View {
                 }
             } label: {
                 if compactPower { LucideIcon("power", label: String(localized: "Power")) }
-                else { Label("Power", lucide: "power").font(.system(.callout, design: .rounded).weight(.medium)) }
+                else { Label("Power", lucide: "power").font(.system(size: 13, weight: .semibold)) }
             }
             .fullLabelMenu()
-            .padding(.horizontal, 12).padding(.vertical, 7)
+            .padding(.horizontal, 12).frame(height: 28)
             .glassCapsule()
             .help(m.provider(m.server) != nil ? "Start, stop or restart the VPNs; reboot, stop or start the server"
                                           : "Start, stop or restart the VPNs, or reboot the server")
@@ -887,18 +896,16 @@ struct ServicesBar: View {
                 HStack(spacing: 7) {
                     Circle().fill(dotColor(s)).frame(width: 8, height: 8)
                         .shadow(color: s?.state == "active" ? t.online.opacity(0.8) : .clear, radius: 3)
-                    Text(label).font(.system(.callout, design: .rounded).weight(.semibold))
-                    if state { Text(stateText(s)).font(.system(.callout, design: .rounded)).foregroundStyle(.secondary) }
+                    Text(label).font(.system(size: 13, weight: .semibold))
+                    if state { Text(stateText(s)).font(.system(size: 13)).foregroundStyle(.secondary) }
                     if port, let p = m.ports.text(vpn) {
-                        Text(p).font(.system(.caption, design: .rounded).weight(.medium)).monospacedDigit()
+                        Text(p).font(.system(size: 11.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(.secondary.opacity(0.12), in: Capsule())
                     }
                 }
             }
             .fullLabelMenu()
-            .padding(.horizontal, 12).padding(.vertical, 7)
+            .padding(.horizontal, 12).frame(height: 28)
             .glassCapsule(tint: s?.state == "failed" ? .red : nil)
             .help(serviceHelp(vpn, label, s))
             .accessibilityValue(stateText(s))
@@ -934,6 +941,8 @@ struct ActivityView: View {
     @EnvironmentObject var m: Model
     @Environment(\.theme) private var t
     var tall = false
+    /// The column beside the devices in a wide window: the time, a dot and what happened, newest first.
+    var side = false
 
     /// A connect/disconnect or a limit event, merged into one list by time.
     private enum Item: Identifiable {
@@ -946,7 +955,9 @@ struct ActivityView: View {
     }
 
     var body: some View {
-        if m.activityCount == 0 {
+        if side {
+            sideColumn
+        } else if m.activityCount == 0 {
             VStack(alignment: .leading, spacing: 10) {
                 Text(m.monitoring ? "Connects, disconnects and usage-limit alerts show up here while VPN Sync is running." : "Turn on Live to see connects, disconnects and usage-limit alerts.")
                     .font(.callout).foregroundStyle(.secondary)
@@ -972,6 +983,59 @@ struct ActivityView: View {
                 .frame(maxHeight: tall ? .infinity : 104)
             }
         }
+    }
+
+    private var sideColumn: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Activity").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+            if m.activityCount == 0 {
+                Text(m.monitoring ? "Connects, disconnects and usage-limit alerts show up here while VPN Sync is running." : "Turn on Live to see connects, disconnects and usage-limit alerts.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(items) { sideRow($0) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollFade(14)
+                .frame(maxHeight: .infinity)
+            }
+            reportButton
+        }
+        .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(t.well)
+    }
+
+    @ViewBuilder private func sideRow(_ item: Item) -> some View {
+        // (12:10 on a 24-hour clock, 12:10 PM on the other)
+        let time = item.time.formatted(date: .omitted, time: .shortened)
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Text(time).font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(.tertiary)
+                .frame(width: time.count > 5 ? 58 : 38, alignment: .leading)
+            switch item {
+            case .live(let e):
+                sideDot(e.connected ? t.online : Color(hex: 0x8A87A8))
+                (Text(verbatim: m.deviceLabel(e.device) ?? e.device).fontWeight(.semibold) + Text(verbatim: " ")
+                 + Text(e.connected ? "connected" : "disconnected") + Text(verbatim: " ")
+                 + Text(e.ip == "-" ? String(localized: "on \(e.vpn)") : String(localized: "on \(e.vpn) from \(withFlag(e.ip))")).foregroundStyle(.secondary))
+                    .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                    .help(countryOf(e.ip) ?? "")
+            case .usage(let e):
+                sideDot(limitIcon(e.kind).1)
+                (Text(verbatim: m.deviceLabel(e.device) ?? e.device).fontWeight(.semibold) + Text(verbatim: " ") + Text(verbatim: e.text)
+                 + Text(verbatim: e.detail.isEmpty ? "" : " " + e.detail).foregroundStyle(.secondary))
+                    .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                    .contextMenu { LimitMenuItems(m: m, server: m.server, name: e.device) }
+            }
+        }
+    }
+
+    private func sideDot(_ color: Color) -> some View {
+        Circle().fill(color).frame(width: 7, height: 7).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 0.5 }
     }
 
     /// What's recorded on the server, also while VPN Sync was closed.
@@ -1171,10 +1235,10 @@ struct PortsMenu: View {
             }
         } label: {
             if compact { LucideIcon("shield", label: String(localized: "Ports")) }
-            else { Label("Ports", lucide: "shield").font(.system(.callout, design: .rounded).weight(.medium)) }
+            else { Label("Ports", lucide: "shield").font(.system(size: 13, weight: .semibold)) }
         }
         .fullLabelMenu()
-        .padding(.horizontal, 12).padding(.vertical, 7)
+        .padding(.horizontal, 12).frame(height: 28)
         .glassCapsule()
         .help("The ports \(m.server) listens on, and where each connected device comes from")
     }

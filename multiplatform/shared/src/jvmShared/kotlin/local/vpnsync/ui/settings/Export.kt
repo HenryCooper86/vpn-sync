@@ -16,7 +16,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,6 +49,7 @@ import local.vpnsync.tr
 import local.vpnsync.ui.Card
 import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.Sheets
+import local.vpnsync.ui.Switch
 import local.vpnsync.ui.palette
 
 /** What the export sheet holds: the chosen servers, the extras, the passphrase, and the work of saving. */

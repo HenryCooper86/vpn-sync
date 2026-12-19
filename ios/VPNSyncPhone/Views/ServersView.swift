@@ -148,18 +148,6 @@ struct ServersSummary: View {
     }
 }
 
-/// A soft background behind the glass.
-struct Backdrop: View {
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        LinearGradient(colors: scheme == .dark
-                       ? [Color(red: 0.06, green: 0.08, blue: 0.16), Color(red: 0.10, green: 0.07, blue: 0.20)]
-                       : [Color(red: 0.90, green: 0.94, blue: 1.0), Color(red: 0.96, green: 0.93, blue: 1.0)],
-                       startPoint: .top, endPoint: .bottom)
-            .ignoresSafeArea()
-    }
-}
-
 struct ServerCard: View {
     @EnvironmentObject var store: Store
     let server: ServerConfig

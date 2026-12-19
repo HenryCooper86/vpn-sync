@@ -68,23 +68,27 @@ struct SecurityAuditSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    if care.auditing && care.findings == nil || fixing {
-                        HStack(spacing: 8) { ProgressView(); Text(fixing ? "Hardening \(server)…" : "Auditing \(server)…").foregroundStyle(.secondary) }
-                    }
-                    if let f = care.findings, !fixing { ForEach(f) { row($0) } }
-                    if let e = error ?? care.auditNote { Text(e).font(.footnote).foregroundStyle(.red) }
-                } footer: {
-                    Text("Checks SSH hardening, fail2ban, automatic updates, file permissions, key age, and listening ports.")
-                }
-                if let f = care.findings, SecurityAudit.problems(f) > 0, !fixing {
+                Group {
                     Section {
-                        Button("Apply Safe Hardening") { confirming = true }.disabled(care.auditing)
+                        if care.auditing && care.findings == nil || fixing {
+                            HStack(spacing: 8) { ProgressView(); Text(fixing ? "Hardening \(server)…" : "Auditing \(server)…").foregroundStyle(.secondary) }
+                        }
+                        if let f = care.findings, !fixing { ForEach(f) { row($0) } }
+                        if let e = error ?? care.auditNote { Text(e).font(.footnote).foregroundStyle(.red) }
                     } footer: {
-                        Text("Tightens the permissions of the secret files, turns off SSH password login (only when a key login exists) and MPTCP. Nothing is changed that could lock you out.")
+                        Text("Checks SSH hardening, fail2ban, automatic updates, file permissions, key age, and listening ports.")
+                    }
+                    if let f = care.findings, SecurityAudit.problems(f) > 0, !fixing {
+                        Section {
+                            Button("Apply Safe Hardening") { confirming = true }.disabled(care.auditing)
+                        } footer: {
+                            Text("Tightens the permissions of the secret files, turns off SSH password login (only when a key login exists) and MPTCP. Nothing is changed that could lock you out.")
+                        }
                     }
                 }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle("Security Audit")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -146,60 +150,64 @@ struct AlertsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    if let a = care.alerts {
-                        if a.isOn {
-                            LabeledContent("On", value: a.kindName)
-                            if let e = a.error { Text("The last message couldn't be sent: \(e)").font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
-                            HStack {
-                                Button("Send a Test") { run { await test() } }
-                                Spacer()
-                                Button("Turn Off…", role: .destructive) { confirmOff = true }
+                Group {
+                    Section {
+                        if let a = care.alerts {
+                            if a.isOn {
+                                LabeledContent("On", value: a.kindName)
+                                if let e = a.error { Text("The last message couldn't be sent: \(e)").font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+                                HStack {
+                                    Button("Send a Test") { run { await test() } }
+                                    Spacer()
+                                    Button("Turn Off…", role: .destructive) { confirmOff = true }
+                                }
+                                .buttonStyle(.borderless)
+                            } else { Text("Off").foregroundStyle(.secondary) }
+                        } else if let n = care.alertsNote { Text(n).foregroundStyle(.red) }
+                        else { HStack(spacing: 8) { ProgressView(); Text("Checking \(server)…").foregroundStyle(.secondary) } }
+                    } footer: {
+                        Text("A server can message you by itself, also while this iPhone is off: when a VPN stops working, the server restarts or gets a new IP, memory or disk passes 90%, or a device reaches its limit or last day. The messages name the server and the device, and go through the service you choose.")
+                    }
+                    if care.alerts != nil {
+                        Section {
+                            Picker("Send with", selection: $kind) {
+                                Text(verbatim: "ntfy").tag(AlertsSetup.Kind.ntfy); Text(verbatim: "Telegram").tag(AlertsSetup.Kind.telegram); Text("Webhook").tag(AlertsSetup.Kind.webhook)
                             }
-                            .buttonStyle(.borderless)
-                        } else { Text("Off").foregroundStyle(.secondary) }
-                    } else if let n = care.alertsNote { Text(n).foregroundStyle(.red) }
-                    else { HStack(spacing: 8) { ProgressView(); Text("Checking \(server)…").foregroundStyle(.secondary) } }
-                } footer: {
-                    Text("A server can message you by itself, also while this iPhone is off: when a VPN stops working, the server restarts or gets a new IP, memory or disk passes 90%, or a device reaches its limit or last day. The messages name the server and the device, and go through the service you choose.")
-                }
-                if care.alerts != nil {
-                    Section {
-                        Picker("Send with", selection: $kind) {
-                            Text(verbatim: "ntfy").tag(AlertsSetup.Kind.ntfy); Text(verbatim: "Telegram").tag(AlertsSetup.Kind.telegram); Text("Webhook").tag(AlertsSetup.Kind.webhook)
+                            .pickerStyle(.segmented)
+                            switch kind {
+                            case .ntfy:
+                                field("Address", $address, "https://ntfy.sh/your-topic", url: true)
+                                secret("Access token (if it needs one)", $token)
+                            case .telegram:
+                                secret("Bot token", $token)
+                                field("Chat ID", $chat, "123456789", url: false)
+                            case .webhook:
+                                field("Address", $address, "https://", url: true)
+                            }
+                            Picker("Messages in", selection: $lang) { Text(verbatim: "English").tag("en"); Text(verbatim: "简体中文").tag("zh-Hans") }
+                            Button("Save and Send a Test") { run { await save() } }.disabled(!ready)
+                        } header: { Text(care.alerts?.isOn == true ? "Replace" : "Set up").textCase(nil) } footer: {
+                            Text(about(kind) + " " + String(localized: "Kept on the server, readable by root. It's not kept on this iPhone and can't be shown again."))
                         }
-                        .pickerStyle(.segmented)
-                        switch kind {
-                        case .ntfy:
-                            field("Address", $address, "https://ntfy.sh/your-topic", url: true)
-                            secret("Access token (if it needs one)", $token)
-                        case .telegram:
-                            secret("Bot token", $token)
-                            field("Chat ID", $chat, "123456789", url: false)
-                        case .webhook:
-                            field("Address", $address, "https://", url: true)
+                        Section {
+                            if let host = care.alerts?.heartbeat {
+                                LabeledContent("Sending to", value: host)
+                                if let e = care.alerts?.heartbeatError { Text("The last heartbeat couldn't be sent: \(e)").font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+                            }
+                            field("Heartbeat address", $beat, "https://hc-ping.com/…", url: true)
+                            Button(care.alerts?.heartbeat == nil ? "Start Heartbeat" : "Replace Heartbeat") { run { await startBeat() } }
+                                .disabled(AlertsSetup.heartbeat(beat) == nil)
+                            if care.alerts?.heartbeat != nil { Button("Stop Heartbeat", role: .destructive) { run { await stopBeat() } } }
+                        } header: { Text("Heartbeat").textCase(nil) } footer: {
+                            Text("\(server) fetches an address every 5 minutes. A service such as healthchecks.io, or an Uptime Kuma push monitor, tells you when the pings stop, also when \(server) is down. This works without alerts being set up.")
                         }
-                        Picker("Messages in", selection: $lang) { Text(verbatim: "English").tag("en"); Text(verbatim: "简体中文").tag("zh-Hans") }
-                        Button("Save and Send a Test") { run { await save() } }.disabled(!ready)
-                    } header: { Text(care.alerts?.isOn == true ? "Replace" : "Set up").textCase(nil) } footer: {
-                        Text(about(kind) + " " + String(localized: "Kept on the server, readable by root. It's not kept on this iPhone and can't be shown again."))
                     }
-                    Section {
-                        if let host = care.alerts?.heartbeat {
-                            LabeledContent("Sending to", value: host)
-                            if let e = care.alerts?.heartbeatError { Text("The last heartbeat couldn't be sent: \(e)").font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
-                        }
-                        field("Heartbeat address", $beat, "https://hc-ping.com/…", url: true)
-                        Button(care.alerts?.heartbeat == nil ? "Start Heartbeat" : "Replace Heartbeat") { run { await startBeat() } }
-                            .disabled(AlertsSetup.heartbeat(beat) == nil)
-                        if care.alerts?.heartbeat != nil { Button("Stop Heartbeat", role: .destructive) { run { await stopBeat() } } }
-                    } header: { Text("Heartbeat").textCase(nil) } footer: {
-                        Text("\(server) fetches an address every 5 minutes. A service such as healthchecks.io, or an Uptime Kuma push monitor, tells you when the pings stop, also when \(server) is down. This works without alerts being set up.")
-                    }
+                    if working { HStack(spacing: 8) { ProgressView(); Text("Working on \(server)…").foregroundStyle(.secondary) } }
+                    if let message { Text(message.text).font(.callout).foregroundStyle(message.ok ? Color.green : .red).fixedSize(horizontal: false, vertical: true) }
                 }
-                if working { HStack(spacing: 8) { ProgressView(); Text("Working on \(server)…").foregroundStyle(.secondary) } }
-                if let message { Text(message.text).font(.callout).foregroundStyle(message.ok ? Color.green : .red).fixedSize(horizontal: false, vertical: true) }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .disabled(working)
             .navigationTitle("Server Alerts")
             .navigationBarTitleDisplayMode(.inline)
@@ -268,31 +276,35 @@ struct DynamicDNSSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let d = care.ddnsNow {
-                    Section {
-                        LabeledContent(d.providerName, value: d.name)
-                        Text(d.statusText).font(.callout).foregroundStyle(d.problem == nil && d.leadsHere ? Color.secondary : .orange).fixedSize(horizontal: false, vertical: true)
-                        Button("Turn Off Dynamic DNS…", role: .destructive) { confirmOff = true }
-                    } footer: {
-                        Text("Without a static IP the server gets a new address when it starts. Dynamic DNS moves \(d.name) to it, so devices whose profiles have that name follow by themselves.")
-                    }
-                } else if care.ddnsKnown {
-                    Section {
-                        Picker("Provider", selection: $provider) { ForEach(DynamicDNS.Provider.allCases) { Text(verbatim: $0.label).tag($0) } }.pickerStyle(.segmented)
-                        TextField("Dynamic DNS name", text: $name, prompt: Text(verbatim: provider == .cloudflare ? "vpn.example.com" : "mytokyo"))
-                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        SecureField("Dynamic DNS token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Button("Use This Name") { set(provider) }.disabled(!typed)
-                    } header: { Text("Set up").textCase(nil) } footer: {
-                        Text(provider == .cloudflare ? "A name in a domain of yours on Cloudflare, and an API token that may edit its DNS (Zone → DNS → Edit)."
-                             : "A free name from duckdns.org, and the token of that account. On some networks in China duckdns.org names don't always resolve; a domain of your own works better.")
-                        + Text(" ") + Text("The token goes to \(server) and is kept there, readable by root. It's not kept on this iPhone and can't be shown again.")
-                    }
-                } else if let n = care.ddnsNote { Text(n).foregroundStyle(.red) }
-                else { HStack(spacing: 8) { ProgressView(); Text("Checking \(server)…").foregroundStyle(.secondary) } }
-                if let working { HStack(spacing: 8) { ProgressView(); Text(working).foregroundStyle(.secondary) } }
-                if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+                Group {
+                    if let d = care.ddnsNow {
+                        Section {
+                            LabeledContent(d.providerName, value: d.name)
+                            Text(d.statusText).font(.callout).foregroundStyle(d.problem == nil && d.leadsHere ? Color.secondary : .orange).fixedSize(horizontal: false, vertical: true)
+                            Button("Turn Off Dynamic DNS…", role: .destructive) { confirmOff = true }
+                        } footer: {
+                            Text("Without a static IP the server gets a new address when it starts. Dynamic DNS moves \(d.name) to it, so devices whose profiles have that name follow by themselves.")
+                        }
+                    } else if care.ddnsKnown {
+                        Section {
+                            Picker("Provider", selection: $provider) { ForEach(DynamicDNS.Provider.allCases) { Text(verbatim: $0.label).tag($0) } }.pickerStyle(.segmented)
+                            TextField("Dynamic DNS name", text: $name, prompt: Text(verbatim: provider == .cloudflare ? "vpn.example.com" : "mytokyo"))
+                                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            SecureField("Dynamic DNS token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            Button("Use This Name") { set(provider) }.disabled(!typed)
+                        } header: { Text("Set up").textCase(nil) } footer: {
+                            Text(provider == .cloudflare ? "A name in a domain of yours on Cloudflare, and an API token that may edit its DNS (Zone → DNS → Edit)."
+                                 : "A free name from duckdns.org, and the token of that account. On some networks in China duckdns.org names don't always resolve; a domain of your own works better.")
+                            + Text(" ") + Text("The token goes to \(server) and is kept there, readable by root. It's not kept on this iPhone and can't be shown again.")
+                        }
+                    } else if let n = care.ddnsNote { Text(n).foregroundStyle(.red) }
+                    else { HStack(spacing: 8) { ProgressView(); Text("Checking \(server)…").foregroundStyle(.secondary) } }
+                    if let working { HStack(spacing: 8) { ProgressView(); Text(working).foregroundStyle(.secondary) } }
+                    if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+                }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .disabled(working != nil)
             .navigationTitle("Dynamic DNS")
             .navigationBarTitleDisplayMode(.inline)
@@ -337,33 +349,37 @@ struct BackupSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let file {
-                    Section {
-                        Label("The backup is made.", systemImage: "checkmark.circle.fill").foregroundStyle(Palette.online)
-                        ShareLink(item: file) { Label("Save or Share the Backup…", systemImage: "square.and.arrow.up") }
-                        Text(verbatim: file.lastPathComponent).font(.footnote.monospaced()).foregroundStyle(.secondary)
-                    } footer: {
-                        Text("Put it somewhere other than this iPhone, such as iCloud Drive in Files. This copy on the iPhone is deleted when you close this.")
-                    }
-                } else {
-                    Section {
-                        SecureField("Passphrase", text: $pass).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        SecureField("Passphrase again", text: $again).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        if !pass.isEmpty, let p = problem, p != .empty, !again.isEmpty || p == .short {
-                            Text(BackupFile.words(p)).font(.footnote).foregroundStyle(.orange)
+                Group {
+                    if let file {
+                        Section {
+                            Label("The backup is made.", systemImage: "checkmark.circle.fill").foregroundStyle(Palette.online)
+                            ShareLink(item: file) { Label("Save or Share the Backup…", systemImage: "square.and.arrow.up") }
+                            Text(verbatim: file.lastPathComponent).font(.footnote.monospaced()).foregroundStyle(.secondary)
+                        } footer: {
+                            Text("Put it somewhere other than this iPhone, such as iCloud Drive in Files. This copy on the iPhone is deleted when you close this.")
                         }
-                        Button("Make Backup") { make() }.disabled(problem != nil || making)
-                    } header: { Text("Passphrase").textCase(nil) } footer: {
-                        Text("Without this passphrase the file is of no use: nobody can open it, and it can't be found out. Write it down somewhere else too. It isn't kept on this iPhone or on \(server).")
-                    }
-                    Section {
-                        if making { HStack(spacing: 8) { ProgressView(); Text("Making the backup of \(server)…").foregroundStyle(.secondary) } }
-                        if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
-                    } footer: {
-                        Text("It holds the server's keys, devices, limits, people and usage, and its alerts and dynamic DNS settings, encrypted. It's the same file the vpn-sync command and the Mac make. Restoring is done on the computer: vpn-sync restore, or Restore a Backup in VPN Sync on the Mac.")
+                    } else {
+                        Section {
+                            SecureField("Passphrase", text: $pass).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            SecureField("Passphrase again", text: $again).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            if !pass.isEmpty, let p = problem, p != .empty, !again.isEmpty || p == .short {
+                                Text(BackupFile.words(p)).font(.footnote).foregroundStyle(.orange)
+                            }
+                            Button("Make Backup") { make() }.disabled(problem != nil || making)
+                        } header: { Text("Passphrase").textCase(nil) } footer: {
+                            Text("Without this passphrase the file is of no use: nobody can open it, and it can't be found out. Write it down somewhere else too. It isn't kept on this iPhone or on \(server).")
+                        }
+                        Section {
+                            if making { HStack(spacing: 8) { ProgressView(); Text("Making the backup of \(server)…").foregroundStyle(.secondary) } }
+                            if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+                        } footer: {
+                            Text("It holds the server's keys, devices, limits, people and usage, and its alerts and dynamic DNS settings, encrypted. It's the same file the vpn-sync command and the Mac make. Restoring is done on the computer: vpn-sync restore, or Restore a Backup in VPN Sync on the Mac.")
+                        }
                     }
                 }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .disabled(making)
             .navigationTitle("Backup")
             .navigationBarTitleDisplayMode(.inline)
@@ -442,28 +458,32 @@ struct GuardSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    ForEach(names, id: \.self) { n in
-                        Button { if keep.contains(n) { keep.remove(n) } else { keep.insert(n) } } label: {
-                            HStack {
-                                Text(live.title(n)).foregroundStyle(.primary)
-                                Spacer()
-                                Image(systemName: keep.contains(n) ? "checkmark.circle.fill" : "circle").foregroundStyle(keep.contains(n) ? Color.accentColor : .secondary)
+                Group {
+                    Section {
+                        ForEach(names, id: \.self) { n in
+                            Button { if keep.contains(n) { keep.remove(n) } else { keep.insert(n) } } label: {
+                                HStack {
+                                    Text(live.title(n)).foregroundStyle(.primary)
+                                    Spacer()
+                                    Image(systemName: keep.contains(n) ? "checkmark.circle.fill" : "circle").foregroundStyle(keep.contains(n) ? Color.accentColor : .secondary)
+                                }
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(keep.contains(n) ? .isSelected : [])
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(keep.contains(n) ? .isSelected : [])
-                    }
-                } header: { Text("Devices to keep").textCase(nil) } footer: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let a = store.allowances[server] {
-                            Text("At 95% of \(a.allowanceText) a month, \(server) pauses every device but the ones you keep, until the next month. A device you resume by hand stays resumed.")
+                    } header: { Text("Devices to keep").textCase(nil) } footer: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if let a = store.allowances[server] {
+                                Text("At 95% of \(a.allowanceText) a month, \(server) pauses every device but the ones you keep, until the next month. A device you resume by hand stays resumed.")
+                            }
+                            if keep.isEmpty { Text(ServerGuard().keptText).foregroundStyle(.orange) }
                         }
-                        if keep.isEmpty { Text(ServerGuard().keptText).foregroundStyle(.orange) }
                     }
+                    if let error { Text(error).font(.footnote).foregroundStyle(.red) }
                 }
-                if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle("Overage Guard")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

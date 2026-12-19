@@ -308,13 +308,13 @@ struct PanelLimits: View {
     }
 }
 
-/// A small capsule meter: accent below the warning level, orange from it, red at 100%.
+/// A small capsule meter: download blue below the warning level, orange from it, red at 100%.
 struct UsageMeter: View {
     let fraction: Double
     var width: CGFloat = 54
     var body: some View {
         let f = max(0, min(1, fraction))
-        let color: Color = fraction >= 1 ? .red : fraction >= (usageWarnFraction ?? 1) ? .orange : .accentColor
+        let color: Color = fraction >= 1 ? .red : fraction >= (usageWarnFraction ?? 1) ? .orange : Color(hex: 0x3D7CF2)
         ZStack(alignment: .leading) {
             Capsule().fill(.primary.opacity(0.12))
             Capsule().fill(color).frame(width: max(f > 0 ? 4 : 0, width * f))

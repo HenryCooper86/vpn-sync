@@ -22,8 +22,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -43,10 +43,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -81,6 +81,7 @@ import local.vpnsync.ui.devices.openGuestPass
 import local.vpnsync.ui.devices.openNotice
 import local.vpnsync.ui.devices.openPeople
 import local.vpnsync.ui.palette
+import local.vpnsync.ui.segmentColors
 import local.vpnsync.ui.traffic.ActivityTab
 import local.vpnsync.ui.traffic.TrafficTab
 import local.vpnsync.ui.traffic.activityCount
@@ -144,7 +145,7 @@ internal fun ServerPage(store: Store, name: String, live: ServerLive, onBack: ((
     // (Material's body text is 16/24; the iPhone's page is tighter)
     ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = 1.3.em)) {
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = { ServerBar(store, name, live, onBack, sheets, actions, extras, desktop) { openAddDevice(sheets, store, name, live) } },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding()), contentAlignment = Alignment.TopCenter) {
@@ -194,7 +195,7 @@ private fun TabPicker(tab: ServerTab, activity: Int, onPick: (ServerTab) -> Unit
         ServerTab.entries.forEachIndexed { i, t ->
             SegmentedButton(
                 selected = tab == t, onClick = { onPick(t) }, shape = SegmentedButtonDefaults.itemShape(i, ServerTab.entries.size),
-                icon = {},
+                icon = {}, colors = segmentColors(),
             ) { Text(tabTitle(t, activity), maxLines = 1) }
         }
     }
@@ -253,7 +254,7 @@ private fun ServerBar(
                 }
             }
         },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background, scrolledContainerColor = MaterialTheme.colorScheme.background),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
     )
 }
 

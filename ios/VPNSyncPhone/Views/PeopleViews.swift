@@ -12,16 +12,20 @@ struct PeopleSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                let people = live.usage?.people ?? []
-                if people.isEmpty {
-                    Text("No one yet. Give a device to a person here or on the device's page.").foregroundStyle(.secondary)
+                Group {
+                    let people = live.usage?.people ?? []
+                    if people.isEmpty {
+                        Text("No one yet. Give a device to a person here or on the device's page.").foregroundStyle(.secondary)
+                    }
+                    ForEach(people, id: \.name) { p in
+                        NavigationLink(value: p.name) { PersonRow(name: p.name, devices: p.devices, live: live) }
+                    }
+                    Section { Button("Add Person…", systemImage: "person.badge.plus") { adding = true } }
+                        footer: { Text("A person's devices can share a data limit and a last day, and be paused together. Names stay on the server.") }
                 }
-                ForEach(people, id: \.name) { p in
-                    NavigationLink(value: p.name) { PersonRow(name: p.name, devices: p.devices, live: live) }
-                }
-                Section { Button("Add Person…", systemImage: "person.badge.plus") { adding = true } }
-                    footer: { Text("A person's devices can share a data limit and a last day, and be paused together. Names stay on the server.") }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle("People")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -78,44 +82,48 @@ struct PersonView: View {
         let limit = u.personLimits[person]
         let pauses = devices.compactMap { u.paused[$0] }
         List {
-            Section("Data of all devices") {
-                LabeledContent("Today", value: formatBytes(sum.today))
-                LabeledContent("This month", value: formatBytes(sum.month))
-                if let limit {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(limit.summary).font(.subheadline)
-                        if let t = limit.tightest(sum) {
-                            HStack { UsageMeter(fraction: t.fraction, width: 120); Text(t.text).font(.caption).foregroundStyle(.secondary) }
+            Group {
+                Section("Data of all devices") {
+                    LabeledContent("Today", value: formatBytes(sum.today))
+                    LabeledContent("This month", value: formatBytes(sum.month))
+                    if let limit {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(limit.summary).font(.subheadline)
+                            if let t = limit.tightest(sum) {
+                                HStack { UsageMeter(fraction: t.fraction, width: 120); Text(t.text).font(.caption).foregroundStyle(.secondary) }
+                            }
                         }
                     }
+                    if let p = pauses.first(where: { $0.person == person }) { Label(p.label, systemImage: "pause.circle.fill").foregroundStyle(.orange) }
+                    if let last = u.expiryNote(ofPerson: person) { LabeledContent("Internet", value: last.text) }
                 }
-                if let p = pauses.first(where: { $0.person == person }) { Label(p.label, systemImage: "pause.circle.fill").foregroundStyle(.orange) }
-                if let last = u.expiryNote(ofPerson: person) { LabeledContent("Internet", value: last.text) }
+                Section {
+                    if pauses.count < devices.count || pauses.contains(where: { $0.person != person || $0.reason != "manual" }) {
+                        Button("Pause All Devices", systemImage: "pause") { run("person-pause", String(localized: "\(person)'s devices are paused.")) }
+                    }
+                    if pauses.contains(where: { $0.person == person && $0.reason != "expired" }) {
+                        Button("Resume All Devices", systemImage: "play") { run("person-resume", String(localized: "\(person)'s devices have internet again.")) }
+                    }
+                    Button(u.personExpiry[person] == nil ? String(localized: "Set Last Day…") : String(localized: "Change Last Day…"), systemImage: "calendar") { dating = true }
+                    Button(limit == nil ? String(localized: "Set Usage Limit…") : String(localized: "Edit Usage Limit…"), systemImage: "gauge.with.dots.needle.50percent") { limiting = true }
+                    if limit != nil {
+                        Button("Remove Limit", systemImage: "xmark.circle", role: .destructive) { confirmClear = true }
+                            .confirmationDialog("Remove the usage limit for \(person)?", isPresented: $confirmClear, titleVisibility: .visible) {
+                                Button("Remove Limit", role: .destructive) { run("person-limit", String(localized: "\(person) has no usage limit now."), " --clear") }
+                            } message: { Text("If this limit paused the devices, they get internet again. Each device's own limit stays.") }
+                    }
+                }
+                Section("Devices") {
+                    ForEach(devices, id: \.self) { d in
+                        DeviceRow(device: DeviceInfo(name: d), live: live, showChevron: false)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 12))
+                    }
+                    Button("Choose Devices…", systemImage: "checklist") { assigning = true }
+                }
             }
-            Section {
-                if pauses.count < devices.count || pauses.contains(where: { $0.person != person || $0.reason != "manual" }) {
-                    Button("Pause All Devices", systemImage: "pause") { run("person-pause", String(localized: "\(person)'s devices are paused.")) }
-                }
-                if pauses.contains(where: { $0.person == person && $0.reason != "expired" }) {
-                    Button("Resume All Devices", systemImage: "play") { run("person-resume", String(localized: "\(person)'s devices have internet again.")) }
-                }
-                Button(u.personExpiry[person] == nil ? String(localized: "Set Last Day…") : String(localized: "Change Last Day…"), systemImage: "calendar") { dating = true }
-                Button(limit == nil ? String(localized: "Set Usage Limit…") : String(localized: "Edit Usage Limit…"), systemImage: "gauge.with.dots.needle.50percent") { limiting = true }
-                if limit != nil {
-                    Button("Remove Limit", systemImage: "xmark.circle", role: .destructive) { confirmClear = true }
-                        .confirmationDialog("Remove the usage limit for \(person)?", isPresented: $confirmClear, titleVisibility: .visible) {
-                            Button("Remove Limit", role: .destructive) { run("person-limit", String(localized: "\(person) has no usage limit now."), " --clear") }
-                        } message: { Text("If this limit paused the devices, they get internet again. Each device's own limit stays.") }
-                }
-            }
-            Section("Devices") {
-                ForEach(devices, id: \.self) { d in
-                    DeviceRow(device: DeviceInfo(name: d), live: live, showChevron: false)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 12))
-                }
-                Button("Choose Devices…", systemImage: "checklist") { assigning = true }
-            }
+            .listRowBackground(Dusk.panel)
         }
+        .duskList()
         .navigationTitle(person)
         .navigationBarTitleDisplayMode(.inline)
         .disabled(busy)
@@ -158,36 +166,40 @@ private struct AssignSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if person == nil {
-                    Section { TextField("Name", text: $name) }
-                        footer: { if taken { Text("There's already a person with this name.").foregroundStyle(.red) } }
-                }
-                Section {
-                    ForEach(live.allDevices) { d in
-                        Button {
-                            if chosen.contains(d.name) { chosen.remove(d.name) } else { chosen.insert(d.name) }
-                        } label: {
-                            HStack {
-                                Image(systemName: chosen.contains(d.name) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(chosen.contains(d.name) ? Color.accentColor : .secondary)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(live.title(d.name))
-                                    if live.title(d.name) != d.name { Text(d.name).font(.caption).foregroundStyle(.secondary) }
-                                }
-                                Spacer()
-                                if let p = live.usage?.person[d.name], p != person { Text(p).font(.caption).foregroundStyle(.secondary) }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .tint(.primary)
-                        .accessibilityAddTraits(chosen.contains(d.name) ? .isSelected : [])
+                Group {
+                    if person == nil {
+                        Section { TextField("Name", text: $name) }
+                            footer: { if taken { Text("There's already a person with this name.").foregroundStyle(.red) } }
                     }
-                } header: { Text("Devices") } footer: {
-                    Text(person == nil ? "A device belongs to one person; choosing someone else's device moves it."
-                         : "A device belongs to one person; choosing someone else's device moves it. A person with no devices left is gone, with the limit and last day.")
+                    Section {
+                        ForEach(live.allDevices) { d in
+                            Button {
+                                if chosen.contains(d.name) { chosen.remove(d.name) } else { chosen.insert(d.name) }
+                            } label: {
+                                HStack {
+                                    Image(systemName: chosen.contains(d.name) ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(chosen.contains(d.name) ? Color.accentColor : .secondary)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(live.title(d.name))
+                                        if live.title(d.name) != d.name { Text(d.name).font(.caption).foregroundStyle(.secondary) }
+                                    }
+                                    Spacer()
+                                    if let p = live.usage?.person[d.name], p != person { Text(p).font(.caption).foregroundStyle(.secondary) }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .tint(.primary)
+                            .accessibilityAddTraits(chosen.contains(d.name) ? .isSelected : [])
+                        }
+                    } header: { Text("Devices") } footer: {
+                        Text(person == nil ? "A device belongs to one person; choosing someone else's device moves it."
+                             : "A device belongs to one person; choosing someone else's device moves it. A person with no devices left is gone, with the limit and last day.")
+                    }
+                    if let error { Text(error).foregroundStyle(.red) }
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle(person ?? String(localized: "Add Person"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -546,7 +546,7 @@ struct HealthCard: View {
     }
 
     private func meter(_ title: LocalizedStringKey, _ f: Double, _ value: String, series: [(Date, Double)]) -> some View {
-        let tint: Color = f >= 0.9 ? .red : f >= 0.75 ? .orange : .accentColor
+        let tint: Color = f >= 0.9 ? .red : f >= 0.75 ? .orange : Color(hex: 0x3D7CF2)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Text(title).font(.caption).foregroundStyle(.secondary)

@@ -28,7 +28,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,9 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,7 +54,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.Menu
+import local.vpnsync.ui.Switch
 import local.vpnsync.ui.palette
+import local.vpnsync.ui.segmentColors
 
 /** The rows of one section, collected so the section can put its dividers between them. */
 internal class SectionScope {
@@ -83,8 +84,8 @@ internal fun FormSection(
         }
         if (rows.isNotEmpty()) {
             Surface(
-                Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = palette.panel, contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, palette.rim),
             ) {
                 Column(Modifier.padding(padding)) {
                     rows.forEachIndexed { i, r ->
@@ -210,7 +211,7 @@ internal fun <T> Segments(options: List<Pair<T, String>>, selected: T, enabled: 
             SegmentedButton(
                 selected = v == selected, onClick = { onSelect(v) }, enabled = enabled,
                 shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                label = { Text(label, fontSize = 13.sp, maxLines = 1) }, icon = {},
+                label = { Text(label, fontSize = 13.sp, maxLines = 1) }, icon = {}, colors = segmentColors(),
             )
         }
     }

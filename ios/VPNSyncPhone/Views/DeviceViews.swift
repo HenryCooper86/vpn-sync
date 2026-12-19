@@ -134,7 +134,7 @@ struct DeviceRow: View {
         let n = device.name, online = live.isOnline(n)
         let dimmed = !online && live.lastSnapshot != nil
         HStack(spacing: 12) {
-            DeviceAvatar(kind: live.kind(n), online: online)
+            DeviceAvatar(kind: live.kind(n), online: online, name: n)
                 .opacity(dimmed ? 0.6 : 1)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
@@ -236,42 +236,46 @@ struct DeviceSheet: View {
         let n = device.name
         NavigationStack {
             List {
-                Section {
-                    HStack(spacing: 14) {
-                        DeviceAvatar(kind: live.kind(n), online: live.isOnline(n), size: 52)
-                        VStack(alignment: .leading, spacing: 4) {
-                            if live.title(n) != n { Text(n).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
-                            Text(live.via(n) ?? String(localized: "Not connected")).font(.subheadline)
-                            if let info = live.devInfo[n] { Text(clientLine(info.platform, info.app)).font(.caption).foregroundStyle(.secondary) }
-                            if live.isOnline(n), let r = live.rates[n] {
-                                Text("↓ \(formatRate(r.down))   ↑ \(formatRate(r.up))").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                Group {
+                    Section {
+                        HStack(spacing: 14) {
+                            DeviceAvatar(kind: live.kind(n), online: live.isOnline(n), size: 52, name: n)
+                            VStack(alignment: .leading, spacing: 4) {
+                                if live.title(n) != n { Text(n).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                                Text(live.via(n) ?? String(localized: "Not connected")).font(.subheadline)
+                                if let info = live.devInfo[n] { Text(clientLine(info.platform, info.app)).font(.caption).foregroundStyle(.secondary) }
+                                if live.isOnline(n), let r = live.rates[n] {
+                                    Text("↓ \(formatRate(r.down))   ↑ \(formatRate(r.up))").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }
+                    connectionSection(n)
+                    usageSection(n)
+                    DeviceRulesSection(device: n, live: live, editing: $editing)
+                    DeviceReportSection(server: server, name: n, live: live)
+                    profilesSection
+                    SubscriptionSection(sub: sub, server: server, device: n, qr: $qr)
+                    SetupLinkSection(setup: setup, sub: sub, server: server, device: n, title: live.title(n), qr: $qr)
+                    Section {
+                        if rekeying { HStack { ProgressView(); Text("Replacing the keys… this takes up to 3 minutes.").foregroundStyle(.secondary) } }
+                        Button("Replace Keys…", systemImage: "key", role: .destructive) { confirmRekey = true }
+                            .confirmationDialog("Replace the keys of \(live.title(n))?", isPresented: $confirmRekey, titleVisibility: .visible) {
+                                Button("Replace Keys", role: .destructive) { rekey() }
+                            } message: { Text("Its profiles, links, subscription address and setup link stop working at once, on every VPN. The device has no VPN until it gets its new profile. Its usage, limits and settings stay. This can't be undone.") }
+                        Button("Lost Device — Revoke & Re-issue…", systemImage: "exclamationmark.shield", role: .destructive) { lostDevice = true }
+                    } footer: {
+                        Text("For a lost device or a profile that got out: new keys on every VPN, with the same name and settings.")
+                    }
+                    Section {
+                        Button("Remove Device…", role: .destructive) { confirmRemove = true }
+                    } footer: {
+                        Text("Revokes its OpenVPN certificate, removes its WireGuard peer on \(server). This can't be undone.")
+                    }
                 }
-                connectionSection(n)
-                usageSection(n)
-                DeviceRulesSection(device: n, live: live, editing: $editing)
-                DeviceReportSection(server: server, name: n, live: live)
-                profilesSection
-                SubscriptionSection(sub: sub, server: server, device: n, qr: $qr)
-                SetupLinkSection(setup: setup, sub: sub, server: server, device: n, title: live.title(n), qr: $qr)
-                Section {
-                    if rekeying { HStack { ProgressView(); Text("Replacing the keys… this takes up to 3 minutes.").foregroundStyle(.secondary) } }
-                    Button("Replace Keys…", systemImage: "key", role: .destructive) { confirmRekey = true }
-                        .confirmationDialog("Replace the keys of \(live.title(n))?", isPresented: $confirmRekey, titleVisibility: .visible) {
-                            Button("Replace Keys", role: .destructive) { rekey() }
-                        } message: { Text("Its profiles, links, subscription address and setup link stop working at once, on every VPN. The device has no VPN until it gets its new profile. Its usage, limits and settings stay. This can't be undone.") }
-                    Button("Lost Device — Revoke & Re-issue…", systemImage: "exclamationmark.shield", role: .destructive) { lostDevice = true }
-                } footer: {
-                    Text("For a lost device or a profile that got out: new keys on every VPN, with the same name and settings.")
-                }
-                Section {
-                    Button("Remove Device…", role: .destructive) { confirmRemove = true }
-                } footer: {
-                    Text("Revokes its OpenVPN certificate, removes its WireGuard peer on \(server). This can't be undone.")
-                }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle(live.title(n))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(rekeying) } }
@@ -610,7 +614,7 @@ struct QRView: View {
             Text(isSetup ? "Whoever opens this first gets the device's profiles. Show it only to whoever uses the device."
                  : text.hasPrefix("https://") ? "Anyone with this code can use the VPN as this device. Don't share it."
                  : "This code holds the device's private key. Don't share it.").font(.footnote).foregroundStyle(.secondary)
-            Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
+            Button("Done") { dismiss() }.buttonStyle(MainButtonStyle())
         }
         .padding()
         .onAppear { bright(true) }
@@ -681,24 +685,28 @@ struct LastDaySheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    DatePicker("Last day", selection: $day, in: Calendar.current.startOfDay(for: Date())..., displayedComponents: .date)
-                        .datePickerStyle(.graphical).labelsHidden()
-                    ForEach([7, 30, 90], id: \.self) { n in
-                        Button("\(n) days") { day = Calendar.current.date(byAdding: .day, value: n, to: Date()) ?? day }
+                Group {
+                    Section {
+                        DatePicker("Last day", selection: $day, in: Calendar.current.startOfDay(for: Date())..., displayedComponents: .date)
+                            .datePickerStyle(.graphical).labelsHidden()
+                        ForEach([7, 30, 90], id: \.self) { n in
+                            Button("\(n) days") { day = Calendar.current.date(byAdding: .day, value: n, to: Date()) ?? day }
+                        }
+                    } footer: {
+                        if case .person = target {
+                            Text("All of \(device)'s devices have internet through this day. After that they're paused on every VPN on \(server) until you change the day.")
+                        } else {
+                            Text("It has internet through this day. After that it's paused on every VPN on \(server) until you change the day. Nothing is revoked, and its profiles stay the same.")
+                        }
                     }
-                } footer: {
-                    if case .person = target {
-                        Text("All of \(device)'s devices have internet through this day. After that they're paused on every VPN on \(server) until you change the day.")
-                    } else {
-                        Text("It has internet through this day. After that it's paused on every VPN on \(server) until you change the day. Nothing is revoked, and its profiles stay the same.")
+                    if current != nil {
+                        Button("No Last Day", role: .destructive) { save(nil) }
                     }
+                    if let error { Text(error).foregroundStyle(.red) }
                 }
-                if current != nil {
-                    Button("No Last Day", role: .destructive) { save(nil) }
-                }
-                if let error { Text(error).foregroundStyle(.red) }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle("Last Day for \(device)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -756,24 +764,28 @@ struct LimitSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    limitRow("Daily", on: $dailyOn, value: $dailyValue, unit: $dailyUnit)
-                    limitRow("Monthly", on: $monthlyOn, value: $monthlyValue, unit: $monthlyUnit)
-                } footer: {
-                    let days = String(localized: "Days follow this iPhone's time zone (\(TimeZone.current.identifier)).")
-                    Text(verbatim: live.usage?.uncountedNote.map { sentences(days, $0) } ?? days)
-                }
-                Section {
-                    Picker("Action", selection: $pauses) {
-                        Text("Alert only").tag(false)
-                        Text("Pause its internet").tag(true)
+                Group {
+                    Section {
+                        limitRow("Daily", on: $dailyOn, value: $dailyValue, unit: $dailyUnit)
+                        limitRow("Monthly", on: $monthlyOn, value: $monthlyValue, unit: $monthlyUnit)
+                    } footer: {
+                        let days = String(localized: "Days follow this iPhone's time zone (\(TimeZone.current.identifier)).")
+                        Text(verbatim: live.usage?.uncountedNote.map { sentences(days, $0) } ?? days)
                     }
-                    .pickerStyle(.inline).labelsHidden()
-                } header: { Text("When it reaches the limit") } footer: {
-                    Text("Alerts appear on your Mac, and where the server sends its own alerts. A paused device stays connected but gets no internet until midnight (daily) or the 1st (monthly); you can resume it early.")
+                    Section {
+                        Picker("Action", selection: $pauses) {
+                            Text("Alert only").tag(false)
+                            Text("Pause its internet").tag(true)
+                        }
+                        .pickerStyle(.inline).labelsHidden()
+                    } header: { Text("When it reaches the limit") } footer: {
+                        Text("Alerts appear on your Mac, and where the server sends its own alerts. A paused device stays connected but gets no internet until midnight (daily) or the 1st (monthly); you can resume it early.")
+                    }
+                    if let error { Text(error).foregroundStyle(.red) }
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle("Limit for \(device)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -871,31 +883,35 @@ struct AddDeviceSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Names, e.g. phone2, tv, laptop", text: $text, axis: .vertical)
-                        .lineLimit(1...6)
-                        // names are ASCII only; a Chinese (Pinyin) keyboard would hold letters for conversion
-                        .keyboardType(.asciiCapable)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .focused($focused)
-                } footer: {
-                    if let p = problems.first { Text(p).foregroundStyle(.red) }
-                    else { Text("One or more names, separated by commas, spaces or new lines. Each device gets a profile for every VPN on \(server): \(ListFormatter.localizedString(byJoining: (live.vpns.isEmpty ? [("", "OpenVPN"), ("", "WireGuard")] : live.vpns).map(\.label))).") }
-                }
-                Section {
-                    TextField("Prefix", text: $prefix).keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Stepper("From \(start)", value: $start, in: 0...999)
-                    Stepper(count == 1 ? String(localized: "1 device") : String(localized: "\(count) devices"), value: $count, in: 1...50)
-                    Button("Fill In \(prefix)\(start)…\(prefix)\(start + count - 1)") {
-                        text = (start..<(start + count)).map { "\(prefix)\($0)" }.joined(separator: ", ")
+                Group {
+                    Section {
+                        TextField("Names, e.g. phone2, tv, laptop", text: $text, axis: .vertical)
+                            .lineLimit(1...6)
+                            // names are ASCII only; a Chinese (Pinyin) keyboard would hold letters for conversion
+                            .keyboardType(.asciiCapable)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .focused($focused)
+                    } footer: {
+                        if let p = problems.first { Text(p).foregroundStyle(.red) }
+                        else { Text("One or more names, separated by commas, spaces or new lines. Each device gets a profile for every VPN on \(server): \(ListFormatter.localizedString(byJoining: (live.vpns.isEmpty ? [("", "OpenVPN"), ("", "WireGuard")] : live.vpns).map(\.label))).") }
                     }
-                    .disabled(prefix.isEmpty)
-                } header: { Text("Or generate names") }
-                if working {
-                    HStack { ProgressView(); Text(names.count == 1 ? String(localized: "Creating 1 device… about 10 seconds each.") : String(localized: "Creating \(names.count) devices… about 10 seconds each.")) }
+                    Section {
+                        TextField("Prefix", text: $prefix).keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Stepper("From \(start)", value: $start, in: 0...999)
+                        Stepper(count == 1 ? String(localized: "1 device") : String(localized: "\(count) devices"), value: $count, in: 1...50)
+                        Button("Fill In \(prefix)\(start)…\(prefix)\(start + count - 1)") {
+                            text = (start..<(start + count)).map { "\(prefix)\($0)" }.joined(separator: ", ")
+                        }
+                        .disabled(prefix.isEmpty)
+                    } header: { Text("Or generate names") }
+                    if working {
+                        HStack { ProgressView(); Text(names.count == 1 ? String(localized: "Creating 1 device… about 10 seconds each.") : String(localized: "Creating \(names.count) devices… about 10 seconds each.")) }
+                    }
+                    if let error { Text(error).foregroundStyle(.red) }
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle(names.count > 1 ? String(localized: "Add \(names.count) Devices") : String(localized: "Add Device"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

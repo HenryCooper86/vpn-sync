@@ -2,6 +2,7 @@
 // buttons, Check Profiles' result, the ports with their dots, the allowance, server health and the speed test.
 package local.vpnsync.ui.server
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -75,6 +76,7 @@ import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.Menu
 import local.vpnsync.ui.Pill
 import local.vpnsync.ui.StatusDot
+import local.vpnsync.ui.mainButtonColors
 import local.vpnsync.ui.palette
 import local.vpnsync.ui.smooth
 
@@ -117,10 +119,11 @@ internal fun SmallButton(label: String, enabled: Boolean = true, prominent: Bool
         if (icon != null) { LucideIcon(icon, size = 14.dp); Box(Modifier.size(6.dp)) }
         Text(label, fontSize = 14.sp)
     }
-    if (prominent) Button(onClick, enabled = enabled, contentPadding = pad, modifier = Modifier.height(32.dp)) { body() }
+    if (prominent) Button(onClick, enabled = enabled, contentPadding = pad, modifier = Modifier.height(32.dp), colors = mainButtonColors()) { body() }
     else FilledTonalButton(
         onClick, enabled = enabled, contentPadding = pad, modifier = Modifier.height(32.dp),
-        colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), contentColor = MaterialTheme.colorScheme.primary),
+        colors = ButtonDefaults.filledTonalButtonColors(containerColor = palette.pill, contentColor = MaterialTheme.colorScheme.primary),
+        border = BorderStroke(1.dp, palette.rim),
     ) { body() }
 }
 
@@ -347,7 +350,7 @@ internal fun AllowanceCard(store: Store, name: String, live: ServerLive? = null)
         when {
             a != null -> {
                 val m = a.barMetrics
-                val fill = when (a.level) { DataAllowance.Level.over -> p.danger; DataAllowance.Level.heading -> p.warning; else -> MaterialTheme.colorScheme.primary }
+                val fill = when (a.level) { DataAllowance.Level.over -> p.danger; DataAllowance.Level.heading -> p.warning; else -> p.download }
                 Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))) {
                     Box(Modifier.fillMaxWidth(m.projectedFraction.coerceIn(0.0, 1.0).toFloat()).height(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)))
                     Box(Modifier.fillMaxWidth(m.usedFraction.coerceIn(0.0, 1.0).toFloat()).height(8.dp).clip(CircleShape).background(fill))
@@ -396,7 +399,7 @@ internal fun HealthCard(live: ServerLive) {
 @Composable
 private fun HealthMeter(title: String, f: Double, value: String, series: List<Double>, modifier: Modifier) {
     val p = palette
-    val tint = if (f >= 0.9) p.danger else if (f >= 0.75) p.warning else MaterialTheme.colorScheme.primary
+    val tint = if (f >= 0.9) p.danger else if (f >= 0.75) p.warning else p.download
     Column(modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, fontSize = 12.sp, color = secondaryColor, modifier = Modifier.weight(1f))

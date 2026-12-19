@@ -1,5 +1,26 @@
 # Release notes
 
+## 1.15.0 (19 December 2026)
+
+Changed:
+
+- **A new look, the same on every app**: the one the website's "Try it here" demo has. Dark is a dusk backdrop from
+  indigo to violet with purple buttons, pills and flat rows; Light is a pale version of it. Purple is the accent
+  everywhere, in place of the system's colour, and each device's avatar has the same colour on every app.
+- On the Mac the servers and **Add Device** are in the title bar, the VPNs sit beside the server's name when the
+  window has room, Activity is a column at the right of a wide window (it stays a tab in a narrow one), and a wide
+  list has **Pause** and **Limit** on each device's row. New windows open wider.
+- With the servers in the title bar, the server's name on the Mac no longer opens a menu of them. The button beside
+  it still opens the list of servers to add, edit, rename or remove one, and **All Servers Overview…** has a button
+  there (it is in **Tools** too). In that list the wrench for pending upkeep is right beside each server's name,
+  and the speeds and devices online have a column of their own, so nothing overlaps the buttons any more.
+- On the iPhone and iPad the glass cards are flat cards on the backdrop, and forms and lists sit on it too. The bars
+  and their buttons stay the system's.
+- On Android, Windows and Linux the pages and sheets have the backdrop, the chosen tab is a white pill, and switches
+  and main buttons are purple.
+
+The server tools say 1.15.0 too, with nothing changed in them: no server has to be updated for this release.
+
 ## 1.14.3 (18 December 2026)
 
 Fixed:

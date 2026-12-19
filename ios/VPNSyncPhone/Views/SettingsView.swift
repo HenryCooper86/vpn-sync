@@ -25,83 +25,87 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    ForEach(store.servers) { s in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(s.name).font(.body.weight(.medium))
-                            Text(verbatim: "\(s.user)@\(s.address)" + (s.jump.map { String(localized: ", through \($0)") } ?? "")).font(.caption).foregroundStyle(.secondary)
+                Group {
+                    Section {
+                        ForEach(store.servers) { s in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(s.name).font(.body.weight(.medium))
+                                Text(verbatim: "\(s.user)@\(s.address)" + (s.jump.map { String(localized: ", through \($0)") } ?? "")).font(.caption).foregroundStyle(.secondary)
+                            }
+                            .swipeActions { Button("Remove", role: .destructive) { removing = s.name } }
                         }
-                        .swipeActions { Button("Remove", role: .destructive) { removing = s.name } }
+                        Button("Import Servers…", systemImage: "square.and.arrow.down") { picking = true }
+                    } header: { Text("Servers") } footer: {
+                        Text("On the Mac: VPN Sync Settings → Phones → Export for a Phone…, then AirDrop the file here and open it with VPN Sync. Importing again updates the servers.")
                     }
-                    Button("Import Servers…", systemImage: "square.and.arrow.down") { picking = true }
-                } header: { Text("Servers") } footer: {
-                    Text("On the Mac: VPN Sync Settings → Phones → Export for a Phone…, then AirDrop the file here and open it with VPN Sync. Importing again updates the servers.")
-                }
-                if store.awsKey != nil {
-                    Section {
-                        Button("Remove Lightsail Key…", role: .destructive) { removingKey = true }
-                            .confirmationDialog("Remove the Lightsail key from this iPhone?", isPresented: $removingKey, titleVisibility: .visible) {
-                                Button("Remove Key", role: .destructive) {
-                                    store.removeLightsailKey()
-                                    store.show(String(localized: "Key removed from the Keychain."))
-                                }
-                            } message: { Text("This iPhone can't stop and start servers or read their data allowance until you import the key again. The key itself keeps working; delete it in AWS if it shouldn't.") }
-                    } header: { Text("Lightsail") } footer: {
-                        Text("Imported from the Mac, for stopping and starting servers. It's in this iPhone's Keychain.")
-                    }
-                }
-                ForEach(CloudProvider.withTokens.filter { store.hasToken($0) }, id: \.self) { p in
-                    Section {
-                        Button("Remove \(p.label) Token…", role: .destructive) { removingToken = p }
-                            .confirmationDialog("Remove the \(p.label) token from this iPhone?", isPresented: Binding(get: { removingToken == p }, set: { if !$0 { removingToken = nil } }), titleVisibility: .visible) {
-                                Button("Remove Token", role: .destructive) {
-                                    store.removeToken(p)
-                                    store.show(String(localized: "Token removed from the Keychain."))
-                                }
-                            } message: { Text("This iPhone can't stop and start \(p.label) servers or read their data allowance until you import the token again. The token itself keeps working; delete it at \(p.label) if it shouldn't.") }
-                    } header: { Text(p.label) } footer: {
-                        Text("Imported from the Mac, for stopping and starting servers. It's in this iPhone's Keychain.")
-                    }
-                }
-                Section {
-                    Toggle("Lock with Face ID", isOn: $store.lockEnabled)
-                } footer: { Text("Asks for Face ID (or your passcode) when VPN Sync opens. Your servers' keys stay in this iPhone's Keychain either way.") }
-                Section("Usage limits") {
-                    Picker("Warn at", selection: $store.warnAt) {
-                        Text("Off").tag(0)
-                        ForEach([50, 70, 80, 90], id: \.self) { Text("\($0)%").tag($0) }
-                    }
-                }
-                Section("Display") {
-                    Picker("Speed units", selection: $rateUnit) {
-                        Text("MB/s").tag("bytes")
-                        Text("Mbit/s").tag("bits")
-                    }
-                    .pickerStyle(.segmented)
-                }
-                Section {
-                    // iOS keeps each app's language in the Settings app (VPN Sync → Language)
-                    Button {
-                        if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
-                    } label: {
-                        LabeledContent("Language") {
-                            Text(Locale.current.localizedString(forIdentifier: Bundle.main.preferredLocalizations.first ?? "en") ?? "")
+                    if store.awsKey != nil {
+                        Section {
+                            Button("Remove Lightsail Key…", role: .destructive) { removingKey = true }
+                                .confirmationDialog("Remove the Lightsail key from this iPhone?", isPresented: $removingKey, titleVisibility: .visible) {
+                                    Button("Remove Key", role: .destructive) {
+                                        store.removeLightsailKey()
+                                        store.show(String(localized: "Key removed from the Keychain."))
+                                    }
+                                } message: { Text("This iPhone can't stop and start servers or read their data allowance until you import the key again. The key itself keeps working; delete it in AWS if it shouldn't.") }
+                        } header: { Text("Lightsail") } footer: {
+                            Text("Imported from the Mac, for stopping and starting servers. It's in this iPhone's Keychain.")
                         }
                     }
-                } footer: {
-                    Text("Opens VPN Sync in the Settings app, where you can choose English or Simplified Chinese.")
+                    ForEach(CloudProvider.withTokens.filter { store.hasToken($0) }, id: \.self) { p in
+                        Section {
+                            Button("Remove \(p.label) Token…", role: .destructive) { removingToken = p }
+                                .confirmationDialog("Remove the \(p.label) token from this iPhone?", isPresented: Binding(get: { removingToken == p }, set: { if !$0 { removingToken = nil } }), titleVisibility: .visible) {
+                                    Button("Remove Token", role: .destructive) {
+                                        store.removeToken(p)
+                                        store.show(String(localized: "Token removed from the Keychain."))
+                                    }
+                                } message: { Text("This iPhone can't stop and start \(p.label) servers or read their data allowance until you import the token again. The token itself keeps working; delete it at \(p.label) if it shouldn't.") }
+                        } header: { Text(p.label) } footer: {
+                            Text("Imported from the Mac, for stopping and starting servers. It's in this iPhone's Keychain.")
+                        }
+                    }
+                    Section {
+                        Toggle("Lock with Face ID", isOn: $store.lockEnabled)
+                    } footer: { Text("Asks for Face ID (or your passcode) when VPN Sync opens. Your servers' keys stay in this iPhone's Keychain either way.") }
+                    Section("Usage limits") {
+                        Picker("Warn at", selection: $store.warnAt) {
+                            Text("Off").tag(0)
+                            ForEach([50, 70, 80, 90], id: \.self) { Text("\($0)%").tag($0) }
+                        }
+                    }
+                    Section("Display") {
+                        Picker("Speed units", selection: $rateUnit) {
+                            Text("MB/s").tag("bytes")
+                            Text("Mbit/s").tag("bits")
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    Section {
+                        // iOS keeps each app's language in the Settings app (VPN Sync → Language)
+                        Button {
+                            if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                        } label: {
+                            LabeledContent("Language") {
+                                Text(Locale.current.localizedString(forIdentifier: Bundle.main.preferredLocalizations.first ?? "en") ?? "")
+                            }
+                        }
+                    } footer: {
+                        Text("Opens VPN Sync in the Settings app, where you can choose English or Simplified Chinese.")
+                    }
+                    Section {
+                        Link("How VPN Sync Works", destination: Self.website("how-it-works/"))
+                        Link("VPN Sync Website", destination: Self.website(""))
+                        Link("Privacy", destination: Self.website("privacy/"))
+                    }
+                    Section {
+                        LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                    } footer: {
+                        Text("Installed with a free Apple ID, VPN Sync has to be reinstalled from Xcode every 7 days.")
+                    }
                 }
-                Section {
-                    Link("How VPN Sync Works", destination: Self.website("how-it-works/"))
-                    Link("VPN Sync Website", destination: Self.website(""))
-                    Link("Privacy", destination: Self.website("privacy/"))
-                }
-                Section {
-                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                } footer: {
-                    Text("Installed with a free Apple ID, VPN Sync has to be reinstalled from Xcode every 7 days.")
-                }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -149,17 +153,21 @@ struct ImportSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("XXXX-XXXX-XXXX-XXXX", text: $passphrase)
-                        .font(.system(.title3, design: .monospaced))
-                        .keyboardType(.asciiCapable)
-                        .textInputAutocapitalization(.characters).autocorrectionDisabled()
-                        .focused($focused).submitLabel(.done).onSubmit(open)
-                } header: { Text("Passphrase") } footer: {
-                    Text(error ?? String(localized: "The Mac showed it when it exported the file.")).foregroundStyle(error == nil ? Color.secondary : .red)
+                Group {
+                    Section {
+                        TextField("XXXX-XXXX-XXXX-XXXX", text: $passphrase)
+                            .font(.system(.title3, design: .monospaced))
+                            .keyboardType(.asciiCapable)
+                            .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                            .focused($focused).submitLabel(.done).onSubmit(open)
+                    } header: { Text("Passphrase") } footer: {
+                        Text(error ?? String(localized: "The Mac showed it when it exported the file.")).foregroundStyle(error == nil ? Color.secondary : .red)
+                    }
+                    if working { HStack { ProgressView(); Text("Unlocking…") } }
                 }
-                if working { HStack { ProgressView(); Text("Unlocking…") } }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle("Import Servers")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -218,7 +226,7 @@ struct WelcomeView: View {
                 }
                 .card()
                 Button { picking = true } label: { Label("Import Servers…", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .buttonStyle(MainButtonStyle()).controlSize(.large)
                 if !Sample.chosen { VStack(spacing: 6) {
                     Button { session.trySample() } label: { Text("Try It With Sample Servers").frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered).controlSize(.large)

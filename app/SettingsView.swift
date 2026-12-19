@@ -52,7 +52,7 @@ struct SettingsView: View {
             if let t = ProcessInfo.processInfo.environment["VPNSYNC_SETTINGS_TAB"] { tab = t == "cloud" ? "lightsail" : t }
         }
         .frame(width: 560)
-        .buttonStyle(ClearGlassButtonStyle())
+        .buttonStyle(PillButtonStyle())
     }
 }
 
@@ -60,7 +60,7 @@ struct AppearanceSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Appearance").font(.system(size: 16, weight: .semibold, design: .rounded))
-            Text("Automatic follows your Mac's light or dark setting. Buttons use your macOS accent colour.")
+            Text("Automatic follows your Mac's light or dark setting.")
                 .font(.callout).foregroundStyle(.secondary)
             ThemePicker()
             Divider().padding(.vertical, 4)

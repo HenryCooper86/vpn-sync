@@ -186,60 +186,64 @@ struct GuestPassSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let dev = createdName {
-                    if missing.isEmpty {
-                        Section {
-                            Label("\(dev) is ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                            Text("Expires after \(ServerDay.label(GuestPass.lastDay(days: days)))\(capGB > 0 ? String(localized: " · \(capGB) GB cap") : "").")
-                                .font(.footnote).foregroundStyle(.secondary)
+                Group {
+                    if let dev = createdName {
+                        if missing.isEmpty {
+                            Section {
+                                Label("\(dev) is ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                                Text("Expires after \(ServerDay.label(GuestPass.lastDay(days: days)))\(capGB > 0 ? String(localized: " · \(capGB) GB cap") : "").")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        } else {
+                            Section {
+                                Label("\(dev) was made, but isn't set up as a guest", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                                ForEach(missing, id: \.self) { Text($0.missing).font(.subheadline) }
+                                if let error { Text(error).font(.footnote).foregroundStyle(.secondary) }
+                                if working { HStack(spacing: 10) { ProgressView(); Text(stepText).foregroundStyle(.secondary) } }
+                                Button("Set Again", systemImage: "arrow.clockwise") { working = true; store.change { await finish(dev, missing) } }.disabled(working)
+                                Button("Remove \(dev)", systemImage: "trash", role: .destructive) { working = true; store.change { await remove(dev) } }.disabled(working)
+                            }
+                        }
+                        if let link = setupLink {
+                            Section("One-Time Setup Link") {
+                                if let img = QRView.image(link) {
+                                    Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
+                                        .frame(maxWidth: 220).padding(10)
+                                        .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                                        .frame(maxWidth: .infinity)
+                                }
+                                Button("Copy Setup Link", systemImage: "doc.on.doc") { copySecret(link); store.show(String(localized: "Setup link copied")) }
+                                ShareLink(item: link) { Label("Share Setup Link", systemImage: "square.and.arrow.up") }
+                            }
+                        } else if missing.isEmpty {
+                            Section {
+                                Text("Open \(dev) from the Devices list to share its WireGuard QR code or turn on Subscriptions for one-time setup links.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
                         }
                     } else {
                         Section {
-                            Label("\(dev) was made, but isn't set up as a guest", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                            ForEach(missing, id: \.self) { Text($0.missing).font(.subheadline) }
-                            if let error { Text(error).font(.footnote).foregroundStyle(.secondary) }
-                            if working { HStack(spacing: 10) { ProgressView(); Text(stepText).foregroundStyle(.secondary) } }
-                            Button("Set Again", systemImage: "arrow.clockwise") { working = true; store.change { await finish(dev, missing) } }.disabled(working)
-                            Button("Remove \(dev)", systemImage: "trash", role: .destructive) { working = true; store.change { await remove(dev) } }.disabled(working)
-                        }
-                    }
-                    if let link = setupLink {
-                        Section("One-Time Setup Link") {
-                            if let img = QRView.image(link) {
-                                Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
-                                    .frame(maxWidth: 220).padding(10)
-                                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
-                                    .frame(maxWidth: .infinity)
+                            TextField("guest-1", text: $name)
+                                .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            Picker("Duration", selection: $days) {
+                                Text("Today").tag(0); Text("3 days").tag(3); Text("7 days").tag(7); Text("30 days").tag(30)
                             }
-                            Button("Copy Setup Link", systemImage: "doc.on.doc") { copySecret(link); store.show(String(localized: "Setup link copied")) }
-                            ShareLink(item: link) { Label("Share Setup Link", systemImage: "square.and.arrow.up") }
+                            Picker("Data cap", selection: $capGB) {
+                                Text("None").tag(0); Text("5 GB").tag(5); Text("10 GB").tag(10); Text("25 GB").tag(25); Text("50 GB").tag(50)
+                            }
+                        } footer: {
+                            if let p = problem { Text(p).foregroundStyle(.red) }
+                            else { Text("Pauses automatically after \(ServerDay.label(GuestPass.lastDay(days: days)))\(capGB > 0 ? String(localized: " or at \(capGB) GB") : "").") }
                         }
-                    } else if missing.isEmpty {
-                        Section {
-                            Text("Open \(dev) from the Devices list to share its WireGuard QR code or turn on Subscriptions for one-time setup links.")
-                                .font(.footnote).foregroundStyle(.secondary)
+                        if working {
+                            Section { HStack(spacing: 10) { ProgressView(); Text(stepText).foregroundStyle(.secondary) } }
                         }
+                        if let error { Section { Text(error).foregroundStyle(.red) } }
                     }
-                } else {
-                    Section {
-                        TextField("guest-1", text: $name)
-                            .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Picker("Duration", selection: $days) {
-                            Text("Today").tag(0); Text("3 days").tag(3); Text("7 days").tag(7); Text("30 days").tag(30)
-                        }
-                        Picker("Data cap", selection: $capGB) {
-                            Text("None").tag(0); Text("5 GB").tag(5); Text("10 GB").tag(10); Text("25 GB").tag(25); Text("50 GB").tag(50)
-                        }
-                    } footer: {
-                        if let p = problem { Text(p).foregroundStyle(.red) }
-                        else { Text("Pauses automatically after \(ServerDay.label(GuestPass.lastDay(days: days)))\(capGB > 0 ? String(localized: " or at \(capGB) GB") : "").") }
-                    }
-                    if working {
-                        Section { HStack(spacing: 10) { ProgressView(); Text(stepText).foregroundStyle(.secondary) } }
-                    }
-                    if let error { Section { Text(error).foregroundStyle(.red) } }
                 }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle("Guest Pass")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -348,33 +352,37 @@ struct MultiServerLinksSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if candidateDevices.isEmpty {
-                    Text("No devices loaded yet. Open a server first.").foregroundStyle(.secondary)
-                } else {
-                    Section {
-                        Picker("Device", selection: $picked) {
-                            ForEach(candidateDevices, id: \.self) { Text($0).tag($0) }
-                        }
-                        Button("Gather Links", systemImage: "arrow.down.circle") { Task { await gather() } }
-                            .disabled(loading || picked.isEmpty)
-                    } footer: {
-                        Text("Fetches \(picked.isEmpty ? "the device" : picked)'s Reality, Hysteria2, Shadowsocks and TUIC links across all \(store.servers.count) servers so you can import them together.")
-                    }
-                    if loading { Section { HStack(spacing: 10) { ProgressView(); Text("Fetching links from servers…").foregroundStyle(.secondary) } } }
-                    if let error { Section { Text(error).foregroundStyle(.red) } }
-                    if !links.isEmpty {
+                Group {
+                    if candidateDevices.isEmpty {
+                        Text("No devices loaded yet. Open a server first.").foregroundStyle(.secondary)
+                    } else {
                         Section {
-                            Text(String(localized: "\(links.count) links across \(matchedServers == 1 ? String(localized: "1 server") : String(localized: "\(matchedServers) servers"))"))
-                                .font(.subheadline.weight(.medium))
-                            Button("Copy All Links", systemImage: "doc.on.doc") {
-                                copySecret(links.joined(separator: "\n"))
-                                store.show(String(localized: "Copied \(links.count) links"))
+                            Picker("Device", selection: $picked) {
+                                ForEach(candidateDevices, id: \.self) { Text($0).tag($0) }
                             }
-                            ShareLink(item: links.joined(separator: "\n")) { Label("Share Links", systemImage: "square.and.arrow.up") }
+                            Button("Gather Links", systemImage: "arrow.down.circle") { Task { await gather() } }
+                                .disabled(loading || picked.isEmpty)
+                        } footer: {
+                            Text("Fetches \(picked.isEmpty ? "the device" : picked)'s Reality, Hysteria2, Shadowsocks and TUIC links across all \(store.servers.count) servers so you can import them together.")
+                        }
+                        if loading { Section { HStack(spacing: 10) { ProgressView(); Text("Fetching links from servers…").foregroundStyle(.secondary) } } }
+                        if let error { Section { Text(error).foregroundStyle(.red) } }
+                        if !links.isEmpty {
+                            Section {
+                                Text(String(localized: "\(links.count) links across \(matchedServers == 1 ? String(localized: "1 server") : String(localized: "\(matchedServers) servers"))"))
+                                    .font(.subheadline.weight(.medium))
+                                Button("Copy All Links", systemImage: "doc.on.doc") {
+                                    copySecret(links.joined(separator: "\n"))
+                                    store.show(String(localized: "Copied \(links.count) links"))
+                                }
+                                ShareLink(item: links.joined(separator: "\n")) { Label("Share Links", systemImage: "square.and.arrow.up") }
+                            }
                         }
                     }
                 }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle("Multi-Server Links")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -421,40 +429,44 @@ struct LostDeviceSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if done {
-                    Section {
-                        Label("Old keys revoked & new keys ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                        Text("The lost device can no longer connect to \(server).")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    if let link = newLink {
-                        Section("New One-Time Setup Link") {
-                            if let img = QRView.image(link) {
-                                Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
-                                    .frame(maxWidth: 220).padding(10)
-                                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
-                                    .frame(maxWidth: .infinity)
+                Group {
+                    if done {
+                        Section {
+                            Label("Old keys revoked & new keys ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                            Text("The lost device can no longer connect to \(server).")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if let link = newLink {
+                            Section("New One-Time Setup Link") {
+                                if let img = QRView.image(link) {
+                                    Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
+                                        .frame(maxWidth: 220).padding(10)
+                                        .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                                        .frame(maxWidth: .infinity)
+                                }
+                                Button("Copy New Setup Link", systemImage: "doc.on.doc") { copySecret(link); store.show(String(localized: "Setup link copied")) }
+                                ShareLink(item: link) { Label("Share Setup Link", systemImage: "square.and.arrow.up") }
                             }
-                            Button("Copy New Setup Link", systemImage: "doc.on.doc") { copySecret(link); store.show(String(localized: "Setup link copied")) }
-                            ShareLink(item: link) { Label("Share Setup Link", systemImage: "square.and.arrow.up") }
+                        } else {
+                            Section {
+                                Text("Open \(device) again to share its new WireGuard QR code or turn on Subscriptions for one-time setup links.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
                         }
                     } else {
                         Section {
-                            Text("Open \(device) again to share its new WireGuard QR code or turn on Subscriptions for one-time setup links.")
-                                .font(.footnote).foregroundStyle(.secondary)
+                            Text("Immediately revokes \(live.title(device))'s OpenVPN certificate, replaces its WireGuard, Reality and add-on keys, rotates its subscription link, and creates a fresh setup link for the replacement device.")
+                                .font(.subheadline)
+                        } footer: {
+                            Text("The lost device will be disconnected immediately and its old profiles will stop working permanently.").foregroundStyle(.red)
                         }
+                        if working { Section { HStack(spacing: 10) { ProgressView(); Text(stepText).foregroundStyle(.secondary) } } }
+                        if let error { Section { Text(error).foregroundStyle(.red) } }
                     }
-                } else {
-                    Section {
-                        Text("Immediately revokes \(live.title(device))'s OpenVPN certificate, replaces its WireGuard, Reality and add-on keys, rotates its subscription link, and creates a fresh setup link for the replacement device.")
-                            .font(.subheadline)
-                    } footer: {
-                        Text("The lost device will be disconnected immediately and its old profiles will stop working permanently.").foregroundStyle(.red)
-                    }
-                    if working { Section { HStack(spacing: 10) { ProgressView(); Text(stepText).foregroundStyle(.secondary) } } }
-                    if let error { Section { Text(error).foregroundStyle(.red) } }
                 }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle("Lost Device")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -24,7 +24,11 @@ fun snapshot(name: String, width: Int = 400, height: Int = 860, dark: Boolean = 
     try {
         val scene = ImageComposeScene(width * 2, height * 2, density = Density(2f, fontScale)) {
             VPNSyncTheme(darkTheme = dark) {
-                androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }
+                // (the app's backdrop behind it, as App puts behind every page)
+                androidx.compose.material3.Surface(
+                    Modifier.fillMaxSize().backdrop(), color = androidx.compose.ui.graphics.Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onBackground,
+                ) { content() }
             }
         }
         // a few frames, so resources that load asynchronously (icons) are in

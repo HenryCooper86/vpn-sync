@@ -5,8 +5,9 @@ import Charts
 
 /// Download/upload colours (validated categorical slots 1–2, per appearance).
 enum TrafficColor {
-    static func down(_ dark: Bool) -> Color { dark ? Color(hex: 0x3987E5) : Color(hex: 0x2A78D6) }
-    static func up(_ dark: Bool) -> Color { dark ? Color(hex: 0xD95926) : Color(hex: 0xEB6834) }
+    // (the website's pair: download blue, upload orange)
+    static func down(_ dark: Bool) -> Color { dark ? Color(hex: 0x4A86F5) : Color(hex: 0x3D7CF2) }
+    static func up(_ dark: Bool) -> Color { dark ? Color(hex: 0xEE8A3C) : Color(hex: 0xE57B2A) }
     /// Devices online (categorical slot 3, aqua) and server traffic per day (slot 7, violet).
     static func online(_ dark: Bool) -> Color { dark ? Color(hex: 0x199E70) : Color(hex: 0x1BAF7A) }
     static func daily(_ dark: Bool) -> Color { dark ? Color(hex: 0x9085E9) : Color(hex: 0x6250D6) }
@@ -250,9 +251,9 @@ struct TrafficView: View {
                             LucideIcon("x", size: 10)
                         }
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.brandInk)
                         .padding(.horizontal, 8).padding(.vertical, 2)
-                        .background(Color.accentColor.opacity(0.14), in: Capsule())
+                        .background(Color.brandInk.opacity(0.14), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .help("Show all devices on the Speed chart")
@@ -815,7 +816,7 @@ struct TrafficView: View {
             .accessibilityLabel("Limit options for \(name)")
         }
         .padding(.horizontal, 6).padding(.vertical, 4)
-        .background(isSelected ? Color.accentColor.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(isSelected ? Color.brandInk.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { selectedDevice = isSelected ? nil : name }
         .help("This month: download \(formatBytes(u.monthDown)), upload \(formatBytes(u.monthUp)). Today: \(formatBytes(u.today)). Click to filter Speed.")
@@ -865,7 +866,7 @@ struct TrafficView: View {
                     }
                 }
                 .padding(.horizontal, pinnable ? 6 : 0).padding(.vertical, pinnable ? 3 : 0)
-                .background(isSelected ? Color.accentColor.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(isSelected ? Color.brandInk.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .contentShape(Rectangle())
                 .onTapGesture { if pinnable { selectedDevice = isSelected ? nil : row.key } }
                 .help(pinnable

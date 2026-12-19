@@ -5,6 +5,7 @@ package local.vpnsync.ui.settings
 // passphrase sheet for an opened .vpnsync file, the first-run screen and the lock.
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,33 +15,27 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.ui.input.pointer.PointerId
-import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.background
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,6 +50,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -68,11 +68,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import local.vpnsync.Strings
 import local.vpnsync.cloud.CloudProvider
-import local.vpnsync.store.Store
 import local.vpnsync.platform.AppInfo
 import local.vpnsync.platform.Platforms
+import local.vpnsync.store.Store
 import local.vpnsync.store.awsKey
 import local.vpnsync.store.hasToken
+import local.vpnsync.store.onComputer
 import local.vpnsync.store.openImport
 import local.vpnsync.store.pickImport
 import local.vpnsync.store.remove
@@ -80,17 +81,19 @@ import local.vpnsync.store.removeLightsailKey
 import local.vpnsync.store.removeToken
 import local.vpnsync.store.said
 import local.vpnsync.store.setCheckNewVersions
-import local.vpnsync.store.onComputer
 import local.vpnsync.tr
 import local.vpnsync.ui.BackPress
 import local.vpnsync.ui.Card
 import local.vpnsync.ui.LocalSheets
 import local.vpnsync.ui.LucideIcon
+import local.vpnsync.ui.Sheet
 import local.vpnsync.ui.SheetAction
 import local.vpnsync.ui.Sheets
+import local.vpnsync.ui.Switch
+import local.vpnsync.ui.mainButtonColors
 import local.vpnsync.ui.palette
+import local.vpnsync.ui.segmentColors
 import local.vpnsync.ui.servers.Backdrop
-import local.vpnsync.ui.Sheet
 
 // MARK: Settings
 
@@ -234,9 +237,7 @@ internal fun <T> Choices(options: List<T>, selected: T, label: (T) -> String, on
             SegmentedButton(
                 selected = o == selected, onClick = { onPick(o) },
                 shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = MaterialTheme.colorScheme.primaryContainer, activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
+                colors = segmentColors(),
                 label = { Text(label(o), maxLines = 1) },
             )
         }
@@ -348,8 +349,8 @@ fun WelcomeScreen(store: Store) {
                         Spacer(Modifier.height(10.dp))
                         Step(3, tr("Type the passphrase that was shown when the file was exported."))
                     }
-                    Button({ pickServersFile(store) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        LucideIcon("square.and.arrow.down", size = 18.dp, tint = MaterialTheme.colorScheme.onPrimary)
+                    Button({ pickServersFile(store) }, Modifier.fillMaxWidth().heightIn(min = 48.dp), colors = mainButtonColors()) {
+                        LucideIcon("square.and.arrow.down", size = 18.dp, tint = Color.White)
                         Text(tr("Import Servers…"), Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
                     }
                     OutlinedButton({ openAddServer(sheets, store) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
@@ -432,7 +433,7 @@ fun LockScreen(store: Store) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 LucideIcon("lock", size = 44.dp)
                 Text(tr("VPN Sync is locked"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Button({ store.unlock() }, Modifier.focusRequester(button)) { Text(tr("Unlock")) }
+                Button({ store.unlock() }, Modifier.focusRequester(button), colors = mainButtonColors()) { Text(tr("Unlock")) }
                 store.lockProblem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 360.dp)) }
             }
         }

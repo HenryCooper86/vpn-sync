@@ -119,7 +119,7 @@ struct ServerView: View {
                     Button(role: .destructive) { removing = live.allDevices.map(\.name).filter { selection.contains($0) } } label: {
                         Label("Remove \(selection.count)…", systemImage: "trash")
                     }
-                    .buttonStyle(.borderedProminent).tint(.red)
+                    .buttonStyle(MainButtonStyle(danger: true))
                     .disabled(selection.isEmpty)
                 }
                 .card(22, padding: 12).padding(.horizontal, 16).padding(.bottom, 4)
@@ -284,7 +284,7 @@ struct ServerView: View {
                     Text(staleText(c))
                         .font(.footnote)
                     Button("Update Profiles…", systemImage: "arrow.triangle.2.circlepath") { confirmUpdate = true }
-                        .buttonStyle(.borderedProminent).controlSize(.small)
+                        .buttonStyle(MainButtonStyle()).controlSize(.small)
                 }
                 if !c.added.isEmpty { line(String(localized: "Added"), c.added.joined(separator: listSep)) }
                 if !c.removed.isEmpty { line(String(localized: "Removed"), c.removed.joined(separator: listSep)) }
@@ -397,7 +397,7 @@ struct ServerView: View {
     }
 
     private func healthMeter(_ title: LocalizedStringKey, _ f: Double, _ value: String, series: [(Date, Double)]) -> some View {
-        let tint: Color = f >= 0.9 ? .red : f >= 0.75 ? .orange : .accentColor
+        let tint: Color = f >= 0.9 ? .red : f >= 0.75 ? .orange : Palette.download
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
                 Text(title).font(.caption).foregroundStyle(.secondary)
@@ -487,7 +487,7 @@ struct ServerView: View {
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.primary.opacity(0.08))
                         Capsule().fill(Color.primary.opacity(0.14)).frame(width: g.size.width * m.projectedFraction)
-                        Capsule().fill(a.level == .over ? Color.red : a.level == .heading ? Color.orange : Color.accentColor)
+                        Capsule().fill(a.level == .over ? Color.red : a.level == .heading ? Color.orange : Palette.download)
                             .frame(width: g.size.width * m.usedFraction)
                     }
                 }
@@ -702,7 +702,7 @@ struct ServerView: View {
                 Spacer()
                 if st.state == "stopped", store.canPower(name) {
                     Button("Start") { run(ServiceAction(server: name, vpn: "instance", action: "start")) }
-                        .buttonStyle(.borderedProminent).disabled(busy != nil)
+                        .buttonStyle(MainButtonStyle()).disabled(busy != nil)
                 } else if st.state != "stopped" {
                     ProgressView()
                 }

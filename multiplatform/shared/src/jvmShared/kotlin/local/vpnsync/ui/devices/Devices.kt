@@ -17,7 +17,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,6 +47,7 @@ import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.Menu
 import local.vpnsync.ui.PausedBadge
 import local.vpnsync.ui.Sheets
+import local.vpnsync.ui.Switch
 import local.vpnsync.ui.UsageMeter
 import local.vpnsync.ui.palette
 import local.vpnsync.ui.relative
@@ -107,7 +107,7 @@ fun DevicesTab(store: Store, name: String, live: ServerLive) {
                     Spacer(Modifier.weight(1f))
                     Button(
                         { askRemove(all.map { it.name }.filter { it in selection }) }, enabled = selection.isNotEmpty() && busy == null,
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.danger, contentColor = androidx.compose.ui.graphics.Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.dangerFill, contentColor = androidx.compose.ui.graphics.Color.White),
                     ) {
                         LucideIcon("trash", size = 16.dp)
                         Text(tr("Remove %lld…", selection.size), modifier = Modifier.padding(start = 6.dp))
@@ -229,7 +229,7 @@ internal fun DeviceRow(store: Store, device: DeviceInfo, live: ServerLive, showC
     val dimmed = !online && live.lastSnapshot != null
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.alpha(if (dimmed) 0.6f else 1f)) { DeviceAvatar(live.kind(n), online) }
+        Box(Modifier.alpha(if (dimmed) 0.6f else 1f)) { DeviceAvatar(live.kind(n), online, name = n) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(live.title(n), fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
