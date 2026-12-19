@@ -25,6 +25,7 @@
 #   This|That       whichever of the two names is there: a menu's own name is not read on every version of macOS, and then it goes by
 #                   what it is for, or by "Menu after" the control before it, or by the words written before it
 #   panel           what the app's item in the menu bar shows, in a window of its own (the item answers only the real mouse)
+#   narrow          the main window is made as narrow as it goes
 #   Field=text      typed into that field
 #   Name#2          the second control of that name
 # {+30d} is the day thirty days from today, {home} the demo home, {file} and {folder} what a file panel is answered with.
@@ -177,7 +178,9 @@ Limit;Monthly limit;Monthly limit amount=50;Save Limit	vpn-sync limit Tokyo alex
 Oregon	vpn-sync --check Oregon
 Show QR code for living-room-tv	sees Done	menus: vpn-sync show Tokyo living-room-tv --qr
 Activity;24-Hour Report…	vpn-sync report Tokyo --raw
-Switch server|Tokyo;choose:Oregon	vpn-sync --check Oregon
+# (in a window too narrow for the pills, the servers are one menu in the title bar)
+narrow;Switch server|Tokyo;choose:Oregon	vpn-sync --check Oregon
+Manage servers;All Servers Overview…	sees Best Server Now	menus: vpn-sync overview
 Add a VPN or service;Turn Off…;Turn Off	vpn-sync sub Tokyo off
 2 security updates, 1 newer version;Update…;Update	vpn-sync update Tokyo apply xray
 2 security updates, 1 newer version;Install Now…;Install	vpn-sync update Tokyo security	sees 1 newer version

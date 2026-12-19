@@ -1571,7 +1571,7 @@ struct ContentView: View {
         // presented reliably on macOS.
         .sheet(item: serverSheet) { sheet in
             switch sheet {
-            case .servers: ServerListSheet().environmentObject(m)
+            case .servers: ServerListSheet(roomy: width >= 780).environmentObject(m)
             case .addServer: AddServerSheet().environmentObject(m)
             case .edit(let n): EditServerSheet(name: n).environmentObject(m)
             case .install(let n): InstallSheet(name: n).environmentObject(m)
@@ -1738,7 +1738,8 @@ struct ContentView: View {
             .disabled(m.server.isEmpty || m.busy || m.selecting)
     }
 
-    /// Who is online, the server's name (its menu has the other servers and what is done with them) and its address.
+    /// Who is online, the server's name with the button for the list of servers (the servers themselves are in the title
+    /// bar), and its address.
     private var identity: some View {
         HStack(alignment: .center, spacing: 16) {
             SignalOrb(count: m.lastSnapshot == nil ? nil : m.onlineCount, live: m.liveState == .live, size: 66)
@@ -1747,27 +1748,8 @@ struct ContentView: View {
                     if m.servers.isEmpty {
                         Text("No servers yet").font(.system(size: 22, weight: .bold))
                     } else {
-                        Menu {
-                            ForEach(m.servers, id: \.self) { s in
-                                Toggle(s, isOn: Binding(get: { s == m.server }, set: { if $0 { m.selectServer(s) } }))
-                            }
-                            Divider()
-                            Button("All Servers Overview…") { m.showFleet = true }
-                            Button("Add Server…") { m.showAddServer = true }
-                            Button("Manage Servers…") { m.showServers = true }
-                            Divider()
-                            SettingsLink { Text("Settings…") }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text(m.server).font(.system(size: 22, weight: .bold))
-                                    .lineLimit(1).minimumScaleFactor(0.7)
-                                LucideIcon("chevron-down").font(.system(size: 12, weight: .bold)).foregroundStyle(.secondary)
-                            }
-                        }
-                        .fullLabelMenu()
-                        .foregroundStyle(.primary)
-                        .disabled(m.busy)
-                        .help("Switch server")
+                        Text(m.server).font(.system(size: 22, weight: .bold))
+                            .lineLimit(1).minimumScaleFactor(0.7)
                     }
                     Button { m.showServers = true } label: { LucideIcon("server", label: String(localized: "Manage servers")) }
                         .buttonStyle(.borderless)

@@ -11916,16 +11916,6 @@
         }
       }
     },
-    "Manage Servers…": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "管理服务器…"
-          }
-        }
-      }
-    },
     "Manage servers": {
       "localizations": {
         "zh-Hans": {

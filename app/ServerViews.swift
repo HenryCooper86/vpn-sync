@@ -227,6 +227,8 @@ struct FormRow<Content: View>: View {
 
 struct ServerListSheet: View {
     @EnvironmentObject var m: Model
+    /// Whether the window is wide enough for the wider sheet, which has each server's speeds and devices online.
+    var roomy = true
     @Environment(\.dismiss) private var dismiss
     private enum ActiveSheet: Identifiable {
         case add, edit(String), install(String)
@@ -252,6 +254,9 @@ struct ServerListSheet: View {
 
     private func renameProblem(_ old: String) -> String? { serverRenameProblem(old, to: newName, servers: m.servers) }
 
+    /// Whether any server is being watched live: the rows then keep a column for its speeds and devices online.
+    private var anyLive: Bool { roomy && m.servers.contains { m.watchers[$0]?.link == .live } }
+
     /// The server's total speed over the last 15 minutes (all devices; download above the line,
     /// upload below) and how many devices are online, when live monitoring is on.
     @ViewBuilder private func serverActivity(_ name: String) -> some View {
@@ -259,6 +264,7 @@ struct ServerListSheet: View {
             let cutoff = (w.history.last?.time ?? Date()).addingTimeInterval(-900)
             HStack(spacing: 8) {
                 Sparkline(history: w.history.filter { $0.time >= cutoff }, name: name, width: 64, height: 22)
+                    .frame(width: 64, height: 22)      // (it draws nothing in its first seconds: the count keeps its place)
                 Text("\(w.onlineDevices.count) online")
                     .font(.system(.caption, design: .rounded)).monospacedDigit()
                     .foregroundStyle(.secondary)
@@ -309,10 +315,9 @@ struct ServerListSheet: View {
                                     .font(.caption)
                                     .foregroundStyle(renameProblem(name) == nil ? Color.secondary : Color.red)
                             } else {
-                                HStack(spacing: 10) {
+                                HStack(spacing: 6) {
                                     Text(name).font(.system(.body, design: .rounded).weight(.semibold))
-                                        .lineLimit(1).fixedSize()
-                                    serverActivity(name)
+                                        .lineLimit(1).truncationMode(.middle)
                                     UpkeepBadge(server: name, size: 13)
                                 }
                                 Text(info.jump.isEmpty ? "\(info.user)@\(info.address.isEmpty ? "?" : info.address)"
@@ -324,11 +329,13 @@ struct ServerListSheet: View {
                             }
                         }
                         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                        .layoutPriority(-1)      // the buttons keep their width; a long address gives way
+                        .layoutPriority(-1)      // the buttons keep their width; a long name or address gives way
                         if renaming != name {
-                            if name != m.server {
-                                Button("Use") { m.selectServer(name); dismiss() }
-                            }
+                            if anyLive { serverActivity(name).frame(width: 124, alignment: .leading) }
+                            // (the server in use keeps the button's place, so the columns line up)
+                            Button("Use") { m.selectServer(name); dismiss() }
+                                .opacity(name == m.server ? 0 : 1).disabled(name == m.server)
+                                .accessibilityHidden(name == m.server)
                             Button("Rename…") { renaming = name; newName = name; error = nil; nameFocused = true }
                         }
                         Button("Edit…") { sheet = .edit(name) }
@@ -351,12 +358,15 @@ struct ServerListSheet: View {
             if let error { Text(error).font(.callout).foregroundStyle(.red) }
             HStack {
                 Button { sheet = .add } label: { Label("Add Server…", lucide: "plus") }
+                if m.servers.count > 1 {
+                    Button { dismiss(); m.showFleet = true } label: { Label("All Servers Overview…", lucide: "gauge") }
+                }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).glassButton(prominent: true)
             }
         }
         .padding(24)
-        .frame(width: 650)
+        .frame(width: roomy ? 760 : 650)
         .glassSheet()
         .sheet(item: $sheet) { active in
             switch active {

@@ -65,7 +65,7 @@ English | [简体中文](guide.zh-CN.md)
 
 ### Every server at once
 
-**All Servers Overview…** (**Tools**, ⇧⌘A, or the server menu in the window's header) shows each server's
+**All Servers Overview…** (**Tools**, ⇧⌘A, or the button in **Manage servers**) shows each server's
 devices online, speed, CPU and memory, data allowance, and which ports answer from here.
 
 - **Best Server Now** tries them all and offers to switch to the fastest one that isn't blocked. On the iPhone and
@@ -881,8 +881,8 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | People | **People…** | *server* → People | `vpn-sync person` |
 | The connection report, up to 7 days | **24-Hour Report…**, with 24 hours, 3 days or 7 | *server* → Reports | `vpn-sync report --hours N` |
 | Ports, and the cloud's firewall | **Ports** → Change Ports…, Allow Them in the Lightsail (Hetzner, DigitalOcean, Vultr) Firewall | *server* → Ports | `vpn-sync ports` |
-| Dynamic DNS: a name that follows the IP | **Manage Servers…** → Edit… → Dynamic DNS | *server* → Dynamic DNS | `vpn-sync ddns` |
-| Also reach the server over IPv6 | **Manage Servers…** → Edit… → IPv6 | *server* → IPv6 | `vpn-sync ipv6` |
+| Dynamic DNS: a name that follows the IP | **Manage servers** (the button beside the server's name) → Edit… → Dynamic DNS | *server* → Dynamic DNS | `vpn-sync ddns` |
+| Also reach the server over IPv6 | **Manage servers** → Edit… → IPv6 | *server* → IPv6 | `vpn-sync ipv6` |
 | Start, stop, restart a VPN or an add-on's service | the VPN's menu; **Power** | *server* → Services | `vpn-sync service` |
 | Add-ons | **+** next to the VPNs | *server* → Add-ons | `vpn-sync addon` |
 | Subscription address, setup link, one address for several servers | **Subscription Address…** | *device* → Its address, Add it to an address on another server… | `vpn-sync sub` |
@@ -909,14 +909,14 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | The commands themselves | **Tools → Command Reference…** | Every command | `vpn-sync help` |
 | Stop, start, restart the server; static IP; console | **Power** | *server* → Lightsail | `vpn-sync aws`, `reboot` |
 | The same on Hetzner, DigitalOcean or Vultr; its firewall | **Power** and **Ports** | *server* → Cloud | `vpn-sync cloud` |
-| A provider's token, the servers it reaches | **Settings → Cloud**; the list in **Manage Servers…** → Edit… | Cloud tokens | `vpn-sync cloud token`, `cloud list` |
+| A provider's token, the servers it reaches | **Settings → Cloud**; the list in **Manage servers** → Edit… | Cloud tokens | `vpn-sync cloud token`, `cloud list` |
 | Stop a cloud server that nothing uses | **All Servers Overview…** → Idle auto-stop | Idle auto-stop | `vpn-sync idle set`, `idle check`, `idle auto on` |
 | All servers in one list; the best one right now | **Tools → All Servers Overview…** (⇧⌘A), **Best Server Now** | Overview of all servers, Best server right now | `vpn-sync overview`, `vpn-sync best` |
 | Make a server at a provider, with its price first | **Tools → Create Cloud Server…** | Make a server | `vpn-sync cloud regions`, `cloud sizes`, `cloud create` |
 | Check the whole setup | **Tools → Check Setup…** | Doctor | `vpn-sync doctor` |
 | Whether a newer VPN Sync is out, and install it | **Settings → General** and a server's **Upkeep** card, with **Update** and **Release Page**; **Check for new versions** turns it off | Is there a newer version? (**Update** on Android, Windows and Linux) | `vpn-sync version --latest` |
 | What was run | **Tools → Command History…** | History | `vpn-sync history` |
-| Add, edit, set up, rename, remove a server; take VPN Sync off one | **Manage Servers…** (the ⋯ menu: Take VPN Sync Off…) | Add a server…; *server* → Its entry on this Mac | `vpn-sync server` |
+| Add, edit, set up, rename, remove a server; take VPN Sync off one | **Manage servers** (the ⋯ menu: Take VPN Sync Off…) | Add a server…; *server* → Its entry on this Mac | `vpn-sync server` |
 
 Where they differ is in how a thing is shown, not in what can be done:
 
