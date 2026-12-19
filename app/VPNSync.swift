@@ -993,6 +993,8 @@ struct Badge: View {
 struct DeviceRow: View {
     @EnvironmentObject var m: Model
     let device: Device
+    /// A wide list: Pause (or Resume) and Limit as buttons on the row, as on the website's demo.
+    var roomy = false
     @State private var hovering = false
 
     /// "iPhone, OpenVPN Connect 3.7.4" / "TV (guessed from the name)"
@@ -1063,7 +1065,7 @@ struct DeviceRow: View {
                 if let p = m.pauseInfo(device.name) {
                     HStack(spacing: 8) {
                         Text(p.label).font(.caption).foregroundStyle(.orange).lineLimit(1)
-                        if p.reason != "expired" {       // only a later last day brings it back
+                        if p.reason != "expired", !roomy {       // only a later last day brings it back; (roomy: at the right)
                             Button("Resume") { Task { await m.resume(device.name, p) } }
                                 .controlSize(.small).glassButton()
                                 .disabled(m.busy)
@@ -1083,12 +1085,32 @@ struct DeviceRow: View {
                         Label(formatRate(r.up), lucide: "arrow-up", size: 10).foregroundStyle(.secondary)
                     }
                 }
-                .font(.system(size: 11, weight: .medium, design: .rounded))
-                .monospacedDigit()
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .labelStyle(TightLabel())
                 .lineLimit(1)
-                .frame(width: 74, alignment: .trailing)     // the same columns in every row
+                .frame(width: 82, alignment: .trailing)     // the same columns in every row
                 .help("Download and upload speed of this device")
+            }
+            if roomy && !m.selecting {
+                HStack(spacing: 6) {
+                    if let p = m.pauseInfo(device.name) {
+                        if p.reason != "expired" {
+                            Button("Resume") { Task { await m.resume(device.name, p) } }
+                                .buttonStyle(ResumeButtonStyle())
+                                .help(p.reason == "hours" ? "Give \(device.name) internet until its next hours begin" : "Give \(device.name) its internet back")
+                        }
+                    } else {
+                        Button("Pause") { Task { await m.setPaused(device.name, true, server: m.server) } }
+                            .glassButton()
+                            .help("Cut \(device.name)'s internet on every VPN until you resume it")
+                    }
+                    Button("Limit") { m.limitTarget = LimitTarget(server: m.server, device: device.name) }
+                        .glassButton()
+                        .help("A daily or monthly data limit for \(device.name)")
+                }
+                .controlSize(.small)
+                .disabled(m.busy)
+                .frame(width: 128, alignment: .trailing)
             }
             if device.hasQR && !m.selecting {
                 Button { m.qrDevice = device } label: {
@@ -1164,9 +1186,10 @@ struct DeviceRow: View {
                     .accessibilityLabel("More for \(device.name)")
             }
         }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 12)
-        .background(Color.primary.opacity(hovering ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.vertical, 10)
+        .padding(.horizontal, 6)
+        .background(Color.primary.opacity(hovering ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(alignment: .bottom) { Hairline().padding(.horizontal, 6) }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture {
@@ -1418,35 +1441,77 @@ struct ContentView: View {
     }()
     @State private var showDetails = false
     @AppStorage("groupByPerson") private var groupByPerson = false
+    @ObservedObject private var lock = AppLock.shared
+    /// The window's width: what is laid out beside what follows it.
+    @State private var width: CGFloat = 700
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            header
-            if !m.server.isEmpty { ServicesBar() }
-            hints
-            devicesSection
-            DisclosureGroup(isExpanded: $showDetails) {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        Text(m.log.isEmpty ? String(localized: "No output yet.") : m.log)
-                            .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                            .id("log")
+    static let sideWidth: CGFloat = 280
+    /// Activity in a column beside the devices when the window has the room (its own tab stays, with more in it).
+    private var sideActivity: Bool { width >= 980 && tab == .devices && !m.server.isEmpty }
+    /// Pause and Limit on every row when the list is wide enough for them.
+    private var roomyRows: Bool { width - (sideActivity ? Self.sideWidth + 1 : 0) >= 800 }
+
+    /// The window under its title bar: the server, then the tabs and what the chosen one shows, with Activity in a
+    /// column at the right when there is room.
+    private var layout: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Hairline()
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                hints
+            }
+            .padding(.horizontal, 20).padding(.vertical, 16)
+            Hairline()
+            HStack(alignment: .top, spacing: 0) {
+                VStack(alignment: .leading, spacing: 12) {
+                    devicesSection
+                    DisclosureGroup(isExpanded: $showDetails) {
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                Text(m.log.isEmpty ? String(localized: "No output yet.") : m.log)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(10)
+                                    .id("log")
+                            }
+                            .frame(height: 130)
+                            .glassPanel(14)
+                            .onChange(of: m.log) { proxy.scrollTo("log", anchor: .bottom) }
+                        }
+                    } label: {
+                        Text("Command output").font(.system(.callout, design: .rounded).weight(.medium)).foregroundStyle(.secondary)
                     }
-                    .frame(height: 130)
-                    .glassPanel(14)
-                    .onChange(of: m.log) { proxy.scrollTo("log", anchor: .bottom) }
                 }
-            } label: {
-                Text("Command output").font(.system(.callout, design: .rounded).weight(.medium)).foregroundStyle(.secondary)
+                .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 16)
+                if sideActivity {
+                    Hairline(vertical: true)
+                    ActivityView(side: true).frame(width: Self.sideWidth)
+                }
             }
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 8)        // under the window buttons (hidden title bar)
-        .padding(.bottom, 18)
+    }
+
+    @ToolbarContentBuilder private var titleBar: some ToolbarContent {
+        // (not while locked: what's in the title bar isn't under the lock's cover)
+        if !lock.locked {
+            if #available(macOS 26.0, *) {
+                // (macOS 26 puts glass behind toolbar items and packs them at the left: neither here)
+                ToolbarItem(placement: .navigation) { serverPills }.sharedBackgroundVisibility(.hidden)
+                ToolbarSpacer(.flexible)
+                ToolbarItem(placement: .primaryAction) { HStack(spacing: 10) { titleBarActions } }.sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .navigation) { serverPills }
+                ToolbarItem(placement: .primaryAction) { HStack(spacing: 10) { titleBarActions } }
+            }
+        }
+    }
+
+    var body: some View {
+        layout
         .frame(minWidth: 660, minHeight: 720)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .toolbar { titleBar }
         .task {
             // test hook VPNSYNC_TAB: apply again once the window is up (the initial value isn't always used)
             switch ProcessInfo.processInfo.environment["VPNSYNC_TAB"] {
@@ -1610,13 +1675,64 @@ struct ContentView: View {
         return names.count == 1 ? String(localized: "Remove “\(m.fullTitle(names[0]))”?") : String(localized: "Remove \(names.count) devices?")
     }
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 18) {
-            SignalOrb(count: m.lastSnapshot == nil ? nil : m.onlineCount, live: m.liveState == .live)
-            VStack(alignment: .leading, spacing: 4) {
+    /// The servers, in the title bar beside the window's buttons: a pill each while they fit there, else the chosen
+    /// one with the others in its menu. (One server needs neither: its name is right below.)
+    @ViewBuilder private var serverPills: some View {
+        if m.servers.count > 1 {
+            let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+            let need = m.servers.reduce(CGFloat(6)) { $0 + ($1 as NSString).size(withAttributes: [.font: font]).width + 28 }
+            if need <= width - 470 {
+                PillTabs(items: m.servers.map { (id: $0, title: $0) },
+                         selection: Binding(get: { m.server }, set: { if $0 != m.server { m.selectServer($0) } }))
+                    .disabled(m.busy)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Servers")
+            } else {
+                Menu {
+                    ForEach(m.servers, id: \.self) { s in
+                        Toggle(s, isOn: Binding(get: { s == m.server }, set: { if $0 { m.selectServer(s) } }))
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(m.server).lineLimit(1)
+                        LucideIcon("chevron-down").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
+                    }
+                }
+                .pillMenu()
+                .disabled(m.busy)
+                .help("Switch server")
+            }
+        }
+    }
+
+    /// The right of the title bar: Settings, the state of the profiles (press it to sync), Add Device.
+    @ViewBuilder private var titleBarActions: some View {
+        SettingsButton()
+        Button { Task { await m.sync() } } label: {
+            StatusPill(status: m.status, busy: m.busy, interactive: !m.busy && !m.server.isEmpty)
+        }
+        .buttonStyle(.plain)
+        .disabled(m.busy || m.server.isEmpty)
+        .keyboardShortcut("r", modifiers: .command)
+        .help("Updates the profiles for a new IP on the server, then copies every profile to your Desktop and updates OpenVPN Connect.")
+        .accessibilityLabel("Sync Now")
+        .contextMenu {
+            Button("Sync Now") { Task { await m.sync() } }
+            Button("Check") { Task { await m.check() } }
+        }
+        Button { m.showAddDevice = true } label: { Label("Add Device", lucide: "plus").labelStyle(.titleAndIcon).fixedSize() }
+            .glassButton(prominent: true)
+            .disabled(m.server.isEmpty || m.busy || m.selecting)
+    }
+
+    /// Who is online, the server's name (its menu has the other servers and what is done with them) and its address.
+    private var identity: some View {
+        HStack(alignment: .center, spacing: 16) {
+            SignalOrb(count: m.lastSnapshot == nil ? nil : m.onlineCount, live: m.liveState == .live, size: 66)
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     if m.servers.isEmpty {
-                        Text("No servers yet").font(.system(size: 24, weight: .bold, design: .rounded))
+                        Text("No servers yet").font(.system(size: 22, weight: .bold))
                     } else {
                         Menu {
                             ForEach(m.servers, id: \.self) { s in
@@ -1630,7 +1746,7 @@ struct ContentView: View {
                             SettingsLink { Text("Settings…") }
                         } label: {
                             HStack(spacing: 6) {
-                                Text(m.server).font(.system(size: 24, weight: .bold, design: .rounded))
+                                Text(m.server).font(.system(size: 22, weight: .bold))
                                     .lineLimit(1).minimumScaleFactor(0.7)
                                 LucideIcon("chevron-down").font(.system(size: 12, weight: .bold)).foregroundStyle(.secondary)
                             }
@@ -1649,7 +1765,7 @@ struct ContentView: View {
                 }
                 HStack(spacing: 6) {
                     Text(m.serverIP ?? m.lastIP ?? String(localized: "No address yet"))
-                        .font(.system(size: 13, design: .monospaced))
+                        .font(.system(size: 13, weight: .medium, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                     if let ip = m.serverIP ?? m.lastIP {
@@ -1658,31 +1774,30 @@ struct ContentView: View {
                         } label: { LucideIcon("copy", label: String(localized: "Copy IP")).font(.caption) }
                             .buttonStyle(.borderless).foregroundStyle(.secondary).help("Copy IP")
                     }
-                }
-                if let d = m.lastSynced {
-                    Text("Synced \(d.formatted(.relative(presentation: .named)))")
-                        .font(.caption).foregroundStyle(.tertiary)
-                }
-            }
-            Spacer(minLength: 12)
-            HStack(spacing: 10) {
-                SettingsButton()
-                Button { Task { await m.sync() } } label: {
-                    StatusPill(status: m.status, busy: m.busy, interactive: !m.busy && !m.server.isEmpty)
-                }
-                .buttonStyle(.plain)
-                .disabled(m.busy || m.server.isEmpty)
-                .keyboardShortcut("r", modifiers: .command)
-                .help("Updates the profiles for a new IP on the server, then copies every profile to your Desktop and updates OpenVPN Connect.")
-                .accessibilityLabel("Sync Now")
-                .contextMenu {
-                    Button("Sync Now") { Task { await m.sync() } }
-                    Button("Check") { Task { await m.check() } }
+                    if let d = m.lastSynced {
+                        Text("Synced \(d.formatted(.relative(presentation: .named)))")
+                            .font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                            .padding(.leading, 4)
+                    }
                 }
             }
         }
-        .padding(18)
-        .glassPanel(20)
+    }
+
+    /// Flat on the backdrop: the server at the left and, when there's room for them beside it, its VPNs at the right
+    /// (as on the website's demo); in a narrower window they go under it.
+    private var header: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 24) {
+                identity
+                Spacer(minLength: 0)
+                if !m.server.isEmpty { ServicesBar(inline: true) }
+            }
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 0) { identity; Spacer(minLength: 0) }
+                if !m.server.isEmpty { ServicesBar() }
+            }
+        }
     }
 
     /// Asks for an address only when the server can't be found on its own.
@@ -1811,23 +1926,10 @@ struct ContentView: View {
                 } label: {
                     Label("Remove \(m.selection.count)…", lucide: "trash-2").fixedSize()
                 }
-                .tint(.red)
-                .glassButton(prominent: true)
+                .glassButton(prominent: true, danger: true)
                 .disabled(m.selection.isEmpty || m.busy)
             } else {
-                GlassGroup(spacing: 6) {
-                    HStack(spacing: 6) {
-                        // the full label when it fits, otherwise "Add" (never squeezed to "…")
-                        ViewThatFits(in: .horizontal) {
-                            Button { m.showAddDevice = true } label: { Label("Add Device", lucide: "plus").fixedSize() }
-                                .glassButton(prominent: true)
-                            Button { m.showAddDevice = true } label: { Label("Add", lucide: "plus").fixedSize() }
-                                .glassButton(prominent: true)
-                                .help("Add Device")
-                        }
-                        moreMenu
-                    }
-                }
+                moreMenu        // (Add Device is in the title bar)
             }
         }
         .disabled(m.server.isEmpty || (m.busy && !m.selecting))
@@ -1846,12 +1948,11 @@ struct ContentView: View {
     private var devicesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
-                Picker("Section", selection: $tab) {
-                    Text("Devices").tag(MainTab.devices)
-                    Text("Traffic").tag(MainTab.traffic)
-                    Text(m.activityCount == 0 ? "Activity" : "Activity (\(m.activityCount))").tag(MainTab.activity)
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                PillTabs(items: [(id: MainTab.devices, title: String(localized: "Devices")),
+                                 (id: MainTab.traffic, title: String(localized: "Traffic")),
+                                 (id: MainTab.activity, title: m.activityCount == 0 ? String(localized: "Activity") : String(localized: "Activity (\(m.activityCount))"))],
+                         selection: $tab)
+                    .fixedSize()
                 Spacer()
                 LiveToggle()
                 if tab == .devices { deviceToolbar }
@@ -1861,9 +1962,8 @@ struct ContentView: View {
                 TrafficView().frame(maxHeight: .infinity)
             case .activity:
                 ActivityView(tall: true)
-                    .padding(14)
+                    .padding(.top, 6)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .glassPanel(20)
             case .devices:
                 devicesList
             }
@@ -1913,7 +2013,7 @@ struct ContentView: View {
                 .controlSize(.small).glassButton()
                 .help(limitedOnly ? "Show every device on \(m.server)" : "Show only devices with a usage limit or a pause")
             }
-            .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 4)
+            .padding(.horizontal, 6).padding(.top, 4).padding(.bottom, 4)
         }
     }
 
@@ -1924,13 +2024,13 @@ struct ContentView: View {
                 let mine = visibleRows.filter { u.person[$0.name] == p.name }
                 if !mine.isEmpty {
                     PersonHeader(person: p.name)
-                    ForEach(mine) { d in DeviceRow(device: d) }
+                    ForEach(mine) { d in DeviceRow(device: d, roomy: roomyRows) }
                 }
             }
             let others = visibleRows.filter { u.person[$0.name] == nil }
             if !others.isEmpty {
                 PersonHeader(person: nil)
-                ForEach(others) { d in DeviceRow(device: d) }
+                ForEach(others) { d in DeviceRow(device: d, roomy: roomyRows) }
             }
         } else {
             let list = visibleRows
@@ -1939,11 +2039,11 @@ struct ContentView: View {
                 [("pinned", "Pinned", pinned), ("online", "Online", rest.filter { m.isOnline($0.name) }),
                  ("offline", "Offline", rest.filter { !m.isOnline($0.name) })].filter { !$0.2.isEmpty }
             if m.lastSnapshot == nil || groups.count < 2 {
-                ForEach(list) { d in DeviceRow(device: d) }
+                ForEach(list) { d in DeviceRow(device: d, roomy: roomyRows) }
             } else {
                 ForEach(groups, id: \.id) { g in
                     RowsHeader(title: g.title, count: g.rows.count)
-                    ForEach(g.rows) { d in DeviceRow(device: d) }
+                    ForEach(g.rows) { d in DeviceRow(device: d, roomy: roomyRows) }
                 }
             }
         }
@@ -1963,7 +2063,7 @@ struct ContentView: View {
                 Button("Open Folder") { Outside.open(f) }
             }
         } label: { LucideIcon("ellipsis", label: String(localized: "More")) }
-            .menuStyle(.button).menuIndicator(.hidden).glassButton().fixedSize()
+            .pillMenu()
             .help("Add or remove several devices, people, the profiles' folder")
             .accessibilityLabel("More")
     }
@@ -1993,29 +2093,24 @@ struct ContentView: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 140)
                 } else if visibleRows.count <= 7 {
-                    // A short list hugs its rows instead of leaving an empty glass expanse, and
-                    // scrolls when it doesn't fit (a banner above, or a short window).
+                    // A short list hugs its rows, and scrolls when it doesn't fit (a banner above, or a short window).
                     ViewThatFits(in: .vertical) {
-                        VStack(spacing: 2) { deviceRows }
-                            .padding(6)
+                        VStack(spacing: 0) { deviceRows }
                         ScrollView {
-                            VStack(spacing: 2) { deviceRows }
-                                .padding(6)
+                            VStack(spacing: 0) { deviceRows }
                         }
                         .scrollFade()
                         .frame(maxHeight: .infinity)
                     }
                 } else {
                     ScrollView {
-                        LazyVStack(spacing: 2) { deviceRows }
-                        .padding(6)
+                        LazyVStack(spacing: 0) { deviceRows }
                     }
                     .scrollFade()
                     .frame(maxHeight: .infinity)
                 }
             }
         }
-        .glassPanel(20)
     }
 }
 
@@ -2025,11 +2120,11 @@ struct RowsHeader: View {
     let count: Int
     var body: some View {
         HStack(spacing: 6) {
-            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-            Text(verbatim: "\(count)").font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
-            VStack { Divider().opacity(0.5) }
+            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+            Text(verbatim: "\(count)").font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.secondary)
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 2)
+        .padding(.horizontal, 6).padding(.top, 14).padding(.bottom, 2)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -2093,7 +2188,8 @@ struct VPNSyncApp: App {
             Themed { ContentView().environmentObject(model).modifier(SettingsOpener()).lockGate() }
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 700, height: 780)
+        .windowToolbarStyle(.unified(showsTitle: false))
+        .defaultSize(width: 1100, height: 780)
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(after: .appSettings) { LockNowButton() }

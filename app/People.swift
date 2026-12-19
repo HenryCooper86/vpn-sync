@@ -63,7 +63,7 @@ struct PersonHeader: View {
                 .accessibilityLabel("More for \(person)")
             }
         }
-        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 2)
+        .padding(.horizontal, 6).padding(.top, 14).padding(.bottom, 2)
         .accessibilityAddTraits(.isHeader)
     }
 }

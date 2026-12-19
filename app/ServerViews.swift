@@ -291,7 +291,7 @@ struct ServerListSheet: View {
                     let info = ServerInfo(name: name)
                     HStack(spacing: 10) {
                         LucideIcon(name == m.server ? "circle-check" : "server", size: 16)
-                            .foregroundStyle(name == m.server ? Color.accentColor : .secondary)
+                            .foregroundStyle(name == m.server ? Color.brandInk : .secondary)
                             .frame(width: 20)
                         VStack(alignment: .leading, spacing: 2) {
                             if renaming == name {

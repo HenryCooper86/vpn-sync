@@ -3703,6 +3703,16 @@
         }
       }
     },
+    "A daily or monthly data limit for %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为 %@ 设置每日或每月流量限额"
+          }
+        }
+      }
+    },
     "A device belongs to one person; choosing someone else's device moves it.": {
       "localizations": {
         "zh-Hans": {
@@ -5210,12 +5220,12 @@
         }
       }
     },
-    "Automatic follows your Mac's light or dark setting. Buttons use your macOS accent colour.": {
+    "Automatic follows your Mac's light or dark setting.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“自动”跟随 Mac 的浅色或深色设置。按钮使用你的 macOS 强调色。"
+            "value": "“自动”跟随 Mac 的浅色或深色设置。"
           }
         }
       }
@@ -7490,6 +7500,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "自定义脚本"
+          }
+        }
+      }
+    },
+    "Cut %@'s internet on every VPN until you resume it": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在每个 VPN 上断开 %@ 的网络，直到你恢复为止"
           }
         }
       }
@@ -11349,6 +11369,16 @@
         }
       }
     },
+    "Limit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "限额"
+          }
+        }
+      }
+    },
     "Limit for %@": {
       "localizations": {
         "zh-Hans": {
@@ -14639,6 +14669,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "路径"
+          }
+        }
+      }
+    },
+    "Pause": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停"
           }
         }
       }
