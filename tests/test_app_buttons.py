@@ -97,12 +97,30 @@ def press(binary, home, steps, wait=300, expected=()):
         while time.time() < until and p.poll() is None and "\nDONE\n" not in "\n" + open(home + "/app.err").read(): time.sleep(0.3)
         left = p.poll()        # (None unless it left by itself: Quit)
         # (one that stopped answering part-way is asked where it is: what its main thread is in, for the lines of a failure)
+        where = None
         if left is None and "\nDONE\n" not in "\n" + open(home + "/app.err").read():
             try:
                 graph = subprocess.run(["/usr/bin/sample", str(p.pid), "2", "-mayDie"], capture_output=True, text=True, timeout=60).stdout
-                main = graph[graph.find("Call graph:"):].split("\n")[1:140]
-                with open(home + "/app.err", "a") as f: f.write("\nSTUCK\t" + " < ".join(re.sub(r"^[ +!:|]*\d+ +| +\(in [^)]*\).*$", "", l) for l in main if l.strip())[:9000] + "\n")
-            except Exception as e: pass
+                # (the main thread's calls, each line with how many of the samples were in it: the path most of them were in is followed down)
+                main = graph[graph.find("Call graph:"):].split("\n")[1:]
+                main = main[:next((i for i, l in enumerate(main) if i and re.match(r"^ +\d+ Thread_", l)), len(main))]
+                path, depth = [], -1
+                for l in main:
+                    at = re.match(r"^([ +!:|]*)(\d+) +(.*?)(?: +\(in [^)]*\).*)?$", l)
+                    if not at: continue
+                    d, n, name = len(at.group(1)), int(at.group(2)), at.group(3)
+                    if d > depth: path.append((d, n, name)); depth = d          # (the first child is the one most samples were in)
+                    else: break
+                names = [x[2] for x in path]
+                # (the kinds of layout it is inside, outermost first, and the innermost calls: SwiftUI's own calls between them are left out)
+                kinds = [k for l in names for k in re.findall(r"in conformance (\w+)|(StackLayout)\.UnmanagedImplementation\.placeChildren\(|(SizeFitting)LayoutComputer\.Engine\.sizeThatFits|(prioritize)\(|(Lazy\w+|ScrollView\w*|Toolbar\w*|GeometryReader\w*)", l) for k in k if k]
+                short = []
+                for k in kinds:
+                    if short and short[-1][0] == k: short[-1][1] += 1
+                    else: short.append([k, 1])
+                where = "%d calls deep, in %d of %d samples at the end: %s; innermost: %s" % (len(path), path[-1][1] if path else 0, path[0][1] if path else 0,
+                    " > ".join(k if n == 1 else "%s x%d" % (k, n) for k, n in short)[:5000], " < ".join(names[-14:])[:2500])
+            except Exception as e: where = "(not found: %r)" % (e,)
         # (what the last press started may still be on its way: a command after the one before it has ended)
         until = time.time() + 180
         while left is None and time.time() < until and not expected_all(home, expected): time.sleep(0.5)
@@ -112,9 +130,10 @@ def press(binary, home, steps, wait=300, expected=()):
         try: os.killpg(p.pid, signal.SIGTERM)
         except ProcessLookupError: pass
         p.wait(); err.close()
-    said = [l.split("\t") for l in open(home + "/app.err").read().split("\n") if re.match(r"(CONTROLS|ITEMS|PRESSED|CHOSEN|TYPED|NOCONTROL|NOITEM|NOFIELD|NOMENU|COPIED|OPENED|SHOWN|SHARED|CHOSE|ASKED|UPDATING|LOG|STUCK|DONE)(\t|$)", l)]
+    said = [l.split("\t") for l in open(home + "/app.err").read().split("\n") if re.match(r"(CONTROLS|ITEMS|PRESSED|CHOSEN|TYPED|NOCONTROL|NOITEM|NOFIELD|NOMENU|COPIED|OPENED|SHOWN|SHARED|CHOSE|ASKED|UPDATING|LOG|STUCK|TRACE|DONE)(\t|$)", l)]
     asked = open(home + "/asked.log").read().split("\n")[:-1] if os.path.exists(home + "/asked.log") else []
     if left is not None: said.append(["LEFT", str(left)])
+    if where: said.append(["STUCK", where])
     return said, asked
 
 
@@ -278,6 +297,7 @@ def run(args):
             if ["DONE"] not in said and not leaves:
                 wrong.append("the app didn't get through the steps")
                 wrong += ["its main thread was in: " + x[1] for x in said if x[0] == "STUCK" and len(x) > 1]
+                wrong += ["and: " + "; ".join(" ".join(x[1:]) for x in said if x[0] == "TRACE")[-1500:]] if any(x[0] == "TRACE" for x in said) else []
                 wrong.append("it did: " + "; ".join(" ".join(s)[:300] for s in said if s[0] in ("PRESSED", "CHOSEN", "TYPED", "ITEMS")))
             # what its window shows of a command is what the command printed, to the letter
             for line, text in shown(said).items():

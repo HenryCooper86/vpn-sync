@@ -1462,31 +1462,36 @@ struct ContentView: View {
             }
             .padding(.horizontal, 20).padding(.vertical, 16)
             Hairline()
-            HStack(alignment: .top, spacing: 0) {
-                VStack(alignment: .leading, spacing: 12) {
-                    devicesSection
-                    DisclosureGroup(isExpanded: $showDetails) {
-                        ScrollViewReader { proxy in
-                            ScrollView {
-                                Text(m.log.isEmpty ? String(localized: "No output yet.") : m.log)
-                                    .font(.system(.caption, design: .monospaced))
-                                    .textSelection(.enabled)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(10)
-                                    .id("log")
-                            }
-                            .frame(height: 130)
-                            .glassPanel(14)
-                            .onChange(of: m.log) { proxy.scrollTo("log", anchor: .bottom) }
+            // (the Activity column is laid over room kept for it at the right, not a stack's second child: a stack measures each
+            // child several times to share its width out, which the list with its own stacks inside is slow to answer)
+            VStack(alignment: .leading, spacing: 12) {
+                devicesSection
+                DisclosureGroup(isExpanded: $showDetails) {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            Text(m.log.isEmpty ? String(localized: "No output yet.") : m.log)
+                                .font(.system(.caption, design: .monospaced))
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(10)
+                                .id("log")
                         }
-                    } label: {
-                        Text("Command output").font(.system(.callout, design: .rounded).weight(.medium)).foregroundStyle(.secondary)
+                        .frame(height: 130)
+                        .glassPanel(14)
+                        .onChange(of: m.log) { proxy.scrollTo("log", anchor: .bottom) }
                     }
+                } label: {
+                    Text("Command output").font(.system(.callout, design: .rounded).weight(.medium)).foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 16)
+            }
+            .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 16)
+            .padding(.trailing, sideActivity ? Self.sideWidth + 1 : 0)
+            .overlay(alignment: .trailing) {
                 if sideActivity {
-                    Hairline(vertical: true)
-                    ActivityView(side: true).frame(width: Self.sideWidth)
+                    HStack(spacing: 0) {
+                        Hairline(vertical: true)
+                        ActivityView(side: true).frame(width: Self.sideWidth)
+                    }
                 }
             }
         }
@@ -1512,7 +1517,7 @@ struct ContentView: View {
     private var windowWithSheets: some View {
         layout
         .frame(minWidth: 660, minHeight: 720)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0; LayoutTrace.width($0) }
         .toolbar { titleBar }
         .task {
             // test hook VPNSYNC_TAB: apply again once the window is up (the initial value isn't always used)
@@ -1544,6 +1549,7 @@ struct ContentView: View {
     }
 
     var body: some View {
+        let _ = LayoutTrace.body()
         windowWithSheets
         .background(Color.clear.alert("Replace the keys of “\(m.confirmRekey.map(m.fullTitle) ?? "")”?", isPresented: Binding(
             get: { m.confirmRekey != nil }, set: { if !$0 { m.confirmRekey = nil } }), presenting: m.confirmRekey) { n in
@@ -2209,3 +2215,22 @@ struct VPNSyncApp: App {
         .menuBarExtraStyle(.window)
     }
 }
+
+/// For the button test, when the app stops answering there (tests/test_app_buttons.py prints these with the failure): how often
+/// the window's layout is worked out again and what width it is told, so a layout that goes round in circles shows.
+enum LayoutTrace {
+    nonisolated(unsafe) private static var bodies = 0, widths = 0
+    static func body() {
+        #if UI_TEST_HOOKS
+        bodies += 1
+        if bodies % 50 == 0 { fputs("TRACE\tthe window's layout made \(bodies) times\n", stderr) }
+        #endif
+    }
+    static func width(_ w: CGFloat) {
+        #if UI_TEST_HOOKS
+        widths += 1
+        if widths <= 12 || widths % 50 == 0 { fputs("TRACE\twidth \(Int(w)), told \(widths) times; screen \(Int(NSScreen.main?.frame.width ?? 0))x\(Int(NSScreen.main?.frame.height ?? 0))\n", stderr) }
+        #endif
+    }
+}
+
