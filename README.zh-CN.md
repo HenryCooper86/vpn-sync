@@ -45,6 +45,8 @@
 
 ## 截图
 
+所有应用的外观一致，有深色（这里的 Mac 截图）和浅色：Mac、iPhone 和 iPad、Android、Windows 和 Linux。
+
 <table>
   <tr>
     <td width="50%"><img src="docs/images/zh/mac-devices.png" alt="设备"></td>
