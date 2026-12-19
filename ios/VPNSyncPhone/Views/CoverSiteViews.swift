@@ -33,17 +33,21 @@ struct CoverSiteSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    if loading {
-                        HStack(spacing: 8) { ProgressView(); Text("Trying sites from \(server)…").foregroundStyle(.secondary) }
+                Group {
+                    Section {
+                        if loading {
+                            HStack(spacing: 8) { ProgressView(); Text("Trying sites from \(server)…").foregroundStyle(.secondary) }
+                        }
+                        if let result { ForEach(result.sites) { row($0) } }
+                        if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+                        if let done { Text(done).font(.footnote).foregroundStyle(.green) }
+                    } footer: {
+                        Text("Reality looks like a visit to the site it's set to. These were tried from \(server) just now: a good one answers with TLS 1.3 and HTTP/2, and quickly. The fastest is usually best.")
                     }
-                    if let result { ForEach(result.sites) { row($0) } }
-                    if let error { Text(error).font(.footnote).foregroundStyle(.red) }
-                    if let done { Text(done).font(.footnote).foregroundStyle(.green) }
-                } footer: {
-                    Text("Reality looks like a visit to the site it's set to. These were tried from \(server) just now: a good one answers with TLS 1.3 and HTTP/2, and quickly. The fastest is usually best.")
                 }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle("Reality's Cover Site")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(changing) } }

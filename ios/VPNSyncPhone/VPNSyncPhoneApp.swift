@@ -207,7 +207,7 @@ struct LockView: View {
                 .foregroundStyle(.primary)
             if store.locked {
                 Text("VPN Sync is locked").font(.title3.weight(.semibold))
-                Button("Unlock") { store.unlock() }.buttonStyle(.borderedProminent)
+                Button("Unlock") { store.unlock() }.buttonStyle(MainButtonStyle())
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

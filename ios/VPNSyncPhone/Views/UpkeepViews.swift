@@ -198,29 +198,33 @@ struct NetworksSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                if let h = extras.networks {
-                    if h.rows.isEmpty { Text("No connections in the last 7 days.").foregroundStyle(.secondary) }
-                    ForEach(h.networks, id: \.name) { n in
-                        Section {
-                            ForEach(n.rows) { row($0) }
-                            if let a = h.advice(n.name) { Text(a).font(.footnote).foregroundStyle(.secondary) }
-                        } header: {
-                            HStack {
-                                Text(verbatim: n.name).monospacedDigit()
-                                if n.name == extras.here { Text("This network").foregroundStyle(Color.accentColor) }
+                Group {
+                    if let h = extras.networks {
+                        if h.rows.isEmpty { Text("No connections in the last 7 days.").foregroundStyle(.secondary) }
+                        ForEach(h.networks, id: \.name) { n in
+                            Section {
+                                ForEach(n.rows) { row($0) }
+                                if let a = h.advice(n.name) { Text(a).font(.footnote).foregroundStyle(.secondary) }
+                            } header: {
+                                HStack {
+                                    Text(verbatim: n.name).monospacedDigit()
+                                    if n.name == extras.here { Text("This network").foregroundStyle(Color.accentColor) }
+                                }
                             }
+                            .textCase(nil)
                         }
-                        .textCase(nil)
+                    } else if let e = extras.networksNote {
+                        Text(e).foregroundStyle(.secondary)
+                    } else {
+                        HStack { ProgressView(); Text("Reading…").foregroundStyle(.secondary) }
                     }
-                } else if let e = extras.networksNote {
-                    Text(e).foregroundStyle(.secondary)
-                } else {
-                    HStack { ProgressView(); Text("Reading…").foregroundStyle(.secondary) }
+                    if extras.networks != nil {
+                        Section {} footer: { Text("The networks devices connected from in the last 7 days, with all devices counted together. Cut: it went silent within 5 minutes of connecting. Of the add-on VPNs, only AmneziaWG is recorded.") }
+                    }
                 }
-                if extras.networks != nil {
-                    Section {} footer: { Text("The networks devices connected from in the last 7 days, with all devices counted together. Cut: it went silent within 5 minutes of connecting. Of the add-on VPNs, only AmneziaWG is recorded.") }
-                }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle("Networks")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

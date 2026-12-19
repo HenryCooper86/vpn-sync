@@ -66,51 +66,55 @@ struct ServerReportSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Picker("Range", selection: $hours) {
-                        Text("24 hours").tag(24)
-                        Text("3 days").tag(72)
-                        Text("7 days").tag(168)
+                Group {
+                    Section {
+                        Picker("Range", selection: $hours) {
+                            Text("24 hours").tag(24)
+                            Text("3 days").tag(72)
+                            Text("7 days").tag(168)
+                        }
+                        .pickerStyle(.segmented)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                }
-                if let r = loader.report {
-                    Section("Devices") {
-                        ForEach(r.devices) { d in
-                            NavigationLink { DeviceReportView(server: server, name: d.name, loader: loader) } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack { Text(live.title(d.name)).font(.body.weight(.medium)); Spacer(); VerdictBadge(verdict: d.verdict) }
-                                    ReportTimeline(segments: d.segments, blocked: [], from: r.from, to: r.now, height: 10)
-                                    Text(d.summary).font(.caption).foregroundStyle(.secondary)
+                    if let r = loader.report {
+                        Section("Devices") {
+                            ForEach(r.devices) { d in
+                                NavigationLink { DeviceReportView(server: server, name: d.name, loader: loader) } label: {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        HStack { Text(live.title(d.name)).font(.body.weight(.medium)); Spacer(); VerdictBadge(verdict: d.verdict) }
+                                        ReportTimeline(segments: d.segments, blocked: [], from: r.from, to: r.now, height: 10)
+                                        Text(d.summary).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    .padding(.vertical, 2)
+                                    .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                                 }
-                                .padding(.vertical, 2)
-                                .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                             }
                         }
-                    }
-                    Section("What happened") {
-                        if r.issues.isEmpty { Text("Nothing unusual.").foregroundStyle(.secondary) }
-                        ForEach(r.issues) { IssueRow(issue: $0) }
-                    }
-                    ReachSection(blocked: ReachLog.blocked(loader.checks), checks: loader.checks.count)
-                    Section("Services") {
-                        ForEach(r.services) { s in
-                            HStack {
-                                StatusDot(color: s.state == "active" ? Palette.online : s.state == "unknown" ? .secondary : .red, on: s.state == "active")
-                                Text(portLabel(s.id))
-                                Spacer()
-                                Text(s.text).font(.caption).foregroundStyle(.secondary)
+                        Section("What happened") {
+                            if r.issues.isEmpty { Text("Nothing unusual.").foregroundStyle(.secondary) }
+                            ForEach(r.issues) { IssueRow(issue: $0) }
+                        }
+                        ReachSection(blocked: ReachLog.blocked(loader.checks), checks: loader.checks.count)
+                        Section("Services") {
+                            ForEach(r.services) { s in
+                                HStack {
+                                    StatusDot(color: s.state == "active" ? Palette.online : s.state == "unknown" ? .secondary : .red, on: s.state == "active")
+                                    Text(portLabel(s.id))
+                                    Spacer()
+                                    Text(s.text).font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                         }
+                    } else if let e = loader.error {
+                        Text(e).foregroundStyle(.secondary)
+                    } else {
+                        HStack { ProgressView(); Text("Reading \(server)'s last 24 hours…").foregroundStyle(.secondary) }
                     }
-                } else if let e = loader.error {
-                    Text(e).foregroundStyle(.secondary)
-                } else {
-                    HStack { ProgressView(); Text("Reading \(server)'s last 24 hours…").foregroundStyle(.secondary) }
                 }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -135,55 +139,59 @@ struct DeviceReportView: View {
 
     var body: some View {
         List {
-            if let r = loader.report, let d = r.devices.first(where: { $0.name == name }) {
-                let blocked = ReachLog.blocked(loader.checks).filter { d.vpns.isEmpty || d.vpns.contains($0.vpn) }
-                Section {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack { VerdictBadge(verdict: d.verdict); Spacer() }
-                        ReportTimeline(segments: d.segments, blocked: blocked, from: r.from, to: r.now, height: 20)
-                        ReportAxis(from: r.from, to: r.now)
-                        Text(d.summary).font(.subheadline)
+            Group {
+                if let r = loader.report, let d = r.devices.first(where: { $0.name == name }) {
+                    let blocked = ReachLog.blocked(loader.checks).filter { d.vpns.isEmpty || d.vpns.contains($0.vpn) }
+                    Section {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack { VerdictBadge(verdict: d.verdict); Spacer() }
+                            ReportTimeline(segments: d.segments, blocked: blocked, from: r.from, to: r.now, height: 20)
+                            ReportAxis(from: r.from, to: r.now)
+                            Text(d.summary).font(.subheadline)
+                        }
+                        .padding(.vertical, 4)
+                        if d.longestOffline > 0 { LabeledContent("Longest offline", value: reportSpan(d.longestOffline)) }
+                        if d.interruptions > 0 { LabeledContent("Interruptions", value: "\(d.interruptions)") }
+                        if d.networks > 0 { LabeledContent("Networks used", value: "\(d.networks)") }
                     }
-                    .padding(.vertical, 4)
-                    if d.longestOffline > 0 { LabeledContent("Longest offline", value: reportSpan(d.longestOffline)) }
-                    if d.interruptions > 0 { LabeledContent("Interruptions", value: "\(d.interruptions)") }
-                    if d.networks > 0 { LabeledContent("Networks used", value: "\(d.networks)") }
-                }
-                if !d.reasons.isEmpty {
-                    Section("Why it dropped") {
-                        ForEach(d.reasons, id: \.code) { x in LabeledContent(reportReason(x.code), value: "\(x.count)") }
-                    }
-                }
-                Section("What happened") {
-                    let issues = d.issues + r.serverIssues(for: d)
-                    if issues.isEmpty { Text("Nothing unusual.").foregroundStyle(.secondary) }
-                    ForEach(issues) { IssueRow(issue: $0) }
-                }
-                ReachSection(blocked: blocked, checks: loader.checks.count)
-                Section {
-                    if d.segments.isEmpty { Text("None in this time.").foregroundStyle(.secondary) }
-                    ForEach(d.segments.reversed()) { s in
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text(s.times).monospacedDigit()
-                                Spacer()
-                                Text(portLabel(s.vpn)).foregroundStyle(.secondary)
-                            }
-                            .font(.subheadline)
-                            Text(verbatim: "\(reportSpan(s.end.timeIntervalSince(s.start)))\(clauseSep)\(s.ending)").font(.caption).foregroundStyle(.secondary)
+                    if !d.reasons.isEmpty {
+                        Section("Why it dropped") {
+                            ForEach(d.reasons, id: \.code) { x in LabeledContent(reportReason(x.code), value: "\(x.count)") }
                         }
                     }
-                } header: { Text("Connections") } footer: {
-                    Text("A WireGuard or AmneziaWG device counts as connected until 3 minutes after its last handshake, and neither gives a reason when it stops. Reality only shows while it's in use. The other add-on VPNs aren't recorded.")
+                    Section("What happened") {
+                        let issues = d.issues + r.serverIssues(for: d)
+                        if issues.isEmpty { Text("Nothing unusual.").foregroundStyle(.secondary) }
+                        ForEach(issues) { IssueRow(issue: $0) }
+                    }
+                    ReachSection(blocked: blocked, checks: loader.checks.count)
+                    Section {
+                        if d.segments.isEmpty { Text("None in this time.").foregroundStyle(.secondary) }
+                        ForEach(d.segments.reversed()) { s in
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack {
+                                    Text(s.times).monospacedDigit()
+                                    Spacer()
+                                    Text(portLabel(s.vpn)).foregroundStyle(.secondary)
+                                }
+                                .font(.subheadline)
+                                Text(verbatim: "\(reportSpan(s.end.timeIntervalSince(s.start)))\(clauseSep)\(s.ending)").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    } header: { Text("Connections") } footer: {
+                        Text("A WireGuard or AmneziaWG device counts as connected until 3 minutes after its last handshake, and neither gives a reason when it stops. Reality only shows while it's in use. The other add-on VPNs aren't recorded.")
+                    }
+                } else if let e = loader.error {
+                    Text(e).foregroundStyle(.secondary)
+                } else if loader.report != nil {
+                    Text("\(name) has no record yet.").foregroundStyle(.secondary)
+                } else {
+                    HStack { ProgressView(); Text("Reading \(server)'s last 24 hours…").foregroundStyle(.secondary) }
                 }
-            } else if let e = loader.error {
-                Text(e).foregroundStyle(.secondary)
-            } else if loader.report != nil {
-                Text("\(name) has no record yet.").foregroundStyle(.secondary)
-            } else {
-                HStack { ProgressView(); Text("Reading \(server)'s last 24 hours…").foregroundStyle(.secondary) }
             }
+            .listRowBackground(Dusk.panel)
         }
+        .duskList()
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

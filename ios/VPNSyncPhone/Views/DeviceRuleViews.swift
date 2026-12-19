@@ -51,14 +51,18 @@ struct DeviceRuleSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                switch rule {
-                case .label: labelForm
-                case .person: personForm
-                case .cap: capForm
-                case .hours: hoursForm
+                Group {
+                    switch rule {
+                    case .label: labelForm
+                    case .person: personForm
+                    case .cap: capForm
+                    case .hours: hoursForm
+                    }
+                    if let error { Text(error).foregroundStyle(.red) }
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .navigationTitle(heading)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

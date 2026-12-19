@@ -147,9 +147,11 @@ import replaces servers with the same name.
 
 ## Look
 
-Native iOS: NavigationStack on the iPhone, a NavigationSplitView on the iPad, lists of glass cards, SF Symbols, Swift Charts, the system
-accent colour, light and dark. Liquid Glass (`glassEffect`) on iOS 26, material fallback on
-iOS 17–18.
+Native iOS: NavigationStack on the iPhone, a NavigationSplitView on the iPad, SF Symbols, Swift Charts, light and dark.
+The look is the Mac app's (`Views/Style.swift`): a dusk backdrop from indigo to violet (a pale version on Light), flat
+cards with a hairline edge, pills, the purple accent in place of the system's, purple capsules for main buttons, and
+each device's avatar in the colour the Mac gives it. The bars and their buttons stay the system's (Liquid Glass on
+iOS 26).
 
 ## iPad
 

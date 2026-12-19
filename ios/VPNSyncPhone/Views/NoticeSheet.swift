@@ -22,37 +22,41 @@ struct NoticeSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if was != nil {
-                    Section {
-                        TextField("Message", text: $text, axis: .vertical).lineLimit(3...10)
-                    } header: { Text("Message on \(server)'s Pages").textCase(nil) } footer: {
-                        if clean.count > PageNotice.longest { Text("Up to \(PageNotice.longest) characters; this is \(clean.count).").foregroundStyle(.red) }
-                        else { Text(PageNotice.about) }
-                    }
-                    Section {
-                        Picker("Show it", selection: $days) {
-                            Text("until I remove it").tag(0); Text("for a day").tag(1); Text("for 3 days").tag(3); Text("for a week").tag(7); Text("for 30 days").tag(30)
+                Group {
+                    if was != nil {
+                        Section {
+                            TextField("Message", text: $text, axis: .vertical).lineLimit(3...10)
+                        } header: { Text("Message on \(server)'s Pages").textCase(nil) } footer: {
+                            if clean.count > PageNotice.longest { Text("Up to \(PageNotice.longest) characters; this is \(clean.count).").foregroundStyle(.red) }
+                            else { Text(PageNotice.about) }
                         }
-                    } footer: {
-                        if let u = was?.until { Text("(now until \(u.formatted(date: .abbreviated, time: .shortened)))") }
+                        Section {
+                            Picker("Show it", selection: $days) {
+                                Text("until I remove it").tag(0); Text("for a day").tag(1); Text("for 3 days").tag(3); Text("for a week").tag(7); Text("for 30 days").tag(30)
+                            }
+                        } footer: {
+                            if let u = was?.until { Text("(now until \(u.formatted(date: .abbreviated, time: .shortened)))") }
+                        }
+                        Section {
+                            TextField("https://t.me/you or you@example.com", text: $contact)
+                                .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .accessibilityLabel("Contact")
+                        } header: { Text("Where they can ask you") } footer: {
+                            Text(contactAddress != nil ? "A link at the foot of every page. Leave it empty for none." : "A web address (https://) or a mail address.")
+                                .foregroundStyle(contactAddress != nil ? Color.secondary : .red)
+                        }
+                        if was?.text.isEmpty == false {
+                            Button("Remove Message", role: .destructive) { save(text: "", contact: nil) }
+                        }
+                    } else if error == nil {
+                        HStack(spacing: 10) { ProgressView(); Text("Reading…").foregroundStyle(.secondary) }
                     }
-                    Section {
-                        TextField("https://t.me/you or you@example.com", text: $contact)
-                            .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .accessibilityLabel("Contact")
-                    } header: { Text("Where they can ask you") } footer: {
-                        Text(contactAddress != nil ? "A link at the foot of every page. Leave it empty for none." : "A web address (https://) or a mail address.")
-                            .foregroundStyle(contactAddress != nil ? Color.secondary : .red)
-                    }
-                    if was?.text.isEmpty == false {
-                        Button("Remove Message", role: .destructive) { save(text: "", contact: nil) }
-                    }
-                } else if error == nil {
-                    HStack(spacing: 10) { ProgressView(); Text("Reading…").foregroundStyle(.secondary) }
+                    if working { HStack(spacing: 10) { ProgressView(); Text("Saving the message…").foregroundStyle(.secondary) } }
+                    if let error { Text(error).foregroundStyle(.red) }
                 }
-                if working { HStack(spacing: 10) { ProgressView(); Text("Saving the message…").foregroundStyle(.secondary) } }
-                if let error { Text(error).foregroundStyle(.red) }
+                .listRowBackground(Dusk.panel)
             }
+            .duskList()
             .disabled(working)
             .navigationTitle("Message")             // (all of it doesn't fit between the buttons)
             .navigationBarTitleDisplayMode(.inline)
