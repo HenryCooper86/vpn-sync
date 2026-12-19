@@ -47,6 +47,9 @@ Every feature in detail: **[the guide](docs/guide.md)**. How it works inside, fr
 
 ## Screenshots
 
+Every app has the same look, in Dark (shown here on the Mac) and Light: on the Mac, iPhone and iPad, Android,
+Windows and Linux.
+
 <table>
   <tr>
     <td width="50%"><img src="docs/images/mac-devices.png" alt="Devices"></td>

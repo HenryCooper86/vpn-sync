@@ -11,13 +11,15 @@ English | [简体中文](guide.zh-CN.md)
 
 ## See
 
-- **All servers:** switch between them, or see all of them in the menu bar. A server behind a
+- **All servers:** switch between them (on the Mac they are in the window's title bar: a pill each, or one menu
+  when the window is narrow), or see all of them in the menu bar. A server behind a
   firewall is reached through another one over a private network. The menu bar panel wraps its port chips onto
   more lines when a server has many, and lists this Mac's own VPNs from System Settings with a button to connect
   them. To see every server side by side, see [Every server at once](#every-server-at-once).
 - **Live view:** who's connected, on which VPN, from which country and port, since when and how
   fast, with a log and a notification for each connect (and each disconnect, if you turn those on in
-  [Settings](#settings)).
+  [Settings](#settings)). In a wide Mac window the log is a column at the right of the devices; in a narrower
+  one it is the **Activity** tab.
 - **Traffic:** speed over time, data per device and protocol, and the server's traffic per day.
   - The data circle shows **Today**, **Month** or **Live**. A slice named **Other** appears when the server's
     network card moved clearly more than the VPNs counted: the server's own updates, other services, add-ons
@@ -89,7 +91,8 @@ devices online, speed, CPU and memory, data allowance, and which ports answer fr
 - **Devices:** add or remove one or many, on every VPN at once. Names are checked first.
 - **Usage limits:** a daily or monthly limit per device that alerts at 80% and 100%, or also pauses
   it. Pause by hand too: the device stays connected, and nothing is revoked. A pause can end by itself when the
-  next month begins (`vpn-sync pause <server> <device> --until-next-month`).
+  next month begins (`vpn-sync pause <server> <device> --until-next-month`). On the Mac a wide window has
+  **Pause** and **Limit** on each device's row; both are in the device's ⋯ menu at any width.
 - **Overage guard** (in the data allowance card, or `vpn-sync guard <server> on`; off by default): at 95% of the
   provider's monthly allowance it pauses every device you haven't pinned, until the next month starts. The server does
   this by itself, also while the Mac is off: it counts what goes through its own network interface, and the Mac passes
@@ -168,7 +171,7 @@ firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes 
 
 - **Files:** `.ovpn` and WireGuard `.conf` with a QR code. Reality and add-on VPNs give a link and a
   QR code. They land in `~/Desktop/<server>-<ip>/`.
-- **Sync and Check:** the window's header has one status button. It says **Up to date**, **Sync needed** or the
+- **Sync and Check:** the window's title bar has one status button. It says **Up to date**, **Sync needed** or the
   like, and syncs when you click it (⌘R). **Check** compares the server's profiles with your copies and lists what
   a sync would change; it is in the button's right-click menu and in **Tools → Check** (⇧⌘R).
 - **A new IP:** the server rewrites its own profiles at boot and every 15 minutes. The Mac pulls
@@ -590,6 +593,10 @@ before an install or a port change. A field
 there says which country an address is in. Both apps are in English and Simplified Chinese. To choose one: on the Mac,
 **Settings → Appearance → Language**; on the iPhone, **Settings → Language**.
 
+**Appearance** is Automatic, Light or Dark. Dark is a dusk backdrop from indigo to violet, Light a pale version of
+it; purple is the accent in both, and every app has the same look: the Mac, the iPhone and iPad, Android, Windows
+and Linux. Automatic follows the system.
+
 **Lock VPN Sync** (**Settings → General**, off until you turn it on): VPN Sync then asks for Touch ID, an Apple Watch
 or the Mac's password when it opens, after the Mac was locked, asleep or switched to another user, after a time
 without use (1, 5 or 15 minutes or an hour; 15 minutes at first), and after **VPN Sync → Lock VPN Sync Now**. Until
@@ -871,7 +878,7 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 
 | To do | Mac app | Menus (`vpn-sync tui`) | Command |
 |---|---|---|---|
-| Sync profiles, or see what would change | the header's status button (⌘R), and Check in its right-click menu; **Tools → Check**, **Sync All Servers**, **Check All Servers** | *server* → Sync, Check | `vpn-sync`, `vpn-sync --check` |
+| Sync profiles, or see what would change | the title bar's status button (⌘R), and Check in its right-click menu; **Tools → Check**, **Sync All Servers**, **Check All Servers** | *server* → Sync, Check | `vpn-sync`, `vpn-sync --check` |
 | Who's connected, how fast | Devices and Traffic tabs | *server* → Live | `vpn-sync live`, `watch`, `status` |
 | Data a day | Traffic tab | *server* → Traffic | `vpn-sync traffic` |
 | This month against the last, the usual week, each month | Traffic tab → **Trends** | *server* → Trends; *device* → Its trends | `vpn-sync trends` |
