@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.16.0 (not released yet)
+## 1.16.0 (21 December 2026)
 
 New:
 
@@ -26,6 +26,8 @@ New:
   Windows and Linux apps stop and start these servers, show the allowance and open ports once the Mac's export
   includes the key. All of it was built from the providers' published API descriptions and tested against
   stand-ins, not real accounts; check a provider's terms before you run a VPN on its servers.
+
+The server tools say 1.16.0 too, with nothing changed in them: no server has to be updated for this release.
 
 ## 1.15.1 (21 December 2026)
 

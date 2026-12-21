@@ -72,7 +72,7 @@ flowchart LR
 **工具的输出**是一种简单的按行协议：每行一条记录，用制表符分隔，开头是一个大写单词。例如 `vpn-update status` 输出的内容里有
 
 ```
-TOOLS	1.15.0
+TOOLS	1.16.0
 UPDATE	xray	Xray	26.10.2	26.11.9	1	urgent
 ```
 
