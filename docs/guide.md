@@ -433,6 +433,18 @@ for a server on Lightsail `vpn-sync cloud` simply runs `vpn-sync aws`:
 - **Firewall:** ports are opened and closed as you install, move or remove VPNs, in the firewall the provider puts
   in front of the server (a Hetzner firewall, a DigitalOcean cloud firewall, a Vultr firewall group).
   `cloud firewall` shows those firewalls, their rules, and which other servers they guard.
+- **Deleting a server:** `cloud delete <server>` deletes the server itself at its provider, for good, with its disk
+  and everything on it, and then removes it from this Mac. It works for a server on Lightsail too. In the Mac app it is
+  **Manage servers**, the ⋯ menu, **Delete at Lightsail…** (or Hetzner, DigitalOcean, Vultr). What goes and what stays
+  is shown first (`--dry-run` shows only that), and nothing is deleted until you type the server's name
+  (`--confirm NAME` in a script; `--yes` is not enough). The server is deleted before anything else of it, so a key or
+  token that may not delete changes nothing. A Lightsail static IP is released with it, because one attached to
+  nothing is billed. The snapshots VPN Sync took of it are kept, and billed by the provider, unless you tick **Also
+  delete the snapshots** (`--snapshots`). Anything else of it there stays: more disks, snapshots made by hand, a
+  reserved address. A server that another one connects through is refused. The usual Lightsail key policy doesn't
+  allow deleting, on purpose: `vpn-sync aws policy --delete` prints the one with `lightsail:DeleteInstance`,
+  `lightsail:ReleaseStaticIp` and `lightsail:GetStaticIps` added; a DigitalOcean token with custom scopes needs
+  `droplet:delete`. Without them VPN Sync says so, and you can delete the server in the provider's console instead.
 
 What VPN Sync does in a provider's firewall is kept narrow:
 
@@ -673,9 +685,10 @@ vpn-sync server uninstall <server> [--dry-run] [--with-addons]    take VPN Sync 
 vpn-sync server install <server> --reality also install VLESS + Reality
 vpn-sync aws state | stop | start | allowance | static-ip | snapshot <server>
 vpn-sync aws restart | console <server>    stop it and start it again; its page at Lightsail
-vpn-sync aws policy                        the permissions the Lightsail key needs
+vpn-sync aws policy [--delete]             the permissions the Lightsail key needs (--delete: with those for cloud delete)
 vpn-sync cloud token set | remove <provider> | status    a Hetzner, DigitalOcean or Vultr token, in the Keychain
 vpn-sync cloud list | policy <provider>    the servers a token reaches; what it needs
+vpn-sync cloud delete <server> [--snapshots] [--dry-run] [--confirm NAME]    delete it at its provider, for good (Lightsail too)
 vpn-sync cloud regions <provider> [--json]    the regions to make a server in
 vpn-sync cloud sizes <provider> [--region R] [--json]    the sizes with their monthly prices
 vpn-sync cloud create <provider> <name> --region R --size S [--dry-run] [--install] [--yes] [--json]    make a billed server
@@ -924,6 +937,7 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | Whether a newer VPN Sync is out, and install it | **Settings → General** and a server's **Upkeep** card, with **Update** and **Release Page**; **Check for new versions** turns it off | Is there a newer version? (**Update** on Android, Windows and Linux) | `vpn-sync version --latest` |
 | What was run | **Tools → Command History…** | History | `vpn-sync history` |
 | Add, edit, set up, rename, remove a server; take VPN Sync off one | **Manage servers** (the ⋯ menu: Take VPN Sync Off…) | Add a server…; *server* → Its entry on this Mac | `vpn-sync server` |
+| Delete a server at its provider, for good | **Manage servers** (the ⋯ menu: Delete at Lightsail…) | *server* → Lightsail, or Cloud → Delete the server… | `vpn-sync cloud delete` |
 
 Where they differ is in how a thing is shown, not in what can be done:
 

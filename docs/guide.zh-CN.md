@@ -179,6 +179,7 @@ vpn-sync server edit tokyo --provider hetzner --provider-id 42
 - **快照：** 和 Lightsail 一样，安装或更改端口之前创建一个，只保留最新完成的。回滚需要在服务商的控制台手动操作。服务商会对快照收费。
 - **流量额度：** 在 Hetzner 和 Vultr 上，本月出站流量与套餐的对比。那里只有出站流量计入额度。Hetzner 按它的计费月计算，VPN Sync 把它当作日历月。DigitalOcean 的额度是整个账户共用的，它的 API 没有单个 droplet 的额度，所以 `cloud allowance` 会这样说明。
 - **防火墙：** 安装、迁移或移除 VPN 时，端口会在服务商放在服务器前面的防火墙中随之开放和关闭（Hetzner 防火墙、DigitalOcean 云防火墙、Vultr 防火墙组）。`cloud firewall` 会列出这些防火墙、它们的规则，以及它们还保护哪些服务器。
+- **删除服务器：** `cloud delete <server>` 会在服务商那里彻底删除服务器本身，连同它的磁盘和上面的一切，然后把它从这台 Mac 上移除。Lightsail 上的服务器也一样。在 Mac 应用里：**管理服务器**，⋯ 菜单，**在 Lightsail 上删除…**（或 Hetzner、DigitalOcean、Vultr）。它先列出会删除什么、保留什么（`--dry-run` 只列出这些），在你输入服务器的名称之前什么都不会删除（脚本里用 `--confirm NAME`；`--yes` 不够）。服务器本身最先删除，所以无权删除的密钥或令牌什么都不会改动。Lightsail 的静态 IP 会一起释放，因为没有挂到任何实例上的静态 IP 会计费。VPN Sync 为它创建的快照会保留，服务商会继续收费，除非你勾选**同时删除快照**（`--snapshots`）。它在那里的其他东西都会保留：额外的磁盘、手动创建的快照、保留的地址。还有别的服务器经由它连接时，会被拒绝。通常的 Lightsail 密钥策略特意不允许删除：`vpn-sync aws policy --delete` 会打印加上了 `lightsail:DeleteInstance`、`lightsail:ReleaseStaticIp` 和 `lightsail:GetStaticIps` 的策略；使用自定义权限的 DigitalOcean 令牌需要 `droplet:delete`。没有这些权限时 VPN Sync 会说明，你可以改在服务商的控制台里删除。
 
 VPN Sync 在服务商防火墙中做的事被限制得很窄：
 
@@ -327,7 +328,7 @@ vpn-sync server uninstall <server> [--dry-run] [--with-addons]    take VPN Sync 
 vpn-sync server install <server> --reality also install VLESS + Reality
 vpn-sync aws state | stop | start | allowance | static-ip | snapshot <server>
 vpn-sync aws restart | console <server>    stop it and start it again; its page at Lightsail
-vpn-sync aws policy                        the permissions the Lightsail key needs
+vpn-sync aws policy [--delete]             the permissions the Lightsail key needs (--delete: with those for cloud delete)
 vpn-sync cloud token set | remove <provider> | status    a Hetzner, DigitalOcean or Vultr token, in the Keychain
 vpn-sync cloud regions <provider> [--json]    the regions to make a server in
 vpn-sync cloud sizes <provider> [--region R] [--json]    the sizes with their monthly prices
@@ -336,6 +337,7 @@ vpn-sync overview [server...] [--no-reach] [--no-allowance] [--json]    all serv
 vpn-sync idle [status] | set off|2|4|8|24 | keep [server on|off] | check | watch | auto on|off|status    idle auto-stop
 vpn-sync best [server...] [--json]         the server to use right now
 vpn-sync cloud list | policy <provider>    the servers a token reaches; what it needs
+vpn-sync cloud delete <server> [--snapshots] [--dry-run] [--confirm NAME]    delete it at its provider, for good (Lightsail too)
 vpn-sync cloud state | stop | start | restart | allowance | snapshot | snapshots | firewall <server>
 vpn-sync reboot <server>
 vpn-sync tui                               every command here from menus, in the terminal

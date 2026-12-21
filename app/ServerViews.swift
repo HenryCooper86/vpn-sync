@@ -174,6 +174,12 @@ extension Model {
             let why = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "")
             return why.isEmpty ? String(localized: "unknown error") : why
         }
+        await dropped(s)
+        return nil
+    }
+
+    /// What this Mac kept about a server that is no longer in its list goes too.
+    private func dropped(_ s: String) async {
         let wasSelected = server == s
         forget(s)
         // a server added later under this name starts anew (pinned devices and their types are the user's own choices)
@@ -183,7 +189,41 @@ extension Model {
         BackupKeeper.shared.removed(s)
         reloadServers()
         if wasSelected && !server.isEmpty { await check() }
-        return nil
+    }
+
+    /// What vpn-sync cloud delete left at the provider, and whether the key or token may delete at all.
+    struct DeleteResult {
+        var error: String?
+        var denied = false
+        /// The Lightsail static IP that wasn't released ("unnamed": one this key can't look up), and how many of VPN Sync's snapshots stayed.
+        var staticIPLeft: String?
+        var snapshotsLeft = 0
+    }
+
+    /// Deletes a server at its provider, for good, and then removes it from this Mac as Remove does (vpn-sync cloud
+    /// delete --confirm: the sheet had its name typed). The command deletes the server before anything else of it, so
+    /// one that may not be deleted loses nothing, and stays in the list.
+    func deleteServer(_ s: String, snapshots: Bool) async -> DeleteResult {
+        let label = providerLabel(s)
+        let w = watchers[s]
+        w?.stop(); watchers[s] = nil; parkedServers.insert(s)       // its stats are saved before the files go
+        let (code, out) = await cli(["cloud", "delete", s] + (snapshots ? ["--snapshots"] : []) + ["--confirm", s], label: String(localized: "Deleting \(s) at \(label)…"))
+        parkedServers.remove(s)
+        let kv = parseKV(out)
+        guard code == 0 else {
+            if let w { watchers[s] = w; if monitoring { w.start() } }
+            // (a key or token that may not delete: said in the app's own words, with the console beside it. The policy
+            // with the permissions is the command's to print: vpn-sync aws policy --delete)
+            if kv["DENIED"] == "delete" {
+                return DeleteResult(error: isLightsail(s)
+                    ? String(localized: "this Lightsail key isn't allowed to delete a server, so nothing was changed. Add lightsail:DeleteInstance and lightsail:ReleaseStaticIp to its policy in AWS IAM, or delete the server in the Lightsail console.")
+                    : String(localized: "this \(label) token isn't allowed to delete a server, so nothing was changed. Allow it at \(label), or delete the server in its console."), denied: true)
+            }
+            let why = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "")
+            return DeleteResult(error: why.isEmpty ? String(localized: "unknown error") : why)
+        }
+        await dropped(s)
+        return DeleteResult(staticIPLeft: kv["STATIC_IP_LEFT"], snapshotsLeft: Int(kv["SNAPSHOTS_LEFT"] ?? "") ?? 0)
     }
 }
 
@@ -231,12 +271,13 @@ struct ServerListSheet: View {
     var roomy = true
     @Environment(\.dismiss) private var dismiss
     private enum ActiveSheet: Identifiable {
-        case add, edit(String), install(String)
+        case add, edit(String), install(String), delete(String, at: String)
         var id: String {
             switch self {
             case .add: return "add"
             case .edit(let s): return "edit:\(s)"
             case .install(let s): return "install:\(s)"
+            case .delete(let s, _): return "delete:\(s)"
             }
         }
     }
@@ -343,6 +384,10 @@ struct ServerListSheet: View {
                             .help("Install or repair OpenVPN, WireGuard and the server tools")
                         Menu {
                             Button("Take VPN Sync Off…") { confirm = .uninstall(name) }
+                            // (only where VPN Sync knows the server's cloud: the provider is asked for it by name or id)
+                            if let p = m.provider(name) {
+                                Button("Delete at \(p.label)…") { error = nil; sheet = .delete(name, at: p.label) }
+                            }
                         } label: { LucideIcon("ellipsis", size: 13, label: String(localized: "More for \(name)")).foregroundStyle(.secondary).frame(width: 20, height: 18) }
                             .fullLabelMenu().accessibilityLabel("More for \(name)")
                         Button { confirm = .remove(name) } label: { LucideIcon("trash-2", label: String(localized: "Remove \(name) from VPN Sync")) }
@@ -373,6 +418,7 @@ struct ServerListSheet: View {
             case .add: AddServerSheet().environmentObject(m)
             case .edit(let name): EditServerSheet(name: name).environmentObject(m)
             case .install(let name): InstallSheet(name: name).environmentObject(m)
+            case .delete(let name, let label): DeleteServerSheet(server: name, label: label).environmentObject(m)
             }
         }
         .alert(confirm.map {
@@ -397,6 +443,135 @@ struct ServerListSheet: View {
             case .uninstall:
                 Text("Its tools, timers, counters, limits and report data go, with the second SSH port, subscriptions and alerts. Paused and capped devices are free again, and every subscription address stops working. OpenVPN and WireGuard are never touched; Reality and the add-ons keep running as they are unless you remove them too. This Mac keeps the server's entry and its profiles.")
             }
+        }
+    }
+}
+
+// MARK: - Delete at the provider
+
+/// Deletes a server at its provider, for good, and removes it from this Mac (vpn-sync cloud delete). What would go and
+/// what would stay is read first (--dry-run), and nothing is deleted before the server's name is typed. VPN Sync's
+/// snapshots of it stay unless the box is ticked; what stayed and is billed is said at the end.
+struct DeleteServerSheet: View {
+    @EnvironmentObject var m: Model
+    @Environment(\.dismiss) private var dismiss
+    let server: String
+    /// The provider's name, kept from before: once the server is gone, its settings no longer say.
+    let label: String
+    @State private var plan: [String: String]?
+    @State private var planError: String?
+    @State private var typed = ""
+    @State private var withSnapshots = false
+    @State private var working = false
+    @State private var result: Model.DeleteResult?
+
+    private var snapshots: Int { Int(plan?["SNAPSHOTS"] ?? "") ?? 0 }
+    private var deleted: Bool { result != nil && result?.error == nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Delete “\(server)” at \(label)").font(.system(size: 22, weight: .bold, design: .rounded))
+            if deleted { done } else { asking }
+        }
+        .padding(24)
+        .frame(width: 540)
+        .glassSheet()
+        .task { await read() }
+    }
+
+    @ViewBuilder private var asking: some View {
+        Text("This deletes the server itself at \(label), with its disk and everything on it, and then removes it from this Mac. It can't be undone: every device loses this VPN, and its profiles stop working.")
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if let plan {
+            VStack(alignment: .leading, spacing: 8) {
+                line("trash-2", goes(plan))
+                if let here = plan["LOCAL_IP"], let there = plan["IP"] {
+                    line("triangle-alert", String(localized: "At \(label) its address is \(there), and this Mac has \(here). Make sure it is the right server."), warn: true)
+                }
+                if let ip = plan["STATIC_IP"] {
+                    if ip == "unnamed" {
+                        line("triangle-alert", String(localized: "Its static IP isn't one VPN Sync made, and this key may not look up its name. Release it in the Lightsail console afterwards: one attached to nothing is billed."), warn: true)
+                    } else {
+                        line("trash-2", String(localized: "To be released too: its static IP \(ip). One attached to nothing is billed."))
+                    }
+                }
+                if plan["SNAPSHOTS"] == "?" {
+                    line("archive", String(localized: "Stays: any snapshots of it (they couldn't be listed). \(label) goes on charging for them."))
+                } else if snapshots > 0 {
+                    Toggle(isOn: $withSnapshots) { Text("Also delete the snapshots VPN Sync took of it (\(snapshots))") }
+                    Text("If they stay, \(label) bills them until you delete them in its console. With one you can make the server again there.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                line("archive", String(localized: "Stays: anything else of it at \(label), like more disks, other snapshots or a reserved address."))
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading).glassPanel(16)
+            FormRow(label: "Server name", hint: "Type \(server) to confirm.") {
+                TextField("Server name", text: $typed).textFieldStyle(.roundedBorder).onSubmit { if typed == server { delete() } }
+            }
+        } else if let planError {
+            Text(planError).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+        } else {
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Asking \(label)…").foregroundStyle(.secondary) }
+        }
+        if let why = result?.error {
+            Text("Not deleted: \(why)").font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+        }
+        HStack {
+            if planError != nil || result?.denied == true {
+                Button("Open the \(label) Console") { Task { await m.openConsole(server) } }
+            }
+            if working { ProgressView().controlSize(.small) }
+            Spacer()
+            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
+            Button("Delete Server") { delete() }
+                .glassButton(prominent: true, danger: true).disabled(working || plan == nil || typed != server)
+        }
+    }
+
+    @ViewBuilder private var done: some View {
+        Text("“\(server)” is deleted at \(label) and removed from this Mac. Its Desktop folder is kept.")
+            .fixedSize(horizontal: false, vertical: true)
+        if let ip = result?.staticIPLeft {
+            line("triangle-alert", ip == "unnamed" ? String(localized: "Its static IP is still there, attached to nothing, and billed. Release it in the Lightsail console.")
+                 : String(localized: "Its static IP \(ip) wasn't released, and is billed while it is attached to nothing. Release it in the Lightsail console."), warn: true)
+        }
+        if let n = result?.snapshotsLeft, n > 0 {
+            line("archive", String(localized: "VPN Sync's snapshots of it are still at \(label) (\(n)), and billed until you delete them in its console."))
+        }
+        HStack {
+            Spacer()
+            Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).glassButton(prominent: true)
+        }
+    }
+
+    /// What is deleted, by the provider's name for it and its address there.
+    private func goes(_ plan: [String: String]) -> String {
+        let there = plan["REMOTE_NAME"] ?? server
+        if let ip = plan["IP"] { return String(localized: "To be deleted: \(there), at \(ip)") }
+        return String(localized: "To be deleted: \(there)")
+    }
+
+    private func line(_ icon: String, _ text: String, warn: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            LucideIcon(icon, size: 13).foregroundStyle(warn ? Color.orange : .secondary).frame(width: 16)
+            Text(text).font(.callout).foregroundStyle(warn ? Color.orange : .primary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func read() async {
+        let (code, out) = await m.runCLI(["cloud", "delete", server, "--dry-run"], quiet: true)
+        if code == 0 { plan = parseKV(out) } else {
+            let why = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "")
+            planError = String(localized: "\(label) couldn't be asked about \(server): \(why.isEmpty ? String(localized: "unknown error") : why)")
+        }
+    }
+
+    private func delete() {
+        guard typed == server, plan != nil, !working else { return }
+        working = true; result = nil
+        Task {
+            result = await m.deleteServer(server, snapshots: withSnapshots)
+            working = false
         }
     }
 }
