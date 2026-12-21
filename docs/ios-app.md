@@ -73,14 +73,15 @@ start, so there is nothing to find.)
 
 ## Servers at a cloud provider
 
-The export knows where each server runs (Lightsail, Hetzner, DigitalOcean or Vultr). With the
-Lightsail key, or the API token of the provider (the Mac's "Include the Hetzner token" and so on),
-the phone does for the server by itself:
+The export knows where each server runs (Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud,
+Alibaba Cloud or Huawei Cloud). With the Lightsail key, or the API token of the provider (the Mac's
+"Include the Hetzner token" and so on; for Tencent Cloud, Alibaba Cloud and Huawei Cloud it is their
+access key, "Include the Tencent Cloud key"), the phone does for the server by itself:
 
 - the server's state (a "stopped" banner and the state in the list), and Stop/Start Server, which
   waits until it runs again;
-- on Lightsail, Hetzner and Vultr, this month's data allowance. On Hetzner and Vultr only data
-  out counts. DigitalOcean has none to read;
+- on Lightsail, Hetzner, Vultr, Tencent Cloud and Alibaba Cloud, this month's data allowance. On
+  all but Lightsail only data out counts. DigitalOcean and Huawei Cloud have none to read;
 - the firewall: stopping closes the VPN ports and starting opens them again (SSH stays open); the
   second SSH port is opened and closed there too; and the 24-hour report says when the firewall
   keeps a VPN port out.

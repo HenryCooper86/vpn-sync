@@ -157,7 +157,7 @@ log in wins, the rest are closed. One connection per server, reused, with keepal
 unless the user is root, and stream line by line where the iPhone streams (`vpn-status --watch`). The commands
 and their output are the iPhone's; nothing changes on the servers.
 
-Cloud APIs (Lightsail with AWS Signature V4, Hetzner, DigitalOcean, Vultr) for the allowance and Start/Stop go
+Cloud APIs (Lightsail with AWS Signature V4, Hetzner, DigitalOcean, Vultr, and Tencent Cloud, Alibaba Cloud and Huawei Cloud with each one's own signature) for the allowance and Start/Stop go
 through Ktor's client.
 
 ## Look
@@ -237,7 +237,7 @@ servers, ported, with no network: for pictures and for the UI tests.
     profiles, demo data);
   - `local.vpnsync.ssh`: SSH (sshj), OpenSSH keys, the `.vpnsync` file;
   - `local.vpnsync.probe`: the VPN handshakes that colour the port dots;
-  - `local.vpnsync.cloud`: Lightsail, Hetzner, DigitalOcean and Vultr;
+  - `local.vpnsync.cloud`: Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud;
   - `local.vpnsync.store`: the store, the server watcher, the extras (upkeep, networks, SSH port);
   - `local.vpnsync.ui`: the screens (Compose).
   `commonMain` holds the strings (`tr`) and the resources; `androidMain` / `desktopMain` the platform parts (key
