@@ -110,7 +110,7 @@ private fun FrameWindowScope.Menus(store: Store, sheets: Sheets, platform: Deskt
             Item(tr("Import Servers…"), shortcut = key(Key.O), enabled = open) { pickServersFile(store) }
             Item(tr("Add Server…"), enabled = open) { openAddServer(sheets, store) }
             if (LocalImport.scan != null) Item(tr("This Computer's vpn-sync…"), enabled = open) { openLocalServers(sheets, store) }
-            Item(tr("Export for a Phone…"), shortcut = key(Key.E), enabled = open) { openExport(sheets, store) }
+            Item(tr("Export to Other Devices…"), shortcut = key(Key.E), enabled = open) { openExport(sheets, store) }
             Separator()
             Item(tr("Settings…"), shortcut = key(Key.Comma), enabled = open) { openSettings(sheets, store) }
             if (!mac) { Separator(); Item(tr("Quit VPN Sync"), shortcut = key(Key.Q)) { quit() } }

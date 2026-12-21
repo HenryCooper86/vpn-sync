@@ -127,7 +127,7 @@ the last server removes them. The demo servers never read a token.
 
 ## Getting servers onto the phone
 
-The Mac app's Settings has a **Phones** tab: **Export for a Phone…** writes
+The Mac app's Settings has an **Other Devices** tab: **Export to Other Devices…** writes
 `VPN Sync servers.vpnsync` and offers AirDrop, or a copy to an Android phone on the cable. The file is JSON (servers: name, host, user,
 port, jump, private IP, last IP, pinned host key, the OpenSSH private key) encrypted with
 AES-GCM; the key comes from a passphrase the Mac generates and shows (PBKDF2-SHA256, 600k

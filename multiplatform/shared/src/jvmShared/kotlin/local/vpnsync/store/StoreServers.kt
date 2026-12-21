@@ -2,7 +2,7 @@ package local.vpnsync.store
 
 // Getting servers in and out: a .vpnsync file (Store.importBundle and the import sheet on the iPhone), the desktop's
 // own vpn-sync servers (the same path), a server added by hand (new here: its host key is shown and pinned once it's
-// accepted, as ssh does), removing one, and a .vpnsync file for a phone (as the Mac's Export for a Phone). Also what
+// accepted, as ssh does), removing one, and a .vpnsync file for another device (as the Mac's Export to Other Devices). Also what
 // the server's page fetches through the store: a device's profiles and the 24-hour report.
 
 import java.time.Instant
@@ -213,14 +213,14 @@ suspend fun Store.addServer(s: NewServer): AddedServer = withContext(main) {
     AddedServer(text, missing)
 }
 
-// MARK: a .vpnsync file for a phone
+// MARK: a .vpnsync file for another device
 
 /** A passphrase to seal an export with: 4 groups of 4 letters and digits, shown once. */
 fun Store.newPassphrase(): String = ServerBundle.makePassphrase()
 
 /**
- * The saved servers [names] with their keys, sealed with [passphrase] for a phone (the Mac's format, so the iPhone
- * and Android apps open it). With [includeAWS] the Lightsail key goes along, with [includeTokens] the tokens of the
+ * The saved servers [names] with their keys, sealed with [passphrase] for another device (the Mac's format, so the iPhone
+ * app and this one open it). With [includeAWS] the Lightsail key goes along, with [includeTokens] the tokens of the
  * providers those servers are on. Never in demo mode.
  */
 suspend fun Store.exportBundle(names: List<String>, includeAWS: Boolean, includeTokens: Boolean, passphrase: String): ByteArray = withContext(main) {

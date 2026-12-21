@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.15.1 (not released yet)
+
+Changed:
+
+- The Mac app's **Settings → Phones** is now **Other Devices**, and **Export for a Phone…** is **Export to Other
+  Devices…**: the file it makes sets up the Windows and Linux apps as well as the iPhone, iPad and Android ones, and
+  now it says so. The export in the Android, Windows and Linux app and in the `vpn-sync` menus has the same name, and
+  the iPhone's and the other apps' instructions point to the new place. The file itself and `vpn-sync iphone` are as
+  they were.
+
 ## 1.15.0 (19 December 2026)
 
 Changed:

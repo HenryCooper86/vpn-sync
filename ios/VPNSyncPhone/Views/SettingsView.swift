@@ -36,7 +36,7 @@ struct SettingsView: View {
                         }
                         Button("Import Servers…", systemImage: "square.and.arrow.down") { picking = true }
                     } header: { Text("Servers") } footer: {
-                        Text("On the Mac: VPN Sync Settings → Phones → Export for a Phone…, then AirDrop the file here and open it with VPN Sync. Importing again updates the servers.")
+                        Text("On the Mac: VPN Sync Settings → Other Devices → Export to Other Devices…, then AirDrop the file here and open it with VPN Sync. Importing again updates the servers.")
                     }
                     if store.awsKey != nil {
                         Section {
@@ -220,8 +220,8 @@ struct WelcomeView: View {
                     .font(.body).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Get your servers from the Mac").font(.headline)
-                    step(1, "Open VPN Sync on the Mac, then Settings → Phones.")
-                    step(2, "Click Export for a Phone… and AirDrop the file to this iPhone.")
+                    step(1, "Open VPN Sync on the Mac, then Settings → Other Devices.")
+                    step(2, "Click Export to Other Devices… and AirDrop the file to this iPhone.")
                     step(3, "Open it with VPN Sync and type the passphrase the Mac shows.")
                 }
                 .card()

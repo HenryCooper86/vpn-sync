@@ -1,6 +1,6 @@
 package local.vpnsync.ssh
 
-// The file the Mac (and the desktop app) exports for a phone ("VPN Sync servers.vpnsync"): each server's address,
+// The file the Mac (and this app) exports for another device ("VPN Sync servers.vpnsync"): each server's address,
 // SSH login, pinned host key and private key, encrypted with a passphrase shown once. The Apple apps' format
 // (shared/ServerBundle.swift), byte for byte where it matters:
 //

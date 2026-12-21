@@ -1,6 +1,6 @@
 package local.vpnsync.ui.settings
 
-// Export for a phone: a .vpnsync file of the chosen servers (with their keys, and optionally the Lightsail key and
+// Export to other devices: a .vpnsync file of the chosen servers (with their keys, and optionally the Lightsail key and
 // provider tokens), sealed with a passphrase that is shown here, once, in the same format the Mac makes.
 
 import androidx.compose.foundation.clickable
@@ -89,10 +89,10 @@ internal class ExportModel(val store: Store, private val scope: CoroutineScope =
     }
 }
 
-/** Export for a phone, as a sheet. */
+/** Export to other devices, as a sheet. */
 fun openExport(sheets: Sheets, store: Store) {
     val model = ExportModel(store)
-    sheets.show(tr("Export for a Phone"), dismissLabel = tr("Close")) { ExportContent(model, onDone = { sheets.close() }) }
+    sheets.show(tr("Export to Other Devices"), dismissLabel = tr("Close")) { ExportContent(model, onDone = { sheets.close() }) }
 }
 
 @Composable
