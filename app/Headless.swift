@@ -88,7 +88,7 @@ enum Headless {
             let w = rest.removeFirst()
             if w == "--key" { continue }
             if w == "--token" {
-                guard let p = rest.first.flatMap(CloudProvider.init(rawValue:)), p != .lightsail else { return fail("--token: hetzner, digitalocean or vultr") }
+                guard let p = rest.first.flatMap(CloudProvider.init(rawValue:)), p != .lightsail else { return fail("--token: hetzner, digitalocean, vultr, tencent, alibaba or huawei") }
                 rest.removeFirst(); providers.append(p); continue
             }
             names.append(w)
@@ -106,7 +106,7 @@ enum Headless {
         }
         var tokens: [String: String] = [:]
         for p in providers {
-            guard let t = await PhoneSettings.cloudToken(p) else { return fail("the \(p.label) token couldn't be read from this Mac's Keychain") }
+            guard let t = await PhoneSettings.cloudToken(p) else { return fail("the \(p.label) \(p.isKeyed ? "key" : "token") couldn't be read from this Mac's Keychain") }
             tokens[p.rawValue] = t
         }
         do {

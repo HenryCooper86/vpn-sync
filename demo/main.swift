@@ -242,11 +242,14 @@ case "cloud":
     case ("token", _):
         let aws = FileManager.default.fileExists(atPath: home + "demo-aws-key")
         say("TOKEN\tlightsail\t\(aws ? "saved" : "none")")
-        for q in ["hetzner", "digitalocean", "vultr"] { say("TOKEN\t\(q)\t\(FileManager.default.fileExists(atPath: home + "demo-\(q)-token") ? "saved" : "none")") }
+        for q in ["hetzner", "digitalocean", "vultr", "tencent", "alibaba", "huawei"] { say("TOKEN\t\(q)\t\(FileManager.default.fileExists(atPath: home + "demo-\(q)-token") ? "saved" : "none")") }
     case ("policy", _): say("An API token of the project or account the server is in, with read and write access (a demo).")
     case ("list", _):
         guard FileManager.default.fileExists(atPath: home + "demo-\(p)-token") else { say("vpn-sync: no token saved"); exit(1) }
-        let ids = p == "vultr" ? ["1d9a7c3e-0000-4000-8000-000000000001", "1d9a7c3e-0000-4000-8000-000000000002"] : ["1001", "1002"]
+        let ids = p == "vultr" ? ["1d9a7c3e-0000-4000-8000-000000000001", "1d9a7c3e-0000-4000-8000-000000000002"]
+            : p == "tencent" ? ["ap-singapore:lhins-demo0001", "ap-singapore:lhins-demo0002"]
+            : p == "alibaba" ? ["ap-southeast-1:" + String(repeating: "0a", count: 16), "ap-southeast-1:" + String(repeating: "0b", count: 16)]
+            : p == "huawei" ? ["ap-southeast-3:1d9a7c3e-0000-4000-8000-000000000001", "ap-southeast-3:1d9a7c3e-0000-4000-8000-000000000002"] : ["1001", "1002"]
         say("SERVER\t\(ids[0])\tvpn-1\t198.51.100.21\trunning\tfsn1\t-"); say("SERVER\t\(ids[1])\tvpn-2\t198.51.100.22\tstopped\thel1\t-")
     case ("state", let srv?) where DemoData.server(srv) != nil:
         if let s = DemoData.server(srv) { for l in ["STATE=running", "IP=\(s.ip)", "STATIC_IP=yes"] { say(l) } }

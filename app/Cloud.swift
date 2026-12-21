@@ -83,6 +83,7 @@ struct CloudFields: View {
     private var hint: String? {
         switch p {
         case .lightsail?: return String(localized: "Optional. With a Lightsail key, VPN Sync stops and starts it, finds its new IP, takes snapshots and opens its ports in the Lightsail firewall.")
+        case let p? where p.isKeyed: return String(localized: "With a \(p.label) key (Settings → Cloud), VPN Sync stops and starts it and opens its ports in the \(p.label) firewall.")
         case let p?: return String(localized: "With a \(p.label) token (Settings → Cloud), VPN Sync stops and starts it, takes snapshots and opens its ports in the \(p.label) firewall.")
         case nil: return nil
         }
@@ -91,7 +92,7 @@ struct CloudFields: View {
     @ViewBuilder private func picker(_ p: CloudProvider) -> some View {
         if noToken {
             HStack(spacing: 6) {
-                Text("No \(p.label) token saved.").font(.callout).foregroundStyle(.secondary)
+                Text(p.isKeyed ? String(localized: "No \(p.label) key saved.") : String(localized: "No \(p.label) token saved.")).font(.callout).foregroundStyle(.secondary)
                 SettingsLink { Text("Save One in Settings…") }.buttonStyle(.link).font(.callout)
                 Button("Look Again") { Task { await load() } }.buttonStyle(.link).font(.callout)
             }
@@ -139,7 +140,7 @@ struct CloudFields: View {
         let r = await m.cloudList(p)
         guard current else { return }
         listed = r.servers; listError = r.error
-        if r.error == nil, r.servers.isEmpty { listError = String(localized: "The token reaches no server at \(p.label).") }
+        if r.error == nil, r.servers.isEmpty { listError = p.isKeyed ? String(localized: "The key reaches no server at \(p.label).") : String(localized: "The token reaches no server at \(p.label).") }
     }
 }
 
@@ -151,7 +152,8 @@ struct CloudSettings: View {
     var body: some View {
         VStack(spacing: 0) {
             Picker("Provider", selection: $shown) {
-                ForEach(CloudProvider.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+                // (seven of them in one row: "Tencent Cloud" is Tencent here; the page under it has the whole name)
+                ForEach(CloudProvider.allCases, id: \.rawValue) { Text(verbatim: $0.isKeyed ? $0.label.replacingOccurrences(of: " Cloud", with: "") : $0.label).tag($0.rawValue) }
             }
             .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 22).padding(.top, 14)
             if let p = CloudProvider(rawValue: shown), p != .lightsail { CloudTokenSettings(provider: p).id(p) }
@@ -161,12 +163,14 @@ struct CloudSettings: View {
 }
 
 /// A provider's API token (vpn-sync cloud token set|remove|status), what it needs (vpn-sync cloud policy), a lookup to
-/// check it, and the snapshots of its servers.
+/// check it, and the snapshots of its servers. Tencent Cloud, Alibaba Cloud and Huawei Cloud have an access key in its
+/// place: an id and a secret, which the command takes as two lines.
 struct CloudTokenSettings: View {
     let provider: CloudProvider
     @EnvironmentObject var m: Model
     @State private var saved: Bool?
     @State private var token = ""
+    @State private var keyID = ""
     @State private var policy = ""
     @State private var message: (text: String, ok: Bool)?
     @State private var working = false
@@ -175,35 +179,60 @@ struct CloudTokenSettings: View {
     @State private var confirmRemove = false
 
     private var servers: [String] { m.servers.filter { m.provider($0) == provider } }
+    private var keyed: Bool { provider.isKeyed }
+    /// How the provider's own keys begin, as a hint in the empty field (not a rule: the command checks the shape)
+    private var idPrompt: String { provider == .tencent ? "AKID…" : provider == .alibaba ? "LTAI…" : "" }
 
     var body: some View {
         Form {
             Section {
+                if keyed {
+                    Text("With a \(provider.label) access key, VPN Sync can stop, start and restart your servers there (Power), shows when one is stopped, and opens and closes their VPN ports in the \(provider.label) firewall.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(provider == .huawei
+                         ? String(localized: "Huawei Cloud's API has no snapshots and no data allowance to read for these servers, and they are bought in its console: add one here with its region and id.")
+                         : String(localized: "It also takes a snapshot before it installs on a server or changes a port, shows the month's data against the plan, and buys a server for you (Tools → Create Cloud Server…)."))
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else {
                 Text("With a \(provider.label) API token, VPN Sync can stop, start and restart your servers there (Power), shows when one is stopped, opens and closes their VPN ports in the \(provider.label) firewall, and takes a snapshot before installs and port changes.")
                     .fixedSize(horizontal: false, vertical: true)
                 if provider == .digitalocean {
                     Text("DigitalOcean has no data allowance to read for one droplet, so there is no allowance card for it.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
+                }
                 if saved == true {
-                    LabeledContent("Token", value: String(localized: "Saved in the Keychain"))
+                    LabeledContent(keyed ? String(localized: "Key") : String(localized: "Token"), value: String(localized: "Saved in the Keychain"))
                     HStack {
                         Spacer()
-                        Button("Remove Token", role: .destructive) { confirmRemove = true }.disabled(working)
+                        if keyed { Button("Remove Key", role: .destructive) { confirmRemove = true }.disabled(working) }
+                        else { Button("Remove Token", role: .destructive) { confirmRemove = true }.disabled(working) }
                     }
                 } else if saved == false {
-                    Text("No token saved yet.").foregroundStyle(.secondary)
+                    Text(keyed ? String(localized: "No key saved yet.") : String(localized: "No token saved yet.")).foregroundStyle(.secondary)
                 }
             }
-            Section(saved == true ? "Replace the token" : "Add a token") {
-                SecureField("\(provider.label) API token", text: $token, prompt: Text(verbatim: "••••••••"))
+            Section(keyed ? (saved == true ? String(localized: "Replace the key") : String(localized: "Add a key"))
+                          : (saved == true ? String(localized: "Replace the token") : String(localized: "Add a token"))) {
+                if keyed {
+                    TextField("Access key ID", text: $keyID, prompt: Text(verbatim: idPrompt))
+                    SecureField("Secret access key", text: $token, prompt: Text(verbatim: "••••••••"))
+                } else {
+                    SecureField("\(provider.label) API token", text: $token, prompt: Text(verbatim: "••••••••"))
+                }
                 HStack {
                     Text("\(provider.label) is asked whether it takes it first. Stored in your login Keychain, never in a file.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer()
+                    if keyed {
+                        Button("Save Key") { Task { await save() } }
+                            .glassButton(prominent: true)
+                            .disabled(working || token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || keyID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    } else {
                     Button("Save Token") { Task { await save() } }
                         .glassButton(prominent: true)
                         .disabled(working || token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
                 }
             }
             if !servers.isEmpty {
@@ -217,10 +246,10 @@ struct CloudTokenSettings: View {
                         }
                     }
                 }
-                if saved == true { SnapshotsSection(servers: servers, provider: provider) }
+                if saved == true, provider != .huawei { SnapshotsSection(servers: servers, provider: provider) }
             }
             if let message { Text(message.text).foregroundStyle(message.ok ? .green : .red) }
-            Section("How to make the token") {
+            Section(keyed ? String(localized: "How to create the key") : String(localized: "How to make the token")) {
                 Text(policy.isEmpty ? String(localized: "Reading…") : policy)
                     .font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
@@ -229,11 +258,13 @@ struct CloudTokenSettings: View {
         .scrollContentBackground(.hidden)
         .frame(height: 520)
         .task { await refresh(); await readPolicy() }
-        .alert("Remove the \(provider.label) token?", isPresented: $confirmRemove) {
-            Button("Remove Token", role: .destructive) { Task { await remove() } }
+        .alert(keyed ? String(localized: "Remove the \(provider.label) key?") : String(localized: "Remove the \(provider.label) token?"), isPresented: $confirmRemove) {
+            if keyed { Button("Remove Key", role: .destructive) { Task { await remove() } } }
+            else { Button("Remove Token", role: .destructive) { Task { await remove() } } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("VPN Sync can't stop, start or look up your \(provider.label) servers, or change their firewall, until you save a token again.")
+            Text(keyed ? String(localized: "VPN Sync can't stop, start or look up your \(provider.label) servers, or change their firewall, until you save a key again.")
+                       : String(localized: "VPN Sync can't stop, start or look up your \(provider.label) servers, or change their firewall, until you save a token again."))
         }
     }
 
@@ -246,10 +277,11 @@ struct CloudTokenSettings: View {
 
     private func save() async {
         working = true; defer { working = false }
-        let t = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = token.trimmingCharacters(in: .whitespacesAndNewlines), id = keyID.trimmingCharacters(in: .whitespacesAndNewlines)
         token = ""
-        // The token goes over stdin only: never in arguments, logs or history.
-        let (code, out) = await m.runCLI(["cloud", "token", "set", provider.rawValue], input: t + "\n", quiet: true)
+        // The token goes over stdin only: never in arguments, logs or history. A key is two lines: its id, then its secret.
+        let (code, out) = await m.runCLI(["cloud", "token", "set", provider.rawValue], input: (keyed ? id + "\n" : "") + t + "\n", quiet: true)
+        if code == 0 { keyID = "" }
         message = code == 0
             ? (String(localized: "Saved. Use Test to check it can see your servers."), true)
             : (lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: ""), false)
@@ -265,9 +297,10 @@ struct CloudTokenSettings: View {
         if saved == false {
             tests = [:]; testOK = []
             for s in servers { m.instanceStates[s] = nil }
-            message = (String(localized: "Token removed from the Keychain."), true)
+            message = (keyed ? String(localized: "Key removed from the Keychain.") : String(localized: "Token removed from the Keychain."), true)
         } else {
-            message = (String(localized: "The token is still in the Keychain. \(lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: ""))"), false)
+            let why = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "")
+            message = (keyed ? String(localized: "The key is still in the Keychain. \(why)") : String(localized: "The token is still in the Keychain. \(why)"), false)
         }
     }
 

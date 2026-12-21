@@ -378,11 +378,13 @@ struct PhoneSettings: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 // each other cloud a chosen server is on: its token goes along only when ticked here
                 ForEach(chosenProviders, id: \.self) { p in
-                    Toggle(String(localized: "Include the \(p.label) token"), isOn: Binding(get: { includeTokens.contains(p) },
+                    Toggle(p.isKeyed ? String(localized: "Include the \(p.label) key") : String(localized: "Include the \(p.label) token"), isOn: Binding(get: { includeTokens.contains(p) },
                                                                                        set: { if $0 { includeTokens.insert(p) } else { includeTokens.remove(p) } }))
                         .disabled(!hasToken.contains(p))
-                    Text(hasToken.contains(p) ? String(localized: "Lets the other device stop and start your \(p.label) servers. The token goes into the encrypted file and then that device's own secure storage.")
-                                              : String(localized: "Save a \(p.label) token in the Cloud tab first to stop and start servers there from another device."))
+                    Text(hasToken.contains(p) ? (p.isKeyed ? String(localized: "Lets the other device stop and start your \(p.label) servers. The key goes into the encrypted file and then that device's own secure storage.")
+                                                           : String(localized: "Lets the other device stop and start your \(p.label) servers. The token goes into the encrypted file and then that device's own secure storage."))
+                                              : (p.isKeyed ? String(localized: "Save a \(p.label) key in the Cloud tab first to stop and start servers there from another device.")
+                                                           : String(localized: "Save a \(p.label) token in the Cloud tab first to stop and start servers there from another device.")))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
@@ -454,17 +456,25 @@ struct PhoneSettings: View {
     }
 
     /// A provider's API token as the vpn-sync command saved it in the Keychain (service vpn-sync-<provider>, read
-    /// with /usr/bin/security like the Lightsail key). Never logged; a demo home has none.
+    /// with /usr/bin/security like the Lightsail key). Never logged; a demo home has none. For Tencent Cloud, Alibaba
+    /// Cloud and Huawei Cloud, whose key is an id (the Keychain item's account) and a secret, it is the one text the
+    /// apps carry: "KEYID:SECRET", and nil unless it is one.
     static func cloudToken(_ p: CloudProvider) async -> String? {
         guard !isDemo, p != .lightsail else { return nil }
         return await Task.detached { () -> String? in
-            let proc = Process(); proc.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-            proc.arguments = ["find-generic-password", "-s", "vpn-sync-\(p.rawValue)", "-w"]
-            let out = Pipe(); proc.standardOutput = out; proc.standardError = FileHandle.nullDevice
-            guard (try? proc.run()) != nil else { return nil }
-            let d = out.fileHandleForReading.readDataToEndOfFile(); proc.waitUntilExit()
-            let t = String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            return proc.terminationStatus == 0 && !t.isEmpty ? t : nil
+            func security(_ more: [String]) -> String? {
+                let proc = Process(); proc.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+                proc.arguments = ["find-generic-password", "-s", "vpn-sync-\(p.rawValue)"] + more
+                let out = Pipe(); proc.standardOutput = out; proc.standardError = FileHandle.nullDevice
+                guard (try? proc.run()) != nil else { return nil }
+                let d = out.fileHandleForReading.readDataToEndOfFile(); proc.waitUntilExit()
+                return proc.terminationStatus == 0 ? String(decoding: d, as: UTF8.self) : nil
+            }
+            guard let t = security(["-w"])?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+            guard p.isKeyed else { return t }
+            guard let info = security([]), let r = info.range(of: #""acct"<blob>="([A-Za-z0-9]+)""#, options: .regularExpression) else { return nil }
+            let pair = String(info[r].dropFirst(14).dropLast()) + ":" + t
+            return KeyedKey.parse(pair) != nil ? pair : nil
         }.value
     }
 
@@ -499,7 +509,8 @@ struct PhoneSettings: View {
             guard let t = await PhoneSettings.cloudToken(p) else {
                 if isDemo { continue }
                 Log.importing.error("export for the iPhone: a provider's token couldn't be read from the Keychain")
-                error = String(localized: "The \(p.label) token couldn't be read from this Mac's Keychain. Export without it, or save it again in Settings → Cloud.")
+                error = p.isKeyed ? String(localized: "The \(p.label) key couldn't be read from this Mac's Keychain. Export without it, or save it again in Settings → Cloud.")
+                                  : String(localized: "The \(p.label) token couldn't be read from this Mac's Keychain. Export without it, or save it again in Settings → Cloud.")
                 return
             }
             tokens[p.rawValue] = t

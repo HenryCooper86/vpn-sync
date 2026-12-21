@@ -160,6 +160,8 @@ Settings;Cloud;AKIA…=AKIAIOSFODNN7EXAMPLE;••••••••=wJalrXUtnFE
 Settings;Cloud;Copy Policy	copies =menus	menus: vpn-sync aws policy
 Settings;Cloud;Hetzner;••••••••=demo-token-0123456789abcdef;Save Token	vpn-sync cloud token set hetzner
 Settings;Cloud;Vultr;••••••••=demo-token-0123456789abcdef;Save Token;Remove Token;Remove Token	vpn-sync cloud token set vultr	vpn-sync cloud token remove vultr
+Settings;Cloud;Tencent;AKID…=DEMOKEYID0123456789AB;••••••••=demo-secret-not-a-real-one-0123;Save Key	vpn-sync cloud token set tencent
+Settings;Cloud;Alibaba;LTAI…=DEMOKEYID0123456789AB;••••••••=demo-secret-not-a-real-one-0123;Save Key;Remove Key;Remove Key	vpn-sync cloud token set alibaba	vpn-sync cloud token remove alibaba
 Settings;Limits;Set a usage limit for a device on Tokyo|Add a Limit#3;choose:ipad;Monthly limit;Monthly limit amount=50;Save Limit	vpn-sync limit Tokyo ipad --daily 0 --monthly 53687091200 --action alert
 
 # Settings → Backups: the plan is one file for the app and the command
