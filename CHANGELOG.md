@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.15.1 (not released yet)
+## 1.15.1 (21 December 2026)
 
 Changed:
 
@@ -9,6 +9,8 @@ Changed:
   now it says so. The export in the Android, Windows and Linux app and in the `vpn-sync` menus has the same name, and
   the iPhone's and the other apps' instructions point to the new place. The file itself and `vpn-sync iphone` are as
   they were.
+
+The server tools stay 1.15.0: nothing on the servers changed.
 
 ## 1.15.0 (19 December 2026)
 
