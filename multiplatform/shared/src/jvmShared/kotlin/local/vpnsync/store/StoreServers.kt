@@ -10,6 +10,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import local.vpnsync.cloud.APIKeyPair
 import local.vpnsync.cloud.AWSKey
 import local.vpnsync.cloud.CloudProvider
 import local.vpnsync.cloud.FirewallPlan
@@ -77,8 +78,10 @@ suspend fun Store.importExported(servers: List<ExportedServer>, aws: AWSKey? = n
     if (demo) throw StoreError.Failed(tr("Not available with the made-up demo servers."))
     for (e in servers) withContext(io) { OpenSSHKey.parse(e.key) }          // refuse keys this app can't use
     val before = servers.map { Pair(it.name, keychain.key(it.name)) }
-    // only the providers' tokens this app knows, and no empty one
-    val known = CloudProvider.withTokens.mapNotNull { p -> tokens?.get(p.name)?.takeIf { it.isNotEmpty() }?.let { Pair(p, it) } }
+    // only the providers' tokens this app knows, and no empty one (nor a Tencent or Alibaba key that isn't "KEYID:SECRET")
+    val known = CloudProvider.withTokens.mapNotNull { p ->
+        tokens?.get(p.name)?.takeIf { it.isNotEmpty() && (!p.isKeyed || APIKeyPair.parse(it) != null) }?.let { Pair(p, it) }
+    }
     val tokensBefore = known.map { Pair(it.first, keychain.token(it.first)) }
     val awsBefore = keychain.aws()
     try {

@@ -106,8 +106,10 @@ internal fun powerHelpText(store: Store, name: String): String {
     val s = store.server(name)
     val p = store.provider(name)
     if (p != null && p != CloudProvider.lightsail) {
-        val steps = tr("On the Mac, open VPN Sync → Settings → Other Devices, tick Include the %@ token, click Export to Other Devices…, send the file to this device and open it with VPN Sync.", p.label)
-        return tr("This device doesn't have the %@ token yet. %@", p.label, steps)
+        val steps = if (p.isKeyed) tr("On the Mac, open VPN Sync → Settings → Other Devices, tick Include the %@ key, click Export to Other Devices…, send the file to this device and open it with VPN Sync.", p.label)
+            else tr("On the Mac, open VPN Sync → Settings → Other Devices, tick Include the %@ token, click Export to Other Devices…, send the file to this device and open it with VPN Sync.", p.label)
+        return if (p.isKeyed) tr("This device doesn't have the %@ key yet. %@", p.label, steps)
+            else tr("This device doesn't have the %@ token yet. %@", p.label, steps)
     }
     val steps = tr("On the Mac, open VPN Sync → Settings → Other Devices, tick Include the Lightsail key, click Export to Other Devices…, send the file to this device and open it with VPN Sync.")
     if (s?.region == null && store.awsKey == null) return tr("This device doesn't know %@'s Lightsail details or have the Lightsail key yet. %@", name, steps)
@@ -117,6 +119,7 @@ internal fun powerHelpText(store: Store, name: String): String {
 
 internal fun powerHelpTitle(store: Store, name: String): String =
     if ((store.provider(name) ?: CloudProvider.lightsail) == CloudProvider.lightsail) tr("Stopping and starting needs the Lightsail key")
+    else if (store.provider(name)?.isKeyed == true) tr("Stopping and starting needs the %@ key", store.providerLabel(name))
     else tr("Stopping and starting needs the %@ token", store.providerLabel(name))
 
 internal fun confirmButtonTitle(a: ServiceAction): String {

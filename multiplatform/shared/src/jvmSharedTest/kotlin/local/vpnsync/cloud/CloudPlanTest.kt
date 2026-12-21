@@ -20,10 +20,29 @@ class CloudPlanTest : ModelTest() {
 
     @Test fun providersAndIds() {
         for ((p, ids) in listOf(CloudProvider.hetzner to ("42" to "x1"), CloudProvider.digitalocean to ("1234567890123456789" to "12345678901234567890"),
-            CloudProvider.vultr to ("cb676a46-66fd-4dfb-b839-443f2e6c0b60" to "CB676A46-66fd-4dfb-b839-443f2e6c0b60"))) {
+            CloudProvider.vultr to ("cb676a46-66fd-4dfb-b839-443f2e6c0b60" to "CB676A46-66fd-4dfb-b839-443f2e6c0b60"),
+            CloudProvider.tencent to ("ap-singapore:lhins-abc12345" to "ap-singapore:lhins-ABC12345"),
+            CloudProvider.alibaba to ("ap-southeast-1:3a658ca270df4df39f22e289b338cb21" to "ap-southeast-1:3A658CA270DF4DF39F22E289B338CB21"),
+            CloudProvider.huawei to ("ap-southeast-3:cb676a46-66fd-4dfb-b839-443f2e6c0b60" to "ap-southeast-3:CB676A46-66fd-4dfb-b839-443f2e6c0b60"))) {
             check("${p.label}: an id", p.isValidID(ids.first), true); check("${p.label}: not an id", p.isValidID(ids.second), false)
             check("${p.label}: no id", p.isValidID(""), false); check("${p.label}: a path isn't one", p.isValidID("1/../2"), false)
         }
+        // REGION:ID for Tencent, Alibaba and Huawei: the whole of it is checked, and nothing else goes through
+        for (p in listOf(CloudProvider.tencent, CloudProvider.alibaba, CloudProvider.huawei)) {
+            val good = when (p) { CloudProvider.tencent -> "lhins-abc12345"; CloudProvider.alibaba -> "3a658ca270df4df39f22e289b338cb21"; else -> "cb676a46-66fd-4dfb-b839-443f2e6c0b60" }
+            for (bad in listOf(good, ":$good", "ap-singapore:", "ap:$good", "ap-singapore:$good\n", "ap-singapore:$good:x", "AP-SINGAPORE:$good", "ap_singapore:$good",
+                "ap-singapore:../$good", "ap-singapore/x:$good", "ap-singapore:$good ", "ap-sing apore:$good", "a-b:$good", "ap-${"x".repeat(21)}:$good", "ap-a-b-c-d:$good")) {
+                check("${p.label}: not an id: $bad", p.isValidID(bad), false)
+            }
+            check("${p.label}: a region with three parts", p.isValidID("us-east-1:$good"), true)
+            check("${p.label}: a region with four", p.isValidID("us-east-1-a:$good"), true)
+            check("${p.label}: of", CloudProvider.of(p.name, "ap-singapore:$good", null), p)
+            check("${p.label}: of, a bad id", CloudProvider.of(p.name, good, null), null)
+            check("${p.label}: keyed, and keeps its address", listOf(p.isKeyed, p.keepsAddress), listOf(true, true))
+        }
+        check("the others are not keyed", CloudProvider.entries.filter { !it.isKeyed }, listOf(CloudProvider.lightsail, CloudProvider.hetzner, CloudProvider.digitalocean, CloudProvider.vultr))
+        check("regionAndID", CloudProvider.tencent.regionAndID("ap-singapore:lhins-abc12345"), Pair("ap-singapore", "lhins-abc12345"))
+        check("regionAndID: of another provider", CloudProvider.hetzner.regionAndID("ap-singapore:lhins-abc12345"), null)
         check("Lightsail: any name", CloudProvider.lightsail.isValidID("tokyo-1"), true)
         check("of: hetzner", CloudProvider.of("hetzner", "42", null), CloudProvider.hetzner)
         check("of: a bad id isn't it", CloudProvider.of("hetzner", "x", null), null)
@@ -33,9 +52,15 @@ class CloudPlanTest : ModelTest() {
         check("of: lightsail named", CloudProvider.of("lightsail", "x", null), null)
         check("of: unknown provider", CloudProvider.of("linode", "42", ""), null)
         check("of: nothing", CloudProvider.of(null, null, ""), null)
-        check("out only", CloudProvider.entries.filter { it.countsOutOnly }, listOf(CloudProvider.hetzner, CloudProvider.vultr))
-        check("no allowance", CloudProvider.entries.filter { !it.hasAllowance }, listOf(CloudProvider.digitalocean))
-        check("with tokens", CloudProvider.withTokens, listOf(CloudProvider.hetzner, CloudProvider.digitalocean, CloudProvider.vultr))
+        check("out only", CloudProvider.entries.filter { it.countsOutOnly }, listOf(CloudProvider.hetzner, CloudProvider.vultr, CloudProvider.tencent, CloudProvider.alibaba))
+        check("no allowance", CloudProvider.entries.filter { !it.hasAllowance }, listOf(CloudProvider.digitalocean, CloudProvider.huawei))
+        check("with tokens", CloudProvider.withTokens, listOf(CloudProvider.hetzner, CloudProvider.digitalocean, CloudProvider.vultr, CloudProvider.tencent, CloudProvider.alibaba, CloudProvider.huawei))
+        check("labels", listOf(CloudProvider.tencent, CloudProvider.alibaba, CloudProvider.huawei).map { it.label }, listOf("Tencent Cloud", "Alibaba Cloud", "Huawei Cloud"))
+        check("console: Tencent", CloudProvider.tencent.consoleURL("ap-singapore:lhins-abc12345", null), "https://console.tencentcloud.com/lighthouse/instance/index")
+        check("console: Alibaba", CloudProvider.alibaba.consoleURL("ap-southeast-1:3a658ca270df4df39f22e289b338cb21", null),
+            "https://swasnext.console.alibabacloud.com/servers/ap-southeast-1/3a658ca270df4df39f22e289b338cb21")
+        check("console: Alibaba, a bad id", CloudProvider.alibaba.consoleURL("ap-southeast-1:x", null), null)
+        check("console: Huawei", CloudProvider.huawei.consoleURL(null, null), "https://console-intl.huaweicloud.com/")
         check("console: Lightsail", CloudProvider.lightsail.consoleURL(null, "ap-northeast-1"), "https://ap-northeast-1.console.aws.amazon.com/lightsail/webapp/home/instances")
         check("console: Lightsail, a bad region", CloudProvider.lightsail.consoleURL(null, "x/y"), null)
         check("console: DigitalOcean", CloudProvider.digitalocean.consoleURL("111", null), "https://cloud.digitalocean.com/droplets/111")
@@ -55,6 +80,9 @@ class CloudPlanTest : ModelTest() {
         check("closable: shared firewall", closable(udp, CloudProvider.vultr, listOf(shared)), emptyList())
         check("closable: shared, another alone", FirewallPlan.closable(udp, CloudProvider.hetzner, listOf(shared, mine)).map { it.firewall }, listOf(mine))
         check("closable: DigitalOcean never", closable(udp, CloudProvider.digitalocean, listOf(mine)), emptyList())
+        check("closable: Tencent and Alibaba ours", listOf(CloudProvider.tencent, CloudProvider.alibaba).map { closable(udp, it, listOf(mine)) }, listOf(listOf(mine.rules[0]), listOf(mine.rules[0])))
+        check("closable: Tencent and Alibaba, never a rule someone else made",
+            listOf(CloudProvider.tencent, CloudProvider.alibaba).map { closable(udp, it, listOf(theirs, fw(emptyList(), listOf(rule("udp", 51820, ours = null))))) }, listOf(emptyList(), emptyList()))
         check("closable: another port", closable(tcp, CloudProvider.hetzner, listOf(mine)), emptyList())
         check("closable: a wider rule isn't exact", closable(udp, CloudProvider.lightsail, listOf(fw(emptyList(), listOf(rule("udp", 50000, 52000))))), emptyList())
         val two = fw(emptyList(), listOf(rule("udp", 51820, ours = true, v4 = listOf("203.0.113.4/32"), v6 = emptyList()), rule("udp", 51820, ours = true, v4 = emptyList(), v6 = listOf("::/0"))))
@@ -89,6 +117,10 @@ class CloudPlanTest : ModelTest() {
         check("new rule: no IPv6 then", FirewallPlan.newRule(udp, CloudProvider.vultr, listOf(v6only), v6only).ipv6Cidrs, emptyList())
         val n = FirewallPlan.newRule(tcp, CloudProvider.hetzner, listOf(mine), mine)
         check("new rule: both elsewhere", listOf(n.cidrs ?: emptyList(), n.ipv6Cidrs ?: emptyList()), listOf(listOf("0.0.0.0/0"), listOf("::/0")))
+        for (p in listOf(CloudProvider.tencent, CloudProvider.alibaba)) {
+            val k = FirewallPlan.newRule(udp, p, listOf(v6only), v6only)
+            check("new rule: ${p.label}, 0.0.0.0/0 says IPv6 too", listOf(k.cidrs, k.ipv6Cidrs, k.protocol, k.fromPort, k.toPort), listOf(listOf("0.0.0.0/0"), listOf("::/0"), "udp", 51820, 51820))
+        }
         check("new rule: Lightsail as before", FirewallPlan.newRule(tcp, CloudProvider.lightsail, listOf(lan), lan), PortRule.opening(tcp, lan.rules))
         val lightsailNarrow = fw(emptyList(), listOf(rule("udp", 51820, v4 = listOf("203.0.113.4/32"), v6 = emptyList(), inFw = "lightsail")), id = "lightsail")
         check("opening: Lightsail's rules as before", FirewallPlan.opening(udp, listOf(lightsailNarrow)), Opening.Allowed)

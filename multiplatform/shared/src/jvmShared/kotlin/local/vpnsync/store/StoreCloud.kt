@@ -30,7 +30,7 @@ import local.vpnsync.tr
 /** The Lightsail key, when this device has it (never in demo mode). Never shown. */
 val Store.awsKey: AWSKey? get() { secretsChanged; return if (demo) null else keychain.aws() }
 
-/** Whether this device has the provider's token (the Lightsail key for Lightsail). Never reads it out loud. */
+/** Whether this device has the provider's token (the Lightsail key for Lightsail, a key pair for Tencent and Alibaba). Never reads it out loud. */
 fun Store.hasToken(p: CloudProvider): Boolean {
     secretsChanged
     return if (demo) false else if (p == CloudProvider.lightsail) keychain.aws() != null else keychain.token(p) != null
@@ -56,7 +56,7 @@ internal fun Store.forgetCloud(name: String) {
     instances.remove(name); allowances.remove(name); allowanceErrors.remove(name); guards.remove(name); guardNotes.remove(name)
 }
 
-/** Where the server runs, when it is known: Hetzner, DigitalOcean or Vultr by its provider and id, Lightsail by its region. */
+/** Where the server runs, when it is known: Hetzner, DigitalOcean, Vultr, Tencent or Alibaba by its provider and id, Lightsail by its region. */
 fun Store.provider(name: String): CloudProvider? {
     val s = server(name) ?: return null
     return CloudProvider.of(s.provider, s.providerID, s.region)
@@ -111,6 +111,7 @@ suspend fun Store.refreshAllowance(name: String): Unit = withContext(main) {
     if (s == null || c == null) {
         allowanceErrors[name] = if ((provider(name) ?: CloudProvider.lightsail) == CloudProvider.lightsail)
             tr("This device doesn't have the Lightsail key or %@'s Lightsail details.", name)
+        else if (provider(name)?.isKeyed == true) tr("This device doesn't have the %@ key or %@'s %@ details.", label, name, label)
         else tr("This device doesn't have the %@ token or %@'s %@ details.", label, name, label)
         return@withContext
     }
@@ -206,7 +207,7 @@ fun narrowedNote(p: CloudProvider, f: CloudFirewall, port: ServerPort): String {
 
 /** A firewall that guards other servers too and has a rule VPN Sync added for exactly this port. */
 fun sharedRule(p: ServerPort, provider: CloudProvider, fws: List<CloudFirewall>): CloudFirewall? {
-    if (provider != CloudProvider.hetzner && provider != CloudProvider.vultr) return null
+    if (provider == CloudProvider.lightsail || provider == CloudProvider.digitalocean) return null
     return fws.firstOrNull { f -> f.others.isNotEmpty() && f.rules.any { it.isExactly(p) && it.ours == true } }
 }
 
@@ -221,6 +222,7 @@ private suspend fun Store.reopenPorts(name: String, c: CloudServer): List<String
     val saved = closedRules(name)
     val help = if (c.provider == CloudProvider.lightsail)
         tr("Open them on the instance's Networking tab, or check the key's policy (VPN Sync on the Mac: Settings → Cloud).")
+    else if (c.provider.isKeyed) tr("Open them in the firewall at %@, or check the key's permissions (VPN Sync on the Mac: Settings → Cloud).", label)
     else tr("Open them in the firewall at %@, or check the token's permissions (VPN Sync on the Mac: Settings → Cloud).", label)
     val fws = try { withContext(io) { c.firewalls() } } catch (e: CancellationException) { throw e } catch (_: Exception) {
         return if (saved.isEmpty()) emptyList()

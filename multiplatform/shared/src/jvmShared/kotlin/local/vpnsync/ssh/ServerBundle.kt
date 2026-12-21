@@ -56,7 +56,7 @@ data class ExportedServer(
     /** Lightsail region and instance name, for Start/Stop Server. */
     val region: String? = null,
     val instance: String? = null,
-    /** hetzner, digitalocean or vultr, and the provider's id for it (1.7.0). */
+    /** hetzner, digitalocean, vultr, tencent, alibaba or huawei, and the provider's id for it (REGION:ID for the last three). */
     val provider: String? = null,
     val providerID: String? = null,
 ) {
@@ -92,7 +92,7 @@ object ServerBundle {
         val servers: List<ExportedServer>,
         /** The Lightsail key, only when the export included it (Start/Stop Server on the phone). */
         val aws: AWSKey? = null,
-        /** The API tokens of Hetzner, DigitalOcean and Vultr, by the provider's raw value, only those the export was asked to include (1.7.0). */
+        /** The API tokens of Hetzner, DigitalOcean and Vultr, and the key pairs ("KEYID:SECRET") of Tencent, Alibaba and Huawei, by the provider's raw value, only those the export was asked to include (1.7.0). */
         val tokens: Map<String, String>? = null,
     ) {
         override fun toString(): String = "Payload($exported, ${servers.size} servers)"

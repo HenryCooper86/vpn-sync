@@ -36,6 +36,25 @@ class StoreServersTest : StoreTest() {
         check("a new store reads them back", Store(platform = platform, connector = connector).also { it.end() }.servers.map { it.name }, listOf("Oregon", "Tokyo"))
     }
 
+    @Test fun aTencentKeyPairIsSavedWithItsProviderAndAnUnknownWordIsLeftOut() = storeTest {
+        val s = store()
+        val pair = "VPNSYNCTESTKEYID0000000001:TestSecretKey0000000000000000000001"
+        s.importExported(listOf(exported("Singapore", host = "203.0.113.9", provider = "tencent", providerID = "ap-singapore:lhins-abc12345"),
+            exported("Odd", host = "203.0.113.10", provider = "linode", providerID = "7")),
+            tokens = mapOf("tencent" to pair, "linode" to "t", "alibaba" to "not a key pair", "huawei" to ""))
+        check("the pair is a secret under the provider's account, and nothing else is", secrets.filter { it.key.startsWith("cloud.") }, mapOf("cloud.tencent" to pair))
+        check("the server's provider is Tencent, the other has none", listOf(s.provider("Singapore"), s.provider("Odd")), listOf(CloudProvider.tencent, null))
+        check("this device has it", listOf(s.hasToken(CloudProvider.tencent), s.hasToken(CloudProvider.alibaba), s.canPower("Singapore")), listOf(true, false, true))
+        check("what's saved has no secret in it", prefs.keys().mapNotNull { prefs.string(it) }.any { it.contains("TestSecretKey0000000000000000000001") }, false)
+        // and it goes out again in an export, for the provider the chosen servers are on
+        val pass = ServerBundle.makePassphrase()
+        val out = ServerBundle.open(s.exportBundle(listOf("Singapore"), false, true, pass), pass)
+        check("exported", listOf(out.tokens, out.servers.map { it.provider }), listOf(mapOf("tencent" to pair), listOf("tencent")))
+        check("not for a server on another", ServerBundle.open(s.exportBundle(listOf("Odd"), false, true, pass), pass).tokens, null)
+        s.removeToken(CloudProvider.tencent)
+        check("the pair is gone", listOf(s.hasToken(CloudProvider.tencent), s.canPower("Singapore")), listOf(false, false))
+    }
+
     @Test fun importRenamesWhatTheMacRenamed() = storeTest {
         val s = store()
         s.importExported(listOf(exported("Tokyo"), exported("Oregon", host = "203.0.113.2", hostKey = TestKeys.otherHostKey)))

@@ -7,7 +7,7 @@ import java.util.Locale
 import local.vpnsync.tr
 
 // A plan's monthly data allowance, per UTC calendar month. On Lightsail data in and out both count against it
-// (only data out over it is billed); on Hetzner and Vultr only data out counts (outOnly).
+// (only data out over it is billed); on Hetzner, Vultr, Tencent and Alibaba only data out counts (outOnly).
 
 data class DataAllowance(
     val allowanceGB: Double,
@@ -17,7 +17,7 @@ data class DataAllowance(
     val rate: Long,
     val monthEnd: Instant,
     val updated: Instant = Instant.now(),
-    /** Only data out counts (Hetzner, Vultr: vpn-sync cloud allowance says COUNTS=out). */
+    /** Only data out counts (Hetzner, Vultr, Tencent, Alibaba: vpn-sync cloud allowance says COUNTS=out). */
     val outOnly: Boolean = false,
 ) {
     val used: Long get() = if (outOnly) outBytes else inBytes + outBytes

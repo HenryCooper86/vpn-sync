@@ -20,7 +20,7 @@ data class ServerConfig(
     val region: String? = null,      // Lightsail, for Start/Stop Server
     val instance: String? = null,
     val altPort: Int? = null,        // SSH's second port (vpn-ssh-port)
-    val provider: String? = null,    // hetzner, digitalocean or vultr (none: Lightsail when there is a region)
+    val provider: String? = null,    // hetzner, digitalocean, vultr, tencent, alibaba or huawei (none: Lightsail when there is a region)
     val providerID: String? = null,  // the server's id at that provider
 ) {
     val id: String get() = name

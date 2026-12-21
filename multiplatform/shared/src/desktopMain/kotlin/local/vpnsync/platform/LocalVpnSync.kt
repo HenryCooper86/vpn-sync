@@ -4,6 +4,7 @@ import java.io.File
 import java.util.Base64
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import local.vpnsync.cloud.CloudProvider
 import local.vpnsync.ssh.ExportedServer
 import local.vpnsync.ssh.HostKey
 import local.vpnsync.ssh.OpenSSHKey
@@ -29,7 +30,7 @@ object LocalVpnSync {
     }
 
     private val serverName = Regex("^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$")
-    private val providers = setOf("hetzner", "digitalocean", "vultr")
+    private val providers = setOf("hetzner", "digitalocean", "vultr", "tencent", "alibaba", "huawei")
 
     /** Where the command keeps its servers. */
     fun configDir(env: Map<String, String> = System.getenv(), home: File = File(System.getProperty("user.home"))): File =
@@ -170,6 +171,8 @@ object LocalVpnSync {
     private fun idOK(provider: String, id: String): Boolean = when (provider) {
         "hetzner", "digitalocean" -> Regex("^[0-9]{1,19}$").matches(id)
         "vultr" -> Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$").matches(id)
+        // REGION:ID, as vpn-sync's prov_id_ok (Tencent's lhins-…, Alibaba's 32 hex, Huawei's UUID)
+        "tencent", "alibaba", "huawei" -> CloudProvider.valueOf(provider).isValidID(id)
         else -> false
     }
 }

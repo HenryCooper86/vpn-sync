@@ -9,6 +9,7 @@ import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.http.ContentType
+import io.ktor.http.contentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.content.ByteArrayContent
 import java.net.URI
@@ -25,14 +26,15 @@ import local.vpnsync.tr
 
 // Shared by the Android and desktop apps. The clouds a server can be on, and what the app asks of them itself: a
 // server's state and address, stop and start, the month's data against its plan, and the firewall in front of it.
-// Lightsail (LightsailAPI.kt), Hetzner Cloud (HetznerAPI.kt), DigitalOcean (DigitalOceanAPI.kt) and Vultr
-// (VultrAPI.kt) each answer through CloudServer. A token only ever goes into a request's Authorization header: never
-// into an address, a log line or an error.
+// Lightsail (LightsailAPI.kt), Hetzner Cloud (HetznerAPI.kt), DigitalOcean (DigitalOceanAPI.kt), Vultr (VultrAPI.kt),
+// Tencent Cloud (TencentAPI.kt), Alibaba Cloud (AlibabaAPI.kt) and Huawei Cloud (HuaweiAPI.kt) each answer through
+// CloudServer. A token only ever goes into a request's Authorization header: never into an address, a log line or an
+// error. Tencent's, Alibaba's and Huawei's are a key pair (KeyedAPI.kt), of which only a signature is sent.
 
 /** Where a server runs, when VPN Sync knows it. The constant's name is the provider's name in vpn-sync's settings. */
 @Serializable
 enum class CloudProvider {
-    lightsail, hetzner, digitalocean, vultr;
+    lightsail, hetzner, digitalocean, vultr, tencent, alibaba, huawei;
 
     /** Its name as people know it (a name: not translated). */
     val label: String get() = when (this) {
@@ -40,19 +42,43 @@ enum class CloudProvider {
         hetzner -> "Hetzner"
         digitalocean -> "DigitalOcean"
         vultr -> "Vultr"
+        tencent -> "Tencent Cloud"
+        alibaba -> "Alibaba Cloud"
+        huawei -> "Huawei Cloud"
     }
-    /** Hetzner, DigitalOcean and Vultr keep a server's address across a stop and start: there is no static IP to set up. */
+    /** Tencent, Alibaba and Huawei take a key pair (an id and a secret, kept as one string "KEYID:SECRET") in place of a token. */
+    val isKeyed: Boolean get() = this == tencent || this == alibaba || this == huawei
+    /** Every provider but Lightsail keeps a server's address across a stop and start: there is no static IP to set up. */
     val keepsAddress: Boolean get() = this != lightsail
-    /** DigitalOcean's API has no data allowance for one droplet (it pools them for the whole account). */
-    val hasAllowance: Boolean get() = this != digitalocean
-    /** On Hetzner and Vultr only data out counts against the allowance; on Lightsail data in and out both do. */
-    val countsOutOnly: Boolean get() = this == hetzner || this == vultr
+    /** DigitalOcean's API has no data allowance for one droplet (it pools them for the whole account), nor has Huawei's for a server. */
+    val hasAllowance: Boolean get() = this != digitalocean && this != huawei
+    /** On Hetzner, Vultr, Tencent and Alibaba only data out counts against the allowance; on Lightsail data in and out both do. */
+    val countsOutOnly: Boolean get() = this == hetzner || this == vultr || this == tencent || this == alibaba
 
-    /** As vpn-sync's prov_id_ok: Hetzner's and DigitalOcean's ids are numbers, Vultr's a UUID (they go into the API's addresses). */
+    /**
+     * As vpn-sync's prov_id_ok: Hetzner's and DigitalOcean's ids are numbers, Vultr's a UUID (they go into the API's
+     * addresses). Tencent's, Alibaba's and Huawei's are REGION:ID, the region the server's own address is in.
+     */
     fun isValidID(id: String): Boolean = when (this) {
         hetzner, digitalocean -> id.length in 1..19 && id.all { it in '0'..'9' }
         vultr -> vultrID.matches(id)
+        tencent, alibaba, huawei -> regionAndID(id) != null
         lightsail -> id.isNotEmpty()
+    }
+
+    /** A keyed provider's REGION:ID as its two parts, when each is of the shape the provider gives it; else null. */
+    fun regionAndID(id: String): Pair<String, String>? {
+        if (!isKeyed) return null
+        val at = id.indexOf(':')
+        if (at < 0) return null
+        val region = id.substring(0, at)
+        val rest = id.substring(at + 1)
+        val ok = when (this) {
+            tencent -> tencentID.matches(rest)
+            alibaba -> alibabaID.matches(rest)
+            else -> vultrID.matches(rest)
+        }
+        return if (isKeyedRegion(region) && ok) Pair(region, rest) else null
     }
 
     /** The server's page in the provider's console, as vpn-sync cloud console and aws console give it. */
@@ -61,13 +87,23 @@ enum class CloudProvider {
         hetzner -> "https://console.hetzner.com/projects"
         digitalocean -> id?.takeIf { isValidID(it) }?.let { "https://cloud.digitalocean.com/droplets/$it" }
         vultr -> id?.takeIf { isValidID(it) }?.let { "https://my.vultr.com/subs/?id=$it" }
+        tencent -> "https://console.tencentcloud.com/lighthouse/instance/index"
+        alibaba -> id?.let { regionAndID(it) }?.let { (r, i) -> "https://swasnext.console.alibabacloud.com/servers/$r/$i" }
+        // (the site for mainland China has its own console; which site the key's account is on shows in its regions)
+        huawei -> if (id?.let { regionAndID(it) }?.first?.startsWith("cn-") == true) "https://console.huaweicloud.com/" else "https://console-intl.huaweicloud.com/"
     }
 
     companion object {
         private val vultrID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+        private val tencentID = Regex("^lhins-[0-9a-z]{6,16}$")
+        private val alibabaID = Regex("^[0-9a-f]{32}$")
+        private val keyedRegion = Regex("^[a-z]{2,4}-[a-z0-9]{2,20}(-[a-z0-9]{1,12}){0,2}$")
 
-        /** The ones with an API token (Lightsail has an AWS key). */
-        val withTokens: List<CloudProvider> = listOf(hetzner, digitalocean, vultr)
+        /** The ones with an API token or key pair (Lightsail has an AWS key). */
+        val withTokens: List<CloudProvider> = listOf(hetzner, digitalocean, vultr, tencent, alibaba, huawei)
+
+        /** A region of Tencent, Alibaba or Huawei, as vpn-sync's prov_region_ok: it goes into a host name and a header. */
+        fun isKeyedRegion(region: String): Boolean = keyedRegion.matches(region)
 
         /**
          * The provider of a server, from its settings as vpn-sync reads them: PROVIDER with a good PROVIDER_ID, else
@@ -128,9 +164,9 @@ interface CloudServer {
     suspend fun firewalls(): List<CloudFirewall>
     /**
      * Lets the rule's sources reach its port (or range) in that firewall: a rule put back after a stop as it was, a new
-     * one as FirewallPlan.newRule makes it; a rule with no sources at all, everyone. Hetzner and Vultr keep `note` with
-     * the rule ("VPN Sync: WireGuard"), which is how a rule VPN Sync added is known again; Lightsail and DigitalOcean
-     * have no room for it.
+     * one as FirewallPlan.newRule makes it; a rule with no sources at all, everyone. Hetzner, Vultr, Tencent and Alibaba
+     * keep `note` with the rule ("VPN Sync: WireGuard"), which is how a rule VPN Sync added is known again; Lightsail
+     * and DigitalOcean have no room for it.
      */
     suspend fun open(rule: PortRule, firewall: CloudFirewall, note: String)
     /** Takes that rule (as firewalls() gave it) away. */
@@ -140,7 +176,8 @@ interface CloudServer {
 object CloudServers {
     /**
      * The server at its provider, when there is what it takes: the provider's id for it and the provider's token (for
-     * Lightsail the region, the instance's name and the AWS key). Null otherwise.
+     * Lightsail the region, the instance's name and the AWS key; for Tencent and Alibaba the key pair as "KEYID:SECRET").
+     * Null otherwise.
      */
     fun make(provider: CloudProvider, id: String?, region: String?, aws: AWSKey?, token: String?,
              transport: CloudTransport = KtorTransport()): CloudServer? {
@@ -152,7 +189,10 @@ object CloudServers {
         return when (provider) {
             CloudProvider.hetzner -> HetznerServer(id, token, transport)
             CloudProvider.digitalocean -> DigitalOceanServer(id, token, transport)
-            else -> VultrServer(id, token, transport)
+            CloudProvider.vultr -> VultrServer(id, token, transport)
+            CloudProvider.tencent -> APIKeyPair.parse(token)?.let { TencentServer(id, it, transport) }
+            CloudProvider.alibaba -> APIKeyPair.parse(token)?.let { AlibabaServer(id, it, transport) }
+            else -> APIKeyPair.parse(token)?.let { HuaweiServer(id, it, transport) }
         }
     }
 }
@@ -171,7 +211,8 @@ object FirewallPlan {
     /**
      * The rules for exactly this port that may be taken away while the server is stopped, and the firewalls they are in
      * (a stop saves each, and a start puts each back as it was). On Lightsail the rule for exactly that port (one
-     * firewall per instance, as the iPhone always did); on Hetzner and Vultr every one VPN Sync added, in a firewall
+     * firewall per instance, as the iPhone always did); on Hetzner, Vultr, Tencent and Alibaba every one VPN Sync added
+     * (Tencent's and Alibaba's firewall is the server's own, and guards no other), in a firewall
      * that guards no other server, and whose sources are addresses (a Vultr rule for "cloudflare" or a load balancer
      * couldn't be put back as it was); on DigitalOcean none, as its rules don't say who added them (the Mac keeps a note
      * of those it added; the phone can't see it).
@@ -186,7 +227,7 @@ object FirewallPlan {
             out
         }
         CloudProvider.digitalocean -> emptyList()
-        CloudProvider.hetzner, CloudProvider.vultr -> {
+        CloudProvider.hetzner, CloudProvider.vultr, CloudProvider.tencent, CloudProvider.alibaba, CloudProvider.huawei -> {
             val out = mutableListOf<ClosableRule>()
             for (f in fws) {
                 if (f.others.isNotEmpty()) continue
@@ -243,6 +284,10 @@ object FirewallPlan {
      */
     fun newRule(p: ServerPort, provider: CloudProvider, fws: List<CloudFirewall>, into: CloudFirewall): PortRule {
         if (provider == CloudProvider.lightsail) return PortRule.opening(p, into.rules)
+        // (Tencent and Alibaba take 0.0.0.0/0 for everyone, IPv4 and IPv6 alike: one rule says both)
+        if (provider == CloudProvider.tencent || provider == CloudProvider.alibaba) {
+            return PortRule(fromPort = p.port, toPort = p.endPort, protocol = p.proto, cidrs = listOf("0.0.0.0/0"), ipv6Cidrs = listOf("::/0"))
+        }
         val v6 = fws.any { f -> f.rules.any { it.covers(p) && it.letsAllIPv6In } }
         return PortRule(fromPort = p.port, toPort = p.endPort, protocol = p.proto, cidrs = listOf("0.0.0.0/0"),
             ipv6Cidrs = if (v6) emptyList() else listOf("::/0"))
@@ -314,8 +359,11 @@ sealed class CloudError : Exception() {
     val errorDescription: String get() = when (this) {
         is Refused ->
             if (provider == CloudProvider.vultr) tr("Vultr refused the API key: a wrong key, or this device's address isn't in the key's access control.")
+            else if (provider.isKeyed) tr("%@ refused the key: a wrong one, or deleted.", provider.label)
             else tr("%@ refused the token: a wrong one, or deleted.", provider.label)
-        is NotAllowed -> tr("%@: the token isn't allowed to do this (%@). VPN Sync on the Mac says what it needs: Settings → Cloud.", provider.label, why)
+        is NotAllowed ->
+            if (provider.isKeyed) tr("%@: the key isn't allowed to do this (%@). VPN Sync on the Mac says what it needs: Settings → Cloud.", provider.label, why)
+            else tr("%@: the token isn't allowed to do this (%@). VPN Sync on the Mac says what it needs: Settings → Cloud.", provider.label, why)
         is NotFound -> tr("%@: not found (%@).", provider.label, what)
         is RateLimited -> tr("%@ is busy (its rate limit was reached). Try again in a few minutes.", provider.label)
         is Api -> "${provider.label}: $msg"
@@ -349,6 +397,8 @@ class KtorTransport : CloudTransport {
             var type: String? = null
             for ((k, v) in request.headers) { if (k.equals("content-type", true)) type = v else header(k, v) }
             request.body?.let { setBody(ByteArrayContent(it, ContentType.parse(type ?: "application/octet-stream"))) }
+            // (a request with no body that is signed with its Content-Type, Huawei's GET and DELETE, sends it all the same)
+            if (request.body == null && type != null) contentType(ContentType.parse(type))
         }
         val headers = HashMap<String, String>()
         for (name in r.headers.names()) r.headers[name]?.let { headers[name] = it }

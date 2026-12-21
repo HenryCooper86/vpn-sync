@@ -1,7 +1,7 @@
 package local.vpnsync.store
 
 // The iPhone's Keychain (ios/VPNSyncPhone/Model/Keychain.swift) on the platform's secret store: each server's private
-// key, the Lightsail key and the API tokens of Hetzner, DigitalOcean and Vultr. Accounts as Platform.kt names them:
+// key, the Lightsail key and the API tokens of Hetzner, DigitalOcean and Vultr (and the key pairs of Tencent, Alibaba and Huawei). Accounts as Platform.kt names them:
 // key.<server>, aws, cloud.<provider>. Never logged, never shown.
 
 import kotlinx.serialization.json.Json
@@ -46,7 +46,7 @@ class Keychain(private val secrets: Secrets) {
 
     fun setToken(token: String, p: CloudProvider) {
         try { save("cloud.${p.name}", token) }
-        catch (e: Exception) { throw StoreError.Failed(tr("Couldn't save the %@ token: %@", p.label, why(e))) }
+        catch (e: Exception) { throw StoreError.Failed(if (p.isKeyed) tr("Couldn't save the %@ key: %@", p.label, why(e)) else tr("Couldn't save the %@ token: %@", p.label, why(e))) }
     }
 
     fun token(p: CloudProvider): String? = read("cloud.${p.name}")
