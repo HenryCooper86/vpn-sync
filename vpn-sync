@@ -996,7 +996,7 @@ snaps.sort(key=lambda s: ts(s.get("createdAt", 0)), reverse=True)
 for s in snaps:
     rest = s["name"][len(prefix):].split("-", 2)
     print("SNAPSHOT\t%s\t%s\t%d\t%s\t%s" % (s["name"], s.get("state", "?"), int(ts(s.get("createdAt", 0))), s.get("sizeInGb", "?"), rest[2] if len(rest) > 2 else ""))
-' "$S_INSTANCE" <<< "$all")
+' "$S_INSTANCE" <<< "$all") || return 1
 	if [ "$1" = rows ]; then [ -z "$list" ] || printf '%s\n' "$list"; return 0; fi      # (for cloud delete: the name is the id)
 	if [ "$1" = list ]; then
 		[ -n "$list" ] && printf '%s\n' "$list" || info "no VPN Sync snapshots of $S_NAME"
@@ -1551,7 +1551,7 @@ for s in json.loads(sys.stdin.read()):
     if isinstance(size, float): size = round(size, 1)
     out.append((ts(made), "%s\tSNAPSHOT\t%s\t%s\t%d\t%s\t%s" % (clean(s.get("id")), clean(name), clean(state), int(ts(made)), clean("?" if size is None else size), clean(rest[2]) if len(rest) > 2 else "")))
 for _, line in sorted(out, key=lambda x: x[0], reverse=True): print(line)
-' "$S_PROVIDER" "$S_PID" <<< "$all")
+' "$S_PROVIDER" "$S_PID" <<< "$all") || return 1
 	if [ "$1" = rows ]; then [ -z "$list" ] || printf '%s\n' "$list"; return 0; fi      # (for cloud delete: each with its id first)
 	if [ "$1" = list ]; then
 		if [ -n "$list" ]; then cut -f2- <<< "$list"; else info "no VPN Sync snapshots of $S_NAME"; fi
@@ -1604,6 +1604,18 @@ snapshot_rm() {
 	esac >/dev/null
 }
 
+# same_cloud_server NAME PROVIDER ID REGION: the first other server of this Mac that is that one at the provider
+same_cloud_server() {
+	local f n
+	for f in "$CONFIG_DIR"/*.conf; do
+		[ -f "$f" ] || continue
+		n=$(basename "$f" .conf)
+		[ "$n" != "$1" ] || continue
+		if ( read_server "$n" 2>/dev/null && [ "$S_PROVIDER" = "$2" ] && [ "$S_PID" = "$3" ] && [ "$S_REGION" = "$4" ] ); then echo "$n"; return 0; fi
+	done
+	return 0
+}
+
 # cloud_delete NAME [--snapshots] [--dry-run] [--confirm NAME]: delete the server at its provider, for good, and then
 # remove it from this Mac. What goes and what stays is said first (--dry-run: only that), with lines for the app:
 # PROVIDER, REMOTE_NAME (the provider's name for it), IP, STATE, STATIC_IP (Lightsail: the name of the one attached, or
@@ -1630,12 +1642,20 @@ cloud_delete() {
 		esac
 		shift
 	done
+	# (the name to the letter, as its file has it: on a disk that takes Tokyo for tokyo, what other servers and this
+	# Mac's notes say of it goes by that one, and so does the question below)
+	for a in "$CONFIG_DIR"/*.conf; do [ "$(basename "$a" .conf)" != "$name" ] || ok=1; done
+	[ $ok -eq 1 ] || die "no server named '$name' (see: vpn-sync server list)"
+	ok=0
 	read_server "$name"
 	[ -n "$S_PROVIDER" ] || die "$name has no cloud set, so there is nothing of it VPN Sync can delete (vpn-sync server remove $name takes it off this Mac)"
 	label=$(prov_label "$S_PROVIDER"); thing=$(prov_thing "$S_PROVIDER")
 	if [ "$S_PROVIDER" = lightsail ]; then have_lightsail || die "no Lightsail key saved: vpn-sync aws set"
 	else have_key "$S_PROVIDER" || die "no $label token saved: vpn-sync cloud token set $S_PROVIDER"; fi
 	nobody_through "$name"
+	# another entry of this Mac for the same server at the provider: it would lose its server too
+	local twin; twin=$(same_cloud_server "$name" "$S_PROVIDER" "$S_PID" "$S_REGION")
+	[ -z "$twin" ] || die "$twin is the same $label $thing on this Mac: take that entry off first (vpn-sync server remove $twin)"
 	local gone="if it is gone there already, vpn-sync server remove $name takes it off this Mac"
 	if [ "$S_PROVIDER" = lightsail ]; then
 		there="$S_INSTANCE" region="$S_REGION"
@@ -1660,9 +1680,16 @@ cloud_delete() {
 	[ $static -eq 0 ] || echo "STATIC_IP=${sname:-unnamed}"
 	echo "SNAPSHOTS=$n"
 	info "To delete at $label, for good: the $thing $there (${ip:-no address}, $state${region:+, in $region}), with its disk and everything on it"
-	if [[ "$ip" =~ $IPV4_RE ]] && [[ "$S_HOST" =~ $IPV4_RE ]] && [ "$ip" != "$S_HOST" ] && [ "$ip" != "$S_LAST" ]; then
-		echo "LOCAL_IP=$S_HOST"
-		info "  ! its address there is $ip, and this Mac has $S_HOST: is it the right one?"
+	# (this Mac's address for it: the one in its settings, or behind a host name the last one it answered on)
+	local mine="$S_HOST"; [[ "$mine" =~ $IPV4_RE ]] || mine="$S_LAST"
+	if [[ "$ip" =~ $IPV4_RE ]] && [[ "$mine" =~ $IPV4_RE ]]; then
+		if [ "$ip" != "$S_HOST" ] && [ "$ip" != "$S_LAST" ]; then
+			echo "LOCAL_IP=$mine"
+			info "  ! its address there is $ip, and this Mac has $mine: is it the right one?"
+		fi
+	else
+		echo "LOCAL_IP=unknown"
+		info "  ! its address there can't be compared with this Mac's (${ip:-none there}, ${S_HOST:-none here}): make sure $there is the right one"
 	fi
 	if [ -n "$sname" ]; then info "  released too: its static IP $sname (one attached to nothing is billed)"
 	elif [ $static -eq 1 ]; then info "  ! its static IP isn't one VPN Sync made, and this key may not look up its name: release it in the Lightsail console afterwards (one attached to nothing is billed)"; fi
@@ -1688,16 +1715,30 @@ cloud_delete() {
 				*"isn't allowed"*|*"not authorized"*|*AccessDenied*)
 					echo "DENIED=delete"
 					die "nothing was deleted: this Lightsail key isn't allowed to delete an instance. Add lightsail:DeleteInstance and lightsail:ReleaseStaticIp to its IAM policy (vpn-sync aws policy --delete shows it whole), or delete it in the console: vpn-sync aws console $name" ;;
-				*) die "$name wasn't deleted, as far as is known: ${err#lightsail: } (vpn-sync aws state $name says whether it is still there)" ;;
+				*)	# (refused, or the answer was lost on its way: Lightsail is asked whether the instance is still there)
+					local kept=""; [ $static -eq 0 ] || kept=" If it does go after all, its static IP stays and is billed: release it in the Lightsail console."
+					out=$(lightsail_call "$S_REGION" GetInstance "$(printf '{"instanceName":"%s"}' "$S_INSTANCE")" 2>&1) \
+						&& die "$name wasn't deleted, as far as Lightsail shows: it still has $there after the request (${err#lightsail: }). vpn-sync aws state $name says whether it stays.$kept"
+					case "$out" in
+						*"does not exist"*|*NotFound*|*DoesNotExist*) ;;      # (gone: the request did arrive)
+						*) echo "DELETED=unknown"; die "it isn't known whether $name was deleted: ${err#lightsail: }. vpn-sync aws state $name says whether it is still there; if it is gone, vpn-sync server remove $name takes it off this Mac.$kept" ;;
+					esac ;;
 			esac
 		fi
 	else
 		case "$S_PROVIDER" in hetzner) path="/servers/$S_PID" ;; digitalocean) path="/droplets/$S_PID" ;; *) path="/instances/$S_PID" ;; esac
 		if ! err=$(cloud_call "$S_PROVIDER" DELETE "$path" 2>&1 >/dev/null); then
 			case "$err" in
+				# (Hetzner's delete protection answers as a token that may not: it is the server's own switch)
+				*"isn't allowed to do this"*[Pp]rotect*) die "nothing was deleted: $label protects $there from being deleted. Turn that protection off in its console first" ;;
 				*"isn't allowed to do this"*) echo "DENIED=delete"; die "nothing was deleted: $err, or delete it in the console: vpn-sync cloud console $name" ;;
-				*"not found"*|*"refused the"*) die "nothing was deleted: $err" ;;
-				*) die "$name wasn't deleted, as far as is known: $err (vpn-sync cloud state $name says whether it is still there)" ;;
+				*"refused the"*) die "nothing was deleted: $err" ;;
+				*)	# (refused, or the answer was lost on its way: the provider is asked whether the server is still there)
+					if cloud_info; then die "$name wasn't deleted, as far as $label shows: it still has $there after the request ($err). vpn-sync cloud state $name says whether it stays"; fi
+					case "$CI_ERR" in
+						*"not found"*) ;;      # (gone: the request did arrive)
+						*) echo "DELETED=unknown"; die "it isn't known whether $name was deleted: $err. vpn-sync cloud state $name says whether it is still there; if it is gone, vpn-sync server remove $name takes it off this Mac" ;;
+					esac ;;
 			esac
 		fi
 	fi
@@ -1717,7 +1758,9 @@ cloud_delete() {
 	elif [ $static -eq 1 ]; then
 		echo "STATIC_IP_LEFT=unnamed"; info "  ! its static IP is still there, attached to nothing, and billed: release it in the Lightsail console"
 	fi
-	if [ "$n" != "?" ] && [ "$n" -gt 0 ]; then
+	if [ "$n" = "?" ]; then
+		echo "SNAPSHOTS_LEFT=?"; info "  ! its snapshots couldn't be listed, so none was deleted: $label goes on charging for any there are, until they are deleted in its console"
+	elif [ "$n" -gt 0 ]; then
 		if [ $snaps -eq 1 ]; then
 			while IFS=$'\t' read -r id _ sn _; do
 				[ -n "$sn" ] || continue
@@ -9483,7 +9526,7 @@ menu_aws() {
 	H "Lightsail itself"
 	E "Open the Lightsail console" "its region's page, in the browser" 'aws console "$SRV"'
 	E "What deleting it would take" "what would go and what would stay; nothing is deleted" 'aws delete "$SRV"; lit --dry-run'
-	E "Delete the server…" "at Lightsail, for good: you type its name first" 'aws delete "$SRV"; flags --snapshots "also delete the snapshots VPN Sync took of it"; lit --confirm; arg NAME "Type the name of the server to delete it at Lightsail for good"'
+	E "Delete the server…" "at Lightsail, for good: it says what would go, then you type its name" 'aws delete "$SRV"; flags --snapshots "also delete the snapshots VPN Sync took of it"'
 }
 
 menu_cloud() {
@@ -9505,7 +9548,7 @@ menu_cloud() {
 	H "The provider itself"
 	E "Open its page in the console" "in the browser" 'cloud console "$SRV"'
 	E "What deleting it would take" "what would go and what would stay; nothing is deleted" 'cloud delete "$SRV"; lit --dry-run'
-	E "Delete the server…" "at its provider, for good: you type its name first" 'cloud delete "$SRV"; flags --snapshots "also delete the snapshots VPN Sync took of it"; lit --confirm; arg NAME "Type the name of the server to delete it at its provider for good"'
+	E "Delete the server…" "at its provider, for good: it says what would go, then you type its name" 'cloud delete "$SRV"; flags --snapshots "also delete the snapshots VPN Sync took of it"'
 }
 
 menu_entry() {
@@ -9609,13 +9652,11 @@ tui_zh() {
 	'The provider itself') REPLY='云服务商本身' ;;
 	'Open its page in the console') REPLY='在控制台中打开它的页面' ;;
 	'Delete the server…') REPLY='删除这台服务器…' ;;
-	'at its provider, for good: you type its name first') REPLY='在云服务商那里彻底删除：要先输入它的名称' ;;
-	'at Lightsail, for good: you type its name first') REPLY='在 Lightsail 上彻底删除：要先输入它的名称' ;;
+	'at its provider, for good: it says what would go, then you type its name') REPLY='在云服务商那里彻底删除：先说明会删除什么，然后由你输入它的名称' ;;
+	'at Lightsail, for good: it says what would go, then you type its name') REPLY='在 Lightsail 上彻底删除：先说明会删除什么，然后由你输入它的名称' ;;
 	'also delete the snapshots VPN Sync took of it') REPLY='同时删除 VPN Sync 为它做的快照' ;;
 	'What deleting it would take') REPLY='删除它会带走什么' ;;
 	'what would go and what would stay; nothing is deleted') REPLY='会删除什么、保留什么；什么都不会删除' ;;
-	'Type the name of the server to delete it at Lightsail for good') REPLY='输入这台服务器的名称，在 Lightsail 上彻底删除它' ;;
-	'Type the name of the server to delete it at its provider for good') REPLY='输入这台服务器的名称，在云服务商那里彻底删除它' ;;
 	'with what Delete the server… needs, which the usual policy leaves out') REPLY='加上“删除这台服务器…”所需的权限；通常的策略里没有' ;;
 	'in the browser') REPLY='在浏览器中' ;;
 	'On Hetzner, DigitalOcean or Vultr? (as it is: on none of them)') REPLY='在 Hetzner、DigitalOcean 或 Vultr 上吗？（保持不变：都不在）' ;;

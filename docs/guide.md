@@ -441,8 +441,10 @@ for a server on Lightsail `vpn-sync cloud` simply runs `vpn-sync aws`:
   token that may not delete changes nothing. A Lightsail static IP is released with it, because one attached to
   nothing is billed. The snapshots VPN Sync took of it are kept, and billed by the provider, unless you tick **Also
   delete the snapshots** (`--snapshots`). Anything else of it there stays: more disks, snapshots made by hand, a
-  reserved address. A server that another one connects through is refused. The usual Lightsail key policy doesn't
-  allow deleting, on purpose: `vpn-sync aws policy --delete` prints the one with `lightsail:DeleteInstance`,
+  reserved address. A server that another one connects through is refused, and so is one that this Mac has a second
+  entry for. If the answer to the delete never comes, VPN Sync asks the provider whether the server is still there
+  and says what it found, or that it couldn't find out. The usual Lightsail key policy doesn't allow deleting, on
+  purpose: `vpn-sync aws policy --delete` prints the one with `lightsail:DeleteInstance`,
   `lightsail:ReleaseStaticIp` and `lightsail:GetStaticIps` added; a DigitalOcean token with custom scopes needs
   `droplet:delete`. Without them VPN Sync says so, and you can delete the server in the provider's console instead.
 

@@ -10733,6 +10733,16 @@
         }
       }
     },
+    "Its address at %@ can't be compared with the one this Mac has. Make sure it is the right server.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它在 %@ 上的地址无法与这台 Mac 记录的地址比较。请确认这是正确的服务器。"
+          }
+        }
+      }
+    },
     "Its address is the same, so no profile has to change. It may be overloaded or still starting, or this network blocks SSH. VPN Sync keeps trying. If nobody can use it after some minutes, restart it.": {
       "localizations": {
         "zh-Hans": {
@@ -10829,6 +10839,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "它的配置文件、链接、订阅地址和设置链接会立即在每个 VPN 上失效。拿到新的配置文件之前，这台设备无法使用 VPN。用量、限额和设置会保留。此操作无法撤销。"
+          }
+        }
+      }
+    },
+    "Its snapshots couldn't be listed, so none was deleted: %@ bills any there are until you delete them in its console.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法列出它的快照，所以一个也没有删除：如果有，%@ 会一直计费，直到你在它的控制台中删除它们。"
           }
         }
       }
@@ -24396,6 +24416,16 @@
         }
       }
     },
+    "What comes after that didn't finish: %@. If “%@” is still listed, Remove takes it off this Mac; look in the %@ console for what of it is left and billed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "之后的步骤没有完成：%1$@。如果“%2$@”仍在列表中，用“移除”把它从这台 Mac 上去掉；请到 %3$@ 控制台查看它还留下什么并在计费。"
+          }
+        }
+      }
+    },
     "What happened": {
       "localizations": {
         "zh-Hans": {
@@ -26759,6 +26789,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%1$@”已在 %2$@ 上删除，并已从这台 Mac 上移除。它的桌面文件夹会保留。"
+          }
+        }
+      }
+    },
+    "“%@” is deleted at %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”已在 %2$@ 上删除。"
           }
         }
       }

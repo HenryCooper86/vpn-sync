@@ -195,9 +195,14 @@ extension Model {
     struct DeleteResult {
         var error: String?
         var denied = false
-        /// The Lightsail static IP that wasn't released ("unnamed": one this key can't look up), and how many of VPN Sync's snapshots stayed.
+        /// The provider's answer to the delete never came, and it couldn't say afterwards whether the server is gone.
+        var unknown = false
+        /// The Lightsail static IP that wasn't released ("unnamed": one this key can't look up), and how many of VPN Sync's
+        /// snapshots stayed (nil: they couldn't be listed).
         var staticIPLeft: String?
-        var snapshotsLeft = 0
+        var snapshotsLeft: Int? = 0
+        /// The server is deleted, and something after that failed: what the command said last.
+        var after: String?
     }
 
     /// Deletes a server at its provider, for good, and then removes it from this Mac as Remove does (vpn-sync cloud
@@ -210,6 +215,15 @@ extension Model {
         let (code, out) = await cli(["cloud", "delete", s] + (snapshots ? ["--snapshots"] : []) + ["--confirm", s], label: String(localized: "Deleting \(s) at \(label)…"))
         parkedServers.remove(s)
         let kv = parseKV(out)
+        let left: Int? = kv["SNAPSHOTS_LEFT"].map { Int($0) } ?? 0       // ("?": they couldn't be listed, so nil)
+        let why = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "")
+        // (deleted at the provider, and the command failed after that: it is gone all the same, and said so with what stayed)
+        if code != 0 && kv["DELETED"] == "yes" {
+            // (its entry here went too, or it is still listed: then Remove takes it off, as the sheet says)
+            if !FileManager.default.fileExists(atPath: configDir.appendingPathComponent("\(s).conf").path) { await dropped(s) }
+            return DeleteResult(staticIPLeft: kv["STATIC_IP_LEFT"], snapshotsLeft: left,
+                                after: why.isEmpty ? String(localized: "unknown error") : why)
+        }
         guard code == 0 else {
             if let w { watchers[s] = w; if monitoring { w.start() } }
             // (a key or token that may not delete: said in the app's own words, with the console beside it. The policy
@@ -219,11 +233,10 @@ extension Model {
                     ? String(localized: "this Lightsail key isn't allowed to delete a server, so nothing was changed. Add lightsail:DeleteInstance and lightsail:ReleaseStaticIp to its policy in AWS IAM, or delete the server in the Lightsail console.")
                     : String(localized: "this \(label) token isn't allowed to delete a server, so nothing was changed. Allow it at \(label), or delete the server in its console."), denied: true)
             }
-            let why = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "")
-            return DeleteResult(error: why.isEmpty ? String(localized: "unknown error") : why)
+            return DeleteResult(error: why.isEmpty ? String(localized: "unknown error") : why, unknown: kv["DELETED"] == "unknown")
         }
         await dropped(s)
-        return DeleteResult(staticIPLeft: kv["STATIC_IP_LEFT"], snapshotsLeft: Int(kv["SNAPSHOTS_LEFT"] ?? "") ?? 0)
+        return DeleteResult(staticIPLeft: kv["STATIC_IP_LEFT"], snapshotsLeft: left)
     }
 }
 
@@ -485,8 +498,10 @@ struct DeleteServerSheet: View {
         if let plan {
             VStack(alignment: .leading, spacing: 8) {
                 line("trash-2", goes(plan))
-                if let here = plan["LOCAL_IP"], let there = plan["IP"] {
+                if let here = plan["LOCAL_IP"], here != "unknown", let there = plan["IP"] {
                     line("triangle-alert", String(localized: "At \(label) its address is \(there), and this Mac has \(here). Make sure it is the right server."), warn: true)
+                } else if plan["LOCAL_IP"] != nil {
+                    line("triangle-alert", String(localized: "Its address at \(label) can't be compared with the one this Mac has. Make sure it is the right server."), warn: true)
                 }
                 if let ip = plan["STATIC_IP"] {
                     if ip == "unnamed" {
@@ -514,10 +529,12 @@ struct DeleteServerSheet: View {
             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Asking \(label)…").foregroundStyle(.secondary) }
         }
         if let why = result?.error {
-            Text("Not deleted: \(why)").font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            // (an answer that never came: the command's own words say what isn't known, and how to find out)
+            Text(result?.unknown == true ? why.prefix(1).uppercased() + why.dropFirst() : String(localized: "Not deleted: \(why)"))
+                .font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
         }
         HStack {
-            if planError != nil || result?.denied == true {
+            if planError != nil || result?.denied == true || result?.unknown == true {
                 Button("Open the \(label) Console") { Task { await m.openConsole(server) } }
             }
             if working { ProgressView().controlSize(.small) }
@@ -529,13 +546,20 @@ struct DeleteServerSheet: View {
     }
 
     @ViewBuilder private var done: some View {
-        Text("“\(server)” is deleted at \(label) and removed from this Mac. Its Desktop folder is kept.")
-            .fixedSize(horizontal: false, vertical: true)
+        if let after = result?.after {
+            Text("“\(server)” is deleted at \(label).").fixedSize(horizontal: false, vertical: true)
+            line("triangle-alert", String(localized: "What comes after that didn't finish: \(after). If “\(server)” is still listed, Remove takes it off this Mac; look in the \(label) console for what of it is left and billed."), warn: true)
+        } else {
+            Text("“\(server)” is deleted at \(label) and removed from this Mac. Its Desktop folder is kept.")
+                .fixedSize(horizontal: false, vertical: true)
+        }
         if let ip = result?.staticIPLeft {
             line("triangle-alert", ip == "unnamed" ? String(localized: "Its static IP is still there, attached to nothing, and billed. Release it in the Lightsail console.")
                  : String(localized: "Its static IP \(ip) wasn't released, and is billed while it is attached to nothing. Release it in the Lightsail console."), warn: true)
         }
-        if let n = result?.snapshotsLeft, n > 0 {
+        if let r = result, r.snapshotsLeft == nil, r.after == nil {
+            line("triangle-alert", String(localized: "Its snapshots couldn't be listed, so none was deleted: \(label) bills any there are until you delete them in its console."), warn: true)
+        } else if let n = result?.snapshotsLeft, n > 0 {
             line("archive", String(localized: "VPN Sync's snapshots of it are still at \(label) (\(n)), and billed until you delete them in its console."))
         }
         HStack {
