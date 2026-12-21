@@ -18,6 +18,18 @@ struct ProvisionSheet: View {
     @State private var confirming = false
     /// Whether a key or token is saved for the chosen provider, read once per provider (not on every redraw)
     @State private var hasCredentials = false
+    /// Tencent Cloud's and Alibaba Cloud's regions and plans with their prices, as the provider gives them now
+    /// (vpn-sync cloud regions | sizes --json): there is no list of them in the app
+    @State private var liveRegions: [CloudRegionOption] = []
+    @State private var livePlans: [CloudPlanOption] = []
+    @State private var loadingLists = false
+    /// A server the command bought and added (its address, when it has one)
+    @State private var bought: (name: String, label: String, address: String?)?
+
+    /// Where a server can be made from here: not at Huawei Cloud, whose servers are bought in its console
+    private var providers: [CloudProvider] { CloudProvider.allCases.filter { $0 != .huawei } }
+    private var regions: [CloudRegionOption] { provider.isKeyed ? liveRegions : CloudProvision.regions(for: provider) }
+    private var plans: [CloudPlanOption] { provider.isKeyed ? livePlans : CloudProvision.plans(for: provider) }
 
     private var cleanName: String { serverName.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var nameProblem: String? {
@@ -32,21 +44,89 @@ struct ProvisionSheet: View {
     }
     /// The plan as shown, with its monthly price where the plan list has one (Hetzner's depends on the location)
     private var priceText: String {
-        let label = CloudProvision.plans(for: provider).first { $0.id == plan }?.label ?? plan
-        return label.contains("$") ? label : String(localized: "\(label) (price: see Hetzner's plan list)")
+        let label = plans.first { $0.id == plan }?.label ?? plan
+        return label.contains("$") || provider.isKeyed ? label : String(localized: "\(label) (price: see Hetzner's plan list)")
     }
-    private var regionText: String { CloudProvision.regions(for: provider).first { $0.id == region }?.label ?? region }
+    private var regionText: String { regions.first { $0.id == region }?.label ?? region }
 
     private func loadCredentials() async {
         let p = provider
-        let has = p == .lightsail ? await PhoneSettings.lightsailKey() != nil : await PhoneSettings.cloudToken(p) != nil
+        let has: Bool
+        if p == .lightsail { has = await PhoneSettings.lightsailKey() != nil }
+        else if p.isKeyed { has = await m.hasCloudToken(p) }
+        else { has = await PhoneSettings.cloudToken(p) != nil }
         if p == provider { hasCredentials = has }
+        if p.isKeyed, has { await loadRegions(p) }
+    }
+
+    /// One of the command's --json lists: its regions (an id and a name) or its sizes
+    private struct Catalog: Decodable {
+        struct Row: Decodable {
+            let id: String?, label: String?, currency: String?
+            let vcpus: Double?, memory_mb: Double?, disk_gb: Double?, transfer_gb: Double?, price_monthly: Double?
+        }
+        let regions: [Row]?, sizes: [Row]?
+        init?(_ out: String) {
+            guard let from = out.range(of: "{"), let to = out.range(of: "}", options: .backwards), from.lowerBound < to.lowerBound,
+                  let d = try? JSONDecoder().decode(Catalog.self, from: Data(out[from.lowerBound..<to.upperBound].utf8)) else { return nil }
+            self = d
+        }
+    }
+
+    private func loadRegions(_ p: CloudProvider) async {
+        loadingLists = true; defer { if p == provider { loadingLists = false } }
+        let (code, out) = await m.runCLI(["cloud", "regions", p.rawValue, "--json"], quiet: true)
+        guard p == provider else { return }
+        guard code == 0, let rows = Catalog(out)?.regions else {
+            error = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: ""); return
+        }
+        liveRegions = rows.compactMap { r in
+            guard let id = r.id else { return nil }
+            return CloudRegionOption(id: id, label: r.label.map { "\($0) (\(id))" } ?? id)
+        }
+        region = liveRegions.first?.id ?? ""      // (the region's plans are asked for when it changes: onChange below)
+    }
+
+    /// The plans of one region, the cheapest first, each with its monthly price in the account's currency
+    private func loadPlans(_ p: CloudProvider, _ r: String) async {
+        guard p.isKeyed, !r.isEmpty else { return }
+        livePlans = []; plan = ""
+        loadingLists = true; defer { if p == provider, r == region { loadingLists = false } }
+        let (code, out) = await m.runCLI(["cloud", "sizes", p.rawValue, "--region", r, "--json"], quiet: true)
+        guard p == provider, r == region else { return }
+        guard code == 0, let rows = Catalog(out)?.sizes else {
+            error = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: ""); return
+        }
+        func n(_ v: Double?) -> String? { v.map { $0 == $0.rounded() ? String(Int($0)) : String($0) } }
+        livePlans = rows.compactMap { row in
+            guard let id = row.id else { return nil }
+            var parts: [String] = []
+            if let c = n(row.vcpus) { parts.append("\(c) vCPU") }
+            if let mb = row.memory_mb, mb > 0 { parts.append(mb >= 1024 ? "\(n(mb / 1024) ?? "") GB" : "\(Int(mb)) MB") }
+            if let d = n(row.disk_gb) { parts.append("\(d) GB SSD") }
+            if let g = n(row.transfer_gb) { parts.append("\(g) GB/mo") }
+            let cost = row.price_monthly.map { " (\(row.currency ?? "") \(String(format: "%.2f", $0))/mo)" } ?? ""
+            return CloudPlanOption(id: id, label: (parts.isEmpty ? id : parts.joined(separator: " · ")) + cost)
+        }
+        plan = livePlans.first?.id ?? ""
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Create Cloud Server").font(.system(size: 22, weight: .bold, design: .rounded))
-            if let done = created {
+            if let bought {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("\(bought.name) bought at \(bought.label)", lucide: "circle-check", size: 15)
+                        .font(.headline).foregroundStyle(.green)
+                    Text(bought.address.map { String(localized: "It is at \($0), paid for a month, and added to VPN Sync with a new SSH key. Set Up… in Manage servers installs the VPNs on it.") }
+                         ?? String(localized: "It is paid for a month and added to VPN Sync with a new SSH key. Set Up… in Manage servers installs the VPNs on it."))
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Spacer()
+                        Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                    }
+                }
+            } else if let done = created {
                 VStack(alignment: .leading, spacing: 10) {
                     Label("\(cleanName) created on \(done.provider.label)", lucide: "circle-check", size: 15)
                         .font(.headline).foregroundStyle(.green)
@@ -66,15 +146,17 @@ struct ProvisionSheet: View {
                     }
                 }
             } else {
-                Text("Spins up a fresh Ubuntu 24.04 VPS with a dedicated Ed25519 SSH key directly from your saved cloud credentials.")
+                Text(provider.isKeyed
+                     ? String(localized: "Buys an Ubuntu 24.04 server at \(provider.label) with a new SSH key, and adds it to VPN Sync. A month of it is paid at once, from your account there. It takes a few minutes: the server restarts once so that its key counts.")
+                     : String(localized: "Spins up a fresh Ubuntu 24.04 VPS with a dedicated Ed25519 SSH key directly from your saved cloud credentials."))
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
                     GridRow {
                         Text("Provider").foregroundStyle(.secondary)
                         Picker("Provider", selection: $provider) {
-                            ForEach(CloudProvider.allCases, id: \.self) { Text($0.label).tag($0) }
+                            ForEach(providers, id: \.self) { Text($0.label).tag($0) }
                         }
-                        .pickerStyle(.segmented).labelsHidden()
+                        .labelsHidden()
                     }
                     GridRow {
                         Text("Name").foregroundStyle(.secondary)
@@ -83,14 +165,16 @@ struct ProvisionSheet: View {
                     GridRow {
                         Text("Region").foregroundStyle(.secondary)
                         Picker("Region", selection: $region) {
-                            ForEach(CloudProvision.regions(for: provider)) { Text($0.label).tag($0.id) }
+                            if regions.isEmpty { Text(loadingLists ? String(localized: "Asking \(provider.label)…") : "—").tag("") }
+                            ForEach(regions) { Text($0.label).tag($0.id) }
                         }
                         .labelsHidden()
                     }
                     GridRow {
                         Text("Plan").foregroundStyle(.secondary)
                         Picker("Plan", selection: $plan) {
-                            ForEach(CloudProvision.plans(for: provider)) { Text($0.label).tag($0.id) }
+                            if plans.isEmpty { Text(loadingLists ? String(localized: "Asking \(provider.label)…") : "—").tag("") }
+                            ForEach(plans) { Text($0.label).tag($0.id) }
                         }
                         .labelsHidden()
                     }
@@ -106,9 +190,9 @@ struct ProvisionSheet: View {
                     if working { ProgressView().controlSize(.small); Text(statusLine).font(.caption).foregroundStyle(.secondary) }
                     Spacer()
                     Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
-                    Button("Create Server…") { confirming = true }
+                    Button(provider.isKeyed ? String(localized: "Buy Server…") : String(localized: "Create Server…")) { confirming = true }
                         .glassButton(prominent: true)
-                        .disabled(working || cleanName.isEmpty || nameProblem != nil || !hasCredentials)
+                        .disabled(working || cleanName.isEmpty || nameProblem != nil || !hasCredentials || region.isEmpty || plan.isEmpty)
                 }
             }
         }
@@ -116,17 +200,49 @@ struct ProvisionSheet: View {
         .frame(width: 520)
         .glassSheet()
         .onChange(of: provider) {
-            region = CloudProvision.regions(for: provider).first?.id ?? ""
-            plan = CloudProvision.plans(for: provider).first?.id ?? ""
+            liveRegions = []; livePlans = []
+            region = regions.first?.id ?? ""
+            plan = plans.first?.id ?? ""
             error = nil
             hasCredentials = false
         }
+        .onChange(of: region) { if provider.isKeyed, !working { let p = provider, r = region; Task { await loadPlans(p, r) } } }
         .task(id: provider) { await loadCredentials() }
-        .alert("Create \(cleanName) on \(provider.label)?", isPresented: $confirming) {
+        .alert(provider.isKeyed ? String(localized: "Buy \(cleanName) at \(provider.label)?") : String(localized: "Create \(cleanName) on \(provider.label)?"), isPresented: $confirming) {
             Button("Cancel", role: .cancel) {}
-            Button("Create Server") { Task { await create() } }
+            if provider.isKeyed { Button("Buy Server") { Task { await buy() } } }
+            else { Button("Create Server") { Task { await create() } } }
         } message: {
-            Text("This starts a billed server.\n\nProvider: \(provider.label)\nName: \(cleanName)\nRegion: \(regionText)\nPlan: \(priceText)\n\nYou pay the provider for it until you delete it there.")
+            Text(provider.isKeyed
+                 ? String(localized: "This buys a server: its first month is paid now, from your \(provider.label) account.\n\nName: \(cleanName)\nRegion: \(regionText)\nPlan: \(priceText)\n\nThe price is the one \(provider.label) gave a moment ago; what it charges is its own to say.")
+                 : String(localized: "This starts a billed server.\n\nProvider: \(provider.label)\nName: \(cleanName)\nRegion: \(regionText)\nPlan: \(priceText)\n\nYou pay the provider for it until you delete it there."))
+        }
+    }
+
+    /// Tencent Cloud and Alibaba Cloud: the command buys the server (vpn-sync cloud create --yes: this sheet asked), binds
+    /// a new key to it, pins its host key and adds it. Its one JSON document says how far it got; when a step fails, its
+    /// last line says what exists now and where to remove it.
+    private func buy() async {
+        guard !working else { return }
+        let name = cleanName, prov = provider
+        working = true; error = nil
+        defer { working = false }
+        statusLine = String(localized: "Buying \(name) at \(prov.label)… This takes a few minutes.")
+        let (code, out) = await m.runCLI(["cloud", "create", prov.rawValue, name, "--region", region, "--size", plan, "--yes", "--json"], quiet: true)
+        var doc: [String: Any] = [:]
+        if let from = out.range(of: "{\n  \"provider\""), let to = out.range(of: "}", options: .backwards), from.lowerBound < to.lowerBound,
+           let d = (try? JSONSerialization.jsonObject(with: Data(out[from.lowerBound..<to.upperBound].utf8))) as? [String: Any] { doc = d }
+        if code == 0, doc["added_to_vpn_sync"] as? Bool == true {
+            m.reloadServers(select: name)
+            bought = (name, prov.label, doc["address"] as? String)
+            return
+        }
+        let why = (doc["error"] as? String) ?? lastLines(out.components(separatedBy: "\n{\n").first ?? out, 1).replacingOccurrences(of: "vpn-sync: ", with: "")
+        if doc["created"] as? Bool == true || doc["may_exist"] as? Bool == true {
+            m.reloadServers()
+            error = String(localized: "\(prov.label) may have the server now, and it is paid for: \(why) Look in the \(prov.label) console before trying again.")
+        } else {
+            error = why.isEmpty ? String(localized: "unknown error") : why
         }
     }
 

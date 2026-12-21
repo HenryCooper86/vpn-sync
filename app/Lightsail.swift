@@ -95,7 +95,7 @@ extension Model {
             if isLightsail(s) {
                 n.append(String(localized: "Couldn't open \(f) in the Lightsail firewall. Open them on the instance's Networking tab, or check the key's policy in Settings → Cloud."))
             } else if SharedFirewall.parse(out).isEmpty {
-                n.append(String(localized: "Couldn't open \(f) in the \(label) firewall. Open them in \(label)'s console, or check what the token may do in Settings → Cloud."))
+                n.append(String(localized: "Couldn't open \(f) in the \(label) firewall. Open them in \(label)'s console, or check what its token or key may do in Settings → Cloud."))
             }
         }
         return n

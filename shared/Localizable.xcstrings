@@ -488,6 +488,16 @@
         }
       }
     },
+    "%@ bought at %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在 %2$@ 购买 %1$@"
+          }
+        }
+      }
+    },
     "%@ can check every minute whether another server still answers, and tell you through its own alerts when it doesn't for 3 checks in a row, and when it does again. A server that hangs or loses its network can't tell you itself.": {
       "localizations": {
         "zh-Hans": {
@@ -1358,6 +1368,16 @@
         }
       }
     },
+    "%@ may have the server now, and it is paid for: %@ Look in the %@ console before trying again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 现在可能已经有这台服务器，并且已经付费：%2$@ 重试之前请先查看 %3$@ 控制台。"
+          }
+        }
+      }
+    },
     "%@ may run over its %@ data allowance": {
       "localizations": {
         "zh-Hans": {
@@ -1748,6 +1768,16 @@
         }
       }
     },
+    "%@ refused the key: a wrong one, or deleted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 拒绝了这个密钥：密钥不对，或者已被删除。"
+          }
+        }
+      }
+    },
     "%@ refused the token: a wrong one, or deleted.": {
       "localizations": {
         "zh-Hans": {
@@ -2022,6 +2052,16 @@
         }
       }
     },
+    "%@ took it back but didn't terminate it: it waits in the console's recycle bin, which %@ clears by itself.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 已收回它，但没有销毁：它在控制台的回收站里，%2$@ 会自行清理。"
+          }
+        }
+      }
+    },
     "%@ unit": {
       "localizations": {
         "zh-Hans": {
@@ -2248,6 +2288,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ · 全部端口畅通"
+          }
+        }
+      }
+    },
+    "%@'s API has no way to delete a server, so VPN Sync can't. Unsubscribe from it in the %@ console; after that, Remove takes it off this Mac.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 的 API 没有办法删除服务器，所以 VPN Sync 做不到。请在 %2$@ 控制台中退订它；之后，用“移除”把它从这台 Mac 上去掉。"
           }
         }
       }
@@ -2682,6 +2732,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@：已停止。"
+          }
+        }
+      }
+    },
+    "%@: the key isn't allowed to do this (%@). VPN Sync on the Mac says what it needs: Settings → Cloud.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：这个密钥无权执行此操作（%2$@）。Mac 上的 VPN Sync 会说明它需要哪些权限：设置 → 云服务。"
           }
         }
       }
@@ -5540,6 +5600,56 @@
         }
       }
     },
+    "Buy %@ at %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要在 %2$@ 购买 %1$@ 吗？"
+          }
+        }
+      }
+    },
+    "Buy Server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "购买服务器"
+          }
+        }
+      }
+    },
+    "Buy Server…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "购买服务器…"
+          }
+        }
+      }
+    },
+    "Buying %@ at %@… This takes a few minutes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在 %2$@ 购买 %1$@… 需要几分钟。"
+          }
+        }
+      }
+    },
+    "Buys an Ubuntu 24.04 server at %@ with a new SSH key, and adds it to VPN Sync. A month of it is paid at once, from your account there. It takes a few minutes: the server restarts once so that its key counts.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 购买一台带新 SSH 密钥的 Ubuntu 24.04 服务器，并把它添加到 VPN Sync。会立即从你在那里的账户支付一个月的费用。需要几分钟：服务器会重启一次，让它的密钥生效。"
+          }
+        }
+      }
+    },
     "By device": {
       "localizations": {
         "zh-Hans": {
@@ -6970,12 +7080,12 @@
         }
       }
     },
-    "Couldn't open %@ in the %@ firewall. Open them in %@'s console, or check what the token may do in Settings → Cloud.": {
+    "Couldn't open %@ in the %@ firewall. Open them in %@'s console, or check what its token or key may do in Settings → Cloud.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法在 %2$@ 防火墙中放行 %1$@。请在 %3$@ 的控制台中放行，或在设置 → 云服务中检查令牌的权限。"
+            "value": "无法在 %2$@ 防火墙中放行 %1$@。请在 %3$@ 的控制台中放行，或在设置 → 云服务中检查它的令牌或密钥的权限。"
           }
         }
       }
@@ -7102,6 +7212,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法从 %@ 读取用量。如果它可以连接，请为它运行“配置”（服务器…）来安装用量统计。"
+          }
+        }
+      }
+    },
+    "Couldn't save the %@ key (%d).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存 %@ 密钥（%d）。"
+          }
+        }
+      }
+    },
+    "Couldn't save the %@ key: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存 %1$@ 密钥：%2$@"
           }
         }
       }
@@ -8358,12 +8488,12 @@
         }
       }
     },
-    "Enter its current public IP from %@'s console. With its %@ token saved (Settings → Cloud), VPN Sync asks for it on its own. If this Mac is connected to %@'s VPN, disconnect it first.": {
+    "Enter its current public IP from %@'s console. With its %@ token or key saved (Settings → Cloud), VPN Sync asks for it on its own. If this Mac is connected to %@'s VPN, disconnect it first.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请从 %1$@ 的控制台中找到它当前的公网 IP 并填入。保存了 %2$@ 令牌后（设置 → 云服务），VPN Sync 会自己去查询。如果这台 Mac 连接着 %3$@ 的 VPN，请先断开。"
+            "value": "请从 %1$@ 的控制台中找到它当前的公网 IP 并填入。保存了 %2$@ 令牌或密钥后（设置 → 云服务），VPN Sync 会自己去查询。如果这台 Mac 连接着 %3$@ 的 VPN，请先断开。"
           }
         }
       }
@@ -9560,6 +9690,16 @@
         }
       }
     },
+    "Huawei Cloud's API has no snapshots and no data allowance to read for these servers, and they are bought in its console: add one here with its region and id.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "华为云的 API 没有这些服务器的快照，也读不到流量配额，服务器要在它的控制台购买：在这里用它的地区和 ID 添加。"
+          }
+        }
+      }
+    },
     "Hysteria2 hops between UDP %@. Give each device its new link.": {
       "localizations": {
         "zh-Hans": {
@@ -9896,12 +10036,32 @@
         }
       }
     },
+    "Include the %@ key": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含 %@ 密钥"
+          }
+        }
+      }
+    },
     "Include the %@ token": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "包含 %@ 令牌"
+          }
+        }
+      }
+    },
+    "Include the %@ token or key": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含 %@ 令牌或密钥"
           }
         }
       }
@@ -10256,6 +10416,16 @@
         }
       }
     },
+    "It also takes a snapshot before it installs on a server or changes a port, shows the month's data against the plan, and buys a server for you (Tools → Create Cloud Server…).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它还会在服务器上安装或更改端口之前拍快照，显示本月流量与套餐配额的对比，并能替你购买服务器（工具 → 创建云服务器…）。"
+          }
+        }
+      }
+    },
     "It covers the app, and encrypts nothing: the vpn-sync command and the files in ~/.config/vpn-sync aren't behind it.": {
       "localizations": {
         "zh-Hans": {
@@ -10377,6 +10547,26 @@
         }
       }
     },
+    "It is at %@, paid for a month, and added to VPN Sync with a new SSH key. Set Up… in Manage servers installs the VPNs on it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的地址是 %@，已付一个月的费用，并已带着新的 SSH 密钥添加到 VPN Sync。在“管理服务器”中点“配置…”即可在它上面安装 VPN。"
+          }
+        }
+      }
+    },
+    "It is paid for a month and added to VPN Sync with a new SSH key. Set Up… in Manage servers installs the VPNs on it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它已付一个月的费用，并已带着新的 SSH 密钥添加到 VPN Sync。在“管理服务器”中点“配置…”即可在它上面安装 VPN。"
+          }
+        }
+      }
+    },
     "It isn't marked as a guest pass, so cleaning up expired guests leaves it there.": {
       "localizations": {
         "zh-Hans": {
@@ -10453,6 +10643,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "它当时不在上网时段内。"
+          }
+        }
+      }
+    },
+    "It was paid for ahead: %@ takes it back and refunds the days not used by its own rules.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它是预付费的：%@ 会收回它，并按自己的规则退还未使用天数的费用。"
           }
         }
       }
@@ -10813,12 +11013,12 @@
         }
       }
     },
-    "Its profiles were copied to your Desktop. VPN Sync opened its ports in the %@ firewall where the token allows it (%@); the output says if any need opening by hand.": {
+    "Its profiles were copied to your Desktop. VPN Sync opened its ports in the %@ firewall where its token or key allows it (%@); the output says if any need opening by hand.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "它的配置文件已复制到你的桌面。VPN Sync 已在令牌允许的范围内在 %1$@ 防火墙中放行了它的端口（%2$@）；如果有需要手动放行的，输出中会说明。"
+            "value": "它的配置文件已复制到你的桌面。VPN Sync 已在它的令牌或密钥允许的范围内在 %1$@ 防火墙中放行了它的端口（%2$@）；如果有需要手动放行的，输出中会说明。"
           }
         }
       }
@@ -11011,6 +11211,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 过去 15 分钟的内核 TCP 分段重传率。高于 3%% 通常表示运营商拥堵或限速。"
+          }
+        }
+      }
+    },
+    "Key": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密钥"
           }
         }
       }
@@ -11344,6 +11554,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "让设备也能通过服务器的公网 IPv6 地址，用 IPv6 连接服务器上的 VPN。默认关闭。"
+          }
+        }
+      }
+    },
+    "Lets the other device stop and start your %@ servers. The key goes into the encrypted file and then that device's own secure storage.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "让另一台设备可以停止和启动你在 %@ 上的服务器。密钥会放进加密文件，然后存入那台设备自己的安全存储。"
           }
         }
       }
@@ -12484,6 +12704,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "设备数量旁边：有设备暂停时显示暂停标记和数量，有设备达到警告水平时显示仪表。"
+          }
+        }
+      }
+    },
+    "No %@ key saved.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有保存 %@ 密钥。"
           }
         }
       }
@@ -13796,6 +14026,26 @@
         }
       }
     },
+    "On the Mac, open VPN Sync → Settings → Other Devices, tick Include the %@ key, click Export to Other Devices…, AirDrop the file to this iPhone and open it with VPN Sync.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Mac 上打开 VPN Sync → 设置 → 其他设备，勾选“包含 %@ 密钥”，点“导出到其他设备…”，用隔空投送把文件发到这台 iPhone，再用 VPN Sync 打开。"
+          }
+        }
+      }
+    },
+    "On the Mac, open VPN Sync → Settings → Other Devices, tick Include the %@ key, click Export to Other Devices…, send the file to this device and open it with VPN Sync.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Mac 上打开 VPN Sync → 设置 → 其他设备，勾选“包含 %@ 密钥”，点“导出到其他设备…”，把文件发到这台设备，再用 VPN Sync 打开。"
+          }
+        }
+      }
+    },
     "On the Mac, open VPN Sync → Settings → Other Devices, tick Include the %@ token, click Export to Other Devices…, AirDrop the file to this iPhone and open it with VPN Sync.": {
       "localizations": {
         "zh-Hans": {
@@ -14192,6 +14442,16 @@
         }
       }
     },
+    "Open it in the firewall at %@, or check the key's permissions (VPN Sync on the Mac: Settings → Cloud).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 %@ 的防火墙中开放它，或检查密钥的权限（Mac 上的 VPN Sync：设置 → 云服务）。"
+          }
+        }
+      }
+    },
     "Open it in the firewall at %@, or check the token's permissions (VPN Sync on the Mac: Settings → Cloud).": {
       "localizations": {
         "zh-Hans": {
@@ -14268,6 +14528,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在这里打开该文件：使用“导入服务器…”，或把它拖放到窗口上。"
+          }
+        }
+      }
+    },
+    "Open them in the firewall at %@, or check the key's permissions (VPN Sync on the Mac: Settings → Cloud).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 %@ 的防火墙中开放，或检查密钥的权限（在 Mac 上的 VPN Sync：设置 → 云服务）。"
           }
         }
       }
@@ -16043,6 +16313,16 @@
         }
       }
     },
+    "Remove %@ Key…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除 %@ 密钥…"
+          }
+        }
+      }
+    },
     "Remove %@ Token…": {
       "localizations": {
         "zh-Hans": {
@@ -16255,6 +16535,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "从 VPN Sync 中移除"
+          }
+        }
+      }
+    },
+    "Remove the %@ key from this device?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这台设备中删除 %@ 密钥？"
+          }
+        }
+      }
+    },
+    "Remove the %@ key from this iPhone?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这台 iPhone 中删除 %@ 密钥？"
+          }
+        }
+      }
+    },
+    "Remove the %@ key?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除 %@ 密钥？"
           }
         }
       }
@@ -17494,6 +17804,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "存储令牌"
+          }
+        }
+      }
+    },
+    "Save a %@ key in the Cloud tab first to stop and start servers there from another device.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先在“云服务”标签页中保存 %@ 密钥，才能从其他设备停止和启动那里的服务器。"
           }
         }
       }
@@ -19448,6 +19768,16 @@
         }
       }
     },
+    "Stopping and starting needs the %@ key": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止和启动需要 %@ 密钥"
+          }
+        }
+      }
+    },
     "Stopping and starting needs the %@ token": {
       "localizations": {
         "zh-Hans": {
@@ -20249,6 +20579,16 @@
         }
       }
     },
+    "The %@ key couldn't be read from this Mac's Keychain. Export without it, or save it again in Settings → Cloud.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从这台 Mac 的钥匙串中读取 %@ 密钥。请不带它导出，或在设置 → 云服务中重新保存。"
+          }
+        }
+      }
+    },
     "The %@ server is shut down: every device is disconnected, and nothing reconnects until you start it again (Power → Start Server). Its address stays the same. %@": {
       "localizations": {
         "zh-Hans": {
@@ -20441,12 +20781,12 @@
         }
       }
     },
-    "The Lightsail key and the Hetzner, DigitalOcean and Vultr tokens are saved in Settings → Cloud.": {
+    "The Lightsail key and the other clouds' tokens and keys are saved in Settings → Cloud.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lightsail 密钥以及 Hetzner、DigitalOcean 和 Vultr 令牌都在设置 → 云服务中保存。"
+            "value": "Lightsail 密钥以及其他云服务商的令牌和密钥都在设置 → 云服务中保存。"
           }
         }
       }
@@ -20963,6 +21303,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "密钥需要快照权限（下面的策略中已包含）。"
+          }
+        }
+      }
+    },
+    "The key reaches no server at %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个密钥在 %@ 上找不到任何服务器。"
           }
         }
       }
@@ -22003,6 +22353,16 @@
         }
       }
     },
+    "This buys a server: its first month is paid now, from your %@ account.\n\nName: %@\nRegion: %@\nPlan: %@\n\nThe price is the one %@ gave a moment ago; what it charges is its own to say.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这会购买一台服务器：第一个月的费用现在就从你的 %1$@ 账户支付。\n\n名称：%2$@\n区域：%3$@\n套餐：%4$@\n\n价格是 %5$@ 刚才给出的；实际收取多少由它决定。"
+          }
+        }
+      }
+    },
     "This code holds the device's private key. Don't share it.": {
       "localizations": {
         "zh-Hans": {
@@ -22043,6 +22403,16 @@
         }
       }
     },
+    "This device can't stop and start %@ servers or read their data allowance until you import the key again. The key itself keeps working; delete it at %@ if it shouldn't.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你再次导入密钥之前，这台设备无法停止和启动 %@ 服务器，也无法读取它们的流量额度。密钥本身仍然有效；如果不该有效，请在 %@ 删除它。"
+          }
+        }
+      }
+    },
     "This device can't stop and start %@ servers or read their data allowance until you import the token again. The token itself keeps working; delete it at %@ if it shouldn't.": {
       "localizations": {
         "zh-Hans": {
@@ -22069,6 +22439,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "这台设备会在你打开服务器时检查。Mac 每 5 分钟检查一次。"
+          }
+        }
+      }
+    },
+    "This device doesn't have the %@ key or %@'s %@ details.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备没有 %1$@ 密钥，也没有 %2$@ 的 %3$@ 详情。"
+          }
+        }
+      }
+    },
+    "This device doesn't have the %@ key yet. %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备还没有 %1$@ 密钥。%2$@"
           }
         }
       }
@@ -22133,6 +22523,16 @@
         }
       }
     },
+    "This device has no %@ key for it. Open these ports in the firewall at %@: %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备没有它的 %1$@ 密钥。请在 %2$@ 的防火墙中开放这些端口：%3$@。"
+          }
+        }
+      }
+    },
     "This device has no %@ token for it. Open these ports in the firewall at %@: %@.": {
       "localizations": {
         "zh-Hans": {
@@ -22163,6 +22563,16 @@
         }
       }
     },
+    "This iPhone can't stop and start %@ servers or read their data allowance until you import the key again. The key itself keeps working; delete it at %@ if it shouldn't.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你再次导入密钥之前，这台 iPhone 无法停止和启动 %1$@ 服务器，也无法读取它们的流量额度。密钥本身仍然有效；如果不该继续有效，请在 %2$@ 中删除它。"
+          }
+        }
+      }
+    },
     "This iPhone can't stop and start %@ servers or read their data allowance until you import the token again. The token itself keeps working; delete it at %@ if it shouldn't.": {
       "localizations": {
         "zh-Hans": {
@@ -22189,6 +22599,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "这台 iPhone 在你打开服务器时检查，Mac 每 5 分钟检查一次。"
+          }
+        }
+      }
+    },
+    "This iPhone doesn't have the %@ key or %@'s %@ details.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPhone 没有 %1$@ 密钥，也没有 %2$@ 的 %3$@ 详情。"
+          }
+        }
+      }
+    },
+    "This iPhone doesn't have the %@ key yet. %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPhone 还没有 %1$@ 密钥。%2$@"
           }
         }
       }
@@ -23992,6 +24422,16 @@
         }
       }
     },
+    "VPN Sync can't stop, start or look up your %@ servers, or change their firewall, until you save a key again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你再次保存密钥之前，VPN Sync 无法停止、启动或查找你在 %@ 上的服务器，也无法更改它们的防火墙。"
+          }
+        }
+      }
+    },
     "VPN Sync can't stop, start or look up your %@ servers, or change their firewall, until you save a token again.": {
       "localizations": {
         "zh-Hans": {
@@ -24743,6 +25183,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "有了 %1$@ API 令牌，VPN Sync 就能停止、启动和重启你在那里的服务器（电源），在服务器停止时提示你，在 %2$@ 防火墙中放行和关闭它们的 VPN 端口，并在安装和更改端口之前拍快照。"
+          }
+        }
+      }
+    },
+    "With a %@ access key, VPN Sync can stop, start and restart your servers there (Power), shows when one is stopped, and opens and closes their VPN ports in the %@ firewall.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有了 %1$@ 访问密钥，VPN Sync 就能停止、启动和重启你在那里的服务器（电源），在服务器停止时提示你，并在 %2$@ 防火墙中放行和关闭它们的 VPN 端口。"
+          }
+        }
+      }
+    },
+    "With a %@ key (Settings → Cloud), VPN Sync stops and starts it and opens its ports in the %@ firewall.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有了 %1$@ 密钥（设置 → 云服务），VPN Sync 就能停止和启动它，并在 %2$@ 防火墙中放行它的端口。"
           }
         }
       }
@@ -26334,6 +26794,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "服务器的地址"
+          }
+        }
+      }
+    },
+    "this %@ key isn't allowed to delete a server, so nothing was changed. Allow it at %@, or delete the server in its console.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 %1$@ 密钥无权删除服务器，所以什么都没有改动。请在 %2$@ 那里给它这个权限，或者在它的控制台中删除这台服务器。"
           }
         }
       }

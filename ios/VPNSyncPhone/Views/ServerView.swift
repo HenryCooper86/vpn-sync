@@ -165,7 +165,9 @@ struct ServerView: View {
         .animation(.snappy, value: busy)
         .alert(store.provider(of: name).map { $0 == .lightsail } ?? true
                ? String(localized: "Stopping and starting needs the Lightsail key")
-               : String(localized: "Stopping and starting needs the \(store.providerLabel(name)) token"), isPresented: $powerHelp) {
+               : (store.provider(of: name)?.isKeyed == true
+                  ? String(localized: "Stopping and starting needs the \(store.providerLabel(name)) key")
+                  : String(localized: "Stopping and starting needs the \(store.providerLabel(name)) token")), isPresented: $powerHelp) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(powerHelpText)
@@ -590,8 +592,12 @@ struct ServerView: View {
         if store.demo { return String(localized: "Not available with the made-up demo servers.") }
         let p = store.provider(of: name)
         if let p, p != .lightsail {
-            let steps = String(localized: "On the Mac, open VPN Sync → Settings → Other Devices, tick Include the \(p.label) token, click Export to Other Devices…, AirDrop the file to this iPhone and open it with VPN Sync.")
-            return String(localized: "This iPhone doesn't have the \(p.label) token yet. \(steps)")
+            let steps = p.isKeyed
+                ? String(localized: "On the Mac, open VPN Sync → Settings → Other Devices, tick Include the \(p.label) key, click Export to Other Devices…, AirDrop the file to this iPhone and open it with VPN Sync.")
+                : String(localized: "On the Mac, open VPN Sync → Settings → Other Devices, tick Include the \(p.label) token, click Export to Other Devices…, AirDrop the file to this iPhone and open it with VPN Sync.")
+            return p.isKeyed
+                ? String(localized: "This iPhone doesn't have the \(p.label) key yet. \(steps)")
+                : String(localized: "This iPhone doesn't have the \(p.label) token yet. \(steps)")
         }
         let steps = String(localized: "On the Mac, open VPN Sync → Settings → Other Devices, tick Include the Lightsail key, click Export to Other Devices…, AirDrop the file to this iPhone and open it with VPN Sync.")
         if s?.region == nil && store.awsKey == nil {

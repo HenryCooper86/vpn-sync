@@ -69,6 +69,28 @@ class LocalVpnSyncTest {
         assertEquals("ubuntu", s.user)
     }
 
+    @Test fun theKeyedProvidersAreKnownByTheirRegionAndId() {
+        val good = mapOf("tencent" to "ap-singapore:lhins-abc12345", "alibaba" to "ap-southeast-1:3a658ca270df4df39f22e289b338cb21",
+            "huawei" to "ap-southeast-3:cb676a46-66fd-4dfb-b839-443f2e6c0b60")
+        val bad = listOf("lhins-abc12345", "ap-singapore:", "AP-SINGAPORE:lhins-abc12345", "ap-singapore:lhins-abc12345:x", "ap-singapore:../x", "42", "1:2")
+        fun read(provider: String, id: String): Pair<String?, String?> {
+            val dir = kotlin.io.path.createTempDirectory("vpnsync-keyed").toFile()
+            try {
+                config.copyRecursively(dir, overwrite = true)
+                File(dir, "Inner.conf").writeText(File(config, "Inner.conf").readText().replace("PROVIDER=hetzner", "PROVIDER=$provider").replace("PROVIDER_ID=12345", "PROVIDER_ID=$id"))
+                val s = assertNotNull(LocalVpnSync.scan(dir, home).first { it.name == "Inner" }.server)
+                return Pair(s.provider, s.providerID)
+            } finally { dir.deleteRecursively() }
+        }
+        for ((p, id) in good) {
+            assertEquals(Pair(p, id), read(p, id), p)
+            for (b in bad) assertEquals(Pair<String?, String?>(null, null), read(p, b), "$p $b")      // (as with a bad Hetzner id: no cloud)
+        }
+        assertEquals(Pair<String?, String?>(null, null), read("linode", "ap-singapore:lhins-abc12345"))
+        // (another provider's id doesn't fit: Tencent's is not Alibaba's)
+        assertEquals(Pair<String?, String?>(null, null), read("alibaba", good.getValue("tencent")))
+    }
+
     @Test fun whyTheOthersCanNotBeImported() {
         assertEquals("no host key pinned", found["nopin"]?.problem)
         assertEquals("key file not found", found["nokey"]?.problem)

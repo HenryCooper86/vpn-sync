@@ -56,6 +56,25 @@ class ServerBundleTest {
             exported = Instant.parse("2026-12-07T10:25:25.678Z")))
     }
 
+    /** A key pair of Tencent or Alibaba is carried as one string among the tokens, and a word this app doesn't know is let be. */
+    @Test fun aTencentKeyPairAndAnUnknownProviderRoundTrip() {
+        val pair = "VPNSYNCTESTKEYID0000000001:TestSecretKey0000000000000000000001"
+        val tencent = ExportedServer(name = "singapore", host = "203.0.113.9", user = "ubuntu", port = 22,
+            hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeHostKeyForTheInteropTestOnly0000000",
+            key = "-----BEGIN OPENSSH PRIVATE KEY-----\nCCCC\n-----END OPENSSH PRIVATE KEY-----\n", provider = "tencent", providerID = "ap-singapore:lhins-abc12345")
+        val pass = ServerBundle.makePassphrase()
+        val p = ServerBundle.open(ServerBundle.seal(listOf(tencent), tokens = mapOf("tencent" to pair, "alibaba" to "x:y"), passphrase = pass), pass)
+        assertEquals(listOf(tencent), p.servers)
+        assertEquals(mapOf("tencent" to pair, "alibaba" to "x:y"), p.tokens)
+        assertEquals("tencent", p.servers.single().provider)
+        // (a file from a newer app: a provider this one doesn't know, in a server and among the tokens, is no failure)
+        val newer = ServerBundle.seal(listOf(tencent.copy(provider = "linode", providerID = "42")), tokens = mapOf("linode" to "t", "tencent" to pair), passphrase = pass)
+        val q = ServerBundle.open(newer, pass)
+        assertEquals("linode", q.servers.single().provider)
+        assertEquals(mapOf("linode" to "t", "tencent" to pair), q.tokens)
+        assertNull(local.vpnsync.cloud.CloudProvider.of(q.servers.single().provider, q.servers.single().providerID, null))
+    }
+
     @Test fun roundTrip() {
         val pass = ServerBundle.makePassphrase()
         val sealed = ServerBundle.seal(servers, passphrase = pass)

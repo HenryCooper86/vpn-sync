@@ -141,13 +141,14 @@ internal fun SettingsContent(store: Store) {
             for (p in CloudProvider.withTokens.filter { store.hasToken(it) }) {
                 Section(p.label, footer = tr("Imported with the servers, for stopping and starting them. It's kept in this device's secure storage.")) {
                     SettingsRow(
-                        tr("Remove %@ Token…", p.label), icon = "trash", tint = palette.danger, titleColor = palette.danger,
+                        if (p.isKeyed) tr("Remove %@ Key…", p.label) else tr("Remove %@ Token…", p.label), icon = "trash", tint = palette.danger, titleColor = palette.danger,
                         onClick = {
                             sheets.confirm(
-                                tr("Remove the %@ token from this device?", p.label),
-                                tr("This device can't stop and start %@ servers or read their data allowance until you import the token again. The token itself keeps working; delete it at %@ if it shouldn't.", p.label, p.label),
-                                confirm = tr("Remove Token"),
-                            ) { store.removeToken(p); store.show(tr("Token removed from this device.")) }
+                                if (p.isKeyed) tr("Remove the %@ key from this device?", p.label) else tr("Remove the %@ token from this device?", p.label),
+                                if (p.isKeyed) tr("This device can't stop and start %@ servers or read their data allowance until you import the key again. The key itself keeps working; delete it at %@ if it shouldn't.", p.label, p.label)
+                                else tr("This device can't stop and start %@ servers or read their data allowance until you import the token again. The token itself keeps working; delete it at %@ if it shouldn't.", p.label, p.label),
+                                confirm = if (p.isKeyed) tr("Remove Key") else tr("Remove Token"),
+                            ) { store.removeToken(p); store.show(if (p.isKeyed) tr("Key removed from this device.") else tr("Token removed from this device.")) }
                         },
                     )
                 }

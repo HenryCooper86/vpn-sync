@@ -130,8 +130,8 @@
 #   vpn-sync ports set <server> reality <port>
 #                                         move a VPN to another port: the server's config, firewall
 #                                         rule and every profile; in its cloud's firewall (Lightsail,
-#                                         Hetzner, DigitalOcean, Vultr) also opens the new port and
-#                                         closes the old one (--no-firewall: leave that to you);
+#                                         Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud,
+#                                         Huawei Cloud) also opens the new port and closes the old one (--no-firewall: leave that to you);
 #                                         then syncs. Devices need their new profiles afterwards.
 #   vpn-sync ports open <server>          allow every VPN port in its cloud's firewall (install
 #                                         does this too)
@@ -331,11 +331,16 @@
 #       stop/start need a key allowed lightsail:StopInstance and lightsail:StartInstance; a server
 #       without a static IP comes back with a new IP (VPN Sync finds it and resyncs)
 #
-# Other clouds: Hetzner Cloud, DigitalOcean and Vultr (with the provider's API token; for a server on Lightsail
-# each of these does what vpn-sync aws does; regions, sizes and create are for Lightsail too). A server's provider and its id there: server add/edit --provider:
+# Other clouds: Hetzner Cloud, DigitalOcean and Vultr (with the provider's API token), and Tencent Cloud's Lighthouse,
+# Alibaba Cloud's Simple Application Server and Huawei Cloud's servers (tencent, alibaba, huawei: with an access key, an
+# id and a secret). For a server on Lightsail each of these does what vpn-sync aws does; regions, sizes and create are
+# for Lightsail too. A server's provider and its id there: server add/edit --provider (at tencent, alibaba and huawei
+# the id is the region, a colon and the id there, as vpn-sync cloud list gives it: ap-singapore:lhins-abc12345):
 #   vpn-sync cloud token set <provider>   save hetzner's, digitalocean's or vultr's API token in the Keychain
 #                                         (asks, or reads it from stdin); the provider is asked whether it
-#                                         takes it first, and one it refuses isn't kept (the one saved before stays)
+#                                         takes it first, and one it refuses isn't kept (the one saved before stays).
+#                                         For tencent, alibaba and huawei it is the access key: its id, then its
+#                                         secret (two lines on stdin)
 #   vpn-sync cloud token remove <provider> | status
 #   vpn-sync cloud policy <provider>      what the token needs, and where to make it
 #   vpn-sync cloud list <provider>        the servers the token reaches, with their ids
@@ -355,7 +360,10 @@
 #                                         when its answer is lost, the provider is asked for it by name. Then it is added
 #                                         to VPN Sync's servers with its host key pinned, and server install is offered
 #                                         (--install: done). When a step fails, what exists now and where to remove it is
-#                                         said; VPN Sync never deletes anything by itself
+#                                         said; VPN Sync never deletes anything by itself.
+#                                         At tencent and alibaba a server is bought: a month of it is paid at once, the
+#                                         key is an RSA one, bound once the server runs (which restarts it). Not for
+#                                         huawei: its servers are bought in its console
 #   vpn-sync cloud state <server>         running, stopped, stopping or pending (and the IP)
 #   vpn-sync cloud ip <server>            its public IPv4, as the provider has it
 #   vpn-sync cloud stop <server>          shut it down (every device disconnects); the firewall stays as it is
@@ -391,10 +399,10 @@
 #   vpn-sync server hostkey --host H [--port N] | --jump SERVER --private-ip IP
 #   vpn-sync server add NAME --host H [--user U] [--key FILE.pem] [--port N]
 #                           [--jump SERVER --private-ip IP] [--region R] [--instance I] [--hostkey-line LINE]
-#                           [--provider hetzner|digitalocean|vultr --provider-id ID]
+#                           [--provider hetzner|digitalocean|vultr|tencent|alibaba|huawei --provider-id ID]
 #   vpn-sync server edit NAME [--host H] [--user U] [--key FILE.pem] [--port N]
 #                           [--jump SERVER|none] [--private-ip IP] [--region R|none] [--instance I|none]
-#                           [--provider hetzner|digitalocean|vultr|none] [--provider-id ID]
+#                           [--provider hetzner|digitalocean|vultr|tencent|alibaba|huawei|none] [--provider-id ID]
 #                           [--alt-port N|none]   (SSH's second port; "ssh-port on" sets it)
 #   vpn-sync server remove NAME
 #   vpn-sync server uninstall NAME [--dry-run] [--with-addons] [--yes]
@@ -448,7 +456,7 @@ KEYS_DIR="$CONFIG_DIR/keys"
 BUNDLE_DIR="${VPN_SYNC_BUNDLE:-$HOME/.local/share/vpn-sync/server}"
 # this command's version: the apps' (tests/test_version.py). The server tools it uploads have their own, in
 # $BUNDLE_DIR/lib/VERSION, which stays behind when a release changes only the apps and this command
-VPN_SYNC_VERSION="1.15.1"
+VPN_SYNC_VERSION="1.16.0"
 OVPN_CONNECT_PROFILES="$HOME/Library/Application Support/OpenVPN Connect/profiles"
 IPV4_RE='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
 HOST_RE='^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$'
@@ -459,7 +467,9 @@ SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
 COMMANDS=" help version doctor audit guest-cleanup guest-pass overview best idle web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
-PROVIDERS="hetzner digitalocean vultr"          # the clouds besides Lightsail (vpn-sync cloud)
+PROVIDERS="hetzner digitalocean vultr tencent alibaba huawei"          # the clouds besides Lightsail (vpn-sync cloud)
+KEYED="tencent alibaba huawei"          # those of them with a key pair and a region to each server (see is_keyed)
+PROVIDER_WORDS="hetzner, digitalocean, vultr, tencent, alibaba or huawei"
 SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6 devinfo idle"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
@@ -572,10 +582,12 @@ read_server() { # sets S_* globals for server $1; its key file may be missing
 	S_ALT=""; [[ "$ALT_PORT" =~ ^[0-9]{1,5}$ ]] && [ "$ALT_PORT" != "$SSH_PORT" ] && S_ALT="$ALT_PORT"
 	# its cloud: PROVIDER with the provider's id for it, else Lightsail when a region is set (as before there
 	# were others), else none. One that names a provider is on that one, whatever else the file says.
-	S_PROVIDER="" S_PID=""
+	S_PROVIDER="" S_PID="" S_PREGION="" S_PINST=""
 	if [ -n "$PROVIDER" ] && [ "$PROVIDER" != lightsail ]; then
 		case " $PROVIDERS " in *" $PROVIDER "*) prov_id_ok "$PROVIDER" "$PROVIDER_ID" && S_PROVIDER="$PROVIDER" S_PID="$PROVIDER_ID" ;; esac
 		S_REGION=""
+		# (Tencent's, Alibaba's and Huawei's: the region their API is asked in, and the instance's id there)
+		case "$S_PID" in *:*) S_PREGION="${S_PID%%:*}" S_PINST="${S_PID#*:}" ;; esac
 	elif [ -n "$S_REGION" ]; then S_PROVIDER=lightsail S_PID="$S_INSTANCE"; fi
 	VIA_PORT="$S_PORT" VIA_JPORT=""
 	S_STATE="$CONFIG_DIR/$1.last-ip"
@@ -1034,6 +1046,7 @@ lightsail_snapshot() {
 snapshot_before() {
 	[ -n "$S_PROVIDER" ] && [ "${VPNSYNC_NO_SNAPSHOT:-}" != 1 ] || return 0
 	have_key "$S_PROVIDER" || return 0
+	if [ "$S_PROVIDER" = huawei ]; then info "    (no snapshot first: Huawei Cloud's API has none for its servers)"; return 0; fi
 	if [ "$S_PROVIDER" = lightsail ]; then lightsail_snapshot "$1" || info "    (going ahead without one)"
 	else cloud_snapshot "$1" || info "    (going ahead without one)"; fi
 	return 0
@@ -1206,13 +1219,22 @@ JSON
 # Every request goes through cloud_call, which hands the token to curl on stdin: never in an argument.
 # There are no accounts here to try these against: tests/test_cli.py has stand-ins for the three APIs.
 
-prov_label() { case "$1" in hetzner) echo Hetzner ;; digitalocean) echo DigitalOcean ;; vultr) echo Vultr ;; lightsail) echo Lightsail ;; *) echo "$1" ;; esac; }
+prov_label() {
+	case "$1" in
+		hetzner) echo Hetzner ;; digitalocean) echo DigitalOcean ;; vultr) echo Vultr ;; lightsail) echo Lightsail ;;
+		tencent) echo "Tencent Cloud" ;; alibaba) echo "Alibaba Cloud" ;; huawei) echo "Huawei Cloud" ;; *) echo "$1" ;;
+	esac
+}
 prov_thing() { case "$1" in hetzner) echo server ;; digitalocean) echo droplet ;; *) echo instance ;; esac; }
 prov_api() { case "$1" in hetzner) echo "https://api.hetzner.cloud/v1" ;; digitalocean) echo "https://api.digitalocean.com/v2" ;; vultr) echo "https://api.vultr.com/v2" ;; esac; }
 prov_id_ok() { # prov_id_ok PROVIDER ID: the provider's ids look like that (they go into the API's addresses)
 	case "$1" in
 		hetzner|digitalocean) [[ "$2" =~ ^[0-9]{1,19}$ ]] ;;
 		vultr) [[ "$2" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ;;
+		# (these three: the region, a colon, and the id the provider gives the instance there)
+		tencent) prov_region_ok "${2%%:*}" && [[ "${2#*:}" =~ ^lhins-[0-9a-z]{6,16}$ ]] ;;
+		alibaba) prov_region_ok "${2%%:*}" && [[ "${2#*:}" =~ ^[0-9a-f]{32}$ ]] ;;
+		huawei) prov_region_ok "${2%%:*}" && [[ "${2#*:}" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ;;
 		*) return 1 ;;
 	esac
 }
@@ -1221,20 +1243,32 @@ cloud_id_ok() {
 	case "$1" in
 		number) [[ "$2" =~ ^[0-9]{1,19}$ ]] ;;
 		uuid) [[ "$2" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ;;
+		tencent-snapshot) [[ "$2" =~ ^lhsnap-[0-9a-z]{6,16}$ ]] ;;
+		alibaba-snapshot) [[ "$2" =~ ^s-[0-9a-z]{8,40}$ ]] ;;
 		*) cloud_id_ok number "$2" || cloud_id_ok uuid "$2" ;;
 	esac
 }
-prov_id_hint() { case "$1" in vultr) echo "a Vultr instance's id, like cb676a46-66fd-4dfb-b839-443f2e6c0b60" ;; digitalocean) echo "a droplet's id, a number" ;; *) echo "a Hetzner server's id, a number" ;; esac; }
+prov_id_hint() {
+	case "$1" in
+		vultr) echo "a Vultr instance's id, like cb676a46-66fd-4dfb-b839-443f2e6c0b60" ;; digitalocean) echo "a droplet's id, a number" ;;
+		tencent) echo "the region and the Lighthouse instance's id, like ap-singapore:lhins-abc12345 (vpn-sync cloud list tencent shows them)" ;;
+		alibaba) echo "the region and the Simple Application Server's id, like ap-southeast-1:ace0706b2ac4454d984295a94213a0b1 (vpn-sync cloud list alibaba shows them)" ;;
+		huawei) echo "the region and the Flexus L instance's id, like ap-southeast-1:cb676a46-66fd-4dfb-b839-443f2e6c0b60 (vpn-sync cloud list huawei shows them)" ;;
+		*) echo "a Hetzner server's id, a number" ;;
+	esac
+}
 prov_word() { # prov_word WORD: dies unless it names one of the providers (lightsail too, when $2 is "lightsail")
 	case " $PROVIDERS ${2:-} " in *" $1 "*) [ -n "$1" ] && return 0 ;; esac
-	die "which provider: hetzner, digitalocean or vultr${2:+, or lightsail}"
+	die "which provider: $PROVIDER_WORDS${2:+, or lightsail}"
 }
 cloud_token() { kc_secret "vpn-sync-$1"; }
+# prov_cred PROVIDER: what its saved secret is called: a token, or a key (an id and a secret)
+prov_cred() { if is_keyed "$1" || [ "$1" = lightsail ]; then echo key; else echo token; fi; }
 # have_key PROVIDER: a key or token for it is there (Lightsail's: in the Keychain, or the AWS CLI's)
 have_key() { if [ "$1" = lightsail ]; then have_lightsail; else [ -n "$(cloud_token "$1")" ]; fi; }
 
 provider_opts_ok() { # provider_opts_ok PROVIDER ID REGION: dies unless they go together
-	if [ -z "$1" ]; then [ -z "$2" ] || die "--provider-id goes with --provider (hetzner, digitalocean or vultr)"; return 0; fi
+	if [ -z "$1" ]; then [ -z "$2" ] || die "--provider-id goes with --provider ($PROVIDER_WORDS)"; return 0; fi
 	[ -z "$3" ] || die "--region is Lightsail's; a server is on one cloud"
 	[ -n "$2" ] || die "--provider $1 needs --provider-id (vpn-sync cloud list $1 shows them)"
 	prov_id_ok "$1" "$2" || die "--provider-id: $(prov_id_hint "$1")"
@@ -1246,6 +1280,313 @@ provider_found() {
 	if ! cloud_info; then info "  ! $(prov_label "$S_PROVIDER") didn't show its $(prov_thing "$S_PROVIDER") $S_PID: $CI_ERR (vpn-sync cloud list $S_PROVIDER shows them)"; return 0; fi
 	info "  $(prov_label "$S_PROVIDER") $(prov_thing "$S_PROVIDER") $S_PID: ${CI_NAME:-no name}, ${CI_IP:-no address}, $CI_STATE${CI_REGION:+, in $CI_REGION}"
 	[ -z "$CI_IP" ] || [ -z "$S_HOST" ] || [ "$CI_IP" = "$S_HOST" ] || [ "$CI_IP" = "$S_LAST" ] || info "  ! its address there is $CI_IP, and this Mac has $S_HOST: is it the right one?"
+}
+
+# ---------------------------------------------------------------- Tencent Cloud, Alibaba Cloud, Huawei Cloud
+# Their small servers (Tencent Lighthouse, Alibaba Simple Application Server, Huawei Flexus L) are reached with a
+# key pair, an id and a secret, kept as the Lightsail key is: the id as the saved item's account. Every request
+# is signed the provider's own way (KEYED_SIGN_PY) and goes to the region's own address, so the provider's id for
+# a server has its region in front: PROVIDER_ID=ap-singapore:lhins-abc12345. The secret reaches the signer on
+# stdin, and only the signature reaches curl, on stdin too: neither is in a process's arguments.
+# There are no accounts here to try these against: tests/test_cli.py has stand-ins that check each signature.
+is_keyed() { case " $KEYED " in *" $1 "*) return 0 ;; esac; return 1; }
+prov_region_ok() { [[ "$1" =~ ^[a-z]{2,4}-[a-z0-9]{2,20}(-[a-z0-9]{1,12}){0,2}$ ]]; }
+# keyed_key_ok ID SECRET: as vpn-sync cloud token set saves them (anything else would change what the signer and curl are told)
+keyed_key_ok() { [[ "$1" =~ ^[A-Za-z0-9]{16,64}$ ]] && [[ "$2" =~ ^[A-Za-z0-9/+=_-]{20,100}$ ]]; }
+keyed_host() { # keyed_host PROVIDER REGION: where its API is
+	case "$1" in
+		tencent) echo "lighthouse.tencentcloudapi.com" ;;
+		alibaba) echo "swas.$2.aliyuncs.com" ;;
+	esac
+}
+# huawei_host SERVICE REGION: Huawei Cloud has an API for each of its services. Its servers (Flexus L instances
+# among them) are ECS's; a security group is VPC's; the project that stands for a region in an account is IAM's;
+# giving a paid server back is BSS's, which is one host for accounts of its international site and another for
+# those of the site for mainland China (bss-other: the one that isn't the first guess)
+huawei_host() {
+	case "$1" in
+		ecs|vpc) echo "$1.$2.myhuaweicloud.com" ;;
+		iam) if [ -n "$2" ]; then echo "iam.$2.myhuaweicloud.com"; else echo "iam.myhuaweicloud.com"; fi ;;
+		bss) case "$2" in cn-*) echo "bss.myhuaweicloud.com" ;; *) echo "bss-intl.myhuaweicloud.com" ;; esac ;;
+		bss-other) case "$2" in cn-*) echo "bss-intl.myhuaweicloud.com" ;; *) echo "bss.myhuaweicloud.com" ;; esac ;;
+	esac
+}
+
+# The signer. Arguments: provider, host, region, action, and the request as JSON (Tencent: the body; Alibaba: the
+# parameters, which go in the address). Stdin: the key's id and its secret, a line each. It prints the address,
+# then what to send as the body, then curl's settings: the headers, the signature among them.
+#   Tencent, TC3-HMAC-SHA256: POST / with a JSON body; signed are content-type and host, the day, the service
+#     (the host's first word) and the body's SHA-256; the key is HMAC'd from "TC3" + secret through day, service
+#     and "tc3_request". Headers X-TC-Action, X-TC-Version, X-TC-Timestamp, X-TC-Region.
+#   Alibaba, ACS3-HMAC-SHA256 (V3): POST /?parameters with no body; signed are the sorted parameters, host and
+#     every x-acs- header (action, version, date, a nonce, the body's SHA-256), with the secret as the HMAC key.
+# (VPNSYNC_SIGN_AT and VPNSYNC_SIGN_NONCE: a fixed time and nonce, for the tests' known answers)
+KEYED_SIGN_PY='
+import hashlib, hmac, json, os, sys, time, urllib.parse, uuid
+p, host, region, action, req = sys.argv[1:6]
+kid, secret = sys.stdin.readline().strip(), sys.stdin.readline().strip()
+sha = lambda s: hashlib.sha256(s.encode()).hexdigest()
+mac = lambda k, s: hmac.new(k, s.encode(), hashlib.sha256).digest()
+now = int(os.environ.get("VPNSYNC_SIGN_AT") or time.time())
+q = lambda s: "".join(c if c not in "\\\"" and c.isprintable() else "\\" + c if c in "\\\"" else "" for c in s)     # (inside curl\x27s quotes)
+heads = []
+if p == "tencent":
+    body = json.dumps(json.loads(req or "{}"), separators=(",", ":"))
+    day, ctype, service = time.strftime("%Y-%m-%d", time.gmtime(now)), "application/json; charset=utf-8", host.split(".")[0]
+    canon = "POST\n/\n\ncontent-type:%s\nhost:%s\n\ncontent-type;host\n%s" % (ctype, host, sha(body))
+    scope = "%s/%s/tc3_request" % (day, service)
+    key = mac(mac(mac(("TC3" + secret).encode(), day), service), "tc3_request")
+    sig = hmac.new(key, ("TC3-HMAC-SHA256\n%d\n%s\n%s" % (now, scope, sha(canon))).encode(), hashlib.sha256).hexdigest()
+    heads = [("Authorization", "TC3-HMAC-SHA256 Credential=%s/%s, SignedHeaders=content-type;host, Signature=%s" % (kid, scope, sig)),
+             ("Content-Type", ctype), ("X-TC-Action", action), ("X-TC-Version", "2020-03-24"), ("X-TC-Timestamp", str(now))]
+    if region: heads.append(("X-TC-Region", region))
+    url = "https://%s/" % host
+elif p == "alibaba":
+    params = json.loads(req or "{}")
+    enc = lambda s: urllib.parse.quote(s if isinstance(s, str) else json.dumps(s, separators=(",", ":")), safe="-_.~")
+    query = "&".join("%s=%s" % (enc(k), enc(params[k])) for k in sorted(params))
+    body, empty = "", sha("")
+    signed = {"host": host, "x-acs-action": action, "x-acs-content-sha256": empty, "x-acs-date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+              "x-acs-signature-nonce": os.environ.get("VPNSYNC_SIGN_NONCE") or uuid.uuid4().hex, "x-acs-version": "2020-06-01"}
+    names = ";".join(sorted(signed))
+    canon = "POST\n/\n%s\n%s\n%s\n%s" % (query, "".join("%s:%s\n" % (k, signed[k]) for k in sorted(signed)), names, empty)
+    sig = hmac.new(secret.encode(), ("ACS3-HMAC-SHA256\n" + sha(canon)).encode(), hashlib.sha256).hexdigest()
+    # (no body, and no Content-Type: curl would name one for it, and only what is signed is sent)
+    heads = [("Authorization", "ACS3-HMAC-SHA256 Credential=%s,SignedHeaders=%s,Signature=%s" % (kid, names, sig)), ("Content-Type", "")]
+    heads += [(k, v) for k, v in sorted(signed.items()) if k != "host"]
+    url = "https://%s/%s" % (host, "?" + query if query else "")
+elif p == "huawei":
+    # SDK-HMAC-SHA256. The action is the method; then the path (with its query) and the project id, when the
+    # request is for one: every header sent is signed, and the path is signed with a / at its end
+    path, project = sys.argv[6], sys.argv[7]
+    body = json.dumps(json.loads(req), separators=(",", ":")) if req else ""
+    path, _, qs = path.partition("?")
+    enc = lambda s: urllib.parse.quote(s, safe="~")
+    query = "&".join("%s=%s" % (enc(k), enc(v)) for k, v in sorted(urllib.parse.parse_qsl(qs, keep_blank_values=True)))
+    uri = "/".join(enc(x) for x in path.split("/"))
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now))
+    signed = {"content-type": "application/json", "host": host, "x-sdk-date": stamp}
+    if project: signed["x-project-id"] = project
+    names = ";".join(sorted(signed))
+    canon = "%s\n%s\n%s\n%s\n%s\n%s" % (action, uri if uri.endswith("/") else uri + "/", query, "".join("%s:%s\n" % (k, signed[k]) for k in sorted(signed)), names, sha(body))
+    sig = hmac.new(secret.encode(), ("SDK-HMAC-SHA256\n%s\n%s" % (stamp, sha(canon))).encode(), hashlib.sha256).hexdigest()
+    heads = [("Authorization", "SDK-HMAC-SHA256 Access=%s, SignedHeaders=%s, Signature=%s" % (kid, names, sig)), ("Content-Type", "application/json"), ("X-Sdk-Date", stamp)]
+    if project: heads.append(("X-Project-Id", project))
+    url = "https://%s%s%s" % (host, uri, "?" + query if query else "")
+else: sys.exit(2)
+print(url); print(body)
+for k, v in heads: print("header = \"%s:%s\"" % (k, " " + q(v) if v else ""))
+'
+
+# What they answer, told apart the same way: "ok" and then the answer (Tencent: what is inside its "Response"), or
+# one line "KIND<TAB>the provider's code<TAB>its message", KIND being refused (a wrong key), denied (a right one
+# that may not), notfound, rate, busy (it is still at something: ask again), error (it said no, and why), or fault
+# (it failed at it, or said something this doesn't understand: whatever was asked for may have been done all the same).
+#   Tencent: always 200; a failure is {"Response": {"Error": {"Code", "Message"}, "RequestId"}}
+#   Alibaba: the HTTP status, and {"Code", "Message", "RequestId"}
+#   Huawei: the HTTP status, and {"error_code", "error_msg"} (ECS: {"error": {"code", "message"}}); 204 has no body
+KEYED_ANSWER_PY='
+import json, sys
+p, status = sys.argv[1], sys.argv[2]
+clean = lambda v: " ".join("".join(c if c.isprintable() else " " if c.isspace() else "" for c in str(v or "")).split())[:200]
+try: d = json.loads(sys.stdin.read().strip() or "{}")      # (nothing at all: Huawei\x27s 204)
+except ValueError: d = None
+if not isinstance(d, dict): print("fault\t\tan answer this does not understand (HTTP %s)" % status); sys.exit()
+if p == "tencent":
+    d = d.get("Response") if isinstance(d.get("Response"), dict) else {}
+    e = d.get("Error") if isinstance(d.get("Error"), dict) else None
+    code, msg = (str(e.get("Code") or ""), e.get("Message")) if e else ("", "")
+    if not e and status.startswith("2"): print("ok"); print(json.dumps(d)); sys.exit()
+    kind = ("denied" if "UnauthorizedOperation" in code else "refused" if code.startswith("AuthFailure") else "notfound" if code.startswith("ResourceNotFound")
+            else "rate" if code.startswith("RequestLimitExceeded") else "busy" if code in ("UnsupportedOperation.LatestOperationUnfinished", "OperationDenied.InstanceOperationInProgress", "FailedOperation.FirewallBusy", "ResourceInUse")
+            # (its status is always 200, so its code has to say whether it refused; one this does not know for a refusal may be a failure halfway)
+            else "error" if code.startswith(("InvalidParameter", "MissingParameter", "UnknownParameter", "InvalidAction", "InvalidRequest", "LimitExceeded", "ResourceInsufficient", "ResourcesSoldOut", "ResourceUnavailable",
+                                             "UnsupportedOperation", "UnsupportedRegion", "OperationDenied", "NoSuchVersion", "NoSuchProduct")) or "InsufficientBalance" in code else "fault")
+elif p == "huawei":
+    e = d.get("error") if isinstance(d.get("error"), dict) else {}
+    code, msg = str(d.get("error_code") or e.get("code") or ""), d.get("error_msg") or e.get("message")
+    if status.startswith("2") and not d.get("error_code") and not e: print("ok"); print(json.dumps(d)); sys.exit()
+    kind = ("refused" if status == "401" or code == "APIGW.0301" else "denied" if status == "403" or code in ("APIGW.0302", "APIGW.0306", "CBC.0151")
+            else "notfound" if status == "404" or code == "CBC.99003012" else "rate" if status == "429" or code in ("APIGW.0308", "HCSS.14290001") else "error" if status.startswith("4") else "fault")
+else:
+    code, msg = str(d.get("Code") or ""), d.get("Message")
+    if status.startswith("2") and not code: print("ok"); print(json.dumps(d)); sys.exit()
+    kind = ("refused" if code.startswith(("InvalidAccessKeyId", "SignatureDoesNotMatch", "IncompleteSignature", "InvalidAccessKeySecret", "InactiveAccessKey")) or code == "InvalidTimeStamp.Expired"
+            else "denied" if code.startswith(("Forbidden.RAM", "NoPermission", "Forbidden.Unauthorized", "Forbidden.NotSupportRAM")) or code == "Forbidden"
+            else "notfound" if code.endswith(".NotFound") else "rate" if code.startswith("Throttling") or status == "429" else "error" if status.startswith("4") else "fault")
+print("%s\t%s\t%s" % (kind, clean(code) or "HTTP " + status, clean(msg)))
+'
+
+# keyed_call PROVIDER REGION ACTION [JSON]: the answer (non-zero, and the reason as one line on stderr, on failure;
+# the lines are cloud_call's, so those who tell a refusal from a missing server read them the same). When the
+# provider's rate limit is reached, or the server is still at something, it waits and asks again, twice.
+# CLOUD_ONCE and CLOUD_CODE_FILE as cloud_call has them; CLOUD_TRY_ID and CLOUD_TRY_TOKEN: a key to try before it is saved.
+keyed_call() {
+	local p="$1" region="$2" action="$3" req="${4:-}" id secret label host signed url data cfg out code try=0 verdict kind msg
+	label=$(prov_label "$p")
+	[ -z "${CLOUD_CODE_FILE:-}" ] || : > "$CLOUD_CODE_FILE"
+	id=${CLOUD_TRY_ID:-$(kc_account "vpn-sync-$p")}; secret=${CLOUD_TRY_TOKEN:-$(cloud_token "$p")}
+	[ -n "$id" ] && [ -n "$secret" ] || { echo "$label: no key saved (vpn-sync cloud token set $p)" >&2; return 1; }
+	keyed_key_ok "$id" "$secret" || { echo "$label: the key in $SECRET_IN isn't one VPN Sync saved (vpn-sync cloud token set $p)" >&2; return 1; }
+	[ -z "$region" ] || prov_region_ok "$region" || { echo "$label: '$region' isn't one of its regions" >&2; return 1; }
+	[[ "$action" =~ ^[A-Za-z]{3,60}$ ]] || { echo "$label: not a request of its API: $action" >&2; return 1; }
+	host=${KEYED_HOST:-$(keyed_host "$p" "$region")}
+	[ -n "$host" ] || { echo "$label: no address for its API" >&2; return 1; }
+	while :; do
+		signed=$(printf '%s\n%s\n' "$id" "$secret" | "$PYTHON" -I -c "$KEYED_SIGN_PY" "$p" "$host" "$region" "$action" "$req" "${KEYED_PATH:-}" "${KEYED_PROJECT:-}" 2>/dev/null) \
+			|| { echo "$label: the request couldn't be signed" >&2; return 1; }
+		url=${signed%%$'\n'*}; signed=${signed#*$'\n'}; data=${signed%%$'\n'*}; cfg=${signed#*$'\n'}
+		out=$(if [ -n "$data" ] || [ "$p" != huawei ]; then printf '%s\n' "$cfg" | curl -sS -m 30 -X "${KEYED_METHOD:-POST}" -H "Accept: application/json" -w '\n%{http_code}' -K - --data-binary "$data" "$url"
+			else printf '%s\n' "$cfg" | curl -sS -m 30 -X "${KEYED_METHOD:-POST}" -H "Accept: application/json" -w '\n%{http_code}' -K - "$url"; fi 2>/dev/null) \
+			|| { [ -z "${CLOUD_CODE_FILE:-}" ] || echo 0 > "$CLOUD_CODE_FILE"; echo "$label: couldn't reach its API (is this Mac online?)" >&2; return 1; }
+		code=${out##*$'\n'}; out=${out%$'\n'*}
+		[ "$code" != "$out" ] || out=""
+		verdict=$("$PYTHON" -I -c "$KEYED_ANSWER_PY" "$p" "$code" <<< "$out" 2>/dev/null) || verdict=$'fault\t\tan answer this does not understand'
+		kind=${verdict%%$'\n'*}
+		if [ "$kind" = ok ]; then [ -z "${CLOUD_CODE_FILE:-}" ] || printf '%s' "$code" > "$CLOUD_CODE_FILE"; printf '%s' "${verdict#*$'\n'}"; return 0; fi
+		case "${kind%%$'\t'*}" in
+			rate|busy) if [ $try -lt 2 ] && [ -z "${CLOUD_ONCE:-}" ]; then try=$((try + 1)); sleep $(( ${VPNSYNC_RATE_WAIT:-10} * try )); continue; fi ;;
+		esac
+		break
+	done
+	# (a refusal is an answer: 401, 403, 404 for those who only ask whether one came; 400 when it said no for another
+	# reason, and 500 when it failed or wasn't understood, which doesn't say that nothing was done)
+	IFS=$'\t' read -r kind code msg <<< "$verdict"
+	msg="${code}${msg:+: $msg}"
+	case "$kind" in
+		refused) [ -z "${CLOUD_CODE_FILE:-}" ] || echo 401 > "$CLOUD_CODE_FILE"; echo "$label refused the key${msg:+ ($msg)}: a wrong one, or deleted (vpn-sync cloud token set $p)" ;;
+		denied) [ -z "${CLOUD_CODE_FILE:-}" ] || echo 403 > "$CLOUD_CODE_FILE"; echo "$label: the key isn't allowed to do this${msg:+ ($msg)} (vpn-sync cloud policy $p says what it needs)" ;;
+		notfound) [ -z "${CLOUD_CODE_FILE:-}" ] || echo 404 > "$CLOUD_CODE_FILE"; echo "$label: not found${msg:+ ($msg)}" ;;
+		rate) [ -z "${CLOUD_CODE_FILE:-}" ] || echo 429 > "$CLOUD_CODE_FILE"; echo "$label: its rate limit was reached; try again in a few minutes" ;;
+		busy) [ -z "${CLOUD_CODE_FILE:-}" ] || echo 409 > "$CLOUD_CODE_FILE"; echo "$label: it is still at something else${msg:+ ($msg)}; try again in a minute" ;;
+		fault) [ -z "${CLOUD_CODE_FILE:-}" ] || echo 500 > "$CLOUD_CODE_FILE"; echo "$label: ${msg:-it answered with an error}" ;;
+		*) [ -z "${CLOUD_CODE_FILE:-}" ] || echo 400 > "$CLOUD_CODE_FILE"; echo "$label: ${msg:-it answered with an error}" ;;
+	esac >&2
+	return 1
+}
+# huawei_call SERVICE REGION METHOD PATH [JSON]: keyed_call for Huawei Cloud, whose requests are a method and a path at
+# the service's host (huawei_host). {project} in the path is the id of the region's project in the key's account
+# (huawei_project), which then goes with the request as X-Project-Id too
+huawei_call() {
+	local svc="$1" region="$2" KEYED_METHOD="$3" KEYED_PATH="$4" KEYED_HOST KEYED_PROJECT="" shape='^/[A-Za-z0-9/_.?=&%{}-]+$'
+	# (macOS's regular expressions count no further than 255: the length is looked at by itself)
+	[[ "$KEYED_METHOD" =~ ^(GET|POST|PUT|DELETE)$ ]] && [[ "$KEYED_PATH" =~ $shape ]] && [ ${#KEYED_PATH} -le 300 ] || { echo "Huawei Cloud: not a request of its API" >&2; return 1; }
+	[ -z "$region" ] || prov_region_ok "$region" || { echo "Huawei Cloud: '$region' isn't one of its regions" >&2; return 1; }
+	case "$KEYED_PATH" in *"{project}"*)
+		KEYED_PROJECT=$(huawei_project "$region") || return 1
+		KEYED_PATH=${KEYED_PATH//\{project\}/$KEYED_PROJECT} ;;
+	esac
+	KEYED_HOST=$(huawei_host "$svc" "$region")
+	keyed_call huawei "$region" "$KEYED_METHOD" "${5:-}"
+}
+# huawei_project REGION: the id of that region's project in the key's account. Asked of IAM once for a key and a
+# region (GET /v3/projects?name=REGION), then kept in HUAWEI_PROJECTS (it is no secret)
+HUAWEI_PROJECTS="$CONFIG_DIR/huawei-projects"
+UUID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+huawei_project() {
+	local region="$1" kid out pid
+	kid=${CLOUD_TRY_ID:-$(kc_account "vpn-sync-huawei")}
+	pid=$(awk -v k="$kid" -v r="$region" '$1 == k && $2 == r { print $3; exit }' "$HUAWEI_PROJECTS" 2>/dev/null || true)
+	if ! [[ "$pid" =~ ^[0-9a-f]{32}$ ]]; then
+		out=$(huawei_call iam "$region" GET "/v3/projects?name=$region") || return 1
+		pid=$("$PYTHON" -I -c '
+import json, sys
+ids = [str(x.get("id")) for x in json.loads(sys.stdin.read()).get("projects") or [] if isinstance(x, dict) and x.get("name") == sys.argv[1] and x.get("enabled", True)]
+if len(ids) == 1: print(ids[0])' "$region" <<< "$out" 2>/dev/null || true)
+		[[ "$pid" =~ ^[0-9a-f]{32}$ ]] || { echo "Huawei Cloud: this key's account has no project for the region $region (is it a region the account uses?)" >&2; return 1; }
+		mkdir -p "$CONFIG_DIR" 2>/dev/null || true
+		( umask 077; printf '%s %s %s\n' "$kid" "$region" "$pid" >> "$HUAWEI_PROJECTS" ) 2>/dev/null || true
+	fi
+	printf '%s' "$pid"
+}
+# keyed_probe PROVIDER: one request that any key of the provider may make, to see whether it takes the key
+keyed_probe() {
+	case "$1" in
+		tencent) keyed_call tencent "" DescribeRegions ;;
+		alibaba) keyed_call alibaba cn-hangzhou ListRegions ;;
+		huawei) huawei_call iam "" GET "/v3/projects" ;;      # (the account's projects: one for each region it uses)
+	esac
+}
+# keyed_regions PROVIDER: its regions' ids, a line each
+keyed_regions() {
+	local out
+	out=$(keyed_probe "$1") || return 1
+	"$PYTHON" -I -c '
+import json, re, sys
+d = json.loads(sys.stdin.read())
+rows = d.get("RegionSet") or d.get("Regions") or d.get("projects") or []
+for r in rows:
+    if not isinstance(r, dict): continue
+    name = str(r.get("Region") or r.get("RegionId") or (r.get("name") if r.get("enabled", True) else "") or "")
+    if re.fullmatch(r"[a-z]{2,4}-[a-z0-9]{2,20}(-[a-z0-9]{1,12}){0,2}", name) and r.get("RegionState", "AVAILABLE") == "AVAILABLE": print(name)' <<< "$out"
+}
+# keyed_instances PROVIDER REGION [ID]: its instances in that region (or the one with that id), as a JSON list, each
+# with the region as "_region"
+#   Tencent DescribeInstances {"InstanceIds": [id]} or {"Offset", "Limit"}: InstanceSet
+#   Alibaba ListInstances RegionId, InstanceIds=["id"] or PageNumber, PageSize: Instances
+#   Huawei (ECS) GET /v1/{project}/cloudservers/{id}: server; GET /v1/{project}/cloudservers/detail?limit=1000: servers
+keyed_instances() {
+	local p="$1" region="$2" id="${3:-}" out all="" n=0 got
+	while :; do
+		case "$p:${id:+one}" in
+			tencent:one) out=$(keyed_call tencent "$region" DescribeInstances "$(keyed_json InstanceIds:="[\"$id\"]")") ;;
+			tencent:) out=$(keyed_call tencent "$region" DescribeInstances "$(keyed_json Offset:=$((n * 100)) Limit:=100)") ;;
+			alibaba:one) out=$(keyed_call alibaba "$region" ListInstances "$(keyed_json RegionId="$region" InstanceIds:="[\"$id\"]")") ;;
+			alibaba:) out=$(keyed_call alibaba "$region" ListInstances "$(keyed_json RegionId="$region" PageNumber:=$((n + 1)) PageSize:=100)") ;;
+			huawei:one) [[ "$id" =~ $UUID_RE ]] || return 1; out=$(huawei_call ecs "$region" GET "/v1/{project}/cloudservers/$id") ;;
+			huawei:) out=$(huawei_call ecs "$region" GET "/v1/{project}/cloudservers/detail?limit=1000") ;;
+			*) return 1 ;;
+		esac || return 1
+		all="$all$out"$'\n'
+		got=$("$PYTHON" -I -c 'import json, sys; d = json.loads(sys.stdin.read()); print(len(d.get("InstanceSet") or d.get("Instances") or []))' <<< "$out" 2>/dev/null || echo 0)
+		[ -z "$id" ] && [ "$got" -ge 100 ] && [ $n -lt 50 ] || break
+		n=$((n + 1))
+	done
+	"$PYTHON" -I -c '
+import json, sys
+items, text, dec = [], sys.stdin.read().strip(), json.JSONDecoder()
+while text:
+    page, end = dec.raw_decode(text)
+    text = text[end:].strip()
+    for s in (page.get("InstanceSet") or page.get("Instances") or page.get("servers") or ([page["server"]] if "server" in page else [])) if isinstance(page, dict) else []:
+        if isinstance(s, dict): s["_region"] = sys.argv[1]; items.append(s)
+print(json.dumps(items))' "$region" <<< "$all"
+}
+# keyed_everywhere PROVIDER: its instances in every region, as one JSON list. The regions are asked several at a
+# time; one that doesn't answer (not open to this account, say) is left out, unless none does
+keyed_everywhere() {
+	local p="$1" regions r tmp n=0 ok=0 err=""
+	regions=$(keyed_regions "$p") || return 1
+	[ -n "$regions" ] || { echo "$(prov_label "$p"): it named no regions" >&2; return 1; }
+	tmp=$(mktemp -d "${TMPDIR:-/tmp}/vpnsync-regions.XXXXXX") || return 1
+	for r in $regions; do
+		( keyed_instances "$p" "$r" > "$tmp/$r.json" 2> "$tmp/$r.err" || rm -f "$tmp/$r.json" ) &
+		n=$((n + 1)); [ $((n % 6)) -ne 0 ] || wait
+	done
+	wait
+	for r in $regions; do
+		if [ -f "$tmp/$r.json" ]; then ok=1; elif [ -z "$err" ]; then err=$(tail -n 1 "$tmp/$r.err" 2>/dev/null || true); fi
+	done
+	if [ $ok -eq 0 ]; then rm -rf "$tmp"; echo "${err:-$(prov_label "$p"): no region answered}" >&2; return 1; fi
+	"$PYTHON" -I -c '
+import glob, json, os, sys
+items = []
+for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.json"))):
+    try: items += json.load(open(f))
+    except ValueError: pass
+print(json.dumps(items))' "$tmp"
+	rm -rf "$tmp"
+}
+# keyed_json KEY=TEXT… KEY:=JSON…: a JSON object of them, for a request (:= for a number, a list or true and false)
+keyed_json() {
+	"$PYTHON" -I -c '
+import json, sys
+o = {}
+for a in sys.argv[1:]:
+    k, v = a.split("=", 1)
+    if k.endswith(":"): o[k[:-1]] = json.loads(v)
+    else: o[k] = v
+print(json.dumps(o, separators=(",", ":")))' "$@"
 }
 
 # cloud_call PROVIDER METHOD PATH [JSON]: the API's answer (non-zero, and the reason as one line on stderr, on
@@ -1344,6 +1685,9 @@ print(json.dumps(items))' "$key" <<< "$all"
 #   Hetzner GET /servers/{id}: status, public_net.ipv4.ip, name, location.name
 #   DigitalOcean GET /droplets/{id}: status (new, active, off, archive), networks.v4[type=public], name, region.slug
 #   Vultr GET /instances/{id}: status and power_status, main_ip (0.0.0.0 until it has one), label, region
+#   Tencent DescribeInstances: InstanceState (RUNNING, STOPPED…; SHUTDOWN is one returned, waiting to be
+#     terminated), PublicAddresses, InstanceName, Zone
+#   Alibaba ListInstances: Status (Running, Stopped, Stopping, Starting, Pending…), PublicIpAddress, InstanceName, RegionId
 CLOUD_SERVER_PY='
 import json, sys
 def norm(p, s):
@@ -1356,6 +1700,22 @@ def norm(p, s):
         st = {"active": "running", "off": "stopped", "new": "pending"}.get(s.get("status"), s.get("status") or "unknown")
         ip = next((n.get("ip_address") for n in ((s.get("networks") or {}).get("v4") or []) if n.get("type") == "public"), "") or ""
         region, name = (s.get("region") or {}).get("slug") or "", s.get("name") or ""
+    elif p == "tencent":
+        raw = str(s.get("InstanceState") or "unknown")
+        st = {"RUNNING": "running", "STOPPED": "stopped", "STOPPING": "stopping", "STARTING": "pending", "PENDING": "pending", "REBOOTING": "pending", "SHUTDOWN": "returned"}.get(raw, raw.lower())
+        ip = next((a for a in (s.get("PublicAddresses") or []) if isinstance(a, str)), "")
+        return ["%s:%s" % (s.get("_region", ""), s.get("InstanceId", "")), s.get("InstanceName") or "", ip, st, s.get("Zone") or s.get("_region") or ""]
+    elif p == "alibaba":
+        raw = str(s.get("Status") or "unknown")
+        st = {"Running": "running", "Stopped": "stopped", "Stopping": "stopping", "Starting": "pending", "Pending": "pending"}.get(raw, raw.lower())
+        return ["%s:%s" % (s.get("_region", ""), s.get("InstanceId", "")), s.get("InstanceName") or "", s.get("PublicIpAddress") or "", st, s.get("RegionId") or s.get("_region") or ""]
+    elif p == "huawei":
+        raw, task = str(s.get("status") or "unknown"), str(s.get("OS-EXT-STS:task_state") or "")
+        st = ("stopping" if task == "powering-off" else "pending" if task in ("powering-on", "rebooting", "reboot_started") else
+              {"ACTIVE": "running", "SHUTOFF": "stopped", "BUILD": "pending", "REBOOT": "pending", "HARD_REBOOT": "pending", "REBUILD": "pending"}.get(raw, raw.lower()))
+        nets = [a for v in (s.get("addresses") or {}).values() if isinstance(v, list) for a in v if isinstance(a, dict)]
+        ip = next((str(a.get("addr") or "") for a in nets if a.get("OS-EXT-IPS:type") == "floating" and str(a.get("version")) == "4"), "")
+        return ["%s:%s" % (s.get("_region", ""), s.get("id", "")), s.get("name") or "", ip, st, s.get("OS-EXT-AZ:availability_zone") or s.get("_region") or ""]
     else:
         ps, status = s.get("power_status"), s.get("status")
         st = "pending" if status in ("pending", "resizing") else "stopped" if ps == "stopped" else "running" if ps == "running" and status == "active" else (status or "unknown")
@@ -1371,13 +1731,20 @@ if what == "one":
     print("\t".join(clean(v) for v in norm(p, s)[1:]))
 else:      # the list: SERVER id name ip state region, and the name it has here
     here = dict(l.split("\t", 1) for l in sys.argv[3].splitlines() if "\t" in l)
-    for s in d: print("\t".join(["SERVER"] + [clean(v) for v in norm(p, s)] + [here.get(str(s.get("id")), "-")]))
+    for s in d:
+        row = norm(p, s)
+        print("\t".join(["SERVER"] + [clean(v) for v in row] + [here.get(row[0], "-")]))
 '
 cloud_get() { # the provider's JSON for the loaded server
 	case "$S_PROVIDER" in
 		hetzner) cloud_call hetzner GET "/servers/$S_PID" ;;
 		digitalocean) cloud_call digitalocean GET "/droplets/$S_PID" ;;
 		vultr) cloud_call vultr GET "/instances/$S_PID" ;;
+		tencent|alibaba|huawei)
+			local all; all=$(keyed_instances "$S_PROVIDER" "$S_PREGION" "$S_PINST") || return 1
+			# (a list with nothing in it is their "not found")
+			"$PYTHON" -I -c 'import json, sys; d = json.loads(sys.stdin.read()); print(json.dumps({"instance": d[0]})) if d else sys.exit(1)' <<< "$all" 2>/dev/null \
+				|| { echo "$(prov_label "$S_PROVIDER"): not found (no instance $S_PINST in $S_PREGION)" >&2; return 1; } ;;
 	esac
 }
 # cloud_info: CI_NAME, CI_IP, CI_STATE, CI_REGION and CI_JSON of the loaded server, or fails with CI_ERR
@@ -1406,6 +1773,8 @@ cloud_here() {
 #   Hetzner POST /servers/{id}/actions/shutdown | poweron | poweroff
 #   DigitalOcean POST /droplets/{id}/actions {"type": "shutdown" | "power_on" | "power_off"}
 #   Vultr POST /instances/{id}/halt | start (Vultr's API has no gentler stop than halt)
+#   Tencent StopInstances | StartInstances {"InstanceIds": [id]}; Alibaba StopInstance | StartInstance RegionId, InstanceId
+#     (neither has a harder stop in its API: off asks for the same stop again)
 cloud_act() {
 	case "$S_PROVIDER:$1" in
 		hetzner:stop) cloud_call hetzner POST "/servers/$S_PID/actions/shutdown" ;;
@@ -1416,6 +1785,14 @@ cloud_act() {
 		digitalocean:off) cloud_call digitalocean POST "/droplets/$S_PID/actions" '{"type":"power_off"}' ;;
 		vultr:stop|vultr:off) cloud_call vultr POST "/instances/$S_PID/halt" ;;
 		vultr:start) cloud_call vultr POST "/instances/$S_PID/start" ;;
+		tencent:stop|tencent:off) keyed_call tencent "$S_PREGION" StopInstances "$(keyed_json InstanceIds:="[\"$S_PINST\"]")" ;;
+		tencent:start) keyed_call tencent "$S_PREGION" StartInstances "$(keyed_json InstanceIds:="[\"$S_PINST\"]")" ;;
+		alibaba:stop|alibaba:off) keyed_call alibaba "$S_PREGION" StopInstance "$(keyed_json RegionId="$S_PREGION" InstanceId="$S_PINST")" ;;
+		alibaba:start) keyed_call alibaba "$S_PREGION" StartInstance "$(keyed_json RegionId="$S_PREGION" InstanceId="$S_PINST")" ;;
+		# (ECS POST /v1/{project}/cloudservers/action: os-stop, gently or not, and os-start)
+		huawei:stop) huawei_call ecs "$S_PREGION" POST "/v1/{project}/cloudservers/action" "$(printf '{"os-stop":{"type":"SOFT","servers":[{"id":"%s"}]}}' "$S_PINST")" ;;
+		huawei:off) huawei_call ecs "$S_PREGION" POST "/v1/{project}/cloudservers/action" "$(printf '{"os-stop":{"type":"HARD","servers":[{"id":"%s"}]}}' "$S_PINST")" ;;
+		huawei:start) huawei_call ecs "$S_PREGION" POST "/v1/{project}/cloudservers/action" "$(printf '{"os-start":{"servers":[{"id":"%s"}]}}' "$S_PINST")" ;;
 	esac >/dev/null
 }
 
@@ -1498,20 +1875,50 @@ cloud_restart() {
 #   DigitalOcean POST /droplets/{id}/actions {"type": "snapshot", "name"}, GET /droplets/{id}/snapshots,
 #     DELETE /snapshots/{id}
 #   Vultr POST /snapshots {"instance_id", "description"}, GET /snapshots, DELETE /snapshots/{id}
+#   Tencent CreateInstanceSnapshot {"InstanceId", "SnapshotName"}, DescribeSnapshots (filter instance-id),
+#     DeleteSnapshots {"SnapshotIds"}; SnapshotState NORMAL is a finished one
+#   Alibaba CreateSnapshot RegionId, DiskId (the system disk's, from ListDisks), SnapshotName; ListSnapshots
+#     RegionId, InstanceId; DeleteSnapshot RegionId, SnapshotId; Status accomplished is a finished one. At most
+#     three snapshots of a server are kept there, whoever made them.
+# snap_id_kind: the shape of a snapshot's id at the loaded server's provider, for cloud_id_ok
+snap_id_kind() {
+	case "$S_PROVIDER" in
+		hetzner) echo number ;; vultr) echo uuid ;; tencent) echo tencent-snapshot ;; alibaba) echo alibaba-snapshot ;; *) echo either ;;
+	esac
+}
+# snap_tag: what stands for the loaded server in its snapshots' names (the provider's id for it; Alibaba's cut to 8)
+snap_tag() { case "$S_PROVIDER" in tencent) echo "$S_PINST" ;; alibaba) echo "${S_PINST:0:8}" ;; *) echo "$S_PID" ;; esac; }
+# alibaba_system_disk: the id of the loaded server's system disk, which is what Alibaba takes a snapshot of
+alibaba_system_disk() {
+	local out id
+	out=$(keyed_call alibaba "$S_PREGION" ListDisks "$(keyed_json RegionId="$S_PREGION" InstanceId="$S_PINST" DiskType=System)") || return 1
+	id=$("$PYTHON" -I -c 'import json, sys; print(next((str(x.get("DiskId") or "") for x in (json.loads(sys.stdin.read()).get("Disks") or []) if isinstance(x, dict)), ""))' <<< "$out" 2>/dev/null || true)
+	[[ "$id" =~ ^d-[0-9a-z]{8,40}$ ]] || { echo "Alibaba Cloud: it showed no system disk of the server" >&2; return 1; }
+	echo "$id"
+}
 cloud_snapshot() {
 	local reason name err label
 	label=$(prov_label "$S_PROVIDER")
 	reason=$(printf '%s' "${1:-manual}" | tr -c 'a-zA-Z0-9-' '-' | cut -c1-20)
-	name="vpnsync-$S_PID-$(date -u +%Y%m%d-%H%M%S)-$reason"
+	# (Alibaba's names end at 50 characters: its instance's id is cut to 8, and the reason to 10)
+	[ "$S_PROVIDER" != alibaba ] || reason=${reason:0:10}
+	name="vpnsync-$(snap_tag)-$(date -u +%Y%m%d-%H%M%S)-$reason"
 	case "$S_PROVIDER" in
 		hetzner) err=$(cloud_call hetzner POST "/servers/$S_PID/actions/create_image" "$(printf '{"type":"snapshot","description":"%s"}' "$name")" 2>&1 >/dev/null) ;;
 		digitalocean) err=$(cloud_call digitalocean POST "/droplets/$S_PID/actions" "$(printf '{"type":"snapshot","name":"%s"}' "$name")" 2>&1 >/dev/null) ;;
 		vultr) err=$(cloud_call vultr POST "/snapshots" "$(printf '{"instance_id":"%s","description":"%s"}' "$S_PID" "$name")" 2>&1 >/dev/null) ;;
+		tencent) err=$(keyed_call tencent "$S_PREGION" CreateInstanceSnapshot "$(keyed_json InstanceId="$S_PINST" SnapshotName="$name")" 2>&1 >/dev/null) ;;
+		alibaba)
+			local disk
+			if disk=$(alibaba_system_disk 2>&1); then err=$(keyed_call alibaba "$S_PREGION" CreateSnapshot "$(keyed_json RegionId="$S_PREGION" DiskId="$disk" SnapshotName="$name")" 2>&1 >/dev/null)
+			else err="$disk"; false; fi ;;
 	esac || { info "  ! no snapshot of $S_NAME: $err"; return 1; }
 	case "$S_PROVIDER" in
 		hetzner) info "  snapshot $name started (Hetzner finishes it in the background; to roll back, rebuild the server from it in the Hetzner console)" ;;
 		digitalocean) info "  snapshot $name started (DigitalOcean finishes it in the background; to roll back, restore the droplet from it in its control panel)" ;;
 		vultr) info "  snapshot $name started (Vultr finishes it in the background; to roll back, restore the instance from it in the customer portal)" ;;
+		tencent) info "  snapshot $name started (Tencent Cloud finishes it in the background; to roll back, apply it to the instance in the Lighthouse console)" ;;
+		alibaba) info "  snapshot $name started (Alibaba Cloud finishes it in the background; to roll back, stop the server and roll its disk back in the console)" ;;
 	esac
 	echo "SNAPSHOT_TAKEN=$name"
 	cloud_snapshots prune || true
@@ -1520,23 +1927,39 @@ cloud_snapshot() {
 # cloud_snapshots list|rows|prune: as lightsail_snapshots ("SNAPSHOT name state created size-in-GB reason", newest
 # first); prune deletes all but the newest finished one
 cloud_snapshots() {
-	local all list
+	local all list filter
 	case "$S_PROVIDER" in
 		hetzner) all=$(cloud_pages hetzner "/images?type=snapshot" images) ;;
 		digitalocean) all=$(cloud_pages digitalocean "/droplets/$S_PID/snapshots" snapshots) ;;
 		vultr) all=$(cloud_pages vultr "/snapshots" snapshots) ;;
+		tencent)
+			# (made first: macOS's bash splits a {…,…} written inside a nested substitution in two, quotes or not)
+			filter=$(printf '[{"Name":"instance-id","Values":["%s"]}]' "$S_PINST")
+			all=$(keyed_call tencent "$S_PREGION" DescribeSnapshots "$(keyed_json Filters:="$filter" Limit:=100)") ;;
+		alibaba) all=$(keyed_call alibaba "$S_PREGION" ListSnapshots "$(keyed_json RegionId="$S_PREGION" InstanceId="$S_PINST" PageSize:=100)") ;;
 	esac || return 1
 	list=$("$PYTHON" -I -c '
 import datetime, json, sys
 p, sid = sys.argv[1], sys.argv[2]
-prefix = "vpnsync-%s-" % sid
+prefix = "vpnsync-%s-" % sys.argv[3]
 def ts(t):
     try: return datetime.datetime.fromisoformat(str(t).replace("Z", "+00:00")).timestamp()
     except ValueError: return 0.0
 def clean(v): return " ".join("".join(c if c.isprintable() else " " if c.isspace() else "" for c in str(v)).split())
 out = []
-for s in json.loads(sys.stdin.read()):
-    if p == "hetzner":
+d = json.loads(sys.stdin.read())
+if isinstance(d, dict): d = d.get("SnapshotSet") or d.get("Snapshots") or []
+for s in d:
+    if p == "tencent":
+        name, made, size = s.get("SnapshotName") or "", s.get("CreatedTime"), s.get("DiskSize")
+        state = {"NORMAL": "available", "CREATING": "pending"}.get(s.get("SnapshotState"), str(s.get("SnapshotState") or "?").lower())
+        s["id"] = s.get("SnapshotId")
+    elif p == "alibaba":
+        name, made, size = s.get("SnapshotName") or "", s.get("CreationTime"), None
+        state = {"accomplished": "available", "progressing": "pending"}.get(str(s.get("Status") or "").lower(), str(s.get("Status") or "?").lower())
+        if str(s.get("InstanceId") or sid.split(":")[-1]) != sid.split(":")[-1]: continue
+        s["id"] = s.get("SnapshotId")
+    elif p == "hetzner":
         name, made, state = s.get("description") or "", s.get("created"), {"creating": "pending"}.get(s.get("status"), s.get("status") or "?")
         size = s.get("image_size") if s.get("image_size") is not None else s.get("disk_size")
         if str((s.get("created_from") or {}).get("id", sid)) != sid: continue
@@ -1551,7 +1974,7 @@ for s in json.loads(sys.stdin.read()):
     if isinstance(size, float): size = round(size, 1)
     out.append((ts(made), "%s\tSNAPSHOT\t%s\t%s\t%d\t%s\t%s" % (clean(s.get("id")), clean(name), clean(state), int(ts(made)), clean("?" if size is None else size), clean(rest[2]) if len(rest) > 2 else "")))
 for _, line in sorted(out, key=lambda x: x[0], reverse=True): print(line)
-' "$S_PROVIDER" "$S_PID" <<< "$all") || return 1
+' "$S_PROVIDER" "$S_PID" "$(snap_tag)" <<< "$all") || return 1
 	if [ "$1" = rows ]; then [ -z "$list" ] || printf '%s\n' "$list"; return 0; fi      # (for cloud delete: each with its id first)
 	if [ "$1" = list ]; then
 		if [ -n "$list" ]; then cut -f2- <<< "$list"; else info "no VPN Sync snapshots of $S_NAME"; fi
@@ -1561,12 +1984,14 @@ for _, line in sorted(out, key=lambda x: x[0], reverse=True): print(line)
 	while IFS=$'\t' read -r id _ name state _; do
 		[ -n "$name" ] && [ "$state" = available ] || continue
 		if [ -z "$keep" ]; then keep="$name"; continue; fi
-		# (Hetzner's images are numbers, Vultr's snapshots UUIDs, DigitalOcean's either)
-		if ! cloud_id_ok "$(case "$S_PROVIDER" in hetzner) echo number ;; vultr) echo uuid ;; *) echo either ;; esac)" "$id"; then
+		# (Hetzner's images are numbers, Vultr's snapshots UUIDs, DigitalOcean's either; Tencent's lhsnap-…, Alibaba's s-…)
+		if ! cloud_id_ok "$(snap_id_kind)" "$id"; then
 			info "  ! the older snapshot $name wasn't deleted: an answer this doesn't understand"; continue
 		fi
 		case "$S_PROVIDER" in
 			hetzner) cloud_call hetzner DELETE "/images/$id" ;;
+			tencent) keyed_call tencent "$S_PREGION" DeleteSnapshots "$(keyed_json SnapshotIds:="[\"$id\"]")" ;;
+			alibaba) keyed_call alibaba "$S_PREGION" DeleteSnapshot "$(keyed_json RegionId="$S_PREGION" SnapshotId="$id")" ;;
 			*) cloud_call "$S_PROVIDER" DELETE "/snapshots/$id" ;;
 		esac >/dev/null && info "  deleted the older snapshot $name"
 	done <<< "$list"
@@ -1600,6 +2025,8 @@ snapshot_rm() {
 		lightsail) lightsail_call "$S_REGION" DeleteInstanceSnapshot "$(printf '{"instanceSnapshotName":"%s"}' "$2")" ;;
 		hetzner) cloud_id_ok number "$1" && cloud_call hetzner DELETE "/images/$1" ;;
 		vultr) cloud_id_ok uuid "$1" && cloud_call vultr DELETE "/snapshots/$1" ;;
+		tencent) cloud_id_ok tencent-snapshot "$1" && keyed_call tencent "$S_PREGION" DeleteSnapshots "$(keyed_json SnapshotIds:="[\"$1\"]")" ;;
+		alibaba) cloud_id_ok alibaba-snapshot "$1" && keyed_call alibaba "$S_PREGION" DeleteSnapshot "$(keyed_json RegionId="$S_PREGION" SnapshotId="$1")" ;;
 		*) cloud_id_ok either "$1" && cloud_call "$S_PROVIDER" DELETE "/snapshots/$1" ;;
 	esac >/dev/null
 }
@@ -1651,12 +2078,17 @@ cloud_delete() {
 	[ -n "$S_PROVIDER" ] || die "$name has no cloud set, so there is nothing of it VPN Sync can delete (vpn-sync server remove $name takes it off this Mac)"
 	label=$(prov_label "$S_PROVIDER"); thing=$(prov_thing "$S_PROVIDER")
 	if [ "$S_PROVIDER" = lightsail ]; then have_lightsail || die "no Lightsail key saved: vpn-sync aws set"
-	else have_key "$S_PROVIDER" || die "no $label token saved: vpn-sync cloud token set $S_PROVIDER"; fi
+	else have_key "$S_PROVIDER" || die "no $label $(prov_cred "$S_PROVIDER") saved: vpn-sync cloud token set $S_PROVIDER"; fi
+	# (Alibaba's API has nothing that deletes or gives back one of its servers: that is its console's)
+	if [ "$S_PROVIDER" = alibaba ]; then
+		echo "UNSUPPORTED=delete"
+		die "nothing was deleted: Alibaba Cloud's API has no way to delete a Simple Application Server. Unsubscribe from it in its console (vpn-sync cloud console $name); after that, vpn-sync server remove $name takes it off this Mac"
+	fi
 	nobody_through "$name"
 	# another entry of this Mac for the same server at the provider: it would lose its server too
 	local twin; twin=$(same_cloud_server "$name" "$S_PROVIDER" "$S_PID" "$S_REGION")
 	[ -z "$twin" ] || die "$twin is the same $label $thing on this Mac: take that entry off first (vpn-sync server remove $twin)"
-	local gone="if it is gone there already, vpn-sync server remove $name takes it off this Mac"
+	local gone="if it is gone there already, vpn-sync server remove $name takes it off this Mac" hwid=""
 	if [ "$S_PROVIDER" = lightsail ]; then
 		there="$S_INSTANCE" region="$S_REGION"
 		out=$(lightsail_call "$S_REGION" GetInstance "$(printf '{"instanceName":"%s"}' "$S_INSTANCE")") || die "couldn't read $name from Lightsail ($gone)"
@@ -1669,7 +2101,24 @@ cloud_delete() {
 	else
 		cloud_info || die "couldn't read $name from $label: $CI_ERR ($gone)"
 		there="${CI_NAME:-$S_PID}" ip="$CI_IP" state="$CI_STATE" region="$CI_REGION"
-		rows=$(cloud_snapshots rows 2>/dev/null) || rows="?"
+		if [ "$S_PROVIDER" = huawei ]; then
+			# (a Flexus L instance is paid for ahead and locked against ECS's own delete: it is given back through
+			# Huawei's billing, by the instance id its server carries. Any other server of theirs isn't deleted from here)
+			rows=""
+			hwid=$("$PYTHON" -I -c '
+import json, sys
+m = json.loads(sys.argv[1])["instance"].get("metadata") or {}
+if m.get("lockSource") == "hcss": print(m.get("lockSourceId") or "")' "$CI_JSON" 2>/dev/null || true)
+			[[ "$hwid" =~ ^[0-9a-f]{24}$ ]] || die "nothing was deleted: $there isn't a Flexus L instance as Huawei Cloud's API shows it, and only those are given back from here. Delete it in its console: vpn-sync cloud console $name"
+		else rows=$(cloud_snapshots rows 2>/dev/null) || rows="?"; fi
+		# (Tencent's are paid for ahead: one is given back, which it has rules for, and then terminated)
+		if [ "$S_PROVIDER" = tencent ] && out=$(keyed_call tencent "$S_PREGION" DescribeInstancesReturnable "$(keyed_json InstanceIds:="[\"$S_PINST\"]")" 2>/dev/null); then
+			out=$("$PYTHON" -I -c '
+import json, sys
+for r in json.loads(sys.stdin.read()).get("InstanceReturnableSet") or []:
+    if r.get("IsReturnable") is False: print(" ".join("".join(c for c in str(r.get("ReturnFailMessage") or "it says no more") if c.isprintable()).split())[:200])' <<< "$out" 2>/dev/null || true)
+			[ -z "$out" ] || die "nothing was deleted: Tencent Cloud doesn't take $there back ($out). Its console says what can be done: vpn-sync cloud console $name"
+		fi
 	fi
 	if [ "$rows" = "?" ]; then n="?"; else n=$(grep -c . <<< "$rows" || true); fi
 	local snapword="snapshots"; [ "$n" != 1 ] || snapword="snapshot"
@@ -1680,6 +2129,8 @@ cloud_delete() {
 	[ $static -eq 0 ] || echo "STATIC_IP=${sname:-unnamed}"
 	echo "SNAPSHOTS=$n"
 	info "To delete at $label, for good: the $thing $there (${ip:-no address}, $state${region:+, in $region}), with its disk and everything on it"
+	[ "$S_PROVIDER" != tencent ] || info "  it is returned to Tencent Cloud, which refunds the days not used by its own rules, and then terminated"
+	[ "$S_PROVIDER" != huawei ] || info "  it is unsubscribed from at Huawei Cloud, which refunds the days not used by its own rules; its address goes with it"
 	# (this Mac's address for it: the one in its settings, or behind a host name the last one it answered on)
 	local mine="$S_HOST"; [[ "$mine" =~ $IPV4_RE ]] || mine="$S_LAST"
 	if [[ "$ip" =~ $IPV4_RE ]] && [[ "$mine" =~ $IPV4_RE ]]; then
@@ -1727,18 +2178,39 @@ cloud_delete() {
 		fi
 	else
 		case "$S_PROVIDER" in hetzner) path="/servers/$S_PID" ;; digitalocean) path="/droplets/$S_PID" ;; *) path="/instances/$S_PID" ;; esac
-		if ! err=$(cloud_call "$S_PROVIDER" DELETE "$path" 2>&1 >/dev/null); then
+		if ! err=$(if [ "$S_PROVIDER" = tencent ]; then keyed_call tencent "$S_PREGION" IsolateInstances "$(keyed_json InstanceIds:="[\"$S_PINST\"]" IsolateDataDisk:=true)"
+				elif [ "$S_PROVIDER" = huawei ]; then huawei_unsubscribe "$hwid"
+				else cloud_call "$S_PROVIDER" DELETE "$path"; fi 2>&1 >/dev/null); then
 			case "$err" in
+				# (Huawei's "not now": one bought a moment ago, or one it is still working on)
+				*CBC.99003651*) die "nothing was deleted: Huawei Cloud doesn't take $there back now ($err). One that was bought a moment ago can't be given back right away, nor one it is still at work on: try later, or in its console (vpn-sync cloud console $name)" ;;
 				# (Hetzner's delete protection answers as a token that may not: it is the server's own switch)
 				*"isn't allowed to do this"*[Pp]rotect*) die "nothing was deleted: $label protects $there from being deleted. Turn that protection off in its console first" ;;
 				*"isn't allowed to do this"*) echo "DENIED=delete"; die "nothing was deleted: $err, or delete it in the console: vpn-sync cloud console $name" ;;
 				*"refused the"*) die "nothing was deleted: $err" ;;
 				*)	# (refused, or the answer was lost on its way: the provider is asked whether the server is still there)
-					if cloud_info; then die "$name wasn't deleted, as far as $label shows: it still has $there after the request ($err). vpn-sync cloud state $name says whether it stays"; fi
-					case "$CI_ERR" in
+					if cloud_info; then
+						# (returned: Tencent's word for one that was given back, which is what was asked)
+						[ "$CI_STATE" = returned ] || die "$name wasn't deleted, as far as $label shows: it still has $there after the request ($err). vpn-sync cloud state $name says whether it stays"
+					else case "$CI_ERR" in
 						*"not found"*) ;;      # (gone: the request did arrive)
 						*) echo "DELETED=unknown"; die "it isn't known whether $name was deleted: $err. vpn-sync cloud state $name says whether it is still there; if it is gone, vpn-sync server remove $name takes it off this Mac" ;;
-					esac ;;
+					esac; fi ;;
+			esac
+		fi
+	fi
+	if [ "$S_PROVIDER" = tencent ]; then
+		# (given back: it can be used no more. Terminating it, once Tencent shows it as returned, takes it out of
+		# its recycle bin; one that stays there is cleared by Tencent itself after some days)
+		for t in 1 2 3 4 5 6 7 8 9 10 11 12; do
+			cloud_info || break
+			[ "$CI_STATE" != returned ] || break
+			sleep "${VPNSYNC_POLL:-5}"
+		done
+		if ! err=$(keyed_call tencent "$S_PREGION" TerminateInstances "$(keyed_json InstanceIds:="[\"$S_PINST\"]")" 2>&1 >/dev/null); then
+			case "$err" in
+				*"not found"*) ;;
+				*) echo "RETURNED_ONLY=yes"; info "  ! it is returned to Tencent Cloud, but wasn't terminated ($err): it waits in the Lighthouse console's recycle bin, which Tencent Cloud clears by itself" ;;
 			esac
 		fi
 	fi
@@ -1774,20 +2246,44 @@ cloud_delete() {
 	server_remove "$name" gone
 }
 
+# huawei_unsubscribe ID: gives a Flexus L instance back (BSS POST /v2/orders/subscriptions/resources/unsubscribe,
+# unsubscribe_type 1: the instance and what was renewed for it). Huawei's billing has one address for accounts of its
+# international site and another for the site for mainland China: when the first doesn't know the key, the other is asked
+huawei_unsubscribe() {
+	local body err
+	body=$(printf '{"resource_ids":["%s"],"unsubscribe_type":1}' "$1")
+	err=$(huawei_call bss "$S_PREGION" POST "/v2/orders/subscriptions/resources/unsubscribe" "$body" 2>&1 >/dev/null) && return 0
+	case "$err" in *"refused the key"*) ;; *) echo "$err" >&2; return 1 ;; esac
+	huawei_call bss-other "$S_PREGION" POST "/v2/orders/subscriptions/resources/unsubscribe" "$body" >/dev/null
+}
+
 # cloud_allowance: as lightsail_allowance (ALLOWANCE_GB IN OUT USED RATE PROJECTED MONTH_START MONTH_END and a
 # line to read), and COUNTS=out: on Hetzner and Vultr only data out counts against the allowance.
 #   Hetzner GET /servers/{id}: included_traffic, outgoing_traffic, ingoing_traffic (bytes, this billing period)
 #   Vultr GET /instances/{id}: allowed_bandwidth (GB a month); GET /instances/{id}/bandwidth: bytes in and out a day
 #   DigitalOcean: its API has none for a droplet
+#   Tencent DescribeInstancesTrafficPackages {"InstanceIds"}: TrafficPackageSet (TrafficUsed, TrafficPackageTotal and
+#     TrafficOverflow in bytes, StartTime and EndTime of its month)
+#   Alibaba ListInstancesTrafficPackages RegionId, InstanceIds: TrafficUsed, TrafficPackageTotal, TrafficOverflow in
+#     bytes, of "the current month", which it doesn't date: taken from the day of the month the server was made on
+#   (both count what the server sends; what goes over the allowance is billed by the GB)
 cloud_allowance() {
 	local bw="{}"
 	if [ "$S_PROVIDER" = digitalocean ]; then
 		info "DigitalOcean's API has no data allowance for a droplet (it pools them for the whole account): its control panel's Billing page shows how much is used"
 		echo "UNSUPPORTED=allowance"; return 0
 	fi
+	if [ "$S_PROVIDER" = huawei ]; then
+		info "Huawei Cloud's data package for a server isn't read from here: the instance's Overview page in its console shows how much is left"
+		echo "UNSUPPORTED=allowance"; return 0
+	fi
 	cloud_info || die "couldn't read $S_NAME from $(prov_label "$S_PROVIDER") ($CI_ERR)"
 	if [ "$S_PROVIDER" = vultr ]; then bw=$(cloud_call vultr GET "/instances/$S_PID/bandwidth") || die "couldn't read $S_NAME's data use from Vultr"; fi
-	"$PYTHON" -I - "$S_PROVIDER" "$CI_JSON" "$bw" <<'PY'
+	case "$S_PROVIDER" in
+		tencent) bw=$(keyed_call tencent "$S_PREGION" DescribeInstancesTrafficPackages "$(keyed_json InstanceIds:="[\"$S_PINST\"]")") || die "couldn't read $S_NAME's data use from Tencent Cloud" ;;
+		alibaba) bw=$(keyed_call alibaba "$S_PREGION" ListInstancesTrafficPackages "$(keyed_json RegionId="$S_PREGION" InstanceIds:="[\"$S_PINST\"]")") || die "couldn't read $S_NAME's data use from Alibaba Cloud" ;;
+	esac
+	"$PYTHON" -I - "$S_PROVIDER" "$CI_JSON" "$bw" "$(prov_label "$S_PROVIDER")" <<'PY'
 import calendar, datetime as d, json, sys
 p, inst, bw = sys.argv[1], json.loads(sys.argv[2]), json.loads(sys.argv[3])
 n = d.datetime.now(d.timezone.utc)
@@ -1795,7 +2291,32 @@ s = n.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 e = (s + d.timedelta(days=32)).replace(day=1)
 now, start, end = int(n.timestamp()), calendar.timegm(s.timetuple()), calendar.timegm(e.timetuple())
 G = 1024 ** 3
-if p == "hetzner":
+over = 0
+def when(t):
+    try: return int(d.datetime.fromisoformat(str(t).replace("Z", "+00:00")).timestamp())
+    except ValueError: return 0
+if p in ("tencent", "alibaba"):
+    if p == "tencent":
+        packs = [k for s in bw.get("InstanceTrafficPackageSet") or [] for k in s.get("TrafficPackageSet") or []]
+        # (the one this moment is in, else the newest)
+        packs.sort(key=lambda k: when(k.get("StartTime")))
+        k = next((k for k in packs if when(k.get("StartTime")) <= now < when(k.get("EndTime"))), packs[-1] if packs else {})
+        if when(k.get("StartTime")) and when(k.get("EndTime")) > when(k.get("StartTime")): start, end = when(k["StartTime"]), when(k["EndTime"])
+    else:
+        k = next(iter(bw.get("InstanceTrafficPackageUsages") or []), {})
+        made = when(inst["instance"].get("CreationTime"))
+        if made:      # its month: from the day of the month it was made on
+            day = d.datetime.fromtimestamp(made, d.timezone.utc)
+            def turn(y, m): return d.datetime(y, m, min(day.day, calendar.monthrange(y, m)[1]), day.hour, day.minute, tzinfo=d.timezone.utc)
+            s = turn(n.year, n.month)
+            if s > n: s = turn(n.year - (n.month == 1), 12 if n.month == 1 else n.month - 1)
+            e = turn(s.year + (s.month == 12), 1 if s.month == 12 else s.month + 1)
+            start, end = int(s.timestamp()), int(e.timestamp())
+    num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+    gb = round(num(k.get("TrafficPackageTotal")) / G)
+    used_in, used_out, over = 0, num(k.get("TrafficUsed")), num(k.get("TrafficOverflow"))
+    rate = used_out / max((now - start) / 3600, 1)
+elif p == "hetzner":
     sv = inst["server"]
     gb = round((sv.get("included_traffic") or 0) / G)
     used_in, used_out = sv.get("ingoing_traffic") or 0, sv.get("outgoing_traffic") or 0
@@ -1816,8 +2337,10 @@ print("IN=%d\nOUT=%d\nUSED=%d\nRATE=%d\nPROJECTED=%d" % (used_in, used_out, used
 print("MONTH_START=%d\nMONTH_END=%d" % (start, end))
 print("COUNTS=out")
 pct = " (%d%%)" % round(100 * used / (gb * G)) if gb else ""
-label = {"hetzner": "Hetzner", "vultr": "Vultr"}[p]
-print("%.1f GB of %s GB used this month%s; at this rate about %.0f GB by the month's end (at %s only data out counts)" % (used / G, gb or "?", pct, projected / G, label))
+label = sys.argv[4]
+if over > 0: print("OVER=%d" % over)
+print("%.1f GB of %s GB used this month%s; at this rate about %.0f GB by the month's end (at %s only data out counts)%s" % (used / G, gb or "?", pct, projected / G, label,
+      "; %.1f GB over the allowance already, which %s bills by the GB" % (over / G, label) if over > 0 else ""))
 PY
 }
 
@@ -1826,7 +2349,22 @@ cloud_console_url() {
 		hetzner) echo "https://console.hetzner.com/projects" ;;
 		digitalocean) echo "https://cloud.digitalocean.com/droplets/$S_PID" ;;
 		vultr) echo "https://my.vultr.com/subs/?id=$S_PID" ;;
+		# (these two have a site for mainland China and one for the rest; which one the key's account is on shows in the
+		# money its prices are in)
+		huawei) case "$S_PREGION" in cn-*) echo "https://console.huaweicloud.com/" ;; *) echo "https://console-intl.huaweicloud.com/" ;; esac ;;
+		tencent) if [ "$(keyed_site tencent "$S_PREGION")" = cn ]; then echo "https://console.cloud.tencent.com/lighthouse/instance/index"; else echo "https://console.tencentcloud.com/lighthouse/instance/index"; fi ;;
+		alibaba) if [ "$(keyed_site alibaba "$S_PREGION")" = cn ]; then echo "https://swasnext.console.aliyun.com/servers/$S_PREGION/$S_PINST"; else echo "https://swasnext.console.alibabacloud.com/servers/$S_PREGION/$S_PINST"; fi ;;
 	esac
+}
+# keyed_site PROVIDER REGION: cn when the key's account is on the provider's site for mainland China (its prices are in
+# CNY), else intl. Never fails: intl when it can't be told
+keyed_site() {
+	local out=""
+	case "$1" in
+		tencent) out=$(keyed_call tencent "$2" DescribeBundles "$(keyed_json Limit:=1)" 2>/dev/null || true) ;;
+		alibaba) out=$(keyed_call alibaba "$2" ListPlans "$(keyed_json RegionId="$2")" 2>/dev/null || true) ;;
+	esac
+	case "$out" in *'"CNY"'*) echo cn ;; *) echo intl ;; esac
 }
 
 # cloud_token_cmd set|remove PROVIDER | status: the token of a provider, in the Keychain. set asks for it, or reads it
@@ -1850,11 +2388,29 @@ cloud_token_cmd() {
 			[ $# -eq 2 ] || die "usage: vpn-sync cloud token $what <provider>"
 			prov_word "$p" lightsail
 			if [ "$p" = lightsail ]; then aws_cmd "$what"; return; fi
-			label=$(prov_label "$p")
+			label=$(prov_label "$p"); local cred; cred=$(prov_cred "$p")
 			if [ "$what" = remove ]; then
-				[ -n "$(cloud_token "$p")" ] || { info "no $label token saved"; return 0; }
-				kc_remove "vpn-sync-$p" || die "couldn't remove the $label token from $SECRET_IN"
-				info "removed the $label token from $SECRET_IN"; return 0
+				[ -n "$(cloud_token "$p")" ] || { info "no $label $cred saved"; return 0; }
+				kc_remove "vpn-sync-$p" || die "couldn't remove the $label $cred from $SECRET_IN"
+				[ "$p" != huawei ] || rm -f "$HUAWEI_PROJECTS"
+				info "removed the $label $cred from $SECRET_IN"; return 0
+			fi
+			if is_keyed "$p"; then
+				# (a key pair: its id, then its secret, a line each; asked with before it is saved, as a token is)
+				local kid=""
+				if [ -t 0 ]; then printf '%s key id: ' "$label" >&2; IFS= read -r kid || true; ask_hidden tok "$label secret key: "; else IFS= read -r kid || true; IFS= read -r tok || true; fi
+				kid=$(printf '%s' "$kid" | tr -d '[:space:]'); tok=$(printf '%s' "$tok" | tr -d '[:space:]')
+				keyed_key_ok "$kid" "$tok" || die "that doesn't look like a $label key: its id on the first line, its secret on the second"
+				[ -z "$(cloud_token "$p")" ] || kept="; the key saved before stays"
+				CLOUD_TRY_ID="$kid" CLOUD_TRY_TOKEN="$tok"
+				err=$(keyed_probe "$p" 2>&1 >/dev/null) || rc=1
+				CLOUD_TRY_ID="" CLOUD_TRY_TOKEN=""
+				case "$rc:$err" in 1:*"refused the key"*) die "$err; nothing was saved$kept" ;; esac
+				kc_save "vpn-sync-$p" "$kid" "VPN Sync $label key" "$tok" || die "couldn't save to $SECRET_IN"
+				[ "$p" != huawei ] || rm -f "$HUAWEI_PROJECTS"
+				if [ $rc -eq 0 ]; then info "saved the $label key to $SECRET_IN; $label takes it"
+				else info "saved the $label key to $SECRET_IN (whether it works isn't known yet: $err)"; fi
+				return 0
 			fi
 			if [ -t 0 ]; then ask_hidden tok "$label API token: "; else IFS= read -r tok || true; fi
 			tok=$(printf '%s' "$tok" | tr -d '[:space:]')
@@ -1906,6 +2462,76 @@ Access Control lists the addresses it may be used from: this Mac's public addres
 iPhone app) must be among them, or Vultr refuses every request.
 TXT
 			;;
+		tencent) cat <<'TXT'
+A Tencent Cloud API key (a SecretId and a SecretKey), for its Lighthouse servers: in the console, Cloud Access
+Management, then API Keys (console.tencentcloud.com/cam/capi; console.cloud.tencent.com/cam/capi on the site
+for mainland China). Better than the account's own key is a sub-user's, with a policy of no more than this:
+{
+  "version": "2.0",
+  "statement": [{
+    "effect": "allow",
+    "resource": "*",
+    "action": [
+      "lighthouse:DescribeRegions", "lighthouse:DescribeZones", "lighthouse:DescribeBundles", "lighthouse:DescribeBlueprints",
+      "lighthouse:DescribeInstances", "lighthouse:StartInstances", "lighthouse:StopInstances",
+      "lighthouse:DescribeInstancesTrafficPackages",
+      "lighthouse:DescribeFirewallRules", "lighthouse:CreateFirewallRules", "lighthouse:DeleteFirewallRules",
+      "lighthouse:CreateInstanceSnapshot", "lighthouse:DescribeSnapshots", "lighthouse:DeleteSnapshots",
+      "lighthouse:CreateInstances", "lighthouse:ImportKeyPair", "lighthouse:DescribeKeyPairs", "lighthouse:AssociateInstancesKeyPairs"
+    ]
+  }]
+}
+The last line is only for vpn-sync cloud create, which buys a server: a month is paid at once. For vpn-sync
+cloud delete add "lighthouse:DescribeInstancesReturnable", "lighthouse:IsolateInstances" and
+"lighthouse:TerminateInstances": leave them out, and nobody who gets hold of the key can delete a server.
+TXT
+			;;
+		alibaba) cat <<'TXT'
+An Alibaba Cloud AccessKey (an id and a secret), for its Simple Application Servers: in the RAM console
+(ram.console.alibabacloud.com; ram.console.aliyun.com on the site for mainland China), a user, then Create
+AccessKey. The system policy AliyunSWASFullAccess works; a policy of your own needs no more than this:
+{
+  "Version": "1",
+  "Statement": [{
+    "Effect": "Allow",
+    "Resource": "*",
+    "Action": [
+      "swas-open:ListRegions", "swas-open:ListPlans", "swas-open:ListImages",
+      "swas-open:ListInstances", "swas-open:StartInstance", "swas-open:StopInstance",
+      "swas-open:ListInstancesTrafficPackages",
+      "swas-open:ListFirewallRules", "swas-open:CreateFirewallRules", "swas-open:DeleteFirewallRule",
+      "swas-open:ListDisks", "swas-open:CreateSnapshot", "swas-open:ListSnapshots", "swas-open:DeleteSnapshot",
+      "swas-open:CreateInstances", "swas-open:UpdateInstanceAttribute", "swas-open:ImportKeyPair", "swas-open:AttachKeyPair",
+      "swas-open:RebootInstance"
+    ]
+  }]
+}
+The last two lines are only for vpn-sync cloud create, which buys a server: a month is paid at once. Alibaba
+Cloud's API has no way to delete one: that is done in its console.
+TXT
+			;;
+		huawei) cat <<'TXT'
+A Huawei Cloud access key (an AK and an SK), for its servers (Flexus L instances are among them): in the
+console, your name at the top right, My Credentials, Access Keys, Create Access Key. Better than the account's
+own key is an IAM user's, in a group with the system policies ECS FullAccess and VPC FullAccess, or with a
+policy of your own of no more than this:
+{
+  "Version": "1.1",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": [
+      "ecs:cloudServers:get", "ecs:cloudServers:list", "ecs:cloudServers:start", "ecs:cloudServers:stop",
+      "vpc:securityGroups:get", "vpc:securityGroupRules:get", "vpc:securityGroupRules:list",
+      "vpc:securityGroupRules:create", "vpc:securityGroupRules:delete"
+    ]
+  }]
+}
+For vpn-sync cloud delete, which gives a Flexus L instance back, add "billing:subscription:resourceUnsubscribe"
+(or the system policy BSS Administrator): leave it out, and nobody who gets hold of the key can delete a server.
+Buying a server, its snapshots and its data package aren't done from here: Huawei Cloud's API for them takes
+no access key, or has none.
+TXT
+			;;
 	esac
 }
 
@@ -1913,14 +2539,15 @@ TXT
 #   Hetzner GET /servers   DigitalOcean GET /droplets   Vultr GET /instances
 cloud_list() {
 	local all
-	have_key "$1" || die "no $(prov_label "$1") token saved: vpn-sync cloud token set $1"
+	have_key "$1" || die "no $(prov_label "$1") $(prov_cred "$1") saved: vpn-sync cloud token set $1"
 	case "$1" in
 		hetzner) all=$(cloud_pages hetzner "/servers" servers) ;;
 		digitalocean) all=$(cloud_pages digitalocean "/droplets" droplets) ;;
 		vultr) all=$(cloud_pages vultr "/instances" instances) ;;
+		tencent|alibaba|huawei) all=$(keyed_everywhere "$1") ;;
 	esac || die "couldn't list $(prov_label "$1")'s servers"
 	all=$("$PYTHON" -I -c "$CLOUD_SERVER_PY" "$1" list "$(cloud_here "$1")" <<< "$all")
-	if [ -n "$all" ]; then printf '%s\n' "$all"; else info "no servers at $(prov_label "$1") that this token reaches"; fi
+	if [ -n "$all" ]; then printf '%s\n' "$all"; else info "no servers at $(prov_label "$1") that this $(prov_cred "$1") reaches"; fi
 }
 
 # ---------------------------------------------------------------- making a server: cloud regions, sizes and create
@@ -1952,15 +2579,32 @@ if what == "regions":
             if r.get("available", True): rows.append({"id": r.get("slug"), "label": r.get("name")})
     elif p == "vultr":
         for r in items("regions"): rows.append({"id": r.get("id"), "label": ", ".join(x for x in (r.get("city"), r.get("country")) if x)})
+    elif p == "tencent":
+        for r in items("RegionSet"):
+            if r.get("RegionState", "AVAILABLE") == "AVAILABLE": rows.append({"id": r.get("Region"), "label": r.get("RegionName")})
+    elif p == "alibaba":
+        for r in items("Regions"): rows.append({"id": r.get("RegionId"), "label": r.get("LocalName")})
     else:
         for r in items("regions"):
             for z in r.get("availabilityZones") or []:
                 if z.get("state") == "available": rows.append({"id": z.get("zoneName"), "label": "%s (%s)" % (r.get("displayName") or r.get("name"), r.get("name"))})
 else:
-    cur = {"hetzner": aux, "digitalocean": "USD", "vultr": "USD", "lightsail": "USD"}[p]
-    for s in (items("server_types") if p == "hetzner" else items("sizes") if p == "digitalocean" else items("plans") if p == "vultr" else items("bundles")):
+    cur = {"hetzner": aux, "digitalocean": "USD", "vultr": "USD", "lightsail": "USD"}.get(p)
+    for s in (items("server_types") if p == "hetzner" else items("sizes") if p == "digitalocean" else items("plans") if p == "vultr" else items("BundleSet") if p == "tencent" else items("Plans") if p == "alibaba" else items("bundles")):
         row = None
-        if p == "hetzner":
+        if p == "tencent":
+            # (what is paid for a month of it: the price after the discount Tencent itself gives, when there is one)
+            if s.get("BundleSalesState", "AVAILABLE") != "AVAILABLE" or s.get("SupportLinuxUnixPlatform") is False: continue
+            pr = (s.get("Price") or {}).get("InstancePrice") or {}
+            paid = num(pr.get("DiscountPrice"))
+            row = {"id": s.get("BundleId"), "vcpus": s.get("CPU"), "memory_mb": int(round((num(s.get("Memory")) or 0) * 1024)), "disk_gb": s.get("SystemDiskSize"),
+                   "transfer_gb": int(num(s.get("MonthlyTraffic")) or 0) or None, "price_monthly": paid if paid is not None else num(pr.get("OriginalPrice")),
+                   "kind": s.get("BundleTypeDescription") or "", "currency": pr.get("Currency")}
+        elif p == "alibaba":
+            if "linux" not in str(s.get("SupportPlatform") or "Linux").lower(): continue
+            row = {"id": s.get("PlanId"), "vcpus": s.get("Core"), "memory_mb": int(round((num(s.get("Memory")) or 0) * 1024)), "disk_gb": s.get("DiskSize"),
+                   "transfer_gb": int(num(s.get("Flow")) or 0) or None, "price_monthly": num(s.get("OriginPrice")), "kind": "", "currency": s.get("Currency")}
+        elif p == "hetzner":
             if s.get("deprecated") or s.get("deprecation"): continue
             pr = {x.get("location"): x for x in s.get("prices") or []}
             if not pr or (region and region not in pr): continue
@@ -1981,7 +2625,7 @@ else:
             if not s.get("isActive", True) or "LINUX_UNIX" not in (s.get("supportedPlatforms") or ["LINUX_UNIX"]): continue
             row = {"id": s.get("bundleId"), "vcpus": s.get("cpuCount"), "memory_mb": int(round((num(s.get("ramSizeInGb")) or 0) * 1024)), "disk_gb": s.get("diskSizeInGb"),
                    "transfer_gb": s.get("transferPerMonthInGb"), "price_monthly": num(s.get("price")), "kind": ""}
-        row["currency"] = cur or None
+        row["currency"] = row.get("currency") or cur or None
         rows.append(row)
     rows.sort(key=lambda r: (r["price_monthly"] if r["price_monthly"] is not None else 1e9, str(r["id"])))
 for r in rows:
@@ -2006,7 +2650,7 @@ for r in rows:
 # cloud_catalog PROVIDER regions|sizes FMT REGION: the provider's regions or sizes (REGION: only those it offers there)
 cloud_catalog() {
 	local p="$1" what="$2" fmt="$3" region="${4:-}" all aux="" lreg
-	have_key "$p" || die "no $(prov_label "$p") token saved: vpn-sync cloud token set $p"
+	have_key "$p" || die "no $(prov_label "$p") $(prov_cred "$p") saved: vpn-sync cloud token set $p"
 	if [ "$p" = lightsail ]; then
 		if [ "$what" = regions ]; then
 			ls_try us-east-1 GetRegions '{"includeAvailabilityZones":true}'
@@ -2027,9 +2671,38 @@ cloud_catalog() {
 			digitalocean:sizes) all=$(cloud_pages digitalocean "/sizes" sizes) ;;
 			vultr:regions) all=$(cloud_pages vultr "/regions" regions) ;;
 			vultr:sizes) all=$(cloud_pages vultr "/plans?type=vc2" plans) ;;
+			huawei:*) die "Huawei Cloud's API has no list of its regions or its plans, and no prices: they are in its console, where a server is bought (vpn-sync server add takes it from there: --provider huawei --provider-id REGION:ID)" ;;
+			tencent:regions|alibaba:regions) all=$(keyed_probe "$p") ;;
+			tencent:sizes|alibaba:sizes)
+				[ -n "$region" ] || die "which region? $(prov_label "$p") offers and prices its sizes by region: vpn-sync cloud sizes $p --region REGION (vpn-sync cloud regions $p lists them)"
+				prov_region_ok "$region" || die "--region: not a region of $(prov_label "$p") (vpn-sync cloud regions $p)"
+				if [ "$p" = tencent ]; then all=$(keyed_call tencent "$region" DescribeBundles "$(keyed_json Limit:=100)")
+				else all=$(keyed_call alibaba "$region" ListPlans "$(keyed_json RegionId="$region")"); fi ;;
 		esac || die "couldn't list $(prov_label "$p")'s $what"
 	fi
 	"$PYTHON" -I -c "$CLOUD_CATALOG_PY" "$p" "$what" "$fmt" "$region" "$aux" <<< "$all"
+}
+
+# keyed_image PROVIDER REGION: the id of its plain Ubuntu 24.04 image there; fails, with the reason, when there is none
+#   Tencent DescribeBlueprints, filters blueprint-type PURE_OS and platform-type LINUX_UNIX: BlueprintSet (BlueprintId, OsName)
+#   Alibaba ListImages RegionId, ImageType=system: Images (ImageId, ImageName, Platform)
+keyed_image() {
+	local p="$1" region="$2" out filter
+	case "$p" in
+		tencent)
+			filter='[{"Name":"blueprint-type","Values":["PURE_OS"]},{"Name":"platform-type","Values":["LINUX_UNIX"]}]'
+			out=$(keyed_call tencent "$region" DescribeBlueprints "$(keyed_json Filters:="$filter" Limit:=100)") || return 1 ;;
+		alibaba) out=$(keyed_call alibaba "$region" ListImages "$(keyed_json RegionId="$region" ImageType=system)") || return 1 ;;
+	esac
+	"$PYTHON" -I -c '
+import json, re, sys
+p, d = sys.argv[1], json.loads(sys.stdin.read())
+for i in (d.get("BlueprintSet") if p == "tencent" else d.get("Images")) or []:
+    if not isinstance(i, dict): continue
+    if p == "tencent": iid, name, ok, shape = i.get("BlueprintId"), "%s %s %s" % (i.get("OsName"), i.get("DisplayTitle"), i.get("DisplayVersion")), i.get("BlueprintState", "NORMAL") == "NORMAL", "lhbp-[0-9a-z]{6,16}"
+    else: iid, name, ok, shape = i.get("ImageId"), "%s %s" % (i.get("ImageName"), i.get("Description")), str(i.get("Platform") or "Linux").lower() == "linux", "[0-9a-f]{32}"
+    if ok and re.search(r"ubuntu\D*24\.04", name, re.I) and re.fullmatch(shape, str(iid)): print(iid); sys.exit(0)
+sys.exit(1)' "$p" <<< "$out" 2>/dev/null || { echo "$(prov_label "$p") lists no Ubuntu 24.04 image in $region" >&2; return 1; }
 }
 
 # cloud_pick regions|sizes ID: the row with that id, from cloud_catalog's JSON on stdin; fails when there is none
@@ -2107,11 +2780,39 @@ cloud_named() {
 		hetzner) all=$(cloud_pages hetzner "/servers?name=$name" servers 2>/dev/null) ;;
 		digitalocean) all=$(cloud_pages digitalocean "/droplets?name=$name" droplets 2>/dev/null) ;;
 		vultr) all=$(cloud_pages vultr "/instances?label=$name" instances 2>/dev/null) ;;
+		tencent|alibaba|huawei) all=$(keyed_instances "$p" "$region" 2>/dev/null) ;;
 	esac || return 2
 	out=$("$PYTHON" -I -c "$CLOUD_SERVER_PY" "$p" list "" <<< "$all" 2>/dev/null) || return 2
 	out=$(printf '%s\n' "$out" | awk -F'\t' -v n="$lower" 'tolower($3) == n { print $2 "\t" ($4 == "-" ? "" : $4) "\t" $5; exit }')
 	[ -n "$out" ] || return 1
 	printf '%s\n' "$out"
+}
+
+# alibaba_made REGION: its servers in that region, one a line: the id, the minutes since it was made (- when it doesn't
+# say), the name. alibaba_new REGION: REGION:ID of the one that wasn't there in CR_BEFORE (1: none is new; 3: more than
+# one is; 2: it couldn't be asked). Alibaba makes a server without a name, so a new one is told by its id.
+alibaba_made() {
+	local all
+	all=$(keyed_instances alibaba "$1" 2>/dev/null) || return 1
+	"$PYTHON" -I -c '
+import calendar, json, re, sys, time
+for i in json.loads(sys.stdin.read()):
+    if not isinstance(i, dict) or not re.fullmatch(r"[0-9a-f]{32}", str(i.get("InstanceId") or "")): continue
+    m, age = re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d))?Z", str(i.get("CreationTime") or "")), "-"
+    if m: age = str(max(0, int((time.time() - calendar.timegm(tuple(int(x or 0) for x in m.groups()) + (0, 0, 0))) // 60)))
+    print("%s\t%s\t%s" % (i["InstanceId"], age, " ".join(re.sub(r"[^\w .-]", "", str(i.get("InstanceName") or "")).split())[:60]))' <<< "$all" 2>/dev/null
+}
+alibaba_new() {
+	local now id new="" n=0
+	now=$(alibaba_made "$1") || return 2
+	while IFS=$'\t' read -r id _; do
+		[ -n "$id" ] || continue
+		! grep -q "^$id	" <<< "$CR_BEFORE" || continue
+		new="$id"; n=$((n + 1))
+	done <<< "$now"
+	[ $n -gt 0 ] || return 1
+	[ $n -eq 1 ] || return 3
+	printf '%s:%s\n' "$1" "$new"
 }
 
 # create_url PROVIDER ID REGION: where the provider's console shows it
@@ -2121,6 +2822,8 @@ create_url() {
 		digitalocean) echo "https://cloud.digitalocean.com/droplets/$2" ;;
 		vultr) echo "https://my.vultr.com/subs/?id=$2" ;;
 		lightsail) echo "https://${3%[a-z]}.console.aws.amazon.com/lightsail/webapp/home/instances" ;;
+		tencent) echo "https://console.tencentcloud.com/lighthouse/instance/index (console.cloud.tencent.com on the site for mainland China)" ;;
+		alibaba) echo "https://swasnext.console.alibabacloud.com/servers (swasnext.console.aliyun.com on the site for mainland China)" ;;
 	esac
 }
 create_keys_url() {
@@ -2129,6 +2832,8 @@ create_keys_url() {
 		digitalocean) echo "https://cloud.digitalocean.com/account/security (SSH keys)" ;;
 		vultr) echo "https://my.vultr.com/settings/#settingssshkeys" ;;
 		lightsail) echo "https://lightsail.aws.amazon.com/ls/webapp/account/keys (SSH keys, in the region ${2%[a-z]})" ;;
+		tencent) echo "the Lighthouse console's SSH Key page, in the region $2" ;;
+		alibaba) echo "the Simple Application Server console's Key Pairs page, in the region $2" ;;
 	esac
 }
 
@@ -2146,6 +2851,7 @@ create_say() {
 		info "  at $label: no $thing was made"
 	fi
 	[ -z "$CR_KEYNAME" ] || info "  at $label: an SSH key named $CR_KEYNAME (free); remove it when you don't need it: $(create_keys_url "$CR_P" "$CR_REGION")"
+	[ "$CR_BOUND" != 0 ] || [ -z "$CR_ID" ] || info "  $CR_NAME doesn't have that key yet, so nothing can log in to it: bind the key to it in $label's console"
 	[ ! -f "$CR_KEYFILE" ] || info "  on this Mac: its private key $CR_KEYFILE (and $CR_KEYFILE.pub)$([ -n "$CR_ID" ] || [ "$CR_SENT" = 1 ] || echo "; nothing else uses it")"
 	if [ -n "$CR_ID" ] && [ -n "$CR_HOST" ]; then
 		info "  To add it to VPN Sync once it answers: vpn-sync server add $CR_NAME --host $CR_HOST --key $(printf '%q' "$CR_KEYFILE") --user $CR_USER $CR_PROVOPTS"
@@ -2173,11 +2879,53 @@ print(json.dumps(d, indent=2))' "$CR_P" "$CR_NAME" "$CR_REGION" "$CR_SIZE" "$CR_
 		"$([ -f "$CR_KEYFILE" ] && echo "$CR_KEYFILE")" "$CR_KEYNAME" "$CR_FP" "$1" "${2:-}"
 }
 
+# create_bind PROVIDER KEY TRIES: binds the imported key to the new instance (S_PREGION, S_PINST), and waits until it
+# runs again with it; the reason on stdout when it fails
+#   Tencent AssociateInstancesKeyPairs {"InstanceIds", "KeyIds"}: it shuts a running instance down for it; when the
+#     instance's LatestOperationState is SUCCESS again (LatestOperationRequestId: this request's) it is started, if
+#     it isn't running
+#   Alibaba AttachKeyPair RegionId, InstanceIds.1, KeyPairName, which takes effect with a restart: RebootInstance
+create_bind() {
+	local p="$1" key="$2" tries="$3" out i state started=0 seen=0 rid=""
+	if [ "$p" = tencent ]; then
+		out=$(keyed_call tencent "$S_PREGION" AssociateInstancesKeyPairs "$(keyed_json InstanceIds:="[\"$S_PINST\"]" KeyIds:="[\"$key\"]")" 2>&1) || { echo "$out"; return 1; }
+		rid=$(printf '%s' "$out" | json_get RequestId 2>/dev/null || true)
+	else
+		out=$(keyed_call alibaba "$S_PREGION" AttachKeyPair "$(keyed_json RegionId="$S_PREGION" InstanceIds.1="$S_PINST" KeyPairName="$key")" 2>&1) || { echo "$out"; return 1; }
+		# (its answer says for each instance whether it took the key)
+		case "$out" in *'"Success":false'*|*'"Success": false'*) echo "Alibaba Cloud didn't take it ($(printf '%s' "$out" | json_get Results.0.Message 2>/dev/null || echo "no reason given"))"; return 1 ;; esac
+		out=$(keyed_call alibaba "$S_PREGION" RebootInstance "$(keyed_json RegionId="$S_PREGION" InstanceId="$S_PINST")" 2>&1) || { echo "it is bound, but the restart that makes it count didn't start ($out): restart it in the console"; return 1; }
+	fi
+	for ((i = 0; i < tries; i++)); do
+		sleep "${VPNSYNC_POLL:-5}"
+		out=$(keyed_instances "$p" "$S_PREGION" "$S_PINST" 2>/dev/null) || continue
+		state=$("$PYTHON" -I -c '
+import json, sys
+i = (json.loads(sys.stdin.read()) or [{}])[0]
+if sys.argv[1] == "tencent":
+    op = str(i.get("LatestOperationState") or "SUCCESS").upper()
+    mine = " mine" if sys.argv[2] and i.get("LatestOperationRequestId") == sys.argv[2] else ""
+    print(("failed" if op == "FAILED" else "busy" if op != "SUCCESS" else str(i.get("InstanceState") or "").lower()) + mine)
+else: print(str(i.get("Status") or "").lower())' "$p" "$rid" <<< "$out" 2>/dev/null) || continue
+		# (right after the request the provider may still show it running, from before: "running" counts once the
+		# instance was seen at this request or at anything else but running, or after a minute of nothing else)
+		case "$state" in *" mine") seen=1; state=${state% mine} ;; esac
+		[ "$state" = running ] || seen=1
+		case "$state" in
+			running) if [ $seen -eq 1 ] || [ "$i" -ge 11 ] || [ "$i" -ge $((tries - 1)) ]; then return 0; fi ;;
+			failed) echo "Tencent Cloud says binding it failed: look at the instance in its console"; return 1 ;;
+			stopped) if [ $started -eq 0 ]; then started=1; cloud_act start >/dev/null 2>&1 || true; fi ;;
+		esac
+	done
+	echo "it is bound, but the $(prov_thing "$p") isn't running again yet: vpn-sync cloud list $p shows when it is"
+	return 1
+}
+
 # cloud create PROVIDER NAME --region R --size S [--yes] [--dry-run] [--install] [--json]
 cloud_create() {
-	local p="${1:-}" name="${2:-}" region="" size="" dry=0 install=0 a thing label epoch pub body out rc code cfile path tries i line row key
+	local p="${1:-}" name="${2:-}" region="" size="" dry=0 install=0 a thing label epoch pub body out rc code cfile path tries i line row key image="" kind=ed25519 prepaid
 	local use="usage: vpn-sync cloud create <provider> <name> --region REGION --size SIZE [--dry-run] [--install] [--yes] [--json]   (vpn-sync cloud regions|sizes <provider> list them)"
-	CR_JSON=0 CR_P="$p" CR_NAME="$name" CR_REGION="" CR_SIZE="" CR_PRICE="" CR_CUR="" CR_ID="" CR_IP="" CR_USER="root" CR_KEYFILE="" CR_KEYNAME="" CR_SENT=0 CR_FP="" CR_HOST="" CR_PROVOPTS=""
+	CR_JSON=0 CR_P="$p" CR_NAME="$name" CR_REGION="" CR_SIZE="" CR_PRICE="" CR_CUR="" CR_ID="" CR_IP="" CR_USER="root" CR_KEYFILE="" CR_KEYNAME="" CR_SENT=0 CR_FP="" CR_HOST="" CR_PROVOPTS="" CR_BOUND=""
 	[ -n "$p" ] && [ -n "$name" ] || die "$use"
 	shift 2
 	while [ $# -gt 0 ]; do
@@ -2192,7 +2940,10 @@ cloud_create() {
 		shift
 	done
 	prov_word "$p" lightsail
+	# (its API for buying one takes a login with a password, not this key, and has neither plans nor prices to show first)
+	[ "$p" != huawei ] || die "a Huawei Cloud server can't be bought from here: buy it in its console, then add it: vpn-sync server add $name --host ADDRESS --key KEYFILE --provider huawei --provider-id REGION:ID (vpn-sync cloud list huawei shows the ids)"
 	label=$(prov_label "$p"); thing=$(prov_thing "$p")
+	local athing="a $thing"; [ "$thing" != instance ] || athing="an instance"
 	[ -n "$region" ] || die "which region? vpn-sync cloud regions $p lists them"
 	[ -n "$size" ] || die "which size? vpn-sync cloud sizes $p --region $region lists them with their prices"
 	# (all of it checked before anything is asked of the provider: what goes into its requests, and into the files here)
@@ -2202,12 +2953,13 @@ cloud_create() {
 	case "$p" in hetzner|digitalocean) [[ "$name" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$ ]] || die "$label takes a name that is a host name: letters, digits and -, not starting or ending with -" ;; esac
 	if [ "$p" = lightsail ]; then [[ "$region" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+[a-z]$ ]] || die "Lightsail needs an availability zone, like ap-northeast-1a (vpn-sync cloud regions lightsail)"
 	else [[ "$region" =~ ^[A-Za-z0-9_-]{2,30}$ ]] || die "--region: not a region of $label (vpn-sync cloud regions $p)"; fi
+	! is_keyed "$p" || prov_region_ok "$region" || die "--region: not a region of $label (vpn-sync cloud regions $p)"
 	[[ "$size" =~ ^[A-Za-z0-9._-]{1,50}$ ]] || die "--size: not a size of $label (vpn-sync cloud sizes $p)"
 	[ -x "$(command -v ssh-keygen)" ] || die "ssh-keygen is needed to make the server's key"
-	have_key "$p" || die "no $label $([ "$p" = lightsail ] && echo "key saved: vpn-sync aws set" || echo "token saved: vpn-sync cloud token set $p")"
+	have_key "$p" || die "no $label $([ "$p" = lightsail ] && echo "key saved: vpn-sync aws set" || echo "$(prov_cred "$p") saved: vpn-sync cloud token set $p")"
 	if [ $CR_JSON = 1 ]; then exec 3>&1 1>&2; fi
 	CR_REGION="$region" CR_SIZE="$size"
-	CR_USER=root; [ "$p" != lightsail ] || CR_USER=ubuntu
+	CR_USER=root; case "$p" in lightsail|tencent) CR_USER=ubuntu ;; esac      # (Tencent's Ubuntu image: the key is ubuntu's, as on Lightsail)
 	# the provider's own lists: the region and the size must be there, and the size has its price
 	local rrow rows
 	rows=$(cloud_catalog "$p" regions json "")
@@ -2220,48 +2972,75 @@ import json, sys
 r = json.loads(sys.argv[1])
 mb = r["memory_mb"] or 0
 print("%s vCPU, %s RAM, %s GB disk%s" % (r["vcpus"], "%g GB" % (mb / 1024.0) if mb >= 1024 else "%g MB" % mb, r["disk_gb"], ", %g TB traffic a month" % (r["transfer_gb"] / 1024.0) if r["transfer_gb"] and r["transfer_gb"] >= 1024 else ", %s GB traffic a month" % r["transfer_gb"] if r["transfer_gb"] else ""))' "$row")
+	# (these two take the image by its id there, and have no word for "Ubuntu 24.04")
+	if is_keyed "$p"; then image=$(keyed_image "$p" "$region" 2>&1) || die "$image: nothing was made"; kind=rsa; fi
 	# nothing is made if the provider already has a server of that name (an earlier try that was cut short may have made one)
-	rc=0; line=$(cloud_named "$p" "$name" "$region") || rc=$?
+	rc=0; CR_BEFORE=""
+	if [ "$p" = alibaba ]; then
+		# (it makes a server without a name and is told the name afterwards, so one that an earlier try bought and never
+		# named can't be found by its name: one made within the last hour that isn't a server here stops this)
+		local bid bage bname
+		CR_BEFORE=$(alibaba_made "$region") || rc=2
+		line=$(awk -F'\t' -v n="$(printf '%s' "$name" | tr 'A-Z' 'a-z')" 'tolower($3) == n { print $1; exit }' <<< "$CR_BEFORE")
+		if [ $rc -eq 0 ] && [ -z "$line" ]; then rc=1; else line="$region:$line"; fi
+		while IFS=$'\t' read -r bid bage bname; do
+			[ $rc -eq 1 ] && [[ "$bage" =~ ^[0-9]+$ ]] && [ "$bage" -lt 60 ] || continue
+			[ -z "$(same_cloud_server "" alibaba "$region:$bid" "")" ] || continue
+			die "$label has a server in $region that was made $bage minutes ago and isn't one of the servers here (id $region:$bid${bname:+, called $bname}): an earlier try may have bought it, so nothing was bought now. Look in its console (vpn-sync cloud list alibaba shows it too); to buy another all the same, try again in an hour"
+		done <<< "$CR_BEFORE"
+	else
+		line=$(cloud_named "$p" "$name" "$region") || rc=$?
+	fi
 	case $rc in
-		0) die "$label already has a $thing called $name (id ${line%%$'\t'*}): nothing was made. Look in its console, then delete it or pick another name" ;;
+		0) die "$label already has $athing called $name (id ${line%%$'\t'*}): nothing was made. Look in its console, then delete it or pick another name" ;;
 		1) ;;
-		*) die "couldn't ask $label whether it has a $thing called $name: nothing was made" ;;
+		*) die "couldn't ask $label whether it has $athing called $name: nothing was made" ;;
 	esac
 	epoch=$(date +%s)
 	CR_KEYFILE="$KEYS_DIR/$name-$epoch.pem"; CR_KEYNAME="vpnsync-$name-$epoch"
+	# (Tencent: 25 letters, digits and _ at most)
+	if [ "$p" = tencent ]; then CR_KEYNAME="vs_${epoch}_$(printf '%s' "$name" | tr -c 'A-Za-z0-9' '_' | cut -c1-11)"; fi
 	[ ! -e "$CR_KEYFILE" ] || die "$CR_KEYFILE is there already: try again in a second"
-	info "About to make a server at $label. This is billed to your $label account until you delete it there."
+	if is_keyed "$p"; then info "About to buy a server at $label. A month of it is paid at once, from your $label account; after that it runs out unless you renew it there."
+	else info "About to make a server at $label. This is billed to your $label account until you delete it there."; fi
 	info "  Provider   $label"
 	info "  Name       $name"
 	info "  Region     $region ($(row_get "$rrow" label))"
 	info "  Size       $size: $spec"
-	if [ -n "$CR_PRICE" ]; then info "  Price      $CR_PRICE ${CR_CUR:-(currency not given by $label)} a month, as $label gives it$([ "$p" != hetzner ] || echo " (gross, for $region)")"
+	if [ -n "$CR_PRICE" ]; then info "  Price      $CR_PRICE ${CR_CUR:-(currency not given by $label)} a month, as $label gives it$([ "$p" != hetzner ] || echo " (gross, for $region)")$(! is_keyed "$p" || echo ": paid now, for the first month")"
 	else info "  Price      $label gives none: look at its pricing page before you go on"; fi
 	info "  Image      Ubuntu 24.04"
-	info "  SSH key    a new ed25519 key, $CR_KEYFILE; its public half goes to $label as $CR_KEYNAME"
-	info "  Firewall   none is made$([ "$p" != lightsail ] || echo "; Lightsail's own rules apply (SSH and HTTP) until server install opens the VPN ports")"
+	info "  SSH key    a new $([ $kind = rsa ] && echo "RSA" || echo "ed25519") key, $CR_KEYFILE; its public half goes to $label as $CR_KEYNAME"
+	! is_keyed "$p" || info "             $label binds it once the $thing runs, and restarts the $thing for it: that takes a few minutes"
+	info "  Firewall   none is made$([ "$p" != lightsail ] || echo "; Lightsail's own rules apply (SSH and HTTP) until server install opens the VPN ports")$(! is_keyed "$p" || echo "; the $thing's own rules at $label apply (SSH and the web) until server install opens the VPN ports")"
 	if [ $dry -eq 1 ]; then
 		info "dry run: nothing was made"
 		CR_KEYNAME=""
 		if [ $CR_JSON = 1 ]; then create_json false "" >&3; fi
 		return 0
 	fi
+	# (a month paid at once, and no price to have said yes to)
+	if is_keyed "$p" && [ -z "$CR_PRICE" ] && [ "${VPNSYNC_YES:-}" = 1 ]; then
+		die "$label gives no price for $size, and a month of it would be paid at once: nothing was bought. Look at its pricing page: vpn-sync cloud create in a terminal, without --yes, asks before it buys one whose price it can't show"
+	fi
 	if [ "${VPNSYNC_YES:-}" != 1 ]; then
 		[ -t 0 ] || die "this makes a billed server and nobody can be asked: nothing was made. Say yes beforehand with --yes (or look with --dry-run)"
-		printf 'Make it? [y/N] ' >&2; read -r a || a=""
+		if is_keyed "$p"; then printf 'Buy it? [y/N] ' >&2; else printf 'Make it? [y/N] ' >&2; fi; read -r a || a=""
 		[[ "$a" =~ ^[yY] ]] || die "not made"
 	fi
 
 	# ---- from here on something exists at the provider whenever a step fails: create_stop says what
 	umask 077
-	ssh-keygen -q -t ed25519 -N "" -C "vpnsync-$name" -f "$CR_KEYFILE" </dev/null >/dev/null 2>&1 && [ -f "$CR_KEYFILE.pub" ] || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; die "couldn't make the SSH key: nothing was made"; }
+	# (ed25519, but RSA for Tencent and Alibaba: it is the one kind their documentation promises to take)
+	local bits=(); [ "$kind" != rsa ] || bits=(-b 3072)
+	ssh-keygen -q -t "$kind" ${bits[@]+"${bits[@]}"} -N "" -C "vpnsync-$name" -f "$CR_KEYFILE" </dev/null >/dev/null 2>&1 && [ -f "$CR_KEYFILE.pub" ] || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; die "couldn't make the SSH key: nothing was made"; }
 	chmod 600 "$CR_KEYFILE"
 	# (Ctrl-C or a closed terminal from here on: what exists is said as after any other failure)
 	# (4: where messages go. Stopped while something runs with 2>/dev/null, the trap would say it there)
 	exec 4>&2
 	trap 'trap "" INT TERM HUP; exec 2>&4; create_stop "stopped halfway"' INT TERM HUP
 	pub=$(tr -d '\r\n' < "$CR_KEYFILE.pub")
-	[[ "$pub" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+(\ vpnsync-[A-Za-z0-9_-]+)?$ ]] || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; die "the SSH key looks wrong: nothing was made"; }
+	[[ "$pub" =~ ^ssh-$kind\ [A-Za-z0-9+/=]+(\ vpnsync-[A-Za-z0-9_-]+)?$ ]] || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; die "the SSH key looks wrong: nothing was made"; }
 	info "importing the key at $label"
 	body=$("$PYTHON" -I -c "$CLOUD_MAKE_PY" key "$p" "$CR_KEYNAME" "$pub" "" "")
 	key=""
@@ -2269,6 +3048,15 @@ print("%s vCPU, %s RAM, %s GB disk%s" % (r["vcpus"], "%g GB" % (mb / 1024.0) if 
 		ls_try "${region%[a-z]}" ImportKeyPair "$body"
 		[ $LS_RC -eq 0 ] || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; CR_KEYNAME=""; die "$label didn't take the SSH key: ${LS_ERR#lightsail: }. Nothing was made"; }
 		key="$CR_KEYNAME"
+	elif is_keyed "$p"; then
+		CR_BOUND=0
+		if [ "$p" = tencent ]; then out=$(keyed_call tencent "$region" ImportKeyPair "$(keyed_json KeyName="$CR_KEYNAME" PublicKey="$pub")" 2>&1)
+		else out=$(keyed_call alibaba "$region" ImportKeyPair "$(keyed_json RegionId="$region" KeyPairName="$CR_KEYNAME" PublicKeyBody="$pub")" 2>&1); fi \
+			|| { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; CR_KEYNAME=""; die "${out}. Nothing was made"; }
+		key="$CR_KEYNAME"
+		if [ "$p" = tencent ]; then
+			key=$(printf '%s' "$out" | json_get KeyId 2>/dev/null) && [[ "$key" =~ ^lhkp-[0-9a-z]{6,16}$ ]] || { CR_SENT=0; create_stop "$label's answer to the SSH key has no key id: nothing was made, but the key may be there"; }
+		fi
 	else
 		case "$p" in hetzner) path=/ssh_keys ;; digitalocean) path=/account/keys ;; vultr) path=/ssh-keys ;; esac
 		out=$(cloud_call "$p" POST "$path" "$body" 2>&1) || { rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; CR_KEYNAME=""; die "${out}. Nothing was made"; }
@@ -2280,6 +3068,21 @@ print("%s vCPU, %s RAM, %s GB disk%s" % (r["vcpus"], "%g GB" % (mb / 1024.0) if 
 	if [ "$p" = lightsail ]; then
 		ls_try "${region%[a-z]}" CreateInstances "$body"; rc=$LS_RC; out="${LS_ERR#lightsail: }"
 		[ $rc -ne 0 ] || { CR_ID="$name"; CR_SENT=0; }
+	elif is_keyed "$p"; then
+		# (one month, not renewed by itself; the same request sent twice would be one server: its ClientToken says so)
+		prepaid='{"Period":1,"RenewFlag":"NOTIFY_AND_MANUAL_RENEW"}'
+		if [ "$p" = tencent ]; then body=$(keyed_json BundleId="$size" BlueprintId="$image" InstanceName="$name" InstanceCount:=1 InstanceChargePrepaid:="$prepaid" ClientToken="vpnsync-$name-$epoch")
+		else body=$(keyed_json RegionId="$region" ImageId="$image" PlanId="$size" Period=1 AutoRenew=false Amount=1 ClientToken="vpnsync-$name-$epoch"); fi
+		rc=0; out=$(CLOUD_ONCE=1 CLOUD_CODE_FILE="$cfile" keyed_call "$p" "$region" CreateInstances "$body" 2>&1) || rc=$?
+		if [ $rc -eq 0 ]; then
+			CR_ID=$(printf '%s' "$out" | "$PYTHON" -I -c '
+import json, sys
+d = json.loads(sys.stdin.read())
+v = (d.get("InstanceIdSet") or d.get("InstanceIds") or [None])[0]
+if isinstance(v, str): print(sys.argv[1] + ":" + v)' "$region" 2>/dev/null) || CR_ID=""
+			prov_id_ok "$p" "$CR_ID" || CR_ID=""
+			[ -z "$CR_ID" ] || CR_SENT=0
+		fi
 	else
 		case "$p" in hetzner) path=/servers ;; digitalocean) path=/droplets ;; vultr) path=/instances ;; esac
 		rc=0; out=$(CLOUD_ONCE=1 CLOUD_CODE_FILE="$cfile" cloud_call "$p" POST "$path" "$body" 2>&1) || rc=$?
@@ -2292,23 +3095,36 @@ print("%s vCPU, %s RAM, %s GB disk%s" % (r["vcpus"], "%g GB" % (mb / 1024.0) if 
 	if [ -z "$CR_ID" ]; then
 		# a refusal with a reason (4xx: a quota, a refused token, a size not there) is a server that wasn't made; anything else
 		# (the answer lost, a 5xx, an answer without an id) may be one that was. The provider is asked, and nothing is sent again
+		# (Tencent and Alibaba: keyed_call says 500 for all it doesn't know for a refusal)
 		out=${out#"$label: "}; code=$(cat "$cfile" 2>/dev/null || true)
 		case "$code" in 4[0-9][0-9]) CR_SENT=0; rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; create_stop "$label refused: ${out}. Nothing was made" ;; esac
-		info "  no answer that says a $thing was made: asking $label whether there is one called $name"
+		if [ "$p" = alibaba ]; then info "  no answer that says $athing was made: asking $label whether it has a new one in $region"
+		else info "  no answer that says $athing was made: asking $label whether there is one called $name"; fi
 		for ((i = 0; i < 3; i++)); do
-			rc=0; line=$(cloud_named "$p" "$name" "$region") || rc=$?
-			[ $rc -ne 0 ] || break
+			rc=0
+			if [ "$p" = alibaba ]; then line=$(alibaba_new "$region") || rc=$?
+			else line=$(cloud_named "$p" "$name" "$region") || rc=$?; fi
+			[ $rc -eq 1 ] || break
 			sleep "${VPNSYNC_POLL:-5}"
 		done
 		case $rc in
 			0) CR_ID=${line%%$'\t'*}; CR_SENT=0; info "  $label has it: it was made, though its answer didn't say so" ;;
+			3) create_stop "no answer to the request that makes $name, and $label shows more than one new server in $region: look in its console which is which (${out:-no answer})" ;;
 			1) if [ "$p" = lightsail ] && ls_refused "$out"; then CR_SENT=0; rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; create_stop "no $thing called $name is there: it wasn't made (${out:-no answer})"
 			   else create_stop "no answer to the request that makes $name, and $label doesn't show it yet: it may still be being made (${out:-no answer})"; fi ;;
 			*) create_stop "no answer to the request that makes $name, and $label can't say whether it was made (${out:-no answer})" ;;
 		esac
 	fi
 	if [ "$p" != lightsail ] && ! prov_id_ok "$p" "$CR_ID"; then CR_ID=""; CR_SENT=1; create_stop "$label's id for $name isn't one this understands"; fi
-	info "made: the $thing $name at $label (id $CR_ID) in $region. It is billed from now until it is deleted there."
+	if is_keyed "$p"; then info "bought: the $thing $name at $label (id $CR_ID) in $region, paid for a month."
+	else info "made: the $thing $name at $label (id $CR_ID) in $region. It is billed from now until it is deleted there."; fi
+	S_PROVIDER="$p" S_PID="$CR_ID" S_PREGION="" S_PINST=""
+	if is_keyed "$p"; then S_PREGION="${CR_ID%%:*}" S_PINST="${CR_ID#*:}"; fi
+	# (Alibaba makes it without a name: it is given one now, which is also how a later try finds it there)
+	if [ "$p" = alibaba ]; then
+		keyed_call alibaba "$region" UpdateInstanceAttribute "$(keyed_json RegionId="$region" InstanceId="$S_PINST" InstanceName="$name")" >/dev/null 2>&1 \
+			|| info "  ! it couldn't be named $name at $label: it has the name $label gave it"
+	fi
 
 	# ---- an address, its host key, and the entry here
 	CR_PROVOPTS="--provider $p --provider-id $CR_ID"; [ "$p" != lightsail ] || CR_PROVOPTS="--region ${region%[a-z]}"
@@ -2316,12 +3132,19 @@ print("%s vCPU, %s RAM, %s GB disk%s" % (r["vcpus"], "%g GB" % (mb / 1024.0) if 
 	tries=${VPNSYNC_CREATE_TRIES:-60}; CR_IP=""
 	for ((i = 0; i < tries; i++)); do
 		if [ "$p" = lightsail ]; then CR_IP=$(lightsail_ip "${region%[a-z]}" "$name" 2>/dev/null) || CR_IP=""
-		else S_PROVIDER="$p" S_PID="$CR_ID"; cloud_info 2>/dev/null && CR_IP="$CI_IP" || CR_IP=""; fi
+		else cloud_info 2>/dev/null && CR_IP="$CI_IP" || CR_IP=""; fi
+		# (these two: its key can be bound only once it runs)
+		if is_keyed "$p" && [ "${CI_STATE:-}" != running ]; then CR_IP=""; fi
 		[[ "$CR_IP" =~ $IPV4_RE ]] && break; CR_IP=""
 		sleep "${VPNSYNC_POLL:-5}"
 	done
 	[ -n "$CR_IP" ] || create_stop "$label hasn't given $name an address yet. It is made; look again in a minute: vpn-sync cloud list $p"
 	CR_HOST="$CR_IP"; info "its address: $CR_IP"
+	if is_keyed "$p"; then
+		info "binding the SSH key to it ($label restarts it for that)"
+		out=$(create_bind "$p" "$key" "$tries") || create_stop "the SSH key couldn't be bound to $name: $out"
+		CR_BOUND=1
+	fi
 	info "waiting for SSH"
 	line=""
 	for ((i = 0; i < tries; i++)); do
@@ -2384,7 +3207,7 @@ cloud_cmd() {
 			[ -n "$name" ] || die "usage: vpn-sync cloud $sub <server>"
 			read_server "$name"
 			case "$S_PROVIDER" in
-				"") die "$name has no cloud set (vpn-sync server edit $name --provider hetzner|digitalocean|vultr --provider-id ID, or --region for Lightsail)" ;;
+				"") die "$name has no cloud set (vpn-sync server edit $name --provider hetzner|digitalocean|vultr|tencent|alibaba|huawei --provider-id ID, or --region for Lightsail)" ;;
 				lightsail) [ "$sub" = firewall ] || { aws_cmd "$@"; return; } ;;
 			esac
 			shift 2
@@ -2401,7 +3224,7 @@ cloud_server_cmd() {
 			local url; url=$(cloud_console_url); echo "$url"; if [ -t 1 ]; then open_path "$url" || true; fi; return 0 ;;
 		firewall) [ $# -eq 0 ] || die "usage: vpn-sync cloud firewall <server>"; fw_show; return ;;
 	esac
-	have_key "$S_PROVIDER" || die "no $label token saved: vpn-sync cloud token set $S_PROVIDER"
+	have_key "$S_PROVIDER" || die "no $label $(prov_cred "$S_PROVIDER") saved: vpn-sync cloud token set $S_PROVIDER"
 	case "$sub" in
 		ip) [ $# -eq 0 ] || die "usage: vpn-sync cloud ip <server>"
 			cloud_info || die "lookup failed: $CI_ERR"
@@ -2414,8 +3237,13 @@ cloud_server_cmd() {
 			[ $# -eq 0 ] || { [ $# -eq 1 ] && [ "$1" = --dry-run ]; } || die "unknown option: $1 (only --dry-run)"
 			info "$label keeps $S_NAME's address across a stop and start: it needs no static IP"
 			echo "UNSUPPORTED=static-ip" ;;
-		snapshot) [ $# -le 1 ] || die "usage: vpn-sync cloud snapshot <server> [reason]"; cloud_snapshot "${1:-manual}" || exit 1 ;;
-		snapshots) [ $# -eq 0 ] || die "usage: vpn-sync cloud snapshots <server>"; cloud_snapshots list || die "couldn't list $S_NAME's snapshots" ;;
+		snapshot|snapshots)
+			if [ "$S_PROVIDER" = huawei ]; then
+				info "Huawei Cloud's API has no snapshots for its servers (a Flexus L instance is backed up with a backup vault, bought with it in the console)"
+				echo "UNSUPPORTED=snapshots"; return 0
+			fi
+			if [ "$sub" = snapshot ]; then [ $# -le 1 ] || die "usage: vpn-sync cloud snapshot <server> [reason]"; cloud_snapshot "${1:-manual}" || exit 1
+			else [ $# -eq 0 ] || die "usage: vpn-sync cloud snapshots <server>"; cloud_snapshots list || die "couldn't list $S_NAME's snapshots"; fi ;;
 		allowance) [ $# -eq 0 ] || die "usage: vpn-sync cloud allowance <server>"; cloud_allowance ;;
 	esac
 }
@@ -2856,8 +3684,8 @@ parse_server_opts() { # fills O_* from args; O_JUMP, O_REGION, O_INSTANCE, O_ALT
 			--instance) O_INSTANCE="$2"; [ "$O_INSTANCE" = none ] && O_INSTANCE=""
 				[[ "$O_INSTANCE" =~ ^([A-Za-z0-9][A-Za-z0-9._-]{0,254})?$ ]] || die "--instance: invalid Lightsail instance name"; shift ;;
 			--provider) O_PROVIDER="$2"; [ "$O_PROVIDER" = none ] && O_PROVIDER=""     # none or "": on none of them
-				case " $PROVIDERS  " in *" $O_PROVIDER "*) ;; *) die "--provider: hetzner, digitalocean, vultr or none (Lightsail: --region)" ;; esac; shift ;;
-			--provider-id) O_PID="$2"; [[ "$O_PID" =~ ^[A-Za-z0-9-]{1,64}$ ]] || die "--provider-id: the provider's id for the server"; shift ;;
+				case " $PROVIDERS  " in *" $O_PROVIDER "*) ;; *) die "--provider: ${PROVIDER_WORDS/ or /, } or none (Lightsail: --region)" ;; esac; shift ;;
+			--provider-id) O_PID="$2"; [[ "$O_PID" =~ ^[A-Za-z0-9:-]{1,80}$ ]] || die "--provider-id: the provider's id for the server"; shift ;;
 			--hostkey-line) O_HOSTKEY="${2:-}"; shift ;;
 			-*) die "unknown option: $1" ;;
 			*) die "unexpected: $1" ;;
@@ -2981,7 +3809,7 @@ server_edit() {
 		W_PROVIDER="$O_PROVIDER" W_PID="${O_PID:-$W_PID}"; [ -n "$W_PROVIDER" ] || W_PID=""
 		[ -z "$W_PROVIDER" ] || { [ "$S_PROVIDER" = "$W_PROVIDER" ] || [ -n "$O_PID" ] || die "--provider $W_PROVIDER needs --provider-id (vpn-sync cloud list $W_PROVIDER shows them)"; W_REGION=""; }
 	elif [ -n "$O_PID" ]; then
-		[ -n "$W_PROVIDER" ] || die "--provider-id goes with --provider (hetzner, digitalocean or vultr)"
+		[ -n "$W_PROVIDER" ] || die "--provider-id goes with --provider ($PROVIDER_WORDS)"
 		W_PID="$O_PID"
 	fi
 	[ "$O_REGION" = "-" ] || [ -z "$O_REGION" ] || W_PROVIDER="" W_PID=""
@@ -3343,7 +4171,7 @@ fw_open_all() {
 	[ -n "$want" ] || return 0
 	printf '%s\n' "$want" > "$CONFIG_DIR/$S_NAME.ports"
 	if [ "$S_PROVIDER" != lightsail ]; then
-		if ! have_key "$S_PROVIDER"; then info "  $(fw_name): no token saved; allow these $(fw_where) (if it has a firewall): $(fw_ports_list <<< "$want")"; return 0; fi
+		if ! have_key "$S_PROVIDER"; then info "  $(fw_name): no $(prov_cred "$S_PROVIDER") saved; allow these $(fw_where) (if it has a firewall): $(fw_ports_list <<< "$want")"; return 0; fi
 		cfw_open_all "$want"; return 0
 	fi
 	if ! have_lightsail; then
@@ -3543,6 +4371,18 @@ fw_undo_open() { # fw_undo_open PROTO PORT: close what fw_open_for opened
 #   Vultr GET /instances/{id} (firewall_group_id), GET /firewalls/{group} (instance_count), GET /firewalls/{group}/rules,
 #     GET /instances (which others are in the group); POST /firewalls/{group}/rules (one for IPv4, one for IPv6),
 #     DELETE /firewalls/{group}/rules/{rule}
+#   Tencent and Alibaba: each instance has a firewall of its own, so none is ever shared. VPN Sync's rules say so in
+#     their description (Tencent's FirewallRuleDescription, Alibaba's Remark); a rule there is for every address
+#     family the instance has, so one open to 0.0.0.0/0 counts as open to all.
+#     Tencent DescribeFirewallRules {"InstanceId"} (Protocol TCP, UDP, ICMP or ALL; Port ALL, one, "a,b" or "a-b";
+#       CidrBlock; Action ACCEPT or DROP), CreateFirewallRules and DeleteFirewallRules {"InstanceId", "FirewallRules"}
+#   Huawei: the server's security groups (VPC), which every other server of the region may be in too: all of an
+#     account's Flexus L instances in a region share one. A rule is for IPv4 or for IPv6; VPN Sync's say so in their description.
+#     GET /v3/{project}/vpc/security-group-rules?security_group_id=ID (direction ingress, action allow, protocol tcp,
+#       udp or none for all, multiport "80", "1-30" or "22,80", remote_ip_prefix, or a remote group instead)
+#     POST /v3/{project}/vpc/security-group-rules {"security_group_rule": {…}}   DELETE …/security-group-rules/{id}
+#     Alibaba ListFirewallRules RegionId, InstanceId (RuleProtocol TCP, UDP or TCP+UDP; Port one or "a/b";
+#       SourceCidrIp; Policy accept or drop; RuleId), CreateFirewallRules (FirewallRules as JSON), DeleteFirewallRule RuleId
 CLOUD_RULES="$CONFIG_DIR/cloud-rules"
 CFW_OK="" CFW_NO=""     # the shared firewalls a yes was given for in this run, and those it wasn't
 while read -r _fw; do   # (VPNSYNC_FW_OK's ids: digits, letters and -; anything else is no yes)
@@ -3554,7 +4394,9 @@ fw_name() { printf '%s firewall' "$(prov_label "$S_PROVIDER")"; }
 fw_where() {
 	case "$S_PROVIDER" in
 		lightsail) echo "on the instance's Networking tab" ;; hetzner) echo "in the Hetzner console" ;;
-		digitalocean) echo "in the DigitalOcean control panel" ;; *) echo "in the Vultr customer portal" ;;
+		digitalocean) echo "in the DigitalOcean control panel" ;; tencent) echo "in the Lighthouse console, on the instance's Firewall tab" ;;
+		alibaba) echo "in the Simple Application Server console, on the server's Firewall page" ;; huawei) echo "in the Huawei Cloud console, in the instance's security group" ;;
+		*) echo "in the Vultr customer portal" ;;
 	esac
 }
 # no_cloud_fw "TCP 443": a server whose provider isn't known: say what to allow by hand
@@ -3577,7 +4419,7 @@ while text:
 def span(port):
     port = str(port if port is not None else "").strip()
     if port.lower() in ("", "0", "all", "any", "1-65535", "1:65535"): return 1, 65535
-    a, _, b = port.replace(":", "-").partition("-")
+    a, _, b = port.replace(":", "-").replace("/", "-").partition("-")
     return int(a), int(b or a)
 def ours_mark(text): return str(text or "").startswith("VPN Sync")
 def name_of(i, n): n = " ".join(str(n or "").replace(",", " ").split()); return here.get(str(i)) or ("%s (not on this Mac)" % n if n else str(i))
@@ -3636,6 +4478,46 @@ elif p == "digitalocean":
         # (a firewall given to tags, when the droplets were not listed: who has them is not known, so they are others)
         tagged = ["droplets tagged %s" % ", ".join(sorted(ftags))] if ftags and len(docs) < 3 else []
         fws.append({"id": str(f["id"]), "name": f.get("name") or str(f["id"]), "others": sorted(name_of(i, names.get(i, "")) for i in ids) + tagged, "rules": rules})
+elif p in ("tencent", "alibaba"):
+    inst, rules = docs[0]["instance"], []
+    for r in (docs[1].get("FirewallRuleSet") or docs[1].get("FirewallRules") or []):
+        if p == "tencent": protos, ports, cidr, allow, note = str(r.get("Protocol") or "").upper(), str(r.get("Port") or "ALL").split(","), r.get("CidrBlock") or r.get("Ipv6CidrBlock"), str(r.get("Action") or "ACCEPT").upper() == "ACCEPT", r.get("FirewallRuleDescription")
+        else: protos, ports, cidr, allow, note = str(r.get("RuleProtocol") or "").upper(), [str(r.get("Port") or "")], r.get("SourceCidrIp"), str(r.get("Policy") or "accept").lower() == "accept", r.get("Remark")
+        if not allow: continue
+        # (Tencent: a rule for IPv6 addresses only has them in Ipv6CidrBlock, and no CidrBlock)
+        cidr = str(cidr or "0.0.0.0/0")
+        ips = ["0.0.0.0/0", "::/0"] if cidr == "0.0.0.0/0" else [cidr]
+        for proto in {"TCP": ["tcp"], "UDP": ["udp"], "ALL": ["tcp", "udp"], "TCP+UDP": ["tcp", "udp"]}.get(protos, []):
+            for port in ports:
+                a, b = span(port)
+                # (ours: one rule for exactly one protocol and one port or range, as cfw_add makes them)
+                rules.append(rule(proto, a, b, ours_mark(note) and protos in ("TCP", "UDP") and len(ports) == 1, r, ips))
+    fws.append({"id": sid.split(":")[-1], "name": "its own firewall", "others": [], "rules": rules})
+elif p == "huawei":
+    inst, servers = docs[0]["instance"], docs[-1] if isinstance(docs[-1], list) else []
+    pages = [x for x in docs[1:] if isinstance(x, dict)]
+    region, mine = sid.split(":")[0], sid.split(":")[-1]
+    for g in inst.get("security_groups") or []:
+        if not isinstance(g, dict) or not g.get("id"): continue
+        gid, rules = str(g["id"]), []
+        for r in (r for page in pages for r in page.get("security_group_rules") or []):
+            if str(r.get("security_group_id")) != gid or r.get("direction") != "ingress" or str(r.get("action") or "allow") != "allow" or r.get("enabled") is False: continue
+            proto = str(r.get("protocol") or "").lower()
+            protos = ["tcp", "udp"] if proto in ("", "any", "all") else [proto] if proto in ("tcp", "udp") else []
+            six = str(r.get("ethertype") or "IPv4").lower() == "ipv6"
+            # (from the servers of a group, or a list of addresses kept elsewhere: not from everyone)
+            group = "a security group" if r.get("remote_group_id") else "an address group" if r.get("remote_address_group_id") else ""
+            ips = [] if group else [str(r.get("remote_ip_prefix") or ("::/0" if six else "0.0.0.0/0"))]
+            ports = [x.strip() for x in str(r.get("multiport") or "").split(",") if x.strip()] or [""]
+            for pr in protos:
+                for port in ports:
+                    a, b = span(port)
+                    rules.append(rule(pr, a, b, ours_mark(r.get("description")) and len(protos) == 1 and len(ports) == 1 and not group, r, ips, [group] if group else ()))
+        others = sorted(name_of("%s:%s" % (region, s.get("id")), s.get("name")) for s in servers if isinstance(s, dict) and str(s.get("id")) != mine
+                        and any(isinstance(x, dict) and str(x.get("id")) == gid for x in s.get("security_groups") or []))
+        # (a full page: there are more servers than were listed, and who of them has the group is not known)
+        if len(servers) >= 1000: others.append("more servers than could be listed")
+        fws.append({"id": gid, "name": " ".join(str(g.get("name") or gid).split()), "others": others, "rules": rules})
 else:
     inst = docs[0]["instance"]
     if inst.get("firewall_group_id"):
@@ -3660,7 +4542,8 @@ uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 for f in fws:
     # (ids go into the API addresses: of the shape the provider gives them, or not understood; and the text from it, of
     # printable characters only: it goes into lines the apps read, and to the terminal)
-    if not re.fullmatch("[0-9]{1,19}" if p == "hetzner" else uuid, f["id"]): raise ValueError("firewall id")
+    if not re.fullmatch({"hetzner": "[0-9]{1,19}", "tencent": "lhins-[0-9a-z]{6,16}", "alibaba": "[0-9a-f]{32}"}.get(p, uuid), f["id"]): raise ValueError("firewall id")
+    if p == "alibaba" and not all(re.fullmatch("[0-9a-f]{32}", str(r["raw"].get("RuleId"))) for r in f["rules"] if r["ours"]): raise ValueError("rule id")
     if p == "vultr" and not all(re.fullmatch("[0-9]{1,19}", str(r["raw"].get("id"))) for r in f["rules"]): raise ValueError("rule id")
     f["name"], f["others"] = clean(f["name"]) or f["id"], [clean(o) for o in f["others"]]
     for r in f["rules"]: r["src"] = clean(r["src"])
@@ -3672,7 +4555,7 @@ cfw_fail() { CFW_ERR=$(printf '%s' "$1" | tail -1); return 1; }
 cfw_read() {
 	local p="$S_PROVIDER" docs="" one ids id all="" need=0
 	CFW="" CFW_ERR=""
-	if ! have_key "$p"; then CFW_ERR="no $(prov_label "$p") token saved (vpn-sync cloud token set $p)"; return 1; fi
+	if ! have_key "$p"; then CFW_ERR="no $(prov_label "$p") $(prov_cred "$p") saved (vpn-sync cloud token set $p)"; return 1; fi
 	one=$(cloud_get 2>&1) || { cfw_fail "$one"; return 1; }
 	docs="$one"$'\n'
 	case "$p" in
@@ -3737,6 +4620,17 @@ sys.exit((0 if n > 1 else 2) if isinstance(n, int) else 1)' <<< "$one" 2>/dev/nu
 					*) cfw_fail "an answer this doesn't understand"; return 1 ;;
 				esac
 			fi ;;
+		huawei)
+			ids=$("$PYTHON" -I -c 'import json,sys; print(" ".join(str(g.get("id")) for g in json.load(sys.stdin)["instance"].get("security_groups") or [] if isinstance(g, dict)))' <<< "$one") || { cfw_fail "an answer this doesn't understand"; return 1; }
+			for id in $ids; do
+				[[ "$id" =~ $UUID_RE ]] || { cfw_fail "an answer this doesn't understand"; return 1; }
+				one=$(huawei_call vpc "$S_PREGION" GET "/v3/{project}/vpc/security-group-rules?security_group_id=$id&limit=2000" 2>&1) || { cfw_fail "$one"; return 1; }
+				docs="$docs$one"$'\n'
+			done
+			# (who else is in those groups: every server of the region is looked at)
+			if [ -n "$ids" ]; then one=$(keyed_instances huawei "$S_PREGION" 2>&1) || { cfw_fail "$one"; return 1; }; docs="$docs$one"$'\n'; fi ;;
+		tencent) one=$(keyed_call tencent "$S_PREGION" DescribeFirewallRules "$(keyed_json InstanceId="$S_PINST" Limit:=100)" 2>&1) || { cfw_fail "$one"; return 1; }; docs="$docs$one"$'\n' ;;
+		alibaba) one=$(keyed_call alibaba "$S_PREGION" ListFirewallRules "$(keyed_json RegionId="$S_PREGION" InstanceId="$S_PINST" PageSize:=100)" 2>&1) || { cfw_fail "$one"; return 1; }; docs="$docs$one"$'\n' ;;
 	esac
 	CFW=$("$PYTHON" -I -c "$CFW_PY" "$p" "$S_PID" "$(cloud_here "$p")" "$(cat "$CLOUD_RULES" 2>/dev/null || true)" <<< "$docs" 2>/dev/null) \
 		|| { cfw_fail "an answer this doesn't understand"; return 1; }
@@ -3871,6 +4765,23 @@ print(json.dumps({"rules": rules}))' "$proto" "$port" "$what" "$from" <<< "$cur"
 			cloud_call vultr POST "/firewalls/$fw/rules" "$(printf '{"ip_type":"v6","protocol":"%s","subnet":"::","subnet_size":0,"port":"%s","notes":"%s"}' "$proto" "$port" "$what")" >/dev/null && return 0
 			[ "$only" != 6 ] || return 1
 			info "  ! $(fw_name): $(upper "$proto") $port is open for IPv4 only (the rule for IPv6 couldn't be added)" ;;
+		huawei)
+			# (a rule for IPv4, and one for IPv6 when the server has it or only that is asked for)
+			[[ "$fw" =~ $UUID_RE ]] || return 1
+			body='{"security_group_rule":{"security_group_id":"%s","direction":"ingress","ethertype":"%s","protocol":"%s","multiport":"%s","remote_ip_prefix":"%s","action":"allow","priority":1,"description":"%s"}}'
+			if [ "$only" != 6 ]; then
+				huawei_call vpc "$S_PREGION" POST "/v3/{project}/vpc/security-group-rules" "$(printf "$body" "$fw" IPv4 "$proto" "$port" "0.0.0.0/0" "$what")" >/dev/null || return 1
+			fi
+			[ "$only" = 6 ] || { [ "$only" != 4 ] && [ -f "$CONFIG_DIR/$S_NAME.ipv6" ]; } || return 0
+			huawei_call vpc "$S_PREGION" POST "/v3/{project}/vpc/security-group-rules" "$(printf "$body" "$fw" IPv6 "$proto" "$port" "::/0" "$what")" >/dev/null && return 0
+			[ "$only" != 6 ] || return 1
+			info "  ! $(fw_name): $(upper "$proto") $port is open for IPv4 only (the rule for IPv6 couldn't be added)" ;;
+		tencent)
+			keyed_call tencent "$S_PREGION" CreateFirewallRules "$(keyed_json InstanceId="$S_PINST" \
+				FirewallRules:="$(printf '[{"Protocol":"%s","Port":"%s","CidrBlock":"0.0.0.0/0","Action":"ACCEPT","FirewallRuleDescription":"%s"}]' "$(upper "$proto")" "$port" "${what:0:64}")")" >/dev/null ;;
+		alibaba)
+			keyed_call alibaba "$S_PREGION" CreateFirewallRules "$(keyed_json RegionId="$S_PREGION" InstanceId="$S_PINST" \
+				FirewallRules:="$(printf '[{"RuleProtocol":"%s","Port":"%s","SourceCidrIp":"0.0.0.0/0","Remark":"%s"}]' "$(upper "$proto")" "${port/-//}" "${what:0:64}")")" >/dev/null ;;
 	esac
 }
 
@@ -3909,6 +4820,35 @@ print(" ".join(str(r["raw"]["id"]) for r in f["rules"] if r["ours"] and r["proto
 			for id in $ids; do
 				cloud_id_ok number "$id" || return 1
 				cloud_call vultr DELETE "/firewalls/$fw/rules/$id" >/dev/null || return 1
+			done ;;
+		huawei)
+			ids=$("$PYTHON" -I -c '
+import json, sys
+m, fw, proto, a, b = json.load(sys.stdin), sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+f = next(f for f in m["firewalls"] if f["id"] == fw)
+print(" ".join(str(r["raw"]["id"]) for r in f["rules"] if r["ours"] and r["proto"] == proto and (r["from"], r["to"]) == (a, b)))' "$fw" "$proto" "${2%-*}" "${2#*-}" <<< "$CFW") || return 1
+			for id in $ids; do
+				[[ "$id" =~ $UUID_RE ]] || return 1
+				huawei_call vpc "$S_PREGION" DELETE "/v3/{project}/vpc/security-group-rules/$id" >/dev/null || return 1
+			done ;;
+		tencent)
+			# (the rules as Tencent has them, each named whole: it deletes the ones that match)
+			body=$("$PYTHON" -I -c '
+import json, sys
+m, fw, proto, a, b = json.load(sys.stdin), sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+f = next(f for f in m["firewalls"] if f["id"] == fw)
+keep = ("Protocol", "Port", "CidrBlock", "Action", "FirewallRuleDescription")
+print(json.dumps([{k: r["raw"][k] for k in keep if r["raw"].get(k) is not None} for r in f["rules"] if r["ours"] and r["proto"] == proto and (r["from"], r["to"]) == (a, b)]))' "$fw" "$proto" "${2%-*}" "${2#*-}" <<< "$CFW") || return 1
+			[ "$body" = "[]" ] || keyed_call tencent "$S_PREGION" DeleteFirewallRules "$(keyed_json InstanceId="$S_PINST" FirewallRules:="$body")" >/dev/null || return 1 ;;
+		alibaba)
+			ids=$("$PYTHON" -I -c '
+import json, sys
+m, fw, proto, a, b = json.load(sys.stdin), sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+f = next(f for f in m["firewalls"] if f["id"] == fw)
+print(" ".join(str(r["raw"]["RuleId"]) for r in f["rules"] if r["ours"] and r["proto"] == proto and (r["from"], r["to"]) == (a, b)))' "$fw" "$proto" "${2%-*}" "${2#*-}" <<< "$CFW") || return 1
+			for id in $ids; do
+				[[ "$id" =~ ^[0-9a-f]{32}$ ]] || return 1
+				keyed_call alibaba "$S_PREGION" DeleteFirewallRule "$(keyed_json RegionId="$S_PREGION" InstanceId="$S_PINST" RuleId="$id")" >/dev/null || return 1
 			done ;;
 	esac
 }
@@ -4689,10 +5629,10 @@ guard_cmd() {
 	load_server "$name"
 	if { [ "$sub" = on ] && [ -z "$allowance" ]; } || { [ "$sub" = used ] && [ -z "$used" ]; }; then
 		case "$S_PROVIDER" in
-			""|digitalocean) [ "$sub" = on ] || die "nobody says how much data $name has used: vpn-sync guard $name used SIZE"
+			""|digitalocean|huawei) [ "$sub" = on ] || die "nobody says how much data $name has used: vpn-sync guard $name used SIZE"
 				die "nothing says how much data $name has a month: add --allowance SIZE, like --allowance 1TB (and --counts out, where only data out counts)" ;;
 			lightsail) out=$(lightsail_allowance) || exit 1 ;;
-			*) have_key "$S_PROVIDER" || die "no $(prov_label "$S_PROVIDER") token saved: vpn-sync cloud token set $S_PROVIDER (or say --allowance SIZE)"
+			*) have_key "$S_PROVIDER" || die "no $(prov_label "$S_PROVIDER") $(prov_cred "$S_PROVIDER") saved: vpn-sync cloud token set $S_PROVIDER (or say --allowance SIZE)"
 				out=$(cloud_allowance) || exit 1 ;;
 		esac
 		gb=$(sed -n 's/^ALLOWANCE_GB=//p' <<< "$out")
@@ -4705,7 +5645,7 @@ guard_cmd() {
 	# (with the allowance given, the provider may still know what is used; when it doesn't say, the server counts from now)
 	if [ "$sub" = on ] && [ -z "$used" ]; then
 		case "$S_PROVIDER" in
-			""|digitalocean) out="" ;;
+			""|digitalocean|huawei) out="" ;;
 			lightsail) out=$(lightsail_allowance 2>/dev/null) || out="" ;;
 			*) out=""; ! have_key "$S_PROVIDER" || out=$(cloud_allowance 2>/dev/null) || out="" ;;
 		esac
@@ -4713,7 +5653,7 @@ guard_cmd() {
 		[ -n "$used" ] || echo "nobody says how much $name has used this month, so it counts from now (--used SIZE says it)" >&2
 	fi
 	if [ "$sub" = on ] && [ -z "$counts" ]; then
-		case "$S_PROVIDER" in hetzner|vultr|digitalocean) counts=out ;; *) counts=both ;; esac
+		case "$S_PROVIDER" in hetzner|vultr|digitalocean|tencent|alibaba|huawei) counts=out ;; *) counts=both ;; esac
 	fi
 	[ $kept = 1 ] || keep=$(pref_get pinned | awk -F/ -v s="$name" 'NF==2 && $1==s && $2 ~ /^[A-Za-z0-9_-]+$/ && length($2) <= 15 { printf "%s%s", (n++ ? "," : ""), $2 }')
 	connect "" >&2 || die "can't reach $name"
@@ -6577,7 +7517,7 @@ _vpn_sync_bash() {
 		elif [ "$COMP_CWORD" -eq 3 ]; then
 			case "$a" in edit|remove|rename|probe|install|uninstall) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;; esac
 		elif [ "$prev" = "--jump" ]; then COMPREPLY=( $(compgen -W "$servers" -- "$cur") )
-		elif [ "$prev" = "--provider" ]; then COMPREPLY=( $(compgen -W "hetzner digitalocean vultr none" -- "$cur") )
+		elif [ "$prev" = "--provider" ]; then COMPREPLY=( $(compgen -W "hetzner digitalocean vultr tencent alibaba huawei none" -- "$cur") )
 		elif [ "$a" = add ] || [ "$a" = edit ]; then COMPREPLY=( $(compgen -W "--host --user --key --port --jump --private-ip --region --instance --provider --provider-id" -- "$cur") )
 		elif [ "$a" = hostkey ]; then COMPREPLY=( $(compgen -W "--host --port --jump --private-ip" -- "$cur") )
 		elif [ "$a" = uninstall ]; then COMPREPLY=( $(compgen -W "--dry-run --with-addons --yes" -- "$cur") )
@@ -6593,8 +7533,8 @@ _vpn_sync_bash() {
 		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "token policy list regions sizes create ip state static-ip snapshot snapshots allowance stop start restart console firewall delete" -- "$cur") )
 		elif [ "$COMP_CWORD" -eq 3 ] && [ "$a" = token ]; then COMPREPLY=( $(compgen -W "set remove status" -- "$cur") )
 		elif [ "$COMP_CWORD" -eq 3 ]; then
-			case "$a" in policy|list|regions|sizes|create) COMPREPLY=( $(compgen -W "hetzner digitalocean vultr lightsail" -- "$cur") ) ;; *) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;; esac
-		elif [ "$COMP_CWORD" -eq 4 ] && [ "$a" = token ]; then COMPREPLY=( $(compgen -W "hetzner digitalocean vultr lightsail" -- "$cur") )
+			case "$a" in policy|list|regions|sizes|create) COMPREPLY=( $(compgen -W "hetzner digitalocean vultr tencent alibaba huawei lightsail" -- "$cur") ) ;; *) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;; esac
+		elif [ "$COMP_CWORD" -eq 4 ] && [ "$a" = token ]; then COMPREPLY=( $(compgen -W "hetzner digitalocean vultr tencent alibaba huawei lightsail" -- "$cur") )
 		elif [ "$a" = regions ]; then COMPREPLY=( $(compgen -W "--json" -- "$cur") )
 		elif [ "$a" = sizes ]; then COMPREPLY=( $(compgen -W "--region --json" -- "$cur") )
 		elif [ "$a" = create ] && [ "$COMP_CWORD" -ge 5 ]; then COMPREPLY=( $(compgen -W "--region --size --dry-run --install --yes --json" -- "$cur") )
@@ -6703,7 +7643,7 @@ _vpn_sync() {
 		elif (( CURRENT == 4 )) && [[ $a == (edit|remove|rename|probe|install|uninstall) ]]; then compadd -a servers
 		elif [[ $a == (add|edit|hostkey) && $words[CURRENT-1] == --key ]]; then _files
 		elif [[ $a == (add|edit|hostkey) && $words[CURRENT-1] == --jump ]]; then compadd -a servers
-		elif [[ $a == (add|edit) && $words[CURRENT-1] == --provider ]]; then compadd hetzner digitalocean vultr none
+		elif [[ $a == (add|edit) && $words[CURRENT-1] == --provider ]]; then compadd hetzner digitalocean vultr tencent alibaba huawei none
 		elif [[ $a == (add|edit) ]]; then compadd -- --host --user --key --port --jump --private-ip --region --instance --provider --provider-id
 		elif [[ $a == hostkey ]]; then compadd -- --host --port --jump --private-ip
 		elif [[ $a == uninstall ]]; then compadd -- --dry-run --with-addons --yes
@@ -6719,7 +7659,7 @@ _vpn_sync() {
 	cloud)
 		if (( CURRENT == 3 )); then compadd token policy list regions sizes create ip state static-ip snapshot snapshots allowance stop start restart console firewall delete
 		elif (( CURRENT == 4 )) && [[ $a == token ]]; then compadd set remove status
-		elif [[ $a == token ]] || { (( CURRENT == 4 )) && [[ $a == (policy|list|regions|sizes|create) ]] }; then (( CURRENT == 5 || CURRENT == 4 )) && compadd hetzner digitalocean vultr lightsail
+		elif [[ $a == token ]] || { (( CURRENT == 4 )) && [[ $a == (policy|list|regions|sizes|create) ]] }; then (( CURRENT == 5 || CURRENT == 4 )) && compadd hetzner digitalocean vultr tencent alibaba huawei lightsail
 		elif [[ $a == regions ]]; then compadd -- --json
 		elif [[ $a == sizes ]]; then compadd -- --region --json
 		elif [[ $a == create ]]; then (( CURRENT >= 6 )) && compadd -- --region --size --dry-run --install --yes --json
@@ -7920,8 +8860,8 @@ iphone_cmd() {
 			read_server "$s"; [ -z "$S_JUMP" ] || { provs="$provs $S_PROVIDER"; read_server "$S_JUMP"; }
 			provs="$provs $S_PROVIDER"
 		done
-		for p in hetzner digitalocean vultr; do
-			case "$provs " in *" $p "*) have_key "$p" && { toks+=(--token "$p"); also="$also, the $(prov_label "$p") token"; } ;; esac
+		for p in $PROVIDERS; do
+			case "$provs " in *" $p "*) have_key "$p" && { toks+=(--token "$p"); also="$also, the $(prov_label "$p") $(prov_cred "$p")"; } ;; esac
 		done
 	fi
 	[ $key -eq 0 ] || [ -n "$(aws_key_id)" ] || key=0
@@ -9190,12 +10130,12 @@ menu_home() {
 	E "Keep checking the ports…" "again and again, as the app does: what changed is said. Until Ctrl-C" 'reach; opt --interval SECONDS "Every how many seconds? 300 is the app'"'"'s 5 minutes; 30 or more. Empty: one time"; flags --notify "also a notification of this Mac"'
 	S "Backups" "every server into one folder: where, how often, by itself" 'tui_menu menu_backups'
 	H "This Mac"
-	E "Add a server…" "" 'server add; arg NAME "A name for it: letters, digits, - and _"; opt --host HOST "Its address: an IP or a host name. Empty when it is only reached through another server"; lit --key; argfile FILE "Its private key, like the .pem from Lightsail: type the path, or drag the file here"; opt --user USER "The user to log in as. Empty: ubuntu"; opt --port PORT "Its SSH port. Empty: 22"; opt --jump SERVER "The server it is reached through. Empty: none, it is reached directly"; opt --private-ip IP "Its private IP, when it is reached through another server. Empty: none"; opt --region REGION "Its Lightsail region, like ap-northeast-1. Empty: it is not on Lightsail"; opt --instance INSTANCE "Its Lightsail instance name, if different from its name here. Empty: same name"; optpick --provider "On Hetzner, DigitalOcean or Vultr? (as it is: on none of them)" hetzner digitalocean vultr; opt --provider-id ID "The provider'"'"'s id for it, when it is on one (vpn-sync cloud list shows them). Empty: none"'
+	E "Add a server…" "" 'server add; arg NAME "A name for it: letters, digits, - and _"; opt --host HOST "Its address: an IP or a host name. Empty when it is only reached through another server"; lit --key; argfile FILE "Its private key, like the .pem from Lightsail: type the path, or drag the file here"; opt --user USER "The user to log in as. Empty: ubuntu"; opt --port PORT "Its SSH port. Empty: 22"; opt --jump SERVER "The server it is reached through. Empty: none, it is reached directly"; opt --private-ip IP "Its private IP, when it is reached through another server. Empty: none"; opt --region REGION "Its Lightsail region, like ap-northeast-1. Empty: it is not on Lightsail"; opt --instance INSTANCE "Its Lightsail instance name, if different from its name here. Empty: same name"; optpick --provider "On which other cloud? (as it is: on none of them)" hetzner digitalocean vultr tencent alibaba huawei; opt --provider-id ID "The provider'"'"'s id for it, when it is on one (vpn-sync cloud list shows them). Empty: none"'
 	E "Servers, listed" "name, address, user and the server each is reached through" 'server list'
 	E "A host key…" "the fingerprint a server shows, before it is added" 'server hostkey; opt --host HOST "The address of the server. Empty: it is reached through another server"; opt --port PORT "Its SSH port. Empty: 22"; opt --jump SERVER "The server it is reached through. Empty: none"; opt --private-ip IP "Its private IP, when it is reached through another server. Empty: none"'
 	S "Lightsail key" "for new addresses, start and stop, the firewall, snapshots" 'tui_menu menu_awskey'
-	S "Cloud tokens" "Hetzner, DigitalOcean, Vultr: start and stop, the firewall, snapshots" 'tui_menu menu_cloudkeys'
-	S "Make a server" "at Hetzner, DigitalOcean, Vultr or Lightsail: regions, sizes with their prices, and the server itself" 'tui_menu menu_makeserver'
+	S "Cloud tokens" "the other clouds: start and stop, the firewall, snapshots" 'tui_menu menu_cloudkeys'
+	S "Make a server" "at a cloud provider: regions, sizes with their prices, and the server itself" 'tui_menu menu_makeserver'
 	S "Countries" "the table that says where a device connects from" 'tui_menu menu_geo'
 	S "How things look" "language, appearance, units, devices under their person: the app's own choices" 'tui_menu menu_prefs'
 	E "Export to other devices…" "the servers in one file for the iPhone, Android, Windows or Linux app, sealed with a passphrase" 'iphone; flags --no-key "without the Lightsail key" --airdrop "open the AirDrop window for it" --android "copy it to the Android phone on the cable" --show "show it in the Finder"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
@@ -9237,18 +10177,18 @@ menu_awskey() {
 menu_cloudkeys() {
 	M_HEAD="VPN Sync › Cloud tokens"
 	E "Which are saved?" "" 'cloud token status'
-	E "Save a token…" "asks for it, and keeps it in the Keychain" 'cloud token set; pick "Of which provider?" hetzner digitalocean vultr'
-	E "Remove a token…" "" 'cloud token remove; pick "Of which provider?" hetzner digitalocean vultr; sure "Remove that token from the Keychain?"'
-	E "What a token needs…" "and where to make it" 'cloud policy; pick "Of which provider?" hetzner digitalocean vultr lightsail'
-	E "The servers a token reaches…" "with their ids, for Add a server and Edit" 'cloud list; pick "Of which provider?" hetzner digitalocean vultr'
+	E "Save a token or a key…" "asks for it, and keeps it in the Keychain (at Tencent, Alibaba and Huawei: the key's id, then its secret)" 'cloud token set; pick "Of which provider?" hetzner digitalocean vultr tencent alibaba huawei'
+	E "Remove a token or a key…" "" 'cloud token remove; pick "Of which provider?" hetzner digitalocean vultr tencent alibaba huawei; sure "Remove it from the Keychain?"'
+	E "What a token or a key needs…" "and where to make it" 'cloud policy; pick "Of which provider?" hetzner digitalocean vultr tencent alibaba huawei lightsail'
+	E "The servers a token or a key reaches…" "with their ids, for Add a server and Edit" 'cloud list; pick "Of which provider?" hetzner digitalocean vultr tencent alibaba huawei'
 }
 
 menu_makeserver() {
 	M_HEAD="VPN Sync › Make a server"
 	T "It costs money: the plan and its monthly price are shown first, and you are asked before anything is made."
-	E "Regions…" "the regions a provider has" 'cloud regions; pick "Of which provider?" hetzner digitalocean vultr lightsail'
-	E "Sizes and prices…" "what each size costs a month, as the provider says" 'cloud sizes; pick "Of which provider?" hetzner digitalocean vultr lightsail; opt --region REGION "Only those of one region? Empty: all of them"'
-	E "Make a server…" "a billed server with a new key, added here when it is there; the plan and its price come first" 'cloud create; pick "At which provider?" hetzner digitalocean vultr lightsail; arg NAME "A name for it: letters, digits, - and _"; lit --region; arg REGION "In which region? (Regions, above, lists them; Lightsail needs a zone like ap-northeast-1a)"; lit --size; arg SIZE "Which size? (Sizes and prices, above, lists them)"; flags --dry-run "only show the plan and its price" --install "install the VPNs on it once it is made"'
+	E "Regions…" "the regions a provider has" 'cloud regions; pick "Of which provider?" hetzner digitalocean vultr tencent alibaba lightsail'
+	E "Sizes and prices…" "what each size costs a month, as the provider says" 'cloud sizes; pick "Of which provider?" hetzner digitalocean vultr tencent alibaba lightsail; opt --region REGION "Only those of one region? Empty: all of them (Tencent and Alibaba need one)"'
+	E "Make a server…" "a billed server with a new key, added here when it is there; the plan and its price come first" 'cloud create; pick "At which provider?" hetzner digitalocean vultr tencent alibaba lightsail; arg NAME "A name for it: letters, digits, - and _"; lit --region; arg REGION "In which region? (Regions, above, lists them; Lightsail needs a zone like ap-northeast-1a)"; lit --size; arg SIZE "Which size? (Sizes and prices, above, lists them)"; flags --dry-run "only show the plan and its price" --install "install the VPNs on it once it is made"'
 }
 
 menu_geo() {
@@ -9298,7 +10238,7 @@ menu_server() {
 	S "Alerts" "messages the server sends by itself" 'tui_menu menu_alerts'
 	S "Backup" "an encrypted file of its VPNs, and a server set up from one" 'tui_menu menu_backup'
 	S "Lightsail" "start, stop, static IP, snapshots, data allowance" 'tui_menu menu_aws'
-	S "Cloud" "on Hetzner, DigitalOcean or Vultr: start, stop, snapshots, its firewall" 'tui_menu menu_cloud'
+	S "Cloud" "on a cloud other than Lightsail: start, stop, snapshots, its firewall" 'tui_menu menu_cloud'
 	S "Its entry on this Mac" "address, key, name; install; remove" 'tui_menu menu_entry'
 }
 
@@ -9418,7 +10358,7 @@ menu_ports() {
 	E "A second SSH port…" "keys only, for networks that block the first" 'ssh-port "$SRV" on; maybe PORT "Its port, 1024-65535. Empty: 8447"'
 	E "No second SSH port" "" 'ssh-port "$SRV" off'
 	H "The provider's firewall"
-	E "Allow every VPN port in the provider's firewall" "Lightsail, Hetzner, DigitalOcean or Vultr" 'ports open "$SRV"'
+	E "Allow every VPN port in the provider's firewall" "at whichever cloud the server is on" 'ports open "$SRV"'
 }
 
 menu_addons() {
@@ -9531,10 +10471,10 @@ menu_aws() {
 
 menu_cloud() {
 	M_HEAD="VPN Sync › $SRV › Cloud"
-	T "For a server on Hetzner, DigitalOcean or Vultr. On Lightsail, the Lightsail menu does the same."
+	T "For a server on a cloud other than Lightsail. On Lightsail, the Lightsail menu does the same."
 	E "Is it running?" "running, stopped, stopping or pending, and its address" 'cloud state "$SRV"'
 	E "Its address, as the provider has it" "" 'cloud ip "$SRV"'
-	E "Data allowance" "this month's data out against the plan; DigitalOcean has none" 'cloud allowance "$SRV"'
+	E "Data allowance" "this month's data out against the plan; DigitalOcean and Huawei Cloud have none here" 'cloud allowance "$SRV"'
 	H "Power"
 	E "Start…" "every device can connect again once it is running" 'cloud start "$SRV"; flags --wait "wait until it is running" --keep-ports "leave the firewall alone"'
 	E "Stop…" "every device disconnects; the firewall stays as it is" 'cloud stop "$SRV"; sure "Stop $SRV? Every device disconnects until it is started again."'
@@ -9557,7 +10497,7 @@ menu_entry() {
 	E "Security audit…" "SSH hardening, fail2ban, updates, permissions, key age" 'audit "$SRV"; flags --harden "apply safe hardening fixes"'
 	E "Guest pass auto-cleanup…" "remove expired guest passes automatically after N days" 'guest-cleanup "$SRV"; pick "Keep expired guests?" status off; maybe N "Or days to keep (1-365)"'
 	E "What is installed" "as KEY=VALUE lines" 'server probe "$SRV"'
-	E "Edit…" "what is left empty stays as it is" 'server edit "$SRV"; opt --host HOST "Its address: an IP or a host name. Empty: as it is"; opt --user USER "The user to log in as. Empty: as it is"; optfile --key FILE "Its private key: type the path or drag the file here. Empty: as it is"; opt --port PORT "Its SSH port. Empty: as it is"; opt --alt-port PORT "The second SSH port to try, or none. Empty: as it is"; opt --jump SERVER "The server it is reached through, or none. Empty: as it is"; opt --private-ip IP "Its private IP. Empty: as it is"; opt --region REGION "Its Lightsail region, or none. Empty: as it is"; opt --instance INSTANCE "Its Lightsail instance name, or none. Empty: as it is"; optpick --provider "On Hetzner, DigitalOcean or Vultr? none: on none of them" hetzner digitalocean vultr none; opt --provider-id ID "The provider'"'"'s id for it (vpn-sync cloud list shows them). Empty: as it is"'
+	E "Edit…" "what is left empty stays as it is" 'server edit "$SRV"; opt --host HOST "Its address: an IP or a host name. Empty: as it is"; opt --user USER "The user to log in as. Empty: as it is"; optfile --key FILE "Its private key: type the path or drag the file here. Empty: as it is"; opt --port PORT "Its SSH port. Empty: as it is"; opt --alt-port PORT "The second SSH port to try, or none. Empty: as it is"; opt --jump SERVER "The server it is reached through, or none. Empty: as it is"; opt --private-ip IP "Its private IP. Empty: as it is"; opt --region REGION "Its Lightsail region, or none. Empty: as it is"; opt --instance INSTANCE "Its Lightsail instance name, or none. Empty: as it is"; optpick --provider "On which other cloud? none: on none of them" hetzner digitalocean vultr tencent alibaba huawei none; opt --provider-id ID "The provider'"'"'s id for it (vpn-sync cloud list shows them). Empty: as it is"'
 	E "Rename…" "its Desktop folder too" 'server rename "$SRV"; arg NEW "Its new name: letters, digits, - and _"'
 	E "Install the VPNs and the server tools…" "what is installed already is kept; then syncs" 'server install "$SRV"; optpick --openvpn-proto "OpenVPN over:" tcp udp; opt --openvpn-port N "OpenVPN port. Empty: 443 for TCP, 1194 for UDP"; opt --wireguard-port N "WireGuard port. Empty: 443"; opt --dns 1-7 "DNS for the devices: 1 what the server uses, 2 Google, 3 1.1.1.1, 4 OpenDNS, 5 Quad9, 6 Gcore, 7 AdGuard. Empty: 3"; opt --client NAME "The first device. Empty: client"; opt --reality-port N "Reality port, when it is installed. Empty: 443, or 8443 when that is taken"; flags --reality "also VLESS + Reality" --no-openvpn "without OpenVPN" --no-wireguard "without WireGuard" --no-snapshot "no cloud snapshot first"'
 	E "Export it to other devices…" "this server in a file for the iPhone, Android, Windows or Linux app, sealed with a passphrase" 'iphone "$SRV"; flags --no-key "without the Lightsail key"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
@@ -9627,22 +10567,22 @@ tui_zh() {
 	'the fingerprint a server shows, before it is added') REPLY='添加服务器之前，查看它出示的指纹' ;;
 	'Lightsail key') REPLY='Lightsail 密钥' ;;
 	'Cloud tokens') REPLY='云令牌' ;;
-	'Hetzner, DigitalOcean, Vultr: start and stop, the firewall, snapshots') REPLY='Hetzner、DigitalOcean、Vultr：启动和停止、防火墙、快照' ;;
+	'the other clouds: start and stop, the firewall, snapshots') REPLY='其他云服务商：启动和停止、防火墙、快照' ;;
 	'Which are saved?') REPLY='保存了哪些？' ;;
-	'Save a token…') REPLY='保存令牌…' ;;
-	'asks for it, and keeps it in the Keychain') REPLY='询问令牌，并保存在钥匙串中' ;;
+	'Save a token or a key…') REPLY='保存令牌或密钥…' ;;
+	'asks for it, and keeps it in the Keychain (at Tencent, Alibaba and Huawei: the key'\''s id, then its secret)') REPLY='询问后保存在钥匙串中（腾讯云、阿里云和华为云：先是密钥的 ID，再是它的密钥）' ;;
 	'Of which provider?') REPLY='哪家云服务商的？' ;;
-	'Remove a token…') REPLY='移除令牌…' ;;
-	'Remove that token from the Keychain?') REPLY='从钥匙串中移除这个令牌？' ;;
-	'What a token needs…') REPLY='令牌需要什么权限…' ;;
+	'Remove a token or a key…') REPLY='移除令牌或密钥…' ;;
+	'Remove it from the Keychain?') REPLY='从钥匙串中移除它？' ;;
+	'What a token or a key needs…') REPLY='令牌或密钥需要什么权限…' ;;
 	'and where to make it') REPLY='以及在哪里创建它' ;;
-	'The servers a token reaches…') REPLY='令牌能看到的服务器…' ;;
+	'The servers a token or a key reaches…') REPLY='令牌或密钥能看到的服务器…' ;;
 	'with their ids, for Add a server and Edit') REPLY='附带它们的 ID，用于添加服务器和编辑' ;;
 	'Cloud') REPLY='云' ;;
-	'on Hetzner, DigitalOcean or Vultr: start, stop, snapshots, its firewall') REPLY='在 Hetzner、DigitalOcean 或 Vultr 上：启动、停止、快照、它的防火墙' ;;
-	'For a server on Hetzner, DigitalOcean or Vultr. On Lightsail, the Lightsail menu does the same.') REPLY='用于 Hetzner、DigitalOcean 或 Vultr 上的服务器。在 Lightsail 上，Lightsail 菜单做同样的事。' ;;
+	'on a cloud other than Lightsail: start, stop, snapshots, its firewall') REPLY='在 Lightsail 以外的云上：启动、停止、快照、它的防火墙' ;;
+	'For a server on a cloud other than Lightsail. On Lightsail, the Lightsail menu does the same.') REPLY='用于 Lightsail 以外的云上的服务器。在 Lightsail 上，Lightsail 菜单做同样的事。' ;;
 	'Its address, as the provider has it') REPLY='云服务商记录的它的地址' ;;
-	'this month'\''s data out against the plan; DigitalOcean has none') REPLY='本月出站流量与套餐配额对比；DigitalOcean 没有配额' ;;
+	'this month'\''s data out against the plan; DigitalOcean and Huawei Cloud have none here') REPLY='本月出站流量与套餐配额对比；DigitalOcean 和华为云在这里没有配额' ;;
 	'A static IP?') REPLY='静态 IP？' ;;
 	'these providers keep the address across a stop and start') REPLY='这些云服务商在停止和启动之后保留地址' ;;
 	'only the newest finished one is kept; the provider charges for them') REPLY='只保留最新完成的那一份；云服务商对快照收费' ;;
@@ -9659,9 +10599,9 @@ tui_zh() {
 	'what would go and what would stay; nothing is deleted') REPLY='会删除什么、保留什么；什么都不会删除' ;;
 	'with what Delete the server… needs, which the usual policy leaves out') REPLY='加上“删除这台服务器…”所需的权限；通常的策略里没有' ;;
 	'in the browser') REPLY='在浏览器中' ;;
-	'On Hetzner, DigitalOcean or Vultr? (as it is: on none of them)') REPLY='在 Hetzner、DigitalOcean 或 Vultr 上吗？（保持不变：都不在）' ;;
+	'On which other cloud? (as it is: on none of them)') REPLY='在哪个其他云上？（保持不变：都不在）' ;;
 	'The provider'\''s id for it, when it is on one (vpn-sync cloud list shows them). Empty: none') REPLY='云服务商给它的 ID，如果它在其中一家上（vpn-sync cloud list 会列出）。留空：没有' ;;
-	'On Hetzner, DigitalOcean or Vultr? none: on none of them') REPLY='在 Hetzner、DigitalOcean 或 Vultr 上吗？none：都不在' ;;
+	'On which other cloud? none: on none of them') REPLY='在哪个其他云上？none：都不在' ;;
 	'The provider'\''s id for it (vpn-sync cloud list shows them). Empty: as it is') REPLY='云服务商给它的 ID（vpn-sync cloud list 会列出）。留空：保持不变' ;;
 	'for new addresses, start and stop, the firewall, snapshots') REPLY='用于新地址、启动和停止、防火墙、快照' ;;
 	'Countries') REPLY='国家和地区' ;;
@@ -9889,7 +10829,7 @@ tui_zh() {
 	'keys only, for networks that block the first') REPLY='只允许密钥登录，用于封锁第一个端口的网络' ;;
 	'No second SSH port') REPLY='不要第二个 SSH 端口' ;;
 	'Allow every VPN port in the provider'\''s firewall') REPLY='在云服务商的防火墙中放行所有 VPN 端口' ;;
-	'Lightsail, Hetzner, DigitalOcean or Vultr') REPLY='Lightsail、Hetzner、DigitalOcean 或 Vultr' ;;
+	'at whichever cloud the server is on') REPLY='服务器所在的那个云' ;;
 	'The provider'\''s firewall') REPLY='云服务商的防火墙' ;;
 	'The new port, 1-65535') REPLY='新端口，1-65535' ;;
 	'And its protocol:') REPLY='以及它的协议：' ;;
@@ -10220,13 +11160,13 @@ tui_zh() {
 	'Its top speed in Mbit/s. Empty: none') REPLY='它的最高速度，单位 Mbit/s。留空：不限' ;;
 	'What to call it. Empty: nothing') REPLY='叫它什么。留空：不叫什么' ;;
 	'Make a server') REPLY='创建云服务器' ;;
-	'at Hetzner, DigitalOcean, Vultr or Lightsail: regions, sizes with their prices, and the server itself') REPLY='在 Hetzner、DigitalOcean、Vultr 或 Lightsail：地区、带价格的规格，以及服务器本身' ;;
+	'at a cloud provider: regions, sizes with their prices, and the server itself') REPLY='在云服务商那里：地区、带价格的规格，以及服务器本身' ;;
 	'It costs money: the plan and its monthly price are shown first, and you are asked before anything is made.') REPLY='这要花钱：先显示方案和每月价格，创建之前会先征求你的同意。' ;;
 	'Regions…') REPLY='地区…' ;;
 	'the regions a provider has') REPLY='云服务商有哪些地区' ;;
 	'Sizes and prices…') REPLY='规格和价格…' ;;
 	'what each size costs a month, as the provider says') REPLY='每种规格每月多少钱，按云服务商给出的价格' ;;
-	'Only those of one region? Empty: all of them') REPLY='只看某个地区的？留空：全部' ;;
+	'Only those of one region? Empty: all of them (Tencent and Alibaba need one)') REPLY='只看某个地区的？留空：全部（腾讯云和阿里云必须填一个）' ;;
 	'Make a server…') REPLY='创建服务器…' ;;
 	'a billed server with a new key, added here when it is there; the plan and its price come first') REPLY='一台要付费的服务器，用一把新密钥，创建好后加到这里；先显示方案和价格' ;;
 	'At which provider?') REPLY='在哪家云服务商创建？' ;;

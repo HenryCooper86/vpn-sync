@@ -105,7 +105,127 @@ CURL = '''#!/bin/sh
 for a in "$@"; do printf "%s\\t" "$a" >> "$FAKE/curl.log"; done; echo >> "$FAKE/curl.log"
 case "$*" in *api.github.com/repos/HenryCooper86/vpn-sync/releases/latest*) [ -f "$FAKE/latest.json" ] && exec cat "$FAKE/latest.json" ;; esac
 case "$*" in *https://api.hetzner.cloud/*|*https://api.digitalocean.com/*|*https://api.vultr.com/*) exec /usr/bin/python3 -I "${0%/*}/cloudapi" "$@" ;; esac
+case "$*" in *.tencentcloudapi.com/*|*.aliyuncs.com/*|*.myhuaweicloud.com/*) exec /usr/bin/python3 -I "${0%/*}/keyedapi" "$@" ;; esac
 exit 44
+'''
+# The APIs of Tencent Cloud, Alibaba Cloud and Huawei Cloud, whose requests are signed with a key pair. Answers from
+# $FAKE/keyed.json, by "provider Action" (or "provider Action region"; Huawei's action is its method and path, as
+# "GET /v1/{project}/cloudservers/ID", the project's id written {project}, and a path that ends in * stands for all that
+# begin so; its region is the one in the host's name, or the host's first word when it has none: iam, bss, bss-intl):
+# what the action answers (Tencent's goes inside its "Response"),
+# {"error": {"Code", "Message"}, "status": N}, {"lost": true}, or a list of them (one a call, the last from then on); an
+# action with no answer is refused as unknown.
+# Each call goes in keyed.log as [provider, region, action, parameters, key id]. The signature is worked out again here,
+# from what arrived and the test's secret: one that differs, a secret that reached curl at all, or a request of another
+# shape than the provider takes is noted in cloud.bad, which every test checks is empty at its end.
+KEYED = r'''
+import hashlib, hmac, json, os, re, sys, urllib.parse
+d, a = os.environ["FAKE"], sys.argv[1:]
+KEYS = __KEYS__
+cfg = sys.stdin.read()
+heads = {k.lower(): v.strip() for k, v in re.findall(r'header = "([^:"]+):([^"]*)"', cfg)}
+body, url, w, method = "", None, None, "GET"
+i = 0
+while i < len(a):
+    if a[i] == "-X": method = a[i + 1]; i += 1
+    elif a[i] in ("--data-binary", "--data", "-d"): body = a[i + 1]; i += 1
+    elif a[i] == "-w": w = a[i + 1]; i += 1
+    elif a[i] in ("-m", "-H", "-K", "--connect-timeout"): i += 1
+    elif a[i].startswith("https://"): url = a[i]
+    i += 1
+u = urllib.parse.urlparse(url)
+provider = "tencent" if u.netloc.endswith(".tencentcloudapi.com") else "huawei" if u.netloc.endswith(".myhuaweicloud.com") else "alibaba"
+kid, secret = KEYS[provider]
+sha = lambda s: hashlib.sha256(s.encode()).hexdigest()
+mac = lambda k, s: hmac.new(k, s.encode(), hashlib.sha256).digest()
+bad = []
+auth = heads.get("authorization", "")
+try:
+    assert method == "POST" or provider == "huawei", "not a POST"
+    assert not any(s in " ".join(a) + cfg for _, s in KEYS.values()), "the secret reached curl"
+    assert "Credential" not in " ".join(a) and "Signature" not in " ".join(a), "the signature is in the arguments"
+    if provider == "huawei":
+        m = re.fullmatch(r"(ecs|vpc|iam)\.([a-z0-9-]+)\.myhuaweicloud\.com", u.netloc)
+        assert m or u.netloc in ("iam.myhuaweicloud.com", "bss-intl.myhuaweicloud.com", "bss.myhuaweicloud.com"), "address"
+        region = m.group(2) if m else u.netloc.split(".")[0]
+        assert method in ("GET", "POST", "PUT", "DELETE") and (body == "" or method in ("POST", "PUT")), "method"
+        assert heads.get("content-type") == "application/json", "content type"
+        pairs = urllib.parse.parse_qsl(u.query, keep_blank_values=True)
+        enc = lambda s: urllib.parse.quote(s, safe="~")
+        query = "&".join("%s=%s" % (enc(k), enc(v)) for k, v in sorted(pairs))
+        assert query == u.query, "the query isn't sorted and encoded as it is signed"
+        pm = re.match(r"/v[0-9.]+/([0-9a-f]{32})/", u.path)
+        assert heads.get("x-project-id") == (pm.group(1) if pm else None), "a project in the path and not in X-Project-Id, or the other way round"
+        signed = {k: v for k, v in heads.items() if k in ("content-type", "x-sdk-date", "x-project-id")}; signed["host"] = u.netloc
+        names = ";".join(sorted(signed))
+        canon = "%s\n%s\n%s\n%s\n%s\n%s" % (method, u.path if u.path.endswith("/") else u.path + "/", query, "".join("%s:%s\n" % (k, signed[k]) for k in sorted(signed)), names, sha(body))
+        sig = hmac.new(secret.encode(), ("SDK-HMAC-SHA256\n%s\n%s" % (heads["x-sdk-date"], sha(canon))).encode(), hashlib.sha256).hexdigest()
+        action = "%s %s" % (method, u.path.replace(pm.group(1), "{project}") if pm else u.path)
+        params = json.loads(body) if body else dict(pairs)
+        assert auth == "SDK-HMAC-SHA256 Access=%s, SignedHeaders=%s, Signature=%s" % (kid, names, sig), "signature"
+    elif provider == "tencent":
+        action, region = heads.get("x-tc-action", ""), heads.get("x-tc-region", "")
+        params = json.loads(body)
+        assert u.netloc == "lighthouse.tencentcloudapi.com" and u.path == "/" and not u.query, "address"
+        assert heads.get("x-tc-version") == "2020-03-24" and heads.get("content-type") == "application/json; charset=utf-8", "version, content type"
+        ts = int(heads["x-tc-timestamp"]); day = __import__("time").strftime("%Y-%m-%d", __import__("time").gmtime(ts))
+        canon = "POST\n/\n\ncontent-type:application/json; charset=utf-8\nhost:%s\n\ncontent-type;host\n%s" % (u.netloc, sha(body))
+        key = mac(mac(mac(("TC3" + secret).encode(), day), "lighthouse"), "tc3_request")
+        sig = hmac.new(key, ("TC3-HMAC-SHA256\n%d\n%s/lighthouse/tc3_request\n%s" % (ts, day, sha(canon))).encode(), hashlib.sha256).hexdigest()
+        assert auth == "TC3-HMAC-SHA256 Credential=%s/%s/lighthouse/tc3_request, SignedHeaders=content-type;host, Signature=%s" % (kid, day, sig), "signature"
+    else:
+        action = heads.get("x-acs-action", "")
+        pairs = urllib.parse.parse_qsl(u.query, keep_blank_values=True)
+        params = {k: (json.loads(v) if v[:1] in "[{" else v) for k, v in pairs}
+        region = params.get("RegionId", "")
+        assert re.fullmatch(r"swas\.[a-z0-9-]+\.aliyuncs\.com", u.netloc) and u.path == "/", "address"
+        assert body == "" and heads.get("content-type") == "", "a body, or a Content-Type that isn't signed"
+        assert not region or u.netloc == "swas.%s.aliyuncs.com" % region, "RegionIdNotMatchHost"
+        assert heads.get("x-acs-version") == "2020-06-01" and heads.get("x-acs-content-sha256") == sha(""), "version, body hash"
+        signed = {k: v for k, v in heads.items() if k.startswith("x-acs-")}; signed["host"] = u.netloc
+        enc = lambda s: urllib.parse.quote(s, safe="-_.~")
+        query = "&".join("%s=%s" % (enc(k), enc(v)) for k, v in sorted(pairs))
+        assert query == u.query, "the parameters aren't sorted and encoded as they are signed"
+        names = ";".join(sorted(signed))
+        canon = "POST\n/\n%s\n%s\n%s\n%s" % (query, "".join("%s:%s\n" % (k, signed[k]) for k in sorted(signed)), names, sha(""))
+        sig = hmac.new(secret.encode(), ("ACS3-HMAC-SHA256\n" + sha(canon)).encode(), hashlib.sha256).hexdigest()
+        assert auth == "ACS3-HMAC-SHA256 Credential=%s,SignedHeaders=%s,Signature=%s" % (kid, names, sig), "signature"
+except (AssertionError, ValueError, KeyError) as e:
+    bad.append(str(e) or type(e).__name__)
+    action, region, params = heads.get("x-tc-action") or heads.get("x-acs-action") or "%s %s" % (method, u.path), "", None
+seen = re.search(r"(?:Credential|Access)=([A-Za-z0-9]+)", auth)
+with open(d + "/keyed.log", "a") as f: f.write(json.dumps([provider, region, action, params, seen.group(1) if seen else None]) + "\n")
+def out(status, doc):
+    if provider == "tencent": doc, status = {"Response": dict(doc, RequestId="req-1")}, 200
+    elif provider == "alibaba": doc = dict(doc, RequestId="req-1")
+    if not (provider == "huawei" and status == 204): sys.stdout.write(json.dumps(doc))
+    if w: sys.stdout.write("\n%d" % status)
+    sys.exit(0)
+def fail(code, msg, status=400):
+    if provider == "huawei": out(status, {"error": {"code": code, "message": msg}} if code.startswith("Ecs.") else {"error_code": code, "error_msg": msg})
+    out(status, {"Error": {"Code": code, "Message": msg}} if provider == "tencent" else {"Code": code, "Message": msg})
+if bad:
+    if "signature" in bad[0] and seen and seen.group(1) != kid:      # (another key than the test's: the provider's own refusal)
+        if provider == "huawei": fail("APIGW.0301", "Incorrect IAM authentication information: ak not exist", 401)
+        fail("AuthFailure.SecretIdNotFound" if provider == "tencent" else "InvalidAccessKeyId.NotFound", "the key isn't one of theirs", 404)
+    with open(d + "/cloud.bad", "a") as f: f.write("%s %s: %s\n" % (provider, action, bad[0]))
+    if provider == "huawei": fail("APIGW.0301", "the stand-in refused it: %s" % bad[0], 401)
+    fail("AuthFailure.SignatureFailure" if provider == "tencent" else "SignatureDoesNotMatch", "the stand-in refused it: %s" % bad[0])
+answers = json.load(open(d + "/keyed.json")) if os.path.exists(d + "/keyed.json") else {}
+key = "%s %s %s" % (provider, action, region)
+if key not in answers: key = "%s %s" % (provider, action)
+if key not in answers:      # (a path that ends in *: the longest that fits)
+    stars = sorted((k for k in answers if k.endswith("*") and key.startswith(k[:-1])), key=len)
+    if stars: key = stars[-1]
+ans = answers.get(key)
+if isinstance(ans, list):
+    n = d + "/seq-" + re.sub(r"\W", "_", key); k = int(open(n).read()) if os.path.exists(n) else 0
+    open(n, "w").write(str(k + 1)); ans = ans[min(k, len(ans) - 1)]
+if isinstance(ans, dict) and ans.get("lost"): sys.exit(28)
+if ans is None: fail("InvalidAction", "the stand-in has no answer for %s" % action, 404 if provider == "huawei" else 400)
+if isinstance(ans, dict) and "error" in ans: fail(ans["error"]["Code"], ans["error"].get("Message", ""), ans.get("status", 400))
+if isinstance(ans, dict) and set(ans) == {"status"}: out(ans["status"], {})
+out(200, ans)
 '''
 # The APIs of Hetzner, DigitalOcean and Vultr: answers from $FAKE/cloud.json, by "METHOD /path?query" (or "METHOD /path"): a JSON
 # document (200), {"status": N, "body": …}, {"lost": true} (curl gives up: no answer), or a list of them (one a call, and the last from
@@ -199,6 +319,10 @@ if not (isinstance(ans, dict) and "status" in ans): ans = {"status": 200, "body"
 if ans.get("body") is not None: sys.stdout.write(json.dumps(ans["body"]))
 if w: sys.stdout.write("\n%d" % ans["status"])
 '''
+# The key pairs the tests save for Tencent Cloud and Alibaba Cloud (an id and a secret, as theirs look), which KEYED checks signatures with
+KEYS = {"tencent": ("TKID" + "T3stK3y1" * 4, "tcS3cret" + "Ab12" * 6), "alibaba": ("ALID5t" + "Zz09Yy18" * 2 + "Qq", "alS3cret" + "Cd34" * 5 + "Ef"),
+        "huawei": ("HW4K" + "T3STK3Y1" * 2, "hwS3cret" + "Gh56" * 8)}
+KEYED = KEYED.replace("__KEYS__", repr(KEYS))
 # (saved choices, in $FAKE/defaults.json; what it prints is what the real one prints)
 DEFAULTS = '''#!/usr/bin/python3 -I
 import json, os, sys
@@ -229,6 +353,7 @@ KEYCHAIN = '''#!/bin/bash
 export LC_ALL=C
 if [ "$1" = -i ]; then      # a line on stdin, as vpn-sync sends a secret: never in the arguments
 	read -r line; [[ $line =~ -s\ ([^ ]+) ]] || exit 1; s=${BASH_REMATCH[1]}
+	if [[ $line =~ -a\ ([^ ]+) ]]; then printf '%s' "${BASH_REMATCH[1]}" > "$FAKE/keychain-$s.account"; fi
 	if [[ $line =~ -X\ ([0-9a-f]+)$ ]]; then printf '%s' "${BASH_REMATCH[1]}" | xxd -r -p > "$FAKE/keychain-$s"
 	elif [[ $line =~ -w\ ([^ ]+)$ ]]; then printf '%s' "${BASH_REMATCH[1]}" > "$FAKE/keychain-$s"; else exit 1; fi
 	exit 0
@@ -236,7 +361,9 @@ fi
 s=""; w=0; g=0; what="$1"
 while [ $# -gt 0 ]; do case "$1" in -s) s="$2"; shift ;; -w) w=1 ;; -g) g=1 ;; esac; shift; done
 [ -f "$FAKE/keychain-$s" ] || exit 44
-[ "$what" != delete-generic-password ] || { rm "$FAKE/keychain-$s"; exit 0; }
+[ "$what" != delete-generic-password ] || { rm -f "$FAKE/keychain-$s" "$FAKE/keychain-$s.account"; exit 0; }
+# (an item's account, as the real one prints its attributes; a test that put only the secret there has "token")
+[ $w = 1 ] || [ $g = 1 ] || { printf '    "acct"<blob>="%s"\n' "$(cat "$FAKE/keychain-$s.account" 2>/dev/null || echo token)"; exit 0; }
 p=$(cat "$FAKE/keychain-$s"); plain=1
 case "$p" in *[!\\ -~]*|*\\"*|*\\\\*) plain=0 ;; esac
 hex=$(printf '%s' "$p" | xxd -p | tr -d '\\n')
@@ -276,7 +403,7 @@ esac
 
 
 def setUpModule():
-    for n, text in (("ssh", SSH), ("aws", AWS), ("ssh-keyscan", KEYSCAN), ("security", KEYCHAIN), ("curl", CURL), ("open", OPENER), ("pbcopy", PBCOPY), ("launchctl", NOTED), ("osascript", NOTED), ("defaults", DEFAULTS), ("cloudapi", CLOUD), ("secret-tool", SECRET_TOOL), ("xclip", PBCOPY), ("wl-copy", '#!/bin/sh\ncat > "$FAKE/clip.wl"\n'), ("xdg-open", OPENER), ("adb", ADB), ("notify-send", NOTED), ("systemctl", SYSTEMCTL)):
+    for n, text in (("ssh", SSH), ("aws", AWS), ("ssh-keyscan", KEYSCAN), ("security", KEYCHAIN), ("curl", CURL), ("open", OPENER), ("pbcopy", PBCOPY), ("launchctl", NOTED), ("osascript", NOTED), ("defaults", DEFAULTS), ("cloudapi", CLOUD), ("keyedapi", KEYED), ("secret-tool", SECRET_TOOL), ("xclip", PBCOPY), ("wl-copy", '#!/bin/sh\ncat > "$FAKE/clip.wl"\n'), ("xdg-open", OPENER), ("adb", ADB), ("notify-send", NOTED), ("systemctl", SYSTEMCTL)):
         p = os.path.join(FAKE, n)
         with open(p, "w") as f: f.write(text)
         os.chmod(p, 0o755)
@@ -795,12 +922,12 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
                                (("ports", "set", "tokyo", ""), ["openvpn", "reality", "wireguard"]), (("ports", "set", "tokyo", "openvpn", ""), []), (("ports", "set", "tokyo", "openvpn", "443", ""), ["--yes", "tcp", "udp"]),
                                (("ports", "fallback", "tokyo", "on", ""), ["--yes", "tcp", "udp"]), (("aws", "stop", ""), ["home", "tokyo"]), (("aws", "set", ""), []),
                                (("cloud", ""), ["allowance", "console", "create", "delete", "firewall", "ip", "list", "policy", "regions", "restart", "sizes", "snapshot", "snapshots", "start", "state", "static-ip", "stop", "token"]),
-                               (("cloud", "create", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]), (("cloud", "create", "hetzner", "x", ""), ["--dry-run", "--install", "--json", "--region", "--size", "--yes"]),
+                               (("cloud", "create", ""), ["alibaba", "digitalocean", "hetzner", "huawei", "lightsail", "tencent", "vultr"]), (("cloud", "create", "hetzner", "x", ""), ["--dry-run", "--install", "--json", "--region", "--size", "--yes"]),
                                (("cloud", "sizes", "vultr", ""), ["--json", "--region"]), (("overview", ""), ["--json", "--no-allowance", "--no-reach", "home", "tokyo"]), (("best", ""), ["--json", "home", "tokyo"]), (("guest-pass", "tokyo", ""), ["--cap", "--days", "--json", "--label", "--limit"]),
-                               (("cloud", "regions", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]),
-                               (("cloud", "token", ""), ["remove", "set", "status"]), (("cloud", "token", "set", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]),
-                               (("cloud", "list", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]), (("cloud", "stop", ""), ["home", "tokyo"]), (("cloud", "stop", "tokyo", ""), []),
-                               (("server", "edit", "tokyo", "--provider", ""), ["digitalocean", "hetzner", "none", "vultr"]),
+                               (("cloud", "regions", ""), ["alibaba", "digitalocean", "hetzner", "huawei", "lightsail", "tencent", "vultr"]),
+                               (("cloud", "token", ""), ["remove", "set", "status"]), (("cloud", "token", "set", ""), ["alibaba", "digitalocean", "hetzner", "huawei", "lightsail", "tencent", "vultr"]),
+                               (("cloud", "list", ""), ["alibaba", "digitalocean", "hetzner", "huawei", "lightsail", "tencent", "vultr"]), (("cloud", "stop", ""), ["home", "tokyo"]), (("cloud", "stop", "tokyo", ""), []),
+                               (("server", "edit", "tokyo", "--provider", ""), ["alibaba", "digitalocean", "hetzner", "huawei", "none", "tencent", "vultr"]),
                                (("sub", "tokyo", "push", "phone", ""), ["home", "tokyo"]), (("service", "tokyo", "all", ""), ["restart", "start", "status", "stop"]),
                                (("--ip", ""), []), (("help", ""), []), (("completion", ""), ["bash", "install", "zsh"]),
                                # (--yes wherever a command may change a provider's firewall that guards other servers too)
@@ -1930,7 +2057,7 @@ class Cloud(CLI_):
         self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-hetzner"), tok); self.assertIn("Hetzner takes it", out)
         self.assertEqual(self.asked(), ["GET /servers?per_page=1"]); self.assertTokenSafe("hetzner", out)
         rc, out = self.run_cli("cloud", "token", "status"); self.assertEqual(rc, 0, out)
-        self.assertEqual([l for l in out.splitlines() if l.startswith("TOKEN")], ["TOKEN\tlightsail\taws-cli", "TOKEN\thetzner\tsaved", "TOKEN\tdigitalocean\tnone", "TOKEN\tvultr\tnone"])
+        self.assertEqual([l for l in out.splitlines() if l.startswith("TOKEN")], ["TOKEN\tlightsail\taws-cli", "TOKEN\thetzner\tsaved", "TOKEN\tdigitalocean\tnone", "TOKEN\tvultr\tnone", "TOKEN\ttencent\tnone", "TOKEN\talibaba\tnone", "TOKEN\thuawei\tnone"])
         self.assertNotIn(tok, out)
         rc, out = self.run_cli("cloud", "token", "remove", "hetzner"); self.assertEqual(rc, 0, out); self.assertFalse(os.path.exists(self.fake + "/keychain-vpn-sync-hetzner"))
         rc, out = self.run_cli("cloud", "token", "remove", "hetzner"); self.assertEqual(rc, 0, out); self.assertIn("no Hetzner token saved", out)
@@ -2654,6 +2781,608 @@ def hzs(sid=4242, ip="203.0.113.50", status="initializing"):
 def dos(ip=None, status="new", did=777):
     return {"droplet": {"id": did, "name": "newbox", "status": status, "tags": [], "region": {"slug": "sgp1"},
                         "networks": {"v4": [{"ip_address": ip, "type": "public"}] if ip else []}}}
+
+
+TID, AID = "lhins-abc12345", "ace0706b2ac4454d984295a94213a0b1"       # a Lighthouse instance's id, a Simple Application Server's
+HID, HPROJ, HSG = "72a270de-665a-4f46-8d64-24ad6edccdd2", "0a1b2c3d" * 4, "b88fdd7e-fe03-4e3f-ab64-1e5e1f8de0d9"       # Huawei: an ECS server, a region's project, a security group
+
+
+def hw(status="ACTIVE", ip="203.0.113.7", flexus=True, **more):
+    """a Huawei Cloud server (a Flexus L instance's, unless flexus is False), as ECS has it"""
+    nets = [{"version": "4", "addr": "172.31.0.9", "OS-EXT-IPS:type": "fixed"}] + ([{"version": "4", "addr": ip, "OS-EXT-IPS:type": "floating"}] if ip else [])
+    return dict({"id": HID, "name": "tokyo-1", "status": status, "addresses": {"vpc-1": nets}, "security_groups": [{"id": HSG, "name": "sg-default-smb"}],
+                 "OS-EXT-AZ:availability_zone": "ap-southeast-3a", "OS-EXT-STS:task_state": None, "key_name": None,
+                 "metadata": {"charging_mode": "1", "lockSource": "hcss", "lockSourceId": "65dea8d23005da564c78d9d2", "lockScene": "OTHER_SVC_LOCK=changeos,resize,delete"} if flexus else {"charging_mode": "0"}}, **more)
+
+
+def hwrule(proto, ports, note="", prefix="0.0.0.0/0", n=1, **more):
+    """a rule of a Huawei security group, as VPC lists it"""
+    return dict({"id": "%08d-0000-4000-8000-000000000000" % n, "security_group_id": HSG, "direction": "ingress", "protocol": proto, "ethertype": "IPv6" if ":" in str(prefix) else "IPv4",
+                 "multiport": ports, "remote_ip_prefix": prefix, "remote_group_id": None, "action": "allow", "priority": 1, "description": note, "enabled": True}, **more)
+
+
+def tc(state="RUNNING", ip="203.0.113.7", **more):
+    """a Tencent Lighthouse instance, as DescribeInstances has it"""
+    return dict({"InstanceId": TID, "InstanceName": "tokyo-1", "InstanceState": state, "PublicAddresses": [ip] if ip else None, "PrivateAddresses": ["10.0.4.9"],
+                 "Zone": "ap-singapore-1", "BundleId": "bundle2022_gen_02", "InstanceChargeType": "PREPAID", "ExpiredTime": "2027-01-21T04:00:00Z", "LatestOperationState": "SUCCESS"}, **more)
+
+
+def al(status="Running", ip="203.0.113.7", **more):
+    """an Alibaba Simple Application Server, as ListInstances has it"""
+    return dict({"InstanceId": AID, "InstanceName": "tokyo-1", "Status": status, "PublicIpAddress": ip, "InnerIpAddress": "172.16.0.9", "RegionId": "ap-southeast-1",
+                 "PlanId": "swas.s2.c2m1s40b3t04", "ChargeType": "PrePaid", "ExpiredTime": "2027-01-21T04:00:00Z", "BusinessStatus": "Normal"}, **more)
+
+
+class Keyed(CLI_):
+    """Tencent Cloud and Alibaba Cloud: a key pair, signed requests, a region to each server. Stand-ins (KEYED), never the real ones"""
+    PIDS = {"tencent": "ap-singapore:" + TID, "alibaba": "ap-southeast-1:" + AID}
+
+    def on(self, provider, name="tokyo", key=True, extra=""):
+        self.server(name, extra="PROVIDER=%s\nPROVIDER_ID=%s\n%s" % (provider, self.PIDS[provider], extra))
+        if key: self.put(self.fake + "/keychain-vpn-sync-" + provider, KEYS[provider][1]); self.put(self.fake + "/keychain-vpn-sync-%s.account" % provider, KEYS[provider][0])
+
+    def api(self, answers):
+        self.put(self.fake + "/keyed.json", json.dumps(answers)); self.put(self.fake + "/keyed.log", "")
+        for f in os.listdir(self.fake):
+            if f.startswith("seq-"): os.remove(self.fake + "/" + f)
+
+    def calls(self, action=None):
+        out = [json.loads(l) for l in self.log("keyed")]
+        return [c for c in out if action is None or c[2] == action]
+
+    def asked(self):
+        return [c[2] for c in self.calls()]
+
+    def assertKeySafe(self, provider, out=""):
+        """signed with the saved key each time; its secret nowhere in curl's arguments nor in what was printed (KEYED checks what curl was told)"""
+        self.assertTrue(self.calls()); self.assertEqual({c[4] for c in self.calls()}, {KEYS[provider][0]})
+        self.assertNotIn(KEYS[provider][1], "".join(self.log("curl")) + out)
+
+    # ---- the signatures, against the providers' own published examples
+
+    def sign(self, provider, host, region, action, req, key, at, nonce="", edit=None, more=()):
+        src = re.search(r"^KEYED_SIGN_PY='\n(.*?)^'$", self.get(CLI), re.M | re.S).group(1)
+        if edit: self.assertIn(edit[0], src); src = src.replace(*edit)
+        r = subprocess.run(["/usr/bin/python3", "-I", "-c", src, provider, host, region, action, req, *more], input="%s\n%s\n" % key, capture_output=True, text=True,
+                           env=dict(os.environ, VPNSYNC_SIGN_AT=str(at), VPNSYNC_SIGN_NONCE=nonce))
+        self.assertEqual(r.returncode, 0, r.stderr); return r.stdout
+
+    def test_the_signatures_are_the_ones_the_providers_publish(self):
+        # Tencent Cloud's signature v3 page: its example request and time (the page's own key isn't written here, as GitHub's secret scanning takes it for a real one: its published signature (72e4…5168) was reproduced with it, and this is the same request's with a key of ours)
+        # (the example's body is signed as it is written there, spaces and all; ours is written without them)
+        body = '{"Limit": 1, "Filters": [{"Values": ["\\u672a\\u547d\\u540d"], "Name": "instance-name"}]}'
+        out = self.sign("tencent", "cvm.tencentcloudapi.com", "ap-guangzhou", "DescribeInstances", body, ("VPNSYNCTESTKEYID0000000001", "TestSecretKey0000000000000000000001"), 1551113065,
+                        edit=('body = json.dumps(json.loads(req or "{}"), separators=(",", ":"))', "body = req"))
+        self.assertIn('header = "Authorization: TC3-HMAC-SHA256 Credential=VPNSYNCTESTKEYID0000000001/2019-02-25/cvm/tc3_request, SignedHeaders=content-type;host, '
+                      'Signature=8d299437e29f0f85bf51e77173304d2d90c89560c5cc0b19635547364fc4cab0"', out)
+        self.assertEqual(out.splitlines()[:2], ["https://cvm.tencentcloudapi.com/", body]); self.assertIn('header = "X-TC-Timestamp: 1551113065"', out)
+        # Alibaba Cloud's V3 signature page: RunInstances of ECS at 2023-10-26T10:22:32Z
+        out = self.sign("alibaba", "ecs.cn-shanghai.aliyuncs.com", "cn-shanghai", "RunInstances", '{"RegionId":"cn-shanghai","ImageId":"win2019_1809_x64_dtc_zh-cn_40G_alibase_20230811.vhd"}',
+                        ("YourAccessKeyId", "YourAccessKeySecret"), 1698315752, "3156853299f313e23d1673dc12e1703d", edit=('"x-acs-version": "2020-06-01"', '"x-acs-version": "2014-05-26"'))
+        self.assertIn('header = "Authorization: ACS3-HMAC-SHA256 Credential=YourAccessKeyId,SignedHeaders=host;x-acs-action;x-acs-content-sha256;x-acs-date;x-acs-signature-nonce;x-acs-version,'
+                      'Signature=06563a9e1b43f5dfe96b81484da74bceab24a1d853912eee15083a6f0f3283c0"', out)
+        self.assertEqual(out.splitlines()[:2], ["https://ecs.cn-shanghai.aliyuncs.com/?ImageId=win2019_1809_x64_dtc_zh-cn_40G_alibase_20230811.vhd&RegionId=cn-shanghai", ""])
+        # neither key is in what the signer prints
+        self.assertNotIn("TestSecretKey0000000000000000000001", out); self.assertNotIn("YourAccessKeySecret", out)
+
+    # ---- the key
+
+    def test_a_key_is_an_id_and_a_secret_and_is_tried_before_it_is_saved(self):
+        for p, label in (("tencent", "Tencent Cloud"), ("alibaba", "Alibaba Cloud")):
+            self.api({"tencent DescribeRegions": {"TotalCount": 1, "RegionSet": [{"Region": "ap-singapore", "RegionName": "Singapore", "RegionState": "AVAILABLE"}]},
+                      "alibaba ListRegions": {"Regions": [{"RegionId": "ap-southeast-1", "LocalName": "Singapore", "RegionEndpoint": "swas.ap-southeast-1.aliyuncs.com"}]}})
+            rc, out = self.run_cli("cloud", "token", "status", p); self.assertEqual((rc, out.splitlines()[0]), (0, "TOKEN\t%s\tnone" % p))
+            for bad in ("", KEYS[p][0] + "\n", "short\n" + KEYS[p][1] + "\n", KEYS[p][0] + "\nwith spaces in it and \"quotes\"\n"):
+                rc, out = self.run_cli("cloud", "token", "set", p, stdin=bad); self.assertEqual(rc, 1, out); self.assertIn("doesn't look like a %s key" % label, out)
+            self.assertEqual(self.calls(), [])
+            rc, out = self.run_cli("cloud", "token", "set", p, stdin="%s\n%s\n" % KEYS[p]); self.assertEqual(rc, 0, out); self.assertIn("saved the %s key" % label, out); self.assertIn("takes it", out)
+            self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-" + p), KEYS[p][1]); self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-%s.account" % p), KEYS[p][0])
+            self.assertKeySafe(p, out)
+            rc, out = self.run_cli("cloud", "token", "status", p); self.assertEqual(out.splitlines()[0], "TOKEN\t%s\tsaved" % p)
+            # another key, which the provider doesn't know: nothing is saved, and the one saved before stays
+            rc, out = self.run_cli("cloud", "token", "set", p, stdin="%s\n%s\n" % (KEYS[p][0][:-4] + "Wr0n", KEYS[p][1])); self.assertEqual(rc, 1, out)
+            self.assertIn("%s refused the key" % label, out); self.assertIn("nothing was saved; the key saved before stays", out)
+            self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-%s.account" % p), KEYS[p][0])
+            rc, out = self.run_cli("cloud", "token", "remove", p); self.assertEqual(rc, 0, out); self.assertIn("removed the %s key" % label, out)
+            self.assertFalse(os.path.exists(self.fake + "/keychain-vpn-sync-" + p))
+
+    # ---- a server's settings, its state, stop and start
+
+    def test_a_server_there_is_its_region_and_its_id(self):
+        self.server("tokyo")
+        for p, word in (("tencent", "Lighthouse"), ("alibaba", "Simple Application Server")):
+            for bad in (self.PIDS[p].split(":")[1], "Not-A-Region:" + self.PIDS[p].split(":")[1], self.PIDS[p].split(":")[0] + ":42", "42"):
+                rc, out = self.run_cli("server", "edit", "tokyo", "--provider", p, "--provider-id", bad); self.assertEqual(rc, 1, out); self.assertIn(word, out)
+            rc, out = self.run_cli("server", "edit", "tokyo", "--provider", p, "--provider-id", self.PIDS[p]); self.assertEqual(rc, 0, out)
+            self.assertIn("PROVIDER=%s\nPROVIDER_ID=%s\n" % (p, self.PIDS[p]), self.get(self.conf + "/tokyo.conf"))
+            rc, out = self.run_cli("server", "list", "--json"); self.assertEqual(rc, 0, out); one = json.loads(out)["servers"][0]; self.assertEqual((one["provider"], one["provider_id"]), (p, self.PIDS[p]))
+
+    def test_state_stop_and_start(self):
+        for p, one, stop, start, stopped in (("tencent", {"tencent DescribeInstances": {"TotalCount": 1, "InstanceSet": [tc()]}}, "StopInstances", "StartInstances", {"TotalCount": 1, "InstanceSet": [tc("STOPPED")]}),
+                                             ("alibaba", {"alibaba ListInstances": {"TotalCount": 1, "Instances": [al()]}}, "StopInstance", "StartInstance", {"TotalCount": 1, "Instances": [al("Stopped")]})):
+            self.on(p); self.api(dict(one, **{"%s %s" % (p, stop): {}, "%s %s" % (p, start): {}}))
+            rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("STATE=running\nIP=203.0.113.7\nSTATIC_IP=yes\n", out)
+            region, iid = self.PIDS[p].split(":")
+            self.assertEqual([c[1] for c in self.calls()], [region]); self.assertKeySafe(p, out)
+            want = {"InstanceIds": [iid]} if p == "tencent" else {"RegionId": region, "InstanceIds": [iid]}
+            self.assertEqual(self.calls()[0][3], want)
+            rc, out = self.run_cli("cloud", "stop", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("REQUESTED=stop", out)
+            self.assertEqual(self.calls(stop)[0][3], {"InstanceIds": [iid]} if p == "tencent" else {"RegionId": region, "InstanceId": iid})
+            self.api({list(one)[0]: stopped, "%s %s" % (p, start): {}})
+            rc, out = self.run_cli("cloud", "start", "tokyo", "--keep-ports"); self.assertEqual(rc, 0, out); self.assertIn("REQUESTED=start", out); self.assertIn("STATE=stopped", out)
+            self.assertEqual(self.asked(), [start, list(one)[0].split()[1]])
+            # no such instance there; a key that may not; a wrong key
+            for answer, text in (({"TotalCount": 0}, "not found"), ({"error": {"Code": "UnauthorizedOperation.NoPermission" if p == "tencent" else "Forbidden.RAM", "Message": "no"}, "status": 403}, "the key isn't allowed to do this"),
+                                 ({"error": {"Code": "AuthFailure.SecretIdNotFound" if p == "tencent" else "InvalidAccessKeyId.NotFound", "Message": "no such key"}, "status": 404}, "refused the key")):
+                self.api({list(one)[0]: answer})
+                rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual(rc, 1, out); self.assertIn(text, out); self.assertNotIn(KEYS[p][1], out)
+            os.remove(self.conf + "/tokyo.conf")
+
+
+class KeyedMore(Keyed):
+    """the firewall, snapshots, the data allowance, the list and delete, at Tencent Cloud and Alibaba Cloud"""
+    test_the_signatures_are_the_ones_the_providers_publish = test_a_key_is_an_id_and_a_secret_and_is_tried_before_it_is_saved = None
+    test_a_server_there_is_its_region_and_its_id = test_state_stop_and_start = None
+    ports_moves = Cloud.ports_moves
+    ONE = {"tencent": {"tencent DescribeInstances": {"TotalCount": 1, "InstanceSet": [tc()]}}, "alibaba": {"alibaba ListInstances": {"TotalCount": 1, "Instances": [al(CreationTime="2026-03-09T04:00:00Z")]}}}
+
+    @staticmethod
+    def rules(p, *them):
+        """a firewall's rules as the provider lists them: (protocol, port, description[, from])"""
+        if p == "tencent":
+            return {"TotalCount": len(them), "FirewallVersion": 3, "FirewallRuleSet": [
+                {"Protocol": r[0], "Port": r[1], "CidrBlock": r[3] if len(r) > 3 else "0.0.0.0/0", "Action": "ACCEPT", "FirewallRuleDescription": r[2], "AppType": "Custom"} for r in them]}
+        return {"TotalCount": len(them), "FirewallRules": [
+            {"RuleId": "%032x" % (i + 1), "RuleProtocol": r[0], "Port": r[1].replace("-", "/"), "SourceCidrIp": r[3] if len(r) > 3 else "0.0.0.0/0", "Policy": "accept", "Remark": r[2], "InstanceId": AID} for i, r in enumerate(them)]}
+
+    def test_a_port_change_opens_the_new_one_and_closes_only_its_own_rule(self):
+        for p, lst, add, rm, label in (("tencent", "DescribeFirewallRules", "CreateFirewallRules", "DeleteFirewallRules", "Tencent Cloud"), ("alibaba", "ListFirewallRules", "CreateFirewallRules", "DeleteFirewallRule", "Alibaba Cloud")):
+            region, iid = self.PIDS[p].split(":")
+            self.on(p); self.ports_moves()
+            self.api(dict(self.ONE[p], **{"%s %s" % (p, lst): self.rules(p, ("TCP", "22", ""), ("TCP", "443", "web"), ("UDP", "51820", "VPN Sync: WireGuard")), "%s %s" % (p, add): {}, "%s %s" % (p, rm): {}}))
+            rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+            self.assertIn("%s firewall: opened UDP 51999" % label, out); self.assertIn("%s firewall: closed UDP 51820" % label, out)
+            added, gone = self.calls(add)[0][3], self.calls(rm)[0][3]
+            if p == "tencent":
+                self.assertEqual(added, {"InstanceId": iid, "FirewallRules": [{"Protocol": "UDP", "Port": "51999", "CidrBlock": "0.0.0.0/0", "Action": "ACCEPT", "FirewallRuleDescription": "VPN Sync: WireGuard"}]})
+                self.assertEqual(gone, {"InstanceId": iid, "FirewallRules": [{"Protocol": "UDP", "Port": "51820", "CidrBlock": "0.0.0.0/0", "Action": "ACCEPT", "FirewallRuleDescription": "VPN Sync: WireGuard"}]})
+            else:
+                self.assertEqual(added, {"RegionId": region, "InstanceId": iid, "FirewallRules": [{"RuleProtocol": "UDP", "Port": "51999", "SourceCidrIp": "0.0.0.0/0", "Remark": "VPN Sync: WireGuard"}]})
+                self.assertEqual(gone, {"RegionId": region, "InstanceId": iid, "RuleId": "%032x" % 3})
+            self.assertKeySafe(p, out)
+            # a rule someone else made for the old port is left, and one for the new port is enough as it is; a rule for
+            # every port (Tencent's ALL, Alibaba's 1/65535) covers the new one too
+            for there in ((("UDP", "51820", "mine"), ("UDP", "51999", "")), (("UDP", "51820", "mine"), ("ALL" if p == "tencent" else "TCP+UDP", "ALL" if p == "tencent" else "1-65535", "everything"))):
+                self.ports_moves(); self.api(dict(self.ONE[p], **{"%s %s" % (p, lst): self.rules(p, ("TCP", "22", ""), *there)}))
+                rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+                self.assertEqual(self.calls(add) + self.calls(rm), []); self.assertIn("UDP 51999 is already allowed", out); self.assertIn("UDP 51820 is allowed by a rule VPN Sync didn't add; left as it is", out)
+            # one that lets only some addresses in is the owner's choice
+            self.ports_moves(); self.api(dict(self.ONE[p], **{"%s %s" % (p, lst): self.rules(p, ("TCP", "22", ""), ("UDP", "51999", "office", "198.51.100.0/24"))}))
+            rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out); self.assertEqual(self.calls(add), []); self.assertIn("198.51.100.0/24", out)
+            if p == "tencent":
+                # a rule for IPv6 only (no CidrBlock, an Ipv6CidrBlock) doesn't let IPv4 in: the port is still opened
+                six = self.rules(p, ("TCP", "22", ""), ("UDP", "51999", "six")); six["FirewallRuleSet"][1].pop("CidrBlock"); six["FirewallRuleSet"][1]["Ipv6CidrBlock"] = "::/0"
+                self.ports_moves(); self.api(dict(self.ONE[p], **{"%s %s" % (p, lst): six, "%s %s" % (p, add): {}}))
+                rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out); self.assertEqual(len(self.calls(add)), 1, out); self.assertIn("Tencent Cloud firewall: opened UDP 51999", out)
+            os.remove(self.conf + "/tokyo.conf")
+
+    def test_snapshots_keep_the_newest(self):
+        for p in ("tencent", "alibaba"):
+            region, iid = self.PIDS[p].split(":"); tag = iid if p == "tencent" else iid[:8]
+            names = ["vpnsync-%s-20261201-000000-ports" % tag, "vpnsync-%s-20261202-000000-install" % tag]
+            if p == "tencent":
+                snaps = {"TotalCount": 3, "SnapshotSet": [{"SnapshotId": "lhsnap-aaaa1111", "SnapshotName": names[0], "SnapshotState": "NORMAL", "CreatedTime": "2026-12-01T00:00:00Z", "DiskSize": 50},
+                                                          {"SnapshotId": "lhsnap-bbbb2222", "SnapshotName": names[1], "SnapshotState": "NORMAL", "CreatedTime": "2026-12-02T00:00:00Z", "DiskSize": 50},
+                                                          {"SnapshotId": "lhsnap-cccc3333", "SnapshotName": "by hand", "SnapshotState": "NORMAL", "CreatedTime": "2026-12-03T00:00:00Z", "DiskSize": 50}]}
+                answers = {"tencent CreateInstanceSnapshot": {"SnapshotId": "lhsnap-dddd4444"}, "tencent DescribeSnapshots": snaps, "tencent DeleteSnapshots": {}}
+                make, rm, old = "CreateInstanceSnapshot", "DeleteSnapshots", {"SnapshotIds": ["lhsnap-aaaa1111"]}
+            else:
+                snaps = {"TotalCount": 3, "Snapshots": [{"SnapshotId": "s-bp1aaaa1111aaaa", "SnapshotName": names[0], "Status": "Accomplished", "CreationTime": "2026-12-01T00:00:00Z", "InstanceId": iid},
+                                                        {"SnapshotId": "s-bp1bbbb2222bbbb", "SnapshotName": names[1], "Status": "accomplished", "CreationTime": "2026-12-02T00:00:00Z", "InstanceId": iid},
+                                                        {"SnapshotId": "s-bp1cccc3333cccc", "SnapshotName": "by-hand", "Status": "accomplished", "CreationTime": "2026-12-03T00:00:00Z", "InstanceId": iid}]}
+                answers = {"alibaba ListDisks": {"Disks": [{"DiskId": "d-bp14wq0149cpp2xy0001", "DiskType": "System", "Size": 40}]}, "alibaba CreateSnapshot": {"SnapshotId": "s-bp1dddd4444dddd"},
+                           "alibaba ListSnapshots": snaps, "alibaba DeleteSnapshot": {}}
+                make, rm, old = "CreateSnapshot", "DeleteSnapshot", {"RegionId": region, "SnapshotId": "s-bp1aaaa1111aaaa"}
+            self.on(p); self.api(answers)
+            rc, out = self.run_cli("cloud", "snapshots", "tokyo"); self.assertEqual(rc, 0, out)
+            self.assertEqual([l.split("\t")[1] for l in out.splitlines() if l.startswith("SNAPSHOT")], names[::-1]); self.assertNotIn("by", out)
+            rc, out = self.run_cli("cloud", "snapshot", "tokyo", "a-long-reason-for-it"); self.assertEqual(rc, 0, out)
+            name = self.calls(make)[0][3]["SnapshotName"]; self.assertRegex(name, r"^vpnsync-%s-\d{8}-\d{6}-a-long-rea" % tag); self.assertLessEqual(len(name), 60 if p == "tencent" else 50)
+            if p == "alibaba": self.assertEqual(self.calls(make)[0][3]["DiskId"], "d-bp14wq0149cpp2xy0001")
+            else: self.assertEqual(self.calls("DescribeSnapshots")[0][3], {"Filters": [{"Name": "instance-id", "Values": [iid]}], "Limit": 100})
+            self.assertEqual([c[3] for c in self.calls(rm)], [old]); self.assertIn("deleted the older snapshot " + names[0], out); self.assertKeySafe(p, out)
+            os.remove(self.conf + "/tokyo.conf")
+
+    def test_the_data_allowance(self):
+        G = 1024 ** 3; now = datetime.datetime.now(datetime.timezone.utc)
+        iso = lambda d: d.strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.on("tencent"); start, end = now - datetime.timedelta(days=10), now + datetime.timedelta(days=20)
+        self.api(dict(self.ONE["tencent"], **{"tencent DescribeInstancesTrafficPackages": {"TotalCount": 1, "InstanceTrafficPackageSet": [{"InstanceId": TID, "TrafficPackageSet": [
+            {"TrafficPackageId": "old", "TrafficUsed": 99 * G, "TrafficPackageTotal": 500 * G, "TrafficOverflow": 0, "StartTime": iso(start - datetime.timedelta(days=30)), "EndTime": iso(start), "Status": "NETWORK_NORMAL"},
+            {"TrafficPackageId": "now", "TrafficUsed": 30 * G, "TrafficPackageTotal": 500 * G, "TrafficPackageRemaining": 470 * G, "TrafficOverflow": 0, "StartTime": iso(start), "EndTime": iso(end), "Status": "NETWORK_NORMAL"}]}]}}))
+        rc, out = self.run_cli("cloud", "allowance", "tokyo"); self.assertEqual(rc, 0, out); kv = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
+        self.assertEqual((kv["ALLOWANCE_GB"], kv["OUT"], kv["USED"], kv["COUNTS"]), ("500", str(30 * G), str(30 * G), "out")); self.assertNotIn("OVER", kv)
+        self.assertEqual((int(kv["MONTH_START"]), int(kv["MONTH_END"])), (int(start.replace(microsecond=0).timestamp()), int(end.replace(microsecond=0).timestamp())))
+        self.assertAlmostEqual(int(kv["PROJECTED"]) / G, 90, delta=2); self.assertIn("30.0 GB of 500 GB used this month (6%)", out); self.assertIn("at Tencent Cloud only data out counts", out)
+        self.assertEqual(self.calls("DescribeInstancesTrafficPackages")[0][3], {"InstanceIds": [TID]})
+        os.remove(self.conf + "/tokyo.conf"); self.on("alibaba")
+        self.api(dict(self.ONE["alibaba"], **{"alibaba ListInstancesTrafficPackages": {"InstanceTrafficPackageUsages": [{"InstanceId": AID, "TrafficUsed": 410 * G, "TrafficPackageTotal": 400 * G, "TrafficPackageRemaining": 0, "TrafficOverflow": 10 * G}]}}))
+        rc, out = self.run_cli("cloud", "allowance", "tokyo"); self.assertEqual(rc, 0, out); kv = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
+        self.assertEqual((kv["ALLOWANCE_GB"], kv["USED"], kv["OVER"]), ("400", str(410 * G), str(10 * G))); self.assertIn("10.0 GB over the allowance already, which Alibaba Cloud bills by the GB", out)
+        # its month turns on the day of the month the server was made on (the 9th, 04:00 UTC)
+        s, e = datetime.datetime.fromtimestamp(int(kv["MONTH_START"]), datetime.timezone.utc), datetime.datetime.fromtimestamp(int(kv["MONTH_END"]), datetime.timezone.utc)
+        self.assertEqual((s.day, s.hour, e.day), (9, 4, 9)); self.assertTrue(s <= now < e); self.assertTrue(27 < (e - s).days < 32)
+        self.assertEqual(self.calls("ListInstancesTrafficPackages")[0][3], {"RegionId": "ap-southeast-1", "InstanceIds": [AID]})
+
+    def test_the_list_asks_every_region(self):
+        self.server("tokyo", extra="PROVIDER=tencent\nPROVIDER_ID=%s\n" % self.PIDS["tencent"]); self.put(self.fake + "/keychain-vpn-sync-tencent", KEYS["tencent"][1]); self.put(self.fake + "/keychain-vpn-sync-tencent.account", KEYS["tencent"][0])
+        self.api({"tencent DescribeRegions": {"TotalCount": 3, "RegionSet": [{"Region": r, "RegionName": r, "RegionState": "AVAILABLE"} for r in ("ap-singapore", "ap-tokyo", "ap-beijing")]},
+                  "tencent DescribeInstances ap-singapore": {"TotalCount": 1, "InstanceSet": [tc()]}, "tencent DescribeInstances ap-tokyo": {"TotalCount": 1, "InstanceSet": [tc(InstanceId="lhins-zzzz9999", InstanceName="other\tone", Zone="ap-tokyo-2")]},
+                  "tencent DescribeInstances ap-beijing": {"error": {"Code": "AuthFailure.InvalidRegion", "Message": "not open"}}})
+        rc, out = self.run_cli("cloud", "list", "tencent"); self.assertEqual(rc, 0, out)
+        self.assertEqual(sorted(l for l in out.splitlines() if l.startswith("SERVER")), ["SERVER\tap-singapore:lhins-abc12345\ttokyo-1\t203.0.113.7\trunning\tap-singapore-1\ttokyo",
+                                                                                      "SERVER\tap-tokyo:lhins-zzzz9999\tother one\t203.0.113.7\trunning\tap-tokyo-2\t-"])
+        self.assertEqual(sorted(c[1] for c in self.calls("DescribeInstances")), ["ap-beijing", "ap-singapore", "ap-tokyo"])
+        # no region answers: the first one's reason
+        self.api({"tencent DescribeRegions": {"TotalCount": 1, "RegionSet": [{"Region": "ap-singapore", "RegionState": "AVAILABLE"}]}, "tencent DescribeInstances": {"error": {"Code": "UnauthorizedOperation", "Message": "no"}}})
+        rc, out = self.run_cli("cloud", "list", "tencent"); self.assertEqual(rc, 1, out); self.assertIn("couldn't list Tencent Cloud's servers", out)
+        self.put(self.fake + "/keychain-vpn-sync-alibaba", KEYS["alibaba"][1]); self.put(self.fake + "/keychain-vpn-sync-alibaba.account", KEYS["alibaba"][0])
+        self.api({"alibaba ListRegions": {"Regions": [{"RegionId": "ap-southeast-1", "LocalName": "Singapore", "RegionEndpoint": "swas.ap-southeast-1.aliyuncs.com"}]}, "alibaba ListInstances": {"TotalCount": 1, "PageNumber": 1, "Instances": [al()]}})
+        rc, out = self.run_cli("cloud", "list", "alibaba"); self.assertEqual(rc, 0, out); self.assertEqual(out.strip(), "SERVER\tap-southeast-1:%s\ttokyo-1\t203.0.113.7\trunning\tap-southeast-1\t-" % AID)
+        self.assertEqual(self.calls("ListInstances")[0][3], {"RegionId": "ap-southeast-1", "PageNumber": "1", "PageSize": "100"})
+
+    def test_delete_returns_a_tencent_instance_and_terminates_it(self):
+        self.on("tencent", extra="")
+        snap = {"TotalCount": 1, "SnapshotSet": [{"SnapshotId": "lhsnap-aaaa1111", "SnapshotName": "vpnsync-%s-20261201-000000-ports" % TID, "SnapshotState": "NORMAL", "CreatedTime": "2026-12-01T00:00:00Z", "DiskSize": 50}]}
+        base = {"tencent DescribeInstances": [{"TotalCount": 1, "InstanceSet": [tc(ip="203.0.113.1")]}], "tencent DescribeSnapshots": snap,
+                "tencent DescribeInstancesReturnable": {"TotalCount": 1, "InstanceReturnableSet": [{"InstanceId": TID, "IsReturnable": True, "ReturnFailCode": 0, "ReturnFailMessage": ""}]}}
+        self.api(base)
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out)
+        for line in ("PROVIDER=tencent", "REMOTE_NAME=tokyo-1", "IP=203.0.113.1", "STATE=running", "SNAPSHOTS=1"): self.assertIn(line + "\n", out)
+        self.assertIn("returned to Tencent Cloud, which refunds the days not used by its own rules", out); self.assertNotIn("LOCAL_IP", out)
+        self.assertEqual([a for a in self.asked() if a in ("IsolateInstances", "TerminateInstances")], [])
+        rc, out = self.run_cli("cloud", "delete", "tokyo"); self.assertEqual(rc, 1, out); self.assertIn("add --confirm tokyo", out)
+        self.api(dict(base, **{"tencent DescribeInstances": [{"TotalCount": 1, "InstanceSet": [tc(ip="203.0.113.1")]}, {"TotalCount": 1, "InstanceSet": [tc("STOPPING", ip="203.0.113.1")]}, {"TotalCount": 1, "InstanceSet": [tc("SHUTDOWN", ip="203.0.113.1")]}],
+                               "tencent IsolateInstances": {}, "tencent TerminateInstances": {}, "tencent DeleteSnapshots": {}}))
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--snapshots", "--confirm", "tokyo", more={"VPNSYNC_POLL": "0"}); self.assertEqual(rc, 0, out)
+        acts = [a for a in self.asked() if a in ("IsolateInstances", "TerminateInstances", "DeleteSnapshots")]; self.assertEqual(acts, ["IsolateInstances", "TerminateInstances", "DeleteSnapshots"])
+        self.assertEqual(self.calls("IsolateInstances")[0][3], {"InstanceIds": [TID], "IsolateDataDisk": True}); self.assertEqual(self.calls("TerminateInstances")[0][3], {"InstanceIds": [TID]})
+        self.assertIn("DELETED=yes\n", out); self.assertNotIn("_LEFT", out); self.assertNotIn("RETURNED_ONLY", out); self.assertFalse(os.path.exists(self.conf + "/tokyo.conf")); self.assertKeySafe("tencent", out)
+        # one Tencent doesn't take back; a key that may not; one returned that can't be terminated yet
+        self.on("tencent"); self.api(dict(base, **{"tencent DescribeInstancesReturnable": {"InstanceReturnableSet": [{"InstanceId": TID, "IsReturnable": False, "ReturnFailCode": 2, "ReturnFailMessage": "The resource has expired"}]}}))
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 1, out); self.assertIn("doesn't take tokyo-1 back (The resource has expired)", out); self.assertNotIn("IsolateInstances", self.asked())
+        self.api(dict(base, **{"tencent IsolateInstances": {"error": {"Code": "UnauthorizedOperation.NoPermission", "Message": "no"}}}))
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 1, out); self.assertIn("DENIED=delete\n", out); self.assertIn("nothing was deleted", out); self.assertTrue(os.path.exists(self.conf + "/tokyo.conf"))
+        self.api(dict(base, **{"tencent IsolateInstances": {}, "tencent TerminateInstances": {"error": {"Code": "UnsupportedOperation.InvalidInstanceState", "Message": "not SHUTDOWN yet"}}}))
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo", more={"VPNSYNC_POLL": "0"}); self.assertEqual(rc, 0, out)
+        self.assertIn("RETURNED_ONLY=yes\n", out); self.assertIn("DELETED=yes\n", out); self.assertIn("SNAPSHOTS_LEFT=1\n", out); self.assertFalse(os.path.exists(self.conf + "/tokyo.conf"))
+
+    def test_alibaba_has_no_delete_and_says_where_it_is_done(self):
+        self.on("alibaba"); self.api(self.ONE["alibaba"])
+        for args in (("--dry-run",), ("--confirm", "tokyo")):
+            rc, out = self.run_cli("cloud", "delete", "tokyo", *args); self.assertEqual(rc, 1, out)
+            self.assertIn("UNSUPPORTED=delete\n", out); self.assertIn("Alibaba Cloud's API has no way to delete", out); self.assertIn("vpn-sync cloud console tokyo", out)
+        self.assertEqual(self.calls(), []); self.assertTrue(os.path.exists(self.conf + "/tokyo.conf"))
+
+    def test_the_policies_and_the_console(self):
+        for p, word in (("tencent", "lighthouse:DescribeInstances"), ("alibaba", "swas-open:ListInstances")):
+            rc, out = self.run_cli("cloud", "policy", p); self.assertEqual(rc, 0, out); self.assertIn(word, out)
+            json.loads(out[out.index("{"):out.rindex("}") + 1])
+        self.on("alibaba"); self.put(self.fake + "/open.log", "")
+        for currency, site in (("USD", "alibabacloud.com"), ("CNY", "aliyun.com")):
+            self.api({"alibaba ListPlans": {"Plans": [{"PlanId": "swas.s2.c2m1s40b3t04", "Currency": currency, "OriginPrice": "9"}]}})
+            rc, out = self.run_cli("cloud", "console", "tokyo"); self.assertEqual(rc, 0, out)
+            self.assertIn("https://swasnext.console.%s/servers/ap-southeast-1/%s" % (site, AID), out + "".join(self.log("open")))
+
+
+class KeyedMake(Keyed):
+    """regions, sizes and buying a server at Tencent Cloud and Alibaba Cloud (stand-ins: nothing is ever bought)"""
+    test_the_signatures_are_the_ones_the_providers_publish = test_a_key_is_an_id_and_a_secret_and_is_tried_before_it_is_saved = None
+    test_a_server_there_is_its_region_and_its_id = test_state_stop_and_start = None
+    REGIONS = {"tencent": {"TotalCount": 2, "RegionSet": [{"Region": "ap-singapore", "RegionName": "Southeast Asia (Singapore)", "RegionState": "AVAILABLE", "IsChinaMainland": False},
+                                                         {"Region": "ap-beijing", "RegionName": "North China (Beijing)", "RegionState": "AVAILABLE", "IsChinaMainland": True},
+                                                         {"Region": "ap-closed", "RegionName": "Closed", "RegionState": "UNAVAILABLE"}]},
+               "alibaba": {"Regions": [{"RegionId": "ap-southeast-1", "LocalName": "Singapore", "RegionEndpoint": "swas.ap-southeast-1.aliyuncs.com"}, {"RegionId": "cn-hongkong", "LocalName": "China (Hong Kong)"}]}}
+    BUNDLES = {"TotalCount": 3, "BundleSet": [
+        {"BundleId": "bundle2022_gen_02", "CPU": 2, "Memory": 2, "SystemDiskSize": 50, "MonthlyTraffic": 500, "InternetMaxBandwidthOut": 5, "BundleSalesState": "AVAILABLE", "SupportLinuxUnixPlatform": True, "BundleTypeDescription": "General",
+         "Price": {"InstancePrice": {"Currency": "USD", "OriginalBundlePrice": 60, "OriginalPrice": 60, "Discount": 66.23, "DiscountPrice": 39.74}}},
+        {"BundleId": "bundle2022_gen_01", "CPU": 1, "Memory": 1, "SystemDiskSize": 25, "MonthlyTraffic": 1024, "BundleSalesState": "AVAILABLE", "SupportLinuxUnixPlatform": True, "BundleTypeDescription": "General",
+         "Price": {"InstancePrice": {"Currency": "USD", "OriginalPrice": 5.0}}},
+        {"BundleId": "bundle_sold", "CPU": 1, "Memory": 1, "SystemDiskSize": 25, "MonthlyTraffic": 100, "BundleSalesState": "SOLD_OUT", "Price": {"InstancePrice": {"Currency": "USD", "OriginalPrice": 1}}}]}
+    PLANS = {"Plans": [{"PlanId": "swas.s2.c2m1s40b3t04", "Core": 2, "Memory": 1, "DiskSize": 40, "Bandwidth": 200, "Flow": 400, "Currency": "USD", "OriginPrice": "9", "SupportPlatform": "Linux,Windows"},
+                       {"PlanId": "swas.s2.c2m2s60b4t06", "Core": 2, "Memory": 2, "DiskSize": 60, "Bandwidth": 200, "Flow": 2048, "Currency": "USD", "OriginPrice": "15.5", "SupportPlatform": "Linux"},
+                       {"PlanId": "swas.win", "Core": 2, "Memory": 4, "DiskSize": 60, "Flow": 600, "Currency": "USD", "OriginPrice": "20", "SupportPlatform": "Windows"}]}
+    BLUEPRINTS = {"TotalCount": 3, "BlueprintSet": [{"BlueprintId": "lhbp-deb12abc", "OsName": "Debian 12.0 64bit", "BlueprintState": "NORMAL", "Platform": "DEBIAN"},
+                                                    {"BlueprintId": "lhbp-ubu22abc", "OsName": "Ubuntu Server 22.04 LTS 64bit", "BlueprintState": "NORMAL", "Platform": "UBUNTU"},
+                                                    {"BlueprintId": "lhbp-ubu24abc", "OsName": "Ubuntu Server 24.04 LTS 64bit", "BlueprintState": "NORMAL", "Platform": "UBUNTU"}]}
+    IMAGES = {"Images": [{"ImageId": "a" * 32, "ImageName": "Debian-12.5", "ImageType": "system", "Platform": "Linux"}, {"ImageId": "b" * 32, "ImageName": "Ubuntu-24.04", "ImageType": "system", "Platform": "Linux"}]}
+
+    def make(self, *more, **how): return CloudMake.make(self, *more, **how)
+
+    def setUp(self):
+        super().setUp()
+        for p in ("tencent", "alibaba"): self.put(self.fake + "/keychain-vpn-sync-" + p, KEYS[p][1]); self.put(self.fake + "/keychain-vpn-sync-%s.account" % p, KEYS[p][0])
+        self.pub = self.get(self.key + ".pub").split()[:2]
+        self.put(self.fake + "/keyscan.out", "203.0.113.50 %s %s\n" % tuple(self.pub))
+
+    def tencent(self, **more):
+        new = dict(InstanceId="lhins-new00001", InstanceName="newbox")
+        answers = {"tencent DescribeRegions": self.REGIONS["tencent"], "tencent DescribeBundles": self.BUNDLES, "tencent DescribeBlueprints": self.BLUEPRINTS, "tencent ImportKeyPair": {"KeyId": "lhkp-key00001"},
+                   "tencent CreateInstances": {"InstanceIdSet": ["lhins-new00001"]}, "tencent AssociateInstancesKeyPairs": {}, "tencent StartInstances": {},
+                   "tencent DescribeInstances": [{"TotalCount": 0, "InstanceSet": []}, {"TotalCount": 1, "InstanceSet": [tc("PENDING", ip=None, **new)]}, {"TotalCount": 1, "InstanceSet": [tc(ip="203.0.113.50", **new)]},
+                                                 {"TotalCount": 1, "InstanceSet": [tc("STOPPING", ip="203.0.113.50", LatestOperationState="OPERATING", **new)]}, {"TotalCount": 1, "InstanceSet": [tc("STOPPED", ip="203.0.113.50", **new)]},
+                                                 {"TotalCount": 1, "InstanceSet": [tc(ip="203.0.113.50", **new)]}]}
+        answers.update({"tencent " + k: v for k, v in more.items()}); self.api(answers)
+
+    def alibaba(self, **more):
+        new = dict(InstanceId="c" * 32, InstanceName="newbox")
+        answers = {"alibaba ListRegions": self.REGIONS["alibaba"], "alibaba ListPlans": self.PLANS, "alibaba ListImages": self.IMAGES, "alibaba ImportKeyPair": {"KeyPairName": "x"},
+                   "alibaba CreateInstances": {"InstanceIds": ["c" * 32]}, "alibaba UpdateInstanceAttribute": {}, "alibaba AttachKeyPair": {"TotalCount": 1, "FailCount": 0, "Results": [{"Success": True, "InstanceId": "c" * 32, "Code": "200"}]},
+                   "alibaba RebootInstance": {}, "alibaba ListInstances": [{"TotalCount": 0, "Instances": []}, {"TotalCount": 1, "Instances": [al("Pending", ip="", **new)]}, {"TotalCount": 1, "Instances": [al(ip="203.0.113.50", **new)]},
+                                                                           {"TotalCount": 1, "Instances": [al("Starting", ip="203.0.113.50", **new)]}, {"TotalCount": 1, "Instances": [al(ip="203.0.113.50", **new)]}]}
+        answers.update({"alibaba " + k: v for k, v in more.items()}); self.api(answers)
+
+    def test_regions_and_sizes(self):
+        self.tencent(); rc, out = self.run_cli("cloud", "regions", "tencent")
+        self.assertEqual((rc, out.splitlines()), (0, ["ap-singapore     Southeast Asia (Singapore)", "ap-beijing       North China (Beijing)"]))
+        rc, out = self.run_cli("cloud", "sizes", "tencent", "--region", "ap-singapore")
+        self.assertEqual((rc, out.splitlines()), (0, ["bundle2022_gen_01  1 vCPU, 1 GB RAM, 25 GB disk, 1 TB traffic; 5.00 USD a month (General)", "bundle2022_gen_02  2 vCPU, 2 GB RAM, 50 GB disk, 500 GB traffic; 39.74 USD a month (General)"]))
+        self.assertEqual(self.calls("DescribeBundles")[0][1], "ap-singapore")
+        rc, out = self.run_cli("cloud", "sizes", "tencent"); self.assertEqual(rc, 1); self.assertIn("which region?", out)
+        self.alibaba(); rc, out = self.run_cli("cloud", "regions", "alibaba"); self.assertEqual(out.splitlines(), ["ap-southeast-1   Singapore", "cn-hongkong      China (Hong Kong)"])
+        rc, out = self.run_cli("cloud", "sizes", "alibaba", "--region", "ap-southeast-1")
+        self.assertEqual((rc, out.splitlines()), (0, ["swas.s2.c2m1s40b3t04 2 vCPU, 1 GB RAM, 40 GB disk, 400 GB traffic; 9.00 USD a month", "swas.s2.c2m2s60b4t06 2 vCPU, 2 GB RAM, 60 GB disk, 2 TB traffic; 15.50 USD a month"]))
+        self.assertEqual(self.calls("ListPlans")[0][1:4], ["ap-southeast-1", "ListPlans", {"RegionId": "ap-southeast-1"}]); self.assertKeySafe("alibaba", out)
+
+    def test_a_dry_run_shows_the_month_that_would_be_paid_and_buys_nothing(self):
+        for p, region, size, price in (("tencent", "ap-singapore", "bundle2022_gen_02", "39.74 USD"), ("alibaba", "ap-southeast-1", "swas.s2.c2m1s40b3t04", "9.00 USD")):
+            getattr(self, p)(); rc, out = self.make("--dry-run", provider=p, region=region, size=size, yes=False); self.assertEqual(rc, 0, out)
+            self.assertIn("A month of it is paid at once", out); self.assertIn("  Price      %s a month" % price, out); self.assertIn("paid now, for the first month", out); self.assertIn("a new RSA key", out); self.assertIn("dry run: nothing was made", out)
+            self.assertEqual([a for a in self.asked() if a in ("CreateInstances", "ImportKeyPair")], []); self.assertEqual(os.listdir(self.conf + "/keys") if os.path.isdir(self.conf + "/keys") else [], [])
+            # nobody to ask, and no --yes: nothing is bought
+            getattr(self, p)(); rc, out = self.make(provider=p, region=region, size=size, yes=False); self.assertEqual(rc, 1, out); self.assertIn("nobody can be asked", out); self.assertNotIn("CreateInstances", self.asked())
+        # a size or a region that isn't there, and no Ubuntu 24.04 image: nothing is bought
+        self.tencent(); rc, out = self.make(provider="tencent", region="ap-singapore", size="bundle_sold"); self.assertEqual(rc, 1); self.assertIn("isn't a size of Tencent Cloud that can be made in ap-singapore", out)
+        rc, out = self.make(provider="tencent", region="ap-nowhere", size="bundle2022_gen_02"); self.assertEqual(rc, 1); self.assertIn("isn't a region of Tencent Cloud", out)
+        self.tencent(DescribeBlueprints={"TotalCount": 1, "BlueprintSet": self.BLUEPRINTS["BlueprintSet"][:2]}); rc, out = self.make(provider="tencent", region="ap-singapore", size="bundle2022_gen_02")
+        self.assertEqual(rc, 1); self.assertIn("Tencent Cloud lists no Ubuntu 24.04 image in ap-singapore: nothing was made", out); self.assertNotIn("CreateInstances", self.asked())
+
+    def test_tencent_buys_it_binds_the_key_and_starts_it_again(self):
+        self.tencent(); rc, out = self.make(provider="tencent", region="ap-singapore", size="bundle2022_gen_02"); self.assertEqual(rc, 0, out)
+        made = self.calls("CreateInstances"); self.assertEqual(len(made), 1); body = made[0][3]; token = body.pop("ClientToken")
+        self.assertEqual(body, {"BundleId": "bundle2022_gen_02", "BlueprintId": "lhbp-ubu24abc", "InstanceName": "newbox", "InstanceCount": 1, "InstanceChargePrepaid": {"Period": 1, "RenewFlag": "NOTIFY_AND_MANUAL_RENEW"}})
+        self.assertRegex(token, r"^vpnsync-newbox-\d+$"); self.assertEqual(made[0][1], "ap-singapore")
+        key = self.calls("ImportKeyPair")[0][3]; self.assertRegex(key["KeyName"], r"^vs_\d{10}_newbox$"); self.assertLessEqual(len(key["KeyName"]), 25); self.assertTrue(key["PublicKey"].startswith("ssh-rsa "))
+        self.assertEqual(self.calls("AssociateInstancesKeyPairs")[0][3], {"InstanceIds": ["lhins-new00001"], "KeyIds": ["lhkp-key00001"]})
+        acts = [a for a in self.asked() if a in ("ImportKeyPair", "CreateInstances", "AssociateInstancesKeyPairs", "StartInstances")]
+        self.assertEqual(acts, ["ImportKeyPair", "CreateInstances", "AssociateInstancesKeyPairs", "StartInstances"])       # (the key first: one Tencent doesn't take is known before anything is paid)
+        conf = self.get(self.conf + "/newbox.conf"); self.assertIn("PROVIDER=tencent\nPROVIDER_ID=ap-singapore:lhins-new00001\n", conf); self.assertIn("SSH_USER=ubuntu\n", conf); self.assertIn("HOST=203.0.113.50\n", conf)
+        self.assertIn("bought: the instance newbox at Tencent Cloud (id ap-singapore:lhins-new00001) in ap-singapore, paid for a month", out); self.assertKeySafe("tencent", out)
+        # a long name with a - in it: the key's name stays one Tencent takes
+        self.tencent(); rc, out = self.make(provider="tencent", name="my-very-long-server-name", region="ap-singapore", size="bundle2022_gen_02", extra={"VPNSYNC_CREATE_TRIES": "0"})
+        self.assertRegex(self.calls("ImportKeyPair")[0][3]["KeyName"], r"^vs_\d{10}_my_very_lon$")
+
+    def test_alibaba_buys_it_names_it_binds_the_key_and_restarts_it(self):
+        self.alibaba(); rc, out = self.make(provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04"); self.assertEqual(rc, 0, out)
+        made = self.calls("CreateInstances"); self.assertEqual(len(made), 1); body = made[0][3]; token = body.pop("ClientToken"); self.assertRegex(token, r"^vpnsync-newbox-\d+$")
+        self.assertEqual(body, {"RegionId": "ap-southeast-1", "ImageId": "b" * 32, "PlanId": "swas.s2.c2m1s40b3t04", "Period": "1", "AutoRenew": "false", "Amount": "1"})
+        key = self.calls("ImportKeyPair")[0][3]; self.assertRegex(key["KeyPairName"], r"^vpnsync-newbox-\d+$"); self.assertTrue(key["PublicKeyBody"].startswith("ssh-rsa "))
+        self.assertEqual(self.calls("UpdateInstanceAttribute")[0][3], {"RegionId": "ap-southeast-1", "InstanceId": "c" * 32, "InstanceName": "newbox"})
+        self.assertEqual(self.calls("AttachKeyPair")[0][3], {"RegionId": "ap-southeast-1", "InstanceIds.1": "c" * 32, "KeyPairName": key["KeyPairName"]})
+        acts = [a for a in self.asked() if a in ("ImportKeyPair", "CreateInstances", "UpdateInstanceAttribute", "AttachKeyPair", "RebootInstance")]
+        self.assertEqual(acts, ["ImportKeyPair", "CreateInstances", "UpdateInstanceAttribute", "AttachKeyPair", "RebootInstance"])
+        conf = self.get(self.conf + "/newbox.conf"); self.assertIn("PROVIDER=alibaba\nPROVIDER_ID=ap-southeast-1:%s\n" % ("c" * 32), conf); self.assertIn("SSH_USER=root\n", conf); self.assertKeySafe("alibaba", out)
+
+    def test_a_refusal_buys_nothing_and_a_failure_afterwards_says_what_exists(self):
+        # no money, a key that may not, a key Tencent doesn't take: nothing exists, and the key made here is gone again
+        for answer, words in (({"CreateInstances": {"error": {"Code": "FailedOperation.InsufficientBalance", "Message": "Insufficient account balance"}}}, "Tencent Cloud refused: FailedOperation.InsufficientBalance: Insufficient account balance. Nothing was made"),
+                              ({"CreateInstances": {"error": {"Code": "UnauthorizedOperation.NoPermission", "Message": "no"}}}, "the key isn't allowed to do this"),
+                              ({"ImportKeyPair": {"error": {"Code": "InvalidParameterValue.KeyPairPublicKeyMalformed", "Message": "bad key"}}}, "KeyPairPublicKeyMalformed: bad key. Nothing was made")):
+            self.tencent(**answer); rc, out = self.make(provider="tencent", region="ap-singapore", size="bundle2022_gen_02"); self.assertEqual(rc, 1, out); self.assertIn(words, out)
+            self.assertEqual([f for f in os.listdir(self.conf + "/keys") if f.startswith("newbox-")], []); self.assertFalse(os.path.exists(self.conf + "/newbox.conf")); self.assertEqual(len(self.calls("CreateInstances")), 0 if "ImportKeyPair" in answer else 1)
+        self.alibaba(CreateInstances={"error": {"Code": "PaymentFailed", "Message": "Payment failed, possibly insufficient balance."}, "status": 403}); rc, out = self.make(provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04")
+        self.assertEqual(rc, 1, out); self.assertIn("Alibaba Cloud refused: PaymentFailed", out); self.assertIn("no instance was made", out)
+        # bought, but the key couldn't be bound: it exists, is paid for, and that is said with what to do
+        self.tencent(AssociateInstancesKeyPairs={"error": {"Code": "UnsupportedOperation.InvalidInstanceState", "Message": "wrong state"}}); rc, out = self.make(provider="tencent", region="ap-singapore", size="bundle2022_gen_02")
+        self.assertEqual(rc, 1, out); self.assertIn("the SSH key couldn't be bound to newbox", out); self.assertIn("the instance newbox (id ap-singapore:lhins-new00001) in ap-singapore, address 203.0.113.50", out)
+        self.assertIn("newbox doesn't have that key yet, so nothing can log in to it: bind the key to it in Tencent Cloud's console", out); self.assertFalse(os.path.exists(self.conf + "/newbox.conf"))
+        self.assertEqual(len([f for f in os.listdir(self.conf + "/keys") if f.startswith("newbox-") and f.endswith(".pem")]), 1)
+        # a name Tencent already has there: nothing is asked for
+        self.tencent(DescribeInstances={"TotalCount": 1, "InstanceSet": [tc(InstanceName="NewBox")]}); rc, out = self.make(provider="tencent", region="ap-singapore", size="bundle2022_gen_02")
+        self.assertEqual(rc, 1, out); self.assertIn("Tencent Cloud already has an instance called newbox", out); self.assertNotIn("CreateInstances", self.asked())
+
+    def test_a_failure_that_may_have_gone_through_is_never_called_nothing_made(self):
+        keys = lambda: [f for f in os.listdir(self.conf + "/keys") if f.startswith("newbox-") and f.endswith(".pem")]
+        new, none = dict(InstanceId="c" * 32, InstanceName=""), {"TotalCount": 0, "Instances": []}
+        # Alibaba fails at the request that buys (a 500): it is asked which servers it has, and the one that wasn't there before is the one bought
+        fault = {"error": {"Code": "InternalError", "Message": "The request processing has failed due to some unknown error."}, "status": 500}
+        self.alibaba(CreateInstances=fault, ListInstances=[none, {"TotalCount": 2, "Instances": [al(), al("Pending", ip="", **new)]}, {"TotalCount": 2, "Instances": [al(), al(ip="203.0.113.50", **new)]},
+                                                         {"TotalCount": 1, "Instances": [al("Starting", ip="203.0.113.50", **new)]}, {"TotalCount": 1, "Instances": [al(ip="203.0.113.50", **new)]}])
+        rc, out = self.make(provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04"); self.assertEqual(rc, 1, out)       # (the first list had no server at all, so two are new: it can't tell which)
+        self.assertIn("shows more than one new server in ap-southeast-1", out); self.assertNotIn("Nothing was made", out); self.assertEqual(len(keys()), 1); self.assertEqual(len(self.calls("CreateInstances")), 1)
+        for f in keys(): os.remove(self.conf + "/keys/" + f); os.remove(self.conf + "/keys/" + f + ".pub")
+        one = {"TotalCount": 1, "Instances": [al()]}
+        self.alibaba(CreateInstances=fault, ListInstances=[one, {"TotalCount": 2, "Instances": [al(), al("Pending", ip="", **new)]}, {"TotalCount": 1, "Instances": [al(ip="203.0.113.50", **new)]},
+                                                         {"TotalCount": 1, "Instances": [al("Starting", ip="203.0.113.50", **new)]}, {"TotalCount": 1, "Instances": [al(ip="203.0.113.50", **new)]}])
+        rc, out = self.make(provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04"); self.assertEqual(rc, 0, out)
+        self.assertIn("asking Alibaba Cloud whether it has a new one in ap-southeast-1", out); self.assertIn("Alibaba Cloud has it: it was made, though its answer didn't say so", out)
+        self.assertIn("PROVIDER_ID=ap-southeast-1:%s\n" % ("c" * 32), self.get(self.conf + "/newbox.conf")); self.assertEqual(len(self.calls("CreateInstances")), 1)
+        os.remove(self.conf + "/newbox.conf")
+        for f in keys(): os.remove(self.conf + "/keys/" + f); os.remove(self.conf + "/keys/" + f + ".pub")
+        # and when it shows none: it may still be being made, the key made here is kept, and --json says it may exist
+        self.alibaba(CreateInstances=fault, ListInstances=one); rc, out = self.make("--json", provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04"); self.assertEqual(rc, 1, out)
+        doc = json.loads(out[out.index("{"):]); self.assertEqual((doc["created"], doc["may_exist"], doc["added_to_vpn_sync"]), (False, True, False)); self.assertIn("it may still be being made", doc["error"]); self.assertEqual(len(keys()), 1)
+        for f in keys(): os.remove(self.conf + "/keys/" + f); os.remove(self.conf + "/keys/" + f + ".pub")
+        # an answer nobody understands is the same; a refusal with a reason (a 4xx) is still nothing made
+        self.alibaba(CreateInstances={"error": {"Code": "ServiceUnavailable", "Message": "busy"}, "status": 503}, ListInstances=one); rc, out = self.make(provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04")
+        self.assertEqual(rc, 1, out); self.assertNotIn("Nothing was made", out); self.assertEqual(len(keys()), 1)
+        for f in keys(): os.remove(self.conf + "/keys/" + f); os.remove(self.conf + "/keys/" + f + ".pub")
+        self.alibaba(CreateInstances={"error": {"Code": "InvalidPlanId.Malformed", "Message": "no such plan"}, "status": 400}, ListInstances=one); rc, out = self.make(provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04")
+        self.assertEqual(rc, 1, out); self.assertIn("Alibaba Cloud refused: InvalidPlanId.Malformed: no such plan. Nothing was made", out); self.assertEqual(keys(), []); self.assertEqual(self.asked().count("ListInstances"), 1)
+        # Tencent's status is always 200: a code that isn't known for a refusal is asked about by the server's name
+        for code, refusal in (("InternalError", False), ("FailedOperation.RequestError", False), ("InvalidParameterValue.BundleIdMalformed", True), ("ResourcesSoldOut.ZonesHasNoBundleConfigs", True), ("LimitExceeded.InstanceQuotaLimitExceeded", True)):
+            self.tencent(CreateInstances={"error": {"Code": code, "Message": "x"}}, DescribeInstances={"TotalCount": 0, "InstanceSet": []}); rc, out = self.make(provider="tencent", region="ap-singapore", size="bundle2022_gen_02")
+            self.assertEqual(rc, 1, out); self.assertEqual("Nothing was made" in out, refusal, code); self.assertEqual(len(keys()), 0 if refusal else 1, code); self.assertEqual(self.asked().count("DescribeInstances"), 1 if refusal else 4, code)
+            for f in keys(): os.remove(self.conf + "/keys/" + f); os.remove(self.conf + "/keys/" + f + ".pub")
+        self.tencent(CreateInstances={"error": {"Code": "InternalError", "Message": "x"}}); rc, out = self.make(provider="tencent", region="ap-singapore", size="bundle2022_gen_02", extra={"VPNSYNC_CREATE_TRIES": "0"})
+        self.assertIn("Tencent Cloud has it: it was made, though its answer didn't say so", out); self.assertIn("id ap-singapore:lhins-new00001", out)
+
+    def test_alibaba_buys_no_second_server_while_an_earlier_try_may_have_bought_one(self):
+        ago = lambda m: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=m)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        size = dict(provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04")
+        # a server made ten minutes ago that isn't one here (the earlier try's has no name yet): nothing is bought
+        self.alibaba(ListInstances={"TotalCount": 1, "Instances": [al(InstanceId="d" * 32, InstanceName="", CreationTime=ago(10))]}); rc, out = self.make(**size); self.assertEqual(rc, 1, out)
+        self.assertRegex(out, r"has a server in ap-southeast-1 that was made (10|11) minutes ago and isn't one of the servers here \(id ap-southeast-1:d{32}\): an earlier try may have bought it, so nothing was bought now")
+        self.assertEqual([a for a in self.asked() if a in ("CreateInstances", "ImportKeyPair")], []); self.assertEqual([f for f in os.listdir(self.conf + "/keys") if f.startswith("newbox-")], [])
+        # one that is a server here, an old one, and one that doesn't say when it was made don't stop it
+        self.server("other", extra="PROVIDER=alibaba\nPROVIDER_ID=ap-southeast-1:%s\n" % ("d" * 32))
+        for inst in (al(InstanceId="d" * 32, InstanceName="", CreationTime=ago(10)), al(InstanceId="e" * 32, InstanceName="old", CreationTime=ago(90)), al(InstanceId="e" * 32, InstanceName="old")):
+            self.alibaba(ListInstances={"TotalCount": 1, "Instances": [inst]}); rc, out = self.make("--dry-run", **size); self.assertEqual(rc, 0, out); self.assertIn("dry run: nothing was made", out)
+        # and a name it already has there
+        self.alibaba(ListInstances={"TotalCount": 1, "Instances": [al(InstanceId="e" * 32, InstanceName="NewBox")]}); rc, out = self.make(**size); self.assertEqual(rc, 1, out)
+        self.assertIn("Alibaba Cloud already has an instance called newbox (id ap-southeast-1:%s)" % ("e" * 32), out); self.assertNotIn("CreateInstances", self.asked())
+
+    def test_no_price_is_never_bought_unasked(self):
+        plans = {"Plans": [dict(self.PLANS["Plans"][0], OriginPrice=None)]}; plans["Plans"][0].pop("OriginPrice")
+        self.alibaba(ListPlans=plans); rc, out = self.make(provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04"); self.assertEqual(rc, 1, out)
+        self.assertIn("Alibaba Cloud gives no price for swas.s2.c2m1s40b3t04, and a month of it would be paid at once: nothing was bought", out); self.assertEqual([a for a in self.asked() if a in ("CreateInstances", "ImportKeyPair")], [])
+        self.alibaba(ListPlans=plans); rc, out = self.make("--dry-run", provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04"); self.assertEqual(rc, 0, out); self.assertIn("Price      Alibaba Cloud gives none", out)
+
+    def test_the_key_counts_as_bound_only_once_the_restart_was_seen(self):
+        new = dict(InstanceId="c" * 32, InstanceName="newbox"); run = {"TotalCount": 1, "Instances": [al(ip="203.0.113.50", **new)]}
+        # after the restart was asked for Alibaba still shows it running, twice: that isn't taken for "running again"
+        self.alibaba(ListInstances=[{"TotalCount": 0, "Instances": []}, run, run, run, {"TotalCount": 1, "Instances": [al("Stopping", ip="203.0.113.50", **new)]}, run])
+        rc, out = self.make(provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04", extra={"VPNSYNC_CREATE_TRIES": "30"}); self.assertEqual(rc, 0, out)
+        # (four looks until it runs again, where the first used to be enough; and one more when the server is added)
+        calls = self.asked(); self.assertEqual(calls[calls.index("RebootInstance") + 1:].count("ListInstances"), 5, calls)
+
+    def test_the_policies_name_every_request_that_is_made(self):
+        src = self.get(CLI)
+        for p, service in (("tencent", "lighthouse"), ("alibaba", "swas-open")):
+            rc, out = self.run_cli("cloud", "policy", p); self.assertEqual(rc, 0, out)
+            used = set(re.findall(r'keyed_call %s "?\$[A-Za-z_{}%%\[\]-]+"? ([A-Z][A-Za-z]+)' % p, src)) | set(re.findall(r'%s:(?:one)?\) out=\$\(keyed_call %s "\$region" ([A-Z][A-Za-z]+)' % (p, p), src)) | {"CreateInstances"}
+            self.assertGreater(len(used), 14, used)
+            for action in sorted(used): self.assertIn('"%s:%s"' % (service, action), out, "%s: the policy doesn't allow %s" % (p, action))
+
+
+class KeyedHuawei(Keyed):
+    """Huawei Cloud: its servers are ECS's, their firewall a security group of VPC's, a region is a project of the account, and a
+    Flexus L instance is given back through its billing. Stand-ins, never the real ones"""
+    test_the_signatures_are_the_ones_the_providers_publish = test_a_key_is_an_id_and_a_secret_and_is_tried_before_it_is_saved = None
+    test_a_server_there_is_its_region_and_its_id = test_state_stop_and_start = None
+    PIDS = dict(Keyed.PIDS, huawei="ap-southeast-3:" + HID)
+    ports_moves = Cloud.ports_moves
+    PROJECTS = {"projects": [{"id": HPROJ, "name": "ap-southeast-3", "enabled": True, "domain_id": "d" * 32}, {"id": "f" * 32, "name": "MOS", "enabled": True}]}
+    ONE, ACT, RULES, ALL = "huawei GET /v1/{project}/cloudservers/" + HID, "huawei POST /v1/{project}/cloudservers/action", "huawei GET /v3/{project}/vpc/security-group-rules", "huawei GET /v1/{project}/cloudservers/detail"
+    ADD, RM, BACK = "huawei POST /v3/{project}/vpc/security-group-rules", "huawei DELETE /v3/{project}/vpc/security-group-rules/*", "huawei POST /v2/orders/subscriptions/resources/unsubscribe"
+
+    def hw(self, answers=None, **more):
+        self.api(dict({"huawei GET /v3/projects": self.PROJECTS, self.ONE: {"server": hw(**more)}}, **(answers or {})))
+
+    def did(self, action):
+        return [c for c in self.calls() if c[2] == action.split(" ", 1)[1] or (action.endswith("*") and c[2].startswith(action.split(" ", 1)[1][:-1]))]
+
+    def test_the_signature_is_the_one_huaweis_own_signer_makes(self):
+        # the request of Huawei's signing page (its key is masked there, so the signature is the one its own SDK's signer gives for a test key)
+        at = int(datetime.datetime(2019, 11, 15, 3, 36, 55, tzinfo=datetime.timezone.utc).timestamp()); key = ("TESTACCESSKEY00000001", "TestSecretKey0000000000000000000000000001")
+        project = "77b6a44cba5143ab91d13ab9a8ff44fd"
+        out = self.sign("huawei", "service.region.example.com", "", "GET", "", key, at, more=("/v1/%s/vpcs?marker=13551d6b-755d-4757-b956-536f674975c0&limit=2" % project, ""))
+        self.assertIn('header = "Authorization: SDK-HMAC-SHA256 Access=TESTACCESSKEY00000001, SignedHeaders=content-type;host;x-sdk-date, Signature=9be3940e2133eaac13dec84ebe15fd05d2c264c32241635d9095e888b6d4f894"', out)
+        self.assertEqual(out.splitlines()[:2], ["https://service.region.example.com/v1/%s/vpcs?limit=2&marker=13551d6b-755d-4757-b956-536f674975c0" % project, ""]); self.assertIn('header = "X-Sdk-Date: 20191115T033655Z"', out)
+        out = self.sign("huawei", "ecs.ap-southeast-3.myhuaweicloud.com", "ap-southeast-3", "POST", '{"os-stop": {"servers": [{"id": "72a270de-665a-4f46-8d64-24ad6edccdd1"}]}}', key, at,
+                        more=("/v1/%s/cloudservers/action" % project, project))
+        self.assertIn('header = "Authorization: SDK-HMAC-SHA256 Access=TESTACCESSKEY00000001, SignedHeaders=content-type;host;x-project-id;x-sdk-date, Signature=afb25f2dea860f9536ab32e0cca23ee7a37380eba6233b8fb777994008d7d254"', out)
+        self.assertIn('header = "X-Project-Id: %s"' % project, out); self.assertNotIn(key[1], out)
+
+    def test_the_key_and_the_project_of_a_region(self):
+        self.api({"huawei GET /v3/projects": self.PROJECTS})
+        rc, out = self.run_cli("cloud", "token", "set", "huawei", stdin="%s\n%s\n" % ("HW4K" + "0THERK3Y" * 2, KEYS["huawei"][1])); self.assertEqual(rc, 1, out)
+        self.assertIn("Huawei Cloud refused the key", out); self.assertIn("nothing was saved", out); self.assertFalse(os.path.exists(self.fake + "/keychain-vpn-sync-huawei"))
+        rc, out = self.run_cli("cloud", "token", "set", "huawei", stdin="%s\n%s\n" % KEYS["huawei"]); self.assertEqual(rc, 0, out); self.assertIn("saved the Huawei Cloud key", out); self.assertIn("takes it", out)
+        self.assertEqual(self.calls()[-1][:4], ["huawei", "iam", "GET /v3/projects", {}]); self.assertEqual(self.get(self.fake + "/keychain-vpn-sync-huawei.account").strip(), KEYS["huawei"][0])
+        # a server there: its region, a colon, the server's id; the region's project is asked for once and kept
+        self.server("tokyo"); rc, out = self.run_cli("server", "edit", "tokyo", "--provider", "huawei", "--provider-id", HID); self.assertEqual(rc, 1, out)
+        self.put(self.conf + "/tokyo.conf", self.get(self.conf + "/tokyo.conf") + "PROVIDER=huawei\nPROVIDER_ID=%s\n" % self.PIDS["huawei"])
+        self.hw(); rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("STATE=running\nIP=203.0.113.7\nSTATIC_IP=yes\n", out)
+        self.assertEqual([c[1:4] for c in self.calls()], [["ap-southeast-3", "GET /v3/projects", {"name": "ap-southeast-3"}], ["ap-southeast-3", "GET /v1/{project}/cloudservers/" + HID, {}]])
+        self.hw(); rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual(rc, 0, out); self.assertEqual(self.asked(), ["GET /v1/{project}/cloudservers/" + HID]); self.assertKeySafe("huawei", out)
+        self.assertEqual(self.get(self.conf + "/huawei-projects"), "%s ap-southeast-3 %s\n" % (KEYS["huawei"][0], HPROJ))
+        # an account with no project for the region; another key forgets what was kept
+        self.on("huawei", name="osaka"); self.put(self.conf + "/osaka.conf", self.get(self.conf + "/osaka.conf").replace("ap-southeast-3:", "ap-southeast-1:"))
+        self.api({"huawei GET /v3/projects": {"projects": []}}); rc, out = self.run_cli("cloud", "state", "osaka"); self.assertEqual(rc, 1, out); self.assertIn("no project for the region ap-southeast-1", out)
+        rc, out = self.run_cli("cloud", "token", "remove", "huawei"); self.assertEqual(rc, 0, out); self.assertFalse(os.path.exists(self.conf + "/huawei-projects"))
+
+    def test_state_stop_and_start_through_ecs(self):
+        self.on("huawei"); self.hw({self.ACT: {"job_id": "ff80808290c6b7b60191ef4d78411d8d"}})
+        rc, out = self.run_cli("cloud", "stop", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("REQUESTED=stop", out)
+        self.assertEqual(self.did(self.ACT)[0][3], {"os-stop": {"type": "SOFT", "servers": [{"id": HID}]}})
+        self.hw({self.ACT: {"job_id": "j"}}, status="SHUTOFF"); rc, out = self.run_cli("cloud", "start", "tokyo", "--keep-ports"); self.assertEqual(rc, 0, out); self.assertIn("STATE=stopped", out)
+        self.assertEqual(self.did(self.ACT)[0][3], {"os-start": {"servers": [{"id": HID}]}})
+        self.hw(**{"OS-EXT-STS:task_state": "powering-off"}); rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertIn("STATE=stopping\n", out)
+        self.hw(status="BUILD", ip=None); rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertIn("STATE=pending\n", out); self.assertNotIn("\nIP=", "\n" + out)
+        for answer, text in (({"error": {"Code": "Ecs.0114", "Message": "Instance could not be found"}, "status": 404}, "not found"), ({"error": {"Code": "APIGW.0302", "Message": "not allowed"}, "status": 403}, "the key isn't allowed to do this"),
+                             ({"error": {"Code": "APIGW.0301", "Message": "verify aksk signature fail"}, "status": 401}, "refused the key")):
+            self.api({"huawei GET /v3/projects": self.PROJECTS, self.ONE: answer})
+            rc, out = self.run_cli("cloud", "state", "tokyo"); self.assertEqual(rc, 1, out); self.assertIn(text, out); self.assertNotIn(KEYS["huawei"][1], out)
+
+    def test_what_huawei_doesnt_have_is_said(self):
+        self.on("huawei"); self.hw()
+        for args, word in ((("cloud", "snapshot", "tokyo"), "UNSUPPORTED=snapshots"), (("cloud", "snapshots", "tokyo"), "UNSUPPORTED=snapshots"), (("cloud", "allowance", "tokyo"), "UNSUPPORTED=allowance")):
+            rc, out = self.run_cli(*args); self.assertEqual(rc, 0, out); self.assertIn(word + "\n", out); self.assertIn("Huawei Cloud", out)
+        self.assertEqual(self.calls(), [])
+        for args, word in ((("cloud", "regions", "huawei"), "no list of its regions"), (("cloud", "sizes", "huawei", "--region", "ap-southeast-3"), "no list of its regions"),
+                           (("cloud", "create", "huawei", "newbox", "--region", "ap-southeast-3", "--size", "hf.large.1.30m.linux", "--yes"), "can't be bought from here")):
+            rc, out = self.run_cli(*args); self.assertEqual(rc, 1, out); self.assertIn(word, out)
+        self.assertEqual(self.calls(), [])
+        rc, out = self.run_cli("cloud", "policy", "huawei"); self.assertEqual(rc, 0, out); self.assertIn("vpc:securityGroupRules:create", json.loads(out[out.index("{"):out.rindex("}") + 1])["Statement"][0]["Action"])
+        self.put(self.fake + "/open.log", ""); rc, out = self.run_cli("cloud", "console", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("https://console-intl.huaweicloud.com/", out + "".join(self.log("open")))
+
+    def test_the_list_goes_by_the_accounts_projects(self):
+        self.on("huawei"); two = dict(self.PROJECTS, projects=self.PROJECTS["projects"] + [{"id": "e" * 32, "name": "ap-southeast-1", "enabled": True}, {"id": "c" * 32, "name": "cn-north-4", "enabled": False}])
+        self.api({"huawei GET /v3/projects": two, self.ALL + " ap-southeast-3": {"count": 2, "servers": [hw(), hw(id=HID[:-1] + "9", name="other", status="SHUTOFF", ip=None)]}, self.ALL + " ap-southeast-1": {"count": 0, "servers": []}})
+        rc, out = self.run_cli("cloud", "list", "huawei"); self.assertEqual(rc, 0, out)
+        self.assertEqual(sorted(l for l in out.splitlines() if l.startswith("SERVER")), ["SERVER\tap-southeast-3:%s\ttokyo-1\t203.0.113.7\trunning\tap-southeast-3a\ttokyo" % HID,
+                                                                                      "SERVER\tap-southeast-3:%s9\tother\t-\tstopped\tap-southeast-3a\t-" % HID[:-1]])
+        self.assertEqual(sorted(c[1] for c in self.calls() if c[2].endswith("/detail")), ["ap-southeast-1", "ap-southeast-3"]); self.assertKeySafe("huawei", out)
+
+    def test_the_security_group_is_its_firewall_and_one_shared_needs_a_yes(self):
+        self.on("huawei"); self.ports_moves()
+        rules = {"security_group_rules": [hwrule("tcp", "22", n=1), hwrule(None, None, "the group itself", None, n=2, remote_group_id=HSG), hwrule("udp", "51820", "VPN Sync: WireGuard", n=3),
+                                          hwrule("udp", "51820", "VPN Sync: WireGuard", "::/0", n=4), hwrule("tcp", "80,443", "web", n=5), hwrule("udp", "1-65535", "out", n=6, direction="egress")]}
+        base = {self.RULES: rules, self.ALL: {"count": 1, "servers": [hw()]}, self.ADD: {"security_group_rule": {"id": "99999999-0000-4000-8000-000000000000"}}, self.RM: {"status": 204}}
+        self.hw(base); rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+        self.assertIn("Huawei Cloud firewall: opened UDP 51999", out); self.assertIn("Huawei Cloud firewall: closed UDP 51820", out)
+        self.assertEqual([c[3] for c in self.did(self.ADD)], [{"security_group_rule": {"security_group_id": HSG, "direction": "ingress", "ethertype": "IPv4", "protocol": "udp", "multiport": "51999", "remote_ip_prefix": "0.0.0.0/0",
+                                                                                      "action": "allow", "priority": 1, "description": "VPN Sync: WireGuard"}}])
+        self.assertEqual(sorted(c[2].rsplit("/", 1)[1] for c in self.did(self.RM)), ["00000003-0000-4000-8000-000000000000", "00000004-0000-4000-8000-000000000000"])
+        self.assertEqual(self.did(self.RULES)[0][3], {"security_group_id": HSG, "limit": "2000"}); self.assertKeySafe("huawei", out)
+        # a rule someone else made stays; one from the group's own servers only doesn't open the port to anyone else
+        self.ports_moves(); self.hw(dict(base, **{self.RULES: {"security_group_rules": [hwrule("tcp", "22"), hwrule(None, None, "", None, n=2, remote_group_id=HSG), hwrule("udp", "51820", "mine", n=3)]}}))
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out)
+        self.assertIn("opened UDP 51999", out); self.assertIn("UDP 51820 is allowed by a rule VPN Sync didn't add; left as it is", out); self.assertEqual(self.did(self.RM), [])
+        # another server in the same group (every Flexus L instance of a region is): asked first
+        self.ports_moves(); self.hw(dict(base, **{self.ALL: {"count": 2, "servers": [hw(), hw(id=HID[:-1] + "9", name="seoul-1")]}}))
+        rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 3, out)
+        self.assertIn("the Huawei Cloud firewall sg-default-smb guards other servers too: seoul-1 (not on this Mac)", out); self.assertIn("FIREWALL_SHARED=%s\tsg-default-smb\tseoul-1 (not on this Mac)\n" % HSG, out)
+        self.assertEqual(self.did(self.ADD) + self.did(self.RM), [])
+
+    def test_delete_gives_a_flexus_l_instance_back_through_billing(self):
+        self.on("huawei", extra=""); self.hw({self.BACK: {"order_ids": ["CS241125191112O62"], "fail_resource_infos": []}}, ip="203.0.113.1")
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out)
+        for line in ("PROVIDER=huawei", "REMOTE_NAME=tokyo-1", "IP=203.0.113.1", "STATE=running", "SNAPSHOTS=0"): self.assertIn(line + "\n", out)
+        self.assertIn("unsubscribed from at Huawei Cloud", out); self.assertEqual(self.did(self.BACK), [])
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("DELETED=yes\n", out); self.assertFalse(os.path.exists(self.conf + "/tokyo.conf"))
+        self.assertEqual([c[1:4] for c in self.did(self.BACK)], [["bss-intl", "POST /v2/orders/subscriptions/resources/unsubscribe", {"resource_ids": ["65dea8d23005da564c78d9d2"], "unsubscribe_type": 1}]]); self.assertKeySafe("huawei", out)
+        # a key of an account on the site for mainland China: its billing is at another address, which is asked next
+        self.on("huawei"); self.hw({self.BACK + " bss-intl": {"error": {"Code": "APIGW.0301", "Message": "Incorrect IAM authentication information"}, "status": 401}, self.BACK + " bss": {"order_ids": ["CS1"]}})
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 0, out); self.assertEqual([c[1] for c in self.did(self.BACK)], ["bss-intl", "bss"])
+        # one bought a moment ago; a key that may not; a server that is no Flexus L instance
+        self.on("huawei"); self.hw({self.BACK: {"error": {"Code": "CBC.99003651", "Message": "Unsubscription not supported. An operation is being performed on the instance."}}})
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 1, out); self.assertIn("doesn't take tokyo-1 back now", out); self.assertTrue(os.path.exists(self.conf + "/tokyo.conf"))
+        self.hw({self.BACK: {"error": {"Code": "CBC.0151", "Message": "Access denied."}, "status": 403}})
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 1, out); self.assertIn("DENIED=delete\n", out); self.assertIn("nothing was deleted", out)
+        self.hw({self.BACK: {}}, flexus=False); rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 1, out)
+        self.assertIn("isn't a Flexus L instance", out); self.assertEqual(self.did(self.BACK), []); self.assertTrue(os.path.exists(self.conf + "/tokyo.conf"))
 
 
 class CloudMake(CLI_):
@@ -4960,7 +5689,7 @@ class Taken(CLI_):
               "a.action": "restart", "action": "on", "arg(ovpnPort)": "1194", "ovpnProto": "udp", "arg(wgPort)": "51821", "arg(realityPort)": "443", "fbProto": "udp", "arg(fbPort)": "1195",
               "arg(xhPort)": "8448", "siteTyped": "www.microsoft.com", "host": "www.apple.com", "curOVPNPort": "1194", "curOVPNProto": "udp", "curWGPort": "51820", "info.port": "22", "port": "22",
               "a.down": "20", "a.up": "5", "InternetHours(rules: rules).spec": "1-5 07:00-22:00", 'ServerText.clean(text) ?? ""': "Desk",
-              "name.trimmingCharacters(in: .whitespaces)": "Mine", "clean": "Back at 8", "c": "https://t.me/you", "ip": "203.0.113.9", "p.rawValue": "hetzner", "provider.rawValue": "vultr"}
+              "name.trimmingCharacters(in: .whitespaces)": "Mine", "clean": "Back at 8", "c": "https://t.me/you", "ip": "203.0.113.9", "p.rawValue": "hetzner", "provider.rawValue": "vultr", "prov.rawValue": "tencent", "r": "ap-singapore", "region": "ap-singapore", "plan": "bundle_starter_nmc_lin_med2_01"}
 
     def test_every_command_line_in_the_app(self):
         """Each list of words the Mac app's code hands to vpn-sync, with an example for what it works out."""
@@ -5062,7 +5791,6 @@ class MacApp(unittest.TestCase):
         "--due": (r"plan\.due\(s\)", "it makes those that are due while it runs"),
         "--notify": (r"Notifier\.shared\.post", "Settings → General → Notifications"),
         "--install": (r'"server", "install", name', "Install… on a server's menu: the app adds the server first, then installs"),
-        "--size": (r"CloudProvision\.plans\(for: provider\)", "the Plan picker of Create Cloud Server"),
         "--no-key": (r"includeAWS", "Include the Lightsail key, in the export"), "--to": (r'"VPN Sync servers\.vpnsync"', "the export goes to the Desktop"),
     }
 
@@ -5200,9 +5928,10 @@ class Linux(CLI_):
         # none recorded (as before 1.7.0): the keyring when it answers, then the files
         os.remove(rec); os.remove(self.fake + "/keychain-vpn-sync-hetzner")
         self.put(self.fake + "/keychain-vpn-sync-vultr", TOKENS["vultr"])
-        self.assertEqual(self.run_cli("cloud", "token", "status")[1].splitlines(), ["TOKEN\tlightsail\tsaved", "TOKEN\thetzner\tnone", "TOKEN\tdigitalocean\tnone", "TOKEN\tvultr\tsaved", "STORE\tsecret-tool"])
+        self.assertEqual(self.run_cli("cloud", "token", "status")[1].splitlines(), ["TOKEN\tlightsail\tsaved", "TOKEN\thetzner\tnone", "TOKEN\tdigitalocean\tnone", "TOKEN\tvultr\tsaved", "TOKEN\ttencent\tnone",
+                                                                                  "TOKEN\talibaba\tnone", "TOKEN\thuawei\tnone", "STORE\tsecret-tool"])
         self.put(self.fake + "/secret-tool.down", "")
-        self.assertEqual(self.run_cli("cloud", "token", "status")[1].splitlines(), ["TOKEN\tlightsail\tsaved", "TOKEN\thetzner\tnone", "TOKEN\tdigitalocean\tnone", "TOKEN\tvultr\tnone", "STORE\tfile"])
+        self.assertEqual(self.run_cli("cloud", "token", "status")[1].splitlines(), ["TOKEN\tlightsail\tsaved", "TOKEN\thetzner\tnone", "TOKEN\tdigitalocean\tnone", "TOKEN\tvultr\tnone", "TOKEN\ttencent\tnone", "TOKEN\talibaba\tnone", "TOKEN\thuawei\tnone", "STORE\tfile"])
         rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  --  secret-tool is installed but doesn't answer (no desktop session, or a locked keyring), so one saved now goes to files\n", out)
         self.assertFalse(os.path.exists(rec))
 

@@ -1841,7 +1841,7 @@ struct ContentView: View {
                 Text("Can't reach \(m.server). Its IP has probably changed.")
                     .font(.system(.callout, design: .rounded).weight(.semibold))
                 Text(m.provider(m.server).map { $0 != .lightsail } == true
-                     ? String(localized: "Enter its current public IP from \(m.providerLabel(m.server))'s console. With its \(m.providerLabel(m.server)) token saved (Settings → Cloud), VPN Sync asks for it on its own. If this Mac is connected to \(m.server)'s VPN, disconnect it first.")
+                     ? String(localized: "Enter its current public IP from \(m.providerLabel(m.server))'s console. With its \(m.providerLabel(m.server)) token or key saved (Settings → Cloud), VPN Sync asks for it on its own. If this Mac is connected to \(m.server)'s VPN, disconnect it first.")
                      : String(localized: "Enter its current public IP from your provider's console. With Lightsail access set up, VPN Sync finds new IPs on its own. If this Mac is connected to \(m.server)'s VPN, disconnect it first."))
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 manualIPField

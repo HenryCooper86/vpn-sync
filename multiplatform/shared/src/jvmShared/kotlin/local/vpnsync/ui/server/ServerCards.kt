@@ -330,7 +330,7 @@ private fun ReachLine(name: String, live: ServerLive) {
 
 // MARK: the allowance
 
-/** The plan's data allowance this month (Lightsail's key, Hetzner's or Vultr's token). DigitalOcean has none. */
+/** The plan's data allowance this month (Lightsail's key, or the token or key of another provider). DigitalOcean and Huawei have none. */
 @Composable
 internal fun AllowanceCard(store: Store, name: String, live: ServerLive? = null) {
     if (!(store.provider(name)?.hasAllowance ?: true)) return

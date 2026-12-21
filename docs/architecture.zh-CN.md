@@ -16,7 +16,7 @@
 VPN Sync 没有自己的服务：没有账号，没有云，没有遥测。一切都只发生在你的设备和你自己的服务器之间。一共有三类机器：
 
 - **你的 Mac、iPhone、Android 手机或 PC**，VPN Sync 在这里运行，通过 SSH 管理服务器。
-- **你的服务器**（任何能用 SSH 登录的 Linux 机器：Lightsail、Hetzner、DigitalOcean、Vultr，或家里的一台机器）。它们运行各种 VPN，以及一小组负责统计、限制和报告的 VPN Sync 工具。
+- **你的服务器**（任何能用 SSH 登录的 Linux 机器：Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云、华为云，或家里的一台机器）。它们运行各种 VPN，以及一小组负责统计、限制和报告的 VPN Sync 工具。
 - **连接的设备**（手机、笔记本、电视），使用普通的 VPN 应用：WireGuard、OpenVPN Connect、AmneziaWG、Hiddify、Shadowrocket 等。它们完全不需要 VPN Sync。
 
 ```mermaid
@@ -72,7 +72,7 @@ flowchart LR
 **工具的输出**是一种简单的按行协议：每行一条记录，用制表符分隔，开头是一个大写单词。例如 `vpn-update status` 输出的内容里有
 
 ```
-TOOLS	1.15.0
+TOOLS	1.16.0
 UPDATE	xray	Xray	26.10.2	26.11.9	1	urgent
 ```
 
@@ -161,7 +161,7 @@ sequenceDiagram
 - **维护：** `vpn-update check`（每天）和 `vpn-update apply`（你点**更新**时）：新的 Xray 或 sing-box 发布版会被下载，用 GitHub 的 SHA-256 校验，先试用，无法启动就回滚。安全更新来自系统的软件包管理器。
 - **备份：** 服务器上用 `vpn-backup`；命令在你的电脑上加密这份副本（AES-256 配合 HMAC-SHA256，密钥由口令经 PBKDF2 得出），也可以每小时自动做一次。
 - **动态 DNS**（DuckDNS、Cloudflare）、**IPv6**、**第二个 SSH 端口**、**安全审计**（`vpn-audit`、`--harden`）和**服务器互相监视**，各自是服务器上的一个工具。
-- **云服务商：** 应用向 Lightsail、Hetzner、DigitalOcean 或 Vultr 查询服务器的地址、流量额度和防火墙，也可以创建、停止和启动服务器。VPN Sync 只会移除它自己添加的防火墙规则。
+- **云服务商：** 应用向 Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云或华为云查询服务器的地址、流量额度和防火墙，也可以创建、停止和启动服务器。VPN Sync 只会移除它自己添加的防火墙规则。
 
 ## 安全模型
 

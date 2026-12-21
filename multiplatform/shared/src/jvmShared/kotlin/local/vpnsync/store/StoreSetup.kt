@@ -341,11 +341,13 @@ internal suspend fun Store.openSetupPorts(name: String, ports: List<ServerPort>)
             when (provider) {
                 null -> tr("Open these ports in the server's firewall, if it has one: %@.", list)
                 CloudProvider.lightsail -> tr("This device has no Lightsail key for it. Open these ports on the instance's Networking tab: %@.", list)
-                else -> tr("This device has no %@ token for it. Open these ports in the firewall at %@: %@.", provider.label, provider.label, list)
+                else -> if (provider.isKeyed) tr("This device has no %@ key for it. Open these ports in the firewall at %@: %@.", provider.label, provider.label, list)
+                    else tr("This device has no %@ token for it. Open these ports in the firewall at %@: %@.", provider.label, provider.label, list)
             })
     }
     val label = c.provider.label
     val help = if (c.provider == CloudProvider.lightsail) tr("Open it on the instance's Networking tab, or check the key's policy (VPN Sync on the Mac: Settings → Cloud).")
+        else if (c.provider.isKeyed) tr("Open it in the firewall at %@, or check the key's permissions (VPN Sync on the Mac: Settings → Cloud).", label)
         else tr("Open it in the firewall at %@, or check the token's permissions (VPN Sync on the Mac: Settings → Cloud).", label)
     val fws = try { withContext(io) { c.firewalls() } } catch (e: CancellationException) { throw e } catch (e: Exception) {
         return listOf(tr("Couldn't read the %@ firewall: %@", label, said(e)), tr("Open these ports there: %@.", list))

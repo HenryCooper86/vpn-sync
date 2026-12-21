@@ -462,7 +462,7 @@ final class Store: ObservableObject {
 
     var awsKey: AWSKey? { demo ? nil : Keychain.aws() }
 
-    /// Where the server runs, when it is known: Hetzner, DigitalOcean or Vultr by its provider and id, Lightsail by its region.
+    /// Where the server runs, when it is known: another cloud by its provider and id, Lightsail by its region.
     func provider(of name: String) -> CloudProvider? {
         guard let s = server(name) else { return nil }
         return CloudProvider.of(provider: s.provider, id: s.providerID, region: s.region)
@@ -508,7 +508,9 @@ final class Store: ObservableObject {
         guard let s = server(name), let c = cloud(name) else {
             allowanceErrors[name] = (provider(of: name) ?? .lightsail) == .lightsail
                 ? String(localized: "This iPhone doesn't have the Lightsail key or \(name)'s Lightsail details.")
-                : String(localized: "This iPhone doesn't have the \(label) token or \(name)'s \(label) details.")
+                : (provider(of: name)?.isKeyed == true
+                   ? String(localized: "This iPhone doesn't have the \(label) key or \(name)'s \(label) details.")
+                   : String(localized: "This iPhone doesn't have the \(label) token or \(name)'s \(label) details."))
             return
         }
         allowanceErrors[name] = nil
@@ -619,7 +621,7 @@ final class Store: ObservableObject {
 
     /// A firewall that guards other servers too and has a rule VPN Sync added for exactly this port.
     func sharedRule(_ p: ServerPort, _ provider: CloudProvider, in fws: [CloudFirewall]) -> CloudFirewall? {
-        guard provider == .hetzner || provider == .vultr else { return nil }
+        guard provider == .hetzner || provider == .vultr || provider == .huawei else { return nil }
         return fws.first { f in !f.others.isEmpty && f.rules.contains { $0.isExactly(p) && $0.ours == true } }
     }
 
@@ -630,7 +632,9 @@ final class Store: ObservableObject {
         let saved = closedRules(name)
         let help = c.provider == .lightsail
             ? String(localized: "Open them on the instance's Networking tab, or check the key's policy (VPN Sync on the Mac: Settings → Cloud).")
-            : String(localized: "Open them in the firewall at \(label), or check the token's permissions (VPN Sync on the Mac: Settings → Cloud).")
+            : (c.provider.isKeyed
+               ? String(localized: "Open them in the firewall at \(label), or check the key's permissions (VPN Sync on the Mac: Settings → Cloud).")
+               : String(localized: "Open them in the firewall at \(label), or check the token's permissions (VPN Sync on the Mac: Settings → Cloud)."))
         guard let fws = try? await c.firewalls() else {
             return saved.isEmpty ? [] : [String(localized: "Couldn't open \(saved.map(\.label).joined(separator: listSep)) in the \(label) firewall.") + " " + help]
         }

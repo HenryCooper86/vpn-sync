@@ -67,7 +67,7 @@ internal class ExportModel(val store: Store, private val scope: CoroutineScope =
     val notForIPhone: Set<String> by lazy { store.servers.map { it.name }.filter { !store.keyWorksOnIPhone(it) }.toSet() }
 
     val hasAWK: Boolean get() = store.awsKey != null
-    /** The providers (Hetzner, DigitalOcean, Vultr) the chosen servers are on that this device has a token for. */
+    /** The providers (Hetzner, DigitalOcean, Vultr, Tencent, Alibaba, Huawei) the chosen servers are on that this device has a token for. */
     val tokenProviders: List<CloudProvider> get() =
         CloudProvider.withTokens.filter { p -> store.hasToken(p) && picked.any { store.provider(it) == p } }
 
@@ -126,7 +126,13 @@ internal fun ExportContent(m: ExportModel, onDone: () -> Unit) {
                 if (m.hasAWK && m.tokenProviders.isNotEmpty()) RowDivider()
                 if (m.tokenProviders.isNotEmpty()) {
                     SettingsRow(
-                        tr("Include the %@ token", m.tokenProviders.joinToString(listSep) { it.label }), icon = "key",
+                        m.tokenProviders.joinToString(listSep) { it.label }.let { names ->
+                            when {
+                                m.tokenProviders.all { it.isKeyed } -> tr("Include the %@ key", names)
+                                m.tokenProviders.any { it.isKeyed } -> tr("Include the %@ token or key", names)
+                                else -> tr("Include the %@ token", names)
+                            }
+                        }, icon = "key",
                         trailing = { Switch(m.includeTokens, { m.includeTokens = it }, enabled = !m.working) },
                     )
                 }

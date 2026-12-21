@@ -19,7 +19,7 @@ VPN Sync has no service of its own: no account, no cloud, no telemetry. Everythi
 your own servers. There are three kinds of machines:
 
 - **Your Mac, iPhone, Android phone or PC**, where VPN Sync runs. It manages the servers over SSH.
-- **Your servers** (any Linux machine with SSH: Lightsail, Hetzner, DigitalOcean, Vultr, a box at home). They run
+- **Your servers** (any Linux machine with SSH: Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud, Huawei Cloud, a box at home). They run
   the VPNs and a small set of VPN Sync tools that count, limit and report.
 - **The devices that connect** (phones, laptops, TVs), which use ordinary VPN apps: WireGuard, OpenVPN Connect,
   AmneziaWG, Hiddify, Shadowrocket and others. They don't need VPN Sync at all.
@@ -89,7 +89,7 @@ of the address, and the VPN tunnel addresses; at each address the usual SSH port
 For example `vpn-update status` prints, among other lines,
 
 ```
-TOOLS	1.15.0
+TOOLS	1.16.0
 UPDATE	xray	Xray	26.10.2	26.11.9	1	urgent
 ```
 
@@ -204,7 +204,7 @@ The web root keeps files under the SHA-256 of each token, not the token, and no 
   HMAC-SHA256, the key from your passphrase with PBKDF2), and can do it every hour by itself.
 - **Dynamic DNS** (DuckDNS, Cloudflare), **IPv6**, a **second SSH port**, a **security audit** (`vpn-audit`,
   `--harden`) and **servers watching each other** are each one tool on the server.
-- **Cloud providers:** the apps ask Lightsail, Hetzner, DigitalOcean or Vultr for a server's address, its data
+- **Cloud providers:** the apps ask Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud or Huawei Cloud for a server's address, its data
   allowance, its firewall, and can create, stop and start servers. VPN Sync only removes firewall rules it added.
 
 ## Security model

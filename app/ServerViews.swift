@@ -203,6 +203,8 @@ extension Model {
         var snapshotsLeft: Int? = 0
         /// The server is deleted, and something after that failed: what the command said last.
         var after: String?
+        /// Tencent Cloud took the server back but didn't terminate it: it waits in the console's recycle bin.
+        var returnedOnly = false
     }
 
     /// Deletes a server at its provider, for good, and then removes it from this Mac as Remove does (vpn-sync cloud
@@ -231,12 +233,14 @@ extension Model {
             if kv["DENIED"] == "delete" {
                 return DeleteResult(error: isLightsail(s)
                     ? String(localized: "this Lightsail key isn't allowed to delete a server, so nothing was changed. Add lightsail:DeleteInstance and lightsail:ReleaseStaticIp to its policy in AWS IAM, or delete the server in the Lightsail console.")
+                    : provider(s)?.isKeyed == true
+                    ? String(localized: "this \(label) key isn't allowed to delete a server, so nothing was changed. Allow it at \(label), or delete the server in its console.")
                     : String(localized: "this \(label) token isn't allowed to delete a server, so nothing was changed. Allow it at \(label), or delete the server in its console."), denied: true)
             }
             return DeleteResult(error: why.isEmpty ? String(localized: "unknown error") : why, unknown: kv["DELETED"] == "unknown")
         }
         await dropped(s)
-        return DeleteResult(staticIPLeft: kv["STATIC_IP_LEFT"], snapshotsLeft: left)
+        return DeleteResult(staticIPLeft: kv["STATIC_IP_LEFT"], snapshotsLeft: left, returnedOnly: kv["RETURNED_ONLY"] == "yes")
     }
 }
 
@@ -498,6 +502,9 @@ struct DeleteServerSheet: View {
         if let plan {
             VStack(alignment: .leading, spacing: 8) {
                 line("trash-2", goes(plan))
+                if plan["PROVIDER"] == "tencent" || plan["PROVIDER"] == "huawei" {
+                    line("archive", String(localized: "It was paid for ahead: \(label) takes it back and refunds the days not used by its own rules."))
+                }
                 if let here = plan["LOCAL_IP"], here != "unknown", let there = plan["IP"] {
                     line("triangle-alert", String(localized: "At \(label) its address is \(there), and this Mac has \(here). Make sure it is the right server."), warn: true)
                 } else if plan["LOCAL_IP"] != nil {
@@ -553,6 +560,9 @@ struct DeleteServerSheet: View {
             Text("“\(server)” is deleted at \(label) and removed from this Mac. Its Desktop folder is kept.")
                 .fixedSize(horizontal: false, vertical: true)
         }
+        if result?.returnedOnly == true {
+            line("triangle-alert", String(localized: "\(label) took it back but didn't terminate it: it waits in the console's recycle bin, which \(label) clears by itself."), warn: true)
+        }
         if let ip = result?.staticIPLeft {
             line("triangle-alert", ip == "unnamed" ? String(localized: "Its static IP is still there, attached to nothing, and billed. Release it in the Lightsail console.")
                  : String(localized: "Its static IP \(ip) wasn't released, and is billed while it is attached to nothing. Release it in the Lightsail console."), warn: true)
@@ -584,7 +594,11 @@ struct DeleteServerSheet: View {
 
     private func read() async {
         let (code, out) = await m.runCLI(["cloud", "delete", server, "--dry-run"], quiet: true)
-        if code == 0 { plan = parseKV(out) } else {
+        if code == 0 { plan = parseKV(out) }
+        else if parseKV(out)["UNSUPPORTED"] == "delete" {
+            // (Alibaba Cloud: its API has nothing that deletes or gives back a server)
+            planError = String(localized: "\(label)'s API has no way to delete a server, so VPN Sync can't. Unsubscribe from it in the \(label) console; after that, Remove takes it off this Mac.")
+        } else {
             let why = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "")
             planError = String(localized: "\(label) couldn't be asked about \(server): \(why.isEmpty ? String(localized: "unknown error") : why)")
         }
@@ -1016,7 +1030,7 @@ struct InstallPanel: View {
                 Label(String(localized: "\(name) is ready."), lucide: "circle-check").foregroundStyle(.green).font(.headline)
                 Text(m.isLightsail(name)
                      ? String(localized: "Its profiles were copied to your Desktop. VPN Sync opened its ports in the Lightsail firewall where the key allows it (\(portSummary)); the output says if any need opening by hand.")
-                     : m.provider(name).map { String(localized: "Its profiles were copied to your Desktop. VPN Sync opened its ports in the \($0.label) firewall where the token allows it (\(portSummary)); the output says if any need opening by hand.") }
+                     : m.provider(name).map { String(localized: "Its profiles were copied to your Desktop. VPN Sync opened its ports in the \($0.label) firewall where its token or key allows it (\(portSummary)); the output says if any need opening by hand.") }
                      ?? String(localized: "Its profiles were copied to your Desktop. Make sure the VPN ports are open in the server's firewall (\(portSummary))."))
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 ForEach(portNotes, id: \.self) { Label($0, lucide: "circle-check", size: 13).labelStyle(TightLabel()).font(.callout) }

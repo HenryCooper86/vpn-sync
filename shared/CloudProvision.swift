@@ -69,6 +69,8 @@ enum CloudProvision {
                 CloudRegionOption(id: "lax", label: "Los Angeles (lax)"),
                 CloudRegionOption(id: "lhr", label: "London (lhr)"),
             ]
+        case .tencent, .alibaba, .huawei:
+            return []      // (the phone doesn't make these servers: vpn-sync on the Mac does)
         }
     }
 
@@ -96,6 +98,8 @@ enum CloudProvision {
                 CloudPlanOption(id: "vc2-1c-1gb", label: "Regular · 1 vCPU · 1 GB · 1 TB ($5/mo)"),
                 CloudPlanOption(id: "vc2-1c-2gb", label: "Regular · 1 vCPU · 2 GB · 2 TB ($10/mo)"),
             ]
+        case .tencent, .alibaba, .huawei:
+            return []
         }
     }
 
@@ -136,6 +140,8 @@ enum CloudProvision {
 
         case .lightsail:
             throw ProvisionError.message("Use createLightsailServer for AWS Lightsail.")
+        case .tencent, .alibaba, .huawei:
+            throw ProvisionError.message("\(provider.label) servers are made with vpn-sync on the Mac.")
         }
     }
 
@@ -187,6 +193,7 @@ enum CloudProvision {
         case .hetzner: return named(try await get("https://api.hetzner.cloud/v1/servers?name=\(q)")["servers"], "name")
         case .digitalocean: return named(try await get("https://api.digitalocean.com/v2/droplets?name=\(q)&per_page=200")["droplets"], "name")
         case .vultr: return named(try await get("https://api.vultr.com/v2/instances?label=\(q)&per_page=500")["instances"], "label")
+        case .tencent, .alibaba, .huawei: throw ProvisionError.message("\(provider.label) servers are made with vpn-sync on the Mac.")
         case .lightsail:
             guard let key else { throw ProvisionError.message("Missing AWS Lightsail key.") }
             let reg = region.last?.isLetter == true ? String(region.dropLast()) : region

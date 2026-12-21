@@ -4,7 +4,7 @@ English | [简体中文](guide.zh-CN.md)
 
 [See](#see) · [Control](#control) · [Profiles](#profiles-and-ip-changes) ·
 [Blocked networks](#blocked-networks) · [Add-ons](#add-ons) · [Subscriptions](#subscriptions) ·
-[Backup](#backup-and-migration) · [Lightsail](#aws-lightsail) · [Hetzner, DigitalOcean, Vultr](#hetzner-digitalocean-and-vultr) ·
+[Backup](#backup-and-migration) · [Lightsail](#aws-lightsail) · [Hetzner, DigitalOcean, Vultr and others](#hetzner-digitalocean-and-vultr) ·
 [iPhone and iPad](#iphone-and-ipad) · [Settings](#settings) ·
 [Command line](#command-line) · [Three ways in](#three-ways-in) · [How it works](#how-it-works) · [Privacy](#privacy-and-security) ·
 [Limits](#limits-worth-knowing)
@@ -114,7 +114,7 @@ devices online, speed, CPU and memory, data allowance, and which ports answer fr
   The lost one is cut off at once, for good.
 - **Services:** start, stop or restart each VPN, or reboot the server. Each asks first.
 - **Ports:** move OpenVPN, WireGuard or Reality to another port. The server, its firewall, every profile and
-  the cloud's firewall (Lightsail, Hetzner, DigitalOcean or Vultr) change together.
+  the cloud's firewall (Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud or Huawei Cloud) change together.
 - **A second OpenVPN port:** for example UDP 1194 next to TCP 443. New profiles list both, so a
   client can try the second when the first doesn't answer. Older profiles keep working.
 - **Alerts from the server** (Settings → Alerts): each server can message you by itself through ntfy,
@@ -473,6 +473,47 @@ What the tokens can reach: a Hetzner token reaches every server of its project, 
 A DigitalOcean token can have only the scopes VPN Sync needs (`vpn-sync cloud policy digitalocean` lists them).
 Vultr's key only works from the addresses in its access control, so add this Mac's.
 
+### Tencent Cloud, Alibaba Cloud and Huawei Cloud
+
+Their lightweight servers work the same way: Tencent Cloud's **Lighthouse**, Alibaba Cloud's **Simple Application
+Server** and Huawei Cloud's **Flexus L** (and its other cloud servers). Three things differ from the providers above.
+
+- **An access key, not a token.** Each has a key made of an id and a secret (Tencent calls them SecretId and
+  SecretKey, Alibaba AccessKey ID and AccessKey Secret, Huawei AK and SK). In the Mac app: **Settings → Cloud**,
+  choose Tencent, Alibaba or Huawei, fill in both and click **Save Key**. On the command line,
+  `vpn-sync cloud token set tencent` (or `alibaba`, `huawei`) asks for the two. The provider is asked whether it
+  takes the key before it is saved, and the page (or `vpn-sync cloud policy tencent`) says what the key needs. Make
+  a sub-user's key with only those permissions, not your main account's.
+- **A server is its region and its id.** These providers keep each region apart, so VPN Sync writes a server's id as
+  the region, a colon and the id there, like `ap-singapore:lhins-abc12345`. The Mac app's **Add Server…** and
+  **Edit…** list your servers for you to choose; `vpn-sync cloud list tencent` prints the ids for
+  `--provider tencent --provider-id …`.
+- **A server is bought by the month.** **Create Cloud Server…** and `vpn-sync cloud create tencent` (or `alibaba`)
+  read the regions, the plans and their prices from the provider, show you the plan and what it costs, and buy
+  nothing until you say yes. Then a month is paid at once from your account there. The new SSH key is an RSA one
+  (these providers take no other), bound once the server runs, which restarts it once; the whole thing takes a few
+  minutes, and the server is added to VPN Sync at the end.
+
+What each one has:
+
+| | Tencent Cloud | Alibaba Cloud | Huawei Cloud |
+|---|---|---|---|
+| Stop, start, restart, state and address | yes | yes | yes |
+| Firewall ports | the server's own firewall | the server's own firewall | its security group, which other servers may share |
+| Snapshots | yes | yes | no |
+| Data allowance (data out) | yes | yes | no |
+| Buy a server | yes | yes | no: buy it in the console, then add it |
+| Delete at the provider | yes: it is returned for a refund by Tencent's rules, then terminated | no: the API has none, unsubscribe in the console | yes, for a Flexus L instance: it is unsubscribed from |
+
+On Huawei Cloud every Flexus L instance of a region is put in the same security group, so opening a port there
+opens it for the others too: VPN Sync names them and asks first, as for any shared firewall. The iPhone, Android,
+Windows and Linux apps stop and start these servers, show the allowance and open ports once the Mac's export
+includes the key (**Include the Tencent Cloud key** and so on); they don't buy or delete servers.
+
+This was built from the providers' published API descriptions and tested against stand-ins, not against real
+accounts. Check each provider's terms for what you may run on its servers before you set a VPN up there: some
+don't allow it, above all in mainland China regions.
+
 ### Create Cloud Server
 
 **Create Cloud Server…** (**Tools**) makes a new Ubuntu 24.04 server at Lightsail, Hetzner, DigitalOcean or Vultr,
@@ -688,7 +729,7 @@ vpn-sync server install <server> --reality also install VLESS + Reality
 vpn-sync aws state | stop | start | allowance | static-ip | snapshot <server>
 vpn-sync aws restart | console <server>    stop it and start it again; its page at Lightsail
 vpn-sync aws policy [--delete]             the permissions the Lightsail key needs (--delete: with those for cloud delete)
-vpn-sync cloud token set | remove <provider> | status    a Hetzner, DigitalOcean or Vultr token, in the Keychain
+vpn-sync cloud token set | remove <provider> | status    a provider's token (or its access key), in the Keychain
 vpn-sync cloud list | policy <provider>    the servers a token reaches; what it needs
 vpn-sync cloud delete <server> [--snapshots] [--dry-run] [--confirm NAME]    delete it at its provider, for good (Lightsail too)
 vpn-sync cloud regions <provider> [--json]    the regions to make a server in
@@ -969,8 +1010,8 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
 
 - **Your servers only:** SSH with pinned host keys. VPN Sync has no account, no server of its own and
   no telemetry.
-- **What else it contacts:** Lightsail, if you add a key, and Hetzner, DigitalOcean or Vultr, if you add a token
-  for one. Nothing is sent to a provider you haven't given a token. Servers ask a public service for their own
+- **What else it contacts:** Lightsail, if you add a key, and Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba
+  Cloud or Huawei Cloud, if you add a token or a key for one. Nothing is sent to a provider you haven't given one. Servers ask a public service for their own
   IP (checkip.amazonaws.com, then ipify.org or no-ip.com), and download software you install from its makers
   and GitHub. Subscriptions use Let's Encrypt. The Mac refreshes the country table from GitHub about once a month.
   A server you set up to watch another connects to that server's SSH port every minute (nothing is sent), and one

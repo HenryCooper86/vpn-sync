@@ -30,7 +30,7 @@ class SecretsUnavailable : IllegalStateException() {
 /**
  * Private keys and cloud tokens (the iPhone's Keychain, this device only). Accounts are named as the iPhone
  * names them: `key.<server>` (OpenSSH private key text), `aws` (the Lightsail key as JSON),
- * `cloud.<provider>` (a Hetzner, DigitalOcean or Vultr token).
+ * `cloud.<provider>` (a Hetzner, DigitalOcean or Vultr token, or a Tencent, Alibaba or Huawei "KEYID:SECRET").
  */
 interface Secrets {
     fun get(account: String): String?

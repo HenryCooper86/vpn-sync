@@ -1,4 +1,4 @@
-// The Keychain: each server's private key, the Lightsail key and the API tokens of Hetzner, DigitalOcean and Vultr.
+// The Keychain: each server's private key, the Lightsail key and the API tokens of Hetzner, DigitalOcean and Vultr (and the key pairs of Tencent, Alibaba and Huawei, each as one string "KEYID:SECRET").
 import Foundation
 import Security
 
@@ -64,7 +64,7 @@ enum Keychain {
 
     static func setToken(_ token: String, for p: CloudProvider) throws {
         let st = save(service: cloudService, account: p.rawValue, data: Data(token.utf8))
-        guard st == errSecSuccess else { throw StoreError.failed(String(localized: "Couldn't save the \(p.label) token (\(st)).")) }
+        guard st == errSecSuccess else { throw StoreError.failed(p.isKeyed ? String(localized: "Couldn't save the \(p.label) key (\(st)).") : String(localized: "Couldn't save the \(p.label) token (\(st)).")) }
     }
 
     static func token(for p: CloudProvider) -> String? {

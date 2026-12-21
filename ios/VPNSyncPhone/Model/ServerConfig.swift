@@ -14,7 +14,7 @@ struct ServerConfig: Codable, Identifiable, Hashable {
     var region: String? = nil      // Lightsail, for Start/Stop Server
     var instance: String? = nil
     var altPort: Int? = nil        // SSH's second port (vpn-ssh-port)
-    var provider: String? = nil    // hetzner, digitalocean or vultr (none: Lightsail when there is a region)
+    var provider: String? = nil    // hetzner, digitalocean, vultr, tencent, alibaba or huawei (none: Lightsail when there is a region)
     var providerID: String? = nil  // the server's id at that provider
     var id: String { name }
     /// Shown under the name: the address the phone connects to.

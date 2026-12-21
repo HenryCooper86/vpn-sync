@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.16.0 (not released yet)
+## 1.16.0 (21 December 2026)
 
 New:
 
@@ -13,6 +13,21 @@ New:
   the snapshots** (`--snapshots`); what stays and is billed is said at the end. The usual Lightsail key policy
   doesn't allow deleting, on purpose: `vpn-sync aws policy --delete` prints the one that does, and without it VPN
   Sync changes nothing and offers the console. The iPhone, Android, Windows and Linux apps don't have this.
+- **Tencent Cloud, Alibaba Cloud and Huawei Cloud.** Their lightweight servers (Lighthouse, Simple Application
+  Server, Flexus L) get what a Hetzner or Vultr server has: stop, start and restart, the state and address, VPN
+  ports opened and closed in the provider's firewall, and on Tencent and Alibaba also snapshots, the month's data
+  against the plan, and buying a server (`vpn-sync cloud create tencent`, and **Create Cloud Server…** in the Mac
+  app: the plan and its price are shown first, and a month is paid at once). Each uses an access key, an id and a
+  secret, saved in **Settings → Cloud** or with `vpn-sync cloud token set tencent|alibaba|huawei`, and a server's id
+  there is its region and its id (`ap-singapore:lhins-abc12345`). Delete at the provider works on Tencent Cloud
+  (returned, then terminated) and for Huawei's Flexus L instances (unsubscribed); Alibaba's API has no delete.
+  Huawei Cloud's API has no snapshots, data allowance or way to buy these servers from here, and its security group
+  is usually shared by the region's other servers, so VPN Sync asks before it changes one. The iPhone, Android,
+  Windows and Linux apps stop and start these servers, show the allowance and open ports once the Mac's export
+  includes the key. All of it was built from the providers' published API descriptions and tested against
+  stand-ins, not real accounts; check a provider's terms before you run a VPN on its servers.
+
+The server tools say 1.16.0 too, with nothing changed in them: no server has to be updated for this release.
 
 ## 1.15.1 (21 December 2026)
 
