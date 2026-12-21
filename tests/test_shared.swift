@@ -5,6 +5,12 @@ import CryptoKit
 var failed = 0
 func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok   \(what)") } else { print("FAIL \(what): got \(a), expected \(b)"); failed += 1 } }
 
+/// check for a list of values of several types: compared as their texts (an optional as its value, or nil)
+func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
+    func text(_ x: Any) -> String { let m = Mirror(reflecting: x); return m.displayStyle == .optional ? (m.children.first.map { text($0.value) } ?? "nil") : "\(x)" }
+    check(what, a.map(text), b.map(text))
+}
+
 @main struct Tests {
     static func main() {
         // the server's report, with a last day
@@ -89,6 +95,7 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         hetzner()
         digitalOcean()
         vultr()
+        keyed()
         firewallQuestions()
         exportFile()
         openSSHKeyTests()
@@ -522,8 +529,8 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("of: lightsail named", CloudProvider.of(provider: "lightsail", id: "x", region: nil), nil)
         check("of: unknown provider", CloudProvider.of(provider: "linode", id: "42", region: ""), nil)
         check("of: nothing", CloudProvider.of(provider: nil, id: nil, region: ""), nil)
-        check("out only", CloudProvider.allCases.filter(\.countsOutOnly), [.hetzner, .vultr])
-        check("no allowance", CloudProvider.allCases.filter { !$0.hasAllowance }, [.digitalocean])
+        check("out only", CloudProvider.allCases.filter(\.countsOutOnly), [.hetzner, .vultr, .tencent, .alibaba])
+        check("no allowance", CloudProvider.allCases.filter { !$0.hasAllowance }, [.digitalocean, .huawei])
 
         let tcp = ServerPort(vpn: "reality", proto: "tcp", port: 443), udp = ServerPort(vpn: "wireguard", proto: "udp", port: 51820)
         func rule(_ proto: String, _ a: Int, _ b: Int? = nil, ours: Bool? = nil, v4: [String] = ["0.0.0.0/0"], v6: [String] = ["::/0"], in f: String = "f") -> PortRule {
@@ -1047,6 +1054,624 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("Vultr close: an id that isn't a number", err(run { try await make(s).close(PortRule(fromPort: 1, toPort: 1, protocol: "tcp", ids: ["3/../x"]), in: f) }), .unreadable(.vultr))
         check("Vultr close: a group that isn't one", err(run { try await make(s).close(PortRule(fromPort: 1, toPort: 1, protocol: "tcp", ids: ["3"]), in: CloudFirewall(id: "../x", name: "", others: [], rules: [])) }), .unreadable(.vultr))
         check("the token was only in Authorization headers", [Stub.tokenLeaks, Stub.wrongAuth, Stub.unexpected, Stub.total > 0 ? 1 : 0], [0, 0, 0, 1])
+    }
+
+    // MARK: Tencent Cloud and Alibaba Cloud (a key pair, signed requests)
+
+    /// A stand-in for their APIs: answers by the action in the request's header (X-TC-Action, x-acs-action), a repeated
+    /// action gets the next answer (the last one stays), every request is written down, and each is checked: the key's
+    /// secret in no address, header or body, the key's id in the Authorization header, and that header the one the signer
+    /// makes for what was sent (the time and the nonce are fixed).
+    final class KeyedStub: CloudTransport {
+        struct Req { var action: String; var url: URL; var headers: [String: String]; var body: String?; var json: [String: Any]; var query: [String: String] }
+        var table: [String: [(Int, String)]]
+        var reqs: [Req] = []
+        let provider: CloudProvider, key: KeyedKey
+        static var secretLeaks = 0, badSignature = 0, unexpected = 0, total = 0
+        static let at = 1_800_000_000, nonce = "00112233445566778899aabbccddeeff"
+        init(_ p: CloudProvider, _ table: [String: [(Int, String)]], key: KeyedKey) { provider = p; self.table = table; self.key = key }
+        var actions: [String] { reqs.map(\.action) }
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let url = request.url!, h = request.allHTTPHeaderFields ?? [:]
+            let body = request.httpBody.map { String(decoding: $0, as: UTF8.self) }
+            let action = provider == .huawei ? "\(request.httpMethod ?? "?") \(url.path)" : (provider == .tencent ? h["X-TC-Action"] : h["x-acs-action"]) ?? "?"
+            var query: [String: String] = [:]
+            for i in URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [] { query[i.name] = i.value ?? "" }
+            let json = (body.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]) ?? [:]
+            reqs.append(Req(action: action, url: url, headers: h, body: body, json: json, query: query))
+            KeyedStub.total += 1
+            if (url.absoluteString + (body ?? "") + h.values.joined(separator: "\n")).contains(key.secret) { KeyedStub.secretLeaks += 1 }
+            var again: SignedRequest?
+            if provider == .tencent, let b = body {
+                again = KeyedSigning.tencent(host: url.host!, region: h["X-TC-Region"] ?? "", action: action, body: b, key: key, at: Int(h["X-TC-Timestamp"] ?? "") ?? 0)
+            } else if provider == .alibaba {
+                again = KeyedSigning.alibaba(host: url.host!, action: action, params: query, key: key, at: KeyedStub.at, nonce: KeyedStub.nonce)
+                if body != nil || h["Content-Type"] != nil || request.httpMethod != "POST" { KeyedStub.badSignature += 1 }
+            }
+            if provider == .huawei {
+                again = KeyedSigning.huawei(host: url.host!, method: request.httpMethod ?? "", path: url.path, query: query, body: body ?? "", project: h["X-Project-Id"] ?? "", key: key, at: KeyedStub.at)
+                if h["X-Sdk-Date"] == nil || h["Content-Type"] != "application/json" { KeyedStub.badSignature += 1 }
+            }
+            if again?.headers.first(where: { $0.0 == "Authorization" })?.1 != h["Authorization"] || !(h["Authorization"] ?? "").contains(key.id) { KeyedStub.badSignature += 1 }
+            var answer = (404, "{\"Code\":\"NoStub\"}")
+            if let seq = table[action], let first = seq.first {
+                answer = first
+                if seq.count > 1 { table[action] = Array(seq.dropFirst()) }
+            } else { KeyedStub.unexpected += 1; print("     (no answer for \(action))") }
+            return (Data(answer.1.utf8), HTTPURLResponse(url: url, statusCode: answer.0, httpVersion: "HTTP/1.1", headerFields: nil)!)
+        }
+    }
+
+    static func keyed() {
+        // the providers' own published examples (the same two as tests/test_cli.py's; Tencent's with a key of ours, as its
+        // page's key is taken for a real one by GitHub's secret scanning: its published signature was reproduced with it)
+        let tcBody = "{\"Limit\": 1, \"Filters\": [{\"Values\": [\"\\u672a\\u547d\\u540d\"], \"Name\": \"instance-name\"}]}"
+        let tc = KeyedSigning.tencent(host: "cvm.tencentcloudapi.com", region: "ap-guangzhou", action: "DescribeInstances", body: tcBody,
+                                      key: KeyedKey(id: "VPNSYNCTESTKEYID0000000001", secret: "TestSecretKey0000000000000000000001"), at: 1551113065)
+        let auth = { (r: SignedRequest?) in r?.headers.first { $0.0 == "Authorization" }?.1 }
+        check("Tencent: the signature of its page's request", auth(tc), "TC3-HMAC-SHA256 Credential=VPNSYNCTESTKEYID0000000001/2019-02-25/cvm/tc3_request, SignedHeaders=content-type;host, Signature=8d299437e29f0f85bf51e77173304d2d90c89560c5cc0b19635547364fc4cab0")
+        check("Tencent: where, what, and the headers", [tc?.url.absoluteString, tc.flatMap { $0.body.map { String(decoding: $0, as: UTF8.self) } }], ["https://cvm.tencentcloudapi.com/", tcBody])
+        check("Tencent: the headers", tc?.headers.filter { $0.0 != "Authorization" }.map { "\($0.0): \($0.1)" },
+              ["Content-Type: application/json; charset=utf-8", "X-TC-Action: DescribeInstances", "X-TC-Version: 2020-03-24", "X-TC-Timestamp: 1551113065", "X-TC-Region: ap-guangzhou"])
+        let al = KeyedSigning.alibaba(host: "ecs.cn-shanghai.aliyuncs.com", action: "RunInstances", version: "2014-05-26",
+                                      params: ["RegionId": "cn-shanghai", "ImageId": "win2019_1809_x64_dtc_zh-cn_40G_alibase_20230811.vhd"],
+                                      key: KeyedKey(id: "YourAccessKeyId", secret: "YourAccessKeySecret"), at: 1698315752, nonce: "3156853299f313e23d1673dc12e1703d")
+        check("Alibaba's published signature", auth(al), "ACS3-HMAC-SHA256 Credential=YourAccessKeyId,SignedHeaders=host;x-acs-action;x-acs-content-sha256;x-acs-date;x-acs-signature-nonce;x-acs-version,Signature=06563a9e1b43f5dfe96b81484da74bceab24a1d853912eee15083a6f0f3283c0")
+        check("Alibaba: the address, no body", [al?.url.absoluteString, al?.body == nil ? "none" : "a body"], ["https://ecs.cn-shanghai.aliyuncs.com/?ImageId=win2019_1809_x64_dtc_zh-cn_40G_alibase_20230811.vhd&RegionId=cn-shanghai", "none"])
+        check("Alibaba: no Content-Type", al?.headers.contains { $0.0.lowercased() == "content-type" }, false)
+        check("neither secret is in what the signers make", [tc, al].allSatisfy { r in
+            !(r!.url.absoluteString + r!.headers.map(\.1).joined() + (r!.body.map { String(decoding: $0, as: UTF8.self) } ?? "")).contains("SecretKey") && !r!.headers.map(\.1).joined().contains("TestSecretKey0000000000000000000001")
+                && !r!.headers.map(\.1).joined().contains("YourAccessKeySecret") }, true)
+        check("encoding: reserved characters and UTF-8", [KeyedSigning.encode("a b*c~d-e_f.g/h"), KeyedSigning.encode("é")], ["a%20b%2Ac~d-e_f.g%2Fh", "%C3%A9"])
+
+        // the key as one string
+        let kid = "TESTtencentexample0001", ksecret = "SECRETtencent0123456789abcdef"
+        check("a key: split at the first colon", KeyedKey.parse("\(kid):\(ksecret)"), KeyedKey(id: kid, secret: ksecret))
+        for (what, t) in [("no colon", kid + ksecret), ("a short id", "short:\(ksecret)"), ("a short secret", "\(kid):short"), ("a colon in the secret", "\(kid):\(ksecret):x"),
+                          ("a space", "\(kid):\(ksecret) "), ("nothing", ""), ("an id with a dash", "AKID-tencentexample0001:\(ksecret)"), ("a long secret", "\(kid):" + String(repeating: "a", count: 101))] {
+            check("not a key: \(what)", KeyedKey.parse(t) == nil, true)
+        }
+
+        // providers, ids, regions
+        let tid = "ap-singapore:lhins-abc12345", aid = "ap-southeast-1:0123456789abcdef0123456789abcdef", hid = "ap-southeast-1:cb676a46-66fd-4dfb-b839-443f2e6c0b60"
+        for (p, good, bad) in [(CloudProvider.tencent, tid, "lhins-abc12345"), (.alibaba, aid, "0123456789abcdef0123456789abcdef"), (.huawei, hid, "cb676a46-66fd-4dfb-b839-443f2e6c0b60")] {
+            check("\(p.label): an id", p.isValidID(good), true); check("\(p.label): an id with no region", p.isValidID(bad), false)
+            check("\(p.label): a bad region", p.isValidID("Ap-singapore:" + good.split(separator: ":")[1]), false)
+            check("\(p.label): a path in the region", p.isValidID("ap-x/../y:" + good.split(separator: ":")[1]), false)
+            check("\(p.label): a path in the id", p.isValidID(good + "/../x"), false)
+            check("\(p.label): another provider's id", p.isValidID("ap-singapore:42"), false)
+            check("\(p.label): keyed", p.isKeyed, true)
+            check("of: \(p.label)", CloudProvider.of(provider: p.rawValue, id: good, region: nil), p)
+            check("of: \(p.label) with a bad id", CloudProvider.of(provider: p.rawValue, id: bad, region: nil), nil)
+        }
+        check("the others are not keyed", CloudProvider.allCases.filter { !$0.isKeyed }, [.lightsail, .hetzner, .digitalocean, .vultr])
+        check("a region of the shapes", ["ap-singapore", "cn-hangzhou", "us-west-1", "ap-southeast-1", "na-siliconvalley", "eu-central-1"].map(CloudProvider.isValidKeyedRegion), Array(repeating: true, count: 6))
+        check("not regions", ["", "x", "AP-singapore", "ap_singapore", "ap-", "ap-singapore\n", "ap-sing.apore", "ap-a-b-c-d", "abcde-sg"].map(CloudProvider.isValidKeyedRegion), Array(repeating: false, count: 9))
+        check("labels", [CloudProvider.tencent, .alibaba, .huawei].map(\.label), ["Tencent Cloud", "Alibaba Cloud", "Huawei Cloud"])
+        check("keeps its address", [CloudProvider.tencent, .alibaba, .huawei].map(\.keepsAddress), [true, true, true])
+        check("an allowance", [CloudProvider.tencent, .alibaba, .huawei].map(\.hasAllowance), [true, true, false])
+        check("data out only", [CloudProvider.tencent, .alibaba, .huawei].map(\.countsOutOnly), [true, true, false])
+        check("tokens", CloudProvider.withTokens, [.hetzner, .digitalocean, .vultr, .tencent, .alibaba, .huawei])
+        check("console: Tencent", CloudProvider.tencent.consoleURL(id: tid, region: nil)?.absoluteString, "https://console.tencentcloud.com/lighthouse/instance/index")
+        check("console: Alibaba", CloudProvider.alibaba.consoleURL(id: aid, region: nil)?.absoluteString, "https://swasnext.console.alibabacloud.com/servers/ap-southeast-1/0123456789abcdef0123456789abcdef")
+        check("console: Alibaba, a bad id", CloudProvider.alibaba.consoleURL(id: "../x", region: nil) == nil, true)
+        check("console: Huawei", CloudProvider.huawei.consoleURL(id: hid, region: nil)?.absoluteString, "https://console-intl.huaweicloud.com/")
+        let akey = "TESTalibabaexample01", asecret = "AlibabaSecret0123456789abcdefgh"
+        check("the clients", [CloudServers.make(.tencent, id: tid, region: nil, aws: nil, token: "\(kid):\(ksecret)") is TencentServer,
+                              CloudServers.make(.alibaba, id: aid, region: nil, aws: nil, token: "\(akey):\(asecret)") is AlibabaServer], [true, true])
+        check("a client for Huawei", CloudServers.make(.huawei, id: hid, region: nil, aws: nil, token: "\(kid):\(ksecret)") is HuaweiServer, true)
+        check("no client: a token that isn't a key", [CloudServers.make(.tencent, id: tid, region: nil, aws: nil, token: ksecret) == nil, CloudServers.make(.tencent, id: tid, region: nil, aws: nil, token: nil) == nil,
+                                                    CloudServers.make(.alibaba, id: aid, region: nil, aws: nil, token: "short:short") == nil], [true, true, true])
+        check("no client: a bad id", [CloudServers.make(.tencent, id: "lhins-abc12345", region: nil, aws: nil, token: "\(kid):\(ksecret)") == nil, CloudServers.make(.alibaba, id: "ap-southeast-1:../x", region: nil, aws: nil, token: "\(akey):\(asecret)") == nil], [true, true])
+        // an older app: a bundle with these providers' entries
+        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let server = ExportedServer(name: "tokyo", host: "203.0.113.5", user: "ubuntu", port: 22, jump: nil, privateIP: nil, lastIP: nil, hostKey: "ssh-ed25519 AAAA", key: "KEY", provider: "tencent", providerID: tid)
+        let tokens = ["tencent": "\(kid):\(ksecret)", "hetzner": "hz-token", "linode": "future-token"]
+        let sealed = try? ServerBundle.seal([server], tokens: tokens, passphrase: "ABCD-EFGH-JKLM-NPQR")
+        let opened = sealed.flatMap { try? ServerBundle.open($0, passphrase: "ABCD-EFGH-JKLM-NPQR") }
+        check("a bundle with a Tencent token and server opens", [opened?.servers.first?.provider, opened?.servers.first?.providerID, opened?.tokens?["tencent"]], ["tencent", tid, "\(kid):\(ksecret)"])
+        check("and the format is as it was", (sealed.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })?["version"] as? Int, 1)
+        check("the apps take the providers they know, from the tokens", CloudProvider.withTokens.compactMap { p in opened?.tokens?[p.rawValue].map { _ in p } }, [.hetzner, .tencent])
+        check("a provider it doesn't know is no provider, with an id or without", [CloudProvider.of(provider: "linode", id: "42", region: nil), CloudProvider.of(provider: "linode", id: tid, region: nil), CloudProvider(rawValue: "linode")], [nil, nil, nil])
+        // (an older app: the server's provider is a word it doesn't know, the tokens are a map it reads by the words it knows)
+        let old = try? dec.decode(OldPayload.self, from: enc.encode(ServerBundle.Payload(exported: date, servers: [server], aws: nil, tokens: tokens)))
+        check("an older app reads the file with those entries", [old?.servers.first?.name, old?.servers.first?.host], ["tokyo", "203.0.113.5"])
+        let oldWords = ["lightsail", "hetzner", "digitalocean", "vultr"]
+        mixed("and it knows no Tencent: it ignores it, as it does any word it doesn't know", [server.provider.map { oldWords.contains($0) }, tokens.keys.filter { oldWords.contains($0) }.sorted()], [false, ["hetzner"]])
+        let future = #"{"exported":"2027-01-01T00:00:00Z","servers":[{"name":"x","host":"h","user":"u","port":22,"hostKey":"k","key":"K","provider":"somethingnew","providerID":"abc"}],"tokens":{"somethingnew":"t","tencent":"a:b"}}"#
+        let fut = try? dec.decode(ServerBundle.Payload.self, from: Data(future.utf8))
+        mixed("a bundle with a provider word nobody here knows still decodes", [fut?.servers.count, fut?.servers.first?.provider], [1, "somethingnew"])
+        check("and that word is no provider", [CloudProvider(rawValue: fut?.servers.first?.provider ?? ""), CloudProvider.of(provider: fut?.servers.first?.provider, id: "abc", region: nil)], [nil, nil])
+
+        // ---- Tencent
+        let T = KeyedKey(id: kid, secret: ksecret)
+        func tcMake(_ s: KeyedStub, _ id: String = tid) -> TencentServer { TencentServer(id: id, key: T, transport: s, retryWait: 0, clock: { KeyedStub.at }) }
+        func tcStub(_ t: [String: [(Int, String)]]) -> KeyedStub { KeyedStub(.tencent, t, key: T) }
+        func resp(_ x: [String: Any]) -> String { j(["Response": x.merging(["RequestId": "r-1"]) { a, _ in a }]) }
+        func fail(_ code: String, _ msg: String = "no") -> String { resp(["Error": ["Code": code, "Message": msg]]) }
+        func inst(_ state: String = "RUNNING", ip: Any = ["203.0.113.7"]) -> String { resp(["TotalCount": 1, "InstanceSet": [["InstanceId": "lhins-abc12345", "InstanceName": "tokyo", "InstanceState": state, "PublicAddresses": ip, "Zone": "ap-singapore-1"]]]) }
+        var thrown: [Error] = []
+        func tcErr<V>(_ r: Result<V, Error>) -> CloudError? { if case .failure(let e) = r { thrown.append(e); return e as? CloudError }; return nil }
+        var s = tcStub(["DescribeInstances": [(200, inst())]])
+        var st = ok(run { try await tcMake(s).state() })
+        check("Tencent state: running, its address", st, CloudInstance(state: "running", ip: "203.0.113.7", staticIP: true))
+        mixed("Tencent state: the request", [s.actions, s.reqs.first?.headers["X-TC-Region"], s.reqs.first?.headers["X-TC-Version"], s.reqs.first?.url.absoluteString], [["DescribeInstances"], "ap-singapore", "2020-03-24", "https://lighthouse.tencentcloudapi.com/"])
+        check("Tencent state: the instance asked for", [s.reqs.first?.body.map(canon), s.reqs.first?.headers["Content-Type"]], [canon(#"{"InstanceIds":["lhins-abc12345"]}"#), "application/json; charset=utf-8"])
+        for (word, api) in [("running", "RUNNING"), ("stopped", "STOPPED"), ("stopping", "STOPPING"), ("pending", "STARTING"), ("pending", "PENDING"), ("pending", "REBOOTING"), ("returned", "SHUTDOWN"), ("terminating", "TERMINATING")] {
+            s = tcStub(["DescribeInstances": [(200, inst(api))]])
+            check("Tencent state: \(api)", ok(run { try await tcMake(s).state() })?.state, word)
+        }
+        for (what, ip) in [("none", NSNull() as Any), ("an empty list", [] as [String]), ("not an address", ["<script>"]), ("an address of IPv6", ["2001:db8::1"])] {
+            s = tcStub(["DescribeInstances": [(200, inst(ip: ip))]])
+            check("Tencent state: \(what) is no address", ok(run { try await tcMake(s).state() })?.ip, nil)
+        }
+        s = tcStub(["DescribeInstances": [(200, resp(["TotalCount": 0, "InstanceSet": []]))]])
+        check("Tencent state: none there is not found", tcErr(run { try await tcMake(s).state() }), .notFound(.tencent, "no instance lhins-abc12345 in ap-singapore"))
+        s = tcStub(["DescribeInstances": [(200, resp([:]))]])
+        check("Tencent state: an answer without the list", tcErr(run { try await tcMake(s).state() }), .unreadable(.tencent))
+        for (what, code, want) in [("a wrong key", "AuthFailure.SecretIdNotFound", CloudError.refused(.tencent)), ("a bad signature", "AuthFailure.SignatureFailure", .refused(.tencent)),
+                                   ("no permission", "UnauthorizedOperation.NoPermission", .notAllowed(.tencent, "UnauthorizedOperation.NoPermission: no")),
+                                   ("CAM says no", "AuthFailure.UnauthorizedOperation", .notAllowed(.tencent, "AuthFailure.UnauthorizedOperation: no")),
+                                   ("not found", "ResourceNotFound.InstanceIdNotFound", .notFound(.tencent, "ResourceNotFound.InstanceIdNotFound: no")),
+                                   ("another error", "InvalidParameterValue", .api(.tencent, "InvalidParameterValue: no"))] {
+            s = tcStub(["DescribeInstances": [(200, fail(code))]])
+            check("Tencent: \(what)", tcErr(run { try await tcMake(s).state() }), want); check("Tencent: \(what) is asked once", s.reqs.count, 1)
+        }
+        s = tcStub(["DescribeInstances": [(200, fail("RequestLimitExceeded")), (200, inst())]])
+        check("Tencent: the rate limit, then an answer", [ok(run { try await tcMake(s).state() })?.state, "\(s.reqs.count)"], ["running", "2"])
+        s = tcStub(["DescribeInstances": [(200, fail("RequestLimitExceeded.UinLimitExceeded"))]])
+        check("Tencent: the rate limit three times", [tcErr(run { try await tcMake(s).state() }) == .rateLimited(.tencent), s.reqs.count == 3], [true, true])
+        s = tcStub(["StopInstances": [(200, fail("UnsupportedOperation.LatestOperationUnfinished", "busy")), (200, resp([:]))]])
+        mixed("Tencent stop: busy, asked again", [ok(run { try await tcMake(s).stop() }) != nil, s.reqs.count], [true, 2])
+        s = tcStub(["StopInstances": [(200, fail("UnsupportedOperation.LatestOperationUnfinished", "busy"))]])
+        mixed("Tencent stop: still busy", [tcErr(run { try await tcMake(s).stop() }) == .api(.tencent, "UnsupportedOperation.LatestOperationUnfinished: busy"), s.reqs.count], [true, 3])
+        s = tcStub(["DescribeInstances": [(502, "<html>")]])
+        check("Tencent: an answer that isn't JSON", tcErr(run { try await tcMake(s).state() }), .api(.tencent, "HTTP 502"))
+        s = tcStub(["DescribeInstances": [(200, "[]")]])
+        check("Tencent: JSON of another shape", tcErr(run { try await tcMake(s).state() }), .unreadable(.tencent))
+        s = tcStub(["DescribeInstances": [(200, fail("InternalError", "the key \(ksecret) and \(kid) is wrong\nreally"))]])
+        let leaky = tcErr(run { try await tcMake(s).state() })
+        check("Tencent: the key in a provider's message is not repeated", [leaky?.errorDescription?.contains(ksecret), leaky?.errorDescription?.contains(kid), leaky?.errorDescription?.contains("\n")], [false, false, false])
+        s = tcStub(["StopInstances": [(200, resp([:]))], "StartInstances": [(200, resp([:]))]])
+        _ = ok(run { try await tcMake(s).stop() }); _ = ok(run { try await tcMake(s).start() })
+        check("Tencent stop and start", [s.actions, s.reqs.map { $0.body.map(canon) ?? "" }], [["StopInstances", "StartInstances"], Array(repeating: canon(#"{"InstanceIds":["lhins-abc12345"]}"#), count: 2)])
+        for (what, id) in [("a bad region", "AP:lhins-abc12345"), ("a path", "ap-singapore:lhins-abc12345/../x"), ("no region", "lhins-abc12345"), ("an Alibaba id", aid)] {
+            s = tcStub([:])
+            mixed("Tencent: \(what) is never sent", [tcErr(run { try await tcMake(s, id).state() }) == .unreadable(.tencent), tcErr(run { try await tcMake(s, id).stop() }) == .unreadable(.tencent), tcErr(run { try await tcMake(s, id).firewalls() }) == .unreadable(.tencent), s.reqs.count], [true, true, true, 0])
+        }
+        // the allowance
+        let G = 1_073_741_824.0
+        func pack(_ total: Double, _ used: Double, _ from: String, _ to: String) -> [String: Any] {
+            ["TrafficPackageId": "p", "TrafficUsed": used, "TrafficPackageTotal": total, "TrafficPackageRemaining": total - used, "TrafficOverflow": 0, "StartTime": from, "EndTime": to, "Status": "NETWORK_NORMAL"]
+        }
+        func traffic(_ packs: [[String: Any]]) -> String { resp(["TotalCount": 1, "InstanceTrafficPackageSet": [["InstanceId": "lhins-abc12345", "TrafficPackageSet": packs]]]) }
+        s = tcStub(["DescribeInstancesTrafficPackages": [(200, traffic([pack(1024 * G, 100 * G, "2026-12-01T00:00:00Z", "2026-12-31T00:00:00Z")]))]])
+        var a = ok(run { try await tcMake(s).allowance(now: now) })
+        mixed("Tencent allowance: the request", [s.actions, s.reqs.first?.body.map(canon)], [["DescribeInstancesTrafficPackages"], canon(#"{"InstanceIds":["lhins-abc12345"]}"#)])
+        check("Tencent allowance: numbers", [a?.allowanceGB, Double(a?.inBytes ?? -1), Double(a?.outBytes ?? -1), Double(a?.rate ?? -1)], [1024, 0, 100 * G, Double(Int64(100 * G / 228))])
+        check("Tencent allowance: only out, and the package's own month", [a?.outOnly, a?.used == Int64(100 * G), a?.monthEnd == ISO8601DateFormatter().date(from: "2026-12-31T00:00:00Z"), a?.updated == now], [true, true, true, true])
+        s = tcStub(["DescribeInstancesTrafficPackages": [(200, traffic([pack(500 * G, 400 * G, "2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z"), pack(1024 * G, 1 * G, "2026-12-05T00:00:00Z", "2027-01-04T00:00:00Z")]))]])
+        a = ok(run { try await tcMake(s).allowance(now: now) })
+        mixed("Tencent allowance: the package this moment is in", [a?.allowanceGB, a?.outBytes], [1024.0, Int64(G)])
+        s = tcStub(["DescribeInstancesTrafficPackages": [(200, traffic([pack(500 * G, 400 * G, "2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z")]))]])
+        check("Tencent allowance: else the newest", ok(run { try await tcMake(s).allowance(now: now) })?.allowanceGB, 500)
+        s = tcStub(["DescribeInstancesTrafficPackages": [(200, traffic([pack(1024 * G, 100 * G, "soon", "never")]))]])
+        a = ok(run { try await tcMake(s).allowance(now: now) })
+        check("Tencent allowance: no dates is the month", [a?.monthEnd == DataAllowance.month(now).end], [true])
+        for (what, body) in [("no packages", traffic([])), ("none of them with a size", traffic([pack(0, 0, "2026-12-01T00:00:00Z", "2026-12-31T00:00:00Z")])), ("no set", resp(["InstanceTrafficPackageSet": [[:]]]))] {
+            s = tcStub(["DescribeInstancesTrafficPackages": [(200, body)]])
+            check("Tencent allowance: \(what) is none", [ok(run { try await tcMake(s).allowance(now: now) }) == nil, tcErr(run { try await tcMake(s).allowance(now: now) }) == nil], [true, true])
+        }
+        s = tcStub(["DescribeInstancesTrafficPackages": [(200, resp([:]))]])
+        check("Tencent allowance: an answer without the list", tcErr(run { try await tcMake(s).allowance(now: now) }), .unreadable(.tencent))
+        s = tcStub(["DescribeInstancesTrafficPackages": [(200, traffic([pack(1024 * G, 100 * G, "2026-12-01T00:00:00Z", "2026-12-31T00:00:00Z")]))]])
+        check("Tencent allowance: the first hour", ok(run { try await tcMake(s).allowance(now: ISO8601DateFormatter().date(from: "2026-12-01T00:10:00Z")!) })?.rate, Int64(100 * G))
+        // the firewall
+        func trule(_ proto: String, _ port: String, _ cidr: String? = "0.0.0.0/0", action: String = "ACCEPT", note: String? = "") -> [String: Any] {
+            var r: [String: Any] = ["Protocol": proto, "Port": port, "Action": action, "FirewallRuleDescription": note ?? "", "AppType": "Custom"]
+            if let cidr { r["CidrBlock"] = cidr }
+            return r
+        }
+        let wgRule = trule("UDP", "51820", note: "VPN Sync: WireGuard"), narrowRule = trule("TCP", "8000-8100", "203.0.113.4/32", note: "VPN Sync: Reality")
+        let listed = [trule("TCP", "22"), trule("TCP", "80,443", note: "VPN Sync: two at once"), wgRule, trule("ALL", "ALL", "10.0.0.0/8"), trule("TCP", "3306", action: "DROP"), trule("ICMP", "ALL"), narrowRule,
+                      trule("TCP", "2222", "2001:db8::/32"), trule("UDP", "5000", nil, note: "someone else's")]
+        func rulesAnswer(_ items: [[String: Any]], total: Int? = nil) -> String { resp(["TotalCount": total ?? items.count, "FirewallRuleSet": items, "FirewallVersion": 3]) }
+        s = tcStub(["DescribeFirewallRules": [(200, rulesAnswer(listed))]])
+        let fws = ok(run { try await tcMake(s).firewalls() }) ?? []
+        mixed("Tencent firewalls: the request", [s.actions, s.reqs.first?.body.map(canon)], [["DescribeFirewallRules"], canon(#"{"InstanceId":"lhins-abc12345","Limit":100,"Offset":0}"#)])
+        check("Tencent firewalls: exactly one, the instance's own", fws.map { [$0.id, "\($0.others.count)"] }, [["lhins-abc12345", "0"]])
+        let rs = fws.first?.rules ?? []
+        check("Tencent firewalls: the rules that let TCP or UDP in", rs.map { "\($0.protocol) \($0.fromPort)-\($0.toPort)" },
+              ["tcp 22-22", "tcp 80-80", "tcp 443-443", "udp 51820-51820", "tcp 1-65535", "udp 1-65535", "tcp 8000-8100", "tcp 2222-2222", "udp 5000-5000"])
+        check("Tencent firewalls: ours is one rule for one port or range", rs.map { $0.ours ?? false }, [false, false, false, true, false, false, true, false, false])
+        check("Tencent firewalls: 0.0.0.0/0 is IPv4 and IPv6", [rs[0].cidrs ?? [], rs[0].ipv6Cidrs ?? [], rs[0].letsAllIPv4In ? ["v4"] : [], rs[0].letsAllIPv6In ? ["v6"] : []], [["0.0.0.0/0"], ["::/0"], ["v4"], ["v6"]])
+        check("Tencent firewalls: no CidrBlock is everyone", [rs[8].cidrs ?? [], rs[8].ipv6Cidrs ?? []], [["0.0.0.0/0"], ["::/0"]])
+        check("Tencent firewalls: one address, and one of IPv6", [rs[4].cidrs ?? [], rs[4].ipv6Cidrs ?? [], rs[7].cidrs ?? [], rs[7].ipv6Cidrs ?? []], [["10.0.0.0/8"], [], [], ["2001:db8::/32"]])
+        check("Tencent firewalls: each rule's firewall", Set(rs.map(\.firewall)), ["lhins-abc12345"])
+        check("Tencent firewalls: a rule that lets nobody in isn't one (DROP, ICMP)", rs.contains { $0.fromPort == 3306 }, false)
+        check("Tencent firewalls: opening", FirewallPlan.opening(ServerPort(vpn: "ssh", proto: "tcp", port: 22), in: fws), .allowed)
+        check("Tencent firewalls: narrowed", FirewallPlan.opening(ServerPort(vpn: "reality", proto: "tcp", port: 8000, toPort: 8100), in: [CloudFirewall(id: "x", name: "x", others: [], rules: [rs[6]])]) == .restricted(CloudFirewall(id: "x", name: "x", others: [], rules: [rs[6]])), true)
+        let udp = ServerPort(vpn: "wireguard", proto: "udp", port: 51820)
+        check("Tencent: a stop closes ours, in the firewall", FirewallPlan.closable(udp, provider: .tencent, in: fws).map { [$0.firewall.id, $0.rule.label] }, [["lhins-abc12345", "UDP 51820"]])
+        check("Tencent: and never someone else's", FirewallPlan.closable(ServerPort(vpn: "x", proto: "udp", port: 5000), provider: .tencent, in: fws).count, 0)
+        check("Tencent: and not one that says it is of a list of ports", FirewallPlan.closable(ServerPort(vpn: "x", proto: "tcp", port: 443), provider: .tencent, in: fws).count, 0)
+        check("Tencent: a new rule is for IPv4 and IPv6", FirewallPlan.newRule(udp, provider: .tencent, in: fws, into: fws[0]), PortRule(fromPort: 51820, toPort: 51820, protocol: "udp", cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"]))
+        s = tcStub(["DescribeFirewallRules": [(200, rulesAnswer(Array(listed[0..<2]), total: 3)), (200, rulesAnswer([listed[2]], total: 3))]])
+        mixed("Tencent firewalls: more than a page", [ok(run { try await tcMake(s).firewalls() })?.first?.rules.count, s.reqs.map { ($0.json["Offset"] as? Int) ?? -1 }], [4, [0, 2]])
+        s = tcStub(["DescribeFirewallRules": [(200, rulesAnswer([]))]])
+        check("Tencent firewalls: none there is a firewall with no rules", ok(run { try await tcMake(s).firewalls() })?.first?.rules.count, 0)
+        for (what, body) in [("no list", resp([:])), ("a port that isn't one", rulesAnswer([trule("TCP", "x")])), ("an address that isn't one", rulesAnswer([trule("TCP", "22", "../x")])), ("a list of another shape", resp(["FirewallRuleSet": 3]))] {
+            s = tcStub(["DescribeFirewallRules": [(200, body)]])
+            check("Tencent firewalls: \(what) is unreadable", tcErr(run { try await tcMake(s).firewalls() }), .unreadable(.tencent))
+        }
+        // open
+        let fw0 = fws.first ?? CloudFirewall(id: "", name: "", others: [], rules: [])
+        s = tcStub(["CreateFirewallRules": [(200, resp([:]))]])
+        _ = ok(run { try await tcMake(s).open(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp", cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"]), in: fw0, note: "VPN Sync: WireGuard") })
+        check("Tencent open: one rule for IPv4 and IPv6", s.reqs.first?.body.map(canon), canon(#"{"InstanceId":"lhins-abc12345","FirewallRules":[{"Protocol":"UDP","Port":"51820","CidrBlock":"0.0.0.0/0","Action":"ACCEPT","FirewallRuleDescription":"VPN Sync: WireGuard"}]}"#))
+        s = tcStub(["CreateFirewallRules": [(200, resp([:]))]])
+        _ = ok(run { try await tcMake(s).open(PortRule(fromPort: 8000, toPort: 8100, protocol: "tcp", cidrs: ["203.0.113.4/32"], ipv6Cidrs: ["2001:db8::/32"]), in: fw0, note: String(repeating: "N", count: 100)) })
+        check("Tencent open: a range, each of its sources, the note cut to 64", s.reqs.first?.body.map(canon),
+              canon("{\"InstanceId\":\"lhins-abc12345\",\"FirewallRules\":[{\"Protocol\":\"TCP\",\"Port\":\"8000-8100\",\"CidrBlock\":\"203.0.113.4/32\",\"Action\":\"ACCEPT\",\"FirewallRuleDescription\":\"\(String(repeating: "N", count: 64))\"},{\"Protocol\":\"TCP\",\"Port\":\"8000-8100\",\"CidrBlock\":\"2001:db8::/32\",\"Action\":\"ACCEPT\",\"FirewallRuleDescription\":\"\(String(repeating: "N", count: 64))\"}]}"))
+        s = tcStub(["CreateFirewallRules": [(200, resp([:]))]])
+        _ = ok(run { try await tcMake(s).open(PortRule(fromPort: 443, toPort: 443, protocol: "tcp"), in: fw0, note: "VPN Sync: Reality") })
+        check("Tencent open: no sources is everyone", ((s.reqs.first?.json["FirewallRules"] as? [[String: Any]])?.first?["CidrBlock"]) as? String, "0.0.0.0/0")
+        for (what, rule, f) in [("a source that isn't an address", PortRule(fromPort: 1, toPort: 1, protocol: "tcp", cidrs: ["source:cloudflare"]), fw0), ("a path as a source", PortRule(fromPort: 1, toPort: 1, protocol: "tcp", cidrs: ["0/../x/9"]), fw0),
+                                ("a protocol that is no TCP or UDP", PortRule(fromPort: 1, toPort: 1, protocol: "all"), fw0),
+                                ("another instance's firewall", PortRule(fromPort: 1, toPort: 1, protocol: "tcp"), CloudFirewall(id: "lhins-other111", name: "", others: [], rules: [])),
+                                ("a firewall id that isn't one", PortRule(fromPort: 1, toPort: 1, protocol: "tcp"), CloudFirewall(id: "../x", name: "", others: [], rules: []))] {
+            s = tcStub(["CreateFirewallRules": [(200, resp([:]))]])
+            mixed("Tencent open: \(what)", [tcErr(run { try await tcMake(s).open(rule, in: f, note: "x") }) == .unreadable(.tencent), s.reqs.count], [true, 0])
+        }
+        s = tcStub(["CreateFirewallRules": [(200, fail("FailedOperation.FirewallRulesLimitExceeded", "too many")), ]])
+        check("Tencent open: the API's reason", tcErr(run { try await tcMake(s).open(PortRule(fromPort: 1, toPort: 1, protocol: "tcp"), in: fw0, note: "x") }), .api(.tencent, "FailedOperation.FirewallRulesLimitExceeded: too many"))
+        // close
+        let ours = rs[3], narrow = rs[6]
+        s = tcStub(["DeleteFirewallRules": [(200, resp([:]))]])
+        _ = ok(run { try await tcMake(s).close(ours, in: fw0) })
+        check("Tencent close: the rule whole, as it was listed", s.reqs.first?.body.map(canon),
+              canon(#"{"InstanceId":"lhins-abc12345","FirewallRules":[{"Protocol":"UDP","Port":"51820","CidrBlock":"0.0.0.0/0","Action":"ACCEPT","FirewallRuleDescription":"VPN Sync: WireGuard"}]}"#))
+        s = tcStub(["DeleteFirewallRules": [(200, resp([:]))]])
+        _ = ok(run { try await tcMake(s).close(narrow, in: fw0) })
+        check("Tencent close: a narrowed one with its address", s.reqs.first?.body.map(canon),
+              canon(#"{"InstanceId":"lhins-abc12345","FirewallRules":[{"Protocol":"TCP","Port":"8000-8100","CidrBlock":"203.0.113.4/32","Action":"ACCEPT","FirewallRuleDescription":"VPN Sync: Reality"}]}"#))
+        var other = ours; other.ours = false
+        var wrongPort = ours; wrongPort.fromPort = 51821
+        var extra = ours; extra.ids = [#"{"Protocol":"UDP","Port":"51820","Action":"ACCEPT","FirewallRuleDescription":"VPN Sync: x","Evil":"1"}"#]
+        var notOurs = ours; notOurs.ids = [#"{"Protocol":"UDP","Port":"51820","Action":"ACCEPT","FirewallRuleDescription":"mine"}"#]
+        var list = ours; list.ids = [#"{"Protocol":"TCP","Port":"22,443","Action":"ACCEPT","FirewallRuleDescription":"VPN Sync: x"}"#]; list.protocol = "tcp"
+        var drop = ours; drop.ids = [#"{"Protocol":"UDP","Port":"51820","Action":"DROP","FirewallRuleDescription":"VPN Sync: x"}"#]
+        for (what, rule) in [("a rule that isn't ours", other), ("a rule with no whole rule", PortRule(fromPort: 51820, toPort: 51820, protocol: "udp", ours: true)), ("another port than the rule's", wrongPort),
+                             ("a field that isn't one of the five", extra), ("a description that isn't ours", notOurs), ("a list of ports", list), ("a drop rule", drop)] {
+            s = tcStub(["DeleteFirewallRules": [(200, resp([:]))]])
+            mixed("Tencent close: \(what) is never sent", [tcErr(run { try await tcMake(s).close(rule, in: fw0) }) == .unreadable(.tencent), s.reqs.count], [true, 0])
+        }
+        s = tcStub(["DeleteFirewallRules": [(200, resp([:]))]])
+        mixed("Tencent close: another firewall", [tcErr(run { try await tcMake(s).close(ours, in: CloudFirewall(id: "lhins-other111", name: "", others: [], rules: [])) }) == .unreadable(.tencent), s.reqs.count], [true, 0])
+        let savedOnPhone = (try? JSONDecoder().decode(PortRule.self, from: JSONEncoder().encode(ours)))
+        check("Tencent: a rule kept on the phone and read again is the same", savedOnPhone, ours)
+
+        // ---- Alibaba
+        let A = KeyedKey(id: akey, secret: asecret)
+        func alMake(_ s: KeyedStub, _ id: String = aid) -> AlibabaServer { AlibabaServer(id: id, key: A, transport: s, retryWait: 0, clock: { KeyedStub.at }, nonce: { KeyedStub.nonce }) }
+        func alStub(_ t: [String: [(Int, String)]]) -> KeyedStub { KeyedStub(.alibaba, t, key: A) }
+        let region = "ap-southeast-1", iid = "0123456789abcdef0123456789abcdef"
+        func ainst(_ status: String = "Running", ip: Any = "203.0.113.8", created: String = "2026-06-20T08:30:15Z") -> String {
+            j(["RequestId": "r", "TotalCount": 1, "Instances": [["InstanceId": iid, "InstanceName": "tokyo", "Status": status, "PublicIpAddress": ip, "CreationTime": created, "RegionId": region]]])
+        }
+        func afail(_ code: String, _ msg: String = "no") -> String { j(["Code": code, "Message": msg, "RequestId": "r"]) }
+        s = alStub(["ListInstances": [(200, ainst())]])
+        st = ok(run { try await alMake(s).state() })
+        check("Alibaba state: running, its address", st, CloudInstance(state: "running", ip: "203.0.113.8", staticIP: true))
+        mixed("Alibaba state: the request is in the address, no body", [s.actions, s.reqs.first?.url.host, s.reqs.first?.body == nil, s.reqs.first?.headers["Content-Type"] == nil, s.reqs.first?.url.path],
+              [["ListInstances"], "swas.ap-southeast-1.aliyuncs.com", true, true, "/"])
+        check("Alibaba state: the parameters", [s.reqs.first?.query["RegionId"], s.reqs.first?.query["InstanceIds"], s.reqs.first?.headers["x-acs-version"], s.reqs.first?.headers["x-acs-signature-nonce"]],
+              [region, "[\"\(iid)\"]", "2020-06-01", KeyedStub.nonce])
+        check("Alibaba state: the secret is no parameter", s.reqs.first?.query.keys.sorted(), ["InstanceIds", "RegionId"])
+        for (word, api) in [("running", "Running"), ("stopped", "Stopped"), ("stopping", "Stopping"), ("pending", "Starting"), ("pending", "Pending"), ("upgrading", "Upgrading"), ("disabled", "Disabled")] {
+            s = alStub(["ListInstances": [(200, ainst(api))]])
+            check("Alibaba state: \(api)", ok(run { try await alMake(s).state() })?.state, word)
+        }
+        for (what, ip) in [("none", NSNull() as Any), ("an empty one", ""), ("not an address", "<x>")] {
+            s = alStub(["ListInstances": [(200, ainst(ip: ip))]])
+            check("Alibaba state: \(what) is no address", ok(run { try await alMake(s).state() })?.ip, nil)
+        }
+        s = alStub(["ListInstances": [(200, j(["Instances": [], "TotalCount": 0]))]])
+        check("Alibaba state: none there is not found", tcErr(run { try await alMake(s).state() }), .notFound(.alibaba, "no instance \(iid) in \(region)"))
+        s = alStub(["ListInstances": [(200, "{}")]])
+        check("Alibaba state: an answer without the list", tcErr(run { try await alMake(s).state() }), .unreadable(.alibaba))
+        for (what, status, code, want) in [("a wrong key", 404, "InvalidAccessKeyId.NotFound", CloudError.refused(.alibaba)), ("a bad signature", 400, "SignatureDoesNotMatch", .refused(.alibaba)),
+                                           ("no permission", 403, "Forbidden.RAM", .notAllowed(.alibaba, "Forbidden.RAM: no")), ("not found", 404, "InvalidInstanceId.NotFound", .notFound(.alibaba, "InvalidInstanceId.NotFound: no")),
+                                           ("another error", 400, "InvalidParam", .api(.alibaba, "InvalidParam: no"))] {
+            s = alStub(["ListInstances": [(status, afail(code))]])
+            check("Alibaba: \(what)", tcErr(run { try await alMake(s).state() }), want); check("Alibaba: \(what) is asked once", s.reqs.count, 1)
+        }
+        s = alStub(["ListInstances": [(429, afail("Throttling.User")), (200, ainst())]])
+        check("Alibaba: the rate limit, then an answer", [ok(run { try await alMake(s).state() })?.state, "\(s.reqs.count)"], ["running", "2"])
+        s = alStub(["ListInstances": [(400, afail("Throttling.User"))]])
+        check("Alibaba: the rate limit three times", [tcErr(run { try await alMake(s).state() }) == .rateLimited(.alibaba), s.reqs.count == 3], [true, true])
+        s = alStub(["ListInstances": [(502, "<html>")]])
+        check("Alibaba: an answer that isn't JSON", tcErr(run { try await alMake(s).state() }), .api(.alibaba, "HTTP 502"))
+        s = alStub(["ListInstances": [(200, "<html>")]])
+        check("Alibaba: a success that isn't JSON", tcErr(run { try await alMake(s).state() }), .unreadable(.alibaba))
+        s = alStub(["ListInstances": [(400, afail("InvalidParam", "the secret \(asecret) is bad"))]])
+        check("Alibaba: the secret in a provider's message is not repeated", tcErr(run { try await alMake(s).state() })?.errorDescription?.contains(asecret), false)
+        s = alStub(["StopInstance": [(200, j(["RequestId": "r"]))], "StartInstance": [(200, j(["RequestId": "r"]))]])
+        _ = ok(run { try await alMake(s).stop() }); _ = ok(run { try await alMake(s).start() })
+        check("Alibaba stop and start", [s.actions, s.reqs.map { $0.query["RegionId"] ?? "" }, s.reqs.map { $0.query["InstanceId"] ?? "" }], [["StopInstance", "StartInstance"], [region, region], [iid, iid]])
+        for (what, id) in [("a bad region", "AP:" + iid), ("a path", "ap-southeast-1:../x"), ("an id of 31 digits", "ap-southeast-1:" + iid.dropLast()), ("an uppercase id", "ap-southeast-1:" + iid.uppercased()), ("a Tencent id", tid)] {
+            s = alStub([:])
+            mixed("Alibaba: \(what) is never sent", [tcErr(run { try await alMake(s, id).state() }) == .unreadable(.alibaba), tcErr(run { try await alMake(s, id).start() }) == .unreadable(.alibaba), tcErr(run { try await alMake(s, id).firewalls() }) == .unreadable(.alibaba), s.reqs.count], [true, true, true, 0])
+        }
+        // the allowance: the month it began on the day it was made
+        func atraffic(_ total: Double, _ used: Double) -> String { j(["RequestId": "r", "InstanceTrafficPackageUsages": [["InstanceId": iid, "TrafficUsed": used, "TrafficPackageTotal": total, "TrafficPackageRemaining": total - used, "TrafficOverflow": 0]]]) }
+        s = alStub(["ListInstances": [(200, ainst())], "ListInstancesTrafficPackages": [(200, atraffic(1024 * G, 100 * G))]])
+        a = ok(run { try await alMake(s).allowance(now: now) })
+        let from = ISO8601DateFormatter().date(from: "2026-11-20T08:30:00Z")!, to = ISO8601DateFormatter().date(from: "2026-12-20T08:30:00Z")!
+        mixed("Alibaba allowance: the requests", [s.actions, s.reqs.last?.query["InstanceIds"], s.reqs.last?.query["RegionId"]], [["ListInstances", "ListInstancesTrafficPackages"], "[\"\(iid)\"]", region])
+        check("Alibaba allowance: numbers", [a?.allowanceGB, Double(a?.inBytes ?? -1), Double(a?.outBytes ?? -1), Double(a?.rate ?? -1)], [1024, 0, 100 * G, Double(Int64(100 * G / (now.timeIntervalSince(from) / 3600)))])
+        check("Alibaba allowance: only out, the month from the day it was made", [a?.outOnly, a?.monthEnd == to], [true, true])
+        check("cycle: later in the month", [AlibabaServer.cycle(from: ISO8601DateFormatter().date(from: "2026-06-20T08:30:15Z")!, now: ISO8601DateFormatter().date(from: "2026-12-25T00:00:00Z")!)].map { [$0.start, $0.end] },
+              [[ISO8601DateFormatter().date(from: "2026-12-20T08:30:00Z")!, ISO8601DateFormatter().date(from: "2027-01-20T08:30:00Z")!]])
+        check("cycle: a day that month doesn't have", [AlibabaServer.cycle(from: ISO8601DateFormatter().date(from: "2026-01-31T10:00:00Z")!, now: ISO8601DateFormatter().date(from: "2026-03-01T00:00:00Z")!)].map { [$0.start, $0.end] },
+              [[ISO8601DateFormatter().date(from: "2026-02-28T10:00:00Z")!, ISO8601DateFormatter().date(from: "2026-03-31T10:00:00Z")!]])
+        check("cycle: in the year's first month", [AlibabaServer.cycle(from: ISO8601DateFormatter().date(from: "2026-06-20T08:30:15Z")!, now: ISO8601DateFormatter().date(from: "2027-01-05T00:00:00Z")!)].map { [$0.start, $0.end] },
+              [[ISO8601DateFormatter().date(from: "2026-12-20T08:30:00Z")!, ISO8601DateFormatter().date(from: "2027-01-20T08:30:00Z")!]])
+        s = alStub(["ListInstances": [(200, ainst(created: "n/a"))], "ListInstancesTrafficPackages": [(200, atraffic(1024 * G, 100 * G))]])
+        check("Alibaba allowance: no date of making is the calendar month", ok(run { try await alMake(s).allowance(now: now) })?.monthEnd == DataAllowance.month(now).end, true)
+        for (what, body) in [("no usage", j(["InstanceTrafficPackageUsages": []])), ("none with a size", atraffic(0, 0))] {
+            s = alStub(["ListInstances": [(200, ainst())], "ListInstancesTrafficPackages": [(200, body)]])
+            check("Alibaba allowance: \(what) is none", ok(run { try await alMake(s).allowance(now: now) }) == nil, true)
+        }
+        s = alStub(["ListInstances": [(200, ainst())], "ListInstancesTrafficPackages": [(200, "{}")]])
+        check("Alibaba allowance: an answer without the list", tcErr(run { try await alMake(s).allowance(now: now) }), .unreadable(.alibaba))
+        // the firewall
+        func arule(_ id: String, _ proto: String, _ port: String, _ cidr: String? = "0.0.0.0/0", policy: String = "accept", remark: String? = "") -> [String: Any] {
+            var r: [String: Any] = ["RuleId": id, "RuleProtocol": proto, "Port": port, "Policy": policy, "Remark": remark ?? "", "InstanceId": iid]
+            if let cidr { r["SourceCidrIp"] = cidr }
+            return r
+        }
+        let rid1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", rid2 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2", rid3 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3", rid4 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4", rid5 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa5"
+        let alisted = [arule(rid1, "TCP", "22/22"), arule(rid2, "UDP", "51820", remark: "VPN Sync: WireGuard"), arule(rid3, "TCP+UDP", "1024/1055", "10.0.0.0/8"), arule(rid4, "TCP", "3306", policy: "drop"),
+                       arule("x", "ICMP", "-1/-1"), arule(rid5, "TCP", "8000/8100", "203.0.113.4/32", remark: "VPN Sync: Reality"), arule("short", "TCP", "443", remark: "someone else's"), arule("y", "TCP", "9", "2001:db8::/32")]
+        func arules(_ items: [[String: Any]], total: Int? = nil) -> String { j(["RequestId": "r", "TotalCount": total ?? items.count, "FirewallRules": items]) }
+        s = alStub(["ListFirewallRules": [(200, arules(alisted))]])
+        let afws = ok(run { try await alMake(s).firewalls() }) ?? []
+        mixed("Alibaba firewalls: the request", [s.actions, s.reqs.first?.query["RegionId"], s.reqs.first?.query["InstanceId"], s.reqs.first?.query["PageNumber"], s.reqs.first?.query["PageSize"]], [["ListFirewallRules"], region, iid, "1", "100"])
+        check("Alibaba firewalls: exactly one, the instance's own", afws.map { [$0.id, "\($0.others.count)"] }, [[iid, "0"]])
+        let ars = afws.first?.rules ?? []
+        check("Alibaba firewalls: the rules that let TCP or UDP in", ars.map { "\($0.protocol) \($0.fromPort)-\($0.toPort)" },
+              ["tcp 22-22", "udp 51820-51820", "tcp 1024-1055", "udp 1024-1055", "tcp 8000-8100", "tcp 443-443", "tcp 9-9"])
+        check("Alibaba firewalls: ours", ars.map { $0.ours ?? false }, [false, true, false, false, true, false, false])
+        check("Alibaba firewalls: and its RuleId", ars.map { $0.ids ?? [] }, [[], [rid2], [], [], [rid5], [], []])
+        check("Alibaba firewalls: 0.0.0.0/0 is IPv4 and IPv6", [ars[0].cidrs ?? [], ars[0].ipv6Cidrs ?? []], [["0.0.0.0/0"], ["::/0"]])
+        check("Alibaba firewalls: one address, and one of IPv6", [ars[2].cidrs ?? [], ars[2].ipv6Cidrs ?? [], ars[6].cidrs ?? [], ars[6].ipv6Cidrs ?? []], [["10.0.0.0/8"], [], [], ["2001:db8::/32"]])
+        check("Alibaba firewalls: a drop rule lets nothing in", ars.contains { $0.fromPort == 3306 }, false)
+        check("Alibaba: a stop closes ours", FirewallPlan.closable(udp, provider: .alibaba, in: afws).map { [$0.firewall.id, $0.rule.label] }, [[iid, "UDP 51820"]])
+        check("Alibaba: and never someone else's", FirewallPlan.closable(ServerPort(vpn: "x", proto: "tcp", port: 443), provider: .alibaba, in: afws).count, 0)
+        s = alStub(["ListFirewallRules": [(200, arules(Array(alisted[0..<2]), total: 3)), (200, arules([alisted[2]], total: 3))]])
+        mixed("Alibaba firewalls: more than a page", [ok(run { try await alMake(s).firewalls() })?.first?.rules.count, s.reqs.map { $0.query["PageNumber"] ?? "" }], [4, ["1", "2"]])
+        for (what, body) in [("no list", "{}"), ("a port that isn't one", arules([arule(rid1, "TCP", "x")])), ("an address that isn't one", arules([arule(rid1, "TCP", "22", "../x")])),
+                             ("a rule of ours with no good RuleId", arules([arule("../x", "TCP", "22", remark: "VPN Sync: x")]))] {
+            s = alStub(["ListFirewallRules": [(200, body)]])
+            check("Alibaba firewalls: \(what) is unreadable", tcErr(run { try await alMake(s).firewalls() }), .unreadable(.alibaba))
+        }
+        let afw0 = afws.first ?? CloudFirewall(id: "", name: "", others: [], rules: [])
+        s = alStub(["CreateFirewallRules": [(200, j(["RequestId": "r", "FirewallRuleIds": [rid1]]))]])
+        _ = ok(run { try await alMake(s).open(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp", cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"]), in: afw0, note: "VPN Sync: WireGuard") })
+        check("Alibaba open: one rule for IPv4 and IPv6", [s.reqs.first?.query["FirewallRules"].map(canon), s.reqs.first?.query["InstanceId"], s.reqs.first?.query["RegionId"]],
+              [canon(#"[{"RuleProtocol":"UDP","Port":"51820","SourceCidrIp":"0.0.0.0/0","Remark":"VPN Sync: WireGuard"}]"#), iid, region])
+        s = alStub(["CreateFirewallRules": [(200, "{}")]])
+        _ = ok(run { try await alMake(s).open(PortRule(fromPort: 8000, toPort: 8100, protocol: "tcp", cidrs: ["203.0.113.4/32", "198.51.100.0/24"]), in: afw0, note: String(repeating: "N", count: 100)) })
+        check("Alibaba open: a range as a/b, each source, the remark cut to 64", s.reqs.first?.query["FirewallRules"].map(canon),
+              canon("[{\"RuleProtocol\":\"TCP\",\"Port\":\"8000/8100\",\"SourceCidrIp\":\"203.0.113.4/32\",\"Remark\":\"\(String(repeating: "N", count: 64))\"},{\"RuleProtocol\":\"TCP\",\"Port\":\"8000/8100\",\"SourceCidrIp\":\"198.51.100.0/24\",\"Remark\":\"\(String(repeating: "N", count: 64))\"}]"))
+        s = alStub(["CreateFirewallRules": [(200, "{}")]])
+        _ = ok(run { try await alMake(s).open(PortRule(fromPort: 443, toPort: 443, protocol: "tcp"), in: afw0, note: "VPN Sync: Reality") })
+        check("Alibaba open: no sources is everyone", s.reqs.first?.query["FirewallRules"].map(canon), canon(#"[{"RuleProtocol":"TCP","Port":"443","SourceCidrIp":"0.0.0.0/0","Remark":"VPN Sync: Reality"}]"#))
+        for (what, rule, f) in [("a source that isn't an address", PortRule(fromPort: 1, toPort: 1, protocol: "tcp", cidrs: ["source:x"]), afw0), ("a protocol that is no TCP or UDP", PortRule(fromPort: 1, toPort: 1, protocol: "icmp"), afw0),
+                                ("another server's firewall", PortRule(fromPort: 1, toPort: 1, protocol: "tcp"), CloudFirewall(id: String(iid.reversed()), name: "", others: [], rules: []))] {
+            s = alStub(["CreateFirewallRules": [(200, "{}")]])
+            mixed("Alibaba open: \(what)", [tcErr(run { try await alMake(s).open(rule, in: f, note: "x") }) == .unreadable(.alibaba), s.reqs.count], [true, 0])
+        }
+        s = alStub(["DeleteFirewallRule": [(200, "{}")]])
+        _ = ok(run { try await alMake(s).close(ars[1], in: afw0) })
+        mixed("Alibaba close: DeleteFirewallRule with the rule's RuleId", [s.actions, s.reqs.first?.query["RuleId"], s.reqs.first?.query["InstanceId"], s.reqs.first?.query["RegionId"]], [["DeleteFirewallRule"], rid2, iid, region])
+        var aother = ars[1]; aother.ours = false
+        var abad = ars[1]; abad.ids = ["../x"]
+        var apair = ars[1]; apair.ids = [rid2, rid5]
+        for (what, rule) in [("a rule that isn't ours", aother), ("no id", PortRule(fromPort: 1, toPort: 1, protocol: "udp", ours: true)), ("an id that isn't 32 hex digits", abad), ("an upper-case id", { var r = ars[1]; r.ids = [rid2.uppercased()]; return r }())] {
+            s = alStub(["DeleteFirewallRule": [(200, "{}")]])
+            mixed("Alibaba close: \(what) is never sent", [tcErr(run { try await alMake(s).close(rule, in: afw0) }) == .unreadable(.alibaba), s.reqs.count], [true, 0])
+        }
+        s = alStub(["DeleteFirewallRule": [(200, "{}")]])
+        _ = ok(run { try await alMake(s).close(apair, in: afw0) })
+        check("Alibaba close: each id", s.reqs.map { $0.query["RuleId"] ?? "" }, [rid2, rid5])
+
+        // ---- Huawei
+        let hkid = "HWAKtestexample00001", hsecret = "HuaweiSecret0123456789abcdefgh"
+        let H = KeyedKey(id: hkid, secret: hsecret)
+        let hregion = "ap-southeast-3", huuid = "cb676a46-66fd-4dfb-b839-443f2e6c0b60", hproj = "9f8e7d6c5b4a39281706f5e4d3c2b1a0", hsg = "b88fdd7e-fe03-4e3f-ab64-1e5e1f8de0d9"
+        let hfull = "\(hregion):\(huuid)"
+        func hwMake(_ s: KeyedStub, _ id: String = hfull, projects: HuaweiProjects = HuaweiProjects()) -> HuaweiServer { HuaweiServer(id: id, key: H, transport: s, retryWait: 0, clock: { KeyedStub.at }, projects: projects) }
+        func hwStub(_ t: [String: [(Int, String)]]) -> KeyedStub { KeyedStub(.huawei, t, key: H) }
+        let PROJ = "GET /v3/projects", ONE = "GET /v1/\(hproj)/cloudservers/\(huuid)", ACT = "POST /v1/\(hproj)/cloudservers/action", RULES = "GET /v3/\(hproj)/vpc/security-group-rules"
+        let ALLS = "GET /v1/\(hproj)/cloudservers/detail", ADD = "POST /v3/\(hproj)/vpc/security-group-rules"
+        let projects = j(["projects": [["id": hproj, "name": hregion, "enabled": true], ["id": String(repeating: "f", count: 32), "name": "MOS", "enabled": true]]])
+        func hserver(_ status: String = "ACTIVE", ip: String? = "203.0.113.7", task: Any = NSNull()) -> String {
+            var nets: [[String: Any]] = [["version": "4", "addr": "172.31.0.9", "OS-EXT-IPS:type": "fixed"]]
+            if let ip { nets.append(["version": "4", "addr": ip, "OS-EXT-IPS:type": "floating"]) }
+            return j(["server": ["id": huuid, "name": "tokyo-1", "status": status, "addresses": ["vpc-1": nets], "OS-EXT-STS:task_state": task, "security_groups": [["id": hsg, "name": "sg-default-smb"]]]])
+        }
+        // the two vectors of the signing page (its key is masked there: the signature is the one the SDK's own signer gives for a test key)
+        let hk = KeyedKey(id: "TESTACCESSKEY00000001", secret: "TestSecretKey0000000000000000000000000001"), hat = 1573789015
+        let hp = "77b6a44cba5143ab91d13ab9a8ff44fd"
+        let v1 = KeyedSigning.huawei(host: "service.region.example.com", method: "GET", path: "/v1/\(hp)/vpcs", query: ["marker": "13551d6b-755d-4757-b956-536f674975c0", "limit": "2"], key: hk, at: hat)
+        check("Huawei's signature: a GET", auth(v1), "SDK-HMAC-SHA256 Access=TESTACCESSKEY00000001, SignedHeaders=content-type;host;x-sdk-date, Signature=9be3940e2133eaac13dec84ebe15fd05d2c264c32241635d9095e888b6d4f894")
+        mixed("Huawei's signature: the address, no body, the date", [v1?.url.absoluteString, v1?.body == nil, v1?.headers.first { $0.0 == "X-Sdk-Date" }?.1],
+              ["https://service.region.example.com/v1/\(hp)/vpcs?limit=2&marker=13551d6b-755d-4757-b956-536f674975c0", true, "20191115T033655Z"])
+        let v2 = KeyedSigning.huawei(host: "ecs.ap-southeast-3.myhuaweicloud.com", method: "POST", path: "/v1/\(hp)/cloudservers/action",
+                                     body: #"{"os-stop":{"servers":[{"id":"72a270de-665a-4f46-8d64-24ad6edccdd1"}]}}"#, project: hp, key: hk, at: hat)
+        check("Huawei's signature: a POST in a project", auth(v2), "SDK-HMAC-SHA256 Access=TESTACCESSKEY00000001, SignedHeaders=content-type;host;x-project-id;x-sdk-date, Signature=afb25f2dea860f9536ab32e0cca23ee7a37380eba6233b8fb777994008d7d254")
+        mixed("Huawei's signature: the project header and the body as signed", [v2?.headers.first { $0.0 == "X-Project-Id" }?.1, v2?.body.map { String(decoding: $0, as: UTF8.self) }],
+              [hp, #"{"os-stop":{"servers":[{"id":"72a270de-665a-4f46-8d64-24ad6edccdd1"}]}}"#])
+        check("neither test secret is in what the Huawei signer makes", [v1, v2].allSatisfy { !($0!.url.absoluteString + $0!.headers.map(\.1).joined()).contains("TestSecretKey") }, true)
+
+        check("Huawei: console, a region of mainland China and another", [CloudProvider.huawei.consoleURL(id: "cn-north-4:" + huuid, region: nil)?.absoluteString, CloudProvider.huawei.consoleURL(id: hfull, region: nil)?.absoluteString, CloudProvider.huawei.consoleURL(id: nil, region: nil)?.absoluteString],
+              ["https://console.huaweicloud.com/", "https://console-intl.huaweicloud.com/", "https://console-intl.huaweicloud.com/"])
+        check("Huawei: the client", CloudServers.make(.huawei, id: hfull, region: nil, aws: nil, token: "\(hkid):\(hsecret)") is HuaweiServer, true)
+        check("Huawei: no client for a bad id or key", [CloudServers.make(.huawei, id: huuid, region: nil, aws: nil, token: "\(hkid):\(hsecret)") == nil, CloudServers.make(.huawei, id: hfull, region: nil, aws: nil, token: hsecret) == nil], [true, true])
+
+        s = hwStub([PROJ: [(200, projects)], ONE: [(200, hserver())], ACT: [(200, "{}")]])
+        let kept = HuaweiProjects(), hs = hwMake(s, projects: kept)
+        st = ok(run { try await hs.state() })
+        check("Huawei state: running, the floating address", st, CloudInstance(state: "running", ip: "203.0.113.7", staticIP: true))
+        mixed("Huawei state: the project is asked for first, with no project header", [s.reqs.map { "\($0.action)" }, s.reqs[0].query["name"], s.reqs[0].headers["X-Project-Id"], s.reqs[0].url.host, s.reqs[1].url.host, s.reqs[1].headers["X-Project-Id"]],
+              [[PROJ, ONE], hregion, nil, "iam.\(hregion).myhuaweicloud.com", "ecs.\(hregion).myhuaweicloud.com", hproj])
+        mixed("Huawei state: no body, a content type", [s.reqs[1].body, s.reqs[1].headers["Content-Type"], s.reqs[1].url.absoluteString], [nil, "application/json", "https://ecs.\(hregion).myhuaweicloud.com/v1/\(hproj)/cloudservers/\(huuid)"])
+        _ = ok(run { try await hs.state() }); _ = ok(run { try await hs.stop() })
+        check("Huawei: the project is asked for once for a key and region", s.reqs.filter { $0.action == PROJ }.count, 1)
+        for (what, status, task, word) in [("active", "ACTIVE", NSNull() as Any, "running"), ("shut off", "SHUTOFF", NSNull(), "stopped"), ("powering off", "ACTIVE", "powering-off", "stopping"), ("powering on", "SHUTOFF", "powering-on", "pending"),
+                                           ("building", "BUILD", NSNull(), "pending"), ("an error", "ERROR", NSNull(), "error")] {
+            s = hwStub([PROJ: [(200, projects)], ONE: [(200, hserver(status, task: task))]])
+            check("Huawei state: \(what)", ok(run { try await hwMake(s).state() })?.state, word)
+        }
+        s = hwStub([PROJ: [(200, projects)], ONE: [(200, hserver(ip: nil))]])
+        check("Huawei state: no floating address is none", ok(run { try await hwMake(s).state() })?.ip, nil)
+        var thrown2: [Error] = []
+        func hErr<V>(_ r: Result<V, Error>) -> CloudError? { if case .failure(let e) = r { thrown2.append(e); return e as? CloudError }; return nil }
+        s = hwStub([PROJ: [(200, projects)], ONE: [(200, "{}")]])
+        check("Huawei state: an answer without the server", hErr(run { try await hwMake(s).state() }), .unreadable(.huawei))
+        s = hwStub([PROJ: [(200, j(["projects": []]))]])
+        check("Huawei: an account with no project for the region", hErr(run { try await hwMake(s).state() }), .notFound(.huawei, "this key's account has no project for the region \(hregion)"))
+        check("Huawei: and nothing else was asked", s.reqs.count, 1)
+        for (what, body) in [("two of them", j(["projects": [["id": hproj, "name": hregion], ["id": String(repeating: "e", count: 32), "name": hregion]]])), ("one that is not enabled", j(["projects": [["id": hproj, "name": hregion, "enabled": false]]])),
+                             ("an id that is no id", j(["projects": [["id": "../x", "name": hregion]]]))] {
+            s = hwStub([PROJ: [(200, body)]])
+            check("Huawei project: \(what)", hErr(run { try await hwMake(s).state() }) != nil, true); check("Huawei project: \(what), no further request", s.reqs.count, 1)
+        }
+        s = hwStub([PROJ: [(200, projects)], ACT: [(200, j(["job_id": "j"]))]])
+        let h2 = hwMake(s)
+        _ = ok(run { try await h2.stop() }); _ = ok(run { try await h2.start() })
+        check("Huawei stop and start", s.reqs.filter { $0.action == ACT }.map { canon($0.body ?? "") },
+              [canon(#"{"os-stop":{"type":"SOFT","servers":[{"id":"\#(huuid)"}]}}"#), canon(#"{"os-start":{"servers":[{"id":"\#(huuid)"}]}}"#)])
+        s = hwStub([PROJ: [(200, projects)], ONE: [(200, hserver())]])
+        mixed("Huawei: no allowance to read", [ok(run { try await hwMake(s).allowance(now: now) }) == nil, s.reqs.count], [true, 0])
+        for (what, id) in [("a bad region", "AP:" + huuid), ("a path", hregion + ":../x"), ("an id that isn't a UUID", hregion + ":42"), ("a Tencent id", tid)] {
+            s = hwStub([:])
+            mixed("Huawei: \(what) is never sent", [hErr(run { try await hwMake(s, id).state() }) == .unreadable(.huawei), hErr(run { try await hwMake(s, id).stop() }) == .unreadable(.huawei), hErr(run { try await hwMake(s, id).firewalls() }) == .unreadable(.huawei), s.reqs.count], [true, true, true, 0])
+        }
+        // the errors
+        for (what, status, body, want) in [("401", 401, j(["error_code": "APIGW.0301", "error_msg": "verify aksk signature fail"]), CloudError.refused(.huawei)),
+                                           ("a refused code", 400, j(["error_code": "APIGW.0301", "error_msg": "x"]), .refused(.huawei)),
+                                           ("403", 403, j(["error_code": "APIGW.0302", "error_msg": "not allowed"]), .notAllowed(.huawei, "APIGW.0302: not allowed")),
+                                           ("a code that denies", 400, j(["error": ["code": "APIGW.0306", "message": "no"]]), .notAllowed(.huawei, "APIGW.0306: no")),
+                                           ("404", 404, j(["error_code": "Ecs.0114", "error_msg": "Instance could not be found"]), .notFound(.huawei, "Ecs.0114: Instance could not be found")),
+                                           ("another error", 400, j(["code": "VPC.0001", "message": "bad"]), .api(.huawei, "VPC.0001: bad")),
+                                           ("a bare 500", 500, "<html>", .api(.huawei, "HTTP 500"))] {
+            s = hwStub([PROJ: [(200, projects)], ONE: [(status, body)]])
+            check("Huawei: \(what)", hErr(run { try await hwMake(s).state() }), want); check("Huawei: \(what) is asked once", s.reqs.filter { $0.action == ONE }.count, 1)
+        }
+        s = hwStub([PROJ: [(200, projects)], ONE: [(429, j(["error_code": "APIGW.0308", "error_msg": "slow"])), (200, hserver())]])
+        check("Huawei: the rate limit, then an answer", [ok(run { try await hwMake(s).state() })?.state, "\(s.reqs.filter { $0.action == ONE }.count)"], ["running", "2"])
+        s = hwStub([PROJ: [(200, projects)], ONE: [(400, j(["error_code": "APIGW.0308", "error_msg": "slow"]))]])
+        check("Huawei: the rate limit three times", [hErr(run { try await hwMake(s).state() }) == .rateLimited(.huawei), s.reqs.filter { $0.action == ONE }.count == 3], [true, true])
+        s = hwStub([PROJ: [(200, projects)], ONE: [(200, "[]")]])
+        check("Huawei: JSON of another shape", hErr(run { try await hwMake(s).state() }), .unreadable(.huawei))
+        s = hwStub([PROJ: [(200, projects)], ONE: [(400, j(["error_code": "X", "error_msg": "key \(hsecret) and \(hkid) are wrong\nreally"]))]])
+        let hleak = hErr(run { try await hwMake(s).state() })
+        mixed("Huawei: the key in a provider's message is not repeated", [hleak?.errorDescription?.contains(hsecret), hleak?.errorDescription?.contains(hkid), hleak?.errorDescription?.contains("\n")], [false, false, false])
+        // the firewall: the group, a shared one, and what is ours
+        func hrule(_ n: Int, _ proto: String?, _ ports: String?, _ note: String = "", _ prefix: String? = "0.0.0.0/0", more: [String: Any] = [:]) -> [String: Any] {
+            var r: [String: Any] = ["id": String(format: "%08d-0000-4000-8000-000000000000", n), "security_group_id": hsg, "direction": "ingress", "ethertype": (prefix ?? "").contains(":") ? "IPv6" : "IPv4",
+                                    "action": "allow", "priority": 1, "description": note, "enabled": true]
+            if let proto { r["protocol"] = proto }
+            if let ports { r["multiport"] = ports }
+            if let prefix { r["remote_ip_prefix"] = prefix }
+            return r.merging(more) { _, b in b }
+        }
+        let hrules = [hrule(1, "tcp", "22"), hrule(2, nil, nil, "the group itself", nil, more: ["remote_group_id": hsg]), hrule(3, "udp", "51820", "VPN Sync: WireGuard"), hrule(4, "udp", "51820", "VPN Sync: WireGuard", "::/0"),
+                      hrule(5, "tcp", "80,443", "web"), hrule(6, "udp", "1-65535", "out", more: ["direction": "egress"]), hrule(7, "icmp", nil), hrule(8, "tcp", "9", "x", more: ["action": "deny"]),
+                      hrule(9, nil, "5000", "VPN Sync: both protocols"), hrule(10, "tcp", "8000-8100", "VPN Sync: Reality", "203.0.113.4/32"), hrule(11, "tcp", "7", "ag", nil, more: ["remote_address_group_id": "g"])]
+        func hall(_ others: [[String: Any]]) -> String { j(["count": others.count + 1, "servers": [["id": huuid, "name": "tokyo-1", "security_groups": [["id": hsg, "name": "sg-default-smb"]]]] + others]) }
+        let seoul: [String: Any] = ["id": "11111111-2222-4333-8444-555555555555", "name": "seoul-1", "security_groups": [["id": hsg, "name": "sg-default-smb"]]]
+        let apart: [String: Any] = ["id": "11111111-2222-4333-8444-555555555556", "name": "apart", "security_groups": [["id": "c1c1c1c1-2222-4333-8444-555555555555", "name": "other"]]]
+        let hfw = { (others: [[String: Any]], rules: [[String: Any]]) -> (KeyedStub, [CloudFirewall]) in
+            let st = hwStub([PROJ: [(200, projects)], ONE: [(200, hserver())], RULES: [(200, j(["security_group_rules": rules]))], ALLS: [(200, hall(others))]])
+            return (st, ok(run { try await hwMake(st).firewalls() }) ?? [])
+        }
+        var (hst, hfws) = hfw([], hrules)
+        mixed("Huawei firewalls: the requests", [hst.reqs.map(\.action), hst.reqs[2].query["security_group_id"], hst.reqs[2].query["limit"], hst.reqs[3].query["limit"]], [[PROJ, ONE, RULES, ALLS], hsg, "2000", "1000"])
+        mixed("Huawei firewalls: one for the group", [hfws.count, hfws.first?.id, hfws.first?.name, hfws.first?.others.count], [1, hsg, "sg-default-smb", 0])
+        let hrs = hfws.first?.rules ?? []
+        check("Huawei firewalls: the rules that let TCP or UDP in (none: both, none: every port)", hrs.map { "\($0.protocol) \($0.fromPort)-\($0.toPort) \(($0.cidrs ?? []) + ($0.ipv6Cidrs ?? []))" },
+              ["tcp 22-22 [\"0.0.0.0/0\"]", "tcp 1-65535 [\"source:a security group\"]", "udp 1-65535 [\"source:a security group\"]", "udp 51820-51820 [\"0.0.0.0/0\"]", "udp 51820-51820 [\"::/0\"]", "tcp 80-80 [\"0.0.0.0/0\"]", "tcp 443-443 [\"0.0.0.0/0\"]",
+               "tcp 5000-5000 [\"0.0.0.0/0\"]", "udp 5000-5000 [\"0.0.0.0/0\"]", "tcp 8000-8100 [\"203.0.113.4/32\"]", "tcp 7-7 [\"source:an address group\"]"])
+        check("Huawei firewalls: ours is one protocol and one port, with the rule's id", hrs.map { ($0.ours ?? false) ? ($0.ids ?? []).joined() : "-" },
+              ["-", "-", "-", "00000003-0000-4000-8000-000000000000", "00000004-0000-4000-8000-000000000000", "-", "-", "-", "-", "00000010-0000-4000-8000-000000000000", "-"])
+        check("Huawei firewalls: each rule's firewall", Set(hrs.map(\.firewall)), [hsg])
+        let hudp = ServerPort(vpn: "wireguard", proto: "udp", port: 51820)
+        check("Huawei: a stop closes both of ours (IPv4 and IPv6)", FirewallPlan.closable(hudp, provider: .huawei, in: hfws).map { $0.rule.ids?.first ?? "" }, ["00000003-0000-4000-8000-000000000000", "00000004-0000-4000-8000-000000000000"])
+        mixed("Huawei: a rule for a group of servers is a narrowed one: left as it is, nor ours to close", [FirewallPlan.opening(ServerPort(vpn: "x", proto: "tcp", port: 7), in: hfws) == .restricted(hfws[0]), FirewallPlan.closable(ServerPort(vpn: "x", proto: "tcp", port: 7), provider: .huawei, in: hfws).count], [true, 0])
+        // a group other servers have too (every Flexus L instance of a region has the same one): named, and nothing is closable there
+        (hst, hfws) = hfw([apart, seoul], hrules)
+        mixed("Huawei firewalls: a shared group names the others in it", [hfws.first?.others, hst.reqs.last?.action], [["seoul-1"], ALLS])
+        check("Huawei: nothing is closable in a shared group", FirewallPlan.closable(hudp, provider: .huawei, in: hfws).count, 0)
+        check("Huawei: the phone leaves a shared group, closing and opening", [FirewallPlan.opening(ServerPort(vpn: "x", proto: "udp", port: 6000), in: hfws) == .shared(hfws[0]), hfws[0].rules.contains { $0.isExactly(hudp) && $0.ours == true }], [true, true])
+        // more than one group
+        let sg2 = "c1c1c1c1-2222-4333-8444-555555555555"
+        s = hwStub([PROJ: [(200, projects)], ONE: [(200, j(["server": ["id": huuid, "security_groups": [["id": hsg, "name": "a"], ["id": sg2]]]]))],
+                    RULES: [(200, j(["security_group_rules": [hrule(1, "tcp", "22")]])), (200, j(["security_group_rules": []]))], ALLS: [(200, hall([]))]])
+        let two = ok(run { try await hwMake(s).firewalls() }) ?? []
+        check("Huawei firewalls: each group is a firewall (a name that is none is its id)", two.map { "\($0.id) \($0.name) \($0.rules.count)" }, ["\(hsg) a 1", "\(sg2) \(sg2) 0"])
+        s = hwStub([PROJ: [(200, projects)], ONE: [(200, j(["server": ["id": huuid, "security_groups": []]]))]])
+        check("Huawei firewalls: none guards it", [ok(run { try await hwMake(s).firewalls() })?.count, s.reqs.count], [0, 2])
+        for (what, server, rules) in [("a server without its groups", j(["server": ["id": huuid]]), j(["security_group_rules": []])), ("a group id that isn't one", j(["server": ["id": huuid, "security_groups": [["id": "../x"]]]]), "{}"),
+                                      ("no rules list", hserver(), "{}"), ("a port that isn't one", hserver(), j(["security_group_rules": [hrule(1, "tcp", "x")]])),
+                                      ("an address that isn't one", hserver(), j(["security_group_rules": [hrule(1, "tcp", "22", "", "../x")]])), ("a rule of ours with no UUID", hserver(), j(["security_group_rules": [hrule(1, "tcp", "22", "VPN Sync: x", more: ["id": "../x"])]]))] {
+            s = hwStub([PROJ: [(200, projects)], ONE: [(200, server)], RULES: [(200, rules)], ALLS: [(200, hall([]))]])
+            check("Huawei firewalls: \(what) is unreadable", hErr(run { try await hwMake(s).firewalls() }), .unreadable(.huawei))
+        }
+        // open: one request for each source, the family by the source
+        (hst, hfws) = hfw([], hrules)
+        let hf = hfws[0]
+        s = hwStub([PROJ: [(200, projects)], ADD: [(201, j(["security_group_rule": ["id": "99999999-0000-4000-8000-000000000000"]]))]])
+        _ = ok(run { try await hwMake(s).open(PortRule(fromPort: 51820, toPort: 51820, protocol: "udp", cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"]), in: hf, note: "VPN Sync: WireGuard") })
+        check("Huawei open: an IPv4 and an IPv6 source, a request each", s.reqs.filter { $0.action == ADD }.map { canon($0.body ?? "") },
+              [canon("{\"security_group_rule\":{\"security_group_id\":\"\(hsg)\",\"direction\":\"ingress\",\"ethertype\":\"IPv4\",\"protocol\":\"udp\",\"multiport\":\"51820\",\"remote_ip_prefix\":\"0.0.0.0/0\",\"action\":\"allow\",\"priority\":1,\"description\":\"VPN Sync: WireGuard\"}}"),
+               canon("{\"security_group_rule\":{\"security_group_id\":\"\(hsg)\",\"direction\":\"ingress\",\"ethertype\":\"IPv6\",\"protocol\":\"udp\",\"multiport\":\"51820\",\"remote_ip_prefix\":\"::/0\",\"action\":\"allow\",\"priority\":1,\"description\":\"VPN Sync: WireGuard\"}}")])
+        s = hwStub([PROJ: [(200, projects)], ADD: [(201, "{}")]])
+        _ = ok(run { try await hwMake(s).open(PortRule(fromPort: 8000, toPort: 8100, protocol: "tcp"), in: hf, note: "VPN Sync: Reality <b>") })
+        let last = s.reqs.last?.json["security_group_rule"] as? [String: Any]
+        mixed("Huawei open: no sources is everyone; a range as a-b; no < or > in the description", [s.reqs.filter { $0.action == ADD }.count, last?["multiport"] as? String, last?["description"] as? String], [2, "8000-8100", "VPN Sync: Reality b"])
+        for (what, rule, f) in [("a source that isn't an address", PortRule(fromPort: 1, toPort: 1, protocol: "tcp", cidrs: ["0.0.0.0/0", "source:a security group"]), hf), ("a protocol that is no TCP or UDP", PortRule(fromPort: 1, toPort: 1, protocol: "icmp"), hf),
+                                ("a group that isn't one", PortRule(fromPort: 1, toPort: 1, protocol: "tcp"), CloudFirewall(id: "../x", name: "", others: [], rules: []))] {
+            s = hwStub([PROJ: [(200, projects)], ADD: [(201, "{}")]])
+            mixed("Huawei open: \(what)", [hErr(run { try await hwMake(s).open(rule, in: f, note: "x") }) == .unreadable(.huawei), s.reqs.count], [true, 0])
+        }
+        s = hwStub([PROJ: [(200, projects)], ADD: [(201, "{}"), (400, j(["error_code": "VPC.0603", "error_msg": "too many rules"]))]])
+        check("Huawei open: the second source fails with the API's reason", hErr(run { try await hwMake(s).open(PortRule(fromPort: 1, toPort: 1, protocol: "tcp", cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"]), in: hf, note: "x") }), .api(.huawei, "VPC.0603: too many rules"))
+        // close: by the rule's id, answered with nothing
+        let hours = hrs.filter { $0.ours == true && $0.protocol == "udp" }
+        let DEL = "DELETE /v3/\(hproj)/vpc/security-group-rules/"
+        s = hwStub([PROJ: [(200, projects)], DEL + "00000003-0000-4000-8000-000000000000": [(204, "")], DEL + "00000004-0000-4000-8000-000000000000": [(204, "")]])
+        let hs3 = hwMake(s)
+        for r in hours { _ = ok(run { try await hs3.close(r, in: hf) }) }
+        mixed("Huawei close: each rule by its id, no body", [s.reqs.filter { $0.action.hasPrefix("DELETE") }.map(\.action), s.reqs.allSatisfy { $0.body == nil }], [[DEL + "00000003-0000-4000-8000-000000000000", DEL + "00000004-0000-4000-8000-000000000000"], true])
+        var hother = hours[0]; hother.ours = false
+        var hbad = hours[0]; hbad.ids = ["../x"]
+        for (what, rule, f) in [("a rule that isn't ours", hother, hf), ("no id", PortRule(fromPort: 1, toPort: 1, protocol: "udp", ours: true), hf), ("an id that isn't a UUID", hbad, hf), ("a group that isn't one", hours[0], CloudFirewall(id: "../x", name: "", others: [], rules: []))] {
+            s = hwStub([PROJ: [(200, projects)]])
+            mixed("Huawei close: \(what) is never sent", [hErr(run { try await hwMake(s).close(rule, in: f) }) == .unreadable(.huawei), s.reqs.count], [true, 0])
+        }
+        let said2 = thrown2.flatMap { e -> [String] in [e.localizedDescription, String(describing: e), "\(e)"] }.joined(separator: "\n")
+        check("no Huawei error says a secret or a key's id", [said2.contains(hsecret), said2.contains(hkid)], [false, false])
+
+        // what was thrown never has the key in it, and the key was only in the signatures
+        let said = thrown.flatMap { e -> [String] in [e.localizedDescription, String(describing: e), "\(e)"] }.joined(separator: "\n")
+        check("no error says a secret or a key's id", [said.contains(ksecret), said.contains(asecret), said.contains(kid), said.contains(akey)], [false, false, false, false])
+        check("the secrets were only in the signing, and the signatures were right", [KeyedStub.secretLeaks, KeyedStub.badSignature, KeyedStub.unexpected, KeyedStub.total > 0 ? 1 : 0], [0, 0, 0, 1])
     }
 
     // MARK: the Mac's questions about firewalls that guard other servers too

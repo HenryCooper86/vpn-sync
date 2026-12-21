@@ -1,18 +1,22 @@
 // Shared by the Mac and iPhone apps (Foundation). The clouds a server can be on, and what the iPhone app asks of
 // them itself (the Mac runs vpn-sync aws and vpn-sync cloud for the same): a server's state and address, stop and
 // start, the month's data against its plan, and the firewall in front of it. Lightsail (LightsailAPI.swift),
-// Hetzner Cloud (HetznerAPI.swift), DigitalOcean (DigitalOceanAPI.swift) and Vultr (VultrAPI.swift) each answer
-// through CloudServer. A token only ever goes into a request's Authorization header: never into an address, a log
-// line or an error.
+// Hetzner Cloud (HetznerAPI.swift), DigitalOcean (DigitalOceanAPI.swift), Vultr (VultrAPI.swift), Tencent Cloud
+// (TencentAPI.swift), Alibaba Cloud (AlibabaAPI.swift) and Huawei Cloud (HuaweiAPI.swift) each answer through CloudServer. A token only ever goes
+// into a request's Authorization header: never into an address, a log line or an error. Tencent's and Alibaba's
+// key (an id and a secret, in the apps one string "KEYID:SECRET") is only an input of the signature (KeyedSigning.swift).
 import Foundation
 import os
 
 /// Where a server runs, when VPN Sync knows it.
 enum CloudProvider: String, CaseIterable, Codable, Hashable {
-    case lightsail, hetzner, digitalocean, vultr
+    case lightsail, hetzner, digitalocean, vultr, tencent, alibaba, huawei
 
-    /// The ones with an API token (Lightsail has an AWS key).
-    static let withTokens: [CloudProvider] = [.hetzner, .digitalocean, .vultr]
+    /// The ones with an API token (Lightsail has an AWS key). Tencent, Alibaba and Huawei have a key pair, carried as one
+    /// string "KEYID:SECRET" where a token is.
+    static let withTokens: [CloudProvider] = [.hetzner, .digitalocean, .vultr, .tencent, .alibaba, .huawei]
+    /// The ones with a key pair and a region to each server (their provider id is REGION:ID).
+    var isKeyed: Bool { self == .tencent || self == .alibaba || self == .huawei }
 
     /// Its name as people know it (a name: not translated).
     var label: String {
@@ -21,18 +25,44 @@ enum CloudProvider: String, CaseIterable, Codable, Hashable {
         case .hetzner: return "Hetzner"
         case .digitalocean: return "DigitalOcean"
         case .vultr: return "Vultr"
+        case .tencent: return "Tencent Cloud"
+        case .alibaba: return "Alibaba Cloud"
+        case .huawei: return "Huawei Cloud"
         }
     }
-    /// Hetzner, DigitalOcean and Vultr keep a server's address across a stop and start: there is no static IP to set up.
+    /// Every one but Lightsail keeps a server's address across a stop and start: there is no static IP to set up.
     var keepsAddress: Bool { self != .lightsail }
     /// DigitalOcean's API has no data allowance for one droplet (it pools them for the whole account).
-    var hasAllowance: Bool { self != .digitalocean }
-    /// On Hetzner and Vultr only data out counts against the allowance; on Lightsail data in and out both do.
-    var countsOutOnly: Bool { self == .hetzner || self == .vultr }
+    /// (and Huawei's Flexus L has none to read.)
+    var hasAllowance: Bool { self != .digitalocean && self != .huawei }
+    /// On Hetzner, Vultr, Tencent and Alibaba only data out counts against the allowance; on Lightsail data in and out both do.
+    var countsOutOnly: Bool { self == .hetzner || self == .vultr || self == .tencent || self == .alibaba }
 
-    /// As vpn-sync's prov_id_ok: Hetzner's and DigitalOcean's ids are numbers, Vultr's a UUID (they go into the API's addresses).
+    /// As vpn-sync's prov_region_ok: a region of Tencent, Alibaba or Huawei ("ap-singapore", "cn-hangzhou"; it goes into an address).
+    static func isValidKeyedRegion(_ region: String) -> Bool {
+        region.range(of: "^[a-z]{2,4}-[a-z0-9]{2,20}(-[a-z0-9]{1,12}){0,2}$", options: .regularExpression) != nil
+    }
+
+    /// The region and the id in a keyed provider's REGION:ID, each of its own shape; nil when it isn't one.
+    static func keyedParts(_ provider: CloudProvider, _ id: String) -> (region: String, id: String)? {
+        guard provider.isKeyed, let colon = id.firstIndex(of: ":") else { return nil }
+        let region = String(id[..<colon]), rest = String(id[id.index(after: colon)...])
+        guard isValidKeyedRegion(region) else { return nil }
+        let pattern: String
+        switch provider {
+        case .tencent: pattern = "^lhins-[0-9a-z]{6,16}$"
+        case .alibaba: pattern = "^[0-9a-f]{32}$"
+        default: pattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+        return rest.range(of: pattern, options: .regularExpression) != nil ? (region, rest) : nil
+    }
+
+    /// As vpn-sync's prov_id_ok: Hetzner's and DigitalOcean's ids are numbers, Vultr's a UUID (they go into the API's
+    /// addresses); Tencent's, Alibaba's and Huawei's are REGION:ID.
     func isValidID(_ id: String) -> Bool {
         switch self {
+        case .tencent, .alibaba, .huawei:
+            return Self.keyedParts(self, id) != nil
         case .hetzner, .digitalocean:
             return (1...19).contains(id.count) && id.allSatisfy { $0.isASCII && $0.isNumber }
         case .vultr:
@@ -64,6 +94,13 @@ enum CloudProvider: String, CaseIterable, Codable, Hashable {
         case .hetzner: return URL(string: "https://console.hetzner.com/projects")
         case .digitalocean: return id.flatMap { isValidID($0) ? URL(string: "https://cloud.digitalocean.com/droplets/\($0)") : nil }
         case .vultr: return id.flatMap { isValidID($0) ? URL(string: "https://my.vultr.com/subs/?id=\($0)") : nil }
+        case .tencent: return URL(string: "https://console.tencentcloud.com/lighthouse/instance/index")
+        case .alibaba:
+            guard let id, let (r, i) = Self.keyedParts(self, id).map({ ($0.region, $0.id) }) else { return nil }
+            return URL(string: "https://swasnext.console.alibabacloud.com/servers/\(r)/\(i)")
+        case .huawei:
+            let mainland = id.flatMap { Self.keyedParts(self, $0) }?.region.hasPrefix("cn-") == true
+            return URL(string: mainland ? "https://console.huaweicloud.com/" : "https://console-intl.huaweicloud.com/")
         }
     }
 }
@@ -111,8 +148,8 @@ protocol CloudServer {
     /// The provider's firewalls in front of it, with their rules that let TCP or UDP in. Empty: none guards it.
     func firewalls() async throws -> [CloudFirewall]
     /// Lets the rule's sources reach its port (or range) in that firewall: a rule put back after a stop as it was, a new
-    /// one as FirewallPlan.newRule makes it; a rule with no sources at all, everyone. Hetzner and Vultr keep `note` with the rule
-    /// ("VPN Sync: WireGuard"), which is how a rule VPN Sync added is known again; Lightsail and DigitalOcean have no room for it.
+    /// one as FirewallPlan.newRule makes it; a rule with no sources at all, everyone. Hetzner, Vultr, Tencent and Alibaba keep `note` with
+    /// the rule ("VPN Sync: WireGuard"), which is how a rule VPN Sync added is known again; Lightsail and DigitalOcean have no room for it.
     func open(_ rule: PortRule, in firewall: CloudFirewall, note: String) async throws
     /// Takes that rule (as firewalls() gave it) away.
     func close(_ rule: PortRule, in firewall: CloudFirewall) async throws
@@ -138,6 +175,12 @@ enum CloudServers {
             case .digitalocean: return DigitalOceanServer(id: id, token: token, transport: transport)
             default: return VultrServer(id: id, token: token, transport: transport)
             }
+        case .tencent, .alibaba:
+            guard let id, provider.isValidID(id), let token, let key = KeyedKey.parse(token) else { return nil }
+            return provider == .tencent ? TencentServer(id: id, key: key, transport: transport) : AlibabaServer(id: id, key: key, transport: transport)
+        case .huawei:
+            guard let id, provider.isValidID(id), let token, let key = KeyedKey.parse(token) else { return nil }
+            return HuaweiServer(id: id, key: key, transport: transport)
         }
     }
 }
@@ -150,9 +193,9 @@ enum CloudServers {
 enum FirewallPlan {
     /// The rules for exactly this port that may be taken away while the server is stopped, and the firewalls they are in
     /// (a stop saves each, and a start puts each back as it was). On Lightsail the rule for exactly that port (one
-    /// firewall per instance, as the iPhone always did); on Hetzner and Vultr every one VPN Sync added, in a firewall
-    /// that guards no other server, and whose sources are addresses (a Vultr rule for "cloudflare" or a load balancer
-    /// couldn't be put back as it was); on DigitalOcean none, as its rules don't say who added them (the Mac keeps a note
+    /// firewall per instance, as the iPhone always did); on Hetzner, Vultr, Tencent and Alibaba (whose one firewall guards
+    /// only its server) every one VPN Sync added, in a firewall that guards no other server, and whose sources are
+    /// addresses (a Vultr rule for "cloudflare" or a load balancer couldn't be put back as it was); on DigitalOcean none, as its rules don't say who added them (the Mac keeps a note
     /// of those it added; the iPhone can't see it).
     static func closable(_ p: ServerPort, provider: CloudProvider, in fws: [CloudFirewall]) -> [(firewall: CloudFirewall, rule: PortRule)] {
         switch provider {
@@ -161,7 +204,7 @@ enum FirewallPlan {
             return []
         case .digitalocean:
             return []
-        case .hetzner, .vultr:
+        case .hetzner, .vultr, .tencent, .alibaba, .huawei:
             var out: [(firewall: CloudFirewall, rule: PortRule)] = []
             for f in fws where f.others.isEmpty {
                 for r in f.rules where r.isExactly(p) && r.ours == true && !((r.cidrs ?? []) + (r.ipv6Cidrs ?? [])).contains(where: { $0.hasPrefix("source:") }) {
@@ -207,6 +250,10 @@ enum FirewallPlan {
     /// (as before); elsewhere to all of IPv4 and IPv6, but IPv4 only where a rule already lets all of IPv6 in to it.
     static func newRule(_ p: ServerPort, provider: CloudProvider, in fws: [CloudFirewall], into f: CloudFirewall) -> PortRule {
         if provider == .lightsail { return PortRule.opening(p, like: f.rules) }
+        // (Tencent's and Alibaba's rule for 0.0.0.0/0 is for every address family: both halves are one rule there)
+        if provider == .tencent || provider == .alibaba || provider == .huawei {
+            return PortRule(fromPort: p.port, toPort: p.endPort, protocol: p.proto, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"])
+        }
         let v6 = fws.contains { $0.rules.contains { $0.covers(p) && $0.letsAllIPv6In } }
         return PortRule(fromPort: p.port, toPort: p.endPort, protocol: p.proto, cidrs: ["0.0.0.0/0"], ipv6Cidrs: v6 ? [] : ["::/0"])
     }
@@ -278,9 +325,11 @@ enum CloudError: LocalizedError, Equatable {
         case .refused(.vultr):
             return String(localized: "Vultr refused the API key: a wrong key, or this device's address isn't in the key's access control.")
         case .refused(let p):
-            return String(localized: "\(p.label) refused the token: a wrong one, or deleted.")
+            return p.isKeyed ? String(localized: "\(p.label) refused the key: a wrong one, or deleted.")
+                : String(localized: "\(p.label) refused the token: a wrong one, or deleted.")
         case .notAllowed(let p, let m):
-            return String(localized: "\(p.label): the token isn't allowed to do this (\(m)). VPN Sync on the Mac says what it needs: Settings → Cloud.")
+            return p.isKeyed ? String(localized: "\(p.label): the key isn't allowed to do this (\(m)). VPN Sync on the Mac says what it needs: Settings → Cloud.")
+                : String(localized: "\(p.label): the token isn't allowed to do this (\(m)). VPN Sync on the Mac says what it needs: Settings → Cloud.")
         case .notFound(let p, let m):
             return String(localized: "\(p.label): not found (\(m)).")
         case .rateLimited(let p):

@@ -53,13 +53,16 @@ struct SettingsView: View {
                     }
                     ForEach(CloudProvider.withTokens.filter { store.hasToken($0) }, id: \.self) { p in
                         Section {
-                            Button("Remove \(p.label) Token…", role: .destructive) { removingToken = p }
-                                .confirmationDialog("Remove the \(p.label) token from this iPhone?", isPresented: Binding(get: { removingToken == p }, set: { if !$0 { removingToken = nil } }), titleVisibility: .visible) {
-                                    Button("Remove Token", role: .destructive) {
+                            Button(p.isKeyed ? String(localized: "Remove \(p.label) Key…") : String(localized: "Remove \(p.label) Token…"), role: .destructive) { removingToken = p }
+                                .confirmationDialog(p.isKeyed ? String(localized: "Remove the \(p.label) key from this iPhone?") : String(localized: "Remove the \(p.label) token from this iPhone?"), isPresented: Binding(get: { removingToken == p }, set: { if !$0 { removingToken = nil } }), titleVisibility: .visible) {
+                                    Button(p.isKeyed ? String(localized: "Remove Key") : String(localized: "Remove Token"), role: .destructive) {
                                         store.removeToken(p)
-                                        store.show(String(localized: "Token removed from the Keychain."))
+                                        store.show(p.isKeyed ? String(localized: "Key removed from the Keychain.") : String(localized: "Token removed from the Keychain."))
                                     }
-                                } message: { Text("This iPhone can't stop and start \(p.label) servers or read their data allowance until you import the token again. The token itself keeps working; delete it at \(p.label) if it shouldn't.") }
+                                } message: {
+                                    Text(p.isKeyed ? String(localized: "This iPhone can't stop and start \(p.label) servers or read their data allowance until you import the key again. The key itself keeps working; delete it at \(p.label) if it shouldn't.")
+                                         : String(localized: "This iPhone can't stop and start \(p.label) servers or read their data allowance until you import the token again. The token itself keeps working; delete it at \(p.label) if it shouldn't."))
+                                }
                         } header: { Text(p.label) } footer: {
                             Text("Imported from the Mac, for stopping and starting servers. It's in this iPhone's Keychain.")
                         }
