@@ -99,6 +99,9 @@ Manage servers;Rename…;New name=Kyoto;Save	vpn-sync server rename Frankfurt Ky
 Manage servers;Remove Oregon from VPN Sync;Remove	vpn-sync server remove Oregon
 Manage servers;Menu after Set Up…|More for Frankfurt;choose:Take VPN Sync Off…;Take Off	vpn-sync server uninstall Frankfurt --yes
 Manage servers;Menu after Set Up…|More for Frankfurt;choose:Take VPN Sync Off…;Also Remove Reality and Add-ons	vpn-sync server uninstall Frankfurt --yes --with-addons
+# (the sheet reads what would go with --dry-run; the name typed there is the command's --confirm, which the menus leave to the command's own question)
+Manage servers;Menu after Set Up…|More for Frankfurt;choose:Delete at Lightsail…;Server name=Frankfurt;Delete Server	vpn-sync cloud delete Frankfurt --dry-run	vpn-sync cloud delete Frankfurt --confirm Frankfurt	menus: vpn-sync cloud delete Frankfurt
+Manage servers;Menu after Set Up…|More for Frankfurt;choose:Delete at Lightsail…;Also delete the snapshots;Server name=Frankfurt;Delete Server	vpn-sync cloud delete Frankfurt --dry-run	vpn-sync cloud delete Frankfurt --snapshots --confirm Frankfurt	menus: vpn-sync cloud delete Frankfurt --snapshots
 
 # Settings
 Settings;Dark appearance	saves appearance=dark	menus: vpn-sync prefs appearance dark

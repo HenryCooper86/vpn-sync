@@ -794,7 +794,7 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
                                (("server", "add", "x", "--key", ""), ["FILES"]), (("backup", "tokyo", ""), ["FILES"]), (("restore", ""), ["home", "tokyo"]),
                                (("ports", "set", "tokyo", ""), ["openvpn", "reality", "wireguard"]), (("ports", "set", "tokyo", "openvpn", ""), []), (("ports", "set", "tokyo", "openvpn", "443", ""), ["--yes", "tcp", "udp"]),
                                (("ports", "fallback", "tokyo", "on", ""), ["--yes", "tcp", "udp"]), (("aws", "stop", ""), ["home", "tokyo"]), (("aws", "set", ""), []),
-                               (("cloud", ""), ["allowance", "console", "create", "firewall", "ip", "list", "policy", "regions", "restart", "sizes", "snapshot", "snapshots", "start", "state", "static-ip", "stop", "token"]),
+                               (("cloud", ""), ["allowance", "console", "create", "delete", "firewall", "ip", "list", "policy", "regions", "restart", "sizes", "snapshot", "snapshots", "start", "state", "static-ip", "stop", "token"]),
                                (("cloud", "create", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]), (("cloud", "create", "hetzner", "x", ""), ["--dry-run", "--install", "--json", "--region", "--size", "--yes"]),
                                (("cloud", "sizes", "vultr", ""), ["--json", "--region"]), (("overview", ""), ["--json", "--no-allowance", "--no-reach", "home", "tokyo"]), (("best", ""), ["--json", "home", "tokyo"]), (("guest-pass", "tokyo", ""), ["--cap", "--days", "--json", "--label", "--limit"]),
                                (("cloud", "regions", ""), ["digitalocean", "hetzner", "lightsail", "vultr"]),
@@ -1697,6 +1697,111 @@ class Firewall(CLI_):
         rc, out = self.run_cli("aws", "snapshots", "tokyo"); self.assertEqual(rc, 0, out)
         self.assertEqual([l.split("\t")[1][-7:] for l in out.splitlines() if l.startswith("SNAPSHOT")], ["install", "0-ports"], out)
 
+    SNAPS = {"instanceSnapshots": [
+        {"name": "vpnsync-tokyo-20260101-000000-ports", "fromInstanceName": "tokyo", "state": "available", "createdAt": "2026-01-01T00:00:00+00:00", "sizeInGb": 20},
+        {"name": "vpnsync-tokyo-20260201-000000-install", "fromInstanceName": "tokyo", "state": "available", "createdAt": "2026-02-01T00:00:00+00:00", "sizeInGb": 20},
+        {"name": "by-hand", "fromInstanceName": "tokyo", "state": "available", "createdAt": "2026-03-01T00:00:00+00:00", "sizeInGb": 20}]}
+
+    def lightsail_there(self, static=True, **more):
+        """tokyo at Lightsail, with VPN Sync's static IP and two snapshots of its own; nothing asked of it yet"""
+        self.server("tokyo", region="ap-northeast-1"); self.put(self.fake + "/aws.log", "")
+        for f in os.listdir(self.fake):
+            if f.startswith("seq-"): os.remove(self.fake + "/" + f)
+        self.aws(dict({"get-instance": {"instance": {"state": {"name": "running"}, "publicIpAddress": "203.0.113.1", "isStaticIp": static}},
+                       "get-static-ip": {"staticIp": {"name": "vpnsync-tokyo", "ipAddress": "203.0.113.1", "attachedTo": "tokyo", "isAttached": True}},
+                       "get-instance-snapshots": self.SNAPS}, **more))
+
+    def did(self, *subs):
+        return [l.split(" ", 1)[0] for l in self.log("aws") if l.split(" ", 1)[0] in subs]
+
+    def test_delete_says_what_goes_and_deletes_nothing_without_the_name(self):
+        self.lightsail_there()
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out)
+        for line in ("PROVIDER=lightsail", "REMOTE_NAME=tokyo", "IP=203.0.113.1", "STATE=running", "STATIC_IP=vpnsync-tokyo", "SNAPSHOTS=2"): self.assertIn(line + "\n", out)
+        self.assertIn("nothing was deleted (--dry-run)", out); self.assertNotIn("LOCAL_IP=", out)
+        for args in ((), ("--confirm", "Tokyo"), ("--confirm", "osaka"), ("--yes",), ("--confirm",), ("--snapshots", "--confirm", "")):
+            rc, out = self.run_cli("cloud", "delete", "tokyo", *args); self.assertEqual(rc, 1, out)
+        # (--yes, which answers a shared firewall's question, is no yes to this)
+        self.assertIn("add --confirm tokyo", self.run_cli("cloud", "delete", "tokyo", "--yes")[1]); self.assertEqual(self.run_cli("aws", "delete", "tokyo", "--yes")[0], 1)
+        self.assertEqual(self.did("delete-instance", "release-static-ip", "delete-instance-snapshot"), []); self.assertTrue(os.path.exists(self.conf + "/tokyo.conf"))
+
+    def test_delete_takes_the_instance_its_static_ip_and_this_macs_entry(self):
+        self.lightsail_there()
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.did("delete-instance", "release-static-ip", "delete-instance-snapshot"), ["delete-instance", "release-static-ip"])
+        self.assertIn('delete-instance {"forceDeleteAddOns": true, "instanceName": "tokyo"}', self.log("aws")); self.assertIn('release-static-ip {"staticIpName": "vpnsync-tokyo"}', self.log("aws"))
+        self.assertIn("DELETED=yes\n", out); self.assertIn("SNAPSHOTS_LEFT=2\n", out); self.assertNotIn("STATIC_IP_LEFT", out)
+        self.assertIn("removed server tokyo from this Mac (its Desktop folder is untouched)", out)
+        self.assertFalse(os.path.exists(self.conf + "/tokyo.conf")); self.assertFalse(os.path.exists(self.conf + "/keys/tokyo.pem"))
+        # with --snapshots: VPN Sync's own, never one made by hand, and only once the instance is gone
+        self.lightsail_there(static=False)
+        rc, out = self.run_cli("aws", "delete", "tokyo", "--snapshots", "--confirm", "tokyo"); self.assertEqual(rc, 0, out)
+        log = self.log("aws"); gone = [l for l in log if l.startswith("delete-instance-snapshot")]
+        self.assertEqual(sorted(gone), ['delete-instance-snapshot {"instanceSnapshotName": "vpnsync-tokyo-20260101-000000-ports"}', 'delete-instance-snapshot {"instanceSnapshotName": "vpnsync-tokyo-20260201-000000-install"}'])
+        self.assertLess(log.index('delete-instance {"forceDeleteAddOns": true, "instanceName": "tokyo"}'), log.index(gone[0]))
+        self.assertEqual(self.did("release-static-ip"), []); self.assertNotIn("_LEFT", out); self.assertNotIn("STATIC_IP", out)
+
+    def test_a_key_that_may_not_delete_changes_nothing(self):
+        self.lightsail_there(**{"delete-instance": {"fail": "An error occurred (AccessDeniedException) when calling the DeleteInstance operation: User: arn:aws:iam::1:user/x is not authorized to perform: lightsail:DeleteInstance"}})
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--snapshots", "--confirm", "tokyo"); self.assertEqual(rc, 1, out)
+        self.assertIn("DENIED=delete\n", out); self.assertIn("lightsail:DeleteInstance and lightsail:ReleaseStaticIp", out); self.assertIn("vpn-sync aws policy --delete", out)
+        self.assertEqual(self.did("release-static-ip", "delete-instance-snapshot"), []); self.assertTrue(os.path.exists(self.conf + "/tokyo.conf"))
+        rc, out = self.run_cli("aws", "policy", "--delete"); self.assertEqual(rc, 0, out)
+        self.assertLessEqual({"lightsail:DeleteInstance", "lightsail:ReleaseStaticIp", "lightsail:GetStaticIps"}, set(json.loads(out)["Statement"][0]["Action"]))
+        rc, usual = self.run_cli("aws", "policy"); self.assertEqual(rc, 0, usual)
+        self.assertFalse({"lightsail:DeleteInstance", "lightsail:ReleaseStaticIp", "lightsail:GetStaticIps"} & set(json.loads(usual)["Statement"][0]["Action"]))
+        self.assertEqual(self.run_cli("cloud", "policy", "lightsail", "--delete")[1], out); self.assertEqual(self.run_cli("cloud", "policy", "lightsail")[1], usual)
+        # another failure: it isn't said to be gone, and this Mac keeps it
+        self.lightsail_there(**{"delete-instance": {"fail": "Could not connect to the endpoint URL"}})
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 1, out)
+        self.assertIn("wasn't deleted, as far as Lightsail shows: it still has tokyo after the request (Could not connect", out); self.assertIn("its static IP stays and is billed", out)
+        self.assertNotIn("DENIED", out); self.assertNotIn("DELETED", out); self.assertTrue(os.path.exists(self.conf + "/tokyo.conf")); self.assertEqual(self.did("release-static-ip"), [])
+
+    def test_a_delete_whose_answer_was_lost_is_checked_with_lightsail(self):
+        lost = {"fail": "Could not connect to the endpoint URL"}; there = {"instance": {"state": {"name": "running"}, "publicIpAddress": "203.0.113.1", "isStaticIp": True}}
+        # gone afterwards: the request did arrive, so its static IP is released and this Mac's entry goes
+        self.lightsail_there(**{"delete-instance": lost, "get-instance": [there, {"fail": "An error occurred (NotFoundException) when calling the GetInstance operation: The Instance does not exist: tokyo"}]})
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("DELETED=yes\n", out); self.assertEqual(self.did("delete-instance", "release-static-ip"), ["delete-instance", "release-static-ip"]); self.assertFalse(os.path.exists(self.conf + "/tokyo.conf"))
+        # and Lightsail can't be asked either: neither "deleted" nor "nothing was deleted" is said, and this Mac keeps it
+        self.lightsail_there(**{"delete-instance": lost, "get-instance": [there, lost]})
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 1, out)
+        self.assertIn("DELETED=unknown\n", out); self.assertIn("it isn't known whether tokyo was deleted", out); self.assertIn("its static IP stays and is billed", out)
+        self.assertNotIn("nothing was deleted", out); self.assertNotIn("DELETED=yes", out); self.assertTrue(os.path.exists(self.conf + "/tokyo.conf")); self.assertEqual(self.did("release-static-ip"), [])
+
+    def test_delete_goes_by_the_name_as_its_file_has_it_and_refuses_a_second_entry_of_the_same_server(self):
+        self.lightsail_there(); self.server("osaka", extra="JUMP=tokyo\n")
+        # (a disk that takes Tokyo for tokyo would read tokyo's settings, and miss that osaka connects through tokyo)
+        rc, out = self.run_cli("cloud", "delete", "Tokyo", "--confirm", "Tokyo"); self.assertEqual(rc, 1, out); self.assertIn("no server named 'Tokyo'", out)
+        os.remove(self.conf + "/osaka.conf")
+        self.server("kyoto", region="ap-northeast-1")
+        self.put(self.conf + "/kyoto.conf", self.get(self.conf + "/kyoto.conf").replace("LIGHTSAIL_INSTANCE=kyoto", "LIGHTSAIL_INSTANCE=tokyo"))
+        for args in (("--dry-run",), ("--confirm", "tokyo")):
+            rc, out = self.run_cli("cloud", "delete", "tokyo", *args); self.assertEqual(rc, 1, out); self.assertIn("kyoto is the same Lightsail instance on this Mac", out)
+        self.assertEqual(self.did("delete-instance"), [])
+
+    def test_a_static_ip_that_stays_is_said(self):
+        self.lightsail_there(**{"release-static-ip": {"fail": "An error occurred (AccessDeniedException): not authorized to perform: lightsail:ReleaseStaticIp"}})
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo", more={"VPNSYNC_POLL": "0"}); self.assertEqual(rc, 0, out)
+        self.assertIn("STATIC_IP_LEFT=vpnsync-tokyo\n", out); self.assertEqual(self.did("release-static-ip"), ["release-static-ip"]); self.assertFalse(os.path.exists(self.conf + "/tokyo.conf"))
+        # one of another name is found in the list, and asked for again while Lightsail still has it attached
+        self.lightsail_there(**{"get-static-ip": {"fail": "An error occurred (NotFoundException): The StaticIp does not exist: vpnsync-tokyo"},
+                                "get-static-ips": {"staticIps": [{"name": "other", "attachedTo": "osaka"}, {"name": "StaticIp-1", "attachedTo": "tokyo", "isAttached": True}]},
+                                "release-static-ip": [{"fail": "still attached"}, {"operations": []}]})
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo", more={"VPNSYNC_POLL": "0"}); self.assertEqual(rc, 0, out)
+        self.assertIn("STATIC_IP=StaticIp-1\n", out); self.assertIn("released its static IP StaticIp-1", out); self.assertEqual(self.did("release-static-ip"), ["release-static-ip"] * 2)
+        self.assertNotIn("STATIC_IP_LEFT", out)
+        # and one whose name this key may not look up: said before, and after
+        self.lightsail_there(**{"get-static-ip": {"fail": "NotFoundException"}, "get-static-ips": {"fail": "AccessDeniedException"}})
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("STATIC_IP=unnamed\n", out); self.assertIn("STATIC_IP_LEFT=unnamed\n", out); self.assertEqual(self.did("release-static-ip"), [])
+
+    def test_delete_refuses_a_server_others_connect_through_and_one_with_no_cloud(self):
+        self.lightsail_there(); self.server("osaka", extra="JUMP=tokyo\nPRIVATE_IP=10.0.0.9\n")
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 1, out); self.assertIn("osaka connects through tokyo", out)
+        rc, out = self.run_cli("cloud", "delete", "osaka", "--confirm", "osaka"); self.assertEqual(rc, 1, out); self.assertIn("has no cloud set", out)
+        self.assertEqual(self.did("delete-instance"), []); self.assertEqual(self.log("aws"), [])
+
     def test_unknown_options_do_nothing(self):
         for args in (("aws", "static-ip", "tokyo", "--dryrun"), ("addon", "tokyo", "install", "tuic", "--prot", "1"), ("speed", "tokyo", "--gb", "1")):
             rc, out = self.run_cli(*args); self.assertNotEqual(rc, 0, args)
@@ -2022,6 +2127,63 @@ class Cloud(CLI_):
         # refused: said, and a change it comes before goes ahead
         self.cloud({"POST /droplets/42/actions": {"status": 403, "body": {"id": "forbidden", "message": "You are not authorized"}}})
         rc, out = self.run_cli("cloud", "snapshot", "tokyo"); self.assertEqual(rc, 1); self.assertIn("no snapshot of tokyo: DigitalOcean: the token isn't allowed to do this", out)
+
+    def test_delete_at_each_provider(self):
+        snap = {"id": 3, "type": "snapshot", "status": "available", "description": "vpnsync-42-20261202-000000-ports", "image_size": 2.5, "created": "2026-12-02T00:00:00Z", "created_from": {"id": 42, "name": "tokyo-1"}}
+        self.on("hetzner")
+        self.cloud({"GET /servers/42": hz(), "GET /images?type=snapshot&per_page=50&page=1": page("images", [snap, dict(snap, id=4, description="by hand")]), "DELETE /servers/42": {"action": {"id": 9}},
+                    "DELETE /images/3": {"status": 204, "body": None}})
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--dry-run"); self.assertEqual(rc, 0, out)
+        # (this Mac has another address for it than Hetzner: said, since what is deleted can't be had back)
+        for line in ("PROVIDER=hetzner", "REMOTE_NAME=tokyo-1", "IP=203.0.113.7", "STATE=running", "SNAPSHOTS=1", "LOCAL_IP=203.0.113.1"): self.assertIn(line + "\n", out)
+        self.assertIn("is it the right one?", out); self.assertNotIn("STATIC_IP", out); self.assertEqual(self.calls("DELETE"), [])
+        rc, out = self.run_cli("cloud", "delete", "tokyo"); self.assertEqual(rc, 1, out); self.assertIn("add --confirm tokyo", out); self.assertEqual(self.calls("DELETE"), [])
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual([c[1] for c in self.calls("DELETE")], ["/servers/42"]); self.assertIn("DELETED=yes\n", out); self.assertIn("SNAPSHOTS_LEFT=1\n", out)
+        self.assertFalse(os.path.exists(self.conf + "/tokyo.conf")); self.assertTokenSafe("hetzner", out)
+        self.on("hetzner"); self.put(self.fake + "/cloud.log", "")
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--snapshots", "--confirm", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual([c[1] for c in self.calls("DELETE")], ["/servers/42", "/images/3"]); self.assertNotIn("_LEFT", out)
+        self.on("digitalocean")
+        self.cloud({"GET /droplets/42": do(ip="203.0.113.1"), "GET /droplets/42/snapshots?per_page=200&page=1": page("snapshots", [], None, "digitalocean"), "DELETE /droplets/42": {"status": 204, "body": None}})
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual([c[1] for c in self.calls("DELETE")], ["/droplets/42"]); self.assertIn("SNAPSHOTS=0\n", out); self.assertNotIn("LOCAL_IP=", out); self.assertNotIn("_LEFT", out)
+        self.on("vultr", VID)
+        self.cloud({"GET /instances/" + VID: vu(), "GET /snapshots?per_page=500": page("snapshots", [], None, "vultr"), "DELETE /instances/" + VID: {"status": 204, "body": None}})
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual([c[1] for c in self.calls("DELETE")], ["/instances/" + VID]); self.assertFalse(os.path.exists(self.conf + "/tokyo.conf"))
+
+    def test_a_token_that_may_not_delete_and_an_answer_that_never_came(self):
+        self.on("digitalocean")
+        base = {"GET /droplets/42": do(), "GET /droplets/42/snapshots?per_page=200&page=1": page("snapshots", [], None, "digitalocean")}
+        self.cloud(dict(base, **{"DELETE /droplets/42": {"status": 403, "body": {"id": "forbidden", "message": "You are not authorized"}}}))
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 1, out)
+        self.assertIn("DENIED=delete\n", out); self.assertIn("nothing was deleted", out); self.assertIn("vpn-sync cloud policy digitalocean", out); self.assertTrue(os.path.exists(self.conf + "/tokyo.conf"))
+        self.cloud(dict(base, **{"DELETE /droplets/42": {"lost": True}}))
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 1, out)
+        # the answer never came, and DigitalOcean still shows the droplet
+        self.assertIn("wasn't deleted, as far as DigitalOcean shows: it still has", out); self.assertNotIn("DENIED", out); self.assertNotIn("DELETED", out); self.assertTrue(os.path.exists(self.conf + "/tokyo.conf"))
+        # …and it is gone when asked afterwards: deleted, and off this Mac
+        self.cloud(dict(base, **{"GET /droplets/42": [do(), {"status": 404, "body": {"id": "not_found", "message": "The resource you requested could not be found."}}], "DELETE /droplets/42": {"lost": True}}))
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("DELETED=yes\n", out); self.assertFalse(os.path.exists(self.conf + "/tokyo.conf"))
+        # …and it can't be asked afterwards either
+        self.on("digitalocean")
+        self.cloud(dict(base, **{"GET /droplets/42": [do(), {"lost": True}], "DELETE /droplets/42": {"lost": True}}))
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 1, out)
+        self.assertIn("DELETED=unknown\n", out); self.assertIn("it isn't known whether tokyo was deleted", out); self.assertNotIn("nothing was deleted", out); self.assertTrue(os.path.exists(self.conf + "/tokyo.conf"))
+        # Hetzner's delete protection is the server's own switch, not the token's
+        self.on("hetzner")
+        self.cloud({"GET /servers/42": hz(), "GET /images?type=snapshot&per_page=50&page=1": page("images", [], None, "hetzner"),
+                    "DELETE /servers/42": {"status": 403, "body": {"error": {"code": "protected", "message": "server deletion is protected"}}}})
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 1, out)
+        self.assertIn("Hetzner protects", out); self.assertNotIn("DENIED", out); self.assertTrue(os.path.exists(self.conf + "/tokyo.conf"))
+        self.on("digitalocean"); self.cloud(base)
+        self.assertIn("droplet:delete", self.run_cli("cloud", "policy", "digitalocean")[1])
+        # gone there already: said, with how to take it off this Mac; and with no token nothing is asked
+        self.cloud({}); rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 1, out); self.assertIn("vpn-sync server remove tokyo", out)
+        os.remove(self.fake + "/keychain-vpn-sync-digitalocean"); self.cloud({})
+        rc, out = self.run_cli("cloud", "delete", "tokyo", "--confirm", "tokyo"); self.assertEqual(rc, 1, out); self.assertIn("no DigitalOcean token saved", out); self.assertEqual(self.calls(), [])
 
     def test_a_change_takes_a_snapshot_first(self):
         self.on("hetzner"); self.cloud({"POST /servers/42/actions/create_image": {"status": 201, "body": {}}, "GET /images?type=snapshot&per_page=50&page=1": page("images", []),
@@ -4494,7 +4656,9 @@ class Menus(CLI_):
         option = r"(?<![\w-])--[a-z][a-z-]+"
         # --hostkey-line is how the apps pass on a fingerprint that was confirmed in them; in a terminal, server add asks.
         # --json is for scripts: the menus show every one of those commands as the text a person reads
-        self.assertEqual(set(re.findall(option, "\n".join(head))) - set(re.findall(option, " ".join(cmds))), {"--help", "--version", "--hostkey-line", "--json"})
+        # --confirm is the server's name given ahead, by the app's sheet or a script: in the menus the command shows what would be
+        # deleted and then asks for the name itself
+        self.assertEqual(set(re.findall(option, "\n".join(head))) - set(re.findall(option, " ".join(cmds))), {"--help", "--version", "--hostkey-line", "--json", "--confirm"})
         self.assertEqual(set(re.findall(option, " ".join(cmds))) - set(re.findall(option, "\n".join(head))), set())
         forms = 0
         for l in head:
@@ -4878,6 +5042,7 @@ class MacApp(unittest.TestCase):
     }
     # An option the app never passes: what it has in its place, or None and why.
     OPTIONS = {
+        "--delete": (r"lightsail:DeleteInstance and lightsail:ReleaseStaticIp", "the Delete sheet names the permissions a Lightsail key lacks itself; the whole policy with them is the command's to print"),
         "--help": (r'runCLI\(\["help"\]', "Tools → Command Reference…"), "--version": (r"ServerTools\.version", "its own version, next to each server's"),
         "--cap": (r'"--down", a\.down, "--up", a\.up', "a device's settings → Speed cap (the Guest Pass sheet has no field for it: the command sets it in the same step)"),
         "--label": (r'\["label", server, device, ServerText\.clean', "the label field of the Guest Pass sheet"),

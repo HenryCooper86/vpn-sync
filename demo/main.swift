@@ -253,6 +253,15 @@ case "cloud":
     case ("allowance", let srv?) where DemoData.server(srv) != nil:
         let end = Calendar.current.date(byAdding: .month, value: 1, to: Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: Date()))!)!
         for l in ["ALLOWANCE_GB=2048", "IN=640000000000", "OUT=760000000000", "RATE=2100000000", "MONTH_END=\(Int(end.timeIntervalSince1970))"] { say(l) }
+    case ("delete", let srv?) where DemoData.server(srv) != nil:
+        // Servers → Delete at Lightsail…: what would go and what would stay, and then "gone" (the demo keeps its servers)
+        if let s = DemoData.server(srv) {
+            for l in ["PROVIDER=lightsail", "REMOTE_NAME=\(s.name)", "IP=\(s.ip)", "STATE=running", "STATIC_IP=vpnsync-\(s.name)", "SNAPSHOTS=1"] { say(l) }
+            if args.contains("--dry-run") { say("nothing was deleted (--dry-run)") } else {
+                say("DELETED=yes")
+                if !args.contains("--snapshots") { say("SNAPSHOTS_LEFT=1") }
+            }
+        }
     default: say("vpn-sync: the demo servers are all on Lightsail"); exit(1)
     }
 case "guard":

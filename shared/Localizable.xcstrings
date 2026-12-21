@@ -528,6 +528,16 @@
         }
       }
     },
+    "%@ couldn't be asked about %@: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法向 %1$@ 查询 %2$@：%3$@"
+          }
+        }
+      }
+    },
     "%@ couldn't be reached for a long while.": {
       "localizations": {
         "zh-Hans": {
@@ -4768,6 +4778,16 @@
         }
       }
     },
+    "Also delete the snapshots VPN Sync took of it (%lld)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时删除 VPN Sync 为它创建的快照（%lld 个）"
+          }
+        }
+      }
+    },
     "Also install VLESS + Reality": {
       "localizations": {
         "zh-Hans": {
@@ -5096,6 +5116,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开 VPN Sync 时要求指纹、面部识别或屏幕锁。无论是否开启，你的服务器密钥都保存在这台设备的安全存储中。"
+          }
+        }
+      }
+    },
+    "At %@ its address is %@, and this Mac has %@. Make sure it is the right server.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它在 %1$@ 上的地址是 %2$@，而这台 Mac 记的是 %3$@。请确认这是要删除的那台服务器。"
           }
         }
       }
@@ -7725,6 +7755,26 @@
         }
       }
     },
+    "Delete Server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除服务器"
+          }
+        }
+      }
+    },
+    "Delete at %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 上删除…"
+          }
+        }
+      }
+    },
     "Delete the file after importing it.": {
       "localizations": {
         "zh-Hans": {
@@ -7735,12 +7785,32 @@
         }
       }
     },
+    "Delete “%@” at %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除 %2$@ 上的“%1$@”"
+          }
+        }
+      }
+    },
     "Deletes its settings, the copy of its key and its pinned host key on this Mac. The server keeps running, its devices keep working, and its Desktop folder is kept.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "删除它在这台 Mac 上的设置、密钥副本和固定的主机密钥。服务器继续运行，设备照常工作，桌面文件夹也会保留。"
+          }
+        }
+      }
+    },
+    "Deleting %@ at %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在删除 %2$@ 上的 %1$@…"
           }
         }
       }
@@ -9570,6 +9640,16 @@
         }
       }
     },
+    "If they stay, %@ bills them until you delete them in its console. With one you can make the server again there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留的快照会由 %@ 继续收费，直到你在它的控制台中删除。有了快照，可以在那里重新创建这台服务器。"
+          }
+        }
+      }
+    },
     "If this Mac is connected through it, it loses internet until the VPN is back (or you disconnect the VPN app).": {
       "localizations": {
         "zh-Hans": {
@@ -10653,6 +10733,16 @@
         }
       }
     },
+    "Its address at %@ can't be compared with the one this Mac has. Make sure it is the right server.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它在 %@ 上的地址无法与这台 Mac 记录的地址比较。请确认这是正确的服务器。"
+          }
+        }
+      }
+    },
     "Its address is the same, so no profile has to change. It may be overloaded or still starting, or this network blocks SSH. VPN Sync keeps trying. If nobody can use it after some minutes, restart it.": {
       "localizations": {
         "zh-Hans": {
@@ -10749,6 +10839,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "它的配置文件、链接、订阅地址和设置链接会立即在每个 VPN 上失效。拿到新的配置文件之前，这台设备无法使用 VPN。用量、限额和设置会保留。此操作无法撤销。"
+          }
+        }
+      }
+    },
+    "Its snapshots couldn't be listed, so none was deleted: %@ bills any there are until you delete them in its console.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法列出它的快照，所以一个也没有删除：如果有，%@ 会一直计费，直到你在它的控制台中删除它们。"
+          }
+        }
+      }
+    },
+    "Its static IP %@ wasn't released, and is billed while it is attached to nothing. Release it in the Lightsail console.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的静态 IP %@ 没有被释放；没有挂到任何实例上时会计费。请在 Lightsail 控制台中释放它。"
+          }
+        }
+      }
+    },
+    "Its static IP is still there, attached to nothing, and billed. Release it in the Lightsail console.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的静态 IP 还在，没有挂到任何实例上，并且会计费。请在 Lightsail 控制台中释放它。"
+          }
+        }
+      }
+    },
+    "Its static IP isn't one VPN Sync made, and this key may not look up its name. Release it in the Lightsail console afterwards: one attached to nothing is billed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的静态 IP 不是 VPN Sync 创建的，这个密钥也无权查到它的名称。请之后在 Lightsail 控制台中释放它：没有挂到任何实例上的静态 IP 会计费。"
           }
         }
       }
@@ -13104,6 +13234,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这段时间内没有连接。"
+          }
+        }
+      }
+    },
+    "Not deleted: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未删除：%@"
           }
         }
       }
@@ -18020,6 +18160,16 @@
         }
       }
     },
+    "Server name": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器名称"
+          }
+        }
+      }
+    },
     "Server this month": {
       "localizations": {
         "zh-Hans": {
@@ -19118,6 +19268,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "静态 IP 设置失败：%@"
+          }
+        }
+      }
+    },
+    "Stays: any snapshots of it (they couldn't be listed). %@ goes on charging for them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留：它的所有快照（无法列出）。%@ 会继续为它们收费。"
+          }
+        }
+      }
+    },
+    "Stays: anything else of it at %@, like more disks, other snapshots or a reserved address.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留：它在 %@ 上的其他东西，例如额外的磁盘、其他快照或保留的地址。"
           }
         }
       }
@@ -21863,6 +22033,16 @@
         }
       }
     },
+    "This deletes the server itself at %@, with its disk and everything on it, and then removes it from this Mac. It can't be undone: every device loses this VPN, and its profiles stop working.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这会在 %@ 上删除服务器本身，连同它的磁盘和上面的一切，然后把它从这台 Mac 上移除。此操作无法撤销：所有设备都会失去这个 VPN，它的配置文件也不再可用。"
+          }
+        }
+      }
+    },
     "This device can't stop and start %@ servers or read their data allowance until you import the token again. The token itself keeps working; delete it at %@ if it shouldn't.": {
       "localizations": {
         "zh-Hans": {
@@ -22383,6 +22563,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "到"
+          }
+        }
+      }
+    },
+    "To be deleted: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将删除：%@"
+          }
+        }
+      }
+    },
+    "To be deleted: %@, at %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将删除：%1$@，地址 %2$@"
+          }
+        }
+      }
+    },
+    "To be released too: its static IP %@. One attached to nothing is billed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时将释放：它的静态 IP %@。没有挂到任何实例上的静态 IP 会计费。"
           }
         }
       }
@@ -22914,6 +23124,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在开启 SSH 第二端口…"
+          }
+        }
+      }
+    },
+    "Type %@ to confirm.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入 %@ 以确认。"
           }
         }
       }
@@ -23928,6 +24148,16 @@
         }
       }
     },
+    "VPN Sync's snapshots of it are still at %@ (%lld), and billed until you delete them in its console.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 为它创建的快照还在 %1$@ 上（%2$lld 个），在你到它的控制台中删除之前会一直计费。"
+          }
+        }
+      }
+    },
     "VPN Sync: %lld devices online": {
       "localizations": {
         "zh-Hans": {
@@ -24182,6 +24412,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "过去 12 周里，一周中每一天的平均用量"
+          }
+        }
+      }
+    },
+    "What comes after that didn't finish: %@. If “%@” is still listed, Remove takes it off this Mac; look in the %@ console for what of it is left and billed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "之后的步骤没有完成：%1$@。如果“%2$@”仍在列表中，用“移除”把它从这台 Mac 上去掉；请到 %3$@ 控制台查看它还留下什么并在计费。"
           }
         }
       }
@@ -26098,6 +26338,26 @@
         }
       }
     },
+    "this %@ token isn't allowed to delete a server, so nothing was changed. Allow it at %@, or delete the server in its console.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 %1$@ 令牌无权删除服务器，所以什么都没有改动。请在 %2$@ 那里给它这个权限，或者在它的控制台中删除这台服务器。"
+          }
+        }
+      }
+    },
+    "this Lightsail key isn't allowed to delete a server, so nothing was changed. Add lightsail:DeleteInstance and lightsail:ReleaseStaticIp to its policy in AWS IAM, or delete the server in the Lightsail console.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 Lightsail 密钥无权删除服务器，所以什么都没有改动。请在 AWS IAM 中把 lightsail:DeleteInstance 和 lightsail:ReleaseStaticIp 加到它的策略里，或者在 Lightsail 控制台中删除这台服务器。"
+          }
+        }
+      }
+    },
     "this Mac's network": {
       "localizations": {
         "zh-Hans": {
@@ -26519,6 +26779,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%@”是 vpn-sync 的命令，请换一个名称。"
+          }
+        }
+      }
+    },
+    "“%@” is deleted at %@ and removed from this Mac. Its Desktop folder is kept.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”已在 %2$@ 上删除，并已从这台 Mac 上移除。它的桌面文件夹会保留。"
+          }
+        }
+      }
+    },
+    "“%@” is deleted at %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”已在 %2$@ 上删除。"
           }
         }
       }

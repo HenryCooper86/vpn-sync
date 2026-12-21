@@ -1,5 +1,19 @@
 # Release notes
 
+## 1.16.0 (not released yet)
+
+New:
+
+- **Delete a server at its provider.** Removing a server only ever took it off this Mac; the server itself kept
+  running, and being billed, until you deleted it in the provider's console. Now the Mac app has **Manage servers →
+  ⋯ → Delete at Lightsail…** (or Hetzner, DigitalOcean, Vultr), and the command has `vpn-sync cloud delete <server>`,
+  also in its menus. It shows what would go and what would stay, and deletes nothing until you type the server's
+  name. Then the server goes for good, a Lightsail static IP is released with it (one attached to nothing is billed),
+  and the server is removed from this Mac. The snapshots VPN Sync took of it are kept unless you tick **Also delete
+  the snapshots** (`--snapshots`); what stays and is billed is said at the end. The usual Lightsail key policy
+  doesn't allow deleting, on purpose: `vpn-sync aws policy --delete` prints the one that does, and without it VPN
+  Sync changes nothing and offers the console. The iPhone, Android, Windows and Linux apps don't have this.
+
 ## 1.15.1 (21 December 2026)
 
 Changed:
