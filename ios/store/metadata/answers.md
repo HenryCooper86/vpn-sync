@@ -62,7 +62,7 @@ Either way the answer can be saved in the app so it isn't asked at each upload: 
 ## Review information
 
 - Notes: `review_notes.txt` (paste it after filling in the passphrase and the address of the test server).
-- Attachment: the `.vpnsync` file for the test server. Make it on the Mac (Settings -> Phones -> Export for a Phone…), from a throwaway
+- Attachment: the `.vpnsync` file for the test server. Make it on the Mac (Settings -> Other Devices -> Export to Other Devices…), from a throwaway
   server that you keep running until the review is over, with a passphrase you put in the notes.
 - Sign-in required: No.
 - Contact (name, phone, email): yours. They are not kept in this repository.

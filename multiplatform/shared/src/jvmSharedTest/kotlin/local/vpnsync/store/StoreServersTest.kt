@@ -17,7 +17,7 @@ import local.vpnsync.ssh.PortMemory
 import local.vpnsync.ssh.SSHKeyError
 import local.vpnsync.ssh.ServerBundle
 
-/** Getting servers in and out: a .vpnsync file, the desktop's vpn-sync, a server by hand, an export for a phone. */
+/** Getting servers in and out: a .vpnsync file, the desktop's vpn-sync, a server by hand, an export for another device. */
 class StoreServersTest : StoreTest() {
     private val secrets get() = platform.secrets.values
     private val prefs get() = platform.prefs

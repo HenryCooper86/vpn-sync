@@ -214,7 +214,7 @@ private fun ServersSection(store: Store, sheets: Sheets) {
         }
         if (store.servers.isNotEmpty()) {
             RowDivider()
-            SettingsRow(tr("Export for a Phone…"), icon = "square.and.arrow.up", onClick = { openExport(sheets, store) })
+            SettingsRow(tr("Export to Other Devices…"), icon = "square.and.arrow.up", onClick = { openExport(sheets, store) })
         }
     }
 }

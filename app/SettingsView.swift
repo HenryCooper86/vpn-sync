@@ -39,7 +39,7 @@ struct SettingsView: View {
                 .tabItem { Label { Text("Alerts") } icon: { Lucide.image("bell", size: 18) } }
                 .tag("alerts")
             PhoneSettings()
-                .tabItem { Label { Text("Phones") } icon: { Lucide.image("smartphone", size: 18) } }
+                .tabItem { Label { Text("Other Devices") } icon: { Lucide.image("monitor-smartphone", size: 18) } }
                 .tag("iphone")
             CloudSettings()
                 .tabItem { Label { Text("Cloud") } icon: { Lucide.image("cloud", size: 18) } }
@@ -325,7 +325,7 @@ struct LimitsSettings: View {
     }
 }
 
-/// Exports the servers (address, login, pinned host key, private key) for the iPhone or Android app, in a
+/// Exports the servers (address, login, pinned host key, private key) for the iPhone, Android, Windows or Linux app, in a
 /// file encrypted with a passphrase shown here once.
 struct PhoneSettings: View {
     @EnvironmentObject var m: Model
@@ -360,7 +360,7 @@ struct PhoneSettings: View {
     private var form: some View {
         Form {
             Section {
-                Text("The VPN Sync apps for iPhone and Android connect to your servers over SSH themselves, so they need their addresses and keys. Export them to an encrypted file, send it to the phone, open it there with VPN Sync and type the passphrase.")
+                Text("The VPN Sync apps for iPhone, iPad, Android, Windows and Linux connect to your servers over SSH themselves, so they need their addresses and keys. Export them to an encrypted file, send it to the other device, open it there with VPN Sync and type the passphrase.")
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(m.servers, id: \.self) { s in
                     // why it can't go, or its jump server, under the name: the switches stay in one column
@@ -373,23 +373,23 @@ struct PhoneSettings: View {
                 }
                 Toggle("Include the Lightsail key", isOn: $includeAWS)
                     .disabled(!hasAWS)
-                Text(hasAWS ? "Lets the phone stop and start your Lightsail servers. The key goes into the encrypted file and then the phone's own secure storage."
-                            : "Save a Lightsail key in the Cloud tab first to stop and start servers from the phone.")
+                Text(hasAWS ? "Lets the other device stop and start your Lightsail servers. The key goes into the encrypted file and then that device's own secure storage."
+                            : "Save a Lightsail key in the Cloud tab first to stop and start servers from another device.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 // each other cloud a chosen server is on: its token goes along only when ticked here
                 ForEach(chosenProviders, id: \.self) { p in
                     Toggle(String(localized: "Include the \(p.label) token"), isOn: Binding(get: { includeTokens.contains(p) },
                                                                                        set: { if $0 { includeTokens.insert(p) } else { includeTokens.remove(p) } }))
                         .disabled(!hasToken.contains(p))
-                    Text(hasToken.contains(p) ? String(localized: "Lets the phone stop and start your \(p.label) servers. The token goes into the encrypted file and then the phone's own secure storage.")
-                                              : String(localized: "Save a \(p.label) token in the Cloud tab first to stop and start servers there from the phone."))
+                    Text(hasToken.contains(p) ? String(localized: "Lets the other device stop and start your \(p.label) servers. The token goes into the encrypted file and then that device's own secure storage.")
+                                              : String(localized: "Save a \(p.label) token in the Cloud tab first to stop and start servers there from another device."))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
                     Text("Includes each server's private key. Anyone with the file and the passphrase can log in to these servers.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button("Export for a Phone…") { Task { await export() } }
+                    Button("Export to Other Devices…") { Task { await export() } }
                         .glassButton(prominent: true)
                         .disabled(chosen.isEmpty)
                 }
@@ -401,7 +401,7 @@ struct PhoneSettings: View {
                         Spacer()
                         Button("Copy") { Outside.copy(passphrase) }
                     }
-                    Text("Type it on the phone when VPN Sync asks. It isn't saved anywhere; export again for a new one.")
+                    Text("Type it on the other device when VPN Sync asks. It isn't saved anywhere; export again for a new one.")
                         .font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Text(file.lastPathComponent).font(.callout)
@@ -413,7 +413,7 @@ struct PhoneSettings: View {
                     }
                     if copying { Text("Copying to the phone…").font(.callout).foregroundStyle(.secondary) }
                     else if let copied { Text(copied).font(.callout).fixedSize(horizontal: false, vertical: true) }
-                    Text("For an iPhone, AirDrop it. For an Android phone, connect it with a cable and copy it, or show it in Finder and send it with any app you like.")
+                    Text("For an iPhone or iPad, AirDrop it. For an Android phone, connect it with a cable and copy it. For a Windows or Linux computer, or to send it another way, show it in Finder and use any app you like.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Text("Delete the file after importing it.").font(.caption).foregroundStyle(.secondary).id("end")
                 }

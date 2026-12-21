@@ -40,7 +40,7 @@ the install you have, or makes a new one, and puts every server and device in on
 | **Server care** | CPU, memory and disk, with alerts, also sent by the server itself; servers watch each other. Updates its own tools, Xray and sing-box, and installs the system's security updates when you say so. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, fail2ban, security updates, a swap file for small servers. A security audit with safe hardening. `vpn-sync doctor` checks the whole setup |
 | **Cloud servers** | On AWS Lightsail, Hetzner Cloud, DigitalOcean and Vultr: create a server, start, stop, snapshots, firewall ports and the monthly data allowance (where the provider has one), with a guard that pauses devices before it runs out, and a static IP on Lightsail |
 | **iPhone and iPad** | The same servers over SSH, with the Mac switched off. Shortcuts and Siri: who's online, the fastest server, a guest pass, pause a device, start or stop a server. On the iPad the servers sit in a sidebar beside the server's page |
-| **Android, Windows and Linux** | The iPhone app's features on an Android phone or tablet and on a Windows or Linux computer. Servers come from the Mac's export, from a key and address typed in, or from the computer's own `vpn-sync` command; a computer can export them for a phone |
+| **Android, Windows and Linux** | The iPhone app's features on an Android phone or tablet and on a Windows or Linux computer. Servers come from the Mac's export, from a key and address typed in, or from the computer's own `vpn-sync` command; the app can export them for another device |
 | **Terminal** | The `vpn-sync` command, for scripts, with `--json` output, zsh and bash completion, and a small page in your browser (`vpn-sync web`) |
 
 Every feature in detail: **[the guide](docs/guide.md)**. How it works inside, from the apps to the servers to a release: **[architecture](docs/architecture.md)**.
@@ -196,8 +196,8 @@ Run anyway**.
 the `.tar.gz` for any other: unpack it and run `vpn-sync-app/vpn-sync-app`. It reads the servers your
 `vpn-sync` command already has (**File → This Computer's vpn-sync…**).
 
-The servers come in by a `.vpnsync` file, which the Mac exports (**Settings → Phones → Export for a Phone…**) and
-so does this app on a computer (**File → Export for a Phone…**), or by **Add Server…** with an address and a key.
+The servers come in by a `.vpnsync` file, which the Mac exports (**Settings → Other Devices → Export to Other Devices…**) and
+so does this app on a computer (**File → Export to Other Devices…**), or by **Add Server…** with an address and a key.
 The server's own tools are installed by this app, by the Mac app, or with `vpn-sync server install`.
 
 **Server**: Ubuntu 22.04 to 26.04, Debian 12 or 13, AlmaLinux, Rocky Linux or CentOS Stream 9 or 10, or
@@ -210,7 +210,7 @@ Fedora, with SSH and `sudo`. The app installs what's needed.
 1. **Add Server…**: its address, SSH user and key.
 2. **Set Up…**: keep the VPNs it has, or install new ones.
 3. **Add Device**: scan its QR code, or import its file from the Desktop.
-4. **iPhone or Android phone**: on the Mac, **Settings → Phones → Export for a Phone…**, then open the file on the phone.
+4. **Your other devices** (iPhone, iPad, Android, Windows, Linux): on the Mac, **Settings → Other Devices → Export to Other Devices…**, then open the file there with VPN Sync.
 
 ## Connecting devices
 

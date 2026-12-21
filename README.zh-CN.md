@@ -38,7 +38,7 @@
 | **服务器维护** | CPU、内存和磁盘状态及提醒，也可由服务器自行发送；服务器之间互相监视。更新自带的服务器工具、Xray 和 sing-box，并可随时安装系统的安全更新。定时加密备份，并可迁移到另一台服务器。一键附加组件：AdGuard Home、fail2ban、安全更新、适合小内存服务器的交换文件。安全审计及安全加固。`vpn-sync doctor` 检查整套配置 |
 | **云服务器** | 在 AWS Lightsail、Hetzner Cloud、DigitalOcean 和 Vultr 上：创建服务器、启动、停止、快照、防火墙端口和每月流量额度（服务商提供时），额度用完前可自动暂停设备，在 Lightsail 上还有静态 IP |
 | **iPhone 和 iPad** | 通过 SSH 管理同样的服务器，Mac 可以关机。支持快捷指令和 Siri：谁在线、最快的服务器、访客通行证、暂停设备、启动或停止服务器。在 iPad 上，服务器列在侧边栏，旁边是服务器页面 |
-| **Android、Windows 和 Linux** | 在 Android 手机或平板、Windows 或 Linux 电脑上使用 iPhone 应用的功能。服务器可以来自 Mac 的导出文件、手动输入的地址和密钥，或电脑上已有的 `vpn-sync` 命令；电脑也能为手机导出服务器 |
+| **Android、Windows 和 Linux** | 在 Android 手机或平板、Windows 或 Linux 电脑上使用 iPhone 应用的功能。服务器可以来自 Mac 的导出文件、手动输入的地址和密钥，或电脑上已有的 `vpn-sync` 命令；应用也能把服务器导出到其他设备 |
 | **终端** | `vpn-sync` 命令，可用于脚本，支持 `--json` 输出、zsh 和 bash 补全，以及浏览器中的小页面（`vpn-sync web`） |
 
 每项功能的详细说明见[**指南**](docs/guide.zh-CN.md)。从应用到服务器再到发布，内部如何工作见[**架构说明**](docs/architecture.zh-CN.md)。
@@ -182,7 +182,7 @@ cd vpn-sync
 
 **Linux** 应用，x64 或 arm64：`VPN-Sync-…-linux-….deb`（Debian、Ubuntu）或 `.rpm`（Fedora、RHEL 等），其他发行版用 `.tar.gz`：解压后运行 `vpn-sync-app/vpn-sync-app`。它能读取你的 `vpn-sync` 命令已有的服务器（**文件 → 这台电脑的 vpn-sync…**）。
 
-服务器可以通过 `.vpnsync` 文件导入：Mac 可以导出它（**设置 → 手机 → 为手机导出…**），电脑上的这个应用也可以（**文件 → 为手机导出…**）；也可以用 **添加服务器…** 输入地址和密钥。服务器上的工具可以由这个应用或 Mac 应用安装，也可以用 `vpn-sync server install` 安装。
+服务器可以通过 `.vpnsync` 文件导入：Mac 可以导出它（**设置 → 其他设备 → 导出到其他设备…**），电脑上的这个应用也可以（**文件 → 导出到其他设备…**）；也可以用 **添加服务器…** 输入地址和密钥。服务器上的工具可以由这个应用或 Mac 应用安装，也可以用 `vpn-sync server install` 安装。
 
 **服务器**：Ubuntu 22.04 至 26.04、Debian 12 或 13、AlmaLinux、Rocky Linux 或 CentOS Stream 9 或 10，或 Fedora，需有 SSH 和 `sudo`。所需工具由 Mac 安装。
 
@@ -193,7 +193,7 @@ cd vpn-sync
 1. **添加服务器…**：填写地址、SSH 用户和密钥。
 2. **配置…**：保留已有的 VPN，或安装新的。
 3. **添加设备**：扫描它的二维码，或从桌面导入它的文件。
-4. **iPhone 或 Android 手机**：在 Mac 上点击**设置 → 手机 → 为手机导出…**，然后在手机上打开该文件。
+4. **其他设备**（iPhone、iPad、Android、Windows、Linux）：在 Mac 上点击**设置 → 其他设备 → 导出到其他设备…**，然后在那台设备上用 VPN Sync 打开该文件。
 
 ## 连接设备
 

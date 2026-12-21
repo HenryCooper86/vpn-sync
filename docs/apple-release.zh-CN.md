@@ -14,7 +14,7 @@
    - **个人**账号，商店里显示的卖家是你的法定姓名。**组织**账号显示公司名称，Apple 要求有法律实体和 D-U-N-S 编号（可免费申请，需要几天）。以后不能直接改成另一种，只能重新注册。
    - App 审核指南 5.4 说，*提供 VPN 服务*的应用必须使用 `NEVPNManager`，并且“只能由以组织身份注册的开发者提供”。VPN Sync 不提供 VPN 服务（见[审核](#审核)），所以应该不适用。但如果审核员这样理解，组织账号是总能解决问题的办法。选择时请考虑这一点。
 2. **决定 iPhone 应用的 bundle ID。** 现在用的 `local.vpnsync.phone` 属于免费团队；付费团队要注册自己的 ID。建议用 `net.bionicloud.vpnsync`（这个域名是你的）。只有商店版本用它：项目里的其他东西不变。
-   新的 bundle ID 在手机上是**一个新的应用**：Xcode 装的和 TestFlight 装的会并存，新的那个是空的。请从 Mac 的导出（设置 → 手机 → 为手机导出…）重新导入服务器。ID 一旦上了商店就不要再改。
+   新的 bundle ID 在手机上是**一个新的应用**：Xcode 装的和 TestFlight 装的会并存，新的那个是空的。请从 Mac 的导出（设置 → 其他设备 → 导出到其他设备…）重新导入服务器。ID 一旦上了商店就不要再改。
 3. **创建 App Store Connect API 密钥。** [appstoreconnect.apple.com](https://appstoreconnect.apple.com/) → 用户和访问 → 集成 → App Store Connect API → 团队密钥 → 添加。角色选 **App 管理** (或管理员)。下载 `AuthKey_<KEY_ID>.p8`：Apple 只让下载一次。记下列表上方的密钥 ID 和 Issuer ID。
 4. **创建 Mac 应用用的证书。** [developer.apple.com/account/resources/certificates](https://developer.apple.com/account/resources/certificates/list) → 添加 → **Developer ID Application**。（在 Xcode 里：设置 → 账户 → 管理证书 → + → Developer ID Application，效果相同。）这种证书只有账号持有人能创建。iPhone 应用不用自己创建证书：`ios/store/upload.sh` 会让 Xcode 通过 API 密钥创建分发证书。
 5. **登记应用。** App Store Connect → App → + → 新建 App：iOS，名称，语言，第 2 步的 bundle ID（在 developer.apple.com → 标识符里注册后才会出现在列表里，或者由 `upload.sh` 在签名时注册），再给一个你自己的 SKU。商店里的名称不能重复；如果“VPN Sync”已被占用，`ios/store/metadata/answers.md` 里有几种办法。

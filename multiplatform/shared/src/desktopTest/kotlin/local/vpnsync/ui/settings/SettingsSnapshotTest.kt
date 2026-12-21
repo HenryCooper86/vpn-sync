@@ -61,7 +61,7 @@ class SettingsSnapshotTest {
             LocalServerRow("nokey", null, "key file not found"), LocalServerRow("nopin", null, "no host key pinned"),
         )
         sheet("local-vpn-sync", h = 700) { s -> s.show("This Computer's vpn-sync", "Cancel") { LocalServersContent(LocalModel(d.store, rows)) } }
-        sheet("export", h = 900) { s -> s.show("Export for a Phone", "Close") { ExportContent(ExportModel(d.store), {}) } }
-        sheet("export-wide-zh", w = 1000, h = 800, chinese = true) { s -> s.show("Export for a Phone", "Close") { ExportContent(ExportModel(d.store), {}) } }
+        sheet("export", h = 900) { s -> s.show("Export to Other Devices", "Close") { ExportContent(ExportModel(d.store), {}) } }
+        sheet("export-wide-zh", w = 1000, h = 800, chinese = true) { s -> s.show("Export to Other Devices", "Close") { ExportContent(ExportModel(d.store), {}) } }
     }
 }

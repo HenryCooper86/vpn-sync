@@ -248,7 +248,7 @@ vpn-sync idle keep tokyo on            never stop this one (the app never stops 
 
 **快捷指令和 Siri：** **谁在线**、**最佳 VPN 服务器**、**创建访客通行证**、**启动或停止服务器**（云服务器）、**暂停设备**、**恢复设备**和**打开服务器**。应用锁开启时会要求 Face ID，暂停、停止服务器和创建访客通行证前会先询问。没有小组件：它们需要付费的 Apple 账户。
 
-在 Mac 上通过**设置 → 手机 → 为手机导出…** 完成设置。要使用 Lightsail 功能，请勾选**包含 Lightsail 密钥**；服务器在 Hetzner（或 DigitalOcean、Vultr）上时，勾选**包含 Hetzner 令牌**。每一项都单独询问，并且只放进加密文件。同一个文件也可以设置 Android 应用：**复制到 Android 手机**会把它放进用数据线连接的手机的“下载”文件夹。这需要在手机的开发者选项中打开 USB 调试，并在 Mac 上安装 Google 的 `adb`（`brew install android-platform-tools`）；也可以用任何其他方式发送这个文件。更多内容见 [iPhone 和 iPad 说明（英文）](ios-app.md)。
+在 Mac 上通过**设置 → 其他设备 → 导出到其他设备…** 完成设置。要使用 Lightsail 功能，请勾选**包含 Lightsail 密钥**；服务器在 Hetzner（或 DigitalOcean、Vultr）上时，勾选**包含 Hetzner 令牌**。每一项都单独询问，并且只放进加密文件。同一个文件也可以设置 Android、Windows 和 Linux 应用：**复制到 Android 手机**会把它放进用数据线连接的手机的“下载”文件夹。这需要在手机的开发者选项中打开 USB 调试，并在 Mac 上安装 Google 的 `adb`（`brew install android-platform-tools`）；也可以用任何其他方式发送这个文件。更多内容见 [iPhone 和 iPad 说明（英文）](ios-app.md)。
 
 应用的图标是 VPN Sync 的图片 `app/logo.png`。如果想让自己构建的版本使用你自己的图片，请把它放在 `app/logo.local.png`（不进入 git）：Mac 应用会自动使用它。iPhone 上，请在 `ios/` 中运行 `swift make-local-icon.swift`，并在 `ios/Local.xcconfig` 中添加 `VPNSYNC_APP_ICON = AppIconLocal`；Android 上，请运行 `multiplatform/scripts/android-icon.sh --mine`，并在 `multiplatform/local.properties` 中添加 `vpnsync.icon=mine`。
 
@@ -350,7 +350,7 @@ vpn-sync reach [server...] [--interval SECONDS] [--notify]    which VPN ports an
 vpn-sync backups | backups now [server...] every server into the backups folder
 vpn-sync backups set [--folder DIR] [--every day|week|off] [--keep N]    the plan
 vpn-sync backups passphrase | backups auto on|off    their passphrase; by themselves every hour
-vpn-sync iphone [server...] [--to FILE] [--airdrop] [--android] [--show]    the servers in a file for the iPhone or Android app
+vpn-sync iphone [server...] [--to FILE] [--airdrop] [--android] [--show]    the servers in a file for the iPhone, Android, Windows or Linux app
 vpn-sync iphone --send FILE                copy that file to the Android phone on the cable
 vpn-sync app [open|quit]                   is the Mac app running; open it; have it quit
 vpn-sync prefs [language|appearance|units|group|warn|notify|limit-notify|menubar|live|pin|kind ...]    the app's choices, here and in the app
@@ -388,7 +388,7 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
 - **`vpn-sync backups now`**：把每台服务器备份到**设置 → 备份**中选择的文件夹，使用这台 Mac 钥匙串中的密码（macOS 会先询问是否允许），并删除每台服务器超出保留数量的旧备份。没有应用时：加 `--folder DIR`，它会询问密码。
 - **不用应用也能自动备份：** `vpn-sync backups set --folder DIR --every day --keep 5` 设置的就是**设置 → 备份**中显示的计划，`backups passphrase` 把密码存入钥匙串，`backups auto on` 让这台 Mac 每小时完成到期的备份，应用关闭时也会进行（应用中的 **VPN Sync 关闭时也备份**）。应用和命令共用同一份计划，所以不会重复备份。
 - **`vpn-sync events <server>`**：设备连接或离开、VPN 停止或启动、内存或磁盘超过 90%、服务器无法连接时各显示一行，直到按 Ctrl-C。加 `--notify` 还会像应用一样发出通知。**`vpn-sync online`** 就是应用菜单栏里的数字：`4 devices online (tokyo 2, usa 2), 1 paused`。
-- **`vpn-sync reach`**：从你当前的网络对每个 VPN 端口做一次真实握手，告诉你哪些有应答、哪些在途中被拦截。加 `--interval 300 --notify` 会像应用每 5 分钟做的那样持续检查，并在有变化时告诉你。**`vpn-sync iphone`** 生成给 iPhone 应用用的文件；加 `--airdrop` 会像应用里的“隔空投送…”按钮那样为它打开隔空投送窗口，加 `--show` 会在访达中显示它。这两个命令借用 Mac 应用里的程序，所以需要先安装应用。
+- **`vpn-sync reach`**：从你当前的网络对每个 VPN 端口做一次真实握手，告诉你哪些有应答、哪些在途中被拦截。加 `--interval 300 --notify` 会像应用每 5 分钟做的那样持续检查，并在有变化时告诉你。**`vpn-sync iphone`** 生成给 iPhone、Android、Windows 或 Linux 应用用的文件；加 `--airdrop` 会像应用里的“隔空投送…”按钮那样为它打开隔空投送窗口，加 `--show` 会在访达中显示它。这两个命令借用 Mac 应用里的程序，所以需要先安装应用。
 - **`vpn-sync prefs`**：就是应用自己保存的选择：语言、外观、MB/s 或 Mbit/s、设备按人员归类、置顶的设备、设备类型、用到限额的多少时提醒（`prefs warn 70`；`vpn-sync usage` 会标出“near its limit”）、应用的通知、菜单栏图标里的限额、实时监控。在这里设置，应用里随之改变，反过来也一样。`vpn-sync live`、`vpn-sync usage` 和终端菜单都会遵循这些选择。浅色和深色也会给 `vpn-sync tui` 的菜单上色。`vpn-sync prefs kind <服务器> <设备>` 不带类型时，会说出这台设备显示为什么，以及是你指定的，还是像应用那样根据它的名称和 OpenVPN 应用推断出来的。
 
 ## 在 Linux 上
@@ -450,7 +450,7 @@ cd vpn-sync
 | 一眼看到多少设备在线 | 菜单栏 | 多少设备在线 | `vpn-sync online` |
 | 当前网络下哪些端口可以连通 | **端口**，每 5 分钟检查一次 | 从这里能连上 VPN 端口吗？、持续检查端口… | `vpn-sync reach`、`--interval 300` |
 | 打开 Mac 应用、退出它 | 菜单栏图标 → 打开 VPN Sync、退出 | Mac 上的 App… | `vpn-sync app open`、`app quit` |
-| 给 iPhone 或 Android 手机用的服务器文件 | **设置 → 手机** → 为手机导出…，然后隔空投送…、复制到 Android 手机或在访达中显示 | 为手机导出… | `vpn-sync iphone`、`--airdrop`、`--android`、`--show` |
+| 给其他设备（iPhone、Android、Windows、Linux）用的服务器文件 | **设置 → 其他设备** → 导出到其他设备…，然后隔空投送…、复制到 Android 手机或在访达中显示 | 导出到其他设备… | `vpn-sync iphone`、`--airdrop`、`--android`、`--show` |
 | 语言、外观、单位、设备按人员归类 | **设置 → 外观**；图表的单位；按人员分组 | 显示方式 | `vpn-sync prefs` |
 | 何时提醒限额、通知、菜单栏里的限额、实时监控 | **设置 → 限额**和**通用** | 显示方式 | `prefs warn`、`prefs notify`、`prefs limit-notify`、`prefs menubar`、`prefs live` |
 | 把配置文件导入这台 Mac 上的 OpenVPN Connect 或 WireGuard | 设备菜单 → 在这台 Mac 上导入配置文件 | *设备* → 用对应的 App 打开配置文件… | `show <server> <device> --import` |
@@ -498,7 +498,7 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具，`
 - **更新：** 在你按下新版本旁的**更新**之前，什么都不会下载。按下后，应用从 github.com 下载该发布版的文件列表及其签名，然后下载它自己的文件。只有当列表由 VPN Sync 的密钥签名、且文件与列表中的一致时才会安装；否则删除文件并说明原因。在 Mac 上，应用替换自身后重新打开。在 Android 上，Android 会先询问（第一次还会请你允许 VPN Sync 安装应用），之后需要你自己重新打开应用。在 Windows 上，应用关闭、安装更新后重新打开。在 Linux 上，`.deb` 或 `.rpm` 会要求输入密码；`.tar.gz` 的文件夹会被替换。不能替换自身的副本（放在“下载”文件夹或磁盘映像中的 Mac 应用、以其他方式安装的 Linux 应用）只有**发布页面**。iPhone 和 iPad 应用没有更新按钮。
 - **国旗**来自这个离线数据表，不会在线查询任何设备地址。
 - **设备上的记录：** 出问题时（命令失败、连接被拒绝、备份没有做成），应用会向这台 Mac 或 iPhone 的系统日志写一行。服务器名称在那里标为私密，不会写入任何密钥、口令或地址。没有任何内容离开设备。在 Mac 上：`log show --last 1h --info --predicate 'subsystem == "local.vpn-sync"'`，或用“控制台”。在 iPhone 上：用线缆连接的 Mac 上的“控制台”，在搜索栏中输入 `subsystem:local.vpnsync.phone`。
-- **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥和各服务商的令牌保存在钥匙串，令牌通过输入交给 curl，从不出现在它的命令行里。在 Linux 上它们保存在桌面的钥匙环，没有钥匙环时保存在只有你能读的文件里（[在 Linux 上](#在-linux-上)）。从 Mac 应用导出给 iPhone 时，只有你勾选了（**包含 Lightsail 密钥**、**包含 Hetzner 令牌**等）才会带上 Lightsail 密钥或服务商的令牌；`vpn-sync iphone` 默认会带上已保存的，加 `--no-key` 则不带。在 iPhone 或 iPad 上保存在钥匙串，仅限该设备；Face ID 锁定的是应用，而不是钥匙串中的项目。
+- **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥和各服务商的令牌保存在钥匙串，令牌通过输入交给 curl，从不出现在它的命令行里。在 Linux 上它们保存在桌面的钥匙环，没有钥匙环时保存在只有你能读的文件里（[在 Linux 上](#在-linux-上)）。从 Mac 应用导出到其他设备时，只有你勾选了（**包含 Lightsail 密钥**、**包含 Hetzner 令牌**等）才会带上 Lightsail 密钥或服务商的令牌；`vpn-sync iphone` 默认会带上已保存的，加 `--no-key` 则不带。在 iPhone 或 iPad 上保存在钥匙串，仅限该设备；Face ID 锁定的是应用，而不是钥匙串中的项目。
 - **应用锁**（Mac、iPhone、iPad、Android、Windows）只遮挡应用，不保护你的数据：它不加密任何东西。在电脑上，`vpn-sync` 命令和 `~/.config/vpn-sync` 中的文件（以及 Windows 应用自己的文件夹）不受它保护，Mac 应用锁定时通知仍会显示设备名称。Linux 应用没有锁（[设置](#设置)）。
 - **iPhone 导出**经过加密（AES-GCM），口令只显示一次。
 - **备份**在 Mac 上加密（AES-256，配合 HMAC-SHA256 和 PBKDF2），其中包含服务器的全部密钥。

@@ -59,7 +59,7 @@ Three ways, since a Windows or Android user may have no Mac:
 3. **This computer's `vpn-sync`** (desktop): the servers the command already knows (`~/.config/vpn-sync/*.conf`
    and their keys), with their pinned host keys from its known_hosts. On Linux this is the usual way in.
 
-The desktop app can also **export a `.vpnsync` file** for a phone (same format, same passphrase rules as the Mac),
+The desktop app can also **export a `.vpnsync` file** for another device (same format, same passphrase rules as the Mac),
 so an Android phone can be set up from Windows or Linux.
 
 ## Setting a server up
