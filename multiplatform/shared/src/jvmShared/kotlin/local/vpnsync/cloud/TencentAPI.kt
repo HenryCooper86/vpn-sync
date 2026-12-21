@@ -87,7 +87,12 @@ class TencentServer(
      */
     override suspend fun firewalls(): List<CloudFirewall> {
         val (region, inst) = target
-        val set = http.call(region, "DescribeFirewallRules", jsonObjectOf("InstanceId" to inst, "Limit" to 100))["FirewallRuleSet"].objects ?: throw unreadable
+        val set = CloudJSON.pages(0) { offset ->
+            val j = http.call(region, "DescribeFirewallRules", jsonObjectOf("InstanceId" to inst, "Offset" to offset, "Limit" to 100))
+            val items = j["FirewallRuleSet"].objects ?: throw unreadable
+            val total = j["TotalCount"].int ?: 0
+            Pair(items, if (items.isNotEmpty() && offset + items.size < total) offset + items.size else null)
+        }
         val rules = mutableListOf<PortRule>()
         for (r in set) {
             if ((r["Action"].str ?: "ACCEPT").uppercase() != "ACCEPT") continue
@@ -96,7 +101,9 @@ class TencentServer(
             val note = r["FirewallRuleDescription"].str
             val ours = FirewallPlan.isOurs(note) && (protocol == "TCP" || protocol == "UDP") && ports.size == 1
             val whole = if (ours) jsonOf(keep.mapNotNull { k -> r[k].str?.let { k to it } }.toMap()).toString() else null
-            rules += keyedPortRules(inst, protocol, ports, r["CidrBlock"].str ?: "", ours, whole, unreadable)
+            // (a rule for IPv6 addresses only has them in Ipv6CidrBlock, and no CidrBlock)
+            val from = r["CidrBlock"].str?.ifEmpty { null } ?: r["Ipv6CidrBlock"].str ?: ""
+            rules += keyedPortRules(inst, protocol, ports, from, ours, whole, unreadable)
         }
         return listOf(CloudFirewall(inst, inst, emptyList(), rules))
     }

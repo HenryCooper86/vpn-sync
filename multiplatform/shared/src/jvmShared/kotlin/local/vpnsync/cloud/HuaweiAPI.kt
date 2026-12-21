@@ -144,7 +144,9 @@ class HuaweiServer(
             }
             val others = servers.filter { s -> s["id"].str != inst && (s["security_groups"].objects ?: emptyList()).any { it["id"].str == gid } }
                 .map { s -> CloudJSON.name(s["name"], s["id"].str ?: "?") }.sorted()
-            out.add(CloudFirewall(gid, CloudJSON.name(g["name"], gid), others, rules))
+            // (a full page: there are more servers than were listed, and who of them has the group isn't known)
+            val more = if (servers.size >= 1000) listOf("more servers than could be listed") else emptyList()
+            out.add(CloudFirewall(gid, CloudJSON.name(g["name"], gid), more + others, rules))
         }
         return out
     }

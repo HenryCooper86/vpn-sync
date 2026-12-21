@@ -152,7 +152,7 @@ class TencentTest : ModelTest() {
             rule("ICMP", "", "ping"), rule("ALL", "ALL", "everything"), rule("TCP", "9", "", "0.0.0.0/0", "DROP"), rule("TCP", "22,23", "VPN Sync: two"), rule("UDP", "ALL", "VPN Sync: all"))
         val s = stub(fwKey to rules(*listed))
         val fws = ok(go { make(s).firewalls() })!!
-        check("Tencent firewalls: the request", s.reqs.map { Triple(it.action, it.region, it.params) }, listOf(Triple(fwKey, region, canon("""{"InstanceId":"$iid","Limit":100}"""))))
+        check("Tencent firewalls: the request", s.reqs.map { Triple(it.action, it.region, it.params) }, listOf(Triple(fwKey, region, canon("""{"InstanceId":"$iid","Limit":100,"Offset":0}"""))))
         check("Tencent firewalls: one, the instance's own, guarding no other", fws.map { Triple(it.id, it.name, it.others) }, listOf(Triple(iid, iid, emptyList<String>())))
         val rs = fws.single().rules
         check("Tencent firewalls: the rules that let TCP or UDP in",

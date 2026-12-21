@@ -251,7 +251,7 @@ enum FirewallPlan {
     static func newRule(_ p: ServerPort, provider: CloudProvider, in fws: [CloudFirewall], into f: CloudFirewall) -> PortRule {
         if provider == .lightsail { return PortRule.opening(p, like: f.rules) }
         // (Tencent's and Alibaba's rule for 0.0.0.0/0 is for every address family: both halves are one rule there)
-        if provider == .tencent || provider == .alibaba || provider == .huawei {
+        if provider == .tencent || provider == .alibaba {
             return PortRule(fromPort: p.port, toPort: p.endPort, protocol: p.proto, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"])
         }
         let v6 = fws.contains { $0.rules.contains { $0.covers(p) && $0.letsAllIPv6In } }

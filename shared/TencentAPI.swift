@@ -84,7 +84,8 @@ struct TencentServer: CloudServer {
             let word = (r["Protocol"] as? String ?? "").uppercased()
             let protos = ["TCP": ["tcp"], "UDP": ["udp"], "ALL": ["tcp", "udp"]][word] ?? []
             if protos.isEmpty { continue }
-            let cidr = (r["CidrBlock"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "0.0.0.0/0"
+            // (a rule for IPv6 addresses only has them in Ipv6CidrBlock, and no CidrBlock)
+            let cidr = (r["CidrBlock"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (r["Ipv6CidrBlock"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "0.0.0.0/0"
             guard KeyedFirewall.isCIDR(cidr) else { throw unreadable }
             let note = r["FirewallRuleDescription"] as? String
             let ports = ((r["Port"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "ALL").split(separator: ",", omittingEmptySubsequences: false).map(String.init)

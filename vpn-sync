@@ -1380,7 +1380,8 @@ for k, v in heads: print("header = \"%s:%s\"" % (k, " " + q(v) if v else ""))
 
 # What they answer, told apart the same way: "ok" and then the answer (Tencent: what is inside its "Response"), or
 # one line "KIND<TAB>the provider's code<TAB>its message", KIND being refused (a wrong key), denied (a right one
-# that may not), notfound, rate, busy (it is still at something: ask again), or error.
+# that may not), notfound, rate, busy (it is still at something: ask again), error (it said no, and why), or fault
+# (it failed at it, or said something this doesn't understand: whatever was asked for may have been done all the same).
 #   Tencent: always 200; a failure is {"Response": {"Error": {"Code", "Message"}, "RequestId"}}
 #   Alibaba: the HTTP status, and {"Code", "Message", "RequestId"}
 #   Huawei: the HTTP status, and {"error_code", "error_msg"} (ECS: {"error": {"code", "message"}}); 204 has no body
@@ -1390,26 +1391,29 @@ p, status = sys.argv[1], sys.argv[2]
 clean = lambda v: " ".join("".join(c if c.isprintable() else " " if c.isspace() else "" for c in str(v or "")).split())[:200]
 try: d = json.loads(sys.stdin.read().strip() or "{}")      # (nothing at all: Huawei\x27s 204)
 except ValueError: d = None
-if not isinstance(d, dict): print("error\t\tan answer this does not understand (HTTP %s)" % status); sys.exit()
+if not isinstance(d, dict): print("fault\t\tan answer this does not understand (HTTP %s)" % status); sys.exit()
 if p == "tencent":
     d = d.get("Response") if isinstance(d.get("Response"), dict) else {}
     e = d.get("Error") if isinstance(d.get("Error"), dict) else None
     code, msg = (str(e.get("Code") or ""), e.get("Message")) if e else ("", "")
     if not e and status.startswith("2"): print("ok"); print(json.dumps(d)); sys.exit()
     kind = ("denied" if "UnauthorizedOperation" in code else "refused" if code.startswith("AuthFailure") else "notfound" if code.startswith("ResourceNotFound")
-            else "rate" if code.startswith("RequestLimitExceeded") else "busy" if code in ("UnsupportedOperation.LatestOperationUnfinished", "OperationDenied.InstanceOperationInProgress", "FailedOperation.FirewallBusy", "ResourceInUse") else "error")
+            else "rate" if code.startswith("RequestLimitExceeded") else "busy" if code in ("UnsupportedOperation.LatestOperationUnfinished", "OperationDenied.InstanceOperationInProgress", "FailedOperation.FirewallBusy", "ResourceInUse")
+            # (its status is always 200, so its code has to say whether it refused; one this does not know for a refusal may be a failure halfway)
+            else "error" if code.startswith(("InvalidParameter", "MissingParameter", "UnknownParameter", "InvalidAction", "InvalidRequest", "LimitExceeded", "ResourceInsufficient", "ResourcesSoldOut", "ResourceUnavailable",
+                                             "UnsupportedOperation", "UnsupportedRegion", "OperationDenied", "NoSuchVersion", "NoSuchProduct")) or "InsufficientBalance" in code else "fault")
 elif p == "huawei":
     e = d.get("error") if isinstance(d.get("error"), dict) else {}
     code, msg = str(d.get("error_code") or e.get("code") or ""), d.get("error_msg") or e.get("message")
     if status.startswith("2") and not d.get("error_code") and not e: print("ok"); print(json.dumps(d)); sys.exit()
     kind = ("refused" if status == "401" or code == "APIGW.0301" else "denied" if status == "403" or code in ("APIGW.0302", "APIGW.0306", "CBC.0151")
-            else "notfound" if status == "404" or code == "CBC.99003012" else "rate" if status == "429" or code in ("APIGW.0308", "HCSS.14290001") else "error")
+            else "notfound" if status == "404" or code == "CBC.99003012" else "rate" if status == "429" or code in ("APIGW.0308", "HCSS.14290001") else "error" if status.startswith("4") else "fault")
 else:
     code, msg = str(d.get("Code") or ""), d.get("Message")
     if status.startswith("2") and not code: print("ok"); print(json.dumps(d)); sys.exit()
     kind = ("refused" if code.startswith(("InvalidAccessKeyId", "SignatureDoesNotMatch", "IncompleteSignature", "InvalidAccessKeySecret", "InactiveAccessKey")) or code == "InvalidTimeStamp.Expired"
             else "denied" if code.startswith(("Forbidden.RAM", "NoPermission", "Forbidden.Unauthorized", "Forbidden.NotSupportRAM")) or code == "Forbidden"
-            else "notfound" if code.endswith(".NotFound") else "rate" if code.startswith("Throttling") or status == "429" else "error")
+            else "notfound" if code.endswith(".NotFound") else "rate" if code.startswith("Throttling") or status == "429" else "error" if status.startswith("4") else "fault")
 print("%s\t%s\t%s" % (kind, clean(code) or "HTTP " + status, clean(msg)))
 '
 
@@ -1437,7 +1441,7 @@ keyed_call() {
 			|| { [ -z "${CLOUD_CODE_FILE:-}" ] || echo 0 > "$CLOUD_CODE_FILE"; echo "$label: couldn't reach its API (is this Mac online?)" >&2; return 1; }
 		code=${out##*$'\n'}; out=${out%$'\n'*}
 		[ "$code" != "$out" ] || out=""
-		verdict=$("$PYTHON" -I -c "$KEYED_ANSWER_PY" "$p" "$code" <<< "$out" 2>/dev/null) || verdict=$'error\t\tan answer this does not understand'
+		verdict=$("$PYTHON" -I -c "$KEYED_ANSWER_PY" "$p" "$code" <<< "$out" 2>/dev/null) || verdict=$'fault\t\tan answer this does not understand'
 		kind=${verdict%%$'\n'*}
 		if [ "$kind" = ok ]; then [ -z "${CLOUD_CODE_FILE:-}" ] || printf '%s' "$code" > "$CLOUD_CODE_FILE"; printf '%s' "${verdict#*$'\n'}"; return 0; fi
 		case "${kind%%$'\t'*}" in
@@ -1445,7 +1449,8 @@ keyed_call() {
 		esac
 		break
 	done
-	# (a refusal is an answer: 401, 403, 404 for those who only ask whether one came)
+	# (a refusal is an answer: 401, 403, 404 for those who only ask whether one came; 400 when it said no for another
+	# reason, and 500 when it failed or wasn't understood, which doesn't say that nothing was done)
 	IFS=$'\t' read -r kind code msg <<< "$verdict"
 	msg="${code}${msg:+: $msg}"
 	case "$kind" in
@@ -1454,6 +1459,7 @@ keyed_call() {
 		notfound) [ -z "${CLOUD_CODE_FILE:-}" ] || echo 404 > "$CLOUD_CODE_FILE"; echo "$label: not found${msg:+ ($msg)}" ;;
 		rate) [ -z "${CLOUD_CODE_FILE:-}" ] || echo 429 > "$CLOUD_CODE_FILE"; echo "$label: its rate limit was reached; try again in a few minutes" ;;
 		busy) [ -z "${CLOUD_CODE_FILE:-}" ] || echo 409 > "$CLOUD_CODE_FILE"; echo "$label: it is still at something else${msg:+ ($msg)}; try again in a minute" ;;
+		fault) [ -z "${CLOUD_CODE_FILE:-}" ] || echo 500 > "$CLOUD_CODE_FILE"; echo "$label: ${msg:-it answered with an error}" ;;
 		*) [ -z "${CLOUD_CODE_FILE:-}" ] || echo 400 > "$CLOUD_CODE_FILE"; echo "$label: ${msg:-it answered with an error}" ;;
 	esac >&2
 	return 1
@@ -2495,12 +2501,13 @@ AccessKey. The system policy AliyunSWASFullAccess works; a policy of your own ne
       "swas-open:ListInstancesTrafficPackages",
       "swas-open:ListFirewallRules", "swas-open:CreateFirewallRules", "swas-open:DeleteFirewallRule",
       "swas-open:ListDisks", "swas-open:CreateSnapshot", "swas-open:ListSnapshots", "swas-open:DeleteSnapshot",
-      "swas-open:CreateInstances", "swas-open:UpdateInstanceAttribute", "swas-open:UploadInstanceKeyPair", "swas-open:RebootInstance"
+      "swas-open:CreateInstances", "swas-open:UpdateInstanceAttribute", "swas-open:ImportKeyPair", "swas-open:AttachKeyPair",
+      "swas-open:RebootInstance"
     ]
   }]
 }
-The last line is only for vpn-sync cloud create, which buys a server: a month is paid at once. Alibaba Cloud's
-API has no way to delete one: that is done in its console.
+The last two lines are only for vpn-sync cloud create, which buys a server: a month is paid at once. Alibaba
+Cloud's API has no way to delete one: that is done in its console.
 TXT
 			;;
 		huawei) cat <<'TXT'
@@ -2781,6 +2788,33 @@ cloud_named() {
 	printf '%s\n' "$out"
 }
 
+# alibaba_made REGION: its servers in that region, one a line: the id, the minutes since it was made (- when it doesn't
+# say), the name. alibaba_new REGION: REGION:ID of the one that wasn't there in CR_BEFORE (1: none is new; 3: more than
+# one is; 2: it couldn't be asked). Alibaba makes a server without a name, so a new one is told by its id.
+alibaba_made() {
+	local all
+	all=$(keyed_instances alibaba "$1" 2>/dev/null) || return 1
+	"$PYTHON" -I -c '
+import calendar, json, re, sys, time
+for i in json.loads(sys.stdin.read()):
+    if not isinstance(i, dict) or not re.fullmatch(r"[0-9a-f]{32}", str(i.get("InstanceId") or "")): continue
+    m, age = re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d))?Z", str(i.get("CreationTime") or "")), "-"
+    if m: age = str(max(0, int((time.time() - calendar.timegm(tuple(int(x or 0) for x in m.groups()) + (0, 0, 0))) // 60)))
+    print("%s\t%s\t%s" % (i["InstanceId"], age, " ".join(re.sub(r"[^\w .-]", "", str(i.get("InstanceName") or "")).split())[:60]))' <<< "$all" 2>/dev/null
+}
+alibaba_new() {
+	local now id new="" n=0
+	now=$(alibaba_made "$1") || return 2
+	while IFS=$'\t' read -r id _; do
+		[ -n "$id" ] || continue
+		! grep -q "^$id	" <<< "$CR_BEFORE" || continue
+		new="$id"; n=$((n + 1))
+	done <<< "$now"
+	[ $n -gt 0 ] || return 1
+	[ $n -eq 1 ] || return 3
+	printf '%s:%s\n' "$1" "$new"
+}
+
 # create_url PROVIDER ID REGION: where the provider's console shows it
 create_url() {
 	case "$1" in
@@ -2848,12 +2882,14 @@ print(json.dumps(d, indent=2))' "$CR_P" "$CR_NAME" "$CR_REGION" "$CR_SIZE" "$CR_
 # create_bind PROVIDER KEY TRIES: binds the imported key to the new instance (S_PREGION, S_PINST), and waits until it
 # runs again with it; the reason on stdout when it fails
 #   Tencent AssociateInstancesKeyPairs {"InstanceIds", "KeyIds"}: it shuts a running instance down for it; when the
-#     instance's LatestOperationState is SUCCESS again it is started, if it isn't running
+#     instance's LatestOperationState is SUCCESS again (LatestOperationRequestId: this request's) it is started, if
+#     it isn't running
 #   Alibaba AttachKeyPair RegionId, InstanceIds.1, KeyPairName, which takes effect with a restart: RebootInstance
 create_bind() {
-	local p="$1" key="$2" tries="$3" out i state started=0
+	local p="$1" key="$2" tries="$3" out i state started=0 seen=0 rid=""
 	if [ "$p" = tencent ]; then
 		out=$(keyed_call tencent "$S_PREGION" AssociateInstancesKeyPairs "$(keyed_json InstanceIds:="[\"$S_PINST\"]" KeyIds:="[\"$key\"]")" 2>&1) || { echo "$out"; return 1; }
+		rid=$(printf '%s' "$out" | json_get RequestId 2>/dev/null || true)
 	else
 		out=$(keyed_call alibaba "$S_PREGION" AttachKeyPair "$(keyed_json RegionId="$S_PREGION" InstanceIds.1="$S_PINST" KeyPairName="$key")" 2>&1) || { echo "$out"; return 1; }
 		# (its answer says for each instance whether it took the key)
@@ -2868,10 +2904,15 @@ import json, sys
 i = (json.loads(sys.stdin.read()) or [{}])[0]
 if sys.argv[1] == "tencent":
     op = str(i.get("LatestOperationState") or "SUCCESS").upper()
-    print("failed" if op == "FAILED" else "busy" if op != "SUCCESS" else str(i.get("InstanceState") or "").lower())
-else: print(str(i.get("Status") or "").lower())' "$p" <<< "$out" 2>/dev/null) || continue
+    mine = " mine" if sys.argv[2] and i.get("LatestOperationRequestId") == sys.argv[2] else ""
+    print(("failed" if op == "FAILED" else "busy" if op != "SUCCESS" else str(i.get("InstanceState") or "").lower()) + mine)
+else: print(str(i.get("Status") or "").lower())' "$p" "$rid" <<< "$out" 2>/dev/null) || continue
+		# (right after the request the provider may still show it running, from before: "running" counts once the
+		# instance was seen at this request or at anything else but running, or after a minute of nothing else)
+		case "$state" in *" mine") seen=1; state=${state% mine} ;; esac
+		[ "$state" = running ] || seen=1
 		case "$state" in
-			running) return 0 ;;
+			running) if [ $seen -eq 1 ] || [ "$i" -ge 11 ] || [ "$i" -ge $((tries - 1)) ]; then return 0; fi ;;
 			failed) echo "Tencent Cloud says binding it failed: look at the instance in its console"; return 1 ;;
 			stopped) if [ $started -eq 0 ]; then started=1; cloud_act start >/dev/null 2>&1 || true; fi ;;
 		esac
@@ -2934,7 +2975,22 @@ print("%s vCPU, %s RAM, %s GB disk%s" % (r["vcpus"], "%g GB" % (mb / 1024.0) if 
 	# (these two take the image by its id there, and have no word for "Ubuntu 24.04")
 	if is_keyed "$p"; then image=$(keyed_image "$p" "$region" 2>&1) || die "$image: nothing was made"; kind=rsa; fi
 	# nothing is made if the provider already has a server of that name (an earlier try that was cut short may have made one)
-	rc=0; line=$(cloud_named "$p" "$name" "$region") || rc=$?
+	rc=0; CR_BEFORE=""
+	if [ "$p" = alibaba ]; then
+		# (it makes a server without a name and is told the name afterwards, so one that an earlier try bought and never
+		# named can't be found by its name: one made within the last hour that isn't a server here stops this)
+		local bid bage bname
+		CR_BEFORE=$(alibaba_made "$region") || rc=2
+		line=$(awk -F'\t' -v n="$(printf '%s' "$name" | tr 'A-Z' 'a-z')" 'tolower($3) == n { print $1; exit }' <<< "$CR_BEFORE")
+		if [ $rc -eq 0 ] && [ -z "$line" ]; then rc=1; else line="$region:$line"; fi
+		while IFS=$'\t' read -r bid bage bname; do
+			[ $rc -eq 1 ] && [[ "$bage" =~ ^[0-9]+$ ]] && [ "$bage" -lt 60 ] || continue
+			[ -z "$(same_cloud_server "" alibaba "$region:$bid" "")" ] || continue
+			die "$label has a server in $region that was made $bage minutes ago and isn't one of the servers here (id $region:$bid${bname:+, called $bname}): an earlier try may have bought it, so nothing was bought now. Look in its console (vpn-sync cloud list alibaba shows it too); to buy another all the same, try again in an hour"
+		done <<< "$CR_BEFORE"
+	else
+		line=$(cloud_named "$p" "$name" "$region") || rc=$?
+	fi
 	case $rc in
 		0) die "$label already has $athing called $name (id ${line%%$'\t'*}): nothing was made. Look in its console, then delete it or pick another name" ;;
 		1) ;;
@@ -2962,6 +3018,10 @@ print("%s vCPU, %s RAM, %s GB disk%s" % (r["vcpus"], "%g GB" % (mb / 1024.0) if 
 		CR_KEYNAME=""
 		if [ $CR_JSON = 1 ]; then create_json false "" >&3; fi
 		return 0
+	fi
+	# (a month paid at once, and no price to have said yes to)
+	if is_keyed "$p" && [ -z "$CR_PRICE" ] && [ "${VPNSYNC_YES:-}" = 1 ]; then
+		die "$label gives no price for $size, and a month of it would be paid at once: nothing was bought. Look at its pricing page: vpn-sync cloud create in a terminal, without --yes, asks before it buys one whose price it can't show"
 	fi
 	if [ "${VPNSYNC_YES:-}" != 1 ]; then
 		[ -t 0 ] || die "this makes a billed server and nobody can be asked: nothing was made. Say yes beforehand with --yes (or look with --dry-run)"
@@ -3035,16 +3095,21 @@ if isinstance(v, str): print(sys.argv[1] + ":" + v)' "$region" 2>/dev/null) || C
 	if [ -z "$CR_ID" ]; then
 		# a refusal with a reason (4xx: a quota, a refused token, a size not there) is a server that wasn't made; anything else
 		# (the answer lost, a 5xx, an answer without an id) may be one that was. The provider is asked, and nothing is sent again
+		# (Tencent and Alibaba: keyed_call says 500 for all it doesn't know for a refusal)
 		out=${out#"$label: "}; code=$(cat "$cfile" 2>/dev/null || true)
 		case "$code" in 4[0-9][0-9]) CR_SENT=0; rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; create_stop "$label refused: ${out}. Nothing was made" ;; esac
-		info "  no answer that says $athing was made: asking $label whether there is one called $name"
+		if [ "$p" = alibaba ]; then info "  no answer that says $athing was made: asking $label whether it has a new one in $region"
+		else info "  no answer that says $athing was made: asking $label whether there is one called $name"; fi
 		for ((i = 0; i < 3; i++)); do
-			rc=0; line=$(cloud_named "$p" "$name" "$region") || rc=$?
-			[ $rc -ne 0 ] || break
+			rc=0
+			if [ "$p" = alibaba ]; then line=$(alibaba_new "$region") || rc=$?
+			else line=$(cloud_named "$p" "$name" "$region") || rc=$?; fi
+			[ $rc -eq 1 ] || break
 			sleep "${VPNSYNC_POLL:-5}"
 		done
 		case $rc in
 			0) CR_ID=${line%%$'\t'*}; CR_SENT=0; info "  $label has it: it was made, though its answer didn't say so" ;;
+			3) create_stop "no answer to the request that makes $name, and $label shows more than one new server in $region: look in its console which is which (${out:-no answer})" ;;
 			1) if [ "$p" = lightsail ] && ls_refused "$out"; then CR_SENT=0; rm -f "$CR_KEYFILE" "$CR_KEYFILE.pub"; create_stop "no $thing called $name is there: it wasn't made (${out:-no answer})"
 			   else create_stop "no answer to the request that makes $name, and $label doesn't show it yet: it may still be being made (${out:-no answer})"; fi ;;
 			*) create_stop "no answer to the request that makes $name, and $label can't say whether it was made (${out:-no answer})" ;;
@@ -4416,9 +4481,10 @@ elif p == "digitalocean":
 elif p in ("tencent", "alibaba"):
     inst, rules = docs[0]["instance"], []
     for r in (docs[1].get("FirewallRuleSet") or docs[1].get("FirewallRules") or []):
-        if p == "tencent": protos, ports, cidr, allow, note = str(r.get("Protocol") or "").upper(), str(r.get("Port") or "ALL").split(","), r.get("CidrBlock"), str(r.get("Action") or "ACCEPT").upper() == "ACCEPT", r.get("FirewallRuleDescription")
+        if p == "tencent": protos, ports, cidr, allow, note = str(r.get("Protocol") or "").upper(), str(r.get("Port") or "ALL").split(","), r.get("CidrBlock") or r.get("Ipv6CidrBlock"), str(r.get("Action") or "ACCEPT").upper() == "ACCEPT", r.get("FirewallRuleDescription")
         else: protos, ports, cidr, allow, note = str(r.get("RuleProtocol") or "").upper(), [str(r.get("Port") or "")], r.get("SourceCidrIp"), str(r.get("Policy") or "accept").lower() == "accept", r.get("Remark")
         if not allow: continue
+        # (Tencent: a rule for IPv6 addresses only has them in Ipv6CidrBlock, and no CidrBlock)
         cidr = str(cidr or "0.0.0.0/0")
         ips = ["0.0.0.0/0", "::/0"] if cidr == "0.0.0.0/0" else [cidr]
         for proto in {"TCP": ["tcp"], "UDP": ["udp"], "ALL": ["tcp", "udp"], "TCP+UDP": ["tcp", "udp"]}.get(protos, []):
@@ -4449,6 +4515,8 @@ elif p == "huawei":
                     rules.append(rule(pr, a, b, ours_mark(r.get("description")) and len(protos) == 1 and len(ports) == 1 and not group, r, ips, [group] if group else ()))
         others = sorted(name_of("%s:%s" % (region, s.get("id")), s.get("name")) for s in servers if isinstance(s, dict) and str(s.get("id")) != mine
                         and any(isinstance(x, dict) and str(x.get("id")) == gid for x in s.get("security_groups") or []))
+        # (a full page: there are more servers than were listed, and who of them has the group is not known)
+        if len(servers) >= 1000: others.append("more servers than could be listed")
         fws.append({"id": gid, "name": " ".join(str(g.get("name") or gid).split()), "others": others, "rules": rules})
 else:
     inst = docs[0]["instance"]

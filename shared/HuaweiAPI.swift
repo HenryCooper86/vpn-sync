@@ -120,7 +120,9 @@ struct HuaweiServer: CloudServer {
         if !found.isEmpty {
             guard let all = try await call("GET", "ecs", "/cloudservers/detail", query: ["limit": "1000"])["servers"] as? [[String: Any]] else { throw unreadable }
             for f in found {
-                others[f.id] = all.filter { s in
+                // (a full page: there are more servers than were listed, and who of them has the group isn't known)
+                let more = all.count >= 1000 ? ["more servers than could be listed"] : []
+                others[f.id] = more + all.filter { s in
                     s["id"] as? String != t.id && ((s["security_groups"] as? [[String: Any]]) ?? []).contains { $0["id"] as? String == f.id }
                 }.map { CloudJSON.name($0["name"], fallback: CloudJSON.id($0["id"]) ?? "?") }.sorted()
             }

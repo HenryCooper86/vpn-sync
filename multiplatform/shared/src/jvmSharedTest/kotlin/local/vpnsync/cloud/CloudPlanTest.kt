@@ -115,6 +115,7 @@ class CloudPlanTest : ModelTest() {
         check("opening: all of IPv6 alone isn't allowed", FirewallPlan.opening(udp, listOf(v6only)), Opening.Into(v6only))
         check("new rule: IPv4 only beside one for all of IPv6", FirewallPlan.newRule(udp, CloudProvider.vultr, listOf(v6only), v6only).json["cidrs"].strings, listOf("0.0.0.0/0"))
         check("new rule: no IPv6 then", FirewallPlan.newRule(udp, CloudProvider.vultr, listOf(v6only), v6only).ipv6Cidrs, emptyList())
+        check("new rule: Huawei too", FirewallPlan.newRule(udp, CloudProvider.huawei, listOf(v6only), v6only).ipv6Cidrs, emptyList())
         val n = FirewallPlan.newRule(tcp, CloudProvider.hetzner, listOf(mine), mine)
         check("new rule: both elsewhere", listOf(n.cidrs ?: emptyList(), n.ipv6Cidrs ?: emptyList()), listOf(listOf("0.0.0.0/0"), listOf("::/0")))
         for (p in listOf(CloudProvider.tencent, CloudProvider.alibaba)) {

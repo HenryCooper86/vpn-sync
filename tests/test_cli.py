@@ -2959,6 +2959,11 @@ class KeyedMore(Keyed):
             # one that lets only some addresses in is the owner's choice
             self.ports_moves(); self.api(dict(self.ONE[p], **{"%s %s" % (p, lst): self.rules(p, ("TCP", "22", ""), ("UDP", "51999", "office", "198.51.100.0/24"))}))
             rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out); self.assertEqual(self.calls(add), []); self.assertIn("198.51.100.0/24", out)
+            if p == "tencent":
+                # a rule for IPv6 only (no CidrBlock, an Ipv6CidrBlock) doesn't let IPv4 in: the port is still opened
+                six = self.rules(p, ("TCP", "22", ""), ("UDP", "51999", "six")); six["FirewallRuleSet"][1].pop("CidrBlock"); six["FirewallRuleSet"][1]["Ipv6CidrBlock"] = "::/0"
+                self.ports_moves(); self.api(dict(self.ONE[p], **{"%s %s" % (p, lst): six, "%s %s" % (p, add): {}}))
+                rc, out = self.run_cli("ports", "set", "tokyo", "wireguard", "51999", "--no-snapshot"); self.assertEqual(rc, 0, out); self.assertEqual(len(self.calls(add)), 1, out); self.assertIn("Tencent Cloud firewall: opened UDP 51999", out)
             os.remove(self.conf + "/tokyo.conf")
 
     def test_snapshots_keep_the_newest(self):
@@ -3185,6 +3190,79 @@ class KeyedMake(Keyed):
         # a name Tencent already has there: nothing is asked for
         self.tencent(DescribeInstances={"TotalCount": 1, "InstanceSet": [tc(InstanceName="NewBox")]}); rc, out = self.make(provider="tencent", region="ap-singapore", size="bundle2022_gen_02")
         self.assertEqual(rc, 1, out); self.assertIn("Tencent Cloud already has an instance called newbox", out); self.assertNotIn("CreateInstances", self.asked())
+
+    def test_a_failure_that_may_have_gone_through_is_never_called_nothing_made(self):
+        keys = lambda: [f for f in os.listdir(self.conf + "/keys") if f.startswith("newbox-") and f.endswith(".pem")]
+        new, none = dict(InstanceId="c" * 32, InstanceName=""), {"TotalCount": 0, "Instances": []}
+        # Alibaba fails at the request that buys (a 500): it is asked which servers it has, and the one that wasn't there before is the one bought
+        fault = {"error": {"Code": "InternalError", "Message": "The request processing has failed due to some unknown error."}, "status": 500}
+        self.alibaba(CreateInstances=fault, ListInstances=[none, {"TotalCount": 2, "Instances": [al(), al("Pending", ip="", **new)]}, {"TotalCount": 2, "Instances": [al(), al(ip="203.0.113.50", **new)]},
+                                                         {"TotalCount": 1, "Instances": [al("Starting", ip="203.0.113.50", **new)]}, {"TotalCount": 1, "Instances": [al(ip="203.0.113.50", **new)]}])
+        rc, out = self.make(provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04"); self.assertEqual(rc, 1, out)       # (the first list had no server at all, so two are new: it can't tell which)
+        self.assertIn("shows more than one new server in ap-southeast-1", out); self.assertNotIn("Nothing was made", out); self.assertEqual(len(keys()), 1); self.assertEqual(len(self.calls("CreateInstances")), 1)
+        for f in keys(): os.remove(self.conf + "/keys/" + f); os.remove(self.conf + "/keys/" + f + ".pub")
+        one = {"TotalCount": 1, "Instances": [al()]}
+        self.alibaba(CreateInstances=fault, ListInstances=[one, {"TotalCount": 2, "Instances": [al(), al("Pending", ip="", **new)]}, {"TotalCount": 1, "Instances": [al(ip="203.0.113.50", **new)]},
+                                                         {"TotalCount": 1, "Instances": [al("Starting", ip="203.0.113.50", **new)]}, {"TotalCount": 1, "Instances": [al(ip="203.0.113.50", **new)]}])
+        rc, out = self.make(provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04"); self.assertEqual(rc, 0, out)
+        self.assertIn("asking Alibaba Cloud whether it has a new one in ap-southeast-1", out); self.assertIn("Alibaba Cloud has it: it was made, though its answer didn't say so", out)
+        self.assertIn("PROVIDER_ID=ap-southeast-1:%s\n" % ("c" * 32), self.get(self.conf + "/newbox.conf")); self.assertEqual(len(self.calls("CreateInstances")), 1)
+        os.remove(self.conf + "/newbox.conf")
+        for f in keys(): os.remove(self.conf + "/keys/" + f); os.remove(self.conf + "/keys/" + f + ".pub")
+        # and when it shows none: it may still be being made, the key made here is kept, and --json says it may exist
+        self.alibaba(CreateInstances=fault, ListInstances=one); rc, out = self.make("--json", provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04"); self.assertEqual(rc, 1, out)
+        doc = json.loads(out[out.index("{"):]); self.assertEqual((doc["created"], doc["may_exist"], doc["added_to_vpn_sync"]), (False, True, False)); self.assertIn("it may still be being made", doc["error"]); self.assertEqual(len(keys()), 1)
+        for f in keys(): os.remove(self.conf + "/keys/" + f); os.remove(self.conf + "/keys/" + f + ".pub")
+        # an answer nobody understands is the same; a refusal with a reason (a 4xx) is still nothing made
+        self.alibaba(CreateInstances={"error": {"Code": "ServiceUnavailable", "Message": "busy"}, "status": 503}, ListInstances=one); rc, out = self.make(provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04")
+        self.assertEqual(rc, 1, out); self.assertNotIn("Nothing was made", out); self.assertEqual(len(keys()), 1)
+        for f in keys(): os.remove(self.conf + "/keys/" + f); os.remove(self.conf + "/keys/" + f + ".pub")
+        self.alibaba(CreateInstances={"error": {"Code": "InvalidPlanId.Malformed", "Message": "no such plan"}, "status": 400}, ListInstances=one); rc, out = self.make(provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04")
+        self.assertEqual(rc, 1, out); self.assertIn("Alibaba Cloud refused: InvalidPlanId.Malformed: no such plan. Nothing was made", out); self.assertEqual(keys(), []); self.assertEqual(self.asked().count("ListInstances"), 1)
+        # Tencent's status is always 200: a code that isn't known for a refusal is asked about by the server's name
+        for code, refusal in (("InternalError", False), ("FailedOperation.RequestError", False), ("InvalidParameterValue.BundleIdMalformed", True), ("ResourcesSoldOut.ZonesHasNoBundleConfigs", True), ("LimitExceeded.InstanceQuotaLimitExceeded", True)):
+            self.tencent(CreateInstances={"error": {"Code": code, "Message": "x"}}, DescribeInstances={"TotalCount": 0, "InstanceSet": []}); rc, out = self.make(provider="tencent", region="ap-singapore", size="bundle2022_gen_02")
+            self.assertEqual(rc, 1, out); self.assertEqual("Nothing was made" in out, refusal, code); self.assertEqual(len(keys()), 0 if refusal else 1, code); self.assertEqual(self.asked().count("DescribeInstances"), 1 if refusal else 4, code)
+            for f in keys(): os.remove(self.conf + "/keys/" + f); os.remove(self.conf + "/keys/" + f + ".pub")
+        self.tencent(CreateInstances={"error": {"Code": "InternalError", "Message": "x"}}); rc, out = self.make(provider="tencent", region="ap-singapore", size="bundle2022_gen_02", extra={"VPNSYNC_CREATE_TRIES": "0"})
+        self.assertIn("Tencent Cloud has it: it was made, though its answer didn't say so", out); self.assertIn("id ap-singapore:lhins-new00001", out)
+
+    def test_alibaba_buys_no_second_server_while_an_earlier_try_may_have_bought_one(self):
+        ago = lambda m: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=m)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        size = dict(provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04")
+        # a server made ten minutes ago that isn't one here (the earlier try's has no name yet): nothing is bought
+        self.alibaba(ListInstances={"TotalCount": 1, "Instances": [al(InstanceId="d" * 32, InstanceName="", CreationTime=ago(10))]}); rc, out = self.make(**size); self.assertEqual(rc, 1, out)
+        self.assertRegex(out, r"has a server in ap-southeast-1 that was made (10|11) minutes ago and isn't one of the servers here \(id ap-southeast-1:d{32}\): an earlier try may have bought it, so nothing was bought now")
+        self.assertEqual([a for a in self.asked() if a in ("CreateInstances", "ImportKeyPair")], []); self.assertEqual([f for f in os.listdir(self.conf + "/keys") if f.startswith("newbox-")], [])
+        # one that is a server here, an old one, and one that doesn't say when it was made don't stop it
+        self.server("other", extra="PROVIDER=alibaba\nPROVIDER_ID=ap-southeast-1:%s\n" % ("d" * 32))
+        for inst in (al(InstanceId="d" * 32, InstanceName="", CreationTime=ago(10)), al(InstanceId="e" * 32, InstanceName="old", CreationTime=ago(90)), al(InstanceId="e" * 32, InstanceName="old")):
+            self.alibaba(ListInstances={"TotalCount": 1, "Instances": [inst]}); rc, out = self.make("--dry-run", **size); self.assertEqual(rc, 0, out); self.assertIn("dry run: nothing was made", out)
+        # and a name it already has there
+        self.alibaba(ListInstances={"TotalCount": 1, "Instances": [al(InstanceId="e" * 32, InstanceName="NewBox")]}); rc, out = self.make(**size); self.assertEqual(rc, 1, out)
+        self.assertIn("Alibaba Cloud already has an instance called newbox (id ap-southeast-1:%s)" % ("e" * 32), out); self.assertNotIn("CreateInstances", self.asked())
+
+    def test_no_price_is_never_bought_unasked(self):
+        plans = {"Plans": [dict(self.PLANS["Plans"][0], OriginPrice=None)]}; plans["Plans"][0].pop("OriginPrice")
+        self.alibaba(ListPlans=plans); rc, out = self.make(provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04"); self.assertEqual(rc, 1, out)
+        self.assertIn("Alibaba Cloud gives no price for swas.s2.c2m1s40b3t04, and a month of it would be paid at once: nothing was bought", out); self.assertEqual([a for a in self.asked() if a in ("CreateInstances", "ImportKeyPair")], [])
+        self.alibaba(ListPlans=plans); rc, out = self.make("--dry-run", provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04"); self.assertEqual(rc, 0, out); self.assertIn("Price      Alibaba Cloud gives none", out)
+
+    def test_the_key_counts_as_bound_only_once_the_restart_was_seen(self):
+        new = dict(InstanceId="c" * 32, InstanceName="newbox"); run = {"TotalCount": 1, "Instances": [al(ip="203.0.113.50", **new)]}
+        # after the restart was asked for Alibaba still shows it running, twice: that isn't taken for "running again"
+        self.alibaba(ListInstances=[{"TotalCount": 0, "Instances": []}, run, run, run, {"TotalCount": 1, "Instances": [al("Stopping", ip="203.0.113.50", **new)]}, run])
+        rc, out = self.make(provider="alibaba", region="ap-southeast-1", size="swas.s2.c2m1s40b3t04", extra={"VPNSYNC_CREATE_TRIES": "30"}); self.assertEqual(rc, 0, out)
+        # (four looks until it runs again, where the first used to be enough; and one more when the server is added)
+        calls = self.asked(); self.assertEqual(calls[calls.index("RebootInstance") + 1:].count("ListInstances"), 5, calls)
+
+    def test_the_policies_name_every_request_that_is_made(self):
+        src = self.get(CLI)
+        for p, service in (("tencent", "lighthouse"), ("alibaba", "swas-open")):
+            rc, out = self.run_cli("cloud", "policy", p); self.assertEqual(rc, 0, out)
+            used = set(re.findall(r'keyed_call %s "?\$[A-Za-z_{}%%\[\]-]+"? ([A-Z][A-Za-z]+)' % p, src)) | set(re.findall(r'%s:(?:one)?\) out=\$\(keyed_call %s "\$region" ([A-Z][A-Za-z]+)' % (p, p), src)) | {"CreateInstances"}
+            self.assertGreater(len(used), 14, used)
+            for action in sorted(used): self.assertIn('"%s:%s"' % (service, action), out, "%s: the policy doesn't allow %s" % (p, action))
 
 
 class KeyedHuawei(Keyed):
@@ -5850,9 +5928,10 @@ class Linux(CLI_):
         # none recorded (as before 1.7.0): the keyring when it answers, then the files
         os.remove(rec); os.remove(self.fake + "/keychain-vpn-sync-hetzner")
         self.put(self.fake + "/keychain-vpn-sync-vultr", TOKENS["vultr"])
-        self.assertEqual(self.run_cli("cloud", "token", "status")[1].splitlines(), ["TOKEN\tlightsail\tsaved", "TOKEN\thetzner\tnone", "TOKEN\tdigitalocean\tnone", "TOKEN\tvultr\tsaved", "STORE\tsecret-tool"])
+        self.assertEqual(self.run_cli("cloud", "token", "status")[1].splitlines(), ["TOKEN\tlightsail\tsaved", "TOKEN\thetzner\tnone", "TOKEN\tdigitalocean\tnone", "TOKEN\tvultr\tsaved", "TOKEN\ttencent\tnone",
+                                                                                  "TOKEN\talibaba\tnone", "TOKEN\thuawei\tnone", "STORE\tsecret-tool"])
         self.put(self.fake + "/secret-tool.down", "")
-        self.assertEqual(self.run_cli("cloud", "token", "status")[1].splitlines(), ["TOKEN\tlightsail\tsaved", "TOKEN\thetzner\tnone", "TOKEN\tdigitalocean\tnone", "TOKEN\tvultr\tnone", "STORE\tfile"])
+        self.assertEqual(self.run_cli("cloud", "token", "status")[1].splitlines(), ["TOKEN\tlightsail\tsaved", "TOKEN\thetzner\tnone", "TOKEN\tdigitalocean\tnone", "TOKEN\tvultr\tnone", "TOKEN\ttencent\tnone", "TOKEN\talibaba\tnone", "TOKEN\thuawei\tnone", "STORE\tfile"])
         rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  --  secret-tool is installed but doesn't answer (no desktop session, or a locked keyring), so one saved now goes to files\n", out)
         self.assertFalse(os.path.exists(rec))
 

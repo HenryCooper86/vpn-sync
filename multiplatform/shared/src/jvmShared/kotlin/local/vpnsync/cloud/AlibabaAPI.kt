@@ -123,7 +123,7 @@ class AlibabaServer(
         if (firewall.id != inst) throw unreadable
         val protocol = keyedProtocol(rule, unreadable)
         val port = CloudJSON.portText(rule, "/")
-        val rules = keyedSources(rule, unreadable).map { mapOf("RuleProtocol" to protocol, "Port" to port, "SourceCidrIp" to it, "Remark" to note) }
+        val rules = keyedSources(rule, unreadable).map { mapOf("RuleProtocol" to protocol, "Port" to port, "SourceCidrIp" to it, "Remark" to note.take(64)) }
         http.call(region, "CreateFirewallRules", jsonObjectOf("RegionId" to region, "InstanceId" to inst, "FirewallRules" to rules))
     }
 

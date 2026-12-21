@@ -575,6 +575,8 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         check("opening: all of IPv6 alone isn't allowed", FirewallPlan.opening(udp, in: [v6only]), .into(v6only))
         check("new rule: IPv4 only beside one for all of IPv6", FirewallPlan.newRule(udp, provider: .vultr, in: [v6only], into: v6only).json["cidrs"] as? [String], ["0.0.0.0/0"])
         check("new rule: no IPv6 then", FirewallPlan.newRule(udp, provider: .vultr, in: [v6only], into: v6only).ipv6Cidrs, [])
+        // (Huawei's IPv4 and IPv6 rules are separate, as Vultr's are: a second one for all of IPv6 would be refused as a duplicate)
+        check("new rule: Huawei too", FirewallPlan.newRule(udp, provider: .huawei, in: [v6only], into: v6only).ipv6Cidrs, [])
         check("new rule: both elsewhere", [FirewallPlan.newRule(tcp, provider: .hetzner, in: [mine], into: mine).cidrs ?? [], FirewallPlan.newRule(tcp, provider: .hetzner, in: [mine], into: mine).ipv6Cidrs ?? []], [["0.0.0.0/0"], ["::/0"]])
         check("new rule: Lightsail as before", FirewallPlan.newRule(tcp, provider: .lightsail, in: [lan], into: lan), PortRule.opening(tcp, like: lan.rules))
         let lightsailNarrow = fw([], [rule("udp", 51820, v4: ["203.0.113.4/32"], v6: [], in: "lightsail")], id: "lightsail")
