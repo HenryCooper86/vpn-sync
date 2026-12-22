@@ -192,6 +192,10 @@ extension View {
         buttonStyle(PillButtonStyle(prominent: prominent, danger: danger))
     }
 
+    /// A drop-down menu whose chosen item can be read: macOS writes it in the tint, and the app's purple is too dark
+    /// for text on Dark. For every Picker that is a menu; not for switches or segments, which the tint fills.
+    func menuInk() -> some View { tint(.brandInk) }
+
     /// A menu that shows its whole custom label (macOS otherwise reduces it to plain text).
     func fullLabelMenu() -> some View {
         self.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()

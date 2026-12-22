@@ -200,7 +200,7 @@ struct SubscriptionSheet: View {
                     Menu("Add These Servers to Its Address on…") {
                         ForEach(others, id: \.self) { s in Button(s) { alertAction = .push(s) } }
                     }
-                    .fixedSize().disabled(working || m.busy)
+                    .menuInk().fixedSize().disabled(working || m.busy)
                     .help("One address for a device that is on several servers: the address it has on another server lists these servers too")
                 }
                 if let pushed { Text(pushed).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
@@ -301,7 +301,7 @@ struct NoticeSheet: View {
                     Text("Show it")
                     Picker("Show it", selection: $days) {
                         Text("until I remove it").tag(0); Text("for a day").tag(1); Text("for 3 days").tag(3); Text("for a week").tag(7); Text("for 30 days").tag(30)
-                    }
+                    }.menuInk()
                     .labelsHidden().fixedSize()
                     if let u = was?.until { Text("(now until \(u.formatted(date: .abbreviated, time: .shortened)))").font(.caption).foregroundStyle(.secondary) }
                 }

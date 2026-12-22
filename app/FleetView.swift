@@ -79,7 +79,7 @@ struct FleetSheet: View {
                         Text("Idle auto-stop").font(.caption).foregroundStyle(.secondary)
                         Picker("Idle auto-stop", selection: $idleStopHours) {
                             Text("Off").tag(0); Text("2 h").tag(2); Text("4 h").tag(4); Text("8 h").tag(8); Text("24 h").tag(24)
-                        }
+                        }.menuInk()
                         .labelsHidden().controlSize(.small).frame(width: 72)
                     }
                     .help("Stops the other servers after this many hours with no sign of use.")

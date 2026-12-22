@@ -520,7 +520,7 @@ struct DataLimitSheet: View {
                 .frame(width: 70)
                 .disabled(!on.wrappedValue)
                 .accessibilityLabel("\(title) amount")
-            Picker("", selection: unit) { ForEach(Unit.allCases) { Text($0.rawValue).tag($0) } }
+            Picker("", selection: unit) { ForEach(Unit.allCases) { Text($0.rawValue).tag($0) } }.menuInk()
                 .labelsHidden().frame(width: 70)
                 .disabled(!on.wrappedValue)
                 .accessibilityLabel("\(title) unit")

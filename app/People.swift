@@ -217,7 +217,7 @@ struct PeopleSheet: View {
             Menu {
                 deviceChoices(except: devices, u) { d in Task { error = await m.setPerson(d, person, server: server) } }
             } label: { Label("Add Device", lucide: "plus", size: 12) }
-                .menuIndicator(.hidden).fixedSize().controlSize(.small)
+                .menuInk().menuIndicator(.hidden).fixedSize().controlSize(.small)
                 .disabled(allDevices.count == devices.count)
         }
         .disabled(m.busy)
@@ -239,7 +239,7 @@ struct PeopleSheet: View {
                 Picker("Device", selection: $newDevice) {
                     Text("Choose…").tag("")
                     ForEach(allDevices, id: \.self) { d in Text(verbatim: m.fullTitle(d, server: server)).tag(d) }
-                }
+                }.menuInk()
                 .labelsHidden().accessibilityLabel("Device")
                 Button("Cancel") { adding = false }
                 Button("Add") { Task { await add() } }

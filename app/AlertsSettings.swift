@@ -35,14 +35,14 @@ struct AlertsSettings: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text("The messages name the server and the device, and go through the service you choose. Off until you set it up.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Picker("Server", selection: $server) { ForEach(m.servers, id: \.self) { Text($0).tag($0) } }
+                Picker("Server", selection: $server) { ForEach(m.servers, id: \.self) { Text($0).tag($0) } }.menuInk()
                     .disabled(working)
                 status
             }
             Section(state?.kind.isEmpty == false ? "Replace" : "Set up") {
                 Picker("Send with", selection: $kind) {
                     Text("ntfy").tag("ntfy"); Text("Telegram").tag("telegram"); Text("Webhook").tag("webhook")
-                }
+                }.menuInk()
                 switch kind {
                 case "ntfy":
                     TextField("Address", text: $address, prompt: Text(verbatim: "https://ntfy.sh/your-topic"))
