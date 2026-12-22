@@ -1,5 +1,11 @@
 # Release notes
 
+## Not released yet
+
+- **The 512 MB plans of DigitalOcean and Vultr** are in **Create Cloud Server…** on the Mac: $4 and $3.50 a month.
+  Vultr has it in New Jersey only, so the form now shows the plans of the region you chose, and says where that one is.
+- `vpn-sync cloud sizes vultr` and `cloud create` no longer offer the plan without an IPv4 address, which the VPNs need.
+
 ## 1.16.3 (22 December 2026)
 
 - **512 MB of memory is enough.** Setting up a server with less than about 1.2 GB of memory and no swap now adds the

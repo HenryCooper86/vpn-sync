@@ -521,6 +521,8 @@ don't allow it, above all in mainland China regions.
 
 **Create Cloud Server…** (**Tools**) makes a new Ubuntu 24.04 server at Lightsail, Hetzner, DigitalOcean or Vultr,
 with a new SSH key. It shows you the region, the plan and its price first, and creates nothing until you say yes.
+A plan with 512 MB of memory is enough for the VPNs: Lightsail and DigitalOcean have one in every region listed,
+Vultr only in New Jersey.
 The server is bare: then use **Add Server…** and **Set Up…** as usual. It won't make a second server of the same
 name. If the provider doesn't answer after the request went out, it keeps the key and tells you to look in the
 provider's console.

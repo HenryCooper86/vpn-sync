@@ -2264,6 +2264,16 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         check("and signed, too", signedList("\(a.uppercased())  VPN-Sync-1.15.0.zip\n"), .failure(.noLine))
         check("a list longer than 64 KB", signedList(String(repeating: "\(b)  VPN-Sync-1.15.0.apk\n", count: 1000) + "\(a)  VPN-Sync-1.15.0.zip\n"), .failure(.notSigned))
         check("a long list under it", signedList(String(repeating: "\(b)  VPN-Sync-1.15.0.apk\n", count: 600) + "\(a)  VPN-Sync-1.15.0.zip\n"), .success(a))
+        // the plans of a region: Vultr's small one is sold in one only
+        let ids = { (p: CloudProvider, r: String) in CloudProvision.plans(for: p, in: r).map(\.id) }
+        check("DigitalOcean's 512 MB in every region", CloudProvision.regions(for: .digitalocean).allSatisfy { ids(.digitalocean, $0.id).first == "s-1vcpu-512mb-10gb" }, true)
+        check("Vultr's 512 MB in New Jersey only", CloudProvision.regions(for: .vultr).map(\.id).filter { ids(.vultr, $0).contains("vc2-1c-0.5gb") }, ["ewr"])
+        check("another region: a plan it has", CloudProvision.plan("vc2-1c-0.5gb", for: .vultr, in: "nrt"), "vc2-1c-1gb")
+        check("the chosen plan stays where it is sold too", CloudProvision.plan("vc2-1c-2gb", for: .vultr, in: "ewr"), "vc2-1c-2gb")
+        check("every region has a plan, and every plan a region", CloudProvider.allCases.allSatisfy { p in
+            let r = CloudProvision.regions(for: p).map(\.id)
+            return r.allSatisfy { !ids(p, $0).isEmpty } && CloudProvision.plans(for: p).allSatisfy { $0.regions?.allSatisfy(r.contains) ?? true }
+        }, true)
         check("SHA-256 as hex", SignedRelease.hex(SHA256.hash(data: Data("abc".utf8))), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
     }
 }

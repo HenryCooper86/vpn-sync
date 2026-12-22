@@ -29,7 +29,16 @@ struct ProvisionSheet: View {
     /// Where a server can be made from here: not at Huawei Cloud, whose servers are bought in its console
     private var providers: [CloudProvider] { CloudProvider.allCases.filter { $0 != .huawei } }
     private var regions: [CloudRegionOption] { provider.isKeyed ? liveRegions : CloudProvision.regions(for: provider) }
-    private var plans: [CloudPlanOption] { provider.isKeyed ? livePlans : CloudProvision.plans(for: provider) }
+    private var plans: [CloudPlanOption] { provider.isKeyed ? livePlans : CloudProvision.plans(for: provider, in: region) }
+    /// The plans this region doesn't have, and where they are: "Regular · 512 MB…: only in New Jersey (ewr)"
+    private var elsewhere: [String] {
+        guard !provider.isKeyed else { return [] }
+        return CloudProvision.plans(for: provider).compactMap { p in
+            guard let only = p.regions, !only.contains(region) else { return nil }
+            let names = regions.filter { only.contains($0.id) }.map(\.label)
+            return names.isEmpty ? nil : String(localized: "\(p.label): only in \(names.joined(separator: ", "))")
+        }
+    }
 
     private var cleanName: String { serverName.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var nameProblem: String? {
@@ -180,6 +189,7 @@ struct ProvisionSheet: View {
                     }
                 }
                 .disabled(working)
+                ForEach(elsewhere, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
                 if let p = nameProblem { Text(p).font(.caption).foregroundStyle(.red) }
                 if !hasCredentials {
                     Text("No \(provider.label) key/token saved yet. Add one in Settings → Cloud first.")
@@ -202,11 +212,14 @@ struct ProvisionSheet: View {
         .onChange(of: provider) {
             liveRegions = []; livePlans = []
             region = regions.first?.id ?? ""
-            plan = plans.first?.id ?? ""
+            plan = provider.isKeyed ? "" : CloudProvision.plan("", for: provider, in: region)
             error = nil
             hasCredentials = false
         }
-        .onChange(of: region) { if provider.isKeyed, !working { let p = provider, r = region; Task { await loadPlans(p, r) } } }
+        .onChange(of: region) {
+            if !provider.isKeyed { plan = CloudProvision.plan(plan, for: provider, in: region) }
+            else if !working { let p = provider, r = region; Task { await loadPlans(p, r) } }
+        }
         .task(id: provider) { await loadCredentials() }
         .alert(provider.isKeyed ? String(localized: "Buy \(cleanName) at \(provider.label)?") : String(localized: "Create \(cleanName) on \(provider.label)?"), isPresented: $confirming) {
             Button("Cancel", role: .cancel) {}
