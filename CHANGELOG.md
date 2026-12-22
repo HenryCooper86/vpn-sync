@@ -1,5 +1,19 @@
 # Release notes
 
+## 1.16.1 (22 December 2026)
+
+- **The icon in the Dark, Clear and Tinted styles.** On iOS 26 and macOS 26 the icon kept only its brightness in
+  the Clear and Tinted styles, and the picture became a milky grey. Now the person stands in front of the glass,
+  in black and white, with their face, goggles and beard clear; Dark puts them on a charcoal background. The usual
+  look is the picture as before. Android has themed icons: with them on, the launcher draws the person in its own
+  colour.
+- **Android, Windows and Linux: rows line up.** A row's value and arrow end at its right edge (they ended in a
+  different place on every row of a device's page), every row in Settings starts at the same place, buttons at
+  the ends of rows line up with switches and values, and the down and up arrows of the device list's speeds are
+  in one column.
+
+The server tools stay at 1.16.0: no server has to be updated for this release.
+
 ## 1.16.0 (21 December 2026)
 
 New:
