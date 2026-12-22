@@ -31,7 +31,7 @@ if [ "${sdk%%.*}" -lt 26 ]; then
 fi
 APP="build/VPN Sync.app"
 rm -rf build
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/AppIcon.iconset
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build
 
 # every app source except the icon script (a new file needs no edit here)
 SRC=()
@@ -60,12 +60,16 @@ cp lucide/*.svg "$APP/Contents/Resources/lucide/"
 cp ../vpn-sync "$APP/Contents/Resources/vpn-sync"
 cp -R ../server "$APP/Contents/Resources/server"
 
-swift make-icon.swift build/icon-1024.png
-for s in 16 32 128 256 512; do
-	sips -z $s $s build/icon-1024.png --out "build/AppIcon.iconset/icon_${s}x${s}.png" >/dev/null
-	sips -z $((s*2)) $((s*2)) build/icon-1024.png --out "build/AppIcon.iconset/icon_${s}x${s}@2x.png" >/dev/null
-done
-iconutil -c icns -o "$APP/Contents/Resources/AppIcon.icns" build/AppIcon.iconset
+# The icon in layers (app/make-icon.swift --layers), so macOS 26's Dark, Clear and Tinted styles keep the person in
+# front of the glass: the app's own (the iPhone's, kept in git), or one from your picture, app/logo.local.png. actool
+# makes Assets.car (CFBundleIconName; with flat pictures for macOS 14 and 15) and AppIcon.icns.
+ICON=../ios/VPNSyncPhone/AppIcon.icon
+if [ -f logo.local.png ]; then
+	swift make-icon.swift --layers build/AppIcon.icon
+	ICON=build/AppIcon.icon
+fi
+xcrun actool "$ICON" --compile "$APP/Contents/Resources" --platform macosx --minimum-deployment-target 14.0 \
+	--app-icon AppIcon --output-partial-info-plist build/icon-info.plist >/dev/null
 
 # Sign with a stable identity so macOS remembers permissions (Desktop access, notifications)
 # across rebuilds. Uses $VPNSYNC_SIGN_ID if set, else the first "Apple Development" or

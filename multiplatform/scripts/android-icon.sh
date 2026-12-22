@@ -14,9 +14,13 @@ case "${1:-}" in
         to=$android/local-icon/res; official=() ;;
     *) echo "usage: scripts/android-icon.sh [--mine]" >&2; exit 2 ;;
 esac
-mkdir -p "$to/mipmap-xxxhdpi" "$to/mipmap-anydpi-v26"
-swift make-icon.swift "${official[@]}" --android "$to/mipmap-xxxhdpi/ic_launcher_background.png"
-# the picture is the whole icon: nothing in front of it, and no one-colour version
+mkdir -p "$to/mipmap-xxxhdpi" "$to/mipmap-night-xxxhdpi" "$to/mipmap-anydpi-v26"
+swift make-icon.swift ${official[@]+"${official[@]}"} --android "$to/mipmap-xxxhdpi/ic_launcher_background.png"
+# themed icons (Android 13): the person in one colour, the launcher's (without it the launcher shows the photo as it
+# is); dark ink in light mode, pale ink in dark mode, each from its own layer so neither is a negative
+swift make-icon.swift ${official[@]+"${official[@]}"} --android-mono "$to/mipmap-xxxhdpi/ic_launcher_monochrome.png"
+swift make-icon.swift ${official[@]+"${official[@]}"} --android-mono --night "$to/mipmap-night-xxxhdpi/ic_launcher_monochrome.png"
+# the picture is the whole icon: nothing in front of it
 for n in ic_launcher ic_launcher_round; do
     cat > "$to/mipmap-anydpi-v26/$n.xml" <<'XML'
 <?xml version="1.0" encoding="utf-8"?>
@@ -24,6 +28,7 @@ for n in ic_launcher ic_launcher_round; do
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@mipmap/ic_launcher_background" />
     <foreground android:drawable="@android:color/transparent" />
+    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
 </adaptive-icon>
 XML
 done
