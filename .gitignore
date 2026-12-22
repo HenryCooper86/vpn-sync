@@ -18,6 +18,7 @@ xcuserdata/
 *.vpnsync
 demo/build/
 ios/VPNSyncPhone/Assets.xcassets/AppIconLocal.appiconset/
+ios/VPNSyncPhone/AppIconLocal.icon/
 # the same for Android (multiplatform/scripts/android-icon.sh --mine)
 multiplatform/androidApp/local-icon/
 ios/build-device/

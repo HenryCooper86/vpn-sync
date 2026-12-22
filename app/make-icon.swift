@@ -6,14 +6,26 @@
 //   swift make-icon.swift [--official] --android out.png    the Android launcher icon's one layer, 432×432
 //   swift make-icon.swift [--official] --tile N out.png     N×N, the picture on a rounded tile to the edges (Windows
 //                                                           and Linux: the window, the menu, the installer)
-// The Mac app (build.sh) takes a picture of your own; the icons kept in git (ios/, multiplatform/) are --official.
+//   swift make-icon.swift [--official] --layers Out.icon    an Icon Composer icon (iPhone, Mac): the picture behind,
+//                                                           the person in front of it, and how each looks in the
+//                                                           system's Dark, Clear and Tinted styles
+//   swift make-icon.swift [--official] --android-mono [--night] out.png
+//                                                           the Android themed icon's one-colour layer, 432×432
+//                                                           (--night: the one for dark mode)
+// The Mac app (build.sh, --layers) takes a picture of your own; the icons kept in git (ios/, multiplatform/) are
+// --official.
 import AppKit
 import CoreGraphics
+import CoreImage
+import Vision
 
 var args = Array(CommandLine.arguments.dropFirst())
 let official = args.first == "--official"
 if official { args.removeFirst() }
-func usage() -> Never { print("usage: swift make-icon.swift [--official] [--ios | --android | --tile N] out.png"); exit(2) }
+func usage() -> Never {
+    print("usage: swift make-icon.swift [--official] [--ios | --android | --tile N | --android-mono] out.png")
+    print("       swift make-icon.swift [--official] --layers Out.icon"); exit(2)
+}
 
 let source = !official && FileManager.default.fileExists(atPath: "logo.local.png") ? "logo.local.png" : "logo.png"
 guard let pic = NSImage(contentsOfFile: source), let cg = pic.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
@@ -43,6 +55,115 @@ func write(_ ctx: CGContext, _ out: String) -> Never {
         .write(to: URL(fileURLWithPath: out))
     exit(0)
 }
+
+// MARK: layers, for the system's icon styles
+//
+// iOS 26 and macOS 26 draw an icon in Default, Dark, Clear and Tinted styles. From one flat picture, Clear and Tinted
+// keep only its brightness: the misty background and the person become one milky grey. From layers they keep the
+// person in front of glass. The layers:
+//   background       the picture, as it always was (the person is in it too, under the layer in front)
+//   background-dark  the picture blurred and darkened to charcoal, for Dark
+//   subject          the person alone (Vision's subject lifting, as Photos does), in front
+//   subject-mono     the person in black and white with its local contrast raised, for Clear and Tinted: these use
+//                    only brightness, so the face, goggles and beard must read in it
+
+let ci = CIContext(options: [.workingColorSpace: cs, .outputColorSpace: cs])
+let side = 1024
+let square = CGRect(x: 0, y: 0, width: side, height: side)
+
+/// The picture filling the square, opaque.
+func pictureImage() -> CIImage {
+    let ctx = canvas(side, opaque: true)
+    drawPicture(ctx, in: square)
+    return CIImage(cgImage: ctx.makeImage()!)
+}
+/// [img] with [f] applied over its edges as if they went on, cut back to the square (blurs darken edges otherwise).
+func edged(_ img: CIImage, _ f: (CIImage) -> CIImage) -> CIImage { f(img.clampedToExtent()).cropped(to: square) }
+/// Each channel x → x·scale + bias, the same for r, g and b.
+func levels(_ img: CIImage, scale: CGFloat, bias: (CGFloat, CGFloat, CGFloat)) -> CIImage {
+    img.applyingFilter("CIColorMatrix", parameters: [
+        "inputRVector": CIVector(x: scale, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: scale, z: 0, w: 0),
+        "inputBVector": CIVector(x: 0, y: 0, z: scale, w: 0), "inputBiasVector": CIVector(x: bias.0, y: bias.1, z: bias.2, w: 0),
+    ]).applyingFilter("CIColorClamp")
+}
+/// The person: 1 on them, 0 around, the edge softened (the picture is small, so the mask's edge is coarse).
+func subjectMask(_ pic: CIImage) -> CIImage {
+    let base = ci.createCGImage(pic, from: square)!
+    let req = VNGenerateForegroundInstanceMaskRequest()
+    let handler = VNImageRequestHandler(cgImage: base)
+    do { try handler.perform([req]) } catch { print("subject lifting failed: \(error)"); exit(1) }
+    guard let found = req.results?.first,
+          let buf = try? found.generateScaledMaskForImage(forInstances: found.allInstances, from: handler) else {
+        print("no person found in the picture"); exit(1)
+    }
+    // (one channel: copied to r, g and b, so blends read it as grey)
+    var m = CIImage(cvPixelBuffer: buf).applyingFilter("CIColorMatrix", parameters: [
+        "inputRVector": CIVector(x: 1, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 1, y: 0, z: 0, w: 0),
+        "inputBVector": CIVector(x: 1, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+    ])
+    m = edged(m) { $0.applyingGaussianBlur(sigma: 3) }
+    m = levels(m, scale: 2, bias: (-0.5, -0.5, -0.5))          // 25%…75% → 0…1: a firm edge, without steps
+    return edged(m) { $0.applyingGaussianBlur(sigma: 1) }
+}
+func cutOut(_ img: CIImage, _ mask: CIImage) -> CIImage {
+    img.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: mask]).cropped(to: square)
+}
+/// Black and white with the local contrast raised (a wide unsharp mask, then a fine one), levels 10%…95%, mid-tones darker.
+func monochrome(_ pic: CIImage) -> CIImage {
+    var g = pic.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0])
+    g = edged(g) { $0.applyingFilter("CIUnsharpMask", parameters: [kCIInputRadiusKey: 60, kCIInputIntensityKey: 0.6]) }
+    g = edged(g) { $0.applyingFilter("CIUnsharpMask", parameters: [kCIInputRadiusKey: 2, kCIInputIntensityKey: 0.5]) }
+    g = levels(g, scale: 1 / 0.85, bias: (-0.10 / 0.85, -0.10 / 0.85, -0.10 / 0.85))
+    return g.applyingFilter("CIGammaAdjust", parameters: ["inputPower": 1.3])     // (mid-tones down: the face keeps its shadows)
+}
+/// The picture blurred, nearly grey, and darkened toward a deep slate.
+func darkBackground(_ pic: CIImage) -> CIImage {
+    let soft = edged(pic) { $0.applyingGaussianBlur(sigma: 16) }.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0.25])
+    let slate: (CGFloat, CGFloat, CGFloat) = (14 / 255, 26 / 255, 31 / 255)
+    return levels(soft, scale: 0.24 * 0.75, bias: (slate.0 * 0.25, slate.1 * 0.25, slate.2 * 0.25))
+}
+func writePNG(_ img: CIImage, _ path: String) {
+    do { try ci.writePNGRepresentation(of: img, to: URL(fileURLWithPath: path), format: .RGBA8, colorSpace: cs) }
+    catch { print("can't write \(path): \(error)"); exit(1) }
+}
+
+/// The icon's description: the person in front (no glass rim: on a photo it draws a jagged white outline), with a
+/// soft shadow on the picture behind; the picture gives way to the system's glass in Clear and Tinted.
+let iconJSON = """
+{
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name-specializations" : [
+            { "value" : "subject.png" },
+            { "appearance" : "tinted", "value" : "subject-mono.png" }
+          ],
+          "name" : "person"
+        }
+      ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    },
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name-specializations" : [
+            { "value" : "background.png" },
+            { "appearance" : "dark", "value" : "background-dark.png" },
+            { "appearance" : "tinted", "value" : "none.png" }
+          ],
+          "name" : "picture"
+        }
+      ]
+    }
+  ],
+  "supported-platforms" : { "squares" : "shared" }
+}
+
+"""
 
 switch args.count == 1 ? "mac" : args[0] {
 case "mac":
@@ -85,6 +206,35 @@ case "--tile" where args.count == 3:
     drawPicture(ctx, in: all)
     highlight(ctx, in: all, alpha: 0.16, depth: 0.26)
     write(ctx, args[2])
+case "--layers" where args.count == 2:
+    let out = args[1], assets = out + "/Assets"
+    try? FileManager.default.removeItem(atPath: out)
+    try! FileManager.default.createDirectory(atPath: assets, withIntermediateDirectories: true)
+    let p = pictureImage(), mask = subjectMask(p)
+    writePNG(p, assets + "/background.png")
+    writePNG(darkBackground(p), assets + "/background-dark.png")
+    writePNG(cutOut(p, mask), assets + "/subject.png")
+    writePNG(cutOut(monochrome(p), mask), assets + "/subject-mono.png")
+    writePNG(CIImage(color: .clear).cropped(to: CGRect(x: 0, y: 0, width: 16, height: 16)), assets + "/none.png")      // (no picture: the glass)
+    try! iconJSON.write(toFile: out + "/icon.json", atomically: true, encoding: .utf8)
+    exit(0)
+case "--android-mono" where args.count == 2 || (args.count == 3 && args[1] == "--night"):
+    // Android 13's themed icons: one colour, the launcher's, laid out as the --android layer. The launcher inks it
+    // dark on a pale circle, and pale on a dark one in dark mode, so a photo in one colour is a negative in one of
+    // them. Two layers, the night one in mipmap-night: ink where the person is dark (goggles, eyes, the shadows of the
+    // beard and coat) for dark ink, and where they are bright (face, beard) for pale ink. (The Pixel launcher keeps
+    // the one it drew when the app was installed or updated, through a change of mode. A woodcut that reads both
+    // ways round was tried: at icon size it was noise.)
+    let night = args.count == 3
+    let p = pictureImage(), mask = subjectMask(p)
+    let ink = night ? monochrome(p)
+        : levels(monochrome(p).applyingFilter("CIColorInvert"), scale: 1 / 0.55, bias: (-0.25 / 0.55, -0.25 / 0.55, -0.25 / 0.55))
+    let lit = ink.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: mask])
+    let white = CIImage(color: .white).cropped(to: square)
+    let layer = ci.createCGImage(cutOut(white, lit), from: square)!
+    let ctx = canvas(432)
+    ctx.draw(layer, in: CGRect(x: 72, y: 72, width: 288, height: 288))
+    write(ctx, args[args.count - 1])
 default:
     usage()
 }

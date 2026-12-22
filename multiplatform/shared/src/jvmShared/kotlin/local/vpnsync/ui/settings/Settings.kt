@@ -155,19 +155,16 @@ internal fun SettingsContent(store: Store) {
             }
             LockSection(store)
             Section(tr("Usage limits")) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(tr("Warn at"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+                ChoiceRow(tr("Warn at")) {
                     Choices(listOf(0, 50, 70, 80, 90), store.warnAt, { if (it == 0) tr("Off") else "$it%" }) { store.warnAt = it }
                 }
             }
             Section(tr("Display")) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(tr("Speed units"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+                ChoiceRow(tr("Speed units")) {
                     Choices(listOf("bytes", "bits"), store.rateUnit, { if (it == "bytes") "MB/s" else "Mbit/s" }) { store.rateUnit = it }
                 }
                 RowDivider()
-                Column(Modifier.padding(12.dp)) {
-                    Text(tr("Language"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+                ChoiceRow(tr("Language")) {
                     Choices(Strings.Language.entries, store.language, {
                         when (it) { Strings.Language.System -> tr("System"); Strings.Language.English -> "English"; Strings.Language.Chinese -> "中文" }
                     }) { store.language = it }
@@ -179,10 +176,13 @@ internal fun SettingsContent(store: Store) {
                 })
             }
             Section {
-                SettingsRow(tr("Privacy"), onClick = { store.platform.openUrl(websiteUrl("privacy/")) })
+                // (a page of the website: the mark at its end says it opens outside the app)
+                SettingsRow(tr("Privacy"), icon = "shield-check", onClick = { store.platform.openUrl(websiteUrl("privacy/")) }, trailing = {
+                    LucideIcon("external-link", size = 16.dp, tint = MaterialTheme.colorScheme.outline)
+                })
             }
             if (AppInfo.version.isNotEmpty()) Section {
-                SettingsRow(tr("Version"), trailing = { Text(AppInfo.version, color = MaterialTheme.colorScheme.onSurfaceVariant) })
+                SettingsRow(tr("Version"), icon = "info.circle", trailing = { Text(AppInfo.version, color = MaterialTheme.colorScheme.onSurfaceVariant) })
             }
         }
     }
@@ -196,13 +196,8 @@ private fun ServersSection(store: Store, sheets: Sheets) {
     ) {
         for (s in store.servers) {
             SettingsRow(
-                s.name, subtitle = "${s.user}@${s.address}" + (s.jump?.let { tr(", through %@", it) } ?: ""),
-                trailing = {
-                    IconButton(
-                        { askRemove(sheets, store, s.name) },
-                        Modifier.semantics { contentDescription = tr("Remove") },
-                    ) { LucideIcon("trash", size = 18.dp, tint = palette.danger) }
-                },
+                s.name, subtitle = "${s.user}@${s.address}" + (s.jump?.let { tr(", through %@", it) } ?: ""), icon = "server.rack",
+                trailing = { TrailingIconButton("trash", tr("Remove"), palette.danger) { askRemove(sheets, store, s.name) } },
             )
             RowDivider()
         }
@@ -229,6 +224,15 @@ internal fun askRemove(sheets: Sheets, store: Store, name: String) {
     ) { store.remove(name) }
 }
 
+/** A label over a row of [Choices], inset as the rows are, so both start where a row's icon does. */
+@Composable
+internal fun ChoiceRow(label: String, choices: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 8.dp))
+        choices()
+    }
+}
+
 /** A row of exclusive choices (segmented buttons). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -240,6 +244,7 @@ internal fun <T> Choices(options: List<T>, selected: T, label: (T) -> String, on
                 shape = SegmentedButtonDefaults.itemShape(i, options.size),
                 colors = segmentColors(),
                 label = { Text(label(o), maxLines = 1) },
+                icon = {},          // (the colour shows the chosen one; a tick pushed its label off centre)
             )
         }
     }

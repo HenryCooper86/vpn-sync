@@ -6,7 +6,9 @@ package local.vpnsync.ui.traffic
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -295,24 +297,29 @@ internal fun DeviceReportEntry(store: Store, server: String, live: ServerLive, d
     LaunchedEffect(server, device) { loader.load(store, server, live.ports) }
     val r = loader.report
     val d = r?.devices?.firstOrNull { it.name == device }
-    ListSection(tr("Last 24 Hours")) {
-        if (r != null && d != null) {
-            ListRow(false, onClick = { openDeviceReport(sheets, store, server, device, loader) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f)) { VerdictBadge(d.verdict.mark, d.verdict.label) }
-                    LucideIcon("chevron.right", size = 14.dp, tint = palette.secondary)
+    // (the device sheet's own kind of section: the space above, header and row padding of the sections around it)
+    local.vpnsync.ui.devices.FormSection(header = tr("Last 24 Hours")) {
+        row {
+            if (r != null && d != null) {
+                Column(Modifier.fillMaxWidth().clickable { openDeviceReport(sheets, store, server, device, loader) }.then(local.vpnsync.ui.devices.RowPadding)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f)) { VerdictBadge(d.verdict.mark, d.verdict.label) }
+                        LucideIcon("chevron.right", size = 16.dp, tint = MaterialTheme.colorScheme.outline)
+                    }
+                    Gap(6)
+                    ReportTimeline(d.segments, emptyList(), r.from, r.now, 12.dp)
+                    Gap(6)
+                    Secondary(d.summary)
                 }
-                Gap(6)
-                ReportTimeline(d.segments, emptyList(), r.from, r.now, 12.dp)
-                Gap(6)
-                Secondary(d.summary)
+            } else {
+                Column(Modifier.fillMaxWidth().then(local.vpnsync.ui.devices.RowPadding)) {
+                    when {
+                        loader.error != null -> Secondary(loader.error ?: "", Ty.caption)
+                        r != null -> Secondary(tr("%@ has no record yet.", device), Ty.body)
+                        else -> Reading(tr("Reading…"))
+                    }
+                }
             }
-        } else if (loader.error != null) {
-            ListRow(false) { Secondary(loader.error ?: "", Ty.caption) }
-        } else if (r != null) {
-            ListRow(false) { Secondary(tr("%@ has no record yet.", device), Ty.body) }
-        } else {
-            ListRow(false) { Reading(tr("Reading…")) }
         }
     }
 }

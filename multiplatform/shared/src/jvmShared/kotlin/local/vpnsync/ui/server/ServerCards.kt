@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -107,7 +109,9 @@ internal fun Spinner(size: Dp = 16.dp) = CircularProgressIndicator(Modifier.size
 /** A small text button ("Again", "Run", "Try Again"). */
 @Composable
 internal fun LinkButton(label: String, enabled: Boolean = true, size: Int = 14, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    TextButton(onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = modifier.height(32.dp)) {
+    // (always at a row's end: moved out by its padding, so its label ends at the card's edge, as the other buttons do;
+    // no 58 dp least width, which put a short label such as "Again" in the middle of it)
+    TextButton(onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = modifier.height(32.dp).offset(x = 8.dp).defaultMinSize(minWidth = 1.dp)) {
         Text(label, fontSize = size.sp, fontWeight = FontWeight.SemiBold)
     }
 
@@ -242,7 +246,7 @@ internal fun CheckCard(live: ServerLive, onCheck: () -> Unit, onUpdateProfiles: 
                     tint = if (c.changed) p.warning else p.online, modifier = Modifier.weight(1f),
                 )
                 if (live.checking) Spinner()
-                else TextButton(onCheck, contentPadding = PaddingValues(8.dp), modifier = Modifier.size(32.dp)) {
+                else TextButton(onCheck, contentPadding = PaddingValues(8.dp), modifier = Modifier.size(32.dp).offset(x = 7.dp)) {      // (icon at the card's edge)
                     LucideIcon("arrow.clockwise", size = 18.dp, label = tr("Check again"), tint = MaterialTheme.colorScheme.primary)
                 }
             }

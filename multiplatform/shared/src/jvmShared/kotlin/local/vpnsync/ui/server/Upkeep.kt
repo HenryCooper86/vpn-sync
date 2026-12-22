@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
@@ -75,7 +76,7 @@ internal fun UpkeepCard(store: Store, server: String, live: ServerLive, extras: 
                 tint = if (u.urgent > 0) p.danger else if (u.wantsAttention) p.warning else MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f),
             )
             if (extras.checking) Spinner()
-            else TextButton({ scope.launch { extras.loadUpkeep(server, store, check = true) } }, contentPadding = PaddingValues(8.dp), modifier = Modifier.size(32.dp)) {
+            else TextButton({ scope.launch { extras.loadUpkeep(server, store, check = true) } }, contentPadding = PaddingValues(8.dp), modifier = Modifier.size(32.dp).offset(x = 7.dp)) {      // (icon at the card's edge)
                 LucideIcon("arrow.clockwise", size = 18.dp, label = tr("Look for newer versions"), tint = MaterialTheme.colorScheme.primary)
             }
         }

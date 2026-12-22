@@ -1,0 +1,32 @@
+{
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name-specializations" : [
+            { "value" : "subject.png" },
+            { "appearance" : "tinted", "value" : "subject-mono.png" }
+          ],
+          "name" : "person"
+        }
+      ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    },
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name-specializations" : [
+            { "value" : "background.png" },
+            { "appearance" : "dark", "value" : "background-dark.png" },
+            { "appearance" : "tinted", "value" : "none.png" }
+          ],
+          "name" : "picture"
+        }
+      ]
+    }
+  ],
+  "supported-platforms" : { "squares" : "shared" }
+}

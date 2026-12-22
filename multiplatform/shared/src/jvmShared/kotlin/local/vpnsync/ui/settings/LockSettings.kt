@@ -52,8 +52,7 @@ internal fun LockSection(store: Store) {
         })
         if (store.lockEnabled) {
             RowDivider()
-            Column(Modifier.padding(12.dp)) {
-                Text(tr("Lock after"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+            ChoiceRow(tr("Lock after")) {
                 Choices(LOCK_AFTER_CHOICES, minutes, { when (it) { 1 -> tr("1 minute"); 5 -> tr("5 minutes"); 15 -> tr("15 minutes"); else -> tr("1 hour") } }) {
                     minutes = it; store.lockAfterMinutes = it
                 }
