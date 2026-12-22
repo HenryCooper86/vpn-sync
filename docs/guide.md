@@ -270,7 +270,10 @@ The **+** next to the services installs more on a server:
   `vpn-sync addon <server> count status` says how much of that there was, as far as sing-box's own total shows it.
 - **Swap file:** for a server with 512 MB or 1 GB of memory and no swap. 1 GB of its disk stands in for memory, so
   an update of the server itself can't use all of it up and leave the server not answering. Upkeep says when a
-  server would do well with one. Swap that a server has already is never touched.
+  server would do well with one. Swap that a server has already is never touched. **Set Up…** and an update of the
+  server tools add it by themselves on a server with less than about 1.2 GB of memory and no swap, before anything else
+  is installed, so the smallest plan with 512 MB is enough for OpenVPN, WireGuard and Reality. It needs 2 GB of free
+  disk; without that, setup says so and goes on. Remove it under the add-ons and it isn't added again.
 - **AmneziaWG** is WireGuard that's harder to recognise. Each device gets a profile and QR code for the AmneziaWG
   app. It needs Ubuntu 22.04 or newer, 900 MB of memory with swap, and no Secure Boot. Installing builds a kernel
   module: about 5 minutes, during which other changes to that server wait or ask you to try again.

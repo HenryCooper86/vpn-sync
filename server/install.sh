@@ -2,6 +2,7 @@
 # install.sh — set up a server for vpn-sync. Run as root from the unpacked bundle.
 #
 # - Installs the vpn-sync tools (and expect, qrencode, python3, vnstat; curl when it's missing).
+# - A server with little memory (less than 1.2 GB) and no swap gets a 1 GB swap file first, so 512 MB is enough.
 # - OpenVPN / WireGuard already installed (Nyr or compatible): keeps them as they are
 #   and only records where their client profiles live.
 # - Not installed: installs them with Nyr's road-warrior scripts using the options below.
@@ -67,7 +68,33 @@ if [[ $want_reality -eq 1 && -n "$reality_port" && ! -f /usr/local/etc/xray/vpn-
 	[[ -z "$who" || "$who" == openvpn ]] || die "TCP $reality_port is used by $who: stop it, or choose another port for Reality"
 fi
 
-# ---- 1. packages
+# ---- 1. tools (they need no packages to be put here)
+say "Installing vpn-sync tools"
+install -d -m 755 /usr/local/lib/vpn-sync
+install -m 644 "$here/lib/common.sh" "$here/lib/singbox.sh" "$here"/lib/sub*.py "$here/lib/sbcount.py" /usr/local/lib/vpn-sync/
+install -d -m 755 /usr/local/lib/vpn-sync/addons
+install -m 755 "$here"/addons/*.sh /usr/local/lib/vpn-sync/addons/
+install -m 755 "$here"/lib/*.exp /usr/local/lib/vpn-sync/
+install -m 755 "$here"/bin/* /usr/local/sbin/
+install -m 644 "$here"/systemd/vpn-endpoint-sync.service "$here"/systemd/vpn-endpoint-sync.timer \
+	"$here"/systemd/vpn-usage.service "$here"/systemd/vpn-usage.timer \
+	"$here"/systemd/vpn-upkeep.service "$here"/systemd/vpn-upkeep.timer /etc/systemd/system/
+
+# ---- 2. memory: a small server gets a swap file before anything heavy (the packages, the VPN installers) runs
+# Only where there is no swap, and not again where its owner took it out (swap.sh keeps a note of that). Setup goes on
+# without it where it can't be: a small disk, or a container.
+small_server_swap() {
+	local mem swap out
+	read -r mem swap < <(awk '/^MemTotal:/ { m = $2 } /^SwapTotal:/ { s = $2 } END { printf "%d %d\n", m / 1000, s }' "${VPNSYNC_MEMINFO:-/proc/meminfo}" 2>/dev/null) || return 0
+	# (the same limit as the apps' "little memory and no swap": 1200 MB)
+	[[ "$mem" -gt 0 && "$mem" -lt 1200 && "$swap" -eq 0 && ! -e /var/lib/vpn-sync/no-swap && ! -e /etc/vpn-sync/addons/swap.conf ]] || return 0
+	say "$mem MB of memory and no swap: adding a 1 GB swap file"
+	if out=$(/usr/local/sbin/vpn-addon install swap 2>&1); then echo "RESULT_SWAP=added"
+	else echo "! no swap file: $(grep -v '^vpn-addon: ' <<< "$out" | tail -n 1). Going on without it"; fi
+}
+small_server_swap
+
+# ---- 3. packages
 say "Installing helper packages (expect, qrencode, python3, vnstat)"
 need=(expect python3)
 # the RHEL family's curl-minimal does the job, and can't be installed next to curl
@@ -86,19 +113,7 @@ else
 	die "unsupported system: need apt-get or dnf (Ubuntu, Debian, AlmaLinux, Rocky, CentOS, Fedora)"
 fi
 
-# ---- 2. tools
-say "Installing vpn-sync tools"
-install -d -m 755 /usr/local/lib/vpn-sync
-install -m 644 "$here/lib/common.sh" "$here/lib/singbox.sh" "$here"/lib/sub*.py "$here/lib/sbcount.py" /usr/local/lib/vpn-sync/
-install -d -m 755 /usr/local/lib/vpn-sync/addons
-install -m 755 "$here"/addons/*.sh /usr/local/lib/vpn-sync/addons/
-install -m 755 "$here"/lib/*.exp /usr/local/lib/vpn-sync/
-install -m 755 "$here"/bin/* /usr/local/sbin/
-install -m 644 "$here"/systemd/vpn-endpoint-sync.service "$here"/systemd/vpn-endpoint-sync.timer \
-	"$here"/systemd/vpn-usage.service "$here"/systemd/vpn-usage.timer \
-	"$here"/systemd/vpn-upkeep.service "$here"/systemd/vpn-upkeep.timer /etc/systemd/system/
-
-# ---- 3. existing layout, if any
+# ---- 4. existing layout, if any
 OVPN_DIR="" WG_DIR="" DNS_CHOICE="$dns"
 # shellcheck disable=SC1091
 [[ -f /etc/vpn-sync.conf ]] && . /etc/vpn-sync.conf
@@ -127,7 +142,7 @@ if [[ -z "$public_ip" ]]; then
 	public_ip=$(curl -4 -fsS -m 10 https://checkip.amazonaws.com | tr -d '[:space:]') || die "could not detect the public IP; pass --public-ip"
 fi
 
-# ---- 4. OpenVPN
+# ---- 5. OpenVPN
 if [[ -f /etc/openvpn/server/server.conf ]]; then
 	[[ -n "$OVPN_DIR" && -f "$OVPN_DIR/openvpn-install.sh" ]] || OVPN_DIR=$(find_script openvpn-install.sh)
 	if [[ -z "$OVPN_DIR" ]]; then
@@ -150,7 +165,7 @@ else
 	echo "RESULT_OPENVPN=skipped"
 fi
 
-# ---- 5. WireGuard
+# ---- 6. WireGuard
 if [[ -f /etc/wireguard/wg0.conf ]]; then
 	[[ -n "$WG_DIR" && -f "$WG_DIR/wireguard-install.sh" ]] || WG_DIR=$(find_script wireguard-install.sh)
 	if [[ -z "$WG_DIR" ]]; then
@@ -180,7 +195,7 @@ fi
 OVPN_DIR=${OVPN_DIR:-/root/vpn-setup}
 WG_DIR=${WG_DIR:-/root/vpn-setup}
 
-# ---- 6. config, permissions, timer
+# ---- 7. config, permissions, timer
 cat > /etc/vpn-sync.conf <<EOF
 # written by vpn-sync install.sh on $(date -u +%Y-%m-%dT%H:%M:%SZ)
 OVPN_DIR=$(printf %q "$OVPN_DIR")
@@ -203,7 +218,7 @@ systemctl enable --now vpn-upkeep.timer >/dev/null 2>&1
 # traffic totals per day/month for the Traffic view (keeps counting while the app is closed)
 systemctl enable --now vnstat >/dev/null 2>&1 || true
 /usr/local/sbin/vpn-endpoint-sync
-# ---- 7. VLESS + Reality (after the endpoint is known: the links carry the IP)
+# ---- 8. VLESS + Reality (after the endpoint is known: the links carry the IP)
 # shellcheck source=lib/common.sh
 . /usr/local/lib/vpn-sync/common.sh
 warn_ikev2
