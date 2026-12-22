@@ -75,7 +75,7 @@ struct SetupLinkSheet: View {
         HStack(spacing: 10) {
             Picker("Can be opened for", selection: $hours) {
                 Text("1 hour").tag(1); Text("24 hours").tag(24); Text("3 days").tag(72); Text("7 days").tag(168)
-            }
+            }.menuInk()
             .fixedSize()
             if working { ProgressView().controlSize(.small) }
             Spacer()
@@ -402,7 +402,7 @@ struct MultiServerLinksSheet: View {
                             let c = byDevice[n]?.count ?? 0
                             Text("\(n) (\(c == 1 ? String(localized: "1 server") : String(localized: "\(c) servers")))").tag(n)
                         }
-                    }
+                    }.menuInk()
                     .labelsHidden()
                     Spacer()
                 }

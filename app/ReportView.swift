@@ -117,7 +117,7 @@ struct ReportSheet: View {
                 Text("24 hours").tag(24)
                 Text("3 days").tag(72)
                 Text("7 days").tag(168)
-            }
+            }.menuInk()
             .labelsHidden().fixedSize().disabled(loading)
             if let device { VerdictBadge(verdict: device.verdict) }
         }

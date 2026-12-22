@@ -78,7 +78,7 @@ struct TrendsCard: View {
             Text("All devices").tag(Model.TrendScope.all)
             if !people.isEmpty { Section("People") { ForEach(people, id: \.self) { Text($0).tag(Model.TrendScope.person($0)) } } }
             Section("Devices") { ForEach(names, id: \.self) { Text(m.deviceTitle($0, server: server)).tag(Model.TrendScope.device($0)) } }
-        }
+        }.menuInk()
         .labelsHidden().fixedSize().controlSize(.small)
         .help("Whose data the trends are about")
     }

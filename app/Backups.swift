@@ -278,7 +278,7 @@ struct BackupSettings: View {
                 }
                 Picker("Back up", selection: $keeper.plan.every) {
                     Text("Off").tag(BackupPlan.Every.off); Text("Every day").tag(BackupPlan.Every.day); Text("Every week").tag(BackupPlan.Every.week)
-                }
+                }.menuInk()
                 if keeper.plan.every != .off, !ready {
                     Text(keeper.plan.folder.isEmpty ? "Choose a folder first." : "Set a passphrase first.").font(.caption).foregroundStyle(.orange)
                 }
@@ -290,7 +290,7 @@ struct BackupSettings: View {
                 }
                 Picker("Keep of each server", selection: $keeper.plan.keep) {
                     ForEach([3, 5, 10], id: \.self) { Text("The newest \($0)").tag($0) }
-                }
+                }.menuInk()
                 Text("Older ones that VPN Sync made in this folder are deleted after a new one is there. Other files aren't touched.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -440,7 +440,7 @@ struct RestoreSheet: View {
                         Picker("Server", selection: $server) {
                             Text("Choose…").tag("")
                             ForEach(m.servers, id: \.self) { Text($0).tag($0) }
-                        }
+                        }.menuInk()
                         .labelsHidden().frame(width: 240)
                         Button("New Server…") { dismiss(); m.showAddServer = true }.disabled(working)
                     }
@@ -455,7 +455,7 @@ struct RestoreSheet: View {
                             )) {
                                 if let f = file, !recentBackups.contains(f) { Text(f.lastPathComponent).tag(f.path) }
                                 ForEach(recentBackups, id: \.path) { u in Text(u.lastPathComponent).tag(u.path) }
-                            }
+                            }.menuInk()
                             .labelsHidden().frame(width: 240)
                         } else {
                             Text(file?.lastPathComponent ?? String(localized: "No file chosen")).lineLimit(1).truncationMode(.middle)

@@ -66,7 +66,7 @@ struct CloudFields: View {
                 })) {
                     Text("None of these").tag("")
                     ForEach(CloudProvider.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
-                }
+                }.menuInk()
                 .labelsHidden().frame(width: 200)
                 if p == .lightsail {
                     TextField("Lightsail region, e.g. ap-northeast-1", text: $region).textFieldStyle(.roundedBorder).frame(width: 280)
@@ -107,7 +107,7 @@ struct CloudFields: View {
                     ForEach(listed) { s in
                         Text(label(s)).tag(s.id).disabled(s.here != nil && s.here != editing)
                     }
-                }
+                }.menuInk()
                 .labelsHidden().frame(width: 360)
                 Button { Task { await load() } } label: { LucideIcon("refresh-cw", size: 13, label: String(localized: "List \(p.label)'s servers again")) }
                     .buttonStyle(.borderless).disabled(loading)

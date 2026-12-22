@@ -327,7 +327,7 @@ struct HoursSheet: View {
     }
 
     private func dayPicker(_ title: LocalizedStringKey, _ v: Binding<Int>, _ days: ClosedRange<Int>) -> some View {
-        Picker(title, selection: v) { ForEach(Array(days), id: \.self) { Text(verbatim: InternetHours.day($0)).tag($0) } }
+        Picker(title, selection: v) { ForEach(Array(days), id: \.self) { Text(verbatim: InternetHours.day($0)).tag($0) } }.menuInk()
             .labelsHidden().frame(width: 84)
     }
 

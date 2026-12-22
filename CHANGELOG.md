@@ -1,10 +1,14 @@
 # Release notes
 
-## Not released yet
+## 1.16.4 (23 December 2026)
 
 - **The 512 MB plans of DigitalOcean and Vultr** are in **Create Cloud Server…** on the Mac: $4 and $3.50 a month.
   Vultr has it in New Jersey only, so the form now shows the plans of the region you chose, and says where that one is.
 - `vpn-sync cloud sizes vultr` and `cloud create` no longer offer the plan without an IPv4 address, which the VPNs need.
+- **Drop-down menus can be read in the Mac app's dark look.** What was chosen in them was dark purple on dark purple;
+  it is now the paler purple the app's other text has there. The light look is as it was.
+
+The server tools stay at 1.16.3: servers need no update.
 
 ## 1.16.3 (22 December 2026)
 

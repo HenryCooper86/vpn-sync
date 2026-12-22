@@ -13,4 +13,17 @@ out=$(xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos1
 if [ $rc -ne 0 ] || grep -q 'older Xcode' <<< "$out"; then
 	echo "$out"; echo "FAIL the Mac app's sources ($(xcrun swiftc --version 2>&1 | head -n 1))"; exit 1
 fi
+# a Picker that is a menu has its text in a colour that can be read on Dark (menuInk: Theme.swift)
+python3 - *.swift <<'PY'
+import re, sys
+bad = []
+for f in sys.argv[1:]:
+    lines = open(f, encoding="utf-8").read().split("\n")
+    for i, l in enumerate(lines):
+        if not re.search(r"(?<![A-Za-z.])Picker\(", l): continue
+        # (up to the next one: its own modifiers are in there)
+        end = next((j for j in range(i + 1, len(lines)) if re.search(r"(?<![A-Za-z.])Picker\(", lines[j])), len(lines))
+        if not re.search(r"\.menuInk\(\)|\.pickerStyle\(\.(segmented|radioGroup)\)", "\n".join(lines[i:end])): bad.append("%s:%d" % (f, i + 1))
+if bad: sys.exit("FAIL a menu without .menuInk(), too dark to read on Dark: " + ", ".join(bad))
+PY
 echo "all passed"

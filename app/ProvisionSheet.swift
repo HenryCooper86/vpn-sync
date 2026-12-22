@@ -164,7 +164,7 @@ struct ProvisionSheet: View {
                         Text("Provider").foregroundStyle(.secondary)
                         Picker("Provider", selection: $provider) {
                             ForEach(providers, id: \.self) { Text($0.label).tag($0) }
-                        }
+                        }.menuInk()
                         .labelsHidden()
                     }
                     GridRow {
@@ -176,7 +176,7 @@ struct ProvisionSheet: View {
                         Picker("Region", selection: $region) {
                             if regions.isEmpty { Text(loadingLists ? String(localized: "Asking \(provider.label)…") : "—").tag("") }
                             ForEach(regions) { Text($0.label).tag($0.id) }
-                        }
+                        }.menuInk()
                         .labelsHidden()
                     }
                     GridRow {
@@ -184,7 +184,7 @@ struct ProvisionSheet: View {
                         Picker("Plan", selection: $plan) {
                             if plans.isEmpty { Text(loadingLists ? String(localized: "Asking \(provider.label)…") : "—").tag("") }
                             ForEach(plans) { Text($0.label).tag($0.id) }
-                        }
+                        }.menuInk()
                         .labelsHidden()
                     }
                 }
@@ -371,7 +371,7 @@ struct SecurityAuditSheet: View {
                 Spacer()
                 Picker("Auto-delete", selection: $guestCleanupDays) {
                     Text("Off").tag(0); Text("After 3 days").tag(3); Text("After 7 days").tag(7); Text("After 30 days").tag(30)
-                }
+                }.menuInk()
                 .labelsHidden().frame(width: 140)
                 .disabled(savingCleanup)
                 .onChange(of: guestCleanupDays) { Task { await saveCleanup() } }

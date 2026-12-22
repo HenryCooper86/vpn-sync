@@ -185,13 +185,13 @@ struct GeneralSettings: View {
                         Text("Server alerts only").tag("off")
                         Text("Connects only").tag("connect")
                         Text("Connects & disconnects").tag("all")
-                    }
+                    }.menuInk()
                     Picker("Repeat cooldown", selection: $m.notifyCooldown) {
                         Text("Off").tag(0)
                         Text("5 minutes").tag(300)
                         Text("15 minutes").tag(900)
                         Text("1 hour").tag(3600)
-                    }
+                    }.menuInk()
                 }
                 Text("Banners include owner, IP, today's usage, and latency. Brief reconnects (<15s), wake-from-sleep blips, and repeats inside the cooldown window are suppressed.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -222,7 +222,7 @@ struct LimitsSettings: View {
                 Picker("Warn at", selection: $m.warnAt) {
                     Text("Off").tag(0)
                     ForEach([50, 70, 80, 90], id: \.self) { Text("\($0)%").tag($0) }
-                }
+                }.menuInk()
                 Text(m.warnAt == 0
                      ? "No early warning: only 100% notifies you. Meters turn red at 100%."
                      : "At \(m.warnAt)% of a limit you get a banner, an Activity entry, and the device's meter turns orange.")
@@ -287,7 +287,7 @@ struct LimitsSettings: View {
                             Button(u.labels[n].map { "\($0) (\(n))" } ?? n) { editing = LimitTarget(server: s, device: n) }
                         }
                     }
-                    .fixedSize()
+                    .menuInk().fixedSize()
                     .disabled(c.isEmpty || m.busy)
                     .help(c.isEmpty ? "Every device on \(s) already has a limit" : "Set a usage limit for a device on \(s)")
                 }

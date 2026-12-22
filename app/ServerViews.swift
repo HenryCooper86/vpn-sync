@@ -704,7 +704,7 @@ struct AddServerSheet: View {
                                 Picker("Via", selection: $jump) {
                                     Text("Choose…").tag("")
                                     ForEach(m.servers, id: \.self) { Text($0).tag($0) }
-                                }
+                                }.menuInk()
                                 .frame(width: 220)
                                 TextField("private IP, e.g. 172.26.0.10", text: $privateIP)
                                     .textFieldStyle(.roundedBorder)
@@ -849,7 +849,7 @@ struct EditServerSheet: View {
                             Picker("Via", selection: $info.jump) {
                                 Text("Choose…").tag("")
                                 ForEach(m.servers.filter { $0 != name }, id: \.self) { Text($0).tag($0) }
-                            }
+                            }.menuInk()
                             .frame(width: 220)
                             TextField("private IP", text: $info.privateIP).textFieldStyle(.roundedBorder)
                         }
@@ -1140,7 +1140,7 @@ struct InstallPanel: View {
                         }
                         HStack {
                             Text("DNS for devices").frame(width: 170, alignment: .leading)
-                            Picker("", selection: $dns) { ForEach(dnsChoices, id: \.0) { Text($0.1).tag($0.0) } }
+                            Picker("", selection: $dns) { ForEach(dnsChoices, id: \.0) { Text($0.1).tag($0.0) } }.menuInk()
                                 .labelsHidden().frame(width: 200)
                         }
                         HStack {

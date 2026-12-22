@@ -433,7 +433,7 @@ struct LockSettings: View {
             ForEach(AppLock.choices, id: \.self) { n in
                 Text(n == 1 ? "1 minute" : n == 5 ? "5 minutes" : n == 15 ? "15 minutes" : "1 hour").tag(n)
             }
-        }
+        }.menuInk()
         .disabled(!lock.enabled)
         Text("Asks for Touch ID, an Apple Watch or this Mac's password when VPN Sync opens, after the Mac was locked or asleep, and after the time above without use. While it's locked, its windows and the menu bar show nothing of your servers; watching, notifications, limits and backups go on, and notifications still name devices.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
