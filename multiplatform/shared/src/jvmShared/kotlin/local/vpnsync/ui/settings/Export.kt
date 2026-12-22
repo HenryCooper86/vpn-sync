@@ -4,6 +4,7 @@ package local.vpnsync.ui.settings
 // provider tokens), sealed with a passphrase that is shown here, once, in the same format the Mac makes.
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -103,10 +105,13 @@ internal fun ExportContent(m: ExportModel, onDone: () -> Unit) {
             s.servers.forEachIndexed { i, srv ->
                 if (i > 0) RowDivider()
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = !m.working) { m.toggle(srv.name) }.padding(horizontal = 16.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("pick-${srv.name}")
+                        .toggleable(srv.name in m.picked, enabled = !m.working, role = Role.Checkbox) { m.toggle(srv.name) }
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Checkbox(srv.name in m.picked, { m.toggle(srv.name) }, enabled = !m.working, modifier = Modifier.testTag("pick-${srv.name}"))
+                    // (no touch target of its own, which would push it 15 dp in from the other rows' icons)
+                    Checkbox(srv.name in m.picked, null, enabled = !m.working)
                     Column(Modifier.weight(1f)) {
                         Text(srv.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                         Text("${srv.user}@${srv.address}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

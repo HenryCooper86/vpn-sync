@@ -116,11 +116,11 @@ internal fun NavRow(icon: String, title: String, value: String?, onClick: () -> 
     ) {
         LucideIcon(icon, size = 20.dp, tint = MaterialTheme.colorScheme.primary)
         Text(title, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.weight(1f))
-        Text(
-            value ?: "", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End,
-            modifier = Modifier.weight(2f, fill = false),
-        )
+        // the rest of the row, with the value at its end: every row's value and chevron line up at the right edge
+        // (a weighted spacer beside a weighted value split the room between them, so each ended somewhere else)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            if (value != null) Text(value, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
+        }
         LucideIcon("chevron.right", size = 16.dp, tint = MaterialTheme.colorScheme.outline)
     }
 }

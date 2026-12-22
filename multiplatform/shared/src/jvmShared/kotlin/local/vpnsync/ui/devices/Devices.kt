@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -115,7 +117,9 @@ fun DevicesTab(store: Store, name: String, live: ServerLive) {
                 }
             }
         } else {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // (its text starts where the cards' text does, 15 dp in, and Select's label ends where theirs do: the
+            // button's own 12 dp padding plus 3)
+            Row(Modifier.fillMaxWidth().padding(start = 15.dp, end = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (people.isNotEmpty()) {
                     Text(tr("Group by person"), fontSize = 14.sp)
                     Spacer(Modifier.weight(1f))
@@ -246,7 +250,8 @@ internal fun DeviceRow(store: Store, device: DeviceInfo, live: ServerLive, showC
         }
         val r = live.rates[n]
         if (online && r != null) {
-            Column(Modifier.widthIn(min = 62.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            // (as wide as the wider line: both arrows sit at its start, one above the other)
+            Column(Modifier.width(IntrinsicSize.Max).widthIn(min = 62.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Speed(r.down, "arrow.down", MaterialTheme.colorScheme.onSurface)
                 Speed(r.up, "arrow.up", secondary)
             }
@@ -257,9 +262,10 @@ internal fun DeviceRow(store: Store, device: DeviceInfo, live: ServerLive, showC
 
 @Composable
 private fun Speed(rate: Double, symbol: String, color: androidx.compose.ui.graphics.Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         LucideIcon(symbol, size = 10.dp, tint = color)
-        Text(formatRate(rate), fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, color = color, maxLines = 1, softWrap = false)
+        Text(formatRate(rate), fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, color = color, maxLines = 1, softWrap = false,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
     }
 }
 

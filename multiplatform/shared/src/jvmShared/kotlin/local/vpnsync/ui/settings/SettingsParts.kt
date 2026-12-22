@@ -10,17 +10,21 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import local.vpnsync.ui.Card
@@ -91,4 +95,13 @@ internal fun PrimaryButton(text: String, enabled: Boolean = true, working: Boole
 @Composable
 internal fun ErrorLine(text: String?) {
     if (text != null) Text(text, style = MaterialTheme.typography.bodySmall, color = palette.danger, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+}
+
+/**
+ * An icon button at a row's end, its icon at the row's edge as a switch or a value is there: a button's touch area is
+ * 48 dp with the icon in its middle, which left the icon 15 dp further in than everything else at that edge.
+ */
+@Composable
+internal fun TrailingIconButton(icon: String, label: String, tint: Color, onClick: () -> Unit) {
+    IconButton(onClick, Modifier.offset(x = 15.dp).semantics { contentDescription = label }) { LucideIcon(icon, size = 18.dp, tint = tint) }
 }
