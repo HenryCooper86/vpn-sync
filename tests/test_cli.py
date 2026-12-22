@@ -589,6 +589,22 @@ class Servers(CLI_):
         kh = self.get(self.conf + "/known_hosts")
         self.assertIn("tokyo " + HOSTKEY % "tokyo", kh); self.assertNotIn("second", kh)
 
+    def test_a_server_that_cant_be_logged_in_to_isnt_kept(self):
+        """a failed add leaves nothing behind: the same name works as soon as what was wrong is fixed"""
+        add = ("server", "add", "tokyo", "--host", "203.0.113.2", "--key", self.key, "--hostkey-line", HOSTKEY % "x")
+        for rules, why in (([["", 255, ""]], "couldn't log in as ubuntu, so tokyo isn't saved"), ([["sudo", 1, ""]], "can't use sudo without a password, so tokyo isn't saved")):
+            self.ssh(rules); rc, out = self.run_cli(*add); self.assertEqual(rc, 1, out); self.assertIn(why, out.splitlines()[-1]); self.assertNotIn("added server", out)
+            self.assertEqual([f for f in os.listdir(self.conf) if "tokyo" in f], []); self.assertEqual(os.listdir(self.conf + "/keys"), []); self.assertEqual(self.get(self.conf + "/known_hosts"), "")
+            self.assertTrue(os.path.exists(self.key))
+        # a key kept under that name before is as it was, and another server's pin stays
+        self.server("osaka"); pins = self.get(self.conf + "/known_hosts"); self.put(self.conf + "/keys/tokyo.pem", "an older key\n")
+        self.ssh([["", 255, ""]]); self.assertEqual(self.run_cli(*add)[0], 1)
+        self.assertEqual(self.get(self.conf + "/keys/tokyo.pem"), "an older key\n"); self.assertEqual(sorted(os.listdir(self.conf + "/keys")), ["osaka.pem", "tokyo.pem"]); self.assertEqual(self.get(self.conf + "/known_hosts"), pins)
+        self.ssh([]); rc, out = self.run_cli(*add); self.assertEqual(rc, 0, out); self.assertIn("added server tokyo\n  login ok", out)
+        self.assertTrue(os.path.exists(self.conf + "/tokyo.conf")); self.assertEqual(self.get(self.conf + "/keys/tokyo.pem"), self.get(self.key))
+        # and one that is saved isn't touched by adding it again
+        self.ssh([["", 255, ""]]); rc, out = self.run_cli(*add); self.assertEqual(rc, 1); self.assertIn("already exists", out); self.assertTrue(os.path.exists(self.conf + "/tokyo.conf"))
+
     def test_removing_one_of_two_with_the_same_alias_keeps_the_pin(self):
         self.server("osaka", alias="tokyo"); self.server("tokyo")
         self.run_cli("server", "remove", "tokyo")
@@ -3643,6 +3659,10 @@ class CloudMake(CLI_):
             if k.startswith("newbox-"): os.remove(self.conf + "/keys/" + k)
         self.hetzner(); code, out, err = self.run_cli("cloud", "create", "hetzner", "newbox", "--region", "fsn1", "--size", "cx22", "--yes", "--json", more={"VPNSYNC_POLL": "0", "VPNSYNC_CREATE_TRIES": "2"}, split=True)
         self.assertEqual(code, 1); doc = json.loads(out); self.assertEqual((doc["created"], doc["may_exist"], doc["added_to_vpn_sync"]), (True, False, False)); self.assertIn("doesn't answer on SSH", doc["error"])
+
+    def test_a_bought_server_is_kept_when_the_login_doesnt_work_yet(self):
+        self.hetzner(); self.ssh([["", 255, ""]]); rc, out = self.make(); self.assertEqual(rc, 0, out)
+        self.assertIn("saved, but couldn't log in yet", out); self.assertIn("(it is added; the login didn't work yet", out); self.assertTrue(os.path.exists(self.conf + "/newbox.conf"))
 
     def test_install_is_offered_and_asked_for(self):
         self.hetzner(); rc, out = self.make("--install"); self.assertEqual(rc, 1, out); self.assertIn("installing the VPNs (vpn-sync server install newbox)", out)

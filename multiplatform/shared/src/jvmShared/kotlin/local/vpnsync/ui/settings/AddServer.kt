@@ -41,6 +41,7 @@ import local.vpnsync.store.NewServer
 import local.vpnsync.store.Store
 import local.vpnsync.store.addServer
 import local.vpnsync.store.addServerByHand
+import local.vpnsync.store.remove
 import local.vpnsync.store.said
 import local.vpnsync.tr
 import local.vpnsync.ui.Card
@@ -103,18 +104,29 @@ internal class AddServerModel(val store: Store, private val scope: CoroutineScop
         }
     }
 
+    /**
+     * Setting the added server up failed, and what was typed is to be changed: it is forgotten on this device (the server
+     * itself isn't touched), so its name is free again, and the form is as it was filled in, with its key.
+     */
+    fun startOver() {
+        val s = found ?: return
+        if (store.server(s.name) != null) store.remove(s.name)
+        key = s.pem; found = null; error = null
+    }
+
     /** Back from the host key to the form: the key is not trusted. */
     fun back() { if (!working) { found = null; error = null } }
 }
 
 /** Add Server by hand, as a sheet. */
-fun openAddServer(sheets: Sheets, store: Store) {
-    val model = AddServerModel(store)
+fun openAddServer(sheets: Sheets, store: Store) = openAddServer(sheets, AddServerModel(store))
+
+private fun openAddServer(sheets: Sheets, model: AddServerModel) {
     var me: Sheet? = null
     me = sheets.show(tr("Add Server"), dismissLabel = tr("Cancel")) { AddServerContent(model, onDone = { setUp ->
         sheets.close(me)
         // a server with no VPN Sync tools on it: what it needs is next
-        if (setUp) model.found?.let { openSetUp(sheets, store, it.name) }
+        if (setUp) model.found?.let { openSetUp(sheets, model.store, it.name, onStartOver = { model.startOver(); openAddServer(sheets, model) }) }
     }) }
 }
 

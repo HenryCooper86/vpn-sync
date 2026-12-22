@@ -1,5 +1,14 @@
 # Release notes
 
+## Not released yet
+
+- **A server that couldn't be added no longer keeps its name.** When the login failed while adding a server, the Mac
+  app and `vpn-sync server add` had saved it already, so trying again with the right user or key said that the name
+  already exists. Now a server is saved only once the login works, and a failed try leaves nothing behind. (One made
+  with `vpn-sync cloud create` is still kept: it exists, and is billed.)
+- **Back to the details when setting up fails.** On the Mac, Android, Windows and Linux, a server you have just added
+  whose set-up fails has **Change Details…**: it goes off the list, and the form comes back as you filled it in.
+
 ## 1.16.1 (22 December 2026)
 
 - **The icon in the Dark, Clear and Tinted styles.** On iOS 26 and macOS 26 the icon kept only its brightness in

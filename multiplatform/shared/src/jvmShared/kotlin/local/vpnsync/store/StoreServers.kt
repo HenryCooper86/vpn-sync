@@ -167,7 +167,7 @@ suspend fun Store.addServerByHand(name: String, host: String, port: Int, user: S
     val h = host.trim()
     val u = user.trim()
     if (n.isEmpty()) throw StoreError.Failed(tr("Give the server a name."))
-    if (server(n) != null) throw StoreError.Failed(tr("A server named %@ is already saved.", n))
+    if (server(n) != null) throw StoreError.Failed(tr("A server named %@ is already saved. Open it to finish setting it up; to start over, remove it first.", n))
     if (h.isEmpty() || h.any { it.isWhitespace() }) throw StoreError.Failed(tr("Type the server's address."))
     if (port !in 1..65535) throw StoreError.Failed(tr("The SSH port is a number from 1 to 65535."))
     if (u.isEmpty() || u.any { it.isWhitespace() }) throw StoreError.Failed(tr("Type the user to log in as."))
@@ -188,7 +188,7 @@ suspend fun Store.acceptHostKey(s: NewServer): String = addServer(s).text
  * it. Says so and returns what it said; throws with what went wrong (nothing is saved then).
  */
 suspend fun Store.addServer(s: NewServer): AddedServer = withContext(main) {
-    if (server(s.name) != null) throw StoreError.Failed(tr("A server named %@ is already saved.", s.name))
+    if (server(s.name) != null) throw StoreError.Failed(tr("A server named %@ is already saved. Open it to finish setting it up; to start over, remove it first.", s.name))
     val c = connector.connect(SSHEndpoint(s.host, s.port, s.user, s.key, s.hostKey), null, 12.seconds)
     var missing = false
     try {
@@ -204,7 +204,7 @@ suspend fun Store.addServer(s: NewServer): AddedServer = withContext(main) {
     } finally {
         c.close()
     }
-    if (server(s.name) != null) throw StoreError.Failed(tr("A server named %@ is already saved.", s.name))
+    if (server(s.name) != null) throw StoreError.Failed(tr("A server named %@ is already saved. Open it to finish setting it up; to start over, remove it first.", s.name))
     keychain.setKey(s.pem, s.name)
     secretsChanged += 1
     val cfg = ServerConfig(s.name, s.host, s.user, s.port, hostKey = s.hostKey)
