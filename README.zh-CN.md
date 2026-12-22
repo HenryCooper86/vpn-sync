@@ -1,7 +1,7 @@
 [English](README.md) | 简体中文
 
 <p align="center">
-  <img src="https://github.com/HenryCooper86.png?size=240" width="96" height="96" alt="VPN Sync">
+  <img src="docs/images/icon.webp" width="96" height="96" alt="VPN Sync">
 </p>
 
 <h1 align="center">VPN Sync</h1>
@@ -95,6 +95,11 @@
   <img src="docs/images/zh/android-devices.png" alt="Android 上的设备" width="195">
   &nbsp;
   <img src="docs/images/zh/android-traffic.png" alt="Android 上的流量" width="195">
+</p>
+
+<p align="center">
+  <img src="docs/images/zh/icon-styles.webp" alt="图标的默认、深色、透明和着色样式" width="620"><br>
+  <sub><b>图标</b>在 iPhone 和 Mac 的默认、深色、透明和着色样式中的样子。打开 Android 的主题图标后，启动器会用它自己的颜色绘制图标。</sub>
 </p>
 
 <details>

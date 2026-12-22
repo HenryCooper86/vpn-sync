@@ -1,7 +1,7 @@
 English | [简体中文](README.zh-CN.md)
 
 <p align="center">
-  <img src="https://github.com/HenryCooper86.png?size=240" width="96" height="96" alt="VPN Sync">
+  <img src="docs/images/icon.webp" width="96" height="96" alt="VPN Sync">
 </p>
 
 <h1 align="center">VPN Sync</h1>
@@ -98,6 +98,11 @@ Windows and Linux.
   <img src="docs/images/android-devices.png" alt="Devices on Android" width="195">
   &nbsp;
   <img src="docs/images/android-traffic.png" alt="Traffic on Android" width="195">
+</p>
+
+<p align="center">
+  <img src="docs/images/icon-styles.webp" alt="The icon in the Default, Dark, Clear and Tinted styles" width="620"><br>
+  <sub><b>The icon</b> in the Default, Dark, Clear and Tinted styles of the iPhone and Mac. With Android's themed icons on, the launcher draws it in its own colour.</sub>
 </p>
 
 <details>
