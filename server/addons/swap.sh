@@ -8,6 +8,7 @@ FILE=${VPNSYNC_SWAPFILE:-/swapfile-vpn-sync}
 MB=${VPNSYNC_SWAP_MB:-1024}
 SWAPS=${VPNSYNC_SWAPS:-/proc/swaps} FSTAB=${VPNSYNC_FSTAB:-/etc/fstab}
 in_use() { awk 'NR>1 {print $1}' "$SWAPS" 2>/dev/null || true; }      # a line for each
+NO_SWAP=/var/lib/vpn-sync/no-swap      # its owner took it out: install.sh doesn't add it again by itself
 ours_on() { has_line "$FILE" "$(in_use)"; }
 case "${1:-}" in
 meta) printf 'NAME=Swap file\nKIND=service\nPORTS=\nUNITS=\nLINKS=0\nDESC=%s\n' \
@@ -41,6 +42,7 @@ install)
 		[[ ! -s "$FSTAB" || -z "$(tail -c 1 "$FSTAB")" ]] || echo >> "$FSTAB"
 		printf '%s none swap sw 0 0\n' "$FILE" >> "$FSTAB"
 	fi
+	rm -f "$NO_SWAP"
 	echo "1 GB of swap is on, and comes back after a restart" ;;
 uninstall)
 	require_root
@@ -53,6 +55,8 @@ uninstall)
 	fi
 	[[ ! -f "$FSTAB" ]] || sed -i --follow-symlinks "\\#^${FILE}[[:space:]]#d" "$FSTAB"
 	rm -f "$FILE"; rm -rf "$ADDON_DIR/swap"
+	# (an install that failed is undone through here too, before it has its .conf: that isn't the owner's choice)
+	if [[ -f "$ADDON_DIR/swap.conf" ]]; then mkdir -p "${NO_SWAP%/*}"; : > "$NO_SWAP"; fi
 	echo "the swap file is gone" ;;
 info) awk -v f="$FILE" '$1==f { printf "SWAP_SIZE=%.0f\nSWAP_USED=%.0f\n", $3 * 1024, $4 * 1024 }' "$SWAPS" 2>/dev/null || true ;;
 users|profiles) ;;

@@ -205,6 +205,17 @@ rm /run/no-swapon; out=$(VPNSYNC_SWAP_MB=99999999 vpn-addon install swap 2>&1); 
 mv "$(command -v swapon)" /run/swapon.standin; out=$(vpn-addon install swap 2>&1); rc=$?; ok "the real swapon, refused here: all of it goes again" "$rc,$(grep -c "can't use a swap file" <<< "$out"),$(ls /run/swapfile $A/swap.conf $A/swap 2>/dev/null | wc -l),$(awk 'NR>1' /proc/swaps | grep -c /run/swapfile)" "1,1,0,0"
 mv /run/swapon.standin "$(dirname "$(command -v swapoff)")/swapon"
 printf 'MemTotal:  421000 kB\nSwapTotal:  0 kB\n' > /run/meminfo; ok "the server says how much memory and swap it has" "$(VPNSYNC_MEMINFO=/run/meminfo vpn-update status | grep '^MEMORY')" "MEMORY	431104000	0"
+# install.sh's own look at the memory, as it is written
+eval "say() { echo \"==> \$*\"; }; $(awk '/^small_server_swap\(\) \{/,/^\}/' /repo/server/install.sh)"
+auto() { printf 'MemTotal: %s kB\nSwapTotal: %s kB\n' "$1" "$2" > /run/meminfo; out=$(VPNSYNC_MEMINFO=/run/meminfo small_server_swap 2>&1); rc=$?; }
+gone() { vpn-addon uninstall swap >/dev/null 2>&1; rm -f /var/lib/vpn-sync/no-swap; }
+rm -f /var/lib/vpn-sync/no-swap; auto 480000 0; ok "setup on a 512 MB server adds the swap file" "$rc,$(grep -c '^RESULT_SWAP=added$' <<< "$out"),$(ls $A/swap.conf),$(awk 'NR>1 {print $1}' /run/swaps)" "0,1,$A/swap.conf,/run/swapfile"
+vpn-addon uninstall swap >/dev/null 2>&1; auto 480000 0; ok "one its owner removed isn't added again" "$rc,$out,$(ls $A/swap.conf 2>/dev/null)" "0,,"
+vpn-addon install swap >/dev/null 2>&1; ok "added again by hand, that's forgotten" "$?,$(ls /var/lib/vpn-sync/no-swap 2>/dev/null)" "0,"
+gone; auto 980000 0; ok "1 GB: added too" "$rc,$(grep -c '^RESULT_SWAP=added$' <<< "$out")" 0,1
+gone; auto 2000000 0; ok "2 GB: not needed" "$rc,$out,$(ls $A/swap.conf 2>/dev/null)" "0,,"
+auto 480000 524288; ok "swap there already: left alone" "$rc,$out,$(ls $A/swap.conf 2>/dev/null)" "0,,"
+touch /run/no-swapon; auto 480000 0; ok "where it can't be, setup goes on and says why" "$rc,$(grep -c "^! no swap file: this server can't use a swap file.*Going on without it" <<< "$out"),$(ls $A/swap.conf /run/swapfile /var/lib/vpn-sync/no-swap 2>/dev/null | wc -l)" 0,1,0; rm /run/no-swapon
 unset VPNSYNC_SWAPS VPNSYNC_FSTAB VPNSYNC_SWAPFILE VPNSYNC_SWAP_MB
 echo '#!/bin/sh' | bin ip; bin wg <<'X'
 #!/bin/bash
@@ -593,7 +604,7 @@ urgency() { ( set +u; . $L/common.sh; urgent "$1" "$2" && echo urgent || echo no
 ok "which versions can't wait" "$(urgency xray 26.10.21),$(urgency xray 26.10.31),$(urgency xray 26.11.9),$(urgency xray 25.12.8),$(urgency xray ''),$(urgency xray -),$(urgency sing-box 1.0.0)" "urgent,no,no,urgent,no,no,no"
 rm -rf $X /etc/sysctl.d/60-vpnsync-mptcp.conf /usr/local/bin/sysctl /usr/local/bin/xray /run/mptcp; mv /run/xray.was $X; unset VPNSYNC_MPTCP_SYSCTL
 # the installer's ports: Reality takes TCP 443, and OpenVPN leaves it to it unless it's told otherwise
-ports() { bash -c "$(sed '/^# ---- 1\. packages/,$d' /repo/server/install.sh)"$'\n''echo "$ovpn_proto $ovpn_port,${reality_port:--}"' install "$@" 2>&1 | tail -1; }
+ports() { bash -c "$(sed '/^# ---- 1\. tools/,$d' /repo/server/install.sh)"$'\n''echo "$ovpn_proto $ovpn_port,${reality_port:--}"' install "$@" 2>&1 | tail -1; }
 ok "without Reality OpenVPN is on TCP 443, as ever" "$(ports)" "tcp 443,-"
 ok "with it, on UDP 1194" "$(ports --reality)" "udp 1194,-"
 ok "what's said counts" "$(ports --reality --openvpn-proto tcp),$(ports --reality --openvpn-port 993),$(ports --reality --reality-port 8443),$(ports --openvpn-proto udp)" "tcp 443,-,tcp 993,-,tcp 443,8443,udp 1194,-"
