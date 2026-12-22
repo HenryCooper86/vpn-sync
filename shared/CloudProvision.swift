@@ -10,6 +10,7 @@ struct CloudRegionOption: Identifiable, Hashable {
 struct CloudPlanOption: Identifiable, Hashable {
     let id: String        // provider bundle/plan code
     let label: String     // e.g. "Nano (512 MB · 1 TB)"
+    var regions: [String]? = nil      // the only regions it is sold in; nil: all of the ones listed here
 }
 
 struct ProvisionedServer: Equatable {
@@ -74,6 +75,16 @@ enum CloudProvision {
         }
     }
 
+    /// The plans one region has, the cheapest first
+    static func plans(for p: CloudProvider, in region: String) -> [CloudPlanOption] {
+        plans(for: p).filter { $0.regions?.contains(region) ?? true }
+    }
+    /// The plan to have chosen in a region: the same one where it is sold there too, else that region's cheapest
+    static func plan(_ id: String, for p: CloudProvider, in region: String) -> String {
+        let there = plans(for: p, in: region)
+        return there.contains { $0.id == id } ? id : there.first?.id ?? ""
+    }
+
     static func plans(for p: CloudProvider) -> [CloudPlanOption] {
         switch p {
         case .lightsail:
@@ -90,11 +101,14 @@ enum CloudProvision {
             ]
         case .digitalocean:
             return [
+                CloudPlanOption(id: "s-1vcpu-512mb-10gb", label: "Basic · 1 vCPU · 512 MB · 500 GB ($4/mo)"),
                 CloudPlanOption(id: "s-1vcpu-1gb", label: "Basic · 1 vCPU · 1 GB · 1 TB ($6/mo)"),
                 CloudPlanOption(id: "s-1vcpu-2gb", label: "Basic · 1 vCPU · 2 GB · 2 TB ($12/mo)"),
             ]
         case .vultr:
             return [
+                // (one region only, as Vultr's own plan list has it; "vc2-1c-0.5gb-v6" has no IPv4 address, which the VPNs need)
+                CloudPlanOption(id: "vc2-1c-0.5gb", label: "Regular · 1 vCPU · 512 MB · 0.5 TB ($3.50/mo)", regions: ["ewr"]),
                 CloudPlanOption(id: "vc2-1c-1gb", label: "Regular · 1 vCPU · 1 GB · 1 TB ($5/mo)"),
                 CloudPlanOption(id: "vc2-1c-2gb", label: "Regular · 1 vCPU · 2 GB · 2 TB ($10/mo)"),
             ]

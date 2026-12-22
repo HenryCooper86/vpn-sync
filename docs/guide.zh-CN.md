@@ -230,7 +230,7 @@ VPN Sync 在服务商防火墙中做的事被限制得很窄：
 
 ### 创建云服务器
 
-**创建云服务器…**（**工具**）在 Lightsail、Hetzner、DigitalOcean 或 Vultr 上创建一台新的 Ubuntu 24.04 服务器，并生成一把新的 SSH 密钥。它会先给你看区域、套餐和价格，你同意之后才会创建。服务器是空的：之后照常用**添加服务器…** 和**配置…**。同名的服务器它不会再建第二台。如果请求发出后服务商没有应答，它会保留密钥，并提示你去服务商的控制台查看。
+**创建云服务器…**（**工具**）在 Lightsail、Hetzner、DigitalOcean 或 Vultr 上创建一台新的 Ubuntu 24.04 服务器，并生成一把新的 SSH 密钥。它会先给你看区域、套餐和价格，你同意之后才会创建。512 MB 内存的套餐足够运行这些 VPN：Lightsail 和 DigitalOcean 在列出的每个区域都有，Vultr 只在 New Jersey 提供。服务器是空的：之后照常用**添加服务器…** 和**配置…**。同名的服务器它不会再建第二台。如果请求发出后服务商没有应答，它会保留密钥，并提示你去服务商的控制台查看。
 
 在命令行里，`vpn-sync cloud create <provider> <name> --region REGION --size SIZE` 做同样的事，支持 `lightsail`、`hetzner`、`digitalocean` 和 `vultr`：
 

@@ -3421,7 +3421,9 @@ class CloudMake(CLI_):
                               {"slug": "gone", "memory": 512, "vcpus": 1, "disk": 10, "transfer": 0.5, "price_monthly": 1.0, "available": False, "regions": ["sgp1"]}], provider="digitalocean")
     VU_REGIONS = page("regions", [{"id": "nrt", "city": "Tokyo", "country": "JP", "continent": "Asia"}, {"id": "sgp", "city": "Singapore", "country": "SG"}], provider="vultr")
     VU_PLANS = page("plans", [{"id": "vc2-1c-1gb", "vcpu_count": 1, "ram": 1024, "disk": 25, "bandwidth": 1024, "monthly_cost": 5, "type": "vc2", "locations": ["nrt", "sgp"]},
-                              {"id": "vc2-1c-2gb", "vcpu_count": 1, "ram": 2048, "disk": 55, "bandwidth": 2048, "monthly_cost": 10, "type": "vc2", "locations": ["sgp"]}], provider="vultr")
+                              {"id": "vc2-1c-2gb", "vcpu_count": 1, "ram": 2048, "disk": 55, "bandwidth": 2048, "monthly_cost": 10, "type": "vc2", "locations": ["sgp"]},
+                              {"id": "vc2-1c-0.5gb-v6", "vcpu_count": 1, "ram": 512, "disk": 10, "bandwidth": 512, "monthly_cost": 2.5, "type": "vc2", "locations": ["ewr"]},
+                              {"id": "vc2-1c-0.5gb", "vcpu_count": 1, "ram": 512, "disk": 10, "bandwidth": 512, "monthly_cost": 3.5, "type": "vc2", "locations": ["ewr"]}], provider="vultr")
     LS_REGIONS = {"regions": [{"name": "ap-northeast-1", "displayName": "Tokyo", "availabilityZones": [{"zoneName": "ap-northeast-1a", "state": "available"}, {"zoneName": "ap-northeast-1b", "state": "unavailable"}]},
                               {"name": "us-east-1", "displayName": "Virginia", "availabilityZones": [{"zoneName": "us-east-1a", "state": "available"}]}]}
     LS_BUNDLES = {"bundles": [{"bundleId": "nano_3_0", "price": 5.0, "cpuCount": 2, "ramSizeInGb": 0.5, "diskSizeInGb": 20, "transferPerMonthInGb": 1024, "isActive": True, "supportedPlatforms": ["LINUX_UNIX"]},
@@ -3479,6 +3481,8 @@ class CloudMake(CLI_):
         rc, out = self.run_cli("cloud", "sizes", "digitalocean", "--region", "sgp1"); self.assertEqual(out.splitlines(), ["s-1vcpu-1gb        1 vCPU, 1 GB RAM, 25 GB disk, 1 TB traffic; 6.00 USD a month"])
         self.put(self.fake + "/keychain-vpn-sync-vultr", TOKENS["vultr"]); self.cloud({"GET /plans": self.VU_PLANS})
         rc, out = self.run_cli("cloud", "sizes", "vultr", "--region", "nrt"); self.assertEqual(out.splitlines(), ["vc2-1c-1gb         1 vCPU, 1 GB RAM, 25 GB disk, 1 TB traffic; 5.00 USD a month (vc2)"])
+        # (the small one is in one region only, and the one without an IPv4 address is never offered)
+        rc, out = self.run_cli("cloud", "sizes", "vultr", "--region", "ewr"); self.assertEqual(out.splitlines(), ["vc2-1c-0.5gb       1 vCPU, 512 MB RAM, 10 GB disk, 512 GB traffic; 3.50 USD a month (vc2)"])
         self.aws({"get-bundles": self.LS_BUNDLES}); rc, out, err = self.run_cli("cloud", "sizes", "lightsail", "--region", "ap-northeast-1a", split=True)
         self.assertEqual((rc, out.splitlines()), (0, ["nano_3_0           2 vCPU, 512 MB RAM, 20 GB disk, 1 TB traffic; 5.00 USD a month"]))       # (not Windows, not one that is retired)
         self.assertEqual(self.json_of("cloud", "sizes", "lightsail", "--region", "ap-northeast-1a")["region"], "ap-northeast-1")

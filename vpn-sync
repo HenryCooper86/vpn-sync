@@ -2620,6 +2620,7 @@ else:
                    "transfer_gb": int(round((num(s.get("transfer")) or 0) * 1024)) or None, "price_monthly": num(s.get("price_monthly")), "kind": ""}
         elif p == "vultr":
             if region and s.get("locations") and region not in s["locations"]: continue
+            if str(s.get("id")).endswith("-v6"): continue      # no IPv4 address, which the VPNs need
             row = {"id": s.get("id"), "vcpus": s.get("vcpu_count"), "memory_mb": s.get("ram"), "disk_gb": s.get("disk"),
                    "transfer_gb": s.get("bandwidth"), "price_monthly": num(s.get("monthly_cost")), "kind": s.get("type") or ""}
         else:
