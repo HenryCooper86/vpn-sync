@@ -400,6 +400,7 @@
 #   vpn-sync server add NAME --host H [--user U] [--key FILE.pem] [--port N]
 #                           [--jump SERVER --private-ip IP] [--region R] [--instance I] [--hostkey-line LINE]
 #                           [--provider hetzner|digitalocean|vultr|tencent|alibaba|huawei --provider-id ID]
+#       logs in once, and keeps the server only when that works
 #   vpn-sync server edit NAME [--host H] [--user U] [--key FILE.pem] [--port N]
 #                           [--jump SERVER|none] [--private-ip IP] [--region R|none] [--instance I|none]
 #                           [--provider hetzner|digitalocean|vultr|tencent|alibaba|huawei|none] [--provider-id ID]
@@ -559,7 +560,7 @@ ask_hidden() {
 	printf '%s' "$2" >&2; IFS= read -r "$1" || true
 	stty "$TTY_WAS"; TTY_WAS=""; echo >&2
 }
-cleanup() { [ "${TUI_ON:-0}" = 0 ] || tui_leave; [ -z "${TUI_TTY:-}" ] || stty "$TUI_TTY" 2>/dev/null || true; [ -z "$TTY_WAS" ] || stty "$TTY_WAS" 2>/dev/null || true; local s; for s in ${STAGES[@]+"${STAGES[@]}"}; do rm -rf "$s"; done; [ "${BACKUPS_LOCKED:-0}" = 0 ] || rmdir "${BACKUPS_LOCK:?}" 2>/dev/null || true; }
+cleanup() { [ -z "${ADDING:-}" ] || server_add_undo; [ "${TUI_ON:-0}" = 0 ] || tui_leave; [ -z "${TUI_TTY:-}" ] || stty "$TUI_TTY" 2>/dev/null || true; [ -z "$TTY_WAS" ] || stty "$TTY_WAS" 2>/dev/null || true; local s; for s in ${STAGES[@]+"${STAGES[@]}"}; do rm -rf "$s"; done; [ "${BACKUPS_LOCKED:-0}" = 0 ] || rmdir "${BACKUPS_LOCK:?}" 2>/dev/null || true; }
 trap cleanup EXIT
 ensure_config_dir() {
 	mkdir -p "$CONFIG_DIR" "$KEYS_DIR"; chmod 700 "$CONFIG_DIR" "$KEYS_DIR"
@@ -3159,7 +3160,7 @@ if isinstance(v, str): print(sys.argv[1] + ":" + v)' "$region" 2>/dev/null) || C
 	info "its host key fingerprint, as it showed itself just now: ${CR_FP:-unknown}"
 	info "(it is pinned as it is: the server is a minute old, and this is the first look. The $label console can show the same one)"
 	rc=0
-	( server_add "$name" --host "$CR_IP" --key "$CR_KEYFILE" --user "$CR_USER" $CR_PROVOPTS --hostkey-line "$key" ) || rc=$?
+	( ADD_KEEP=1; server_add "$name" --host "$CR_IP" --key "$CR_KEYFILE" --user "$CR_USER" $CR_PROVOPTS --hostkey-line "$key" ) || rc=$?
 	[ -f "$CONFIG_DIR/$name.conf" ] || create_stop "couldn't add $name to VPN Sync's servers"
 	[ $rc -eq 0 ] || info "  (it is added; the login didn't work yet: vpn-sync doctor $name says when it does)"
 	trap - INT TERM HUP; exec 4>&-
@@ -3743,6 +3744,26 @@ pin_hostkey() { # pin_hostkey ALIAS "type key"
 	echo "$alias $key" >> "$KNOWN_HOSTS"
 }
 
+# server_add_undo: server_add stopped before the login worked (it failed, or Ctrl-C): nothing of it stays, so its name is
+# free for the next try. Run by cleanup, however the command ends.
+server_add_undo() {
+	local name="$ADDING" s; ADDING=""
+	rm -f "$CONFIG_DIR/$name.conf" "$CONFIG_DIR/$name.last-ip"
+	# (a key that was there under this name before is put back)
+	if [ -n "$ADD_OLDKEY" ]; then mv -f "$ADD_OLDKEY" "$KEYS_DIR/$name.pem" || true; else rm -f "$KEYS_DIR/$name.pem"; fi
+	[ -n "$ADD_ALIAS" ] || return 0
+	unpin_hostkey "$ADD_ALIAS" || true
+	# a shared connection it left open would let the next try in with the old login, whatever key that one has
+	[ -n "$MUX_DIR" ] || return 0
+	for s in "$MUX_DIR/$(md5_16 "$ADD_ALIAS")"-*; do
+		[ ! -S "$s" ] || ssh -o ControlPath="$s" -O exit vpnsync >/dev/null 2>&1 || true
+	done
+	return 0
+}
+
+# server_add NAME OPTIONS: kept only once the login works. With ADD_KEEP=1 (cloud create: the server is made and billed)
+# it is kept all the same, and 1 says that the login didn't work yet
+ADDING="" ADD_ALIAS="" ADD_OLDKEY="" ADD_KEEP=0
 server_add() {
 	local name="$1"; shift
 	new_server_name "$name"
@@ -3770,6 +3791,13 @@ server_add() {
 			die "not interactive: confirm the fingerprint and pass --hostkey-line"
 		fi
 	fi
+	if [ "$ADD_KEEP" = 0 ]; then
+		ADD_ALIAS="" ADD_OLDKEY=""
+		if [ -f "$KEYS_DIR/$name.pem" ]; then
+			ADD_OLDKEY=$(mktemp "$KEYS_DIR/.key.XXXXXX"); STAGES+=("$ADD_OLDKEY"); cat "$KEYS_DIR/$name.pem" > "$ADD_OLDKEY"
+		fi
+		ADDING="$name"
+	fi
 	W_KEY=$(import_key "$O_KEY" "$name")
 	W_HOST="$O_HOST" W_USER="${O_USER:-ubuntu}" W_PORT="${O_PORT:-22}" W_ALIAS=$(slug "$name")
 	W_JUMP="$O_JUMP" W_PRIVATE_IP="$O_PRIVATE_IP" W_TUNNELS="$DEFAULT_TUNNELS" W_DEST="$HOME/Desktop"
@@ -3778,14 +3806,22 @@ server_add() {
 	W_PROVIDER="$O_PROVIDER" W_PID=""; [ -z "$O_PROVIDER" ] || W_PID="$O_PID"
 	# a renamed server keeps its alias, so this name's may be taken
 	local i=2; while alias_used "$W_ALIAS"; do W_ALIAS="$(slug "$name")-$i"; i=$((i + 1)); done
+	ADD_ALIAS="$W_ALIAS"
 	pin_hostkey "$W_ALIAS" "$hk"
 	write_server "$name"
 	[[ "$O_HOST" =~ $IPV4_RE ]] && echo "$O_HOST" > "$CONFIG_DIR/$name.last-ip"
-	info "added server $name"
+	[ "$ADD_KEEP" = 0 ] || info "added server $name"
 	load_server "$name"
 	provider_found
-	connect "" || { info "  ! saved, but couldn't log in yet (check the user name, key and firewall)"; return 1; }
-	remote "$(sudo_prefix)true" </dev/null 2>/dev/null || { info "  ! logged in, but $W_USER can't use sudo without a password"; return 1; }
+	if [ "$ADD_KEEP" = 1 ]; then
+		connect "" || { info "  ! saved, but couldn't log in yet (check the user name, key and firewall)"; return 1; }
+		remote "$(sudo_prefix)true" </dev/null 2>/dev/null || { info "  ! logged in, but $W_USER can't use sudo without a password"; return 1; }
+	else
+		connect "" || die "couldn't log in as $W_USER, so $name isn't saved (check the user name, key and firewall, then add it again)"
+		remote "$(sudo_prefix)true" </dev/null 2>/dev/null || die "logged in, but $W_USER can't use sudo without a password, so $name isn't saved"
+		ADDING=""
+		info "added server $name"
+	fi
 	info "  login ok"
 }
 

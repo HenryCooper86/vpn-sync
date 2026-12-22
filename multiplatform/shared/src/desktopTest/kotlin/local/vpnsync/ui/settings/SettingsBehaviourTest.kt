@@ -3,8 +3,11 @@ package local.vpnsync.ui.settings
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -16,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import local.vpnsync.Strings
 import local.vpnsync.store.exported
 import local.vpnsync.store.importExported
+import local.vpnsync.store.ok
 import local.vpnsync.ui.SheetHost
 import local.vpnsync.ui.Sheets
 
@@ -43,6 +47,34 @@ class SettingsBehaviourTest {
         assertTrue(fx.connector.dials.isNotEmpty() && fx.connector.dials.all { it.hostKey == fx.connector.shownHostKey })
         assertEquals(listOf("Berlin"), fx.store.servers.map { it.name })
         assertEquals(fx.connector.shownHostKey, fx.store.servers[0].hostKey)
+        fx.close()
+    }
+
+    /** Set-up fails on a server just added: Change Details… frees its name, with the form as it was filled in. */
+    @Test fun aFailedSetUpGoesBackToTheFormAndFreesTheName() = runComposeUiTest {
+        val fx = StoreFixture()
+        // (no tools there, and nothing that looks at the server works)
+        fx.connector.answers["vpn-update status"] = ok("", 127, "bash: /usr/local/sbin/vpn-update: No such file or directory\n")
+        fx.connector.answers["bash -s"] = ok("", 1, "no\n")
+        val sheets = Sheets()
+        openAddServer(sheets, fx.store)
+        setContent { SheetHost(sheets) {} }
+        onNodeWithTag("name").performTextInput("Berlin")
+        onNodeWithTag("host").performTextInput("203.0.113.9")
+        onNodeWithTag("key").performTextInput(fx.key)
+        repeat(2) {
+            onNodeWithText("Next").performScrollTo().performClick()
+            waitForIdle()
+            onNodeWithText("Accept and Add Server").performScrollTo().performClick()
+            waitForIdle()
+            assertEquals(listOf("Berlin"), fx.store.servers.map { it.name })
+            onNodeWithText("Setup didn't finish.").assertExists()
+            onNodeWithText("Change Details…").performScrollTo().performClick()
+            waitForIdle()
+            assertTrue(fx.store.servers.isEmpty(), "the name is still taken")
+            onNodeWithText("Berlin").assertExists()
+            onNodeWithText("203.0.113.9").assertExists()
+        }
         fx.close()
     }
 

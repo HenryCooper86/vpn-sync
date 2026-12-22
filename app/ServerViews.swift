@@ -642,7 +642,7 @@ struct AddServerSheet: View {
     private var problem: String? {
         if cliCommands.contains(name) { return String(localized: "“\(name)” is a vpn-sync command; pick another name.") }
         if !name.isEmpty && !isValidServerName(name) { return String(localized: "Name: use letters, numbers, - and _ (no spaces).") }
-        if m.servers.contains(where: { $0.lowercased() == name.lowercased() }) { return String(localized: "A server named “\(name)” already exists.") }
+        if m.servers.contains(where: { $0.lowercased() == name.lowercased() }) { return String(localized: "A server named “\(name)” already exists. Set Up… and Edit… in Manage servers finish or change it; to start over, remove it there.") }
         if !host.isEmpty && !isValidHost(host) { return String(localized: "Address: an IP address or hostname.") }
         if Int(port).map({ !(1...65535).contains($0) }) ?? true { return String(localized: "SSH port must be 1–65535.") }
         if useJump && !privateIP.isEmpty && !isIPv4(privateIP) { return String(localized: "Private IP must be an IPv4 address.") }
@@ -660,7 +660,7 @@ struct AddServerSheet: View {
             switch step {
             case .details: details
             case .verify: verify
-            case .setup: InstallPanel(name: name, onDone: { dismiss() })
+            case .setup: InstallPanel(name: name, onDone: { dismiss() }, onStartOver: { await startOver() })
             }
         }
         .padding(24)
@@ -776,17 +776,22 @@ struct AddServerSheet: View {
         }
         else if !provider.isEmpty { args += ["--provider", provider, "--provider-id", providerID] }
         let (code, out) = await m.cli(args, label: String(localized: "Adding \(name)…"))
-        // (a file by that name may have been there before)
-        if code != 0 && !out.contains("added server \(name)") {
-            error = String(localized: "Not added: \(lastLines(out, 2))")
+        // (nothing is saved then: the name stays free, and Trust and Add or Back tries again)
+        guard code == 0 else {
+            let why = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "")
+            error = String(localized: "Not added: \(why.isEmpty ? String(localized: "unknown error") : why)")
             return
         }
         m.reloadServers(select: name)
-        if code != 0 {
-            error = String(localized: "Saved, but logging in failed: \(lastLines(out, 2)). Fix it with Edit… in Servers.")
-            return
-        }
         step = .setup
+    }
+
+    /// Setup failed, and what was typed is to be changed: the entry goes (not the server), so its name is free again,
+    /// and the form comes back as it was filled in. Returns why it couldn't, or nil.
+    private func startOver() async -> String? {
+        if let why = await m.removeServer(name) { return why }
+        error = nil; step = .details
+        return nil
     }
 }
 
@@ -948,6 +953,8 @@ struct InstallSheet: View {
 struct InstallPanel: View {
     let name: String
     let onDone: () -> Void
+    /// Only while the server is being added: back to its details after a failure (returns why it couldn't, or nil)
+    var onStartOver: (() async -> String?)?
     @EnvironmentObject var m: Model
 
     enum Phase { case probing, ready, installing, finished, failed }
@@ -968,6 +975,9 @@ struct InstallPanel: View {
     @State private var curOVPNPort = ""
     @State private var curWGPort = ""
     @State private var portNotes: [String] = []
+    /// The install itself went well (what failed is a port moved after it): there is nothing to start over
+    @State private var installed = false
+    @State private var leaving = false
 
     private let dnsChoices = [(1, String(localized: "System resolvers")), (2, "Google"), (3, "Cloudflare 1.1.1.1"), (4, "OpenDNS"),
                               (5, "Quad9"), (6, "Gcore"), (7, "AdGuard")]
@@ -1042,8 +1052,13 @@ struct InstallPanel: View {
                 OutputView(text: m.opLog, height: 200)
                 HStack {
                     Spacer()
-                    Button("Close") { onDone() }
-                    Button("Check Again") { Task { await runProbe() } }.glassButton(prominent: true)
+                    Button("Close") { onDone() }.disabled(leaving)
+                    if let onStartOver, !installed {
+                        Button("Change Details…") { Task { leaving = true; if let why = await onStartOver() { error = why }; leaving = false } }
+                            .help("Takes \(name) off this Mac's list and goes back to its address, user and key. The server itself isn't touched.")
+                            .disabled(leaving)
+                    }
+                    Button("Check Again") { Task { await runProbe() } }.glassButton(prominent: true).disabled(leaving)
                 }
             }
         }
@@ -1212,6 +1227,7 @@ struct InstallPanel: View {
         if willInstallReality { args += ["--reality", "--reality-port", realityPort] }
         let (code, out) = await m.cli(args, label: String(localized: "Setting up \(name)…"))
         if code == 0 && out.contains("install finished") {
+            installed = true
             // then move installed VPNs whose port was changed here
             var log = m.opLog
             portNotes = []

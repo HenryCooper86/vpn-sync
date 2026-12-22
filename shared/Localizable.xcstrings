@@ -4024,22 +4024,22 @@
         }
       }
     },
-    "A server named %@ is already saved.": {
+    "A server named %@ is already saved. Open it to finish setting it up; to start over, remove it first.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已经保存了名为 %@ 的服务器。"
+            "value": "已经保存了名为 %@ 的服务器。打开它可以完成配置；要重新开始，请先移除它。"
           }
         }
       }
     },
-    "A server named “%@” already exists.": {
+    "A server named “%@” already exists. Set Up… and Edit… in Manage servers finish or change it; to start over, remove it there.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已经有名为“%@”的服务器。"
+            "value": "已经有名为“%@”的服务器。在“管理服务器”里用“配置…”或“编辑…”完成配置或修改；要重新开始，请在那里移除它。"
           }
         }
       }
@@ -5772,6 +5772,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "证书无效"
+          }
+        }
+      }
+    },
+    "Change Details…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修改信息…"
           }
         }
       }
@@ -17929,16 +17939,6 @@
         }
       }
     },
-    "Saved, but logging in failed: %@. Fix it with Edit… in Servers.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已存储，但登录失败：%@。请在“服务器”中用“编辑…”修复。"
-          }
-        }
-      }
-    },
     "Saved.": {
       "localizations": {
         "zh-Hans": {
@@ -20325,6 +20325,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "收回 %@ 的设置链接？"
+          }
+        }
+      }
+    },
+    "Takes %@ off this Mac's list and goes back to its address, user and key. The server itself isn't touched.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把 %@ 从这台 Mac 的列表中移除，并返回填写地址、用户和密钥的页面。服务器本身不受影响。"
           }
         }
       }

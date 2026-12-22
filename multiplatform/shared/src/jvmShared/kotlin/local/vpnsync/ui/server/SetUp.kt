@@ -65,6 +65,7 @@ import local.vpnsync.tr
 import local.vpnsync.ui.Card
 import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.Menu
+import local.vpnsync.ui.Sheet
 import local.vpnsync.ui.Sheets
 import local.vpnsync.ui.Switch
 import local.vpnsync.ui.palette
@@ -156,16 +157,20 @@ internal class SetUpModel(val store: Store, val name: String, toolsOnly: Boolean
 /**
  * Opens Set Up This Server (or, with [toolsOnly], Update Server Tools) for a saved server. A setup going on the server
  * (or one this device followed before it was ended) is shown instead of starting another.
+ * [onStartOver]: only for a server that was just added: after a failure, back to its details.
  */
-fun openSetUp(sheets: Sheets, store: Store, name: String, toolsOnly: Boolean = false) {
+fun openSetUp(sheets: Sheets, store: Store, name: String, toolsOnly: Boolean = false, onStartOver: (() -> Unit)? = null) {
     val model = SetUpModel(store, name, toolsOnly)
     store.resumeSetUp(name)?.let { model.run = it }
     if (model.run == null && !toolsOnly) model.check()
-    sheets.show(if (model.toolsOnly) tr("Update the Server Tools") else tr("Set Up %@", name), dismissLabel = tr("Close")) { SetUpContent(model) }
+    var me: Sheet? = null
+    me = sheets.show(if (model.toolsOnly) tr("Update the Server Tools") else tr("Set Up %@", name), dismissLabel = tr("Close")) {
+        SetUpContent(model, onStartOver?.let { back -> { sheets.close(me); back() } })
+    }
 }
 
 @Composable
-internal fun SetUpContent(m: SetUpModel) {
+internal fun SetUpContent(m: SetUpModel, onStartOver: (() -> Unit)? = null) {
     // while a sheet shows the run, its end is said here and not in a toast
     val r = m.run
     DisposableEffect(r) {
@@ -204,6 +209,7 @@ internal fun SetUpContent(m: SetUpModel) {
                 m.error?.let { Text(it, Modifier.testTag("setup-error"), style = MaterialTheme.typography.bodyMedium) }
                 if (m.output.isNotEmpty()) Output(m, 200)
                 PrimaryButton(tr("Check Again"), enabled = true) { m.again() }
+                if (onStartOver != null) TextButton(onStartOver, Modifier.fillMaxWidth()) { Text(tr("Change Details…")) }
             }
         }
     }
