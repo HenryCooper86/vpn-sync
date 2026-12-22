@@ -1,12 +1,15 @@
 # Release notes
 
-## Not released yet
+## 1.16.3 (22 December 2026)
 
 - **512 MB of memory is enough.** Setting up a server with less than about 1.2 GB of memory and no swap now adds the
   1 GB swap file by itself, before anything else is installed. It was an add-on you had to know about, and without it a
   later update of the system could use up all the memory and leave the server not answering. Updating the server tools
   adds it to a small server that has none. Swap that is there is left alone, and a swap file you remove isn't added
   again. With less than 2 GB of free disk, setup says so and goes on without it.
+
+The server tools are 1.16.3 too: the apps offer the update to servers set up before, and
+`vpn-sync update <server> tools` does it from the command line.
 
 ## 1.16.2 (22 December 2026)
 
