@@ -25196,6 +25196,16 @@
         }
       }
     },
+    "What devices can reach, and what is kept about them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备能访问什么，以及保留哪些记录。"
+          }
+        }
+      }
+    },
     "What happened": {
       "localizations": {
         "zh-Hans": {

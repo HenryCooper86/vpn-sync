@@ -487,6 +487,14 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("it stays fixed", SecurityAudit.problems(SecurityAudit.parse(run("Tokyo", "vpn-audit").text)), 2)
         check("not on the other server", SecurityAudit.problems(SecurityAudit.parse(run("Frankfurt", "vpn-audit").text)), 5)
 
+        // privacy: three of four, and what is changed stays
+        check("the sample's privacy", ServerPrivacy.parse(run("Tokyo", "vpn-privacy status").text)?.headline, "3 of 4 on")
+        for c in [ServerPrivacy.command(.logs, on: true, choice: "7"), ServerPrivacy.command(.dns, on: true, choice: "mullvad"), ServerPrivacy.command(.apart, on: true, samePerson: false)] { _ = run("Tokyo", "vpn-privacy " + c.joined(separator: " ")) }
+        let p = ServerPrivacy.parse(run("Tokyo", "vpn-privacy status").text)!
+        check("and after changes", "\(p.headline) \(p.days) \(p.provider) \(p.samePerson)", "Everything is on 7 mullvad false")
+        _ = run("Tokyo", "vpn-privacy internals off")
+        check("one off again", ServerPrivacy.parse(run("Tokyo", "vpn-privacy status").text)?.summary("Tokyo"), "Devices can ask the cloud provider about Tokyo.")
+
         // alerts: only the kind is kept, never what was sent
         check("alerts are off", ServerAlerts.parse(run("Tokyo", "vpn-notify status").text)?.isOn, false)
         let set = AlertsSetup.settings(.telegram, server: "Tokyo", lang: "en", address: "", token: "123456:SECRET-TOKEN-VALUE-123456", chat: "42")
@@ -518,7 +526,7 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("and off", ServerGuard.parse(run("Tokyo", "vpn-usage guard status").text)?.on, false)
 
         // the server with older tools says so, as the app does everywhere
-        for (tool, command) in [("vpn-audit", "vpn-audit"), ("vpn-notify", "vpn-notify status"), ("vpn-ddns", "vpn-ddns status"), ("vpn-backup", "vpn-backup create"), ("vpn-usage", "vpn-usage guard status")] {
+        for (tool, command) in [("vpn-privacy", "vpn-privacy status"), ("vpn-audit", "vpn-audit"), ("vpn-notify", "vpn-notify status"), ("vpn-ddns", "vpn-ddns status"), ("vpn-backup", "vpn-backup create"), ("vpn-usage", "vpn-usage guard status")] {
             let r = run(DemoAnswers.oldTools, command)
             check("\(tool) is too old on \(DemoAnswers.oldTools)", r.tooOld(tool, command.split(separator: " ").dropFirst().first.map(String.init) ?? ""), true)
         }

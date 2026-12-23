@@ -1,9 +1,9 @@
-// The "Server care" card on a server's page and the sheets it opens: the security audit, the server's alerts, dynamic DNS and
+// The "Server care" card on a server's page and the sheets it opens: privacy (PrivacyViews.swift), the security audit, the server's alerts, dynamic DNS and
 // an encrypted backup; and the overage guard's switch in the data allowance card. What they do is in Model/ServerCare.swift.
 import SwiftUI
 
 enum CareSheet: String, Identifiable {
-    case audit, alerts, ddns, backup, guardKeep
+    case privacy, audit, alerts, ddns, backup, guardKeep
     var id: String { rawValue }
 }
 
@@ -17,6 +17,8 @@ struct ServerCareCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Server care", systemImage: "cross.case").font(.subheadline.weight(.semibold))
+            row(String(localized: "Privacy"), privacyText, privacyColor, care.privacy == nil ? String(localized: "Set Up…") : String(localized: "Manage…"), .privacy)
+            Divider().padding(.vertical, 2)
             row(String(localized: "Security audit"), auditText, auditColor, String(localized: "Check…"), .audit)
             Divider().padding(.vertical, 2)
             row(String(localized: "Server alerts"), care.alertsNote ?? care.alerts?.summary ?? String(localized: "Messages you when something goes wrong, also while this iPhone is off."),
@@ -29,6 +31,12 @@ struct ServerCareCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(18, padding: 14)
     }
+
+    private var privacyText: String {
+        if let n = care.privacyNote { return n }
+        return care.privacy.map { $0.headline + ". " + $0.summary(server) } ?? String(localized: "What devices can reach, and what is kept about them.")
+    }
+    private var privacyColor: Color { care.privacyNote != nil || care.privacy?.allGood == false ? .orange : .secondary }
 
     private var auditText: String {
         if let n = care.auditNote { return n }

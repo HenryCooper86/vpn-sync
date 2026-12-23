@@ -148,6 +148,7 @@ struct ServerView: View {
         .screenSheet(isPresented: $sites) { CoverSiteSheet(server: name, live: live) }
         .screenSheet(item: $careSheet) { s in
             switch s {
+            case .privacy: PrivacySheet(server: name, care: care)
             case .audit: SecurityAuditSheet(server: name, care: care)
             case .alerts: AlertsSheet(server: name, care: care)
             case .ddns: DynamicDNSSheet(server: name, care: care, live: live)

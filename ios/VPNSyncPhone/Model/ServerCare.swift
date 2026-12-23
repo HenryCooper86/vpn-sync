@@ -1,4 +1,4 @@
-// What a server's "Server care" card does: the security audit (vpn-audit), the server's own alerts (vpn-notify),
+// What a server's "Server care" card does: the privacy switches (vpn-privacy), the security audit (vpn-audit), the server's own alerts (vpn-notify),
 // dynamic DNS (vpn-ddns), an encrypted backup (vpn-backup), and the overage guard (vpn-usage guard) in the data
 // allowance card. Secrets (a token, a heartbeat address, the passphrase) go over stdin or stay on this iPhone; they are
 // in no command line and no log, and aren't shown again. Servers with older tools say so, as everywhere. Kept by the
@@ -7,6 +7,9 @@ import SwiftUI
 
 @MainActor
 final class ServerCare: ObservableObject {
+    // The privacy switches
+    @Published private(set) var privacy: ServerPrivacy?
+    @Published private(set) var privacyNote: String?
     // The audit
     @Published private(set) var findings: [AuditFinding]?
     @Published private(set) var auditing = false
@@ -20,10 +23,42 @@ final class ServerCare: ObservableObject {
     var ddnsNow: DynamicDNS? { ddns ?? nil }
     var ddnsKnown: Bool { ddns != nil }
 
-    /// What the card says it knows: alerts and dynamic DNS are read when the page opens (a few lines each).
+    /// What the card says it knows: the privacy switches, alerts and dynamic DNS are read when the page opens (a few lines each).
     func load(_ server: String, _ store: Store) async {
+        await loadPrivacy(server, store)
         await loadAlerts(server, store)
         await loadDDNS(server, store)
+    }
+
+    // MARK: privacy
+
+    func loadPrivacy(_ server: String, _ store: Store) async {
+        do {
+            guard let p = ServerPrivacy.parse(try await store.newTool(server, "vpn-privacy", "status", timeout: 40)) else { throw StoreError.failed(String(localized: "The server's answer couldn't be read.")) }
+            privacy = p; privacyNote = nil
+        } catch { if !Task.isCancelled { privacyNote = error.localizedDescription } }
+    }
+
+    /// The switch moves at once, and back when the server didn't do it. nil: done; else what went wrong. (Encrypted DNS installs
+    /// its resolver the first time, which takes a while on a small server.)
+    func setPrivacy(_ k: ServerPrivacy.Key, on: Bool, choice: String?, samePerson: Bool?, _ server: String, _ store: Store) async -> String? {
+        guard let was = privacy else { return nil }
+        var now = was[k]
+        now.on = on; now.problem = nil
+        if let choice { now.choice = choice }
+        if let samePerson { now.choice = samePerson ? "same" : "all" }
+        privacy?.switches[k] = now
+        let words = ServerPrivacy.command(k, on: on, choice: choice ?? (k == .dns ? was.provider : k == .logs ? String(was.days) : nil), samePerson: samePerson)
+        do {
+            guard let p = ServerPrivacy.parse(try await store.newTool(server, "vpn-privacy", words[0], words.dropFirst().joined(separator: " "), timeout: 300)) else { throw StoreError.failed(String(localized: "The server's answer couldn't be read.")) }
+            privacy = p; privacyNote = nil
+            return nil
+        } catch {
+            privacy = was
+            // (with its answer lost it may be done all the same: what is, is read again)
+            if answerLost(error), !Task.isCancelled { await store.waitForTools(server, seconds: 60); await loadPrivacy(server, store) }
+            return ServerPrivacy.refusal(error.localizedDescription) ?? error.localizedDescription
+        }
     }
 
     // MARK: security audit

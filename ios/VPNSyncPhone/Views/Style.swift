@@ -22,6 +22,8 @@ enum Dusk {
     /// Main buttons (white text on it, on both backdrops).
     static let accent = Color(rgb(0x5B4EE0))
     static let danger = Color(rgb(0xE5484D))
+    /// The accent as text or an icon (the Mac's brandInk).
+    static let ink = pair(rgb(0x5B4EE0), rgb(0xB3AAFF))
     /// The backdrop, from the top left to the bottom right, and the soft light in its top left corner.
     static let top = pair(rgb(0xEFEDFB), rgb(0x2C245F))
     static let mid = pair(rgb(0xF4F3FB), rgb(0x1D1A44))
@@ -31,6 +33,8 @@ enum Dusk {
     static let panel = pair(UIColor.white.withAlphaComponent(0.74), UIColor.white.withAlphaComponent(0.07))
     static let rim = pair(rgb(0xDCD9EC), UIColor.white.withAlphaComponent(0.13))
     static let pill = pair(UIColor.white.withAlphaComponent(0.92), UIColor.white.withAlphaComponent(0.10))
+    /// A set-back area on a card: an icon's tile, a switch that belongs to another.
+    static let track = pair(rgb(0x16142D, 0.06), UIColor.white.withAlphaComponent(0.09))
     static let ring = pair(rgb(0xF4F3FB), rgb(0x211C4C))
     /// Solid, for what floats over the content.
     static let raised = pair(.white, rgb(0x2E295C))
