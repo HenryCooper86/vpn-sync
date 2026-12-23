@@ -54,8 +54,8 @@ func openSheetPreviewIfRequested(_ m: Model) {
         case "install": m.installServer = m.server
         case "subscription":
             if let d = m.devices.first?.name { m.subscriptionTarget = SubscriptionTarget(server: m.server, device: d) }
-        case "label", "person", "cap", "hours", "setuplink", "split":
-            let kinds: [String: DeviceSheetTarget.Kind] = ["label": .label, "person": .person, "cap": .cap, "hours": .hours, "setuplink": .setupLink, "split": .split]
+        case "label", "person", "cap", "hours", "setuplink", "auto", "split":
+            let kinds: [String: DeviceSheetTarget.Kind] = ["label": .label, "person": .person, "cap": .cap, "hours": .hours, "setuplink": .setupLink, "auto": .auto, "split": .split]
             if let d = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_DEVICE"] ?? m.devices.first?.name { m.open(kinds[what] ?? .label, d) }
         case "people": m.open(.people)
         case "guestpass": m.showGuestPass = true

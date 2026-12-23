@@ -2104,6 +2104,18 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         check("not an audit", SecurityAudit.parse("vpn-audit: usage").isEmpty, true)
 
         // the privacy switches, as vpn-privacy prints them
+        // Connect Automatically
+        check("auto: what each device can do", [DeviceKind.iphone, .mac, .androidPhone, .appleTV].map { AutoConnect.modes($0).map(\.rawValue).joined(separator: ",") }, ["away,always,mobile", "away,always", "always", ""])
+        check("auto: a day away from home", AutoConnect.day(.away, ["Home", "Office-5G"]).map(\.on), [false, true, false, true])
+        check("auto: a day with one trusted", AutoConnect.day(.away, ["Home"]).map(\.on), [false, true, true, true])
+        check("auto: always, and on mobile data", [AutoConnect.day(.always, ["Home"]).map(\.on), AutoConnect.day(.mobile, []).map(\.on)], [[true, true, true, true], [false, true, false, false]])
+        check("auto: away needs a Wi-Fi", [AutoConnect.ready(.away, []), AutoConnect.ready(.away, ["Home"]), AutoConnect.ready(.always, [])], [false, true, true])
+        check("auto: names that go", ["Home", " Café 5G ", "a'b\"$c", "", String(repeating: "a", count: 32)].map { AutoConnect.problem($0, in: ["home"]) == nil }, [true, true, true, true, true])
+        check("auto: names that don't", ["home ", "a\tb", String(repeating: "咖", count: 11)].map { AutoConnect.problem($0, in: ["home"]) == nil }, [false, false, false])
+        check("auto: no more than fit", AutoConnect.problem("x", in: (0..<20).map(String.init)) == nil, false)
+        check("auto: the command", AutoConnect.arguments("pad", .away, ["Home", "Office 5G"]), ["invite", "pad", "--auto", "away", "--trust", "Home", "--trust", "Office 5G"])
+        let auto = AutoConnect.command("pad", .away, ["Home", "Office 5G"])
+        check("auto: on the server, the names over stdin", auto.words.joined(separator: " ") + "|" + String(decoding: auto.stdin ?? Data(), as: UTF8.self), "invite pad --hours 24 --auto away|Home\nOffice 5G\n")
         let three = ServerPrivacy.parse("PRIVACY\tapart\ton\tsame\t-\nPRIVACY\tdns\ton\tcloudflare\t-\nnoise\nPRIVACY\tlogs\toff\t7\t-\nPRIVACY\tinternals\ton\t-\t-\nPRIVACY\tnew\ton\t-\t-\n")!
         check("privacy: three of four", "\(three.onCount) \(three.headline) \(three.allGood) \(three.samePerson) \(three.provider) \(three.days)", "3 3 of 4 on false true cloudflare 7")
         check("privacy: what's missing", three.summary("Tokyo"), "Logs stay until the server needs the space.")

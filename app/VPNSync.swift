@@ -1147,6 +1147,9 @@ struct DeviceRow: View {
                     }
                     Button("Subscription Address…") { m.subscriptionTarget = SubscriptionTarget(server: m.server, device: device.name) }
                     Button("One-Time Setup Link…") { m.open(.setupLink, device.name) }
+                    if device.wg != nil, !AutoConnect.modes(m.deviceKind(device.name)).isEmpty {
+                        Button("Connect Automatically…") { m.open(.auto, device.name) }
+                    }
                     Button("Lost Device — Revoke & Re-issue…", role: .destructive) {
                         m.lostDeviceTarget = SubscriptionTarget(server: m.server, device: device.name)
                     }

@@ -948,6 +948,16 @@
         }
       }
     },
+    "%@ is already in the list.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已经在列表里了。"
+          }
+        }
+      }
+    },
     "%@ is already the newest version.": {
       "localizations": {
         "zh-Hans": {
@@ -1428,6 +1438,36 @@
         }
       }
     },
+    "%@ needs the free WireGuard app, then allows this once in Settings. To change it later, send a new link.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 需要安装免费的 WireGuard 应用，然后在“设置”里允许一次。以后要更改，再发一个新链接即可。"
+          }
+        }
+      }
+    },
+    "%@ needs the free WireGuard app, then allows this once in System Settings. To change it later, send a new link.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 需要安装免费的 WireGuard 应用，然后在“系统设置”里允许一次。以后要更改，再发一个新链接即可。"
+          }
+        }
+      }
+    },
+    "%@ needs the free WireGuard app. On Android the VPN then stays on everywhere: it can't tell one Wi-Fi from another here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 需要安装免费的 WireGuard 应用。在安卓上，VPN 会在所有地方保持开启：它在这里无法区分不同的 Wi-Fi。"
+          }
+        }
+      }
+    },
     "%@ now has the static IP %@, and it stays the same when the server is stopped and started.": {
       "localizations": {
         "zh-Hans": {
@@ -1586,6 +1626,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "交换空间 %1$@，已用 %2$@"
+          }
+        }
+      }
+    },
+    "%@ on %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ 上的 %1$@"
           }
         }
       }
@@ -3823,6 +3873,16 @@
         }
       }
     },
+    "A day with %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的一天"
+          }
+        }
+      }
+    },
     "A device belongs to one person; choosing someone else's device moves it.": {
       "localizations": {
         "zh-Hans": {
@@ -4356,6 +4416,16 @@
         }
       }
     },
+    "Add Wi-Fi": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加 Wi-Fi"
+          }
+        }
+      }
+    },
     "Add a Device": {
       "localizations": {
         "zh-Hans": {
@@ -4422,6 +4492,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "添加令牌"
+          }
+        }
+      }
+    },
+    "Add at least one, like the one at home. The VPN turns off by itself there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "至少添加一个，比如家里的。连上它时 VPN 自动关闭。"
           }
         }
       }
@@ -5018,6 +5098,16 @@
         }
       }
     },
+    "Always": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "始终"
+          }
+        }
+      }
+    },
     "Always On": {
       "localizations": {
         "zh-Hans": {
@@ -5440,6 +5530,16 @@
         }
       }
     },
+    "Away from home": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外出时"
+          }
+        }
+      }
+    },
     "Back": {
       "localizations": {
         "zh-Hans": {
@@ -5832,6 +5932,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "CPU %1$lld%% · 内存 %2$lld%%"
+          }
+        }
+      }
+    },
+    "Café": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "咖啡馆"
           }
         }
       }
@@ -6630,6 +6740,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "连接"
+          }
+        }
+      }
+    },
+    "Connect Automatically": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动连接"
+          }
+        }
+      }
+    },
+    "Connect Automatically…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动连接…"
           }
         }
       }
@@ -8990,6 +9120,16 @@
         }
       }
     },
+    "Exactly as the device shows it, with capitals.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "和设备上显示的完全一致，区分大小写。"
+          }
+        }
+      }
+    },
     "Expired": {
       "localizations": {
         "zh-Hans": {
@@ -9846,6 +9986,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "隐藏服务器内部信息"
+          }
+        }
+      }
+    },
+    "Home": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "家"
           }
         }
       }
@@ -10963,6 +11113,16 @@
         }
       }
     },
+    "It works for 24 hours and opens once. Send it only to %@: it holds the device's keys.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "24 小时内有效，只能打开一次。里面有这台设备的密钥，请只发给 %@。"
+          }
+        }
+      }
+    },
     "It's %@'s only device: if it goes, so do %@'s limit and last day.": {
       "localizations": {
         "zh-Hans": {
@@ -11511,6 +11671,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "已从这台设备删除密钥。"
+          }
+        }
+      }
+    },
+    "Known to this Mac": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 Mac 连过的"
           }
         }
       }
@@ -12648,6 +12818,16 @@
         }
       }
     },
+    "Mobile data only": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅移动数据"
+          }
+        }
+      }
+    },
     "Month": {
       "localizations": {
         "zh-Hans": {
@@ -12794,6 +12974,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "名称与规则"
+          }
+        }
+      }
+    },
+    "Name of the Wi-Fi": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wi-Fi 名称"
           }
         }
       }
@@ -14204,6 +14394,16 @@
         }
       }
     },
+    "Office": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "办公室"
+          }
+        }
+      }
+    },
     "Offline": {
       "localizations": {
         "zh-Hans": {
@@ -14296,12 +14496,32 @@
         }
       }
     },
+    "On every network, all day": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在所有网络上，全天开启"
+          }
+        }
+      }
+    },
     "On its newest network %@ connects and then goes silent (%@ of %@ times): it's probably blocked there.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "在它最近的网络上，%1$@ 能连上，然后就没有响应（%3$@ 次中有 %2$@ 次）：很可能在那里被封锁了。"
+          }
+        }
+      }
+    },
+    "On mobile data and any Wi-Fi you don't trust": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用移动数据，或连上你不信任的 Wi-Fi 时"
           }
         }
       }
@@ -14372,6 +14592,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在 Mac 上：VPN Sync 设置 → 其他设备 → 导出到其他设备…，然后用隔空投送把文件发到这里，用 VPN Sync 打开。再次导入会更新服务器。"
+          }
+        }
+      }
+    },
+    "On the way": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路上"
           }
         }
       }
@@ -18610,6 +18840,16 @@
         }
       }
     },
+    "Send Setup Link": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送设置链接"
+          }
+        }
+      }
+    },
     "Send a Test": {
       "localizations": {
         "zh-Hans": {
@@ -19336,6 +19576,16 @@
         }
       }
     },
+    "Share…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享…"
+          }
+        }
+      }
+    },
     "Show": {
       "localizations": {
         "zh-Hans": {
@@ -19392,6 +19642,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "只显示这些"
+          }
+        }
+      }
+    },
+    "Show QR Code": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示二维码"
           }
         }
       }
@@ -20699,6 +20959,16 @@
         }
       }
     },
+    "That can't be the name of a Wi-Fi network.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不可能是 Wi-Fi 的名称。"
+          }
+        }
+      }
+    },
     "That is not a VPN Sync backup.": {
       "localizations": {
         "zh-Hans": {
@@ -20735,6 +21005,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这个口令打不开这个文件。"
+          }
+        }
+      }
+    },
+    "That's as many as fit.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已经达到数量上限。"
           }
         }
       }
@@ -21221,6 +21501,16 @@
         }
       }
     },
+    "The VPN turns off by itself on these.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连上这些 Wi-Fi 时，VPN 自动关闭。"
+          }
+        }
+      }
+    },
     "The VPNs in the backup are installed on %@. On Lightsail a snapshot is taken first.": {
       "localizations": {
         "zh-Hans": {
@@ -21673,6 +21963,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "上次更新失败：%@。每 15 分钟会重试一次。"
+          }
+        }
+      }
+    },
+    "The link is ready": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接已生成"
           }
         }
       }
@@ -25034,6 +25334,26 @@
         }
       }
     },
+    "VPN off": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 关闭"
+          }
+        }
+      }
+    },
+    "VPN on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 开启"
+          }
+        }
+      }
+    },
     "VPNs": {
       "localizations": {
         "zh-Hans": {
@@ -25382,6 +25702,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wi-Fi"
+          }
+        }
+      }
+    },
+    "Wi-Fi is left alone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wi-Fi 时不开启"
+          }
+        }
+      }
+    },
+    "Wi-Fi you trust": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你信任的 Wi-Fi"
           }
         }
       }

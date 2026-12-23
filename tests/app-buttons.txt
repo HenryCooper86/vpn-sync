@@ -60,6 +60,7 @@ Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Last 2
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Replace Keys…;Replace Keys	vpn-sync rekey Tokyo living-room-tv
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Remove Device…;Remove	vpn-sync --remove living-room-tv Tokyo
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:One-Time Setup Link…;Make Link	vpn-sync sub Tokyo invite living-room-tv --hours 24
+Menu after Show QR code for alex-iphone|More for alex-iphone;choose:Connect Automatically…;Always;Show QR Code	vpn-sync sub Tokyo invite alex-iphone --auto always
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Subscription Address…	vpn-sync sub Tokyo link living-room-tv
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Subscription Address…;Open the device's page	vpn-sync sub Tokyo page living-room-tv	opens https://198.51.100.24:8446/u/living-room-tv-page-demo-demo-demo-demo-dem
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Subscription Address…;Copy the link to the device's page	vpn-sync sub Tokyo page living-room-tv	copies https://198.51.100.24:8446/u/living-room-tv-page-demo-demo-demo-demo-dem

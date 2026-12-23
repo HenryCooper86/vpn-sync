@@ -5,7 +5,7 @@ import AppKit
 
 /// A sheet about one device, or about a server's people.
 struct DeviceSheetTarget: Identifiable, Equatable {
-    enum Kind: String { case label, person, cap, hours, setupLink, split, people }
+    enum Kind: String { case label, person, cap, hours, setupLink, auto, split, people }
     let kind: Kind
     let server: String
     var device = ""
@@ -21,6 +21,7 @@ struct DeviceSheet: View {
         case .cap: SpeedCapSheet(server: target.server, device: target.device)
         case .hours: HoursSheet(server: target.server, device: target.device)
         case .setupLink: SetupLinkSheet(server: target.server, device: target.device)
+        case .auto: AutoConnectSheet(server: target.server, device: target.device)
         case .split: SplitSheet(server: target.server, device: target.device)
         case .people: PeopleSheet(server: target.server)
         }
