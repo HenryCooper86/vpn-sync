@@ -2104,6 +2104,24 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         check("not an audit", SecurityAudit.parse("vpn-audit: usage").isEmpty, true)
 
         // the privacy switches, as vpn-privacy prints them
+        // Am I protected?
+        typealias R = Protection.Resolver
+        let own: [String: Set<String>] = ["Tokyo": ["198.51.100.24", "2001:DB8:0::7"], "Oregon": ["203.0.113.5"]]
+        func said(_ s: Protection.Seen) -> String { let p = Protection(s, servers: own, here: "this Mac"); return ([p.headline] + p.rows.map { $0.level == .good ? "+" : $0.level == .bad ? "-" : "?" } + [p.server ?? "none"]).joined(separator: " ") }
+        let within = [R(address: "10.7.0.1", side: .inside)], router = [R(address: "10.7.0.1", side: .inside), R(address: "192.168.1.1", side: .outside)]
+        check("protected: all through it", said(.init(v4: "198.51.100.24", v6: "2001:db8::7", way: .tunnel, resolvers: within)), "You're protected + + + Tokyo")
+        check("protected: no IPv6 here", said(.init(v4: "203.0.113.5", way: .tunnel, resolvers: within)), "You're protected + + + Oregon")
+        check("protected: the router looks names up", said(.init(v4: "198.51.100.24", way: .tunnel, resolvers: router)), "Almost: site names are leaking + - + Tokyo")
+        check("protected: IPv6 goes around", said(.init(v4: "198.51.100.24", v6: "2001:db8:9::1", way: .tunnel, v6Outside: true, resolvers: within)), "Almost: IPv6 goes around the VPN + + - Tokyo")
+        check("protected: a proxy", said(.init(v4: "198.51.100.24", way: .proxy, resolvers: router)), "Almost: some programs go around the VPN + + - Tokyo")
+        check("protected: a resolver of its own", said(.init(v4: "198.51.100.24", way: .tunnel, resolvers: [R(address: "127.0.0.1", side: .own)])), "You're protected + ? + Tokyo")
+        check("not protected: nothing is on", said(.init(v4: "192.0.2.1", way: .open, resolvers: router)), "You're not protected - - - none")
+        check("not protected: someone else's VPN", said(.init(v4: "192.0.2.1", way: .tunnel, resolvers: within)), "You're not protected - + + none")
+        check("not protected: ours over IPv6 only, open over IPv4", said(.init(v4: "192.0.2.1", v6: "2001:db8::7", way: .tunnel, resolvers: within)), "You're not protected - + + none")
+        check("nobody answered", said(.init(way: .open, resolvers: router)), "Nobody answered ? - ? none")
+        check("what helps, only for what leaks", Protection.Key.allCases.map { Protection(.init(v4: "198.51.100.24", way: .tunnel, resolvers: router), servers: own).fix($0).count }, [0, 3, 0])
+        check("a service's answer", [ProtectionCheck.address(in: "fl=1\nip=192.0.2.9\nts=2\n", v6: false), ProtectionCheck.address(in: "192.0.2.9\n", v6: false), ProtectionCheck.address(in: "<html>\n192.0.2.9", v6: false), ProtectionCheck.address(in: "192.0.2.9", v6: true), ProtectionCheck.address(in: "ip=2001:db8::1", v6: true)], ["192.0.2.9", "192.0.2.9", nil, nil, "2001:db8::1"])
+        check("loopback is this Mac's own", "\(ProtectionCheck.side("127.0.0.1"))", "own")
         // Connect Automatically
         check("auto: what each device can do", [DeviceKind.iphone, .mac, .androidPhone, .appleTV].map { AutoConnect.modes($0).map(\.rawValue).joined(separator: ",") }, ["away,always,mobile", "away,always", "always", ""])
         check("auto: a day away from home", AutoConnect.day(.away, ["Home", "Office-5G"]).map(\.on), [false, true, false, true])

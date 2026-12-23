@@ -110,6 +110,7 @@ Settings;General;Lock VPN Sync	saves lockApp=1	only the app: it locks the app's 
 
 # the Tools menu
 bar:Tools > Check Setup…	vpn-sync doctor
+bar:Tools > Am I Protected?;Check Again	-	only the app: it looks at this Mac from inside, and runs no command
 bar:Tools > Privacy & Protection…;Keep fewer logs	vpn-sync privacy Tokyo	vpn-sync privacy Tokyo logs 1
 bar:Tools > Check	vpn-sync --check Tokyo
 bar:Tools > Check All Servers	vpn-sync --check

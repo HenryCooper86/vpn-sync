@@ -60,6 +60,7 @@ func openSheetPreviewIfRequested(_ m: Model) {
         case "people": m.open(.people)
         case "guestpass": m.showGuestPass = true
         case "fleet": m.showFleet = true
+        case "protected": m.showProtection = true
         case "privacy": m.showPrivacy = true
         case "audit": m.privacyTab = .security; m.showPrivacy = true
         case "provision": m.showProvision = true
