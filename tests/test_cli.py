@@ -1641,6 +1641,8 @@ class Firewall(CLI_):
         rc, out = self.run_cli("privacy", "tokyo", "off"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(off), out); self.assertTrue(any('vpn-privacy off && /usr/local/sbin/vpn-privacy status"]' in l for l in self.log("ssh")), self.log("ssh"))
         # AdGuard Home has the names; a refusal and a server that's too old are said
         self.ssh([["test -x", 0, ""], ["vpn-privacy status", 0, "PRIVACY\tdns\toff\tadguard\t-\n"]]); self.assertIn("AdGuard Home looks them up", self.run_cli("privacy", "tokyo", "status")[1])
+        for why, said in (("AdGuard Home has stopped", "AdGuard Home has stopped on tokyo, so sites may not open"), ("AdGuard Home isn't running", "in the clear: AdGuard Home isn't running")):
+            self.ssh([["test -x", 0, ""], ["vpn-privacy status", 0, "PRIVACY\tdns\toff\tadguard\t%s\n" % why]]); rc, out = self.run_cli("privacy", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn(said, out); self.assertNotIn("  ! ", out)
         self.ssh([["test -x", 0, ""], ["vpn-privacy dns", 1, "vpn-privacy: Quad9 doesn't answer this server over TLS (port 853); everything is as it was\n"]])
         rc, out = self.run_cli("privacy", "tokyo", "dns", "quad9"); self.assertEqual(rc, 1, out); self.assertIn("  server: Quad9 doesn't answer this server", out); self.assertIn("privacy on tokyo is as it was", out)
         self.ssh([["test -x", 1, ""]]); rc, out = self.run_cli("privacy", "tokyo"); self.assertEqual(rc, 1); self.assertIn("server tools are too old (run: vpn-sync server install tokyo)", out)

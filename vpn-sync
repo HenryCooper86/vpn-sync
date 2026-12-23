@@ -6864,7 +6864,12 @@ privacy_say() {
 		"apart on "*) info "  devices are kept apart" ;;
 		"apart "*) info "  devices on $S_NAME can reach each other (vpn-sync privacy $S_NAME apart on)" ;;
 		"dns on adguard") info "  site names leave $S_NAME encrypted, through AdGuard Home" ;;
-		"dns off adguard") info "  site names leave $S_NAME in the clear: AdGuard Home looks them up, and its panel sets how (DNS settings, upstream servers)" ;;
+		"dns off adguard")
+			case "$why" in
+			*"has stopped") info "  AdGuard Home has stopped on $S_NAME, so sites may not open"; why="" ;;
+			*"isn't running") info "  site names leave $S_NAME in the clear: AdGuard Home isn't running"; why="" ;;
+			*) info "  site names leave $S_NAME in the clear: AdGuard Home looks them up, and its panel sets how (DNS settings, upstream servers)" ;;
+			esac ;;
 		"dns on "*) info "  site names leave $S_NAME encrypted, to $(dns_label "$opt")" ;;
 		"dns "*) info "  site names leave $S_NAME in the clear (vpn-sync privacy $S_NAME dns $opt)" ;;
 		"logs on 1") info "  logs are deleted after a day" ;;

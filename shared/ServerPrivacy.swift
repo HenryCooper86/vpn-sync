@@ -68,6 +68,8 @@ struct ServerPrivacy: Equatable {
     func problem(_ k: Key) -> String? {
         guard let p = self[k].problem else { return nil }
         if p.hasSuffix(" doesn't answer") { return String(localized: "\(String(p.dropLast(" doesn't answer".count))) doesn't answer right now, so sites may not open.") }
+        if p == "AdGuard Home has stopped" { return String(localized: "AdGuard Home has stopped, so sites may not open.") }
+        if p.hasPrefix("AdGuard Home doesn't take the names") { return String(localized: "AdGuard Home doesn't answer Reality and the add-ons here, so their site names leave in the clear.") }
         if p == "AdGuard Home isn't running" { return String(localized: "AdGuard Home isn't running, so site names leave in the clear.") }
         if p == "the resolver isn't running" { return String(localized: "The server's DNS resolver isn't running, so sites may not open.") }
         if p.hasPrefix("its rules aren't in the firewall") { return String(localized: "Its firewall rules are missing; the server puts them back within a minute.") }

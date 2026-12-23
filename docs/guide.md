@@ -179,7 +179,8 @@ Each works on its own, takes a few seconds, and leaves devices connected with th
 - **Encrypted DNS:** the server looks names up for its devices, over TLS, at Quad9, Cloudflare, Mullvad or AliDNS (the
   one that works inside China), whatever DNS server a profile names. The server's own network and its provider then
   don't see which sites are asked for. The DNS provider you choose does. While AdGuard Home runs on the server, it
-  does the looking up, for every VPN, and its panel sets where it asks; the app says so when that isn't encrypted.
+  does the looking up, for every VPN, and its panel sets where it asks (its own limit of 20 questions a second is lifted once; with a limit
+  you set yourself, Reality and the add-ons don't go through it); the app says so when that isn't encrypted.
   Turning this on or off restarts Hysteria2, Shadowsocks and TUIC once, for a second or two. `vpn-sync privacy <server> dns quad9|cloudflare|mullvad|alidns|off`.
 - **Keep fewer logs:** the system's journal on the server, which says when devices connected and from where, is deleted
   after 1 to 30 days; what is older goes at once and can't be brought back. The VPNs' lines also leave the text files

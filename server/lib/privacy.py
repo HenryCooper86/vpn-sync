@@ -2,7 +2,8 @@
   privacy.py rules KEY=VALUE...    the nftables table, as text (each device's addresses on stdin when same=on: vpn-usage addresses)
   privacy.py unbound PROVIDER IP   the resolver's settings
   privacy.py ip6                   the server's IPv6 address inside its VPNs, or nothing
-  privacy.py ask IP                asks the resolver there for a name: exit 0 when it answers with an address
+  privacy.py ask IP [FROM...]      asks the resolver there for a name: exit 0 when it answers with an address (each of
+                                   these addresses of the server's own, when they're given)
 The files it reads are named in the environment: WG_CONF, AWG_CONF, OVPN_CONF, OVPN_CONF2, PEOPLE."""
 import ipaddress, os, re, secrets, socket, struct, subprocess, sys
 
@@ -113,6 +114,8 @@ def rules(want):
                 if ip:
                     if nets[v]: pre.append("%s saddr @vpn%d %s dport 53 %s" % (f, v, p, there))
                     out.append("meta skuid %s meta nfproto ipv%d %s dport 53 %s" % (nobody, v, p, there))
+                elif v == 6 and want.get("own6"):          # (the server's own DNS servers may all be IPv6 ones)
+                    out.append("meta skuid %s meta nfproto ipv6 %s dport 53 dnat ip6 to [::1]:53" % (nobody, p))
                 # what still goes past the resolver isn't let out: a question on a connection from before (only a new one is
                 # led), or over IPv6 where nothing here answers that (a device asks over IPv4 then)
                 if nets[v]: forward.insert(0, "%s saddr @vpn%d %s dport 53 drop" % (f, v, p))
@@ -127,6 +130,11 @@ def rules(want):
     if out: t += chain("dns_own", "nat hook output priority -105", out)
     if post: t += chain("dns_out", "filter hook postrouting priority 90", post)
     return "\n".join(t + ["}"]) + "\n"
+
+
+def lo6(addrs):
+    """(there isn't one where IPv6 is off)"""
+    return bool(re.search(r"\binet6 ::1/128", addrs))
 
 
 def unbound(provider, ip):
@@ -144,9 +152,9 @@ def unbound(provider, ip):
         if not a.is_link_local: ask.add("%s/%d" % (a, a.max_prefixlen))
     lines = ["# written by vpn-privacy; changes here are lost", "server:"]
     opt = lambda k, v: lines.append("  %s: %s" % (k, v))
-    for a in [ip] + ([six] if six else []): opt("interface", a)
+    for a in [ip] + ([six] if six else []) + (["::1"] if lo6(own) else []): opt("interface", a)
     opt("ip-freebind", "yes")               # (its address is the VPN's, which may come up later)
-    opt("do-ip6", "yes" if six else "no")
+    opt("do-ip6", "yes" if six or lo6(own) else "no")
     for n in sorted(ask): opt("access-control", n + " allow")
     for k, v in (("do-daemonize", "no"), ("pidfile", '""'), ("chroot", '""'), ("directory", '"/etc/unbound"'), ("username", '"unbound"'),
                  ("use-syslog", "no"), ("logfile", '""'), ("verbosity", "0"), ("log-queries", "no"), ("log-replies", "no"),
@@ -159,14 +167,16 @@ def unbound(provider, ip):
     return "\n".join(lines) + "\n"
 
 
-def ask(ip):
+def ask(ip, src=""):
     """(a few names, so that one that's gone or blocked says nothing about the resolver)"""
     for name in ("example.com", "www.wikipedia.org", "www.apple.com"):
         n = secrets.randbits(16)
         q = struct.pack(">HHHHHH", n, 0x0100, 1, 0, 0, 0) + b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\0\0\1\0\1"
         with socket.socket(socket.AF_INET6 if ":" in ip else socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.settimeout(3)
-            try: s.sendto(q, (ip, 53)); r = s.recv(4096)
+            try:
+                if src: s.bind((src, 0))
+                s.sendto(q, (ip, 53)); r = s.recv(4096)
             except OSError: continue
         if len(r) > 12 and r[:2] == q[:2] and r[3] & 15 == 0 and struct.unpack(">H", r[6:8])[0] > 0: return True
     return False
@@ -177,5 +187,5 @@ if __name__ == "__main__":
     if what == "rules": sys.stdout.write(rules(dict(a.split("=", 1) for a in args)))
     elif what == "unbound": sys.stdout.write(unbound(*args))
     elif what == "ip6": print(ip6())
-    elif what == "ask": sys.exit(0 if ask(args[0]) else 1)
+    elif what == "ask": sys.exit(0 if all(ask(args[0], a) for a in args[1:] or [""] if a or not args[1:]) else 1)
     else: sys.exit(__doc__)

@@ -103,6 +103,11 @@ adguard() {
 	ok "its panel, with the add-on's login" "$(api GET /control/status | grep -c '"running":true'),$(s "AGH_PASS=wrong /root/api GET /control/status 2>&1 | grep -c 401")" 1,1
 	ok "(the panel's port, and what the add-on reports)" "$port,$(s 'vpn-addon info adguard' | grep -c "^PANEL=http://10.66.0.1")" 80,1
 
+	ok "no limit of questions a second: Reality and the add-ons all ask from the server itself" "$(s 'grep -c "^  ratelimit: 0$" /opt/AdGuardHome/AdGuardHome.yaml'),$(s "cat $A/names")" 1,10.66.0.1
+	ok "  and it has their names" "$(s 'nft list chain inet vpnsync_privacy dns_own' | grep -c 'dnat ip to 10.66.0.1:53')" 2
+	api POST /control/dns_config '{"ratelimit":30}' >/dev/null; s 'vpn-privacy sync'; ok "  a limit its owner sets stays, and they don't get them" "$(s 'grep -c "^  ratelimit: 30$" /opt/AdGuardHome/AdGuardHome.yaml'),$(s 'nft list chain inet vpnsync_privacy dns_own 2>/dev/null' | grep -c dnat)" 1,0
+	api POST /control/dns_config '{"ratelimit":0}' >/dev/null
+
 	# ---- settings, through its own API
 	api POST /control/filtering/add_url '{"name":"mine","url":"http://127.0.0.1:8099/list.txt","whitelist":false}' >/dev/null
 	api POST /control/rewrite/add '{"domain":"home.test","answer":"192.0.2.55"}' >/dev/null
@@ -125,6 +130,7 @@ adguard() {
 	ok "(it's AdGuard Home, running)" "$(s 'systemctl is-active AdGuardHome vpnsync-adguard-dnat' | paste -sd, -)" active,active
 	ok "the same login, in the same place" "$(s "cat $A/login"),$(api GET /control/status | grep -c '"running":true'),$(s "AGH_PASS=wrong /root/api GET /control/status 2>&1 | grep -c 401")" "$k,1,1"
 	ok "the same settings" "$(state)" "1 1 1 1"
+	ok "  and no limit of questions a second" "$(s 'vpn-privacy sync; grep -c "^  ratelimit: 0$" /opt/AdGuardHome/AdGuardHome.yaml')" 1
 	ok "and it answers: the rewrite, the upstream, the custom rule" "$(dig home.test),$(dig up.test),$(dig custom.test)" 192.0.2.55,192.0.2.77,192.0.2.99
 	ok "only root reads what's secret (restored)" "$(s "stat -c %a $A $A/login $A/web-port $G/AdGuardHome.yaml | paste -sd, -")" 700,600,600,600
 	# (the lists' contents aren't in a backup: AdGuard Home downloads them again. How soon it does is its own matter and not checked,

@@ -77,7 +77,7 @@ Mac 上的**工具 → 我受到保护了吗？**，iPhone 服务器列表顶部
 **隐私与防护…**（Mac 上在**工具**里；iPhone 上在**服务器维护**里的**隐私**；其他应用在**服务器维护**里的**隐私与防护**；或 `vpn-sync privacy <server>`）为每台服务器提供四个开关。每个开关互不影响，几秒钟生效，设备保持连接，继续使用现有的配置文件。
 
 - **隔离设备：** 不开启时，VPN 上的设备可以互相访问，跨 VPN 也可以。开启后，访客的手机打不开你电脑的共享文件夹。**允许同一个人的设备互访**（默认开启）会放过属于同一[人员](#控制)的设备。`vpn-sync privacy <server> apart on|off [--same-person on|off]`。
-- **加密 DNS：** 不管配置文件里写的是哪个 DNS 服务器，都由服务器替设备查询域名，并通过 TLS 发给 Quad9、Cloudflare、Mullvad 或 AliDNS（在中国境内可用的是这一个）。这样，服务器所在的网络和服务商就看不到查询了哪些网站；你选的 DNS 服务商能看到。服务器上运行着 AdGuard Home 时，由它为所有 VPN 查询，向谁查询在它的面板里设置；如果没有加密，应用会说明。开启或关闭时，Hysteria2、Shadowsocks 和 TUIC 会重启一次，只需一两秒。`vpn-sync privacy <server> dns quad9|cloudflare|mullvad|alidns|off`。
+- **加密 DNS：** 不管配置文件里写的是哪个 DNS 服务器，都由服务器替设备查询域名，并通过 TLS 发给 Quad9、Cloudflare、Mullvad 或 AliDNS（在中国境内可用的是这一个）。这样，服务器所在的网络和服务商就看不到查询了哪些网站；你选的 DNS 服务商能看到。服务器上运行着 AdGuard Home 时，由它为所有 VPN 查询，向谁查询在它的面板里设置（它默认的每秒 20 次限制会解除一次；如果你自己设了限制，Reality 和附加组件就不经过它）；如果没有加密，应用会说明。开启或关闭时，Hysteria2、Shadowsocks 和 TUIC 会重启一次，只需一两秒。`vpn-sync privacy <server> dns quad9|cloudflare|mullvad|alidns|off`。
 - **少留日志：** 服务器的系统日志（journal）会记下设备何时、从哪里连接；开启后这些日志在 1 到 30 天后删除，更早的会立即删除，无法恢复。`/var/log` 文本文件里各 VPN 的记录也会清除。你自己的 SSH 登录记录仍留在系统的登录日志里。VPN Sync 自己保存的用量和连接报告不变。`vpn-sync privacy <server> logs DAYS|off`。
 - **隐藏服务器内部信息：** 云服务商会在一个只有服务器能访问的地址上回答关于这台服务器的问题，有时答案里还有密钥。VPN 上的设备本来也能去问，开启后就不能了。`vpn-sync privacy <server> internals on|off`。
 

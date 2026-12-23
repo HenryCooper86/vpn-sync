@@ -100,12 +100,13 @@ sb_api() {
 
 # sb_dns ID IP|off: the DNS server the add-on asks (vpn-privacy's resolver, or AdGuard Home), or the system's own again. One
 # that's running starts again with it. A sing-box from before 1.12 doesn't take it and needs none: it asks as other programs do
-SB_NO_DNS=/run/vpn-sync-sing-box-dns
+SB_NO_DNS=/run/vpn-sync-sing-box-dns          # .ID: that add-on's sing-box was asked and doesn't take what is in there
 sb_dns() {
-	local c port; c="$(sb_dir "$1")/config.json"
+	local c port no="$SB_NO_DNS.$1"; c="$(sb_dir "$1")/config.json"
 	if [[ "$2" == off ]]; then grep -q '"vpnsync-dns"' "$c" || return 0
 	elif grep -q '"vpnsync-dns"' "$c" && grep -qF "\"server\": \"$2\"" "$c"; then return 0
-	elif [[ -f "$SB_NO_DNS" && ! "$SB_BIN" -nt "$SB_NO_DNS" ]]; then return 0; fi
+	fi
+	if [[ "$(cat "$no" 2>/dev/null)" == "$2" && ! "$SB_BIN" -nt "$no" && ! "$c" -nt "$no" ]]; then return 0; fi
 	python3 -I - "$c" "$2" <<'PY' || { rm -f "$c.new"; return 1; }
 import json, os, sys
 path, ip = sys.argv[1:3]
@@ -121,12 +122,12 @@ fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
 os.fchown(fd, st.st_uid, st.st_gid); os.fchmod(fd, st.st_mode & 0o777)
 with os.fdopen(fd, "w") as f: json.dump(c, f, indent=2)
 PY
-	if ! "$SB_BIN" check -c "$c.new" >/dev/null 2>&1; then rm -f "$c.new"; touch "$SB_NO_DNS"; return 0; fi
+	if ! "$SB_BIN" check -c "$c.new" >/dev/null 2>&1; then rm -f "$c.new"; echo "$2" > "$no"; return 0; fi
 	cp -p "$c" "$c.was"; mv -f "$c.new" "$c"
 	if systemctl is-active -q "vpnsync-$1.service"; then
 		port=$(python3 -I -c 'import json, sys; i = json.load(open(sys.argv[1]))["inbounds"][0]; print("tcp" if i["type"] == "shadowsocks" else "udp", i["listen_port"])' "$c")
 		if ! sb_restart "$1" "${port% *}" "${port#* }" >/dev/null; then
-			mv -f "$c.was" "$c"; sb_restart "$1" "${port% *}" "${port#* }" >/dev/null || true; return 1
+			mv -f "$c.was" "$c"; sb_restart "$1" "${port% *}" "${port#* }" >/dev/null || true; echo "$2" > "$no"; return 1          # (not again every minute)
 		fi
 	fi
 	rm -f "$c.was"

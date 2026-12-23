@@ -4336,6 +4336,26 @@
         }
       }
     },
+    "AdGuard Home doesn't answer Reality and the add-ons here, so their site names leave in the clear.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AdGuard Home 在这里不回应 Reality 和附加组件，因此它们查询的网站名称未加密。"
+          }
+        }
+      }
+    },
+    "AdGuard Home has stopped, so sites may not open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AdGuard Home 已停止，网站可能打不开。"
+          }
+        }
+      }
+    },
     "AdGuard Home isn't running, so site names leave in the clear.": {
       "localizations": {
         "zh-Hans": {

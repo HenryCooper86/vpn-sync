@@ -18,6 +18,8 @@
   names are looked up inside the VPN, and whether IPv6 goes around it; for a leak it says what to do. In **Tools** on the
   Mac, behind the shield on the iPhone, and above the servers in the other apps.
 - **AdGuard Home answers for every VPN**: it now also filters names for Reality, Hysteria2, Shadowsocks and TUIC.
+  For that its own limit of 20 questions a second is lifted once; a limit you set yourself stays, and those VPNs then
+  ask as before.
 - **The setup pages have the apps' look**, dark and light: purple in place of green.
 - **Three small icons can be seen in the Mac app's dark look**: the one that copies an add-on's password, the one that
   lists a provider's servers again, and the arrow back from a device's 24-hour report. They were dark purple on dark

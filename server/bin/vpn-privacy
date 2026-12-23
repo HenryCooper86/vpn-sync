@@ -77,9 +77,52 @@ adguard_private() {
 		"${AGH_DIR:-/opt/AdGuardHome}/AdGuardHome.yaml" 2>/dev/null
 }
 leaving=0
-adguard_up() { [[ $leaving == 0 ]] && adguard && systemctl is-active --quiet AdGuardHome.service && systemctl is-active --quiet vpnsync-adguard-dnat.service; }
+agh_state() { systemctl is-active "$1" 2>/dev/null || true; }
+# (one that starts again after a crash, or that this server's start hasn't come to yet, isn't stopped: going back and forth
+# would restart the add-ons each time)
+adguard_up() {
+	[[ $leaving == 0 ]] && adguard || return 1
+	case "$(agh_state AdGuardHome.service)" in
+		active) ;;
+		activating|reloading) led ;;
+		*) [[ "$(systemctl is-system-running 2>/dev/null || true)" =~ ^(initializing|starting)$ ]] && led; return ;;
+	esac && [[ "$(agh_state vpnsync-adguard-dnat.service)" == active ]]
+}
+led() { grep -qs 'chain dns_own' "$RULES"; }          # names are led somewhere now
 dns_ours() { [[ $dns == on ]] && ! adguard; }
-leads() { dns_ours || adguard_up; }          # whether names are led to an address of ours: our resolver's, or AdGuard Home's
+# whether names are led to an address of ours: our resolver's, or AdGuard Home's (asked once a run)
+leading=""
+leads() {
+	if [[ -z "$leading" || "$leading" != *"$dns$leaving" ]]; then
+		if dns_ours || { adguard_up && agh_ready; }; then leading="yes $dns$leaving"; else leading="no $dns$leaving"; fi
+	fi
+	[[ $leading == yes* ]]
+}
+# whether AdGuard Home can take the names of the VPNs that are programs too. They all ask from this server's own addresses,
+# and it answers 20 questions a second from one network unless told otherwise; it may also be set to answer some
+# addresses only; and it has no IPv6 address for a server whose own DNS servers are all IPv6
+agh_unlimited() { grep -qsE '^  ratelimit: 0[[:space:]]*$' "${AGH_DIR:-/opt/AdGuardHome}/AdGuardHome.yaml"; }
+agh_ready() {
+	local ip u p port rc=0 tried="$ADDON_DIR/adguard/tried" did="$ADDON_DIR/adguard/names" login="$ADDON_DIR/adguard/login"; ip=$(vpn_ip)
+	grep -qsE '^[[:space:]]*nameserver[[:space:]]+[0-9]+\.' /etc/resolv.conf || return 1
+	if ! agh_unlimited; then
+		# (only the limit it comes with, with the password from its installation, and once: one its owner sets stays)
+		[[ -f "$login" && ! -f "$tried" ]] && grep -qsE '^  ratelimit: 20[[:space:]]*$' "${AGH_DIR:-/opt/AdGuardHome}/AdGuardHome.yaml" || return 1
+		read -r u p < "$login" || return 1
+		port=$(cat "$ADDON_DIR/adguard/web-port" 2>/dev/null || echo 80)
+		printf 'user = "%s:%s"\n' "$u" "$p" | curl -fsS -m 10 -K - -H 'Content-Type: application/json' -d '{"ratelimit":0}' "http://$ip:$port/control/dns_config" >/dev/null 2>&1 || rc=$?
+		[[ $rc -ne 0 && $rc -ne 22 ]] || touch "$tried"          # (22: it said no, as to another password. Not reached: again later)
+		[[ $rc -eq 0 ]] || return 1
+		agh_unlimited || return 1
+	fi
+	# (asked again only when its settings have changed, and not while it starts)
+	if [[ "$(cat "$did" 2>/dev/null)" == "$ip" ]]; then
+		[[ "${AGH_DIR:-/opt/AdGuardHome}/AdGuardHome.yaml" -nt "$did" && "$(agh_state AdGuardHome.service)" == active ]] || return 0
+	fi
+	py ask "$ip" "$ip" 127.0.0.1 "$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')" || { rm -f "$did"; return 1; }
+	echo "$ip" > "$did"
+}
+programs() { [[ -f "$XRAY_CONF" ]] || compgen -G "$ADDON_DIR/{hysteria2,shadowsocks,tuic}/config.json" >/dev/null; }
 
 # ---- packages, only when a switch needs one
 pkg() { # pkg COMMAND PACKAGE
@@ -167,7 +210,7 @@ rules_text() {
 	local d=off
 	! leads || d=on
 	if [[ $apart == on && $same == on && -x "$SBIN/vpn-usage" ]]; then "$SBIN/vpn-usage" addresses 2>/dev/null || true; fi \
-		| py rules "apart=$apart" "same=$same" "internals=$internals" "dns=$d" "dns4=$(vpn_ip)" "dns6=$(! dns_ours || py ip6)" "nobody=$(id -u nobody)"
+		| py rules "apart=$apart" "same=$same" "internals=$internals" "dns=$d" "dns4=$(vpn_ip)" "dns6=$(! dns_ours || py ip6)" "own6=$(! dns_ours || ip -6 -o addr show dev lo 2>/dev/null | grep -o '::1/128' || true)" "nobody=$(id -u nobody)"
 }
 fw_up() { # the table as it should be, now and from the next start on
 	local text; text=$(rules_text)
@@ -210,23 +253,31 @@ MaxFileSec=6h"
 	if [[ -d "${RSYSLOG%/*}" && ! -f "$RSYSLOG" ]]; then
 		printf '%s\n' '# vpn-privacy: these are in the journal only, which is kept for less long' \
 			':programname, startswith, "openvpn" stop' ':programname, isequal, "xray" stop' ':programname, isequal, "sing-box" stop' ':programname, startswith, "amneziawg" stop' > "$RSYSLOG"
-		systemctl try-restart rsyslog.service >/dev/null 2>&1 || true
-		logs_scrub
+		if systemctl is-active --quiet rsyslog.service; then
+			systemctl stop rsyslog.service >/dev/null 2>&1 || true
+			logs_scrub || true
+			systemctl restart rsyslog.service >/dev/null 2>&1 || true          # (also when its socket has started it since)
+		else logs_scrub || true; fi
 	fi
 }
-logs_scrub() { # the VPNs' lines that are in the text files already, the older ones too (rsyslog adds at the end, so it goes on)
-	local f t re='^([^ ]+ +){2,4}(openvpn[^ :]*|xray|sing-box|amneziawg[^ :]*)(\[[0-9]+\])?: '
-	t=$(mktemp)
+logs_scrub() { # the VPNs' lines that are in the text files already, the older ones too. A file is replaced only by a whole new one
+	local f t n bad=0 re='^([0-9]{4}-[^ ]+|[A-Z][a-z]{2} +[0-9]+ [^ ]+) [^ ]+ (openvpn[^ :]*|xray|sing-box|amneziawg[^ :]*)(\[[0-9]+\])?: '
 	for f in /var/log/syslog /var/log/messages /var/log/daemon.log /var/log/{syslog,messages,daemon.log}[.-]*; do
 		[[ -f "$f" && ! -L "$f" ]] || continue
+		t=$(mktemp "${f%/*}/.vpn-sync-XXXXXX") || { bad=1; break; }
 		case "$f" in
-			*.gz) [[ "$(zcat -- "$f" 2>/dev/null | grep -acE "$re" || true)" != 0 ]] || continue; zcat -- "$f" | { grep -avE "$re" || true; } | gzip > "$t" ;;
-			*.xz|*.zst|*.bz2) continue ;;
-			*) grep -qaE "$re" "$f" || continue; grep -avE "$re" "$f" > "$t" || true ;;
+			*.gz) [[ "$(zcat -- "$f" 2>/dev/null | grep -acE "$re" || true)" != 0 ]] || { rm -f "$t"; continue; }
+				if zcat -- "$f" | { grep -avE "$re" || [[ $? -eq 1 ]]; } | gzip > "$t"; then n=0; else n=1; fi ;;
+			*.xz|*.zst|*.bz2) rm -f "$t"; continue ;;
+			*) grep -qaE "$re" "$f" || { rm -f "$t"; continue; }
+				if grep -avE "$re" "$f" > "$t" || [[ $? -eq 1 ]]; then n=0; else n=1; fi ;;
 		esac
-		touch -r "$f" "$t.at"; cat "$t" > "$f"; touch -r "$t.at" "$f"
+		# (a full disk: the file stays as it is)
+		if [[ $n -ne 0 ]] || ! { chown --reference="$f" "$t" && chmod --reference="$f" "$t" && touch -r "$f" "$t"; }; then rm -f "$t"; bad=1; continue; fi
+		chcon --reference="$f" "$t" 2>/dev/null || true
+		mv -f "$t" "$f"
 	done
-	rm -f "$t" "$t.at"
+	[[ $bad -eq 0 ]] || echo "some of the VPNs' older lines are still in /var/log: there's no room to write those files again" >&2
 }
 logs_down() {
 	if [[ -f "$JOURNAL" ]]; then rm -f "$JOURNAL"; systemctl restart systemd-journald.service || true; fi
@@ -234,17 +285,20 @@ logs_down() {
 }
 
 # ---- all of it as the settings say
+# in a change that can still be refused nothing is deleted that can't be put back
+changing=0
+lenient=0          # 1: a resolver that was on already and can't be put up is no reason to refuse another switch (status says so)
 apply() {
 	local rc=0
 	# (the resolver runs before names are led to it, and they aren't any more before it stops)
 	# (one that can't be put up doesn't hold back the rules: devices stay apart, and names don't go past it)
-	if dns_ours; then dns_up || rc=1; fi
+	if dns_ours; then dns_up || [[ $lenient == 1 ]] || rc=1; fi
 	if leads; then addr_up; fi
 	if [[ $apart == on || $internals == on ]] || leads; then fw_up || return 1; else fw_down || return 1; fi
 	addons_dns
 	leads || addr_down
 	dns_ours || dns_down
-	if [[ $logs == on ]]; then logs_up || rc=1; else logs_down; fi
+	if [[ $logs == off ]]; then logs_down; elif [[ $rc -eq 0 || $changing == 0 ]]; then logs_up || rc=1; fi
 	return $rc
 }
 change() { # change KEY=VALUE...: all of them, or everything as it was
@@ -254,10 +308,11 @@ change() { # change KEY=VALUE...: all of them, or everything as it was
 	[[ -f "$OVPN_SERVER_CONF" || -f "$WG_CONF" ]] || [[ $apart$dns$internals == offoffoff ]] || die "there's no OpenVPN or WireGuard here"
 	trap '' PIPE HUP INT TERM          # (never left half way)
 	# (names are led to a provider only once it has answered; one that's in use already doesn't hold up another switch)
-	if ! why=$( { if dns_ours && [[ "$dns $provider" != "$asked" ]]; then dns_up && { dns_answers || { echo "$(label "$provider") doesn't answer this server over TLS (port 853)" >&2; false; }; }; fi && apply; } 2>&1 ); then
+	if ! why=$( { if dns_ours && [[ "$dns $provider" != "$asked" ]]; then dns_up && { dns_answers || { echo "$(label "$provider") doesn't answer this server over TLS (port 853)" >&2; false; }; }; fi && { [[ "$dns $provider" != "$asked" ]] || lenient=1; changing=1; apply; }; } 2>&1 ); then
 		put_back "$was"
 		die "${why##*$'\n'}; everything is as it was"
 	fi
+	[[ -z "$why" ]] || printf '%s\n' "$why" >&2
 	save
 }
 put_back() {
@@ -277,9 +332,13 @@ status() {
 	line apart "$apart" "$([[ $same == on ]] && echo same || echo all)" "$bad"
 	bad=-
 	if adguard; then
-		if ! adguard_up; then line dns off adguard "AdGuard Home isn't running"
-		elif adguard_private; then line dns on adguard "$fw"
-		else line dns off adguard -; fi
+		if ! adguard_up; then
+			# (its rules still lead WireGuard's and OpenVPN's names to it)
+			if [[ "$(agh_state vpnsync-adguard-dnat.service)" == active ]]; then line dns off adguard "AdGuard Home has stopped"
+			else line dns off adguard "AdGuard Home isn't running"; fi
+		elif ! adguard_private; then line dns off adguard -
+		elif led; then line dns on adguard "$fw"
+		else line dns on adguard "$(programs && echo "AdGuard Home doesn't take the names of Reality and the add-ons" || echo -)"; fi
 	else
 		if [[ $dns == on ]]; then
 			if ! systemctl is-active --quiet "$DNS_UNIT"; then bad="the resolver isn't running"

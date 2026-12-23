@@ -65,6 +65,8 @@ data class ServerPrivacy(val switches: Map<Key, Switch> = emptyMap()) {
     fun problem(k: Key): String? {
         val p = this[k].problem ?: return null
         if (p.endsWith(" doesn't answer")) return tr("%@ doesn't answer right now, so sites may not open.", p.removeSuffix(" doesn't answer"))
+        if (p == "AdGuard Home has stopped") return tr("AdGuard Home has stopped, so sites may not open.")
+        if (p.startsWith("AdGuard Home doesn't take the names")) return tr("AdGuard Home doesn't answer Reality and the add-ons here, so their site names leave in the clear.")
         if (p == "AdGuard Home isn't running") return tr("AdGuard Home isn't running, so site names leave in the clear.")
         if (p == "the resolver isn't running") return tr("The server's DNS resolver isn't running, so sites may not open.")
         if (p.startsWith("its rules aren't in the firewall")) return tr("Its firewall rules are missing; the server puts them back within a minute.")

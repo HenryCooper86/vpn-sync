@@ -299,6 +299,7 @@ agh_settings() {
 	trap '' INT TERM HUP          # (never left without either)
 	systemctl stop AdGuardHome.service
 	cat "$work/b/addons/adguard/AdGuardHome.yaml" > "$y"
+	rm -f "$s/tried" "$s/names"          # (vpn-privacy looks again whether every VPN's names can go to it)
 	[[ ! -f "$work/b/addons/adguard/login" ]] || install -m 600 "$work/b/addons/adguard/login" "$s/login"
 	[[ ! -f "$work/b/addons/adguard/web-port" ]] || { cat "$work/b/addons/adguard/web-port" > "$s/web-port"; chmod 600 "$s/web-port"; }
 	if systemctl start AdGuardHome.service && agh_answers "$ip"; then echo "AdGuard Home: restored"
