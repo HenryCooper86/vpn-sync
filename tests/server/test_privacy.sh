@@ -242,7 +242,8 @@ printf '2026-12-22T10:00:00+00:00 host systemd[1]: openvpn-server@server.service
 ok "  systemd's own lines stay" "$(grep -c 'openvpn-server@server.service: exited' $f)" 1
 ok "the VPNs' lines from before are out of the text files, also the packed ones" "$(grep -c old-line $f),$(grep -c other-line $f),$(zcat $f.2.gz | paste -sd,)" "0,1,2026-12-22T10:00:00+00:00 host cron[2]: other-line"
 (exit $r); ok "logs for 3 days" "$?,$(systemd-analyze cat-config systemd/journald.conf 2>/dev/null | grep -c '^MaxRetentionSec=3day'),$(systemctl is-active systemd-journald)" "0,1,active"
-systemctl start rsyslog 2>/dev/null; systemctl restart rsyslog; sleep 1; logger -t openvpn hidden-line; logger -t other shown-line; sleep 3
+systemctl start rsyslog 2>/dev/null; systemctl restart rsyslog; sleep 1; logger -t openvpn hidden-line; logger -t other shown-line
+for _ in $(seq 60); do ! grep -q shown-line $f || break; sleep 1; done; sleep 1
 ok "  the VPNs' lines aren't in the text files, the rest is" "$(grep -c hidden-line $f),$(grep -c shown-line $f),$(journalctl -t openvpn -o cat | grep -c hidden-line)" "0,1,1"
 for d in 0 31 x -1; do $P logs $d >/dev/null 2>&1; echo $?; done > o; ok "  not 0 or 31 days" "$(paste -sd, o)" "64,64,64,64"
 
