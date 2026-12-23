@@ -35,9 +35,9 @@ the install you have, or makes a new one, and puts every server and device in on
 |---|---|
 | **See** | Who's online, on which VPN, from which country, how fast, and how much data each device used, today, this month and by the hour. Trends: this month against the last, a calendar of every day, and when a limit is used up. How well the link holds up and which VPN is blocked where you are. Every server at once, and the best one to use now. A 24-hour report of connects, drops and why |
 | **Control** | Add and remove devices on every VPN at once, set data limits and a last day per device or person (apps such as Hiddify show the device what it has left, and each device has a page of its own with charts of what it used and a message from you), internet hours and a speed cap per device, pause a device, restart a VPN. A guest pass in one step, removed by itself later. New keys for a lost device |
-| **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes, or with a dynamic DNS name that follows it. One subscription address per device for the link VPNs, a one-time setup link, and profiles with Chinese sites direct |
+| **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes, or with a dynamic DNS name that follows it. One subscription address per device for the link VPNs, a one-time setup link, a VPN that turns itself on away from home (iPhone, iPad, Mac), and profiles with Chinese sites direct |
 | **Blocked networks** | Finds out which VPN your network blocks, and which one still works. Remembers what worked on each network. Adds VLESS + Reality (with XHTTP), AmneziaWG, Hysteria2 (with port hopping), Shadowsocks 2022 or TUIC |
-| **Server care** | CPU, memory and disk, with alerts, also sent by the server itself; servers watch each other. Updates its own tools, Xray and sing-box, and installs the system's security updates when you say so. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, fail2ban, security updates, a swap file for small servers. A security audit with safe hardening. `vpn-sync doctor` checks the whole setup |
+| **Server care** | CPU, memory and disk, with alerts, also sent by the server itself; servers watch each other. Updates its own tools, Xray and sing-box, and installs the system's security updates when you say so. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, fail2ban, security updates, a swap file for small servers. Privacy switches: devices kept apart, encrypted DNS, fewer logs. A security audit with safe hardening. **Am I Protected?** checks the device in your hands. `vpn-sync doctor` checks the whole setup |
 | **Cloud servers** | On AWS Lightsail, Hetzner Cloud, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud: create a server, start, stop, delete, snapshots, firewall ports and the monthly data allowance (where the provider has them), with a guard that pauses devices before it runs out, and a static IP on Lightsail |
 | **iPhone and iPad** | The same servers over SSH, with the Mac switched off. Shortcuts and Siri: who's online, the fastest server, a guest pass, pause a device, start or stop a server. On the iPad the servers sit in a sidebar beside the server's page |
 | **Android, Windows and Linux** | The iPhone app's features on an Android phone or tablet and on a Windows or Linux computer. Servers come from the Mac's export, from a key and address typed in, or from the computer's own `vpn-sync` command; the app can export them for another device |
@@ -106,7 +106,7 @@ Windows and Linux.
 </p>
 
 <details>
-<summary><b>More screenshots</b>: guest pass, all servers, security audit, menu bar, add-ons, ports, check, activity, people, the 24-hour report</summary>
+<summary><b>More screenshots</b>: guest pass, all servers, privacy, menu bar, add-ons, ports, check, activity, people, the 24-hour report</summary>
 <br>
 <table>
   <tr>
@@ -118,12 +118,20 @@ Windows and Linux.
     <td align="center"><b>All servers</b>: each one at a glance, and the best one now</td>
   </tr>
   <tr>
-    <td><img src="docs/images/mac-audit.png" alt="Security Audit"></td>
+    <td><img src="docs/images/mac-privacy.png" alt="Privacy & Protection"></td>
     <td><img src="docs/images/mac-menubar.png" alt="Menu bar"></td>
   </tr>
   <tr>
-    <td align="center"><b>Security audit</b>: what to fix, and safe hardening</td>
+    <td align="center"><b>Privacy &amp; Protection</b>: four switches, and the security audit</td>
     <td align="center"><b>Menu bar</b>: every server at a glance</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/mac-auto.png" alt="Connect Automatically"></td>
+    <td><img src="docs/images/mac-protected.png" alt="Am I Protected?"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Connect Automatically</b>: a device's VPN that turns itself on</td>
+    <td align="center"><b>Am I Protected?</b> what the internet sees of this Mac, and what leaks</td>
   </tr>
   <tr>
     <td><img src="docs/images/mac-addons.png" alt="Add a VPN or service"></td>

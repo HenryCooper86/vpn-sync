@@ -204,6 +204,12 @@ The web root keeps files under the SHA-256 of each token, not the token, and no 
   HMAC-SHA256, the key from your passphrase with PBKDF2), and can do it every hour by itself.
 - **Dynamic DNS** (DuckDNS, Cloudflare), **IPv6**, a **second SSH port**, a **security audit** (`vpn-audit`,
   `--harden`) and **servers watching each other** are each one tool on the server.
+- **Privacy** (`vpn-privacy`): firewall rules that keep devices apart and block the cloud's metadata address, a DNS
+  forwarder over TLS, and how long the system's logs are kept. Each is its own switch and can be taken back.
+- **Connect Automatically:** `vpn-sub invite --auto` makes a setup page with a configuration profile for WireGuard's app,
+  with the on-demand rules in it (`lib/subauto.py`). Nothing on the server decides when a device connects.
+- **Am I Protected?** runs in the app alone, on the device: it asks two public services for the address they see, and
+  looks up which interface the DNS servers are reached by.
 - **Cloud providers:** the apps ask Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud or Huawei Cloud for a server's address, its data
   allowance, its firewall, and can create, stop and start servers. VPN Sync only removes firewall rules it added.
 

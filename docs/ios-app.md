@@ -27,7 +27,7 @@ the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
     Shadowsocks 2022, TUIC: `vpn-export-profiles` puts them in Links/<add-on>/) show as QR
     codes and can be copied.
   - Server care card (`Views/ServerCareViews.swift`, `Model/ServerCare.swift`), over the app's own SSH; older tools say
-    so (`toolsTooOld`). Security audit: `vpn-audit`, read by `SecurityAudit`/`AuditFinding` in shared/, **Apply Safe Hardening**
+    so (`toolsTooOld`). Privacy: `vpn-privacy`, read by `ServerPrivacy` in shared/ (Views/PrivacyViews.swift). Security audit: `vpn-audit`, read by `SecurityAudit`/`AuditFinding` in shared/, **Apply Safe Hardening**
     is `vpn-audit --harden` behind a confirmation. Server alerts: `vpn-notify status|set|test|off|heartbeat`; the settings are
     JSON on stdin (`AlertsSetup`), never in a command line, never kept or shown again. Dynamic DNS: `vpn-ddns status|set|off`,
     the token on stdin. Backup: `vpn-backup create` sealed on the phone (`BackupSeal`, CommonCrypto + Compression, no
@@ -42,7 +42,7 @@ the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
   - Device sheet: its connection on each VPN (the server port, its own address and port, its VPN
     address), Pause/Resume Internet, Set/Edit/Remove Usage Limit, its last day, profiles (WireGuard QR
     full screen; share or save the `.conf`, `.ovpn` and links),
-    its subscription address (`vpn-sub`; turned on from the Mac) and one-time setup link, its own page (open, copy, share), its label,
+    its subscription address (`vpn-sub`; turned on from the Mac) and one-time setup link, **Connect Automatically…** (`vpn-sub invite --auto`; Views/AutoConnectViews.swift), its own page (open, copy, share), its label,
     person, speed cap and internet hours, Replace Keys (`vpn-rekey`), Remove Device (confirm).
   - Traffic: speed chart (download above, upload below), today's VPN data, server traffic per
     day (vnstat), data per device this month (server-side counts).
@@ -51,6 +51,8 @@ the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
   - Trends (on Traffic, and on a device's page for that device): this month against the last one, a calendar of days,
     a usual week, each month.
   - Message… (the server's **…** menu, with subscriptions on): a text and a contact on every device's page.
+  - **Am I Protected?** (the shield above the servers; Views/ProtectionViews.swift, shared/Protection.swift and
+    shared/ProtectionCheck.swift): this iPhone's address, DNS and IPv6, and what to do about a leak.
   - Guest Pass (the server's **…** menu: a device with a last day, an optional data cap and a one-time setup link;
     the WireGuard QR code without subscriptions) and Lost Device — Revoke & Re-issue… (the device's menu).
   - The servers list also shows the total speed, how long each server takes to answer and a "Best right now"

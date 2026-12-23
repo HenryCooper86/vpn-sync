@@ -86,6 +86,20 @@ devices online, speed, CPU and memory, data allowance, and which ports answer fr
   a start brings everything back. It saves no money: see [Limits](#limits-worth-knowing). `vpn-sync idle` does the
   same from a terminal or a timer: see [Idle auto-stop on the command line](#idle-auto-stop-on-the-command-line).
 
+### Am I protected?
+
+**Tools → Am I Protected?** on the Mac, and the shield at the top of the iPhone's and the other apps' list of servers,
+look at the device you hold and give one answer:
+
+- **Your address:** two public services (1.1.1.1 and checkip.amazonaws.com) say which address they see. It should be one of
+  your servers'.
+- **Site names:** the DNS servers this device asks should be reached through the VPN. If one is your router, the network
+  you are on can see which sites you open.
+- **Around the VPN:** IPv6 that leaves by another way, or a VPN app that only sets a proxy, which some programs don't use.
+
+For a leak, **Fix** lists what to do. The services get a plain request, with nothing in it about you or your servers. The
+check looks at how the device is set up now; it can't tell what a browser with a DNS setting of its own does.
+
 ## Control
 
 - **Devices:** add or remove one or many, on every VPN at once. Names are checked first.
@@ -140,7 +154,7 @@ and iPad in the server's **…** menu, and Siri and Shortcuts have **Create Gues
   pauses there). The device is named `guest-1`, `guest-2` and so on.
 - It gives a one-time setup link with its QR code, which works for 24 hours. Without subscriptions it shows the
   WireGuard QR code instead.
-- **Remove guests by themselves** (**Tools → Security Audit…**, or `vpn-sync guest-cleanup <server>
+- **Remove guests by themselves** (**Tools → Privacy & Protection… → Security**, or `vpn-sync guest-cleanup <server>
   status|off|DAYS`): a guest is removed some days after its last day (3, 7 or 30 in the app). It is off by
   default. Only devices made as a Guest Pass are ever removed, never one you named `guest-…` yourself. To mark a
   device you made by hand, run `vpn-sync guest <server> <device>`; `--clear` takes the mark off.
@@ -151,9 +165,33 @@ and iPad in the server's **…** menu, and Siri and Shortcuts have **Create Gues
   and QR codes are, and gives the setup link when subscriptions are on. If a step fails it says what was done and the
   commands to finish by hand; nothing is undone. `--json` prints it as one document.
 
+### Privacy
+
+**Privacy & Protection…** (**Tools** on the Mac; **Privacy** under **Server care** on the iPhone; **Privacy &
+Protection** under **Server care** in the other apps; or `vpn-sync privacy <server>`) has four switches for a server.
+Each works on its own, takes a few seconds, and leaves devices connected with the profiles they have.
+
+- **Keep devices apart:** without it, devices on the VPN can reach each other, also from one VPN to another. With it a
+  guest's phone can't open your computer's shared folders. **Allow it between one person's devices** (on by default)
+  leaves out devices that have the same [person](#control). `vpn-sync privacy <server> apart on|off
+  [--same-person on|off]`.
+- **Encrypted DNS:** the server looks names up for its devices, over TLS, at Quad9, Cloudflare, Mullvad or AliDNS (the
+  one that works inside China), whatever DNS server a profile names. The server's own network and its provider then
+  don't see which sites are asked for. The DNS provider you choose does. If AdGuard Home is installed, it does the
+  looking up, and its panel sets where it asks. `vpn-sync privacy <server> dns quad9|cloudflare|mullvad|alidns|off`.
+- **Keep fewer logs:** the system's logs on the server, which say when devices connected and from where, are deleted
+  after 1 to 30 days; what is older goes at once and can't be brought back. What VPN Sync keeps itself, the data used and
+  the connection report, stays as it is. `vpn-sync privacy <server> logs DAYS|off`.
+- **Hide the server's internals:** cloud providers answer questions about a server at an address that only the server
+  can reach, sometimes with keys in the answer. Devices on the VPN could ask there too; with this they can't.
+  `vpn-sync privacy <server> internals on|off`.
+
+A server that is set up with these tools has the first and the last from the start. One that was there before changes only
+when you turn a switch on. `vpn-sync privacy <server> off` turns all four off. A backup has them in it.
+
 ### Security audit
 
-**Security Audit…** (**Tools**, or `vpn-sync audit <server>`) checks SSH password and root logins, fail2ban,
+**Security** (the second tab of **Tools → Privacy & Protection…**, or `vpn-sync audit <server>`) checks SSH password and root logins, fail2ban,
 automatic updates, who can read the VPN keys and secrets, how old the keys are, and which TCP ports are open to the
 internet. It changes nothing by itself.
 
@@ -301,6 +339,14 @@ without sending anything. Apps that read Clash profiles also get Chinese sites g
   says so when it was opened inside WeChat, QQ, DingTalk, Line, Facebook, Instagram or Telegram, whose browsers
   can't hand a profile to the VPN app. **Add it to Hiddify** puts the subscription into Hiddify in one press,
   when it's on that device. Which app each system uses: [the apps page](https://vpnsync.bionicloud.net/apps/).
+- **Connect Automatically…** (in a device's **…** menu on the Mac; with the setup link in the other apps) makes such a
+  page for a device whose VPN is to turn itself on: **Away from home** (on mobile data and every Wi-Fi but the ones
+  you name), **Always**, or **Mobile data only**. It takes three steps: get the free WireGuard app, download the
+  profile, allow it in Settings (then open WireGuard once). For iPhone, iPad and Mac; on a Mac, Ethernet counts as away.
+  On Android the page shows how to turn on Always-on VPN, which has no list of trusted Wi-Fi. A Wi-Fi is known by its
+  name alone, so anyone can give theirs the same one: don't trust a common name like "Free WiFi". To change
+  something, send a new link: its profile takes the earlier one's place. `vpn-sync sub <server> invite DEVICE --auto
+  away|always|mobile [--trust WIFI]...`.
 - **Routing preset** (in the subscription's settings, or `vpn-sync sub <server> routing
   china-direct|global|streaming|status`): **China Direct** (as before), **Global VPN** or **Streaming & AI**.
   Domains that should always go direct are kept with `vpn-sync sub <server> bypass list|add DOMAIN|remove
@@ -927,7 +973,8 @@ an entry runs, and after it has run, the command as it was typed for you, so the
 Ctrl-C stops a command and returns to the menu. The menus are in English or Chinese, whichever the app is in
 (`vpn-sync prefs language`); `/` finds an entry by its name in either. What commands print is English.
 
-**Tools menu in the app:** **Check Setup…** (`vpn-sync doctor`, with a mark on each line), **Security Audit…**,
+**Tools menu in the app:** **Check Setup…** (`vpn-sync doctor`, with a mark on each line), **Am I Protected?**,
+**Privacy & Protection…**,
 **Check** (⇧⌘R), **All Servers Overview…** (⇧⌘A), **Create Cloud Server…**, **Multi-Server Links…**,
 **Sync All Servers**, **Check All Servers**, **Command History…**, **Move or Restore Server…**,
 **Open Menus in Terminal**, **Command Reference…** (what `vpn-sync help` says, with a field to find a word) and
@@ -954,11 +1001,14 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | Start, stop, restart a VPN or an add-on's service | the VPN's menu; **Power** | *server* → Services | `vpn-sync service` |
 | Add-ons | **+** next to the VPNs | *server* → Add-ons | `vpn-sync addon` |
 | Subscription address, setup link, one address for several servers | **Subscription Address…** | *device* → Its address, Add it to an address on another server… | `vpn-sync sub` |
+| A device's VPN that turns itself on | the device's **…** menu → **Connect Automatically…** | *device* → Connect automatically… | `sub invite --auto` |
+| Whether this Mac is protected | **Tools → Am I Protected?** | | |
 | Routing preset for a subscription | the subscription's settings | *server* → Subscription routing… | `sub routing`, `sub bypass` |
 | A device's own page; a message and a contact on all of them | **Subscription Address…** → Open, Copy Link, **Message…** | *device* → Its own page; *server* → Subscriptions | `sub page`, `sub notice`, `sub contact` |
-| A device for a visitor; removing guests by themselves | **Guest Pass…** in the devices' **…** menu; **Tools → Security Audit…** | *device* → A guest pass; *server* → New guest pass…, Guest pass auto-cleanup… | `guest-pass`, `guest`, `guest-cleanup` |
+| A device for a visitor; removing guests by themselves | **Guest Pass…** in the devices' **…** menu; **Tools → Privacy & Protection… → Security** | *device* → A guest pass; *server* → New guest pass…, Guest pass auto-cleanup… | `guest-pass`, `guest`, `guest-cleanup` |
 | The overage guard | **Traffic** → the data allowance card | *server* → Overage guard, Turn the overage guard on… | `vpn-sync guard` |
-| Security audit, safe hardening | **Tools → Security Audit…** | *server* → Security audit… | `vpn-sync audit`, `audit --harden` |
+| Devices apart, encrypted DNS, fewer logs, the provider's address hidden | **Tools → Privacy & Protection…** | *server* → Privacy | `vpn-sync privacy` |
+| Security audit, safe hardening | **Tools → Privacy & Protection… → Security** | *server* → Security audit… | `vpn-sync audit`, `audit --harden` |
 | Updates: tools, Xray, sing-box, all at once | Traffic tab → **Upkeep** | *server* → Updates | `vpn-sync update` |
 | Backups, restore | **Settings → Backups** | Backups; *server* → Backup | `backup`, `backups`, `restore` |
 | Backups by themselves | **Settings → Backups**: Back up, Also while VPN Sync is closed | Backups → By itself | `backups set --every`, `backups auto on` |

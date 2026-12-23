@@ -33,9 +33,9 @@
 |---|---|
 | **查看** | 谁在线、用哪种 VPN、来自哪个国家、速度多快，以及每台设备今天、本月和每小时用了多少流量。趋势：本月与上月对比、每日用量日历，以及限额大约哪天用完。连接质量如何，当前网络封锁了哪种 VPN。一次查看所有服务器，以及现在最好用的那台。24 小时报告：连接、掉线及原因 |
 | **控制** | 在所有 VPN 上一次添加或删除设备，为设备或人员设置流量限额和最后一天（Hiddify 等应用会让设备看到还剩多少，每台设备还有自己的页面，用图表显示用了多少，还能显示你写的消息），为设备设置上网时段和限速，暂停设备，重启 VPN。一步生成访客通行证，到期后自动删除。为丢失的设备换新密钥 |
-| **配置文件** | 每台设备的二维码和文件；服务器 IP 变化时由服务器自行重写，或使用随之变化的动态 DNS 域名。每台设备一个订阅地址，用于基于链接的 VPN；还有一次性设置链接，以及中国网站直连的配置 |
+| **配置文件** | 每台设备的二维码和文件；服务器 IP 变化时由服务器自行重写，或使用随之变化的动态 DNS 域名。每台设备一个订阅地址，用于基于链接的 VPN；还有一次性设置链接，iPhone、iPad 和 Mac 可以外出时自动连接，以及中国网站直连的配置 |
 | **被封锁的网络** | 查出你的网络封锁了哪种 VPN、哪种仍然可用。记住每个网络上哪些可用。可添加 VLESS + Reality（含 XHTTP）、AmneziaWG、Hysteria2（含端口跳跃）、Shadowsocks 2022 或 TUIC |
-| **服务器维护** | CPU、内存和磁盘状态及提醒，也可由服务器自行发送；服务器之间互相监视。更新自带的服务器工具、Xray 和 sing-box，并可随时安装系统的安全更新。定时加密备份，并可迁移到另一台服务器。一键附加组件：AdGuard Home、fail2ban、安全更新、适合小内存服务器的交换文件。安全审计及安全加固。`vpn-sync doctor` 检查整套配置 |
+| **服务器维护** | CPU、内存和磁盘状态及提醒，也可由服务器自行发送；服务器之间互相监视。更新自带的服务器工具、Xray 和 sing-box，并可随时安装系统的安全更新。定时加密备份，并可迁移到另一台服务器。一键附加组件：AdGuard Home、fail2ban、安全更新、适合小内存服务器的交换文件。隐私开关：隔离设备、加密 DNS、少留日志。安全审计及安全加固。“我受到保护了吗？”检查你手上的设备。`vpn-sync doctor` 检查整套配置 |
 | **云服务器** | 在 AWS Lightsail、Hetzner Cloud、DigitalOcean、Vultr、腾讯云、阿里云和华为云上：创建服务器、启动、停止、删除、快照、防火墙端口和每月流量额度（服务商提供时），额度用完前可自动暂停设备，在 Lightsail 上还有静态 IP |
 | **iPhone 和 iPad** | 通过 SSH 管理同样的服务器，Mac 可以关机。支持快捷指令和 Siri：谁在线、最快的服务器、访客通行证、暂停设备、启动或停止服务器。在 iPad 上，服务器列在侧边栏，旁边是服务器页面 |
 | **Android、Windows 和 Linux** | 在 Android 手机或平板、Windows 或 Linux 电脑上使用 iPhone 应用的功能。服务器可以来自 Mac 的导出文件、手动输入的地址和密钥，或电脑上已有的 `vpn-sync` 命令；应用也能把服务器导出到其他设备 |
@@ -103,7 +103,7 @@
 </p>
 
 <details>
-<summary><b>更多截图</b>：访客通行证、全部服务器、安全审计、菜单栏、附加组件、端口、检查、动态、人员、24 小时报告</summary>
+<summary><b>更多截图</b>：访客通行证、全部服务器、隐私与防护、菜单栏、附加组件、端口、检查、动态、人员、24 小时报告</summary>
 <br>
 <table>
   <tr>
@@ -115,12 +115,20 @@
     <td align="center"><b>全部服务器</b>：一览每台服务器，以及现在最好的那台</td>
   </tr>
   <tr>
-    <td><img src="docs/images/zh/mac-audit.png" alt="安全审计"></td>
+    <td><img src="docs/images/zh/mac-privacy.png" alt="隐私与防护"></td>
     <td><img src="docs/images/zh/mac-menubar.png" alt="菜单栏"></td>
   </tr>
   <tr>
-    <td align="center"><b>安全审计</b>：需要修复什么，以及安全加固</td>
+    <td align="center"><b>隐私与防护</b>：四个开关，以及安全审计</td>
     <td align="center"><b>菜单栏</b>：一眼看清所有服务器</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/zh/mac-auto.png" alt="自动连接"></td>
+    <td><img src="docs/images/zh/mac-protected.png" alt="我受到保护了吗？"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>自动连接</b>：让设备的 VPN 自动开启</td>
+    <td align="center"><b>我受到保护了吗？</b>互联网看到的这台 Mac，以及有没有泄露</td>
   </tr>
   <tr>
     <td><img src="docs/images/zh/mac-addons.png" alt="添加 VPN 或服务"></td>
