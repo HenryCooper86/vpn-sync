@@ -29,6 +29,7 @@ struct ServersSplit: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var column: NavigationSplitViewColumn = .sidebar
     @State private var settings = false
+    @State private var protection = false
 
     private var current: String? { store.server(chosen) != nil ? chosen : nil }
 
@@ -46,12 +47,13 @@ struct ServersSplit: View {
             }
         }
         .sheet(isPresented: $settings) { SettingsView() }
-        .onChange(of: store.pendingImport) { _, d in if d != nil { settings = false } }     // the import sheet is next
+        .sheet(isPresented: $protection) { ProtectionSheet() }
+        .onChange(of: store.pendingImport) { _, d in if d != nil { settings = false; protection = false } }     // the import sheet is next
         .onChange(of: router.server, initial: true) { _, name in
             guard let name else { return }
             router.server = nil
             guard store.server(name) != nil else { return }
-            settings = false
+            settings = false; protection = false
             choose(name)
         }
         .onAppear { chosen = store.prefs.string(forKey: "chosenServer") ?? ""; openRequestedScreen() }
@@ -86,6 +88,10 @@ struct ServersSplit: View {
         .navigationBarTitleDisplayMode(Sample.chosen ? .inline : .automatic)      // the sample bar sits right below
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                Button { protection = true } label: { Image(systemName: "checkmark.shield") }
+                    .accessibilityLabel("Am I Protected?")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button { settings = true } label: { Image(systemName: "gearshape") }
                     .accessibilityLabel("Settings")
                     .keyboardShortcut(",", modifiers: .command)
@@ -100,6 +106,7 @@ struct ServersSplit: View {
         #if DEBUG
         let s = UserDefaults.standard.string(forKey: "screen")
         if s == "settings" { settings = true }
+        if s == "protected" { protection = true }
         if let s, store.server(s) != nil { choose(s) }
         #endif
     }

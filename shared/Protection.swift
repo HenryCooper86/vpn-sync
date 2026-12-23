@@ -2,6 +2,9 @@
 // and IPv6; does each DNS server lie on the VPN's side; is the VPN a tunnel, or a proxy that some programs use and others
 // don't. The asking is in ProtectionCheck.swift; here is what it means.
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 
 struct Protection: Equatable {
     /// How traffic leaves: through a VPN's interface, a proxy set in the system, or neither.
@@ -49,8 +52,8 @@ struct Protection: Equatable {
     static let thisDevice = String(localized: "this Mac")
     static let deviceTitle = String(localized: "This Mac")
     #else
-    static let thisDevice = String(localized: "this iPhone")
-    static let deviceTitle = String(localized: "This iPhone")
+    static let thisDevice = UIDevice.current.userInterfaceIdiom == .pad ? String(localized: "this iPad") : String(localized: "this iPhone")
+    static let deviceTitle = UIDevice.current.userInterfaceIdiom == .pad ? String(localized: "This iPad") : String(localized: "This iPhone")
     #endif
 
     /// An address as one spelling, so that two can be compared.

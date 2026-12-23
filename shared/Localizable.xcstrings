@@ -23693,6 +23693,16 @@
         }
       }
     },
+    "This iPad": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPad"
+          }
+        }
+      }
+    },
     "This iPhone": {
       "localizations": {
         "zh-Hans": {
@@ -28244,6 +28254,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这台设备"
+          }
+        }
+      }
+    },
+    "this iPad": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPad"
           }
         }
       }
