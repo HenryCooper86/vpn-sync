@@ -88,8 +88,8 @@ devices online, speed, CPU and memory, data allowance, and which ports answer fr
 
 ### Am I protected?
 
-**Tools → Am I Protected?** on the Mac, and the shield at the top of the iPhone's and the other apps' list of servers,
-look at the device you hold and give one answer:
+**Tools → Am I Protected?** on the Mac, the shield at the top of the iPhone's list of servers, and **Am I Protected?**
+above the servers in the other apps look at the device you hold and give one answer:
 
 - **Your address:** two public services (1.1.1.1 and checkip.amazonaws.com) say which address they see. It should be one of
   your servers'.

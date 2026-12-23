@@ -19,6 +19,8 @@ The iPhone app's set, screen for screen:
     hours, Replace Keys, Lost Device — Revoke & Re-issue, Remove.
   - Traffic: speed chart, today and this month, Other, link quality, by hour, by day, per device, Trends, Share CSV.
   - Activity: events while the app is open, and the 24-hour (3-day, 7-day) report.
+  - **Am I Protected?** (above the servers): this device's address, DNS and IPv6, and what to do about a leak
+    (`model/Protection.kt`, `probe/ProtectionCheck.kt`, and a `DeviceNet` for each platform).
   - **Server care** (a card under Upkeep): Privacy & Protection (the four switches of `vpn-privacy`, and as its second tab the security audit: `vpn-audit`, each check ok, warning or problem, and
     **Apply Safe Hardening** behind a question, `vpn-audit --harden`); the server's own alerts (`vpn-notify`: ntfy,
     Telegram or a webhook, their language, a test, off, and a heartbeat); dynamic DNS (`vpn-ddns`: DuckDNS or

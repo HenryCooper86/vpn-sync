@@ -48,6 +48,8 @@ class AndroidPlatform(context: Context, val bridge: ActivityBridge = ActivityBri
         File(app.cacheDir, SHARE_DIR).deleteRecursively()
     }
 
+    override val deviceNet: local.vpnsync.probe.DeviceNet = AndroidDeviceNet(app)
+
     override val systemIsChinese: Boolean get() = app.resources.configuration.locales[0].language == "zh"
 
     /** The Update button: Android's package installer takes the APK (AndroidUpdate.kt). */

@@ -99,6 +99,8 @@ class DesktopPlatform(
 
     override suspend fun networkName(): String = DesktopNetwork.name(os)
 
+    override val deviceNet: local.vpnsync.probe.DeviceNet = DesktopDeviceNet(os, env)
+
     /** Web pages and other apps' links; never a file. */
     override fun openUrl(url: String) {
         val uri = try { URI(url) } catch (_: Exception) { return }

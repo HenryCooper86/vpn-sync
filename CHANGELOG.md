@@ -16,7 +16,7 @@
   --auto away --trust Home` makes the link too.
 - **Am I Protected?**: one answer about the device in your hands. It says which address websites see, whether site
   names are looked up inside the VPN, and whether IPv6 goes around it; for a leak it says what to do. In **Tools** on the
-  Mac, and behind the shield on the iPhone and in the other apps.
+  Mac, behind the shield on the iPhone, and above the servers in the other apps.
 - **The setup pages have the apps' look**, dark and light: purple in place of green.
 - **Three small icons can be seen in the Mac app's dark look**: the one that copies an add-on's password, the one that
   lists a provider's servers again, and the arrow back from a device's 24-hour report. They were dark purple on dark
