@@ -134,7 +134,7 @@ object DemoAnswers {
             val device = f.getOrNull(1) ?: ""
             when (f.firstOrNull()) {
                 "invite" -> {
-                    val hours = swiftDouble(f.last()) ?: 24.0
+                    val hours = f.getOrNull(f.indexOf("--hours") + 1)?.let { swiftDouble(it) } ?: 24.0
                     invites.getOrPut(name) { mutableMapOf() }[device] = now.plusSeconds(hours * 3600)
                     lines = listOf(DemoData.setupLink(device, name))
                 }

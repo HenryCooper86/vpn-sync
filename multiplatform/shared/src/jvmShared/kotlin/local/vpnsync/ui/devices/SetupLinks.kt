@@ -183,6 +183,12 @@ class DeviceSetupLink {
         address = a
     }
 
+    /** A link made elsewhere (Connect Automatically) took the place of this one. */
+    suspend fun replaced(device: String, server: String, store: Store) {
+        address = null
+        load(device, server, store)
+    }
+
     suspend fun takeBack(device: String, server: String, store: Store) = work {
         store.newTool(server, "vpn-sub", "uninvite", shellQuoted(device), timeout = 60)
         address = null
@@ -200,10 +206,17 @@ class DeviceSetupLink {
 internal fun span(h: Int): String =
     if (h < 48) (if (h == 1) tr("1 hour") else tr("%lld hours", h)) else tr("%lld days", h / 24)
 
-/** Nothing while subscriptions are off: the subscription section above says so. */
+/**
+ * Nothing while subscriptions are off: the subscription section above says so. [onAuto] (null for a device that can't):
+ * Connect Automatically…, which stands here either way, since its own sheet says what it needs.
+ */
 @Composable
-internal fun SetupLinkSection(store: Store, setup: DeviceSetupLink, sub: DeviceSubscription, server: String, device: String, title: String) {
-    if (sub.state?.on != true || !(setup.known || setup.note != null)) return
+internal fun SetupLinkSection(store: Store, setup: DeviceSetupLink, sub: DeviceSubscription, server: String, device: String, title: String, onAuto: (() -> Unit)? = null) {
+    val auto: (@Composable () -> Unit)? = onAuto?.let { { ActionRow(tr("Connect Automatically…"), "wifi", onClick = it) } }
+    if (sub.state?.on != true || !(setup.known || setup.note != null)) {
+        if (auto != null) FormSection { row(auto) }
+        return
+    }
     val sheets = LocalSheets.current
     var hours by remember { mutableIntStateOf(24) }
     val a = setup.address
@@ -246,6 +259,7 @@ internal fun SetupLinkSection(store: Store, setup: DeviceSetupLink, sub: DeviceS
                 }
             }
         }
+        auto?.let { row(it) }
         if (setup.working) row { ProgressRow(tr("One moment…")) }
         setup.note?.let { n -> row { NoteRow(n) } }
     }
