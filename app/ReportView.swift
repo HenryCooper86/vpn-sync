@@ -106,7 +106,7 @@ struct ReportSheet: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             if selected != nil && target.device == nil {
                 Button { selected = nil } label: { LucideIcon("chevron-right", size: 14).rotationEffect(.degrees(180)) }
-                    .buttonStyle(.borderless).accessibilityLabel("All devices")
+                    .buttonStyle(.borderless).iconInk().accessibilityLabel("All devices")
             }
             VStack(alignment: .leading, spacing: 2) {
                 DeviceTitle(name: selected ?? target.server, label: selected.flatMap { m.deviceLabel($0, server: target.server) }, size: 22, weight: .bold)

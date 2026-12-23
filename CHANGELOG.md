@@ -1,5 +1,11 @@
 # Release notes
 
+## Not released yet
+
+- **Three small icons can be seen in the Mac app's dark look**: the one that copies an add-on's password, the one that
+  lists a provider's servers again, and the arrow back from a device's 24-hour report. They were dark purple on dark
+  purple, as the drop-down menus were.
+
 ## 1.16.4 (23 December 2026)
 
 - **The 512 MB plans of DigitalOcean and Vultr** are in **Create Cloud Server…** on the Mac: $4 and $3.50 a month.
