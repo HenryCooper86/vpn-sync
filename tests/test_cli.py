@@ -5740,6 +5740,7 @@ class Taken(CLI_):
         '"server", "hostkey", "--port", info.port': ["--host", "203.0.113.5"], '"server", "hostkey", "--port", port': ["--host", "203.0.113.5"],
         'adding ? "--add" : "--remove", names.joined(separator: ",")': ["tokyo"], '"--ip", ip': ["tokyo"],
         '"addon", server, "hop", "hysteria2"': ["on", "20000-30000"], '"ssh-port", server': ["status"],
+        '"sub", server': ["invite", "tv", "--auto", "away", "--trust", "Home"],
         '"person", s, "expire", name': ["2027-01-31"], '"expire", s, name': ["never"],
     }
     # What stands for a value the app works out.
@@ -5845,6 +5846,8 @@ class MacApp(unittest.TestCase):
         "--once": (r'\["watch"', "the Live view"),
         "--open": (r"activateFileViewerSelecting|NSWorkspace\.shared\.open", "Show in Finder"),
         "--qr": (r"qrCodeGenerator", "the QR code of each device"),
+        "--same-person": (r"ServerPrivacy\.command\(.*samePerson: samePerson\)", "Allow it between one person's devices, in Privacy & Protection (the words are shared/ServerPrivacy.swift's)"),
+        "--auto": (r"AutoConnect\.arguments\(", "Connect Automatically… in a device's menu (the words are shared/AutoConnect.swift's)"), "--trust": (r"AutoConnect\.arguments\(", "Connect Automatically… → Add Wi-Fi"),
         "--copy": (r"NSPasteboard", "Copy on each link"),
         "--folder": (r"plan\.folder", "Settings → Backups"), "--keep": (r"plan\.keep", "Settings → Backups"),
         "--every": (r"plan\.every", "Settings → Backups"), "--skip": (r"plan\.skipped", "Settings → Backups"), "--include": (r"plan\.skipped", "Settings → Backups"),
