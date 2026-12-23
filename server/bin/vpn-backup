@@ -19,7 +19,7 @@
 #   vpn-backup present                what's set up here: openvpn wireguard reality and add-on ids
 # In it: OpenVPN's certificates and settings, WireGuard's peers, the devices' profiles, Reality, the sing-box
 # add-ons and AmneziaWG with their users, AdGuard Home's settings, the alerts with the servers watched and the
-# heartbeat, dynamic DNS with its token, whether IPv6 was on, whether the sing-box add-ons' data is counted, and the
+# heartbeat, dynamic DNS with its token, whether IPv6 was on, the privacy switches, whether the sing-box add-ons' data is counted, and the
 # usage, limits, last days, hours, speed caps, pauses, labels and whose device is whose.
 # Not in it: subscriptions (their addresses have the server's in them), custom add-ons, the 24-hour report,
 # AdGuard Home's statistics and query log.
@@ -169,6 +169,7 @@ for n, v in sorted(w.items() if isinstance(w, dict) else []):
 		[[ ! -f "$d/alerts/heartbeat.json" ]] || echo "heartbeat"
 		echo "guests known"          # (who is a guest is in it when anyone is; a backup without this line doesn't say)
 		! ipv6_on || echo "ipv6 on"
+		! p=$("$SBIN/vpn-privacy" settings 2>/dev/null) || echo "privacy $p"
 		[[ ! -d "$d/ddns" ]] || echo "ddns $(awk -F= '$1=="provider" {print $2; exit}' "$d/ddns/conf") $(ddns_name)"
 		[[ ! -f "$COUNT_ON" ]] || echo "count on"
 		{ ovpn_certs; wg_peers; } | sort -u | sed 's/^/device /'
@@ -597,6 +598,12 @@ d = json.load(open(sys.argv[1])); d["label"] = sys.argv[2] or d.get("label", "")
 			echo "! IPv6 was on in the backup, and isn't here: $(grep '^vpn-ipv6: ' <<< "$out" | tail -n 1 | cut -c11-200). Turn it on again later (vpn-sync ipv6)"
 		fi
 	fi
+	# what devices reach and what is kept about them, as it was there (a backup by tools before 1.17.0 doesn't say:
+	# those devices reached each other, so they do here)
+	p=$(sed -n 's/^privacy //p' "$work/b/manifest" | head -n 1)
+	# shellcheck disable=SC2086
+	if out=$("$SBIN/vpn-privacy" set ${p:-apart=off same=on dns=off logs=off internals=off} 2>&1 </dev/null); then [[ -z "$p" ]] || echo "privacy: as in the backup"
+	else echo "! the privacy switches aren't as in the backup: $(grep '^vpn-privacy: ' <<< "$out" | tail -n 1 | cut -c14-200). Set them again later (vpn-sync privacy)"; fi
 	# dynamic DNS last: it waits for the name to lead here. The token goes on stdin
 	if [[ -n "$dname" ]]; then
 		echo "dynamic DNS: pointing $dname at this server (this can take a few minutes)"

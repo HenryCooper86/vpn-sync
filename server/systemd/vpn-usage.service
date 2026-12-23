@@ -10,5 +10,7 @@ TimeoutStartSec=300
 ExecStart=-/usr/local/sbin/vpn-usage collect
 # connects, drops and faults for the 24-hour report
 ExecStart=-/usr/local/sbin/vpn-report collect
+# which devices may reach each other, and the names' resolver (nothing while those are off)
+ExecStart=-/usr/local/sbin/vpn-privacy sync
 # alerts the server sends by itself (nothing until they're set up)
 ExecStart=-/usr/local/sbin/vpn-notify check

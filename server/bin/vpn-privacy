@@ -1,0 +1,277 @@
+#!/usr/bin/env bash
+# vpn-privacy — what devices can reach and what is kept about them: four switches, each on its own.
+#   vpn-privacy status                     the four lines below
+#   vpn-privacy apart on|off [--same-person on|off]
+#                        a device on the VPN can't reach another one; --same-person on (as it is unless said
+#                        otherwise): it can when both belong to the same person (vpn-usage person)
+#   vpn-privacy dns quad9|cloudflare|mullvad|alidns|on|off
+#                        names are looked up by a resolver on this server (Unbound) that asks the provider over TLS.
+#                        Every VPN's DNS is led to it, so no profile changes. With the AdGuard Home add-on, that one
+#                        looks names up, and what it asks is set in its own panel
+#   vpn-privacy logs DAYS|off              the system's logs are deleted after 1 to 30 days
+#   vpn-privacy internals on|off           devices can't ask the cloud provider about this server (169.254.169.254
+#                        and the like, where some providers also hand out keys)
+#   vpn-privacy set KEY=VALUE...           several at once, or none: apart=on|off same=on|off dns=PROVIDER|off
+#                        logs=DAYS|off internals=on|off
+#   vpn-privacy sync                       everything as it should be, for the devices and addresses there are now
+#                        (vpn-usage.timer runs it every minute). Does nothing when all four are off
+#   vpn-privacy off                        all four off, and nothing of it left
+# Lines (tab separated): PRIVACY <apart|dns|logs|internals> <on|off> <choice|-> <problem|->
+#   the choice: same or all (apart: who is let through, nobody else or not even they), the provider or adguard, the days
+# Exit codes: 0 ok, 64 usage, 75 busy, 1 something else. When a change fails, what was there is put back.
+#
+# The rules are an nftables table of their own (inet vpnsync_privacy). What it drops stays dropped, whatever iptables,
+# ufw, firewalld or the VPN installers let through, and in which order. It holds for every VPN here: WireGuard, OpenVPN and
+# AmneziaWG by the devices' subnets, Reality and the sing-box add-ons by their user (nobody). Connections go on.
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
+require_root
+SBIN=${VPNSYNC_SBIN:-/usr/local/sbin}
+CONF=${VPN_PRIVACY_CONF:-/etc/vpn-sync/privacy.conf}
+RULES=/etc/vpn-sync/privacy.nft
+FW_UNIT=vpnsync-privacy.service DNS_UNIT=vpnsync-dns.service SYSD=/etc/systemd/system
+DNS_CONF=/etc/unbound/vpnsync.conf
+JOURNAL=/etc/systemd/journald.conf.d/60-vpn-sync-privacy.conf
+RSYSLOG=/etc/rsyslog.d/10-vpn-sync-privacy.conf
+export WG_CONF AWG_CONF="$ADDON_DIR/amneziawg/awg0.conf" OVPN_CONF="$OVPN_SERVER_CONF" OVPN_CONF2="$OVPN_FALLBACK_CONF" PEOPLE=/var/lib/vpn-sync/usage/people.tsv
+die() { echo "vpn-privacy: $1" >&2; exit "${2:-1}"; }
+usage() { show_usage >&2; exit 64; }
+py() { python3 -I "$LIB_DIR/privacy.py" "$@"; }
+
+apart=off same=on dns=off provider=quad9 logs=off days=1 internals=off
+load() { # the settings, each only when it's one
+	local k v
+	[[ -f "$CONF" ]] || return 0
+	while IFS='=' read -r k v; do put "$k" "$v" || true; done < "$CONF"
+}
+put() { # put KEY VALUE: into this run's settings; fails when it isn't one
+	case "$1=$2" in
+		apart=on|apart=off) apart=$2 ;;
+		same=on|same=off) same=$2 ;;
+		internals=on|internals=off) internals=$2 ;;
+		dns=off|dns=on) dns=$2 ;;
+		dns=quad9|dns=cloudflare|dns=mullvad|dns=alidns) dns=on provider=$2 ;;
+		provider=quad9|provider=cloudflare|provider=mullvad|provider=alidns) provider=$2 ;;
+		logs=off|logs=on) logs=$2 ;;
+		logs=*|days=*) [[ "$2" =~ ^[1-9][0-9]?$ && $2 -le 30 ]] || return 1; days=$2; [[ $1 == days ]] || logs=on ;;
+		*) return 1 ;;
+	esac
+}
+save() {
+	install -d -m 755 "${CONF%/*}"
+	printf '%s\n' "apart=$apart" "same=$same" "dns=$dns" "provider=$provider" "logs=$logs" "days=$days" "internals=$internals" > "$CONF.new"
+	chmod 644 "$CONF.new"; mv "$CONF.new" "$CONF"
+}
+label() { case "$1" in quad9) echo Quad9 ;; cloudflare) echo Cloudflare ;; mullvad) echo Mullvad ;; alidns) echo AliDNS ;; esac; }
+
+# AdGuard Home is every VPN's DNS where it's installed (from the start of its installation until it's gone)
+adguard() { [[ -d "$ADDON_DIR/adguard" ]]; }
+# every server it asks is asked over an encrypted way
+adguard_private() {
+	awk '/^  upstream_dns:/ { on=1; next } on && /^    - / { n++; v=$2; gsub(/["\047]/, "", v); if (v !~ /^(https|tls|quic|h3|sdns):\/\//) bad=1; next } on { exit } END { exit !(n && !bad) }' \
+		"${AGH_DIR:-/opt/AdGuardHome}/AdGuardHome.yaml" 2>/dev/null
+}
+dns_ours() { [[ $dns == on ]] && ! adguard; }
+
+# ---- packages, only when a switch needs one
+pkg() { # pkg COMMAND PACKAGE
+	command -v "$1" >/dev/null && return 0
+	pkg_install "$2" 2>/dev/null && command -v "$1" >/dev/null && return 0
+	if command -v apt-get >/dev/null; then apt-get update -qq >/dev/null 2>&1 9>&- || true; fi
+	pkg_install "$2" && command -v "$1" >/dev/null
+}
+need_unbound() {
+	command -v unbound >/dev/null && return 0
+	# (the package starts a resolver of its own at once, which could take over this server's DNS: held back while it's
+	# installed, and off after that. Ours has its own unit and settings)
+	local rc=0
+	systemctl mask unbound.service unbound-resolvconf.service >/dev/null 2>&1 || true
+	pkg unbound unbound || rc=$?
+	systemctl unmask unbound.service unbound-resolvconf.service >/dev/null 2>&1 || true
+	systemctl disable unbound.service unbound-resolvconf.service >/dev/null 2>&1 || true
+	return $rc
+}
+
+# ---- the resolver
+unit_put() { # unit_put NAME TEXT: written when it isn't that already; says so
+	[[ "$(cat "$SYSD/$1" 2>/dev/null)" != "$2" ]] || return 0
+	printf '%s\n' "$2" > "$SYSD/$1"; systemctl daemon-reload; echo changed
+}
+dns_text() { py unbound "$provider" "$(vpn_ip)"; }
+dns_up() {
+	local text was new ip; ip=$(vpn_ip)
+	[[ -n "$ip" ]] || { echo "needs WireGuard or OpenVPN on this server" >&2; return 1; }
+	need_unbound || { echo "couldn't install Unbound, the resolver, from the system's packages" >&2; return 1; }
+	new=$(unit_put "$DNS_UNIT" "[Unit]
+Description=VPN Sync: names looked up over TLS for the VPNs' devices (Unbound)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+[Service]
+ExecStartPre=-$SBIN/vpn-privacy dns-conf $provider
+ExecStart=$(command -v unbound) -d -c $DNS_CONF
+Restart=always
+RestartSec=2
+ProtectHome=true
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target")
+	text=$(dns_text); [[ -n "$text" ]] || { echo "the resolver's settings couldn't be written" >&2; return 1; }
+	was=$(cat "$DNS_CONF" 2>/dev/null || true)
+	if [[ "$text" != "$was" ]]; then printf '%s\n' "$text" > "$DNS_CONF"; chmod 644 "$DNS_CONF"; new=changed; fi
+	if [[ -z "$new" ]] && systemctl is-active --quiet "$DNS_UNIT"; then return 0; fi
+	systemctl enable "$DNS_UNIT" >/dev/null 2>&1 9>&- || true
+	systemctl restart "$DNS_UNIT" 9>&- || { echo "Unbound didn't start" >&2; return 1; }
+	fw_there || fw_open dns "udp 53 tcp 53" 9>&- || { echo "couldn't open the server's firewall for the devices' DNS" >&2; return 1; }
+}
+fw_there() { [[ -f "$FW_DIR/dns" || -f "$(fw_unit dns)" ]]; }
+dns_answers() { local i ip; ip=$(vpn_ip); for i in 1 2; do ! py ask "$ip" || return 0; [[ $i == 2 ]] || sleep 1; done; return 1; }
+dns_down() {
+	if [[ -f "$SYSD/$DNS_UNIT" ]]; then
+		systemctl disable --now "$DNS_UNIT" >/dev/null 2>&1 || true
+		rm -f "${SYSD:?}/$DNS_UNIT"; systemctl daemon-reload
+	fi
+	rm -f "$DNS_CONF"
+	! fw_there || fw_close dns || true
+}
+
+# ---- the firewall
+table_there() { nft list table inet vpnsync_privacy >/dev/null 2>&1; }
+rules_text() {
+	local d=off
+	! dns_ours || d=on
+	if [[ $apart == on && $same == on && -x "$SBIN/vpn-usage" ]]; then "$SBIN/vpn-usage" addresses 2>/dev/null || true; fi \
+		| py rules "apart=$apart" "same=$same" "internals=$internals" "dns=$d" "dns4=$(vpn_ip)" "dns6=$([[ $d == off ]] || py ip6)" "nobody=$(id -u nobody)"
+}
+fw_up() { # the table as it should be, now and from the next start on
+	local text; text=$(rules_text)
+	[[ "$text" == "table inet vpnsync_privacy"* ]] || { echo "the firewall's rules couldn't be written" >&2; return 1; }
+	if [[ "$text" == "$(cat "$RULES" 2>/dev/null)" ]] && table_there; then return 0; fi
+	pkg nft nftables || { echo "couldn't install nftables from the system's packages" >&2; return 1; }
+	# (in one step: what was there holds until the new is in)
+	nft -f - <<< "$text" || { echo "the firewall didn't take the rules" >&2; return 1; }
+	install -d -m 755 "${RULES%/*}"
+	( umask 077; printf '%s\n' "$text" > "$RULES.new" ); mv "$RULES.new" "$RULES"
+	unit_put "$FW_UNIT" "[Unit]
+Description=VPN Sync: devices kept apart, and the provider's address blocked
+After=nftables.service
+Before=network.target wg-quick@wg0.service openvpn-server@server.service openvpn-server@server-b.service vpnsync-amneziawg.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$(command -v nft) -f $RULES
+[Install]
+WantedBy=multi-user.target" >/dev/null
+	systemctl enable "$FW_UNIT" >/dev/null 2>&1 || true
+}
+fw_down() {
+	if command -v nft >/dev/null && table_there; then nft delete table inet vpnsync_privacy || { echo "couldn't take the rules out of the firewall" >&2; return 1; }; fi
+	if [[ -f "$SYSD/$FW_UNIT" ]]; then systemctl disable "$FW_UNIT" >/dev/null 2>&1 || true; rm -f "${SYSD:?}/$FW_UNIT"; systemctl daemon-reload; fi
+	rm -f "$RULES"
+}
+
+# ---- the logs: the journal's own limit, for all of it (the VPNs' lines can't be told a time of their own without
+# restarting them). Where rsyslog also writes text files, the VPNs' lines stay out of those, which are kept for weeks
+logs_up() {
+	local text="[Journal]
+MaxRetentionSec=${days}day
+MaxFileSec=6h"
+	if [[ "$(cat "$JOURNAL" 2>/dev/null)" != "$text" ]]; then
+		install -d -m 755 "${JOURNAL%/*}"; printf '%s\n' "$text" > "$JOURNAL"
+		systemctl restart systemd-journald.service || { echo "the system's log didn't take the setting" >&2; return 1; }
+		if command -v journalctl >/dev/null; then journalctl --rotate --vacuum-time="${days}d" >/dev/null 2>&1 || true; fi
+	fi
+	if [[ -d "${RSYSLOG%/*}" && ! -f "$RSYSLOG" ]]; then
+		printf '%s\n' '# vpn-privacy: these are in the journal only, which is kept for less long' \
+			':programname, startswith, "openvpn" stop' ':programname, isequal, "xray" stop' ':programname, isequal, "sing-box" stop' ':programname, startswith, "amneziawg" stop' > "$RSYSLOG"
+		systemctl try-restart rsyslog.service >/dev/null 2>&1 || true
+	fi
+}
+logs_down() {
+	if [[ -f "$JOURNAL" ]]; then rm -f "$JOURNAL"; systemctl restart systemd-journald.service || true; fi
+	if [[ -f "$RSYSLOG" ]]; then rm -f "$RSYSLOG"; systemctl try-restart rsyslog.service >/dev/null 2>&1 || true; fi
+}
+
+# ---- all of it as the settings say
+apply() {
+	local rc=0
+	# (the resolver runs before names are led to it, and they aren't any more before it stops)
+	if dns_ours; then dns_up || return 1; fi
+	if [[ $apart == on || $internals == on ]] || dns_ours; then fw_up || return 1; else fw_down || return 1; fi
+	dns_ours || dns_down
+	if [[ $logs == on ]]; then logs_up || rc=1; else logs_down; fi
+	return $rc
+}
+change() { # change KEY=VALUE...: all of them, or everything as it was
+	local kv was=none why="" asked="$dns $provider"
+	[[ ! -f "$CONF" ]] || was=$(cat "$CONF")
+	for kv in "$@"; do [[ "$kv" == *=* ]] && put "${kv%%=*}" "${kv#*=}" || die "not a setting: $kv" 64; done
+	[[ -f "$OVPN_SERVER_CONF" || -f "$WG_CONF" ]] || [[ $apart$dns$internals == offoffoff ]] || die "there's no OpenVPN or WireGuard here"
+	trap '' PIPE HUP INT TERM          # (never left half way)
+	# (names are led to a provider only once it has answered; one that's in use already doesn't hold up another switch)
+	if ! why=$( { if dns_ours && [[ "$dns $provider" != "$asked" ]]; then dns_up && { dns_answers || { echo "$(label "$provider") doesn't answer this server over TLS (port 853)" >&2; false; }; }; fi && apply; } 2>&1 ); then
+		put_back "$was"
+		die "${why##*$'\n'}; everything is as it was"
+	fi
+	save
+}
+put_back() {
+	apart=off same=on dns=off provider=quad9 logs=off days=1 internals=off
+	if [[ "$1" != none ]]; then load; fi
+	apply >/dev/null 2>&1 || true
+}
+
+line() { printf 'PRIVACY\t%s\t%s\t%s\t%s\n' "$@"; }
+status() {
+	local bad=- fw=-
+	if ! command -v nft >/dev/null || ! table_there; then fw="its rules aren't in the firewall; they're put back within a minute"; fi
+	[[ $apart == off ]] || bad=$fw
+	if [[ $apart == on ]] && grep -qsE '^[[:space:]]*client-to-client' "$OVPN_SERVER_CONF" "$OVPN_FALLBACK_CONF"; then
+		bad="OpenVPN has client-to-client on, so devices on OpenVPN still reach each other"
+	fi
+	line apart "$apart" "$([[ $same == on ]] && echo same || echo all)" "$bad"
+	bad=-
+	if adguard; then line dns "$(adguard_private && echo on || echo off)" adguard -
+	else
+		if [[ $dns == on ]]; then
+			if ! systemctl is-active --quiet "$DNS_UNIT"; then bad="the resolver isn't running"
+			elif ! dns_answers; then bad="$(label "$provider") doesn't answer"
+			else bad=$fw; fi
+		fi
+		line dns "$dns" "$provider" "$bad"
+	fi
+	line logs "$logs" "$days" -
+	line internals "$internals" - "$([[ $internals == on ]] && echo "$fw" || echo -)"
+}
+
+cmd="${1:-}"; shift || true
+load
+case "$cmd" in
+	status) [[ $# -eq 0 ]] || usage; status ;;
+	dns-conf) # (the resolver's unit, before it starts: the server's own addresses may be others than last time)
+		[[ $# -eq 1 ]] && put provider "$1" || usage
+		new=$(dns_text); [[ -z "$new" ]] || printf '%s\n' "$new" > "$DNS_CONF" ;;
+	apart)
+		[[ "${1:-}" =~ ^(on|off)$ ]] || usage
+		set -- "apart=$1" "${@:2}"
+		if [[ $# -eq 3 && "$2" == --same-person && "$3" =~ ^(on|off)$ ]]; then set -- "$1" "same=$3"; elif [[ $# -ne 1 ]]; then usage; fi
+		take_lock; change "$@"; status ;;
+	dns)
+		[[ $# -eq 1 && "$1" =~ ^(on|off|quad9|cloudflare|mullvad|alidns)$ ]] || usage
+		take_lock
+		if adguard; then die "AdGuard Home looks names up on this server: what it asks is set in its panel, under DNS settings"; fi
+		change "dns=$1"; status ;;
+	logs) [[ $# -eq 1 && "$1" =~ ^(on|off|[0-9]+)$ ]] || usage; take_lock; change "logs=$1"; status ;;
+	internals) [[ $# -eq 1 && "$1" =~ ^(on|off)$ ]] || usage; take_lock; change "internals=$1"; status ;;
+	set) [[ $# -ge 1 ]] || usage; take_lock; change "$@"; status ;;
+	settings) echo "apart=$apart same=$same dns=$([[ $dns == on ]] && echo "$provider" || echo off) logs=$([[ $logs == on ]] && echo "$days" || echo off) internals=$internals" ;;
+	sync) [[ -f "$CONF" ]] || exit 0; take_lock 20; apply ;;
+	off)
+		take_lock
+		[[ -f "$CONF" || -f "$RULES" || -f "$DNS_CONF" || -f "$JOURNAL" ]] || exit 0
+		put_back none; rm -f "$CONF"
+		if command -v nft >/dev/null && table_there; then die "couldn't take the rules out of the firewall"; fi ;;
+	-h|--help) show_usage ;;
+	*) usage ;;
+esac

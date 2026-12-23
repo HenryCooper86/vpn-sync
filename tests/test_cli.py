@@ -1619,6 +1619,29 @@ class Firewall(CLI_):
         self.ssh([["test -x", 1, ""]]); rc, out = self.run_cli("ipv6", "tokyo", "status")
         self.assertNotEqual(rc, 0); self.assertIn("tokyo can't use IPv6 yet: its server tools are too old (run: vpn-sync server install tokyo)", out)
 
+    def test_privacy(self):
+        off = "PRIVACY\tapart\toff\tsame\t-\nPRIVACY\tdns\toff\tquad9\t-\nPRIVACY\tlogs\toff\t1\t-\nPRIVACY\tinternals\toff\t-\t-\n"
+        on = "PRIVACY\tapart\ton\tsame\t-\nPRIVACY\tdns\ton\tquad9\tQuad9 doesn't answer\nPRIVACY\tlogs\ton\t3\t-\nPRIVACY\tinternals\ton\t-\t-\n"
+        # what isn't a setting never reaches the server
+        for bad in (("nope",), ("apart",), ("apart", "x"), ("apart", "on", "--same-person"), ("apart", "on", "--same-person", "x"), ("apart", "on", "x", "on"), ("dns", "x;id"), ("dns",),
+                    ("logs", "0"), ("logs", "31"), ("logs", "1;id"), ("logs", "-1"), ("internals", "x"), ("internals", "on", "x"), ("status", "x")):
+            rc, out = self.run_cli("privacy", "tokyo", *bad); self.assertNotEqual(rc, 0, bad); self.assertIn("usage: vpn-sync privacy", out)
+        self.assertEqual(self.run_cli("privacy")[0], 1)
+        self.assertEqual(self.log("ssh"), [])
+        self.ssh([["test -x", 0, ""], ["vpn-privacy status", 0, off]])
+        rc, out = self.run_cli("privacy", "tokyo"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(off), out)
+        for line in ("devices on tokyo can reach each other (vpn-sync privacy tokyo apart on)", "in the clear (vpn-sync privacy tokyo dns quad9)", "until the server needs the space", "devices can ask the cloud provider about tokyo"): self.assertIn(line, out)
+        for args, sent in ((("apart", "on"), "apart on"), (("apart", "on", "--same-person", "off"), "apart on --same-person off"), (("dns", "cloudflare"), "dns cloudflare"), (("logs", "3"), "logs 3"), (("internals", "off"), "internals off")):
+            self.put(self.fake + "/ssh.log", ""); self.ssh([["test -x", 0, ""], ["vpn-privacy " + sent, 0, on]])
+            rc, out = self.run_cli("privacy", "tokyo", *args); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(on), out)
+            self.assertTrue(any('"/usr/local/sbin/vpn-privacy %s"]' % sent in l for l in self.log("ssh")), self.log("ssh"))
+        for line in ("kept apart, but for one person's own", "encrypted, to Quad9", "  ! Quad9 doesn't answer\n", "deleted after 3 days", "devices can't ask the cloud provider"): self.assertIn(line, out)
+        # AdGuard Home has the names; a refusal and a server that's too old are said
+        self.ssh([["test -x", 0, ""], ["vpn-privacy status", 0, "PRIVACY\tdns\toff\tadguard\t-\n"]]); self.assertIn("AdGuard Home looks them up", self.run_cli("privacy", "tokyo", "status")[1])
+        self.ssh([["test -x", 0, ""], ["vpn-privacy dns", 1, "vpn-privacy: Quad9 doesn't answer this server over TLS (port 853); everything is as it was\n"]])
+        rc, out = self.run_cli("privacy", "tokyo", "dns", "quad9"); self.assertEqual(rc, 1, out); self.assertIn("  server: Quad9 doesn't answer this server", out); self.assertIn("privacy on tokyo is as it was", out)
+        self.ssh([["test -x", 1, ""]]); rc, out = self.run_cli("privacy", "tokyo"); self.assertEqual(rc, 1); self.assertIn("server tools are too old (run: vpn-sync server install tokyo)", out)
+
     def test_ipv6_off_gives_ipv4_back_when_the_read_after_fails(self):
         """a closing for IPv6 that may have taken the IPv4 sources too: a read after it that fails is no sign they are there"""
         v6 = {"portStates": [dict(rule("tcp", 443), ipv6Cidrs=["::/0"])]}
@@ -5665,7 +5688,7 @@ class Taken(CLI_):
     def test_every_entry_of_the_menus(self):
         """Each entry of vpn-sync tui, as the menus would run it: with nothing that can be left out, and with all of it."""
         f, d = self.samples()
-        word = {"<ADDRESS>": "203.0.113.9", "<DAY>": "2027-01-31", "<DEVICE>": "tv", "<FILE>": f, "<HOST>": "203.0.113.5", "<HOURS>": "1-5 07:00-22:00", "<ID>": "hysteria2",
+        word = {"<ADDRESS>": "203.0.113.9", "<DAY>": "2027-01-31", "<DAYS>": "7", "<DEVICE>": "tv", "<FILE>": f, "<HOST>": "203.0.113.5", "<HOURS>": "1-5 07:00-22:00", "<ID>": "hysteria2",
                 "<IP>": "203.0.113.9", "<NAME>": "mine", "<NAMES>": "tv9", "<NEW>": "kyoto", "<OTHER_SERVER>": "osaka", "<PERSON>": "Alex", "<PORT>": "1194", "<TEXT>": "Desk", "<REGION>": "ap-northeast-1a", "<SIZE>": "nano_3_0",
                 "<VPN>": "openvpn", "SERVER": "tokyo", "DEVICE": "tv", "[FROM-TO]": "20000-30000", "[N]": "5", "[DEVICE]": "guest-3", "[SERVER]": "tokyo", "<SERVER>": "tokyo", "[NAME_THERE]": "tv", "[PORT]": "1194", "[REASON]": "manual", "[SIZE]": "1GB",
                 "[tcp|udp]": "udp", "[VPN]": "openvpn", "[DOMAIN]": "example.com"}

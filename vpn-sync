@@ -156,6 +156,19 @@
 #                                         leads to both addresses; without, OpenVPN profiles get it as a
 #                                         second address, and WireGuard and the links stay on IPv4. On
 #                                         Lightsail its IPv6 firewall rules are opened and closed too
+#   vpn-sync privacy <server> [status]    what devices can reach and what is kept about them: four
+#                                         switches. No device needs a new profile, and none is cut off
+#   vpn-sync privacy <server> apart on|off [--same-person on|off]
+#                                         a device can't reach another one; it still can when both are
+#                                         one person's, unless you say --same-person off
+#   vpn-sync privacy <server> dns quad9|cloudflare|mullvad|alidns|off
+#                                         the names of the sites devices visit leave the server
+#                                         encrypted (DNS over TLS), whatever their profiles say
+#   vpn-sync privacy <server> logs DAYS|off
+#                                         the server's logs are deleted after 1 to 30 days; older ones
+#                                         go at once
+#   vpn-sync privacy <server> internals on|off
+#                                         devices can't ask the cloud provider about the server
 #
 # Add-ons, Reality and subscriptions:
 #   vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID
@@ -467,7 +480,7 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor audit guest-cleanup guest-pass overview best idle web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 "
+COMMANDS=" help version doctor audit guest-cleanup guest-pass overview best idle web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 privacy "
 PROVIDERS="hetzner digitalocean vultr tencent alibaba huawei"          # the clouds besides Lightsail (vpn-sync cloud)
 KEYED="tencent alibaba huawei"          # those of them with a key pair and a region to each server (see is_keyed)
 PROVIDER_WORDS="hetzner, digitalocean, vultr, tencent, alibaba or huawei"
@@ -6793,6 +6806,59 @@ ipv6_say() {
 	printf '%s\n' "$line"
 }
 
+# privacy_cmd SERVER [status] | apart … | dns … | logs … | internals …: the four switches of vpn-privacy
+privacy_cmd() {
+	local name="${1:-}" what="${2:-status}" rc=0 sudo args="" u="usage: vpn-sync privacy <server> [status] | apart on|off [--same-person on|off] | dns quad9|cloudflare|mullvad|alidns|off | logs DAYS|off | internals on|off"
+	[ -n "$name" ] || die "$u"
+	case "$what $#" in
+	status\ [12]) args=status ;;
+	apart\ 3) case "$3" in on|off) args="apart $3" ;; esac ;;
+	apart\ 5) case "$3 $4 $5" in "on --same-person on"|"on --same-person off"|"off --same-person on"|"off --same-person off") args="apart $3 --same-person $5" ;; esac ;;
+	dns\ 3) case "$3" in on|off|quad9|cloudflare|mullvad|alidns) args="dns $3" ;; esac ;;
+	logs\ 3) if [ "$3" = off ] || { [[ "$3" =~ ^[1-9][0-9]?$ ]] && [ "$3" -le 30 ]; }; then args="logs $3"; fi ;;
+	internals\ 3) case "$3" in on|off) args="internals $3" ;; esac ;;
+	esac
+	[ -n "$args" ] || die "$u"
+	load_server "$name"
+	connect "" >&2 || die "can't reach $name"
+	need_tool "$name" vpn-privacy "has no privacy switches yet: its server tools are too old"
+	sudo=$(sudo_prefix)
+	OUT=$(remote "${sudo}/usr/local/sbin/vpn-privacy $args" </dev/null 2>&1) || rc=$?
+	[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether that was done; when it answers: vpn-sync privacy $name"
+	[ -z "$OUT" ] || printf '%s\n' "$OUT" | grep -v '^PRIVACY	' | sed 's/^vpn-privacy: //; s/^/  server: /' || true
+	if [ $rc -ne 0 ]; then
+		[ "$args" != status ] || die "$name: couldn't read its privacy switches"
+		die "privacy on $name is as it was"
+	fi
+	privacy_say "$OUT"
+}
+# privacy_say OUT: the server's PRIVACY lines, said, and as they are (the apps read them)
+privacy_say() {
+	local lines key on opt why n=0
+	lines=$(grep '^PRIVACY	' <<< "$1" || true)
+	[ -n "$lines" ] || die "$S_NAME didn't say"
+	while IFS=$'\t' read -r _ key on opt why; do
+		case "$key $on $opt" in
+		"apart on same") info "  devices are kept apart, but for one person's own" ;;
+		"apart on "*) info "  devices are kept apart" ;;
+		"apart "*) info "  devices on $S_NAME can reach each other (vpn-sync privacy $S_NAME apart on)" ;;
+		"dns on adguard") info "  site names leave $S_NAME encrypted, through AdGuard Home" ;;
+		"dns off adguard") info "  site names leave $S_NAME in the clear: AdGuard Home looks them up, and its panel sets how (DNS settings, upstream servers)" ;;
+		"dns on "*) info "  site names leave $S_NAME encrypted, to $(dns_label "$opt")" ;;
+		"dns "*) info "  site names leave $S_NAME in the clear (vpn-sync privacy $S_NAME dns $opt)" ;;
+		"logs on 1") info "  logs are deleted after a day" ;;
+		"logs on "*) info "  logs are deleted after $opt days" ;;
+		"logs "*) info "  logs are kept until the server needs the space (vpn-sync privacy $S_NAME logs 1)" ;;
+		"internals on "*) info "  devices can't ask the cloud provider about $S_NAME" ;;
+		"internals "*) info "  devices can ask the cloud provider about $S_NAME (vpn-sync privacy $S_NAME internals on)" ;;
+		*) continue ;;
+		esac
+		[ -z "$why" ] || [ "$why" = - ] || info "  ! $why"
+	done <<< "$lines"
+	printf '%s\n' "$lines"
+}
+dns_label() { case "$1" in quad9) echo Quad9 ;; cloudflare) echo Cloudflare ;; mullvad) echo Mullvad ;; alidns) echo AliDNS ;; *) echo "$1" ;; esac; }
+
 # networks_cmd SERVER [--raw]: from which network each VPN works (vpn-report networks). The server sees the
 # address this connection comes from, so it can say which of them this is.
 networks_cmd() {
@@ -7540,7 +7606,7 @@ _vpn_sync_bash() {
 	local servers
 	servers=$(VPNSYNC_NESTED=1 vpn-sync server list 2>/dev/null </dev/null | cut -f1)
 	if [ "$COMP_CWORD" -eq 1 ]; then
-		local cmds="tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server doctor audit guest-cleanup guest-pass overview best idle web completion version help --check --ip --add --remove --no-apps --help --version"
+		local cmds="tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 privacy alerts backup restore geo aws cloud server doctor audit guest-cleanup guest-pass overview best idle web completion version help --check --ip --add --remove --no-apps --help --version"
 		COMPREPLY=( $(compgen -W "$servers $cmds" -- "$cur") )
 		return
 	fi
@@ -7635,12 +7701,19 @@ _vpn_sync_bash() {
 			ddns) COMPREPLY=( $(compgen -W "status set off" -- "$cur") ) ;;
 			guard) COMPREPLY=( $(compgen -W "status on used off" -- "$cur") ) ;;
 			ipv6) COMPREPLY=( $(compgen -W "status on off" -- "$cur") ) ;;
+			privacy) COMPREPLY=( $(compgen -W "status apart dns logs internals" -- "$cur") ) ;;
 			alerts) COMPREPLY=( $(compgen -W "status set off test watch unwatch heartbeat" -- "$cur") ) ;;
 			esac
 		elif [ "$COMP_CWORD" -eq 4 ]; then
 			case "$cmd" in
 			pause) COMPREPLY=( $(compgen -W "--until-next-month" -- "$cur") ) ;;
 			guest) COMPREPLY=( $(compgen -W "--clear" -- "$cur") ) ;;
+			privacy)
+				case "${COMP_WORDS[3]}" in
+				apart|internals) COMPREPLY=( $(compgen -W "on off" -- "$cur") ) ;;
+				dns) COMPREPLY=( $(compgen -W "quad9 cloudflare mullvad alidns off" -- "$cur") ) ;;
+				logs) COMPREPLY=( $(compgen -W "1 3 7 off" -- "$cur") ) ;;
+				esac ;;
 			guard) [ "${COMP_WORDS[3]}" != on ] || COMPREPLY=( $(compgen -W "--allowance --counts --used --keep" -- "$cur") ) ;;
 			esac
 		fi ;;
@@ -7665,7 +7738,7 @@ _vpn_sync() {
 	if (( CURRENT == 2 )); then
 		compadd -a servers
 		compadd -- tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report \
-			rekey split addon reality sub service reboot update ssh-port ddns ipv6 alerts backup restore geo aws cloud server \
+			rekey split addon reality sub service reboot update ssh-port ddns ipv6 privacy alerts backup restore geo aws cloud server \
 			doctor audit guest-cleanup guest-pass overview best idle web completion version help --check --ip --add --remove --no-apps --help --version
 		return
 	fi
@@ -7826,6 +7899,17 @@ _vpn_sync() {
 			elif [[ $b == on ]]; then compadd -- --allowance --counts --used --keep
 			elif [[ $b == status ]]; then compadd -- --json; fi ;;
 		ipv6) (( CURRENT == 4 )) && compadd status on off ;;
+		privacy)
+			if (( CURRENT == 4 )); then compadd status apart dns logs internals
+			elif (( CURRENT == 5 )); then
+				case $b in
+				apart|internals) compadd on off ;;
+				dns) compadd quad9 cloudflare mullvad alidns off ;;
+				logs) compadd 1 3 7 off ;;
+				esac
+			elif [[ $b == apart ]]; then
+				if (( CURRENT == 6 )); then compadd -- --same-person; else compadd on off; fi
+			fi ;;
 		alerts)
 			if (( CURRENT == 4 )); then compadd set status test off watch unwatch heartbeat
 			elif (( CURRENT == 5 )) && [[ $b == set ]]; then compadd ntfy telegram webhook
@@ -10271,6 +10355,7 @@ menu_server() {
 	S "Subscriptions" "one address for each device" 'tui_menu menu_sub'
 	S "Dynamic DNS" "a name that follows its IP, in every profile" 'tui_menu menu_ddns'
 	S "IPv6" "its IPv6 address as a second way in" 'tui_menu menu_ipv6'
+	S "Privacy" "devices kept apart, encrypted DNS, fewer logs" 'tui_menu menu_privacy'
 	S "Updates" "restarts, security updates, newer Xray and sing-box" 'tui_menu menu_update'
 	S "Alerts" "messages the server sends by itself" 'tui_menu menu_alerts'
 	S "Backup" "an encrypted file of its VPNs, and a server set up from one" 'tui_menu menu_backup'
@@ -10476,6 +10561,20 @@ menu_ipv6() {
 	E "Is it on?" "its IPv6 address, and whether it is still the server's" 'ipv6 "$SRV" status'
 	E "Turn it on" "every VPN listens on its IPv6 address too" 'ipv6 "$SRV" on; sure "The VPNs of $SRV restart once, and its devices reconnect. Without dynamic DNS, OpenVPN profiles get the IPv6 address after the IPv4 one: each device needs its new OpenVPN profile once. Go on?"'
 	E "Turn it off" "the VPNs listen on IPv4 only again" 'ipv6 "$SRV" off; sure "The VPNs of $SRV restart once, and its devices reconnect. Without dynamic DNS, OpenVPN profiles lose the IPv6 address: each device needs its new OpenVPN profile once. Go on?"'
+}
+
+menu_privacy() {
+	M_HEAD="VPN Sync › $SRV › Privacy"
+	E "What is on?" "the four switches, and whether they work" 'privacy "$SRV"'
+	E "Keep devices apart" "one person's own devices still reach each other" 'privacy "$SRV" apart on'
+	E "Keep every device apart" "one person's own devices too" 'privacy "$SRV" apart on --same-person off'
+	E "Let devices reach each other" "" 'privacy "$SRV" apart off'
+	E "Encrypted DNS…" "the names of the sites you visit leave the server encrypted" 'privacy "$SRV" dns; pick "Who looks the names up? (alidns: in China)" quad9 cloudflare mullvad alidns'
+	E "Encrypted DNS off" "each device asks the DNS server in its profile" 'privacy "$SRV" dns off'
+	E "Keep fewer logs…" "the server's logs are deleted sooner; older ones go at once" 'privacy "$SRV" logs; arg DAYS "Delete logs after how many days? 1 to 30"'
+	E "Keep logs as before" "" 'privacy "$SRV" logs off'
+	E "Hide the server's internals" "devices can't ask the cloud provider about the server" 'privacy "$SRV" internals on'
+	E "Show the server's internals" "devices can ask the cloud provider about the server" 'privacy "$SRV" internals off'
 }
 
 menu_backup() {
@@ -10968,6 +11067,28 @@ tui_zh() {
 	"Every profile and link of ${SRV} gets the name. Each device needs its new profile once; until the IP changes, the one it has works. Go on?") REPLY="${SRV} 的每个配置文件和链接都会改用这个域名。每台设备需要导入一次新的配置文件；在 IP 变化之前，旧的仍然可用。继续吗？" ;;
 	"Profiles and links of ${SRV} get the IP again. Each device needs its new profile once. Go on?") REPLY="${SRV} 的配置文件和链接会改回用 IP。每台设备需要导入一次新的配置文件。继续吗？" ;;
 	'IPv6') REPLY='IPv6' ;;
+	'Privacy') REPLY='隐私' ;;
+	'devices kept apart, encrypted DNS, fewer logs') REPLY='设备互相隔离、加密 DNS、少留日志' ;;
+	'What is on?') REPLY='开启了哪些？' ;;
+	'the four switches, and whether they work') REPLY='四个开关，以及是否正常' ;;
+	'Keep devices apart') REPLY='隔离设备' ;;
+	"one person's own devices still reach each other") REPLY='同一个人的设备之间仍可互访' ;;
+	'Keep every device apart') REPLY='隔离每台设备' ;;
+	"one person's own devices too") REPLY='同一个人的设备之间也隔离' ;;
+	'Let devices reach each other') REPLY='允许设备互访' ;;
+	'Encrypted DNS…') REPLY='加密 DNS…' ;;
+	'the names of the sites you visit leave the server encrypted') REPLY='你访问的网站名称离开服务器时是加密的' ;;
+	'Who looks the names up? (alidns: in China)') REPLY='由谁解析域名？（alidns：阿里 DNS，在中国）' ;;
+	'Encrypted DNS off') REPLY='关闭加密 DNS' ;;
+	'each device asks the DNS server in its profile') REPLY='每台设备使用配置文件里的 DNS 服务器' ;;
+	'Keep fewer logs…') REPLY='少留日志…' ;;
+	"the server's logs are deleted sooner; older ones go at once") REPLY='更早删除服务器日志；更旧的会立即删除' ;;
+	'Delete logs after how many days? 1 to 30') REPLY='几天后删除日志？1 到 30' ;;
+	'Keep logs as before') REPLY='照旧保留日志' ;;
+	"Hide the server's internals") REPLY='隐藏服务器内部信息' ;;
+	"devices can't ask the cloud provider about the server") REPLY='设备无法向云服务商查询服务器信息' ;;
+	"Show the server's internals") REPLY='不隐藏服务器内部信息' ;;
+	'devices can ask the cloud provider about the server') REPLY='设备可以向云服务商查询服务器信息' ;;
 	'its IPv6 address as a second way in') REPLY='把它的 IPv6 地址作为第二个入口' ;;
 	'its IPv6 address, and whether it is still the server'\''s') REPLY='它的 IPv6 地址，以及这个地址是否仍属于服务器' ;;
 	'Turn it on') REPLY='开启' ;;
@@ -11308,6 +11429,7 @@ case "${1:-}" in
 	ssh-port) shift; ssh_port_cmd "$@"; exit ;;
 	ddns) shift; ddns_cmd "$@"; exit ;;
 	ipv6) shift; ipv6_cmd "$@"; exit ;;
+	privacy) shift; privacy_cmd "$@"; exit ;;
 	rekey) shift; rekey_cmd "$@"; exit ;;
 	label|cap|hours) device_cmd "$@"; exit ;;
 	person) shift; person_cmd "$@"; exit ;;

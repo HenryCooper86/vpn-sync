@@ -50,6 +50,7 @@
 #                                     both: data in and out count (Lightsail); out: only what the server sends
 #   vpn-usage guard used <SIZE> <yyyy-mm>    what the provider says is used of that month (UTC); the server counts on from it
 #   vpn-usage guard off | status      (status: the GUARD line below)
+#   vpn-usage addresses               every device's addresses on WireGuard and OpenVPN, for vpn-privacy
 #   vpn-usage log [N]                 the last N limit events (default 20): pauses, resumes,
 #                                     limit changes; they're in the journal as "vpn-usage"
 #
@@ -116,7 +117,7 @@ SEEN="$DIR/seen.tsv"            # name kind since last   (when it last used the 
 mkdir -p "$DIR"; chmod 700 "$DIR"
 # the timer and a command by hand change the same files: one at a time (reading needs no lock)
 case "${1:-}" in
-	""|report|show|log|history) ;;
+	""|report|show|log|history|addresses) ;;
 	*) exec 9> "$DIR/.lock"; flock -w 50 9 || { echo "vpn-usage is busy; try again" >&2; exit 75; } ;;
 esac
 (umask 077; touch "$LIMITS" "$PAUSED" "$ALLOW" "$EXPIRY" "$HELD" "$LAST" "$PEOPLE" "$PLIMITS" "$PEXPIRY" "$LABELS" "$CAPS" "$HOURS" "$MARKS" "$GUESTS" "$SEEN")
@@ -1105,6 +1106,8 @@ settle() {
 	left
 }
 left() { [[ ! -d "$SUB_INFO" ]] || report | sub_userinfo || true; }      # what each device has left, for its subscription
+# whose device is whose decides which ones reach each other, where devices are kept apart
+privacy_sync() { [[ ! -f /etc/vpn-sync/privacy.conf || ! -x /usr/local/sbin/vpn-privacy ]] || /usr/local/sbin/vpn-privacy sync || echo "! which devices reach each other follows within a minute" >&2; }
 still_paused() { # (a device can have more than one reason)
 	case "$(get "$PAUSED" "$1" 2)" in
 		daily) echo "$1 is paused now: daily limit reached" ;;
@@ -1127,6 +1130,7 @@ case "$cmd" in
 		left
 		find "$DIR" \( -name 'day-*.tsv' -mtime +400 -o -name '.tmp.*' -mmin +60 \) -delete 2>/dev/null || true
 		;;
+	addresses) addresses ;;
 	report)
 		report
 		;;
@@ -1323,7 +1327,7 @@ case "$cmd" in
 		fi
 		[[ "$was" == "$person" ]] || log_event "$what now"
 		drop_people
-		settle; printf '%s\n' "$what"
+		settle; privacy_sync; printf '%s\n' "$what"
 		;;
 	person-limit)
 		need_person "${1:-}"; shift
@@ -1393,6 +1397,7 @@ case "$cmd" in
 		# (hold changes this one under its own lock, after it has let go of the other)
 		flock -u 9; exec 8> "$DIR/.held.lock"; flock -w 60 8 || true
 		set_line "$HELD" "$name" ""
+		privacy_sync
 		;;
 	guest)
 		name="${1:-}"

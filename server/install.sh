@@ -71,7 +71,7 @@ fi
 # ---- 1. tools (they need no packages to be put here)
 say "Installing vpn-sync tools"
 install -d -m 755 /usr/local/lib/vpn-sync
-install -m 644 "$here/lib/common.sh" "$here/lib/singbox.sh" "$here"/lib/sub*.py "$here/lib/sbcount.py" /usr/local/lib/vpn-sync/
+install -m 644 "$here/lib/common.sh" "$here/lib/singbox.sh" "$here"/lib/sub*.py "$here/lib/sbcount.py" "$here/lib/privacy.py" /usr/local/lib/vpn-sync/
 install -d -m 755 /usr/local/lib/vpn-sync/addons
 install -m 755 "$here"/addons/*.sh /usr/local/lib/vpn-sync/addons/
 install -m 755 "$here"/lib/*.exp /usr/local/lib/vpn-sync/
@@ -141,6 +141,9 @@ fetch() { # fetch URL SHA256 FILE: FILE is only ever what the checksum says (one
 if [[ -z "$public_ip" ]]; then
 	public_ip=$(curl -4 -fsS -m 10 https://checkip.amazonaws.com | tr -d '[:space:]') || die "could not detect the public IP; pass --public-ip"
 fi
+
+# (nobody has a device here yet)
+fresh=0; [[ -f /etc/openvpn/server/server.conf || -f /etc/wireguard/wg0.conf ]] || fresh=1
 
 # ---- 5. OpenVPN
 if [[ -f /etc/openvpn/server/server.conf ]]; then
@@ -237,6 +240,13 @@ else
 	echo "RESULT_REALITY=skipped"
 fi
 if [[ -f /etc/openvpn/server/server.conf ]]; then /usr/local/sbin/vpn-openvpn-fallback repair || true; fi
+# a new server starts with its devices kept apart (but for one person's) and the provider's own address blocked; one that
+# has devices already stays as it is until its owner turns that on
+if [[ -f /etc/vpn-sync/privacy.conf ]]; then /usr/local/sbin/vpn-privacy sync || true
+elif [[ $fresh -eq 1 ]]; then
+	if out=$(/usr/local/sbin/vpn-privacy set apart=on same=on internals=on 2>&1); then echo "RESULT_PRIVACY=on"
+	else echo "! devices aren't kept apart: ${out##*$'\n'}"; fi
+fi
 # counting the sing-box add-ons' data, where it's on: the unit as these tools write it, and the counter's new code
 [[ ! -f "$COUNT_ON" ]] || /usr/local/sbin/vpn-addon count again >/dev/null || true
 # subscriptions, where they're on: the files and the file server as these tools make them, now, not at the next
