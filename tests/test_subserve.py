@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for the subscription server and files: python3 tests/test_subserve.py"""
-import base64, hashlib, html.parser, json, os, re, socket, ssl, subprocess, sys, tempfile, threading, time, unittest
+import base64, contextlib, hashlib, html, html.parser, json, os, plistlib, re, socket, ssl, subprocess, sys, tempfile, threading, time, unittest
 
 LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "server", "lib")
 sys.dont_write_bytecode = True
@@ -8,6 +8,7 @@ sys.path.append(LIB)
 import subinvite
 
 TOKEN = "A" * 43
+WG = "[Interface]\nAddress = 10.7.0.2/24\nDNS = 1.1.1.1\nPrivateKey = k3y=\n\n[Peer]\nPublicKey = s3rver=\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = 203.0.113.9:51820\n"
 
 
 def exchange(port, data, then=b""):
@@ -323,6 +324,46 @@ class Setup(unittest.TestCase):
         for x in ("?file=openvpn", "?file=amneziawg", 'id="sub"', 'id="links"', "<nav"): self.assertNotIn(x, body)
         self.make(items=(("amneziawg", "-", "w"),), address=""); self.assertIn("?file=amneziawg", self.ask("POST")[2])
         self.assertEqual(self.ask(query="?file=amneziawg")[1]["Content-Disposition"], 'attachment; filename="pad_7.conf"')
+
+    def auto(self, mode="away", wifi=("Home", "Office-5G"), seconds="3600", items=(("wireguard", "-", "wg"), ("openvpn", "-", "o"), ("link", "x", "l"))):
+        with open(self.d + "/wg", "w") as f: f.write(WG)
+        return subinvite.render(self.file, "pad_7", "tokyo", seconds, [(k, l, os.path.join(self.d, f)) for k, l, f in items], "https://h:1/s/t", None, mode, list(wifi))
+
+    def test_automatic(self):
+        self.assertEqual(self.auto(), 0)
+        body = self.ask("POST")[2]
+        self.assertIn("It turns off at Home and Office-5G.", body); self.assertIn("连上 Home 和 Office-5G 时自动关闭", self.ask("POST", "?lang=zh")[2])
+        for x in ("?file=openvpn", "/s/t", 'id="links"', "secret"): self.assertNotIn(x, body)
+        got = {}
+        for kind, app, other in (("iphone", "com.wireguard.ios", "Cellular"), ("mac", "com.wireguard.macos", "Ethernet")):
+            code, h, text = self.ask(query="?file=" + kind)
+            # (as an attachment it would only be saved: the system is to ask what to do with it)
+            self.assertEqual((code, h["Content-Type"], h["Content-Disposition"]), (200, "application/x-apple-aspen-config", 'inline; filename="pad_7.mobileconfig"'))
+            p = got[kind] = plistlib.loads(text.encode()); v = p["PayloadContent"][0]
+            self.assertEqual((v["VPNSubType"], v["VendorConfig"], v["UserDefinedName"], v["VPN"]["RemoteAddress"], v["VPN"]["OnDemandEnabled"]), (app, {"WgQuickConfig": WG}, "tokyo", "203.0.113.9:51820", 1))
+            self.assertEqual(v["VPN"]["OnDemandRules"], [{"Action": "Disconnect", "InterfaceTypeMatch": "WiFi", "SSIDMatch": ["Home", "Office-5G"]}, {"Action": "Connect", "InterfaceTypeMatch": "WiFi"}, {"Action": "Connect", "InterfaceTypeMatch": other}])
+            self.assertEqual(len({p["PayloadUUID"], v["PayloadUUID"]}), 2)
+        self.assertEqual(self.ask(query="?file=wireguard")[2], WG)          # (Android's)
+        # made again when devices change: the same choices, and the same profile
+        self.assertEqual(self.auto(None, (), "keep"), 0); self.assertEqual(plistlib.loads(self.ask(query="?file=iphone")[2].encode()), got["iphone"])
+        # a later one takes its place: the same identifier, another profile
+        self.auto("always", ()); q = plistlib.loads(self.ask(query="?file=iphone")[2].encode())
+        self.assertEqual((q["PayloadIdentifier"], q["PayloadUUID"] == got["iphone"]["PayloadUUID"], q["PayloadContent"][0]["VPN"]["OnDemandRules"]), (got["iphone"]["PayloadIdentifier"], False, [{"Action": "Connect"}]))
+
+    def test_automatic_on_mobile_data(self):
+        self.auto("mobile", ()); body = self.ask("POST")[2]
+        self.assertEqual(plistlib.loads(self.ask(query="?file=iphone")[2].encode())["PayloadContent"][0]["VPN"]["OnDemandRules"], [{"Action": "Connect", "InterfaceTypeMatch": "Cellular"}, {"Action": "Disconnect", "InterfaceTypeMatch": "WiFi"}])
+        self.assertIn("which a Mac doesn", body); self.assertNotIn("?file=mac", body); self.assertEqual(self.gone(query="?file=mac"), self.nothing())
+
+    def test_automatic_takes_any_name_and_no_nonsense(self):
+        odd = ['<script>alert(1)</script>', "咖啡 & \"茶\""]
+        self.assertEqual(self.auto(wifi=odd), 0); body = self.ask("POST")[2]
+        self.assertNotIn(odd[0], body); self.assertIn(html.escape(odd[0]), body)
+        self.assertEqual(plistlib.loads(self.ask(query="?file=iphone")[2].encode())["PayloadContent"][0]["VPN"]["OnDemandRules"][0]["SSIDMatch"], odd)
+        with open(os.devnull, "w") as null, contextlib.redirect_stderr(null):
+            for mode, wifi in (("away", ()), ("always", ("Home",)), ("sometimes", ()), ("away", ("a" * 33,)), ("away", ("a", "a")), ("away", ("a\tb",)), ("away", [str(i) for i in range(21)])):
+                self.assertEqual(self.auto(mode, wifi), 64, (mode, wifi))
+            self.assertEqual(self.auto(items=(("openvpn", "-", "o"),)), 66)
 
     def test_updating_keeps_its_time(self):
         t = subinvite.now(); self.make(made=[t[0] - 100, 5, "b"]); self.make(seconds="keep", address="https://h:1/s/new")

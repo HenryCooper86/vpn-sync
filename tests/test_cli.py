@@ -30,6 +30,7 @@ while i < len(a) and a[i].startswith("-"):
     opts.append(a[i + 1]); i += 2
 target, cmd = a[i], " ".join(a[i + 1:])
 if cmd.endswith(("vpn-notify set", "vpn-notify heartbeat set")): open(d + "/stdin", "w").write(sys.stdin.read())
+if " --auto " in cmd and "/vpn-sub invite " in cmd: open(d + "/stdin", "w").write(sys.stdin.read())
 if "/vpn-ddns set " in cmd: open(d + "/stdin", "w").write(sys.stdin.read())
 if re.search(r"vpn-backup restore( --label \S+)?$", cmd): open(d + "/restored", "wb").write(sys.stdin.buffer.read())
 if "tar xzf - -C /tmp/vpn-sync-bundle" in cmd: sys.stdin.buffer.read()
@@ -5131,6 +5132,18 @@ class Invite(Calls):
             for f in files: self.assertNotIn(self.URL, self.get(os.path.join(d, f)), f)
         self.assertNotIn(self.URL, "".join(self.log("ssh")))
 
+    def test_automatic(self):
+        rules = [["test -x", 0, ""], ["vpn-sub invite", 0, "x\n" + self.URL + "\n"], ["grep -q", 0, ""]]
+        self.ssh(rules)
+        rc, out = self.run_cli("sub", "tokyo", "invite", "tv", "--auto", "away", "--trust", "Home", "--hours", "3", "--trust", "Café 5G"); self.assertEqual((rc, out.splitlines()[-1]), (0, self.URL))
+        self.assertIn("/usr/local/sbin/vpn-sub invite tv --hours 3 --auto away", self.cmds()); self.assertNotIn("Home", "".join(self.cmds()))
+        self.assertEqual(self.get(os.path.join(self.fake, "stdin")), "Home\nCafé 5G\n")
+        for mode in ("always", "mobile"):
+            self.assertEqual(self.run_cli("sub", "tokyo", "invite", "tv", "--auto", mode)[0], 0); self.assertIn("/usr/local/sbin/vpn-sub invite tv --hours 24 --auto " + mode, self.cmds())
+        for bad in (("--auto",), ("--auto", "x"), ("--auto", "away"), ("--auto", "away", "--trust"), ("--auto", "away", "--trust", ""), ("--auto", "always", "--trust", "Home"), ("--trust", "Home"), ("--auto", "away", "--trust", "a" * 33), ("--auto", "away", "--trust", "a\nb")):
+            self.assertNotEqual(self.run_cli("sub", "tokyo", "invite", "tv", *bad)[0], 0, bad)
+        self.ssh([["grep -q", 1, ""]] + rules[:2]); rc, out = self.run_cli("sub", "tokyo", "invite", "tv", "--auto", "always"); self.assertNotEqual(rc, 0); self.assertIn("too old", out)
+
     def test_the_others(self):
         self.ssh([["test -x", 0, ""], ["vpn-sub invites", 0, "INVITE\ttv\t1\t0\n"], ["vpn-sub uninvite tv", 0, "gone\n"]])
         rc, out = self.run_cli("sub", "tokyo", "invites"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("INVITE\ttv\t1\t0\n"))
@@ -5688,7 +5701,7 @@ class Taken(CLI_):
     def test_every_entry_of_the_menus(self):
         """Each entry of vpn-sync tui, as the menus would run it: with nothing that can be left out, and with all of it."""
         f, d = self.samples()
-        word = {"<ADDRESS>": "203.0.113.9", "<DAY>": "2027-01-31", "<DAYS>": "7", "<DEVICE>": "tv", "<FILE>": f, "<HOST>": "203.0.113.5", "<HOURS>": "1-5 07:00-22:00", "<ID>": "hysteria2",
+        word = {"<ADDRESS>": "203.0.113.9", "<DAY>": "2027-01-31", "<DAYS>": "7", "<WIFI>": "Home", "<DEVICE>": "tv", "<FILE>": f, "<HOST>": "203.0.113.5", "<HOURS>": "1-5 07:00-22:00", "<ID>": "hysteria2",
                 "<IP>": "203.0.113.9", "<NAME>": "mine", "<NAMES>": "tv9", "<NEW>": "kyoto", "<OTHER_SERVER>": "osaka", "<PERSON>": "Alex", "<PORT>": "1194", "<TEXT>": "Desk", "<REGION>": "ap-northeast-1a", "<SIZE>": "nano_3_0",
                 "<VPN>": "openvpn", "SERVER": "tokyo", "DEVICE": "tv", "[FROM-TO]": "20000-30000", "[N]": "5", "[DEVICE]": "guest-3", "[SERVER]": "tokyo", "<SERVER>": "tokyo", "[NAME_THERE]": "tv", "[PORT]": "1194", "[REASON]": "manual", "[SIZE]": "1GB",
                 "[tcp|udp]": "udp", "[VPN]": "openvpn", "[DOMAIN]": "example.com"}

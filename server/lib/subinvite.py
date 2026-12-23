@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """One-time setup pages: what's on them, and how long each one works (vpn-sub and subserve use this).
 
-  subinvite.py render OUT NAME SERVER SECONDS|keep [--info HASH] [KIND LABEL FILE]... < subscription address
+  subinvite.py render OUT NAME SERVER SECONDS|keep [--info HASH] [--auto MODE] [KIND LABEL FILE]... < subscription address
         writes a device's page. KIND: wireguard, openvpn, amneziawg (a profile) or link (LABEL names
         it). The address may be empty. "keep": as long as OUT itself still works. 66: nothing to show.
-        HASH: its subscription token's, for what it has left
+        HASH: its subscription token's, for what it has left. MODE (subauto.py: away, always, mobile):
+        a page for connecting automatically instead, with the Wi-Fi networks to trust after the address,
+        a line each; "keep" keeps them
   subinvite.py page < token
         the secret of the device's own page (/u/), from its address's token
   subinvite.py list PAGES OPENED
@@ -25,6 +27,8 @@ made from them, but for the one into Hiddify, made from a subscription address o
 ours (https://HOST:PORT/s/TOKEN).
 """
 import base64, hashlib, html, json, os, re, subprocess, sys, time, urllib.parse
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))          # (-I leaves it out)
+import subauto
 
 WINDOW = 15 * 60          # seconds a page stays after it was first opened
 KINDS = ("wireguard", "openvpn", "amneziawg")
@@ -375,14 +379,15 @@ def titles(name):
 
 # ---- what's on it
 STYLE = """
-:root{color-scheme:light dark;--bg:#f4f5f2;--card:#fff;--ink:#1a211d;--soft:#57615b;--line:#dde1dc;--go:#0b6b4a;--on:#fff;--tint:#e6f1ec}
-@media(prefers-color-scheme:dark){:root{--bg:#121614;--card:#1b211e;--ink:#e9eeea;--soft:#a0aca5;--line:#323b36;--go:#57c79b;--on:#06291c;--tint:#20332b}}
+:root{color-scheme:light dark;--sky:#efedfb,#f4f3fb 55%,#eaeefa;--bg:#f4f3fb;--card:#fff;--ink:#16142d;--soft:#57536f;--line:#dcd9ec;--go:#5b4ee0;--on:#fff;--ac:#4f42cf;--tint:#e9e6fb}
+@media(prefers-color-scheme:dark){:root{--sky:#2c245f,#1d1a44 55%,#142142;--bg:#1d1a44;--card:#2b2752;--ink:#f1effc;--soft:#b9b4d6;--line:#453f73;--ac:#b8b0ff;--tint:#3a3474}}
+html{min-height:100%;background:linear-gradient(160deg,var(--sky)) var(--bg)}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;overflow-wrap:anywhere;-webkit-text-size-adjust:100%}
+body{margin:0;color:var(--ink);font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;overflow-wrap:anywhere;-webkit-text-size-adjust:100%}
 main{max-width:640px;margin:0 auto;padding:16px 16px 48px}
 form{margin:0}
 .lang{display:flex;gap:4px;justify-content:flex-end}
-.lang a,.lang button,.lang b{font:inherit;font-size:15px;line-height:44px;padding:0 12px;border:0;background:none;color:var(--go);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.lang a,.lang button,.lang b{font:inherit;font-size:15px;line-height:44px;padding:0 12px;border:0;background:none;color:var(--ac);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .lang b{color:var(--soft);text-decoration:none;font-weight:400}
 h1{font-size:28px;line-height:1.2;margin:12px 0 8px;letter-spacing:-.01em}
 h2{font-size:21px;line-height:1.3;margin:0 0 4px}
@@ -393,25 +398,32 @@ p{margin:0 0 12px}
 nav{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
 nav a{line-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:22px;background:var(--card);color:inherit;text-decoration:none}
 section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 16px;margin:16px 0}
-.go{display:block;width:100%;min-height:54px;margin:12px 0;padding:13px 16px;border:0;border-radius:12px;background:var(--go);color:var(--on);font:inherit;font-weight:600;line-height:28px;text-align:center;text-decoration:none;cursor:pointer}
-.go.alt{background:var(--tint);color:var(--go)}
+.go{display:block;width:100%;min-height:54px;margin:12px 0;padding:13px 16px;border:0;border-radius:27px;background:var(--go);color:var(--on);font:inherit;font-weight:600;line-height:28px;text-align:center;text-decoration:none;cursor:pointer}
+.go.alt{background:var(--tint);color:var(--ac)}
+.note .go.alt{background:var(--card)}
+.step{display:grid;grid-template-columns:32px 1fr;column-gap:14px}
+.step>b{width:32px;height:32px;border-radius:16px;background:var(--go);color:var(--on);font-size:16px;line-height:32px;text-align:center}
+.step h2{font-size:19px;line-height:32px;margin:0}
+.step p:last-child{margin:0}
+.step .go{display:inline-block;width:auto;min-height:48px;margin:0;padding:10px 24px}
+.step .go.alt{background:var(--card);border:1px solid var(--line);color:var(--ink)}
 [hidden]{display:none!important}
 figure{margin:16px 0;text-align:center}
 figure img{width:260px;max-width:100%;height:auto;background:#fff;border:8px solid #fff;border-radius:12px;image-rendering:pixelated}
 figcaption{color:var(--soft);font-size:15px;margin-top:6px}
-progress{display:block;width:100%;height:10px;margin:8px 0 0;accent-color:var(--go)}
+progress{display:block;width:100%;height:10px;margin:8px 0 0;accent-color:var(--ac)}
 code{display:block;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;word-break:break-all;-webkit-user-select:all;user-select:all}
 details{border-top:1px solid var(--line)}
 details:last-child{border-bottom:1px solid var(--line)}
 summary{cursor:pointer;padding:12px 2px;min-height:48px;font-weight:600}
 ol{margin:0 0 16px;padding-left:24px}
 li{margin:0 0 8px}
-a{color:var(--go)}
+a{color:var(--ac)}
 .warn{background:#fff3cd;color:#664d03}@media(prefers-color-scheme:dark){.warn{background:#3a2f12;color:#f7d774}}
-.tag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;background:var(--tint);color:var(--go);font-size:13px;font-weight:600;vertical-align:middle}
-.told{border-left:4px solid var(--go)}.told p{margin:0}.told .soft{font-size:14px;margin-top:4px}
-.mine{border-left:3px solid var(--go);padding-left:10px}
-:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+.tag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;background:var(--tint);color:var(--ac);font-size:13px;font-weight:600;vertical-align:middle}
+.told{border-left:4px solid var(--ac)}.told p{margin:0}.told .soft{font-size:14px;margin-top:4px}
+.mine{border-left:3px solid var(--ac);padding-left:10px}
+:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
 """.replace("\n", "")
 
 # copy buttons + device-aware guide highlighting + in-app browser warning
@@ -432,6 +444,9 @@ else if(/Android/i.test(u))os='android';
 else if(/Macintosh|Mac OS X/i.test(u))os='mac';
 else if(/Windows/i.test(u))os='windows';
 if(/MicroMessenger|WeChat|QQ\\/|DingTalk|Line\\/|FBAN|FBAV|Instagram|Telegram/i.test(u)){var w=document.getElementById('inapp');if(w)w.hidden=false;}
+if(/iPad/i.test(u)||(os==='ios'&&!/iPhone|iPod/i.test(u)))document.querySelectorAll('.dev').forEach(function(x){x.textContent='iPad'});
+var on=document.querySelectorAll('[data-on]');
+if(on.length&&os){var want=document.querySelector('[data-on="'+os+'"]')?os:'none';on.forEach(function(x){x.hidden=x.dataset.on!==want});}
 if(!os)return;
 var m=document.querySelector('main'),tag=m&&m.dataset?m.dataset.this:'';
 document.querySelectorAll('section').forEach(function(sec){
@@ -544,6 +559,38 @@ T = {
     "told": ("From the owner, %s", "管理者的通知，%s"),
     "contact": ("Questions? Ask:", "有问题请联系："),
 }
+# the page for connecting automatically: {dev} is iPhone or iPad
+A = {
+    "title": ("Set up this %s", "设置这台 %s"),
+    "lead": ("Three steps, then the VPN looks after itself. %s", "三步完成，之后 VPN 会自动开关。%s"),
+    "away": ("It turns off at %s.", "连上 %s 时自动关闭。"),
+    "always": ("It stays on, on every network.", "在所有网络上都保持开启。"),
+    "mobile": ("It turns on with mobile data and leaves Wi-Fi alone.", "用移动数据时自动开启，Wi-Fi 时不开启。"),
+    "and": (" and ", " 和 "),
+    "get": ("Get WireGuard", "安装 WireGuard"),
+    "free": ("It's free in the App Store. Already have it? Go on.", "在 App Store 免费下载。已经装了？直接下一步。"),
+    "freeplay": ("It's free in the Play Store. Already have it? Go on.", "在 Play 商店免费下载。已经装了？直接下一步。"),
+    "store": ("Open App Store", "打开 App Store"),
+    "play": ("Open Play Store", "打开 Play 商店"),
+    "file": ("Download your profile", "下载配置文件"),
+    "allow": ("Tap Allow when the %s asks.", "%s 询问时点“允许”。"),
+    "macfile": ("Allow the download if the browser asks.", "如果浏览器询问，请允许下载。"),
+    "down": ("Download Profile", "下载配置文件"),
+    "settings": ("Allow it in Settings", "在“设置”里允许"),
+    "ios": ("Open Settings and tap <b>Profile Downloaded</b> near the top, then <b>Install</b>. Then open WireGuard once, so that it takes the profile in.",
+            "打开“设置”，点靠近顶部的<b>已下载描述文件</b>，再点<b>安装</b>。然后打开一次 WireGuard，让它读取配置。"),
+    "mac": ("Open the downloaded file, then System Settings. Search there for <b>Profiles</b>, double-click this one and click <b>Install</b>. Then open WireGuard once, so that it takes the profile in.",
+            "打开下载的文件，再打开“系统设置”，搜索<b>描述文件</b>，双击这一个，点<b>安装</b>。然后打开一次 WireGuard，让它读取配置。"),
+    "nomac": ("This link is for mobile data only, which a Mac doesn't have. Open it on the iPhone or iPad.", "这个链接只在使用移动数据时生效，Mac 没有移动数据。请在 iPhone 或 iPad 上打开。"),
+    "import": ("Then, in WireGuard: +, Import from file or archive, and pick the file in Downloads.", "然后打开 WireGuard：点 +，选“从文件或压缩包导入”，在“下载”文件夹里选这个文件。"),
+    "keepon": ("Keep it on", "保持开启"),
+    "android": ("Open Settings and search for <b>VPN</b>. Press the gear next to WireGuard and turn on <b>Always-on VPN</b>. Android can't tell one Wi-Fi from another here, so the VPN stays on everywhere.",
+                "打开“设置”，搜索 <b>VPN</b>。点 WireGuard 旁边的齿轮，打开<b>始终开启的 VPN</b>。安卓在这里无法区分不同的 Wi-Fi，所以 VPN 会一直开着。"),
+    "else": ("This page sets up an iPhone, an iPad, a Mac or an Android phone. Open it on one of those: it still works for 15 minutes.", "这个页面用来设置 iPhone、iPad、Mac 或安卓手机。请在这些设备上打开：15 分钟内还可以打开。"),
+    "once": ("This page works once and closes 15 minutes after you open it. It holds your keys, so don't pass it on.", "这个页面只能用一次，打开 15 分钟后关闭。里面有你的密钥，请不要转给别人。"),
+}
+STORES = {"ios": "https://apps.apple.com/app/wireguard/id1441195209", "mac": "https://apps.apple.com/app/wireguard/id1451685025",
+          "android": "https://play.google.com/store/apps/details?id=com.wireguard.android"}
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 LEFT = "<!--left-->"          # where what the device has left goes, when the page is served
 # a subscription address of ours, and only that, goes into the link that opens Hiddify
@@ -663,12 +710,42 @@ class Page:
                           % (self.langs(True), esc(self.t("h1") % name), esc(self.t("server") % server), LEFT + (self.mine(address[0]) if address else ""), esc(self.t("gone")), esc(self.t("keep")), esc(self.t("inapp")),
                              '<nav aria-label="%s">%s</nav>' % (esc(self.t("jump")), nav) if len(cards) > 1 else "", body, esc(self.t("inapp"))), True)
 
+    def auto(self, mode, wifi, files):
+        """The page for connecting automatically: three steps, for whichever device it's opened on (the script picks;
+        without one it's the iPhone's, with a link to the Mac's profile)."""
+        a = lambda k: A[k][self.i]
+        dev = '<span class="dev">iPhone</span>'
+        names = [esc(w) for w in wifi]
+        where = names[0] if len(names) == 1 else ("、" if self.i else ", ").join(names[:-1]) + a("and") + names[-1] if names else ""
+        lead = a("lead") % (a(mode) % where if mode == "away" else a(mode))
+
+        def step(n, title, why, button=""):
+            return '<section class="step"><b>%d</b><div><h2>%s</h2><p class="soft">%s</p>%s</div></section>' % (n, esc(title), why, button)
+
+        def go(href, label, alt=False):
+            return '<p><a class="go%s" href="%s"%s>%s</a></p>' % (" alt" if alt else "", href, ' target="_blank" rel="noopener noreferrer"' if alt else "", esc(label))
+
+        def part(on, title, body, shown=False):
+            return '<div data-on="%s"%s><h1>%s</h1>%s</div>' % (on, "" if shown else " hidden", title, body)
+
+        head = '<p class="soft">%s</p>' % lead
+        r = part("ios", a("title") % dev, head + step(1, a("get"), "%s %s" % (esc(a("free")), esc(REGION[1]) if self.i else ""), go(STORES["ios"], a("store"), True))
+                 + step(2, a("file"), a("allow") % dev, go("?file=iphone", a("down"))) + step(3, a("settings"), a("ios")), True)
+        r += part("mac", a("title") % "Mac", (head + step(1, a("get"), "%s %s" % (esc(a("free")), esc(REGION[1]) if self.i else ""), go(STORES["mac"], a("store"), True))
+                  + step(2, a("file"), esc(a("macfile")), go("?file=mac", a("down"))) + step(3, a("settings"), a("mac"))) if "mac" in files else '<div class="note"><p>%s</p></div>' % esc(a("nomac")))
+        r += part("android", a("title") % ("手机" if self.i else "phone"), '<p class="soft">%s</p>' % (a("lead") % a("always")) + step(1, a("get"), esc(a("freeplay")), go(STORES["android"], a("play"), True))
+                  + step(2, a("file"), esc(a("import")), go("?file=wireguard", a("down"))) + step(3, a("keepon"), a("android")))
+        r += part("none", esc(self.t("title")), '<div class="note"><p>%s</p></div>' % esc(a("else")))
+        if "mac" in files: r += '<noscript><p><a href="?file=mac">Mac: %s</a></p></noscript>' % esc(a("down"))
+        return self.whole('%s%s<div class="note warn" id="inapp" hidden><p>%s</p></div>%s<p class="soft">%s</p>'
+                          % (self.langs(True), LEFT, esc(self.t("inapp")), r, esc(a("once"))), True)
+
 
 # ---- the device's own page: what it used and has left, at any time (GET /u/TOKEN; subserve.py)
 # It's made when it's asked for, from the device's file, and has no script: it loads again every minute.
 CHART = """
 .state{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:16px 0}
-.state p{margin:0}.dot{flex:none;width:12px;height:12px;border-radius:6px;border:2px solid var(--soft)}.on .dot{background:var(--go);border-color:var(--go)}
+.state p{margin:0}.dot{flex:none;width:12px;height:12px;border-radius:6px;border:2px solid var(--soft)}.on .dot{background:var(--ac);border-color:var(--ac)}
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
 .tiles div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 16px}
 .tiles span{display:block;color:var(--soft);font-size:15px}.tiles b{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}
@@ -676,7 +753,7 @@ CHART = """
 .ys{position:relative;height:140px;font-size:12px;color:var(--soft)}.ys span{position:absolute;right:0;transform:translateY(50%);white-space:nowrap}
 .plot{height:140px;display:flex;align-items:flex-end;gap:2px;border-bottom:1px solid var(--soft);background:linear-gradient(var(--line),var(--line)) 0 0/100% 1px no-repeat,linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}
 .plot i{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;min-width:0}
-.plot b{display:block;width:100%;max-width:24px;background:var(--go);border-radius:4px 4px 0 0}
+.plot b{display:block;width:100%;max-width:24px;background:var(--ac);border-radius:4px 4px 0 0}
 .xs{grid-column:2;display:flex;gap:2px;font-size:12px;color:var(--soft);margin-top:4px;height:18px}
 .xs span{flex:1;width:0;display:flex;justify-content:center;white-space:nowrap}.xs span:first-child{justify-content:flex-start}.xs span:last-child{justify-content:flex-end}
 table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:6px 4px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{color:var(--soft);font-weight:400}
@@ -915,8 +992,17 @@ def status(info, h, lang, at=None, said=None):
     return Status(r, lang, at, said).page() if r else None
 
 
-def render(out, name, server, life, items, address, info=None):
-    files, links = {}, []
+def render(out, name, server, life, items, address, info=None, auto=None, wifi=()):
+    files, links, old = {}, [], None
+    if life == "keep":
+        with open(out, encoding="utf-8") as f: old = json.load(f)
+        if old.get("auto"): auto, wifi = old["auto"]["mode"], old["auto"]["wifi"]
+    if auto:
+        if auto not in subauto.MODES or not subauto.wifi_ok(wifi) or (auto == "away") != bool(wifi):
+            print("the Wi-Fi networks to trust: 1 to %d names of up to 32 bytes" % subauto.WIFI_MAX, file=sys.stderr)
+            return 64
+        items = [i for i in items if i[0] == "wireguard"]          # (nothing else can be told when to connect)
+        address = ""
     for kind, label, path in items:
         with open(path, "rb") as f: data = f.read(200000)
         if kind in KINDS:
@@ -927,14 +1013,19 @@ def render(out, name, server, life, items, address, info=None):
                 if text: links.append((label, text, png(text.encode())))
     if not files and not links and not address:
         return 66
-    if life == "keep":
-        with open(out, encoding="utf-8") as f: old = json.load(f)
+    if auto:
+        conf = base64.b64decode(files["wireguard"][1]).decode("utf-8", "replace")
+        for kind in subauto.APPS:
+            p = subauto.profile(kind, name, server, conf, auto, wifi)
+            if p: files[kind] = [name + ".mobileconfig", base64.b64encode(p).decode()]
+    if old:
         made, seconds = old["made"], old["seconds"]
     else:
         made, seconds = now(), int(life)
     address = (address, png(address.encode())) if address else None
     page = {"name": name, "made": made, "seconds": seconds, "files": {k: v[:2] for k, v in files.items()}, "info": info if info and HASH.fullmatch(info) else None,
-            "ask": {l: Page(l).ask() for l in LANGS}, "page": {l: Page(l).open(name, server, files, address, links) for l in LANGS}}
+            "ask": {l: Page(l).ask() for l in LANGS}, "page": {l: Page(l).auto(auto, wifi, files) if auto else Page(l).open(name, server, files, address, links) for l in LANGS}}
+    if auto: page["auto"] = {"mode": auto, "wifi": list(wifi)}
     tmp = os.path.join(os.path.dirname(out), ".new-" + os.path.basename(out))
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
@@ -951,9 +1042,12 @@ def render(out, name, server, life, items, address, info=None):
 def main(a):
     info = a[6] if a[:1] == ["render"] and a[5:6] == ["--info"] and len(a) >= 7 else None
     if info: a = a[:5] + a[7:]
+    auto = a[6] if a[:1] == ["render"] and a[5:6] == ["--auto"] and len(a) >= 7 else None
+    if auto: a = a[:5] + a[7:]
     if a[:1] == ["render"] and len(a) >= 5 and len(a) % 3 == 2:
         items = [a[i:i + 3] for i in range(5, len(a), 3)]
-        return render(a[1], a[2], a[3], a[4], items, sys.stdin.read().strip(), info)
+        address, *wifi = sys.stdin.buffer.read(65536).decode("utf-8", "replace").split("\n")
+        return render(a[1], a[2], a[3], a[4], items, address.strip(), info, auto, [w for w in wifi if w])
     if a == ["page"]:          # stdin: a token; stdout: its page's
         print(page_token(sys.stdin.read().strip()))
         return 0

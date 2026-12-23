@@ -205,6 +205,9 @@
 #   vpn-sync sub <server> push DEVICE OTHER_SERVER [NAME_THERE]   add this device's servers to the same
 #                                         person's address on another server
 #   vpn-sync sub <server> invite DEVICE [--hours N] | uninvite DEVICE | invites
+#   vpn-sync sub <server> invite DEVICE --auto away|always|mobile [--trust WIFI]... [--hours N]
+#                                               a setup page after which WireGuard connects by itself: away from
+#                                               the Wi-Fi networks you trust, always, or on mobile data only
 #                                         a one-time page that sets the device up (its profiles, links and
 #                                         QR codes), to send to whoever has it: good for N hours (24), and
 #                                         15 minutes once opened. Whoever opens it first gets its keys
@@ -5937,7 +5940,7 @@ fw_open_port() {
 sub_cmd() {
 	local name="${1:-}" sub="${2:-}" dev="${3:-}" sudo p
 	case "$sub" in on|off|status|link|rotate|page|push|invite|uninvite|invites|notice|contact|routing|bypass) ;; *) die "usage: vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE | page DEVICE | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites | notice [set TEXT [--days N] | clear] | contact [ADDRESS | clear] | routing china-direct|global|streaming|status | bypass list|add DOMAIN|remove DOMAIN|clear" ;; esac
-	local hours=24 text="" days=""
+	local hours=24 text="" days="" auto="" trust=""
 	case "$sub" in
 		notice)
 			case "$dev" in
@@ -5953,10 +5956,22 @@ sub_cmd() {
 		contact) [ $# -le 3 ] || die "unexpected: $4" ;;
 		invite)
 			device_name "$dev"
-			if [ $# -gt 3 ]; then
-				[ $# -eq 5 ] && [ "$4" = --hours ] && [[ "$5" =~ ^[0-9]{1,3}$ ]] || die "--hours: 1 to 168"
-				hours=$((10#$5)); [ "$hours" -ge 1 ] && [ "$hours" -le 168 ] || die "--hours: 1 to 168"
-			fi ;;
+			shift 3
+			while [ $# -gt 0 ]; do
+				case "$1" in
+					--hours)
+						[[ "${2:-}" =~ ^[0-9]{1,3}$ ]] || die "--hours: 1 to 168"
+						hours=$((10#$2)); [ "$hours" -ge 1 ] && [ "$hours" -le 168 ] || die "--hours: 1 to 168" ;;
+					--auto) case "${2:-}" in away|always|mobile) auto="$2" ;; *) die "--auto: away, always or mobile" ;; esac ;;
+					--trust)
+						[ -n "${2:-}" ] && [[ "$2" != *$'\n'* ]] && [ "$(printf %s "$2" | wc -c)" -le 32 ] || die "--trust: the name of a Wi-Fi network, up to 32 bytes"
+						trust="$trust$2"$'\n' ;;
+					*) die "unexpected: $1" ;;
+				esac
+				shift 2
+			done
+			[ "$auto" != away ] || [ -n "$trust" ] || die "--auto away: name at least one Wi-Fi network to trust (--trust WIFI), or use --auto always"
+			[ "$auto" = away ] || [ -z "$trust" ] || die "--trust goes with --auto away" ;;
 		uninvite) [ $# -eq 3 ] || die "which device?"; device_name "$dev" ;;
 		invites) [ $# -eq 2 ] || die "unexpected: $3" ;;
 	esac
@@ -5978,7 +5993,10 @@ sub_cmd() {
 			esac
 			[ -z "$OUT" ] || printf '%s\n' "$OUT" ;;
 		invite)         # whoever has the address gets the device's keys, so it's printed and kept nowhere
-			tool_run "$name" vpn-sub "invite $dev --hours $hours"
+			if [ -n "$auto" ]; then          # (the Wi-Fi names over stdin: they are in no command line there)
+				remote "grep -q '^#   vpn-sub invite NAME --auto' /usr/local/sbin/vpn-sub" </dev/null || too_old "$name"
+				OUT=$(printf '%s' "$trust" | remote "${sudo}/usr/local/sbin/vpn-sub invite $dev --hours $hours --auto $auto") || exit
+			else tool_run "$name" vpn-sub "invite $dev --hours $hours"; fi
 			local url; url=$(grep -E '^https://[^ /]+/p/[A-Za-z0-9_-]+$' <<< "$OUT" | tail -1 || true)
 			[ -n "$url" ] || die "$name didn't give an address for $dev's set-up page"
 			printf '%s\n' "$url" ;;
@@ -7875,7 +7893,10 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )) && [[ $b == (link|rotate|page|push|invite|uninvite) ]]; then _vpn_sync_devices $a
 			elif [[ $b == on ]]; then compadd -- --accept-tos --yes
 			elif (( CURRENT == 6 )) && [[ $b == push ]]; then compadd -a servers
-			elif (( CURRENT == 6 )) && [[ $b == invite ]]; then compadd -- --hours
+			elif (( CURRENT == 6 )) && [[ $b == invite ]]; then compadd -- --hours --auto --trust
+			elif [[ $b == invite && ${words[CURRENT-1]} == --auto ]]; then compadd away always mobile
+			elif [[ $b == invite && ${words[CURRENT-1]} == --trust ]]; then _message 'the name of a Wi-Fi network'
+			elif (( CURRENT > 6 )) && [[ $b == invite ]]; then compadd -- --hours --auto --trust
 			elif (( CURRENT == 5 )) && [[ $b == routing ]]; then compadd china-direct global streaming status
 			elif (( CURRENT == 5 )) && [[ $b == bypass ]]; then compadd list add remove clear
 			elif (( CURRENT == 5 )) && [[ $b == notice ]]; then compadd set clear
@@ -10435,6 +10456,9 @@ menu_device() {
 	E "A new address…" "the old one stops working" 'sub "$SRV" rotate "$DEV"; sure "Give $DEV a new subscription address? The old one stops working."'
 	E "Its own page" "what it used and has left, for whoever uses it" 'sub "$SRV" page "$DEV"'
 	E "One-time setup link…" "a page with its profiles and QR codes, to send to whoever has it" 'sub "$SRV" invite "$DEV"; opt --hours N "Good for how many hours? Empty: 24"'
+	E "Connect automatically away from home…" "a page for iPhone, iPad and Mac: WireGuard is on, but for the Wi-Fi you trust" 'sub "$SRV" invite "$DEV" --auto away --trust; arg WIFI "The name of the Wi-Fi to trust, like Home"'
+	E "Connect automatically, always…" "a page for the device: WireGuard is on, on every network" 'sub "$SRV" invite "$DEV" --auto always'
+	E "Connect automatically on mobile data…" "a page for iPhone and iPad: Wi-Fi is left alone" 'sub "$SRV" invite "$DEV" --auto mobile'
 	E "Take the setup link back" "" 'sub "$SRV" uninvite "$DEV"'
 	E "Add it to an address on another server…" "whoever has that address gets these servers too" 'sub "$SRV" push "$DEV"; among OTHER_SERVER "The other server" ${TUI_OTHERS[@]+"${TUI_OTHERS[@]}"}; maybe NAME_THERE "The name of the device there. Empty: the same"'
 }
@@ -10565,7 +10589,7 @@ menu_ipv6() {
 
 menu_privacy() {
 	M_HEAD="VPN Sync › $SRV › Privacy"
-	E "What is on?" "the four switches, and whether they work" 'privacy "$SRV"'
+	E "What is on?" "the four switches, and whether they work" 'privacy "$SRV" status'
 	E "Keep devices apart" "one person's own devices still reach each other" 'privacy "$SRV" apart on'
 	E "Keep every device apart" "one person's own devices too" 'privacy "$SRV" apart on --same-person off'
 	E "Let devices reach each other" "" 'privacy "$SRV" apart off'
@@ -10885,6 +10909,12 @@ tui_zh() {
 	'Its own page') REPLY='它自己的页面' ;;
 	'what it used and has left, for whoever uses it') REPLY='用了多少、还剩多少，给使用它的人看' ;;
 	'One-time setup link…') REPLY='一次性设置链接…' ;;
+	'Connect automatically away from home…') REPLY='外出时自动连接…' ;;
+	'a page for iPhone, iPad and Mac: WireGuard is on, but for the Wi-Fi you trust') REPLY='给 iPhone、iPad 和 Mac 的页面：除了你信任的 Wi-Fi，WireGuard 都开启' ;;
+	'Connect automatically, always…') REPLY='始终自动连接…' ;;
+	'a page for the device: WireGuard is on, on every network') REPLY='给设备的页面：WireGuard 在所有网络上都开启' ;;
+	'Connect automatically on mobile data…') REPLY='用移动数据时自动连接…' ;;
+	'a page for iPhone and iPad: Wi-Fi is left alone') REPLY='给 iPhone 和 iPad 的页面：Wi-Fi 时不开启' ;;
 	'a page with its profiles and QR codes, to send to whoever has it') REPLY='一个带有它的配置文件和二维码的页面，可以发给使用它的人' ;;
 	'Take the setup link back') REPLY='收回设置链接' ;;
 	'Add it to an address on another server…') REPLY='把它加到另一台服务器上的地址里…' ;;
@@ -10905,6 +10935,7 @@ tui_zh() {
 	"Replace the keys of ${DEV}? Its profiles, subscription address and setup link stop working until it has the new ones.") REPLY="更换 ${DEV} 的密钥？在换上新的之前，它的配置文件、订阅地址和设置链接都会失效。" ;;
 	"Remove ${DEV} from ${SRV}? Its profiles stop working.") REPLY="把 ${DEV} 从 ${SRV} 移除？它的配置文件将失效。" ;;
 	"Give ${DEV} a new subscription address? The old one stops working.") REPLY="给 ${DEV} 换一个新的订阅地址？旧地址将失效。" ;;
+	'The name of the Wi-Fi to trust, like Home') REPLY='信任的 Wi-Fi 名称，比如 Home' ;;
 	'Good for how many hours? Empty: 24') REPLY='有效多少小时？留空：24' ;;
 	'The other server') REPLY='另一台服务器' ;;
 	'The name of the device there. Empty: the same') REPLY='那边的设备名称。留空：相同' ;;
@@ -11072,9 +11103,9 @@ tui_zh() {
 	'What is on?') REPLY='开启了哪些？' ;;
 	'the four switches, and whether they work') REPLY='四个开关，以及是否正常' ;;
 	'Keep devices apart') REPLY='隔离设备' ;;
-	"one person's own devices still reach each other") REPLY='同一个人的设备之间仍可互访' ;;
+	'one person'\''s own devices still reach each other') REPLY='同一个人的设备之间仍可互访' ;;
 	'Keep every device apart') REPLY='隔离每台设备' ;;
-	"one person's own devices too") REPLY='同一个人的设备之间也隔离' ;;
+	'one person'\''s own devices too') REPLY='同一个人的设备之间也隔离' ;;
 	'Let devices reach each other') REPLY='允许设备互访' ;;
 	'Encrypted DNS…') REPLY='加密 DNS…' ;;
 	'the names of the sites you visit leave the server encrypted') REPLY='你访问的网站名称离开服务器时是加密的' ;;
@@ -11082,12 +11113,12 @@ tui_zh() {
 	'Encrypted DNS off') REPLY='关闭加密 DNS' ;;
 	'each device asks the DNS server in its profile') REPLY='每台设备使用配置文件里的 DNS 服务器' ;;
 	'Keep fewer logs…') REPLY='少留日志…' ;;
-	"the server's logs are deleted sooner; older ones go at once") REPLY='更早删除服务器日志；更旧的会立即删除' ;;
+	'the server'\''s logs are deleted sooner; older ones go at once') REPLY='更早删除服务器日志；更旧的会立即删除' ;;
 	'Delete logs after how many days? 1 to 30') REPLY='几天后删除日志？1 到 30' ;;
 	'Keep logs as before') REPLY='照旧保留日志' ;;
-	"Hide the server's internals") REPLY='隐藏服务器内部信息' ;;
-	"devices can't ask the cloud provider about the server") REPLY='设备无法向云服务商查询服务器信息' ;;
-	"Show the server's internals") REPLY='不隐藏服务器内部信息' ;;
+	'Hide the server'\''s internals') REPLY='隐藏服务器内部信息' ;;
+	'devices can'\''t ask the cloud provider about the server') REPLY='设备无法向云服务商查询服务器信息' ;;
+	'Show the server'\''s internals') REPLY='不隐藏服务器内部信息' ;;
 	'devices can ask the cloud provider about the server') REPLY='设备可以向云服务商查询服务器信息' ;;
 	'its IPv6 address as a second way in') REPLY='把它的 IPv6 地址作为第二个入口' ;;
 	'its IPv6 address, and whether it is still the server'\''s') REPLY='它的 IPv6 地址，以及这个地址是否仍属于服务器' ;;

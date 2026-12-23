@@ -119,6 +119,21 @@ ok "the app is told its name, not its secret" "$(web -D - -o /dev/null "$(at "$s
 systemctl restart vpnsync-sub; sleep 1; ok "a restart remembers" "$(code -X POST "$A"),$(stat -c %U "$W/opened/$(hash "$u")")" 200,vpnsync-sub
 ok "the file server can write nowhere else" "$(setpriv --reuid=vpnsync-sub --regid=vpnsync-sub --clear-groups sh -c "touch $W/x $W/pages/x $W/www/x $W/info/x /etc/vpn-sync/sub/x $P/x; cat $P/full.conf /etc/vpn-sync/sub/tokens.tsv" 2>/dev/null; ls $W/x $W/pages/x $W/info/x 2>/dev/null)" ""
 
+# ---- a page for connecting automatically
+printf 'Home\nOffice 5G\n' | vpn-sub invite full --auto away > /run/o; ok "an automatic one" "$?" 0; a=$(at "$(tail -1 /run/o)")
+ok "its page" "$(web -X POST "$a" | grep -c 'turns off at Home and Office 5G')" 1
+web "$a?file=iphone" > /run/p; python3 -I - /run/p $P/full.conf > /run/o <<'X'
+import plistlib, sys
+v = plistlib.load(open(sys.argv[1], "rb"))["PayloadContent"][0]
+print(v["VendorConfig"]["WgQuickConfig"] == open(sys.argv[2]).read(), v["VPN"]["OnDemandRules"][0]["SSIDMatch"], v["UserDefinedName"])
+X
+ok "its profile" "$(cat /run/o)" "True ['Home', 'Office 5G'] lab"
+vpn-sub render; ok "it stays one when devices change" "$(web "$a?file=iphone" | cmp - /run/p && echo same)" same
+for m in "away" "sometimes" ""; do vpn-sub invite full --auto $m < /dev/null >/dev/null 2>&1; ok "refuses --auto [$m]" "$?,$(code "$a")" 1,200; done
+head -c 60 /dev/zero | tr '\0' a | vpn-sub invite full --auto away >/dev/null 2>&1; ok "and a name that's too long" "$?,$(code "$a")" 64,200
+printf '[Interface]\n' > /run/x; mv $P/full.conf /run/full.conf; vpn-sub invite full --auto always > /run/o 2>&1; ok "it needs WireGuard" "$?,$(grep -c 'only WireGuard' /run/o)" 66,1; mv /run/full.conf $P/full.conf
+ok "no Wi-Fi name was an argument" "$(grep -c 'Office 5G' /run/argv)" 0
+
 # ---- one per device, and the ways it ends
 u2=$(vpn-sub invite full --hours 2 | tail -1); A2=$(at "$u2"); ok "a new one replaces it" "$(code "$A"),$(code "$A2"),$(vpn-sub invites | wc -l),$(ls -A $W/opened | wc -l)" 404,200,1,0
 ok "and it isn't opened yet" "$(vpn-sub invites | awk -F'\t' -v now="$(date +%s)" '{print int(($3 - now + 5) / 3600), $4}')" "2 0"
