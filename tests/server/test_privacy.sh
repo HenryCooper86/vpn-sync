@@ -118,11 +118,18 @@ import socket, struct, sys, urllib.request as u
 if sys.argv[1] == "web":
     try: print(u.build_opener(u.ProxyHandler({})).open(sys.argv[2], timeout=0.8).read().decode())
     except Exception: print("blocked")
+elif sys.argv[1] == "keep":          # (one connection, asked on again and again: what came in the last second is in the file)
+    import time
+    s = socket.socket(2, 2); s.settimeout(0.5); s.connect((sys.argv[2], 53))
+    while True:
+        try: s.send(b"\1\2\1\0\0\1\0\0\0\0\0\0\4kept\7example\3org\0\0\1\0\1"); r = {85: "encrypted", 53: "clear"}.get(s.recv(512)[-1], "?")
+        except OSError: r = "nothing"
+        open(sys.argv[3], "w").write(r); time.sleep(0.3)
 else:
     s = socket.socket(2, 2); s.settimeout(4)
     try:
         s.sendto(b"\1\2\1\0\0\1\0\0\0\0\0\0" + b"".join(bytes([len(p)]) + p.encode() for p in sys.argv[3].split(".")) + b"\0\0\1\0\1", (sys.argv[2], 53)); r = s.recv(512)
-        print({85: "encrypted", 53: "clear"}.get(r[-1], "?"))
+        print({85: "encrypted", 53: "clear", 99: "adguard"}.get(r[-1], "?"))
     except OSError: print("nothing")
 P
 chmod 755 /t; chmod 644 look.py
@@ -168,10 +175,26 @@ ok "names can still be looked up there" "$(name a 169.254.169.254 x.example.org)
 
 # ---- encrypted DNS
 systemctl is-active -q systemd-resolved && had=1 || had=0
+mkdir -m 777 kept; setpriv --reuid nobody --regid "$(id -g nobody)" --clear-groups python3 look.py keep 1.1.1.1 kept/own & k1=$!
+ip netns exec c python3 look.py keep 1.1.1.1 kept/c & k2=$!; sleep 1; ok "two connections that ask all the time" "$(cat kept/own kept/c)" "clearclear"
 : > clear; $P dns quad9 > o 2>&1; r=$?; ok "encrypted DNS" "$r,$(sed -n 2p o)" "0,PRIVACY	dns	on	quad9	-"; [[ $r == 0 ]] || { cat o; journalctl -u vpnsync-dns -n 15 --no-pager; }
 ok "WireGuard's and OpenVPN's names, whatever their profile says" "$(name a 1.1.1.1 one.example.org) $(name a 8.8.8.8 two.example.org) $(name c 1.0.0.1 three.example.org)" "encrypted encrypted encrypted"
 ok "Reality's and the add-ons' too" "$(own dns 1.1.1.1 four.example.org)" encrypted
-ok "nothing went out in the clear" "$(wc -l < clear)" 0
+sleep 1; : > clear; sleep 1.5; ok "a connection from before doesn't go on past it" "$(cat kept/own) $(cat kept/c)" "nothing nothing"; kill $k1 $k2
+ok "nothing goes out in the clear" "$(wc -l < clear)" 0
+ip link set wg0 down; ip addr flush dev wg0; ok "WireGuard stopped: the other VPNs' names are still looked up" "$(name c 1.1.1.1 w1.example.org) $(own dns 1.1.1.1 w2.example.org)" "encrypted encrypted"
+ip addr add 10.7.0.1/24 dev wg0; [[ $six == 0 ]] || ip addr add fddd:2c4:2c4:2c4::1/64 dev wg0 nodad; ip link set wg0 up
+for _ in $(seq 30); do [[ "$(name a 1.1.1.1 w3.example.org) $(web b http://10.7.0.1:9/ >/dev/null; ip netns exec b ping -c1 -W1 10.7.0.1 >/dev/null 2>&1 && echo up)" != "encrypted up" ]] || break; done          # (its devices shake hands again first)
+ok "  and WireGuard's own, once it's back" "$(name a 1.1.1.1 w3.example.org)" encrypted
+u=$(command -v unbound); mv "$u" /t/unbound; systemctl stop vpnsync-dns; nft delete table inet vpnsync_privacy; $P sync >/dev/null 2>&1; r=$?
+ok "a resolver that can't be put up doesn't hold back the rules" "$r,$(devices),$(name a 1.1.1.1 w4.example.org),$(wc -l < clear)" "1,blocked open blocked,nothing,0"
+mv /t/unbound "$u"; systemctl reset-failed vpnsync-dns 2>/dev/null; $P sync; ok "  and it's back when it can" "$?,$(sleep 1; name a 1.1.1.1 w5.example.org)" "0,encrypted"
+# a sing-box add-on: its DNS server is named in its settings (this sing-box is made up: it takes whatever it's given)
+mkdir -p /etc/vpn-sync/addons/hysteria2; echo '{"inbounds": [{"type": "hysteria2", "listen_port": 8444}], "outbounds": [{"type": "direct"}]}' > /etc/vpn-sync/addons/hysteria2/config.json; cp /etc/vpn-sync/addons/hysteria2/config.json sb.was
+printf '#!/bin/sh\n[ ! -e /t/sb-old ]\n' > /usr/local/bin/sing-box; chmod 755 /usr/local/bin/sing-box
+sb() { python3 -c 'import json; c = json.load(open("/etc/vpn-sync/addons/hysteria2/config.json")); print(*[s["server"] for s in c.get("dns", {}).get("servers", [])], c.get("route", {}).get("default_domain_resolver"))'; }
+touch sb-old; $P sync; ok "a sing-box that's too old for it is left as it is" "$?,$(sb)" "0,None"; rm sb-old /run/vpn-sync-sing-box-dns
+$P sync; ok "a sing-box add-on asks the resolver by its address" "$?,$(sb)" "0,10.7.0.1 vpnsync-dns"
 ok "the package's own resolver is off, and the server's DNS as it was" "$(systemctl is-active unbound),$(systemctl is-enabled unbound 2>/dev/null),$(systemctl is-active -q systemd-resolved && echo 1 || echo 0)" "inactive,disabled,$had"
 ok "it isn't open to others" "$(name b 172.31.3.1 x.example.org),$(ss -Hlun 'sport = :53' | awk '{print $4}' | grep -c '^\(0.0.0.0\|\*\|\[::\]\):53')" "encrypted,0"
 $P dns cloudflare >/dev/null 2>&1; ok "another provider" "$?,$(name a 1.1.1.1 five.example.org),$(grep -c '@853#cloudflare-dns.com' /etc/unbound/vpnsync.conf)" "0,encrypted,2"
@@ -180,15 +203,26 @@ ok "  and names still work" "$(name a 1.1.1.1 six.example.org)" encrypted
 $P dns mullvad > o 2>&1; ok "nor one that can't be reached" "$?,$(lines | cut -d';' -f2)" "1,dns on cloudflare -"
 systemctl kill -s KILL vpnsync-dns; sleep 4; ok "it comes back by itself" "$(name a 1.1.1.1 seven.example.org)" encrypted
 # AdGuard Home takes it over, and gives it back
+cat > agh.py <<'P'
+import socket
+s = socket.socket(2, 2); s.setsockopt(0, 15, 1); s.bind(("10.7.0.1", 53))
+while True:
+    d, a = s.recvfrom(512); s.sendto(d[:2] + b"\x81\x80\0\1\0\1\0\0\0\0" + d[12:] + b"\xc0\x0c\0\1\0\1\0\0\0\x05\0\4\xc0\0\2c", a)
+P
+printf '[Service]\nExecStart=/usr/bin/env python3 /t/agh.py\n' > /etc/systemd/system/AdGuardHome.service; printf '[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/bin/true\n' > /etc/systemd/system/vpnsync-adguard-dnat.service; systemctl daemon-reload
 mkdir -p /etc/vpn-sync/addons/adguard /opt/AdGuardHome; printf 'dns:\n  bind_hosts:\n    - 10.7.0.1\n  upstream_dns:\n    - https://dns10.quad9.net/dns-query\n  bootstrap_dns:\n    - 9.9.9.10\n' > /opt/AdGuardHome/AdGuardHome.yaml
-$P sync; ok "AdGuard Home has the port" "$(ss -Hlun 'sport = :53' | grep -c 10.7.0.1),$(lines | cut -d';' -f2)" "0,dns on adguard -"
+$P sync; ok "AdGuard Home has the port, and isn't said to be on while it doesn't run" "$(ss -Hlun 'sport = :53' | grep -c 10.7.0.1),$(lines | cut -d';' -f2)" "0,dns off adguard AdGuard Home isn't running"
+systemctl start AdGuardHome vpnsync-adguard-dnat; $P sync; ok "  it runs: every VPN's names are led to it" "$(lines | cut -d';' -f2),$(name a 1.1.1.1 g1.example.org) $(name c 1.1.1.1 g2.example.org) $(own dns 1.1.1.1 g3.example.org),$(sb)" "dns on adguard -,adguard adguard adguard,10.7.0.1 vpnsync-dns"
 $P dns off > o 2>&1; ok "  and its panel decides" "$?,$(grep -c 'set in its panel' o)" "1,1"
 sed -i 's|https://.*|1.1.1.1|' /opt/AdGuardHome/AdGuardHome.yaml; ok "  in the clear, when that's what it does" "$(lines | cut -d';' -f2)" "dns off adguard -"
-rm -r /etc/vpn-sync/addons/adguard /opt/AdGuardHome; $P sync; sleep 1; ok "  and after it, ours again" "$(name a 1.1.1.1 eight.example.org)" encrypted
+systemctl stop AdGuardHome vpnsync-adguard-dnat; $P sync; ok "  stopped: names aren't led to nowhere" "$(name c 1.1.1.1 g4.example.org),$(sb)" "clear,None"
+rm -r /etc/vpn-sync/addons/adguard /opt/AdGuardHome /etc/systemd/system/{AdGuardHome,vpnsync-adguard-dnat}.service; systemctl daemon-reload; $P sync; sleep 1; ok "  and after it, ours again" "$(name a 1.1.1.1 eight.example.org)" encrypted
 
 # ---- logs
 f=/var/log/messages; [[ -d /etc/apt ]] && f=/var/log/syslog
-$P logs 3 >/dev/null 2>&1; ok "logs for 3 days" "$?,$(systemd-analyze cat-config systemd/journald.conf 2>/dev/null | grep -c '^MaxRetentionSec=3day'),$(systemctl is-active systemd-journald)" "0,1,active"
+printf 'Dec 23 10:00:00 host openvpn[1]: 203.0.113.7 old-line\nDec 23 10:00:01 host cron[2]: other-line\n' >> $f; printf '2026-12-22T10:00:00+00:00 host xray[1]: old-line\n2026-12-22T10:00:00+00:00 host cron[2]: other-line\n' | gzip > $f.2.gz
+$P logs 3 >/dev/null 2>&1; r=$?; ok "the VPNs' lines from before are out of the text files, also the packed ones" "$(grep -c old-line $f),$(grep -c other-line $f),$(zcat $f.2.gz | paste -sd,)" "0,1,2026-12-22T10:00:00+00:00 host cron[2]: other-line"
+(exit $r); ok "logs for 3 days" "$?,$(systemd-analyze cat-config systemd/journald.conf 2>/dev/null | grep -c '^MaxRetentionSec=3day'),$(systemctl is-active systemd-journald)" "0,1,active"
 systemctl start rsyslog 2>/dev/null; systemctl restart rsyslog; sleep 1; logger -t openvpn hidden-line; logger -t other shown-line; sleep 3
 ok "  the VPNs' lines aren't in the text files, the rest is" "$(grep -c hidden-line $f),$(grep -c shown-line $f),$(journalctl -t openvpn -o cat | grep -c hidden-line)" "0,1,1"
 for d in 0 31 x -1; do $P logs $d >/dev/null 2>&1; echo $?; done > o; ok "  not 0 or 31 days" "$(paste -sd, o)" "64,64,64,64"
@@ -200,7 +234,16 @@ nft delete table inet vpnsync_privacy; systemctl restart vpnsync-privacy; ok "th
 a=$(nft list table inet vpnsync_privacy | cksum); s=$(systemctl show -p ActiveEnterTimestampMonotonic vpnsync-dns); $P sync; ok "sync changes nothing when nothing did" "$(nft list table inet vpnsync_privacy | cksum),$(systemctl show -p ActiveEnterTimestampMonotonic vpnsync-dns)" "$a,$s"
 ok "as one line, for a backup" "$($P settings)" "apart=on same=on dns=cloudflare logs=3 internals=on"
 $P set apart=off bad=1 >/dev/null 2>&1; ok "a setting that isn't one changes nothing" "$?,$(devices)" "64,blocked open blocked"
+# an address one person's device has had, now in use by a guest who is nobody's
+ok "someone else's device at a kept address isn't let through" "$(printf 'x\tanna-phone\t10.7.0.2\nx\tanna-mac\t10.8.0.2\nx\tguest-1\t10.8.0.2\n' | WG_CONF=/etc/wireguard/wg0.conf PEOPLE=/var/lib/vpn-sync/usage/people.tsv python3 -I /usr/local/lib/vpn-sync/privacy.py rules apart=on same=on | grep -c same4)" 0
+# a backup has them in it
+vpn-backup create > b.tgz 2>b.err; ok "a backup says what was on" "$(tar xzOf b.tgz manifest 2>/dev/null | grep '^privacy')" "privacy apart=on same=on dns=cloudflare logs=3 internals=on"
 $P off; ok "off" "$?,$(lines)" "0,apart off same -;dns off quad9 -;logs off 1 -;internals off - -"
 ok "  nothing of it is left" "$(ls -d /etc/vpn-sync/privacy* /etc/unbound/vpnsync.conf /etc/systemd/journald.conf.d/*vpn-sync* /etc/rsyslog.d/*vpn-sync* /etc/systemd/system/vpnsync-{dns,privacy}* /etc/systemd/system/vpn-dns* /etc/vpn-sync/firewall/dns* 2>/dev/null | wc -l),$(nft list tables | grep -c vpnsync_privacy),$(iptables -S INPUT | grep -c 'dport 53')" "0,0,0"
 ok "  and it's all as before" "$(devices) $(cloud) $(name a 1.1.1.1 ten.example.org)" "open open open open open open open clear"
+ok "  so is the add-on, and the address on lo" "$(sb),$(ip -o addr show dev lo label lo:vpnsync | wc -l)" "None,0"
+# what a restore and vpn-uninstall do with them
+# shellcheck disable=SC2046
+$P set $(tar xzOf b.tgz manifest | sed -n 's/^privacy //p') >/dev/null 2>&1; ok "as in the backup again" "$?,$(devices),$(name a 1.1.1.1 b1.example.org)" "0,blocked open blocked,encrypted"
+rm -rf /etc/vpn-sync/addons/hysteria2; vpn-uninstall > u 2>&1; ok "vpn-uninstall turns them off" "$(grep -c 'the privacy switches are off' u),$(devices),$(name a 1.1.1.1 b2.example.org),$(ls -d /etc/vpn-sync/privacy* /etc/systemd/system/vpnsync-{dns,privacy}* 2>/dev/null)" "1,open open open,clear,"
 echo "$fails failed"; exit $((fails > 0))

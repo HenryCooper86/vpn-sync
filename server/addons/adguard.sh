@@ -80,6 +80,7 @@ install)
 	systemctl restart AdGuardHome
 	for _ in $(seq 10); do listening udp 53 "$ip" && break; sleep 1; done
 	listening udp 53 "$ip" || echo "! AdGuard Home isn't answering on $ip:53 yet" >&2
+	privacy_sync          # (and the names of Reality and the sing-box add-ons are led to it as well)
 	echo "AdGuard Home filters DNS for $(subnets | sort -u | paste -sd, - | sed 's/,/, /g'); panel $(panel) (through the VPN)" ;;
 dnat)          # (vpn-openvpn-fallback: the subnets changed)
 	require_root

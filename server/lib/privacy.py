@@ -63,22 +63,18 @@ def pairs(lines):
     for line in read("PEOPLE").splitlines():
         name, tab, who = line.partition("\t")
         if tab and who: person[name] = who
-    have = {4: {}, 6: {}}
+    have, seen = {4: {}, 6: {}}, {}
     for line in lines:
         f = line.rstrip("\n").split("\t")
-        if len(f) < 3 or f[1] not in person: continue
+        if len(f) < 3: continue
         try: a = ipaddress.ip_address(f[2])
         except ValueError: continue
-        have[a.version].setdefault(person[f[1]], {}).setdefault(a, set()).add(f[1])
-    # an address that more than one person's device has had (kept for one, in use by another) opens nothing
-    out = {}
-    for v, people in have.items():
-        seen = {}
-        for who, addrs in people.items():
-            for a in addrs: seen.setdefault(a, set()).add(who)
-        out[v] = [(a, b) for addrs in people.values() for a in sorted(addrs) for b in sorted(addrs)
-                  if a != b and len(seen[a]) == 1 and len(seen[b]) == 1]
-    return out
+        # (a device that belongs to nobody, as a guest's does, is someone of its own)
+        seen.setdefault(a, set()).add(("person", person[f[1]]) if f[1] in person else ("device", f[1]))
+        if f[1] in person: have[a.version].setdefault(person[f[1]], set()).add(a)
+    # an address that more than one of them has had (kept for one, in use by another) opens nothing
+    return {v: [(a, b) for addrs in people.values() for a in sorted(addrs) for b in sorted(addrs)
+                if a != b and len(seen[a]) == 1 and len(seen[b]) == 1] for v, people in have.items()}
 
 
 def rules(want):
@@ -87,7 +83,7 @@ def rules(want):
     nets = {v: subnets(v) for v in (4, 6)}
     allowed = pairs(sys.stdin) if on("apart") and on("same") else {4: [], 6: []}
     fam = {4: "ip", 6: "ip6"}
-    sets, forward, output, pre, out = [], [], [], [], []
+    sets, forward, output, pre, out, post = [], [], [], [], [], []
     for v in (4, 6):
         f = fam[v]; kind = "ipv%d_addr" % v
         if on("internals"): sets.append("set cloud%d { type %s; flags interval; elements = { %s }; }" % (v, kind, ", ".join(CLOUD[v])))
@@ -117,9 +113,10 @@ def rules(want):
                 if ip:
                     if nets[v]: pre.append("%s saddr @vpn%d %s dport 53 %s" % (f, v, p, there))
                     out.append("meta skuid %s meta nfproto ipv%d %s dport 53 %s" % (nobody, v, p, there))
-                else:       # nothing here answers over IPv6: a device asks over IPv4 then, instead of past the resolver
-                    if nets[v]: forward.insert(0, "%s saddr @vpn%d %s dport 53 drop" % (f, v, p))
-                    output.insert(0, 'meta skuid %s oifname != "lo" meta nfproto ipv%d %s dport 53 drop' % (nobody, v, p))
+                # what still goes past the resolver isn't let out: a question on a connection from before (only a new one is
+                # led), or over IPv6 where nothing here answers that (a device asks over IPv4 then)
+                if nets[v]: forward.insert(0, "%s saddr @vpn%d %s dport 53 drop" % (f, v, p))
+    if on("dns"): post = ['meta skuid %s oifname != "lo" %s dport 53 drop' % (nobody, p) for p in ("udp", "tcp")]
     t = ["table inet %s" % TABLE, "delete table inet %s" % TABLE]
     if not (forward or output or pre): return "\n".join(t) + "\n"
     chain = lambda name, hook, body: ["  chain %s {" % name, "    type %s; policy accept;" % hook] + ["    " + b for b in body] + ["  }"]
@@ -128,6 +125,7 @@ def rules(want):
     if output: t += chain("output", "filter hook output priority -5", output)
     if pre: t += chain("dns", "nat hook prerouting priority -105", pre)
     if out: t += chain("dns_own", "nat hook output priority -105", out)
+    if post: t += chain("dns_out", "filter hook postrouting priority 90", post)
     return "\n".join(t + ["}"]) + "\n"
 
 

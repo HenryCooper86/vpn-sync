@@ -98,6 +98,40 @@ sb_api() {
 	echo changed
 }
 
+# sb_dns ID IP|off: the DNS server the add-on asks (vpn-privacy's resolver, or AdGuard Home), or the system's own again. One
+# that's running starts again with it. A sing-box from before 1.12 doesn't take it and needs none: it asks as other programs do
+SB_NO_DNS=/run/vpn-sync-sing-box-dns
+sb_dns() {
+	local c port; c="$(sb_dir "$1")/config.json"
+	if [[ "$2" == off ]]; then grep -q '"vpnsync-dns"' "$c" || return 0
+	elif grep -q '"vpnsync-dns"' "$c" && grep -qF "\"server\": \"$2\"" "$c"; then return 0
+	elif [[ -f "$SB_NO_DNS" && ! "$SB_BIN" -nt "$SB_NO_DNS" ]]; then return 0; fi
+	python3 -I - "$c" "$2" <<'PY' || { rm -f "$c.new"; return 1; }
+import json, os, sys
+path, ip = sys.argv[1:3]
+c = json.load(open(path)); r = c.get("route") or {}
+c.pop("dns", None); r.pop("default_domain_resolver", None)
+if ip != "off":
+    c["dns"] = {"servers": [{"type": "udp", "tag": "vpnsync-dns", "server": ip}]}
+    r["default_domain_resolver"] = "vpnsync-dns"
+if r: c["route"] = r
+else: c.pop("route", None)
+st = os.stat(path)
+fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+os.fchown(fd, st.st_uid, st.st_gid); os.fchmod(fd, st.st_mode & 0o777)
+with os.fdopen(fd, "w") as f: json.dump(c, f, indent=2)
+PY
+	if ! "$SB_BIN" check -c "$c.new" >/dev/null 2>&1; then rm -f "$c.new"; touch "$SB_NO_DNS"; return 0; fi
+	cp -p "$c" "$c.was"; mv -f "$c.new" "$c"
+	if systemctl is-active -q "vpnsync-$1.service"; then
+		port=$(python3 -I -c 'import json, sys; i = json.load(open(sys.argv[1]))["inbounds"][0]; print("tcp" if i["type"] == "shadowsocks" else "udp", i["listen_port"])' "$c")
+		if ! sb_restart "$1" "${port% *}" "${port#* }" >/dev/null; then
+			mv -f "$c.was" "$c"; sb_restart "$1" "${port% *}" "${port#* }" >/dev/null || true; return 1
+		fi
+	fi
+	rm -f "$c.was"
+}
+
 # files readable by the service (nobody and its group) and nobody else
 sb_perms() { local d; d=$(sb_dir "$1"); chgrp -R "$(nobody_group)" "$d"; chmod 750 "$d"; chmod 640 "$d"/*; }
 
@@ -159,6 +193,7 @@ sb_main() {
 			sb_perms "$ID"; sb_unit "$ID"
 			if ! sb_restart "$ID" "$PROTO" "$PORT"; then sb_remove "$ID"; return 1; fi
 			fw_open "$ID" "$(sb_ports)" || echo "! couldn't open $(sb_ports) in this server's firewall" >&2
+			[[ ! -f /etc/vpn-sync/privacy.nft || ! -x /usr/local/sbin/vpn-privacy ]] || /usr/local/sbin/vpn-privacy sync || true      # (which DNS server it asks)
 			echo "$NAME listens on ${PROTO^^} $PORT"
 			echo "PORTS=$(sb_ports)"
 			;;

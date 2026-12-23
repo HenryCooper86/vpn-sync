@@ -14,7 +14,9 @@
 #   vpn-privacy set KEY=VALUE...           several at once, or none: apart=on|off same=on|off dns=PROVIDER|off
 #                        logs=DAYS|off internals=on|off
 #   vpn-privacy sync                       everything as it should be, for the devices and addresses there are now
-#                        (vpn-usage.timer runs it every minute). Does nothing when all four are off
+#                        (vpn-usage.timer runs it every minute). Does nothing when all four are off, but for
+#                        AdGuard Home: while it runs, every VPN's names are led to it, also those of the VPNs
+#                        that are programs, which its own rules can't tell from the server
 #   vpn-privacy off                        all four off, and nothing of it left
 # Lines (tab separated): PRIVACY <apart|dns|logs|internals> <on|off> <choice|-> <problem|->
 #   the choice: same or all (apart: who is let through, nobody else or not even they), the provider or adguard, the days
@@ -26,6 +28,8 @@
 set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
+# shellcheck source=../lib/singbox.sh
+. "$LIB_DIR/singbox.sh"
 require_root
 SBIN=${VPNSYNC_SBIN:-/usr/local/sbin}
 CONF=${VPN_PRIVACY_CONF:-/etc/vpn-sync/privacy.conf}
@@ -72,7 +76,10 @@ adguard_private() {
 	awk '/^  upstream_dns:/ { on=1; next } on && /^    - / { n++; v=$2; gsub(/["\047]/, "", v); if (v !~ /^(https|tls|quic|h3|sdns):\/\//) bad=1; next } on { exit } END { exit !(n && !bad) }' \
 		"${AGH_DIR:-/opt/AdGuardHome}/AdGuardHome.yaml" 2>/dev/null
 }
+leaving=0
+adguard_up() { [[ $leaving == 0 ]] && adguard && systemctl is-active --quiet AdGuardHome.service && systemctl is-active --quiet vpnsync-adguard-dnat.service; }
 dns_ours() { [[ $dns == on ]] && ! adguard; }
+leads() { dns_ours || adguard_up; }          # whether names are led to an address of ours: our resolver's, or AdGuard Home's
 
 # ---- packages, only when a switch needs one
 pkg() { # pkg COMMAND PACKAGE
@@ -136,13 +143,31 @@ dns_down() {
 	! fw_there || fw_close dns || true
 }
 
+# the address names are led to is a VPN's own. It is on lo as well: a VPN that's stopped takes its address with it, and the
+# other VPNs' names would have nowhere to go
+addr_up() {
+	local ip; ip=$(vpn_ip)
+	[[ -n "$ip" ]] || return 0
+	[[ "$(ip -o -4 addr show dev lo label lo:vpnsync 2>/dev/null | awk '{ print $4 }')" != "$ip/32" ]] || return 0
+	addr_down; ip addr add "$ip/32" dev lo scope host label lo:vpnsync 2>/dev/null || true
+}
+addr_down() { ip addr flush dev lo label lo:vpnsync >/dev/null 2>&1 || true; }
+# the sing-box add-ons ask it by its address. Where systemd-resolved runs, sing-box asks each network's own DNS server
+# through that network's interface instead, and what is sent that way can't be led anywhere else
+addons_dns() {
+	local id want=off; ! leads || want=$(vpn_ip)
+	for id in hysteria2 shadowsocks tuic; do
+		[[ ! -f "$(sb_dir "$id")/config.json" ]] || sb_dns "$id" "$want" || echo "$id didn't take the DNS setting" >&2
+	done
+}
+
 # ---- the firewall
 table_there() { nft list table inet vpnsync_privacy >/dev/null 2>&1; }
 rules_text() {
 	local d=off
-	! dns_ours || d=on
+	! leads || d=on
 	if [[ $apart == on && $same == on && -x "$SBIN/vpn-usage" ]]; then "$SBIN/vpn-usage" addresses 2>/dev/null || true; fi \
-		| py rules "apart=$apart" "same=$same" "internals=$internals" "dns=$d" "dns4=$(vpn_ip)" "dns6=$([[ $d == off ]] || py ip6)" "nobody=$(id -u nobody)"
+		| py rules "apart=$apart" "same=$same" "internals=$internals" "dns=$d" "dns4=$(vpn_ip)" "dns6=$(! dns_ours || py ip6)" "nobody=$(id -u nobody)"
 }
 fw_up() { # the table as it should be, now and from the next start on
 	local text; text=$(rules_text)
@@ -160,7 +185,7 @@ Before=network.target wg-quick@wg0.service openvpn-server@server.service openvpn
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=$(command -v nft) -f $RULES
+ExecStart=$(command -v nft) -f $RULES$(! leads || printf '\nExecStartPost=-%s addr add %s/32 dev lo scope host label lo:vpnsync' "$(command -v ip)" "$(vpn_ip)")
 [Install]
 WantedBy=multi-user.target" >/dev/null
 	systemctl enable "$FW_UNIT" >/dev/null 2>&1 || true
@@ -186,7 +211,22 @@ MaxFileSec=6h"
 		printf '%s\n' '# vpn-privacy: these are in the journal only, which is kept for less long' \
 			':programname, startswith, "openvpn" stop' ':programname, isequal, "xray" stop' ':programname, isequal, "sing-box" stop' ':programname, startswith, "amneziawg" stop' > "$RSYSLOG"
 		systemctl try-restart rsyslog.service >/dev/null 2>&1 || true
+		logs_scrub
 	fi
+}
+logs_scrub() { # the VPNs' lines that are in the text files already, the older ones too (rsyslog adds at the end, so it goes on)
+	local f t re='^([^ ]+ +){2,4}(openvpn[^ :]*|xray|sing-box|amneziawg[^ :]*)(\[[0-9]+\])?: '
+	t=$(mktemp)
+	for f in /var/log/syslog /var/log/messages /var/log/daemon.log /var/log/{syslog,messages,daemon.log}[.-]*; do
+		[[ -f "$f" && ! -L "$f" ]] || continue
+		case "$f" in
+			*.gz) [[ "$(zcat -- "$f" 2>/dev/null | grep -acE "$re" || true)" != 0 ]] || continue; zcat -- "$f" | { grep -avE "$re" || true; } | gzip > "$t" ;;
+			*.xz|*.zst|*.bz2) continue ;;
+			*) grep -qaE "$re" "$f" || continue; grep -avE "$re" "$f" > "$t" || true ;;
+		esac
+		touch -r "$f" "$t.at"; cat "$t" > "$f"; touch -r "$t.at" "$f"
+	done
+	rm -f "$t" "$t.at"
 }
 logs_down() {
 	if [[ -f "$JOURNAL" ]]; then rm -f "$JOURNAL"; systemctl restart systemd-journald.service || true; fi
@@ -197,8 +237,12 @@ logs_down() {
 apply() {
 	local rc=0
 	# (the resolver runs before names are led to it, and they aren't any more before it stops)
-	if dns_ours; then dns_up || return 1; fi
-	if [[ $apart == on || $internals == on ]] || dns_ours; then fw_up || return 1; else fw_down || return 1; fi
+	# (one that can't be put up doesn't hold back the rules: devices stay apart, and names don't go past it)
+	if dns_ours; then dns_up || rc=1; fi
+	if leads; then addr_up; fi
+	if [[ $apart == on || $internals == on ]] || leads; then fw_up || return 1; else fw_down || return 1; fi
+	addons_dns
+	leads || addr_down
 	dns_ours || dns_down
 	if [[ $logs == on ]]; then logs_up || rc=1; else logs_down; fi
 	return $rc
@@ -232,7 +276,10 @@ status() {
 	fi
 	line apart "$apart" "$([[ $same == on ]] && echo same || echo all)" "$bad"
 	bad=-
-	if adguard; then line dns "$(adguard_private && echo on || echo off)" adguard -
+	if adguard; then
+		if ! adguard_up; then line dns off adguard "AdGuard Home isn't running"
+		elif adguard_private; then line dns on adguard "$fw"
+		else line dns off adguard -; fi
 	else
 		if [[ $dns == on ]]; then
 			if ! systemctl is-active --quiet "$DNS_UNIT"; then bad="the resolver isn't running"
@@ -266,11 +313,11 @@ case "$cmd" in
 	internals) [[ $# -eq 1 && "$1" =~ ^(on|off)$ ]] || usage; take_lock; change "internals=$1"; status ;;
 	set) [[ $# -ge 1 ]] || usage; take_lock; change "$@"; status ;;
 	settings) echo "apart=$apart same=$same dns=$([[ $dns == on ]] && echo "$provider" || echo off) logs=$([[ $logs == on ]] && echo "$days" || echo off) internals=$internals" ;;
-	sync) [[ -f "$CONF" ]] || exit 0; take_lock 20; apply ;;
+	sync) [[ -f "$CONF" || -f "$RULES" ]] || adguard || exit 0; take_lock 20; apply ;;
 	off)
 		take_lock
 		[[ -f "$CONF" || -f "$RULES" || -f "$DNS_CONF" || -f "$JOURNAL" ]] || exit 0
-		put_back none; rm -f "$CONF"
+		leaving=1; put_back none; rm -f "$CONF"
 		if command -v nft >/dev/null && table_there; then die "couldn't take the rules out of the firewall"; fi ;;
 	-h|--help) show_usage ;;
 	*) usage ;;
