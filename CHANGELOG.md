@@ -1,12 +1,12 @@
 # Release notes
 
-## Not released yet
+## 1.17.0 (23 December 2026)
 
 - **Privacy & Protection**, for each server, in every app: four switches, and how many of them are on. **Keep devices
   apart**: a guest's phone can't reach your other devices (one person's own devices still can, if you like).
   **Encrypted DNS**: the names of the sites you visit leave the server encrypted, to Quad9, Cloudflare, Mullvad or
   AliDNS. **Keep fewer logs**: the server's logs are deleted after 1 to 30 days. **Hide the server's internals**: devices
-  can't ask the cloud provider about the server. Devices stay connected and need no new profile. The security audit is
+  can't ask the cloud provider about the server. Devices need no new profile. The security audit is
   its second tab on the Mac, and on Android, Windows and Linux. `vpn-sync privacy <server>` does the same.
   A server set up from now on keeps devices apart and hides its internals from the start. On your present servers
   nothing changes until you turn a switch on.
@@ -17,12 +17,14 @@
 - **Am I Protected?**: one answer about the device in your hands. It says which address websites see, whether site
   names are looked up inside the VPN, and whether IPv6 goes around it; for a leak it says what to do. In **Tools** on the
   Mac, behind the shield on the iPhone, and above the servers in the other apps.
+- **AdGuard Home answers for every VPN**: it now also filters names for Reality, Hysteria2, Shadowsocks and TUIC.
 - **The setup pages have the apps' look**, dark and light: purple in place of green.
 - **Three small icons can be seen in the Mac app's dark look**: the one that copies an add-on's password, the one that
   lists a provider's servers again, and the arrow back from a device's 24-hour report. They were dark purple on dark
   purple, as the drop-down menus were.
 
-The first two need the server tools of this version; the apps offer the update.
+The server tools are 1.17.0 too, and the first two need them: the apps offer the update, and
+`vpn-sync update <server> tools` does it from the command line.
 
 ## 1.16.4 (23 December 2026)
 
