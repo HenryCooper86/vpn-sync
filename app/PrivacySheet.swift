@@ -147,7 +147,7 @@ struct PrivacyPane: View {
     private func load() async {
         error = nil; needsTools = false
         guard !server.isEmpty else { return }
-        let (code, out) = await m.runCLI(["privacy", server], quiet: true)
+        let (code, out) = await m.runCLI(["privacy", server, "status"], quiet: true)
         if code == 0, let s = ServerPrivacy.parse(out) { state = s; return }
         needsTools = out.contains("tools are too old")
         error = m.toolError(server, out)
