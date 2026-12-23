@@ -192,7 +192,8 @@ $P internals off >/dev/null 2>&1; ok "  nor another switch" "$?,$(lines)" "0,apa
 mv /t/unbound "$u"; systemctl reset-failed vpnsync-dns 2>/dev/null; $P sync; ok "  and it's back when it can" "$?,$(sleep 1; name a 1.1.1.1 w5.example.org)" "0,encrypted"
 if [[ $six == 1 ]]; then
 	ip addr add 2001:db8:9::1/64 dev vup nodad; ip route add 2001:db8:53::/64 via 2001:db8:9::2 2>/dev/null || ip route add 2001:db8:53::/64 dev vup
-	$P sync; sleep 1; ok "a server whose own DNS servers are all IPv6: a program's names are led too" "$(own dns 2001:db8:53::1 w6.example.org)" encrypted
+	cp /etc/resolv.conf rc.was; echo "nameserver 2001:db8:53::1" > /etc/resolv.conf; $P sync; sleep 1; ok "a server whose own DNS servers are all IPv6: a program's names are led too" "$(own dns 2001:db8:53::1 w6.example.org),$(name a 1.1.1.1 w7.example.org)" encrypted,encrypted
+	cat rc.was > /etc/resolv.conf; $P sync; sleep 1; ok "  and only then" "$(ss -Hlun 'sport = :53' | grep -c '\[::1\]:53'),$(name a 1.1.1.1 w8.example.org)" 0,encrypted
 fi
 # a sing-box add-on: its DNS server is named in its settings (this sing-box is made up: it takes whatever it's given)
 mkdir -p /etc/vpn-sync/addons/hysteria2; echo '{"inbounds": [{"type": "hysteria2", "listen_port": 8444}], "outbounds": [{"type": "direct"}]}' > /etc/vpn-sync/addons/hysteria2/config.json; cp /etc/vpn-sync/addons/hysteria2/config.json sb.was
@@ -200,6 +201,12 @@ printf '#!/bin/sh\n[ ! -e /t/sb-old ]\n' > /usr/local/bin/sing-box; chmod 755 /u
 sb() { python3 -c 'import json; c = json.load(open("/etc/vpn-sync/addons/hysteria2/config.json")); print(*[s["server"] for s in c.get("dns", {}).get("servers", [])], c.get("route", {}).get("default_domain_resolver"))'; }
 touch sb-old; $P sync; ok "a sing-box that's too old for it is left as it is" "$?,$(sb)" "0,None"; rm sb-old /run/vpn-sync-sing-box-dns.*
 $P sync; ok "a sing-box add-on asks the resolver by its address" "$?,$(sb)" "0,10.7.0.1 vpnsync-dns"
+# one that doesn't start with it goes on as it was, and is tried again after an hour; with it gone, nothing names the address any more
+printf '[Service]\nExecStart=/bin/sleep 1000\n' > /etc/systemd/system/vpnsync-hysteria2.service; systemctl daemon-reload; systemctl start vpnsync-hysteria2
+cp sb.was /etc/vpn-sync/addons/hysteria2/config.json; $P sync 2>/dev/null; m=/run/vpn-sync-sing-box-dns.hysteria2; ok "an add-on that doesn't come up with it: as it was" "$(sb),$(cat $m)" "None,later 10.7.0.1"
+n=$(systemctl show -p MainPID vpnsync-hysteria2); $P sync; ok "  not again every minute" "$(systemctl show -p MainPID vpnsync-hysteria2)" "$n"
+systemctl stop vpnsync-hysteria2; touch -d '2 hours ago' /etc/vpn-sync/addons/hysteria2/config.json /usr/local/bin/sing-box; touch -d '61 minutes ago' $m; $P sync; ok "  but after an hour" "$(sb)" "10.7.0.1 vpnsync-dns"
+systemctl start vpnsync-hysteria2; $P dns off >/dev/null 2>&1; ok "  off: its settings don't name the address, even when it doesn't come up" "$(sb)" None; systemctl stop vpnsync-hysteria2; rm /etc/systemd/system/vpnsync-hysteria2.service $m; systemctl daemon-reload; $P dns quad9 >/dev/null 2>&1; ok "  and on again" "$(sb)" "10.7.0.1 vpnsync-dns"
 ok "the package's own resolver is off, and the server's DNS as it was" "$(systemctl is-active unbound),$(systemctl is-enabled unbound 2>/dev/null),$(systemctl is-active -q systemd-resolved && echo 1 || echo 0)" "inactive,disabled,$had"
 ok "it isn't open to others" "$(name b 172.31.3.1 x.example.org),$(ss -Hlun 'sport = :53' | awk '{print $4}' | grep -c '^\(0.0.0.0\|\*\|\[::\]\):53')" "encrypted,0"
 $P dns cloudflare >/dev/null 2>&1; ok "another provider" "$?,$(name a 1.1.1.1 five.example.org),$(grep -c '@853#cloudflare-dns.com' /etc/unbound/vpnsync.conf)" "0,encrypted,2"
@@ -217,7 +224,7 @@ P
 printf '[Service]\nExecStart=/usr/bin/env python3 /t/agh.py\nRestart=always\nRestartSec=20\n' > /etc/systemd/system/AdGuardHome.service; printf '[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/bin/true\n' > /etc/systemd/system/vpnsync-adguard-dnat.service; systemctl daemon-reload
 mkdir -p /etc/vpn-sync/addons/adguard /opt/AdGuardHome /usr/local/etc/xray; printf 'dns:\n  ratelimit: 20\n  bind_hosts:\n    - 10.7.0.1\n  upstream_dns:\n    - https://dns10.quad9.net/dns-query\n  bootstrap_dns:\n    - 9.9.9.10\n' > /opt/AdGuardHome/AdGuardHome.yaml
 $P sync; ok "AdGuard Home has the port, and isn't said to be on while it doesn't run" "$(ss -Hlun 'sport = :53' | grep -c 10.7.0.1),$(lines | cut -d';' -f2)" "0,dns off adguard AdGuard Home isn't running"
-systemctl start AdGuardHome vpnsync-adguard-dnat; sleep 1; touch /usr/local/etc/xray/config.json; $P sync; ok "  with its limit of questions a second it isn't given the programs' names, and that's said" "$(lines | cut -d';' -f2),$(own dns 1.1.1.1 g0.example.org)" "dns on adguard AdGuard Home doesn't take the names of Reality and the add-ons,clear"
+systemctl start AdGuardHome vpnsync-adguard-dnat; sleep 1; $P sync; ok "  with its limit of questions a second it isn't given the programs' names, and that's said" "$(lines | cut -d';' -f2),$(own dns 1.1.1.1 g0.example.org)" "dns on adguard AdGuard Home doesn't take the names of Reality and the add-ons,clear"
 sed -i 's/ratelimit: 20/ratelimit: 0/' /opt/AdGuardHome/AdGuardHome.yaml; $P sync; ok "  it runs: every VPN's names are led to it" "$(lines | cut -d';' -f2),$(name a 1.1.1.1 g1.example.org) $(name c 1.1.1.1 g2.example.org) $(own dns 1.1.1.1 g3.example.org),$(sb)" "dns on adguard -,adguard adguard adguard,10.7.0.1 vpnsync-dns"
 $P dns off > o 2>&1; ok "  and its panel decides" "$?,$(grep -c 'set in its panel' o)" "1,1"
 sed -i 's|https://.*|1.1.1.1|' /opt/AdGuardHome/AdGuardHome.yaml; ok "  in the clear, when that's what it does" "$(lines | cut -d';' -f2)" "dns off adguard -"

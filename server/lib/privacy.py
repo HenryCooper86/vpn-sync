@@ -114,7 +114,7 @@ def rules(want):
                 if ip:
                     if nets[v]: pre.append("%s saddr @vpn%d %s dport 53 %s" % (f, v, p, there))
                     out.append("meta skuid %s meta nfproto ipv%d %s dport 53 %s" % (nobody, v, p, there))
-                elif v == 6 and want.get("own6"):          # (the server's own DNS servers may all be IPv6 ones)
+                elif v == 6 and on("own6") and own6():
                     out.append("meta skuid %s meta nfproto ipv6 %s dport 53 dnat ip6 to [::1]:53" % (nobody, p))
                 # what still goes past the resolver isn't let out: a question on a connection from before (only a new one is
                 # led), or over IPv6 where nothing here answers that (a device asks over IPv4 then)
@@ -132,14 +132,19 @@ def rules(want):
     return "\n".join(t + ["}"]) + "\n"
 
 
-def lo6(addrs):
-    """(there isn't one where IPv6 is off)"""
-    return bool(re.search(r"\binet6 ::1/128", addrs))
+def own6():
+    """Whether the server's own DNS servers are all IPv6 ones: what its programs ask is led to the resolver on ::1 then.
+    (Not when one of them is on ::1 itself, or there is no ::1)"""
+    try:
+        with open("/etc/resolv.conf", encoding="utf-8", errors="replace") as f: them = re.findall(r"(?m)^\s*nameserver\s+([^\s%]+)", f.read())
+        lo = subprocess.run(["ip", "-6", "-o", "addr", "show", "dev", "lo"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError): return False
+    return bool(them) and all(":" in a for a in them) and "::1" not in them and " ::1/128" in lo
 
 
 def unbound(provider, ip):
     name, addrs = PROVIDERS[provider]
-    six = ip6()
+    six, here6 = ip6(), own6()
     bundle = next((p for p in ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt",
                                "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem") if os.path.exists(p)), "/etc/ssl/cert.pem")
     # who may ask: the VPNs' devices, and this server itself (the VPNs that are programs ask from its own addresses)
@@ -152,9 +157,9 @@ def unbound(provider, ip):
         if not a.is_link_local: ask.add("%s/%d" % (a, a.max_prefixlen))
     lines = ["# written by vpn-privacy; changes here are lost", "server:"]
     opt = lambda k, v: lines.append("  %s: %s" % (k, v))
-    for a in [ip] + ([six] if six else []) + (["::1"] if lo6(own) else []): opt("interface", a)
+    for a in [ip] + ([six] if six else []) + (["::1"] if here6 else []): opt("interface", a)
     opt("ip-freebind", "yes")               # (its address is the VPN's, which may come up later)
-    opt("do-ip6", "yes" if six or lo6(own) else "no")
+    opt("do-ip6", "yes" if six or here6 else "no")
     for n in sorted(ask): opt("access-control", n + " allow")
     for k, v in (("do-daemonize", "no"), ("pidfile", '""'), ("chroot", '""'), ("directory", '"/etc/unbound"'), ("username", '"unbound"'),
                  ("use-syslog", "no"), ("logfile", '""'), ("verbosity", "0"), ("log-queries", "no"), ("log-replies", "no"),

@@ -106,7 +106,8 @@ sb_dns() {
 	if [[ "$2" == off ]]; then grep -q '"vpnsync-dns"' "$c" || return 0
 	elif grep -q '"vpnsync-dns"' "$c" && grep -qF "\"server\": \"$2\"" "$c"; then return 0
 	fi
-	if [[ "$(cat "$no" 2>/dev/null)" == "$2" && ! "$SB_BIN" -nt "$no" && ! "$c" -nt "$no" ]]; then return 0; fi
+	# (one that didn't start again with it is tried again after an hour)
+	if [[ "$2" != off && ( "$(cat "$no" 2>/dev/null)" == "$2" || ( "$(cat "$no" 2>/dev/null)" == "later $2" && -n "$(find "$no" -mmin -60)" ) ) && ! "$SB_BIN" -nt "$no" && ! "$c" -nt "$no" ]]; then return 0; fi
 	python3 -I - "$c" "$2" <<'PY' || { rm -f "$c.new"; return 1; }
 import json, os, sys
 path, ip = sys.argv[1:3]
@@ -127,7 +128,9 @@ PY
 	if systemctl is-active -q "vpnsync-$1.service"; then
 		port=$(python3 -I -c 'import json, sys; i = json.load(open(sys.argv[1]))["inbounds"][0]; print("tcp" if i["type"] == "shadowsocks" else "udp", i["listen_port"])' "$c")
 		if ! sb_restart "$1" "${port% *}" "${port#* }" >/dev/null; then
-			mv -f "$c.was" "$c"; sb_restart "$1" "${port% *}" "${port#* }" >/dev/null || true; echo "$2" > "$no"; return 1          # (not again every minute)
+			# (the address goes away, so what doesn't name it is right in any case; systemd goes on starting it)
+			if [[ "$2" == off ]]; then rm -f "$c.was"; return 1; fi
+			mv -f "$c.was" "$c"; sb_restart "$1" "${port% *}" "${port#* }" >/dev/null || true; echo "later $2" > "$no"; return 1          # (not again every minute)
 		fi
 	fi
 	rm -f "$c.was"

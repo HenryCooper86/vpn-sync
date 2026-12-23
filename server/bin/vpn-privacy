@@ -122,7 +122,11 @@ agh_ready() {
 	py ask "$ip" "$ip" 127.0.0.1 "$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')" || { rm -f "$did"; return 1; }
 	echo "$ip" > "$did"
 }
-programs() { [[ -f "$XRAY_CONF" ]] || compgen -G "$ADDON_DIR/{hysteria2,shadowsocks,tuic}/config.json" >/dev/null; }
+programs() {
+	local id
+	for id in hysteria2 shadowsocks tuic; do [[ ! -f "$ADDON_DIR/$id/config.json" ]] || return 0; done
+	[[ -f "$XRAY_CONF" ]]
+}
 
 # ---- packages, only when a switch needs one
 pkg() { # pkg COMMAND PACKAGE
@@ -210,7 +214,7 @@ rules_text() {
 	local d=off
 	! leads || d=on
 	if [[ $apart == on && $same == on && -x "$SBIN/vpn-usage" ]]; then "$SBIN/vpn-usage" addresses 2>/dev/null || true; fi \
-		| py rules "apart=$apart" "same=$same" "internals=$internals" "dns=$d" "dns4=$(vpn_ip)" "dns6=$(! dns_ours || py ip6)" "own6=$(! dns_ours || ip -6 -o addr show dev lo 2>/dev/null | grep -o '::1/128' || true)" "nobody=$(id -u nobody)"
+		| py rules "apart=$apart" "same=$same" "internals=$internals" "dns=$d" "dns4=$(vpn_ip)" "dns6=$(! dns_ours || py ip6)" "own6=$(! dns_ours || echo on)" "nobody=$(id -u nobody)"
 }
 fw_up() { # the table as it should be, now and from the next start on
 	local text; text=$(rules_text)
@@ -332,7 +336,7 @@ status() {
 	line apart "$apart" "$([[ $same == on ]] && echo same || echo all)" "$bad"
 	bad=-
 	if adguard; then
-		if ! adguard_up; then
+		if ! adguard_up || [[ "$(agh_state AdGuardHome.service)" != active ]]; then
 			# (its rules still lead WireGuard's and OpenVPN's names to it)
 			if [[ "$(agh_state vpnsync-adguard-dnat.service)" == active ]]; then line dns off adguard "AdGuard Home has stopped"
 			else line dns off adguard "AdGuard Home isn't running"; fi
