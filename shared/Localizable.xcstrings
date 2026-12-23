@@ -488,6 +488,16 @@
         }
       }
     },
+    "%@ asks %@ for them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@向 %2$@ 查询。"
+          }
+        }
+      }
+    },
     "%@ asks for a password for sudo. VPN Sync needs a login that runs its server tools with sudo without a password, or root.": {
       "localizations": {
         "zh-Hans": {
@@ -4103,6 +4113,16 @@
         }
       }
     },
+    "A proxy is on, but the internet doesn't see one of your servers.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代理已开启，但互联网看到的不是你的服务器。"
+          }
+        }
+      }
+    },
     "A range of 10 to 1000 ports from 1024 up, like 20000-20199.": {
       "localizations": {
         "zh-Hans": {
@@ -4312,6 +4332,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这里由 AdGuard Home 完成。"
+          }
+        }
+      }
+    },
+    "AdGuard Home isn't running, so site names leave in the clear.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AdGuard Home 没有运行，网站名称以明文发出。"
           }
         }
       }
@@ -11423,6 +11453,16 @@
         }
       }
     },
+    "It's this network's, not hidden by a VPN on %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是当前网络的地址，并不是%@上的 VPN 在隐藏。"
+          }
+        }
+      }
+    },
     "It's tried with every configuration first, and put back if anything fails. Devices on it reconnect on their own.": {
       "localizations": {
         "zh-Hans": {
@@ -13544,6 +13584,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有开启 VPN。"
+          }
+        }
+      }
+    },
+    "No VPN on %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@没有开启 VPN"
           }
         }
       }
@@ -20236,6 +20286,16 @@
         }
       }
     },
+    "Some sites go directly": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有些网站直接连接"
+          }
+        }
+      }
+    },
     "Speed": {
       "localizations": {
         "zh-Hans": {
@@ -21927,6 +21987,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "连上这些 Wi-Fi 时，VPN 自动关闭。"
+          }
+        }
+      }
+    },
+    "The VPN's profile leaves them out, as China Direct does for Chinese sites.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 配置文件让它们不经过 VPN，例如“中国直连”下的中国网站。"
           }
         }
       }
@@ -26076,6 +26146,26 @@
         }
       }
     },
+    "Websites see %@'s address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站看到的是 %@ 的地址"
+          }
+        }
+      }
+    },
+    "Websites see %@'s address all the same: the network you're on is %@'s own, or goes through it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站看到的仍是 %1$@ 的地址：你所在的就是 %2$@ 的网络，或者这个网络经过它。"
+          }
+        }
+      }
+    },
     "Websites see %@'s address, not yours.": {
       "localizations": {
         "zh-Hans": {
@@ -26756,6 +26846,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "你的流量经过 %@，但通过 IPv6 访问的网站除外。"
+          }
+        }
+      }
+    },
+    "Your traffic goes through %@, except to sites the VPN's profile sends directly.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的流量经过 %@，但 VPN 配置文件设为直连的网站除外。"
           }
         }
       }

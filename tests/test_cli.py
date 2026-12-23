@@ -1637,6 +1637,8 @@ class Firewall(CLI_):
             rc, out = self.run_cli("privacy", "tokyo", *args); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(on), out)
             self.assertTrue(any('"/usr/local/sbin/vpn-privacy %s"]' % sent in l for l in self.log("ssh")), self.log("ssh"))
         for line in ("kept apart, but for one person's own", "encrypted, to Quad9", "  ! Quad9 doesn't answer\n", "deleted after 3 days", "devices can't ask the cloud provider"): self.assertIn(line, out)
+        self.put(self.fake + "/ssh.log", ""); self.ssh([["test -x", 0, ""], ["vpn-privacy off && ", 0, off]])
+        rc, out = self.run_cli("privacy", "tokyo", "off"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(off), out); self.assertTrue(any('vpn-privacy off && /usr/local/sbin/vpn-privacy status"]' in l for l in self.log("ssh")), self.log("ssh"))
         # AdGuard Home has the names; a refusal and a server that's too old are said
         self.ssh([["test -x", 0, ""], ["vpn-privacy status", 0, "PRIVACY\tdns\toff\tadguard\t-\n"]]); self.assertIn("AdGuard Home looks them up", self.run_cli("privacy", "tokyo", "status")[1])
         self.ssh([["test -x", 0, ""], ["vpn-privacy dns", 1, "vpn-privacy: Quad9 doesn't answer this server over TLS (port 853); everything is as it was\n"]])

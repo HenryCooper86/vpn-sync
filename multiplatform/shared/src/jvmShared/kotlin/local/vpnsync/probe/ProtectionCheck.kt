@@ -21,6 +21,7 @@ import local.vpnsync.model.Protection.Resolver
 import local.vpnsync.model.Protection.Resolver.Side
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -77,6 +78,9 @@ object ProtectionCheck {
     val four = listOf("https://1.1.1.1/cdn-cgi/trace", "https://checkip.amazonaws.com")
     val six = listOf("https://[2606:4700:4700::1111]/cdn-cgi/trace", "https://api6.ipify.org")
 
+    // (somewhere in China and somewhere else: a VPN that's told to leave some addresses out leaves out the first most often)
+    val elsewhere = listOf("223.5.5.5", "114.114.114.114", "8.8.8.8", "151.101.1.140")
+
     suspend fun look(net: DeviceNet, ask: suspend (url: String, v6: Boolean, proxy: Proxy?) -> String? = ::ask): Protection.Seen =
         withContext(Dispatchers.IO) {
             val proxy = orElse<SystemProxy?>(null) { net.proxy() }
@@ -91,6 +95,7 @@ object ProtectionCheck {
                 way = if (tunnel) Protection.Way.tunnel else if (proxy != null) Protection.Way.proxy else Protection.Way.open,
                 v6Outside = v6 != null && orElse<Side?>(null) { net.side("2606:4700:4700::1111") } == Side.outside,
                 resolvers = orElse(emptyList()) { net.resolvers() },
+                split = tunnel && orElse(false) { elsewhere.any { net.side(it) == Side.outside } },
             )
         }
 
@@ -121,7 +126,8 @@ object ProtectionCheck {
         Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").header("Accept-Language", "en").build()
 
     private suspend fun ask(url: String, v6: Boolean, proxy: Proxy?): String? = suspendCancellableCoroutine { done ->
-        val http = if (proxy != null) client.newBuilder().proxy(proxy).build() else client
+        // (a connection from before the VPN went on or off would give the address from then, or none at all)
+        val http = client.newBuilder().connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS)).apply { if (proxy != null) proxy(proxy) }.build()
         val call = http.newCall(request(url))
         done.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {

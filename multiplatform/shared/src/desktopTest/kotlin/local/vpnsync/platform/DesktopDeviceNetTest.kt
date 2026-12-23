@@ -10,6 +10,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import local.vpnsync.probe.SystemProxy
+import local.vpnsync.model.Protection.Resolver
+import local.vpnsync.model.Protection.Resolver.Side
 
 /** What "Am I Protected?" reads on a computer: resolver files, resolvectl, the adapters' names, the proxy. */
 class DesktopDeviceNetTest {
@@ -54,6 +56,15 @@ class DesktopDeviceNetTest {
         assertEquals(listOf(true, true, true, false, false), listOf("wg0", "tun3", "office", "eth0", "wlan0").map { net.tunnelNamed(it) })
         for (d in listOf("WireGuard Tunnel", "Wintun Userspace Tunnel", "TAP-Windows Adapter V9", "OpenVPN Data Channel Offload", "sing-tun Tunnel")) assertTrue(DesktopDeviceNet.windowsTunnel(d), d)
         for (d in listOf("Intel(R) Wi-Fi 6 AX201 160MHz", "Realtek PCIe GbE Family Controller", "WAN Miniport (PPPOE)", "Hyper-V Virtual Ethernet Adapter")) assertFalse(DesktopDeviceNet.windowsTunnel(d), d)
+    }
+
+    @Test fun windowsMayAskAnotherAdaptersServers() {
+        val vpn = listOf(Resolver("10.7.0.1", Side.inside))
+        val wifi = listOf(Resolver("192.168.1.1", Side.outside))
+        assertEquals(vpn, DesktopDeviceNet.windowsAsked(vpn, wifi, "WireGuard Tunnel"))
+        assertEquals(emptyList(), DesktopDeviceNet.windowsAsked(vpn, wifi, "TAP-Windows Adapter V9"))
+        assertEquals(vpn, DesktopDeviceNet.windowsAsked(vpn, emptyList(), "TAP-Windows Adapter V9"))
+        assertEquals(wifi, DesktopDeviceNet.windowsAsked(wifi, wifi, "Intel(R) Wi-Fi 6 AX201 160MHz"))
     }
 
     @Test fun windowsServersAndProxy() {

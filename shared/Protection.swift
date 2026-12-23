@@ -22,6 +22,8 @@ struct Protection: Equatable {
         /// IPv6 leaves around the tunnel.
         var v6Outside = false
         var resolvers: [Resolver] = []
+        /// Some addresses leave around the tunnel, as a China Direct profile has it.
+        var split = false
     }
 
     enum Key: String, CaseIterable, Identifiable { case address, names, around; var id: String { rawValue } }
@@ -64,13 +66,18 @@ struct Protection: Equatable {
         return String(cString: out)
     }
 
+    /// No VPN on this device, and still a server's address: it's on the server's own network, or behind a router that uses the VPN.
+    var bare: Bool { server != nil && seen.way == .open }
+    /// This device's own VPN leads to the server.
+    var through: Bool { server != nil && !bare }
+
     // MARK: the answer
 
     enum Answer: Equatable { case yes, almost, no, offline }
     var answer: Answer {
         if seen.v4 == nil && seen.v6 == nil { return .offline }
-        guard server != nil, row(.address).level == .good else { return .no }
-        return rows.contains { $0.level == .bad } ? .almost : .yes
+        guard server != nil else { return .no }
+        return bare || rows.contains { $0.level == .bad } ? .almost : .yes
     }
 
     var headline: String {
@@ -78,6 +85,7 @@ struct Protection: Equatable {
         case .yes: return String(localized: "You're protected")
         case .no: return String(localized: "You're not protected")
         case .offline: return String(localized: "Nobody answered")
+        case .almost where bare: return String(localized: "No VPN on \(here)")
         case .almost:
             return row(.names).level == .bad ? String(localized: "Almost: site names are leaking")
                 : seen.way == .proxy ? String(localized: "Almost: some programs go around the VPN")
@@ -88,6 +96,8 @@ struct Protection: Equatable {
     var summary: String {
         let s = server ?? ""
         switch answer {
+        case .yes where seen.split: return String(localized: "Your traffic goes through \(s), except to sites the VPN's profile sends directly.")
+        case .almost where bare: return String(localized: "Websites see \(s)'s address all the same: the network you're on is \(s)'s own, or goes through it.")
         case .yes: return row(.names).level == .unknown ? String(localized: "Your traffic goes through \(s).") : String(localized: "Everything from \(here) goes through \(s).")
         case .almost:
             return row(.names).level == .bad ? String(localized: "Your traffic goes through \(s), but your local network can see which sites you open.")
@@ -95,6 +105,7 @@ struct Protection: Equatable {
                 : String(localized: "Your traffic goes through \(s), except to sites that are reached over IPv6.")
         case .no:
             return seen.way == .open ? String(localized: "The internet sees \(here) as it is. Connect the VPN, then check again.")
+                : seen.way == .proxy ? String(localized: "A proxy is on, but the internet doesn't see one of your servers.")
                 : String(localized: "A VPN is on, but the internet doesn't see one of your servers.")
         case .offline: return String(localized: "Is \(here) online? Check again in a moment.")
         }
@@ -109,6 +120,7 @@ struct Protection: Equatable {
         switch k {
         case .address:
             guard let a = seen.v4 ?? seen.v6 else { return r(.unknown, String(localized: "Your address"), unknown) }
+            if bare { return r(.unknown, String(localized: "Websites see \(s)'s address"), String(localized: "It's this network's, not hidden by a VPN on \(here).")) }
             // (what is seen over IPv4 counts; IPv6 has its own row)
             if let server { return r(.good, String(localized: "Your address is hidden"), String(localized: "Websites see \(server)'s address, not yours.")) }
             return r(.bad, seen.way == .open ? String(localized: "Your address is visible") : String(localized: "Another address than your servers'"), String(localized: "Websites see \(a)."))
@@ -116,6 +128,7 @@ struct Protection: Equatable {
             let good = String(localized: "Site names stay private"), bad = String(localized: "Site names are visible")
             if seen.way == .proxy, server != nil { return r(.good, good, String(localized: "\(s) looks them up for the programs that use the proxy.")) }
             if let x = seen.resolvers.first(where: { $0.side == .outside }) {
+                if bare { return r(.unknown, String(localized: "Site names"), String(localized: "\(here.first!.uppercased() + here.dropFirst()) asks \(x.address) for them.")) }
                 return r(.bad, bad, String(localized: "\(here.first!.uppercased() + here.dropFirst()) asks \(x.address) for them, outside the VPN."))
             }
             if seen.resolvers.isEmpty || seen.resolvers.contains(where: { $0.side == .own }) {
@@ -125,11 +138,13 @@ struct Protection: Equatable {
         case .around:
             let good = String(localized: "Nothing slips around the VPN")
             if seen.v4 == nil && seen.v6 == nil { return r(.unknown, String(localized: "Around the VPN"), unknown) }
+            if bare { return r(.unknown, String(localized: "Around the VPN"), String(localized: "No VPN is on.")) }
             if seen.way == .open { return r(.bad, String(localized: "Everything goes around it"), String(localized: "No VPN is on.")) }
             if seen.way == .proxy { return r(.bad, String(localized: "Some programs go around the VPN"), String(localized: "Those that don't use the proxy connect directly.")) }
-            if let a = seen.v6 {
-                return seen.v6Outside ? r(.bad, String(localized: "IPv6 goes around the VPN"), String(localized: "Websites can also see \(a), which is yours."))
-                    : r(.good, good, server == nil ? String(localized: "IPv6 goes through the VPN too.") : String(localized: "IPv6 goes through \(s) too."))
+            if let a = seen.v6, seen.v6Outside { return r(.bad, String(localized: "IPv6 goes around the VPN"), String(localized: "Websites can also see \(a), which is yours.")) }
+            if seen.split { return r(.unknown, String(localized: "Some sites go directly"), String(localized: "The VPN's profile leaves them out, as China Direct does for Chinese sites.")) }
+            if seen.v6 != nil {
+                return r(.good, good, server == nil ? String(localized: "IPv6 goes through the VPN too.") : String(localized: "IPv6 goes through \(s) too."))
             }
             return r(.good, good, String(localized: "There is no IPv6 here that could."))
         }
@@ -166,7 +181,7 @@ struct Protection: Equatable {
 
     /// Under the picture of the route: what goes past the server.
     var past: String? {
-        guard answer == .almost else { return nil }
+        guard answer == .almost, !bare else { return nil }
         if row(.names).level == .bad, let x = seen.resolvers.first(where: { $0.side == .outside }) { return String(localized: "Site names go straight from \(here) to \(x.address)") }
         return seen.way == .proxy ? String(localized: "Programs without the proxy go straight to the internet") : String(localized: "IPv6 goes straight from \(here) to the internet")
     }

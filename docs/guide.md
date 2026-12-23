@@ -95,9 +95,10 @@ above the servers in the other apps look at the device you hold and give one ans
   your servers'.
 - **Site names:** the DNS servers this device asks should be reached through the VPN. If one is your router, the network
   you are on can see which sites you open.
-- **Around the VPN:** IPv6 that leaves by another way, or a VPN app that only sets a proxy, which some programs don't use.
+- **Around the VPN:** sites that the VPN's profile sends directly (China Direct does), IPv6 that leaves by another way, or a VPN app that only sets a proxy, which some programs don't use.
 
-For a leak, **Fix** lists what to do. The services get a plain request, with nothing in it about you or your servers. The
+With no VPN on, a device on the server's own network, or behind a router that uses the VPN, shows the server's address too:
+the answer says so. For a leak, **Fix** lists what to do. The services get a plain request, with nothing in it about you or your servers. The
 check looks at how the device is set up now; it can't tell what a browser with a DNS setting of its own does.
 
 ## Control
@@ -177,10 +178,12 @@ Each works on its own, takes a few seconds, and leaves devices connected with th
   [--same-person on|off]`.
 - **Encrypted DNS:** the server looks names up for its devices, over TLS, at Quad9, Cloudflare, Mullvad or AliDNS (the
   one that works inside China), whatever DNS server a profile names. The server's own network and its provider then
-  don't see which sites are asked for. The DNS provider you choose does. If AdGuard Home is installed, it does the
-  looking up, and its panel sets where it asks. `vpn-sync privacy <server> dns quad9|cloudflare|mullvad|alidns|off`.
-- **Keep fewer logs:** the system's logs on the server, which say when devices connected and from where, are deleted
-  after 1 to 30 days; what is older goes at once and can't be brought back. What VPN Sync keeps itself, the data used and
+  don't see which sites are asked for. The DNS provider you choose does. While AdGuard Home runs on the server, it
+  does the looking up, for every VPN, and its panel sets where it asks; the app says so when that isn't encrypted.
+  Turning this on or off restarts Hysteria2, Shadowsocks and TUIC once, for a second or two. `vpn-sync privacy <server> dns quad9|cloudflare|mullvad|alidns|off`.
+- **Keep fewer logs:** the system's journal on the server, which says when devices connected and from where, is deleted
+  after 1 to 30 days; what is older goes at once and can't be brought back. The VPNs' lines also leave the text files
+  in `/var/log`. Your own SSH logins stay in the system's login log. What VPN Sync keeps itself, the data used and
   the connection report, stays as it is. `vpn-sync privacy <server> logs DAYS|off`.
 - **Hide the server's internals:** cloud providers answer questions about a server at an address that only the server
   can reach, sometimes with keys in the answer. Devices on the VPN could ask there too; with this they can't.

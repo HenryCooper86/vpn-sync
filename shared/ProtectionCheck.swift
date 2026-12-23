@@ -9,6 +9,9 @@ enum ProtectionCheck {
     static let four = ["https://1.1.1.1/cdn-cgi/trace", "https://checkip.amazonaws.com"]
     static let six = ["https://[2606:4700:4700::1111]/cdn-cgi/trace", "https://api6.ipify.org"]
 
+    // (somewhere in China and somewhere else: a VPN that's told to leave some addresses out leaves out the first most often)
+    static let elsewhere = ["223.5.5.5", "114.114.114.114", "8.8.8.8", "151.101.1.140"]
+
     static func look() async -> Protection.Seen {
         async let a = first(four, v6: false)
         async let b = first(six, v6: true)
@@ -16,7 +19,8 @@ enum ProtectionCheck {
         let tunnel = side("1.1.1.1") == .inside
         return Protection.Seen(v4: v4, v6: v6, way: tunnel ? .tunnel : proxied ? .proxy : .open,
                                v6Outside: v6 != nil && side("2606:4700:4700::1111") != .inside,
-                               resolvers: resolvers().map { .init(address: $0, side: side($0)) })
+                               resolvers: resolvers().map { .init(address: $0, side: side($0)) },
+                               split: tunnel && elsewhere.contains { side($0) == .outside })
     }
 
     // MARK: which address is seen

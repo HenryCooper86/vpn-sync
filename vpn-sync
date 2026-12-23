@@ -169,6 +169,7 @@
 #                                         go at once
 #   vpn-sync privacy <server> internals on|off
 #                                         devices can't ask the cloud provider about the server
+#   vpn-sync privacy <server> off         all four off, as on a server that never had them
 #
 # Add-ons, Reality and subscriptions:
 #   vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID
@@ -473,7 +474,7 @@ KEYS_DIR="$CONFIG_DIR/keys"
 BUNDLE_DIR="${VPN_SYNC_BUNDLE:-$HOME/.local/share/vpn-sync/server}"
 # this command's version: the apps' (tests/test_version.py). The server tools it uploads have their own, in
 # $BUNDLE_DIR/lib/VERSION, which stays behind when a release changes only the apps and this command
-VPN_SYNC_VERSION="1.16.4"
+VPN_SYNC_VERSION="1.17.0"
 OVPN_CONNECT_PROFILES="$HOME/Library/Application Support/OpenVPN Connect/profiles"
 IPV4_RE='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
 HOST_RE='^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$'
@@ -6826,10 +6827,11 @@ ipv6_say() {
 
 # privacy_cmd SERVER [status] | apart … | dns … | logs … | internals …: the four switches of vpn-privacy
 privacy_cmd() {
-	local name="${1:-}" what="${2:-status}" rc=0 sudo args="" u="usage: vpn-sync privacy <server> [status] | apart on|off [--same-person on|off] | dns quad9|cloudflare|mullvad|alidns|off | logs DAYS|off | internals on|off"
+	local name="${1:-}" what="${2:-status}" rc=0 sudo args="" u="usage: vpn-sync privacy <server> [status] | apart on|off [--same-person on|off] | dns quad9|cloudflare|mullvad|alidns|off | logs DAYS|off | internals on|off | off"
 	[ -n "$name" ] || die "$u"
 	case "$what $#" in
 	status\ [12]) args=status ;;
+	off\ 2) args=off ;;
 	apart\ 3) case "$3" in on|off) args="apart $3" ;; esac ;;
 	apart\ 5) case "$3 $4 $5" in "on --same-person on"|"on --same-person off"|"off --same-person on"|"off --same-person off") args="apart $3 --same-person $5" ;; esac ;;
 	dns\ 3) case "$3" in on|off|quad9|cloudflare|mullvad|alidns) args="dns $3" ;; esac ;;
@@ -6841,6 +6843,7 @@ privacy_cmd() {
 	connect "" >&2 || die "can't reach $name"
 	need_tool "$name" vpn-privacy "has no privacy switches yet: its server tools are too old"
 	sudo=$(sudo_prefix)
+	[ "$args" != off ] || args="off && ${sudo}/usr/local/sbin/vpn-privacy status"          # (it says nothing itself)
 	OUT=$(remote "${sudo}/usr/local/sbin/vpn-privacy $args" </dev/null 2>&1) || rc=$?
 	[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether that was done; when it answers: vpn-sync privacy $name"
 	[ -z "$OUT" ] || printf '%s\n' "$OUT" | grep -v '^PRIVACY	' | sed 's/^vpn-privacy: //; s/^/  server: /' || true
@@ -7719,7 +7722,7 @@ _vpn_sync_bash() {
 			ddns) COMPREPLY=( $(compgen -W "status set off" -- "$cur") ) ;;
 			guard) COMPREPLY=( $(compgen -W "status on used off" -- "$cur") ) ;;
 			ipv6) COMPREPLY=( $(compgen -W "status on off" -- "$cur") ) ;;
-			privacy) COMPREPLY=( $(compgen -W "status apart dns logs internals" -- "$cur") ) ;;
+			privacy) COMPREPLY=( $(compgen -W "status apart dns logs internals off" -- "$cur") ) ;;
 			alerts) COMPREPLY=( $(compgen -W "status set off test watch unwatch heartbeat" -- "$cur") ) ;;
 			esac
 		elif [ "$COMP_CWORD" -eq 4 ]; then
@@ -7921,7 +7924,7 @@ _vpn_sync() {
 			elif [[ $b == status ]]; then compadd -- --json; fi ;;
 		ipv6) (( CURRENT == 4 )) && compadd status on off ;;
 		privacy)
-			if (( CURRENT == 4 )); then compadd status apart dns logs internals
+			if (( CURRENT == 4 )); then compadd status apart dns logs internals off
 			elif (( CURRENT == 5 )); then
 				case $b in
 				apart|internals) compadd on off ;;
@@ -10599,6 +10602,7 @@ menu_privacy() {
 	E "Keep logs as before" "" 'privacy "$SRV" logs off'
 	E "Hide the server's internals" "devices can't ask the cloud provider about the server" 'privacy "$SRV" internals on'
 	E "Show the server's internals" "devices can ask the cloud provider about the server" 'privacy "$SRV" internals off'
+	E "All four off" "as on a server that never had them" 'privacy "$SRV" off'
 }
 
 menu_backup() {
@@ -11119,6 +11123,8 @@ tui_zh() {
 	'Hide the server'\''s internals') REPLY='隐藏服务器内部信息' ;;
 	'devices can'\''t ask the cloud provider about the server') REPLY='设备无法向云服务商查询服务器信息' ;;
 	'Show the server'\''s internals') REPLY='不隐藏服务器内部信息' ;;
+	'All four off') REPLY='四项全部关闭' ;;
+	'as on a server that never had them') REPLY='和从未开启过的服务器一样' ;;
 	'devices can ask the cloud provider about the server') REPLY='设备可以向云服务商查询服务器信息' ;;
 	'its IPv6 address as a second way in') REPLY='把它的 IPv6 地址作为第二个入口' ;;
 	'its IPv6 address, and whether it is still the server'\''s') REPLY='它的 IPv6 地址，以及这个地址是否仍属于服务器' ;;

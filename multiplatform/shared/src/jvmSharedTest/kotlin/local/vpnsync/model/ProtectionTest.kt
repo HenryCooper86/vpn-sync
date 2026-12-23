@@ -44,6 +44,13 @@ class ProtectionTest {
         assertEquals("You're not protected - - - none", said(Seen("192.0.2.1", way = Way.open, resolvers = router)))
         assertEquals("You're not protected - + + none", said(Seen("192.0.2.1", way = Way.tunnel, resolvers = within)))
         assertEquals("You're not protected - + + none", said(Seen("192.0.2.1", "2001:db8::7", Way.tunnel, resolvers = within)))
+        assertEquals("No VPN on this computer ? ? ? Tokyo", said(Seen("198.51.100.24", way = Way.open, resolvers = router)))
+        val bare = Protection(Seen("198.51.100.24", way = Way.open, resolvers = router), own)
+        assertEquals(listOf(Protection.Answer.almost, false, null, 0), listOf(bare.answer, bare.through, bare.past, bare.fix(Protection.Key.names).size))
+        val split = Seen("198.51.100.24", way = Way.tunnel, resolvers = within, split = true)
+        assertEquals("You're protected + + ? Tokyo", said(split))
+        assertEquals("Your traffic goes through Tokyo, except to sites the VPN's profile sends directly.", Protection(split, own).summary)
+        assertEquals("A proxy is on, but the internet doesn't see one of your servers.", Protection(Seen("192.0.2.1", way = Way.proxy, resolvers = router), own).summary)
         assertEquals("Nobody answered ? - ? none", said(Seen(way = Way.open, resolvers = router)))
     }
 

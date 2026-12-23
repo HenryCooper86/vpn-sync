@@ -34,7 +34,12 @@ struct AutoConnectSheet: View {
                 Text("\(m.deviceTitle(device, server: server)) on \(server)").font(.callout).foregroundStyle(.secondary)
             }
             if let link { AutoConnectReady(link: link, who: who, code: $showCode, sharing: $sharing) } else { choices }
-            if let error { Text(error).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
+            if let error {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(error).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    if on == nil { Button("Try Again") { Task { await read() } }.controlSize(.small).disabled(working) }
+                }
+            }
             buttons
         }
         .padding(24)
@@ -46,7 +51,7 @@ struct AutoConnectSheet: View {
         }
         .task {
             async let names = KnownWiFi.names()
-            if let s = await m.subscription(server).state { on = s.on }
+            await read()
             known = await names
         }
     }
@@ -116,6 +121,14 @@ struct AutoConnectSheet: View {
     private var ready: Bool { on == true && !working && AutoConnect.ready(mode, wifi) }
 
     private func keep(_ list: [String]) { wifi = list; savedWiFi = list.joined(separator: "\n") }
+
+    /// Whether setup links work on this server.
+    private func read() async {
+        working = true; error = nil
+        let (state, why) = await m.subscription(server)
+        working = false
+        if let state { on = state.on } else { error = why }
+    }
 
     /// Quiet: the answer is a secret and stays out of the output pane.
     private func make(code show: Bool) async {

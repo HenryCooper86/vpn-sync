@@ -132,7 +132,7 @@ private struct RouteCard: View {
     let found: Protection?
 
     var body: some View {
-        let through = found?.server != nil, way = found?.seen.way
+        let through = found?.through == true, way = found?.seen.way
         VStack(spacing: 14) {
             HStack(alignment: .top, spacing: 0) {
                 stop("laptop", Protection.deviceTitle, way == .tunnel ? "VPN" : way == .proxy ? String(localized: "Proxy") : way == .open ? String(localized: "No VPN") : " ", found != nil && way != .open)

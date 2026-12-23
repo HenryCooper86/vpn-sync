@@ -25,6 +25,8 @@ data class Protection(val seen: Seen, private val servers: Map<String, Set<Strin
         /** IPv6 leaves around the tunnel. */
         val v6Outside: Boolean = false,
         val resolvers: List<Resolver> = emptyList(),
+        /** Some addresses leave around the tunnel, as a China Direct profile has it. */
+        val split: Boolean = false,
     )
 
     enum class Key { address, names, around }
@@ -40,6 +42,11 @@ data class Protection(val seen: Seen, private val servers: Map<String, Set<Strin
         servers.filter { (_, all) -> a != null && all.any { plain(it) == a } }.keys.sorted().firstOrNull()
     }
 
+    /** No VPN on this device, and still a server's address: it's on the server's own network, or behind a router that uses the VPN. */
+    val bare: Boolean get() = server != null && seen.way == Way.open
+    /** This device's own VPN leads to the server. */
+    val through: Boolean get() = server != null && !bare
+
     // MARK: the answer
 
     enum class Answer { yes, almost, no, offline }
@@ -47,8 +54,8 @@ data class Protection(val seen: Seen, private val servers: Map<String, Set<Strin
     val answer: Answer
         get() = when {
             seen.v4 == null && seen.v6 == null -> Answer.offline
-            server == null || row(Key.address).level != Level.good -> Answer.no
-            rows.any { it.level == Level.bad } -> Answer.almost
+            server == null -> Answer.no
+            bare || rows.any { it.level == Level.bad } -> Answer.almost
             else -> Answer.yes
         }
 
@@ -58,6 +65,7 @@ data class Protection(val seen: Seen, private val servers: Map<String, Set<Strin
             Answer.no -> tr("You're not protected")
             Answer.offline -> tr("Nobody answered")
             Answer.almost -> when {
+                bare -> tr("No VPN on %@", here)
                 row(Key.names).level == Level.bad -> tr("Almost: site names are leaking")
                 seen.way == Way.proxy -> tr("Almost: some programs go around the VPN")
                 else -> tr("Almost: IPv6 goes around the VPN")
@@ -68,14 +76,16 @@ data class Protection(val seen: Seen, private val servers: Map<String, Set<Strin
         get() {
             val s = server ?: ""
             return when (answer) {
-                Answer.yes -> if (row(Key.names).level == Level.unknown) tr("Your traffic goes through %@.", s) else tr("Everything from %@ goes through %@.", here, s)
+                Answer.yes -> if (seen.split) tr("Your traffic goes through %@, except to sites the VPN's profile sends directly.", s) else if (row(Key.names).level == Level.unknown) tr("Your traffic goes through %@.", s) else tr("Everything from %@ goes through %@.", here, s)
                 Answer.almost -> when {
+                    bare -> tr("Websites see %@'s address all the same: the network you're on is %@'s own, or goes through it.", s, s)
                     row(Key.names).level == Level.bad -> tr("Your traffic goes through %@, but your local network can see which sites you open.", s)
                     seen.way == Way.proxy -> tr("%@ carries the programs that use the proxy set on %@, and no others.", s, here)
                     else -> tr("Your traffic goes through %@, except to sites that are reached over IPv6.", s)
                 }
                 Answer.no ->
                     if (seen.way == Way.open) tr("The internet sees %@ as it is. Connect the VPN, then check again.", here)
+                    else if (seen.way == Way.proxy) tr("A proxy is on, but the internet doesn't see one of your servers.")
                     else tr("A VPN is on, but the internet doesn't see one of your servers.")
                 Answer.offline -> tr("Is %@ online? Check again in a moment.", here)
             }
@@ -90,6 +100,7 @@ data class Protection(val seen: Seen, private val servers: Map<String, Set<Strin
         when (k) {
             Key.address -> {
                 val a = seen.v4 ?: seen.v6 ?: return r(Level.unknown, tr("Your address"), unknown)
+                if (bare) return r(Level.unknown, tr("Websites see %@'s address", s), tr("It's this network's, not hidden by a VPN on %@.", here))
                 // (what is seen over IPv4 counts; IPv6 has its own row)
                 if (server != null) return r(Level.good, tr("Your address is hidden"), tr("Websites see %@'s address, not yours.", s))
                 return r(Level.bad, if (seen.way == Way.open) tr("Your address is visible") else tr("Another address than your servers'"), tr("Websites see %@.", a))
@@ -99,6 +110,7 @@ data class Protection(val seen: Seen, private val servers: Map<String, Set<Strin
                 val bad = tr("Site names are visible")
                 if (seen.way == Way.proxy && server != null) return r(Level.good, good, tr("%@ looks them up for the programs that use the proxy.", s))
                 seen.resolvers.firstOrNull { it.side == Resolver.Side.outside }?.let { x ->
+                    if (bare) return r(Level.unknown, tr("Site names"), tr("%@ asks %@ for them.", here.replaceFirstChar { it.uppercase() }, x.address))
                     return r(Level.bad, bad, tr("%@ asks %@ for them, outside the VPN.", here.replaceFirstChar { it.uppercase() }, x.address))
                 }
                 if (seen.resolvers.isEmpty() || seen.resolvers.any { it.side == Resolver.Side.own }) {
@@ -110,11 +122,13 @@ data class Protection(val seen: Seen, private val servers: Map<String, Set<Strin
             Key.around -> {
                 val good = tr("Nothing slips around the VPN")
                 if (seen.v4 == null && seen.v6 == null) return r(Level.unknown, tr("Around the VPN"), unknown)
+                if (bare) return r(Level.unknown, tr("Around the VPN"), tr("No VPN is on."))
                 if (seen.way == Way.open) return r(Level.bad, tr("Everything goes around it"), tr("No VPN is on."))
                 if (seen.way == Way.proxy) return r(Level.bad, tr("Some programs go around the VPN"), tr("Those that don't use the proxy connect directly."))
-                val a = seen.v6 ?: return r(Level.good, good, tr("There is no IPv6 here that could."))
-                return if (seen.v6Outside) r(Level.bad, tr("IPv6 goes around the VPN"), tr("Websites can also see %@, which is yours.", a))
-                else r(Level.good, good, if (server == null) tr("IPv6 goes through the VPN too.") else tr("IPv6 goes through %@ too.", s))
+                if (seen.v6 != null && seen.v6Outside) return r(Level.bad, tr("IPv6 goes around the VPN"), tr("Websites can also see %@, which is yours.", seen.v6))
+                if (seen.split) return r(Level.unknown, tr("Some sites go directly"), tr("The VPN's profile leaves them out, as China Direct does for Chinese sites."))
+                if (seen.v6 == null) return r(Level.good, good, tr("There is no IPv6 here that could."))
+                return r(Level.good, good, if (server == null) tr("IPv6 goes through the VPN too.") else tr("IPv6 goes through %@ too.", s))
             }
         }
     }
@@ -147,7 +161,7 @@ data class Protection(val seen: Seen, private val servers: Map<String, Set<Strin
     /** Under the picture of the route: what goes past the server. */
     val past: String?
         get() {
-            if (answer != Answer.almost) return null
+            if (answer != Answer.almost || bare) return null
             val x = seen.resolvers.firstOrNull { it.side == Resolver.Side.outside }
             if (row(Key.names).level == Level.bad && x != null) return tr("Site names go straight from %@ to %@", here, x.address)
             return if (seen.way == Way.proxy) tr("Programs without the proxy go straight to the internet")

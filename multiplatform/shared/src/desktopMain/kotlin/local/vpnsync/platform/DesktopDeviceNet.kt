@@ -76,9 +76,11 @@ class DesktopDeviceNet(
         val mine = Route.local("1.1.1.1")?.hostAddress?.takeIf { Protection.isV4(it) } ?: return emptyList()
         val out = command(listOf(
             "powershell", "-NoProfile", "-NonInteractive", "-Command",
-            "\$i = (Get-NetIPAddress -IPAddress '$mine').InterfaceIndex; (Get-DnsClientServerAddress -InterfaceIndex \$i).ServerAddresses",
+            "\$i = (Get-NetIPAddress -IPAddress '$mine').InterfaceIndex; (Get-DnsClientServerAddress -InterfaceIndex \$i).ServerAddresses; '--'; " +
+                "\$u = (Get-NetAdapter | Where-Object Status -eq 'Up').ifIndex; (Get-DnsClientServerAddress | Where-Object { \$_.InterfaceIndex -ne \$i -and \$u -contains \$_.InterfaceIndex }).ServerAddresses",
         )) ?: return emptyList()
-        return sided(windowsServers(out))
+        val adapter = try { NetworkInterface.getByInetAddress(java.net.InetAddress.getByName(mine))?.displayName } catch (_: Exception) { null }
+        return windowsAsked(sided(windowsServers(out.substringBefore("--"))), sided(windowsServers(out.substringAfter("--", ""))), adapter ?: "")
     }
 
     private fun gnomeProxy(): SystemProxy? {
@@ -142,6 +144,13 @@ class DesktopDeviceNet(
         fun windowsServers(out: String): List<String> =
             out.lines().map { it.trim() }.filter { Protection.isV4(it) || Protection.isV6(it.substringBefore('%')) }
                 .filterNot { it.lowercase().startsWith("fec0:") }.distinct()
+
+        /**
+         * Windows may ask the other adapters' servers too, whichever answers first. WireGuard's app stops that; of another VPN
+         * it can't be told, so with a server outside the VPN on one of them it isn't known who is asked.
+         */
+        fun windowsAsked(mine: List<Resolver>, others: List<Resolver>, adapter: String): List<Resolver> =
+            if ("wireguard" !in adapter.lowercase() && mine.all { it.side == Side.inside } && others.any { it.side == Side.outside }) emptyList() else mine
 
         /** Whether a Windows adapter's description is a VPN's. (A PPPoE line isn't one.) */
         fun windowsTunnel(description: String): Boolean {

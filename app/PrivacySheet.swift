@@ -116,7 +116,7 @@ struct PrivacyPane: View {
             .background(t.track, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         case .dns:
             if s.adGuard {
-                Text(s[.dns].on ? "AdGuard Home does this here." : "AdGuard Home looks names up here, in the clear. Its panel sets that, under DNS settings.")
+                Text(s[.dns].on ? String(localized: "AdGuard Home does this here.") : s.problem(.dns) ?? String(localized: "AdGuard Home looks names up here, in the clear. Its panel sets that, under DNS settings."))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 menu(ServerPrivacy.providerName(s.provider), String(localized: "DNS provider")) {

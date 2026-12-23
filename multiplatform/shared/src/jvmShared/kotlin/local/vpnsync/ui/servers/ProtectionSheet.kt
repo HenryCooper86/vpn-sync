@@ -237,7 +237,7 @@ private fun Steps(m: ProtectionModel, steps: List<String>, k: Protection.Key) {
 @Composable
 private fun RouteCard(found: Protection?, android: Boolean) {
     val p = palette
-    val through = found?.server != null
+    val through = found?.through == true
     val way = found?.seen?.way
     Card(padding = 14.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {

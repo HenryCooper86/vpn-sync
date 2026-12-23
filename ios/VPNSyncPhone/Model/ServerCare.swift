@@ -32,17 +32,20 @@ final class ServerCare: ObservableObject {
 
     // MARK: privacy
 
+    private var privacyChanges = 0
     func loadPrivacy(_ server: String, _ store: Store) async {
+        let n = privacyChanges          // (a switch moved while this was read: what was read is from before)
         do {
             guard let p = ServerPrivacy.parse(try await store.newTool(server, "vpn-privacy", "status", timeout: 40)) else { throw StoreError.failed(String(localized: "The server's answer couldn't be read.")) }
-            privacy = p; privacyNote = nil
-        } catch { if !Task.isCancelled { privacyNote = error.localizedDescription } }
+            if n == privacyChanges { privacy = p; privacyNote = nil }
+        } catch { if !Task.isCancelled, n == privacyChanges { privacyNote = error.localizedDescription } }
     }
 
     /// The switch moves at once, and back when the server didn't do it. nil: done; else what went wrong. (Encrypted DNS installs
     /// its resolver the first time, which takes a while on a small server.)
     func setPrivacy(_ k: ServerPrivacy.Key, on: Bool, choice: String?, samePerson: Bool?, _ server: String, _ store: Store) async -> String? {
         guard let was = privacy else { return nil }
+        privacyChanges += 1
         var now = was[k]
         now.on = on; now.problem = nil
         if let choice { now.choice = choice }

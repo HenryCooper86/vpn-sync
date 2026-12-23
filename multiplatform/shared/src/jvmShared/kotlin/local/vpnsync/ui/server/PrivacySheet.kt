@@ -204,7 +204,7 @@ private fun PrivacyChoice(m: PrivacyModel, k: ServerPrivacy.Key, s: ServerPrivac
         }
         ServerPrivacy.Key.dns ->
             if (s.adGuard) Text(
-                if (s[k].on) tr("AdGuard Home does this here.") else tr("AdGuard Home looks names up here, in the clear. Its panel sets that, under DNS settings."),
+                if (s[k].on) tr("AdGuard Home does this here.") else s.problem(k) ?: tr("AdGuard Home looks names up here, in the clear. Its panel sets that, under DNS settings."),
                 fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             ) else ChoiceMenu(tr("DNS provider"), ServerPrivacy.providers, s.provider, idle, "privacy-provider") { m.set(k, true, choice = it) }
         ServerPrivacy.Key.logs ->
