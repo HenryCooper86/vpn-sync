@@ -32,6 +32,17 @@ final class DeviceSetupLink: ObservableObject {
         }
     }
 
+    /// The page for connecting automatically. (The Wi-Fi names go over stdin.)
+    func makeAuto(_ device: String, _ mode: AutoConnect.Mode, _ wifi: [String], server: String, store: Store) async {
+        await work {
+            let c = AutoConnect.command(shellQuoted(device), mode, wifi)
+            let out = try await store.newTool(server, "vpn-sub", c.words[0], c.words.dropFirst().joined(separator: " "), stdin: c.stdin, timeout: 60)
+            guard let a = SetupLink.address(in: out) else { throw StoreError.failed(String(localized: "The server made no link.")) }
+            try? await self.read(device, server, store)
+            self.address = a
+        }
+    }
+
     func takeBack(_ device: String, server: String, store: Store) async {
         await work {
             _ = try await store.newTool(server, "vpn-sub", "uninvite", shellQuoted(device), timeout: 60)
@@ -56,6 +67,8 @@ struct SetupLinkSection: View {
     let server: String
     let device: String
     let title: String
+    /// Opens Connect Automatically (nil: this device can't).
+    var automatic: (() -> Void)?
     @Binding var qr: String?
     @State private var hours = 24
     @State private var confirmBack = false
@@ -92,6 +105,7 @@ struct SetupLinkSection: View {
                     }
                     .disabled(setup.working)
                 }
+                if setup.known, let automatic { Button("Connect Automatically…", systemImage: "wifi", action: automatic).disabled(setup.working) }
                 if setup.working { HStack { ProgressView(); Text("One moment…").foregroundStyle(.secondary) } }
                 if let n = setup.note { Text(n).font(.footnote).foregroundStyle(.secondary) }
             } header: { Text("Setup link") } footer: {

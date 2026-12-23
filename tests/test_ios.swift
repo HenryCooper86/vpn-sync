@@ -372,6 +372,7 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("no such file", result(1, "", "bash: /usr/local/sbin/vpn-ssh-port: No such file or directory").tooOld("vpn-ssh-port", "on"), true)
         check("an older tool answers with its usage", result(64, "", "usage: vpn-update status|apply ID\n").tooOld("vpn-update", "security"), true)
         check("its own usage for this command isn't old", result(64, "", "usage: vpn-update security\n").tooOld("vpn-update", "security"), false)
+        check("an option it doesn't know yet", result(1, "", "vpn-sub: unknown option: --auto\n").tooOld("vpn-sub", "invite"), true)
         check("another failure", result(1, "", "something broke").tooOld("vpn-update", "security"), false)
         check("success", result(0, "ok").tooOld("vpn-update", "security"), false)
         check("its last two lines, without its name", result(1, "", "a\nb\nvpn-usage: no device named x\n").reason("vpn-usage"), "b no device named x")

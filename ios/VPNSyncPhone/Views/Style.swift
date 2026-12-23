@@ -23,6 +23,7 @@ enum Dusk {
     static let accent = Color(rgb(0x5B4EE0))
     static let danger = Color(rgb(0xE5484D))
     /// The accent as text or an icon (the Mac's brandInk).
+    static let onInk = pair(rgb(0x0B6B4A), rgb(0x4FD6A2))          // "on", as text
     static let ink = pair(rgb(0x5B4EE0), rgb(0xB3AAFF))
     /// The backdrop, from the top left to the bottom right, and the soft light in its top left corner.
     static let top = pair(rgb(0xEFEDFB), rgb(0x2C245F))
