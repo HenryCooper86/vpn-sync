@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import local.vpnsync.model.AutoConnect
 import local.vpnsync.model.DeviceUsage
 import local.vpnsync.model.ProfileFile
 import local.vpnsync.model.Profiles
@@ -95,6 +96,16 @@ internal class DeviceSheetModel(val sheets: Sheets, val store: Store, val server
         if (sub.state?.on == true) setup.load(device, server, store)
     }
 
+    /** Opens Connect Automatically…; null when this device has no WireGuard or is of a kind that can't. */
+    fun autoConnect(sheets: Sheets): (() -> Unit)? {
+        if (files.none { it.url.extension == "conf" && it.addon == null } || AutoConnect.modes(live.kind(device)).isEmpty()) return null
+        return {
+            openAutoConnect(sheets, store, server, device, live) {
+                if (sub.state?.on == true) store.launchWork { setup.replaced(device, server, store) }
+            }
+        }
+    }
+
     fun setPaused(on: Boolean) {
         busy = true
         store.launchWork { try { live.setPaused(device, on) } finally { busy = false } }
@@ -148,6 +159,7 @@ internal fun DeviceSheetContent(m: DeviceSheetModel) {
     val live = m.live
     val store = m.store
     val n = m.device
+    val sheets = LocalSheets.current
     LaunchedEffect(Unit) { m.start() }
     // the files are deleted in the background (they hold private keys): back again and unlocked, the ones that went
     // are fetched again, as on the iPhone
@@ -168,7 +180,7 @@ internal fun DeviceSheetContent(m: DeviceSheetModel) {
             DeviceReportSection(store, m.server, live, n)
             ProfilesSection(m)
             SubscriptionSection(store, m.sub, m.server, n)
-            SetupLinkSection(store, m.setup, m.sub, m.server, n, live.title(n))
+            SetupLinkSection(store, m.setup, m.sub, m.server, n, live.title(n), onAuto = m.autoConnect(sheets))
             DangerSections(m)
         }
     }

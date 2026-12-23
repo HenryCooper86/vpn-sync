@@ -225,6 +225,7 @@ struct DeviceSheet: View {
     @State private var editing: DeviceRule?
     @State private var confirmRekey = false
     @State private var lostDevice = false
+    @State private var automatic = false
     @State private var rekeying = false
     @State private var problem: String?
     /// Only when that's certain: the keys are still the old ones.
@@ -256,7 +257,8 @@ struct DeviceSheet: View {
                     DeviceReportSection(server: server, name: n, live: live)
                     profilesSection
                     SubscriptionSection(sub: sub, server: server, device: n, qr: $qr)
-                    SetupLinkSection(setup: setup, sub: sub, server: server, device: n, title: live.title(n), qr: $qr)
+                    SetupLinkSection(setup: setup, sub: sub, server: server, device: n, title: live.title(n),
+                                     automatic: files.contains(where: \.isWireGuard) && !AutoConnect.modes(live.kind(n)).isEmpty ? { automatic = true } : nil, qr: $qr)
                     Section {
                         if rekeying { HStack { ProgressView(); Text("Replacing the keys… this takes up to 3 minutes.").foregroundStyle(.secondary) } }
                         Button("Replace Keys…", systemImage: "key", role: .destructive) { confirmRekey = true }
@@ -285,6 +287,7 @@ struct DeviceSheet: View {
             .sheet(isPresented: $editingLimit) { LimitSheet(server: server, target: .device(n), live: live) }
             .sheet(isPresented: $editingLastDay) { LastDaySheet(server: server, target: .device(n), live: live) }
             .sheet(item: $editing) { DeviceRuleSheet(rule: $0, server: server, device: n, live: live) }
+            .sheet(isPresented: $automatic) { AutoConnectSheet(server: server, device: n, title: live.title(n), kind: live.kind(n), person: live.usage?.person[n], setup: setup) }
             .sheet(isPresented: $lostDevice) { LostDeviceSheet(server: server, device: n, live: live) }
             .alert(notReplaced ? String(localized: "The keys weren't replaced") : String(localized: "Replace Keys"), isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -297,6 +300,9 @@ struct DeviceSheet: View {
             .task {
                 await sub.load(device.name, server: server, store: store)
                 if sub.state?.on == true { await setup.load(device.name, server: server, store: store) }
+                #if DEBUG
+                if UserDefaults.standard.bool(forKey: "automatic") { automatic = true }          // (test hook: -device NAME -automatic YES)
+                #endif
             }
             .task { openRequestedRule() }
             // the files are deleted in the background (they hold private keys)

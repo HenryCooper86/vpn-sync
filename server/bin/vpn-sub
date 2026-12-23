@@ -18,6 +18,10 @@
 #                                   line is its address. Press its button and it shows the device's
 #                                   profiles, address and links, for 15 minutes. Once. One per device:
 #                                   a new one replaces it
+#   vpn-sub invite NAME --auto away|always|mobile [--hours N] [< Wi-Fi names, a line each]
+#                                   the same, but for connecting automatically (WireGuard on an iPhone, iPad or
+#                                   Mac): on mobile data and every Wi-Fi but the ones named (away), everywhere, or
+#                                   on mobile data only
 #   vpn-sub uninvite NAME           its setup page is gone
 #   vpn-sub invites                 INVITE <name> <expires epoch> <first opened epoch | 0>: the ones that work
 #   vpn-sub notice [show]           what everyone is told: NOTICE <posted epoch> <until epoch | 0> <text>, and
@@ -87,7 +91,7 @@ page_write() { # page_write NAME HASH SECONDS|keep; 66: the device has nothing t
 	done
 	t=$(token "$n")
 	if [[ -d "$WWW/www/$(printf %s "$t" | sha256sum | cut -d' ' -f1)" ]]; then addr="https://$(get ip):$(get port)/s/$t"; fi
-	python3 -I "$LIB_DIR/subinvite.py" render "$PAGES/$2.json" "$n" "$(get label)" "$3" --info "$(printf %s "$t" | sha256sum | cut -d' ' -f1)" ${items[@]+"${items[@]}"} <<< "$addr"
+	python3 -I "$LIB_DIR/subinvite.py" render "$PAGES/$2.json" "$n" "$(get label)" "$3" --info "$(printf %s "$t" | sha256sum | cut -d' ' -f1)" ${AUTO:+--auto "$AUTO"} ${items[@]+"${items[@]}"} <<< "$addr${WIFI:+$'\n'$WIFI}"
 }
 # pages that are over, or of devices that are gone, go; the others get what's in the profiles now
 tidy_pages() { # tidy_pages "DEVICE NAMES, A LINE EACH"
@@ -293,29 +297,36 @@ forget)
 	for n in "$@"; do rm -f "$ST"/peers/*/"$n.txt"; done
 	render ;;
 invite)
-	n="${2:-}" hours=24
-	[[ $# -ge 2 ]] || die "usage: vpn-sub invite NAME [--hours N]"
+	n="${2:-}" hours=24 auto="" wifi=""
+	[[ $# -ge 2 ]] || die "usage: vpn-sub invite NAME [--hours N] [--auto away|always|mobile]"
 	shift 2
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
 			--hours) hours="${2:-}"; [[ "$hours" =~ ^[1-9][0-9]{0,2}$ ]] && (( hours <= 168 )) || die "--hours: 1-168"; shift ;;
+			--auto) auto="${2:-}"; [[ "$auto" =~ ^(away|always|mobile)$ ]] || die "--auto: away, always or mobile"; shift ;;
 			*) die "unknown option: $1" ;;
 		esac
 		shift
 	done
+	if [[ "$auto" == away ]]; then
+		wifi=$(head -c 4096 | tr -d '\r' | grep -v '^$' || true)
+		[[ -n "$wifi" ]] || die "--auto away: name the Wi-Fi networks to trust, one a line"
+	fi
 	take_lock
 	on || die "subscriptions are off, and a setup page is served with them: turn them on first"
 	all=$(names)
 	[[ "$n" =~ $NAME_RE ]] && has_line "$n" "$all" || die "no device named '$n'"
 	(( $(ends) > $(date +%s) )) || die "the certificate has ended, so browsers would refuse the page (see vpn-sub renew)"
+	[[ -z "$auto" ]] || has_line "$WG_DIR/$n.conf" "$(wg_profiles)" || { echo "vpn-sub: $n has no WireGuard profile here, and only WireGuard can connect automatically" >&2; exit 66; }
 	render
 	before=$(pages)
 	t=$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(32))'); h=$(printf %s "$t" | sha256sum | cut -d' ' -f1)
 	# anything that stops this takes the new page back; the one there was stays
 	undo() { local rc=$?; trap '' PIPE INT TERM HUP; [[ $rc -eq 0 ]] || { drop_page "$h"; rm -f "$PAGES/.new-$h.json"; }; }
 	trap undo EXIT; trap 'exit 130' INT TERM HUP PIPE
-	rc=0; page_write "$n" "$h" $((hours * 3600)) || rc=$?
+	rc=0; AUTO=$auto WIFI=$wifi page_write "$n" "$h" $((hours * 3600)) || rc=$?
 	[[ $rc -ne 66 ]] || { echo "vpn-sub: $n has no profile or link on this server to show" >&2; exit 66; }
+	[[ $rc -ne 64 ]] || exit 64          # (it said why)
 	[[ $rc -eq 0 ]] || die "couldn't make the page"
 	bring_up || die "the file server didn't start"
 	echo "https://$(get ip):$(get port)/p/$t"

@@ -1,5 +1,33 @@
 # Release notes
 
+## 1.17.0 (23 December 2026)
+
+- **Privacy & Protection**, for each server, in every app: four switches, and how many of them are on. **Keep devices
+  apart**: a guest's phone can't reach your other devices (one person's own devices still can, if you like).
+  **Encrypted DNS**: the names of the sites you visit leave the server encrypted, to Quad9, Cloudflare, Mullvad or
+  AliDNS. **Keep fewer logs**: the server's logs are deleted after 1 to 30 days. **Hide the server's internals**: devices
+  can't ask the cloud provider about the server. Devices need no new profile. The security audit is
+  its second tab on the Mac, and on Android, Windows and Linux. `vpn-sync privacy <server>` does the same.
+  A server set up from now on keeps devices apart and hides its internals from the start. On your present servers
+  nothing changes until you turn a switch on.
+- **Connect Automatically…**, in a device's menu: its VPN is on away from home, always, or on mobile data only, by itself.
+  You name the Wi-Fi networks you trust and send a link; its page sets an iPhone, iPad or Mac up in three steps, with
+  the free WireGuard app. On Android the same page shows how to keep the VPN on. `vpn-sync sub <server> invite DEVICE
+  --auto away --trust Home` makes the link too.
+- **Am I Protected?**: one answer about the device in your hands. It says which address websites see, whether site
+  names are looked up inside the VPN, and whether IPv6 goes around it; for a leak it says what to do. In **Tools** on the
+  Mac, behind the shield on the iPhone, and above the servers in the other apps.
+- **AdGuard Home answers for every VPN**: it now also filters names for Reality, Hysteria2, Shadowsocks and TUIC.
+  For that its own limit of 20 questions a second is lifted once; a limit you set yourself stays, and those VPNs then
+  ask as before.
+- **The setup pages have the apps' look**, dark and light: purple in place of green.
+- **Three small icons can be seen in the Mac app's dark look**: the one that copies an add-on's password, the one that
+  lists a provider's servers again, and the arrow back from a device's 24-hour report. They were dark purple on dark
+  purple, as the drop-down menus were.
+
+The server tools are 1.17.0 too, and the first two need them: the apps offer the update, and
+`vpn-sync update <server> tools` does it from the command line.
+
 ## 1.16.4 (23 December 2026)
 
 - **The 512 MB plans of DigitalOcean and Vultr** are in **Create Cloud Server…** on the Mac: $4 and $3.50 a month.

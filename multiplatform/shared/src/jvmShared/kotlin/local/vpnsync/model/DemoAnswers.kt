@@ -22,8 +22,10 @@ object DemoAnswers {
     private val ddns = mutableMapOf<String, Pair<String, String>>()                  // server: provider, name
     private class Guard(var allowance: Long, var counts: String, var used: Long, var kept: List<String>)
     private val guards = mutableMapOf<String, Guard>()
+    /** The privacy switches, as vpn-privacy's words: apart, who, dns, provider, logs, days, internals. */
+    private val privacy = mutableMapOf<String, MutableList<String>>()
 
-    /** The server whose tools are made too old for the care that came with 1.12.0 (the others answer it). */
+    /** The server whose tools are made too old for the care that came with 1.12.0 and later (the others answer it). */
     const val oldTools = "Oregon"
     /** The first server's backup, as the server would send it: a tar.gz that starts with its manifest (made up). */
     private const val backup = "H4sICKANImsC/3BsYWluLnRnegDt00EOgjAQQNGuOUUvAJnW0upxCNRAgoUAen4J7nQtRv1vM8nMcvIvVerOcV7UG8nKO7fN1fNcj14ZV1oXgrhtH0qxSovawXVeqklr9afqKVZLbLQV63Njc+OzmJpx6NKizelYlKYwIkXImnjr6qjHdkgxU/gRj7fO6qP9y0v/ByP0v4c29v1AzwAAAAAAAAAAAAAAAF/rDuUHlhsAKAAA"
@@ -32,7 +34,7 @@ object DemoAnswers {
     fun reset() {
         secondPort.clear(); secondPort["Frankfurt"] = SSHPort.usual
         invites.clear(); said.clear(); updated.clear(); secured.clear(); coverSite.clear(); demoFlip = false
-        hardened.clear(); alerts.clear(); ddns.clear(); guards.clear()
+        hardened.clear(); alerts.clear(); ddns.clear(); guards.clear(); privacy.clear()
     }
 
     /** [now]: the demo's clock (the store's, so a test can fix it). */
@@ -53,12 +55,26 @@ object DemoAnswers {
         val notify = words("vpn-notify")
         val dyn = words("vpn-ddns")
         val guard = words("vpn-usage guard")
+        val switches = words("vpn-privacy")
         if (name == oldTools) {
-            val tool = listOf("vpn-audit", "vpn-notify", "vpn-ddns", "vpn-backup", "vpn-usage guard").firstOrNull { command.contains(it) }
+            val tool = listOf("vpn-audit", "vpn-notify", "vpn-ddns", "vpn-backup", "vpn-usage guard", "vpn-privacy").firstOrNull { command.contains(it) }
             if (tool != null) return CommandResult(if (tool == "vpn-usage guard") 64 else 127, ByteArray(0),
                 if (tool == "vpn-usage guard") "usage: vpn-usage report | pause | resume" else "bash: $tool: command not found")
         }
         if (command.contains("vpn-backup create")) return CommandResult(0, java.util.Base64.getDecoder().decode(backup), "")
+        else if (switches != null) {
+            // three are on until they're changed, and what is chosen is remembered
+            val kept = privacy.getOrPut(name) { "on same on quad9 off 1 on".split(" ").toMutableList() }
+            val value = switches.getOrNull(1)
+            if (value != null) when (switches[0]) {
+                "apart" -> { kept[0] = value; if (switches.size > 3) kept[1] = if (switches[3] == "on") "same" else "all" }
+                "dns" -> { kept[2] = if (value == "off") "off" else "on"; if (value != "off") kept[3] = value }
+                "logs" -> { kept[4] = if (value == "off") "off" else "on"; if (value != "off") kept[5] = value }
+                "internals" -> kept[6] = value
+            }
+            val (apart, who, dns, provider, logs) = kept
+            lines = listOf("apart\t$apart\t$who", "dns\t$dns\t$provider", "logs\t$logs\t${kept[5]}", "internals\t${kept[6]}\t-").map { "PRIVACY\t$it\t-" }
+        }
         else if (command.contains("vpn-audit")) {
             if (command.contains("--harden")) hardened += name
             val fixed = name in hardened
@@ -118,7 +134,7 @@ object DemoAnswers {
             val device = f.getOrNull(1) ?: ""
             when (f.firstOrNull()) {
                 "invite" -> {
-                    val hours = swiftDouble(f.last()) ?: 24.0
+                    val hours = f.getOrNull(f.indexOf("--hours") + 1)?.let { swiftDouble(it) } ?: 24.0
                     invites.getOrPut(name) { mutableMapOf() }[device] = now.plusSeconds(hours * 3600)
                     lines = listOf(DemoData.setupLink(device, name))
                 }

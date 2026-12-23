@@ -29,7 +29,7 @@ func openPanelPreview(_ m: Model) {
 @MainActor var panelPreviewWindow: NSWindow?
 
 /// Test hook: VPNSYNC_PREVIEW=settings|servers|addserver|edit|add|batch|qr|limit|report|subscription|people|label|person|cap|hours|
-/// setuplink|split|rekey|backups|restore|doctor|history|reference|stop|static|completion|guestpass|fleet|audit|provision|multilinks opens that window or sheet (or asks that question, or
+/// setuplink|split|rekey|backups|restore|doctor|history|reference|stop|static|completion|guestpass|fleet|privacy|audit|provision|multilinks opens that window or sheet (or asks that question, or
 /// does what that Tools item does) a few seconds after launch, for screenshots without clicking. VPNSYNC_PREVIEW_SECOND=PORT: Change Ports… with
 /// a second OpenVPN port as if typed. VPNSYNC_PREVIEW=menu with VPNSYNC_PREVIEW_MENU="Tools>Command Reference…": that item of the menu bar
 /// is chosen as a click chooses it, and the menu's items are written to stderr. VPNSYNC_PREVIEW=press with VPNSYNC_PREVIEW_PRESS="Check;Sync Now":
@@ -54,13 +54,15 @@ func openSheetPreviewIfRequested(_ m: Model) {
         case "install": m.installServer = m.server
         case "subscription":
             if let d = m.devices.first?.name { m.subscriptionTarget = SubscriptionTarget(server: m.server, device: d) }
-        case "label", "person", "cap", "hours", "setuplink", "split":
-            let kinds: [String: DeviceSheetTarget.Kind] = ["label": .label, "person": .person, "cap": .cap, "hours": .hours, "setuplink": .setupLink, "split": .split]
+        case "label", "person", "cap", "hours", "setuplink", "auto", "split":
+            let kinds: [String: DeviceSheetTarget.Kind] = ["label": .label, "person": .person, "cap": .cap, "hours": .hours, "setuplink": .setupLink, "auto": .auto, "split": .split]
             if let d = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_DEVICE"] ?? m.devices.first?.name { m.open(kinds[what] ?? .label, d) }
         case "people": m.open(.people)
         case "guestpass": m.showGuestPass = true
         case "fleet": m.showFleet = true
-        case "audit": m.showAudit = true
+        case "protected": m.showProtection = true
+        case "privacy": m.showPrivacy = true
+        case "audit": m.privacyTab = .security; m.showPrivacy = true
         case "provision": m.showProvision = true
         case "multilinks": m.showMultiLinks = true
         case "rekey": m.confirmRekey = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_DEVICE"] ?? m.devices.first?.name

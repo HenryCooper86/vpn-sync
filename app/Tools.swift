@@ -56,7 +56,8 @@ struct ToolsMenu: View {
 
     @ViewBuilder private var items: some View {
         Button("Check Setup…") { show(.doctor) }.keyboardShortcut("d", modifiers: [.command, .shift])
-        Button("Security Audit…") { showMainWindow(openWindow); m.showAudit = true }.disabled(m.server.isEmpty)
+        Button("Am I Protected?") { showMainWindow(openWindow); m.showProtection = true }
+        Button("Privacy & Protection…") { showMainWindow(openWindow); m.privacyTab = .privacy; m.showPrivacy = true }.disabled(m.server.isEmpty)
         Divider()
         Button("Check") { showMainWindow(openWindow); Task { await m.check() } }
             .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(m.busy || m.server.isEmpty)

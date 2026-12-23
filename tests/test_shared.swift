@@ -2103,6 +2103,55 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         check("summary", [SecurityAudit.summary(found), SecurityAudit.summary(Array(found.prefix(1))), SecurityAudit.summary([])], ["5 checks need a look.", "All 1 checks passed.", "Nothing was checked."])
         check("not an audit", SecurityAudit.parse("vpn-audit: usage").isEmpty, true)
 
+        // the privacy switches, as vpn-privacy prints them
+        // Am I protected?
+        typealias R = Protection.Resolver
+        let own: [String: Set<String>] = ["Tokyo": ["198.51.100.24", "2001:DB8:0::7"], "Oregon": ["203.0.113.5"]]
+        func said(_ s: Protection.Seen) -> String { let p = Protection(s, servers: own, here: "this Mac"); return ([p.headline] + p.rows.map { $0.level == .good ? "+" : $0.level == .bad ? "-" : "?" } + [p.server ?? "none"]).joined(separator: " ") }
+        let within = [R(address: "10.7.0.1", side: .inside)], router = [R(address: "10.7.0.1", side: .inside), R(address: "192.168.1.1", side: .outside)]
+        check("protected: all through it", said(.init(v4: "198.51.100.24", v6: "2001:db8::7", way: .tunnel, resolvers: within)), "You're protected + + + Tokyo")
+        check("protected: no IPv6 here", said(.init(v4: "203.0.113.5", way: .tunnel, resolvers: within)), "You're protected + + + Oregon")
+        check("protected: the router looks names up", said(.init(v4: "198.51.100.24", way: .tunnel, resolvers: router)), "Almost: site names are leaking + - + Tokyo")
+        check("protected: IPv6 goes around", said(.init(v4: "198.51.100.24", v6: "2001:db8:9::1", way: .tunnel, v6Outside: true, resolvers: within)), "Almost: IPv6 goes around the VPN + + - Tokyo")
+        check("protected: a proxy", said(.init(v4: "198.51.100.24", way: .proxy, resolvers: router)), "Almost: some programs go around the VPN + + - Tokyo")
+        check("protected: a resolver of its own", said(.init(v4: "198.51.100.24", way: .tunnel, resolvers: [R(address: "127.0.0.1", side: .own)])), "You're protected + ? + Tokyo")
+        check("not protected: nothing is on", said(.init(v4: "192.0.2.1", way: .open, resolvers: router)), "You're not protected - - - none")
+        check("not protected: someone else's VPN", said(.init(v4: "192.0.2.1", way: .tunnel, resolvers: within)), "You're not protected - + + none")
+        check("not protected: ours over IPv6 only, open over IPv4", said(.init(v4: "192.0.2.1", v6: "2001:db8::7", way: .tunnel, resolvers: within)), "You're not protected - + + none")
+        check("no VPN here, on the server's own network", said(.init(v4: "198.51.100.24", way: .open, resolvers: router)), "No VPN on this Mac ? ? ? Tokyo")
+        check("  nothing to fix there, and nothing drawn as led through it", [Protection(.init(v4: "198.51.100.24", way: .open, resolvers: router), servers: own)].map { "\($0.answer) \($0.through) \($0.past ?? "-") \($0.fix(.names).count)" }, ["almost false - 0"])
+        let split = Protection(.init(v4: "198.51.100.24", way: .tunnel, resolvers: within, split: true), servers: own, here: "this Mac")
+        check("protected, with some sites sent directly", [said(split.seen), split.summary], ["You're protected + + ? Tokyo", "Your traffic goes through Tokyo, except to sites the VPN's profile sends directly."])
+        check("someone else's proxy", Protection(.init(v4: "192.0.2.1", way: .proxy, resolvers: router), servers: own).summary, "A proxy is on, but the internet doesn't see one of your servers.")
+        check("nobody answered", said(.init(way: .open, resolvers: router)), "Nobody answered ? - ? none")
+        check("what helps, only for what leaks", Protection.Key.allCases.map { Protection(.init(v4: "198.51.100.24", way: .tunnel, resolvers: router), servers: own).fix($0).count }, [0, 3, 0])
+        check("a service's answer", [ProtectionCheck.address(in: "fl=1\nip=192.0.2.9\nts=2\n", v6: false), ProtectionCheck.address(in: "192.0.2.9\n", v6: false), ProtectionCheck.address(in: "<html>\n192.0.2.9", v6: false), ProtectionCheck.address(in: "192.0.2.9", v6: true), ProtectionCheck.address(in: "ip=2001:db8::1", v6: true)], ["192.0.2.9", "192.0.2.9", nil, nil, "2001:db8::1"])
+        check("loopback is this Mac's own", "\(ProtectionCheck.side("127.0.0.1"))", "own")
+        // Connect Automatically
+        check("auto: what each device can do", [DeviceKind.iphone, .mac, .androidPhone, .appleTV].map { AutoConnect.modes($0).map(\.rawValue).joined(separator: ",") }, ["away,always,mobile", "away,always", "always", ""])
+        check("auto: a day away from home", AutoConnect.day(.away, ["Home", "Office-5G"]).map(\.on), [false, true, false, true])
+        check("auto: a day with one trusted", AutoConnect.day(.away, ["Home"]).map(\.on), [false, true, true, true])
+        check("auto: always, and on mobile data", [AutoConnect.day(.always, ["Home"]).map(\.on), AutoConnect.day(.mobile, []).map(\.on)], [[true, true, true, true], [false, true, false, false]])
+        check("auto: away needs a Wi-Fi", [AutoConnect.ready(.away, []), AutoConnect.ready(.away, ["Home"]), AutoConnect.ready(.always, [])], [false, true, true])
+        check("auto: names that go", ["Home", " Café 5G ", "a'b\"$c", "", String(repeating: "a", count: 32)].map { AutoConnect.problem($0, in: ["home"]) == nil }, [true, true, true, true, true])
+        check("auto: names that don't", ["home ", "a\tb", String(repeating: "咖", count: 11)].map { AutoConnect.problem($0, in: ["home"]) == nil }, [false, false, false])
+        check("auto: no more than fit", AutoConnect.problem("x", in: (0..<20).map(String.init)) == nil, false)
+        check("auto: the command", AutoConnect.arguments("pad", .away, ["Home", "Office 5G"]), ["invite", "pad", "--auto", "away", "--trust", "Home", "--trust", "Office 5G"])
+        let auto = AutoConnect.command("pad", .away, ["Home", "Office 5G"])
+        check("auto: on the server, the names over stdin", auto.words.joined(separator: " ") + "|" + String(decoding: auto.stdin ?? Data(), as: UTF8.self), "invite pad --hours 24 --auto away|Home\nOffice 5G\n")
+        let three = ServerPrivacy.parse("PRIVACY\tapart\ton\tsame\t-\nPRIVACY\tdns\ton\tcloudflare\t-\nnoise\nPRIVACY\tlogs\toff\t7\t-\nPRIVACY\tinternals\ton\t-\t-\nPRIVACY\tnew\ton\t-\t-\n")!
+        check("privacy: three of four", "\(three.onCount) \(three.headline) \(three.allGood) \(three.samePerson) \(three.provider) \(three.days)", "3 3 of 4 on false true cloudflare 7")
+        check("privacy: what's missing", three.summary("Tokyo"), "Logs stay until the server needs the space.")
+        let full = ServerPrivacy.parse("PRIVACY\tapart\ton\tall\t-\nPRIVACY\tdns\ton\tquad9\tQuad9 doesn't answer\nPRIVACY\tlogs\ton\t1\t-\nPRIVACY\tinternals\ton\t-\t-\n")!
+        check("privacy: all on, and one doesn't work", "\(full.allOn) \(full.allGood) \(full.samePerson) \(full.summary("Tokyo"))", "true false false Quad9 doesn't answer right now, so sites may not open.")
+        check("privacy: AdGuard Home's", ServerPrivacy.parse("PRIVACY\tdns\toff\tadguard\t-\n").map { "\($0.adGuard) \($0.provider) \($0.onCount) \($0.headline)" }, "true quad9 0 Nothing is on yet")
+        check("privacy: not an answer", ServerPrivacy.parse("vpn-privacy: usage\nPRIVACY\tapart\tmaybe\t-\t-\n") == nil, true)
+        check("privacy: the words for each change", [ServerPrivacy.command(.apart, on: true), ServerPrivacy.command(.apart, on: true, samePerson: false), ServerPrivacy.command(.dns, on: true, choice: "mullvad"), ServerPrivacy.command(.dns, on: false, choice: "mullvad"),
+            ServerPrivacy.command(.logs, on: true, choice: "3"), ServerPrivacy.command(.logs, on: false), ServerPrivacy.command(.internals, on: true)].map { $0.joined(separator: " ") },
+            ["apart on", "apart on --same-person off", "dns mullvad", "dns off", "logs 3", "logs off", "internals on"])
+        check("privacy: a refusal", ServerPrivacy.refusal("  server: Quad9 doesn't answer this server over TLS (port 853); everything is as it was"), "Quad9 doesn't answer this server, so nothing was changed. Try another provider.")
+        check("privacy: another refusal", ServerPrivacy.refusal("vpn-sync: lost the connection") == nil, true)
+
         // the alerts
         let al = ServerAlerts.parse("NOTIFY\ton\tntfy\tTokyo\t1765000000\t-\nWATCH\tOregon\tup\t0\t1.2.3.4\t22\nHEARTBEAT\thc-ping.com\t0\tthe service answered 404\n")!
         check("alerts on", "\(al.kind) \(al.isOn) \(al.watching.count) \(al.heartbeat ?? "") \(al.heartbeatError ?? "") \(al.error == nil)", "ntfy true 1 hc-ping.com the service answered 404 true")

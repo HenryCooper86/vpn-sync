@@ -478,6 +478,26 @@
         }
       }
     },
+    "%@ asks %@ for them, outside the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@在 VPN 之外向 %2$@ 查询。"
+          }
+        }
+      }
+    },
+    "%@ asks %@ for them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@向 %2$@ 查询。"
+          }
+        }
+      }
+    },
     "%@ asks for a password for sudo. VPN Sync needs a login that runs its server tools with sudo without a password, or root.": {
       "localizations": {
         "zh-Hans": {
@@ -504,6 +524,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 可以每分钟检查另一台服务器是否仍有响应，连续 3 次没有响应时，以及恢复响应时，通过自己的提醒通知你。服务器卡死或断网时，无法自己通知你。"
+          }
+        }
+      }
+    },
+    "%@ carries the programs that use the proxy set on %@, and no others.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 只承载使用%2$@上所设代理的程序。"
           }
         }
       }
@@ -660,6 +690,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "从%2$@无法连接 %1$@；当前网络可能封锁了它。"
+          }
+        }
+      }
+    },
+    "%@ doesn't answer right now, so sites may not open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 目前没有响应，网站可能打不开。"
+          }
+        }
+      }
+    },
+    "%@ doesn't answer this server, so nothing was changed. Try another provider.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有响应这台服务器，因此未作任何更改。请换一个服务商试试。"
           }
         }
       }
@@ -924,6 +974,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 已在 %2$@ 防火墙中放行。"
+          }
+        }
+      }
+    },
+    "%@ is already in the list.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已经在列表里了。"
           }
         }
       }
@@ -1368,6 +1428,16 @@
         }
       }
     },
+    "%@ looks them up for the programs that use the proxy.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用代理的程序由 %@ 查询网站名称。"
+          }
+        }
+      }
+    },
     "%@ may have the server now, and it is paid for: %@ Look in the %@ console before trying again.": {
       "localizations": {
         "zh-Hans": {
@@ -1404,6 +1474,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 需要留意。"
+          }
+        }
+      }
+    },
+    "%@ needs the free WireGuard app, then allows this once in Settings. To change it later, send a new link.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 需要安装免费的 WireGuard 应用，然后在“设置”里允许一次。以后要更改，再发一个新链接即可。"
+          }
+        }
+      }
+    },
+    "%@ needs the free WireGuard app, then allows this once in System Settings. To change it later, send a new link.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 需要安装免费的 WireGuard 应用，然后在“系统设置”里允许一次。以后要更改，再发一个新链接即可。"
+          }
+        }
+      }
+    },
+    "%@ needs the free WireGuard app. On Android the VPN then stays on everywhere: it can't tell one Wi-Fi from another here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 需要安装免费的 WireGuard 应用。在安卓上，VPN 会在所有地方保持开启：它在这里无法区分不同的 Wi-Fi。"
           }
         }
       }
@@ -1566,6 +1666,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "交换空间 %1$@，已用 %2$@"
+          }
+        }
+      }
+    },
+    "%@ on %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ 上的 %1$@"
           }
         }
       }
@@ -3048,6 +3158,16 @@
         }
       }
     },
+    "%lld of %lld on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已开启 %1$lld 项，共 %2$lld 项"
+          }
+        }
+      }
+    },
     "%lld of %lld running": {
       "localizations": {
         "zh-Hans": {
@@ -3723,6 +3843,16 @@
         }
       }
     },
+    "A VPN is on, but the internet doesn't see one of your servers.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 已开启，但互联网看到的不是你的服务器。"
+          }
+        }
+      }
+    },
     "A VPN port was probably blocked": {
       "localizations": {
         "zh-Hans": {
@@ -3793,6 +3923,16 @@
         }
       }
     },
+    "A day with %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的一天"
+          }
+        }
+      }
+    },
     "A device belongs to one person; choosing someone else's device moves it.": {
       "localizations": {
         "zh-Hans": {
@@ -3839,6 +3979,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "duckdns.org 的免费域名，以及该账户的令牌。在中国的一些网络中 duckdns.org 的域名不一定能解析，用你自己的域名更可靠。"
+          }
+        }
+      }
+    },
+    "A guest's phone can't reach your other devices.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访客的手机无法访问你的其他设备。"
           }
         }
       }
@@ -3949,6 +4099,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "一个人的所有设备可以共用流量限额和最后一天，也可以一起暂停。姓名只保存在服务器上。"
+          }
+        }
+      }
+    },
+    "A program on %@ looks them up; where it asks can't be seen from here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由%@上的一个程序查询；从这里看不到它向谁查询。"
+          }
+        }
+      }
+    },
+    "A proxy is on, but the internet doesn't see one of your servers.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代理已开启，但互联网看到的不是你的服务器。"
           }
         }
       }
@@ -4156,6 +4326,56 @@
         }
       }
     },
+    "AdGuard Home does this here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里由 AdGuard Home 完成。"
+          }
+        }
+      }
+    },
+    "AdGuard Home doesn't answer Reality and the add-ons here, so their site names leave in the clear.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AdGuard Home 在这里不回应 Reality 和附加组件，因此它们查询的网站名称未加密。"
+          }
+        }
+      }
+    },
+    "AdGuard Home has stopped, so sites may not open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AdGuard Home 已停止，网站可能打不开。"
+          }
+        }
+      }
+    },
+    "AdGuard Home isn't running, so site names leave in the clear.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AdGuard Home 没有运行，网站名称以明文发出。"
+          }
+        }
+      }
+    },
+    "AdGuard Home looks names up here, in the clear. Its panel sets that, under DNS settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里由 AdGuard Home 解析域名，未加密。可在它的面板的“DNS 设置”中更改。"
+          }
+        }
+      }
+    },
     "Add": {
       "localizations": {
         "zh-Hans": {
@@ -4296,6 +4516,16 @@
         }
       }
     },
+    "Add Wi-Fi": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加 Wi-Fi"
+          }
+        }
+      }
+    },
     "Add a Device": {
       "localizations": {
         "zh-Hans": {
@@ -4362,6 +4592,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "添加令牌"
+          }
+        }
+      }
+    },
+    "Add at least one, like the one at home. The VPN turns off by itself there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "至少添加一个，比如家里的。连上它时 VPN 自动关闭。"
           }
         }
       }
@@ -4532,6 +4772,26 @@
         }
       }
     },
+    "After %lld days": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 天后"
+          }
+        }
+      }
+    },
+    "After 1 day": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 天后"
+          }
+        }
+      }
+    },
     "After 3 days": {
       "localizations": {
         "zh-Hans": {
@@ -4638,6 +4898,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "提醒会显示在你的 Mac 上，以及服务器自行发送提醒的地方。暂停的设备保持连接，但在午夜（每日）或下月 1 日（每月）之前无法上网；你可以提前恢复。"
+          }
+        }
+      }
+    },
+    "AliDNS (China)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阿里 DNS（中国）"
           }
         }
       }
@@ -4788,6 +5058,16 @@
         }
       }
     },
+    "Allow it between one person's devices": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许同一个人的设备互访"
+          }
+        }
+      }
+    },
     "Allow it in the server's cloud firewall.": {
       "localizations": {
         "zh-Hans": {
@@ -4824,6 +5104,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "更改之前，请先在服务商的防火墙中放行新端口。"
+          }
+        }
+      }
+    },
+    "Almost: IPv6 goes around the VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "差一点：IPv6 绕过了 VPN"
+          }
+        }
+      }
+    },
+    "Almost: site names are leaking": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "差一点：网站名称正在泄露"
+          }
+        }
+      }
+    },
+    "Almost: some programs go around the VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "差一点：有些程序绕过了 VPN"
           }
         }
       }
@@ -4918,12 +5228,32 @@
         }
       }
     },
+    "Always": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "始终"
+          }
+        }
+      }
+    },
     "Always On": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "始终可上网"
+          }
+        }
+      }
+    },
+    "Am I Protected?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我受到保护了吗？"
           }
         }
       }
@@ -5000,6 +5330,16 @@
         }
       }
     },
+    "Another address than your servers'": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不是你服务器的地址"
+          }
+        }
+      }
+    },
     "Another device from the same network range stayed connected, so the cause is probably on this one. Import its profile again, or try another VPN on it.": {
       "localizations": {
         "zh-Hans": {
@@ -5046,6 +5386,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "任何能用密钥通过 SSH 登录的 Ubuntu、Debian、AlmaLinux、Rocky、CentOS 或 Fedora 服务器。全新的服务器会在下一步安装 OpenVPN 和 WireGuard。"
+          }
+        }
+      }
+    },
+    "Any device can reach the others.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任何设备都能访问其他设备。"
           }
         }
       }
@@ -5120,6 +5470,16 @@
         }
       }
     },
+    "Around the VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "绕过 VPN 的流量"
+          }
+        }
+      }
+    },
     "Asked of %@ just now: %@.": {
       "localizations": {
         "zh-Hans": {
@@ -5186,6 +5546,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开 VPN Sync 时要求指纹、面部识别或屏幕锁。无论是否开启，你的服务器密钥都保存在这台设备的安全存储中。"
+          }
+        }
+      }
+    },
+    "Asks public services which address they see. Nothing about you or your servers is sent.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "向公共服务询问它们看到的地址。不会发送任何关于你或你服务器的信息。"
           }
         }
       }
@@ -5326,6 +5696,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "“自动”跟随 Mac 的浅色或深色设置。"
+          }
+        }
+      }
+    },
+    "Away from home": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外出时"
           }
         }
       }
@@ -5726,6 +6106,16 @@
         }
       }
     },
+    "Café": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "咖啡馆"
+          }
+        }
+      }
+    },
     "Can be opened for": {
       "localizations": {
         "zh-Hans": {
@@ -5878,6 +6268,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "更改"
+          }
+        }
+      }
+    },
+    "Changes take a few seconds. Devices stay connected and need no new profile.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改只需几秒。设备保持连接，也不需要新的配置文件。"
           }
         }
       }
@@ -6514,12 +6914,42 @@
         }
       }
     },
+    "Connect Automatically": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动连接"
+          }
+        }
+      }
+    },
+    "Connect Automatically…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动连接…"
+          }
+        }
+      }
+    },
     "Connect through another server": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "通过另一台服务器连接"
+          }
+        }
+      }
+    },
+    "Connect with WireGuard in place of OpenVPN: it takes IPv6 along.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 WireGuard 代替 OpenVPN 连接：它会把 IPv6 一起带上。"
           }
         }
       }
@@ -6590,6 +7020,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "连接"
+          }
+        }
+      }
+    },
+    "Connection logs on the server are deleted sooner.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更早删除服务器上的连接日志。"
           }
         }
       }
@@ -6760,6 +7200,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "复制"
+          }
+        }
+      }
+    },
+    "Copy %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制 %@"
           }
         }
       }
@@ -7704,6 +8154,16 @@
         }
       }
     },
+    "DNS provider": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DNS 服务商"
+          }
+        }
+      }
+    },
     "Daily": {
       "localizations": {
         "zh-Hans": {
@@ -7925,6 +8385,16 @@
         }
       }
     },
+    "Delete logs": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除日志"
+          }
+        }
+      }
+    },
     "Delete the file after importing it.": {
       "localizations": {
         "zh-Hans": {
@@ -8052,6 +8522,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "设备"
+          }
+        }
+      }
+    },
+    "Devices are kept apart, site names are encrypted, and logs don't stay long.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备互相隔离，网站名称已加密，日志不会久留。"
+          }
+        }
+      }
+    },
+    "Devices can ask the cloud provider about %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备可以向云服务商查询 %@ 的信息。"
+          }
+        }
+      }
+    },
+    "Devices can't ask the cloud provider for details about %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备无法向云服务商查询 %@ 的信息。"
           }
         }
       }
@@ -8478,6 +8978,16 @@
         }
       }
     },
+    "Encrypted DNS": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加密 DNS"
+          }
+        }
+      }
+    },
     "Ends": {
       "localizations": {
         "zh-Hans": {
@@ -8750,6 +9260,26 @@
         }
       }
     },
+    "Everything from %@ goes through %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@的所有流量都经过 %2$@。"
+          }
+        }
+      }
+    },
+    "Everything goes around it": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有流量都没有经过 VPN"
+          }
+        }
+      }
+    },
     "Everything is already the newest version.": {
       "localizations": {
         "zh-Hans": {
@@ -8780,12 +9310,32 @@
         }
       }
     },
+    "Everything is on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已全部开启"
+          }
+        }
+      }
+    },
     "Everything the app does, it does with these commands. They work in a terminal too, and Tools → Open Menus in Terminal has them as menus.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "这个 App 所做的一切都是通过这些命令完成的。它们也可以在终端中使用；“工具 → 在‘终端’中打开菜单”以菜单的形式提供这些命令。"
+          }
+        }
+      }
+    },
+    "Exactly as the device shows it, with capitals.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "和设备上显示的完全一致，区分大小写。"
           }
         }
       }
@@ -9085,6 +9635,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "第一台设备的名称：1–15 个字母、数字、- 或 _。"
+          }
+        }
+      }
+    },
+    "Fix": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修复"
           }
         }
       }
@@ -9640,6 +10200,26 @@
         }
       }
     },
+    "Hide the server's internals": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏服务器内部信息"
+          }
+        }
+      }
+    },
+    "Home": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "家"
+          }
+        }
+      }
+    },
     "Host key": {
       "localizations": {
         "zh-Hans": {
@@ -9756,6 +10336,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "IPv6"
+          }
+        }
+      }
+    },
+    "IPv6 goes around the VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPv6 绕过了 VPN"
+          }
+        }
+      }
+    },
+    "IPv6 goes straight from %@ to the internet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPv6 从%@直接连到互联网"
+          }
+        }
+      }
+    },
+    "IPv6 goes through %@ too.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPv6 也经过 %@。"
+          }
+        }
+      }
+    },
+    "IPv6 goes through the VPN too.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPv6 也经过 VPN。"
           }
         }
       }
@@ -10052,6 +10672,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "最近 7 天：%@"
+          }
+        }
+      }
+    },
+    "In your VPN app, turn on TUN or VPN mode in place of the system proxy. Then every program goes through it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你的 VPN 应用里，用 TUN 或 VPN 模式代替系统代理。这样所有程序都会经过它。"
           }
         }
       }
@@ -10406,6 +11036,16 @@
         }
       }
     },
+    "Is %@ online? Check again in a moment.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 联网了吗？请稍后再检查。"
+          }
+        }
+      }
+    },
     "It also guards %@. A yes opens all of %@'s VPN ports in it, for them as well. Nothing in this firewall has changed yet: Cancel leaves it as it is.": {
       "localizations": {
         "zh-Hans": {
@@ -10587,6 +11227,16 @@
         }
       }
     },
+    "It isn't known who looks them up.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不清楚由谁查询。"
+          }
+        }
+      }
+    },
     "It isn't marked as a guest pass, so cleaning up expired guests leaves it there.": {
       "localizations": {
         "zh-Hans": {
@@ -10753,6 +11403,16 @@
         }
       }
     },
+    "It works for 24 hours and opens once. Send it only to %@: it holds the device's keys.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "24 小时内有效，只能打开一次。里面有这台设备的密钥，请只发给 %@。"
+          }
+        }
+      }
+    },
     "It's %@'s only device: if it goes, so do %@'s limit and last day.": {
       "localizations": {
         "zh-Hans": {
@@ -10809,6 +11469,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "它在原来的地址上运行，但没有响应，可能负载过高。VPN Sync 会继续尝试。"
+          }
+        }
+      }
+    },
+    "It's this network's, not hidden by a VPN on %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是当前网络的地址，并不是%@上的 VPN 在隐藏。"
           }
         }
       }
@@ -10993,6 +11663,16 @@
         }
       }
     },
+    "Its firewall rules are missing; the server puts them back within a minute.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的防火墙规则不见了；服务器会在一分钟内恢复。"
+          }
+        }
+      }
+    },
     "Its first device, %@, is on its page now: open it for the profile and QR code.": {
       "localizations": {
         "zh-Hans": {
@@ -11143,6 +11823,26 @@
         }
       }
     },
+    "Keep devices apart": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隔离设备"
+          }
+        }
+      }
+    },
+    "Keep fewer logs": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "少留日志"
+          }
+        }
+      }
+    },
     "Keep it somewhere other than this device, such as a cloud drive or another computer.": {
       "extractionState": "manual",
       "localizations": {
@@ -11271,6 +11971,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "已从这台设备删除密钥。"
+          }
+        }
+      }
+    },
+    "Known to this Mac": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 Mac 连过的"
           }
         }
       }
@@ -11995,6 +12705,16 @@
         }
       }
     },
+    "Logs stay until the server needs the space.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日志会一直保留，直到服务器需要空间。"
+          }
+        }
+      }
+    },
     "Longest offline": {
       "localizations": {
         "zh-Hans": {
@@ -12398,6 +13118,16 @@
         }
       }
     },
+    "Mobile data only": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅移动数据"
+          }
+        }
+      }
+    },
     "Month": {
       "localizations": {
         "zh-Hans": {
@@ -12544,6 +13274,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "名称与规则"
+          }
+        }
+      }
+    },
+    "Name of the Wi-Fi": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wi-Fi 名称"
           }
         }
       }
@@ -12844,6 +13584,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "不支持 TLS 1.3"
+          }
+        }
+      }
+    },
+    "No VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有 VPN"
+          }
+        }
+      }
+    },
+    "No VPN is on.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有开启 VPN。"
+          }
+        }
+      }
+    },
+    "No VPN on %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@没有开启 VPN"
           }
         }
       }
@@ -13338,6 +14108,16 @@
         }
       }
     },
+    "Nobody answered": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有收到回应"
+          }
+        }
+      }
+    },
     "Nobody yet. Add a person, then give them their devices.": {
       "localizations": {
         "zh-Hans": {
@@ -13568,6 +14348,16 @@
         }
       }
     },
+    "Not known: nobody answered.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知：没有收到回应。"
+          }
+        }
+      }
+    },
     "Not opened yet. It ends %@.": {
       "localizations": {
         "zh-Hans": {
@@ -13658,6 +14448,16 @@
         }
       }
     },
+    "Nothing is on yet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未开启任何一项"
+          }
+        }
+      }
+    },
     "Nothing newer to install.": {
       "localizations": {
         "zh-Hans": {
@@ -13684,6 +14484,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有这台 Mac 所在网络（%@）的记录。"
+          }
+        }
+      }
+    },
+    "Nothing slips around the VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有流量绕过 VPN"
           }
         }
       }
@@ -13944,6 +14754,16 @@
         }
       }
     },
+    "Office": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "办公室"
+          }
+        }
+      }
+    },
     "Offline": {
       "localizations": {
         "zh-Hans": {
@@ -14036,12 +14856,32 @@
         }
       }
     },
+    "On every network, all day": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在所有网络上，全天开启"
+          }
+        }
+      }
+    },
     "On its newest network %@ connects and then goes silent (%@ of %@ times): it's probably blocked there.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "在它最近的网络上，%1$@ 能连上，然后就没有响应（%3$@ 次中有 %2$@ 次）：很可能在那里被封锁了。"
+          }
+        }
+      }
+    },
+    "On mobile data and any Wi-Fi you don't trust": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用移动数据，或连上你不信任的 Wi-Fi 时"
           }
         }
       }
@@ -14112,6 +14952,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在 Mac 上：VPN Sync 设置 → 其他设备 → 导出到其他设备…，然后用隔空投送把文件发到这里，用 VPN Sync 打开。再次导入会更新服务器。"
+          }
+        }
+      }
+    },
+    "On the way": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路上"
           }
         }
       }
@@ -14388,6 +15238,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在“终端”中打开菜单"
+          }
+        }
+      }
+    },
+    "Open Network Settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开网络设置"
           }
         }
       }
@@ -14713,6 +15573,16 @@
         }
       }
     },
+    "OpenVPN's own client-to-client setting is on, so devices on OpenVPN still reach each other.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenVPN 自身的 client-to-client 设置已开启，因此使用 OpenVPN 的设备仍可互访。"
+          }
+        }
+      }
+    },
     "OpenVPN's revocation list has expired, so it refuses every device.": {
       "localizations": {
         "zh-Hans": {
@@ -14839,6 +15709,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "或者自动生成名称"
+          }
+        }
+      }
+    },
+    "Or use mobile data or another Wi-Fi: this one gives IPv6 addresses.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "或者改用移动数据或其他 Wi-Fi：当前网络会分配 IPv6 地址。"
           }
         }
       }
@@ -15613,6 +16493,26 @@
         }
       }
     },
+    "Privacy & Protection": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐私与防护"
+          }
+        }
+      }
+    },
+    "Privacy & Protection…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐私与防护…"
+          }
+        }
+      }
+    },
     "Private IP must be an IPv4 address.": {
       "localizations": {
         "zh-Hans": {
@@ -15764,12 +16664,32 @@
         }
       }
     },
+    "Programs without the proxy go straight to the internet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不使用代理的程序直接连接互联网"
+          }
+        }
+      }
+    },
     "Provider": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "云服务商"
+          }
+        }
+      }
+    },
+    "Proxy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代理"
           }
         }
       }
@@ -18179,32 +19099,22 @@
         }
       }
     },
+    "Security": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全"
+          }
+        }
+      }
+    },
     "Security Audit": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "安全审计"
-          }
-        }
-      }
-    },
-    "Security Audit: %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "安全审计：%@"
-          }
-        }
-      }
-    },
-    "Security Audit…": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "安全审计…"
           }
         }
       }
@@ -18326,6 +19236,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "已选择"
+          }
+        }
+      }
+    },
+    "Send Setup Link": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送设置链接"
           }
         }
       }
@@ -19056,6 +19976,16 @@
         }
       }
     },
+    "Share…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享…"
+          }
+        }
+      }
+    },
     "Show": {
       "localizations": {
         "zh-Hans": {
@@ -19112,6 +20042,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "只显示这些"
+          }
+        }
+      }
+    },
+    "Show QR Code": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示二维码"
           }
         }
       }
@@ -19286,6 +20226,56 @@
         }
       }
     },
+    "Site names": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站名称"
+          }
+        }
+      }
+    },
+    "Site names are visible": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站名称可见"
+          }
+        }
+      }
+    },
+    "Site names go straight from %@ to %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站名称从%1$@直接发往 %2$@"
+          }
+        }
+      }
+    },
+    "Site names leave %@ in the clear.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站名称离开 %@ 时没有加密。"
+          }
+        }
+      }
+    },
+    "Site names stay private": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站名称保持私密"
+          }
+        }
+      }
+    },
     "Snapshot before installs and port changes": {
       "localizations": {
         "zh-Hans": {
@@ -19302,6 +20292,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "快照"
+          }
+        }
+      }
+    },
+    "Some programs go around the VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有些程序绕过了 VPN"
+          }
+        }
+      }
+    },
+    "Some sites go directly": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有些网站直接连接"
           }
         }
       }
@@ -19618,6 +20628,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "保留：它在 %@ 上的其他东西，例如额外的磁盘、其他快照或保留的地址。"
+          }
+        }
+      }
+    },
+    "Still so? In Settings, open Wi-Fi, then the ⓘ next to your network.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还是这样？在“设置”里打开“无线局域网”，点当前网络旁边的 ⓘ。"
+          }
+        }
+      }
+    },
+    "Still so? In Settings, open your Wi-Fi network, then its IP settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还是这样？在“设置”里打开当前的 Wi-Fi 网络，再打开它的 IP 设置。"
+          }
+        }
+      }
+    },
+    "Still so? In System Settings, open Network, your Wi-Fi or Ethernet, then Details.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还是这样？在“系统设置”里打开“网络”，选你的 Wi-Fi 或以太网，再点“详细信息”。"
+          }
+        }
+      }
+    },
+    "Still so? In your computer's network settings, open the connection you use.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还是这样？在电脑的网络设置里，打开你正在用的连接。"
           }
         }
       }
@@ -20409,6 +21459,16 @@
         }
       }
     },
+    "That can't be the name of a Wi-Fi network.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不可能是 Wi-Fi 的名称。"
+          }
+        }
+      }
+    },
     "That is not a VPN Sync backup.": {
       "localizations": {
         "zh-Hans": {
@@ -20445,6 +21505,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这个口令打不开这个文件。"
+          }
+        }
+      }
+    },
+    "That's as many as fit.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已经达到数量上限。"
           }
         }
       }
@@ -20931,6 +22001,26 @@
         }
       }
     },
+    "The VPN turns off by itself on these.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连上这些 Wi-Fi 时，VPN 自动关闭。"
+          }
+        }
+      }
+    },
+    "The VPN's profile leaves them out, as China Direct does for Chinese sites.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 配置文件让它们不经过 VPN，例如“中国直连”下的中国网站。"
+          }
+        }
+      }
+    },
     "The VPNs in the backup are installed on %@. On Lightsail a snapshot is taken first.": {
       "localizations": {
         "zh-Hans": {
@@ -21257,6 +22347,26 @@
         }
       }
     },
+    "The internet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "互联网"
+          }
+        }
+      }
+    },
+    "The internet sees %@ as it is. Connect the VPN, then check again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "互联网能直接看到%@。请连接 VPN，然后再检查一次。"
+          }
+        }
+      }
+    },
     "The key can read instance details and data use, stop and start instances, open and close their firewall ports, attach a static IP, and take and delete snapshots; it can't create or delete instances. To limit it to your VPN servers, replace * with their instance ARNs. Without the other permissions, only the IP lookup works.": {
       "localizations": {
         "zh-Hans": {
@@ -21387,6 +22497,16 @@
         }
       }
     },
+    "The link is ready": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接已生成"
+          }
+        }
+      }
+    },
     "The link itself is only shown when it's made. A new one replaces it.": {
       "localizations": {
         "zh-Hans": {
@@ -21503,6 +22623,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "名字可以包含字母、数字、空格和 . _ + ( ) -"
+          }
+        }
+      }
+    },
+    "The names of the sites you visit leave %@ encrypted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你访问的网站名称离开 %@ 时是加密的。"
           }
         }
       }
@@ -21962,6 +23092,16 @@
         }
       }
     },
+    "The server's DNS resolver isn't running, so sites may not open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器的 DNS 解析程序没有运行，网站可能打不开。"
+          }
+        }
+      }
+    },
     "The server's IP address changed": {
       "localizations": {
         "zh-Hans": {
@@ -22223,6 +23363,16 @@
         }
       }
     },
+    "There is no IPv6 here that could.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里没有 IPv6，不会绕过。"
+          }
+        }
+      }
+    },
     "There's already a person with this name.": {
       "localizations": {
         "zh-Hans": {
@@ -22243,12 +23393,42 @@
         }
       }
     },
+    "There, turn IPv6 off for this connection.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在那里为这个连接关闭 IPv6。"
+          }
+        }
+      }
+    },
     "These ports must be open in the server's firewall: %@.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "服务器防火墙必须开放这些端口：%@。"
+          }
+        }
+      }
+    },
+    "They are looked up through %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过 %@ 查询。"
+          }
+        }
+      }
+    },
+    "They are looked up through the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过 VPN 查询。"
           }
         }
       }
@@ -22393,6 +23573,16 @@
         }
       }
     },
+    "This computer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑"
+          }
+        }
+      }
+    },
     "This computer's vpn-sync has no servers.": {
       "localizations": {
         "zh-Hans": {
@@ -22419,6 +23609,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这会在 %@ 上删除服务器本身，连同它的磁盘和上面的一切，然后把它从这台 Mac 上移除。此操作无法撤销：所有设备都会失去这个 VPN，它的配置文件也不再可用。"
+          }
+        }
+      }
+    },
+    "This device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备"
           }
         }
       }
@@ -22579,6 +23779,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "这个文件来自更新版本的 VPN Sync；请更新应用。"
+          }
+        }
+      }
+    },
+    "This iPad": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPad"
+          }
+        }
+      }
+    },
+    "This iPhone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPhone"
           }
         }
       }
@@ -22861,6 +24081,16 @@
         }
       }
     },
+    "This phone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台手机"
+          }
+        }
+      }
+    },
     "This server has no public IPv6 address.": {
       "localizations": {
         "zh-Hans": {
@@ -22943,6 +24173,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这些设备需要新的配置文件：打开设备并分享，或扫描它的二维码。"
+          }
+        }
+      }
+    },
+    "Those that don't use the proxy connect directly.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不使用代理的程序会直接连接。"
           }
         }
       }
@@ -23428,6 +24668,16 @@
         }
       }
     },
+    "Turn the VPN off and on again, then check again. Most times that does it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭 VPN 再打开，然后再检查一次。多数情况下这样就好了。"
+          }
+        }
+      }
+    },
     "Turning off IPv6…": {
       "localizations": {
         "zh-Hans": {
@@ -23656,6 +24906,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "UDP 端口"
+          }
+        }
+      }
+    },
+    "Under DNS, remove what is there and add %@. It is then asked through the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 DNS 里删掉现有的，添加 %@。之后会通过 VPN 向它查询。"
+          }
+        }
+      }
+    },
+    "Under TCP/IP, set Configure IPv6 to Link-Local Only.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 TCP/IP 里，把“配置 IPv6”设为“仅本地链接”。"
           }
         }
       }
@@ -24724,6 +25994,26 @@
         }
       }
     },
+    "VPN off": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 关闭"
+          }
+        }
+      }
+    },
+    "VPN on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 开启"
+          }
+        }
+      }
+    },
     "VPNs": {
       "localizations": {
         "zh-Hans": {
@@ -24866,6 +26156,56 @@
         }
       }
     },
+    "Websites can also see %@, which is yours.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站还能看到 %@，这是你的地址。"
+          }
+        }
+      }
+    },
+    "Websites see %@'s address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站看到的是 %@ 的地址"
+          }
+        }
+      }
+    },
+    "Websites see %@'s address all the same: the network you're on is %@'s own, or goes through it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站看到的仍是 %1$@ 的地址：你所在的就是 %2$@ 的网络，或者这个网络经过它。"
+          }
+        }
+      }
+    },
+    "Websites see %@'s address, not yours.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站看到的是 %@ 的地址，不是你的。"
+          }
+        }
+      }
+    },
+    "Websites see %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站看到的是 %@。"
+          }
+        }
+      }
+    },
     "What a day of each weekday used on average over the last 12 weeks": {
       "localizations": {
         "zh-Hans": {
@@ -24882,6 +26222,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "之后的步骤没有完成：%1$@。如果“%2$@”仍在列表中，用“移除”把它从这台 Mac 上去掉；请到 %3$@ 控制台查看它还留下什么并在计费。"
+          }
+        }
+      }
+    },
+    "What devices can reach, and what is kept about them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备能访问什么，以及保留哪些记录。"
           }
         }
       }
@@ -25062,6 +26412,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wi-Fi"
+          }
+        }
+      }
+    },
+    "Wi-Fi is left alone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wi-Fi 时不开启"
+          }
+        }
+      }
+    },
+    "Wi-Fi you trust": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你信任的 Wi-Fi"
           }
         }
       }
@@ -25380,6 +26750,16 @@
       }
     },
     "XXXX-XXXX-XXXX-XXXX": {},
+    "You're not protected": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你没有受到保护"
+          }
+        }
+      }
+    },
     "You're notified at %lld%% and 100%%.": {
       "localizations": {
         "zh-Hans": {
@@ -25400,6 +26780,46 @@
         }
       }
     },
+    "You're protected": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你受到保护"
+          }
+        }
+      }
+    },
+    "Your address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的地址"
+          }
+        }
+      }
+    },
+    "Your address is hidden": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的地址已隐藏"
+          }
+        }
+      }
+    },
+    "Your address is visible": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的地址可见"
+          }
+        }
+      }
+    },
     "Your network": {
       "localizations": {
         "zh-Hans": {
@@ -25416,6 +26836,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "你自己的"
+          }
+        }
+      }
+    },
+    "Your server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的服务器"
+          }
+        }
+      }
+    },
+    "Your traffic goes through %@, but your local network can see which sites you open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的流量经过 %@，但本地网络能看到你打开了哪些网站。"
+          }
+        }
+      }
+    },
+    "Your traffic goes through %@, except to sites that are reached over IPv6.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的流量经过 %@，但通过 IPv6 访问的网站除外。"
+          }
+        }
+      }
+    },
+    "Your traffic goes through %@, except to sites the VPN's profile sends directly.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的流量经过 %@，但 VPN 配置文件设为直连的网站除外。"
+          }
+        }
+      }
+    },
+    "Your traffic goes through %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的流量经过 %@。"
           }
         }
       }
@@ -26683,6 +28153,26 @@
         }
       }
     },
+    "sees %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看到 %@"
+          }
+        }
+      }
+    },
+    "sees you": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看到你"
+          }
+        }
+      }
+    },
     "server %@": {
       "localizations": {
         "zh-Hans": {
@@ -26848,12 +28338,62 @@
         }
       }
     },
+    "this Mac": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 Mac"
+          }
+        }
+      }
+    },
     "this Mac's network": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "这台 Mac 的网络"
+          }
+        }
+      }
+    },
+    "this computer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑"
+          }
+        }
+      }
+    },
+    "this device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备"
+          }
+        }
+      }
+    },
+    "this iPad": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPad"
+          }
+        }
+      }
+    },
+    "this iPhone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPhone"
           }
         }
       }
@@ -26874,6 +28414,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "当前网络"
+          }
+        }
+      }
+    },
+    "this phone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台手机"
           }
         }
       }

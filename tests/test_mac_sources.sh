@@ -25,5 +25,13 @@ for f in sys.argv[1:]:
         end = next((j for j in range(i + 1, len(lines)) if re.search(r"(?<![A-Za-z.])Picker\(", lines[j])), len(lines))
         if not re.search(r"\.menuInk\(\)|\.pickerStyle\(\.(segmented|radioGroup)\)", "\n".join(lines[i:end])): bad.append("%s:%d" % (f, i + 1))
 if bad: sys.exit("FAIL a menu without .menuInk(), too dark to read on Dark: " + ", ".join(bad))
+# and so has a borderless button that is an icon (iconInk), unless it is given a colour of its own
+bad = []
+for f in sys.argv[1:]:
+    lines = open(f, encoding="utf-8").read().split("\n")
+    for i, l in enumerate(lines):
+        if ".buttonStyle(.borderless)" not in l or "{ icon(" in l: continue      # (UpkeepViews: its icon is orange or red)
+        if not re.search(r"\.iconInk\(\)|\.foregroundStyle\(", "\n".join([l[l.index(".buttonStyle(.borderless)"):]] + lines[i + 1:i + 2])): bad.append("%s:%d" % (f, i + 1))
+if bad: sys.exit("FAIL an icon button without .iconInk(), too dark to see on Dark: " + ", ".join(bad))
 PY
 echo "all passed"

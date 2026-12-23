@@ -79,7 +79,7 @@ object DesktopNetwork {
     }
 
     /** The command's output, or null when it isn't there, fails or takes too long. */
-    private fun run(vararg cmd: String): String? {
+    internal fun run(vararg cmd: String, timeoutMs: Long = TIMEOUT_MS): String? {
         val p = try {
             ProcessBuilder(*cmd).redirectErrorStream(true).redirectInput(ProcessBuilder.Redirect.from(nullFile()))
                 .apply { environment()["LC_ALL"] = "C" }.start()
@@ -91,7 +91,7 @@ object DesktopNetwork {
             val t = Thread {
                 try { p.inputStream.bufferedReader().forEachLine { out.append(it).append('\n') } } catch (_: Exception) {}
             }.apply { isDaemon = true; start() }
-            if (!p.waitFor(TIMEOUT_MS, TimeUnit.MILLISECONDS)) { p.destroyForcibly(); return null }
+            if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) { p.destroyForcibly(); return null }
             t.join(200)
             if (p.exitValue() != 0) null else out.toString()
         } catch (_: Exception) {

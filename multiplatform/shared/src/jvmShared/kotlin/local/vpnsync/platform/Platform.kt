@@ -70,6 +70,9 @@ interface Platform {
      */
     suspend fun networkName(): String
 
+    /** What the system says about this device's way out, for "Am I Protected?". */
+    val deviceNet: local.vpnsync.probe.DeviceNet get() = local.vpnsync.probe.DeviceNet.None
+
     fun openUrl(url: String)
     fun copy(text: String)
     /**

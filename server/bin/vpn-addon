@@ -299,6 +299,8 @@ service)
 	[[ -n "$list" ]] || die "$(addon_get "$id" NAME) has no service to $action"
 	# shellcheck disable=SC2086
 	systemctl "$action" $list
+	# (names are led to it only while it runs)
+	[[ "$id" != adguard || ! -x /usr/local/sbin/vpn-privacy ]] || /usr/local/sbin/vpn-privacy sync || true
 	echo "$(addon_get "$id" NAME): ${action/stop/stopp}ed"
 	;;
 

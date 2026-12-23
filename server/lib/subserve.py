@@ -41,8 +41,10 @@ CLASH = re.compile(r"clash|mihomo|stash|shadowrocket|hiddify|meta", re.I)
 PAGE = re.compile(r"/p/([A-Za-z0-9_-]{43})(?:\?([!-~]{0,300}))?")
 OWN = re.compile(r"/u/([A-Za-z0-9_-]{43})(?:\?(?:lang=(en|zh)|[!-~]{0,300}))?")
 HOST = re.compile(r"(?:[A-Za-z0-9.-]{1,253}|\[[0-9A-Fa-f:.]{2,45}\])(?::[0-9]{1,5})?")
-ASKED = re.compile(r"(?:^|&)(?:lang=(en|zh)|file=(wireguard|openvpn|amneziawg))(?=&|$)")
-FILE = re.compile(r"[A-Za-z0-9_-]{1,15}\.(?:conf|ovpn)")
+ASKED = re.compile(r"(?:^|&)(?:lang=(en|zh)|file=(wireguard|openvpn|amneziawg|iphone|mac))(?=&|$)")
+FILE = re.compile(r"[A-Za-z0-9_-]{1,15}\.(?:conf|ovpn|mobileconfig)")
+APPLE = "application/x-apple-aspen-config"
+TYPES = {"openvpn": "application/x-openvpn-profile", "iphone": APPLE, "mac": APPLE}
 BODY = 1024          # bytes a POST may have; the button's has none
 
 
@@ -138,8 +140,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if kind:
                 name, data = page["files"][kind]
-                body, what = base64.b64decode(data), "application/x-openvpn-profile" if kind == "openvpn" else "application/octet-stream"
-                headers += (("Content-Disposition", 'attachment; filename="%s"' % FILE.fullmatch(name).group()),)
+                body, what = base64.b64decode(data), TYPES.get(kind, "application/octet-stream")
+                # (a configuration profile is for the system, which asks what to do with it: an attachment would only be saved)
+                headers += (("Content-Disposition", '%s; filename="%s"' % ("inline" if TYPES.get(kind) == APPLE else "attachment", FILE.fullmatch(name).group())),)
             else:
                 body, what = page["page" if press else "ask"][lang], "text/html; charset=utf-8"
                 if press:

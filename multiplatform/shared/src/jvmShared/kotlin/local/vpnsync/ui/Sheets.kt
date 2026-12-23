@@ -60,8 +60,7 @@ import local.vpnsync.tr
 /** A sheet: its title, what closes it, and what's in it. */
 class Sheet internal constructor(
     title: String,
-    /** The leading button: "Done" by default; a sheet that changes things says "Cancel". */
-    val dismissLabel: String,
+    dismissLabel: String,
     /** A trailing action ("Save", "Add"), when the sheet has one; null hides it. */
     val action: SheetAction?,
     val content: @Composable ColumnScope.() -> Unit,
@@ -74,6 +73,8 @@ class Sheet internal constructor(
 ) {
     /** Shown in the bar; a sheet may change it (the report's range). */
     var title by mutableStateOf(title)
+    /** The leading button: "Done" by default; a sheet that changes things says "Cancel" (until it has done it). */
+    var dismissLabel by mutableStateOf(dismissLabel)
 
     private var closed = false
 

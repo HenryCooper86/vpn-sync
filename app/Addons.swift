@@ -266,7 +266,7 @@ struct AddonsSheet: View {
                     Text("Login").foregroundStyle(.secondary)
                     Text("\(u) / \(pw)").textSelection(.enabled).font(.system(.callout, design: .monospaced))
                     Button { Outside.copy(pw) } label: { LucideIcon("copy", size: 12, label: String(localized: "Copy the password")) }
-                        .buttonStyle(.borderless).help("Copy the password")
+                        .buttonStyle(.borderless).iconInk().help("Copy the password")
                 }
             }
             if let n = i["NOTE"] { Text(n).foregroundStyle(.secondary) }

@@ -17,6 +17,7 @@ struct ProfileFile: Identifiable, Hashable {
         default: return url.pathExtension
         }
     }
+    var isWireGuard: Bool { url.pathExtension == "conf" && addon == nil }
     var symbol: String {
         switch url.pathExtension {
         case "conf": return "bolt.horizontal.circle"

@@ -110,7 +110,7 @@ struct CloudFields: View {
                 }.menuInk()
                 .labelsHidden().frame(width: 360)
                 Button { Task { await load() } } label: { LucideIcon("refresh-cw", size: 13, label: String(localized: "List \(p.label)'s servers again")) }
-                    .buttonStyle(.borderless).disabled(loading)
+                    .buttonStyle(.borderless).iconInk().disabled(loading)
             }
             if let listError { Text(listError).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
         }

@@ -2,7 +2,8 @@ package local.vpnsync.store
 
 // What a server's "Server care" card does (ios/VPNSyncPhone/Model/ServerCare.swift): the security audit (vpn-audit), the
 // server's own alerts (vpn-notify), dynamic DNS (vpn-ddns), an encrypted backup (vpn-backup), and the overage guard
-// (vpn-usage guard) in the data allowance card. Secrets (a token, a heartbeat address, the passphrase) go over stdin or stay
+// (vpn-usage guard) in the data allowance card,
+// and the privacy switches (vpn-privacy). Secrets (a token, a heartbeat address, the passphrase) go over stdin or stay
 // on this device; they are in no command line, no log, no error text and no saved state, and aren't shown again. Servers with
 // older tools say so, as everywhere. Kept by the page, not by its sheets.
 
@@ -24,6 +25,7 @@ import local.vpnsync.model.SSHError
 import local.vpnsync.model.SecurityAudit
 import local.vpnsync.model.ServerAlerts
 import local.vpnsync.model.ServerGuard
+import local.vpnsync.model.ServerPrivacy
 import local.vpnsync.model.StoreError
 import local.vpnsync.model.answerLost
 import local.vpnsync.model.reason
@@ -34,7 +36,17 @@ import local.vpnsync.tr
 /** What to say, and whether it went well. */
 data class CareResult(val text: String, val ok: Boolean)
 
+/** A switch the server didn't change, and why. */
+data class PrivacyFailure(val key: ServerPrivacy.Key, val why: String)
+
 class ServerCare {
+    // The privacy switches; [privacyChanging]: the one being changed, the others wait for it
+    var privacy: ServerPrivacy? by mutableStateOf(null); private set
+    var privacyChanging: ServerPrivacy.Key? by mutableStateOf(null); private set
+    var privacyNote: String? by mutableStateOf(null); private set
+    var privacyNeedsTools: Boolean by mutableStateOf(false); private set
+    var privacyFailed: PrivacyFailure? by mutableStateOf(null); private set
+    private var privacyChanges = 0          // (a reading asked for before a change isn't what the server has after it)
     // The audit
     var findings: List<AuditFinding>? by mutableStateOf(null); private set
     var auditing: Boolean by mutableStateOf(false); private set
@@ -52,6 +64,65 @@ class ServerCare {
     suspend fun load(server: String, store: Store) {
         loadAlerts(server, store)
         loadDDNS(server, store)
+    }
+
+    // MARK: privacy switches
+
+    suspend fun loadPrivacy(server: String, store: Store): Unit = withContext(store.main) {
+        if (privacyChanging != null) return@withContext
+        privacyNote = null; privacyNeedsTools = false; privacyFailed = null
+        val seen = privacyChanges
+        try {
+            val now = askPrivacy(server, store, listOf("status"), 30)
+            if (seen == privacyChanges) privacy = now
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            if (seen == privacyChanges) {
+                privacy = null
+                privacyNote = said(e)
+                privacyNeedsTools = privacyNote == toolsTooOld(server)
+            }
+        }
+    }
+
+    /** The switch moves at once, and back when the server didn't do it ([privacyFailed] says why). */
+    suspend fun setPrivacy(
+        k: ServerPrivacy.Key, on: Boolean, server: String, store: Store, choice: String? = null, samePerson: Boolean? = null,
+    ): Unit = withContext(store.main) {
+        val was = privacy
+        if (was == null || privacyChanging != null) return@withContext
+        privacyChanging = k; privacyFailed = null; privacyChanges++
+        val picked = samePerson?.let { if (it) "same" else "all" } ?: choice
+        val asked = was[k].copy(on = on, choice = picked ?: was[k].choice, problem = null)
+        privacy = was.with(k, asked)
+        val words = ServerPrivacy.command(
+            k, on, choice ?: when (k) { ServerPrivacy.Key.dns -> was.provider; ServerPrivacy.Key.logs -> was.days.toString(); else -> null }, samePerson,
+        )
+        try {
+            privacy = askPrivacy(server, store, words, 300)         // (the first time a package may be installed)
+        } catch (e: CancellationException) {
+            privacy = was
+            throw e
+        } catch (e: Exception) {
+            // with its answer lost, it may be done all the same: the server says what it has
+            var now: ServerPrivacy? = null
+            if (answerLost(e)) {
+                store.waitForTools(server, 120)
+                now = try { askPrivacy(server, store, listOf("status"), 30) } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
+            }
+            privacy = now ?: was
+            val done = now != null && now[k].on == on && (picked == null || now[k].choice == picked)
+            if (!done) privacyFailed = PrivacyFailure(k, said(e))
+        } finally { privacyChanging = null }
+    }
+
+    private suspend fun askPrivacy(server: String, store: Store, words: List<String>, timeout: Int): ServerPrivacy {
+        val r = store.run(server, "/usr/local/sbin/vpn-privacy " + words.joinToString(" "), timeout = timeout)
+        if (r.code < 0) throw SSHError.Closed
+        if (r.code != 0) throw StoreError.Failed(
+            if (r.tooOld("vpn-privacy", words[0])) toolsTooOld(server)
+            else ServerPrivacy.refusal(r.stderr + "\n" + r.text) ?: r.reason("vpn-privacy"),
+        )
+        return ServerPrivacy.parse(r.text) ?: throw StoreError.Failed(tr("The server's answer couldn't be read."))
     }
 
     // MARK: security audit

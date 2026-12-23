@@ -47,7 +47,7 @@ class ServerCareSheetsTest {
             onNodeWithText("Server care").performScrollTo().assertExists()
             onNodeWithText("Off").assertExists()
             onNodeWithText("Dynamic DNS").performScrollTo().assertExists()
-            onNodeWithText("Security audit").performScrollTo().assertExists()
+            onNodeWithText("Privacy & Protection").performScrollTo().assertExists()
             onNodeWithText("Backup").performScrollTo().assertExists()
         }
     }
@@ -57,7 +57,8 @@ class ServerCareSheetsTest {
         val care = ServerCare()
         val sheets = local.vpnsync.ui.Sheets()
         ui(d, care, sheets) {
-            onNodeWithTag("care-audit").performScrollTo().performClick(); waitForIdle()
+            onNodeWithTag("care-privacy").performScrollTo().performClick(); waitForIdle()
+            onNodeWithText("Security").performClick(); waitForIdle()
             d.advance(1_000); waitForIdle()
             onNodeWithText("Apply Safe Hardening").assertExists()
             onNodeWithText("Apply Safe Hardening").performScrollTo().performClick(); waitForIdle()
@@ -146,7 +147,7 @@ class ServerCareSheetsTest {
             assertTrue(snapshot("care-page$sfx", height = 2000, chinese = chinese) {
                 SheetHost { Box(Modifier.fillMaxSize()) { ServerPage(d.store, "Tokyo", d.store.live["Tokyo"]!!, {}, d.extras, care) } }
             }.length() > 1000)
-            shot("audit", 1000) { openAudit(it, d.store, "Tokyo", care) }
+            shot("audit", 1100) { openPrivacy(it, d.store, "Tokyo", care, PrivacyTab.security) }
             shot("alerts", 1500) { openAlerts(it, d.store, "Tokyo", care) }
             shot("ddns") { openDynamicDNS(it, d.store, "Tokyo", care, d.store.live["Tokyo"]) }
             shot("backup", dark = true) { openBackup(it, d.store, "Tokyo", care) }

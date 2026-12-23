@@ -89,7 +89,7 @@ import json, sys, urllib.parse as u
 l = u.urlparse(sys.stdin.read().strip()); q = dict(u.parse_qsl(l.query))
 st = {"network": "tcp", "security": "reality", "realitySettings": {"serverName": q["sni"], "fingerprint": q["fp"], "publicKey": q["pbk"], "shortId": q["sid"]}}
 print(json.dumps({"inbounds": [{"listen": "127.0.0.1", "port": 1080, "protocol": "socks"}], "outbounds": [{"protocol": "vless",
-    "settings": {"vnext": [{"address": sys.argv[1], "port": l.port, "users": [{"id": l.username, "encryption": "none", "flow": q.get("flow", "")}]}]}, "streamSettings": st}]}))' "$S6" > "$tmp/x.json"
+    "settings": {"address": sys.argv[1], "port": l.port, "id": l.username, "encryption": "none", "flow": q.get("flow", "")}, "streamSettings": st}]}))' "$S6" > "$tmp/x.json"
 	docker cp -q "$tmp/x.json" $T-cli:/x.json; docker exec -d $T-cli /usr/local/bin/xray run -c /x.json; sleep 2
 	ok "VLESS + Reality over IPv6" "$(c "curl -s -m 15 -x socks5h://127.0.0.1:1080 http://$WEB:8000/hi")" hello
 

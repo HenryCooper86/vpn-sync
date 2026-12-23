@@ -230,7 +230,9 @@ final class Model: ObservableObject {
     @Published var showFleet = false
     @Published var showRestore = false
     @Published var showProvision = false
-    @Published var showAudit = false
+    @Published var showProtection = false
+    @Published var showPrivacy = false
+    @Published var privacyTab = PrivacyTab.privacy
     @Published var portsTarget: PortsTarget?
     @Published var addonsTarget: PortsTarget?
     @Published var reportTarget: ReportTarget?
@@ -1146,6 +1148,9 @@ struct DeviceRow: View {
                     }
                     Button("Subscription Address…") { m.subscriptionTarget = SubscriptionTarget(server: m.server, device: device.name) }
                     Button("One-Time Setup Link…") { m.open(.setupLink, device.name) }
+                    if device.wg != nil, !AutoConnect.modes(m.deviceKind(device.name)).isEmpty {
+                        Button("Connect Automatically…") { m.open(.auto, device.name) }
+                    }
                     Button("Lost Device — Revoke & Re-issue…", role: .destructive) {
                         m.lostDeviceTarget = SubscriptionTarget(server: m.server, device: device.name)
                     }
@@ -1981,7 +1986,8 @@ struct ContentView: View {
         .sheet(isPresented: $m.showFleet) { FleetSheet().environmentObject(m) }
         .sheet(isPresented: $m.showRestore) { RestoreSheet().environmentObject(m) }
         .sheet(isPresented: $m.showProvision) { ProvisionSheet().environmentObject(m) }
-        .sheet(isPresented: $m.showAudit) { SecurityAuditSheet().environmentObject(m) }
+        .sheet(isPresented: $m.showProtection) { ProtectionSheet().environmentObject(m) }
+        .sheet(isPresented: $m.showPrivacy) { PrivacySheet().environmentObject(m) }
     }
 
     /// Devices on the selected server with a usage limit or a pause.

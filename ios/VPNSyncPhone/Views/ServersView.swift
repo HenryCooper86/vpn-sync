@@ -7,6 +7,7 @@ struct ServersStack: View {
     @State private var path = NavigationPath()
     @State private var settings = false
     @State private var multiLinks = false
+    @State private var protection = false
     @State private var probing = false
     @ObservedObject private var router = Router.shared
 
@@ -71,6 +72,10 @@ struct ServersStack: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button { protection = true } label: { Image(systemName: "checkmark.shield") }
+                        .accessibilityLabel("Am I Protected?")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { settings = true } label: { Image(systemName: "gearshape") }
                         .accessibilityLabel("Settings")
                 }
@@ -80,15 +85,16 @@ struct ServersStack: View {
                 else { GoneView() }          // removed, or renamed by an import, while it was open
             }
             .sheet(isPresented: $settings) { SettingsView() }
+            .sheet(isPresented: $protection) { ProtectionSheet() }
             .sheet(isPresented: $multiLinks) { MultiServerLinksSheet() }
-            .onChange(of: store.pendingImport) { _, d in if d != nil { settings = false; multiLinks = false } }     // the import sheet is next
+            .onChange(of: store.pendingImport) { _, d in if d != nil { settings = false; multiLinks = false; protection = false } }     // the import sheet is next
             .refreshable { for l in store.live.values { l.restart() } }
             .onAppear { openRequestedScreen() }
             .onChange(of: router.server, initial: true) { _, name in
                 guard let name else { return }
                 router.server = nil
                 guard store.server(name) != nil else { return }
-                settings = false; multiLinks = false
+                settings = false; multiLinks = false; protection = false
                 path = NavigationPath(); path.append(name)
             }
         }
@@ -108,6 +114,7 @@ struct ServersStack: View {
     private func openRequestedScreen() {
         #if DEBUG
         if UserDefaults.standard.string(forKey: "screen") == "settings" { settings = true }
+        if UserDefaults.standard.string(forKey: "screen") == "protected" { protection = true }
         if let s = UserDefaults.standard.string(forKey: "screen"), store.server(s) != nil, path.isEmpty { path.append(s) }
         #endif
     }

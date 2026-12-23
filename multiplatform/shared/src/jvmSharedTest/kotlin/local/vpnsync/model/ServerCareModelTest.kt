@@ -99,4 +99,21 @@ class ServerCareModelTest : ModelTest() {
         check("an older vpn-usage has no GUARD line", ServerGuard.parse("usage: vpn-usage report"), null)
         check("words", listOf(g.keptText, g.pausedText, ServerGuard().keptText), listOf("Never paused: alex-iphone, pixel-8.", "It has paused 2 devices until the next month.", "No device is kept: it would pause all of them."))
     }
+
+    @Test fun thePrivacySwitches() {
+        val three = ServerPrivacy.parse("PRIVACY\tapart\ton\tsame\t-\nPRIVACY\tdns\ton\tcloudflare\t-\nnoise\nPRIVACY\tlogs\toff\t7\t-\nPRIVACY\tinternals\ton\t-\t-\nPRIVACY\tnew\ton\t-\t-\n")!!
+        check("three of four", "${three.onCount} ${three.headline} ${three.allGood} ${three.samePerson} ${three.provider} ${three.days}", "3 3 of 4 on false true cloudflare 7")
+        check("what's missing", three.summary("Tokyo"), "Logs stay until the server needs the space.")
+        val full = ServerPrivacy.parse("PRIVACY\tapart\ton\tall\t-\nPRIVACY\tdns\ton\tquad9\tQuad9 doesn't answer\nPRIVACY\tlogs\ton\t1\t-\nPRIVACY\tinternals\ton\t-\t-\n")!!
+        check("all on, and one doesn't work", "${full.allOn} ${full.allGood} ${full.samePerson} ${full.summary("Tokyo")}", "true false false Quad9 doesn't answer right now, so sites may not open.")
+        check("AdGuard Home's", ServerPrivacy.parse("PRIVACY\tdns\toff\tadguard\t-\n")?.let { "${it.adGuard} ${it.provider} ${it.onCount} ${it.headline}" }, "true quad9 0 Nothing is on yet")
+        check("not an answer", ServerPrivacy.parse("vpn-privacy: usage\nPRIVACY\tapart\tmaybe\t-\t-\n"), null)
+        val k = ServerPrivacy.Key.entries
+        check("the words for each change", listOf(
+            ServerPrivacy.command(k[0], true), ServerPrivacy.command(k[0], true, samePerson = false), ServerPrivacy.command(k[1], true, "mullvad"), ServerPrivacy.command(k[1], false, "mullvad"),
+            ServerPrivacy.command(k[2], true, "3"), ServerPrivacy.command(k[2], false), ServerPrivacy.command(k[3], true),
+        ).map { it.joinToString(" ") }, listOf("apart on", "apart on --same-person off", "dns mullvad", "dns off", "logs 3", "logs off", "internals on"))
+        check("a refusal", ServerPrivacy.refusal("  server: Quad9 doesn't answer this server over TLS (port 853); everything is as it was"), "Quad9 doesn't answer this server, so nothing was changed. Try another provider.")
+        check("another refusal", ServerPrivacy.refusal("vpn-sync: lost the connection"), null)
+    }
 }

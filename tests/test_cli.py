@@ -30,6 +30,7 @@ while i < len(a) and a[i].startswith("-"):
     opts.append(a[i + 1]); i += 2
 target, cmd = a[i], " ".join(a[i + 1:])
 if cmd.endswith(("vpn-notify set", "vpn-notify heartbeat set")): open(d + "/stdin", "w").write(sys.stdin.read())
+if " --auto " in cmd and "/vpn-sub invite " in cmd: open(d + "/stdin", "w").write(sys.stdin.read())
 if "/vpn-ddns set " in cmd: open(d + "/stdin", "w").write(sys.stdin.read())
 if re.search(r"vpn-backup restore( --label \S+)?$", cmd): open(d + "/restored", "wb").write(sys.stdin.buffer.read())
 if "tar xzf - -C /tmp/vpn-sync-bundle" in cmd: sys.stdin.buffer.read()
@@ -1618,6 +1619,33 @@ class Firewall(CLI_):
         # tools from before
         self.ssh([["test -x", 1, ""]]); rc, out = self.run_cli("ipv6", "tokyo", "status")
         self.assertNotEqual(rc, 0); self.assertIn("tokyo can't use IPv6 yet: its server tools are too old (run: vpn-sync server install tokyo)", out)
+
+    def test_privacy(self):
+        off = "PRIVACY\tapart\toff\tsame\t-\nPRIVACY\tdns\toff\tquad9\t-\nPRIVACY\tlogs\toff\t1\t-\nPRIVACY\tinternals\toff\t-\t-\n"
+        on = "PRIVACY\tapart\ton\tsame\t-\nPRIVACY\tdns\ton\tquad9\tQuad9 doesn't answer\nPRIVACY\tlogs\ton\t3\t-\nPRIVACY\tinternals\ton\t-\t-\n"
+        # what isn't a setting never reaches the server
+        for bad in (("nope",), ("apart",), ("apart", "x"), ("apart", "on", "--same-person"), ("apart", "on", "--same-person", "x"), ("apart", "on", "x", "on"), ("dns", "x;id"), ("dns",),
+                    ("logs", "0"), ("logs", "31"), ("logs", "1;id"), ("logs", "-1"), ("internals", "x"), ("internals", "on", "x"), ("status", "x")):
+            rc, out = self.run_cli("privacy", "tokyo", *bad); self.assertNotEqual(rc, 0, bad); self.assertIn("usage: vpn-sync privacy", out)
+        self.assertEqual(self.run_cli("privacy")[0], 1)
+        self.assertEqual(self.log("ssh"), [])
+        self.ssh([["test -x", 0, ""], ["vpn-privacy status", 0, off]])
+        rc, out = self.run_cli("privacy", "tokyo"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(off), out)
+        for line in ("devices on tokyo can reach each other (vpn-sync privacy tokyo apart on)", "in the clear (vpn-sync privacy tokyo dns quad9)", "until the server needs the space", "devices can ask the cloud provider about tokyo"): self.assertIn(line, out)
+        for args, sent in ((("apart", "on"), "apart on"), (("apart", "on", "--same-person", "off"), "apart on --same-person off"), (("dns", "cloudflare"), "dns cloudflare"), (("logs", "3"), "logs 3"), (("internals", "off"), "internals off")):
+            self.put(self.fake + "/ssh.log", ""); self.ssh([["test -x", 0, ""], ["vpn-privacy " + sent, 0, on]])
+            rc, out = self.run_cli("privacy", "tokyo", *args); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(on), out)
+            self.assertTrue(any('"/usr/local/sbin/vpn-privacy %s"]' % sent in l for l in self.log("ssh")), self.log("ssh"))
+        for line in ("kept apart, but for one person's own", "encrypted, to Quad9", "  ! Quad9 doesn't answer\n", "deleted after 3 days", "devices can't ask the cloud provider"): self.assertIn(line, out)
+        self.put(self.fake + "/ssh.log", ""); self.ssh([["test -x", 0, ""], ["vpn-privacy off && ", 0, off]])
+        rc, out = self.run_cli("privacy", "tokyo", "off"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(off), out); self.assertTrue(any('vpn-privacy off && /usr/local/sbin/vpn-privacy status"]' in l for l in self.log("ssh")), self.log("ssh"))
+        # AdGuard Home has the names; a refusal and a server that's too old are said
+        self.ssh([["test -x", 0, ""], ["vpn-privacy status", 0, "PRIVACY\tdns\toff\tadguard\t-\n"]]); self.assertIn("AdGuard Home looks them up", self.run_cli("privacy", "tokyo", "status")[1])
+        for why, said in (("AdGuard Home has stopped", "AdGuard Home has stopped on tokyo, so sites may not open"), ("AdGuard Home isn't running", "in the clear: AdGuard Home isn't running")):
+            self.ssh([["test -x", 0, ""], ["vpn-privacy status", 0, "PRIVACY\tdns\toff\tadguard\t%s\n" % why]]); rc, out = self.run_cli("privacy", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn(said, out); self.assertNotIn("  ! ", out)
+        self.ssh([["test -x", 0, ""], ["vpn-privacy dns", 1, "vpn-privacy: Quad9 doesn't answer this server over TLS (port 853); everything is as it was\n"]])
+        rc, out = self.run_cli("privacy", "tokyo", "dns", "quad9"); self.assertEqual(rc, 1, out); self.assertIn("  server: Quad9 doesn't answer this server", out); self.assertIn("privacy on tokyo is as it was", out)
+        self.ssh([["test -x", 1, ""]]); rc, out = self.run_cli("privacy", "tokyo"); self.assertEqual(rc, 1); self.assertIn("server tools are too old (run: vpn-sync server install tokyo)", out)
 
     def test_ipv6_off_gives_ipv4_back_when_the_read_after_fails(self):
         """a closing for IPv6 that may have taken the IPv4 sources too: a read after it that fails is no sign they are there"""
@@ -5108,6 +5136,18 @@ class Invite(Calls):
             for f in files: self.assertNotIn(self.URL, self.get(os.path.join(d, f)), f)
         self.assertNotIn(self.URL, "".join(self.log("ssh")))
 
+    def test_automatic(self):
+        rules = [["test -x", 0, ""], ["vpn-sub invite", 0, "x\n" + self.URL + "\n"], ["grep -q", 0, ""]]
+        self.ssh(rules)
+        rc, out = self.run_cli("sub", "tokyo", "invite", "tv", "--auto", "away", "--trust", "Home", "--hours", "3", "--trust", "Café 5G"); self.assertEqual((rc, out.splitlines()[-1]), (0, self.URL))
+        self.assertIn("/usr/local/sbin/vpn-sub invite tv --hours 3 --auto away", self.cmds()); self.assertNotIn("Home", "".join(self.cmds()))
+        self.assertEqual(self.get(os.path.join(self.fake, "stdin")), "Home\nCafé 5G\n")
+        for mode in ("always", "mobile"):
+            self.assertEqual(self.run_cli("sub", "tokyo", "invite", "tv", "--auto", mode)[0], 0); self.assertIn("/usr/local/sbin/vpn-sub invite tv --hours 24 --auto " + mode, self.cmds())
+        for bad in (("--auto",), ("--auto", "x"), ("--auto", "away"), ("--auto", "away", "--trust"), ("--auto", "away", "--trust", ""), ("--auto", "always", "--trust", "Home"), ("--trust", "Home"), ("--auto", "away", "--trust", "a" * 33), ("--auto", "away", "--trust", "a\nb")):
+            self.assertNotEqual(self.run_cli("sub", "tokyo", "invite", "tv", *bad)[0], 0, bad)
+        self.ssh([["grep -q", 1, ""]] + rules[:2]); rc, out = self.run_cli("sub", "tokyo", "invite", "tv", "--auto", "always"); self.assertNotEqual(rc, 0); self.assertIn("too old", out)
+
     def test_the_others(self):
         self.ssh([["test -x", 0, ""], ["vpn-sub invites", 0, "INVITE\ttv\t1\t0\n"], ["vpn-sub uninvite tv", 0, "gone\n"]])
         rc, out = self.run_cli("sub", "tokyo", "invites"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("INVITE\ttv\t1\t0\n"))
@@ -5665,7 +5705,7 @@ class Taken(CLI_):
     def test_every_entry_of_the_menus(self):
         """Each entry of vpn-sync tui, as the menus would run it: with nothing that can be left out, and with all of it."""
         f, d = self.samples()
-        word = {"<ADDRESS>": "203.0.113.9", "<DAY>": "2027-01-31", "<DEVICE>": "tv", "<FILE>": f, "<HOST>": "203.0.113.5", "<HOURS>": "1-5 07:00-22:00", "<ID>": "hysteria2",
+        word = {"<ADDRESS>": "203.0.113.9", "<DAY>": "2027-01-31", "<DAYS>": "7", "<WIFI>": "Home", "<DEVICE>": "tv", "<FILE>": f, "<HOST>": "203.0.113.5", "<HOURS>": "1-5 07:00-22:00", "<ID>": "hysteria2",
                 "<IP>": "203.0.113.9", "<NAME>": "mine", "<NAMES>": "tv9", "<NEW>": "kyoto", "<OTHER_SERVER>": "osaka", "<PERSON>": "Alex", "<PORT>": "1194", "<TEXT>": "Desk", "<REGION>": "ap-northeast-1a", "<SIZE>": "nano_3_0",
                 "<VPN>": "openvpn", "SERVER": "tokyo", "DEVICE": "tv", "[FROM-TO]": "20000-30000", "[N]": "5", "[DEVICE]": "guest-3", "[SERVER]": "tokyo", "<SERVER>": "tokyo", "[NAME_THERE]": "tv", "[PORT]": "1194", "[REASON]": "manual", "[SIZE]": "1GB",
                 "[tcp|udp]": "udp", "[VPN]": "openvpn", "[DOMAIN]": "example.com"}
@@ -5704,6 +5744,7 @@ class Taken(CLI_):
         '"server", "hostkey", "--port", info.port': ["--host", "203.0.113.5"], '"server", "hostkey", "--port", port': ["--host", "203.0.113.5"],
         'adding ? "--add" : "--remove", names.joined(separator: ",")': ["tokyo"], '"--ip", ip': ["tokyo"],
         '"addon", server, "hop", "hysteria2"': ["on", "20000-30000"], '"ssh-port", server': ["status"],
+        '"sub", server': ["invite", "tv", "--auto", "away", "--trust", "Home"],
         '"person", s, "expire", name': ["2027-01-31"], '"expire", s, name': ["never"],
     }
     # What stands for a value the app works out.
@@ -5809,6 +5850,8 @@ class MacApp(unittest.TestCase):
         "--once": (r'\["watch"', "the Live view"),
         "--open": (r"activateFileViewerSelecting|NSWorkspace\.shared\.open", "Show in Finder"),
         "--qr": (r"qrCodeGenerator", "the QR code of each device"),
+        "--same-person": (r"ServerPrivacy\.command\(.*samePerson: samePerson\)", "Allow it between one person's devices, in Privacy & Protection (the words are shared/ServerPrivacy.swift's)"),
+        "--auto": (r"AutoConnect\.arguments\(", "Connect Automatically… in a device's menu (the words are shared/AutoConnect.swift's)"), "--trust": (r"AutoConnect\.arguments\(", "Connect Automatically… → Add Wi-Fi"),
         "--copy": (r"NSPasteboard", "Copy on each link"),
         "--folder": (r"plan\.folder", "Settings → Backups"), "--keep": (r"plan\.keep", "Settings → Backups"),
         "--every": (r"plan\.every", "Settings → Backups"), "--skip": (r"plan\.skipped", "Settings → Backups"), "--include": (r"plan\.skipped", "Settings → Backups"),

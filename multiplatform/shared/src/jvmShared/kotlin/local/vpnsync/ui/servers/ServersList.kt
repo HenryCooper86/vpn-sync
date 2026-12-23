@@ -1,7 +1,7 @@
 package local.vpnsync.ui.servers
 
-// The servers screen (ServersView.swift's ServersStack, ServersSummary): a summary line, "Best right now", then a
-// card per server. A top bar with the title, the all-server tools and Settings; pull down (or Refresh) to start every
+// The servers screen (ServersView.swift's ServersStack, ServersSummary): a summary line, "Am I Protected?", "Best
+// right now", then a card per server. A top bar with the title, the all-server tools and Settings; pull down (or Refresh) to start every
 // live view over.
 
 import androidx.compose.foundation.layout.Arrangement
@@ -93,6 +93,7 @@ fun ServersList(store: Store, selected: String?, onOpen: (String) -> Unit) {
                     ) {
                         item("summary") { ServersSummary(store) }
                         if (store.newVersion != null) item("newVersion") { NewVersionNote(store) }
+                        item("protection") { ProtectionEntry { openProtection(sheets, store) } }
                         val best = store.bestServer
                         if (best != null && store.servers.size >= 2) item("best") { BestRightNow(best) { onOpen(best.server) } }
                         items(store.servers, key = { it.name }) { s ->

@@ -161,6 +161,9 @@ sequenceDiagram
 - **维护：** `vpn-update check`（每天）和 `vpn-update apply`（你点**更新**时）：新的 Xray 或 sing-box 发布版会被下载，用 GitHub 的 SHA-256 校验，先试用，无法启动就回滚。安全更新来自系统的软件包管理器。
 - **备份：** 服务器上用 `vpn-backup`；命令在你的电脑上加密这份副本（AES-256 配合 HMAC-SHA256，密钥由口令经 PBKDF2 得出），也可以每小时自动做一次。
 - **动态 DNS**（DuckDNS、Cloudflare）、**IPv6**、**第二个 SSH 端口**、**安全审计**（`vpn-audit`、`--harden`）和**服务器互相监视**，各自是服务器上的一个工具。
+- **隐私**（`vpn-privacy`）：隔离设备、阻止访问云服务商元数据地址的防火墙规则，通过 TLS 转发的 DNS，以及系统日志保留多久。各自是一个开关，都可以撤销。
+- **自动连接：** `vpn-sub invite --auto` 生成一个设置页面，其中有给 WireGuard 应用的描述文件，按需连接的规则写在里面（`lib/subauto.py`）。设备何时连接，不由服务器决定。
+- **我受到保护了吗？** 只在应用里、在设备上运行：向两个公共服务询问它们看到的地址，并查出访问 DNS 服务器走的是哪个网络接口。
 - **云服务商：** 应用向 Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云或华为云查询服务器的地址、流量额度和防火墙，也可以创建、停止和启动服务器。VPN Sync 只会移除它自己添加的防火墙规则。
 
 ## 安全模型

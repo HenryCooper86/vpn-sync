@@ -125,6 +125,8 @@ fun shellQuoted(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 fun CommandResult.tooOld(tool: String, command: String): Boolean {
     val all = stderr + "\n" + text
     if (code == 127 || all.contains("command not found") || all.contains("/usr/local/sbin/$tool: No such file")) return true
+    // (vpn-sub's invite from before --auto)
+    if (tool == "vpn-sub" && command == "invite" && code == 1 && all.contains("unknown option: --auto")) return true
     return code == 64 && all.contains("$tool ") && !all.contains("$tool $command")
 }
 

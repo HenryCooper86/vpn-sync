@@ -103,6 +103,8 @@ extension CommandResult {
     func tooOld(_ tool: String, _ command: String) -> Bool {
         let all = stderr + "\n" + text
         if code == 127 || all.contains("command not found") || all.contains("/usr/local/sbin/\(tool): No such file") { return true }
+        // (an option it doesn't know: this app only gives ones that some version has)
+        if code != 0, all.contains("\(tool): unknown option: --") { return true }
         return code == 64 && all.contains(tool + " ") && !all.contains("\(tool) \(command)")
     }
     /// What a tool said when it failed, without its own name in front.

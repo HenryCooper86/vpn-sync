@@ -11,6 +11,7 @@ enum DemoAnswers {
     private static var coverSite: [String: String] = [:]          // server: the site Reality looks like
     private static var flip = false
     private static var hardened: Set<String> = []                       // vpn-audit --harden was run here
+    private static var privacy: [String: [String]] = [:]                 // vpn-privacy's settings, as changed here
     private static var alerts: [String: (kind: String, beat: String?)] = [:]     // only what's shown: never an address or a token
     private static var ddns: [String: (provider: String, name: String)] = [:]
     private static var guards: [String: (allowance: Int64, counts: String, used: Int64, kept: [String])] = [:]
@@ -18,7 +19,7 @@ enum DemoAnswers {
     /// Back to the start: what the made-up servers remember is for one visit.
     static func reset() {
         secondPort = ["Frankfurt": SSHPort.usual]; invites = [:]; updated = []; secured = []; coverSite = [:]; flip = false
-        hardened = []; alerts = [:]; ddns = [:]; guards = [:]
+        hardened = []; privacy = [:]; alerts = [:]; ddns = [:]; guards = [:]
     }
 
     /// The server whose tools are made too old for the care that came with 1.12.0 (the others answer it).
@@ -28,7 +29,7 @@ enum DemoAnswers {
 
     static func run(_ name: String, _ command: String, stdin: Data? = nil) -> CommandResult {
         var lines: [String] = []
-        if name == oldTools, let tool = ["vpn-audit", "vpn-notify", "vpn-ddns", "vpn-backup", "vpn-usage guard"].first(where: { command.contains($0) }) {
+        if name == oldTools, let tool = ["vpn-privacy", "vpn-audit", "vpn-notify", "vpn-ddns", "vpn-backup", "vpn-usage guard"].first(where: { command.contains($0) }) {
             return CommandResult(code: tool == "vpn-usage guard" ? 64 : 127, stdout: Data(), stderr: tool == "vpn-usage guard" ? "usage: vpn-usage report | pause | resume" : "bash: \(tool): command not found")
         }
         let ip = DemoData.server(name)?.ip ?? "198.51.100.1"
@@ -53,6 +54,21 @@ enum DemoAnswers {
                      ("ok", "reality_site", "Reality looks like www.microsoft.com"),
                      fixed ? ("ok", "mptcp", "MPTCP is off in the kernel") : ("warn", "mptcp", "MPTCP is on in the kernel and no VPN needs it (CVE-2026-98432): hardening turns it off")]
                 .map { "AUDIT\t\($0.0)\t\($0.1)\t\($0.2)" }
+        }
+        else if let f = words("vpn-privacy") {
+            // three are on until they're changed
+            var p = privacy[name] ?? ["on", "same", "on", "quad9", "off", "1", "on"]
+            if f.count > 1 {
+                let on = f[1] == "off" ? "off" : "on"
+                switch f[0] {
+                case "apart": p[0] = on; if f.count > 3 { p[1] = f[3] == "on" ? "same" : "all" }
+                case "dns": p[2] = on; if on == "on" { p[3] = f[1] }
+                case "logs": p[4] = on; if on == "on" { p[5] = f[1] }
+                default: p[6] = on
+                }
+                privacy[name] = p
+            }
+            lines = ["apart\t\(p[0])\t\(p[1])", "dns\t\(p[2])\t\(p[3])", "logs\t\(p[4])\t\(p[5])", "internals\t\(p[6])\t-"].map { "PRIVACY\t\($0)\t-" }
         }
         else if let f = words("vpn-notify") {
             let sent = Int(Date().timeIntervalSince1970) - 600

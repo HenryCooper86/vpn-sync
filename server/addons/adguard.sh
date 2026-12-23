@@ -31,6 +31,7 @@ for p in sys.argv[3:]:
 
 panel() { local p; p=$(cat "$STATE/web-port" 2>/dev/null || echo 80); [[ $p == 80 ]] && echo "http://$(vpn_ip)" || echo "http://$(vpn_ip):$p"; }
 
+privacy_sync() { [[ ! -x /usr/local/sbin/vpn-privacy ]] || /usr/local/sbin/vpn-privacy sync || true; }
 # the service that sends the VPNs' DNS to it
 write_dnat() {
 	local s p ip ipt; ip=$(vpn_ip)
@@ -60,6 +61,8 @@ install)
 	mkdir -p "$STATE"; chmod 700 "$STATE"
 	tar xzf "$tmp/agh.tgz" -C /opt
 	echo "installed AdGuard Home $tag"
+	# (from here on it is the VPNs' DNS: vpn-privacy's own resolver leaves the port to it)
+	privacy_sync
 	# answer on a VPN address that may not exist yet at boot
 	nonlocal_on "$SYS"
 	"$D/AdGuardHome" -s install >/dev/null 2>&1
@@ -77,6 +80,7 @@ install)
 	systemctl restart AdGuardHome
 	for _ in $(seq 10); do listening udp 53 "$ip" && break; sleep 1; done
 	listening udp 53 "$ip" || echo "! AdGuard Home isn't answering on $ip:53 yet" >&2
+	privacy_sync          # (and the names of Reality and the sing-box add-ons are led to it as well)
 	echo "AdGuard Home filters DNS for $(subnets | sort -u | paste -sd, - | sed 's/,/, /g'); panel $(panel) (through the VPN)" ;;
 dnat)          # (vpn-openvpn-fallback: the subnets changed)
 	require_root
@@ -89,6 +93,7 @@ uninstall)
 	rm -f "$NAT"; systemctl daemon-reload
 	[[ -x "$D/AdGuardHome" ]] && "$D/AdGuardHome" -s uninstall >/dev/null 2>&1 || true
 	rm -rf "$D" "$STATE"; nonlocal_off "$SYS"
+	privacy_sync
 	echo "AdGuard Home removed; the VPNs use their own DNS again" ;;
 info)
 	require_root
