@@ -1,7 +1,8 @@
 package local.vpnsync.ui.server
 
 // The "Server care" card on a server's page (ServerCareViews.swift) and the sheets it opens: the security audit and dynamic
-// DNS (alerts and the backup are in ServerAlertsSheet.kt and BackupSheet.kt), and the overage guard's switch in the data
+// DNS (privacy, whose other tab the audit is, in PrivacySheet.kt; alerts and the backup in ServerAlertsSheet.kt and
+// BackupSheet.kt), and the overage guard's switch in the data
 // allowance card (OverageGuard.kt). What they do is in store/ServerCare.kt.
 
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +43,6 @@ import local.vpnsync.store.launchCareWork
 import local.vpnsync.tr
 import local.vpnsync.ui.LocalSheets
 import local.vpnsync.ui.LucideIcon
-import local.vpnsync.ui.SheetAction
 import local.vpnsync.ui.Sheets
 import local.vpnsync.ui.devices.ActionRow
 import local.vpnsync.ui.devices.FormError
@@ -54,7 +54,7 @@ import local.vpnsync.ui.devices.ValueRow
 import local.vpnsync.ui.palette
 
 /** Which sheet a row of the card opens. */
-internal enum class CareSheet { audit, alerts, ddns, backup }
+internal enum class CareSheet { privacy, alerts, ddns, backup }
 
 /** The page's card: one row for each, with where it stands. */
 @Composable
@@ -64,10 +64,10 @@ internal fun ServerCareCard(store: Store, server: String, live: ServerLive, care
     InfoCard {
         CardTitle("shield-check", tr("Server care"))
         CareRow(
-            tr("Security audit"), care.auditNote ?: care.findings?.let { SecurityAudit.summary(it) } ?: tr("Checks the server's SSH, updates, file permissions and more."),
+            tr("Privacy & Protection"), care.auditNote ?: care.findings?.let { SecurityAudit.summary(it) } ?: tr("What devices can reach, and what is kept about them."),
             if (care.auditNote != null || SecurityAudit.problems(care.findings ?: emptyList()) > 0) p.warning else secondaryColor,
-            tr("Check…"), !busy, "care-audit",
-        ) { openCare(CareSheet.audit, sheets, store, server, live, care) }
+            tr("Manage…"), !busy, "care-privacy",
+        ) { openCare(CareSheet.privacy, sheets, store, server, live, care) }
         CardDivider()
         CareRow(
             tr("Server alerts"), care.alertsNote ?: care.alerts?.summary ?: tr("Messages you when something goes wrong, also while this device is off."),
@@ -94,7 +94,7 @@ internal fun ddnsText(care: ServerCare): String {
 }
 
 internal fun openCare(which: CareSheet, sheets: Sheets, store: Store, server: String, live: ServerLive, care: ServerCare) = when (which) {
-    CareSheet.audit -> openAudit(sheets, store, server, care)
+    CareSheet.privacy -> openPrivacy(sheets, store, server, care)
     CareSheet.alerts -> openAlerts(sheets, store, server, care)
     CareSheet.ddns -> openDynamicDNS(sheets, store, server, care, live)
     CareSheet.backup -> openBackup(sheets, store, server, care)
@@ -139,7 +139,7 @@ internal fun NoteText(text: String, color: Color) {
 
 // MARK: security audit
 
-/** What the audit sheet shows and does. */
+/** What the Security tab shows and does. */
 internal class AuditModel(val sheets: Sheets, val store: Store, val server: String, val care: ServerCare) {
     var fixing by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
@@ -164,11 +164,6 @@ internal class AuditModel(val sheets: Sheets, val store: Store, val server: Stri
     }
 }
 
-internal fun openAudit(sheets: Sheets, store: Store, server: String, care: ServerCare) {
-    val m = AuditModel(sheets, store, server, care)
-    sheets.show(tr("Security Audit"), action = SheetAction(tr("Check Again"), enabled = { !care.auditing && !m.fixing }) { m.check() }) { AuditContent(m) }
-}
-
 @Composable
 internal fun AuditContent(m: AuditModel) {
     val care = m.care
@@ -178,6 +173,7 @@ internal fun AuditContent(m: AuditModel) {
         FormSection(footer = tr("Checks SSH hardening, fail2ban, automatic updates, file permissions, key age, and listening ports.")) {
             if (care.auditing && findings == null || m.fixing) row { ProgressRow(if (m.fixing) tr("Hardening %@…", m.server) else tr("Auditing %@…", m.server)) }
             if (findings != null && !m.fixing) for (f in findings) row { FindingRow(f) }
+            row { ActionRow(tr("Check Again"), enabled = !care.auditing && !m.fixing) { m.check() } }
         }
         FormError(m.error ?: care.auditNote)
         if (findings != null && SecurityAudit.problems(findings) > 0 && !m.fixing) {

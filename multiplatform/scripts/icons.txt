@@ -50,6 +50,7 @@ list-checks
 lock
 memory-stick
 monitor
+monitor-smartphone
 network
 octagon-x
 pause

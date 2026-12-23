@@ -12,6 +12,7 @@ import local.vpnsync.model.DemoAnswers
 import local.vpnsync.model.DynamicDNS
 import local.vpnsync.model.SSHError
 import local.vpnsync.model.ServerGuard
+import local.vpnsync.model.ServerPrivacy
 import local.vpnsync.model.check
 import local.vpnsync.model.toolsTooOld
 
@@ -23,6 +24,90 @@ class ServerCareTest : StoreTest() {
     private val audit = "AUDIT\twarn\tssh_password\tSSH password login is enabled\nAUDIT\tok\tfail2ban\tfail2ban active (3 SSH IPs banned total)\n"
 
     private suspend fun kotlinx.coroutines.test.TestScope.tokyo(): Store = store().also { it.importExported(listOf(exported("Tokyo"))) }
+
+    // MARK: the privacy switches
+
+    private fun privacyLines(logs: String = "off", provider: String = "quad9") =
+        "PRIVACY\tapart\ton\tsame\t-\nPRIVACY\tdns\ton\t$provider\t-\nPRIVACY\tlogs\t$logs\t1\t-\nPRIVACY\tinternals\ton\t-\t-\n"
+
+    @Test fun theSwitchesAreReadAndChanged() = storeTest {
+        val s = tokyo(); val care = ServerCare()
+        connector.answers["vpn-privacy status"] = ok(privacyLines())
+        care.loadPrivacy("Tokyo", s)
+        check("read", care.privacy?.onCount, 3)
+        check("the command", asked().last { "vpn-privacy" in it }, "sudo -n /usr/local/sbin/vpn-privacy status")
+        connector.answers["vpn-privacy logs"] = ok(privacyLines("on"))
+        connector.takes = { if ("vpn-privacy logs" in it) 5_000L else 0L }
+        val job = async { care.setPrivacy(ServerPrivacy.Key.logs, true, "Tokyo", s) }
+        runCurrent()
+        check("moved at once", care.privacy?.get(ServerPrivacy.Key.logs)?.on to care.privacyChanging, true to ServerPrivacy.Key.logs)
+        care.setPrivacy(ServerPrivacy.Key.apart, false, "Tokyo", s)
+        care.loadPrivacy("Tokyo", s)
+        check("the others wait", asked().filter { "vpn-privacy apart" in it || "vpn-privacy status" in it }.size, 1)
+        advanceTimeBy(6_000); runCurrent()
+        job.await()
+        check("done", care.privacyChanging to care.privacyFailed, null to null)
+        check("with the days it had", asked().last(), "sudo -n /usr/local/sbin/vpn-privacy logs 1")
+        connector.answers["vpn-privacy apart"] = ok(privacyLines("on"))
+        care.setPrivacy(ServerPrivacy.Key.apart, true, "Tokyo", s, samePerson = false)
+        check("one person's", asked().last(), "sudo -n /usr/local/sbin/vpn-privacy apart on --same-person off")
+    }
+
+    @Test fun aRefusedSwitchGoesBack() = storeTest {
+        val s = tokyo(); val care = ServerCare()
+        connector.answers["vpn-privacy status"] = ok(privacyLines())
+        care.loadPrivacy("Tokyo", s)
+        connector.answers["vpn-privacy dns"] = ok("", 1, "vpn-privacy: Mullvad doesn't answer this server over TLS (port 853)\n  everything is as it was\n  (really)")
+        care.setPrivacy(ServerPrivacy.Key.dns, true, "Tokyo", s, choice = "mullvad")
+        check("as it was", care.privacy?.provider, "quad9")
+        check("why", care.privacyFailed, PrivacyFailure(ServerPrivacy.Key.dns, "Mullvad doesn't answer this server, so nothing was changed. Try another provider."))
+        care.loadPrivacy("Tokyo", s)
+        check("forgotten on the next reading", care.privacyFailed, null)
+    }
+
+    @Test fun aSwitchWhoseAnswerWasLostIsReadBack() = storeTest {
+        val s = tokyo(); val care = ServerCare()
+        connector.answers["vpn-privacy status"] = ok(privacyLines())
+        care.loadPrivacy("Tokyo", s)
+        connector.before = { if ("vpn-privacy logs" in it) { connector.answers["vpn-privacy status"] = ok(privacyLines("on")); throw SSHError.Closed } }
+        care.setPrivacy(ServerPrivacy.Key.logs, true, "Tokyo", s)
+        check("done all the same", care.privacy?.get(ServerPrivacy.Key.logs)?.on to care.privacyFailed, true to null)
+        connector.before = { if ("vpn-privacy internals" in it) throw SSHError.Timeout }
+        care.setPrivacy(ServerPrivacy.Key.internals, false, "Tokyo", s)
+        check("not done: back, and said", care.privacy?.get(ServerPrivacy.Key.internals)?.on to care.privacyFailed?.why, true to SSHError.Timeout.message)
+        connector.before = { if ("vpn-privacy" in it) throw SSHError.Closed }
+        care.setPrivacy(ServerPrivacy.Key.internals, false, "Tokyo", s)
+        check("can't be read either: as it was", care.privacy?.get(ServerPrivacy.Key.internals)?.on to care.privacyChanging, true to null)
+    }
+
+    @Test fun privacyOnOldToolsAndBadAnswers() = storeTest {
+        val s = tokyo(); val care = ServerCare()
+        connector.answers["vpn-privacy"] = ok("", 127, "bash: vpn-privacy: command not found")
+        care.loadPrivacy("Tokyo", s)
+        check("too old", Triple(care.privacy, care.privacyNeedsTools, care.privacyNote), Triple(null, true, toolsTooOld("Tokyo")))
+        connector.answers["vpn-privacy"] = ok("garbage")
+        care.loadPrivacy("Tokyo", s)
+        check("unreadable", care.privacyNeedsTools to care.privacyNote, false to "The server's answer couldn't be read.")
+    }
+
+    @Test fun theSampleServersSwitchesAreKept() = storeTest {
+        DemoAnswers.reset()
+        val s = store(demo = true); val care = ServerCare()
+        try {
+            care.loadPrivacy("Tokyo", s)
+            check("three on", care.privacy?.onCount, 3)
+            care.setPrivacy(ServerPrivacy.Key.logs, true, "Tokyo", s, choice = "7")
+            care.setPrivacy(ServerPrivacy.Key.dns, true, "Tokyo", s, choice = "mullvad")
+            care.setPrivacy(ServerPrivacy.Key.apart, true, "Tokyo", s, samePerson = false)
+            val again = ServerCare()
+            again.loadPrivacy("Tokyo", s)
+            check("remembered", again.privacy?.let { "${it.onCount} ${it.days} ${it.provider} ${it.samePerson}" }, "4 7 mullvad false")
+            again.loadPrivacy("Frankfurt", s)
+            check("each server's own", again.privacy?.onCount, 3)
+            again.loadPrivacy(DemoAnswers.oldTools, s)
+            check("the old one", again.privacyNeedsTools, true)
+        } finally { DemoAnswers.reset() }
+    }
 
     @Test fun theAuditAndTheHardeningOfIt() = storeTest {
         val s = tokyo(); val care = ServerCare()
