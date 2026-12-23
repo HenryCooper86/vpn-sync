@@ -664,6 +664,26 @@
         }
       }
     },
+    "%@ doesn't answer right now, so sites may not open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 目前没有响应，网站可能打不开。"
+          }
+        }
+      }
+    },
+    "%@ doesn't answer this server, so nothing was changed. Try another provider.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有响应这台服务器，因此未作任何更改。请换一个服务商试试。"
+          }
+        }
+      }
+    },
     "%@ doesn't have VPN Sync's server tools yet. This app can put them on it and set up OpenVPN, WireGuard and Reality.": {
       "localizations": {
         "zh-Hans": {
@@ -3048,6 +3068,16 @@
         }
       }
     },
+    "%lld of %lld on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已开启 %1$lld 项，共 %2$lld 项"
+          }
+        }
+      }
+    },
     "%lld of %lld running": {
       "localizations": {
         "zh-Hans": {
@@ -3843,6 +3873,16 @@
         }
       }
     },
+    "A guest's phone can't reach your other devices.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访客的手机无法访问你的其他设备。"
+          }
+        }
+      }
+    },
     "A link at the foot of every page. Leave it empty for none.": {
       "localizations": {
         "zh-Hans": {
@@ -4152,6 +4192,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "动态（%lld）"
+          }
+        }
+      }
+    },
+    "AdGuard Home does this here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里由 AdGuard Home 完成。"
+          }
+        }
+      }
+    },
+    "AdGuard Home looks names up here, in the clear. Its panel sets that, under DNS settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里由 AdGuard Home 解析域名，未加密。可在它的面板的“DNS 设置”中更改。"
           }
         }
       }
@@ -4532,6 +4592,26 @@
         }
       }
     },
+    "After %lld days": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 天后"
+          }
+        }
+      }
+    },
+    "After 1 day": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 天后"
+          }
+        }
+      }
+    },
     "After 3 days": {
       "localizations": {
         "zh-Hans": {
@@ -4638,6 +4718,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "提醒会显示在你的 Mac 上，以及服务器自行发送提醒的地方。暂停的设备保持连接，但在午夜（每日）或下月 1 日（每月）之前无法上网；你可以提前恢复。"
+          }
+        }
+      }
+    },
+    "AliDNS (China)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阿里 DNS（中国）"
           }
         }
       }
@@ -4784,6 +4874,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "请允许 VPN Sync 安装应用，然后再按“更新”。"
+          }
+        }
+      }
+    },
+    "Allow it between one person's devices": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许同一个人的设备互访"
           }
         }
       }
@@ -5046,6 +5146,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "任何能用密钥通过 SSH 登录的 Ubuntu、Debian、AlmaLinux、Rocky、CentOS 或 Fedora 服务器。全新的服务器会在下一步安装 OpenVPN 和 WireGuard。"
+          }
+        }
+      }
+    },
+    "Any device can reach the others.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任何设备都能访问其他设备。"
           }
         }
       }
@@ -5882,6 +5992,16 @@
         }
       }
     },
+    "Changes take a few seconds. Devices stay connected and need no new profile.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改只需几秒。设备保持连接，也不需要新的配置文件。"
+          }
+        }
+      }
+    },
     "Change…": {
       "localizations": {
         "zh-Hans": {
@@ -6590,6 +6710,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "连接"
+          }
+        }
+      }
+    },
+    "Connection logs on the server are deleted sooner.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更早删除服务器上的连接日志。"
           }
         }
       }
@@ -7704,6 +7834,16 @@
         }
       }
     },
+    "DNS provider": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DNS 服务商"
+          }
+        }
+      }
+    },
     "Daily": {
       "localizations": {
         "zh-Hans": {
@@ -7925,6 +8065,16 @@
         }
       }
     },
+    "Delete logs": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除日志"
+          }
+        }
+      }
+    },
     "Delete the file after importing it.": {
       "localizations": {
         "zh-Hans": {
@@ -8052,6 +8202,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "设备"
+          }
+        }
+      }
+    },
+    "Devices are kept apart, site names are encrypted, and logs don't stay long.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备互相隔离，网站名称已加密，日志不会久留。"
+          }
+        }
+      }
+    },
+    "Devices can ask the cloud provider about %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备可以向云服务商查询 %@ 的信息。"
+          }
+        }
+      }
+    },
+    "Devices can't ask the cloud provider for details about %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备无法向云服务商查询 %@ 的信息。"
           }
         }
       }
@@ -8478,6 +8658,16 @@
         }
       }
     },
+    "Encrypted DNS": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加密 DNS"
+          }
+        }
+      }
+    },
     "Ends": {
       "localizations": {
         "zh-Hans": {
@@ -8776,6 +8966,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "所有程序现在都是最新版本。"
+          }
+        }
+      }
+    },
+    "Everything is on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已全部开启"
           }
         }
       }
@@ -9636,6 +9836,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "隐藏"
+          }
+        }
+      }
+    },
+    "Hide the server's internals": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏服务器内部信息"
           }
         }
       }
@@ -10993,6 +11203,16 @@
         }
       }
     },
+    "Its firewall rules are missing; the server puts them back within a minute.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的防火墙规则不见了；服务器会在一分钟内恢复。"
+          }
+        }
+      }
+    },
     "Its first device, %@, is on its page now: open it for the profile and QR code.": {
       "localizations": {
         "zh-Hans": {
@@ -11139,6 +11359,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "继续工作"
+          }
+        }
+      }
+    },
+    "Keep devices apart": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隔离设备"
+          }
+        }
+      }
+    },
+    "Keep fewer logs": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "少留日志"
           }
         }
       }
@@ -11991,6 +12231,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "登录"
+          }
+        }
+      }
+    },
+    "Logs stay until the server needs the space.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日志会一直保留，直到服务器需要空间。"
           }
         }
       }
@@ -13658,6 +13908,16 @@
         }
       }
     },
+    "Nothing is on yet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未开启任何一项"
+          }
+        }
+      }
+    },
     "Nothing newer to install.": {
       "localizations": {
         "zh-Hans": {
@@ -14713,6 +14973,16 @@
         }
       }
     },
+    "OpenVPN's own client-to-client setting is on, so devices on OpenVPN still reach each other.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenVPN 自身的 client-to-client 设置已开启，因此使用 OpenVPN 的设备仍可互访。"
+          }
+        }
+      }
+    },
     "OpenVPN's revocation list has expired, so it refuses every device.": {
       "localizations": {
         "zh-Hans": {
@@ -15609,6 +15879,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "隐私"
+          }
+        }
+      }
+    },
+    "Privacy & Protection": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐私与防护"
+          }
+        }
+      }
+    },
+    "Privacy & Protection…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐私与防护…"
           }
         }
       }
@@ -18179,32 +18469,22 @@
         }
       }
     },
+    "Security": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全"
+          }
+        }
+      }
+    },
     "Security Audit": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "安全审计"
-          }
-        }
-      }
-    },
-    "Security Audit: %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "安全审计：%@"
-          }
-        }
-      }
-    },
-    "Security Audit…": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "安全审计…"
           }
         }
       }
@@ -19282,6 +19562,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "显示…"
+          }
+        }
+      }
+    },
+    "Site names leave %@ in the clear.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站名称离开 %@ 时没有加密。"
           }
         }
       }
@@ -21507,6 +21797,16 @@
         }
       }
     },
+    "The names of the sites you visit leave %@ encrypted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你访问的网站名称离开 %@ 时是加密的。"
+          }
+        }
+      }
+    },
     "The networks devices connected from in the last 7 days, with all devices counted together. Cut: it went silent within 5 minutes of connecting. Of the add-on VPNs, only AmneziaWG is recorded.": {
       "localizations": {
         "zh-Hans": {
@@ -21958,6 +22258,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 上的服务器工具现在是 %2$@。"
+          }
+        }
+      }
+    },
+    "The server's DNS resolver isn't running, so sites may not open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器的 DNS 解析程序没有运行，网站可能打不开。"
           }
         }
       }

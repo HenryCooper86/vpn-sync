@@ -230,7 +230,8 @@ final class Model: ObservableObject {
     @Published var showFleet = false
     @Published var showRestore = false
     @Published var showProvision = false
-    @Published var showAudit = false
+    @Published var showPrivacy = false
+    @Published var privacyTab = PrivacyTab.privacy
     @Published var portsTarget: PortsTarget?
     @Published var addonsTarget: PortsTarget?
     @Published var reportTarget: ReportTarget?
@@ -1981,7 +1982,7 @@ struct ContentView: View {
         .sheet(isPresented: $m.showFleet) { FleetSheet().environmentObject(m) }
         .sheet(isPresented: $m.showRestore) { RestoreSheet().environmentObject(m) }
         .sheet(isPresented: $m.showProvision) { ProvisionSheet().environmentObject(m) }
-        .sheet(isPresented: $m.showAudit) { SecurityAuditSheet().environmentObject(m) }
+        .sheet(isPresented: $m.showPrivacy) { PrivacySheet().environmentObject(m) }
     }
 
     /// Devices on the selected server with a usage limit or a pause.

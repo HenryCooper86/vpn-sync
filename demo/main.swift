@@ -278,7 +278,7 @@ case "guard":
                : "{\"name\": \"\(args[1])\", \"on\": false, \"allowance_bytes\": null, \"counts\": null, \"used_bytes\": null, \"month\": null, \"provider_read_at\": null, \"paused\": 0, \"kept\": []}")
     } else { say("The overage guard is \(on ? "on" : "off") on \(args[1]).") }
 case "audit":
-    // Tools → Security Audit…: a server in good shape with one thing to look at
+    // Tools → Privacy & Protection… → Security: a server in good shape with one thing to look at
     guard let s = server(after: 1), DemoData.server(s) != nil else { exit(1) }
     if args.contains("--harden") { say("hardened \(s)") }
     for l in ["ok\tssh_password\tSSH password login is disabled (key-only)",
@@ -288,6 +288,22 @@ case "audit":
               "ok\tfile_perms\tVPN keys and secrets are readable by root only",
               "warn\tkey_age\tVPN keys are 412 days old — consider rotating keys on older devices",
               "ok\tports\tPublic TCP listening ports: 22 443 8443"] { say("AUDIT\t" + l) }
+case "privacy":
+    // the four switches: three are on until they're changed, and what is chosen is remembered
+    guard let s = server(after: 1), DemoData.server(s) != nil else { exit(1) }
+    let kept = securedMark("privacy-" + s)
+    var p = ((try? String(contentsOfFile: kept, encoding: .utf8)) ?? "on same on quad9 off 1 on").split(separator: " ").map(String.init)
+    if args.count > 3 {
+        switch args[2] {
+        case "apart": p[0] = args[3]; if args.count > 5 { p[1] = args[5] == "on" ? "same" : "all" }
+        case "dns": p[2] = args[3] == "off" ? "off" : "on"; if args[3] != "off" { p[3] = args[3] }
+        case "logs": p[4] = args[3] == "off" ? "off" : "on"; if args[3] != "off" { p[5] = args[3] }
+        default: p[6] = args[3]
+        }
+        try? p.joined(separator: " ").write(toFile: kept, atomically: true, encoding: .utf8)
+        Thread.sleep(forTimeInterval: 0.6)
+    }
+    for l in ["apart\t\(p[0])\t\(p[1])", "dns\t\(p[2])\t\(p[3])", "logs\t\(p[4])\t\(p[5])", "internals\t\(p[6])\t-"] { say("PRIVACY\t\(l)\t-") }
 case "guest-cleanup":
     say(server(after: 2) == "status" || server(after: 2) == nil ? "on 7" : "guest auto-cleanup on: \(server(after: 2) ?? "7") days after expiry")
 case "backup":

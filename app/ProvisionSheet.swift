@@ -319,8 +319,8 @@ struct ProvisionSheet: View {
     }
 }
 
-/// Server Security Posture Audit + Guest Pass Auto-Cleanup control sheet.
-struct SecurityAuditSheet: View {
+/// The Security side of Privacy & Protection: the security audit and its hardening, and guest passes deleted by themselves.
+struct SecurityPane: View {
     @EnvironmentObject var m: Model
     @Environment(\.dismiss) private var dismiss
 
@@ -337,11 +337,8 @@ struct SecurityAuditSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Security Audit: \(m.server)").font(.system(size: 20, weight: .bold, design: .rounded))
-                    Text("Checks SSH hardening, fail2ban, automatic updates, file permissions, key age, and listening ports.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                Text("Checks SSH hardening, fail2ban, automatic updates, file permissions, key age, and listening ports.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Re-check") { Task { await runAudit(harden: false) } }.glassButton().disabled(loading || hardening)
             }
@@ -388,12 +385,9 @@ struct SecurityAuditSheet: View {
                     .help("Restricts key/state file permissions and disables SSH password login (only when SSH keys are verified).")
                 }
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }.glassButton(prominent: !hasWarnings).keyboardShortcut(.defaultAction)
             }
         }
-        .padding(24)
-        .frame(width: 560)
-        .glassSheet()
         .alert("Apply safe hardening to \(m.server)?", isPresented: $confirmHarden) {
             Button("Cancel", role: .cancel) {}
             Button("Apply") { Task { await runAudit(harden: true) } }

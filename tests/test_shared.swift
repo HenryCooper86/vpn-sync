@@ -2103,6 +2103,20 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         check("summary", [SecurityAudit.summary(found), SecurityAudit.summary(Array(found.prefix(1))), SecurityAudit.summary([])], ["5 checks need a look.", "All 1 checks passed.", "Nothing was checked."])
         check("not an audit", SecurityAudit.parse("vpn-audit: usage").isEmpty, true)
 
+        // the privacy switches, as vpn-privacy prints them
+        let three = ServerPrivacy.parse("PRIVACY\tapart\ton\tsame\t-\nPRIVACY\tdns\ton\tcloudflare\t-\nnoise\nPRIVACY\tlogs\toff\t7\t-\nPRIVACY\tinternals\ton\t-\t-\nPRIVACY\tnew\ton\t-\t-\n")!
+        check("privacy: three of four", "\(three.onCount) \(three.headline) \(three.allGood) \(three.samePerson) \(three.provider) \(three.days)", "3 3 of 4 on false true cloudflare 7")
+        check("privacy: what's missing", three.summary("Tokyo"), "Logs stay until the server needs the space.")
+        let full = ServerPrivacy.parse("PRIVACY\tapart\ton\tall\t-\nPRIVACY\tdns\ton\tquad9\tQuad9 doesn't answer\nPRIVACY\tlogs\ton\t1\t-\nPRIVACY\tinternals\ton\t-\t-\n")!
+        check("privacy: all on, and one doesn't work", "\(full.allOn) \(full.allGood) \(full.samePerson) \(full.summary("Tokyo"))", "true false false Quad9 doesn't answer right now, so sites may not open.")
+        check("privacy: AdGuard Home's", ServerPrivacy.parse("PRIVACY\tdns\toff\tadguard\t-\n").map { "\($0.adGuard) \($0.provider) \($0.onCount) \($0.headline)" }, "true quad9 0 Nothing is on yet")
+        check("privacy: not an answer", ServerPrivacy.parse("vpn-privacy: usage\nPRIVACY\tapart\tmaybe\t-\t-\n") == nil, true)
+        check("privacy: the words for each change", [ServerPrivacy.command(.apart, on: true), ServerPrivacy.command(.apart, on: true, samePerson: false), ServerPrivacy.command(.dns, on: true, choice: "mullvad"), ServerPrivacy.command(.dns, on: false, choice: "mullvad"),
+            ServerPrivacy.command(.logs, on: true, choice: "3"), ServerPrivacy.command(.logs, on: false), ServerPrivacy.command(.internals, on: true)].map { $0.joined(separator: " ") },
+            ["apart on", "apart on --same-person off", "dns mullvad", "dns off", "logs 3", "logs off", "internals on"])
+        check("privacy: a refusal", ServerPrivacy.refusal("  server: Quad9 doesn't answer this server over TLS (port 853); everything is as it was"), "Quad9 doesn't answer this server, so nothing was changed. Try another provider.")
+        check("privacy: another refusal", ServerPrivacy.refusal("vpn-sync: lost the connection") == nil, true)
+
         // the alerts
         let al = ServerAlerts.parse("NOTIFY\ton\tntfy\tTokyo\t1765000000\t-\nWATCH\tOregon\tup\t0\t1.2.3.4\t22\nHEARTBEAT\thc-ping.com\t0\tthe service answered 404\n")!
         check("alerts on", "\(al.kind) \(al.isOn) \(al.watching.count) \(al.heartbeat ?? "") \(al.heartbeatError ?? "") \(al.error == nil)", "ntfy true 1 hc-ping.com the service answered 404 true")
