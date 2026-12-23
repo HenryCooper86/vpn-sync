@@ -119,12 +119,13 @@ if sys.argv[1] == "web":
     try: print(u.build_opener(u.ProxyHandler({})).open(sys.argv[2], timeout=0.8).read().decode())
     except Exception: print("blocked")
 elif sys.argv[1] == "keep":          # (one connection, asked on again and again: what came in the last second is in the file)
-    import time
+    import os, time
     s = socket.socket(2, 2); s.settimeout(0.5); s.connect((sys.argv[2], 53))
     while True:
         try: s.send(b"\1\2\1\0\0\1\0\0\0\0\0\0\4kept\7example\3org\0\0\1\0\1"); r = {85: "encrypted", 53: "clear"}.get(s.recv(512)[-1], "?")
         except OSError: r = "nothing"
-        open(sys.argv[3], "w").write(r); time.sleep(0.3)
+        with open(sys.argv[3] + ".new", "w") as f: f.write(r)
+        os.replace(sys.argv[3] + ".new", sys.argv[3]); time.sleep(0.3)          # (whole at any moment it's read)
 else:
     s = socket.socket(10 if ":" in sys.argv[2] else 2, 2); s.settimeout(4)
     try:
