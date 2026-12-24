@@ -2,8 +2,9 @@
 # The certificate Hysteria2 and TUIC are known by, for real: a server with systemd and the newest sing-box, and
 # as the apps Clash Meta (mihomo) with the profile a subscription would hand it, and Hysteria's own program with
 # the link as it is. Each gets through to a web server only the server reaches; when the server shows another
-# certificate, neither goes on, though an app that skips the check would.
-#   tests/server/test_certs.sh     (needs docker and GitHub)
+# certificate, neither goes on, though an app that skips the check would. And Clash Meta through Reality, with the
+# newest Xray.
+#   tests/server/test_certs.sh     (needs docker, GitHub and www.microsoft.com)
 # Everything it makes is called vpnsync-certs-* and removed again.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
@@ -39,16 +40,17 @@ asset() { { curl -fsSL -m 30 "https://api.github.com/repos/$1/releases/latest" 2
 curl -fsSL -m 900 -o /m.gz "$(asset MetaCubeX/mihomo "mihomo-linux-$a-v[0-9.]+\.gz")"; gunzip /m.gz; install -m 755 /m /usr/local/bin/mihomo
 curl -fsSL -m 900 -o /usr/local/bin/hysteria "$(asset apernet/hysteria "hysteria-linux-$a")"; chmod 755 /usr/local/bin/hysteria' > "$tmp/o" 2>&1 \
 	|| { tail -3 "$tmp/o"; ok "the apps are downloaded" no yes; exit 1; }
-link() { s "cat /root/vpn-setup/addons/$1/phone.txt"; }
+link() { s "cat /root/vpn-setup/$([[ $1 == reality ]] || echo addons/)$1/phone.txt"; }
 pin() { s "openssl x509 -in /etc/vpn-sync/addons/$1/cert.pem -outform DER | sha256sum | cut -d' ' -f1"; }
-# clash ID [unpinned]: Clash Meta goes through the add-on's server as subrender.py writes it for a subscription (its SOCKS on 1082)
+# clash ID [unpinned|older]: Clash Meta goes through the add-on's server as subrender.py writes it for a subscription (its SOCKS on 1082)
 clash() {
 	c 'pkill mihomo; pkill hysteria; sleep 0.5; true' >/dev/null 2>&1
 	s "printf '%s\n' '$(link "$1")' > /tmp/l; rm -rf /tmp/o; python3 /usr/local/lib/vpn-sync/subrender.py /tmp/o T=/tmp/l && cat /tmp/o/clash.yaml" > "$tmp/clash.json" || return 1
 	python3 - "$tmp/clash.json" "${2:-}" > "$tmp/m.yaml" <<'P'
 import json, sys
 n = json.load(open(sys.argv[1]))["proxies"][0]
-if sys.argv[2]: del n["fingerprint"]
+if sys.argv[2] == "unpinned": del n["fingerprint"]
+if sys.argv[2] == "older": del n["reality-opts"]["support-x25519mlkem768"]
 print(json.dumps({"mixed-port": 1082, "mode": "rule", "log-level": "warning", "ipv6": False, "proxies": [n], "rules": ["MATCH," + n["name"]]}))
 P
 	docker cp -q "$tmp/m.yaml" $T-cli:/m.yaml; c 'mkdir -p /md'; docker exec -d $T-cli /usr/local/bin/mihomo -d /md -f /m.yaml; sleep 3
@@ -86,4 +88,8 @@ ok "links written again name the certificate there is" "$([[ "$n" != "$l" ]] && 
 own "$n"; ok "and get through" "$(got 1083)" 100
 s 'rm /etc/vpn-sync/addons/tuic/cert.pem; vpn-addon profiles' >/dev/null 2>&1
 ok "no certificate to read: a link without one, not a wrong one" "$(link tuic | grep -c pinSHA256),$(link tuic | grep -c 'allow_insecure=1')" 0,1
+# ---- Reality: Clash Meta says it knows the newer key exchange, or Xray takes it for a stranger
+s 'vpn-reality install --port 8443' > "$tmp/o" 2>&1 || { tail -3 "$tmp/o"; ok "Reality installs" no yes; }
+clash reality; ok "Reality: Clash Meta gets through" "$(got 1082)" 100
+clash reality older; echo "     (as profiles were up to 1.18.0: $(got 1082 6) of 100 bytes)"          # (not a check: a later Clash Meta or Xray may do without)
 if [[ $fails -eq 0 ]]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

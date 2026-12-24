@@ -30,9 +30,11 @@ def node(link, label):
         return {"name": f"{label} Reality XHTTP", "type": None}
     if l.scheme == "vless":
         flow = {"flow": q["flow"]} if q.get("flow") else {}
+        # (without support-x25519mlkem768 Clash Meta leaves that key share out of its browser's greeting, and Xray's Reality
+        # doesn't know it for a device of its own: "REALITY authentication failed", whatever the cover site has)
         return dict(base, name=f"{label} Reality", type="vless", uuid=l.username, network="tcp", tls=True,
                     servername=q["sni"], **flow, **{"client-fingerprint": q.get("fp", "chrome"),
-                    "reality-opts": {"public-key": q["pbk"], "short-id": q["sid"]}})
+                    "reality-opts": {"public-key": q["pbk"], "short-id": q["sid"], "support-x25519mlkem768": True}})
     if l.scheme == "hysteria2":
         obfs = {"obfs": q["obfs"], "obfs-password": q["obfs-password"]} if q.get("obfs") else {}
         # (port hopping; an app that doesn't know it uses the port)
