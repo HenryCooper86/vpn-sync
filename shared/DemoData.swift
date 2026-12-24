@@ -254,6 +254,15 @@ enum DemoData {
     }
 
     /// vpn-sub's answers: subscriptions are on, and every device has an address.
+    /// What vpn-sub sites says for a choice ("but cn bank.example.com"); without one, the sample's own.
+    static func sites(_ choice: String) -> [String] {
+        var w = choice.split(separator: " ").map(String.init)
+        if w.isEmpty || w == ["server"] { w = ["but", "cn", "bank.example.com", "work.example.com"] }
+        let groups = ["cn", "streaming", "ai", "social"]
+        return ["SITES\t\(w[0])\tdevice"] + w.dropFirst().map { "SITE\t" + (groups.contains($0) ? "@" : "") + $0 }
+            + ["SITEGROUP\tcn\tcn baidu.com bilibili.com jd.com qq.com taobao.com weibo.com zhihu.com", "SITEGROUP\tstreaming\tnetflix.com youtube.com disneyplus.com spotify.com twitch.tv",
+               "SITEGROUP\tai\tchatgpt.com openai.com claude.ai gemini.google.com perplexity.ai", "SITEGROUP\tsocial\tinstagram.com x.com facebook.com whatsapp.com reddit.com tiktok.com"]
+    }
     static func subscription(_ what: String, _ device: String, server: String) -> [String] {
         let ip = DemoData.server(server)?.ip ?? "198.51.100.1"
         if what == "status" { return ["SUB\ton\t8446\t\(ip)\t\(Int(Date().timeIntervalSince1970) + 5 * 86400)"] }

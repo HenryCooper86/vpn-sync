@@ -790,6 +790,28 @@ class Render(unittest.TestCase):
         for bad in ("", "&pinSHA256=", "&pinSHA256=" + "AB" * 32, "&pinSHA256=" + "ab" * 31, "&pinSHA256=chrome"):
             self.assertNotIn("fingerprint", self.rendered(self.HY2 + bad + "#x")[1][0])
 
+    def test_which_sites_use_the_vpn(self):
+        """A device's own choice: its rules in the order they count, and what isn't a choice is none."""
+        import subrender as r
+        self.assertEqual(r.choice("but\n@cn\nBank.example.com\n@nope\nx;y\nbank.example.com\n"), ("but", ["@cn", "bank.example.com"]))
+        for bad in ("", "maybe\nx.com", "@cn"): self.assertIsNone(r.choice(bad))
+        for bad in ("com", "-a.com", "a..com", "a.com,DIRECT", "a.com ", "1.2.3.4", "a_b.com", "x" * 64 + ".com", "é.com"): self.assertIsNone(r.SITE.fullmatch(bad), bad)
+        self.assertEqual(r.rules_of("everything", []), ["GEOSITE,private,DIRECT", "GEOIP,private,DIRECT,no-resolve", "MATCH,VPN"])
+        but = r.rules_of("but", ["@cn", "bank.example.com"])[2:]
+        self.assertEqual((but[0], but[-3:]), ("DOMAIN-SUFFIX,bank.example.com,DIRECT", ["GEOSITE,cn,DIRECT", "GEOIP,CN,DIRECT", "MATCH,VPN"])); self.assertIn("DOMAIN-SUFFIX,qq.com,DIRECT", but)
+        only = r.rules_of("only", ["@ai"])[2:]
+        self.assertIn("DOMAIN-SUFFIX,claude.ai,VPN", only); self.assertEqual(only[-1], "MATCH,DIRECT"); self.assertFalse([x for x in only if "CN" in x or ",cn," in x])
+        # (every site in the groups is one, and is there once)
+        for g, names in r.GROUPS.items():
+            names = names.split(); self.assertEqual(len(names), len(set(names)), g)
+            for n in names: self.assertTrue(n == "cn" or r.SITE.fullmatch(n), n)
+        # a device that chose nothing has the rules it always had, and is told what goes for the server
+        self.assertEqual(r.rules_for("china-direct", ["a.com"])[2:], ["DOMAIN-SUFFIX,a.com,DIRECT", "GEOSITE,cn,DIRECT", "GEOIP,CN,DIRECT", "MATCH,VPN"])
+        self.assertEqual((r.chosen("china-direct", ["a.com"]), r.chosen("global", []), r.chosen("global", ["a.com"])), (("but", ["@cn", "a.com"]), ("everything", []), ("but", ["a.com"])))
+        links = [("T", self.REALITY)]
+        self.assertNotIn("direct-nameserver", json.loads(r.render(links)[1])["dns"])
+        conf = json.loads(r.render(links, sites=("only", ["x.com"]))[1]); self.assertEqual((conf["dns"]["direct-nameserver"], conf["rules"][2:]), (["system"], ["DOMAIN-SUFFIX,x.com,VPN", "MATCH,DIRECT"]))
+
     def test_odd_characters_stay_in_the_yaml(self):
         with tempfile.TemporaryDirectory() as d:
             pw = "a%7F%C2%85%E2%80%A8%1B%22%27%F0%9F%98%80"

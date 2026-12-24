@@ -471,6 +471,12 @@
 #                                         that fails ends it, with what was done and what is left; nothing is undone
 #   vpn-sync sub SERVER routing china-direct|global|streaming|status   subscription routing preset
 #   vpn-sync sub SERVER bypass list|add DOMAIN|remove DOMAIN|clear     custom direct bypass domains
+#   vpn-sync sub SERVER sites DEVICE      which sites use the VPN on that device, in the Clash apps that follow its
+#                                         subscription (WireGuard and OpenVPN can't: vpn-sync split)
+#   vpn-sync sub SERVER sites DEVICE everything | but ITEM... | only ITEM... | server
+#                                         all sites; all but these, which go direct; only these; or as every device
+#                                         of the server. ITEM: cn (sites in China), streaming, ai, social, or a site
+#                                         such as example.com, with everything under it
 #   vpn-sync web [--port N]               localhost-only (127.0.0.1) web dashboard (default 8765)
 #                                         at the address it prints, which has its token (each start makes a new one)
 #
@@ -5959,10 +5965,50 @@ fw_open_port() {
 # sub_cmd SERVER on --accept-tos | off | status | link DEVICE | rotate DEVICE | page DEVICE
 #         | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites
 #         | notice [set TEXT [--days N] | clear] | contact [ADDRESS | clear]
+#         | sites DEVICE [everything | but ITEM... | only ITEM... | server]
+# sub_sites [MODE [ITEM...]]: the same as the server's tool takes them. An ITEM is cn, streaming, ai, social or a site as
+# it's copied from a browser; several can be in one word, with commas
+sub_sites() {
+	local mode="${1:-}" w x out="" u="usage: vpn-sync sub <server> sites DEVICE [everything | but ITEM... | only ITEM... | server]   (ITEM: cn, streaming, ai, social, or a site such as example.com)"
+	case "$mode $#" in " 0") return 0 ;; everything\ 1|server\ 1) printf ' %s' "$mode"; return 0 ;; but\ 1|only\ 1) die "$u" ;; but\ *|only\ *) ;; *) die "$u" ;; esac
+	shift
+	for w in "$@"; do
+		while [ -n "$w" ]; do
+			x="${w%%,*}"; if [ "$x" = "$w" ]; then w=""; else w="${w#*,}"; fi
+			x=$(printf '%s' "$x" | tr 'A-Z' 'a-z' | sed 's/^ *//; s/ *$//; s,^[a-z]*://,,; s,[/?#:].*,,; s/^www\.//; s/\.$//')
+			case "$x" in
+			"") ;;
+			cn|streaming|ai|social) out="$out @$x" ;;
+			*) [[ "$x" =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] && [ ${#x} -le 120 ] || die "not a site: $x (such as example.com)"; out="$out $x" ;;
+			esac
+		done
+	done
+	[ -n "$out" ] || die "$u"
+	printf ' %s%s' "$mode" "$out"
+}
+# sites_say DEVICE OUT: the server's SITES lines, said, and as they are (the apps read them)
+sites_say() {
+	local mode="" by="" a b c list="" what
+	while IFS=$'\t' read -r a b c; do
+		case "$a" in
+		SITES) mode="$b"; by="$c" ;;
+		SITE) case "$b" in @cn) b="sites in China" ;; @streaming) b="streaming" ;; @ai) b="AI apps" ;; @social) b="social" ;; esac; list="$list${list:+, }$b" ;;
+		esac
+	done <<< "$2"
+	case "$mode" in
+	everything) what="all sites use the VPN" ;;
+	but) what="these go direct, all others use the VPN: $list" ;;
+	only) what="only these use the VPN, all others go direct: $list" ;;
+	*) die "the server didn't say" ;;
+	esac
+	info "  $1: $what$([ "$by" = device ] || echo " (as for every device of this server)")"
+	[ "$mode" = everything ] || info "  Clash apps follow this by themselves, at their next look; the sites that go direct see the device's own address"
+	printf '%s\n' "$2"
+}
 # Subscriptions (vpn-sub): one https address per device with all its link VPNs.
 sub_cmd() {
 	local name="${1:-}" sub="${2:-}" dev="${3:-}" sudo p
-	case "$sub" in on|off|status|link|rotate|page|push|invite|uninvite|invites|notice|contact|routing|bypass) ;; *) die "usage: vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE | page DEVICE | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites | notice [set TEXT [--days N] | clear] | contact [ADDRESS | clear] | routing china-direct|global|streaming|status | bypass list|add DOMAIN|remove DOMAIN|clear" ;; esac
+	case "$sub" in on|off|status|link|rotate|page|push|invite|uninvite|invites|notice|contact|routing|bypass|sites) ;; *) die "usage: vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE | page DEVICE | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites | notice [set TEXT [--days N] | clear] | contact [ADDRESS | clear] | routing china-direct|global|streaming|status | bypass list|add DOMAIN|remove DOMAIN|clear | sites DEVICE [everything | but ITEM... | only ITEM... | server]" ;; esac
 	local hours=24 text="" days="" auto="" trust=""
 	case "$sub" in
 		notice)
@@ -5997,6 +6043,8 @@ sub_cmd() {
 			[ "$auto" = away ] || [ -z "$trust" ] || die "--trust goes with --auto away" ;;
 		uninvite) [ $# -eq 3 ] || die "which device?"; device_name "$dev" ;;
 		invites) [ $# -eq 2 ] || die "unexpected: $3" ;;
+		sites)
+			device_name "$dev"; text=$(sub_sites "${@:4}") || exit 1 ;;
 	esac
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	sudo=$(sudo_prefix)
@@ -6015,6 +6063,10 @@ sub_cmd() {
 				*) die "usage: vpn-sync sub $name bypass list|add DOMAIN|remove DOMAIN|clear" ;;
 			esac
 			[ -z "$OUT" ] || printf '%s\n' "$OUT" ;;
+		sites)
+			remote "grep -q '^sites)' /usr/local/sbin/vpn-sub" </dev/null || too_old "$name"
+			tool_run "$name" vpn-sub "sites $dev$text"
+			sites_say "$dev" "$OUT" ;;
 		invite)         # whoever has the address gets the device's keys, so it's printed and kept nowhere
 			if [ -n "$auto" ]; then          # (the Wi-Fi names over stdin: they are in no command line there)
 				remote "grep -q '^#   vpn-sub invite NAME --auto' /usr/local/sbin/vpn-sub" </dev/null || too_old "$name"
@@ -7870,7 +7922,7 @@ _vpn_sync_bash() {
 			rekey|split|pause|resume|limit|expire|label|cap|hours|show|guest|trends)
 				local devs; devs=$(vpn-sync completion devices "$a" 2>/dev/null </dev/null)
 				COMPREPLY=( $(compgen -W "$devs" -- "$cur") ) ;;
-			sub) COMPREPLY=( $(compgen -W "status on off link rotate page push invite invites uninvite notice contact routing bypass" -- "$cur") ) ;;
+			sub) COMPREPLY=( $(compgen -W "status on off link rotate page push invite invites uninvite notice contact routing bypass sites" -- "$cur") ) ;;
 			reality) COMPREPLY=( $(compgen -W "status sites site on off target xhttp --json" -- "$cur") ) ;;
 			addon) COMPREPLY=( $(compgen -W "list install remove custom" -- "$cur") ) ;;
 			service) COMPREPLY=( $(compgen -W "status start stop restart" -- "$cur") ) ;;
@@ -8051,8 +8103,10 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )) && [[ $b == xhttp ]]; then compadd on off
 			elif [[ $b == xhttp && $words[5] == on ]]; then compadd -- --yes; fi ;;
 		sub)
-			if (( CURRENT == 4 )); then compadd on off status link rotate page push invite uninvite invites notice contact routing bypass
-			elif (( CURRENT == 5 )) && [[ $b == (link|rotate|page|push|invite|uninvite) ]]; then _vpn_sync_devices $a
+			if (( CURRENT == 4 )); then compadd on off status link rotate page push invite uninvite invites notice contact routing bypass sites
+			elif (( CURRENT == 5 )) && [[ $b == (link|rotate|page|push|invite|uninvite|sites) ]]; then _vpn_sync_devices $a
+			elif (( CURRENT == 6 )) && [[ $b == sites ]]; then compadd everything but only server
+			elif [[ $b == sites && $words[6] == (but|only) ]]; then compadd cn streaming ai social
 			elif [[ $b == on ]]; then compadd -- --accept-tos --yes
 			elif (( CURRENT == 6 )) && [[ $b == push ]]; then compadd -a servers
 			elif (( CURRENT == 6 )) && [[ $b == invite ]]; then compadd -- --hours --auto --trust
@@ -10617,6 +10671,10 @@ menu_device() {
 	E "Open a profile in its app…" "OpenVPN Connect or WireGuard on this Mac takes it in" 'show "$SRV" "$DEV" --import; pick "Which profile?" openvpn wireguard'
 	E "Copy a link or a profile…" "to the clipboard" 'show "$SRV" "$DEV" --copy; maybe VPN "Of which VPN: openvpn, wireguard, reality, hysteria2…? Empty: its link, when it has one"'
 	E "Replace its keys…" "for a lost phone: new keys on every VPN, settings kept" 'rekey "$SRV" "$DEV"; sure "Replace the keys of $DEV? Its profiles, subscription address and setup link stop working until it has the new ones."'
+	E "Which sites use the VPN" "in the Clash apps that follow its subscription" 'sub "$SRV" sites "$DEV"'
+	E "Choose sites…" "all but some, or only some" 'sub "$SRV" sites "$DEV"; pick "Which sites use the VPN?" but only; arg ITEM "Which ones, with commas between: cn (sites in China), streaming, ai, social, or a site like example.com"'
+	E "All sites use the VPN" "" 'sub "$SRV" sites "$DEV" everything'
+	E "Sites as for the whole server" "its own choice is forgotten" 'sub "$SRV" sites "$DEV" server'
 	E "China-direct profiles" "copies that send China's addresses past the VPN" 'split "$SRV" "$DEV"'
 	E "Remove it…" "revokes it on every VPN; then syncs" '--remove "$DEV" "$SRV"; sure "Remove $DEV from $SRV? Its profiles stop working."'
 	H "Subscription"
@@ -11465,6 +11523,15 @@ tui_zh() {
 	'opens a localhost-only browser dashboard (127.0.0.1)') REPLY='打开仅本机访问（127.0.0.1）的浏览器管理页面' ;;
 	'Port to listen on. Empty: 8765') REPLY='监听端口，留空为 8765' ;;
 	'Subscription routing…') REPLY='订阅分流模式…' ;;
+	'Which sites use the VPN') REPLY='哪些网站使用 VPN' ;;
+	'in the Clash apps that follow its subscription') REPLY='在使用其订阅的 Clash 类应用中' ;;
+	'Choose sites…') REPLY='选择网站…' ;;
+	'all but some, or only some') REPLY='除部分外全部，或仅部分' ;;
+	'Which sites use the VPN?') REPLY='哪些网站使用 VPN？' ;;
+	'Which ones, with commas between: cn (sites in China), streaming, ai, social, or a site like example.com') REPLY='哪些网站，用逗号分隔：cn（中国网站）、streaming（流媒体）、ai、social（社交），或如 example.com 的网站' ;;
+	'All sites use the VPN') REPLY='所有网站都使用 VPN' ;;
+	'Sites as for the whole server') REPLY='与整台服务器相同' ;;
+	'its own choice is forgotten') REPLY='不再保留它自己的选择' ;;
 	'China direct, global VPN, or streaming & AI only') REPLY='中国直连、全局 VPN，或仅流媒体与 AI' ;;
 	'Routing mode?') REPLY='分流模式？' ;;
 	'Direct bypass domains…') REPLY='直连域名例外…' ;;

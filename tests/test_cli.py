@@ -1307,6 +1307,18 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
             rc, out = self.run_cli("sub", "tokyo", "bypass", *args); self.assertEqual(rc, 0, out); self.assertNotIn("not found", out)
             self.assertEqual(json.loads(self.log("ssh")[-1])[2].split("/")[-1], "vpn-sub bypass " + sent)
 
+    def test_which_sites_use_the_vpn(self):
+        self.server("tokyo"); said = "SITES\tbut\tdevice\nSITE\t@cn\nSITE\tbank.example.com\nSITEGROUP\tcn\tcn qq.com\n"
+        ssh = lambda: self.ssh([["grep -q", 0, ""], ["vpn-sub sites", 0, said]])
+        ssh(); rc, out = self.run_cli("sub", "tokyo", "sites", "phone"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(said), out); self.assertIn("phone: these go direct, all others use the VPN: sites in China, bank.example.com", out)
+        for args, sent in ((["everything"], "everything"), (["server"], "server"), (["but", "cn", "https://www.Bank.example.com/login?x=1"], "but @cn bank.example.com"), (["only", "streaming, ai,x.com", "social"], "only @streaming @ai x.com @social")):
+            ssh(); rc, out = self.run_cli("sub", "tokyo", "sites", "phone", *args); self.assertEqual(rc, 0, out); self.assertEqual(json.loads(self.log("ssh")[-1])[2].split("/")[-1], "vpn-sub sites phone " + sent)
+        self.put(self.fake + "/ssh.log", "")
+        for bad in ((), ("a b",), ("phone", "but"), ("phone", "only", ","), ("phone", "but", "nonsense"), ("phone", "but", "x.com;id"), ("phone", "but", "$(id).com"), ("phone", "everything", "x.com"), ("phone", "maybe", "x.com")):
+            self.assertNotEqual(self.run_cli("sub", "tokyo", "sites", *bad)[0], 0, bad)
+        self.assertEqual(self.log("ssh"), [])
+        self.ssh([["grep -q", 1, ""]]); self.assertIn("server tools are too old", self.run_cli("sub", "tokyo", "sites", "phone")[1])
+
     def test_show_is_what_a_device_has_on_this_mac(self):
         self.server("tokyo"); rc, out = self.run_cli("show", "tokyo", "phone"); self.assertEqual(rc, 1); self.assertIn("no profiles of tokyo on this Mac yet (run: vpn-sync tokyo)", out)
         self.put(self.conf + "/tokyo.last-ip", "203.0.113.1"); d = self.home + "/Desktop/tokyo-203.0.113.1"

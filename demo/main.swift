@@ -173,6 +173,13 @@ case "sub" where args.count > 3 && args[2] == "invite":
     say(DemoData.setupLink(args[3], server: args[1]))
 case "sub":
     guard let s = server(after: 1), args.count > 2 else { exit(1) }
+    if args[2] == "sites" {
+        // which sites use the VPN on a device: remembered, as the server would
+        let kept = securedMark("sites-" + s + "-" + (args.count > 3 ? args[3] : ""))
+        if args.count > 4 { try? args.dropFirst(4).joined(separator: " ").write(toFile: kept, atomically: true, encoding: .utf8); Thread.sleep(forTimeInterval: 0.6) }
+        for line in DemoData.sites((try? String(contentsOfFile: kept, encoding: .utf8)) ?? "") { say(line) }
+        break
+    }
     for line in DemoData.subscription(args[2], args.count > 3 ? args[3] : "", server: s) { say(line) }
 case "alerts":
     // (on, watching Oregon, and sending a heartbeat from when one was set; the other commands only answer)

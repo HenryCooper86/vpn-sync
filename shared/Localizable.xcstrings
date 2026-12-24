@@ -29612,6 +29612,486 @@
           }
         }
       }
+    },
+    "Connected through %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "经由 %@ 连接"
+          }
+        }
+      }
+    },
+    "Not shared": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未共享"
+          }
+        }
+      }
+    },
+    "Shared": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已共享"
+          }
+        }
+      }
+    },
+    "Stop Sharing": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止共享"
+          }
+        }
+      }
+    },
+    "A Mac": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一台 Mac"
+          }
+        }
+      }
+    },
+    "Set up in VPN Sync on that Mac": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在那台 Mac 的 VPN Sync 里设置"
+          }
+        }
+      }
+    },
+    "Set it up on that Mac": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在那台 Mac 上设置"
+          }
+        }
+      }
+    },
+    "In VPN Sync on the Mac that stays at home, choose Reach Home in the Tools menu.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在一直放在家里的那台 Mac 上打开 VPN Sync，在“工具”菜单中选择“访问家里”。"
+          }
+        }
+      }
+    },
+    "It was started from a Mac. Finish it there, or start over here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置是在一台 Mac 上开始的。请在那台 Mac 上完成，或在这里重新开始。"
+          }
+        }
+      }
+    },
+    "%@ is on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已开机"
+          }
+        }
+      }
+    },
+    "It keeps your home connected. You get an alert if it drops out.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它让你的家保持连接。如果它掉线，你会收到提醒。"
+          }
+        }
+      }
+    },
+    "It keeps your home connected. Turn on Server alerts to hear when it drops out.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它让你的家保持连接。开启“服务器提醒”后，它掉线时你会收到消息。"
+          }
+        }
+      }
+    },
+    "The names work while this iPhone is on the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些名称在此 iPhone 连着 VPN 时可用。"
+          }
+        }
+      }
+    },
+    "Turn Off Reach Home…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭“访问家里”…"
+          }
+        }
+      }
+    },
+    "Open it in Files": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在“文件”中打开"
+          }
+        }
+      }
+    },
+    "In the Files app, tap ⋯, then Connect to Server, and enter %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在“文件”App 中轻点“⋯”，选择“连接服务器”，然后输入 %@。"
+          }
+        }
+      }
+    },
+    "Your router's settings show it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以在路由器的设置里查到。"
+          }
+        }
+      }
+    },
+    "The command": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令"
+          }
+        }
+      }
+    },
+    "The router's settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由器设置"
+          }
+        }
+      }
+    },
+    "Share the File…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享文件…"
+          }
+        }
+      }
+    },
+    "Choose Sites": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择网站"
+          }
+        }
+      }
+    },
+    "Choose Sites…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择网站…"
+          }
+        }
+      }
+    },
+    "Everything": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部"
+          }
+        }
+      }
+    },
+    "All but some": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "除部分外全部"
+          }
+        }
+      }
+    },
+    "Only some": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅部分"
+          }
+        }
+      }
+    },
+    "All sites use the VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有网站都使用 VPN"
+          }
+        }
+      }
+    },
+    "Chosen sites go direct": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选网站直连"
+          }
+        }
+      }
+    },
+    "The rest goes direct": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其余直连"
+          }
+        }
+      }
+    },
+    "Sites in China": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中国网站"
+          }
+        }
+      }
+    },
+    "Streaming": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "流媒体"
+          }
+        }
+      }
+    },
+    "AI apps": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 应用"
+          }
+        }
+      }
+    },
+    "Social": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "社交"
+          }
+        }
+      }
+    },
+    "Only these use the VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有这些使用 VPN"
+          }
+        }
+      }
+    },
+    "These go direct": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些直连"
+          }
+        }
+      }
+    },
+    "Subscription apps": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅类应用"
+          }
+        }
+      }
+    },
+    "Clash apps follow this by themselves, by site name. Others send everything through %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clash 类应用会按网站名称自动遵循。其他应用的所有流量都经过 %@。"
+          }
+        }
+      }
+    },
+    "WireGuard and OpenVPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WireGuard 和 OpenVPN"
+          }
+        }
+      }
+    },
+    "Can only send China direct, and need a new profile.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只能让中国网站直连，并且需要新的配置文件。"
+          }
+        }
+      }
+    },
+    "Make One…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "制作…"
+          }
+        }
+      }
+    },
+    "Every site sees %@'s address.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有网站看到的都是 %@ 的地址。"
+          }
+        }
+      }
+    },
+    "The direct ones see the device's own address.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直连的网站会看到设备自己的地址。"
+          }
+        }
+      }
+    },
+    "Add a site": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加网站"
+          }
+        }
+      }
+    },
+    "Where does a site go?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "某个网站走哪里？"
+          }
+        }
+      }
+    },
+    "Direct, without the VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直连，不经过 VPN"
+          }
+        }
+      }
+    },
+    "Type a site to see": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入网站查看"
+          }
+        }
+      }
+    },
+    "That isn't a site": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是网站"
+          }
+        }
+      }
+    },
+    "Subscriptions…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅…"
+          }
+        }
+      }
+    },
+    "This works by site name, in the device's subscription. Turn subscriptions on for %@ first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是在设备的订阅中按网站名称实现的。请先为 %@ 开启订阅。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

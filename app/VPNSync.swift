@@ -1177,6 +1177,7 @@ struct DeviceRow: View {
                     LimitMenuItems(m: m, server: m.server, name: device.name)
                     Button("Speed Cap…") { m.open(.cap, device.name) }
                     Button("Internet Hours…") { m.open(.hours, device.name) }
+                    Button("Choose Sites…") { m.open(.sites, device.name) }
                     Divider()
                     Button("Last 24 Hours…") { m.reportTarget = ReportTarget(server: m.server, device: device.name) }
                     Button("Show in Finder") {

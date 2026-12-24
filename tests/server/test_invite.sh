@@ -80,6 +80,14 @@ ok "a day by default" "$(vpn-sub invites | awk -F'\t' -v now="$(date +%s)" '{pri
 ok "only root and the file server read it" "$(stat -c '%a %U %G' $W/pages "$W/pages/$(hash "$u").json" $W/opened | paste -sd,)" "2750 root vpnsync-sub,640 root vpnsync-sub,700 vpnsync-sub vpnsync-sub"
 ok "its token is in no file" "$(grep -rlF -e "${u##*/}" /etc /var/lib /var/log /root /run /tmp 2>/dev/null)" ""
 sub=$(vpn-sub link full)
+# which sites use the VPN, for each device
+rules() { web -A clash-verge "$(at "$sub")" | python3 -c 'import json, sys; r = json.load(sys.stdin)["rules"]; print(r[2], r[-1])'; }
+was=$(rules); ok "sites: as for the whole server at first" "$(vpn-sub sites full | grep -v SITEGROUP | paste -sd' ')" "SITES	but	server SITE	@cn"
+vpn-sub sites full only @ai x.com > /run/o 2>&1; ok "  its own choice" "$?,$(grep -v SITEGROUP /run/o | paste -sd' '),$(rules)" "0,SITES	only	device SITE	@ai SITE	x.com,DOMAIN-SUFFIX,x.com,VPN MATCH,DIRECT"
+for a in "full only nope" "full but" "full everything x.com" "full maybe" "full only x.com;id"; do vpn-sub sites $a >/dev/null 2>&1; ok "  refuses [$a]" "$?,$(rules)" "64,DOMAIN-SUFFIX,x.com,VPN MATCH,DIRECT"; done
+vpn-sub sites nobody >/dev/null 2>&1; ok "  and a device that isn't there" "$?" 66
+ok "  only root reads it" "$(stat -c %a /etc/vpn-sync/sub/sites /etc/vpn-sync/sub/sites/full | paste -sd,)" 700,600
+vpn-sub sites full server > /run/o; ok "  as the server has it again" "$(head -1 /run/o),$(ls /etc/vpn-sync/sub/sites),$(rules)" "SITES	but	server,,$was"
 ok "no secret was an argument of anything" "$(grep -cE -e "${u##*/}|${sub##*/}|wgkey|ovkey|vless://" /run/argv),$(grep -q subinvite.py /run/argv && grep -q 'bin/qrencode' /run/argv && echo some)" "0,some"
 A=$(at "$u")
 for _ in 1 2 3; do code "$A" >/dev/null; done; ok "looking at it" "$(code "$A"),$(web "$A" | grep -c 'method="post"'),$(ls -A $W/opened | wc -l)" 200,1,0
