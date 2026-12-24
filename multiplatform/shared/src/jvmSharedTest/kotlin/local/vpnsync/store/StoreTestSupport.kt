@@ -92,6 +92,8 @@ class FakeConnector : Connector {
     var before: (String) -> Unit = {}
     /** An answer that depends on what came in on stdin; null: the others. */
     var respond: (String, ByteArray?) -> CommandResult? = { _, _ -> null }
+    /** An answer that depends on which server was asked; null: the others. */
+    var respondOn: (FakeConnection, String) -> CommandResult? = { _, _ -> null }
     /** A long command's own stream; null: the connection's. */
     var linesFor: (FakeConnection, String) -> Channel<String>? = { _, _ -> null }
     /** How long a command takes (virtual time). */
@@ -100,6 +102,7 @@ class FakeConnector : Connector {
     fun answer(c: FakeConnection, command: String, stdin: ByteArray? = null): CommandResult {
         before(command)
         respond(command, stdin)?.let { return it }
+        respondOn(c, command)?.let { return it }
         for ((k, v) in answers) if (command.contains(k)) return v
         return ok("")
     }

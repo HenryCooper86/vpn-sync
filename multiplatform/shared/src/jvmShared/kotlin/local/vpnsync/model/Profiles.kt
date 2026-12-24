@@ -36,7 +36,7 @@ object Profiles {
             if (url.canonicalFile.parentFile != dir.canonicalFile) continue
             url.writeBytes(data)
             ownerOnly(url, "rw-------")
-            out.add(ProfileFile(url, addon))
+            out.add(ProfileFile(url, addon, stronger = addon != null && ServerDisguise.isStronger(data.decodeToString())))
         }
         return ProfileFile.sorted(out)
     }

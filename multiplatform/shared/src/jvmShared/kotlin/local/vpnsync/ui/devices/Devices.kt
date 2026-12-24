@@ -218,6 +218,10 @@ private fun DeviceListRow(
                 DropdownMenuItem(text = { Text(tr("Resume Internet")) }, leadingIcon = { LucideIcon("play", size = 18.dp) },
                     onClick = { menu = false; store.launchWork { live.setPaused(d.name, false) } })
             }
+            DropdownMenuItem(text = { Text(tr("Choose Sites…")) }, leadingIcon = { LucideIcon("globe", size = 18.dp) },
+                onClick = { menu = false; openSites(sheets, store, server, d.name, live) })
+            DropdownMenuItem(text = { Text(tr("Two Servers in a Row…")) }, leadingIcon = { LucideIcon("server.rack", size = 18.dp) },
+                onClick = { menu = false; openTwoServers(sheets, store, server, d.name, live) })
             HorizontalDivider()
             DropdownMenuItem(text = { Text(tr("Remove %@…", d.name), color = palette.danger) }, leadingIcon = { LucideIcon("trash", size = 18.dp, tint = palette.danger) },
                 onClick = { menu = false; onRemove() })

@@ -215,6 +215,7 @@ internal class HomeModel(val sheets: Sheets, val store: Store, val server: Strin
 }
 
 internal fun openHome(sheets: Sheets, store: Store, server: String, care: ServerCare, live: ServerLive?) {
+    care.forgetSaid()
     val m = HomeModel(sheets, store, server, care, live)
     sheets.show(tr("Reach Home"), onClose = { m.clear() }) { HomeContent(m) }
 }
@@ -245,6 +246,8 @@ internal fun HomeContent(m: HomeModel) {
             h.state == ServerHome.State.off || h.state == ServerHome.State.waiting -> SetUpHome(m, h)
             else -> Connected(m, h)
         }
+        // what became of its port in the provider's firewall
+        care.homeSaid?.let { Box(Modifier.padding(horizontal = 6.dp)) { Footnote(it) } }
     }
 }
 

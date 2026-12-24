@@ -51,6 +51,8 @@ internal fun DeviceRulesSection(store: Store, server: String, device: String, li
         row { NavRow("person", tr("Person"), u?.person?.get(device) ?: none) { openRule(sheets, store, server, device, live, DeviceRule.person) } }
         row { NavRow("speedometer", tr("Speed cap"), u?.caps?.get(device)?.summary ?: none) { openRule(sheets, store, server, device, live, DeviceRule.cap) } }
         row { NavRow("clock", tr("Internet hours"), u?.hours?.get(device)?.summary ?: none) { openRule(sheets, store, server, device, live, DeviceRule.hours) } }
+        row { NavRow("globe", tr("Choose Sites"), null) { openSites(sheets, store, server, device, live) } }
+        row { NavRow("server.rack", tr("Two Servers in a Row"), null) { openTwoServers(sheets, store, server, device, live) } }
     }
 }
 

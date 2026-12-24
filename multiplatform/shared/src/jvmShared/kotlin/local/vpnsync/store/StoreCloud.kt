@@ -279,16 +279,19 @@ private suspend fun Store.reopenPorts(name: String, c: CloudServer): List<String
     return notes
 }
 
+/** Opens or closes the second SSH port in the provider's firewall (ServerExtras.swift), as [portFirewall] does. */
+suspend fun Store.sshFirewall(name: String, port: Int, open: Boolean): String? = portFirewall(name, ServerPort("ssh2", "tcp", port), open)
+
 /**
- * Opens or closes the second SSH port in the provider's firewall, like the VPN ports (ServerExtras.swift). Returns what
- * happened, or null when there was nothing to do.
+ * Opens or closes one port of the server in the provider's firewall, like the VPN ports: the second SSH port, the
+ * stronger disguise's, Reach Home's. Returns what happened, or null when there was nothing to do.
  */
-suspend fun Store.sshFirewall(name: String, port: Int, open: Boolean): String? = withContext(main) {
+suspend fun Store.portFirewall(name: String, p: ServerPort, open: Boolean): String? = withContext(main) {
     if (demo || server(name) == null) return@withContext null
-    val manual = tr("Open TCP %@ in the server's cloud firewall too, if it has one.", port.toString())
+    val what = "${p.proto.uppercase()} ${p.port}"
+    val manual = tr("Open %@ in the server's cloud firewall too, if it has one.", what)
     val c = cloud(name) ?: return@withContext if (open) manual else null
     val label = c.provider.label
-    val p = ServerPort("ssh2", "tcp", port)
     try {
         val fws = withContext(io) { c.firewalls() }
         if (open) {
@@ -298,21 +301,21 @@ suspend fun Store.sshFirewall(name: String, port: Int, open: Boolean): String? =
                 is FirewallPlan.Opening.Restricted -> return@withContext narrowedNote(c.provider, o.firewall, p)
                 is FirewallPlan.Opening.Into -> {
                     withContext(io) { c.open(FirewallPlan.newRule(p, c.provider, fws, o.firewall), o.firewall, FirewallPlan.note(p.vpn)) }
-                    return@withContext tr("TCP %@ is open in the %@ firewall.", port.toString(), label)
+                    return@withContext tr("%@ is open in the %@ firewall.", what, label)
                 }
             }
         }
         if (c.provider == CloudProvider.digitalocean) {
-            return@withContext tr("The DigitalOcean firewall is left as it is: close TCP %@ in it yourself if you want to.", port.toString())
+            return@withContext tr("The DigitalOcean firewall is left as it is: close %@ in it yourself if you want to.", what)
         }
         val mine = FirewallPlan.closable(p, c.provider, fws)
         if (mine.isEmpty()) return@withContext sharedRule(p, c.provider, fws)?.let { sharedFirewallNote(c.provider, it) }
         for (m in mine) withContext(io) { c.close(m.rule, m.firewall) }
-        tr("TCP %@ is closed in the %@ firewall.", port.toString(), label)
+        tr("%@ is closed in the %@ firewall.", what, label)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        if (open) tr("Couldn't open TCP %@ in the %@ firewall: %@", port.toString(), label, said(e))
-        else tr("Couldn't close TCP %@ in the %@ firewall: %@", port.toString(), label, said(e))
+        if (open) tr("Couldn't open %@ in the %@ firewall: %@", what, label, said(e))
+        else tr("Couldn't close %@ in the %@ firewall: %@", what, label, said(e))
     }
 }

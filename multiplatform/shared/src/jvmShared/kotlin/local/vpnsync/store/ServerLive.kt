@@ -365,7 +365,7 @@ class ServerLive internal constructor(val name: String, private val store: Store
                 if (probeKeys == null) probeKeys = try { ProbeKeys.parse(store.tool(name, "/usr/local/sbin/vpn-probe-info iphone", timeout = 30)) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                 val host = reachHost() ?: return@withContext
                 val list = ports.ifEmpty { cachedPorts(prefs, name) }
-                    .filterNot { it.vpn == "ssh2" || (it.vpn == "ssh" && store.server(name)?.jump != null) }
+                    .filterNot { it.vpn == "ssh2" || it.silent || (it.vpn == "ssh" && store.server(name)?.jump != null) }
                 if (list.isEmpty() || store.locked) return@withContext
                 val keys = probeKeys
                 r = withContext(store.io) { store.probe(host, list, keys) }

@@ -33,6 +33,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import local.vpnsync.model.ServerDisguise
 import local.vpnsync.model.SetupLink
 import local.vpnsync.tr
 import local.vpnsync.ui.Sheets
@@ -79,7 +80,11 @@ private fun isAmnezia(text: String) = Regex("""(?m)^Jc\s*=""").containsMatchIn(t
 
 /** What to scan it with. */
 internal fun qrHeadline(text: String): String = when {
-    text.startsWith("[Interface]") -> if (isAmnezia(text)) tr("Scan with the AmneziaWG app") else tr("Scan with the WireGuard app")
+    text.startsWith("[Interface]") -> when {
+        ServerDisguise.isStronger(text) -> tr("Scan with %@ or later", ServerDisguise.app)
+        isAmnezia(text) -> tr("Scan with the AmneziaWG app")
+        else -> tr("Scan with the WireGuard app")
+    }
     SetupLink.address(text) != null -> tr("Scan with the device's camera")
     text.startsWith("https://") -> tr("Scan to add the subscription")
     else -> tr("Scan with Shadowrocket, Streisand or V2Box")

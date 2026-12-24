@@ -309,6 +309,35 @@ object DemoData {
         "https://${server(server)?.ip ?: "198.51.100.1"}:8446/p/" +
             (device + "-setup-demo-demo-demo-demo-demo-demo-demo-demo-demo").filter { it.isLetterOrDigit() || it == '-' }.take(43)
 
+    /**
+     * What vpn-addon strong status says: these devices use the stronger disguise. The first of the sample's own is there
+     * with it, every other one waits for its new profile.
+     */
+    fun disguise(server: String, stronger: List<String>, at: Instant = Instant.now()): List<String> {
+        val now = at.epochSecond
+        val all = server(server)?.devices.orEmpty()
+        val first = all.firstOrNull()?.name
+        return listOf("STRONG\t${if (stronger.isEmpty()) "off" else "51831"}") + all.map { d ->
+            val old = if (d.presence > 0) now - (if (d.presence > 4) 20 else 26 * 3600) else 0
+            val on = d.name in stronger
+            "DEVICE\t${d.name}\t${if (on) "stronger" else "standard"}\t$old\t${if (on && d.name == first) now - 30 else 0}\t" +
+                "${if (on) now - (if ("tv" in d.name) 200_000 else 3600) else 0}"
+        }
+    }
+
+    /** What vpn-sub sites says for a choice ("but cn bank.example.com"); without one, the sample's own. */
+    fun sites(choice: String): List<String> {
+        var w = choice.split(" ").filter { it.isNotEmpty() }
+        if (w.isEmpty() || w == listOf("server")) w = listOf("but", "cn", "bank.example.com", "work.example.com")
+        val groups = listOf("cn", "streaming", "ai", "social")
+        return listOf("SITES\t${w[0]}\tdevice") + w.drop(1).map { "SITE\t" + (if (it in groups) "@" else "") + it } + listOf(
+            "SITEGROUP\tcn\tcn baidu.com bilibili.com jd.com qq.com taobao.com weibo.com zhihu.com",
+            "SITEGROUP\tstreaming\tnetflix.com youtube.com disneyplus.com spotify.com twitch.tv",
+            "SITEGROUP\tai\tchatgpt.com openai.com claude.ai gemini.google.com perplexity.ai",
+            "SITEGROUP\tsocial\tinstagram.com x.com facebook.com whatsapp.com reddit.com tiktok.com",
+        )
+    }
+
     /** vpn-sub's answers: subscriptions are on, and every device has an address. */
     fun subscription(what: String, device: String, server: String): List<String> {
         val ip = server(server)?.ip ?: "198.51.100.1"

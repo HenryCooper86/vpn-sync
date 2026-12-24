@@ -65,6 +65,9 @@ struct TwoServersSheet: View {
         .padding(24).frame(maxWidth: .infinity, minHeight: 300).glassPanel(16)
     }
 
+    /// On, and nothing gets through as it is, or nobody can say.
+    private var stuck: Bool { isOn && (way?.broken == true || way?.state == .unknown) }
+
     @ViewBuilder private var choices: some View {
         HStack(spacing: 10) {
             picker("In through", $entry, m.servers)
@@ -72,13 +75,13 @@ struct TwoServersSheet: View {
         }
         .onChange(of: entry) { _, now in if exit == now || exit.isEmpty { exit = TwoServers.suggested(now, among: m.servers, country: Self.country) ?? "" } }
         HStack(alignment: .top, spacing: 0) {
-            RouteStop(m.deviceKind(device, server: server).icon, m.deviceTitle(device, server: server), "WireGuard", true, width: 118)
-            RouteLine(on: true)
-            RouteStop("server", entry, String(localized: "the way in"), true, width: 104)
-            RouteLine(on: true)
-            RouteStop("server", exit, String(localized: "the way out"), true, width: 104)
-            RouteLine(on: true)
-            RouteStop("globe", String(localized: "Websites"), String(localized: "see \(exit)"), true, width: 104)
+            RouteStop(m.deviceKind(device, server: server).icon, m.deviceTitle(device, server: server), "WireGuard", isOn, width: 118, broken: stuck)
+            RouteLine(on: isOn, broken: stuck)
+            RouteStop("server", entry, String(localized: "the way in"), isOn, width: 104, broken: stuck)
+            RouteLine(on: isOn, broken: stuck)
+            RouteStop("server", exit, String(localized: "the way out"), isOn, width: 104, broken: stuck)
+            RouteLine(on: isOn, broken: stuck)
+            RouteStop("globe", String(localized: "Websites"), String(localized: "see \(exit)"), isOn, width: 104, broken: stuck)
         }
         .padding(.horizontal, 8).padding(.vertical, 17).glassPanel(16)
         if let near {

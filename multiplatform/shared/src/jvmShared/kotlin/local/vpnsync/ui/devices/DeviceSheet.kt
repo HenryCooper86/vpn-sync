@@ -28,6 +28,7 @@ import local.vpnsync.model.AutoConnect
 import local.vpnsync.model.DeviceUsage
 import local.vpnsync.model.ProfileFile
 import local.vpnsync.model.Profiles
+import local.vpnsync.model.ServerDisguise
 import local.vpnsync.model.clauseSep
 import local.vpnsync.model.clientPlatformName
 import local.vpnsync.model.formatBytes
@@ -306,7 +307,10 @@ private fun ProfilesSection(m: DeviceSheetModel) {
             val addon = f.addon
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 LucideIcon(f.symbol, size = 20.dp, tint = MaterialTheme.colorScheme.primary)
-                Text(f.label, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(f.label, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (f.stronger) Text(tr("Needs %@ or later", ServerDisguise.app), fontSize = 12.sp, lineHeight = 16.sp, color = palette.warning)
+                }
                 // (read when tapped, not on every redraw: the files hold the keys)
                 if (ext == "conf") {
                     IconAction("qrcode", if (addon != null) tr("Show %@ QR code", portLabel(addon)) else tr("Show WireGuard QR code")) {

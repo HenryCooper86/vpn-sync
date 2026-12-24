@@ -272,7 +272,7 @@ internal fun CheckCard(live: ServerLive, onCheck: () -> Unit, onUpdateProfiles: 
 /** What the server listens on: the ports its cloud firewall has to allow, with a dot for each VPN that answers from here. */
 @Composable
 internal fun PortsCard(store: Store, name: String, live: ServerLive, extras: ServerExtras, busy: MutableState<String?>) {
-    val vpns = (listOf("openvpn", "wireguard", "reality") + live.addons.map { it.id } + listOf("ssh", "ssh2")).filter { live.ports.text(it) != null }
+    val vpns = (listOf("openvpn", "wireguard", "reality") + live.addons.map { it.id } + listOf("home", "relay", "ssh", "ssh2")).filter { live.ports.text(it) != null }
     if (vpns.isEmpty()) return
     var menu by remember { mutableStateOf(false) }
     val sheets = local.vpnsync.ui.LocalSheets.current

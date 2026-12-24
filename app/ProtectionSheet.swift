@@ -156,14 +156,14 @@ private struct RouteCard: View {
 /// One stop of a route picture: what it is, its name, and a word on what it does there. Green when the way works.
 struct RouteStop: View {
     @Environment(\.theme) private var t
-    let icon: String, name: String, what: String, on: Bool, width: CGFloat
-    init(_ icon: String, _ name: String, _ what: String, _ on: Bool, width: CGFloat = 130) { self.icon = icon; self.name = name; self.what = what; self.on = on; self.width = width }
+    let icon: String, name: String, what: String, on: Bool, width: CGFloat, broken: Bool
+    init(_ icon: String, _ name: String, _ what: String, _ on: Bool, width: CGFloat = 130, broken: Bool = false) { self.broken = broken; self.icon = icon; self.name = name; self.what = what; self.on = on; self.width = width }
     var body: some View {
         VStack(spacing: 3) {
             LucideIcon(icon, size: 21)
                 .frame(width: 56, height: 56)
                 .background(t.track, in: Circle())
-                .overlay(Circle().strokeBorder(on ? Color(hex: 0x1BAF7A) : t.rim, lineWidth: 2))
+                .overlay(Circle().strokeBorder(broken ? .orange : on ? Color(hex: 0x1BAF7A) : t.rim, lineWidth: 2))
                 .padding(.bottom, 5)
             Text(verbatim: name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
             Text(verbatim: what).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
@@ -175,7 +175,8 @@ struct RouteStop: View {
 struct RouteLine: View {
     @Environment(\.theme) private var t
     let on: Bool
+    var broken = false
     var body: some View {
-        Capsule().fill(on ? AnyShapeStyle(Color(hex: 0x1BAF7A)) : AnyShapeStyle(t.rim)).frame(height: 2.5).frame(maxWidth: .infinity).padding(.top, 27)
+        Capsule().fill(broken ? AnyShapeStyle(Color.orange) : on ? AnyShapeStyle(Color(hex: 0x1BAF7A)) : AnyShapeStyle(t.rim)).frame(height: 2.5).frame(maxWidth: .infinity).padding(.top, 27)
     }
 }

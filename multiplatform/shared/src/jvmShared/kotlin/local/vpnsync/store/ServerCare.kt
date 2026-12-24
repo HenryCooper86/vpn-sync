@@ -26,6 +26,9 @@ import local.vpnsync.model.SecurityAudit
 import local.vpnsync.model.ServerAlerts
 import local.vpnsync.model.ServerGuard
 import local.vpnsync.model.ServerHome
+import local.vpnsync.model.shellQuoted
+import local.vpnsync.model.ServerPort
+import local.vpnsync.model.ServerDisguise
 import local.vpnsync.model.ServerPrivacy
 import local.vpnsync.model.StoreError
 import local.vpnsync.model.answerLost
@@ -135,6 +138,25 @@ class ServerCare {
 
     // MARK: Reach Home
 
+    /** What became of home's port in the provider's firewall, after it was set up or turned off. */
+    var homeSaid: String? by mutableStateOf(null); private set
+
+    /** Home's UDP port as the server lists it now (vpn-status); null when it can't be told. */
+    private suspend fun homePort(server: String, store: Store): Int? = try {
+        ServerPort.parse(store.tool(server, "/usr/local/sbin/vpn-status", timeout = 30)).firstOrNull { it.vpn == "home" }?.port
+    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+
+    /** Home calls a port of its own, which the provider's firewall has to let in. */
+    private suspend fun openHomePort(server: String, store: Store) {
+        if (store.demo) return
+        val port = homePort(server, store)
+        homeSaid = if (port != null) store.portFirewall(server, ServerPort("home", "udp", port), open = true)
+        else tr("Allow Reach Home's UDP port in the server's cloud firewall, if it has one. The Ports card shows which one.")
+    }
+
+    /** What was said about a firewall belongs to the change just made: gone when a sheet is opened again. */
+    fun forgetSaid() { homeSaid = null; disguiseSaid = null; disguiseFailed = null }
+
     suspend fun loadHome(server: String, store: Store): Unit = withContext(store.main) {
         if (homeBusy != null) return@withContext
         homeNote = null; homeNeedsTools = false; homeFailed = null
@@ -169,10 +191,11 @@ class ServerCare {
     suspend fun setUpHome(way: ServerHome.Way, network: String, server: String, store: Store): String? = withContext(store.main) {
         val words = ServerHome.setUpWords(way, network)
         if (words == null || homeBusy != null) return@withContext null
-        homeBusy = "setup"; homeFailed = null; homeChanges++
+        homeBusy = "setup"; homeFailed = null; homeSaid = null; homeChanges++
         try {
             val (now, out) = askHome(server, store, words, 300)          // (the first time packages may be installed)
             home = now
+            openHomePort(server, store)
             ServerHome.code(out).ifEmpty { null }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             // with its answer lost, it may be done all the same: the server has the command then
@@ -181,6 +204,7 @@ class ServerCare {
                 val now = try { askHome(server, store, listOf("status"), 30).first } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
                 if (now != null) home = now
                 if (now?.way == way && now.state != ServerHome.State.off) {
+                    openHomePort(server, store)
                     val code = homeCode(server, store)
                     if (code != null) return@withContext code
                 }
@@ -200,9 +224,12 @@ class ServerCare {
     ): Unit = withContext(store.main) {
         val was = home
         if (was == null || words == null || homeBusy != null) return@withContext
-        homeBusy = what; homeFailed = null; homeChanges++
+        homeBusy = what; homeFailed = null; homeSaid = null; homeChanges++
         home = at(was)
+        // (off takes the port off the list: it's read first, to close it afterwards)
+        var port: Int? = null
         try {
+            if (what == "off" && !store.demo) port = homePort(server, store)
             home = askHome(server, store, words, timeout).first
         } catch (e: CancellationException) {
             home = was
@@ -212,7 +239,14 @@ class ServerCare {
             val now = try { askHome(server, store, listOf("status"), 30).first } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
             home = now ?: was
             if (!(answerLost(e) && now != null && done(now))) homeFailed = said(e)
-        } finally { homeBusy = null }
+        } finally {
+            try {
+                val closed = port
+                if (closed != null && homeFailed == null && home?.state == ServerHome.State.off) {
+                    homeSaid = store.portFirewall(server, ServerPort("home", "udp", closed), open = false)
+                }
+            } finally { homeBusy = null }
+        }
     }
 
     /** The server's state, and all it said (which has home's key in it after "setup" and "code"). */
@@ -225,6 +259,72 @@ class ServerCare {
         )
         val h = ServerHome.parse(r.text) ?: throw StoreError.Failed(tr("The server's answer couldn't be read."))
         return Pair(h, r.text)
+    }
+
+    // MARK: AmneziaWG's stronger disguise
+
+    var disguise: ServerDisguise? by mutableStateOf(null); private set
+    /** The server couldn't be read; [disguiseMissing]: it has no AmneziaWG. */
+    var disguiseNote: String? by mutableStateOf(null); private set
+    var disguiseMissing by mutableStateOf(false); private set
+    var disguiseNeedsTools by mutableStateOf(false); private set
+    /** The device that's changing. */
+    var disguiseBusy: String? by mutableStateOf(null); internal set
+    var disguiseFailed: String? by mutableStateOf(null); private set
+    /** What became of its port in the provider's firewall, after a change that brought or took it. */
+    var disguiseSaid: String? by mutableStateOf(null); private set
+    private var disguiseChanges = 0
+
+    private suspend fun askDisguise(server: String, store: Store, args: String, timeout: Int): ServerDisguise {
+        val out = store.newTool(server, "vpn-addon", "strong", args, timeout = timeout)
+        return ServerDisguise.parse(out) ?: throw StoreError.Failed(tr("The server's answer couldn't be read."))
+    }
+
+    suspend fun loadDisguise(server: String, store: Store): Unit = withContext(store.main) {
+        if (disguiseBusy != null) return@withContext
+        val seen = disguiseChanges          // (something changed while this was read: what was read is from before)
+        try {
+            val now = askDisguise(server, store, "status", 30)
+            if (seen != disguiseChanges || disguiseBusy != null) return@withContext
+            disguise = now; disguiseNote = null; disguiseMissing = false; disguiseNeedsTools = false
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            if (seen != disguiseChanges) return@withContext
+            // (what's there stays; the next look may work)
+            val why = said(e)
+            disguiseMissing = ServerDisguise.missing(why)
+            disguiseNeedsTools = why == toolsTooOld(server)
+            if (disguiseMissing || disguiseNeedsTools) disguise = null
+            disguiseNote = if (disguiseMissing) tr("This is part of AmneziaWG, WireGuard that's harder to recognise. Install it on %@ first.", server) else why
+        }
+    }
+
+    suspend fun changeDisguise(device: String, stronger: Boolean, server: String, store: Store): Unit = withContext(store.main) {
+        val was = disguise ?: return@withContext
+        if (disguiseBusy != null) return@withContext
+        disguiseBusy = device; disguiseFailed = null; disguiseSaid = null; disguiseChanges++
+        try {
+            try {
+                disguise = askDisguise(server, store, (if (stronger) "use " else "not ") + shellQuoted(device), 300)
+                disguiseNote = null
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                disguiseFailed = said(e)
+                // (with its answer lost it may be done all the same: what is, is read again)
+                if (answerLost(e)) store.waitForTools(server, 120)
+                val now = try { askDisguise(server, store, "status", 30) } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
+                if (now != null) {
+                    disguise = now
+                    if (now.devices.firstOrNull { it.name == device }?.stronger == stronger) disguiseFailed = null
+                }
+            }
+            // its port comes and goes with it, in the provider's firewall too
+            val port = disguise?.port
+            if (port != was.port) {
+                disguiseSaid = listOfNotNull(
+                    was.port?.let { store.portFirewall(server, ServerPort("amneziawg", "udp", it), open = false) },
+                    port?.let { store.portFirewall(server, ServerPort("amneziawg", "udp", it), open = true) },
+                ).joinToString(" ").ifEmpty { null }
+            }
+        } finally { disguiseBusy = null }
     }
 
     // MARK: security audit

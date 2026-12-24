@@ -27,16 +27,54 @@ object DemoAnswers {
     /** Reach Home: how it is (on, off, waiting, mac), nas, printer, camera (on or off), who (apart with |), the three names. */
     private val home = mutableMapOf<String, MutableList<String>>()
 
+    /** The devices on AmneziaWG's stronger disguise, by server. */
+    private val disguises = mutableMapOf<String, List<String>>()
+    private fun stronger(server: String): List<String> = disguises[server] ?: DemoData.server(server)?.devices?.take(2)?.map { it.name }.orEmpty()
+    /** The made-up servers have no AmneziaWG (for pictures and tests). */
+    var disguiseMissing = false
+
+    /** Two Servers in a Row: each device's way in and out, and whether it has connected that way. */
+    private val relays = mutableMapOf<String, Triple<String, String, Boolean>>()
+    private fun relaysStart() { relays.clear(); relays["alex-iphone"] = Triple("Tokyo", "Frankfurt", true) }
+
+    /** Choose Sites: each device's choice ("but cn bank.example.com"), by server/device. */
+    private val sites = mutableMapOf<String, String>()
+    /** What every device starts with there: "" the sample's own, "off" subscriptions off, else a choice (for pictures and tests). */
+    var sitesStart = ""
+
+    init { relaysStart() }
+
     /** The server whose tools are made too old for the care that came with 1.12.0 and later (the others answer it). */
     const val oldTools = "Oregon"
     /** The first server's backup, as the server would send it: a tar.gz that starts with its manifest (made up). */
     private const val backup = "H4sICKANImsC/3BsYWluLnRnegDt00EOgjAQQNGuOUUvAJnW0upxCNRAgoUAen4J7nQtRv1vM8nMcvIvVerOcV7UG8nKO7fN1fNcj14ZV1oXgrhtH0qxSovawXVeqklr9afqKVZLbLQV63Njc+OzmJpx6NKizelYlKYwIkXImnjr6qjHdkgxU/gRj7fO6qP9y0v/ByP0v4c29v1AzwAAAAAAAAAAAAAAAF/rDuUHlhsAKAAA"
+
+    private fun relayLines(name: String, words: List<String>, now: Instant): List<String> {
+        fun at(server: String) = DemoData.server(server)?.ip ?: "198.51.100.1"
+        val device = words.getOrNull(1).orEmpty()
+        when (words.firstOrNull()) {
+            "where" -> return listOf("WHERE\t${at(name)}\t51820")
+            "pass" -> { relays[device] = Triple(name, words[2], false); return listOf("PASS\t51900\t${at(name)}") }
+            "unpass" -> relays.remove(device)
+            "status" -> {
+                val out = relays.filterValues { it.first == name }
+                val into = relays.filterValues { it.second == name }
+                return out.values.map { it.second }.distinct().map { "RELAY\t51900\t${at(it)}\t51820\t$it" } +
+                    out.map { "FIRST\t${it.key}\t${it.value.second}" } +
+                    into.map { "SECOND\t${it.key}\t${it.value.first}\t${at(it.value.first)}\t51900\t0\t${if (it.value.third) now.epochSecond - 20 else 0}" }
+            }
+        }
+        return emptyList()
+    }
 
     /** Forgets what was switched on while the app ran (for tests, and for leaving the demo). */
     fun reset() {
         secondPort.clear(); secondPort["Frankfurt"] = SSHPort.usual
         invites.clear(); said.clear(); updated.clear(); secured.clear(); coverSite.clear(); demoFlip = false
         hardened.clear(); alerts.clear(); ddns.clear(); guards.clear(); privacy.clear(); home.clear()
+        sites.clear(); sitesStart = ""
+        disguises.clear(); disguiseMissing = false
+        relaysStart()
     }
 
     /** [now]: the demo's clock (the store's, so a test can fix it). */
@@ -59,6 +97,8 @@ object DemoAnswers {
         val guard = words("vpn-usage guard")
         val switches = words("vpn-privacy")
         val atHome = words("vpn-home")
+        val relay = words("vpn-relay")
+        val strong = words("vpn-addon")?.takeIf { it.firstOrNull() == "strong" }
         if (name == oldTools) {
             val tool = listOf("vpn-audit", "vpn-notify", "vpn-ddns", "vpn-backup", "vpn-usage guard", "vpn-privacy", "vpn-home").firstOrNull { command.contains(it) }
             if (tool != null) return CommandResult(if (tool == "vpn-usage guard") 64 else 127, ByteArray(0),
@@ -79,6 +119,22 @@ object DemoAnswers {
             lines = listOf("apart\t$apart\t$who", "dns\t$dns\t$provider", "logs\t$logs\t${kept[5]}", "internals\t${kept[6]}\t-").map { "PRIVACY\t$it\t-" }
         }
         else if (atHome != null) lines = homeLines(name, atHome, now)
+        else if (relay != null) {
+            if (name == oldTools) return CommandResult(127, ByteArray(0), "bash: vpn-relay: command not found")
+            lines = relayLines(name, relay, now)
+        }
+        else if (strong != null) {
+            // two use the stronger disguise, one of them without its new profile
+            if (name == oldTools) return CommandResult(64, ByteArray(0), "usage: vpn-addon list | status")
+            if (disguiseMissing) return CommandResult(66, ByteArray(0), "vpn-addon: AmneziaWG isn't installed")
+            var on = stronger(name)
+            if (strong.getOrNull(1) == "use" || strong.getOrNull(1) == "not") {
+                val these = strong.drop(2)
+                on = on.filter { it !in these } + (if (strong[1] == "use") these else emptyList())
+                disguises[name] = on
+            }
+            lines = DemoData.disguise(name, on, now)
+        }
         else if (command.contains("vpn-audit")) {
             if (command.contains("--harden")) hardened += name
             val fixed = name in hardened
@@ -133,6 +189,13 @@ object DemoAnswers {
         else if (command.contains("vpn-export-profiles --list")) lines = DemoData.deviceList(name)
         else if (command.contains("vpn-usage report")) lines = DemoData.usage(name, now)
         else if (command.contains("vpn-usage history")) lines = DemoData.history(name, command.substringAfter("vpn-usage history").split(" ").filter { it.isNotEmpty() }.map { it.replace("'", "") }, now)
+        else if (sub?.firstOrNull() == "sites") {
+            if (name == oldTools) return CommandResult(64, ByteArray(0), "usage: vpn-sub status | link NAME | rotate NAME")
+            if (sitesStart == "off") return CommandResult(66, ByteArray(0), "vpn-sub: subscriptions are off")
+            val device = name + "/" + (sub.getOrNull(1) ?: "")
+            if (sub.size > 2) sites[device] = sub.drop(2).joinToString(" ") { it.removePrefix("@") }
+            lines = DemoData.sites(sites[device] ?: sitesStart)
+        }
         else if (sub != null) {
             val f = sub
             val device = f.getOrNull(1) ?: ""
@@ -258,6 +321,8 @@ object DemoAnswers {
         val wg = DemoData.profiles(device, server).firstOrNull { it.file.endsWith(".conf") } ?: return emptyList()
         val text = wg.text.replace("10.7.0.", "10.66.0.").replace(":443", ":51821")
             .replace("[Peer]", "Jc = 5\nJmin = 50\nJmax = 120\nS1 = 71\nS2 = 33\nH1 = 1148210391\nH2 = 730229114\nH3 = 1893221077\nH4 = 402117663\n\n[Peer]")
-        return listOf(DemoData.ProfileText("Links/amneziawg/$device.conf", text))
+        // (the stronger disguise has a few settings more)
+        return listOf(DemoData.ProfileText("Links/amneziawg/$device.conf",
+            if (device in stronger(server)) text.replace("H1 = ", "S3 = 24\nS4 = 12\nH1 = ") else text))
     }
 }
