@@ -19,6 +19,9 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         demo()
         care()
         reachHome()
+        chooseSites()
+        disguise()
+        twoServers()
         backupFile()
         print(failed == 0 ? "all passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
     }
@@ -511,6 +514,93 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("home: a router", [ServerHome.parse(router)?.way?.rawValue ?? "", String(ServerHome.code(router).prefix(11))], ["router", "[Interface]"])
         check("home: not on the other server", ServerHome.parse(run(.status, "Frankfurt"))?.state == .on, true)
         check("home: too old on \(DemoAnswers.oldTools)", DemoAnswers.run(DemoAnswers.oldTools, "/usr/local/sbin/vpn-home status").tooOld("vpn-home", "status"), true)
+        DemoAnswers.reset()
+    }
+
+    // MARK: Choose Sites (what's asked of vpn-sub, and the sample's answers)
+
+    @MainActor static func chooseSites() {
+        check("sites: asking", sitesArguments("alex-iphone"), "'alex-iphone'")
+        var choice = ServerSites(); choice.mode = .only; choice.groups = [.ai, .cn]; choice.own = ["bank.example.com"]
+        check("sites: choosing", sitesArguments("alex-iphone", choice), "'alex-iphone' 'only' '@cn' '@ai' 'bank.example.com'")
+        check("sites: a name stays one word", sitesArguments("a'; reboot"), "'a'\\''; reboot'")
+
+        DemoAnswers.reset()
+        func run(_ args: String, _ server: String = "Tokyo") -> CommandResult { DemoAnswers.run(server, "/usr/local/sbin/vpn-sub sites " + args) }
+        let first = ServerSites.parse(run(sitesArguments("alex-iphone")).text)!
+        check("sites: the sample's choice", [first.mode.rawValue] + first.groups.map(\.rawValue) + first.own, ["but", "cn", "bank.example.com", "work.example.com"])
+        let saved = ServerSites.parse(run(sitesArguments("alex-iphone", choice)).text)!
+        check("sites: saved, and remembered", saved.same(as: choice) && ServerSites.parse(run(sitesArguments("alex-iphone")).text)!.same(as: choice), true)
+        check("sites: not for another device", ServerSites.parse(run(sitesArguments("guest")).text)?.mode == .but, true)
+        choice.mode = .everything
+        check("sites: everything", ServerSites.parse(run(sitesArguments("alex-iphone", choice)).text)?.mode == .everything, true)
+        let old = run(sitesArguments("alex-iphone"), DemoAnswers.oldTools)
+        check("sites: too old on \(DemoAnswers.oldTools)", old.code != 0 && old.tooOld("vpn-sub", "sites"), true)
+        DemoAnswers.reset()
+    }
+
+    // MARK: Stronger Disguise (what's asked of vpn-addon, and the sample's answers)
+
+    @MainActor static func disguise() {
+        check("disguise: changing", [DisguiseCommand.change("tv", stronger: true), DisguiseCommand.change("a'; reboot", stronger: false)], ["use 'tv'", "not 'a'\\''; reboot'"])
+        check("disguise: its port", [DisguiseCommand.port("STRONG\t51831\n"), DisguiseCommand.port("STRONG\toff\n"), DisguiseCommand.port("")], [51831, nil, nil])
+
+        DemoAnswers.reset()
+        func run(_ args: String, _ server: String = "Tokyo") -> CommandResult { DemoAnswers.run(server, "/usr/local/sbin/vpn-addon strong " + args) }
+        let first = ServerDisguise.parse(run("status").text)!
+        check("disguise: the sample's two", [first.stronger, first.pending.count], [2, 1])
+        check("disguise: one more", ServerDisguise.parse(run(DisguiseCommand.change("guest", stronger: true)).text)?.stronger, 3)
+        check("disguise: its profile is the stronger one", DemoAnswers.profiles("guest", server: "Tokyo").map { ServerDisguise.isStronger(profile: $0.text) }, [true])
+        _ = run(DisguiseCommand.change("guest", stronger: false))
+        check("disguise: and back, remembered", ServerDisguise.parse(run("status").text)?.stronger, 2)
+        check("disguise: with the standard profile again", DemoAnswers.profiles("guest", server: "Tokyo").map { ServerDisguise.isStronger(profile: $0.text) }, [false])
+        // the ports that follow a change in the provider's firewall
+        func steps(_ s: [PortStep]) -> [String] { s.map { "\($0.open ? "open" : "close") \($0.port)" } }
+        check("ports: the stronger one's comes and goes", [steps(PortStep.moved(was: nil, now: 51831)), steps(PortStep.moved(was: 51831, now: nil)), steps(PortStep.moved(was: 51831, now: 51831)), steps(PortStep.moved(was: 51831, now: 51832))],
+              [["open 51831"], ["close 51831"], [], ["close 51831", "open 51832"]])
+        let status = "PORT\topenvpn\ttcp\t443\nPORT\trelay\tudp\t51900\nPORT\thome\tudp\t51822\n"
+        check("ports: home's", [PortStep.homePort(status), PortStep.homePort("PORT\twireguard\tudp\t51820\n")], [51822, nil])
+        check("ports: setting home up opens it", [steps(PortStep.home(.setupLinux, off: false, port: 51822)), steps(PortStep.home(.setupRouter(network: "192.168.1.0/24"), off: false, port: 51822)), steps(PortStep.home(.setupLinux, off: true, port: 51822))],
+              [["open 51822"], ["open 51822"], []])
+        check("ports: turning it off closes it", [steps(PortStep.home(.off, off: true, port: 51822)), steps(PortStep.home(.off, off: false, port: 51822)), steps(PortStep.home(.off, off: true, port: nil)), steps(PortStep.home(.scan, off: false, port: 51822))],
+              [["close 51822"], [], [], []])
+        check("ports: which changes move one", [HomeCommand.setupLinux, .off, .scan, .status].map(\.movesPort), [true, true, false, false])
+
+        let old = run("status", DemoAnswers.oldTools)
+        check("disguise: too old on \(DemoAnswers.oldTools)", old.tooOld("vpn-addon", "strong"), true)
+        DemoAnswers.reset()
+    }
+
+    // MARK: Two Servers in a Row (what's asked of vpn-relay, its ports, and the sample's answers)
+
+    @MainActor static func twoServers() {
+        check("two: passing on", TwoCommand.pass("phone", exit: "Frankfurt", host: "198.51.100.77", port: 51820), "'phone' 'Frankfurt' '198.51.100.77' 51820")
+        check("two: quoted", TwoCommand.via("a'; reboot", entry: "$(id)", address: "x y", port: 1), "'a'\\''; reboot' '$(id)' 'x y' 1")
+        check("two: where it is", [TwoCommand.place("WHERE\t198.51.100.77\t51820\n")?.host, TwoCommand.place("nothing")?.host], ["198.51.100.77", nil])
+        let passed = TwoCommand.passed("PASS\t51841\t198.51.100.24\nRELAY\t51841\t198.51.100.77\t51820\tFrankfurt\nFIRST\tphone\tFrankfurt\n")
+        check("two: passed on", [passed.map { "\($0.port) \($0.address)" }], ["51841 198.51.100.24"])
+        let status = "RELAY\t51841\ta\t1\tFrankfurt\nRELAY\t51842\tb\t1\tOslo\nFIRST\tphone\tFrankfurt\n"
+        check("two: its ports", TwoCommand.ports(status), [51841, 51842])
+        check("two: gone that way already", [TwoCommand.has(status, "phone", exit: "Frankfurt"), TwoCommand.has(status, "phone", exit: "Oslo"), TwoCommand.has(status, "tv", exit: "Frankfurt")], [true, false, false])
+        func steps(_ s: [PortStep]) -> [String] { s.map { "\($0.open ? "open" : "close") \($0.port)" } }
+        check("two: a new port is opened", [steps(PortStep.passing(51841, before: [], provider: false)), steps(PortStep.passing(51841, before: [51841], provider: false)), steps(PortStep.passing(51841, before: [51841], provider: true))],
+              [["open 51841"], [], ["open 51841"]])
+        check("two: an unused one is closed", [steps(PortStep.unused([51841, 51842], now: [51842])), steps(PortStep.unused([51841], now: [51841]))], [["close 51841"], []])
+
+        DemoAnswers.reset()
+        func run(_ server: String, _ args: String) -> CommandResult { DemoAnswers.run(server, "/usr/local/sbin/vpn-relay " + args) }
+        func read() -> TwoServers {
+            let out = run("Tokyo", "status").text
+            return TwoServers.join(out, server: "Tokyo", exits: Dictionary(uniqueKeysWithValues: TwoServers.exits(out).map { ($0, run($0, "where").text + "\n" + run($0, "status").text) }))
+        }
+        check("two: the sample's phone is connected", read().ways.map { "\($0.device) \($0.exit) \($0.say())" }, ["alex-iphone Frankfurt Connected"])
+        _ = run("Tokyo", "pass " + TwoCommand.pass("ipad", exit: "Frankfurt", host: "198.51.100.77", port: 51820))
+        check("two: passed on, not made there yet", read().way("ipad")?.state, .gone)
+        _ = run("Frankfurt", "via " + TwoCommand.via("ipad", entry: "Tokyo", address: "198.51.100.24", port: 51841))
+        check("two: made, waiting for its profile", [read().way("ipad")?.state.rawValue, read().way("ipad")?.seen == nil ? "new" : "seen"], ["ok", "new"])
+        _ = run("Frankfurt", "unvia 'ipad'"); _ = run("Tokyo", "unpass 'ipad'")
+        check("two: and back", read().ways.map(\.device), ["alex-iphone"])
+        check("two: too old on \(DemoAnswers.oldTools)", run(DemoAnswers.oldTools, "status").tooOld("vpn-relay", "status"), true)
         DemoAnswers.reset()
     }
 

@@ -25,7 +25,7 @@ enum Profiles {
             guard !file.isEmpty else { continue }
             let url = dir.appendingPathComponent(file)
             try data.write(to: url, options: [.atomic, .completeFileProtection])
-            out.append(ProfileFile(url: url, addon: addon))
+            out.append(ProfileFile(url: url, addon: addon, stronger: addon != nil && ServerDisguise.isStronger(profile: String(decoding: data, as: UTF8.self))))
         }
         return ProfileFile.sorted(out)
     }

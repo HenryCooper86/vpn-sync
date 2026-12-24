@@ -6,6 +6,8 @@ struct ProfileFile: Identifiable, Hashable {
     let url: URL
     /// the add-on a Links/<add-on>/… file belongs to
     var addon: String? = nil
+    /// An AmneziaWG profile for the stronger disguise, which only newer apps can read.
+    var stronger = false
     var id: URL { url }
     var name: String { url.lastPathComponent }
     /// "WireGuard", "OpenVPN", "Hysteria2 link"…

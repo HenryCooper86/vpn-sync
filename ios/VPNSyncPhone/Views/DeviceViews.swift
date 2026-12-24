@@ -226,6 +226,8 @@ struct DeviceSheet: View {
     @State private var confirmRekey = false
     @State private var lostDevice = false
     @State private var automatic = false
+    @State private var choosingSites = false
+    @State private var twoServers = false
     @State private var rekeying = false
     @State private var problem: String?
     /// Only when that's certain: the keys are still the old ones.
@@ -253,7 +255,7 @@ struct DeviceSheet: View {
                     }
                     connectionSection(n)
                     usageSection(n)
-                    DeviceRulesSection(device: n, live: live, editing: $editing)
+                    DeviceRulesSection(device: n, live: live, editing: $editing) { choosingSites = true } twoServers: { twoServers = true }
                     DeviceReportSection(server: server, name: n, live: live)
                     profilesSection
                     SubscriptionSection(sub: sub, server: server, device: n, qr: $qr)
@@ -281,6 +283,10 @@ struct DeviceSheet: View {
             .navigationTitle(live.title(n))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(rekeying) } }
+            .navigationDestination(isPresented: $choosingSites) { SitesPage(server: server, device: n) }
+            .navigationDestination(isPresented: $twoServers) {
+                TwoServersPage(server: server, device: n, live: live, done: { dismiss() }) { Task { await loadFiles(); await setup.load(n, server: server, store: store) } }
+            }
             .disabled(busy || rekeying)
             .interactiveDismissDisabled(rekeying)
             .overlay { if busy { ProgressView() } }
@@ -305,6 +311,12 @@ struct DeviceSheet: View {
                 #endif
             }
             .task { openRequestedRule() }
+            #if DEBUG
+            .task {   // test hook: -device NAME -chooseSites YES, -twoServers YES
+                if UserDefaults.standard.bool(forKey: "twoServers") { try? await Task.sleep(nanoseconds: 1_500_000_000); twoServers = true }
+                if UserDefaults.standard.bool(forKey: "chooseSites") { try? await Task.sleep(nanoseconds: 1_500_000_000); choosingSites = true }
+            }
+            #endif
             // the files are deleted in the background (they hold private keys)
             .onChange(of: phase == .active && !store.locked) { _, ready in
                 if ready, !rekeying, !loadingFiles, !files.allSatisfy({ FileManager.default.fileExists(atPath: $0.url.path) }) || files.isEmpty { Task { await loadFiles() } }
@@ -374,7 +386,10 @@ struct DeviceSheet: View {
             if let filesError { Text(filesError).foregroundStyle(.red).font(.footnote) }
             ForEach(files) { f in
                 HStack {
-                    Label(f.label, systemImage: f.symbol)
+                    Label {
+                        Text(f.label)
+                        if f.stronger { Text("Needs \(ServerDisguise.app) or later").font(.footnote).foregroundStyle(.orange) }
+                    } icon: { Image(systemName: f.symbol) }
                     Spacer()
                     // (read when tapped, not on every redraw: the files hold the keys)
                     if f.url.pathExtension == "conf" {
@@ -609,7 +624,7 @@ struct QRView: View {
     @State private var before: CGFloat?
     var body: some View {
         VStack(spacing: 20) {
-            Text(text.hasPrefix("[Interface]") ? (isAmnezia ? "Scan with the AmneziaWG app" : "Scan with the WireGuard app")
+            Text(text.hasPrefix("[Interface]") ? (ServerDisguise.isStronger(profile: text) ? "Scan with \(ServerDisguise.app) or later" : isAmnezia ? "Scan with the AmneziaWG app" : "Scan with the WireGuard app")
                  : isSetup ? "Scan with the device's camera"
                  : text.hasPrefix("https://") ? "Scan to add the subscription" : "Scan with Shadowrocket, Streisand or V2Box").font(.headline)
             Text(name).font(.largeTitle.weight(.bold))

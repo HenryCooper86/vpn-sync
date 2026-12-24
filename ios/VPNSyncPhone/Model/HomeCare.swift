@@ -13,6 +13,8 @@ final class HomeCare: ObservableObject {
     @Published private(set) var busy: String?
     /// What the last change said when it didn't work.
     @Published var failed: String?
+    /// What became of home's port in the provider's firewall, after it was set up or turned off.
+    @Published private(set) var said: String?
 
     private var changes = 0
 
@@ -28,6 +30,7 @@ final class HomeCare: ObservableObject {
             guard let h = ServerHome.parse(try await ask(.status, server, store)) else { throw StoreError.failed(String(localized: "The server's answer couldn't be read.")) }
             guard n == changes, busy == nil else { return }
             note = nil
+            if h.state == .on { said = nil }          // (home got through: nothing to open)
             if h != home { withAnimation(.snappy) { home = h } }
             if h.state != .waiting { code = nil }
             else if h.way != .mac, code == nil {
@@ -58,12 +61,26 @@ final class HomeCare: ObservableObject {
         change("who", .who(now), server, store, was: h)
     }
 
+    /// The UDP port home calls, when this change is one that opens or closes it.
+    private func port(for command: HomeCommand, _ server: String, _ store: Store) async -> Int? {
+        switch command {
+        case .setupLinux, .setupRouter, .off: break
+        default: return nil
+        }
+        guard !store.demo, let out = try? await store.tool(server, "/usr/local/sbin/vpn-status", timeout: 30) else { return nil }
+        return PortStep.homePort(out)
+    }
+
     func change(_ what: String, _ command: HomeCommand, _ server: String, _ store: Store, was: ServerHome? = nil) {
         guard busy == nil else { return }
         busy = what; failed = nil; changes += 1
         let before = was ?? home
+        if command.movesPort { said = nil }
         store.change { [self] in
             var why: String?
+            // (its port is gone from the list once it's off: read before)
+            var port: Int?
+            if case .off = command { port = await self.port(for: command, server, store) }
             do {
                 let out = try await ask(command, server, store)
                 guard let h = ServerHome.parse(out) else { throw StoreError.failed(String(localized: "The server's answer couldn't be read.")) }
@@ -78,8 +95,14 @@ final class HomeCare: ObservableObject {
                 // (with its answer lost it may be done all the same: what is, is read again)
                 if answerLost(error) { await store.waitForTools(server, seconds: 120) }
             }
+            if why != nil { busy = nil; await load(server, store); busy = what }
+            // (by what the server says now: a change whose answer was lost may be done all the same)
+            if command.movesPort, let h = home {
+                if h.state != .off { port = await self.port(for: command, server, store) }
+                said = await store.follow(PortStep.home(command, off: h.state == .off, port: port), vpn: "home", server)
+            }
             busy = nil
-            if why != nil { await load(server, store); failed = why }
+            if why != nil { failed = why }
         }
     }
 }

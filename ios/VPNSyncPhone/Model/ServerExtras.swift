@@ -126,11 +126,16 @@ extension Store {
     /// Opens or closes the second SSH port in the provider's firewall, like the VPN ports. Returns what
     /// happened, or nil when there was nothing to do.
     func sshFirewall(_ name: String, _ port: Int, open: Bool) async -> String? {
+        await portFirewall(name, ServerPort(vpn: "ssh2", proto: "tcp", port: port), open: open)
+    }
+
+    /// The same for any one port of the server, such as the one AmneziaWG's stronger disguise listens on.
+    func portFirewall(_ name: String, _ p: ServerPort, open: Bool) async -> String? {
         guard !demo, server(name) != nil else { return nil }
-        let manual = String(localized: "Open TCP \(String(port)) in the server's cloud firewall too, if it has one.")
+        let what = "\(p.proto.uppercased()) \(String(p.port))"
+        let manual = String(localized: "Open \(what) in the server's cloud firewall too, if it has one.")
         guard let c = cloud(name) else { return open ? manual : nil }
         let label = c.provider.label
-        let p = ServerPort(vpn: "ssh2", proto: "tcp", port: port)
         do {
             let fws = try await c.firewalls()
             if open {
@@ -140,11 +145,11 @@ extension Store {
                 case .restricted(let f): return narrowedNote(c.provider, f, p)
                 case .into(let f):
                     try await c.open(FirewallPlan.newRule(p, provider: c.provider, in: fws, into: f), in: f, note: FirewallPlan.note(p.vpn))
-                    return String(localized: "TCP \(String(port)) is open in the \(label) firewall.")
+                    return String(localized: "\(what) is open in the \(label) firewall.")
                 }
             }
             if c.provider == .digitalocean {
-                return String(localized: "The DigitalOcean firewall is left as it is: close TCP \(String(port)) in it yourself if you want to.")
+                return String(localized: "The DigitalOcean firewall is left as it is: close \(what) in it yourself if you want to.")
             }
             let mine = FirewallPlan.closable(p, provider: c.provider, in: fws)
             guard !mine.isEmpty else {
@@ -152,11 +157,20 @@ extension Store {
                 return nil
             }
             for (f, r) in mine { try await c.close(r, in: f) }
-            return String(localized: "TCP \(String(port)) is closed in the \(label) firewall.")
+            return String(localized: "\(what) is closed in the \(label) firewall.")
         } catch {
-            return open ? String(localized: "Couldn't open TCP \(String(port)) in the \(label) firewall: \(error.localizedDescription)")
-                        : String(localized: "Couldn't close TCP \(String(port)) in the \(label) firewall: \(error.localizedDescription)")
+            return open ? String(localized: "Couldn't open \(what) in the \(label) firewall: \(error.localizedDescription)")
+                        : String(localized: "Couldn't close \(what) in the \(label) firewall: \(error.localizedDescription)")
         }
+    }
+
+    /// The steps one after the other, each on the UDP port of `vpn`; what to say about them, if anything.
+    func follow(_ steps: [PortStep], vpn: String, _ name: String) async -> String? {
+        var notes: [String] = []
+        for s in steps {
+            if let n = await portFirewall(name, ServerPort(vpn: vpn, proto: "udp", port: s.port), open: s.open) { notes.append(n) }
+        }
+        return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 
     /// The name the server has for this network. Through a VPN or a jump server it sees another one (or

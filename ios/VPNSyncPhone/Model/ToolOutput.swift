@@ -95,6 +95,14 @@ enum HomeCommand {
     case share(address: String, on: Bool, name: String?)
     case who([String])
 
+    /// Setting up and turning off bring and take the port home calls.
+    var movesPort: Bool {
+        switch self {
+        case .setupLinux, .setupRouter, .off: return true
+        default: return false
+        }
+    }
+
     /// The command and what comes after it.
     var words: (command: String, args: [String]) {
         switch self {
@@ -120,4 +128,90 @@ enum HomeCommand {
 
     /// A network as homes have them, such as 192.168.1.0/24.
     static func isNetwork(_ s: String) -> Bool { s.wholeMatch(of: #/(10|172|192)(\.[0-9]{1,3}){3}\/(2[2-9])/#) != nil }
+}
+
+/// What comes after `vpn-sub sites` (Choose Sites; its answers are read by ServerSites in shared/): the device's name
+/// and, to change the choice, the words for it. Every word is quoted, whatever was typed or a server said.
+func sitesArguments(_ device: String, _ choice: ServerSites? = nil) -> String {
+    ([device] + (choice?.toolWords ?? [])).map(shellQuoted).joined(separator: " ")
+}
+
+/// What comes after `vpn-addon strong` (AmneziaWG's stronger disguise; its answers are read by ServerDisguise in shared/).
+enum DisguiseCommand {
+    static func change(_ device: String, stronger: Bool) -> String { (stronger ? "use " : "not ") + shellQuoted(device) }
+    /// The stronger one's UDP port, from the STRONG line; nil while nobody uses it.
+    static func port(_ out: String) -> Int? {
+        for line in out.split(whereSeparator: \.isNewline) {
+            let f = line.split(separator: "\t")
+            if f.count >= 2, f[0] == "STRONG" { return Int(f[1]) }
+        }
+        return nil
+    }
+}
+
+/// What follows a change in the provider's firewall: a port of Reach Home or of the stronger disguise comes or goes.
+struct PortStep: Equatable {
+    var port: Int
+    var open: Bool
+
+    /// The stronger disguise's UDP port comes with the first device on it and goes with the last.
+    static func moved(was: Int?, now: Int?) -> [PortStep] {
+        guard was != now else { return [] }
+        return (was.map { [PortStep(port: $0, open: false)] } ?? []) + (now.map { [PortStep(port: $0, open: true)] } ?? [])
+    }
+    /// The UDP port home calls, as the server lists it (vpn-status); nil while it isn't set up.
+    static func homePort(_ status: String) -> Int? {
+        ServerPort.parse(status).first { $0.vpn == "home" && $0.proto == "udp" }?.port
+    }
+    /// After vpn-home: a setup opens home's port (again, if it was set up before), off closes it. `off`: the server has
+    /// no home now; `port`: the one it has, or had before it went.
+    static func home(_ command: HomeCommand, off: Bool, port: Int?) -> [PortStep] {
+        guard let port else { return [] }
+        switch command {
+        case .setupLinux, .setupRouter: return off ? [] : [PortStep(port: port, open: true)]
+        case .off: return off ? [PortStep(port: port, open: false)] : []
+        default: return []
+        }
+    }
+}
+
+/// What's asked of vpn-relay on each of two servers in a row, and what's read from its answers (the rest is read by
+/// TwoServers in shared/).
+enum TwoCommand {
+    /// On the way in: the device's packets go on to WireGuard on host:port, the server called `exit`.
+    static func pass(_ device: String, exit: String, host: String, port: Int) -> String {
+        [shellQuoted(device), shellQuoted(exit), shellQuoted(host), String(port)].joined(separator: " ")
+    }
+    /// On the way out: the device comes in by the server called `entry`, at address:port.
+    static func via(_ device: String, entry: String, address: String, port: Int) -> String { pass(device, exit: entry, host: address, port: port) }
+
+    /// "WHERE <address> <WireGuard's port>": where the way out is.
+    static func place(_ out: String) -> (host: String, port: Int)? {
+        for f in lines(out) where f.count >= 3 && f[0] == "WHERE" { if let p = Int(f[2]) { return (f[1], p) } }
+        return nil
+    }
+    /// "PASS <udp port> <address>": what the profile calls on the way in.
+    static func passed(_ out: String) -> (port: Int, address: String)? {
+        for f in lines(out) where f.count >= 3 && f[0] == "PASS" { if let p = Int(f[1]) { return (p, f[2]) } }
+        return nil
+    }
+    /// The UDP ports a way in passes on from (its RELAY lines).
+    static func ports(_ status: String) -> [Int] { lines(status).filter { $0.count >= 2 && $0[0] == "RELAY" }.compactMap { Int($0[1]) } }
+    /// This device goes out through `exit` already.
+    static func has(_ status: String, _ device: String, exit: String) -> Bool { lines(status).contains { $0.count >= 3 && $0[0] == "FIRST" && $0[1] == device && $0[2] == exit } }
+
+    private static func lines(_ s: String) -> [[String]] {
+        s.split(whereSeparator: \.isNewline).map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) }
+    }
+}
+
+extension PortStep {
+    /// The port a way in passes on from: opened when it's new, and with a provider's firewall to look into, in any case.
+    static func passing(_ port: Int, before: [Int], provider: Bool) -> [PortStep] {
+        before.contains(port) && !provider ? [] : [PortStep(port: port, open: true)]
+    }
+    /// The ports nothing is passed on from any more.
+    static func unused(_ before: [Int], now: [Int]) -> [PortStep] {
+        Set(before).subtracting(now).sorted().map { PortStep(port: $0, open: false) }
+    }
 }

@@ -139,6 +139,11 @@ struct HomeSheet: View {
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.orange.opacity(0.14)))
     }
 
+    /// What to do, or what was done, in the provider's firewall for the port home calls.
+    @ViewBuilder private var portSaid: some View {
+        if let s = care.said { Text(s).font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 6).fixedSize(horizontal: false, vertical: true) }
+    }
+
     private func footnote(_ s: LocalizedStringKey) -> some View {
         Text(s).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6).fixedSize(horizontal: false, vertical: true)
     }
@@ -148,6 +153,7 @@ struct HomeSheet: View {
     @ViewBuilder private func connected(_ h: ServerHome) -> some View {
         if let p = h.problemText(server) { note(p) }
         if let f = care.failed { note(f) }
+        portSaid
         found(h)
         who(h)
         if h.state == .on {
@@ -327,6 +333,7 @@ struct HomeSheet: View {
         .fixedSize(horizontal: false, vertical: true)
         .card(20, padding: 14)
         if let f = care.failed { note(f) }
+        portSaid
         footnote("Home calls \(server), not the other way round. Your router stays as it is, with no port opened.")
     }
 
@@ -431,6 +438,7 @@ struct HomeSheet: View {
         .card(20, padding: 14)
         .accessibilityElement(children: .combine)
         if let f = care.failed { note(f) }
+        portSaid
         footnote("Home calls \(server), not the other way round. Your router stays as it is, with no port opened.")
         Button { care.change("off", .off, server, store) } label: {
             HStack(spacing: 8) {

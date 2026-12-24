@@ -1,9 +1,9 @@
 // The "Server care" card on a server's page and the sheets it opens: privacy (PrivacyViews.swift), the security audit, the server's alerts, dynamic DNS,
-// Reach Home (HomeViews.swift) and an encrypted backup; and the overage guard's switch in the data allowance card. What they do is in Model/ServerCare.swift.
+// Reach Home (HomeViews.swift), AmneziaWG's disguise (DisguiseViews.swift) and an encrypted backup; and the overage guard's switch in the data allowance card. What they do is in Model/ServerCare.swift.
 import SwiftUI
 
 enum CareSheet: String, Identifiable {
-    case privacy, audit, alerts, ddns, backup, home, guardKeep
+    case privacy, audit, alerts, ddns, backup, home, disguise, guardKeep
     var id: String { rawValue }
 }
 
@@ -12,6 +12,9 @@ struct ServerCareCard: View {
     let server: String
     @ObservedObject var care: ServerCare
     @ObservedObject var reach: HomeCare
+    @ObservedObject var disguise: DisguiseCare
+    /// The server has AmneziaWG, whose disguise can be chosen.
+    var amnezia: Bool
     var busy: Bool
     var open: (CareSheet) -> Void
 
@@ -29,6 +32,10 @@ struct ServerCareCard: View {
             Divider().padding(.vertical, 2)
             row(String(localized: "Reach Home"), homeText, homeColor, reach.home.map { $0.state == .off } ?? true ? String(localized: "Set Up…") : String(localized: "Manage…"), .home)
             Divider().padding(.vertical, 2)
+            if amnezia {
+                row(String(localized: "Stronger Disguise"), disguiseText, disguise.note == nil ? .secondary : .orange, String(localized: "Manage…"), .disguise)
+                Divider().padding(.vertical, 2)
+            }
             row(String(localized: "Backup"), String(localized: "An encrypted copy of the server's keys and devices, for this iPhone's Files or another place."), .secondary, String(localized: "Back Up…"), .backup)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -51,6 +58,12 @@ struct ServerCareCard: View {
         if let n = care.ddnsNote { return n }
         if let d = care.ddnsNow { return d.problem == nil && d.leadsHere ? String(localized: "\(d.name) leads to this server.") : String(localized: "\(d.name) needs a look.") }
         return care.ddnsKnown ? String(localized: "Off: profiles and links have the server's IP.") : String(localized: "A name that follows the server's IP, if it changes.")
+    }
+
+    private var disguiseText: String {
+        if let n = disguise.note { return n }
+        if let d = disguise.disguise { return String(localized: "\(d.stronger) of \(d.devices.count) devices use the stronger one") }
+        return String(localized: "Harder for a network to recognise and block.")
     }
 
     private var homeText: String {
