@@ -93,6 +93,8 @@ one() {
 	for i in "$n-s" "$n-h"; do for _ in $(seq 40); do [[ "$(docker exec "$i" systemctl is-system-running 2>/dev/null)" =~ running|degraded ]] && break; sleep 1; done; done
 	docker exec "$n-s" bash /w/server.sh "$net" || { echo "FAIL the server wasn't made"; return 1; }
 	web() { s "cd /t; ip netns exec $1 python3 get.py web http://$2/"; }; name() { s "cd /t; ip netns exec $1 python3 get.py name $2"; }
+	# (a tunnel that's new on the server has to wait for home to call: that's after home's next word, once a minute, and 15 seconds more)
+	back() { local b=$SECONDS; while v=$(web a "$nas"); [[ "$v" == blocked && $((SECONDS - b)) -lt 150 ]]; do sleep 1; done; }
 	st() { s "vpn-home status" | grep "^$1	" | cut -f"$2" | paste -sd, -; }
 
 	ok "nothing at first" "$(s 'vpn-home status; vpn-home sync; ls /etc/vpn-sync/home 2>/dev/null')" "HOME	off	-	-	-	0	-"
@@ -120,7 +122,7 @@ one() {
 	s 'vpn-usage person anna-phone none; vpn-home sync' >/dev/null 2>&1; ok "it follows who devices belong to" "$(web a "$nas")" blocked; s 'vpn-home who anna-phone' >/dev/null 2>&1; ok "  or one device is named" "$(web a "$nas")" "$net.5"
 	# everything gone from memory, as after a restart: back by itself
 	s 'systemctl stop vpnsync-home-dns vpnsync-home-hear vpnsync-home; ip link del wghome; nft delete table inet vpnsync_home; ip rule del fwmark 0x5648; ip rule del oif wghome; systemctl start vpnsync-home vpnsync-home-dns vpnsync-home-hear' >/dev/null 2>&1
-	v=""; for _ in $(seq 30); do v=$(web a "$nas"); [[ "$v" == blocked ]] || break; done; ok "the server started again" "$v,$(name a family.home),$(st HOME 2)" "$net.5,$nas,on"
+	back; ok "the server started again" "$v,$(name a family.home),$(st HOME 2)" "$net.5,$nas,on"
 	h 'systemctl restart wg-quick@vpnsync-home' >/dev/null 2>&1; for _ in $(seq 10); do v=$(web a "$nas"); [[ "$v" == blocked ]] || break; done; ok "the home computer started again" "$v" "$net.5"
 	s 'vpn-usage person ben-phone Zoe; vpn-home who anna-phone @Zoe; vpn-usage person ben-phone none; vpn-home who anna-phone @Zoe' >/dev/null 2>&1; r=$?; ok "a person without a device keeps nobody from being changed" "$r,$(st HOMEWHO 2)" "0,anna-phone"
 	# what runs on the server for anybody (the VPNs that are programs) doesn't get there, nor asks for the names; the rules come before the tunnel
@@ -132,7 +134,8 @@ try: k.recv(500); print('told')
 except OSError: print('nothing')\" 2>&1")" nothing
 	s 'cp /usr/sbin/nft /t/nft.real; systemctl stop vpnsync-home; ip link del wghome; nft delete table inet vpnsync_home; printf "#!/bin/sh\nexit 1\n" > /usr/local/sbin/nft; chmod 755 /usr/local/sbin/nft; PATH=/usr/local/sbin:$PATH vpn-home up' >/dev/null 2>&1
 	ok "without its rules there's no tunnel" "$(s 'ip link show wghome 2>/dev/null | wc -l')" 0
-	s 'rm /usr/local/sbin/nft; systemctl restart vpnsync-home; vpn-home sync' >/dev/null 2>&1; for _ in $(seq 20); do v=$(web a "$nas"); [[ "$v" == blocked ]] || break; done; ok "  and with them it's back" "$v" "$net.5"
+	s 'rm /usr/local/sbin/nft; systemctl restart vpnsync-home; vpn-home sync' >/dev/null 2>&1
+	back; ok "  and with them it's back" "$v" "$net.5"
 	ok "looking around ends when the way home is gone" "$(s 'timeout 20 python3 -I /usr/local/lib/vpn-sync/home.py scan 192.168.77.0/24 nosuch0 >/dev/null 2>&1; echo $?')" 1
 	# AdGuard Home that stops answering isn't asked for ever
 	ok "a resolver here that stopped answering is given up" "$(s 'echo yes > /etc/vpn-sync/home/asked; touch -d "10 minutes ago" /etc/vpn-sync/home/asked; sed -n "/^agh_answers()/,/^}/p" /usr/local/sbin/vpn-home > /t/agh; D=/etc/vpn-sync/home LIB_DIR=/usr/local/lib/vpn-sync bash -c "set -euo pipefail; . /t/agh; if agh_answers 192.0.2.1; then echo still; else echo given up; fi"; cat /etc/vpn-sync/home/asked; rm /etc/vpn-sync/home/asked' | paste -sd, -)" "given up,no"
