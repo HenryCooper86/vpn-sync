@@ -2,10 +2,10 @@ package local.vpnsync.store
 
 // What a server's "Server care" card does (ios/VPNSyncPhone/Model/ServerCare.swift): the security audit (vpn-audit), the
 // server's own alerts (vpn-notify), dynamic DNS (vpn-ddns), an encrypted backup (vpn-backup), and the overage guard
-// (vpn-usage guard) in the data allowance card,
-// and the privacy switches (vpn-privacy). Secrets (a token, a heartbeat address, the passphrase) go over stdin or stay
-// on this device; they are in no command line, no log, no error text and no saved state, and aren't shown again. Servers with
-// older tools say so, as everywhere. Kept by the page, not by its sheets.
+// (vpn-usage guard) in the data allowance card, the privacy switches (vpn-privacy) and Reach Home (vpn-home). Secrets (a
+// token, a heartbeat address, the passphrase) go over stdin or stay on this device; they are in no command line, no log,
+// no error text and no saved state, and aren't shown again. Servers with older tools say so, as everywhere. Kept by the
+// page, not by its sheets.
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +25,7 @@ import local.vpnsync.model.SSHError
 import local.vpnsync.model.SecurityAudit
 import local.vpnsync.model.ServerAlerts
 import local.vpnsync.model.ServerGuard
+import local.vpnsync.model.ServerHome
 import local.vpnsync.model.ServerPrivacy
 import local.vpnsync.model.StoreError
 import local.vpnsync.model.answerLost
@@ -47,6 +48,13 @@ class ServerCare {
     var privacyNeedsTools: Boolean by mutableStateOf(false); private set
     var privacyFailed: PrivacyFailure? by mutableStateOf(null); private set
     private var privacyChanges = 0          // (a reading asked for before a change isn't what the server has after it)
+    // Reach Home; [homeBusy]: what is changing (a thing's address, "scan", "who", "setup" or "off"), the rest waits for it
+    var home: ServerHome? by mutableStateOf(null); private set
+    var homeBusy: String? by mutableStateOf(null); private set
+    var homeNote: String? by mutableStateOf(null); private set          // the server couldn't be read
+    var homeNeedsTools: Boolean by mutableStateOf(false); private set
+    var homeFailed: String? by mutableStateOf(null); private set        // a change it didn't make
+    private var homeChanges = 0
     // The audit
     var findings: List<AuditFinding>? by mutableStateOf(null); private set
     var auditing: Boolean by mutableStateOf(false); private set
@@ -123,6 +131,100 @@ class ServerCare {
             else ServerPrivacy.refusal(r.stderr + "\n" + r.text) ?: r.reason("vpn-privacy"),
         )
         return ServerPrivacy.parse(r.text) ?: throw StoreError.Failed(tr("The server's answer couldn't be read."))
+    }
+
+    // MARK: Reach Home
+
+    suspend fun loadHome(server: String, store: Store): Unit = withContext(store.main) {
+        if (homeBusy != null) return@withContext
+        homeNote = null; homeNeedsTools = false; homeFailed = null
+        val seen = homeChanges
+        try {
+            val now = askHome(server, store, listOf("status"), 30).first
+            if (seen == homeChanges) home = now
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            if (seen == homeChanges) {
+                home = null
+                homeNote = said(e)
+                homeNeedsTools = homeNote == toolsTooOld(server)
+            }
+        }
+    }
+
+    /** Asked again while the sheet is open: what can't be read now is left as it was. */
+    suspend fun pollHome(server: String, store: Store): Unit = withContext(store.main) {
+        if (homeBusy != null) return@withContext
+        val seen = homeChanges
+        val now = try { askHome(server, store, listOf("status"), 30).first } catch (e: CancellationException) { throw e } catch (_: Exception) { return@withContext }
+        if (seen == homeChanges && homeBusy == null) home = now
+    }
+
+    /** The command or router's settings for a home that's set up already. They hold its key: not kept here. */
+    suspend fun homeCode(server: String, store: Store): String? = withContext(store.main) {
+        try { ServerHome.code(askHome(server, store, listOf("code"), 60).second).ifEmpty { null } }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { homeFailed = said(e); null }
+    }
+
+    /** Makes home's keys. Returns what goes there (a command, or settings); null when it wasn't done, [homeFailed] says why. */
+    suspend fun setUpHome(way: ServerHome.Way, network: String, server: String, store: Store): String? = withContext(store.main) {
+        val words = ServerHome.setUpWords(way, network)
+        if (words == null || homeBusy != null) return@withContext null
+        homeBusy = "setup"; homeFailed = null; homeChanges++
+        try {
+            val (now, out) = askHome(server, store, words, 300)          // (the first time packages may be installed)
+            home = now
+            ServerHome.code(out).ifEmpty { null }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            // with its answer lost, it may be done all the same: the server has the command then
+            if (answerLost(e)) {
+                store.waitForTools(server, 120)
+                val now = try { askHome(server, store, listOf("status"), 30).first } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
+                if (now != null) home = now
+                if (now?.way == way && now.state != ServerHome.State.off) {
+                    val code = homeCode(server, store)
+                    if (code != null) return@withContext code
+                }
+            }
+            homeFailed = said(e)
+            null
+        } finally { homeBusy = null }
+    }
+
+    /**
+     * One change: [words] after "vpn-home" (null: nothing the server takes), shown at once as [at] has it, and back when
+     * the server didn't do it. [done] tells from what the server has whether it's made, for an answer that got lost.
+     */
+    suspend fun changeHome(
+        what: String, words: List<String>?, server: String, store: Store, timeout: Int = 90,
+        at: (ServerHome) -> ServerHome = { it }, done: (ServerHome) -> Boolean = { false },
+    ): Unit = withContext(store.main) {
+        val was = home
+        if (was == null || words == null || homeBusy != null) return@withContext
+        homeBusy = what; homeFailed = null; homeChanges++
+        home = at(was)
+        try {
+            home = askHome(server, store, words, timeout).first
+        } catch (e: CancellationException) {
+            home = was
+            throw e
+        } catch (e: Exception) {
+            if (answerLost(e)) store.waitForTools(server, 120)
+            val now = try { askHome(server, store, listOf("status"), 30).first } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
+            home = now ?: was
+            if (!(answerLost(e) && now != null && done(now))) homeFailed = said(e)
+        } finally { homeBusy = null }
+    }
+
+    /** The server's state, and all it said (which has home's key in it after "setup" and "code"). */
+    private suspend fun askHome(server: String, store: Store, words: List<String>, timeout: Int): Pair<ServerHome, String> {
+        val r = store.run(server, "/usr/local/sbin/vpn-home " + words.joinToString(" "), timeout = timeout)
+        if (r.code < 0) throw SSHError.Closed
+        if (r.code != 0) throw StoreError.Failed(
+            if (r.tooOld("vpn-home", words[0])) toolsTooOld(server)
+            else ServerHome.refusal(r.stderr + "\n" + r.text) ?: r.reason("vpn-home"),
+        )
+        val h = ServerHome.parse(r.text) ?: throw StoreError.Failed(tr("The server's answer couldn't be read."))
+        return Pair(h, r.text)
     }
 
     // MARK: security audit

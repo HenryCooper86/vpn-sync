@@ -13,6 +13,7 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
 
 @main struct Tests {
     static func main() {
+        serverHome()
         // the server's report, with a last day
         let text = "USAGEAT\t1764500000\t2026-11-30\nUSAGE\ttv\t1\t2\t3\t4\nLIMIT\ttv\t10\t0\tpause\nPAUSED\tguest\texpired\t2026-11-30\nEXPIRY\tguest\t2026-11-29\nEXPIRY\ttv\t2026-12-31\nSOMETHING\tnew\n"
         let u = UsageState.parse(text)!
@@ -111,6 +112,52 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
 
     static let t0 = 1_800_000_000
     /// A snapshot `dt` seconds in, from lines ("WG phone …" with spaces for tabs).
+    // Reach Home: what vpn-home says, and what is made of it
+    static func serverHome() {
+        let text = "HOME\ton\tlinux\traspberry-pi\t192.168.1.0/24\t1800000000\t-\nHOMEWHO\t@Alex\nHOMEWHO\ttv\n"
+            + "HOMEDEV\t192.168.1.20\tfiles\tnas\tfamily-files\t10.80.77.10\ton\nHOMEDEV\t192.168.1.31\tprinter\tprinter\t-\t10.80.77.11\ton\n"
+            + "HOMEDEV\t192.168.1.40\ttoaster\tcamera\t-\t10.80.77.12\toff\nSOMETHING\tnew\n"
+        let h = ServerHome.parse(text)!
+        check("home: the HOME line", [h.state.rawValue, h.way?.rawValue ?? "", h.host ?? "", h.network ?? "", h.problem ?? "none"], ["on", "linux", "raspberry-pi", "192.168.1.0/24", "none"])
+        check("home: who", h.who, ["@Alex", "tv"])
+        check("home: the things", h.things.map(\.domain), ["nas.home", "printer.home", "camera.home"])
+        check("home: what it calls itself", h.things.map { $0.called ?? "-" }, ["family-files", "-", "-"])
+        check("home: a kind from a newer server is a web page", h.things[2].kind == .web, true)
+        check("home: shared", h.shared, 2)
+        check("home: what opens", h.things.map { $0.url?.absoluteString ?? "-" }, ["smb://nas.home", "-", "http://camera.home"])
+        check("home: a person's devices all count", h.devices(["mac", "phone", "tv", "guest"]) { $0 == "mac" || $0 == "phone" ? "Alex" : nil }, ["mac", "phone", "tv"])
+        check("home: a device that isn't there doesn't", h.devices(["guest"]) { _ in nil }, [])
+        check("home: who, in words", [h.whoText(1), h.whoText(3)], ["1 device. Everyone else sees nothing of your home.", "3 devices. Everyone else sees nothing of your home."])
+        check("home: chosen, but with no device here", h.whoText(0), "Nobody yet: who you chose has no device here.")
+        check("home: nobody chosen", ServerHome().whoText(0), "Nobody yet. Choose who can.")
+        check("home: no HOME line", ServerHome.parse("HOMEWHO\ttv\n") == nil, true)
+        let off = ServerHome.parse("HOME\toff\t-\t-\t-\t0\t-")!
+        check("home: off", off.state == .off && off.way == nil && off.host == nil && off.problemText("Tokyo") == nil, true)
+
+        var p = h
+        check("home: nothing wrong", p.problemText("Tokyo") == nil, true)
+        p.problem = "its rules aren't in the firewall; they're put back within a minute"
+        check("home: the rules are missing", p.problemText("Tokyo"), "Its firewall rules are missing; the server puts them back within a minute.")
+        p.problem = "the .home names aren't answered now"
+        check("home: the names don't work", p.problemText("Tokyo"), "The .home names don't work right now. Tokyo starts them again by itself.")
+        p.problem = "something new"; check("home: another problem is said as it is", p.problemText("Tokyo"), "something new")
+        p.state = .lost
+        check("home: not heard from", p.problemText("Tokyo"), "raspberry-pi hasn't answered for a few minutes. Is it on, and online?")
+
+        check("home: refusals in the app's words", ["vpn-home: home isn't connected now", "home's network isn't known yet", "nas is another one's name", "not a home network: x",
+                                                     "this server's system has no WireGuard of its own"].map { ServerHome.refusal($0) != nil }, [true, true, true, true, true])
+        check("home: another one's name", ServerHome.refusal("vpn-home: nas is another one's name"), "Something else at home has that name.")
+        check("home: anything else", ServerHome.refusal("vpn-home: couldn't look around at home") == nil, true)
+
+        check("home: the command, without the lines around it", ServerHome.code("echo abc | sudo bash\n" + text.replacingOccurrences(of: "SOMETHING\tnew\n", with: "")), "echo abc | sudo bash")
+        check("home: a router's settings", ServerHome.code("[Interface]\nAddress = 10.0.0.2/32\n\n[Peer]\nEndpoint = 1.2.3.4:51822\nHOME\twaiting\trouter\t-\t-\t0\t-\n"),
+              "[Interface]\nAddress = 10.0.0.2/32\n\n[Peer]\nEndpoint = 1.2.3.4:51822")
+
+        check("home: names as the server takes them", ["Family Files", " NAS.home ", "a__b", "--x--", "Küche 2", String(repeating: "a", count: 40)].map { ServerHome.name($0) ?? "nil" },
+              ["family-files", "nas", "a-b", "x", "k-che-2", String(repeating: "a", count: 32)])
+        check("home: nothing left of a name", ["", "  ", "---", "家", ".home"].map { ServerHome.name($0) ?? "nil" }, ["nil", "nil", "nil", "nil", "nil"])
+    }
+
     static func snap(_ dt: Int, _ lines: [String] = []) -> ServerSnapshot {
         var p = SnapshotParser(), out: ServerSnapshot?
         for l in ["SNAPSHOT \(t0 + dt)"] + lines + ["END"] { if let s = p.feed(l.replacingOccurrences(of: " ", with: "\t")) { out = s } }

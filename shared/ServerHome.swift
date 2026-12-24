@@ -13,7 +13,11 @@ struct ServerHome: Equatable {
         var title: String {
             switch self {
             case .linux: return String(localized: "Raspberry Pi or Linux")
+            #if os(iOS)
+            case .mac: return String(localized: "A Mac")
+            #else
             case .mac: return String(localized: "This Mac")
+            #endif
             case .router: return String(localized: "Your router")
             }
         }

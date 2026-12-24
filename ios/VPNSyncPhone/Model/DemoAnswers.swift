@@ -15,11 +15,12 @@ enum DemoAnswers {
     private static var alerts: [String: (kind: String, beat: String?)] = [:]     // only what's shown: never an address or a token
     private static var ddns: [String: (provider: String, name: String)] = [:]
     private static var guards: [String: (allowance: Int64, counts: String, used: Int64, kept: [String])] = [:]
+    private static var homes: [String: (state: String, way: String, on: [Bool], names: [String], who: [String])] = [:]
 
     /// Back to the start: what the made-up servers remember is for one visit.
     static func reset() {
         secondPort = ["Frankfurt": SSHPort.usual]; invites = [:]; updated = []; secured = []; coverSite = [:]; flip = false
-        hardened = []; privacy = [:]; alerts = [:]; ddns = [:]; guards = [:]
+        hardened = []; privacy = [:]; alerts = [:]; ddns = [:]; guards = [:]; homes = [:]
     }
 
     /// The server whose tools are made too old for the care that came with 1.12.0 (the others answer it).
@@ -29,7 +30,7 @@ enum DemoAnswers {
 
     static func run(_ name: String, _ command: String, stdin: Data? = nil) -> CommandResult {
         var lines: [String] = []
-        if name == oldTools, let tool = ["vpn-privacy", "vpn-audit", "vpn-notify", "vpn-ddns", "vpn-backup", "vpn-usage guard"].first(where: { command.contains($0) }) {
+        if name == oldTools, let tool = ["vpn-privacy", "vpn-audit", "vpn-notify", "vpn-ddns", "vpn-backup", "vpn-home", "vpn-usage guard"].first(where: { command.contains($0) }) {
             return CommandResult(code: tool == "vpn-usage guard" ? 64 : 127, stdout: Data(), stderr: tool == "vpn-usage guard" ? "usage: vpn-usage report | pause | resume" : "bash: \(tool): command not found")
         }
         let ip = DemoData.server(name)?.ip ?? "198.51.100.1"
@@ -95,6 +96,32 @@ enum DemoAnswers {
             default: break
             }
             lines = [ddns[name].map { "DDNS\ton\t\($0.provider)\t\($0.name)\t\(ip)\t\(ip)\t\(Int(Date().timeIntervalSince1970))\t-" } ?? "DDNS\toff"]
+        }
+        else if let f = words("vpn-home") {
+            // connected through a Raspberry Pi, with two things shared (launch argument -demoHome off: none yet; waiting or
+            // router: set up, not connected; lost: not heard from)
+            let begin = UserDefaults.standard.string(forKey: "demoHome") ?? "on"
+            var h = homes[name] ?? (begin == "router" ? "waiting" : begin, begin == "router" ? "router" : "linux", [true, true, false], ["nas", "printer", "camera"], ["@Alex"])
+            let at = ["192.168.1.20", "192.168.1.31", "192.168.1.40"]
+            switch f.first {
+            case "setup": h.state = "waiting"; h.way = f[safe: 1] ?? "linux"; lines = [demoHomeCode(h.way)]
+            case "code": lines = [demoHomeCode(h.way)]
+            case "share":
+                if let i = at.firstIndex(of: f[safe: 1] ?? "") { h.on[i] = f[safe: 2] == "on"; if let n = f[safe: 3] { h.names[i] = n } }
+            case "who": h.who = f[1...].filter { $0 != "none" }
+            case "off": h = ("off", "linux", [false, false, false], h.names, [])
+            default: break
+            }
+            homes[name] = h
+            if f.first == "code" { }          // (nothing but what goes there)
+            else if h.state == "off" { lines.append("HOME\toff\t-\t-\t-\t0\t-") }
+            else if h.state == "waiting" { lines.append("HOME\twaiting\t\(h.way)\t-\t\(h.way == "router" ? "192.168.1.0/24" : "-")\t0\t-") }
+            else {
+                lines.append("HOME\t\(h.state)\tlinux\traspberry-pi\t192.168.1.0/24\t\(Int(Date().timeIntervalSince1970) - 20)\t-")
+                lines += h.who.map { "HOMEWHO\t\($0)" }
+                lines += [("files", "family-files"), ("printer", "-"), ("camera", "front-door")].enumerated()
+                    .map { "HOMEDEV\t\(at[$0])\t\($1.0)\t\(h.names[$0])\t\($1.1)\t10.80.77.\(10 + $0)\t\(h.on[$0] ? "on" : "off")" }
+            }
         }
         else if let f = words("vpn-usage guard") {
             let month = ServerGuard.usedArguments(0).split(separator: " ").last ?? ""
@@ -173,6 +200,12 @@ enum DemoAnswers {
             }
         }
         return CommandResult(code: 0, stdout: Data(lines.joined(separator: "\n").utf8), stderr: "")
+    }
+
+    /// What goes on the computer at home, or into the router: made up, no key in it.
+    private static func demoHomeCode(_ way: String) -> String {
+        way == "router" ? "[Interface]\nPrivateKey = ZGVtbw==\nAddress = 10.80.77.2/32\n\n[Peer]\nPublicKey = ZGVtbw==\nEndpoint = 198.51.100.24:51822\nAllowedIPs = 10.80.77.1/32\nPersistentKeepalive = 25"
+            : "echo H4sIAAAAAAACA0tMTErmSklNy0nMS1XIL0rMTU0BALQd3BcSAAAA | base64 -d | gunzip | sudo bash"
     }
 
     /// An AmneziaWG profile on the first server, made from the WireGuard one.

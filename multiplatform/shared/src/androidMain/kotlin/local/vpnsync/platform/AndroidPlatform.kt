@@ -100,11 +100,13 @@ class AndroidPlatform(context: Context, val bridge: ActivityBridge = ActivityBri
     private val kindOrder = listOf(NetworkCapabilities.TRANSPORT_WIFI, NetworkCapabilities.TRANSPORT_ETHERNET, NetworkCapabilities.TRANSPORT_CELLULAR)
 
     /** A web page, or another app's link (a VPN app's import link); never a file or another app's content. */
-    override fun openUrl(url: String) {
+    override fun openUrl(url: String) { openIfAble(url) }
+
+    override fun openIfAble(url: String): Boolean {
         val uri = Uri.parse(url)
-        val scheme = uri.scheme?.lowercase() ?: return
-        if (scheme == "file" || scheme == "content" || scheme == "intent") return
-        start(Intent(Intent.ACTION_VIEW, uri))
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (scheme == "file" || scheme == "content" || scheme == "intent") return false
+        return start(Intent(Intent.ACTION_VIEW, uri))
     }
 
     override fun copy(text: String) = copy(text, false)
@@ -246,12 +248,14 @@ class AndroidPlatform(context: Context, val bridge: ActivityBridge = ActivityBri
 
     private val authority: String get() = app.packageName + ".files"
 
-    private fun start(intent: Intent) {
+    /** False when nothing here takes it. */
+    private fun start(intent: Intent): Boolean {
         val a = bridge.current
-        try {
+        return try {
             if (a != null) a.startActivity(intent) else app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: ActivityNotFoundException) {
-        } catch (_: SecurityException) {}
+            true
+        } catch (_: ActivityNotFoundException) { false
+        } catch (_: SecurityException) { false }
     }
 
     companion object {

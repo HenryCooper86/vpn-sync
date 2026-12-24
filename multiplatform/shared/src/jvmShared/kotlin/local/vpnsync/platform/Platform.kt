@@ -74,6 +74,8 @@ interface Platform {
     val deviceNet: local.vpnsync.probe.DeviceNet get() = local.vpnsync.probe.DeviceNet.None
 
     fun openUrl(url: String)
+    /** [openUrl], false when the system says nothing here opens it (a shared folder on a phone without a file app). */
+    fun openIfAble(url: String): Boolean { openUrl(url); return true }
     fun copy(text: String)
     /**
      * Copies [text]; [sensitive] text (a private key, a passphrase, a setup link) is marked so: Android doesn't show
@@ -85,6 +87,8 @@ interface Platform {
     suspend fun share(files: List<File>, text: String? = null)
     /** Asks where to save [bytes] as [name]; false when the user cancels. */
     suspend fun saveAs(name: String, bytes: ByteArray): Boolean
+    /** [saveAs] for a file with a key in it: where the system can say so, only this user reads it. */
+    suspend fun saveSecret(name: String, bytes: ByteArray): Boolean = saveAs(name, bytes)
     /** Asks for a file; its name and bytes, or null when the user cancels. Throws (an IOException with a message to show) when it can't be read. */
     suspend fun pickFile(extensions: List<String> = emptyList()): PickedFile?
 

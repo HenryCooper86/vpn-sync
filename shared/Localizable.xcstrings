@@ -30092,6 +30092,56 @@
           }
         }
       }
+    },
+    "The names work while this device is on the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备连着 VPN 时，这些名称可以使用。"
+          }
+        }
+      }
+    },
+    "The names work while this computer is on the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑连着 VPN 时，这些名称可以使用。"
+          }
+        }
+      }
+    },
+    "With Private DNS set to a fixed provider, Android doesn't find the .home names. The address still works: choose Copy Address.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果把“私人 DNS”设为固定的服务商，Android 就找不到 .home 名称。地址仍然可用：请选择“复制地址”。"
+          }
+        }
+      }
+    },
+    "Nothing on this device opens %@, so it was copied.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备上没有应用能打开 %@，已将它复制。"
+          }
+        }
+      }
+    },
+    "If this computer stays at home and on, it can be the one: run the command here, in a terminal.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果这台电脑一直在家并开着，也可以用它：在这里的终端里运行这条命令。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

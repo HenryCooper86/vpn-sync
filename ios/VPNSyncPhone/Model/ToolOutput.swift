@@ -85,3 +85,39 @@ func onlineLabels(_ out: String, labels saved: [String: String]) -> [String]? {
     let labels = snap.usage?.labels ?? saved
     return state.onlineNames.map { labels[$0] ?? $0 }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
 }
+
+/// What the iPhone asks of vpn-home (Reach Home; its answers are read by ServerHome in shared/). Every word that was
+/// typed, or that a server said, is quoted. This Mac as the one at home is set up on that Mac, not from here.
+enum HomeCommand {
+    case status, code, scan, off
+    case setupLinux
+    case setupRouter(network: String)
+    case share(address: String, on: Bool, name: String?)
+    case who([String])
+
+    /// The command and what comes after it.
+    var words: (command: String, args: [String]) {
+        switch self {
+        case .status: return ("status", [])
+        case .code: return ("code", [])
+        case .scan: return ("scan", [])
+        case .off: return ("off", [])
+        case .setupLinux: return ("setup", ["linux"])
+        case .setupRouter(let n): return ("setup", ["router", "--lan", shellQuoted(n)])
+        case .share(let a, let on, let name): return ("share", [shellQuoted(a), on ? "on" : "off"] + (name.map { [shellQuoted($0)] } ?? []))
+        case .who(let w): return ("who", w.isEmpty ? ["none"] : w.map(shellQuoted))
+        }
+    }
+    /// How long it may take: setting up installs packages, and looking around asks every address at home.
+    var timeout: Int {
+        switch self {
+        case .status: return 30
+        case .setupLinux, .setupRouter: return 600
+        case .scan: return 400
+        default: return 120
+        }
+    }
+
+    /// A network as homes have them, such as 192.168.1.0/24.
+    static func isNetwork(_ s: String) -> Bool { s.wholeMatch(of: #/(10|172|192)(\.[0-9]{1,3}){3}\/(2[2-9])/#) != nil }
+}

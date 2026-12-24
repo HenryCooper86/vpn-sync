@@ -106,6 +106,12 @@ class DesktopPlatform(
         val uri = try { URI(url) } catch (_: Exception) { return }
         val scheme = uri.scheme?.lowercase() ?: return
         if (scheme == "file" || scheme == "jar") return
+        // (Windows has no smb: links; its Explorer takes the folder as \\name. The name is a plain one: letters, digits, . and -)
+        if (scheme == "smb" && os == "windows") {
+            val host = uri.host?.takeIf { h -> h.all { it.isLetterOrDigit() || it == '.' || it == '-' } } ?: return
+            runCatching { ProcessBuilder("explorer.exe", "\\\\$host").start() }
+            return
+        }
         Thread {
             val viaDesktop = {
                 Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE) &&
@@ -157,7 +163,10 @@ class DesktopPlatform(
         }
     }
 
-    override suspend fun saveAs(name: String, bytes: ByteArray): Boolean {
+    override suspend fun saveAs(name: String, bytes: ByteArray): Boolean = save(name, bytes, secret = false)
+    override suspend fun saveSecret(name: String, bytes: ByteArray): Boolean = save(name, bytes, secret = true)
+
+    private suspend fun save(name: String, bytes: ByteArray, secret: Boolean): Boolean {
         val dest = withContext(Dispatchers.Swing) {
             if (os == "linux") {
                 val chooser = JFileChooser().apply {
@@ -179,7 +188,14 @@ class DesktopPlatform(
                 File(d.directory, file)
             }
         } ?: return false
-        withContext(Dispatchers.IO) { Files.write(dest.toPath(), bytes) }
+        withContext(Dispatchers.IO) {
+            if (secret) {
+                // (the file is this user's only before anything is in it; Windows has no such permissions)
+                if (!dest.exists()) dest.createNewFile()
+                runCatching { Files.setPosixFilePermissions(dest.toPath(), PosixFilePermissions.fromString("rw-------")) }
+            }
+            Files.write(dest.toPath(), bytes)
+        }
         return true
     }
 

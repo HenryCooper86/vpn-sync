@@ -18,6 +18,7 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         shortcuts()
         demo()
         care()
+        reachHome()
         backupFile()
         print(failed == 0 ? "all passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
     }
@@ -475,6 +476,44 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("Tar rejects negative size", (try? Tar.read(negHdr)) == nil, true)
         check("ProfileFile.place sanitizes traversal", [ProfileFile.place("../etc/passwd").file, ProfileFile.place("..").file, ProfileFile.place(".").file, ProfileFile.place("").file], ["passwd", "", "", ""])
     }
+    // MARK: Reach Home (what's asked of vpn-home, and the sample's answers)
+
+    @MainActor static func reachHome() {
+        func line(_ c: HomeCommand) -> String { let w = c.words; return ([w.command] + w.args).joined(separator: " ") }
+        check("home: the plain commands", [HomeCommand.status, .code, .scan, .off].map(line), ["status", "code", "scan", "off"])
+        check("home: setting up", [line(.setupLinux), line(.setupRouter(network: "192.168.1.0/24"))], ["setup linux", "setup router --lan '192.168.1.0/24'"])
+        check("home: sharing", [line(.share(address: "192.168.1.40", on: true, name: nil)), line(.share(address: "192.168.1.20", on: false, name: "family-files"))],
+              ["share '192.168.1.40' on", "share '192.168.1.20' off 'family-files'"])
+        check("home: who", [line(.who(["@Mary Ann", "tv"])), line(.who([]))], ["who '@Mary Ann' 'tv'", "who none"])
+        check("home: a name from the server stays one word", line(.who(["@O'Brien; reboot"])), "who '@O'\\''Brien; reboot'")
+        check("home: networks", ["192.168.1.0/24", "10.0.0.0/22", "172.16.5.0/29", "8.8.8.0/24", "192.168.1.0", "192.168.1.0/16", "192.168.1.0/24; reboot", ""].map(HomeCommand.isNetwork),
+              [true, true, true, false, false, false, false, false])
+        check("home: setting up may take long", HomeCommand.setupLinux.timeout >= 600 && HomeCommand.status.timeout <= 30, true)
+
+        DemoAnswers.reset()
+        func run(_ c: HomeCommand, _ server: String = "Tokyo") -> String { DemoAnswers.run(server, "/usr/local/sbin/vpn-home " + line(c)).text }
+        let first = ServerHome.parse(run(.status))!
+        check("home: the sample's is connected", [first.state.rawValue, first.host ?? ""], ["on", "raspberry-pi"])
+        check("home: with two things shared", first.things.map(\.on), [true, true, false])
+        let usage = UsageState.parse(DemoData.usage("Tokyo").joined(separator: "\n"))!
+        check("home: for a person the sample has", first.devices(DemoData.server("Tokyo")!.devices.map(\.name)) { usage.person[$0] }, ["macbook-pro", "alex-iphone"])
+        _ = run(.share(address: "192.168.1.40", on: true, name: "door"))
+        let shared = ServerHome.parse(run(.status))!
+        check("home: shared and renamed", [shared.things[2].domain, "\(shared.things[2].on)"], ["door.home", "true"])
+        check("home: nobody", ServerHome.parse(run(.who([])))!.who, [])
+        check("home: a device", ServerHome.parse(run(.who(["guest"])))!.who, ["guest"])
+        check("home: off", ServerHome.parse(run(.off))!.state == .off, true)
+        let setup = run(.setupLinux)
+        check("home: set up, and waiting", ServerHome.parse(setup)?.state == .waiting, true)
+        check("home: with a command to run", ServerHome.code(setup).hasPrefix("echo ") && ServerHome.code(setup).hasSuffix("sudo bash"), true)
+        check("home: the same again", ServerHome.code(run(.code)), ServerHome.code(setup))
+        let router = run(.setupRouter(network: "192.168.1.0/24"))
+        check("home: a router", [ServerHome.parse(router)?.way?.rawValue ?? "", String(ServerHome.code(router).prefix(11))], ["router", "[Interface]"])
+        check("home: not on the other server", ServerHome.parse(run(.status, "Frankfurt"))?.state == .on, true)
+        check("home: too old on \(DemoAnswers.oldTools)", DemoAnswers.run(DemoAnswers.oldTools, "/usr/local/sbin/vpn-home status").tooOld("vpn-home", "status"), true)
+        DemoAnswers.reset()
+    }
+
     // MARK: server care on the sample servers
 
     @MainActor static func care() {

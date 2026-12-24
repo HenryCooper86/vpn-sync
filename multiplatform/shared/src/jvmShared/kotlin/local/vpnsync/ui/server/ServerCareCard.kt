@@ -2,7 +2,7 @@ package local.vpnsync.ui.server
 
 // The "Server care" card on a server's page (ServerCareViews.swift) and the sheets it opens: the security audit and dynamic
 // DNS (privacy, whose other tab the audit is, in PrivacySheet.kt; alerts and the backup in ServerAlertsSheet.kt and
-// BackupSheet.kt), and the overage guard's switch in the data
+// BackupSheet.kt, Reach Home in HomeSheet.kt), and the overage guard's switch in the data
 // allowance card (OverageGuard.kt). What they do is in store/ServerCare.kt.
 
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import local.vpnsync.model.AuditFinding
 import local.vpnsync.model.DynamicDNS
 import local.vpnsync.model.SecurityAudit
+import local.vpnsync.model.ServerHome
 import local.vpnsync.store.ServerCare
 import local.vpnsync.store.ServerLive
 import local.vpnsync.store.Store
@@ -54,7 +55,7 @@ import local.vpnsync.ui.devices.ValueRow
 import local.vpnsync.ui.palette
 
 /** Which sheet a row of the card opens. */
-internal enum class CareSheet { privacy, alerts, ddns, backup }
+internal enum class CareSheet { privacy, home, alerts, ddns, backup }
 
 /** The page's card: one row for each, with where it stands. */
 @Composable
@@ -68,6 +69,12 @@ internal fun ServerCareCard(store: Store, server: String, live: ServerLive, care
             if (care.auditNote != null || SecurityAudit.problems(care.findings ?: emptyList()) > 0) p.warning else secondaryColor,
             tr("Manage…"), !busy, "care-privacy",
         ) { openCare(CareSheet.privacy, sheets, store, server, live, care) }
+        CardDivider()
+        CareRow(
+            tr("Reach Home"), care.home?.takeIf { it.state != ServerHome.State.off }?.headline ?: tr("Your files, printer and cameras, from anywhere"),
+            if (care.home?.state == ServerHome.State.lost) p.warning else secondaryColor,
+            if (care.home?.state == ServerHome.State.off) tr("Set Up…") else tr("Manage…"), !busy, "care-home",
+        ) { openCare(CareSheet.home, sheets, store, server, live, care) }
         CardDivider()
         CareRow(
             tr("Server alerts"), care.alertsNote ?: care.alerts?.summary ?: tr("Messages you when something goes wrong, also while this device is off."),
@@ -95,6 +102,7 @@ internal fun ddnsText(care: ServerCare): String {
 
 internal fun openCare(which: CareSheet, sheets: Sheets, store: Store, server: String, live: ServerLive, care: ServerCare) = when (which) {
     CareSheet.privacy -> openPrivacy(sheets, store, server, care)
+    CareSheet.home -> openHome(sheets, store, server, care, live)
     CareSheet.alerts -> openAlerts(sheets, store, server, care)
     CareSheet.ddns -> openDynamicDNS(sheets, store, server, care, live)
     CareSheet.backup -> openBackup(sheets, store, server, care)
