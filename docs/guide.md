@@ -1228,6 +1228,9 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
 - **Idle auto-stop** saves no money: providers bill a stopped server, and a Lightsail server without a static IP
   gets a new address when it starts again, unless it has dynamic DNS. It only counts time this Mac watched the
   server without a break, so a night of sleep or a lost connection starts the count again.
+- **Cloud providers:** only Lightsail has run with a real account. Hetzner, DigitalOcean, Vultr, Tencent Cloud,
+  Alibaba Cloud and Huawei Cloud were built from their documentation and tested against stand-ins, so check the
+  provider's console after a change there.
 - **Create Cloud Server…** only makes a bare Ubuntu 24.04 server. Add it with **Add Server…** and set it up with
   **Set Up…**. It has not been run against real provider accounts yet, so check the provider's console for what it
   made.
