@@ -89,7 +89,7 @@ struct ServerHome: Equatable {
         all.filter { d in who.contains(d) || person(d).map { who.contains("@" + $0) } == true }
     }
     func whoText(_ count: Int) -> String {
-        count == 0 ? String(localized: "Nobody yet. Choose who can.")
+        count == 0 ? (who.isEmpty ? String(localized: "Nobody yet. Choose who can.") : String(localized: "Nobody yet: who you chose has no device here."))
             : count == 1 ? String(localized: "1 device. Everyone else sees nothing of your home.")
             : String(localized: "\(count) devices. Everyone else sees nothing of your home.")
     }
@@ -115,6 +115,8 @@ struct ServerHome: Equatable {
         if out.contains("home isn't connected now") { return String(localized: "Home isn't connected right now, so nothing could be looked up there.") }
         if out.contains("home's network isn't known yet") { return String(localized: "The computer at home hasn't said what its network is yet. Try again in a minute.") }
         if out.contains("another one's name") { return String(localized: "Something else at home has that name.") }
+        if out.contains("isn't in a home network now") { return String(localized: "This Mac isn't in a home network now. Connect it to your Wi-Fi or a cable at home.") }
+        if out.contains("can't be the one at home by itself") { return String(localized: "This copy of VPN Sync can't do it. Put VPN Sync in the Applications folder, or install the newest version.") }
         if out.contains("not a home network") { return String(localized: "That isn't a home network. It looks like 192.168.1.0/24.") }
         if out.contains("no WireGuard of its own") { return String(localized: "This server's system can't do it: it has no WireGuard of its own.") }
         return nil

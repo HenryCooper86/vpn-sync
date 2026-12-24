@@ -308,11 +308,12 @@ case "at-home":
     // Reach Home: connected through a Raspberry Pi, with two things shared (VPNSYNC_DEMO_HOME=off: none yet, =waiting: set up, not connected)
     guard let s = server(after: 1), DemoData.server(s) != nil else { exit(1) }
     let kept = securedMark("home-" + s), begin = ProcessInfo.processInfo.environment["VPNSYNC_DEMO_HOME"] ?? "on"
-    var p = ((try? String(contentsOfFile: kept, encoding: .utf8)) ?? "\(begin) on on off @Mia").split(separator: " ", maxSplits: 4).map(String.init)
+    var p = ((try? String(contentsOfFile: kept, encoding: .utf8)) ?? "\(begin) on on off @Alex").split(separator: " ", maxSplits: 4).map(String.init)
     let names = ["nas", "printer", "camera"], at = ["192.168.1.20", "192.168.1.31", "192.168.1.40"]
     switch args.count > 2 ? args[2] : "status" {
     case "setup", "code":
-        p[0] = "waiting"
+        p[0] = args.contains("mac") ? "mac" : "waiting"
+        if p[0] == "mac" { break }
         say(args.contains("linux") || args[2] == "code" ? "echo H4sIAAAAAAACA0tMTErmSklNy0nMS1XIL0rMTU0BALQd3BcSAAAA | base64 -d | gunzip | sudo bash" : "[Interface]\nPrivateKey = ZGVtbw==\nAddress = 10.80.77.2/32")
     case "share": if let i = at.firstIndex(of: args[3]) ?? names.firstIndex(of: args[3]) { p[i + 1] = args[4] }
     case "who": p[4] = args.dropFirst(3).joined(separator: "|"); if p[4] == "none" { p[4] = "-" }
@@ -321,6 +322,7 @@ case "at-home":
     }
     if args.count > 2, args[2] != "status" { try? p.joined(separator: " ").write(toFile: kept, atomically: true, encoding: .utf8); Thread.sleep(forTimeInterval: 0.6) }
     if p[0] == "off" { say("HOME\toff\t-\t-\t-\t0\t-"); break }
+    if p[0] == "mac" { say("HOME\twaiting\tmac\t-\t192.168.1.0/24\t0\t-"); break }
     if p[0] == "waiting" { say("HOME\twaiting\tlinux\t-\t-\t0\t-"); break }
     say("HOME\ton\tlinux\traspberry-pi\t192.168.1.0/24\t\(Int(Date().timeIntervalSince1970) - 20)\t-")
     for w in p[4].split(separator: "|") where w != "-" { say("HOMEWHO\t\(w)") }

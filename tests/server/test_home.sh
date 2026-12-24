@@ -25,6 +25,7 @@ image() { # image NAME SYSTEM
 	mkdir "$tmp/$1"; printf 'FROM %s\nRUN (%s) >/dev/null 2>&1; command -v wg && command -v unbound && command -v nft\nCMD ["/sbin/init"]\n' "$2" "$get" > "$tmp/$1/Dockerfile"
 	docker build -q -t "$1" "$tmp/$1" >/dev/null || { echo "FAIL no image for $2"; return 1; }
 }
+if command -v go >/dev/null 2>&1; then (cd homegate && CGO_ENABLED=0 GOOS=linux GOARCH=$(docker version -f '{{.Server.Arch}}') go build -o "$tmp/gate" .) || exit 1; chmod 755 "$tmp" "$tmp/gate"; fi
 cat > "$tmp/nas.py" <<'P'
 # files (445), a printer's port (9100), a web page that says who asks, and its name over mDNS
 import http.server as h, socket, socketserver, struct, threading
@@ -89,7 +90,7 @@ one() {
 	done
 	docker run -d --name "$n-n" --network "$n-net" --ip "$net.20" -v "$tmp:/w:ro" "$n" python3 /w/nas.py >/dev/null || return 1
 	s() { docker exec "$n-s" timeout 90 bash -c "$1"; }; h() { docker exec "$n-h" timeout 90 bash -c "$1"; }          # (one that hangs is a failure, not a wait)
-	for i in "$n-s" "$n-h"; do for _ in $(seq 40); do docker exec "$i" systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && break; sleep 1; done; done
+	for i in "$n-s" "$n-h"; do for _ in $(seq 40); do [[ "$(docker exec "$i" systemctl is-system-running 2>/dev/null)" =~ running|degraded ]] && break; sleep 1; done; done
 	docker exec "$n-s" bash /w/server.sh "$net" || { echo "FAIL the server wasn't made"; return 1; }
 	web() { s "cd /t; ip netns exec $1 python3 get.py web http://$2/"; }; name() { s "cd /t; ip netns exec $1 python3 get.py name $2"; }
 	st() { s "vpn-home status" | grep "^$1	" | cut -f"$2" | paste -sd, -; }
@@ -127,6 +128,17 @@ one() {
 	for _ in $(seq 10); do v=$(web a "$nas"); [[ "$v" == blocked ]] || break; done; ok "from a backup, home goes on by itself" "$r,$v" "0,$net.5"
 	s 'vpn-home forget anna-phone' >/dev/null 2>&1; ok "a removed device's name lets nobody in" "$(web a "$nas"),$(st HOMEWHO 2)" "blocked,"
 	h 'vpnsync-home remove' >/dev/null 2>&1; ok "the home computer is as it was" "$(h 'ls /etc/wireguard /usr/local/sbin /etc/systemd/system/vpnsync* 2>/dev/null | grep -c vpnsync; ip link show vpnsync-home 2>/dev/null | wc -l; { iptables -S; iptables -t nat -S; } | grep -c vpnsync')" "0"$'\n'0$'\n'0
+	# a Mac as the one at home: its program (homegate/), run by a user who isn't root
+	if [[ -x "$tmp/gate" ]]; then
+		s "vpn-home setup mac --lan $net.0/24" 2>/dev/null | grep -v '^HOME' | docker exec -i "$n-h" sh -c 'cat > /tmp/mac.home; chmod 644 /tmp/mac.home'
+		docker exec -d "$n-h" setpriv --reuid 65534 --regid 65534 --clear-groups sh -c "exec /w/gate run /tmp/mac.home $net.0/24 2>/tmp/gate.log"
+		for _ in $(seq 20); do s 'vpn-home sync'; [[ "$(st HOME 2)" != on || "$(st HOME 4)" == - ]] || break; sleep 1; done; ok "a Mac connects home, with nothing installed there" "$(st HOME 2,3,4,5 | tr '\t' ' ')" "on mac raspberry-pi $net.0/24"
+		s 'vpn-home scan' >/dev/null 2>&1; nas=$(s 'vpn-home status' | awk -F'\t' -v a="$net.20" '$1=="HOMEDEV" && $2==a { print $6 }')
+		ok "  what's at home is found through it, with its own name" "$(s 'vpn-home status' | awk -F'\t' -v a="$net.20" '$1=="HOMEDEV" && $2==a { print $3, $5 }')" "files diskstation"
+		s "vpn-home share $net.20 on nas; vpn-home who anna-phone" >/dev/null 2>&1; ok "  who may reaches it, and nobody else" "$(web a "$nas"),$(name a nas.home),$(web b "$nas")" "$net.5,$nas,blocked"
+		[[ $fails -eq 0 ]] || h 'cat /tmp/gate.log'
+		h 'pkill gate'
+	else echo "skip a Mac as the one at home (needs go)"; fi
 	s 'vpn-home off' >/dev/null 2>&1; ok "off: nothing of it is left" "$(s 'vpn-home status; ls -d /etc/vpn-sync/home /etc/systemd/system/vpnsync-home* /etc/unbound/vpnsync-home.conf /etc/systemd/system/vpn-home-iptables.service 2>/dev/null; ip rule show | grep -c 5648; ip link show wghome 2>/dev/null; nft list tables | grep -c vpnsync_home')" "HOME	off	-	-	-	0	-"$'\n'0$'\n'0
 	if [[ $fails -gt 0 ]]; then s 'journalctl -n 25 --no-pager -u "vpnsync-home*"'; echo "$fails failed"; return 1; fi
 	echo "all passed"

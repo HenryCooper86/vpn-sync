@@ -220,7 +220,7 @@ def listen(address, port, path):
         d = s.recvfrom(300)[0].decode("utf-8", "replace").strip().split(" ")
         if len(d) != 3 or d[0] != "HOME1" or not lan(d[1]): continue
         host = re.sub(r"[^A-Za-z0-9-]", "", d[2])[:32] or "home"
-        if (d[1], host) == was: continue
+        if (d[1], host) == was and os.path.exists(path): continue          # (taken away by a new setup: said again)
         with open(path + ".new", "w") as f: f.write("%d %s %s\n" % (time.time(), lan(d[1]), host))
         os.replace(path + ".new", path); was = (d[1], host)
 

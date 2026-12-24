@@ -133,9 +133,9 @@ WantedBy=multi-user.target" || new=1
 	if [[ $new == 0 ]] && systemctl is-active --quiet $HEAR_UNIT; then return 0; fi
 	systemctl enable $HEAR_UNIT >/dev/null 2>&1 9>&- || true; systemctl restart $HEAR_UNIT 9>&-
 }
-heard() { # what the home computer says about itself, when it's news. Linux only: a Mac's app says it itself
+heard() { # what the home computer says about itself, when it's news (a router says nothing)
 	local lan host
-	[[ "$(get kind)" == linux && -f "$HEARD" && ! -L "$HEARD" ]] || return 0
+	[[ "$(get kind)" != router && -f "$HEARD" && ! -L "$HEARD" ]] || return 0
 	read -r _ lan host < <(head -c 200 "$HEARD") || return 0
 	lan=$(py lan "$lan") || return 0
 	[[ "$host" =~ ^[A-Za-z0-9-]{1,32}$ ]] || return 0
@@ -273,8 +273,6 @@ case "$cmd" in
 	lan)
 		[[ $# -eq 1 ]] || usage; lan=$(py lan "$1") || die "not a home network: $1 (such as 192.168.1.0/24)" 64
 		take_lock; need; put lan "$lan"; apply; status ;;
-	host) # (the Mac app says its computer's name)
-		[[ $# -eq 1 && "$1" =~ ^[A-Za-z0-9-]{1,32}$ ]] || usage; take_lock; need; put host "$1"; status ;;
 	scan) [[ $# -eq 0 ]] || usage; need; look; apply; status ;;
 	share)
 		[[ $# -ge 2 && $# -le 3 && "$2" =~ ^(on|off)$ ]] || usage

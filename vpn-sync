@@ -175,8 +175,9 @@
 #                                         always on calls the server, so no port is opened there
 #   vpn-sync at-home <server> setup linux|mac|router [--lan NETWORK]
 #                                         connects a home: prints the command to run once on a Raspberry Pi
-#                                         or another Linux computer there, or WireGuard's settings for the
-#                                         Mac app or a router (--lan: its network, like 192.168.1.0/24).
+#                                         or another Linux computer there, or WireGuard's settings for a
+#                                         router (--lan: its network, like 192.168.1.0/24). mac: this Mac
+#                                         does it, if it stays at home (it takes the VPN Sync app).
 #                                         Again: a new one, and the one before stops working
 #   vpn-sync at-home <server> code           the same again, for the home that's set up
 #   vpn-sync at-home <server> lan NETWORK    the home's network is this one
@@ -3910,6 +3911,7 @@ server_remove() { # server_remove NAME [gone]: gone, after cloud delete, when th
 	nobody_through "$name"
 	read_server "$name"
 	alias_used "$S_ALIAS" "$name" || unpin_hostkey "$S_ALIAS"
+	home_mac_off "$name"
 	rm -f "$CONFIG_DIR/$name.conf" "$KEYS_DIR/$name.pem"
 	for f in $SIDE_FILES; do rm -f "$CONFIG_DIR/$name.$f"; done
 	for f in json reach.tsv; do rm -f "$CONFIG_DIR/stats/$name.$f"; done
@@ -3945,6 +3947,10 @@ server_rename() { # server_rename OLD NEW: display name only; host key pin and L
 	for f in $SIDE_FILES; do
 		if [ -f "$CONFIG_DIR/$old.$f" ]; then mv "$CONFIG_DIR/$old.$f" "$CONFIG_DIR/$new.$f"; fi
 	done
+	if [ -f "$CONFIG_DIR/$old.home" ]; then               # this Mac is the one at home for it: the job goes by the name too
+		cp -p "$CONFIG_DIR/$old.home" "$CONFIG_DIR/$new.home.new"; home_mac_off "$old"; mv "$CONFIG_DIR/$new.home.new" "$CONFIG_DIR/$new.home"
+		home_mac_on "$new" || info "  ! this Mac doesn't call $new for home now; to start it: vpn-sync at-home $new"
+	fi
 	for f in json reach.tsv; do                           # the Mac app's history of it
 		if [ -f "$CONFIG_DIR/stats/$old.$f" ]; then mv "$CONFIG_DIR/stats/$old.$f" "$CONFIG_DIR/stats/$new.$f"; fi
 	done
@@ -6901,11 +6907,11 @@ privacy_say() {
 }
 # home_cmd SERVER [status] | setup … | code | lan … | scan | share … | who … | off: things at home, reached through the VPN (vpn-home)
 home_cmd() {
-	local name="${1:-}" what="${2:-status}" rc=0 args="" w u="usage: vpn-sync at-home <server> [status] | setup linux|mac|router [--lan NETWORK] | code | lan NETWORK | scan | share NAME|ADDRESS on|off [NEW NAME] | who DEVICE|@PERSON...|none | off"
+	local name="${1:-}" what="${2:-status}" rc=0 args="" w gate="" u="usage: vpn-sync at-home <server> [status] | setup linux|mac|router [--lan NETWORK] | code | lan NETWORK | scan | share NAME|ADDRESS on|off [NEW NAME] | who DEVICE|@PERSON...|none | off"
 	[ -n "$name" ] || die "$u"
 	case "$what $#" in
 	status\ [12]|code\ 2|scan\ 2|off\ 2) args="$what" ;;
-	setup\ [35]) case "$3" in linux|mac|router) args="setup $3" ;; esac
+	setup\ [35]) case "$3$#" in linux[35]|router[35]|mac3) args="setup $3" ;; esac
 		[ $# -eq 3 ] || { [ "$4" = --lan ] && home_net "$5" && args="${args:+$args --lan $5}"; } || args="" ;;
 	lan\ 3) ! home_net "$3" || args="lan $3" ;;
 	share\ [45]) if [[ "$3" =~ ^[A-Za-z0-9.-]{1,40}$ && "$4" =~ ^(on|off)$ && "${5:-x}" =~ ^[A-Za-z0-9.-]{1,40}$ ]]; then args="share $3 $4${5:+ $5}"; fi ;;
@@ -6918,6 +6924,11 @@ home_cmd() {
 	esac
 	[ -n "$args" ] || die "$u"
 	load_server "$name"
+	if [ "$args" = "setup mac" ]; then
+		gate=$(home_gate) || die "this computer can't be the one at home by itself: that takes the VPN Sync app, on the Mac that stays at home"
+		w=$("$gate" lan 2>/dev/null) && home_net "$w" || die "this Mac isn't in a home network now (Wi-Fi or a cable)"
+		args="$args --lan $w"
+	fi
 	connect "" >&2 || die "can't reach $name"
 	need_tool "$name" vpn-home "can't share a home yet: its server tools are too old"
 	OUT=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-home $args" </dev/null 2>&1) || rc=$?
@@ -6926,6 +6937,8 @@ home_cmd() {
 		printf '%s\n' "$OUT" | grep -v '^HOME' | sed 's/^vpn-home: //; s/^/  server: /' >&2 || true
 		die "home on $name: that wasn't done"
 	fi
+	home_mac_check "$name" "$what${gate:+ here}"
+	[ -z "$gate" ] || { info "  this Mac calls $name by itself from now on, also after a restart, for as long as it's in ${args##* }"; what=status; }
 	case "$what" in
 	setup|code)
 		w=$(grep -vE '^HOME(WHO|DEV)?	' <<< "$OUT" || true)
@@ -6936,6 +6949,68 @@ home_cmd() {
 		printf '%s\n' "$w" ;;
 	esac
 	[ "$what" = code ] || home_say "$OUT"
+}
+# This Mac as the one at home: a program inside the app (homegate/), kept running by launchd, with the settings in NAME.home
+HOME_AGENT="com.vpnsync.home"
+home_gate() {
+	local f
+	[ $IS_MAC -eq 1 ] || return 1
+	for f in "${VPNSYNC_HOMEGATE:-}" "/Applications/VPN Sync.app/Contents/Helpers/vpn-sync-home" "$HOME/Applications/VPN Sync.app/Contents/Helpers/vpn-sync-home"; do
+		if [ -n "$f" ] && [ -x "$f" ]; then printf '%s' "$f"; return 0; fi
+		[ -z "${VPNSYNC_HOMEGATE:-}" ] || return 1
+	done
+	return 1
+}
+# home_mac_check NAME WHAT: what this Mac runs for home goes with what the server just said (OUT): started, or taken away
+# when home was forgotten or is connected by something else now
+home_mac_check() {
+	local kind conf lan
+	[ $IS_MAC -eq 1 ] || return 0
+	kind=$(awk -F'\t' '$1=="HOME" { print ($2=="off" ? "off" : $3); exit }' <<< "$OUT")
+	if [ "$2" = "setup here" ]; then
+		conf=$(grep -vE '^HOME(WHO|DEV)?	' <<< "$OUT" || true)
+		lan=${args##* }
+		( umask 077; printf '# network: %s\n%s\n' "$lan" "$conf" > "$CONFIG_DIR/$1.home.new" ); mv -f "$CONFIG_DIR/$1.home.new" "$CONFIG_DIR/$1.home"
+		home_mac_on "$1" again || die "launchd didn't take it; try once more in a moment: vpn-sync at-home $1 setup mac"
+	elif [ -f "$CONFIG_DIR/$1.home" ]; then
+		case "$kind" in
+		mac) home_mac_on "$1" || true ;;
+		off|linux|router) home_mac_off "$1" ;;
+		esac
+	fi
+}
+# home_mac_on NAME [again]: launchd keeps the program running for that server. The job names the app, so that macOS asks
+# for the local network in the app's name. The same job, and running: left alone, but for new settings (again)
+home_mac_on() {
+	local file="$HOME/Library/LaunchAgents/$HOME_AGENT.$1.plist" id gate job lan tries=0
+	id="gui/$(id -u)/$HOME_AGENT.$1"
+	gate=$(home_gate) || return 1
+	lan=$(sed -n '1s/^# network: //p' "$CONFIG_DIR/$1.home"); home_net "$lan" || return 1
+	case "$gate$CONFIG_DIR" in *[\<\&]*) die "launchd can't be told about a folder with < or & in its name" ;; esac
+	job="<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
+<plist version=\"1.0\"><dict>
+	<key>Label</key><string>$HOME_AGENT.$1</string>
+	<key>ProgramArguments</key><array><string>$gate</string><string>run</string><string>$CONFIG_DIR/$1.home</string><string>$lan</string></array>
+	<key>AssociatedBundleIdentifiers</key><array><string>local.vpn-sync</string></array>
+	<key>RunAtLoad</key><true/>
+	<key>KeepAlive</key><true/>
+	<key>ThrottleInterval</key><integer>30</integer>
+	<key>StandardErrorPath</key><string>$CONFIG_DIR/home.log</string>
+</dict></plist>"
+	if [ "${2:-}" != again ] && [ -f "$file" ] && [ "$(cat "$file")" = "$job" ] && launchctl print "$id" >/dev/null 2>&1; then return 0; fi
+	mkdir -p "$(dirname "$file")"
+	printf '%s\n' "$job" > "$file"
+	launchctl bootout "$id" >/dev/null 2>&1 || true
+	until launchctl bootstrap "gui/$(id -u)" "$file" 2>/dev/null; do
+		tries=$((tries + 1)); [ $tries -lt 5 ] || return 1
+		sleep "${VPNSYNC_RETRY:-1}"
+	done
+}
+home_mac_off() { # home_mac_off NAME
+	[ $IS_MAC -eq 1 ] && [ -f "$CONFIG_DIR/$1.home" ] || return 0
+	launchctl bootout "gui/$(id -u)/$HOME_AGENT.$1" >/dev/null 2>&1 || true
+	rm -f "$HOME/Library/LaunchAgents/$HOME_AGENT.$1.plist" "$CONFIG_DIR/$1.home"
 }
 home_net() { [[ "$1" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$ ]]; }
 # home_say OUT: the server's HOME lines, said, and as they are (the apps read them)
@@ -10685,7 +10760,7 @@ menu_at_home() {
 	E "Is home connected?" "what is shared there, and who reaches it" 'at-home "$SRV" status'
 	E "Connect a Raspberry Pi or Linux computer…" "something at home that is always on: a command to run on it once" 'at-home "$SRV" setup linux'
 	E "Connect a router…" "one with WireGuard: settings to load into it" 'at-home "$SRV" setup router --lan; arg NETWORK "The network at home, like 192.168.1.0/24"'
-	E "Connect a Mac…" "one that stays at home, awake: settings for the WireGuard app; VPN Sync on that Mac does this by itself" 'at-home "$SRV" setup mac --lan; arg NETWORK "The network at home, like 192.168.1.0/24"'
+	E "Use this Mac" "it has to stay at home, logged in and plugged in; it then calls the server by itself" 'at-home "$SRV" setup mac'
 	E "Show the command or settings again" "" 'at-home "$SRV" code'
 	E "Look for things at home" "files, printers, cameras and more" 'at-home "$SRV" scan'
 	E "Share something…" "it gets a name like nas.home" 'at-home "$SRV" share; arg NAME "Its name or address, as the list says"; lit on'
@@ -11216,8 +11291,8 @@ tui_zh() {
 	'something at home that is always on: a command to run on it once') REPLY='家里一直开着的设备：在上面运行一次命令' ;;
 	'Connect a router…') REPLY='连接路由器…' ;;
 	'one with WireGuard: settings to load into it') REPLY='支持 WireGuard 的路由器：把设置导入即可' ;;
-	'Connect a Mac…') REPLY='连接 Mac…' ;;
-	'one that stays at home, awake: settings for the WireGuard app; VPN Sync on that Mac does this by itself') REPLY='留在家里且不休眠的 Mac：供 WireGuard App 使用的设置；那台 Mac 上的 VPN Sync 会自动完成' ;;
+	'Use this Mac') REPLY='使用这台 Mac' ;;
+	'it has to stay at home, logged in and plugged in; it then calls the server by itself') REPLY='它需要一直在家、保持登录并接上电源；之后会自动连接服务器' ;;
 	'The network at home, like 192.168.1.0/24') REPLY='家里的网段，例如 192.168.1.0/24' ;;
 	'Show the command or settings again') REPLY='再次显示命令或设置' ;;
 	'Look for things at home') REPLY='查找家里的设备' ;;

@@ -1642,6 +1642,33 @@ class Firewall(CLI_):
         self.ssh([["test -x", 0, ""], ["vpn-home scan", 69, "vpn-home: home isn't connected now\n"]])
         rc, out = self.run_cli("at-home", "tokyo", "scan"); self.assertEqual(rc, 1, out); self.assertIn("  server: home isn't connected now", out)
         self.ssh([["test -x", 1, ""]]); self.assertIn("server tools are too old (run: vpn-sync server install tokyo)", self.run_cli("at-home", "tokyo")[1])
+        self.assertIn("usage: vpn-sync at-home", self.run_cli("at-home", "tokyo", "setup", "mac", "--lan", "192.168.1.0/24")[1])
+        self.assertIn("that takes the VPN Sync app", self.run_cli("at-home", "tokyo", "setup", "mac", more={"VPNSYNC_HOMEGATE": "/nowhere"})[1])
+
+    @MAC_ONLY
+    def test_this_mac_at_home(self):
+        """setup mac: launchd keeps the app's program running with settings only the user can read, until home is forgotten or something else connects it"""
+        import plistlib
+        gate = self.fake + "/gate"; self.put(gate, "#!/bin/sh\necho 192.168.1.0/24\n"); os.chmod(gate, 0o755); env = {"VPNSYNC_HOMEGATE": gate}
+        conf = "[Interface]\nPrivateKey = SECRET=\n[Peer]\nEndpoint = vpn.example.com:51822\n"; line = "HOME\t%s\t%s\t-\t192.168.1.0/24\t0\t-\n"
+        self.server("tokyo"); kept, agent = self.conf + "/tokyo.home", self.home + "/Library/LaunchAgents/com.vpnsync.home.tokyo.plist"
+        start = lambda: (self.ssh([["test -x", 0, ""], ["vpn-home setup mac --lan 192.168.1.0/24", 0, conf + line % ("waiting", "mac")]]), self.run_cli("at-home", "tokyo", "setup", "mac", more=env))[1]
+        rc, out = start(); self.assertEqual(rc, 0, out); self.assertNotIn("SECRET", out); self.assertIn("this Mac calls tokyo by itself from now on", out)
+        self.assertEqual(self.get(kept), "# network: 192.168.1.0/24\n" + conf); self.assertEqual(os.stat(kept).st_mode & 0o777, 0o600)
+        with open(agent, "rb") as f: job = plistlib.load(f)
+        self.assertEqual(job["ProgramArguments"], [gate, "run", kept, "192.168.1.0/24"]); self.assertEqual(job["AssociatedBundleIdentifiers"], ["local.vpn-sync"]); self.assertTrue(job["KeepAlive"] and job["RunAtLoad"])
+        did = lambda: [l.split("\t")[0] for l in self.log("launchctl")]
+        self.assertEqual(did(), ["bootout", "bootstrap"])
+        # a look leaves a running one alone; a server renamed takes it along
+        self.ssh([["test -x", 0, ""], ["vpn-home status", 0, line % ("on", "mac")]]); self.assertEqual(self.run_cli("at-home", "tokyo", more=env)[0], 0); self.assertEqual(did(), ["bootout", "bootstrap", "print"])
+        rc, out = self.run_cli("server", "rename", "tokyo", "osaka", more=env); self.assertEqual(rc, 0, out); self.assertFalse(os.path.exists(agent) or os.path.exists(kept))
+        moved = agent.replace("tokyo", "osaka"); self.assertTrue(os.path.exists(moved)); self.assertEqual(os.stat(self.conf + "/osaka.home").st_mode & 0o777, 0o600)
+        self.assertEqual(self.run_cli("server", "rename", "osaka", "tokyo", more=env)[0], 0); self.assertTrue(os.path.exists(agent))
+        # gone with the home, when something else connects it, and with the server
+        for args, answer in ((["off"], line % ("off", "-")), (["status"], line % ("on", "linux"))):
+            start(); self.ssh([["test -x", 0, ""], ["vpn-home " + args[0], 0, answer]]); rc, out = self.run_cli("at-home", "tokyo", *args, more=env); self.assertEqual(rc, 0, out)
+            self.assertFalse(os.path.exists(agent) or os.path.exists(kept), args); self.assertEqual(did()[-1], "bootout")
+        start(); self.assertEqual(self.run_cli("server", "remove", "tokyo", more=env)[0], 0); self.assertFalse(os.path.exists(agent) or os.path.exists(kept))
 
     def test_privacy(self):
         off = "PRIVACY\tapart\toff\tsame\t-\nPRIVACY\tdns\toff\tquad9\t-\nPRIVACY\tlogs\toff\t1\t-\nPRIVACY\tinternals\toff\t-\t-\n"

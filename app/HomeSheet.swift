@@ -115,7 +115,8 @@ struct HomeSheet: View {
             }
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 9)
             if h.things.isEmpty {
-                Text("Nothing found yet. Files, printers and cameras show up here when they're on.").font(.callout).foregroundStyle(.secondary)
+                Text(h.way == .mac ? "Nothing found yet. If macOS was told not to let VPN Sync onto the local network, allow it in System Settings, under Privacy & Security, Local Network."
+                     : "Nothing found yet. Files, printers and cameras show up here when they're on.").font(.callout).fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 14)
             } else {
                 // (a home with many of them scrolls; one with a few is as high as they are)
@@ -146,7 +147,7 @@ struct HomeSheet: View {
                 if d.on { Button("Copy Name") { Outside.copy(d.domain) }; Button("Copy Address") { Outside.copy(d.here) } }
                 Button("Rename…") { newName = d.name; renaming = d }
             } label: { LucideIcon("ellipsis", size: 15, label: String(localized: "More for \(d.name)")) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(busy != nil)
+                .fullLabelMenu().foregroundStyle(.secondary).disabled(busy != nil)
             Toggle(isOn: Binding(get: { d.on }, set: { on in
                 if let i = home?.things.firstIndex(where: { $0.id == d.id }) { home?.things[i].on = on }
                 change(d.address, ["share", d.address, on ? "on" : "off"])
@@ -199,8 +200,8 @@ struct HomeSheet: View {
         }
         VStack(alignment: .leading, spacing: 10) {
             if waiting {
-                Text(way == .linux ? "Run this on it once" : "Load these settings into it").font(.system(size: 13.5, weight: .semibold))
-                if let code {
+                Text(way == .linux ? "Run this on it once" : way == .mac ? "This Mac connects your home" : "Load these settings into it").font(.system(size: 13.5, weight: .semibold))
+                if let code, way != .mac {
                     HStack(spacing: 10) {
                         Text(verbatim: code).font(.system(size: 11.5, design: .monospaced)).lineLimit(way == .linux ? 2 : 5).truncationMode(.middle).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -210,6 +211,7 @@ struct HomeSheet: View {
                     .padding(12).background(t.track, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
                 Text(way == .linux ? "Paste it into the terminal there. It installs WireGuard, and starts by itself after a power cut. It holds home's key, so don't post it anywhere."
+                     : way == .mac ? "It calls \(server) by itself from now on. If macOS asks whether VPN Sync may find devices on local networks, choose Allow."
                      : "In the router's WireGuard page, import this file. It holds home's key, so don't post it anywhere.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
@@ -223,7 +225,7 @@ struct HomeSheet: View {
             } else {
                 Text(stepTitle).font(.system(size: 13.5, weight: .semibold))
                 Text(stepText).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if way != .linux {
+                if way == .router {
                     HStack { Text("Home's network"); TextField("192.168.1.0/24", text: $network).textFieldStyle(.roundedBorder).frame(width: 170) }.font(.callout)
                 }
             }
@@ -240,7 +242,7 @@ struct HomeSheet: View {
             } else {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(way == .linux ? "Get the Command" : way == .mac ? "Use This Mac" : "Get the File") { begin() }
-                    .glassButton(prominent: true).keyboardShortcut(.defaultAction).disabled(busy != nil || (way != .linux && !Self.isNetwork(network)))
+                    .glassButton(prominent: true).keyboardShortcut(.defaultAction).disabled(busy != nil || (way == .router && !Self.isNetwork(network)))
             }
         }
     }
@@ -287,7 +289,7 @@ struct HomeSheet: View {
     private func begin() {
         guard busy == nil else { return }
         busy = "setup"; failed = nil
-        let words = ["at-home", server, "setup", way.rawValue] + (way == .linux ? [] : ["--lan", network])
+        let words = ["at-home", server, "setup", way.rawValue] + (way == .router ? ["--lan", network] : [])
         Task {
             let (rc, out) = await m.runCLI(words, quiet: true)
             if rc == 0, let h = ServerHome.parse(out) { code = ServerHome.code(out); withAnimation(.snappy) { home = h } }
@@ -304,7 +306,7 @@ struct HomeSheet: View {
         guard rc == 0, let h = ServerHome.parse(out) else { needsTools = out.contains("tools are too old"); error = m.toolError(server, out); return }
         if let w = h.way { way = w }
         home = h
-        if h.state == .waiting, code == nil {
+        if h.state == .waiting, h.way != .mac, code == nil {
             let (rc, out) = await m.runCLI(["at-home", server, "code"], quiet: true)
             if rc == 0 { code = ServerHome.code(out) }
         }
