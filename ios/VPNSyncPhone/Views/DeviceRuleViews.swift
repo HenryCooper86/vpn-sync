@@ -8,6 +8,10 @@ struct DeviceRulesSection: View {
     let device: String
     @ObservedObject var live: ServerLive
     @Binding var editing: DeviceRule?
+    /// Which sites use the VPN on it (SitesViews.swift).
+    var chooseSites: () -> Void
+    /// In through one server and out through another (TwoServersViews.swift).
+    var twoServers: () -> Void
 
     var body: some View {
         let u = live.usage
@@ -16,7 +20,21 @@ struct DeviceRulesSection: View {
             row("Person", "person", u?.person[device], .person)
             row("Speed cap", "speedometer", u?.caps[device]?.summary, .cap)
             row("Internet hours", "clock", u?.hours[device]?.summary, .hours)
+            page("Choose Sites", "globe", chooseSites)
+            page("Two Servers in a Row", "server.rack", twoServers)
         } header: { Text("Name and rules") }
+    }
+
+    private func page(_ title: LocalizedStringKey, _ symbol: String, _ open: @escaping () -> Void) -> some View {
+        Button(action: open) {
+            HStack {
+                Label(title, systemImage: symbol)
+                Spacer(minLength: 12)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .tint(.primary)
     }
 
     private func row(_ title: LocalizedStringKey, _ symbol: String, _ value: String?, _ rule: DeviceRule) -> some View {

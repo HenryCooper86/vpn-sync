@@ -233,7 +233,9 @@ MORE="" SKIPPED=""
 more_mark() {
 	case "$1" in
 		reality) if reality_counts; then systemctl show -p InvocationID --value xray.service 2>/dev/null || true; fi ;;
-		amneziawg) if addon_on amneziawg && [[ -e /sys/class/net/awg0/ifindex ]]; then echo "$(cat /proc/sys/kernel/random/boot_id) $(cat /sys/class/net/awg0/ifindex)"; fi ;;
+		amneziawg|amneziawg2)          # (2: its stronger disguise)
+			local if=awg0; [[ "$1" == amneziawg ]] || if=awg1
+			if addon_on amneziawg && [[ -e /sys/class/net/$if/ifindex ]]; then echo "$(cat /proc/sys/kernel/random/boot_id) $(cat /sys/class/net/$if/ifindex)"; fi ;;
 	esac
 }
 more_counters() { # name rx tx
@@ -246,14 +248,16 @@ for s in json.load(sys.stdin).get("stat") or []:
     if len(f) == 4 and f[0] == "user" and f[2] == "traffic" and "\t" not in f[1]:
         t.setdefault(f[1], {})[f[3]] = int(s.get("value", 0))
 for n, v in t.items(): print("%s\t%d\t%d" % (n, v.get("uplink", 0), v.get("downlink", 0)))' 2>/dev/null ;;
-		amneziawg)
-			local dump; dump=$(awg show awg0 dump 2>/dev/null) || return 1
-			awk -F'\t' 'FILENAME==ARGV[1] { nm[$1]=$2; next } NF>=8 && ($1 in nm) { print nm[$1] "\t" $6 "\t" $7 }' <(awg_table) <(printf '%s\n' "$dump") ;;
+		amneziawg|amneziawg2)
+			local dump if=awg0; [[ "$1" == amneziawg ]] || if=awg1
+			dump=$(awg show $if dump 2>/dev/null) || return 1
+			awk -F'\t' 'FILENAME==ARGV[1] { nm[$1]=$2; next } NF>=8 && ($1 in nm) { print nm[$1] "\t" $6 "\t" $7 }' <(awg_table "${1#amneziawg}") <(printf '%s\n' "$dump") ;;
 	esac
 }
 read_more() {
 	local id mark was out since f
-	for id in reality amneziawg; do
+	! addon_on amneziawg || awg_seen || true
+	for id in reality amneziawg amneziawg2; do
 		mark=$(more_mark "$id")
 		if [[ -z "$mark" ]] || ! out=$(more_counters "$id") || [[ "$(more_mark "$id")" != "$mark" ]]; then SKIPPED+=" $id"; continue; fi
 		was=$(get "$MARKS" "$id" 2); since=0
@@ -1107,7 +1111,8 @@ settle() {
 }
 left() { [[ ! -d "$SUB_INFO" ]] || report | sub_userinfo || true; }      # what each device has left, for its subscription
 # whose device is whose decides which ones reach each other, where devices are kept apart
-privacy_sync() { [[ ! -f /etc/vpn-sync/privacy.conf && ! -f /etc/vpn-sync/privacy.nft && ! -d /etc/vpn-sync/addons/adguard || ! -x /usr/local/sbin/vpn-privacy ]] || /usr/local/sbin/vpn-privacy sync || echo "! which devices reach each other follows within a minute" >&2; }
+privacy_sync() { [[ ! -f /etc/vpn-sync/privacy.conf && ! -f /etc/vpn-sync/privacy.nft && ! -d /etc/vpn-sync/addons/adguard || ! -x /usr/local/sbin/vpn-privacy ]] || /usr/local/sbin/vpn-privacy sync || echo "! which devices reach each other follows within a minute" >&2
+	[[ ! -f /etc/vpn-sync/home/conf || ! -x /usr/local/sbin/vpn-home ]] || /usr/local/sbin/vpn-home sync || echo "! who reaches home follows within a minute" >&2; }
 still_paused() { # (a device can have more than one reason)
 	case "$(get "$PAUSED" "$1" 2)" in
 		daily) echo "$1 is paused now: daily limit reached" ;;

@@ -38,7 +38,7 @@ OLD_HARDEN_CONF="$SSHD_D/99-vpnsync-hardening.conf"    # (where an earlier vpn-a
 root_only() {
 	local f
 	for f in "$WG_CONF" "$REALITY_KEYS" "$REALITY_HELD" "$DDNS_CONF" "$ETC/notify.json" "$ETC/heartbeat.json" \
-		"$ADDON_DIR"/*.held "$ADDON_DIR/amneziawg/config.json" "$ADDON_DIR/amneziawg/awg0.conf" "$ADDON_DIR/adguard/login" \
+		"$ADDON_DIR"/*.held "$ADDON_DIR/amneziawg/"{config,config2}.json "$ADDON_DIR/amneziawg/"awg[01].conf "$ADDON_DIR/adguard/login" \
 		"$STATE"/probe-wg*.key "$SUB_DIR" "$SSH2_DIR" "$STATE/usage" "$STATE/report" "$BACKUP_DIR"; do
 		[[ -e "$f" && ! -L "$f" ]] && echo "$f"
 	done

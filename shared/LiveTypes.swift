@@ -16,6 +16,8 @@ struct ServerPort: Hashable {
     var toPort: Int? = nil
     var endPort: Int { toPort ?? port }
     var isRange: Bool { endPort != port }
+    /// One that never answers a stranger, or isn't a VPN's (the apps' own way in): there's nothing to say when it's silent.
+    var isQuiet: Bool { ["ssh2", "home", "relay"].contains(vpn) }
     var portText: String { isRange ? "\(port)-\(endPort)" : "\(port)" }
 
     /// Parses PORT and PORTRANGE TSV lines (as printed by vpn-status / vpn-probe-info).
@@ -85,6 +87,8 @@ func portLabel(_ vpn: String) -> String {
     case "reality": return "Reality"
     case "ssh": return "SSH"
     case "ssh2": return String(localized: "SSH's second port")
+    case "home": return String(localized: "Reach Home")
+    case "relay": return String(localized: "Two Servers in a Row")
     default: return AddonNames.get(vpn) ?? vpn
     }
 }

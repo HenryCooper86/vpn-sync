@@ -173,6 +173,13 @@ case "sub" where args.count > 3 && args[2] == "invite":
     say(DemoData.setupLink(args[3], server: args[1]))
 case "sub":
     guard let s = server(after: 1), args.count > 2 else { exit(1) }
+    if args[2] == "sites" {
+        // which sites use the VPN on a device: remembered, as the server would
+        let kept = securedMark("sites-" + s + "-" + (args.count > 3 ? args[3] : ""))
+        if args.count > 4 { try? args.dropFirst(4).joined(separator: " ").write(toFile: kept, atomically: true, encoding: .utf8); Thread.sleep(forTimeInterval: 0.6) }
+        for line in DemoData.sites((try? String(contentsOfFile: kept, encoding: .utf8)) ?? "") { say(line) }
+        break
+    }
     for line in DemoData.subscription(args[2], args.count > 3 ? args[3] : "", server: s) { say(line) }
 case "alerts":
     // (on, watching Oregon, and sending a heartbeat from when one was set; the other commands only answer)
@@ -304,6 +311,51 @@ case "privacy":
         Thread.sleep(forTimeInterval: 0.6)
     }
     for l in ["apart\t\(p[0])\t\(p[1])", "dns\t\(p[2])\t\(p[3])", "logs\t\(p[4])\t\(p[5])", "internals\t\(p[6])\t-"] { say("PRIVACY\t\(l)\t-") }
+case "disguise":
+    // AmneziaWG's stronger disguise: two devices use it, one of them without its new profile yet
+    guard let s = server(after: 1), DemoData.server(s) != nil else { exit(1) }
+    let kept = securedMark("disguise-" + s)
+    var on = ((try? String(contentsOfFile: kept, encoding: .utf8)) ?? DemoData.server(s)!.devices.prefix(2).map(\.name).joined(separator: " ")).split(separator: " ").map(String.init)
+    if args.count > 3 {
+        on.removeAll { args.dropFirst(3).contains($0) }
+        if args[2] == "stronger" { on += args.dropFirst(3) }
+        try? on.joined(separator: " ").write(toFile: kept, atomically: true, encoding: .utf8); Thread.sleep(forTimeInterval: 0.6)
+    }
+    DemoData.disguise(s, stronger: on).forEach { say($0) }
+case "two-servers":
+    // two servers in a row: the phone goes in through the first server and out of the second already
+    guard let s = server(after: 1), DemoData.server(s) != nil else { exit(1) }
+    let kept = securedMark("two-" + s)
+    var ways = ((try? String(contentsOfFile: kept, encoding: .utf8)) ?? (s == DemoData.servers[0].name ? "alex-iphone \(DemoData.servers[1].name) " : "")).split(separator: "\n").map { $0.split(separator: " ").map(String.init) }.filter { $0.count >= 2 }
+    if args.count > 3 {
+        ways.removeAll { args.dropFirst(3).contains($0[0]) }
+        if args[2] == "on", args.count > 4 { ways.append([args[3], args[4]]) }
+        try? ways.map { $0.joined(separator: " ") }.joined(separator: "\n").write(toFile: kept, atomically: true, encoding: .utf8); Thread.sleep(forTimeInterval: 0.9)
+    }
+    DemoData.twoServers(ways, new: args.count > 3 ? args[3] : nil).forEach { say($0) }
+case "at-home":
+    // Reach Home: connected through a Raspberry Pi, with two things shared (VPNSYNC_DEMO_HOME=off: none yet, =waiting: set up, not connected)
+    guard let s = server(after: 1), DemoData.server(s) != nil else { exit(1) }
+    let kept = securedMark("home-" + s), begin = ProcessInfo.processInfo.environment["VPNSYNC_DEMO_HOME"] ?? "on"
+    var p = ((try? String(contentsOfFile: kept, encoding: .utf8)) ?? "\(begin) on on off @Alex").split(separator: " ", maxSplits: 4).map(String.init)
+    let names = ["nas", "printer", "camera"], at = ["192.168.1.20", "192.168.1.31", "192.168.1.40"]
+    switch args.count > 2 ? args[2] : "status" {
+    case "setup", "code":
+        p[0] = args.contains("mac") ? "mac" : "waiting"
+        if p[0] == "mac" { break }
+        say(args.contains("linux") || args[2] == "code" ? "echo H4sIAAAAAAACA0tMTErmSklNy0nMS1XIL0rMTU0BALQd3BcSAAAA | base64 -d | gunzip | sudo bash" : "[Interface]\nPrivateKey = ZGVtbw==\nAddress = 10.80.77.2/32")
+    case "share": if let i = at.firstIndex(of: args[3]) ?? names.firstIndex(of: args[3]) { p[i + 1] = args[4] }
+    case "who": p[4] = args.dropFirst(3).joined(separator: "|"); if p[4] == "none" { p[4] = "-" }
+    case "off": p = ["off", "off", "off", "off", "-"]
+    default: break
+    }
+    if args.count > 2, args[2] != "status" { try? p.joined(separator: " ").write(toFile: kept, atomically: true, encoding: .utf8); Thread.sleep(forTimeInterval: 0.6) }
+    if p[0] == "off" { say("HOME\toff\t-\t-\t-\t0\t-"); break }
+    if p[0] == "mac" { say("HOME\twaiting\tmac\t-\t192.168.1.0/24\t0\t-"); break }
+    if p[0] == "waiting" { say("HOME\twaiting\tlinux\t-\t-\t0\t-"); break }
+    say("HOME\ton\tlinux\traspberry-pi\t192.168.1.0/24\t\(Int(Date().timeIntervalSince1970) - 20)\t-")
+    for w in p[4].split(separator: "|") where w != "-" { say("HOMEWHO\t\(w)") }
+    for (i, l) in ["files\tnas\tfamily-files", "printer\tprinter\t-", "camera\tcamera\tfront-door"].enumerated() { say("HOMEDEV\t\(at[i])\t\(l)\t10.80.77.\(10 + i)\t\(p[i + 1])") }
 case "guest-cleanup":
     say(server(after: 2) == "status" || server(after: 2) == nil ? "on 7" : "guest auto-cleanup on: \(server(after: 2) ?? "7") days after expiry")
 case "backup":

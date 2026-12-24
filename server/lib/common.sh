@@ -60,6 +60,22 @@ wg_profiles() {
 	done
 	return 0
 }
+# Two servers in a row (vpn-relay). On the second one, a line for each device that comes in through another server: the
+# device, that server's name, its address and port, and whether the device was made here for it (1: it has only WireGuard
+# here, as every other VPN would lead it here directly)
+RELAY_SECOND=/etc/vpn-sync/relay/second.tsv
+RELAY_OUT=/etc/vpn-sync/relay/out.tsv          # on the first one: the second server's name, address and port, and the port here
+relay_end()  { [[ ! -s "$RELAY_SECOND" ]] || awk -F'\t' -v n="$1" '$1==n { print $3 ":" $4; exit }' "$RELAY_SECOND"; }     # what its profile calls
+relay_only() { [[ -s "$RELAY_SECOND" ]] && [[ "$(awk -F'\t' -v n="$1" '$1==n { print $5; exit }' "$RELAY_SECOND")" == 1 ]]; }
+relay_text() { awk -v e="$2" '/^Endpoint[ =]/ { print "Endpoint = " e; next } { print }' "$1"; }          # relay_text PROFILE HOST:PORT
+relay_put() { # relay_put NAME [HOST:PORT]: its WireGuard profile, and the QR code, call that server (the one it comes in through)
+	local f="$WG_DIR/$1.conf" e="${2:-$(relay_end "$1")}"
+	[[ -n "$e" && -f "$f" ]] || return 0
+	[[ "$(relay_text "$f" "$e")" != "$(cat "$f")" ]] || return 0
+	( umask 077; relay_text "$f" "$e" > "$f.vpnsync-new" ) && cat "$f.vpnsync-new" > "$f" || { rm -f "$f.vpnsync-new"; return 1; }
+	rm -f "$f.vpnsync-new"
+	if command -v qrencode >/dev/null; then qrencode -t PNG -s 8 -o "${f%.conf}-wireguard-qr.png" < "$f" && chmod 600 "${f%.conf}-wireguard-qr.png"; fi
+}
 # VLESS + Reality (vpn-reality): Xray's config and one vless:// link per device. The keys file is
 # what tells it from an Xray someone set up otherwise.
 XRAY_CONF=${XRAY_CONF:-/usr/local/etc/xray/config.json}
@@ -166,12 +182,16 @@ ssh_ports() {
 	} | sort -un
 }
 # port_owner PROTO PORT: what on this server is set up to use it, running or not (nothing: free)
+home_port() { awk -F= '$1=="port" { print $2; exit }' /etc/vpn-sync/home/conf 2>/dev/null || true; }          # what the home computer calls (vpn-home)
+relay_ports() { [[ ! -s "$RELAY_OUT" ]] || cut -f4 "$RELAY_OUT"; }
 port_owner() {
 	local p="$1 $2" id h
 	if [[ $1 == tcp ]] && ssh_ports | grep -qxF -- "$2"; then echo SSH
 	elif [[ -f "$OVPN_SERVER_CONF" && "$(ovpn_proto "$OVPN_SERVER_CONF") $(ovpn_port "$OVPN_SERVER_CONF")" == "$p" ]]; then echo OpenVPN
 	elif [[ -f "$OVPN_FALLBACK_CONF" && "$(ovpn_proto "$OVPN_FALLBACK_CONF") $(ovpn_port "$OVPN_FALLBACK_CONF")" == "$p" ]]; then echo "OpenVPN's second port"
 	elif [[ -f "$WG_CONF" && "udp $(wg_port)" == "$p" ]]; then echo WireGuard
+	elif [[ "$p" == "udp $(home_port)" ]]; then echo "Reach Home"
+	elif [[ $1 == udp ]] && has_line "$2" "$(relay_ports)"; then echo "Two Servers"
 	elif have_reality && [[ " $(reality_ports) " == *" $p "* ]]; then echo "VLESS + Reality"
 	elif [[ "$p" == "tcp $(ssh2_port)" ]]; then echo "SSH's second port"
 	elif sub_on && [[ "$p" == "tcp 80" || "$p" == "tcp $(sub_get port)" ]]; then echo subscriptions
@@ -847,11 +867,41 @@ change_users() {
 		rm -f "${bk:?}/conf" "${bk:?}/held"; rmdir "$bk"; exit $rc
 	)
 }
-# AmneziaWG's peers: public key <TAB> name
+# AmneziaWG's peers: public key <TAB> name. awg_table 2: those of its stronger disguise
 awg_table() {
-	local f="$ADDON_DIR/amneziawg/config.json"
+	local f="$ADDON_DIR/amneziawg/config${1:-}.json"
 	[[ ! -f "$f" ]] || python3 -I -c 'import json, sys
 for u in json.load(open(sys.argv[1]))["users"]: print(u["public"] + "\t" + u["name"])' "$f"
+}
+# awg_seen: when each device was last there on either of AmneziaWG's interfaces, kept in its folder ("1|2 name epoch"),
+# as an interface forgets it when it starts again. Who isn't on it any more is forgotten
+awg_seen() {
+	local d="$ADDON_DIR/amneziawg" f
+	[[ -f "$d/config.json" ]] || return 0
+	f=$(mktemp "$d/seen.XXXXXX") || return 1
+	awk -F'\t' -v OFS='\t' 'f=="t" { nm[s, $1]=$2; is[s, $2]=1; next } f=="d" { if (NF>=8 && ((s, $1) in nm) && $5+0 > at[s, nm[s, $1]]+0) at[s, nm[s, $1]]=$5; next }
+		NF==3 && (($1, $2) in is) && $3+0 > at[$1, $2]+0 { at[$1, $2]=$3 }
+		END { for (k in at) { split(k, p, SUBSEP); print p[1], p[2], at[k] } }' \
+		f=t s=1 <(awg_table) s=2 <(awg_table 2) f=d s=1 <(awg show awg0 dump 2>/dev/null) s=2 <(awg show awg1 dump 2>/dev/null) f=s <(cat "$d/seen" 2>/dev/null) > "$f" \
+		&& mv "$f" "$d/seen" || { rm -f "${f:?}"; return 1; }
+}
+# packages that only some of the tools need, when they need them
+pkg() { # pkg COMMAND PACKAGE
+	command -v "$1" >/dev/null && return 0
+	pkg_install "$2" 2>/dev/null && command -v "$1" >/dev/null && return 0
+	if command -v apt-get >/dev/null; then apt-get update -qq >/dev/null 2>&1 9>&- || true; fi
+	pkg_install "$2" && command -v "$1" >/dev/null
+}
+need_unbound() {
+	command -v unbound >/dev/null && return 0
+	# (the package starts a resolver of its own at once, which could take over this server's DNS: held back while it's
+	# installed, and off after that. Ours has its own unit and settings)
+	local rc=0
+	systemctl mask unbound.service unbound-resolvconf.service >/dev/null 2>&1 || true
+	pkg unbound unbound || rc=$?
+	systemctl unmask unbound.service unbound-resolvconf.service >/dev/null 2>&1 || true
+	systemctl disable unbound.service unbound-resolvconf.service >/dev/null 2>&1 || true
+	return $rc
 }
 # every suspended device
 held_names() {

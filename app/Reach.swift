@@ -18,7 +18,7 @@ extension Model {
         guard let text = try? String(contentsOf: f, encoding: .utf8) else { return nil }
         var ports = ServerPort.parse(text)
         if let live = watchers[s]?.ports, !live.isEmpty { ports = live }
-        ports.removeAll { $0.vpn == "ssh2" }       // not a VPN: nothing to say about it when it's closed
+        ports.removeAll(where: \.isQuiet)       // nothing to say about one of these when it's closed
         // a server reached through another one has no public SSH
         if !(configValue("JUMP", server: s) ?? "").isEmpty { ports.removeAll { $0.vpn == "ssh" } }
         return (ProbeKeys(text: text), ports)

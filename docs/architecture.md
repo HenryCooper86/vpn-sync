@@ -206,6 +206,15 @@ The web root keeps files under the SHA-256 of each token, not the token, and no 
   `--harden`) and **servers watching each other** are each one tool on the server.
 - **Privacy** (`vpn-privacy`): firewall rules that keep devices apart and block the cloud's metadata address, a DNS
   forwarder over TLS, and how long the system's logs are kept. Each is its own switch and can be taken back.
+- **Reach Home** (`vpn-home`): a WireGuard interface of its own (`wghome`) that something at home calls, addresses that
+  stand for what is shared (10.80-111.77.0/24), firewall rules that let only the named devices through and nothing back,
+  and a resolver that answers the `.home` names to them alone. At home: a script on Linux, `homegate/` (WireGuard and a
+  network stack inside one program, without root) in the Mac app, or a router's own WireGuard.
+- **Two Servers in a Row** (`vpn-relay`): the first server passes the device's WireGuard packets on to the second one's
+  port and has no key for them; the device's profile names the first and holds the second one's keys. A name that leads
+  elsewhere is followed within a minute.
+- **Stronger Disguise** (`vpn-addon strong`): a second AmneziaWG interface with version 2's settings, beside the first.
+- **Choose Sites** (`vpn-sub sites`): rules in the Clash profile of one device's subscription, written by `lib/subrender.py`.
 - **Connect Automatically:** `vpn-sub invite --auto` makes a setup page with a configuration profile for WireGuard's app,
   with the on-demand rules in it (`lib/subauto.py`). Nothing on the server decides when a device connects.
 - **Am I Protected?** runs in the app alone, on the device: it asks two public services for the address they see, and

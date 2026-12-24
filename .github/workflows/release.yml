@@ -51,6 +51,8 @@ jobs:
           echo "version=$v" >> "$GITHUB_ENV"
       - name: The newest Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"; xcodebuild -version
+      - uses: actions/setup-go@v5
+        with: { go-version-file: homegate/go.mod, cache-dependency-path: homegate/go.sum }
       - name: The Mac app, for Apple silicon and Intel
         run: app/build.sh --no-install --out "$RUNNER_TEMP/out"
       - name: Are the Apple secrets there
@@ -112,6 +114,7 @@ jobs:
           # (ditto, not zip: the signature is in the app's files and their attributes, and they have to come through)
           ditto -c -k --keepParent "$RUNNER_TEMP/out/VPN Sync.app" "release/$zip"
           lipo -archs "$RUNNER_TEMP/out/VPN Sync.app/Contents/MacOS/VPNSync"
+          lipo -archs "$RUNNER_TEMP/out/VPN Sync.app/Contents/Helpers/vpn-sync-home"      # (Use This Mac, in Reach Home)
           mkdir check
           ditto -x -k "release/$zip" check
           codesign --verify --deep --strict "check/VPN Sync.app"

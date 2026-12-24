@@ -130,7 +130,13 @@ v6block() {
 		}'
 }
 is_ovpn() { [[ " ${ovpn_files[*]+${ovpn_files[*]}} " == *" $1 "* ]]; }
-new_text() { if is_ovpn "$1"; then sed -E "${edits[@]}" "$1" | v6block; else sed -E "${edits[@]}" "$1"; fi; }
+new_text() {
+	local e=""
+	if is_ovpn "$1"; then sed -E "${edits[@]}" "$1" | v6block; return; fi
+	# (a device that comes in through another server calls that one: vpn-relay)
+	if [[ "$1" != "$WG_CONF" ]]; then e=${1##*/}; e=$(relay_end "${e%.conf}"); fi
+	if [[ -n "$e" ]]; then relay_text "$1" "$e"; else sed -E "${edits[@]}" "$1"; fi
+}
 re_ip=${target//./\\.}
 changed=() failed=()
 for f in ${files[@]+"${files[@]}"}; do

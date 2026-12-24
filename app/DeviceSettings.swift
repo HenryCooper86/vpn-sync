@@ -5,7 +5,7 @@ import AppKit
 
 /// A sheet about one device, or about a server's people.
 struct DeviceSheetTarget: Identifiable, Equatable {
-    enum Kind: String { case label, person, cap, hours, setupLink, auto, split, people }
+    enum Kind: String { case label, person, cap, hours, setupLink, auto, split, sites, two, people }
     let kind: Kind
     let server: String
     var device = ""
@@ -23,6 +23,8 @@ struct DeviceSheet: View {
         case .setupLink: SetupLinkSheet(server: target.server, device: target.device)
         case .auto: AutoConnectSheet(server: target.server, device: target.device)
         case .split: SplitSheet(server: target.server, device: target.device)
+        case .sites: SitesSheet(server: target.server, device: target.device)
+        case .two: TwoServersSheet(server: target.server, device: target.device)
         case .people: PeopleSheet(server: target.server)
         }
     }
@@ -93,14 +95,14 @@ extension Model {
         let s = server
         let (code, out) = await cli(["rekey", s, name], label: String(localized: "Replacing \(name)'s keys…"))
         guard code == 0 else {
-            if code != -2 { setFailed(code, String(localized: "Replace Keys failed: \(toolError(s, out))")) }
+            if code != -2 { setFailed(code, ([String(localized: "Replace Keys failed: \(toolError(s, out))")] + TwoServers.also(out, s)).joined(separator: "\n")) }
             await reloadAsync()
             return
         }
         await refreshUsage(s)
         guard s == server else { return }
         await reloadAsync()
-        notices = [String(localized: "\(name) has new keys. Give it its new profile: the old one doesn't work any more.")]
+        notices = [String(localized: "\(name) has new keys. Give it its new profile: the old one doesn't work any more.")] + TwoServers.also(out, s)
         qrDevice = devices.first { $0.name == name && $0.hasQR }
     }
 }

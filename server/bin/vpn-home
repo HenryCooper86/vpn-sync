@@ -1,0 +1,353 @@
+#!/usr/bin/env bash
+# vpn-home — things at home, reached through the VPN: something there that's always on calls this server, and what its
+# owner shares gets an address and a name of its own here.
+#   vpn-home status                    the lines below
+#   vpn-home setup linux|mac|router [--lan NETWORK]
+#                                      makes home's keys and shows what goes there: for linux the command to run on it
+#                                      once, for mac and router WireGuard's settings (--lan: home's network, such as
+#                                      192.168.1.0/24, which those two can't tell). Again: the one before stops working
+#   vpn-home code                      the same again
+#   vpn-home lan NETWORK               home's network is this one
+#   vpn-home scan                      looks for what there is at home
+#   vpn-home share ADDRESS|NAME on|off [NEW NAME]
+#                                      that one can be reached, as NAME.home, or not any more
+#   vpn-home who DEVICE|@PERSON...|none    who can reach them: these devices, and the devices of these people
+#   vpn-home sync                      everything as it should be for the devices there are now (vpn-usage.timer)
+#   vpn-home forget DEVICE...          removed devices: not let in any more (vpn-remove-client)
+#   vpn-home save DIR | restore DIR    for a backup: home's keys and settings, so that it goes on by itself (vpn-backup)
+#   vpn-home off                       all of it gone, home's keys too
+# Lines (tab separated):
+#   HOME <off|waiting|on|lost> <linux|mac|router|-> <its name|-> <home's network|-> <last heard of, epoch|0> <problem|->
+#   HOMEWHO <device|@person>           nobody can until someone is named
+#   HOMEDEV <address at home> <kind> <name> <what it calls itself|-> <address here> <on|off>
+#     kind: files, printer, camera, media, smart, computer, web or router
+# Exit codes: 0 ok, 64 usage, 65 refused, 66 not set up, 69 home isn't connected, 75 busy, 1 something else.
+#
+# Only what's shared can be reached, by those who are named, and home can't call this server or the devices. It holds for
+# WireGuard, OpenVPN and AmneziaWG; the VPNs that are programs (Reality and the add-ons) can't tell this server whose
+# connection it is, so home stays closed to them. The .home names are answered to those devices only.
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+. "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
+require_root
+SBIN=${VPNSYNC_SBIN:-/usr/local/sbin}
+D=/etc/vpn-sync/home CONF=/etc/vpn-sync/home/conf IF=wghome TABLE=5648 MARK=0x5648
+UNIT=vpnsync-home.service DNS_UNIT=vpnsync-home-dns.service HEAR_UNIT=vpnsync-home-hear.service
+DNS_CONF=/etc/unbound/vpnsync-home.conf HEARD=/run/vpnsync-home/said PEOPLE=/var/lib/vpn-sync/usage/people.tsv
+export DEVICES="$D/devices.tsv"
+die() { echo "vpn-home: $1" >&2; exit "${2:-1}"; }
+usage() { show_usage >&2; exit 64; }
+py() { python3 -I "$LIB_DIR/home.py" "$@"; }
+on() { [[ -f "$CONF" ]]; }
+need() { on || die "home isn't set up on this server" 66; }
+get() { awk -F= -v k="$1" '$1==k { sub(/^[^=]*=/, ""); print; exit }' "$CONF" 2>/dev/null || true; }
+put() { # put KEY VALUE
+	( umask 077; { grep -v "^$1=" "$CONF" 2>/dev/null || true; echo "$1=$2"; } > "$CONF.new" ); mv "$CONF.new" "$CONF"
+}
+at() { local r; r=$(get range); echo "${r%.*}.$1"; }          # an address in home's range here
+rows() { [[ ! -f "$DEVICES" ]] || cat "$DEVICES"; }
+unit_put() { # unit_put NAME TEXT: 0 when it's new
+	[[ "$(cat "/etc/systemd/system/$1" 2>/dev/null)" != "$2" ]] || return 1
+	printf '%s\n' "$2" > "/etc/systemd/system/$1"; systemctl daemon-reload
+}
+
+# every device's VPN address, "+" when it's let in and "-" when it isn't, or is paused
+let_in() {
+	{ [[ ! -x "$SBIN/vpn-usage" ]] || "$SBIN/vpn-usage" addresses 2>/dev/null | cut -f2,3
+		python3 -I -c 'import json, os, sys
+for f in sys.argv[1:]:
+    for u in json.load(open(f))["users"] if os.path.exists(f) else []: print(u["name"] + "\t" + u["ip"])' "$ADDON_DIR/amneziawg/config.json" "$ADDON_DIR/amneziawg/config2.json"
+	} | awk -F'\t' -v OFS='\t' 'f=="w" { who[$0]=1; next } f=="p" { of[$1]="@" $2; next } f=="off" { off[$1]=1; next } NF>1 { s="-"; if ($1 in who) s="+"; if ($1 in of && of[$1] in who) s="+"; if ($1 in off) s="-"; print s, $1, $2 }' \
+		f=w <(cat "$D/who" 2>/dev/null) f=p <(cat "$PEOPLE" 2>/dev/null) f=off <(cat "${PEOPLE%/*}/paused.tsv" 2>/dev/null) f=a -
+}
+agh_answers() { # (asked again after an hour when it didn't answer, which takes a while, and after five minutes when it did)
+	local was; was=$(cat "$D/asked" 2>/dev/null || true)
+	if [[ -z "$was" || -z "$(find "$D/asked" -mmin "-$([[ "$was" == yes ]] && echo 5 || echo 60)" 2>/dev/null)" ]]; then
+		was=no; ! { python3 -I "$LIB_DIR/privacy.py" ask "$1" "$1" || python3 -I "$LIB_DIR/privacy.py" ask "$1" "$1"; } || was=yes
+		echo "$was" > "$D/asked"
+	fi
+	[[ "$was" == yes ]]
+}
+upstream() { # who's asked for every other name: what looks names up for the VPNs here already, or 1.1.1.1
+	local ip; ip=$(vpn_ip)
+	if grep -qs 'chain dns ' /etc/vpn-sync/privacy.nft; then echo "$ip"
+	# (AdGuard Home filters for the VPNs with a limit or a list of its owner's: then too, as long as it answers this server)
+	elif [[ -n "$ip" ]] && systemctl is-active --quiet AdGuardHome.service && agh_answers "$ip"; then echo "$ip"
+	else echo "1.1.1.1 1.0.0.1"; fi
+}
+
+link_up() { # the tunnel's end here; does nothing that's done already
+	local lan; lan=$(get lan)
+	if [[ ! -e /sys/class/net/$IF ]]; then
+		ip link add $IF type wireguard 2>/dev/null || { echo "this server's system has no WireGuard of its own" >&2; return 1; }
+	fi
+	wg set $IF listen-port "$(get port)" private-key "$D/key" peer "$(cat "$D/home.pub")" preshared-key "$D/psk" allowed-ips "$(at 2)/32${lan:+,$lan}" || return 1
+	ip addr replace "$(at 1)/24" dev $IF; ip link set $IF mtu 1380 up
+	# (home's network may be one this server is in as well: only what's meant for home goes by this table)
+	ip route replace default dev $IF table $TABLE
+	[[ "$(ip rule show)" == *"fwmark $MARK lookup $TABLE"* ]] || ip rule add fwmark $MARK lookup $TABLE priority 5648
+	[[ "$(ip rule show)" == *"oif $IF lookup $TABLE"* ]] || ip rule add oif $IF lookup $TABLE priority 5649
+	sysctl -qw net.ipv4.conf.$IF.rp_filter=2 net.ipv4.ip_forward=1
+}
+link_down() {
+	ip link del $IF 2>/dev/null || true
+	while ip rule del fwmark $MARK lookup $TABLE 2>/dev/null; do :; done
+	while ip rule del oif $IF lookup $TABLE 2>/dev/null; do :; done
+	ip route flush table $TABLE 2>/dev/null || true
+	if command -v nft >/dev/null; then nft delete table inet vpnsync_home 2>/dev/null || true; fi
+}
+table_there() { nft list table inet vpnsync_home >/dev/null 2>&1; }
+rules_up() {
+	local text; text=$(let_in | py rules "$(get range)")
+	[[ "$text" == "table inet vpnsync_home"* ]] || { echo "the firewall's rules couldn't be written" >&2; return 1; }
+	if [[ "$text" == "$(cat "$D/rules.nft" 2>/dev/null)" ]] && table_there; then return 0; fi
+	nft -f - <<< "$text" || { echo "the firewall didn't take the rules" >&2; return 1; }
+	( umask 077; printf '%s\n' "$text" > "$D/rules.nft.new" ); mv "$D/rules.nft.new" "$D/rules.nft"
+}
+names_up() {
+	local text new=0
+	# shellcheck disable=SC2046
+	text=$(py unbound "$(get range)" $(upstream)); [[ -n "$text" ]] || return 1
+	if [[ "$text" != "$(cat "$DNS_CONF" 2>/dev/null)" ]]; then printf '%s\n' "$text" > "$DNS_CONF"; chmod 644 "$DNS_CONF"; new=1; fi
+	! unit_put $DNS_UNIT "[Unit]
+Description=VPN Sync: the names of what's shared at home (Unbound)
+After=network-online.target $UNIT
+StartLimitIntervalSec=0
+[Service]
+ExecStart=$(command -v unbound) -d -c $DNS_CONF
+Restart=always
+RestartSec=2
+ProtectHome=true
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target" || new=1
+	if [[ $new == 0 ]] && systemctl is-active --quiet $DNS_UNIT; then return 0; fi
+	systemctl enable $DNS_UNIT >/dev/null 2>&1 9>&- || true
+	systemctl restart $DNS_UNIT 9>&- || { echo "Unbound didn't start" >&2; return 1; }
+}
+hear_up() {
+	local new=0
+	! unit_put $HEAR_UNIT "[Unit]
+Description=VPN Sync: hears from home where it is
+After=$UNIT
+StartLimitIntervalSec=0
+[Service]
+DynamicUser=yes
+RuntimeDirectory=vpnsync-home
+RuntimeDirectoryPreserve=yes
+ExecStart=$(command -v python3) -I $LIB_DIR/home.py listen $(at 1) 5186 $HEARD
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+[Install]
+WantedBy=multi-user.target" || new=1
+	if [[ $new == 0 ]] && systemctl is-active --quiet $HEAR_UNIT; then return 0; fi
+	systemctl enable $HEAR_UNIT >/dev/null 2>&1 9>&- || true; systemctl restart $HEAR_UNIT 9>&-
+}
+heard() { # what the home computer says about itself, when it's news (a router says nothing)
+	local lan host
+	[[ "$(get kind)" != router && -f "$HEARD" && ! -L "$HEARD" ]] || return 0
+	read -r _ lan host < <(head -c 200 "$HEARD") || return 0
+	lan=$(py lan "$lan") || return 0
+	[[ "$host" =~ ^[A-Za-z0-9-]{1,32}$ ]] || return 0
+	[[ "$(get host)" == "$host" ]] || put host "$host"
+	[[ "$(get lan)" == "$lan" ]] || put lan "$lan"
+}
+guarded() { # the rules, then the tunnel: never the tunnel without them
+	rules_up || { table_there || link_down; return 1; }
+	link_up
+}
+apply() {
+	heard
+	guarded || return 1
+	names_up; hear_up
+}
+
+lasted() { wg show $IF latest-handshakes 2>/dev/null | awk '{ print $2; exit }'; }
+state() { # on, lost or waiting, and since when
+	local t; t=$(lasted); t=${t:-0}
+	if [[ $t == 0 ]]; then if [[ "$(get met)" == 1 ]]; then echo "lost 0"; else echo "waiting 0"; fi
+	elif (( $(date +%s) - t < 200 )); then echo "on $t"; else echo "lost $t"; fi
+}
+status() {
+	local s t bad=- a k n l i x
+	if ! on; then printf 'HOME\toff\t-\t-\t-\t0\t-\n'; return; fi
+	read -r s t < <(state)
+	if ! table_there; then bad="its rules aren't in the firewall; they're put back within a minute"
+	elif ! systemctl is-active --quiet $DNS_UNIT; then bad="the .home names aren't answered now"; fi
+	x=$(get host); l=$(get lan)
+	printf 'HOME\t%s\t%s\t%s\t%s\t%s\t%s\n' "$s" "$(get kind)" "${x:--}" "${l:--}" "$t" "$bad"
+	[[ ! -s "$D/who" ]] || sed 's/^/HOMEWHO\t/' "$D/who"
+	while IFS=$'\t' read -r a k n l i x; do [[ -z "$a" ]] || printf 'HOMEDEV\t%s\t%s\t%s\t%s\t%s\t%s\n' "$a" "$k" "$n" "$l" "$(at "$i")" "$x"; done < <(rows)
+}
+
+conf_text() { # conf_text interface|peer: WireGuard's settings for home
+	if [[ $1 == interface ]]; then printf '[Interface]\nPrivateKey = %s\nAddress = %s/32\nMTU = 1380\n' "$(cat "$D/home.key")" "$(at 2)"
+	else printf '[Peer]\nPublicKey = %s\nPresharedKey = %s\nEndpoint = %s:%s\nAllowedIPs = %s/32\nPersistentKeepalive = 25\n' "$(wg pubkey < "$D/key")" "$(cat "$D/psk")" "$(profile_host)" "$(get port)" "$(at 1)"; fi
+}
+script() { # what the home computer runs: it installs itself
+	INTERFACE=$(conf_text interface) PEER=$(conf_text peer) python3 -I - "$LIB_DIR/homebox.sh" "$(at 1)" <<'PY'
+import os, sys
+me, server = sys.argv[1:]
+text = open(me, encoding="utf-8").read().rstrip("\n").replace("@SERVER@", server)
+# (the copy it leaves there needs no keys: they're in WireGuard's own file)
+kept = text[:text.index("*) # set up")] + '*) echo "usage: sudo vpnsync-home status | remove" >&2; exit 64 ;;\nesac'
+sys.stdout.buffer.write((text.replace("@CONF@", os.environ["INTERFACE"]).replace("@PEER@", os.environ["PEER"]).replace("@SELF@", kept) + "\n").encode())
+PY
+}
+code() {
+	[[ -n "$(profile_host)" ]] || die "this server's own address isn't known now, and home needs it; try again in a minute"
+	if [[ "$(get kind)" == linux ]]; then echo "echo $(script | gzip -9n | base64 -w0) | base64 -d | gunzip | sudo bash"
+	else conf_text interface; echo; conf_text peer; fi
+}
+
+units_up() { # from the next start on too, and the port home calls
+	unit_put $UNIT "[Unit]
+Description=VPN Sync: home's way in
+After=network-online.target nftables.service
+Wants=network-online.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$SBIN/vpn-home up
+[Install]
+WantedBy=multi-user.target" || true
+	systemctl enable $UNIT >/dev/null 2>&1 || true
+	apply || return 1
+	fw_open home "udp $(get port) udp 5354 tcp 5354 udp 5186" 9>&- || { echo "couldn't open UDP $(get port) in this server's firewall" >&2; return 1; }
+}
+packages() {
+	pkg wg wireguard-tools || die "couldn't install WireGuard's tools from the system's packages"
+	pkg nft nftables || die "couldn't install nftables from the system's packages"
+	need_unbound || die "couldn't install Unbound, which answers the names, from the system's packages"
+}
+
+look() { # look: what there is at home now, beside what was known. What's shared stays, also when it's off just now
+	local lan found; lan=$(get lan); [[ -n "$lan" ]] || die "home's network isn't known yet" 69
+	[[ "$(state)" == on* ]] || die "home isn't connected now" 69
+	found=$(py scan "$lan" $IF) || die "couldn't look around at home"
+	take_lock; need
+	FOUND="$found" python3 -I - "$DEVICES" <<'PY'
+import os, sys
+path = sys.argv[1]; was = []
+if os.path.exists(path): was = [l.split("\t") for l in open(path, encoding="utf-8").read().splitlines() if l.count("\t") == 5]
+have = {r[0]: r for r in was}; new = [l.split("\t")[1:] for l in os.environ["FOUND"].splitlines()]
+seen = {a for a, _, _ in new}
+rows = [r for r in was if r[0] in seen or r[5] == "on"]
+used, names = {int(r[4]) for r in rows}, {r[2] for r in rows}
+for a, kind, said in new:
+    if a in have:
+        r = have[a]
+        if r[5] != "on": r[1] = kind
+        if said != "-": r[3] = said
+        continue
+    n = next((i for i in range(10, 251) if i not in used), None)
+    if n is None: break
+    base = {"files": "nas", "smart": "smart-home", "web": "device"}.get(kind, kind)
+    name = next(x for x in [base] + ["%s-%d" % (base, i) for i in range(2, 300)] if x not in names)
+    used.add(n); names.add(name); rows.append([a, kind, name, said, str(n), "off"])
+order = ["files", "printer", "camera", "media", "smart", "computer", "web", "router"]
+rows.sort(key=lambda r: (r[5] != "on", order.index(r[1]) if r[1] in order else 9, [int(x) for x in r[0].split(".")]))
+with open(path + ".new", "w", encoding="utf-8") as f: f.writelines("\t".join(r) + "\n" for r in rows)
+os.replace(path + ".new", path)
+PY
+	put met 1; put looked "$(date +%s)"
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+	status) [[ $# -eq 0 ]] || usage; status ;;
+	setup)
+		kind="${1:-}" lan=""
+		[[ "$kind" =~ ^(linux|mac|router)$ ]] || usage
+		if [[ $# -eq 3 && "$2" == --lan ]]; then lan=$(py lan "$3") || die "not a home network: $3 (such as 192.168.1.0/24)" 64; elif [[ $# -ne 1 ]]; then usage; fi
+		take_lock
+		[[ -f "$OVPN_SERVER_CONF" || -f "$WG_CONF" ]] || die "there's no OpenVPN or WireGuard here for devices to come in by" 65
+		[[ -n "$(profile_host)" ]] || die "this server's own address isn't known now, and home needs it; try again in a minute"
+		packages
+		new=0; on || new=1
+		undo() { local rc=$?; trap '' PIPE INT TERM HUP; if [[ $rc -ne 0 && $new == 1 ]]; then "$0" off >/dev/null 2>&1 || true; fi; }
+		trap undo EXIT; trap 'exit 130' INT TERM HUP PIPE
+		install -d -m 700 "$D"
+		if [[ $new == 1 ]]; then
+			range=$(py range); [[ -n "$range" ]] || die "every range of addresses for home is used on this server"
+			port=51822; while listening udp $port; do port=$((port + 1)); [[ $port -lt 51872 ]] || die "no free port for home"; done
+			put range "$range"; put port $port
+		fi
+		( umask 077; [[ -s "$D/key" ]] || wg genkey > "$D/key"
+			wg genkey > "$D/home.key"; wg pubkey < "$D/home.key" > "$D/home.pub"; wg genpsk > "$D/psk" )
+		put kind "$kind"; put host ""; put met 0; put looked 0; put lan "$lan"
+		rm -f /run/vpnsync-home/said; link_down
+		units_up || die "home couldn't be set up"
+		trap - EXIT INT TERM HUP PIPE
+		code; status ;;
+	code) need; code ;;
+	up) # (the unit, as the server starts: the names and the listener have units of their own, which wait for this one)
+		on || exit 0; guarded ;;
+	lan)
+		[[ $# -eq 1 ]] || usage; lan=$(py lan "$1") || die "not a home network: $1 (such as 192.168.1.0/24)" 64
+		take_lock; need; put lan "$lan"; apply; status ;;
+	scan) [[ $# -eq 0 ]] || usage; need; look; apply; status ;;
+	share)
+		[[ $# -ge 2 && $# -le 3 && "$2" =~ ^(on|off)$ ]] || usage
+		name="${3:-}"; name="${name,,}"; name="${name%.home}"
+		[[ -z "$name" || "$name" =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]] || die "a name has 1 to 32 letters, digits and dashes" 64
+		take_lock; need
+		was=${1%.home}; was=$(rows | N="$was" awk -F'\t' '$3==ENVIRON["N"] { print $1; exit }'); [[ -z "$was" ]] || set -- "$was" "$2"
+		has_line "$1" "$(rows | cut -f1)" || die "nothing was found at $1; look again first (vpn-home scan)" 66
+		[[ -z "$name" ]] || ! has_line "$name" "$(rows | A="$1" awk -F'\t' '$1!=ENVIRON["A"] { print $3 }')" || die "$name is another one's name" 65
+		rows | A="$1" N="$name" S="$2" awk -F'\t' -v OFS='\t' '$1==ENVIRON["A"] { if (ENVIRON["N"] != "") $3=ENVIRON["N"]; $6=ENVIRON["S"] } { print }' > "$DEVICES.new"; mv "$DEVICES.new" "$DEVICES"
+		apply; status ;;
+	who)
+		[[ $# -ge 1 ]] || usage
+		take_lock; need
+		all=$(all_devices); people=$(cut -f2 "$PEOPLE" 2>/dev/null | sort -u || true); text=""
+		if [[ $# -ne 1 || "$1" != none ]]; then
+			for w in "$@"; do
+				# (one that's let in and isn't here any more goes by itself: it mustn't keep the others from being changed)
+				if has_line "$w" "$(cat "$D/who" 2>/dev/null)" && ! has_line "${w#@}" "$(if [[ "$w" == @* ]]; then echo "$people"; else echo "$all"; fi)"; then continue; fi
+				if [[ "$w" == @* ]]; then has_line "${w#@}" "$people" || die "nobody named '${w#@}' has a device here" 66
+				else [[ "$w" =~ $NAME_RE ]] && has_line "$w" "$all" || die "no device named '$w'" 66; fi
+				text+="$w"$'\n'
+			done
+		fi
+		printf %s "$text" | sort -u > "$D/who.new"; mv "$D/who.new" "$D/who"
+		apply; status ;;
+	sync)
+		on || exit 0
+		( take_lock 20; ! on || apply ) || exit
+		# (the first time home is there: what it has, without being asked)
+		if [[ "$(get looked)" == 0 && -n "$(get lan)" && "$(state)" == on* ]]; then look; fi ;;
+	forget)
+		[[ $# -ge 1 ]] || usage; on && [[ -s "$D/who" ]] || exit 0
+		take_lock
+		n=$(wc -l < "$D/who")
+		for w in "$@"; do [[ "$w" =~ $NAME_RE ]] || die "invalid name '$w'" 64; { grep -vxF -- "$w" "$D/who" || true; } > "$D/who.new"; mv "$D/who.new" "$D/who"; done
+		[[ "$(wc -l < "$D/who")" == "$n" ]] || apply ;;
+	save) # (into a folder of the caller's own; nothing when home isn't set up)
+		[[ $# -eq 1 && -d "$1" ]] || usage; on || exit 0
+		umask 077; mkdir "$1/home"
+		for f in conf key home.key home.pub psk devices.tsv who; do [[ ! -f "$D/$f" ]] || cp "$D/$f" "$1/home/"; done ;;
+	restore)
+		[[ $# -eq 1 && -f "$1/conf" ]] || usage
+		for f in key home.key home.pub psk; do [[ "$(head -c 100 "$1/$f" 2>/dev/null)" =~ ^[A-Za-z0-9+/]{43}=$ ]] || die "the backup's keys for home can't be read"; done
+		was=$(awk -F= '$1=="range" { print $2 }' "$1/conf"); port=$(awk -F= '$1=="port" { print $2 }' "$1/conf")
+		[[ "$was" =~ ^10\.[0-9]{1,3}\.77\.0/24$ ]] && valid_port "$port" || die "the backup's settings for home can't be read"
+		take_lock; "$0" off >/dev/null
+		py free "$was" || die "home's addresses ($was) are used for something else on this server"
+		! listening udp "$port" || die "UDP $port, which home calls, is used by something else on this server"
+		packages; install -d -m 700 "$D"
+		for f in conf key home.key home.pub psk devices.tsv who; do [[ ! -f "$1/$f" ]] || install -m 600 "$1/$f" "$D/$f"; done
+		if ! units_up; then "$0" off >/dev/null 2>&1 || true; die "home couldn't be set up again"; fi ;;
+	off)
+		take_lock
+		systemctl disable --now $HEAR_UNIT $DNS_UNIT $UNIT >/dev/null 2>&1 || true
+		link_down; fw_close home || true
+		rm -f /etc/systemd/system/vpnsync-home.service /etc/systemd/system/vpnsync-home-dns.service /etc/systemd/system/vpnsync-home-hear.service /etc/unbound/vpnsync-home.conf
+		systemctl daemon-reload
+		rm -rf /etc/vpn-sync/home /run/vpnsync-home; status ;;
+	-h|--help) show_usage ;;
+	*) usage ;;
+esac

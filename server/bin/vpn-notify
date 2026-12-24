@@ -19,7 +19,7 @@
 Off until it's set up. It tells: a VPN or add-on that failed or works again, a restart, a new IP
 address, memory or disk over 90%, devices paused at a limit or by the overage guard, expired, or about to, an Xray
 or sing-box with a hole that can't wait, subscriptions whose
-certificate isn't renewed, a device that stopped using one VPN for another (that VPN may be blocked where it is now), a dynamic DNS name that couldn't be moved to the new IP (and when it could again), and
+certificate isn't renewed, a home that isn't connected any more (and when it is again), a device that stopped using one VPN for another (that VPN may be blocked where it is now), a dynamic DNS name that couldn't be moved to the new IP (and when it could again), and
 a server it watches that didn't answer 3 checks in a row. Nothing about where devices connect from. What can't be
 sent is tried again for a day. A heartbeat works without alerts being set up.
 """
@@ -66,6 +66,8 @@ TEXT = {
     "watchdown": ("{0} has stopped answering ({1} checks in a row).", "{0} 已停止响应（连续 {1} 次检查无响应）。"),
     "watchback": ("{0} answers again.", "{0} 已恢复响应。"),
     "moved": ("{0} moved from {1} to {2}: {1} may be blocked where it is now.", "{0} 已从 {1} 换到 {2}：{1} 在它现在所在的网络可能被屏蔽。"),
+    "homelost": ("Home has not been connected for 5 minutes. What you share there can't be reached until it is back.", "家里已断开 5 分钟。恢复之前，无法访问你共享的内容。"),
+    "homeback": ("Home is connected again.", "家里已重新连接。"),
     "soon": ("{0} has internet until {1}.", "{0} 的联网权限到 {1} 为止。"),
 }
 UNITS = {"OpenVPN": ["openvpn-server@server.service", "openvpn-server@server-b.service"], "WireGuard": ["wg-quick@wg0.service"], "Reality": ["xray.service"]}
@@ -291,6 +293,18 @@ def rows(name):
     return [l.split("\t") for l in read(os.path.join(USAGE, name)).splitlines() if "\t" in l]
 
 
+def home():
+    """on or lost, for a home that's set up and was connected at least once (vpn-home), else None. A tunnel that's used
+    or kept alive shakes hands every 2 to 3 minutes."""
+    if "met=1" not in read("/etc/vpn-sync/home/conf").splitlines():
+        return None
+    try:
+        at = int(run(["wg", "show", "wghome", "latest-handshakes"]).split()[1])
+    except (IndexError, ValueError):
+        return "lost"
+    return "on" if time.time() - at < 300 else "lost"
+
+
 def look(s):
     """What's new since s (the state, updated here), as (event, values) pairs."""
     new, first = [], not s.get("seen")
@@ -323,6 +337,13 @@ def look(s):
     elif s.get("ddns") and not error and name:          # (not when it was turned off)
         new.append(("ddnsok", [name]))
     s["ddns"] = name if error else ""
+    now = home()
+    if now is None:
+        s.pop("home", None)
+    else:
+        if (s.get("home"), now) in (("on", "lost"), ("lost", "on")):
+            new.append(("homelost" if now == "lost" else "homeback", []))
+        s["home"] = now
     high = s.setdefault("high", {})
     for k, v in sorted(percent().items()):
         if v >= HIGH and not high.get(k):

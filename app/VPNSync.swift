@@ -232,6 +232,8 @@ final class Model: ObservableObject {
     @Published var showProvision = false
     @Published var showProtection = false
     @Published var showPrivacy = false
+    @Published var showHome = false
+    @Published var showDisguise = false
     @Published var privacyTab = PrivacyTab.privacy
     @Published var portsTarget: PortsTarget?
     @Published var addonsTarget: PortsTarget?
@@ -567,7 +569,7 @@ final class Model: ObservableObject {
             if !done.isEmpty {
                 notices.insert(adding ? String(localized: "Added \(done.joined(separator: listSep)).") : String(localized: "Removed \(done.joined(separator: listSep))."), at: 0)
             }
-            notices += warnings
+            notices += warnings + (adding ? [] : TwoServers.also(output, srv))
         }
         if code == 0 && done.count == names.count {
             if here {
@@ -1176,6 +1178,8 @@ struct DeviceRow: View {
                     LimitMenuItems(m: m, server: m.server, name: device.name)
                     Button("Speed Cap…") { m.open(.cap, device.name) }
                     Button("Internet Hours…") { m.open(.hours, device.name) }
+                    Button("Choose Sites…") { m.open(.sites, device.name) }
+                    Button("Two Servers in a Row…") { m.open(.two, device.name) }
                     Divider()
                     Button("Last 24 Hours…") { m.reportTarget = ReportTarget(server: m.server, device: device.name) }
                     Button("Show in Finder") {
@@ -1219,6 +1223,8 @@ struct QRSheet: View {
         return c
     }
     private var current: (key: String, label: String, qr: URL)? { codes.first { $0.key == pick } ?? codes.first }
+    /// Its AmneziaWG profile is for the stronger disguise, which only newer apps know.
+    private var stronger: Bool { device.links.first { $0.addon == Device.amnezia }.map { ServerDisguise.isStronger(profile: (try? String(contentsOf: $0.file, encoding: .utf8)) ?? "") } ?? false }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -1229,7 +1235,7 @@ struct QRSheet: View {
                 .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 520)
             }
             Text(current?.key == "wireguard" ? String(localized: "Scan with the WireGuard app")
-                 : current?.key == Device.amnezia ? String(localized: "Scan with the AmneziaWG app") : String(localized: "Scan with V2Box, Streisand or Shadowrocket")).font(.system(.headline, design: .rounded))
+                 : current?.key == Device.amnezia ? (stronger ? String(localized: "Scan with \(ServerDisguise.app) or later") : String(localized: "Scan with the AmneziaWG app")) : String(localized: "Scan with V2Box, Streisand or Shadowrocket")).font(.system(.headline, design: .rounded))
             DeviceTitle(name: device.name, label: m.deviceLabel(device.name), size: 24, weight: .bold)
             if let qr = current?.qr, let img = NSImage(contentsOf: qr) {
                 Image(nsImage: img)
@@ -1242,6 +1248,7 @@ struct QRSheet: View {
                     .glassPanel(24)
             }
             Text(current?.key == "wireguard" ? String(localized: "In WireGuard tap + → Create from QR code.\nThis code contains the device's private key; don't share it.")
+                 : current?.key == Device.amnezia && stronger ? String(localized: "In AmneziaVPN tap + and scan the QR code.\nThis code contains the device's private key; don't share it.")
                  : current?.key == Device.amnezia ? String(localized: "In AmneziaWG tap + → Create from QR code.\nThis code contains the device's private key; don't share it.")
                  : current?.key == "reality" ? String(localized: "In V2Box or Streisand tap + → Scan QR code (VLESS + Reality).\nThis code lets anyone use the VPN as this device; don't share it.")
                  : String(localized: "In Shadowrocket, Streisand, V2Box or Hiddify tap + → Scan QR code (\(current?.label ?? "")).\nThis code lets anyone use the VPN as this device; don't share it."))
@@ -1988,6 +1995,8 @@ struct ContentView: View {
         .sheet(isPresented: $m.showProvision) { ProvisionSheet().environmentObject(m) }
         .sheet(isPresented: $m.showProtection) { ProtectionSheet().environmentObject(m) }
         .sheet(isPresented: $m.showPrivacy) { PrivacySheet().environmentObject(m) }
+        .sheet(isPresented: $m.showHome) { HomeSheet(server: m.server).environmentObject(m) }
+        .sheet(isPresented: $m.showDisguise) { DisguiseSheet(server: m.server).environmentObject(m) }
     }
 
     /// Devices on the selected server with a usage limit or a pause.

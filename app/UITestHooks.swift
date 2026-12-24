@@ -54,14 +54,16 @@ func openSheetPreviewIfRequested(_ m: Model) {
         case "install": m.installServer = m.server
         case "subscription":
             if let d = m.devices.first?.name { m.subscriptionTarget = SubscriptionTarget(server: m.server, device: d) }
-        case "label", "person", "cap", "hours", "setuplink", "auto", "split":
-            let kinds: [String: DeviceSheetTarget.Kind] = ["label": .label, "person": .person, "cap": .cap, "hours": .hours, "setuplink": .setupLink, "auto": .auto, "split": .split]
+        case "label", "person", "cap", "hours", "setuplink", "auto", "split", "sites", "two":
+            let kinds: [String: DeviceSheetTarget.Kind] = ["label": .label, "person": .person, "cap": .cap, "hours": .hours, "setuplink": .setupLink, "auto": .auto, "split": .split, "sites": .sites, "two": .two]
             if let d = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_DEVICE"] ?? m.devices.first?.name { m.open(kinds[what] ?? .label, d) }
         case "people": m.open(.people)
         case "guestpass": m.showGuestPass = true
         case "fleet": m.showFleet = true
         case "protected": m.showProtection = true
         case "privacy": m.showPrivacy = true
+        case "home": m.showHome = true
+        case "disguise": m.showDisguise = true
         case "audit": m.privacyTab = .security; m.showPrivacy = true
         case "provision": m.showProvision = true
         case "multilinks": m.showMultiLinks = true

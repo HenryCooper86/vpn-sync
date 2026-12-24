@@ -170,6 +170,36 @@
 #   vpn-sync privacy <server> internals on|off
 #                                         devices can't ask the cloud provider about the server
 #   vpn-sync privacy <server> off         all four off, as on a server that never had them
+#   vpn-sync at-home <server> [status]       reach things at home through the VPN: what's shared there, who
+#                                         reaches it, and whether home is connected. Something at home that's
+#                                         always on calls the server, so no port is opened there
+#   vpn-sync at-home <server> setup linux|mac|router [--lan NETWORK]
+#                                         connects a home: prints the command to run once on a Raspberry Pi
+#                                         or another Linux computer there, or WireGuard's settings for a
+#                                         router (--lan: its network, like 192.168.1.0/24). mac: this Mac
+#                                         does it, if it stays at home (it takes the VPN Sync app).
+#                                         Again: a new one, and the one before stops working
+#   vpn-sync at-home <server> code           the same again, for the home that's set up
+#   vpn-sync at-home <server> lan NETWORK    the home's network is this one
+#   vpn-sync at-home <server> scan           looks for files, printers, cameras and more there
+#   vpn-sync at-home <server> share NAME|ADDRESS on|off [NEW NAME]
+#                                         that one can be reached, as NAME.home; nothing else at home can
+#   vpn-sync at-home <server> who DEVICE|@PERSON...|none
+#                                         who can reach what's shared: devices, or all of a person's
+#   vpn-sync at-home <server> off            forgets the home and its keys
+#   vpn-sync disguise <server> [status]      AmneziaWG's stronger disguise: which devices use it, and whether
+#                                         they connected with it. It runs beside the standard one
+#   vpn-sync disguise <server> stronger|standard DEVICE...
+#                                         these devices use the one or the other. The stronger one needs
+#                                         a new profile, and AmneziaVPN 4.8.12.9 or later; the profile a
+#                                         device has works until the new one is on it
+#   vpn-sync two-servers <server> [status]   devices that go through two servers in a row: in through this
+#                                         one, out through another. This one knows their address and not
+#                                         the sites, the other one the sites and not their address
+#   vpn-sync two-servers <server> on DEVICE OTHER_SERVER
+#                                         in through <server>, out through OTHER_SERVER, over WireGuard. The
+#                                         device needs that new profile once; the data counts on both
+#   vpn-sync two-servers <server> off DEVICE...
 #
 # Add-ons, Reality and subscriptions:
 #   vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID
@@ -454,6 +484,12 @@
 #                                         that fails ends it, with what was done and what is left; nothing is undone
 #   vpn-sync sub SERVER routing china-direct|global|streaming|status   subscription routing preset
 #   vpn-sync sub SERVER bypass list|add DOMAIN|remove DOMAIN|clear     custom direct bypass domains
+#   vpn-sync sub SERVER sites DEVICE      which sites use the VPN on that device, in the Clash apps that follow its
+#                                         subscription (WireGuard and OpenVPN can't: vpn-sync split)
+#   vpn-sync sub SERVER sites DEVICE everything | but ITEM... | only ITEM... | server
+#                                         all sites; all but these, which go direct; only these; or as every device
+#                                         of the server. ITEM: cn (sites in China), streaming, ai, social, or a site
+#                                         such as example.com, with everything under it
 #   vpn-sync web [--port N]               localhost-only (127.0.0.1) web dashboard (default 8765)
 #                                         at the address it prints, which has its token (each start makes a new one)
 #
@@ -474,7 +510,7 @@ KEYS_DIR="$CONFIG_DIR/keys"
 BUNDLE_DIR="${VPN_SYNC_BUNDLE:-$HOME/.local/share/vpn-sync/server}"
 # this command's version: the apps' (tests/test_version.py). The server tools it uploads have their own, in
 # $BUNDLE_DIR/lib/VERSION, which stays behind when a release changes only the apps and this command
-VPN_SYNC_VERSION="1.17.0"
+VPN_SYNC_VERSION="1.18.0"
 OVPN_CONNECT_PROFILES="$HOME/Library/Application Support/OpenVPN Connect/profiles"
 IPV4_RE='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
 HOST_RE='^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$'
@@ -484,11 +520,11 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor audit guest-cleanup guest-pass overview best idle web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 privacy "
+COMMANDS=" help version doctor audit guest-cleanup guest-pass overview best idle web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 privacy at-home disguise two-servers "
 PROVIDERS="hetzner digitalocean vultr tencent alibaba huawei"          # the clouds besides Lightsail (vpn-sync cloud)
 KEYED="tencent alibaba huawei"          # those of them with a key pair and a region to each server (see is_keyed)
 PROVIDER_WORDS="hetzner, digitalocean, vultr, tencent, alibaba or huawei"
-SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6 devinfo idle"      # kept per server next to NAME.conf
+SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6 devinfo idle homenet"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
 die()  { printf 'vpn-sync: %s\n' "$*" >&2; exit 1; }
@@ -588,6 +624,7 @@ ensure_config_dir() {
 
 read_server() { # sets S_* globals for server $1; its key file may be missing
 	local cfg="$CONFIG_DIR/$1.conf"
+	case "$1" in */*) die "a server's name has no / in it" ;; esac
 	[ -f "$cfg" ] || die "no server named '$1' (see: vpn-sync server list)"
 	HOST="" SSH_USER=ubuntu SSH_KEY="" SSH_PORT=22 HOST_ALIAS="" JUMP="" PRIVATE_IP=""
 	TUNNEL_IPS="$DEFAULT_TUNNELS" DEST_PARENT="$HOME/Desktop" LIGHTSAIL_REGION="" LIGHTSAIL_INSTANCE="$1"
@@ -3569,6 +3606,8 @@ sync_server() {
 			info "  ! could not $verb all devices; syncing what changed"
 			opt_failed=1
 		fi
+		# shellcheck disable=SC2086
+		[ -z "$opt_remove" ] || two_after remove $opt_remove
 	fi
 
 	fetch_profiles || { info "  ! could not download profiles"; return 1; }
@@ -3894,6 +3933,7 @@ server_remove() { # server_remove NAME [gone]: gone, after cloud delete, when th
 	nobody_through "$name"
 	read_server "$name"
 	alias_used "$S_ALIAS" "$name" || unpin_hostkey "$S_ALIAS"
+	home_mac_off "$name"
 	rm -f "$CONFIG_DIR/$name.conf" "$KEYS_DIR/$name.pem"
 	for f in $SIDE_FILES; do rm -f "$CONFIG_DIR/$name.$f"; done
 	for f in json reach.tsv; do rm -f "$CONFIG_DIR/stats/$name.$f"; done
@@ -3929,6 +3969,10 @@ server_rename() { # server_rename OLD NEW: display name only; host key pin and L
 	for f in $SIDE_FILES; do
 		if [ -f "$CONFIG_DIR/$old.$f" ]; then mv "$CONFIG_DIR/$old.$f" "$CONFIG_DIR/$new.$f"; fi
 	done
+	if [ -f "$CONFIG_DIR/$old.home" ]; then               # this Mac is the one at home for it: the job goes by the name too
+		cp -p "$CONFIG_DIR/$old.home" "$CONFIG_DIR/$new.home.new"; home_mac_off "$old"; mv "$CONFIG_DIR/$new.home.new" "$CONFIG_DIR/$new.home"
+		home_mac_on "$new" || info "  ! this Mac doesn't call $new for home now; to start it: vpn-sync at-home $new"
+	fi
 	for f in json reach.tsv; do                           # the Mac app's history of it
 		if [ -f "$CONFIG_DIR/stats/$old.$f" ]; then mv "$CONFIG_DIR/stats/$old.$f" "$CONFIG_DIR/stats/$new.$f"; fi
 	done
@@ -4120,7 +4164,7 @@ ports_server() {
 	grep -q "^PORT	" <<< "$snap" || die "$name's server tools don't report ports yet (run: vpn-sync server install $name)"
 	if [ "$JSON" = 1 ]; then json_ports "$name" <<< "$snap"; return; fi
 	awk -F'\t' -v wgwin=180 '
-		function label(v) { return v=="openvpn" ? "OpenVPN" : v=="wireguard" ? "WireGuard" : v=="reality" ? "Reality" : v=="ssh" ? "SSH" : v=="ssh2" ? "SSH 2nd" : v }
+		function label(v) { return v=="openvpn" ? "OpenVPN" : v=="wireguard" ? "WireGuard" : v=="reality" ? "Reality" : v=="ssh" ? "SSH" : v=="ssh2" ? "SSH 2nd" : v=="home" ? "Reach Home" : v=="relay" ? "2 Servers" : v }
 		function addr(ip, p) { if (ip=="" || ip=="-") return "unknown"; if (index(ip, ":")) ip="[" ip "]"; return (p=="" || p=="-") ? ip : ip ":" p }
 		$1=="SNAPSHOT" { now=$2 }
 		$1=="PORT" { k=$2 SUBSEP toupper($3); if (!(k in pl)) { ko[++nk]=k; pv[k]=$2; pp[k]=toupper($3) } if (k in pl) pl[k]=pl[k] ", " $4; else pl[k]=$4 }
@@ -4325,7 +4369,7 @@ fw_vpn_ports() {
 	printf '%s' "$want"
 }
 
-fw_vpn_label() { case "$1" in openvpn) echo OpenVPN ;; wireguard) echo WireGuard ;; reality) echo Reality ;; ssh2) echo "second SSH port" ;; *) echo "$1" ;; esac; }
+fw_vpn_label() { case "$1" in openvpn) echo OpenVPN ;; wireguard) echo WireGuard ;; reality) echo Reality ;; ssh2) echo "second SSH port" ;; home) echo "Reach Home" ;; relay) echo "Two Servers" ;; *) echo "$1" ;; esac; }
 
 fw_port_label() { # portInfo JSON -> "UDP 443"
 	"$PYTHON" -I -c 'import json,sys; r=json.loads(sys.argv[1]); p=r["fromPort"], r["toPort"]; print(r["protocol"].upper(), p[0] if p[0]==p[1] else "%d-%d" % p)' "$1"
@@ -5937,10 +5981,50 @@ fw_open_port() {
 # sub_cmd SERVER on --accept-tos | off | status | link DEVICE | rotate DEVICE | page DEVICE
 #         | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites
 #         | notice [set TEXT [--days N] | clear] | contact [ADDRESS | clear]
+#         | sites DEVICE [everything | but ITEM... | only ITEM... | server]
+# sub_sites [MODE [ITEM...]]: the same as the server's tool takes them. An ITEM is cn, streaming, ai, social or a site as
+# it's copied from a browser; several can be in one word, with commas
+sub_sites() {
+	local mode="${1:-}" w x out="" u="usage: vpn-sync sub <server> sites DEVICE [everything | but ITEM... | only ITEM... | server]   (ITEM: cn, streaming, ai, social, or a site such as example.com)"
+	case "$mode $#" in " 0") return 0 ;; everything\ 1|server\ 1) printf ' %s' "$mode"; return 0 ;; but\ 1|only\ 1) die "$u" ;; but\ *|only\ *) ;; *) die "$u" ;; esac
+	shift
+	for w in "$@"; do
+		while [ -n "$w" ]; do
+			x="${w%%,*}"; if [ "$x" = "$w" ]; then w=""; else w="${w#*,}"; fi
+			x=$(printf '%s' "$x" | tr 'A-Z' 'a-z' | sed 's/^ *//; s/ *$//; s,^[a-z]*://,,; s,[/?#:].*,,; s/^www\.//; s/\.$//')
+			case "$x" in
+			"") ;;
+			cn|streaming|ai|social) out="$out @$x" ;;
+			*) [[ "$x" =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] && [ ${#x} -le 120 ] || die "not a site: $x (such as example.com)"; out="$out $x" ;;
+			esac
+		done
+	done
+	[ -n "$out" ] || die "$u"
+	printf ' %s%s' "$mode" "$out"
+}
+# sites_say DEVICE OUT: the server's SITES lines, said, and as they are (the apps read them)
+sites_say() {
+	local mode="" by="" a b c named="" what
+	while IFS=$'\t' read -r a b c; do
+		case "$a" in
+		SITES) mode="$b"; by="$c" ;;
+		SITE) case "$b" in @cn) b="sites in China" ;; @streaming) b="streaming" ;; @ai) b="AI apps" ;; @social) b="social" ;; esac; named="$named${named:+, }$b" ;;
+		esac
+	done <<< "$2"
+	case "$mode" in
+	everything) what="all sites use the VPN" ;;
+	but) what="these go direct, all others use the VPN: $named" ;;
+	only) what="only these use the VPN, all others go direct: $named" ;;
+	*) die "the server didn't say" ;;
+	esac
+	info "  $1: $what$([ "$by" = device ] || echo " (as for every device of this server)")"
+	[ "$mode" = everything ] || info "  Clash apps follow this by themselves, at their next look; the sites that go direct see the device's own address"
+	printf '%s\n' "$2"
+}
 # Subscriptions (vpn-sub): one https address per device with all its link VPNs.
 sub_cmd() {
 	local name="${1:-}" sub="${2:-}" dev="${3:-}" sudo p
-	case "$sub" in on|off|status|link|rotate|page|push|invite|uninvite|invites|notice|contact|routing|bypass) ;; *) die "usage: vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE | page DEVICE | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites | notice [set TEXT [--days N] | clear] | contact [ADDRESS | clear] | routing china-direct|global|streaming|status | bypass list|add DOMAIN|remove DOMAIN|clear" ;; esac
+	case "$sub" in on|off|status|link|rotate|page|push|invite|uninvite|invites|notice|contact|routing|bypass|sites) ;; *) die "usage: vpn-sync sub <server> on --accept-tos | off | status | link DEVICE | rotate DEVICE | page DEVICE | push DEVICE OTHER_SERVER [NAME_THERE] | invite DEVICE [--hours N] | uninvite DEVICE | invites | notice [set TEXT [--days N] | clear] | contact [ADDRESS | clear] | routing china-direct|global|streaming|status | bypass list|add DOMAIN|remove DOMAIN|clear | sites DEVICE [everything | but ITEM... | only ITEM... | server]" ;; esac
 	local hours=24 text="" days="" auto="" trust=""
 	case "$sub" in
 		notice)
@@ -5975,6 +6059,8 @@ sub_cmd() {
 			[ "$auto" = away ] || [ -z "$trust" ] || die "--trust goes with --auto away" ;;
 		uninvite) [ $# -eq 3 ] || die "which device?"; device_name "$dev" ;;
 		invites) [ $# -eq 2 ] || die "unexpected: $3" ;;
+		sites)
+			device_name "$dev"; text=$(sub_sites "${@:4}") || exit 1 ;;
 	esac
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	sudo=$(sudo_prefix)
@@ -5993,6 +6079,10 @@ sub_cmd() {
 				*) die "usage: vpn-sync sub $name bypass list|add DOMAIN|remove DOMAIN|clear" ;;
 			esac
 			[ -z "$OUT" ] || printf '%s\n' "$OUT" ;;
+		sites)
+			remote "grep -q '^sites)' /usr/local/sbin/vpn-sub" </dev/null || too_old "$name"
+			tool_run "$name" vpn-sub "sites $dev$text"
+			sites_say "$dev" "$OUT" ;;
 		invite)         # whoever has the address gets the device's keys, so it's printed and kept nowhere
 			if [ -n "$auto" ]; then          # (the Wi-Fi names over stdin: they are in no command line there)
 				remote "grep -q '^#   vpn-sub invite NAME --auto' /usr/local/sbin/vpn-sub" </dev/null || too_old "$name"
@@ -6598,12 +6688,13 @@ rekey_cmd() {
 	need_tool "$name" vpn-rekey "can't make new keys yet: its server tools are too old"
 	out=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-rekey $dev" </dev/null 2>&1) || rc=$?
 	[ -z "$out" ] || printf '%s\n' "$out" | grep -v '^REKEYED=' | sed 's/^/  server: /' || true
-	if [ $rc -eq 255 ]; then die "lost the connection to $name, so it isn't known whether $dev has new keys; when it answers, run: vpn-sync $name, then vpn-sync rekey $name $dev again if its profiles didn't change"; fi
+	if [ $rc -eq 255 ]; then printf 'ALSO\t%s\t\n' "$dev"; die "lost the connection to $name, so it isn't known whether $dev has new keys (where it comes out of another server, its old ones work until this is done); when it answers, run: vpn-sync $name, then vpn-sync rekey $name $dev again if its profiles didn't change"; fi
 	grep -qx "REKEYED=$dev" <<< "$out" || [ $rc -ne 0 ] || rc=1
 	if [ $rc -eq 0 ]; then info "  $dev has new keys; its old profiles don't work anymore"; fi
 	case $rc in
 		64|66|69|71|75) ;;          # nothing was changed
-		*) "$0" "$name" || info "  ! couldn't sync $name's profiles; run: vpn-sync $name" ;;   # also when it stopped half way: the old profiles may be dead
+		*) two_after rekey "$dev"
+			"$0" "$name" || info "  ! couldn't sync $name's profiles; run: vpn-sync $name" ;;   # also when it stopped half way: the old profiles may be dead
 	esac
 	if [ $rc -ne 0 ]; then info "vpn-sync: no new keys for $dev on $name" >&2; exit $rc; fi
 	echo "REKEYED=$dev"
@@ -6825,6 +6916,50 @@ ipv6_say() {
 	printf '%s\n' "$line"
 }
 
+# disguise_cmd SERVER [status] | stronger DEVICE... | standard DEVICE...: AmneziaWG's stronger disguise, for the devices that use it
+disguise_cmd() {
+	local name="${1:-}" what="${2:-status}" d devs="" sudo before out rc=0 u="usage: vpn-sync disguise <server> [status] | stronger DEVICE... | standard DEVICE..."
+	[ -n "$name" ] || die "$u"
+	case "$what" in
+		status) [ $# -le 2 ] || die "$u" ;;
+		stronger|standard) [ $# -ge 3 ] || die "$u"; for d in "${@:3}"; do device_name "$d"; devs="$devs $d"; done ;;
+		*) die "$u" ;;
+	esac
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	sudo=$(sudo_prefix)
+	remote "grep -q 'vpn-addon strong' /usr/local/sbin/vpn-addon" </dev/null || too_old "$name"
+	before=$(remote "${sudo}/usr/local/sbin/vpn-addon strong status" </dev/null 2>/dev/null) || rc=$?
+	[ $rc -ne 66 ] || die "AmneziaWG isn't installed on $name (vpn-sync addon $name install amneziawg)"
+	[ $rc -eq 0 ] || die "couldn't ask $name for its disguise"
+	out="$before"
+	if [ "$what" != status ]; then
+		[ "$what" = stronger ] && what=use || what=not
+		out=$(remote "${sudo}/usr/local/sbin/vpn-addon strong $what$devs" </dev/null 2>&1) || rc=$?
+		printf '%s\n' "$out" | grep -vE '^(STRONG|DEVICE)	' | sed '/^$/d; s/^vpn-addon: //; s/^/  server: /' || true
+		[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether that was done; when it answers: vpn-sync disguise $name"
+		[ $rc -eq 0 ] || die "the disguise on $name wasn't changed"
+		out=$(printf '%s\n' "$out" | grep -E '^(STRONG|DEVICE)	')
+		# its port in the provider's firewall comes and goes with it
+		local was now
+		was=$(awk -F'\t' '$1=="STRONG" { print $2 }' <<< "$before"); now=$(awk -F'\t' '$1=="STRONG" { print $2 }' <<< "$out")
+		if [ "$was" != "$now" ]; then
+			if [ "$was" != off ] && [ -n "$S_PROVIDER" ]; then fw_close_port udp "$was" || true; fi
+			if [ "$now" != off ]; then if [ -n "$S_PROVIDER" ]; then fw_open_all; else no_cloud_fw "UDP $now"; fi; fi
+		fi
+		"$0" "$name" >/dev/null 2>&1 || true     # the new profiles to the Desktop
+	fi
+	printf '%s\n' "$out" | awk -F'\t' -v now="$(date +%s)" '
+		function ago(t) { t = now - t; return t < 180 ? "connected" : t < 3600 ? "last seen " int(t / 60) " min ago" : t < 86400 ? "last seen " int(t / 3600) " h ago" : "last seen " int(t / 86400) " days ago" }
+		$1=="DEVICE" { n++; if ($3 == "stronger") s++
+			if ($3 != "stronger") w = $4 ? ago($4) : "not connected yet"
+			else if ($5) w = ago($5)
+			else w = now - $6 < 86400 ? "send its new profile to finish; the old one works until then" : "not connected with it yet; its app may be too old"
+			l[n] = "  " $2 ": " $3 ", " w }
+		END { printf "  %d of %d devices use the stronger disguise\n", s, n; for (i = 1; i <= n; i++) print l[i]
+			if (s) print "  it needs AmneziaVPN 4.8.12.9 or later on the device" }' | while IFS= read -r d; do info "$d"; done
+	printf '%s\n' "$out"
+}
+
 # privacy_cmd SERVER [status] | apart … | dns … | logs … | internals …: the four switches of vpn-privacy
 privacy_cmd() {
 	local name="${1:-}" what="${2:-status}" rc=0 sudo args="" u="usage: vpn-sync privacy <server> [status] | apart on|off [--same-person on|off] | dns quad9|cloudflare|mullvad|alidns|off | logs DAYS|off | internals on|off | off"
@@ -6881,6 +7016,335 @@ privacy_say() {
 		esac
 		[ -z "$why" ] || [ "$why" = - ] || info "  ! $why"
 	done <<< "$lines"
+	printf '%s\n' "$lines"
+}
+# two_there OTHER ARGS...: vpn-relay on the other server, once with each ARGS, in a connection of its own; what it says is printed
+two_there() {
+	( load_server "$1"; VIA_MODE="" VIA_ADDR=""; STAGES=(); trap cleanup EXIT
+	  connect "" >&2 || die "can't reach $1"
+	  need_tool "$1" vpn-relay "can't be one of two servers in a row yet: its server tools are too old"
+	  for a in "${@:2}"; do remote "$(sudo_prefix)/usr/local/sbin/vpn-relay $a" </dev/null 2>&1 || exit; done )
+}
+# two_names (stdin: vpn-relay status): the servers in it by the names they have here. They may have been given others in another
+# app, or a new one since: the address says which is which. One that isn't here keeps its name, without what no name has
+# (it's a server's word, and becomes a file's name)
+two_names() {
+	local text pairs n h c s last to map=""
+	text=$(cat)
+	pairs=$(awk -F'\t' -v OFS='\t' '$1=="RELAY" { print $5, $3 } $1=="SECOND" || $1=="LEFT" { print $3, $4 }' <<< "$text" | sort -u)
+	while IFS=$'\t' read -r n h; do
+		[[ "$h" =~ ^[A-Za-z0-9.-]+$ ]] || continue
+		to=""
+		for c in "$CONFIG_DIR/${n//[^A-Za-z0-9_-]/_}.conf" "$CONFIG_DIR"/*.conf; do
+			[ -f "$c" ] || continue; s="${c##*/}"; s="${s%.conf}"
+			last=$(cat "$CONFIG_DIR/$s.last-ip" 2>/dev/null || true)
+			if [ "$last" = "$h" ] || grep -qxE "HOST=[\"']?${h//./\\.}[\"']?" "$c" || [ "$(cut -d' ' -f1 "$CONFIG_DIR/$s.ddns-host" 2>/dev/null)" = "$h" ]; then to="$s"; break; fi
+		done
+		[ -z "$to" ] || [ "$to" = "$n" ] || map="$map$n	$to
+"
+	done <<< "$pairs"
+	M="$map" awk -F'\t' -v OFS='\t' 'BEGIN { k = split(ENVIRON["M"], l, "\n"); for (i = 1; i <= k; i++) if (split(l[i], a, "\t") == 2) to[a[1]] = a[2] }
+		function here(s) { if (s in to) return to[s]; gsub(/[^A-Za-z0-9_-]/, "_", s); return (s ~ /^[A-Za-z0-9_]/ ? "" : "_") substr(s, 1, 39) }
+		$1=="RELAY" { $5 = here($5) } $1=="FIRST" || $1=="SECOND" || $1=="LEFT" { $3 = here($3) } { print }' <<< "$text"
+}
+# two_after rekey|remove DEVICE...: devices that got new keys or were removed on the connected server may get in through it to
+# another one too, where their keys still work (its FIRST and LEFT rows): the same there. One it can't be done for, or can't
+# be known of: ALSO <device> <server, or nothing>, for the app
+two_after() {
+	local how="$1" said rc=0 d other h c ok names; shift
+	names=" $* "
+	said=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-relay status" </dev/null 2>/dev/null) || rc=$?
+	if [ $rc -eq 255 ]; then
+		for d in "$@"; do printf 'ALSO\t%s\t\n' "$d"; done
+		info "  ! $S_NAME didn't say whether $* also comes out of another server, where its keys would still work; when it answers, do this again"
+		return 0
+	fi
+	[ $rc -eq 0 ] || return 0          # (tools from before there was this)
+	said=$(two_names <<< "$said" | N="$names" H="$how" awk -F'\t' -v OFS='\t' '$1=="RELAY" { at[$5] = $3 }
+		$1==(ENVIRON["H"]=="rekey" ? "FIRST" : "LEFT") && index(ENVIRON["N"], " " $2 " ") { print $2, $3, ($1=="LEFT" ? $4 : at[$3]) }')
+	while IFS=$'\t' read -r d c h; do
+		[[ "$d" =~ $NAME_RE ]] || continue
+		ok=0
+		if [ -f "$CONFIG_DIR/$c.conf" ] && ( load_server "$c"; VIA_MODE="" VIA_ADDR=""; STAGES=(); trap cleanup EXIT; connect "" >/dev/null 2>&1 || exit 1
+			if [ "$how" = rekey ]; then h=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-rekey $d" </dev/null 2>/dev/null) || true; grep -qx "REKEYED=$d" <<< "$h"
+			else
+				# (one that was there for itself stays there, keys and all: only the owner can say whether it goes)
+				h=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-relay unvia $d" </dev/null 2>/dev/null) || exit 1
+				! grep -qxF "HERE	$d" <<< "$h"
+			fi ); then ok=1; fi
+		if [ $ok -eq 1 ]; then
+			if [ "$how" = rekey ]; then info "  $d has new keys on $c too, where it comes out"
+			else info "  $d doesn't come out of $c any more either"; remote "$(sudo_prefix)/usr/local/sbin/vpn-relay settled $d" </dev/null >/dev/null 2>&1 || true; fi
+			"$0" "$c" >/dev/null 2>&1 </dev/null || true
+		else printf 'ALSO\t%s\t%s\n' "$d" "$c"; info "  ! $d also comes out of $c, where its keys still work: $([ "$how" = rekey ] && echo "vpn-sync rekey $c $d" || echo "vpn-sync --remove $d $c")"; fi
+	done <<< "$said"
+}
+two_told() { grep -vE '^(RELAY|FIRST|SECOND|LEFT|HERE|PASS|WHERE)	' <<< "$1" | sed '/^$/d; s/^vpn-relay: //; s/^/  server: /' >&2 || true; }          # what a server said, but for its lines
+two_place() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$ && "$2" =~ ^[0-9]{1,5}$ ]]; }
+# two_cmd SERVER [status] | on DEVICE OTHER | off DEVICE...: devices that go in through SERVER and out through OTHER (vpn-relay)
+two_cmd() {
+	local name="${1:-}" what="${2:-status}" d other="" devs="" sudo before out there entry rc=0 h p u="usage: vpn-sync two-servers <server> [status] | on DEVICE OTHER_SERVER | off DEVICE..."
+	[ -n "$name" ] || die "$u"
+	case "$what" in
+		status) [ $# -le 2 ] || die "$u" ;;
+		on) [ $# -eq 4 ] || die "$u"; device_name "$3"; devs="$3" other="$4"
+			[[ "$other" =~ $SERVER_RE ]] || die "invalid server name: $other"
+			[ "$other" != "$name" ] || die "the second server has to be another one"
+			[ -f "$CONFIG_DIR/$other.conf" ] || die "no server named '$other' (see: vpn-sync server list)" ;;
+		off) [ $# -ge 3 ] || die "$u"; for d in "${@:3}"; do device_name "$d"; devs="${devs:+$devs }$d"; done ;;
+		*) die "$u" ;;
+	esac
+	load_server "$name"; connect "" >&2 || die "can't reach $name"
+	sudo=$(sudo_prefix)
+	need_tool "$name" vpn-relay "can't be one of two servers in a row yet: its server tools are too old"
+	before=$(remote "${sudo}/usr/local/sbin/vpn-relay status" </dev/null) || die "couldn't ask $name which devices go through two servers"
+	before=$(two_names <<< "$before")
+	out="$before"
+	if [ "$what" = on ]; then
+		# (an earlier device of that name that was removed here, and not where it came out: now)
+		! grep -q "^LEFT	$devs	" <<< "$before" || two_after remove "$devs"
+		# the way out first says where it is, then the way in passes on to it, then the device is made there
+		there=$(two_there "$other" where) || { two_told "$there"; die "$other can't be the way out; nothing changed"; }
+		read -r h p < <(awk -F'\t' '$1=="WHERE" { print $2, $3; exit }' <<< "$there") || true
+		# (one server's words in a command on the other: an address and a port, and nothing else)
+		two_place "${h:-}" "${p:-}" || die "$other didn't say where it is; nothing changed"
+		out=$(remote "${sudo}/usr/local/sbin/vpn-relay pass $devs $other $h $p" </dev/null 2>&1) || rc=$?
+		two_told "$out"
+		[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether that was done; when it answers: vpn-sync two-servers $name"
+		[ $rc -eq 0 ] || die "$name wasn't changed"
+		h="" p=""; read -r p h < <(awk -F'\t' '$1=="PASS" { print $2, $3; exit }' <<< "$out") || true
+		two_place "$h" "$p" || die "$name didn't say where it passes $devs on; nothing changed on $other"
+		there=$(two_there "$other" "via $devs $name $h $p") || rc=$?
+		if [ $rc -ne 0 ]; then
+			two_told "$there"
+			# (one that went through both before stays as it was)
+			if ! grep -qxF "FIRST	$devs	$other" <<< "$before"; then remote "${sudo}/usr/local/sbin/vpn-relay unpass $devs" </dev/null >/dev/null 2>&1 || true; fi
+			die "$devs doesn't go through two servers: $other wasn't changed"
+		fi
+		two_told "$there"; out=$(grep -v '^PASS	' <<< "$out")
+	elif [ "$what" = off ]; then
+		for d in $devs; do
+			other=$(awk -F'\t' -v d="$d" '$1=="FIRST" && $2==d { print $3; exit }' <<< "$before")
+			entry=$(awk -F'\t' -v d="$d" '$1=="SECOND" && $2==d { print $3; exit }' <<< "$before")
+			if grep -q "^LEFT	$d	" <<< "$before"; then two_after remove "$d"; [ -n "$other$entry" ] || continue; fi
+			if [ -z "$other" ] && [ -n "$entry" ]; then
+				# said on the way out: the way in lets go as well, when it still has it, and what's left here goes in any case
+				if [ ! -f "$CONFIG_DIR/$entry.conf" ]; then info "  ! $entry isn't in your list of servers, so it wasn't told"
+				elif ! there=$(two_there "$entry" status); then two_told "$there"; info "  ! $entry couldn't be asked: it may still pass $d on (vpn-sync two-servers $entry off $d)"
+				elif grep -qxF "FIRST	$d	$name" <<< "$(two_names <<< "$there")"; then "$0" two-servers "$entry" off "$d" >/dev/null || info "  ! $entry still passes $d on (vpn-sync two-servers $entry off $d)"; fi
+				there=$(remote "${sudo}/usr/local/sbin/vpn-relay unvia $d" </dev/null 2>&1) || rc=$?
+				two_told "$there"; [ $rc -eq 0 ] || die "$name wasn't changed"
+				"$0" "$name" >/dev/null 2>&1 || true
+			elif [ -z "$other" ]; then info "  $d doesn't go through two servers by way of $name"
+			elif [ ! -f "$CONFIG_DIR/$other.conf" ]; then info "  ! $other isn't in your list of servers, so $d stays as it is there"
+			elif there=$(two_there "$other" "unvia $d"); then two_told "$there"; "$0" "$other" >/dev/null 2>&1 || true
+			else two_told "$there"; info "  ! $d stays as it is on $other: remove it there later (vpn-sync --remove $d --server $other)"; fi
+		done
+		out=$(remote "${sudo}/usr/local/sbin/vpn-relay unpass $devs" </dev/null 2>&1) || rc=$?
+		two_told "$out"
+		[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether that was done; when it answers: vpn-sync two-servers $name"
+		[ $rc -eq 0 ] || die "$name wasn't changed"
+	fi
+	if [ "$what" != status ]; then
+		# its ports in the provider's firewall come and go with it
+		local ports; ports=$(awk -F'\t' '$1=="RELAY" { print $2 }' <<< "$out")
+		for p in $(awk -F'\t' '$1=="RELAY" { print $2 }' <<< "$before"); do
+			if ! grep -qx "$p" <<< "$ports" && [ -n "$S_PROVIDER" ]; then fw_close_port udp "$p" || true; fi
+		done
+		for p in $ports; do
+			# (one that was there may not have been opened, when the provider couldn't be asked the last time)
+			if [ -n "$S_PROVIDER" ] && [ "$what" = on ]; then fw_open_all; break; fi
+			if ! grep -q "^RELAY	$p	" <<< "$before"; then no_cloud_fw "UDP $p"; break; fi
+		done
+		[ "$what" = off ] || "$0" "$other" >/dev/null 2>&1 || true          # the new profile to the Desktop
+	fi
+	out=$(grep -E '^(RELAY|FIRST|SECOND|LEFT)	' <<< "$out" | two_names || true)
+	two_say "$name" "$out"
+}
+# two_say NAME LINES: who goes through two servers, and whether it works, which the other server knows. Then the lines, with
+# TWO <device> <other server> ok|gone|moved|unknown <last seen there, 0: not yet>. gone: the other one doesn't have it any
+# more; moved: the other one's address or port is another now; unknown: it couldn't be asked
+two_say() {
+	local name="$1" lines="$2" other d there state seen at p text="" n=0
+	for other in $(awk -F'\t' '$1=="FIRST" { print $3 }' <<< "$lines" | sort -u); do
+		there=""
+		if [ -f "$CONFIG_DIR/$other.conf" ]; then there=$(two_there "$other" where status 2>/dev/null) || there=""; fi
+		at=$(awk -F'\t' -v o="$other" '$1=="RELAY" && $5==o { print $3 "\t" $4; exit }' <<< "$lines")
+		for d in $(awk -F'\t' -v o="$other" '$1=="FIRST" && $3==o { print $2 }' <<< "$lines"); do
+			seen=$(awk -F'\t' -v d="$d" '$1=="SECOND" && $2==d { print $7 + 0; exit }' <<< "$there")
+			if [ -z "$there" ]; then state=unknown seen=0
+			elif [ -z "$seen" ]; then state=gone seen=0
+			elif ! grep -qxF "WHERE	$at" <<< "$there"; then state=moved
+			else state=ok; fi
+			text="${text}TWO	$d	$other	$state	$seen
+"
+		done
+	done
+	while IFS=$'\t' read -r _ d other state seen; do
+		[ -n "$d" ] || continue; n=$((n + 1))
+		case "$state" in
+		unknown) p="$other couldn't be asked whether it works" ;;
+		gone) p="$other doesn't have it any more (vpn-sync two-servers $name on $d $other)" ;;
+		moved) p="$other has another address or port now; to follow it: vpn-sync two-servers $name on $d $other" ;;
+		*) p=$(awk -v t="$seen" -v now="$(date +%s)" 'BEGIN { a = now - t; print (t == 0 ? "not connected yet: it needs its new WireGuard profile" : a < 180 ? "connected" : a < 3600 ? "last seen " int(a / 60) " min ago" : a < 86400 ? "last seen " int(a / 3600) " h ago" : "last seen " int(a / 86400) " days ago") }') ;;
+		esac
+		info "  $d: in through $name, out through $other: $p"
+	done <<< "$text"
+	while IFS=$'\t' read -r _ d other _; do [ -z "$d" ] || { n=$((n + 1)); info "  $d: in through $other, out through $name"; }; done < <(grep '^SECOND	' <<< "$lines" || true)
+	# (a guest pass that ended by itself, or a removal nobody could follow up)
+	while IFS=$'\t' read -r _ d other _; do [ -z "$d" ] || { n=$((n + 1)); info "  ! $d was removed from $name, but may still get in to $other: vpn-sync two-servers $name off $d"; }; done < <(grep '^LEFT	' <<< "$lines" || true)
+	[ $n -gt 0 ] || info "  no device goes through two servers (vpn-sync two-servers $name on DEVICE OTHER_SERVER)"
+	printf '%s%s\n' "$text" "$lines" | sed '/^$/d'
+}
+# home_cmd SERVER [status] | setup … | code | lan … | scan | share … | who … | off: things at home, reached through the VPN (vpn-home)
+home_cmd() {
+	local name="${1:-}" what="${2:-status}" rc=0 args="" w gate="" u="usage: vpn-sync at-home <server> [status] | setup linux|mac|router [--lan NETWORK] | code | lan NETWORK | scan | share NAME|ADDRESS on|off [NEW NAME] | who DEVICE|@PERSON...|none | off"
+	[ -n "$name" ] || die "$u"
+	case "$what $#" in
+	status\ [12]|code\ 2|scan\ 2|off\ 2) args="$what" ;;
+	setup\ [35]) case "$3$#" in linux[35]|router[35]|mac3) args="setup $3" ;; esac
+		[ $# -eq 3 ] || { [ "$4" = --lan ] && home_net "$5" && args="${args:+$args --lan $5}"; } || args="" ;;
+	lan\ 3) ! home_net "$3" || args="lan $3" ;;
+	share\ [45]) if [[ "$3" =~ ^[A-Za-z0-9.-]{1,40}$ && "$4" =~ ^(on|off)$ && "${5:-x}" =~ ^[A-Za-z0-9.-]{1,40}$ ]]; then args="share $3 $4${5:+ $5}"; fi ;;
+	who\ [12]) ;;
+	who\ *) args="who"
+		for w in "${@:3}"; do
+			if [ "${w#@}" != "$w" ]; then w=$(clean_text "person" "${w#@}") || exit 1; args="$args $(rq "@$w")"
+			else device_name "$w"; args="$args $w"; fi
+		done ;;
+	esac
+	[ -n "$args" ] || die "$u"
+	load_server "$name"
+	if [ "$args" = "setup mac" ]; then
+		gate=$(home_gate) || die "this computer can't be the one at home by itself: that takes the VPN Sync app, on the Mac that stays at home"
+		w=$("$gate" lan 2>/dev/null) && home_net "$w" || die "this Mac isn't in a home network now (Wi-Fi or a cable)"
+		args="$args --lan $w"
+	fi
+	connect "" >&2 || die "can't reach $name"
+	need_tool "$name" vpn-home "can't share a home yet: its server tools are too old"
+	local port=""; [ "$what" != off ] || port=$(home_port_there)
+	OUT=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-home $args" </dev/null 2>&1) || rc=$?
+	[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether that was done; when it answers: vpn-sync at-home $name"
+	if [ $rc -ne 0 ]; then
+		printf '%s\n' "$OUT" | grep -v '^HOME' | sed 's/^vpn-home: //; s/^/  server: /' >&2 || true
+		die "home on $name: that wasn't done"
+	fi
+	# the port home calls, in the provider's firewall
+	if [ "$what" = setup ]; then
+		if [ -n "$S_PROVIDER" ]; then fw_open_all; else port=$(home_port_there); [ -z "$port" ] || no_cloud_fw "UDP $port"; fi
+	elif [ -n "$port" ] && [ -n "$S_PROVIDER" ]; then fw_close_port udp "$port" || true; fi
+	home_mac_check "$name" "$what${gate:+ here}"
+	[ -z "$gate" ] || { info "  this Mac calls $name by itself from now on, also after a restart, for as long as it's in ${args##* }"; what=status; }
+	case "$what" in
+	setup|code)
+		w=$(grep -vE '^HOME(WHO|DEV)?	' <<< "$OUT" || true)
+		case "$w" in
+		"echo "*) info "  run this once on the computer at home, in its terminal (it holds home's key: don't post it anywhere):" ;;
+		*) info "  WireGuard's settings for home (they hold its key: don't post them anywhere):" ;;
+		esac
+		printf '%s\n' "$w" ;;
+	esac
+	[ "$what" = code ] || home_say "$OUT"
+}
+home_port_there() { remote "$(sudo_prefix)/usr/local/sbin/vpn-status" </dev/null 2>/dev/null | awk -F'\t' '$1=="PORT" && $2=="home" { print $4; exit }' || true; }
+# This Mac as the one at home: a program inside the app (homegate/), kept running by launchd, with the settings in NAME.home
+HOME_AGENT="com.vpnsync.home"
+home_gate() {
+	local f
+	[ $IS_MAC -eq 1 ] || return 1
+	for f in "${VPNSYNC_HOMEGATE:-}" "/Applications/VPN Sync.app/Contents/Helpers/vpn-sync-home" "$HOME/Applications/VPN Sync.app/Contents/Helpers/vpn-sync-home"; do
+		if [ -n "$f" ] && [ -x "$f" ]; then printf '%s' "$f"; return 0; fi
+		[ -z "${VPNSYNC_HOMEGATE:-}" ] || return 1
+	done
+	return 1
+}
+# home_mac_check NAME WHAT: what this Mac runs for home goes with what the server just said (OUT): started, or taken away
+# when home was forgotten or is connected by something else now
+home_mac_check() {
+	local kind conf lan
+	[ $IS_MAC -eq 1 ] || return 0
+	kind=$(awk -F'\t' '$1=="HOME" { print ($2=="off" ? "off" : $3); exit }' <<< "$OUT")
+	if [ "$2" = "setup here" ]; then
+		conf=$(grep -vE '^HOME(WHO|DEV)?	' <<< "$OUT" || true)
+		lan=${args##* }
+		( umask 077; printf '# network: %s\n%s\n' "$lan" "$conf" > "$CONFIG_DIR/$1.home.new" ); mv -f "$CONFIG_DIR/$1.home.new" "$CONFIG_DIR/$1.home"
+		home_mac_on "$1" again || die "launchd didn't take it; try once more in a moment: vpn-sync at-home $1 setup mac"
+	elif [ -f "$CONFIG_DIR/$1.home" ]; then
+		case "$kind" in
+		mac) home_mac_on "$1" || true ;;
+		off|linux|router) home_mac_off "$1" ;;
+		esac
+	fi
+}
+# home_mac_on NAME [again]: launchd keeps the program running for that server. The job names the app, so that macOS asks
+# for the local network in the app's name. The same job, and running: left alone, but for new settings (again)
+home_mac_on() {
+	local file="$HOME/Library/LaunchAgents/$HOME_AGENT.$1.plist" id gate job lan tries=0
+	id="gui/$(id -u)/$HOME_AGENT.$1"
+	gate=$(home_gate) || return 1
+	lan=$(sed -n '1s/^# network: //p' "$CONFIG_DIR/$1.home"); home_net "$lan" || return 1
+	case "$gate$CONFIG_DIR" in *[\<\&]*) die "launchd can't be told about a folder with < or & in its name" ;; esac
+	job="<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
+<plist version=\"1.0\"><dict>
+	<key>Label</key><string>$HOME_AGENT.$1</string>
+	<key>ProgramArguments</key><array><string>$gate</string><string>run</string><string>$CONFIG_DIR/$1.home</string><string>$lan</string></array>
+	<key>AssociatedBundleIdentifiers</key><array><string>local.vpn-sync</string></array>
+	<key>RunAtLoad</key><true/>
+	<key>KeepAlive</key><true/>
+	<key>ThrottleInterval</key><integer>30</integer>
+	<key>StandardErrorPath</key><string>$CONFIG_DIR/home.log</string>
+</dict></plist>"
+	if [ "${2:-}" != again ] && [ -f "$file" ] && [ "$(cat "$file")" = "$job" ] && launchctl print "$id" >/dev/null 2>&1; then return 0; fi
+	mkdir -p "$(dirname "$file")"
+	printf '%s\n' "$job" > "$file"
+	launchctl bootout "$id" >/dev/null 2>&1 || true
+	until launchctl bootstrap "gui/$(id -u)" "$file" 2>/dev/null; do
+		tries=$((tries + 1)); [ $tries -lt 5 ] || return 1
+		sleep "${VPNSYNC_RETRY:-1}"
+	done
+}
+home_mac_off() { # home_mac_off NAME
+	[ $IS_MAC -eq 1 ] && [ -f "$CONFIG_DIR/$1.home" ] || return 0
+	launchctl bootout "gui/$(id -u)/$HOME_AGENT.$1" >/dev/null 2>&1 || true
+	rm -f "$HOME/Library/LaunchAgents/$HOME_AGENT.$1.plist" "$CONFIG_DIR/$1.home"
+}
+home_net() { [[ "$1" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$ ]]; }
+# home_noted LINES: this Mac's note of the network that stands for home on the loaded server: a China-direct WireGuard
+# profile keeps private networks out of the VPN, but not this one. The ones there are, are made again when it's another now
+home_noted() {
+	local note="$CONFIG_DIR/$S_NAME.homenet" net f n=0
+	net=$(awk -F'\t' '$1=="HOMEDEV" && $6 ~ /^10\.[0-9]+\.[0-9]+\.[0-9]+$/ { sub(/\.[0-9]+$/, ".0/24", $6); print $6; exit }' <<< "$1")
+	# (nothing found at home yet says nothing about the network)
+	[ -n "$net" ] || grep -q '^HOME	off	' <<< "$1" || return 0
+	[ "$net" != "$(cat "$note" 2>/dev/null || true)" ] || return 0
+	if [ -n "$net" ]; then echo "$net" > "$note"; else rm -f "$note"; fi
+	for f in "$S_DEST/$S_NAME-$S_LAST"/Split/*.conf; do
+		[ -f "$f" ] && split_cmd "$S_NAME" "$(basename "$f" .conf)" >/dev/null 2>&1 && n=$((n + 1)) || true
+	done
+	[ $n -eq 0 ] || info "  $n China-direct profile$([ $n -eq 1 ] || echo s) made again: with the old one, a device doesn't reach home (vpn-sync show $S_NAME DEVICE)"
+}
+# home_say OUT: the server's HOME lines, said, and as they are (the apps read them)
+home_say() {
+	local lines tag a b c d f who="" n=0 state=""
+	lines=$(grep -E '^HOME(WHO|DEV)?	' <<< "$1" || true)
+	[ -n "$lines" ] || die "$S_NAME didn't say"
+	home_noted "$lines"
+	while IFS=$'\t' read -r tag a b c d _ f; do
+		case "$tag $a" in
+		"HOME off") info "  no home is connected to $S_NAME (vpn-sync at-home $S_NAME setup linux)"; state=off ;;
+		"HOME waiting") info "  waiting for home to connect" ;;
+		"HOME on") info "  home is connected${c:+$([ "$c" = - ] || echo ", through $c")}$([ "$d" = - ] || echo " ($d)")" ;;
+		"HOME lost") info "  ! home isn't connected now: is $([ "$c" = - ] && echo "the computer there" || echo "$c") on?" ;;
+		HOMEWHO*) who="$who${who:+, }${a#@}" ;;
+		HOMEDEV*) n=$((n + 1)); [ "$f" != on ] || info "  $c.home: $b$([ "$d" = - ] || echo ", $d"), at $a there" ;;
+		esac
+		[ "$tag" != HOME ] || [ -z "$f" ] || [ "$f" = - ] || info "  ! $f"
+	done <<< "$lines"
+	if [ "$state" != off ]; then
+		if [ -n "$who" ]; then info "  who reaches it: $who"; else info "  nobody reaches it until you say who (vpn-sync at-home $S_NAME who DEVICE)"; fi
+		[ "$n" -eq 0 ] || info "  $n found at home (vpn-sync at-home $S_NAME share NAME on)"
+	fi
 	printf '%s\n' "$lines"
 }
 dns_label() { case "$1" in quad9) echo Quad9 ;; cloudflare) echo Cloudflare ;; mullvad) echo Mullvad ;; alidns) echo AliDNS ;; *) echo "$1" ;; esac; }
@@ -7009,7 +7473,7 @@ def wireguard(lines):
         # DNS and the addresses of the server in it
         base = minus(base, LOCAL)
         back = [span(w) for w in words("address") if ":" not in w]
-        back += [span(a) for a in v4(tunnels)]
+        back += [span(a) for a in v4(tunnels)] + [span(w) for w in tunnels if "/" in w]          # (and the network that stands for home)
     back += [span(a) for a in v4(words("dns"))]
     back = minus(merged(back), merged((a, a) for a in out))
     out = merged((a, a) for a in out)
@@ -7059,7 +7523,7 @@ for out, body, found in made:
 split_make() { # split_make SERVER_IP BASE OUT [BASE OUT]...
 	local ip="$1"; shift
 	[ -s "$GEO_DIR/ipv4-num.csv" ] || { echo "vpn-sync: no IP-to-country table yet (run: vpn-sync geo update)" >&2; return 1; }
-	"$PYTHON" -I -c "$SPLIT_PY" "$GEO_DIR/ipv4-num.csv" "$ip" "$S_TUNNELS" "$@"
+	"$PYTHON" -I -c "$SPLIT_PY" "$GEO_DIR/ipv4-num.csv" "$ip" "$S_TUNNELS $(cat "$CONFIG_DIR/$S_NAME.homenet" 2>/dev/null || true)" "$@"
 }
 
 # split_again OLD_DIR FRESH IP: in a sync, the China-direct profiles there are, from the new profiles in
@@ -7718,7 +8182,7 @@ _vpn_sync_bash() {
 			rekey|split|pause|resume|limit|expire|label|cap|hours|show|guest|trends)
 				local devs; devs=$(vpn-sync completion devices "$a" 2>/dev/null </dev/null)
 				COMPREPLY=( $(compgen -W "$devs" -- "$cur") ) ;;
-			sub) COMPREPLY=( $(compgen -W "status on off link rotate page push invite invites uninvite notice contact routing bypass" -- "$cur") ) ;;
+			sub) COMPREPLY=( $(compgen -W "status on off link rotate page push invite invites uninvite notice contact routing bypass sites" -- "$cur") ) ;;
 			reality) COMPREPLY=( $(compgen -W "status sites site on off target xhttp --json" -- "$cur") ) ;;
 			addon) COMPREPLY=( $(compgen -W "list install remove custom" -- "$cur") ) ;;
 			service) COMPREPLY=( $(compgen -W "status start stop restart" -- "$cur") ) ;;
@@ -7728,6 +8192,9 @@ _vpn_sync_bash() {
 			guard) COMPREPLY=( $(compgen -W "status on used off" -- "$cur") ) ;;
 			ipv6) COMPREPLY=( $(compgen -W "status on off" -- "$cur") ) ;;
 			privacy) COMPREPLY=( $(compgen -W "status apart dns logs internals off" -- "$cur") ) ;;
+			at-home) COMPREPLY=( $(compgen -W "status setup code lan scan share who off" -- "$cur") ) ;;
+			disguise) COMPREPLY=( $(compgen -W "status stronger standard" -- "$cur") ) ;;
+			two-servers) COMPREPLY=( $(compgen -W "status on off" -- "$cur") ) ;;
 			alerts) COMPREPLY=( $(compgen -W "status set off test watch unwatch heartbeat" -- "$cur") ) ;;
 			esac
 		elif [ "$COMP_CWORD" -eq 4 ]; then
@@ -7740,6 +8207,7 @@ _vpn_sync_bash() {
 				dns) COMPREPLY=( $(compgen -W "quad9 cloudflare mullvad alidns off" -- "$cur") ) ;;
 				logs) COMPREPLY=( $(compgen -W "1 3 7 off" -- "$cur") ) ;;
 				esac ;;
+			at-home) case "${COMP_WORDS[3]}" in setup) COMPREPLY=( $(compgen -W "linux mac router" -- "$cur") ) ;; who) COMPREPLY=( $(compgen -W "none" -- "$cur") ) ;; esac ;;
 			guard) [ "${COMP_WORDS[3]}" != on ] || COMPREPLY=( $(compgen -W "--allowance --counts --used --keep" -- "$cur") ) ;;
 			esac
 		fi ;;
@@ -7764,7 +8232,7 @@ _vpn_sync() {
 	if (( CURRENT == 2 )); then
 		compadd -a servers
 		compadd -- tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report \
-			rekey split addon reality sub service reboot update ssh-port ddns ipv6 privacy alerts backup restore geo aws cloud server \
+			rekey split addon reality sub service reboot update ssh-port ddns ipv6 privacy at-home disguise two-servers alerts backup restore geo aws cloud server \
 			doctor audit guest-cleanup guest-pass overview best idle web completion version help --check --ip --add --remove --no-apps --help --version
 		return
 	fi
@@ -7897,8 +8365,10 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )) && [[ $b == xhttp ]]; then compadd on off
 			elif [[ $b == xhttp && $words[5] == on ]]; then compadd -- --yes; fi ;;
 		sub)
-			if (( CURRENT == 4 )); then compadd on off status link rotate page push invite uninvite invites notice contact routing bypass
-			elif (( CURRENT == 5 )) && [[ $b == (link|rotate|page|push|invite|uninvite) ]]; then _vpn_sync_devices $a
+			if (( CURRENT == 4 )); then compadd on off status link rotate page push invite uninvite invites notice contact routing bypass sites
+			elif (( CURRENT == 5 )) && [[ $b == (link|rotate|page|push|invite|uninvite|sites) ]]; then _vpn_sync_devices $a
+			elif (( CURRENT == 6 )) && [[ $b == sites ]]; then compadd everything but only server
+			elif [[ $b == sites && $words[6] == (but|only) ]]; then compadd cn streaming ai social
 			elif [[ $b == on ]]; then compadd -- --accept-tos --yes
 			elif (( CURRENT == 6 )) && [[ $b == push ]]; then compadd -a servers
 			elif (( CURRENT == 6 )) && [[ $b == invite ]]; then compadd -- --hours --auto --trust
@@ -7939,6 +8409,18 @@ _vpn_sync() {
 			elif [[ $b == apart ]]; then
 				if (( CURRENT == 6 )); then compadd -- --same-person; else compadd on off; fi
 			fi ;;
+		disguise)
+			if (( CURRENT == 4 )); then compadd status stronger standard
+			elif [[ $b == (stronger|standard) ]]; then _vpn_sync_devices $a; fi ;;
+		two-servers)
+			if (( CURRENT == 4 )); then compadd status on off
+			elif (( CURRENT == 5 )) && [[ $b == (on|off) ]]; then _vpn_sync_devices $a
+			elif (( CURRENT == 6 )) && [[ $b == on ]]; then compadd -a servers; fi ;;
+		at-home)
+			if (( CURRENT == 4 )); then compadd status setup code lan scan share who off
+			elif (( CURRENT == 5 )) && [[ $b == setup ]]; then compadd linux mac router
+			elif (( CURRENT == 5 )) && [[ $b == who ]]; then compadd none
+			elif (( CURRENT == 6 )); then case $b in share) compadd on off ;; setup) compadd -- --lan ;; esac; fi ;;
 		alerts)
 			if (( CURRENT == 4 )); then compadd set status test off watch unwatch heartbeat
 			elif (( CURRENT == 5 )) && [[ $b == set ]]; then compadd ntfy telegram webhook
@@ -10385,6 +10867,9 @@ menu_server() {
 	S "Dynamic DNS" "a name that follows its IP, in every profile" 'tui_menu menu_ddns'
 	S "IPv6" "its IPv6 address as a second way in" 'tui_menu menu_ipv6'
 	S "Privacy" "devices kept apart, encrypted DNS, fewer logs" 'tui_menu menu_privacy'
+	S "Disguise" "for networks that block VPNs: which devices use the stronger one" 'tui_menu menu_disguise'
+	S "Two Servers" "in through this one, out through another" 'tui_menu menu_two'
+	S "Reach Home" "files, a printer or a camera at home, through the VPN" 'tui_menu menu_at_home'
 	S "Updates" "restarts, security updates, newer Xray and sing-box" 'tui_menu menu_update'
 	S "Alerts" "messages the server sends by itself" 'tui_menu menu_alerts'
 	S "Backup" "an encrypted file of its VPNs, and a server set up from one" 'tui_menu menu_backup'
@@ -10457,6 +10942,10 @@ menu_device() {
 	E "Open a profile in its app…" "OpenVPN Connect or WireGuard on this Mac takes it in" 'show "$SRV" "$DEV" --import; pick "Which profile?" openvpn wireguard'
 	E "Copy a link or a profile…" "to the clipboard" 'show "$SRV" "$DEV" --copy; maybe VPN "Of which VPN: openvpn, wireguard, reality, hysteria2…? Empty: its link, when it has one"'
 	E "Replace its keys…" "for a lost phone: new keys on every VPN, settings kept" 'rekey "$SRV" "$DEV"; sure "Replace the keys of $DEV? Its profiles, subscription address and setup link stop working until it has the new ones."'
+	E "Which sites use the VPN" "in the Clash apps that follow its subscription" 'sub "$SRV" sites "$DEV"'
+	E "Choose sites…" "all but some, or only some" 'sub "$SRV" sites "$DEV"; pick "Which sites use the VPN?" but only; arg ITEM "Which ones, with commas between: cn (sites in China), streaming, ai, social, or a site like example.com"'
+	E "All sites use the VPN" "" 'sub "$SRV" sites "$DEV" everything'
+	E "Sites as for the whole server" "its own choice is forgotten" 'sub "$SRV" sites "$DEV" server'
 	E "China-direct profiles" "copies that send China's addresses past the VPN" 'split "$SRV" "$DEV"'
 	E "Remove it…" "revokes it on every VPN; then syncs" '--remove "$DEV" "$SRV"; sure "Remove $DEV from $SRV? Its profiles stop working."'
 	H "Subscription"
@@ -10595,6 +11084,32 @@ menu_ipv6() {
 	E "Turn it off" "the VPNs listen on IPv4 only again" 'ipv6 "$SRV" off; sure "The VPNs of $SRV restart once, and its devices reconnect. Without dynamic DNS, OpenVPN profiles lose the IPv6 address: each device needs its new OpenVPN profile once. Go on?"'
 }
 
+menu_disguise() {
+	M_HEAD="VPN Sync › $SRV › Disguise"
+	E "Who uses the stronger one?" "and has connected with it" 'disguise "$SRV" status'
+	E "A device to the stronger one…" "it needs its new profile, and AmneziaVPN 4.8.12.9 or later; the old profile works until then" 'disguise "$SRV" stronger; arg DEVICE "Which device?"'
+	E "A device to the standard one…" "with the profile it had before" 'disguise "$SRV" standard; arg DEVICE "Which device?"'
+}
+menu_two() {
+	M_HEAD="VPN Sync › $SRV › Two Servers"
+	E "Who goes through two servers?" "and whether it works" 'two-servers "$SRV" status'
+	E "A device through two servers…" "this one knows its address, the other one the sites; it needs a new WireGuard profile once" 'two-servers "$SRV" on; arg DEVICE "Which device?"; among OTHER_SERVER "Out through which server?" ${TUI_OTHERS[@]+"${TUI_OTHERS[@]}"}'
+	E "A device through one again…" "the profile that led through both stops working" 'two-servers "$SRV" off; arg DEVICE "Which device?"'
+}
+menu_at_home() {
+	M_HEAD="VPN Sync › $SRV › Reach Home"
+	E "Is home connected?" "what is shared there, and who reaches it" 'at-home "$SRV" status'
+	E "Connect a Raspberry Pi or Linux computer…" "something at home that is always on: a command to run on it once" 'at-home "$SRV" setup linux'
+	E "Connect a router…" "one with WireGuard: settings to load into it" 'at-home "$SRV" setup router --lan; arg NETWORK "The network at home, like 192.168.1.0/24"'
+	E "Use this Mac" "it has to stay at home, logged in and plugged in; it then calls the server by itself" 'at-home "$SRV" setup mac'
+	E "Show the command or settings again" "" 'at-home "$SRV" code'
+	E "Look for things at home" "files, printers, cameras and more" 'at-home "$SRV" scan'
+	E "Share something…" "it gets a name like nas.home" 'at-home "$SRV" share; arg NAME "Its name or address, as the list says"; lit on'
+	E "Stop sharing something…" "" 'at-home "$SRV" share; arg NAME "Its name, as the list says"; lit off'
+	E "Who reaches it…" "a device, or all of a person's" 'at-home "$SRV" who; arg WHO "A device, or @ and a name for all of one person: @Maya. none: nobody"'
+	E "Let nobody in" "what is shared stays as it is, for later" 'at-home "$SRV" who none'
+	E "Forget this home" "its keys too; nothing there can be reached any more" 'at-home "$SRV" off'
+}
 menu_privacy() {
 	M_HEAD="VPN Sync › $SRV › Privacy"
 	E "What is on?" "the four switches, and whether they work" 'privacy "$SRV" status'
@@ -11109,6 +11624,50 @@ tui_zh() {
 	'IPv6') REPLY='IPv6' ;;
 	'Privacy') REPLY='隐私' ;;
 	'devices kept apart, encrypted DNS, fewer logs') REPLY='设备互相隔离、加密 DNS、少留日志' ;;
+	'Disguise') REPLY='伪装' ;;
+	'for networks that block VPNs: which devices use the stronger one') REPLY='用于屏蔽 VPN 的网络：哪些设备使用更强的伪装' ;;
+	'Who uses the stronger one?') REPLY='谁在用更强的伪装？' ;;
+	'and has connected with it') REPLY='以及是否已用它连接过' ;;
+	'A device to the stronger one…') REPLY='让一台设备用更强的伪装…' ;;
+	'it needs its new profile, and AmneziaVPN 4.8.12.9 or later; the old profile works until then') REPLY='需要新的配置文件和 AmneziaVPN 4.8.12.9 或更高版本；在那之前旧配置照常可用' ;;
+	'A device to the standard one…') REPLY='让一台设备用标准伪装…' ;;
+	'with the profile it had before') REPLY='用它之前的配置文件' ;;
+	'Which device?') REPLY='哪台设备？' ;;
+	'Two Servers') REPLY='两台服务器' ;;
+	'in through this one, out through another') REPLY='从这台进，从另一台出' ;;
+	'Who goes through two servers?') REPLY='谁在经过两台服务器？' ;;
+	'and whether it works') REPLY='以及是否正常' ;;
+	'A device through two servers…') REPLY='让一台设备经过两台服务器…' ;;
+	'this one knows its address, the other one the sites; it needs a new WireGuard profile once') REPLY='这台只知道它的地址，另一台只知道网站；需要导入一次新的 WireGuard 配置文件' ;;
+	'Out through which server?') REPLY='从哪台服务器出去？' ;;
+	'A device through one again…') REPLY='让一台设备改回一台服务器…' ;;
+	'the profile that led through both stops working') REPLY='经过两台的那个配置文件会停用' ;;
+	'Reach Home') REPLY='访问家里' ;;
+	'files, a printer or a camera at home, through the VPN') REPLY='通过 VPN 访问家里的文件、打印机或摄像头' ;;
+	'Is home connected?') REPLY='家里连上了吗？' ;;
+	'what is shared there, and who reaches it') REPLY='共享了什么，谁可以访问' ;;
+	'Connect a Raspberry Pi or Linux computer…') REPLY='连接树莓派或 Linux 电脑…' ;;
+	'something at home that is always on: a command to run on it once') REPLY='家里一直开着的设备：在上面运行一次命令' ;;
+	'Connect a router…') REPLY='连接路由器…' ;;
+	'one with WireGuard: settings to load into it') REPLY='支持 WireGuard 的路由器：把设置导入即可' ;;
+	'Use this Mac') REPLY='使用这台 Mac' ;;
+	'it has to stay at home, logged in and plugged in; it then calls the server by itself') REPLY='它需要一直在家、保持登录并接上电源；之后会自动连接服务器' ;;
+	'The network at home, like 192.168.1.0/24') REPLY='家里的网段，例如 192.168.1.0/24' ;;
+	'Show the command or settings again') REPLY='再次显示命令或设置' ;;
+	'Look for things at home') REPLY='查找家里的设备' ;;
+	'files, printers, cameras and more') REPLY='文件、打印机、摄像头等' ;;
+	'Share something…') REPLY='共享一项…' ;;
+	'it gets a name like nas.home') REPLY='它会有一个名称，例如 nas.home' ;;
+	'Its name or address, as the list says') REPLY='列表里的名称或地址' ;;
+	'Stop sharing something…') REPLY='停止共享一项…' ;;
+	'Its name, as the list says') REPLY='列表里的名称' ;;
+	'Who reaches it…') REPLY='谁可以访问…' ;;
+	'a device, or all of a person'\''s') REPLY='一台设备，或某个人的全部设备' ;;
+	'A device, or @ and a name for all of one person: @Maya. none: nobody') REPLY='设备名称；或 @ 加人名，表示某人的全部设备：@Maya。none：没有人' ;;
+	'Let nobody in') REPLY='不让任何人访问' ;;
+	'what is shared stays as it is, for later') REPLY='共享设置保持不变，以后可再用' ;;
+	'Forget this home') REPLY='忘记这个家' ;;
+	'its keys too; nothing there can be reached any more') REPLY='包括密钥；之后无法再访问家里的任何内容' ;;
 	'What is on?') REPLY='开启了哪些？' ;;
 	'the four switches, and whether they work') REPLY='四个开关，以及是否正常' ;;
 	'Keep devices apart') REPLY='隔离设备' ;;
@@ -11265,6 +11824,15 @@ tui_zh() {
 	'opens a localhost-only browser dashboard (127.0.0.1)') REPLY='打开仅本机访问（127.0.0.1）的浏览器管理页面' ;;
 	'Port to listen on. Empty: 8765') REPLY='监听端口，留空为 8765' ;;
 	'Subscription routing…') REPLY='订阅分流模式…' ;;
+	'Which sites use the VPN') REPLY='哪些网站使用 VPN' ;;
+	'in the Clash apps that follow its subscription') REPLY='在使用其订阅的 Clash 类应用中' ;;
+	'Choose sites…') REPLY='选择网站…' ;;
+	'all but some, or only some') REPLY='除部分外全部，或仅部分' ;;
+	'Which sites use the VPN?') REPLY='哪些网站使用 VPN？' ;;
+	'Which ones, with commas between: cn (sites in China), streaming, ai, social, or a site like example.com') REPLY='哪些网站，用逗号分隔：cn（中国网站）、streaming（流媒体）、ai、social（社交），或如 example.com 的网站' ;;
+	'All sites use the VPN') REPLY='所有网站都使用 VPN' ;;
+	'Sites as for the whole server') REPLY='与整台服务器相同' ;;
+	'its own choice is forgotten') REPLY='不再保留它自己的选择' ;;
 	'China direct, global VPN, or streaming & AI only') REPLY='中国直连、全局 VPN，或仅流媒体与 AI' ;;
 	'Routing mode?') REPLY='分流模式？' ;;
 	'Direct bypass domains…') REPLY='直连域名例外…' ;;
@@ -11472,6 +12040,9 @@ case "${1:-}" in
 	ddns) shift; ddns_cmd "$@"; exit ;;
 	ipv6) shift; ipv6_cmd "$@"; exit ;;
 	privacy) shift; privacy_cmd "$@"; exit ;;
+	at-home) shift; home_cmd "$@"; exit ;;
+	disguise) shift; disguise_cmd "$@"; exit ;;
+	two-servers) shift; two_cmd "$@"; exit ;;
 	rekey) shift; rekey_cmd "$@"; exit ;;
 	label|cap|hours) device_cmd "$@"; exit ;;
 	person) shift; person_cmd "$@"; exit ;;

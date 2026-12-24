@@ -347,8 +347,9 @@ struct LostDeviceSheet: View {
         stepText = String(localized: "Revoking old keys…")
         let (rc, out) = await m.cli(["rekey", server, device], label: String(localized: "Revoking & re-issuing \(device)…"))
         guard rc == 0 else {
-            working = false; error = m.toolError(server, out); return
+            working = false; error = ([m.toolError(server, out)] + TwoServers.also(out, server)).joined(separator: "\n"); return
         }
+        let also = TwoServers.also(out, server).joined(separator: " ")
         stepText = String(localized: "Rotating subscription…")
         _ = await m.runCLI(["sub", server, "rotate", device], quiet: true)
         stepText = String(localized: "Creating new setup link…")
@@ -356,6 +357,7 @@ struct LostDeviceSheet: View {
         let (ic, iout) = await m.runCLI(["sub", server, "invite", device, "--hours", String(hours)], quiet: true)
         if ic == 0, let addr = SetupLink.address(in: iout) { newLink = addr }
         await m.reloadAsync()
+        if !also.isEmpty { error = also }
         working = false
         done = true
     }

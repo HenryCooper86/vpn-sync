@@ -1190,8 +1190,8 @@ extension Array where Element == ServerPort {
     /// The VPNs to list: OpenVPN, WireGuard and Reality, then the add-on VPNs found in the ports, then SSH.
     var listed: [String] {
         let builtin = ["openvpn", "wireguard", "reality"]
-        let addons = Set(map(\.vpn)).subtracting(builtin + ["ssh", "ssh2"]).sorted { portLabel($0).localizedStandardCompare(portLabel($1)) == .orderedAscending }
-        return builtin + addons + ["ssh", "ssh2"]
+        let addons = Set(map(\.vpn)).subtracting(builtin + ["home", "relay", "ssh", "ssh2"]).sorted { portLabel($0).localizedStandardCompare(portLabel($1)) == .orderedAscending }
+        return builtin + addons + ["home", "relay", "ssh", "ssh2"]
     }
 }
 

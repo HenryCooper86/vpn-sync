@@ -27,6 +27,8 @@ data class ServerPort(
     val endPort: Int get() = toPort ?: port
     val isRange: Boolean get() = endPort != port
     val portText: String get() = if (isRange) "$port-$endPort" else "$port"
+    /** Home's way in and the other server's: they never answer a stranger, so they aren't probed. */
+    val silent: Boolean get() = vpn == "home" || vpn == "relay"
 
     companion object {
         /** Parses PORT and PORTRANGE TSV lines (as printed by vpn-status / vpn-probe-info). */
@@ -93,6 +95,8 @@ fun portLabel(vpn: String): String = when (vpn) {
     "reality" -> "Reality"
     "ssh" -> "SSH"
     "ssh2" -> tr("SSH's second port")
+    "home" -> tr("Reach Home")
+    "relay" -> tr("Two Servers in a Row")
     else -> AddonNames.get(vpn) ?: vpn
 }
 

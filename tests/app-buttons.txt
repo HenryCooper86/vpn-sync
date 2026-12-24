@@ -68,6 +68,9 @@ Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Subscr
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Subscription Address…;Message…;Show it;choose:for a week;Save	vpn-sync sub Tokyo notice set "The server restarts on Sunday at 4:00. It takes a minute." --days 7
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Subscription Address…;Message…;Remove Message	vpn-sync sub Tokyo notice clear
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Make China-Direct Profiles…;Make Profiles	vpn-sync split Tokyo living-room-tv
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Choose Sites…;Everything;Save	vpn-sync sub Tokyo sites living-room-tv	vpn-sync sub Tokyo sites living-room-tv everything
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Two Servers in a Row…;Send Setup Link	vpn-sync two-servers Tokyo status	vpn-sync two-servers Tokyo on living-room-tv Frankfurt
+Menu after Show QR code for alex-iphone|More for alex-iphone;choose:Two Servers in a Row…;Use One Server…;Use One Server	vpn-sync two-servers Tokyo off alex-iphone
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Device Type > Mac	saves deviceKinds={ "Tokyo/living-room-tv" = mac; }	menus: vpn-sync prefs kind Tokyo living-room-tv mac
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Pin to Top	saves pinned=Tokyo/living-room-tv	menus: vpn-sync prefs pin Tokyo living-room-tv
 
@@ -112,6 +115,8 @@ Settings;General;Lock VPN Sync	saves lockApp=1	only the app: it locks the app's 
 bar:Tools > Check Setup…	vpn-sync doctor
 bar:Tools > Am I Protected?;Check Again	sees Check Again	only the app: it looks at this Mac from inside, and runs no command
 bar:Tools > Privacy & Protection…;Keep fewer logs	vpn-sync privacy Tokyo status	vpn-sync privacy Tokyo logs 1
+bar:Tools > Reach Home…;Look Again	vpn-sync at-home Tokyo status	vpn-sync at-home Tokyo scan
+bar:Tools > Stronger Disguise…;Stronger#3	vpn-sync disguise Tokyo status	vpn-sync disguise Tokyo stronger pixel-8
 bar:Tools > Check	vpn-sync --check Tokyo
 bar:Tools > Check All Servers	vpn-sync --check
 bar:Tools > Command History…	vpn-sync history 200

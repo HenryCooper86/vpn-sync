@@ -382,6 +382,12 @@ X
 	ok "new keys everywhere" "$(cert phone),$([[ "$k" != "$(key phone)" ]] && echo new),$(grep -cF "$w" /etc/wireguard/wg0.conf),$([[ "$l" != "$(cat $P/reality/phone.txt)" ]] && echo new),$(grep -c "$(cut -d/ -f3 <<< "$l" | cut -d@ -f1)" /usr/local/etc/xray/config.json)" RV,new,0,new,0
 	ok "its settings and usage stay" "$([[ "$a" == "$(set_)" ]] && echo same)" same
 	ok "nobody else's keys change" "$([[ "$c" == "$(others)" ]] && echo same)" same
+	# on the stronger disguise, and out through a second server: the first stays, the second is said
+	mkdir -p /etc/vpn-sync/addons/amneziawg /etc/vpn-sync/relay; touch /etc/vpn-sync/addons/amneziawg/config2.json; mv /usr/local/sbin/vpn-addon /run/vpn-addon.x
+	printf '#!/bin/sh\n[ "$1" = strong ] || exec bash /run/vpn-addon.x "$@"\necho "$*" >> /run/strong; printf "STRONG\\t51831\\nDEVICE\\tphone\\tstronger\\t0\\t0\\t0\\n"\n' > /usr/local/sbin/vpn-addon; chmod +x /usr/local/sbin/vpn-addon
+	printf 'Frankfurt\t203.0.113.7\t51820\t51841\n' > /etc/vpn-sync/relay/out.tsv; printf 'phone\tFrankfurt\n' > /etc/vpn-sync/relay/first.tsv
+	vpn-rekey phone > $T 2>&1; ok "new keys: the stronger disguise stays, and it still goes on to the other server" "$?,$(tail -1 /run/strong),$(vpn-relay status | grep ^FIRST | tr '\t' ' ')" "0,strong use phone,FIRST phone Frankfurt"
+	mv /run/vpn-addon.x /usr/local/sbin/vpn-addon; rm -rf /etc/vpn-sync/addons/amneziawg /etc/vpn-sync/relay
 	vpn-usage pause phone >/dev/null; l=$(cat $P/reality/phone.txt); vpn-rekey phone > $T 2>&1; ok "one that's paused" "$?,$(vpn-usage report | grep -c '^PAUSED	phone	manual')" 0,1
 	ok "stays off Reality too" "$(grep -c '"phone"' /usr/local/etc/xray/config.json),$(grep -c '"email": "phone"' /usr/local/etc/xray/vpn-sync-held),$([[ "$l" != "$(cat $P/reality/phone.txt)" ]] && echo new)" 0,1,new
 	vpn-usage resume phone >/dev/null; ok "until it's resumed" "$(grep -c '"phone"' /usr/local/etc/xray/config.json)" 1

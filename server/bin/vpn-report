@@ -79,7 +79,7 @@ STATUS = {OVPN_UNITS[0]: ["/run/openvpn-server/status-server.log", "/var/log/ope
                           "/etc/openvpn/server/openvpn-status.log"],
           OVPN_UNITS[1]: ["/run/openvpn-server/status-server-b.log"]}
 WG_UNIT = "wg-quick@wg0.service"
-PEERS = {"wg": "wireguard", "awg": "amneziawg"}          # where the state of each is -> the VPN
+PEERS = {"wg": "wireguard", "awg": "amneziawg", "awg2": "amneziawg"}          # where the state of each is -> the VPN (awg2: its stronger disguise)
 M_STARTED = "39f53479d3a045ac8e11786248231fbf"
 M_STOPPED = "9d1aaa27d60140bd96365438aad20286"
 M_FAILED = ("be02cf6855d2428ba40df7e9d022f03d", "d9b373ed55a64feb8242e02dbe79a49c")
@@ -246,7 +246,7 @@ class Recorder:
         os.chmod(DIR, 0o700)
         self.now = int(os.environ.get("VPN_REPORT_NOW", time.time()))
         self.s = load_state()
-        for k in ("cursors", "ovpn", "closed", "wg", "awg", "reality", "svc"):
+        for k in ("cursors", "ovpn", "closed", "wg", "awg", "awg2", "reality", "svc"):
             if not isinstance(self.s.get(k), dict):
                 self.s[k] = {}
         self.first = not self.s.get("since")
@@ -426,16 +426,17 @@ class Recorder:
         self.peers("wg", names, [os.environ.get("WG", "wg"), "show", "wg0", "dump"], gap)
 
     def amneziawg(self, gap):
-        try:
-            users = json.loads(read(os.path.join(conf("ADDON_DIR", "/etc/vpn-sync/addons"), "amneziawg", "config.json")) or "{}").get("users", [])
-            names = {u["public"]: u["name"] for u in users}
-        except (AttributeError, KeyError, TypeError, ValueError):
-            return
-        self.peers("awg", names, [os.environ.get("AWG", "awg"), "show", "awg0", "dump"], gap)
+        for kind, f, interface in (("awg", "config.json", "awg0"), ("awg2", "config2.json", "awg1")):
+            text = read(os.path.join(conf("ADDON_DIR", "/etc/vpn-sync/addons"), "amneziawg", f))
+            try:
+                names = {u["public"]: u["name"] for u in json.loads(text or "{}").get("users", [])}
+            except (AttributeError, KeyError, TypeError, ValueError):
+                continue
+            self.peers(kind, names, [os.environ.get("AWG", "awg"), "show", interface, "dump"], gap, gone=kind == "awg2" and not text)
 
-    def peers(self, kind, names, cmd, gap):
+    def peers(self, kind, names, cmd, gap, gone=False):
         vpn, state = PEERS[kind], self.s[kind]
-        if vpn not in self.units:
+        if vpn not in self.units or gone:
             # it was removed
             for name, p in state.items():
                 if p.get("on"):
@@ -588,7 +589,7 @@ class Recorder:
             self.add(at, "reboot", "-", off)
             for k in list(self.s["ovpn"]):
                 self.down(off, k, "server")
-            for kind, vpn in (("wg", "wireguard"), ("awg", "amneziawg"), ("reality", "reality")):
+            for kind, vpn in list(PEERS.items()) + [("reality", "reality")]:
                 for name, p in self.s[kind].items():
                     if p.get("on"):
                         self.peer_down(vpn, name, p, off, "server")
@@ -695,7 +696,7 @@ def cert_names():
 
 
 def device_names(state):
-    names = set(state.get("wg", {})) | set(state.get("awg", {})) | set(state.get("reality", {}))
+    names = set(state.get("wg", {})) | set(state.get("awg", {})) | set(state.get("awg2", {})) | set(state.get("reality", {}))
     idx = os.path.join(conf("OVPN_PKI", "/etc/openvpn/server/easy-rsa/pki"), "index.txt")
     for i, line in enumerate(read(idx).splitlines()):
         if i == 0:
@@ -773,7 +774,7 @@ def open_now(st):
     """(device, vpn, start, network) of every connection that's open."""
     for key, c in st.get("ovpn", {}).items():
         yield key.split("|")[1], "openvpn", c["t"], c["net"]
-    for kind, vpn in (("wg", "wireguard"), ("awg", "amneziawg"), ("reality", "reality")):
+    for kind, vpn in list(PEERS.items()) + [("reality", "reality")]:
         for name, p in st.get(kind, {}).items():
             if p.get("on"):
                 yield name, vpn, p["t"], p["net"]
@@ -930,7 +931,7 @@ def moves(ev, st, now, end):
     for vpn, units in here.items():
         if any(st.get("svc", {}).get(u, "active") != "active" for u in units):
             skip.add(vpn)
-    has = {"wireguard": set(st.get("wg", {})), "amneziawg": set(st.get("awg", {})), "reality": set(st.get("reality", {})),
+    has = {"wireguard": set(st.get("wg", {})), "amneziawg": set(st.get("awg", {})) | set(st.get("awg2", {})), "reality": set(st.get("reality", {})),
            "openvpn": set(m.group(1) for m in (re.match(r"^V\t.*/CN=([A-Za-z0-9_-]{1,15})$", l) for l in read(os.path.join(
                conf("OVPN_PKI", "/etc/openvpn/server/easy-rsa/pki"), "index.txt")).splitlines()) if m)}
     for dev in sorted(set(k[0] for k in sess)):
@@ -1320,7 +1321,7 @@ def main(argv):
             r = Recorder()
             r.s["ovpn"] = {k: v for k, v in r.s["ovpn"].items() if k.split("|")[1] != rest[0]}
             r.s["closed"] = {k: v for k, v in r.s.get("closed", {}).items() if k.split("|")[1] != rest[0]}
-            for kind in ("wg", "awg", "reality"):
+            for kind in ("wg", "awg", "awg2", "reality"):
                 r.s[kind].pop(rest[0], None)
             if not r.first:
                 write(os.path.join(DIR, "state.json"), json.dumps(r.s))

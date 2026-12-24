@@ -193,6 +193,46 @@ Each works on its own, takes a few seconds, and leaves devices connected with th
 A server that is set up with these tools has the first and the last from the start. One that was there before changes only
 when you turn a switch on. `vpn-sync privacy <server> off` turns all four off. A backup has them in it.
 
+### Reach Home
+
+**Reach Home…** (**Tools** on the Mac; **Reach Home** under **Server care** in the other apps; or `vpn-sync at-home
+<server>`) lets your devices open what is at your home while you're away: shared folders, a printer, a camera, a media
+player. Something at home that is always on calls the server, so nothing has to be opened on the home router, and it works
+where the internet provider gives you no address of your own.
+
+- **Set it up** with one of three things that stay at home: a Raspberry Pi or another Linux computer (you get one command
+  to paste there), the Mac you're using (VPN Sync does it, without a password, while you're logged in), or a router that takes WireGuard settings.
+- **Choose what is shared.** The app looks around at home and lists what it finds, each with a switch. Nothing is shared
+  until you turn it on. What is shared gets a name, such as `nas.home`, and an **Open** button where the app knows how.
+- **Choose who gets in:** devices, or all of a person's. Nobody can until you name them. Home can't call the server or
+  your devices.
+- It works over WireGuard, OpenVPN and AmneziaWG. Reality and the add-ons that are programs can't tell the server whose
+  connection it is, so home stays closed to them.
+- The server needs one more UDP port (51822, or the next free one). VPN Sync opens it in the provider's firewall where it
+  can; elsewhere the app says which one.
+- **When a name isn't found:** Android's **Private DNS** and a browser's own "secure DNS" ask somebody else, who doesn't
+  know your `.home` names. Turn them off for that, or use the address the app shows.
+- A [China-direct](#profiles-and-ip-changes) WireGuard profile made before Reach Home was set up doesn't lead home; VPN Sync on the Mac makes
+  it again when it learns of the home, and the device needs the new one.
+- **Turn Off Reach Home…** removes home's keys from the server. What was set up at home then has nothing to call.
+
+### Two servers in a row
+
+**Two Servers in a Row…**, in a device's menu (or `vpn-sync two-servers <server> on DEVICE OTHER_SERVER`), sends a device in
+through one of your servers and out through another. The first server knows the device's address and can't see which sites
+it opens; the second sees the sites and only the first server's address. Sites see the second one.
+
+- It goes over WireGuard. The device needs its new profile or QR code once.
+- The first server passes sealed packets on and has no key to open them. It uses one more UDP port for each second server
+  (51841 and up), which VPN Sync opens in the provider's firewall where it can.
+- Choose a second server in another country: with both in the same one, sites still see that country. The Mac app says so.
+- It costs some speed, as everything travels further, and the data counts on both servers.
+- Pausing a device or giving it a limit works on each server by itself: do it on the second one to stop this connection.
+- The device on the second server is made for this, and removed when you turn it off. One that was there already stays.
+- Removing the device from the first server, or replacing its keys there, does the same on the second one. If that one can't be
+  reached, you're told: its keys there still work until you do it. After a guest pass that ended by itself,
+  `vpn-sync two-servers <server>` shows what's left on the second one, and `off <device>` clears it.
+
 ### Security audit
 
 **Security** (the second tab of **Tools → Privacy & Protection…**, or `vpn-sync audit <server>`) checks SSH password and root logins, fail2ban,
@@ -247,7 +287,7 @@ firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes 
 - **China direct** (**Make China-Direct Profiles…** in a device's menu, or `vpn-sync split`): a WireGuard and
   an OpenVPN profile that send most Chinese addresses (about 90%) past the VPN, from the Mac's country table.
   They're files, too big for a QR code, and a sync keeps them current. With the WireGuard one, other private
-  networks aren't reached through the VPN.
+  networks aren't reached through the VPN, except what you share with [Reach Home](#reach-home).
 - **One address per device:** see [Subscriptions](#subscriptions).
 
 ## Blocked networks
@@ -274,6 +314,12 @@ firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes 
 - **A second SSH port** (**Edit Server…** on the Mac, the server's page on the iPhone): when a network cuts SSH,
   the apps try this port next, and remember which one worked. Off until you turn it on, as it opens another port
   (TCP 8447) to the internet. It takes keys only and runs apart from the server's own SSH, which isn't touched.
+
+- **Stronger Disguise** (**Tools → Stronger Disguise…** on the Mac; **Server care** in the other apps; or `vpn-sync
+  disguise <server>`): for networks that recognise AmneziaWG too. It uses AmneziaWG's version 2, in which the length and the
+  look of every packet vary, and it runs beside the standard one, so you move devices one at a time. A device needs its
+  new profile and AmneziaVPN 4.8.12.9 or later; the profile it has works until it connects with the new one. The app shows
+  which devices have connected with it. It needs the AmneziaWG add-on.
 
 ## Add-ons
 
@@ -355,6 +401,11 @@ without sending anything. Apps that read Clash profiles also get Chinese sites g
   china-direct|global|streaming|status`): **China Direct** (as before), **Global VPN** or **Streaming & AI**.
   Domains that should always go direct are kept with `vpn-sync sub <server> bypass list|add DOMAIN|remove
   DOMAIN|clear`.
+- **Choose Sites…** (in a device's menu, or `vpn-sync sub <server> sites <device>`): which sites use the VPN on that one
+  device: **Everything**, **All but some** (those you choose go direct) or **Only some** (the rest goes direct). Choose
+  groups (sites in China, streaming, AI apps, social media) or type a site; everything under it counts too. It is for
+  the Clash apps that follow the device's subscription, such as Clash Verge, FlClash or Mihomo Party, and takes hold when
+  the app refreshes it. WireGuard and OpenVPN profiles know addresses and not sites: for them there is China direct.
 - **What's left:** a device with a monthly or daily limit, or a last day, tells its app how much data and how
   many days it has left (the `subscription-userinfo` header, which Hiddify, Clash and mihomo apps, v2rayN and
   sing-box based apps show), and its setup page says it too, for example "3.2 GB of 10 GB left this month, last
@@ -759,8 +810,13 @@ vpn-sync ssh-port <server> status | on [port] | off
 vpn-sync ddns <server> status | duckdns <name> | cloudflare <host name> | off    a name that follows the IP
 vpn-sync ipv6 <server> status | on | off     also reachable over the server's IPv6 address
 vpn-sync sub <server> invite <device> [--hours N] | uninvite <device> | invites
+vpn-sync sub <server> sites <device> [everything | but ITEM... | only ITEM... | server]    which sites use the VPN on it
 vpn-sync sub <server> routing china-direct | global | streaming | status
 vpn-sync sub <server> bypass list | add DOMAIN | remove DOMAIN | clear    domains that always go direct
+vpn-sync at-home <server> [status] | setup linux|mac|router [--lan NETWORK] | code | scan | off    things at home, through the VPN
+vpn-sync at-home <server> share NAME|ADDRESS on|off [NEW NAME] | who DEVICE|@PERSON...|none
+vpn-sync disguise <server> [status] | stronger DEVICE... | standard DEVICE...    AmneziaWG's stronger disguise
+vpn-sync two-servers <server> [status] | on DEVICE OTHER_SERVER | off DEVICE...    in through one server, out through another
 vpn-sync ports [server...]                 ports, and each device's port
 vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port> | reality <port>
 vpn-sync ports fallback <server> on | off  OpenVPN's second port
@@ -1012,6 +1068,10 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | A device for a visitor; removing guests by themselves | **Guest Pass…** in the devices' **…** menu; **Tools → Privacy & Protection… → Security** | *device* → A guest pass; *server* → New guest pass…, Guest pass auto-cleanup… | `guest-pass`, `guest`, `guest-cleanup` |
 | The overage guard | **Traffic** → the data allowance card | *server* → Overage guard, Turn the overage guard on… | `vpn-sync guard` |
 | Devices apart, encrypted DNS, fewer logs, the provider's address hidden | **Tools → Privacy & Protection…** | *server* → Privacy | `vpn-sync privacy` |
+| Things at home, through the VPN | **Tools → Reach Home…** | *server* → Reach Home | `vpn-sync at-home` |
+| In through one server, out through another | the device's **…** menu → **Two Servers in a Row…** | *server* → Two Servers | `vpn-sync two-servers` |
+| AmneziaWG's stronger disguise | **Tools → Stronger Disguise…** | *server* → Disguise | `vpn-sync disguise` |
+| Which sites use the VPN on a device | the device's **…** menu → **Choose Sites…** | *server* → Subscriptions | `sub sites` |
 | Security audit, safe hardening | **Tools → Privacy & Protection… → Security** | *server* → Security audit… | `vpn-sync audit`, `audit --harden` |
 | Updates: tools, Xray, sing-box, all at once | Traffic tab → **Upkeep** | *server* → Updates | `vpn-sync update` |
 | Backups, restore | **Settings → Backups** | Backups; *server* → Backup | `backup`, `backups`, `restore` |

@@ -69,7 +69,8 @@ object Prober {
     /** Probes each port (SSH too) of a server at `host`. `ports` as the server reports them. */
     suspend fun run(host: String, ports: List<ServerPort>, keys: ProbeKeys?, timeout: Double = 4.0): ProbeReport = coroutineScope {
         val net = physicalNetwork()
-        val out = ports.filter { it.vpn != "ssh2" && !it.isRange }          // the way in for the apps, and hop ranges, aren't probed
+        // the way in for the apps, hop ranges, and the ports that stay silent aren't probed
+        val out = ports.filter { it.vpn != "ssh2" && !it.isRange && !it.silent }
             .map { p ->
                 async(Dispatchers.IO) { PortProbe(p.vpn, p.proto, p.port, probe(host, p, keys, net, timeout)) }
             }.awaitAll()

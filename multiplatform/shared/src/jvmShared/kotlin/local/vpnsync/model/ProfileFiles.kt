@@ -9,6 +9,8 @@ data class ProfileFile(
     val url: File,
     /** the add-on a Links/<add-on>/… file belongs to */
     val addon: String? = null,
+    /** An AmneziaWG profile for the stronger disguise, which only newer apps can read. */
+    val stronger: Boolean = false,
 ) {
     val id: File get() = url
     val name: String get() = url.name

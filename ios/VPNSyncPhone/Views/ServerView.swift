@@ -36,6 +36,10 @@ struct ServerView: View {
     @State private var careSheet: CareSheet?
     @StateObject private var extras = ServerExtras()
     @StateObject private var care = ServerCare()
+    @StateObject private var reach = HomeCare()
+    @StateObject private var disguise = DisguiseCare()
+    /// (the made-up servers always show it)
+    private var amnezia: Bool { store.demo || live.addons.contains { $0.id == "amneziawg" } }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -46,7 +50,7 @@ struct ServerView: View {
                 servicesRow
                 NetworkAdviceCard(extras: extras) { networks = true }
                 UpkeepCard(server: name, live: live, extras: extras, busy: $busy) { confirm = ServiceAction(server: name, vpn: "reboot", action: "reboot") }
-                ServerCareCard(server: name, care: care, busy: busy != nil) { careSheet = $0 }
+                ServerCareCard(server: name, care: care, reach: reach, disguise: disguise, amnezia: amnezia, busy: busy != nil) { careSheet = $0 }
                 checkCard
                 portsCard
                 allowanceCard
@@ -153,6 +157,8 @@ struct ServerView: View {
             case .alerts: AlertsSheet(server: name, care: care)
             case .ddns: DynamicDNSSheet(server: name, care: care, live: live)
             case .backup: BackupSheet(server: name, care: care)
+            case .disguise: DisguiseSheet(server: name, care: disguise, live: live)
+            case .home: HomeSheet(server: name, care: reach, live: live, alerts: care.alerts?.isOn == true)
             case .guardKeep: GuardSheet(server: name, live: live)
             }
         }
@@ -187,7 +193,8 @@ struct ServerView: View {
         }
         .task { await store.refreshInstance(name) }
         // once it answers, again on another network, and when its stream says something else
-        .task(id: "\(live.link == .live)/\(live.recheck)/\(live.upkeep?.summary ?? "")") { if live.link == .live { await extras.load(name, store); await care.load(name, store) } }
+        .task(id: "\(live.link == .live)/\(live.recheck)/\(live.upkeep?.summary ?? "")") { if live.link == .live { await extras.load(name, store); await care.load(name, store); await reach.load(name, store) } }
+        .task(id: live.link == .live && amnezia) { if live.link == .live && amnezia { await disguise.load(name, store) } }
     }
 
     private func menuAction(_ a: ServerActionsMenu.Action) {
@@ -339,7 +346,7 @@ struct ServerView: View {
 
     /// What the server listens on: the ports its cloud firewall has to allow.
     @ViewBuilder private var portsCard: some View {
-        let vpns = (["openvpn", "wireguard", "reality"] + live.addons.map(\.id) + ["ssh", "ssh2"]).filter { live.ports.text($0) != nil }
+        let vpns = (["openvpn", "wireguard", "reality"] + live.addons.map(\.id) + ["home", "relay", "ssh", "ssh2"]).filter { live.ports.text($0) != nil }
         if !vpns.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Ports", systemImage: "network").font(.subheadline.weight(.semibold))
@@ -755,7 +762,7 @@ struct ServerView: View {
     /// Test hook (DEBUG): -tab traffic|activity, -device NAME, -report YES.
     private func openRequestedTab() {
         #if DEBUG
-        if let x = UserDefaults.standard.string(forKey: "open") {        // -open people|networks|message|sites|audit|alerts|ddns|backup|guardKeep
+        if let x = UserDefaults.standard.string(forKey: "open") {        // -open people|networks|message|sites|audit|alerts|ddns|backup|home|disguise|guardKeep
             Task { try? await Task.sleep(nanoseconds: 2_500_000_000); people = x == "people"; networks = x == "networks"; notice = x == "message"; sites = x == "sites"; careSheet = CareSheet(rawValue: x) }
         }
         if UserDefaults.standard.bool(forKey: "report") { Task { try? await Task.sleep(nanoseconds: 2_500_000_000); reporting = true } }

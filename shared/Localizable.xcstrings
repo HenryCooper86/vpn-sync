@@ -448,6 +448,16 @@
         }
       }
     },
+    "%@ and %lld more": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 及另外 %lld 个"
+          }
+        }
+      }
+    },
     "%@ answered in a way VPN Sync doesn't understand.": {
       "localizations": {
         "zh-Hans": {
@@ -948,6 +958,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 现在没有流量限额了。"
+          }
+        }
+      }
+    },
+    "%@ hasn't answered for a few minutes. Is it on, and online?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已有几分钟没有响应。它开着并且联网吗？"
           }
         }
       }
@@ -2586,6 +2606,16 @@
         }
       }
     },
+    "%@, %@, can be reached": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以访问%@（%@）"
+          }
+        }
+      }
+    },
     "%@, %lld paused": {
       "localizations": {
         "en": {
@@ -3027,6 +3057,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 台设备在线"
+          }
+        }
+      }
+    },
+    "%lld devices. Everyone else sees nothing of your home.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 台设备。其他人完全看不到你家里的东西。"
           }
         }
       }
@@ -3536,6 +3576,16 @@
         }
       }
     },
+    "1 device. Everyone else sees nothing of your home.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 台设备。其他人完全看不到你家里的东西。"
+          }
+        }
+      }
+    },
     "1 device: %@": {
       "localizations": {
         "zh-Hans": {
@@ -3959,6 +4009,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "更快的 TCP 拥塞控制，适合距离远、易丢包的线路：有助于基于 TCP 的 OpenVPN 和 Reality。立即生效。"
+          }
+        }
+      }
+    },
+    "A file for your router": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "给路由器用的文件"
           }
         }
       }
@@ -5400,6 +5460,16 @@
         }
       }
     },
+    "Any small computer that stays on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任何一直开着的小电脑"
+          }
+        }
+      }
+    },
     "Anyone with this address can use the VPN as this device. Send it only to whoever uses the device.": {
       "localizations": {
         "zh-Hans": {
@@ -6116,6 +6186,16 @@
         }
       }
     },
+    "Camera": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "摄像头"
+          }
+        }
+      }
+    },
     "Can be opened for": {
       "localizations": {
         "zh-Hans": {
@@ -6624,6 +6704,16 @@
         }
       }
     },
+    "Choose": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择"
+          }
+        }
+      }
+    },
     "Choose Devices…": {
       "localizations": {
         "zh-Hans": {
@@ -6900,6 +6990,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "将 %@ 的配置文件与桌面上的副本比较，并说明同步会改动什么。不会做任何更改。"
+          }
+        }
+      }
+    },
+    "Computer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑"
           }
         }
       }
@@ -7270,6 +7370,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "拷贝链接"
+          }
+        }
+      }
+    },
+    "Copy Name": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制名称"
           }
         }
       }
@@ -8622,6 +8732,16 @@
         }
       }
     },
+    "Devices reach it by this name with .home after it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备用这个名称加上 .home 来访问它。"
+          }
+        }
+      }
+    },
     "Devices that belong to one person count together: one limit, one last day, and one button to pause them all. A device keeps its own limits too.": {
       "localizations": {
         "zh-Hans": {
@@ -9553,6 +9673,16 @@
         }
       }
     },
+    "Files": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件"
+          }
+        }
+      }
+    },
     "Fill": {
       "localizations": {
         "zh-Hans": {
@@ -9575,6 +9705,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "填充 %1$@%2$lld…%3$@%4$lld"
+          }
+        }
+      }
+    },
+    "Films and music": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "影片和音乐"
           }
         }
       }
@@ -9715,6 +9855,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "用于封锁 SSH 常用端口的网络。"
+          }
+        }
+      }
+    },
+    "Found at home": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在家里找到的"
           }
         }
       }
@@ -9885,6 +10035,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "获取"
+          }
+        }
+      }
+    },
+    "Get the Command": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取命令"
+          }
+        }
+      }
+    },
+    "Get the File": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取文件"
           }
         }
       }
@@ -10220,6 +10390,56 @@
         }
       }
     },
+    "Home calls %@, not the other way round. Your router stays as it is, with no port opened.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "是家里主动连接 %@，而不是反过来。路由器保持原样，不用开放任何端口。"
+          }
+        }
+      }
+    },
+    "Home is connected": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "家里已连接"
+          }
+        }
+      }
+    },
+    "Home isn't connected": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "家里未连接"
+          }
+        }
+      }
+    },
+    "Home isn't connected right now, so nothing could be looked up there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "家里现在没有连接，所以无法查找那里的设备。"
+          }
+        }
+      }
+    },
+    "Home's network": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "家里的网络"
+          }
+        }
+      }
+    },
     "Host key": {
       "localizations": {
         "zh-Hans": {
@@ -10396,6 +10616,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "空闲自动关机会在连续这么多小时没有设备连接、也没有流量后，停止所选服务器以外的服务器；只在这台 Mac 监控期间计时。云服务商仍会对已停止的服务器收费（Lightsail、Hetzner、DigitalOcean、Vultr）。没有静态 IP 的 Lightsail 服务器再次启动时会得到新地址，除非开启了动态 DNS。"
+          }
+        }
+      }
+    },
+    "If it has WireGuard": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果它支持 WireGuard"
+          }
+        }
+      }
+    },
+    "If it stays at home, awake": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果它一直在家且不休眠"
           }
         }
       }
@@ -10672,6 +10912,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "最近 7 天：%@"
+          }
+        }
+      }
+    },
+    "In the router's WireGuard page, import this file. It holds home's key, so don't post it anywhere.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在路由器的 WireGuard 页面导入这个文件。里面有家里的密钥，不要发到任何地方。"
           }
         }
       }
@@ -11193,6 +11443,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "它已将 1 台设备暂停到下个月。"
+          }
+        }
+      }
+    },
+    "It has to stay at home, logged in and plugged in. VPN Sync keeps it awake for this.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它需要一直在家、保持登录并接上电源。VPN Sync 会为此让它不休眠。"
           }
         }
       }
@@ -12625,6 +12885,16 @@
         }
       }
     },
+    "Load these settings into it": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把这些设置导入路由器"
+          }
+        }
+      }
+    },
     "Loading devices…": {
       "localizations": {
         "zh-Hans": {
@@ -13022,6 +13292,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "管理…"
+          }
+        }
+      }
+    },
+    "Many routers can use WireGuard, such as GL.iNet, ASUS and OpenWrt ones. You get a file to import there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "很多路由器支持 WireGuard，例如 GL.iNet、华硕和 OpenWrt。你会得到一个可以导入的文件。"
           }
         }
       }
@@ -13878,6 +14158,16 @@
         }
       }
     },
+    "No home yet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有连接家里"
+          }
+        }
+      }
+    },
     "No key chosen": {
       "localizations": {
         "zh-Hans": {
@@ -14124,6 +14414,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没有人员。先添加一个人，再把设备归给他。"
+          }
+        }
+      }
+    },
+    "Nobody yet. Choose who can.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有人。请选择谁可以访问。"
+          }
+        }
+      }
+    },
+    "Nobody yet: who you chose has no device here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有人：你选择的人在这里没有设备。"
           }
         }
       }
@@ -14418,6 +14728,26 @@
         }
       }
     },
+    "Nothing at home can be reached any more, and %@ forgets its keys. To use it again you set it up again at home.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "家里的东西将无法再访问，%@ 也会删除它的密钥。要再次使用，需要在家里重新设置。"
+          }
+        }
+      }
+    },
+    "Nothing at home is opened to the internet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "家里的任何东西都不会暴露在互联网上。"
+          }
+        }
+      }
+    },
     "Nothing changed: the %@ firewall “%@” guards other servers too.": {
       "localizations": {
         "zh-Hans": {
@@ -14434,6 +14764,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没有统计数据。这里会一天天充实起来。"
+          }
+        }
+      }
+    },
+    "Nothing found yet. Files, printers and cameras show up here when they're on.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有找到。文件、打印机和摄像头开着时会显示在这里。"
           }
         }
       }
@@ -15022,6 +15362,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "一个地址包含这台设备的 Reality、Hysteria2、Shadowsocks 和 TUIC 服务器。在 Shadowrocket、Stash、Hiddify、Streisand 或 V2Box 中添加为订阅后，应用会自动获取新增和更改的服务器。地址中带有这台服务器的 IP，IP 变化后地址也会改变。"
+          }
+        }
+      }
+    },
+    "One command, once": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一条命令，只需一次"
           }
         }
       }
@@ -15963,6 +16313,16 @@
         }
       }
     },
+    "Paste it into the terminal there. It installs WireGuard, and starts by itself after a power cut. It holds home's key, so don't post it anywhere.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴到那台电脑的终端里。它会安装 WireGuard，断电后也会自动启动。里面有家里的密钥，不要发到任何地方。"
+          }
+        }
+      }
+    },
     "Paste the private key, or choose its file. Ed25519, ECDSA and RSA keys work.": {
       "localizations": {
         "zh-Hans": {
@@ -16303,6 +16663,16 @@
         }
       }
     },
+    "Pick something at home that is always on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选一个家里一直开着的设备"
+          }
+        }
+      }
+    },
     "Pick the SSH private key for this server (for Lightsail: the default key .pem you downloaded).": {
       "localizations": {
         "zh-Hans": {
@@ -16479,6 +16849,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "前缀"
+          }
+        }
+      }
+    },
+    "Printer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打印机"
           }
         }
       }
@@ -16867,12 +17247,42 @@
         }
       }
     },
+    "Raspberry Pi or Linux": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "树莓派或 Linux"
+          }
+        }
+      }
+    },
     "Re-check": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "重新检查"
+          }
+        }
+      }
+    },
+    "Reach Home": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访问家里"
+          }
+        }
+      }
+    },
+    "Reach Home…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访问家里…"
           }
         }
       }
@@ -18371,6 +18781,16 @@
         }
       }
     },
+    "Router": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由器"
+          }
+        }
+      }
+    },
     "Routing preset": {
       "localizations": {
         "zh-Hans": {
@@ -18407,6 +18827,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在 %@ 上运行"
+          }
+        }
+      }
+    },
+    "Run this on it once": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在它上面运行一次"
           }
         }
       }
@@ -18804,6 +19234,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存或分享备份…"
+          }
+        }
+      }
+    },
+    "Save the File…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存文件…"
           }
         }
       }
@@ -20276,6 +20716,16 @@
         }
       }
     },
+    "Smart home": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能家居"
+          }
+        }
+      }
+    },
     "Snapshot before installs and port changes": {
       "localizations": {
         "zh-Hans": {
@@ -20312,6 +20762,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "有些网站直接连接"
+          }
+        }
+      }
+    },
+    "Something else at home has that name.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "家里已有别的设备用了这个名称。"
           }
         }
       }
@@ -20488,6 +20948,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "开始心跳"
+          }
+        }
+      }
+    },
+    "Start Over": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新开始"
           }
         }
       }
@@ -21479,6 +21949,16 @@
         }
       }
     },
+    "That isn't a home network. It looks like 192.168.1.0/24.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是家庭网络。正确的格式类似 192.168.1.0/24。"
+          }
+        }
+      }
+    },
     "That isn't enough to set alerts up.": {
       "localizations": {
         "zh-Hans": {
@@ -21705,6 +22185,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法从这台 Mac 的钥匙串中读取 %@ 令牌。请不带它导出，或在设置 → 云服务中重新保存。"
+          }
+        }
+      }
+    },
+    "The .home names don't work right now. %@ starts them again by itself.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ".home 名称暂时不可用。%@ 会自动恢复。"
           }
         }
       }
@@ -22147,6 +22637,16 @@
         }
       }
     },
+    "The computer at home hasn't said what its network is yet. Try again in a minute.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "家里的电脑还没有报告它的网络。请一分钟后再试。"
+          }
+        }
+      }
+    },
     "The connection closed.": {
       "localizations": {
         "zh-Hans": {
@@ -22253,6 +22753,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在 WireGuard 和 OpenVPN 上的最高速度；留空表示不限。Reality 和附加 VPN 不限速。"
+          }
+        }
+      }
+    },
+    "The file couldn't be saved there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法把文件保存到那里。"
           }
         }
       }
@@ -23503,6 +24013,16 @@
         }
       }
     },
+    "This Mac connects your home": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由这台 Mac 连接家里"
+          }
+        }
+      }
+    },
     "This Mac then makes the backups that are due every hour by itself. The first time, macOS may ask whether “security” may read the passphrase: choose Always Allow.": {
       "localizations": {
         "zh-Hans": {
@@ -24081,6 +24601,16 @@
         }
       }
     },
+    "This page goes on by itself as soon as it does.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一旦连上，此页面会自动继续。"
+          }
+        }
+      }
+    },
     "This phone": {
       "localizations": {
         "zh-Hans": {
@@ -24107,6 +24637,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没有读取到此服务器的设备：这里只列出已保留的设备。"
+          }
+        }
+      }
+    },
+    "This server's system can't do it: it has no WireGuard of its own.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台服务器的系统不支持：它没有自带的 WireGuard。"
           }
         }
       }
@@ -24544,6 +25084,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开通知"
+          }
+        }
+      }
+    },
+    "Turn off Reach Home?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要关闭“访问家里”吗？"
           }
         }
       }
@@ -25551,6 +26101,16 @@
         }
       }
     },
+    "Use This Mac": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用这台 Mac"
+          }
+        }
+      }
+    },
     "Use This Name": {
       "localizations": {
         "zh-Hans": {
@@ -26096,6 +26656,16 @@
         }
       }
     },
+    "Waiting for home to connect": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待家里连接"
+          }
+        }
+      }
+    },
     "Waiting for permission to read your Desktop folder.": {
       "localizations": {
         "zh-Hans": {
@@ -26142,6 +26712,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "警告"
+          }
+        }
+      }
+    },
+    "Web page": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网页"
           }
         }
       }
@@ -26322,6 +26902,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在 %@ 中哪台服务器最快"
+          }
+        }
+      }
+    },
+    "Who can reach them": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "谁可以访问"
           }
         }
       }
@@ -26750,6 +27340,16 @@
       }
     },
     "XXXX-XXXX-XXXX-XXXX": {},
+    "You get a command to paste into the terminal of the Raspberry Pi or Linux computer. It does the rest.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你会得到一条命令，粘贴到树莓派或 Linux 电脑的终端里，其余的它会自动完成。"
+          }
+        }
+      }
+    },
     "You're not protected": {
       "localizations": {
         "zh-Hans": {
@@ -26820,6 +27420,26 @@
         }
       }
     },
+    "Your devices": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的设备"
+          }
+        }
+      }
+    },
+    "Your files, printer and cameras, from anywhere": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在任何地方访问你的文件、打印机和摄像头"
+          }
+        }
+      }
+    },
     "Your network": {
       "localizations": {
         "zh-Hans": {
@@ -26836,6 +27456,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "你自己的"
+          }
+        }
+      }
+    },
+    "Your router": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的路由器"
           }
         }
       }
@@ -26992,6 +27622,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "任何带有标签 %@ 的服务器"
+          }
+        }
+      }
+    },
+    "anywhere": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任何地方"
           }
         }
       }
@@ -28042,6 +28682,16 @@
         }
       }
     },
+    "passes it on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "负责转发"
+          }
+        }
+      }
+    },
     "pauses at 100%": {
       "localizations": {
         "zh-Hans": {
@@ -28919,6 +29569,1306 @@
           "stringUnit": {
             "state": "new",
             "value": "↓ %1$@ · ↑ %2$@"
+          }
+        }
+      }
+    },
+    "It calls %@ by itself from now on. If macOS asks whether VPN Sync may find devices on local networks, choose Allow.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从现在起它会自动连接 %@。如果 macOS 询问是否允许 VPN Sync 查找本地网络上的设备，请选择“允许”。"
+          }
+        }
+      }
+    },
+    "Nothing found yet. If macOS was told not to let VPN Sync onto the local network, allow it in System Settings, under Privacy & Security, Local Network.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有找到。如果之前不允许 VPN Sync 访问本地网络，请在“系统设置”的“隐私与安全性”→“本地网络”中允许它。"
+          }
+        }
+      }
+    },
+    "This Mac isn't in a home network now. Connect it to your Wi-Fi or a cable at home.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 Mac 现在不在家庭网络中。请连接家里的 Wi-Fi 或网线。"
+          }
+        }
+      }
+    },
+    "This copy of VPN Sync can't do it. Put VPN Sync in the Applications folder, or install the newest version.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这份 VPN Sync 无法做到。请把 VPN Sync 放入“应用程序”文件夹，或安装最新版本。"
+          }
+        }
+      }
+    },
+    "Connected through %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "经由 %@ 连接"
+          }
+        }
+      }
+    },
+    "Not shared": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未共享"
+          }
+        }
+      }
+    },
+    "Shared": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已共享"
+          }
+        }
+      }
+    },
+    "Stop Sharing": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止共享"
+          }
+        }
+      }
+    },
+    "A Mac": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一台 Mac"
+          }
+        }
+      }
+    },
+    "Set up in VPN Sync on that Mac": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在那台 Mac 的 VPN Sync 里设置"
+          }
+        }
+      }
+    },
+    "Set it up on that Mac": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在那台 Mac 上设置"
+          }
+        }
+      }
+    },
+    "In VPN Sync on the Mac that stays at home, choose Reach Home in the Tools menu.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在一直放在家里的那台 Mac 上打开 VPN Sync，在“工具”菜单中选择“访问家里”。"
+          }
+        }
+      }
+    },
+    "It was started from a Mac. Finish it there, or start over here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置是在一台 Mac 上开始的。请在那台 Mac 上完成，或在这里重新开始。"
+          }
+        }
+      }
+    },
+    "%@ is on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已开机"
+          }
+        }
+      }
+    },
+    "It keeps your home connected. You get an alert if it drops out.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它让你的家保持连接。如果它掉线，你会收到提醒。"
+          }
+        }
+      }
+    },
+    "It keeps your home connected. Turn on Server alerts to hear when it drops out.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它让你的家保持连接。开启“服务器提醒”后，它掉线时你会收到消息。"
+          }
+        }
+      }
+    },
+    "The names work while this iPhone is on the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些名称在此 iPhone 连着 VPN 时可用。"
+          }
+        }
+      }
+    },
+    "Turn Off Reach Home…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭“访问家里”…"
+          }
+        }
+      }
+    },
+    "Open it in Files": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在“文件”中打开"
+          }
+        }
+      }
+    },
+    "In the Files app, tap ⋯, then Connect to Server, and enter %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在“文件”App 中轻点“⋯”，选择“连接服务器”，然后输入 %@。"
+          }
+        }
+      }
+    },
+    "Your router's settings show it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以在路由器的设置里查到。"
+          }
+        }
+      }
+    },
+    "The command": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令"
+          }
+        }
+      }
+    },
+    "The router's settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由器设置"
+          }
+        }
+      }
+    },
+    "Share the File…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享文件…"
+          }
+        }
+      }
+    },
+    "Choose Sites": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择网站"
+          }
+        }
+      }
+    },
+    "Choose Sites…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择网站…"
+          }
+        }
+      }
+    },
+    "Everything": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部"
+          }
+        }
+      }
+    },
+    "All but some": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "除部分外全部"
+          }
+        }
+      }
+    },
+    "Only some": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅部分"
+          }
+        }
+      }
+    },
+    "All sites use the VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有网站都使用 VPN"
+          }
+        }
+      }
+    },
+    "Chosen sites go direct": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选网站直连"
+          }
+        }
+      }
+    },
+    "The rest goes direct": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其余直连"
+          }
+        }
+      }
+    },
+    "Sites in China": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中国网站"
+          }
+        }
+      }
+    },
+    "Streaming": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "流媒体"
+          }
+        }
+      }
+    },
+    "AI apps": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI 应用"
+          }
+        }
+      }
+    },
+    "Social": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "社交"
+          }
+        }
+      }
+    },
+    "Only these use the VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有这些使用 VPN"
+          }
+        }
+      }
+    },
+    "These go direct": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些直连"
+          }
+        }
+      }
+    },
+    "Subscription apps": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅类应用"
+          }
+        }
+      }
+    },
+    "Clash apps follow this by themselves, by site name. Others send everything through %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clash 类应用会按网站名称自动遵循。其他应用的所有流量都经过 %@。"
+          }
+        }
+      }
+    },
+    "WireGuard and OpenVPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WireGuard 和 OpenVPN"
+          }
+        }
+      }
+    },
+    "Can only send China direct, and need a new profile.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只能让中国网站直连，并且需要新的配置文件。"
+          }
+        }
+      }
+    },
+    "Make One…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "制作…"
+          }
+        }
+      }
+    },
+    "Every site sees %@'s address.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有网站看到的都是 %@ 的地址。"
+          }
+        }
+      }
+    },
+    "The direct ones see the device's own address.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直连的网站会看到设备自己的地址。"
+          }
+        }
+      }
+    },
+    "Add a site": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加网站"
+          }
+        }
+      }
+    },
+    "Where does a site go?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "某个网站走哪里？"
+          }
+        }
+      }
+    },
+    "Direct, without the VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直连，不经过 VPN"
+          }
+        }
+      }
+    },
+    "Type a site to see": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入网站查看"
+          }
+        }
+      }
+    },
+    "That isn't a site": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是网站"
+          }
+        }
+      }
+    },
+    "Subscriptions…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅…"
+          }
+        }
+      }
+    },
+    "This works by site name, in the device's subscription. Turn subscriptions on for %@ first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是在设备的订阅中按网站名称实现的。请先为 %@ 开启订阅。"
+          }
+        }
+      }
+    },
+    "The names work while this device is on the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备连着 VPN 时，这些名称可以使用。"
+          }
+        }
+      }
+    },
+    "The names work while this computer is on the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑连着 VPN 时，这些名称可以使用。"
+          }
+        }
+      }
+    },
+    "With Private DNS set to a fixed provider, Android doesn't find the .home names. The address still works: choose Copy Address.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果把“私人 DNS”设为固定的服务商，Android 就找不到 .home 名称。地址仍然可用：请选择“复制地址”。"
+          }
+        }
+      }
+    },
+    "Nothing on this device opens %@, so it was copied.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备上没有应用能打开 %@，已将它复制。"
+          }
+        }
+      }
+    },
+    "If this computer stays at home and on, it can be the one: run the command here, in a terminal.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果这台电脑一直在家并开着，也可以用它：在这里的终端里运行这条命令。"
+          }
+        }
+      }
+    },
+    "Stronger Disguise": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更强的伪装"
+          }
+        }
+      }
+    },
+    "Stronger Disguise…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更强的伪装…"
+          }
+        }
+      }
+    },
+    "AmneziaWG on %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 上的 AmneziaWG"
+          }
+        }
+      }
+    },
+    "Back to the standard one?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换回标准伪装？"
+          }
+        }
+      }
+    },
+    "Use the Standard One": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用标准伪装"
+          }
+        }
+      }
+    },
+    "The profile %@ uses now stops working. It needs the standard one again, from its setup link.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 现在使用的配置文件将失效。它需要通过设置链接重新获取标准配置文件。"
+          }
+        }
+      }
+    },
+    "%lld of %lld devices use the stronger one": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld 台设备中有 %1$lld 台使用更强的伪装"
+          }
+        }
+      }
+    },
+    "Harder for a network to recognise and block.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络更难识别和屏蔽它。"
+          }
+        }
+      }
+    },
+    "The stronger one needs %@ or later on the device, and a new profile.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更强的伪装需要设备装有 %@ 或更高版本，以及新的配置文件。"
+          }
+        }
+      }
+    },
+    "Both run side by side, so nobody is cut off.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两种同时运行，不会有设备断线。"
+          }
+        }
+      }
+    },
+    "Disguise": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伪装"
+          }
+        }
+      }
+    },
+    "Standard": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标准"
+          }
+        }
+      }
+    },
+    "Stronger": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更强"
+          }
+        }
+      }
+    },
+    "Disguise of %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的伪装"
+          }
+        }
+      }
+    },
+    "Send New Profile": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送新配置文件"
+          }
+        }
+      }
+    },
+    "Send New Profiles": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送新配置文件"
+          }
+        }
+      }
+    },
+    "This is part of AmneziaWG, WireGuard that's harder to recognise. Install it on %@ first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是 AmneziaWG（更难识别的 WireGuard）的一部分。请先在 %@ 上安装它。"
+          }
+        }
+      }
+    },
+    "Send the new profile to finish": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送新配置文件即可完成"
+          }
+        }
+      }
+    },
+    "Not connected yet. Its app may be too old.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未连接。它的应用可能版本太旧。"
+          }
+        }
+      }
+    },
+    "Not connected yet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未连接"
+          }
+        }
+      }
+    },
+    "A stronger disguise runs beside it, for the devices you choose.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以同时运行更强的伪装，供你选择的设备使用。"
+          }
+        }
+      }
+    },
+    "Scan with %@ or later": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 %@ 或更高版本扫描"
+          }
+        }
+      }
+    },
+    "In AmneziaVPN tap + and scan the QR code.\nThis code contains the device's private key; don't share it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 AmneziaVPN 中点 +，然后扫描二维码。\n此二维码包含设备的私钥，请勿分享。"
+          }
+        }
+      }
+    },
+    "Which sites use the VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "哪些网站走 VPN"
+          }
+        }
+      }
+    },
+    "Turn them on in VPN Sync on the Mac.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 Mac 上的 VPN Sync 里开启。"
+          }
+        }
+      }
+    },
+    "%@ is closed in the %@ firewall.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 已在 %2$@ 防火墙中关闭。"
+          }
+        }
+      }
+    },
+    "Couldn't close %@ in the %@ firewall: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在 %2$@ 防火墙中关闭 %1$@：%3$@"
+          }
+        }
+      }
+    },
+    "Open %@ in the server's cloud firewall too, if it has one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果服务器有云防火墙，请在其中也打开 %@。"
+          }
+        }
+      }
+    },
+    "The DigitalOcean firewall is left as it is: close %@ in it yourself if you want to.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DigitalOcean 防火墙保持原样：如需关闭 %@，请自行在其中操作。"
+          }
+        }
+      }
+    },
+    "Needs %@ or later": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 %@ 或更高版本"
+          }
+        }
+      }
+    },
+    "Add it in VPN Sync on the Mac.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 Mac 上的 VPN Sync 里添加。"
+          }
+        }
+      }
+    },
+    "Two Servers in a Row": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两台服务器串联"
+          }
+        }
+      }
+    },
+    "Allow Reach Home's UDP port in the server's cloud firewall, if it has one. The Ports card shows which one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果服务器有云防火墙，请在其中放行访问家里所用的 UDP 端口。具体端口见“端口”卡片。"
+          }
+        }
+      }
+    },
+    "Two Servers in a Row…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两台服务器串联…"
+          }
+        }
+      }
+    },
+    "In through": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这台进"
+          }
+        }
+      }
+    },
+    "Out through": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这台出"
+          }
+        }
+      }
+    },
+    "the way in": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入口"
+          }
+        }
+      }
+    },
+    "the way out": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出口"
+          }
+        }
+      }
+    },
+    "Websites": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站"
+          }
+        }
+      }
+    },
+    "see %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看到的是 %@"
+          }
+        }
+      }
+    },
+    "Both servers are in the same country": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两台服务器在同一个国家"
+          }
+        }
+      }
+    },
+    "Create a Server Elsewhere": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在别处创建服务器"
+          }
+        }
+      }
+    },
+    "This needs a second server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这需要第二台服务器"
+          }
+        }
+      }
+    },
+    "One lets the device in, the other lets it out. A server in another country helps most.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一台负责进，另一台负责出。另一台在别的国家时效果最好。"
+          }
+        }
+      }
+    },
+    "%@ knows your address, not the sites": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 知道你的地址，不知道你访问的网站"
+          }
+        }
+      }
+    },
+    "It passes sealed packets on and can't open them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它只转发加密的数据包，自己打不开。"
+          }
+        }
+      }
+    },
+    "%@ knows the sites, not your address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 知道你访问的网站，不知道你的地址"
+          }
+        }
+      }
+    },
+    "All it sees of you is %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它能看到的只有 %@。"
+          }
+        }
+      }
+    },
+    "A little slower": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会慢一点"
+          }
+        }
+      }
+    },
+    "Every page takes the longer way, and the data counts on both servers.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个网页都绕了远路，流量也在两台服务器上各算一次。"
+          }
+        }
+      }
+    },
+    "The device needs this new profile once.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备需要导入一次这个新的配置文件。"
+          }
+        }
+      }
+    },
+    "Use One Server…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改回一台服务器…"
+          }
+        }
+      }
+    },
+    "Use One Server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改回一台服务器"
+          }
+        }
+      }
+    },
+    "Back to one server?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改回一台服务器？"
+          }
+        }
+      }
+    },
+    "The profile that leads through both stops working. The device's other profiles go on as they are.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "经过两台服务器的那个配置文件会停用。设备的其他配置文件照常可用。"
+          }
+        }
+      }
+    },
+    "Set Up Again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新设置"
+          }
+        }
+      }
+    },
+    "%@ doesn't have it any more. Set it up again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 上已经没有这台设备了。请重新设置。"
+          }
+        }
+      }
+    },
+    "%@ has a new address or port. Set it up again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的地址或端口变了。请重新设置。"
+          }
+        }
+      }
+    },
+    "%@ doesn't answer now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 现在没有回应"
+          }
+        }
+      }
+    },
+    "Send the setup link to finish": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送设置链接即可完成"
+          }
+        }
+      }
+    },
+    "Websites still see the same country: %@. A server in another one helps much more.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站看到的仍是同一个国家：%@。换成另一个国家的服务器，效果会好得多。"
+          }
+        }
+      }
+    },
+    "Two Servers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两台服务器"
+          }
+        }
+      }
+    },
+    "In through one, out through the other": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从一台进，从另一台出"
+          }
+        }
+      }
+    },
+    "Knows your address, not the sites": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "知道你的地址，不知道你访问的网站"
+          }
+        }
+      }
+    },
+    "Knows the sites, not your address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "知道你访问的网站，不知道你的地址"
+          }
+        }
+      }
+    },
+    "See %@'s address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看到的是 %@ 的地址"
+          }
+        }
+      }
+    },
+    "On WireGuard": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 WireGuard"
+          }
+        }
+      }
+    },
+    "A little slower, and the data counts on both servers.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会稍慢一些，流量在两台服务器上都计算。"
+          }
+        }
+      }
+    },
+    "%@ isn't in your list of servers.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 不在你的服务器列表中。"
+          }
+        }
+      }
+    },
+    "%@ stays as it is on %@: remove it there later.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 在 %2$@ 上保持原样：请之后在那里移除它。"
+          }
+        }
+      }
+    },
+    "Add the other one in VPN Sync on the Mac.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 Mac 上的 VPN Sync 里添加另一台。"
+          }
+        }
+      }
+    },
+    "%@ also comes out of %@, where its keys still work. Do the same there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 也从 %@ 出去，它的密钥在那里仍然有效。请在那里也做同样的操作。"
+          }
+        }
+      }
+    },
+    "%@ didn't say whether %@ goes on to another server, where its keys would still work.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有说明 %@ 是否还通往另一台服务器，它的密钥在那里会仍然有效。"
           }
         }
       }

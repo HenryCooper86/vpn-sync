@@ -23,10 +23,10 @@ import local.vpnsync.store.refreshAllowance
  *     Demo().use { d -> snapshot("server") { App(d.store) } }
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class Demo(filled: Boolean = true) : AutoCloseable {
+class Demo(filled: Boolean = true, os: String = "test") : AutoCloseable {
     val dispatcher = StandardTestDispatcher()
     val scope = TestScope(dispatcher)
-    val platform = MemoryPlatform().apply { prefs.setBool("lockEnabled", false) }
+    val platform = MemoryPlatform(os = os).apply { prefs.setBool("lockEnabled", false) }
     val start: Instant = Instant.parse("2026-12-07T10:00:00Z")
     val store: Store
     /** Tokyo's upkeep, second SSH port and networks, loaded. */

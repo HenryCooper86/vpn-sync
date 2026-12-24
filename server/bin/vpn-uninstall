@@ -21,7 +21,7 @@ set -euo pipefail
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
 require_root
 
-TOOLS="vpn-add-client vpn-addon vpn-audit vpn-backup vpn-ddns vpn-endpoint-sync vpn-export-profiles vpn-ipv6 vpn-notify vpn-openvpn-fallback vpn-privacy vpn-probe-info vpn-reality vpn-rekey vpn-remove-client vpn-report vpn-service vpn-set-port vpn-ssh-port vpn-status vpn-sub vpn-uninstall vpn-update vpn-usage"
+TOOLS="vpn-add-client vpn-addon vpn-audit vpn-backup vpn-ddns vpn-endpoint-sync vpn-export-profiles vpn-home vpn-ipv6 vpn-notify vpn-openvpn-fallback vpn-privacy vpn-probe-info vpn-reality vpn-rekey vpn-relay vpn-remove-client vpn-report vpn-service vpn-set-port vpn-ssh-port vpn-status vpn-sub vpn-uninstall vpn-update vpn-usage"
 SBIN=/usr/local/sbin SYSD=/etc/systemd/system
 UNITS="vpn-endpoint-sync.service vpn-endpoint-sync.timer vpn-usage.service vpn-usage.timer vpn-upkeep.service vpn-upkeep.timer"
 STATE=/var/lib/vpn-sync USAGE_DIR=/var/lib/vpn-sync/usage ETC=/etc/vpn-sync
@@ -48,6 +48,8 @@ caps_names() { [[ -s "$USAGE_DIR/caps.tsv" ]] && awk -F'\t' '$2 > 0 || $3 > 0 {p
 probe_marks() { local m; for m in $PROBES; do grep -qxF "# $m" "$WG_CONF" 2>/dev/null && echo "$m"; done; return 0; }
 hardening_files() { local f; for f in $HARDENING; do [[ ! -f "$f" ]] || echo "$f"; done; return 0; }
 privacy_here() { [[ -f "$ETC/privacy.conf" || -f "$ETC/privacy.nft" || -e "$SYSD/vpnsync-privacy.service" || -e "$SYSD/vpnsync-dns.service" ]]; }
+relay_here() { [[ -d "$ETC/relay" || -e "$SYSD/vpnsync-relay.service" ]]; }
+home_here() { [[ -d "$ETC/home" || -e "$SYSD/vpnsync-home.service" ]]; }
 ssh2_on() { [[ -d "$SSH2_DIR" || -e "$SYSD/vpnsync-ssh.service" ]]; }
 sub_here() { [[ -d "$SUB_DIR" || -d /var/lib/vpn-sync-sub || -e "$SYSD/vpnsync-sub.service" ]]; }
 reality_name() { have_reality && echo "VLESS + Reality"; return 0; }
@@ -81,6 +83,8 @@ plan() {
 	[[ ! -d "$USAGE_DIR" && ! -d "$STATE" ]] || echo "  its firewall block, counters, limits, last days, hours and report data ($STATE)"
 	if sub_here; then echo "  subscriptions: the file server and its certificate; every subscription address stops working"; fi
 	if privacy_here; then echo "  the privacy switches: devices reach each other again, their DNS goes to the server in their profiles, and logs are kept as long as the system keeps them"; fi
+	if home_here; then echo "  reaching home: what's shared there can't be reached any more (on the home computer: sudo vpnsync-home remove)"; fi
+	if relay_here; then echo "  two servers in a row: no device goes on to another server through this one any more, and those that come in through another one call this one directly"; fi
 	if ssh2_on; then echo "  SSH's second port (TCP $(ssh2_port))"; fi
 	n=$(probe_marks | wc -l)
 	[[ $n -eq 0 ]] || echo "  WireGuard's peer for reachability checks ($n; no device)"
@@ -116,7 +120,7 @@ plan() {
 lib_files() { local k; [[ -d "$LIB_DIR" ]] || return 0; k=$(keep_files); find "$LIB_DIR" -type f | while read -r f; do has_line "$f" "$k" || echo "$f"; done; }
 nothing_here() {
 	[[ -z "$(tools_here)$(units_here)$(lib_files)" && ! -d "$STATE" && ! -d /var/lib/vpn-sync-sub && ! -f /etc/vpn-sync.conf ]] && ! counting \
-		&& [[ -z "$(other_files)$(hardening_files)" && ! -f "$MPTCP_CONF" ]] && ! ssh2_on && ! privacy_here && ! sub_here && [[ -z "$(probe_marks)" && ! -e "$WG_CONF.vpnsync-probe.bak" ]] \
+		&& [[ -z "$(other_files)$(hardening_files)" && ! -f "$MPTCP_CONF" ]] && ! ssh2_on && ! privacy_here && ! home_here && ! sub_here && [[ -z "$(probe_marks)" && ! -e "$WG_CONF.vpnsync-probe.bak" ]] \
 		&& { [[ $addons -eq 0 ]] || [[ -z "$(reality_name)$(addon_names)" ]]; }
 }
 
@@ -171,6 +175,12 @@ if mapfile -t held < <(held_names) && [[ ${#held[@]} -gt 0 ]]; then
 	if [[ -n "$(addon_ids)" && -x "$SBIN/vpn-addon" ]]; then try "devices are back on the add-ons" "$SBIN/vpn-addon" users unsuspend "${held[@]}"; fi
 fi
 
+if home_here; then
+	if [[ -x "$SBIN/vpn-home" ]]; then try "home can't be reached any more" "$SBIN/vpn-home" off; else bad+=("reaching home"); echo "! reaching home: vpn-home is gone; run server install first" >&2; fi
+fi
+if relay_here; then
+	if [[ -x "$SBIN/vpn-relay" ]]; then try "no device goes through two servers here any more" "$SBIN/vpn-relay" off; else bad+=("two servers in a row"); echo "! two servers in a row: vpn-relay is gone; run server install first" >&2; fi
+fi
 if privacy_here; then
 	if [[ -x "$SBIN/vpn-privacy" ]]; then try "the privacy switches are off" "$SBIN/vpn-privacy" off; else bad+=("the privacy switches"); echo "! the privacy switches: vpn-privacy is gone; run server install first" >&2; fi
 fi

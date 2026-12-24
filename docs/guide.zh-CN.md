@@ -83,6 +83,31 @@ Mac 上的**工具 → 我受到保护了吗？**，iPhone 服务器列表顶部
 
 用这个版本的工具设置的新服务器，从一开始就开启第一项和最后一项。原有的服务器只有在你打开开关后才会改变。`vpn-sync privacy <server> off` 关闭全部四项。备份中包含这些设置。
 
+### 访问家里
+
+**访问家里…**（Mac 上在**工具**里；其他应用在**服务器维护**里的**访问家里**；或 `vpn-sync at-home <server>`）让你的设备在外面也能打开家里的东西：共享文件夹、打印机、摄像头、媒体播放器。由家里一台一直开着的设备主动连接服务器，所以不需要在家里的路由器上开放端口；宽带没有公网地址时也能用。
+
+- **设置**时，从三种一直放在家里的设备中选一种：树莓派或其他 Linux 电脑（你会得到一条命令，粘贴到那里运行）、你正在用的这台 Mac（由 VPN Sync 完成，不需要密码，在你登录期间有效），或支持 WireGuard 设置的路由器。
+- **选择共享什么。** 应用会在家里查找，并列出找到的东西，每一项都有一个开关。打开之前，什么都不共享。共享后会得到一个名字，例如 `nas.home`；应用知道怎么打开的，还会有**打开**按钮。
+- **选择谁能访问：** 指定的设备，或某个人的全部设备。在你指定之前，谁都不能访问。家里的设备不能反过来连接服务器或你的设备。
+- 适用于 WireGuard、OpenVPN 和 AmneziaWG。Reality 和以程序形式运行的附加组件无法告诉服务器这是谁的连接，所以不能通过它们访问家里。
+- 服务器需要多开放一个 UDP 端口（51822，或下一个空闲端口）。VPN Sync 会尽可能在服务商的防火墙里放行；不能时，应用会告诉你是哪一个。
+- **找不到名字时：** Android 的“私人 DNS”和浏览器自带的“安全 DNS”会去问别的服务器，它们不认识你的 `.home` 名字。请为此关闭它们，或使用应用显示的地址。
+- 在设置“访问家里”之前生成的[中国直连](#配置文件与-ip-变化) WireGuard 配置文件不能通往家里；Mac 上的 VPN Sync 得知家里的网络后会重新生成，设备需要换用新的。
+- **关闭“访问家里”…** 会从服务器上删除家里的密钥，家里原来设置的设备就再也连不上了。
+
+### 两台服务器串联
+
+设备菜单里的**两台服务器串联…**（或 `vpn-sync two-servers <server> on DEVICE OTHER_SERVER`）让一台设备从你的一台服务器进，从另一台出。第一台服务器知道设备的地址，但看不到它打开了哪些网站；第二台看得到网站，但只看到第一台服务器的地址。网站看到的是第二台。
+
+- 使用 WireGuard。设备需要换一次新的配置文件或二维码。
+- 第一台服务器只转发加密的数据包，没有打开它们的密钥。每台第二服务器要多用一个 UDP 端口（从 51841 开始），VPN Sync 会尽可能在服务商的防火墙里放行。
+- 第二台服务器最好在另一个国家：两台在同一个国家时，网站看到的仍是那个国家。Mac 应用会提醒你。
+- 速度会慢一些，因为数据要走更远的路；流量在两台服务器上都会计算。
+- 暂停设备和限额在每台服务器上各自生效：要停止这条连接，请在第二台上操作。
+- 第二台服务器上的设备是为此创建的，关闭时会删除。原来就有的设备会保留。
+- 在第一台服务器上移除设备或更换它的密钥时，第二台上也会一并处理。如果那台连不上，会告诉你：在你处理之前，它在那里的密钥仍然有效。访客通行证自动到期后，`vpn-sync two-servers <server>` 会显示第二台上还留着什么，`off <device>` 会清除它。
+
 ### 安全审计
 
 **安全**（**工具 → 隐私与防护…** 的第二个标签页，或 `vpn-sync audit <server>`）检查 SSH 的密码登录和 root 登录、fail2ban、自动更新、谁能读取 VPN 密钥和机密、密钥有多旧，以及哪些 TCP 端口对互联网开放。它本身不会改动任何东西。如果 Reality 不在 TCP 443 上、伪装成了苹果的网站，或内核开启了 MPTCP，它也会指出。这里没有任何 VPN 需要 MPTCP：2026 年 12 月公布的一个漏洞（CVE-2026-98432）可能让陌生人经由它在装有旧版 Xray 的服务器上取得 root 权限。
@@ -96,7 +121,7 @@ Mac 上的**工具 → 我受到保护了吗？**，iPhone 服务器列表顶部
 - **新 IP：** 服务器会在开机时以及每 15 分钟自行重写配置文件。Mac 会拉取新副本并修复 OpenVPN Connect。配置了 Lightsail 密钥时，它会自动找到新 IP。
 - **动态 DNS**（Mac 上的**编辑服务器…**，或 `vpn-sync ddns`）：配置文件和链接里用域名代替 IP，域名来自 [DuckDNS](https://www.duckdns.org) 或你自己放在 Cloudflare 上的域名。服务器会在开机时以及每 15 分钟把域名指向它的新 IP，所以 IP 变化后，设备继续使用已有的配置文件，不需要重写任何东西。开启时，服务器先把域名指向自己，等到这台服务器的解析器和一个公共解析器都确认之后，才会让每个配置文件、链接、设置页面和订阅地址都用上这个域名，要么全部，要么都不改。在 IP 变化之前，设备继续使用已有的配置文件，之后每台设备需要一次新的配置文件。**关闭**会把 IP 放回所有地方（每台设备又需要一次配置文件），域名指向哪里就保持原样。令牌保存在服务器上，仅 root 可读。如果移动域名失败，服务器每 15 分钟重试一次，并只提醒你一次。在中国的某些网络上，duckdns.org 的域名不一定能解析；用你自己的域名在那里更可靠。
 - **IPv6**（Mac 上的**编辑服务器…** → IPv6，菜单里的*服务器* → IPv6，或 `vpn-sync ipv6`）：默认关闭。开启时，服务器会找到自己的公网 IPv6 地址，并确认它是服务器自己的全球地址；它的每个 VPN 也会监听 IPv6（OpenVPN 同时监听两种地址；WireGuard、AmneziaWG 和 sing-box 附加组件本来就支持；Xray/Reality 改为监听所有地址），服务器的防火墙会为 IPv6 放行 VPN 端口。在 Lightsail 上，VPN Sync 还会在 Lightsail 单独的 IPv6 防火墙里放行同样的端口，**关闭**时再关上。**没有动态 DNS 时**，OpenVPN 配置文件会多一行 IPv6 地址的 `remote`，在 IPv4 地址之后尝试，每台设备需要换一次新的 OpenVPN 配置文件。WireGuard 配置文件以及 VLESS、Hysteria2、TUIC、Shadowsocks 和 AmneziaWG 的链接只能写一个地址，所以仍用 IPv4。**有动态 DNS 时**，域名会在 IPv4 记录旁多一条 IPv6（AAAA）记录并保持更新，所有配置文件都不用改：域名同时指向两个地址，每个配置文件和链接都可以用任意一个。开启会让 OpenVPN 和 Xray 各重启一次，已连接的设备会重新连接。要么全部完成，要么全部不做：某一步失败时，一切都会恢复原状。**关闭**会撤销所有这些：AAAA 记录被删除，OpenVPN 恢复原来的监听方式，配置文件又只用 IPv4。没有公网 IPv6 地址的服务器无法开启，也照常使用。服务器的 IPv6 地址变化时，它会像处理 IPv4 一样，每 15 分钟自己重写配置文件（或 AAAA 记录）；IPv6 已开启但地址不再一致时，`vpn-sync doctor` 会提示。服务商的防火墙必须放行 VPN 端口的 IPv6；在 Lightsail 上 VPN Sync 会替你放行，其他地方需要你自己放行。
-- **中国直连**（设备菜单中的**生成中国直连配置文件…**，或 `vpn-sync split`）：生成一份 WireGuard 和一份 OpenVPN 配置，让大部分中国地址（约 90%）不经过 VPN，依据 Mac 上的国家数据表。它们是文件，内容太大，无法用二维码；同步时会自动更新。使用其中的 WireGuard 配置时，无法通过 VPN 访问其他私有网络。
+- **中国直连**（设备菜单中的**生成中国直连配置文件…**，或 `vpn-sync split`）：生成一份 WireGuard 和一份 OpenVPN 配置，让大部分中国地址（约 90%）不经过 VPN，依据 Mac 上的国家数据表。它们是文件，内容太大，无法用二维码；同步时会自动更新。使用其中的 WireGuard 配置时，除了用[访问家里](#访问家里)共享的东西，无法通过 VPN 访问其他私有网络。
 - **每台设备一个地址：** 见[订阅](#订阅)。
 
 ## 被封锁的网络
@@ -105,6 +130,8 @@ Mac 上的**工具 → 我受到保护了吗？**，iPhone 服务器列表顶部
 - **VLESS + Reality：** 看起来像在访问普通的 HTTPS 网站，因此很难被封锁。Xray 从官方发布版下载并校验其校验和。可用于 V2Box、Streisand、FoXray 或 Shadowrocket。**更改端口…** 中还可以选择它伪装的网站，以及开启 XHTTP：每台设备的第二个链接，用 HTTP 请求代替一条长连接，适合会切断第一个的网络（TCP 8448）。不是所有应用都支持 XHTTP；Clash 配置中不包含它。**查找更好的网站…**（在网站旁边）会从服务器试连大约二十个大型网站，并按速度从快到慢列出：合适的网站要能用 TLS 1.3、HTTP/2、有效证书和 X25519 密钥交换应答，离服务器机房近的最快。选定一个后 Reality 会重启，每台设备的链接都会改变（订阅会自动跟上）。不再提供苹果的网站：Xray 的作者提醒，伪装成它们的服务器更容易被封锁。在 iPhone、iPad 以及 Android、Windows 和 Linux 应用中，它在服务器的**端口**卡片里的 **Reality 的伪装网站**下。
 - **Reality 应当用 TCP 443**，普通的 HTTPS 网站都在这个端口；用其他端口，服务器更容易被封锁。新服务器会把它装在这里，OpenVPN 则用 UDP 1194。1.12.0 之前设置的服务器保持原样（多半是 OpenVPN 用 TCP 443，Reality 用 8443），因为更改后每台设备都需要新的配置文件。要更改：在**更改端口…** 中先把 OpenVPN 移到 UDP 1194，再把 Reality 移到 443；或运行 `vpn-sync ports set <server> openvpn 1194 udp`，然后 `vpn-sync ports set <server> reality 443`。如果你所在的网络只放行 TCP 443，就让 OpenVPN 留在那里。
 - **SSH 第二端口**（Mac 上的**编辑服务器…**，iPhone 上的服务器页面）：网络切断 SSH 时，应用会改用这个端口，并记住哪个可用。默认关闭，因为它会向互联网多开放一个端口（TCP 8447）。只接受密钥登录，与服务器自己的 SSH 分开运行，不会改动后者。
+
+- **更强的伪装**（Mac 上的**工具 → 更强的伪装…**；其他应用在**服务器维护**里；或 `vpn-sync disguise <server>`）：用于连 AmneziaWG 也能识别的网络。它使用 AmneziaWG 的第 2 版，每个数据包的长度和外观都会变化；它与标准伪装同时运行，所以可以一台一台地切换设备。设备需要新的配置文件，以及 AmneziaVPN 4.8.12.9 或更高版本；在设备用新的配置文件连接之前，原来的仍然有效。应用会显示哪些设备已经用它连接过。需要先安装 AmneziaWG 附加组件。
 
 ## 附加组件
 
@@ -136,6 +163,7 @@ Mac 上的**工具 → 我受到保护了吗？**，iPhone 服务器列表顶部
 - 地址中带有服务器的 IP。使用静态 IP 时保持不变；否则 IP 变化后地址也会改变。开启动态 DNS 后，地址里是域名，并带有该域名的证书，不会再变。开启或关闭动态 DNS 会让每个地址变一次（新证书就位后，旧地址失效）。
 - **一次性设置链接**（Mac 上与地址在一起，iPhone 上在设备页面）：一个包含设备配置文件、二维码和所需应用的页面，支持中英文。在 1 小时到 7 天内可以打开一次，打开后保留 15 分钟。打开需要点按，因此聊天应用的预览不会用掉它。**收回**会使其失效。这个页面会判断它是在什么设备上打开的，并把那个系统的指南放在最前面。在微信、QQ、钉钉、Line、Facebook、Instagram 或 Telegram 里打开时，它会说明：这些应用的浏览器无法把配置文件交给 VPN 应用。设备上装了 Hiddify 的话，**添加到 Hiddify** 一步就能把订阅地址添加进去。各个系统用哪个应用：见[应用页面](https://vpnsync.bionicloud.net/zh/apps/)。
 - **自动连接…**（Mac 上在设备的 **…** 菜单里，其他应用与设置链接在一起）为需要自动开启 VPN 的设备生成这样一个页面：**外出时**（使用移动数据，或连上你没有列出的任何 Wi-Fi 时）、**始终**，或**仅移动数据**。只需三步：安装免费的 WireGuard 应用，下载描述文件，在“设置”里允许（然后打开一次 WireGuard）。适用于 iPhone、iPad 和 Mac；在 Mac 上，以太网算作外出。在 Android 上，页面会说明如何打开“始终开启的 VPN”，它没有信任的 Wi-Fi 列表。Wi-Fi 只按名称识别，别人也可以起同样的名称，所以不要信任“Free WiFi”这类常见名称。要更改时再发一个新链接，新的描述文件会取代旧的。`vpn-sync sub <server> invite DEVICE --auto away|always|mobile [--trust WIFI]...`。
+- **选择网站…**（在设备菜单里，或 `vpn-sync sub <server> sites <device>`）：这一台设备上哪些网站使用 VPN：**全部**、**除部分外全部**（选中的直连）或**仅部分**（其余直连）。可以选择分组（中国网站、流媒体、AI 应用、社交媒体），也可以输入网站，它下面的所有网址都算在内。适用于使用该设备订阅的 Clash 类应用，例如 Clash Verge、FlClash 或 Mihomo Party，应用刷新订阅后生效。WireGuard 和 OpenVPN 配置文件只认地址、不认网站，它们可以使用中国直连。
 - **还剩多少：** 设备有每月或每日限额、或者有最后一天时，会告诉它的应用还剩多少流量和多少天（`subscription-userinfo` 头，Hiddify、Clash 和 mihomo 类应用、v2rayN 以及基于 sing-box 的应用会显示），设置页面上也会写出来，例如“本月还剩 3.2 GB（共 10 GB），最后一天是12月31日”。算的是设备自己的限额，不是它所属人员的；数字最多晚一分钟。
 - **设备自己的页面：** 给设备使用者看的长期页面，支持中英文：是否正在使用、通过哪种 VPN（或者上次是什么时候），为什么被暂停、什么时候恢复，还剩多少，今天和本月用了多少，最近 30 天每天和今天每小时的图表，以及上网时段。上面只有这台设备在这台服务器上的用量，每分钟更新；数字过时的话会写明。设置页面上有它的链接，订阅也会把它告诉应用（`profile-web-page-url` 头，Hiddify 会显示），`vpn-sync sub <server> page DEVICE` 会显示它的地址。它有自己的密钥：只能打开这个页面，不能用 VPN。给设备换新地址（**换一个新地址…**）时，页面地址也会随之更换。**订阅地址…** 里可以**打开**它或**拷贝链接**。
 - **给所有人留言：** Mac 上分流模式旁边的**留言…**，其他应用在服务器的 **…** 菜单里（或 `vpn-sync sub <server> notice set "周日换新地址" --days 7`）会在每台设备的页面和设置页面顶部显示一段留言，最多 500 个字符，直到你移除它，或只显示几天。**在哪里可以找你**（`vpn-sync sub <server> contact ADDRESS`）会在每个页面底部放上联系你的链接：网址或邮箱地址。如果是网址，能显示联系方式的 VPN 应用也会得到它（`support-url` 头）。有页面地址的人都能看到这两项。
@@ -363,8 +391,13 @@ vpn-sync ssh-port <server> status | on [port] | off
 vpn-sync ddns <server> status | duckdns <name> | cloudflare <host name> | off    a name that follows the IP
 vpn-sync ipv6 <server> status | on | off     also reachable over the server's IPv6 address
 vpn-sync sub <server> invite <device> [--hours N] | uninvite <device> | invites
+vpn-sync sub <server> sites <device> [everything | but ITEM... | only ITEM... | server]    which sites use the VPN on it
 vpn-sync sub <server> routing china-direct | global | streaming | status
 vpn-sync sub <server> bypass list | add DOMAIN | remove DOMAIN | clear    domains that always go direct
+vpn-sync at-home <server> [status] | setup linux|mac|router [--lan NETWORK] | code | scan | off    things at home, through the VPN
+vpn-sync at-home <server> share NAME|ADDRESS on|off [NEW NAME] | who DEVICE|@PERSON...|none
+vpn-sync disguise <server> [status] | stronger DEVICE... | standard DEVICE...    AmneziaWG's stronger disguise
+vpn-sync two-servers <server> [status] | on DEVICE OTHER_SERVER | off DEVICE...    in through one server, out through another
 vpn-sync ports [server...]                 ports, and each device's port
 vpn-sync ports set <server> openvpn <port> [tcp|udp] | wireguard <port> | reality <port>
 vpn-sync ports fallback <server> on | off  OpenVPN's second port
@@ -505,6 +538,10 @@ cd vpn-sync
 | 为来访的人创建设备；自动清理访客 | 设备的 **…** 菜单里的**访客通行证…**；**工具 → 隐私与防护… → 安全** | *设备* → 设为访客通行证；*服务器* → 新建访客通行证…、访客通行证自动清理… | `guest-pass`、`guest`、`guest-cleanup` |
 | 超额保护 | **流量** → 流量额度卡片 | *服务器* → 超额保护、开启超额保护… | `vpn-sync guard` |
 | 隔离设备、加密 DNS、少留日志、隐藏服务商的内部地址 | **工具 → 隐私与防护…** | *服务器* → 隐私 | `vpn-sync privacy` |
+| 通过 VPN 访问家里的东西 | **工具 → 访问家里…** | *服务器* → 访问家里 | `vpn-sync at-home` |
+| 从一台服务器进，从另一台出 | 设备的 **…** 菜单 → **两台服务器串联…** | *服务器* → 两台服务器 | `vpn-sync two-servers` |
+| AmneziaWG 更强的伪装 | **工具 → 更强的伪装…** | *服务器* → 伪装 | `vpn-sync disguise` |
+| 设备上哪些网站使用 VPN | 设备的 **…** 菜单 → **选择网站…** | *服务器* → 订阅 | `sub sites` |
 | 安全审计、安全加固 | **工具 → 隐私与防护… → 安全** | *服务器* → 安全检查… | `vpn-sync audit`、`audit --harden` |
 | 更新：服务器工具、Xray、sing-box，或全部一起 | “流量”标签页 → **维护** | *服务器* → 更新 | `vpn-sync update` |
 | 备份与恢复 | **设置 → 备份** | 备份；*服务器* → 备份 | `backup`、`backups`、`restore` |

@@ -35,6 +35,12 @@
 #                                   VPN Sync sends only the ones you say belong to the same person
 #   vpn-sub forget NAME...          drop removed devices: their addresses and setup pages stop working
 #                                   (vpn-remove-client)
+#   vpn-sub sites NAME              which sites use the VPN on that device: SITES <everything|but|only> <device|server>
+#                                   (its own choice, or what goes for the whole server), SITE <@group|site> for each one
+#                                   chosen, SITEGROUP <group> <sites...>. Clash apps follow it by themselves
+#   vpn-sub sites NAME everything | but ITEM... | only ITEM... | server
+#                                   all sites use the VPN; all but these; only these; or as the server has it again.
+#                                   ITEM: a site, with everything under it, or @cn @streaming @ai @social
 #   vpn-sub render | renew          files again | the certificate, when it's due, and the file server as this
 #                                   version has it (timers do both). With the files, what each device has
 #                                   left of its limit and days (vpn-usage collect updates that every minute)
@@ -82,6 +88,8 @@ drop_page() { rm -f "${PAGES:?}/$1.json" "${OPENED:?}/$1"; }     # (the page fir
 page_write() { # page_write NAME HASH SECONDS|keep; 66: the device has nothing to show
 	local n="$1" f a addr="" t items=()
 	f="$WG_DIR/$n.conf"; ! has_line "$f" "$(wg_profiles)" || items+=(wireguard - "$f")
+	# (one that comes in through another server gets that profile alone: every other leads here directly)
+	if [[ -n "$(relay_end "$n")" ]]; then python3 -I "$LIB_DIR/subinvite.py" render "$PAGES/$2.json" "$n" "$(get label)" "$3" ${AUTO:+--auto "$AUTO"} ${items[@]+"${items[@]}"} <<< "${WIFI:+$'\n'$WIFI}"; return; fi
 	f="$OVPN_DIR/$n.ovpn"; ! has_line "$f" "$(ovpn_profiles)" || items+=(openvpn - "$f")
 	f="$LINKS_DIR/amneziawg/$n.conf"; [[ ! -s "$f" ]] || items+=(amneziawg - "$f")
 	f="$REALITY_DIR/$n.txt"; [[ ! -s "$f" ]] || items+=(link "VLESS + Reality" "$f")
@@ -127,6 +135,9 @@ render() {
 		[[ -f "$f" ]] || continue
 		n=${f##*/}; has_line "${n%.txt}" "$all" || rm -f "$f"
 	done
+	for f in "$ST"/sites/*; do
+		[[ ! -f "$f" ]] || has_line "${f##*/}" "$all" || rm -f "$f"
+	done
 	if [[ -f "$ST/tokens.tsv" ]]; then
 		( umask 077; awk -F'\t' 'NR==FNR {ok[$1]=1; next} ($1 in ok)' <(echo "$all") "$ST/tokens.tsv" > "$ST/.t" ); mv "$ST/.t" "$ST/tokens.tsv"
 	fi
@@ -141,6 +152,7 @@ render() {
 		local rmode; rmode=$(cat "$ST/routing" 2>/dev/null || echo china-direct)
 		local rargs=(--mode "$rmode")
 		[[ -s "$ST/direct-domains.txt" ]] && rargs+=(--direct "$ST/direct-domains.txt")
+		[[ -s "$ST/sites/$n" ]] && rargs+=(--sites "$ST/sites/$n")
 		if python3 -I "$LIB_DIR/subrender.py" "${rargs[@]}" "$WWW/www/$h" "${args[@]}" 2>/dev/null; then keep+="$h"$'\n'; fi      # no usable links: no file
 		rm -f "$own"
 	done
@@ -294,7 +306,7 @@ forget)
 	take_lock
 	drop_pages "$@" >/dev/null
 	drop_tokens "$@"
-	for n in "$@"; do rm -f "$ST"/peers/*/"$n.txt"; done
+	for n in "$@"; do rm -f "$ST"/peers/*/"$n.txt" "$ST/sites/$n"; done
 	render ;;
 invite)
 	n="${2:-}" hours=24 auto="" wifi=""
@@ -403,6 +415,22 @@ routing)
 			echo "subscription routing: $mode" ;;
 		*) die "usage: vpn-sub routing china-direct|global|streaming|status" ;;
 	esac ;;
+sites)
+	on || { echo "vpn-sub: subscriptions are off" >&2; exit 66; }
+	n="${2:-}"; [[ "$n" =~ $NAME_RE ]] && has_line "$n" "$(names)" || { echo "vpn-sub: no device named $n here" >&2; exit 66; }
+	case "${3:-}" in
+		"") ;;
+		server) take_lock; rm -f "$ST/sites/$n"; render >/dev/null ;;
+		everything|but|only)
+			take_lock; install -d -m 700 "$ST/sites"
+			new=$(python3 -I "$LIB_DIR/subrender.py" choose "${@:3}" 2>&1) || { echo "vpn-sub: $new" >&2; exit 64; }
+			( umask 077; printf '%s\n' "$new" > "$ST/sites/.new" ); mv "$ST/sites/.new" "$ST/sites/$n"; render >/dev/null ;;
+		*) echo "usage: vpn-sub sites NAME [everything | but ITEM... | only ITEM... | server]" >&2; exit 64 ;;
+	esac
+	sargs=(--mode "$(cat "$ST/routing" 2>/dev/null || echo china-direct)")
+	[[ ! -s "$ST/direct-domains.txt" ]] || sargs+=(--direct "$ST/direct-domains.txt")
+	[[ ! -s "$ST/sites/$n" ]] || sargs+=(--sites "$ST/sites/$n")
+	python3 -I "$LIB_DIR/subrender.py" sites "${sargs[@]}" ;;
 bypass)
 	on || die "subscriptions are off"
 	op="${2:-list}"

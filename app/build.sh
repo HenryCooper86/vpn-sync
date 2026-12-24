@@ -29,7 +29,7 @@ if [ "${sdk%%.*}" -lt 26 ]; then
 	echo "building the app needs Xcode 26 or later, or its Command Line Tools; the ones here build for macOS $sdk. Update them in Software Update or the App Store." >&2
 	echo "(the vpn-sync command works without the app: ./install-mac.sh --no-app)" >&2; exit 1
 fi
-APP="build/VPN Sync.app"
+APP="build/VPN Sync.app"; helper=""
 rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build
 
@@ -47,6 +47,18 @@ done
 lipo -create build/VPNSync-arm64 build/VPNSync-x86_64 -output "$APP/Contents/MacOS/VPNSync"
 rm build/VPNSync-arm64 build/VPNSync-x86_64
 cp Info.plist "$APP/Contents/Info.plist"
+# "Use This Mac" (Reach Home): the program that calls the server from home, in Go
+if command -v go >/dev/null 2>&1; then
+	mkdir -p "$APP/Contents/Helpers"
+	for arch in arm64 amd64; do
+		( cd ../homegate && CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "$OLDPWD/build/home-$arch" . )
+	done
+	lipo -create build/home-arm64 build/home-amd64 -output "$APP/Contents/Helpers/vpn-sync-home"
+	rm build/home-arm64 build/home-amd64
+	helper="$APP/Contents/Helpers/vpn-sync-home"
+else
+	echo "warning: go not found (https://go.dev); building without Use This Mac in Reach Home"
+fi
 # translations: one catalog for both apps (shared/Localizable.xcstrings) -> zh-Hans.lproj etc.
 if xcrun --find xcstringstool >/dev/null 2>&1; then
 	xcrun xcstringstool compile ../shared/Localizable.xcstrings --output-directory "$APP/Contents/Resources"
@@ -81,9 +93,11 @@ if [ -z "$SIGN_ID" ]; then
 		| awk '/"(Apple Development|Developer ID Application):/ {print $2; exit}')
 fi
 if [ -n "$SIGN_ID" ]; then
+	[ -z "$helper" ] || codesign --force --sign "$SIGN_ID" --timestamp=none --identifier local.vpn-sync.home "$helper"
 	codesign --force --sign "$SIGN_ID" --timestamp=none "$APP"
 	echo "signed with: $(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=//p' | head -1)"
 else
+	[ -z "$helper" ] || codesign --force --sign - --identifier local.vpn-sync.home "$helper"
 	codesign --force --sign - "$APP"
 	echo "warning: no signing certificate found; signed ad hoc (macOS will re-ask permissions after each rebuild)"
 fi

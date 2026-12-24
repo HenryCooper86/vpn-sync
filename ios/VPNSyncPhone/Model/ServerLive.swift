@@ -306,7 +306,7 @@ final class ServerLive: ObservableObject, Identifiable {
             if probeKeys == nil { probeKeys = (try? await store.tool(name, "/usr/local/sbin/vpn-probe-info iphone", timeout: 30)).map(ProbeKeys.init(text:)) }
             guard let host = await reachHost() else { return }
             var list = ports.isEmpty ? Self.cachedPorts(name, in: prefs) : ports
-            list.removeAll { $0.vpn == "ssh2" || ($0.vpn == "ssh" && store.server(name)?.jump != nil) }
+            list.removeAll { $0.isQuiet || ($0.vpn == "ssh" && store.server(name)?.jump != nil) }
             guard !list.isEmpty, !store.locked else { return }
             r = await Prober.run(host: host, ports: list, keys: probeKeys)
         } while from != network
@@ -460,8 +460,10 @@ final class ServerLive: ObservableObject, Identifiable {
         }
         await refreshDevices()
         await refreshUsage()
-        store.show(failure ?? (names.count == 1 ? String(localized: "Removed \(names[0]). Sync on the Mac to update its Desktop folder.")
-                                                : String(localized: "Removed \(names.count) devices.")))
+        let also = await store.alsoThere(name, names, rekey: false)          // (whichever way it went: some may be gone)
+        let done = failure ?? (names.count == 1 ? String(localized: "Removed \(names[0]). Sync on the Mac to update its Desktop folder.")
+                                                : String(localized: "Removed \(names.count) devices."))
+        store.show([done, also].compactMap { $0 }.joined(separator: " "))
         return failure == nil
     }
 

@@ -332,6 +332,8 @@ object FirewallPlan {
             "wireguard" -> "WireGuard"
             "reality" -> "Reality"
             "ssh2" -> "second SSH port"
+            "home" -> "Reach Home"
+            "relay" -> "Two Servers in a Row"
             else -> AddonNames.get(vpn) ?: vpn
         }
         return "VPN Sync: $name"

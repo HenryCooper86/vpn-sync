@@ -38,7 +38,7 @@ FW_UNIT=vpnsync-privacy.service DNS_UNIT=vpnsync-dns.service SYSD=/etc/systemd/s
 DNS_CONF=/etc/unbound/vpnsync.conf
 JOURNAL=/etc/systemd/journald.conf.d/60-vpn-sync-privacy.conf
 RSYSLOG=/etc/rsyslog.d/10-vpn-sync-privacy.conf
-export WG_CONF AWG_CONF="$ADDON_DIR/amneziawg/awg0.conf" OVPN_CONF="$OVPN_SERVER_CONF" OVPN_CONF2="$OVPN_FALLBACK_CONF" PEOPLE=/var/lib/vpn-sync/usage/people.tsv
+export WG_CONF AWG_CONF="$ADDON_DIR/amneziawg/awg0.conf" AWG_CONF2="$ADDON_DIR/amneziawg/awg1.conf" OVPN_CONF="$OVPN_SERVER_CONF" OVPN_CONF2="$OVPN_FALLBACK_CONF" PEOPLE=/var/lib/vpn-sync/usage/people.tsv
 die() { echo "vpn-privacy: $1" >&2; exit "${2:-1}"; }
 usage() { show_usage >&2; exit 64; }
 py() { python3 -I "$LIB_DIR/privacy.py" "$@"; }
@@ -128,25 +128,6 @@ programs() {
 	[[ -f "$XRAY_CONF" ]]
 }
 
-# ---- packages, only when a switch needs one
-pkg() { # pkg COMMAND PACKAGE
-	command -v "$1" >/dev/null && return 0
-	pkg_install "$2" 2>/dev/null && command -v "$1" >/dev/null && return 0
-	if command -v apt-get >/dev/null; then apt-get update -qq >/dev/null 2>&1 9>&- || true; fi
-	pkg_install "$2" && command -v "$1" >/dev/null
-}
-need_unbound() {
-	command -v unbound >/dev/null && return 0
-	# (the package starts a resolver of its own at once, which could take over this server's DNS: held back while it's
-	# installed, and off after that. Ours has its own unit and settings)
-	local rc=0
-	systemctl mask unbound.service unbound-resolvconf.service >/dev/null 2>&1 || true
-	pkg unbound unbound || rc=$?
-	systemctl unmask unbound.service unbound-resolvconf.service >/dev/null 2>&1 || true
-	systemctl disable unbound.service unbound-resolvconf.service >/dev/null 2>&1 || true
-	return $rc
-}
-
 # ---- the resolver
 unit_put() { # unit_put NAME TEXT: written when it isn't that already; says so
 	[[ "$(cat "$SYSD/$1" 2>/dev/null)" != "$2" ]] || return 0
@@ -228,7 +209,7 @@ fw_up() { # the table as it should be, now and from the next start on
 	unit_put "$FW_UNIT" "[Unit]
 Description=VPN Sync: devices kept apart, and the provider's address blocked
 After=nftables.service
-Before=network.target wg-quick@wg0.service openvpn-server@server.service openvpn-server@server-b.service vpnsync-amneziawg.service
+Before=network.target wg-quick@wg0.service openvpn-server@server.service openvpn-server@server-b.service vpnsync-amneziawg.service vpnsync-amneziawg2.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
@@ -318,6 +299,8 @@ change() { # change KEY=VALUE...: all of them, or everything as it was
 	fi
 	[[ -z "$why" ]] || printf '%s\n' "$why" >&2
 	save
+	# (the resolver for what's shared at home asks this one for every other name, or not any more)
+	[[ ! -f /etc/vpn-sync/home/conf || ! -x "$SBIN/vpn-home" ]] || "$SBIN/vpn-home" sync >/dev/null 2>&1 || true
 }
 put_back() {
 	apart=off same=on dns=off provider=quad9 logs=off days=1 internals=off

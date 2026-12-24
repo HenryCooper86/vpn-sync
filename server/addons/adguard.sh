@@ -26,7 +26,7 @@ for p in sys.argv[3:]:
     for m in re.finditer(r"(?m)^\s*server\s+([0-9.]+)\s+([0-9.]+)", t):
         try: print(ipaddress.IPv4Network((m.group(1), m.group(2)), strict=False))
         except ValueError: pass
-' "$WG_CONF" "$ADDON_DIR/amneziawg/awg0.conf" "$OVPN_SERVER_CONF" "$OVPN_FALLBACK_CONF" 2>/dev/null || true
+' "$WG_CONF" "$ADDON_DIR/amneziawg/awg0.conf" "$ADDON_DIR/amneziawg/awg1.conf" "$OVPN_SERVER_CONF" "$OVPN_FALLBACK_CONF" 2>/dev/null || true
 }
 
 panel() { local p; p=$(cat "$STATE/web-port" 2>/dev/null || echo 80); [[ $p == 80 ]] && echo "http://$(vpn_ip)" || echo "http://$(vpn_ip):$p"; }

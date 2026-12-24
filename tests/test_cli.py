@@ -1307,6 +1307,124 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
             rc, out = self.run_cli("sub", "tokyo", "bypass", *args); self.assertEqual(rc, 0, out); self.assertNotIn("not found", out)
             self.assertEqual(json.loads(self.log("ssh")[-1])[2].split("/")[-1], "vpn-sub bypass " + sent)
 
+    def test_stronger_disguise(self):
+        self.server("tokyo"); now = int(time.time())
+        off = "STRONG\toff\nDEVICE\tphone\tstandard\t%d\t0\t0\nDEVICE\ttv\tstandard\t0\t0\t0\n" % (now - 7300)
+        on = "STRONG\t51831\nDEVICE\tphone\tstronger\t%d\t0\t%d\nDEVICE\ttv\tstandard\t%d\t0\t0\n" % (now - 7300, now - 60, now - 20)
+        ssh = lambda before, *more: self.ssh([["grep -q", 0, ""], ["vpn-addon strong status", 0, before]] + list(more))
+        ssh(off); rc, out = self.run_cli("disguise", "tokyo"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(off), out)
+        for w in ("0 of 2 devices use the stronger disguise", "phone: standard, last seen 2 h ago", "tv: standard, not connected yet"): self.assertIn(w, out)
+        self.assertNotIn("AmneziaVPN", out)
+        ssh(off, ["vpn-addon strong use", 0, on]); rc, out = self.run_cli("disguise", "tokyo", "stronger", "phone"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(on), out)
+        self.assertTrue(any(json.loads(l)[-1].endswith("vpn-addon strong use phone") for l in self.log("ssh")))
+        for w in ("1 of 2 devices", "phone: stronger, send its new profile to finish; the old one works until then", "tv: standard, connected", "AmneziaVPN 4.8.12.9"): self.assertIn(w, out)
+        self.assertIn("UDP 51831", out)          # (a provider without an API: which port to allow)
+        ssh(on, ["vpn-addon strong not", 0, off]); rc, out = self.run_cli("disguise", "tokyo", "standard", "phone", "tv"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(off), out)
+        ssh(on.replace("\t0\t%d\n" % (now - 60), "\t0\t%d\n" % (now - 90000))); self.assertIn("its app may be too old", self.run_cli("disguise", "tokyo")[1])
+        ssh(on.replace("\t0\t%d\n" % (now - 60), "\t%d\t%d\n" % (now - 5, now - 90000))); self.assertIn("phone: stronger, connected", self.run_cli("disguise", "tokyo")[1])
+        ssh(off, ["vpn-addon strong use", 1, "this server's AmneziaWG doesn't take the stronger disguise; it may be too old\nvpn-addon: AmneziaWG's stronger disguise is as it was\n"])
+        rc, out = self.run_cli("disguise", "tokyo", "stronger", "phone"); self.assertEqual(rc, 1); self.assertIn("  server: this server's AmneziaWG doesn't take", out); self.assertIn("the disguise on tokyo wasn't changed", out)
+        self.ssh([["grep -q", 0, ""], ["vpn-addon strong status", 66, ""]]); self.assertIn("AmneziaWG isn't installed on tokyo (vpn-sync addon tokyo install amneziawg)", self.run_cli("disguise", "tokyo")[1])
+        self.ssh([["grep -q", 1, ""]]); self.assertIn("server tools are too old", self.run_cli("disguise", "tokyo")[1])
+        self.put(self.fake + "/ssh.log", "")
+        for bad in ((), ("tokyo", "stronger"), ("tokyo", "maybe", "phone"), ("tokyo", "status", "phone"), ("tokyo", "stronger", "a b"), ("tokyo", "stronger", "x;id")): self.assertNotEqual(self.run_cli("disguise", *bad)[0], 0, bad)
+        self.assertEqual(self.log("ssh"), [])
+
+    def test_two_servers_in_a_row(self):
+        self.server("tokyo"); self.server("osaka"); now = int(time.time())
+        none, one = "", "RELAY\t51841\t203.0.113.7\t51820\tosaka\nFIRST\tphone\tosaka\n"
+        there = lambda t: "SECOND\tphone\ttokyo\t203.0.113.1\t51841\t1\t%d\n" % t
+        def ssh(before, *more): self.ssh([["test -x", 0, ""]] + list(more) + [["vpn-relay where", 0, "WHERE\t203.0.113.7\t51820\n"], ["vpn-relay status", 0, before]])
+        ran = lambda: [json.loads(l)[-1].split("sbin/")[-1] for l in self.log("ssh") if "vpn-relay " in l]
+        ssh(none); rc, out = self.run_cli("two-servers", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("no device goes through two servers", out)
+        # on: the way out says where it is, the way in passes on to it, then the device is made there
+        self.put(self.fake + "/ssh.log", "")
+        ssh(there(0), ["vpn-relay pass", 0, "PASS\t51841\t203.0.113.1\n" + one], ["vpn-relay via", 0, there(0)])
+        rc, out = self.run_cli("two-servers", "tokyo", "on", "phone", "osaka"); self.assertEqual(rc, 0, out)
+        self.assertEqual(ran()[:4], ["vpn-relay status", "vpn-relay where", "vpn-relay pass phone osaka 203.0.113.7 51820", "vpn-relay via phone tokyo 203.0.113.1 51841"])
+        self.assertIn("UDP 51841", out)          # (a provider without an API: which port to allow)
+        self.assertIn("phone: in through tokyo, out through osaka: not connected yet: it needs its new WireGuard profile", out); self.assertIn("TWO\tphone\tosaka\tok\t0\n", out); self.assertIn(one, out)
+        # the way out can't: the way in lets go again, and says so
+        self.put(self.fake + "/ssh.log", "")
+        ssh(none, ["vpn-relay pass", 0, "PASS\t51841\t203.0.113.1\n" + one], ["vpn-relay via", 65, "vpn-relay: phone is here without WireGuard, which the way out needs\n"], ["vpn-relay unpass", 0, ""])
+        rc, out = self.run_cli("two-servers", "tokyo", "on", "phone", "osaka"); self.assertEqual(rc, 1); self.assertIn("  server: phone is here without WireGuard", out); self.assertIn("osaka wasn't changed", out)
+        self.assertEqual(ran()[-1], "vpn-relay unpass phone")
+        ssh(none); self.ssh([["test -x", 0, ""], ["vpn-relay where", 65, "vpn-relay: there's no WireGuard here, which the way out needs\n"], ["vpn-relay status", 0, ""]])
+        rc, out = self.run_cli("two-servers", "tokyo", "on", "phone", "osaka"); self.assertEqual(rc, 1); self.assertIn("osaka can't be the way out; nothing changed", out)
+        # what became of one: there, moved, gone, not known
+        for said, words, line in ((there(now - 20), "connected", "ok\t%d" % (now - 20)), (there(now - 7300), "last seen 2 h ago", "ok\t%d" % (now - 7300)), ("", "osaka doesn't have it any more", "gone\t0")):
+            ssh(one + said); rc, out = self.run_cli("two-servers", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn(words, out); self.assertIn("TWO\tphone\tosaka\t%s\n" % line, out)
+        self.ssh([["test -x", 0, ""], ["vpn-relay where", 0, "WHERE\t203.0.113.99\t51820\n"], ["vpn-relay status", 0, one + there(now)]]); rc, out = self.run_cli("two-servers", "tokyo", "status"); self.assertIn("osaka has another address or port now", out); self.assertIn("TWO\tphone\tosaka\tmoved", out)
+        self.ssh([["test -x", 0, ""], ["vpn-relay where", 255, ""], ["vpn-relay status", 0, one]]); rc, out = self.run_cli("two-servers", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("TWO\tphone\tosaka\tunknown\t0", out)
+        ssh(there(now)); self.assertIn("phone: in through tokyo, out through osaka", self.run_cli("two-servers", "osaka")[1])
+        # what one server says never becomes a command on the other
+        for bad in ("51820; id", "$(id)", "", "x"):
+            self.put(self.fake + "/ssh.log", ""); self.ssh([["test -x", 0, ""], ["vpn-relay where", 0, "WHERE\t203.0.113.7\t%s\n" % bad], ["vpn-relay status", 0, ""]])
+            rc, out = self.run_cli("two-servers", "tokyo", "on", "phone", "osaka"); self.assertEqual(rc, 1, bad); self.assertFalse([x for x in ran() if "pass" in x], bad)
+            ssh(none, ["vpn-relay pass", 0, "PASS\t%s\t203.0.113.1\n" % bad], ["vpn-relay via", 0, there(0)]); self.put(self.fake + "/ssh.log", "")
+            rc, out = self.run_cli("two-servers", "tokyo", "on", "phone", "osaka"); self.assertEqual(rc, 1, bad); self.assertFalse([x for x in ran() if " via " in x], bad)
+        # by its name here, whatever it's called on the server
+        self.put(self.conf + "/osaka.last-ip", "203.0.113.7\n"); ssh(one.replace("osaka", "Main")); self.assertIn("out through osaka", self.run_cli("two-servers", "tokyo")[1])
+        # removed, or new keys: the same on the server it comes out of. The way in says which one that is, whatever became of the answer
+        left = "LEFT\tphone\tMain\t203.0.113.7\n"; sync = ["vpn-endpoint-sync", 0, "ENDPOINT=203.0.113.1\n"]
+        def after(args, *rules):
+            self.put(self.conf + "/osaka.last-ip", "203.0.113.7\n")          # (the sync after it reads the stand-in's one address)
+            self.put(self.fake + "/ssh.log", ""); self.ssh([["test -x", 0, ""]] + list(rules) + [["vpn-relay settled", 0, ""], sync])
+            return self.run_cli(*args)
+        remove = ("--remove", "phone", "tokyo"); rekey = ("rekey", "tokyo", "phone"); gone = ["vpn-remove-client", 0, "REMOVED=phone\n"]
+        rc, out = after(remove, gone, ["vpn-relay status", 0, left], ["vpn-relay unvia", 0, ""]); self.assertIn("doesn't come out of osaka any more", out); self.assertIn("vpn-relay settled phone", ran())
+        rc, out = after(rekey, ["vpn-rekey phone", 0, "REKEYED=phone\n"], ["vpn-relay status", 0, one.replace("osaka", "Main")]); self.assertIn("new keys on osaka too", out)
+        # it can't be done there, or it was there for itself: said, with what to run, and the way in keeps it
+        for rule in (["vpn-relay unvia", 70, ""], ["vpn-relay unvia", 0, "HERE\tphone\n"]):
+            rc, out = after(remove, gone, ["vpn-relay status", 0, left], rule); self.assertIn("still work: vpn-sync --remove phone osaka", out); self.assertIn("ALSO\tphone\tosaka\n", out)
+            self.assertNotIn("any more either", out); self.assertNotIn("vpn-relay settled phone", ran())
+        # a removal that failed half way, and new keys that did: the same
+        self.assertIn("doesn't come out of osaka", after(remove, ["vpn-remove-client", 70, ""], ["vpn-relay status", 0, left], ["vpn-relay unvia", 0, ""])[1])
+        self.assertIn("ALSO\tphone\tosaka\n", after(rekey, ["vpn-rekey phone", 70, "phone has new keys, but not everything went right\n"], ["vpn-relay status", 0, one.replace("osaka", "Main")])[1])
+        self.assertNotIn("ALSO", after(rekey, ["vpn-rekey phone", 66, ""], ["vpn-relay status", 0, one])[1])          # (nothing was changed)
+        # the way in doesn't answer any more: not taken for a no
+        self.assertIn("ALSO\tphone\t\n", after(remove, ["vpn-remove-client", 255, ""], ["vpn-relay status", 255, ""])[1])
+        # one that was left behind: seen in the list, and dealt with by off, and before a new one of that name goes the same way
+        ssh(left); self.assertIn("phone was removed from tokyo, but may still get in to osaka: vpn-sync two-servers tokyo off phone", self.run_cli("two-servers", "tokyo")[1])
+        for args in (("off", "phone"), ("on", "phone", "osaka")):
+            self.put(self.conf + "/osaka.last-ip", "203.0.113.7\n"); self.put(self.fake + "/ssh.log", "")
+            ssh(left, ["vpn-relay unvia", 0, ""], ["vpn-relay settled", 0, ""], ["vpn-relay unpass", 0, ""], ["vpn-relay pass", 0, "PASS\t51841\t203.0.113.1\n" + one], ["vpn-relay via", 0, there(0)])
+            rc, out = self.run_cli("two-servers", "tokyo", *args); self.assertEqual(rc, 0, out); self.assertIn("vpn-relay settled phone", ran())
+            if args[0] == "on": self.assertLess(ran().index("vpn-relay settled phone"), [i for i, x in enumerate(ran()) if x.startswith("vpn-relay pass")][0])
+        self.assertIn("ALSO\tphone\t\n", after(rekey, ["vpn-rekey phone", 255, ""])[1])
+        self.put(self.conf + "/osaka.last-ip", "203.0.113.7\n")
+        # a server's name for another one is a word, never a file: this one's profile isn't run
+        self.put(self.home + "/Desktop/x.conf", "touch '%s/ran'\n" % self.home)
+        for bad in ("../../Desktop/x", self.home + "/Desktop/x"):
+            evil = "RELAY\t51841\t203.0.113.50\t51820\t%s\nFIRST\tphone\t%s\nSECOND\ttv\t%s\t203.0.113.51\t51841\t1\t0\nLEFT\tphone\t%s\t203.0.113.50\n" % ((bad,) * 4)
+            ssh(evil); self.run_cli("two-servers", "tokyo"); self.run_cli("two-servers", "tokyo", "off", "phone"); self.run_cli("two-servers", "tokyo", "off", "tv"); self.run_cli("two-servers", bad)
+            after(remove, gone, ["vpn-relay status", 0, evil]); self.assertFalse(os.path.exists(self.home + "/ran"), bad)
+        self.put(self.conf + "/osaka.last-ip", "203.0.113.7\n")
+        # off: both let go
+        self.put(self.fake + "/ssh.log", ""); ssh(one, ["vpn-relay unvia", 0, ""], ["vpn-relay unpass", 0, ""])
+        rc, out = self.run_cli("two-servers", "tokyo", "off", "phone"); self.assertEqual(rc, 0, out); self.assertEqual([r for r in ran() if "un" in r], ["vpn-relay unvia phone", "vpn-relay unpass phone"])
+        # off, said on the way out: also when the way in has let go of it already, or isn't in the list
+        self.put(self.fake + "/ssh.log", ""); self.ssh([["test -x", 0, ""], ["vpn-relay unvia", 0, ""], ["vpn-relay status", 0, there(0)]])
+        rc, out = self.run_cli("two-servers", "osaka", "off", "phone"); self.assertEqual(rc, 0, out); self.assertIn("vpn-relay unvia phone", ran())
+        gone = there(0).replace("tokyo", "nagoya").replace("203.0.113.1\t", "203.0.113.99\t"); self.put(self.fake + "/ssh.log", ""); self.ssh([["test -x", 0, ""], ["vpn-relay unvia", 0, ""], ["vpn-relay status", 0, gone]])
+        rc, out = self.run_cli("two-servers", "osaka", "off", "phone"); self.assertEqual(rc, 0, out); self.assertIn("nagoya isn't in your list", out); self.assertIn("vpn-relay unvia phone", ran())
+        self.ssh([["test -x", 1, ""]]); self.assertIn("server tools are too old", self.run_cli("two-servers", "tokyo")[1])
+        self.put(self.fake + "/ssh.log", "")
+        for bad in ((), ("tokyo", "on", "phone"), ("tokyo", "on", "phone", "tokyo"), ("tokyo", "on", "phone", "nope"), ("tokyo", "on", "x;id", "osaka"), ("tokyo", "off"), ("tokyo", "maybe"), ("tokyo", "status", "x"), ("tokyo", "on", "phone", "../x")): self.assertNotEqual(self.run_cli("two-servers", *bad)[0], 0, bad)
+        self.assertEqual(self.log("ssh"), [])
+
+    def test_which_sites_use_the_vpn(self):
+        self.server("tokyo"); said = "SITES\tbut\tdevice\nSITE\t@cn\nSITE\tbank.example.com\nSITEGROUP\tcn\tcn qq.com\n"
+        ssh = lambda: self.ssh([["grep -q", 0, ""], ["vpn-sub sites", 0, said]])
+        ssh(); rc, out = self.run_cli("sub", "tokyo", "sites", "phone"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(said), out); self.assertIn("phone: these go direct, all others use the VPN: sites in China, bank.example.com", out)
+        for args, sent in ((["everything"], "everything"), (["server"], "server"), (["but", "cn", "https://www.Bank.example.com/login?x=1"], "but @cn bank.example.com"), (["only", "streaming, ai,x.com", "social"], "only @streaming @ai x.com @social")):
+            ssh(); rc, out = self.run_cli("sub", "tokyo", "sites", "phone", *args); self.assertEqual(rc, 0, out); self.assertEqual(json.loads(self.log("ssh")[-1])[2].split("/")[-1], "vpn-sub sites phone " + sent)
+        self.put(self.fake + "/ssh.log", "")
+        for bad in ((), ("a b",), ("phone", "but"), ("phone", "only", ","), ("phone", "but", "nonsense"), ("phone", "but", "x.com;id"), ("phone", "but", "$(id).com"), ("phone", "everything", "x.com"), ("phone", "maybe", "x.com")):
+            self.assertNotEqual(self.run_cli("sub", "tokyo", "sites", *bad)[0], 0, bad)
+        self.assertEqual(self.log("ssh"), [])
+        self.ssh([["grep -q", 1, ""]]); self.assertIn("server tools are too old", self.run_cli("sub", "tokyo", "sites", "phone")[1])
+
     def test_show_is_what_a_device_has_on_this_mac(self):
         self.server("tokyo"); rc, out = self.run_cli("show", "tokyo", "phone"); self.assertEqual(rc, 1); self.assertIn("no profiles of tokyo on this Mac yet (run: vpn-sync tokyo)", out)
         self.put(self.conf + "/tokyo.last-ip", "203.0.113.1"); d = self.home + "/Desktop/tokyo-203.0.113.1"
@@ -1619,6 +1737,56 @@ class Firewall(CLI_):
         # tools from before
         self.ssh([["test -x", 1, ""]]); rc, out = self.run_cli("ipv6", "tokyo", "status")
         self.assertNotEqual(rc, 0); self.assertIn("tokyo can't use IPv6 yet: its server tools are too old (run: vpn-sync server install tokyo)", out)
+
+    def test_at_home(self):
+        off = "HOME\toff\t-\t-\t-\t0\t-\n"
+        on = "HOME\ton\tlinux\traspberry-pi\t192.168.1.0/24\t1790000000\t-\nHOMEWHO\t@Maya\nHOMEDEV\t192.168.1.20\tfiles\tnas\tdiskstation\t10.80.77.10\ton\nHOMEDEV\t192.168.1.30\tcamera\tcamera\t-\t10.80.77.11\toff\n"
+        for bad in (("setup",), ("setup", "windows"), ("setup", "mac", "--lan", "x"), ("lan", "1.2.3"), ("share", "nas"), ("share", "nas;id", "on"), ("share", "nas", "maybe"), ("who",), ("off", "now"), ("nonsense",)):
+            rc, out = self.run_cli("at-home", "tokyo", *bad); self.assertNotEqual(rc, 0, bad); self.assertIn("usage: vpn-sync at-home", out)
+        self.assertEqual(self.run_cli("at-home")[0], 1)
+        self.assertNotEqual(self.run_cli("at-home", "tokyo", "who", "a b")[0], 0)
+        self.ssh([["test -x", 0, ""], ["vpn-home status", 0, off]])
+        rc, out = self.run_cli("at-home", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("no home is connected to tokyo", out); self.assertTrue(out.endswith(off), out)
+        for args, sent in ((["scan"], "scan"), (["share", "nas", "on"], "share nas on"), (["share", "192.168.1.20", "on", "family"], "share 192.168.1.20 on family"), (["lan", "192.168.1.0/24"], "lan 192.168.1.0/24"), (["off"], "off")):
+            self.put(self.fake + "/ssh.log", ""); self.ssh([["test -x", 0, ""], ["vpn-home " + sent, 0, on]])
+            rc, out = self.run_cli("at-home", "tokyo", *args); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(on), out)
+            for line in ("home is connected, through raspberry-pi (192.168.1.0/24)", "nas.home: files, diskstation, at 192.168.1.20 there", "who reaches it: Maya", "2 found at home"): self.assertIn(line, out)
+            self.assertNotIn("camera.home", out); self.assertTrue(any('/usr/local/sbin/vpn-home %s"]' % sent in l for l in self.log("ssh")), self.log("ssh"))
+        self.put(self.fake + "/ssh.log", ""); self.ssh([["test -x", 0, ""], ["vpn-home who", 0, on]])
+        rc, out = self.run_cli("at-home", "tokyo", "who", "@Maya Li", "phone"); self.assertEqual(rc, 0, out); self.assertTrue(any("vpn-home who" in l and "Maya" in l and "phone" in l for l in self.log("ssh")), self.log("ssh"))
+        code = "echo SDRz | base64 -d | gunzip | sudo bash\n"
+        self.ssh([["test -x", 0, ""], ["vpn-home setup linux", 0, code + off.replace("off", "waiting")]])
+        rc, out = self.run_cli("at-home", "tokyo", "setup", "linux"); self.assertEqual(rc, 0, out); self.assertIn(code, out); self.assertIn("waiting for home to connect", out)
+        self.ssh([["test -x", 0, ""], ["vpn-home scan", 69, "vpn-home: home isn't connected now\n"]])
+        rc, out = self.run_cli("at-home", "tokyo", "scan"); self.assertEqual(rc, 1, out); self.assertIn("  server: home isn't connected now", out)
+        self.ssh([["test -x", 1, ""]]); self.assertIn("server tools are too old (run: vpn-sync server install tokyo)", self.run_cli("at-home", "tokyo")[1])
+        self.assertIn("usage: vpn-sync at-home", self.run_cli("at-home", "tokyo", "setup", "mac", "--lan", "192.168.1.0/24")[1])
+        self.assertIn("that takes the VPN Sync app", self.run_cli("at-home", "tokyo", "setup", "mac", more={"VPNSYNC_HOMEGATE": "/nowhere"})[1])
+
+    @MAC_ONLY
+    def test_this_mac_at_home(self):
+        """setup mac: launchd keeps the app's program running with settings only the user can read, until home is forgotten or something else connects it"""
+        import plistlib
+        gate = self.fake + "/gate"; self.put(gate, "#!/bin/sh\necho 192.168.1.0/24\n"); os.chmod(gate, 0o755); env = {"VPNSYNC_HOMEGATE": gate}
+        conf = "[Interface]\nPrivateKey = SECRET=\n[Peer]\nEndpoint = vpn.example.com:51822\n"; line = "HOME\t%s\t%s\t-\t192.168.1.0/24\t0\t-\n"
+        self.server("tokyo"); kept, agent = self.conf + "/tokyo.home", self.home + "/Library/LaunchAgents/com.vpnsync.home.tokyo.plist"
+        start = lambda: (self.ssh([["test -x", 0, ""], ["vpn-home setup mac --lan 192.168.1.0/24", 0, conf + line % ("waiting", "mac")]]), self.run_cli("at-home", "tokyo", "setup", "mac", more=env))[1]
+        rc, out = start(); self.assertEqual(rc, 0, out); self.assertNotIn("SECRET", out); self.assertIn("this Mac calls tokyo by itself from now on", out)
+        self.assertEqual(self.get(kept), "# network: 192.168.1.0/24\n" + conf); self.assertEqual(os.stat(kept).st_mode & 0o777, 0o600)
+        with open(agent, "rb") as f: job = plistlib.load(f)
+        self.assertEqual(job["ProgramArguments"], [gate, "run", kept, "192.168.1.0/24"]); self.assertEqual(job["AssociatedBundleIdentifiers"], ["local.vpn-sync"]); self.assertTrue(job["KeepAlive"] and job["RunAtLoad"])
+        did = lambda: [l.split("\t")[0] for l in self.log("launchctl")]
+        self.assertEqual(did(), ["bootout", "bootstrap"])
+        # a look leaves a running one alone; a server renamed takes it along
+        self.ssh([["test -x", 0, ""], ["vpn-home status", 0, line % ("on", "mac")]]); self.assertEqual(self.run_cli("at-home", "tokyo", more=env)[0], 0); self.assertEqual(did(), ["bootout", "bootstrap", "print"])
+        rc, out = self.run_cli("server", "rename", "tokyo", "osaka", more=env); self.assertEqual(rc, 0, out); self.assertFalse(os.path.exists(agent) or os.path.exists(kept))
+        moved = agent.replace("tokyo", "osaka"); self.assertTrue(os.path.exists(moved)); self.assertEqual(os.stat(self.conf + "/osaka.home").st_mode & 0o777, 0o600)
+        self.assertEqual(self.run_cli("server", "rename", "osaka", "tokyo", more=env)[0], 0); self.assertTrue(os.path.exists(agent))
+        # gone with the home, when something else connects it, and with the server
+        for args, answer in ((["off"], line % ("off", "-")), (["status"], line % ("on", "linux"))):
+            start(); self.ssh([["test -x", 0, ""], ["vpn-home " + args[0], 0, answer]]); rc, out = self.run_cli("at-home", "tokyo", *args, more=env); self.assertEqual(rc, 0, out)
+            self.assertFalse(os.path.exists(agent) or os.path.exists(kept), args); self.assertEqual(did()[-1], "bootout")
+        start(); self.assertEqual(self.run_cli("server", "remove", "tokyo", more=env)[0], 0); self.assertFalse(os.path.exists(agent) or os.path.exists(kept))
 
     def test_privacy(self):
         off = "PRIVACY\tapart\toff\tsame\t-\nPRIVACY\tdns\toff\tquad9\t-\nPRIVACY\tlogs\toff\t1\t-\nPRIVACY\tinternals\toff\t-\t-\n"
@@ -5330,6 +5498,16 @@ class Split(Calls):
         self.assertEqual(self.log("ssh"), [])
         os.remove(self.dir + "/WireGuard/tv.conf"); self.ssh(self.profiles({"pc": "x"})); rc, out = self.run_cli("split", "tokyo", "tv"); self.assertNotEqual(rc, 0); self.assertIn("no device named tv", out)
 
+    def test_the_network_that_stands_for_home(self):
+        """Reach Home: private networks stay out of a China-direct profile, but not the one home is reached by."""
+        self.make(self.wg()); self.allowed(); self.assertNotIn("10.80.77.0/24", self.all)
+        home = "HOME\ton\tlinux\tpi\t192.168.1.0/24\t1790000000\t-\nHOMEDEV\t192.168.1.20\tfiles\tnas\t-\t10.80.77.10\ton\n"
+        self.ssh([["test -x", 0, ""], ["vpn-home status", 0, home]]); rc, out = self.run_cli("at-home", "tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("1 China-direct profile made again", out); sp = self.allowed(); self.assertIn("10.80.77.0/24", self.all); self.assertFalse(inside(num("10.80.78.1"), sp)); self.assertFalse(inside(num("192.168.1.20"), sp))
+        self.assertNotIn("made again", self.run_cli("at-home", "tokyo")[1])
+        self.make(self.wg(), ovpn=False); self.allowed(); self.assertIn("10.80.77.0/24", self.all)
+        self.ssh([["test -x", 0, ""], ["vpn-home status", 0, "HOME\toff\t-\t-\t-\t0\t-\n"]]); self.assertIn("made again", self.run_cli("at-home", "tokyo")[1]); self.allowed(); self.assertNotIn("10.80.77.0/24", self.all)
+
     def test_it_gets_the_profiles_first(self):
         self.ssh(self.profiles({"tv": self.wg()})); rc, out = self.run_cli("split", "tokyo", "tv"); self.assertEqual(rc, 0, out); self.allowed()
         n = len(self.log("ssh")); rc, out = self.run_cli("split", "tokyo", "tv"); self.assertEqual(rc, 0, out); self.assertEqual(len(self.log("ssh")), n)     # and needs no server then
@@ -5706,8 +5884,8 @@ class Taken(CLI_):
         """Each entry of vpn-sync tui, as the menus would run it: with nothing that can be left out, and with all of it."""
         f, d = self.samples()
         word = {"<ADDRESS>": "203.0.113.9", "<DAY>": "2027-01-31", "<DAYS>": "7", "<WIFI>": "Home", "<DEVICE>": "tv", "<FILE>": f, "<HOST>": "203.0.113.5", "<HOURS>": "1-5 07:00-22:00", "<ID>": "hysteria2",
-                "<IP>": "203.0.113.9", "<NAME>": "mine", "<NAMES>": "tv9", "<NEW>": "kyoto", "<OTHER_SERVER>": "osaka", "<PERSON>": "Alex", "<PORT>": "1194", "<TEXT>": "Desk", "<REGION>": "ap-northeast-1a", "<SIZE>": "nano_3_0",
-                "<VPN>": "openvpn", "SERVER": "tokyo", "DEVICE": "tv", "[FROM-TO]": "20000-30000", "[N]": "5", "[DEVICE]": "guest-3", "[SERVER]": "tokyo", "<SERVER>": "tokyo", "[NAME_THERE]": "tv", "[PORT]": "1194", "[REASON]": "manual", "[SIZE]": "1GB",
+                "<IP>": "203.0.113.9", "<NAME>": "mine", "<NAMES>": "tv9", "<NETWORK>": "192.168.1.0/24", "<WHO>": "tv", "<NEW>": "kyoto", "<OTHER_SERVER>": "osaka", "<PERSON>": "Alex", "<PORT>": "1194", "<TEXT>": "Desk", "<REGION>": "ap-northeast-1a", "<SIZE>": "nano_3_0",
+                "<VPN>": "openvpn", "<ITEM>": "cn", "SERVER": "tokyo", "DEVICE": "tv", "[FROM-TO]": "20000-30000", "[N]": "5", "[DEVICE]": "guest-3", "[SERVER]": "tokyo", "<SERVER>": "tokyo", "[NAME_THERE]": "tv", "[PORT]": "1194", "[REASON]": "manual", "[SIZE]": "1GB",
                 "[tcp|udp]": "udp", "[VPN]": "openvpn", "[DOMAIN]": "example.com"}
         value = {"SIZE": "1GB", "PORT": "1194", "NAME": "tv", "N": "3", "1-7": "1", "MBIT": "5", "FILE": f, "DIR": d, "HOST": "203.0.113.5", "SERVERS": "osaka", "SECONDS": "5",
                  "SERVER": "osaka", "IP": "10.0.0.5", "PORTS": "udp 9000", "REGION": "ap-northeast-1", "UNIT": "x.service", "URL": "https://example.com/x.sh", "USER": "ubuntu"}
@@ -5748,7 +5926,7 @@ class Taken(CLI_):
         '"person", s, "expire", name': ["2027-01-31"], '"expire", s, name': ["never"],
     }
     # What stands for a value the app works out.
-    VALUES = {"s": "tokyo", "server": "tokyo", "srv": "tokyo", "a.server": "tokyo", "target.server": "tokyo", "old": "tokyo", "new": "kyoto", "device": "tv", "target.device": "tv",
+    VALUES = {"way.rawValue": "linux", "entry": "tokyo", "way.entry": "tokyo", "holder(way)": "tokyo", "exit": "osaka", "s": "tokyo", "server": "tokyo", "srv": "tokyo", "a.server": "tokyo", "target.server": "tokyo", "old": "tokyo", "new": "kyoto", "device": "tv", "target.device": "tv",
               "other": "osaka", "id": "hysteria2", "a.id": "hysteria2", "p.id": "xray", "kind": "ntfy", "lang": "en", "person": "Alex", 'person ?? "none"': "none", "String(p)": "2222",
               "String(hours)": "12", "String(watchInterval)": "5", "String(a.used)": "1400000000000", "String(Int64(a.allowanceBytes))": "2199023255552", "String(dns)": "1", "client": "tv", 'names.joined(separator: ",")': "tv9", "what": "status", "a.vpn": "openvpn",
               "a.action": "restart", "action": "on", "arg(ovpnPort)": "1194", "ovpnProto": "udp", "arg(wgPort)": "51821", "arg(realityPort)": "443", "fbProto": "udp", "arg(fbPort)": "1195",

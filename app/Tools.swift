@@ -58,6 +58,8 @@ struct ToolsMenu: View {
         Button("Check Setup…") { show(.doctor) }.keyboardShortcut("d", modifiers: [.command, .shift])
         Button("Am I Protected?") { showMainWindow(openWindow); m.showProtection = true }
         Button("Privacy & Protection…") { showMainWindow(openWindow); m.privacyTab = .privacy; m.showPrivacy = true }.disabled(m.server.isEmpty)
+        Button("Reach Home…") { showMainWindow(openWindow); m.showHome = true }.disabled(m.server.isEmpty)
+        Button("Stronger Disguise…") { showMainWindow(openWindow); m.showDisguise = true }.disabled(m.server.isEmpty)
         Divider()
         Button("Check") { showMainWindow(openWindow); Task { await m.check() } }
             .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(m.busy || m.server.isEmpty)

@@ -253,6 +253,31 @@ enum DemoData {
         "https://\(DemoData.server(server)?.ip ?? "198.51.100.1"):8446/p/" + String((device + "-setup-demo-demo-demo-demo-demo-demo-demo-demo-demo").filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(43))
     }
 
+    /// What vpn-addon strong status says: these devices use the stronger disguise. The first of the sample's own is there with
+    /// it, every other one waits for its new profile.
+    static func disguise(_ server: String, stronger: [String]) -> [String] {
+        let now = Int(Date().timeIntervalSince1970), all = self.server(server)?.devices ?? [], first = all.first?.name
+        return ["STRONG\t\(stronger.isEmpty ? "off" : "51831")"] + all.map { d in
+            let old = d.presence > 0 ? now - (d.presence > 4 ? 20 : 26 * 3600) : 0, on = stronger.contains(d.name)
+            return "DEVICE\t\(d.name)\t\(on ? "stronger" : "standard")\t\(old)\t\(on && d.name == first ? now - 30 : 0)\t\(on ? now - (d.name.contains("tv") ? 200_000 : 3600) : 0)"
+        }
+    }
+    /// What vpn-sub sites says for a choice ("but cn bank.example.com"); without one, the sample's own.
+    static func sites(_ choice: String) -> [String] {
+        var w = choice.split(separator: " ").map(String.init)
+        if w.isEmpty || w == ["server"] { w = ["but", "cn", "bank.example.com", "work.example.com"] }
+        let groups = ["cn", "streaming", "ai", "social"]
+        return ["SITES\t\(w[0])\tdevice"] + w.dropFirst().map { "SITE\t" + (groups.contains($0) ? "@" : "") + $0 }
+            + ["SITEGROUP\tcn\tcn baidu.com bilibili.com jd.com qq.com taobao.com weibo.com zhihu.com", "SITEGROUP\tstreaming\tnetflix.com youtube.com disneyplus.com spotify.com twitch.tv",
+               "SITEGROUP\tai\tchatgpt.com openai.com claude.ai gemini.google.com perplexity.ai", "SITEGROUP\tsocial\tinstagram.com x.com facebook.com whatsapp.com reddit.com tiktok.com"]
+    }
+    /// What vpn-sync two-servers says: these devices ("alex-iphone Frankfurt" each) go in through `server`. The sample's own is
+    /// connected, one that was just set up waits for its profile.
+    static func twoServers(_ ways: [[String]], new: String? = nil) -> [String] {
+        let now = Int(Date().timeIntervalSince1970), exits = Array(Set(ways.map { $0[1] })).sorted()
+        return ways.map { "TWO\t\($0[0])\t\($0[1])\tok\t\($0[0] == new ? 0 : now - 40)" }
+            + exits.enumerated().map { "RELAY\t\(51841 + $0)\t\(self.server($1)?.ip ?? "198.51.100.1")\t51820\t\($1)" } + ways.map { "FIRST\t\($0[0])\t\($0[1])" }
+    }
     /// vpn-sub's answers: subscriptions are on, and every device has an address.
     static func subscription(_ what: String, _ device: String, server: String) -> [String] {
         let ip = DemoData.server(server)?.ip ?? "198.51.100.1"

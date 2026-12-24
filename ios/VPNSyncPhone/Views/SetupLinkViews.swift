@@ -439,6 +439,8 @@ struct LostDeviceSheet: View {
     @State private var done = false
     @State private var newLink: String?
     @State private var error: String?
+    /// Another server it still gets in to.
+    @State private var also: String?
 
     var body: some View {
         NavigationStack {
@@ -449,6 +451,7 @@ struct LostDeviceSheet: View {
                             Label("Old keys revoked & new keys ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                             Text("The lost device can no longer connect to \(server).")
                                 .font(.footnote).foregroundStyle(.secondary)
+                            if let also { Text(also).font(.footnote).foregroundStyle(.orange) }
                         }
                         if let link = newLink {
                             Section("New One-Time Setup Link") {
@@ -499,6 +502,7 @@ struct LostDeviceSheet: View {
         do {
             stepText = String(localized: "Revoking old keys…")
             _ = try await store.newTool(server, "vpn-rekey", shellQuoted(device), timeout: 180)
+            also = await store.alsoThere(server, [device], rekey: true)
             stepText = String(localized: "Rotating subscription…")
             _ = try? await store.newTool(server, "vpn-sub", "rotate", shellQuoted(device), timeout: 40)
             stepText = String(localized: "Creating new setup link…")
@@ -509,7 +513,9 @@ struct LostDeviceSheet: View {
             await live.refreshDevices()
             done = true
         } catch {
-            self.error = await store.rekeyProblem(error, live.title(device), on: server)
+            let said = await store.rekeyProblem(error, live.title(device), on: server)
+            let there = error is NotSent ? nil : await store.alsoThere(server, [device], rekey: true, only: true)
+            self.error = [said, there].compactMap { $0 }.joined(separator: " ")
             await live.refreshDevices()
         }
         working = false

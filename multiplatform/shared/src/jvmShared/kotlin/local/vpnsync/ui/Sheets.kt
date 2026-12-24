@@ -61,8 +61,7 @@ import local.vpnsync.tr
 class Sheet internal constructor(
     title: String,
     dismissLabel: String,
-    /** A trailing action ("Save", "Add"), when the sheet has one; null hides it. */
-    val action: SheetAction?,
+    action: SheetAction?,
     val content: @Composable ColumnScope.() -> Unit,
     /** Whether the sheet scrolls its content itself (lists); otherwise the host scrolls it. */
     val scrolls: Boolean,
@@ -73,6 +72,8 @@ class Sheet internal constructor(
 ) {
     /** Shown in the bar; a sheet may change it (the report's range). */
     var title by mutableStateOf(title)
+    /** A trailing action ("Save", "Add"), when the sheet has one; null hides it. A sheet may bring it with a change. */
+    var action by mutableStateOf(action)
     /** The leading button: "Done" by default; a sheet that changes things says "Cancel" (until it has done it). */
     var dismissLabel by mutableStateOf(dismissLabel)
 

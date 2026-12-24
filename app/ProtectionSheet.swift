@@ -135,11 +135,11 @@ private struct RouteCard: View {
         let through = found?.through == true, way = found?.seen.way
         VStack(spacing: 14) {
             HStack(alignment: .top, spacing: 0) {
-                stop("laptop", Protection.deviceTitle, way == .tunnel ? "VPN" : way == .proxy ? String(localized: "Proxy") : way == .open ? String(localized: "No VPN") : " ", found != nil && way != .open)
-                line(through)
-                stop("server", found?.server ?? String(localized: "Your server"), through ? found?.seen.v4 ?? found?.seen.v6 ?? " " : " ", through)
-                line(through)
-                stop("globe", String(localized: "The internet"), found?.server.map { String(localized: "sees \($0)") } ?? (found?.answer == .no ? String(localized: "sees you") : " "), through)
+                RouteStop("laptop", Protection.deviceTitle, way == .tunnel ? "VPN" : way == .proxy ? String(localized: "Proxy") : way == .open ? String(localized: "No VPN") : " ", found != nil && way != .open)
+                RouteLine(on: through)
+                RouteStop("server", found?.server ?? String(localized: "Your server"), through ? found?.seen.v4 ?? found?.seen.v6 ?? " " : " ", through)
+                RouteLine(on: through)
+                RouteStop("globe", String(localized: "The internet"), found?.server.map { String(localized: "sees \($0)") } ?? (found?.answer == .no ? String(localized: "sees you") : " "), through)
             }
             if let past = found?.past {
                 HStack(spacing: 9) { LucideIcon("triangle-alert", size: 14); Text(past).font(.system(size: 12.5, weight: .semibold)); Spacer(minLength: 0) }
@@ -151,22 +151,32 @@ private struct RouteCard: View {
         .padding(.horizontal, 18).padding(.vertical, 18)
         .glassPanel(16)
     }
+}
 
-    private func stop(_ icon: String, _ name: String, _ what: String, _ on: Bool) -> some View {
+/// One stop of a route picture: what it is, its name, and a word on what it does there. Green when the way works.
+struct RouteStop: View {
+    @Environment(\.theme) private var t
+    let icon: String, name: String, what: String, on: Bool, width: CGFloat, broken: Bool
+    init(_ icon: String, _ name: String, _ what: String, _ on: Bool, width: CGFloat = 130, broken: Bool = false) { self.broken = broken; self.icon = icon; self.name = name; self.what = what; self.on = on; self.width = width }
+    var body: some View {
         VStack(spacing: 3) {
             LucideIcon(icon, size: 21)
                 .frame(width: 56, height: 56)
                 .background(t.track, in: Circle())
-                .overlay(Circle().strokeBorder(on ? Color(hex: 0x1BAF7A) : t.rim, lineWidth: 2))
+                .overlay(Circle().strokeBorder(broken ? .orange : on ? Color(hex: 0x1BAF7A) : t.rim, lineWidth: 2))
                 .padding(.bottom, 5)
             Text(verbatim: name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
             Text(verbatim: what).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
         }
-        .frame(width: 130)
+        .frame(width: width)
         .accessibilityElement(children: .combine)
     }
-
-    private func line(_ on: Bool) -> some View {
-        Capsule().fill(on ? AnyShapeStyle(Color(hex: 0x1BAF7A)) : AnyShapeStyle(t.rim)).frame(height: 2.5).frame(maxWidth: .infinity).padding(.top, 27)
+}
+struct RouteLine: View {
+    @Environment(\.theme) private var t
+    let on: Bool
+    var broken = false
+    var body: some View {
+        Capsule().fill(broken ? AnyShapeStyle(Color.orange) : on ? AnyShapeStyle(Color(hex: 0x1BAF7A)) : AnyShapeStyle(t.rim)).frame(height: 2.5).frame(maxWidth: .infinity).padding(.top, 27)
     }
 }
