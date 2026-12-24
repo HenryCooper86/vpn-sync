@@ -237,6 +237,13 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         check("two: parsed", p.ways.map { "\($0.device) \($0.entry) \($0.exit) \($0.state.rawValue)" },
               ["phone Tokyo Frankfurt ok", "ipad Tokyo Frankfurt moved", "tv Tokyo Oslo unknown", "laptop Oregon Tokyo ok"])
         check("two: last seen", p.ways.map { $0.seen.map { Int(now.timeIntervalSince($0)) } ?? -1 }, [40, -1, -1, -1])
+        let named = "RELAY\t51841\t203.0.113.7\t51820\tMain\nFIRST\tphone\tMain\nSECOND\ttv\tOld\t203.0.113.1\t51841\t1\t0"
+        check("two: servers by their names here", TwoServers.localNames(named, [("Tokyo", ["203.0.113.1"]), ("Frankfurt", ["10.0.0.7", "203.0.113.7"])]),
+              "RELAY\t51841\t203.0.113.7\t51820\tFrankfurt\nFIRST\tphone\tFrankfurt\nSECOND\ttv\tTokyo\t203.0.113.1\t51841\t1\t0")
+        check("two: a name that's right, and one nobody knows, stay", TwoServers.localNames(named, [("Oslo", ["203.0.113.7"]), ("Main", ["203.0.113.7"])]), named)
+        check("two: still in on another", TwoServers.also("REKEYED=phone\nALSO\tphone\tFrankfurt\nALSO\ttv\t\n", "Tokyo").count, 2)
+        check("two: who to follow", TwoServers.followed(TwoServers.localNames("LEFT\tphone\tMain\t203.0.113.7\nFIRST\ttv\tOslo", [("Frankfurt", ["203.0.113.7"])]), ["phone", "tv"], rekey: false).map { $0.device + $0.exit }, ["phoneFrankfurt"])
+        check("two: nothing left", TwoServers.also("REKEYED=phone\n", "Tokyo").count, 0)
         check("two: not an answer", TwoServers.parse("bash: command not found", server: "Tokyo").ways.count, 0)
 
         let mine = "RELAY\t51841\t198.51.100.77\t51820\tFrankfurt\nRELAY\t51842\t198.51.100.90\t51820\tOslo\nFIRST\tphone\tFrankfurt\nFIRST\tipad\tFrankfurt\nFIRST\ttv\tOslo\nFIRST\tpc\tParis\nSECOND\tlaptop\tOregon\t203.0.113.5\t51841\t0\t\(t - 9)\n"

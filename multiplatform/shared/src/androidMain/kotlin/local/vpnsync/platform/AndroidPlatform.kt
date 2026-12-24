@@ -148,6 +148,8 @@ class AndroidPlatform(context: Context, val bridge: ActivityBridge = ActivityBri
     }
 
     /** The share sheet, with the files (copied where only the share sheet's apps can be let at them) and the text. */
+    override val sharedDir: File get() = File(app.cacheDir, SHARE_DIR)
+
     override suspend fun share(files: List<File>, text: String?) {
         val uris = withContext(Dispatchers.IO) {
             val dir = File(app.cacheDir, SHARE_DIR)

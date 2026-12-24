@@ -624,6 +624,7 @@ ensure_config_dir() {
 
 read_server() { # sets S_* globals for server $1; its key file may be missing
 	local cfg="$CONFIG_DIR/$1.conf"
+	case "$1" in */*) die "a server's name has no / in it" ;; esac
 	[ -f "$cfg" ] || die "no server named '$1' (see: vpn-sync server list)"
 	HOST="" SSH_USER=ubuntu SSH_KEY="" SSH_PORT=22 HOST_ALIAS="" JUMP="" PRIVATE_IP=""
 	TUNNEL_IPS="$DEFAULT_TUNNELS" DEST_PARENT="$HOME/Desktop" LIGHTSAIL_REGION="" LIGHTSAIL_INSTANCE="$1"
@@ -3605,6 +3606,8 @@ sync_server() {
 			info "  ! could not $verb all devices; syncing what changed"
 			opt_failed=1
 		fi
+		# shellcheck disable=SC2086
+		[ -z "$opt_remove" ] || two_after remove $opt_remove
 	fi
 
 	fetch_profiles || { info "  ! could not download profiles"; return 1; }
@@ -6685,12 +6688,13 @@ rekey_cmd() {
 	need_tool "$name" vpn-rekey "can't make new keys yet: its server tools are too old"
 	out=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-rekey $dev" </dev/null 2>&1) || rc=$?
 	[ -z "$out" ] || printf '%s\n' "$out" | grep -v '^REKEYED=' | sed 's/^/  server: /' || true
-	if [ $rc -eq 255 ]; then die "lost the connection to $name, so it isn't known whether $dev has new keys; when it answers, run: vpn-sync $name, then vpn-sync rekey $name $dev again if its profiles didn't change"; fi
+	if [ $rc -eq 255 ]; then printf 'ALSO\t%s\t\n' "$dev"; die "lost the connection to $name, so it isn't known whether $dev has new keys (where it comes out of another server, its old ones work until this is done); when it answers, run: vpn-sync $name, then vpn-sync rekey $name $dev again if its profiles didn't change"; fi
 	grep -qx "REKEYED=$dev" <<< "$out" || [ $rc -ne 0 ] || rc=1
 	if [ $rc -eq 0 ]; then info "  $dev has new keys; its old profiles don't work anymore"; fi
 	case $rc in
 		64|66|69|71|75) ;;          # nothing was changed
-		*) "$0" "$name" || info "  ! couldn't sync $name's profiles; run: vpn-sync $name" ;;   # also when it stopped half way: the old profiles may be dead
+		*) two_after rekey "$dev"
+			"$0" "$name" || info "  ! couldn't sync $name's profiles; run: vpn-sync $name" ;;   # also when it stopped half way: the old profiles may be dead
 	esac
 	if [ $rc -ne 0 ]; then info "vpn-sync: no new keys for $dev on $name" >&2; exit $rc; fi
 	echo "REKEYED=$dev"
@@ -7021,10 +7025,65 @@ two_there() {
 	  need_tool "$1" vpn-relay "can't be one of two servers in a row yet: its server tools are too old"
 	  for a in "${@:2}"; do remote "$(sudo_prefix)/usr/local/sbin/vpn-relay $a" </dev/null 2>&1 || exit; done )
 }
-two_told() { grep -vE '^(RELAY|FIRST|SECOND|PASS|WHERE)	' <<< "$1" | sed '/^$/d; s/^vpn-relay: //; s/^/  server: /' >&2 || true; }          # what a server said, but for its lines
+# two_names (stdin: vpn-relay status): the servers in it by the names they have here. They may have been given others in another
+# app, or a new one since: the address says which is which. One that isn't here keeps its name, without what no name has
+# (it's a server's word, and becomes a file's name)
+two_names() {
+	local text pairs n h c s last to map=""
+	text=$(cat)
+	pairs=$(awk -F'\t' -v OFS='\t' '$1=="RELAY" { print $5, $3 } $1=="SECOND" || $1=="LEFT" { print $3, $4 }' <<< "$text" | sort -u)
+	while IFS=$'\t' read -r n h; do
+		[[ "$h" =~ ^[A-Za-z0-9.-]+$ ]] || continue
+		to=""
+		for c in "$CONFIG_DIR/${n//[^A-Za-z0-9_-]/_}.conf" "$CONFIG_DIR"/*.conf; do
+			[ -f "$c" ] || continue; s="${c##*/}"; s="${s%.conf}"
+			last=$(cat "$CONFIG_DIR/$s.last-ip" 2>/dev/null || true)
+			if [ "$last" = "$h" ] || grep -qxE "HOST=[\"']?${h//./\\.}[\"']?" "$c" || [ "$(cut -d' ' -f1 "$CONFIG_DIR/$s.ddns-host" 2>/dev/null)" = "$h" ]; then to="$s"; break; fi
+		done
+		[ -z "$to" ] || [ "$to" = "$n" ] || map="$map$n	$to
+"
+	done <<< "$pairs"
+	M="$map" awk -F'\t' -v OFS='\t' 'BEGIN { k = split(ENVIRON["M"], l, "\n"); for (i = 1; i <= k; i++) if (split(l[i], a, "\t") == 2) to[a[1]] = a[2] }
+		function here(s) { if (s in to) return to[s]; gsub(/[^A-Za-z0-9_-]/, "_", s); return (s ~ /^[A-Za-z0-9_]/ ? "" : "_") substr(s, 1, 39) }
+		$1=="RELAY" { $5 = here($5) } $1=="FIRST" || $1=="SECOND" || $1=="LEFT" { $3 = here($3) } { print }' <<< "$text"
+}
+# two_after rekey|remove DEVICE...: devices that got new keys or were removed on the connected server may get in through it to
+# another one too, where their keys still work (its FIRST and LEFT rows): the same there. One it can't be done for, or can't
+# be known of: ALSO <device> <server, or nothing>, for the app
+two_after() {
+	local how="$1" said rc=0 d other h c ok names; shift
+	names=" $* "
+	said=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-relay status" </dev/null 2>/dev/null) || rc=$?
+	if [ $rc -eq 255 ]; then
+		for d in "$@"; do printf 'ALSO\t%s\t\n' "$d"; done
+		info "  ! $S_NAME didn't say whether $* also comes out of another server, where its keys would still work; when it answers, do this again"
+		return 0
+	fi
+	[ $rc -eq 0 ] || return 0          # (tools from before there was this)
+	said=$(two_names <<< "$said" | N="$names" H="$how" awk -F'\t' -v OFS='\t' '$1=="RELAY" { at[$5] = $3 }
+		$1==(ENVIRON["H"]=="rekey" ? "FIRST" : "LEFT") && index(ENVIRON["N"], " " $2 " ") { print $2, $3, ($1=="LEFT" ? $4 : at[$3]) }')
+	while IFS=$'\t' read -r d c h; do
+		[[ "$d" =~ $NAME_RE ]] || continue
+		ok=0
+		if [ -f "$CONFIG_DIR/$c.conf" ] && ( load_server "$c"; VIA_MODE="" VIA_ADDR=""; STAGES=(); trap cleanup EXIT; connect "" >/dev/null 2>&1 || exit 1
+			if [ "$how" = rekey ]; then h=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-rekey $d" </dev/null 2>/dev/null) || true; grep -qx "REKEYED=$d" <<< "$h"
+			else
+				# (one that was there for itself stays there, keys and all: only the owner can say whether it goes)
+				h=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-relay unvia $d" </dev/null 2>/dev/null) || exit 1
+				! grep -qxF "HERE	$d" <<< "$h"
+			fi ); then ok=1; fi
+		if [ $ok -eq 1 ]; then
+			if [ "$how" = rekey ]; then info "  $d has new keys on $c too, where it comes out"
+			else info "  $d doesn't come out of $c any more either"; remote "$(sudo_prefix)/usr/local/sbin/vpn-relay settled $d" </dev/null >/dev/null 2>&1 || true; fi
+			"$0" "$c" >/dev/null 2>&1 </dev/null || true
+		else printf 'ALSO\t%s\t%s\n' "$d" "$c"; info "  ! $d also comes out of $c, where its keys still work: $([ "$how" = rekey ] && echo "vpn-sync rekey $c $d" || echo "vpn-sync --remove $d $c")"; fi
+	done <<< "$said"
+}
+two_told() { grep -vE '^(RELAY|FIRST|SECOND|LEFT|HERE|PASS|WHERE)	' <<< "$1" | sed '/^$/d; s/^vpn-relay: //; s/^/  server: /' >&2 || true; }          # what a server said, but for its lines
+two_place() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$ && "$2" =~ ^[0-9]{1,5}$ ]]; }
 # two_cmd SERVER [status] | on DEVICE OTHER | off DEVICE...: devices that go in through SERVER and out through OTHER (vpn-relay)
 two_cmd() {
-	local name="${1:-}" what="${2:-status}" d other="" devs="" sudo before out there rc=0 h p u="usage: vpn-sync two-servers <server> [status] | on DEVICE OTHER_SERVER | off DEVICE..."
+	local name="${1:-}" what="${2:-status}" d other="" devs="" sudo before out there entry rc=0 h p u="usage: vpn-sync two-servers <server> [status] | on DEVICE OTHER_SERVER | off DEVICE..."
 	[ -n "$name" ] || die "$u"
 	case "$what" in
 		status) [ $# -le 2 ] || die "$u" ;;
@@ -7039,17 +7098,22 @@ two_cmd() {
 	sudo=$(sudo_prefix)
 	need_tool "$name" vpn-relay "can't be one of two servers in a row yet: its server tools are too old"
 	before=$(remote "${sudo}/usr/local/sbin/vpn-relay status" </dev/null) || die "couldn't ask $name which devices go through two servers"
+	before=$(two_names <<< "$before")
 	out="$before"
 	if [ "$what" = on ]; then
+		# (an earlier device of that name that was removed here, and not where it came out: now)
+		! grep -q "^LEFT	$devs	" <<< "$before" || two_after remove "$devs"
 		# the way out first says where it is, then the way in passes on to it, then the device is made there
 		there=$(two_there "$other" where) || { two_told "$there"; die "$other can't be the way out; nothing changed"; }
 		read -r h p < <(awk -F'\t' '$1=="WHERE" { print $2, $3; exit }' <<< "$there") || true
-		[ -n "${p:-}" ] || die "$other didn't say where it is; nothing changed"
+		# (one server's words in a command on the other: an address and a port, and nothing else)
+		two_place "${h:-}" "${p:-}" || die "$other didn't say where it is; nothing changed"
 		out=$(remote "${sudo}/usr/local/sbin/vpn-relay pass $devs $other $h $p" </dev/null 2>&1) || rc=$?
 		two_told "$out"
 		[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether that was done; when it answers: vpn-sync two-servers $name"
 		[ $rc -eq 0 ] || die "$name wasn't changed"
-		read -r p h < <(awk -F'\t' '$1=="PASS" { print $2, $3; exit }' <<< "$out") || true
+		h="" p=""; read -r p h < <(awk -F'\t' '$1=="PASS" { print $2, $3; exit }' <<< "$out") || true
+		two_place "$h" "$p" || die "$name didn't say where it passes $devs on; nothing changed on $other"
 		there=$(two_there "$other" "via $devs $name $h $p") || rc=$?
 		if [ $rc -ne 0 ]; then
 			two_told "$there"
@@ -7061,7 +7125,17 @@ two_cmd() {
 	elif [ "$what" = off ]; then
 		for d in $devs; do
 			other=$(awk -F'\t' -v d="$d" '$1=="FIRST" && $2==d { print $3; exit }' <<< "$before")
-			if [ -z "$other" ]; then info "  $d doesn't go through two servers by way of $name"
+			entry=$(awk -F'\t' -v d="$d" '$1=="SECOND" && $2==d { print $3; exit }' <<< "$before")
+			if grep -q "^LEFT	$d	" <<< "$before"; then two_after remove "$d"; [ -n "$other$entry" ] || continue; fi
+			if [ -z "$other" ] && [ -n "$entry" ]; then
+				# said on the way out: the way in lets go as well, when it still has it, and what's left here goes in any case
+				if [ ! -f "$CONFIG_DIR/$entry.conf" ]; then info "  ! $entry isn't in your list of servers, so it wasn't told"
+				elif ! there=$(two_there "$entry" status); then two_told "$there"; info "  ! $entry couldn't be asked: it may still pass $d on (vpn-sync two-servers $entry off $d)"
+				elif grep -qxF "FIRST	$d	$name" <<< "$(two_names <<< "$there")"; then "$0" two-servers "$entry" off "$d" >/dev/null || info "  ! $entry still passes $d on (vpn-sync two-servers $entry off $d)"; fi
+				there=$(remote "${sudo}/usr/local/sbin/vpn-relay unvia $d" </dev/null 2>&1) || rc=$?
+				two_told "$there"; [ $rc -eq 0 ] || die "$name wasn't changed"
+				"$0" "$name" >/dev/null 2>&1 || true
+			elif [ -z "$other" ]; then info "  $d doesn't go through two servers by way of $name"
 			elif [ ! -f "$CONFIG_DIR/$other.conf" ]; then info "  ! $other isn't in your list of servers, so $d stays as it is there"
 			elif there=$(two_there "$other" "unvia $d"); then two_told "$there"; "$0" "$other" >/dev/null 2>&1 || true
 			else two_told "$there"; info "  ! $d stays as it is on $other: remove it there later (vpn-sync --remove $d --server $other)"; fi
@@ -7078,11 +7152,13 @@ two_cmd() {
 			if ! grep -qx "$p" <<< "$ports" && [ -n "$S_PROVIDER" ]; then fw_close_port udp "$p" || true; fi
 		done
 		for p in $ports; do
-			if ! grep -q "^RELAY	$p	" <<< "$before"; then if [ -n "$S_PROVIDER" ]; then fw_open_all; else no_cloud_fw "UDP $p"; fi; break; fi
+			# (one that was there may not have been opened, when the provider couldn't be asked the last time)
+			if [ -n "$S_PROVIDER" ] && [ "$what" = on ]; then fw_open_all; break; fi
+			if ! grep -q "^RELAY	$p	" <<< "$before"; then no_cloud_fw "UDP $p"; break; fi
 		done
 		[ "$what" = off ] || "$0" "$other" >/dev/null 2>&1 || true          # the new profile to the Desktop
 	fi
-	out=$(grep -E '^(RELAY|FIRST|SECOND)	' <<< "$out" || true)
+	out=$(grep -E '^(RELAY|FIRST|SECOND|LEFT)	' <<< "$out" | two_names || true)
 	two_say "$name" "$out"
 }
 # two_say NAME LINES: who goes through two servers, and whether it works, which the other server knows. Then the lines, with
@@ -7115,6 +7191,8 @@ two_say() {
 		info "  $d: in through $name, out through $other: $p"
 	done <<< "$text"
 	while IFS=$'\t' read -r _ d other _; do [ -z "$d" ] || { n=$((n + 1)); info "  $d: in through $other, out through $name"; }; done < <(grep '^SECOND	' <<< "$lines" || true)
+	# (a guest pass that ended by itself, or a removal nobody could follow up)
+	while IFS=$'\t' read -r _ d other _; do [ -z "$d" ] || { n=$((n + 1)); info "  ! $d was removed from $name, but may still get in to $other: vpn-sync two-servers $name off $d"; }; done < <(grep '^LEFT	' <<< "$lines" || true)
 	[ $n -gt 0 ] || info "  no device goes through two servers (vpn-sync two-servers $name on DEVICE OTHER_SERVER)"
 	printf '%s%s\n' "$text" "$lines" | sed '/^$/d'
 }

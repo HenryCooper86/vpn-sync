@@ -458,10 +458,12 @@ struct DeviceSheet: View {
             defer { rekeying = false }
             do {
                 _ = try await store.newTool(server, "vpn-rekey", shellQuoted(device.name), timeout: 180)
-                store.show(String(localized: "\(live.title(device.name)) has new keys. Give it its new profile."))
+                let also = await store.alsoThere(server, [device.name], rekey: true)
+                store.show([String(localized: "\(live.title(device.name)) has new keys. Give it its new profile."), also].compactMap { $0 }.joined(separator: " "))
             } catch {
                 notReplaced = error is NotSent
                 problem = await store.rekeyProblem(error, live.title(device.name), on: server)
+                if !notReplaced, let also = await store.alsoThere(server, [device.name], rekey: true, only: true) { problem = [problem, also].compactMap { $0 }.joined(separator: " ") }
             }
             // what's there now, whichever way it went
             await live.refreshDevices()

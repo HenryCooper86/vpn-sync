@@ -150,9 +150,13 @@ internal class HomeModel(val sheets: Sheets, val store: Store, val server: Strin
 
     fun scan() = change("scan", listOf("scan"), timeout = 180)
 
-    fun setWho(who: List<String>) = change(
-        "who", ServerHome.whoWords(who), at = { it.copy(who = who) }, done = { it.who.toSet() == who.toSet() },
-    )
+    /** vpn-home refuses the lot for one name it doesn't know any more: those are left out, once what there is has been read. */
+    fun setWho(who: List<String>) {
+        val devices = live?.devices?.map { it.name }.orEmpty()
+        val people = live?.usage?.people?.map { it.name }
+        val kept = if (devices.isEmpty() || people == null) who else who.filter { if (it.startsWith("@")) it.drop(1) in people else it in devices }
+        change("who", ServerHome.whoWords(kept), at = { it.copy(who = kept) }, done = { it.who.toSet() == kept.toSet() })
+    }
 
     fun off() = change("off", listOf("off"), done = { it.state == ServerHome.State.off })
 
@@ -205,7 +209,9 @@ internal class HomeModel(val sheets: Sheets, val store: Store, val server: Strin
     fun shareFile() {
         val text = code ?: return
         store.launchCareWork {
-            // (where the profiles are: a folder only this app reads, emptied when the app is left)
+            // (where the profiles are: a folder only this app reads. This file goes right after. The copy Android shares
+            // from stays for the app that reads it, until the next share, or until this app is left or returned to ten
+            // minutes or more later)
             val f = File(store.profilesDir.apply { mkdirs() }, fileName)
             f.writeText(text + "\n")
             runCatching { Files.setPosixFilePermissions(f.toPath(), PosixFilePermissions.fromString("rw-------")) }
@@ -512,8 +518,11 @@ private fun Who(m: HomeModel, h: ServerHome, wide: Boolean) {
                     )
                     @Composable fun section(title: String) =
                         Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = secondaryColor, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-                    if (people.isNotEmpty()) { section(tr("People")); for (p in people) pick("@$p", p) }
-                    if (nobodys.isNotEmpty()) { section(tr("Devices")); for (d in nobodys) pick(d, live?.title(d) ?: d) }
+                    // (and whoever was chosen and isn't among them any more, so that it can be taken away)
+                    val persons = (people + h.who.filter { it.startsWith("@") }.map { it.drop(1) }).distinct()
+                    val others = (nobodys + h.who.filterNot { it.startsWith("@") }).distinct()
+                    if (persons.isNotEmpty()) { section(tr("People")); for (p in persons) pick("@$p", p) }
+                    if (others.isNotEmpty()) { section(tr("Devices")); for (d in others) pick(d, live?.title(d) ?: d) }
                 }
             }
             if (m.care.homeBusy == "who" && !wide) Spinner()

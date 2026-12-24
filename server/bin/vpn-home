@@ -51,17 +51,29 @@ unit_put() { # unit_put NAME TEXT: 0 when it's new
 	printf '%s\n' "$2" > "/etc/systemd/system/$1"; systemctl daemon-reload
 }
 
-# every device's VPN address, "+" when it's let in and "-" when it isn't
+# every device's VPN address, "+" when it's let in and "-" when it isn't, or is paused
 let_in() {
 	{ [[ ! -x "$SBIN/vpn-usage" ]] || "$SBIN/vpn-usage" addresses 2>/dev/null | cut -f2,3
 		python3 -I -c 'import json, os, sys
 for f in sys.argv[1:]:
     for u in json.load(open(f))["users"] if os.path.exists(f) else []: print(u["name"] + "\t" + u["ip"])' "$ADDON_DIR/amneziawg/config.json" "$ADDON_DIR/amneziawg/config2.json"
-	} | awk -F'\t' -v OFS='\t' 'f=="w" { who[$0]=1; next } f=="p" { of[$1]="@" $2; next } NF>1 { s="-"; if ($1 in who) s="+"; if ($1 in of && of[$1] in who) s="+"; print s, $1, $2 }' \
-		f=w <(cat "$D/who" 2>/dev/null) f=p <(cat "$PEOPLE" 2>/dev/null) f=a -
+	} | awk -F'\t' -v OFS='\t' 'f=="w" { who[$0]=1; next } f=="p" { of[$1]="@" $2; next } f=="off" { off[$1]=1; next } NF>1 { s="-"; if ($1 in who) s="+"; if ($1 in of && of[$1] in who) s="+"; if ($1 in off) s="-"; print s, $1, $2 }' \
+		f=w <(cat "$D/who" 2>/dev/null) f=p <(cat "$PEOPLE" 2>/dev/null) f=off <(cat "${PEOPLE%/*}/paused.tsv" 2>/dev/null) f=a -
+}
+agh_answers() { # (asked again after an hour when it didn't answer, which takes a while, and after five minutes when it did)
+	local was; was=$(cat "$D/asked" 2>/dev/null || true)
+	if [[ -z "$was" || -z "$(find "$D/asked" -mmin "-$([[ "$was" == yes ]] && echo 5 || echo 60)" 2>/dev/null)" ]]; then
+		was=no; ! { python3 -I "$LIB_DIR/privacy.py" ask "$1" "$1" || python3 -I "$LIB_DIR/privacy.py" ask "$1" "$1"; } || was=yes
+		echo "$was" > "$D/asked"
+	fi
+	[[ "$was" == yes ]]
 }
 upstream() { # who's asked for every other name: what looks names up for the VPNs here already, or 1.1.1.1
-	if grep -qs 'chain dns ' /etc/vpn-sync/privacy.nft; then vpn_ip; else echo "1.1.1.1 1.0.0.1"; fi
+	local ip; ip=$(vpn_ip)
+	if grep -qs 'chain dns ' /etc/vpn-sync/privacy.nft; then echo "$ip"
+	# (AdGuard Home filters for the VPNs with a limit or a list of its owner's: then too, as long as it answers this server)
+	elif [[ -n "$ip" ]] && systemctl is-active --quiet AdGuardHome.service && agh_answers "$ip"; then echo "$ip"
+	else echo "1.1.1.1 1.0.0.1"; fi
 }
 
 link_up() { # the tunnel's end here; does nothing that's done already
@@ -143,10 +155,13 @@ heard() { # what the home computer says about itself, when it's news (a router s
 	[[ "$(get host)" == "$host" ]] || put host "$host"
 	[[ "$(get lan)" == "$lan" ]] || put lan "$lan"
 }
+guarded() { # the rules, then the tunnel: never the tunnel without them
+	rules_up || { table_there || link_down; return 1; }
+	link_up
+}
 apply() {
 	heard
-	link_up || return 1
-	rules_up || return 1
+	guarded || return 1
 	names_up; hear_up
 }
 
@@ -270,7 +285,7 @@ case "$cmd" in
 		code; status ;;
 	code) need; code ;;
 	up) # (the unit, as the server starts: the names and the listener have units of their own, which wait for this one)
-		on || exit 0; link_up; rules_up ;;
+		on || exit 0; guarded ;;
 	lan)
 		[[ $# -eq 1 ]] || usage; lan=$(py lan "$1") || die "not a home network: $1 (such as 192.168.1.0/24)" 64
 		take_lock; need; put lan "$lan"; apply; status ;;
@@ -291,6 +306,8 @@ case "$cmd" in
 		all=$(all_devices); people=$(cut -f2 "$PEOPLE" 2>/dev/null | sort -u || true); text=""
 		if [[ $# -ne 1 || "$1" != none ]]; then
 			for w in "$@"; do
+				# (one that's let in and isn't here any more goes by itself: it mustn't keep the others from being changed)
+				if has_line "$w" "$(cat "$D/who" 2>/dev/null)" && ! has_line "${w#@}" "$(if [[ "$w" == @* ]]; then echo "$people"; else echo "$all"; fi)"; then continue; fi
 				if [[ "$w" == @* ]]; then has_line "${w#@}" "$people" || die "nobody named '${w#@}' has a device here" 66
 				else [[ "$w" =~ $NAME_RE ]] && has_line "$w" "$all" || die "no device named '$w'" 66; fi
 				text+="$w"$'\n'

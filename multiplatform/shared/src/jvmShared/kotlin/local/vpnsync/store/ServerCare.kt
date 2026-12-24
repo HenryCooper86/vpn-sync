@@ -412,6 +412,7 @@ class ServerCare {
         try {
             val d = DynamicDNS.parse(store.newTool(server, "vpn-ddns", "status", timeout = 30)) ?: throw StoreError.Failed(tr("The server's answer couldn't be read."))
             ddns = d; ddnsNote = null
+            d.dns?.let { store.ddnsNames[server] = it.name } ?: store.ddnsNames.remove(server)
         } catch (e: CancellationException) { throw e } catch (e: Exception) { ddnsNote = said(e) }
     }
 

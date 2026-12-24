@@ -460,8 +460,10 @@ final class ServerLive: ObservableObject, Identifiable {
         }
         await refreshDevices()
         await refreshUsage()
-        store.show(failure ?? (names.count == 1 ? String(localized: "Removed \(names[0]). Sync on the Mac to update its Desktop folder.")
-                                                : String(localized: "Removed \(names.count) devices.")))
+        let also = await store.alsoThere(name, names, rekey: false)          // (whichever way it went: some may be gone)
+        let done = failure ?? (names.count == 1 ? String(localized: "Removed \(names[0]). Sync on the Mac to update its Desktop folder.")
+                                                : String(localized: "Removed \(names.count) devices."))
+        store.show([done, also].compactMap { $0 }.joined(separator: " "))
         return failure == nil
     }
 

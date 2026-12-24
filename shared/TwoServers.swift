@@ -47,6 +47,39 @@ struct TwoServers: Equatable {
         }
         return TwoServers(ways: t.ways + parse(mine.filter { $0[0] == "SECOND" }.map { $0.joined(separator: "\t") }.joined(separator: "\n"), server: server).ways)
     }
+    /// vpn-relay's lines with the servers by the names they have here: they may have others in the app that set it up, or have
+    /// been renamed since. The address says which is which; one that isn't found keeps its name.
+    static func localNames(_ out: String, _ servers: [(name: String, addresses: [String])]) -> String {
+        var to: [String: String] = [:]
+        for f in lines(out) {
+            guard let (name, address) = f[0] == "RELAY" && f.count >= 5 ? (f[4], f[2]) : (f[0] == "SECOND" || f[0] == "LEFT") && f.count >= 4 ? (f[2], f[3]) : nil else { continue }
+            let there = servers.filter { $0.addresses.contains(address) }.map(\.name)
+            if let first = there.first, !there.contains(name) { to[name] = first }
+        }
+        guard !to.isEmpty else { return out }
+        return lines(out).map { row -> String in
+            var f = row
+            let at = f[0] == "RELAY" ? 4 : f[0] == "FIRST" || f[0] == "SECOND" || f[0] == "LEFT" ? 2 : Int.max
+            if at < f.count, let n = to[f[at]] { f[at] = n }
+            return f.joined(separator: "\t")
+        }.joined(separator: "\n")
+    }
+    /// vpn-sync's ALSO lines, as words: devices that were removed or got new keys, and still get in to another server.
+    static func also(_ out: String, _ server: String) -> [String] {
+        lines(out).filter { $0.count >= 3 && $0[0] == "ALSO" }
+            .map { $0[2].isEmpty ? notSaid(server, $0[1]) : alsoWords($0[1], $0[2]) }
+    }
+    static func alsoWords(_ device: String, _ other: String) -> String {
+        String(localized: "\(device) also comes out of \(other), where its keys still work. Do the same there.")
+    }
+    static func notSaid(_ server: String, _ device: String) -> String {
+        String(localized: "\(server) didn't say whether \(device) goes on to another server, where its keys would still work.")
+    }
+    /// Of these devices, the ones that were removed on the way in (its LEFT rows) or got new keys there (still in its FIRST rows),
+    /// and the server each may still get in to.
+    static func followed(_ out: String, _ devices: [String], rekey: Bool) -> [(device: String, exit: String)] {
+        lines(out).filter { $0.count >= 3 && $0[0] == (rekey ? "FIRST" : "LEFT") && devices.contains($0[1]) }.map { ($0[1], $0[2]) }
+    }
     /// The servers `out` says devices go on to: the ones to ask for join.
     static func exits(_ out: String) -> [String] { Array(Set(lines(out).filter { $0[0] == "FIRST" && $0.count >= 3 }.map { $0[2] })).sorted() }
 

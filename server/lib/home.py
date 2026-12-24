@@ -91,8 +91,11 @@ def rules(net):
     # home answers; it doesn't call this server, but to say where it is
     t += chain("input", "filter hook input priority -6",
                ['iifname "wghome" ct state established,related accept', 'iifname "wghome" ip daddr %s udp dport 5186 accept' % me, 'iifname "wghome" drop',
-                # (what else is on this address is for nobody: only the names are)
-                "ip daddr %s udp dport 5354 accept" % me, "ip daddr %s tcp dport 5354 accept" % me, 'iifname != "lo" ip daddr %s drop' % me])
+                # (what else is on this address is for nobody: only the names are, and those for who's let in)
+                *(["ip saddr @let ip daddr %s udp dport 5354 accept" % me, "ip saddr @let ip daddr %s tcp dport 5354 accept" % me] if let else []),
+                "ip daddr %s drop" % me])
+    # the VPNs that are programs call from this server itself, for anybody: only the look around (opened) goes there from here
+    t += chain("away", "filter hook output priority -6", ['oifname "wghome" meta mark != %s drop' % MARK])
     # (before the VPN installers' own rule, which would send it with the server's public address)
     t += chain("outward", "nat hook postrouting priority 90", ['oifname "wghome" masquerade'])
     return "\n".join(t + ["}"]) + "\n"
@@ -119,6 +122,7 @@ def unbound(net, up):
 def opened(iface, kind=socket.SOCK_STREAM):
     s = socket.socket(socket.AF_INET, kind); s.setblocking(False)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, iface.encode() + b"\0")
+    s.setsockopt(socket.SOL_SOCKET, 36, int(MARK, 16))          # (SO_MARK: what the rules let out from here)
     return s
 
 
@@ -130,7 +134,9 @@ def knock(iface, todo, wait):
         while todo and len(busy) < 400:
             a, p = todo.pop()
             try: s = opened(iface)
-            except OSError: todo.append((a, p)); break
+            except OSError:
+                if not busy: raise          # (not too many at once: there's no way home any more)
+                todo.append((a, p)); break
             e = s.connect_ex((a, p))
             if e not in (0, errno.EINPROGRESS): s.close(); continue
             busy[s.fileno()] = (s, a, p, time.monotonic() + wait); poll.register(s, select.POLLOUT)

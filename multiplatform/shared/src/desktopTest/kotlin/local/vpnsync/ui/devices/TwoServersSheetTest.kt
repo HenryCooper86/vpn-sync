@@ -20,7 +20,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import local.vpnsync.Strings
 import local.vpnsync.model.DemoAnswers
+import local.vpnsync.store.exported
+import local.vpnsync.store.importExported
+import local.vpnsync.store.ok
 import local.vpnsync.store.remove
+import local.vpnsync.ui.settings.StoreFixture
 import local.vpnsync.ui.Demo
 import local.vpnsync.ui.LocalSheets
 import local.vpnsync.ui.SheetHost
@@ -97,6 +101,48 @@ class TwoServersSheetTest {
         }
         d.store.remove("Frankfurt"); d.store.remove("Oregon")
         sheet(d, "pixel-8", Sheets()) { onNodeWithText("This needs a second server").assertExists() }
+    }
+
+    /** Two servers that aren't the sample, with pixel going in through Tokyo and out through Frankfurt. */
+    private fun real(fail: String?, takes: (String) -> Long = { 0L }, body: (StoreFixture, () -> RelayModel, List<String>) -> Unit) {
+        val f = StoreFixture()
+        val log = mutableListOf<String>()
+        try {
+            f.connector.takes = takes
+            f.connector.respondOn = { c, command ->
+                val words = command.substringAfter("/usr/local/sbin/vpn-relay ", "").replace("'", "")
+                val tokyo = c.host == "203.0.113.1"
+                if (words.isNotEmpty()) log += (if (tokyo) "Tokyo " else "Frankfurt ") + words
+                when {
+                    words.isEmpty() -> null
+                    fail != null && words.startsWith(fail) -> ok("", 1, "vpn-relay: no\n")
+                    words == "where" -> ok("WHERE\t203.0.113.2\t51820\n")
+                    words == "status" && tokyo -> ok("RELAY\t51900\t203.0.113.2\t51820\tFrankfurt\nFIRST\tpixel\tFrankfurt\n")
+                    words == "status" -> ok("SECOND\tpixel\tTokyo\t203.0.113.1\t51900\t1\t0\n")
+                    else -> ok("PASS\t51900\t203.0.113.2\n")
+                }
+            }
+            kotlinx.coroutines.runBlocking { f.store.importExported(listOf(exported("Tokyo"), exported("Frankfurt", "203.0.113.2"))) }
+            body(f, { RelayModel(Sheets(), f.store, "Tokyo", "pixel", f.store.live["Tokyo"]!!).also { m -> kotlinx.coroutines.runBlocking { m.load() } } }, log)
+        } finally { f.close() }
+    }
+
+    @Test fun anOldWayThatWontLetGoStopsTheChange() = real("unpass") { _, model, log ->
+        val m = model()
+        m.pickEntry("Frankfurt")
+        m.turnOn(send = false)
+        assertEquals("Tokyo: no", m.failed)
+        assertTrue(log.none { " pass " in it }, log.toString())
+        assertEquals("Tokyo", m.way?.entry)          // still known, so it's tried again next time
+    }
+
+    @Test fun aChangeGoingOnIsKnownToASheetOpenedAgain() = real(null, takes = { if ("unvia" in it) 3_000 else 0 }) { f, model, _ ->
+        model().turnOff()
+        val again = model()
+        assertTrue(again.working)
+        again.turnOff()
+        // (counted as sent: the answer is still on its way)
+        assertEquals(1, f.connector.opened.flatMap { it.runs }.count { "vpn-relay unvia" in it })
     }
 
     @Test fun pictures() {

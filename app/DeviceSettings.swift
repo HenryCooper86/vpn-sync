@@ -95,14 +95,14 @@ extension Model {
         let s = server
         let (code, out) = await cli(["rekey", s, name], label: String(localized: "Replacing \(name)'s keys…"))
         guard code == 0 else {
-            if code != -2 { setFailed(code, String(localized: "Replace Keys failed: \(toolError(s, out))")) }
+            if code != -2 { setFailed(code, ([String(localized: "Replace Keys failed: \(toolError(s, out))")] + TwoServers.also(out, s)).joined(separator: "\n")) }
             await reloadAsync()
             return
         }
         await refreshUsage(s)
         guard s == server else { return }
         await reloadAsync()
-        notices = [String(localized: "\(name) has new keys. Give it its new profile: the old one doesn't work any more.")]
+        notices = [String(localized: "\(name) has new keys. Give it its new profile: the old one doesn't work any more.")] + TwoServers.also(out, s)
         qrDevice = devices.first { $0.name == name && $0.hasQR }
     }
 }

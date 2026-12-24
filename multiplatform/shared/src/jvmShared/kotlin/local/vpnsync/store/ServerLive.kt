@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import local.vpnsync.model.answerLost
 import local.vpnsync.model.AddonInfo
 import local.vpnsync.model.DayTraffic
 import local.vpnsync.model.DemoData
@@ -535,11 +536,18 @@ class ServerLive internal constructor(val name: String, private val store: Store
         var failure: String? = null
         try { store.tool(name, "/usr/local/sbin/vpn-remove-client ${names.joinToString(" ") { shellQuoted(it) }}", timeout = 140 + 40 * names.size) }
         catch (e: CancellationException) { throw e }
-        catch (e: Exception) { failure = said(e) }
+        catch (e: Exception) {
+            failure = said(e)
+            // (with its answer lost it may still be at it)
+            if (answerLost(e)) store.waitForTools(name, 120)
+        }
+        // whatever became of it, some may be gone: where those went on to another server
+        val left = store.followRelayed(name, names, rekey = false)
         refreshDevices()
         refreshUsage()
-        store.show(failure ?: if (names.size == 1) tr("Removed %@. Sync on the Mac to update its Desktop folder.", names[0])
-                              else tr("Removed %lld devices.", names.size))
+        val done = failure ?: if (names.size == 1) tr("Removed %@. Sync on the Mac to update its Desktop folder.", names[0])
+                              else tr("Removed %lld devices.", names.size)
+        store.show(listOfNotNull(done, left).joinToString(" "))
         return failure == null
     }
 

@@ -56,6 +56,7 @@ links() { local f; for f in "$REALITY_DIR/$name.txt" "$LINKS_DIR"/*/"$name.txt" 
 old_links=$(links)
 # other servers' links in its subscription go with its address (vpn-sub push): the old keys there still work
 pushed=""; for f in "$SUB_DIR"/peers/*/"$name.txt"; do [[ ! -s "$f" ]] || { f=${f%/*}; pushed+="${pushed:+, }${f##*/}"; }; done
+strong=0; if [[ -f "$ADDON_DIR/amneziawg/config2.json" ]] && grep -q "^DEVICE	$name	stronger	" <<< "$("$SBIN/vpn-addon" strong status 2>/dev/null 9>&-)"; then strong=1; fi
 started=1
 "$SBIN/vpn-remove-client" --keep-settings "$name" >> "$out" 2>&1 < /dev/null 9>&- || rc=70
 if exists; then
@@ -79,6 +80,8 @@ if [[ $added -eq 0 ]]; then
 	else tell "Its settings are kept. Add it again with the same name (vpn-add-client $name) to get them back."; fi
 	exit 70
 fi
+# the stronger disguise it had (before the pause: that holds for both)
+if [[ $strong -eq 1 ]]; then "$SBIN/vpn-addon" strong use "$name" >> "$out" 2>&1 9>&- || { tell "! AmneziaWG: $name is on the standard disguise now; choose the stronger one for it again"; rc=70; }; fi
 # one that's paused stays so on the VPNs that have no address to block
 if has_line "$name" "$(paused_names)"; then
 	if have_reality; then "$SBIN/vpn-reality" suspend "$name" >> "$out" 2>&1 9>&- || { tell "! Reality: $name is paused, and couldn't be paused there"; rc=70; }; fi

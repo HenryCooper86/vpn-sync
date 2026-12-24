@@ -36,6 +36,13 @@ require_root
 
 die() { echo "vpn-addon: $*" >&2; exit 1; }
 script_of() { echo "$ADDON_LIB/$1.sh"; }
+# AmneziaWG's ports and units as they are now: the lists, the provider's firewall and the service's switch go by these
+awg_listed() {
+	local p u=vpnsync-amneziawg.service
+	p=$(bash "$(script_of amneziawg)" info | sed -n 's/^PORTS=//p')
+	[[ ! -f "$ADDON_DIR/amneziawg/config2.json" ]] || u+=" vpnsync-amneziawg2.service"
+	[[ -z "$p" ]] || sed -i -e "s/^PORTS=.*/PORTS=\"$p\"/" -e "s/^UNITS=.*/UNITS=\"$u\"/" "$ADDON_DIR/amneziawg.conf"
+}
 meta() { bash "$(script_of "$1")" meta 2>/dev/null | awk -F= -v k="$2" '$1==k && !f { sub(/^[^=]*=/, ""); print; f=1 }'; }
 need() { addon_on "$1" || die "'$1' isn't installed"; }
 # the installed add-ons with a link per device
@@ -311,6 +318,8 @@ service)
 	;;
 
 users)
+	# (the last one on the stronger disguise takes its interface along)
+	awg2=0; [[ ! -f "$ADDON_DIR/amneziawg/config2.json" ]] || awg2=1
 	op="${2:-}"; shift 2 || true
 	[[ "$op" =~ ^(add|remove|suspend|unsuspend)$ && $# -gt 0 ]] || die "usage: vpn-addon users add|remove|suspend|unsuspend NAME..."
 	for n in "$@"; do [[ "$n" =~ $NAME_RE ]] || die "invalid name '$n'"; done
@@ -321,6 +330,7 @@ users)
 		bash "$(script_of "$id")" users "$op" "$@" || { echo "$(addon_get "$id" NAME): couldn't $op $*" >&2; rc=1; continue; }
 		[[ "$before" == "$(cat "$ADDON_DIR/$id.held" 2>/dev/null || true)" ]] || did+="${did:+, }$(addon_get "$id" NAME)"
 	done
+	[[ $awg2 -eq 0 || -f "$ADDON_DIR/amneziawg/config2.json" ]] || awg_listed
 	case "$op" in
 		add|remove) sub_refresh ;;
 		*) [[ -z "$did" ]] || echo "$did: ${op}ed $*" ;;
@@ -349,10 +359,7 @@ strong)
 	for n in "$@"; do [[ "$n" =~ $NAME_RE ]] || die "invalid name '$n'"; done
 	take_lock; need amneziawg
 	rc=0; bash "$(script_of amneziawg)" strong "$op" "$@" || rc=1
-	# its ports and units as they are now: the lists, the provider's firewall and the service's switch go by these
-	p=$(bash "$(script_of amneziawg)" info | sed -n 's/^PORTS=//p'); u=vpnsync-amneziawg.service
-	[[ ! -f "$ADDON_DIR/amneziawg/config2.json" ]] || u+=" vpnsync-amneziawg2.service"
-	[[ -z "$p" ]] || sed -i -e "s/^PORTS=.*/PORTS=\"$p\"/" -e "s/^UNITS=.*/UNITS=\"$u\"/" "$ADDON_DIR/amneziawg.conf"
+	awg_listed
 	sub_refresh; report_mark amneziawg; ipv6_again
 	[[ ! -x /usr/local/sbin/vpn-privacy ]] || /usr/local/sbin/vpn-privacy sync || true
 	[[ ! -f /etc/vpn-sync/home/conf ]] || /usr/local/sbin/vpn-home sync || true

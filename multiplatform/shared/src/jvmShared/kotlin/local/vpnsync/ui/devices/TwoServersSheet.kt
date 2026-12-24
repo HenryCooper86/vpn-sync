@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.coroutines.cancellation.CancellationException
+import local.vpnsync.model.StoreError
 import local.vpnsync.model.TwoServers
 import local.vpnsync.model.toolsTooOld
 import local.vpnsync.store.RelayChange
@@ -85,7 +86,8 @@ internal class RelayModel(
     var loading by mutableStateOf(false); private set
     var entry by mutableStateOf(server); private set
     var exit by mutableStateOf(""); private set
-    var working by mutableStateOf(false); private set
+    /** This device's way is being changed, from this sheet or from one that was closed since. */
+    val working: Boolean get() = device in store.relayChanging
     var failed by mutableStateOf<String?>(null); private set
     /** What became of its port in a cloud firewall. */
     var said by mutableStateOf<String?>(null); private set
@@ -127,12 +129,21 @@ internal class RelayModel(
         val had = way
         val from = entry
         val to = exit
-        change(to) {
-            // (in through another one until now: that one lets go of it first)
-            if (had != null && (had.entry != from || had.exit != to)) {
-                try { store.relayOff(had.entry, device) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+        val old = had?.takeIf { it.entry != from || it.exit != to }
+        var read = from
+        change(to, { read }) {
+            // (in through another one until now: that one lets go of it first, and if it can't, nothing more is done)
+            var left: String? = null
+            if (old != null) {
+                read = old.entry
+                left = try { store.relayOff(old).said } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    val why = said(e)
+                    throw StoreError.Failed(if (old.entry in why) why else "${old.entry}: $why")
+                }
+                read = from
             }
-            val now = store.relayOn(from, device, to)
+            var now = store.relayOn(from, device, to)
+            now = now.copy(said = listOfNotNull(left, now.said).joinToString(" ").ifEmpty { null })
             if (send && sheets.stack.any { it === me }) openSendProfile(sheets, store, to, device, title)
             now
         }
@@ -140,12 +151,13 @@ internal class RelayModel(
 
     fun turnOff() {
         val had = way ?: return
-        change(had.exit) { store.relayOff(had.entry, device) }
+        change(had.exit, { had.entry }) { store.relayOff(had) }
     }
 
-    private fun change(out: String, what: suspend () -> RelayChange) {
+    /** [read]: the server to ask how things are if it fails. */
+    private fun change(out: String, read: () -> String, what: suspend () -> RelayChange) {
         if (working) return
-        working = true; failed = null; said = null
+        store.relayChanging.add(device); failed = null; said = null
         store.launchWork {
             try {
                 val now = what()
@@ -158,8 +170,8 @@ internal class RelayModel(
                 // (left meanwhile: said all the same)
                 if (sheets.stack.none { it === me }) store.show(said(e))
                 // what is, is read again: part of it may be done
-                try { two = store.twoServers(entry) } catch (c: CancellationException) { throw c } catch (_: Exception) {}
-            } finally { working = false }
+                try { two = store.twoServers(read()) } catch (c: CancellationException) { throw c } catch (_: Exception) {}
+            } finally { store.relayChanging.remove(device) }
         }
     }
 
@@ -176,6 +188,10 @@ internal fun TwoServersContent(m: RelayModel) {
     val wide = LocalWide.current
     val sheet = LocalSheet.current
     LaunchedEffect(Unit) { m.start() }
+    // (a change begun by a sheet that was closed: what it left is read once it's done)
+    var waited by remember { mutableStateOf(false) }
+    val busy = m.working
+    LaunchedEffect(busy) { if (busy) waited = true else if (waited) { waited = false; m.load() } }
     // a wide window's dialog is left with Cancel until the device goes this way; a phone's page has its own large heading,
     // so its bar names the device
     val bar = if (wide) tr("Two Servers in a Row") else m.title

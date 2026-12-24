@@ -13,6 +13,8 @@ class MemoryPlatform(var network: String = "Wi-Fi", override val os: String = "t
     val opened = mutableListOf<String>()
     val copied = mutableListOf<String>()
     val shared = mutableListOf<List<File>>()
+    /** Where a share's copies would stay, when a test gives one. */
+    override var sharedDir: File? = null
     var nextPick: PickedFile? = null
     var unlockAnswer = true
     override suspend fun networkName() = network

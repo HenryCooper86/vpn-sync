@@ -59,6 +59,8 @@ interface Platform {
     /** The app's own folders (created). */
     val dataDir: File
     val cacheDir: File
+    /** Where [share] puts its copies, when it makes any that stay. */
+    val sharedDir: File? get() = null
     /** Whether the system's language is Chinese, for Strings.systemIsChinese. */
     val systemIsChinese: Boolean
 

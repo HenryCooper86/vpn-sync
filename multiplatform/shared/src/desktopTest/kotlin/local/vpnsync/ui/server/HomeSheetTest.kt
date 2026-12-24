@@ -105,6 +105,21 @@ class HomeSheetTest {
         }
     }
 
+    @Test fun someoneChosenWhoIsGoneCanBeTakenAway() = Demo(os = "android").use { d ->
+        d.quiet()
+        // (a person without devices now, a removed device, and one that was given to a person since)
+        local.vpnsync.model.DemoAnswers.run("Tokyo", "sudo -n /usr/local/sbin/vpn-home who '@Gone' 'old-phone' 'alex-iphone' '@Alex'", d.store.clock())
+        val care = ServerCare()
+        sheet(d, care) {
+            tap("home-who", d)
+            onNodeWithTag("home-who-@Gone").assertExists()
+            onNodeWithTag("home-who-alex-iphone").assertExists()
+            tap("home-who-old-phone", d)
+            // (what the server would refuse isn't sent with the rest)
+            assertEquals(listOf("alex-iphone", "@Alex").toSet(), care.home?.who?.toSet())
+        }
+    }
+
     @Test fun aWideWindowHasSwitchesAndTheRoute() = Demo().use { d ->
         d.quiet()
         val care = ServerCare()

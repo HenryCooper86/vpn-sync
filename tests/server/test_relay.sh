@@ -107,6 +107,8 @@ FIRST	phone	Frankfurt"
 	docker restart -t 5 "$s-a" >/dev/null; ip_was=$ip_a; for _ in 1 2 3 4 5 6 7 8 9 10; do at a 'systemctl is-active vpnsync-relay' | grep -qx active && break; sleep 1; done
 	ok "after a restart it goes on" "$([[ "$(ip a)" == "$ip_was" ]] && dial b phone)" "$ip_b"
 	ok "a backup has it" "$(at a 'vpn-backup create | tar tz | grep relay | sort | paste -sd" "'),$(at b 'vpn-backup create | tar tz | grep relay | paste -sd" "')" "relay/ relay/first.tsv relay/out.tsv,relay/ relay/second.tsv"
+	at a "vpn-relay pass tv Frankfurt $ip_b 51900" >/dev/null; ok "the second server by a new name: the same port, for both devices" "$(at a "vpn-relay pass phone Main $ip_b 51900" | grep -E '^(PASS|RELAY|FIRST)' | tr '\t' ' ' | paste -sd, -)" "PASS 51841 $ip_a,RELAY 51841 $ip_b 51900 Main,FIRST phone Main,FIRST tv Main"
+	at a "vpn-relay pass phone Frankfurt $ip_b 51900; vpn-relay unpass tv" >/dev/null
 	at b 'mkdir /tmp/k; vpn-relay save /tmp/k; vpn-relay off; vpn-relay restore /tmp/k/relay' >/dev/null
 	ok "saved, off and put back" "$(at b 'vpn-relay status | cut -f2-5 | paste -sd" "; grep ^Endpoint /root/vpn-setup/phone.conf')" "laptop	Tokyo	$ip_a	51841 phone	Tokyo	$ip_a	51841
 Endpoint = $ip_a:51841"
@@ -116,10 +118,16 @@ Endpoint = $ip_a:51841"
 		at a "vpn-relay $x" >/dev/null; ok "refused: $x" "$(docker exec "$s-a" bash -c "vpn-relay $x" >/dev/null 2>&1; echo $?)" 64
 	done
 	ok "what was there is as it was" "$(at a 'vpn-relay status | paste -sd"|"')" "RELAY	51841	$ip_b	51900	Frankfurt|FIRST	phone	Frankfurt"
-	ok "off: the device made for it goes, the other is direct again" "$(at b 'vpn-relay unvia phone laptop; ls /root/vpn-setup/*.conf; grep ^Endpoint /root/vpn-setup/laptop.conf')" "/root/vpn-setup/laptop.conf
+	ok "off: the device made for it goes, the other is direct again" "$(at b 'vpn-relay unvia phone laptop; ls /root/vpn-setup/*.conf; grep ^Endpoint /root/vpn-setup/laptop.conf')" "HERE	laptop
+/root/vpn-setup/laptop.conf
 Endpoint = $ip_b:51900"
 	ok "and nothing is passed on any more" "$(at a "vpn-relay unpass phone; systemctl is-active vpnsync-relay; vpn-status | grep -c relay; iptables-save | grep -c $ip_b" | paste -sd, -)" "inactive,0,0"
-	ok "a removed device goes from the list" "$(at a "vpn-relay pass phone Frankfurt $ip_b 51900 >/dev/null; vpn-remove-client phone >/dev/null; vpn-relay status")" ""
+	at a "vpn-add-client late >/dev/null; vpn-relay pass late Frankfurt $ip_b 51900 >/dev/null; vpn-remove-client late 2>&1 | true; sleep 1" >/dev/null 2>&1
+	ok "nobody there to hear it: it still goes through to the end" "$(at a 'vpn-relay status; ls /root/vpn-setup/late.conf 2>/dev/null; vpn-relay settled late')" "LEFT	late	Frankfurt	$ip_b"
+	ok "a removed device goes from the list; where it may still get in is kept" "$(at a "vpn-relay pass phone Frankfurt $ip_b 51900 >/dev/null; vpn-remove-client phone >/dev/null; vpn-relay status")" "LEFT	phone	Frankfurt	$ip_b"
+	ok "also when it's removed again, and in a backup" "$(at a 'vpn-remove-client phone >/dev/null 2>&1; vpn-relay forget phone; vpn-relay status | grep -c ^LEFT; vpn-backup create | tar tz | grep -c relay/left.tsv' | paste -sd, -)" 1,1
+	ok "a new one of that name doesn't go there beside the old one, but elsewhere it may" "$(at a "vpn-relay pass phone Frankfurt $ip_b 51900 >/dev/null 2>&1; echo \$?; vpn-relay status | cut -f1 | paste -sd, -" | paste -sd: -)" 65:LEFT
+	ok "until it's settled" "$(at a 'vpn-relay settled tv; vpn-relay status | grep -c ^LEFT; vpn-relay settled phone; vpn-relay status')" 1
 	at a "vpn-relay pass tv Frankfurt $ip_b 51900; vpn-relay off" >/dev/null
 	ok "all off: nothing left" "$(at a "ls -d /etc/vpn-sync/relay /etc/systemd/system/*relay* 2>/dev/null | wc -l; iptables-save | grep -c $ip_b" | paste -sd, -)" "0,0"
 	for x in a b c w d; do docker rm -f "$s-$x" >/dev/null 2>&1; done; docker network rm "$s" >/dev/null 2>&1

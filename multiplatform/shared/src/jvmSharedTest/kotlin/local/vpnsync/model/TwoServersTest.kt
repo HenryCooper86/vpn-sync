@@ -36,6 +36,24 @@ class TwoServersTest {
             "Frankfurt doesn't have it any more. Set it up again.", "Frankfurt has a new address or port. Set it up again.", "Frankfurt doesn't answer now"))
     }
 
+    private fun server(name: String, host: String, lastIP: String? = null) =
+        ServerConfig(name, host, "ubuntu", 22, hostKey = "ssh-ed25519 AAAA", lastIP = lastIP)
+
+    @Test fun theNamesHere() {
+        val here = listOf(server("Japan", "203.0.113.1"), server("Germany", "de.example.com", "203.0.113.2"), server("Oregon", "203.0.113.3"))
+        val said = "RELAY\t51900\t203.0.113.2\t51820\tFrankfurt\nFIRST\tphone\tFrankfurt\nSECOND\tnas\tOsaka\t203.0.113.1\t51901\t0\t0\n"
+        check("by the last IP and the host", TwoServers.localNames(said, here),
+            "RELAY\t51900\t203.0.113.2\t51820\tGermany\nFIRST\tphone\tGermany\nSECOND\tnas\tJapan\t203.0.113.1\t51901\t0\t0\n")
+        check("by the host", TwoServers.localNames("SECOND\ta\tb\tde.example.com\t1", here), "SECOND\ta\tGermany\tde.example.com\t1")
+        check("by its dynamic DNS name", TwoServers.localNames("SECOND\ta\tb\tme.duckdns.org\t1", here, mapOf("Oregon" to "me.duckdns.org")),
+            "SECOND\ta\tOregon\tme.duckdns.org\t1")
+        check("a removed device's record too", TwoServers.localNames("LEFT\ta\tFrankfurt\t203.0.113.2", here), "LEFT\ta\tGermany\t203.0.113.2")
+        check("no match stays", TwoServers.localNames("SECOND\ta\tb\t198.51.100.9\t1", here), "SECOND\ta\tb\t198.51.100.9\t1")
+        // two of this app's servers at one address: the one of the same name stays
+        val twice = listOf(server("A", "203.0.113.1"), server("B", "203.0.113.1"))
+        check("the same name stays", TwoServers.localNames("RELAY\t1\t203.0.113.1\t2\tB", twice), "RELAY\t1\t203.0.113.1\t2\tB")
+    }
+
     @Test fun suggested() {
         val all = listOf("Tokyo", "Osaka", "Frankfurt")
         check("the first other", TwoServers.suggested("Tokyo", all), "Osaka")

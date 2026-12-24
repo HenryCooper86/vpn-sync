@@ -5,15 +5,17 @@
 #   vpn-relay status                       RELAY <udp port here> <the other server's address> <its port> <its name>
 #                                          FIRST <device> <name of the server it goes out through>       (this server is the way in)
 #                                          SECOND <device> <name of the server it comes in by> <that one's address> <port> <made 0|1> <last seen, epoch or 0>
+#                                          LEFT <device> <server> <address>: removed here, and its keys may still work on that one
 # On the first server:
 #   vpn-relay pass DEVICE NAME HOST PORT   the device's packets go on to WireGuard on HOST:PORT, the server called NAME. Prints
 #                                          PASS <udp port> <address for the profile>. One port for each server that's passed on to
 #   vpn-relay unpass DEVICE...             not any more; a port nobody uses is closed
+#   vpn-relay settled DEVICE...            they're dealt with on the other server too: no LEFT any more
 # On the second:
 #   vpn-relay where                        WHERE <this server's address> <WireGuard's port>
 #   vpn-relay via DEVICE NAME HOST PORT    the device comes in by the server called NAME, at HOST:PORT. A device that isn't here
 #                                          yet is made (and goes again with "unvia")
-#   vpn-relay unvia DEVICE...
+#   vpn-relay unvia DEVICE...              HERE <device> for one that is still on this server after it, with keys that work
 # For the other tools:
 #   vpn-relay up | down | sync             the rules: as the server starts and stops, and once a minute (a name that leads elsewhere)
 #   vpn-relay forget DEVICE...             devices that were removed
@@ -28,6 +30,7 @@ require_root
 SBIN=/usr/local/sbin D=/etc/vpn-sync/relay UNIT=vpnsync-relay.service
 OUT="$RELAY_OUT"          # name, host, port, port here: the servers this one passes on to
 FIRST="$D/first.tsv"      # device, name of the server it goes out through
+LEFT="$D/left.tsv"        # device, name and host of the server it went on to when it was removed here
 SECOND="$RELAY_SECOND"    # device, name, host and port of the server it comes in by, made here for it
 RULES="$D/rules"          # what's in the firewall now: port here, address, port
 LABEL_RE='^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$'
@@ -141,6 +144,7 @@ status() {
 	local d n h p m
 	rows "$OUT" | awk -F'\t' -v OFS='\t' '{ print "RELAY", $4, $2, $3, $1 }'
 	rows "$FIRST" | sed 's/^/FIRST\t/'
+	rows "$LEFT" | sed 's/^/LEFT\t/'
 	while IFS=$'\t' read -r d n h p m; do [[ -z "$d" ]] || printf 'SECOND\t%s\t%s\t%s\t%s\t%s\t%s\n' "$d" "$n" "$h" "$p" "$m" "$(seen "$d")"; done < <(rows "$SECOND")
 }
 
@@ -152,6 +156,8 @@ pass)
 	[[ "$2" =~ $LABEL_RE ]] || die "bad server name: $2" 64
 	host_ok "$3" && valid_port "$4" || die "not a server's address and port: $3 $4" 64
 	take_lock
+	# (removed here once, and not there: it would find the old one there, with the keys that one has)
+	! rows "$LEFT" | D="$1" N="$2" H="$3" awk -F'\t' '$1==ENVIRON["D"] && ($2==ENVIRON["N"] || $3==ENVIRON["H"]) { f=1 } END { exit !f }' || die "an earlier '$1' is still on $2, with keys that work: remove '$1' there first" 65
 	# (with IPv6 on, the name also leads to the IPv6 address, which passes nothing on)
 	if ipv6_on; then me=$(public_ipv4); else me=$(profile_host); fi; [[ -n "$me" ]] || die "this server's own address isn't known now; try again in a minute"
 	a=$(address "$3"); [[ -n "$a" ]] || die "$3 leads to no address" 65
@@ -161,8 +167,15 @@ pass)
 	for f in OUT FIRST; do was=${!f}; printf -v "was_$f" %s "$(rows "$was")"; done
 	undo() { local rc=$?; trap '' PIPE INT TERM HUP; [[ $rc -eq 0 ]] || { printf %s "${was_OUT:+$was_OUT$'\n'}" | put "$OUT"; printf %s "${was_FIRST:+$was_FIRST$'\n'}" | put "$FIRST"; apply >/dev/null 2>&1 || true; }; }
 	trap undo EXIT; trap 'exit 130' INT TERM HUP PIPE
-	unpass "$1"          # (it may have gone out through another one)
-	here=$(awk -F'\t' -v n="$2" '$1==n { print $4; exit }' <<< "$was_OUT"); [[ -n "$here" ]] || here=$(free_port) || die "no free port for it"
+	# the same server by another name now: it keeps its port, and the profiles that call it go on
+	old=$(N="$2" H="$3" P="$4" awk -F'\t' '$1==ENVIRON["N"] { same=1 } $2==ENVIRON["H"] && $3==ENVIRON["P"] { o=$1 } END { if (!same) print o }' <<< "$was_OUT")
+	if [[ -n "$old" ]]; then
+		O="$old" N="$2" awk -F'\t' -v OFS='\t' '$1==ENVIRON["O"] { $1=ENVIRON["N"] } NF' <<< "$was_OUT" | put "$OUT"
+		O="$old" N="$2" awk -F'\t' -v OFS='\t' '$2==ENVIRON["O"] { $2=ENVIRON["N"] } NF' <<< "$was_FIRST" | put "$FIRST"
+	fi
+	here=$(rows "$OUT" | awk -F'\t' -v n="$2" '$1==n { print $4; exit }')
+	unpass "$1"          # (it may have gone out through another one);
+	[[ -n "$here" ]] || here=$(free_port) || die "no free port for it"
 	{ rows "$OUT" | N="$2" awk -F'\t' '$1!=ENVIRON["N"]'; printf '%s\t%s\t%s\t%s\n' "$2" "$3" "$4" "$here"; } | put "$OUT"
 	{ rows "$FIRST"; printf '%s\t%s\n' "$1" "$2"; } | sort | put "$FIRST"
 	apply || die "the packets couldn't be passed on; it's as it was"
@@ -199,18 +212,24 @@ unvia)
 		elif has_line "$n" "$(all_devices)" && ! "$SBIN/vpn-remove-client" "$n" >/dev/null; then echo "couldn't remove '$n', which was made here for this" >&2; rc=70
 		else drop "$SECOND" "$n"; fi
 	done
-	sub_refresh; status; exit $rc ;;
+	sub_refresh; status; for n in "$@"; do ! has_line "$n" "$(all_devices)" || printf 'HERE\t%s\n' "$n"; done; exit $rc ;;
+settled) devices_ok "$@"; [[ -s "$LEFT" ]] || exit 0; take_lock; drop "$LEFT" "$@" ;;
 up) [[ -s "$OUT" ]] || exit 0; forward_on; rules_up ;;
 down) rules_down ;;
 sync) [[ -s "$OUT" || -s "$RULES" ]] || exit 0; take_lock 20; forward_on; rules_up ;;
-forget) devices_ok "$@"; [[ -d "$D" ]] || exit 0; take_lock; drop "$SECOND" "$@"; if [[ -s "$FIRST" ]]; then unpass "$@"; apply; fi ;;
-save) [[ $# -eq 1 && -d "$1" ]] || usage; [[ -s "$OUT" || -s "$SECOND" ]] || exit 0
-	umask 077; mkdir "$1/relay"; for f in out first second; do [[ ! -s "$D/$f.tsv" ]] || cp "$D/$f.tsv" "$1/relay/"; done ;;
+forget)
+	devices_ok "$@"; [[ -d "$D" ]] || exit 0; take_lock
+	# (a removed device can still get in to the server it went on to: kept until an app that reaches that one has seen to it)
+	{ rows "$LEFT"; rows "$FIRST" | O="$(rows "$OUT")" N=" $* " awk -F'\t' -v OFS='\t' 'BEGIN { k = split(ENVIRON["O"], l, "\n"); for (i = 1; i <= k; i++) { split(l[i], a, "\t"); at[a[1]] = a[2] } }
+		index(ENVIRON["N"], " " $1 " ") { print $1, $2, at[$2] }'; } | sort -u | put "$LEFT"
+	drop "$SECOND" "$@"; if [[ -s "$FIRST" ]]; then unpass "$@"; apply; fi ;;
+save) [[ $# -eq 1 && -d "$1" ]] || usage; [[ -s "$OUT" || -s "$SECOND" || -s "$LEFT" ]] || exit 0
+	umask 077; mkdir "$1/relay"; for f in out first second left; do [[ ! -s "$D/$f.tsv" ]] || cp "$D/$f.tsv" "$1/relay/"; done ;;
 restore)
 	[[ $# -eq 1 && -d "$1" ]] || usage
 	for f in "$1"/*.tsv; do [[ ! -s "$f" ]] || ! LC_ALL=C grep -qvE '^[A-Za-z0-9._-]+(	[A-Za-z0-9._-]+){1,4}$' "$f" || die "the backup's list of two servers can't be read"; done
 	take_lock; install -d -m 700 "$D"
-	for f in out first second; do rm -f "$D/$f.tsv"; [[ ! -s "$1/$f.tsv" ]] || install -m 600 "$1/$f.tsv" "$D/$f.tsv"; done
+	for f in out first second left; do rm -f "$D/$f.tsv"; [[ ! -s "$1/$f.tsv" ]] || install -m 600 "$1/$f.tsv" "$D/$f.tsv"; done
 	[[ ! -s "$OUT" ]] || need_conntrack >/dev/null || true
 	apply; while IFS= read -r n; do relay_put "$n"; done < <(rows "$SECOND" | cut -f1) ;;
 off)

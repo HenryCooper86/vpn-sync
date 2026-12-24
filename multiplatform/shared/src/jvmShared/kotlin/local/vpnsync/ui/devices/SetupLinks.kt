@@ -40,6 +40,8 @@ import local.vpnsync.model.toolsTooOld
 import local.vpnsync.model.trimSpaces
 import local.vpnsync.store.ServerLive
 import local.vpnsync.store.Store
+import local.vpnsync.store.followRelayed
+import local.vpnsync.store.reach
 import local.vpnsync.store.fetch
 import local.vpnsync.store.said
 import local.vpnsync.tr
@@ -607,9 +609,15 @@ internal class LostDeviceModel(val sheets: Sheets, val store: Store, val server:
 
     private suspend fun execute() {
         error = null
+        var sent = false
+        var rekeyed = false
         try {
             stepText = tr("Revoking old keys…")
+            store.reach(server)
+            sent = true
             store.newTool(server, "vpn-rekey", shellQuoted(device), "", timeout = 140)
+            rekeyed = true
+            val left = store.followRelayed(server, listOf(device), rekey = true)
             stepText = tr("Rotating subscription…")
             attempt { store.newTool(server, "vpn-sub", "rotate", shellQuoted(device), timeout = 40) }
             stepText = tr("Creating new setup link…")
@@ -617,11 +625,13 @@ internal class LostDeviceModel(val sheets: Sheets, val store: Store, val server:
             live.refreshDevices()
             working = false
             if (sheets.isTop(me)) sheets.close(me)
-            sheets.show(tr("Lost Device")) { LostDeviceResult(store, server, device, link) }
+            sheets.show(tr("Lost Device")) { LostDeviceResult(store, server, device, link, left) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = said(e)
+            // (the keys may have been made all the same: where it comes out of another server is said)
+            val left = if (sent && !rekeyed) store.followRelayed(server, listOf(device), rekey = true, made = false) else null
+            error = listOfNotNull(said(e), left).joinToString(" ")
         } finally {
             working = false
         }
@@ -650,7 +660,7 @@ private fun LostDeviceForm(m: LostDeviceModel) {
 }
 
 @Composable
-private fun LostDeviceResult(store: Store, server: String, device: String, link: String?) {
+private fun LostDeviceResult(store: Store, server: String, device: String, link: String?, left: String?) {
     Column {
         FormSection {
             row {
@@ -660,6 +670,8 @@ private fun LostDeviceResult(store: Store, server: String, device: String, link:
                 }
             }
             row { NoteRow(tr("The lost device can no longer connect to %@.", server)) }
+            // (where it came out of another server too, and that one couldn't be told)
+            if (left != null) row { Text(left, fontSize = 14.sp, lineHeight = 19.sp, color = palette.warning, modifier = RowPadding.fillMaxWidth()) }
         }
         if (link != null) {
             Text(tr("New One-Time Setup Link"), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,

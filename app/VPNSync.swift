@@ -569,7 +569,7 @@ final class Model: ObservableObject {
             if !done.isEmpty {
                 notices.insert(adding ? String(localized: "Added \(done.joined(separator: listSep)).") : String(localized: "Removed \(done.joined(separator: listSep))."), at: 0)
             }
-            notices += warnings
+            notices += warnings + (adding ? [] : TwoServers.also(output, srv))
         }
         if code == 0 && done.count == names.count {
             if here {

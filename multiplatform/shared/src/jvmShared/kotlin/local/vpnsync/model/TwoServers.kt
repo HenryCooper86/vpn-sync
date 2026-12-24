@@ -33,6 +33,32 @@ data class TwoServers(val ways: List<Way> = emptyList()) {
         private fun date(s: String): Instant? = s.toLongOrNull()?.takeIf { it > 0 }?.let { Instant.ofEpochSecond(it) }
 
         /**
+         * vpn-relay status with the servers in it by the names they have here: whichever app set it up may have called them
+         * otherwise (a renamed server, another list). A server is known by an address: its last IP, its host, or its dynamic
+         * DNS name ([ddns], by server name) where that's known. One of the same name stays; no match stays. As vpn-sync's
+         * two_names.
+         */
+        fun localNames(out: String, servers: List<ServerConfig>, ddns: Map<String, String> = emptyMap()): String {
+            fun has(s: ServerConfig, address: String) = s.lastIP == address || s.host == address || ddns[s.name] == address
+            val rows = out.split("\n").map { it.split("\t") }
+            val names = mutableMapOf<String, String>()
+            for (f in rows) {
+                val (name, address) = when {
+                    f[0] == "RELAY" && f.size >= 5 -> f[4] to f[2]
+                    (f[0] == "SECOND" || f[0] == "LEFT") && f.size >= 4 -> f[2] to f[3]
+                    else -> continue
+                }
+                if (address.isEmpty() || servers.any { it.name == name && has(it, address) }) continue
+                servers.firstOrNull { has(it, address) }?.let { names[name] = it.name }
+            }
+            if (names.isEmpty()) return out
+            return rows.joinToString("\n") { f ->
+                val at = when (f[0]) { "RELAY" -> 4; "FIRST", "SECOND", "LEFT" -> 2; else -> -1 }
+                f.mapIndexed { i, v -> if (i == at) names[v] ?: v else v }.joinToString("\t")
+            }
+        }
+
+        /**
          * From what each server says itself: vpn-relay status on [server], and vpn-relay where and status on each way out
          * that answered ([exits], by name).
          */

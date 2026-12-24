@@ -123,6 +123,10 @@ class Store(
     val guards = mutableStateMapOf<String, local.vpnsync.model.ServerGuard>()
     val guardNotes = mutableStateMapOf<String, String>()
     val guardChanging = androidx.compose.runtime.mutableStateListOf<String>()
+    /** The devices whose way through two servers is being changed: kept here, so a sheet closed and opened again knows. */
+    val relayChanging = androidx.compose.runtime.mutableStateListOf<String>()
+    /** Each server's dynamic DNS name, where a page has read it (ServerCare). */
+    internal val ddnsNames = mutableMapOf<String, String>()
     internal val guardLocks = mutableMapOf<String, kotlinx.coroutines.sync.Mutex>()
     /** The setup going on on each server, or one that ended and wasn't seen yet (StoreSetup.kt). */
     val setups = mutableStateMapOf<String, SetupRun>()
@@ -507,6 +511,7 @@ class Store(
         if (locked && promptOnActive) unlock()
         promptOnActive = false
         for (l in _live.values) l.start()
+        clearShared()
         networkChanged()
         keepVersionFresh()
     }
@@ -519,6 +524,15 @@ class Store(
         promptOnActive = true
         if (lockEnabled && servers.isNotEmpty() && !demo && platform.canLock) locked = true
         Profiles.clear(profilesDir)
+        clearShared()
+    }
+
+    /**
+     * The copies made for a share sheet (some hold keys). A new one may still be being read by the app it went to, so
+     * only those ten minutes old or more go.
+     */
+    private fun clearShared(now: Long = System.currentTimeMillis()) {
+        platform.sharedDir?.listFiles()?.filter { now - it.lastModified() >= 600_000 }?.forEach { it.delete() }
     }
 
     /**

@@ -38,6 +38,8 @@ import local.vpnsync.model.prettyClientApp
 import local.vpnsync.model.shellQuoted
 import local.vpnsync.store.ServerLive
 import local.vpnsync.store.Store
+import local.vpnsync.store.followRelayed
+import local.vpnsync.store.reach
 import local.vpnsync.store.fetch
 import local.vpnsync.store.said
 import local.vpnsync.tr
@@ -127,11 +129,17 @@ internal class DeviceSheetModel(val sheets: Sheets, val store: Store, val server
         rekeying = true
         store.launchWork {
             try {
+                var sent = false
                 try {
+                    store.reach(server)
+                    sent = true
                     store.newTool(server, "vpn-rekey", shellQuoted(device), timeout = 180)
-                    store.show(tr("%@ has new keys. Give it its new profile.", live.title(device)))
+                    val left = store.followRelayed(server, listOf(device), rekey = true)
+                    store.show(listOfNotNull(tr("%@ has new keys. Give it its new profile.", live.title(device)), left).joinToString(" "))
                 } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                    sheets.confirm(tr("The keys weren't replaced"), said(e), tr("OK"), destructive = false) {}
+                    // (they may have been made all the same: where it comes out of another server is said)
+                    val left = if (sent) store.followRelayed(server, listOf(device), rekey = true, made = false) else null
+                    sheets.confirm(tr("The keys weren't replaced"), listOfNotNull(said(e), left).joinToString(" "), tr("OK"), destructive = false) {}
                 }
                 // what's there now, whichever way it went
                 live.refreshDevices()

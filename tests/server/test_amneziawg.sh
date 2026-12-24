@@ -313,6 +313,8 @@ stronger"
 	s 'vpn-addon strong not phone' > "$tmp/o" 2>&1; ok "standard again: its old profile, as it was" "$?,$([[ "$(s "cat $L/phone.conf")" == "$old" ]] && echo same)" 0,same
 	tunnel phone; ok "and it's in" "$(reach)" 1
 	ok "nobody uses it: gone, its port closed" "$(s "ls $A/amneziawg/config2.json $A/amneziawg/awg1.conf $A/amneziawg2.held /etc/systemd/system/vpnsync-amneziawg2.service 2>/dev/null; ip -o link | grep -c awg1; vpn-addon list | cut -f4,7; iptables-save | grep -cE '51831|10.66.2'; firewall-cmd --list-all --zone=public 2>/dev/null | grep -c 51831" | paste -sd, -)" "$(printf '0,active\tudp 51821,0')$([[ $d == alma ]] && echo ,0 || echo ,0)"
+	s 'vpn-addon strong use phone >/dev/null; vpn-addon users remove phone >/dev/null'; ok "the last one on it removed: only the standard one is in the lists" "$(s "vpn-addon list | cut -f4,7; vpn-addon service amneziawg restart >/dev/null 2>&1; echo \$?; vpn-status 2>/dev/null | grep -c '^PORT.amneziawg'" | paste -sd, -)" "$(printf 'active\tudp 51821,0,1')"
+	s 'vpn-addon users add phone >/dev/null'
 	s 'vpn-addon strong use phone >/dev/null; vpn-addon uninstall amneziawg >/dev/null 2>&1; rm -rf /root/vpn-sync-backups'
 	ok "uninstalled while in use: nothing is left" "$(s "ls -d $A/amneziawg* /etc/systemd/system/vpnsync-amneziawg* 2>/dev/null; ip -o link | grep -c awg; iptables-save | grep -cE '5183|5182|10.66.[12]'; firewall-cmd --permanent --list-all-zones 2>/dev/null | grep -cE '5183|10.66.2'" | paste -sd, -)" 0,0,0
 }

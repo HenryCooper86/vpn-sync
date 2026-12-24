@@ -122,6 +122,20 @@ one() {
 	s 'systemctl stop vpnsync-home-dns vpnsync-home-hear vpnsync-home; ip link del wghome; nft delete table inet vpnsync_home; ip rule del fwmark 0x5648; ip rule del oif wghome; systemctl start vpnsync-home vpnsync-home-dns vpnsync-home-hear' >/dev/null 2>&1
 	v=""; for _ in $(seq 30); do v=$(web a "$nas"); [[ "$v" == blocked ]] || break; done; ok "the server started again" "$v,$(name a family.home),$(st HOME 2)" "$net.5,$nas,on"
 	h 'systemctl restart wg-quick@vpnsync-home' >/dev/null 2>&1; for _ in $(seq 10); do v=$(web a "$nas"); [[ "$v" == blocked ]] || break; done; ok "the home computer started again" "$v" "$net.5"
+	s 'vpn-usage person ben-phone Zoe; vpn-home who anna-phone @Zoe; vpn-usage person ben-phone none; vpn-home who anna-phone @Zoe' >/dev/null 2>&1; r=$?; ok "a person without a device keeps nobody from being changed" "$r,$(st HOMEWHO 2)" "0,anna-phone"
+	# what runs on the server for anybody (the VPNs that are programs) doesn't get there, nor asks for the names; the rules come before the tunnel
+	r=$(s 'ip -4 -o addr show wghome | grep -oE "10\.[0-9.]+" | head -1'); h 'nohup python3 -m http.server 8088 >/dev/null 2>&1 &' >/dev/null 2>&1; sleep 1
+	ok "the server's own programs don't reach the home computer" "$(s "setpriv --reuid 65534 --regid 65534 --clear-groups python3 -c \"import socket; socket.create_connection(('${r%.*}.2', 8088), 3)\" 2>/dev/null && echo in || echo out; python3 -c \"import socket; socket.create_connection(('${r%.*}.2', 8088), 3)\" 2>/dev/null && echo in || echo out" | paste -sd, -)" "out,out"
+	ok "one who isn't let in doesn't learn the names there either" "$(s "ip netns exec b python3 -c \"
+import socket; k = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); k.settimeout(2); k.sendto(b'\\0\\1\\1\\0\\0\\1\\0\\0\\0\\0\\0\\0\\6family\\4home\\0\\0\\1\\0\\1', ('$r', 5354))
+try: k.recv(500); print('told')
+except OSError: print('nothing')\" 2>&1")" nothing
+	s 'cp /usr/sbin/nft /t/nft.real; systemctl stop vpnsync-home; ip link del wghome; nft delete table inet vpnsync_home; printf "#!/bin/sh\nexit 1\n" > /usr/local/sbin/nft; chmod 755 /usr/local/sbin/nft; PATH=/usr/local/sbin:$PATH vpn-home up' >/dev/null 2>&1
+	ok "without its rules there's no tunnel" "$(s 'ip link show wghome 2>/dev/null | wc -l')" 0
+	s 'rm /usr/local/sbin/nft; systemctl restart vpnsync-home; vpn-home sync' >/dev/null 2>&1; for _ in $(seq 20); do v=$(web a "$nas"); [[ "$v" == blocked ]] || break; done; ok "  and with them it's back" "$v" "$net.5"
+	ok "looking around ends when the way home is gone" "$(s 'timeout 20 python3 -I /usr/local/lib/vpn-sync/home.py scan 192.168.77.0/24 nosuch0 >/dev/null 2>&1; echo $?')" 1
+	# AdGuard Home that stops answering isn't asked for ever
+	ok "a resolver here that stopped answering is given up" "$(s 'echo yes > /etc/vpn-sync/home/asked; touch -d "10 minutes ago" /etc/vpn-sync/home/asked; sed -n "/^agh_answers()/,/^}/p" /usr/local/sbin/vpn-home > /t/agh; D=/etc/vpn-sync/home LIB_DIR=/usr/local/lib/vpn-sync bash -c "set -euo pipefail; . /t/agh; if agh_answers 192.0.2.1; then echo still; else echo given up; fi"; cat /etc/vpn-sync/home/asked; rm /etc/vpn-sync/home/asked' | paste -sd, -)" "given up,no"
 	s "vpn-home share $net.20 off" >/dev/null 2>&1; ok "not shared any more" "$(web a "$nas"),$(name a family.home)" "blocked,none"
 	# a backup has home's keys: put back on a server without them, home goes on by itself
 	ok "a backup of the server has them" "$(s 'vpn-backup create 2>/dev/null | tar tz | grep -c "^home/conf$"')" 1

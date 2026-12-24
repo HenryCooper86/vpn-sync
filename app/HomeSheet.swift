@@ -158,11 +158,12 @@ struct HomeSheet: View {
     }
 
     private var devices: [String] { m.devices.map(\.name) }
-    private var people: [String] { Array(Set((m.usageByServer[server]?.person ?? [:]).values)).sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
+    /// (and who is let in already: they can be taken away, also without a device now)
+    private var people: [String] { Array(Set((m.usageByServer[server]?.person ?? [:]).values).union((home?.who ?? []).filter { $0.hasPrefix("@") }.map { String($0.dropFirst()) })).sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
 
     private func who(_ h: ServerHome) -> some View {
         let mine = h.devices(devices) { m.usageByServer[server]?.person[$0] }
-        let nobodys = devices.filter { m.usageByServer[server]?.person[$0] == nil }
+        let nobodys = devices.filter { m.usageByServer[server]?.person[$0] == nil || h.who.contains($0) }
         let names = h.who.map { $0.hasPrefix("@") ? String($0.dropFirst()) : m.deviceTitle($0, server: server) }
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {

@@ -30852,6 +30852,26 @@
           }
         }
       }
+    },
+    "%@ also comes out of %@, where its keys still work. Do the same there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 也从 %@ 出去，它的密钥在那里仍然有效。请在那里也做同样的操作。"
+          }
+        }
+      }
+    },
+    "%@ didn't say whether %@ goes on to another server, where its keys would still work.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有说明 %@ 是否还通往另一台服务器，它的密钥在那里会仍然有效。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

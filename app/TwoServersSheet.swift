@@ -171,13 +171,19 @@ struct TwoServersSheet: View {
         exit = way?.exit ?? TwoServers.suggested(server, among: m.servers, country: Self.country) ?? ""
     }
 
+    /// Where it's turned off: this server when it's the way out (the way in may be gone, or not know of it any more), else the way in.
+    private func holder(_ way: TwoServers.Way) -> String { way.exit == server ? server : way.entry }
+
     private func start(send: Bool) {
         guard !working else { return }
         working = true; failed = nil
         let way = way, entry = entry, exit = exit
         Task {
             // (in through another one until now: that one lets go of it first)
-            if let way, way.entry != entry || way.exit != exit { _ = await m.runCLI(["two-servers", way.entry, "off", device], quiet: true) }
+            if let way, way.entry != entry || way.exit != exit {
+                let (rc, out) = await m.runCLI(["two-servers", holder(way), "off", device], quiet: true)
+                guard rc == 0 else { working = false; failed = m.toolError(holder(way), out); return }
+            }
             let (rc, out) = await m.runCLI(["two-servers", entry, "on", device, exit], quiet: true)
             working = false
             guard rc == 0 else { failed = m.toolError(out.contains("on \(exit)") || out.contains("\(exit) can't") ? exit : entry, out); return }
@@ -191,9 +197,9 @@ struct TwoServersSheet: View {
         guard !working, let way else { return }
         working = true; failed = nil
         Task {
-            let (rc, out) = await m.runCLI(["two-servers", way.entry, "off", device], quiet: true)
+            let (rc, out) = await m.runCLI(["two-servers", holder(way), "off", device], quiet: true)
             working = false
-            if rc == 0 { withAnimation(.snappy) { two = TwoServers(ways: two?.ways.filter { $0.device != device } ?? []) } } else { failed = m.toolError(way.entry, out) }
+            if rc == 0 { withAnimation(.snappy) { two = TwoServers(ways: two?.ways.filter { $0.device != device } ?? []) } } else { failed = m.toolError(holder(way), out) }
         }
     }
 }

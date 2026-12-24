@@ -229,6 +229,9 @@ it opens; the second sees the sites and only the first server's address. Sites s
 - It costs some speed, as everything travels further, and the data counts on both servers.
 - Pausing a device or giving it a limit works on each server by itself: do it on the second one to stop this connection.
 - The device on the second server is made for this, and removed when you turn it off. One that was there already stays.
+- Removing the device from the first server, or replacing its keys there, does the same on the second one. If that one can't be
+  reached, you're told: its keys there still work until you do it. After a guest pass that ended by itself,
+  `vpn-sync two-servers <server>` shows what's left on the second one, and `off <device>` clears it.
 
 ### Security audit
 

@@ -477,8 +477,10 @@ struct HomeWhoList: View {
 
     var body: some View {
         let person = live.usage?.person ?? [:]
-        let people = Array(Set(person.values)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        let nobodys = live.allDevices.map(\.name).filter { person[$0] == nil }
+        // (and who is let in already: they can be taken away, also without a device now, or as somebody's)
+        let who = care.home?.who ?? []
+        let people = Array(Set(person.values).union(who.filter { $0.hasPrefix("@") }.map { String($0.dropFirst()) })).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let nobodys = live.allDevices.map(\.name).filter { person[$0] == nil || who.contains($0) }
         List {
             Group {
                 if let f = care.failed { Section { Text(f).font(.callout).foregroundStyle(.orange) } }
