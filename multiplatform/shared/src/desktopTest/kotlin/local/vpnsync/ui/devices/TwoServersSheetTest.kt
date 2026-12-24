@@ -58,7 +58,8 @@ class TwoServersSheetTest {
         } finally { Strings.language = was }
     }
 
-    private fun ComposeUiTest.settle(d: Demo) { repeat(3) { d.advance(2_000); waitForIdle() } }
+    /** (No longer than it takes: the moving route is drawn for every moment that goes by.) */
+    private fun ComposeUiTest.settle(d: Demo) { repeat(3) { d.advance(700); waitForIdle() } }
     private fun ComposeUiTest.tap(tag: String, d: Demo) { onNodeWithTag(tag).performScrollTo().performClick(); settle(d) }
 
     @Test fun turnedOnAndOffAgain() = Demo(os = "android").use { d ->
