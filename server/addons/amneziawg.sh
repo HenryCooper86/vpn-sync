@@ -3,6 +3,7 @@
 # device, for the AmneziaWG and AmneziaVPN apps. It runs beside WireGuard, on an interface of its own.
 #   meta | install [udp PORT] | uninstall | users add|remove|suspend|unsuspend NAME... | profiles | info
 #   up, down          what its unit does: the interface, its address, forwarding and NAT
+#   strong status | use NAME... | not NAME... | again | off      the stronger disguise (below), for the devices that use it
 #
 # The engine is the kernel module when it's there, else amneziawg-go when that's in PATH (with awg), else the
 # module from AmneziaWG's own package archive, built by DKMS (Ubuntu 22.04 and later).
@@ -12,16 +13,30 @@
 # the same on both sides, and a client that doesn't know one refuses the whole profile. I1-I5 and version 3's
 # timings belong to one side only, so someone with a newer client can add them to a profile by hand.
 #
+# The stronger disguise is version 2: random bytes in every packet (S3, S4), and types that are never the same
+# number twice (ranges for H). It's a second interface, awg1, with a port, a subnet and keys of its own, there only
+# while a device uses it. Such a device's profile is for awg1; its place on awg0 stays, so the profile it has works
+# until the new one is on it.
+#
 # No IPv6 inside: profiles send ::/0 into the tunnel, where it ends, so nothing leaks around it.
 #
 # /etc/vpn-sync/addons/amneziawg: config.json (keys, settings, users; only root reads it), awg0.conf (made from
 # it for awg), engine, and what was there before packages were added. Suspended users: amneziawg.held.
-# A backup has config.json, awg0.conf and the held file; the rest belongs to this machine.
+# The stronger disguise has the same: config2.json, awg1.conf, amneziawg2.held.
+# A backup has these files of both; the rest belongs to this machine.
 set -euo pipefail
 . /usr/local/lib/vpn-sync/common.sh
-ID=amneziawg NAME=AmneziaWG IF=awg0 PORT=51821 MTU=1280
-UNIT="vpnsync-$ID.service"
-D="$ADDON_DIR/$ID" HELD="$ADDON_DIR/$ID.held" CONF="$ADDON_DIR/$ID/config.json" WG="$ADDON_DIR/$ID/$IF.conf"
+ID=amneziawg NAME=AmneziaWG PORT=51821 PORT2=51831 MTU=1280
+D="$ADDON_DIR/$ID"
+# side 1|2: which of the two interfaces everything below is about
+side() {
+	SIDE=$1
+	if [[ $1 == 2 ]]; then IF=awg1 UNIT="vpnsync-${ID}2.service" HELD="$ADDON_DIR/${ID}2.held" CONF="$D/config2.json" FWD="$D/firewalld2" FW="${ID}2"
+	else IF=awg0 UNIT="vpnsync-$ID.service" HELD="$ADDON_DIR/$ID.held" CONF="$D/config.json" FWD="$D/firewalld" FW="$ID"; fi
+	WG="$D/$IF.conf"
+}
+side 1
+strong_on() { [[ -f "$D/config2.json" ]]; }
 if [[ "${1:-}" == meta ]]; then
 	printf 'NAME=%s\nKIND=vpn\nPORTS=udp %s\nUNITS=%s\nLINKS=1\nDESC=%s\n' "$NAME" "$PORT" "$UNIT" \
 		"WireGuard made hard to recognise, for networks that block it. A profile per device for the AmneziaWG or AmneziaVPN app. Ubuntu 22.04 or later."
@@ -209,8 +224,10 @@ packages_gone() {
 # suspended. Prints "changed" when awg0.conf did; profiles
 # prints the names it wrote a profile for.
 awg_state() {
-	VPNSYNC_PAUSED="$([[ "$1" != add ]] || paused_names)" python3 - "$CONF" "$HELD" "$WG" "$MTU" "$@" <<'PY'
-import ipaddress, json, os, re, secrets, subprocess, sys
+	# (on the second interface also who is suspended on the first)
+	VPNSYNC_PAUSED="$([[ "$1" != add ]] || { paused_names; [[ $SIDE == 1 ]] || held_names; })" VPNSYNC_SIDE=$SIDE python3 - "$CONF" "$HELD" "$WG" "$MTU" "$@" <<'PY'
+import ipaddress, json, os, re, secrets, subprocess, sys, time
+strong = os.environ["VPNSYNC_SIDE"] == "2"
 conf, held_path, wg, mtu, op = sys.argv[1:6]
 args = list(sys.argv[6:])
 os.umask(0o077)
@@ -248,6 +265,15 @@ def settings():
     while True:
         p["S2"] = rand(15, 150)
         if p["S1"] + 56 != p["S2"]: break
+    if strong:
+        # (S4 is on every packet: a little is enough, and full-size packets still fit)
+        p["S3"], p["S4"] = rand(15, 150), rand(8, 32)
+        # one range in each quarter of the numbers there are, so that none touches another; above WireGuard's own 1-4
+        quarter, spans = 2147483647 // 4, []
+        for i in range(4):
+            width = rand(20000000, 200000000); a = rand(i * quarter + 5, (i + 1) * quarter - width - 1); spans.append("%d-%d" % (a, a + width))
+        for i, v in enumerate(sorted(spans, key=lambda _: secrets.randbelow(1 << 30))): p["H%d" % (i + 1)] = v
+        return p
     h = set()
     while len(h) < 4: h.add(rand(5, 2147483647))
     for i, v in enumerate(sorted(h, key=lambda _: secrets.randbelow(1 << 30))): p["H%d" % (i + 1)] = v
@@ -290,6 +316,7 @@ if op == "add":
         if not a: sys.exit("%s has no address left for %s" % (net, n))
         k = key()
         u = {"name": n, "private": k, "public": public(k), "psk": run("awg", "genpsk", check=True).strip(), "ip": a}
+        if strong: u["since"] = int(time.time())
         if n in paused: held[n] = u
         else: users.append(u)
 elif op == "remove":
@@ -350,6 +377,12 @@ dns_servers() {          # DNS_CHOICE, the VPN installers' menu
 	esac
 	echo "${s:-1.1.1.1, 1.0.0.1}"
 }
+# the names that use the stronger disguise, suspended ones too
+strong_names() {
+	strong_on || return 0
+	python3 -I -c 'import json, os, sys
+print("\n".join(sorted({u["name"] for u in json.load(open(sys.argv[1]))["users"]} | set(json.load(open(sys.argv[2])) if os.path.exists(sys.argv[2]) else {}))))' "$D/config2.json" "$ADDON_DIR/${ID}2.held"
+}
 # write_profiles [NAME...]: .conf and QR code; without names, all of them, and those of gone users go
 write_profiles() (
 	umask 077
@@ -357,6 +390,8 @@ write_profiles() (
 	[[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ || "$ip" =~ $HOST_RE ]] || { echo "couldn't tell this server's public address" >&2; exit 1; }
 	mkdir -p "$d"; chmod 700 "$LINKS_DIR" "$d"
 	names=$(awg_state profiles "$ip" "$(dns_servers)" "$d" "$@") || exit 1
+	# (a device with the stronger one: that one's, over the other)
+	if strong_on; then side 2; awg_state profiles "$ip" "$(dns_servers)" "$d" "$@" >/dev/null || exit 1; side 1; fi
 	while IFS= read -r n; do
 		[[ -n "$n" ]] || continue
 		if command -v qrencode >/dev/null; then qrencode -t PNG -s 6 -o "$d/$n-qr.png" < "$d/$n.conf" || exit 1; fi
@@ -376,12 +411,12 @@ write_unit() {
 	{
 		printf '[Unit]\nDescription=AmneziaWG (set up by vpn-sync)\nAfter=network-online.target firewalld.service dkms.service\nWants=network-online.target\n[Service]\n'
 		if [[ "$(cat "$D/engine")" == go ]]; then
-			printf 'Environment=LOG_LEVEL=error\nExecStart=%s -f %s\nExecStartPost=/bin/bash %s up\nRestart=on-failure\nRestartSec=2\n' "$(command -v amneziawg-go)" "$IF" "$me"
+			printf 'Environment=LOG_LEVEL=error\nExecStart=%s -f %s\nExecStartPost=/bin/bash %s up %s\nRestart=on-failure\nRestartSec=2\n' "$(command -v amneziawg-go)" "$IF" "$me" "$SIDE"
 		else
-			printf 'Type=oneshot\nRemainAfterExit=yes\nExecStart=/bin/bash %s up\n' "$me"
+			printf 'Type=oneshot\nRemainAfterExit=yes\nExecStart=/bin/bash %s up %s\n' "$me" "$SIDE"
 		fi
 		# (also when starting it failed)
-		printf 'ExecStopPost=/bin/bash %s down\n[Install]\nWantedBy=multi-user.target\n' "$me"
+		printf 'ExecStopPost=/bin/bash %s down %s\n[Install]\nWantedBy=multi-user.target\n' "$me" "$SIDE"
 	} > "/etc/systemd/system/$UNIT"
 	systemctl daemon-reload
 }
@@ -410,7 +445,7 @@ fwd_rules() { # fwd_rules add|remove
 }
 nat_on() {
 	local t r
-	if firewalld_on; then touch "$D/firewalld"; fwd_rules add; return; fi
+	if firewalld_on; then touch "$FWD"; fwd_rules add; return; fi
 	while read -r t r; do
 		# shellcheck disable=SC2086
 		iptables -w 5 -t "$t" -C $r 2>/dev/null || iptables -w 5 -t "$t" -I $r || return 1
@@ -420,7 +455,7 @@ nat_off() {
 	local t r
 	[[ -f "$WG" ]] || return 0
 	# (firewalld first: it wouldn't forget a rule that iptables has taken out already)
-	if [[ -f "$D/firewalld" ]] && firewalld_on; then fwd_rules remove; rm -f "$D/firewalld"; fi
+	if [[ -f "$FWD" ]] && firewalld_on; then fwd_rules remove; rm -f "$FWD"; fi
 	if command -v iptables >/dev/null; then
 		while read -r t r; do
 			# shellcheck disable=SC2086
@@ -457,23 +492,34 @@ awg_start() {
 	echo "AmneziaWG isn't listening on UDP $(awg_port)" >&2; return 1
 }
 
-# everything of it, as far as it got; what's left can be taken out by running it again
-remove_all() {
-	local f=0 ours=0
-	[[ -f "$D/engine" ]] && ours=1          # (an awg0 that was here before isn't ours)
+# this side's unit, interface and rules
+side_gone() {
+	local f=0
 	systemctl disable --now "$UNIT" >/dev/null 2>&1 || true
 	rm -f "/etc/systemd/system/$UNIT"; systemctl daemon-reload || true
 	systemctl reset-failed "$UNIT" 2>/dev/null || true
-	fw_close "$ID"
-	if [[ $ours == 1 ]]; then
-		[[ ! -f "$D/firewalld" ]] || firewalld_on || f=1
+	fw_close "$FW"
+	if [[ -f "$D/engine" ]]; then          # (an awg0 that was here before isn't ours)
+		[[ ! -f "$FWD" ]] || firewalld_on || f=1
 		awg_down
 		# firewalld was stopped in the meantime: out of its files
 		if [[ $f == 1 && -f "$WG" ]] && command -v firewall-offline-cmd >/dev/null; then
 			firewall-offline-cmd -q --zone=trusted --remove-source="$(awg_subnet)" >/dev/null 2>&1 || true
 			firewall-offline-cmd -q --direct --remove-rule ipv4 nat POSTROUTING 0 -s "$(awg_subnet)" ! -o "$IF" -j MASQUERADE >/dev/null 2>&1 || true
+			rm -f "$FWD"
 		fi
 	fi
+}
+# the stronger disguise goes, for everyone
+strong_gone() {
+	side 2
+	if [[ -f "$CONF" || -f "/etc/systemd/system/$UNIT" ]]; then side_gone; fi
+	rm -f "${CONF:?}" "${WG:?}" "${HELD:?}"
+	side 1
+}
+# everything of it, as far as it got; what's left can be taken out by running it again
+remove_all() {
+	strong_gone; side_gone
 	# forwarding was off before this, and nothing else here needs it
 	if [[ -f "$D/forward-on" ]] && ! have_openvpn && ! have_wireguard && ! ip link show dev docker0 >/dev/null 2>&1 \
 		&& ! grep -rqsE '^[[:space:]]*net\.ipv4\.ip_forward[[:space:]]*=[[:space:]]*1' /etc/sysctl.conf /etc/sysctl.d /usr/lib/sysctl.d /run/sysctl.d; then
@@ -485,6 +531,46 @@ remove_all() {
 	fi
 	rm -f "$HELD"
 	rm -rf "${D:?}"
+}
+
+# ---- the stronger disguise
+# a UDP port nobody has, from PORT2 on
+free_port() {
+	local p=$PORT2
+	while [[ -n "$(port_owner udp "$p")" ]] || listening udp "$p"; do p=$((p + 1)); [[ $p -lt 51900 ]] || return 1; done
+	echo "$p"
+}
+strong_start() { # its unit, from the files there are
+	side 2; write_unit
+	awg_start || return 1
+	fw_open "$FW" "udp $(awg_port)" || echo "! couldn't open UDP $(awg_port) in this server's firewall" >&2
+}
+strong_use() (
+	side 2; new=0 before=$(strong_names)
+	for n in "$@"; do
+		python3 -I -c 'import json, os, sys
+sys.exit(sys.argv[1] not in {u["name"] for u in json.load(open(sys.argv[2]))["users"]} | set(json.load(open(sys.argv[3])) if os.path.exists(sys.argv[3]) else {}))' \
+			"$n" "$D/config.json" "$ADDON_DIR/$ID.held" || { echo "AmneziaWG has no device '$n'" >&2; exit 1; }
+	done
+	want=(); for n in "$@"; do has_line "$n" "$before" || want+=("$n"); done
+	[[ ${#want[@]} -gt 0 ]] || exit 0
+	undo() { trap '' INT TERM HUP PIPE; trap - EXIT; set +e; if [[ $new == 1 ]]; then strong_gone; else side 2; change_peers remove "${want[@]}"; side 1; fi >/dev/null 2>&1; side 1; write_profiles "${want[@]}" >/dev/null 2>&1; }
+	trap undo EXIT; trap 'exit 130' INT TERM HUP PIPE
+	if ! strong_on; then
+		! ip link show dev "$IF" >/dev/null 2>&1 || { echo "there's an interface $IF already, which VPN Sync didn't make; leaving it alone" >&2; exit 1; }
+		port=$(free_port) || { echo "no free UDP port for it" >&2; exit 1; }
+		new=1; export WG_CONF OVPN_SERVER_CONF OVPN_FALLBACK_CONF; awg_state new "$port" >/dev/null || exit 1
+		strong_start || { echo "this server's AmneziaWG doesn't take the stronger disguise; it may be too old (its packages, or amneziawg-go and awg, need an update)" >&2; exit 1; }
+	fi
+	change_peers add "${want[@]}" || exit 1
+	side 1; write_profiles "${want[@]}" || exit 1
+	trap - EXIT INT TERM HUP PIPE
+)
+strong_not() {
+	side 2; strong_on || return 0
+	change_peers remove "$@" || return 1
+	[[ -n "$(strong_names)" ]] || strong_gone          # (nobody uses it any more)
+	side 1; write_profiles "$@"
 }
 
 case "${1:-}" in
@@ -521,18 +607,54 @@ users)
 	op="${2:-}"; shift 2 || true
 	[[ "$op" =~ ^(add|remove|suspend|unsuspend)$ && $# -gt 0 ]] || { echo "usage: $0 users add|remove|suspend|unsuspend NAME..." >&2; exit 64; }
 	change_peers "$op" "$@" || exit 1
+	if strong_on && [[ "$op" != add ]]; then
+		side 2; change_peers "$op" "$@" || exit 1
+		if [[ "$op" == remove && -z "$(strong_names)" ]]; then strong_gone; fi; side 1
+	fi
 	case "$op" in
 		add) write_profiles "$@" ;;
 		remove) for n in "$@"; do drop_profile "$n"; done ;;
 	esac
 	;;
 profiles) write_profiles ;;
+strong)
+	op="${2:-status}"; shift 2 || true
+	case "$op" in
+		status)
+			awg_seen || true
+			python3 -I - "$D" "$ADDON_DIR/$ID" <<'P'
+import json, os, sys
+d, held = sys.argv[1:3]
+def read(p):
+    try: return json.load(open(p))
+    except (OSError, ValueError): return {}
+def users(conf, held): return {u["name"]: u for u in read(conf).get("users", []) + list(read(held).values())}
+one, two, seen = users(d + "/config.json", held + ".held"), users(d + "/config2.json", held + "2.held"), {}
+try:
+    for l in open(d + "/seen"):
+        side, name, at = l.rstrip("\n").split("\t"); seen[side, name] = at
+except (OSError, ValueError): pass
+print("STRONG\t%s" % (read(d + "/config2.json").get("port") or "off"))
+for n in sorted(one):
+    print("DEVICE\t%s\t%s\t%s\t%s\t%s" % (n, "stronger" if n in two else "standard", seen.get(("1", n), 0), seen.get(("2", n), 0), two.get(n, {}).get("since", 0)))
+P
+			;;
+		use|not) [[ $# -gt 0 ]] || exit 64; "strong_$op" "$@" || exit 1 ;;
+		# after a restore: from its files, or without it when it can't be here
+		again)
+			strong_on || exit 0
+			net=$(side 2; awg_subnet); strong_start >/dev/null 2>&1 || { strong_gone; write_profiles; echo "the stronger disguise ($net) couldn't be started here; its devices are on the standard one again" >&2; exit 1; }
+			side 1; write_profiles ;;
+		off) strong_gone; write_profiles ;;
+		*) exit 64 ;;
+	esac
+	;;
 info)
-	echo "PORTS=udp $(awg_port)"
+	echo "PORTS=udp $(awg_port)$(! strong_on || { side 2; echo " udp $(awg_port)"; })"
 	echo "ENGINE=$( [[ "$(cat "$D/engine")" == go ]] && echo amneziawg-go || echo "kernel module")"
 	echo "SUBNET=$(awg_subnet)"
 	;;
-up) awg_up ;;
-down) awg_down ;;
-*) echo "usage: $0 meta | install [udp PORT] | uninstall | users add|remove|suspend|unsuspend NAME... | profiles | info" >&2; exit 64 ;;
+up) side "${2:-1}"; awg_up ;;
+down) side "${2:-1}"; awg_down ;;
+*) echo "usage: $0 meta | install [udp PORT] | uninstall | users add|remove|suspend|unsuspend NAME... | profiles | info | strong status|use|not|again|off" >&2; exit 64 ;;
 esac

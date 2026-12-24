@@ -38,7 +38,8 @@ for name in "$@"; do
 	log="$BACKUP_DIR/add-$name-$(date +%Y%m%d-%H%M%S).log"
 	( umask 077; : > "$log" )          # the installer shows the device's QR code
 	what=()
-	if have_openvpn; then
+	only=0; ! relay_only "$name" || only=1          # (it comes in through another server: vpn-relay)
+	if [[ $only == 0 ]] && have_openvpn; then
 		if ! "$LIB_DIR/nyr-addclient.exp" "$OVPN_DIR/openvpn-install.sh" "$name" "$DNS_CHOICE" >>"$log" 2>&1 \
 			|| [[ ! -s "$OVPN_DIR/$name.ovpn" ]] || ! has_line "$name" "$(ovpn_certs)"; then
 			echo "OpenVPN: creating '$name' failed (log: $log)" >&2
@@ -54,11 +55,12 @@ for name in "$@"; do
 			[[ ${#created[@]} -gt 0 ]] && echo "created before the failure: ${created[*]}" >&2
 			exit 70
 		fi
+		relay_put "$name"
 		qrencode -t PNG -s 8 -o "$WG_DIR/$name-wireguard-qr.png" < "$WG_DIR/$name.conf"
 		chmod 600 "$WG_DIR/$name.conf" "$WG_DIR/$name-wireguard-qr.png"; what+=("WireGuard")
 	fi
-	[[ -n "$(addon_ids)" ]] && { /usr/local/sbin/vpn-addon users add "$name" >>"$log" 2>&1 || echo "add-ons: couldn't make links for '$name' (log: $log)" >&2; }
-	if have_reality; then
+	[[ $only == 0 && -n "$(addon_ids)" ]] && { /usr/local/sbin/vpn-addon users add "$name" >>"$log" 2>&1 || echo "add-ons: couldn't make links for '$name' (log: $log)" >&2; }
+	if [[ $only == 0 ]] && have_reality; then
 		/usr/local/sbin/vpn-reality add "$name" >>"$log" 2>&1 && what+=("Reality") \
 			|| echo "Reality: creating '$name' failed (log: $log); its other profiles were kept" >&2
 	fi

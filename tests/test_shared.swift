@@ -14,6 +14,9 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
 @main struct Tests {
     static func main() {
         serverHome()
+        serverSites()
+        serverDisguise()
+        twoServers()
         // the server's report, with a last day
         let text = "USAGEAT\t1764500000\t2026-11-30\nUSAGE\ttv\t1\t2\t3\t4\nLIMIT\ttv\t10\t0\tpause\nPAUSED\tguest\texpired\t2026-11-30\nEXPIRY\tguest\t2026-11-29\nEXPIRY\ttv\t2026-12-31\nSOMETHING\tnew\n"
         let u = UsageState.parse(text)!
@@ -156,6 +159,107 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         check("home: names as the server takes them", ["Family Files", " NAS.home ", "a__b", "--x--", "Küche 2", String(repeating: "a", count: 40)].map { ServerHome.name($0) ?? "nil" },
               ["family-files", "nas", "a-b", "x", "k-che-2", String(repeating: "a", count: 32)])
         check("home: nothing left of a name", ["", "  ", "---", "家", ".home"].map { ServerHome.name($0) ?? "nil" }, ["nil", "nil", "nil", "nil", "nil"])
+    }
+
+    // Choose Sites: what vpn-sub sites says, what's asked of it, and where a site then goes
+    static func serverSites() {
+        let text = "SITES\tbut\tdevice\nSITE\t@cn\nSITE\tbank.example.com\nSITE\t@nothing\nSITE\tnot a site\n"
+            + "SITEGROUP\tcn\tcn baidu.com qq.com\nSITEGROUP\tstreaming\tnetflix.com\nSOMETHING\tnew\n"
+        let s = ServerSites.parse(text)!
+        check("sites: the choice", [s.mode.rawValue, "\(s.chosen)"], ["but", "true"])
+        check("sites: groups and the device's own", s.groups.map(\.rawValue) + s.own, ["cn", "bank.example.com"])
+        check("sites: what's in a group", s.known[.cn] ?? [], ["cn", "baidu.com", "qq.com"])
+        check("sites: the server's choice", ServerSites.parse("SITES\teverything\tserver\n")?.chosen, false)
+        check("sites: no SITES line, or a mode from a newer server", [ServerSites.parse("SITE\t@cn\n") == nil, ServerSites.parse("SITES\tsomehow\tdevice\n") == nil], [true, true])
+        check("sites: subscriptions off", [ServerSites.off("vpn-sub: subscriptions are off"), ServerSites.off("vpn-sub: no device named x here")], [true, false])
+
+        check("sites: the command's words", s.words, ["but", "cn", "bank.example.com"])
+        check("sites: the server tool's words", s.toolWords, ["but", "@cn", "bank.example.com"])
+        var two = s; two.groups = [.social, .cn, .ai]
+        check("sites: groups in one order", two.toolWords, ["but", "@cn", "@ai", "@social", "bank.example.com"])
+        var all = s; all.mode = .everything
+        check("sites: everything has no words after it", [all.words, all.toolWords], [["everything"], ["everything"]])
+        check("sites: everything is the same whatever was picked", all.same(as: { var o = all; o.own = []; return o }()), true)
+        check("sites: another pick isn't the same", s.same(as: two), false)
+        var none = s; none.groups = []; none.own = []
+        check("sites: all but nothing isn't a choice", [none.complete, s.complete, all.complete], [false, true, true])
+
+        check("sites: typed or copied", ["https://www.Example.com/a?b=1#c", " example.com. ", "example.com:8443", "http://a.b-c.example.org/", "bücher.de", "例子.中国"].map { ServerSites.site($0) ?? "nil" },
+              ["example.com", "example.com", "example.com", "a.b-c.example.org", "xn--bcher-kva.de", "xn--fsqu00a.xn--fiqs8s"])
+        check("sites: what isn't a site", ["", "example", "-a.com", "a-.com", "a..com", "1.2.3.4", "a b.com", "a.com;reboot", "@cn", "$(x).com", String(repeating: "a.", count: 61) + "com"].filter { ServerSites.site($0) != nil }, [])
+
+        let went = { (s: ServerSites) in ["baidu.com", "map.baidu.com", "notbaidu.com", "https://bank.example.com/x", "example.com", "netflix.com"].map { s.throughVPN($0) == true ? "vpn" : "direct" } }
+        check("sites: all but some", went(s), ["direct", "direct", "vpn", "direct", "vpn", "vpn"])
+        var only = s; only.mode = .only
+        check("sites: only some", went(only), ["vpn", "vpn", "direct", "vpn", "direct", "direct"])
+        check("sites: everything", went(all), ["vpn", "vpn", "vpn", "vpn", "vpn", "vpn"])
+        check("sites: nowhere for what isn't a site", [s.throughVPN("") == nil, all.throughVPN("hello") == nil], [true, true])
+    }
+
+    // Stronger Disguise: what vpn-addon strong says, and where each device stands
+    static func serverDisguise() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000), t = 1_800_000_000
+        let text = "STRONG\t51831\nDEVICE\tphone\tstronger\t\(t - 9000)\t\(t - 30)\t\(t - 4000)\nDEVICE\tlaptop\tstronger\t\(t - 60)\t0\t\(t - 3600)\n"
+            + "DEVICE\ttv\tstandard\t\(t - 400)\t0\t0\nDEVICE\tnew\tstandard\t0\t0\t0\nDEVICE\tshort\tstandard\nSOMETHING\telse\n"
+        let s = ServerDisguise.parse(text)!
+        check("disguise: the devices", s.devices.map(\.name), ["phone", "laptop", "tv", "new"])
+        check("disguise: on the stronger one", [s.stronger, s.devices.count], [2, 4])
+        check("disguise: seen on the one it uses", s.devices.map { $0.seen.map { "\(Int(now.timeIntervalSince($0)))" } ?? "-" }, ["30", "-", "400", "-"])
+        check("disguise: and on the standard one", s.devices[1].seenStandard, now.addingTimeInterval(-60))
+        check("disguise: waiting for its new profile", [s.pending.map(\.name), s.devices.filter(\.waits).map(\.name)], [["laptop"], ["laptop"]])
+        check("disguise: nobody uses it", ServerDisguise.parse("STRONG\toff\n")?.devices.count, 0)
+        check("disguise: no STRONG line", ServerDisguise.parse("DEVICE\tphone\tstandard\t0\t0\t0\n") == nil, true)
+        check("disguise: no AmneziaWG", [ServerDisguise.missing("vpn-addon: AmneziaWG isn't installed"), ServerDisguise.missing("vpn-addon: which devices?")], [true, false])
+
+        func state(_ stronger: Bool, seen: TimeInterval? = nil, since: TimeInterval? = nil) -> String {
+            let d = ServerDisguise.Device(name: "d", stronger: stronger, seen: seen.map { now.addingTimeInterval(-$0) }, since: since.map { now.addingTimeInterval(-$0) })
+            switch d.state(now) {
+            case .connected: return "connected"
+            case .seen: return "seen"
+            case .send: return "send"
+            case .old: return "old"
+            case .never: return "never"
+            }
+        }
+        check("disguise: connected for 3 minutes", [state(true, seen: 0), state(false, seen: 179), state(true, seen: 180), state(false, seen: 90_000)], ["connected", "connected", "seen", "seen"])
+        check("disguise: a day to send the profile", [state(true, since: 0), state(true, since: 86_399), state(true, since: 86_400), state(true)], ["send", "send", "old", "send"])
+        check("disguise: never there, on the standard one", state(false, since: 100_000), "never")
+        check("disguise: in words", [s.devices[0].say(now), s.devices[1].say(now), s.devices[3].say(now)], ["Connected", "Send the new profile to finish", "Not connected yet"])
+
+        check("disguise: a stronger profile", [ServerDisguise.isStronger(profile: "[Interface]\nS1 = 1\nS2 = 2\nS3 = 3\n"), ServerDisguise.isStronger(profile: "[Interface]\nS1 = 1\nS2 = 2\n"),
+                                               ServerDisguise.isStronger(profile: "[Interface]\nPrivateKey = abcS3 = \n")], [true, false, false])
+    }
+
+    // Two Servers in a Row: what each server says, put together
+    static func twoServers() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000), t = 1_800_000_000
+        let p = TwoServers.parse("TWO\tphone\tFrankfurt\tok\t\(t - 40)\nTWO\tipad\tFrankfurt\tmoved\t0\nTWO\ttv\tOslo\tnonsense\t0\nSECOND\tlaptop\tOregon\t203.0.113.5\t51841\t0\t0\nTWO\tshort\n", server: "Tokyo")
+        check("two: parsed", p.ways.map { "\($0.device) \($0.entry) \($0.exit) \($0.state.rawValue)" },
+              ["phone Tokyo Frankfurt ok", "ipad Tokyo Frankfurt moved", "tv Tokyo Oslo unknown", "laptop Oregon Tokyo ok"])
+        check("two: last seen", p.ways.map { $0.seen.map { Int(now.timeIntervalSince($0)) } ?? -1 }, [40, -1, -1, -1])
+        check("two: not an answer", TwoServers.parse("bash: command not found", server: "Tokyo").ways.count, 0)
+
+        let mine = "RELAY\t51841\t198.51.100.77\t51820\tFrankfurt\nRELAY\t51842\t198.51.100.90\t51820\tOslo\nFIRST\tphone\tFrankfurt\nFIRST\tipad\tFrankfurt\nFIRST\ttv\tOslo\nFIRST\tpc\tParis\nSECOND\tlaptop\tOregon\t203.0.113.5\t51841\t0\t\(t - 9)\n"
+        check("two: the ways out to ask", TwoServers.exits(mine), ["Frankfurt", "Oslo", "Paris"])
+        let there = ["Frankfurt": "WHERE\t198.51.100.77\t51820\nSECOND\tphone\tTokyo\t198.51.100.24\t51841\t0\t\(t - 30)\n",
+                     "Oslo": "WHERE\t198.51.100.91\t51820\nSECOND\ttv\tTokyo\t198.51.100.24\t51842\t0\t0\n"]
+        let j = TwoServers.join(mine, server: "Tokyo", exits: there)
+        check("two: each state", j.ways.map { "\($0.device) \($0.state.rawValue)" }, ["phone ok", "ipad gone", "tv moved", "pc unknown", "laptop ok"])
+        check("two: the one that comes in by another", [j.way("laptop")?.entry, j.way("laptop")?.exit, j.way("nobody")?.entry], ["Oregon", "Tokyo", nil])
+        check("two: seen there", [j.way("phone")?.seen, j.way("tv")?.seen], [now.addingTimeInterval(-30), nil])
+        check("two: broken", j.ways.filter(\.broken).map(\.device), ["ipad", "tv"])
+
+        let places = ["Tokyo": "JP", "Osaka": "JP", "Frankfurt": "DE"]
+        check("two: suggests another country", TwoServers.suggested("Tokyo", among: ["Tokyo", "Osaka", "Frankfurt"]) { places[$0] }, "Frankfurt")
+        check("two: else another server", [TwoServers.suggested("Tokyo", among: ["Tokyo", "Osaka", "Frankfurt"]) { _ in nil }, TwoServers.suggested("Tokyo", among: ["Tokyo", "Osaka"]) { places[$0] }, TwoServers.suggested("Tokyo", among: ["Tokyo"]) { places[$0] }],
+              ["Osaka", "Osaka", nil])
+
+        func say(_ state: TwoServers.State, _ ago: TimeInterval?) -> String {
+            TwoServers.Way(device: "d", entry: "Tokyo", exit: "Frankfurt", state: state, seen: ago.map { now.addingTimeInterval(-$0) }).say(now)
+        }
+        check("two: connected for 3 minutes", [say(.ok, 0), say(.ok, 179), String(say(.ok, 180).hasPrefix("Last seen ")), say(.ok, nil)], ["Connected", "Connected", "true", "Send the setup link to finish"])
+        check("two: what's wrong", [say(.gone, 0), say(.moved, nil), say(.unknown, nil)],
+              ["Frankfurt doesn't have it any more. Set it up again.", "Frankfurt has a new address or port. Set it up again.", "Frankfurt doesn't answer now"])
     }
 
     static func snap(_ dt: Int, _ lines: [String] = []) -> ServerSnapshot {

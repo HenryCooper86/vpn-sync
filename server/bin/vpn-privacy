@@ -38,7 +38,7 @@ FW_UNIT=vpnsync-privacy.service DNS_UNIT=vpnsync-dns.service SYSD=/etc/systemd/s
 DNS_CONF=/etc/unbound/vpnsync.conf
 JOURNAL=/etc/systemd/journald.conf.d/60-vpn-sync-privacy.conf
 RSYSLOG=/etc/rsyslog.d/10-vpn-sync-privacy.conf
-export WG_CONF AWG_CONF="$ADDON_DIR/amneziawg/awg0.conf" OVPN_CONF="$OVPN_SERVER_CONF" OVPN_CONF2="$OVPN_FALLBACK_CONF" PEOPLE=/var/lib/vpn-sync/usage/people.tsv
+export WG_CONF AWG_CONF="$ADDON_DIR/amneziawg/awg0.conf" AWG_CONF2="$ADDON_DIR/amneziawg/awg1.conf" OVPN_CONF="$OVPN_SERVER_CONF" OVPN_CONF2="$OVPN_FALLBACK_CONF" PEOPLE=/var/lib/vpn-sync/usage/people.tsv
 die() { echo "vpn-privacy: $1" >&2; exit "${2:-1}"; }
 usage() { show_usage >&2; exit 64; }
 py() { python3 -I "$LIB_DIR/privacy.py" "$@"; }
@@ -209,7 +209,7 @@ fw_up() { # the table as it should be, now and from the next start on
 	unit_put "$FW_UNIT" "[Unit]
 Description=VPN Sync: devices kept apart, and the provider's address blocked
 After=nftables.service
-Before=network.target wg-quick@wg0.service openvpn-server@server.service openvpn-server@server-b.service vpnsync-amneziawg.service
+Before=network.target wg-quick@wg0.service openvpn-server@server.service openvpn-server@server-b.service vpnsync-amneziawg.service vpnsync-amneziawg2.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes

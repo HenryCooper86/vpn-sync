@@ -296,6 +296,8 @@ enum FirewallPlan {
         case "wireguard": name = "WireGuard"
         case "reality": name = "Reality"
         case "ssh2": name = "second SSH port"
+        case "home": name = "Reach Home"
+        case "relay": name = "Two Servers"
         default: name = AddonNames.get(vpn) ?? vpn
         }
         return "VPN Sync: \(name)"

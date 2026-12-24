@@ -77,6 +77,7 @@ finish() {
 	if [[ ${#gone[@]} -gt 0 ]] && sub_on; then /usr/local/sbin/vpn-sub forget "${gone[@]}" >/dev/null || { echo "subscriptions: couldn't drop ${gone[*]}" >&2; code=70; }; fi
 	# (a new device of the same name isn't let in at home because the old one was)
 	if [[ ${#gone[@]} -gt 0 && $keep -eq 0 && -f /etc/vpn-sync/home/conf ]]; then /usr/local/sbin/vpn-home forget "${gone[@]}" >/dev/null || { echo "home: couldn't drop ${gone[*]}" >&2; code=70; }; fi
+	if [[ ${#gone[@]} -gt 0 && $keep -eq 0 && -d /etc/vpn-sync/relay ]]; then /usr/local/sbin/vpn-relay forget "${gone[@]}" >/dev/null || { echo "two servers: couldn't drop ${gone[*]}" >&2; code=70; }; fi
 	# the usage limit and any pause, and the report (vpn-usage has its own lock: not under this one)
 	drop_lock
 	if [[ $keep -eq 1 ]]; then

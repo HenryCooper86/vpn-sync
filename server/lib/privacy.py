@@ -4,7 +4,7 @@
   privacy.py ip6                   the server's IPv6 address inside its VPNs, or nothing
   privacy.py ask IP [FROM...]      asks the resolver there for a name: exit 0 when it answers with an address (each of
                                    these addresses of the server's own, when they're given)
-The files it reads are named in the environment: WG_CONF, AWG_CONF, OVPN_CONF, OVPN_CONF2, PEOPLE."""
+The files it reads are named in the environment: WG_CONF, AWG_CONF, AWG_CONF2, OVPN_CONF, OVPN_CONF2, PEOPLE."""
 import ipaddress, os, re, secrets, socket, struct, subprocess, sys
 
 TABLE = "vpnsync_privacy"
@@ -27,7 +27,7 @@ def read(key):
 def interfaces():
     """The server's own address in each VPN, with that VPN's subnet."""
     out = []
-    for key in ("WG_CONF", "AWG_CONF"):
+    for key in ("WG_CONF", "AWG_CONF", "AWG_CONF2"):
         for m in re.finditer(r"(?mi)^[\s#]*Address\s*=\s*(.+)$", read(key)):
             for word in re.split(r"[,\s]+", m.group(1).strip()):
                 try: i = ipaddress.ip_interface(word)

@@ -88,6 +88,8 @@ drop_page() { rm -f "${PAGES:?}/$1.json" "${OPENED:?}/$1"; }     # (the page fir
 page_write() { # page_write NAME HASH SECONDS|keep; 66: the device has nothing to show
 	local n="$1" f a addr="" t items=()
 	f="$WG_DIR/$n.conf"; ! has_line "$f" "$(wg_profiles)" || items+=(wireguard - "$f")
+	# (one that comes in through another server gets that profile alone: every other leads here directly)
+	if [[ -n "$(relay_end "$n")" ]]; then python3 -I "$LIB_DIR/subinvite.py" render "$PAGES/$2.json" "$n" "$(get label)" "$3" ${AUTO:+--auto "$AUTO"} ${items[@]+"${items[@]}"} <<< "${WIFI:+$'\n'$WIFI}"; return; fi
 	f="$OVPN_DIR/$n.ovpn"; ! has_line "$f" "$(ovpn_profiles)" || items+=(openvpn - "$f")
 	f="$LINKS_DIR/amneziawg/$n.conf"; [[ ! -s "$f" ]] || items+=(amneziawg - "$f")
 	f="$REALITY_DIR/$n.txt"; [[ ! -s "$f" ]] || items+=(link "VLESS + Reality" "$f")

@@ -54,6 +54,7 @@ struct AddonsSheet: View {
     @State private var info: [String: [String: String]] = [:]
     @State private var confirmRemove: CatalogItem?
     @State private var custom = false
+    @State private var disguise = false
     @State private var done: String?
     /// counting each device's data on the sing-box add-ons (vpn-addon count status): COUNT, COUNTER
     @State private var count: [String: [String]] = [:]
@@ -97,6 +98,7 @@ struct AddonsSheet: View {
         .frame(width: 600)
         .glassSheet()
         .task { await load() }
+        .sheet(isPresented: $disguise) { DisguiseSheet(server: server).environmentObject(m) }
         .sheet(isPresented: $custom) { CustomScriptSheet(server: server) { Task { await load() } }.environmentObject(m) }
         .alert("Remove \(confirmRemove?.name ?? "")?", isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }), presenting: confirmRemove) { a in
             Button("Remove", role: .destructive) { Task { await remove(a.id, a.name) } }
@@ -158,6 +160,13 @@ struct AddonsSheet: View {
             if !a.installed && portBad(a) { Text("The port must be 1–65535.").font(.caption).foregroundStyle(.red) }
             else if !a.installed, let u = portUser(a) { Text("\(u) uses this port already.").font(.caption).foregroundStyle(.red) }
             if a.installed, a.id == "hysteria2" { hopRow }
+            else if a.installed, a.id == Device.amnezia {
+                HStack(spacing: 8) {
+                    Text("A stronger disguise runs beside it, for the devices you choose.").font(.caption).foregroundStyle(.secondary)
+                    Spacer(minLength: 10)
+                    Button("Stronger Disguise…") { disguise = true }.disabled(working != nil)
+                }
+            }
             else if a.installed, let i = info[a.id], !i.isEmpty { infoBlock(i) }
         }
         .padding(12)

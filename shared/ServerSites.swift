@@ -67,8 +67,8 @@ struct ServerSites: Equatable {
         s = String(s.prefix { !"/?#:".contains($0) })
         if s.hasPrefix("www.") { s = String(s.dropFirst(4)) }
         while s.hasSuffix(".") { s = String(s.dropLast()) }
-        // (a name in another script, as the internet has it: URL does that)
-        if s.contains(where: { !$0.isASCII }) { s = URL(string: "https://" + s)?.host(percentEncoded: true)?.lowercased() ?? s }
+        // (a name in another script, as the internet has it: URLComponents does that)
+        if s.contains(where: { !$0.isASCII }) { s = URLComponents(string: "https://" + s)?.encodedHost?.lowercased() ?? s }
         guard s.count <= 120, s.wholeMatch(of: #/([a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9\-]{0,61}[a-z0-9]/#) != nil else { return nil }
         return s
     }

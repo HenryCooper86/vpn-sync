@@ -54,8 +54,9 @@ unit_put() { # unit_put NAME TEXT: 0 when it's new
 # every device's VPN address, "+" when it's let in and "-" when it isn't
 let_in() {
 	{ [[ ! -x "$SBIN/vpn-usage" ]] || "$SBIN/vpn-usage" addresses 2>/dev/null | cut -f2,3
-		[[ ! -f "$ADDON_DIR/amneziawg/config.json" ]] || python3 -I -c 'import json, sys
-for u in json.load(open(sys.argv[1]))["users"]: print(u["name"] + "\t" + u["ip"])' "$ADDON_DIR/amneziawg/config.json"
+		python3 -I -c 'import json, os, sys
+for f in sys.argv[1:]:
+    for u in json.load(open(f))["users"] if os.path.exists(f) else []: print(u["name"] + "\t" + u["ip"])' "$ADDON_DIR/amneziawg/config.json" "$ADDON_DIR/amneziawg/config2.json"
 	} | awk -F'\t' -v OFS='\t' 'f=="w" { who[$0]=1; next } f=="p" { of[$1]="@" $2; next } NF>1 { s="-"; if ($1 in who) s="+"; if ($1 in of && of[$1] in who) s="+"; print s, $1, $2 }' \
 		f=w <(cat "$D/who" 2>/dev/null) f=p <(cat "$PEOPLE" 2>/dev/null) f=a -
 }

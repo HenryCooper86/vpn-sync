@@ -153,6 +153,7 @@ if [[ $vpn == openvpn ]]; then
 else
 	sed -i -E "s/^([[:space:]]*ListenPort[[:space:]]*=[[:space:]]*)[0-9]+/\1$port/" "$WG_CONF"
 	while IFS= read -r f; do
+		e=${f##*/}; if [[ -n "$(relay_end "${e%.conf}")" ]]; then relayed=$((${relayed:-0} + 1)); continue; fi          # (it calls another server: vpn-relay)
 		sed -i -E "s/^(Endpoint[[:space:]]*=[[:space:]]*.*):[0-9]+[[:space:]]*$/\1:$port/" "$f"
 		if [[ $DRY == 0 ]] && command -v qrencode >/dev/null; then
 			(umask 077; qrencode -t PNG -o "${f%.conf}-qr.png" < "$f") 2>/dev/null || true
@@ -190,5 +191,6 @@ fi
 [[ $DRY == 1 ]] || { sub_refresh; ipv6_again; drop_lock; usage_collect; }
 
 [[ $DRY == 1 ]] || logger -t vpn-sync "$vpn moved from ${old_proto^^} $old_port to ${proto^^} $port ($n profiles rewritten; backup $bk)"
+[[ ${relayed:-0} -eq 0 ]] || echo "! $relayed of them come in through another server, which still sends them to port $old_port: set Two Servers again for them (vpn-sync two-servers)"
 echo "$vpn now listens on ${proto^^} $port (was ${old_proto^^} $old_port); rewrote $n client profile(s)"
 printf 'PORT_NEW\t%s\t%s\t%s\nPROFILES\t%s\n' "$vpn" "$proto" "$port" "$n"

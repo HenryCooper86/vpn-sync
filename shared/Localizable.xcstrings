@@ -30142,6 +30142,716 @@
           }
         }
       }
+    },
+    "Stronger Disguise": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更强的伪装"
+          }
+        }
+      }
+    },
+    "Stronger Disguise…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更强的伪装…"
+          }
+        }
+      }
+    },
+    "AmneziaWG on %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 上的 AmneziaWG"
+          }
+        }
+      }
+    },
+    "Back to the standard one?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换回标准伪装？"
+          }
+        }
+      }
+    },
+    "Use the Standard One": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用标准伪装"
+          }
+        }
+      }
+    },
+    "The profile %@ uses now stops working. It needs the standard one again, from its setup link.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 现在使用的配置文件将失效。它需要通过设置链接重新获取标准配置文件。"
+          }
+        }
+      }
+    },
+    "%lld of %lld devices use the stronger one": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld 台设备中有 %1$lld 台使用更强的伪装"
+          }
+        }
+      }
+    },
+    "Harder for a network to recognise and block.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络更难识别和屏蔽它。"
+          }
+        }
+      }
+    },
+    "The stronger one needs %@ or later on the device, and a new profile.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更强的伪装需要设备装有 %@ 或更高版本，以及新的配置文件。"
+          }
+        }
+      }
+    },
+    "Both run side by side, so nobody is cut off.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两种同时运行，不会有设备断线。"
+          }
+        }
+      }
+    },
+    "Disguise": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伪装"
+          }
+        }
+      }
+    },
+    "Standard": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标准"
+          }
+        }
+      }
+    },
+    "Stronger": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更强"
+          }
+        }
+      }
+    },
+    "Disguise of %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的伪装"
+          }
+        }
+      }
+    },
+    "Send New Profile": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送新配置文件"
+          }
+        }
+      }
+    },
+    "Send New Profiles": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送新配置文件"
+          }
+        }
+      }
+    },
+    "This is part of AmneziaWG, WireGuard that's harder to recognise. Install it on %@ first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是 AmneziaWG（更难识别的 WireGuard）的一部分。请先在 %@ 上安装它。"
+          }
+        }
+      }
+    },
+    "Send the new profile to finish": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送新配置文件即可完成"
+          }
+        }
+      }
+    },
+    "Not connected yet. Its app may be too old.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未连接。它的应用可能版本太旧。"
+          }
+        }
+      }
+    },
+    "Not connected yet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未连接"
+          }
+        }
+      }
+    },
+    "A stronger disguise runs beside it, for the devices you choose.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以同时运行更强的伪装，供你选择的设备使用。"
+          }
+        }
+      }
+    },
+    "Scan with %@ or later": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 %@ 或更高版本扫描"
+          }
+        }
+      }
+    },
+    "In AmneziaVPN tap + and scan the QR code.\nThis code contains the device's private key; don't share it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 AmneziaVPN 中点 +，然后扫描二维码。\n此二维码包含设备的私钥，请勿分享。"
+          }
+        }
+      }
+    },
+    "Which sites use the VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "哪些网站走 VPN"
+          }
+        }
+      }
+    },
+    "Turn them on in VPN Sync on the Mac.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 Mac 上的 VPN Sync 里开启。"
+          }
+        }
+      }
+    },
+    "%@ is closed in the %@ firewall.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 已在 %2$@ 防火墙中关闭。"
+          }
+        }
+      }
+    },
+    "Couldn't close %@ in the %@ firewall: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在 %2$@ 防火墙中关闭 %1$@：%3$@"
+          }
+        }
+      }
+    },
+    "Open %@ in the server's cloud firewall too, if it has one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果服务器有云防火墙，请在其中也打开 %@。"
+          }
+        }
+      }
+    },
+    "The DigitalOcean firewall is left as it is: close %@ in it yourself if you want to.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DigitalOcean 防火墙保持原样：如需关闭 %@，请自行在其中操作。"
+          }
+        }
+      }
+    },
+    "Needs %@ or later": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 %@ 或更高版本"
+          }
+        }
+      }
+    },
+    "Add it in VPN Sync on the Mac.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 Mac 上的 VPN Sync 里添加。"
+          }
+        }
+      }
+    },
+    "Two Servers in a Row": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两台服务器串联"
+          }
+        }
+      }
+    },
+    "Allow Reach Home's UDP port in the server's cloud firewall, if it has one. The Ports card shows which one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果服务器有云防火墙，请在其中放行访问家里所用的 UDP 端口。具体端口见“端口”卡片。"
+          }
+        }
+      }
+    },
+    "Two Servers in a Row…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两台服务器串联…"
+          }
+        }
+      }
+    },
+    "In through": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这台进"
+          }
+        }
+      }
+    },
+    "Out through": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这台出"
+          }
+        }
+      }
+    },
+    "the way in": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入口"
+          }
+        }
+      }
+    },
+    "the way out": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出口"
+          }
+        }
+      }
+    },
+    "Websites": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站"
+          }
+        }
+      }
+    },
+    "see %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看到的是 %@"
+          }
+        }
+      }
+    },
+    "Both servers are in the same country": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两台服务器在同一个国家"
+          }
+        }
+      }
+    },
+    "Create a Server Elsewhere": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在别处创建服务器"
+          }
+        }
+      }
+    },
+    "This needs a second server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这需要第二台服务器"
+          }
+        }
+      }
+    },
+    "One lets the device in, the other lets it out. A server in another country helps most.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一台负责进，另一台负责出。另一台在别的国家时效果最好。"
+          }
+        }
+      }
+    },
+    "%@ knows your address, not the sites": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 知道你的地址，不知道你访问的网站"
+          }
+        }
+      }
+    },
+    "It passes sealed packets on and can't open them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它只转发加密的数据包，自己打不开。"
+          }
+        }
+      }
+    },
+    "%@ knows the sites, not your address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 知道你访问的网站，不知道你的地址"
+          }
+        }
+      }
+    },
+    "All it sees of you is %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它能看到的只有 %@。"
+          }
+        }
+      }
+    },
+    "A little slower": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会慢一点"
+          }
+        }
+      }
+    },
+    "Every page takes the longer way, and the data counts on both servers.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个网页都绕了远路，流量也在两台服务器上各算一次。"
+          }
+        }
+      }
+    },
+    "The device needs this new profile once.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备需要导入一次这个新的配置文件。"
+          }
+        }
+      }
+    },
+    "Use One Server…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改回一台服务器…"
+          }
+        }
+      }
+    },
+    "Use One Server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改回一台服务器"
+          }
+        }
+      }
+    },
+    "Back to one server?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改回一台服务器？"
+          }
+        }
+      }
+    },
+    "The profile that leads through both stops working. The device's other profiles go on as they are.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "经过两台服务器的那个配置文件会停用。设备的其他配置文件照常可用。"
+          }
+        }
+      }
+    },
+    "Set Up Again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新设置"
+          }
+        }
+      }
+    },
+    "%@ doesn't have it any more. Set it up again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 上已经没有这台设备了。请重新设置。"
+          }
+        }
+      }
+    },
+    "%@ has a new address or port. Set it up again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的地址或端口变了。请重新设置。"
+          }
+        }
+      }
+    },
+    "%@ doesn't answer now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 现在没有回应"
+          }
+        }
+      }
+    },
+    "Send the setup link to finish": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送设置链接即可完成"
+          }
+        }
+      }
+    },
+    "Websites still see the same country: %@. A server in another one helps much more.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站看到的仍是同一个国家：%@。换成另一个国家的服务器，效果会好得多。"
+          }
+        }
+      }
+    },
+    "Two Servers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两台服务器"
+          }
+        }
+      }
+    },
+    "In through one, out through the other": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从一台进，从另一台出"
+          }
+        }
+      }
+    },
+    "Knows your address, not the sites": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "知道你的地址，不知道你访问的网站"
+          }
+        }
+      }
+    },
+    "Knows the sites, not your address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "知道你访问的网站，不知道你的地址"
+          }
+        }
+      }
+    },
+    "See %@'s address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看到的是 %@ 的地址"
+          }
+        }
+      }
+    },
+    "On WireGuard": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 WireGuard"
+          }
+        }
+      }
+    },
+    "A little slower, and the data counts on both servers.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会稍慢一些，流量在两台服务器上都计算。"
+          }
+        }
+      }
+    },
+    "%@ isn't in your list of servers.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 不在你的服务器列表中。"
+          }
+        }
+      }
+    },
+    "%@ stays as it is on %@: remove it there later.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 在 %2$@ 上保持原样：请之后在那里移除它。"
+          }
+        }
+      }
+    },
+    "Add the other one in VPN Sync on the Mac.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 Mac 上的 VPN Sync 里添加另一台。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

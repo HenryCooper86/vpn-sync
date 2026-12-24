@@ -507,6 +507,10 @@ AWG = ("AmneziaWG", ("WireGuard made hard to recognise, for networks that block 
      + (("Press “Download the profile” above, and import the file in the app. Turn it on.", "点上面的“下载配置文件”，在应用里导入它，然后打开开关。"),))
     for apple in (True, False, True, False)) + (
     ((("Android TV, Google TV: install “AmneziaWG”, and import the profile from a USB stick.", "Android TV、Google TV：安装 AmneziaWG，从 U 盘导入配置文件。"),)),))
+# its stronger disguise (a profile with S3): older apps refuse it
+AWG2 = (AWG[0], AWG[1], tuple(
+    ((("Install “AmneziaVPN”, version 4.8.12.9 or later. Older versions, and the WireGuard app, can't use this profile.", "安装 AmneziaVPN 4.8.12.9 或更高版本。旧版本和 WireGuard 应用不能用这个配置文件。"),) + steps[1:])
+    for steps in AWG[2][:4]) + ((("Android TV, Google TV: install “AmneziaVPN”, version 4.8.12.9 or later, and import the profile from a USB stick.", "Android TV、Google TV：安装 AmneziaVPN 4.8.12.9 或更高版本，从 U 盘导入配置文件。"),),))
 SUB = ("Subscription", ("The one to use in mainland China. The app fetches changes by itself.", "在中国大陆请用这个。应用会自动更新。"), (
     ((("Install Shadowrocket (paid), or Streisand or V2Box (free), from the App Store.", "在 App Store 安装 Shadowrocket（付费），或者 Streisand、V2Box（免费）。"), REGION,
       ("Press “Copy the address” above.", "点上面的“复制地址”。"),
@@ -697,6 +701,7 @@ class Page:
                           + self.qr(address[1], "Shadowrocket, Hiddify") + self.steps(SUB[2])))
         for kind, (title, why, guide), app in (("wireguard", WG, "WireGuard"), ("openvpn", OVPN, ""), ("amneziawg", AWG, "AmneziaWG")):
             if kind not in files: continue
+            if kind == "amneziawg" and b"\nS3 = " in base64.b64decode(files[kind][1]): guide, app = AWG2[2], "AmneziaVPN"
             cards.append((kind, title, why, '<a class="go" href="?file=%s" download>%s</a>' % (kind, esc(self.t("down"))) + self.qr(files[kind][2], app) + self.steps(guide)))
         # the fast one first, as its text says
         cards.sort(key=lambda c: ["wireguard", "sub", "amneziawg", "openvpn"].index(c[0]))

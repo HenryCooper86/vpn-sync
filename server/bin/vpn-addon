@@ -14,6 +14,12 @@
 #                                     the same credentials; its links stay (vpn-usage)
 #   vpn-addon hop hysteria2 on FROM-TO | off      port hopping: a range of UDP ports led to its own, named in
 #                                     the links (again: as it was, after a restore). Prints HOP <id> <range|off>
+#   vpn-addon strong status | use NAME... | not NAME... | off
+#                                     AmneziaWG's stronger disguise (its protocol's version 2, beside version 1), for
+#                                     the devices that use it: each needs a new profile and an app that knows it, and its
+#                                     old profile works on. Status: STRONG <port|off>, and
+#                                     DEVICE <name> <standard|stronger> <last seen on the standard one, epoch or 0>
+#                                     <on the stronger one> <using that since>. again: as its files say (a restore)
 #   vpn-addon profiles                (vpn-endpoint-sync: links again after an IP change)
 #   vpn-addon count on | off | status | again
 #                                     each device's data on Hysteria2, Shadowsocks 2022 and TUIC, counted for
@@ -332,6 +338,26 @@ hop)
 	h=$(addon_hop "$id")
 	if [[ "$h" != "$before" ]]; then bash "$(script_of "$id")" profiles || die "its links weren't written"; sub_refresh; fi
 	ipv6_again; printf 'HOP\t%s\t%s\n' "$id" "${h:-off}"
+	;;
+
+strong)
+	op="${2:-status}"; shift 2 || true
+	[[ "$op" =~ ^(status|use|not|off|again)$ ]] || die "usage: vpn-addon strong status | use NAME... | not NAME... | off"
+	addon_on amneziawg || { echo "vpn-addon: AmneziaWG isn't installed" >&2; exit 66; }
+	if [[ "$op" == status ]]; then exec bash "$(script_of amneziawg)" strong status; fi
+	[[ "$op" =~ ^(off|again)$ || $# -gt 0 ]] || die "which devices?"
+	for n in "$@"; do [[ "$n" =~ $NAME_RE ]] || die "invalid name '$n'"; done
+	take_lock; need amneziawg
+	rc=0; bash "$(script_of amneziawg)" strong "$op" "$@" || rc=1
+	# its ports and units as they are now: the lists, the provider's firewall and the service's switch go by these
+	p=$(bash "$(script_of amneziawg)" info | sed -n 's/^PORTS=//p'); u=vpnsync-amneziawg.service
+	[[ ! -f "$ADDON_DIR/amneziawg/config2.json" ]] || u+=" vpnsync-amneziawg2.service"
+	[[ -z "$p" ]] || sed -i -e "s/^PORTS=.*/PORTS=\"$p\"/" -e "s/^UNITS=.*/UNITS=\"$u\"/" "$ADDON_DIR/amneziawg.conf"
+	sub_refresh; report_mark amneziawg; ipv6_again
+	[[ ! -x /usr/local/sbin/vpn-privacy ]] || /usr/local/sbin/vpn-privacy sync || true
+	[[ ! -f /etc/vpn-sync/home/conf ]] || /usr/local/sbin/vpn-home sync || true
+	[[ $rc -eq 0 ]] || die "AmneziaWG's stronger disguise is as it was"
+	bash "$(script_of amneziawg)" strong status
 	;;
 
 profiles)

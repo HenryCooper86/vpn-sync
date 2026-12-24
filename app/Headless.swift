@@ -62,7 +62,7 @@ enum Headless {
     private static func probe(_ a: [String]) async -> Int32 {
         guard a.count >= 2, let text = try? String(contentsOfFile: a[1], encoding: .utf8) else { return fail("usage: --probe HOST FILE [--no-ssh]") }
         var ports = ServerPort.parse(text)
-        ports.removeAll { $0.vpn == "ssh2" }
+        ports.removeAll(where: \.isQuiet)
         if a.contains("--no-ssh") { ports.removeAll { $0.vpn == "ssh" } }
         guard !ports.isEmpty else { return fail("no ports to check") }
         let r = await Prober.run(host: a[0], ports: ports, keys: ProbeKeys(text: text))

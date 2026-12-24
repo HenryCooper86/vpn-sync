@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # The AmneziaWG add-on, for real: a server and a client container with systemd and amneziawg-go (a container
 # can't load the kernel module), a tunnel between them, and a third container that's only reachable through it.
-#   tests/server/test_amneziawg.sh [22.04] [24.04] [alma] [dkms-22.04] [dkms-24.04] [move-24.04]     (all of them; needs docker)
+#   tests/server/test_amneziawg.sh [22.04] [24.04] [alma] [dkms-22.04] [dkms-24.04] [strong-24.04] [strong-alma] [move-24.04]     (all of them; needs docker)
 # "dkms" installs the real packages and builds the real module for Ubuntu's kernel (uname, modprobe and
 # "ip link add" are stand-ins, for a kernel the container doesn't run); alma has firewalld. "move" makes a
-# backup and restores it on a fresh server, one that can't take AmneziaWG first.
+# backup and restores it on a fresh server, one that can't take AmneziaWG first. "strong" is the stronger disguise.
 # AWG_BIN=DIR: amneziawg-go and awg for Linux, static; without it they're built in a golang container.
 # Everything it makes is called vpnsync-feat-s5-* and removed again.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
-T=vpnsync-feat-s5
-[[ $# -gt 0 ]] || set -- 22.04 24.04 alma dkms-22.04 dkms-24.04 move-24.04
+T=vpnsync-feat-s5${AWG_T:+-$AWG_T}          # (AWG_T: another name, to run several of these at once)
+[[ $# -gt 0 ]] || set -- 22.04 24.04 alma dkms-22.04 dkms-24.04 strong-24.04 strong-alma move-24.04
 fails=0
 ok() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: expected [$3] got [$2]"; fails=$((fails + 1)); fi; }
 tmp=$(mktemp -d)
@@ -255,6 +255,68 @@ X
 	ok "nothing else is left" "$(same "$a" "$(snap)")" same
 }
 
+# ---- the stronger disguise: a second interface, for the devices that use it
+strong() {
+	local d=$1 a k old
+	echo "== the stronger disguise on $d"
+	image "$d" || return
+	start "$d"
+	[[ $d != alma ]] || { docker cp -q "$AWG_BIN/awg" $T-srv:/usr/local/bin/; s 'systemctl enable -q --now firewalld'; }
+	docker cp -q "$AWG_BIN/amneziawg-go" $T-srv:/usr/local/bin/
+	s 'vpn-addon strong status >/dev/null 2>&1'; ok "without AmneziaWG: said so" "$?" 66
+	s 'vpn-addon install amneziawg >/dev/null 2>&1'; a=$(snap); k=$(s "cat $A/amneziawg/config.json $A/amneziawg/awg0.conf $L/*.conf | sha256sum")
+	ok "off at first" "$(s 'vpn-addon strong status' | cut -f1-3 | paste -sd, -)" "$(printf 'STRONG\toff,DEVICE\tpaused\tstandard,DEVICE\tphone\tstandard,DEVICE\ttablet\tstandard')"
+	old=$(s "cat $L/phone.conf")
+	s 'vpn-addon strong use nobody >/dev/null 2>&1'; ok "a device that isn't there: refused, nothing made" "$?,$(same "$(grep -v "amneziawg/seen" <<< "$a")" "$(snap | grep -v "amneziawg/seen")")" 1,same
+	# an engine that doesn't know it
+	s 'w=$(command -v awg); mv $w $w.x; printf "#!/bin/sh\n[ \"\$1\" = setconf ] && grep -q ^S3 \"\$3\" && exit 1\nexec $w.x \"\$@\"\n" > $w; chmod +x $w; vpn-addon strong use phone > /run/o 2>&1; echo $? > /run/rc; mv $w.x $w'
+	ok "an AmneziaWG that's too old for it: as it was, and says why" "$(s 'cat /run/rc; grep -c "may be too old" /run/o' | paste -sd, -),$(s "cat $A/amneziawg/config.json $A/amneziawg/awg0.conf $L/*.conf | sha256sum" | cmp - <(echo "$k") && echo same),$(s 'ip -o link | grep -c awg1; grep ^PORTS /etc/vpn-sync/addons/amneziawg.conf' | paste -sd, -)" '1,1,same,0,PORTS="udp 51821"'
+
+	tunnel phone; ok "(the phone is on the standard one)" "$(reach)" 1
+	s 'vpn-addon strong use phone' > "$tmp/o" 2>&1; ok "turned on for the phone" "$?,$(grep -E '^(STRONG|DEVICE.phone)' "$tmp/o" | cut -f1-3 | paste -sd, -)" "$(printf '0,STRONG\t51831,DEVICE\tphone\tstronger')"
+	ok "the connection it has goes on" "$(reach 2)" 1
+	ok "a port, a unit, a subnet of its own" "$(s "vpn-addon list | cut -f4,7; systemctl is-active vpnsync-amneziawg2; ip -4 -o addr show awg1 | grep -c 10.66.2.1/24" | paste -sd, -)" "$(printf 'active\tudp 51821 udp 51831,active,1')"
+	ok "in the list of ports" "$(s 'vpn-status 2>/dev/null' | grep -c '^PORT.amneziawg.udp.518[23]1$')" 2
+	ok "its profile is the new one, the tablet's isn't" "$(s "grep -cE '^(S3|S4) = [0-9]+$|^H[1-4] = [0-9]+-[0-9]+$|:51831$' $L/phone.conf $L/tablet.conf" | cut -d: -f2 | paste -sd, -)" 7,0
+	ok "settings within their limits" "$(s "python3 - $A/amneziawg/config2.json" <<'P'
+import json, sys
+s = json.load(open(sys.argv[1]))["settings"]; h = sorted([int(x) for x in s["H%d" % i].split("-")] for i in (1, 2, 3, 4))
+print(15 <= s["S3"] <= 150 and 8 <= s["S4"] <= 32 and h[0][0] > 4 and h[3][1] <= 2**31 - 1 and all(a < b for a, b in h) and all(h[i][1] < h[i + 1][0] for i in range(3)))
+P
+)" True
+	ok "only root reads it" "$(s "stat -c %a $A/amneziawg/config2.json $A/amneziawg/awg1.conf $L/phone.conf | paste -sd, -; vpn-audit 2>/dev/null | grep -c 'config2.*\(open\|read\)'" | paste -sd, -)" 600,600,600,0
+	s 'vpn-usage collect; vpn-report collect' >/dev/null 2>&1
+	tunnel phone; ok "with the new profile: through it" "$(reach),$(s 'awg show awg1 latest-handshakes | awk "{print (\$2 > 0)}"')" 1,1
+	ok "full-size packets" "$(c "ping -c2 -W2 -M do -s 1252 $WEB >/dev/null && echo 1")" 1
+	s 'vpn-usage collect; vpn-report collect' >/dev/null 2>&1; c "ping -c20 -i0.05 -s1000 -q $WEB >/dev/null"; s 'vpn-usage collect; vpn-report collect' >/dev/null 2>&1
+	ok "its data is counted, once" "$(s 'vpn-usage collect >/dev/null 2>&1; vpn-usage report' | awk -F'\t' '$1=="USAGE" && $2=="phone" { print ($3 > 20000 && $4 > 20000 && $3 + $4 < 70000) }')" 1
+	ok "and in the report" "$(s 'vpn-report show' | awk -F'\t' '$1=="SEG" && $2=="phone" && $6=="open" { print $3 }' | sort -u)" amneziawg
+	seen() { s 'vpn-addon strong status' | awk -F'\t' '$2=="phone" { print $3, ($4 > 1700000000), ($5 > 1700000000), ($6 > 1700000000) }'; }
+	ok "it's seen on both" "$(seen)" "stronger 1 1 1"
+	s 'systemctl restart vpnsync-amneziawg vpnsync-amneziawg2'; ok "also after a restart" "$(seen)" "stronger 1 1 1"
+	tunnel phone; ok "(in again)" "$(reach)" 1
+	[[ $d != alma ]] || { s 'firewall-cmd -q --reload'; ok "firewalld reloaded" "$(reach)" 1; }
+	docker restart -t 20 $T-srv >/dev/null; boot
+	s 'for _ in $(seq 20); do systemctl is-active -q vpnsync-amneziawg2 && exit; sleep 1; done'; tunnel phone; ok "after the server restarts" "$(reach)" 1
+
+	# ---- it's one device: paused on both, removed from both
+	s 'vpn-addon users suspend phone >/dev/null'; ok "paused: out, and the old profile too" "$(reach 4),$(s 'awg show awg0 peers | wc -l; awg show awg1 peers | wc -l' | paste -sd, -)" 0,1,0
+	ok "still on the stronger one" "$(s 'vpn-addon profiles' >/dev/null; s "grep -c :51831 $L/phone.conf"; seen | cut -d' ' -f1)" "1
+stronger"
+	s 'vpn-addon users unsuspend phone >/dev/null'; tunnel phone; ok "and back" "$(reach)" 1
+	s 'vpn-addon strong use phone tablet >/dev/null'; ok "another one too: the phone's session goes on" "$(reach 2),$(s 'awg show awg1 peers | wc -l')" 1,2
+	s 'vpn-endpoint-sync --ip 203.0.113.77 >/dev/null'; ok "a new IP is in both kinds" "$(s "grep -h ^Endpoint $L/*.conf | sort | uniq -c | awk '{print \$1, \$4}' | paste -sd, -")" "1 203.0.113.77:51821,2 203.0.113.77:51831"; s "vpn-endpoint-sync --ip $IP >/dev/null"
+	s 'vpn-addon strong use paused >/dev/null'; ok "one that's paused stays paused" "$(s "awg show awg1 peers | wc -l; python3 -c 'import json; print(*json.load(open(\"$A/amneziawg2.held\")))'" | paste -sd, -)" 2,paused; s 'vpn-addon strong not paused >/dev/null'
+	s 'vpn-addon users remove tablet'; ok "removed: from both" "$(s "awg show awg1 peers | wc -l; ls $L/tablet.conf 2>/dev/null; vpn-addon strong status | grep -c tablet" | paste -sd, -)" 1,0
+
+	# ---- back to the standard one: the profile it had
+	s 'vpn-addon strong not phone' > "$tmp/o" 2>&1; ok "standard again: its old profile, as it was" "$?,$([[ "$(s "cat $L/phone.conf")" == "$old" ]] && echo same)" 0,same
+	tunnel phone; ok "and it's in" "$(reach)" 1
+	ok "nobody uses it: gone, its port closed" "$(s "ls $A/amneziawg/config2.json $A/amneziawg/awg1.conf $A/amneziawg2.held /etc/systemd/system/vpnsync-amneziawg2.service 2>/dev/null; ip -o link | grep -c awg1; vpn-addon list | cut -f4,7; iptables-save | grep -cE '51831|10.66.2'; firewall-cmd --list-all --zone=public 2>/dev/null | grep -c 51831" | paste -sd, -)" "$(printf '0,active\tudp 51821,0')$([[ $d == alma ]] && echo ,0 || echo ,0)"
+	s 'vpn-addon strong use phone >/dev/null; vpn-addon uninstall amneziawg >/dev/null 2>&1; rm -rf /root/vpn-sync-backups'
+	ok "uninstalled while in use: nothing is left" "$(s "ls -d $A/amneziawg* /etc/systemd/system/vpnsync-amneziawg* 2>/dev/null; ip -o link | grep -c awg; iptables-save | grep -cE '5183|5182|10.66.[12]'; firewall-cmd --permanent --list-all-zones 2>/dev/null | grep -cE '5183|10.66.2'" | paste -sd, -)" 0,0,0
+}
+
 # ---- a backup, a fresh server and a restore: AmneziaWG's devices keep their keys, settings and addresses.
 # (WireGuard, which a restore wants running, is a stand-in that holds its port)
 wgq() { s 'cat > /etc/systemd/system/wg-quick@.service; systemctl daemon-reload' <<'U'
@@ -271,7 +333,8 @@ move() {
 	start "$1"; wgq; docker cp -q "$AWG_BIN/amneziawg-go" $T-srv:/usr/local/bin/
 	# (not in the first free subnet, which a new server would give it)
 	s 'ip route add blackhole 10.66.1.0/24; vpn-addon install amneziawg >/dev/null 2>&1'; ok "(installed)" "$(subnet)" 10.66.2.0/24
-	tunnel phone; ok "(connected)" "$(reach)" 1; k=$(s "grep -v ^Endpoint $L/phone.conf")
+	s "mkdir -p /var/lib/vpn-sync/usage; printf 'paused\tmanual\t1\n' > /var/lib/vpn-sync/usage/paused.tsv; vpn-addon strong use phone paused >/dev/null 2>&1"
+	tunnel phone; ok "(connected, with the stronger disguise)" "$(reach),$(grep -c 51831 <<< "$(s "cat $L/phone.conf")")" 1,1; k=$(s "grep -hv ^Endpoint $L/phone.conf $L/paused.conf $L/tablet.conf")
 	s 'vpn-backup create > /root/b.tgz'; docker cp -q $T-srv:/root/b.tgz "$tmp/b.tgz"
 	ok "it's in the backup" "$(tar xzOf "$tmp/b.tgz" manifest | grep -E '^(format|addon amneziawg) ' | paste -sd, -)" "format 2,addon amneziawg 51821 10.66.2.0/24"
 	# a fresh server, without amneziawg-go first: it can't take AmneziaWG (a container), and gets all the rest
@@ -281,7 +344,8 @@ move() {
 	docker cp -q "$AWG_BIN/amneziawg-go" $T-srv:/usr/local/bin/
 	restore; ok "one that can: restored" "$?,$(grep -c '^AmneziaWG: restored$' "$tmp/o")" 0,1; [[ $(grep -c '^RESTORED=' "$tmp/o") == 1 ]] || tail -5 "$tmp/o"
 	ok "in the backup's subnet" "$(subnet)" 10.66.2.0/24
-	ok "the same keys, settings and address" "$([[ "$(s "grep -v ^Endpoint $L/phone.conf")" == "$k" ]] && echo same)" same
+	ok "the same keys, settings and address" "$([[ "$(s "grep -hv ^Endpoint $L/phone.conf $L/paused.conf $L/tablet.conf")" == "$k" ]] && echo same)" same
+	ok "the stronger disguise too" "$(s 'vpn-addon strong status | cut -f2,3 | paste -sd, -; vpn-addon list | cut -f7 | tail -1; awg show awg0 peers | wc -l; awg show awg1 peers | wc -l' | paste -sd' ' -)" "$(printf '51831,paused\tstronger,phone\tstronger,tablet\tstandard udp 51821 udp 51831 2 1')"
 	ok "only root reads them" "$(s "stat -c %a $A/amneziawg $A/amneziawg/config.json $A/amneziawg/awg0.conf $L/phone.conf | paste -sd, -")" 700,600,600,600
 	tunnel phone; ok "and the device is in" "$(reach)" 1
 	restore; ok "again, over itself" "$?,$(grep -c '^AmneziaWG: restored$' "$tmp/o")" 0,1; tunnel phone; ok "(in)" "$(reach)" 1
@@ -293,6 +357,6 @@ move() {
 }
 
 for t in "$@"; do
-	case "$t" in dkms-*) dkms "${t#dkms-}" ;; move-*) move "${t#move-}" ;; *) e2e "$t" ;; esac
+	case "$t" in dkms-*) dkms "${t#dkms-}" ;; strong-*) strong "${t#strong-}" ;; move-*) move "${t#move-}" ;; *) e2e "$t" ;; esac
 done
 [[ $fails -eq 0 ]] && echo "all passed" || { echo "$fails failed"; exit 1; }

@@ -251,6 +251,7 @@ elif [[ $fresh -eq 1 ]]; then
 fi
 # what's shared of a home: the rules and names as these tools make them
 [[ ! -f /etc/vpn-sync/home/conf ]] || /usr/local/sbin/vpn-home sync || true
+[[ ! -d /etc/vpn-sync/relay ]] || /usr/local/sbin/vpn-relay sync || true
 rm -f "$new"
 # counting the sing-box add-ons' data, where it's on: the unit as these tools write it, and the counter's new code
 [[ ! -f "$COUNT_ON" ]] || /usr/local/sbin/vpn-addon count again >/dev/null || true

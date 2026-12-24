@@ -110,6 +110,8 @@ events_since() { # OpenVPN connect/disconnect lines (both ports) from the journa
 ports() { # what each VPN and SSH listen on (from their configs; the cloud firewall must allow these), and IPv6
 	local p
 	vpn_ports
+	for p in $(home_port); do printf 'PORT\thome\tudp\t%s\n' "$p"; done
+	for p in $(relay_ports); do printf 'PORT\trelay\tudp\t%s\n' "$p"; done
 	for p in $(ssh_ports); do printf 'PORT\tssh\ttcp\t%s\n' "$p"; done
 	p=$(ssh2_port)
 	[[ -z "$p" ]] || printf 'PORT\tssh2\ttcp\t%s\n' "$p"

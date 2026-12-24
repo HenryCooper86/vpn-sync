@@ -322,8 +322,11 @@ class Setup(unittest.TestCase):
         self.assertEqual(self.make(items=(), address=""), 66); self.assertFalse(os.path.exists(self.file))
         self.make(items=(("wireguard", "-", "w"),), address=""); body = self.ask("POST")[2]
         for x in ("?file=openvpn", "?file=amneziawg", 'id="sub"', 'id="links"', "<nav"): self.assertNotIn(x, body)
-        self.make(items=(("amneziawg", "-", "w"),), address=""); self.assertIn("?file=amneziawg", self.ask("POST")[2])
+        self.make(items=(("amneziawg", "-", "w"),), address=""); page = self.ask("POST")[2]; self.assertIn("?file=amneziawg", page); self.assertIn("Install “AmneziaWG”", page); self.assertNotIn("4.8.12.9", page)
         self.assertEqual(self.ask(query="?file=amneziawg")[1]["Content-Disposition"], 'attachment; filename="pad_7.conf"')
+        # the stronger disguise's profile: an older app refuses it, so the page names the one that knows it
+        with open(self.d + "/strong.conf", "w") as f: f.write("[Interface]\nPrivateKey = x\nS1 = 20\nS3 = 33\nS4 = 9\n")
+        self.make(items=(("amneziawg", "-", "strong.conf"),), address=""); page = self.ask("POST")[2]; self.assertIn("“AmneziaVPN”, version 4.8.12.9 or later", page); self.assertNotIn("Install “AmneziaWG”", page)
 
     def auto(self, mode="away", wifi=("Home", "Office-5G"), seconds="3600", items=(("wireguard", "-", "wg"), ("openvpn", "-", "o"), ("link", "x", "l"))):
         with open(self.d + "/wg", "w") as f: f.write(WG)

@@ -14,5 +14,7 @@ ExecStart=-/usr/local/sbin/vpn-report collect
 ExecStart=-/usr/local/sbin/vpn-privacy sync
 # who reaches what's shared at home, and where home is now (nothing until it's set up)
 ExecStart=-/usr/local/sbin/vpn-home sync
+# where devices that go on to a second server are sent (nothing without any)
+ExecStart=-/usr/local/sbin/vpn-relay sync
 # alerts the server sends by itself (nothing until they're set up)
 ExecStart=-/usr/local/sbin/vpn-notify check

@@ -124,6 +124,7 @@ one() {
 	h 'systemctl restart wg-quick@vpnsync-home' >/dev/null 2>&1; for _ in $(seq 10); do v=$(web a "$nas"); [[ "$v" == blocked ]] || break; done; ok "the home computer started again" "$v" "$net.5"
 	s "vpn-home share $net.20 off" >/dev/null 2>&1; ok "not shared any more" "$(web a "$nas"),$(name a family.home)" "blocked,none"
 	# a backup has home's keys: put back on a server without them, home goes on by itself
+	ok "a backup of the server has them" "$(s 'vpn-backup create 2>/dev/null | tar tz | grep -c "^home/conf$"')" 1
 	s "vpn-home share $net.20 on; mkdir -p /t/b; vpn-home save /t/b; vpn-home off; vpn-home restore /t/b/home" >/dev/null 2>&1; r=$?; h 'systemctl restart wg-quick@vpnsync-home' >/dev/null 2>&1
 	for _ in $(seq 10); do v=$(web a "$nas"); [[ "$v" == blocked ]] || break; done; ok "from a backup, home goes on by itself" "$r,$v" "0,$net.5"
 	s 'vpn-home forget anna-phone' >/dev/null 2>&1; ok "a removed device's name lets nobody in" "$(web a "$nas"),$(st HOMEWHO 2)" "blocked,"

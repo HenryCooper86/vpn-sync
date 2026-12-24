@@ -311,6 +311,28 @@ case "privacy":
         Thread.sleep(forTimeInterval: 0.6)
     }
     for l in ["apart\t\(p[0])\t\(p[1])", "dns\t\(p[2])\t\(p[3])", "logs\t\(p[4])\t\(p[5])", "internals\t\(p[6])\t-"] { say("PRIVACY\t\(l)\t-") }
+case "disguise":
+    // AmneziaWG's stronger disguise: two devices use it, one of them without its new profile yet
+    guard let s = server(after: 1), DemoData.server(s) != nil else { exit(1) }
+    let kept = securedMark("disguise-" + s)
+    var on = ((try? String(contentsOfFile: kept, encoding: .utf8)) ?? DemoData.server(s)!.devices.prefix(2).map(\.name).joined(separator: " ")).split(separator: " ").map(String.init)
+    if args.count > 3 {
+        on.removeAll { args.dropFirst(3).contains($0) }
+        if args[2] == "stronger" { on += args.dropFirst(3) }
+        try? on.joined(separator: " ").write(toFile: kept, atomically: true, encoding: .utf8); Thread.sleep(forTimeInterval: 0.6)
+    }
+    DemoData.disguise(s, stronger: on).forEach { say($0) }
+case "two-servers":
+    // two servers in a row: the phone goes in through the first server and out of the second already
+    guard let s = server(after: 1), DemoData.server(s) != nil else { exit(1) }
+    let kept = securedMark("two-" + s)
+    var ways = ((try? String(contentsOfFile: kept, encoding: .utf8)) ?? (s == DemoData.servers[0].name ? "alex-iphone \(DemoData.servers[1].name) " : "")).split(separator: "\n").map { $0.split(separator: " ").map(String.init) }.filter { $0.count >= 2 }
+    if args.count > 3 {
+        ways.removeAll { args.dropFirst(3).contains($0[0]) }
+        if args[2] == "on", args.count > 4 { ways.append([args[3], args[4]]) }
+        try? ways.map { $0.joined(separator: " ") }.joined(separator: "\n").write(toFile: kept, atomically: true, encoding: .utf8); Thread.sleep(forTimeInterval: 0.9)
+    }
+    DemoData.twoServers(ways, new: args.count > 3 ? args[3] : nil).forEach { say($0) }
 case "at-home":
     // Reach Home: connected through a Raspberry Pi, with two things shared (VPNSYNC_DEMO_HOME=off: none yet, =waiting: set up, not connected)
     guard let s = server(after: 1), DemoData.server(s) != nil else { exit(1) }
