@@ -19,11 +19,11 @@
 #   vpn-backup present                what's set up here: openvpn wireguard reality and add-on ids
 # In it: OpenVPN's certificates and settings, WireGuard's peers, the devices' profiles, Reality, the sing-box
 # add-ons and AmneziaWG with their users, AdGuard Home's settings, the alerts with the servers watched and the
-# heartbeat, dynamic DNS with its token, whether IPv6 was on, the privacy switches, whether the sing-box add-ons' data is counted, and the
+# heartbeat, dynamic DNS with its token, whether IPv6 was on, the privacy switches, what's shared at home, whether the sing-box add-ons' data is counted, and the
 # usage, limits, last days, hours, speed caps, pauses, labels and whose device is whose.
 # Not in it: subscriptions (their addresses have the server's in them), custom add-ons, the 24-hour report,
 # AdGuard Home's statistics and query log.
-# A backup with AmneziaWG, AdGuard Home, Netdata, alerts, a heartbeat, dynamic DNS, IPv6 or guest passes says "format 2" (older tools refuse it); without, "format 1".
+# A backup with AmneziaWG, AdGuard Home, Netdata, alerts, a heartbeat, dynamic DNS, IPv6, a home or guest passes says "format 2" (older tools refuse it); without, "format 1".
 # VPNs and add-ons here that the backup doesn't have stay as they are, with their users.
 set -euo pipefail
 # shellcheck source=../lib/common.sh
@@ -137,13 +137,15 @@ for n, v in sorted(w.items() if isinstance(w, dict) else []):
 	fi
 	# dynamic DNS, with its token: the devices' profiles have its name, and the server they go to has to take it over
 	if [[ -n "$(ddns_name)" ]]; then mkdir -p "$d/ddns"; cp "$DDNS_CONF" "$d/ddns/conf"; fi
+	# reaching home: its keys, so that the home computer goes on with the server that takes over
+	[[ ! -x "$SBIN/vpn-home" ]] || "$SBIN/vpn-home" save "$d"
 	mkdir -p "$d/usage"
 	for f in $USAGE_FILES; do [[ ! -s "$USAGE/$f" ]] || cp "$USAGE/$f" "$d/usage/"; done
 	for f in "$USAGE"/day-*.tsv; do [[ ! -s "$f" ]] || cp "$f" "$d/usage/"; done
 
 	# what it was, for the server it goes to. Format 2: what tools before it can't restore is in it
 	n=1
-	if ipv6_on || [[ -d "$d/alerts" || -d "$d/ddns" || -d "$d/addons/amneziawg" || -d "$d/addons/adguard" || -f "$d/usage/guests.tsv" || -f "$d/usage/guest-cleanup" ]] || { addon_on netdata && [[ "$(addon_get netdata SOURCE)" == catalog ]]; }; then n=2; fi
+	if ipv6_on || [[ -d "$d/alerts" || -d "$d/home" || -d "$d/ddns" || -d "$d/addons/amneziawg" || -d "$d/addons/adguard" || -f "$d/usage/guests.tsv" || -f "$d/usage/guest-cleanup" ]] || { addon_on netdata && [[ "$(addon_get netdata SOURCE)" == catalog ]]; }; then n=2; fi
 	{
 		echo "format $n"
 		echo "created $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -170,6 +172,7 @@ for n, v in sorted(w.items() if isinstance(w, dict) else []):
 		echo "guests known"          # (who is a guest is in it when anyone is; a backup without this line doesn't say)
 		! ipv6_on || echo "ipv6 on"
 		! p=$("$SBIN/vpn-privacy" settings 2>/dev/null) || echo "privacy $p"
+		[[ ! -d "$d/home" ]] || echo "home $(awk -F= '$1=="range" {print $2}' "$d/home/conf")"
 		[[ ! -d "$d/ddns" ]] || echo "ddns $(awk -F= '$1=="provider" {print $2; exit}' "$d/ddns/conf") $(ddns_name)"
 		[[ ! -f "$COUNT_ON" ]] || echo "count on"
 		{ ovpn_certs; wg_peers; } | sort -u | sed 's/^/device /'
@@ -201,7 +204,7 @@ NAME = r"[A-Za-z0-9_@+=,.-]{1,120}"
 OK = re.compile(r"manifest|openvpn/(?:%s/){0,8}%s|wireguard/wg0\.conf|scripts/(?:openvpn|wireguard)-install\.sh"
                 r"|profiles/openvpn/%s\.ovpn|profiles/wireguard/%s\.conf|reality/(?:config\.json|keys|held)"
                 r"|addons/(?:hysteria2|shadowsocks|tuic)/(?:config\.json|cert\.pem|key\.pem|held|hop)"
-                r"|addons/amneziawg/(?:config\.json|awg0\.conf|held)|addons/adguard/(?:AdGuardHome\.yaml|login|web-port)|alerts/(?:notify\.json|heartbeat\.json|watch\.tsv)|ddns/conf"
+                r"|addons/amneziawg/(?:config\.json|awg0\.conf|held)|addons/adguard/(?:AdGuardHome\.yaml|login|web-port)|alerts/(?:notify\.json|heartbeat\.json|watch\.tsv)|ddns/conf|home/(?:conf|key|home\.key|home\.pub|psk|devices\.tsv|who)"
                 r"|usage/(?:(?:limits|paused|expiry|allow|people|plimits|pexpiry|labels|caps|hours|guests|held|day-\d{4}-\d\d-\d\d)\.tsv|tz|guest-cleanup)" % (NAME, NAME, NAME, NAME))
 total, modes = 0, {}
 try:
@@ -605,6 +608,12 @@ d = json.load(open(sys.argv[1])); d["label"] = sys.argv[2] or d.get("label", "")
 	# shellcheck disable=SC2086
 	if out=$("$SBIN/vpn-privacy" set ${p:-apart=off same=on dns=off logs=off internals=off} 2>&1 </dev/null); then [[ -z "$p" ]] || echo "privacy: as in the backup"
 	else echo "! the privacy switches aren't as in the backup: $(grep '^vpn-privacy: ' <<< "$out" | tail -n 1 | cut -c14-200). Set them again later (vpn-sync privacy)"; fi
+	if m_has home; then
+		if out=$("$SBIN/vpn-home" restore "$work/b/home" 2>&1 </dev/null); then
+			if [[ -n "$dname" ]]; then echo "home: as in the backup; it finds this server by itself once $dname leads here"
+			else echo "home: as in the backup, but it calls the old server's address: set it up again there (vpn-sync at-home)"; fi
+		else echo "! what's shared at home isn't as in the backup: $(grep '^vpn-home: ' <<< "$out" | tail -n 1 | cut -c11-200). Set it up again (vpn-sync at-home)"; fi
+	fi
 	# dynamic DNS last: it waits for the name to lead here. The token goes on stdin
 	if [[ -n "$dname" ]]; then
 		echo "dynamic DNS: pointing $dname at this server (this can take a few minutes)"

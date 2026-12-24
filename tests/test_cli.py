@@ -1620,6 +1620,29 @@ class Firewall(CLI_):
         self.ssh([["test -x", 1, ""]]); rc, out = self.run_cli("ipv6", "tokyo", "status")
         self.assertNotEqual(rc, 0); self.assertIn("tokyo can't use IPv6 yet: its server tools are too old (run: vpn-sync server install tokyo)", out)
 
+    def test_at_home(self):
+        off = "HOME\toff\t-\t-\t-\t0\t-\n"
+        on = "HOME\ton\tlinux\traspberry-pi\t192.168.1.0/24\t1790000000\t-\nHOMEWHO\t@Maya\nHOMEDEV\t192.168.1.20\tfiles\tnas\tdiskstation\t10.80.77.10\ton\nHOMEDEV\t192.168.1.30\tcamera\tcamera\t-\t10.80.77.11\toff\n"
+        for bad in (("setup",), ("setup", "windows"), ("setup", "mac", "--lan", "x"), ("lan", "1.2.3"), ("share", "nas"), ("share", "nas;id", "on"), ("share", "nas", "maybe"), ("who",), ("off", "now"), ("nonsense",)):
+            rc, out = self.run_cli("at-home", "tokyo", *bad); self.assertNotEqual(rc, 0, bad); self.assertIn("usage: vpn-sync at-home", out)
+        self.assertEqual(self.run_cli("at-home")[0], 1)
+        self.assertNotEqual(self.run_cli("at-home", "tokyo", "who", "a b")[0], 0)
+        self.ssh([["test -x", 0, ""], ["vpn-home status", 0, off]])
+        rc, out = self.run_cli("at-home", "tokyo"); self.assertEqual(rc, 0, out); self.assertIn("no home is connected to tokyo", out); self.assertTrue(out.endswith(off), out)
+        for args, sent in ((["scan"], "scan"), (["share", "nas", "on"], "share nas on"), (["share", "192.168.1.20", "on", "family"], "share 192.168.1.20 on family"), (["lan", "192.168.1.0/24"], "lan 192.168.1.0/24"), (["off"], "off")):
+            self.put(self.fake + "/ssh.log", ""); self.ssh([["test -x", 0, ""], ["vpn-home " + sent, 0, on]])
+            rc, out = self.run_cli("at-home", "tokyo", *args); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(on), out)
+            for line in ("home is connected, through raspberry-pi (192.168.1.0/24)", "nas.home: files, diskstation, at 192.168.1.20 there", "who reaches it: Maya", "2 found at home"): self.assertIn(line, out)
+            self.assertNotIn("camera.home", out); self.assertTrue(any('/usr/local/sbin/vpn-home %s"]' % sent in l for l in self.log("ssh")), self.log("ssh"))
+        self.put(self.fake + "/ssh.log", ""); self.ssh([["test -x", 0, ""], ["vpn-home who", 0, on]])
+        rc, out = self.run_cli("at-home", "tokyo", "who", "@Maya Li", "phone"); self.assertEqual(rc, 0, out); self.assertTrue(any("vpn-home who" in l and "Maya" in l and "phone" in l for l in self.log("ssh")), self.log("ssh"))
+        code = "echo SDRz | base64 -d | gunzip | sudo bash\n"
+        self.ssh([["test -x", 0, ""], ["vpn-home setup linux", 0, code + off.replace("off", "waiting")]])
+        rc, out = self.run_cli("at-home", "tokyo", "setup", "linux"); self.assertEqual(rc, 0, out); self.assertIn(code, out); self.assertIn("waiting for home to connect", out)
+        self.ssh([["test -x", 0, ""], ["vpn-home scan", 69, "vpn-home: home isn't connected now\n"]])
+        rc, out = self.run_cli("at-home", "tokyo", "scan"); self.assertEqual(rc, 1, out); self.assertIn("  server: home isn't connected now", out)
+        self.ssh([["test -x", 1, ""]]); self.assertIn("server tools are too old (run: vpn-sync server install tokyo)", self.run_cli("at-home", "tokyo")[1])
+
     def test_privacy(self):
         off = "PRIVACY\tapart\toff\tsame\t-\nPRIVACY\tdns\toff\tquad9\t-\nPRIVACY\tlogs\toff\t1\t-\nPRIVACY\tinternals\toff\t-\t-\n"
         on = "PRIVACY\tapart\ton\tsame\t-\nPRIVACY\tdns\ton\tquad9\tQuad9 doesn't answer\nPRIVACY\tlogs\ton\t3\t-\nPRIVACY\tinternals\ton\t-\t-\n"
@@ -5706,7 +5729,7 @@ class Taken(CLI_):
         """Each entry of vpn-sync tui, as the menus would run it: with nothing that can be left out, and with all of it."""
         f, d = self.samples()
         word = {"<ADDRESS>": "203.0.113.9", "<DAY>": "2027-01-31", "<DAYS>": "7", "<WIFI>": "Home", "<DEVICE>": "tv", "<FILE>": f, "<HOST>": "203.0.113.5", "<HOURS>": "1-5 07:00-22:00", "<ID>": "hysteria2",
-                "<IP>": "203.0.113.9", "<NAME>": "mine", "<NAMES>": "tv9", "<NEW>": "kyoto", "<OTHER_SERVER>": "osaka", "<PERSON>": "Alex", "<PORT>": "1194", "<TEXT>": "Desk", "<REGION>": "ap-northeast-1a", "<SIZE>": "nano_3_0",
+                "<IP>": "203.0.113.9", "<NAME>": "mine", "<NAMES>": "tv9", "<NETWORK>": "192.168.1.0/24", "<WHO>": "tv", "<NEW>": "kyoto", "<OTHER_SERVER>": "osaka", "<PERSON>": "Alex", "<PORT>": "1194", "<TEXT>": "Desk", "<REGION>": "ap-northeast-1a", "<SIZE>": "nano_3_0",
                 "<VPN>": "openvpn", "SERVER": "tokyo", "DEVICE": "tv", "[FROM-TO]": "20000-30000", "[N]": "5", "[DEVICE]": "guest-3", "[SERVER]": "tokyo", "<SERVER>": "tokyo", "[NAME_THERE]": "tv", "[PORT]": "1194", "[REASON]": "manual", "[SIZE]": "1GB",
                 "[tcp|udp]": "udp", "[VPN]": "openvpn", "[DOMAIN]": "example.com"}
         value = {"SIZE": "1GB", "PORT": "1194", "NAME": "tv", "N": "3", "1-7": "1", "MBIT": "5", "FILE": f, "DIR": d, "HOST": "203.0.113.5", "SERVERS": "osaka", "SECONDS": "5",

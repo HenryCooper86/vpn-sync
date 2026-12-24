@@ -853,6 +853,24 @@ awg_table() {
 	[[ ! -f "$f" ]] || python3 -I -c 'import json, sys
 for u in json.load(open(sys.argv[1]))["users"]: print(u["public"] + "\t" + u["name"])' "$f"
 }
+# packages that only some of the tools need, when they need them
+pkg() { # pkg COMMAND PACKAGE
+	command -v "$1" >/dev/null && return 0
+	pkg_install "$2" 2>/dev/null && command -v "$1" >/dev/null && return 0
+	if command -v apt-get >/dev/null; then apt-get update -qq >/dev/null 2>&1 9>&- || true; fi
+	pkg_install "$2" && command -v "$1" >/dev/null
+}
+need_unbound() {
+	command -v unbound >/dev/null && return 0
+	# (the package starts a resolver of its own at once, which could take over this server's DNS: held back while it's
+	# installed, and off after that. Ours has its own unit and settings)
+	local rc=0
+	systemctl mask unbound.service unbound-resolvconf.service >/dev/null 2>&1 || true
+	pkg unbound unbound || rc=$?
+	systemctl unmask unbound.service unbound-resolvconf.service >/dev/null 2>&1 || true
+	systemctl disable unbound.service unbound-resolvconf.service >/dev/null 2>&1 || true
+	return $rc
+}
 # every suspended device
 held_names() {
 	local f

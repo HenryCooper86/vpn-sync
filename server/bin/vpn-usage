@@ -1107,7 +1107,8 @@ settle() {
 }
 left() { [[ ! -d "$SUB_INFO" ]] || report | sub_userinfo || true; }      # what each device has left, for its subscription
 # whose device is whose decides which ones reach each other, where devices are kept apart
-privacy_sync() { [[ ! -f /etc/vpn-sync/privacy.conf && ! -f /etc/vpn-sync/privacy.nft && ! -d /etc/vpn-sync/addons/adguard || ! -x /usr/local/sbin/vpn-privacy ]] || /usr/local/sbin/vpn-privacy sync || echo "! which devices reach each other follows within a minute" >&2; }
+privacy_sync() { [[ ! -f /etc/vpn-sync/privacy.conf && ! -f /etc/vpn-sync/privacy.nft && ! -d /etc/vpn-sync/addons/adguard || ! -x /usr/local/sbin/vpn-privacy ]] || /usr/local/sbin/vpn-privacy sync || echo "! which devices reach each other follows within a minute" >&2
+	[[ ! -f /etc/vpn-sync/home/conf || ! -x /usr/local/sbin/vpn-home ]] || /usr/local/sbin/vpn-home sync || echo "! who reaches home follows within a minute" >&2; }
 still_paused() { # (a device can have more than one reason)
 	case "$(get "$PAUSED" "$1" 2)" in
 		daily) echo "$1 is paused now: daily limit reached" ;;

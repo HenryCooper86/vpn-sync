@@ -71,7 +71,7 @@ fi
 # ---- 1. tools (they need no packages to be put here)
 say "Installing vpn-sync tools"
 install -d -m 755 /usr/local/lib/vpn-sync
-install -m 644 "$here/lib/common.sh" "$here/lib/singbox.sh" "$here"/lib/sub*.py "$here/lib/sbcount.py" "$here/lib/privacy.py" /usr/local/lib/vpn-sync/
+install -m 644 "$here/lib/common.sh" "$here/lib/singbox.sh" "$here"/lib/sub*.py "$here/lib/sbcount.py" "$here/lib/privacy.py" "$here/lib/home.py" "$here/lib/homebox.sh" /usr/local/lib/vpn-sync/
 install -d -m 755 /usr/local/lib/vpn-sync/addons
 install -m 755 "$here"/addons/*.sh /usr/local/lib/vpn-sync/addons/
 install -m 755 "$here"/lib/*.exp /usr/local/lib/vpn-sync/
@@ -249,6 +249,8 @@ elif [[ $fresh -eq 1 ]]; then
 	if out=$(/usr/local/sbin/vpn-privacy set apart=on same=on internals=on 2>&1); then echo "RESULT_PRIVACY=on"
 	else echo "! devices aren't kept apart: ${out##*$'\n'}"; fi
 fi
+# what's shared of a home: the rules and names as these tools make them
+[[ ! -f /etc/vpn-sync/home/conf ]] || /usr/local/sbin/vpn-home sync || true
 rm -f "$new"
 # counting the sing-box add-ons' data, where it's on: the unit as these tools write it, and the counter's new code
 [[ ! -f "$COUNT_ON" ]] || /usr/local/sbin/vpn-addon count again >/dev/null || true

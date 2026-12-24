@@ -170,6 +170,22 @@
 #   vpn-sync privacy <server> internals on|off
 #                                         devices can't ask the cloud provider about the server
 #   vpn-sync privacy <server> off         all four off, as on a server that never had them
+#   vpn-sync at-home <server> [status]       reach things at home through the VPN: what's shared there, who
+#                                         reaches it, and whether home is connected. Something at home that's
+#                                         always on calls the server, so no port is opened there
+#   vpn-sync at-home <server> setup linux|mac|router [--lan NETWORK]
+#                                         connects a home: prints the command to run once on a Raspberry Pi
+#                                         or another Linux computer there, or WireGuard's settings for the
+#                                         Mac app or a router (--lan: its network, like 192.168.1.0/24).
+#                                         Again: a new one, and the one before stops working
+#   vpn-sync at-home <server> code           the same again, for the home that's set up
+#   vpn-sync at-home <server> lan NETWORK    the home's network is this one
+#   vpn-sync at-home <server> scan           looks for files, printers, cameras and more there
+#   vpn-sync at-home <server> share NAME|ADDRESS on|off [NEW NAME]
+#                                         that one can be reached, as NAME.home; nothing else at home can
+#   vpn-sync at-home <server> who DEVICE|@PERSON...|none
+#                                         who can reach what's shared: devices, or all of a person's
+#   vpn-sync at-home <server> off            forgets the home and its keys
 #
 # Add-ons, Reality and subscriptions:
 #   vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID
@@ -484,7 +500,7 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor audit guest-cleanup guest-pass overview best idle web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 privacy "
+COMMANDS=" help version doctor audit guest-cleanup guest-pass overview best idle web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 privacy at-home "
 PROVIDERS="hetzner digitalocean vultr tencent alibaba huawei"          # the clouds besides Lightsail (vpn-sync cloud)
 KEYED="tencent alibaba huawei"          # those of them with a key pair and a region to each server (see is_keyed)
 PROVIDER_WORDS="hetzner, digitalocean, vultr, tencent, alibaba or huawei"
@@ -6883,6 +6899,67 @@ privacy_say() {
 	done <<< "$lines"
 	printf '%s\n' "$lines"
 }
+# home_cmd SERVER [status] | setup … | code | lan … | scan | share … | who … | off: things at home, reached through the VPN (vpn-home)
+home_cmd() {
+	local name="${1:-}" what="${2:-status}" rc=0 args="" w u="usage: vpn-sync at-home <server> [status] | setup linux|mac|router [--lan NETWORK] | code | lan NETWORK | scan | share NAME|ADDRESS on|off [NEW NAME] | who DEVICE|@PERSON...|none | off"
+	[ -n "$name" ] || die "$u"
+	case "$what $#" in
+	status\ [12]|code\ 2|scan\ 2|off\ 2) args="$what" ;;
+	setup\ [35]) case "$3" in linux|mac|router) args="setup $3" ;; esac
+		[ $# -eq 3 ] || { [ "$4" = --lan ] && home_net "$5" && args="${args:+$args --lan $5}"; } || args="" ;;
+	lan\ 3) ! home_net "$3" || args="lan $3" ;;
+	share\ [45]) if [[ "$3" =~ ^[A-Za-z0-9.-]{1,40}$ && "$4" =~ ^(on|off)$ && "${5:-x}" =~ ^[A-Za-z0-9.-]{1,40}$ ]]; then args="share $3 $4${5:+ $5}"; fi ;;
+	who\ [12]) ;;
+	who\ *) args=who
+		for w in "${@:3}"; do
+			if [ "${w#@}" != "$w" ]; then w=$(clean_text "person" "${w#@}") || exit 1; args="$args $(rq "@$w")"
+			else device_name "$w"; args="$args $w"; fi
+		done ;;
+	esac
+	[ -n "$args" ] || die "$u"
+	load_server "$name"
+	connect "" >&2 || die "can't reach $name"
+	need_tool "$name" vpn-home "can't share a home yet: its server tools are too old"
+	OUT=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-home $args" </dev/null 2>&1) || rc=$?
+	[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether that was done; when it answers: vpn-sync at-home $name"
+	if [ $rc -ne 0 ]; then
+		printf '%s\n' "$OUT" | grep -v '^HOME' | sed 's/^vpn-home: //; s/^/  server: /' >&2 || true
+		die "home on $name: that wasn't done"
+	fi
+	case "$what" in
+	setup|code)
+		w=$(grep -vE '^HOME(WHO|DEV)?	' <<< "$OUT" || true)
+		case "$w" in
+		"echo "*) info "  run this once on the computer at home, in its terminal (it holds home's key: don't post it anywhere):" ;;
+		*) info "  WireGuard's settings for home (they hold its key: don't post them anywhere):" ;;
+		esac
+		printf '%s\n' "$w" ;;
+	esac
+	[ "$what" = code ] || home_say "$OUT"
+}
+home_net() { [[ "$1" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$ ]]; }
+# home_say OUT: the server's HOME lines, said, and as they are (the apps read them)
+home_say() {
+	local lines tag a b c d e f who="" n=0 state=""
+	lines=$(grep -E '^HOME(WHO|DEV)?	' <<< "$1" || true)
+	[ -n "$lines" ] || die "$S_NAME didn't say"
+	while IFS=$'\t' read -r tag a b c d e f; do
+		case "$tag $a" in
+		"HOME off") info "  no home is connected to $S_NAME (vpn-sync at-home $S_NAME setup linux)"; state=off ;;
+		"HOME waiting") info "  waiting for home to connect" ;;
+		"HOME on") info "  home is connected${c:+$([ "$c" = - ] || echo ", through $c")}$([ "$d" = - ] || echo " ($d)")" ;;
+		"HOME lost") info "  ! home isn't connected now: is $([ "$c" = - ] && echo "the computer there" || echo "$c") on?" ;;
+		HOMEWHO*) who="$who${who:+, }${a#@}" ;;
+		HOMEDEV*) n=$((n + 1)); [ "$f" != on ] || info "  $c.home: $b$([ "$d" = - ] || echo ", $d"), at $a there" ;;
+		esac
+		[ "$tag" != HOME ] || [ -z "$f" ] || [ "$f" = - ] || info "  ! $f"
+	done <<< "$lines"
+	if [ "$state" != off ]; then
+		if [ -n "$who" ]; then info "  who reaches it: $who"; else info "  nobody reaches it until you say who (vpn-sync at-home $S_NAME who DEVICE)"; fi
+		[ "$n" -eq 0 ] || info "  $n found at home (vpn-sync at-home $S_NAME share NAME on)"
+	fi
+	printf '%s\n' "$lines"
+}
 dns_label() { case "$1" in quad9) echo Quad9 ;; cloudflare) echo Cloudflare ;; mullvad) echo Mullvad ;; alidns) echo AliDNS ;; *) echo "$1" ;; esac; }
 
 # networks_cmd SERVER [--raw]: from which network each VPN works (vpn-report networks). The server sees the
@@ -7728,6 +7805,7 @@ _vpn_sync_bash() {
 			guard) COMPREPLY=( $(compgen -W "status on used off" -- "$cur") ) ;;
 			ipv6) COMPREPLY=( $(compgen -W "status on off" -- "$cur") ) ;;
 			privacy) COMPREPLY=( $(compgen -W "status apart dns logs internals off" -- "$cur") ) ;;
+			at-home) COMPREPLY=( $(compgen -W "status setup code lan scan share who off" -- "$cur") ) ;;
 			alerts) COMPREPLY=( $(compgen -W "status set off test watch unwatch heartbeat" -- "$cur") ) ;;
 			esac
 		elif [ "$COMP_CWORD" -eq 4 ]; then
@@ -7740,6 +7818,7 @@ _vpn_sync_bash() {
 				dns) COMPREPLY=( $(compgen -W "quad9 cloudflare mullvad alidns off" -- "$cur") ) ;;
 				logs) COMPREPLY=( $(compgen -W "1 3 7 off" -- "$cur") ) ;;
 				esac ;;
+			at-home) case "${COMP_WORDS[3]}" in setup) COMPREPLY=( $(compgen -W "linux mac router" -- "$cur") ) ;; who) COMPREPLY=( $(compgen -W "none" -- "$cur") ) ;; esac ;;
 			guard) [ "${COMP_WORDS[3]}" != on ] || COMPREPLY=( $(compgen -W "--allowance --counts --used --keep" -- "$cur") ) ;;
 			esac
 		fi ;;
@@ -7764,7 +7843,7 @@ _vpn_sync() {
 	if (( CURRENT == 2 )); then
 		compadd -a servers
 		compadd -- tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report \
-			rekey split addon reality sub service reboot update ssh-port ddns ipv6 privacy alerts backup restore geo aws cloud server \
+			rekey split addon reality sub service reboot update ssh-port ddns ipv6 privacy at-home alerts backup restore geo aws cloud server \
 			doctor audit guest-cleanup guest-pass overview best idle web completion version help --check --ip --add --remove --no-apps --help --version
 		return
 	fi
@@ -7939,6 +8018,11 @@ _vpn_sync() {
 			elif [[ $b == apart ]]; then
 				if (( CURRENT == 6 )); then compadd -- --same-person; else compadd on off; fi
 			fi ;;
+		at-home)
+			if (( CURRENT == 4 )); then compadd status setup code lan scan share who off
+			elif (( CURRENT == 5 )) && [[ $b == setup ]]; then compadd linux mac router
+			elif (( CURRENT == 5 )) && [[ $b == who ]]; then compadd none
+			elif (( CURRENT == 6 )); then case $b in share) compadd on off ;; setup) compadd -- --lan ;; esac; fi ;;
 		alerts)
 			if (( CURRENT == 4 )); then compadd set status test off watch unwatch heartbeat
 			elif (( CURRENT == 5 )) && [[ $b == set ]]; then compadd ntfy telegram webhook
@@ -10385,6 +10469,7 @@ menu_server() {
 	S "Dynamic DNS" "a name that follows its IP, in every profile" 'tui_menu menu_ddns'
 	S "IPv6" "its IPv6 address as a second way in" 'tui_menu menu_ipv6'
 	S "Privacy" "devices kept apart, encrypted DNS, fewer logs" 'tui_menu menu_privacy'
+	S "Reach Home" "files, a printer or a camera at home, through the VPN" 'tui_menu menu_at_home'
 	S "Updates" "restarts, security updates, newer Xray and sing-box" 'tui_menu menu_update'
 	S "Alerts" "messages the server sends by itself" 'tui_menu menu_alerts'
 	S "Backup" "an encrypted file of its VPNs, and a server set up from one" 'tui_menu menu_backup'
@@ -10595,6 +10680,20 @@ menu_ipv6() {
 	E "Turn it off" "the VPNs listen on IPv4 only again" 'ipv6 "$SRV" off; sure "The VPNs of $SRV restart once, and its devices reconnect. Without dynamic DNS, OpenVPN profiles lose the IPv6 address: each device needs its new OpenVPN profile once. Go on?"'
 }
 
+menu_at_home() {
+	M_HEAD="VPN Sync › $SRV › Reach Home"
+	E "Is home connected?" "what is shared there, and who reaches it" 'at-home "$SRV" status'
+	E "Connect a Raspberry Pi or Linux computer…" "something at home that is always on: a command to run on it once" 'at-home "$SRV" setup linux'
+	E "Connect a router…" "one with WireGuard: settings to load into it" 'at-home "$SRV" setup router --lan; arg NETWORK "The network at home, like 192.168.1.0/24"'
+	E "Connect a Mac…" "one that stays at home, awake: settings for the WireGuard app; VPN Sync on that Mac does this by itself" 'at-home "$SRV" setup mac --lan; arg NETWORK "The network at home, like 192.168.1.0/24"'
+	E "Show the command or settings again" "" 'at-home "$SRV" code'
+	E "Look for things at home" "files, printers, cameras and more" 'at-home "$SRV" scan'
+	E "Share something…" "it gets a name like nas.home" 'at-home "$SRV" share; arg NAME "Its name or address, as the list says"; lit on'
+	E "Stop sharing something…" "" 'at-home "$SRV" share; arg NAME "Its name, as the list says"; lit off'
+	E "Who reaches it…" "a device, or all of a person's" 'at-home "$SRV" who; arg WHO "A device, or @ and a name for all of one person: @Maya. none: nobody"'
+	E "Let nobody in" "what is shared stays as it is, for later" 'at-home "$SRV" who none'
+	E "Forget this home" "its keys too; nothing there can be reached any more" 'at-home "$SRV" off'
+}
 menu_privacy() {
 	M_HEAD="VPN Sync › $SRV › Privacy"
 	E "What is on?" "the four switches, and whether they work" 'privacy "$SRV" status'
@@ -11109,6 +11208,32 @@ tui_zh() {
 	'IPv6') REPLY='IPv6' ;;
 	'Privacy') REPLY='隐私' ;;
 	'devices kept apart, encrypted DNS, fewer logs') REPLY='设备互相隔离、加密 DNS、少留日志' ;;
+	'Reach Home') REPLY='访问家里' ;;
+	'files, a printer or a camera at home, through the VPN') REPLY='通过 VPN 访问家里的文件、打印机或摄像头' ;;
+	'Is home connected?') REPLY='家里连上了吗？' ;;
+	'what is shared there, and who reaches it') REPLY='共享了什么，谁可以访问' ;;
+	'Connect a Raspberry Pi or Linux computer…') REPLY='连接树莓派或 Linux 电脑…' ;;
+	'something at home that is always on: a command to run on it once') REPLY='家里一直开着的设备：在上面运行一次命令' ;;
+	'Connect a router…') REPLY='连接路由器…' ;;
+	'one with WireGuard: settings to load into it') REPLY='支持 WireGuard 的路由器：把设置导入即可' ;;
+	'Connect a Mac…') REPLY='连接 Mac…' ;;
+	'one that stays at home, awake: settings for the WireGuard app; VPN Sync on that Mac does this by itself') REPLY='留在家里且不休眠的 Mac：供 WireGuard App 使用的设置；那台 Mac 上的 VPN Sync 会自动完成' ;;
+	'The network at home, like 192.168.1.0/24') REPLY='家里的网段，例如 192.168.1.0/24' ;;
+	'Show the command or settings again') REPLY='再次显示命令或设置' ;;
+	'Look for things at home') REPLY='查找家里的设备' ;;
+	'files, printers, cameras and more') REPLY='文件、打印机、摄像头等' ;;
+	'Share something…') REPLY='共享一项…' ;;
+	'it gets a name like nas.home') REPLY='它会有一个名称，例如 nas.home' ;;
+	'Its name or address, as the list says') REPLY='列表里的名称或地址' ;;
+	'Stop sharing something…') REPLY='停止共享一项…' ;;
+	'Its name, as the list says') REPLY='列表里的名称' ;;
+	'Who reaches it…') REPLY='谁可以访问…' ;;
+	'a device, or all of a person'\''s') REPLY='一台设备，或某个人的全部设备' ;;
+	'A device, or @ and a name for all of one person: @Maya. none: nobody') REPLY='设备名称；或 @ 加人名，表示某人的全部设备：@Maya。none：没有人' ;;
+	'Let nobody in') REPLY='不让任何人访问' ;;
+	'what is shared stays as it is, for later') REPLY='共享设置保持不变，以后可再用' ;;
+	'Forget this home') REPLY='忘记这个家' ;;
+	'its keys too; nothing there can be reached any more') REPLY='包括密钥；之后无法再访问家里的任何内容' ;;
 	'What is on?') REPLY='开启了哪些？' ;;
 	'the four switches, and whether they work') REPLY='四个开关，以及是否正常' ;;
 	'Keep devices apart') REPLY='隔离设备' ;;
@@ -11472,6 +11597,7 @@ case "${1:-}" in
 	ddns) shift; ddns_cmd "$@"; exit ;;
 	ipv6) shift; ipv6_cmd "$@"; exit ;;
 	privacy) shift; privacy_cmd "$@"; exit ;;
+	at-home) shift; home_cmd "$@"; exit ;;
 	rekey) shift; rekey_cmd "$@"; exit ;;
 	label|cap|hours) device_cmd "$@"; exit ;;
 	person) shift; person_cmd "$@"; exit ;;

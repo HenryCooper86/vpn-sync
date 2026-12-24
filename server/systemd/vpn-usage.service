@@ -12,5 +12,7 @@ ExecStart=-/usr/local/sbin/vpn-usage collect
 ExecStart=-/usr/local/sbin/vpn-report collect
 # which devices may reach each other, and the names' resolver (nothing while those are off)
 ExecStart=-/usr/local/sbin/vpn-privacy sync
+# who reaches what's shared at home, and where home is now (nothing until it's set up)
+ExecStart=-/usr/local/sbin/vpn-home sync
 # alerts the server sends by itself (nothing until they're set up)
 ExecStart=-/usr/local/sbin/vpn-notify check

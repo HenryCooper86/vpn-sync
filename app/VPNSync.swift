@@ -232,6 +232,7 @@ final class Model: ObservableObject {
     @Published var showProvision = false
     @Published var showProtection = false
     @Published var showPrivacy = false
+    @Published var showHome = false
     @Published var privacyTab = PrivacyTab.privacy
     @Published var portsTarget: PortsTarget?
     @Published var addonsTarget: PortsTarget?
@@ -1988,6 +1989,7 @@ struct ContentView: View {
         .sheet(isPresented: $m.showProvision) { ProvisionSheet().environmentObject(m) }
         .sheet(isPresented: $m.showProtection) { ProtectionSheet().environmentObject(m) }
         .sheet(isPresented: $m.showPrivacy) { PrivacySheet().environmentObject(m) }
+        .sheet(isPresented: $m.showHome) { HomeSheet(server: m.server).environmentObject(m) }
     }
 
     /// Devices on the selected server with a usage limit or a pause.
